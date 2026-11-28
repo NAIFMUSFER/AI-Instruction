@@ -284,6 +284,7 @@ async function renderState(data, {keepStep=false}={}) {
   if(epoch!==revisionEpoch)return;
   state=data;packet=parsed;selected=null;
   if($('cwDesigner'))$('cwDesigner').hidden=data.designer_enabled!==true;
+  designerFirst(data.designer_enabled===true);
   if($('cwDesignerHint'))$('cwDesignerHint').hidden=data.designer_enabled!==true;
   renderDesignFiles(data).catch(()=>{});
   renderVersions(data);
@@ -502,6 +503,17 @@ async function designFull(){
   }
   catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
   finally{setBusy(false);}
+}
+// Designer accounts start from the brief and one action: the designer card moves
+// under the brief and the quick generator's controls wait behind «متقدم»
+// (connected-workspace.css hides them while .cw-quick-open is off).
+function designerFirst(on){
+  const card=$('cwDesigner'),quick=$('cwQuickToggle'),brief=$('cwBrief');
+  if(!card||!quick||!brief||!root?.classList)return;   // not mounted (yet)
+  root.classList.toggle('cw-designer-first',on);
+  if(on&&card.previousElementSibling!==brief){brief.after(card);card.after(quick);}
+  if(!on&&card.parentElement===brief.parentElement){$('cwBriefForm').after(card);card.after(quick);root.classList.remove('cw-quick-open');}
+  quick.hidden=!on;
 }
 function designJobOf(data){
   const row=(Array.isArray(data?.history)?data.history:[]).find(h=>h?.revision_id===data?.revision_id);
@@ -756,10 +768,15 @@ function mount(){
   sourceGenerate.addEventListener('click',()=>run(()=>generation('A')));
   $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');if(!uploaded){residentialOptions.validate();residentialOptions.prepare(confirmedProgram);}root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر تصميمًا لنبدأ؛ ستراجعه قبل الاعتماد.');step(2,{record:true});}catch(err){safeError(err);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
-  designer.innerHTML='<h2 id="cwDesignerTitle">تصميم كامل بالذكاء <span class="cw-muted">(تجريبي)</span></h2><p class="cw-muted">يفهم المصمم وصفك كما كتبته لأي نوع مبنى، ويصمم ويفحص بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم، ويكتب تقريرًا بكل افتراض. النتيجة نسخة عادية تراجعها وتعتمدها.</p>';
+  designer.innerHTML='<h2 id="cwDesignerTitle">صمّم بالذكاء الاصطناعي <span class="cw-muted">(تجريبي)</span></h2><ul class="cw-designer-points"><li>يقرأ وصفك كما كتبته، لأي نوع مبنى.</li><li>يرسم المخططات والمقاطع والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يفحص التصميم بمعايير ACS ويكتب تقريرًا بكل افتراض.</li></ul><p class="cw-muted cw-designer-time">يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، ويمكنك مغادرة الصفحة والعودة.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
   designButton.addEventListener('click',()=>run(designFull));
   $('cwBriefForm').after(designer);
+  // With the designer, step 1 is the brief and one action; the quick generator
+  // (reading the numbers, fields, alternatives) waits behind «متقدم».
+  const quick=el('button','التوليد السريع وتعديل الأرقام بنفسك (متقدم)',null,'cw-quiet cw-quick-toggle');quick.id='cwQuickToggle';quick.type='button';quick.hidden=true;quick.setAttribute('aria-expanded','false');
+  quick.addEventListener('click',()=>{const open=!root.classList.contains('cw-quick-open');root.classList.toggle('cw-quick-open',open);quick.setAttribute('aria-expanded',String(open));quick.textContent=open?'إخفاء التوليد السريع':'التوليد السريع وتعديل الأرقام بنفسك (متقدم)';});
+  designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
   designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما رسمه المصمم لهذه النسخة: المخططات وملف AutoCAD والمجسم والتقرير والصور.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div>';
   $('cwReviewContent').prepend(designFiles);

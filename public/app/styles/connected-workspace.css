@@ -418,3 +418,14 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
  #designWorkspace .av-toolbar > label{flex:1 1 100%}
  #designWorkspace .av-toolbar > button{flex:1 1 40%}
 }
+
+/* Designer accounts: step 1 is the brief and one action. The quick generator's
+   controls (reading the numbers, fields, alternatives, confirmation) are direct
+   children of the brief form and wait behind «متقدم» (#cwQuickToggle). */
+#designWorkspace.cw-designer-first:not(.cw-quick-open) #cwBriefForm > :not(h2):not(#cwBriefStarters):not(label[for="cwBrief"]):not(#cwBrief):not(#cwDesigner):not(#cwQuickToggle){display:none !important}
+#designWorkspace.cw-designer-first #cwDesigner{margin:16px 0 0;border-color:var(--cw-accent);background:var(--cw-surface-2)}
+#designWorkspace.cw-designer-first #cwDesignFull{width:100%;font-size:18px}
+#designWorkspace .cw-designer-points{margin:0 0 10px;padding-inline-start:20px;color:var(--cw-text);line-height:1.7}
+#designWorkspace .cw-designer-time{margin:0 0 12px;font-size:14px}
+#designWorkspace .cw-quick-toggle{display:block;width:100%;margin:12px 0 0;font-weight:600}
+#designWorkspace.cw-designer-first.cw-quick-open #cwQuickToggle{margin-bottom:12px}
