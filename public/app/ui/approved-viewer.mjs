@@ -787,12 +787,14 @@ export async function showDesignerModel(container, bytes, options={}) {
   const data=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
   const gltf=await new GLTFLoader().parseAsync(data,'');
   if(!current()){releaseObject(gltf.scene);return()=>{};}
-  const scene=new THREE.Scene();scene.add(gltf.scene);gltf.scene.updateMatrixWorld(true);
+  // The holder lets AR and VR scale and place the model without touching it.
+  const scene=new THREE.Scene(),holder=new THREE.Group();holder.add(gltf.scene);scene.add(holder);gltf.scene.updateMatrixWorld(true);
   const bounds=new THREE.Box3().setFromObject(gltf.scene);
   if(bounds.isEmpty()){releaseObject(gltf.scene);throw new Error('لم يتضمن ملف المصمم عناصر قابلة للعرض.');}
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),extent=Math.max(size.x,size.y,size.z,1);
   let renderer;
-  try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:false});}
+  // alpha: an AR session shows the camera behind the model.
+  try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:false});}
   catch(error){releaseObject(gltf.scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,2));
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
@@ -828,10 +830,117 @@ export async function showDesignerModel(container, bytes, options={}) {
     const name=String(source.name||'').replace(/[_-]+/g,' ').trim();
     const b=button(designerCameraLabel(name,index),()=>look(position,target));if(name)b.title=name;
   });
-  const resize=()=>{if(disposed)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
+  const resize=()=>{if(disposed||renderer.xr.isPresenting)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
   const observer=new ResizeObserver(resize);controls.addEventListener('change',render);
+
+  // Walk inside at eye height (every device): a joystick (or WASD / arrows) moves,
+  // dragging looks around. It starts where the designer put a camera inside.
+  const floor=bounds.min.y,eyeHeight=1.6,speed=Math.max(2,Math.min(8,extent/60));
+  const insideCamera=(gltf.cameras||[]).find(c=>/aisle|driver|inside|interior|hall|dock|walk/i.test(c.name||''));
+  let walk=null;
+  const walkButton=button('تجوّل بالداخل',()=>{if(walk)stopWalk();else startWalk();},false);
+  function startWalk(){
+    const start=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):center.clone();
+    const look=insideCamera?insideCamera.getWorldDirection(new THREE.Vector3()):new THREE.Vector3(0,0,-1);
+    walk={yaw:Math.atan2(-look.x,-look.z),pitch:0,keys:new Set(),stick:{x:0,y:0},drag:null,frame:0,last:performance.now()};
+    controls.enabled=false;camera.position.set(start.x,floor+eyeHeight,start.z);
+    const pad=element('div',null,stage,'cw-walk-pad');
+    pad.style.cssText='position:absolute;left:16px;bottom:16px;width:112px;height:112px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.55);touch-action:none';
+    pad.setAttribute('aria-hidden','true');
+    const knob=element('div',null,pad);knob.style.cssText='position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.85);pointer-events:none';
+    const hint=element('p','حرّك الدائرة للمشي، واسحب الشاشة للالتفات. على الحاسب: الأسهم أو WASD.',stage);
+    hint.style.cssText='position:absolute;top:10px;inset-inline:10px;margin:0;padding:6px 10px;border-radius:8px;background:rgba(8,16,28,.6);color:#fff;font-size:13px;text-align:center;pointer-events:none';
+    const stickAt=event=>{const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-56)/46,dy=(event.clientY-box.top-56)/46,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
+      walk.stick={x:dx*k,y:dy*k};knob.style.left=(36+walk.stick.x*36)+'px';knob.style.top=(36+walk.stick.y*36)+'px';};
+    const stickEnd=()=>{walk.stick={x:0,y:0};knob.style.left=knob.style.top='36px';};
+    pad.addEventListener('pointerdown',event=>{event.stopPropagation();pad.setPointerCapture(event.pointerId);stickAt(event);});
+    pad.addEventListener('pointermove',event=>{if(pad.hasPointerCapture(event.pointerId))stickAt(event);});
+    pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
+    walk.down=event=>{if(event.target===canvas){walk.drag={x:event.clientX,y:event.clientY};canvas.setPointerCapture(event.pointerId);}};
+    walk.move=event=>{if(!walk.drag)return;walk.yaw-=(event.clientX-walk.drag.x)*.005;walk.pitch=Math.max(-1.2,Math.min(1.2,walk.pitch-(event.clientY-walk.drag.y)*.004));walk.drag={x:event.clientX,y:event.clientY};};
+    walk.up=()=>{walk.drag=null;};
+    walk.keyDown=event=>{if(/^(Arrow|Key[WASD])/.test(event.code)){walk.keys.add(event.code);event.preventDefault();}};
+    walk.keyUp=event=>walk.keys.delete(event.code);
+    canvas.addEventListener('pointerdown',walk.down);canvas.addEventListener('pointermove',walk.move);canvas.addEventListener('pointerup',walk.up);
+    window.addEventListener('keydown',walk.keyDown);window.addEventListener('keyup',walk.keyUp);
+    walk.pad=pad;walk.hint=hint;
+    const tick=now=>{
+      if(!walk||disposed)return;
+      const dt=Math.min(.1,(now-walk.last)/1000);walk.last=now;
+      let forward=-walk.stick.y,strafe=walk.stick.x;
+      if(walk.keys.has('KeyW')||walk.keys.has('ArrowUp'))forward+=1;if(walk.keys.has('KeyS')||walk.keys.has('ArrowDown'))forward-=1;
+      if(walk.keys.has('KeyD')||walk.keys.has('ArrowRight'))strafe+=1;if(walk.keys.has('KeyA')||walk.keys.has('ArrowLeft'))strafe-=1;
+      const sin=Math.sin(walk.yaw),cos=Math.cos(walk.yaw);
+      camera.position.x+=(-sin*forward+cos*strafe)*speed*dt;camera.position.z+=(-cos*forward-sin*strafe)*speed*dt;
+      camera.rotation.set(walk.pitch,walk.yaw,0,'YXZ');render();
+      walk.frame=requestAnimationFrame(tick);
+    };
+    walk.frame=requestAnimationFrame(tick);
+    walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');
+  }
+  function stopWalk(){
+    if(!walk)return;cancelAnimationFrame(walk.frame);
+    canvas.removeEventListener('pointerdown',walk.down);canvas.removeEventListener('pointermove',walk.move);canvas.removeEventListener('pointerup',walk.up);
+    window.removeEventListener('keydown',walk.keyDown);window.removeEventListener('keyup',walk.keyUp);
+    walk.pad.remove();walk.hint.remove();walk=null;controls.enabled=true;
+    walkButton.textContent='تجوّل بالداخل';walkButton.setAttribute('aria-pressed','false');home();
+  }
+
+  // AR on an iPhone or iPad: the model as USDZ in Apple's viewer (Quick Look),
+  // table-top size; pinch to scale it. Made in the browser on the first tap.
+  const probe=document.createElement('a');
+  if(probe.relList?.supports?.('ar')){
+    const arButton=button('شاهده في مكانك (AR)',async()=>{
+      arButton.disabled=true;const label=arButton.textContent;arButton.textContent='جارٍ تجهيز الواقع المعزز…';
+      try{
+        const url=await designerUSDZ();
+        const link=document.createElement('a');link.rel='ar';link.href=url+'#allowsContentScaling=1';link.append(document.createElement('img'));link.click();
+      }catch(error){options.onFailure?.('تعذّر تجهيز الواقع المعزز على هذا الجهاز. يمكنك تنزيل المجسّم من ملفات التصميم.');}
+      finally{arButton.disabled=false;arButton.textContent=label;}
+    });
+  }
+  let usdzUrl=null;
+  async function designerUSDZ(){
+    if(usdzUrl)return usdzUrl;
+    const {USDZExporter}=await import('three/addons/exporters/USDZExporter.js');
+    const scale=1.2/Math.max(size.x,size.z,1),copy=gltf.scene.clone(true),wrap=new THREE.Group();
+    copy.scale.setScalar(scale);copy.position.set(-center.x*scale,-floor*scale,-center.z*scale);wrap.add(copy);wrap.updateMatrixWorld(true);
+    const data=await new USDZExporter().parse(wrap,{quickLookCompatible:true});
+    usdzUrl=URL.createObjectURL(new Blob([data],{type:'model/vnd.usdz+zip'}));
+    return usdzUrl;
+  }
+
+  // AR (Android with ARCore) and VR headsets through WebXR, where the browser has it.
+  // AR: the model at table-top size on the floor 1.5 m ahead. VR: full size, standing
+  // where the designer put a camera inside.
+  async function enterXR(mode){
+    if(walk)stopWalk();
+    const session=await navigator.xr.requestSession(mode,{optionalFeatures:['local-floor']});
+    const kept={background:scene.background,position:holder.position.clone(),scale:holder.scale.clone()};
+    if(mode==='immersive-ar'){
+      const s=1.2/Math.max(size.x,size.z,1);scene.background=null;holder.scale.setScalar(s);holder.position.set(-center.x*s,-floor*s,-center.z*s-1.5);
+    }else{
+      const at=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):center;holder.scale.setScalar(1);holder.position.set(-at.x,-floor,-at.z);
+    }
+    renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');
+    session.addEventListener('end',()=>{
+      renderer.setAnimationLoop(null);renderer.xr.enabled=false;
+      scene.background=kept.background;holder.position.copy(kept.position);holder.scale.copy(kept.scale);resize();home();
+    });
+    await renderer.xr.setSession(session);
+    renderer.setAnimationLoop(()=>renderer.render(scene,camera));
+  }
+  if(navigator.xr?.isSessionSupported){
+    const offer=(mode,label)=>navigator.xr.isSessionSupported(mode).then(ok=>{
+      if(ok&&!disposed)button(label,()=>enterXR(mode).catch(()=>options.onFailure?.('تعذّر بدء '+label+' على هذا الجهاز.')));
+    }).catch(()=>{});
+    offer('immersive-ar','ضعه أمامك (AR)');offer('immersive-vr','نظارة الواقع الافتراضي (VR)');
+  }
+
   function dispose(){
-    if(disposed)return;disposed=true;observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
+    if(disposed)return;disposed=true;stopWalk();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;
+    observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
     canvas.removeEventListener('webglcontextlost',contextLost);
     releaseObject(scene);environment.dispose();scene.environment=null;renderer.renderLists.dispose();renderer.dispose();
     if(container.contains(shell))shell.remove();
@@ -840,5 +949,9 @@ export async function showDesignerModel(container, bytes, options={}) {
   canvas.addEventListener('webglcontextlost',contextLost);
   if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);resize();home();
+  // Read-only state for tests and support; it changes nothing.
+  container.acsDesignerViewer={inspect:()=>({walking:!!walk,camera:camera.position.toArray(),floor,eyeHeight,
+    roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
+    buttons:[...bar.querySelectorAll('button')].map(b=>b.textContent),xr:!!renderer.xr.isPresenting})};
   return dispose;
 }
