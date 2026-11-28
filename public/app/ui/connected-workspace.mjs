@@ -787,6 +787,10 @@ async function start(){
   try{await planUpload.restore();}catch(e){safeError(e);}
   stopProgress();pendingJob=null;
   try{const saved=JSON.parse(localStorage.getItem(jobKey())||'null');if(typeof saved?.jobId==='string'&&saved.jobId)beginJob(saved.jobId,saved);}catch(e){}
+  // A job started on another device (or this one before its storage was cleared)
+  // is the project's running job: follow it here too.
+  const running=state?.running_job;
+  if(!pendingJob&&typeof running?.id==='string'&&running.id){const at=Date.parse(running.created_at);beginJob(running.id,{startedAt:Number.isFinite(at)&&at<=Date.now()?at:Date.now(),fromSubmission:false,design:running.design===true});}
   if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);poll().catch(safeError);}
   listGenerated();
 }

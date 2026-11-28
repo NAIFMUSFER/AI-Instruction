@@ -270,10 +270,19 @@ class Routes(unittest.TestCase):
     def test_a_presented_token_reaches_the_designer(self):
         token = "t" * 40
         with patch.dict(os.environ, {"ACS_DESIGNER_ADMIN_TOKEN": token}), \
-                patch.object(D, "status", lambda sid: {"session_id": sid, "status": "idle"}), \
+                patch.object(D, "status", lambda sid, tag: {"session_id": sid, "status": "idle", "tag": tag}), \
                 patch.object(D, "start", side_effect=D.DesignerError("DESIGNER_PILOT_CAP_REACHED", 409)):
             ok = self.http.get("/admin/designer/sessions/sesn_b000000001", headers={"X-ACS-Admin-Token": token})
-            self.assertEqual(ok.json(), {"session_id": "sesn_b000000001", "status": "idle"})
+            self.assertEqual(ok.json(), {"session_id": "sesn_b000000001", "status": "idle", "tag": D.PILOT_TAG})
+            # A workspace design is read with its own tag, for support; any other tag is not found.
+            ok = self.http.get("/admin/designer/sessions/sesn_b000000001?tag=designer", headers={"X-ACS-Admin-Token": token})
+            self.assertEqual(ok.json()["tag"], D.PRODUCT_TAG)
+            for path in ("/admin/designer/sessions/sesn_b000000001?tag=other",
+                         "/admin/designer/sessions/sesn_b000000001/files?tag=other",
+                         "/admin/designer/sessions/sesn_b000000001/files/file_abc0000001?tag=other"):
+                self.assertEqual(self.http.get(path, headers={"X-ACS-Admin-Token": token}).status_code, 404, path)
+            self.assertEqual(self.http.get("/admin/designer/sessions/sesn_b000000001?tag=designer").status_code, 404,
+                             "no token, no answer, whatever the tag")
             refused = self.http.post("/admin/designer/sessions", json={"brief": "فيلا"},
                                      headers={"X-ACS-Admin-Token": token})
             self.assertEqual((refused.status_code, refused.json()), (409, {"error": {"code": "DESIGNER_PILOT_CAP_REACHED"}}))

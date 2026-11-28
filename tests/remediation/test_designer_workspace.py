@@ -195,14 +195,49 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(r.get("core_id") for f in building["floors"].values() for r in f["rooms"]
                             if r["role"] in ("stairs", "elevator")), "normalised before it is admitted")
 
-    async def test_a_failed_run_fails_the_job_with_a_plain_message(self):
+    async def test_a_run_the_grader_did_not_confirm_is_saved_with_a_plain_note(self):
+        # The owner paid for the run: the design it wrote is kept for review, and says so.
         await self.design()
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
         self.api.finish(sid, result="failed")
         status, body = await self.poll()
-        self.assertEqual((body["job"]["state"], body["job"]["error_code"]), ("FAILED", "DESIGNER_FAILED"))
-        self.assertEqual(body["job"]["error_message"], DW.message("DESIGNER_FAILED"))
+        self.assertEqual((body["job"]["state"], body["job"]["revision_id"]), ("SUCCEEDED", "plan_designed"))
+        [building] = self.admitted
+        self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["rejected"])
+
+    async def test_a_run_stopped_at_its_budget_keeps_the_design_it_wrote(self):
+        # Live 2026-11-28: the owner's warehouse ran 44 minutes, reached its USD 10
+        # budget while the grader reviewed it, and the job was failed with nothing saved.
+        await self.design()
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.finish(sid, result="needs_revision")
+        self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "1000", "currency": "USD"}, "active_seconds": 2640}
+        status, body = await self.poll()
+        self.assertEqual(body["job"]["state"], "SUCCEEDED")
+        [building] = self.admitted
+        self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["budget"])
+
+    async def test_a_run_that_wrote_no_building_fails_with_a_plain_message(self):
+        for spent, code in (("1000", "DESIGNER_BUDGET_REACHED"), ("300", "DESIGNER_FAILED")):
+            self.table.rows.clear()
+            H.ACTIVE_PROJECTS.clear()
+            await self.design()
+            sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+            self.api.finish(sid, result="needs_revision")
+            self.api.files[sid] = [f for f in self.api.files[sid] if f["filename"] != "building.json"]
+            self.api.sessions[sid]["usage"] = {"list_cost": {"amount": spent, "currency": "USD"}}
+            status, body = await self.poll()
+            self.assertEqual((body["job"]["state"], body["job"]["error_code"]), ("FAILED", code))
+            self.assertEqual(body["job"]["error_message"], DW.message(code))
         self.assertEqual(self.admitted, [])
+
+    async def test_the_projects_running_design_is_in_its_state_for_any_device(self):
+        with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
+            status, body = await call(self.middleware, {"action": "state"})
+            self.assertIsNone(body["running_job"])
+            await self.design()
+            status, body = await call(self.middleware, {"action": "state"})
+        self.assertEqual((body["running_job"]["id"], body["running_job"]["design"]), (JOB, True))
 
     async def test_only_the_designs_deliverables_are_listed_and_served(self):
         await self.design()

@@ -42,6 +42,8 @@ _ERRORS = {
     "DESIGNER_DAILY_CAP_REACHED": "بلغ التصميم الكامل سقف اليوم. حاول بعد ساعات.",
     "DESIGNER_IN_PROGRESS": "يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.",
     "DESIGNER_FAILED": "لم يكتمل التصميم. لم تُحفظ نسخة جديدة؛ يمكنك المحاولة مرة أخرى.",
+    "DESIGNER_BUDGET_REACHED": "بلغ المصمم حد تكلفة الجلسة قبل أن يكتب ملف المبنى، فلم تُحفظ نسخة جديدة. "
+                               "جرّب وصفًا أقصر أو قسّم المشروع إلى مراحل.",
     "DESIGNER_OUTPUT_MISSING": "انتهى التصميم دون ملف المبنى. لم تُحفظ نسخة.",
     "DESIGNER_OUTPUT_INVALID": "ملف المبنى الناتج غير صالح. لم تُحفظ نسخة.",
     "DESIGNER_NOT_CONFIGURED": "التصميم الكامل غير مهيأ على الخادم.",
@@ -108,6 +110,27 @@ _GUARD = threading.Lock()
 def _lock(job_id):
     with _GUARD:
         return _LOCKS.setdefault(job_id, threading.Lock())
+
+
+# Said in the design's own assumptions, which the review shows beside it, when
+# the session ended before the independent grader confirmed the design.
+UNCONFIRMED = {
+    "budget": "توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. "
+              "التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
+    "rejected": "لم يعتمد المقيّم المستقل التصميم كاملًا. التصميم محفوظ كما كتبه؛ "
+                "راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
+    "stopped": "توقفت جلسة المصمم قبل أن يكمل المقيّم المستقل مراجعته. التصميم محفوظ كما كتبه؛ "
+               "راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
+}
+
+
+def _unconfirmed(status):
+    """Why the grader did not confirm the design (a key of UNCONFIRMED)."""
+    spent, budget = status.get("cost_cents") or 0, status.get("budget_cents") or 0
+    if budget and spent >= budget - 25:
+        return "budget"
+    results = [o.get("result") for o in status.get("outcomes") or []]
+    return "rejected" if results and results[-1] == "failed" else "stopped"
 
 
 def _finished(status):
@@ -188,10 +211,23 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             update = {"phase": phase, "progress": {"completed": minutes, "total": 30}}
             _patch(store, project_id, job_id, update)
             return dict(row, **update)
-        if verdict == "fail":
-            return _fail(store, project_id, row, "DESIGNER_FAILED")
+        # The owner paid for the run: whenever it ended, a design the agent wrote is
+        # saved for the owner's review, which ACS checks like any other version. Only
+        # the grader's confirmation is missing, and the design itself says so.
+        why = _unconfirmed(status) if verdict == "fail" else None
         try:
             building = _building(session_id, project_id, client)
+        except PlanError as exc:
+            code = str(exc.code)[:80]
+            if why is not None and code == "DESIGNER_OUTPUT_MISSING":
+                code = "DESIGNER_BUDGET_REACHED" if why == "budget" else "DESIGNER_FAILED"
+            return _fail(store, project_id, row, code)
+        if why is not None:
+            meta = building.setdefault("meta", {}) if isinstance(building.get("meta", {}), dict) else None
+            if meta is not None:
+                notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
+                meta["assumptions"] = [UNCONFIRMED[why]] + notes
+        try:
             revision_id = admit(store, project_id, actor_id, row, building)
         except PlanError as exc:
             return _fail(store, project_id, row, str(exc.code)[:80])
