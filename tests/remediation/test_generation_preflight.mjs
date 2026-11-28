@@ -157,6 +157,17 @@ await check('a refused chat edit is released the same way', async () => {
   assert.equal(t.statuses.at(-1)[1], 'افتح آخر نسخة قبل التوليد. لم يبدأ التعديل، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.');
 });
 
+await check('a refused designer start says nothing ran and nothing was counted', async () => {
+  // Live 2026-11-28: the AI credit was at zero; the provider refused the session.
+  // The server's message says it is on ACS's side; the tail must not claim that no
+  // request reached the AI, only what is true for the owner.
+  assert.ok(source.includes("refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.')"), 'the designer start has its own outcome');
+  const {t, context} = setup();
+  const message = 'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.';
+  context.refusedGeneration(failure(400, 'DESIGNER_PROVIDER_CREDIT', message), 'التصميم', ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.');
+  assert.equal(t.statuses.at(-1)[1], message + ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.');
+});
+
 await check('a loss after sending (no answer, or a 5xx) keeps the recovery flow on the same job', async () => {
   for (const answer of [failure(0, 'AUTH_NETWORK', 'تعذّر الاتصال. تحقق من الإنترنت وحاول مجددًا؛ لم تُحذف جلستك.'),
     failure(503, 'STORE_UNAVAILABLE', 'لم يصل تأكيد حفظ المهمة.'), failure(502, 'AUTH_INVALID_RESPONSE', 'استجابة خدمة الدخول غير مكتملة. حاول مجددًا.'),

@@ -197,6 +197,32 @@ class Results(unittest.TestCase):
             D.status("sesn_b000000001", client=D.Client(key=KEY, transport=api))
         self.assertEqual(str(refused.exception), "DESIGNER_UPSTREAM_400")
 
+    def test_provider_refusals_the_operator_must_fix_get_their_own_code_and_an_alert(self):
+        """Live 2026-11-28: the Anthropic credit reached zero and the owner saw a
+        generic «لم يكتمل التصميم». The refusal now has its own code and an
+        ACS_ALERT log line; the provider's text still never leaves the client."""
+        credit = {"type": "error", "error": {"type": "invalid_request_error", "message":
+                  "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing."}}
+        cases = ((400, credit, "DESIGNER_PROVIDER_CREDIT", True),
+                 (402, {"error": {"type": "billing_error", "message": "x"}}, "DESIGNER_PROVIDER_CREDIT", True),
+                 (401, {"error": {"type": "authentication_error", "message": "invalid x-api-key"}}, "DESIGNER_NOT_CONFIGURED", True),
+                 (429, {"error": {"type": "rate_limit_error", "message": "slow down"}}, "DESIGNER_PROVIDER_BUSY", False),
+                 (529, {"error": {"type": "overloaded_error", "message": "Overloaded"}}, "DESIGNER_PROVIDER_BUSY", False),
+                 (503, None, "DESIGNER_PROVIDER_BUSY", False),
+                 (400, {"error": {"type": "invalid_request_error", "message": "echo: سر"}}, "DESIGNER_UPSTREAM_400", False))
+        import acs_logging
+        for status, body, code, alerted in cases:
+            reply = httpx.Response(status, json=body) if body is not None else httpx.Response(status, content=b"<html>")
+            api = httpx.MockTransport(lambda r, reply=reply: reply)
+            with patch.object(acs_logging.LOG, "error") as log, self.assertRaises(D.DesignerError) as refused:
+                D.status("sesn_b000000001", client=D.Client(key=KEY, transport=api))
+            self.assertEqual(refused.exception.code, code, status)
+            self.assertEqual(str(refused.exception), code, "only the fixed code, never the provider text")
+            self.assertEqual(log.called, alerted, code)
+            if alerted:
+                self.assertEqual(log.call_args.args, ("ACS_ALERT designer_provider",))
+                self.assertEqual(log.call_args.kwargs, {"error_code": code, "status": status, "method": "GET"})
+
 
 class Resume(unittest.TestCase):
     """Live 2026-11-28: the account's credit ran out and five pilot sessions

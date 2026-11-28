@@ -294,5 +294,34 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.table.rows[JOB]["state"], "FAILED")
 
 
+    async def test_a_provider_refusal_at_the_start_says_it_is_on_our_side_and_keeps_nothing_running(self):
+        """Live 2026-11-28: with the AI credit at zero the owner read «لم يكتمل التصميم»,
+        as if a design had started and stopped. Nothing ran: the job is closed with
+        the provider's code and the message says it is on ACS's side."""
+        credit = httpx.Response(400, json={"type": "error", "error": {"type": "invalid_request_error",
+                                "message": "Your credit balance is too low to access the Anthropic API."}})
+        def refuse(request):
+            if request.method == "POST" and request.url.path == "/v1/sessions":
+                return credit
+            return self.api(request)
+        import acs_logging
+        client = type(D.Client())   # the real class behind setUp's patch
+        with patch.object(D, "Client", lambda *a, **k: client(key=KEY, transport=httpx.MockTransport(refuse))), \
+                patch.object(acs_logging.LOG, "error") as log:
+            status, body = await self.design()
+        self.assertEqual((status, body["error"]["code"]), (400, "DESIGNER_PROVIDER_CREDIT"))
+        self.assertIn("من جهتنا", body["error"]["message"])
+        self.assertNotIn("لم يكتمل", body["error"]["message"])
+        self.assertNotIn("رصيد", body["error"]["message"], "the account's state is the operator's, not the user's")
+        self.assertEqual((self.table.rows[JOB]["state"], self.table.rows[JOB]["error_code"]), ("FAILED", "DESIGNER_PROVIDER_CREDIT"))
+        self.assertIn(("ACS_ALERT designer_provider",), [c.args for c in log.call_args_list])
+
+    async def test_any_other_start_failure_does_not_claim_a_design_ran(self):
+        with patch.object(D, "start", side_effect=D.DesignerError("DESIGNER_UPSTREAM_400", 502)):
+            status, body = await self.design()
+        self.assertEqual(body["error"]["code"], "DESIGNER_START_FAILED")
+        self.assertNotIn("لم يكتمل", body["error"]["message"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

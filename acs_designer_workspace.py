@@ -48,7 +48,10 @@ _ERRORS = {
                                "جرّب وصفًا أقصر أو قسّم المشروع إلى مراحل.",
     "DESIGNER_OUTPUT_MISSING": "انتهى التصميم دون ملف المبنى. لم تُحفظ نسخة.",
     "DESIGNER_OUTPUT_INVALID": "ملف المبنى الناتج غير صالح. لم تُحفظ نسخة.",
-    "DESIGNER_NOT_CONFIGURED": "التصميم الكامل غير مهيأ على الخادم.",
+    "DESIGNER_NOT_CONFIGURED": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
+    "DESIGNER_PROVIDER_CREDIT": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
+    "DESIGNER_PROVIDER_BUSY": "خدمة الذكاء الاصطناعي مزدحمة الآن. حاول بعد دقائق.",
+    "DESIGNER_START_FAILED": "تعذّر بدء التصميم الآن من جهتنا. حاول بعد دقائق.",
 }
 
 
@@ -99,7 +102,8 @@ def begin(project_id, job_id, brief, client=None):
                       tag=D.PRODUCT_TAG, metadata={"project": project_id, "job": job_id},
                       cap_cents=daily_cap_cents(), since=since)
     except D.DesignerError as exc:
-        raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_FAILED") from None
+        # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
+        raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
     return {"kind": KIND, "session_id": out["session_id"]}
 
 

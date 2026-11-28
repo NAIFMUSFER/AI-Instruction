@@ -66,6 +66,42 @@ SESSION_ID = re.compile(r"^sesn_[A-Za-z0-9]{8,64}$")
 FILE_ID = re.compile(r"^file_[A-Za-z0-9]{8,64}$")
 
 
+# Refusals that only the operator can fix (live 2026-11-28: the account's credit
+# reached zero and the owner saw «لم يكتمل التصميم» with no reason). They are
+# logged as ACS_ALERT for whoever watches the logs; the user is told it is on
+# ACS's side without the account's state.
+OPERATOR_ALERTS = frozenset({"DESIGNER_PROVIDER_CREDIT", "DESIGNER_NOT_CONFIGURED"})
+
+
+def provider_refusal(response):
+    """The provider's refusal as (code, status). Its text is read only to tell a
+    billing refusal (acs_api_errors.is_billing_evidence: 402, billing_error, or
+    the provider's own credit wording) and never leaves this function."""
+    import acs_api_errors as E
+    status = response.status_code
+    try:
+        error = (response.json() or {}).get("error")
+    except (ValueError, AttributeError):
+        error = None
+    error = error if isinstance(error, dict) else {}
+    detail = {"error_type": error.get("type"), "detail": error.get("message")}
+    if E.is_billing_evidence(detail, status):
+        return "DESIGNER_PROVIDER_CREDIT", 503
+    if status in (401, 403):
+        return "DESIGNER_NOT_CONFIGURED", 503
+    if status in (429, 529) or status >= 500:
+        return "DESIGNER_PROVIDER_BUSY", 503
+    return "DESIGNER_UPSTREAM_%d" % status, 502
+
+
+def _alert(code, status, method):
+    try:
+        import acs_logging
+        acs_logging.LOG.error("ACS_ALERT designer_provider", error_code=code, status=status, method=method)
+    except Exception:   # logging never breaks the refusal itself
+        pass
+
+
 class DesignerError(Exception):
     """A refusal with a fixed code; never carries provider text or the brief."""
 
@@ -285,8 +321,11 @@ class Client:
         if r.status_code == 404:
             raise DesignerError("DESIGNER_NOT_FOUND", 404)
         if r.status_code >= 400:
-            # Only the status reaches the caller: provider bodies may echo input.
-            raise DesignerError("DESIGNER_UPSTREAM_%d" % r.status_code, 502)
+            # Only a fixed code reaches the caller: provider bodies may echo input.
+            code, status = provider_refusal(r)
+            if code in OPERATOR_ALERTS:
+                _alert(code, r.status_code, method)
+            raise DesignerError(code, status)
         return r.content if raw else r.json()
 
     def pages(self, path, params=None, limit=20):

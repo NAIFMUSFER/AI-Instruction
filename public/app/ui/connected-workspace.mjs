@@ -450,11 +450,11 @@ const requestsText=n=>n===1?'طلبًا واحدًا':n===2?'طلبين':n>=3&&n
 // checks the request before it saves one), so nothing is pending. A network loss,
 // a timeout (408 included) or a 5xx may have left a job, which the owner follows instead.
 const refusedByServer=e=>Number.isInteger(e?.status)&&e.status>=400&&e.status<500&&e.status!==408&&typeof e?.code==='string'&&!!e.code;
-function refusedGeneration(e,what='التوليد'){
+function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ '+what+'، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.'){
   stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(err){}
   $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
   if(e.code.startsWith('PLOT_')){step(1,{record:true});plotRules.show();}
-  status(ownerMessage(e.code,e.message,'رفض الخادم الطلب.')+' لم يبدأ '+what+'، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.',true);
+  status(ownerMessage(e.code,e.message,'رفض الخادم الطلب.')+outcome,true);
 }
 async function generation(option) {
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
@@ -498,7 +498,7 @@ async function designFull(){
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){refusedGeneration(e,'التصميم');return;}throw e;}
+    try{result=await api(body);}catch(e){if(refusedByServer(e)){refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.');return;}throw e;}
     await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
