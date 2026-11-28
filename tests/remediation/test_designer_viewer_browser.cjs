@@ -69,4 +69,38 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   assert.equal(await page.evaluate(()=>document.getElementById('host').acsDesignerViewer),undefined,'disposed');
   assert.deepEqual(errors,[],'no page errors');assert.equal(await page.evaluate(()=>window.failure||null),null);
   console.log('PASS: leaving the walk restores the orbit view, and disposal leaves nothing behind');
+
+  // A villa as the pilot drew it (2026-11-28): storeys L0, L1, L2, no separate roof
+  // and no cameras. The owner found only two buttons and «إخفاء السقف» doing nothing.
+  await page.evaluate(async()=>{
+    const THREE=await import('three');const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+    const scene=new THREE.Scene(),material=new THREE.MeshStandardMaterial({color:0xddd5c8});
+    const storey=(name,y)=>{const group=new THREE.Group();group.name=name;
+      for(const [w,d,x,z] of [[16,.2,0,-6],[16,.2,0,6],[.2,12,-8,0],[.2,12,8,0],[.2,12,0,0]]){const wall=new THREE.Mesh(new THREE.BoxGeometry(w,3,d),material);wall.position.set(x,y+1.5,z);group.add(wall);}
+      const slab=new THREE.Mesh(new THREE.BoxGeometry(16,.2,12),material);slab.position.set(0,y-.1,0);group.add(slab);scene.add(group);};
+    storey('L0',0);storey('L1',3.2);storey('L2',6.4);
+    const site=new THREE.Mesh(new THREE.BoxGeometry(30,.1,24),material);site.name='SITE';site.position.y=-.3;scene.add(site);
+    const glb=await new GLTFExporter().parseAsync(scene,{binary:true});
+    const {showDesignerModel}=await import('/app/ui/approved-viewer.mjs');
+    window.dispose=await showDesignerModel(document.getElementById('host'),new Uint8Array(glb),{onFailure:message=>{window.failure=message;}});
+  });
+  state=await inspect();
+  assert.deepEqual(state.buttons.filter(b=>!['الأرضي','الأول','الثاني'].includes(b)),['المنظر العام','إخفاء السقف','من أعلى','الجهة الأخرى','تجوّل بالداخل'],
+    'a model without cameras gets a view from above and from the other side, and the roof button');
+  assert.deepEqual(state.floors.map(f=>f.label),['الأرضي','الأول','الثاني']);
+  assert.deepEqual(await page.locator('.cw-designer-viewer-floors button').allTextContents(),['الأرضي','الأول','الثاني']);
+  const top=state.floors[2].floor;
+  await page.click('text=إخفاء السقف');state=await inspect();
+  assert.ok(Math.abs(state.cut-(top+1.4))<1e-6,'without a separate roof, the top floor is cut at plan height: '+state.cut);
+  await page.click('text=إظهار السقف');assert.equal((await inspect()).cut,null,'and shown whole again');
+  await page.click('.cw-designer-viewer-floors >> text=الأول');state=await inspect();
+  assert.ok(Math.abs(state.cut-(state.floors[1].floor+1.4))<1e-6,'a floor is cut at plan height: '+state.cut);
+  assert.equal(await page.locator('.cw-designer-viewer-floors button[aria-pressed=true]').textContent(),'الأول');
+  await page.click('text=المنظر العام');assert.equal((await inspect()).cut,null);
+  await page.click('text=تجوّل بالداخل');state=await inspect();
+  assert.ok(Math.abs(state.camera[1]-(state.floors[0].floor+state.eyeHeight))<1e-6&&Math.abs(state.camera[0])<1e-6&&Math.abs(state.camera[2])<1e-6,
+    'with no camera inside, the walk starts in the middle of the ground floor at eye height: '+state.camera);
+  await page.click('text=إنهاء التجول');await page.evaluate(()=>window.dispose());
+  assert.deepEqual(errors,[],'no page errors');
+  console.log('PASS: a villa without roof or cameras gets views, floors cut at plan height, a working roof button, and a ground-floor walk');
 }catch(error){console.error(error);process.exitCode=1;}finally{await browser?.close();}})();
