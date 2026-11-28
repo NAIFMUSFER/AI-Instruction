@@ -801,6 +801,9 @@ const DESIGNER_CAMERAS=[[/forklift|aisle|driver/i,'داخل الممر'],[/crane
   [/ship/i,'رصيف الشحن'],[/dock/i,'الرصيف'],[/top|plan|above|bird/i,'من أعلى'],[/exterior|outside|street|facade/i,'من الخارج'],
   [/interior|inside|hall/i,'من الداخل']];
 export function designerCameraLabel(name,index){
+  // The designer names its cameras in Arabic («CAM_03_المجلس»): that name is the label.
+  const text=String(name||'');
+  if(/[\u0600-\u06FF]/.test(text))return text.replace(/^cam[_\s-]*\d*[_\s-]*/i,'').replace(/_+/g,' ').trim().slice(0,30)||'لقطة '+(index+1);
   const found=DESIGNER_CAMERAS.find(([pattern])=>pattern.test(String(name||'')));
   return found?found[1]:'لقطة '+(index+1);
 }
@@ -916,7 +919,11 @@ export async function showDesignerModel(container, bytes, options={}) {
   // dragging looks around. It starts where the designer put a camera inside.
   const ground=levels.find(level=>level.n>=0)||levels[0];
   const floor=ground?ground.floor:bounds.min.y,eyeHeight=1.6,speed=Math.max(2,Math.min(8,extent/60));
-  const insideCamera=(gltf.cameras||[]).find(c=>/aisle|driver|inside|interior|hall|dock|walk/i.test(c.name||''));
+  // The walk starts at the first camera standing inside a storey (the designer
+  // puts two or three at 1.6 m in the main spaces), else one named for an inside place.
+  const insideCamera=(gltf.cameras||[]).find(c=>{const at=c.getWorldPosition(new THREE.Vector3());
+      return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);})
+    ||(gltf.cameras||[]).find(c=>/aisle|driver|inside|interior|hall|dock|walk|lobby|living|majlis/i.test(c.name||''));
   let walk=null;
   const walkButton=button('تجوّل بالداخل',()=>{if(walk)stopWalk();else startWalk();},false);
   function startWalk(){

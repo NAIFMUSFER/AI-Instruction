@@ -13,6 +13,9 @@ const names=['CAM_01_Top_RoofHidden','CAM_02_Forklift_Driver_Aisle_A06_A07','CAM
   'CAM_04_Overhead_Crane_Area','CAM_05_Exterior_SouthWest','CAM_06_Shipping_Dock_S05',''];
 assert.deepEqual(names.map((name,index)=>designerCameraLabel(name,index)),
   ['من أعلى','داخل الممر','رصيف الاستلام','الرافعة الجسرية','من الخارج','رصيف الشحن','لقطة 7']);
+// Cameras the designer names in Arabic, as its prompt now asks, keep their name.
+assert.deepEqual(['CAM 01 من أعلى','CAM_03_المجلس','cam-4-الصالة الرئيسية'].map((name,index)=>designerCameraLabel(name,index)),
+  ['من أعلى','المجلس','الصالة الرئيسية']);
 console.log('PASS: the designer cameras get Arabic names, and an unknown one a number');
 
 // The «عرض المجسّم» handler of the shipped page.
