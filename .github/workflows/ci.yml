@@ -873,6 +873,7 @@ jobs:
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
             tests/remediation/test_approved_viewer_browser.cjs \
+            tests/remediation/test_designer_viewer_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \
             tests/remediation/test_context_objects_browser.cjs
       - uses: actions/upload-artifact@v4

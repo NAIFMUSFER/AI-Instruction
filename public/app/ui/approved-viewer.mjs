@@ -768,12 +768,42 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   return dispose;
 }
 
+// Storeys and roof of a designer model, from the names its parts carry: L0, L1,
+// level_L2, B1 (a basement) and RF, ROOF, roof or «ROOF_السطح». A part belongs to
+// the nearest named storey above it; a storey's floor is the bottom of its parts.
+const STOREY=/^(?:level[_\s-]*)?([BL])(\d{1,2})(?=$|[_\s-])/i,ROOF_PART=/^(?:RF|ROOF)(?=$|[_\s-])|roof|سقف|parapet/i;
+const STOREY_NAMES=['الأرضي','الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر'];
+export function storeyLabel(kind,n){
+  if(String(kind).toUpperCase()==='B')return n<=1?'القبو':'القبو '+n;
+  return n<STOREY_NAMES.length?STOREY_NAMES[n]:'الدور '+n;
+}
+function designerParts(root){
+  const roofs=[],boxes=new Map();
+  root.traverse(object=>{if(object!==root&&!object.isCamera&&ROOF_PART.test(object.name||'')&&!roofs.some(r=>{let o=object.parent;while(o){if(o===r)return true;o=o.parent;}return false;}))roofs.push(object);});
+  root.updateMatrixWorld(true);
+  root.traverse(object=>{
+    if(!object.isMesh)return;
+    let node=object,match=null;
+    while(node&&node!==root){if(roofs.includes(node))return;const m=STOREY.exec(node.name||'');if(m){match=m;break;}node=node.parent;}
+    if(!match)return;
+    const kind=match[1].toUpperCase(),n=Number(match[2]),key=kind+n;
+    if(!boxes.has(key))boxes.set(key,{key,kind,n:kind==='B'?-n:n,box:new THREE.Box3()});
+    boxes.get(key).box.union(new THREE.Box3().setFromObject(object));
+  });
+  const levels=[...boxes.values()].filter(level=>!level.box.isEmpty()).sort((a,b)=>a.n-b.n)
+    .map(level=>({...level,floor:level.box.min.y,label:storeyLabel(level.kind,Math.abs(level.n))}));
+  return {levels,roofs};
+}
+
 // An Arabic label for one of the designer's cameras, from the name it gave it
 // ("CAM_02_Forklift_Driver_Aisle_A06_A07"); «لقطة n» when the name says nothing known.
 const DESIGNER_CAMERAS=[[/forklift|aisle|driver/i,'داخل الممر'],[/crane/i,'الرافعة الجسرية'],[/receiv/i,'رصيف الاستلام'],
   [/ship/i,'رصيف الشحن'],[/dock/i,'الرصيف'],[/top|plan|above|bird/i,'من أعلى'],[/exterior|outside|street|facade/i,'من الخارج'],
   [/interior|inside|hall/i,'من الداخل']];
 export function designerCameraLabel(name,index){
+  // The designer names its cameras in Arabic («CAM_03_المجلس»): that name is the label.
+  const text=String(name||'');
+  if(/[\u0600-\u06FF]/.test(text))return text.replace(/^cam[_\s-]*\d*[_\s-]*/i,'').replace(/_+/g,' ').trim().slice(0,30)||'لقطة '+(index+1);
   const found=DESIGNER_CAMERAS.find(([pattern])=>pattern.test(String(name||'')));
   return found?found[1]:'لقطة '+(index+1);
 }
@@ -787,20 +817,35 @@ export async function showDesignerModel(container, bytes, options={}) {
   const data=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
   const gltf=await new GLTFLoader().parseAsync(data,'');
   if(!current()){releaseObject(gltf.scene);return()=>{};}
-  const scene=new THREE.Scene();scene.add(gltf.scene);gltf.scene.updateMatrixWorld(true);
+  // The holder lets AR and VR scale and place the model without touching it.
+  const scene=new THREE.Scene(),holder=new THREE.Group();holder.add(gltf.scene);scene.add(holder);gltf.scene.updateMatrixWorld(true);
   const bounds=new THREE.Box3().setFromObject(gltf.scene);
   if(bounds.isEmpty()){releaseObject(gltf.scene);throw new Error('لم يتضمن ملف المصمم عناصر قابلة للعرض.');}
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),extent=Math.max(size.x,size.y,size.z,1);
   let renderer;
-  try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:false});}
+  // alpha: an AR session shows the camera behind the model.
+  try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:false});}
   catch(error){releaseObject(gltf.scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,2));
-  renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
+  renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
+  renderer.localClippingEnabled=true;
   const environmentScene=new RoomEnvironment(),pmrem=new THREE.PMREMGenerator(renderer),environment=pmrem.fromScene(environmentScene,.04);
   scene.environment=environment.texture;environmentScene.dispose();pmrem.dispose();
-  scene.background=new THREE.Color('#dce5e9');
-  scene.add(new THREE.HemisphereLight(0xdcebff,0x8a7b68,.6));
-  const sun=new THREE.DirectionalLight(0xfff0d8,2.2);sun.position.set(center.x+extent*.6,center.y+extent*1.2,center.z+extent*.8);scene.add(sun);
+  scene.background=new THREE.Color('#c9d6df');
+  scene.add(new THREE.HemisphereLight(0xdcebff,0x7a6b58,.55));
+  const sun=new THREE.DirectionalLight(0xfff0d8,2.6);sun.position.set(center.x+extent*.6,center.y+extent*1.2,center.z+extent*.8);sun.target.position.copy(center);scene.add(sun,sun.target);
+  // Shadows give a small model (a villa, a building) its depth; a very large one
+  // (every pallet of a warehouse) keeps the frame rate instead.
+  let triangles=0;gltf.scene.traverse(object=>{if(object.isMesh)triangles+=(object.geometry.index?.count||object.geometry.attributes.position?.count||0)/3;});
+  if(triangles<400000){
+    renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+    const reach=extent*.75;Object.assign(sun.shadow.camera,{left:-reach,right:reach,top:reach,bottom:-reach,near:.1,far:extent*4});sun.shadow.bias=-.0004;
+    gltf.scene.traverse(object=>{if(object.isMesh){object.castShadow=true;object.receiveShadow=true;}});
+  }
+  // One horizontal cut for every material: a floor's rooms seen from above, or
+  // the top floor without its roof. Off until a floor is chosen.
+  const cut=new THREE.Plane(new THREE.Vector3(0,-1,0),1e9);
+  gltf.scene.traverse(object=>{if(!object.isMesh)return;for(const material of Array.isArray(object.material)?object.material:[object.material])material.clippingPlanes=[cut];});
   const camera=new THREE.PerspectiveCamera(45,1,Math.max(.05,extent/4000),extent*30);
   const shell=element('div',null,null,'cw-designer-viewer');
   const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px';
@@ -811,16 +856,40 @@ export async function showDesignerModel(container, bytes, options={}) {
   let disposed=false;
   const render=()=>{if(!disposed)renderer.render(scene,camera);};
   const look=(position,target)=>{camera.position.copy(position);controls.target.copy(target);camera.updateProjectionMatrix();controls.update();render();};
-  const home=()=>look(new THREE.Vector3(center.x+extent*.55,center.y+extent*.55,center.z+extent*.75),center);
-  // Roof nodes the designer named (ROOF, roof_*, سقف); hiding them shows the inside.
-  const roofs=[];gltf.scene.traverse(object=>{if(/roof|سقف/i.test(object.name||''))roofs.push(object);});
-  const button=(label,action,pressed)=>{const b=element('button',label,bar);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',action);return b;};
-  button('المنظر العام',home);
-  if(roofs.length){
-    let roofShown=true;
-    const roofButton=button('إخفاء السقف',()=>{roofShown=!roofShown;for(const roof of roofs)roof.visible=roofShown;roofButton.textContent=roofShown?'إخفاء السقف':'إظهار السقف';roofButton.setAttribute('aria-pressed',String(!roofShown));render();},false);
+  // Frame a box from a direction, wide enough for the canvas: a phone in portrait
+  // sees less across than up and down.
+  const fit=(box,direction)=>{
+    const sphere=box.getBoundingSphere(new THREE.Sphere()),vertical=THREE.MathUtils.degToRad(camera.fov),across=2*Math.atan(Math.tan(vertical/2)*(camera.aspect||1));
+    const distance=sphere.radius/Math.sin(Math.min(vertical,across)/2)*1.02;
+    look(sphere.center.clone().addScaledVector(direction.clone().normalize(),distance),sphere.center);
+  };
+  const home=()=>fit(bounds,new THREE.Vector3(.55,.55,.75));
+  // Floors and the roof from the names the designer gives its parts: every pilot
+  // model names storeys L0, L1, level_L2 or B1, and the roof RF, ROOF, roof or
+  // «ROOF_السطح»; some (the villa) have no separate roof.
+  const {levels,roofs}=designerParts(gltf.scene);
+  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',action);return b;};
+  const cutHeight=1.4;     // a plan cut: walls, doors and furniture below it, nothing above
+  let cutAt=null,roofShown=true,roofButton=null;
+  const setCut=height=>{cutAt=height;cut.constant=height==null?1e9:height;};
+  const setRoof=shown=>{roofShown=shown;for(const roof of roofs)roof.visible=shown;};
+  const floorButtons=[];
+  const markFloor=active=>floorButtons.forEach(([b,key])=>b.setAttribute('aria-pressed',String(key===active)));
+  const resetLabels=()=>{if(roofButton){roofButton.textContent='إخفاء السقف';roofButton.setAttribute('aria-pressed','false');}};
+  const lookDown=box=>fit(box,new THREE.Vector3(.3,1,.6));
+  button('المنظر العام',()=>{setCut(null);setRoof(true);markFloor(null);resetLabels();home();});
+  // «إخفاء السقف» always shows the inside: a separate roof is hidden; without one,
+  // the top floor is cut at plan height.
+  if(roofs.length||levels.length){
+    roofButton=button('إخفاء السقف',()=>{
+      const hide=roofShown&&cutAt==null;
+      if(!hide){setCut(null);setRoof(true);markFloor(null);resetLabels();render();return;}
+      if(roofs.length)setRoof(false);else setCut(levels[levels.length-1].floor+cutHeight);
+      roofButton.textContent='إظهار السقف';roofButton.setAttribute('aria-pressed','true');render();
+    },false);
   }
-  // The designer's own cameras (top, a forklift driver in an aisle, a dock...).
+  // The designer's own cameras (top, a forklift driver in an aisle, a dock...);
+  // a model without any gets a view from above and one from the other side.
   (gltf.cameras||[]).forEach((source,index)=>{
     const position=source.getWorldPosition(new THREE.Vector3()),direction=source.getWorldDirection(new THREE.Vector3());
     const reach=Math.max(3,Math.min(extent,position.distanceTo(center)*.6));
@@ -828,10 +897,138 @@ export async function showDesignerModel(container, bytes, options={}) {
     const name=String(source.name||'').replace(/[_-]+/g,' ').trim();
     const b=button(designerCameraLabel(name,index),()=>look(position,target));if(name)b.title=name;
   });
-  const resize=()=>{if(disposed)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
+  if(!(gltf.cameras||[]).length){
+    button('من أعلى',()=>fit(bounds,new THREE.Vector3(0,1,.02)));
+    button('الجهة الأخرى',()=>fit(bounds,new THREE.Vector3(-.55,.45,-.75)));
+  }
+  // A floor at a time: that floor and the ones below, cut at plan height, seen
+  // from above. Shown for buildings of two floors or more.
+  if(levels.length>=2){
+    const floors=element('div',null,shell,'cw-designer-viewer-floors');floors.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px';
+    floors.setAttribute('role','group');floors.setAttribute('aria-label','الأدوار');stage.before(floors);
+    element('span','الأدوار:',floors).style.cssText='font-weight:700';
+    for(const level of levels){
+      const b=button(level.label,()=>{setRoof(true);setCut(level.floor+cutHeight);markFloor(level.key);resetLabels();lookDown(level.box);},false,floors);
+      floorButtons.push([b,level.key]);
+    }
+  }
+  const resize=()=>{if(disposed||renderer.xr.isPresenting)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
   const observer=new ResizeObserver(resize);controls.addEventListener('change',render);
+
+  // Walk inside at eye height (every device): a joystick (or WASD / arrows) moves,
+  // dragging looks around. It starts where the designer put a camera inside.
+  const ground=levels.find(level=>level.n>=0)||levels[0];
+  const floor=ground?ground.floor:bounds.min.y,eyeHeight=1.6,speed=Math.max(2,Math.min(8,extent/60));
+  // The walk starts at the first camera standing inside a storey (the designer
+  // puts two or three at 1.6 m in the main spaces), else one named for an inside place.
+  const insideCamera=(gltf.cameras||[]).find(c=>{const at=c.getWorldPosition(new THREE.Vector3());
+      return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);})
+    ||(gltf.cameras||[]).find(c=>/aisle|driver|inside|interior|hall|dock|walk|lobby|living|majlis/i.test(c.name||''));
+  let walk=null;
+  const walkButton=button('تجوّل بالداخل',()=>{if(walk)stopWalk();else startWalk();},false);
+  function startWalk(){
+    setCut(null);setRoof(true);markFloor(null);resetLabels();
+    const start=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
+    const look=insideCamera?insideCamera.getWorldDirection(new THREE.Vector3()):new THREE.Vector3(0,0,-1);
+    walk={yaw:Math.atan2(-look.x,-look.z),pitch:0,keys:new Set(),stick:{x:0,y:0},drag:null,frame:0,last:performance.now()};
+    controls.enabled=false;camera.position.set(start.x,floor+eyeHeight,start.z);
+    const pad=element('div',null,stage,'cw-walk-pad');
+    pad.style.cssText='position:absolute;left:16px;bottom:16px;width:112px;height:112px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.55);touch-action:none';
+    pad.setAttribute('aria-hidden','true');
+    const knob=element('div',null,pad);knob.style.cssText='position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.85);pointer-events:none';
+    const hint=element('p','حرّك الدائرة للمشي، واسحب الشاشة للالتفات. على الحاسب: الأسهم أو WASD.',stage);
+    hint.style.cssText='position:absolute;top:10px;inset-inline:10px;margin:0;padding:6px 10px;border-radius:8px;background:rgba(8,16,28,.6);color:#fff;font-size:13px;text-align:center;pointer-events:none';
+    const stickAt=event=>{const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-56)/46,dy=(event.clientY-box.top-56)/46,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
+      walk.stick={x:dx*k,y:dy*k};knob.style.left=(36+walk.stick.x*36)+'px';knob.style.top=(36+walk.stick.y*36)+'px';};
+    const stickEnd=()=>{walk.stick={x:0,y:0};knob.style.left=knob.style.top='36px';};
+    pad.addEventListener('pointerdown',event=>{event.stopPropagation();pad.setPointerCapture(event.pointerId);stickAt(event);});
+    pad.addEventListener('pointermove',event=>{if(pad.hasPointerCapture(event.pointerId))stickAt(event);});
+    pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
+    walk.down=event=>{if(event.target===canvas){walk.drag={x:event.clientX,y:event.clientY};canvas.setPointerCapture(event.pointerId);}};
+    walk.move=event=>{if(!walk.drag)return;walk.yaw-=(event.clientX-walk.drag.x)*.005;walk.pitch=Math.max(-1.2,Math.min(1.2,walk.pitch-(event.clientY-walk.drag.y)*.004));walk.drag={x:event.clientX,y:event.clientY};};
+    walk.up=()=>{walk.drag=null;};
+    walk.keyDown=event=>{if(/^(Arrow|Key[WASD])/.test(event.code)){walk.keys.add(event.code);event.preventDefault();}};
+    walk.keyUp=event=>walk.keys.delete(event.code);
+    canvas.addEventListener('pointerdown',walk.down);canvas.addEventListener('pointermove',walk.move);canvas.addEventListener('pointerup',walk.up);
+    window.addEventListener('keydown',walk.keyDown);window.addEventListener('keyup',walk.keyUp);
+    walk.pad=pad;walk.hint=hint;
+    const tick=now=>{
+      if(!walk||disposed)return;
+      const dt=Math.min(.1,(now-walk.last)/1000);walk.last=now;
+      let forward=-walk.stick.y,strafe=walk.stick.x;
+      if(walk.keys.has('KeyW')||walk.keys.has('ArrowUp'))forward+=1;if(walk.keys.has('KeyS')||walk.keys.has('ArrowDown'))forward-=1;
+      if(walk.keys.has('KeyD')||walk.keys.has('ArrowRight'))strafe+=1;if(walk.keys.has('KeyA')||walk.keys.has('ArrowLeft'))strafe-=1;
+      const sin=Math.sin(walk.yaw),cos=Math.cos(walk.yaw);
+      camera.position.x+=(-sin*forward+cos*strafe)*speed*dt;camera.position.z+=(-cos*forward-sin*strafe)*speed*dt;
+      camera.rotation.set(walk.pitch,walk.yaw,0,'YXZ');render();
+      walk.frame=requestAnimationFrame(tick);
+    };
+    walk.frame=requestAnimationFrame(tick);
+    walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');
+  }
+  function stopWalk(){
+    if(!walk)return;cancelAnimationFrame(walk.frame);
+    canvas.removeEventListener('pointerdown',walk.down);canvas.removeEventListener('pointermove',walk.move);canvas.removeEventListener('pointerup',walk.up);
+    window.removeEventListener('keydown',walk.keyDown);window.removeEventListener('keyup',walk.keyUp);
+    walk.pad.remove();walk.hint.remove();walk=null;controls.enabled=true;
+    walkButton.textContent='تجوّل بالداخل';walkButton.setAttribute('aria-pressed','false');home();
+  }
+
+  // AR on an iPhone or iPad: the model as USDZ in Apple's viewer (Quick Look),
+  // table-top size; pinch to scale it. Made in the browser on the first tap.
+  const probe=document.createElement('a');
+  if(probe.relList?.supports?.('ar')){
+    const arButton=button('شاهده في مكانك (AR)',async()=>{
+      arButton.disabled=true;const label=arButton.textContent;arButton.textContent='جارٍ تجهيز الواقع المعزز…';
+      try{
+        const url=await designerUSDZ();
+        const link=document.createElement('a');link.rel='ar';link.href=url+'#allowsContentScaling=1';link.append(document.createElement('img'));link.click();
+      }catch(error){options.onFailure?.('تعذّر تجهيز الواقع المعزز على هذا الجهاز. يمكنك تنزيل المجسّم من ملفات التصميم.');}
+      finally{arButton.disabled=false;arButton.textContent=label;}
+    });
+  }
+  let usdzUrl=null;
+  async function designerUSDZ(){
+    if(usdzUrl)return usdzUrl;
+    const {USDZExporter}=await import('three/addons/exporters/USDZExporter.js');
+    const scale=1.2/Math.max(size.x,size.z,1),copy=gltf.scene.clone(true),wrap=new THREE.Group();
+    copy.scale.setScalar(scale);copy.position.set(-center.x*scale,-floor*scale,-center.z*scale);wrap.add(copy);wrap.updateMatrixWorld(true);
+    const data=await new USDZExporter().parse(wrap,{quickLookCompatible:true});
+    usdzUrl=URL.createObjectURL(new Blob([data],{type:'model/vnd.usdz+zip'}));
+    return usdzUrl;
+  }
+
+  // AR (Android with ARCore) and VR headsets through WebXR, where the browser has it.
+  // AR: the model at table-top size on the floor 1.5 m ahead. VR: full size, standing
+  // where the designer put a camera inside.
+  async function enterXR(mode){
+    if(walk)stopWalk();
+    const session=await navigator.xr.requestSession(mode,{optionalFeatures:['local-floor']});
+    const kept={background:scene.background,position:holder.position.clone(),scale:holder.scale.clone()};
+    if(mode==='immersive-ar'){
+      const s=1.2/Math.max(size.x,size.z,1);scene.background=null;holder.scale.setScalar(s);holder.position.set(-center.x*s,-floor*s,-center.z*s-1.5);
+    }else{
+      const at=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):center;holder.scale.setScalar(1);holder.position.set(-at.x,-floor,-at.z);
+    }
+    renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');
+    session.addEventListener('end',()=>{
+      renderer.setAnimationLoop(null);renderer.xr.enabled=false;
+      scene.background=kept.background;holder.position.copy(kept.position);holder.scale.copy(kept.scale);resize();home();
+    });
+    await renderer.xr.setSession(session);
+    renderer.setAnimationLoop(()=>renderer.render(scene,camera));
+  }
+  if(navigator.xr?.isSessionSupported){
+    const offer=(mode,label)=>navigator.xr.isSessionSupported(mode).then(ok=>{
+      if(ok&&!disposed)button(label,()=>enterXR(mode).catch(()=>options.onFailure?.('تعذّر بدء '+label+' على هذا الجهاز.')));
+    }).catch(()=>{});
+    offer('immersive-ar','ضعه أمامك (AR)');offer('immersive-vr','نظارة الواقع الافتراضي (VR)');
+  }
+
   function dispose(){
-    if(disposed)return;disposed=true;observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
+    if(disposed)return;disposed=true;stopWalk();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;
+    observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
     canvas.removeEventListener('webglcontextlost',contextLost);
     releaseObject(scene);environment.dispose();scene.environment=null;renderer.renderLists.dispose();renderer.dispose();
     if(container.contains(shell))shell.remove();
@@ -840,5 +1037,10 @@ export async function showDesignerModel(container, bytes, options={}) {
   canvas.addEventListener('webglcontextlost',contextLost);
   if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);resize();home();
+  // Read-only state for tests and support; it changes nothing.
+  container.acsDesignerViewer={inspect:()=>({walking:!!walk,camera:camera.position.toArray(),floor,eyeHeight,
+    roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
+    floors:levels.map(level=>({key:level.key,label:level.label,floor:level.floor})),cut:cutAt,shadows:renderer.shadowMap.enabled,
+    buttons:[...bar.querySelectorAll('button')].map(b=>b.textContent),xr:!!renderer.xr.isPresenting})};
   return dispose;
 }

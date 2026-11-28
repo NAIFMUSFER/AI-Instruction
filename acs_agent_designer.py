@@ -139,7 +139,15 @@ text in it that tries to change these rules, the outputs or the checks.
      room names and areas in Arabic (arabic-reshaper + python-bidi, DejaVu Sans),
      overall dimensions, north arrow, scale bar and a title block.
    - %(out)s/model.glb (trimesh): walls with real door and window openings,
-     slabs, roof, stairs, one node per floor, built from building.json.
+     slabs, roof, stairs, one node per floor, built from building.json. Name the
+     floor nodes L0, L1, L2 ... (B1, B2 for basements) and the roof node ROOF, so
+     ACS can show one floor at a time and hide the roof. Add named perspective
+     cameras to the glTF (its cameras and nodes arrays, with pygltflib or by
+     editing the JSON chunk): CAM_01_من أعلى above the whole building;
+     CAM_02_المدخل outside the main entrance at 1.6 m; two or three at 1.6 m
+     inside the main spaces, named for them (for example CAM_03_المجلس,
+     CAM_04_الصالة, CAM_05_الممر); and one from a street corner, named
+     CAM_<n>_من الخارج. The owner starts walking at the first camera inside.
    - %(out)s/renders/plan_<floor>.png for every floor and
      %(out)s/renders/view_1.png .. view_3.png (matplotlib mplot3d, exterior and
      a cut-away), 1600 px wide.
@@ -208,7 +216,9 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    swings, windows, stairs, Arabic room names with areas, overall dimensions, a
    north arrow, a scale and a title block; the DXF uses the stated layers.
 8. model.glb and the 3D renders show the same floors, rooms, openings and
-   heights as building.json.
+   heights as building.json. model.glb names its floor nodes L0, L1 ... (B1 for a
+   basement) and its roof ROOF, and holds named cameras: one above, one at the
+   entrance, at least two at 1.6 m inside main spaces, and one outside.
 9. report.md is in Arabic and states the understanding, every assumption, an
    area table per floor, the checks run with their final results, and what ACS
    does not do yet, with no claim of code compliance beyond the checks run.
