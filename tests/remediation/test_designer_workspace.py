@@ -270,6 +270,22 @@ class Http(unittest.IsolatedAsyncioTestCase):
         status, body = await call(self.middleware, {"action": "designer_file", "job_id": JOB, "file_id": "file_chk0000001"})
         self.assertEqual((status, body["error"]["code"]), (404, "REVISION_NOT_FOUND"), "ACS's own checks are not a deliverable")
 
+    async def test_a_detailed_model_is_served_and_only_an_oversized_file_refused(self):
+        # Live 2026-11-28: the warehouse's model.glb is 14.8 MB (every pallet load
+        # modelled) and the 12 MB limit refused it; the viewer showed nothing.
+        import base64
+        await self.design()
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.finish(sid)
+        model = b"glTF" + bytes(15 * 1024 * 1024)
+        self.api.files[sid].append({"id": "file_glb0000001", "filename": "model.glb", "size_bytes": len(model)})
+        self.api.contents["file_glb0000001"] = model
+        status, body = await call(self.middleware, {"action": "designer_file", "job_id": JOB, "file_id": "file_glb0000001"})
+        self.assertEqual((status, body["name"], len(base64.b64decode(body["data_base64"]))), (200, "model.glb", len(model)))
+        with patch.object(DW, "FILE_MAX_BYTES", 1024 * 1024):
+            status, body = await call(self.middleware, {"action": "designer_file", "job_id": JOB, "file_id": "file_glb0000001"})
+        self.assertEqual(body["error"]["code"], "ARTIFACT_TOO_LARGE")
+
     async def test_the_daily_cap_refuses_before_any_session_is_opened(self):
         with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "500"}):
             status, body = await self.design()
