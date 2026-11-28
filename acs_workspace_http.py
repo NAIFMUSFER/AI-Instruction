@@ -43,6 +43,20 @@ MAX_PROVIDER_CALLS = 12        # the most one quick generation may use, resumes 
 BEYOND_QUICK_MESSAGE = "هذا المشروع أكبر مما يرسمه التوليد السريع ضمن حده الأعلى (12 طلبًا)، فتوقف قبل اكتمال المخطط."
 
 
+def _running_job(store, project_id):
+    """The project's one RUNNING job (the database allows one), so any device
+    the owner opens follows it; None when there is none or the read fails."""
+    try:
+        rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
+                              + "&state=eq.RUNNING&select=id,checkpoint,created_at&limit=1")
+    except PlanError:
+        return None
+    row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    if not row or not isinstance(row.get("id"), str):
+        return None
+    return {"id": row["id"], "design": DESIGNER.is_designer(row), "created_at": row.get("created_at")}
+
+
 def _calls_to_finish(row):
     """Calls a resume would still need, read from the layout the job saved.
 
@@ -533,6 +547,7 @@ class WorkspaceMiddleware:
                 SERVICE.checked_command(command, {"revision_id"})
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
                 result["designer_enabled"] = DESIGNER.enabled(actor_id)
+                result["running_job"] = await asyncio.to_thread(_running_job, store, project_id)
             elif action == "research":
                 SERVICE.checked_command(command, {"city", "building_type"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)

@@ -1028,14 +1028,22 @@ def _designer(request: Request, work):
         return JSONResponse(status_code=exc.status, content={"error": {"code": exc.code}})
 
 
+def _designer_tag(tag):
+    """The pilot's sessions by default; a workspace design with tag=designer."""
+    if tag not in ("designer-pilot", "designer"):
+        raise HTTPException(status_code=404)
+    return tag
+
+
 @app.post("/admin/designer/sessions")
 def designer_start(request: Request, body: DesignerStart):
     return _designer(request, lambda D: D.start(body.brief, body.title, body.budget_cents))
 
 
 @app.get("/admin/designer/sessions/{session_id}")
-def designer_status(request: Request, session_id: str):
-    return _designer(request, lambda D: D.status(session_id))
+def designer_status(request: Request, session_id: str, tag: str = "designer-pilot"):
+    _designer_guard(request)
+    return _designer(request, lambda D: D.status(session_id, tag=_designer_tag(tag)))
 
 
 @app.post("/admin/designer/sessions/{session_id}/resume")
@@ -1044,17 +1052,18 @@ def designer_resume(request: Request, session_id: str):
 
 
 @app.get("/admin/designer/sessions/{session_id}/files")
-def designer_files(request: Request, session_id: str):
-    return _designer(request, lambda D: {"files": D.outputs(session_id)})
+def designer_files(request: Request, session_id: str, tag: str = "designer-pilot"):
+    _designer_guard(request)
+    return _designer(request, lambda D: {"files": D.outputs(session_id, tag=_designer_tag(tag))})
 
 
 @app.get("/admin/designer/sessions/{session_id}/files/{file_id}")
-def designer_file(request: Request, session_id: str, file_id: str):
+def designer_file(request: Request, session_id: str, file_id: str, tag: str = "designer-pilot"):
     import mimetypes
     from fastapi.responses import Response
 
     def work(D):
-        name, data = D.download(session_id, file_id)
+        name, data = D.download(session_id, file_id, tag=_designer_tag(tag))
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", name or "file")[:120]
         kind = mimetypes.guess_type(safe)[0] or "application/octet-stream"
         return Response(content=data, media_type=kind,

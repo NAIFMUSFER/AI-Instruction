@@ -35,6 +35,10 @@ class JobsTable:
         job_id = path.rsplit("id=eq.", 1)[-1]
         with self.lock:
             if method == "GET":
+                if "&state=eq.RUNNING" in path and "&id=eq." not in path:   # the project's running job
+                    project = path.split("project_id=eq.", 1)[1].split("&", 1)[0]
+                    return [copy.deepcopy(r) for r in self.rows.values()
+                            if r.get("project_id") == project and r.get("state") == "RUNNING"][:1]
                 if "&id=eq." not in path:   # generated-version listing
                     wanted = [r for r in self.rows.values() if r.get("error_code") == "GENERATION_CONFLICT"
                               and r.get("state") == "FAILED"]
