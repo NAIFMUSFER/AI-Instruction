@@ -34,7 +34,9 @@ NOTE = "تصميم ACS Designer · "
 DAILY_CAP_CENTS = 4000            # USD 40 per rolling 24 hours, all workspace sessions together
 SESSION_BUDGET_CENTS = 1000       # USD 10: the most one project may spend
 BUILDING_MAX_BYTES = 900_000      # the review's canonical model limit
-FILE_MAX_BYTES = 12 * 1024 * 1024
+# A detailed model is large: the live warehouse (2026-11-28) wrote a 14.8 MB
+# model.glb, every pallet load modelled. The pilot's were under 0.5 MB.
+FILE_MAX_BYTES = 40 * 1024 * 1024
 POLL_EVERY_S = 15.0
 
 _ERRORS = {
