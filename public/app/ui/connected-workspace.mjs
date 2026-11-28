@@ -116,7 +116,7 @@ function progressTick(){
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
-  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
+  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… المهمة مستمرة على الخادم.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا، والمهمة مستمرة على الخادم.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
   const text=labels[phase]||labels.CHECKING;
   if($('cwJobPhase').textContent!==text)$('cwJobPhase').textContent=text;
   $('cwJobProgress').dataset.phase=phase;
@@ -594,7 +594,7 @@ async function handleJob(job) {
     status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.'+next,true);setBusy(false);return;
   }
   progressPhase(job.phase||job.state,true);if(job.progress?.total)$('cwJobHeartbeat').textContent+=job.kind==='design'?' مضت '+job.progress.completed+' دقيقة من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة.':' اكتملت '+job.progress.completed+' من '+job.progress.total+' مجموعات في هذه المرحلة.';status('جارٍ إعداد المخطط. يمكنك مغادرة الصفحة والعودة لمتابعة المهمة نفسها.');
-  clearTimeout(pollTimer);pollTimer=setTimeout(()=>poll().catch(e=>{status('انقطع الاتصال. اضغط متابعة المهمة عند عودة الشبكة.',true);}),4000);
+  schedulePoll(4000);
 }
 const CHOICE_ADOPTED='اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته.';
 function showChoice(jobId){const box=$('cwChoice');box.dataset.job=jobId;box.hidden=false;}
@@ -616,6 +616,39 @@ async function listGenerated(){
   for(const v of open){const b=el('button','استخدام النسخة المولّدة المحفوظة',host);b.type='button';b.dataset.mutate='';b.addEventListener('click',()=>run(()=>useGenerated(v.job_id)));}
 }
 async function poll(){if(!pendingJob)return;try{await handleJob((await api({action:'job',job_id:pendingJob})).job);}catch(e){progressPhase('UNKNOWN');if(e.code==='REVISION_NOT_FOUND')$('cwDismissJob').hidden=false;throw e;}}
+// Live 2026-11-29: the owner left Safari for a moment, online, and came back to
+// «انقطع الاتصال»: iOS suspends a page in the background, cuts its request and
+// fires its timeout late, and one failed check stopped the follow-up until a press.
+// A passing failure (no answer, a timeout, 429, a 5xx) is now asked again by
+// itself, soon and then less often; the page also asks at once when it is shown
+// again, comes back from the cache or goes online. A refusal (401, 404…) still stops.
+const transientPoll=e=>!Number.isInteger(e?.status)||e.status===0||e.status===408||e.status===429||e.status>=500;
+let pollFailures=0,polling=false;
+function schedulePoll(delay){clearTimeout(pollTimer);pollTimer=setTimeout(autoPoll,delay);}
+async function autoPoll(){
+  if(!pendingJob||polling)return;
+  polling=true;
+  try{await poll();pollFailures=0;}
+  catch(e){
+    if(!pendingJob)return;
+    if(!transientPoll(e)){status(ownerMessage(e?.code,e?.message,'تعذّر التحقق من حالة المهمة. اضغط متابعة المهمة.'),true);return;}
+    pollFailures++;
+    const lost=pollFailures>=6;progressPhase(lost?'OFFLINE':'RECONNECTING');
+    status(lost?'لا نصل إلى الخادم منذ دقائق. نعيد المحاولة تلقائيًا، ويمكنك الضغط على متابعة المهمة.':'جارٍ إعادة الاتصال بالخادم…',lost);
+    schedulePoll(pollFailures===1?1500:Math.min(30000,4000*2**Math.min(pollFailures-1,3)));
+  }
+  finally{polling=false;}
+}
+function pollNow(){if(pendingJob&&progressState&&!busy){pollFailures=0;schedulePoll(0);}}
+// The project's running job (started on another device, or before this page's
+// storage was cleared) is followed on open and on «تحديث».
+function followRunning(){
+  const running=state?.running_job;
+  if(pendingJob||typeof running?.id!=='string'||!running.id)return false;
+  const at=Date.parse(running.created_at);
+  beginJob(running.id,{startedAt:Number.isFinite(at)&&at<=Date.now()?at:Date.now(),fromSubmission:false,design:running.design===true});
+  $('cwRecoverJob').hidden=false;return true;
+}
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function bytes64(str){return Uint8Array.from(atob(str),c=>c.charCodeAt(0));}
 async function exportFile(format, display=false){
@@ -780,7 +813,10 @@ function mount(){
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
   designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما رسمه المصمم لهذه النسخة: المخططات وملف AutoCAD والمجسم والتقرير والصور.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div>';
   $('cwReviewContent').prepend(designFiles);
-  $('cwReload').addEventListener('click',()=>run(async()=>{await refresh();status('فتحنا آخر نسخة محفوظة.');}));
+  $('cwReload').addEventListener('click',()=>run(async()=>{await refresh();if(followRunning()){status('فتحنا آخر نسخة محفوظة، ونتابع التصميم الجاري.');schedulePoll(0);}else status('فتحنا آخر نسخة محفوظة.');}));
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pollNow();});
+  window.addEventListener('pageshow',event=>{if(event.persisted)pollNow();});
+  window.addEventListener('online',pollNow);
   $('cwRecoverJob').addEventListener('click',()=>run(poll));
   $('cwKeepEdit').addEventListener('click',()=>run(keepEdit));
   $('cwUseGenerated').addEventListener('click',()=>run(()=>useGenerated($('cwChoice').dataset.job)));
@@ -833,9 +869,8 @@ async function start(){
   try{const saved=JSON.parse(localStorage.getItem(jobKey())||'null');if(typeof saved?.jobId==='string'&&saved.jobId)beginJob(saved.jobId,saved);}catch(e){}
   // A job started on another device (or this one before its storage was cleared)
   // is the project's running job: follow it here too.
-  const running=state?.running_job;
-  if(!pendingJob&&typeof running?.id==='string'&&running.id){const at=Date.parse(running.created_at);beginJob(running.id,{startedAt:Number.isFinite(at)&&at<=Date.now()?at:Date.now(),fromSubmission:false,design:running.design===true});}
-  if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);poll().catch(safeError);}
+  followRunning();
+  if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);autoPoll();}
   listGenerated();
 }
 window.addEventListener('storage',event=>{
