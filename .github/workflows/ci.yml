@@ -854,6 +854,7 @@ jobs:
             tests/remediation/test_guest_recovery_writes.cjs \
             tests/remediation/test_residential_presentation.js \
             tests/remediation/test_approved_viewer_framing.mjs \
+            tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
             tests/remediation/test_audit_frontend_brief.mjs \

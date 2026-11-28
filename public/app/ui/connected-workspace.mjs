@@ -1,5 +1,5 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
-import {showApprovedGLTF} from './approved-viewer.mjs';
+import {showApprovedGLTF,showDesignerModel} from './approved-viewer.mjs';
 import {createBriefEditor} from './brief-review.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
@@ -134,7 +134,7 @@ function beginJob(id,saved=null,read=!!saved?.read,design=!!saved?.design){
 }
 function stopProgress(){clearInterval(progressTimer);progressTimer=null;progressState=null;if($('cwJobProgress'))$('cwJobProgress').hidden=true;}
 function safeError(e) {
-  const friendly={APPROVAL_REQUIRED:'اعتمد النسخة المختارة قبل التحويل والتصدير.',DOWNSTREAM_GEOMETRY_NOT_SPECIFIED:'تحتاج عناصر النسخة إلى أبعاد إضافية قبل عرض 3D. اطلب استكمالها في المحادثة ثم راجع النسخة الجديدة.',DOWNSTREAM_GEOMETRY_INVALID:'توجد أبعاد غير صالحة للتحويل إلى 3D. راجع العناصر وعدّلها في نسخة جديدة.',STALE_REVISION:'وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد العملية.',LOCK_VIOLATION:'هذا التعديل يمس عنصرًا مقفلًا. عدّل الطلب أو ألغِ قفله أولًا.'};
+  const friendly={APPROVAL_REQUIRED:'اعتمد النسخة المختارة قبل التحويل والتصدير.',DOWNSTREAM_GEOMETRY_NOT_SPECIFIED:'تحتاج عناصر النسخة إلى أبعاد إضافية قبل عرض 3D. اطلب استكمالها في المحادثة ثم راجع النسخة الجديدة.',DOWNSTREAM_PROVENANCE_NOT_SPECIFIED:'بعض عناصر هذه النسخة بلا معرّف ثابت، فلا يُبنى منها المجسّم. اطلب تصميمًا جديدًا أو تواصل مع الدعم لإصلاح النسخة.',DOWNSTREAM_GEOMETRY_INVALID:'توجد أبعاد غير صالحة للتحويل إلى 3D. راجع العناصر وعدّلها في نسخة جديدة.',STALE_REVISION:'وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد العملية.',LOCK_VIOLATION:'هذا التعديل يمس عنصرًا مقفلًا. عدّل الطلب أو ألغِ قفله أولًا.'};
   status(friendly[e?.code]||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),true);
 }
 // Server messages without Arabic text (engine diagnostics) never reach the owner raw.
@@ -507,6 +507,23 @@ function designJobOf(data){
   const row=(Array.isArray(data?.history)?data.history:[]).find(h=>h?.revision_id===data?.revision_id);
   return DESIGN_NOTE.exec(typeof row?.note==='string'?row.note:'')?.[1]||null;
 }
+// The designer's own model.glb in the viewer, as it delivered it (presentation
+// only). Used for a designer version whose approved ACS 3D cannot be built yet.
+async function showDesignerModel3D(job){
+  const revisionId=state?.revision_id,epoch=revisionEpoch,current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
+  const files=(await api({action:'designer_files',job_id:job})).files||[];
+  const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
+  if(!glb)throw new Error('لا يوجد مجسّم من المصمم لهذه النسخة.');
+  status('جارٍ تحميل مجسّم المصمم'+(glb.size_bytes>1048576?' ('+Math.round(glb.size_bytes/1048576)+' ميغابايت)':'')+'…');
+  const d=await api({action:'designer_file',job_id:job,file_id:glb.file_id});
+  if(!current())return;
+  clearViewer();const host=$('cwViewer');host.hidden=false;
+  const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,
+    onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
+  if(!current()){dispose?.();return;}
+  viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;
+  status('هذا مجسّم المصمم كما سلّمه، للعرض: الراكات والمعدات والشاحنات كما رسمها. المخطط المعتمد هو المرجع.');
+}
 async function renderDesignFiles(data){
   const host=$('cwDesignFiles');if(!host)return;
   const job=designJobOf(data);host.hidden=!job;host.dataset.job=job||'';
@@ -518,6 +535,7 @@ async function renderDesignFiles(data){
   const images=files.filter(f=>/\.png$/i.test(f.filename||''));
   for(const f of [...named,...images]){
     const b=el('button',DESIGN_FILES[f.filename]||('صورة '+f.filename.replace(/\.png$/i,'')),list);b.type='button';
+    if(/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job);}));}
     b.addEventListener('click',()=>run(async()=>{const d=await api({action:'designer_file',job_id:job,file_id:f.file_id});const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':'application/octet-stream';download(bytes64(d.data_base64),d.name,type);status('نُزّل الملف '+d.name+'.');}));
   }
   if(!list.childElementCount)el('p','لا توجد ملفات لهذا التصميم.',list,'cw-muted');
@@ -695,7 +713,16 @@ function mount(){
   $('cwChatForm').closest('section').before(comparison);
   root.querySelectorAll('[data-option]').forEach(b=>b.addEventListener('click',()=>run(()=>generation(b.dataset.option))));
   root.querySelectorAll('[data-format]').forEach(b=>b.addEventListener('click',()=>run(()=>exportFile(b.dataset.format))));
-  $('cwShow3D').addEventListener('click',()=>run(()=>exportFile('gltf',true)));
+  $('cwShow3D').addEventListener('click',()=>run(async()=>{
+    try{await exportFile('gltf',true);}
+    catch(error){
+      // A designer version whose approved ACS 3D cannot be built yet (its racks or
+      // fittings are in the designer's own form): show the designer's model.
+      const job=designJobOf(state);
+      if(job&&/^DOWNSTREAM_/.test(String(error?.code||''))){await showDesignerModel3D(job);return;}
+      throw error;
+    }
+  }));
   briefEditor=createBriefEditor(root,{storageKey:draftKey,onError:safeError});
   residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,issueNames,scopeNames,
     confirmedProgram:()=>briefReader?.current()??null});
