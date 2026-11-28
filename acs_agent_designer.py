@@ -172,7 +172,10 @@ elevator, office, open_office, meeting, classroom, prayer_hall, ward, consult,
 storage, parking, terrace, ...). Every repeated floor may share a template.
 Every room carries a "doors" list and a "windows" list (empty when it has none).
 A stair or lift room carries "core_id": the same id and the same rect on every
-floor it serves. Leave out scorecard, metrics, validation, review, approval,
+floor it serves. Every item of a room's racks, docks, lanes, stations, doors,
+windows, objects, points and furniture carries an "id" unique in that room; the
+approved 3D model is built only from elements with ids. Leave out scorecard,
+metrics, validation, review, approval,
 baseline and authority keys: ACS sets those itself.
 
 All deliverables go in %(out)s. Finish only when every file exists, the checks
@@ -513,6 +516,11 @@ CORE_KINDS = {"stairs": "stairs", "stair": "stairs", "elevator": "lift", "lift":
               "service_elevator": "lift"}
 
 
+# Room collections whose items reach the approved 3D model; each needs an id
+# (tools/acs_plan_handoff._APPROVED_NESTED_COLLECTIONS).
+NESTED_COLLECTIONS = ("racks", "docks", "lanes", "stations", "doors", "windows", "objects", "points", "furniture")
+
+
 def normalise_building(building):
     """Make an agent's building.json meet the workspace review's explicit forms, for free.
 
@@ -521,7 +529,11 @@ def normalise_building(building):
     stairs and lifts had no core_id tying them across floors. Missing lists
     become explicit empty lists (the review then judges reach and daylight as
     drawn); a stair or lift without core_id gets one shared by every floor
-    where the same rectangle repeats. Nothing else changes."""
+    where the same rectangle repeats. Live 2026-11-28 the warehouse's 386 points
+    (columns, stations' marks) had no id, so its approved version could not be
+    built in 3D (DOWNSTREAM_PROVENANCE_NOT_SPECIFIED): a nested element without
+    an id gets one from its room, collection and order, unique in that room.
+    Nothing else changes."""
     seen = {}
     floors = building.get("floors") if isinstance(building, dict) else None
     for floor in (floors or {}).values():
@@ -531,6 +543,21 @@ def normalise_building(building):
             if room.get("walls") != "none":
                 room.setdefault("doors", [])
                 room.setdefault("windows", [])
+            for collection in NESTED_COLLECTIONS:
+                items = room.get(collection)
+                if not isinstance(items, list):
+                    continue
+                taken = {i.get("id") for i in items if isinstance(i, dict) and isinstance(i.get("id"), str)}
+                count = 0
+                for item in items:
+                    if isinstance(item, dict) and not (isinstance(item.get("id"), str) and item["id"].strip()):
+                        while True:
+                            count += 1
+                            candidate = "%s_%s_%d" % (str(room.get("id") or "room")[:100], collection, count)
+                            if candidate not in taken:
+                                break
+                        item["id"] = candidate
+                        taken.add(candidate)
             kind = CORE_KINDS.get(room.get("role"))
             rect = room.get("rect")
             if kind and not room.get("core_id") and isinstance(rect, list) and len(rect) == 4 \

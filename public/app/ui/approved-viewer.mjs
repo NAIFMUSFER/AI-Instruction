@@ -767,3 +767,78 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   telemetry.inspect=()=>({...telemetry,inspect:undefined,camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
   return dispose;
 }
+
+// An Arabic label for one of the designer's cameras, from the name it gave it
+// ("CAM_02_Forklift_Driver_Aisle_A06_A07"); «لقطة n» when the name says nothing known.
+const DESIGNER_CAMERAS=[[/forklift|aisle|driver/i,'داخل الممر'],[/crane/i,'الرافعة الجسرية'],[/receiv/i,'رصيف الاستلام'],
+  [/ship/i,'رصيف الشحن'],[/dock/i,'الرصيف'],[/top|plan|above|bird/i,'من أعلى'],[/exterior|outside|street|facade/i,'من الخارج'],
+  [/interior|inside|hall/i,'من الداخل']];
+export function designerCameraLabel(name,index){
+  const found=DESIGNER_CAMERAS.find(([pattern])=>pattern.test(String(name||'')));
+  return found?found[1]:'لقطة '+(index+1);
+}
+
+// The ACS Designer's own model (model.glb from its session), shown as the
+// designer delivered it: racks, cranes, trucks and fittings it modelled. It is
+// presentation only and never the approved baseline; the approved plan stays
+// the reference. Orbit, the designer's own cameras, and the roof hidden or shown.
+export async function showDesignerModel(container, bytes, options={}) {
+  const current=options.isCurrent||(()=>true);
+  const data=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+  const gltf=await new GLTFLoader().parseAsync(data,'');
+  if(!current()){releaseObject(gltf.scene);return()=>{};}
+  const scene=new THREE.Scene();scene.add(gltf.scene);gltf.scene.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(gltf.scene);
+  if(bounds.isEmpty()){releaseObject(gltf.scene);throw new Error('لم يتضمن ملف المصمم عناصر قابلة للعرض.');}
+  const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),extent=Math.max(size.x,size.y,size.z,1);
+  let renderer;
+  try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:false});}
+  catch(error){releaseObject(gltf.scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
+  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,2));
+  renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
+  const environmentScene=new RoomEnvironment(),pmrem=new THREE.PMREMGenerator(renderer),environment=pmrem.fromScene(environmentScene,.04);
+  scene.environment=environment.texture;environmentScene.dispose();pmrem.dispose();
+  scene.background=new THREE.Color('#dce5e9');
+  scene.add(new THREE.HemisphereLight(0xdcebff,0x8a7b68,.6));
+  const sun=new THREE.DirectionalLight(0xfff0d8,2.2);sun.position.set(center.x+extent*.6,center.y+extent*1.2,center.z+extent*.8);scene.add(sun);
+  const camera=new THREE.PerspectiveCamera(45,1,Math.max(.05,extent/4000),extent*30);
+  const shell=element('div',null,null,'cw-designer-viewer');
+  const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px';
+  const stage=element('div',null,shell,'cw-designer-viewer-stage');stage.style.cssText='position:relative;width:100%;height:min(70vh,640px);border-radius:12px;overflow:hidden';
+  const canvas=renderer.domElement;canvas.style.cssText='width:100%;height:100%;display:block;touch-action:none';canvas.tabIndex=0;
+  canvas.setAttribute('aria-label','مجسّم المصمم ثلاثي الأبعاد');stage.append(canvas);
+  const controls=new OrbitControls(camera,canvas);controls.maxDistance=extent*8;controls.maxPolarAngle=Math.PI*.98;controls.enableDamping=false;
+  let disposed=false;
+  const render=()=>{if(!disposed)renderer.render(scene,camera);};
+  const look=(position,target)=>{camera.position.copy(position);controls.target.copy(target);camera.updateProjectionMatrix();controls.update();render();};
+  const home=()=>look(new THREE.Vector3(center.x+extent*.55,center.y+extent*.55,center.z+extent*.75),center);
+  // Roof nodes the designer named (ROOF, roof_*, سقف); hiding them shows the inside.
+  const roofs=[];gltf.scene.traverse(object=>{if(/roof|سقف/i.test(object.name||''))roofs.push(object);});
+  const button=(label,action,pressed)=>{const b=element('button',label,bar);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',action);return b;};
+  button('المنظر العام',home);
+  if(roofs.length){
+    let roofShown=true;
+    const roofButton=button('إخفاء السقف',()=>{roofShown=!roofShown;for(const roof of roofs)roof.visible=roofShown;roofButton.textContent=roofShown?'إخفاء السقف':'إظهار السقف';roofButton.setAttribute('aria-pressed',String(!roofShown));render();},false);
+  }
+  // The designer's own cameras (top, a forklift driver in an aisle, a dock...).
+  (gltf.cameras||[]).forEach((source,index)=>{
+    const position=source.getWorldPosition(new THREE.Vector3()),direction=source.getWorldDirection(new THREE.Vector3());
+    const reach=Math.max(3,Math.min(extent,position.distanceTo(center)*.6));
+    const target=position.clone().addScaledVector(direction,reach);
+    const name=String(source.name||'').replace(/[_-]+/g,' ').trim();
+    const b=button(designerCameraLabel(name,index),()=>look(position,target));if(name)b.title=name;
+  });
+  const resize=()=>{if(disposed)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
+  const observer=new ResizeObserver(resize);controls.addEventListener('change',render);
+  function dispose(){
+    if(disposed)return;disposed=true;observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
+    canvas.removeEventListener('webglcontextlost',contextLost);
+    releaseObject(scene);environment.dispose();scene.environment=null;renderer.renderLists.dispose();renderer.dispose();
+    if(container.contains(shell))shell.remove();
+  }
+  const contextLost=event=>{event.preventDefault();dispose();options.onFailure?.('فُقد سياق الرسوم على هذا الجهاز. أعد فتح المجسّم أو نزّل الملف من ملفات التصميم.');};
+  canvas.addEventListener('webglcontextlost',contextLost);
+  if(!current()){dispose();return()=>{};}
+  container.replaceChildren(shell);observer.observe(stage);resize();home();
+  return dispose;
+}

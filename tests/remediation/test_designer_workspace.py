@@ -95,13 +95,34 @@ class Normalise(unittest.TestCase):
         self.assertEqual((again, count), (first, 1), "the next poll reports the saved design")
         self.assertEqual(stale.exception.code, "STALE_REVISION", "another job never saves over a moved head")
 
+    def test_nested_elements_get_stable_ids_so_the_approved_3d_can_be_built(self):
+        # Live 2026-11-28: the warehouse's 386 points had no id, and its approved
+        # version could not be built in 3D (DOWNSTREAM_PROVENANCE_NOT_SPECIFIED).
+        from tools.acs_plan_handoff import _require_traceable_approved_nested_elements
+        building = {"floors": {"level_0": {"rooms": [
+            {"id": "hall", "walls": "none", "points": [{"type": "light", "x": 1, "z": 1}, {"id": "hall_points_1", "x": 2},
+                                                        {"type": "light", "x": 3, "z": 1}],
+             "racks": [{"id": "A01", "x": 0}], "stations": [{"rect": [0, 0, 1, 1]}]},
+            {"id": "office", "points": [{"x": 1}], "doors": [], "windows": []}]}}}
+        with self.assertRaises(PlanError):
+            _require_traceable_approved_nested_elements(copy.deepcopy(building))
+        normalised = D.normalise_building(building)
+        _require_traceable_approved_nested_elements(normalised)
+        hall, office = normalised["floors"]["level_0"]["rooms"]
+        self.assertEqual([p["id"] for p in hall["points"]], ["hall_points_2", "hall_points_1", "hall_points_3"],
+                         "an id already given is kept and never reused")
+        self.assertEqual((hall["racks"][0]["id"], hall["stations"][0]["id"], office["points"][0]["id"]),
+                         ("A01", "hall_stations_1", "office_points_1"))
+        self.assertEqual(D.normalise_building(copy.deepcopy(normalised)), normalised, "stable on a second pass")
+
     def test_existing_core_ids_and_lists_are_kept(self):
         building = {"floors": {"a": {"rooms": [
             {"id": "s", "role": "stairs", "rect": [0, 0, 2, 4], "core_id": "mine", "doors": [{"edge": "N"}]},
             {"id": "o", "role": "other", "walls": "none", "rect": [2, 0, 2, 2]}]}}}
         D.normalise_building(building)
         stairs, open_area = building["floors"]["a"]["rooms"]
-        self.assertEqual((stairs["core_id"], stairs["doors"], stairs["windows"]), ("mine", [{"edge": "N"}], []))
+        self.assertEqual((stairs["core_id"], stairs["doors"], stairs["windows"]),
+                         ("mine", [{"edge": "N", "id": "s_doors_1"}], []), "kept, and the door gains only an id")
         self.assertNotIn("doors", open_area)
 
     def test_requirements_are_the_plot_and_the_occupied_floors(self):
