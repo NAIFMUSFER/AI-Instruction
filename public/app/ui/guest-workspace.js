@@ -603,6 +603,10 @@ async function openGuestWorkspace() {
 // short card says it once, over the sample; it is not shown again on this device.
 const INTRO_KEY = 'acs_intro_seen_v1';
 function showIntro() {
+  // The card is extra: whatever fails in it, the workspace still opens.
+  try { introCard(); } catch {}
+}
+function introCard() {
   // A first visit lands on «/»; our own links (?guest=1, examples, projects) do
   // not need it. «intro=1» shows it on any of them, for a preview.
   const query = new URLSearchParams(location.search);
