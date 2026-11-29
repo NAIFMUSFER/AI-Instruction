@@ -192,6 +192,9 @@ def designer_stand_in():
                     self.refuse_start=command.get('value')
                 elif op=='access':
                     os.environ['ACS_DESIGNER_USER_IDS']=DESIGNER_ACCESS[command['value']]
+                elif op=='per_account':
+                    if command.get('value') is None:os.environ.pop('ACS_DESIGNER_PER_ACCOUNT_DAILY',None)
+                    else:os.environ['ACS_DESIGNER_PER_ACCOUNT_DAILY']=str(int(command['value']))
                 else:
                     raise AssertionError(op)
             return self.summary()

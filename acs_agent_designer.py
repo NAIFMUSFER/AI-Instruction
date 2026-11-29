@@ -432,11 +432,15 @@ def pilot_sessions(client, tag=PILOT_TAG, since=None):
             and (since is None or str(s.get("created_at") or "") >= since)]
 
 
-def committed_cents(client, tag=PILOT_TAG, since=None):
+def committed_cents(client, tag=PILOT_TAG, since=None, exclude_actors=()):
     """What the sessions have spent, plus what still-running ones may spend up to
-    their caps: a new session is refused if this plus its own cap passes the total."""
+    their caps: a new session is refused if this plus its own cap passes the total.
+    Sessions of ``exclude_actors`` (the owner's and QA's, by their metadata) are
+    not counted: the cap is what the other accounts share."""
     total = 0
     for s in pilot_sessions(client, tag, since):
+        if exclude_actors and (s.get("metadata") or {}).get("actor") in exclude_actors:
+            continue
         spent = _cents((s.get("usage") or {}).get("list_cost"))
         cap = _cents(((s.get("budget") or {}).get("max_list_cost")))
         total += max(spent, cap) if s.get("status") in ("running", "rescheduling") else spent
@@ -463,7 +467,7 @@ def clean_brief(text):
 
 
 def start(brief, title=None, budget_cents=SESSION_BUDGET_CENTS, client=None, *,
-          tag=PILOT_TAG, metadata=None, cap_cents=None, since=None):
+          tag=PILOT_TAG, metadata=None, cap_cents=None, since=None, capped=True, exclude_actors=()):
     """Open one designer session for ``brief``; returns its id and cap.
 
     ``tag`` separates the admin pilot from workspace sessions; ``cap_cents`` and
@@ -474,7 +478,8 @@ def start(brief, title=None, budget_cents=SESSION_BUDGET_CENTS, client=None, *,
         raise DesignerError("DESIGNER_BUDGET_INVALID")
     client = client or Client()
     cap = total_cap_cents() if cap_cents is None else cap_cents
-    if committed_cents(client, tag, since) + budget_cents > cap:
+    # ``capped=False``: the owner's and QA's own designs (each still has its session budget).
+    if capped and committed_cents(client, tag, since, exclude_actors) + budget_cents > cap:
         raise DesignerError("DESIGNER_PILOT_CAP_REACHED" if tag == PILOT_TAG else "DESIGNER_DAILY_CAP_REACHED", 409)
     meta = {"acs": tag}
     meta.update({k: str(v)[:64] for k, v in (metadata or {}).items() if k != "acs"})

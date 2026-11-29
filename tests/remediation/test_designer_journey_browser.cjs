@@ -206,20 +206,23 @@ async function refusals(page){
   assert.equal((await sessions()).length,count,stage+': no session is opened');
   await kept(stage);
  };
- // Open to every account: one design a day each, and this account had one today.
+ // Open to every account: two designs a day each, and this account had more today.
  await designer('access',{value:'everyone'});
- await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. يمكنك تصميم مشروع آخر بعد ٢٤ ساعة من تصميمك السابق.');
- await designer('access',{value:'listed'});
- // Another account's spend fills the day's cap for everyone.
+ await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.');
+ // Another account's spend fills the day's cap for every account but the owner's
+ // and QA's (listed accounts are neither held to it nor counted in it).
+ await designer('per_account',{value:99});
  await designer('spend_day');
  await refused('daily cap','DESIGNER_DAILY_CAP_REACHED','اكتملت تصاميم اليوم المتاحة في الفترة التجريبية المجانية. حاول غدًا؛ وصفك محفوظ.');
  await designer('clear_day');
+ await designer('per_account',{value:null});
+ await designer('access',{value:'listed'});
  // The provider refuses for its credit: the owner is told it is on ACS's side, not about any balance.
  await designer('refuse_start',{value:'credit'});
  await refused('provider credit','DESIGNER_PROVIDER_CREDIT','التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.');
  await designer('refuse_start',{value:null});
  assert.equal(await fits(page),true,'refusals fit at phone width');
- console.log('PASS designer refusals at 393px: budget, one design a day per account, the day\'s cap and the provider\'s credit each say so in Arabic and keep the brief');
+ console.log('PASS designer refusals at 393px: budget, two designs a day per account, the day\'s cap and the provider\'s credit each say so in Arabic and keep the brief');
 }
 
 // Audit DB-01: the owner deletes a project, then the account, from «⋯». Each
