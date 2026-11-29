@@ -130,28 +130,39 @@ def plot_size(site):
     return (w, d) if (w > 0 and d > 0 and math.isfinite(w) and math.isfinite(d)) else None
 
 
-def site_plan(site) -> list:
-    """The site surfaces to draw: pools, greens, decks and paving that lie on the plot.
-
-    Same reading and the same on-plot test as the ground-floor plan in the page
-    (drawSiteFeatures). Gates are lines on the boundary, see :func:`site_gates`.
-    Each entry: kind, id (safe inside a node name), source_id, name,
-    rect [x, z, w, d], and for a pool its depth (depth_m, else depth, else the
-    stated default when neither is a sane number).
-    """
+def survey(site):
+    """One pass over the site: (surfaces to draw, gates to draw, items not drawn)."""
+    items = _items(site)
     size = plot_size(site)
     if size is None:
-        return []
+        return [], [], [{"kind": record["kind"], "id": _js_text(source.get("id")) if isinstance(source, dict) else "",
+                         "name": record["name"], "reason": "NO_PLOT_SIZE"} for record, source in items]
     w, d = size
-    plan, used = [], set()
-    for index, (record, source) in enumerate(_items(site)):
+    plan, gates, not_drawn, used = [], [], [], set()
+    for index, (record, source) in enumerate(items):
         kind = record["kind"]
+        raw = source.get("id") if isinstance(source, dict) else None
+        if kind == "gate":
+            edge, at, width = record.get("edge"), record.get("x"), record.get("width")
+            if edge not in ("N", "S", "E", "W") or not _js_finite(at):
+                not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "GATE_NOT_PLACED"})
+                continue
+            width = float(width) if _js_finite(width) and width > 0 else GATE_WIDTH_DEFAULT_M
+            span = w if edge in ("N", "S") else d
+            u0, u1 = max(0.0, at - width / 2.0), min(span, at + width / 2.0)
+            if u1 - u0 <= 1e-6:
+                not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "OUTSIDE_PLOT"})
+                continue
+            a, b = {"N": ([u0, 0.0], [u1, 0.0]), "S": ([u0, d], [u1, d]),
+                    "W": ([0.0, u0], [0.0, u1]), "E": ([w, u0], [w, u1])}[edge]
+            gates.append({"name": record["name"], "edge": edge, "a": a, "b": b, "width": round(u1 - u0, 6)})
+            continue
         if kind not in SURFACE_KINDS:
             continue
         x, z, rw, rd = (float(v) for v in record["rect"])
         if not (x >= -0.01 and z >= -0.01 and x + rw <= w + 0.01 and z + rd <= d + 0.01):
+            not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "OUTSIDE_PLOT"})
             continue
-        raw = source.get("id")
         node_id = re.sub(r"[^\w.-]", "_", raw)[:60] if isinstance(raw, str) else ""
         if not node_id:
             node_id = "%s_%d" % (kind, index)
@@ -168,7 +179,19 @@ def site_plan(site) -> list:
                     entry["depth"] = float(value)
                     break
         plan.append(entry)
-    return plan
+    return plan, gates, not_drawn
+
+
+def site_plan(site) -> list:
+    """The site surfaces to draw: pools, greens, decks and paving that lie on the plot.
+
+    Same reading and the same on-plot test as the ground-floor plan in the page
+    (drawSiteFeatures). Gates are lines on the boundary, see :func:`site_gates`.
+    Each entry: kind, id (safe inside a node name), source_id, name,
+    rect [x, z, w, d], and for a pool its depth (depth_m, else depth, else the
+    stated default when neither is a sane number).
+    """
+    return survey(site)[0]
 
 
 def site_gates(site) -> list:
@@ -179,25 +202,14 @@ def site_gates(site) -> list:
     no edge, or whose position is not a number, is not drawn; one that runs past
     a corner is cut at the corner.
     """
-    size = plot_size(site)
-    if size is None:
-        return []
-    w, d = size
-    out = []
-    for record in site_features(site):
-        if record["kind"] != "gate" or record.get("edge") not in ("N", "S", "E", "W"):
-            continue
-        at = record.get("x")
-        if not _js_finite(at):
-            continue
-        width = record.get("width")
-        width = float(width) if _js_finite(width) and width > 0 else GATE_WIDTH_DEFAULT_M
-        span = w if record["edge"] in ("N", "S") else d
-        u0, u1 = max(0.0, at - width / 2.0), min(span, at + width / 2.0)
-        if u1 - u0 <= 1e-6:
-            continue
-        edge = record["edge"]
-        a, b = {"N": ([u0, 0.0], [u1, 0.0]), "S": ([u0, d], [u1, d]),
-                "W": ([0.0, u0], [0.0, u1]), "E": ([w, u0], [w, u1])}[edge]
-        out.append({"name": record["name"], "edge": edge, "a": a, "b": b, "width": round(u1 - u0, 6)})
-    return out
+    return survey(site)[1]
+
+
+def site_not_drawn(site) -> list:
+    """Site items the reader found but cannot place: [{kind, id, name, reason}].
+
+    OUTSIDE_PLOT (a surface or gate off the plot), GATE_NOT_PLACED (no N/S/E/W
+    edge or no numeric position) or NO_PLOT_SIZE. Drawings disclose these rather
+    than dropping them silently.
+    """
+    return survey(site)[2]

@@ -808,6 +808,7 @@ jobs:
             tests/remediation/test_auth_upstream_readiness.py \
             tests/remediation/test_plan_http_command_boundary.py \
             tests/remediation/test_plan_pdf_export.py \
+            tests/remediation/test_site_features_drawings.py \
             tests/remediation/test_geometry_delivery.py \
             tests/remediation/test_geometry_independent_readers.py \
             tests/remediation/test_courtyard_slab_pieces.py \

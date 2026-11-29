@@ -16,8 +16,10 @@ on:
       - 'acs_plan_projection.py'
       - 'acs_plan_drafting.py'
       - 'acs_drafting_standards.py'
+      - 'acs_site_features.py'
       - 'tests/remediation/test_plan_drafting.py'
       - 'tests/remediation/test_plan_drafting_exports.py'
+      - 'tests/remediation/test_site_features_drawings.py'
 permissions:
   contents: read
 concurrency:
@@ -53,6 +55,7 @@ jobs:
           mkdir -p logs
           python tests/remediation/test_plan_pdf_export.py 2>&1 | tee logs/plan-pdf-export.log
           python tests/remediation/test_plan_drafting_exports.py 2>&1 | tee logs/plan-drafting-exports.log
+          python tests/remediation/test_site_features_drawings.py 2>&1 | tee logs/site-features-drawings.log
       - name: Ensure tests did not mutate the repository
         run: git diff --exit-code
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
