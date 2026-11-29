@@ -7,6 +7,8 @@ With --designer the CI identity also has the ACS Designer, answered by an
 offline Managed Agents stand-in (designer_fake_api through httpx.MockTransport):
 no request leaves the process, no key is read and nothing is paid. The browser
 test drives that stand-in's sessions through the loopback /test-designer route.
+A saved design's deliverables are copied into a SQLite stand-in for the
+acs-design-files bucket (audit DB-02), shown on /test-design-objects.
 """
 import argparse
 import copy
@@ -146,10 +148,13 @@ def designer_stand_in():
             super().__init__()
             self.lock=threading.Lock()
             self.refuse_start=None
+            self.content_reads={}    # file id -> downloads from the provider's session
 
         def __call__(self,request):
             # Polls and file reads arrive on worker threads.
             with self.lock:
+                if request.url.path.startswith('/v1/files/') and request.url.path.endswith('/content'):
+                    fid=request.url.path.split('/')[3];self.content_reads[fid]=self.content_reads.get(fid,0)+1
                 if self.refuse_start=='credit' and request.method=='POST' and request.url.path=='/v1/sessions':
                     self.sent.append(request)
                     return httpx.Response(400,json={'type':'error','error':{'type':'invalid_request_error',
@@ -202,11 +207,16 @@ def designer_stand_in():
         def summary(self):
             with self.lock:
                 return {'access':'listed' if os.environ.get('ACS_DESIGNER_USER_IDS')==ACTOR else 'everyone',
-                        'refuse_start':self.refuse_start,
+                        'refuse_start':self.refuse_start,'content_reads':dict(self.content_reads),
                         'sessions':[{'id':sid,'status':s.get('status'),'actor':(s.get('metadata') or {}).get('actor'),
                                      'job':(s.get('metadata') or {}).get('job'),
                                      'outcomes':[o.get('result') for o in s.get('outcome_evaluations') or []],
-                                     'files':sorted(f['filename'] for f in self.files.get(sid,[]))}
+                                     'files':sorted(f['filename'] for f in self.files.get(sid,[])),
+                                     # The owner's own drawing mounted for the designer, and the task that holds it.
+                                     'plans':[r.get('mount_path') for r in s.get('resources') or []
+                                              if str(r.get('mount_path','')).startswith('/owner_plan/')],
+                                     'plan_task':'The owner uploaded their own plan drawing' in
+                                                 str(((s.get('initial_events') or [{}])[0]).get('description'))}
                                     for sid,s in self.sessions.items()]}
 
     return BrowserDesigner()
@@ -255,6 +265,8 @@ def application(database,designer=False):
         con.execute('create table if not exists ci_jobs(id text primary key, document text)')
         con.execute('create table if not exists ci_sources(id text primary key, document text)')
         con.execute('create table if not exists ci_source_objects(key text primary key, data blob)')
+        con.execute('create table if not exists ci_design_objects(key text primary key, data blob, media text)')
+    design_reads={}    # object name -> reads served from the design-files stand-in
 
     class Store(SQLitePlanStoreAdapter):
         def _request(self,method,path,payload=None,**kwargs):
@@ -312,17 +324,25 @@ def application(database,designer=False):
         # Project and account deletion (audit DB-01): the RPCs and the Storage call
         # in the order acs_auth_gateway sends them; the real authorisation is
         # tested on PostgreSQL in test_project_delete_postgres.py.
+        # Both buckets (audit DB-02): plan files by name, the designer's prefixed.
         if path=='/rest/v1/rpc/acs_project_delete_prepare':
             pid=kwargs['payload']['p_project']
             if not any(p['id']==pid for p in projects):return 400,{'code':'P0001','message':'ACS_PROJECT_ACCESS_DENIED'}
             with sqlite3.connect(database) as con:
-                return 200,[k for (k,) in con.execute('select key from ci_source_objects where key like ?',(pid+'/%',))]
-        if path=='/storage/v1/object/acs-plan-sources' and method=='DELETE':
+                return 200,([k for (k,) in con.execute('select key from ci_source_objects where key like ?',(pid+'/%',))]
+                            +['acs-design-files:'+k for (k,) in con.execute('select key from ci_design_objects where key like ?',(pid+'/%',))])
+        if path in ('/storage/v1/object/acs-plan-sources','/storage/v1/object/acs-design-files') and method=='DELETE':
+            table='ci_source_objects' if path.endswith('acs-plan-sources') else 'ci_design_objects'
             with sqlite3.connect(database) as con:
-                for key in kwargs['payload']['prefixes']:con.execute('delete from ci_source_objects where key=?',(key,))
+                for key in kwargs['payload']['prefixes']:con.execute('delete from '+table+' where key=?',(key,))
             return 200,[]
         if path=='/rest/v1/rpc/acs_delete_project':
-            pid=kwargs['payload']['p_project'];projects[:]=[p for p in projects if p['id']!=pid]
+            pid=kwargs['payload']['p_project']
+            with sqlite3.connect(database) as con:
+                left=[k for table in ('ci_source_objects','ci_design_objects')
+                      for (k,) in con.execute('select key from '+table+' where key like ?',(pid+'/%',))]
+            if left:return 400,{'code':'P0001','message':'ACS_PROJECT_FILES_REMAIN'}
+            projects[:]=[p for p in projects if p['id']!=pid]
             return 200,{'deleted':pid,'revisions':0}
         if path=='/rest/v1/rpc/acs_delete_my_account':
             projects.clear();return 200,{'deleted':ACTOR}
@@ -339,6 +359,20 @@ def application(database,designer=False):
             if not row:raise SOURCES.PlanError('PLAN_SOURCE_UNAVAILABLE','Fixture source unavailable')
             return row[0]
     SOURCES.object_request=source_object
+    def design_object(store,method,name,raw=None,media=None):
+        # acs-design-files as the Storage API keeps it: never replaced, one that
+        # exists counts as done (acs_designer_workspace.object_request's contract).
+        import acs_designer_workspace as DW
+        with sqlite3.connect(database) as con:
+            if method=='POST':con.execute('insert or ignore into ci_design_objects values(?,?,?)',(name,raw,media));return None
+            if method=='DELETE':con.execute('delete from ci_design_objects where key=?',(name,));return None
+            row=con.execute('select data from ci_design_objects where key=?',(name,)).fetchone()
+            if not row:raise DW.StoredMissing(name)
+            design_reads[name]=design_reads.get(name,0)+1
+            return bytes(row[0])
+    if designer:
+        import acs_designer_workspace as DW
+        DW.object_request=design_object
     SESSION.authenticated_supabase_plan_store=lambda scope:Store(db)
     G._request=gateway
     JOBS.default_runner=lambda:FixtureRunner(counts)
@@ -357,6 +391,13 @@ def application(database,designer=False):
         with sqlite3.connect(database) as con:
             return [{'key':key,'bytes':len(data),'exif':b'Exif' in bytes(data[:65536])}
                     for key,data in con.execute('select key,data from ci_source_objects order by key')]
+    @app.get('/test-design-objects')
+    def design_objects():
+        # Loopback-only, synthetic designer files: names, sizes, and reads served from the bucket.
+        with sqlite3.connect(database) as con:
+            return {'objects':[{'key':key,'bytes':len(data),'media':media}
+                               for key,data,media in con.execute('select key,data,media from ci_design_objects order by key')],
+                    'reads':dict(design_reads)}
     @app.get('/test-diagnostics')
     def diagnostics():
         # This loopback-only synthetic server deliberately exposes no command,

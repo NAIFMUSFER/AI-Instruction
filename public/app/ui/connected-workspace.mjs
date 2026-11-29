@@ -589,9 +589,13 @@ const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoC
 async function designFull(){
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
   const brief=$('cwBrief').value.trim();
-  if(!brief)throw new Error('اكتب وصف مشروعك أولًا.');
-  if(!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، وهو مجاني في الفترة التجريبية (تصميمان كاملان لكل حساب يوميًا). النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟')){status('لم يبدأ التصميم، ووصفك محفوظ كما هو.');return;}
-  const body={action:'design',job_id:crypto.randomUUID(),brief,expected_head:state?.head||null,confirmed:true};
+  // «عندي مخطط جاهز أرفعه»: the saved drawing goes with the brief (owner 2026-11-29:
+  // it was left behind, and a generic villa came out instead of his plan).
+  const source=planUpload.command(),uploaded=!!source.source_id;
+  if(!brief&&!uploaded)throw new Error('اكتب وصف مشروعك أولًا.');
+  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، وهو مجاني في الفترة التجريبية (تصميمان كاملان لكل حساب يوميًا). النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟')){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
+  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، وهو مجاني في الفترة التجريبية (تصميمان كاملان لكل حساب يوميًا). النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟')){status('لم يبدأ التصميم، ووصفك محفوظ كما هو.');return;}
+  const body={action:'design',job_id:crypto.randomUUID(),brief,expected_head:state?.head||null,confirmed:true,...source};
   beginJob(body.job_id,null,false,true);
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');
   try{
@@ -941,6 +945,8 @@ function mount(){
   designer.innerHTML='<h2 id="cwDesignerTitle">صمّم بالذكاء الاصطناعي <span class="cw-muted">(تجريبي)</span></h2><ul class="cw-designer-points"><li>يقرأ وصفك كما كتبته، لأي نوع مبنى.</li><li>يرسم المخططات والمقاطع والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يفحص التصميم بمعايير ACS ويكتب تقريرًا بكل افتراض.</li></ul><p class="cw-muted cw-designer-time">مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب يوميًا. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، ويمكنك مغادرة الصفحة والعودة.</p><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
   designButton.addEventListener('click',()=>run(designFull));
+  const designLabel=()=>{designButton.textContent=$('cwStartMode')?.value==='upload'?'صمّم المشروع من مخططي المرفوع':'صمّم المشروع بالكامل';};
+  $('cwStartMode')?.addEventListener('change',designLabel);designLabel();
   $('cwBriefForm').after(designer);
   // With the designer, step 1 is the brief and one action; the quick generator
   // (reading the numbers, fields, alternatives) waits behind «متقدم».

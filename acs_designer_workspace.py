@@ -10,7 +10,8 @@ that job, made with the owner's own fresh session, advances it:
               review's explicit forms, admitted on the head the owner started
               from and saved as a normal revision (note "... task:<job_id>"),
               so the existing 2D review, approval and 3D viewer serve it; the
-              agent's PDF, DXF, model, renders and report stay downloadable;
+              agent's PDF, DXF, model, renders and report stay downloadable,
+              copied into our own Storage (mirror, audit DB-02);
   failed   -> the job fails with a fixed code.
 
 Nothing runs between polls, so a deploy or a restart loses nothing and no
@@ -20,10 +21,15 @@ sessions together may commit at most ACS_DESIGNER_DAILY_CAP_CENTS in 24 hours.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import threading
 import time
+import urllib.error
+import urllib.request
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import acs_agent_designer as D
@@ -53,6 +59,7 @@ _ERRORS = {
     "DESIGNER_PROVIDER_CREDIT": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
     "DESIGNER_PROVIDER_BUSY": "خدمة الذكاء الاصطناعي مزدحمة الآن. حاول بعد دقائق.",
     "DESIGNER_START_FAILED": "تعذّر بدء التصميم الآن من جهتنا. حاول بعد دقائق.",
+    "DESIGNER_PLAN_INVALID": "تعذّر إرسال مخططك المرفوع إلى المصمم، فلم يبدأ التصميم. أعد اختيار المخطط المحفوظ ثم حاول.",
 }
 
 
@@ -111,18 +118,64 @@ def _refuse(code, status_hint=None):
     return PlanError(code, _ERRORS.get(code, "تعذّر التصميم."))
 
 
+# With a saved plan (start mode «عندي مخطط جاهز أرفعه»), an empty brief means
+# «transcribe my plan»; the drawing is the input, the brief only adds to it.
+PLAN_BRIEF = "صمّم المبنى كما في مخططي المرفوع."
+
+
 def design_command(command):
     from acs_workspace_service import checked_command
-    out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed"})
+    out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
+                                    "source_id", "source_mode", "source_read"})
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد بدء التصميم الكامل أولًا.")
+    plan_options(out)                    # refused here, before any job or paid call
     brief = out.get("brief")
+    if out.get("source_id") is not None and isinstance(brief, str) and not brief.strip():
+        out["brief"] = brief = PLAN_BRIEF
     if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع ضمن الحد المسموح.")
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
     return out
+
+
+def plan_options(command):
+    """The saved plan a design starts from, or None: {mode, scale, north,
+    floors: [{source_id, level}]}, checked as the plan reader checks it
+    (acs_plan_sources.read_options). The plot section is hidden in upload mode,
+    so «the drawing's extent is the plot» needs no width and depth here: the
+    designer reads them from the drawing."""
+    if command.get("source_id") is None:
+        if command.get("source_mode") is not None or command.get("source_read") is not None:
+            raise PlanError("INVALID_PLAN_SOURCE", "اختر المخطط المحفوظ أولًا.")
+        return None
+    import acs_plan_sources as PS
+    mode = command.get("source_mode")
+    if mode not in D.PLAN_POLICY:
+        raise PlanError("INVALID_PLAN_SOURCE", "اختر ما نفعل بالمخطط.")
+    read = command.get("source_read") if command.get("source_read") is not None else {}
+    extent = isinstance(read, dict) and read.get("scale") == {"kind": "extent"}
+    probe = {"source_id": command.get("source_id"), "requirements": None,
+             "source_read": dict(read, scale=None) if extent else read}
+    options = PS.read_options(probe)
+    if len(options["floors"]) > D.PLAN_FLOOR_MAX:
+        raise PlanError("INVALID_PLAN_SOURCE", "اختر حتى %d أدوار للمصمم." % D.PLAN_FLOOR_MAX)
+    return {"mode": mode, "scale": {"kind": "extent"} if extent else options["scale"],
+            "north": options["north"], "floors": options["floors"]}
+
+
+def read_plan(store, project_id, options):
+    """The saved drawings (the originals, not the previews) for start()."""
+    import acs_plan_sources as PS
+    floors = []
+    for floor in options["floors"]:
+        row, raw = PS.read_source(store, project_id, floor["source_id"], "original")
+        media = row.get("media_type")
+        floors.append({"level": floor["level"], "media_type": media, "data": raw,
+                       "page": row.get("page") if media == "application/pdf" else None})
+    return {"mode": options["mode"], "scale": options["scale"], "north": options["north"], "floors": floors}
 
 
 def is_designer(row):
@@ -143,7 +196,7 @@ def sessions_today(client, actor_id, since):
                if (s.get("metadata") or {}).get("actor") == actor_id)
 
 
-def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None):
+def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None):
     """Open the session for one design; returns the job checkpoint.
 
     ``per_account`` (None for listed accounts) is checked again here, under the
@@ -164,7 +217,7 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             out = D.start(brief, "ACS " + project_id[:8], SESSION_BUDGET_CENTS, client,
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
-                          capped=not unlimited(actor_id), exclude_actors=listed)
+                          capped=not unlimited(actor_id), exclude_actors=listed, plan=plan)
     except D.DesignerError as exc:
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
@@ -389,7 +442,11 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
                 "finished_at": datetime.now(timezone.utc).isoformat()}
         _patch(store, project_id, job_id, done)
-        return dict(row, **done)
+        finished = dict(row, **done)
+        # The deliverables go to our own Storage in the background: this answer
+        # is not delayed, and a copy that fails is retried when they are opened.
+        mirror_later(store, project_id, finished, client)
+        return finished
     finally:
         lock.release()
 
@@ -400,10 +457,268 @@ def _fail(store, project_id, row, code):
     return dict(row, **failed)
 
 
-# ── files ────────────────────────────────────────────────────────────────────
-def files(project_id, row, client=None):
-    if not is_designer(row):
-        raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
+# ── files kept in our own Storage (audit 2026-11-29, DB-02) ─────────────────
+# The deliverables of a paid design were served live from the provider's
+# session, which ACS does not keep. Once a design is saved, mirror() copies them
+# into the private bucket acs-design-files with the signed-in user's own token
+# (no service key, no signed URL):
+#   <project>/<job>/<provider file id>   one deliverable, never replaced
+#   <project>/<job>/manifest.json        [{file_id, filename, size, sha256,
+#                                          media_type}], written LAST: its
+#                                          presence means the copy is complete.
+# Reads use Storage first and check each file's sha256; the provider's session
+# is the fallback. Storage policies: supabase/migrations/20261129192814_acs_design_files.sql.
+BUCKET = "acs-design-files"
+MANIFEST = "manifest.json"
+MANIFEST_MAX_BYTES = 256 * 1024
+MIRROR_RETRY_S = 600.0           # a failed copy is tried again on an open after 10 minutes
+STORAGE_TIMEOUT_S = 60.0         # a 40 MB model each way
+SHA256 = re.compile(r"[0-9a-f]{64}")
+MEDIA_TYPES = {".pdf": "application/pdf", ".dxf": "image/vnd.dxf", ".glb": "model/gltf-binary",
+               ".png": "image/png", ".md": "text/markdown", ".json": "application/json"}
+
+
+class StoredMissing(Exception):
+    """The object is not in the bucket (or not visible to this member)."""
+
+
+class _Incomplete(Exception):
+    """One deliverable cannot be copied; the manifest is not written."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _log(event, exc=None, **fields):
+    try:
+        from acs_logging import LOG
+        if exc is None:
+            LOG.error(event, **fields)
+        else:
+            LOG.exception(event, exc, code=str(getattr(exc, "code", "") or "")[:80] or None, **fields)
+    except Exception:
+        pass
+
+
+def _identity(value):
+    try:
+        if isinstance(value, str) and str(uuid.UUID(value)) == value:
+            return value
+    except ValueError:
+        pass
+    raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
+
+
+def object_name(project_id, job_id, part):
+    """<project>/<job>/<file id or manifest.json>, the only names the bucket's
+    insert policy admits."""
+    if part != MANIFEST and not (isinstance(part, str) and D.FILE_ID.fullmatch(part)):
+        raise PlanError("REVISION_NOT_FOUND", "الملف غير متاح لهذا التصميم.")
+    return _identity(project_id) + "/" + _identity(job_id) + "/" + part
+
+
+def media_type(filename):
+    lower = filename.lower() if isinstance(filename, str) else ""
+    return next((m for suffix, m in MEDIA_TYPES.items() if lower.endswith(suffix)), "application/octet-stream")
+
+
+def _storage_status(exc):
+    """The Storage API answers some errors 400 with the real status in its body."""
+    try:
+        body = json.loads(exc.read(4096).decode("utf-8"))
+        return int(body.get("statusCode"))
+    except Exception:
+        return exc.code
+
+
+def object_request(store, method, name, raw=None, media=None):
+    """One object of the private bucket, with the signed-in user's JWT.
+
+    GET returns its bytes (StoredMissing when absent); POST stores ``raw`` and
+    never replaces an object (x-upsert false): one that already exists counts
+    as done; DELETE removes it. Tests replace this function with a dict."""
+    headers = store._headers()
+    headers.update({"Content-Type": media or "application/octet-stream", "x-upsert": "false"})
+    if method != "POST":
+        headers.pop("Content-Type")
+    request = urllib.request.Request(store._base + "/storage/v1/object/" + BUCKET + "/" + name, data=raw,
+                                     headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=STORAGE_TIMEOUT_S) as response:
+            data = response.read(FILE_MAX_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        status = _storage_status(exc)
+        if method == "GET" and status == 404:
+            raise StoredMissing(name) from None
+        if method == "POST" and status == 409:
+            return None
+        if method == "DELETE" and status == 404:
+            return None
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر الوصول إلى ملفات التصميم المحفوظة.") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر الوصول إلى ملفات التصميم المحفوظة.") from None
+    if len(data) > FILE_MAX_BYTES:
+        raise PlanError("ARTIFACT_TOO_LARGE", "الملف أكبر من الحد المسموح للتنزيل.")
+    return data if method == "GET" else None
+
+
+def _entries(raw):
+    """A stored manifest, checked; ValueError when it is not one."""
+    if len(raw) > MANIFEST_MAX_BYTES:
+        raise ValueError("manifest too large")
+    entries = json.loads(raw.decode("utf-8"))
+    if not isinstance(entries, list):
+        raise ValueError("manifest is not a list")
+    for e in entries:
+        if not (isinstance(e, dict) and isinstance(e.get("file_id"), str) and D.FILE_ID.fullmatch(e["file_id"])
+                and isinstance(e.get("filename"), str) and e["filename"]
+                and type(e.get("size")) is int and 0 <= e["size"] <= FILE_MAX_BYTES
+                and isinstance(e.get("sha256"), str) and SHA256.fullmatch(e["sha256"])
+                and isinstance(e.get("media_type"), str)):
+            raise ValueError("manifest entry")
+    return entries
+
+
+def stored_manifest(store, project_id, job_id):
+    """The design's stored file list, or None while its copy is not complete."""
+    try:
+        raw = object_request(store, "GET", object_name(project_id, job_id, MANIFEST))
+    except StoredMissing:
+        return None
+    return _entries(raw)
+
+
+def _copy(store, project_id, job_id, listed, client):
+    """One deliverable into the bucket, unless an earlier copy stored it; its
+    manifest entry."""
+    file_id, filename = listed.get("file_id"), listed.get("filename")
+    if not (isinstance(file_id, str) and D.FILE_ID.fullmatch(file_id)) or \
+            not isinstance(filename, str) or not 0 < len(filename) <= 255:
+        raise _Incomplete("DESIGNER_FILE_INVALID")
+    hinted = listed.get("size_bytes")
+    if type(hinted) is int and hinted > FILE_MAX_BYTES:
+        raise _Incomplete("ARTIFACT_TOO_LARGE")              # refused before it is downloaded
+    name, media = object_name(project_id, job_id, file_id), media_type(filename)
+    try:
+        data = object_request(store, "GET", name)            # stored by an earlier, partial copy
+        if type(hinted) is int and len(data) != hinted:
+            raise _Incomplete("DESIGNER_FILE_MISMATCH")
+    except StoredMissing:
+        # The file was listed for this session just above (outputs), as download() checks.
+        data = client.call("GET", "/v1/files/" + file_id + "/content", beta=False, raw=True)
+        if len(data) > FILE_MAX_BYTES:
+            raise _Incomplete("ARTIFACT_TOO_LARGE")
+        object_request(store, "POST", name, data, media)
+    return {"file_id": file_id, "filename": filename, "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(), "media_type": media}
+
+
+def mirror(store, project_id, row, client=None):
+    """Copy a saved design's deliverables into our own Storage; True once its
+    manifest is stored.
+
+    Safe to repeat: a design whose manifest exists is left as it is, and a file
+    an earlier copy stored is not downloaded again. The manifest is written
+    last, so a partial copy never has one. Errors are logged, never raised."""
+    job_id = row.get("id") if isinstance(row, dict) else None
+    try:
+        if not is_designer(row) or row.get("state") != "SUCCEEDED" or not row["checkpoint"].get("session_id"):
+            return False
+        if stored_manifest(store, project_id, job_id) is not None:
+            return True
+        client = client or D.Client()
+        listed = D.outputs(row["checkpoint"]["session_id"], client, tag=D.PRODUCT_TAG, project_id=project_id,
+                           deliverables=True)
+        entries = [_copy(store, project_id, job_id, f, client) for f in listed]
+        manifest = json.dumps(entries, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        object_request(store, "POST", object_name(project_id, job_id, MANIFEST), manifest, "application/json")
+        try:
+            from acs_logging import LOG
+            LOG.info("designer_files_stored", request_id=job_id, files=len(entries))
+        except Exception:
+            pass
+        return True
+    except Exception as exc:
+        _log("designer_files_store_failed", exc, request_id=job_id)
+        return False
+
+
+_MIRRORING: set = set()
+_MIRROR_FAILED: dict = {}
+
+
+def _spawn(target):
+    thread = threading.Thread(target=target, name="acs-designer-files", daemon=True)
+    thread.start()
+    return thread
+
+
+def mirror_later(store, project_id, row, client=None):
+    """mirror() in a background thread, so the answer that started it is not
+    delayed. It uses this request's store and token (valid for about an hour).
+    One copy per design at a time in this process; a failed one is tried again
+    after MIRROR_RETRY_S. Returns the thread, or None when nothing started."""
+    job_id = row.get("id") if isinstance(row, dict) else None
+    if not is_designer(row) or row.get("state") != "SUCCEEDED" or not isinstance(job_id, str):
+        return None
+    with _GUARD:
+        if job_id in _MIRRORING or time.monotonic() - _MIRROR_FAILED.get(job_id, -1e12) < MIRROR_RETRY_S:
+            return None
+        _MIRRORING.add(job_id)
+
+    def finish(stored):
+        with _GUARD:
+            _MIRRORING.discard(job_id)
+            if stored:
+                _MIRROR_FAILED.pop(job_id, None)
+            else:
+                _MIRROR_FAILED[job_id] = time.monotonic()
+
+    def run():
+        stored = False
+        try:
+            stored = mirror(store, project_id, row, client)
+        finally:
+            finish(stored)
+
+    try:
+        # The provider client is made here, with the configuration of the request
+        # that asked, not later in the thread.
+        client = client or D.Client()
+        return _spawn(run)
+    except Exception as exc:
+        finish(False)
+        _log("designer_files_store_failed", exc, request_id=job_id)
+        return None
+
+
+def _stored_list(store, project_id, row):
+    """The manifest's entries, or None (no store, no complete copy, or a read
+    that failed: the provider answers instead)."""
+    if store is None:
+        return None
+    try:
+        return stored_manifest(store, project_id, row.get("id"))
+    except Exception as exc:
+        _log("designer_files_manifest_unreadable", exc, request_id=row.get("id"))
+        return None
+
+
+def _stored_file(store, project_id, row, entry):
+    """A stored deliverable whose sha256 matches its manifest entry, or None."""
+    try:
+        data = object_request(store, "GET", object_name(project_id, row.get("id"), entry["file_id"]))
+    except Exception as exc:
+        _log("designer_file_storage_read_failed", exc, request_id=row.get("id"))
+        return None
+    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        _log("designer_file_storage_mismatch", request_id=row.get("id"))
+        return None
+    return data
+
+
+def _provider_files(project_id, row, client):
     try:
         return D.outputs(row["checkpoint"]["session_id"], client, tag=D.PRODUCT_TAG, project_id=project_id,
                          deliverables=True)
@@ -411,10 +726,39 @@ def files(project_id, row, client=None):
         raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة ملفات التصميم. حاول لاحقًا.") from None
 
 
-def file(project_id, row, file_id, client=None):
+# ── files ────────────────────────────────────────────────────────────────────
+def files(project_id, row, client=None, store=None):
+    """The design's deliverables as [{file_id, filename, size_bytes}]: from our
+    own Storage once its copy is complete (no provider call), else from the
+    provider's session, and the copy starts in the background, so a design
+    made before DB-02 is kept the first time its files are opened."""
     if not is_designer(row):
         raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
-    allowed = {f["file_id"] for f in files(project_id, row, client)}
+    stored = _stored_list(store, project_id, row)
+    if stored is not None:
+        return [{"file_id": e["file_id"], "filename": e["filename"], "size_bytes": e["size"]} for e in stored]
+    listed = _provider_files(project_id, row, client)
+    if store is not None:
+        mirror_later(store, project_id, row, client)
+    return listed
+
+
+def file(project_id, row, file_id, client=None, store=None):
+    """(filename, bytes) of one deliverable: from Storage when its manifest lists
+    it and its sha256 matches, else from the provider's session."""
+    if not is_designer(row):
+        raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
+    stored = _stored_list(store, project_id, row)
+    if stored is not None:
+        entry = next((e for e in stored if e["file_id"] == file_id), None)
+        if entry is None:
+            raise PlanError("REVISION_NOT_FOUND", "الملف غير متاح لهذا التصميم.")
+        data = _stored_file(store, project_id, row, entry)
+        if data is not None:
+            return entry["filename"], data
+    allowed = {f["file_id"] for f in _provider_files(project_id, row, client)}
+    if stored is None and store is not None:
+        mirror_later(store, project_id, row, client)
     if file_id not in allowed:
         raise PlanError("REVISION_NOT_FOUND", "الملف غير متاح لهذا التصميم.")
     try:

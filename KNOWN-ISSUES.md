@@ -2171,9 +2171,9 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,714 B** |
-| first-party JavaScript, all modules | **2,824,191 B in 64 modules** |
-| account/sign-in entry (static modules + boot) | **547,892 B** |
-|   of which core modules | **474,713 B in 21 modules** |
+| first-party JavaScript, all modules | **2,825,594 B in 64 modules** |
+| account/sign-in entry (static modules + boot) | **549,295 B** |
+|   of which core modules | **476,116 B in 21 modules** |
 | additional when the local guest studio is entered | **1,802,859 B in 31 modules** |
 | optional panels, after local studio entry | **473,440 B in 6 modules** |
 | share of first-party JS deferred from account entry | **80.6 %** |

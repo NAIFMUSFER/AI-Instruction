@@ -404,6 +404,10 @@ class WorkspaceMiddleware:
             if not DESIGNER.unlimited(actor_id) and \
                     await asyncio.to_thread(DESIGNER.designs_today, store, actor_id) >= DESIGNER.per_account_daily():
                 raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
+            # Upload mode: the owner's saved drawing goes to the designer with the
+            # brief (owner 2026-11-29: it was left behind and a generic villa came out).
+            options = DESIGNER.plan_options(command)
+            plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
             decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen")
             if decision.get("degraded"):
                 raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
@@ -420,7 +424,7 @@ class WorkspaceMiddleware:
             try:
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
-                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_daily())
+                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_daily(), plan)
             except PlanError as exc:
                 failed = {"state": "FAILED", "error_code": str(exc.code)[:80],
                           "finished_at": datetime.now(timezone.utc).isoformat()}
@@ -538,11 +542,13 @@ class WorkspaceMiddleware:
                 row = await asyncio.to_thread(_read_job, store, project_id, _id(command.get("job_id")))
                 if not row:
                     raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
+                # Our own Storage first (audit DB-02), the provider's session otherwise.
                 if action == "designer_files":
-                    result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row)}
+                    result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row, None, store)}
                 else:
                     import base64
-                    name, data = await asyncio.to_thread(DESIGNER.file, project_id, row, command.get("file_id"))
+                    name, data = await asyncio.to_thread(DESIGNER.file, project_id, row, command.get("file_id"),
+                                                         None, store)
                     result = {"ok": True, "name": name, "data_base64": base64.b64encode(data).decode("ascii")}
             elif action == "brief_read_latest":
                 # The newest validated read of this project by this account, for
