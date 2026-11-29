@@ -1,7 +1,9 @@
 """Deleting a project or the account through /v1/auth/projects (audit 2026-11-29,
 DB-01). The database authorises (tests/remediation/test_project_delete_postgres.py);
 these check the order the server keeps: free the files, delete them through
-Storage, then delete the project, and stop at the first refusal. No network."""
+Storage, each from its own bucket (plan files, and the designer's deliverables
+kept since DB-02), then delete the project, and stop at the first refusal. No
+network."""
 from __future__ import annotations
 
 import sys
@@ -22,9 +24,9 @@ Q = "77777777-7777-4777-8777-777777777777"
 class Upstream:
     """Answers the gateway's calls in order of meaning, and records them."""
 
-    def __init__(self, busy=(), storage_status=200, names=None, remaining=None):
+    def __init__(self, busy=(), storage_status=200, names=None, remaining=None, design_status=200):
         self.calls, self.busy, self.storage_status = [], set(busy), storage_status
-        self.names = names
+        self.names, self.design_status = names, design_status
         self.remaining = [{"id": Q, "name": "Q", "created_at": "2026-11-29T00:00:00Z"}] if remaining is None else remaining
 
     def __call__(self, method, path, payload=None, token=None, prefer=None):
@@ -39,6 +41,8 @@ class Upstream:
             return 200, self.names if self.names is not None else [project + "/s1/original", project + "/s1/preview"]
         if path == "/storage/v1/object/acs-plan-sources":
             return self.storage_status, [] if self.storage_status < 400 else {"error": "x"}
+        if path == "/storage/v1/object/acs-design-files":
+            return self.design_status, [] if self.design_status < 400 else {"error": "x"}
         if path == "/rest/v1/rpc/acs_delete_project":
             return 200, {"deleted": payload["p_project"], "revisions": 2}
         if method == "GET" and path.startswith("/rest/v1/acs_projects?select=id&owner_id=eq." + UID):
@@ -93,6 +97,37 @@ class DeleteProject(unittest.TestCase):
         up = Upstream(names=[Q + "/s1/original"])
         self.assertEqual(call(up, {"action": "delete", "project_id": P})[0], 502)
         self.assertNotIn("/storage/v1/object/acs-plan-sources", up.paths())
+
+    def test_each_stored_object_is_deleted_from_its_own_bucket(self):
+        # Audit DB-02: the designer's deliverables, listed with their bucket.
+        names = [P + "/s1/original", "acs-design-files:" + P + "/j1/file_model0001", "acs-design-files:" + P + "/j1/manifest.json"]
+        up = Upstream(names=names)
+        status, body = call(up, {"action": "delete", "project_id": P})
+        self.assertEqual((status, [p["id"] for p in body["projects"]]), (200, [Q]))
+        self.assertEqual(up.calls[2:5], [
+            ("DELETE", "/storage/v1/object/acs-plan-sources", {"prefixes": [P + "/s1/original"]}),
+            ("DELETE", "/storage/v1/object/acs-design-files", {"prefixes": [P + "/j1/file_model0001", P + "/j1/manifest.json"]}),
+            ("POST", "/rest/v1/rpc/acs_delete_project", {"p_project": P})])
+
+    def test_a_project_with_only_designer_files_sends_nothing_to_the_plan_bucket(self):
+        up = Upstream(names=["acs-design-files:" + P + "/j1/manifest.json"])
+        self.assertEqual(call(up, {"action": "delete", "project_id": P})[0], 200)
+        self.assertNotIn("/storage/v1/object/acs-plan-sources", up.paths())
+        self.assertIn("/storage/v1/object/acs-design-files", up.paths())
+
+    def test_a_designer_file_that_cannot_be_deleted_keeps_the_project(self):
+        up = Upstream(names=[P + "/s1/original", "acs-design-files:" + P + "/j1/manifest.json"], design_status=500)
+        status, body = call(up, {"action": "delete", "project_id": P})
+        self.assertEqual((status, body["error"]["code"]), (503, "PROJECT_FILES_REMAIN"))
+        self.assertNotIn("/rest/v1/rpc/acs_delete_project", up.paths())
+
+    def test_designer_files_of_another_project_or_bucket_are_never_sent_to_storage(self):
+        for names in (["acs-design-files:" + Q + "/j1/manifest.json"], ["other-bucket:" + P + "/j1/manifest.json"],
+                      [P + "/s1/original", "acs-design-files:" + Q + "/j1/manifest.json"], [P + "/s1/original", 7]):
+            with self.subTest(names=names):
+                up = Upstream(names=names)
+                self.assertEqual(call(up, {"action": "delete", "project_id": P})[0], 502)
+                self.assertFalse([p for p in up.paths() if p.startswith("/storage/")], "nothing deleted before the whole list is checked")
 
     def test_a_malformed_project_id_is_refused(self):
         for bad in ("not-a-uuid", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", None, P + "/x"):
