@@ -420,7 +420,7 @@ def _fail(store, project_id, row, code):
 #                                          media_type}], written LAST: its
 #                                          presence means the copy is complete.
 # Reads use Storage first and check each file's sha256; the provider's session
-# is the fallback. Storage policies: supabase/migrations/20261129193000_acs_design_files.sql.
+# is the fallback. Storage policies: supabase/migrations/20261129192814_acs_design_files.sql.
 BUCKET = "acs-design-files"
 MANIFEST = "manifest.json"
 MANIFEST_MAX_BYTES = 256 * 1024

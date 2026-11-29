@@ -561,7 +561,7 @@ def _delete_refusal(status: int, payload: Any) -> tuple[int, dict]:
 
 # acs_project_delete_prepare lists a project's stored objects in both private
 # buckets: plan files by their plain name, the designer's deliverables (audit
-# DB-02, 20261129193000_acs_design_files.sql) prefixed with their bucket.
+# DB-02, 20261129192814_acs_design_files.sql) prefixed with their bucket.
 PLAN_SOURCES_BUCKET = "acs-plan-sources"
 DESIGN_FILES_BUCKET = "acs-design-files"
 
