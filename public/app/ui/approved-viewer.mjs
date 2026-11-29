@@ -8,13 +8,23 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
 // Convert the compiler's self-contained glTF buffer into GLB in memory. The
 // loader receives no external URI and therefore needs no additional CSP origin.
+// Audit 2026-11-29 (PERF-01): Uint8Array.from over atob with a mapping function froze the main thread
+// for 3.9 s on the 14.8 MB warehouse model. The native decoder where the browser
+// has one, else a plain loop over the binary string (several times faster).
+export function decodeBase64(text){
+  if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(text);
+  const binary=atob(text),out=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)out[i]=binary.charCodeAt(i);
+  return out;
+}
+
 function glbFromDocument(document, revisionId, receipt) {
   const marker=document.extras?.acs_plan_baseline;
   if(marker?.revision_id!==revisionId || (receipt && ['revision_id','model_hash','content_hash','source_map_hash','provenance_hash'].some(key=>marker[key]!==receipt[key])))throw new Error('ملف 3D لا يطابق النسخة المختارة.');
   if(document.buffers?.length!==1||document.images?.length||document.extensionsRequired?.length)throw new Error('تركيب ملف 3D غير مدعوم في العارض.');
   const buffer=document.buffers[0], prefix='data:application/octet-stream;base64,';
   if(typeof buffer.uri!=='string'||!buffer.uri.startsWith(prefix))throw new Error('ملف 3D يجب أن يحتوي بياناته كاملة.');
-  const raw=Uint8Array.from(atob(buffer.uri.slice(prefix.length)),c=>c.charCodeAt(0));
+  const raw=decodeBase64(buffer.uri.slice(prefix.length));
   if(raw.length!==buffer.byteLength||raw.length>24*1024*1024)throw new Error('حجم بيانات 3D غير صالح.');
   delete buffer.uri;
   const json=new TextEncoder().encode(JSON.stringify(document)), jsonSize=(json.length+3)&~3, binSize=(raw.length+3)&~3;

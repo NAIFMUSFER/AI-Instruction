@@ -1,5 +1,5 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
-import {showApprovedGLTF,showDesignerModel} from './approved-viewer.mjs';
+import {decodeBase64,showApprovedGLTF,showDesignerModel} from './approved-viewer.mjs';
 import {createBriefEditor} from './brief-review.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
@@ -693,7 +693,7 @@ function followRunning(){
   $('cwRecoverJob').hidden=false;return true;
 }
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
-function bytes64(str){return Uint8Array.from(atob(str),c=>c.charCodeAt(0));}
+function bytes64(str){return decodeBase64(str);}
 async function exportFile(format, display=false){
   const revisionId=state?.revision_id, epoch=revisionEpoch;
   if(!revisionId)return;

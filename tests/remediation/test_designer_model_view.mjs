@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {designerCameraLabel} from '../../public/app/ui/approved-viewer.mjs';
+import {decodeBase64,designerCameraLabel} from '../../public/app/ui/approved-viewer.mjs';
 
 // Live 2026-11-28: the owner approved the designer's warehouse and «عرض المجسّم
 // ثلاثي الأبعاد» failed: its racks and fittings are in the designer's own form,
@@ -74,4 +74,17 @@ async function press({error,origin}){
   const loop=[{revision_id:'A',parent_id:'B',note:''},{revision_id:'B',parent_id:'A',note:''}];
   assert.equal(designOrigin({revision_id:'A',history:loop}),null,'a broken history ends');
   console.log('PASS: an edited or restored designer version keeps the designer files and model, marked as earlier');
+}
+
+// Audit 2026-11-29 (PERF-01): the 14.8 MB warehouse model froze the page for
+// 3.9 s in Uint8Array.from over atob. The decoder is a plain loop (or the
+// browser's own), with the same bytes.
+{
+  const src=new Uint8Array(70000);for(let i=0;i<src.length;i++)src[i]=(i*131+7)&255;
+  const b64=Buffer.from(src).toString('base64');
+  assert.deepEqual(Buffer.from(decodeBase64(b64)),Buffer.from(src));
+  assert.equal(decodeBase64('').length,0);
+  const source2=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8')+fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
+  assert.ok(!/Uint8Array\.from\(atob/.test(source2),'no slow decoder is left on the model path');
+  console.log('PASS: model bytes decode with the fast decoder, byte for byte');
 }
