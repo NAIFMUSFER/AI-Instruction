@@ -77,12 +77,19 @@ def _error_response(request, err: "E.AcsApiError"):
     if err.retry_after:
         headers["Retry-After"] = str(int(err.retry_after))
     # سجلّ الخادم: الرمز والمعرّف فقط — لا مفاتيح ولا رؤوس تفويض ولا نص الزائر.
-    level = "error" if err.status >= 500 else "info" if err.status in (404, 405) else "warn"
-    getattr(LOG, level)("request_failed", request_id=rid, endpoint=request.url.path,
-              error_code=err.code, status=err.status,
-              upstream_class=(err.upstream or {}).get("kind")
-              if isinstance(getattr(err, "upstream", None), dict) else None,
-              retry_after=err.retry_after)
+    fields = dict(request_id=rid, endpoint=request.url.path,
+                  error_code=err.code, status=err.status,
+                  upstream_class=(err.upstream or {}).get("kind")
+                  if isinstance(getattr(err, "upstream", None), dict) else None,
+                  retry_after=err.retry_after)
+    # Probes (404/405) are not errors and a client's mistake is a warning; only
+    # what the server failed is an error (audit 2026-11-29, RO-04).
+    if err.status >= 500:
+        LOG.error("request_failed", **fields)
+    elif err.status in (404, 405):
+        LOG.info("request_failed", **fields)
+    else:
+        LOG.warn("request_failed", **fields)
     return JSONResponse(status_code=err.status, content=body, headers=headers)
 
 
