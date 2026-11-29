@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Audit DB-01 on real PostgreSQL: a project and an account can be deleted.
+
+Applies every migration in supabase/migrations to an isolated, socket-less
+cluster (the harness of test_plan_rpc_membership_postgres), builds two projects
+with revisions, an approval, a handoff, jobs, plan sources and stored objects,
+then deletes them the way the server does:
+
+- only the owner may delete a project, never while a job runs, and never while
+  a stored plan file is left (the server removes files through Storage);
+- the project goes with every row in it;
+- an account goes once its owner deleted their projects; its rows in someone
+  else's project stay there without its id;
+- an account deleted directly (the dashboard) takes its projects with it;
+- a member still cannot remove the owner's membership by hand.
+
+Never touches a configured database. Missing PostgreSQL is a FAILURE, never a skip.
+
+    PG_BINDIR=/usr/lib/postgresql/16/bin python tests/remediation/test_project_delete_postgres.py
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import test_plan_rpc_membership_postgres as M  # noqa: E402
+
+OWNER, EDITOR, STRANGER = M.OWNER, M.EDITOR, M.STRANGER
+P = M.PROJECT                                   # OWNER's project; EDITOR edits it
+Q = "77777777-7777-4777-8777-777777777777"      # EDITOR's project; OWNER edits it
+R = "88888888-8888-4888-8888-888888888888"      # OWNER's empty second project
+q = M.quote
+
+
+def refused(expr, message, label):
+    """Only the named refusal counts; any other error fails the check."""
+    M.count += 1
+    return ("do $t$ declare refused boolean := false; begin begin perform %s; exception when others then "
+            "if sqlerrm not like %s then raise; end if; refused := true; end; "
+            "if not refused then raise exception 'DB-01 REGRESSION: %s'; end if; "
+            "raise notice 'PASS %s'; end $t$;" % (expr, q("%" + message + "%"), label, label))
+
+
+def statement_refused(sql, message, label):
+    M.count += 1
+    return ("do $t$ declare refused boolean := false; begin begin %s exception when others then "
+            "if sqlerrm not like %s then raise; end if; refused := true; end; "
+            "if not refused then raise exception 'DB-01 REGRESSION: %s'; end if; "
+            "raise notice 'PASS %s'; end $t$;" % (sql, q("%" + message + "%"), label, label))
+
+
+def source(project, sid, actor, marker):
+    return ("insert into public.acs_plan_sources(id,project_id,created_by,name,media_type,byte_size,sha256,page,page_count,"
+            "preview_sha256,preview_media_type) values (%s,%s,%s,'plan.png','image/png',10,repeat(%s,64),1,1,repeat(%s,64),'image/png');"
+            % (q(sid), q(project), q(actor), q(marker), q(marker)))
+
+
+def stored(project, sid):
+    return ("insert into storage.objects(id,name,bucket_id) values (gen_random_uuid(),%s,'acs-plan-sources'),"
+            "(gen_random_uuid(),%s,'acs-plan-sources');" % (q(project + "/" + sid + "/preview"), q(project + "/" + sid + "/original")))
+
+
+def job(jid, project, actor, state, rid):
+    finished = "now()" if state != "RUNNING" else "null"
+    return ("insert into public.acs_workspace_jobs(id,project_id,created_by,input_hash,worker_id,state,revision_id,finished_at) "
+            "values (%s,%s,%s,repeat('a',64),gen_random_uuid(),%s,%s,%s);"
+            % (q(jid), q(project), q(actor), q(state), "null" if rid is None else q(rid), finished))
+
+
+def rows(table, project, column="project_id"):
+    return "(select count(*) from public.%s where %s=%s)" % (table, column, q(project))
+
+
+def main():
+    binary = M.bindir()
+    owner = M.cluster_owner()
+    as_owner = ({} if owner is None else {"user": owner.pw_uid, "group": owner.pw_gid, "extra_groups": []})
+    base = None if owner is None else ("/var/tmp" if os.path.isdir("/var/tmp") else "/tmp")
+    with tempfile.TemporaryDirectory(prefix="acs-project-delete-", dir=base) as temp:
+        if owner is not None:
+            os.chown(temp, owner.pw_uid, owner.pw_gid)
+        data = Path(temp) / "data"
+        init = subprocess.run([str(binary / "initdb"), "-D", str(data), "--auth=trust", "--no-locale",
+                               "--encoding=UTF8"], capture_output=True, text=True, cwd=temp, **as_owner)
+        if init.returncode:
+            M.fail("PostgreSQL initdb failed: %s" % init.stderr[-1000:].strip())
+
+        def execute(sql, label):
+            sql = "\n".join(line for line in sql.splitlines() if line.strip()) + "\n\n"
+            done = subprocess.run([str(binary / "postgres"), "--single", "-j", "-c", "log_min_messages=notice",
+                                   "-D", str(data), "postgres"], input=sql, capture_output=True, text=True,
+                                  cwd=temp, **as_owner)
+            output = done.stdout + done.stderr
+            if done.returncode or any(mark in output for mark in ("ERROR:", "FATAL:", "PANIC:")):
+                print("FAIL", label)
+                errors = [line for line in output.splitlines() if any(m in line for m in ("ERROR:", "FATAL:", "PANIC:"))]
+                print("\n".join(errors[:5]) or output[-3000:])
+                return False
+            for line in output.splitlines():
+                if "NOTICE:  PASS" in line:
+                    print("  PASS", line.split("NOTICE:  PASS ", 1)[1])
+            return True
+
+        if not execute(M.SETUP, "synthetic auth/storage setup"):
+            return 1
+        paths = list((M.ROOT / "supabase/migrations").glob("*.sql"))
+        paths.sort(key=lambda p: (0, M.EARLY.index(p.name)) if p.name in M.EARLY else (1, p.name))
+        for path in paths:
+            if not execute(path.read_text(encoding="utf-8"), path.name):
+                return 1
+
+        fx = "insert into auth.users values %s;" % ",".join("(%s)" % q(x) for x in (OWNER, EDITOR, STRANGER))
+        fx += "insert into public.acs_projects(id,owner_id,name) values (%s,%s,'P'),(%s,%s,'Q'),(%s,%s,'R');" % (
+            q(P), q(OWNER), q(Q), q(EDITOR), q(R), q(OWNER))
+        fx += "insert into public.acs_project_members(project_id,user_id,role) values (%s,%s,'editor'),(%s,%s,'editor');" % (
+            q(P), q(EDITOR), q(Q), q(OWNER))
+        if not execute(fx, "synthetic users and projects"):
+            return 1
+        # History written through the RPCs, by the owner and by an editor of each project.
+        sql = M.as_user(OWNER, "select public.acs_save_plan_revision(%s,null,%s);" % (q(P), M.revision("r1", 1, None, "1")))
+        sql += M.as_user(EDITOR, "select public.acs_save_plan_revision(%s,'r1',%s);" % (q(P), M.revision("r2", 2, "r1", "2")))
+        sql += M.as_user(OWNER, "select public.acs_save_plan_approval(%s,'r2',%s);" % (q(P), M.approval("r2", "2")))
+        sql += M.as_user(OWNER, "select public.acs_save_plan_revision(%s,null,%s);" % (q(Q), M.revision("q1", 1, None, "3")))
+        sql += M.as_user(OWNER, "select public.acs_save_plan_approval(%s,'q1',%s);" % (q(Q), M.approval("q1", "3")))
+        sql += ("insert into public.acs_plan_handoffs(project_id,revision_id,artifact_kind,handoff_json,provenance_hash) "
+                "values (%s,'r2','3d','{}',repeat('a',64)),(%s,'q1','dxf','{}',repeat('b',64));" % (q(P), q(Q)))
+        sql += job("aaaaaaaa-aaaa-4aaa-8aaa-000000000001", P, EDITOR, "SUCCEEDED", "r2")
+        sql += job("aaaaaaaa-aaaa-4aaa-8aaa-000000000002", P, OWNER, "RUNNING", None)
+        sql += job("aaaaaaaa-aaaa-4aaa-8aaa-000000000003", Q, OWNER, "SUCCEEDED", "q1")
+        sql += source(P, "bbbbbbbb-bbbb-4bbb-8bbb-000000000001", EDITOR, "c")
+        sql += source(Q, "bbbbbbbb-bbbb-4bbb-8bbb-000000000002", OWNER, "d")
+        sql += stored(P, "bbbbbbbb-bbbb-4bbb-8bbb-000000000001") + stored(Q, "bbbbbbbb-bbbb-4bbb-8bbb-000000000002")
+        if not execute(sql, "project history"):
+            return 1
+
+        pp = q(P)
+        prepare, delete = "public.acs_project_delete_prepare(%s)" % pp, "public.acs_delete_project(%s)" % pp
+        sql = ""
+        for who, label in ((STRANGER, "a stranger"), (EDITOR, "an editor")):
+            sql += M.as_user(who, M.denied(prepare, label + " cannot free the files of the project"))
+            sql += M.as_user(who, M.denied(delete, label + " cannot delete the project"))
+            sql += M.as_user(who, M.denied("acs_private.acs_project_delete_check(%s)" % pp, label + " cannot run the private check")
+                             .replace("sqlstate = '42501' or", "sqlstate = '42501' or sqlstate = '42883' or"))
+        sql += M.as_user("", M.denied(delete, "an anonymous caller cannot delete it"), role="anon")
+        sql += M.as_user(OWNER, refused(prepare, "ACS_PROJECT_BUSY", "a running job keeps the project"))
+        sql += M.as_user(OWNER, refused(delete, "ACS_PROJECT_BUSY", "and its deletion"))
+        sql += M.expect(rows("acs_plan_sources", P) + "=1", "a refused deletion removed nothing")
+        sql += "update public.acs_workspace_jobs set state='FAILED', finished_at=now() where id='aaaaaaaa-aaaa-4aaa-8aaa-000000000002';"
+        sql += M.as_user(OWNER, M.expect("cardinality(%s)=2" % prepare, "the owner frees the two stored files of the project"))
+        sql += M.expect(rows("acs_plan_sources", P) + "=0 and " + rows("acs_plan_sources", Q) + "=1",
+                        "only the plan-source rows of this project are gone")
+        sql += M.as_user(OWNER, refused(delete, "ACS_PROJECT_FILES_REMAIN", "the project stays while a stored file is left"))
+        # The server deletes the objects through the Storage API (the stub table stands in).
+        sql += "delete from storage.objects where name like %s;" % q(P + "/%")
+        sql += M.as_user(OWNER, M.expect("(%s)->>'revisions'='2'" % delete, "the owner deletes the project"))
+        checks = " and ".join("%s=0" % rows(t, P) for t in ("acs_project_members", "acs_plan_revisions", "acs_plan_approvals",
+                                                              "acs_plan_handoffs", "acs_workspace_jobs", "acs_plan_sources"))
+        sql += M.expect(checks + " and %s=0" % rows("acs_projects", P, "id"), "nothing of the project is left")
+        sql += M.expect("%s=1 and %s=1" % (rows("acs_plan_revisions", Q), rows("acs_projects", Q, "id")),
+                        "the other project is untouched")
+        # A member cannot remove the owner's membership by hand.
+        sql += statement_refused("delete from public.acs_project_members where project_id=%s and user_id=%s;" % (q(Q), q(EDITOR)),
+                                 "owner membership is immutable", "the membership row of the owner stays protected")
+        # The account: refused while it owns a project, then deleted.
+        sql += M.as_user(OWNER, refused("public.acs_delete_my_account()", "ACS_ACCOUNT_HAS_PROJECTS",
+                                        "an account that still owns a project is kept"))
+        sql += M.as_user(OWNER, "select public.acs_project_delete_prepare(%s); select public.acs_delete_project(%s);" % (q(R), q(R)))
+        sql += M.as_user(OWNER, M.expect("(public.acs_delete_my_account())->>'deleted'=%s" % q(OWNER), "the owner deletes their account"))
+        sql += M.expect("not exists (select 1 from auth.users where id=%s)" % q(OWNER), "the account is gone")
+        sql += M.expect("(select created_by is null from public.acs_plan_revisions where project_id=%s)" % q(Q)
+                        + " and (select approved_by is null from public.acs_plan_approvals where project_id=%s)" % q(Q)
+                        + " and (select created_by is null from public.acs_workspace_jobs where project_id=%s)" % q(Q)
+                        + " and (select created_by is null from public.acs_plan_sources where project_id=%s)" % q(Q),
+                        "its work in the project of another stays, without its id")
+        sql += M.expect("(select array_agg(user_id::text||':'||role) from public.acs_project_members where project_id=%s)=array[%s]"
+                        % (q(Q), q(EDITOR + ":owner")), "and its membership there is gone")
+        # The dashboard path: an owner with revisions, an approval, a handoff, a job and a source.
+        sql += "delete from auth.users where id=%s;" % q(EDITOR)
+        sql += M.expect("not exists (select 1 from public.acs_projects) and not exists (select 1 from public.acs_plan_revisions)",
+                        "deleting an account directly takes its projects with it")
+        if not execute(sql, "project and account deletion"):
+            return 1
+        print("ACS project and account deletion: PASS (%d assertions; real PostgreSQL, synthetic users)" % M.count)
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

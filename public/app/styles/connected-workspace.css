@@ -429,3 +429,11 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-designer-time{margin:0 0 12px;font-size:14px}
 #designWorkspace .cw-quick-toggle{display:block;width:100%;margin:12px 0 0;font-weight:600}
 #designWorkspace.cw-designer-first.cw-quick-open #cwQuickToggle{margin-bottom:12px}
+/* Project and account deletion (audit 2026-11-29, DB-01). */
+#designWorkspace .cw-settings h2{margin:0 0 8px;font-size:18px}
+#designWorkspace .cw-danger-zone{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #7a3a3a;border-radius:10px}
+#designWorkspace .cw-danger-zone h3{margin:0;font-size:16px}
+#designWorkspace .cw-danger-zone p{margin:0}
+#designWorkspace .cw-check{display:flex;align-items:center;gap:8px}
+#designWorkspace .cw-danger{background:#b3261e;border-color:#b3261e;color:#fff;font-weight:700}
+#designWorkspace .cw-danger:disabled{opacity:.5}

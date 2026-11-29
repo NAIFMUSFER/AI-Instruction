@@ -778,9 +778,15 @@ function mount(){
   if(root)return;
   root=el('section',null,document.body);root.id='designWorkspace';root.setAttribute('aria-label','مساحة تصميم المشروع');
   root.innerHTML=`
-  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو التصميم</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button></div></header>
+  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو التصميم</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="إعدادات المشروع والحساب" title="إعدادات المشروع والحساب">⋯</button></div></header>
   <p id="cwLoading" class="cw-loading-note" role="status">جارٍ فتح مشروعك ونسخه المحفوظة…</p>
   <form id="cwNewProjectForm" hidden class="cw-card"><label for="cwProjectName">اسم المشروع الجديد</label><input id="cwProjectName" maxlength="200" required><div class="cw-actions"><button type="submit" data-mutate class="cw-primary">إنشاء المشروع</button><button id="cwCancelProject" type="button">إلغاء</button></div></form>
+  <section id="cwSettings" hidden class="cw-card cw-settings" aria-labelledby="cwSettingsTitle"><h2 id="cwSettingsTitle">إعدادات المشروع والحساب</h2>
+  <div class="cw-danger-zone"><h3>حذف هذا المشروع</h3><p class="cw-muted">يُحذف المشروع <strong id="cwDeleteProjectName"></strong> بكل نسخه واعتماداته وملفاته المرفوعة نهائيًا، ولا يمكن استرجاعه.</p>
+  <label class="cw-check"><input type="checkbox" id="cwDeleteProjectConfirm"> أفهم أن حذف المشروع نهائي</label><button id="cwDeleteProject" type="button" class="cw-danger" disabled>احذف المشروع نهائيًا</button></div>
+  <div class="cw-danger-zone"><h3>حذف حسابي</h3><p class="cw-muted">يُحذف حسابك وكل مشاريعك وملفاتها نهائيًا، ولن تستطيع الدخول به مجددًا.</p>
+  <label for="cwDeleteAccountWord">للتأكيد اكتب كلمة: حذف</label><input id="cwDeleteAccountWord" autocomplete="off" maxlength="10"><button id="cwDeleteAccount" type="button" class="cw-danger" disabled>احذف حسابي وكل مشاريعي</button></div>
+  <div class="cw-actions"><button id="cwCloseSettings" type="button">إغلاق</button></div></section>
   <h1 class="cw-sr">خطوات مشروعك</h1>
   <nav class="cw-steps" aria-label="خطوات المشروع"><ol><li><button type="button" data-step="1" aria-current="step"><span class="cw-step-n" aria-hidden="true">١</span><span class="cw-step-t">الوصف</span></button></li><li><button type="button" data-step="2"><span class="cw-step-n" aria-hidden="true">٢</span><span class="cw-step-t">التصميم</span></button></li><li><button type="button" data-step="3"><span class="cw-step-n" aria-hidden="true">٣</span><span class="cw-step-t">المراجعة</span></button></li><li><button type="button" data-step="4"><span class="cw-step-n" aria-hidden="true">٤</span><span class="cw-step-t">ثلاثي الأبعاد</span></button></li></ol><span id="cwVersionBadge" class="cw-badge">جارٍ فتح المشروع</span></nav>
   <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
@@ -920,6 +926,32 @@ function mount(){
   $('cwLogout').addEventListener('click',()=>{stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
   $('cwNewProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=false;$('cwProjectName').focus();});
   $('cwCancelProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=true;});
+  // Audit 2026-11-29 (DB-01): a project, or the whole account, can be deleted.
+  // The server deletes the stored plan files first and refuses while a job runs.
+  const openSettings=on=>{$('cwSettings').hidden=!on;$('cwSettingsToggle').setAttribute('aria-expanded',String(on));
+    if(!on)return;$('cwDeleteProjectName').textContent='«'+($('cwProject').selectedOptions[0]?.textContent||'')+'»';
+    $('cwDeleteProjectConfirm').checked=false;$('cwDeleteProject').disabled=true;$('cwDeleteAccountWord').value='';$('cwDeleteAccount').disabled=true;
+    $('cwSettings').scrollIntoView?.({block:'nearest'});};
+  $('cwSettingsToggle').addEventListener('click',()=>openSettings($('cwSettings').hidden));
+  $('cwCloseSettings').addEventListener('click',()=>openSettings(false));
+  $('cwDeleteProjectConfirm').addEventListener('change',e=>{$('cwDeleteProject').disabled=!e.target.checked;});
+  $('cwDeleteAccountWord').addEventListener('input',e=>{$('cwDeleteAccount').disabled=e.target.value.trim()!=='حذف';});
+  const leaveWorkspace=()=>{stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;};
+  $('cwDeleteProject').addEventListener('click',()=>run(async()=>{
+    if(!$('cwDeleteProjectConfirm').checked)return;
+    const s=await window.ACS_AUTH.freshSession();if(!s)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة؛ لم يُحذف شيء.');
+    status('جارٍ حذف المشروع وملفاته…');
+    const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'delete',project_id:projectId},s.access_token);
+    leaveWorkspace();
+    try{const next=data.projects?.[0];if(next)localStorage.setItem('acs_project_v1',JSON.stringify(next));else localStorage.removeItem('acs_project_v1');sessionStorage.setItem('acs_project_deleted','1');}catch(e){}
+    location.reload();}));
+  $('cwDeleteAccount').addEventListener('click',()=>run(async()=>{
+    if($('cwDeleteAccountWord').value.trim()!=='حذف')return;
+    const s=await window.ACS_AUTH.freshSession();if(!s)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة؛ لم يُحذف شيء.');
+    status('جارٍ حذف حسابك ومشاريعك وملفاتها…');
+    await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'delete_account',confirm:'delete-my-account'},s.access_token);
+    leaveWorkspace();window.ACS_AUTH.clearSession?.();
+    location.replace('/?signin=1&account_deleted=1');}));
   $('cwProject').addEventListener('change',()=>{revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;try{localStorage.setItem('acs_project_v1',JSON.stringify({id:$('cwProject').value}));}catch(e){}location.reload();});
   $('cwNewProjectForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const s=await window.ACS_AUTH.freshSession();const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:$('cwProjectName').value},s.access_token);localStorage.setItem('acs_project_v1',JSON.stringify(data.projects[0]));location.reload();});});
 }
@@ -927,7 +959,9 @@ async function start(){
   if(starting||!window.ACS?.projectId||!window.ACS?.authSession)return;
   starting=true;projectId=window.ACS.projectId;mount();root.classList.add('cw-loading');root.hidden=false;document.body.classList.add('acs-connected');
   status('جارٍ فتح مشروعك ونسخه المحفوظة…');
-  try{const data=await api({action:'state'});await renderState(data);fillBrief(data);await projectList();status('مشروعك جاهز.');}
+  try{const data=await api({action:'state'});await renderState(data);fillBrief(data);await projectList();
+    let deleted=false;try{deleted=sessionStorage.getItem('acs_project_deleted')==='1';sessionStorage.removeItem('acs_project_deleted');}catch(e){}
+    status(deleted?'حُذف المشروع السابق نهائيًا، وهذا مشروعك التالي.':'مشروعك جاهز.');}
   catch(e){safeError(e);fillBrief(null);}
   finally{root.classList.remove('cw-loading');starting=false;try{history.replaceState({...(history.state||{}),acsStep:activeStep},'');}catch(e){}}
   try{await planUpload.restore();}catch(e){safeError(e);}

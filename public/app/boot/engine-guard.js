@@ -407,6 +407,10 @@
     onEntry=callback;
     if(guestEntry){onEntry({mode:"guest",name:"ضيف · محلي"});return;}
     setMode("signin");
+    if(entryQuery.get("account_deleted")==="1"){
+      setStatus("حُذف حسابك وكل مشاريعه وملفاتها نهائيًا.",false);
+      history.replaceState(null,"",location.pathname+"?signin=1");
+    }
     if(entryQuery.get("signed_out")==="1"){
       setStatus("تم تسجيل الخروج. يمكنك الدخول مرة أخرى، أو المتابعة بدون حساب.",false);
       history.replaceState(null,"",location.pathname+"?signin=1");
