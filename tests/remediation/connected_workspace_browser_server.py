@@ -211,7 +211,12 @@ def designer_stand_in():
                         'sessions':[{'id':sid,'status':s.get('status'),'actor':(s.get('metadata') or {}).get('actor'),
                                      'job':(s.get('metadata') or {}).get('job'),
                                      'outcomes':[o.get('result') for o in s.get('outcome_evaluations') or []],
-                                     'files':sorted(f['filename'] for f in self.files.get(sid,[]))}
+                                     'files':sorted(f['filename'] for f in self.files.get(sid,[])),
+                                     # The owner's own drawing mounted for the designer, and the task that holds it.
+                                     'plans':[r.get('mount_path') for r in s.get('resources') or []
+                                              if str(r.get('mount_path','')).startswith('/owner_plan/')],
+                                     'plan_task':'The owner uploaded their own plan drawing' in
+                                                 str(((s.get('initial_events') or [{}])[0]).get('description'))}
                                     for sid,s in self.sessions.items()]}
 
     return BrowserDesigner()
