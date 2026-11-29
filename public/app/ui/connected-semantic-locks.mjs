@@ -214,6 +214,9 @@ async function apiState() {
   if (!session?.access_token) return null;
   const visibleRevision = globalThis.document?.getElementById('cwRevision')?.value || null;
   const body = {action: 'state', ...(stable(visibleRevision) ? {revision_id: visibleRevision} : {})};
+  // The workspace shares the state it just read (audit 2026-11-29: three reads per open).
+  const shared = typeof globalThis.window?.ACS_WORKSPACE_STATE === 'function' ? globalThis.window.ACS_WORKSPACE_STATE(body) : null;
+  if (shared) return shared;
   return auth.acsFetchJSON(`/v1/projects/${pid}/workspace`, body, session.access_token, 20000);
 }
 

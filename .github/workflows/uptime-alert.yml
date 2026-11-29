@@ -1,0 +1,83 @@
+# =============================================================================
+# Uptime and operator alerts — the LIVE service, every 10 minutes.
+#
+# Audit 2026-11-29 (RO-01): outages, an exhausted AI credit or a bad key reached
+# nobody. This job asks the live API for /health (retrying through a cold start)
+# and the site for its page. When either is down, or /health lists an operator
+# alert from the last hour (alerts: AI credit, bad key), it opens ONE issue
+# labelled acs-alert; GitHub mails the owner. When everything is healthy again it
+# closes the open alert issue with a note. Free calls only: no sign-in, no
+# generation, no paid request.
+# =============================================================================
+name: Uptime and operator alerts (LIVE)
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime-alert
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      API: https://acs-engine.onrender.com
+      SITE: https://sprightly-selkie-d906c3.netlify.app
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the API, the site and the operator alerts
+        id: probe
+        run: |
+          set -u
+          problem=""
+          health=""
+          for attempt in 1 2 3; do
+            health=$(curl -fsS --max-time 45 "$API/health" || true)
+            if [ -n "$health" ] && echo "$health" | jq -e '.ok == true' >/dev/null 2>&1; then break; fi
+            health=""; sleep 20
+          done
+          if [ -z "$health" ]; then
+            problem="الخادم لا يستجيب: $API/health لم يرد بنجاح في ٣ محاولات خلال دقيقتين."
+          else
+            alerts=$(echo "$health" | jq -r '(.alerts // []) | map("\(.code) (قبل \(.minutes_ago) دقيقة)") | join("، ")')
+            if [ -n "$alerts" ]; then
+              problem="الخادم يعمل لكنه سجّل تنبيهًا يحتاج تدخلك: $alerts. DESIGNER_PROVIDER_CREDIT أو ACS_UPSTREAM_BILLING يعني أن رصيد الذكاء الاصطناعي نفد؛ DESIGNER_NOT_CONFIGURED يعني مشكلة في المفتاح."
+            fi
+          fi
+          site=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$SITE/" || echo 000)
+          if [ "$site" != "200" ]; then
+            problem="${problem:+$problem }الموقع $SITE ردّ بالرمز $site."
+          fi
+          echo "problem=$problem" >> "$GITHUB_OUTPUT"
+          echo "${problem:-all healthy}"
+
+      - name: Open or close the alert issue
+        env:
+          PROBLEM: ${{ steps.probe.outputs.problem }}
+        run: |
+          set -u
+          gh label create acs-alert --color B60205 --description "Live outage or operator alert" >/dev/null 2>&1 || true
+          open=$(gh issue list --label acs-alert --state open --json number --jq '.[0].number' || true)
+          problem="$PROBLEM"
+          now=$(date -u +'%Y-%m-%d %H:%M UTC')
+          if [ -n "$problem" ]; then
+            if [ -z "$open" ]; then
+              gh issue create --label acs-alert --title "تنبيه تشغيل ACS: $now" \
+                --body "$problem
+
+          فحص آلي كل ١٠ دقائق (uptime-alert.yml). يُغلق هذا التنبيه تلقائيًا حين يعود كل شيء سليمًا."
+            else
+              echo "alert issue #$open already open"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "عاد كل شيء سليمًا عند $now."
+          fi

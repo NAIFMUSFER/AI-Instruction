@@ -151,7 +151,35 @@ function ownerMessage(code,message,fallback){
   return englishServerMessages[code]||fallback;
 }
 function setBusy(on) { busy=on;root.setAttribute('aria-busy',String(on));$('cwRevision').disabled=on;root.querySelectorAll('[data-mutate]').forEach(b=>{b.disabled=on||!!pendingJob||b.dataset.unavailable==='true';});syncApproval(); }
+// Audit 2026-11-29: one page open asked for the same 370 KB state three times
+// (this module, «تحديث», the locks panel), 1.3-3.8 s each on a 0.5-CPU server, so
+// a phone waited 7 s on 4G. A state read is shared for 3 s by everyone who asks,
+// under its asked and its answered revision; any other action clears it first.
+const STATE_TTL_MS=3000,stateReads=new Map();let stateGeneration=0;
+function sharedState(body){
+  const now=Date.now();
+  for(const [key,entry] of stateReads)if(now-entry.at>STATE_TTL_MS)stateReads.delete(key);
+  const key=projectId+'|'+(body.revision_id||'head'),hit=stateReads.get(key);
+  if(hit)return hit.promise;
+  const generation=stateGeneration;
+  const promise=fetchApi(body,false).then(data=>{
+    const rid=data?.revision_id;   // never kept once a change was sent meanwhile
+    if(generation===stateGeneration&&typeof rid==='string'&&rid)stateReads.set(projectId+'|'+rid,{at:Date.now(),promise:Promise.resolve(data)});
+    return data;
+  });
+  stateReads.set(key,{at:now,promise});
+  promise.catch(()=>{if(stateReads.get(key)?.promise===promise)stateReads.delete(key);});
+  return promise;
+}
 async function api(body, commands=false) {
+  if(!commands&&body?.action==='state'&&Object.keys(body).every(k=>k==='action'||k==='revision_id'))return sharedState(body);
+  stateReads.clear();stateGeneration++;
+  return fetchApi(body,commands);
+}
+// The locks panel reads the same shared state instead of its own request.
+if(typeof window!=='undefined')window.ACS_WORKSPACE_STATE=body=>projectId&&projectId===window.ACS?.projectId
+  ?sharedState({action:'state',...(body?.revision_id?{revision_id:body.revision_id}:{})}):null;
+async function fetchApi(body, commands=false) {
   const session=await window.ACS_AUTH.freshSession();
   if(!session)throw Object.assign(new Error('انتهت جلسة الدخول. أعد تحميل الصفحة لتسجيل الدخول؛ نسخك محفوظة.'),{code:'AUTH_REQUIRED',status:401}); // nothing was sent
   const path='/v1/projects/'+projectId+(commands?'/plan/commands':'/workspace');

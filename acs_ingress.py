@@ -48,3 +48,41 @@ def replay(body, receive):
             return {'type':'http.request','body':body,'more_body':False}
         return await receive()
     return bounded_receive
+
+
+# Every route that takes a body has its own cap (workspace 128 KB, plan sources
+# 10 MB, uploads 12 MB, sign-in 32 KB), except the FastAPI routes that parse a
+# body model before their own guard: the admin designer routes read a 28 MB
+# body without a token (audit 2026-11-29, +134 MB on a 512 MB instance).
+GLOBAL_MAX_BYTES = 16 * 1024 * 1024
+ADMIN_MAX_BYTES = 16 * 1024
+
+
+class BodyCap:
+    """Refuses a declared body over the global cap, and any admin body that is
+    unbounded or over 16 KB, before a parser or a guard reads it."""
+
+    def __init__(self, app, global_max=GLOBAL_MAX_BYTES, admin_max=ADMIN_MAX_BYTES):
+        self.app, self.global_max, self.admin_max = app, global_max, admin_max
+
+    async def __call__(self, scope, receive, send):
+        if scope.get('type') != 'http':
+            return await self.app(scope, receive, send)
+        lengths = [v for k, v in scope.get('headers', []) if k.lower() == b'content-length']
+        declared = None
+        if len(lengths) == 1:
+            try:
+                declared = int(lengths[0])
+            except (TypeError, ValueError):
+                declared = None
+        admin = scope.get('path', '').startswith('/admin/') and scope.get('method') in ('POST', 'PUT', 'PATCH')
+        chunked = any(k.lower() == b'transfer-encoding' for k, _ in scope.get('headers', []))
+        too_big = (declared is not None and declared > self.global_max) or (
+            admin and (declared is None and chunked or (declared or 0) > self.admin_max))
+        if not too_big:
+            return await self.app(scope, receive, send)
+        err = E.AcsApiError(E.ACS_PAYLOAD_TOO_LARGE)
+        body = __import__('json').dumps(err.envelope(E.new_request_id()), ensure_ascii=False).encode('utf-8')
+        await send({'type': 'http.response.start', 'status': err.status,
+                    'headers': [(b'content-type', b'application/json; charset=utf-8'), (b'connection', b'close')]})
+        await send({'type': 'http.response.body', 'body': body})

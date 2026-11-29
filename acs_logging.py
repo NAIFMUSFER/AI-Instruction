@@ -16,6 +16,7 @@
 import json
 import os
 import sys
+import threading
 import time
 import traceback as _tb
 
@@ -223,3 +224,25 @@ def health_status():
 
 
 LOG = StructuredLogger()
+
+
+# ── تنبيهات المشغّل ─────────────────────────────────────────────────────────
+# Refusals only the operator can fix (AI credit, a bad key). Audit 2026-11-29:
+# the 'ACS team was told' message was a log line nobody reads. The codes and
+# their time are kept in memory; /health reports those of the last hour, and the
+# scheduled uptime workflow opens a GitHub issue for them (the owner gets mail).
+_ALERTS = {}
+_ALERTS_LOCK = threading.Lock()
+ALERT_WINDOW_S = 3600
+
+
+def alert(code, now=None):
+    with _ALERTS_LOCK:
+        _ALERTS[str(code)[:80]] = time.time() if now is None else now
+
+
+def recent_alerts(now=None, window_s=ALERT_WINDOW_S):
+    now = time.time() if now is None else now
+    with _ALERTS_LOCK:
+        items = [(k, v) for k, v in _ALERTS.items() if 0 <= now - v <= window_s]
+    return [{"code": k, "minutes_ago": int((now - v) // 60)} for k, v in sorted(items)]

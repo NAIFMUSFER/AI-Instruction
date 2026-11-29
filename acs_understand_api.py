@@ -77,11 +77,19 @@ def _error_response(request, err: "E.AcsApiError"):
     if err.retry_after:
         headers["Retry-After"] = str(int(err.retry_after))
     # سجلّ الخادم: الرمز والمعرّف فقط — لا مفاتيح ولا رؤوس تفويض ولا نص الزائر.
-    LOG.error("request_failed", request_id=rid, endpoint=request.url.path,
-              error_code=err.code, status=err.status,
-              upstream_class=(err.upstream or {}).get("kind")
-              if isinstance(getattr(err, "upstream", None), dict) else None,
-              retry_after=err.retry_after)
+    fields = dict(request_id=rid, endpoint=request.url.path,
+                  error_code=err.code, status=err.status,
+                  upstream_class=(err.upstream or {}).get("kind")
+                  if isinstance(getattr(err, "upstream", None), dict) else None,
+                  retry_after=err.retry_after)
+    # Probes (404/405) are not errors and a client's mistake is a warning; only
+    # what the server failed is an error (audit 2026-11-29, RO-04).
+    if err.status >= 500:
+        LOG.error("request_failed", **fields)
+    elif err.status in (404, 405):
+        LOG.info("request_failed", **fields)
+    else:
+        LOG.warn("request_failed", **fields)
     return JSONResponse(status_code=err.status, content=body, headers=headers)
 
 
@@ -123,6 +131,8 @@ app.add_middleware(PLAN_HTTP.PlanCommandMiddleware)
 import acs_workspace_http as WORKSPACE_HTTP
 app.add_middleware(WORKSPACE_HTTP.WorkspaceMiddleware)
 app.add_middleware(ASYNC_JOBS.AsyncGenerationMiddleware)
+import acs_ingress as _INGRESS
+app.add_middleware(_INGRESS.BodyCap)   # before any parser or admin guard reads a body
 app.add_middleware(
     CORSMiddleware, allow_origins=_origins, allow_methods=["*"], allow_headers=["*"],
     expose_headers=[REQUEST_ID_HEADER, "Retry-After"],
@@ -598,6 +608,8 @@ def health():
             "uploads": UPLOAD.health_status(),
             "engineering_changes": EA.health_status(),
             "logging": LOGGING.health_status(),
+            # Codes the operator must act on, from the last hour (no detail).
+            "alerts": LOGGING.recent_alerts(),
             "generation_jobs": JOBS.health_status(),
             "async_generation": ASYNC_JOBS.health_status(),
             # حالة مزوّد النموذج — أسماء ومضيف فقط. لا مفتاح، ولا عنوان كامل

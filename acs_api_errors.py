@@ -562,6 +562,12 @@ def classify_upstream(exc, attempts=None, provider="anthropic"):
                 ACS_UPSTREAM_PERMISSION, ACS_UPSTREAM_BILLING) and \
             is_billing_evidence(detail, status):
         code = ACS_UPSTREAM_BILLING
+        try:   # the quick generator's credit refusal reaches the operator too
+            import acs_logging
+            acs_logging.LOG.error("ACS_ALERT provider_billing", error_code=code, status=status)
+            acs_logging.alert(code)
+        except Exception:                                       # noqa: BLE001
+            pass
     # 400 سببه سقف المخرجات له رمزه: الإجراء معروف، فلا يُخفى تحت العامّ.
     # الشرط: `max_tokens` هو الوسيط **المخالف**، أو أن المزوّد ذكر حدّ
     # المخرجات صراحةً. ذكرُ max_tokens في شرح عطلٍ آخر لا يكفي.
