@@ -1,0 +1,260 @@
+"""The approved 3D model draws the plot's pools, gardens, decks and paths.
+
+Owner 2026-11-29: «أضف مسبح» saved a pool in the villa's site. The ground-floor
+plan shows it (tests/remediation/test_site_features.mjs), but the approved 3D
+(acs_compiler, served as the gltf artifact) drew only the plot, so the pool was
+missing. acs_site_features.site_features is the Python twin of siteFeatures() in
+public/app/ui/connected-workspace.mjs: it is pinned here against the same cases
+and against the page's own function, then the owner's site is compiled.
+"""
+import copy
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests" / "remediation"))
+
+import acs_compiler as C  # noqa: E402
+import acs_site_features as S  # noqa: E402
+
+# The owner's edited villa (V2), as saved by the edit: garden, paths, gates.
+OWNER_SITE = {"w": 20, "d": 25,
+              "gates": [{"x": 9, "id": "gate_guest", "edge": "N", "name": "بوابة الضيوف", "width": 1.2},
+                        {"x": 15, "id": "gate_car", "edge": "N", "name": "بوابة السيارات", "width": 5.4}],
+              "paths": [{"id": "path_guest", "rect": [8.3, 0, 1.4, 6]}],
+              "garden": [{"id": "garden_lawn", "name": "الحديقة الخلفية", "rect": [0.2, 18.2, 9.2, 6.6]},
+                         {"id": "play_area", "name": "منطقة لعب الأطفال", "rect": [15.4, 18.6, 4.2, 6]},
+                         {"id": "pool_1", "kind": "pool", "name": "مسبح", "rect": [9.6, 21.4, 5, 3], "depth_m": 1.4}]}
+# The pilot villa's site.features: the pool deck is a deck, not a second pool.
+PILOT_SITE = {"w": 20, "d": 30, "features": [
+    {"id": "pool", "name": "مسبح", "role": "pool", "rect": [6, 23, 8, 4], "depth": 1.5},
+    {"id": "pool_deck", "name": "سطح المسبح", "role": "deck", "rect": [4.5, 22, 11, 6]},
+    {"id": "parking", "name": "موقف سيارتين (مظلة)", "role": "parking", "rect": [12.6, 0.4, 5.2, 5.3]},
+    {"id": "gate_main", "name": "بوابة رئيسية", "role": "gate", "edge": "N", "x": 10.2, "width": 1.2}]}
+MALFORMED = {"garden": [{"name": "x", "rect": [0, 0, -1, 2]}, None, "pool"], "features": "no"}
+
+# Edge cases for the differential check against the page's own reader.
+ODD_SITES = [
+    None, [], "site", 5, {}, {"garden": "pool", "paths": {}, "gates": "N"},
+    {"features": [
+        {"id": "g", "role": "gate", "edge": "N", "x": 3, "width": 1}, {"name": "بوابة", "edge": ""},
+        {"name": "gate x", "rect": [1, 1, 2, 2], "edge": "S"}, {"edge": "W", "x": 2}, {"rect": [1, 1, 2, 2], "edge": 0},
+        {"rect": 0, "edge": []}, {"rect": [1, 1, 2, 2]}, {"kind": "Terrace", "rect": [0, 0, 3, 3]},
+        {"name": "POOL", "rect": [0, 0, True, 2]}, {"name": "ممر", "rect": [0, 0, "1", 2]},
+        {"name": "موقف", "rect": [0, 0, 1, 2, 3]}, {"id": "parking_2", "rect": [1.5, 2, 3, 4.5]}, [], None,
+        {"name": "x" * 70, "rect": [0, 0, 1, 1]}, {"name": "a" + "\U0001F600" * 35, "rect": [0, 0, 1, 1]},
+        {"name": 12, "rect": [0, 0, 1, 1]}, {"kind": None, "role": ["pool"], "rect": [0, 0, 1, 1]},
+        {"id": "WALKWAY", "rect": [0, 0, 1, 0]}, {"role": "Swimming Pool deck", "rect": [0, 0, 2, 2]}]},
+    {"gates": [[], {}, [1, 2], {"name": "b", "edge": None}, None, "gate", 3],
+     "paths": [{"rect": [0, 0, 1, 1], "name": "ignored"}, {"rect": [0, 0, 0, 1]}, [0, 0, 1, 1]],
+     "garden": [{"id": "gate_garden", "edge": "N", "rect": [0, 0, 2, 2]}, {"role": "deck pool", "rect": [0, 0, 1, 1]},
+                {"kind": "walkway", "rect": [0, 0, 1, 1]}, {"name": "سطح", "rect": [0, 0, 1, 1]}]},
+]
+
+# Runs the shipped siteFeatures() exactly as test_site_features.mjs does.
+JS_READER = r"""
+import fs from 'node:fs';import vm from 'node:vm';
+const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
+const start=source.indexOf('const SITE_STYLE='),end=source.indexOf('function drawSiteFeatures(');
+if(!(start>0&&end>start))throw new Error('the site reader is not found');
+const context=vm.createContext({});
+vm.runInContext(source.slice(start,end).replace('export function siteFeatures','function siteFeatures')+';globalThis.siteFeatures=siteFeatures;',context);
+const cases=JSON.parse(fs.readFileSync(0,'utf8'));
+process.stdout.write(JSON.stringify(cases.map(site=>context.siteFeatures(site))));
+"""
+
+GROUND = C.SITE_GROUND_TOP
+
+
+def building(site):
+    """A one-storey villa on the owner's 20 x 25 m plot; the site is the only variable."""
+    return {"meta": {"type": "residential"}, "site": copy.deepcopy(site), "wall_h": 3.0, "wall_t": 0.2,
+            "floor_height": 3.4, "levels": [{"index": 0, "template": "g"}],
+            "floors": {"g": {"rooms": [{"id": "majlis", "name": "مجلس", "rect": [2, 7, 14, 10]}]}}}
+
+
+def compile_gltf(model):
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "model.gltf"
+        C.compile_building(model, str(path))
+        raw = path.read_bytes()
+    return raw, json.loads(raw)
+
+
+def boxes(doc):
+    """node name -> (min xyz, max xyz, material name, extras); every node is an axis box."""
+    out = {}
+    for node in doc["nodes"]:
+        primitive = doc["meshes"][node["mesh"]]["primitives"][0]
+        accessor = doc["accessors"][primitive["attributes"]["POSITION"]]
+        out[node["name"]] = (accessor["min"], accessor["max"],
+                             doc["materials"][primitive["material"]]["name"], node.get("extras", {}))
+    return out
+
+
+def plan_rect(box):
+    lo, hi = box[0], box[1]
+    return [lo[0], lo[2], hi[0] - lo[0], hi[2] - lo[2]]
+
+
+def overlap(a, b):
+    return min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > 1e-6 and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > 1e-6
+
+
+class SiteReaderTwin(unittest.TestCase):
+    def test_same_cases_as_the_plan(self):
+        kinds = [[f["kind"], f["name"]] for f in S.site_features(OWNER_SITE)]
+        self.assertEqual(kinds, [["green", "الحديقة الخلفية"], ["green", "منطقة لعب الأطفال"], ["pool", "مسبح"],
+                                 ["paving", ""], ["gate", "بوابة الضيوف"], ["gate", "بوابة السيارات"]])
+        self.assertEqual([f["kind"] for f in S.site_features(PILOT_SITE)], ["pool", "deck", "paving", "gate"])
+        self.assertEqual(S.site_features(MALFORMED), [])
+        self.assertEqual(S.site_features(None), [])
+        self.assertIs(C.site_features, S.site_features, "the compiler reads the site through the one reader")
+        gates = S.site_gates(OWNER_SITE)
+        self.assertEqual([(g["name"], g["edge"], g["a"], g["b"]) for g in gates],
+                         [("بوابة الضيوف", "N", [8.4, 0.0], [9.6, 0.0]), ("بوابة السيارات", "N", [12.3, 0.0], [17.7, 0.0])])
+        self.assertEqual(S.site_gates({"w": 20, "d": 25, "gates": [{"edge": "N", "x": "9"}, {"edge": "Q", "x": 3},
+                                                                   {"x": 3}, {"edge": "E", "x": 24.8, "width": 2}]}),
+                         [{"name": "", "edge": "E", "a": [20.0, 23.8], "b": [20.0, 25.0], "width": 1.2}])
+        print("PASS: the Python reader reads the owner's and the pilot's sites as the plan does; «سطح المسبح» is the deck")
+
+    def test_matches_the_page_reader(self):
+        node = shutil.which("node")
+        self.assertIsNotNone(node, "node runs the page's own siteFeatures()")
+        cases = [OWNER_SITE, PILOT_SITE, MALFORMED] + ODD_SITES
+        result = subprocess.run([node, "--input-type=module", "-e", JS_READER], cwd=ROOT, check=True,
+                                input=json.dumps(cases).encode(), stdout=subprocess.PIPE)
+        page = json.loads(result.stdout)
+        python = json.loads(json.dumps([S.site_features(site) for site in cases]))
+        for site, expected, actual in zip(cases, page, python):
+            self.assertEqual(actual, expected, json.dumps(site, ensure_ascii=False)[:200])
+        print("PASS: site_features equals the page's siteFeatures on %d sites, malformed ones included" % len(cases))
+
+
+class SiteFeaturesIn3D(unittest.TestCase):
+    def test_owner_pool_gardens_and_path(self):
+        model = building(OWNER_SITE)
+        before = copy.deepcopy(model)
+        _, doc = compile_gltf(model)
+        self.assertEqual(model, before, "compiling never changes the approved model")
+        got = boxes(doc)
+
+        def check(name, rect, top, material, label):
+            self.assertIn(name, got)
+            lo, hi, mat, extras = got[name]
+            for actual, expected in zip(plan_rect(got[name]), rect):
+                self.assertAlmostEqual(actual, expected, places=5)
+            self.assertAlmostEqual(lo[1], GROUND, places=5)
+            self.assertAlmostEqual(hi[1], top, places=5)
+            self.assertEqual(mat, material)
+            self.assertEqual(extras.get("acs_site_feature", {}).get("name"), label)
+
+        check("SITE|green|garden_lawn|0", [0.2, 18.2, 9.2, 6.6], GROUND + 0.04, "grass", "الحديقة الخلفية")
+        check("SITE|green|play_area|0", [15.4, 18.6, 4.2, 6], GROUND + 0.04, "grass", "منطقة لعب الأطفال")
+        check("SITE|paving|path_guest|0", [8.3, 0, 1.4, 6], GROUND + 0.02, "paving", "")
+
+        pool = {name: box for name, box in got.items() if name.startswith("SITE|pool|pool_1|")}
+        self.assertEqual(sorted(n.rsplit("|", 1)[1] for n in pool),
+                         ["floor", "wall_E", "wall_N", "wall_S", "wall_W", "water"])
+        x0 = min(b[0][0] for b in pool.values()); x1 = max(b[1][0] for b in pool.values())
+        z0 = min(b[0][2] for b in pool.values()); z1 = max(b[1][2] for b in pool.values())
+        for actual, expected in zip((x0, z0, x1 - x0, z1 - z0), (9.6, 21.4, 5, 3)):
+            self.assertAlmostEqual(actual, expected, places=5)
+        water = pool["SITE|pool|pool_1|water"]
+        self.assertEqual(water[2], "water")
+        self.assertAlmostEqual(water[1][1], GROUND - C.POOL_WATER_DROP_M, places=5)
+        self.assertLess(water[1][1], GROUND, "the water surface is below the ground")
+        self.assertAlmostEqual(water[0][1], GROUND - 1.4, places=5)       # depth_m 1.4
+        self.assertAlmostEqual(pool["SITE|pool|pool_1|floor"][0][1], GROUND - 1.4 - C.POOL_FLOOR_M, places=5)
+        for side in "NSEW":
+            wall = pool["SITE|pool|pool_1|wall_" + side]
+            self.assertEqual(wall[2], "pool_wall")
+            self.assertAlmostEqual(wall[1][1], GROUND + C.POOL_COPING_M, places=5)
+            self.assertAlmostEqual(wall[0][1], GROUND - 1.4, places=5)
+        for actual, expected in zip(plan_rect(water), (9.6 + C.POOL_WALL_M, 21.4 + C.POOL_WALL_M,
+                                                       5 - 2 * C.POOL_WALL_M, 3 - 2 * C.POOL_WALL_M)):
+            self.assertAlmostEqual(actual, expected, places=5)
+
+        ground = [plan_rect(b) for n, b in got.items() if n.startswith("SITE|GROUND|plane|")]
+        self.assertAlmostEqual(sum(r[2] * r[3] for r in ground), 20 * 25 - 5 * 3, places=5)
+        self.assertFalse(any(overlap(r, [9.6, 21.4, 5, 3]) for r in ground), "the ground is open over the basin")
+        self.assertFalse([n for n in got if "gate" in n.lower()], "gates are boundary lines, not drawn in 3D")
+
+        colours = {m["name"]: m["pbrMetallicRoughness"]["baseColorFactor"] for m in doc["materials"]}
+        for name in ("water", "pool_wall", "grass", "paving"):
+            self.assertEqual(colours[name], list(C.MAT[name][:4]))
+        self.assertEqual(len({tuple(colours[n]) for n in ("water", "pool_wall", "grass", "paving", "floor")}), 5)
+
+        # The building itself is drawn exactly as on a bare plot.
+        _, bare = compile_gltf(building({"w": 20, "d": 25}))
+        house = {n: b for n, b in got.items() if not n.startswith("SITE|")}
+        self.assertEqual(house, {n: b for n, b in boxes(bare).items() if not n.startswith("SITE|")})
+        print("PASS: the owner's pool (1.4 m basin, water below ground), both gardens and the path are in the 3D")
+
+    def test_malformed_or_off_plot_site_adds_nothing(self):
+        bare, _ = compile_gltf(building({"w": 20, "d": 25}))
+        for extra in (MALFORMED,
+                      {"gates": OWNER_SITE["gates"]},
+                      {"garden": [{"kind": "pool", "name": "مسبح", "rect": [18, 20, 5, 3], "depth_m": 1.4}]},
+                      {"features": [{"role": "deck", "rect": [-2, 0, 3, 3]}, {"role": "pool", "rect": [0, 0, 2, float("inf")]}]}):
+            raw, _ = compile_gltf(building({"w": 20, "d": 25, **extra}))
+            self.assertEqual(raw, bare, json.dumps(extra, ensure_ascii=False)[:120])
+        _, doc = compile_gltf(building({"w": 0, "d": 0, "garden": OWNER_SITE["garden"]}))
+        self.assertFalse([n["name"] for n in doc["nodes"] if n["name"].startswith("SITE|")], "no plot, no site")
+        print("PASS: a malformed, off-plot or gates-only site adds nothing; the bytes match a bare plot")
+
+    def test_pool_depth_and_the_pilot_deck(self):
+        for depth, expected in (({}, S.POOL_DEPTH_DEFAULT_M), ({"depth": 2.1}, 2.1), ({"depth_m": 0.9, "depth": 3}, 0.9),
+                                ({"depth_m": "deep"}, S.POOL_DEPTH_DEFAULT_M), ({"depth": 40}, S.POOL_DEPTH_DEFAULT_M),
+                                ({"depth_m": True}, S.POOL_DEPTH_DEFAULT_M)):
+            site = {"w": 20, "d": 25, "garden": [{"id": "p", "kind": "pool", "rect": [9, 20, 4, 3], **depth}]}
+            _, doc = compile_gltf(building(site))
+            self.assertAlmostEqual(boxes(doc)["SITE|pool|p|water"][0][1], GROUND - expected, places=5, msg=str(depth))
+
+        _, doc = compile_gltf(building(PILOT_SITE))
+        got = boxes(doc)
+        pool = [9 - 3, 23, 8, 4]
+        deck = [plan_rect(b) for n, b in got.items() if n.startswith("SITE|deck|pool_deck|")]
+        self.assertAlmostEqual(sum(r[2] * r[3] for r in deck), 11 * 6 - 8 * 4, places=5)
+        self.assertFalse(any(overlap(r, pool) for r in deck), "the deck rings the pool, it does not cover it")
+        self.assertAlmostEqual(got["SITE|pool|pool|water"][0][1], GROUND - 1.5, places=5)
+        self.assertEqual(got["SITE|paving|parking|0"][2], "paving")
+        self.assertEqual(got["SITE|deck|pool_deck|0"][2], "deck_wood")
+        print("PASS: depth_m / depth are used when sane (else %.1f m); the pilot's deck rings its pool" % S.POOL_DEPTH_DEFAULT_M)
+
+    def test_approved_revision_with_site_keys_compiles(self):
+        from tools.generate_delivery_fixtures import fixtures
+        from acs_plan_lock_binding import PlanLockWorkspace
+        from acs_plan_bridge import existing_geometry_verifier
+        from tools.acs_plan_handoff import compile_approved_baseline, verify_compiled_artifact
+        model = copy.deepcopy(fixtures()["villa"])
+        model["site"] = copy.deepcopy(OWNER_SITE)
+        area = sum(r["rect"][2] * r["rect"][3] for level in model["levels"]
+                   for r in model["floors"][level["template"]]["rooms"])
+        ws = PlanLockWorkspace(existing_geometry_verifier)
+        rev = ws.propose(model, brief=f"Synthetic total canonical room area {area} square metres.",
+                         requirements=[{"id": "area", "metric": "building_target_area_m2", "expected": area,
+                                        "source": "requested", "evidence": str(area)}],
+                         expected_head=None, note="Deterministic site fixture; no provider call")
+        self.assertTrue(ws.review(rev.id)["can_approve"])
+        ws.approve(rev.id, expected_head=rev.id, actor_label="site-features-test", confirmed=True,
+                   acknowledge_concept_only=True)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "approved.gltf"
+            receipt = compile_approved_baseline(ws, rev.id, path)
+            self.assertTrue(verify_compiled_artifact(path)["ok"])
+            names = [n["name"] for n in json.loads(path.read_text(encoding="utf-8"))["nodes"]]
+        self.assertEqual(receipt["provider_calls"], 0)
+        self.assertIn("SITE|pool|pool_1|water", names)
+        self.assertIn("SITE|green|garden_lawn|0", names)
+        print("PASS: an approved revision carrying the owner's site compiles through the 3D handoff with its pool")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
