@@ -225,6 +225,54 @@ async function refusals(page){
  console.log('PASS designer refusals at 393px: budget, two designs a day per account, the day\'s cap and the provider\'s credit each say so in Arabic and keep the brief');
 }
 
+// Owner 2026-11-29: with «عندي مخطط جاهز أرفعه» the designer was sent only the
+// brief, and a generic villa came out instead of his plan. The saved drawing now
+// goes into the session, and the task holds the design to it.
+async function uploadedPlan(page,tmp){
+ await newProject(page,'من مخططي');
+ await page.locator('#cwStartMode').selectOption('upload');
+ assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع من مخططي المرفوع');
+ const plan=path.join(tmp,'villa_plan.png');
+ require('node:child_process').execFileSync(process.env.PYTHON||'python',['-c',`import sys
+from PIL import Image, ImageDraw
+im=Image.new('RGB',(1000,1440),(255,255,255)); g=ImageDraw.Draw(im)
+g.rectangle([20,20,980,1420],outline=(0,0,0),width=8)
+for x0,y0,x1,y1 in ((80,200,560,620),(560,200,960,620),(170,640,610,980),(80,1000,600,1400)):
+  g.rectangle([x0,y0,x1,y1],outline=(0,0,0),width=8)
+g.rectangle([240,700,550,920],fill=(90,160,230))
+im.save(sys.argv[1])`,plan]);
+ await page.locator('#cwPlanFile').setInputFiles(plan);
+ await page.locator('#cwSaveSource').waitFor({state:'visible'});
+ await page.waitForFunction(()=>!document.querySelector('#cwSaveSource').disabled,null,{timeout:30000});
+ await page.locator('#cwSaveSource').click();
+ await page.waitForFunction(()=>document.querySelector('#cwSourceStatus')?.textContent.includes('حُفظ الأصل'),null,{timeout:30000});
+ await page.locator('#cwSourceScale').selectOption('written');
+ await page.locator('#cwSourceNorth').selectOption('right');
+ await page.locator('#cwSourceMode').selectOption('complete');
+ const count=(await sessions()).length;
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'تصميم كامل من مخططك المرفوع؟');
+ assert.ok((await page.locator('#cwPaidConfirmText').textContent()).includes('يفتح المصمم مخططك المرفوع نفسه'));
+ const answer=page.waitForResponse(response=>isWorkspace(response.request(),'design'));
+ await page.locator('#cwConfirmGenerate').click();
+ const started=await answer;
+ assert.equal(started.status(),202,'the design from the saved plan starts');
+ const sent=started.request().postDataJSON();
+ assert.equal(sent.brief,'','an empty description is allowed with a saved plan');
+ assert.ok(sent.source_id,'the saved plan is sent with the start');
+ assert.deepEqual([sent.source_mode,sent.source_read],['complete',{scale:{kind:'written'},north:'right'}]);
+ const opened=(await sessions()).slice(count);
+ assert.equal(opened.length,1,'one session');
+ assert.equal(opened[0].plans.length,1,'the drawing is mounted in the session');
+ assert.match(opened[0].plans[0],/^\/owner_plan\/owner_plan_[0-9a-f]{16}\.png$/);
+ assert.equal(opened[0].plan_task,true,'the task holds the design to the drawing');
+ // End the run so the project can be deleted next.
+ await designer('budget');
+ await statusHas(page,'بلغ المصمم حد تكلفة الجلسة');
+ console.log('PASS a design from an uploaded plan at 393px: the saved drawing goes into the session with the task to transcribe it');
+}
+
 // Audit DB-01: the owner deletes a project, then the account, from «⋯». Each
 // button stays disabled until its confirmation; the last case, as it ends the account.
 async function deletion(page){
@@ -300,7 +348,7 @@ async function deletion(page){
     }
    });
    await signIn(page);
-   if(refuse){await refusals(page);await deletion(page);}else await journey(page,width,actions);
+   if(refuse){await refusals(page);await uploadedPlan(page,tmp);await deletion(page);}else await journey(page,width,actions);
    assert.deepEqual(errors,[],'no page errors');
    assert.deepEqual(routeErrors,[],'request routing failed during the case');
    closing=true;await context.close();
