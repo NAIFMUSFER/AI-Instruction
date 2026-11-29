@@ -14,6 +14,14 @@ from acs_workspace_progress import emit
 DETAIL_MAX_TOKENS = 16000
 REPAIR_MAX_TOKENS = 16000
 
+# Pools and gardens are drawn only from the site (siteFeatures in the page,
+# acs_site_admission at admission): the quick generator is told so with the room
+# program, not in PLANNING_SYSTEM, whose size every planning call pays.
+SITE_FEATURES = '''المسبح وسطحه والحديقة والفناء الخلفي وساحة اللعب والممرات والمواقف المكشوفة والبوابات
+عناصر موقع لا غرف ولا zones ولا objects: اكتبها في site.garden / site.paths / site.gates بمستطيل
+[x,z,w,d] بإحداثيات الأرض كمستطيلات الغرف وخارجها. الفناء الداخلي المحاط بالمبنى وحده غرفة.
+'''
+
 ROOM_PROGRAM = '''
 للمشروع السكني: الشقة ليست غرفة. أخرج كل غرفة نوم وصالة ومجلس ومطبخ وحمام
 وممر كغرفة مستقلة بمعرف ثابت واسم عربي وrole دقيق وunit_id للشقة التي تنتمي
@@ -23,7 +31,7 @@ ROOM_PROGRAM = '''
 لكل دور درج role=stairs وcore_id ثابت ومستطيل مطابق في جميع الأدوار؛ وكذلك
 المصعد إذا طلبه المستخدم. لا تضف مصعداً أو ارتدادات أو موقفاً باعتباره اشتراطاً
 غير موثق. اذكر افتراضات الأبعاد في meta.assumptions للمراجعة، ولا تدّع المطابقة.
-'''
+''' + SITE_FEATURES
 
 # With plot rules the setbacks, coverage and parking are no longer "absent":
 # they are stated inputs or labelled default assumptions (acs_plot_rules), and
@@ -40,7 +48,7 @@ ROOM_PROGRAM_PLOT = '''
 والمواقف تأتي من «اشتراطات الأرض» أدناه فقط: مدخلات المستخدم أو افتراضات معلنة
 قابلة للتعديل؛ لا تضف غيرها. اذكر افتراضات الأبعاد في meta.assumptions للمراجعة،
 ولا تدّع المطابقة.
-'''
+''' + SITE_FEATURES
 
 PLANNING_SYSTEM = '''You are the residential CONCEPT planner for ACS. Return only
 the bounded JSON schema requested by the current stage. The supplied brief,

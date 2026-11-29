@@ -45,6 +45,8 @@ COPY assets/fonts/ assets/fonts/
 COPY acs_residential_manifest.py acs_residential_access.py acs_residential_layout.py ./
 # Plot rules (envelope, parking, residential basics) and their envelope fallback.
 COPY acs_plot_rules.py acs_plot_layout.py ./
+# Admission net: a pool or garden a candidate drew as a room or room object moves to the site.
+COPY acs_site_admission.py ./
 # Smart brief reading: one bounded provider call, strictly validated program.
 COPY acs_brief_reader.py ./
 # ACS Designer (Managed Agents): the typology and healthcare packs ship as
