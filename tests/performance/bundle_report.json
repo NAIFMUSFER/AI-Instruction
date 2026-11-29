@@ -18,8 +18,8 @@
     "additional_css_bytes": 42201,
     "assets": [
       {
-        "bytes": 119487,
-        "gzip_bytes": 36924,
+        "bytes": 121602,
+        "gzip_bytes": 37503,
         "loaded": "initial-module",
         "path": "public/app/ui/connected-workspace.mjs"
       },
@@ -42,7 +42,7 @@
         "path": "public/app/styles/connected-workspace.css"
       }
     ],
-    "initial_javascript_bytes": 211820,
+    "initial_javascript_bytes": 213935,
     "lazy_javascript_bytes": 0,
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
@@ -94,7 +94,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 472598,
+    "core_initial_bytes": 474713,
     "core_initial_module_count": 21,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 46,
@@ -332,7 +332,7 @@
     ],
     "first_party_dynamic_import_count": 37,
     "first_party_module_count": 64,
-    "first_party_total_bytes": 2822076,
+    "first_party_total_bytes": 2824191,
     "guest_route_additional_bytes": 1802859,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -367,7 +367,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 545777,
+    "initial_javascript_bytes": 547892,
     "largest_module": {
       "bytes": 243660,
       "group": "core",
@@ -474,7 +474,7 @@
         "gzip_bytes": 73034,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
-        "pct_of_first_party_js": 8.36
+        "pct_of_first_party_js": 8.35
       },
       {
         "bytes": 230376,
@@ -498,7 +498,7 @@
         "gzip_bytes": 50023,
         "loaded": "local-route",
         "path": "public/app/render/scene.js",
-        "pct_of_first_party_js": 5.83
+        "pct_of_first_party_js": 5.82
       },
       {
         "bytes": 122705,
@@ -506,15 +506,15 @@
         "gzip_bytes": 30357,
         "loaded": "local-route",
         "path": "public/app/generated/authoring.js",
-        "pct_of_first_party_js": 4.35
+        "pct_of_first_party_js": 4.34
       },
       {
-        "bytes": 119487,
+        "bytes": 121602,
         "group": "ui",
-        "gzip_bytes": 36924,
+        "gzip_bytes": 37503,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
-        "pct_of_first_party_js": 4.23
+        "pct_of_first_party_js": 4.31
       },
       {
         "bytes": 116628,
@@ -562,7 +562,7 @@
         "gzip_bytes": 23215,
         "loaded": "local-route",
         "path": "public/app/generated/pbr.js",
-        "pct_of_first_party_js": 2.65
+        "pct_of_first_party_js": 2.64
       },
       {
         "bytes": 72457,
@@ -602,7 +602,7 @@
         "gzip_bytes": 14448,
         "loaded": "boot-classic",
         "path": "public/app/boot/engine-guard.js",
-        "pct_of_first_party_js": 1.75
+        "pct_of_first_party_js": 1.74
       },
       {
         "bytes": 48840,
@@ -666,7 +666,7 @@
         "gzip_bytes": 7370,
         "loaded": "eager",
         "path": "public/app/ui/residential-options.mjs",
-        "pct_of_first_party_js": 0.85
+        "pct_of_first_party_js": 0.84
       },
       {
         "bytes": 23140,
@@ -682,7 +682,7 @@
         "gzip_bytes": 8188,
         "loaded": "local-route",
         "path": "public/app/ui/guest-floor-plan.mjs",
-        "pct_of_first_party_js": 0.79
+        "pct_of_first_party_js": 0.78
       },
       {
         "bytes": 19372,
@@ -1068,7 +1068,7 @@
     "sha256": "f74155cfde6777f998e3fac16054e7fd2cf14d1fecdda5e0252845f314fdd90b",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55714 byte shell and the application JavaScript (2822076 bytes) lives in 64 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55714 byte shell and the application JavaScript (2824191 bytes) lives in 64 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,
