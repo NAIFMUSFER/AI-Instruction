@@ -535,12 +535,13 @@ def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
 # ── Deleting a project or the account (audit 2026-11-29, DB-01) ─────────────
 # The database does the authorisation (owner only, never while a job runs) in
 # public.acs_project_delete_prepare / acs_delete_project / acs_delete_my_account.
-# Stored plan files are removed through the Storage API between the two project
-# calls: it deletes the bytes too, and SQL may not delete storage objects.
+# Stored plan files and the designer's stored deliverables are removed through
+# the Storage API between the two project calls: it deletes the bytes too, and
+# SQL may not delete storage objects.
 _DELETE_REFUSALS = {
     "ACS_PROJECT_BUSY": (409, "يوجد تصميم أو توليد جارٍ في هذا المشروع. انتظر حتى ينتهي ثم احذفه؛ لم يُحذف شيء."),
     "ACS_PROJECT_ACCESS_DENIED": (403, "يحذف المشروعَ مالكُه فقط؛ لم يُحذف شيء."),
-    "ACS_PROJECT_FILES_REMAIN": (503, "تعذّر حذف ملفات المشروع المرفوعة الآن، فلم يُحذف المشروع. حاول بعد قليل."),
+    "ACS_PROJECT_FILES_REMAIN": (503, "تعذّر حذف ملفات المشروع المحفوظة الآن، فلم يُحذف المشروع. حاول بعد قليل."),
     "ACS_ACCOUNT_HAS_PROJECTS": (409, "بقي مشروع لم يُحذف، فلم يُحذف الحساب. حاول مرة أخرى."),
 }
 DEFAULT_PROJECT_NAME = "مشروعي"
@@ -558,18 +559,46 @@ def _delete_refusal(status: int, payload: Any) -> tuple[int, dict]:
         "code": "PROJECT_DELETE_FAILED", "message": "تعذّر الحذف الآن؛ لم يُحذف المشروع. حاول بعد قليل."}}
 
 
+# acs_project_delete_prepare lists a project's stored objects in both private
+# buckets: plan files by their plain name, the designer's deliverables (audit
+# DB-02, 20261129192814_acs_design_files.sql) prefixed with their bucket.
+PLAN_SOURCES_BUCKET = "acs-plan-sources"
+DESIGN_FILES_BUCKET = "acs-design-files"
+
+
+def _stored_objects(names: Any, project_id: str) -> dict[str, list[str]] | None:
+    """{bucket: [object names]} of one project, or None for a list that names
+    anything outside it."""
+    if not isinstance(names, list):
+        return None
+    buckets: dict[str, list[str]] = {PLAN_SOURCES_BUCKET: [], DESIGN_FILES_BUCKET: []}
+    for entry in names:
+        if not isinstance(entry, str):
+            return None
+        bucket, name = PLAN_SOURCES_BUCKET, entry
+        if entry.startswith(DESIGN_FILES_BUCKET + ":"):
+            bucket, name = DESIGN_FILES_BUCKET, entry[len(DESIGN_FILES_BUCKET) + 1:]
+        if not name.startswith(project_id + "/"):
+            return None
+        buckets[bucket].append(name)
+    return buckets
+
+
 def _delete_project_rows(token: str, project_id: str) -> tuple[int, dict] | None:
     """Delete one project the caller owns; None when done, else the refusal."""
     status, names = _request("POST", "/rest/v1/rpc/acs_project_delete_prepare", payload={"p_project": project_id}, token=token)
     if status >= 400:
         return _delete_refusal(status, names)
-    if not isinstance(names, list) or any(not isinstance(n, str) or not n.startswith(project_id + "/") for n in names):
+    buckets = _stored_objects(names, project_id)
+    if buckets is None:
         return _safe_auth_error(502, {})
-    for start in range(0, len(names), 500):
-        s_status, _ = _request("DELETE", "/storage/v1/object/acs-plan-sources",
-                               payload={"prefixes": names[start:start + 500]}, token=token)
-        if s_status >= 400:
-            return _delete_refusal(503, {"message": "ACS_PROJECT_FILES_REMAIN"})
+    # Each object from its own bucket; the project stays while any is left.
+    for bucket, objects in buckets.items():
+        for start in range(0, len(objects), 500):
+            s_status, _ = _request("DELETE", "/storage/v1/object/" + bucket,
+                                   payload={"prefixes": objects[start:start + 500]}, token=token)
+            if s_status >= 400:
+                return _delete_refusal(503, {"message": "ACS_PROJECT_FILES_REMAIN"})
     status, done = _request("POST", "/rest/v1/rpc/acs_delete_project", payload={"p_project": project_id}, token=token)
     if status >= 400:
         return _delete_refusal(status, done)
