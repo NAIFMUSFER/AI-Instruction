@@ -197,6 +197,7 @@ function clearViewer() {
   if(viewerDispose){viewerDispose();viewerDispose=null;}
   const host=$('cwViewer');if(host){host.replaceChildren();host.hidden=true;delete host.dataset.revision;}
   if($('cwShow3D'))$('cwShow3D').hidden=false;
+  if($('cwShowApproved3D'))$('cwShowApproved3D').hidden=true;
 }
 // Steps the owner opens are browser-history entries, so Back returns to the previous step.
 function step(n,{record=false}={}) {
@@ -543,13 +544,25 @@ function designerFirst(on){
   if(!on&&card.parentElement===brief.parentElement){$('cwBriefForm').after(card);card.after(quick);root.classList.remove('cw-quick-open');}
   quick.hidden=!on;
 }
-function designJobOf(data){
-  const row=(Array.isArray(data?.history)?data.history:[]).find(h=>h?.revision_id===data?.revision_id);
-  return DESIGN_NOTE.exec(typeof row?.note==='string'?row.note:'')?.[1]||null;
+// The designer run behind a version: its own, or that of the nearest designer
+// version it was edited or restored from (audit UXAD-01: any edit or restore
+// silently dropped the paid files and the designer's 3D model).
+function designOrigin(data){
+  const history=Array.isArray(data?.history)?data.history:[];
+  const byId=new Map(history.filter(h=>h&&typeof h.revision_id==='string').map(h=>[h.revision_id,h]));
+  let row=byId.get(data?.revision_id);
+  for(let steps=0;row&&steps<500;steps++){
+    const job=DESIGN_NOTE.exec(typeof row.note==='string'?row.note:'')?.[1];
+    if(job)return {job,direct:steps===0,version:Number.isInteger(row.version)?row.version:null};
+    row=byId.get(row.parent_id);
+  }
+  return null;
 }
+function designJobOf(data){return designOrigin(data)?.job||null;}
+const beforeEdits=origin=>origin&&!origin.direct?(origin.version?'من النسخة V'+origin.version+'، ':'من نسخة المصمم الأصلية، ')+'قبل تعديلاتك، فلا تعكسها.':'';
 // The designer's own model.glb in the viewer, as it delivered it (presentation
 // only). Used for a designer version whose approved ACS 3D cannot be built yet.
-async function showDesignerModel3D(job){
+async function showDesignerModel3D(job,origin=null){
   const revisionId=state?.revision_id,epoch=revisionEpoch,current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
   const files=(await api({action:'designer_files',job_id:job})).files||[];
   const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
@@ -562,20 +575,22 @@ async function showDesignerModel3D(job){
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;
-  status('هذا مجسّم المصمم كما سلّمه، للعرض: الراكات والمعدات والشاحنات كما رسمها. المخطط المعتمد هو المرجع.');
+  const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
+  status('هذا مجسّم المصمم كما سلّمه، للعرض والتجوّل. المخطط المعتمد هو المرجع.'+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
 async function renderDesignFiles(data){
   const host=$('cwDesignFiles');if(!host)return;
-  const job=designJobOf(data);host.hidden=!job;host.dataset.job=job||'';
+  const origin=designOrigin(data),job=origin?.job||null;host.hidden=!job;host.dataset.job=job||'';
   const list=$('cwDesignFileList');list.replaceChildren();
   if(!job)return;
+  if(!origin.direct)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
   let files=[];try{files=(await api({action:'designer_files',job_id:job})).files||[];}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. حاول لاحقًا.',list,'cw-muted');return;}
   if(host.dataset.job!==job)return;
   const named=files.filter(f=>DESIGN_FILES[f.filename]).sort((a,b)=>Object.keys(DESIGN_FILES).indexOf(a.filename)-Object.keys(DESIGN_FILES).indexOf(b.filename));
   const images=files.filter(f=>/\.png$/i.test(f.filename||''));
   for(const f of [...named,...images]){
     const b=el('button',DESIGN_FILES[f.filename]||('صورة '+f.filename.replace(/\.png$/i,'')),list);b.type='button';
-    if(/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job);}));}
+    if(/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job,origin);}));}
     b.addEventListener('click',()=>run(async()=>{const d=await api({action:'designer_file',job_id:job,file_id:f.file_id});const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':'application/octet-stream';download(bytes64(d.data_base64),d.name,type);status('نُزّل الملف '+d.name+'.');}));
   }
   if(!list.childElementCount)el('p','لا توجد ملفات لهذا التصميم.',list,'cw-muted');
@@ -787,15 +802,22 @@ function mount(){
   root.querySelectorAll('[data-option]').forEach(b=>b.addEventListener('click',()=>run(()=>generation(b.dataset.option))));
   root.querySelectorAll('[data-format]').forEach(b=>b.addEventListener('click',()=>run(()=>exportFile(b.dataset.format))));
   $('cwShow3D').addEventListener('click',()=>run(async()=>{
+    // A designer version opens the designer's own model first: walking, AR/VR,
+    // floors, roof and its cameras (audit UX3D-01: the main button opened the
+    // older viewer). The approved model stays one press away, for checking.
+    const origin=designOrigin(state);
+    if(origin?.direct){await showDesignerModel3D(origin.job,origin);return;}
     try{await exportFile('gltf',true);}
     catch(error){
-      // A designer version whose approved ACS 3D cannot be built yet (its racks or
-      // fittings are in the designer's own form): show the designer's model.
-      const job=designJobOf(state);
-      if(job&&/^DOWNSTREAM_/.test(String(error?.code||''))){await showDesignerModel3D(job);return;}
+      // An edited designer version whose approved ACS 3D cannot be built yet:
+      // the designer's model, marked as from before the edits.
+      if(origin?.job&&/^DOWNSTREAM_/.test(String(error?.code||''))){await showDesignerModel3D(origin.job,origin);return;}
       throw error;
     }
   }));
+  const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
+  $('cwShow3D').after(showApproved);
+  showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',true);}));
   briefEditor=createBriefEditor(root,{storageKey:draftKey,onError:safeError});
   residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,issueNames,scopeNames,
     confirmedProgram:()=>briefReader?.current()??null});

@@ -24,26 +24,54 @@ const start=source.indexOf("$('cwShow3D').addEventListener('click',()=>run(async
 const end=source.indexOf('}));',start);
 assert.ok(start>0&&end>start,'the 3D button handler is found');
 const body=source.slice(start+"$('cwShow3D').addEventListener('click',()=>run(async()=>{".length,end);
-async function press({error,job}){
-  const shown=[];
+// Audit 2026-11-29 (UX3D-01): a designer version opens the designer's own model
+// (walking, AR/VR, floors, roof, cameras) first; the approved model is one press
+// away. An edited designer version keeps the approved 3D first, and falls back to
+// the designer's model marked as from before the edits.
+async function press({error,origin}){
+  const shown=[],exported=[];
   const context=vm.createContext({state:{revision_id:'R1'},
-    exportFile:async()=>{if(error)throw error;},designJobOf:()=>job,
-    showDesignerModel3D:async id=>{shown.push(id);}});
+    exportFile:async()=>{exported.push(1);if(error)throw error;},designOrigin:()=>origin,
+    showDesignerModel3D:async(id,o)=>{shown.push([id,o?.direct??null]);}});
   const handler=vm.runInContext('(async()=>{'+body+'})',context);
   let thrown=null;try{await handler();}catch(e){thrown=e;}
-  return {shown,thrown};
+  return {shown,thrown,exported:exported.length};
 }
 {
-  const {shown,thrown}=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},job:'job-1'});
-  assert.deepEqual([shown,thrown],[['job-1'],null],'a designer version shows the designer model');
-  console.log('PASS: a designer version whose approved 3D cannot be built shows the designer model');
+  const direct=await press({error:null,origin:{job:'job-1',direct:true,version:3}});
+  assert.deepEqual([direct.shown,direct.exported,direct.thrown],[[['job-1',true]],0,null],'a designer version opens the designer model first');
+  console.log('PASS: a designer version opens the designer model (walk, AR/VR) first');
 }
 {
-  const plain=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},job:null});
+  const edited=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:{job:'job-1',direct:false,version:3}});
+  assert.deepEqual([edited.shown,edited.thrown],[[['job-1',false]],null],'an edited version falls back to the designer model, marked as earlier');
+  const builds=await press({error:null,origin:{job:'job-1',direct:false,version:3}});
+  assert.deepEqual([builds.shown,builds.exported],[[],1],'an edited version shows its own approved 3D when it builds');
+  const plain=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:null});
   assert.deepEqual([plain.shown,plain.thrown?.code],[[],'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'],'any other version keeps its error');
-  const other=await press({error:{code:'APPROVAL_REQUIRED'},job:'job-1'});
+  const other=await press({error:{code:'APPROVAL_REQUIRED'},origin:{job:'job-1',direct:false}});
   assert.deepEqual([other.shown,other.thrown?.code],[[],'APPROVAL_REQUIRED'],'other errors are not hidden');
-  const fine=await press({error:null,job:'job-1'});
-  assert.deepEqual([fine.shown,fine.thrown],[[],null],'the approved ACS 3D stays first when it builds');
-  console.log('PASS: other versions and other errors are unchanged, and the approved 3D stays first');
+  console.log('PASS: edited versions keep the approved 3D first and other errors are unchanged');
+}
+
+// Audit 2026-11-29 (UXAD-01): any edit or restore of a designer version dropped
+// its paid files and model. The link follows parent_id to the nearest designer version.
+{
+  const fStart=source.indexOf('function designOrigin(data){'),fEnd=source.indexOf('\nfunction designJobOf(',fStart);
+  assert.ok(fStart>0&&fEnd>fStart,'designOrigin is found');
+  const note=job=>'تصميم ACS Designer · task:'+job;
+  const J1='11111111-1111-4111-8111-111111111111',J2='22222222-2222-4222-8222-222222222222';
+  const history=[{revision_id:'R1',version:1,parent_id:null,note:note(J1)},{revision_id:'R2',version:2,parent_id:'R1',note:'تعديل'},
+    {revision_id:'R3',version:3,parent_id:'R2',note:'استعادة'},{revision_id:'R4',version:4,parent_id:'R3',note:note(J2)},
+    {revision_id:'R5',version:5,parent_id:'R4',note:'قفل'},{revision_id:'Q1',version:1,parent_id:null,note:'توليد سريع'}];
+  const ctx=vm.createContext({DESIGN_NOTE:/^تصميم ACS Designer · task:([0-9a-f-]{36})$/,Map,Number,Array});
+  const designOrigin=vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx);
+  const at=rid=>JSON.parse(JSON.stringify(designOrigin({revision_id:rid,history})));
+  assert.deepEqual(at('R1'),{job:J1,direct:true,version:1});
+  assert.deepEqual(at('R3'),{job:J1,direct:false,version:1},'an edit and a restore keep the designer files of V1');
+  assert.deepEqual(at('R5'),{job:J2,direct:false,version:4},'the nearest designer version wins');
+  assert.equal(at('Q1'),null,'a version with no designer ancestor has none');
+  const loop=[{revision_id:'A',parent_id:'B',note:''},{revision_id:'B',parent_id:'A',note:''}];
+  assert.equal(designOrigin({revision_id:'A',history:loop}),null,'a broken history ends');
+  console.log('PASS: an edited or restored designer version keeps the designer files and model, marked as earlier');
 }
