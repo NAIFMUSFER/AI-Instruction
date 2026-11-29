@@ -102,6 +102,7 @@ def _alert(code, status, method):
     try:
         import acs_logging
         acs_logging.LOG.error("ACS_ALERT designer_provider", error_code=code, status=status, method=method)
+        acs_logging.alert(code)
     except Exception:   # logging never breaks the refusal itself
         pass
 

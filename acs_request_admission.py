@@ -1,8 +1,12 @@
 """Cheap bounded admission before external identity/auth work.
 
 This is a process safety bound, not the paid-operation quota. It never keys on
-bearer tokens or untrusted forwarded IP headers. Production's single-instance
-invariant or distributed paid limiter remains required independently.
+bearer tokens. On Render every request reaches uvicorn from one of a few proxy
+IPs, so the socket peer made one shared bucket for all visitors (audit
+2026-11-29: one client could lock everyone out of sign-in). The key is now the
+client identity the paid limiter already trusts: the right-most X-Forwarded-For
+hop written by the trusted proxy (acs_rate_limit.client_identity), never a value
+the client controls; without one it stays the socket peer.
 """
 from __future__ import annotations
 import asyncio
@@ -27,9 +31,7 @@ class AdmissionGate:
         self.global_window, self.global_count = clock(), 0
 
     def acquire(self, scope):
-        # socket peer only. Reverse proxies require an explicit trusted-proxy
-        # configuration before forwarded headers may become identity inputs.
-        peer = str((scope.get('client') or ('unknown',))[0])[:256]
+        peer = identity(scope)
         with self.lock:
             now = self.clock()
             if now-self.global_window >= 60:
@@ -55,6 +57,17 @@ class AdmissionGate:
     def release(self):
         with self.lock:
             self.active -= 1
+
+
+def identity(scope):
+    """The visitor's address as the trusted proxy saw it, else the socket peer."""
+    peer = str((scope.get('client') or ('unknown',))[0])[:256]
+    try:
+        import acs_rate_limit as RL
+        found = RL.client_identity(scope.get('headers') or [], peer)
+    except Exception:
+        return peer
+    return found if found and found != RL.UNKNOWN_IDENTITY else peer
 
 
 GATE = AdmissionGate()

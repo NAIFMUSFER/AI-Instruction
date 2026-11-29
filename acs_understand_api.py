@@ -77,7 +77,8 @@ def _error_response(request, err: "E.AcsApiError"):
     if err.retry_after:
         headers["Retry-After"] = str(int(err.retry_after))
     # سجلّ الخادم: الرمز والمعرّف فقط — لا مفاتيح ولا رؤوس تفويض ولا نص الزائر.
-    LOG.error("request_failed", request_id=rid, endpoint=request.url.path,
+    level = "error" if err.status >= 500 else "info" if err.status in (404, 405) else "warn"
+    getattr(LOG, level)("request_failed", request_id=rid, endpoint=request.url.path,
               error_code=err.code, status=err.status,
               upstream_class=(err.upstream or {}).get("kind")
               if isinstance(getattr(err, "upstream", None), dict) else None,
@@ -123,6 +124,8 @@ app.add_middleware(PLAN_HTTP.PlanCommandMiddleware)
 import acs_workspace_http as WORKSPACE_HTTP
 app.add_middleware(WORKSPACE_HTTP.WorkspaceMiddleware)
 app.add_middleware(ASYNC_JOBS.AsyncGenerationMiddleware)
+import acs_ingress as _INGRESS
+app.add_middleware(_INGRESS.BodyCap)   # before any parser or admin guard reads a body
 app.add_middleware(
     CORSMiddleware, allow_origins=_origins, allow_methods=["*"], allow_headers=["*"],
     expose_headers=[REQUEST_ID_HEADER, "Retry-After"],
@@ -598,6 +601,8 @@ def health():
             "uploads": UPLOAD.health_status(),
             "engineering_changes": EA.health_status(),
             "logging": LOGGING.health_status(),
+            # Codes the operator must act on, from the last hour (no detail).
+            "alerts": LOGGING.recent_alerts(),
             "generation_jobs": JOBS.health_status(),
             "async_generation": ASYNC_JOBS.health_status(),
             # حالة مزوّد النموذج — أسماء ومضيف فقط. لا مفتاح، ولا عنوان كامل

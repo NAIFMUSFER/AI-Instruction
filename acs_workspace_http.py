@@ -256,6 +256,20 @@ def _read_brief(store, project_id, actor_id, command, *, on_progress=None):
     return BRIEF.read_and_check(command, on_progress=on_progress)
 
 
+def _action_of(names):
+    action = names.get("action")
+    return action[:40] if isinstance(action, str) else None
+
+
+def _log_refusal(scope, names, code, status):
+    """One line per refused or failed workspace request (audit 2026-11-29: the
+    designer start that failed at 23:48 left only the access line). A client's
+    own mistake is info; anything the operator must look at is warn or error."""
+    level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
+    getattr(LOG, level)("workspace_refused", request_id=HTTP._request_id(scope), action=_action_of(names),
+                        project=str(names.get("project_id") or "")[:8] or None, error_code=str(code)[:80], status=status)
+
+
 class WorkspaceMiddleware:
     def __init__(self, app):
         self.app = app
@@ -615,9 +629,13 @@ class WorkspaceMiddleware:
             else:
                 raise PlanError("PLAN_COMMAND_NOT_SUPPORTED", "الأمر غير مدعوم في مساحة المشروع.")
         except PlanError as exc:
+            _log_refusal(scope, locals(), str(exc.code), HTTP._error_status(str(exc.code)))
             return await HTTP._send_plan_error(scope, send, exc)
         except E.AcsApiError as exc:
+            _log_refusal(scope, locals(), exc.code, exc.status)
             return await HTTP._send_json(scope, send, exc.status, exc.envelope(HTTP._request_id(scope)))
-        except Exception:
+        except Exception as exc:
+            LOG.exception("workspace_failed", exc, request_id=HTTP._request_id(scope),
+                          action=_action_of(locals()), project=str(locals().get("project_id") or "")[:8] or None)
             return await HTTP._send_json(scope, send, 503, {"ok": False, "error": {"code": "WORKSPACE_UNAVAILABLE", "message": "تعذّر فتح مساحة المشروع. حاول مجددًا؛ نسخك المحفوظة لم تُحذف."}})
         return await HTTP._send_json(scope, send, 202 if action in {"generate", "chat_edit", "resume", "read_brief", "design"} else 200, result)
