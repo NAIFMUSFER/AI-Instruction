@@ -80,6 +80,7 @@ async function openGuestWorkspace() {
     </dialog>`;
   document.body.append(banner);
   showIntro();
+  fitBar(banner);
   // Mesh selection opens the canonical inspector on top of the guest scene.
   // Its close API preserves selection so the visitor can return to the model.
   const inspectorToolbar = document.querySelector('#acsWorkspace .ws-top');
@@ -128,6 +129,7 @@ async function openGuestWorkspace() {
     viewToggle.hidden = typeof A.guestView !== 'function' || !A.exportModel?.();
     const returnToExterior = ['cutaway','interior','detail'].includes(state?.mode);
     viewToggle.textContent = returnToExterior ? 'الواجهة' : 'كشف الدور';
+    fitBar(banner);
   }
   viewToggle.addEventListener('click', () => {
     const mode = A.guestViewState?.()?.mode;
@@ -596,6 +598,26 @@ async function openGuestWorkspace() {
   } finally {
     clearTimeout(timer);A.guestRecoveryPending=false;banner.dataset.recovery='complete';
     for(const event of ['input','change'])document.removeEventListener(event,userIntent,true);
+  }
+}
+// «دخول» sits in the bar only while every action label still fits beside it.
+// Fonts differ between phones (and test machines), so the fit is measured, not
+// guessed from the width; sign-in stays in «•••» and in the first-visit card.
+function fitBar(banner) {
+  try { fitBarNow(banner); } catch {}
+}
+function fitBarNow(banner) {
+  const signin = banner?.querySelector?.('#guestSigninTop');
+  if (!signin) return;
+  const cut = () => [...banner.querySelectorAll('.guest-controls > button')]
+    .some(b => b.offsetParent && b.scrollWidth > b.clientWidth + 1);
+  signin.hidden = false;
+  if (cut()) signin.hidden = true;
+  if (!banner.dataset.fitBound) {
+    banner.dataset.fitBound = '1';
+    let frame = 0;
+    window.addEventListener('resize', () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => fitBar(banner)); });
+    document.fonts?.ready?.then(() => fitBar(banner)).catch(() => {});
   }
 }
 // Audit 2026-11-29 (UXF-01): a first visit opened straight into the sample

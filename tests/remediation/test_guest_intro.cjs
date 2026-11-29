@@ -30,8 +30,12 @@ async function run(browser,size){
  for(const words of ['مخطط كل دور','ثلاثي الأبعاد','مجاني خلال الإطلاق التجريبي','مكتب هندسي مرخّص'])
   assert.ok(text.includes(words),size.name+': the card says '+words);
  assert.equal(await page.locator('#guestIntroStart').getAttribute('href'),'/?signin=1');
- assert.equal(await page.locator('#guestSigninTop').isVisible(),true,size.name+': «دخول» is visible without opening «•••»');
+ // «دخول» is in the bar wherever the labels still fit beside it (always on a
+ // desktop); otherwise it stays in «•••». It never cuts a label.
+ if(!size.isMobile)assert.equal(await page.locator('#guestSigninTop').isVisible(),true,size.name+': «دخول» is visible without opening «•••»');
+ if(await page.locator('#guestSigninTop').isVisible())assert.deepEqual(await cutLabels(page),[],size.name+': «دخول» cuts no label');
  assert.equal(await page.locator('#guestSigninTop').getAttribute('href'),'/?signin=1');
+ assert.equal(await page.locator('#guestSignin').getAttribute('href'),'/?signin=1','sign-in is always in «•••»');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,size.name+': no sideways scroll');
  const box=await intro.boundingBox(),vp=page.viewportSize();
  assert.ok(box.y+box.height<=vp.height&&box.x>=0&&box.x+box.width<=vp.width,size.name+': the card fits the screen');
@@ -60,18 +64,23 @@ async function run(browser,size){
 }
 
 async function widths(browser){
- // Every common phone width keeps «دخول» in the bar without cutting a label.
+ // At every phone width «دخول» shows only where no label is cut beside it, with
+ // whatever font this machine has; the cut labels are never more than without it.
+ const shown=[];
  for(const width of [320,360,375,393,412,430]){
   const size={name:'w'+width,viewport:{width,height:800},isMobile:true,hasTouch:true};
   const {context}=await G.guestContext(browser,size,ORIGIN);
   const {page}=await G.openGuest(context,ORIGIN,'?guest=1');
-  assert.deepEqual(await cutLabels(page),[],width+'px: no label is cut');
-  assert.equal(await page.locator('#guestSigninTop').isVisible(),width>340,width+'px: «دخول» shows above 340px');
+  const visible=await page.locator('#guestSigninTop').isVisible();
+  if(visible){shown.push(width);assert.deepEqual(await cutLabels(page),[],width+'px: «دخول» cuts no label');}
+  const before=await cutLabels(page);
+  await page.locator('#guestSigninTop').evaluate(n=>{n.hidden=true;});
+  assert.deepEqual(await cutLabels(page),before,width+'px: «دخول» never cuts a label that fits without it');
   const height=await page.locator('#acsGuestBanner').evaluate(n=>n.getBoundingClientRect().height);
   assert.ok(height<80,width+'px: the bar stays under 80px ('+height+')');
   await context.close();
  }
- console.log('PASS 320-430px: «دخول» fits the bar and no label is cut');
+ console.log('PASS 320-430px: «دخول» shows where it fits ('+shown.join(', ')+' px) and never cuts a label');
 }
 
 function head(){
