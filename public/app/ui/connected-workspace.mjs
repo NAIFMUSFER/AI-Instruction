@@ -177,12 +177,17 @@ function sharedState(body){
 }
 async function api(body, commands=false) {
   if(!commands&&body?.action==='state'&&Object.keys(body).every(k=>k==='action'||k==='revision_id'))return sharedState(body);
-  stateReads.clear();stateGeneration++;
+  dropSharedState();
   return fetchApi(body,commands);
 }
-// The locks panel reads the same shared state instead of its own request.
-if(typeof window!=='undefined')window.ACS_WORKSPACE_STATE=body=>projectId&&projectId===window.ACS?.projectId
-  ?sharedState({action:'state',...(body?.revision_id?{revision_id:body.revision_id}:{})}):null;
+function dropSharedState(){stateReads.clear();stateGeneration++;}
+// The locks panel reads the same shared state instead of its own request, and
+// drops it around its own commands, which do not pass through api().
+if(typeof window!=='undefined'){
+  window.ACS_WORKSPACE_STATE=body=>projectId&&projectId===window.ACS?.projectId
+    ?sharedState({action:'state',...(body?.revision_id?{revision_id:body.revision_id}:{})}):null;
+  window.ACS_WORKSPACE_STATE_DROP=dropSharedState;
+}
 async function fetchApi(body, commands=false) {
   const session=await window.ACS_AUTH.freshSession();
   if(!session)throw Object.assign(new Error('انتهت جلسة الدخول. أعد تحميل الصفحة لتسجيل الدخول؛ نسخك محفوظة.'),{code:'AUTH_REQUIRED',status:401}); // nothing was sent

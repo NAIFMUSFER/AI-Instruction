@@ -58,3 +58,16 @@ function page(){
   assert.equal(t.window.ACS_WORKSPACE_STATE({action:'state'}),null,'another project falls back to its own read');
   console.log('PASS: a read that crossed a change is not reused, and another project is never served this one');
 }
+{
+  // CI 2026-11-29: a lock is sent by the locks panel itself, not through api();
+  // «تحديث» then got the pre-lock head from the shared read and the lock never showed.
+  const t=page();
+  t.context.api({action:'state'});await t.flush();
+  t.window.ACS_WORKSPACE_STATE_DROP();
+  t.context.api({action:'state'});await t.flush();
+  assert.equal(t.calls.length,2,'after a lock command the head is read again');
+  const locks=fs.readFileSync('public/app/ui/connected-semantic-locks.mjs','utf8');
+  const submit=locks.slice(locks.indexOf('async function submit('),locks.indexOf('function lockedSelectors('));
+  assert.ok(/drop\(\);\s*try \{[\s\S]*plan\/commands[\s\S]*\} finally \{\s*drop\(\);/.test(submit),'the locks panel drops the shared read before and after its command');
+  console.log('PASS: a lock sent by the locks panel drops the shared read');
+}
