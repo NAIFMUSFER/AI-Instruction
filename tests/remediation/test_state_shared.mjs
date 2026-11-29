@@ -32,6 +32,10 @@ function page(){
   assert.equal(t.calls.length,1,'one request for three readers on open');
   await t.context.api({action:'state',revision_id:'R9'});
   assert.equal(t.calls.length,1,'the locks panel asking for the answered revision gets the same read');
+  const u=page();
+  u.context.api({action:'state',revision_id:'R9'});await u.flush();
+  await u.context.api({action:'state'});
+  assert.equal(u.calls.length,1,'the head asked for without its id reuses the read of that head revision');
   console.log('PASS: the workspace, «تحديث» and the locks panel share one state read');
 }
 {

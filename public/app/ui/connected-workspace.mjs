@@ -164,7 +164,11 @@ function sharedState(body){
   const generation=stateGeneration;
   const promise=fetchApi(body,false).then(data=>{
     const rid=data?.revision_id;   // never kept once a change was sent meanwhile
-    if(generation===stateGeneration&&typeof rid==='string'&&rid)stateReads.set(projectId+'|'+rid,{at:Date.now(),promise:Promise.resolve(data)});
+    if(generation===stateGeneration&&typeof rid==='string'&&rid){
+      const kept={at:Date.now(),promise:Promise.resolve(data)};
+      stateReads.set(projectId+'|'+rid,kept);
+      if(data.head===rid)stateReads.set(projectId+'|head',kept);   // the head asked for without its id
+    }
     return data;
   });
   stateReads.set(key,{at:now,promise});
@@ -214,7 +218,13 @@ function step(n,{record=false}={}) {
   if(moved&&!root.classList.contains('cw-loading'))root.scrollTo?.(0,0);
 }
 function briefProgram() { return briefEditor.program(); }
-function fillBrief(data) { briefEditor.fill(data,packet?.scorecard?.typology);residentialOptions?.fill();plotRules?.fill();briefReader?.fill(data);projectCopy(); }
+function fillBrief(data) {
+  briefEditor.fill(data,packet?.scorecard?.typology);residentialOptions?.fill();plotRules?.fill();briefReader?.fill(data);projectCopy();
+  // A guest who wrote a villa brief and signed up from the invitation finds it here.
+  try{const carried=sessionStorage.getItem('acs_carry_brief');const brief=$('cwBrief');
+    if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
+    if(carried)sessionStorage.removeItem('acs_carry_brief');}catch(e){}
+}
 // A selected option is not authoritative until its matching revision is loaded.
 function loadedRevisionSelected() { return !!state?.revision_id&&$('cwRevision')?.value===state.revision_id; }
 function headRevisionSelected() { return loadedRevisionSelected()&&state.revision_id===state.head; }

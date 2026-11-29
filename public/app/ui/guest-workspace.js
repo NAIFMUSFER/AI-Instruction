@@ -108,6 +108,7 @@ async function openGuestWorkspace() {
   const warning = $('guestWarning');
   const feedback = $('guestFeedback');
   const feedbackMessage = text => {
+    document.getElementById('guestDesignerInvite')?.remove();
     feedback.textContent = text;
     warning.hidden = !text;
   };
@@ -510,12 +511,29 @@ async function openGuestWorkspace() {
   for (const [id, label] of [['loadExample','عمارة تجريبية'],['loadWarehouse','مستودع تجريبي']]) {
     $(id).addEventListener('click', () => { notice(label); $('status').textContent = label; facts(); });
   }
+  const OTHER_BUILDING = /فيلا|فلة|فله|بيت|منزل|دوبلكس|دبلكس|قصر|استراحة|شاليه|مكتب|مدرسة|عيادة|مستشفى|مسجد|فندق|مطعم|محل|معرض/;
+  const designerInvite = brief => {
+    feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
+    try { sessionStorage.setItem('acs_carry_brief', brief.slice(0, 8000)); } catch (e) {}
+    if (!document.getElementById('guestDesignerInvite')) {
+      const link = document.createElement('a');
+      link.id = 'guestDesignerInvite'; link.href = '/?signin=1'; link.className = 'guest-invite';
+      link.textContent = 'سجّل مجانًا وصمّم بوصفك';
+      feedback.after(link);
+    }
+  };
   window.addEventListener('acs:local-generation', event => {
     const result = event.detail;
     if (!result?.ok) {
       // A missing value is a question in the card, not an error banner.
       if (result?.conflicts?.length) { askConflict(result.conflicts); return; }
       if (result?.question) { askQuestion(result.message, result.missing); return; }
+      // Audit 2026-11-29 (UXF-02): a villa brief, even the product's own «فيلا عائلية»
+      // example, ended in a roof-engine error. The generator on this device draws
+      // apartment buildings and warehouses; any other building goes to the AI
+      // designer, free with an account, carrying the brief the visitor wrote.
+      const brief = (document.getElementById('descText')?.value || '').trim();
+      if (OTHER_BUILDING.test(brief)) { designerInvite(brief); return; }
       feedbackMessage(result?.message || 'تعذّر إنشاء التصميم. راجع وصف المبنى.');
       return;
     }
