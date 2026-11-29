@@ -286,11 +286,15 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["error"]["code"], "ARTIFACT_TOO_LARGE")
 
     async def test_the_daily_cap_refuses_before_any_session_is_opened(self):
-        with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "500"}):
+        # An account that is not listed (owner 2026-11-29: listed accounts have no limit).
+        with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "500", "ACS_DESIGNER_USER_IDS": "*"}):
             status, body = await self.design()
         self.assertEqual(body["job"]["state"] if "job" in body else body["error"]["code"], "DESIGNER_DAILY_CAP_REACHED")
         self.assertEqual(self.api.posted("/v1/sessions"), [])
         self.assertEqual(self.table.rows[JOB]["state"], "FAILED")
+        with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "500", "ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
+            status, body = await self.design(job_id="88888888-8888-4888-8888-888888888888")
+        self.assertEqual(body["job"]["state"], "RUNNING", "the owner's account is not held to the day's cap")
 
 
     async def test_a_provider_refusal_at_the_start_says_it_is_on_our_side_and_keeps_nothing_running(self):
@@ -322,11 +326,37 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("لم يكتمل", body["error"]["message"])
 
 
-    async def test_open_to_every_account_free_with_one_design_a_day_each(self):
+    def test_the_owner_and_qa_are_not_held_to_the_cap_nor_counted_in_it(self):
+        """Owner 2026-11-29: no limit for his account and QA's. Their sessions do
+        not count against the USD 40 the other accounts share."""
+        import acs_agent_designer as AD
+        def session(actor, cents, status="idle"):
+            return {"metadata": {"acs": AD.PRODUCT_TAG, "actor": actor}, "status": status,
+                    "usage": {"list_cost": {"amount": str(cents), "currency": "USD"}},
+                    "budget": {"max_list_cost": {"amount": "1000", "currency": "USD"}}, "created_at": "2026-11-29T10:00:00"}
+        class Sessions:
+            def pages(self, path, params=None, limit=20):
+                return [session(ACTOR, 3900), session("other", 500), session(None, 300)]
+        self.assertEqual(AD.committed_cents(Sessions(), AD.PRODUCT_TAG), 4700)
+        self.assertEqual(AD.committed_cents(Sessions(), AD.PRODUCT_TAG, exclude_actors={ACTOR}), 800,
+                         "the listed account's USD 39 leave the others USD 32 of the day")
+        seen = {}
+        def start(*args, **kwargs):
+            seen.update(kwargs)
+            return {"session_id": "sesn_x0000000000"}
+        with patch.object(DW.D, "start", start), patch.object(DW, "sessions_today", lambda *a: 0), \
+                patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
+            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id=ACTOR, per_account=None)
+            self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}), "the owner is not capped")
+            DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id="someone-else", per_account=2)
+            self.assertEqual((seen["capped"], seen["exclude_actors"]), (True, {ACTOR}),
+                             "another account is capped, without the owner's designs counted")
+
+    async def test_open_to_every_account_free_with_two_designs_a_day_each(self):
         """Owner 2026-11-29: the designer is open to users, free, until payments are
-        switched on. «*» opens it; each account gets one design a day so no single
+        switched on. «*» opens it; each account gets two designs a day so no single
         account spends the day's cap; the accounts named in the list are exempt."""
-        other = "66666666-6666-4666-8666-666666666666"
+        other, third = "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}):
             with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
                 status, body = await call(self.middleware, {"action": "state"})
@@ -335,12 +365,15 @@ class Http(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
             self.table.rows[JOB]["state"] = "SUCCEEDED"
             status, body = await self.design(job_id=other)
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "a second design the same day")
+            self.table.rows[other]["state"] = "SUCCEEDED"
+            status, body = await self.design(job_id=third)
             self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
-            self.assertIn("تصميم كامل واحد يوميًا", body["error"]["message"])
-            self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session is opened")
-            self.assertNotIn(other, self.table.rows, "nothing is written for a refused start")
+            self.assertIn("تصميمان كاملان يوميًا", body["error"]["message"])
+            self.assertEqual(len(self.api.posted("/v1/sessions")), 2, "no third session is opened")
+            self.assertNotIn(third, self.table.rows, "nothing is written for a refused start")
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
-            status, body = await self.design(job_id=other)
+            status, body = await self.design(job_id=third)
         self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "a listed account (owner, QA) is not held to it")
 
     async def test_a_start_the_provider_refused_does_not_use_the_days_design(self):
@@ -441,7 +474,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         taken again under the start lock from the provider's sessions, which carry
         the account in their metadata."""
         other = "66666666-6666-4666-8666-666666666666"
-        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}), \
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": "1"}), \
                 patch.object(DW, "designs_today", lambda *a, **k: 0):   # the table says none
             status, body = await self.design()
             self.assertEqual(body["job"]["state"], "RUNNING")

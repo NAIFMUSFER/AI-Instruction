@@ -42,7 +42,7 @@ POLL_EVERY_S = 15.0
 _ERRORS = {
     "DESIGNER_NOT_ENABLED": "التصميم الكامل بالذكاء متاح حاليًا لحسابات التجربة فقط.",
     "DESIGNER_DAILY_CAP_REACHED": "اكتملت تصاميم اليوم المتاحة في الفترة التجريبية المجانية. حاول غدًا؛ وصفك محفوظ.",
-    "DESIGNER_ACCOUNT_DAILY_LIMIT": "لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. يمكنك تصميم مشروع آخر بعد ٢٤ ساعة من تصميمك السابق.",
+    "DESIGNER_ACCOUNT_DAILY_LIMIT": "لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.",
     "DESIGNER_IN_PROGRESS": "يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.",
     "DESIGNER_FAILED": "لم يكتمل التصميم. لم تُحفظ نسخة جديدة؛ يمكنك المحاولة مرة أخرى.",
     "DESIGNER_BUDGET_REACHED": "بلغ المصمم حد تكلفة الجلسة قبل أن يكتب ملف المبنى، فلم تُحفظ نسخة جديدة. "
@@ -72,12 +72,13 @@ def enabled(actor_id):
 
 
 def unlimited(actor_id):
-    """Accounts named in the list (the owner, QA) are not held to the per-account
-    limit; the daily cap still holds for everyone."""
+    """Accounts named in the list (the owner, QA) have no limit (owner
+    2026-11-29): neither the per-account limit nor the day's cap, and their
+    designs do not count against the cap the other accounts share."""
     return isinstance(actor_id, str) and actor_id in _listed()
 
 
-PER_ACCOUNT_DAILY = 1
+PER_ACCOUNT_DAILY = 2       # owner 2026-11-29: two designs a day per account
 
 
 def per_account_daily():
@@ -159,9 +160,11 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             meta = {"project": project_id, "job": job_id}
             if isinstance(actor_id, str) and actor_id:
                 meta["actor"] = actor_id
+            listed = _listed() - {"*"}
             out = D.start(brief, "ACS " + project_id[:8], SESSION_BUDGET_CENTS, client,
                           tag=D.PRODUCT_TAG, metadata=meta,
-                          cap_cents=daily_cap_cents(), since=since)
+                          cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
+                          capped=not unlimited(actor_id), exclude_actors=listed)
     except D.DesignerError as exc:
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
