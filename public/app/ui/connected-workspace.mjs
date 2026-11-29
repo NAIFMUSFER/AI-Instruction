@@ -1,5 +1,5 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
-import {showApprovedGLTF,showDesignerModel} from './approved-viewer.mjs';
+import {decodeBase64,showApprovedGLTF,showDesignerModel} from './approved-viewer.mjs';
 import {createBriefEditor} from './brief-review.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
@@ -164,7 +164,11 @@ function sharedState(body){
   const generation=stateGeneration;
   const promise=fetchApi(body,false).then(data=>{
     const rid=data?.revision_id;   // never kept once a change was sent meanwhile
-    if(generation===stateGeneration&&typeof rid==='string'&&rid)stateReads.set(projectId+'|'+rid,{at:Date.now(),promise:Promise.resolve(data)});
+    if(generation===stateGeneration&&typeof rid==='string'&&rid){
+      const kept={at:Date.now(),promise:Promise.resolve(data)};
+      stateReads.set(projectId+'|'+rid,kept);
+      if(data.head===rid)stateReads.set(projectId+'|head',kept);   // the head asked for without its id
+    }
     return data;
   });
   stateReads.set(key,{at:now,promise});
@@ -173,12 +177,17 @@ function sharedState(body){
 }
 async function api(body, commands=false) {
   if(!commands&&body?.action==='state'&&Object.keys(body).every(k=>k==='action'||k==='revision_id'))return sharedState(body);
-  stateReads.clear();stateGeneration++;
+  dropSharedState();
   return fetchApi(body,commands);
 }
-// The locks panel reads the same shared state instead of its own request.
-if(typeof window!=='undefined')window.ACS_WORKSPACE_STATE=body=>projectId&&projectId===window.ACS?.projectId
-  ?sharedState({action:'state',...(body?.revision_id?{revision_id:body.revision_id}:{})}):null;
+function dropSharedState(){stateReads.clear();stateGeneration++;}
+// The locks panel reads the same shared state instead of its own request, and
+// drops it around its own commands, which do not pass through api().
+if(typeof window!=='undefined'){
+  window.ACS_WORKSPACE_STATE=body=>projectId&&projectId===window.ACS?.projectId
+    ?sharedState({action:'state',...(body?.revision_id?{revision_id:body.revision_id}:{})}):null;
+  window.ACS_WORKSPACE_STATE_DROP=dropSharedState;
+}
 async function fetchApi(body, commands=false) {
   const session=await window.ACS_AUTH.freshSession();
   if(!session)throw Object.assign(new Error('انتهت جلسة الدخول. أعد تحميل الصفحة لتسجيل الدخول؛ نسخك محفوظة.'),{code:'AUTH_REQUIRED',status:401}); // nothing was sent
@@ -197,6 +206,7 @@ function clearViewer() {
   if(viewerDispose){viewerDispose();viewerDispose=null;}
   const host=$('cwViewer');if(host){host.replaceChildren();host.hidden=true;delete host.dataset.revision;}
   if($('cwShow3D'))$('cwShow3D').hidden=false;
+  if($('cwShowApproved3D'))$('cwShowApproved3D').hidden=true;
 }
 // Steps the owner opens are browser-history entries, so Back returns to the previous step.
 function step(n,{record=false}={}) {
@@ -213,7 +223,13 @@ function step(n,{record=false}={}) {
   if(moved&&!root.classList.contains('cw-loading'))root.scrollTo?.(0,0);
 }
 function briefProgram() { return briefEditor.program(); }
-function fillBrief(data) { briefEditor.fill(data,packet?.scorecard?.typology);residentialOptions?.fill();plotRules?.fill();briefReader?.fill(data);projectCopy(); }
+function fillBrief(data) {
+  briefEditor.fill(data,packet?.scorecard?.typology);residentialOptions?.fill();plotRules?.fill();briefReader?.fill(data);projectCopy();
+  // A guest who wrote a villa brief and signed up from the invitation finds it here.
+  try{const carried=sessionStorage.getItem('acs_carry_brief');const brief=$('cwBrief');
+    if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
+    if(carried)sessionStorage.removeItem('acs_carry_brief');}catch(e){}
+}
 // A selected option is not authoritative until its matching revision is loaded.
 function loadedRevisionSelected() { return !!state?.revision_id&&$('cwRevision')?.value===state.revision_id; }
 function headRevisionSelected() { return loadedRevisionSelected()&&state.revision_id===state.head; }
@@ -543,13 +559,25 @@ function designerFirst(on){
   if(!on&&card.parentElement===brief.parentElement){$('cwBriefForm').after(card);card.after(quick);root.classList.remove('cw-quick-open');}
   quick.hidden=!on;
 }
-function designJobOf(data){
-  const row=(Array.isArray(data?.history)?data.history:[]).find(h=>h?.revision_id===data?.revision_id);
-  return DESIGN_NOTE.exec(typeof row?.note==='string'?row.note:'')?.[1]||null;
+// The designer run behind a version: its own, or that of the nearest designer
+// version it was edited or restored from (audit UXAD-01: any edit or restore
+// silently dropped the paid files and the designer's 3D model).
+function designOrigin(data){
+  const history=Array.isArray(data?.history)?data.history:[];
+  const byId=new Map(history.filter(h=>h&&typeof h.revision_id==='string').map(h=>[h.revision_id,h]));
+  let row=byId.get(data?.revision_id);
+  for(let steps=0;row&&steps<500;steps++){
+    const job=DESIGN_NOTE.exec(typeof row.note==='string'?row.note:'')?.[1];
+    if(job)return {job,direct:steps===0,version:Number.isInteger(row.version)?row.version:null};
+    row=byId.get(row.parent_id);
+  }
+  return null;
 }
+function designJobOf(data){return designOrigin(data)?.job||null;}
+const beforeEdits=origin=>origin&&!origin.direct?(origin.version?'من النسخة V'+origin.version+'، ':'من نسخة المصمم الأصلية، ')+'قبل تعديلاتك، فلا تعكسها.':'';
 // The designer's own model.glb in the viewer, as it delivered it (presentation
 // only). Used for a designer version whose approved ACS 3D cannot be built yet.
-async function showDesignerModel3D(job){
+async function showDesignerModel3D(job,origin=null){
   const revisionId=state?.revision_id,epoch=revisionEpoch,current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
   const files=(await api({action:'designer_files',job_id:job})).files||[];
   const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
@@ -562,20 +590,22 @@ async function showDesignerModel3D(job){
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;
-  status('هذا مجسّم المصمم كما سلّمه، للعرض: الراكات والمعدات والشاحنات كما رسمها. المخطط المعتمد هو المرجع.');
+  const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
+  status('هذا مجسّم المصمم كما سلّمه، للعرض والتجوّل. المخطط المعتمد هو المرجع.'+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
 async function renderDesignFiles(data){
   const host=$('cwDesignFiles');if(!host)return;
-  const job=designJobOf(data);host.hidden=!job;host.dataset.job=job||'';
+  const origin=designOrigin(data),job=origin?.job||null;host.hidden=!job;host.dataset.job=job||'';
   const list=$('cwDesignFileList');list.replaceChildren();
   if(!job)return;
+  if(!origin.direct)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
   let files=[];try{files=(await api({action:'designer_files',job_id:job})).files||[];}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. حاول لاحقًا.',list,'cw-muted');return;}
   if(host.dataset.job!==job)return;
   const named=files.filter(f=>DESIGN_FILES[f.filename]).sort((a,b)=>Object.keys(DESIGN_FILES).indexOf(a.filename)-Object.keys(DESIGN_FILES).indexOf(b.filename));
   const images=files.filter(f=>/\.png$/i.test(f.filename||''));
   for(const f of [...named,...images]){
     const b=el('button',DESIGN_FILES[f.filename]||('صورة '+f.filename.replace(/\.png$/i,'')),list);b.type='button';
-    if(/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job);}));}
+    if(/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job,origin);}));}
     b.addEventListener('click',()=>run(async()=>{const d=await api({action:'designer_file',job_id:job,file_id:f.file_id});const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':'application/octet-stream';download(bytes64(d.data_base64),d.name,type);status('نُزّل الملف '+d.name+'.');}));
   }
   if(!list.childElementCount)el('p','لا توجد ملفات لهذا التصميم.',list,'cw-muted');
@@ -678,7 +708,7 @@ function followRunning(){
   $('cwRecoverJob').hidden=false;return true;
 }
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
-function bytes64(str){return Uint8Array.from(atob(str),c=>c.charCodeAt(0));}
+function bytes64(str){return decodeBase64(str);}
 async function exportFile(format, display=false){
   const revisionId=state?.revision_id, epoch=revisionEpoch;
   if(!revisionId)return;
@@ -787,15 +817,22 @@ function mount(){
   root.querySelectorAll('[data-option]').forEach(b=>b.addEventListener('click',()=>run(()=>generation(b.dataset.option))));
   root.querySelectorAll('[data-format]').forEach(b=>b.addEventListener('click',()=>run(()=>exportFile(b.dataset.format))));
   $('cwShow3D').addEventListener('click',()=>run(async()=>{
+    // A designer version opens the designer's own model first: walking, AR/VR,
+    // floors, roof and its cameras (audit UX3D-01: the main button opened the
+    // older viewer). The approved model stays one press away, for checking.
+    const origin=designOrigin(state);
+    if(origin?.direct){await showDesignerModel3D(origin.job,origin);return;}
     try{await exportFile('gltf',true);}
     catch(error){
-      // A designer version whose approved ACS 3D cannot be built yet (its racks or
-      // fittings are in the designer's own form): show the designer's model.
-      const job=designJobOf(state);
-      if(job&&/^DOWNSTREAM_/.test(String(error?.code||''))){await showDesignerModel3D(job);return;}
+      // An edited designer version whose approved ACS 3D cannot be built yet:
+      // the designer's model, marked as from before the edits.
+      if(origin?.job&&/^DOWNSTREAM_/.test(String(error?.code||''))){await showDesignerModel3D(origin.job,origin);return;}
       throw error;
     }
   }));
+  const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
+  $('cwShow3D').after(showApproved);
+  showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',true);}));
   briefEditor=createBriefEditor(root,{storageKey:draftKey,onError:safeError});
   residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,issueNames,scopeNames,
     confirmedProgram:()=>briefReader?.current()??null});
@@ -841,7 +878,8 @@ function mount(){
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
   designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما رسمه المصمم لهذه النسخة: المخططات وملف AutoCAD والمجسم والتقرير والصور. هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div>';
   $('cwReviewContent').prepend(designFiles);
-  $('cwReload').addEventListener('click',()=>run(async()=>{await refresh();if(followRunning()){status('فتحنا آخر نسخة محفوظة، ونتابع التصميم الجاري.');schedulePoll(0);}else status('فتحنا آخر نسخة محفوظة.');}));
+  $('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();   // «تحديث» asks for the newest copy, never the shared one
+  if(followRunning()){status('فتحنا آخر نسخة محفوظة، ونتابع التصميم الجاري.');schedulePoll(0);}else status('فتحنا آخر نسخة محفوظة.');}));
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pollNow();});
   window.addEventListener('pageshow',event=>{if(event.persisted)pollNow();});
   window.addEventListener('online',pollNow);

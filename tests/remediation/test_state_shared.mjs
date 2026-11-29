@@ -32,6 +32,10 @@ function page(){
   assert.equal(t.calls.length,1,'one request for three readers on open');
   await t.context.api({action:'state',revision_id:'R9'});
   assert.equal(t.calls.length,1,'the locks panel asking for the answered revision gets the same read');
+  const u=page();
+  u.context.api({action:'state',revision_id:'R9'});await u.flush();
+  await u.context.api({action:'state'});
+  assert.equal(u.calls.length,1,'the head asked for without its id reuses the read of that head revision');
   console.log('PASS: the workspace, «تحديث» and the locks panel share one state read');
 }
 {
@@ -53,4 +57,19 @@ function page(){
   t.window.ACS.projectId='P2';
   assert.equal(t.window.ACS_WORKSPACE_STATE({action:'state'}),null,'another project falls back to its own read');
   console.log('PASS: a read that crossed a change is not reused, and another project is never served this one');
+}
+{
+  // CI 2026-11-29: a lock is sent by the locks panel itself, not through api();
+  // «تحديث» then got the pre-lock head from the shared read and the lock never showed.
+  const t=page();
+  t.context.api({action:'state'});await t.flush();
+  t.window.ACS_WORKSPACE_STATE_DROP();
+  t.context.api({action:'state'});await t.flush();
+  assert.equal(t.calls.length,2,'after a lock command the head is read again');
+  const locks=fs.readFileSync('public/app/ui/connected-semantic-locks.mjs','utf8');
+  const submit=locks.slice(locks.indexOf('async function submit('),locks.indexOf('function lockedSelectors('));
+  assert.ok(/drop\(\);\s*try \{[\s\S]*plan\/commands[\s\S]*\} finally \{\s*drop\(\);/.test(submit),'the locks panel drops the shared read before and after its command');
+  assert.ok(source.includes("$('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();"),
+    '«تحديث» reads the newest copy: another device may have changed the project within the 3 s');
+  console.log('PASS: a lock sent by the locks panel, or «تحديث», drops the shared read');
 }

@@ -30,6 +30,7 @@ class JobsTable:
         self.rows, self.lock = {}, threading.Lock()
         self.fail_progress = 0
         self.fail_kept = 0
+        self.fail_checkpoint = 0   # designer session-id saves that fail
 
     def _request(self, method, path, payload=None, **kwargs):
         job_id = path.rsplit("id=eq.", 1)[-1]
@@ -61,6 +62,10 @@ class JobsTable:
             if method == "PATCH":
                 if self.fail_kept and (payload.get("checkpoint") or {}).get("kind") == "generated_version":
                     self.fail_kept -= 1
+                    raise PlanError("STORE_UNAVAILABLE", "Supabase plan store is unavailable")
+                if self.fail_checkpoint and (payload.get("checkpoint") or {}).get("kind") == "designer" \
+                        and payload["checkpoint"].get("session_id"):
+                    self.fail_checkpoint -= 1
                     raise PlanError("STORE_UNAVAILABLE", "Supabase plan store is unavailable")
                 if "phase" in payload and self.fail_progress:
                     self.fail_progress -= 1

@@ -387,10 +387,17 @@ class WorkspaceMiddleware:
         try:
             running = await asyncio.to_thread(store._request, "GET",
                 "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
-                + "&state=eq.RUNNING&checkpoint->>kind=eq." + DESIGNER.KIND + "&select=id&limit=1")
+                + "&state=eq.RUNNING&checkpoint->>kind=eq." + DESIGNER.KIND
+                + "&select=id,state,created_at,checkpoint&limit=1")
             if not isinstance(running, list):
                 raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من المهام الجارية.")
-            if running:
+            if running and isinstance(running[0], dict):
+                # A start that lost its session, or a run past 3 h, is closed here
+                # instead of blocking the project for good (audit DP-01).
+                current = await asyncio.to_thread(DESIGNER.reconcile, store, project_id, running[0])
+                if current.get("state") == "RUNNING":
+                    raise PlanError("DESIGNER_IN_PROGRESS", DESIGNER.message("DESIGNER_IN_PROGRESS"))
+            elif running:
                 raise PlanError("DESIGNER_IN_PROGRESS", DESIGNER.message("DESIGNER_IN_PROGRESS"))
             # Free for users while payments are off (owner 2026-11-29): one design a
             # day per account, so one account cannot spend the day's cap for all.
@@ -411,13 +418,24 @@ class WorkspaceMiddleware:
             if not isinstance(inserted, list) or not inserted:
                 raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
             try:
-                checkpoint = await asyncio.to_thread(DESIGNER.begin, project_id, job_id, command["brief"])
+                checkpoint = await asyncio.to_thread(
+                    DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
+                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_daily())
             except PlanError as exc:
                 failed = {"state": "FAILED", "error_code": str(exc.code)[:80],
                           "finished_at": datetime.now(timezone.utc).isoformat()}
                 await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, job_id), failed)
                 raise
-            await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, job_id), {"checkpoint": checkpoint})
+            for attempt in range(3):   # the paid session exists: keep its id
+                try:
+                    await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, job_id), {"checkpoint": checkpoint})
+                    break
+                except Exception:
+                    if attempt == 2:
+                        # DESIGNER.reconcile finds the session by its job later.
+                        LOG.error("designer_checkpoint_lost", request_id=job_id)
+                        raise
+                    await asyncio.sleep(0.5 * (attempt + 1))
             LOG.info("designer_job_started", request_id=job_id)
             return _job_view(dict(row, checkpoint=checkpoint))
         finally:
@@ -578,6 +596,8 @@ class WorkspaceMiddleware:
                 if not row:
                     raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
                 designer = DESIGNER.is_designer(row)
+                if row["state"] == "RUNNING" and designer:
+                    row = await asyncio.to_thread(DESIGNER.reconcile, store, project_id, row)
                 if row["state"] == "RUNNING" and designer and row["checkpoint"].get("session_id"):
                     row = await asyncio.to_thread(DESIGNER.advance, store, project_id, actor_id, row)
                 # A finished worker that could not mark its job left its revision in

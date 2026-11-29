@@ -216,7 +216,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{}}) {
     finally{uploading=false;armDelete(false);sync();}
   });
   $('cwDownloadSource').addEventListener('click',async()=>{
-    if(!selected)return;try{const data=await api({action:'download',source_id:selected});const raw=Uint8Array.from(atob(data.data_base64),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([raw],{type:data.media_type}));const a=node('a',null,document.body);a.href=url;a.download=data.name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){onError(e);}
+    if(!selected)return;try{const data=await api({action:'download',source_id:selected});const bin=atob(data.data_base64),raw=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);const url=URL.createObjectURL(new Blob([raw],{type:data.media_type}));const a=node('a',null,document.body);a.href=url;a.download=data.name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){onError(e);}
   });
   // U13: upload-specific wording for step 2, the paid confirmation, and the review.
   const STEP2={title:'قراءة مخططك',lead:'سنقرأ مخططك المحفوظ ونحوّله إلى مسودة تراجعها مقابل الأصل. لا يُختار هنا برنامج أو بديل.',note:'القراءة مدفوعة وتبدأ بعد تأكيدك: قراءة واحدة لكل دور، نحو 20 إلى 30 ثانية لكل قراءة.'};

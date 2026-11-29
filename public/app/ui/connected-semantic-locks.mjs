@@ -226,7 +226,15 @@ async function submit(command) {
   if (!pid || !auth?.freshSession || !auth?.acsFetchJSON) throw new Error('خدمة المشروع غير متاحة.');
   const session = await auth.freshSession();
   if (!session?.access_token) throw new Error('انتهت جلسة الدخول.');
-  return auth.acsFetchJSON(`/v1/projects/${pid}/plan/commands`, command, session.access_token, 20000);
+  // A lock is a new revision: the state the workspace shares is stale from the
+  // moment the command is sent, whether or not it is accepted.
+  const drop = () => { if (typeof globalThis.window?.ACS_WORKSPACE_STATE_DROP === 'function') globalThis.window.ACS_WORKSPACE_STATE_DROP(); };
+  drop();
+  try {
+    return await auth.acsFetchJSON(`/v1/projects/${pid}/plan/commands`, command, session.access_token, 20000);
+  } finally {
+    drop();
+  }
 }
 
 function lockedSelectors() {

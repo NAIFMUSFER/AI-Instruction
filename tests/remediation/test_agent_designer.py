@@ -6,6 +6,7 @@ the Managed Agents API reference documents, and records what was sent.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import sys
@@ -60,7 +61,8 @@ class FakeAPI:
             return httpx.Response(200, json={"data": list(self.sessions.values())})
         if path == "/v1/sessions" and method == "POST":
             sid = "sesn_%010d" % (len(self.sessions) + 1)
-            self.sessions[sid] = dict(body, id=sid, status="running", usage={})
+            self.sessions[sid] = dict(body, id=sid, status="running", usage={},
+                                      created_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
             return httpx.Response(200, json=self.sessions[sid])
         if path.startswith("/v1/sessions/") and path.endswith("/events") and method == "POST":
             sid = path.split("/")[3]
