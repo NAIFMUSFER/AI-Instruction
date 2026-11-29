@@ -107,8 +107,9 @@ async function openGuestWorkspace() {
   const viewToggle = $('guestViewToggle');
   const warning = $('guestWarning');
   const feedback = $('guestFeedback');
+  let inviteLink = null;   // the designer invitation, while it is shown
   const feedbackMessage = text => {
-    document.getElementById('guestDesignerInvite')?.remove();
+    if (inviteLink) { inviteLink.remove(); inviteLink = null; }
     feedback.textContent = text;
     warning.hidden = !text;
   };
@@ -515,12 +516,11 @@ async function openGuestWorkspace() {
   const designerInvite = brief => {
     feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
     try { sessionStorage.setItem('acs_carry_brief', brief.slice(0, 8000)); } catch (e) {}
-    if (!document.getElementById('guestDesignerInvite')) {
-      const link = document.createElement('a');
-      link.id = 'guestDesignerInvite'; link.href = '/?signin=1'; link.className = 'guest-invite';
-      link.textContent = 'سجّل مجانًا وصمّم بوصفك';
-      feedback.after(link);
-    }
+    const link = document.createElement('a');
+    link.id = 'guestDesignerInvite'; link.href = '/?signin=1'; link.className = 'guest-invite';
+    link.textContent = 'سجّل مجانًا وصمّم بوصفك';
+    feedback.after(link);
+    inviteLink = link;
   };
   window.addEventListener('acs:local-generation', event => {
     const result = event.detail;

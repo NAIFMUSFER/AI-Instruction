@@ -21,7 +21,7 @@ const start=guest.indexOf('  const designerInvite = brief => {'),end=guest.index
 assert.ok(start>0&&end>start,'the invitation is found');
 const store=new Map(),made=[];
 const feedback={after:node=>made.push(node)};
-const context=vm.createContext({feedback,
+const context=vm.createContext({feedback,inviteLink:null,
   feedbackMessage:text=>{context.message=text;},
   sessionStorage:{setItem:(k,v)=>store.set(k,v)},
   document:{getElementById:()=>null,createElement:tag=>({tag})}});
