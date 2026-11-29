@@ -144,6 +144,12 @@ async function journey(page,width,actions){
  assert.equal(view.history.find(v=>v.revision_id===view.head)?.note,'تصميم ACS Designer · task:'+job.id,'the design is saved as a version marked with its job');
  assert.equal(await page.locator('#cwRevision').inputValue(),view.head);
  assert.ok(await page.locator('#cwPlan g[role=button]').count()>0,'the 2D review draws the designer\'s rooms');
+ // Owner 2026-11-29: an added pool was saved but not drawn. The ground floor shows
+ // the site's features (the villa's pool, its deck and three gates).
+ assert.equal(await page.locator('#cwPlan [data-site-feature="pool"]').count(),1,'the pool is drawn on the ground floor');
+ assert.ok((await page.locator('#cwPlan [data-site-feature="pool"] text').textContent()).startsWith('مسبح'),'and named');
+ assert.equal(await page.locator('#cwPlan line[data-site-feature="gate"]').count(),3,'the gates are marked on the boundary');
+ assert.match(await page.locator('#cwExtent').textContent(),/المسبح بالأزرق الفاتح/);
  assertConceptApproval(view,'The imported designer villa');
  // 2. The designer's deliverables, without ACS's own checks or the agent's scripts.
  await page.locator('#cwDesignFiles').waitFor({state:'visible'});
