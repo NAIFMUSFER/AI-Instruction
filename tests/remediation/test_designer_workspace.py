@@ -100,8 +100,29 @@ class Normalise(unittest.TestCase):
         D.normalise_building(building)
         stairs, open_area = building["floors"]["a"]["rooms"]
         self.assertEqual((stairs["core_id"], stairs["doors"], stairs["windows"]),
-                         ("mine", [{"edge": "N", "id": "s_doors_1"}], []), "kept, and the door gains only an id")
+                         ("mine", [{"edge": "N", "id": "s_doors_1", "material": "wood", "height": 2.1}], []),
+                         "kept; the door gains an id and the stated defaults it lacked")
         self.assertNotIn("doors", open_area)
+
+    def test_doors_and_windows_get_the_stated_defaults_the_approved_3d_needs(self):
+        """Audit 2026-11-29: the pilot villa's 76 doors had no material, so its
+        approved version could not be built in 3D (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED)."""
+        from tools.acs_plan_handoff import _require_explicit_approved_room_presentation_geometry as presentation
+        raw = json.loads(VILLA)
+        with self.assertRaises(PlanError):
+            presentation(raw)
+        villa = D.normalise_building(copy.deepcopy(raw))
+        presentation(villa)
+        notes = [a for a in villa["meta"]["assumptions"] if a.startswith("لم يحدّد المصمم")]
+        self.assertEqual(notes, ["لم يحدّد المصمم مادة 76 بابًا أو ارتفاعها، فاعتُبرت خشبية (والزجاجية زجاجًا) بارتفاع 2.1 م افتراضيًا."])
+        self.assertEqual(D.normalise_building(copy.deepcopy(villa)), villa, "said once; stable on a second pass")
+        room = {"id": "r", "doors": [{"edge": "N", "offset": 1, "width": 0.9, "height": 2.4, "material": "steel"},
+                                     {"edge": "S", "offset": 1, "width": 1.8, "kind": "sliding_glass"}],
+                "windows": [{"edge": "E", "offset": 1, "width": 1.2, "height": 1.0}]}
+        D.normalise_building({"floors": {"a": {"rooms": [room]}}})
+        self.assertEqual([(d["material"], d["height"]) for d in room["doors"]], [("steel", 2.4), ("glass", 2.1)],
+                         "a stated material or height is kept; a glass kind is glass")
+        self.assertEqual((room["windows"][0]["sill"], room["windows"][0]["height"]), (0.9, 1.0))
 
     def test_requirements_are_the_plot_and_the_occupied_floors(self):
         rows = D.requirements_for(json.loads(VILLA))
