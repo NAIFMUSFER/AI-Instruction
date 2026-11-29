@@ -69,5 +69,7 @@ function page(){
   const locks=fs.readFileSync('public/app/ui/connected-semantic-locks.mjs','utf8');
   const submit=locks.slice(locks.indexOf('async function submit('),locks.indexOf('function lockedSelectors('));
   assert.ok(/drop\(\);\s*try \{[\s\S]*plan\/commands[\s\S]*\} finally \{\s*drop\(\);/.test(submit),'the locks panel drops the shared read before and after its command');
-  console.log('PASS: a lock sent by the locks panel drops the shared read');
+  assert.ok(source.includes("$('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();"),
+    '«تحديث» reads the newest copy: another device may have changed the project within the 3 s');
+  console.log('PASS: a lock sent by the locks panel, or «تحديث», drops the shared read');
 }
