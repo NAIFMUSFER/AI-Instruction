@@ -160,8 +160,17 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwShowApproved3D').isVisible(),true,'the approved version stays one press away');
  assert.equal(await page.locator('#cwShowApproved3D').textContent(),'عرض النسخة المعتمدة (للتحقق)');
  assert.equal(await fits(page),true,'the designer\'s 3D fits at '+width+'px');
+ if(width===1280){
+  // Audit 2026-11-29: the approved ACS model of a designer villa was refused
+  // (its doors had no material). Import now states the defaults, so it builds.
+  const artifact=page.waitForResponse(response=>isWorkspace(response.request(),'artifact'),{timeout:120000});
+  await page.locator('#cwShowApproved3D').click();
+  assert.equal((await artifact).status(),200,'the approved version of the designer\'s design is built');
+  await page.waitForFunction(()=>!!document.querySelector('#cwViewer')?.acsViewer,null,{timeout:90000});
+  assert.ok(!/تحتاج عناصر النسخة إلى أبعاد/.test(await page.locator('#cwStatus').textContent()),'no missing-geometry refusal');
+ }
  console.log('PASS designer journey at '+width+'px: designer-first start, confirmed run followed through its phases and a reload'
-  +(width===1280?' (another device)':'')+', files listed and the PDF downloaded, version imported, approved, designer 3D first');
+  +(width===1280?' (another device)':'')+', files listed and the PDF downloaded, version imported, approved, designer 3D first'+(width===1280?', then the approved ACS model built':''));
 }
 
 // Refusals keep the brief as written and leave nothing running.

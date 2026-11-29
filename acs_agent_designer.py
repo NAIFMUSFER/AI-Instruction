@@ -594,6 +594,11 @@ CORE_KINDS = {"stairs": "stairs", "stair": "stairs", "elevator": "lift", "lift":
 NESTED_COLLECTIONS = ("racks", "docks", "lanes", "stations", "doors", "windows", "objects", "points", "furniture")
 
 
+# Opening defaults: the plan-upload reader's (acs_plan_sources), disclosed the same way.
+DOOR_MATERIAL, DOOR_HEIGHT = "wood", 2.1
+WINDOW_SILL, WINDOW_HEIGHT = 0.9, 1.4
+
+
 def normalise_building(building):
     """Make an agent's building.json meet the workspace review's explicit forms, for free.
 
@@ -606,8 +611,14 @@ def normalise_building(building):
     (columns, stations' marks) had no id, so its approved version could not be
     built in 3D (DOWNSTREAM_PROVENANCE_NOT_SPECIFIED): a nested element without
     an id gets one from its room, collection and order, unique in that room.
-    Nothing else changes."""
+    Audit 2026-11-29: the pilot villa's 76 doors had no material, so its approved
+    version could not be built in 3D (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED). A door
+    without a material is wood (glass when its kind says so), without a height
+    2.1 m; a window without sill or height takes 0.9 m and 1.4 m, the defaults of
+    plan uploads. Each default used is stated once in meta.assumptions, so the
+    owner approves it knowingly. Nothing else changes."""
     seen = {}
+    defaulted = {"door": 0, "window": 0}
     floors = building.get("floors") if isinstance(building, dict) else None
     for floor in (floors or {}).values():
         for room in (floor or {}).get("rooms") or []:
@@ -616,6 +627,16 @@ def normalise_building(building):
             if room.get("walls") != "none":
                 room.setdefault("doors", [])
                 room.setdefault("windows", [])
+            for door in room.get("doors") if isinstance(room.get("doors"), list) else []:
+                if isinstance(door, dict) and ("material" not in door or "height" not in door):
+                    door.setdefault("material", "glass" if "glass" in str(door.get("kind") or "") else DOOR_MATERIAL)
+                    door.setdefault("height", DOOR_HEIGHT)
+                    defaulted["door"] += 1
+            for window in room.get("windows") if isinstance(room.get("windows"), list) else []:
+                if isinstance(window, dict) and ("sill" not in window or "height" not in window):
+                    window.setdefault("sill", WINDOW_SILL)
+                    window.setdefault("height", WINDOW_HEIGHT)
+                    defaulted["window"] += 1
             for collection in NESTED_COLLECTIONS:
                 items = room.get(collection)
                 if not isinstance(items, list):
@@ -639,6 +660,17 @@ def normalise_building(building):
                 if key not in seen:
                     seen[key] = "core_%s_%d" % (kind, sum(1 for k in seen if k[0] == kind) + 1)
                 room["core_id"] = seen[key]
+    notes = []
+    if defaulted["door"]:
+        notes.append("لم يحدّد المصمم مادة %d بابًا أو ارتفاعها، فاعتُبرت خشبية (والزجاجية زجاجًا) بارتفاع %.1f م افتراضيًا."
+                     % (defaulted["door"], DOOR_HEIGHT))
+    if defaulted["window"]:
+        notes.append("لم يحدّد المصمم جلسة %d نافذة أو ارتفاعها، فاعتُبرت جلستها %.1f م وارتفاعها %.1f م افتراضيًا."
+                     % (defaulted["window"], WINDOW_SILL, WINDOW_HEIGHT))
+    if notes and isinstance(building, dict):
+        meta = building.setdefault("meta", {}) if isinstance(building.get("meta", {}), dict) else None
+        if meta is not None:
+            meta["assumptions"] = [a for a in meta.get("assumptions") or [] if a not in notes] + notes
     return building
 
 
