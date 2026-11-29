@@ -59,6 +59,7 @@ _ERRORS = {
     "DESIGNER_PROVIDER_CREDIT": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
     "DESIGNER_PROVIDER_BUSY": "خدمة الذكاء الاصطناعي مزدحمة الآن. حاول بعد دقائق.",
     "DESIGNER_START_FAILED": "تعذّر بدء التصميم الآن من جهتنا. حاول بعد دقائق.",
+    "DESIGNER_PLAN_INVALID": "تعذّر إرسال مخططك المرفوع إلى المصمم، فلم يبدأ التصميم. أعد اختيار المخطط المحفوظ ثم حاول.",
 }
 
 
@@ -117,18 +118,64 @@ def _refuse(code, status_hint=None):
     return PlanError(code, _ERRORS.get(code, "تعذّر التصميم."))
 
 
+# With a saved plan (start mode «عندي مخطط جاهز أرفعه»), an empty brief means
+# «transcribe my plan»; the drawing is the input, the brief only adds to it.
+PLAN_BRIEF = "صمّم المبنى كما في مخططي المرفوع."
+
+
 def design_command(command):
     from acs_workspace_service import checked_command
-    out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed"})
+    out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
+                                    "source_id", "source_mode", "source_read"})
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد بدء التصميم الكامل أولًا.")
+    plan_options(out)                    # refused here, before any job or paid call
     brief = out.get("brief")
+    if out.get("source_id") is not None and isinstance(brief, str) and not brief.strip():
+        out["brief"] = brief = PLAN_BRIEF
     if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع ضمن الحد المسموح.")
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
     return out
+
+
+def plan_options(command):
+    """The saved plan a design starts from, or None: {mode, scale, north,
+    floors: [{source_id, level}]}, checked as the plan reader checks it
+    (acs_plan_sources.read_options). The plot section is hidden in upload mode,
+    so «the drawing's extent is the plot» needs no width and depth here: the
+    designer reads them from the drawing."""
+    if command.get("source_id") is None:
+        if command.get("source_mode") is not None or command.get("source_read") is not None:
+            raise PlanError("INVALID_PLAN_SOURCE", "اختر المخطط المحفوظ أولًا.")
+        return None
+    import acs_plan_sources as PS
+    mode = command.get("source_mode")
+    if mode not in D.PLAN_POLICY:
+        raise PlanError("INVALID_PLAN_SOURCE", "اختر ما نفعل بالمخطط.")
+    read = command.get("source_read") if command.get("source_read") is not None else {}
+    extent = isinstance(read, dict) and read.get("scale") == {"kind": "extent"}
+    probe = {"source_id": command.get("source_id"), "requirements": None,
+             "source_read": dict(read, scale=None) if extent else read}
+    options = PS.read_options(probe)
+    if len(options["floors"]) > D.PLAN_FLOOR_MAX:
+        raise PlanError("INVALID_PLAN_SOURCE", "اختر حتى %d أدوار للمصمم." % D.PLAN_FLOOR_MAX)
+    return {"mode": mode, "scale": {"kind": "extent"} if extent else options["scale"],
+            "north": options["north"], "floors": options["floors"]}
+
+
+def read_plan(store, project_id, options):
+    """The saved drawings (the originals, not the previews) for start()."""
+    import acs_plan_sources as PS
+    floors = []
+    for floor in options["floors"]:
+        row, raw = PS.read_source(store, project_id, floor["source_id"], "original")
+        media = row.get("media_type")
+        floors.append({"level": floor["level"], "media_type": media, "data": raw,
+                       "page": row.get("page") if media == "application/pdf" else None})
+    return {"mode": options["mode"], "scale": options["scale"], "north": options["north"], "floors": floors}
 
 
 def is_designer(row):
@@ -149,7 +196,7 @@ def sessions_today(client, actor_id, since):
                if (s.get("metadata") or {}).get("actor") == actor_id)
 
 
-def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None):
+def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None):
     """Open the session for one design; returns the job checkpoint.
 
     ``per_account`` (None for listed accounts) is checked again here, under the
@@ -170,7 +217,7 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             out = D.start(brief, "ACS " + project_id[:8], SESSION_BUDGET_CENTS, client,
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
-                          capped=not unlimited(actor_id), exclude_actors=listed)
+                          capped=not unlimited(actor_id), exclude_actors=listed, plan=plan)
     except D.DesignerError as exc:
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
