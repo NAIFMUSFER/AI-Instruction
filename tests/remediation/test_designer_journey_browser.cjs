@@ -29,6 +29,19 @@ async function designer(op,extra={}){
  return response.json();
 }
 async function sessions(){return (await (await fetch(BACKEND+'/test-designer')).json()).sessions;}
+// Audit DB-02: downloads from the provider's sessions, by file id, and the
+// design-files bucket stand-in (its objects, and the reads it served).
+async function providerReads(){return (await (await fetch(BACKEND+'/test-designer')).json()).content_reads;}
+async function designObjects(){return (await fetch(BACKEND+'/test-design-objects')).json();}
+async function storedDesign(folder,timeout=20000){
+ const until=Date.now()+timeout;
+ for(;;){
+  const found=await designObjects();
+  if(found.objects.some(o=>o.key===folder+'manifest.json'))return found;
+  assert.ok(Date.now()<until,'the saved design was not copied to storage: '+JSON.stringify(found.objects.map(o=>o.key)));
+  await delay(200);
+ }
+}
 // Read the actual authorized workspace state, independently of visible button labels.
 async function workspaceState(page){return page.evaluate(async()=>{const session=await window.ACS_AUTH.freshSession();return window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',{action:'state'},session.access_token);});}
 const isWorkspace=(request,action)=>request.url().endsWith('/workspace')&&request.method()==='POST'&&request.postDataJSON()?.action===action;
@@ -143,11 +156,22 @@ async function journey(page,width,actions){
  await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=5);
  assert.deepEqual(await page.locator('#cwDesignFileList button').allTextContents(),
   ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','نموذج المبنى JSON']);
+ // Audit DB-02: the saved design's deliverables are copied to our own Storage,
+ // the manifest last, and from then on are read from there, not the provider.
+ const folder=(await page.evaluate(()=>window.ACS.projectId))+'/'+job.id+'/';
+ const stored=(await storedDesign(folder)).objects.filter(o=>o.key.startsWith(folder));
+ assert.deepEqual(stored.map(o=>o.key.slice(folder.length)),
+  ['file_bld0000001','file_glb0000001','file_pdf0000001','file_rep0000001','manifest.json'],
+  'every deliverable and the manifest, without ACS\'s checks or the agent\'s script');
+ assert.equal(stored.find(o=>o.key.endsWith('/file_glb0000001')).media,'model/gltf-binary');
+ const fromProvider=await providerReads(),fromStorage=(await designObjects()).reads;
  const downloaded=page.waitForEvent('download');
  await page.locator('#cwDesignFileList button').filter({hasText:'المخططات PDF'}).click();
  const file=await downloaded;
  assert.equal(fs.readFileSync(await file.path()).toString('latin1'),'%PDF-1.7 plans','the PDF the designer wrote, byte for byte');
  await statusHas(page,'نُزّل الملف');
+ assert.ok(((await designObjects()).reads[folder+'file_pdf0000001']||0)>(fromStorage[folder+'file_pdf0000001']||0),'the PDF came from storage');
+ assert.equal((await providerReads()).file_pdf0000001,fromProvider.file_pdf0000001,'the provider was not asked for the PDF');
  // 3. Approve, then 3D opens on the designer's own model; the approved one is one press away.
  assert.equal(await page.locator('#cwApprove').isDisabled(),true,'approval waits for its confirmation');
  await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();
@@ -161,6 +185,8 @@ async function journey(page,width,actions){
  await page.waitForFunction(()=>!!document.querySelector('#cwViewer')?.acsDesignerViewer);
  const model=await page.evaluate(()=>document.querySelector('#cwViewer').acsDesignerViewer.inspect());
  assert.deepEqual(model.floors.map(floor=>floor.label),['الأرضي','الأول','الثاني'],'the designer\'s model.glb (storeys L0 to L2), not the ACS model');
+ assert.ok(((await designObjects()).reads[folder+'file_glb0000001']||0)>(fromStorage[folder+'file_glb0000001']||0),'the model came from storage');
+ assert.equal((await providerReads()).file_glb0000001,fromProvider.file_glb0000001,'the provider was not asked for the model');
  assert.ok((await page.locator('#cwStatus').textContent()).includes('هذا مجسّم المصمم كما سلّمه'));
  assert.equal(actions.filter(action=>action==='artifact').length,built,'the designer\'s model is shown first, before any ACS model is built');
  assert.equal(await page.locator('#cwShowApproved3D').isVisible(),true,'the approved version stays one press away');
@@ -176,7 +202,7 @@ async function journey(page,width,actions){
   assert.ok(!/تحتاج عناصر النسخة إلى أبعاد/.test(await page.locator('#cwStatus').textContent()),'no missing-geometry refusal');
  }
  console.log('PASS designer journey at '+width+'px: designer-first start, confirmed run followed through its phases and a reload'
-  +(width===1280?' (another device)':'')+', files listed and the PDF downloaded, version imported, approved, designer 3D first'+(width===1280?', then the approved ACS model built':''));
+  +(width===1280?' (another device)':'')+', files listed, kept in our storage and the PDF downloaded from it, version imported, approved, designer 3D first from storage'+(width===1280?', then the approved ACS model built':''));
 }
 
 // Refusals keep the brief as written and leave nothing running.
@@ -254,6 +280,7 @@ async function deletion(page){
  await Promise.all([page.waitForURL(url=>url.searchParams.get('signin')==='1'),page.locator('#cwDeleteAccount').click()]);
  await page.waitForFunction(()=>document.body.textContent.includes('حُذف حسابك وكل مشاريعه وملفاتها نهائيًا.'),null,{timeout:30000});
  assert.equal(await page.evaluate(()=>localStorage.getItem('acs_supabase_session_v1')),null,'the session is gone from the device');
+ assert.deepEqual((await designObjects()).objects,[],'the designer files of every project went with them (audit DB-02)');
  console.log('PASS project and account deletion at 393px: each waits for its confirmation, the project leaves the list, the account ends at sign-in');
 }
 

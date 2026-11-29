@@ -538,11 +538,13 @@ class WorkspaceMiddleware:
                 row = await asyncio.to_thread(_read_job, store, project_id, _id(command.get("job_id")))
                 if not row:
                     raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
+                # Our own Storage first (audit DB-02), the provider's session otherwise.
                 if action == "designer_files":
-                    result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row)}
+                    result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row, None, store)}
                 else:
                     import base64
-                    name, data = await asyncio.to_thread(DESIGNER.file, project_id, row, command.get("file_id"))
+                    name, data = await asyncio.to_thread(DESIGNER.file, project_id, row, command.get("file_id"),
+                                                         None, store)
                     result = {"ok": True, "name": name, "data_base64": base64.b64encode(data).decode("ascii")}
             elif action == "brief_read_latest":
                 # The newest validated read of this project by this account, for
