@@ -135,17 +135,38 @@ def is_designer(row):
 _START = threading.Lock()
 
 
-def begin(project_id, job_id, brief, client=None):
-    """Open the session for one design; returns the job checkpoint."""
+def sessions_today(client, actor_id, since):
+    """The account's designs in the window, as the provider holds them: each
+    session carries its account in its metadata, which the user cannot edit."""
+    return sum(1 for s in D.pilot_sessions(client, D.PRODUCT_TAG, since)
+               if (s.get("metadata") or {}).get("actor") == actor_id)
+
+
+def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None):
+    """Open the session for one design; returns the job checkpoint.
+
+    ``per_account`` (None for listed accounts) is checked again here, under the
+    start lock, against the provider's own sessions: the pre-check reads the
+    jobs table, which two parallel starts both pass and which a user's own role
+    can write (audit 2026-11-29, BR-02)."""
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")
     try:
         with _START:
+            client = client or D.Client()
+            if per_account is not None and isinstance(actor_id, str) and \
+                    sessions_today(client, actor_id, since) >= per_account:
+                raise _refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")
+            meta = {"project": project_id, "job": job_id}
+            if isinstance(actor_id, str) and actor_id:
+                meta["actor"] = actor_id
             out = D.start(brief, "ACS " + project_id[:8], SESSION_BUDGET_CENTS, client,
-                          tag=D.PRODUCT_TAG, metadata={"project": project_id, "job": job_id},
+                          tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=daily_cap_cents(), since=since)
     except D.DesignerError as exc:
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
+    except PlanError:
+        raise                  # a refusal of ours (the account's daily design) stays as it is
     except Exception as exc:   # a reply that is not JSON, a missing id (audit DP-01)
         try:
             from acs_logging import LOG

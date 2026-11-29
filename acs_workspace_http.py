@@ -418,7 +418,9 @@ class WorkspaceMiddleware:
             if not isinstance(inserted, list) or not inserted:
                 raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
             try:
-                checkpoint = await asyncio.to_thread(DESIGNER.begin, project_id, job_id, command["brief"])
+                checkpoint = await asyncio.to_thread(
+                    DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
+                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_daily())
             except PlanError as exc:
                 failed = {"state": "FAILED", "error_code": str(exc.code)[:80],
                           "finished_at": datetime.now(timezone.utc).isoformat()}

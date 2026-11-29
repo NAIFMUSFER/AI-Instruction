@@ -191,7 +191,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         status, body = await self.design()
         self.assertEqual((status, body["job"]["state"], body["job"]["kind"]), (202, "RUNNING", "design"))
         [session] = self.api.posted("/v1/sessions")
-        self.assertEqual(session["metadata"], {"acs": "designer", "project": PROJECT, "job": JOB})
+        self.assertEqual(session["metadata"], {"acs": "designer", "project": PROJECT, "job": JOB, "actor": ACTOR})
         self.assertEqual(session["budget"]["max_list_cost"]["amount"], "1000")
         self.assertIn("<brief>\nفيلا دورين على أرض ٢٠×٣٠\n</brief>", session["initial_events"][0]["description"])
         row = self.table.rows[JOB]
@@ -437,6 +437,28 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((body["job"]["state"], self.table.rows[JOB]["error_code"]), ("FAILED", "DESIGNER_FAILED"))
         status, body = await self.design(job_id="99999999-9999-4999-8999-999999999999")
         self.assertEqual(body["job"]["state"], "RUNNING")
+
+
+    async def test_the_daily_design_is_counted_at_the_provider_not_only_in_the_jobs_table(self):
+        """Audit BR-02: two starts at once (two projects) both passed the jobs-table
+        count, and that table is writable by the user's own role. The count is
+        taken again under the start lock from the provider's sessions, which carry
+        the account in their metadata."""
+        other = "66666666-6666-4666-8666-666666666666"
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}), \
+                patch.object(DW, "designs_today", lambda *a, **k: 0):   # the table says none
+            status, body = await self.design()
+            self.assertEqual(body["job"]["state"], "RUNNING")
+            [session] = self.api.posted("/v1/sessions")
+            self.assertEqual(session["metadata"]["actor"], ACTOR, "each session carries its account")
+            self.table.rows[JOB]["state"] = "SUCCEEDED"
+            status, body = await self.design(job_id=other)
+        self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
+        self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session")
+        self.assertEqual(self.table.rows[other]["state"], "FAILED")
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
+            status, body = await self.design(job_id="77777777-7777-4777-8777-777777777777")
+        self.assertEqual(body["job"]["state"], "RUNNING", "a listed account is not counted")
 
 
 if __name__ == "__main__":
