@@ -146,6 +146,13 @@ def begin(project_id, job_id, brief, client=None):
     except D.DesignerError as exc:
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
+    except Exception as exc:   # a reply that is not JSON, a missing id (audit DP-01)
+        try:
+            from acs_logging import LOG
+            LOG.exception("designer_start_failed", exc, job_id=job_id)
+        except Exception:
+            pass
+        raise _refuse("DESIGNER_START_FAILED") from None
     return {"kind": KIND, "session_id": out["session_id"]}
 
 
@@ -195,6 +202,61 @@ def _finished(status):
 def _patch(store, project_id, job_id, payload):
     from acs_workspace_http import _job_query
     store._request("PATCH", _job_query(project_id, job_id), payload)
+
+
+# Audit 2026-11-29 (DP-01): a start whose session id was never saved (the
+# checkpoint PATCH failed, or the reply could not be read) stayed RUNNING with no
+# session; polls never advanced it and every new design answered «يوجد تصميم
+# جارٍ» for good, while the session it opened could still spend up to its cap.
+STALE_START_S = 300            # a start with no session id after 5 minutes
+STALE_RUN_S = 3 * 3600         # a run whose session cannot be read after 3 hours
+
+
+def _age_s(row, now=None):
+    value = row.get("created_at")
+    if not isinstance(value, str):
+        return None
+    try:
+        started = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    started = started if started.tzinfo else started.replace(tzinfo=timezone.utc)
+    return ((now or datetime.now(timezone.utc)) - started).total_seconds()
+
+
+def find_session(job_id, client=None):
+    """The session a start opened for ``job_id``, found by its metadata."""
+    client = client or D.Client()
+    for s in D.pilot_sessions(client, D.PRODUCT_TAG):
+        sid = s.get("id")
+        if (s.get("metadata") or {}).get("job") == job_id and isinstance(sid, str) and D.SESSION_ID.match(sid):
+            return sid
+    return None
+
+
+def reconcile(store, project_id, row, client=None, now=None):
+    """A RUNNING designer job that lost its session: attach the session it opened,
+    or close it. Cheap (no call) unless the job is 5 minutes old without a session.
+    Returns the row as it now stands."""
+    if row.get("state") != "RUNNING" or not is_designer(row):
+        return row
+    age = _age_s(row, now)
+    if age is None:
+        return row
+    checkpoint = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
+    if not checkpoint.get("session_id") and age > STALE_START_S:
+        try:
+            found = find_session(row["id"], client)
+        except D.DesignerError:
+            if age <= STALE_RUN_S:
+                return row                     # the provider will answer later
+            found = None
+        if found:                              # the paid run is kept and followed
+            checkpoint = dict(checkpoint, session_id=found)
+            _patch(store, project_id, row["id"], {"checkpoint": checkpoint})
+            return dict(row, checkpoint=checkpoint)
+        return _fail(store, project_id, row, "DESIGNER_START_FAILED")
+    return row
 
 
 def _building(session_id, project_id, client):
@@ -250,6 +312,11 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
         except D.DesignerError as exc:
             if exc.status == 404:
+                return _fail(store, project_id, row, "DESIGNER_FAILED")
+            age = _age_s(row)
+            if age is not None and age > STALE_RUN_S:
+                # Unreadable for 3 hours (a rotated key, a lost account): close it
+                # instead of answering «جارٍ» for good (audit DP-01).
                 return _fail(store, project_id, row, "DESIGNER_FAILED")
             return row                               # transient: the next poll asks again
         verdict = _finished(status)

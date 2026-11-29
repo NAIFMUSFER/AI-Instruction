@@ -17,7 +17,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
@@ -374,6 +374,69 @@ class Http(unittest.IsolatedAsyncioTestCase):
             for t in threads:
                 t.join()
         self.assertEqual(peak[0], 1)
+
+
+    def back(self, job, minutes):
+        when = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        self.table.rows[job]["created_at"] = when.isoformat()
+
+    async def test_a_start_whose_session_id_was_not_saved_is_found_again_and_followed(self):
+        """Audit DP-01: the checkpoint PATCH failed after the session opened; the
+        job stayed RUNNING with no session and the paid run was never followed."""
+        self.table.fail_checkpoint = 3
+        status, body = await self.design()
+        self.assertEqual((status, body["error"]["code"]), (503, "STORE_UNAVAILABLE"))
+        row = self.table.rows[JOB]
+        self.assertEqual((row["state"], row["checkpoint"]["session_id"]), ("RUNNING", None))
+        [sid] = list(self.api.sessions)
+        await self.poll()
+        self.assertIsNone(self.table.rows[JOB]["checkpoint"]["session_id"], "a young start is left to finish")
+        self.back(JOB, 6)
+        status, body = await self.poll()
+        self.assertEqual(self.table.rows[JOB]["checkpoint"]["session_id"], sid, "found by its job, not lost")
+        self.assertEqual(body["job"]["state"], "RUNNING")
+        self.api.finish(sid)
+        status, body = await self.poll()
+        self.assertEqual(body["job"]["state"], "SUCCEEDED", "and the paid design is saved")
+
+    async def test_a_start_the_provider_answered_unreadably_closes_its_job(self):
+        def odd(request):
+            if request.method == "POST" and request.url.path == "/v1/sessions":
+                return httpx.Response(200, content=b"<html>busy</html>")
+            return self.api(request)
+        client = type(D.Client())
+        with patch.object(D, "Client", lambda *a, **k: client(key=KEY, transport=httpx.MockTransport(odd))):
+            status, body = await self.design()
+        self.assertEqual(body["error"]["code"], "DESIGNER_START_FAILED")
+        self.assertEqual(self.table.rows[JOB]["state"], "FAILED", "no job is left RUNNING")
+
+    async def test_a_lost_start_no_longer_blocks_the_project(self):
+        lost = "88888888-8888-4888-8888-888888888888"
+        self.table.rows[lost] = {"id": lost, "project_id": PROJECT, "created_by": ACTOR, "state": "RUNNING",
+                                 "checkpoint": {"kind": "designer", "session_id": None},
+                                 "created_at": (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()}
+        status, body = await self.design()
+        self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "a new design starts")
+        self.assertEqual((self.table.rows[lost]["state"], self.table.rows[lost]["error_code"]),
+                         ("FAILED", "DESIGNER_START_FAILED"))
+
+    async def test_a_run_unreadable_past_three_hours_is_closed_and_frees_the_project(self):
+        status, body = await self.design()
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        def unreadable(request):
+            if request.method == "GET" and request.url.path == "/v1/sessions/" + sid:
+                return httpx.Response(401, json={"error": {"type": "authentication_error"}})
+            return self.api(request)
+        client = type(D.Client())
+        with patch.object(D, "Client", lambda *a, **k: client(key=KEY, transport=httpx.MockTransport(unreadable))):
+            self.back(JOB, 60)
+            status, body = await self.poll()
+            self.assertEqual(body["job"]["state"], "RUNNING", "an hour of errors is still a passing failure")
+            self.back(JOB, 181)
+            status, body = await self.poll()
+        self.assertEqual((body["job"]["state"], self.table.rows[JOB]["error_code"]), ("FAILED", "DESIGNER_FAILED"))
+        status, body = await self.design(job_id="99999999-9999-4999-8999-999999999999")
+        self.assertEqual(body["job"]["state"], "RUNNING")
 
 
 if __name__ == "__main__":
