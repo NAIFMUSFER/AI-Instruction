@@ -315,6 +315,21 @@ def admit(store, project_id, actor_id, row, building):
                                     fresh_defaults=False)
 
 
+def _life_safety_notes(building):
+    """ACS checks every imported design itself (audit ENG-01): a design the agent
+    graded can still lack an exit. Each defect becomes a plain note at the head
+    of the design's assumptions, which the owner reads in the review and report."""
+    try:
+        import acs_life_safety as SAFETY
+        notes = SAFETY.summary_ar(SAFETY.check(building))
+    except Exception:
+        return
+    meta = building.get("meta") if isinstance(building.get("meta"), dict) else None
+    if notes and meta is not None:
+        prior = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
+        meta["assumptions"] = list(dict.fromkeys(notes)) + prior
+
+
 def advance(store, project_id, actor_id, row, client=None, now=None):
     """Bring a RUNNING designer job up to date; returns the row to report."""
     if row.get("state") != "RUNNING" or not is_designer(row):
@@ -363,6 +378,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             if meta is not None:
                 notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
                 meta["assumptions"] = [UNCONFIRMED[why]] + notes
+        _life_safety_notes(building)
         try:
             revision_id = admit(store, project_id, actor_id, row, building)
         except PlanError as exc:

@@ -1,0 +1,116 @@
+"""acs_life_safety: the exit checks the designer's sandbox lacked (audit
+2026-11-29, ENG-01/02). Synthetic buildings in the ACS schema, plus the pilot
+villa fixture; no network."""
+from __future__ import annotations
+
+import copy
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+import acs_life_safety as L  # noqa: E402
+import acs_designer_workspace as DW  # noqa: E402
+
+
+def door(edge, offset=0.5, to="corridor", width=1.0, **kw):
+    return dict({"edge": edge, "offset": offset, "width": width, "to": to}, **kw)
+
+
+def building(kind, storeys, rooms, floor_height=3.2):
+    return {"meta": {"type": kind}, "floor_height": floor_height, "site": {"w": 40, "d": 30},
+            "levels": [{"id": "L%d" % i, "index": i, "template": "typ"} for i in range(storeys)]
+                      + [{"id": "R", "index": storeys, "template": "roof", "kind": "roof"}],
+            "floors": {"typ": {"rooms": rooms}, "roof": {"rooms": []}}}
+
+
+STAIR = {"id": "stair_1", "role": "stairs", "rect": [10, 10, 2.8, 5.6], "doors": [door("E", 4.0)]}
+FLATS = [{"id": "flat_%d" % i, "role": "living", "rect": [0 + 8 * i, 0, 8, 10], "doors": [door("S")]} for i in range(4)]
+
+
+class Exits(unittest.TestCase):
+    def test_a_fourth_residential_storey_needs_a_second_stair(self):
+        """apt4 (pilot): four storeys of flats served by one stair."""
+        found = L.check(building("residential", 4, FLATS + [STAIR]))
+        self.assertEqual([(f["code"], f["level"]) for f in found], [("EXIT_COUNT", "L3")])
+        self.assertIn("مخرجين", found[0]["ar"])
+        self.assertEqual(L.check(building("residential", 3, FLATS + [STAIR])), [], "three storeys may have one stair")
+
+    def test_two_stairs_must_be_a_third_of_the_diagonal_apart(self):
+        """owner5 (pilot): both stairs in one core, 10.8 m apart on a 38.8 m diagonal."""
+        near = dict(STAIR, id="stair_2", rect=[10, 17, 2.8, 5.6], doors=[door("E", 1.0)])
+        far = dict(STAIR, id="stair_2", rect=[28, 17, 2.8, 5.6], doors=[door("W", 1.0)])
+        wide = FLATS + [{"id": "wing", "role": "living", "rect": [0, 20, 34, 10], "doors": [door("N")]}]
+        found = L.check(building("residential", 5, wide + [STAIR, near]))
+        self.assertEqual({f["code"] for f in found}, {"EXIT_SEPARATION"})
+        self.assertIn("ثلث قطر الدور", found[0]["ar"])
+        self.assertEqual(L.check(building("residential", 5, wide + [STAIR, far])), [])
+
+    def test_a_stair_room_must_hold_its_stair(self):
+        small = dict(STAIR, rect=[10, 10, 2.6, 1.6])   # the probe that acs_validate let through
+        found = L.check(building("residential", 2, FLATS + [small]))
+        self.assertEqual([f["code"] for f in found], ["STAIR_FIT", "STAIR_FIT"])
+
+    def test_a_crowded_room_needs_two_exits_not_a_door_to_its_store(self):
+        """office (pilot): a 148 m2 showroom with one glass door out and two doors
+        into its store and WC."""
+        showroom = {"id": "showroom_1", "role": "showroom", "rect": [0, 0, 8.4, 17.6],
+                    "doors": [door("N", to="outside", kind="glass"), door("S", 3.2, to="", pair="store_1/st1_d"),
+                              door("S", 7.4, to="", pair="wc_1/wc1_d")]}
+        store = {"id": "store_1", "role": "storage", "rect": [0, 17.6, 4, 3], "doors": []}
+        wc = {"id": "wc_1", "role": "toilet", "rect": [4, 17.6, 4, 3], "doors": []}
+        stairs = [dict(STAIR, rect=[20, 0, 2.8, 5.6]), dict(STAIR, id="stair_2", rect=[20, 20, 2.8, 5.6])]
+        found = L.check(building("office", 1, [showroom, store, wc] + stairs))
+        self.assertEqual([(f["code"], f["room"]) for f in found], [("ROOM_EXITS", "showroom_1")])
+        showroom["doors"][1] = door("S", 3.2, to="corridor")
+        self.assertEqual(L.check(building("office", 1, [showroom, store, wc] + stairs)), [])
+
+    def test_parking_is_one_and_a_half_stalls_per_flat(self):
+        self.assertEqual((L.apartment_parking(12), L.apartment_parking(20), L.apartment_parking(1)), (18, 30, 2))
+
+    def test_the_pilot_villa_passes(self):
+        villa = json.loads((ROOT / "tests" / "remediation" / "fixtures" / "designer" / "villa_pilot.building").read_bytes())
+        self.assertEqual(L.check(villa), [])
+        self.assertEqual(L.check(None), [])
+
+
+class OnImport(unittest.TestCase):
+    """The server checks the imported design itself and puts each defect at the
+    head of its assumptions, which the owner reads in the review and report."""
+
+    def test_defects_head_the_assumptions_and_a_clean_design_is_unchanged(self):
+        b = building("residential", 4, FLATS + [STAIR])
+        b["meta"]["assumptions"] = ["الأرض ٣٠×٢٥ م"]
+        DW._life_safety_notes(b)
+        self.assertTrue(b["meta"]["assumptions"][0].startswith("تنبيه سلامة: "))
+        self.assertEqual(b["meta"]["assumptions"][-1], "الأرض ٣٠×٢٥ م")
+        clean = building("residential", 3, FLATS + [STAIR])
+        clean["meta"]["assumptions"] = ["x"]
+        before = copy.deepcopy(clean)
+        DW._life_safety_notes(clean)
+        self.assertEqual(clean, before)
+
+    def test_the_designer_gets_the_checks_and_the_rubric_requires_them(self):
+        import acs_agent_designer as D
+        self.assertIn("acs_life_safety.py", D.CHECK_FILES)
+        self.assertIn("acs_plot_rules.py", D.CHECK_FILES)
+        self.assertIn("acs_life_safety.check(building) returns no blocking finding", D.RUBRIC)
+        self.assertIn("1.5 stalls per flat (MOMAH 2024", D.SYSTEM)
+        self.assertIn("never label an assumed value as municipal practice", D.SYSTEM)
+
+
+    def test_every_check_the_designer_gets_is_in_the_image(self):
+        """The image copies its modules one by one: a check missing from it would
+        break every designer start when the checks are uploaded."""
+        import re
+        import acs_agent_designer as D
+        docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        copied = set(re.findall(r"[\w./-]+\.py", " ".join(l for l in docker.splitlines() if l.startswith("COPY"))))
+        self.assertEqual([f for f in D.CHECK_FILES if f not in copied], [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

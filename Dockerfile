@@ -51,6 +51,8 @@ COPY acs_brief_reader.py ./
 # read-only checks the designer agent runs on its own design in its sandbox.
 COPY acs_agent_designer.py acs_designer_workspace.py acs_typology_common.py acs_typology_office.py acs_typology_retail.py ./
 COPY acs_typology_school.py acs_typology_mosque.py acs_typology_hotel.py acs_healthcare_program.py ./
+# Life-safety checks: uploaded to the designer and run on every import (audit ENG-01).
+COPY acs_life_safety.py ./
 # One villa or house: its confirmed program and livability checks (review and layout repair).
 COPY acs_villa_program.py ./
 # A confirmed per-floor program: its manifest, per-floor checks and target sizes, and its fallback.

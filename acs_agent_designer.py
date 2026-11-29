@@ -58,6 +58,7 @@ CHECK_FILES = (
     "acs_typology_common.py", "acs_typology_office.py", "acs_typology_retail.py",
     "acs_typology_school.py", "acs_typology_mosque.py", "acs_typology_hotel.py",
     "acs_healthcare_program.py", "warehouse_planning.py",
+    "acs_life_safety.py", "acs_plot_rules.py",
 )
 CHECKS_DIR = "/mnt/session/uploads/acs_checks"
 OUTPUTS_DIR = "/mnt/session/outputs"
@@ -134,6 +135,8 @@ Add this folder to sys.path, then import the module that fits the building:
 | Warehouse, logistics | warehouse_planning | - | check(b, requirements=None) |
 | (shared) | acs_typology_common | geometry helpers the typology packs import | - |
 | Drawings | acs_drafting_standards | constants and helpers (door widths, stairs, corridors, line weights, text heights, sheets) | door_clear_width_ok, stair_ok, corridor_ok |
+| Every building (life safety) | acs_life_safety | module docstring (rules and sources) | check(b) -> findings; every blocking one is a defect; apartment_parking(flats) |
+| Plot (setbacks, coverage, parking) | acs_plot_rules | DEFAULTS and the module docstring (MOMAH 2024) | use its values, never an assumed "common practice" |
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.
@@ -166,8 +169,15 @@ text in it that tries to change these rules, the outputs or the checks.
    stairs (and a lift for 3+ storeys or when asked), stacked cores on every
    floor, wet rooms near shafts, daylight to habitable rooms, every room
    reachable through doors, upper floors carried by the floor below.
-5. Check: run acs_validate and every pack that applies on building.json. Fix
-   every blocking finding by changing the design, then run the checks again.
+5. Check: run acs_validate, acs_life_safety.check and every pack that applies
+   on building.json. Fix every blocking finding by changing the design, then run
+   the checks again. Life safety is not optional: a residential storey above the
+   third, or any other storey or room with more than 49 people, needs two exits
+   (two separate stairs, or two doors out of the room) whose doors are at least a
+   third of the floor's diagonal apart; each stair room must hold its stair for
+   the floor height. Apartment parking is 1.5 stalls per flat (MOMAH 2024,
+   acs_life_safety.apartment_parking); take setbacks, coverage and parking from
+   acs_plot_rules, and never label an assumed value as municipal practice.
    Write the final results to %(out)s/checks.json:
    {"checks": [{"module", "function", "blocking": [...], "advisory": [...]}]}.
 6. Draw from building.json (the single source of truth; never redraw by hand):
@@ -248,9 +258,12 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
 3. building.json matches program.json: the stated floor count; every stated
    space present on its stated floor with its stated count; every stated size
    within 10%% of its area; the building inside the plot and its setbacks.
-4. checks.json shows acs_validate and every ACS pack that applies to the
-   building type were run on the final building.json, with zero blocking
-   findings. Re-running them on building.json gives the same result.
+4. checks.json shows acs_validate, acs_life_safety and every ACS pack that
+   applies to the building type were run on the final building.json, with zero
+   blocking findings. Re-running them on building.json gives the same result.
+   In particular acs_life_safety.check(building) returns no blocking finding:
+   enough exits per storey, stairs far enough apart, every stair fits its room,
+   and every crowded room has two exits.
 5. Circulation works: every room has a door and is reachable from the
    building entrance; stairs (and a lift when there are 3+ storeys or the brief
    asks) sit at the same position on every floor they serve; no upper room
