@@ -378,6 +378,11 @@ class WorkspaceMiddleware:
                 raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من المهام الجارية.")
             if running:
                 raise PlanError("DESIGNER_IN_PROGRESS", DESIGNER.message("DESIGNER_IN_PROGRESS"))
+            # Free for users while payments are off (owner 2026-11-29): one design a
+            # day per account, so one account cannot spend the day's cap for all.
+            if not DESIGNER.unlimited(actor_id) and \
+                    await asyncio.to_thread(DESIGNER.designs_today, store, actor_id) >= DESIGNER.per_account_daily():
+                raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
             decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen")
             if decision.get("degraded"):
                 raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
