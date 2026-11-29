@@ -428,6 +428,7 @@ function draw() {
   plotRules?.draw(p,state?.plot_rules,(tag,attrs)=>svg(tag,attrs,$('cwPlan')));
   // Label sizes follow the drawing's scale; a room's name and size stay inside it.
   const extent=Math.max(p.site.w,p.site.d)+2*pad,texts=[];
+  const outside=p.level_index===0?drawSiteFeatures(p.site,extent):[];
   for(const item of p.primitives){
     const [x,z,w,d]=item.rect_xz_m;
     const label=roomLabel(item.label);
@@ -459,8 +460,56 @@ function draw() {
     if(opening.level_index!==p.level_index||!Array.isArray(opening.line)||opening.line.length!==4||!opening.line.every(Number.isFinite))continue;
     const [x1,y1,x2,y2]=opening.line;svg('line',{x1,y1,x2,y2,stroke:opening.kind==='doors'?'#b75f12':'#117bc0','stroke-width':.14},$('cwPlan'));
   }
-  $('cwExtent').textContent='الأبواب بالبرتقالي والنوافذ بالأزرق عند وجودها في النسخة. الموقع '+p.site.w+' × '+p.site.d+' م · '+floorLabel(p.level_index);
+  $('cwExtent').textContent='الأبواب بالبرتقالي والنوافذ بالأزرق عند وجودها في النسخة.'
+    +(outside.includes('pool')?' المسبح بالأزرق الفاتح.':'')+(outside.includes('green')?' الحديقة بالأخضر.':'')
+    +' الموقع '+p.site.w+' × '+p.site.d+' م · '+floorLabel(p.level_index);
   $('cwSelection').hidden=true;
+}
+// Owner 2026-11-29: «أضف مسبح» saved a pool in the site (site.garden) and the plan
+// drew only rooms, so the edit looked lost. The ground floor now shows what the
+// site holds outside the building: pools, gardens, decks, paving and gates.
+// Designers write them as site.garden/paths/gates or as site.features.
+const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8']};
+export function siteFeatures(site){
+  const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
+  const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
+  const kindOf=(f,fallback)=>{
+    const tag=[f.kind,f.role,f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
+    if(/gate|بوابة/.test(tag)&&f.edge)return 'gate';
+    if(/deck|terrace|سطح|تراس/.test(tag))return 'deck';     // «سطح المسبح» is the deck, not the pool
+    if(/pool|مسبح/.test(tag))return 'pool';
+    if(/path|paving|walk|ممر|park|موقف/.test(tag))return 'paving';
+    return fallback;};
+  for(const f of Array.isArray(site?.garden)?site.garden:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:kindOf(f,'green'),name:text(f.name),rect:f.rect});
+  for(const f of Array.isArray(site?.paths)?site.paths:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:'paving',name:'',rect:f.rect});
+  for(const f of Array.isArray(site?.features)?site.features:[]){
+    if(!f||typeof f!=='object')continue;
+    const kind=kindOf(f,'green');
+    if(kind==='gate'||(!f.rect&&f.edge))out.push({kind:'gate',name:text(f.name),edge:f.edge,x:f.x,width:f.width});
+    else if(rect(f.rect))out.push({kind,name:text(f.name),rect:f.rect});
+  }
+  for(const g of Array.isArray(site?.gates)?site.gates:[])if(g&&typeof g==='object')out.push({kind:'gate',name:text(g.name),edge:g.edge,x:g.x,width:g.width});
+  return out;
+}
+function drawSiteFeatures(site,extent){
+  const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3};
+  const items=siteFeatures(site).filter(f=>f.kind==='gate'||f.rect[0]>=-.01&&f.rect[1]>=-.01&&f.rect[0]+f.rect[2]<=site.w+.01&&f.rect[1]+f.rect[3]<=site.d+.01);
+  for(const f of items.filter(f=>f.rect).sort((a,b)=>order[a.kind]-order[b.kind])){
+    const [x,z,w,d]=f.rect,[fill,stroke]=SITE_STYLE[f.kind]||SITE_STYLE.green;
+    const g=svg('g',{class:'cw-site-feature','data-site-feature':f.kind},plan);
+    svg('rect',{x,y:z,width:w,height:d,fill,stroke,'stroke-width':.05,'stroke-dasharray':f.kind==='paving'?'none':(f.kind==='pool'?'none':'.25 .15')},g);
+    const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':f.name;
+    const size=Math.min(extent*.022,Math.max(extent*.009,Math.min(w,d)*.28));
+    if(name&&w*d>=1.5&&f.kind!=='paving')svg('text',{x:x+w/2,y:z+d/2,'text-anchor':'middle','font-size':size,fill:f.kind==='pool'?'#14507a':'#35512a',
+      stroke:'#ffffff','stroke-width':size*.12,'paint-order':'stroke'},g,name);
+    if(!kinds.includes(f.kind))kinds.push(f.kind);
+  }
+  for(const f of items.filter(f=>f.kind==='gate')){
+    const half=(Number(f.width)||1)/2,at=Number(f.x);if(!Number.isFinite(at))continue;
+    const line={N:[at-half,0,at+half,0],S:[at-half,site.d,at+half,site.d],W:[0,at-half,0,at+half],E:[site.w,at-half,site.w,at+half]}[f.edge];
+    if(line)svg('line',{x1:line[0],y1:line[1],x2:line[2],y2:line[3],stroke:'#33463c','stroke-width':.3,'stroke-linecap':'round','data-site-feature':'gate'},plan);
+  }
+  return kinds;
 }
 function selectRoom(item) {
   selected=item;$('cwSelection').hidden=false;$('cwSelectedName').textContent=roomLabel(item.label);
