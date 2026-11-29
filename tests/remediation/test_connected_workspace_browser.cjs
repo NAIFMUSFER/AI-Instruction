@@ -256,11 +256,16 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.waitForFunction(()=>Number(document.querySelector('#cwJobElapsed').dataset.seconds)>=1);
    const startedAt=await page.locator('#cwJobProgress').getAttribute('data-started-at');
    blockJobPoll=true;await page.reload();
-   await page.waitForFunction(()=>document.querySelector('#cwJobProgress')?.dataset.phase==='UNKNOWN');
+   // Live 2026-11-29: iPhone Safari cut the status request when the owner left the
+   // page; one failure used to stop the follow-up until he pressed. A failed status
+   // fetch now says it is reconnecting, claims no activity, keeps the manual action,
+   // and the follow-up resumes by itself once the server answers again.
+   await page.waitForFunction(()=>document.querySelector('#cwJobProgress')?.dataset.phase==='RECONNECTING');
    assert.equal(await page.locator('#cwJobProgress').getAttribute('data-started-at'),startedAt,'elapsed time keeps the original submission time after reload');
    assert.equal(await page.locator('#cwJobActivity').isVisible(),false,'a failed status fetch must stop claiming current activity');
-   assert.ok((await page.locator('#cwJobPhase').textContent()).includes('تعذّر التحقق'));
-   blockJobPoll=false;await page.locator('#cwRecoverJob').click();
+   assert.ok((await page.locator('#cwJobPhase').textContent()).includes('جارٍ إعادة الاتصال'));
+   assert.equal(await page.locator('#cwRecoverJob').isVisible(),true,'the manual follow-up stays available');
+   blockJobPoll=false;
    await page.locator('#cwReviewContent').waitFor({state:'visible',timeout:45000});
    if(width===393){const metricText=await page.locator('#cwMetrics').textContent();assert.ok(metricText.includes('المواضع الهندسية للرفوف عبر المستويات'));assert.ok(metricText.includes('غير متاح / غير قابل للقياس'));assert.ok(metricText.includes('ليس سعة تخزين قابلة للاستخدام'),'unavailable scorecard reasons are shown in Arabic');assert.ok(!/canonical|explicit|not usable|is defined/i.test(metricText),'no English engine reason reaches the owner: '+metricText);}
    await page.waitForFunction(()=>document.querySelector('#cwJobProgress').hidden);

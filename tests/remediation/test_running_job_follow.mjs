@@ -11,6 +11,10 @@ const start=source.indexOf("  try{const saved=JSON.parse(localStorage.getItem(jo
 const end=source.indexOf('  listGenerated();',start);
 assert.ok(start>0&&end>start,'the restore code on opening a project is found');
 const restore=source.slice(start,end);
+// The follow itself is one helper, shared with «تحديث» (live 2026-11-29).
+const fStart=source.indexOf('function followRunning(){'),fEnd=source.indexOf('\n}\n',fStart)+3;
+assert.ok(fStart>0&&fEnd>fStart,'the follow helper is found');
+const follow=source.slice(fStart,fEnd);
 
 function open({stored=null,running}){
   const begun=[];let polled=0;
@@ -18,9 +22,9 @@ function open({stored=null,running}){
     localStorage:{getItem:()=>stored?JSON.stringify(stored):null},jobKey:()=>'job',
     state:{running_job:running},pendingJob:null,Date,Number,JSON,
     beginJob(id,saved){begun.push({id,saved:JSON.parse(JSON.stringify(saved))});context.pendingJob=id;},
-    $:()=>({hidden:true}),setBusy(){},safeError(){},poll:async()=>{polled++;},
+    $:()=>({hidden:true}),setBusy(){},safeError(){},autoPoll:async()=>{polled++;},
   });
-  vm.runInContext(restore,context);
+  vm.runInContext(follow+restore,context);
   return {begun,polled};
 }
 const JOB='3cd9ccbe-2bd5-4d8c-9749-042099a2eeb1';
