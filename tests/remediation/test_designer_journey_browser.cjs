@@ -1,0 +1,299 @@
+'use strict';
+// The paid AI-designer journey in the shipped UI (audit TC-01): the designer-first
+// step 1, the start and its confirmation, the run followed through its phases and
+// across a reload, the designer's files listed and one downloaded, the design
+// imported as a version, approved, and its 3D opened on the designer's own model.
+// The workspace routes, store and review are real. The Managed Agents API is the
+// offline stand-in of connected_workspace_browser_server.py --designer: no request
+// reaches a provider, no key is read and nothing is paid. Its sessions move only
+// when this test says so (POST /test-designer). The refusals (a run stopped at its
+// budget, one design a day per account, the day's cap, the provider's credit) are
+// checked once, at phone width.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {spawn}=require('node:child_process');
+const PW=require('../../tools/pw_chromium.js');
+const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
+const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
+// Sign-in works only on the official site's origin (any other is a preview copy).
+const ORIGIN=/OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PUB,'app','boot','api-base.js'),'utf8'))[1];
+const MIME={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
+const PORT=8895,BACKEND='http://127.0.0.1:'+PORT;
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
+const SAVED_AS_IS=' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.';
+
+// The stand-in's sessions, and the moves this test makes them take.
+async function designer(op,extra={}){
+ const response=await fetch(BACKEND+'/test-designer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op,...extra})});
+ assert.ok(response.ok,'designer stand-in refused '+op+': '+response.status);
+ return response.json();
+}
+async function sessions(){return (await (await fetch(BACKEND+'/test-designer')).json()).sessions;}
+// Read the actual authorized workspace state, independently of visible button labels.
+async function workspaceState(page){return page.evaluate(async()=>{const session=await window.ACS_AUTH.freshSession();return window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',{action:'state'},session.access_token);});}
+const isWorkspace=(request,action)=>request.url().endsWith('/workspace')&&request.method()==='POST'&&request.postDataJSON()?.action===action;
+const phaseIs=(page,phase)=>page.waitForFunction(p=>document.querySelector('#cwJobProgress')?.dataset.phase===p,phase,{timeout:30000});
+const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
+const fits=page=>page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth<=innerWidth);
+
+async function signIn(page){
+ await page.goto(ORIGIN+'/?signin=1');
+ await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();
+ await statusHas(page,'مشروعك جاهز');
+}
+async function newProject(page,name){
+ await page.locator('#cwNewProject').click();
+ await page.locator('#cwProjectName').fill(name);
+ await Promise.all([page.waitForEvent('framenavigated',frame=>frame===page.mainFrame()),page.locator('#cwNewProjectForm button[type=submit]').click()]);
+ await statusHas(page,'مشروعك جاهز');
+ assert.equal(await page.locator('#cwProject option:checked').textContent(),name);
+}
+// The start confirmed in its dialog; resolves to the server's answer.
+async function confirmDesign(page){
+ const answer=page.waitForResponse(response=>isWorkspace(response.request(),'design'));
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ await page.locator('#cwConfirmGenerate').click();
+ return answer;
+}
+function assertConceptApproval(view,stage){
+ const blockers=(view.review_findings||[]).slice(0,16).map(issue=>({code:issue.code,requirement_id:issue.requirement_id}));
+ assert.equal(view.authority?.can_approve_concept,true,stage+' must satisfy the actual canonical review: '+JSON.stringify(blockers));
+}
+
+async function journey(page,width,actions){
+ await newProject(page,'تصميم كامل '+width);
+ // 1. Step 1 is the brief and one action; the quick generator waits behind «متقدم».
+ await page.locator('#cwDesigner').waitFor({state:'visible'});
+ assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-designer-first')),true,'designer-first layout for a designer account');
+ assert.equal(await page.locator('#cwDesigner').evaluate(n=>n.previousElementSibling?.id),'cwBrief','the designer card sits right under the brief');
+ assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع بالكامل');
+ assert.equal(await page.locator('#cwQuickToggle').isVisible(),true);
+ assert.equal(await page.locator('#cwReadBrief').isVisible(),false,'the quick generator\'s reading is folded');
+ assert.equal(await fits(page),true,'designer-first step 1 fits at '+width+'px');
+ await page.locator('#cwBrief').fill(BRIEF);
+ // The confirmation says what the run does, how long it takes and that it is free;
+ // cancelling it opens no session.
+ const before=(await sessions()).length;
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'بدء التصميم الكامل؟');
+ const dialogText=await page.locator('#cwPaidConfirmText').textContent();
+ for(const part of ['١٥ إلى ٣٠ دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
+ await page.locator('#cwCancelGenerate').click();
+ await statusHas(page,'لم يبدأ التصميم، ووصفك محفوظ كما هو.');
+ assert.equal((await sessions()).length,before,'cancelling the confirmation opens no session');
+ assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
+ await page.evaluate(()=>{
+  window.__phases=[];const node=document.querySelector('#cwJobProgress');
+  new MutationObserver(()=>{const phase=node.dataset.phase;if(phase&&window.__phases.at(-1)!==phase)window.__phases.push(phase);}).observe(node,{attributes:true,attributeFilter:['data-phase']});
+ });
+ const started=await confirmDesign(page);
+ assert.equal(started.status(),202);
+ assert.equal(started.request().postDataJSON().brief,BRIEF,'the brief is sent as written');
+ const {job}=await started.json();
+ assert.deepEqual([job.kind,job.state,job.phase],['design','RUNNING','UNDERSTANDING']);
+ const opened=(await sessions()).filter(s=>s.job===job.id);
+ assert.equal(opened.length,1,'one session for the job');assert.equal(opened[0].status,'running');
+ // The phases advance as the session does.
+ await phaseIs(page,'LAYOUT');
+ assert.equal(await page.locator('#cwJobPhase').textContent(),'المصمم يفهم وصفك ويصمم ويرسم ويفحص');
+ assert.equal(await page.locator('#cwRecoverJob').isVisible(),true);
+ assert.equal(await page.locator('#cwDesignFull').isDisabled(),true,'no second design while one runs');
+ await designer('review');
+ await phaseIs(page,'REVIEW');
+ assert.equal(await page.locator('#cwJobPhase').textContent(),'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين');
+ await delay(2500);   // past the next one-second tick of the elapsed clock
+ assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم/,'the designer\'s working minutes stay shown between polls');
+ const phases=(await page.evaluate(()=>window.__phases)).filter(p=>['SUBMITTING','UNDERSTANDING','LAYOUT','REVIEW'].includes(p));
+ assert.deepEqual(phases,['SUBMITTING','UNDERSTANDING','LAYOUT','REVIEW'],'progress phases in order');
+ // 4. A reload during the run keeps following the same job. At 1280 px the page's
+ // saved job is removed first, as on another device: the project's running job is followed.
+ if(width===1280)await page.evaluate(()=>{for(const key of Object.keys(localStorage))if(key.startsWith('acs_plan_job:'))localStorage.removeItem(key);});
+ // The reloaded page opens the project (state) and then asks for the job; a poll
+ // the old page sent before it unloaded does not count.
+ const followed=new Promise(resolve=>{let reopened=false;const listen=request=>{
+  if(isWorkspace(request,'state'))reopened=true;else if(reopened&&isWorkspace(request,'job')){page.off('request',listen);resolve(request);}};page.on('request',listen);});
+ await page.reload();
+ assert.equal((await followed).postDataJSON().job_id,job.id,'the reloaded page follows the same job');
+ await phaseIs(page,'REVIEW');
+ assert.equal(await page.locator('#cwJobPhase').textContent(),'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين','still the designer\'s phase after the reload');
+ assert.equal(await page.locator('#cwRecoverJob').isVisible(),true);
+ await page.waitForFunction(()=>document.querySelector('#cwDesignFull')?.disabled===true);
+ assert.equal((await sessions()).filter(s=>s.status==='running').length,1,'the reload opened no second session');
+ // The run finishes; the next poll imports its building as a version.
+ await designer('finish');
+ await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
+ await page.locator('#cwReviewContent').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
+ const view=await workspaceState(page);
+ assert.equal(view.history.find(v=>v.revision_id===view.head)?.note,'تصميم ACS Designer · task:'+job.id,'the design is saved as a version marked with its job');
+ assert.equal(await page.locator('#cwRevision').inputValue(),view.head);
+ assert.ok(await page.locator('#cwPlan g[role=button]').count()>0,'the 2D review draws the designer\'s rooms');
+ assertConceptApproval(view,'The imported designer villa');
+ // 2. The designer's deliverables, without ACS's own checks or the agent's scripts.
+ await page.locator('#cwDesignFiles').waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=5);
+ assert.deepEqual(await page.locator('#cwDesignFileList button').allTextContents(),
+  ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','نموذج المبنى JSON']);
+ const downloaded=page.waitForEvent('download');
+ await page.locator('#cwDesignFileList button').filter({hasText:'المخططات PDF'}).click();
+ const file=await downloaded;
+ assert.equal(fs.readFileSync(await file.path()).toString('latin1'),'%PDF-1.7 plans','the PDF the designer wrote, byte for byte');
+ await statusHas(page,'نُزّل الملف');
+ // 3. Approve, then 3D opens on the designer's own model; the approved one is one press away.
+ assert.equal(await page.locator('#cwApprove').isDisabled(),true,'approval waits for its confirmation');
+ await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();
+ await page.locator('#cwShow3D').waitFor({state:'visible'});
+ const approved=await workspaceState(page);
+ assert.equal(approved.history.find(v=>v.revision_id===approved.head)?.state,'APPROVED');
+ assert.equal(approved.head,view.head,'approval keeps the imported version');
+ const built=actions.filter(action=>action==='artifact').length;
+ await page.locator('#cwShow3D').click();
+ await page.locator('#cwViewer canvas').waitFor({state:'visible',timeout:45000});
+ await page.waitForFunction(()=>!!document.querySelector('#cwViewer')?.acsDesignerViewer);
+ const model=await page.evaluate(()=>document.querySelector('#cwViewer').acsDesignerViewer.inspect());
+ assert.deepEqual(model.floors.map(floor=>floor.label),['الأرضي','الأول','الثاني'],'the designer\'s model.glb (storeys L0 to L2), not the ACS model');
+ assert.ok((await page.locator('#cwStatus').textContent()).includes('هذا مجسّم المصمم كما سلّمه'));
+ assert.equal(actions.filter(action=>action==='artifact').length,built,'the designer\'s model is shown first, before any ACS model is built');
+ assert.equal(await page.locator('#cwShowApproved3D').isVisible(),true,'the approved version stays one press away');
+ assert.equal(await page.locator('#cwShowApproved3D').textContent(),'عرض النسخة المعتمدة (للتحقق)');
+ assert.equal(await fits(page),true,'the designer\'s 3D fits at '+width+'px');
+ console.log('PASS designer journey at '+width+'px: designer-first start, confirmed run followed through its phases and a reload'
+  +(width===1280?' (another device)':'')+', files listed and the PDF downloaded, version imported, approved, designer 3D first');
+}
+
+// Refusals keep the brief as written and leave nothing running.
+async function refusals(page){
+ await newProject(page,'حدود التصميم');
+ const brief='مستودع تبريد على أرض ٤٠×٦٠ م مع رصيفي تحميل ومكتب إداري.';
+ await page.locator('#cwBrief').fill(brief);
+ const kept=async stage=>{
+  assert.equal(await page.locator('#cwBrief').inputValue(),brief,stage+': the brief keeps its text');
+  assert.equal(await page.locator('#cwJobProgress').isVisible(),false,stage+': nothing is left running');
+  assert.equal(await page.locator('#cwDesignFull').isEnabled(),true,stage+': the owner can try again');
+  assert.equal(await page.locator('#cwStatus').isVisible(),true);assert.equal(await page.locator('#cwStatus').getAttribute('role'),'alert');
+ };
+ // A run that reached its USD 10 budget before writing its building saves nothing.
+ const head=(await workspaceState(page)).head;
+ const started=await confirmDesign(page);
+ assert.equal(started.status(),202);
+ const {job}=await started.json();
+ await designer('budget');
+ const budget='بلغ المصمم حد تكلفة الجلسة قبل أن يكتب ملف المبنى، فلم تُحفظ نسخة جديدة. جرّب وصفًا أقصر أو قسّم المشروع إلى مراحل.';
+ await statusHas(page,budget);
+ assert.equal(await page.locator('#cwStatus').textContent(),budget+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.');
+ await kept('budget');
+ assert.equal((await workspaceState(page)).head,head,'budget: no version is saved');
+ assert.ok((await sessions()).some(s=>s.job===job.id&&s.status==='idle'));
+ // Start refusals: the server answers before any session opens.
+ const refused=async(stage,code,message)=>{
+  const count=(await sessions()).length;
+  const response=await confirmDesign(page);
+  assert.equal((await response.json()).error?.code,code,stage);
+  await statusHas(page,message);
+  assert.equal(await page.locator('#cwStatus').textContent(),message+SAVED_AS_IS,stage);
+  assert.equal((await sessions()).length,count,stage+': no session is opened');
+  await kept(stage);
+ };
+ // Open to every account: one design a day each, and this account had one today.
+ await designer('access',{value:'everyone'});
+ await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. يمكنك تصميم مشروع آخر بعد ٢٤ ساعة من تصميمك السابق.');
+ await designer('access',{value:'listed'});
+ // Another account's spend fills the day's cap for everyone.
+ await designer('spend_day');
+ await refused('daily cap','DESIGNER_DAILY_CAP_REACHED','اكتملت تصاميم اليوم المتاحة في الفترة التجريبية المجانية. حاول غدًا؛ وصفك محفوظ.');
+ await designer('clear_day');
+ // The provider refuses for its credit: the owner is told it is on ACS's side, not about any balance.
+ await designer('refuse_start',{value:'credit'});
+ await refused('provider credit','DESIGNER_PROVIDER_CREDIT','التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.');
+ await designer('refuse_start',{value:null});
+ assert.equal(await fits(page),true,'refusals fit at phone width');
+ console.log('PASS designer refusals at 393px: budget, one design a day per account, the day\'s cap and the provider\'s credit each say so in Arabic and keep the brief');
+}
+
+(async()=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-designer-ui-'));
+ const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(PORT),'--database',path.join(tmp,'plans.sqlite3'),'--designer'],{cwd:ROOT,stdio:['ignore','pipe','pipe']});
+ let backendLog='';const appendBackend=b=>{backendLog=(backendLog+String(b)).slice(-12000);};
+ child.stdout.on('data',appendBackend);child.stderr.on('data',appendBackend);
+ let browser,activePage,activeCase;
+ const networkEvents=[],pageErrors=[];
+ const recordNetwork=event=>{networkEvents.push(event);if(networkEvents.length>36)networkEvents.shift();};
+ try{
+  let ready=false;for(let i=0;i<60;i++){try{if((await fetch(BACKEND+'/health')).ok){ready=true;break;}}catch(e){}await delay(250);}
+  assert.ok(ready,'fixture backend did not start: '+backendLog);
+  // The designer's model needs WebGL: software rendering, as in the designer viewer test.
+  browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
+  for(const {width,refuse} of [{width:393},{width:1280},{width:393,refuse:true}]){
+   const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true}),page=await context.newPage();
+   activePage=page;activeCase={width,refusals:!!refuse};networkEvents.length=0;pageErrors.length=0;
+   const actions=[],errors=[];
+   page.on('pageerror',e=>{errors.push(e.message);pageErrors.push(e.message.slice(0,1000));if(pageErrors.length>12)pageErrors.shift();});
+   // A poll still in flight when the case closes its context gets 'Fetch response
+   // has been disposed': teardown, not product behaviour. Any other routing error
+   // is recorded and fails the case.
+   let closing=false;const routeErrors=[];
+   const handleRoute=async route=>{
+    const request=route.request(),url=new URL(request.url());
+    if(url.hostname==='acs-engine.onrender.com'){
+     const body=request.method()==='POST'&&url.pathname.endsWith('/workspace')?request.postDataJSON():null;
+     if(body)actions.push(body.action);
+     const response=await route.fetch({url:BACKEND+url.pathname+url.search});
+     if(body){
+      const receipt={action:body.action,status:response.status()};
+      try{const reply=await response.json();receipt.error_code=reply.error?.code;receipt.head=reply.head;if(reply.job){receipt.job={};for(const key of ['id','state','phase','kind','revision_id','error_code'])receipt.job[key]=reply.job[key];}}catch(e){receipt.invalid_json=true;}
+      recordNetwork(receipt);
+     }
+     return route.fulfill({response});
+    }
+    if(url.origin!==ORIGIN)return route.abort();
+    const f=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
+    if(!f.startsWith(PUB+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return route.fulfill({status:404,body:''});
+    return route.fulfill({status:200,headers:{'content-type':MIME[path.extname(f)]||'application/octet-stream','content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(f)});
+   };
+   await page.route('**/*',async route=>{
+    try{return await handleRoute(route);}
+    catch(error){
+     if(closing||page.isClosed())return;
+     routeErrors.push(String(error?.message||error).slice(0,500));
+     try{await route.abort('failed');}catch(_){}
+    }
+   });
+   await signIn(page);
+   if(refuse)await refusals(page);else await journey(page,width,actions);
+   assert.deepEqual(errors,[],'no page errors');
+   assert.deepEqual(routeErrors,[],'request routing failed during the case');
+   closing=true;await context.close();
+  }
+ }catch(error){
+  // Preserve the original assertion/timeout. Diagnostics are bounded and hold only
+  // this synthetic fixture's state, never auth data or a provider payload.
+  const evidence={case:activeCase,network:networkEvents,page_errors:pageErrors,
+   backend_process:{exit_code:child.exitCode,signal:child.signalCode},backend_log:backendLog};
+  if(activePage&&!activePage.isClosed()){
+   let timer;
+   try{evidence.ui=await Promise.race([activePage.evaluate(()=>({
+    status:document.querySelector('#cwStatus')?.textContent,
+    busy:document.querySelector('#designWorkspace')?.getAttribute('aria-busy'),
+    active_step:document.querySelector('[data-step][aria-current]')?.dataset.step,
+    designer_hidden:document.querySelector('#cwDesigner')?.hidden,
+    review_hidden:document.querySelector('#cwReviewContent')?.hidden,
+    revision:document.querySelector('#cwRevision')?.value,
+    job_phase:document.querySelector('#cwJobProgress')?.dataset.phase,
+    job_hidden:document.querySelector('#cwJobProgress')?.hidden,
+    heartbeat:document.querySelector('#cwJobHeartbeat')?.textContent,
+    design_files:[...document.querySelectorAll('#cwDesignFileList button')].map(b=>b.textContent)
+   })),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('UI diagnostic timeout')),2000);})]);}
+   catch(e){evidence.ui_error=e.message;}finally{clearTimeout(timer);}
+  }
+  try{const response=await fetch(BACKEND+'/test-diagnostics',{signal:AbortSignal.timeout(2000)});evidence.backend=await response.json();}
+  catch(e){evidence.backend_error=e.message;}
+  const logDir=path.join(ROOT,'logs');fs.mkdirSync(logDir,{recursive:true});
+  fs.writeFileSync(path.join(logDir,'designer-journey-failure.json'),JSON.stringify(evidence,null,2));
+  console.error('DESIGNER JOURNEY FAILURE DIAGNOSTICS '+JSON.stringify(evidence));
+  if(activePage&&!activePage.isClosed())try{await activePage.screenshot({path:path.join(logDir,'designer-journey-failure.png'),fullPage:true,timeout:5000});}catch(e){console.error('Designer journey failure screenshot unavailable: '+e.message);}
+  throw error;
+ }finally{if(browser)await browser.close();child.kill('SIGTERM');fs.rmSync(tmp,{recursive:true,force:true});}
+})().catch(e=>{console.error(e);process.exitCode=1;});

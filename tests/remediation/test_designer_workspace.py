@@ -29,36 +29,11 @@ import acs_workspace_service as S  # noqa: E402
 from acs_plan_review import PlanError  # noqa: E402
 from acs_plan_store import SQLitePlanStore  # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
-from test_agent_designer import FakeAPI, KEY  # noqa: E402
+from designer_fake_api import KEY, VILLA, DesignerAPI  # noqa: E402
 from test_workspace_job_lifecycle import ACTOR, PROJECT, Allow, JobsTable, Workspace, authorize, call  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 
-VILLA = (HERE / "fixtures" / "designer" / "villa_pilot.building").read_bytes()
 JOB = "55555555-5555-4555-8555-555555555555"
-
-
-class DesignerAPI(FakeAPI):
-    """FakeAPI whose session files carry real contents."""
-
-    def __init__(self, **kw):
-        super().__init__(**kw)
-        self.contents = {}
-
-    def __call__(self, request):
-        if request.url.path.startswith("/v1/files/") and request.url.path.endswith("/content"):
-            fid = request.url.path.split("/")[3]
-            if fid in self.contents:
-                self.sent.append(request)
-                return httpx.Response(200, content=self.contents[fid])
-        return super().__call__(request)
-
-    def finish(self, sid, result="satisfied", building=VILLA):
-        self.sessions[sid].update(status="idle", outcome_evaluations=[{"result": result, "iteration": 0}])
-        self.files[sid] = [{"id": "file_bld0000001", "filename": "building.json", "size_bytes": len(building)},
-                           {"id": "file_pdf0000001", "filename": "plans.pdf", "size_bytes": 14},
-                           {"id": "file_chk0000001", "filename": "acs_validate.py", "size_bytes": 10},
-                           {"id": "file_scr0000001", "filename": "design.py", "size_bytes": 10}]
-        self.contents["file_bld0000001"] = building
 
 
 class Normalise(unittest.TestCase):

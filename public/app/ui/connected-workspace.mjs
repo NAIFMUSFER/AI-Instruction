@@ -112,7 +112,9 @@ function progressTick(){
   const clock=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
   $('cwJobElapsed').textContent=(progressState.fromSubmission?'الوقت منذ إرسال الطلب: ':'الوقت في هذه المتابعة: ')+clock;
   $('cwJobElapsed').dataset.seconds=String(seconds);
-  $('cwJobHeartbeat').textContent=progressState.lastSeenAt?'آخر تحديث من الخادم قبل '+Math.max(0,Math.floor((Date.now()-progressState.lastSeenAt)/1000))+' ثانية.':'في انتظار تأكيد الحالة من الخادم.';
+  // The job's own progress (the designer's minutes, the groups placed) is kept with
+  // the clock: written once per poll, it was wiped by the next one-second tick.
+  $('cwJobHeartbeat').textContent=(progressState.lastSeenAt?'آخر تحديث من الخادم قبل '+Math.max(0,Math.floor((Date.now()-progressState.lastSeenAt)/1000))+' ثانية.':'في انتظار تأكيد الحالة من الخادم.')+(progressState.note||'');
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
@@ -651,7 +653,8 @@ async function handleJob(job) {
     const next=toDesigner?' صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.':'';
     status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.'+next,true);setBusy(false);return;
   }
-  progressPhase(job.phase||job.state,true);if(job.progress?.total)$('cwJobHeartbeat').textContent+=job.kind==='design'?' مضت '+job.progress.completed+' دقيقة من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة.':' اكتملت '+job.progress.completed+' من '+job.progress.total+' مجموعات في هذه المرحلة.';status('جارٍ إعداد المخطط. يمكنك مغادرة الصفحة والعودة لمتابعة المهمة نفسها.');
+  if(progressState)progressState.note=!job.progress?.total?'':job.kind==='design'?' مضت '+job.progress.completed+' دقيقة من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة.':' اكتملت '+job.progress.completed+' من '+job.progress.total+' مجموعات في هذه المرحلة.';
+  progressPhase(job.phase||job.state,true);status('جارٍ إعداد المخطط. يمكنك مغادرة الصفحة والعودة لمتابعة المهمة نفسها.');
   schedulePoll(4000);
 }
 const CHOICE_ADOPTED='اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته.';
