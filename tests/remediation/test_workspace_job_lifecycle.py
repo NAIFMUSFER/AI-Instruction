@@ -35,6 +35,13 @@ class JobsTable:
         job_id = path.rsplit("id=eq.", 1)[-1]
         with self.lock:
             if method == "GET":
+                if "created_by=eq." in path:   # an account's designs in the last 24 h
+                    actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
+                    since = datetime.fromisoformat(path.split("created_at=gte.", 1)[1].split("&", 1)[0].replace("Z", "+00:00"))
+                    return [{"id": r["id"]} for r in self.rows.values() if r.get("created_by") == actor
+                            and (r.get("checkpoint") or {}).get("kind") == "designer"
+                            and (r.get("checkpoint") or {}).get("session_id")
+                            and datetime.fromisoformat(r["created_at"]) >= since]
                 if "&state=eq.RUNNING" in path and "&id=eq." not in path:   # the project's running job
                     project = path.split("project_id=eq.", 1)[1].split("&", 1)[0]
                     return [copy.deepcopy(r) for r in self.rows.values()

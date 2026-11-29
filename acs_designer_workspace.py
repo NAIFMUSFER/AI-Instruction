@@ -41,7 +41,8 @@ POLL_EVERY_S = 15.0
 
 _ERRORS = {
     "DESIGNER_NOT_ENABLED": "التصميم الكامل بالذكاء متاح حاليًا لحسابات التجربة فقط.",
-    "DESIGNER_DAILY_CAP_REACHED": "بلغ التصميم الكامل سقف اليوم. حاول بعد ساعات.",
+    "DESIGNER_DAILY_CAP_REACHED": "اكتملت تصاميم اليوم المتاحة في الفترة التجريبية المجانية. حاول غدًا؛ وصفك محفوظ.",
+    "DESIGNER_ACCOUNT_DAILY_LIMIT": "لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. يمكنك تصميم مشروع آخر بعد ٢٤ ساعة من تصميمك السابق.",
     "DESIGNER_IN_PROGRESS": "يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.",
     "DESIGNER_FAILED": "لم يكتمل التصميم. لم تُحفظ نسخة جديدة؛ يمكنك المحاولة مرة أخرى.",
     "DESIGNER_BUDGET_REACHED": "بلغ المصمم حد تكلفة الجلسة قبل أن يكتب ملف المبنى، فلم تُحفظ نسخة جديدة. "
@@ -59,9 +60,43 @@ def message(code):
     return _ERRORS.get(code)
 
 
+def _listed():
+    return {v.strip() for v in os.environ.get("ACS_DESIGNER_USER_IDS", "").split(",") if v.strip()}
+
+
 def enabled(actor_id):
-    allowed = {v.strip() for v in os.environ.get("ACS_DESIGNER_USER_IDS", "").split(",") if v.strip()}
-    return isinstance(actor_id, str) and actor_id in allowed
+    """Signed-in accounts that may start a design. «*» opens it to every account
+    (owner 2026-11-29: free for users until payments are switched on)."""
+    listed = _listed()
+    return isinstance(actor_id, str) and bool(actor_id) and (actor_id in listed or "*" in listed)
+
+
+def unlimited(actor_id):
+    """Accounts named in the list (the owner, QA) are not held to the per-account
+    limit; the daily cap still holds for everyone."""
+    return isinstance(actor_id, str) and actor_id in _listed()
+
+
+PER_ACCOUNT_DAILY = 1
+
+
+def per_account_daily():
+    try:
+        return max(0, int(os.environ.get("ACS_DESIGNER_PER_ACCOUNT_DAILY", PER_ACCOUNT_DAILY)))
+    except ValueError:
+        return PER_ACCOUNT_DAILY
+
+
+def designs_today(store, actor_id, now=None):
+    """Designs this account opened in the last 24 h (a start the provider refused
+    opened no session and is not counted). Read through the owner's own RLS."""
+    since = ((now or datetime.now(timezone.utc)) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
+                          + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
+                          + "&created_at=gte." + since + "&select=id&limit=50")
+    if not isinstance(rows, list):
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التصميم. حاول لاحقًا.")
+    return len(rows)
 
 
 def daily_cap_cents():
@@ -94,13 +129,20 @@ def is_designer(row):
     return isinstance(checkpoint, dict) and checkpoint.get("kind") == KIND
 
 
+# One start at a time in this process (one uvicorn process, render.yaml): two
+# starts at the same moment could both pass the daily cap before either session
+# exists.
+_START = threading.Lock()
+
+
 def begin(project_id, job_id, brief, client=None):
     """Open the session for one design; returns the job checkpoint."""
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")
     try:
-        out = D.start(brief, "ACS " + project_id[:8], SESSION_BUDGET_CENTS, client,
-                      tag=D.PRODUCT_TAG, metadata={"project": project_id, "job": job_id},
-                      cap_cents=daily_cap_cents(), since=since)
+        with _START:
+            out = D.start(brief, "ACS " + project_id[:8], SESSION_BUDGET_CENTS, client,
+                          tag=D.PRODUCT_TAG, metadata={"project": project_id, "job": job_id},
+                          cap_cents=daily_cap_cents(), since=since)
     except D.DesignerError as exc:
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None

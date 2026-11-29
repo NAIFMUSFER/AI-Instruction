@@ -224,6 +224,26 @@ class Results(unittest.TestCase):
                 self.assertEqual(log.call_args.kwargs, {"error_code": code, "status": status, "method": "GET"})
 
 
+class ConceptOnly(unittest.TestCase):
+    """Audit 2026-11-29: the designer's drawings downloaded with no «not for
+    construction» notice (1 of 7 DXFs carried one). With the designer open to
+    every account, each sheet, DXF block and report carries the stamp, the rubric
+    checks it, and the page says it before and after the design."""
+
+    def test_the_prompt_and_rubric_require_the_stamp(self):
+        self.assertIn("مكتب هندسي مرخّص", D.STAMP_AR)
+        for text in (D.STAMP_AR, D.STAMP_EN):
+            self.assertIn(text, D.SYSTEM)
+        self.assertIn(D.STAMP_AR, D.RUBRIC)
+        self.assertIn("opens with «" + D.STAMP_AR + "»", D.RUBRIC)
+
+    def test_the_page_says_concept_only_on_the_card_the_confirmation_and_the_files(self):
+        page = (ROOT / "public" / "app" / "ui" / "connected-workspace.mjs").read_text(encoding="utf-8")
+        self.assertIn('<p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>', page)
+        self.assertIn("النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة", page)
+        self.assertIn("هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>", page)
+
+
 class Resume(unittest.TestCase):
     """Live 2026-11-28: the account's credit ran out and five pilot sessions
     stopped mid-work. A new outcome on the same session keeps its files."""

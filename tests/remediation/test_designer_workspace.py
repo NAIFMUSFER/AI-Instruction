@@ -8,6 +8,8 @@ the revision store is SQLite. The fixture is the villa the pilot designed on
 import asyncio
 import copy
 import json
+import time
+import threading
 from pathlib import Path
 import sys
 import tempfile
@@ -15,6 +17,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+from datetime import datetime, timezone
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
@@ -321,6 +324,56 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await self.design()
         self.assertEqual(body["error"]["code"], "DESIGNER_START_FAILED")
         self.assertNotIn("لم يكتمل", body["error"]["message"])
+
+
+    async def test_open_to_every_account_free_with_one_design_a_day_each(self):
+        """Owner 2026-11-29: the designer is open to users, free, until payments are
+        switched on. «*» opens it; each account gets one design a day so no single
+        account spends the day's cap; the accounts named in the list are exempt."""
+        other = "66666666-6666-4666-8666-666666666666"
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}):
+            with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
+                status, body = await call(self.middleware, {"action": "state"})
+            self.assertEqual(body["designer_enabled"], True, "any signed-in account sees the designer")
+            status, body = await self.design()
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
+            self.table.rows[JOB]["state"] = "SUCCEEDED"
+            status, body = await self.design(job_id=other)
+            self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
+            self.assertIn("تصميم كامل واحد يوميًا", body["error"]["message"])
+            self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session is opened")
+            self.assertNotIn(other, self.table.rows, "nothing is written for a refused start")
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
+            status, body = await self.design(job_id=other)
+        self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "a listed account (owner, QA) is not held to it")
+
+    async def test_a_start_the_provider_refused_does_not_use_the_days_design(self):
+        self.table.rows["77777777-7777-4777-8777-777777777777"] = {
+            "id": "77777777-7777-4777-8777-777777777777", "project_id": PROJECT, "created_by": ACTOR,
+            "state": "FAILED", "error_code": "DESIGNER_PROVIDER_CREDIT", "checkpoint": {"kind": "designer", "session_id": None},
+            "created_at": datetime.now(timezone.utc).isoformat()}
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}):
+            status, body = await self.design()
+        self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
+
+    def test_two_starts_at_the_same_moment_open_sessions_one_at_a_time(self):
+        """Two starts could both pass the daily cap before either session existed."""
+        active, peak, guard = [0], [0], threading.Lock()
+        def start(*a, **k):
+            with guard:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            time.sleep(0.05)
+            with guard:
+                active[0] -= 1
+            return {"session_id": "sesn_x000000001"}
+        with patch.object(D, "start", start):
+            threads = [threading.Thread(target=DW.begin, args=(PROJECT, "job-%d" % n, "فيلا")) for n in range(3)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(peak[0], 1)
 
 
 if __name__ == "__main__":
