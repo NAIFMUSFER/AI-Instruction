@@ -213,6 +213,32 @@ async function refusals(page){
  console.log('PASS designer refusals at 393px: budget, one design a day per account, the day\'s cap and the provider\'s credit each say so in Arabic and keep the brief');
 }
 
+// Audit DB-01: the owner deletes a project, then the account, from «⋯». Each
+// button stays disabled until its confirmation; the last case, as it ends the account.
+async function deletion(page){
+ const name=await page.locator('#cwProject option:checked').textContent();
+ const before=await page.locator('#cwProject option').count();
+ await page.locator('#cwSettingsToggle').click();
+ await page.locator('#cwSettings').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwDeleteProjectName').textContent(),'«'+name+'»');
+ assert.equal(await page.locator('#cwDeleteProject').isDisabled(),true,'project deletion waits for its checkbox');
+ assert.equal(await page.locator('#cwDeleteAccount').isDisabled(),true,'account deletion waits for its word');
+ assert.equal(await fits(page),true,'the settings card fits');
+ await page.locator('#cwDeleteProjectConfirm').check();
+ await Promise.all([page.waitForEvent('framenavigated',frame=>frame===page.mainFrame()),page.locator('#cwDeleteProject').click()]);
+ await statusHas(page,'حُذف المشروع السابق نهائيًا');
+ const left=await page.locator('#cwProject option').allTextContents();
+ assert.equal(left.length,before-1);assert.ok(!left.includes(name),'the deleted project is gone from the list');
+ await page.locator('#cwSettingsToggle').click();
+ await page.locator('#cwDeleteAccountWord').fill('احذف');
+ assert.equal(await page.locator('#cwDeleteAccount').isDisabled(),true,'only the exact word arms it');
+ await page.locator('#cwDeleteAccountWord').fill('حذف');
+ await Promise.all([page.waitForURL(url=>url.searchParams.get('signin')==='1'),page.locator('#cwDeleteAccount').click()]);
+ await page.waitForFunction(()=>document.body.textContent.includes('حُذف حسابك وكل مشاريعه وملفاتها نهائيًا.'),null,{timeout:30000});
+ assert.equal(await page.evaluate(()=>localStorage.getItem('acs_supabase_session_v1')),null,'the session is gone from the device');
+ console.log('PASS project and account deletion at 393px: each waits for its confirmation, the project leaves the list, the account ends at sign-in');
+}
+
 (async()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-designer-ui-'));
  const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(PORT),'--database',path.join(tmp,'plans.sqlite3'),'--designer'],{cwd:ROOT,stdio:['ignore','pipe','pipe']});
@@ -262,7 +288,7 @@ async function refusals(page){
     }
    });
    await signIn(page);
-   if(refuse)await refusals(page);else await journey(page,width,actions);
+   if(refuse){await refusals(page);await deletion(page);}else await journey(page,width,actions);
    assert.deepEqual(errors,[],'no page errors');
    assert.deepEqual(routeErrors,[],'request routing failed during the case');
    closing=true;await context.close();

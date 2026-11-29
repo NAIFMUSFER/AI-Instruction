@@ -306,6 +306,23 @@ def application(database,designer=False):
             rows=[p for p in projects if selected is None or selected=='eq.'+p['id']]
             return 200,rows[:1] if query.get('limit')==['1'] else rows
         if path=='/auth/v1/logout':return 200,{}
+        # Project and account deletion (audit DB-01): the RPCs and the Storage call
+        # in the order acs_auth_gateway sends them; the real authorisation is
+        # tested on PostgreSQL in test_project_delete_postgres.py.
+        if path=='/rest/v1/rpc/acs_project_delete_prepare':
+            pid=kwargs['payload']['p_project']
+            if not any(p['id']==pid for p in projects):return 400,{'code':'P0001','message':'ACS_PROJECT_ACCESS_DENIED'}
+            with sqlite3.connect(database) as con:
+                return 200,[k for (k,) in con.execute('select key from ci_source_objects where key like ?',(pid+'/%',))]
+        if path=='/storage/v1/object/acs-plan-sources' and method=='DELETE':
+            with sqlite3.connect(database) as con:
+                for key in kwargs['payload']['prefixes']:con.execute('delete from ci_source_objects where key=?',(key,))
+            return 200,[]
+        if path=='/rest/v1/rpc/acs_delete_project':
+            pid=kwargs['payload']['p_project'];projects[:]=[p for p in projects if p['id']!=pid]
+            return 200,{'deleted':pid,'revisions':0}
+        if path=='/rest/v1/rpc/acs_delete_my_account':
+            projects.clear();return 200,{'deleted':ACTOR}
         raise AssertionError(path)
 
     AUTH.authorize_asgi=authorize
