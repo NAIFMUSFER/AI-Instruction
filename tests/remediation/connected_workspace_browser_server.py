@@ -2,14 +2,23 @@
 
 This module is not packaged/deployed and binds loopback only. No live account,
 provider key or production design is used.
+
+With --designer the CI identity also has the ACS Designer, answered by an
+offline Managed Agents stand-in (designer_fake_api through httpx.MockTransport):
+no request leaves the process, no key is read and nothing is paid. The browser
+test drives that stand-in's sessions through the loopback /test-designer route.
 """
 import argparse
 import copy
+from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
+import struct
 import sys
+import threading
 import time
 import urllib.parse
 import uuid
@@ -96,7 +105,144 @@ class FixtureRunner:
         raise AssertionError(target)
 
 
-def application(database):
+def designer_model_glb():
+    """A small glTF binary like the designer's model.glb: one box per storey,
+    named L0, L1 and L2 the way the pilot's models name their storeys."""
+    w,h,d=16.0,3.0,12.0
+    corners=[(x,y,z) for x in (-w/2,w/2) for y in (0.0,h) for z in (-d/2,d/2)]
+    positions=b''.join(struct.pack('<3f',*corner) for corner in corners)
+    faces=((0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3))
+    indices=b''.join(struct.pack('<6H',a,b,c,a,c,e) for a,b,c,e in faces)
+    data=positions+indices
+    document={'asset':{'version':'2.0','generator':'ACS CI fake designer'},'scene':0,'scenes':[{'nodes':[0,1,2]}],
+              'nodes':[{'name':'L%d'%n,'mesh':0,'translation':[0,n*3.2,0]} for n in range(3)],
+              'meshes':[{'primitives':[{'attributes':{'POSITION':0},'indices':1,'material':0}]}],
+              'materials':[{'doubleSided':True,'pbrMetallicRoughness':{'baseColorFactor':[.87,.84,.78,1],'metallicFactor':0,'roughnessFactor':.9}}],
+              'buffers':[{'byteLength':len(data)}],
+              'bufferViews':[{'buffer':0,'byteOffset':0,'byteLength':len(positions),'target':34962},
+                             {'buffer':0,'byteOffset':len(positions),'byteLength':len(indices),'target':34963}],
+              'accessors':[{'bufferView':0,'componentType':5126,'count':8,'type':'VEC3','min':[-w/2,0,-d/2],'max':[w/2,h,d/2]},
+                           {'bufferView':1,'componentType':5123,'count':36,'type':'SCALAR'}]}
+    text=json.dumps(document).encode('utf-8');text+=b' '*(-len(text)%4);data+=b'\0'*(-len(data)%4)
+    body=struct.pack('<I4s',len(text),b'JSON')+text+struct.pack('<I4s',len(data),b'BIN\0')+data
+    return struct.pack('<4sII',b'glTF',2,12+len(body))+body
+
+
+DESIGNER_ACCESS={'listed':ACTOR,'everyone':'*'}
+OTHER_ACCOUNT='33333333-3333-4333-8333-333333333333'
+
+
+def designer_stand_in():
+    """The Managed Agents API as the browser journey drives it. A session runs
+    until the test moves it: to the grader's review, to a finished design with
+    the files a run delivers, or to its budget with no building written. A
+    start can be refused for the AI credit, and another account's spend can
+    fill the day's cap."""
+    from designer_fake_api import DesignerAPI
+    import httpx
+
+    class BrowserDesigner(DesignerAPI):
+        def __init__(self):
+            super().__init__()
+            self.lock=threading.Lock()
+            self.refuse_start=None
+
+        def __call__(self,request):
+            # Polls and file reads arrive on worker threads.
+            with self.lock:
+                if self.refuse_start=='credit' and request.method=='POST' and request.url.path=='/v1/sessions':
+                    self.sent.append(request)
+                    return httpx.Response(400,json={'type':'error','error':{'type':'invalid_request_error',
+                        'message':'Your credit balance is too low to access the Anthropic API.'}})
+                return super().__call__(request)
+
+        def running(self):
+            return [sid for sid,s in self.sessions.items()
+                    if s.get('status')=='running' and (s.get('metadata') or {}).get('acs')=='designer']
+
+        def control(self,command):
+            op=command.get('op')
+            with self.lock:
+                if op=='review':
+                    for sid in self.running():
+                        self.sessions[sid].update(outcome_evaluations=[{'result':'needs_revision','iteration':0}],
+                                                  usage={'active_seconds':900})
+                elif op=='finish':
+                    for sid in self.running():
+                        self.finish(sid)
+                        model=designer_model_glb();report='# تقرير التصميم\n'.encode('utf-8')
+                        self.files[sid]+=[{'id':'file_glb0000001','filename':'model.glb','size_bytes':len(model)},
+                                          {'id':'file_rep0000001','filename':'report.md','size_bytes':len(report)}]
+                        self.contents.update(file_glb0000001=model,file_rep0000001=report)
+                elif op=='budget':
+                    for sid in self.running():
+                        self.finish(sid,result='needs_revision')
+                        self.files[sid]=[f for f in self.files[sid] if f['filename']!='building.json']
+                        self.sessions[sid]['usage']={'list_cost':{'amount':'1000','currency':'USD'},'active_seconds':2640}
+                elif op=='spend_day':
+                    # Another account's design today: USD 35 of the USD 40 daily cap.
+                    self.sessions['sesn_others00000001']={'id':'sesn_others00000001','status':'idle',
+                        'metadata':{'acs':'designer','actor':OTHER_ACCOUNT},
+                        'usage':{'list_cost':{'amount':'3500','currency':'USD'}},
+                        'budget':{'type':'limit','max_list_cost':{'amount':'1000','currency':'USD'}},
+                        'created_at':datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')}
+                elif op=='clear_day':
+                    self.sessions.pop('sesn_others00000001',None)
+                elif op=='refuse_start':
+                    self.refuse_start=command.get('value')
+                elif op=='access':
+                    os.environ['ACS_DESIGNER_USER_IDS']=DESIGNER_ACCESS[command['value']]
+                else:
+                    raise AssertionError(op)
+            return self.summary()
+
+        def summary(self):
+            with self.lock:
+                return {'access':'listed' if os.environ.get('ACS_DESIGNER_USER_IDS')==ACTOR else 'everyone',
+                        'refuse_start':self.refuse_start,
+                        'sessions':[{'id':sid,'status':s.get('status'),'actor':(s.get('metadata') or {}).get('actor'),
+                                     'job':(s.get('metadata') or {}).get('job'),
+                                     'outcomes':[o.get('result') for o in s.get('outcome_evaluations') or []],
+                                     'files':sorted(f['filename'] for f in self.files.get(sid,[]))}
+                                    for sid,s in self.sessions.items()]}
+
+    return BrowserDesigner()
+
+
+def install_designer():
+    """Turn the designer on for the CI identity, answered by the stand-in."""
+    import httpx
+    import acs_agent_designer as D
+    import acs_designer_workspace as DW
+    from designer_fake_api import KEY
+    api=designer_stand_in()
+    real=D.Client
+    D.Client=lambda *a,**k:real(key=KEY,transport=httpx.MockTransport(api))
+    D._UPLOADED.clear()
+    DW.POLL_EVERY_S=0          # every poll of the page asks the session; the test sets its pace
+    os.environ['ACS_DESIGNER_USER_IDS']=ACTOR
+    for name in ('ACS_DESIGNER_DAILY_CAP_CENTS','ACS_DESIGNER_PER_ACCOUNT_DAILY'):
+        os.environ.pop(name,None)
+    return api
+
+
+def listed(document,query):
+    """The PostgREST filters the workspace sends on its job listings."""
+    for key,values in query.items():
+        value=values[0]
+        if key in ('project_id','error_code','state','created_by'):
+            if document.get(key)!=value.removeprefix('eq.'):return False
+        elif key.startswith('checkpoint->>'):
+            found=(document.get('checkpoint') or {}).get(key[len('checkpoint->>'):])
+            if value=='not.is.null':
+                if found is None:return False
+            elif found!=value.removeprefix('eq.'):return False
+        elif key=='created_at' and value.startswith('gte.'):
+            if str(document.get('created_at') or '')<value[len('gte.'):]:return False
+    return True
+
+
+def application(database,designer=False):
     db=SQLitePlanStore(database)
     try:db.create_project(PROJECT,owner_id=ACTOR)
     except Exception:pass
@@ -123,13 +269,15 @@ def application(database):
                         for d in found:con.execute('delete from ci_sources where id=?',(d['id'],))
                     return found
                 if method=='POST':
+                    # The designer's daily count and its stale-start check read
+                    # created_at, which the database sets on insert.
+                    if designer:payload=dict(payload,created_at=datetime.now(timezone.utc).isoformat())
                     cur=con.execute('insert or ignore into ci_jobs values(?,?)',(payload['id'],json.dumps(payload)))
                     return [copy.deepcopy(payload)] if cur.rowcount else []
                 query=urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
-                if 'id' not in query:  # generated-version listing: newest first, filtered
+                if 'id' not in query:  # job listings: newest first, filtered
                     documents=[json.loads(row[0]) for row in con.execute('select document from ci_jobs order by rowid desc')]
-                    return [d for d in documents if all(d.get(k)==v[0].removeprefix('eq.') for k,v in query.items()
-                                                       if k in ('project_id','error_code','state'))][:5]
+                    return [d for d in documents if listed(d,query)][:5]
                 job_id=query['id'][0].removeprefix('eq.')
                 row=con.execute('select document from ci_jobs where id=?',(job_id,)).fetchone()
                 if not row:return []
@@ -158,6 +306,23 @@ def application(database):
             rows=[p for p in projects if selected is None or selected=='eq.'+p['id']]
             return 200,rows[:1] if query.get('limit')==['1'] else rows
         if path=='/auth/v1/logout':return 200,{}
+        # Project and account deletion (audit DB-01): the RPCs and the Storage call
+        # in the order acs_auth_gateway sends them; the real authorisation is
+        # tested on PostgreSQL in test_project_delete_postgres.py.
+        if path=='/rest/v1/rpc/acs_project_delete_prepare':
+            pid=kwargs['payload']['p_project']
+            if not any(p['id']==pid for p in projects):return 400,{'code':'P0001','message':'ACS_PROJECT_ACCESS_DENIED'}
+            with sqlite3.connect(database) as con:
+                return 200,[k for (k,) in con.execute('select key from ci_source_objects where key like ?',(pid+'/%',))]
+        if path=='/storage/v1/object/acs-plan-sources' and method=='DELETE':
+            with sqlite3.connect(database) as con:
+                for key in kwargs['payload']['prefixes']:con.execute('delete from ci_source_objects where key=?',(key,))
+            return 200,[]
+        if path=='/rest/v1/rpc/acs_delete_project':
+            pid=kwargs['payload']['p_project'];projects[:]=[p for p in projects if p['id']!=pid]
+            return 200,{'deleted':pid,'revisions':0}
+        if path=='/rest/v1/rpc/acs_delete_my_account':
+            projects.clear();return 200,{'deleted':ACTOR}
         raise AssertionError(path)
 
     AUTH.authorize_asgi=authorize
@@ -174,7 +339,13 @@ def application(database):
     SESSION.authenticated_supabase_plan_store=lambda scope:Store(db)
     G._request=gateway
     JOBS.default_runner=lambda:FixtureRunner(counts)
+    stand_in=install_designer() if designer else None
     app=FastAPI()
+    if stand_in is not None:
+        @app.get('/test-designer')
+        def designer_sessions():return stand_in.summary()
+        @app.post('/test-designer')
+        def designer_control(command:dict):return stand_in.control(command)
     @app.get('/test-stats')
     def stats():return counts
     @app.get('/test-source-objects')
@@ -194,7 +365,8 @@ def application(database):
                 'select document from ci_jobs order by rowid desc limit 12')]
         return {'counts':dict(counts),'active_jobs':sorted(H.ACTIVE_JOBS),
                 'pending_tasks':len(H.PAID_TASKS),
-                'jobs':[{key:doc.get(key) for key in keys} for doc in documents]}
+                'jobs':[{key:doc.get(key) for key in keys} for doc in documents],
+                **({'designer':stand_in.summary()} if stand_in is not None else {})}
     @app.get('/health')
     def health():return {'ok':True,'api_key_configured':True}
     app.add_middleware(P.PlanCommandMiddleware)
@@ -204,5 +376,7 @@ def application(database):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--port',type=int,required=True);p.add_argument('--database',required=True);args=p.parse_args()
-    uvicorn.run(application(args.database),host='127.0.0.1',port=args.port,log_level='warning')
+    p=argparse.ArgumentParser();p.add_argument('--port',type=int,required=True);p.add_argument('--database',required=True)
+    p.add_argument('--designer',action='store_true',help='turn the ACS Designer on for the CI identity, offline')
+    args=p.parse_args()
+    uvicorn.run(application(args.database,designer=args.designer),host='127.0.0.1',port=args.port,log_level='warning')

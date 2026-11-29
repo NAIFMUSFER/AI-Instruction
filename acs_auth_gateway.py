@@ -532,6 +532,57 @@ def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
     return 200, {"ok": True, "project": row, "created": True, "user": {"id": uid, "email": user.get("email")}}
 
 
+# ── Deleting a project or the account (audit 2026-11-29, DB-01) ─────────────
+# The database does the authorisation (owner only, never while a job runs) in
+# public.acs_project_delete_prepare / acs_delete_project / acs_delete_my_account.
+# Stored plan files are removed through the Storage API between the two project
+# calls: it deletes the bytes too, and SQL may not delete storage objects.
+_DELETE_REFUSALS = {
+    "ACS_PROJECT_BUSY": (409, "يوجد تصميم أو توليد جارٍ في هذا المشروع. انتظر حتى ينتهي ثم احذفه؛ لم يُحذف شيء."),
+    "ACS_PROJECT_ACCESS_DENIED": (403, "يحذف المشروعَ مالكُه فقط؛ لم يُحذف شيء."),
+    "ACS_PROJECT_FILES_REMAIN": (503, "تعذّر حذف ملفات المشروع المرفوعة الآن، فلم يُحذف المشروع. حاول بعد قليل."),
+    "ACS_ACCOUNT_HAS_PROJECTS": (409, "بقي مشروع لم يُحذف، فلم يُحذف الحساب. حاول مرة أخرى."),
+}
+DEFAULT_PROJECT_NAME = "مشروعي"
+ACCOUNT_DELETE_CONFIRM = "delete-my-account"
+
+
+def _delete_refusal(status: int, payload: Any) -> tuple[int, dict]:
+    message = payload.get("message") if isinstance(payload, dict) else None
+    if message in _DELETE_REFUSALS:
+        code_status, text = _DELETE_REFUSALS[message]
+        return code_status, {"ok": False, "error": {"code": message.replace("ACS_", "", 1), "message": text}}
+    if status == 401:
+        return _safe_project_error(401)
+    return (503 if status >= 500 or status in (404, 429) else status), {"ok": False, "error": {
+        "code": "PROJECT_DELETE_FAILED", "message": "تعذّر الحذف الآن؛ لم يُحذف المشروع. حاول بعد قليل."}}
+
+
+def _delete_project_rows(token: str, project_id: str) -> tuple[int, dict] | None:
+    """Delete one project the caller owns; None when done, else the refusal."""
+    status, names = _request("POST", "/rest/v1/rpc/acs_project_delete_prepare", payload={"p_project": project_id}, token=token)
+    if status >= 400:
+        return _delete_refusal(status, names)
+    if not isinstance(names, list) or any(not isinstance(n, str) or not n.startswith(project_id + "/") for n in names):
+        return _safe_auth_error(502, {})
+    for start in range(0, len(names), 500):
+        s_status, _ = _request("DELETE", "/storage/v1/object/acs-plan-sources",
+                               payload={"prefixes": names[start:start + 500]}, token=token)
+        if s_status >= 400:
+            return _delete_refusal(503, {"message": "ACS_PROJECT_FILES_REMAIN"})
+    status, done = _request("POST", "/rest/v1/rpc/acs_delete_project", payload={"p_project": project_id}, token=token)
+    if status >= 400:
+        return _delete_refusal(status, done)
+    return None
+
+
+def _owned_project_ids(token: str, uid: str) -> list[str] | None:
+    status, rows = _request("GET", "/rest/v1/acs_projects?select=id&owner_id=eq." + uid + "&limit=200", token=token)
+    if status >= 400 or not isinstance(rows, list) or any(not isinstance(r, dict) or not isinstance(r.get("id"), str) for r in rows):
+        return None
+    return [r["id"] for r in rows]
+
+
 def _projects(token: str, body: dict) -> tuple[int, dict]:
     if not token:
         return 401, {"ok": False, "error": {"code": "AUTH_REQUIRED", "message": "يلزم تسجيل الدخول."}}
@@ -549,6 +600,32 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
             raise ValueError("project name required")
         status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
                                 payload={"owner_id": user["id"], "name": name.strip()}, prefer="return=representation")
+    elif action == "delete":
+        project_id = body.get("project_id")
+        if not isinstance(project_id, str) or str(uuid.UUID(project_id)) != project_id:
+            raise ValueError("invalid project id")
+        refused = _delete_project_rows(token, project_id)
+        if refused:
+            return refused
+        status, rows = _request("GET", "/rest/v1/acs_projects?select=id,name,created_at&order=created_at.desc&limit=200", token=token)
+        if status < 400 and rows == []:
+            # Signing in opens a project: the last one deleted is replaced by an empty one.
+            status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
+                                    payload={"owner_id": user["id"], "name": DEFAULT_PROJECT_NAME}, prefer="return=representation")
+    elif action == "delete_account":
+        if body.get("confirm") != ACCOUNT_DELETE_CONFIRM:
+            raise ValueError("account deletion needs its confirmation")
+        owned = _owned_project_ids(token, user["id"])
+        if owned is None:
+            return _delete_refusal(503, {})
+        for project_id in owned:
+            refused = _delete_project_rows(token, project_id)
+            if refused:
+                return refused
+        status, done = _request("POST", "/rest/v1/rpc/acs_delete_my_account", payload={}, token=token)
+        if status >= 400:
+            return _delete_refusal(status, done)
+        return 200, {"ok": True, "account_deleted": True, "projects_deleted": len(owned)}
     else:
         raise ValueError("unsupported project action")
     if status >= 400:

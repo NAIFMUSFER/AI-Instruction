@@ -25,6 +25,7 @@ async function openGuestWorkspace() {
       <button id="guestStart" type="button" aria-haspopup="dialog">مشروع جديد</button>
       <button id="guestPlan" type="button" aria-haspopup="dialog">المخطط</button>
       <button id="guestViewToggle" type="button">كشف الدور</button>
+      <a id="guestSigninTop" class="guest-signin-top" href="/?signin=1">دخول</a>
       <details id="guestOptions">
         <summary id="guestTools" aria-label="المزيد"><span aria-hidden="true">•••</span></summary>
         <div class="guest-menu">
@@ -78,6 +79,8 @@ async function openGuestWorkspace() {
       </form>
     </dialog>`;
   document.body.append(banner);
+  showIntro();
+  fitBar(banner);
   // Mesh selection opens the canonical inspector on top of the guest scene.
   // Its close API preserves selection so the visitor can return to the model.
   const inspectorToolbar = document.querySelector('#acsWorkspace .ws-top');
@@ -126,6 +129,7 @@ async function openGuestWorkspace() {
     viewToggle.hidden = typeof A.guestView !== 'function' || !A.exportModel?.();
     const returnToExterior = ['cutaway','interior','detail'].includes(state?.mode);
     viewToggle.textContent = returnToExterior ? 'الواجهة' : 'كشف الدور';
+    fitBar(banner);
   }
   viewToggle.addEventListener('click', () => {
     const mode = A.guestViewState?.()?.mode;
@@ -595,6 +599,66 @@ async function openGuestWorkspace() {
     clearTimeout(timer);A.guestRecoveryPending=false;banner.dataset.recovery='complete';
     for(const event of ['input','change'])document.removeEventListener(event,userIntent,true);
   }
+}
+// «دخول» sits in the bar only while every action label still fits beside it.
+// Fonts differ between phones (and test machines), so the fit is measured, not
+// guessed from the width; sign-in stays in «•••» and in the first-visit card.
+function fitBar(banner) {
+  try { fitBarNow(banner); } catch {}
+}
+function fitBarNow(banner) {
+  const signin = banner?.querySelector?.('#guestSigninTop');
+  if (!signin) return;
+  const cut = () => [...banner.querySelectorAll('.guest-controls > button')]
+    .some(b => b.offsetParent && b.scrollWidth > b.clientWidth + 1);
+  signin.hidden = false;
+  if (cut()) signin.hidden = true;
+  if (!banner.dataset.fitBound) {
+    banner.dataset.fitBound = '1';
+    let frame = 0;
+    window.addEventListener('resize', () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => fitBar(banner)); });
+    document.fonts?.ready?.then(() => fitBar(banner)).catch(() => {});
+  }
+}
+// Audit 2026-11-29 (UXF-01): a first visit opened straight into the sample
+// building, with no word on what ACS does and no visible way to sign up. A
+// short card says it once, over the sample; it is not shown again on this device.
+const INTRO_KEY = 'acs_intro_seen_v1';
+function showIntro() {
+  // The card is extra: whatever fails in it, the workspace still opens.
+  try { introCard(); } catch {}
+}
+function introCard() {
+  // A first visit lands on «/»; our own links (?guest=1, examples, projects) do
+  // not need it. «intro=1» shows it on any of them, for a preview.
+  const query = new URLSearchParams(location.search);
+  if (query.get('intro') !== '1' && [...query.keys()].length) return;
+  try { if (localStorage.getItem(INTRO_KEY)) return; } catch {}
+  const card = document.createElement('section');
+  card.id = 'guestIntro';
+  card.className = 'guest-intro';
+  card.setAttribute('aria-labelledby', 'guestIntroTitle');
+  card.innerHTML = `
+    <button id="guestIntroClose" class="guest-intro-close" type="button" aria-label="إغلاق">✕</button>
+    <h1 id="guestIntroTitle">صِف مبناك بكلماتك، ونصمّمه لك</h1>
+    <p>مصمّم ACS الذكي يرسم مخطط كل دور، ومجسّمًا ثلاثي الأبعاد تتجوّل فيه، وصورًا وملفات للتنزيل، من وصف عربي بسيط.</p>
+    <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · تصميم مبدئي للدراسة، يعتمده مكتب هندسي مرخّص قبل التنفيذ.</p>
+    <div class="guest-intro-actions">
+      <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1">ابدأ مجانًا</a>
+      <button id="guestIntroSample" type="button">تجوّل في المثال</button>
+    </div>`;
+  const close = () => {
+    card.remove(); document.removeEventListener('pointerdown', outside, true);
+    try { localStorage.setItem(INTRO_KEY, '1'); } catch {}
+  };
+  // Touching the model or any control means the visitor has begun: the card goes.
+  const outside = e => { if (!card.contains(e.target)) close(); };
+  document.addEventListener('pointerdown', outside, true);
+  card.querySelector('#guestIntroClose').addEventListener('click', close);
+  card.querySelector('#guestIntroSample').addEventListener('click', close);
+  card.querySelector('#guestIntroStart').addEventListener('click', () => { try { localStorage.setItem(INTRO_KEY, '1'); } catch {} });
+  card.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  document.body.append(card);
 }
 function A_AUTH_SCOPE() { return window.ACS_AUTH.storageScope(); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openGuestWorkspace);

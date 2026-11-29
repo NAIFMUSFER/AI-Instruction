@@ -1,0 +1,125 @@
+"""Deleting a project or the account through /v1/auth/projects (audit 2026-11-29,
+DB-01). The database authorises (tests/remediation/test_project_delete_postgres.py);
+these check the order the server keeps: free the files, delete them through
+Storage, then delete the project, and stop at the first refusal. No network."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+import acs_auth_gateway as G  # noqa: E402
+
+UID = "11111111-1111-4111-8111-111111111111"
+P = "55555555-5555-4555-8555-555555555555"
+Q = "77777777-7777-4777-8777-777777777777"
+
+
+class Upstream:
+    """Answers the gateway's calls in order of meaning, and records them."""
+
+    def __init__(self, busy=(), storage_status=200, names=None, remaining=None):
+        self.calls, self.busy, self.storage_status = [], set(busy), storage_status
+        self.names = names
+        self.remaining = [{"id": Q, "name": "Q", "created_at": "2026-11-29T00:00:00Z"}] if remaining is None else remaining
+
+    def __call__(self, method, path, payload=None, token=None, prefer=None):
+        self.calls.append((method, path, payload))
+        assert token == "session"
+        if path == "/auth/v1/user":
+            return 200, {"id": UID, "email": "owner@example.test"}
+        if path == "/rest/v1/rpc/acs_project_delete_prepare":
+            project = payload["p_project"]
+            if project in self.busy:
+                return 400, {"code": "P0001", "message": "ACS_PROJECT_BUSY"}
+            return 200, self.names if self.names is not None else [project + "/s1/original", project + "/s1/preview"]
+        if path == "/storage/v1/object/acs-plan-sources":
+            return self.storage_status, [] if self.storage_status < 400 else {"error": "x"}
+        if path == "/rest/v1/rpc/acs_delete_project":
+            return 200, {"deleted": payload["p_project"], "revisions": 2}
+        if method == "GET" and path.startswith("/rest/v1/acs_projects?select=id&owner_id=eq." + UID):
+            return 200, [{"id": P}, {"id": Q}]
+        if method == "GET" and path.startswith("/rest/v1/acs_projects?"):
+            return 200, self.remaining
+        if method == "POST" and path == "/rest/v1/acs_projects":
+            return 201, [{"id": "new", "name": payload["name"], "created_at": "now"}]
+        if path == "/rest/v1/rpc/acs_delete_my_account":
+            return 200, {"deleted": UID}
+        raise AssertionError("unexpected call %s %s" % (method, path))
+
+    def paths(self):
+        return [path for _, path, _ in self.calls]
+
+
+def call(upstream, body):
+    with patch.object(G, "_request", side_effect=upstream):
+        return G._projects("session", body)
+
+
+class DeleteProject(unittest.TestCase):
+    def test_files_go_through_storage_before_the_project(self):
+        up = Upstream()
+        status, body = call(up, {"action": "delete", "project_id": P})
+        self.assertEqual((status, [p["id"] for p in body["projects"]]), (200, [Q]))
+        self.assertEqual(up.paths()[1:4], ["/rest/v1/rpc/acs_project_delete_prepare", "/storage/v1/object/acs-plan-sources",
+                                           "/rest/v1/rpc/acs_delete_project"])
+        self.assertEqual(up.calls[2], ("DELETE", "/storage/v1/object/acs-plan-sources",
+                                       {"prefixes": [P + "/s1/original", P + "/s1/preview"]}))
+
+    def test_the_last_project_is_replaced_by_an_empty_one(self):
+        up = Upstream(remaining=[])
+        status, body = call(up, {"action": "delete", "project_id": P})
+        self.assertEqual((status, body["projects"][0]["name"]), (200, "مشروعي"))
+        self.assertEqual(up.calls[-1][2], {"owner_id": UID, "name": "مشروعي"}, "owned by the verified user")
+
+    def test_a_refusal_stops_before_anything_is_deleted(self):
+        up = Upstream(busy={P})
+        status, body = call(up, {"action": "delete", "project_id": P})
+        self.assertEqual((status, body["error"]["code"]), (409, "PROJECT_BUSY"))
+        self.assertIn("لم يُحذف شيء", body["error"]["message"])
+        self.assertNotIn("/storage/v1/object/acs-plan-sources", up.paths())
+
+    def test_a_storage_failure_keeps_the_project(self):
+        up = Upstream(storage_status=500)
+        status, body = call(up, {"action": "delete", "project_id": P})
+        self.assertEqual((status, body["error"]["code"]), (503, "PROJECT_FILES_REMAIN"))
+        self.assertNotIn("/rest/v1/rpc/acs_delete_project", up.paths())
+
+    def test_files_of_another_project_are_never_sent_to_storage(self):
+        up = Upstream(names=[Q + "/s1/original"])
+        self.assertEqual(call(up, {"action": "delete", "project_id": P})[0], 502)
+        self.assertNotIn("/storage/v1/object/acs-plan-sources", up.paths())
+
+    def test_a_malformed_project_id_is_refused(self):
+        for bad in ("not-a-uuid", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", None, P + "/x"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                call(Upstream(), {"action": "delete", "project_id": bad})
+
+
+class DeleteAccount(unittest.TestCase):
+    def test_each_owned_project_goes_first_then_the_account(self):
+        up = Upstream()
+        status, body = call(up, {"action": "delete_account", "confirm": "delete-my-account"})
+        self.assertEqual((status, body), (200, {"ok": True, "account_deleted": True, "projects_deleted": 2}))
+        deleted = [payload["p_project"] for _, path, payload in up.calls if path == "/rest/v1/rpc/acs_delete_project"]
+        self.assertEqual(deleted, [P, Q])
+        self.assertEqual(up.paths()[-1], "/rest/v1/rpc/acs_delete_my_account")
+
+    def test_the_account_stays_when_a_project_cannot_go(self):
+        up = Upstream(busy={Q})
+        status, body = call(up, {"action": "delete_account", "confirm": "delete-my-account"})
+        self.assertEqual((status, body["error"]["code"]), (409, "PROJECT_BUSY"))
+        self.assertNotIn("/rest/v1/rpc/acs_delete_my_account", up.paths())
+
+    def test_it_needs_its_confirmation(self):
+        for body in ({"action": "delete_account"}, {"action": "delete_account", "confirm": "yes"}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                call(Upstream(), body)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
