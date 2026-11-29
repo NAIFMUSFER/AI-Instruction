@@ -3,11 +3,17 @@
 
 Applies every migration in supabase/migrations to an isolated, socket-less
 cluster (the harness of test_plan_rpc_membership_postgres), builds two projects
-with revisions, an approval, a handoff, jobs, plan sources and stored objects,
-then deletes them the way the server does:
+with revisions, an approval, a handoff, jobs, plan sources and stored objects
+(plan files, and the designer's deliverables kept in acs-design-files, audit
+DB-02), then deletes them the way the server does:
 
+- the design-files bucket is private and takes a detailed model; its Storage
+  policies, read from pg_policy and evaluated as each user (postgres --single
+  does not apply row security), let members read, owners and editors write and
+  delete under the fixed names, and nobody replace an object;
 - only the owner may delete a project, never while a job runs, and never while
-  a stored plan file is left (the server removes files through Storage);
+  a stored plan file or designer file is left (the server removes files
+  through Storage, each from its own bucket);
 - the project goes with every row in it;
 - an account goes once its owner deleted their projects; its rows in someone
   else's project stay there without its id;
@@ -30,10 +36,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import test_plan_rpc_membership_postgres as M  # noqa: E402
 
-OWNER, EDITOR, STRANGER = M.OWNER, M.EDITOR, M.STRANGER
-P = M.PROJECT                                   # OWNER's project; EDITOR edits it
+OWNER, EDITOR, VIEWER, STRANGER = M.OWNER, M.EDITOR, M.VIEWER, M.STRANGER
+P = M.PROJECT                                   # OWNER's project; EDITOR edits it, VIEWER views it
 Q = "77777777-7777-4777-8777-777777777777"      # EDITOR's project; OWNER edits it
 R = "88888888-8888-4888-8888-888888888888"      # OWNER's empty second project
+JOB = "99999999-9999-4999-8999-999999999999"    # a saved design of P
+JOB_Q = "99999999-9999-4999-8999-000000000002"  # a saved design of Q
+DESIGN = "acs-design-files"
 q = M.quote
 
 
@@ -63,6 +72,28 @@ def source(project, sid, actor, marker):
 def stored(project, sid):
     return ("insert into storage.objects(id,name,bucket_id) values (gen_random_uuid(),%s,'acs-plan-sources'),"
             "(gen_random_uuid(),%s,'acs-plan-sources');" % (q(project + "/" + sid + "/preview"), q(project + "/" + sid + "/original")))
+
+
+def designed(project, jid):
+    """A saved design's deliverables as acs_designer_workspace.mirror stores them."""
+    return ("insert into storage.objects(id,name,bucket_id) values (gen_random_uuid(),%s,%s),(gen_random_uuid(),%s,%s);"
+            % (q(project + "/" + jid + "/file_model00000001"), q(DESIGN), q(project + "/" + jid + "/manifest.json"), q(DESIGN)))
+
+
+def policy(cmd, actor, name, allowed, label, bucket=DESIGN):
+    """Every permissive storage.objects policy for ``cmd`` (pg_policy letters: r
+    select, a insert, w update, d delete; * all), evaluated as ``actor`` on one
+    object: postgres --single does not apply row security."""
+    M.count += 1
+    return ("select set_config('request.jwt.claim.sub',%s,false);\n"
+            "do $t$ declare quals text; n int; begin "
+            "select string_agg('(' || pg_get_expr(case when polcmd = 'a' then polwithcheck else polqual end, polrelid) || ')',"
+            " ' or ') into quals from pg_policy "
+            "where polrelid = 'storage.objects'::regclass and polpermissive and polcmd in (%s, '*'); "
+            "execute format('select count(*) from (values (%%L::text, %%L::text)) as objects(bucket_id, name) where %%s', "
+            "%s, %s, coalesce(quals, 'false')) into n; "
+            "if n <> %d then raise exception 'DB-02 REGRESSION: %s'; end if; raise notice 'PASS %s'; end $t$;\n"
+            % (q(actor), q(cmd), q(bucket), q(name), 1 if allowed else 0, label, label))
 
 
 def job(jid, project, actor, state, rid):
@@ -114,11 +145,11 @@ def main():
             if not execute(path.read_text(encoding="utf-8"), path.name):
                 return 1
 
-        fx = "insert into auth.users values %s;" % ",".join("(%s)" % q(x) for x in (OWNER, EDITOR, STRANGER))
+        fx = "insert into auth.users values %s;" % ",".join("(%s)" % q(x) for x in (OWNER, EDITOR, VIEWER, STRANGER))
         fx += "insert into public.acs_projects(id,owner_id,name) values (%s,%s,'P'),(%s,%s,'Q'),(%s,%s,'R');" % (
             q(P), q(OWNER), q(Q), q(EDITOR), q(R), q(OWNER))
-        fx += "insert into public.acs_project_members(project_id,user_id,role) values (%s,%s,'editor'),(%s,%s,'editor');" % (
-            q(P), q(EDITOR), q(Q), q(OWNER))
+        fx += ("insert into public.acs_project_members(project_id,user_id,role) values (%s,%s,'editor'),(%s,%s,'editor'),"
+               "(%s,%s,'viewer');" % (q(P), q(EDITOR), q(Q), q(OWNER), q(P), q(VIEWER)))
         if not execute(fx, "synthetic users and projects"):
             return 1
         # History written through the RPCs, by the owner and by an editor of each project.
@@ -135,7 +166,39 @@ def main():
         sql += source(P, "bbbbbbbb-bbbb-4bbb-8bbb-000000000001", EDITOR, "c")
         sql += source(Q, "bbbbbbbb-bbbb-4bbb-8bbb-000000000002", OWNER, "d")
         sql += stored(P, "bbbbbbbb-bbbb-4bbb-8bbb-000000000001") + stored(Q, "bbbbbbbb-bbbb-4bbb-8bbb-000000000002")
+        sql += designed(P, JOB) + designed(Q, JOB_Q)
         if not execute(sql, "project history"):
+            return 1
+
+        # Audit DB-02: the bucket that keeps the designer's deliverables, and who may do what in it.
+        obj, manifest = P + "/" + JOB + "/file_model00000001", P + "/" + JOB + "/manifest.json"
+        sql = M.expect("exists (select 1 from storage.buckets where id=%s and name=%s and public=false "
+                       "and file_size_limit >= 41943040 and 'model/gltf-binary' = any(allowed_mime_types))" % (q(DESIGN), q(DESIGN)),
+                       "the design-files bucket is private and takes a 40 MB model")
+        for actor, allowed, who in ((OWNER, True, "the owner"), (EDITOR, True, "an editor"), (VIEWER, True, "a viewer"),
+                                    (STRANGER, False, "a stranger")):
+            sql += policy("r", actor, obj, allowed, who + (" reads" if allowed else " cannot read") + " a stored designer file")
+        sql += policy("r", VIEWER, Q + "/" + JOB_Q + "/manifest.json", False,
+                      "a member of one project cannot read the designs of another")
+        for actor, name, allowed, label in (
+                (OWNER, obj, True, "the owner stores a deliverable"),
+                (EDITOR, manifest, True, "an editor stores the manifest"),
+                (VIEWER, obj, False, "a viewer cannot store a designer file"),
+                (STRANGER, obj, False, "a stranger cannot store a designer file"),
+                (OWNER, M.MISSING + "/" + JOB + "/file_model00000001", False, "nobody stores under a project they are not in"),
+                (OWNER, P + "/" + JOB + "/model.glb", False, "a file name is not an object name"),
+                (OWNER, P + "/" + JOB + "/manifest.json.bak", False, "only manifest.json is named so"),
+                (OWNER, P + "/" + JOB + "/sub/file_model00000001", False, "no deeper folders"),
+                (OWNER, P + "/" + JOB + "/../x", False, "no path segments"),
+                (OWNER, P + "/file_model00000001", False, "every object sits in the folder of its job")):
+            sql += policy("a", actor, name, allowed, label)
+        sql += policy("a", OWNER, obj, False, "designer file names are refused in the plan-source bucket",
+                      bucket="acs-plan-sources")
+        for actor, allowed, who in ((OWNER, True, "the owner"), (EDITOR, True, "an editor"), (VIEWER, False, "a viewer"),
+                                    (STRANGER, False, "a stranger")):
+            sql += policy("d", actor, obj, allowed, who + (" deletes" if allowed else " cannot delete") + " a stored designer file")
+        sql += policy("w", OWNER, obj, False, "nobody replaces a stored designer file (no update policy)")
+        if not execute(sql, "design-files bucket and its policies"):
             return 1
 
         pp = q(P)
@@ -151,12 +214,20 @@ def main():
         sql += M.as_user(OWNER, refused(delete, "ACS_PROJECT_BUSY", "and its deletion"))
         sql += M.expect(rows("acs_plan_sources", P) + "=1", "a refused deletion removed nothing")
         sql += "update public.acs_workspace_jobs set state='FAILED', finished_at=now() where id='aaaaaaaa-aaaa-4aaa-8aaa-000000000002';"
-        sql += M.as_user(OWNER, M.expect("cardinality(%s)=2" % prepare, "the owner frees the two stored files of the project"))
+        sql += M.as_user(OWNER, M.expect("cardinality(%s)=4" % prepare, "the owner frees the four stored files of the project"))
+        sql += M.as_user(OWNER, M.expect("(%s) @> array[%s,%s,%s,%s]" % (
+            prepare, q(P + "/bbbbbbbb-bbbb-4bbb-8bbb-000000000001/original"),
+            q(P + "/bbbbbbbb-bbbb-4bbb-8bbb-000000000001/preview"), q(DESIGN + ":" + obj), q(DESIGN + ":" + manifest)),
+            "plan files by their name, designer files prefixed with their bucket"))
         sql += M.expect(rows("acs_plan_sources", P) + "=0 and " + rows("acs_plan_sources", Q) + "=1",
                         "only the plan-source rows of this project are gone")
         sql += M.as_user(OWNER, refused(delete, "ACS_PROJECT_FILES_REMAIN", "the project stays while a stored file is left"))
-        # The server deletes the objects through the Storage API (the stub table stands in).
-        sql += "delete from storage.objects where name like %s;" % q(P + "/%")
+        # The server deletes the objects through the Storage API, each from its own
+        # bucket (the stub table stands in): the plan files first here.
+        sql += "delete from storage.objects where bucket_id='acs-plan-sources' and name like %s;" % q(P + "/%")
+        sql += M.as_user(OWNER, refused(delete, "ACS_PROJECT_FILES_REMAIN", "the project stays while a designer file is left"))
+        sql += M.expect(rows("acs_projects", P, "id") + "=1", "a refused deletion keeps the project")
+        sql += "delete from storage.objects where bucket_id=%s and name like %s;" % (q(DESIGN), q(P + "/%"))
         sql += M.as_user(OWNER, M.expect("(%s)->>'revisions'='2'" % delete, "the owner deletes the project"))
         checks = " and ".join("%s=0" % rows(t, P) for t in ("acs_project_members", "acs_plan_revisions", "acs_plan_approvals",
                                                               "acs_plan_handoffs", "acs_workspace_jobs", "acs_plan_sources"))
