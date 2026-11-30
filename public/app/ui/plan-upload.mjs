@@ -74,7 +74,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   }
   function persist(){
     $('cwConfirmed').checked=false;
-    try{localStorage.setItem(storageKey(),JSON.stringify({id:selected,floors:floorMap,mode:$('cwStartMode').value,policy:$('cwSourceMode').value,scale:$('cwSourceScale').value,north:$('cwSourceNorth').value,unit:unitPicked?$('cwDxfUnit').value:null}));}catch(e){}
+    try{localStorage.setItem(storageKey(),JSON.stringify({id:selected,floors:floorMap,mode:$('cwStartMode').value,policy:$('cwSourceMode').value,scale:$('cwSourceScale').value,scaleLabel:$('cwScaleLabel').value.slice(0,80),scaleMeters:$('cwScaleMeters').value.slice(0,16),north:$('cwSourceNorth').value,unit:unitPicked?$('cwDxfUnit').value:null}));}catch(e){}
   }
   function selectSource(id){selected=rows.some(r=>r.id===id)?id:null;$('cwSavedSource').value=selected||'';$('cwDownloadSource').disabled=!selected;armDelete(false);showCad();}
   // The DXF in use: the file just chosen (before it is saved), else the saved part(s) the read will use.
@@ -214,6 +214,9 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   $('cwSourceMode').addEventListener('change',persist);
   $('cwNotPlanConfirm').addEventListener('change',sync);
   $('cwSourceScale').addEventListener('change',()=>{$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';persist();});
+  // The known length is kept with its kind (live QA 2026-11-30: after a reload «أعرف
+  // طول عنصر» came back with an empty name and length, and the design was refused).
+  $('cwScaleLabel').addEventListener('input',persist);$('cwScaleMeters').addEventListener('input',persist);
   $('cwSourceNorth').addEventListener('change',persist);
   $('cwDxfUnit').addEventListener('change',()=>{unitPicked=true;showCad();persist();});
   async function prepare(fn){opening=true;sync();try{await fn();}catch(e){ready=false;releasePreview();notice(e.message);onError(e);}finally{opening=false;sync();}}
@@ -297,7 +300,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     if(!selected)return;try{const data=await api({action:'download',source_id:selected});const bin=atob(data.data_base64),raw=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);const url=URL.createObjectURL(new Blob([raw],{type:data.media_type}));const a=node('a',null,document.body);a.href=url;a.download=data.name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){onError(e);}
   });
   // U13: upload-specific wording for step 2, the paid confirmation, and the review.
-  const STEP2={title:'قراءة مخططك',lead:'سنقرأ مخططك المحفوظ ونحوّله إلى مسودة تراجعها مقابل الأصل. لا يُختار هنا برنامج أو بديل.',note:'القراءة مدفوعة وتبدأ بعد تأكيدك: قراءة واحدة لكل دور، نحو 20 إلى 30 ثانية لكل قراءة.'};
+  const STEP2={title:'قراءة مخططك',lead:'سنقرأ مخططك المحفوظ ونحوّله إلى مسودة تراجعها مقابل الأصل. لا يُختار هنا برنامج أو بديل.',note:'القراءة مدفوعة وتبدأ بعد تأكيدك: قراءة واحدة لكل دور، من نصف دقيقة إلى دقيقتين عادةً لكل قراءة، وقد تبلغ نحو خمس دقائق للدور إن أُعيدت قراءته.'};
   let step2Saved=null;
   function step2(uploaded){
     const card=root.querySelector('[data-step-panel="2"] .cw-card');if(!card)return;
@@ -311,7 +314,10 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     const n=levels(),max=Math.min(12,2*n);
     return {title:'قراءة مخططك بالذكاء الاصطناعي؟',go:'ابدأ القراءة',sent:'جارٍ إرسال طلب قراءة المخطط وحفظ رقم المهمة…',
       text:(n>2?'سيُقرأ '+n+' أدوار: قراءة واحدة لكل دور ('+n+' قراءات). ':n===2?'سيُقرأ دوران: قراءة واحدة لكل دور (قراءتان). ':'ستُقرأ صفحة المخطط المختارة: قراءة واحدة. ')
-        +'تستغرق كل قراءة عادةً من 20 إلى 30 ثانية، وتكلف نحو 5 إلى 7 سنتات من رصيد الذكاء الاصطناعي. إن لم تكتمل قراءة دور تُعاد مرة واحدة فقط، بحد أقصى '+max+' قراءات. يمكنك مغادرة الصفحة والعودة لمتابعتها.'};
+        // Measured on the live reads (2026-11-26..30): one read 10 to 50 s for a plain
+        // drawing, about 100 to 150 s for a dense coloured villa plan; a floor read
+        // twice took 203 to 307 s. The dialog promised 20 to 30 s (live QA 2026-11-30: 208 and 232 s).
+        +'تستغرق كل قراءة عادةً من نصف دقيقة إلى دقيقتين (المخطط الملوّن الكثيف أطول)، وإن أُعيدت قراءة دور فقد تبلغ نحو خمس دقائق، وتكلف القراءة نحو 5 إلى 7 سنتات من رصيد الذكاء الاصطناعي. إن لم تكتمل قراءة دور تُعاد مرة واحدة فقط، بحد أقصى '+max+' قراءات. يمكنك مغادرة الصفحة والعودة لمتابعتها.'};
   }
   // Step 3: the original beside the draft, the owner's answers, suggested changes.
   let reviewEpoch=0;const previews=new Map();
@@ -354,6 +360,6 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     // and depth are not needed (acs_plan_sources._scale asks for them only for «extent»).
     plotOptional(){return $('cwStartMode').value==='upload'&&$('cwSourceScale').value!=='extent';},
     calls(){const n=$('cwStartMode').value==='upload'?levels():0;return n?Math.min(12,2*n):null;},
-    async restore(){const data=await api({action:'list'});rows=data.sources;let saved;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}selected=saved?.id;floorMap=Array.isArray(saved?.floors)?saved.floors:[];renderRows();if(saved?.mode==='upload'){$('cwStartMode').value='upload';$('cwStartMode').dispatchEvent(new Event('change'));}if(['revise','complete'].includes(saved?.policy))$('cwSourceMode').value=saved.policy;if(saved?.scale)$('cwSourceScale').value=saved.scale;$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';if(saved?.north)$('cwSourceNorth').value=saved.north;if(UNIT_AR[saved?.unit]){$('cwDxfUnit').value=saved.unit;unitPicked=true;}showCad();sync();},
+    async restore(){const data=await api({action:'list'});rows=data.sources;let saved;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}selected=saved?.id;floorMap=Array.isArray(saved?.floors)?saved.floors:[];renderRows();if(saved?.mode==='upload'){$('cwStartMode').value='upload';$('cwStartMode').dispatchEvent(new Event('change'));}if(['revise','complete'].includes(saved?.policy))$('cwSourceMode').value=saved.policy;if(saved?.scale)$('cwSourceScale').value=saved.scale;if(typeof saved?.scaleLabel==='string')$('cwScaleLabel').value=saved.scaleLabel.slice(0,80);if(typeof saved?.scaleMeters==='string')$('cwScaleMeters').value=saved.scaleMeters.slice(0,16);$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';if(saved?.north)$('cwSourceNorth').value=saved.north;if(UNIT_AR[saved?.unit]){$('cwDxfUnit').value=saved.unit;unitPicked=true;}showCad();sync();},
   };
 }
