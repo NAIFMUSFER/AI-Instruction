@@ -391,9 +391,27 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
     return pdf.stream(), manifest
 
 
+def _pdf_info_text(value: Any) -> str:
+    """A document-information string: a literal when ASCII, else UTF-16BE hex with
+    its byte-order mark (PDF 1.4, 7.9.2.2), so an Arabic name reads in any viewer."""
+    text = str(value)
+    if all(32 <= ord(ch) <= 126 for ch in text):
+        return "(" + _pdf_escape(text) + ")"
+    return "<" + ("\ufeff" + text).encode("utf-16-be").hex().upper() + ">"
+
+
+def _document_title(model: dict) -> str:
+    """«ACS · <plan name>» (QA 2026-11-29: the title read «ACS Frozen Baseline plan_…»).
+    The revision id stays in the Subject with the hashes."""
+    meta = model.get("meta") if isinstance(model, dict) and isinstance(model.get("meta"), dict) else {}
+    name = meta.get("name")
+    name = " ".join(name.split())[:120] if isinstance(name, str) and name.strip() else "مخطط معتمد"
+    return "ACS · " + name
+
+
 def _build_pdf(page_streams: list[bytes], *, revision_id: str, model_hash: str,
                requirements_hash: str, provenance_hash: str, page_manifest_hash: str,
-               unicode_font=None, page_sizes_mm: list | None = None) -> bytes:
+               unicode_font=None, page_sizes_mm: list | None = None, title: str | None = None) -> bytes:
     """Build a small deterministic PDF 1.4 document using only the standard library."""
     import zlib
     if not page_streams:
@@ -419,11 +437,11 @@ def _build_pdf(page_streams: list[bytes], *, revision_id: str, model_hash: str,
         )
 
     info_id = len(objects) + 1
-    title = _pdf_escape(f"ACS Frozen Baseline {revision_id}")
+    title = _pdf_info_text(title or f"ACS Frozen Baseline {revision_id}")
     subject = _pdf_escape(
-        f"model={model_hash};requirements={requirements_hash};provenance={provenance_hash};pages={page_manifest_hash};scope={PDF_SCOPE}"
+        f"revision={revision_id};model={model_hash};requirements={requirements_hash};provenance={provenance_hash};pages={page_manifest_hash};scope={PDF_SCOPE}"
     )
-    objects.append(f"<< /Title ({title}) /Subject ({subject}) /Creator (ACS Plan-first v2 deterministic exporter) >>".encode("ascii"))
+    objects.append(f"<< /Title {title} /Subject ({subject}) /Creator (ACS Plan-first v2 deterministic exporter) >>".encode("ascii"))
     objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
     kids = " ".join(f"{pid} 0 R" for pid in page_ids)
     objects[1] = f"<< /Type /Pages /Count {len(page_ids)} /Kids [{kids}] >>".encode("ascii")
@@ -534,7 +552,7 @@ def export_approved_pdf(workspace: PlanLockWorkspace, revision_id: str,
         requirements_hash=provenance["requirements_hash"],
         provenance_hash=provenance["provenance_hash"],
         page_manifest_hash=page_manifest_hash, unicode_font=unicode_font,
-        page_sizes_mm=[tuple(sheet["paper_mm"])] * len(streams))
+        page_sizes_mm=[tuple(sheet["paper_mm"])] * len(streams), title=_document_title(building))
     if not pdf.startswith(b"%PDF-1.4") or not pdf.rstrip().endswith(b"%%EOF"):
         raise PlanError("PDF_EXPORT_FAILED", "Generated PDF envelope is invalid")
 

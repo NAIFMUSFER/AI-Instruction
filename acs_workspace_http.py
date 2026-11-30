@@ -590,6 +590,9 @@ class WorkspaceMiddleware:
                 SERVICE.checked_command(command, {"revision_id"})
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
                 result["designer_enabled"] = DESIGNER.enabled(actor_id)
+                # The listed accounts (the owner, QA) have no daily limit; the page
+                # tells the limit only to the accounts it holds (QA 2026-11-29).
+                result["designer_unlimited"] = DESIGNER.unlimited(actor_id)
                 result["running_job"] = await asyncio.to_thread(_running_job, store, project_id)
             elif action == "research":
                 SERVICE.checked_command(command, {"city", "building_type"})

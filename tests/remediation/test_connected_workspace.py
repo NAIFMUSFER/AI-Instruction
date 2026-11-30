@@ -787,6 +787,23 @@ class WorkspaceLifecycle(unittest.TestCase):
                 self.assertEqual(reopened['head'],first)
                 self.assertEqual(len(reopened['history']),1)
 
+    def test_refused_resize_names_the_room_it_meets_and_saves_nothing(self):
+        """QA 2026-11-29: «لم يُحفظ التعديل: الأبعاد الجديدة تُحدث تداخلًا…» named no room."""
+        first = self.generate()
+        for rect, words in (([6, 0, 8, 8], ('يتداخل «B» مع «A»', 'حرّكه')),
+                            ([15, 0, 8, 8], ('يخرج «B» عن حدود الأرض (20 × 20 م)', 'داخل الأرض'))):
+            with self.subTest(rect=rect):
+                with self.assertRaises(PlanError) as caught:
+                    S.edit_geometry(self.store, PROJECT, ACTOR, {'action': 'edit_geometry', 'expected_head': first,
+                                                                 'room_ref': ['ground', 'b'], 'rect': rect})
+                self.assertEqual(caught.exception.code, 'INVALID_GEOMETRY')
+                for word in words:
+                    self.assertIn(word, str(caught.exception))
+                self.assertEqual(len(S.view(self.store, PROJECT, ACTOR)['history']), 1, 'nothing is saved')
+        edited = S.edit_geometry(self.store, PROJECT, ACTOR, {'action': 'edit_geometry', 'expected_head': first,
+                                                              'room_ref': ['ground', 'b'], 'rect': [10, 0, 7, 8]})
+        self.assertNotEqual(edited['head'], first, 'a resize that fits still saves')
+
     def test_browser_program_unicode_evidence_survives_cloud_reload_and_review(self):
         # Real shipped producer + real Python consumer: JS offsets must count
         # Unicode code points, including emoji, rather than UTF-16 code units.

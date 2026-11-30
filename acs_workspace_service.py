@@ -699,6 +699,38 @@ def set_roof(store, project_id, actor_id, command):
     return result
 
 
+def _room_title(room):
+    """A room as the owner reads it: its name, else its use; never its id."""
+    name = room.get("name") if isinstance(room, dict) else None
+    if isinstance(name, str) and name.strip():
+        return name.strip()[:60]
+    from acs_residential_access import ROLE_AR
+    role = room.get("role") if isinstance(room, dict) else None
+    return ROLE_AR.get(role) or "فراغ بلا اسم"
+
+
+def _refuse_named_conflict(model, ref):
+    """A resize that makes the room overlap another, or leave the plot, is refused
+    naming the room it meets (QA 2026-11-29: the refusal said «تُحدث تداخلًا» and
+    neither which room nor what to change). Other findings keep the general check."""
+    issues, _ = _geometry(model)
+    rooms = {r.get("id"): r for r in model["floors"][ref[0]]["rooms"] if isinstance(r, dict)}
+    edited = _room_title(rooms.get(ref[1]))
+    for issue in issues:
+        path = issue.get("path")
+        if (issue.get("code") == "ROOM_OVERLAP" and isinstance(path, list) and len(path) == 3
+                and path[0] == ref[0] and ref[1] in path[1:]):
+            other = path[2] if path[1] == ref[1] else path[1]
+            raise PlanError("INVALID_GEOMETRY",
+                            "لم يُحفظ التعديل: بالأبعاد الجديدة يتداخل «%s» مع «%s». نسختك كما هي؛ "
+                            "صغّر الفراغ أو حرّكه حتى لا يتداخل معه." % (edited, _room_title(rooms.get(other))))
+        if issue.get("code") == "OUTSIDE_SITE" and path == "/floors/" + ref[0] + "/rooms/" + ref[1]:
+            site = model.get("site") or {}
+            raise PlanError("INVALID_GEOMETRY",
+                            "لم يُحفظ التعديل: بالأبعاد الجديدة يخرج «%s» عن حدود الأرض (%s × %s م). نسختك كما هي؛ "
+                            "صغّر الفراغ أو حرّكه داخل الأرض." % (edited, site.get("w"), site.get("d")))
+
+
 def edit_geometry(store, project_id, actor_id, command):
     command = checked_command(command, {"expected_head", "room_ref", "rect"})
     ws = workspace(store, project_id, actor_id)
@@ -720,6 +752,7 @@ def edit_geometry(store, project_id, actor_id, command):
     if acs_roof.is_auto_roof_template(candidate, ref[0]):
         raise PlanError("INVALID_GEOMETRY", "السطح يتبع الدور الأخير تلقائيًا. عدّل فراغات الدور الأخير وسيتبعه السطح.")
     room["rect"] = rect
+    _refuse_named_conflict(candidate, ref)
     # Keep the automatic roof over the edited top storey; a removed or
     # user-authored roof is never touched.
     candidate = carry_roof_for_admission(before.model, candidate)

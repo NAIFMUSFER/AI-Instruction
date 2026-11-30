@@ -175,10 +175,20 @@ def designer_stand_in():
                 elif op=='finish':
                     for sid in self.running():
                         self.finish(sid)
-                        model=designer_model_glb();report='# تقرير التصميم\n'.encode('utf-8')
+                        model=designer_model_glb()
+                        # The report in the designer's Markdown, and three of its renders
+                        # (the page names them by what they show, QA 2026-11-29).
+                        report=('# تقرير التصميم\n\nفهمنا **فيلا سكنية** من دورين وملحق.\n\n'
+                                '## البرنامج\n\n- مجلس رجال قرب المدخل\n- أربع غرف نوم\n\n'
+                                '| الدور | المساحة |\n|---|---|\n| الأرضي | 180 م² |\n').encode('utf-8')
+                        png=b'\x89PNG\r\n\x1a\n'+b'\0'*24
                         self.files[sid]+=[{'id':'file_glb0000001','filename':'model.glb','size_bytes':len(model)},
-                                          {'id':'file_rep0000001','filename':'report.md','size_bytes':len(report)}]
-                        self.contents.update(file_glb0000001=model,file_rep0000001=report)
+                                          {'id':'file_rep0000001','filename':'report.md','size_bytes':len(report)},
+                                          {'id':'file_png0000001','filename':'view_1.png','size_bytes':len(png)},
+                                          {'id':'file_png0000002','filename':'plan_L0.png','size_bytes':len(png)},
+                                          {'id':'file_png0000003','filename':'variant_plan_L0.png','size_bytes':len(png)}]
+                        self.contents.update(file_glb0000001=model,file_rep0000001=report,file_png0000001=png,
+                                             file_png0000002=png,file_png0000003=png)
                 elif op=='budget':
                     for sid in self.running():
                         self.finish(sid,result='needs_revision')

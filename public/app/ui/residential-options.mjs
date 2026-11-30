@@ -33,7 +33,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  function villaInputs(){return {bedrooms:$('cwVillaBedrooms').value,master:$('cwVillaMaster').value,bathrooms:$('cwVillaBathrooms').value,maid:$('cwVillaMaid').value,driver:$('cwVillaDriver').value};}
  function save(){try{localStorage.setItem(storageKey(),JSON.stringify(snapshot()));}catch(e){}$('cwConfirmed').checked=false;summary();}
  function summary(){
-  const isVilla=villa(),count=Number($('cwUnits').value),levels=Number($('cwLevels').value);section.hidden=$('cwType').value!=='residential';
+  // An uploaded plan is read as drawn: the flats and family fields do not apply to it (QA 2026-11-29).
+  const isVilla=villa(),count=Number($('cwUnits').value),levels=Number($('cwLevels').value);section.hidden=$('cwType').value!=='residential'||$('cwStartMode')?.value==='upload';
   $('cwResidentialTitle').textContent=isVilla?'برنامج الفيلا':'الشقق واحتياجات الأسرة';
   $('cwApartmentFields').hidden=$('cwFlatFields').hidden=isVilla;$('cwVillaFields').hidden=$('cwVillaSummary').hidden=!isVilla;
   if(isVilla){
@@ -44,7 +45,9 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   }
   $('cwResidentialSummary').textContent=count>0?( $('cwUnitsScope').value==='per_level'?flats(count)+' في كل دور؛ الإجمالي '+(levels>0?flats(count*levels):'يحتاج عدد الأدوار')+'.':flats(count)+' في إجمالي المبنى. غيّر الاختيار إن كنت تقصد العدد في كل دور.'):'للعمارة، حدّد عدد الشقق لعرض برامج غرف قابلة للمقارنة. للفيلا، اذكر «فيلا» في الوصف لتظهر حقول غرف النوم والحمامات.';
  }
- section.addEventListener('input',save);section.addEventListener('change',save);$('cwLevels').addEventListener('input',summary);$('cwType').addEventListener('change',summary);$('cwBrief').addEventListener('input',summary);
+ section.addEventListener('input',save);section.addEventListener('change',save);$('cwLevels').addEventListener('input',summary);
+ // «كيف تبدأ؟» is created after this section (plan-upload.mjs); its change, dispatched or not, is caught on the way down.
+ root.addEventListener?.('change',event=>{if(event.target?.id==='cwStartMode')summary();},true);$('cwType').addEventListener('change',summary);$('cwBrief').addEventListener('input',summary);
  $('cwReadBrief').addEventListener('click',()=>{const text=$('cwBrief').value;
   // The street side helps a villa and a building alike (plot rules, entrance).
   const street=readResidential(text).street;if(street&&$('cwStreet').value==='unknown'){$('cwStreet').value=street;$('cwStreet').dispatchEvent(new Event('change',{bubbles:true}));}
