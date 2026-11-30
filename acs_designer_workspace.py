@@ -364,8 +364,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
 # ── a start whose answer was lost (review 2026-11-30, #5) ───────────────────
 # POST /v1/sessions went out and no answer came back (a read timeout, a dropped
 # connection, a gateway error). The provider may have opened the session, which
-# runs and spends: the job is FAILED with no session nowhere, the owner is not
-# told that nothing started, and a retry never opens a second session. The job
+# runs and spends. Before, the job failed with no session, the owner read that
+# nothing started, and a retry opened a second paid session. Now the job
 # stays RUNNING as «بدء غير مؤكد» (phase START_UNCONFIRMED) while it is looked
 # for by its job id; reconcile() attaches it when found, and closes the job
 # with DESIGNER_START_UNCONFIRMED once it has stayed unfound for STALE_START_S.
