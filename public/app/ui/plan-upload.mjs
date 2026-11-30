@@ -32,7 +32,7 @@ export function planLikeness(source){
   // Density only rules out an (almost) empty page; a sparse drawing is still a plan.
   return {plan:ortho>=.62&&colour<=.3&&density>=.004,ortho,colour,density};
 }
-export function createPlanUpload(root,{storageKey,onError,onOk=()=>{}}) {
+export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=text=>text}) {
   const $=id=>root.querySelector('#'+id),MAX=LIMITS.file;
   let floorMap=[],file=null,pdf=null,preview64=null,rows=[],selected=null,epoch=0,ready=false,uploadId=null,objectUrl=null,uploading=false,opening=false;
   function node(tag,text,parent){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n;}
@@ -253,7 +253,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{}}) {
     if(info.suggested_changes?.length){
       if(!list){list=node('section');list.id='cwSuggested';list.className='cw-card';host.closest('.cw-review')?.after(list);}
       list.replaceChildren();node('h2','التعديلات المقترحة على مخططك',list);const ul=node('ul',null,list);
-      for(const item of info.suggested_changes)node('li',item,ul);
+      for(const item of info.suggested_changes)node('li',ownerText(item),ul);   // «bath-small-1: أضيف باب S» reads as room and wall
     }else list?.remove();
   }
   return {
@@ -261,13 +261,19 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{}}) {
     isRead(){return $('cwStartMode').value==='upload';},
     command(){
       if($('cwStartMode').value!=='upload')return {};
-      const n=levels(),mode=$('cwSourceMode').value,read=axes();
-      if(n<2){if(!selected)throw new Error('احفظ المخطط أو اختر ملفًا محفوظًا قبل المتابعة.');return {source_id:selected,source_mode:mode,source_read:read};}
+      // The plan comes first (QA 2026-11-29: with nothing saved the owner was asked
+      // about the scale); then the scale and north of the saved drawing.
+      const n=levels(),mode=$('cwSourceMode').value;
+      if(!rows.length||n<2&&!selected)throw new Error(ready&&file?'احفظ المخطط أولًا بزر «حفظ المخطط في المشروع»، ثم تابع.':'احفظ المخطط أو اختر ملفًا محفوظًا أولًا.');
+      if(n<2)return {source_id:selected,source_mode:mode,source_read:axes()};
       const floors=[...Array(n).keys()].map(i=>floorMap[i]);
       const missing=floors.findIndex(id=>!id);if(missing>=0)throw new Error('اختر مخطط '+FLOORS[missing]+' في «أي مخطط لكل دور؟» قبل المتابعة.');
       if(new Set(floors).size!==n)throw new Error('اختر صفحة مختلفة لكل دور.');
-      return {source_id:floors[0],source_mode:mode,source_read:{...read,floors:floors.map((source_id,level)=>({source_id,level}))}};
+      return {source_id:floors[0],source_mode:mode,source_read:{...axes(),floors:floors.map((source_id,level)=>({source_id,level}))}};
     },
+    // Read with the drawing's own dimensions (or one known length), the plot's width
+    // and depth are not needed (acs_plan_sources._scale asks for them only for «extent»).
+    plotOptional(){return $('cwStartMode').value==='upload'&&$('cwSourceScale').value!=='extent';},
     calls(){const n=$('cwStartMode').value==='upload'?levels():0;return n?Math.min(12,2*n):null;},
     async restore(){const data=await api({action:'list'});rows=data.sources;let saved;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}selected=saved?.id;floorMap=Array.isArray(saved?.floors)?saved.floors:[];renderRows();if(saved?.mode==='upload'){$('cwStartMode').value='upload';$('cwStartMode').dispatchEvent(new Event('change'));}if(['revise','complete'].includes(saved?.policy))$('cwSourceMode').value=saved.policy;if(saved?.scale)$('cwSourceScale').value=saved.scale;$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';if(saved?.north)$('cwSourceNorth').value=saved.north;sync();},
   };

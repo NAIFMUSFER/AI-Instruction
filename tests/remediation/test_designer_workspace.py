@@ -408,9 +408,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
         with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
             status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual(body["designer_enabled"], True, "the beta account sees the button")
+            self.assertEqual(body["designer_unlimited"], True, "a listed account has no daily limit to be told")
             with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": ""}):
                 status, body = await call(self.middleware, {"action": "state"})
-            self.assertEqual(body["designer_enabled"], False)
+            self.assertEqual((body["designer_enabled"], body["designer_unlimited"]), (False, False))
 
     async def test_a_design_opens_one_capped_session_recorded_in_its_job(self):
         status, body = await self.design()
@@ -590,6 +591,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
             with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
                 status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual(body["designer_enabled"], True, "any signed-in account sees the designer")
+            self.assertEqual(body["designer_unlimited"], False, "«*» opens the designer, with its daily limit")
             status, body = await self.design()
             self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
             self.table.rows[JOB]["state"] = "SUCCEEDED"

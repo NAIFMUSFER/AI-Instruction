@@ -222,6 +222,9 @@ class FailingReviewFixture(unittest.TestCase):
     def test_minor_findings_landing_dead_end_and_flat_area(self):
         blocking, advisory = P.check(REVIEW_MODEL, self.rules())
         self.assertIn('PLOT_ENTRY_NOT_ON_LANDING', codes(blocking))
+        entry = next(f for f in blocking if f['code'] == 'PLOT_ENTRY_NOT_ON_LANDING')
+        self.assertRegex(entry['message'], r'مدخل الشقة \d+ يفتح على', 'the flat is named in Arabic (QA 2026-11-29)')
+        self.assertNotIn('apartment_', entry['message'].split('] ', 1)[-1])
         dead = next(f for f in advisory if f['code'] == 'PLOT_DEAD_END_CORRIDOR')
         self.assertIn('17.5', dead['message'])
         area = next(f for f in advisory if f['code'] == 'PLOT_UNIT_AREA_OFF_TARGET')

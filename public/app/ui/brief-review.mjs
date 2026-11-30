@@ -14,7 +14,9 @@ const briefStarters = {
 };
 
 // Owns the existing requirements form only. No network, model or approval access.
-export function createBriefEditor(root,{storageKey,onError}) {
+// siteOptional(): true when the plot's width and depth may stay empty (an uploaded plan read
+// from its own dimensions, plan-upload.mjs plotOptional()).
+export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false}) {
   const $=id=>root.querySelector('#'+id);
   // The land (site) and the building are separate sizes (owner decision 3).
   const fields={site_width_m:'cwWidth',site_depth_m:'cwDepth',level_count:'cwLevels',building_width_m:'cwBldWidth',building_depth_m:'cwBldDepth'};
@@ -127,7 +129,7 @@ export function createBriefEditor(root,{storageKey,onError}) {
 
   function rows(){return [...$('cwRequirements').children].map(row=>({metric:row.querySelector('select').value,role:row.querySelector('[data-role]').value,expected:row.querySelector('[data-value]').value}));}
   function input(){const residential=$('cwType').value==='residential';return {brief:$('cwBrief').value,type:$('cwType').value,width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value,
-    buildingWidth:residential?$('cwBldWidth').value:'',buildingDepth:residential?$('cwBldDepth').value:'',units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements};}
+    buildingWidth:residential?$('cwBldWidth').value:'',buildingDepth:residential?$('cwBldDepth').value:'',units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
   function draft(){
     const data=input();
     try{localStorage.setItem(storageKey(),JSON.stringify({brief:data.brief,type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields]}));}catch(e){}
@@ -158,7 +160,7 @@ export function createBriefEditor(root,{storageKey,onError}) {
     for(const [metric,id] of Object.entries(fields)){
       if(!started)break;
       if($(id).value!=='')continue;
-      if(!optional.has(metric))items.push('ما '+metricLabels[metric]+'؟ القيمة غير محددة.');
+      if(!optional.has(metric)&&!(siteOptional()===true&&/^site_/.test(metric)))items.push('ما '+metricLabels[metric]+'؟ القيمة غير محددة.');
       else if(residential&&metric==='building_width_m')items.push('ما عرض المبنى وعمقه بعد الارتدادات؟ إن تركتهما فارغين فسيُرسم المبنى بحجم الأرض كاملة.');
     }
     sources.replaceChildren();
