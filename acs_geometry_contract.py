@@ -3,6 +3,8 @@ import math
 
 EDGES = ('N', 'S', 'E', 'W')
 ADMIN_ROLES = ('office', 'admin', 'it', 'staff', 'maintenance', 'meeting')
+# meta.type values whose rooms without "walls" default to open zones (wall_edges).
+INDUSTRIAL_TYPES = ('warehouse', 'industrial', 'factory', 'logistics')
 
 def wall_edges(room, industrial=False):
     value = room.get('walls')
@@ -80,6 +82,35 @@ def room_floor_offset(room, level_elev, floor_height):
     if abs(offset) >= reach - 1e-9 and offset != 0.0:
         return 0.0, 'ROOM_FLOOR_LEVEL_OUTSIDE_STOREY'
     return offset, None
+
+
+# Live QA 2026-11-29 (E-4): the building envelope. An open plan has no internal
+# walls, but the outline of the building is a wall. These roles are open to the
+# air (or are railing-edged voids), so their outline is not part of the envelope.
+# One definition for the sheets (acs_plan_drafting), the IFC elements, the
+# approved 3D (acs_compiler) and the designer import (acs_agent_designer).
+OPEN_AIR_WORDS = frozenset({
+    "porch", "terrace", "balcony", "veranda", "verandah", "patio", "deck", "courtyard", "garden",
+    "yard", "lawn", "pool", "parking", "carport", "driveway", "ramp", "canopy", "shade", "pergola",
+    "roof", "void", "atrium", "mezzanine", "apron", "outdoor", "outside", "external", "exterior",
+    "walkway", "path", "plaza", "setback", "playground", "court",
+})
+OPEN_AIR_EXACT = frozenset({"open_air", "truck_court", "loading_yard", "site", "street", "sidewalk"})
+INDOOR_COURT_ROLES = frozenset({"food_court", "court_room", "courtroom", "basketball_court", "sports_court"})
+
+
+def role_words(room):
+    """A room's role as lower-case words (``cold_storage`` -> {"cold", "storage"})."""
+    role = str((room or {}).get("role") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return role, set(w for w in role.split("_") if w)
+
+
+def open_air(room):
+    """True for a room whose outline is not part of the building envelope."""
+    role, words = role_words(room)
+    if role in INDOOR_COURT_ROLES:
+        return False
+    return role in OPEN_AIR_EXACT or bool(words & OPEN_AIR_WORDS)
 
 
 def rectangle_union(rects):

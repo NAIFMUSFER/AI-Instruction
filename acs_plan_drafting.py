@@ -27,14 +27,14 @@ import math
 
 import acs_drafting_standards as STD
 import acs_site_features as SITE
-from acs_geometry_contract import parapet_spans, wall_edges
+from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
+                                   OPEN_AIR_WORDS, open_air, parapet_spans, wall_edges)
 from acs_plan_review import PlanError
 
 SCHEMA = "acs.plan-drafting/1.0"
 SCOPE = "CANONICAL_WALLS_OPENINGS_STAIRS_ANNOTATION"
 EDGES = ("N", "S", "E", "W")
 TOL = 0.0025  # the local author rounds coincident offsets to a millimetre
-INDUSTRIAL_TYPES = ("warehouse", "industrial", "factory", "logistics")
 CIRCULATION_ROLES = frozenset({
     "corridor", "hall", "hallway", "lobby", "entrance", "entry", "foyer", "stairs", "stair",
     "elevator", "lift", "porch", "circulation", "passage", "landing", "vestibule",
@@ -219,27 +219,21 @@ def _merge_runs(pieces: list[dict]) -> list[tuple]:
 # A designer warehouse's rooms state no walls (``walls: "none"``, or the
 # industrial default for an operational zone): open-plan zones inside one hall.
 # Its sheets then drew no wall at all, and net area equalled axis area. An open
-# plan has no internal walls, but the outline of the building is a wall. These
-# roles are open to the air (or are railing-edged voids), so their outline is not
-# an envelope wall; a room that states its wall edges as a list keeps exactly the
-# edges it states.
-OPEN_AIR_WORDS = frozenset({
-    "porch", "terrace", "balcony", "veranda", "verandah", "patio", "deck", "courtyard", "garden",
-    "yard", "lawn", "pool", "parking", "carport", "driveway", "ramp", "canopy", "shade", "pergola",
-    "roof", "void", "atrium", "mezzanine", "apron", "outdoor", "outside", "external", "exterior",
-    "walkway", "path", "plaza", "setback", "playground", "court",
-})
-OPEN_AIR_EXACT = frozenset({"open_air", "truck_court", "loading_yard", "site", "street", "sidewalk"})
-INDOOR_COURT_ROLES = frozenset({"food_court", "court_room", "courtroom", "basketball_court", "sports_court"})
-OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
-
-
-def open_air(room: dict) -> bool:
-    """True for a room whose outline is not part of the building envelope."""
-    role = str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_")
-    if role in INDOOR_COURT_ROLES:
-        return False
-    return role in OPEN_AIR_EXACT or bool(set(role.split("_")) & OPEN_AIR_WORDS)
+# plan has no internal walls, but the outline of the building is a wall. A room
+# open to the air (``open_air``: porch, truck court ...; defined once in
+# acs_geometry_contract and shared with the approved 3D and the designer import)
+# has no envelope around it; a room that states its wall edges as a list keeps
+# exactly the edges it states.
+def _outside_covered(edge: str, fixed: float, other_rect) -> tuple | None:
+    """The span of ``other_rect`` along a room edge when it covers the outside of
+    that edge (a neighbour across the edge, or a room the edge lies within), else None."""
+    ox, oz, ow, od = other_rect
+    lo, hi, o0, o1 = (oz, oz + od, ox, ox + ow) if edge in ("N", "S") else (ox, ox + ow, oz, oz + od)
+    if edge in ("S", "E"):  # the outside is the larger coordinate
+        covers = lo <= fixed + TOL and hi > fixed + TOL
+    else:
+        covers = lo < fixed - TOL and hi >= fixed - TOL
+    return (o0, o1) if covers else None
 
 
 def _subtract(u0: float, u1: float, blocks: list) -> list:
@@ -278,9 +272,12 @@ def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: 
             for other in inside:
                 if other is room:
                     continue
-                o_axis, o_fixed, o0, o1 = _edge_line(OPPOSITE[edge], other["rect"])
-                if o_axis == axis and abs(o_fixed - fixed) <= TOL and o1 > u0 + TOL and o0 < u1 - TOL:
-                    blocks.append((o0, o1))
+                # An edge is on the outline only where no indoor room lies across
+                # it: neither a neighbour sharing it nor a room that contains it
+                # (a local warehouse's zones inside its walled "envelope" room).
+                span = _outside_covered(edge, fixed, other["rect"])
+                if span is not None and span[1] > u0 + TOL and span[0] < u1 - TOL:
+                    blocks.append(span)
             spans = _subtract(u0, u1, blocks)
             if not spans:
                 continue

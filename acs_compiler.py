@@ -12,6 +12,7 @@
 #   LAYER ∈ {WALL, FLOOR, DOOR, WINDOW, ELEC, LIGHT, CAMERA, HVAC, SAFETY, FURN}
 # =============================================================================
 
+import bisect
 import json
 import math
 from acs_geometry_contract import level_elevation, parapet_spans
@@ -206,7 +207,10 @@ class Builder:
         self._presentation_wall_finishes = {}
         self._object_context = None
         self._site_sources = {}
+        self._stair_room_sources = {}
         self.level_metadata = []
+        # What was built beyond each room's own walls, as the drawings draw it.
+        self.plan_parity = {"envelope_walls": [], "raised_floors": [], "stair_rooms": [], "not_built": []}
 
     def add_box(self, cx, cy, cz, ex, ey, ez, mat, name, rotation=0.0):
         if ex <= 0 or ey <= 0 or ez <= 0:
@@ -255,6 +259,23 @@ class Builder:
         self.parts.append((p, n, u, i, mat, name))
         candidates.append(part_index)
         self._opening_sources[part_index] = [source]
+
+    def plan_parity_extras(self):
+        """The scene's acs_plan_parity, with its notes in Arabic; None when the
+        building needed nothing beyond its rooms' own walls (its glTF is unchanged)."""
+        report = getattr(self, "plan_parity", None) or {}
+        if not any(report.values()):
+            return None
+        notes = []
+        if report["envelope_walls"]:
+            notes.append(PARITY_NOTES_AR["envelope"])
+        if report["raised_floors"]:
+            notes.append(PARITY_NOTES_AR["raised"])
+        if any(s["drafting_defaults"] or s["fitted"] for s in report["stair_rooms"]):
+            notes.append(PARITY_NOTES_AR["stair_defaults"])
+        if report["not_built"]:
+            notes.append(PARITY_NOTES_AR["not_built"])
+        return dict(report, schema=PLAN_PARITY_SCHEMA, notes_ar=notes)
 
     # ---- تصدير glTF 2.0 (buffer مضمّن base64) ----
     def export_gltf(self, path):
@@ -332,12 +353,18 @@ class Builder:
                 nodes[-1]['extras']['acs_object_repeat_index'] = repeat_index
             if part_index in self._site_sources:
                 nodes[-1].setdefault('extras', {})['acs_site_feature'] = self._site_sources[part_index]
+            if part_index in self._stair_room_sources:
+                nodes[-1].setdefault('extras', {})['acs_stair_room'] = self._stair_room_sources[part_index]
 
         b64 = base64.b64encode(bytes(buf)).decode("ascii")
+        scene_extras = {"acs_levels": self.level_metadata}
+        parity = self.plan_parity_extras()
+        if parity:
+            scene_extras["acs_plan_parity"] = parity
         gltf = {
             "asset": {"version": "2.0", "generator": "ACS Geometry Compiler 1.0"},
             "scene": 0,
-            "scenes": [{"nodes": list(range(len(nodes))), "extras": {"acs_levels": self.level_metadata}}],
+            "scenes": [{"nodes": list(range(len(nodes))), "extras": scene_extras}],
             "nodes": nodes,
             "meshes": meshes,
             "materials": materials,
@@ -819,20 +846,19 @@ def _declared_door_pairs(rooms, floor_key):
     return result
 
 
-def build_room(bld, room, fkey, base_y, defaults):
-    rect = room["rect"]; x, z, w, d = rect
-    H = room.get("wall_h", defaults["wall_h"])
-    t = defaults["wall_t"]
-    name = room.get("id", "room")
+# The height a wall of each mode is built to ("glass" and "full": the room's wall_h).
+WALL_MODE_HEIGHTS = {"none": 0.0, "line": 0.0, "low": 1.10, "rail": 1.10, "half": 1.80}
 
-    # تجميع الفتحات لكل حافة
+
+def room_openings(room):
+    """Each edge's openings as (u centre, width, bottom, top), metres above the
+    room's own floor: its doors, windows and dock doors."""
+    rect = room["rect"]
     per_edge = {'N': [], 'S': [], 'E': [], 'W': []}
-    doors = room.get("doors", [])
-    windows = room.get("windows", [])
-    for dr in doors:
+    for dr in room.get("doors", []):
         e = dr["edge"]; uc = opening_u(e, rect, dr["offset"])
         per_edge[e].append((uc, dr.get("width", 0.9), 0.0, dr.get("height", 2.1)))
-    for wn in windows:
+    for wn in room.get("windows", []):
         e = wn["edge"]; uc = opening_u(e, rect, wn["offset"])
         sill = wn.get("sill", 0.9); wh = wn.get("height", 1.6)
         per_edge[e].append((uc, wn.get("width", 1.2), sill, sill+wh))
@@ -840,6 +866,22 @@ def build_room(bld, room, fkey, base_y, defaults):
     # فتحات أرصفة التحميل تُحسب ضمن فتحات الجدار
     for e, lst in dock_openings(room).items():
         per_edge[e].extend(lst)
+    return per_edge
+
+
+def build_room(bld, room, fkey, base_y, defaults):
+    rect = room["rect"]; x, z, w, d = rect
+    H = room.get("wall_h", defaults["wall_h"])
+    t = defaults["wall_t"]
+    name = room.get("id", "room")
+
+    # تجميع الفتحات لكل حافة
+    per_edge = room_openings(room)
+    doors = room.get("doors", [])
+    windows = room.get("windows", [])
+    # A door another room lists on this wall's line opens this wall too, as the
+    # drawings cut it (build_level computes them; none when called alone).
+    neighbours = (defaults.get('neighbour_openings') or {}).get(id(room)) or {}
 
     # تشطيبات خاصة بالغرفة (لون جدار/أرضية/سقف مطلوب من المستخدم)
     zone_col = room.get("wall_color") or ROLE_COLOR.get(str(room.get("role", "")).lower())
@@ -854,8 +896,7 @@ def build_room(bld, room, fkey, base_y, defaults):
         raise ValueError('Invalid explicit room wall edges')
     walls_mode = "full" if isinstance(declared_walls,list) else declared_walls or (
         "none" if (_ind and room.get("role") and room["role"] not in ADMIN_ROLES) else "full")
-    WH = {"none": 0.0, "line": 0.0, "low": 1.10, "rail": 1.10, "half": 1.80,
-          "glass": H, "full": H}
+    WH = dict(WALL_MODE_HEIGHTS, glass=H, full=H)
     hW = WH.get(walls_mode, H)
 
     if walls_mode in ("none", "line"):
@@ -876,7 +917,7 @@ def build_room(bld, room, fkey, base_y, defaults):
         for e in wall_edges:
             axis, fixed, u0, u1 = edge_geom(e, rect)
             wall_with_openings(bld, axis, fixed, u0, u1, base_y, hW, t,
-                               per_edge[e], "WALL", fkey, name, "w"+e, wall_mat)
+                               per_edge[e] + neighbours.get(e, []), "WALL", fkey, name, "w"+e, wall_mat)
         # A roof parapet over the open stretch of a partly shared edge.
         for k, (e, s0, s1) in enumerate(parapet_spans(room)):
             axis, fixed, u0, _ = edge_geom(e, rect)
@@ -1091,7 +1132,219 @@ def _plate_rects(rooms, defaults):
     return grown
 
 
-def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceiling_holes=None):
+# ---------------------------------------------------------------------------
+# What the approved drawings show beyond each room's own walls (QA E-4 follow-up)
+# ---------------------------------------------------------------------------
+# Live QA 2026-11-29/30: on an AI-designer warehouse the approved sheets and IFC
+# drew the building envelope around its wall-less rooms, the cold store and
+# staging on their +1.20 dock level and a stair in each stair room, while the
+# approved 3D showed none of them. The 3D now builds the same things from the
+# same definitions: the envelope wall pieces and the stair rooms' U stairs of
+# acs_plan_drafting.level_drafting (the boxes and slab openings of
+# acs_plan_ifc_elements), and each room's finished floor from
+# acs_geometry_contract.room_floor_offset. A building whose rooms all state
+# their walls, with no split level and no stair room, compiles as before.
+LINE_TOL = 0.0025                 # acs_plan_drafting.TOL: one wall line
+STAIR_ROOM_ROLES = ("stairs", "stair")
+PLAN_PARITY_SCHEMA = "acs.compiler-plan-parity/1"
+PARITY_NOTES_AR = {
+    "envelope": "محيط المبنى جدار كما في المخططات؛ الفراغات المفتوحة بلا جدران داخلية",
+    "raised": "أرضية كل فراغ على منسوبه المذكور في النموذج (مثل منسوب رصيف التحميل)",
+    "stair_defaults": "الدرج مبني داخل غرفته كما في المخططات، وما لم يذكره النموذج من قيمه من قيم الرسم القياسية",
+    "not_built": "بعض ما في المخططات لم يُبنَ في المجسّم، وسببه مذكور في بيانات النموذج",
+}
+
+
+def _drawn_beyond_rooms(room, industrial):
+    """True when the drawings may show more for this room than its own walls:
+    an envelope around a wall-less room, a split level, or a stair room."""
+    from acs_geometry_contract import SPLIT_LEVEL_KEY, open_air, wall_edges
+    if str(room.get("role") or "").lower() in STAIR_ROOM_ROLES or SPLIT_LEVEL_KEY in room:
+        return True
+    try:
+        return not isinstance(room.get("walls"), list) and not wall_edges(room, industrial) and not open_air(room)
+    except ValueError:
+        return False
+
+
+def level_plan_parity(data, level, industrial):
+    """The level's envelope wall pieces, stair-room stairs and the slab openings
+    they need, as the approved drawings derive them; None when nothing applies.
+
+    A level the drawing layer cannot derive is built as before and disclosed.
+    """
+    floor = (data.get("floors") or {}).get(level.get("template"))
+    rooms = [r for r in ((floor or {}).get("rooms") or []) if isinstance(r, dict)]
+    if not rooms or not any(_drawn_beyond_rooms(r, industrial) for r in rooms):
+        return None
+    import acs_plan_drafting as DR
+    import acs_plan_ifc_elements as IFCE
+    try:
+        draft = DR.level_drafting(data, level["index"], [], [])
+    except (ValueError, KeyError, TypeError, IndexError):
+        return {"envelope": [], "stairs": [], "voids": [],
+                "not_built": [{"room_id": None, "reason": "PLAN_DRAWING_NOT_DERIVABLE"}]}
+    stairs = [s for s in draft["stairs"] if s.get("basis") == "STAIR_ROOM"]
+    voids = []
+    for s in stairs:
+        if s["role"] in ("down", "both"):
+            x0, z0, x1, z1 = IFCE.stair_void(s["frame"])
+            voids.append([x0, z0, x1 - x0, z1 - z0])
+    not_built = [{"room_id": row.get("room_id"), "reason": row["reason"]} for row in draft["skipped"]
+                 if str(row.get("reason", "")).startswith("STAIR_ROOM")]
+    not_built += [{"room_id": s["room_id"], "reason": "STAIR_ROOM_CONNECTS_NO_FLOOR"}
+                  for s in stairs if s["role"] == "none"]
+    return {"envelope": [p for p in draft["elements"]["wall_pieces"] if p["basis"] == "ENVELOPE_OF_OPEN_PLAN"],
+            "stairs": stairs, "voids": voids, "not_built": not_built}
+
+
+def _room_offsets(rooms, base_y, defaults):
+    """Each room's finished floor above its level (split levels; 0.0 otherwise)."""
+    from acs_geometry_contract import room_floor_offset
+    fh = defaults.get("floor_height")
+    return [room_floor_offset(room, base_y, fh)[0] if isinstance(room, dict) else 0.0 for room in rooms]
+
+
+def _overlaps(opening, others):
+    return any(abs(opening[0] - o[0]) < (opening[1] + o[1]) / 2.0 - LINE_TOL for o in others)
+
+
+def _line_openings(rooms, offsets):
+    """Every opening of the level by wall line: {axis: [(fixed, room index, u
+    centre, width, bottom, top)]} sorted by line, heights above the level."""
+    out = {'x': [], 'z': []}
+    for k, (room, off) in enumerate(zip(rooms, offsets)):
+        for e, lst in room_openings(room).items():
+            axis, fixed, _, _ = edge_geom(e, room["rect"])
+            for uc, w, bottom, top in lst:
+                out[axis].append((fixed, k, uc, w, off + bottom, off + top))
+    for rows in out.values():
+        rows.sort(key=lambda row: row[0])
+    return out
+
+
+def _openings_on(line, axis, fixed, u0, u1, base, H, skip=None, inside=True):
+    """Openings on a wall line within [u0, u1], as (u, width, bottom, top) above
+    ``base``; an opening wholly below or above the wall is left out."""
+    rows = line[axis]
+    start = bisect.bisect_left(rows, fixed - LINE_TOL, key=lambda row: row[0])
+    found = []
+    for f, k, uc, w, bottom, top in rows[start:]:
+        if f > fixed + LINE_TOL:
+            break
+        if k == skip:
+            continue
+        if inside and not (u0 + LINE_TOL < uc < u1 - LINE_TOL):
+            continue
+        if not inside and not (uc - w / 2.0 < u1 - LINE_TOL and uc + w / 2.0 > u0 + LINE_TOL):
+            continue
+        rel = (uc, w, max(0.0, bottom - base), top - base)
+        if rel[3] <= LINE_TOL or rel[2] >= H - LINE_TOL or _overlaps(rel, found):
+            continue
+        found.append(rel)
+    return found
+
+
+def _neighbour_openings(rooms, offsets, line, defaults):
+    """{id(room): {edge: openings}}: doors, windows and docks another room lists
+    on this room's wall line (and this room does not), so its wall opens there."""
+    from acs_geometry_contract import wall_edges
+    out = {}
+    for k, (room, off) in enumerate(zip(rooms, offsets)):
+        try:
+            edges = wall_edges(room, bool(defaults.get("industrial")))
+        except ValueError:
+            continue  # build_room refuses malformed wall edges itself
+        if not edges:
+            continue
+        own = room_openings(room)
+        mode = room.get("walls")
+        H = room.get("wall_h", defaults["wall_h"])
+        H = WALL_MODE_HEIGHTS.get(mode, H) if isinstance(mode, str) else H
+        for e in edges:
+            axis, fixed, u0, u1 = edge_geom(e, room["rect"])
+            extra = [o for o in _openings_on(line, axis, fixed, u0, u1, off, H, skip=k)
+                     if not _overlaps(o, own[e])]
+            if extra:
+                out.setdefault(id(room), {})[e] = extra
+    return out
+
+
+def _wall_finish(bld, start, defaults):
+    hints = getattr(bld, '_presentation_wall_finishes', None)
+    if hints is not None:
+        for index in range(start, len(bld.parts)):
+            hints[index] = 'industrial_cladding' if defaults.get("industrial") else 'plaster'
+
+
+def _build_envelope(bld, pieces, line, base_y, defaults, fkey):
+    """The envelope wall pieces the drawings draw around wall-less rooms."""
+    t = defaults["wall_t"]
+    for k, p in enumerate(pieces):
+        H = p["top"] - p["base"]
+        if H <= 0 or p["u1"] - p["u0"] <= LINE_TOL:
+            continue
+        start = len(bld.parts)
+        wall_with_openings(bld, p["axis"], p["fixed"], p["u0"], p["u1"], base_y + p["base"], H, t,
+                           _openings_on(line, p["axis"], p["fixed"], p["u0"], p["u1"], p["base"], H, inside=False),
+                           "WALL", fkey, p.get("room") or "envelope", "env%s%d" % (p.get("edge") or "", k), "wall")
+        _wall_finish(bld, start, defaults)
+
+
+def _build_stair_rooms(bld, stairs, rooms, offsets, base_y, fkey, level_index):
+    """Each stair room's U stair on the floor it rises from (the IFC's boxes)."""
+    import acs_plan_ifc_elements as IFCE
+    by_id = {room.get("id"): off for room, off in zip(rooms, offsets)}
+    built = []
+    for s in stairs:
+        if s["role"] not in ("up", "both"):
+            continue
+        boxes = IFCE.room_stair_boxes(s, by_id.get(s["room_id"], 0.0))
+        t1 = s["frame"]["t1"]
+        for j, b in enumerate(boxes):
+            part = ("flight_a_%02d" % (j + 1) if j < t1 else "half_landing" if j == t1
+                    else "flight_b_%02d" % (j - t1))
+            index = bld.add_box(b["cx"], base_y + b["y0"] + b["h"] / 2.0, b["cz"], b["sx"], b["h"], b["sz"],
+                                "concrete_m", "OBJ|%s|%s|stair_room|%s" % (fkey, s["room_id"], part))
+            sources = getattr(bld, '_stair_room_sources', None)
+            if index is not None and sources is not None:
+                sources[index] = {
+                    "room_id": s["room_id"], "core_id": s.get("core_id"), "component_id": part,
+                    "source_level_index": level_index, "target_level_index": s["connects"].get("above")}
+        built.append(s)
+    return built
+
+
+def _report_parity(bld, level_index, floor_def, base_y, defaults, parity):
+    """What this level built beyond each room's own walls, for the glTF's scene
+    extras (acs_plan_parity): stated values, drafting defaults and what was not built."""
+    rooms = [r for r in (floor_def.get("rooms") or []) if isinstance(r, dict)]
+    report = bld.plan_parity
+    for room, off in zip(rooms, _room_offsets(rooms, base_y, defaults)):
+        if off:
+            report["raised_floors"].append({"level_index": level_index, "room_id": room.get("id"),
+                                            "floor_level_m": round(base_y + off, 6), "offset_m": round(off, 6)})
+    if not parity:
+        return
+    pieces = parity.get("envelope") or []
+    if pieces:
+        report["envelope_walls"].append({
+            "level_index": level_index, "pieces": len(pieces),
+            "length_m": round(sum(p["u1"] - p["u0"] for p in pieces), 6), "basis": "ENVELOPE_OF_OPEN_PLAN"})
+    for s in parity.get("stairs") or []:
+        if s["role"] not in ("up", "both"):
+            continue
+        report["stair_rooms"].append({
+            "level_index": level_index, "room_id": s["room_id"], "core_id": s.get("core_id"),
+            "target_level_index": s["connects"].get("above"), "risers": s["risers_total"],
+            "riser_m": s["riser_m"], "tread_m": s["tread_m"], "flight_width_m": s["flight_width_m"],
+            "rise_m": s["rise_m"], "stated": s["stated"], "drafting_defaults": s["drafting_defaults"],
+            "fitted": s["fitted"]})
+    for row in parity.get("not_built") or []:
+        report["not_built"].append(dict(row, level_index=level_index))
+
+
+def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceiling_holes=None, parity=None):
     """PHASE10_FOOTPRINT_PLATE (KI-3 / F-07) — كان لوح الدور يمتدّ على الموقع كلّه:
 
         bld.add_box(site["w"]/2.0, base_y - 0.075, site["d"]/2.0,
@@ -1105,21 +1358,43 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
     """
     site = defaults["site"]
     rooms = floor_def.get("rooms", []) or []
+    parity = parity or {}
+    # A stair room's flights open the plate of the floor they arrive at.
+    holes = list(holes or []) + list(parity.get("voids") or [])
+    # Split levels: each room's finished floor above the level (+1.05 for a
+    # dock-level cold store on a +0.15 ground floor). A sunken room opens the plate.
+    offsets = _room_offsets(rooms, base_y, defaults)
+    plate_holes = holes + [list(r["rect"]) for r, off in zip(rooms, offsets) if off < 0]
     site_rect = [0.0, 0.0, float(site.get("w") or 0.0),
                  float(site.get("d") or 0.0)]
     pp = PBR.plate_rect(_plate_rects(rooms, defaults), site_rect)
     pr = pp["rect"] if (pp.get("valid") and pp.get("rect")) else site_rect
     strips = [s for rect in (pp.get("rectangles") or [pr])
-              for s in PBR.slab_strips(*rect, holes or [])]
+              for s in PBR.slab_strips(*rect, plate_holes)]
     slab_t = defaults.get("slab_t", 0.15)
     for k, s in enumerate(strips):
         bld.add_box(s[0] + s[2] / 2.0, base_y - slab_t / 2.0, s[1] + s[3] / 2.0,
                     s[2], slab_t, s[3], "floor", "FLOOR|%s|slab|%d" % (fkey, k))
+    for room, off in zip(rooms, offsets):
+        if not off:
+            continue
+        # A raised floor is solid down to the level plate; its sides are the
+        # step at its edge. A sunken floor is a plate at its own level.
+        top, depth, kind = (off, off, "raised") if off > 0 else (off, slab_t, "sunken")
+        for k, s in enumerate(PBR.slab_strips(*room["rect"], holes)):
+            bld.add_box(s[0] + s[2] / 2.0, base_y + top - depth / 2.0, s[1] + s[3] / 2.0,
+                        s[2], depth, s[3], "floor", "FLOOR|%s|%s|%s_%d" % (fkey, room.get("id", "room"), kind, k))
+    line = _line_openings(rooms, offsets)
     room_defaults = {**defaults, 'holes': holes, 'ceiling_holes': ceiling_holes,
                      'declared_door_pairs': (_declared_door_pairs(rooms, fkey)
-                                             if defaults.get('apartment_pair_schema') else {})}
-    for room in rooms:
-        build_room(bld, room, fkey, base_y, room_defaults)
+                                             if defaults.get('apartment_pair_schema') else {}),
+                     'neighbour_openings': _neighbour_openings(rooms, offsets, line, defaults)}
+    for room, off in zip(rooms, offsets):
+        build_room(bld, room, fkey, base_y + off, room_defaults)
+    if parity.get("envelope"):
+        _build_envelope(bld, parity["envelope"], line, base_y, defaults, fkey)
+    if parity.get("stairs"):
+        _build_stair_rooms(bld, parity["stairs"], rooms, offsets, base_y, fkey, level.get("index"))
 
 
 # تقرير تغطية العناصر لآخر عملية تجميع (يقرأه المُختبِر) — دلالات:
@@ -1145,6 +1420,7 @@ def compile_building(data, out_path):
     }
     floors = data.get("floors", {})
     fh = data.get("floor_height", defaults["wall_h"] + 0.2)
+    defaults["floor_height"] = fh      # a split-level floor stands within one storey
     if defaults["apartment_pair_schema"]:
         # Close the floor line: a storey's walls stop at wall_h and the slab above
         # fills the rest of the storey, out to the outer wall faces (no slit).
@@ -1177,7 +1453,9 @@ def compile_building(data, out_path):
         holes = [v["rect"] for v in ((_arch or {}).get("voids") or [])
                  if v.get("level_index") == idx] if _arch else []
         ceiling_holes = [c['opening'] for c in _arch.get('stair_connections',[]) if c['source_level_index']==idx]
-        build_level(bld, lvl, fdef, base_y, defaults, fkey, holes, ceiling_holes)
+        parity = level_plan_parity(data, lvl, defaults["industrial"])
+        build_level(bld, lvl, fdef, base_y, defaults, fkey, holes, ceiling_holes, parity)
+        _report_parity(bld, idx, fdef, base_y, defaults, parity)
     n, size = bld.export_gltf(out_path)
     # دلالات التغطية: مرِّر excluded/added من meta كما هي (لا تُدمَج مع requested)
     meta = data.get("meta") or {}
