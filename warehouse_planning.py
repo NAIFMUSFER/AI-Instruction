@@ -21,6 +21,11 @@ DOCK_DOOR_W = 3.0           # 9-10 ft wide openings (2.74-3.05 m)        [dock]
 DOCK_DOOR_H = 3.0           # 10 ft high openings (3.05 m)                [dock]
 DOCK_PITCH = 4.0            # door centres, 12-14 ft (3.66-4.27 m)        [dock]
 DOCK_PITCH_MIN = 3.66       # 12 ft minimum centres                       [dock]
+# A door forklifts drive through: the low end of the dock opening the planner is
+# given (2.7-3.0 m, acs_understand KNOWLEDGE_WAREHOUSE). Narrower is a
+# pedestrian door. acs_plan_integrity blocks an edit that narrows a vehicle
+# door below it.                                                         [dock]
+VEHICLE_DOOR_MIN_W = 2.7
 MAX_DOCKS_PER_GROUP = 24    # canonical dock-group count limit (scorecard/handoff)
 # Planning depths (metres).
 STAGING_DEPTH_MIN = 16.0    # floor-drop one 53 ft / 13.6 m trailer load  [staging]

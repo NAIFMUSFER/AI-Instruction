@@ -62,6 +62,8 @@ class BridgeTests(unittest.TestCase):
 
     def test_edit_creates_draft_not_approved_replacement(self):
         self.ws.approve(self.rev.id, expected_head=self.ws.head, actor_label='fixture', confirmed=True, acknowledge_concept_only=True)
+        edited = model(); edited['floors']['g']['rooms'][1]['name'] = 'ممر معدّل'
+        self.u.apply_notes.return_value = edited
         new = B.propose_chat_edit(self.ws, [{'text': 'تعديل المجلس'}], expected_head=self.ws.head)
         self.assertNotEqual(new.id, self.rev.id)
         self.assertEqual(self.ws.baseline, self.rev.id)

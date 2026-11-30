@@ -99,8 +99,10 @@ class FixtureRunner:
             candidate=copy.deepcopy(kwargs['building'])
             b=next(room for room in candidate['floors']['ground']['rooms'] if room['id']=='b')
             # Inside a plot envelope B has no free side to widen into; the
-            # edit then only renames it, which still appends one revision.
-            if 'acs_plot_rules' in (candidate.get('meta') or {}):b['name']='B'
+            # edit then only renames it, which still appends one revision. The
+            # new name differs: a reply that leaves the plan as it was is now
+            # reported as «لم يتغيّر المخطط» and saves nothing (live QA R-1).
+            if 'acs_plot_rules' in (candidate.get('meta') or {}):b['name']='B ٢'
             else:b['rect'][2]=6
             return candidate
         if target.endswith('artifact_from_snapshot'):return S.artifact_from_snapshot(**kwargs)
