@@ -344,7 +344,28 @@ def check_app_tree(app_dir, modules, load_order):
             target = os.path.normpath(os.path.join(os.path.dirname(name), spec)).replace(os.sep, '/')
             if target in local_declared:
                 fails.append('eager account module %s imports local-only %s' % (name, target))
-    exempt = declared | (lazy_declared & lazy_loaded) | (local_declared & local_loaded)
+    # The 3D viewer route (review 2026-11-30, #22): loaded with import() by the
+    # account workspace when 3D is opened, never statically by an account module,
+    # and no account module imports three: a failed load of three must not stop
+    # sign-in, 2D review, approval or file export.
+    viewer_declared = A.viewer_order()
+    viewer_entry = 'ui/connected-workspace.mjs'
+    viewer_loaded = [os.path.normpath(os.path.join('ui', spec)).replace(os.sep, '/')
+                     for spec in re.findall(DYNAMIC_IMPORT_RE, modules.get(viewer_entry, '')) if spec.startswith('.')]
+    if viewer_loaded != viewer_declared:
+        fails.append('the 3D viewer route manifest (tools/frontend_viewer.txt) and the import() calls of '
+                     'public/app/%s disagree: %s vs %s' % (viewer_entry, viewer_declared, viewer_loaded))
+    for name in declared:
+        source = modules.get(name, '')
+        for spec in re.findall(r"(?:import|from)\s*['\"]([^'\"]+)['\"]", source):
+            target = os.path.normpath(os.path.join(os.path.dirname(name), spec)).replace(os.sep, '/')
+            if target in viewer_declared:
+                fails.append('eager account module %s statically imports the 3D viewer route module %s' % (name, target))
+            if spec == 'three' or spec.startswith('three/'):
+                fails.append('eager account module %s imports %s: a failed load of three would stop the '
+                             'signed-in workspace' % (name, spec))
+    exempt = declared | (lazy_declared & lazy_loaded) | (local_declared & local_loaded) \
+        | (set(viewer_declared) & set(viewer_loaded))
     for orphan in sorted(expected - exempt):
         fails.append('public/app/%s exists but public/app/main.js never '
                      'imports it — a module nothing loads is dead weight that '

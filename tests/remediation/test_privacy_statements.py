@@ -1,0 +1,137 @@
+"""The privacy page and the deployment notes say what the code does (review
+2026-11-30, #31 and #3).
+
+Each statement below is checked against the behaviour it describes, so the
+sentence and the code cannot drift apart again:
+
+- an uploaded original can be deleted from the interface (the page said no tool
+  existed: plan-upload.mjs has the button, acs_plan_sources.delete_source the action);
+- what the full designer sends to the AI provider: a PDF's chosen page alone,
+  never the whole file (the page said only the preview reaches the provider), and
+  the files are deleted from the provider when the run ends, with an expiry asked
+  for at upload; the start notice in the workspace says the same;
+- render.yaml's ACS_DESIGNER_USER_IDS: «*» opens the designer to every account,
+  with the limits; a named account is exempt from them.
+
+Offline: no network, no provider, no database.
+"""
+from __future__ import annotations
+
+import io
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE))
+
+import acs_agent_designer as D  # noqa: E402
+import acs_designer_workspace as DW  # noqa: E402
+import acs_plan_sources as PS  # noqa: E402
+
+PRIVACY = (ROOT / "public/privacy.html").read_text(encoding="utf-8")
+UPLOAD_UI = (ROOT / "public/app/ui/plan-upload.mjs").read_text(encoding="utf-8")
+WORKSPACE_UI = (ROOT / "public/app/ui/connected-workspace.mjs").read_text(encoding="utf-8")
+RENDER = (ROOT / "render.yaml").read_text(encoding="utf-8")
+ARABIC, ENGLISH = PRIVACY.split('<section class="card en"', 1)
+
+
+def plain(html):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", html))
+
+
+class DeletingAnOriginal(unittest.TestCase):
+    BUTTON = "حذف الملف من المشروع"
+
+    def test_the_page_names_the_delete_control_the_interface_has(self):
+        for gone in ("ولا تتوفر حاليًا أداة لحذفه من الواجهة", "the interface currently has no deletion control"):
+            self.assertNotIn(gone, PRIVACY)
+        self.assertIn("ويحذفه من رفعه من المشروع بزر «%s»" % self.BUTTON, plain(ARABIC))
+        self.assertIn("whoever uploaded it can delete it from the project with “%s”" % self.BUTTON, plain(ENGLISH))
+
+    def test_the_control_and_its_action_exist(self):
+        self.assertIn('<button id="cwDeleteSource" type="button" data-mutate disabled>%s</button>' % self.BUTTON, UPLOAD_UI)
+        self.assertIn("api({action:'delete',source_id:id})", UPLOAD_UI)
+        deleted = []
+
+        class Store:
+            def _request(self, method, path, payload=None, prefer=None):
+                if method == "DELETE":
+                    deleted.append(path)
+                    return [{"id": "x"}]
+                return []
+        row = {"id": "66666666-6666-4666-8666-000000000001", "created_by": "a", "sha256": "a" * 64}
+        with patch.object(PS, "source", return_value=row), patch.object(PS, "object_request") as objects:
+            PS.delete_source(Store(), "55555555-5555-4555-8555-555555555555", "a", row["id"])
+        self.assertTrue(deleted and objects.call_args_list, "the uploader's delete removes the row and its files")
+
+
+class WhatTheDesignerSends(unittest.TestCase):
+    def test_the_page_says_the_chosen_page_alone_goes_to_anthropic_and_is_deleted(self):
+        arabic, english = plain(ARABIC), plain(ENGLISH)
+        self.assertNotIn("تُرسل المعاينة عند بدء قراءة المخطط أو طلب تعديله. الملف الأصلي", arabic,
+                         "the page no longer says only the preview reaches the provider")
+        for words in ("وعند بدء «التصميم الكامل» من مخططك تُرسل الصفحة المختارة لكل دور إلى Anthropic",
+                      "من ملف PDF تُقتطع الصفحة المختارة وحدها على خادم ACS ولا يُرسل الملف كله",
+                      "وملف DXF يُرسل كاملًا مع صورة الجزء المختار منه",
+                      "تحذف ACS هذه الملفات من Anthropic بعد انتهاء التصميم، اكتمل أو تعثّر، وعند حذف المشروع أو الحساب",
+                      "أن تنتهي صلاحيتها بعد يوم واحد"):
+            self.assertIn(words, arabic)
+        for words in ("from a PDF only the chosen page, cut out on the ACS server, never the whole file",
+                      "ACS deletes these files from Anthropic when the design ends, finished or not, and when the "
+                      "project or the account is deleted", "expire after one day"):
+            self.assertIn(words, english)
+
+    def test_a_pdf_is_cut_to_the_chosen_page_before_it_is_sent(self):
+        from test_designer_workspace import pdf_plain, two_page_pdf
+        pdf = two_page_pdf()
+        rows = {"s1": ({"id": "s1", "media_type": "application/pdf", "page": 2}, pdf)}
+        with patch.object(PS, "read_source", lambda store, project, sid, part="original": rows[sid]), \
+                patch.object(PS, "check_file_scale", lambda *a: None):
+            plan = DW.read_plan(None, "p", {"mode": "preserve", "scale": None, "north": "up",
+                                            "floors": [{"source_id": "s1", "level": 0}]})
+        [floor] = plan["floors"]
+        self.assertNotEqual(floor["data"], pdf)
+        self.assertEqual(floor["page"], 1)
+        self.assertIn(b"UPPER-FLOOR-PAGE", pdf_plain(floor["data"]))
+        self.assertNotIn(b"GROUND-FLOOR-PAGE", pdf_plain(floor["data"]))
+
+    def test_the_files_expire_after_one_day_and_are_deleted_when_the_run_ends(self):
+        self.assertEqual(D.PLAN_FILE_EXPIRES_S, 24 * 3600, "«بعد يوم واحد»")
+        deleted = []
+        with patch.object(D, "delete_files", lambda ids, client=None: (deleted.extend(ids) or (list(ids), []))):
+            out = DW.purge_now({"id": "j", "checkpoint": {"kind": DW.KIND, "plan_files": ["file_abcdefgh01"]}})
+        self.assertEqual((deleted, out["plan_files_deleted"], out["plan_files"]), (["file_abcdefgh01"],) * 2 + ([],))
+
+    def test_the_workspace_says_the_same_before_the_design_starts(self):
+        notice = re.search(r"export const PLAN_TO_PROVIDER='([^']+)';", WORKSPACE_UI).group(1)
+        for words in ("تُرسل الصفحة المختارة لكل دور إلى Anthropic", "من ملف PDF الصفحة المختارة وحدها لا الملف كله",
+                      "وملف DXF كاملًا مع صورة الجزء المختار", "وتُحذف من Anthropic بعد انتهاء التصميم"):
+            self.assertIn(words, notice)
+        self.assertIn("'+PLAN_TO_PROVIDER+'", WORKSPACE_UI, "shown in the confirmation of a design from a drawing")
+
+
+class DesignerAccounts(unittest.TestCase):
+    def test_render_yaml_describes_the_list_as_the_code_reads_it(self):
+        block = RENDER[RENDER.index("# ACS Designer in the workspace (beta)"):RENDER.index("- key: ACS_DESIGNER_USER_IDS")]
+        text = " ".join(line.strip().lstrip("#").strip() for line in block.splitlines())
+        self.assertNotIn("account ids that may start a full design; empty = nobody", text)
+        for words in ("«*» opens the full design to every signed-in account",
+                      "held to the per-account daily designs and the shared daily cost cap",
+                      "is exempt from both limits", "Empty = nobody"):
+            self.assertIn(words, text)
+        named = "11111111-1111-4111-8111-111111111111"
+        with patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": "*," + named}):
+            self.assertEqual((DW.enabled("anyone"), DW.unlimited("anyone")), (True, False), "«*»: open, with the limits")
+            self.assertEqual((DW.enabled(named), DW.unlimited(named)), (True, True), "named: exempt")
+        with patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": ""}):
+            self.assertFalse(DW.enabled("anyone"), "empty: nobody")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

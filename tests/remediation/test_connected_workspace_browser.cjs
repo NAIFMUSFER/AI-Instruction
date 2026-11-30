@@ -126,7 +126,10 @@ async function verifyBuildingSeparateFromLand(page,width){
 (async()=>{
  // ACS_CONNECTED_UI_PORT picks the loopback port (two runs side by side need two).
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-ui-')),port=Number(process.env.ACS_CONNECTED_UI_PORT||8891);
- const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(port),'--database',path.join(tmp,'plans.sqlite3')],{cwd:ROOT,stdio:['ignore','pipe','pipe']});
+ // Four cases share the fixture account's generation quota (8 an hour by default);
+ // the fourth (three.js unreachable) needs room for its own generations.
+ const env={...process.env,ACS_RL_GEN_HOUR:process.env.ACS_RL_GEN_HOUR||'16',ACS_RL_GEN_DAY:process.env.ACS_RL_GEN_DAY||'50'};
+ const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(port),'--database',path.join(tmp,'plans.sqlite3')],{cwd:ROOT,env,stdio:['ignore','pipe','pipe']});
  let backendLog='';const appendBackend=b=>{backendLog=(backendLog+String(b)).slice(-12000);};
  child.stdout.on('data',appendBackend);child.stderr.on('data',appendBackend);
  let browser,activePage,activeCase;
@@ -145,9 +148,13 @@ for x in (20,100):
 w.write(sys.argv[1])`,pdfFixture]);
   let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:'+port+'/health')).ok){ready=true;break;}}catch(e){}await delay(250);}
   assert.ok(ready,'fixture backend did not start: '+backendLog);browser=await PW.launch();
-  for(const {width,noWebGL} of [{width:393},{width:1280},{width:393,noWebGL:true}]){
+  // Review 2026-11-30 (#22): with three.js unreachable (every /vendor/three@ request
+  // fails), sign-in, generation, the 2D review, approval and the SVG export still work,
+  // nothing asks for three before 3D is opened, and opening 3D says it could not load.
+  for(const {width,noWebGL,noThree} of [{width:393},{width:1280},{width:393,noWebGL:true},{width:393,noThree:true}]){
+   const limited=noWebGL||noThree,threeRequests=[];
    const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true}),page=await context.newPage();
-   activePage=page;activeCase={width,noWebGL:!!noWebGL};networkEvents.length=0;pageErrors.length=0;
+   activePage=page;activeCase={width,noWebGL:!!noWebGL,noThree:!!noThree};networkEvents.length=0;pageErrors.length=0;
    let blockJobPoll=false,comparisonPause=null,comparisonStarted=null;
    const workspaceActions=[];
    const errors=[];page.on('pageerror',e=>{errors.push(e.message);pageErrors.push(e.message.slice(0,1000));if(pageErrors.length>12)pageErrors.shift();});
@@ -173,6 +180,7 @@ w.write(sys.argv[1])`,pdfFixture]);
       return route.fulfill({response});
     }
     if(url.origin!==ORIGIN)return route.abort();
+    if(url.pathname.startsWith('/vendor/three@')){threeRequests.push(url.pathname);if(noThree)return route.abort('failed');}
     const f=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
     if(!f.startsWith(PUB+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return route.fulfill({status:404,body:''});
     return route.fulfill({status:200,headers:{'content-type':MIME[path.extname(f)]||'application/octet-stream','content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(f)});
@@ -189,7 +197,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.equal(await page.locator('#app canvas').count(),0,'public sign-in allocates no hidden legacy renderer');
    await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();
    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
-   if(!noWebGL){await verifyBuildingSeparateFromLand(page,width);await verifyPromptStarters(page,port,width);}
+   if(!limited){await verifyBuildingSeparateFromLand(page,width);await verifyPromptStarters(page,port,width);}
    await newProject(page,'مشروع قبول '+width);
    await page.locator('#cwBrief').waitFor({state:'visible'});
    await page.locator('#cwType').selectOption(width===393?'warehouse':'residential');
@@ -225,7 +233,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.equal(await page.locator('#cwBrief').inputValue(),description,'unsubmitted brief survives reload');
    assert.equal(await page.locator('#cwConfirmed').isChecked(),false,'reopening must not restore confirmation');
    assert.equal(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth>innerWidth),false,'brief evidence fits mobile width');
-   if(!noWebGL){
+   if(!limited){
     if(width===1280){
      await page.locator('#cwUnits').fill('2');
      await page.locator('#cwUnitsScope').selectOption('total');
@@ -262,7 +270,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
    const before=(await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation;
    assert.equal(await page.locator('#cwJobProgress').isVisible(),false,'idle projects show no running activity');
-   await page.locator(noWebGL?'[data-option=A]':'#cwGenerateSource').click();await confirmPaidGeneration(page);await page.locator('#cwRecoverJob').waitFor({state:'visible'});
+   await page.locator(limited?'[data-option=A]':'#cwGenerateSource').click();await confirmPaidGeneration(page);await page.locator('#cwRecoverJob').waitFor({state:'visible'});
    await page.locator('#cwJobProgress').waitFor({state:'visible'});
    assert.equal(await page.locator('#cwJobActivity').getAttribute('value'),null,'activity has no invented completion percentage');
    await page.waitForFunction(()=>Number(document.querySelector('#cwJobElapsed').dataset.seconds)>=1);
@@ -369,8 +377,17 @@ w.write(sys.argv[1])`,pdfFixture]);
    // QA E-4 (2026-11-29): every floor in one SVG, through the same approved route.
    const allPromise=page.waitForEvent('download');await page.locator('[data-format=svg][data-levels=all]').click();const allFloors=await allPromise;assert.match(allFloors.suggestedFilename(),/^مخطط-كل-الأدوار-V\d+\.svg$/,'one file with every floor');
    const sheets=(await fs.promises.readFile(await allFloors.path(),'utf8')).match(/class="acs-sheet"/g)||[];assert.equal(sheets.length,JSON.parse(lockedAfterRoof.review_packet.payload_json).projections.length,'one sheet per approved level');
+   assert.deepEqual(threeRequests,[],'nothing asks for three.js before 3D is opened');
    await page.locator('#cwShow3D').click();
-   if(noWebGL){
+   if(noThree){
+    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('تعذّر تحميل العرض ثلاثي الأبعاد الآن'));
+    assert.ok(threeRequests.length>0,'opening 3D asked for three.js');
+    assert.equal(await page.locator('#cwViewer canvas').count(),0);
+    assert.ok((await page.locator('#cwViewer').textContent()).includes('تعذّر تحميل العرض ثلاثي الأبعاد'),'the viewer says why');
+    assert.equal(await page.locator('#cwShow3D').isEnabled(),true,'3D can be tried again');
+    const svgAgain=page.waitForEvent('download');await page.locator('[data-format=svg]:not([data-levels])').click();
+    assert.match((await svgAgain).suggestedFilename(),/\.svg$/,'file export still works after the failed 3D load');
+   }else if(noWebGL){
     await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('العرض ثلاثي الأبعاد غير متاح'));
     assert.equal(await page.locator('#cwViewer canvas').count(),0);
     assert.equal(await page.locator('[data-format=svg]:not([data-levels])').isEnabled(),true);
@@ -418,7 +435,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwLogout').click();await page.locator('#acsAuthEmailToggle').waitFor({state:'visible'}); // signed out: the sign-in screen is back (email folded under its button)
    if(noWebGL)assert.ok(errors.every(e=>/WebGL context/.test(e)),JSON.stringify(errors));
    else assert.deepEqual(errors,[]);
-   console.log('PASS connected workspace '+width+(noWebGL?' without WebGL: 2D, save, approve, SVG, recover and logout remain available':': generation, reload, lock, approval, SVG, exact 3D, chat revision, logout'));
+   console.log('PASS connected workspace '+width+(noThree?' with three.js unreachable: sign-in, 2D, save, approve, SVG, recover and logout remain available; 3D says it could not load':noWebGL?' without WebGL: 2D, save, approve, SVG, recover and logout remain available':': generation, reload, lock, approval, SVG, exact 3D, chat revision, logout'));
    assert.deepEqual(routeErrors,[],'request routing failed during the case');
    closing=true;await context.close();
   }

@@ -18,7 +18,17 @@ DB-02), then deletes them the way the server does:
 - an account goes once its owner deleted their projects; its rows in someone
   else's project stay there without its id;
 - an account deleted directly (the dashboard) takes its projects with it;
-- a member still cannot remove the owner's membership by hand.
+- a member still cannot remove the owner's membership by hand;
+- review 2026-11-30 (#16): freeing the files marks the plan-source rows instead
+  of deleting them, so a Storage error never leaves stored originals that no
+  list shows; the marked rows let the owner delete their objects, and go only
+  with the project, once no object is left;
+- review 2026-11-30 (#14): a render the account made in someone else's project
+  no longer stops its deletion (23503) after its own projects were deleted;
+  acs_account_delete_blockers names what would, before anything is deleted,
+  and acs_delete_my_account says ACS_ACCOUNT_HAS_DEPENDENCIES, never 23503;
+- review 2026-11-30 (#3): freeing the files lists the drawings a design run
+  left at the AI provider, as provider-file:<id>, for the server to delete.
 
 Never touches a configured database. Missing PostgreSQL is a FAILURE, never a skip.
 
@@ -42,6 +52,7 @@ Q = "77777777-7777-4777-8777-777777777777"      # EDITOR's project; OWNER edits 
 R = "88888888-8888-4888-8888-888888888888"      # OWNER's empty second project
 JOB = "99999999-9999-4999-8999-999999999999"    # a saved design of P
 JOB_Q = "99999999-9999-4999-8999-000000000002"  # a saved design of Q
+RENDER = "cccccccc-cccc-4ccc-8ccc-000000000001"  # OWNER's render in Q (#14)
 DESIGN = "acs-design-files"
 q = M.quote
 
@@ -167,6 +178,14 @@ def main():
         sql += source(Q, "bbbbbbbb-bbbb-4bbb-8bbb-000000000002", OWNER, "d")
         sql += stored(P, "bbbbbbbb-bbbb-4bbb-8bbb-000000000001") + stored(Q, "bbbbbbbb-bbbb-4bbb-8bbb-000000000002")
         sql += designed(P, JOB) + designed(Q, JOB_Q)
+        # A design run of P whose drawing the provider could not delete when it ended (#3).
+        sql += ("update public.acs_workspace_jobs set checkpoint = jsonb_build_object('kind','designer','session_id',"
+                "'sesn_0000000001','plan_files',jsonb_build_array('file_left00000001','not a file id')) "
+                "where id='aaaaaaaa-aaaa-4aaa-8aaa-000000000001';")
+        # #14: OWNER, an editor of Q, made a render there.
+        sql += ("insert into public.acs_photoreal_renders(id,project_id,created_by,model,unit_price_usd,lighting,view_source,"
+                "capture_path) values (%s,%s,%s,'fal-ai/nano-banana-2/edit',0.08,'day','approved',%s);"
+                % (q(RENDER), q(Q), q(OWNER), q(Q + "/" + RENDER + "/capture")))
         if not execute(sql, "project history"):
             return 1
 
@@ -214,14 +233,27 @@ def main():
         sql += M.as_user(OWNER, refused(delete, "ACS_PROJECT_BUSY", "and its deletion"))
         sql += M.expect(rows("acs_plan_sources", P) + "=1", "a refused deletion removed nothing")
         sql += "update public.acs_workspace_jobs set state='FAILED', finished_at=now() where id='aaaaaaaa-aaaa-4aaa-8aaa-000000000002';"
-        sql += M.as_user(OWNER, M.expect("cardinality(%s)=4" % prepare, "the owner frees the four stored files of the project"))
-        sql += M.as_user(OWNER, M.expect("(%s) @> array[%s,%s,%s,%s]" % (
-            prepare, q(P + "/bbbbbbbb-bbbb-4bbb-8bbb-000000000001/original"),
-            q(P + "/bbbbbbbb-bbbb-4bbb-8bbb-000000000001/preview"), q(DESIGN + ":" + obj), q(DESIGN + ":" + manifest)),
-            "plan files by their name, designer files prefixed with their bucket"))
-        sql += M.expect(rows("acs_plan_sources", P) + "=0 and " + rows("acs_plan_sources", Q) + "=1",
-                        "only the plan-source rows of this project are gone")
+        plan_object = P + "/bbbbbbbb-bbbb-4bbb-8bbb-000000000001/original"
+        sql += policy("d", OWNER, plan_object, False, "a plan file a source row refers to cannot be deleted",
+                      bucket="acs-plan-sources")
+        sql += M.as_user(OWNER, M.expect("cardinality(%s)=5" % prepare,
+                                         "the owner frees the four stored files and the drawing left at the provider"))
+        sql += M.as_user(OWNER, M.expect("(%s) @> array[%s,%s,%s,%s,%s]" % (
+            prepare, q(plan_object),
+            q(P + "/bbbbbbbb-bbbb-4bbb-8bbb-000000000001/preview"), q(DESIGN + ":" + obj), q(DESIGN + ":" + manifest),
+            q("provider-file:file_left00000001")),
+            "plan files by their name, designer files prefixed with their bucket, provider files by their id"))
+        sql += M.expect(rows("acs_plan_sources", P) + "=1 and " + rows("acs_plan_sources", Q) + "=1"
+                        " and (select deleting_at is not null from public.acs_plan_sources where project_id=%s)"
+                        " and (select deleting_at is null from public.acs_plan_sources where project_id=%s)" % (q(P), q(Q)),
+                        "#16 the plan-source rows of this project stay, marked, until their files are gone")
+        sql += policy("d", OWNER, plan_object, True, "#16 a marked row lets the owner delete its file",
+                      bucket="acs-plan-sources")
+        sql += policy("d", OWNER, Q + "/bbbbbbbb-bbbb-4bbb-8bbb-000000000002/original", False,
+                      "#16 a row of another project still protects its file", bucket="acs-plan-sources")
         sql += M.as_user(OWNER, refused(delete, "ACS_PROJECT_FILES_REMAIN", "the project stays while a stored file is left"))
+        sql += M.expect(rows("acs_plan_sources", P) + "=1", "#16 a Storage error leaves the list of what is still stored")
+        sql += M.as_user(OWNER, M.expect("cardinality(%s)=5" % prepare, "#16 and the deletion can be tried again"))
         # The server deletes the objects through the Storage API, each from its own
         # bucket (the stub table stands in): the plan files first here.
         sql += "delete from storage.objects where bucket_id='acs-plan-sources' and name like %s;" % q(P + "/%")
@@ -240,14 +272,28 @@ def main():
         # The account: refused while it owns a project, then deleted.
         sql += M.as_user(OWNER, refused("public.acs_delete_my_account()", "ACS_ACCOUNT_HAS_PROJECTS",
                                         "an account that still owns a project is kept"))
+        sql += M.as_user(OWNER, M.expect("public.acs_account_delete_blockers() = '{}'::text[]",
+                                         "#14 its render in another project does not hold the account"))
+        # Anything that would still hold an account is named before anything is deleted.
+        sql += ("create table public.acs_hold_probe(id int, user_id uuid references auth.users(id));"
+                "insert into public.acs_hold_probe values (1, %s);" % q(STRANGER))
+        sql += M.as_user(STRANGER, M.expect("public.acs_account_delete_blockers() = array['acs_hold_probe']",
+                                            "#14 a reference that neither cascades nor goes null is named"))
+        sql += M.as_user(STRANGER, refused("public.acs_delete_my_account()", "ACS_ACCOUNT_HAS_DEPENDENCIES",
+                                           "#14 and the account says so, never a bare foreign-key error"))
+        sql += M.expect("exists (select 1 from auth.users where id=%s)" % q(STRANGER), "#14 that account is kept")
+        sql += "drop table public.acs_hold_probe;"
+        sql += M.as_user("", M.denied("public.acs_account_delete_blockers()", "an anonymous caller asks nothing"),
+                         role="anon")
         sql += M.as_user(OWNER, "select public.acs_project_delete_prepare(%s); select public.acs_delete_project(%s);" % (q(R), q(R)))
         sql += M.as_user(OWNER, M.expect("(public.acs_delete_my_account())->>'deleted'=%s" % q(OWNER), "the owner deletes their account"))
         sql += M.expect("not exists (select 1 from auth.users where id=%s)" % q(OWNER), "the account is gone")
         sql += M.expect("(select created_by is null from public.acs_plan_revisions where project_id=%s)" % q(Q)
                         + " and (select approved_by is null from public.acs_plan_approvals where project_id=%s)" % q(Q)
                         + " and (select created_by is null from public.acs_workspace_jobs where project_id=%s)" % q(Q)
-                        + " and (select created_by is null from public.acs_plan_sources where project_id=%s)" % q(Q),
-                        "its work in the project of another stays, without its id")
+                        + " and (select created_by is null from public.acs_plan_sources where project_id=%s)" % q(Q)
+                        + " and (select created_by is null from public.acs_photoreal_renders where id=%s)" % q(RENDER),
+                        "its work in the project of another stays, without its id (its render too, #14)")
         sql += M.expect("(select array_agg(user_id::text||':'||role) from public.acs_project_members where project_id=%s)=array[%s]"
                         % (q(Q), q(EDITOR + ":owner")), "and its membership there is gone")
         # The dashboard path: an owner with revisions, an approval, a handoff, a job and a source.
