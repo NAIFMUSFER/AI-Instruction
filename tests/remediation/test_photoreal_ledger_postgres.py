@@ -11,7 +11,8 @@ test_plan_rpc_membership_postgres, then, as synthetic members:
       acs_photoreal_begin, which sets the model and the price from the
       database's settings, for owners and editors only, and moved by
       acs_photoreal_record, the starter's own row only, along RUNNING ->
-      SUCCEEDED | FAILED | UNCERTAIN, with fal's request id written once; an
+      SUCCEEDED | FAILED | UNCERTAIN, with fal's request id written once and
+      carried by one render only; an
       account that forges priced rows through those functions counts in the
       spend the cap is checked against for no more than its allowance.
   #18 acs_photoreal_usage() returns the caller's own counts and nothing else;
@@ -207,6 +208,10 @@ def main():
         sql += M.expect("(select model = %s and lighting = 'sunset' and capture_path is null from "
                         "public.acs_photoreal_renders where id = %s)" % (q(VIDEO_MODEL), q(d)),
                         "#4 with the video model and its still’s time of day")
+        sql += M.as_user(EDITOR, M.expect("%s is null" % record(PROJECT, d, "submitted", "req-0000000001"),
+                                          "#4 a request id another render carries is refused: one fal request, one render"))
+        sql += M.expect("(select fal_request_id is null from public.acs_photoreal_renders where id = %s)" % q(d),
+                        "#4 so a real id cannot be copied onto a forged album’s first view")
         sql += M.as_user(EDITOR, run(record(PROJECT, d, "failed", code="PHOTOREAL_REFUSED")))
         sql += M.as_user(EDITOR, M.expect(refusal(begin(PROJECT, e, "video", duration=5, source_render=d),
                                                   "PHOTOREAL_SOURCE_INVALID"), "#4 a video starts from a finished still only"))

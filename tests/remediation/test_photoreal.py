@@ -100,9 +100,12 @@ class Store:
     def _headers(self):
         return {"Authorization": "Bearer member-token", "apikey": "publishable"}
 
-    def add(self, render_id, state="SUCCEEDED", actor=ACTOR, age_s=60, request_id=REQUEST, project=PROJECT,
+    def add(self, render_id, state="SUCCEEDED", actor=ACTOR, age_s=60, request_id="", project=PROJECT,
             kind="image", album_id=None, album_index=None, price=0.08, duration=None, failed_code=None):
-        """A row as the database holds it (a fixture written as the RPCs would)."""
+        """A row as the database holds it (a fixture written as the RPCs would);
+        each fixture carries its own request id unless one is named (None: never sent)."""
+        if request_id == "":
+            request_id = "fixture-" + render_id
         sent = request_id is not None or state == "UNCERTAIN"
         row = {"id": render_id, "project_id": project, "created_by": actor, "state": state, "model": P.MODEL["id"],
                "unit_price_usd": price, "lighting": "day", "view_source": "approved", "revision_id": None,
@@ -299,6 +302,9 @@ class Store:
             return None
         if r["fal_request_id"] and request and request != r["fal_request_id"]:
             return None
+        if not r["fal_request_id"] and request and any(o["fal_request_id"] == request and o["id"] != r["id"]
+                                                       for o in self.rows.values()):
+            return None                                       # one fal request, one render
         request = r["fal_request_id"] or request
         if event == "submitted":
             if a["p_request_id"] is None:
@@ -399,6 +405,7 @@ class Base(unittest.TestCase):
         P._PAUSE.update(until=0.0, code=None)
         P._REQUESTS.clear()
         P._LAST.clear()
+        P._OPENED_ALBUMS.clear()
         self.store, self.bucket, self.fal = Store(), Bucket(), Fal()
         self.spawned, self.alerts = [], []
         for p in (patch.object(P, "_http", self.fal), patch.object(DW, "object_request", self.bucket),

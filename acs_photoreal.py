@@ -35,6 +35,12 @@ finished, each with that first render as a second reference image
 colours and light; if the first failed they go without it. An album is one job
 of the project: its six run together and nothing else runs beside them. A
 failed view is not counted; an album counts once when any view did not fail.
+The later views are sent only for an album this server opened through album()
+(the limits and the cap checked): this process keeps the albums it opened, and
+after a restart sends a later view only once fal confirms the first view's
+recorded request id (one fal request belongs to one render). A view of an album
+opened by calling the database directly is FAILED, never sent
+(PHOTOREAL_ALBUM_UNVERIFIED).
 
 «جولة فيديو» (action «video»): a Kling image-to-video clip of 5 s (or 10 s)
 moving slowly around or into the building, from a finished still of the
@@ -197,6 +203,8 @@ _ERRORS = {
     "PHOTOREAL_DAILY_CAP_REACHED": "اكتملت الصور الواقعية المتاحة اليوم في المنصة. حاول غدًا؛ مجسّمك ومخططاتك كما هي.",
     "PHOTOREAL_ALBUM_CLOSED": "انتهى وقت إضافة صور هذا الألبوم. ابدأ ألبومًا جديدًا.",
     "PHOTOREAL_SOURCE_INVALID": "اختر صورة واقعية مكتملة من هذا المشروع لتبدأ منها الجولة.",
+    "PHOTOREAL_ALBUM_UNVERIFIED": "تعذّر إرسال هذه الصورة من الألبوم لأن بدايته لم تُسجَّل لدينا. ابدأ ألبومًا جديدًا؛ "
+                                  "لم تُحسب من صورك اليوم.",
     "PHOTOREAL_PAUSED": _PAUSED_MESSAGE,
     "PHOTOREAL_PROVIDER_KEY": _PAUSED_MESSAGE,
     "PHOTOREAL_PROVIDER_CREDIT": _PAUSED_MESSAGE,
@@ -623,6 +631,11 @@ _LAST: dict = {}
 _REQUESTS: dict = {}                 # render id -> fal request id, kept if its row write is lost
 _SIZES: dict = {}                    # album view -> its capture's (width, height), for its later request
 _FOLLOWING: set = set()              # albums a background thread follows
+# Albums whose later views this process may send: opened here through album()
+# (the limits and the cap checked), or, after a restart, whose first view fal
+# knows by its recorded request id. album id -> when (time.monotonic()).
+_OPENED_ALBUMS: dict = {}
+OPENED_KEEP_S = 2 * ALBUM_STALE_S
 
 
 def _lock(render_id):
@@ -1045,7 +1058,9 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
                               view_name=view_name)
         if not created:
             return _album_reply(store, project_id, album_id)
-        # The whole album is held against the cap and the account now.
+        # The whole album is held against the cap and the account now; its later
+        # views are this process's to send.
+        _opened(album_id)
         price = _price(row, price)
         for i in range(ALBUM_SIZE):
             LEDGER.add(_slot(album_id, i), actor_id, price, free, kind="album", group=album_id)
@@ -1111,9 +1126,56 @@ def _album_join(store, project_id, actor_id, key, album_id, render_id, index, vi
     return _album_reply(store, project_id, album_id)
 
 
+def _opened(album_id):
+    now = time.monotonic()
+    with _GUARD:
+        for old in [a for a, at in _OPENED_ALBUMS.items() if now - at > OPENED_KEEP_S]:
+            del _OPENED_ALBUMS[old]
+        _OPENED_ALBUMS[album_id] = now
+
+
+def _album_trusted(store, project_id, row, lead, key):
+    """Whether this server opened the album of a later view, so the view may be
+    sent at the platform's cost. True when this process opened it through
+    album() (the limits and the cap checked). After a restart: True when its
+    first view was sent by this server (recorded by the same account with fal's
+    request id, which fal knows); False when it cannot have been (an album
+    opened by calling the database directly: no request id, or one fal does not
+    know); None when fal cannot say now (asked again on the next poll)."""
+    album_id = row.get("album_id")
+    with _GUARD:
+        if album_id in _OPENED_ALBUMS:
+            return True
+    request_id = lead.get("fal_request_id") if isinstance(lead, dict) else None
+    if (not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id) or not lead.get("submitted_at")
+            or lead.get("created_by") != row.get("created_by") or lead.get("album_id") != album_id
+            or (lead.get("album_index") or 0) != 0 or lead.get("state") not in ("SUCCEEDED", "FAILED", "UNCERTAIN")):
+        return False
+    try:
+        status, data = _http("GET", status_url(request_id, MODEL["id"]), headers=_headers(key),
+                             timeout=STATUS_TIMEOUT_S, limit=STATUS_MAX_BYTES)
+    except Unreachable:
+        return None
+    if status in (200, 202) and _doc(data).get("status") in ("IN_QUEUE", "IN_PROGRESS", "COMPLETED"):
+        _opened(album_id)
+        return True
+    if status in (400, 404, 410, 422):
+        return False
+    return None
+
+
 def _send_view(store, project_id, row, key, lead, size):
     """Send one later view of an album, with the first render as its reference
-    when the first succeeded. The row as it stands (FAILED when fal refused)."""
+    when the first succeeded; only a view of an album this server opened
+    (_album_trusted), never one of an album opened around it. The row as it
+    stands (FAILED when fal refused, or when the album is not the server's)."""
+    trusted = _album_trusted(store, project_id, row, lead, key)
+    if not trusted:
+        age = _age_s(row)
+        if trusted is False or (age is not None and age > ALBUM_ITEM_RUN_LIMIT_S):
+            _log("warn", "photoreal_album_unverified", request_id=row["id"], album=row.get("album_id"))
+            return _end(store, project_id, row, "PHOTOREAL_ALBUM_UNVERIFIED", spent=False)
+        return row                                   # fal cannot say now: never sent unchecked
     try:
         url = signed_url(store, row["capture_path"])
         reference = None

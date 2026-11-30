@@ -114,6 +114,7 @@ class Base(unittest.TestCase):
         for held in (P._REQUESTS, P._LAST, P._SIZES):
             held.clear()
         P._FOLLOWING.clear()
+        P._OPENED_ALBUMS.clear()
         self.store, self.bucket, self.fal = Store(), T.Bucket(), Fal()
         self.spawned, self.alerts, self.slept = [], [], []
         for p in (patch.object(P, "_http", self.fal), patch.object(DW, "object_request", self.bucket),

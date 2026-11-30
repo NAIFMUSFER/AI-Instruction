@@ -14,12 +14,15 @@
 --     editor of the project, and refuses past the limits; acs_photoreal_record
 --     moves the starter's own row only along RUNNING -> SUCCEEDED | FAILED |
 --     UNCERTAIN and UNCERTAIN -> SUCCEEDED | FAILED, fal's request id written
---     once. These functions are the server's path, but a member's token can call
---     them too; what that buys is bounded: the price is the real one, the moves
---     are the real ones, and in the spend the cap is checked against no account
---     counts for more than its own day's allowance (the server's per-account
---     limits, which it passes), so an account weighs on the shared cap no more
---     than one that used its whole allowance.
+--     once and on one render only. These functions are the server's path, but a
+--     member's token can call them too; what that buys is bounded: the price is
+--     the real one, the moves are the real ones, and in the spend the cap is
+--     checked against no account counts for more than its own day's allowance
+--     (the server's per-account limits, which it passes), so an account weighs
+--     on the shared cap no more than one that used its whole allowance. Nor does
+--     it get anything sent: the server sends only the renders it started, and an
+--     album's later views only for an album it opened (after a restart, once fal
+--     confirms the first view's request id, which no other render may carry).
 -- #18 acs_photoreal_usage took the accounts to leave out from the caller and
 --     returned every account's spend. It now returns the caller's own counts per
 --     kind and nothing else. The platform's spend is computed only inside
@@ -79,6 +82,11 @@ alter table public.acs_photoreal_renders add constraint acs_photoreal_uncertain
   check (state <> 'UNCERTAIN' or (submitted_at is not null and finished_at is not null));
 create index if not exists acs_photoreal_renders_open
   on public.acs_photoreal_renders(project_id) where state in ('RUNNING','UNCERTAIN');
+-- One fal request belongs to one render (acs_photoreal_record refuses an id
+-- already recorded on another row): after a restart the server trusts an
+-- album's first view by its request id, so an id cannot be copied onto another.
+create index if not exists acs_photoreal_renders_request
+  on public.acs_photoreal_renders(fal_request_id) where fal_request_id is not null;
 
 -- ── 3. Members read the rows; only the functions below write them ──────────
 -- Revoking the table privileges revokes the column grants of 20261130180000 and
@@ -326,7 +334,8 @@ grant execute on function public.acs_photoreal_begin(uuid, uuid, text, text, tex
 
 -- ── 6. Moving a render on ───────────────────────────────────────────────────
 -- The member who started a render (still an owner or editor) records:
---   submitted   fal took it: its request id (written once); the state stays
+--   submitted   fal took it: its request id (written once, and carried by no
+--               other render); the state stays
 --   uncertain   RUNNING without a request id -> UNCERTAIN: sent, fal's answer lost
 --   succeeded   -> SUCCEEDED with the stored result (<project>/<render>/render or
 --               video.mp4, named here) and a request id (the row's or p_request_id)
@@ -360,6 +369,11 @@ begin
   end if;
   if r.fal_request_id is not null and p_request_id is not null and p_request_id <> r.fal_request_id then
     return null;                                    -- fal's request id is written once
+  end if;
+  if r.fal_request_id is null and p_request_id is not null
+     and exists (select 1 from public.acs_photoreal_renders o
+                 where o.fal_request_id = p_request_id and o.id <> r.id) then
+    return null;                                    -- one fal request, one render
   end if;
   request := coalesce(r.fal_request_id, p_request_id);
   if p_event = 'submitted' then

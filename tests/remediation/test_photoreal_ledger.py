@@ -20,6 +20,9 @@ the private bucket in memory):
       id is known, or after 30 minutes (still counted).
   #15 a render's follower stops as soon as its row is gone (the project
       deleted) or unreadable, and asks fal nothing more.
+  #4  (and the album path) an album's later views are sent only for an album
+      this server opened; one opened by calling the database directly gets
+      them FAILED, never sent; one fal request id belongs to one render.
 
 The database's own rules are tested on PostgreSQL in
 test_photoreal_ledger_postgres.py.
@@ -53,6 +56,7 @@ def restart():
     P._LAST.clear()
     P._SIZES.clear()
     P._FOLLOWING.clear()
+    P._OPENED_ALBUMS.clear()
 
 
 class Writes(T.Base):
@@ -317,6 +321,94 @@ class Follower(T.Base):
         self.assertEqual(len(self.fal.of("status")), 1)
         self.assertAlmostEqual(P.LEDGER.spend(), 0.08, msg="the view fal took stays counted; the five never sent are released")
         self.assertNotIn(AV.ALBUM, P._FOLLOWING)
+
+
+class AlbumOpenedAroundTheServer(AV.Base):
+    """An album's later views are sent at the platform's cost only for an album
+    this server opened through its start path (the limits and the cap checked).
+    One opened by calling the database's functions directly gets its later views
+    FAILED (PHOTOREAL_ALBUM_UNVERIFIED), never sent to fal; after a restart the
+    server's own album goes on once fal confirms its first view's request id."""
+
+    def forge(self, render, index, album=AV.ALBUM):
+        """A view written by the member's own token through acs_photoreal_begin,
+        around the server (no limit, no cap), with its capture uploaded."""
+        payload = dict.fromkeys(T.BEGIN_ARGS)
+        payload.update(p_project=PROJECT, p_render=render, p_kind="album_item", p_lighting="day",
+                       p_view_source="approved", p_album=album, p_album_index=index, p_view_name=AV.VIEWS[index])
+        self.assertTrue(self.store._request("POST", P.BEGIN_RPC, payload)["created"])
+        self.bucket.objects[PROJECT + "/" + render + "/capture"] = (AV.CAPTURES[index], "image/png")
+
+    def move(self, render, event, request=None):
+        return self.store._request("POST", P.RECORD_RPC, {"p_project": PROJECT, "p_render": render, "p_event": event,
+                                                           "p_request_id": request, "p_error_code": None})
+
+    def assert_refused_unsent(self, views, spend):
+        self.poll_album()
+        self.follow_album()
+        for index in views:
+            item = next(i for i in self.poll_album()["items"] if i["album_index"] == index)
+            self.assertEqual((item["state"], item["error_code"]), ("FAILED", "PHOTOREAL_ALBUM_UNVERIFIED"))
+            self.assertIn("لم تُحسب", item["error_message"])
+            row = self.store.rows[AV.ITEMS[index]]
+            self.assertEqual((row["fal_request_id"], row["submitted_at"]), (None, None), "recorded as never sent")
+        self.assertEqual(self.fal.of("submit"), [], "nothing of an album opened around the server is sent to fal")
+        self.assertAlmostEqual(self.store.spend(), spend, msg="its later views add nothing to the day's cap")
+
+    def test_an_album_opened_by_calling_the_database_directly_is_never_sent(self):
+        self.forge(AV.ITEMS[0], 0)
+        self.move(AV.ITEMS[0], "failed")                      # its first view "done", never sent
+        for index in (1, 2):
+            self.forge(AV.ITEMS[index], index)
+        self.assert_refused_unsent((1, 2), 0.0)
+        self.assertEqual(self.fal.calls, [], "no request id to check: fal is not even asked")
+
+    def test_a_first_view_with_a_request_id_fal_does_not_know_is_not_trusted(self):
+        self.forge(AV.ITEMS[0], 0)
+        self.move(AV.ITEMS[0], "submitted", "forged-00000001")
+        self.move(AV.ITEMS[0], "succeeded")
+        self.forge(AV.ITEMS[1], 1)
+        self.fal.status_of["forged-00000001"] = [(404, {"detail": "Request not found"})]
+        self.assert_refused_unsent((1,), 0.08)            # the forged first view itself, at the real price
+        self.assertEqual({AV.Fal.rid(c["url"]) for c in self.fal.of("status")}, {"forged-00000001"})
+
+    def test_a_request_id_of_another_render_cannot_be_copied_onto_a_first_view(self):
+        self.store.add(AV.STILL, request_id="req-still-0001")      # a real render of the member's
+        self.forge(AV.ITEMS[0], 0)
+        self.assertIsNone(self.move(AV.ITEMS[0], "submitted", "req-still-0001"), "one fal request, one render")
+        self.move(AV.ITEMS[0], "failed")
+        self.forge(AV.ITEMS[1], 1)
+        self.assert_refused_unsent((1,), 0.08)            # the member's real still only
+
+    def test_after_a_restart_the_servers_own_album_goes_on_once_fal_confirms_its_first_view(self):
+        self.view(0)
+        self.poll_album()                                     # the first view finishes
+        self.assertEqual(self.store.rows[AV.ITEMS[0]]["state"], "SUCCEEDED")
+        restart()
+        before = len(self.fal.of("status"))
+        self.view(1)
+        self.assertEqual(len(self.fal.of("status")) - before, 1, "fal is asked once about the first view")
+        sent = self.fal.of("submit")
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[1]["body"]["image_urls"],
+                         [self.signed(AV.ITEMS[1], "capture"), self.signed(AV.ITEMS[0], "render")])
+        self.view(2)
+        self.assertEqual(len(self.fal.of("status")) - before, 1, "then the album is the server's again")
+        self.assertEqual(len(self.fal.of("submit")), 3)
+
+    def test_when_fal_cannot_say_a_view_waits_and_is_never_sent_unchecked(self):
+        self.view(0)
+        self.poll_album()
+        restart()
+        self.fal.unreachable["status"] = P.Unreachable()
+        self.view(1)
+        self.assertEqual(self.store.rows[AV.ITEMS[1]]["state"], "RUNNING")
+        self.assertEqual(len(self.fal.of("submit")), 1, "only the first view was ever sent")
+        self.store.rows[AV.ITEMS[1]]["created_at"] = T.iso(P.ALBUM_ITEM_RUN_LIMIT_S + 5)
+        item = self.poll_album()["items"][1]
+        self.assertEqual((item["state"], item["error_code"]), ("FAILED", "PHOTOREAL_ALBUM_UNVERIFIED"))
+        self.assertEqual(len(self.fal.of("submit")), 1)
+        self.assertAlmostEqual(self.store.spend(), 0.08, msg="only the first view, which fal took")
 
 
 class Agreement(unittest.TestCase):
