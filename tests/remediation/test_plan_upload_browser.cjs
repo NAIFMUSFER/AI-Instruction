@@ -32,6 +32,14 @@ for i in range(0,3024,180): g.line([(i,0),(i+40,4032)],fill=(40,40,52),width=6)
 for j in range(0,4032,220): g.line([(0,j),(3024,j+30)],fill=(40,40,52),width=6)
 ex=Image.Exif(); ex[0x010F]='ExamplePhone'; ex[0x8825]={1:'N',2:(24.0,42.0,0.0)}
 im.save(d+'/phone_12mp.jpg','JPEG',quality=85,exif=ex)
+# Review 2026-11-30 (#23): a small phone photo (under 2576 px and 5 MB), turned
+# by its EXIF orientation (6: shown upright 600x800), with camera and GPS data.
+im=Image.new('RGB',(800,600),(236,232,222)); g=ImageDraw.Draw(im)
+for i in range(0,800,60): g.line([(i,0),(i,600)],fill=(40,40,52),width=4)
+for j in range(0,600,60): g.line([(0,j),(800,j)],fill=(40,40,52),width=4)
+g.rectangle([0,0,200,100],fill=(200,30,30))
+ex=Image.Exif(); ex[0x010F]='ExamplePhone'; ex[0x0112]=6; ex[0x8825]={1:'N',2:(24.0,42.0,0.0),3:'E',4:(46.0,40.0,0.0)}
+im.save(d+'/small_gps.jpg','JPEG',quality=90,exif=ex)
 # Not a plan: a colourful photo-like picture.
 im=Image.new('RGB',(1200,900)); px=im.load()
 import math
@@ -79,7 +87,7 @@ async function signIn(browser,width,project){
     const req=route.request(),url=new URL(req.url());
     if(url.hostname==='acs-engine.onrender.com'){
       if(req.method()==='POST'&&url.pathname.endsWith('/workspace'))bodies.push(req.postDataJSON());
-      if(req.method()==='POST'&&url.pathname.endsWith('/plan-source')){const b=req.postDataJSON();if(b.action!=='list')sources.push({action:b.action,media_type:b.media_type,page:b.page});}
+      if(req.method()==='POST'&&url.pathname.endsWith('/plan-source')){const b=req.postDataJSON();if(b.action!=='list')sources.push({action:b.action,media_type:b.media_type,page:b.page,data:b.data_base64});}
       return route.fulfill({response:await route.fetch({url:'http://127.0.0.1:'+PORT+url.pathname+url.search})});
     }
     if(url.origin!==ORIGIN)return route.abort();
@@ -181,6 +189,41 @@ async function runDxf(browser,dir,width){
   await page.locator('#cwDxfUnitPick').scrollIntoViewIfNeeded();await snap('08-dxf-unit-question');
   ok(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth<=innerWidth),'DXF: no horizontal scroll at '+width);
   ok(errors.length===0,'DXF: no page errors: '+errors.join(' | '));
+  await context.close();
+}
+
+// The size of a JPEG from its first frame header (SOF0/SOF2).
+function jpegSize(buf){
+  for(let i=2;i<buf.length-9;){
+    if(buf[i]!==0xFF){i++;continue;}
+    const marker=buf[i+1],length=buf.readUInt16BE(i+2);
+    if(marker===0xC0||marker===0xC2)return [buf.readUInt16BE(i+7),buf.readUInt16BE(i+5)];
+    i+=2+length;
+  }
+  return null;
+}
+
+// Review 2026-11-30 (#23): an image under the size limits was uploaded with its
+// EXIF, though the panel promises the camera and location data are removed on
+// the device. What leaves the browser now carries the pixels only, upright.
+async function runSmallPhoto(browser,dir,width){
+  const {context,page,errors,sources}=await signIn(browser,width,'صورة صغيرة '+width);
+  await page.locator('#cwStartMode').selectOption('upload');
+  ok((await page.locator('#cwUploadPanel').textContent()).includes('نحذف بيانات الكاميرا والموقع على جهازك قبل الرفع'),'#23: the panel promises it');
+  await page.locator('#cwPlanFile').setInputFiles(path.join(dir,'small_gps.jpg'));
+  await status(page,'المعاينة جاهزة');
+  const ready=await page.locator('#cwSourceStatus').textContent();
+  ok(!ready.includes('صغّرنا'),'#23: a small photo keeps its size');
+  await page.locator('#cwNotPlanConfirm').check().catch(()=>{});
+  await page.locator('#cwSaveSource').click();await status(page,'حُفظ الأصل');
+  const [sent]=sources.filter(s=>s.action==='upload');
+  const raw=Buffer.from(sent.data,'base64'),original=fs.readFileSync(path.join(dir,'small_gps.jpg'));
+  ok(original.includes(Buffer.from('Exif\0\0'))&&original.includes(Buffer.from('ExamplePhone')),'#23: the file chosen carries camera and GPS data');
+  ok(sent.media_type==='image/jpeg'&&raw[0]===0xFF&&raw[1]===0xD8,'#23: a JPEG is uploaded');
+  ok(!raw.includes(Buffer.from('Exif\0\0'))&&!raw.includes(Buffer.from('ExamplePhone'))&&!raw.includes(Buffer.from('http://ns.adobe.com/xap')),'#23: no EXIF, camera or XMP data leaves the device');
+  ok(JSON.stringify(jpegSize(raw))==='[600,800]','#23: upright as shown (EXIF orientation applied to the pixels): '+JSON.stringify(jpegSize(raw)));
+  ok(ready.includes('حذفنا بيانات الكاميرا والموقع من الصورة على جهازك.'),'#23: and the owner is told: '+ready);
+  ok(errors.length===0,'#23: no page errors: '+errors.join(' | '));
   await context.close();
 }
 
@@ -320,6 +363,7 @@ async function run(browser,dir,width){
     assert.ok(ready,'fixture backend did not start: '+log);
     browser=await PW.launch();
     for(const width of [393,1280])await run(browser,tmp,width);
+    await runSmallPhoto(browser,tmp,393);
     for(const width of [393,1280])await runDxf(browser,tmp,width);
     console.log('plan upload browser: '+checks+' checks passed');
   }catch(e){console.error(e);console.error(log.slice(-3000));process.exitCode=1;}

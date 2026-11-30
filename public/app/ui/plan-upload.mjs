@@ -45,6 +45,8 @@ export function planLikeness(source){
   // Density only rules out an (almost) empty page; a sparse drawing is still a plan.
   return {plan:ortho>=.62&&colour<=.3&&density>=.004,ortho,colour,density};
 }
+// Said once the image is redrawn (review 2026-11-30, #23), as the panel promises.
+export const STRIPPED='حذفنا بيانات الكاميرا والموقع من الصورة على جهازك.';
 export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=text=>text}) {
   const $=id=>root.querySelector('#'+id),MAX=LIMITS.file;
   let floorMap=[],file=null,pdf=null,preview64=null,rows=[],selected=null,epoch=0,ready=false,uploadId=null,objectUrl=null,uploading=false,opening=false;
@@ -182,18 +184,19 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
       if(img.naturalWidth*img.naturalHeight>LIMITS.pixels||Math.max(img.naturalWidth,img.naturalHeight)>LIMITS.side)throw new Error('أبعاد الصورة أكبر من 40 مليون بكسل أو 12000 بكسل للضلع. صدّر صورة أصغر.');
       img.dataset.media=png?'image/png':jpg?'image/jpeg':'image/webp';
       const before=[img.naturalWidth,img.naturalHeight];
-      if(Math.max(...before)>LIMITS.read||file.size>MAX){
-        file=await downscale(img,file,png);if(current!==epoch)return;
-        releasePreview();objectUrl=URL.createObjectURL(file);img.src=objectUrl;await img.decode();if(current!==epoch)return;
-        img.dataset.media=file.type;
-      }
+      // Every image is redrawn from its pixels on the device, whatever its size
+      // (review 2026-11-30, #23: a small photo left with its camera and GPS data):
+      // only the pixels are uploaded, upright as shown.
+      file=await downscale(img,file,png);if(current!==epoch)return;
+      releasePreview();objectUrl=URL.createObjectURL(file);img.src=objectUrl;await img.decode();if(current!==epoch)return;
+      img.dataset.media=file.type;
       img.hidden=false;ready=true;uploadId=crypto.randomUUID();flag(img);onOk();
-      notice((file.size&&before[0]!==img.naturalWidth?'صغّرنا الصورة من '+before.join('×')+' إلى '+img.naturalWidth+'×'+img.naturalHeight+' بكسل على جهازك (حد قراءة المخطط). ':'')+'المعاينة جاهزة. احفظ المخطط ثم راجع المتطلبات.');sync();
+      notice((before[0]!==img.naturalWidth?'صغّرنا الصورة من '+before.join('×')+' إلى '+img.naturalWidth+'×'+img.naturalHeight+' بكسل على جهازك (حد قراءة المخطط). ':'')+STRIPPED+' المعاينة جاهزة. احفظ المخطط ثم راجع المتطلبات.');sync();
     }
   }
   // Long side at most 2576 px (the vision read's limit), re-encoded from pixels:
   // no camera or GPS metadata leaves the device. A drawing stays PNG unless that
-  // is still over 5 MB; a photo becomes JPEG.
+  // is still over 5 MB; a photo becomes JPEG. Every image goes through here.
   async function downscale(img,source,png){
     const scale=Math.min(1,LIMITS.read/Math.max(img.naturalWidth,img.naturalHeight));
     const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
