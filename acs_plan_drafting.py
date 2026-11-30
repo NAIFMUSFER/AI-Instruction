@@ -145,10 +145,20 @@ def level_title_ar(level: dict, index: int) -> str:
 # ---------------------------------------------------------------------------
 # Walls: merged runs, cell coverage and outline loops
 # ---------------------------------------------------------------------------
-def _wall_runs(model: dict, rooms: list, snap: _Snap) -> list[tuple]:
+def _room_height(room: dict, default_h: float) -> float:
+    height = room.get("wall_h", default_h)
+    return float(height) if _num(height) else default_h
+
+
+def _wall_pieces(model: dict, rooms: list, snap: _Snap, offsets: dict | None = None) -> list[dict]:
+    """Every declared wall piece of the level, before merging.
+
+    ``base``/``top`` are metres above the level (a split-level room's walls start
+    at its own floor); only the IFC exporter reads them, the sheets do not.
+    """
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
-    runs = []
+    out = []
     for room in rooms:
         rect = room["rect"]
         try:
@@ -157,8 +167,7 @@ def _wall_runs(model: dict, rooms: list, snap: _Snap) -> list[tuple]:
         except ValueError as exc:
             raise PlanError("INVALID_GEOMETRY", "Declared room walls are malformed") from exc
         mode = room.get("walls")
-        height = room.get("wall_h", default_h)
-        height = height if _num(height) else default_h
+        height = _room_height(room, default_h)
         if mode == "glass":
             category = "glazed"
         elif mode in ("low", "rail"):
@@ -167,13 +176,27 @@ def _wall_runs(model: dict, rooms: list, snap: _Snap) -> list[tuple]:
             category = "cut" if 1.8 >= STD.CUT_PLANE_HEIGHT_M else "low"
         else:
             category = "cut" if height >= STD.CUT_PLANE_HEIGHT_M else "low"
+        # The height the 3D compiler builds for this wall mode (acs_compiler.build_room).
+        built = {"low": 1.10, "rail": 1.10, "half": 1.80}.get(mode, height) if isinstance(mode, str) else height
+        base = (offsets or {}).get(id(room), 0.0)
         pieces = [(e,) + _edge_line(e, rect)[1:] for e in edges]
         for edge, s0, s1 in spans:
             _, fixed, u0, _ = _edge_line(edge, rect)
             pieces.append((edge, fixed, u0 + s0, u0 + s1))
         for edge, fixed, u0, u1 in pieces:
             axis = _edge_line(edge, rect)[0]
-            runs.append((category, axis, snap(_fixed_dim(axis), fixed), snap(axis, u0), snap(axis, u1)))
+            out.append({"category": category, "axis": axis, "fixed": snap(_fixed_dim(axis), fixed),
+                        "u0": snap(axis, u0), "u1": snap(axis, u1), "base": base, "top": base + built,
+                        "room": room.get("id"), "edge": edge, "basis": "DECLARED_ROOM_WALL"})
+    return out
+
+
+def _wall_runs(model: dict, rooms: list, snap: _Snap) -> list[tuple]:
+    return _merge_runs(_wall_pieces(model, rooms, snap))
+
+
+def _merge_runs(pieces: list[dict]) -> list[tuple]:
+    runs = [(p["category"], p["axis"], p["fixed"], p["u0"], p["u1"]) for p in pieces]
     merged = []
     for key in sorted({(c, a, f) for c, a, f, _, _ in runs}):
         spans = sorted((u0, u1) for c, a, f, u0, u1 in runs if (c, a, f) == key and u1 - u0 > TOL)
@@ -188,6 +211,88 @@ def _wall_runs(model: dict, rooms: list, snap: _Snap) -> list[tuple]:
         if current:
             merged.append(key + tuple(current))
     return merged
+
+
+# ---------------------------------------------------------------------------
+# The building envelope (live QA 2026-11-29, E-4)
+# ---------------------------------------------------------------------------
+# A designer warehouse's rooms state no walls (``walls: "none"``, or the
+# industrial default for an operational zone): open-plan zones inside one hall.
+# Its sheets then drew no wall at all, and net area equalled axis area. An open
+# plan has no internal walls, but the outline of the building is a wall. These
+# roles are open to the air (or are railing-edged voids), so their outline is not
+# an envelope wall; a room that states its wall edges as a list keeps exactly the
+# edges it states.
+OPEN_AIR_WORDS = frozenset({
+    "porch", "terrace", "balcony", "veranda", "verandah", "patio", "deck", "courtyard", "garden",
+    "yard", "lawn", "pool", "parking", "carport", "driveway", "ramp", "canopy", "shade", "pergola",
+    "roof", "void", "atrium", "mezzanine", "apron", "outdoor", "outside", "external", "exterior",
+    "walkway", "path", "plaza", "setback", "playground", "court",
+})
+OPEN_AIR_EXACT = frozenset({"open_air", "truck_court", "loading_yard", "site", "street", "sidewalk"})
+INDOOR_COURT_ROLES = frozenset({"food_court", "court_room", "courtroom", "basketball_court", "sports_court"})
+OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
+
+
+def open_air(room: dict) -> bool:
+    """True for a room whose outline is not part of the building envelope."""
+    role = str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if role in INDOOR_COURT_ROLES:
+        return False
+    return role in OPEN_AIR_EXACT or bool(set(role.split("_")) & OPEN_AIR_WORDS)
+
+
+def _subtract(u0: float, u1: float, blocks: list) -> list:
+    out, cursor = [], u0
+    for b0, b1 in sorted(blocks):
+        if b1 <= cursor + TOL:
+            continue
+        if b0 > cursor + TOL:
+            out.append((cursor, min(b0, u1)))
+        cursor = max(cursor, b1)
+        if cursor >= u1 - TOL:
+            break
+    if cursor < u1 - TOL:
+        out.append((cursor, u1))
+    return [(a, b) for a, b in out if b - a > TOL]
+
+
+def _envelope_pieces(model: dict, level: dict, rooms: list, pieces: list, snap: _Snap,
+                     offsets: dict | None = None) -> list[dict]:
+    """Wall pieces on the building outline where no declared wall stands."""
+    if level.get("kind") == "roof":
+        return []
+    default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
+    inside = [r for r in rooms if not open_air(r)]
+    out = []
+    for room in inside:
+        if isinstance(room.get("walls"), list):
+            continue
+        rect = room["rect"]
+        height = _room_height(room, default_h)
+        category = "cut" if height >= STD.CUT_PLANE_HEIGHT_M else "low"
+        base = (offsets or {}).get(id(room), 0.0)
+        for edge in EDGES:
+            axis, fixed, u0, u1 = _edge_line(edge, rect)
+            blocks = []
+            for other in inside:
+                if other is room:
+                    continue
+                o_axis, o_fixed, o0, o1 = _edge_line(OPPOSITE[edge], other["rect"])
+                if o_axis == axis and abs(o_fixed - fixed) <= TOL and o1 > u0 + TOL and o0 < u1 - TOL:
+                    blocks.append((o0, o1))
+            spans = _subtract(u0, u1, blocks)
+            if not spans:
+                continue
+            fixed = snap(_fixed_dim(axis), fixed)
+            declared = [(p["u0"], p["u1"]) for p in pieces + out
+                        if p["axis"] == axis and abs(p["fixed"] - fixed) <= TOL]
+            for a, b in spans:
+                for s0, s1 in _subtract(a, b, declared):
+                    out.append({"category": category, "axis": axis, "fixed": fixed,
+                                "u0": snap(axis, s0), "u1": snap(axis, s1), "base": base, "top": base + height,
+                                "room": room.get("id"), "edge": edge, "basis": "ENVELOPE_OF_OPEN_PLAN"})
+    return out
 
 
 def _rect_of_run(axis: str, fixed: float, u0: float, u1: float, half: float) -> tuple:
@@ -368,7 +473,10 @@ def _point(axis: str, u: float, v: float) -> list:
     return [_q(u), _q(v)] if axis == "x" else [_q(v), _q(u)]
 
 
-def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, element_ids: dict, level: dict):
+def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, element_ids: dict, level: dict,
+              extras: dict | None = None):
+    """Doors, windows and docks as drawn. ``extras`` (optional) receives, in the
+    same order, the stated heights and sills the IFC exporter needs."""
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     records = {"doors": [], "windows": []}
     docks = []
@@ -398,6 +506,10 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
                 docks.append({"kind": "overhead", "axis": axis, "fixed": snap(_fixed_dim(axis), fixed),
                               "a": _q(uc - half), "b": _q(uc + half), "width": _q(dock["width"]),
                               "source_ids": [s for s in [element_ids.get((room["id"], "docks", dock.get("id")))] if s]})
+                if extras is not None:
+                    extras.setdefault("docks", []).append({
+                        "room": room.get("id"), "id": "%s_%d" % (dock.get("id") or "dock", i),
+                        "height": float(dock["height"]) if _num(dock.get("height")) else None, "sill": 0.0})
 
     def grouped(collection):
         rows = sorted(records[collection], key=lambda r: (r["axis"], r["fixed"], r["uc"], r["room"]["id"], r["index"]))
@@ -439,6 +551,12 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
             hinge, latch = (a, b) if hinge_low else (b, a)
             leaves.append({"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
                            "open": _point(axis, hinge, face + sign * width), "radius": _q(width)})
+        if extras is not None:
+            heights = [r["item"]["height"] for r in group["records"] if _num(r["item"].get("height"))]
+            extras.setdefault("doors", []).append({
+                "room": hosts[0].get("id"), "id": group["records"][0]["item"].get("id"),
+                "height": max(heights) if heights else None, "sill": 0.0,
+                "glass": any(r["item"].get("material") == "glass" for r in group["records"])})
         doors.append({
             "kind": "double" if len(leaves) == 2 else "single", "axis": axis, "fixed": fixed,
             "a": a, "b": b, "width": _q(width), "wall_thickness": _q(thick), "leaves": leaves,
@@ -450,6 +568,12 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
     windows = []
     for group in grouped("windows"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]
+        if extras is not None:
+            item = group["records"][0]["item"]
+            extras.setdefault("windows", []).append({
+                "room": group["records"][0]["room"].get("id"), "id": item.get("id"),
+                "height": float(item["height"]) if _num(item.get("height")) else None,
+                "sill": float(item["sill"]) if _num(item.get("sill")) else None})
         windows.append({
             "axis": axis, "fixed": fixed, "a": _q(uc - width / 2), "b": _q(uc + width / 2),
             "width": _q(width), "wall_thickness": _q(t if _covered(runs, axis, fixed, uc) else 0.0),
@@ -464,7 +588,9 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
 # ---------------------------------------------------------------------------
 # Stairs and lifts
 # ---------------------------------------------------------------------------
-def _stairs(model: dict, level: dict, rooms: list) -> tuple[list, list]:
+def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None) -> tuple[list, list]:
+    """Stairs of the explicit U-stair contract. A stair object without a declared
+    ``form`` (the 3D's plain straight-run stair) is handed to ``generic``."""
     import acs_stairs
     index = level["index"]
     found, skipped, seen = [], [], set()
@@ -476,6 +602,9 @@ def _stairs(model: dict, level: dict, rooms: list) -> tuple[list, list]:
     for template, source_rooms, own in sources:
         for room in source_rooms:
             for obj in room.get("objects") or []:
+                if own and generic is not None and _plain_stair_object(obj):
+                    generic.append((room, obj))
+                    continue
                 if not isinstance(obj, dict) or obj.get("kind") != "stairs":
                     continue
                 key = (template, room.get("id"), obj.get("id"))
@@ -569,6 +698,303 @@ def _stairs(model: dict, level: dict, rooms: list) -> tuple[list, list]:
 
 
 # ---------------------------------------------------------------------------
+# Stair rooms and plain stair objects (live QA 2026-11-29, E-4)
+# ---------------------------------------------------------------------------
+# A designer building's stairs are stair rooms (role "stairs", the same core_id
+# and rectangle on every floor they serve), sometimes with the designer's own
+# figures under "stair" (risers, tread, flight width, the floor-landing end);
+# every sheet drew none of them. A stair room is drawn on every level it serves
+# as a U (dog-leg) stair fitted inside its walls: two flights beside each other,
+# the half landing at the far end, treads, the 1.2 m cut with its break line, the
+# up/down arrows and labels. Figures the room states are used as stated; any
+# other comes from acs_drafting_standards and is disclosed as a drafting default.
+# A plain stair object (kind "stairs" without the U-stair contract) is the 3D's
+# straight-run stair: drawn as the compiler builds it (round(h/0.17) steps).
+STAIR_ROLES = frozenset({"stairs", "stair"})
+STAIR_ROOM_GAP_M = 0.1       # the well between the flights when the room states none
+STAIR_ROOM_MIN_TREAD_M = 0.12
+
+
+def _plain_stair_object(obj) -> bool:
+    if not isinstance(obj, dict) or "form" in obj or "stair_provenance" in obj:
+        return False
+    import acs_object_library as L
+    return L.obj_kind(obj) == "stairs"
+
+
+def _residential(model: dict) -> bool:
+    kind = str((model.get("meta") or {}).get("type", "residential")).lower()
+    return any(word in kind for word in ("resid", "villa", "apartment", "house", "home", "dwelling"))
+
+
+def _elevations(model: dict) -> list:
+    """(elevation, level) for every level, lowest first; levels without one are skipped."""
+    from acs_geometry_contract import level_elevation
+    fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    out = []
+    for lv in model.get("levels") or []:
+        try:
+            out.append((level_elevation(lv, fh), lv))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return sorted(out, key=lambda row: (row[0], row[1].get("index", 0)))
+
+
+def _same_core(room: dict, other) -> bool:
+    if not isinstance(other, dict) or str(other.get("role") or "").lower() not in STAIR_ROLES:
+        return False
+    if room.get("core_id") and other.get("core_id"):
+        return other.get("core_id") == room.get("core_id")
+    a, b = room.get("rect"), other.get("rect")
+    return (isinstance(b, list) and len(b) == 4 and all(_num(v) for v in b)
+            and all(abs(float(p) - float(q)) <= 0.01 for p, q in zip(a, b)))
+
+
+def stair_room_links(model: dict, level: dict, room: dict) -> dict:
+    """The floors a stair room serves from ``level``: the adjacent levels (by
+    elevation) whose plan holds the same stair core. Elevations are each room's
+    own finished floor (split levels included)."""
+    from acs_geometry_contract import room_floor_offset
+    fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    rows = _elevations(model)
+    position = next((i for i, (_, lv) in enumerate(rows) if lv is level or lv.get("index") == level.get("index")), None)
+    out = {"above": None, "below": None}
+    if position is None:
+        return out
+    here = rows[position][0] + room_floor_offset(room, rows[position][0], fh)[0]
+    for key, step in (("above", 1), ("below", -1)):
+        k = position + step
+        if not 0 <= k < len(rows):
+            continue
+        elevation, other = rows[k]
+        floor = model["floors"].get(other.get("template")) or {}
+        mate = next((r for r in floor.get("rooms") or [] if _same_core(room, r)), None)
+        if mate is not None:
+            floor_at = elevation + room_floor_offset(mate, elevation, fh)[0]
+            out[key] = {"level_index": other.get("index"), "room_id": mate.get("id"),
+                        "rise_m": _q(abs(floor_at - here))}
+    out["floor_m"] = _q(here)
+    return out
+
+
+def _stated(stair: dict, *keys):
+    for key in keys:
+        value = stair.get(key)
+        if _num(value) and value > 0:
+            return float(value)
+    return None
+
+
+def _entry_end(room: dict, along_x: bool, stair: dict) -> str:
+    ends = ("W", "E") if along_x else ("N", "S")
+    stated = stair.get("floor_landing_end")
+    if stated in ends:
+        return stated
+    x, z, w, d = room["rect"]
+    for door in room.get("doors") or []:
+        if not isinstance(door, dict) or door.get("edge") not in EDGES or not _num(door.get("offset")):
+            continue
+        if door["edge"] in ends:
+            return door["edge"]
+        # A door on a long side: the end nearer the door is the floor landing.
+        length = w if along_x else d
+        return ends[0] if door["offset"] <= length / 2 else ends[1]
+    return ends[0]
+
+
+def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict) -> tuple[dict | None, str | None]:
+    """One U stair fitted in a stair room's clear rectangle, or (None, reason)."""
+    stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
+    x0, z0, x1, z1 = clear
+    along_x = (x1 - x0) >= (z1 - z0)
+    length, span = (x1 - x0, z1 - z0) if along_x else (z1 - z0, x1 - x0)
+    if span < 0.6 or length < 1.2:
+        return None, "STAIR_ROOM_TOO_SMALL"
+    above, below = links.get("above"), links.get("below")
+    role = "both" if above and below else "up" if above else "down" if below else "none"
+    fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    rise = (above or below or {}).get("rise_m") or fh
+    kind = "dwelling" if _residential(model) else "general"
+    defaults = []
+    risers = stair.get("risers")
+    if type(risers) is not int or not 2 <= risers <= 80:
+        risers = max(2, int(math.ceil(rise / STD.STAIR[kind]["riser_max_m"]["value"] - 1e-9)))
+        defaults.append("risers")
+    tread = _stated(stair, "tread_m", "tread")
+    if tread is None:
+        tread = STD.STAIR[kind]["tread_min_m"]["value"]
+        defaults.append("tread_m")
+    fw = _stated(stair, "flight_w", "flight_width_m", "flight_width")
+    if fw is None:
+        fw = (span - STAIR_ROOM_GAP_M) / 2
+        defaults.append("flight_width_m")
+    fitted = []
+    if 2 * fw > span + TOL:
+        fw = span / 2
+        fitted.append("flight_width_m")
+    gap = max(0.0, span - 2 * fw)
+    n1 = (risers + 1) // 2
+    n2 = risers - n1
+    t1, t2 = n1 - 1, max(n2 - 1, 0)
+    mid = min(fw, length * 0.4)
+    landing = length - mid
+    if t1 * tread > landing + TOL:
+        tread = landing / t1 if t1 else tread
+        fitted.append("tread_m")
+    if tread < STAIR_ROOM_MIN_TREAD_M:
+        return None, "STAIR_ROOM_TOO_SMALL"
+    entry = max(0.0, landing - t1 * tread)
+    end = _entry_end(room, along_x, stair)
+
+    def world(u, v):
+        if along_x:
+            return [_q(x0 + u), _q(z0 + v)] if end == "W" else [_q(x1 - u), _q(z1 - v)]
+        return [_q(x0 + v), _q(z0 + u)] if end == "N" else [_q(x1 - v), _q(z1 - u)]
+
+    riser = rise / risers
+    cut = min(t1, max(1, int(math.ceil(STD.CUT_PLANE_HEIGHT_M / riser)))) if riser > 0 else t1
+    a0 = landing - t1 * tread           # first riser of the flight up from this floor
+    b0 = landing - t2 * tread           # first riser of the flight that returns to it
+    up = role in ("up", "both")
+    u_cut = a0 + (cut + 0.5) * tread
+    solid, overhead = [], []
+
+    def put(segment, above_cut):
+        (overhead if (above_cut and role == "up") else solid).append(segment)
+
+    for k in range(t1 + 1):              # flight A: v in [0, fw]
+        u = a0 + k * tread
+        put([world(u, 0.0), world(u, fw)], up and k > cut)
+    for k in range(t2 + 1):              # flight B: v in [span - fw, span]
+        u = b0 + k * tread
+        put([world(u, span - fw), world(u, span)], up)
+    for v in (0.0, fw):
+        if up and u_cut < landing - TOL:
+            put([world(a0, v), world(u_cut, v)], False)
+            put([world(u_cut, v), world(landing, v)], True)
+        else:
+            put([world(a0, v), world(landing, v)], False)
+    for v in (span - fw, span):
+        put([world(b0, v), world(landing, v)], up)
+    put([world(landing, 0.0), world(landing, span)], up)
+    va, vb = fw / 2, span - fw / 2
+    mid_u = landing + mid * 0.2
+    label_u = a0 - entry / 2 if entry > 0.3 else a0 - 0.25
+    item = {"object_id": None, "room_id": room.get("id"), "role": role, "own": True,
+            "basis": "STAIR_ROOM", "core_id": room.get("core_id"),
+            "landing_center": world(landing + mid * 0.62, span / 2),
+            "landing_size": [_q(mid * 0.7), _q(span)] if along_x else [_q(span), _q(mid * 0.7)],
+            "risers_total": risers, "risers_per_flight": n1, "tread_m": _q(tread), "riser_m": _q(riser),
+            "flight_width_m": _q(fw), "rise_m": _q(rise), "floor_landing_end": end,
+            "stated": sorted({"risers", "tread_m", "flight_width_m"} - set(defaults)),
+            "drafting_defaults": defaults, "fitted": fitted,
+            "connects": {k: (links.get(k) or {}).get("level_index") for k in ("above", "below")},
+            "solid": solid, "overhead": overhead, "break": None, "arrows": []}
+    if up:
+        item["break"] = [world(u_cut + 0.6 * tread, -0.05), world(u_cut - 0.6 * tread, fw + 0.05)]
+    if role == "up":
+        item["arrows"].append({"kind": "up", "points": [world(a0, va), world(mid_u, va), world(mid_u, vb), world(b0, vb)],
+                               "label": "صعود", "label_at": world(label_u, va)})
+    elif role == "down":
+        item["arrows"].append({"kind": "down", "points": [world(b0, vb), world(mid_u, vb), world(mid_u, va), world(a0, va)],
+                               "label": "نزول", "label_at": world(label_u, vb)})
+    elif role == "both":
+        item["arrows"].append({"kind": "up", "points": [world(a0, va), world(u_cut, va)],
+                               "label": "صعود", "label_at": world(label_u, va)})
+        item["arrows"].append({"kind": "down", "points": [world(b0, vb), world(landing - 0.1 * tread, vb)],
+                               "label": "نزول", "label_at": world(label_u, vb)})
+    # Local frame for the IFC exporter: flights start at a0/b0 and meet the landing.
+    item["frame"] = {"along_x": along_x, "end": end, "clear": [_q(v) for v in clear], "length": _q(length),
+                      "span": _q(span), "a0": _q(a0), "b0": _q(b0), "landing": _q(landing), "mid": _q(mid),
+                      "t1": t1, "t2": t2, "gap": _q(gap)}
+    return item, None
+
+
+def _object_stair(room: dict, obj: dict, k: int) -> dict | None:
+    """The 3D compiler's straight-run stair object, as drawn on the plan."""
+    import acs_object_library as L
+    dw, dd, dh = L.OBJ_LIB["stairs"][:3]
+    w = float(obj.get("w") or dw) if _num(obj.get("w") or dw) else dw
+    d = float(obj.get("d") or dd) if _num(obj.get("d") or dd) else dd
+    h = float(obj.get("h") or dh) if _num(obj.get("h") or dh) else dh
+    rx, rz, rw, rd = (float(v) for v in room["rect"])
+    pitch = float(obj.get("pitch") or 1.2) if _num(obj.get("pitch") or 1.2) else 1.2
+    along_x = obj.get("dir") != "z"
+    ox = float(obj["x"]) if _num(obj.get("x")) else rw / 2
+    oz = float(obj["z"]) if _num(obj.get("z")) else rd / 2
+    ox += pitch * k if along_x else 0.0
+    oz += 0.0 if along_x else pitch * k
+    if ox > rw + 2 or oz > rd + 2 or w <= 0 or d <= 0 or h <= 0:
+        return None
+    rot = math.radians(float(obj.get("rot") or 0.0)) if _num(obj.get("rot") or 0.0) else 0.0
+    co, sn = math.cos(rot), math.sin(rot)
+    cx, cz = rx + ox, rz + oz
+
+    def world(a, b):
+        return [_q(cx + a * co - b * sn), _q(cz + a * sn + b * co)]
+
+    n = int(max(4, round(h / 0.17)))
+    rise, run = h / n, d / n
+    cut = min(n - 1, max(1, int(math.ceil(STD.CUT_PLANE_HEIGHT_M / rise)))) if h > STD.CUT_PLANE_HEIGHT_M else n
+    b_cut = -d / 2 + (cut + 0.5) * run
+    solid, overhead = [], []
+    for i in range(n + 1):
+        b = -d / 2 + i * run
+        (overhead if i > cut else solid).append([world(-w / 2, b), world(w / 2, b)])
+    for a in (-w / 2, w / 2):
+        if cut < n:
+            solid.append([world(a, -d / 2), world(a, b_cut)])
+            overhead.append([world(a, b_cut), world(a, d / 2)])
+        else:
+            solid.append([world(a, -d / 2), world(a, d / 2)])
+    item = {"object_id": obj.get("id"), "room_id": room.get("id"), "role": "up", "own": True,
+            "basis": "STAIR_OBJECT", "landing_center": world(0.0, d / 2 + 1.0), "landing_size": [_q(w), _q(0.1)],
+            "risers_per_flight": n, "tread_m": _q(run), "riser_m": _q(rise), "rise_m": _q(h),
+            "solid": solid, "overhead": overhead, "break": None, "arrows": [],
+            "box": {"center": [_q(cx), _q(cz)], "w": _q(w), "d": _q(d), "h": _q(h), "rot": _q(math.degrees(rot)),
+                     "y": _q(float(obj.get("y") or 0.0)) if _num(obj.get("y") or 0.0) else 0.0, "n": n}}
+    end = d / 2 - run / 2 if cut >= n else b_cut
+    item["arrows"].append({"kind": "up", "points": [world(0.0, -d / 2 + run / 2), world(0.0, end)],
+                           "label": "صعود", "label_at": world(0.0, -d / 2 - 0.3)})
+    if cut < n:
+        item["break"] = [world(-w / 2 - 0.05, b_cut + 0.6 * run), world(w / 2 + 0.05, b_cut - 0.6 * run)]
+    return item
+
+
+def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
+                 drawn: list | None = None) -> tuple[list, list]:
+    """Plain stair objects of this level, then every stair room without a stair
+    object of its own and without a U-stair contract arriving into it (``drawn``)."""
+    import acs_object_library as L
+    items, skipped = [], []
+    for room, obj in generic:
+        count = obj.get("count") if type(obj.get("count")) is int else 1
+        for k in range(max(1, min(count, 200))):
+            item = _object_stair(room, obj, k)
+            if item is None:
+                if k == 0:
+                    skipped.append({"room_id": room.get("id"), "object_id": obj.get("id"),
+                                    "reason": "STAIR_GEOMETRY_NOT_DRAWABLE"})
+                break
+            items.append(item)
+    for room in rooms:
+        if str(room.get("role") or "").lower() not in STAIR_ROLES:
+            continue
+        if any(isinstance(o, dict) and (o.get("kind") == "stairs" or L.obj_kind(o) == "stairs")
+               for o in room.get("objects") or []):
+            continue  # the room's own stair object is drawn instead
+        x, z, w, d = room["rect"]
+        if any(x < s["landing_center"][0] < x + w and z < s["landing_center"][1] < z + d for s in drawn or []):
+            continue  # a U-stair contract from another floor already draws this core
+        item, reason = _room_stair(model, level, room, clear_of(room), stair_room_links(model, level, room))
+        if item is None:
+            skipped.append({"room_id": room.get("id"), "object_id": None, "reason": reason})
+        else:
+            items.append(item)
+    return items, skipped
+
+
+# ---------------------------------------------------------------------------
 # Dimensions
 # ---------------------------------------------------------------------------
 def _dedupe(points: list) -> list:
@@ -623,14 +1049,31 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
     half = t / 2
     snap = _Snap()
-    runs = _wall_runs(model, rooms, snap)
+    # Split levels: each room's own finished floor above the level (E-4).
+    from acs_geometry_contract import level_elevation, room_floor_offset
+    fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    try:
+        elevation = level_elevation(level, fh)
+    except (KeyError, TypeError, ValueError):
+        elevation = 0.0
+    offsets, level_problems = {}, []
+    for room in rooms:
+        offset, problem = room_floor_offset(room, elevation, fh)
+        if offset:
+            offsets[id(room)] = offset
+        if problem:
+            level_problems.append({"room_id": room.get("id"), "object_id": None, "reason": problem})
+    pieces = _wall_pieces(model, rooms, snap, offsets)
+    envelope = _envelope_pieces(model, level, rooms, pieces, snap, offsets)
+    runs = _merge_runs(pieces + envelope)
     element_ids = {}
     for entry in source_map:
         source = entry.get("source") if isinstance(entry, dict) else None
         if (isinstance(source, dict) and source.get("kind") == "element"
                 and source.get("level_index") == level_index and source.get("template") == level["template"]):
             element_ids[(source.get("room_id"), source.get("collection"), source.get("element_id"))] = entry["source_id"]
-    doors, windows, docks = _openings(model, rooms, runs, snap, t, element_ids, level)
+    opening_extras = {}
+    doors, windows, docks = _openings(model, rooms, runs, snap, t, element_ids, level, opening_extras)
     opening_rects = []
     for o in doors + windows + docks:
         opening_rects.append(_rect_of_run(o["axis"], o["fixed"], o["a"], o["b"], half))
@@ -660,11 +1103,24 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             out[edge] = _coverage_fraction(runs, axis, snap(_fixed_dim(axis), fixed), u0, u1) >= 0.5
         return out
 
-    stairs, skipped = _stairs(model, level, rooms)
+    generic = []
+    stairs, skipped = _stairs(model, level, rooms, generic)
+
+    def clear_of(room):
+        x, z, w, d = room["rect"]
+        present = present_edges(room["rect"])
+        return (x + half * present["W"], z + half * present["N"],
+                x + w - half * present["E"], z + d - half * present["S"])
+
+    more, more_skipped = _more_stairs(model, level, rooms, generic, clear_of, stairs)
+    stairs += more
+    skipped += more_skipped + level_problems
 
     def landing_in(rect):
         x, z, w, d = rect
         for stair in stairs:  # own stairs first, then stairs arriving from below
+            if stair.get("basis") == "STAIR_OBJECT":
+                continue  # a straight-run object has no landing for the room's tag
             cx, cz = stair["landing_center"]
             if x < cx < x + w and z < cz < z + d:
                 return stair
@@ -696,6 +1152,9 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             "axis_area_m2": _q(w * d), "walls_present": [e for e in EDGES if present[e]],
             "role": str((room or {}).get("role") or ""),
         })
+        if room is not None and offsets.get(id(room)):
+            # A split-level room states its own finished floor (the +1.20 dock level).
+            tags[-1]["floor_level_m"] = _q(elevation + offsets[id(room)])
         landing = landing_in((x, z, w, d))
         if landing is not None:
             tags[-1]["center"] = landing["landing_center"]
@@ -716,10 +1175,17 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
                 chain_runs.append(("zone", axis, snap(_fixed_dim(axis), fixed), u0, u1))
     chains = _chains(bounds, chain_runs, all_openings, chain_t)
 
-    enclosed = [r for r in rooms if any(present_edges(r["rect"]).values())]
+    # Inside an envelope every room that is not open to the air is enclosed, even
+    # an open-plan zone with no wall of its own.
+    enclosed = [r for r in rooms if any(present_edges(r["rect"]).values()) or (envelope and not open_air(r))]
     area_rects = [(r["rect"][0], r["rect"][1], r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for r in enclosed]
     ax, az, area_cells = _grid(area_rects + cut_rects + low_rects + glazed_rects, [])
     gross = _cells_area(ax, az, area_cells) if area_cells and level.get("kind") != "roof" else None
+    drafting_defaults = list(DRAFTING_DEFAULTS)
+    if envelope:
+        drafting_defaults.append("envelope_wall_on_open_plan_outline")
+    if any(s.get("basis") == "STAIR_ROOM" and (s["drafting_defaults"] or s["fitted"]) for s in stairs):
+        drafting_defaults.append("stair_room_flights_from_drafting_standards")
     geometry = {
         "schema": SCHEMA, "scope": SCOPE, "level_index": level_index, "level_kind": level.get("kind"),
         "template": level["template"], "wall_thickness_m": _q(t), "cut_plane_m": STD.CUT_PLANE_HEIGHT_M,
@@ -728,7 +1194,7 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         "tags": tags, "chains": chains,
         "net_area_total_m2": _q(sum(tag["net_area_m2"] for tag in tags)),
         "gross_area_outer_faces_m2": None if gross is None else _q(gross),
-        "drafting_defaults": list(DRAFTING_DEFAULTS), "not_drawn": list(NOT_DRAWN),
+        "drafting_defaults": drafting_defaults, "not_drawn": list(NOT_DRAWN),
         "skipped": skipped,
     }
     site, site_skipped = _site(model, level)
@@ -736,6 +1202,14 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         geometry["site"] = site
     skipped.extend(site_skipped)
     geometry["drafting_hash"] = _hash(geometry)
+    # Outside the drawing hash: what the IFC exporter builds from the same walls,
+    # each piece with its base and top above the level (split levels included).
+    geometry["elements"] = {
+        "elevation_m": _q(elevation), "wall_pieces": pieces + envelope,
+        "floor_offsets": {room.get("id"): _q(offsets[id(room)]) for room in rooms if offsets.get(id(room))},
+        "envelope_pieces": len(envelope),
+        "openings": {k: opening_extras.get(k, []) for k in ("doors", "windows", "docks")},
+    }
     return geometry
 
 
@@ -894,6 +1368,8 @@ def _tag_ops(tag: dict, paper: Paper) -> list:
     lines = [(name, name_size, "A-FLOR-IDEN", "name"),
              ("%s · %s" % (tag["number"], fmt_area(tag["net_area_m2"])), sizes["room_area"], "A-AREA-IDEN", "area"),
              ("%s × %s" % (fmt_length(tag["clear_w_m"]), fmt_length(tag["clear_d_m"])), sizes["note"], "A-AREA-IDEN", "size")]
+    if "floor_level_m" in tag:  # a split-level room: its own finished floor
+        lines.insert(2, ("منسوب %+.2f م" % (tag["floor_level_m"] + 0.0), sizes["note"], "A-AREA-IDEN", "level"))
     gap = 0.75
     while len(lines) > 1 and sum(1.45 * s for _, s, _, _ in lines) + gap * (len(lines) - 1) > room_h:
         lines.pop()
@@ -1218,10 +1694,16 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
             ops.append(_text("A-ANNO-TEXT", fmt_area(value), (lx, ops[-1]["at"][1]), T["note"], anchor="start", space="paper"))
         rule()
     y = max(y, fy1 - 52.0)
-    for note in ("صافي: بين أوجه الجدران · محاور: مستطيل الفراغ في النموذج",
-                 "الجدران الداخلية إلى المحور، والخارجية إلى الوجه الخارجي",
-                 "اتجاه فتح الأبواب وجهة المفصلات افتراض رسم",
-                 "بلا شبكة محاور إنشائية أو أعمدة أو تمديدات"):
+    notes = ["صافي: بين أوجه الجدران · محاور: مستطيل الفراغ في النموذج",
+             "الجدران الداخلية إلى المحور، والخارجية إلى الوجه الخارجي",
+             "اتجاه فتح الأبواب وجهة المفصلات افتراض رسم",
+             "بلا شبكة محاور إنشائية أو أعمدة أو تمديدات"]
+    # Only a sheet that uses one of these conventions states it (others keep their bytes).
+    if "envelope_wall_on_open_plan_outline" in draft["drafting_defaults"]:
+        notes.append("محيط المبنى جدار؛ الفراغات المفتوحة بلا جدران داخلية")
+    if "stair_room_flights_from_drafting_standards" in draft["drafting_defaults"]:
+        notes.append("الدرج مرسوم داخل غرفته، وما لم يذكره النموذج من قيم الرسم القياسية")
+    for note in notes:
         row(note, T["minimum"], layer="A-ANNO-NOTE")
     rule()
     row("Revision %s" % revision_id, 1.5, layer="A-ANNO-NOTE", anchor="start", x=lx)

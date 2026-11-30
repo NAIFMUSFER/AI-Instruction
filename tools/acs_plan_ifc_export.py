@@ -6,14 +6,18 @@ is exported only after lock-bound conceptual approval.  A hash-bound sidecar
 carries revision, semantic-lock and requirement/source provenance alongside the
 IFC artifact.
 
-The compatibility scope name remains ``SPACES_ONLY``: occupied spaces plus
-explicitly unoccupied roof reference zones (IfcSpatialZone). Roof references
-are not storeys, spaces, physical roof solids or floor-area quantities. The existing
-general BIM exporter can serialize wider building semantics, but some of those
-paths use explicitly disclosed placeholder geometry when a property such as slab
-thickness is absent.  An approved Plan-first artifact must not turn such a
-placeholder into asserted approved geometry, so richer IFC geometry remains a
-later slice that must first gain exact canonical contracts.
+Scope ``APPROVED_PLAN_ELEMENTS`` (receipt schema 1.2, live QA 2026-11-29, E-4):
+occupied spaces with Qto_SpaceBaseQuantities, explicitly unoccupied roof
+reference zones (IfcSpatialZone), and the building elements the approved
+sheets draw (:mod:`acs_plan_ifc_elements`): IfcWall from the same wall pieces
+as the drafting outlines, IfcDoor/IfcWindow in IfcOpeningElements, IfcSlab per
+level (the approved 3D's plate) and IfcStair. Split-level rooms stand at their
+stated floor. The general exporter's own wall/slab/stair paths, which use
+placeholder geometry when a property is absent, are still never used: its
+exchange stays SPACES_ONLY. Whatever the IFC does not carry is listed in the
+receipt's ``losses``, never an empty list. Roof references are not storeys,
+spaces, physical roof solids or floor-area quantities. Earlier SPACES_ONLY
+receipts (schema 1.1) still verify under their own rules.
 
 The sidecar is traceability evidence, not regulatory/structural certification.
 IFC remains an exchange artifact; the Canonical ACS Model remains Source of Truth.
@@ -32,9 +36,14 @@ from acs_plan_lock_binding import PlanLockWorkspace
 from acs_plan_projection import PROVENANCE_SCHEMA, provenance_map
 from acs_plan_review import PlanError, canonical, digest
 
-SCHEMA = "acs.plan-ifc-export/1.1"
+SCHEMA = "acs.plan-ifc-export/1.2"
 MODE = "DETERMINISTIC_APPROVED_FROZEN_BASELINE_ONLY"
-IFC_SCOPE = "SPACES_ONLY"
+IFC_SCOPE = "APPROVED_PLAN_ELEMENTS"
+EXCHANGE_SCOPE = "SPACES_ONLY"      # acs_bim's own exchange: spaces and roof references only
+CONTENT_SCOPE = "SPACES_PLAN_ELEMENTS_AND_UNOCCUPIED_ROOF_REFERENCES"
+LEGACY = {"acs.plan-ifc-export/1.1": "SPACES_ONLY"}
+ELEMENT_ENTITIES = {"wall_count": "IFCWALL", "door_count": "IFCDOOR", "window_count": "IFCWINDOW",
+                    "slab_count": "IFCSLAB", "stair_count": "IFCSTAIR"}
 
 
 def _artifact_sha(path: Path) -> str:
@@ -137,15 +146,25 @@ def export_approved_ifc(
 
     # Existing canonical BIM exporter only; no provider/compiler/replanning path.
     import acs_bim
+    import acs_plan_ifc_elements
+    from acs_plan_projection import project as plan_projection
 
+    # The building elements come from the same drafting layer as the approved
+    # sheets, per occupied level of the exact approved revision.
+    projections = {level["index"]: plan_projection(bound.revision, level["index"])
+                   for level in building["levels"] if level.get("kind") != "roof"}
+    elements = acs_plan_ifc_elements.collect(json.loads(before_json), projections)
+    writer = acs_plan_ifc_elements.Writer(elements)
     project = {
         "model": json.loads(before_json),
         "model_hash": before_hash,
         "current_revision": revision_id,
         "building_id": "bld_0",
     }
-    exported = acs_bim.export_ifc(project, {"scope": IFC_SCOPE}, None)
+    exported = acs_bim.export_ifc(project, {"scope": EXCHANGE_SCOPE}, None, extension=writer)
     if canonical(building) != before_json or digest(building) != before_hash:
+        raise PlanError("EXPORT_MUTATED_BASELINE", "IFC export changed the approved canonical plan")
+    if canonical(bound.revision.model) != before_json:
         raise PlanError("EXPORT_MUTATED_BASELINE", "IFC export changed the approved canonical plan")
     if not isinstance(exported, dict) or exported.get("valid") is not True:
         raise PlanError("IFC_EXPORT_FAILED", "Existing ACS BIM exporter rejected the approved baseline")
@@ -156,14 +175,40 @@ def export_approved_ifc(
     if manifest.get("model_hash") != before_hash or manifest.get("revision_id") != revision_id:
         raise PlanError("BASELINE_CHANGED", "IFC exporter manifest is not bound to the approved baseline")
     if manifest.get("wall_count") != 0 or manifest.get("slab_count") != 0:
+        # The general exporter's placeholder geometry must never reach this file.
         raise PlanError("UNVERIFIED_IFC_GEOMETRY",
-                        "Plan-first IFC emitted non-space geometry outside its exact scope")
+                        "Plan-first IFC emitted exporter placeholder geometry outside its exact scope")
+    written = writer.written
+    counts = elements["counts"]
+    if (written.get("IFCWALL") != counts["walls"] or written.get("IFCSLAB") != counts["slabs"]
+            or written.get("IFCSTAIR") != counts["stairs"]
+            or written.get("IFCDOOR", 0) + written.get("IFCWINDOW", 0) != counts["doors"] + counts["windows"]):
+        raise PlanError("INVALID_IFC_ARTIFACT", "IFC building elements do not match the approved plan's elements")
+    losses = list(manifest.get("losses") or []) + elements["losses"]
+    if not losses:
+        raise PlanError("INVALID_IFC_ARTIFACT", "An IFC that carries everything must still say what it omits")
+    manifest = dict(manifest, **{
+        "content_scope": CONTENT_SCOPE,
+        "wall_count": written["IFCWALL"], "door_count": written["IFCDOOR"],
+        "window_count": written["IFCWINDOW"], "slab_count": written["IFCSLAB"],
+        "stair_count": written["IFCSTAIR"], "opening_count": written["IFCOPENINGELEMENT"],
+        "space_quantity_count": written["IFCELEMENTQUANTITY"],
+        "object_count": manifest["object_count"] + sum(written[k] for k in (
+            "IFCWALL", "IFCDOOR", "IFCWINDOW", "IFCSLAB", "IFCSTAIR")),
+        "element_source": acs_plan_ifc_elements.SCHEMA,
+        "split_level_spaces": len(elements["space_floors"]),
+        "losses": losses,
+    })
 
     receipt = {
         "schema": SCHEMA,
         "mode": MODE,
         "ifc_scope": IFC_SCOPE,
         "ifc_content_scope": manifest["content_scope"],
+        "ifc_elements": {k: manifest[k] for k in (
+            "space_count", "wall_count", "door_count", "window_count", "opening_count", "slab_count",
+            "stair_count", "space_quantity_count", "split_level_spaces")},
+        "losses": losses,
         "roof_reference_policy": manifest["roof_policy"],
         "roof_reference_height_policy": manifest["roof_reference_height_policy"],
         "roof_reference_metadata": json.loads(canonical(manifest["roof_reference_metadata"])),
@@ -229,9 +274,10 @@ def verify_ifc_export(out_path: str | os.PathLike[str], receipt: dict | None = N
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise PlanError("MISSING_BASELINE_RECEIPT", "IFC baseline sidecar is missing or invalid") from exc
     receipt = json.loads(canonical(receipt))
-    if receipt.get("schema") != SCHEMA or receipt.get("mode") != MODE:
+    schema = receipt.get("schema")
+    if (schema != SCHEMA and schema not in LEGACY) or receipt.get("mode") != MODE:
         raise PlanError("INVALID_BASELINE_RECEIPT", "Unknown IFC baseline receipt")
-    if receipt.get("ifc_scope") != IFC_SCOPE:
+    if receipt.get("ifc_scope") != (IFC_SCOPE if schema == SCHEMA else LEGACY[schema]):
         raise PlanError("INVALID_BASELINE_RECEIPT", "IFC receipt does not declare the exact Plan-first scope")
     if (receipt.get("canonical_model_is_source_of_truth") is not True
             or receipt.get("ifc_is_source_of_truth") is not False
@@ -247,7 +293,7 @@ def verify_ifc_export(out_path: str | os.PathLike[str], receipt: dict | None = N
         raise PlanError("INVALID_IFC_ARTIFACT", "IFC artifact is not readable UTF-8 STEP text") from exc
     if not text.startswith("ISO-10303-21;") or "END-ISO-10303-21;" not in text:
         raise PlanError("INVALID_IFC_ARTIFACT", "IFC STEP envelope is malformed")
-    if "IFCWALLSTANDARDCASE" in text or "IFCSLAB" in text:
+    if "IFCWALLSTANDARDCASE" in text or (schema in LEGACY and "IFCSLAB" in text):
         raise PlanError("UNVERIFIED_IFC_GEOMETRY", "IFC artifact contains geometry outside its declared scope")
     if digest(receipt.get("source_map")) != receipt.get("source_map_hash"):
         raise PlanError("PROVENANCE_MISMATCH", "IFC source map hash does not match the receipt")
@@ -267,8 +313,16 @@ def verify_ifc_export(out_path: str | os.PathLike[str], receipt: dict | None = N
         raise PlanError("PROVENANCE_MISMATCH", "IFC exporter manifest hash does not match the receipt")
     if manifest.get("revision_id") != receipt.get("revision_id") or manifest.get("model_hash") != receipt.get("model_hash"):
         raise PlanError("PROVENANCE_MISMATCH", "IFC exporter manifest is detached from the Frozen Baseline")
-    if manifest.get("wall_count") != 0 or manifest.get("slab_count") != 0:
-        raise PlanError("UNVERIFIED_IFC_GEOMETRY", "IFC manifest contains geometry outside Plan-first scope")
+    if schema in LEGACY:
+        if manifest.get("wall_count") != 0 or manifest.get("slab_count") != 0:
+            raise PlanError("UNVERIFIED_IFC_GEOMETRY", "IFC manifest contains geometry outside Plan-first scope")
+    else:
+        for key, entity in ELEMENT_ENTITIES.items():
+            if text.count("=%s(" % entity) != manifest.get(key):
+                raise PlanError("ARTIFACT_CHANGED", "IFC building elements no longer match the receipt")
+        if (not isinstance(receipt.get("losses"), list) or not receipt["losses"]
+                or receipt["losses"] != manifest.get("losses")):
+            raise PlanError("INVALID_BASELINE_RECEIPT", "IFC receipt must state what the IFC does not carry")
     return {
         "ok": True,
         "artifact_sha256": actual_sha,

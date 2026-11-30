@@ -124,19 +124,31 @@ class ApprovedIfcExportTests(unittest.TestCase):
             self.assertTrue(Path(str(out) + ".baseline.json").exists())
             self.assertTrue(X.verify_ifc_export(out)["ok"])
 
-    def test_plan_ifc_stays_spaces_only_until_non_space_geometry_is_exact(self):
-        """Do not turn exporter placeholders into approved Plan-first geometry."""
+    def test_plan_ifc_carries_the_plans_elements_never_exporter_placeholders(self):
+        """QA E-4 (2026-11-29): the approved IFC carries the walls, openings, slabs and
+        area quantities the approved sheets draw. The general exporter's placeholder
+        walls/slabs (IfcWallStandardCase, an invented 0.2 m) still never reach it,
+        and what it does not carry is listed in ``losses``, never an empty list."""
         ws, rev = approved_workspace(residential_model())
         with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / "spaces-only.ifc"
+            out = Path(td) / "elements.ifc"
             receipt = X.export_approved_ifc(ws, rev.id, out)
             text = out.read_text(encoding="utf-8")
-            self.assertEqual(receipt["ifc_scope"], "SPACES_ONLY")
+            self.assertEqual(receipt["ifc_scope"], "APPROVED_PLAN_ELEMENTS")
             self.assertIn("IFCSPACE", text)
             self.assertNotIn("IFCWALLSTANDARDCASE", text)
-            self.assertNotIn("IFCSLAB", text)
-            self.assertEqual(receipt["ifc_manifest"]["wall_count"], 0)
-            self.assertEqual(receipt["ifc_manifest"]["slab_count"], 0)
+            manifest = receipt["ifc_manifest"]
+            for key, entity in X.ELEMENT_ENTITIES.items():
+                self.assertEqual(text.count("=%s(" % entity), manifest[key], entity)
+            self.assertGreater(manifest["wall_count"], 0)
+            self.assertEqual(manifest["slab_count"], 1)
+            self.assertEqual(text.count("'Qto_SpaceBaseQuantities'"), 2)
+            self.assertTrue(receipt["losses"])
+            self.assertIn("slab thickness", " ".join(row["message"] for row in receipt["losses"]))
+            # Every wall is the model's stated 0.15 m thick (never an invented 0.2 m).
+            import re
+            self.assertGreaterEqual(len(re.findall(r"=IFCRECTANGLEPROFILEDEF\(\.AREA\.,\$,#\d+,[0-9.]+,0\.15\);", text)),
+                                    manifest["wall_count"])
 
     def test_warehouse_rack_dock_provenance_and_locks_reach_export_receipt(self):
         selectors = [

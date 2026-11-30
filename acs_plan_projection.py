@@ -334,7 +334,6 @@ def render_svg(revision: Revision, level_index: int) -> dict:
     p = project(revision, level_index)
     D, sheet, paper, draft, title_en, page = _drafting(revision, level_index, p)
     pw, ph = sheet['paper_mm']
-    k = paper.k
     root = ET.Element('svg', {'xmlns': 'http://www.w3.org/2000/svg',
         'width': '%smm' % _mm(pw), 'height': '%smm' % _mm(ph), 'viewBox': '0 0 %s %s' % (_mm(pw), _mm(ph)),
         'role': 'img', 'aria-labelledby': 'plan-title plan-description',
@@ -350,6 +349,14 @@ def render_svg(revision: Revision, level_index: int) -> dict:
            'canonical site.' if draft.get('site') else ''))
     ET.SubElement(root, 'metadata').text = json.dumps({k2: v for k2, v in p.items() if k2 != 'primitives'}, ensure_ascii=False)
     ET.SubElement(root, 'style').text = _svg_style(site=bool(draft.get('site')))
+    _svg_sheet(root, revision, p, D, sheet, paper, draft, title_en, page)
+    return {'svg_text': ET.tostring(root, encoding='unicode'), 'drafting': D.summary(draft, sheet)}
+
+
+def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, title_en: str, page) -> None:
+    """One plan sheet (paper mm) drawn into ``root``: an <svg> or a set's <g>."""
+    pw, ph = sheet['paper_mm']
+    k = paper.k
     ET.SubElement(root, 'rect', {'class': 'sheet', 'x': '0', 'y': '0', 'width': _mm(pw), 'height': _mm(ph)})
     place_model = paper.to_paper
 
@@ -423,7 +430,71 @@ def render_svg(revision: Revision, level_index: int) -> dict:
     for op in sheet_ops:
         if op['op'] == 'text':
             _svg_text(root, op, place_paper)
-    return {'svg_text': ET.tostring(root, encoding='unicode'), 'drafting': D.summary(draft, sheet)}
+
+
+# ---------------------------------------------------------------------------
+# All floors in one file (live QA 2026-11-29, E-4)
+# ---------------------------------------------------------------------------
+# The SVG and DXF exports covered only the floor on screen. The set draws every
+# canonical level's own sheet (the same sheet as its single-floor file and its
+# PDF page): the SVG stacks the sheets one under another, each in its own
+# <g data-level-index>; the DXF lays them side by side in model space, each
+# level's entities on its own prefixed layers (L0-A-WALL, L1-A-WALL, B1-...).
+SET_GAP_MM = 20.0
+
+
+def level_code(level_index: int) -> str:
+    """CAD layer prefix of a level: L0, L1 ... above grade, B1, B2 ... below."""
+    return ('L%d' % level_index) if level_index >= 0 else ('B%d' % -level_index)
+
+
+def set_manifest(revision: Revision) -> tuple[list, dict]:
+    """(per-level projections, the set's hash-bound manifest) for every canonical level."""
+    projections = [project(revision, level['index']) for level in revision.model['levels']]
+    first = projections[0]
+    manifest = {'scope': SCOPE, 'units': 'm', 'revision_id': revision.id, 'model_hash': revision.model_hash,
+                'provenance_schema': first['provenance_schema'], 'requirements_hash': first['requirements_hash'],
+                'provenance_hash': first['provenance_hash'], 'site': first['site'],
+                'level_indices': [p['level_index'] for p in projections],
+                'levels': [{k2: v for k2, v in p.items() if k2 not in ('source_map', 'site')} for p in projections],
+                'not_projected': first['not_projected'], 'construction_approved': False}
+    return projections, manifest
+
+
+def render_svg_set(revision: Revision) -> dict:
+    """Every level's plan sheet in one SVG, one sheet under another."""
+    projections, manifest = set_manifest(revision)
+    sheets = []
+    for p in projections:
+        D, sheet, paper, draft, title_en, page = _drafting(revision, p['level_index'], p)
+        sheets.append((p, D, sheet, paper, draft, title_en, page))
+    D, sheet = sheets[0][1], sheets[0][2]
+    pw, ph = sheet['paper_mm']
+    total = len(sheets) * ph + (len(sheets) - 1) * SET_GAP_MM
+    root = ET.Element('svg', {'xmlns': 'http://www.w3.org/2000/svg',
+        'width': '%smm' % _mm(pw), 'height': '%smm' % _mm(total), 'viewBox': '0 0 %s %s' % (_mm(pw), _mm(total)),
+        'role': 'img', 'aria-labelledby': 'plan-title plan-description',
+        'data-acs-drafting': D.SCHEMA, 'data-acs-levels': ' '.join(str(i) for i in manifest['level_indices']),
+        'data-acs-scale': '1:%d' % sheet['scale'], 'data-acs-paper': sheet['paper']})
+    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = f'ACS plan V{revision.number} — all levels'
+    ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = (
+        'All %d concept floor plans of this version at 1:%d on %s, one sheet under another (1 SVG unit = 1 mm '
+        'on paper). Each sheet is the same as its single-floor file and its PDF page: walls at the canonical '
+        'thickness, doors, windows, stairs, dimensions in metres and room areas in m2. Not construction '
+        'documents.' % (len(sheets), sheet['scale'], sheet['paper']))
+    ET.SubElement(root, 'metadata').text = json.dumps(dict(manifest, levels=[
+        {k2: v for k2, v in level.items() if k2 != 'primitives'} for level in manifest['levels']]), ensure_ascii=False)
+    ET.SubElement(root, 'style').text = _svg_style(site=any(s[4].get('site') for s in sheets))
+    summaries = []
+    for n, (p, D, sheet, paper, draft, title_en, page) in enumerate(sheets):
+        group = ET.SubElement(root, 'g', {'class': 'acs-sheet', 'data-level-index': str(p['level_index']),
+                                          'data-acs-drafting-hash': draft['drafting_hash'],
+                                          'transform': 'translate(0 %s)' % _mm(n * (ph + SET_GAP_MM))})
+        ET.SubElement(group, 'title').text = title_en
+        _svg_sheet(group, revision, p, D, sheet, paper, draft, title_en, page)
+        summaries.append(dict(D.summary(draft, sheet), level_index=p['level_index']))
+    return {'svg_text': ET.tostring(root, encoding='unicode'), 'manifest': manifest,
+            'drafting': {'schema': D.SCHEMA, 'levels': summaries}}
 
 
 def _svg_shapes(root, ops, place, k):
@@ -443,7 +514,7 @@ def to_svg(revision: Revision, level_index: int) -> str:
     return render_svg(revision, level_index)['svg_text']
 
 
-def _dxf_setup(doc, sheet, site=False):
+def _dxf_setup(doc, sheet, site=False, prefixes=('',)):
     import acs_drafting_standards as STD
     scale = sheet['scale']
     factor = scale / 1000.0
@@ -452,12 +523,14 @@ def _dxf_setup(doc, sheet, site=False):
             elements = [(v if i % 2 == 0 else -v) * factor for i, v in enumerate(pattern)]
             doc.linetypes.add(name, [sum(abs(v) for v in elements)] + elements,
                               description='ACS %s at 1:%d' % (name.lower(), scale))
-    for name, spec in (dict(STD.LAYERS, **STD.SITE_LAYERS) if site else STD.LAYERS).items():
-        layer = doc.layers.add(name, color=spec['aci'], linetype=spec['lt'] if spec['lt'] != 'CONTINUOUS' else 'Continuous',
-                               lineweight=int(round(spec['lw'] * 100)))
-        layer.description = spec['desc']
-        if spec.get('plot') is False:
-            layer.dxf.plot = 0
+    for prefix in prefixes:
+        for name, spec in (dict(STD.LAYERS, **STD.SITE_LAYERS) if site else STD.LAYERS).items():
+            layer = doc.layers.add(prefix + name, color=spec['aci'],
+                                   linetype=spec['lt'] if spec['lt'] != 'CONTINUOUS' else 'Continuous',
+                                   lineweight=int(round(spec['lw'] * 100)))
+            layer.description = spec['desc']
+            if spec.get('plot') is False:
+                layer.dxf.plot = 0
     doc.styles.add('ACS-ARABIC', font='arial.ttf')
     doc.dimstyles.add('ACS-ARCH', dxfattribs={
         'dimscale': float(scale), 'dimtxt': 0.0025, 'dimtsz': 0.0012, 'dimexe': 0.002, 'dimexo': 0.002,
@@ -475,11 +548,11 @@ def _dxf_setup(doc, sheet, site=False):
     header['$DIMSTYLE'] = 'ACS-ARCH'
 
 
-def _dxf_entities(space, ops, to_cad, scale):
+def _dxf_entities(space, ops, to_cad, scale, prefix=''):
     from ezdxf.enums import TextEntityAlignment
     align = {'start': TextEntityAlignment.LEFT, 'middle': TextEntityAlignment.CENTER, 'end': TextEntityAlignment.RIGHT}
     for op in ops:
-        attribs = {'layer': op['layer']}
+        attribs = {'layer': prefix + op['layer']}
         kind = op['op']
         made = []
         if kind == 'line':
@@ -528,65 +601,110 @@ def _dxf_entities(space, ops, to_cad, scale):
                 entity.set_xdata('ACS_PLAN', [(1000, source_id) for source_id in ids[:8]])
 
 
-def to_dxf(revision: Revision, level_index: int) -> dict:
-    p = project(revision, level_index)
-    try:
-        import ezdxf
-    except ImportError as exc:
-        raise PlanError('CAD_DEPENDENCY_UNAVAILABLE', 'DXF export needs optional ezdxf') from exc
-    D, sheet, paper, draft, title_en, page = _drafting(revision, level_index, p)
+def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, title_en: str, page,
+               dx: float = 0.0, prefix: str = '') -> tuple:
+    """One level's sheet into the model space, shifted ``dx`` metres east, on ``prefix`` layers."""
     scale = sheet['scale']
-    doc = ezdxf.new('R2010', units=6)
-    _dxf_setup(doc, sheet, site=bool(draft.get('site')))
-    doc.appids.new('ACS_PLAN')
-    space = doc.modelspace()
 
     def model_to_cad(pt):
-        return (pt[0], -pt[1])
+        return (pt[0] + dx, -pt[1])
 
     def paper_to_cad(pt):
         return model_to_cad(paper.to_model(pt))
 
     # Canonical space boundaries first, in projection order, with provenance XDATA.
     for item in p['primitives']:
-        entity = space.add_lwpolyline(item['cad_polygon_xy_m'], close=True, dxfattribs={'layer': 'A-AREA'})
+        entity = space.add_lwpolyline([(x + dx, y) for x, y in item['cad_polygon_xy_m']], close=True,
+                                      dxfattribs={'layer': prefix + 'A-AREA'})
         entity.set_xdata('ACS_PLAN', [(1000, item['source_id']), (1000, p['revision_id']),
                                      (1000, p['model_hash']), (1000, p['requirements_hash'])])
     site = p['site']
     corners = [(0.0, 0.0), (site['w'], 0.0), (site['w'], site['d']), (0.0, site['d'])]
     for a, b in zip(corners, corners[1:] + corners[:1]):
-        space.add_line(model_to_cad(a), model_to_cad(b), dxfattribs={'layer': 'C-PROP'})
+        space.add_line(model_to_cad(a), model_to_cad(b), dxfattribs={'layer': prefix + 'C-PROP'})
     ops = D.plan_ops(draft, paper)
     # The site outside the building (A-SITE-* layers): solid tone, outline, gate markers.
-    _dxf_entities(space, ops['site'], model_to_cad, scale)
+    _dxf_entities(space, ops['site'], model_to_cad, scale, prefix)
     for phase in ('areas', 'fills', 'lines'):
-        _dxf_entities(space, ops[phase], model_to_cad, scale)
+        _dxf_entities(space, ops[phase], model_to_cad, scale, prefix)
     for op in ops['symbols']:
-        _dxf_entities(space, [op], model_to_cad, scale)
-    _dxf_entities(space, ops['texts'] + ops['site_texts'], model_to_cad, scale)
+        _dxf_entities(space, [op], model_to_cad, scale, prefix)
+    _dxf_entities(space, ops['texts'] + ops['site_texts'], model_to_cad, scale, prefix)
     for op in ops['rooms']:
-        _dxf_entities(space, op['texts'], model_to_cad, scale)
+        _dxf_entities(space, op['texts'], model_to_cad, scale, prefix)
     for op in ops['dims']:
         a, b = op['a'], op['b']
         if op['axis'] == 'x':
-            p1, p2, base, angle = (a, -op['face']), (b, -op['face']), (a, -op['line']), 0
+            p1, p2, base, angle = (a + dx, -op['face']), (b + dx, -op['face']), (a + dx, -op['line']), 0
         else:
-            p1, p2, base, angle = (op['face'], -a), (op['face'], -b), (op['line'], -a), 90
+            p1, p2, base, angle = (op['face'] + dx, -a), (op['face'] + dx, -b), (op['line'] + dx, -a), 90
         space.add_linear_dim(base=base, p1=p1, p2=p2, angle=angle, dimstyle='ACS-ARCH',
-                             dxfattribs={'layer': 'A-ANNO-DIMS'}).render()
+                             dxfattribs={'layer': prefix + 'A-ANNO-DIMS'}).render()
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             title_en=title_en, revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=False)
     for op in sheet_ops:
         if op['op'] == 'circle':
             op = dict(op, _k=1.0 / paper.k)
-        _dxf_entities(space, [op], paper_to_cad, scale)
-    from ezdxf import zoom
-    # Open on the whole sheet (CAD viewers start from the active viewport).
-    zoom.window(space, paper_to_cad((0.0, sheet['paper_mm'][1])), paper_to_cad((sheet['paper_mm'][0], 0.0)))
+        _dxf_entities(space, [op], paper_to_cad, scale, prefix)
+    return paper_to_cad((0.0, sheet['paper_mm'][1])), paper_to_cad((sheet['paper_mm'][0], 0.0))
+
+
+def _dxf_text(doc) -> str:
     if doc.audit().has_errors:
         raise PlanError('CAD_EXPORT_INVALID', 'DXF audit failed; no file returned')
     output = io.StringIO()
     doc.write(output)
-    return {'dxf_text': output.getvalue(), 'manifest': p, 'drafting': D.summary(draft, sheet),
+    return output.getvalue()
+
+
+def _ezdxf():
+    try:
+        import ezdxf
+    except ImportError as exc:
+        raise PlanError('CAD_DEPENDENCY_UNAVAILABLE', 'DXF export needs optional ezdxf') from exc
+    return ezdxf
+
+
+def to_dxf(revision: Revision, level_index: int) -> dict:
+    p = project(revision, level_index)
+    ezdxf = _ezdxf()
+    D, sheet, paper, draft, title_en, page = _drafting(revision, level_index, p)
+    doc = ezdxf.new('R2010', units=6)
+    _dxf_setup(doc, sheet, site=bool(draft.get('site')))
+    doc.appids.new('ACS_PLAN')
+    space = doc.modelspace()
+    low, high = _dxf_sheet(space, revision, p, D, sheet, paper, draft, title_en, page)
+    from ezdxf import zoom
+    # Open on the whole sheet (CAD viewers start from the active viewport).
+    zoom.window(space, low, high)
+    return {'dxf_text': _dxf_text(doc), 'manifest': p, 'drafting': D.summary(draft, sheet),
+            'native_dwg': False, 'autocad_verified': False}
+
+
+def to_dxf_set(revision: Revision) -> dict:
+    """Every level's sheet in one DXF: side by side, each on its own L0-/L1-/B1- layers."""
+    projections, manifest = set_manifest(revision)
+    ezdxf = _ezdxf()
+    sheets = []
+    for p in projections:
+        sheets.append((p,) + _drafting(revision, p['level_index'], p))
+    _, D, sheet, paper = sheets[0][:4]
+    doc = ezdxf.new('R2010', units=6)
+    _dxf_setup(doc, sheet, site=any(s[4].get('site') for s in sheets),
+               prefixes=[level_code(p['level_index']) + '-' for p in projections])
+    doc.appids.new('ACS_PLAN')
+    space = doc.modelspace()
+    step = (sheet['paper_mm'][0] + SET_GAP_MM) / paper.k   # one sheet width plus a gap, in model metres
+    corners = []
+    summaries = []
+    for n, (p, D, sheet, paper, draft, title_en, page) in enumerate(sheets):
+        corners += _dxf_sheet(space, revision, p, D, sheet, paper, draft, title_en, page,
+                              dx=n * step, prefix=level_code(p['level_index']) + '-')
+        summaries.append(dict(D.summary(draft, sheet), level_index=p['level_index'],
+                              layer_prefix=level_code(p['level_index']) + '-'))
+    from ezdxf import zoom
+    zoom.window(space, (min(c[0] for c in corners), min(c[1] for c in corners)),
+                (max(c[0] for c in corners), max(c[1] for c in corners)))
+    return {'dxf_text': _dxf_text(doc), 'manifest': manifest, 'drafting': {'schema': D.SCHEMA, 'levels': summaries},
             'native_dwg': False, 'autocad_verified': False}
