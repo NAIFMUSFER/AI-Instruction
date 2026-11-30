@@ -19,7 +19,10 @@ const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.jo
 // Sign-in works only on the official site's origin (any other is a preview copy).
 const ORIGIN=/OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PUB,'app','boot','api-base.js'),'utf8'))[1];
 const MIME={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
-const PORT=8895,BACKEND='http://127.0.0.1:'+PORT;
+// ACS_DESIGNER_UI_PORT picks the loopback port (two runs side by side need two).
+const PORT=Number(process.env.ACS_DESIGNER_UI_PORT||8895),BACKEND='http://127.0.0.1:'+PORT;
+// ACS_DESIGNER_UI_SHOTS, a folder for phone screenshots of the banner, the design files and the report.
+const SHOTS=process.env.ACS_DESIGNER_UI_SHOTS||'';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 const SAVED_AS_IS=' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.';
@@ -50,6 +53,24 @@ const isWorkspace=(request,action)=>request.url().endsWith('/workspace')&&reques
 const phaseIs=(page,phase)=>page.waitForFunction(p=>document.querySelector('#cwJobProgress')?.dataset.phase===p,phase,{timeout:30000});
 const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
 const fits=page=>page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth<=innerWidth);
+// QA 2026-11-29: an error goes to a banner in the viewport (#cwToast), not only to
+// the status line at the top. It covers neither the control pressed nor, scrolled
+// to the end, the page's last controls.
+async function bannerShows(page,text,pressed){
+ await page.waitForFunction(t=>{const box=document.querySelector('#cwToast');return box&&!box.hidden&&box.textContent.includes(t);},text,{timeout:30000});
+ if(pressed)await page.waitForFunction(id=>{const b=document.querySelector('#cwToast').getBoundingClientRect(),d=document.querySelector(id).getBoundingClientRect();return d.bottom<=b.top||d.top>=b.bottom||!d.height;},pressed);
+ const seen=await page.evaluate(()=>{const box=document.querySelector('#cwToast'),r=box.getBoundingClientRect();
+  return {role:box.getAttribute('role'),top:r.top,bottom:r.bottom,left:r.left,right:r.right,close:!!box.querySelector('#cwToastClose')};});
+ const view=page.viewportSize();
+ assert.equal(seen.role,'alert');assert.ok(seen.close,'the banner has a close control');
+ assert.ok(seen.top>=0&&seen.bottom<=view.height&&seen.left>=0&&seen.right<=view.width,'the banner is in the viewport: '+JSON.stringify(seen));
+ const last=await page.evaluate(()=>{const root=document.querySelector('#designWorkspace');root.scrollTo(0,root.scrollHeight);
+  const box=document.querySelector('#cwToast').getBoundingClientRect();
+  const controls=[...root.querySelectorAll('button,a[href],input,select,textarea')].filter(n=>!n.closest('#cwToast')&&n.getBoundingClientRect().height>0);
+  const end=controls.at(-1).getBoundingClientRect();return {end:end.bottom,top:box.top};});
+ assert.ok(last.end<=last.top,'scrolled to the end, the last control sits above the banner: '+JSON.stringify(last));
+ return seen;
+}
 
 async function signIn(page){
  await page.goto(ORIGIN+'/?signin=1');
@@ -86,6 +107,18 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwQuickToggle').isVisible(),true);
  assert.equal(await page.locator('#cwReadBrief').isVisible(),false,'the quick generator\'s reading is folded');
  assert.equal(await fits(page),true,'designer-first step 1 fits at '+width+'px');
+ // QA 2026-11-29: the owner and QA (listed, no limit) were told «تصميمان كاملان لكل حساب يوميًا».
+ const card=await page.locator('#cwDesigner').textContent();
+ assert.ok(!card.includes('تصميمان كاملان'),'a listed account is not told a limit it does not have: '+card);
+ // An empty description is refused where the owner is looking (the banner), not only at the top.
+ await page.locator('#cwDesignFull').click();
+ await page.waitForFunction(()=>!document.querySelector('#cwToast').hidden);
+ // The page's own move above the banner (smooth unless reduced motion) settles first.
+ for(let last=-1,now=0;last!==now;){last=now;await delay(250);now=await page.evaluate(()=>document.querySelector('#designWorkspace').scrollTop);}
+ if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.screenshot({path:path.join(SHOTS,'toast-393.png')});}
+ await bannerShows(page,'اكتب وصف مشروعك أولًا.','#cwDesignFull');
+ await page.locator('#cwToastClose').click();
+ assert.equal(await page.locator('#cwToast').isVisible(),false,'the banner closes');
  await page.locator('#cwBrief').fill(BRIEF);
  // The confirmation says what the run does, how long it takes and that it is free;
  // cancelling it opens no session.
@@ -95,6 +128,7 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'بدء التصميم الكامل؟');
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
  for(const part of ['١٥ إلى ٣٠ دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
  await page.locator('#cwCancelGenerate').click();
  await statusHas(page,'لم يبدأ التصميم، ووصفك محفوظ كما هو.');
@@ -161,15 +195,45 @@ async function journey(page,width,actions){
  assertConceptApproval(view,'The imported designer villa');
  // 2. The designer's deliverables, without ACS's own checks or the agent's scripts.
  await page.locator('#cwDesignFiles').waitFor({state:'visible'});
- await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=5);
+ await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=7);
+ // QA 2026-11-29: «صورة view_1», «صورة plan_L0», «نموذج المبنى JSON». The renders are
+ // named by what they show (plans first), and the JSON is for the engineer view.
  assert.deepEqual(await page.locator('#cwDesignFileList button').allTextContents(),
-  ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','نموذج المبنى JSON']);
+  ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','منظور ١','بديل: مخطط الدور الأرضي (صورة)']);
+ if(width===393&&SHOTS){
+  await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();
+  fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-files-393.png')});
+ }
+ // The report opens as text on the page: headings, a list and a table, no Markdown marks.
+ await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();
+ await page.locator('#cwReportViewer').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwReportViewer .cw-report-body h3').first().textContent(),'تقرير التصميم');
+ assert.deepEqual(await page.locator('#cwReportViewer li').allTextContents(),['مجلس رجال قرب المدخل','أربع غرف نوم']);
+ assert.equal(await page.locator('#cwReportViewer strong').textContent(),'فيلا سكنية');
+ assert.deepEqual(await page.locator('#cwReportViewer td').allTextContents(),['الأرضي','180 م²']);
+ assert.ok(!/[#|*]/.test(await page.locator('#cwReportViewer .cw-report-body').textContent()),'no Markdown marks are shown');
+ if(width===393&&SHOTS)await page.locator('#cwReportViewer').screenshot({path:path.join(SHOTS,'design-report-393.png')});
+ const report=page.waitForEvent('download');await page.locator('#cwReportViewer button').filter({hasText:'تنزيل التقرير نصًا'}).click();
+ const reportText=fs.readFileSync(await (await report).path(),'utf8');
+ assert.ok(reportText.includes('فهمنا فيلا سكنية من دورين')&&!reportText.includes('**')&&reportText.includes('الأرضي · 180 م²'),'the report downloads as plain text: '+reportText);
+ await page.locator('#cwReportViewer button').filter({hasText:'إغلاق التقرير'}).click();
+ assert.equal(await page.locator('#cwReportViewer').isVisible(),false);
+ // The engineer view adds the JSON and the report as written.
+ await page.evaluate(()=>{document.querySelector('#cwMore').open=true;});
+ await page.locator('#cwEngineerIds').check();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#cwDesignFileList button')].some(b=>b.textContent==='نموذج المبنى JSON'));
+ await page.locator('#cwEngineerIds').uncheck();
+ await page.waitForFunction(()=>![...document.querySelectorAll('#cwDesignFileList button')].some(b=>/JSON/.test(b.textContent)));
+ // The area table names each room use in Arabic (the villa has dressing rooms and a maid's room).
+ const metrics=await page.locator('#cwMetrics').textContent();
+ for(const word of ['غرفة ملابس','غرفة خادمة','غرفة النوم'])assert.ok(metrics.includes(word),'the area table says «'+word+'»');
+ assert.ok(!/\b(?:dressing|maid_room|bedroom|majlis|laundry)\b/.test(metrics),'no English room use in the area table: '+metrics);
  // Audit DB-02: the saved design's deliverables are copied to our own Storage,
  // the manifest last, and from then on are read from there, not the provider.
  const folder=(await page.evaluate(()=>window.ACS.projectId))+'/'+job.id+'/';
  const stored=(await storedDesign(folder)).objects.filter(o=>o.key.startsWith(folder));
  assert.deepEqual(stored.map(o=>o.key.slice(folder.length)),
-  ['file_bld0000001','file_glb0000001','file_pdf0000001','file_rep0000001','manifest.json'],
+  ['file_bld0000001','file_glb0000001','file_pdf0000001','file_png0000001','file_png0000002','file_png0000003','file_rep0000001','manifest.json'],
   'every deliverable and the manifest, without ACS\'s checks or the agent\'s script');
  assert.equal(stored.find(o=>o.key.endsWith('/file_glb0000001')).media,'model/gltf-binary');
  const fromProvider=await providerReads(),fromStorage=(await designObjects()).reads;
@@ -180,6 +244,12 @@ async function journey(page,width,actions){
  await statusHas(page,'نُزّل الملف');
  assert.ok(((await designObjects()).reads[folder+'file_pdf0000001']||0)>(fromStorage[folder+'file_pdf0000001']||0),'the PDF came from storage');
  assert.equal((await providerReads()).file_pdf0000001,fromProvider.file_pdf0000001,'the provider was not asked for the PDF');
+ // QA 2026-11-29: after a command (approval, a lock, a resize) the «متقدم» toggle read
+ // «إخفاء التوليد السريع» over a closed section. It is opened here and checked after the approval.
+ await page.locator('[data-step="1"]').click();
+ await page.locator('#cwQuickToggle').click();
+ assert.equal(await page.locator('#cwQuickToggle').textContent(),'إخفاء التوليد السريع');
+ await page.locator('[data-step="3"]').click();
  // 3. Approve, then 3D opens on the designer's own model; the approved one is one press away.
  assert.equal(await page.locator('#cwApprove').isDisabled(),true,'approval waits for its confirmation');
  await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();
@@ -209,6 +279,12 @@ async function journey(page,width,actions){
   await page.waitForFunction(()=>!!document.querySelector('#cwViewer')?.acsViewer,null,{timeout:90000});
   assert.ok(!/تحتاج عناصر النسخة إلى أبعاد/.test(await page.locator('#cwStatus').textContent()),'no missing-geometry refusal');
  }
+ await page.locator('[data-step="1"]').click();
+ const quick=await page.evaluate(()=>({card:!document.querySelector('#cwDesigner').hidden,open:document.querySelector('#designWorkspace').classList.contains('cw-quick-open'),
+  label:document.querySelector('#cwQuickToggle').textContent,expanded:document.querySelector('#cwQuickToggle').getAttribute('aria-expanded')}));
+ assert.deepEqual(quick,{card:true,open:true,label:'إخفاء التوليد السريع',expanded:'true'},'the designer card and the open section stay, the toggle true to them');
+ await page.locator('#cwQuickToggle').click();
+ assert.equal(await page.locator('#cwQuickToggle').textContent(),'التوليد السريع وتعديل الأرقام بنفسك (متقدم)');
  console.log('PASS designer journey at '+width+'px: designer-first start, confirmed run followed through its phases and a reload'
   +(width===1280?' (another device)':'')+', files listed, kept in our storage and the PDF downloaded from it, version imported, approved, designer 3D first from storage'+(width===1280?', then the approved ACS model built':''));
 }
@@ -223,6 +299,8 @@ async function refusals(page){
   assert.equal(await page.locator('#cwJobProgress').isVisible(),false,stage+': nothing is left running');
   assert.equal(await page.locator('#cwDesignFull').isEnabled(),true,stage+': the owner can try again');
   assert.equal(await page.locator('#cwStatus').isVisible(),true);assert.equal(await page.locator('#cwStatus').getAttribute('role'),'alert');
+  await bannerShows(page,await page.locator('#cwStatus').textContent());
+  await page.locator('#cwToastClose').click();
  };
  // A run that reached its USD 10 budget before writing its building saves nothing.
  const head=(await workspaceState(page)).head;
@@ -248,6 +326,9 @@ async function refusals(page){
  };
  // Open to every account: two designs a day each, and this account had more today.
  await designer('access',{value:'everyone'});
+ // An account held to the limit is told it, on the card.
+ await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
+ assert.ok((await page.locator('#cwDesigner .cw-designer-time').textContent()).includes('تصميمان كاملان لكل حساب يوميًا'),'a limited account is told its limit');
  await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.');
  // Another account's spend fills the day's cap for every account but the owner's
  // and QA's (listed accounts are neither held to it nor counted in it).
@@ -303,8 +384,9 @@ async function failureReopened(page){
  assert.equal(await page.locator('#cwVersionBadge').textContent(),'لا يوجد مخطط بعد');
  assert.equal((await workspaceState(page)).head,head,'no version was saved');
  // The paid files stay downloadable, kept in our own storage like a saved design's.
- await page.waitForFunction(()=>document.querySelectorAll('#cwLastFailureFiles button').length>=4,null,{timeout:30000});
- assert.deepEqual(await page.locator('#cwLastFailureFiles button').allTextContents(),['المخططات PDF','المجسم GLB','تقرير التصميم','نموذج المبنى JSON']);
+ // Named as in the design files list: the model's JSON is for the engineer view only (#262).
+ await page.waitForFunction(()=>document.querySelectorAll('#cwLastFailureFiles button').length>=3,null,{timeout:30000});
+ assert.deepEqual(await page.locator('#cwLastFailureFiles button').allTextContents(),['المخططات PDF','المجسم GLB','تقرير التصميم']);
  const folder=(await page.evaluate(()=>window.ACS.projectId))+'/'+job.id+'/';
  const stored=(await storedDesign(folder)).objects.filter(o=>o.key.startsWith(folder));
  assert.deepEqual(stored.map(o=>o.key.slice(folder.length)),
@@ -381,7 +463,9 @@ async function deletion(page){
  assert.equal(await fits(page),true,'the settings card fits');
  await page.locator('#cwDeleteProjectConfirm').check();
  await Promise.all([page.waitForEvent('framenavigated',frame=>frame===page.mainFrame()),page.locator('#cwDeleteProject').click()]);
- await statusHas(page,'حُذف المشروع السابق نهائيًا');
+ // QA 2026-11-29: the next project opened with no word of the deletion.
+ await statusHas(page,'حُذف المشروع «'+name+'» نهائيًا');
+ await page.waitForFunction(()=>{const box=document.querySelector('#cwToast');return !box.hidden&&box.textContent.includes('أنت الآن في مشروع «');});
  const left=await page.locator('#cwProject option').allTextContents();
  assert.equal(left.length,before-1);assert.ok(!left.includes(name),'the deleted project is gone from the list');
  await page.locator('#cwSettingsToggle').click();

@@ -10,6 +10,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -142,6 +143,13 @@ class ApprovedPdfExportTests(unittest.TestCase):
             checked = X.verify_pdf_export(out)
             self.assertTrue(checked["ok"])
             self.assertEqual(checked["page_count"], 2)
+            # QA 2026-11-29: the reader's title said «ACS Frozen Baseline plan_…». It
+            # names the plan; the revision id stays in the Subject with the hashes.
+            title = re.search(rb"/Title <FEFF([0-9A-F]+)>", raw)
+            self.assertTrue(title, "the title is a UTF-16 string")
+            self.assertTrue(bytes.fromhex(title.group(1).decode("ascii")).decode("utf-16-be").startswith("ACS · "))
+            self.assertNotIn(b"Frozen Baseline", raw)
+            self.assertIn(b"/Subject (revision=" + rev.id.encode("ascii") + b";model=", raw)
 
     def test_warehouse_rack_dock_locks_and_requirement_sources_survive_pdf_receipt(self):
         selectors = [
