@@ -1,6 +1,6 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
 import {decodeBase64,showApprovedGLTF,showDesignerModel} from './approved-viewer.mjs';
-import {createBriefEditor} from './brief-review.mjs';
+import {briefLength,createBriefEditor,overLimitText} from './brief-review.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
@@ -146,6 +146,11 @@ function projectCopy() {
 let root, briefEditor, planUpload, residentialOptions, projectId, state = null, packet = null, selected = null, busy = false, pendingJob = null, pollTimer = null, revisionEpoch = 0, viewerEpoch = 0, activeStep = 1, viewerDispose = null;
 let progressState=null,progressTimer=null,starting=false,objectSelection=null,failedJob=null,failedCalls=0;
 const draftKey = () => 'acs_brief_draft:' + window.ACS_AUTH.storageScope();
+// The description's limits, as the server counts them: the designer's from the
+// workspace state (acs_agent_designer.BRIEF_MAX_CHARS), the quick generator's the
+// textarea's own (58000; the server allows 60000 for the note the page adds).
+const DESIGNER_BRIEF_MAX=20000,QUICK_BRIEF_MAX=58000;
+const designerBriefMax=()=>Number.isInteger(state?.designer_brief_max_chars)&&state.designer_brief_max_chars>0?state.designer_brief_max_chars:DESIGNER_BRIEF_MAX;
 const jobKey = () => 'acs_plan_job:' + window.ACS_AUTH.storageScope();
 let plotRules=null,briefReader=null;
 // «صور تخيلية»: AI photoreal stills of the 3D view (ui/photoreal.mjs), apart from the engineering files.
@@ -462,7 +467,7 @@ async function renderState(data, {keepStep=false}={}) {
   // A command's answer (approve, lock, a resize) carries no account flags: they stay
   // as the last state read said, so the designer card does not leave and come back.
   for(const key of ['designer_enabled','designer_unlimited'])if(typeof data[key]!=='boolean'&&typeof state?.[key]==='boolean')data[key]=state[key];
-  if(!Object.hasOwn(data,'designer_daily_limit')&&state&&Object.hasOwn(state,'designer_daily_limit'))data.designer_daily_limit=state.designer_daily_limit;
+  for(const key of ['designer_daily_limit','designer_brief_max_chars'])if(!Object.hasOwn(data,key)&&state&&Object.hasOwn(state,key))data[key]=state[key];
   state=data;packet=parsed;selected=null;
   // The workspace state carries the last failed job; any other answer that moved
   // the head (an edit, an approval) is a newer revision, so the failure is past.
@@ -759,6 +764,8 @@ async function designFull(){
   // it was left behind, and a generic villa came out instead of his plan).
   const source=planUpload.command(),uploaded=!!source.source_id;
   if(!brief&&!uploaded)throw new Error('اكتب وصف مشروعك أولًا.');
+  // Over the designer's limit nothing is sent; the numbers are said (owner 2026-11-30).
+  if(briefLength(brief)>designerBriefMax())throw new Error(overLimitText(briefLength(brief),designerBriefMax()));
   if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟')){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
   if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟')){status('لم يبدأ التصميم، ووصفك محفوظ كما هو.');return;}
   const body={action:'design',job_id:crypto.randomUUID(),brief,expected_head:state?.head||null,confirmed:true,...source};
@@ -779,7 +786,8 @@ function designerFirst(on){
   const card=$('cwDesigner'),quick=$('cwQuickToggle'),brief=$('cwBrief');
   if(!card||!quick||!brief||!root?.classList)return;   // not mounted (yet)
   root.classList.toggle('cw-designer-first',on);
-  if(on&&card.previousElementSibling!==brief){brief.after(card);card.after(quick);}
+  const under=$('cwBriefCount')||brief;   // the card under the description and its length
+  if(on&&card.previousElementSibling!==under){under.after(card);card.after(quick);}
   if(!on&&card.parentElement===brief.parentElement){$('cwBriefForm').after(card);card.after(quick);root.classList.remove('cw-quick-open');}
   quick.hidden=!on;quickOpen(root.classList.contains('cw-quick-open'));
 }
@@ -789,6 +797,7 @@ function quickOpen(open){
   const quick=$('cwQuickToggle');if(!root?.classList)return;
   root.classList.toggle('cw-quick-open',open);if(!quick)return;
   quick.setAttribute('aria-expanded',String(open));quick.textContent=open?'إخفاء التوليد السريع':'التوليد السريع وتعديل الأرقام بنفسك (متقدم)';
+  briefEditor?.syncCount();   // the limit of the way on now shown
 }
 // A designer-only example (a clinic, offices, a showroom…) is not one the quick
 // generator makes: «التالي» takes the owner to «صمّم المشروع بالكامل» instead, as
@@ -1403,7 +1412,9 @@ function mount(){
   briefEditor=createBriefEditor(root,{storageKey:draftKey,onError:safeError,siteOptional:()=>planUpload?.plotOptional()===true,
     // A designer-only example (a clinic, offices…): the quick generator folds away,
     // so «صمّم المشروع بالكامل» under the description is the way on.
-    onDesignerExample:()=>{if(root.classList.contains('cw-quick-open'))quickOpen(false);}});
+    onDesignerExample:()=>{if(root.classList.contains('cw-quick-open'))quickOpen(false);},
+    // The designer's limit while it is the way on; the quick generator's otherwise.
+    briefLimit:()=>root.classList.contains('cw-designer-first')&&!root.classList.contains('cw-quick-open')?designerBriefMax():QUICK_BRIEF_MAX});
   residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,issueNames,scopeNames,
     confirmedProgram:()=>briefReader?.current()??null,parking:()=>plotRules?.placement()??null});
   const resumeButton=el('button','استئناف المراحل المحفوظة · استدعاء مدفوع',$('cwRecoverJob').parentElement);resumeButton.id='cwResumeJob';resumeButton.type='button';resumeButton.hidden=true;

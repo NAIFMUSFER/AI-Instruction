@@ -720,6 +720,8 @@ class WorkspaceMiddleware:
                 # The designs a day this account is told, or None: listed, or a limit
                 # of 100 or more (owner 2026-11-30: open to everyone, 1000 a day).
                 result["designer_daily_limit"] = DESIGNER.account_daily_limit(actor_id)
+                # The description's limit for a design, for the counter under it.
+                result["designer_brief_max_chars"] = DESIGNER.D.BRIEF_MAX_CHARS
                 result["running_job"], result["last_failed_job"] = await asyncio.gather(
                     asyncio.to_thread(_running_job, store, project_id),
                     asyncio.to_thread(_last_failed_job, store, project_id, actor_id, result.get("head")))

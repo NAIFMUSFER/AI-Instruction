@@ -155,7 +155,33 @@ async function examples(page,width){
  await chip('custom').click();
  assert.equal(await note.isVisible(),false);
  assert.equal((await sessions()).length,before,'choosing examples opens no design');
+ // Owner 2026-11-30: a long description was refused with no numbers. Its length is
+ // under it, red from 90% of the designer's limit; over it, nothing is sent and the
+ // numbers are said (the quick generator, opened, has its own limit).
+ const count=page.locator('#cwBriefCount'),countState=()=>count.evaluate(n=>({text:n.textContent,cls:n.className,hidden:n.hidden,color:getComputedStyle(n).color}));
+ await page.locator('#cwBrief').fill('أبغى فيلا '+'ب'.repeat(100));
+ const short=await countState();
+ assert.deepEqual([short.text,short.cls,short.hidden],['\u200e110 من \u200e20000 حرف','cw-muted cw-brief-count',false]);
+ await page.locator('#cwBrief').fill('ب'.repeat(18000));
+ const near=await countState();
+ assert.deepEqual([near.text,near.cls],['\u200e18000 من \u200e20000 حرف','cw-muted cw-brief-count cw-near']);
+ assert.notEqual(near.color,short.color,'red near the limit');
+ await page.locator('#cwBrief').fill('ب'.repeat(20001));
+ const over=await countState();
+ assert.deepEqual([over.text,over.cls],['الوصف \u200e20001 حرف، والحد \u200e20000 حرف. اختصره ثم أرسله.','cw-muted cw-brief-count cw-over']);
+ assert.equal(over.color,near.color);
+ if(width===393&&SHOTS)await page.locator('#cwBrief').evaluate(n=>n.scrollIntoView({block:'center'})).then(()=>page.screenshot({path:path.join(SHOTS,'brief-count-393.png')}));
+ await page.locator('#cwDesignFull').click();
+ await statusHas(page,'الوصف \u200e20001 حرف، والحد \u200e20000 حرف. اختصره ثم أرسله.');
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'no confirmation is asked for a description over the limit');
+ assert.equal((await sessions()).length,before,'nothing is sent');
+ if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
+ await page.locator('#cwQuickToggle').click();
+ assert.equal((await countState()).text,'\u200e20001 من \u200e58000 حرف','the quick generator\'s own limit while it is open');
+ await page.locator('#cwQuickToggle').click();
+ assert.equal((await countState()).cls,'cw-muted cw-brief-count cw-over');
  await page.locator('#cwBrief').fill('');
+ assert.equal((await countState()).hidden,true,'nothing to count, nothing said');
  assert.equal(await fits(page),true);
  console.log('PASS designer examples at '+width+'px: the range in six chips and «المزيد», a warehouse sets its type, a clinic goes to the designer');
 }
@@ -165,7 +191,8 @@ async function journey(page,width,actions){
  // 1. Step 1 is the brief and one action; the quick generator waits behind «متقدم».
  await page.locator('#cwDesigner').waitFor({state:'visible'});
  assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-designer-first')),true,'designer-first layout for a designer account');
- assert.equal(await page.locator('#cwDesigner').evaluate(n=>n.previousElementSibling?.id),'cwBrief','the designer card sits right under the brief');
+ assert.deepEqual(await page.locator('#cwDesigner').evaluate(n=>[n.previousElementSibling?.id,n.previousElementSibling?.previousElementSibling?.id]),['cwBriefCount','cwBrief'],
+  'the designer card sits right under the brief and its length');
  assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع بالكامل');
  // Live QA 2026-11-29 (E-12): the card promises what the rubric requires, at least one section.
  assert.ok((await page.locator('#cwDesigner').textContent()).includes('يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد'),'the start card promises the section the designer must draw');

@@ -258,10 +258,12 @@ await check('the «متقدم» toggle reads what it shows, also back in step ١
   const brief = {parentElement: 'form'}, card = {parentElement: 'form', previousElementSibling: brief, after() {}}, form = {after() {}};
   const quick = {hidden: false, textContent: 'إخفاء التوليد السريع', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }};
   const shown = [];
+  let counted = 0;   // the counter under the description follows the way on shown (its limit)
   const context = vm.createContext({
     $: id => ({cwDesigner: card, cwQuickToggle: quick, cwBrief: brief, cwBriefForm: form})[id],
     root: {classList: {toggle: (c, on) => on ? classes.add(c) : classes.delete(c), contains: c => classes.has(c), remove: c => classes.delete(c)}},
     step: n => shown.push('step' + n), plotRules: {show: () => shown.push('plot')},
+    briefEditor: {syncCount: () => counted++},
   });
   vm.runInContext(code, context);
   context.designerFirst(false);   // the designer card leaves: the quick fields close
@@ -270,9 +272,11 @@ await check('the «متقدم» toggle reads what it shows, also back in step ١
   assert.equal(quick.attrs['aria-expanded'], 'false');
   context.designerFirst(true);    // back: still closed, and saying so
   assert.equal(quick.textContent, 'التوليد السريع وتعديل الأرقام بنفسك (متقدم)');
+  const before = counted;
   context.backToPlot();           // a parking refusal opens the fields it points to
   assert.equal(classes.has('cw-quick-open'), true);
   assert.equal(quick.textContent, 'إخفاء التوليد السريع');
+  assert.ok(counted > before, 'the description counter takes the quick generator\'s limit');
   assert.deepEqual(shown, ['step1', 'plot']);
 });
 
@@ -359,9 +363,10 @@ await check('the examples show the range, set their type, and route the others t
   const typeChanges = []; ids.get('cwType').addEventListener('change', () => typeChanges.push(ids.get('cwType').value));
   const label = new El('label');
   const page = {querySelector: sel => sel === 'label[for="cwBrief"]' ? label : ids.get(sel.slice(1)) || null};
-  const {createBriefEditor, briefStarters, SHOWN_STARTERS} = await import('../../public/app/ui/brief-review.mjs?examples');
+  const {createBriefEditor, briefStarters, SHOWN_STARTERS, briefLength, overLimitText} = await import('../../public/app/ui/brief-review.mjs?examples');
   const routedTo = [];
-  const editor = createBriefEditor(page, {storageKey: () => 'draft', onError: e => { throw e; }, onDesignerExample: s => routedTo.push(s.id)});
+  let limit = 20000;
+  const editor = createBriefEditor(page, {storageKey: () => 'draft', onError: e => { throw e; }, onDesignerExample: s => routedTo.push(s.id), briefLimit: () => limit});
   const group = ids.get('cwBriefStarters'), buttons = () => group.children.find(n => n.className === 'cw-starter-buttons').children;
   const shown = () => buttons().filter(b => !b.hidden).map(b => b.dataset.briefStarter || b.id);
   const chip = id => buttons().find(b => b.dataset.briefStarter === id);
@@ -443,6 +448,27 @@ await check('the examples show the range, set their type, and route the others t
   editor.setDesigner(false);
   assert.equal(editor.designerExample(), null, 'no designer, nothing routed to it');
   assert.ok(!shown().includes('istiraha') && !buttons().some(b => b.dataset.briefStarter === 'istiraha'), 'nor offered');
+
+  // The counter under the description (owner 2026-11-30): counted as the server
+  // counts (code points of the trimmed text), red from 90%, both numbers over it.
+  const count = ids.get('cwBriefCount'), type = text => { ids.get('cwBrief').value = text; ids.get('cwBrief').dispatchEvent({type: 'input', bubbles: true}); };
+  assert.equal(ids.get('cwBrief').getAttribute('aria-describedby'), 'cwBriefCount');
+  assert.equal(briefLength('  أبغى 😀 \n'), 6, 'trimmed, and a character outside the BMP is one');
+  type('');
+  assert.deepEqual([count.hidden, count.textContent], [true, '']);
+  type('ب'.repeat(17999));
+  assert.deepEqual([count.textContent, count.className], ['\u200e17999 من \u200e20000 حرف', 'cw-muted cw-brief-count']);
+  type('ب'.repeat(18000));
+  assert.equal(count.className, 'cw-muted cw-brief-count cw-near', '90% of the limit');
+  type('ب'.repeat(20000));
+  assert.deepEqual([count.textContent, count.className], ['\u200e20000 من \u200e20000 حرف', 'cw-muted cw-brief-count cw-near'], 'the limit itself is allowed');
+  type(' ' + 'ب'.repeat(20001) + ' ');
+  assert.deepEqual([count.textContent, count.className], [overLimitText(20001, 20000), 'cw-muted cw-brief-count cw-over']);
+  assert.equal(overLimitText(20001, 20000), 'الوصف \u200e20001 حرف، والحد \u200e20000 حرف. اختصره ثم أرسله.');
+  limit = 58000; editor.syncCount();
+  assert.deepEqual([count.textContent, count.className], ['\u200e20001 من \u200e58000 حرف', 'cw-muted cw-brief-count'], 'another way on, its own limit');
+  // The page and the server word an over-long description alike.
+  assert.equal(overLimitText(23456, 20000), python('import acs_designer_workspace as D;print(json.dumps(D.brief_length_message(23456)))', null));
 });
 
 console.log('APARTMENT OPTIONS UI: ' + passed + ' passed, 0 failed');

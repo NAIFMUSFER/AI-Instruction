@@ -25,6 +25,11 @@ export const briefStarters = Object.freeze([
   {id:'storage', type:'warehouse', label:'مستودع قطع غيار', text:'أبغى مستودع قطع غيار في الرياض. عرض الأرض ٤٠ متر وعمق الأرض ٦٠ متر. المستودع من دور واحد.\nأحتاج رصيف استلام، ورفوفًا للقطع الصغيرة، ومنطقة فحص للمواد المرتجعة. خلّ مكتب الصرف قريب من مدخل العملاء.'},
 ]);
 export const SHOWN_STARTERS = 6;
+// The description's length as the server counts it (Python len of the trimmed text:
+// code points), and the words for one over its limit (acs_designer_workspace
+// brief_length_message says the same).
+export const briefLength = text => Array.from(String(text ?? '').trim()).length;
+export const overLimitText = (length, limit) => 'الوصف \u200e' + length + ' حرف، والحد \u200e' + limit + ' حرف. اختصره ثم أرسله.';
 const arabicDigits = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 
 // Owns the existing requirements form only. No network, model or approval access.
@@ -32,7 +37,9 @@ const arabicDigits = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d
 // from its own dimensions, plan-upload.mjs plotOptional()).
 // onDesignerExample(starter): an example the quick generator does not make was chosen
 // (the workspace folds the quick generator so «صمّم المشروع بالكامل» is the way on).
-export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,onDesignerExample=()=>{}}) {
+// briefLimit(): the characters the description may have for the way on shown (the
+// designer's or the quick generator's), for the counter under it.
+export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,onDesignerExample=()=>{},briefLimit=()=>null}) {
   const $=id=>root.querySelector('#'+id);
   // The land (site) and the building are separate sizes (owner decision 3).
   const fields={site_width_m:'cwWidth',site_depth_m:'cwDepth',level_count:'cwLevels',building_width_m:'cwBldWidth',building_depth_m:'cwBldDepth'};
@@ -176,6 +183,19 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   const preview=el('details',null,panel);el('summary','القيم التي سنستخدمها ومصادرها',preview);
   const sources=el('div',null,preview);sources.id='cwBriefSources';
   $('cwBrief').after(read,panel);
+  // Owner 2026-11-30: a long description was refused with no numbers. The counter
+  // under it says its length and the limit, turns red from 90% of it, and over it
+  // says both numbers (the workspace refuses to send it then, with the same words).
+  const count=el('p','',null,'cw-muted cw-brief-count');count.id='cwBriefCount';
+  $('cwBrief').after(count);$('cwBrief').setAttribute('aria-describedby','cwBriefCount');
+  function syncCount(){
+    const length=briefLength(brief.value),limit=briefLimit();
+    const near=Number.isInteger(limit)&&length>=limit*0.9,over=Number.isInteger(limit)&&length>limit;
+    count.hidden=!length;
+    count.textContent=!length?'':over?overLimitText(length,limit):Number.isInteger(limit)?'\u200e'+length+' من \u200e'+limit+' حرف':'\u200e'+length+' حرف';
+    count.className='cw-muted cw-brief-count'+(over?' cw-over':near?' cw-near':'');
+  }
+  syncCount();
 
   function rows(){return [...$('cwRequirements').children].map(row=>({metric:row.querySelector('select').value,role:row.querySelector('[data-role]').value,expected:row.querySelector('[data-value]').value}));}
   function input(){const residential=$('cwType').value==='residential';return {brief:$('cwBrief').value,type:$('cwType').value,width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value,
@@ -275,6 +295,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   $('cwBriefForm').addEventListener('input',e=>{
     if(e.target.id==='cwConfirmed')return;
     if(e.target.id==='cwBrief'){
+      syncCount();
       if(!brief.value.trim()&&routed){routed=null;syncRoute();}
       closeStarterPreview();syncStarterFields();
       analysis=null;savedRequirements=[];cards.replaceChildren();sources.replaceChildren();questions.replaceChildren();
@@ -309,8 +330,10 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         if(typology==='warehouse')$('cwType').value='warehouse';
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.
-      showStarters();syncRoute();$('cwConfirmed').checked=false;showQuestions();
+      showStarters();syncRoute();syncCount();$('cwConfirmed').checked=false;showQuestions();
     },
+    // The way on changed (the designer, or the quick generator opened): its limit.
+    syncCount,
     // The AI designer on or off for this account (workspace state): designer-only
     // examples are offered with it alone.
     setDesigner(on){if(designer===(on===true))return;designer=on===true;showStarters();syncRoute();},

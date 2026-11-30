@@ -42,7 +42,7 @@ from acs_plan_review import PlanError
 KIND = "designer"
 NOTE = "تصميم ACS Designer · "
 DAILY_CAP_CENTS = 4000            # USD 40 per rolling 24 hours, all workspace sessions together
-SESSION_BUDGET_CENTS = 1000       # USD 10: the most one project may spend
+SESSION_BUDGET_CENTS = 2000       # USD 20 (owner 2026-11-30): the most one design may spend
 # building.json as the agent wrote it. Its size counted against the review's
 # limit was the indented text (live 2026-11-29); indentation is up to about 2.5x
 # the compact form, so the file may be this large and the compact model is held
@@ -201,6 +201,23 @@ def designs_today(store, actor_id, now=None):
     return sum(1 for r in rows if not _provider_stopped(r))
 
 
+def session_budget_cents():
+    """One design's spend cap: ACS_DESIGNER_SESSION_BUDGET_CENTS, held between USD 1
+    and the designer's own ceiling (acs_agent_designer.SESSION_BUDGET_MAX_CENTS)."""
+    try:
+        value = int(os.environ.get("ACS_DESIGNER_SESSION_BUDGET_CENTS", SESSION_BUDGET_CENTS))
+    except ValueError:
+        value = SESSION_BUDGET_CENTS
+    return max(100, min(value, D.SESSION_BUDGET_MAX_CENTS))
+
+
+def brief_length_message(length, limit=None):
+    """A description over the designer's limit, said with both numbers."""
+    limit = D.BRIEF_MAX_CHARS if limit is None else limit
+    return ("الوصف \u200e" + str(length) + " حرف، والحد \u200e" + str(limit)
+            + " حرف. اختصره ثم أرسله.")
+
+
 def daily_cap_cents():
     try:
         return max(0, int(os.environ.get("ACS_DESIGNER_DAILY_CAP_CENTS", DAILY_CAP_CENTS)))
@@ -227,8 +244,10 @@ def design_command(command):
     brief = out.get("brief")
     if out.get("source_id") is not None and isinstance(brief, str) and not brief.strip():
         out["brief"] = brief = PLAN_BRIEF
-    if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= D.BRIEF_MAX_CHARS:
-        raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع ضمن الحد المسموح.")
+    if not isinstance(brief, str) or not brief.strip():
+        raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
+    if len(brief.strip()) > D.BRIEF_MAX_CHARS:
+        raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
@@ -334,7 +353,7 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             if isinstance(actor_id, str) and actor_id:
                 meta["actor"] = actor_id
             listed = _listed() - {"*"}
-            out = D.start(brief, "ACS " + project_id[:8], SESSION_BUDGET_CENTS, client,
+            out = D.start(brief, "ACS " + project_id[:8], session_budget_cents(), client,
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
                           capped=not unlimited(actor_id), exclude_actors=listed, plan=plan)

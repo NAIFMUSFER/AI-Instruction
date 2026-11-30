@@ -228,8 +228,8 @@ def designer_stand_in():
                     stale=bool(command.get('stale'))
                     for sid in self.running():
                         self.finish(sid,result='needs_revision' if stale else 'satisfied')
-                        if stale:
-                            self.sessions[sid]['usage']={'list_cost':{'amount':'1000','currency':'USD'},'active_seconds':2640}
+                        if stale:   # its whole budget (USD 20 a design since 2026-11-30)
+                            self.sessions[sid]['usage']={'list_cost':dict(self.sessions[sid]['budget']['max_list_cost']),'active_seconds':2640}
                         model=designer_model_glb()
                         # The report in the designer's Markdown, and four of its renders
                         # (the page names them by what they show, QA 2026-11-29).
@@ -268,7 +268,7 @@ def designer_stand_in():
                     for sid in self.running():
                         self.finish(sid,result='needs_revision')
                         self.files[sid]=[f for f in self.files[sid] if f['filename']!='building.json']
-                        self.sessions[sid]['usage']={'list_cost':{'amount':'1000','currency':'USD'},'active_seconds':2640}
+                        self.sessions[sid]['usage']={'list_cost':dict(self.sessions[sid]['budget']['max_list_cost']),'active_seconds':2640}
                 elif op=='spend_day':
                     # Another account's design today: USD 35 of the USD 40 daily cap.
                     self.sessions['sesn_others00000001']={'id':'sesn_others00000001','status':'idle',

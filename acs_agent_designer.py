@@ -46,9 +46,14 @@ PILOT_TAG = "designer-pilot"
 PRODUCT_TAG = "designer"           # sessions a signed-in owner starts from the workspace
 MAX_ITERATIONS = 3
 SESSION_BUDGET_CENTS = 800          # $8 per project
-SESSION_BUDGET_MAX_CENTS = 1000     # no single project may be given more than $10
+# Owner 2026-11-30: large villas need room to finish the independent review and
+# the «حقائق التصميم» report (a 26-room villa stopped at USD 10 before its report).
+SESSION_BUDGET_MAX_CENTS = 2000     # no single project may be given more than $20
 TOTAL_CAP_CENTS = 4000              # $40: the pilot budget the owner approved
-BRIEF_MAX_CHARS = 8000
+# Owner 2026-11-30: his long villa description (rooms, finishes, the site) was
+# refused at 8000. A workspace request body is capped at 128 KB; 20000 Arabic
+# characters are about 40 KB of it.
+BRIEF_MAX_CHARS = 20000
 TIMEOUT_S = 60.0
 ROOT = Path(__file__).resolve().parent
 

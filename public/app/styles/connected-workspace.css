@@ -343,6 +343,10 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 /* «المزيد من الأمثلة (n)» opens the rest of the examples in place; the note says where a designer-only example goes. */
 #designWorkspace .cw-starter-buttons .cw-starter-more{border-style:dashed;background:transparent;color:var(--cw-accent)}
 #designWorkspace .cw-starter-route{margin:10px 0 0;font-size:14px}
+/* The description's length and its limit, red from 90% of it (owner 2026-11-30). */
+#designWorkspace .cw-brief-count{margin:4px 0 0;font-size:13px;text-align:end}
+#designWorkspace .cw-brief-count.cw-near,#designWorkspace .cw-brief-count.cw-over{color:var(--cw-bad)}
+#designWorkspace .cw-brief-count.cw-over{font-weight:700;text-align:start}
 #designWorkspace #cwReadBrief,#designWorkspace .cw-smart-read{margin-top:10px}
 #designWorkspace .cw-smart-read{margin-inline-start:8px}
 #designWorkspace .cw-brief-review{margin:14px 0;padding:14px}
@@ -464,7 +468,7 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
    controls (reading the numbers, fields, alternatives, confirmation) are direct
    children of the brief form and wait behind «متقدم» (#cwQuickToggle). */
 /* «عندي مخطط جاهز أرفعه» stays in view: a client's photo or PDF is a main way in (owner 2026-11-29). */
-#designWorkspace.cw-designer-first:not(.cw-quick-open) #cwBriefForm > :not(h2):not(#cwSource):not(#cwBriefStarters):not(label[for="cwBrief"]):not(#cwBrief):not(#cwDesigner):not(#cwQuickToggle){display:none !important}
+#designWorkspace.cw-designer-first:not(.cw-quick-open) #cwBriefForm > :not(h2):not(#cwSource):not(#cwBriefStarters):not(label[for="cwBrief"]):not(#cwBrief):not(#cwBriefCount):not(#cwDesigner):not(#cwQuickToggle){display:none !important}
 #designWorkspace.cw-designer-first #cwDesigner{margin:16px 0 0;border-color:var(--cw-accent);background:var(--cw-accent-soft)}
 #designWorkspace.cw-designer-first #cwDesignFull{width:100%;font-size:18px}
 #designWorkspace .cw-designer-points{margin:0 0 10px;padding-inline-start:20px;color:var(--cw-text);line-height:1.7}
