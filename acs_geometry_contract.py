@@ -52,6 +52,36 @@ def level_elevation(level, floor_height):
         raise ValueError('Level elevation must be a finite metric value')
     return float(value)
 
+
+# Live QA 2026-11-29 (E-4): a designer warehouse states each room's finished
+# floor as ``floor_level`` on the levels' own datum (meta.conventions: "finished
+# floor above the truck court"): the ground floor at +0.15 and its cold store and
+# staging on the +1.20 dock level. A room's floor may stand at most one storey
+# from its level; anything else is not a split level and is not applied.
+SPLIT_LEVEL_KEY = 'floor_level'
+
+
+def room_floor_offset(room, level_elev, floor_height):
+    """(offset, problem): a room's stated finished floor above its level, metres.
+
+    ``offset`` is 0.0 when the room states no ``floor_level`` or states the
+    level's own elevation. ``problem`` is None, or a code when a value is stated
+    but cannot be used (not a finite number, or a storey or more away from the
+    level); the caller discloses it and draws the room at its level.
+    """
+    if not isinstance(room, dict) or SPLIT_LEVEL_KEY not in room:
+        return 0.0, None
+    value = room.get(SPLIT_LEVEL_KEY)
+    if type(value) not in (int, float) or not math.isfinite(value):
+        return 0.0, 'ROOM_FLOOR_LEVEL_INVALID'
+    offset = round(float(value) - float(level_elev), 6) + 0.0
+    reach = float(floor_height) if type(floor_height) in (int, float) and math.isfinite(floor_height) \
+        and floor_height > 0 else 0.0
+    if abs(offset) >= reach - 1e-9 and offset != 0.0:
+        return 0.0, 'ROOM_FLOOR_LEVEL_OUTSIDE_STOREY'
+    return offset, None
+
+
 def rectangle_union(rects):
     """Exact disjoint strips of axis-aligned rectangles; recesses/holes stay empty.
 

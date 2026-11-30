@@ -2,7 +2,10 @@
 
 CI-only dependency: ifcopenshell==0.9.0.post1. Missing dependency is a hard
 import failure, never a skip or an internal-parser substitute. The IFC artifact
-contains spaces and unoccupied roof reference zones; no physical stair/roof BIM.
+contains spaces (with Qto_SpaceBaseQuantities), unoccupied roof reference zones
+and, since QA E-4 (2026-11-29), the building elements the approved sheets draw:
+walls, doors and windows in their openings, a slab per level and the canonical
+U stairs built from their own components. No roof BIM.
 """
 from collections import Counter
 import hashlib
@@ -83,7 +86,7 @@ class ConnectedStairIfcReader(unittest.TestCase):
 
             path = root / 'approved-spaces.ifc'
             receipt = export_approved_ifc(workspace, revision_id, path)
-            self.assertEqual(receipt['ifc_scope'], 'SPACES_ONLY')
+            self.assertEqual(receipt['ifc_scope'], 'APPROVED_PLAN_ELEMENTS')
             self.assertEqual(receipt['revision_id'], revision_id)
             self.assertEqual(receipt['model_hash'], revision.model_hash)
             self.assertEqual(receipt['artifact_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
@@ -119,22 +122,43 @@ class ConnectedStairIfcReader(unittest.TestCase):
             self.assertEqual({s.GlobalId for s in storeys}, set(expected_storeys))
             self.assertEqual({s.GlobalId for s in spaces}, set(expected_spaces))
             self.assertEqual({s.GlobalId for s in roof_references}, set(expected_roofs))
-            self.assertEqual(receipt['ifc_content_scope'], 'SPACES_AND_UNOCCUPIED_ROOF_REFERENCES')
+            self.assertEqual(receipt['ifc_content_scope'], 'SPACES_PLAN_ELEMENTS_AND_UNOCCUPIED_ROOF_REFERENCES')
             manifest = receipt['ifc_manifest']
             self.assertEqual(manifest['level_count'], len(expected_storeys))
             self.assertEqual(manifest['space_count'], len(expected_spaces))
             self.assertEqual(manifest['roof_level_count'], sum(l.get('kind') == 'roof' for l in model['levels']))
             self.assertEqual(manifest['roof_reference_count'], len(expected_roofs))
             product_counts = Counter(product.is_a() for product in parsed.by_type('IfcProduct'))
-            self.assertEqual(product_counts, Counter({'IfcSite': 1, 'IfcBuilding': 1,
-                'IfcBuildingStorey': len(expected_storeys), 'IfcSpace': len(expected_spaces),
-                'IfcSpatialZone': len(expected_roofs)}))
-            for entity in ('IfcStair', 'IfcStairFlight', 'IfcDoor', 'IfcWindow',
-                           'IfcWall', 'IfcSlab', 'IfcOpeningElement', 'IfcRoof', 'IfcElementQuantity'):
+            connections = [o for f in model['floors'].values() for r in f['rooms']
+                           for o in r.get('objects', []) if o.get('form') == 'u_return']
+            occupied = [l for l in model['levels'] if l.get('kind') != 'roof']
+            self.assertEqual({k: product_counts[k] for k in ('IfcSite', 'IfcBuilding', 'IfcBuildingStorey',
+                                                             'IfcSpace', 'IfcSpatialZone', 'IfcSlab', 'IfcStair')},
+                             {'IfcSite': 1, 'IfcBuilding': 1, 'IfcBuildingStorey': len(expected_storeys),
+                              'IfcSpace': len(expected_spaces), 'IfcSpatialZone': len(expected_roofs),
+                              'IfcSlab': len(occupied), 'IfcStair': len(connections)})
+            for entity, key in (('IfcWall', 'wall_count'), ('IfcDoor', 'door_count'),
+                                ('IfcWindow', 'window_count'), ('IfcStair', 'stair_count')):
+                self.assertGreater(len(parsed.by_type(entity)), 0, entity)
+                self.assertEqual(len(parsed.by_type(entity)), manifest[key], entity)
+            self.assertEqual(len(parsed.by_type('IfcOpeningElement')), manifest['opening_count'])
+            for entity in ('IfcStairFlight', 'IfcRoof', 'IfcWallStandardCase'):
                 # The pinned reader can return a tuple. Require zero entities,
                 # independent of the concrete empty sequence representation.
-                self.assertEqual(len(parsed.by_type(entity)), 0,
-                                 entity + ' exceeds spaces-only scope')
+                self.assertEqual(len(parsed.by_type(entity)), 0, entity + ' is not exported')
+            self.assertTrue(receipt['losses'], 'what the IFC does not carry is stated')
+            quantities = {}
+            for relation in parsed.by_type('IfcRelDefinesByProperties'):
+                if relation.RelatingPropertyDefinition.is_a('IfcElementQuantity'):
+                    for space in relation.RelatedObjects:
+                        quantities[space.GlobalId] = {q.Name: q[3] for q in relation.RelatingPropertyDefinition.Quantities}
+            self.assertEqual(set(quantities), set(expected_spaces), 'area quantities on every occupied space')
+            for gid, row in quantities.items():
+                self.assertLessEqual(row['NetFloorArea'], row['GrossFloorArea'] + 1e-9)
+            for opening in parsed.by_type('IfcOpeningElement'):
+                self.assertEqual(len(opening.VoidsElements), 1)
+                self.assertTrue(opening.VoidsElements[0].RelatingBuildingElement.is_a('IfcWall'))
+                self.assertEqual(len(opening.HasFillings), 1)
             root_ids = [entity.GlobalId for entity in parsed.by_type('IfcRoot')]
             self.assertEqual(len(root_ids), len(set(root_ids)))
 
@@ -152,6 +176,21 @@ class ConnectedStairIfcReader(unittest.TestCase):
             self.assertEqual(set(references), set(expected_roofs))
             settings = ifcopenshell.geom.settings()
             settings.set(settings.USE_WORLD_COORDS, True)
+            elevations = {o['stair']['source_level_index']: (o['stair']['source_elevation_m'],
+                                                             o['stair']['target_elevation_m']) for o in connections}
+            for product in parsed.by_type('IfcElement'):
+                if product.is_a('IfcOpeningElement'):
+                    continue
+                verts = ifcopenshell.geom.create_shape(settings, product).geometry.verts
+                self.assertTrue(verts and all(math.isfinite(v) for v in verts), product.Name)
+                if product.is_a('IfcStair'):
+                    # Built from the U-stair contract's components: from the floor it
+                    # leaves to just under the floor it reaches.
+                    level = int(product.Name.split('.flr_')[1].split('.')[0])
+                    low, high = elevations[level]
+                    self.assertAlmostEqual(min(verts[2::3]), low, places=6)
+                    self.assertLess(max(verts[2::3]), high)
+                    self.assertGreater(max(verts[2::3]), (low + high) / 2)
             for storey in storeys:
                 elevation = expected_storeys[storey.GlobalId]
                 self.assertAlmostEqual(storey.Elevation, elevation, places=6)
@@ -195,7 +234,57 @@ class ConnectedStairIfcReader(unittest.TestCase):
                 'storeys': len(storeys), 'spaces': len(spaces),
                 'unoccupied_roof_references': len(roof_references),
                 'product_entities': dict(sorted(product_counts.items())),
-                'exported_stairs': 0, 'canonical_hash_unchanged': True}, sort_keys=True))
+                'exported_stairs': len(parsed.by_type('IfcStair')), 'canonical_hash_unchanged': True},
+                sort_keys=True))
+
+
+class DesignerWarehouseIfcReader(unittest.TestCase):
+    """QA E-4 (2026-11-29) read back by IfcOpenShell: the approved designer
+    warehouse's IFC4 validates, every element builds, its open-plan envelope is
+    external walls, its stair room is a stair between the two floors, and its
+    cold store stands on the +1.20 dock level."""
+
+    def test_the_designer_warehouse_reads_back_whole(self):
+        from test_approved_exports_complete import Approved, designer_warehouse
+        case = Approved(designer_warehouse(), 'مستودع تبريد')
+        try:
+            raw, receipt = case.artifact('ifc')
+        finally:
+            case.close()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'warehouse.ifc'
+            path.write_bytes(raw)
+            parsed = ifcopenshell.open(str(path))
+        logger = ifcopenshell.validate.json_logger()
+        ifcopenshell.validate.validate(parsed, logger)
+        self.assertEqual(logger.statements, [], str(logger.statements))
+        settings = ifcopenshell.geom.settings()
+        settings.set(settings.USE_WORLD_COORDS, True)
+
+        def z_range(product):
+            verts = ifcopenshell.geom.create_shape(settings, product).geometry.verts
+            self.assertTrue(verts and all(math.isfinite(v) for v in verts), product.Name)
+            return round(min(verts[2::3]), 6), round(max(verts[2::3]), 6)
+
+        for product in parsed.by_type('IfcElement'):
+            if not product.is_a('IfcOpeningElement'):
+                z_range(product)
+        spaces = {s.LongName: s for s in parsed.by_type('IfcSpace')}
+        self.assertEqual(z_range(spaces['l0_cold_store']), (1.2, 12.2), 'dock level +1.20, 11 m above its floor')
+        self.assertEqual(z_range(spaces['l0_lobby']), (0.15, 3.95))
+        external = [w for w in parsed.by_type('IfcWall')
+                    if ifcopenshell.util.element.get_psets(w)['Pset_WallCommon']['IsExternal']]
+        self.assertTrue(external, 'the envelope is external walls')
+        self.assertTrue(any(ifcopenshell.util.element.get_psets(w)['ACS_ElementSource']['Basis']
+                            == 'ENVELOPE_OF_OPEN_PLAN' for w in external))
+        stairs = parsed.by_type('IfcStair')
+        self.assertEqual(len(stairs), 1)
+        low, high = z_range(stairs[0])
+        self.assertAlmostEqual(low, 0.15, places=6)
+        self.assertAlmostEqual(high, 4.15 - 4.0 / 23, places=6, msg='the last tread, one riser under the floor above')
+        props = ifcopenshell.util.element.get_psets(stairs[0])['Pset_StairCommon']
+        self.assertEqual((props['NumberOfRiser'], props['TreadLength']), (23, 0.279))
+        self.assertTrue(receipt['losses'])
 
 
 if __name__ == '__main__':
