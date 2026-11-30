@@ -28,6 +28,9 @@ COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requir
 # trusted-parent composition: it reloads the durable head before candidate admission
 # and never serializes request/session authority into the worker.
 # acs_plan_semantic_diff is deterministic canonical-model comparison only.
+# acs_plan_integrity is the review's stdlib-only edit check (floor no room covers,
+# a narrowed vehicle door) and the room-size editor's preflight.
+COPY acs_plan_integrity.py ./
 COPY acs_plan_review.py acs_plan_bridge.py acs_plan_commands.py acs_plan_persisted_commands.py acs_plan_projection.py acs_plan_drafting.py acs_drafting_standards.py acs_site_features.py acs_plan_scorecard.py acs_plan_options.py acs_plan_semantic_locks.py acs_plan_semantic_diff.py acs_plan_lock_binding.py acs_plan_store.py acs_plan_store_port.py acs_plan_store_reload.py acs_supabase_plan_store.py acs_plan_session.py acs_plan_http.py acs_plan_chat_job.py acs_plan_chat_orchestration.py ./
 # The command companion returns the same privacy-limited read-only review packet
 # used by the browser reviewer and connected project workspace.
@@ -55,10 +58,15 @@ COPY acs_agent_designer.py acs_designer_workspace.py acs_typology_common.py acs_
 COPY acs_typology_school.py acs_typology_mosque.py acs_typology_hotel.py acs_healthcare_program.py ./
 # Life-safety checks: uploaded to the designer and run on every import (audit ENG-01).
 COPY acs_life_safety.py ./
+# The designer's Arabic drawing text and report facts: uploaded to its sandbox,
+# and read by ACS against every imported design's plans.pdf and report.md.
+COPY acs_drawing_text.py acs_report_facts.py ./
 # One villa or house: its confirmed program and livability checks (review and layout repair).
 COPY acs_villa_program.py ./
 # A confirmed per-floor program: its manifest, per-floor checks and target sizes, and its fallback.
 COPY acs_floor_program.py acs_floor_layout.py ./
+# Livable flats: living room against bedrooms, proportions, balance, lift (layout repair and review).
+COPY acs_apartment_quality.py ./
 # Approved artifacts are derived on demand from an authenticated frozen revision.
 COPY acs_compiler.py acs_object_library.py acs_pbr.py acs_pbr.json acs_bim.py acs_bim.json acs_plan_ifc_elements.py ./
 COPY tools/acs_plan_handoff.py tools/acs_plan_cad_export.py tools/acs_plan_pdf_export.py tools/acs_plan_ifc_export.py tools/

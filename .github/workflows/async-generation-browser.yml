@@ -42,6 +42,7 @@ jobs:
           python3 tests/remediation/test_workspace_recovery.py 2>&1 | tee logs/workspace-recovery.log
           python3 tests/remediation/test_workspace_job_lifecycle.py 2>&1 | tee logs/workspace-job-lifecycle.log
           node tests/remediation/test_generation_conflict_choice.mjs 2>&1 | tee logs/generation-conflict-choice.log
+          node tests/remediation/test_job_end_compare.mjs 2>&1 | tee logs/job-end-compare.log
           node tests/remediation/test_running_job_follow.mjs 2>&1 | tee logs/running-job-follow.log
           node tests/remediation/test_poll_reconnect.mjs 2>&1 | tee logs/poll-reconnect.log
           python3 tests/remediation/test_residential_layout_fallback.py 2>&1 | tee logs/residential-layout-fallback.log
@@ -55,6 +56,8 @@ jobs:
           node tests/remediation/test_villa_program_ui.mjs 2>&1 | tee logs/villa-program-ui.log
           python3 tests/remediation/test_floor_program.py 2>&1 | tee logs/floor-program.log
           node tests/remediation/test_floor_program_ui.mjs 2>&1 | tee logs/floor-program-ui.log
+          python3 tests/remediation/test_apartment_quality.py 2>&1 | tee logs/apartment-quality.log
+          node tests/remediation/test_apartment_options_ui.mjs 2>&1 | tee logs/apartment-options-ui.log
           python3 tests/remediation/test_truncated_resume.py 2>&1 | tee logs/truncated-resume.log
           python3 tests/remediation/test_open_terrace_access.py 2>&1 | tee logs/open-terrace-access.log
           python3 tests/remediation/test_plan_read_transcription.py 2>&1 | tee logs/plan-read-transcription.log

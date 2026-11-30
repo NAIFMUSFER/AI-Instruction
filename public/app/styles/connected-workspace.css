@@ -50,6 +50,9 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace #cwSourceStatus { overflow-wrap:anywhere; color:var(--cw-text); }
 #designWorkspace #cwGenerateSource { margin-top:16px; }
 #designWorkspace .cw-warning { border:1px solid var(--cw-warn-border); background:var(--cw-warn-bg); color:var(--cw-warn); border-radius:9px; padding:10px 12px; margin-top:12px; }
+#designWorkspace .cw-design-notices { flex-basis:100%; margin-top:0; }
+#designWorkspace .cw-design-notices p { margin:0 0 6px; font-weight:600; }
+#designWorkspace .cw-design-notices ul { margin:0; padding-inline-start:20px; }
 #designWorkspace .cw-source-axes { border:1px solid var(--cw-line); border-radius:9px; padding:4px 12px 12px; margin:12px 0; min-width:0; }
 #designWorkspace .cw-source-axes legend { color:var(--cw-text); padding:0 4px; }
 #designWorkspace .cw-floor-map h3 { margin:16px 0 4px; }

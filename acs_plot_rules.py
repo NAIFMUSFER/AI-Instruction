@@ -73,6 +73,7 @@ UNIT_AREA_TOLERANCE = 0.25      # assumption: the option estimate is coarse
 ENTRY_MAJLIS_MAX_M = 5.0        # assumption: door-to-door distance for "next to the majlis"
 ENTRY_BEDROOM_MIN_M = 3.0       # assumption: a bedroom door closer than this "faces" the entry
 LANDING_MAX_M = 6.0             # assumption: a landing lobby, not a corridor
+LANDING_HALL_RATIO = 2.0        # assumption: a landing hall is at most twice as long as wide
 DEAD_END_MAX_M = 6.0            # unverified advisory threshold
 MIN_ENVELOPE_M = 3.0
 HABITABLE = {'bedroom', 'living', 'majlis', 'kitchen', 'dining', 'office', 'family'}
@@ -420,16 +421,16 @@ def resolve(plot, brief, requirements, option=None, program=None):
         capacity = max(0, int(math.floor((frontage - PATH_W) / stall_w + 1e-9)) - 1)
         if capacity < required:
             raise _plan_error('PLOT_PARKING_DOES_NOT_FIT', 'المواقف المطلوبة ' + str(required)
-                              + ' ولا يتسع الارتداد الأمامي بطول ' + _fmt(frontage) + ' م إلا لنحو ' + str(capacity)
-                              + ' مواقف مع ممر المدخل. اختر المواقف تحت المبنى (بيلوتي)، أو قلّل عدد الشقق، أو اختر «بدون مواقف في هذا المقترح» إن كانت في قبو.')
+                              + ' ولا يتسع الارتداد الأمامي بطول ' + _fmt(frontage) + ' م إلا لـ' + str(capacity)
+                              + '. اختر في «مكان المواقف» «تحت المبنى» (بيلوتي) أو «في قبو».')
     elif placement == 'pilotis':
         if levels < 2:
             raise _plan_error('PLOT_PILOTIS_NEEDS_LEVELS', 'المواقف تحت المبنى تحتاج دورين على الأقل: دور أرضي للمواقف وفوقه الشقق.')
         capacity = int(math.floor((env_area - PILOTIS_CORE_M2) / PILOTIS_M2_PER_STALL + 1e-9))
         if capacity < required:
-            raise _plan_error('PLOT_PARKING_DOES_NOT_FIT', 'المواقف المطلوبة ' + str(required) + ' ولا يتسع الدور الأرضي ('
-                              + _fmt(env_area) + ' م²) إلا لنحو ' + str(max(capacity, 0))
-                              + ' مواقف. قلّل عدد الشقق أو راجع الارتدادات.')
+            raise _plan_error('PLOT_PARKING_DOES_NOT_FIT', 'المواقف المطلوبة ' + str(required) + ' ولا يتسع الدور الأرضي تحت المبنى ('
+                              + _fmt(env_area) + ' م²) إلا لـ' + str(max(capacity, 0))
+                              + '. قلّل عدد الشقق، أو اختر في «مكان المواقف» «في قبو».')
     else:
         capacity = None
 
@@ -793,10 +794,13 @@ def fit_to_envelope(building, rules):
 
 
 def opening_findings(building, rules):
-    """Blocking opening findings: openings on plot lines and upper external doors."""
+    """Blocking opening findings: openings on plot lines, upper external doors and,
+    when the brief asks for it, a flat door off the stair landing: the openings
+    stage's corrective call sees them, and its free fixes may not add one."""
     blocking, advisory = [], []
     _openings(building, rules, blocking, advisory)
     _upper_doors(building, blocking, advisory)
+    _landing(building, rules, blocking, advisory)
     return blocking
 
 
@@ -1005,26 +1009,75 @@ def _zoning(building, rules, blocking, advisory):
                                    + _fmt(ENTRY_BEDROOM_MIN_M) + ' م على الأقل أو اجعل منطقة الضيوف بينهما.' + where})
 
 
+def _stair_mouths(room, rooms, stairs):
+    """Where the stair opens onto ``room``: centres of the doors between them
+    (on either room) and, where one of them has no wall on that side, the whole
+    shared run, as ((x0, z0), (x1, z1)) segments (a door is a zero-length one)."""
+    from acs_residential_access import OPPOSITE as OPP, edge, wall
+    mouths = []
+    for stair in stairs:
+        for side, other_side in OPP.items():
+            line, lo, hi = edge(room, side)
+            line2, lo2, hi2 = edge(stair, other_side)
+            a, b = max(lo, lo2), min(hi, hi2)
+            if abs(line - line2) > EPS or b - a <= EPS:
+                continue
+            def point(t):
+                return (t, line) if side in ('N', 'S') else (line, t)
+            if not wall(room, side) or not wall(stair, other_side):
+                mouths.append((point(a), point(b)))
+                continue
+            for owner, target, edge_side in ((room, stair, side), (stair, room, other_side)):
+                for door in owner.get('doors') or []:
+                    if isinstance(door, dict) and door.get('edge') == edge_side:
+                        across, c = _across(rooms, owner, door)
+                        if across is target and c is not None:
+                            mouths.append((c, c))
+    return mouths
+
+
+def _to_mouth(point, mouth):
+    (x0, z0), (x1, z1) = mouth
+    px, pz = point
+    dx, dz = x1 - x0, z1 - z0
+    t = 0.0 if dx == dz == 0 else max(0.0, min(1.0, ((px - x0) * dx + (pz - z0) * dz) / (dx * dx + dz * dz)))
+    return math.hypot(px - (x0 + t * dx), pz - (z0 + t * dz))
+
+
 def _landing(building, rules, blocking, advisory):
+    """A flat's entry opens onto the stair or onto a landing the stair opens onto:
+    a common room at most LANDING_MAX_M long, or a landing hall (not a corridor,
+    at most LANDING_HALL_RATIO times as long as wide) whose flat door is within
+    LANDING_MAX_M of the stair. Live QA R-1 (2026-11-29): on the site's own
+    example the landing between the two flats grows with the frontage (6.4-7.2
+    x 4 m on an 18-20 m wide envelope); measuring only its longest side called
+    it a corridor and blocked both flats, although their doors were 1.7 and
+    5.5 m from the stair door. A stair opening onto the landing counts whichever
+    room carries the door, or with no wall between them. A common corridor
+    longer than LANDING_MAX_M still fails (the reviewed 3 x 15 m corridor)."""
     if not rules.get('landing_entries') or rules.get('dwelling') == VILLA:
         return
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
         stairs = [r for r in rooms if r.get('role') in ('stairs', 'stair')]
-        landings = set()
+        mouths = {}
         for room in rooms:
             if room.get('unit_id') or room.get('role') in ('stairs', 'stair', 'elevator'):
                 continue
-            if max(room['rect'][2], room['rect'][3]) > LANDING_MAX_M + EPS:
-                continue
-            for door in room.get('doors') or []:
-                if isinstance(door, dict) and door.get('edge') in _OUT:
-                    other, _ = _across(rooms, room, door)
-                    if other in stairs:
-                        landings.add(id(room))
+            found = _stair_mouths(room, rooms, stairs)
+            if found:
+                mouths[id(room)] = (room, found)
         for unit, room, c, other in _entries(rooms, False):
-            if other in stairs or id(other) in landings:
+            if other in stairs:
                 continue
+            landing = mouths.get(id(other))
+            if landing is not None:
+                long_side, short_side = max(other['rect'][2:]), min(other['rect'][2:])
+                if long_side <= LANDING_MAX_M + EPS:
+                    continue
+                hall = other.get('role') != 'corridor' and long_side <= LANDING_HALL_RATIO * short_side + EPS
+                if hall and min(_to_mouth(c, m) for m in landing[1]) <= LANDING_MAX_M + EPS:
+                    continue
             blocking.append({'code': 'PLOT_ENTRY_NOT_ON_LANDING', 'room_ref': [template, room.get('id')],
                              'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit)
                              + ' يفتح على ' + ('ممر مشترك' if other and other.get('role') == 'corridor' else 'فراغ مشترك')

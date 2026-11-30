@@ -4,6 +4,7 @@ Only confirmed, uniform per-apartment programs qualify. Geometry, openings and
 all remaining written constraints still go through the normal proposal/review.
 """
 import re
+import acs_apartment_quality as Q
 import acs_plan_chunks as PC
 
 ROLES = ('bedroom', 'living', 'kitchen', 'bathroom', 'majlis')
@@ -69,6 +70,11 @@ def manifest(brief, requirements, plot=None):
     if re.search(negative+r'.{0,20}'+core+'|'+core+r'.{0,20}'+negative, normalized, re.I):
         return None
     elevator = bool(re.search(r'مصعد|\belevator\b|\blift\b', normalized, re.I))
+    # Four or more storeys get a lift unless the brief rules it out (a stated
+    # ACS assumption, acs_apartment_quality.LIFT_NOTE; a negated mention never
+    # reaches here: it returned None above for the full outline).
+    assumed_lift = not elevator and Q.lift_assumed(levels, brief)
+    elevator = elevator or assumed_lift
     homes = levels - 1 if pilotis else levels
     if homes < 1 or units < homes:
         return None
@@ -82,8 +88,14 @@ def manifest(brief, requirements, plot=None):
         numbers = [int(n) for n in re.findall(r'\d+', match.group(1))]
         if numbers != distribution:
             return None
+    # A per-flat card (residential-options.mjs) names its room sizes: each
+    # room zone carries the card's target as net [width, depth] metres.
+    targets = Q.card_targets(Q.chosen_option(brief))
     if plot is not None:
-        return _plot_manifest(plot, counts, distribution, pilotis, levels, elevator)
+        out = _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, targets)
+        if out is not None and assumed_lift:
+            out['envelope']['meta']['assumptions'].append(Q.LIFT_NOTE)
+        return out
     zones, templates = [], {}
     for count in sorted(set(distribution)):
         template = 'residential_' + str(count)
@@ -93,7 +105,8 @@ def manifest(brief, requirements, plot=None):
             for role,n in {**counts,'corridor':1}.items():
                 for i in range(n):
                     zones.append({'id':template+'_'+unit_id+'_'+role+'_'+str(i+1),
-                                  'role':role,'template':template,'unit_id':unit_id})
+                                  'role':role,'template':template,'unit_id':unit_id,
+                                  **({'target_m':list(targets[role])} if role in targets else {})})
         zones.append({'id':template+'_lobby','role':'entrance','template':template})
         if count > 1:
             zones.append({'id':template+'_shared_corridor','role':'corridor','template':template})
@@ -106,13 +119,14 @@ def manifest(brief, requirements, plot=None):
     envelope = {'site':{'w':width,'d':depth},'floor_height':3.2,'wall_h':3.0,'wall_t':0.2,
         'levels':[{'index':i,'template':templates[n]} for i,n in enumerate(distribution)],
         'meta':{'assumptions':['ارتفاع الدور 3.2 م، وارتفاع الجدار 3 م وسماكته 0.2 م قيم أولية للمراجعة.',
-                              'توزيع متماثل للشقق ذات برنامج الغرف نفسه، مع ممر داخلي لكل شقة ومدخل وممر مشتركين.'],
+                              'توزيع متماثل للشقق ذات برنامج الغرف نفسه، مع ممر داخلي لكل شقة ومدخل وممر مشتركين.']
+                              + ([Q.LIFT_NOTE] if assumed_lift else []),
                 'acs_manifest_source':'confirmed_apartment_program',**({'acs_plot':land} if land else {})}}
     return {'kind':'outline','zones':zones,'envelope':envelope,'issues':[],
             'results':[],'pending':PC.group_by_template(zones),'rate':None,'index':0}
 
 
-def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator):
+def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, targets=None):
     """Ground and typical templates for a plot-rules generation.
 
     Ground: the building entrance lobby (external door on the street), the
@@ -129,7 +143,8 @@ def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator):
             for role, n in {**counts, 'corridor': 1}.items():
                 for i in range(n):
                     zones.append({'id': template+'_'+unit_id+'_'+role+'_'+str(i+1),
-                                  'role': role, 'template': template, 'unit_id': unit_id})
+                                  'role': role, 'template': template, 'unit_id': unit_id,
+                                  **({'target_m': list(targets[role])} if role in (targets or {}) else {})})
             # The flat's own foyer opens onto the lobby/landing beside the majlis.
             zones.append({'id': template+'_'+unit_id+'_entrance', 'role': 'entrance',
                           'template': template, 'unit_id': unit_id})

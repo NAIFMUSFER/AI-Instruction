@@ -55,10 +55,19 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   function closeStarterPreview(){
     replacement.hidden=true;pendingStarter=null;
   }
-  function applyStarter(starter){
+  function applyStarter(starter,replace=false){
     closeStarterPreview();
     // Only follow blank fields and fields already supplied by a starter.
-    // Values typed by the user keep their authority during a template switch.
+    // Values typed by the user keep their authority during a template switch,
+    // unless the owner pressed «استبدال الوصف بهذا النص» (owner QA 2026-11-29,
+    // R-16: the old land, floors and flats stayed beside the new text): then the
+    // example sets every field it states, and the per-flat counts it does not
+    // state go back to «اقترح لي».
+    if(replace){
+      for(const id of starterFieldIds)if($(id))linkedFields.add(id);
+      for(const id of ['cwBedrooms','cwBathrooms','cwVillaBedrooms','cwVillaBathrooms'])
+        if($(id)?.value){$(id).value='';$(id).dispatchEvent(new Event('input',{bubbles:true}));}
+    }
     for(const id of Object.values(fields))if(!$(id).value)linkedFields.add(id);
     if($('cwType').value==='residential'&&!$('cwUnits').value){
       linkedFields.add('cwUnits');linkedFields.add('cwUnitsScope');
@@ -84,7 +93,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     custom.type='button';custom.dataset.briefStarter='custom';
     custom.addEventListener('click',()=>{closeStarterPreview();brief.focus();});
   }
-  replace.addEventListener('click',()=>{if(pendingStarter)applyStarter(pendingStarter);});
+  replace.addEventListener('click',()=>{if(pendingStarter)applyStarter(pendingStarter,true);});
   keep.addEventListener('click',()=>{closeStarterPreview();brief.focus();});
   $('cwType').addEventListener('change',showStarters);
   showStarters();

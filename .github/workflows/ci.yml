@@ -93,6 +93,7 @@ jobs:
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_designer_files_storage.py \
                    tests/remediation/test_failures_visible.py \
+                   tests/remediation/test_designer_deliverables.py \
                    tests/remediation/test_audit_batch1.py \
                    tests/remediation/test_life_safety.py \
                    tests/remediation/test_project_lock.py \

@@ -126,6 +126,7 @@ NOT_EVALUATED.
 |---|---|---|---|
 | `DOCK_DOOR_W`, `DOCK_DOOR_H` | 3.0 m, 3.0 m (capped at 0.9 x wall height) | dock layout | 9-10 ft x 10 ft doors |
 | `DOCK_PITCH` / `DOCK_PITCH_MIN` | 4.0 m / 3.66 m | prompt, dock layout, spacing and frontage notes | 12-14 ft centres |
+| `VEHICLE_DOOR_MIN_W` | 2.7 m | edit review (`acs_plan_integrity`): a forklift door an edit narrows below it blocks approval | low end of the 2.7-3.0 m dock opening the planner is given |
 | `STAGING_DEPTH_MIN` | 16 m (prompt: 16-20 m) | prompt, staging note | 53-57 ft floor drop; 60 ft speed bay |
 | `TRUCK_COURT_MIN` | 35 m | prompt, court placement, court note | 2 x 16.5 m + 1.5 m |
 | `CLEAR_HEIGHT_MIN` | 6 m (prompt default 10-12 m) | clear-height note | 28-40 ft practice |
