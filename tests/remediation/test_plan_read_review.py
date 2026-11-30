@@ -5,7 +5,9 @@ original next to the draft, and the changes a «revise» read suggested
 (meta.added) were not shown anywhere. No provider is called.
 """
 import copy
+import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -55,7 +57,45 @@ class ReadReview(Store):
         self.assertIn('elif action == "preview":', http)
 
 
+# The shipped progressPhase run in Node for each kind of job: the words its phase
+# line shows. Review 2026-11-30 (#25): this test matched the source text
+# "LAYOUT:progressState.read?'قراءة المخطط'", which the designer's branch split
+# while a read still showed «قراءة المخطط»; what the owner sees is checked instead.
+PHASE_LINE = r"""
+const fs=require('fs'),vm=require('vm');
+const src=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
+const start=src.indexOf('function progressPhase('),end=src.indexOf('function beginJob(',start);
+if(start<0||end<0)throw new Error('progressPhase is not found before beginJob');
+const out=[];
+for(const [job,phase] of JSON.parse(process.argv[1])){
+  const shown={};
+  const $=id=>shown[id]||(shown[id]={textContent:'',dataset:{},hidden:false});
+  const page=vm.createContext({$,progressState:job,progressTick(){},Date});
+  vm.runInContext(src.slice(start,end),page);
+  page.progressPhase(phase);
+  out.push(shown.cwJobPhase.textContent);
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def phase_lines(cases):
+    """[(progressState, phase)] -> the text #cwJobPhase shows for each."""
+    run = subprocess.run(['node', '-e', PHASE_LINE, json.dumps(cases)], cwd=ROOT,
+                         capture_output=True, text=True, timeout=60)
+    if run.returncode:
+        raise AssertionError(run.stderr[-1500:])
+    return json.loads(run.stdout)
+
+
 class PageWording(unittest.TestCase):
+    def test_the_phase_line_says_reading_for_a_read_and_only_for_a_read(self):
+        read, design, described = {'read': True}, {'design': True}, {}
+        self.assertEqual(phase_lines([[read, 'LAYOUT'], [design, 'LAYOUT'], [described, 'LAYOUT'],
+                                      [read, 'REVIEW'], [design, 'REVIEW']]),
+                         ['قراءة المخطط', 'المصمم يفهم وصفك ويصمم ويرسم ويفحص', 'توزيع الغرف على الأدوار',
+                          'مراجعة المخطط', 'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين'])
+
     def test_step_two_dialog_progress_and_errors_speak_of_reading(self):
         page = (ROOT / 'public/app/ui/plan-upload.mjs').read_text(encoding='utf-8')
         cw = (ROOT / 'public/app/ui/connected-workspace.mjs').read_text(encoding='utf-8')
@@ -67,7 +107,6 @@ class PageWording(unittest.TestCase):
         self.assertIn('من نصف دقيقة إلى دقيقتين', page)
         self.assertIn('نحو خمس دقائق', page)
         self.assertIn('سنتات', page)
-        self.assertIn("LAYOUT:progressState.read?'قراءة المخطط'", cw)
         self.assertIn("onOk:()=>{if($('cwStatus').classList.contains('bad'))status('');}", cw)
         self.assertIn('planUpload?.review(data);', cw)
         self.assertIn("'التعديلات المقترحة على مخططك'", page)

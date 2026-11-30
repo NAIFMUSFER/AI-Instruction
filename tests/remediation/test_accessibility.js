@@ -884,6 +884,47 @@ chk('the accessible alternative rendered a tree, a table and an SVG plan from th
 chk('this tab is told it owns the project', wired.tabs==='THIS_TAB_OWNS', wired.tabs);
 chk('nothing is left in flight after wiring settles', wired.inflight===false);
 
+console.log('\n== §13 — صفحة الخصوصية: التباين في السمتين الفاتحة والداكنة ==');
+/* Review 2026-11-30 (#29): in the light theme the back link (2.6:1), the green
+   English heading (1.7:1) and the blue headings (2.5:1) kept the dark theme's
+   colours. Every text-bearing element of privacy.html is measured in both. */
+const PRIVACY=PAGE.replace(/index\.html$/,'privacy.html');
+for(const scheme of ['light','dark']){
+  const pv=await ctx.newPage();
+  await pv.emulateMedia({colorScheme:scheme});
+  await pv.goto(PRIVACY,{waitUntil:'load'});
+  const res=await pv.evaluate(()=>{
+    const rgb=c=>{const m=/rgba?\(([^)]+)\)/.exec(c);if(!m)return null;
+      const p=m[1].split(',').map(parseFloat);return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1};};
+    const lum=c=>{const f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
+      return 0.2126*f(c.r)+0.7152*f(c.g)+0.0722*f(c.b);};
+    const bgOf=el=>{for(let n=el;n;n=n.parentElement){const c=rgb(getComputedStyle(n).backgroundColor);
+      if(c&&c.a>0.9)return c;}return {r:255,g:255,b:255,a:1};};
+    const owners=new Set(),walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+    while(walk.nextNode())if(walk.currentNode.textContent.trim())owners.add(walk.currentNode.parentElement);
+    const out=[];
+    owners.forEach(el=>{
+      const s=getComputedStyle(el);if(s.display==='none'||s.visibility==='hidden')return;
+      const fg=rgb(s.color),bg=bgOf(el),L1=lum(fg),L2=lum(bg);
+      const ratio=(Math.max(L1,L2)+0.05)/(Math.min(L1,L2)+0.05);
+      const size=parseFloat(s.fontSize),bold=parseInt(s.fontWeight,10)>=700;
+      const need=(size>=24||(bold&&size>=18.66))?3:4.5;
+      out.push({el:el.tagName.toLowerCase()+(el.className?'.'+el.className:''),
+        ratio:Math.round(ratio*100)/100,need,text:el.textContent.trim().slice(0,24)});
+    });
+    return {out,bg:getComputedStyle(document.body).backgroundColor,
+      scheme:matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'};
+  });
+  chk('privacy.html renders in the '+scheme+' theme (not vacuous: the browser reports it and the page background follows)',
+      res.scheme===scheme && (scheme==='light'?res.bg==='rgb(255, 255, 255)':res.bg==='rgb(15, 18, 22)'), res);
+  chk('privacy.html, '+scheme+' theme: contrast measured on its links and headings',
+      res.out.filter(c=>/^(a|h1|h2)\b/.test(c.el)).length>=8, res.out.length);
+  const low=res.out.filter(c=>c.ratio<c.need);
+  chk('privacy.html, '+scheme+' theme: every text element meets the WCAG 2.1 AA contrast minimum',
+      low.length===0, low.slice(0,8));
+  await pv.close();
+}
+
 await browser.close();
 SRV.close();
 

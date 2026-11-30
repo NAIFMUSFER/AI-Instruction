@@ -9,7 +9,6 @@ import asyncio
 import base64
 import copy
 import json
-import time
 import threading
 from pathlib import Path
 import sys
@@ -1032,23 +1031,45 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
 
     def test_two_starts_at_the_same_moment_open_sessions_one_at_a_time(self):
-        """Two starts could both pass the daily cap before either session existed."""
-        active, peak, guard = [0], [0], threading.Lock()
-        def start(*a, **k):
-            with guard:
-                active[0] += 1
-                peak[0] = max(peak[0], active[0])
-            time.sleep(0.05)
-            with guard:
-                active[0] -= 1
-            return {"session_id": "sesn_x000000001"}
+        """Two starts could both pass the daily cap before either session existed.
+
+        Review 2026-11-30 (#27): the three starts are released together by a
+        barrier; inside the provider call each one waits for a second to join
+        it, so an overlap is seen as soon as it happens, not by a fixed sleep;
+        and every start's own answer or exception is kept, so the test cannot
+        pass while starts fail."""
+        jobs = ["job-%d" % n for n in range(3)]
+        together = threading.Barrier(len(jobs))
+        inside, peak, entered = [0], [0], threading.Condition()
+        results, errors = {}, {}
+
+        def start(*a, metadata, **k):
+            with entered:
+                inside[0] += 1
+                peak[0] = max(peak[0], inside[0])
+                entered.notify_all()
+                entered.wait_for(lambda: inside[0] > 1, timeout=0.2)
+                inside[0] -= 1
+            return {"session_id": "sesn_" + metadata["job"]}
+
+        def worker(job):
+            try:
+                together.wait(timeout=10)
+                results[job] = DW.begin(PROJECT, job, "فيلا")
+            except BaseException as exc:  # kept and asserted below
+                errors[job] = exc
+
         with patch.object(D, "start", start):
-            threads = [threading.Thread(target=DW.begin, args=(PROJECT, "job-%d" % n, "فيلا")) for n in range(3)]
+            threads = [threading.Thread(target=worker, args=(job,)) for job in jobs]
             for t in threads:
                 t.start()
             for t in threads:
-                t.join()
-        self.assertEqual(peak[0], 1)
+                t.join(timeout=30)
+        self.assertEqual([t.is_alive() for t in threads], [False] * len(jobs), "every start returned")
+        self.assertEqual(errors, {})
+        self.assertEqual(results, {job: {"kind": DW.KIND, "session_id": "sesn_" + job} for job in jobs},
+                         "each start opened its own session")
+        self.assertEqual(peak[0], 1, "never two provider calls at once")
 
 
     def back(self, job, minutes):

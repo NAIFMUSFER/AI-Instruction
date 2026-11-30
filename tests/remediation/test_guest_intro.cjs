@@ -8,6 +8,8 @@
 //  - it is said once: closing it, or touching the model, keeps it closed;
 //  - our own links (?guest=1, examples) open without it; «intro=1» previews it;
 //  - «دخول» is visible in the bar at every phone width, and no label is cut;
+//  - the keyboard reaches «ابدأ مجانًا» right after the skip links, and Escape
+//    hands focus on to the project bar (review 2026-11-30 #28);
 //  - the page carries a description and a share image.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
@@ -18,6 +20,23 @@ const ORIGIN='https://acs-guest-intro.test';
 async function cutLabels(page){
  return page.locator('#acsGuestBanner .guest-controls > *').evaluateAll(nodes=>nodes
   .filter(n=>n.offsetParent).filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.id));
+}
+
+// Review 2026-11-30 (#28): appended at the end of the page, «ابدأ مجانًا» was the
+// 49th Tab stop on a desktop and the 11th on a phone. It now follows the skip
+// links, and closing it from the keyboard does not drop focus to the top.
+async function keyboard(page,size){
+ assert.equal(await page.evaluate(()=>[...document.querySelectorAll('body > a.acs-skip')].at(-1)?.nextElementSibling?.id),
+  'guestIntro',size.name+': the card comes right after the skip links');
+ const stops=[];
+ for(let i=0;i<4;i++){
+  await page.keyboard.press('Tab');
+  stops.push(await page.evaluate(()=>document.activeElement.id||document.activeElement.className));
+ }
+ assert.deepEqual(stops,['acs-skip','acs-skip','guestIntroClose','guestIntroStart'],size.name+': «ابدأ مجانًا» is the fourth Tab stop');
+ await page.keyboard.press('Escape');
+ await page.locator('#guestIntro').waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),'guestStart',size.name+': Escape hands focus on to the project bar');
 }
 
 async function run(browser,size){
@@ -57,10 +76,11 @@ async function run(browser,size){
  assert.equal(await linked.page.locator('#guestIntro').count(),0,size.name+': ?guest=1 opens straight in');
  const preview=await G.openGuest(other.context,ORIGIN,'?guest=1&intro=1');
  await preview.page.locator('#guestIntro').waitFor({state:'visible'});
+ await keyboard(preview.page,size);
  assert.deepEqual([...errors,...second.errors,...linked.errors,...preview.errors],[]);
  assert.deepEqual([...backend,...fresh.backend,...other.backend],[],'no backend request');
  await Promise.all([context.close(),fresh.context.close(),other.context.close()]);
- console.log('PASS '+size.name+': first visit says what ACS does, once; touching the model closes it; «دخول» is in view');
+ console.log('PASS '+size.name+': first visit says what ACS does, once; touching the model closes it; «دخول» is in view; the keyboard reaches the card first');
 }
 
 async function widths(browser){
