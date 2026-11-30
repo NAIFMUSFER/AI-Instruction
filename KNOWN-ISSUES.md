@@ -530,7 +530,7 @@ rediscover it.
 
 **Proof, in three independent places.**
 
-* `tests/remediation/test_module_graph.js` — 50 assertions, up from 38. §1 now
+* `tests/remediation/test_module_graph.js` — 53 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22). §1 now
   requires every module to be *either* imported once by `main.js` *or* declared
   lazy, and the two sets to be disjoint. §3 adds the property that makes the
   deferral real: **no eager module may statically import a declared lazy
