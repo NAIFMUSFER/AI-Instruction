@@ -45,9 +45,14 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
    $('cwResidentialSummary').textContent='فيلا لأسرة واحدة: تُرسم كل غرفة نوم وكل حمام فراغًا مستقلًا، ويُفحص المخطط على هذه الأعداد. اترك الحقل فارغًا لاستخدام القيمة الافتراضية.';
    return;
   }
-  $('cwResidentialSummary').textContent=count>0?( $('cwUnitsScope').value==='per_level'?flats(count)+' في كل دور؛ الإجمالي '+(levels>0?flats(count*levels):'يحتاج عدد الأدوار')+'.':flats(count)+' في إجمالي المبنى. غيّر الاختيار إن كنت تقصد العدد في كل دور.'):'للعمارة، حدّد عدد الشقق لعرض برامج غرف قابلة للمقارنة. للفيلا، اذكر «فيلا» في الوصف لتظهر حقول غرف النوم والحمامات.';
+  // Live QA 2026-11-30 (N-7): with parking under the building the ground floor holds no
+  // flats, so the total counts the floors above it, as the parking note and the cards do.
+  const pilotis=parking()==='pilotis',homes=pilotis?levels-1:levels;
+  $('cwResidentialSummary').textContent=count>0?( $('cwUnitsScope').value==='per_level'?flats(count)+' في كل دور؛ الإجمالي '+(homes>0?flats(count*homes)+(pilotis?' في الأدوار فوق دور المواقف':''):'يحتاج عدد الأدوار')+'.':flats(count)+' في إجمالي المبنى. غيّر الاختيار إن كنت تقصد العدد في كل دور.'):'للعمارة، حدّد عدد الشقق لعرض برامج غرف قابلة للمقارنة. للفيلا، اذكر «فيلا» في الوصف لتظهر حقول غرف النوم والحمامات.';
  }
  section.addEventListener('input',save);section.addEventListener('change',save);$('cwLevels').addEventListener('input',summary);
+ // The parking placement follows the plot, the floors and the parking fields (plot-rules.mjs).
+ for(const kind of ['input','change'])root.addEventListener?.(kind,event=>{if(/^cw(Plot|Width|Depth|Bld|Levels)/.test(event.target?.id||''))summary();});
  // «كيف تبدأ؟» is created after this section (plan-upload.mjs); its change, dispatched or not, is caught on the way down.
  root.addEventListener?.('change',event=>{if(event.target?.id==='cwStartMode')summary();},true);$('cwType').addEventListener('change',summary);$('cwBrief').addEventListener('input',summary);
  $('cwReadBrief').addEventListener('click',()=>{const text=$('cwBrief').value;
@@ -137,6 +142,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
    whole('cwBedrooms','غرف النوم في الشقة',limits.rooms_per_unit);whole('cwBathrooms','دورات المياه في الشقة',limits.rooms_per_unit);
   },
   fill(){try{const data=JSON.parse(localStorage.getItem(storageKey())||'null');if(data)for(const id of fields)if(typeof data[id]==='string')$(id).value=data[id];}catch(e){}summary();},
+  // The summary again once the plot inputs it depends on are restored (parking under the building).
+  refresh(){summary();},
   prepare(base){
    summary();choices=[];prepared=fingerprint(base);for(const old of originals){const b=root.querySelector('[data-option="'+old.id+'"]'),card=b.closest('article');card.querySelector('h2').textContent=old.title;card.querySelector('p').textContent=old.body;card.querySelector('[data-residential-detail]')?.remove();b.textContent=old.button;b.dataset.unavailable='false';card.hidden=false;delete card.dataset.recommended;}sourcePanel.hidden=$('cwType').value!=='residential';
    if($('cwType').value==='residential')sources();

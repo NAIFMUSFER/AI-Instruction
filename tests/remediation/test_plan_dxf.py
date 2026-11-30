@@ -420,6 +420,198 @@ class Scale(unittest.TestCase):
         self.assertNotIn('مجلس الرجال', system, 'the file\'s text is data, never the system prompt')
 
 
+QA_VILLA = HERE / 'fixtures' / 'dxf' / 'qa-villa-2floors.dxf'
+
+
+def qa_room(i, name, role, rect, doors=()):
+    return {'id': 'r%d' % i, 'name': name, 'role': role, 'rect': rect, 'doors': list(doors), 'windows': []}
+
+
+def qa_read(rooms):
+    """A provider reply as the live read of 2026-11-30 gave it (sizes estimated from the PNG)."""
+    return {'site': {'w': 14.26, 'd': 13.18}, 'floor_height': 3.2, 'wall_h': 3, 'wall_t': 0.2,
+            'levels': [{'index': 0, 'template': 'ground'}], 'meta': {'added': []}, 'floors': {'ground': {'rooms': rooms}}}
+
+
+# The live paid read (shots read-L0/read-L1): every size estimated from the drawing.
+LIVE_GROUND = [qa_room(1, 'مطبخ', 'kitchen', [0.3, 0.35, 3.92, 5.2]),
+               qa_room(2, 'دورة مياه', 'bathroom', [4.22, 0.35, 3.07, 5.2]),
+               qa_room(3, 'مدخل ودرج', 'stair', [7.29, 0.35, 5.02, 5.2]),
+               qa_room(4, 'مجلس', 'majlis', [0.3, 5.55, 5.84, 4.8], [{'edge': 'N', 'offset': 2.9, 'width': 0.9}]),
+               qa_room(5, 'صالة', 'living', [6.14, 5.55, 6.16, 4.8])]
+LIVE_FIRST = [qa_room(1, 'حمام', 'bathroom', [0.3, 0.35, 3.0, 4.8]),
+              qa_room(2, 'غرفة نوم 3', 'bedroom', [3.3, 0.35, 3.6, 4.8]),
+              qa_room(3, 'صالة علوية ودرج', 'stair', [6.9, 0.35, 5.4, 4.8]),
+              qa_room(4, 'غرفة نوم رئيسية', 'bedroom', [0.3, 5.15, 6.0, 5.2]),
+              qa_room(5, 'غرفة نوم 2', 'bedroom', [6.3, 5.15, 6.0, 5.2])]
+# The file (the QA generator): x, y, w, d in metres from each floor's corner, y up.
+FILE_GROUND = {'مجلس': (0, 0, 6, 5), 'صالة': (6, 0, 6, 5), 'مطبخ': (0, 5, 4, 5), 'دورة مياه': (4, 5, 3, 5),
+               'مدخل ودرج': (7, 5, 5, 5)}
+FILE_FIRST = {'غرفة نوم رئيسية': (0, 0, 6, 5), 'غرفة نوم 2': (6, 0, 6, 5), 'حمام': (0, 5, 4, 5),
+              'غرفة نوم 3': (4, 5, 3, 5), 'صالة علوية ودرج': (7, 5, 5, 5)}
+
+
+class FileGeometry(unittest.TestCase):
+    """Live QA 2026-11-30 (N-2): «من ملف DXF نفسه» read «حمام» 3 × 4.8 m where the
+    file draws 4 × 5 m. Room sizes and places now come from the DXF's own outlines."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.data = QA_VILLA.read_bytes()
+        cls.parts = [X.inspect(cls.data, 2), X.inspect(cls.data, 3)]
+
+    def expected(self, part, rooms):
+        """The file's rooms in the read's frame: x from the image's left, z from its top."""
+        ix0, _, _, iy1 = part['cad_view']['image']
+        origin = part['cad_view']['rect'][0]
+        return {name: [round(origin + x - ix0, 3), round(iy1 - (y + d), 3), w, d] for name, (x, y, w, d) in rooms.items()}
+
+    def read(self, replies, budget=4, parts=None):
+        import acs_understand as UND
+        case = fixture('a_cad_ground')
+        requirements = [dict(r, expected=2) if r['metric'] == 'level_count' else r for r in case['requirements']]
+        sent = []
+
+        def provider(*args, **kwargs):
+            consume()
+            sent.append(kwargs)
+            return json.dumps(replies[min(len(sent), len(replies)) - 1], ensure_ascii=False)
+        source = {'mode': 'preserve', 'scale': {'kind': 'file'}, 'north': 'up', 'cad': {'s' * 64: b64(self.data)},
+                  'floors': [{'image': b64(p['png']), 'media_type': 'image/png', 'level': i, 'dxf': 's' * 64,
+                              'view': p['cad_view'], 'page': i + 2}
+                             for i, p in enumerate(parts or self.parts[:len(replies)])]}
+        with patch.object(UND, 'call_llm', side_effect=provider):
+            out = SRC.candidate(case['brief'], requirements, 'A', budget, source)
+        return out['building'], sent
+
+    def test_the_files_rooms_are_its_closed_outlines_in_metres(self):
+        for part, rooms in zip(self.parts, (FILE_GROUND, FILE_FIRST)):
+            found = X.view_rooms(self.data, part['cad_view'])
+            self.assertEqual(found['unit'], 'm')
+            self.assertEqual({r['name']: r['rect'] for r in found['rooms']}, self.expected(part, rooms))
+            ix0, iy0, ix1, iy1 = part['cad_view']['image']
+            self.assertEqual(found['frame'], [round(ix1 - ix0, 3), round(iy1 - iy0, 3)])
+        sizes = {r['name']: r['rect'][2:] for r in X.view_rooms(self.data, self.parts[1]['cad_view'])['rooms']}
+        self.assertEqual(sizes['حمام'], [4.0, 5.0])
+        self.assertEqual(sizes['غرفة نوم 3'], [3.0, 5.0])
+        self.assertNotIn('الدور الأول', sizes, 'a title under the floor is not a room')
+
+    def test_a_read_takes_the_files_sizes_not_its_estimate(self):
+        building, sent = self.read([qa_read(LIVE_GROUND), qa_read(LIVE_FIRST)])
+        self.assertEqual(len(sent), 2, 'one paid call per floor; the snapped read passes the geometry check')
+        got = {t: {r['name']: r['rect'] for r in f['rooms']} for t, f in building['floors'].items()}
+        self.assertEqual(got['ground'], self.expected(self.parts[0], FILE_GROUND))
+        self.assertEqual(got['floor_1'], self.expected(self.parts[1], FILE_FIRST))
+        self.assertEqual(got['floor_1']['حمام'][2:], [4.0, 5.0])          # read 3 × 4.8
+        self.assertEqual(got['floor_1']['غرفة نوم 3'][2:], [3.0, 5.0])     # read 3.6 × 4.8
+        self.assertEqual(got['ground']['مجلس'][2:], [6.0, 5.0])            # read 5.84 × 4.8
+        ix0, iy0, ix1, iy1 = self.parts[0]['cad_view']['image']
+        self.assertEqual(building['site'], {'w': round(ix1 - ix0, 3), 'd': round(iy1 - iy0, 3)})
+        door = next(r for r in building['floors']['ground']['rooms'] if r['name'] == 'مجلس')['doors'][0]
+        self.assertEqual((door['edge'], door['offset']), ('N', round(2.9 * 6 / 5.84, 3)), 'the door keeps its share of the wall')
+        notes = building['meta']['assumptions']
+        for floor in ('الدور الأرضي', 'الدور الأول'):
+            self.assertIn(floor + ': أبعاد الغرف ومواضعها مأخوذة من حدودها المرسومة في ملف DXF نفسه (وحدة الرسم المتر)، '
+                          'لا من تقدير الصورة (5 من 5).', notes)
+        self.assertFalse([n for n in notes if 'لم نجد' in n or 'لم ترد' in n])
+        # The read is given the rectangles as data, in the user turn; the rule alone is in the system prompt.
+        words, system = sent[1]['content'][1]['text'], sent[1]['system_override']
+        bathroom = [float(v) for v in self.expected(self.parts[1], FILE_FIRST)['حمام']]
+        self.assertIn('{"name":"حمام","rect":%s}' % json.dumps(bathroom).replace(' ', ''), words)
+        self.assertIn(SRC.FILE_ROOMS_RULE, system)
+        self.assertNotIn('حمام', system)
+
+    def test_rooms_the_file_and_the_read_do_not_share_are_said(self):
+        rooms = [r for r in LIVE_FIRST if r['name'] != 'غرفة نوم 2'] + [
+            qa_room(6, 'مخزن', 'storage', [6.5, 6.0, 2.0, 2.0])]
+        building, _ = self.read([qa_read(rooms)], budget=2, parts=self.parts[1:])
+        got = {r['name']: r['rect'] for r in building['floors']['ground']['rooms']}
+        file = self.expected(self.parts[1], FILE_FIRST)
+        self.assertEqual({k: got[k] for k in got if k != 'مخزن'}, {k: file[k] for k in file if k != 'غرفة نوم 2'})
+        # Its estimate, moved into the file's frame as the named rooms moved (the median shift).
+        centre = lambda r: (r[0] + r[2] / 2, r[1] + r[3] / 2)
+        shifts = [(centre(file[r['name']])[0] - centre(r['rect'])[0], centre(file[r['name']])[1] - centre(r['rect'])[1])
+                  for r in rooms if r['name'] in file]
+        dx, dz = (sorted(s[k] for s in shifts)[len(shifts) // 2] for k in (0, 1))
+        self.assertEqual(got['مخزن'], [round(6.5 + dx, 3), round(6.0 + dz, 3), 2.0, 2.0])
+        notes = building['meta']['assumptions']
+        self.assertIn('لم نجد في ملف DXF حدودًا مغلقة تطابق: «مخزن»؛ أبعادها مقدّرة من صورة الرسم، فراجعها مقابل ملفك.', notes)
+        self.assertIn('في ملف DXF غرف بحدود مغلقة لم ترد في القراءة: «غرفة نوم 2» (6 × 5 م)؛ أضفها بالتعديل إن كانت في مخططك.', notes)
+
+    def test_a_room_read_under_another_name_takes_the_outline_at_its_place(self):
+        rooms = [dict(r, name='غرفة الضيوف') if r['name'] == 'مجلس' else r for r in LIVE_GROUND]
+        building, _ = self.read([qa_read(rooms)], budget=2)
+        got = {r['name']: r['rect'] for r in building['floors']['ground']['rooms']}
+        self.assertEqual(got['غرفة الضيوف'], self.expected(self.parts[0], FILE_GROUND)['مجلس'])
+
+    def test_a_read_that_cannot_lie_on_the_files_rooms_keeps_its_estimate_and_says_so(self):
+        cad = X.view_rooms(self.data, self.parts[0]['cad_view'])
+        building = qa_read([qa_room(1, 'مجلس', 'majlis', [0.3, 5.55, 5.84, 4.8]),
+                            qa_room(2, 'خزانة', 'storage', [2.0, 7.0, 1.0, 1.0])])
+        SRC.snap_to_file(building, cad)
+        self.assertEqual([r['rect'] for r in building['floors']['ground']['rooms']], [[0.3, 5.55, 5.84, 4.8], [2.0, 7.0, 1.0, 1.0]])
+        self.assertEqual(building['site'], {'w': 14.26, 'd': 13.18})
+        self.assertTrue(any(n.startswith('تعذّر أخذ أبعاد هذا الدور من ملف DXF: حدود «مجلس»') for n in building['meta']['assumptions']))
+
+    def test_a_file_without_closed_outlines_says_the_sizes_are_estimates(self):
+        doc = ezdxf.new('R2018', setup=True, units=6)       # one sloping wall: no rectangle to take
+        doc.modelspace().add_lwpolyline([(0, 0), (12, 0), (12, 10), (3, 10)], close=True)
+        doc.modelspace().add_text('مجلس', height=0.4).set_placement((6, 5))
+        data = text(doc)
+        cad = X.view_rooms(data, X.inspect(data)['cad_view'])
+        self.assertEqual(cad['rooms'], [])
+        building = SRC.snap_to_file(qa_read([qa_room(1, 'مجلس', 'majlis', [0.3, 5.55, 5.84, 4.8])]), cad)
+        self.assertEqual(building['floors']['ground']['rooms'][0]['rect'], [0.3, 5.55, 5.84, 4.8])
+        self.assertIn('لم نجد في ملف DXF حدودًا مغلقة حول أسماء الغرف؛ أبعاد الغرف مقدّرة من صورة الرسم بمقياس الملف، '
+                      'فراجعها مقابل ملفك.', building['meta']['assumptions'])
+
+    def test_walls_drawn_as_lines_with_door_openings_enclose_rooms(self):
+        doc = ezdxf.new('R2018', setup=True, units=4)            # millimetres
+        msp = doc.modelspace()
+        doc.layers.add('WALLS')
+        doc.layers.add('FURNITURE')
+        for a, b in (((0, 0), (10000, 0)), ((10000, 0), (10000, 8000)), ((10000, 8000), (0, 8000)), ((0, 8000), (0, 0)),
+                     ((4000, 0), (4000, 1000)), ((4000, 1900), (4000, 8000)),       # a door opening at 1.0-1.9 m
+                     ((0, 5000), (2500, 5000)), ((3400, 5000), (4000, 5000))):
+            msp.add_line(a, b, dxfattribs={'layer': 'WALLS'})
+        msp.add_lwpolyline([(500, 500), (2500, 500), (2500, 2500), (500, 2500)], close=True,
+                           dxfattribs={'layer': 'FURNITURE'})                       # a bed around the label
+        for name, at in (('غرفة نوم', (600, 1500)), ('مطبخ', (1000, 6000)), ('صالة', (6000, 4000)), ('20.00 م²', (6000, 3500))):
+            msp.add_text(name, height=250).set_placement(at)
+        data = text(doc)
+        view = X.inspect(data)['cad_view']
+        found = {r['name']: r['rect'][2:] for r in X.view_rooms(data, view)['rooms']}
+        self.assertEqual(found, {'غرفة نوم': [4.0, 5.0], 'مطبخ': [4.0, 3.0], 'صالة': [6.0, 8.0]})
+
+    def test_a_floor_outline_divided_by_lines_is_not_one_room(self):
+        data = text(villa(names=('مجلس الرجال',)))
+        found = X.view_rooms(data, X.inspect(data)['cad_view'])['rooms']
+        self.assertEqual([(r['name'], r['rect'][2:]) for r in found], [('مجلس الرجال', [10.0, 16.0])])
+
+
+class Preview(unittest.TestCase):
+    """Live QA 2026-11-30 (N-3): the preview drew «الدور الأرضي» as «يضرألا رودلا»."""
+
+    def test_arabic_is_drawn_joined_and_right_to_left(self):
+        import acs_drawing_text as T
+        from ezdxf.addons.drawing.unified_text_renderer import UnifiedTextRenderer
+        drawn, original = [], UnifiedTextRenderer.get_text_glyph_paths
+
+        def spy(self, text, font_face, cap_height=1.0):
+            drawn.append((text, font_face.filename))
+            return original(self, text, font_face, cap_height)
+        with patch.object(UnifiedTextRenderer, 'get_text_glyph_paths', spy):
+            X.inspect(QA_VILLA.read_bytes(), 2)
+        arabic = [(t, f) for t, f in drawn if T.has_arabic(t)]
+        self.assertTrue(arabic)
+        for value, font in arabic:
+            self.assertEqual(T.problems(value), [], value)            # reads right when drawn left to right
+            self.assertEqual(font, 'DejaVuSans.ttf')                  # a font with the joined forms
+        words = {T.as_read(run) for value, _ in arabic for run in T.runs(value)}
+        self.assertTrue({'الدور', 'الأرضي', 'مجلس', 'دورة', 'مياه'} <= words, words)
+        self.assertIn(('12.00', drawn[[t for t, _ in drawn].index('12.00')][1]), drawn, 'other text is drawn as before')
+
+
 class Page(unittest.TestCase):
     def test_the_page_offers_dxf_and_answers_dwg_with_the_same_steps(self):
         page = (ROOT / 'public/app/ui/plan-upload.mjs').read_text(encoding='utf-8')

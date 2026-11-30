@@ -283,9 +283,17 @@ w.write(sys.argv[1])`,pdfFixture]);
    {const metricText=await page.locator('#cwMetrics').textContent();assert.ok(!/\b(?:storage|staging|living|bedroom|corridor|entrance|parking)\b/.test(metricText),'room uses are named in Arabic: '+metricText);}
    if(width===393){const metricText=await page.locator('#cwMetrics').textContent();assert.ok(metricText.includes('المواضع الهندسية للرفوف عبر المستويات'));assert.ok(metricText.includes('غير متاح / غير قابل للقياس'));assert.ok(metricText.includes('ليس سعة تخزين قابلة للاستخدام'),'unavailable scorecard reasons are shown in Arabic');assert.ok(!/canonical|explicit|not usable|is defined/i.test(metricText),'no English engine reason reaches the owner: '+metricText);}
    await page.waitForFunction(()=>document.querySelector('#cwJobProgress').hidden);
+   // Live QA 2026-11-30 (N-8): the requirement rows read in Arabic; their JSON is the engineer view's.
+   {const readable=await page.locator('#cwRequirementEvidence').textContent();
+    assert.ok(readable.includes('«'+dimensionEvidence+'»')&&readable.includes('عرض الموقع')&&!/site_width_m|source_id|source_span/.test(readable),'requirements in Arabic outside the engineer view: '+readable);}
+   const engineer=on=>page.evaluate(on=>{const box=document.querySelector('#cwEngineerIds');box.checked=on;box.dispatchEvent(new Event('change'));},on);
+   await engineer(true);
+   await page.waitForFunction(()=>document.querySelector('#cwRequirementEvidence').textContent.trim().startsWith('['));
    const program=JSON.parse(await page.locator('#cwRequirementEvidence').textContent());
    assert.equal(program.find(r=>r.metric==='site_width_m').evidence,dimensionEvidence);
    assert.ok(program.every(r=>r.source_span&&r.confirmed));
+   await engineer(false);
+   await page.waitForFunction(()=>!document.querySelector('#cwRequirementEvidence').textContent.trim().startsWith('['));
    assert.equal((await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation,before+1,'reload must not submit a second paid job');
    assert.ok(await page.locator('#cwPlan g[role=button]').count());
    // Room names are crisp: the room outline and fill-opacity do not reach the text, a thin halo sits under the
