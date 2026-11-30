@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {CAPTION,LIGHTING,LONG_SIDE,MAX_BYTES,bytesToBase64,ownerError,stillSize} from '../../public/app/ui/photoreal.mjs';
+import {CAPTION,LIGHTING,LONG_SIDE,MAX_BYTES,bytesToBase64,leftToday,ownerError,stillSize} from '../../public/app/ui/photoreal.mjs';
 
 // «صورة واقعية بالذكاء الاصطناعي» (owner 2026-11-30): the 3D view as the owner
 // placed it becomes a photoreal image through fal.ai (acs_photoreal.py). This file
@@ -29,6 +29,21 @@ assert.equal(ownerError({message:'لكل حساب ٥ صور واقعية يوم�
 for(const message of ['Traceback (most recent call last)','PHOTOREAL_PROVIDER_KEY','fetch failed',undefined,'ب'.repeat(401)])
   assert.ok(/^تعذّر إعداد الصورة الواقعية/.test(ownerError({message})),String(message).slice(0,40));
 console.log('PASS: errors are the server\'s Arabic message or a plain Arabic one, never a stack or a code');
+
+// The renders left today say the server's own number (per_day), never a fixed five;
+// with no count from the server (exempt, or a limit of 100 a day or more) nothing is said.
+assert.equal(leftToday(5,5),' متبقٍّ لك اليوم: ٥ من ٥.');
+assert.equal(leftToday(7,10),' متبقٍّ لك اليوم: ٧ من ١٠.');
+assert.equal(leftToday(0,5),' استخدمت صور اليوم كلها (٥)؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمها.');
+assert.equal(leftToday(0,1),' استخدمت صورتك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة منها.');
+assert.equal(leftToday(0,2),' استخدمت صورتيك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمهما.');
+for(const [remaining,perDay] of [[null,1000],[null,5],[undefined,null],[-1,5]])assert.equal(leftToday(remaining,perDay),'',remaining+' of '+perDay);
+assert.ok(!source.includes('من ٥')&&!source.includes('الخمس'),'no fixed five left in the page');
+assert.ok(source.includes("const left=unlimited?'':leftToday(remaining,perDay);")&&source.includes('perDay=count(data.per_day);albumsPerDay=count(data.albums_per_day);videosPerDay=count(data.videos_per_day);'),
+  'the note reads the number the list sends');
+assert.ok(!source.includes('من ٢')&&source.includes("(albumsPerDay?' من '+arabicNumber(albumsPerDay):'')")&&source.includes("(videosPerDay?' من '+arabicNumber(videosPerDay):'')"),
+  'the album and video dialogs say their own numbers too');
+console.log('PASS: the renders left today use the server\'s per_day, and nothing is said with no practical limit');
 
 const bytes=new Uint8Array(70000);for(let i=0;i<bytes.length;i++)bytes[i]=(i*31)&255;
 assert.equal(bytesToBase64(bytes),Buffer.from(bytes).toString('base64'));

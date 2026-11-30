@@ -42,7 +42,7 @@ from acs_plan_review import PlanError
 KIND = "designer"
 NOTE = "تصميم ACS Designer · "
 DAILY_CAP_CENTS = 4000            # USD 40 per rolling 24 hours, all workspace sessions together
-SESSION_BUDGET_CENTS = 1000       # USD 10: the most one project may spend
+SESSION_BUDGET_CENTS = 2000       # USD 20 (owner 2026-11-30): the most one design may spend
 # building.json as the agent wrote it. Its size counted against the review's
 # limit was the indented text (live 2026-11-29); indentation is up to about 2.5x
 # the compact form, so the file may be this large and the compact model is held
@@ -60,7 +60,8 @@ POLL_EVERY_S = 15.0
 _ERRORS = {
     "DESIGNER_NOT_ENABLED": "التصميم الكامل بالذكاء متاح حاليًا لحسابات التجربة فقط.",
     "DESIGNER_DAILY_CAP_REACHED": "اكتملت تصاميم اليوم المتاحة في الفترة التجريبية المجانية. حاول غدًا؛ وصفك محفوظ.",
-    "DESIGNER_ACCOUNT_DAILY_LIMIT": "لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.",
+    # Worded with the configured number when refused (account_limit_message).
+    "DESIGNER_ACCOUNT_DAILY_LIMIT": None,
     "DESIGNER_IN_PROGRESS": "يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.",
     "DESIGNER_FAILED": "لم يكتمل التصميم. لم تُحفظ نسخة جديدة؛ يمكنك المحاولة مرة أخرى.",
     "DESIGNER_BUDGET_REACHED": "بلغ المصمم حد تكلفة الجلسة قبل أن يكتب ملف المبنى، فلم تُحفظ نسخة جديدة. "
@@ -85,6 +86,8 @@ _ERRORS = {
 
 
 def message(code):
+    if code == "DESIGNER_ACCOUNT_DAILY_LIMIT":
+        return account_limit_message()
     return _ERRORS.get(code)
 
 
@@ -97,7 +100,7 @@ def failure_message(code):
     if code in SIZE_REFUSALS:
         return _ERRORS[TOO_LARGE]
     if code in _ERRORS:
-        return _ERRORS[code]
+        return message(code)
     import acs_workspace_service as SERVICE
     return SERVICE.geometry_failure_message(code) or _ERRORS["DESIGNER_FAILED"]
 
@@ -130,6 +133,53 @@ def per_account_daily():
         return PER_ACCOUNT_DAILY
 
 
+# A per-account limit this high holds nobody in practice (owner 2026-11-30: the
+# site opened to everyone with ACS_DESIGNER_PER_ACCOUNT_DAILY=1000): the page
+# then says «مجاني في الفترة التجريبية.» with no number. The server still counts.
+NO_PRACTICAL_LIMIT = 100
+
+
+def account_daily_limit(actor_id):
+    """The designs a day the page tells this account, or None when it is held to
+    none: a listed account, or a configured limit of NO_PRACTICAL_LIMIT or more."""
+    if unlimited(actor_id):
+        return None
+    limit = per_account_daily()
+    return limit if limit < NO_PRACTICAL_LIMIT else None
+
+
+def arabic_digits(n):
+    return "".join("٠١٢٣٤٥٦٧٨٩"[int(d)] for d in str(int(n)))
+
+
+def arabic_count(n, one, two, few, many):
+    """«n things» in Arabic: one and two are whole phrases (they carry no number),
+    few follows 3-10 (and 103-110, ...), many 11-99, and the singular of one
+    follows 100, 1000 and the like."""
+    if n == 1:
+        return one
+    if n == 2:
+        return two
+    rest = n % 100
+    noun = few if 3 <= rest <= 10 else many if rest >= 11 else one.rsplit(" ", 1)[0]
+    return arabic_digits(n) + " " + noun
+
+
+def designs_text(n):
+    """«تصميم كامل واحد» / «تصميمان كاملان» / «٥ تصاميم كاملة» / «١٢ تصميمًا كاملًا»."""
+    return arabic_count(n, "تصميم كامل واحد", "تصميمان كاملان", "تصاميم كاملة", "تصميمًا كاملًا")
+
+
+def account_limit_message(limit=None):
+    """The refusal of a design past the account's day, with the configured number."""
+    limit = per_account_daily() if limit is None else limit
+    if limit < 1:
+        return "التصميم الكامل غير متاح لحسابك حاليًا في الفترة التجريبية المجانية؛ وصفك محفوظ."
+    oldest = "تصميمك" if limit == 1 else "أقدم تصميميك" if limit == 2 else "أقدم تصاميمك"
+    return ("لكل حساب " + designs_text(limit) + " يوميًا في الفترة التجريبية المجانية. "
+            "يمكنك التصميم من جديد بعد ٢٤ ساعة من " + oldest + ".")
+
+
 def _provider_stopped(row):
     """A design the provider stopped (its credit, usage limit, key or load, at the
     start or mid-run): ours, so it is not one of the account's designs of the day."""
@@ -155,6 +205,23 @@ def designs_today(store, actor_id, now=None):
     return sum(1 for r in rows if not _provider_stopped(r))
 
 
+def session_budget_cents():
+    """One design's spend cap: ACS_DESIGNER_SESSION_BUDGET_CENTS, held between USD 1
+    and the designer's own ceiling (acs_agent_designer.SESSION_BUDGET_MAX_CENTS)."""
+    try:
+        value = int(os.environ.get("ACS_DESIGNER_SESSION_BUDGET_CENTS", SESSION_BUDGET_CENTS))
+    except ValueError:
+        value = SESSION_BUDGET_CENTS
+    return max(100, min(value, D.SESSION_BUDGET_MAX_CENTS))
+
+
+def brief_length_message(length, limit=None):
+    """A description over the designer's limit, said with both numbers."""
+    limit = D.BRIEF_MAX_CHARS if limit is None else limit
+    return ("الوصف \u200e" + str(length) + " حرف، والحد \u200e" + str(limit)
+            + " حرف. اختصره ثم أرسله.")
+
+
 def daily_cap_cents():
     try:
         return max(0, int(os.environ.get("ACS_DESIGNER_DAILY_CAP_CENTS", DAILY_CAP_CENTS)))
@@ -163,7 +230,7 @@ def daily_cap_cents():
 
 
 def _refuse(code, status_hint=None):
-    return PlanError(code, _ERRORS.get(code, "تعذّر التصميم."))
+    return PlanError(code, message(code) or "تعذّر التصميم.")
 
 
 # With a saved plan (start mode «عندي مخطط جاهز أرفعه»), an empty brief means
@@ -181,8 +248,10 @@ def design_command(command):
     brief = out.get("brief")
     if out.get("source_id") is not None and isinstance(brief, str) and not brief.strip():
         out["brief"] = brief = PLAN_BRIEF
-    if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= D.BRIEF_MAX_CHARS:
-        raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع ضمن الحد المسموح.")
+    if not isinstance(brief, str) or not brief.strip():
+        raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
+    if len(brief.strip()) > D.BRIEF_MAX_CHARS:
+        raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
@@ -337,7 +406,7 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             if isinstance(actor_id, str) and actor_id:
                 meta["actor"] = actor_id
             listed = _listed() - {"*"}
-            out = D.start(brief, "ACS " + project_id[:8], SESSION_BUDGET_CENTS, client,
+            out = D.start(brief, "ACS " + project_id[:8], session_budget_cents(), client,
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
                           capped=not unlimited(actor_id), exclude_actors=listed, plan=plan)

@@ -28,13 +28,13 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
 // The server as the page meets it: list, start, status, file (acs_photoreal.handle).
 async function installServer(page){
   await page.evaluate(({project})=>{
-    const fake=window.fake={calls:[],renders:[],enabled:true,remaining:5,polls:0,refuse:null,image:null};
+    const fake=window.fake={calls:[],renders:[],enabled:true,perDay:5,remaining:5,polls:0,refuse:null,image:null};
     const fail=(code,message,status)=>Object.assign(new Error(message),{code,status});
     window.ACS_AUTH={freshSession:async()=>({access_token:'fixture-token'}),
       acsFetchJSON:async(path,body,token,timeout)=>{
         fake.calls.push({path,action:body.action,token,timeout,body:{...body,capture_base64:body.capture_base64?body.capture_base64.length:undefined}});
         if(path!=='/v1/projects/'+project+'/workspace/photoreal')throw fail('ROUTE','route',404);
-        if(body.action==='list')return {ok:true,enabled:fake.enabled,unlimited:false,per_day:5,remaining:fake.remaining,renders:fake.renders.slice().reverse()};
+        if(body.action==='list')return {ok:true,enabled:fake.enabled,unlimited:false,per_day:fake.perDay,remaining:fake.remaining,renders:fake.renders.slice().reverse()};
         if(body.action==='start'){
           if(!fake.enabled)throw fail('PHOTOREAL_NOT_CONFIGURED','الخدمة غير مفعّلة بعد.',503);
           if(fake.refuse)throw fail(fake.refuse.code,fake.refuse.message,fake.refuse.status);
@@ -225,6 +225,22 @@ const stillPixels=page=>page.evaluate(async()=>{
   await page.waitForFunction(()=>!document.querySelector('dialog.pr-dialog'),null,{timeout:5000});
   assert.deepEqual(await fits(),{page:true,controls:true,tappable:true});
   console.log('PASS: the approved model offers the same button; its camera and view are kept; ليل is sent');
+
+  // Owner 2026-11-30: the renders a day are the server's per_day; at 100 or more
+  // (opened to everyone at 1000) the server sends no count left, and none is said.
+  const noted=async(perDay,remaining)=>{
+    await page.evaluate(async({project,perDay,remaining})=>{Object.assign(window.fake,{perDay,remaining});
+      const {attachPhotoreal}=await import('/app/ui/photoreal.mjs');
+      window.photoreal=attachPhotoreal(document.getElementById('cwViewer'),{projectId:()=>project,revisionId:null,source:'approved'});},{project:PROJECT,perDay,remaining});
+    await page.waitForFunction(()=>window.photoreal.inspect().enabled===true&&!window.photoreal.inspect().note.startsWith('جارٍ'));
+    return {note:await bar.locator('.pr-note').textContent(),disabled:await bar.locator('.pr-go').isDisabled()};
+  };
+  const open=await noted(1000,null);
+  assert.ok(open.note.includes('fal.ai')&&!open.note.includes('متبقٍّ')&&!open.note.includes('من ٥')&&!open.disabled,JSON.stringify(open));
+  assert.ok((await noted(3,2)).note.endsWith(' متبقٍّ لك اليوم: ٢ من ٣.'),'a limit in force is said with its own number');
+  const spent=await noted(3,0);
+  assert.ok(spent.note.endsWith(' استخدمت صور اليوم كلها (٣)؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمها.')&&spent.disabled,JSON.stringify(spent));
+  console.log('PASS: the renders left today use the server\'s number, and with no practical limit nothing is counted');
 
   // Without FAL_KEY the button says the service is not on yet.
   await page.evaluate(async({project})=>{window.fake.enabled=false;

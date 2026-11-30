@@ -97,12 +97,115 @@ function assertConceptApproval(view,stage){
  assert.equal(view.authority?.can_approve_concept,true,stage+' must satisfy the actual canonical review: '+JSON.stringify(blockers));
 }
 
+// Owner 2026-11-30: «موجود بس أمثلة لعمائر — أضف مستودعات ووش ممكن للموقع يسوي».
+// «ابدأ بمثال وعدّله» shows the range the designer takes, six at a time with
+// «المزيد من الأمثلة»; an example the quick generator does not make (a clinic,
+// offices…) says it is the designer's, and «التالي» takes it there. Nothing is sent.
+async function examples(page,width){
+ await newProject(page,'أمثلة '+width);
+ await page.locator('#cwDesigner').waitFor({state:'visible'});
+ const before=(await sessions()).length;
+ const chip=id=>page.locator('[data-brief-starter="'+id+'"]'),more=page.locator('#cwMoreStarters'),note=page.locator('#cwStarterRoute');
+ const shown=()=>page.locator('#cwBriefStarters .cw-starter-buttons button').evaluateAll(b=>b.filter(n=>n.getBoundingClientRect().height>0).map(n=>n.textContent));
+ const layout=()=>page.evaluate(()=>{
+  const group=document.querySelector('#cwBriefStarters').getBoundingClientRect();
+  const chips=[...document.querySelectorAll('#cwBriefStarters .cw-starter-buttons button')].map(b=>b.getBoundingClientRect()).filter(r=>r.height>0);
+  return {page:document.querySelector('#designWorkspace').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth,
+   inside:chips.every(r=>r.left>=group.left-1&&r.right<=group.right+1),tappable:chips.every(r=>r.height>=44),
+   rows:new Set(chips.map(r=>Math.round(r.top))).size,height:Math.round(group.height)};});
+ assert.deepEqual(await shown(),['عمارة بشقتين في كل دور','فيلا بمسبح وحديقة','مستودع بأرصفة تحميل ورفوف','مجمع عيادات صغير','مبنى مكاتب','معرض مع مستودع خلفي','المزيد من الأمثلة (٧)','اكتب وصفك بنفسك']);
+ assert.equal(await more.getAttribute('aria-expanded'),'false');
+ const folded=await layout();
+ assert.deepEqual([folded.page,folded.inside,folded.tappable],[true,true,true],'the examples fit '+width+' px with 44 px targets: '+JSON.stringify(folded));
+ if(width===393){
+  assert.equal(folded.rows,4,'six examples, «المزيد» and «اكتب وصفك بنفسك» in four rows: '+JSON.stringify(folded));
+  assert.ok(folded.height<=300,'and a bounded height: '+JSON.stringify(folded));
+  // CI's fonts are wider than this machine's (live CI 2026-11-30: seven rows). With a
+  // much wider face forced on the chips, still four rows, inside the screen, bounded.
+  const face=on=>page.evaluate(on=>{for(const b of document.querySelectorAll('#cwBriefStarters .cw-starter-buttons button'))
+   for(const [k,v] of [['font-family','"DejaVu Sans Mono","Courier New",monospace'],['letter-spacing','0.12em'],['font-size','16px']])on?b.style.setProperty(k,v,'important'):b.style.removeProperty(k);},on);
+  await face(true);
+  const wide=await layout();
+  if(SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393-wide-font.png')});}
+  await face(false);
+  assert.deepEqual([wide.page,wide.inside,wide.tappable,wide.rows],[true,true,true,4],'a wider font keeps four rows: '+JSON.stringify(wide));
+  assert.ok(wide.height>folded.height&&wide.height<=360,'its height grows within a bound: '+JSON.stringify({folded,wide}));
+ }
+ if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393.png')});}
+ await more.click();
+ assert.equal(await more.getAttribute('aria-expanded'),'true');assert.equal(await more.textContent(),'أمثلة أقل');
+ assert.equal((await shown()).length,15,'thirteen examples, «أمثلة أقل» and «اكتب وصفك بنفسك»');
+ assert.equal(await chip('villa').evaluate(n=>n===document.activeElement),true,'the first example opened takes the focus');
+ const open=await layout();
+ assert.deepEqual([open.page,open.inside,open.tappable],[true,true,true],'all examples fit '+width+' px: '+JSON.stringify(open));
+ if(width===393&&SHOTS)await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393-more.png')});
+ // A warehouse fills the description, the land and the floors, and sets the quick generator's type.
+ await chip('docks').click();
+ assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('أبغى مستودع توزيع في الرياض بالمدينة الصناعية الثانية.'));
+ assert.deepEqual(await Promise.all(['cwType','cwWidth','cwDepth','cwLevels'].map(id=>page.locator('#'+id).inputValue())),['warehouse','50','70','1']);
+ assert.equal(await note.isVisible(),false);
+ // A clinic chosen with the quick generator open: it folds, and the note says where the clinic goes.
+ await page.locator('#cwQuickToggle').click();
+ assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-quick-open')),true);
+ await chip('clinic').click();await page.locator('#cwReplaceBrief').click();
+ assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('أبغى مجمع عيادات صغيرًا'));
+ assert.deepEqual(await Promise.all(['cwWidth','cwDepth','cwLevels'].map(id=>page.locator('#'+id).inputValue())),['25','30','2']);
+ assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-quick-open')),false,'the quick generator folds away');
+ assert.equal(await note.textContent(),'«مجمع عيادات صغير» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط. عدّل الوصف كما تريد، ثم اضغط «صمّم المشروع بالكامل».');
+ assert.equal(await note.isVisible(),true);
+ if(width===393&&SHOTS)await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393-route.png')});
+ // «التالي» on the quick generator takes it to «صمّم المشروع بالكامل», as a project too large for it.
+ await page.locator('#cwQuickToggle').click();await page.locator('#cwConfirmed').check();
+ await page.locator('#cwBriefForm button[type=submit]').click();
+ await statusHas(page,'«مجمع عيادات صغير» يصمّمه «صمّم بالذكاء الاصطناعي»؛ التوليد السريع للسكني والمستودعات فقط.');
+ assert.equal(await page.locator('#cwDesignFull').evaluate(n=>n===document.activeElement),true,'«صمّم المشروع بالكامل» takes the focus');
+ assert.equal(await page.locator('[data-step-panel="2"]').isVisible(),false,'no alternatives are offered for it');
+ assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-quick-open')),false);
+ // The draft keeps where it goes; «اكتب وصفك بنفسك» ends it.
+ await page.reload();await page.locator('#cwDesigner').waitFor({state:'visible'});
+ await page.waitForFunction(()=>!document.querySelector('#cwStarterRoute').hidden);
+ assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('أبغى مجمع عيادات صغيرًا'));
+ await chip('custom').click();
+ assert.equal(await note.isVisible(),false);
+ assert.equal((await sessions()).length,before,'choosing examples opens no design');
+ // Owner 2026-11-30: a long description was refused with no numbers. Its length is
+ // under it, red from 90% of the designer's limit; over it, nothing is sent and the
+ // numbers are said (the quick generator, opened, has its own limit).
+ const count=page.locator('#cwBriefCount'),countState=()=>count.evaluate(n=>({text:n.textContent,cls:n.className,hidden:n.hidden,color:getComputedStyle(n).color}));
+ await page.locator('#cwBrief').fill('أبغى فيلا '+'ب'.repeat(100));
+ const short=await countState();
+ assert.deepEqual([short.text,short.cls,short.hidden],['\u200e110 من \u200e20000 حرف','cw-muted cw-brief-count',false]);
+ await page.locator('#cwBrief').fill('ب'.repeat(18000));
+ const near=await countState();
+ assert.deepEqual([near.text,near.cls],['\u200e18000 من \u200e20000 حرف','cw-muted cw-brief-count cw-near']);
+ assert.notEqual(near.color,short.color,'red near the limit');
+ await page.locator('#cwBrief').fill('ب'.repeat(20001));
+ const over=await countState();
+ assert.deepEqual([over.text,over.cls],['الوصف \u200e20001 حرف، والحد \u200e20000 حرف. اختصره ثم أرسله.','cw-muted cw-brief-count cw-over']);
+ assert.equal(over.color,near.color);
+ if(width===393&&SHOTS)await page.locator('#cwBrief').evaluate(n=>n.scrollIntoView({block:'center'})).then(()=>page.screenshot({path:path.join(SHOTS,'brief-count-393.png')}));
+ await page.locator('#cwDesignFull').click();
+ await statusHas(page,'الوصف \u200e20001 حرف، والحد \u200e20000 حرف. اختصره ثم أرسله.');
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'no confirmation is asked for a description over the limit');
+ assert.equal((await sessions()).length,before,'nothing is sent');
+ if(await page.locator('#cwToastClose').isVisible())await page.locator('#cwToastClose').click();
+ await page.locator('#cwQuickToggle').click();
+ assert.equal((await countState()).text,'\u200e20001 من \u200e58000 حرف','the quick generator\'s own limit while it is open');
+ await page.locator('#cwQuickToggle').click();
+ assert.equal((await countState()).cls,'cw-muted cw-brief-count cw-over');
+ await page.locator('#cwBrief').fill('');
+ assert.equal((await countState()).hidden,true,'nothing to count, nothing said');
+ assert.equal(await fits(page),true);
+ console.log('PASS designer examples at '+width+'px: the range in six chips and «المزيد», a warehouse sets its type, a clinic goes to the designer');
+}
+
 async function journey(page,width,actions){
  await newProject(page,'تصميم كامل '+width);
  // 1. Step 1 is the brief and one action; the quick generator waits behind «متقدم».
  await page.locator('#cwDesigner').waitFor({state:'visible'});
  assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-designer-first')),true,'designer-first layout for a designer account');
- assert.equal(await page.locator('#cwDesigner').evaluate(n=>n.previousElementSibling?.id),'cwBrief','the designer card sits right under the brief');
+ assert.deepEqual(await page.locator('#cwDesigner').evaluate(n=>[n.previousElementSibling?.id,n.previousElementSibling?.previousElementSibling?.id]),['cwBriefCount','cwBrief'],
+  'the designer card sits right under the brief and its length');
  assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع بالكامل');
  // Live QA 2026-11-29 (E-12): the card promises what the rubric requires, at least one section.
  assert.ok((await page.locator('#cwDesigner').textContent()).includes('يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد'),'the start card promises the section the designer must draw');
@@ -335,6 +438,24 @@ async function refusals(page){
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
  assert.ok((await page.locator('#cwDesigner .cw-designer-time').textContent()).includes('تصميمان كاملان لكل حساب يوميًا'),'a limited account is told its limit');
  await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.');
+ // Owner 2026-11-30: the site opened to everyone at 1000 designs a day. A limit of
+ // 100 or more holds nobody in practice, so neither the card nor the confirmation
+ // states a number; any other limit is said with its own number, refusal included.
+ const time=()=>page.locator('#cwDesigner .cw-designer-time').textContent();
+ await designer('per_account',{value:1000});
+ await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
+ assert.equal(await time(),'مجاني في الفترة التجريبية. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number');
+ await page.locator('#cwDesignFull').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ const open=await page.locator('#cwPaidConfirmText').textContent();
+ assert.ok(open.includes('وهو مجاني في الفترة التجريبية. ')&&!open.includes('لكل حساب'),'nor in the confirmation: '+open);
+ await page.locator('#cwCancelGenerate').click();await statusHas(page,'لم يبدأ التصميم');
+ await designer('per_account',{value:1});
+ await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
+ assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: تصميم كامل واحد لكل حساب يوميًا.'),'one a day is told as one: '+await time());
+ await refused('one a day','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من تصميمك.');
+ await designer('per_account',{value:5});
+ await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
+ assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: ٥ تصاميم كاملة لكل حساب يوميًا.'),await time());
  // Another account's spend fills the day's cap for every account but the owner's
  // and QA's (listed accounts are neither held to it nor counted in it).
  await designer('per_account',{value:99});
@@ -617,7 +738,7 @@ async function deletion(page){
     }
    });
    await signIn(page);
-   if(refuse){await refusals(page);await failureReopened(page);await creditMidRun(page);await filesDisagree(page);await uploadedPlan(page,tmp);await deletion(page);}else await journey(page,width,actions);
+   if(refuse){await refusals(page);await failureReopened(page);await creditMidRun(page);await filesDisagree(page);await uploadedPlan(page,tmp);await deletion(page);}else{await examples(page,width);await journey(page,width,actions);}
    assert.deepEqual(errors,[],'no page errors');
    assert.deepEqual(routeErrors,[],'request routing failed during the case');
    closing=true;await context.close();

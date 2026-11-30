@@ -199,17 +199,25 @@ class Spend(unittest.TestCase):
     def test_budgets_and_briefs_out_of_bounds_are_refused_before_any_call(self):
         api = FakeAPI()
         for kwargs, code in (({"budget_cents": 50}, "DESIGNER_BUDGET_INVALID"),
-                             ({"budget_cents": 1001}, "DESIGNER_BUDGET_INVALID"),
+                             ({"budget_cents": 2001}, "DESIGNER_BUDGET_INVALID"),
                              ({"budget_cents": 8.0}, "DESIGNER_BUDGET_INVALID")):
             with self.assertRaises(D.DesignerError) as refused:
                 D.start("فيلا", client=api.client(), **kwargs)
             self.assertEqual(refused.exception.code, code)
-        for brief, code in (("   ", "DESIGNER_BRIEF_REQUIRED"), ("x" * 8001, "DESIGNER_BRIEF_TOO_LONG"),
+        # Owner 2026-11-30: USD 20 a design at most, and descriptions of 20000 characters.
+        self.assertEqual((D.SESSION_BUDGET_MAX_CENTS, D.BRIEF_MAX_CHARS, D.SESSION_BUDGET_CENTS), (2000, 20000, 800))
+        for brief, code in (("   ", "DESIGNER_BRIEF_REQUIRED"), ("x" * 20001, "DESIGNER_BRIEF_TOO_LONG"),
                             (None, "DESIGNER_BRIEF_REQUIRED")):
             with self.assertRaises(D.DesignerError) as refused:
                 D.start(brief, client=api.client())
             self.assertEqual(refused.exception.code, code)
         self.assertEqual(api.sent, [])
+        # The longest description and the largest budget allowed are sent as they are.
+        out = D.start("ب" * 20000, budget_cents=2000, client=api.client())
+        self.assertEqual(out["budget_cents"], 2000)
+        [session] = api.posted("/v1/sessions")
+        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "2000")
+        self.assertIn("ب" * 20000, session["initial_events"][0]["description"])
 
 
 class SessionList(unittest.TestCase):
