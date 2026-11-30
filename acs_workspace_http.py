@@ -16,12 +16,13 @@ import acs_workspace_service as SERVICE
 import acs_brief_reader as BRIEF
 import acs_plan_sources as SOURCES
 import acs_designer_workspace as DESIGNER
+import acs_photoreal as PHOTOREAL
 from acs_logging import LOG
 from acs_workspace_progress import PHASES
 from acs_plan_review import PlanError, digest
 from acs_plan_bridge import ChatEditUnchanged
 
-ROUTE = re.compile(r"^/v1/projects/([0-9a-f-]+)/workspace(?P<source>/plan-source)?$")
+ROUTE = re.compile(r"^/v1/projects/([0-9a-f-]+)/workspace(?:(?P<source>/plan-source)|(?P<photoreal>/photoreal))?$")
 WORKER_ID = str(uuid.uuid4())
 ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
@@ -593,13 +594,26 @@ class WorkspaceMiddleware:
             actor_id = (scope.get("state") or {}).get("authenticated_user_id")
             store = SESSION.authenticated_supabase_plan_store(scope)
             source_route = bool(matched.group("source"))
+            photoreal_route = bool(matched.group("photoreal"))
             if source_route:
                 # Membership is checked before reading a potentially large file.
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
-            command = await HTTP._read_json(receive, max_body_bytes=SOURCES.MAX_BODY if source_route else HTTP.MAX_BODY_BYTES,
-                                            file_fields=("data_base64", "preview_base64") if source_route else ())
+            elif photoreal_route:
+                await asyncio.to_thread(PHOTOREAL.member, store, project_id)
+            try:
+                command = await HTTP._read_json(
+                    receive, max_body_bytes=SOURCES.MAX_BODY if source_route else PHOTOREAL.MAX_BODY if photoreal_route
+                    else HTTP.MAX_BODY_BYTES, file_fields=("data_base64", "preview_base64") if source_route
+                    else ("capture_base64",) if photoreal_route else ())
+            except PlanError as exc:
+                if photoreal_route and exc.code == "PLAN_COMMAND_BODY_TOO_LARGE":
+                    raise PHOTOREAL.refusal("PHOTOREAL_CAPTURE_TOO_LARGE") from None
+                raise
             action = command.get("action")
-            if source_route:
+            if photoreal_route:
+                # AI photoreal stills of the 3D view (acs_photoreal): presentation only.
+                result = await asyncio.to_thread(PHOTOREAL.handle, store, project_id, actor_id, command)
+            elif source_route:
                 if action == "upload":
                     import acs_cpu_pool as CPU
                     checked = await CPU.run("validate_plan_source", args=(command,))

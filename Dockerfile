@@ -63,6 +63,8 @@ COPY acs_life_safety.py ./
 # The designer's Arabic drawing text and report facts: uploaded to its sandbox,
 # and read by ACS against every imported design's plans.pdf and report.md.
 COPY acs_drawing_text.py acs_report_facts.py ./
+# AI photoreal stills of the 3D view (fal.ai queue; FAL_KEY in Render's environment).
+COPY acs_photoreal.py ./
 # One villa or house: its confirmed program and livability checks (review and layout repair).
 COPY acs_villa_program.py ./
 # A confirmed per-floor program: its manifest, per-floor checks and target sizes, and its fallback.

@@ -1,0 +1,672 @@
+"""AI photoreal stills of the 3D view, through fal.ai (owner 2026-11-30, acs_photoreal).
+
+Offline and unpaid: fal's queue and CDN are a scripted stand-in behind the
+module's one transport function (acs_photoreal._http), the renders table and its
+two RPCs are a PostgREST stand-in with the migration's rules (one RUNNING per
+project, the starter updates its RUNNING row only), and the private bucket is an
+in-memory dict behind acs_designer_workspace.object_request. No key, no
+network, no database. The database's own rules are tested on PostgreSQL in
+test_photoreal_postgres.py; the page in test_photoreal_ui.mjs and
+test_photoreal_browser.cjs.
+"""
+import asyncio
+import base64
+import copy
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import struct
+import sys
+import threading
+import unittest
+import urllib.parse
+import zlib
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+sys.path.insert(0, str(HERE))
+
+import acs_designer_workspace as DW  # noqa: E402
+import acs_logging  # noqa: E402
+import acs_photoreal as P  # noqa: E402
+import acs_workspace_http as H  # noqa: E402
+from acs_plan_review import PlanError  # noqa: E402
+
+REAL_ALERT = acs_logging.alert
+
+PROJECT = "11111111-1111-4111-8111-111111111111"
+ACTOR = "22222222-2222-4222-8222-222222222222"
+OTHER = "33333333-3333-4333-8333-333333333333"
+RENDER = "44444444-4444-4444-8444-444444444444"
+KEY = "fal-test-key-not-real"
+REQUEST = "019a1b2c-3d4e-7f80-9a1b-2c3d4e5f6a7b"
+CDN = "https://v3b.fal.media/files/zebra/render.png"
+BASE = "https://hyheddnhndhcsugkaerx.supabase.co"
+
+
+def png(width, height, extra=b""):
+    """A real PNG of the given size (grey), with an optional extra chunk."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    rows = b"".join(b"\0" + b"\x80" * (width * 3) for _ in range(height))
+    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+    if extra:
+        out += chunk(b"tEXt", extra)
+    return out + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+
+
+CAPTURE = png(1536, 864)
+RESULT = png(1024, 576)
+
+
+def iso(seconds_ago=0):
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)).isoformat()
+
+
+class Store:
+    """acs_photoreal_renders, its RPCs and the Storage sign endpoint as PostgREST
+    answers the signed-in member (the migration's rules, in memory)."""
+
+    _base = BASE
+
+    def __init__(self, actor=ACTOR):
+        self.actor, self.rows, self.calls, self.lock = actor, {}, [], threading.Lock()
+        self.revisions, self.member, self.extra_spend, self.exclude_seen = {"plan_v1"}, True, 0.0, []
+        self.signed = []
+
+    def _headers(self):
+        return {"Authorization": "Bearer member-token", "apikey": "publishable"}
+
+    def add(self, render_id, state="SUCCEEDED", actor=ACTOR, age_s=60, request_id=REQUEST, project=PROJECT):
+        self.rows[render_id] = {"id": render_id, "project_id": project, "created_by": actor, "state": state,
+                                "model": P.MODEL["id"], "unit_price_usd": 0.08, "lighting": "day",
+                                "view_source": "approved", "revision_id": None, "fal_request_id": request_id,
+                                "capture_path": project + "/" + render_id + "/capture",
+                                "result_path": project + "/" + render_id + "/render" if state == "SUCCEEDED" else None,
+                                "error_code": None, "created_at": iso(age_s), "submitted_at": None, "finished_at": None}
+
+    def _request(self, method, path, payload=None, prefer=None):
+        with self.lock:
+            self.calls.append((method, path))
+            split = urllib.parse.urlsplit(path)
+            query = {k: v[0] for k, v in urllib.parse.parse_qs(split.query).items()}
+            if split.path == "/rest/v1/acs_projects":
+                return [{"id": PROJECT}] if self.member and query.get("id") == "eq." + PROJECT else []
+            if split.path == "/rest/v1/acs_plan_revisions":
+                rid = query.get("revision_id", "")[3:]
+                return [{"revision_id": rid}] if rid in self.revisions else []
+            if split.path == "/rest/v1/rpc/acs_photoreal_usage":
+                self.exclude_seen.append(payload["p_exclude"])
+                cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+                recent = [r for r in self.rows.values() if datetime.fromisoformat(r["created_at"]) > cutoff]
+                return {"account": sum(1 for r in recent if r["created_by"] == self.actor and r["state"] != "FAILED"),
+                        "spend_usd": self.extra_spend + sum(
+                            r["unit_price_usd"] for r in recent if r["created_by"] not in payload["p_exclude"]
+                            and not (r["state"] == "FAILED" and r["fal_request_id"] is None))}
+            if split.path == "/rest/v1/rpc/acs_photoreal_release_stale":
+                cutoff = datetime.now(timezone.utc) - timedelta(minutes=15)
+                stale = [r for r in self.rows.values() if r["project_id"] == payload["p_project"]
+                         and r["state"] == "RUNNING" and datetime.fromisoformat(r["created_at"]) < cutoff]
+                for r in stale:
+                    r.update(state="FAILED", error_code="PHOTOREAL_TIMEOUT")
+                return len(stale)
+            if split.path.startswith("/storage/v1/object/sign/"):
+                self.signed.append((split.path, payload))
+                return {"signedURL": split.path[len("/storage/v1"):] + "?token=signed-token"}
+            if split.path == "/rest/v1/acs_photoreal_renders":
+                return self._table(method, query, payload)
+        raise AssertionError(path)
+
+    def _table(self, method, query, payload):
+        def match(row):
+            for key in ("project_id", "id", "state"):
+                if key in query and row.get(key) != query[key][3:]:
+                    return False
+            return True
+        if method == "GET":
+            found = sorted((r for r in self.rows.values() if match(r)), key=lambda r: r["created_at"], reverse=True)
+            return [copy.deepcopy(r) for r in found][:int(query.get("limit", 100))]
+        if method == "POST":
+            if payload["id"] in self.rows:
+                return []
+            if any(r["project_id"] == payload["project_id"] and r["state"] == "RUNNING" for r in self.rows.values()):
+                raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
+            assert set(payload) <= {"id", "project_id", "revision_id", "model", "unit_price_usd", "lighting",
+                                    "view_source", "capture_path"}, "only the columns the member may insert"
+            row = dict(payload, created_by=self.actor, state="RUNNING", fal_request_id=None, result_path=None,
+                       error_code=None, created_at=iso(), submitted_at=None, finished_at=None)
+            self.rows[row["id"]] = row
+            return [copy.deepcopy(row)]
+        if method == "PATCH":
+            assert set(payload) <= {"state", "fal_request_id", "submitted_at", "result_path", "error_code",
+                                    "finished_at"}, "only the columns the member may update"
+            updated = []
+            for row in self.rows.values():
+                if match(row) and row["state"] == "RUNNING" and row["created_by"] == self.actor:
+                    row.update(copy.deepcopy(payload))
+                    updated.append(copy.deepcopy(row))
+            return updated
+        raise AssertionError(method)
+
+
+class Bucket:
+    """acs-design-files for the member: objects by name, never replaced."""
+
+    def __init__(self):
+        self.objects, self.fail_upload = {}, False
+
+    def __call__(self, store, method, name, raw=None, media=None):
+        if method == "GET":
+            if name not in self.objects:
+                raise DW.StoredMissing(name)
+            return self.objects[name][0]
+        if method == "POST":
+            if self.fail_upload:
+                raise PlanError("STORE_UNAVAILABLE", "تعذّر الوصول إلى ملفات التصميم المحفوظة.")
+            self.objects.setdefault(name, (bytes(raw), media))
+            return None
+        raise AssertionError(method)
+
+
+class Fal:
+    """fal's queue and CDN, scripted. Every call is recorded with its headers."""
+
+    def __init__(self):
+        self.calls = []
+        self.submit = (200, {"status": "IN_QUEUE", "request_id": REQUEST,
+                             "status_url": P.status_url(REQUEST), "response_url": P.result_url(REQUEST)})
+        self.statuses = [(200, {"status": "IN_QUEUE", "queue_position": 0}), (200, {"status": "IN_PROGRESS"}),
+                         (200, {"status": "COMPLETED", "metrics": {"inference_time": 9.1}})]
+        self.result = (200, {"images": [{"url": CDN, "content_type": "image/png", "file_name": "render.png"}],
+                             "description": ""})
+        self.download = (200, RESULT)
+        self.unreachable = {}
+
+    def kind(self, method, url):
+        if method == "POST" and url == P.submit_url():
+            return "submit"
+        if url.endswith("/status"):
+            return "status"
+        if url.startswith(P.QUEUE):
+            return "result"
+        return "download"
+
+    def __call__(self, method, url, *, headers=None, body=None, timeout, limit):
+        kind = self.kind(method, url)
+        self.calls.append({"kind": kind, "method": method, "url": url, "headers": dict(headers or {}),
+                           "body": json.loads(body) if body else None, "timeout": timeout, "limit": limit})
+        if kind in self.unreachable:
+            raise self.unreachable[kind]
+        if kind == "submit":
+            status, doc = self.submit
+        elif kind == "status":
+            status, doc = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+        elif kind == "result":
+            status, doc = self.result
+        else:
+            return self.download
+        return status, doc if isinstance(doc, bytes) else json.dumps(doc).encode("utf-8")
+
+    def of(self, kind):
+        return [c for c in self.calls if c["kind"] == kind]
+
+
+def command(**extra):
+    out = {"action": "start", "render_id": RENDER, "lighting": "sunset", "view_source": "designer",
+           "revision_id": "plan_v1", "capture_base64": base64.b64encode(CAPTURE).decode("ascii")}
+    out.update(extra)
+    return out
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        P.LEDGER.clear()
+        P._PAUSE.update(until=0.0, code=None)
+        P._REQUESTS.clear()
+        P._LAST.clear()
+        self.store, self.bucket, self.fal = Store(), Bucket(), Fal()
+        self.spawned, self.alerts = [], []
+        for p in (patch.object(P, "_http", self.fal), patch.object(DW, "object_request", self.bucket),
+                  patch.object(P, "_spawn", self.spawned.append), patch.object(P, "_sleep", lambda s: None),
+                  patch.object(acs_logging, "alert", lambda code, now=None: self.alerts.append(code)),
+                  patch.dict("os.environ", {"FAL_KEY": KEY, "ACS_DESIGNER_USER_IDS": ""})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def start(self, **extra):
+        return P.handle(self.store, PROJECT, ACTOR, command(**extra))
+
+    def refused(self, code, **extra):
+        with self.assertRaises(PlanError) as caught:
+            self.start(**extra)
+        self.assertEqual(caught.exception.code, code)
+        return str(caught.exception)
+
+    def poll(self, render_id=RENDER):
+        P._LAST.clear()
+        return P.handle(self.store, PROJECT, ACTOR, {"action": "status", "render_id": render_id})["render"]
+
+
+class RequestToFal(Base):
+    def test_the_view_goes_to_nano_banana_2_as_a_short_lived_signed_url_with_the_fixed_prompt(self):
+        out = self.start()
+        self.assertEqual(out["render"]["state"], "RUNNING")
+        [sent] = self.fal.of("submit")
+        self.assertEqual(sent["url"], "https://queue.fal.run/fal-ai/nano-banana-2/edit")
+        self.assertEqual(sent["method"], "POST")
+        self.assertEqual(sent["headers"]["Authorization"], "Key " + KEY)
+        self.assertEqual(sent["headers"]["X-Fal-Store-IO"], "0", "no request history kept at fal")
+        self.assertEqual(json.loads(sent["headers"]["X-Fal-Object-Lifecycle-Preference"]),
+                         {"expiration_duration_seconds": 86400})
+        self.assertLessEqual(sent["timeout"], 20)
+        body = sent["body"]
+        self.assertEqual(set(body), {"prompt", "image_urls", "num_images", "resolution", "aspect_ratio",
+                                     "output_format", "sync_mode", "limit_generations", "enable_web_search"})
+        capture = PROJECT + "/" + RENDER + "/capture"
+        self.assertEqual(body["image_urls"],
+                         [BASE + "/storage/v1/object/sign/acs-design-files/" + capture + "?token=signed-token"])
+        self.assertEqual(self.store.signed, [("/storage/v1/object/sign/acs-design-files/" + capture, {"expiresIn": 900})])
+        self.assertEqual((body["num_images"], body["resolution"], body["output_format"]), (1, "1K", "png"))
+        self.assertEqual((body["aspect_ratio"], body["sync_mode"], body["enable_web_search"]), ("16:9", False, False),
+                         "1536 x 864 keeps its 16:9 framing; no paid web search")
+        for words in ("exactly this building", "camera position, angle, lens and framing exactly",
+                      "number and position of the floors, windows, doors and stairs", "the pool and every site element",
+                      "do not add, remove, move or resize anything", "materials, lighting, sky, vegetation and reflections",
+                      "Saudi Arabia and the Gulf", "golden-hour sunset", "Do not add any other buildings, people, text, "
+                      "logos or watermarks", "interior render if the view is inside"):
+            self.assertIn(words, body["prompt"])
+        self.assertEqual(self.bucket.objects[capture], (CAPTURE, "image/png"), "the capture is kept in the private bucket")
+        row = self.store.rows[RENDER]
+        self.assertEqual((row["state"], row["model"], row["unit_price_usd"], row["lighting"], row["view_source"],
+                          row["revision_id"], row["fal_request_id"], row["capture_path"]),
+                         ("RUNNING", "fal-ai/nano-banana-2/edit", 0.08, "sunset", "designer", "plan_v1", REQUEST, capture))
+        self.assertTrue(row["submitted_at"])
+        self.assertNotIn(KEY, json.dumps(out) + json.dumps(row), "the key never leaves for fal only")
+        self.assertNotIn(REQUEST, json.dumps(out), "the page never sees fal's request id")
+        self.assertEqual(len(self.spawned), 1, "the render is followed in the background")
+
+    def test_the_time_of_day_and_the_framing_follow_the_owners_choice(self):
+        self.assertIn("bright midday daylight", P.prompt("day"))
+        self.assertIn("night, a deep blue night sky", P.prompt("night"))
+        self.assertEqual([P.aspect_ratio(*s) for s in ((1536, 864), (1206, 1536), (900, 900), (1536, 700))],
+                         ["16:9", "4:5", "1:1", "auto"], "a ratio fal does not offer is left to the image (auto)")
+        self.start(lighting="night", render_id=OTHER, revision_id="plan_elsewhere", view_source="approved")
+        body = self.fal.of("submit")[0]["body"]
+        self.assertIn("Time of day: night", body["prompt"])
+        self.assertIsNone(self.store.rows[OTHER]["revision_id"], "a revision not of this project is not recorded")
+
+    def test_the_model_and_its_price_are_one_constant(self):
+        self.assertEqual(P.MODEL, {"id": "fal-ai/nano-banana-2/edit", "unit_price_usd": 0.08})
+        self.assertEqual(P.status_url("r-12345678"), "https://queue.fal.run/fal-ai/nano-banana-2/requests/r-12345678/status",
+                         "fal's status and result URLs omit the endpoint path")
+        with patch.dict(P.MODEL, {"id": "fal-ai/flux-pro/kontext", "unit_price_usd": 0.04}):
+            self.assertEqual(P.submit_url(), "https://queue.fal.run/fal-ai/flux-pro/kontext")
+            self.assertEqual(P.result_url("r-12345678"), "https://queue.fal.run/fal-ai/flux-pro/requests/r-12345678")
+
+    def test_the_same_start_sent_twice_is_one_render(self):
+        first = self.start()
+        again = self.start()
+        self.assertEqual(again["render"]["id"], first["render"]["id"])
+        self.assertEqual(len(self.fal.of("submit")), 1)
+
+
+class Following(Base):
+    def test_polls_follow_fal_and_store_the_image_in_our_own_bucket(self):
+        self.start()
+        self.assertEqual(self.poll()["state"], "RUNNING")       # IN_QUEUE
+        self.assertEqual(self.poll()["state"], "RUNNING")       # IN_PROGRESS
+        done = self.poll()                                      # COMPLETED
+        self.assertEqual((done["state"], done["image"], done["error_message"]), ("SUCCEEDED", True, None))
+        name = PROJECT + "/" + RENDER + "/render"
+        self.assertEqual(self.bucket.objects[name], (RESULT, "image/png"))
+        self.assertEqual(self.store.rows[RENDER]["result_path"], name)
+        status = self.fal.of("status")[0]
+        self.assertEqual(status["url"], "https://queue.fal.run/fal-ai/nano-banana-2/requests/" + REQUEST + "/status")
+        self.assertLessEqual(status["timeout"], 10)
+        self.assertEqual(self.fal.of("result")[0]["url"], "https://queue.fal.run/fal-ai/nano-banana-2/requests/" + REQUEST)
+        download = self.fal.of("download")[0]
+        self.assertEqual((download["url"], download["headers"]), (CDN, {}), "the key is never sent to the CDN")
+        served = P.handle(self.store, PROJECT, ACTOR, {"action": "file", "render_id": RENDER})
+        self.assertEqual((base64.b64decode(served["data_base64"]), served["media_type"]), (RESULT, "image/png"))
+        listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
+        self.assertEqual([(r["id"], r["state"], r["image"], r["lighting"]) for r in listed["renders"]],
+                         [(RENDER, "SUCCEEDED", True, "sunset")])
+        self.assertEqual((listed["enabled"], listed["unlimited"], listed["per_day"], listed["remaining"]), (True, False, 5, 4))
+
+    def test_the_background_follower_finishes_it_without_the_page(self):
+        self.start()
+        [target] = self.spawned
+        target()
+        self.assertEqual(self.store.rows[RENDER]["state"], "SUCCEEDED")
+        self.assertIn(PROJECT + "/" + RENDER + "/render", self.bucket.objects)
+
+    def test_a_poll_is_one_bounded_call_and_never_waits_for_fal(self):
+        self.start()
+        before = len(self.fal.calls)
+        self.poll()
+        self.assertEqual(len(self.fal.calls) - before, 1)
+        P.handle(self.store, PROJECT, ACTOR, {"action": "status", "render_id": RENDER})
+        self.assertEqual(len(self.fal.calls) - before, 1, "a second poll within 2 s asks fal nothing")
+
+    def test_an_image_url_outside_fals_cdn_is_never_fetched(self):
+        self.fal.result = (200, {"images": [{"url": "https://169.254.169.254/latest/meta-data"}]})
+        self.fal.statuses = [(200, {"status": "COMPLETED"})]
+        self.start()
+        done = self.poll()
+        self.assertEqual((done["state"], done["error_code"]), ("FAILED", "PHOTOREAL_FAILED"))
+        self.assertEqual(self.fal.of("download"), [])
+        for url, allowed in (("https://v3.fal.media/files/a.png", True), ("https://fal.media/files/a.png", True),
+                             ("https://storage.googleapis.com/falserverless/a.png", True),
+                             ("https://storage.googleapis.com/bucket/a.png", False), ("http://v3.fal.media/a.png", False),
+                             ("https://v3.fal.media.evil.test/a.png", False), ("https://evil.test/fal.media", False)):
+            self.assertEqual(P.media_url_allowed(url), allowed, url)
+
+    def test_a_view_fal_refuses_says_so_and_is_not_counted(self):
+        self.fal.statuses = [(200, {"status": "COMPLETED"})]
+        self.fal.result = (422, {"detail": [{"type": "content_policy_violation", "msg": "flagged"}]})
+        self.start()
+        done = self.poll()
+        self.assertEqual((done["state"], done["error_code"]), ("FAILED", "PHOTOREAL_REFUSED"))
+        self.assertIn("لم تُحسب من صورك اليوم", done["error_message"])
+        self.assertNotIn("flagged", json.dumps(done, ensure_ascii=False))
+        self.assertEqual(self.alerts, [], "a refused view is not an operator alert")
+        self.assertEqual(P.usage(self.store)["account"], 0)
+        self.assertEqual(P.LEDGER.account(ACTOR), 0)
+
+    def test_a_render_past_ten_minutes_is_closed_and_alerts(self):
+        self.store.add(RENDER, state="RUNNING", age_s=P.RUN_LIMIT_S + 5)
+        done = self.poll()
+        self.assertEqual((done["state"], done["error_code"]), ("FAILED", "PHOTOREAL_TIMEOUT"))
+        self.assertIn("PHOTOREAL_TIMEOUT", self.alerts)
+        self.assertEqual(self.fal.calls, [])
+
+    def test_a_lost_request_id_is_still_followed_from_memory(self):
+        self.start()
+        self.store.rows[RENDER]["fal_request_id"] = None          # the row write was lost
+        P._REQUESTS[RENDER] = REQUEST
+        self.fal.statuses = [(200, {"status": "COMPLETED"})]
+        done = self.poll()
+        self.assertEqual(done["state"], "SUCCEEDED")
+        self.assertEqual(self.store.rows[RENDER]["fal_request_id"], REQUEST)
+
+
+class Limits(Base):
+    def test_five_renders_a_day_per_account_and_a_failed_one_is_not_counted(self):
+        for n in range(4):
+            self.store.add("aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n)
+        for n in range(3):
+            self.store.add("bbbbbbbb-bbbb-4bbb-8bbb-%012d" % n, state="FAILED")
+        self.store.add("cccccccc-cccc-4ccc-8ccc-000000000001", age_s=25 * 3600)   # yesterday
+        self.start()
+        self.assertEqual(self.store.rows[RENDER]["state"], "RUNNING", "the fifth of the day")
+        self.store.rows[RENDER]["state"] = "SUCCEEDED"
+        message = self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT", render_id=OTHER)
+        self.assertIn("٥ صور واقعية يوميًا", message)
+        self.assertNotIn(OTHER, self.store.rows, "nothing is written for a refused start")
+        self.assertEqual(len(self.fal.of("submit")), 1, "nothing is sent to fal")
+
+    def test_the_owner_and_qa_are_exempt_exactly_as_from_the_designers_free_tier(self):
+        for n in range(6):
+            self.store.add("aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n)
+        self.store.extra_spend = 50.0
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}):
+            self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT")         # «*» opens the designer, it exempts nobody
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR + "," + OTHER}):
+            out = self.start()
+            self.assertEqual(out["render"]["state"], "RUNNING", "a listed account has no daily limit and no cap")
+            listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
+            self.assertEqual((listed["unlimited"], listed["remaining"]), (True, None))
+            self.store.actor = "55555555-5555-4555-8555-555555555555"
+            P.usage(self.store)
+        self.assertEqual(self.store.exclude_seen[-1], sorted([ACTOR, OTHER]),
+                         "the exempt accounts' renders are not counted in the cap the others share")
+
+    def test_the_days_cap_of_ten_dollars_counts_every_accounts_recorded_renders(self):
+        self.store.extra_spend = 9.95
+        message = self.refused("PHOTOREAL_DAILY_CAP_REACHED")
+        self.assertIn("اكتملت الصور الواقعية المتاحة اليوم", message)
+        self.assertEqual(self.fal.calls, [])
+        self.store.extra_spend = 9.92                              # 9.92 + 0.08 is the cap itself
+        self.assertEqual(self.start()["render"]["state"], "RUNNING")
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_DAILY_CAP_USD": "20"}):
+            self.store.extra_spend = 15.0
+            self.store.rows[RENDER]["state"] = "SUCCEEDED"
+            self.assertEqual(self.start(render_id=OTHER)["render"]["state"], "RUNNING")
+
+    def test_rewriting_the_rows_does_not_lower_either_count(self):
+        """A member's token can write the rows: what this process sent is
+        counted too, whichever is larger."""
+        for n in range(5):
+            rid = "aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n
+            self.start(render_id=rid)
+            self.store.rows[rid]["state"] = "SUCCEEDED"
+        self.store.rows.clear()                                    # the member's rows gone
+        self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT")
+        P.LEDGER.clear()
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "500", "ACS_PHOTOREAL_DAILY_CAP_USD": "0.2"}):
+            self.start(render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000010")
+            self.store.rows.clear()
+            self.start(render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000011")
+            self.store.rows.clear()
+            self.refused("PHOTOREAL_DAILY_CAP_REACHED", render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000012")
+
+    def test_one_render_at_a_time_per_project(self):
+        self.store.add(OTHER, state="RUNNING", age_s=30)
+        self.assertIn("قيد الإعداد", self.refused("PHOTOREAL_IN_PROGRESS"))
+        self.store.rows[OTHER]["created_at"] = iso(P.STALE_S + 60)  # no server can still finish it
+        self.assertEqual(self.start()["render"]["state"], "RUNNING")
+        self.assertEqual(self.store.rows[OTHER]["state"], "FAILED")
+        self.assertIn(("POST", "/rest/v1/rpc/acs_photoreal_release_stale"), self.store.calls)
+
+    def test_the_databases_one_running_index_is_the_same_refusal(self):
+        real = self.store._request
+
+        def racing(method, path, payload=None, prefer=None):
+            if method == "POST" and path.startswith(P.TABLE):
+                raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
+            return real(method, path, payload, prefer)
+        self.store._request = racing
+        self.assertIn("قيد الإعداد", self.refused("PHOTOREAL_IN_PROGRESS"))
+
+
+class Refusals(Base):
+    CASES = (
+        ((401, {"detail": "Invalid API key"}), "PHOTOREAL_PROVIDER_KEY", True),
+        ((403, {"detail": "Forbidden"}), "PHOTOREAL_PROVIDER_KEY", True),
+        ((402, {"detail": "Payment required"}), "PHOTOREAL_PROVIDER_CREDIT", True),
+        ((403, {"detail": "User is locked. Reason: Exhausted balance."}), "PHOTOREAL_PROVIDER_CREDIT", True),
+        ((429, {"error": "Too many requests", "request_id": None}), "PHOTOREAL_PROVIDER_BUSY", True),
+        ((500, {"detail": "boom", "error_type": "internal_error"}), "PHOTOREAL_PROVIDER_BUSY", True),
+        ((503, {"detail": "no runner", "error_type": "runner_scheduling_failure"}), "PHOTOREAL_PROVIDER_BUSY", True),
+        ((422, {"detail": [{"type": "value_error", "msg": "bad image_urls"}]}), "PHOTOREAL_UPSTREAM_REJECTED", True),
+    )
+
+    def test_each_refusal_of_fal_is_a_plain_arabic_message_an_alert_and_not_counted(self):
+        for reply, code, alerted in self.CASES:
+            with self.subTest(status=reply[0], code=code):
+                self.setUp()
+                self.fal.submit = reply
+                message = self.refused(code)
+                self.assertTrue(any("؀" <= ch <= "ۿ" for ch in message), message)
+                for leaked in ("Invalid", "locked", "Exhausted", "boom", "runner", "bad image_urls", "Traceback"):
+                    self.assertNotIn(leaked, message, "fal's words never reach the owner")
+                if code in P.OPERATOR_CODES:
+                    self.assertIn("من جهتنا", message)
+                    self.assertIn("أُبلغ فريق ACS", message)
+                row = self.store.rows[RENDER]
+                self.assertEqual((row["state"], row["error_code"], row["fal_request_id"]), ("FAILED", code, None))
+                self.assertEqual(self.alerts, [code] if alerted else [])
+                self.assertEqual(P.usage(self.store), {"account": 0, "spend_usd": 0.0},
+                                 "a render fal refused counts neither for the account nor the day")
+                self.assertEqual((P.LEDGER.account(ACTOR), P.LEDGER.spend()), (0, 0))
+
+    def test_a_timeout_alerts_is_not_counted_for_the_account_but_its_price_stays_in_the_day(self):
+        self.fal.unreachable["submit"] = P.Unreachable(timeout=True)
+        self.assertIn("أطول من المسموح", self.refused("PHOTOREAL_TIMEOUT"))
+        self.assertEqual(self.alerts, ["PHOTOREAL_TIMEOUT"])
+        self.assertEqual(P.LEDGER.account(ACTOR), 0)
+        self.assertAlmostEqual(P.LEDGER.spend(), 0.08, msg="fal may have taken it: the cap counts it")
+        self.setUp()
+        self.fal.unreachable["submit"] = P.Unreachable(timeout=False)
+        self.refused("PHOTOREAL_PROVIDER_BUSY")
+        self.assertEqual(P.LEDGER.spend(), 0)
+
+    def test_a_bad_key_or_no_credit_pauses_new_renders_and_reaches_health(self):
+        self.fal.submit = (401, {"detail": "Invalid API key"})
+        self.refused("PHOTOREAL_PROVIDER_KEY")
+        sent = len(self.fal.calls)
+        self.refused("PHOTOREAL_PROVIDER_KEY", render_id=OTHER)
+        self.assertEqual(len(self.fal.calls), sent, "no render is sent while paused")
+        self.assertNotIn(OTHER, self.store.rows)
+        P._PAUSE["until"] = 0.0
+        self.fal.submit = Fal().submit
+        self.assertEqual(self.start(render_id=OTHER)["render"]["state"], "RUNNING")
+
+    def test_an_operator_alert_is_listed_on_health(self):
+        """The designer's mechanism: an ERROR-level ACS_ALERT line and the code
+        on /health, which the uptime workflow turns into an issue."""
+        self.addCleanup(lambda: acs_logging._ALERTS.pop("PHOTOREAL_PROVIDER_CREDIT", None))
+        with patch.object(acs_logging, "alert", REAL_ALERT), patch.object(acs_logging.LOG, "error") as logged:
+            P._alert("PHOTOREAL_PROVIDER_CREDIT", 402, "submit")
+        self.assertIn("PHOTOREAL_PROVIDER_CREDIT", [a["code"] for a in acs_logging.recent_alerts()])
+        self.assertEqual(logged.call_args.args, ("ACS_ALERT photoreal_provider",))
+        self.assertEqual(logged.call_args.kwargs, {"error_code": "PHOTOREAL_PROVIDER_CREDIT", "status": 402,
+                                                   "stage": "submit"})
+        self.assertEqual(P.paused(), "PHOTOREAL_PROVIDER_CREDIT")
+        uptime = (HERE.parents[1] / ".github/workflows/uptime-alert.yml").read_text(encoding="utf-8")
+        self.assertIn("PHOTOREAL_PROVIDER_CREDIT", uptime, "the alert issue says what the code means")
+
+    def test_a_capture_that_cannot_be_stored_is_never_sent(self):
+        self.bucket.fail_upload = True
+        self.assertIn("لم تُرسل", self.refused("PHOTOREAL_STORE_UNAVAILABLE"))
+        self.assertEqual(self.fal.calls, [])
+        self.assertEqual((self.store.rows[RENDER]["state"], P.LEDGER.spend(), P.LEDGER.account(ACTOR)), ("FAILED", 0, 0))
+
+
+class Configuration(Base):
+    def test_without_a_key_the_service_says_it_is_not_on_yet_and_nothing_happens(self):
+        with patch.dict("os.environ", {"FAL_KEY": ""}):
+            self.assertEqual(self.refused("PHOTOREAL_NOT_CONFIGURED"), "الخدمة غير مفعّلة بعد.")
+            listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
+        self.assertEqual((listed["enabled"], listed["remaining"]), (False, None))
+        self.assertEqual((self.store.rows, self.fal.calls, self.bucket.objects), ({}, [], {}))
+
+    def test_the_capture_is_checked_on_the_server(self):
+        cases = (("not base64 !", "PHOTOREAL_CAPTURE_INVALID"),
+                 (base64.b64encode(b"\xff\xd8\xff\xe0 a jpeg").decode(), "PHOTOREAL_CAPTURE_INVALID"),
+                 (base64.b64encode(png(2048, 1152)).decode(), "PHOTOREAL_CAPTURE_INVALID"),
+                 (base64.b64encode(png(32, 32)).decode(), "PHOTOREAL_CAPTURE_INVALID"),
+                 (base64.b64encode(png(1536, 864, extra=bytes(range(256)) * 16500)).decode(), "PHOTOREAL_CAPTURE_TOO_LARGE"))
+        for value, code in cases:
+            with self.subTest(code=code, size=len(value)):
+                message = self.refused(code, capture_base64=value)
+                if code.endswith("TOO_LARGE"):
+                    self.assertIn("٤ ميغابايت", message)
+        self.refused("PHOTOREAL_INVALID", lighting="noon")
+        self.refused("PHOTOREAL_INVALID", view_source="guest")
+        self.refused("PHOTOREAL_INVALID", render_id="not-a-uuid")
+        self.refused("PHOTOREAL_INVALID", extra_field=1)
+        self.assertEqual((self.store.rows, self.fal.calls), ({}, []))
+
+
+async def authorize(scope, send):
+    scope["state"]["authenticated_user_id"] = ACTOR
+    return True
+
+
+async def call(middleware, payload, raw=None):
+    scope = {"type": "http", "path": "/v1/projects/%s/workspace/photoreal" % PROJECT, "method": "POST",
+             "headers": [], "state": {}, "client": ("127.0.0.1", 1)}
+    body = raw if raw is not None else json.dumps(payload).encode()
+    events = []
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message):
+        events.append(message)
+
+    await middleware(scope, receive, send)
+    return events[0]["status"], json.loads(events[1]["body"])
+
+
+class Route(Base):
+    def setUp(self):
+        super().setUp()
+        self.middleware = H.WorkspaceMiddleware(None)
+        for p in (patch.object(H.AUTH, "authorize_asgi", authorize),
+                  patch.object(H.SESSION, "authenticated_supabase_plan_store", lambda scope: self.store)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def http(self, payload, raw=None):
+        return asyncio.run(call(self.middleware, payload, raw))
+
+    def test_the_route_starts_follows_and_serves_a_render(self):
+        status, body = self.http(command())
+        self.assertEqual((status, body["render"]["state"]), (200, "RUNNING"))
+        self.fal.statuses = [(200, {"status": "COMPLETED"})]
+        status, body = self.http({"action": "status", "render_id": RENDER})
+        self.assertEqual((status, body["render"]["state"]), (200, "SUCCEEDED"))
+        status, body = self.http({"action": "file", "render_id": RENDER})
+        self.assertEqual((status, base64.b64decode(body["data_base64"])), (200, RESULT))
+
+    def test_refusals_carry_their_status_and_arabic_only(self):
+        with patch.dict("os.environ", {"FAL_KEY": ""}):
+            status, body = self.http(command())
+        self.assertEqual((status, body["error"]["code"], body["error"]["message"]),
+                         (503, "PHOTOREAL_NOT_CONFIGURED", "الخدمة غير مفعّلة بعد."))
+        self.store.extra_spend = 10
+        status, body = self.http(command())
+        self.assertEqual((status, body["error"]["code"]), (409, "PHOTOREAL_DAILY_CAP_REACHED"))
+        self.store.extra_spend = 0
+        self.fal.submit = (402, {"detail": "Exhausted balance"})
+        status, body = self.http(command())
+        self.assertEqual((status, body["error"]["code"]), (503, "PHOTOREAL_PROVIDER_CREDIT"))
+        self.assertNotIn("Traceback", json.dumps(body))
+        self.assertNotIn("Exhausted", json.dumps(body))
+        status, body = self.http({"action": "file", "render_id": OTHER})
+        self.assertEqual((status, body["error"]["code"]), (404, "PHOTOREAL_NOT_FOUND"))
+
+    def test_a_body_over_the_capture_limit_is_refused_in_arabic_before_it_is_read_whole(self):
+        raw = json.dumps(command(capture_base64="A" * (P.MAX_BODY + 10))).encode()
+        status, body = self.http(None, raw=raw)
+        self.assertEqual((status, body["error"]["code"]), (413, "PHOTOREAL_CAPTURE_TOO_LARGE"))
+        self.assertIn("٤ ميغابايت", body["error"]["message"])
+        self.assertEqual(self.store.rows, {})
+
+    def test_a_non_member_is_refused_before_the_capture_is_read(self):
+        self.store.member = False
+        status, body = self.http(command())
+        self.assertEqual((status, body["error"]["code"]), (403, "PROJECT_ACCESS_DENIED"))
+        self.assertEqual((self.store.rows, self.fal.calls), ({}, []))
+
+
+class Boundaries(unittest.TestCase):
+    def test_renders_are_never_an_engineering_deliverable_nor_read_into_the_model(self):
+        root = HERE.parents[1]
+        for name in ("acs_workspace_service.py", "acs_compiler.py", "acs_plan_drafting.py", "acs_plan_dxf.py",
+                     "acs_plan_ifc_elements.py", "tools/acs_plan_handoff.py", "tools/acs_plan_cad_export.py",
+                     "tools/acs_plan_pdf_export.py", "tools/acs_plan_ifc_export.py", "tools/acs_plan_svg_export.py",
+                     "acs_designer_workspace.py", "acs_agent_designer.py"):
+            text = (root / name).read_text(encoding="utf-8")
+            self.assertNotIn("photoreal", text.lower(), name + " must not read renders")
+
+    def test_the_migration_and_the_server_agree(self):
+        root = HERE.parents[1]
+        sql = (root / "supabase/migrations/20261130180000_acs_photoreal_renders.sql").read_text(encoding="utf-8")
+        for needle in ("acs_photoreal_renders_one_running", "acs_photoreal_usage(p_exclude uuid[]",
+                       "acs_photoreal_release_stale(p_project uuid)", "interval '15 minutes'",
+                       "'day','sunset','night'", "'approved','designer'"):
+            self.assertIn(needle, sql)
+        self.assertEqual(P.STALE_S, 15 * 60)
+        self.assertEqual((P.LIGHTING, P.VIEW_SOURCES), (("day", "sunset", "night"), ("approved", "designer")))
+        import acs_supabase_plan_store as S
+        self.assertEqual(S.RUNNING_RENDER_INDEX, "acs_photoreal_renders_one_running")
+        docker = (root / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("acs_photoreal.py", docker, "the server image ships the module")
+
+
+if __name__ == "__main__":
+    unittest.main()

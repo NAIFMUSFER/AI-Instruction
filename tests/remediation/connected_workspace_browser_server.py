@@ -327,6 +327,7 @@ def listed(document,query):
 
 
 def application(database,designer=False):
+    os.environ.pop('FAL_KEY',None)     # never a paid render from CI: the button says the service is off
     db=SQLitePlanStore(database)
     try:db.create_project(PROJECT,owner_id=ACTOR)
     except Exception:pass
@@ -341,6 +342,13 @@ def application(database,designer=False):
 
     class Store(SQLitePlanStoreAdapter):
         def _request(self,method,path,payload=None,**kwargs):
+            # The photoreal route (acs_photoreal) reads membership and the project's
+            # renders; this CI server has no FAL_KEY, so the 3D views say the
+            # service is not on yet and nothing is rendered or sent.
+            if path.startswith('/rest/v1/acs_projects?'):
+                return [{'id':pid} for pid in [p['id'] for p in projects] if 'id=eq.'+pid in path][:1]
+            if path.startswith('/rest/v1/acs_photoreal_renders'):
+                return []
             with sqlite3.connect(database) as con:
                 if path.startswith(SOURCES.TABLE):
                     if method=='POST':
