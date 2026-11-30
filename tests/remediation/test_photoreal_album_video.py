@@ -214,6 +214,14 @@ class Album(Base):
         self.assertEqual((listed["albums_per_day"], listed["albums_remaining"], listed["remaining"]), (2, 1, 5),
                          "one album of two today; the single images are counted apart")
         self.assertEqual(listed["album_views"], list(VIEWS))
+        # Owner 2026-11-30: a limit of 100 a day or more holds nobody in practice:
+        # its count left is not told (the server still counts).
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "1000", "ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "1000"}):
+            listed = self.call(action="list")
+        self.assertEqual((listed["albums_per_day"], listed["albums_remaining"], listed["per_day"], listed["remaining"]), (1000, None, 1000, None))
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "3"}):
+            listed = self.call(action="list")
+        self.assertEqual((listed["albums_per_day"], listed["albums_remaining"]), (3, 2), "any other limit, with its own number")
 
     def follow_album_until(self, done, rounds=5):
         for _ in range(rounds):

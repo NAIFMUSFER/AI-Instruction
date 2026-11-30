@@ -416,6 +416,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   const note=el('p','',bar,'pr-note');note.setAttribute('role','status');note.setAttribute('aria-live','polite');
   const say=(text,bad=false)=>{note.textContent=text;note.classList.toggle('bad',bad);note.setAttribute('role',bad?'alert':'status');};
   let enabled=null,working=false,remaining=null,albumsLeft=null,videosLeft=null,unlimited=false,prices=DEFAULT_PRICES,renders=[];
+  let perDay=null,albumsPerDay=null,videosPerDay=null;   // the server's own numbers (per_day…)
   function sync(){
     for(const b of choices){const on=b.dataset.lighting===lighting;b.setAttribute('aria-checked',String(on));b.tabIndex=on?0:-1;}
     go.disabled=working||enabled===false||remaining===0;
@@ -425,12 +426,14 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   }
   function idle(){
     if(enabled===false){say('الخدمة غير مفعّلة بعد.');return;}
-    const left=unlimited||remaining==null?'':remaining===0?' استخدمت صورك الخمس اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمها.':' متبقٍّ لك اليوم: '+arabicNumber(remaining)+' من ٥.';
+    const left=unlimited?'':leftToday(remaining,perDay);
     say('تُرسل لقطة هذا العرض كما تراه إلى خدمة fal.ai لتصير صورة واقعية للعرض فقط (نحو '+money(prices.image)+' للصورة).'+left,remaining===0&&!unlimited);
   }
   function apply(data){
     enabled=data.enabled===true;unlimited=data.unlimited===true;remaining=Number.isInteger(data.remaining)?data.remaining:null;
     albumsLeft=Number.isInteger(data.albums_remaining)?data.albums_remaining:null;videosLeft=Number.isInteger(data.videos_remaining)?data.videos_remaining:null;
+    const count=v=>Number.isInteger(v)&&v>0?v:null;
+    perDay=count(data.per_day);albumsPerDay=count(data.albums_per_day);videosPerDay=count(data.videos_per_day);
     if(data.prices&&typeof data.prices==='object')prices={...DEFAULT_PRICES,...data.prices,video:{...DEFAULT_PRICES.video,...(data.prices.video||{})}};
     if(Array.isArray(data.renders))renders=data.renders;
     sync();
@@ -527,7 +530,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
       el('p','يضبط العرض ست زوايا بنفسه ثم يعيد الكاميرا إلى حيث تركتها: '+names+'.',dialog);
       el('p','الإضاءة: '+(LIGHT_NAMES[lighting]||''),dialog,'pr-line');
       el('p','التكلفة التقريبية: نحو '+money(prices.album)+' (٦ × '+money(prices.image)+').',dialog,'pr-line pr-cost');
-      if(!unlimited&&albumsLeft!=null)el('p','متبقٍّ لك اليوم: '+arabicNumber(albumsLeft)+' من ٢ ألبوم.',dialog,'pr-line');
+      if(!unlimited&&albumsLeft!=null)el('p','متبقٍّ لك اليوم: '+arabicNumber(albumsLeft)+(albumsPerDay?' من '+arabicNumber(albumsPerDay):'')+' ألبوم.',dialog,'pr-line');
       el('p','تُرسل اللقطات الست إلى خدمة fal.ai لتصير صورًا واقعية للعرض فقط.',dialog,'cw-muted');
       return ()=>true;
     },'ابدأ الألبوم');
@@ -570,7 +573,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
           box.addEventListener('change',()=>{fromPair=box.checked;for(const input of list.inputs)input.disabled=fromPair;});
         }
       }
-      if(!unlimited&&videosLeft!=null)el('p','متبقٍّ لك اليوم: '+arabicNumber(videosLeft)+' من ٢ جولة.',dialog,'pr-line');
+      if(!unlimited&&videosLeft!=null)el('p','متبقٍّ لك اليوم: '+arabicNumber(videosLeft)+(videosPerDay?' من '+arabicNumber(videosPerDay):'')+' جولة.',dialog,'pr-line');
       el('p','تُرسل الصورة المختارة إلى خدمة fal.ai لتصير مقطعًا قصيرًا للعرض فقط؛ الكاميرا تتحرك ببطء والمبنى كما هو.',dialog,'cw-muted');
       cost();
       return ()=>({duration,source:fromPair?pair.start.id:list?.value()||null,end:fromPair?pair.end.id:null});
@@ -599,4 +602,16 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   else{say('جارٍ التحقق من الخدمة…');(gallery?gallery.refresh():request({action:'list'})).then(data=>{if(data)configure(data);else{idle();sync();}}).catch(()=>{idle();sync();});}
   return {bar,inspect:()=>({lighting,enabled,remaining,albumsLeft,videosLeft,unlimited,working,note:note.textContent,disabled:go.disabled,
     albumDisabled:albumButton?albumButton.disabled:null,videoDisabled:videoButton.disabled,prices})};
+}
+// The account's renders left today as the note says it, with the server's own
+// number (per_day; owner 2026-11-30: not a fixed five), or '' when the server
+// tells no count: an exempt account, or a limit of 100 a day or more. The album
+// and video dialogs say theirs with albums_per_day and videos_per_day alike.
+export function leftToday(remaining,perDay){
+  if(!Number.isInteger(remaining)||remaining<0)return '';
+  const of=Number.isInteger(perDay)&&perDay>0?perDay:null;
+  if(remaining>0)return ' متبقٍّ لك اليوم: '+arabicNumber(remaining)+(of?' من '+arabicNumber(of):'')+'.';
+  if(of===1)return ' استخدمت صورتك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة منها.';
+  if(of===2)return ' استخدمت صورتيك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمهما.';
+  return ' استخدمت صور اليوم كلها'+(of?' ('+arabicNumber(of)+')':'')+'؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمها.';
 }
