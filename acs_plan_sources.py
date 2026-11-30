@@ -369,7 +369,16 @@ READ_SYSTEM = (
     "ولكل غرفة windows: النوافذ المرسومة في الصورة فقط (رمز نافذة ظاهر في جدار الغرفة الخارجي)، كل نافذة "
     '{"edge":"N|S|E|W","offset":0.0,"width":1.2} بالمتر وبالاصطلاح نفسه للحافة وoffset كما في الأبواب. '
     "لا تختلق نوافذ غير مرسومة، ولا تضع نافذة على جدار يفصل الغرفة عن غرفة أخرى. "
-    "الغرفة التي لا تظهر لها نافذة تأخذ windows=[]. ")
+    "الغرفة التي لا تظهر لها نافذة تأخذ windows=[]. "
+    # Live 2026-11-30 (the owner's coloured villa plan): the garden and the parking
+    # came back as rooms, and the written sizes were not kept with each room.
+    "ما خارج المبنى ليس غرفًا: الحديقة والأشجار والمسطحات الخضراء ومواقف السيارات والممشى الخارجي والارتدادات "
+    'تُخرج في site.garden، كل عنصر {"name":"...","kind":"garden|parking|path","rect":[x,z,w,d]}، ولا تُخرج في rooms. '
+    "إن كُتبت أبعاد غرفة على الرسم فأضف لها dims=[العرض,العمق] كما كُتبت بالمتر (العرض على محور x). "
+    "الغرفتان المتجاورتان تتشاركان جدارًا واحدًا: اجعل حافتيهما على الإحداثي نفسه دون تداخل. "
+    # Review 2026-11-30 (#2): an L-shaped room came back as its bounding box, silently.
+    "الغرفة غير المستطيلة (شكل L أو غيره): rect مستطيلها المحيط، وأضف لها polygon=[[x,z],...] رؤوس حدودها المرسومة "
+    "بالترتيب بالمتر وبالإحداثيات نفسها. ")
 NO_INVENTION = "لا تختلق أبوابًا غير مرسومة، ولا أثاثًا أو تجهيزات. "
 SHAPE = ('الهيكل: {"site":{"w":20,"d":25},"floor_height":3.2,"wall_h":3,"wall_t":0.2,'
          '"levels":[{"index":0,"template":"ground"}],"floors":{"ground":{"rooms":[]}},"meta":{"added":[]}}. '
@@ -380,7 +389,9 @@ POLICY = {
     "complete": ("انقل التوزيع الظاهر كما هو، ولا تغيّر مواقع الفراغات، ثم أكمل الأبواب: لكل غرفة داخلية لا يظهر لها باب "
                  "أضف بابًا واحدًا على حافة مشتركة مع ممر أو فراغ موصول، واذكر كل باب أضفته في meta.added."),
 }
-ROOM_KEYS = ("id", "name", "role", "rect", "doors")
+# acs_read_shape: a room drawn non-rectangular, or cut back to its largest
+# rectangle, waits for the owner (acs_plan_read_repair, review 2026-11-30 #2).
+ROOM_KEYS = ("id", "name", "role", "rect", "doors", "acs_read_shape")
 DOOR_MATERIAL = "wood"
 DOOR_DEFAULTS_NOTE = "الأبواب المقروءة من ملفك بارتفاع 2.1 م ومادة خشبية افتراضيًا؛ الرسم لا يبيّن ارتفاعها ولا مادتها."
 WINDOW_SILL, WINDOW_HEIGHT = 0.9, 1.4
@@ -484,8 +495,10 @@ def read_rooms(building, ids=True):
     # refuses an opening above its wall); else the windows are left out.
     wall_h = building.get("wall_h")
     low_wall = _finite(wall_h) and WINDOW_SILL + WINDOW_HEIGHT > wall_h + OPENING_TOL
+    import acs_plan_read_repair as REPAIR
     kept = {"doors": 0, "windows": 0}
     dropped = dict(kept)
+    shaped = []
     for floor in (building.get("floors") or {}).values():
         rooms = floor.get("rooms") if isinstance(floor, dict) else None
         if not isinstance(rooms, list):
@@ -499,6 +512,14 @@ def read_rooms(building, ids=True):
             kept["doors"] += len(doors)
             read[index] = room
             rooms[index] = dict({k: room[k] for k in ROOM_KEYS if k in room}, doors=doors, windows=[])
+            # The drawn outline is compared with the rectangle, never dropped silently.
+            shape = REPAIR.read_shape(room)
+            if shape is not None:
+                prior = room.get(REPAIR.SHAPE_KEY)
+                if isinstance(prior, dict) and isinstance(prior.get("read_rect"), list):
+                    shape["read_rect"] = prior["read_rect"]      # the box as first read, before a cut
+                rooms[index][REPAIR.SHAPE_KEY] = shape
+                shaped.append(REPAIR.shape_note(rooms[index]))
         # Whether a wall is interior depends on the neighbours, so windows are
         # kept once every room of the floor is known, as the review sees them.
         for index, room in read.items():
@@ -512,6 +533,9 @@ def read_rooms(building, ids=True):
 
     def disclose(text):
         building["meta"].setdefault("assumptions", []).append(text)
+    for text in shaped:
+        if text:
+            disclose(text)
     if kept["doors"]:
         disclose(DOOR_DEFAULTS_NOTE)
     if dropped["doors"]:
@@ -692,8 +716,14 @@ def snap_to_file(building, cad):
     if snapped and isinstance(frame, list) and len(frame) == 2 and all(_finite(v) and v > 0 for v in frame):
         extent = [(r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for f in building["floors"].values()
                   if isinstance(f, dict) for r in f.get("rooms") or [] if isinstance(r, dict) and _rect(r) is not None]
-        building["site"] = {"w": round(max([frame[0]] + [e[0] for e in extent]), 3),
-                            "d": round(max([frame[1]] + [e[1] for e in extent]), 3)}
+        # Only the plot's size follows the file; its pool, gardens, paths and gates
+        # stay as read (review 2026-11-30 #6: the whole site was replaced by {w, d}).
+        before = site_item_count(building.get("site"))
+        site = building.get("site") if isinstance(building.get("site"), dict) else {}
+        site["w"] = round(max([frame[0]] + [e[0] for e in extent]), 3)
+        site["d"] = round(max([frame[1]] + [e[1] for e in extent]), 3)
+        building["site"] = site
+        _check_site_kept(building, before, "مطابقة ملف DXF")
     unit = UNIT_AR.get(cad.get("unit"), "")
     if snapped:
         disclose("أبعاد الغرف ومواضعها مأخوذة من حدودها المرسومة في ملف DXF نفسه%s، لا من تقدير الصورة (%d من %d)."
@@ -1026,10 +1056,62 @@ def share_stair_core(building):
             "وُحّد موضع الدرج بين الأدوار لـ%d دور بعد فرق قراءة لا يتجاوز %.1f م؛ راجعه مقابل ملفك." % (snapped, CORE_SNAP_M))
 
 
+# The site's item lists, in the order the page and the drawings read them
+# (acs_site_features: garden, paths, features, gates).
+SITE_LISTS = ("garden", "paths", "features", "gates")
+
+
+def site_item_count(site):
+    """How many site items (pools, gardens, paving, decks, gates) a site holds."""
+    from acs_site_features import site_features
+    return len(site_features(site))
+
+
+def _check_site_kept(building, before, step):
+    """The before/after count of site items: a step that rebuilds the site must keep
+    every item it held. Any loss is said in the plan's assumptions, never silent."""
+    after = site_item_count(building.get("site"))
+    if after < before:
+        building.setdefault("meta", {}).setdefault("assumptions", []).append(
+            "تعذّر الإبقاء على %d من عناصر الموقع (مسبح أو حديقة أو ممر أو بوابة) عند %s؛ أضفها بالتعديل إن كانت في مخططك."
+            % (before - after, step))
+    return after
+
+
+def merged_site(reads):
+    """The plot of a multi-floor read: the ground floor's site as read (a deep copy,
+    every item and key kept), the largest width and depth of any floor, and the
+    items another floor's read placed on the site, each once."""
+    ground = reads[0][1]
+    site = copy.deepcopy(ground["site"]) if isinstance(ground.get("site"), dict) else {}
+    site["w"] = max(b["site"]["w"] for _, b in reads)
+    site["d"] = max(b["site"]["d"] for _, b in reads)
+    seen = {json.dumps(item, sort_keys=True, ensure_ascii=False)
+            for key in SITE_LISTS for item in (site.get(key) if isinstance(site.get(key), list) else [])}
+    for _, building in reads[1:]:
+        other = building.get("site") if isinstance(building.get("site"), dict) else {}
+        for key in SITE_LISTS:
+            items = other.get(key)
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                mark = json.dumps(item, sort_keys=True, ensure_ascii=False)
+                if mark in seen:
+                    continue                  # the same item read again on an upper floor
+                seen.add(mark)
+                listed = site.get(key) if isinstance(site.get(key), list) else []
+                site[key] = listed + [copy.deepcopy(item)]
+    return site
+
+
 def merge_floors(reads):
     """[(level, read building)] -> one multi-level model, ground first."""
+    from acs_site_features import site_features
     ground = reads[0][1]
-    out = {"site": {"w": max(b["site"]["w"] for _, b in reads), "d": max(b["site"]["d"] for _, b in reads)},
+    # Every distinct item any floor's read placed on the site (checked after the merge).
+    before = len({json.dumps(f, sort_keys=True, ensure_ascii=False)
+                  for _, b in reads for f in site_features(b.get("site"))})
+    out = {"site": merged_site(reads),
            "floor_height": ground.get("floor_height", 3.2), "wall_h": ground.get("wall_h", 3),
            "wall_t": ground.get("wall_t", 0.2), "levels": [], "floors": {},
            "meta": {"added": [], "assumptions": []}}
@@ -1044,6 +1126,7 @@ def merge_floors(reads):
             # The stated opening defaults are said once for the whole plan.
             out["meta"][key] += [v for v in meta.get(key, []) if isinstance(v, str) and not (
                 v in (DOOR_DEFAULTS_NOTE, WINDOW_DEFAULTS_NOTE) and v in out["meta"][key])]
+    _check_site_kept(out, before, "جمع قراءات الأدوار")
     if not out["meta"]["assumptions"]:
         out["meta"].pop("assumptions")
     share_stair_core(out)
@@ -1153,7 +1236,16 @@ MALFORMED = {"ACS_UPSTREAM_INVALID_JSON", "ACS_UPSTREAM_TRUNCATED", "ACS_UPSTREA
 def _read_floor(floor, prompt, system, brief, budget, reserve, cad=None):
     """At most two readings of one image; the re-read never spends a call that a
     later floor needs. A malformed reply is read again once (U11). ``cad``: the
-    rooms a DXF part draws; each reading's rooms take their rectangles (N-2)."""
+    rooms a DXF part draws; each reading's rooms take their rectangles (N-2).
+
+    Each reading is first made consistent without guessing (acs_plan_read_repair:
+    site items out of the rooms, the written sizes, one wall where it was read
+    twice, the plot line), each change said. When the last allowed reading still
+    fails the geometry, the best one is kept as a draft cut where it overlaps, each
+    cut named for the room editor (live 2026-11-30: the owner's villa plan failed
+    twice with «لم تُحفظ نسخة جديدة»); only one that cannot be made consistent fails."""
+    import copy
+    import acs_plan_read_repair as REPAIR
     import acs_understand as U
     import acs_upload_security as UPLOAD
     from acs_plan_bridge import _reject_provider_authority_changes
@@ -1162,7 +1254,8 @@ def _read_floor(floor, prompt, system, brief, budget, reserve, cad=None):
     checked = UPLOAD.validate_image(decode(floor["image"], MAX_FILE), floor["media_type"])
     preview = base64.b64encode(checked["normalized"]).decode("ascii")
     import acs_api_errors as E
-    findings, building, malformed = [], None, None
+    findings, building, malformed, best = [], None, None, None
+    level = floor.get("level") if type(floor.get("level")) is int else 0
     for attempt in range(2):
         if attempt and budget["limit"] - budget["used"] <= reserve:
             break
@@ -1192,11 +1285,18 @@ def _read_floor(floor, prompt, system, brief, budget, reserve, cad=None):
         _reject_provider_authority_changes({}, building)
         if cad is not None:
             snap_to_file(building, cad)
+        REPAIR.consistent(building, level, cad=cad is not None)
         read_rooms(building, ids=False)
         findings, _ = _geometry(building)
         emit('REVIEW', provider_calls=budget['used'])
         if not findings:
             return building
+        if best is None or len(findings) <= best[0]:
+            best = (len(findings), copy.deepcopy(building))
+    if best is not None:
+        draft = best[1]
+        if REPAIR.settle(draft, level) is not None and not _geometry(draft)[0]:
+            return draft
     if malformed:
         raise PlanError('PLAN_SOURCE_READ_MALFORMED', 'لم يُعد النموذج قراءة صالحة للمخطط بعد محاولتين. لم تُحفظ نسخة؛ أعد القراءة لاحقًا.')
     raise PlanError('PLAN_SOURCE_GEOMETRY_INCOMPLETE', 'لم تجتز قراءة المخطط فحص الهندسة.')

@@ -11,6 +11,8 @@ import './core/plan-labels.mjs';
 import './render/frame-bounds.mjs';
 /* Shared realism layer of both 3D viewers (sky, sun, PBR surfaces, stills). */
 import './render/realism.mjs';
+/* «ألبوم صور واقعية»: the six views both 3D viewers set for an album (ui/photoreal.mjs). */
+import './ui/album-views.mjs';
 import './ui/approved-viewer.mjs';
 import './generated/requirement-metrics.mjs';
 import './core/brief-program.mjs';

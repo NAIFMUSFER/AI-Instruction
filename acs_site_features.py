@@ -130,8 +130,11 @@ def plot_size(site):
     return (w, d) if (w > 0 and d > 0 and math.isfinite(w) and math.isfinite(d)) else None
 
 
-def survey(site):
-    """One pass over the site: (surfaces to draw, gates to draw, items not drawn)."""
+def survey(site, ids=False):
+    """One pass over the site: (surfaces to draw, gates to draw, items not drawn).
+
+    ``ids``: each gate also carries ``source_id`` (its own id, as text), for a
+    consumer that names what it draws (the 3D); the sheets' gates stay as they are."""
     items = _items(site)
     size = plot_size(site)
     if size is None:
@@ -156,6 +159,8 @@ def survey(site):
             a, b = {"N": ([u0, 0.0], [u1, 0.0]), "S": ([u0, d], [u1, d]),
                     "W": ([0.0, u0], [0.0, u1]), "E": ([w, u0], [w, u1])}[edge]
             gates.append({"name": record["name"], "edge": edge, "a": a, "b": b, "width": round(u1 - u0, 6)})
+            if ids:
+                gates[-1]["source_id"] = _js_text(raw)
             continue
         if kind not in SURFACE_KINDS:
             continue

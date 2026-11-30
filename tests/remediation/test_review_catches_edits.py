@@ -253,6 +253,82 @@ class InteriorVoid(unittest.TestCase):
         warehouse['meta']['type'] = 'warehouse'
         self.assertEqual(I.interior_voids(warehouse), [], 'open warehouse floor is circulation')
 
+    # The owner's villa, draft V1 (project 9a8c6ede, revision_number 1; read-only
+    # 2026-11-30): its ground floor's rooms and site items as saved.
+    OWNER_VILLA_ROOMS = [
+        ('level_0_kitchen_1', 'مطبخ', 'kitchen', [2, 2, 5.75, 5.5]), ('level_0_bedroom_1', 'غرفة نوم 1', 'bedroom', [7.75, 2, 4, 5.5]),
+        ('level_0_bathroom_1', 'حمام 1', 'bathroom', [11.75, 4, 1.8, 3.5]), ('level_0_bathroom_2', 'حمام 2', 'bathroom', [13.55, 4, 1.75, 3.5]),
+        ('level_0_bedroom_2', 'غرفة نوم 2', 'bedroom', [15.3, 2, 4, 5.5]), ('level_0_bathroom_3', 'حمام الماستر', 'bathroom', [19.3, 4, 2.5, 3.5]),
+        ('level_0_master_1', 'غرفة نوم ماستر', 'bedroom', [21.8, 2, 4.12, 7.5]), ('level_0_stair_ne', 'درج (ب)', 'stairs', [25.92, 2, 2.15, 4.2]),
+        ('level_0_dressing_1', 'ملابس', 'dressing', [25.92, 6.2, 2.15, 3.3]),
+        ('level_0_master_entry_1', 'مدخل جناح الماستر', 'corridor', [19.3, 7.5, 2.5, 2]),
+        ('level_0_corridor_1', 'الممر', 'corridor', [5.75, 7.5, 13.55, 1.8]), ('level_0_storage_1', 'مستودع', 'storage', [2, 7.5, 3.75, 1.8]),
+        ('level_0_laundry_1', 'غسيل', 'laundry', [2.85, 9.3, 3.65, 2.15]), ('level_0_maid_bath_1', 'حمام الخادمة', 'bathroom', [2.85, 11.45, 1.9, 1.6]),
+        ('level_0_maid_entry_1', 'مدخل غرفة الخادمة', 'corridor', [4.75, 11.45, 1.75, 1.6]),
+        ('level_0_maid_1', 'غرفة خادمة', 'maid_room', [2.85, 13.05, 3.65, 1.95]), ('level_0_stair_w', 'درج (أ)', 'stairs', [2.85, 15, 3.65, 2.95]),
+        ('level_0_living_1', 'صالة', 'living', [6.5, 9.3, 6, 7.2]), ('level_0_hall_1', 'ردهة الصالة', 'corridor', [6.5, 16.5, 3.1, 1.45]),
+        ('level_0_bathroom_4', 'حمام 3', 'bathroom', [3.35, 17.95, 2.65, 1.75]), ('level_0_wash_1', 'مغاسل 1', 'washroom', [6, 17.95, 3.6, 1.75]),
+        ('level_0_majlis_1', 'مجلس', 'majlis', [2, 19.7, 7.6, 5.5]), ('level_0_dining_1', 'طعام', 'dining', [9.6, 16.5, 6.8, 4]),
+        ('level_0_entrance_1', 'المدخل', 'entrance', [9.6, 20.5, 2.35, 2.45]), ('level_0_wash_2', 'مغاسل 2', 'washroom', [11.95, 20.5, 2, 2.45]),
+        ('level_0_bathroom_5', 'حمام 4', 'bathroom', [13.95, 20.5, 2, 2.45])]
+    OWNER_VILLA_SITE = [
+        ('garden_east', 'green', [16.4, 9.5, 11.7, 14.1]), ('planter_north', 'green', [16.6, 10.05, 11.45, 3.9]),
+        ('garden_walk', 'paving', [16.6, 14.2, 11.45, 1.55]), ('garden_walk_w', 'paving', [16.6, 15.75, 1.4, 7.75]),
+        ('planter_center', 'green', [18.1, 15.9, 9.5, 5.8]), ('garden_walk_s', 'paving', [18.1, 21.9, 9.5, 1.5]),
+        ('garden_walk_side', 'paving', [12.5, 9.5, 3.9, 4.9]), ('garden_door_step', 'deck', [12.5, 14.4, 1.2, 2.1]),
+        ('planter_entry', 'green', [12.35, 23.5, 3.65, 1.65]), ('planter_se', 'green', [18.3, 23.75, 3, 3.15]),
+        ('parking_1', 'parking', [21.6, 23.6, 3, 4.88]), ('parking_2', 'parking', [24.6, 23.6, 3, 4.88]),
+        ('entry_path', 'paving', [10, 22.95, 1.6, 5.53]), ('front_strip', 'paving', [2, 25.4, 13.95, 1.5]),
+        ('service_yard', 'paving', [0.3, 9.3, 2.55, 2.15])]
+
+    def owner_villa(self):
+        rooms = [room(rid, name, role, rect) for rid, name, role, rect in self.OWNER_VILLA_ROOMS]
+        for r in rooms:
+            r.pop('walls')         # as saved: no explicit walls
+        return {'meta': {'type': 'villa'}, 'site': {'w': 30.1, 'd': 28.48, 'streets': ['S'], 'features': [
+                    {'id': fid, 'kind': kind, 'name': fid, 'rect': rect} for fid, kind, rect in self.OWNER_VILLA_SITE]},
+                'wall_t': 0.2, 'wall_h': 3, 'floor_height': 3.2,
+                'levels': [{'id': 'L0', 'index': 0, 'template': 'level_0'},
+                           {'auto': True, 'kind': 'roof', 'index': 1, 'template': 'roof', 'elevation': 3.2}],
+                'floors': {'level_0': {'rooms': rooms}, 'roof': {'rooms': []}}}
+
+    def test_a_yard_pocket_open_to_the_garden_is_not_a_hole_in_the_building(self):
+        """Live 2026-11-30: «فراغ داخل المبنى … 5.67 م² … x 13.7–16.4، z 14.4–16.5» on «طعام»
+        blocked the owner's own villa. That pocket is yard: the garden (x 16.4), the side
+        path, the garden door step and the dining room close it, and the garden and the
+        path join it to the open plot."""
+        model = self.owner_villa()
+        self.assertEqual(I.interior_voids(model), [])
+        self.assertFalse([f for f in I.review_findings(json.dumps(model, ensure_ascii=False))
+                          if f['code'] == I.VOID_CODE])
+        # A real hole still blocks: the same pocket (with the step's place) closed by rooms
+        # on every side, no site item touching it.
+        holed = self.owner_villa()
+        holed['site']['features'] = [f for f in holed['site']['features']
+                                     if f['id'] not in ('garden_east', 'garden_walk_side', 'garden_door_step',
+                                                        'garden_walk', 'garden_walk_w', 'planter_north')]
+        holed['floors']['level_0']['rooms'] += [
+            room('east_room', 'غرفة شرقية', 'bedroom', [16.4, 9.5, 3, 7]),
+            room('north_room', 'غرفة شمالية', 'office', [12.5, 9.5, 3.9, 4.9])]
+        holed['floors']['level_0']['rooms'][-1].pop('walls')
+        holed['floors']['level_0']['rooms'][-2].pop('walls')
+        found = I.interior_voids(holed)
+        self.assertEqual(codes(found), [I.VOID_CODE], 'the same pocket closed by rooms is still a hole')
+        self.assertIn('8.19 م²', found[0]['message'])
+
+    def test_a_hole_beside_an_open_terrace_is_outside_and_a_closed_one_still_blocks(self):
+        full = ['N', 'S', 'E', 'W']
+        rooms = [room('n', 'شمال', 'living', [0, 0, 9, 3], walls=full), room('s', 'جنوب', 'bedroom', [0, 6, 9, 3], walls=full),
+                 room('w', 'غرب', 'kitchen', [0, 3, 3, 3], walls=full), room('e', 'تراس مفتوح', 'terrace', [6, 3, 3, 3])]
+        model = {'meta': {'type': 'villa'}, 'site': {'w': 9, 'd': 9}, 'levels': [{'index': 0, 'template': 'g'}],
+                 'floors': {'g': {'rooms': rooms}}}
+        self.assertEqual(I.interior_voids(model), [], 'the terrace joins it to the open air')
+        garden = copy.deepcopy(model)
+        garden['floors']['g']['rooms'][3] = room('e', 'شرق', 'majlis', [6, 3, 3, 3], walls=full)
+        garden['site']['garden'] = [{'name': 'حديقة', 'rect': [0, 9, 9, 0.5]}]    # outside the rooms, not touching it
+        garden['site']['d'] = 10
+        self.assertEqual(codes(I.interior_voids(garden)), [I.VOID_CODE], 'a garden elsewhere does not open a hole')
+
     def test_small_slack_and_wall_thick_strips_are_tolerated(self):
         full = ['N', 'S', 'E', 'W']
         rooms = [room('n', 'شمال', 'living', [0, 0, 9, 3], walls=full), room('s', 'جنوب', 'bedroom', [0, 3.8, 9, 3], walls=full),

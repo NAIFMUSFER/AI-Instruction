@@ -161,6 +161,7 @@ for(const [floor,view,expected]of [['2','aerial',true],['2','cutaway',true],['al
  assert.equal(siteFeatureTitle({kind:'green',name:' الحديقة الخلفية '}),'الحديقة الخلفية');checks++;
  assert.equal(siteFeatureTitle({kind:'pool',name:''}),'مسبح');checks++;
  assert.equal(siteFeatureTitle({kind:'paving'}),'أرضية مرصوفة');checks++;
+ assert.equal(siteFeatureTitle({kind:'gate',name:''}),'بوابة');checks++;   // review #12: a gate marker
  for(const odd of [{kind:'constructor'},{kind:'__proto__'},null,{name:7}])assert.equal(siteFeatureTitle(odd),'الموقع');checks++;
  assert.match(viewerSource,/if\(!object\.userData\.acsSiteFeature\)grounded\.union\(box\)/);
  assert.match(viewerSource,/ground\.position\.set\(center\.x,\(grounded\.isEmpty\(\)\?bounds:grounded\)\.min\.y-\.035,center\.z\)/);

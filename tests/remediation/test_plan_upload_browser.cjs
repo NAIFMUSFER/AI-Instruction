@@ -272,7 +272,7 @@ async function run(browser,dir,width){
   await snap('04-step2-read');
   await page.locator('#cwGenerateSource').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
   const dialog=await page.locator('#cwPaidConfirm').textContent();
-  ok(dialog.includes('قراءة مخططك بالذكاء الاصطناعي؟')&&dialog.includes('سيُقرأ دوران: قراءة واحدة لكل دور (قراءتان)')&&dialog.includes('من 20 إلى 30 ثانية')&&dialog.includes('سنتات'),'U13: confirmation names reads, time and cost: '+dialog);
+  ok(dialog.includes('قراءة مخططك بالذكاء الاصطناعي؟')&&dialog.includes('سيُقرأ دوران: قراءة واحدة لكل دور (قراءتان)')&&dialog.includes('من نصف دقيقة إلى دقيقتين')&&dialog.includes('نحو خمس دقائق')&&!dialog.includes('20 إلى 30 ثانية')&&dialog.includes('سنتات'),'U13: confirmation names reads, time and cost: '+dialog);
   await snap('05-paid-confirm');
   await page.locator('#cwCancelGenerate').click();
   await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('لم تبدأ القراءة'));
@@ -298,6 +298,13 @@ async function run(browser,dir,width){
   await page.locator('#cwDeleteSource').click();await status(page,'سيُحذف الملف');
   await page.locator('#cwDeleteSource').click();await status(page,'حُذف الملف من المشروع');
   ok(!(await page.locator('#cwSavedSource option').allTextContents()).some(t=>t.includes('الصفحة 2 من 2')),'U12: the page is gone from the list');
+  // Live QA 2026-11-30: after a reload «أعرف طول عنصر» kept its kind but the element and
+  // its length came back empty, and the design was refused for them. They come back too.
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#cwScaleLabel')?.value==='عرض المجلس',null,{timeout:20000});
+  // The length as the page keeps it once typed (its digits written in Latin).
+  ok(await page.locator('#cwSourceScale').inputValue()==='known'&&['٥٫٥','5.5'].includes(await page.locator('#cwScaleMeters').inputValue())
+     &&await page.locator('#cwScaleKnown').getAttribute('hidden')===null,'the known length comes back with its kind after a reload');
   ok(errors.length===0,'no page errors: '+errors.join(' | '));
   await context.close();
 }

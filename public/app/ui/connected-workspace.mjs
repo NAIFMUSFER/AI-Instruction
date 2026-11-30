@@ -7,12 +7,12 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {arabicDigits,floorLabel,planRoomName,roleName,roomLabelLayout} from '../core/plan-labels.mjs';
-import {requirementLabel} from '../core/brief-program.mjs';
+import {requirementLabel,statedText} from '../core/brief-program.mjs';
 
 const $ = id => document.getElementById(id);
 const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',program:'المتطلبات المقاسة',topology:'الترابط والفتحات',vertical_circulation:'محاذاة النوى بين الأدوار',warehouse_expansion_reserve:'حماية مساحة التوسّع المعلنة',regulatory_compliance:'الامتثال التنظيمي',structural_safety:'السلامة الإنشائية'};
 const metricNames = {site_area_m2:'مساحة الموقع (م²)',level_count:'الأدوار',space_instance_count:'الفراغات',space_rect_area_m2:'مساحة حدود الفراغات (م²)',space_count_by_role:'عدد الفراغات حسب الاستخدام',space_area_by_role_m2:'المساحة حسب الاستخدام (م²)',zone_area_by_role_m2:'مساحات التشغيل (م²)',zone_area_ratio_by_role:'نسب توزيع مناطق التشغيل',unclassified_zone_area_m2:'مساحة مناطق التشغيل غير المصنفة (م²)',dock_count:'الأرصفة',dock_count_by_edge:'الأرصفة حسب الواجهة',dock_count_by_zone_role:'الأرصفة حسب منطقة التشغيل',dock_site_x_by_slot_m:'مواضع الأرصفة X (م)',dock_site_z_by_slot_m:'مواضع الأرصفة Z (م)',rack_group_count:'مجموعات الرفوف',rack_declared_level_sum:'مجموع مستويات الرفوف المعلنة',rack_declared_height_max_m:'أقصى ارتفاع رف معلن (م)',rack_geometric_bay_count:'عدد خلايا الرفوف الهندسية',rack_geometric_bay_level_positions:'المواضع الهندسية للرفوف عبر المستويات',rack_declared_footprint_area_m2:'مساحة بصمة الرفوف المعلنة (م²)',rack_overlap_area_m2:'مساحة تداخل الرفوف (م²)',rack_lane_overlap_area_by_lane_kind_m2:'تداخل الرفوف مع الممرات حسب النوع (م²)',station_count:'محطات العمل',lane_area_by_kind_m2:'مساحات الممرات حسب النوع (م²)',lane_centerline_length_by_kind_m:'أطوال محاور الممرات حسب النوع (م)',lane_overlap_area_by_kind_pair_m2:'تداخل أنواع الممرات (م²)',configured_route_length_by_id_m:'أطوال المسارات المعلنة حسب المعرّف (م)',configured_route_length_by_flow_m:'أطوال المسارات المعلنة حسب التدفق (م)',expansion_reserve_area_m2:'مساحة التوسع المحجوزة (م²)',expansion_reserve_zone_overlap_area_m2:'تداخل مناطق التشغيل مع مساحة التوسع (م²)',expansion_reserve_rack_overlap_area_m2:'تداخل الرفوف مع مساحة التوسع (م²)',expansion_reserve_lane_overlap_area_by_kind_m2:'تداخل الممرات مع مساحة التوسع حسب النوع (م²)',storage_capacity_positions:'السعة التخزينية التشغيلية المتحققة (مواضع)',travel_distance_m:'مسافة الحركة المجمعة (م)',throughput_per_hour:'معدل التشغيل في الساعة',pedestrian_vehicle_separation_compliance:'التحقق من فصل المشاة والمركبات',fire_life_safety_compliance:'التحقق من الحريق وسلامة الأرواح'};
-const issueNames = {PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى'};
+const issueNames = {PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى'};
 Object.assign(metricNames,{building_target_area_m2:'مساحة المبنى المستهدفة (م²)',efficiency:'كفاءة المساحة',gross_floor_area_m2:'إجمالي مساحة الأرضيات (م²)',net_floor_area_m2:'صافي مساحة الأرضيات (م²)',unclassified_space_area_m2:'مساحة الفراغات غير المصنفة (م²)',unclassified_space_count:'عدد الفراغات غير المصنفة'});
 // A mapping keyed by room use (the area tables): Arabic uses, as the room list names them.
 const ROLE_METRIC=/_by_role(?:_m2)?$/;
@@ -596,6 +596,11 @@ async function renderState(data, {keepStep=false}={}) {
       if(!detail&&roof)continue;
       const more=el('details',null,li,'cw-issue-more');el('summary','التفاصيل',more);if(detail)el('p',detail,more);
       if(roof)continue;
+      // Review #1: a stated plot size or floor count the design misses; the owner may take the design's value.
+      if(issue.code==='REQUIREMENT_MISMATCH'&&issue.accept_design_value===true&&requirement){
+        const take=el('button','غيّر طلبي إلى ما في التصميم',more);take.type='button';take.dataset.acceptDesign=requirement.id;
+        take.addEventListener('click',()=>run(()=>acceptDesignValue(requirement,issue)));
+      }
       const fix=el('button','اطلب إصلاحها بالكتابة',more);fix.type='button';
       fix.addEventListener('click',()=>{const match=issue.message?.match(/\[([^/\]]+)\/([^\]]+)\]/);const ref=Array.isArray(issue.room_ref)?issue.room_ref:match?.slice(1);if(ref){const index=packet.projections.findIndex(p=>p.primitives.some(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));if(index>=0){$('cwLevel').value=String(index);draw();selectRoom(packet.projections[index].primitives.find(r=>r.source.template===ref[0]&&r.source.room_id===ref[1]));}}
         $('cwChat').value='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+text; $('cwChat').focus();$('cwChatForm').scrollIntoView({block:'center',behavior:'smooth'});});
@@ -607,6 +612,16 @@ async function renderState(data, {keepStep=false}={}) {
   }
   syncAssumptions();
   syncApproval();if(!keepStep)step(packet?3:1);
+}
+// Review 2026-11-30 (#1): the owner explicitly changes one stated plot size or floor
+// count to the design's; a new version of the same design records his decision.
+async function acceptDesignValue(requirement,issue){
+  if(pendingJob||!headRevisionSelected())throw new Error('غيّر طلبك على آخر نسخة، بعد انتهاء المهمة الحالية.');
+  const why=issue?.message?findingMessage(issue.message)+' ':'';
+  if(!await confirmPaid(why+'سيصبح طلبك ما في التصميم، وتُحفظ نسخة جديدة بالتصميم نفسه فيها قرارك. لا يُستدعى الذكاء الاصطناعي ولا يُستهلك رصيد.','غيّر طلبي','تغيير طلبك إلى ما في التصميم؟')){status('لم يتغيّر طلبك.');return;}
+  const data=await api({action:'accept_design_value',expected_head:state.head,requirement_id:requirement.id,confirmed:true});
+  await refresh(data.head,true);
+  status('تغيّر طلبك إلى ما في التصميم وحُفظت نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
 }
 function syncAssumptions(){
   const card=$('cwAssumptionsCard'),more=$('cwAssumptionsMore'),count=$('cwAssumptions').children.length;
@@ -842,6 +857,8 @@ async function generation(option) {
 // designs, checks with ACS's rules, draws and models; its result is saved as a
 // normal revision, so review, approval and 3D work as for any plan.
 const DESIGN_NOTE=/^تصميم ACS Designer · task:([0-9a-f-]{36})$/;
+// acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».
+const PLAN_BRIEF='صمّم المبنى كما في مخططي المرفوع.';
 const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoCAD ‏DXF','model.glb':'المجسم GLB','report.md':'تقرير التصميم','program.json':'برنامج المشروع JSON','building.json':'نموذج المبنى JSON'};
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
@@ -852,9 +869,15 @@ async function designFull(){
   // it was left behind, and a generic villa came out instead of his plan).
   const source=planUpload.command(),uploaded=!!source.source_id;
   if(!brief&&!uploaded)throw new Error('اكتب وصف مشروعك أولًا.');
-  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟')){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
-  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟')){status('لم يبدأ التصميم، ووصفك محفوظ كما هو.');return;}
-  const body={action:'design',job_id:crypto.randomUUID(),brief,expected_head:state?.head||null,confirmed:true,...source};
+  // Review 2026-11-30 (#1): the plot and floors the client stated travel with the design,
+  // and the review holds the design to them. The step ١ fields count only when shown.
+  const shown=!root.classList.contains('cw-designer-first')||root.classList.contains('cw-quick-open');
+  const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown),held=statedText(stated.requirements);
+  const holds=held?' سنراجع التصميم على ما ذكرته: '+held+'؛ وإن خالفه فلن يُعتمد حتى يُصحَّح أو تغيّر طلبك.':'';
+  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.'+holds,'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟')){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
+  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.'+holds,'ابدأ التصميم الكامل','بدء التصميم الكامل؟')){status('لم يبدأ التصميم، ووصفك محفوظ كما هو.');return;}
+  const body={action:'design',job_id:crypto.randomUUID(),brief:stated.requirements.length?stated.brief:brief,expected_head:state?.head||null,confirmed:true,...source,
+    ...(stated.requirements.length?{requirements:stated.requirements}:{})};
   beginJob(body.job_id,null,false,true);
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');
   try{
@@ -1041,6 +1064,16 @@ const unchangedEdit=job=>job?.kind==='chat_edit'&&job.error_code===UNCHANGED;
 const UNCHANGED_TITLE='لم يتغيّر المخطط بطلبك الأخير';
 const UNCHANGED_NEXT='لطلب تغيير: اذكر الغرفة ودورها وما تريد فيها بالأرقام، مثل «وسّع المجلس في الدور الأرضي إلى 5 × 6 م» أو «انقل باب المطبخ إلى جداره الشرقي». ما يطابقه المخطط الآن لا يحتاج طلبًا.';
 const OPERATOR_PAUSES=new Set(['ACS_PROVIDER_LIMIT','ACS_UPSTREAM_BILLING','DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNER_NOT_CONFIGURED']);
+// Live 2026-11-30: a design the AI provider stopped mid-run (credit, usage limit,
+// key or load) is on ACS's side: never «راجع وصفك», never «صمّم مرة أخرى» (the same
+// run at once), and it is not one of the account's designs of the day.
+const PROVIDER_STOPS=new Set([...OPERATOR_PAUSES,'DESIGNER_PROVIDER_BUSY']);
+const providerStop=job=>PROVIDER_STOPS.has(job?.error_code);
+// A plan read that failed is about the drawing, never the brief (live QA 2026-11-30).
+const PLAN_READ_NEXT={
+  PLAN_SOURCE_GEOMETRY_INCOMPLETE:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. ارفع صورة أوضح للمخطط (مقصوصة على الرسم، بلا أجزاء من صفحات أخرى)، أو اختر «أعرف طول عنصر واحد في الرسم» بطول تعرفه، ثم أعد القراءة.',
+  PLAN_SOURCE_READ_MALFORMED:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. أعد القراءة بعد قليل؛ الملف محفوظ ولا يلزمك رفعه من جديد.',
+};
 let lastFailure=null;
 function failureReason(job){
   const text=typeof job?.error_message==='string'&&job.error_message.length<=600&&hasArabic(job.error_message)?job.error_message:'';
@@ -1048,7 +1081,8 @@ function failureReason(job){
 }
 function failureNext(job){
   if(tooLarge(job))return 'الخطوة التالية: اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
-  if(OPERATOR_PAUSES.has(job.error_code))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.';
+  if(providerStop(job))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.'+(job.kind==='design'?' هذه المحاولة لا تُحسب من تصاميمك اليومية.':'');
+  if(job.kind==='read_plan')return PLAN_READ_NEXT[job.error_code]||'الخطوة التالية: أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.';
   if(job.beyond_quick)return 'الخطوة التالية: صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (استدعاء مدفوع)، أو راجع طلبك وحاول مرة أخرى.';
   if(unchangedEdit(job))return UNCHANGED_NEXT;
@@ -1072,7 +1106,7 @@ function renderLastFailure(job){
   $('cwLastFailureReason').textContent=failureReason(lastFailure);
   $('cwLastFailureKept').textContent=state?.head?'لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.':'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.';
   $('cwLastFailureNext').textContent=failureNext(lastFailure);
-  $('cwLastFailureRetry').textContent=lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'?'صمّم مرة أخرى':'العودة إلى الوصف';
+  $('cwLastFailureRetry').textContent=lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'&&!providerStop(lastFailure)?'صمّم مرة أخرى':'العودة إلى الوصف';
   syncFailureBrief();
   if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});
 }
@@ -1112,6 +1146,10 @@ function retryAfterFailure(){
   if(job.kind==='chat_edit'){step(3,{record:true});$('cwChat')?.focus();$('cwChatForm')?.scrollIntoView?.({block:'center',behavior:'smooth'});return;}
   step(1,{record:true});
   if(!$('cwBrief').value.trim())restoreFailureBrief();
+  if(providerStop(job)){
+    $('cwBrief').focus();
+    status('وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.');return;
+  }
   if(job.kind==='design'&&!tooLarge(job)&&$('cwDesigner')&&!$('cwDesigner').hidden){
     $('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();
     status('وصفك في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');return;
@@ -1203,6 +1241,9 @@ async function handleJob(job) {
       }catch(e){}
     }
     const notes=job.kind==='design'?designNotices(job.notices):[];
+    // A plan read kept as a draft to correct (live 2026-11-30): said, not only in the assumptions.
+    const draft=job.kind!=='design'&&(state?.planning_assumptions||[]).some(t=>typeof t==='string'&&t.includes('مسودة تحتاج تصحيحك'));
+    if(draft){status('حُفظت قراءة مخططك كمسودة تحتاج تصحيحك: بعض الغرف قُصّت حيث تداخلت قراءتها، وأسماؤها في «افتراضات التصميم». صحّحها من محرر الغرف مقابل الأصل قبل الاعتماد.'+used);setBusy(false);return;}
     status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'):(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
@@ -1232,7 +1273,13 @@ async function handleJob(job) {
     // A chat edit the model answered with the same plan: said plainly, never «تم الحفظ».
     const unchanged=job.error_code==='CHAT_EDIT_NO_CHANGE';
     const next=toDesigner?' صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.':unchanged?' جرّب صياغة أوضح: اذكر الغرفة والدور والمقاس أو الموضع المطلوب.':'';
-    status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.'+next,!unchanged);setBusy(false);return;
+    // Said once (live QA 2026-11-30: «لم تُحفظ نسخة جديدة» twice in one line).
+    const kept=/لم تُحفظ/.test(reason)?' نسخك السابقة كما هي.':' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.';
+    status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+kept+next,!unchanged);
+    // The failure card's own buttons stay clear of the banner (live QA 2026-11-30,
+    // 393 px: the banner hid «العودة إلى الوصف» under it).
+    if(job.state==='FAILED'&&!$('cwLastFailure').hidden)clearOfBanner($('cwLastFailureRetry'));
+    setBusy(false);return;
   }
   if(progressState){
     const done=job.progress?.total&&Number.isInteger(job.progress.completed)?job.progress.completed:null;
@@ -1296,6 +1343,15 @@ function followRunning(){
   beginJob(running.id,{startedAt:Number.isFinite(at)&&at<=Date.now()?at:Date.now(),fromSubmission:false,design:running.design===true});
   $('cwRecoverJob').hidden=false;return true;
 }
+// A control the page shows at once (a failure card's button) moved whole above
+// the open banner, at once: the page keeps room for it (cw-toast-open).
+function clearOfBanner(node){
+  const box=$('cwToast');if(!box||box.hidden!==false||typeof node?.getBoundingClientRect!=='function')return;
+  let r=node.getBoundingClientRect();if(!r.height)return;
+  if(r.top<0||r.top>=innerHeight){node.scrollIntoView?.({block:'center',behavior:'auto'});r=node.getBoundingClientRect();}
+  const top=box.getBoundingClientRect().top;
+  if(r.bottom>top-8)root.scrollBy?.({top:Math.ceil(r.bottom-top+8),behavior:'auto'});
+}
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function bytes64(str){return decodeBase64(str);}
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
@@ -1336,7 +1392,9 @@ async function exportFile(format, display=false, allLevels=false){
     // on its own, from «ملفات للمهندس», in UTF-8.
     const receipt=$('cwReceiptDownload');
     if(receipt){receipt.hidden=!data.receipt;receipt.onclick=()=>download(JSON.stringify(data.receipt,null,2),name.slice(0,-ext.length)+'-manifest.json','application/json;charset=utf-8');}
-    status('تم تنزيل الملف: '+name);
+    // Review #11: what the IFC does not carry of the site, in the receipt's Arabic lines.
+    const left=format==='ifc'&&Array.isArray(data.receipt?.losses)?data.receipt.losses.map(l=>l?.message_ar).filter(t=>typeof t==='string'&&t.length<=300).slice(0,6):[];
+    status('تم تنزيل الملف: '+name+(left.length?' — '+left.join(' '):''));
   }
 }
 async function verifyArtifactDelivery(data, bytes, format, revision, levelIndex) {

@@ -128,6 +128,105 @@ def _alert(code, status, method):
         pass
 
 
+# ── a run the provider stopped mid-way ───────────────────────────────────────
+# Live 2026-11-30 (job b6ae01a0, session sesn_01YNyH5k…): the run worked 915 s,
+# spent USD 3.24, then the account's credit ran out. The job ended DESIGNER_FAILED,
+# the owner read «لم يكتمل التصميم… راجع وصفك» and /health had no alert: the
+# refusal above only covers a start. The session says why it stopped in its error
+# events (GET /v1/sessions/{id}/events, types[]=session.error), each
+#   {"type": "session.error", "id": "sevt_…", "processed_at": "…",
+#    "error": {"type": "billing_error", "message": "Your credit balance is too low…",
+#              "retry_status": {"type": "retrying" | "exhausted" | "terminal"}}}
+# (the Managed Agents session error objects: billing_error, model_rate_limited_error,
+# model_overloaded_error, model_request_failed_error, unknown_error, and others that
+# are not the provider account's: MCP, repository, tool-use and compaction limits).
+# A run whose last error is one of these ended on our side, never on the owner's brief.
+PROVIDER_FAILURES = frozenset(OPERATOR_ALERTS | {"DESIGNER_PROVIDER_BUSY"})
+SESSION_ERROR_CODES = {"billing_error": "DESIGNER_PROVIDER_CREDIT",
+                       "model_rate_limited_error": "DESIGNER_PROVIDER_BUSY",
+                       "model_overloaded_error": "DESIGNER_PROVIDER_BUSY"}
+_TEXT_READ = ("model_request_failed_error", "unknown_error")
+# The provider's own wording only (the generic «billing»/«quota» markers of
+# acs_api_errors are not enough in text the grader may also write).
+CREDIT_WORDS = ("credit balance", "purchase credits")
+USAGE_LIMIT_WORDS = ("api usage limit", "regain access")
+AUTH_WORDS = ("x-api-key", "invalid api key", "authentication_error", "invalid bearer token")
+BUSY_WORDS = ("overloaded", "rate limit", "rate_limit")
+
+
+def _provider_words(text, read_auth_and_busy=True):
+    low = text.lower() if isinstance(text, str) else ""
+    if not low:
+        return None
+    if any(w in low for w in USAGE_LIMIT_WORDS):
+        return "DESIGNER_PROVIDER_LIMIT"
+    if any(w in low for w in CREDIT_WORDS):
+        return "DESIGNER_PROVIDER_CREDIT"
+    if read_auth_and_busy and any(w in low for w in AUTH_WORDS):
+        return "DESIGNER_NOT_CONFIGURED"
+    if read_auth_and_busy and any(w in low for w in BUSY_WORDS):
+        return "DESIGNER_PROVIDER_BUSY"
+    return None
+
+
+def session_error_code(error):
+    """The provider code of one session.error ``error`` object, else None. Its
+    message is read only here, to tell the account's usage limit from its credit."""
+    if not isinstance(error, dict):
+        return None
+    kind, message = error.get("type"), error.get("message")
+    if kind in SESSION_ERROR_CODES:
+        words = _provider_words(message, read_auth_and_busy=False)
+        if words == "DESIGNER_PROVIDER_LIMIT":
+            return words                           # «You have reached your specified API usage limits»
+        return SESSION_ERROR_CODES[kind]
+    if kind in _TEXT_READ:
+        return _provider_words(message)
+    return None
+
+
+def _retry(event):
+    status = (event.get("error") or {}).get("retry_status") if isinstance(event.get("error"), dict) else None
+    return status.get("type") if isinstance(status, dict) else None
+
+
+def session_failure(session_id, client=None, *, outcomes=()):
+    """The provider code (PROVIDER_FAILURES) of a session that stopped on the
+    provider's side, else None. The error that ended the turn (retry_status
+    exhausted or terminal; else the latest) decides; the last outcome's grader
+    text is read only for the provider's own credit or usage-limit wording.
+    Never raises: a session whose events cannot be read is not classified."""
+    try:
+        client = client or Client()
+        body = client.call("GET", "/v1/sessions/" + _session_id(session_id) + "/events",
+                           params={"types[]": "session.error", "order": "desc", "limit": 50})
+    except DesignerError:
+        body = None
+    events = [e for e in (body.get("data") if isinstance(body, dict) else None) or []
+              if isinstance(e, dict) and e.get("type") == "session.error"]
+    # Newest first whatever order the page came in (each carries processed_at).
+    events.sort(key=lambda e: str(e.get("processed_at") or ""), reverse=True)
+    final = next((e for e in events if _retry(e) in ("exhausted", "terminal")), None)
+    if final is None and events:
+        final = events[0]
+    if final is not None:
+        code = session_error_code(final.get("error"))
+        if code or _retry(final) in ("exhausted", "terminal"):
+            return code
+    for outcome in reversed([o for o in outcomes or () if isinstance(o, dict)]):
+        if outcome.get("result") not in ("pending", "running", "evaluating"):
+            return _provider_words(outcome.get("explanation"), read_auth_and_busy=False)
+    return None
+
+
+def operator_alert(code, where):
+    """ACS_ALERT and a /health alert for a provider code only the operator can fix."""
+    if code in OPERATOR_ALERTS:
+        _alert(code, None, where)
+        return True
+    return False
+
+
 class DesignerError(Exception):
     """A refusal with a fixed code; never carries provider text or the brief."""
 
@@ -1714,16 +1813,23 @@ def normalise_building(building):
     return building
 
 
-def requirements_for(building):
+def requirements_for(building, stated=()):
     """Requirement rows the review checks the design against: the plot and the
-    occupied floor count the designer settled (stated or assumed in its report)."""
+    occupied floor count. ``stated``: the client's own rows (source "requested",
+    evidence in the brief, acs_designer_workspace.stated_requirements) come first
+    and are kept as they are; the designer's settled value (stated or assumed in
+    its report) stands, as "inferred", only for a metric the client did not state."""
     site = building.get("site") if isinstance(building.get("site"), dict) else {}
     levels = [l for l in building.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"]
-    rows = []
+    rows = [dict(r) for r in stated if isinstance(r, dict)]
+    said, ids = {r.get("metric") for r in rows}, {r.get("id") for r in rows}
     for metric, value in (("site_width_m", site.get("w")), ("site_depth_m", site.get("d")),
                           ("level_count", len(levels) or None)):
+        if metric in said:
+            continue
         if isinstance(value, (int, float)) and value > 0:
-            rows.append({"id": metric, "metric": metric, "expected": value, "confirmed": True,
+            rows.append({"id": metric if metric not in ids else "designer_" + metric, "metric": metric,
+                         "expected": value, "confirmed": True,
                          "source": "inferred", "source_id": "designer:building",
                          "evidence": "%s: %s" % (metric, value)})
     return rows
