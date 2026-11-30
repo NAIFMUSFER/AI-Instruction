@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import * as R from '../../public/app/render/realism.mjs';
-import {walkStep,groundUnder,designerGardens,WALK_EYE} from '../../public/app/ui/approved-viewer.mjs';
+import {walkStep,groundUnder,designerGardens,designerCeilings,WALK_EYE} from '../../public/app/ui/approved-viewer.mjs';
 
 let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
 
@@ -199,6 +199,28 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   const low=gardens.find(g=>Math.abs(g.y-.05)<1e-6),high=gardens.find(g=>Math.abs(g.y-.33)<1e-6);
   ok(low&&high&&low.inside(2,5)&&low.inside(10,1)&&!low.inside(6,1)&&!low.inside(10,5),'the planted area is the lawn itself, not its bounding box');
   ok(high.inside(21,20.7)&&!high.inside(19,20.7),'the raised bed');
+}
+
+// 11. A ceiling over each storey's floors: over the rooms, not over the courtyard;
+//     storeys by name, or by the floors' own heights when the model names none.
+{
+  const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
+  const slab=(x0,y0,z0,x1,y1,z1)=>new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0).toNonIndexed().translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
+  // A ring of rooms around a 8 x 9 m courtyard, and a first floor over the north wing.
+  const ground=new THREE.Mesh(mergeGeometries([slab(-9,0,-12,9,.3,-4),slab(-9,0,5,9,.3,12),slab(-9,0,-4,-4,.3,5),slab(4,0,-4,9,.3,5)]));ground.updateMatrixWorld();
+  const first=new THREE.Mesh(slab(-9,3.5,-12,9,3.75,-4));first.updateMatrixWorld();
+  const bounds=new THREE.Box3(new THREE.Vector3(-9,0,-12),new THREE.Vector3(9,7,12));
+  const named=designerCeilings([ground,first],[{floor:0,box:new THREE.Box3(new THREE.Vector3(-9,0,-12),new THREE.Vector3(9,3.5,12))},{floor:3.5,box:new THREE.Box3(new THREE.Vector3(-9,3.5,-12),new THREE.Vector3(9,6.8,-4))}],bounds);
+  ok(named.length===2,'one ceiling per storey: '+named.length);
+  const [low,high]=named;
+  ok(low.inside(0,-8)&&low.inside(-6,0)&&!low.inside(0,0),'the ground storey\'s ceiling covers its rooms, not the courtyard');
+  ok(Math.abs(low.positions[1]-(3.5-.03))<1e-9&&Math.abs(high.positions[1]-(6.8-.03))<1e-9,'each just under its storey\'s top');
+  ok(high.inside(0,-8)&&!high.inside(0,8),'the first floor\'s ceiling covers the north wing only');
+  const a=new THREE.Vector3(...low.positions.slice(0,3)),b=new THREE.Vector3(...low.positions.slice(3,6)),c=new THREE.Vector3(...low.positions.slice(6,9));
+  ok(new THREE.Vector3().subVectors(b,a).cross(new THREE.Vector3().subVectors(c,a)).y<0,'it faces down, into the room');
+  const unnamed=designerCeilings([ground,first],[],bounds);
+  ok(unnamed.length===2&&Math.abs(unnamed[0].positions[1]-(3.75-.03))<1e-9,'without storey names, the next floor\'s height is the top of the one below');
+  ok(designerCeilings([],[],bounds).length===0,'no floors, no ceiling');
 }
 
 console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking.');

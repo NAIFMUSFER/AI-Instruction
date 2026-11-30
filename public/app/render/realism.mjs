@@ -914,9 +914,10 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,c
   // browser compiles in parallel, so the first refinement does not stall.
   function warm(){
     if(warmed||!renderer.compileAsync)return;warmed=true;
-    const light=acc.skyLight;scene.add(light);
-    renderer.compileAsync(scene,camera).catch(()=>{}).finally(()=>{if(!acc.active&&!disposed)scene.remove(light);});
-    if(!acc.active)Promise.resolve().then(()=>{if(!acc.active&&!disposed&&!timer)scene.remove(light);});
+    // The programs are requested at once (compileAsync then only waits for them), so
+    // the sky light is in the scene for this call only.
+    const light=acc.skyLight;if(acc.active)return;scene.add(light);
+    try{renderer.compileAsync(scene,camera).catch(()=>{});}finally{scene.remove(light);}
   }
   function begin(){
     timer=0;const b=budget();

@@ -67,6 +67,16 @@ async function holdUntil(page,key,test,limit=30000){
   const start=Date.now();await page.keyboard.down(key);
   try{while(Date.now()-start<limit){if(test(await approved(page)))return true;await page.waitForTimeout(150);}return false;}finally{await page.keyboard.up(key);}
 }
+// The planting follows the first view once its programs are compiled.
+const planted=page=>page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.inspect().presentation.landscape.shown,null,{timeout:120000});
+// What an inside camera sees above it: the mean colour of a strip at the top of the
+// frame, drawn through the viewer's own still hook (the frame as the owner sees it).
+// The sky is blue (blue well above red); a ceiling is a warm white or grey.
+const topStrip=page=>page.evaluate(()=>document.getElementById('cwViewer').acsStill(1,canvas=>{
+  const copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;const g=copy.getContext('2d');g.drawImage(canvas,0,0);
+  const d=g.getImageData(Math.floor(copy.width*.25),Math.floor(copy.height*.02),Math.floor(copy.width*.5),Math.max(1,Math.floor(copy.height*.08))).data;
+  let r=0,b=0,n=0;for(let i=0;i<d.length;i+=4){r+=d[i];b+=d[i+2];n++;}return {r:Math.round(r/n),b:Math.round(b/n)};}));
+async function seesCeiling(page,where){const c=await topStrip(page);assert.ok(c.b-c.r<20,where+': a ceiling above, not the sky '+JSON.stringify(c));}
 const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwViewer').acsViewer.inspect().walk;return w.active&&!w.moving;},null,{timeout:30000});
 (async()=>{let browser;try{
   browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
@@ -76,6 +86,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     const viewport={width:1440,height:900},{context,page,errors}=await open(browser,viewport);
     // A slower start so the live frame can be photographed before it refines.
     const firstMs=await showApproved(page,{quality:'high',refine:{samples:10,seconds:400,delay:5000}});await settle(page);
+    const t0=Date.now();await planted(page);const plantedMs=firstMs+Date.now()-t0;
     const live=await approved(page);sameModel(live);
     assert.equal(live.presentation.realism.tier,'high');assert.equal(live.refine.state,'waiting','the refinement waits for the camera to rest');
     const L=live.presentation.landscape;
@@ -109,6 +120,8 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.ok(Math.abs((await approved(page)).camera[1]-(fy+1.6))<1e-6,'eye level 1.6 m');
     assert.ok(await holdUntil(page,'KeyW',state=>state.walk.feet[2]>7.5),'W walks in through the entrance door');
     await rest(page);walk=(await approved(page)).walk;assert.ok(Math.abs(walk.feet[1])<.02,'on the hall floor: '+walk.feet);
+    const roofed=await approved(page);assert.ok(roofed.presentation.visibleRoofMeshCount>0&&roofed.presentation.ceilingShown,'inside, the approved roof and a ceiling are over the walker');
+    await seesCeiling(page,'walking in the hall');
     await page.keyboard.down('KeyD');await page.waitForTimeout(3000);await page.keyboard.up('KeyD');await rest(page);
     walk=(await approved(page)).walk;assert.ok(walk.feet[0]>=10.625+.28-.01,'the hall\'s west wall stops a step: '+walk.feet);
     await page.keyboard.down('KeyA');await page.waitForTimeout(4000);await page.keyboard.up('KeyA');await rest(page);
@@ -123,7 +136,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     // The planting and wall can be hidden; the model never changes.
     await page.locator('.av-more summary').click();await page.getByRole('button',{name:'نباتات وسور (للعرض)',exact:true}).click();
     const bare=await approved(page);assert.equal(bare.presentation.landscape.shown,false);sameModel(bare);
-    evidence.measurements.push({viewport,tier:'high',first_view_ms:Math.round(firstMs),refine:done.refine});
+    evidence.measurements.push({viewport,tier:'high',first_view_ms:Math.round(firstMs),planting_shown_ms:Math.round(plantedMs),refine:done.refine});
     await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[],'no page errors and no CSP violations');await context.close();
     console.log('PASS: desktop: the view refines in place and then rests, the gardens are planted clear of paths, pool and building, the wall is open at the gate and disclosed, walls stop a walker, the model is unchanged');
   }
@@ -131,7 +144,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
   // B. A phone (393 px, touch), medium tier: one-thumb walking, a tap, the pool, instant cancel.
   {
     const viewport={width:393,height:852},{context,page,errors}=await open(browser,viewport,{hasTouch:true,isMobile:true,deviceScaleFactor:1});
-    const firstMs=await showApproved(page,{quality:'medium',refine:{samples:6,seconds:400}});await settle(page);sameModel(await approved(page));
+    const firstMs=await showApproved(page,{quality:'medium',refine:{samples:6,seconds:400}});await settle(page);await planted(page);sameModel(await approved(page));
     // Input stops a refinement at once.
     await refineState(page,['refining']);
     await page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.inspect().refine.samples>=1,null,{timeout:120000});
@@ -196,6 +209,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
       window.dispose=await showDesignerModel(document.getElementById('cwViewer'),glb,{quality:'medium',refine:{samples:4,seconds:400},still:{samples:3,seconds:60,maxSide:320},onFailure:m=>{window.failure=m;}});
       return {meshes,triangles};
     });
+    await page.waitForFunction(()=>document.getElementById('cwViewer').acsDesignerViewer.inspect().landscape.shown,null,{timeout:120000});
     let state=await designer(page);assert.deepEqual(state.model,model,'the designer model as delivered, no planting in it');
     assert.ok(state.realism.kinds.foliage>0&&state.realism.kinds.bark>0,'the beige tree reads as foliage and bark: '+JSON.stringify(state.realism.kinds));
     assert.ok(state.landscape.cover>20&&state.landscape.shrubs>0&&state.landscape.gardens===1,'the lawn is planted: '+JSON.stringify(state.landscape));
@@ -203,10 +217,16 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await page.locator('#cwViewer').screenshot({path:path.join(output,'designer-393-converged.png')});
     await page.locator('button',{hasText:'تجوّل بالداخل'}).click();state=await designer(page);
     assert.equal(state.walking,true);assert.equal(state.ceiling,true,'inside a storey without a roof, a ceiling over the walker');assert.equal(state.landscape.collision,true);
+    await seesCeiling(page,'walking in a roofless designer storey');
     await page.keyboard.down('KeyW');await page.waitForTimeout(5000);await page.keyboard.up('KeyW');
     await page.waitForFunction(()=>!document.getElementById('cwViewer').acsDesignerViewer.inspect().walk.moving,null,{timeout:30000});
     state=await designer(page);assert.ok(state.walk.feet[2]>.125+.15&&state.walk.feet[2]<7,'the wall stops the walker before it: '+state.walk.feet);
     await page.locator('button',{hasText:'إنهاء التجول'}).click();state=await designer(page);assert.equal(state.ceiling,false,'outside, the storey is as the designer drew it');
+    // The designer's own camera inside the room: a ceiling too.
+    await page.locator('button',{hasText:'الصالة'}).click();state=await designer(page);assert.equal(state.ceiling,true,'the designer\'s inside camera sees a ceiling');
+    await seesCeiling(page,'the designer\'s living-room camera');
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'designer-393-inside-ceiling.png')});
+    await page.locator('button',{hasText:'المنظر العام'}).click();
     // «لقطة عالية الجودة» names itself, never as the AI photoreal image.
     await page.locator('button',{hasText:'لقطة عالية الجودة'}).click();
     await page.waitForSelector('[data-acs-still-state="done"]',{timeout:180000});
@@ -216,6 +236,30 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.deepEqual((await designer(page)).model,model);
     await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[]);await context.close();
     console.log('PASS: designer: lawns planted, a beige tree green, walls stop a walker, a ceiling inside a roofless storey, the still named apart from the AI image');
+  }
+  // D. An approved file without a roof: inside (the interior view, a walk) a neutral
+  // ceiling over the rooms; outside none, and the roof is still reported as not in the file.
+  {
+    const dir=path.join(output,'approved');fs.mkdirSync(dir,{recursive:true});
+    execFileSync(process.env.PYTHON||'python',['tests/remediation/approved_viewer_fixtures.py',dir],{cwd:ROOT,stdio:'inherit'});
+    const roofless=JSON.parse(fs.readFileSync(path.join(dir,'fixtures.json'),'utf8')).find(row=>!row.canonical_roof);
+    assert.ok(roofless,'a fixture without a canonical roof');
+    const {context,page,errors}=await open(browser,{width:1440,height:900});
+    await page.evaluate(async({bytes,revision})=>{const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,{onFailure:m=>{window.failure=m;}});},{bytes:[...fs.readFileSync(path.join(dir,roofless.gltf))],revision:roofless.revision});
+    await settle(page);let state=await approved(page);
+    assert.equal(state.presentation.roofShown,false);assert.ok(!state.presentation.ceilingShown,'no ceiling from outside');
+    await page.locator('[data-view="interior"]').click();await settle(page);state=await approved(page);
+    assert.equal(state.presentation.ceilingShown,true,'inside a room of a roofless file, a ceiling over it');assert.equal(state.presentation.roofShown,false,'and the roof is still not claimed');
+    await seesCeiling(page,'the interior view of a roofless file');
+    // One storey chosen: its rooms keep their ceiling.
+    await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption({index:1});await settle(page);
+    await page.locator('[data-view="interior"]').click();await settle(page);assert.equal((await approved(page)).presentation.ceilingShown,true,'a chosen storey keeps its ceiling');await seesCeiling(page,'the interior view of one storey');
+    assert.equal(state.modelHash,roofless.model_hash);
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-roofless-interior-ceiling.png')});
+    assert.ok((await page.locator('.av-evidence').textContent()).includes('سقفٌ محايد'),'the ceiling is disclosed');
+    await page.locator('[data-view="aerial"]').click();await settle(page);assert.ok(!(await approved(page)).presentation.ceilingShown,'and gone from above');
+    await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[]);await context.close();
+    console.log('PASS: a roofless approved file gets a neutral ceiling inside only, the roof still reported as absent');
   }
   fs.writeFileSync(path.join(output,'navreal-evidence.json'),JSON.stringify(evidence,null,2));
   console.log('NAVIGABLE REALISM BROWSER: all passed. Evidence: '+output);
