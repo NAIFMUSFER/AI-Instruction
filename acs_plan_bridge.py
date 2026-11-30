@@ -98,6 +98,10 @@ def propose_chat_edit(workspace: PlanWorkspace, notes: list[dict], *,
     before = workspace.get(expected_head)
     import acs_understand as U
     candidate = U.apply_notes(before.model, json.loads(canonical(notes)), model=model)
+    # Outdoor features drawn as rooms or room objects move to the site first,
+    # so the roof below never covers a garden (acs_site_admission).
+    from acs_site_admission import lift_outdoor
+    candidate = lift_outdoor(candidate)
     # The automatic roof is rebuilt over the edited top storey before locks and
     # admission see the candidate; the provider is never trusted to maintain it.
     candidate = carry_roof_for_admission(before.model, candidate)
@@ -155,6 +159,11 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         raise PlanError('INVALID_EDIT', 'Provider candidate must be a building object')
     detached_candidate = json.loads(canonical(candidate))
     _reject_provider_authority_changes(before.model, detached_candidate)
+    # A pool or garden the provider drew as a room or a room object belongs to
+    # the site (site.garden / site.paths): moved and disclosed here, before the
+    # roof and the locks see the candidate (acs_site_admission).
+    from acs_site_admission import lift_outdoor
+    detached_candidate = lift_outdoor(detached_candidate)
     detached_candidate = carry_roof_for_admission(before.model, detached_candidate)
     # The revision's plot rules are server-derived: kept as they were, never
     # taken from the provider's reply.
