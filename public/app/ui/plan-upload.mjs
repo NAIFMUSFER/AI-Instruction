@@ -1,6 +1,7 @@
 // Project-scoped original + explicit PDF page selection. No automatic paid calls.
 // A plan read from the owner's file is approved as a transcription of it.
-import {asciiFileName} from './file-names.mjs';   // the owner's file, saved under an ASCII name (live 2026-11-30)
+// The owner's file is saved under an ASCII name (live 2026-11-30, ui/file-names.mjs).
+import {asciiFileName} from './file-names.mjs';
 export const TRANSCRIPTION={
   concept:'راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
   confirm:'أعتمد هذه النسخة كمخطط مقروء من ملفي (نقل مبدئي): الأبواب والنوافذ المرئية فقط مرسومة، ولم يُتحقق من الإنارة أو مسارات الوصول. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
