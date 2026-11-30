@@ -57,6 +57,13 @@ ACS_UPSTREAM_MAX_TOKENS       = "ACS_UPSTREAM_MAX_TOKENS"
 # صياغة الطلب كانت سليمة تماماً؛ العطل تشغيليّ عند المشغّل. الرمز منفصل لأن
 # الإجراء منفصل، والرسالة الظاهرة لا تكشف شيئاً عن حساب المشغّل ولا رصيده.
 ACS_UPSTREAM_BILLING          = "ACS_UPSTREAM_BILLING"
+# Live 2026-11-29 from 21:31Z: every call was refused 400 with «You have reached
+# your specified API usage limits. You will regain access on 2026-12-01 at 00:00
+# UTC.», logged at INFO as ACS_UPSTREAM_BAD_REQUEST with no alert, and the owner
+# read «تعذّر إكمال التوليد». The account's usage limit is the operator's to
+# raise, like its credit: its own code, an ACS_ALERT, and the owner told the
+# truth without the account's state.
+ACS_PROVIDER_LIMIT            = "ACS_PROVIDER_LIMIT"
 ACS_UPSTREAM_RATE_LIMIT       = "ACS_UPSTREAM_RATE_LIMIT"
 ACS_UPSTREAM_OVERLOADED       = "ACS_UPSTREAM_OVERLOADED"
 ACS_UPSTREAM_UNAVAILABLE      = "ACS_UPSTREAM_UNAVAILABLE"
@@ -82,7 +89,7 @@ CODES = (
     ACS_INTEGRATION_ERROR,
     ACS_UPSTREAM_NOT_CONFIGURED, ACS_UPSTREAM_AUTH, ACS_UPSTREAM_PERMISSION,
     ACS_UPSTREAM_MODEL_REJECTED, ACS_UPSTREAM_BAD_REQUEST,
-    ACS_UPSTREAM_MAX_TOKENS, ACS_UPSTREAM_BILLING,
+    ACS_UPSTREAM_MAX_TOKENS, ACS_UPSTREAM_BILLING, ACS_PROVIDER_LIMIT,
     ACS_UPSTREAM_RATE_LIMIT, ACS_UPSTREAM_OVERLOADED,
     ACS_UPSTREAM_UNAVAILABLE, ACS_UPSTREAM_TIMEOUT, ACS_UPSTREAM_CONNECTION,
     ACS_UPSTREAM_EMPTY_RESPONSE, ACS_UPSTREAM_NO_VISIBLE_OUTPUT,
@@ -90,6 +97,11 @@ CODES = (
     ACS_UPSTREAM_TRAILING_JSON, ACS_UPSTREAM_TRUNCATED, ACS_UPSTREAM_REFUSED,
     ACS_UPSTREAM_UNKNOWN,
 )
+
+# Refusals only the operator can fix: the provider account's credit or its
+# usage limit. Each one is an ERROR-level «ACS_ALERT» line and a /health alert
+# (acs_logging.alert), which the uptime-alert workflow turns into an issue.
+OPERATOR_ALERT_CODES = frozenset({ACS_UPSTREAM_BILLING, ACS_PROVIDER_LIMIT})
 
 UPSTREAM_CODES = tuple(c for c in CODES if c.startswith("ACS_UPSTREAM_"))
 
@@ -125,7 +137,8 @@ FALLBACK_ELIGIBLE = frozenset({
 })
 
 #: تُضاف إلى ما سبق فقط حين يُفعّل المشغّل ACS_LLM_FALLBACK_ON_BILLING.
-FALLBACK_ELIGIBLE_ON_BILLING = frozenset({ACS_UPSTREAM_BILLING})
+#: حدّ الاستخدام كالرصيد: حساب المزوّد الأساسي لا يخدم حتى يتدخّل المشغّل.
+FALLBACK_ELIGIBLE_ON_BILLING = frozenset({ACS_UPSTREAM_BILLING, ACS_PROVIDER_LIMIT})
 
 # ── W2-E · دلالة الرد: أربع حالات لا حالتان ────────────────────────────────
 # كان المسار يعرف حالتين: «فيه نصّ» و«ليس فيه نصّ». فسقط الردّ الذي استهلك
@@ -210,6 +223,7 @@ HTTP_STATUS = {
     # 503 لا 502: العطل ليس في الطلب ولا في المزوّد كخدمة، بل في توفّر الخدمة
     # لدينا. 503 هو ما يقرؤه وكيلٌ أو مراقبٌ على أنه «عُد لاحقاً»، وهو الصحيح.
     ACS_UPSTREAM_BILLING: 503,
+    ACS_PROVIDER_LIMIT: 503,
     ACS_UPSTREAM_RATE_LIMIT: 429,
     ACS_UPSTREAM_OVERLOADED: 503,
     ACS_UPSTREAM_UNAVAILABLE: 503,
@@ -223,6 +237,11 @@ HTTP_STATUS = {
     ACS_UPSTREAM_REFUSED: 502,
     ACS_UPSTREAM_UNKNOWN: 502,
 }
+
+#: What the owner reads when the provider account refuses (usage limit or
+#: credit): on ACS's side, the team told, nothing charged, versions unchanged.
+OPERATOR_PAUSE_AR = ("التوليد متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. "
+                     "حاول لاحقًا؛ لم يُحتسب عليك شيء ولم تتغير نسخك.")
 
 # رسالة عربية واحدة لكل رمز — يراها المستخدم، فلا تحوي مسارات ولا أصناف بايثون.
 MESSAGE_AR = {
@@ -247,9 +266,10 @@ MESSAGE_AR = {
     ACS_UPSTREAM_BAD_REQUEST: "رفض المزوّد صياغة الطلب.",
     # لا تذكر رصيداً ولا فوترةً ولا حساباً: المستخدم ليس المشغّل، وكشفُ حالة
     # حساب المشغّل له تسريبُ معلومة تشغيلية بلا فائدة له. التفصيل الآمن يبقى
-    # في تليمتري المشغّل وحدها.
-    ACS_UPSTREAM_BILLING: ("خدمة الذكاء الاصطناعي غير متاحة حالياً بسبب "
-                           "إعدادات مزوّد الخدمة."),
+    # في تليمتري المشغّل وحدها. الرسالة نفسها لحدّ الاستخدام وللرصيد: ما يعيشه
+    # المالك واحد، وما يفعله المشغّل في التنبيه.
+    ACS_UPSTREAM_BILLING: OPERATOR_PAUSE_AR,
+    ACS_PROVIDER_LIMIT: OPERATOR_PAUSE_AR,
     ACS_UPSTREAM_MAX_TOKENS: "طلب الخادم سقف مخرجات أعلى ممّا يسمح به "
                              "النموذج. راجع إعدادات النشر.",
     ACS_UPSTREAM_RATE_LIMIT: "بلغ المزوّد حدّ الطلبات. أعِد المحاولة بعد قليل.",
@@ -405,6 +425,15 @@ BILLING_MARKERS = (
     "quota",
 )
 
+#: The account's usage limit, in the provider's own words (live 2026-11-29: «You
+#: have reached your specified API usage limits. You will regain access on
+#: 2026-12-01 at 00:00 UTC.»). Read only on a refusal that is not a rate limit
+#: (429/529 keep their own codes): an account limit, not a busy service.
+USAGE_LIMIT_MARKERS = (
+    "usage limit",             # «specified API usage limits» — مقيس حيّاً
+    "regain access",           # «You will regain access on …» — مقيس حيّاً
+)
+
 _ASCII_SAFE = re.compile(r"[^\x20-\x7E]+")
 _MAXTOK_RE = re.compile(
     r"max_tokens\s*:?\s*(\d+)\s*>\s*(\d+)", re.I)
@@ -510,6 +539,35 @@ def is_billing_evidence(detail, status=None):
     return any(mark in text for mark in BILLING_MARKERS) if text else False
 
 
+def is_usage_limit_evidence(detail):
+    """Does the provider say the account reached its usage limit? Default no:
+    only its own wording (USAGE_LIMIT_MARKERS) counts."""
+    d = detail if isinstance(detail, dict) else {}
+    text = str(d.get("detail") or "").lower()
+    return any(mark in text for mark in USAGE_LIMIT_MARKERS) if text else False
+
+
+def operator_alert(code, **fields):
+    """An ERROR-level ACS_ALERT line and a /health alert for a refusal only the
+    operator can fix (OPERATOR_ALERT_CODES); True when one was raised.
+
+    /health reads the alerts of the process that serves it, so a code classified
+    in a worker process is alerted again where the worker's caller receives it
+    (acs_generation_job._reraise_classified). ``fields`` are the operator's:
+    status, where it was seen, the provider's sanitised detail; never the
+    owner's text."""
+    if code not in OPERATOR_ALERT_CODES:
+        return False
+    try:
+        import acs_logging
+        event = "ACS_ALERT provider_limit" if code == ACS_PROVIDER_LIMIT else "ACS_ALERT provider_billing"
+        acs_logging.LOG.error(event, error_code=code, **{k: v for k, v in fields.items() if v is not None})
+        acs_logging.alert(code)
+    except Exception:                                           # noqa: BLE001
+        pass
+    return True
+
+
 def classify_upstream(exc, attempts=None, provider="anthropic"):
     """استثناء من مسار النموذج → AcsApiError مصنّف. لا يرمي أبداً.
 
@@ -556,18 +614,20 @@ def classify_upstream(exc, attempts=None, provider="anthropic"):
         detail = safe_provider_detail(exc)
     except Exception:                                           # noqa: BLE001
         detail = {}
-    # الفوترة تُفحَص **قبل** سقف الرموز: رفض الرصيد يأتي 400 بلا وسيط مخالف
-    # وبلا حدّ، فلا يتنازع الفرعان — لكن الترتيب يجعل ذلك خاصيّةً لا مصادفة.
-    if code in (ACS_UPSTREAM_BAD_REQUEST, ACS_UPSTREAM_UNKNOWN,
-                ACS_UPSTREAM_PERMISSION, ACS_UPSTREAM_BILLING) and \
-            is_billing_evidence(detail, status):
+    # الفوترة وحدّ الاستخدام تُفحَص **قبل** سقف الرموز: كلاهما يأتي 400 بلا وسيط
+    # مخالف وبلا حدّ، فلا يتنازع الفرعان — لكن الترتيب يجعل ذلك خاصيّةً لا مصادفة.
+    account = (ACS_UPSTREAM_BAD_REQUEST, ACS_UPSTREAM_UNKNOWN,
+               ACS_UPSTREAM_PERMISSION, ACS_UPSTREAM_BILLING)
+    if code in account and is_usage_limit_evidence(detail):
+        code = ACS_PROVIDER_LIMIT
+    elif code in account and is_billing_evidence(detail, status):
         code = ACS_UPSTREAM_BILLING
-        try:   # the quick generator's credit refusal reaches the operator too
-            import acs_logging
-            acs_logging.LOG.error("ACS_ALERT provider_billing", error_code=code, status=status)
-            acs_logging.alert(code)
-        except Exception:                                       # noqa: BLE001
-            pass
+    if code in OPERATOR_ALERT_CODES:
+        # The quick generator's, the chat's and the brief reader's account
+        # refusals reach the operator too, with the provider's sanitised detail
+        # (it says when access returns); the owner never reads it.
+        operator_alert(code, status=status, provider=provider or "anthropic",
+                       provider_detail=detail.get("detail"))
     # 400 سببه سقف المخرجات له رمزه: الإجراء معروف، فلا يُخفى تحت العامّ.
     # الشرط: `max_tokens` هو الوسيط **المخالف**، أو أن المزوّد ذكر حدّ
     # المخرجات صراحةً. ذكرُ max_tokens في شرح عطلٍ آخر لا يكفي.

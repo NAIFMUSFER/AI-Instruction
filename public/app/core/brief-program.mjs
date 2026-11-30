@@ -377,9 +377,12 @@ export function buildBriefProgram(input) {
   if(!text)throw new Error('اكتب وصف المشروع أولًا.');
   if(cp(text)>58000)throw new Error('الوصف يتجاوز الحد المسموح.');
   if(!['residential','warehouse'].includes(input.type))throw new Error('اختر نوع المشروع.');
+  // siteOptional: an uploaded plan read from its own dimensions (or one known length)
+  // needs no plot size; an empty width or depth is then left out, not refused.
+  const blank=value=>value===undefined||value===null||String(value).trim()==='';
   const analysis=analyzeBrief(text), values=[
-    {metric:'site_width_m',expected:input.width},
-    {metric:'site_depth_m',expected:input.depth},
+    ...[['site_width_m',input.width],['site_depth_m',input.depth]].filter(([,value])=>!(input.siteOptional===true&&blank(value)))
+      .map(([metric,expected])=>({metric,expected})),
     {metric:'level_count',expected:input.levels},
     // Optional: the building's own size. Empty means the building fills the land.
     ...[['building_width_m',input.buildingWidth],['building_depth_m',input.buildingDepth]]

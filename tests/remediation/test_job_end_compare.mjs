@@ -20,7 +20,7 @@ function setup({before,after}){
   const node=id=>{if(!nodes.has(id))nodes.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:''});return nodes.get(id);};
   const context=vm.createContext({
     $:node,pendingJob:JOB,pollTimer:null,state:{head:'R1',revision_id:'R1'},packet:before,progressState:null,
-    stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},
+    stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},renderLastFailure(){},
     jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
     status:(text,error)=>statuses.push([error?'error':'info',text]),
     showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},

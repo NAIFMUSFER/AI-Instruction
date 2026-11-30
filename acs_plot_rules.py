@@ -678,6 +678,12 @@ def _label(template, room):
 ENTRY_ROLES = ('entrance', 'lobby', 'majlis')
 
 
+def _unit_name(unit):
+    """«الشقة 1» for the unit id apartment_1 (QA 2026-11-29: «مدخل الشقة apartment_1»)."""
+    match = re.fullmatch(r'apartment_(\d+)', str(unit))
+    return 'الشقة ' + match.group(1) if match else 'الشقة'
+
+
 def _outside(other):
     """Nothing across the door, or a wall-less porch: the door opens to the exterior."""
     from acs_residential_access import PORCH_ROLES, wall_less
@@ -1073,7 +1079,7 @@ def _landing(building, rules, blocking, advisory):
                 if hall and min(_to_mouth(c, m) for m in landing[1]) <= LANDING_MAX_M + EPS:
                     continue
             blocking.append({'code': 'PLOT_ENTRY_NOT_ON_LANDING', 'room_ref': [template, room.get('id')],
-                             'severity': 'error', 'message': _label(template, room) + 'مدخل الشقة ' + str(unit)
+                             'severity': 'error', 'message': _label(template, room) + 'مدخل ' + _unit_name(unit)
                              + ' يفتح على ' + ('ممر مشترك' if other and other.get('role') == 'corridor' else 'فراغ مشترك')
                              + ' وليس على بسطة الدرج كما طلبت. افتح الشقة مباشرة على ردهة الدرج.' + _where(indices)})
 

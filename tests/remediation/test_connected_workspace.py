@@ -575,8 +575,9 @@ class WorkspaceLifecycle(unittest.TestCase):
                 else:
                     item = rooms['a']['furniture'][0]
                     self.assertEqual((item['name'], item['mat'], item['w']), ('قطعة أثاث', 'furn', 1.6), 'its size is kept')
-                    self.assertIn('لم تكن محدّدة في النسخة السابقة اسم 1 قطعة أثاث أو مادتها، فسُمّيت بنوعها (أو «قطعة أثاث») '
-                                  'واعتُبرت مادتها مادة أثاث محايدة افتراضيًا.', notes)
+                    self.assertIn('لم تكن محدّدة في النسخة السابقة اسم 1 قطعة أثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها '
+                                  '(أو «قطعة أثاث») واعتُبرت مادتها مادة أثاث محايدة وأبعادها الناقصة مقاسات نوعها '
+                                  'القياسية في مكتبة المجسّم افتراضيًا.', notes)
                 self.assertEqual(ws.get(rid).model['floors']['ground']['rooms'], building['floors']['ground']['rooms'],
                                  'the approved version is unchanged')
                 self.assertEqual(S.view(store, PROJECT, ACTOR)['baseline'], rid, 'the new version waits for its own approval')
@@ -884,6 +885,25 @@ class WorkspaceLifecycle(unittest.TestCase):
                 reopened=S.view(self.store,PROJECT,ACTOR)
                 self.assertEqual(reopened['head'],first)
                 self.assertEqual(len(reopened['history']),1)
+
+    def test_refused_resize_names_the_room_it_meets_and_saves_nothing(self):
+        """QA 2026-11-29: «لم يُحفظ التعديل: الأبعاد الجديدة تُحدث تداخلًا…» named no room.
+        The room-size preflight (acs_plan_integrity.room_edit) names the room edited,
+        the room it meets or the plot's bounds, and offers sizes that work."""
+        first = self.generate()
+        for rect, words in (([6, 0, 8, 8], ('«B»', 'يتداخل مع «A»', 'مقاسات تعمل')),
+                            ([15, 0, 8, 8], ('«B»', 'يخرج عن حدود الأرض (20 × 20 م)'))):
+            with self.subTest(rect=rect):
+                with self.assertRaises(PlanError) as caught:
+                    S.edit_geometry(self.store, PROJECT, ACTOR, {'action': 'edit_geometry', 'expected_head': first,
+                                                                 'room_ref': ['ground', 'b'], 'rect': rect})
+                self.assertEqual(caught.exception.code, 'ROOM_EDIT_REFUSED')
+                for word in words:
+                    self.assertIn(word, str(caught.exception))
+                self.assertEqual(len(S.view(self.store, PROJECT, ACTOR)['history']), 1, 'nothing is saved')
+        edited = S.edit_geometry(self.store, PROJECT, ACTOR, {'action': 'edit_geometry', 'expected_head': first,
+                                                              'room_ref': ['ground', 'b'], 'rect': [10, 0, 7, 8]})
+        self.assertNotEqual(edited['head'], first, 'a resize that fits still saves')
 
     def test_browser_program_unicode_evidence_survives_cloud_reload_and_review(self):
         # Real shipped producer + real Python consumer: JS offsets must count

@@ -98,3 +98,51 @@ async function press({error,origin}){
   assert.ok(!/Uint8Array\.from\(atob/.test(source2),'no slow decoder is left on the model path');
   console.log('PASS: model bytes decode with the fast decoder, byte for byte');
 }
+
+// QA 2026-11-29 (iPhone): the design files read «صورة plan_L0», «صورة view_1», and
+// the heartbeat «مضت 6 دقيقة». The renders are named by what they show, and the
+// minutes are counted in Arabic.
+{
+  const {arabicDigits,floorLabel}=await import('../../public/app/core/plan-labels.mjs');
+  const fStart=source.indexOf('const isEngineerFile='),fEnd=source.indexOf('async function renderDesignFiles(',fStart);
+  assert.ok(fStart>0&&fEnd>fStart,'the design image names are found');
+  const ctx=vm.createContext({arabicDigits,floorLabel,String,Number});
+  vm.runInContext(source.slice(fStart,fEnd)+';globalThis.names={designImageName,isEngineerFile,imageRank};',ctx);
+  const {designImageName,isEngineerFile}=ctx.names;
+  assert.deepEqual(['plan_L0.png','plan_L1.png','plan_B1.png','plan_ROOF.png','view_1.png','view_3.png','variant_plan_L0.png','variant_2.png','section_A.png','elevation_N.png','mystery.png'].map(designImageName),
+    ['مخطط الدور الأرضي (صورة)','مخطط الدور الأول (صورة)','مخطط القبو (صورة)','مخطط السطح (صورة)','منظور ١','منظور ٣','بديل: مخطط الدور الأرضي (صورة)','بديل ٢','مقطع A','الواجهة الشمالية',null]);
+  assert.deepEqual(['program.json','building.json','report.md','plans.pdf'].map(isEngineerFile),[true,true,false,false],'the JSON files are for the engineer view');
+  // The minutes' Arabic agreement has one source, minutesText (test_designer_progress_words.mjs).
+  assert.ok(source.includes('export function minutesText(')&&!source.includes('function minutesPassed('),'one minutes helper');
+  console.log('PASS: the designer\'s renders are named by what they show, JSON is for the engineer, minutes have one Arabic wording');
+}
+
+// QA 2026-11-29: ids and English reached a homeowner in findings, suggestions and
+// version names. Outside the engineer view they read as rooms and plain Arabic.
+{
+  const {roleName}=await import('../../public/app/core/plan-labels.mjs');
+  const tStart=source.indexOf('const LOCK_TARGETS='),tEnd=source.indexOf('\nfunction renderVersions(',tStart);
+  assert.ok(tStart>0&&tEnd>tStart,'the owner text helpers are found');
+  let engineer=false;
+  const names={'residential_2/residential_2_apartment_1_bedroom_1':'غرفة نوم ١ - الشقة ١ – الدور الأول','/bath-small-1':'حمام صغير – الدور الأرضي','ground/a':'المجلس – الدور الأرضي'};
+  const ctx=vm.createContext({String,Object,roleName,hasArabic:t=>/[؀-ۿ]/.test(t),engineerIds:()=>engineer,
+    roomName:(template,id)=>names[(template||'')+'/'+id]||'فراغ',
+    packet:{projections:[{primitives:[{source:{template:'ground',room_id:'bath-small-1'}}]}]}});
+  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.text={ownerText,revisionNote};',ctx);
+  const {ownerText,revisionNote}=ctx.text;
+  const finding='ملاحظة استشارية لا تمنع الاعتماد: [residential_2/residential_2_apartment_1_bedroom_1] مدخل الشقة apartment_1 يفتح على ممر مشترك.';
+  assert.equal(ownerText(finding),'ملاحظة استشارية لا تمنع الاعتماد: غرفة نوم ١ - الشقة ١ – الدور الأول: مدخل الشقة 1 يفتح على ممر مشترك.');
+  assert.equal(ownerText('bath-small-1: أضيف باب S للوصول.'),'حمام صغير – الدور الأرضي: أضيف باب في الجدار الجنوبي للوصول.');
+  assert.equal(ownerText('افترضنا ارتفاع الدور 3.2 م (see program.json).'),'افترضنا ارتفاع الدور 3.2 م.');
+  assert.equal(ownerText('أضيفت maid_room بجوار المطبخ'),'أضيفت غرفة خادمة بجوار المطبخ');
+  assert.equal(revisionNote('أضف مسبحًا\nمعرّف متابعة التعديل: task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0'),'أضف مسبحًا');
+  assert.equal(revisionNote('lock whole element docks/dock-1 from connected design review'),'قفل رصيف في التصميم');
+  assert.equal(revisionNote('unlock properties edge,offset doors/d-1 from connected design review'),'إلغاء قفل باب في التصميم');
+  assert.equal(revisionNote('إزالة العنصر plant-1 من ground/a'),'إزالة عنصر من المجلس – الدور الأرضي');
+  assert.equal(revisionNote('Some English engine note'),'تعديل محفوظ');
+  assert.equal(revisionNote('تصميم ACS Designer · task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0'),'تصميم ACS Designer');
+  engineer=true;
+  assert.equal(ownerText(finding),finding,'the engineer view keeps the text as written');
+  assert.equal(revisionNote('lock whole element docks/dock-1 from connected design review'),'lock whole element docks/dock-1 from connected design review');
+  console.log('PASS: findings, suggestions and version names read as rooms and Arabic outside the engineer view');
+}

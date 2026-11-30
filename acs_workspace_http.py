@@ -58,6 +58,78 @@ def _running_job(store, project_id):
     return {"id": row["id"], "design": DESIGNER.is_designer(row), "created_at": row.get("created_at")}
 
 
+# A listing selects JSON paths, not whole checkpoints: a quick generation's
+# checkpoint holds its building and a state read must stay light.
+LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,provider_calls,progress,"
+                   "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,"
+                   "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id")
+
+
+def _flat(row, alias, column, key):
+    """One field of a job listing: the selected JSON path, or the column's own
+    key when the store answers whole rows."""
+    if alias in row:
+        return row[alias]
+    value = row.get(column)
+    return value.get(key) if isinstance(value, dict) else None
+
+
+def _last_failed_job(store, project_id, actor_id, head):
+    """The project's latest design, generation or written edit when it FAILED and
+    no revision was saved since it started (the head is still the one it began
+    from); else None.
+
+    Live 2026-11-29: a paid hospital design failed, the page dropped its job id
+    from the browser on seeing it, and the reopened project showed an empty brief,
+    «مشروعك جاهز» and «لا يوجد مخطط بعد». This is read from the server, so any
+    device, a cleared browser or a tab closed at the time sees what failed, why,
+    and the brief it was given (the owner's own, by the jobs table's RLS). A brief
+    read saves no revision and has its own card, so it is passed over; a kept
+    generated version (GENERATION_CONFLICT) has its own choice."""
+    try:
+        rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
+                              + "&created_by=eq." + str(actor_id) + "&select=" + LAST_JOB_FIELDS
+                              + "&order=created_at.desc&limit=5")
+    except PlanError:
+        return None
+    except Exception as exc:      # a notice, never a reason the project cannot open
+        LOG.exception("workspace_last_job_unreadable", exc, project=project_id[:8])
+        return None
+    rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)] if isinstance(rows, list) else []
+    row = next((r for r in rows if _flat(r, "action", "resume_command", "action") != "read_brief"), None)
+    if row is None or row.get("state") != "FAILED" or row.get("error_code") == SERVICE.CONFLICT_CODE:
+        return None
+    if row.get("expected_head") != head:
+        return None                      # a newer revision was saved since
+    action = _flat(row, "action", "resume_command", "action")
+    checkpoint_kind = _flat(row, "checkpoint_kind", "checkpoint", "kind")
+    source_id = _flat(row, "source_id", "resume_command", "source_id")
+    if checkpoint_kind == DESIGNER.KIND:
+        kind = "design"
+    elif action == "chat_edit":
+        kind = "chat_edit"
+    elif action == "generate":
+        kind = "read_plan" if source_id else "generate"
+    else:
+        return None
+    # The receipt as the job route reports it: its reason, and whether a resume
+    # or the designer is the way on.
+    job = _job_view({"id": row["id"], "state": "FAILED", "error_code": row.get("error_code"),
+                     "checkpoint": {"kind": checkpoint_kind, "session_id": _flat(row, "session_id", "checkpoint", "session_id")}
+                     if checkpoint_kind else None,
+                     "resume_command": {"action": action, "source_id": source_id} if action else None,
+                     "provider_calls": row.get("provider_calls"), "progress": row.get("progress")})["job"]
+    brief = _flat(row, "brief", "resume_command", "brief")
+    if not isinstance(brief, str) or not brief.strip() or len(brief) > 60000 or brief == DESIGNER.PLAN_BRIEF:
+        brief = None                     # the designer's stand-in for «my uploaded plan» is not the owner's words
+    return {"id": row["id"], "kind": kind, "error_code": row.get("error_code"),
+            "error_message": job.get("error_message"), "finished_at": row.get("finished_at") or row.get("created_at"),
+            "reference_revision_id": row.get("expected_head"),
+            "can_resume": job.get("can_resume") is True, "beyond_quick": job.get("beyond_quick") is True,
+            "provider_calls": row.get("provider_calls") if type(row.get("provider_calls")) is int else 0,
+            "files": job.get("files") is True, "brief": brief}
+
+
 def _calls_to_finish(row):
     """Calls a resume would still need, read from the layout the job saved.
 
@@ -223,6 +295,11 @@ def _job_view(row):
     if DESIGNER.is_designer(row):
         view["job"]["kind"] = "design"
         view["job"]["can_resume"] = False
+        # Its session wrote files the owner can still download, whatever became of it.
+        view["job"]["files"] = bool((row.get("checkpoint") or {}).get("session_id"))
+        if failed:
+            # Never null (live 2026-11-29: a hospital failed with INPUT_LIMIT and no reason).
+            view["job"]["error_message"] = DESIGNER.failure_message(row.get("error_code"))
     elif not reading and state == "FAILED" and _beyond_quick(row):
         # A resume could only add the calls left under the cap: never enough
         # to finish, so it is not offered. The full designer is (where enabled).
@@ -600,7 +677,12 @@ class WorkspaceMiddleware:
                 SERVICE.checked_command(command, {"revision_id"})
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, command.get("revision_id"))
                 result["designer_enabled"] = DESIGNER.enabled(actor_id)
-                result["running_job"] = await asyncio.to_thread(_running_job, store, project_id)
+                # The listed accounts (the owner, QA) have no daily limit; the page
+                # tells the limit only to the accounts it holds (QA 2026-11-29).
+                result["designer_unlimited"] = DESIGNER.unlimited(actor_id)
+                result["running_job"], result["last_failed_job"] = await asyncio.gather(
+                    asyncio.to_thread(_running_job, store, project_id),
+                    asyncio.to_thread(_last_failed_job, store, project_id, actor_id, result.get("head")))
             elif action == "research":
                 SERVICE.checked_command(command, {"city", "building_type"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)

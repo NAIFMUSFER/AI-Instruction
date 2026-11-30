@@ -31,6 +31,44 @@ const SHARED_WORDS = {
 };
 const hasArabic = text => /[؀-ۿ]/.test(text);
 
+// Room uses (roles) as the owner reads them in the area tables and findings (QA
+// 2026-11-29: «parking», «maid_room», «exam_room» reached a homeowner raw). The
+// typology packs' own names (acs_typology_*, acs_healthcare_program ROOMS) in a
+// short generic form; one word list for the whole workspace.
+export const ROLE_NAMES = {
+  // homes
+  entrance: 'مدخل', lobby: 'بهو', foyer: 'مدخل', porch: 'رواق', majlis: 'مجلس', living: 'صالة', family_living: 'صالة العائلة',
+  dining: 'غرفة طعام', kitchen: 'مطبخ', pantry: 'مستودع مؤن', bedroom: 'غرفة نوم', master_bedroom: 'غرفة النوم الرئيسية',
+  bathroom: 'دورة مياه', toilet: 'دورة مياه', wc: 'دورة مياه', ensuite: 'حمام خاص', dressing: 'غرفة ملابس',
+  closet: 'خزانة', maid_room: 'غرفة خادمة', driver_room: 'غرفة سائق', guest_room: 'غرفة ضيوف', laundry: 'غرفة غسيل',
+  storage: 'مخزن', store: 'مخزن', office: 'مكتب', study: 'غرفة مكتب', prayer_room: 'مصلى', corridor: 'ممر',
+  shared_corridor: 'ممر مشترك', circulation: 'الحركة', hall: 'صالة', landing: 'بسطة', mid_landing: 'بسطة الدرج',
+  stairs: 'درج', stair: 'درج', elevator: 'مصعد', lift: 'مصعد', service_elevator: 'مصعد الخدمة', service: 'خدمات',
+  annex: 'ملحق', roof_deck: 'السطح', terrace: 'تراس', balcony: 'شرفة', courtyard: 'فناء', yard: 'فناء',
+  garden: 'حديقة', patio: 'جلسة خارجية', deck: 'سطح خشبي', pool: 'مسبح', yard_pool: 'مسبح', pool_bathroom: 'حمام المسبح',
+  parking: 'موقف', garage: 'موقف سيارات', gate: 'بوابة', mep: 'غرفة خدمات فنية', it: 'غرفة الخوادم',
+  equipment: 'غرفة معدات', refuse: 'غرفة النفايات', guard_room: 'غرفة الحارس', shop: 'محل تجاري', showroom: 'معرض',
+  // warehouses
+  receiving: 'الاستلام', shipping: 'الشحن', staging: 'التجهيز', packing: 'التعبئة', outbound: 'الصادر',
+  expansion: 'مساحة التوسع', truck_yard: 'ساحة الشاحنات', open_office: 'مكاتب مفتوحة', meeting_room: 'غرفة اجتماعات',
+  admin: 'الإدارة', fire_safety: 'غرفة الحريق والسلامة', aisle: 'ممر الرفوف',
+  // schools, mosques, hotels
+  classroom: 'فصل دراسي', library: 'مكتبة', canteen: 'مقصف', staff_room: 'غرفة المعلمين', reception: 'استقبال',
+  restaurant: 'مطعم', suite: 'جناح', prayer_hall: 'مصلى', women_prayer_hall: 'مصلى النساء', wudu_male: 'ميضأة الرجال',
+  wudu_female: 'ميضأة النساء', toilet_male: 'دورة مياه الرجال', toilet_female: 'دورة مياه النساء', imam_room: 'غرفة الإمام',
+  // clinics and hospitals
+  waiting: 'انتظار', waiting_room: 'غرفة انتظار', exam_room: 'غرفة فحص', treatment_room: 'غرفة علاج',
+  patient_room: 'غرفة تنويم', isolation_room: 'غرفة عزل', icu_room: 'غرفة عناية مركزة', nurse_station: 'محطة التمريض',
+  pharmacy: 'صيدلية', lab: 'مختبر', operating_room: 'غرفة عمليات', recovery: 'إفاقة', bed_corridor: 'ممر الأسرّة',
+  accessible_toilet: 'حمام لذوي الإعاقة', public_toilet: 'دورة مياه عامة', staff_toilet: 'دورة مياه الطاقم',
+  xray_room: 'غرفة أشعة', procedure_room: 'غرفة إجراءات', medication_room: 'غرفة أدوية',
+};
+// The Arabic name of a room use, or null when it is not a known use.
+export function roleName(role) {
+  const key = String(role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return Object.hasOwn(ROLE_NAMES, key) ? ROLE_NAMES[key] : null;
+}
+
 // A readable name from a generated room id, when the loaded version lacks the room.
 export function roomNameFromId(roomId) {
   const id = String(roomId || '');

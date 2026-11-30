@@ -81,6 +81,24 @@ async function run(browser,dir,width){
   await page.locator('#cwStartMode').selectOption('upload');
   ok(await page.locator('#cwPlot').isHidden(),'U8: the plot section is hidden in upload mode');
   ok((await page.locator('#cwPlotNote').textContent()).includes('أخفينا قسم الأرض'),'U8: the page says why');
+  // QA 2026-11-29: the flats and family fields do not apply to a plan read as drawn.
+  ok(await page.locator('#cwResidential').isHidden(),'the apartment fields are hidden in upload mode');
+  // With no plan saved yet, the refusal asks for the plan (not the scale), in a banner
+  // inside the screen that covers neither the button pressed nor the page's end.
+  await page.locator('#cwLevels').fill('2');   // as the description says («من دورين»)
+  await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('احفظ المخطط أو اختر ملفًا محفوظًا أولًا'));
+  await page.waitForFunction(()=>{const box=document.querySelector('#cwToast');return !box.hidden&&box.textContent.includes('احفظ المخطط أو اختر ملفًا محفوظًا أولًا');});
+  // The page's own move above the banner (smooth unless reduced motion) settles first.
+  for(let last=-1,now=0;last!==now;){last=now;await delay(250);now=await page.evaluate(()=>document.querySelector('#designWorkspace').scrollTop);}
+  const banner=await page.evaluate(()=>{const box=document.querySelector('#cwToast'),r=box.getBoundingClientRect(),b=document.querySelector('#cwBriefForm button[type=submit]').getBoundingClientRect();
+    return {role:box.getAttribute('role'),top:r.top,bottom:r.bottom,left:r.left,right:r.right,h:innerHeight,w:innerWidth,button:{top:b.top,bottom:b.bottom}};});
+  ok(banner.role==='alert'&&banner.top>=0&&banner.bottom<=banner.h&&banner.left>=0&&banner.right<=banner.w,'the refusal is shown in the viewport at '+width+'px: '+JSON.stringify(banner));
+  ok(banner.button.bottom<=banner.top||banner.button.top>=banner.bottom,'the banner does not cover «التالي»: '+JSON.stringify(banner));
+  await snap('00-refusal-banner');
+  await page.locator('#cwToastClose').click();
+  ok(await page.locator('#cwToast').isHidden(),'the banner closes');
+  await page.locator('#cwLevels').fill('1');
 
   // U2: a 12 MP phone photo is reduced on the device and saved without its metadata.
   const generationBefore=(await stats()).generation;
@@ -131,6 +149,9 @@ async function run(browser,dir,width){
   ok(true,'U5: the north question is required');
   await page.locator('#cwSourceNorth').selectOption('arrow');
   await page.locator('#cwSourceAxes').scrollIntoViewIfNeeded();await snap('03-floor-map-scale-north');
+  // QA 2026-11-29: read from a known length (or the dimensions on the drawing), the plot's
+  // width and depth are not demanded (acs_plan_sources asks for them only for «extent»).
+  await page.locator('#cwWidth').fill('');await page.locator('#cwDepth').fill('');
   await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
 
   // U13: step 2 and the paid confirmation speak of a read, one per floor.
@@ -151,6 +172,7 @@ async function run(browser,dir,width){
   ok(sent.source_id===floorIds[0]&&JSON.stringify(sent.source_read.floors)===JSON.stringify([{source_id:floorIds[0],level:0},{source_id:floorIds[1],level:1}]),'U4: one request maps both floors');
   ok(JSON.stringify(sent.source_read.scale)===JSON.stringify({kind:'known',label:'عرض المجلس',meters:5.5})&&sent.source_read.north==='arrow','U5: answers are sent');
   ok(sent.max_provider_calls===4,'U4: at most two reads per floor');
+  ok(!sent.requirements.some(r=>/^site_/.test(r.metric))&&sent.requirements.some(r=>r.metric==='level_count'),'U5: the plot size is left out, the floor count kept');
   ok((await stats()).generation===generationBefore+1,'one paid job');
   // U13: the read is reviewed beside its original, named as a read.
   await page.locator('#cwSourceOriginal img').waitFor({state:'visible',timeout:20000});

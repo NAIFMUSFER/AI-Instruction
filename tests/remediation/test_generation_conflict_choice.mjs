@@ -18,11 +18,13 @@ const conflict=(extra={})=>({id:JOB,state:'FAILED',error_code:'GENERATION_CONFLI
   choice:{kind:'generated_version',options:['keep_edit','use_generated'],current_head:'R2',adopted_revision_id:null,generated_summary:{levels:1,rooms:2}},...extra});
 
 function setup({versions=[]}={}){
-  const nodes=new Map(),requests=[],statuses=[],refreshed=[],storage=new Map([['job','x']]);
+  const nodes=new Map(),requests=[],statuses=[],refreshed=[],storage=new Map([['job','x']]),failures=[];
   const node=id=>{if(!nodes.has(id))nodes.set(id,{id,hidden:id==='cwChoice'||id==='cwGeneratedVersions',dataset:{},children:[],textContent:'',
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},addEventListener(name,fn){this['on'+name]=fn;}});return nodes.get(id);};
   const context=vm.createContext({
-    $:node,pendingJob:JOB,pollTimer:null,state:{head:'R2',revision_id:'R2'},
+    $:node,pendingJob:JOB,pollTimer:null,state:{head:'R2',revision_id:'R2'},progressState:null,
+    // QA 2026-11-30: a failure is also kept on the page as a card (renderLastFailure).
+    renderLastFailure:info=>failures.push(info),
     stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},safeError(e){statuses.push(['error',e.message]);},
     jobKey:()=>'job',localStorage:{removeItem:key=>storage.delete(key),setItem:(key,value)=>storage.set(key,value)},
     status:(text,error)=>statuses.push([error?'error':'info',text]),
@@ -36,7 +38,7 @@ function setup({versions=[]}={}){
       throw new Error('unexpected '+body.action);},
   });
   vm.runInContext(handlerSource,context);
-  return {context,node,requests,statuses,refreshed,storage};
+  return {context,node,requests,statuses,refreshed,storage,failures};
 }
 const plain=value=>JSON.parse(JSON.stringify(value));  // objects from the vm realm
 const rawCode=/[A-Z][A-Z0-9]*_[A-Z0-9_]+/;
@@ -95,7 +97,9 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   await t.context.handleJob({id:JOB,state:'FAILED',error_code:'PLAN_LAYOUT_INCOMPLETE',error_message:'لم يكتمل توزيع الغرف.',can_resume:true,choice:null});
   assert.equal(t.node('cwChoice').hidden,true,'ordinary failures keep their existing handling');
   assert.equal(t.node('cwResumeJob').hidden,false);
-  console.log('PASS: ordinary failed jobs are unchanged');
+  assert.equal(t.failures.length,1,'the failure is also kept on the page as a card');
+  assert.deepEqual([t.failures[0].kind,t.failures[0].error_message,t.failures[0].can_resume],['generate','لم يكتمل توزيع الغرف.',true]);
+  console.log('PASS: ordinary failed jobs are unchanged, and the failure stays on the page as a card');
 }
 {
   // Audit M2: after a failed job the owner had to find «إنهاء المتابعة…» before

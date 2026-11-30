@@ -20,6 +20,7 @@ from typing import Any, Callable
 
 from acs_plan_review import MAX_REVISIONS, PlanError
 from acs_plan_store import (
+    MAX_STORE_BYTES,
     approval_document,
     revision_document,
     _validate_approval_shape,
@@ -28,7 +29,9 @@ from acs_plan_store import (
 from acs_plan_store_port import SNAPSHOT_SCHEMA
 
 SCHEMA = "acs.plan-store/1.0"
-_MAX_RESPONSE_BYTES = 3_000_000
+# One revision row (its document, at most MAX_STORE_BYTES, with its approval) is
+# the largest answer the workspace reads; history pages carry metadata only.
+_MAX_RESPONSE_BYTES = MAX_STORE_BYTES + 1_000_000
 
 RUNNING_JOB_INDEX = "acs_workspace_jobs_one_running"
 _ERROR_MAP = {
@@ -148,6 +151,10 @@ class SupabasePlanStore:
             raise PlanError("STORE_UNAVAILABLE", "Supabase response exceeded the bounded store contract")
         if status in (401, 403):
             raise PlanError("PROJECT_ACCESS_DENIED", "Authenticated actor lacks project access")
+        if status == 413:
+            # A body the gateway will not take: retrying it never succeeds, so it
+            # is not the transient STORE_UNAVAILABLE.
+            raise PlanError("STORE_INPUT_LIMIT", "Supabase refused the payload as too large")
         if status < 200 or status >= 300:
             marker = None
             try:
