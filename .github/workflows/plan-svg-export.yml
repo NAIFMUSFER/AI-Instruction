@@ -10,6 +10,7 @@ on:
       - 'acs_plan_projection.py'
       - 'acs_plan_drafting.py'
       - 'acs_drafting_standards.py'
+      - 'acs_site_features.py'
       - 'tests/remediation/test_plan_drafting.py'
       - 'acs_geometry_contract.py'
       - 'acs_stairs.py'

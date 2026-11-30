@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as THREE from 'three';
-import {frameBounds,detailGroupKey,floorFinishUVs,embeddedGLB,labelLevel,declutterLabels} from '../../public/app/ui/approved-viewer.mjs';
+import {frameBounds,detailGroupKey,floorFinishUVs,embeddedGLB,labelLevel,declutterLabels,siteFeatureTitle} from '../../public/app/ui/approved-viewer.mjs';
 let checks=0;
 for(const [label,min,max] of [
  ['villa',[0,-.1,0],[10,7.4,9]],['warehouse',[0,-.1,0],[20,6,16]],['rack',[2,0,2],[18,4.4,3.2]],
@@ -167,5 +167,16 @@ for(const [floor,view,expected]of [['2','aerial',true],['2','cutaway',true],['al
  const placement=viewerSource.slice(viewerSource.indexOf('  function placeLabels(){'),viewerSource.indexOf('  const controls=new OrbitControls'));
  assert.match(placement,/labelLevel\(floor,currentPreset,storeys,clipPlane\.constant\)/);assert.match(placement,/declutterLabels\(candidates\)/);
  assert.doesNotMatch(placement,/currentPreset!=='exterior'/);checks++;
+}
+// Site features (compiler extras acs_site_feature): a tapped pool or lawn reads as
+// the owner named it, else by its kind; the pool basin never lowers the ground.
+{
+ assert.equal(siteFeatureTitle({kind:'green',name:' الحديقة الخلفية '}),'الحديقة الخلفية');checks++;
+ assert.equal(siteFeatureTitle({kind:'pool',name:''}),'مسبح');checks++;
+ assert.equal(siteFeatureTitle({kind:'paving'}),'أرضية مرصوفة');checks++;
+ for(const odd of [{kind:'constructor'},{kind:'__proto__'},null,{name:7}])assert.equal(siteFeatureTitle(odd),'الموقع');checks++;
+ assert.match(viewerSource,/if\(!object\.userData\.acsSiteFeature\)grounded\.union\(box\)/);
+ assert.match(viewerSource,/ground\.position\.set\(center\.x,\(grounded\.isEmpty\(\)\?bounds:grounded\)\.min\.y-\.035,center\.z\)/);
+ assert.match(viewerSource,/kind==='SITE'&&!mesh\.userData\.acsSiteFeature\)siteTop=/);checks++;
 }
 console.log(`APPROVED VIEWER FRAMING: ${checks} passed; aspect fit, useful scale, immutable bounds and derived assembly isolation.`);

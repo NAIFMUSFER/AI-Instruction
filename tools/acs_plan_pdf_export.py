@@ -151,7 +151,7 @@ class _PdfSheet:
         return "%s %s" % (_num(pt[0] * MM), _num((self.h - pt[1]) * MM))
 
     def stroke_style(self, layer: str, weight: float | None = None) -> None:
-        spec = self.std.LAYERS[layer]
+        spec = self.std.layer_spec(layer)
         dash = self.std.LINETYPE_MM[spec["lt"]]
         state = (spec["svg"], weight or spec["lw"], dash)
         if state == self.stroke_state:
@@ -291,6 +291,16 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
     x0, y0 = to_paper((0.0, 0.0))
     x1, y1 = to_paper((width, depth))
     pdf.poly("C-PROP", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], False)
+    # The site outside the building, under everything else (ground floor only).
+    for op in ops["site"]:
+        if op["op"] == "fill":
+            pdf.fill_loops(pdf.std.layer_spec(op["layer"])["fill"], [[to_paper(pt) for pt in loop] for loop in op["loops"]])
+        elif op["op"] == "loops":
+            for loop in op["loops"]:
+                pts = [to_paper(pt) for pt in loop]
+                pdf.lines(op["layer"], list(zip(pts, pts[1:] + pts[:1])))
+        elif op["op"] == "line":
+            pdf.lines(op["layer"], [(to_paper(op["a"]), to_paper(op["b"]))])
     pdf.lines("A-AREA-BNDY", [(to_paper(op["a"]), to_paper(op["b"])) for op in ops["areas"]])
     for op in ops["fills"]:
         pdf.fill_loops(pdf.std.LAYERS[op["layer"]]["svg"], [[to_paper(pt) for pt in loop] for loop in op["loops"]])
@@ -325,6 +335,8 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
     for room in ops["rooms"]:
         for op in room["texts"]:
             _draw_text(pdf, op, to_paper(op["at"]))
+    for op in ops["site_texts"]:
+        _draw_text(pdf, op, to_paper(op["at"]))
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=model, page_number=page_number, page_count=total_pages,
                             title_en=title_en, revision_id=revision_id, model_hash=model_hash,
                             provenance_hash=provenance_hash, schedule=True)

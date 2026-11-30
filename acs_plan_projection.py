@@ -309,12 +309,14 @@ def _svg_text(parent, op, place):
     ET.SubElement(parent, 'text', attrs).text = _text(op['text'])
 
 
-def _svg_style() -> str:
+def _svg_style(site: bool = False) -> str:
+    """Layer styles; the site layers only when the sheet draws the site (else the same bytes)."""
     import acs_drafting_standards as STD
     rules = ['text{font-family:%s;fill:#111;stroke:none}' % SVG_FONT,
              '.halo{paint-order:stroke;stroke:#fff;stroke-width:0.6px;stroke-linejoin:round}',
              '.sheet{fill:#fff;stroke:none}', '.room-hit{fill:#fff;fill-opacity:0;stroke:none}']
-    for name, spec in STD.LAYERS.items():
+    layers = dict(STD.LAYERS, **STD.SITE_LAYERS) if site else STD.LAYERS
+    for name, spec in layers.items():
         css = 'fill:none;stroke:%s;stroke-width:%s;stroke-linecap:round;stroke-linejoin:round' % (spec['svg'], spec['lw'])
         dash = STD.LINETYPE_MM[spec['lt']]
         if dash:
@@ -322,6 +324,8 @@ def _svg_style() -> str:
         rules.append('.%s{%s}' % (name, css))
     rules.append('.A-WALL-PATT{fill:%s;stroke:none}' % STD.LAYERS['A-WALL-PATT']['svg'])
     rules.append('.A-ANNO-TTLB.frame{stroke-width:0.7}')
+    if site:
+        rules += ['.%s.site-area{fill:%s}' % (name, spec['fill']) for name, spec in STD.SITE_LAYERS.items() if 'fill' in spec]
     return '\n'.join(rules)
 
 
@@ -341,9 +345,11 @@ def render_svg(revision: Revision, level_index: int) -> dict:
         'Concept floor plan at 1:%d on %s (1 SVG unit = 1 mm on paper). Walls at the canonical thickness, '
         'doors, windows, stairs, dimension chains in metres and room areas in m2 are drawn from the '
         'canonical model; door swing side and hinge side are drafting defaults. Not construction documents. '
-        'Structural grid, columns and MEP are not drawn.' % (sheet['scale'], sheet['paper']))
+        'Structural grid, columns and MEP are not drawn.' % (sheet['scale'], sheet['paper'])
+        + (' The site outside the building (pools, gardens, decks, paving and gates) is drawn from the '
+           'canonical site.' if draft.get('site') else ''))
     ET.SubElement(root, 'metadata').text = json.dumps({k2: v for k2, v in p.items() if k2 != 'primitives'}, ensure_ascii=False)
-    ET.SubElement(root, 'style').text = _svg_style()
+    ET.SubElement(root, 'style').text = _svg_style(site=bool(draft.get('site')))
     ET.SubElement(root, 'rect', {'class': 'sheet', 'x': '0', 'y': '0', 'width': _mm(pw), 'height': _mm(ph)})
     place_model = paper.to_paper
 
@@ -355,6 +361,21 @@ def render_svg(revision: Revision, level_index: int) -> dict:
                                  'width': _mm(p['site']['w'] * k), 'height': _mm(p['site']['d'] * k)})
     ops = D.plan_ops(draft, paper)
     pen = _SvgPen(root, place_model)
+    if ops['site']:
+        # The site outside the building, under everything else: one toned, outlined
+        # area per pool, garden, deck or path, and gate markers on the plot line.
+        site_group = ET.SubElement(root, 'g', {'class': 'site', 'data-acs-site': 'ground-floor'})
+        gate_pen = _SvgPen(site_group, place_model)
+        for op in ops['site']:
+            if op['op'] == 'fill':
+                g = ET.SubElement(site_group, 'g', {'data-site-feature': op['site_kind'], 'data-site-id': op['site_id']})
+                ET.SubElement(g, 'title').text = _text(op['site_name'] or D.SITE_WORDS[op['site_kind']])
+                path = ''.join('M' + 'L'.join('%s %s' % tuple(_mm(v) for v in place_model(pt)) for pt in loop) + 'Z'
+                               for loop in op['loops'])
+                ET.SubElement(g, 'path', {'class': op['layer'] + ' site-area', 'd': path, 'fill-rule': 'evenodd'})
+            elif op['op'] == 'line':
+                gate_pen.line(op['layer'], op['a'], op['b'])
+        gate_pen.flush()
     for op in ops['areas']:
         pen.line(op['layer'], op['a'], op['b'])
     pen.flush()
@@ -379,7 +400,7 @@ def render_svg(revision: Revision, level_index: int) -> dict:
                 dim_texts.append(part)
     pen.flush()
     _svg_shapes(root, ops['symbols'], place_model, k)
-    for op in dim_texts + ops['texts']:
+    for op in dim_texts + ops['texts'] + ops['site_texts']:
         _svg_text(root, op, place_model)
     for op in ops['rooms']:
         x, z, w, d = op['rect']
@@ -422,7 +443,7 @@ def to_svg(revision: Revision, level_index: int) -> str:
     return render_svg(revision, level_index)['svg_text']
 
 
-def _dxf_setup(doc, sheet):
+def _dxf_setup(doc, sheet, site=False):
     import acs_drafting_standards as STD
     scale = sheet['scale']
     factor = scale / 1000.0
@@ -431,7 +452,7 @@ def _dxf_setup(doc, sheet):
             elements = [(v if i % 2 == 0 else -v) * factor for i, v in enumerate(pattern)]
             doc.linetypes.add(name, [sum(abs(v) for v in elements)] + elements,
                               description='ACS %s at 1:%d' % (name.lower(), scale))
-    for name, spec in STD.LAYERS.items():
+    for name, spec in (dict(STD.LAYERS, **STD.SITE_LAYERS) if site else STD.LAYERS).items():
         layer = doc.layers.add(name, color=spec['aci'], linetype=spec['lt'] if spec['lt'] != 'CONTINUOUS' else 'Continuous',
                                lineweight=int(round(spec['lw'] * 100)))
         layer.description = spec['desc']
@@ -516,7 +537,7 @@ def to_dxf(revision: Revision, level_index: int) -> dict:
     D, sheet, paper, draft, title_en, page = _drafting(revision, level_index, p)
     scale = sheet['scale']
     doc = ezdxf.new('R2010', units=6)
-    _dxf_setup(doc, sheet)
+    _dxf_setup(doc, sheet, site=bool(draft.get('site')))
     doc.appids.new('ACS_PLAN')
     space = doc.modelspace()
 
@@ -536,11 +557,13 @@ def to_dxf(revision: Revision, level_index: int) -> dict:
     for a, b in zip(corners, corners[1:] + corners[:1]):
         space.add_line(model_to_cad(a), model_to_cad(b), dxfattribs={'layer': 'C-PROP'})
     ops = D.plan_ops(draft, paper)
+    # The site outside the building (A-SITE-* layers): solid tone, outline, gate markers.
+    _dxf_entities(space, ops['site'], model_to_cad, scale)
     for phase in ('areas', 'fills', 'lines'):
         _dxf_entities(space, ops[phase], model_to_cad, scale)
     for op in ops['symbols']:
         _dxf_entities(space, [op], model_to_cad, scale)
-    _dxf_entities(space, ops['texts'], model_to_cad, scale)
+    _dxf_entities(space, ops['texts'] + ops['site_texts'], model_to_cad, scale)
     for op in ops['rooms']:
         _dxf_entities(space, op['texts'], model_to_cad, scale)
     for op in ops['dims']:
