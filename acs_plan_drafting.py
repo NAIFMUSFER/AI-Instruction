@@ -28,7 +28,7 @@ import math
 import acs_drafting_standards as STD
 import acs_site_features as SITE
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
-                                   OPEN_AIR_WORDS, open_air, parapet_spans, wall_edges)
+                                   OPEN_AIR_WORDS, open_air, parapet_spans, plan_north_deg, wall_edges)
 from acs_plan_review import PlanError
 
 SCHEMA = "acs.plan-drafting/1.0"
@@ -1597,16 +1597,33 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
     return ops
 
 
-def _north_arrow(cx: float, cy: float) -> list:
+def _north_arrow(cx: float, cy: float, deg: float = 0) -> list:
+    """The north arrow at (cx, cy), turned ``deg`` clockwise from the top of the
+    sheet (the owner's plan north, geometry_contract.plan_north_deg)."""
     r = 6.0
+    turn = math.radians(deg or 0)
+    c, s = math.cos(turn), math.sin(turn)
+
+    def at(dx, dy):
+        # Clockwise on paper (y down): up (0, -1) turned 90 degrees is right (1, 0).
+        return [round(cx + dx * c - dy * s, 6) + 0.0, round(cy + dx * s + dy * c, 6) + 0.0]
+    tip, left, right, notch = at(0, -r - 1.5), at(-3.2, 4.0), at(3.2, 4.0), at(0, 1.8)
+    if deg:
+        # The letter sits beyond the tip, upright, its centre where the original's is.
+        mid = at(0, -r - 4.75)
+        label = [mid[0], round(mid[1] + 1.75, 6) + 0.0]
+    else:
+        label = [cx, cy - r - 3.0]
     return [
         {"op": "circle", "layer": "A-ANNO-SYMB", "c": [cx, cy], "r": r, "fill": False, "space": "paper"},
-        {"op": "poly", "layer": "A-ANNO-SYMB", "fill": True, "space": "paper",
-         "pts": [[cx, cy - r - 1.5], [cx - 3.2, cy + 4.0], [cx, cy + 1.8]]},
-        {"op": "poly", "layer": "A-ANNO-SYMB", "fill": False, "space": "paper",
-         "pts": [[cx, cy - r - 1.5], [cx + 3.2, cy + 4.0], [cx, cy + 1.8]]},
-        _text("A-ANNO-SYMB", "N", (cx, cy - r - 3.0), 3.5, space="paper"),
+        {"op": "poly", "layer": "A-ANNO-SYMB", "fill": True, "space": "paper", "pts": [tip, left, notch]},
+        {"op": "poly", "layer": "A-ANNO-SYMB", "fill": False, "space": "paper", "pts": [tip, right, notch]},
+        _text("A-ANNO-SYMB", "N", tuple(label), 3.5, space="paper"),
     ]
+
+
+PLAN_NORTH_NOTE_AR = "السهم: شمال المخطط كما رسمه المالك، لا شمال جغرافي مُثبت"
+PLAN_NORTH_NOTE_EN = "Arrow: plan north as drawn by the owner; true north not established"
 
 
 def _scale_bar(x: float, y: float, scale: int) -> list:
@@ -1682,11 +1699,23 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         rule()
     section_top = y
     row("اللوحة", T["note"])
-    ops += _north_arrow(lx + 9.0, section_top + 13.0)  # plan north is up (canonical -Z)
+    # Canonical north is -Z, the top of the sheet. A plan read from the owner's
+    # drawing points the arrow where he said north is on it: that is plan north
+    # as drawn, said beside it; true north is never claimed without a reference.
+    north_deg = plan_north_deg(model)
+    arrow = _north_arrow(lx + 9.0, section_top + 13.0, north_deg or 0)
+    ops += arrow
     beside_arrow = rx - lx - 20.0  # keep the drawing title clear of the north arrow
     row(title_ar, T["title"], room=beside_arrow)
     row(title_en, T["dimension"], room=beside_arrow)
     row("A-%d · %d / %d" % (100 + page_number, page_number, page_count), T["dimension"], room=beside_arrow)
+    if north_deg is not None:
+        lowest = max([op["at"][1] for op in arrow if op["op"] == "text"]
+                     + [p[1] for op in arrow if op["op"] == "poly" for p in op["pts"]]
+                     + [op["c"][1] + op["r"] for op in arrow if op["op"] == "circle"])
+        y = max(y, lowest + 0.5)
+        row(PLAN_NORTH_NOTE_AR, T["note"])
+        row(PLAN_NORTH_NOTE_EN, T["note"])
     rule()
     row("المقياس %s على ورق %s" % (scale_text, sheet["paper"]), T["subtitle"])
     row("Scale %s at %s · 1 unit = 1 m" % (scale_text, sheet["paper"]), T["note"])

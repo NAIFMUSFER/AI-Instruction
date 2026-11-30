@@ -481,6 +481,31 @@ class Http(unittest.IsolatedAsyncioTestCase):
         [building] = self.admitted
         self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["rejected"])
 
+    async def test_a_run_the_grader_ended_out_of_iterations_is_saved_as_unconfirmed(self):
+        # Review 2026-11-30 (#10): «max_iterations_reached» is the grader giving up on
+        # the last iteration, not its confirmation. The design is kept, and says so in
+        # its assumptions, the job's review and the notices above its files.
+        await self.design()
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.finish(sid, result="max_iterations_reached")
+        status, body = await self.poll()
+        self.assertEqual((body["job"]["state"], body["job"]["revision_id"]), ("SUCCEEDED", "plan_designed"))
+        [building] = self.admitted
+        self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["max_iterations"])
+        self.assertEqual(self.table.rows[JOB]["checkpoint"]["review"]["unconfirmed"], "max_iterations")
+        self.assertEqual(body["job"]["notices"][0], DW.UNCONFIRMED["max_iterations"])
+        self.assertIn("المقيّم المستقل", DW.UNCONFIRMED["max_iterations"])
+        # A satisfied grader still says nothing of the kind.
+        self.table.rows.clear()
+        H.ACTIVE_PROJECTS.clear()
+        self.admitted.clear()
+        await self.design()
+        self.api.finish(self.table.rows[JOB]["checkpoint"]["session_id"], result="satisfied")
+        status, body = await self.poll()
+        [building] = self.admitted
+        self.assertNotIn(DW.UNCONFIRMED["max_iterations"], building["meta"].get("assumptions") or [])
+        self.assertIsNone(self.table.rows[JOB]["checkpoint"]["review"]["unconfirmed"])
+
     async def test_a_run_stopped_at_its_budget_keeps_the_design_it_wrote(self):
         # Live 2026-11-28: the owner's warehouse ran 44 minutes, reached its USD 10
         # budget while the grader reviewed it, and the job was failed with nothing saved.

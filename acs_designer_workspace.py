@@ -247,7 +247,7 @@ def _ended_unconfirmed(session):
     if session.get("status") not in ("idle", "terminated"):
         return False
     results = [o.get("result") for o in session.get("outcome_evaluations") or [] if isinstance(o, dict)]
-    return not results or results[-1] not in ("satisfied", "max_iterations_reached")
+    return not results or results[-1] not in (CONFIRMED, OUT_OF_ITERATIONS)
 
 
 def sessions_today(client, actor_id, since):
@@ -327,7 +327,16 @@ UNCONFIRMED = {
     # provider's account); never the owner's brief. The team is alerted.
     "provider": "توقفت جلسة المصمم لسبب تشغيلي من جهتنا قبل أن يكمل المقيّم المستقل مراجعته، وقد أُبلغ فريق ACS. "
                 "التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
+    # Review 2026-11-30 (#10): the grader's own "max_iterations_reached" ends a run
+    # whose last iteration it did not accept; the design is saved, never as confirmed.
+    "max_iterations": "استنفد المصمم جولات المراجعة المسموحة قبل أن يعتمد المقيّم المستقل التصميم كاملًا. "
+                      "التصميم محفوظ كما كتبه في آخر جولة؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
 }
+
+# The grader's results that end a run with a design to import: "satisfied" is the
+# grader's confirmation; "max_iterations_reached" is not (UNCONFIRMED["max_iterations"]).
+CONFIRMED = "satisfied"
+OUT_OF_ITERATIONS = "max_iterations_reached"
 
 
 def _unconfirmed(status):
@@ -360,7 +369,13 @@ def _finished(status):
         return None
     results = [o.get("result") for o in status.get("outcomes") or []]
     last = results[-1] if results else None
-    return "import" if last in ("satisfied", "max_iterations_reached") else "fail"
+    return "import" if last in (CONFIRMED, OUT_OF_ITERATIONS) else "fail"
+
+
+def _out_of_iterations(status):
+    """True when the grader ended the run out of iterations, not satisfied."""
+    results = [o.get("result") for o in status.get("outcomes") or []]
+    return bool(results) and results[-1] == OUT_OF_ITERATIONS
 
 
 def _patch(store, project_id, job_id, payload):
@@ -668,7 +683,8 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         # The owner paid for the run: whenever it ended, a design the agent wrote is
         # saved for the owner's review, which ACS checks like any other version. Only
         # the grader's confirmation is missing, and the design itself says so.
-        why = ("provider" if provider else _unconfirmed(status)) if verdict == "fail" else None
+        why = ("provider" if provider else _unconfirmed(status)) if verdict == "fail" else \
+            ("max_iterations" if _out_of_iterations(status) else None)
         try:
             building = _building(session_id, project_id, client)
         except PlanError as exc:
