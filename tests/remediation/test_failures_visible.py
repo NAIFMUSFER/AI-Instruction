@@ -128,8 +128,12 @@ class LastFailedJob(unittest.IsolatedAsyncioTestCase):
                          {"id": JOB, "kind": "design", "error_code": "INPUT_LIMIT",
                           "finished_at": self.table.rows[JOB]["finished_at"]})
         self.assertEqual(failed["error_message"], DW.message(DW.TOO_LARGE), "never null: the plain reason")
-        for words in ("المبنى أكبر من حد الحفظ", "قسّمه إلى مراحل", "تبقى محفوظة ومتاحة للتنزيل"):
+        for words in ("المبنى أكبر من حد الحفظ", "قسّمه إلى مراحل"):
             self.assertIn(words, failed["error_message"])
+        # Live QA 2026-11-30: it promised «والتقرير» to a session that wrote no report.
+        # The page says which files are kept from the files listed (test_failure_card.mjs).
+        for promise in ("التقرير", "AutoCAD", "المجسم"):
+            self.assertNotIn(promise, failed["error_message"])
         self.assertEqual(failed["brief"], HOSPITAL_BRIEF, "the brief the owner typed comes back")
         self.assertIs(failed["files"], True, "its session wrote files")
         self.assertIsNone(failed["reference_revision_id"])
@@ -403,7 +407,7 @@ class LargeDesign(unittest.TestCase):
         self.assertEqual(self.store.patches[-1]["error_code"], DW.TOO_LARGE)
         self.assertEqual(self.kept, [failed], "the paid files are copied to our storage")
         message = H._job_view(failed)["job"]["error_message"]
-        for words in ("المبنى أكبر من حد الحفظ", "قسّمه إلى مراحل", "تبقى محفوظة ومتاحة للتنزيل"):
+        for words in ("المبنى أكبر من حد الحفظ", "قسّمه إلى مراحل"):
             self.assertIn(words, message)
         self.assertIs(H._job_view(failed)["job"]["files"], True)
         listed = DW.files(PROJECT, failed, self.api.client())
@@ -470,6 +474,16 @@ class StoreLimits(unittest.TestCase):
         self.assertEqual(DW.failure_message("SOMETHING_NEW"), DW.message("DESIGNER_FAILED"))
         self.assertEqual(DW.failure_message("PLAN_GEOMETRY_ROOM_OVERLAP"),
                          S.geometry_failure_message("PLAN_GEOMETRY_ROOM_OVERLAP"))
+
+    def test_the_page_offers_a_first_phase_for_every_code_a_design_too_large_fails_with(self):
+        """Live QA 2026-11-30: the hospital's INPUT_LIMIT (saved before the code was
+        DESIGNER_BUILDING_TOO_LARGE) offered «صمّم مرة أخرى», the same paid run.
+        The page's set is the server's (its behaviour: test_failure_card.mjs)."""
+        import re
+        page = (HERE.parents[1] / "public" / "app" / "ui" / "connected-workspace.mjs").read_text(encoding="utf-8")
+        listed = re.search(r"const SIZE_REFUSALS=new Set\(\[(.*?)\]\);", page).group(1)
+        codes = {c.strip().strip("'") for c in listed.split(",")}
+        self.assertEqual({DW.TOO_LARGE if c == "TOO_LARGE" else c for c in codes}, set(DW.SIZE_REFUSALS))
 
 
 if __name__ == "__main__":
