@@ -60,7 +60,11 @@ for(const fmt of ['svg','dxf']){
  await work;assert.equal(run.downloads.length,1,'one file per tap for the owner');assert.match(run.downloads[0][1],new RegExp('^مخطط'+(fmt==='dxf'?'-CAD':'')+'(?:-|\\.)'));
  const engineer=setup();engineer.context.$('cwEngineerIds').checked=true;const both=engineer.context.invoke(fmt,false);
  engineer.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:0}});await both;
- assert.equal(engineer.downloads.length,2,'the engineer view also downloads the receipt manifest');assert.match(engineer.downloads[1][1],/-manifest\.json$/);
+ // Owner 2026-11-29: a second download right after the file made a phone show this
+ // JSON instead of the file. The receipt waits behind its own button, in UTF-8.
+ assert.equal(engineer.downloads.length,1,'one file per tap, in the engineer view too');
+ const button=engineer.context.$('cwReceiptDownload');assert.equal(button.hidden,false,'the receipt is offered');button.onclick();
+ assert.equal(engineer.downloads.length,2);assert.match(engineer.downloads[1][1],/-manifest\.json$/);assert.equal(engineer.downloads[1][2],'application/json;charset=utf-8');
  const wrong=setup(),pending=wrong.context.invoke(fmt,false);
  wrong.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:1}});
  await assert.rejects(pending);assert.equal(wrong.downloads.length,0);

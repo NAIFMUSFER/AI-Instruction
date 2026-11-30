@@ -803,6 +803,7 @@ jobs:
             tests/remediation/test_delivery_arabic_pdf.py \
             tests/remediation/test_audit_*.py \
             tests/remediation/test_connected_workspace.py \
+            tests/remediation/test_site_features_chat.py \
             tests/remediation/test_workspace_recovery.py \
             tests/remediation/test_auth_gateway.py \
             tests/remediation/test_project_delete_gateway.py \
