@@ -222,6 +222,11 @@ class Normalise(unittest.TestCase):
                                      {"name": "قطعة أثاث", "mat": "furn", "w": 1.6, "d": 0.6, "h": 1.1}, "its size is kept")
 
     def test_every_value_the_approved_3d_needs_is_completed_or_the_element_removed(self):
+        """GM 2026-11-30: an element is removed (and said) only without its position
+        or its footprint, or with a value the 3D cannot draw as stated; a word the
+        3D does not know is never a reason (a "machine" with its footprint is a
+        neutral block, a "walkway" a pedestrian lane, a "pack" station without its
+        height takes the 3D's)."""
         objects = [
             {"kind": "steps", "name": "درج"},                                             # no position or size
             {"kind": "tv", "x": 1, "z": 1, "w": 1.3, "d": 0.08, "h": 0.75},               # a wall panel
@@ -235,16 +240,18 @@ class Normalise(unittest.TestCase):
                               {"x": 1, "z": 1, "w": 1, "d": 1, "h": 1, "name": "كرسي", "mat": "steel"},
                               {"name": "خزانة", "x": 1, "z": 1},                          # library size
                               {"kind": "hospital_bed", "x": 1, "z": 1, "w": 1, "d": 2.1},  # height from the library's bed
-                              {"kind": "machine", "x": 1, "z": 1, "w": 1, "d": 1}],      # unknown kind, no height
+                              {"kind": "machine", "x": 1, "z": 1, "w": 1, "d": 1}],      # unknown kind: a neutral block
                 "points": [{"type": "outlet", "x": 1, "z": 1}, {"type": "switch", "x": 1, "z": 1, "height": 1.0},
                            {"type": "light", "x": 1, "z": 1}, {"type": "column", "x": 2, "z": 2}, {"type": "exit", "x": 3}],
                 "racks": [{"x": 1, "z": 1, "w": 30, "d": 10, "h": 8},
                           {"x": 1, "z": 1, "w": 9, "d": 7.6, "h": 8.5, "dir": "z", "rows": 6, "aisle": 3.4},
                           {"x": 1, "z": 1, "w": 50, "d": 10, "h": 8}],
                 "lanes": [{"kind": "conveyor", "x": 0, "z": 12, "w": 1, "d": 20},
-                          {"kind": "forklift", "x": 0, "z": 14, "w": 30, "d": 3}, {"kind": "walkway", "x": 0, "z": 0, "w": 2, "d": 2}],
+                          {"kind": "forklift", "x": 0, "z": 14, "w": 30, "d": 3}, {"kind": "walkway", "x": 0, "z": 0, "w": 2, "d": 2},
+                          {"kind": "forklift", "x": 0, "z": 14, "w": 30}],                   # no footprint
                 "stations": [{"kind": "pack", "x": 1, "z": 20, "w": 1.8, "d": 0.9, "h": 0.9},
-                             {"kind": "pack", "x": 1, "z": 20, "w": 1.8, "d": 0.9}],
+                             {"kind": "pack", "x": 1, "z": 20, "w": 1.8, "d": 0.9},
+                             {"kind": "pack", "x": 1, "z": 20}],                                   # no footprint
                 "docks": [{"edge": "N", "offset": 3}, {"edge": "N", "offset": 3, "count": 3, "width": 4.5}, {"offset": 3}],
                 "doors": [], "windows": []}
         building = {"meta": {"type": "warehouse"}, "floors": {"level_0": {"rooms": [hall]}}}
@@ -254,9 +261,9 @@ class Normalise(unittest.TestCase):
         D.normalise_building(building)                  # ids, as at import; nothing more to complete
         admitted_by_the_handoff(building)
         self.assertEqual({k: v for k, v in counts["filled"].items() if v},
-                         {"objects": 3, "furniture": 3, "points": 1, "racks": 1, "lanes": 2, "stations": 1, "docks": 2})
+                         {"objects": 3, "furniture": 4, "points": 1, "racks": 1, "lanes": 3, "stations": 2, "docks": 2})
         self.assertEqual({k: v for k, v in counts["removed"].items() if v},
-                         {"objects": 3, "furniture": 1, "points": 2, "racks": 2, "lanes": 1, "stations": 1, "docks": 1})
+                         {"objects": 3, "points": 2, "racks": 2, "lanes": 1, "stations": 1, "docks": 1})
         tv, rug, sofa = hall["objects"]
         self.assertEqual({k: tv[k] for k in ("y", "count", "dir", "pitch", "height")},
                          {"y": 0, "count": 1, "dir": "x", "pitch": 1.3, "height": 1.35})
@@ -265,8 +272,11 @@ class Normalise(unittest.TestCase):
         self.assertEqual({k: sofa[k] for k in ("w", "d", "h", "dir", "pitch")},
                          {"w": 2.2, "d": 0.9, "h": 0.8, "dir": "z", "pitch": 0.9}, "the 3D library's sofa")
         self.assertEqual([(f["name"], f["mat"]) for f in hall["furniture"]],
-                         [("desk", "furn"), ("كرسي", "steel"), ("خزانة", "furn"), ("hospital_bed", "furn")])
-        wardrobe, bed = hall["furniture"][2:]
+                         [("desk", "furn"), ("كرسي", "steel"), ("خزانة", "furn"), ("hospital_bed", "furn"),
+                          ("machine", "furn")])
+        self.assertEqual((hall["furniture"][4]["w"], hall["furniture"][4]["h"]), (1, 1.2),
+                         "its footprint as drawn, the equipment height")
+        wardrobe, bed = hall["furniture"][2:4]
         self.assertEqual([(f["w"], f["d"], f["h"]) for f in (wardrobe, bed)], [(2.0, 0.6, 2.3), (1, 2.1, 0.55)],
                          "a known kind takes the 3D library's size for what is missing; a stated size is kept")
         self.assertEqual([(p["type"], p.get("height")) for p in hall["points"]],
@@ -274,15 +284,19 @@ class Normalise(unittest.TestCase):
         [rack] = hall["racks"]
         self.assertEqual({k: rack[k] for k in ("dir", "depth", "bay", "aisle", "levels", "rows")},
                          {"dir": "x", "depth": 1.1, "bay": 2.7, "aisle": 3.4, "levels": 4, "rows": 2})
-        conveyor, forklift = hall["lanes"]
+        conveyor, forklift, walkway = hall["lanes"]
         self.assertEqual((conveyor["dir"], conveyor["h"], forklift["dir"]), ("z", 0.85, "x"), "a lane runs along its length")
+        self.assertEqual((walkway["kind"], walkway["name"]), ("pedestrian", "walkway"), "its kind from its word")
         self.assertEqual({k: hall["stations"][0][k] for k in ("count", "dir", "pitch")}, {"count": 1, "dir": "x", "pitch": 2.6})
+        self.assertEqual(hall["stations"][1]["h"], 0.9, "the 3D's own height for a pack station")
         self.assertEqual([(d["width"], d["height"], d["count"], d["pitch"]) for d in hall["docks"]],
                          [(3.0, 3.0, 1, 4.0), (4.5, 3.0, 3, 4.5)])
         notes = building["meta"]["assumptions"]
-        self.assertEqual(len(notes), 8, notes)
+        self.assertEqual(len(notes), 9, notes)
+        self.assertIn("لم يحدّد المصمم ارتفاع 1 عنصرًا لا يعرف المجسّم نوعه، فرُسمت كتلًا محايدة بمساحتها المرسومة "
+                      "وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (1).", notes)
         self.assertEqual(notes[-1], "لم يحدّد المصمم موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، "
-                                    "فأُزيلت من هذه النسخة: عناصر الفراغات 3، قطع الأثاث 1، نقاط الكهرباء والإنارة 2، "
+                                    "فأُزيلت من هذه النسخة: عناصر الفراغات 3، نقاط الكهرباء والإنارة 2، "
                                     "الرفوف 2، الممرات 1، محطات العمل 1، أبواب التحميل 1.")
         self.assertEqual(D.fill_3d_defaults(copy.deepcopy(building))["removed"], dict.fromkeys(D.COMPLETED_COLLECTIONS, 0))
         # Outside a warehouse the handoff does not check racks, lanes, stations or docks: they are left as drawn.
@@ -297,6 +311,11 @@ class Normalise(unittest.TestCase):
         self.assertEqual(D.RACK_STANDARD, C.RACK_DEF)
         self.assertEqual(D.STATION_PITCH, {kind: values[3] for kind, values in C.STA_DEF.items()})
         self.assertEqual(set(D.STATION_PITCH), set(HANDOFF.STATION_KINDS))
+        self.assertEqual(D.STATION_HEIGHT, {kind: values[2] for kind, values in C.STA_DEF.items()})
+        import acs_object_library as LIB
+        self.assertLessEqual(set(D.LIBRARY_WORDS.values()), set(LIB.OBJ_LIB), "only the library's own kinds")
+        self.assertLessEqual(set(D.STATION_WORDS.values()), set(HANDOFF.STATION_KINDS))
+        self.assertLessEqual(set(D.LANE_WORDS.values()) | {D.LANE_OTHER}, set(HANDOFF.LANE_KINDS))
         self.assertEqual(D.POINT_HEIGHTS, {kind: values[2] for kind, values in C.POINT_KINDS.items() if values[2] is not None})
         self.assertEqual(set(D.POINT_HEIGHTS), set(HANDOFF.POINT_HEIGHT_KINDS))
         self.assertIn(D.FURNITURE_MAT, C.MAT)

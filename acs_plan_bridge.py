@@ -6,6 +6,7 @@ must NOT be called automatically merely because this module is imported.
 """
 from __future__ import annotations
 import json
+import re
 from acs_plan_review import PlanError, PlanWorkspace, canonical, _number, vertical_geometry_coverage
 
 
@@ -27,10 +28,37 @@ CHAT_UNCHANGED_CODE = 'CHAT_EDIT_NO_CHANGE'
 _REASON_MAX_CHARS = 200
 
 
+# A plan id the model wrote in its reply (live QA 2026-11-30: «residential_2_landing»
+# in the owner's message): ASCII words joined by underscores.
+_PLAN_ID = re.compile(r'(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+(?![A-Za-z0-9_])')
+
+
+def owner_words(text: str, model: dict | None = None) -> str:
+    """``text`` without the plan's raw ids: a room's id becomes its name when the
+    text does not already say it, any other id is left out."""
+    names = {}
+    floors = model.get('floors') if isinstance(model, dict) and isinstance(model.get('floors'), dict) else {}
+    for floor in floors.values():
+        for room in (floor.get('rooms') if isinstance(floor, dict) else None) or []:
+            if isinstance(room, dict) and isinstance(room.get('id'), str) and isinstance(room.get('name'), str) \
+                    and room['name'].strip():
+                names[room['id']] = room['name'].strip()
+
+    def named(match):
+        name = names.get(match.group(0))
+        return '«' + name + '»' if name and name not in text else ''
+    out = _PLAN_ID.sub(named, text)
+    out = re.sub(r'(«|\()\s*(»|\))', '', out)
+    out = re.sub(r'\s+([،؛:.!?»)])', r'\1', out)
+    out = re.sub(r'[،؛:]+([.!?]|$)', r'\1', out)
+    return re.sub(r'\s{2,}', ' ', out).strip(' ،؛:')
+
+
 def chat_unchanged_message(reason: str | None = None) -> str:
     """Owner text for a chat edit whose reply left the plan as it was."""
     text = ('لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب '
             'أو النوافذ، فلم نحسب طلبك منفّذًا.')
+    reason = owner_words(reason) if reason else None
     if reason:
         text += ' وذكر في رده: «' + reason + '».'
     return text
@@ -74,7 +102,7 @@ def _new_assumptions(before: dict, candidate: dict) -> str | None:
         return [v.strip() for v in values if isinstance(v, str) and v.strip()]
     known = set(lines(before))
     added = [v for v in lines(candidate) if v not in known]
-    text = '؛ '.join(dict.fromkeys(added))
+    text = owner_words('؛ '.join(dict.fromkeys(added)), before)
     if not text:
         return None
     return text if len(text) <= _REASON_MAX_CHARS else text[:_REASON_MAX_CHARS - 1].rstrip() + '…'

@@ -5,6 +5,7 @@ import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
+import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {arabicDigits,floorLabel,planRoomName,roleName,roomLabelLayout} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
 
@@ -147,6 +148,9 @@ let progressState=null,progressTimer=null,starting=false,objectSelection=null,fa
 const draftKey = () => 'acs_brief_draft:' + window.ACS_AUTH.storageScope();
 const jobKey = () => 'acs_plan_job:' + window.ACS_AUTH.storageScope();
 let plotRules=null,briefReader=null;
+// «صور تخيلية»: AI photoreal stills of the 3D view (ui/photoreal.mjs), apart from the engineering files.
+let renders=null;
+const photoreal=(host,source,revisionId)=>attachPhotoreal(host,{projectId:()=>projectId,revisionId,source,gallery:renders});
 function el(tag, text, parent, cls) { const n=document.createElement(tag);if(text!==null)n.textContent=text;if(cls)n.className=cls;if(parent)parent.append(n);return n; }
 // QA 2026-11-29 (iPhone, 393 px): every message went to #cwStatus at the top of the
 // page, usually scrolled away, so a refused tap seemed to do nothing. An error is
@@ -335,7 +339,7 @@ function step(n,{record=false}={}) {
   }
   root.querySelectorAll('[data-step-panel]').forEach(p=>{p.hidden=Number(p.dataset.stepPanel)!==n;});
   root.querySelectorAll('[data-step]').forEach(b=>{if(Number(b.dataset.step)===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');b.dataset.done=String(Number(b.dataset.step)<n);});
-  if(n!==4)clearViewer();
+  if(n!==4)clearViewer();else renders?.refresh();
   if(moved&&!root.classList.contains('cw-loading'))root.scrollTo?.(0,0);
 }
 function briefProgram() { return briefEditor.program(); }
@@ -844,7 +848,7 @@ async function showDesignerModel3D(job,origin=null){
   const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
-  viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;
+  viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
   const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
   status('هذا مجسّم المصمم كما سلّمه، للعرض والتجوّل. المخطط المعتمد هو المرجع.'+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
@@ -921,6 +925,18 @@ function fileButtons(list,job,files,origin=null){
 const JOB_KINDS=['design','generate','read_plan','chat_edit'];
 const FAILED_WHAT={design:'لم يكتمل التصميم الكامل بالذكاء',generate:'لم يكتمل التوليد السريع',read_plan:'لم تكتمل قراءة المخطط المرفوع',chat_edit:'لم يكتمل التعديل بالكتابة'};
 const TOO_LARGE='DESIGNER_BUILDING_TOO_LARGE';
+// A design too large to save as one version, under any of the codes the save
+// refuses it with (live QA 2026-11-30: a hospital's INPUT_LIMIT offered «صمّم مرة
+// أخرى», the same paid run again): the way on is a first phase, never a retry.
+const SIZE_REFUSALS=new Set([TOO_LARGE,'INPUT_LIMIT','STORE_INPUT_LIMIT','REVIEW_VIEW_LIMIT']);
+const tooLarge=job=>job?.kind==='design'&&SIZE_REFUSALS.has(job.error_code);
+// A written edit the model answered with the same plan (live QA 2026-11-30): often
+// right, since the plan already did what was asked. A notice, not a failure, and
+// the way on is how to word a change, never «أرسله مرة أخرى» (another paid request).
+const UNCHANGED='CHAT_EDIT_NO_CHANGE';
+const unchangedEdit=job=>job?.kind==='chat_edit'&&job.error_code===UNCHANGED;
+const UNCHANGED_TITLE='لم يتغيّر المخطط بطلبك الأخير';
+const UNCHANGED_NEXT='لطلب تغيير: اذكر الغرفة ودورها وما تريد فيها بالأرقام، مثل «وسّع المجلس في الدور الأرضي إلى 5 × 6 م» أو «انقل باب المطبخ إلى جداره الشرقي». ما يطابقه المخطط الآن لا يحتاج طلبًا.';
 const OPERATOR_PAUSES=new Set(['ACS_PROVIDER_LIMIT','ACS_UPSTREAM_BILLING','DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNER_NOT_CONFIGURED']);
 let lastFailure=null;
 function failureReason(job){
@@ -928,10 +944,11 @@ function failureReason(job){
   return text||(job?.kind==='design'?'لم يكتمل التصميم.':job?.kind==='chat_edit'?'تعذّر إكمال التعديل.':'تعذّر إكمال التوليد.');
 }
 function failureNext(job){
-  if(job.error_code===TOO_LARGE)return 'الخطوة التالية: اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
+  if(tooLarge(job))return 'الخطوة التالية: اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
   if(OPERATOR_PAUSES.has(job.error_code))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.';
   if(job.beyond_quick)return 'الخطوة التالية: صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (استدعاء مدفوع)، أو راجع طلبك وحاول مرة أخرى.';
+  if(unchangedEdit(job))return UNCHANGED_NEXT;
   if(job.kind==='chat_edit')return 'الخطوة التالية: راجع طلب التعديل وأرسله مرة أخرى.';
   return 'الخطوة التالية: راجع وصفك في خانة الوصف ثم حاول مرة أخرى.';
 }
@@ -947,11 +964,12 @@ function renderLastFailure(job){
   $('cwLastFailureFiles').replaceChildren();$('cwLastFailureFiles').hidden=true;
   if(card.hidden){delete card.dataset.job;delete card.dataset.code;return;}
   card.dataset.job=lastFailure.id;card.dataset.code=lastFailure.error_code||'';
-  $('cwLastFailureTitle').textContent=FAILED_WHAT[lastFailure.kind]+failureWhen(lastFailure.finished_at);
+  card.classList.toggle('cw-last-notice',unchangedEdit(lastFailure));
+  $('cwLastFailureTitle').textContent=(unchangedEdit(lastFailure)?UNCHANGED_TITLE:FAILED_WHAT[lastFailure.kind])+failureWhen(lastFailure.finished_at);
   $('cwLastFailureReason').textContent=failureReason(lastFailure);
   $('cwLastFailureKept').textContent=state?.head?'لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.':'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.';
   $('cwLastFailureNext').textContent=failureNext(lastFailure);
-  $('cwLastFailureRetry').textContent=lastFailure.kind==='chat_edit'?'العودة إلى التعديل':lastFailure.error_code===TOO_LARGE?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'?'صمّم مرة أخرى':'العودة إلى الوصف';
+  $('cwLastFailureRetry').textContent=lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'?'صمّم مرة أخرى':'العودة إلى الوصف';
   syncFailureBrief();
   if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});
 }
@@ -973,7 +991,8 @@ async function failureFiles(job){
   catch(e){if(lastFailure?.id===job){host.replaceChildren();el('p','تعذّر جلب ملفات هذا التصميم الآن. حاول لاحقًا.',host,'cw-muted');host.hidden=false;}return;}
   if(lastFailure?.id!==job)return;
   host.replaceChildren();
-  el('p','ملفات المصمم من هذه المحاولة:',host,'cw-muted cw-last-failure-files-title');
+  // Said from the files listed, never promised by the reason (live QA 2026-11-30: «والتقرير» with no report).
+  el('p','ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:',host,'cw-muted cw-last-failure-files-title');
   const list=el('div',null,host,'cw-actions');list.setAttribute('role','group');list.setAttribute('aria-label','ملفات المحاولة الأخيرة');
   fileButtons(list,job,files);
   host.hidden=!list.childElementCount;
@@ -990,12 +1009,12 @@ function retryAfterFailure(){
   if(job.kind==='chat_edit'){step(3,{record:true});$('cwChat')?.focus();$('cwChatForm')?.scrollIntoView?.({block:'center',behavior:'smooth'});return;}
   step(1,{record:true});
   if(!$('cwBrief').value.trim())restoreFailureBrief();
-  if(job.kind==='design'&&job.error_code!==TOO_LARGE&&$('cwDesigner')&&!$('cwDesigner').hidden){
+  if(job.kind==='design'&&!tooLarge(job)&&$('cwDesigner')&&!$('cwDesigner').hidden){
     $('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();
     status('وصفك في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');return;
   }
   $('cwBrief').focus();
-  status(job.error_code===TOO_LARGE?'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.':'وصفك في خانة الوصف. راجعه ثم حاول مرة أخرى.');
+  status(tooLarge(job)?'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.':'وصفك في خانة الوصف. راجعه ثم حاول مرة أخرى.');
 }
 // The report on the page: headings, paragraphs, lists, tables, quotes and bold,
 // built from text nodes only (the designer's Markdown is never read as HTML).
@@ -1110,7 +1129,7 @@ async function handleJob(job) {
     // A chat edit the model answered with the same plan: said plainly, never «تم الحفظ».
     const unchanged=job.error_code==='CHAT_EDIT_NO_CHANGE';
     const next=toDesigner?' صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.':unchanged?' جرّب صياغة أوضح: اذكر الغرفة والدور والمقاس أو الموضع المطلوب.':'';
-    status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.'+next,true);setBusy(false);return;
+    status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.'+next,!unchanged);setBusy(false);return;
   }
   if(progressState){
     const done=job.progress?.total&&Number.isInteger(job.progress.completed)?job.progress.completed:null;
@@ -1198,7 +1217,7 @@ async function exportFile(format, display=false, allLevels=false){
         onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
         onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
       if(!current()){dispose?.();return;}
-      viewerDispose=dispose;host.dataset.revision=revisionId;$('cwShow3D').hidden=true;
+      viewerDispose=dispose;host.dataset.revision=revisionId;$('cwShow3D').hidden=true;photoreal(host,'approved',revisionId);
       status('هذا مجسّم النسخة المعتمدة نفسها. الإضاءة والخامات للعرض فقط ولا تغيّر المخطط.');
     }catch(error){if(current()){showViewerFallback(host,ownerMessage(error?.code,error?.message,'تعذّر عرض النموذج ثلاثي الأبعاد على هذا الجهاز.'));throw error;}}
   }else{
@@ -1321,6 +1340,7 @@ function mount(){
       throw error;
     }
   }));
+  renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId});renders.onError=text=>status(text,true);
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
   $('cwShow3D').after(showApproved);
   showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',true);}));
@@ -1422,7 +1442,8 @@ function mount(){
     if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل إكمال قيم المجسّم.');
     const data=await api({action:'complete_openings',expected_head:state.head});
     await renderState(data);step(3,{record:true});
-    status('حُفظت نسخة جديدة أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة، وأُزيلت العناصر الناقصة التي لا أبعاد لها، وكل ذلك مذكور في الافتراضات. راجعها واعتمدها ثم اعرض المجسّم.');
+    const walled=data?.completed_3d?.walled>0?'، وأُحيطت الفراغات المغلقة بجدرانها':'';
+    status('حُفظت نسخة جديدة أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة'+walled+'، وأُزيلت العناصر الناقصة التي لا أبعاد لها، وكل ذلك مذكور في الافتراضات. راجعها واعتمدها ثم اعرض المجسّم.');
   }));
   roof.addEventListener('click',()=>run(async()=>{if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل تعديل السطح.');if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');const enabled=roof.dataset.enabled!=='true';const data=await api({action:'set_roof',expected_head:state.head,enabled});await renderState(data);status(enabled?'أُضيف السطح الافتراضي كنسخة جديدة.':'أُزيل السطح الافتراضي كنسخة جديدة. لن يُضاف تلقائيًا في التوليد القادم.');}));}
   $('cwRestore').addEventListener('click',()=>run(async()=>{await renderState(await api({action:'restore',expected_head:state.head,source_revision_id:state.revision_id,note:'استعادة نسخة محفوظة من واجهة المشروع'},true));status('تمت الاستعادة كمسودة جديدة؛ النسخ المعتمدة السابقة محفوظة.');}));
@@ -1475,6 +1496,7 @@ async function start(){
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}
     const current=$('cwProject').selectedOptions?.[0]?.textContent||'';
     if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
+    else if(lastFailure&&unchangedEdit(lastFailure))status('فتحنا مشروعك. '+UNCHANGED_TITLE+'؛ ما ذكره الذكاء الاصطناعي وطريقة صياغة التغيير في البطاقة أدناه.');
     else if(lastFailure)status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه. '+$('cwLastFailureKept').textContent,true);
     else status('مشروعك جاهز.');}
   catch(e){safeError(e);fillBrief(null);}

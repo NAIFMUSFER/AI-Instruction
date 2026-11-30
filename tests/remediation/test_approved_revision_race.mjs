@@ -12,10 +12,10 @@ const receipt={revision_id:'R1',model_hash:revision.model_hash,content_hash:revi
  artifact_bytes:bytes.length,artifact_sha256:createHash('sha256').update(bytes).digest('hex')};
 const response={revision_id:'R1',data_base64:Buffer.from(bytes).toString('base64'),filename:'R1.gltf',mime:'model/gltf+json',receipt};
 function setup(){
- const nodes=new Map(),mounted=[],downloads=[],replies=defer();let disposed=0;
+ const nodes=new Map(),mounted=[],downloads=[],stills=[],replies=defer();let disposed=0;
  const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:true,value:'0',dataset:{},replaceChildren(){}});return nodes.get(id);};
- const context=vm.createContext({$,state:{revision_id:'R1'},packet:{revision,projections:[{level_index:0}]},revisionEpoch:1,viewerEpoch:1,activeStep:4,viewerDispose:null,api:()=>replies.promise,bytes64:s=>new Uint8Array(Buffer.from(s,'base64')),crypto:webcrypto,Uint8Array,showApprovedGLTF:async(c,b,id,options)=>{assert.equal(options.isCurrent(),true);mounted.push(id);return()=>{disposed++;};},status(){},download:(...args)=>downloads.push(args),clearViewer:()=>{context.viewerEpoch++;},showViewerFallback(){throw new Error('unexpected fallback');},JSON});
- vm.runInContext(body+';globalThis.invoke=exportFile',context);return{context,mounted,downloads,replies,get disposed(){return disposed;}};
+ const context=vm.createContext({$,state:{revision_id:'R1'},packet:{revision,projections:[{level_index:0}]},revisionEpoch:1,viewerEpoch:1,activeStep:4,viewerDispose:null,api:()=>replies.promise,bytes64:s=>new Uint8Array(Buffer.from(s,'base64')),crypto:webcrypto,Uint8Array,showApprovedGLTF:async(c,b,id,options)=>{assert.equal(options.isCurrent(),true);mounted.push(id);return()=>{disposed++;};},status(){},download:(...args)=>downloads.push(args),photoreal:(host,source,id)=>stills.push([source,id]),clearViewer:()=>{context.viewerEpoch++;},showViewerFallback(){throw new Error('unexpected fallback');},JSON});
+ vm.runInContext(body+';globalThis.invoke=exportFile',context);return{context,mounted,downloads,stills,replies,get disposed(){return disposed;}};
 }
 for(const [name,change,display]of[
  ['late R1 after R2',c=>{c.state={revision_id:'R2'};c.revisionEpoch++;c.viewerEpoch++;},true],
@@ -24,11 +24,13 @@ for(const [name,change,display]of[
  ['sign out while pending',c=>{c.state=null;c.revisionEpoch++;},true],
 ]){
  const run=setup(),work=run.context.invoke('gltf',display);change(run.context);run.replies.resolve(response);await work;
- assert.deepEqual(run.mounted,[],name);assert.deepEqual(run.downloads,[],name);console.log('PASS: '+name);
+ assert.deepEqual(run.mounted,[],name);assert.deepEqual(run.downloads,[],name);assert.deepEqual(run.stills,[],name);console.log('PASS: '+name);
 }
 {
  const run=setup(),work=run.context.invoke('gltf',true);run.replies.resolve(response);await work;
- assert.deepEqual(run.mounted,['R1']);assert.equal(typeof run.context.viewerDispose,'function');console.log('PASS: current revision mounts with captured R1 identity');
+ assert.deepEqual(run.mounted,['R1']);assert.equal(typeof run.context.viewerDispose,'function');
+ // The photoreal button (ui/photoreal.mjs) is mounted on the approved view of R1 only.
+ assert.deepEqual(run.stills,[['approved','R1']]);console.log('PASS: current revision mounts with captured R1 identity');
 }
 {
  const run=setup(),loader=defer(),started=defer();let disposed=0;

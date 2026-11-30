@@ -20,6 +20,10 @@ services:
       # start a full design; empty = nobody. Not secret, but set per deployment.
       - key: ACS_DESIGNER_USER_IDS
         sync: false
+      # AI photoreal stills of the 3D view (acs_photoreal, fal.ai queue): the fal
+      # API key. Unset = the button says «الخدمة غير مفعّلة بعد». Never sent to a browser.
+      - key: FAL_KEY
+        sync: false
 
       # F-25: بلا هذا يبقى ACS_ENV = "development" على الخادم الحيّ، فتُطبَع
       # آثار الاستدعاء كاملةً في السجلّ عند كل عطل غير معالَج (acs_logging
