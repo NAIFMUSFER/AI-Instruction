@@ -123,6 +123,29 @@ export function skyRadiance(dir,sun,out=[0,0,0]){
   out[2]=SKY.zenith[2]*(1-h)+SKY.horizon[2]*h+glow*(.8-.3*warm);
   return out;
 }
+// The sky image: half-float RGBA, equirectangular as three samples it (row 0 is the
+// nadir, the last row the zenith: v = asin(y)/pi + 0.5). It was built upside down
+// before (the zenith in row 0): the ground's brown lit roofs from above and the sky's
+// blue lit ceilings from below, and the background turned brown overhead.
+export function skyPixels(width,height,sun,{clouds=true,data=new Uint16Array(width*height*4)}={}){
+  const color=[0,0,0],dir=new THREE.Vector3(),s=sun.clone().normalize();
+  for(let j=0;j<height;j++){
+    const theta=(1-(j+.5)/height)*Math.PI,y=Math.cos(theta),r=Math.sin(theta);
+    for(let i=0;i<width;i++){
+      const phi=(i+.5)/width*2*Math.PI;dir.set(-r*Math.cos(phi),y,-r*Math.sin(phi));
+      skyRadiance(dir,s,color);
+      if(clouds&&y>.02){
+        // Sparse soft cumulus, flattened toward the horizon.
+        const u=i/width,v=Math.min(1,(1-y)*1.1),n=fbm(u,v*.5,6,3,4,7)*.75+fbm(u,v,24,6,2,11)*.25;
+        const c=smooth(.56,.8,n)*smooth(.02,.25,y)*.9,lit=.95+.6*Math.pow(Math.max(0,dir.dot(s)),6);
+        for(let k=0;k<3;k++)color[k]=color[k]*(1-c)+lit*[1,.98,.96][k]*c;
+      }
+      const o=(j*width+i)*4;
+      data[o]=THREE.DataUtils.toHalfFloat(color[0]);data[o+1]=THREE.DataUtils.toHalfFloat(color[1]);data[o+2]=THREE.DataUtils.toHalfFloat(color[2]);data[o+3]=15360;
+    }
+  }
+  return data;
+}
 export function createSky(renderer,{sun,size=512,clouds=true}={}){
   const width=size,height=size/2,data=new Uint16Array(width*height*4),color=[0,0,0],dir=new THREE.Vector3();
   const texture=new THREE.DataTexture(data,width,height,THREE.RGBAFormat,THREE.HalfFloatType);
@@ -131,22 +154,7 @@ export function createSky(renderer,{sun,size=512,clouds=true}={}){
   const pmrem=new THREE.PMREMGenerator(renderer);let target=null;
   const sky={texture,environment:null,fog:new THREE.Color(),sun:new THREE.Vector3(0,1,0),
     update(direction){
-      sky.sun.copy(direction).normalize();const s=sky.sun;
-      for(let j=0;j<height;j++){
-        const theta=(j+.5)/height*Math.PI,y=Math.cos(theta),r=Math.sin(theta);
-        for(let i=0;i<width;i++){
-          const phi=(i+.5)/width*2*Math.PI;dir.set(-r*Math.cos(phi),y,-r*Math.sin(phi));
-          skyRadiance(dir,s,color);
-          if(clouds&&y>.02){
-            // Sparse soft cumulus, flattened toward the horizon.
-            const u=i/width,v=Math.min(1,(1-y)*1.1),n=fbm(u,v*.5,6,3,4,7)*.75+fbm(u,v,24,6,2,11)*.25;
-            const c=smooth(.56,.8,n)*smooth(.02,.25,y)*.9,lit=.95+.6*Math.pow(Math.max(0,dir.dot(s)),6);
-            for(let k=0;k<3;k++)color[k]=color[k]*(1-c)+lit*[1,.98,.96][k]*c;
-          }
-          const o=(j*width+i)*4;
-          data[o]=THREE.DataUtils.toHalfFloat(color[0]);data[o+1]=THREE.DataUtils.toHalfFloat(color[1]);data[o+2]=THREE.DataUtils.toHalfFloat(color[2]);data[o+3]=15360;
-        }
-      }
+      sky.sun.copy(direction).normalize();skyPixels(width,height,sky.sun,{clouds,data});
       texture.needsUpdate=true;
       target?.dispose();target=pmrem.fromEquirectangular(texture);sky.environment=target.texture;
       dir.set(1,.02,0);skyRadiance(dir,new THREE.Vector3(-1,0,0),color);sky.fog.setRGB(color[0]*.95,color[1]*.95,color[2]*.95,THREE.LinearSRGBColorSpace);
@@ -188,8 +196,9 @@ export const PBR_PRESETS={
   carton:{color:'#b98e57',roughness:.85,metalness:0,scale:.8,pattern:'plaster',tint:'#a67c49',albedo:.2,tintMix:.5,roughVar:.1,bump:.2,env:.8},
   safety_paint:{color:'#f2b705',roughness:.5,metalness:0,scale:1,pattern:null,env:.9},
   // Realism-only surfaces: the site, water and the industrial envelope.
-  sand:{color:'#d6c39f',roughness:.96,metalness:0,scale:3,pattern:'sand',tint:'#bfa77f',albedo:.28,tintMix:.55,roughVar:.08,bump:.7,env:1},
-  desert:{color:'#c8b28a',roughness:.97,metalness:0,scale:11,pattern:'sand',tint:'#b8a077',albedo:.16,tintMix:.3,roughVar:.08,bump:.6,env:1},
+  // Sand takes little of the blue sky's image light: under a high sun it reads warm.
+  sand:{color:'#d9c29a',roughness:.96,metalness:0,scale:3,pattern:'sand',tint:'#bfa77f',albedo:.28,tintMix:.55,roughVar:.08,bump:.7,env:.55},
+  desert:{color:'#cfb385',roughness:.97,metalness:0,scale:11,pattern:'sand',tint:'#b8a077',albedo:.16,tintMix:.3,roughVar:.08,bump:.6,env:.5},
   grass:{color:'#557d33',roughness:.92,metalness:0,scale:2.5,pattern:'grass',tint:'#8c9b45',albedo:.55,tintMix:.45,roughVar:.1,bump:.9,env:.9},
   wood_deck:{color:'#94653e',roughness:.7,metalness:0,scale:2.4,pattern:'planks',tint:'#6f4a2b',albedo:.4,tintMix:.6,roughVar:.25,bump:.55,env:.85},
   paving:{color:'#d3c9b5',roughness:.82,metalness:0,scale:1.6,pattern:'pavers',tint:'#bdae93',albedo:.25,tintMix:.6,roughVar:.25,bump:.7,env:.8},

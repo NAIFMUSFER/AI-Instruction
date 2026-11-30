@@ -235,4 +235,15 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   ok(designerCeilings([],[],bounds).length===0,'no floors, no ceiling');
 }
 
+// 12. The sky image is the right way up for three's equirectangular lookup (v = asin(y)/pi + 0.5,
+//     row 0 at v = 0): the last row is the blue zenith, the first the warm ground below.
+{
+  const w=32,h=16,data=R.skyPixels(w,h,R.sunDirection(R.solarPosition()),{clouds:false}),half=THREE.DataUtils.fromHalfFloat;
+  const row=j=>{let r=0,g=0,b=0;for(let i=0;i<w;i++){const o=(j*w+i)*4;r+=half(data[o]);g+=half(data[o+1]);b+=half(data[o+2]);}return [r/w,g/w,b/w];};
+  const top=row(h-1),bottom=row(0);
+  ok(top[2]>top[0]*2,'the top row is the blue sky overhead: '+top.map(v=>v.toFixed(2)));
+  ok(bottom[0]>bottom[2],'the bottom row is the ground below: '+bottom.map(v=>v.toFixed(2)));
+  const up=new THREE.Vector3(0,1,0),uv=Math.asin(up.y)/Math.PI+.5;ok(Math.abs(uv*h-(h-.5))<.6,'three looks up at the last row');
+}
+
 console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking.');
