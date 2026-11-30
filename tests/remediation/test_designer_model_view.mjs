@@ -29,13 +29,14 @@ const body=source.slice(start+"$('cwShow3D').addEventListener('click',()=>run(as
 // away. An edited designer version keeps the approved 3D first, and falls back to
 // the designer's model marked as from before the edits.
 async function press({error,origin}){
-  const shown=[],exported=[];
+  const shown=[],exported=[],said=[],complete={hidden:true};
   const context=vm.createContext({state:{revision_id:'R1'},
     exportFile:async()=>{exported.push(1);if(error)throw error;},designOrigin:()=>origin,
-    showDesignerModel3D:async(id,o)=>{shown.push([id,o?.direct??null]);}});
+    showDesignerModel3D:async(id,o)=>{shown.push([id,o?.direct??null]);},
+    $:id=>id==='cwCompleteOpenings'?complete:null,status:text=>said.push(text)});
   const handler=vm.runInContext('(async()=>{'+body+'})',context);
   let thrown=null;try{await handler();}catch(e){thrown=e;}
-  return {shown,thrown,exported:exported.length};
+  return {shown,thrown,exported:exported.length,said,complete:!complete.hidden};
 }
 {
   const direct=await press({error:null,origin:{job:'job-1',direct:true,version:3}});
@@ -45,6 +46,12 @@ async function press({error,origin}){
 {
   const edited=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:{job:'job-1',direct:false,version:3}});
   assert.deepEqual([edited.shown,edited.thrown],[[['job-1',false]],null],'an edited version falls back to the designer model, marked as earlier');
+  // Owner 2026-11-29: his approved V2 (pool added) showed the designer's older model
+  // with no word on why; the one-press way to his own version's 3D is offered.
+  assert.equal(edited.complete,true,'«إكمال الأبواب والنوافذ» is offered');
+  assert.ok(edited.said.at(-1).includes('إكمال الأبواب والنوافذ')&&edited.said.at(-1).includes('من قبل تعديلاتك'),edited.said.at(-1));
+  const provenance=await press({error:{code:'DOWNSTREAM_PROVENANCE_NOT_SPECIFIED'},origin:{job:'job-1',direct:false,version:3}});
+  assert.deepEqual([provenance.shown,provenance.complete],[[['job-1',false]],false],'only missing door/window values offer it');
   const builds=await press({error:null,origin:{job:'job-1',direct:false,version:3}});
   assert.deepEqual([builds.shown,builds.exported],[[],1],'an edited version shows its own approved 3D when it builds');
   const plain=await press({error:{code:'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'},origin:null});

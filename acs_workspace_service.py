@@ -699,6 +699,37 @@ def set_roof(store, project_id, actor_id, command):
     return result
 
 
+def complete_openings(store, project_id, actor_id, command):
+    """Give doors and windows the stated defaults the approved 3D needs, as a new
+    draft revision (owner 2026-11-29). Designer versions saved before those
+    defaults existed have doors without a material, so their approved 3D was
+    refused (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED) with no way out but asking for a
+    new design. No provider call; the approved version stays as it is, and the
+    defaults used are stated in the new version's assumptions for its approval."""
+    command = checked_command(command, {"expected_head"})
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التعديل.")
+    import acs_agent_designer as D
+    before = ws.get(expected)
+    candidate = before.model
+    filled = D.fill_opening_defaults(candidate, lead="لم تكن محدّدة في النسخة السابقة")
+    if not any(filled.values()):
+        raise PlanError("INVALID_GEOMETRY", "أبواب هذه النسخة ونوافذها مكتملة القيم؛ لا شيء لإكماله.")
+    try:
+        revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
+                              expected_head=expected, note="إكمال مادة الأبواب وارتفاعها وجلسات النوافذ بالقيم الافتراضية")
+    except PlanError as exc:
+        if exc.code == "LOCK_CONTEXT_CHANGED":
+            raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: إكمال الأبواب والنوافذ يغيّر الفراغات المقفلة.")
+        raise
+    result = _view_result(ws, "complete_openings", revision.id, reference_revision_id=expected)
+    result["completed_openings"] = filled
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
 def edit_geometry(store, project_id, actor_id, command):
     command = checked_command(command, {"expected_head", "room_ref", "rect"})
     ws = workspace(store, project_id, actor_id)
