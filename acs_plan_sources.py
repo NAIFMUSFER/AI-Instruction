@@ -1073,6 +1073,107 @@ def page_text(data, page, limit=PAGE_TEXT_CHARS):
     return " ".join(text.split())[:limit]
 
 
+# Review 2026-11-30 (#3): the designer was sent the whole saved PDF for the one
+# page the owner chose. page_pdf() cuts that page out as a PDF of its own, with
+# nothing the page does not draw: annotations (a link names another page, which
+# would bring that page along), page-level metadata, and every resource it does
+# not use (a PDF often shares one resource dictionary, with every page's images,
+# between all its pages).
+PAGE_KEYS = ("/Type", "/MediaBox", "/CropBox", "/BleedBox", "/TrimBox", "/ArtBox", "/Rotate", "/UserUnit",
+             "/Resources", "/Contents", "/Group")
+# Resource category -> (operator, index of the operand that names it); a negative index counts from the end.
+RESOURCE_USES = {"/XObject": (("Do", 0),), "/Font": (("Tf", 0),), "/ExtGState": (("gs", 0),),
+                 "/Shading": (("sh", 0),), "/ColorSpace": (("cs", 0), ("CS", 0)),
+                 "/Pattern": (("scn", -1), ("SCN", -1)), "/Properties": (("BDC", 1), ("DP", 1))}
+PAGE_PDF_DEPTH = 8
+
+
+def _used_names(operations):
+    used = {category: set() for category in RESOURCE_USES}
+    for operands, operator in operations:
+        op = operator.decode("latin-1") if isinstance(operator, bytes) else str(operator)
+        for category, uses in RESOURCE_USES.items():
+            for name, index in uses:
+                if op == name and operands and -len(operands) <= index < len(operands):
+                    value = operands[index]
+                    if isinstance(value, str) and value.startswith("/"):
+                        used[category].add(str(value))
+    return used
+
+
+def _prune_resources(holder, stream, reader, depth, seen):
+    """Keep in holder's /Resources only what ``stream`` (its content) uses; a
+    used form XObject is pruned the same way, to PAGE_PDF_DEPTH levels."""
+    from pypdf.generic import ContentStream, DictionaryObject, NameObject
+    resources = holder.get("/Resources")
+    resources = resources.get_object() if resources is not None else None
+    if not isinstance(resources, dict):
+        return
+    if depth > PAGE_PDF_DEPTH:
+        raise ValueError("nested too deep")
+    used = _used_names(ContentStream(stream, reader).operations) if stream is not None else {c: set() for c in RESOURCE_USES}
+    kept = DictionaryObject()
+    if "/ProcSet" in resources:
+        kept[NameObject("/ProcSet")] = resources["/ProcSet"]
+    for category in RESOURCE_USES:
+        entries = resources.get(category)
+        entries = entries.get_object() if entries is not None else None
+        if not isinstance(entries, dict):
+            continue
+        chosen = DictionaryObject()
+        for name in sorted(used[category]):
+            if name in entries:
+                chosen[NameObject(name)] = entries.raw_get(name)
+        if chosen:
+            kept[NameObject(category)] = chosen
+    holder[NameObject("/Resources")] = kept
+    for name, ref in (kept.get("/XObject") or {}).items():
+        form = ref.get_object()
+        key = getattr(ref, "idnum", None) or id(form)
+        if key in seen or form.get("/Subtype") != "/Form":
+            continue
+        seen.add(key)
+        _prune_resources(form, form, reader, depth + 1, seen)
+
+
+def page_pdf(data, page):
+    """Page ``page`` (from 1) of a saved PDF as a PDF of its own, holding only
+    what that page draws. Refused (PlanError) when it cannot be cut: the whole
+    file is never sent instead."""
+    import io
+    import pypdf
+    import acs_upload_security as UPLOAD
+    refused = PlanError("DESIGNER_PLAN_INVALID", "تعذّر اقتطاع الصفحة المختارة من ملف PDF، فلم يبدأ التصميم. "
+                                                 "احفظ الصفحة ملفًا مستقلًا ثم ارفعها.")
+    _, overflowed = UPLOAD._flate_expansion(data, int(UPLOAD.ACS_UPLOAD_MAX_PDF_DECOMPRESSED_BYTES))
+    if overflowed or type(page) is not int or page < 1:
+        raise refused
+    try:
+        reader = pypdf.PdfReader(io.BytesIO(data), strict=False)
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise refused
+        if page > len(reader.pages):
+            raise refused
+        chosen = reader.pages[page - 1]
+        for key in [k for k in chosen.keys() if k not in PAGE_KEYS]:
+            del chosen[key]
+        contents = chosen.get_contents()
+        _prune_resources(chosen, contents, reader, 0, set())
+        writer = pypdf.PdfWriter()
+        writer.add_page(chosen)
+        writer.add_metadata({"/Producer": "ACS"})
+        out = io.BytesIO()
+        writer.write(out)
+    except PlanError:
+        raise
+    except Exception:
+        raise refused from None
+    raw = out.getvalue()
+    if not raw.startswith(b"%PDF") or len(raw) > MAX_FILE:
+        raise refused
+    return raw
+
+
 def read_context(plan_source, requirements):
     """The owner's scale and north answers, as reading instructions (U5)."""
     lines = []

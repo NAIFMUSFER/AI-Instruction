@@ -543,7 +543,16 @@ _DELETE_REFUSALS = {
     "ACS_PROJECT_ACCESS_DENIED": (403, "يحذف المشروعَ مالكُه فقط؛ لم يُحذف شيء."),
     "ACS_PROJECT_FILES_REMAIN": (503, "تعذّر حذف ملفات المشروع المحفوظة الآن، فلم يُحذف المشروع. حاول بعد قليل."),
     "ACS_ACCOUNT_HAS_PROJECTS": (409, "بقي مشروع لم يُحذف، فلم يُحذف الحساب. حاول مرة أخرى."),
+    # Review 2026-11-30 (#3): the drawings a design run left at the AI provider go first.
+    "ACS_PROJECT_PROVIDER_FILES_REMAIN": (503, "تعذّر الآن حذف مخططاتك التي أُرسلت إلى مزوّد الذكاء الاصطناعي للتصميم، "
+                                                "فلم يُحذف المشروع. حاول بعد قليل."),
+    # Review 2026-11-30 (#14): asked before anything is deleted.
+    "ACS_ACCOUNT_HAS_DEPENDENCIES": (409, "ما زالت بيانات في مشروع لا تملكه مرتبطة بحسابك، فلم يُحذف شيء: لا الحساب "
+                                          "ولا مشاريعه. تواصل مع فريق ACS لحذفها."),
 }
+# Once the projects are gone the account itself may still fail: said as it is
+# (review 2026-11-30, #14: the owner read that nothing was deleted).
+ACCOUNT_LEFT_MESSAGE = "حُذفت مشاريعك (%d)، وتعذّر حذف الحساب نفسه الآن. حاول حذف الحساب مرة أخرى بعد قليل."
 DEFAULT_PROJECT_NAME = "مشروعي"
 ACCOUNT_DELETE_CONFIRM = "delete-my-account"
 
@@ -566,15 +575,24 @@ PLAN_SOURCES_BUCKET = "acs-plan-sources"
 DESIGN_FILES_BUCKET = "acs-design-files"
 
 
+PROVIDER_FILE = "provider-file:"
+
+
 def _stored_objects(names: Any, project_id: str) -> dict[str, list[str]] | None:
-    """{bucket: [object names]} of one project, or None for a list that names
-    anything outside it."""
+    """{bucket: [object names]} of one project, and under PROVIDER_FILE the ids
+    of the drawings a design run left at the AI provider; None for a list that
+    names anything outside the project."""
     if not isinstance(names, list):
         return None
-    buckets: dict[str, list[str]] = {PLAN_SOURCES_BUCKET: [], DESIGN_FILES_BUCKET: []}
+    buckets: dict[str, list[str]] = {PLAN_SOURCES_BUCKET: [], DESIGN_FILES_BUCKET: [], PROVIDER_FILE: []}
     for entry in names:
         if not isinstance(entry, str):
             return None
+        if entry.startswith(PROVIDER_FILE):
+            if not re.fullmatch(r"file_[A-Za-z0-9]{8,64}", entry[len(PROVIDER_FILE):]):
+                return None
+            buckets[PROVIDER_FILE].append(entry[len(PROVIDER_FILE):])
+            continue
         bucket, name = PLAN_SOURCES_BUCKET, entry
         if entry.startswith(DESIGN_FILES_BUCKET + ":"):
             bucket, name = DESIGN_FILES_BUCKET, entry[len(DESIGN_FILES_BUCKET) + 1:]
@@ -592,6 +610,8 @@ def _delete_project_rows(token: str, project_id: str) -> tuple[int, dict] | None
     buckets = _stored_objects(names, project_id)
     if buckets is None:
         return _safe_auth_error(502, {})
+    if not _delete_provider_files(project_id, buckets.pop(PROVIDER_FILE)):
+        return _delete_refusal(503, {"message": "ACS_PROJECT_PROVIDER_FILES_REMAIN"})
     # Each object from its own bucket; the project stays while any is left.
     for bucket, objects in buckets.items():
         for start in range(0, len(objects), 500):
@@ -603,6 +623,32 @@ def _delete_project_rows(token: str, project_id: str) -> tuple[int, dict] | None
     if status >= 400:
         return _delete_refusal(status, done)
     return None
+
+
+def _delete_provider_files(project_id: str, file_ids: list[str]) -> bool:
+    """Delete at the AI provider the drawings a design run of the project left
+    there (review 2026-11-30, #3); False while any could not be deleted now. With
+    no provider key nothing can delete them: the operator is alerted and the
+    files expire on their own (acs_agent_designer.PLAN_FILE_EXPIRES_S)."""
+    if not file_ids:
+        return True
+    import acs_agent_designer as DESIGNER
+    try:
+        deleted, left = DESIGNER.delete_files(file_ids)
+    except DESIGNER.DesignerError as exc:
+        _log_provider_files("ACS_ALERT designer_plan_files_undeletable", project_id, 0, len(file_ids), exc.code)
+        return exc.code == "DESIGNER_NOT_CONFIGURED"
+    _log_provider_files("designer_plan_files_deleted", project_id, len(deleted), len(left), None)
+    return not left
+
+
+def _log_provider_files(event: str, project_id: str, deleted: int, left: int, code: str | None) -> None:
+    try:
+        import acs_logging
+        (acs_logging.LOG.error if event.startswith("ACS_ALERT") else acs_logging.LOG.info)(
+            event, project=project_id[:8], deleted=deleted, left=left, error_code=code)
+    except Exception:
+        pass
 
 
 def _owned_project_ids(token: str, uid: str) -> list[str] | None:
@@ -647,13 +693,24 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         owned = _owned_project_ids(token, user["id"])
         if owned is None:
             return _delete_refusal(503, {})
+        # Review 2026-11-30 (#14): what would still hold the account is known
+        # before any project is deleted, never after.
+        status, blockers = _request("POST", "/rest/v1/rpc/acs_account_delete_blockers", payload={}, token=token)
+        if status >= 400 or not isinstance(blockers, list):
+            return _delete_refusal(503 if status < 400 else status, blockers)
+        if blockers:
+            return _delete_refusal(409, {"message": "ACS_ACCOUNT_HAS_DEPENDENCIES"})
         for project_id in owned:
             refused = _delete_project_rows(token, project_id)
             if refused:
                 return refused
         status, done = _request("POST", "/rest/v1/rpc/acs_delete_my_account", payload={}, token=token)
         if status >= 400:
-            return _delete_refusal(status, done)
+            code_status, refusal = _delete_refusal(status, done)
+            if owned:
+                refusal["error"].update(code="ACCOUNT_DELETE_INCOMPLETE", message=ACCOUNT_LEFT_MESSAGE % len(owned))
+                refusal["projects_deleted"] = len(owned)
+            return code_status, refusal
         return 200, {"ok": True, "account_deleted": True, "projects_deleted": len(owned)}
     else:
         raise ValueError("unsupported project action")

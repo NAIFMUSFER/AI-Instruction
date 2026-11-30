@@ -150,6 +150,22 @@ chk('account entry cannot statically load any local GPU route module',localLeaks
 const routeSource=mods['ui/local-studio-entry.mjs'];
 const routeImports=[...routeSource.matchAll(/import\('\.\.\/(.+?)'\)/g)].map(match=>match[1]);
 chk('local route declaration matches actual import calls in order',JSON.stringify(routeImports)===JSON.stringify(local));
+// Review 2026-11-30 (#22): the 3D viewer route (tools/frontend_viewer.txt) is
+// loaded by the account workspace with import() when 3D is opened; no account
+// module reaches it, or three, statically, so a failed load of three cannot
+// stop sign-in, 2D review, approval or file export.
+const viewer=APP.viewerOrder(),VIEWER=new Set(viewer),EAGER=new Set(order);
+const viewerImports=[...mods['ui/connected-workspace.mjs'].matchAll(/import\('(\.\.?\/.+?)'\)/g)]
+  .map(match=>path.posix.normalize(path.posix.join('ui',match[1])));
+chk('3D viewer route declaration matches the workspace import() calls in order',
+    viewer.length===4&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
+const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
+chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
+const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>
+  (st.type==='ImportDeclaration'||st.type==='ExportNamedDeclaration'||st.type==='ExportAllDeclaration')
+  &&st.source&&/^three(\/|$)/.test(st.source.value)));
+chk('three is imported statically only inside the viewer and local routes, never by an account module',
+    threeImporters.length>0&&threeImporters.every(f=>!EAGER.has(f)&&f!==ENTRY),JSON.stringify(threeImporters.filter(f=>EAGER.has(f))));
 const recoveryImports=[],webglImports=[];
 B.traverse(astOf['ui/local-studio-entry.mjs'],{
   CallExpression(p){
