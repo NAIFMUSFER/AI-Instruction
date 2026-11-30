@@ -9,6 +9,8 @@ import './late-bindings.js';
 import './core/plan-review-packet.mjs';
 import './core/plan-labels.mjs';
 import './render/frame-bounds.mjs';
+/* Shared realism layer of both 3D viewers (sky, sun, PBR surfaces, stills). */
+import './render/realism.mjs';
 import './ui/approved-viewer.mjs';
 import './generated/requirement-metrics.mjs';
 import './core/brief-program.mjs';

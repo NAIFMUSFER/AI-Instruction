@@ -37,7 +37,7 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   });
   const inspect=()=>page.evaluate(()=>document.getElementById('host').acsDesignerViewer.inspect());
   let state=await inspect();
-  assert.deepEqual(state.buttons,['المنظر العام','إخفاء السقف','داخل الممر','من أعلى','تجوّل بالداخل'],'orbit, roof, the two cameras named in Arabic, and walking');
+  assert.deepEqual(state.buttons,['المنظر العام','إخفاء السقف','داخل الممر','من أعلى','تجوّل بالداخل','لقطة عالية الجودة'],'orbit, roof, the two cameras named in Arabic, walking and the still');
   assert.equal(state.cameras,2);assert.equal(state.roofs,1);assert.equal(state.roofShown,true);
   console.log('PASS: the designer model shows with its cameras named in Arabic, the roof control and walking');
 
@@ -85,7 +85,7 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
     window.dispose=await showDesignerModel(document.getElementById('host'),new Uint8Array(glb),{onFailure:message=>{window.failure=message;}});
   });
   state=await inspect();
-  assert.deepEqual(state.buttons.filter(b=>!['الأرضي','الأول','الثاني'].includes(b)),['المنظر العام','إخفاء السقف','من أعلى','الجهة الأخرى','تجوّل بالداخل'],
+  assert.deepEqual(state.buttons.filter(b=>!['الأرضي','الأول','الثاني'].includes(b)),['المنظر العام','إخفاء السقف','من أعلى','الجهة الأخرى','تجوّل بالداخل','لقطة عالية الجودة'],
     'a model without cameras gets a view from above and from the other side, and the roof button');
   assert.deepEqual(state.floors.map(f=>f.label),['الأرضي','الأول','الثاني']);
   assert.deepEqual(await page.locator('.cw-designer-viewer-floors button').allTextContents(),['الأرضي','الأول','الثاني']);

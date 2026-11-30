@@ -49,42 +49,29 @@ assert.equal(detailGroupKey('OBJ|F-1|living|table0'),'OBJ|F-1|living|table0');ch
 // Execute the shipped classifiers: naming a normal room roof_* must not hide
 // an occupied storey or promote it to a canonical roof. Metadata wins by kind.
 const viewerSource=fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
-// A presentation material must follow the live plane when the selected cut changes.
+// A presentation material must follow the live plane when the selected cut changes,
+// and switching it off must give back the exact delivered material and geometry.
 {
- const code=viewerSource.slice(viewerSource.indexOf('const finishTileMetres'),viewerSource.indexOf('function lineSet')).replace('export function floorFinishUVs','function floorFinishUVs');
- const make=vm.runInNewContext(code+'\nfloorFinish',{THREE,Float32Array,Uint8Array});
+ const {createLook,classifyApprovedPart}=await import('../../public/app/render/realism.mjs');
  const plane=new THREE.Plane(new THREE.Vector3(0,-1,0),1000),original=new THREE.MeshStandardMaterial();
- original.clippingPlanes=[plane];
- const slab=new THREE.Mesh(new THREE.BoxGeometry(1,.12,1),original),geometry=slab.geometry;
- slab.userData.acsViewerIdentity={kind:'FLOOR',name:'FLOOR|F0|slab|0'};
- const finish=make([slab]);
- finish.set(true);plane.constant=.7;assert.equal(slab.material.clippingPlanes[0].constant,.7);checks++;
- finish.set(false);assert.equal(slab.material,original);assert.equal(slab.geometry,geometry);checks++;
- finish.set(true);plane.constant=1000;assert.equal(slab.material.clippingPlanes[0].constant,1000);checks++;
- finish.dispose();geometry.dispose();original.dispose();
+ original.clippingPlanes=[plane];original.name='floor';
+ const slab=new THREE.Mesh(new THREE.BoxGeometry(1,.12,1),original),geometry=slab.geometry,position=geometry.attributes.position;
+ const look=createLook();const choice=classifyApprovedPart({kind:'FLOOR',material:'floor'});
+ assert.equal(choice.group,'floors');assert.ok(look.assign(slab,'ceramic_tile',{group:choice.group}));
+ assert.notEqual(slab.material,original);plane.constant=.7;assert.equal(slab.material.clippingPlanes[0].constant,.7);checks++;
+ look.setGroup('floors',false);assert.equal(slab.material,original);assert.equal(slab.geometry,geometry);assert.equal(geometry.attributes.position,position);checks++;
+ look.setGroup('floors',true);plane.constant=1000;assert.equal(slab.material.clippingPlanes[0].constant,1000);assert.equal(slab.geometry,geometry);checks++;
+ look.dispose();assert.equal(slab.material,original);geometry.dispose();original.dispose();
 }
+// Only a wall the compiler marked as an assumed finish takes the realistic plaster
+// or cladding colour; an owner-coloured wall keeps its colour, a lane is not a wall.
 {
- const code=viewerSource.slice(viewerSource.indexOf('const finishTileMetres'),viewerSource.indexOf('function lineSet')).replace('export function floorFinishUVs','function floorFinishUVs');
- const make=vm.runInNewContext(code+'\narchitecturalFinish',{THREE,Float32Array,Uint8Array});
- const material=new THREE.MeshStandardMaterial({color:'#2563eb'}),geometry=new THREE.BoxGeometry(2,1,1);
- const plane=new THREE.Plane();material.clippingPlanes=[plane];
- const example=(kind,style)=>{
-  const mesh=new THREE.Mesh(geometry,material);
-  mesh.userData.acsViewerIdentity={name:kind+'|F0|bay|wN',kind};
-  mesh.userData.acsOptionalWallFinish=style;
-  mesh.rotation.y=Math.PI/4;mesh.updateMatrixWorld();return mesh;
- };
- const implicit=example('WALL','industrial_cladding'),explicit=example('WALL',null),lane=example('SAFETY','industrial_cladding');
- const identity=implicit.userData.acsViewerIdentity,finish=make([implicit,explicit,lane]);
- assert.equal(finish.count,1);finish.set(true);
- assert.equal(implicit.userData.acsViewerIdentity,identity);assert.equal(implicit.geometry.attributes.position,geometry.attributes.position);
- assert.equal(implicit.geometry.index,geometry.index);assert.equal(implicit.material.clippingPlanes[0],plane);
- assert.equal(explicit.material,material);assert.equal(lane.material,material);checks+=6;
- const source=geometry.getAttribute('position'),uv=implicit.geometry.getAttribute('uv');
- const width=Math.abs(source.getZ(1)-source.getZ(0)),mapped=Math.abs(uv.getX(1)-uv.getX(0));
- assert.ok(width>0&&Math.abs(width-mapped)<1e-5,'wall grain repeats by the metre after rotation');checks++;
- finish.set(false);assert.equal(implicit.geometry,geometry);assert.equal(implicit.material,material);checks++;
- finish.dispose();geometry.dispose();material.dispose();
+ const {classifyApprovedPart}=await import('../../public/app/render/realism.mjs');
+ assert.deepEqual(classifyApprovedPart({kind:'WALL',material:'wall',finish:'industrial_cladding'}),{kind:'metal_cladding',keepColor:false,group:'walls'});
+ assert.deepEqual(classifyApprovedPart({kind:'WALL',material:'wall',finish:'plaster'}),{kind:'plaster',keepColor:false,group:'walls'});
+ assert.equal(classifyApprovedPart({kind:'WALL',material:'wall@#2563eb',finish:null}).keepColor,true);
+ assert.equal(classifyApprovedPart({kind:'SAFETY',material:'guard',finish:'industrial_cladding'}).group,'other');
+ assert.equal(classifyApprovedPart({kind:'SAFETY',material:'paint_lane'}),null);checks+=5;
 }
 // Demand scheduling must not redraw every pointer event or leave work queued
 // after a switch, lost context, or hide. Use deterministic frame/timer clocks.

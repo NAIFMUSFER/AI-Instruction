@@ -3,8 +3,8 @@ import {frameBounds} from '../render/frame-bounds.mjs';
 import {floorLabel as storeyName,roomNameFromId} from '../core/plan-labels.mjs';
 export {frameBounds};
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,TIER_ORDER} from '../render/realism.mjs';
 
 // Convert the compiler's self-contained glTF buffer into GLB in memory. The
 // loader receives no external URI and therefore needs no additional CSP origin.
@@ -92,6 +92,8 @@ export function detailGroupKey(name){
   const rack=parts[0]==='FURN'&&/^(?:rack|goods|post|beam)(\d+)r(\d+)(?:L\d+(?:s\d+)?|p\d+)?$/.exec(parts[3]||'');
   return rack?[...parts.slice(0,3),'rack'+rack[1]+'r'+rack[2]].join('|'):String(name||'');
 }
+// The viewer's quality from a realism tier (render/realism.mjs).
+function qualityOf(tier){return {name:tier.label,pixelRatio:tier.pixelRatio,shadow:tier.shadow};}
 export function chooseQuality(sampleMs=0){
   // Conservative initial quality; only measured slow frames reduce it.
   return sampleMs>45?{name:'اقتصادي',pixelRatio:1,shadow:512}:{name:'متوازن',pixelRatio:1.5,shadow:1024};
@@ -164,14 +166,6 @@ function releaseObject(root){
   root.traverse(object=>{if(object.geometry)geometry.add(object.geometry);for(const material of object.material?(Array.isArray(object.material)?object.material:[object.material]):[]){materials.add(material);for(const value of Object.values(material))if(value?.isTexture)textures.add(value);}});
   geometry.forEach(value=>value.dispose());textures.forEach(value=>value.dispose());materials.forEach(value=>value.dispose());
 }
-// Presentation-only backdrop. It carries no model data and is never exported.
-function skyTexture(){
-  const canvas=document.createElement('canvas');canvas.width=4;canvas.height=256;
-  const context=canvas.getContext('2d'),gradient=context.createLinearGradient(0,0,0,256);
-  gradient.addColorStop(0,'#86aed6');gradient.addColorStop(.5,'#d3e0e8');gradient.addColorStop(1,'#d9dedb');
-  context.fillStyle=gradient;context.fillRect(0,0,4,256);
-  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;return texture;
-}
 const finishTileMetres = .6;
 export function floorFinishUVs(geometry, worldMatrix) {
   const positions=geometry.getAttribute('position');
@@ -182,112 +176,6 @@ export function floorFinishUVs(geometry, worldMatrix) {
     uv.setXY(i,point.x/finishTileMetres,point.z/finishTileMetres);
   }
   return uv;
-}
-// A one-metre period on the wall face, aligned across adjacent wall segments.
-// Opposite normals share the same horizontal axis, including on rotated buildings.
-function wallFinishUVs(geometry,worldMatrix){
-  const positions=geometry.getAttribute('position'),normals=geometry.getAttribute('normal');
-  const uv=new THREE.Float32BufferAttribute(new Float32Array(positions.count*2),2);
-  const point=new THREE.Vector3(),normal=new THREE.Vector3(),transform=new THREE.Matrix3().getNormalMatrix(worldMatrix);
-  for(let i=0;i<positions.count;i++){
-    point.fromBufferAttribute(positions,i).applyMatrix4(worldMatrix);
-    normal.fromBufferAttribute(normals,i).applyNormalMatrix(transform);
-    if(Math.abs(normal.y)>.9){uv.setXY(i,point.x,point.z);continue;}
-    const sign=(Math.abs(normal.z)>Math.abs(normal.x)?normal.z:normal.x)<0?-1:1;
-    const length=Math.hypot(normal.x,normal.z);
-    uv.setXY(i,sign*(point.x*normal.z-point.z*normal.x)/length,point.y);
-  }
-  return uv;
-}
-function finishTexture(style){
-  const size=style==='tile'?64:128,pixels=new Uint8Array(size*size*4);
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const u=x/size*2*Math.PI,v=y/size*2*Math.PI;
-    const grain=((x*73+y*151+x*y*17)%13);
-    let tone;
-    if(style==='tile')tone=x===0||y===0?181:238+grain;
-    else if(style==='industrial_cladding'){
-      // Eight shallow vertical flutes per metre, with a fine sheet joint.
-      const wave=Math.cos(8*u);
-      tone=(x===0?179:223+15*wave-11*Math.max(0,wave)**3)+grain*.36;
-    }else{
-      // Broad limewash mottling and a fine mineral grain, both seamless.
-      tone=225+6*Math.cos(u+Math.sin(v))+5*Math.cos(3*v-u)+3*Math.cos(5*u+2*v)+grain*.8;
-    }
-    pixels.set([tone,tone,tone,255],(y*size+x)*4);
-  }
-  const texture=new THREE.DataTexture(pixels,size,size);
-  texture.colorSpace=THREE.SRGBColorSpace;
-  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-  texture.magFilter=THREE.LinearFilter;
-  texture.minFilter=THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps=true;
-  texture.needsUpdate=true;
-  return texture;
-}
-// Materials and UVs are viewer-owned. Share vertex/index buffers with the
-// approved geometry, and restore its exact original material and UVs on demand.
-function presentationFinish(meshes,styleFor){
-  const parts=meshes.map(mesh=>({mesh,style:styleFor(mesh)})).filter(({style})=>style);
-  const textures=new Map(),variants=new Map();
-  return {
-    available:parts.length>0,count:parts.length,
-    set(on){
-      for(const part of parts){
-        const {mesh,style}=part;
-        if(on&&!part.variant){
-          part.material=mesh.material;part.geometry=mesh.geometry;
-          if(!textures.has(style))textures.set(style,finishTexture(style));
-          const key=style+'|'+part.material.uuid;
-          if(!variants.has(key)){
-            const material=part.material.clone();
-            material.clippingPlanes=part.material.clippingPlanes;
-            material.map=textures.get(style);material.userData.acsAssumedFinish=true;
-            if(style!=='tile'){
-              const industrial=style==='industrial_cladding';
-              material.color.set(industrial?0x98a5a9:0xe1d2b7);
-              material.bumpMap=material.map;
-              material.bumpScale=industrial ? .016 : .003;
-              material.roughness=industrial ? .62 : .94;
-              material.metalness=industrial ? .35 : 0;
-            }
-            variants.set(key,material);
-          }
-          part.variant=variants.get(key);
-          part.surface=new THREE.BufferGeometry();
-          for(const [name,attribute] of Object.entries(part.geometry.attributes))part.surface.setAttribute(name,attribute);
-          part.surface.setIndex(part.geometry.index);
-          part.surface.setAttribute('uv',(style==='tile'?floorFinishUVs:wallFinishUVs)(part.geometry,mesh.matrixWorld));
-        }
-        if(part.variant){
-          mesh.geometry=on?part.surface:part.geometry;
-          mesh.material=on?part.variant:part.material;
-        }
-      }
-    },
-    dispose(){
-      this.set(false);
-      for(const part of parts)if(part.surface){
-        // Do not dispose shared canonical vertex/index buffers.
-        for(const name of Object.keys(part.surface.attributes))if(name!=='uv')part.surface.deleteAttribute(name);
-        part.surface.setIndex(null);part.surface.dispose();
-      }
-      variants.forEach(material=>material.dispose());textures.forEach(texture=>texture.dispose());
-    }
-  };
-}
-function floorFinish(meshes){
-  return presentationFinish(meshes,mesh=>{
-    const id=mesh.userData.acsViewerIdentity;
-    return id.kind==='FLOOR'&&id.name.includes('|slab|')&&mesh.material.isMeshStandardMaterial&&!mesh.material.map?'tile':null;
-  });
-}
-function architecturalFinish(meshes){
-  return presentationFinish(meshes,mesh=>{
-    const style=mesh.userData.acsOptionalWallFinish;
-    return mesh.userData.acsViewerIdentity.kind==='WALL'&&['industrial_cladding','plaster'].includes(style)&&
-      mesh.material.isMeshStandardMaterial&&!mesh.material.transparent&&!mesh.material.map&&mesh.geometry.hasAttribute('normal')?style:null;
-  });
 }
 function lineSet(values,color,opacity){
   const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(values,3));
@@ -485,28 +373,29 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   catch(error){releaseObject(scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك متابعة المخطط ثنائي الأبعاد والحفظ والتصدير.');}
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');
   const rendererName=String(debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):'unavailable'),software=/swiftshader|llvmpipe|software|microsoft basic render/i.test(rendererName);
-  let quality=chooseQuality(software?46:0),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior';
+  // Device tier (render/realism.mjs): resolution, shadow map, AO and water motion.
+  const tierFor=name=>realismTier({software,override:name,maxTextureSize:renderer.capabilities.maxTextureSize,webgl2:renderer.capabilities.isWebGL2});
+  let tier=tierFor(options.quality),quality=qualityOf(tier),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior',ao=null,still=null,realOn=true;
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio));
-  renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.9;
+  renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.localClippingEnabled=true;
-  const environmentScene=new RoomEnvironment(),pmrem=new THREE.PMREMGenerator(renderer),environment=pmrem.fromScene(environmentScene,.04);
-  scene.environment=environment.texture;environmentScene.dispose();pmrem.dispose();
-  const sky=skyTexture();scene.background=sky;scene.fog=new THREE.Fog(0xd3dbd9,extent*4,extent*17);
-  scene.add(new THREE.HemisphereLight(0xdcebff,0x8a7b68,.55));
-  const sun=new THREE.DirectionalLight(0xfff0d8,2.9);sun.position.copy(center).addScaledVector(front,extent*.75).addScaledVector(side,extent*.9).addScaledVector(up,extent*1.35);
-  let sunHour=10;
+  // The artifact declares no north: the Riyadh sun path is turned so that the
+  // default mid-afternoon sun lights the entrance facade obliquely.
+  const north=northFacing(front,side);
+  const sky=createSky(renderer,{sun:sunDirection(solarPosition(),north),size:tier.name==='high'?384:256});
+  scene.environment=sky.environment;scene.background=sky.texture;scene.fog=new THREE.Fog(sky.fog,extent*4,extent*17);
+  const hemisphere=new THREE.HemisphereLight(0xcfe2ff,0x8a7a62,.3);scene.add(hemisphere);
+  const sun=new THREE.DirectionalLight(0xffffff,3);
+  let sunHour=15.5;
   // A presentation sun, not a solar study: the artifact declares no north.
-  function applySun(hour){
-    sunHour=THREE.MathUtils.clamp(Number(hour)||10,6,18);
-    const t=(sunHour-6)/12,elevation=THREE.MathUtils.degToRad(9+62*Math.sin(Math.PI*t)),azimuth=THREE.MathUtils.degToRad((t-.5)*150+40);
-    const flat=new THREE.Vector3().addScaledVector(front,Math.cos(azimuth)).addScaledVector(side,Math.sin(azimuth));
-    sun.position.copy(center).addScaledVector(flat,extent*1.6*Math.cos(elevation)).addScaledVector(up,extent*1.6*Math.sin(elevation));
-    const warm=1-Math.sin(Math.PI*t);sun.color.setRGB(1,.94-.2*warm,.85-.42*warm);sun.intensity=2.9-1.1*warm;
+  function applySun(hour,skyToo=true){
+    sunHour=THREE.MathUtils.clamp(Number(hour)||15.5,6,18);
+    const direction=sunDirection(solarPosition({hour:sunHour}),north);
+    sunLight(sun,direction);fitShadow(sun,bounds,direction,quality.shadow);
+    if(skyToo){sky.update(direction);scene.environment=sky.environment;}
   }
-  applySun(sunHour);
-  sun.target.position.copy(center);sun.castShadow=true;sun.shadow.mapSize.set(quality.shadow,quality.shadow);sun.shadow.bias=-.00018;sun.shadow.normalBias=.03;
-  Object.assign(sun.shadow.camera,{left:-extent*.85,right:extent*.85,top:extent*.85,bottom:-extent*.85,near:.1,far:extent*5});scene.add(sun,sun.target);
-  const fill=new THREE.DirectionalLight(0xcfe2ff,.5);fill.position.copy(center).addScaledVector(front,-extent).addScaledVector(side,-extent).addScaledVector(up,extent*.4);scene.add(fill);
+  sun.castShadow=true;scene.add(sun,sun.target);applySun(sunHour,false);
+  const fill=new THREE.DirectionalLight(0xcfe2ff,.2);fill.position.copy(center).addScaledVector(front,-extent).addScaledVector(side,-extent).addScaledVector(up,extent*.4);scene.add(fill);
   // One room lamp for the interior view only. It always exists (fixed light count,
   // no shader recompiles) and is off in every other view.
   const lamp=new THREE.PointLight(0xfff1dc,0,0,2);lamp.userData.presentationOnly=true;scene.add(lamp);
@@ -521,6 +410,23 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   for(let x=gx0;x<=gx1+1e-6;x+=gridCell)(Math.round(x/gridCell)%5===0?major:minor).push(x,gridY,gz0,x,gridY,gz1);
   for(let z=gz0;z<=gz1+1e-6;z+=gridCell)(Math.round(z/gridCell)%5===0?major:minor).push(gx0,gridY,z,gx1,gridY,z);
   const gridMinor=lineSet(minor,0x43535c,.13),gridMajorLines=lineSet(major,0x43535c,.3);scene.add(gridMinor,gridMajorLines);
+  // Realistic surfaces (render/realism.mjs), reversible and in groups: walls follow
+  // «ألوان الجدران», floor slabs the tile choice, the rest «خامات واقعية». The
+  // approved meshes keep their geometry; only the material shown on them changes.
+  const surfaces=createLook({tier,maxAnisotropy:renderer.capabilities.getMaxAnisotropy()}),floorSlabs=[];let eligibleWalls=0;
+  for(const mesh of meshes){
+    const identity=mesh.userData.acsViewerIdentity,material=mesh.material,roofLevel=roofLevels.has(identity.level);
+    if(Array.isArray(material)||!material?.isMeshStandardMaterial)continue;
+    const hinted=['plaster','industrial_cladding'].includes(mesh.userData.acsOptionalWallFinish)&&!material.transparent&&!material.map?mesh.userData.acsOptionalWallFinish:null;
+    const choice=classifyApprovedPart({kind:identity.kind,material:material.name,finish:hinted,roofLevel});
+    if(!choice||!surfaces.assign(mesh,choice.kind,{keepColor:choice.keepColor,group:choice.group}))continue;
+    if(hinted&&choice.group==='walls')eligibleWalls++;
+    if(choice.group==='floors'&&!roofLevel&&identity.name.includes('|slab|')&&!material.map)floorSlabs.push([mesh,choice.keepColor]);
+  }
+  surfaces.assign(ground,'desert',{group:'site'});
+  // The scale grid reads as a drawing over a realistic ground: off until asked for.
+  let gridOn=false;gridMinor.visible=gridMajorLines.visible=false;
+  const edgeOpacity=on=>{for(const line of edgeLines.values())line.material.opacity=on?.14:.34;};edgeOpacity(true);
   // Sun and model are static: the shadow map is refreshed only when visibility
   // or the cut changes, not on every camera frame.
   renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
@@ -536,15 +442,20 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   floors.disabled=!levels.size;
   const reset=element('button','إعادة الضبط',toolbar);reset.type='button';
   const tourButton=element('button','جولة تلقائية',toolbar);tourButton.type='button';tourButton.setAttribute('aria-pressed','false');
+  // «لقطة عالية الجودة»: the current view as a still with soft shadows and sky
+  // occlusion, accumulated over several seconds and saved as a PNG.
+  const stillButton=element('button','لقطة عالية الجودة',toolbar);stillButton.type='button';stillButton.title='صورة ثابتة بظلال ناعمة وإضاءة أدقّ للمنظر الحالي، تُحفظ على جهازك';
   const more=element('details',null,toolbar,'av-more');element('summary','خيارات العرض',more);const moreBody=element('div',null,more,'av-more-body');
-  const finish=floorFinish(meshes),walls=architecturalFinish(meshes);
+  const walls={available:eligibleWalls>0,count:eligibleWalls},finish={available:floorSlabs.length>0};
   const wallLabel=element('label','ألوان الجدران',moreBody),wallMode=element('select',null,wallLabel);
   wallMode.setAttribute('aria-label','ألوان الجدران');
   const sourceOption=element('option','ألوان الملف المصدر',wallMode);sourceOption.value='source';
-  if(walls.available){const choice=element('option','تشطيب معماري افتراضي',wallMode);choice.value='assumed';wallMode.value='assumed';walls.set(true);}
+  if(walls.available){const choice=element('option','تشطيب معماري افتراضي',wallMode);choice.value='assumed';wallMode.value='assumed';}
   else wallLabel.hidden=true;
+  const realButton=element('button','خامات واقعية',moreBody);realButton.type='button';realButton.setAttribute('aria-pressed','true');
   const finishButton=element('button','تشطيب أرضية افتراضي · بلاط ٦٠ سم',moreBody);
   finishButton.type='button';finishButton.hidden=!finish.available;finishButton.setAttribute('aria-pressed','false');
+  const gridButton=element('button','شبكة القياس',moreBody);gridButton.type='button';gridButton.setAttribute('aria-pressed','false');
   const qualityButton=element('button','الجودة: '+quality.name,moreBody);qualityButton.type='button';
   // On a phone the room names pile over the model, so they start hidden there.
   const phone=globalThis.matchMedia?.('(max-width: 600px)')?.matches===true;
@@ -566,9 +477,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const close=element('button','✕',head,'av-info-close');close.type='button';close.setAttribute('aria-label','إغلاق البطاقة');close.addEventListener('click',()=>select(null));
     if(detail)element('span',detail,inspector);inspector.hidden=false;return inspector;
   }
-  const hint=element('p','اسحب للتدوير · إصبعان للتقريب والتحريك · مربع الشبكة = '+gridCell+' م',shell,'av-help');
+  const hint=element('p','',shell,'av-help');
+  const hintText=()=>{hint.textContent='اسحب للتدوير · إصبعان للتقريب والتحريك'+(gridOn?' · مربع الشبكة = '+gridCell+' م':'');};hintText();
   const disclosure=element('details',null,shell,'av-evidence');element('summary','حدود العرض',disclosure);
   element('p','الأبعاد من الملف المعتمد. الخامات والإضاءة والسماء وأسماء الغرف وشخصا المقياس للعرض فقط ولا تدخل في التصدير. الملف لا يحدد الشمال، فالظلال ليست دراسة شمسية.',disclosure);
+  element('p','«خامات واقعية» مظهر تقريبي للجص والبلاط والزجاج والماء والعشب والأرض حول المبنى، يُرسم في جهازك ولا يغيّر شكل المبنى ولا أبعاده.',disclosure);
   if(walls.available)element('p','«تشطيب معماري افتراضي» يُطبَّق على الجدران التي لم تُحدَّد خامتها؛ اختر «ألوان الملف المصدر» لرؤية الألوان الأصلية.',disclosure);
   if(roofLevels.size)element('p','السطح جزء من النسخة المعتمدة وغير مشغول؛ الحواجز الظاهرة هي الموجودة في الملف فقط.',disclosure);
   else if(!kinds.has('ROOF'))element('p','هذا الملف لا يحتوي سقفًا علويًا. «سقف افتراضي» بلاطة للعرض فقط ولا تدخل في النسخة أو التصدير.',disclosure);
@@ -616,13 +529,14 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const telemetry={revisionId,modelHash:marker.model_hash,meshCount:meshes.length,triangleCount:triangles,quality:quality.name,qualityReason:software?'reported software renderer; canonical geometry unchanged':'conservative initial quality; optional measured adjustment',rendererName,renderCalls:0,previewFrames:0,settledFrames:0,lastFrame:null,activeAnimation:false,frameIntervalsMs:[],frameIntervalScope:'consecutive requestAnimationFrame callbacks within one active preset transition; excludes idle/screenshot gaps',detailGroupSize:0,
     objectGroups:[...groups.entries()].filter(([key])=>key.startsWith('source|')).slice(0,256).map(([,items])=>{const box=new THREE.Box3();for(const mesh of items)box.union(new THREE.Box3().setFromObject(mesh));return {...items[0].userData.acsApprovedObjectSource,meshCount:items.length,center:box.getCenter(new THREE.Vector3()).toArray()};}),
     rackGroups:[...groups.entries()].filter(([key,items])=>/^FURN\|F-?\d+\|[^|]+\|rack\d+r\d+$/.test(key)&&items.length>1).map(([name,items])=>{const box=new THREE.Box3();for(const mesh of items)box.union(new THREE.Box3().setFromObject(mesh));return{name,meshCount:items.length,center:box.getCenter(new THREE.Vector3()).toArray()};}),
-    presentation:{wallFinish:wallMode.value,eligibleWalls:walls.count,floorFinishShown:false,detailInstances,roofPieces,assumedRoofShown:false,roofSource:roofLevels.size?'artifact':roofPieces?'assumed':'none',roofShown:roofLevels.size>0,figures:figures.children.length/2,sunHour,tour:false,edgeSegments,edgeLayers:edgeLines.size,roomLabels:labels.length,labelLevel:null,labelsShown:0,labelsDecluttered:0,gridCellM:gridCell,clippingPlanes:1,animatedTransitions:true,roofInArtifact:kinds.has('ROOF')||roofLevels.size>0,entranceSide:frontKey,entranceDetected:facadeKey[1]>0}};
+    presentation:{wallFinish:wallMode.value,eligibleWalls:walls.count,floorFinishShown:false,detailInstances,roofPieces,assumedRoofShown:false,roofSource:roofLevels.size?'artifact':roofPieces?'assumed':'none',roofShown:roofLevels.size>0,figures:figures.children.length/2,sunHour,tour:false,edgeSegments,edgeLayers:edgeLines.size,roomLabels:labels.length,labelLevel:null,labelsShown:0,labelsDecluttered:0,gridCellM:gridCell,clippingPlanes:1,animatedTransitions:true,roofInArtifact:kinds.has('ROOF')||roofLevels.size>0,entranceSide:frontKey,entranceDetected:facadeKey[1]>0,
+      realism:{tier:tier.name,reason:tier.reason,materials:true,kinds:{...surfaces.kinds},sky:true,shadowMap:sun.shadow.mapSize.x,ao:false,grid:false,still:'idle'}}};
   container.acsViewer=telemetry;container.dataset.revision=revisionId;
   // One still of the view as the owner placed it (ui/photoreal.mjs): drawn at `ratio`, handed to `read` in the same task, then drawn as it was.
   container.acsStill=(ratio,read)=>{if(disposed||lost)return null;const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   const info=()=>{evidence.textContent=`revision=${revisionId}\nmodel=${marker.model_hash}\nmeshes=${meshes.length}; triangles=${triangles}; quality=${quality.name}\nrender CPU submission (ms)=${measuredMs===null?'not measured':measuredMs.toFixed(2)}; device/browser=${navigator.userAgent}\nviewport=${stage.clientWidth}x${stage.clientHeight}; DPR=${renderer.getPixelRatio()}`;};
   const preview=orbitPreview([...meshes,ground],[figures,gridMinor,...edgeLines.values(),...detailObjects.filter(item=>item.group!=='roof').map(item=>item.object)]);
-  const canDraw=()=>!disposed&&!lost&&!document.hidden&&current()&&container.isConnected&&stage.clientWidth>0&&stage.clientHeight>0;
+  const canDraw=()=>!disposed&&!lost&&!still?.active&&!document.hidden&&current()&&container.isConnected&&stage.clientWidth>0&&stage.clientHeight>0;
   const motion=cameraFrameQueue(canDraw,()=>software||slowDevice||measuredMs>45,paint);
   function render(){motion.cancel();paint(false);}
   function paint(moving){
@@ -632,7 +546,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
     labelLayer.hidden=moving;
     const start=performance.now();
-    if(moving)preview.draw(renderer,scene,camera);else renderer.render(scene,camera);
+    // Water moves with time on every drawn frame; there is no idle loop for it.
+    surfaces.tick(start);
+    if(moving)preview.draw(renderer,scene,camera);else if(ao)ao.render();else renderer.render(scene,camera);
     const ms=performance.now()-start;telemetry.renderCalls++;
     telemetry.lastFrame={mode:moving?'motion-preview':'settled',pixelRatio:ratio,width:canvas.width,height:canvas.height,drawCalls:renderer.info.render.calls};
     if(moving){telemetry.previewFrames++;return;}
@@ -641,7 +557,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     info();
     if(!autoAdjusted&&samples.length===12){
       autoAdjusted=true;const stable=samples.slice(2).sort((a,b)=>a-b);
-      if(stable[Math.floor(stable.length/2)]>45&&quality.pixelRatio>1)Promise.resolve().then(()=>{if(!disposed)applyQuality(true);});
+      if(stable[Math.floor(stable.length/2)]>45&&quality.pixelRatio>1)Promise.resolve().then(()=>{if(!disposed)applyQuality('low');});
     }
   }
   function stopMotion(){if(frame)cancelAnimationFrame(frame);frame=0;transition=null;telemetry.activeAnimation=false;}
@@ -759,39 +675,106 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   };
   const resize=()=>{if(disposed||lost)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
   const visibility=()=>{if(document.hidden){stopTour();stopMotion();motion.cancel();}else resize();};
-  function applyQuality(low){quality=chooseQuality(low?46:0);telemetry.quality=quality.name;renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio));sun.shadow.mapSize.set(quality.shadow,quality.shadow);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}renderer.shadowMap.needsUpdate=true;qualityButton.textContent='الجودة: '+quality.name;resize();}
+  // Quality is a device tier: resolution, shadow map size and AO change; the
+  // approved meshes do not.
+  function applyQuality(name){
+    tier=tierFor(name);quality=qualityOf(tier);telemetry.quality=quality.name;
+    renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio));applySun(sunHour,false);
+    renderer.shadowMap.needsUpdate=true;qualityButton.textContent='الجودة: '+quality.name;useAO(tier.ao);
+    Object.assign(telemetry.presentation.realism,{tier:tier.name,reason:tier.reason,shadowMap:quality.shadow});resize();
+  }
+  let aoRequest=0;
+  function useAO(on){
+    const request=++aoRequest;
+    if(!on){ao?.dispose();ao=null;telemetry.presentation.realism.ao=false;return;}
+    if(ao)return;
+    createAmbientOcclusion(renderer,scene,camera,{clippingPlanes:clipPlanes,transparent:mesh=>mesh.material?.transparent===true,focus:()=>camera.position.distanceTo(controls.target)})
+      .then(pass=>{if(disposed||request!==aoRequest){pass.dispose();return;}ao=pass;telemetry.presentation.realism.ao=true;render();}).catch(()=>{});
+  }
   const observer=new ResizeObserver(resize);controls.addEventListener('change',controlsChanged);
   canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('keydown',keydown);document.addEventListener('visibilitychange',visibility);
   for(const [name,button]of Object.entries(buttons))button.addEventListener('click',()=>{stopTour();preset(name);});
   tourButton.addEventListener('click',()=>{if(tour)stopTour();else startTour();});
   detailButton.addEventListener('click',()=>{detailOn=!detailOn;detailButton.setAttribute('aria-pressed',String(detailOn));setVisibility();render();});
   roofButton.addEventListener('click',()=>{roofOn=!roofOn;roofButton.setAttribute('aria-pressed',String(roofOn));setVisibility();render();});
-  sunRange.addEventListener('input',()=>{applySun(sunRange.value);telemetry.presentation.sunHour=sunHour;renderer.shadowMap.needsUpdate=true;render();});
-  floors.addEventListener('change',()=>{select(null,false);preset(currentPreset);});reset.addEventListener('click',()=>{stopTour();floors.value='all';select(null,false);preset('exterior');});qualityButton.addEventListener('click',()=>applyQuality(quality.pixelRatio>1));
+  // Dragging moves the sun and its shadows; the sky's glow follows on release.
+  sunRange.addEventListener('input',()=>{applySun(sunRange.value,false);telemetry.presentation.sunHour=sunHour;renderer.shadowMap.needsUpdate=true;render();});
+  sunRange.addEventListener('change',()=>{applySun(sunRange.value,true);render();});
+  floors.addEventListener('change',()=>{select(null,false);preset(currentPreset);});reset.addEventListener('click',()=>{stopTour();floors.value='all';select(null,false);preset('exterior');});qualityButton.addEventListener('click',()=>applyQuality(TIER_ORDER[(TIER_ORDER.indexOf(tier.name)+1)%TIER_ORDER.length]));
   wallMode.addEventListener('change',()=>{
     const assumed=wallMode.value==='assumed';
-    walls.set(assumed);finishNote.textContent=assumed?'تشطيب جدران افتراضي':'ألوان الملف المصدر';
+    surfaces.setGroup('walls',assumed);finishNote.textContent=assumed?'تشطيب جدران افتراضي':'ألوان الملف المصدر';
     telemetry.presentation.wallFinish=wallMode.value;render();
   });
   finishButton.addEventListener('click',()=>{
     const on=finishButton.getAttribute('aria-pressed')!=='true';
-    finish.set(on);finishButton.setAttribute('aria-pressed',String(on));telemetry.presentation.floorFinishShown=on;render();
+    for(const [mesh,keepColor] of floorSlabs)surfaces.assign(mesh,on?'ceramic_tile':'concrete_polished',{group:'floors',keepColor});
+    finishButton.setAttribute('aria-pressed',String(on));telemetry.presentation.floorFinishShown=on;telemetry.presentation.realism.kinds={...surfaces.kinds};render();
   });
+  realButton.addEventListener('click',()=>{
+    realOn=!realOn;for(const group of ['site','floors','other'])surfaces.setGroup(group,realOn);edgeOpacity(realOn);
+    realButton.setAttribute('aria-pressed',String(realOn));telemetry.presentation.realism.materials=realOn;renderer.shadowMap.needsUpdate=true;render();
+  });
+  gridButton.addEventListener('click',()=>{
+    gridOn=!gridOn;gridMinor.visible=gridMajorLines.visible=gridOn;gridButton.setAttribute('aria-pressed',String(gridOn));telemetry.presentation.realism.grid=gridOn;hintText();render();
+  });
+  still=createStill({renderer,scene,camera,host:stage,sun,bounds,tier,lights:[hemisphere,fill],fileName:'acs-لقطة.png',
+    onStart:()=>{stopTour();stopMotion();motion.cancel();controls.enabled=false;labelLayer.hidden=true;telemetry.presentation.realism.still='rendering';},
+    onEnd:state=>{controls.enabled=true;telemetry.presentation.realism.still=state;applySun(sunHour,false);renderer.shadowMap.needsUpdate=true;render();}});
+  stillButton.addEventListener('click',()=>{if(!still.active)still.start(options.still);});
   labelButton.addEventListener('click',()=>{labelsOn=!labelsOn;labelButton.setAttribute('aria-pressed',String(labelsOn));render();});
   function dispose(){
     if(disposed)return;disposed=true;stopTour();stopMotion();motion.cancel();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
     if(current())options.onSelectObject?.(null);
     canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
-    walls.dispose();finish.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;environment.dispose();sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
+    still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
   }
   const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('فُقد سياق الرسوم. المخطط ثنائي الأبعاد متاح؛ استخدم إعادة محاولة 3D لاستعادة العرض.');};
   const contextRestored=()=>{lost=false;resize();};canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('webglcontextrestored',contextRestored);
   if(!current()){dispose();return()=>{};}
-  container.replaceChildren(shell);observer.observe(stage);resize();preset('exterior',false);
+  container.replaceChildren(shell);observer.observe(stage);resize();preset('exterior',false);useAO(tier.ao);
   // This is telemetry, not an FPS/GPU-completion benchmark. First software frames
   // can be slow; the user can choose economy without dropping canonical meshes.
   telemetry.inspect=()=>({...telemetry,inspect:undefined,camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
   return dispose;
+}
+
+// A software rasteriser (SwiftShader, llvmpipe) gets the economy tier.
+function softwareRenderer(renderer){
+  const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');
+  return /swiftshader|llvmpipe|software|microsoft basic render/i.test(String(debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):''));
+}
+// Realistic surfaces for the designer's parts (by their names, colours and shape),
+// a tiled coping around each pool and the ground beyond the plot. The coping and
+// the ground are presentation objects outside the model: never exported, never
+// counted, never in AR.
+const INDUSTRIAL=/rack|pallet|dock|sectional|forklift|warehouse|crane|مستودع/i;
+function dressDesignerModel(root,surfaces,presentation,bounds){
+  const meshes=[];root.traverse(object=>{if(object.isMesh)meshes.push(object);});
+  const names=object=>{const out=[];if(object.material&&!Array.isArray(object.material))out.push(object.material.name);for(let node=object;node&&node!==root;node=node.parent)out.push(node.name);return out;};
+  const industrial=meshes.some(mesh=>names(mesh).some(name=>INDUSTRIAL.test(name||'')));
+  const pools=[],grounds=[];
+  for(const mesh of meshes){
+    if(Array.isArray(mesh.material)||!mesh.material)continue;
+    const box=new THREE.Box3().setFromObject(mesh),d=box.getSize(new THREE.Vector3());
+    const {kind,keepColor}=classifyDesignerPart(names(mesh),{color:mesh.material.color,vertexColors:Boolean(mesh.geometry.attributes.color),flat:d.y<.6&&Math.max(d.x,d.z)>1,industrial});
+    if(!kind||!surfaces.assign(mesh,kind,{keepColor,group:'model'}))continue;
+    if(kind==='water'&&d.x>1&&d.z>1&&d.x<80&&d.z<80)pools.push(box);
+    if(['sand','asphalt','paving','grass'].includes(kind)&&d.y<.6)grounds.push(box.min.y);
+  }
+  const coping=new THREE.MeshStandardMaterial({color:0xece5d6});
+  for(const box of pools){
+    const w=.3,y0=box.max.y-.02,y1=box.max.y+.1;
+    for(const [x0,z0,x1,z1] of [[box.min.x-w,box.min.z-w,box.max.x+w,box.min.z],[box.min.x-w,box.max.z,box.max.x+w,box.max.z+w],[box.min.x-w,box.min.z,box.min.x,box.max.z],[box.max.x,box.min.z,box.max.x+w,box.max.z]]){
+      const piece=new THREE.Mesh(new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0),coping);piece.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
+      piece.castShadow=piece.receiveShadow=true;piece.userData.acsCoping=true;piece.userData.presentationOnly=true;presentation.add(piece);surfaces.assign(piece,'coping',{group:'context'});
+    }
+  }
+  const size=bounds.getSize(new THREE.Vector3()),radius=Math.max(size.x,size.z,20)*14;
+  const land=new THREE.Mesh(new THREE.CircleGeometry(radius,72),new THREE.MeshStandardMaterial({color:0xc8b28a}));
+  land.rotation.x=-Math.PI/2;land.position.set((bounds.min.x+bounds.max.x)/2,(grounds.length?Math.min(...grounds):bounds.min.y)-.03,(bounds.min.z+bounds.max.z)/2);
+  land.receiveShadow=true;land.userData.presentationOnly=true;presentation.add(land);surfaces.assign(land,'desert',{group:'context'});
+  return {industrial,pools:pools.length};
 }
 
 // Storeys and roof of a designer model, from the names its parts carry: L0, L1,
@@ -852,26 +835,31 @@ export async function showDesignerModel(container, bytes, options={}) {
   // alpha: an AR session shows the camera behind the model.
   try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:false});}
   catch(error){releaseObject(gltf.scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
-  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,2));
+  // Realism (presentation only, see render/realism.mjs): a device tier, a sky and
+  // its image-based light, the Riyadh afternoon sun, and PBR surfaces by part name.
+  const tier=realismTier({software:softwareRenderer(renderer),override:options.quality,maxTextureSize:renderer.capabilities.maxTextureSize,webgl2:renderer.capabilities.isWebGL2});
+  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,tier.pixelRatio));
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
   renderer.localClippingEnabled=true;
-  const environmentScene=new RoomEnvironment(),pmrem=new THREE.PMREMGenerator(renderer),environment=pmrem.fromScene(environmentScene,.04);
-  scene.environment=environment.texture;environmentScene.dispose();pmrem.dispose();
-  scene.background=new THREE.Color('#c9d6df');
-  scene.add(new THREE.HemisphereLight(0xdcebff,0x7a6b58,.55));
-  const sun=new THREE.DirectionalLight(0xfff0d8,2.6);sun.position.set(center.x+extent*.6,center.y+extent*1.2,center.z+extent*.8);sun.target.position.copy(center);scene.add(sun,sun.target);
+  const sunDir=sunDirection(solarPosition());
+  const sky=createSky(renderer,{sun:sunDir,size:tier.name==='high'?384:256});
+  scene.environment=sky.environment;scene.background=sky.texture;scene.fog=new THREE.Fog(sky.fog,extent*3,extent*16);
+  const hemisphere=new THREE.HemisphereLight(0xcfe2ff,0x8a7a62,.35);scene.add(hemisphere);
+  const sun=new THREE.DirectionalLight(0xffffff,3);sunLight(sun,sunDir);scene.add(sun,sun.target);fitShadow(sun,bounds,sunDir,tier.shadow);
   // Shadows give a small model (a villa, a building) its depth; a very large one
   // (every pallet of a warehouse) keeps the frame rate instead.
-  let triangles=0;gltf.scene.traverse(object=>{if(object.isMesh)triangles+=(object.geometry.index?.count||object.geometry.attributes.position?.count||0)/3;});
+  let triangles=0,modelMeshes=0;gltf.scene.traverse(object=>{if(object.isMesh){modelMeshes++;triangles+=(object.geometry.index?.count||object.geometry.attributes.position?.count||0)/3;}});
   if(triangles<400000){
-    renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
-    const reach=extent*.75;Object.assign(sun.shadow.camera,{left:-reach,right:reach,top:reach,bottom:-reach,near:.1,far:extent*4});sun.shadow.bias=-.0004;
+    renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;sun.castShadow=true;
     gltf.scene.traverse(object=>{if(object.isMesh){object.castShadow=true;object.receiveShadow=true;}});
   }
   // One horizontal cut for every material: a floor's rooms seen from above, or
   // the top floor without its roof. Off until a floor is chosen.
   const cut=new THREE.Plane(new THREE.Vector3(0,-1,0),1e9);
   gltf.scene.traverse(object=>{if(!object.isMesh)return;for(const material of Array.isArray(object.material)?object.material:[object.material])material.clippingPlanes=[cut];});
+  const surfaces=createLook({tier,maxAnisotropy:renderer.capabilities.getMaxAnisotropy()});
+  const presentation=new THREE.Group();presentation.userData.presentationOnly=true;scene.add(presentation);
+  dressDesignerModel(gltf.scene,surfaces,presentation,bounds);
   const camera=new THREE.PerspectiveCamera(45,1,Math.max(.05,extent/4000),extent*30);
   const shell=element('div',null,null,'cw-designer-viewer');
   const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px';
@@ -879,8 +867,46 @@ export async function showDesignerModel(container, bytes, options={}) {
   const canvas=renderer.domElement;canvas.style.cssText='width:100%;height:100%;display:block;touch-action:none';canvas.tabIndex=0;
   canvas.setAttribute('aria-label','مجسّم المصمم ثلاثي الأبعاد');stage.append(canvas);
   const controls=new OrbitControls(camera,canvas);controls.maxDistance=extent*8;controls.maxPolarAngle=Math.PI*.98;controls.enableDamping=false;
-  let disposed=false;
-  const render=()=>{if(!disposed)renderer.render(scene,camera);};
+  let disposed=false,ao=null,settleTimer=0,water=null,lastInput=performance.now(),visible=true,degraded=false,still=null;
+  // A frame: water time, then AO only for a settled view (never while walking or
+  // dragging), so moving stays as fast as it was.
+  const draw=settled=>{
+    if(disposed||still?.active||renderer.xr.isPresenting)return;
+    surfaces.tick(performance.now());
+    if(ao&&settled&&!walk)ao.render();else renderer.render(scene,camera);
+  };
+  const render=()=>{
+    if(disposed)return;draw(!ao);lastInput=performance.now();
+    if(ao){clearTimeout(settleTimer);settleTimer=setTimeout(()=>draw(true),180);}
+    startWater();
+  };
+  // The pool's surface moves at about 30 frames a second while the model is on
+  // screen and someone used it in the last minute; never on weak devices or with
+  // reduced motion, and never while the page is hidden.
+  function startWater(){
+    if(water||disposed||!tier.water||!surfaces.hasWater)return;
+    let last=0;const gaps=[],frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),box=new THREE.Box3();
+    // Only while a pool is actually in the picture.
+    const pool=()=>{matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
+      return surfaces.waterMeshes().some(mesh=>mesh.visible&&frustum.intersectsBox(box.setFromObject(mesh)));};
+    const tick=now=>{
+      if(disposed||document.hidden||!visible||now-lastInput>60000){water=null;return;}
+      if(now-last>=32&&pool()){
+        if(last&&!walk&&!still?.active){gaps.push(now-last);if(gaps.length>=24){gaps.sort((a,b)=>a-b);if(gaps[12]>70)degrade();gaps.length=0;}}
+        last=now;if(!walk)draw(true);
+      }
+      water=requestAnimationFrame(tick);
+    };
+    water=requestAnimationFrame(tick);
+  }
+  // A device that cannot keep up drops AO, then resolution and the water motion.
+  function degrade(){
+    if(ao){ao.dispose();ao=null;}else if(renderer.getPixelRatio()>1){renderer.setPixelRatio(Math.max(1,renderer.getPixelRatio()*.75));resize();}
+    else{tier.water=false;surfaces.setWaveScale(.6);}
+    degraded=true;
+  }
+  if(tier.ao)createAmbientOcclusion(renderer,scene,camera,{clippingPlanes:[cut],transparent:mesh=>mesh.material?.transparent===true,focus:()=>camera.position.distanceTo(controls.target)})
+    .then(pass=>{if(disposed){pass.dispose();return;}ao=pass;draw(true);}).catch(()=>{});
   const look=(position,target)=>{camera.position.copy(position);controls.target.copy(target);camera.updateProjectionMatrix();controls.update();render();};
   // Frame a box from a direction, wide enough for the canvas: a phone in portrait
   // sees less across than up and down.
@@ -889,7 +915,10 @@ export async function showDesignerModel(container, bytes, options={}) {
     const distance=sphere.radius/Math.sin(Math.min(vertical,across)/2)*1.02;
     look(sphere.center.clone().addScaledVector(direction.clone().normalize(),distance),sphere.center);
   };
-  const home=()=>fit(bounds,new THREE.Vector3(.55,.55,.75));
+  // From the sunny side, 55 degrees off the sun and a little above eye level:
+  // the facades in view are lit, the shadows fall away from the camera.
+  const homeDirection=new THREE.Vector3(sunDir.x,0,sunDir.z).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),THREE.MathUtils.degToRad(55)).multiplyScalar(.9).setY(.42);
+  const home=()=>fit(bounds,homeDirection);
   // Floors and the roof from the names the designer gives its parts: every pilot
   // model names storeys L0, L1, level_L2 or B1, and the roof RF, ROOF, roof or
   // «ROOF_السطح»; some (the villa) have no separate roof.
@@ -952,6 +981,12 @@ export async function showDesignerModel(container, bytes, options={}) {
     ||(gltf.cameras||[]).find(c=>/aisle|driver|inside|interior|hall|dock|walk|lobby|living|majlis/i.test(c.name||''));
   let walk=null;
   const walkButton=button('تجوّل بالداخل',()=>{if(walk)stopWalk();else startWalk();},false);
+  // «لقطة عالية الجودة»: the current view as a still with soft shadows and sky
+  // occlusion, accumulated over several seconds, saved as a PNG (render/realism.mjs).
+  still=createStill({renderer,scene,camera,host:stage,sun,bounds,tier,lights:[hemisphere],fileName:'acs-لقطة.png',
+    onStart:()=>{if(walk)stopWalk();controls.enabled=false;},onEnd:()=>{controls.enabled=true;fitShadow(sun,bounds,sunDir,tier.shadow);renderer.shadowMap.needsUpdate=true;render();}});
+  const stillButton=button('لقطة عالية الجودة',()=>{if(!still.active)still.start(options.still);});
+  stillButton.title='صورة ثابتة بظلال ناعمة وإضاءة أدقّ للمنظر الحالي، تُحفظ على جهازك';
   function startWalk(){
     setCut(null);setRoof(true);markFloor(null);resetLabels();
     const start=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
@@ -1017,7 +1052,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   async function designerUSDZ(){
     if(usdzUrl)return usdzUrl;
     const {USDZExporter}=await import('three/addons/exporters/USDZExporter.js');
-    const scale=1.2/Math.max(size.x,size.z,1),copy=gltf.scene.clone(true),wrap=new THREE.Group();
+    const scale=1.2/Math.max(size.x,size.z,1),copy=surfaces.withSource(()=>gltf.scene.clone(true)),wrap=new THREE.Group();
     copy.scale.setScalar(scale);copy.position.set(-center.x*scale,-floor*scale,-center.z*scale);wrap.add(copy);wrap.updateMatrixWorld(true);
     const data=await new USDZExporter().parse(wrap,{quickLookCompatible:true});
     usdzUrl=URL.createObjectURL(new Blob([data],{type:'model/vnd.usdz+zip'}));
@@ -1030,7 +1065,8 @@ export async function showDesignerModel(container, bytes, options={}) {
   async function enterXR(mode){
     if(walk)stopWalk();
     const session=await navigator.xr.requestSession(mode,{optionalFeatures:['local-floor']});
-    const kept={background:scene.background,position:holder.position.clone(),scale:holder.scale.clone()};
+    const kept={background:scene.background,fog:scene.fog,position:holder.position.clone(),scale:holder.scale.clone()};
+    presentation.visible=false;scene.fog=null;
     if(mode==='immersive-ar'){
       const s=1.2/Math.max(size.x,size.z,1);scene.background=null;holder.scale.setScalar(s);holder.position.set(-center.x*s,-floor*s,-center.z*s-1.5);
     }else{
@@ -1039,7 +1075,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');
     session.addEventListener('end',()=>{
       renderer.setAnimationLoop(null);renderer.xr.enabled=false;
-      scene.background=kept.background;holder.position.copy(kept.position);holder.scale.copy(kept.scale);resize();home();
+      scene.background=kept.background;scene.fog=kept.fog;presentation.visible=true;holder.position.copy(kept.position);holder.scale.copy(kept.scale);resize();home();
     });
     await renderer.xr.setSession(session);
     renderer.setAnimationLoop(()=>renderer.render(scene,camera));
@@ -1052,22 +1088,28 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
 
   function dispose(){
-    if(disposed)return;disposed=true;stopWalk();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(disposed)return;still?.dispose();disposed=true;stopWalk();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(water)cancelAnimationFrame(water);water=null;clearTimeout(settleTimer);seen?.disconnect();ao?.dispose();ao=null;
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
     canvas.removeEventListener('webglcontextlost',contextLost);
-    releaseObject(scene);environment.dispose();scene.environment=null;renderer.renderLists.dispose();renderer.dispose();
+    surfaces.dispose();releaseObject(scene);sky.dispose();scene.environment=null;scene.background=null;renderer.renderLists.dispose();renderer.dispose();
     if(container.contains(shell))shell.remove();
   }
   const contextLost=event=>{event.preventDefault();dispose();options.onFailure?.('فُقد سياق الرسوم على هذا الجهاز. أعد فتح المجسّم أو نزّل الملف من ملفات التصميم.');};
   canvas.addEventListener('webglcontextlost',contextLost);
   if(!current()){dispose();return()=>{};}
-  container.replaceChildren(shell);observer.observe(stage);resize();home();
+  // The water and AO only run while the viewer is on screen.
+  const seen=globalThis.IntersectionObserver?new IntersectionObserver(rows=>{visible=rows.some(row=>row.isIntersecting);if(visible)startWater();}):null;
+  container.replaceChildren(shell);observer.observe(stage);seen?.observe(stage);resize();home();
   // Read-only state for tests and support; it changes nothing.
   container.acsDesignerViewer={inspect:()=>({walking:!!walk,camera:camera.position.toArray(),floor,eyeHeight,
     roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
     floors:levels.map(level=>({key:level.key,label:level.label,floor:level.floor})),cut:cutAt,shadows:renderer.shadowMap.enabled,
-    buttons:[...bar.querySelectorAll('button')].map(b=>b.textContent),xr:!!renderer.xr.isPresenting})};
+    buttons:[...bar.querySelectorAll('button')].map(b=>b.textContent),xr:!!renderer.xr.isPresenting,
+    model:{meshes:modelMeshes,triangles},
+    realism:{tier:tier.name,reason:tier.reason,pixelRatio:renderer.getPixelRatio(),shadowMap:sun.shadow.mapSize.x,ao:!!ao,water:!!water,waterSurfaces:surfaces.waterMeshes().length,
+      kinds:{...surfaces.kinds},sky:scene.background===sky.texture,coping:presentation.children.filter(o=>o.userData.acsCoping).length,degraded,still:still?.rendering?'rendering':still?.active?'done':'idle'}})};
   // One still of the view as the owner placed it (ui/photoreal.mjs), as the approved viewer draws one.
   container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   return dispose;

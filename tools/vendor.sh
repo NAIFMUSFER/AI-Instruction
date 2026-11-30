@@ -47,7 +47,7 @@ cp node_modules/pdfjs-dist/build/pdf.worker.min.mjs "$VEN/pdfjs@$PDFJS/pdf.worke
 python3 tools/vendor_manifest.py
 python3 tools/build_guest_apartment_usdz.py --install
 
-# --- التحقّق: نفس قائمة netlify-build.sh حرفاً بحرف (١٧ ملفّاً) --------------
+# --- التحقّق: نفس قائمة netlify-build.sh حرفاً بحرف (٢١ ملفّاً) --------------
 echo "▶ verifying vendored files"
 must=(
   "$VEN/three@$THREE/build/three.module.js"
@@ -65,10 +65,14 @@ must=(
   "$VEN/three@$THREE/examples/jsm/shaders/FXAAShader.js"
   "$VEN/three@$THREE/examples/jsm/shaders/CopyShader.js"
   "$VEN/three@$THREE/examples/jsm/shaders/SSAOShader.js"
+  "$VEN/three@$THREE/examples/jsm/postprocessing/GTAOPass.js"
+  "$VEN/three@$THREE/examples/jsm/shaders/GTAOShader.js"
+  "$VEN/three@$THREE/examples/jsm/shaders/PoissonDenoiseShader.js"
+  "$VEN/three@$THREE/examples/jsm/math/SimplexNoise.js"
   "$VEN/pdfjs@$PDFJS/pdf.min.mjs"
   "$VEN/pdfjs@$PDFJS/pdf.worker.min.mjs"
 )
-EXPECTED_VENDORED=17
+EXPECTED_VENDORED=21
 [ "${#must[@]}" -eq "$EXPECTED_VENDORED" ] || {
   echo "✗ vendored-file list has ${#must[@]} entries, expected $EXPECTED_VENDORED"
   echo "  حدّث EXPECTED_VENDORED عمداً — القائمة المتقلّصة هي كيف يصير أصلٌ ناقصٌ"

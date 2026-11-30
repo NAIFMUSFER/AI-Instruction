@@ -82,6 +82,8 @@ const overlapping=rows=>rows.filter((a,i)=>rows.some((b,j)=>j>i&&a.left<b.right&
   await labelToggle.click();assert.equal(await page.locator('.av-label:not([hidden])').count(),0);assert.equal(await labelToggle.getAttribute('aria-pressed'),'false');await labelToggle.click();assert.ok(await page.locator('.av-label:not([hidden])').count()>0);
   if(fixture.kind==='warehouse'){
    const rack=baseline.rackGroups.find(group=>group.meshCount>3);assert.ok(rack,'fixture contains a complete derived rack assembly');
+   // The open options panel can push the model above a phone's screen: pick on the visible canvas.
+   await page.locator('#cwViewer canvas').scrollIntoViewIfNeeded();
    const point=await page.evaluate(async center=>{const stats=document.querySelector('#cwViewer').acsViewer.inspect(),THREE=await import('three'),camera=new THREE.PerspectiveCamera(stats.fov,stats.aspect,.001,10000);camera.position.fromArray(stats.camera);camera.lookAt(new THREE.Vector3().fromArray(stats.target));camera.updateMatrixWorld();const p=new THREE.Vector3().fromArray(center).project(camera),rect=document.querySelector('#cwViewer canvas').getBoundingClientRect();return{x:rect.x+(p.x+1)*rect.width/2,y:rect.y+(1-p.y)*rect.height/2};},rack.center);
    await page.mouse.click(point.x,point.y);await page.locator('[data-view="detail"]').click();await page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation);
    const picked=await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect());assert.equal(picked.detailGroupSize,rack.meshCount,'picking a rack part and requesting detail frames its complete assembly');assert.equal(picked.meshCount,baseline.meshCount);assert.equal(picked.modelHash,fixture.model_hash);
