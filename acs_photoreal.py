@@ -10,8 +10,9 @@ posts it to /v1/projects/<id>/workspace/photoreal. The server:
      configured (FAL_KEY), the capture is not a PNG within 4 MB and 1536 px,
      the account made its 5 renders of the last 24 hours, the renders of all
      accounts would pass USD 10 in 24 hours, or the project has one running;
-  2. records the render (acs_photoreal_renders, RUNNING) and stores the capture
-     in the project's private bucket as <project>/<render>/capture;
+  2. records the render RUNNING through acs_photoreal_begin, which sets its
+     model and price and checks the limits again in the database, and stores
+     the capture in the project's private bucket as <project>/<render>/capture;
   3. sends fal's queue a 15-minute signed URL of that capture with a fixed
      prompt (keep the building and the camera, make the materials, light, sky,
      planting and reflections real) and records fal's request id;
@@ -54,17 +55,37 @@ videos, a failed one not counted; the accounts named in ACS_DESIGNER_USER_IDS
 (the owner, QA) are exempt exactly as from the designer's free tier: no
 per-account limit, not held to the day's cap, and not counted in it. The cap is
 USD 10 of recorded renders x their price in 24 hours, all three kinds together.
-The counts come from the database (acs_photoreal_usage) and from this process's
-own record of what it sent, whichever is larger: a member's own token can write
-the rows, so the counts cannot be lowered by rewriting them (one process:
-ACS_SINGLE_INSTANCE).
+Each limit is read from the environment (ACS_PHOTOREAL_PER_ACCOUNT_DAILY,
+..._ALBUMS_..., ..._VIDEOS_..., ACS_PHOTOREAL_DAILY_CAP_USD) and checked twice:
+against this process's own record of what it sent (one process:
+ACS_SINGLE_INSTANCE), and in the database when the render is recorded
+(20261130231500_acs_photoreal_ledger.sql). Members only read the rows; the
+server writes them through SECURITY DEFINER functions with the member's own
+token: acs_photoreal_begin (the database sets the model and the price, counts
+the account's own renders, and checks the platform's spend against the cap
+without ever returning it) and acs_photoreal_record (RUNNING -> SUCCEEDED |
+FAILED | UNCERTAIN, fal's request id written once). In that spend no account
+counts for more than its own day's allowance, and the exempt accounts are the
+database's own list (acs_private.acs_photoreal_settings), never the caller's.
+acs_photoreal_usage returns the caller's own counts only.
+
+A start whose answer from fal was lost (a timeout) is UNCERTAIN in the
+database: it may have been charged, so the cap counts it for its 24 hours, even
+after a restart; it is not counted for the account («لم تُحسب من صورك اليوم»)
+and does not hold the project. A render this process loses track of (no request
+id past START_GRACE_S) becomes UNCERTAIN too. An uncertain render whose request
+id this process still holds is followed to fal's answer.
 
 fal's refusals become fixed codes with plain Arabic messages; the provider's
 text never reaches the owner. A bad key, exhausted credit, a busy service and
 timeouts are operator alerts (acs_logging.alert, the designer's mechanism),
 and after a key or credit refusal nothing is sent for 10 minutes.
-Schema: supabase/migrations/20261130180000_acs_photoreal_renders.sql and
-20261130210000_acs_photoreal_album_video.sql.
+The follower of a render stops as soon as its row is gone (the project was
+deleted) or the member can no longer read it; the project's deletion is refused
+while a render runs.
+Schema: supabase/migrations/20261130180000_acs_photoreal_renders.sql,
+20261130210000_acs_photoreal_album_video.sql and
+20261130231500_acs_photoreal_ledger.sql.
 """
 from __future__ import annotations
 
@@ -108,7 +129,11 @@ MODEL = {"id": "fal-ai/nano-banana-2/edit", "unit_price_usd": 0.08}
 VIDEO_MODEL = {"id": "fal-ai/kling-video/v2.6/pro/image-to-video", "usd_per_second": 0.07}
 
 QUEUE = "https://queue.fal.run"
-TABLE = "/rest/v1/acs_photoreal_renders"
+TABLE = "/rest/v1/acs_photoreal_renders"     # read only: the rows are written by the RPCs below
+BEGIN_RPC = "/rest/v1/rpc/acs_photoreal_begin"
+RECORD_RPC = "/rest/v1/rpc/acs_photoreal_record"
+USAGE_RPC = "/rest/v1/rpc/acs_photoreal_usage"
+RELEASE_RPC = "/rest/v1/rpc/acs_photoreal_release_stale"
 # The project's private files bucket (acs_designer_workspace, audit DB-02): its
 # policies, its project deletion and its <project>/<id>/<part> names serve
 # renders as they serve the designer's deliverables.
@@ -145,6 +170,7 @@ VIDEO_RUN_LIMIT_S = {5: 360, 10: 540}
 START_GRACE_S = 120                  # a render whose request id never reached the row
 STALE_S = 900                        # acs_photoreal_release_stale's own thresholds
 ALBUM_STALE_S = 1500
+SETTLE_S = 1800                      # an uncertain render settles (and stops holding a deletion)
 POLL_EVERY_S = 2.0                   # one status read per render per 2 s, whoever polls
 FOLLOW_EVERY_S = 3.0
 VIDEO_FOLLOW_EVERY_S = 6.0
@@ -284,15 +310,11 @@ def _uuid_text(value):
 
 
 def exempt(actor_id):
-    """The designer's exemption list (ACS_DESIGNER_USER_IDS): the owner and QA."""
+    """The designer's exemption list (ACS_DESIGNER_USER_IDS): the owner and QA.
+    The database leaves out of the shared cap the accounts of its own list
+    (acs_private.acs_photoreal_settings.exempt_accounts), set to the same ids."""
     import acs_designer_workspace as DESIGNER
     return DESIGNER.unlimited(actor_id)
-
-
-def excluded_accounts():
-    """The exempt accounts, whose renders the shared cap does not count."""
-    import acs_designer_workspace as DESIGNER
-    return sorted(v for v in DESIGNER._listed() if _uuid_text(v))
 
 
 # ── the capture and the requests to fal ─────────────────────────────────────
@@ -624,6 +646,8 @@ def _ledger_key(row):
 
 
 # ── the records (acs_photoreal_renders, with the signed-in member's token) ──
+# The member reads the rows; the server writes them only through
+# acs_photoreal_begin and acs_photoreal_record (20261130231500).
 def _now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -671,11 +695,14 @@ def _lead(store, project_id, album_id):
     return next((r for r in album_rows(store, project_id, album_id) if (r.get("album_index") or 0) == 0), None)
 
 
-def _patch(store, project_id, render_id, payload):
-    """The row as updated, or None when it was not (no longer RUNNING, or not
-    this member's: the table's update policy)."""
-    rows = store._request("PATCH", _row_query(project_id, render_id), payload, prefer="return=representation")
-    return rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+def _record(store, project_id, render_id, event, request_id=None, error_code=None):
+    """One move of a render (acs_photoreal_record): «submitted» (fal's request
+    id, written once), «uncertain» (sent, fal's answer lost), «succeeded» (the
+    stored result), «failed». The row as written, or None when the move does not
+    apply (not this member's render, or no longer in a state it moves from)."""
+    out = store._request("POST", RECORD_RPC, {"p_project": project_id, "p_render": render_id, "p_event": event,
+                                              "p_request_id": request_id, "p_error_code": error_code})
+    return out if isinstance(out, dict) and out.get("id") == render_id else None
 
 
 def member(store, project_id):
@@ -695,20 +722,17 @@ def known_revision(store, project_id, revision_id):
 
 
 def usage(store):
-    """{"account": this account's renders in 24 h (failed ones not counted),
-    "albums" / "videos" (the same, once the album/video migration is applied),
-    "spend_usd": all accounts' renders x price in 24 h, the exempt excluded}."""
-    out = store._request("POST", "/rest/v1/rpc/acs_photoreal_usage", {"p_exclude": excluded_accounts()})
-    account = out.get("account") if isinstance(out, dict) else None
-    spend = out.get("spend_usd") if isinstance(out, dict) else None
-    if type(account) is not int or account < 0 or isinstance(spend, bool) or not isinstance(spend, (int, float)) \
-            or spend < 0:
-        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة الصور الواقعية. حاول لاحقًا.")
-    counted = {"account": account, "spend_usd": float(spend)}
-    for name in ("albums", "videos"):
-        value = out.get(name)
+    """This account's own counts of the last 24 hours (acs_photoreal_usage):
+    {"account": images, "albums": albums, "videos": videos}, a failed or
+    uncertain one not counted. Nothing of any other account, and no spend."""
+    out = store._request("POST", USAGE_RPC, {})
+    counted = {}
+    for name in ("account", "albums", "videos"):
+        value = out.get(name) if isinstance(out, dict) else None
         if type(value) is int and value >= 0:
             counted[name] = value
+    if "account" not in counted:
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة الصور الواقعية. حاول لاحقًا.")
     return counted
 
 
@@ -721,15 +745,15 @@ def _used(counted, actor_id, kind):
     return None if value is None else max(value, LEDGER.account(actor_id, kind))
 
 
-def _check_limits(store, actor_id, price, kind="image"):
-    counted = usage(store)
-    used = _used(counted, actor_id, kind)
-    if used is None:
-        raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة الصور الواقعية. حاول لاحقًا.")
-    if used >= daily_limit(kind):
+def _check_limits(actor_id, price, kind="image"):
+    """What this process sent, whatever the rows say (a project deleted takes
+    its renders with it): the account's own count and the day's spend. The
+    database checks its own counts again in acs_photoreal_begin, under one lock
+    for every start, and they survive a restart of this process."""
+    if LEDGER.account(actor_id, kind) >= daily_limit(kind):
         raise refusal(LIMIT_CODES[kind], kind)
-    if max(counted["spend_usd"], LEDGER.spend()) + price > daily_cap_usd() + 1e-9:
-        _log("warn", "photoreal_daily_cap_reached", spend_usd=round(max(counted["spend_usd"], LEDGER.spend()), 2))
+    if LEDGER.spend() + price > daily_cap_usd() + 1e-9:
+        _log("warn", "photoreal_daily_cap_reached", spend_usd=round(LEDGER.spend(), 2), source="process")
         raise refusal("PHOTOREAL_DAILY_CAP_REACHED", kind)
 
 
@@ -750,23 +774,64 @@ def _make_room(store, project_id, album_id=None, kind="image"):
         return
     ages = [(_age_s(r), _stale_after(r)) for r in others]
     if all(age is not None and age > limit for age, limit in ages):
-        released = store._request("POST", "/rest/v1/rpc/acs_photoreal_release_stale", {"p_project": project_id})
+        released = store._request("POST", RELEASE_RPC, {"p_project": project_id})
         if type(released) is int and released > 0:
             return
     raise refusal("PHOTOREAL_IN_PROGRESS", kind)
 
 
-def _insert(store, row, kind="image"):
+_BEGIN_REFUSALS = frozenset({"PHOTOREAL_INVALID", "PHOTOREAL_ALBUM_CLOSED", "PHOTOREAL_SOURCE_INVALID",
+                             "PHOTOREAL_IN_PROGRESS", "PHOTOREAL_DAILY_CAP_REACHED"}) | frozenset(LIMIT_CODES.values())
+_ALLOWANCE = {"image": "image", "album_item": "album", "video": "video"}
+
+
+def _begin(store, project_id, actor_id, render_id, kind, free, **fields):
+    """Record a render RUNNING (acs_photoreal_begin): the database writes the
+    row for this member, sets its model and price from its own settings,
+    counts the account's renders of this kind against ``p_limit`` and the
+    platform's spend (the exempt accounts of its own list left out, every
+    account counted for at most its allowance) against the day's cap, and
+    answers only whether the start fits. ``fields``: lighting, view_source,
+    revision, album_id, index, view_name, duration, source_id, end_id.
+    Returns (row, created): created False when the render already exists (the
+    same start sent again)."""
+    message_kind = "video" if kind == "video" else "image"
+    payload = {"p_project": project_id, "p_render": render_id, "p_kind": kind,
+               "p_lighting": fields.get("lighting"), "p_view_source": fields.get("view_source"),
+               "p_revision": fields.get("revision"), "p_album": fields.get("album_id"),
+               "p_album_index": fields.get("index"), "p_view_name": fields.get("view_name"),
+               "p_duration": fields.get("duration"), "p_source": fields.get("source_id"), "p_end": fields.get("end_id"),
+               # The exempt accounts are held to no limit and no cap (as from the designer's free tier).
+               "p_limit": None if free else daily_limit(_ALLOWANCE[kind]),
+               "p_cap_usd": None if free else daily_cap_usd(),
+               # Every account's allowance: no account weighs on the cap for more than it.
+               "p_images": per_account_daily(), "p_albums": albums_per_account_daily(),
+               "p_videos": videos_per_account_daily()}
     try:
-        inserted = store._request("POST", TABLE + "?on_conflict=id", row,
-                                  prefer="resolution=ignore-duplicates,return=representation")
+        out = store._request("POST", BEGIN_RPC, payload)
     except PlanError as exc:
-        if exc.code == "PHOTOREAL_IN_PROGRESS":       # the database's one-job rule
-            raise refusal("PHOTOREAL_IN_PROGRESS", kind) from None
-        raise
-    if not isinstance(inserted, list):
+        if exc.code == "PHOTOREAL_IN_PROGRESS":       # the database's one-job rule, under concurrency
+            raise refusal("PHOTOREAL_IN_PROGRESS", message_kind) from None
+        if exc.code == "PROJECT_ACCESS_DENIED":
+            raise PlanError("PROJECT_ACCESS_DENIED", "المشروع غير متاح لهذا الحساب.") from None
+        _log("error", "photoreal_begin_unrecorded", exc, request_id=render_id, kind=kind)
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر تسجيل طلب الصورة الواقعية الآن، فلم يُرسل شيء. حاول بعد قليل.") from None
+    refused = out.get("refused") if isinstance(out, dict) else None
+    if refused in _BEGIN_REFUSALS:
+        if refused == "PHOTOREAL_DAILY_CAP_REACHED":
+            _log("warn", "photoreal_daily_cap_reached", source="database")
+        raise refusal(refused, message_kind)
+    row = out.get("render") if isinstance(out, dict) else None
+    if not isinstance(row, dict) or row.get("id") != render_id or row.get("project_id") != project_id:
         raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ طلب الصورة.")
-    return inserted[0] if inserted and isinstance(inserted[0], dict) else None
+    return row, out.get("created") is True
+
+
+def _price(row, default):
+    """The price the database recorded for the row (its settings), for this
+    process's own record."""
+    value = row.get("unit_price_usd")
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else default
 
 
 def signed_url(store, name):
@@ -801,8 +866,12 @@ def is_mp4(data):
 
 
 def view(row):
-    """A render as the page reads it: never the request id or storage path."""
+    """A render as the page reads it: never the request id or storage path. An
+    UNCERTAIN render (sent, fal's answer lost) is a failed one for the owner:
+    it is not counted for the account; only the day's cap still counts it."""
     state, kind = row.get("state"), kind_of(row)
+    if state == "UNCERTAIN":
+        state = "FAILED"
     code = row.get("error_code") if state == "FAILED" else None
     done = state == "SUCCEEDED" and bool(row.get("result_path"))
     out = {"id": row.get("id"), "kind": kind, "state": state, "lighting": row.get("lighting"),
@@ -829,17 +898,28 @@ def album_view(rows, album_id):
 
 
 def _end(store, project_id, row, code, spent):
-    """A render that failed: not counted for its account; its price stays in
-    the day's spend unless fal never took it (``spent`` False)."""
-    payload = {"state": "FAILED", "error_code": code, "finished_at": _now()}
+    """A render that failed: not counted for its account. ``spent``: fal may
+    have taken it, so its price stays in the day's cap: recorded FAILED with
+    fal's request id when it is known, UNCERTAIN when it is not (a lost answer;
+    durable, so a restart does not forget it). Not ``spent``: fal never took it,
+    FAILED and left out of the cap."""
+    request_id = row.get("fal_request_id") or _REQUESTS.get(row["id"])
+    event = "uncertain" if spent and not request_id else "failed"
+    payload = {"state": "UNCERTAIN" if event == "uncertain" else "FAILED", "error_code": code, "finished_at": _now()}
+    updated = None
     try:
-        _patch(store, project_id, row["id"], payload)
+        updated = _record(store, project_id, row["id"], event,
+                          request_id=None if row.get("fal_request_id") or not spent else request_id, error_code=code)
+        if updated is None and event == "uncertain":
+            # The row has a request id this process did not see: FAILED keeps it, and it counts.
+            updated = _record(store, project_id, row["id"], "failed", error_code=code)
     except Exception as exc:
         _log("error", "photoreal_fail_unrecorded", exc, request_id=row["id"], error_code=code)
     LEDGER.failed(_ledger_key(row), spent)
     _REQUESTS.pop(row["id"], None)
-    _log("warn", "photoreal_render_failed", request_id=row["id"], error_code=code, kind=kind_of(row))
-    return dict(row, **payload)
+    _log("warn", "photoreal_render_failed", request_id=row["id"], error_code=code, kind=kind_of(row),
+         uncertain=event == "uncertain")
+    return dict(row, **updated) if updated else dict(row, **payload)
 
 
 def _record_request(store, project_id, row, request_id):
@@ -848,7 +928,7 @@ def _record_request(store, project_id, row, request_id):
     update = {"fal_request_id": request_id, "submitted_at": _now()}
     for attempt in range(3):
         try:
-            return _patch(store, project_id, row["id"], update) or dict(row, **update)
+            return _record(store, project_id, row["id"], "submitted", request_id=request_id) or dict(row, **update)
         except Exception as exc:
             if attempt == 2:
                 # The follower holds the id in memory and still finishes it.
@@ -892,17 +972,12 @@ def start(store, project_id, actor_id, command):
     with _START:
         _make_room(store, project_id)
         if not free:
-            _check_limits(store, actor_id, price)
-        # kind is left to its default ('image'): the row is the same before and after 20261130210000.
-        row = _insert(store, {"id": render_id, "project_id": project_id, "revision_id": revision,
-                              "model": MODEL["id"], "unit_price_usd": price, "lighting": lighting,
-                              "view_source": source, "capture_path": capture_name})
-        if row is None:                                    # written by a twin of this request
-            prior = read(store, project_id, render_id)
-            if prior is None:
-                raise PlanError("PROJECT_ACCESS_DENIED", "المشروع غير متاح لهذا الحساب.")
-            return {"ok": True, "render": view(prior)}
-        LEDGER.add(render_id, actor_id, price, free)
+            _check_limits(actor_id, price)
+        row, created = _begin(store, project_id, actor_id, render_id, "image", free, lighting=lighting,
+                              view_source=source, revision=revision)
+        if not created:                                    # written by a twin of this request
+            return {"ok": True, "render": view(row)}
+        LEDGER.add(render_id, actor_id, _price(row, price), free)
     try:
         _object(store, "POST", capture_name, raw, "image/png")
         url = signed_url(store, capture_name)
@@ -964,16 +1039,14 @@ def _album_open(store, project_id, actor_id, key, command, album_id, render_id, 
         if album_rows(store, project_id, album_id):          # an album id is opened once
             raise refusal("PHOTOREAL_INVALID")
         if not free:
-            _check_limits(store, actor_id, album_price(), "album")
-        row = _insert(store, {"id": render_id, "project_id": project_id, "revision_id": revision,
-                              "model": MODEL["id"], "unit_price_usd": price, "lighting": lighting,
-                              "view_source": source, "capture_path": capture_name, "kind": "album_item",
-                              "album_id": album_id, "album_index": 0, "view_name": view_name})
-        if row is None:
-            if read(store, project_id, render_id) is None:
-                raise PlanError("PROJECT_ACCESS_DENIED", "المشروع غير متاح لهذا الحساب.")
+            _check_limits(actor_id, album_price(), "album")
+        row, created = _begin(store, project_id, actor_id, render_id, "album_item", free, lighting=lighting,
+                              view_source=source, revision=revision, album_id=album_id, index=0,
+                              view_name=view_name)
+        if not created:
             return _album_reply(store, project_id, album_id)
         # The whole album is held against the cap and the account now.
+        price = _price(row, price)
         for i in range(ALBUM_SIZE):
             LEDGER.add(_slot(album_id, i), actor_id, price, free, kind="album", group=album_id)
     _SIZES[render_id] = size
@@ -1013,13 +1086,12 @@ def _album_join(store, project_id, actor_id, key, album_id, render_id, index, vi
     capture_name = object_name(project_id, render_id, "capture")
     with _START:
         _make_room(store, project_id, album_id)
-        # The view takes the album's time of day, view source and revision.
-        row = _insert(store, {"id": render_id, "project_id": project_id, "revision_id": lead.get("revision_id"),
-                              "model": MODEL["id"], "unit_price_usd": image_price(), "lighting": lead["lighting"],
-                              "view_source": lead["view_source"], "capture_path": capture_name,
-                              "kind": "album_item", "album_id": album_id, "album_index": index,
-                              "view_name": view_name})
-        if row is None:
+        # The view takes the album's time of day, view source and revision (the
+        # database copies them from the album's first view); the album was held
+        # against the limits when it opened.
+        row, created = _begin(store, project_id, actor_id, render_id, "album_item", exempt(actor_id),
+                              album_id=album_id, index=index, view_name=view_name)
+        if not created:
             return _album_reply(store, project_id, album_id)
     _SIZES[render_id] = size
     with _lock(render_id):
@@ -1077,7 +1149,7 @@ def album_status(store, project_id, actor_id, command):
     rows = album_rows(store, project_id, album_id)
     if not rows:
         raise refusal("PHOTOREAL_NOT_FOUND")
-    running = sorted((r for r in rows if r.get("state") == "RUNNING"), key=lambda r: _LAST.get(r["id"], 0))
+    running = sorted((r for r in rows if _live(r)), key=lambda r: _LAST.get(r["id"], 0))
     moved = {}
     for row in running[:ALBUM_POLL_ADVANCE]:
         moved[row["id"]] = advance(store, project_id, row)
@@ -1118,20 +1190,13 @@ def video(store, project_id, actor_id, command):
     with _START:
         _make_room(store, project_id, kind="video")
         if not free:
-            _check_limits(store, actor_id, price, "video")
-        record = {"id": render_id, "project_id": project_id, "revision_id": source.get("revision_id"),
-                  "model": VIDEO_MODEL["id"], "unit_price_usd": price, "lighting": source["lighting"],
-                  "view_source": source["view_source"], "kind": "video", "duration_s": duration,
-                  "source_render_id": source_id}
-        if end_id:
-            record["end_render_id"] = end_id
-        row = _insert(store, record, "video")
-        if row is None:
-            prior = read(store, project_id, render_id)
-            if prior is None:
-                raise PlanError("PROJECT_ACCESS_DENIED", "المشروع غير متاح لهذا الحساب.")
-            return {"ok": True, "render": view(prior)}
-        LEDGER.add(render_id, actor_id, price, free, kind="video")
+            _check_limits(actor_id, price, "video")
+        # The clip takes its still's time of day, view source and revision (the database copies them).
+        row, created = _begin(store, project_id, actor_id, render_id, "video", free, duration=duration,
+                              source_id=source_id, end_id=end_id)
+        if not created:
+            return {"ok": True, "render": view(row)}
+        LEDGER.add(render_id, actor_id, _price(row, price), free, kind="video")
     try:
         start_url = signed_url(store, source["result_path"])
         end_url = signed_url(store, end["result_path"]) if end else None
@@ -1175,10 +1240,17 @@ def run_limit(row):
     return RUN_LIMIT_S
 
 
+def _settling(row):
+    """An UNCERTAIN render whose request id is known after all (recorded, or
+    held by this process): it is settled by fal's answer, as a running one."""
+    return row.get("state") == "UNCERTAIN" and bool(row.get("fal_request_id") or _REQUESTS.get(row.get("id")))
+
+
 def advance(store, project_id, row, force=False):
-    """Bring a RUNNING render up to date: one bounded call to fal, and the
-    result fetched and stored once fal completes. Returns the row as it stands."""
-    if not isinstance(row, dict) or row.get("state") != "RUNNING":
+    """Bring a RUNNING render (or an uncertain one whose request id is known)
+    up to date: one bounded call to fal, and the result fetched and stored once
+    fal completes. Returns the row as it stands."""
+    if not isinstance(row, dict) or not (row.get("state") == "RUNNING" or _settling(row)):
         return row
     render_id = row["id"]
     lock = _lock(render_id)
@@ -1195,6 +1267,8 @@ def advance(store, project_id, row, force=False):
             if kind_of(row) == "album_item" and (row.get("album_index") or 0) > 0:
                 return _waiting_view(store, project_id, row, age)
             if age is not None and age > START_GRACE_S:
+                # Lost track (a restart between fal's answer and its record):
+                # it may have been sent, so it stays in the cap, uncertain.
                 return _end(store, project_id, row, "PHOTOREAL_FAILED", spent=True)
             return row
         if age is not None and age > run_limit(row):
@@ -1298,11 +1372,10 @@ def _collect(store, project_id, row, request_id, key):
     except Exception as exc:
         _log("error", "photoreal_result_unstored", exc, request_id=row["id"])
         return row                                   # stored by a later poll
-    done = {"state": "SUCCEEDED", "result_path": name, "error_code": None, "finished_at": _now()}
-    if not row.get("fal_request_id"):
-        done.update(fal_request_id=request_id, submitted_at=row.get("submitted_at") or _now())
     try:
-        updated = _patch(store, project_id, row["id"], done)
+        # The database names the stored result itself (<project>/<render>/render or video.mp4).
+        updated = _record(store, project_id, row["id"], "succeeded",
+                          request_id=None if row.get("fal_request_id") else request_id)
     except Exception as exc:
         _log("error", "photoreal_result_unrecorded", exc, request_id=row["id"])
         return row
@@ -1323,18 +1396,50 @@ def _spawn(target):
     return thread
 
 
+# A follower stops when the member can no longer read the row (the token or the
+# membership is gone), or after this many reads in a row that failed.
+_GONE_CODES = frozenset({"PROJECT_ACCESS_DENIED", "PROJECT_NOT_FOUND"})
+FOLLOW_READ_FAILURES = 3
+
+
+def _live(row):
+    return isinstance(row, dict) and (row.get("state") == "RUNNING" or _settling(row))
+
+
+def _stopped(render_id, why):
+    """A follower that stops on its own: nothing more is asked of fal for it."""
+    _log("warn", "photoreal_follow_stopped", request_id=render_id, reason=why)
+    return None
+
+
 def follow(store, project_id, row):
     """Follow one render or video until it ends or passes its run limit; the
-    page's polls may finish it first (they share the per-render lock)."""
+    page's polls may finish it first (they share the per-render lock). It stops
+    at once when the row is gone (its project was deleted) or the member can no
+    longer read it, and after FOLLOW_READ_FAILURES failed reads in a row: fal is
+    never asked again about a result with nowhere to go (None then)."""
     deadline = time.monotonic() + run_limit(row) + 30
     every = VIDEO_FOLLOW_EVERY_S if kind_of(row) == "video" else FOLLOW_EVERY_S
+    failures = 0
     while time.monotonic() < deadline:
         _sleep(every)
         try:
-            current = read(store, project_id, row["id"]) or row
+            current = read(store, project_id, row["id"])
+        except PlanError as exc:
+            if exc.code in _GONE_CODES:
+                return _stopped(row["id"], "unreadable")
+            failures += 1
         except Exception:
-            current = row
-        if current.get("state") != "RUNNING":
+            failures += 1
+        else:
+            failures = 0
+        if failures:
+            if failures >= FOLLOW_READ_FAILURES:
+                return _stopped(row["id"], "unreadable")
+            continue                                 # never asks fal without the row as it stands
+        if current is None:
+            return _stopped(row["id"], "gone")
+        if not _live(current):
             return current
         if not current.get("fal_request_id") and _REQUESTS.get(row["id"]):
             current = dict(current, fal_request_id=_REQUESTS[row["id"]])
@@ -1343,7 +1448,7 @@ def follow(store, project_id, row):
         except Exception as exc:
             _log("error", "photoreal_follow_failed", exc, request_id=row.get("id"))
             row = current
-        if row.get("state") != "RUNNING":
+        if not _live(row):
             return row
     return row
 
@@ -1360,18 +1465,35 @@ def follow_later(store, project_id, row):
 
 def follow_album(store, project_id, album_id):
     """Follow an album's views until each has ended and no more can join; then
-    release what was held for views that never came."""
+    release what was held for views that never came. It stops as follow()
+    does when the album is gone or no longer readable."""
     started = time.monotonic()
     deadline = started + ALBUM_ITEM_RUN_LIMIT_S + 60
-    rows = []
+    rows, failures = [], 0
     try:
         while time.monotonic() < deadline:
             _sleep(FOLLOW_EVERY_S)
             try:
-                rows = album_rows(store, project_id, album_id)
+                current = album_rows(store, project_id, album_id)
+            except PlanError as exc:
+                if exc.code in _GONE_CODES:
+                    _stopped(album_id, "unreadable")
+                    break
+                failures += 1
             except Exception:
+                failures += 1
+            else:
+                failures = 0
+            if failures:
+                if failures >= FOLLOW_READ_FAILURES:
+                    _stopped(album_id, "unreadable")
+                    break
                 continue
-            running = [r for r in rows if r.get("state") == "RUNNING"]
+            if not current:                              # its project was deleted
+                _stopped(album_id, "gone")
+                break
+            rows = current
+            running = [r for r in rows if _live(r)]
             for row in running:
                 if not row.get("fal_request_id") and _REQUESTS.get(row["id"]):
                     row = dict(row, fal_request_id=_REQUESTS[row["id"]])
@@ -1382,6 +1504,7 @@ def follow_album(store, project_id, album_id):
             if not running and (len(rows) >= ALBUM_SIZE or time.monotonic() - started > ALBUM_JOIN_S):
                 break
     finally:
+        # The views last seen keep what they hold; the places no view took are released.
         present = {r.get("album_index") for r in rows}
         for i in range(ALBUM_SIZE):
             if i not in present:

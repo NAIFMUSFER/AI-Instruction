@@ -2,9 +2,10 @@
 
 Offline and unpaid: fal's queue and CDN are a scripted stand-in behind the
 module's one transport function (acs_photoreal._http), the renders table and its
-two RPCs are a PostgREST stand-in with the migration's rules (one RUNNING per
-project, the starter updates its RUNNING row only), and the private bucket is an
-in-memory dict behind acs_designer_workspace.object_request. No key, no
+RPCs are a PostgREST stand-in with the migrations' rules (the member reads the
+rows; acs_photoreal_begin / _record / _usage / _release_stale write and count
+them as 20261130231500_acs_photoreal_ledger.sql does), and the private bucket is
+an in-memory dict behind acs_designer_workspace.object_request. No key, no
 network, no database. The database's own rules are tested on PostgreSQL in
 test_photoreal_postgres.py; the page in test_photoreal_ui.mjs and
 test_photoreal_browser.cjs.
@@ -64,28 +65,89 @@ def iso(seconds_ago=0):
     return (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)).isoformat()
 
 
+VIEWS = ("front", "rear", "pool", "aerial", "living", "entrance")
+SETTINGS = {"image_model": "fal-ai/nano-banana-2/edit", "image_price_usd": 0.08,
+            "video_model": "fal-ai/kling-video/v2.6/pro/image-to-video", "video_usd_per_second": 0.07}
+BEGIN_ARGS = {"p_project", "p_render", "p_kind", "p_lighting", "p_view_source", "p_revision", "p_album", "p_album_index",
+              "p_view_name", "p_duration", "p_source", "p_end", "p_limit", "p_cap_usd", "p_images", "p_albums",
+              "p_videos"}
+
+
+def _when(value):
+    return datetime.fromisoformat(value)
+
+
 class Store:
-    """acs_photoreal_renders, its RPCs and the Storage sign endpoint as PostgREST
-    answers the signed-in member (the migration's rules, in memory)."""
+    """acs_photoreal_renders as PostgREST answers the signed-in member after
+    20261130231500_acs_photoreal_ledger.sql (the migration's rules, in memory):
+    the member reads the rows and never writes them (a table write fails the
+    test); acs_photoreal_begin writes a RUNNING row with the model and price of
+    the database's settings, one job per project, the limits it is passed and
+    the day's cap against the platform's spend (never returned), each account
+    counted for at most its allowance and the database's exempt accounts left
+    out; acs_photoreal_record moves the starter's own row (request id written
+    once); acs_photoreal_usage returns the caller's own counts;
+    acs_photoreal_release_stale frees jobs past their deadline. ``extra_spend``
+    stands for the counted renders of other accounts."""
 
     _base = BASE
 
     def __init__(self, actor=ACTOR):
         self.actor, self.rows, self.calls, self.lock = actor, {}, [], threading.Lock()
-        self.revisions, self.member, self.extra_spend, self.exclude_seen = {"plan_v1"}, True, 0.0, []
-        self.signed = []
+        self.revisions, self.member, self.role, self.extra_spend = {"plan_v1"}, True, "editor", 0.0
+        self.signed, self.begun, self.usage_payloads, self.exempt = [], [], [], set()
 
     def _headers(self):
         return {"Authorization": "Bearer member-token", "apikey": "publishable"}
 
-    def add(self, render_id, state="SUCCEEDED", actor=ACTOR, age_s=60, request_id=REQUEST, project=PROJECT):
-        self.rows[render_id] = {"id": render_id, "project_id": project, "created_by": actor, "state": state,
-                                "model": P.MODEL["id"], "unit_price_usd": 0.08, "lighting": "day",
-                                "view_source": "approved", "revision_id": None, "fal_request_id": request_id,
-                                "capture_path": project + "/" + render_id + "/capture",
-                                "result_path": project + "/" + render_id + "/render" if state == "SUCCEEDED" else None,
-                                "error_code": None, "created_at": iso(age_s), "submitted_at": None, "finished_at": None}
+    def add(self, render_id, state="SUCCEEDED", actor=ACTOR, age_s=60, request_id=REQUEST, project=PROJECT,
+            kind="image", album_id=None, album_index=None, price=0.08, duration=None, failed_code=None):
+        """A row as the database holds it (a fixture written as the RPCs would)."""
+        sent = request_id is not None or state == "UNCERTAIN"
+        row = {"id": render_id, "project_id": project, "created_by": actor, "state": state, "model": P.MODEL["id"],
+               "unit_price_usd": price, "lighting": "day", "view_source": "approved", "revision_id": None,
+               "fal_request_id": request_id, "capture_path": project + "/" + render_id + "/capture",
+               "result_path": project + "/" + render_id + "/render" if state == "SUCCEEDED" else None,
+               "error_code": failed_code if state in ("FAILED", "UNCERTAIN") else None, "created_at": iso(age_s),
+               "submitted_at": iso(age_s) if sent else None,
+               "finished_at": iso(age_s) if state not in ("RUNNING",) else None,
+               "kind": kind, "album_id": album_id, "album_index": album_index,
+               "view_name": VIEWS[album_index] if album_index is not None else None, "duration_s": duration,
+               "source_render_id": None, "end_render_id": None}
+        if kind == "video":
+            row.update(capture_path=None, model=P.VIDEO_MODEL["id"],
+                       result_path=project + "/" + render_id + "/video.mp4" if state == "SUCCEEDED" else None)
+        self.rows[render_id] = row
+        return row
 
+    # ── what the database counts ───────────────────────────────────────────
+    def recent(self):
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+        return [r for r in self.rows.values() if _when(r["created_at"]) > cutoff]
+
+    def own(self, account, kind):
+        mine = [r for r in self.recent() if r["created_by"] == account and r["state"] in ("RUNNING", "SUCCEEDED")]
+        if kind == "album":
+            return len({r["album_id"] for r in mine if r["kind"] == "album_item"})
+        return sum(1 for r in mine if r["kind"] == kind)
+
+    def spend(self, images=None, albums=None, videos=None):
+        """acs_private.acs_photoreal_spend, plus the other accounts' renders."""
+        allowance = {"image": None if images is None else images * SETTINGS["image_price_usd"],
+                     "album_item": None if albums is None else albums * 6 * SETTINGS["image_price_usd"],
+                     "video": None if videos is None else videos * 10 * SETTINGS["video_usd_per_second"]}
+        spent = {}
+        for r in self.recent():
+            if r["state"] == "FAILED" and r["fal_request_id"] is None and r["submitted_at"] is None:
+                continue                                     # never sent
+            if r["created_by"] in self.exempt:
+                continue
+            key = (r["created_by"], r["kind"])
+            spent[key] = spent.get(key, 0.0) + r["unit_price_usd"]
+        total = sum(v if allowance[k[1]] is None else min(v, allowance[k[1]]) for k, v in spent.items())
+        return round(self.extra_spend + total, 6)
+
+    # ── PostgREST ──────────────────────────────────────────────────────────
     def _request(self, method, path, payload=None, prefer=None):
         with self.lock:
             self.calls.append((method, path))
@@ -97,57 +159,169 @@ class Store:
                 rid = query.get("revision_id", "")[3:]
                 return [{"revision_id": rid}] if rid in self.revisions else []
             if split.path == "/rest/v1/rpc/acs_photoreal_usage":
-                self.exclude_seen.append(payload["p_exclude"])
-                cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-                recent = [r for r in self.rows.values() if datetime.fromisoformat(r["created_at"]) > cutoff]
-                return {"account": sum(1 for r in recent if r["created_by"] == self.actor and r["state"] != "FAILED"),
-                        "spend_usd": self.extra_spend + sum(
-                            r["unit_price_usd"] for r in recent if r["created_by"] not in payload["p_exclude"]
-                            and not (r["state"] == "FAILED" and r["fal_request_id"] is None))}
+                self.usage_payloads.append(payload)
+                assert payload == {}, "the caller names no account to leave out"
+                return {"account": self.own(self.actor, "image"), "albums": self.own(self.actor, "album"),
+                        "videos": self.own(self.actor, "video")}
+            if split.path == "/rest/v1/rpc/acs_photoreal_begin":
+                return self._begin(payload)
+            if split.path == "/rest/v1/rpc/acs_photoreal_record":
+                return self._record(payload)
             if split.path == "/rest/v1/rpc/acs_photoreal_release_stale":
-                cutoff = datetime.now(timezone.utc) - timedelta(minutes=15)
-                stale = [r for r in self.rows.values() if r["project_id"] == payload["p_project"]
-                         and r["state"] == "RUNNING" and datetime.fromisoformat(r["created_at"]) < cutoff]
-                for r in stale:
-                    r.update(state="FAILED", error_code="PHOTOREAL_TIMEOUT")
-                return len(stale)
+                self._writer(payload["p_project"])
+                now = datetime.now(timezone.utc)
+                released = 0
+                for r in self.rows.values():
+                    if r["project_id"] != payload["p_project"]:
+                        continue
+                    limit = timedelta(minutes=25 if r["kind"] == "album_item" else 15)
+                    if r["state"] == "RUNNING" and _when(r["created_at"]) < now - limit:
+                        released += 1
+                        r.update(state="UNCERTAIN" if r["fal_request_id"] is None else "FAILED",
+                                 error_code="PHOTOREAL_TIMEOUT", finished_at=iso(),
+                                 submitted_at=r["submitted_at"] or (iso() if r["fal_request_id"] is None else None))
+                    elif r["state"] == "UNCERTAIN" and _when(r["created_at"]) < now - timedelta(minutes=30):
+                        r["state"] = "FAILED"
+                return released
             if split.path.startswith("/storage/v1/object/sign/"):
                 self.signed.append((split.path, payload))
                 return {"signedURL": split.path[len("/storage/v1"):] + "?token=signed-token"}
             if split.path == "/rest/v1/acs_photoreal_renders":
-                return self._table(method, query, payload)
+                assert method == "GET", "members only read the renders (20261130231500): %s" % method
+                return self._read(query)
         raise AssertionError(path)
 
-    def _table(self, method, query, payload):
+    def _writer(self, project):
+        if not self.member or self.role not in ("owner", "editor") or project != PROJECT:
+            raise PlanError("PROJECT_ACCESS_DENIED", "Authenticated actor lacks project access")
+
+    def _read(self, query):
         def match(row):
-            for key in ("project_id", "id", "state"):
-                if key in query and row.get(key) != query[key][3:]:
+            for key in ("project_id", "id", "state", "album_id"):
+                if key in query and str(row.get(key)) != query[key][3:]:
                     return False
             return True
-        if method == "GET":
-            found = sorted((r for r in self.rows.values() if match(r)), key=lambda r: r["created_at"], reverse=True)
-            return [copy.deepcopy(r) for r in found][:int(query.get("limit", 100))]
-        if method == "POST":
-            if payload["id"] in self.rows:
-                return []
-            if any(r["project_id"] == payload["project_id"] and r["state"] == "RUNNING" for r in self.rows.values()):
-                raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
-            assert set(payload) <= {"id", "project_id", "revision_id", "model", "unit_price_usd", "lighting",
-                                    "view_source", "capture_path"}, "only the columns the member may insert"
-            row = dict(payload, created_by=self.actor, state="RUNNING", fal_request_id=None, result_path=None,
-                       error_code=None, created_at=iso(), submitted_at=None, finished_at=None)
-            self.rows[row["id"]] = row
-            return [copy.deepcopy(row)]
-        if method == "PATCH":
-            assert set(payload) <= {"state", "fal_request_id", "submitted_at", "result_path", "error_code",
-                                    "finished_at"}, "only the columns the member may update"
-            updated = []
-            for row in self.rows.values():
-                if match(row) and row["state"] == "RUNNING" and row["created_by"] == self.actor:
-                    row.update(copy.deepcopy(payload))
-                    updated.append(copy.deepcopy(row))
-            return updated
-        raise AssertionError(method)
+        found = [r for r in self.rows.values() if match(r)] if self.member else []
+        if query.get("order", "").startswith("album_index"):
+            found.sort(key=lambda r: r.get("album_index") or 0)
+        else:
+            found.sort(key=lambda r: r["created_at"], reverse=True)
+        return [copy.deepcopy(r) for r in found][:int(query.get("limit", 100))]
+
+    def _begin(self, a):
+        assert set(a) == BEGIN_ARGS, set(a) ^ BEGIN_ARGS
+        self.begun.append(dict(a))
+        self._writer(a["p_project"])
+        project, rid, kind = a["p_project"], a["p_render"], a["p_kind"]
+        refused = lambda code: {"refused": code}                       # noqa: E731
+        if kind not in ("image", "album_item", "video"):
+            return refused("PHOTOREAL_INVALID")
+        if rid in self.rows:
+            if self.rows[rid]["project_id"] != project:
+                return refused("PHOTOREAL_INVALID")
+            return {"created": False, "render": copy.deepcopy(self.rows[rid])}
+        lighting, source, revision = a["p_lighting"], a["p_view_source"], a["p_revision"]
+        album, index = a["p_album"], a["p_album_index"]
+        join = kind == "album_item" and isinstance(index, int) and index > 0
+        if kind == "image":
+            if any(a[k] is not None for k in ("p_album", "p_album_index", "p_view_name", "p_duration", "p_source",
+                                              "p_end")):
+                return refused("PHOTOREAL_INVALID")
+        elif kind == "album_item":
+            if (album is None or album == rid or type(index) is not int or not 0 <= index <= 5
+                    or a["p_view_name"] not in VIEWS or a["p_duration"] or a["p_source"] or a["p_end"]):
+                return refused("PHOTOREAL_INVALID")
+            if index == 0:
+                if any(r["album_id"] == album for r in self.rows.values()):
+                    return refused("PHOTOREAL_INVALID")
+            else:
+                lead = next((r for r in self.rows.values() if r["project_id"] == project and r["album_id"] == album
+                             and r["album_index"] == 0), None)
+                if lead is None or lead["created_by"] != self.actor:
+                    return refused("PHOTOREAL_INVALID")
+                if _when(lead["created_at"]) <= datetime.now(timezone.utc) - timedelta(minutes=10):
+                    return refused("PHOTOREAL_ALBUM_CLOSED")
+                if any(r["album_id"] == album and r["album_index"] == index for r in self.rows.values()):
+                    return refused("PHOTOREAL_INVALID")
+                lighting, source, revision = lead["lighting"], lead["view_source"], lead["revision_id"]
+        else:
+            if (album or index is not None or a["p_view_name"] or a["p_duration"] not in (5, 10)
+                    or not a["p_source"] or a["p_source"] == rid or a["p_end"] in (rid, a["p_source"])):
+                return refused("PHOTOREAL_INVALID")
+            stills = []
+            for still in filter(None, (a["p_source"], a["p_end"])):
+                row = self.rows.get(still)
+                if (row is None or row["project_id"] != project or row["state"] != "SUCCEEDED"
+                        or row["kind"] == "video" or row["result_path"] != project + "/" + still + "/render"):
+                    return refused("PHOTOREAL_SOURCE_INVALID")
+                stills.append(row)
+            lighting, source, revision = stills[0]["lighting"], stills[0]["view_source"], stills[0]["revision_id"]
+        if lighting not in ("day", "sunset", "night") or source not in ("approved", "designer"):
+            return refused("PHOTOREAL_INVALID")
+        if revision is not None and revision not in self.revisions:
+            return refused("PHOTOREAL_INVALID")
+        if any(r["project_id"] == project and r["state"] == "RUNNING"
+               and (kind != "album_item" or r["album_id"] != album) for r in self.rows.values()):
+            return refused("PHOTOREAL_IN_PROGRESS")
+        if kind == "video":
+            price, model, held, allowance = round(a["p_duration"] * SETTINGS["video_usd_per_second"], 4), \
+                SETTINGS["video_model"], None, "video"
+            held = price
+        else:
+            price, model = SETTINGS["image_price_usd"], SETTINGS["image_model"]
+            held, allowance = (round(6 * price, 4), "album") if kind == "album_item" else (price, "image")
+        if not join:
+            if a["p_limit"] is not None and self.own(self.actor, allowance) >= a["p_limit"]:
+                return refused({"album": "PHOTOREAL_ALBUM_DAILY_LIMIT", "video": "PHOTOREAL_VIDEO_DAILY_LIMIT"}
+                               .get(allowance, "PHOTOREAL_ACCOUNT_DAILY_LIMIT"))
+            if a["p_cap_usd"] is not None and \
+                    self.spend(a["p_images"], a["p_albums"], a["p_videos"]) + held > a["p_cap_usd"] + 1e-9:
+                return refused("PHOTOREAL_DAILY_CAP_REACHED")
+        row = {"id": rid, "project_id": project, "revision_id": revision, "created_by": self.actor, "model": model,
+               "unit_price_usd": price, "lighting": lighting, "view_source": source, "state": "RUNNING",
+               "fal_request_id": None, "capture_path": None if kind == "video" else project + "/" + rid + "/capture",
+               "result_path": None, "error_code": None, "created_at": iso(), "submitted_at": None,
+               "finished_at": None, "kind": kind, "album_id": album, "album_index": index,
+               "view_name": a["p_view_name"], "duration_s": a["p_duration"], "source_render_id": a["p_source"],
+               "end_render_id": a["p_end"]}
+        self.rows[rid] = row
+        return {"created": True, "render": copy.deepcopy(row)}
+
+    def _record(self, a):
+        assert set(a) == {"p_project", "p_render", "p_event", "p_request_id", "p_error_code"}, set(a)
+        self._writer(a["p_project"])
+        event, request = a["p_event"], a["p_request_id"]
+        assert event in ("submitted", "uncertain", "succeeded", "failed"), event
+        assert request is None or P.REQUEST_ID.fullmatch(request), request
+        r = self.rows.get(a["p_render"])
+        if r is None or r["project_id"] != a["p_project"] or r["created_by"] != self.actor \
+                or r["state"] not in ("RUNNING", "UNCERTAIN"):
+            return None
+        if r["fal_request_id"] and request and request != r["fal_request_id"]:
+            return None
+        request = r["fal_request_id"] or request
+        if event == "submitted":
+            if a["p_request_id"] is None:
+                return None
+            r.update(fal_request_id=request, submitted_at=r["submitted_at"] or iso())
+        elif event == "uncertain":
+            if r["state"] != "RUNNING" or request:
+                return None
+            r.update(state="UNCERTAIN", error_code=a["p_error_code"] or "PHOTOREAL_TIMEOUT",
+                     submitted_at=r["submitted_at"] or iso(), finished_at=iso())
+        elif event == "succeeded":
+            if not request:
+                return None
+            r.update(state="SUCCEEDED", fal_request_id=request, submitted_at=r["submitted_at"] or iso(),
+                     result_path=r["project_id"] + "/" + r["id"] + ("/video.mp4" if r["kind"] == "video" else "/render"),
+                     error_code=None, finished_at=iso())
+        else:
+            if r["state"] == "UNCERTAIN" and not request:
+                return None
+            r.update(state="FAILED", fal_request_id=request,
+                     submitted_at=(r["submitted_at"] or iso()) if request else r["submitted_at"],
+                     error_code=a["p_error_code"] or "PHOTOREAL_FAILED", finished_at=iso())
+        return copy.deepcopy(r)
 
 
 class Bucket:
@@ -282,6 +456,13 @@ class RequestToFal(Base):
                           row["revision_id"], row["fal_request_id"], row["capture_path"]),
                          ("RUNNING", "fal-ai/nano-banana-2/edit", 0.08, "sunset", "designer", "plan_v1", REQUEST, capture))
         self.assertTrue(row["submitted_at"])
+        [begun] = self.store.begun
+        self.assertEqual((begun["p_kind"], begun["p_lighting"], begun["p_view_source"], begun["p_revision"]),
+                         ("image", "sunset", "designer", "plan_v1"))
+        self.assertFalse({"p_model", "p_price", "p_unit_price_usd", "p_state", "p_request_id"} & set(begun),
+                         "the database sets the model, the price and the state; the server only asks")
+        self.assertEqual((begun["p_limit"], begun["p_cap_usd"], begun["p_images"], begun["p_albums"], begun["p_videos"]),
+                         (5, 10.0, 5, 2, 2), "the environment's limits, checked again in the database")
         self.assertNotIn(KEY, json.dumps(out) + json.dumps(row), "the key never leaves for fal only")
         self.assertNotIn(REQUEST, json.dumps(out), "the page never sees fal's request id")
         self.assertEqual(len(self.spawned), 1, "the render is followed in the background")
@@ -373,6 +554,8 @@ class Following(Base):
         self.assertEqual(self.alerts, [], "a refused view is not an operator alert")
         self.assertEqual(P.usage(self.store)["account"], 0)
         self.assertEqual(P.LEDGER.account(ACTOR), 0)
+        self.assertEqual(self.store.rows[RENDER]["state"], "FAILED")
+        self.assertAlmostEqual(self.store.spend(), 0.08, msg="fal took it: the day's cap counts it")
 
     def test_a_render_past_ten_minutes_is_closed_and_alerts(self):
         self.store.add(RENDER, state="RUNNING", age_s=P.RUN_LIMIT_S + 5)
@@ -415,11 +598,21 @@ class Limits(Base):
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR + "," + OTHER}):
             out = self.start()
             self.assertEqual(out["render"]["state"], "RUNNING", "a listed account has no daily limit and no cap")
+            self.assertEqual((self.store.begun[-1]["p_limit"], self.store.begun[-1]["p_cap_usd"]), (None, None))
             listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
             self.assertEqual((listed["unlimited"], listed["remaining"]), (True, None))
-            self.store.actor = "55555555-5555-4555-8555-555555555555"
-            P.usage(self.store)
-        self.assertEqual(self.store.exclude_seen[-1], sorted([ACTOR, OTHER]),
+        self.assertAlmostEqual(P.LEDGER.spend(), 0.0, msg="this process leaves the exempt account out of the cap")
+        # The shared cap in the database leaves out its own list of exempt accounts, never one the caller names.
+        self.assertTrue(all(payload == {} for payload in self.store.usage_payloads))
+        # 9.3 + the two exempt accounts (each counted for at most its allowance, 5 x 0.08) + 0.08 > 10
+        self.store.extra_spend = 9.3
+        self.store.rows[RENDER]["state"] = "SUCCEEDED"
+        for n in range(6, 12):
+            self.store.add("aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n, actor=OTHER)
+        self.store.actor = "55555555-5555-4555-8555-555555555555"
+        self.refused("PHOTOREAL_DAILY_CAP_REACHED", render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000020")
+        self.store.exempt = {ACTOR, OTHER}
+        self.assertEqual(self.start(render_id="aaaaaaaa-aaaa-4aaa-8aaa-000000000020")["render"]["state"], "RUNNING",
                          "the exempt accounts' renders are not counted in the cap the others share")
 
     def test_the_days_cap_of_ten_dollars_counts_every_accounts_recorded_renders(self):
@@ -435,8 +628,8 @@ class Limits(Base):
             self.assertEqual(self.start(render_id=OTHER)["render"]["state"], "RUNNING")
 
     def test_rewriting_the_rows_does_not_lower_either_count(self):
-        """A member's token can write the rows: what this process sent is
-        counted too, whichever is larger."""
+        """Rows can leave the database's counts (a project deleted with its
+        renders): what this process sent is counted too, whichever is larger."""
         for n in range(5):
             rid = "aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n
             self.start(render_id=rid)
@@ -463,7 +656,7 @@ class Limits(Base):
         real = self.store._request
 
         def racing(method, path, payload=None, prefer=None):
-            if method == "POST" and path.startswith(P.TABLE):
+            if method == "POST" and path == P.BEGIN_RPC:
                 raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
             return real(method, path, payload, prefer)
         self.store._request = racing
@@ -497,7 +690,8 @@ class Refusals(Base):
                 row = self.store.rows[RENDER]
                 self.assertEqual((row["state"], row["error_code"], row["fal_request_id"]), ("FAILED", code, None))
                 self.assertEqual(self.alerts, [code] if alerted else [])
-                self.assertEqual(P.usage(self.store), {"account": 0, "spend_usd": 0.0},
+                self.assertEqual((P.usage(self.store), self.store.spend()),
+                                 ({"account": 0, "albums": 0, "videos": 0}, 0.0),
                                  "a render fal refused counts neither for the account nor the day")
                 self.assertEqual((P.LEDGER.account(ACTOR), P.LEDGER.spend()), (0, 0))
 
@@ -507,6 +701,11 @@ class Refusals(Base):
         self.assertEqual(self.alerts, ["PHOTOREAL_TIMEOUT"])
         self.assertEqual(P.LEDGER.account(ACTOR), 0)
         self.assertAlmostEqual(P.LEDGER.spend(), 0.08, msg="fal may have taken it: the cap counts it")
+        row = self.store.rows[RENDER]
+        self.assertEqual((row["state"], row["fal_request_id"], row["error_code"]), ("UNCERTAIN", None, "PHOTOREAL_TIMEOUT"),
+                         "durably: the database counts it too, a restart does not forget it")
+        self.assertAlmostEqual(self.store.spend(), 0.08)
+        self.assertEqual(P.usage(self.store)["account"], 0, "not counted for the account")
         self.setUp()
         self.fal.unreachable["submit"] = P.Unreachable(timeout=False)
         self.refused("PHOTOREAL_PROVIDER_BUSY")
@@ -542,6 +741,7 @@ class Refusals(Base):
         self.assertIn("لم تُرسل", self.refused("PHOTOREAL_STORE_UNAVAILABLE"))
         self.assertEqual(self.fal.calls, [])
         self.assertEqual((self.store.rows[RENDER]["state"], P.LEDGER.spend(), P.LEDGER.account(ACTOR)), ("FAILED", 0, 0))
+        self.assertEqual(self.store.spend(), 0.0, "never sent: not in the database's cap either")
 
 
 class Configuration(Base):
