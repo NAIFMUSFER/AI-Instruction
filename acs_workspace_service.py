@@ -563,6 +563,11 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
     BRIEF.stamp(result["building"], command.get("program"))
     if source_receipt:
         result["building"].setdefault("meta", {})["acs_plan_source"] = source_receipt
+    # A pool or garden drawn as a room or a room object (quick generation, a plan
+    # read from a file, an ACS Designer import) moves to the site and is
+    # disclosed, before stairs and the default roof are added (acs_site_admission).
+    from acs_site_admission import lift_outdoor
+    result["building"] = lift_outdoor(result["building"])
     if on_progress:
         on_progress({"phase":"REVIEW"})
     # The deterministic stair default belongs only to a new described project.
