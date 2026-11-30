@@ -834,11 +834,11 @@ def _complete_object(obj, room, kinds):
     if any(obj.get(k) is None for k in ("w", "d", "h")):
         # A known kind (sofa, bed, stairs …) takes the 3D library's standard size;
         # an unknown kind without its size cannot be drawn.
-        import acs_compiler as C
-        kind = C.obj_kind(obj)
+        import acs_object_library as L    # the compiler's own table, without the compiler
+        kind = L.obj_kind(obj)
         if kind is None:
             return None
-        for key, value in zip(("w", "d", "h"), C.OBJ_LIB[kind][:3]):
+        for key, value in zip(("w", "d", "h"), L.OBJ_LIB[kind][:3]):
             used = _default(obj, key, value) | used
     if not _placed(obj, (), ("w", "d", "h")):
         return None
