@@ -27,6 +27,21 @@ for (const name of [planRoomName(projections, 'residential_2', 'residential_2_ap
   assert.ok(!/[a-z]_[a-z0-9]/i.test(name), 'no internal id in: ' + name);
 console.log('PASS room names from the review packet, roof decks and generated ids');
 
+// QA 2026-11-29: the area table showed «parking», «dressing», «maid_room» … to a homeowner.
+{
+  const {roleName, ROLE_NAMES} = await import('../../public/app/core/plan-labels.mjs');
+  assert.deepEqual(['parking', 'dressing', 'maid_room', 'terrace', 'yard_pool', 'accessible_toilet', 'exam_room'].map(roleName),
+    ['موقف', 'غرفة ملابس', 'غرفة خادمة', 'تراس', 'مسبح', 'حمام لذوي الإعاقة', 'غرفة فحص']);
+  assert.equal(roleName('Maid Room'), 'غرفة خادمة', 'a spelled-out use reads the same');
+  assert.equal(roleName('x_unknown'), null, 'an unknown use is not guessed');
+  for (const [role, name] of Object.entries(ROLE_NAMES)) assert.ok(/[؀-ۿ]/.test(name) && !/[a-z]/i.test(name), role + ' has an Arabic name');
+  // Every use the engine's typology packs and the villa designer write has a name.
+  for (const role of ['bedroom', 'living', 'majlis', 'kitchen', 'bathroom', 'laundry', 'storage', 'stairs', 'elevator', 'corridor',
+    'entrance', 'receiving', 'shipping', 'staging', 'classroom', 'prayer_room', 'patient_room', 'guest_room', 'driver_room', 'pool'])
+    assert.ok(roleName(role), role);
+  console.log('PASS room uses have Arabic names for the area tables');
+}
+
 // Room names on the 2D plan (live review: doubled/smeared text, small rooms overflowing).
 // The owner's ground floor: one flat, 19+ rooms, from tests/remediation/floor_program_fixture.py.
 {

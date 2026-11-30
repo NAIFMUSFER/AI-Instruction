@@ -124,7 +124,8 @@ async function verifyBuildingSeparateFromLand(page,width){
 }
 
 (async()=>{
- const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-ui-')),port=8891;
+ // ACS_CONNECTED_UI_PORT picks the loopback port (two runs side by side need two).
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-ui-')),port=Number(process.env.ACS_CONNECTED_UI_PORT||8891);
  const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(port),'--database',path.join(tmp,'plans.sqlite3')],{cwd:ROOT,stdio:['ignore','pipe','pipe']});
  let backendLog='';const appendBackend=b=>{backendLog=(backendLog+String(b)).slice(-12000);};
  child.stdout.on('data',appendBackend);child.stderr.on('data',appendBackend);
@@ -208,6 +209,17 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
    assert.ok(await page.locator('#cwBrief').isVisible(),'contradiction must keep the requirements form open');
    assert.ok((await page.locator('#cwStatus').textContent()).includes('تعارض'));
+   // QA 2026-11-29: the refusal is shown where the owner is (a banner inside the
+   // screen, role=alert, with a close button), and it does not cover «التالي».
+   await page.waitForFunction(()=>{const box=document.querySelector('#cwToast');return box&&!box.hidden&&box.textContent.includes('تعارض');});
+   // The page's own move above the banner (smooth unless reduced motion) settles first.
+   for(let last=-1,now=0;last!==now;){last=now;await delay(250);now=await page.evaluate(()=>document.querySelector('#designWorkspace').scrollTop);}
+   const banner=await page.evaluate(()=>{const box=document.querySelector('#cwToast'),r=box.getBoundingClientRect(),next=document.querySelector('#cwBriefForm button[type=submit]').getBoundingClientRect();
+    return {role:box.getAttribute('role'),close:!!box.querySelector('#cwToastClose'),top:r.top,bottom:r.bottom,left:r.left,right:r.right,h:innerHeight,w:innerWidth,next:[next.top,next.bottom]};});
+   assert.ok(banner.role==='alert'&&banner.close,'an alert banner with a close control: '+JSON.stringify(banner));
+   assert.ok(banner.top>=0&&banner.bottom<=banner.h&&banner.left>=0&&banner.right<=banner.w,'the banner is inside the '+width+'px viewport: '+JSON.stringify(banner));
+   assert.ok(banner.next[1]<=banner.top||banner.next[0]>=banner.bottom,'the banner does not cover «التالي»: '+JSON.stringify(banner));
+   await page.locator('#cwToastClose').click();
    await page.locator('#cwWidth').fill('20');
    await page.reload();await page.locator('#cwBrief').waitFor({state:'visible'});
    assert.equal(await page.locator('#cwBrief').inputValue(),description,'unsubmitted brief survives reload');
@@ -267,6 +279,8 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.equal(await page.locator('#cwRecoverJob').isVisible(),true,'the manual follow-up stays available');
    blockJobPoll=false;
    await page.locator('#cwReviewContent').waitFor({state:'visible',timeout:45000});
+   // QA 2026-11-29: the area tables name each room use in Arabic, never its key.
+   {const metricText=await page.locator('#cwMetrics').textContent();assert.ok(!/\b(?:storage|staging|living|bedroom|corridor|entrance|parking)\b/.test(metricText),'room uses are named in Arabic: '+metricText);}
    if(width===393){const metricText=await page.locator('#cwMetrics').textContent();assert.ok(metricText.includes('المواضع الهندسية للرفوف عبر المستويات'));assert.ok(metricText.includes('غير متاح / غير قابل للقياس'));assert.ok(metricText.includes('ليس سعة تخزين قابلة للاستخدام'),'unavailable scorecard reasons are shown in Arabic');assert.ok(!/canonical|explicit|not usable|is defined/i.test(metricText),'no English engine reason reaches the owner: '+metricText);}
    await page.waitForFunction(()=>document.querySelector('#cwJobProgress').hidden);
    const program=JSON.parse(await page.locator('#cwRequirementEvidence').textContent());
@@ -289,6 +303,16 @@ w.write(sys.argv[1])`,pdfFixture]);
    // Actual cwRoof journey: an approved automatic roof is removed as a new
    // draft, survives reload and another controlled generation, then is restored.
    const initialRoof=await workspaceState(page);assert.equal(roofRows(initialRoof).length,1);assert.equal(roofRows(initialRoof)[0].level_auto,true);assertConceptApproval(initialRoof,'Initial source/sample fixture');
+   // QA 2026-11-29: a saved change sent the plan back to «الدور الأرضي». The floor on
+   // screen stays when the version is drawn again.
+   await page.locator('#cwLevel').selectOption('1');
+   await page.locator('#cwReload').click();await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.includes('فتحنا آخر نسخة محفوظة'));
+   assert.equal(await page.locator('#cwLevel').inputValue(),'1','the roof stays on screen after the version is drawn again');
+   await page.locator('#cwLevel').selectOption('0');
+   // A tapped room shows no focus box over its name (a thin accent line is for the keyboard).
+   await page.locator('#cwPlan g[role=button]').first().click();
+   const focus=await page.evaluate(()=>{const g=document.activeElement,style=getComputedStyle(g);return {room:g?.classList?.contains('cw-room'),outline:style.outlineStyle,width:style.outlineWidth};});
+   assert.ok(focus.room&&focus.outline==='none','no focus box on a tapped room: '+JSON.stringify(focus));
    assert.equal(await page.locator('#cwRoof').textContent(),'إزالة السطح الافتراضي');
    const roofProviderBefore=(await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation;
    await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();await page.locator('#cwShow3D').waitFor({state:'visible'});
@@ -351,6 +375,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.equal(await page.locator('#cwSemanticLockToggle').isDisabled(),true,'pending generation disables nested lock writes');
    await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.includes('تم حفظ المخطط'),{},{timeout:45000});
    assert.equal(await page.locator('#cwRevision option').count(),revisionsBeforeChat+1,'one chat edit must append one revision; approval itself preserves the selected version');
+   assert.ok((await page.locator('#cwRevision option').allTextContents()).every(t=>!/معرّف متابعة التعديل|task:|from connected design review/.test(t)),'version names carry no follow-up id or English note');
    assert.ok((await page.locator('#cwRevision option').allTextContents()).some(t=>t.includes('معتمدة')),'the previous approval remains in history');
    await page.locator('#cwComparison').waitFor({state:'visible'});
    assert.equal(await page.locator('#cwCompareRevision').inputValue(),chatReferenceRevision,'the async receipt must select the exact source revision, not an inferred neighbor');
