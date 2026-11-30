@@ -32,7 +32,8 @@ sys.path.insert(0, str(HERE))
 import acs_agent_designer as D  # noqa: E402
 import acs_drawing_text as T  # noqa: E402
 import acs_report_facts as R  # noqa: E402
-from test_agent_designer import FakeAPI  # noqa: E402
+import httpx  # noqa: E402
+from test_agent_designer import FakeAPI, KEY  # noqa: E402
 
 FIXTURES = HERE / "fixtures" / "designer" / "drawing_text"
 VILLA = json.loads((HERE / "fixtures" / "designer" / "villa_pilot.building").read_text(encoding="utf-8"))
@@ -301,6 +302,37 @@ class TheDesignerIsHeldToThem(unittest.TestCase):
         self.assertEqual(created["config"], D.environment_config())
         self.assertEqual(D.ensure_environment(api.client()), env_id)
         self.assertEqual(len(api.posted("/v1/environments")), 1, "created once")
+
+    def test_a_refused_packages_field_falls_back_to_an_environment_the_task_installs_itself(self):
+        """The environment's packages field is new: if the API refuses that
+        configuration, every design would fail to start. The same environment
+        without it is used instead, and the task installs the same pins."""
+        api = FakeAPI()
+        inner = api.__call__
+
+        def refuse_packages(request):
+            body = json.loads(request.content) if request.content else {}
+            if request.url.path == "/v1/environments" and request.method == "POST" and "packages" in body.get("config", {}):
+                return httpx.Response(400, json={"error": {"type": "invalid_request_error", "message": "config.packages: unknown"}})
+            return inner(request)
+        api.__call__ = refuse_packages
+        client = D.Client(KEY, transport=httpx.MockTransport(refuse_packages))
+        env_id = D.ensure_environment(client)
+        created = [json.loads(r.content) for r in api.sent if r.url.path == "/v1/environments" and r.method == "POST"]
+        self.assertEqual([c["name"] for c in created], [D.environment_name(False)], "the fallback is the one created")
+        self.assertEqual(created[0]["config"], D.environment_config(False))
+        self.assertNotIn("packages", created[0]["config"])
+        self.assertTrue(env_id)
+        self.assertIn("pip install the whole pinned set exactly as listed", D.CHECKS_README)
+        # An account refusal is not a configuration refusal: it stops the start as before.
+        def no_credit(request):
+            if request.url.path == "/v1/environments" and request.method == "POST":
+                return httpx.Response(400, json={"error": {"type": "invalid_request_error",
+                                                           "message": "Your credit balance is too low to access the Anthropic API."}})
+            return inner(request)
+        with self.assertRaises(D.DesignerError) as refused:
+            D.ensure_environment(D.Client(KEY, transport=httpx.MockTransport(no_credit)))
+        self.assertEqual(refused.exception.code, "DESIGNER_PROVIDER_CREDIT")
 
 
 if __name__ == "__main__":
