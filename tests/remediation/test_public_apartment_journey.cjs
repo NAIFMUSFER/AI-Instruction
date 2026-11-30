@@ -228,6 +228,23 @@ async function runtime(page){
       triangles:rendered.triangles,drawCalls:rendered.calls,eye:camera.position.toArray(),floors:[...floors],kinds,wallBounds,floorSurfaces,doorPairs,entranceDoors,visibleRackSections,ndc,quality:window.ACS.legacyRenderQuality()};
   });
 }
+// A room tap must open the guest card. When it does not, say what was under the
+// finger and what the page threw, so a CI-only failure names its cause.
+async function tapRoom(page,selected,info){
+  const messages=[];const listen=e=>messages.push(String(e&&e.stack||e).slice(0,400));
+  page.on('pageerror',listen);
+  try{
+    await page.mouse.click(selected.x,selected.y);
+    await info.waitFor({state:'visible'});
+  }catch(error){
+    const seen=await page.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);
+      return {under:el?(el.tagName+'#'+el.id+'.'+String(el.className||'').slice(0,60)):null,
+        view:window.ACS?.guestViewState?.()||null,guest:!!window.ACS?.guest,card:!!window.ACS?.guestRoomCard,
+        inspector:!!document.getElementById('acsWorkspace')&&!document.getElementById('acsWorkspace').hidden};},selected).catch(e=>({evaluate:String(e)}));
+    console.log('room tap diagnosis '+JSON.stringify({selected,seen,messages}));
+    throw error;
+  }finally{page.off('pageerror',listen);}
+}
 async function capture(page,report,label,expected,close=false){
   if(expected)await page.waitForFunction(mode=>window.ACS?.guestViewState?.().mode===mode,expected);
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -548,9 +565,8 @@ async function checkedViewport(browser,width,spec){
       let selected=await pickMesh();
       assert.ok(selected,'a visible current-model mesh must be available for selection');
       // A guest tap shows the plain room card over the building; the inspector is one step away.
-      await page.mouse.click(selected.x,selected.y);
       const info=page.locator('#guestRoomCard'),inspector=page.locator('#acsWorkspace');
-      await info.waitFor({state:'visible'});
+      await tapRoom(page,selected,info);
       assert.equal(await inspector.isVisible(),false,'a room tap keeps the building visible');
       await page.locator('#guestRoomDetails').click();
       await inspector.waitFor({state:'visible'});
@@ -558,7 +574,7 @@ async function checkedViewport(browser,width,spec){
       await inspector.waitFor({state:'hidden'});
       // The inspector may reframe the camera: pick again from the current view.
       selected=await pickMesh();assert.ok(selected,'a visible mesh after returning from the inspector');
-      await page.mouse.click(selected.x,selected.y);await info.waitFor({state:'visible'});
+      await tapRoom(page,selected,info);
       assert.ok(await info.locator('.qc input[type="color"]').isVisible(),'the selected mesh must expose actual color actions');
       const roomName=await page.evaluate(tag=>{const [,floor,id]=tag.split('|'),model=window.ACS.exportModel();
         const level=model.levels.find(l=>'F'+l.index===floor);return model.floors[level.template].rooms.find(r=>r.id===id)?.name;},selected.tag);

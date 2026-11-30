@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {spawnSync} from 'node:child_process';
 
 // Live 2026-11-29 (QA): a hospital design ran 35-40 minutes while its card still
 // said «والمعتاد ١٥ إلى ٣٠ دقيقة», and «مضت 2 دقيقة» broke Arabic number
@@ -12,8 +13,8 @@ const end = source.indexOf('function progressTick(');
 assert.ok(start > 0 && end > start, 'the progress words are found before progressTick');
 const context = vm.createContext({});
 vm.runInContext(source.slice(start, end).replace(/export (function|const) /g, '$1 ')
-  + ';globalThis.minutesText=minutesText;globalThis.designerNote=designerNote;globalThis.USUAL=DESIGN_USUAL_MINUTES;', context);
-const {minutesText, designerNote, USUAL} = context;
+  + ';globalThis.minutesText=minutesText;globalThis.designerNote=designerNote;globalThis.USUAL=DESIGN_USUAL_MINUTES;globalThis.designsText=designsText;', context);
+const {minutesText, designerNote, USUAL, designsText} = context;
 
 // 1 دقيقة واحدة · 2 دقيقتان · 3-10 دقائق · 11 فأكثر دقيقة.
 const words = {0: 'أقل من دقيقة', 1: 'دقيقة واحدة', 2: 'دقيقتان', 3: '3 دقائق', 7: '7 دقائق', 10: '10 دقائق',
@@ -37,3 +38,16 @@ assert.equal(designerNote(28, 31 * 60), ' مضت 28 دقيقة من عمل ال�
   'the time since it was sent counts: the provider\'s working minutes can lag the owner\'s wait');
 assert.ok(!designerNote(40).includes('١٥ إلى ٣٠'), 'no promise of the usual time once past it');
 console.log('PASS the designer\'s progress line says the usual 15 to 30 minutes until it is past them, then that it takes longer and is still working');
+
+// Owner 2026-11-30: the free trial's designs a day are said with the server's own
+// number (designer_daily_limit), counted as the server's refusal counts them.
+const designs = {1: 'تصميم كامل واحد', 2: 'تصميمان كاملان', 3: '٣ تصاميم كاملة', 10: '١٠ تصاميم كاملة',
+  11: '١١ تصميمًا كاملًا', 99: '٩٩ تصميمًا كاملًا', 100: '١٠٠ تصميم كامل', 105: '١٠٥ تصاميم كاملة'};
+for (const [n, text] of Object.entries(designs)) assert.equal(designsText(Number(n)), text, n + ' designs');
+// The page and the server's refusal (acs_designer_workspace.designs_text) say it alike.
+const counts = [1, 2, 3, 5, 10, 11, 12, 99, 100, 101, 103, 111, 1000];
+const server = spawnSync('python3', ['-c', 'import json,sys;import acs_designer_workspace as D;print(json.dumps([D.designs_text(n) for n in json.load(sys.stdin)]))'],
+  {input: JSON.stringify(counts), encoding: 'utf8', env: {...process.env, PYTHONPATH: '.'}});
+assert.equal(server.status, 0, server.stderr);
+assert.deepEqual(counts.map(n => designsText(n)), JSON.parse(server.stdout));
+console.log('PASS the free trial\'s designs a day in Arabic counting, as the server words its refusal');

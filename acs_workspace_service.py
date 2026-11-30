@@ -18,6 +18,8 @@ from acs_plan_commands import _command, _view_result
 from acs_plan_bridge import carry_roof_for_admission, existing_geometry_verifier
 
 SCHEMA = "acs.connected-workspace/1.0"
+# The quick generator's description limit (the page keeps 58000 for the note it adds).
+QUICK_BRIEF_MAX_CHARS = 60000
 OPTIONS = {
     "A": "اقتراح يركز على استثمار المساحة ضمن المتطلبات المؤكدة.",
     "B": "اقتراح يركز على وضوح الحركة وقرب الأنشطة المرتبطة، بلا ادعاء قياس الإنتاجية.",
@@ -301,8 +303,11 @@ def generation_command(command):
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "راجع المتطلبات وأكدها قبل التوليد.")
     brief, requirements = out.get("brief"), out.get("requirements")
-    if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= 60000:
-        raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع ضمن الحد المسموح.")
+    if not isinstance(brief, str) or not brief.strip():
+        raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
+    if len(brief.strip()) > QUICK_BRIEF_MAX_CHARS:
+        raise PlanError("DESCRIPTION_TOO_LONG", "الوصف \u200e" + str(len(brief.strip())) + " حرف، والحد \u200e"
+                        + str(QUICK_BRIEF_MAX_CHARS) + " حرف للتوليد السريع. اختصره ثم أرسله.")
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
     if out.get("option") not in OPTIONS:
