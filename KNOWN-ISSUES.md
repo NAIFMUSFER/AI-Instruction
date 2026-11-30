@@ -530,7 +530,7 @@ rediscover it.
 
 **Proof, in three independent places.**
 
-* `tests/remediation/test_module_graph.js` — 50 assertions, up from 38. §1 now
+* `tests/remediation/test_module_graph.js` — 53 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22). §1 now
   requires every module to be *either* imported once by `main.js` *or* declared
   lazy, and the two sets to be disjoint. §3 adds the property that makes the
   deferral real: **no eager module may statically import a declared lazy
@@ -2171,12 +2171,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,714 B** |
-| first-party JavaScript, all modules | **3,023,169 B in 67 modules** |
-| account/sign-in entry (static modules + boot) | **746,451 B** |
-|   of which core modules | **673,272 B in 24 modules** |
+| first-party JavaScript, all modules | **3,028,604 B in 67 modules** |
+| account/sign-in entry (static modules + boot) | **593,848 B** |
+|   of which core modules | **520,669 B in 20 modules** |
 | additional when the local guest studio is entered | **1,803,185 B in 31 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **158,038 B in 4 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |
-| share of first-party JS deferred from account entry | **75.3 %** |
+| share of first-party JS deferred from account entry | **80.4 %** |
 | largest single module | **243,660 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
@@ -2212,6 +2213,13 @@ Local guest studio modules, in load order:
 * `public/app/trust/guest-draft-store.mjs`
 * `public/app/render/guest-software-view.mjs`
 * `public/app/ui/guest-software-studio.mjs`
+
+3D viewer route modules (tools/frontend_viewer.txt), in load order:
+
+* `public/app/render/frame-bounds.mjs`
+* `public/app/render/realism.mjs`
+* `public/app/ui/album-views.mjs`
+* `public/app/ui/approved-viewer.mjs`
 
 Optional panel modules, in load order:
 

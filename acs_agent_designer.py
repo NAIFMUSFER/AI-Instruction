@@ -233,11 +233,29 @@ def operator_alert(code, where):
 
 
 class DesignerError(Exception):
-    """A refusal with a fixed code; never carries provider text or the brief."""
+    """A refusal with a fixed code; never carries provider text or the brief.
 
-    def __init__(self, code, status=400):
+    ``uncertain``: the request may have reached the provider and been carried
+    out though no answer came back (a read timeout, a dropped connection, a
+    gateway error): what it asked for may have happened."""
+
+    def __init__(self, code, status=400, uncertain=False):
         super().__init__(code)
-        self.code, self.status = code, status
+        self.code, self.status, self.uncertain = code, status, uncertain
+
+
+class StartUnconfirmed(DesignerError):
+    """POST /v1/sessions was sent and its answer lost (review 2026-11-30, #5):
+    the provider may have opened the session, which then runs and spends. The
+    caller looks for it by its metadata (acs_designer_workspace.find_session)
+    and never says that nothing started. ``plan_files``: the owner's drawings
+    uploaded for it, deleted once the run is known to be over."""
+
+    def __init__(self, plan_files=(), answered=False):
+        super().__init__("DESIGNER_START_UNCONFIRMED", 502, uncertain=True)
+        # ``answered``: a 2xx came back that is not a session (audit DP-01);
+        # otherwise no answer came at all (a timeout, a dropped connection).
+        self.plan_files, self.answered = list(plan_files), answered
 
 
 CHECKS_README = """# ACS checks (read-only)
@@ -525,27 +543,73 @@ def plan_spec(plan):
     return plan
 
 
-def _upload(client, data, media, suffix, resources, named):
+# The owner's drawings stay at the provider only for the run (review 2026-11-30,
+# #3): each upload's id is kept in the job (plan_files) and deleted when the run
+# ends, whatever its end, and when the project or the account is deleted. The
+# Files API's own expiry is the backstop for a delete that never runs.
+PLAN_FILE_EXPIRES_S = 24 * 3600
+
+
+def _upload(client, data, media, suffix, resources, named, uploaded):
     """Mount one file once per content; its path in the session."""
     digest = hashlib.sha256(data).hexdigest()
     if digest not in named:
         name = PLAN_PREFIX + digest[:16] + suffix
-        up = client.call("POST", "/v1/files", beta=False, files={"file": (name, data, UPLOAD_MEDIA.get(media, media))})
+        up = client.call("POST", "/v1/files", beta=False, files={"file": (name, data, UPLOAD_MEDIA.get(media, media))},
+                         form={"expires_in_seconds": str(PLAN_FILE_EXPIRES_S)})
+        uploaded.append(up["id"])
         resources.append({"type": "file", "file_id": up["id"], "mount_path": "/owner_plan/" + name})
         named[digest] = name
     return PLAN_DIR + "/" + named[digest]
 
 
-def plan_resources(client, plan):
+def plan_resources(client, plan, uploaded=None):
     """Upload each drawing once; (session resources, its path per floor). A DXF
-    floor's path is (the DXF, the PNG of its part)."""
+    floor's path is (the DXF, the PNG of its part). The ids of the files
+    uploaded are appended to ``uploaded`` as they are made."""
     resources, paths, named = [], [], {}
+    uploaded = [] if uploaded is None else uploaded
     for floor in plan["floors"]:
-        path = _upload(client, floor["data"], floor["media_type"], PLAN_MEDIA[floor["media_type"]], resources, named)
+        path = _upload(client, floor["data"], floor["media_type"], PLAN_MEDIA[floor["media_type"]], resources, named,
+                       uploaded)
         if floor["media_type"] == DXF_MEDIA:
-            path = (path, _upload(client, floor["render"], "image/png", ".png", resources, named))
+            path = (path, _upload(client, floor["render"], "image/png", ".png", resources, named, uploaded))
         paths.append(path)
     return resources, paths
+
+
+def delete_files(file_ids, client=None):
+    """Delete files this service uploaded; (deleted, left). A file already gone
+    counts as deleted; one the provider could not delete now is left. Raises
+    DesignerError only when no client can be made (no key)."""
+    deleted, left = [], []
+    ids = [f for f in file_ids or () if isinstance(f, str) and FILE_ID.match(f)]
+    if not ids:
+        return deleted, left
+    client = client or Client()
+    for file_id in ids:
+        try:
+            client.call("DELETE", "/v1/files/" + file_id, beta=False)
+            deleted.append(file_id)
+        except DesignerError as exc:
+            (deleted if exc.code == "DESIGNER_NOT_FOUND" else left).append(file_id)
+    return deleted, left
+
+
+def discard_files(file_ids, client=None):
+    """delete_files() for a start that failed: never raises over the start's own
+    error. A file it could not delete expires on its own (PLAN_FILE_EXPIRES_S)."""
+    try:
+        deleted, left = delete_files(file_ids, client)
+    except Exception:
+        deleted, left = [], list(file_ids or ())
+    if deleted or left:
+        try:
+            import acs_logging
+            acs_logging.LOG.info("designer_plan_files_deleted", deleted=len(deleted), left=len(left))
+        except Exception:
+            pass
+    return deleted, left
 
 
 def _scale_line(scale):
@@ -592,6 +656,8 @@ def _owner_unit(plan):
 
 def _floor_line(floor, path, owner_unit=None):
     name = "ground floor" if floor["level"] == 0 else "floor %d above ground" % floor["level"]
+    if floor["media_type"] == "application/pdf":
+        return "- %s: %s, the page the owner chose (cut out as a one-page PDF)" % (name, path)
     if floor["media_type"] != DXF_MEDIA:
         return "- %s: %s%s" % (name, path, ", page %d" % floor["page"] if floor.get("page") else "")
     x0, y0, x1, y1 = floor["cad"]["rect"]
@@ -684,6 +750,19 @@ def api_key():
     raise DesignerError("DESIGNER_NOT_CONFIGURED", 503)
 
 
+# Gateway and server errors after the request was received: it may have been
+# carried out (429 and 529 are refusals before any work).
+UNCERTAIN_STATUSES = frozenset({500, 502, 503, 504})
+
+
+def _warn_list(path, pages):
+    try:
+        import acs_logging
+        acs_logging.LOG.error("ACS_ALERT designer_list_incomplete", path=path, pages=pages)
+    except Exception:
+        pass
+
+
 class Client:
     """A minimal Managed Agents client. ``transport`` lets tests answer offline."""
 
@@ -692,15 +771,20 @@ class Client:
         # workers that never call the designer do not install httpx.
         import httpx
         self._error = httpx.HTTPError
+        # Refused before the request left: the provider never saw it.
+        self._not_sent = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.UnsupportedProtocol)
         self._http = httpx.Client(base_url=API, timeout=TIMEOUT_S, transport=transport,
                                   headers={"x-api-key": key or api_key(), "anthropic-version": API_VERSION})
 
-    def call(self, method, path, *, body=None, params=None, beta=True, files=None, raw=False):
+    def call(self, method, path, *, body=None, params=None, beta=True, files=None, raw=False, form=None):
         headers = {"anthropic-beta": BETA} if beta else {}
         try:
-            r = self._http.request(method, path, json=body, params=params, files=files, headers=headers)
-        except self._error:
+            r = self._http.request(method, path, json=body, params=params, files=files, data=form, headers=headers)
+        except self._not_sent:
             raise DesignerError("DESIGNER_UPSTREAM_UNREACHABLE", 502) from None
+        except self._error:
+            # Sent, but no answer came back: it may have been carried out.
+            raise DesignerError("DESIGNER_UPSTREAM_UNREACHABLE", 502, uncertain=True) from None
         if r.status_code == 404:
             raise DesignerError("DESIGNER_NOT_FOUND", 404)
         if r.status_code >= 400:
@@ -708,20 +792,32 @@ class Client:
             code, status = provider_refusal(r)
             if code in OPERATOR_ALERTS:
                 _alert(code, r.status_code, method)
-            raise DesignerError(code, status)
+            raise DesignerError(code, status, uncertain=r.status_code in UNCERTAIN_STATUSES)
         return r.content if raw else r.json()
 
     def pages(self, path, params=None, limit=20):
-        """Every item of a list endpoint, following its page cursor."""
+        """Every item of a list endpoint, following its page cursor.
+
+        With ``created_at[gte]`` in ``params`` (newest first, as the sessions
+        list sorts by default and pilot_sessions asks), paging stops at the
+        first item older than it. A list still going after ``limit`` pages is
+        refused (DESIGNER_LIST_INCOMPLETE), never returned short (review
+        2026-11-30, #20: page 21 on was dropped and the day's spend undercounted)."""
         params, out = dict(params or {}), []
+        since = params.get("created_at[gte]")
         for _ in range(limit):
             body = self.call("GET", path, params=params)
-            out += body.get("data") or []
+            data = body.get("data") or []
+            out += data
             cursor = body.get("next_page")
             if not cursor:
                 return out
+            if since and any(isinstance(i, dict) and isinstance(i.get("created_at"), str)
+                             and i["created_at"] < since for i in data):
+                return out                     # newest first: the rest is older still
             params["page"] = cursor
-        return out
+        _warn_list(path, limit)
+        raise DesignerError("DESIGNER_LIST_INCOMPLETE", 503)
 
 
 # ── control plane: one environment, one agent, the checks bundle ───────────
@@ -818,9 +914,29 @@ def _cents(cost):
         return 0
 
 
+# GET /v1/sessions (Managed Agents API reference, List Sessions): ``order``
+# asc|desc by created_at, desc (newest first) by default; ``created_at[gte]``;
+# ``include_archived`` (archived sessions are left out by default, yet they
+# spent); ``page`` / ``next_page``.
+ALL_TIME_PAGES = 100     # the pilot's all-time total; a window needs far fewer
+
+
+def _rfc3339(since):
+    """A naive UTC time as the API's date-time (with its zone)."""
+    return since if re.search(r"(Z|[+-]\d\d:\d\d)$", since) else since + "Z"
+
+
 def pilot_sessions(client, tag=PILOT_TAG, since=None):
-    """Sessions carrying ``tag``; with ``since`` (ISO-8601 UTC), only those created at or after it."""
-    return [s for s in client.pages("/v1/sessions")
+    """Sessions carrying ``tag``; with ``since`` (ISO-8601 UTC), only those
+    created at or after it, read newest first until the window ends. Raises
+    DesignerError (DESIGNER_LIST_INCOMPLETE) when the list could not be read to
+    its end: a count or a cap is never taken from part of it."""
+    params = {"order": "desc", "include_archived": "true"}
+    if since is not None:
+        params["created_at[gte]"] = _rfc3339(since)
+    found = client.pages("/v1/sessions", params) if since is not None else \
+        client.pages("/v1/sessions", params, ALL_TIME_PAGES)
+    return [s for s in found
             if (s.get("metadata") or {}).get("acs") == tag
             and (since is None or str(s.get("created_at") or "") >= since)]
 
@@ -875,28 +991,55 @@ def start(brief, title=None, budget_cents=SESSION_BUDGET_CENTS, client=None, *,
         raise DesignerError("DESIGNER_BUDGET_INVALID")
     client = client or Client()
     cap = total_cap_cents() if cap_cents is None else cap_cents
+    refused = "DESIGNER_PILOT_CAP_REACHED" if tag == PILOT_TAG else "DESIGNER_DAILY_CAP_REACHED"
     # ``capped=False``: the owner's and QA's own designs (each still has its session budget).
-    if capped and committed_cents(client, tag, since, exclude_actors) + budget_cents > cap:
-        raise DesignerError("DESIGNER_PILOT_CAP_REACHED" if tag == PILOT_TAG else "DESIGNER_DAILY_CAP_REACHED", 409)
+    if capped:
+        try:
+            committed = committed_cents(client, tag, since, exclude_actors)
+        except DesignerError as exc:
+            if exc.code != "DESIGNER_LIST_INCOMPLETE":
+                raise
+            raise DesignerError(refused, 409) from None      # what is committed is unknown: closed
+        if committed + budget_cents > cap:
+            raise DesignerError(refused, 409)
     meta = {"acs": tag}
     meta.update({k: str(v)[:64] for k, v in (metadata or {}).items() if k != "acs"})
     title = (title if isinstance(title, str) else "")[:80].strip() or "ACS design"
-    resources, paths = plan_resources(client, plan) if plan else ([], [])
-    session = client.call("POST", "/v1/sessions", body={
-        "agent": ensure_agent(client),
-        "environment_id": ensure_environment(client),
-        "title": title,
-        "resources": upload_checks(client) + resources,
-        "budget": {"type": "limit", "max_list_cost": {"amount": str(budget_cents), "currency": "USD"}},
-        "metadata": meta,
-        "initial_events": [{
-            "type": "user.define_outcome",
-            "description": _task(brief, plan, paths),
-            "rubric": {"type": "text", "content": _rubric(plan)},
-            "max_iterations": MAX_ITERATIONS,
-        }],
-    })
-    return {"session_id": session["id"], "status": session.get("status"), "budget_cents": budget_cents}
+    uploaded = []
+    try:
+        resources, paths = plan_resources(client, plan, uploaded) if plan else ([], [])
+        body = {
+            "agent": ensure_agent(client),
+            "environment_id": ensure_environment(client),
+            "title": title,
+            "resources": upload_checks(client) + resources,
+            "budget": {"type": "limit", "max_list_cost": {"amount": str(budget_cents), "currency": "USD"}},
+            "metadata": meta,
+            "initial_events": [{
+                "type": "user.define_outcome",
+                "description": _task(brief, plan, paths),
+                "rubric": {"type": "text", "content": _rubric(plan)},
+                "max_iterations": MAX_ITERATIONS,
+            }],
+        }
+    except BaseException:
+        discard_files(uploaded, client)       # no session refers to them
+        raise
+    try:
+        session = client.call("POST", "/v1/sessions", body=body)
+        session_id = session["id"]
+    except DesignerError as exc:
+        if exc.uncertain:
+            raise StartUnconfirmed(uploaded) from None
+        discard_files(uploaded, client)       # refused: no session holds them
+        raise
+    except Exception:
+        # An answer that is not a session (audit DP-01): the session may exist.
+        raise StartUnconfirmed(uploaded, answered=True) from None
+    out = {"session_id": session_id, "status": session.get("status"), "budget_cents": budget_cents}
+    if plan is not None:
+        out["plan_files"] = uploaded
+    return out
 
 
 def _session_id(value):

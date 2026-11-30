@@ -78,6 +78,48 @@ def villa_with_reception_furniture():
     return villa
 
 JOB = "55555555-5555-4555-8555-555555555555"
+JOB2 = "66666666-6666-4666-8666-666666666666"
+
+
+def two_page_pdf():
+    """A two-page plan PDF as drawing programs write them: one resource
+    dictionary shared by both pages (each page's image in it), a link on page 1
+    to page 2, and the author in the document information."""
+    image = (b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 "
+             b"/Length 1 /Name /%s >>\nstream\n\x80\nendstream")
+    page1 = b"BT /F1 12 Tf 10 100 Td (GROUND-FLOOR-PAGE) Tj ET q 10 0 0 10 50 50 cm /Im1 Do Q"
+    page2 = b"BT /F1 12 Tf 10 100 Td (UPPER-FLOOR-PAGE) Tj ET q 10 0 0 10 50 50 cm /Im2 Do Q"
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
+               b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] /Resources << /Font << /F1 7 0 R >> "
+               b"/XObject << /Im1 8 0 R /Im2 9 0 R >> >> >>",
+               b"<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Annots [10 0 R] >>",
+               b"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+               b"<< /Length %d >>\nstream\n%s\nendstream" % (len(page1), page1),
+               b"<< /Length %d >>\nstream\n%s\nendstream" % (len(page2), page2),
+               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+               image % b"PAGE-ONE-IMAGE", image % b"PAGE-TWO-IMAGE",
+               b"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /Dest [4 0 R /Fit] >>"]
+    out, offsets = b"%PDF-1.7\n", []
+    for n, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (n, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    return out + (b"trailer\n<< /Size %d /Root 1 0 R /Info << /Author (Owner Name) >> >>\nstartxref\n%d\n%%%%EOF\n"
+                  % (len(objects) + 1, xref))
+
+
+def pdf_plain(data):
+    """A PDF's bytes with every stream it holds inflated, to search for words."""
+    import re
+    import zlib
+    words = data
+    for found in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+        try:
+            words += zlib.decompress(found.group(1))
+        except zlib.error:
+            pass
+    return words
 
 
 class Normalise(unittest.TestCase):
@@ -1121,6 +1163,101 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.table.rows[lost]["state"], self.table.rows[lost]["error_code"]),
                          ("FAILED", "DESIGNER_START_FAILED"))
 
+    # ── a start whose answer was lost (review 2026-11-30, #5) ──────────────
+    def lose_answer(self, create=True, status=None, connect=False):
+        """POST /v1/sessions: the provider opens the session (``create``) and the
+        answer is lost (a read timeout), or a gateway answers ``status``, or the
+        connection is refused before anything is sent (``connect``)."""
+        lost = [True]
+
+        def transport(request):
+            if request.method == "POST" and request.url.path == "/v1/sessions" and lost[0]:
+                lost[0] = False
+                if connect:
+                    raise httpx.ConnectError("refused", request=request)
+                if create:
+                    self.api(request)
+                if status:
+                    return httpx.Response(status, json={"error": {"type": "api_error"}})
+                raise httpx.ReadTimeout("the answer was lost after the provider took it", request=request)
+            return self.api(request)
+        client = type(D.Client())
+        return patch.object(D, "Client", lambda *a, **k: client(key=KEY, transport=httpx.MockTransport(transport)))
+
+    async def test_a_start_whose_answer_was_lost_follows_the_session_it_opened(self):
+        """Review 2026-11-30 (#5): the provider opened the session, its answer was
+        lost; the job failed with no session, the owner read that nothing started,
+        and a new start opened a second paid session."""
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}), self.lose_answer():
+            status, body = await self.design()
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
+            [sid] = list(self.api.sessions)
+            self.assertEqual(self.table.rows[JOB]["checkpoint"]["session_id"], sid, "found by its job at once")
+            status, body = await self.design()
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "the same job id is the same job")
+            status, body = await self.design(job_id=JOB2)
+            self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_IN_PROGRESS"))
+        self.assertEqual(list(self.api.sessions), [sid], "never a second paid session")
+        self.assertEqual(len(self.api.posted("/v1/sessions")), 1)
+
+    async def test_a_lost_start_not_found_yet_stays_running_as_unconfirmed_and_never_says_nothing_ran(self):
+        for case in ({"create": False}, {"create": False, "status": 504}):
+            with self.subTest(**case):
+                self.table.rows.clear()
+                DW._LAST.clear()
+                with self.lose_answer(**case):
+                    status, body = await self.design()
+                row = self.table.rows[JOB]
+                self.assertEqual((status, body["job"]["state"], body["job"]["phase"]), (202, "RUNNING", "START_UNCONFIRMED"))
+                self.assertEqual((row["state"], row["phase"], row["checkpoint"]["session_id"], row["checkpoint"]["start"]),
+                                 ("RUNNING", "START_UNCONFIRMED", None, "unconfirmed"))
+                self.assertIsNone(body["job"]["error_message"])
+                status, body = await self.design(job_id=JOB2)
+                self.assertEqual(body["error"]["code"], "DESIGNER_IN_PROGRESS", "no second start while it is looked for")
+                self.assertEqual(self.api.sessions, {}, "no session was opened, and none is opened again")
+        self.assertNotIn(JOB2, self.table.rows)
+
+    async def test_an_unconfirmed_start_is_attached_when_its_session_is_listed(self):
+        with self.lose_answer(create=False):
+            await self.design()
+        listed = [r for r in self.api.sent if r.method == "GET" and r.url.path == "/v1/sessions"]
+        self.assertTrue(listed, "looked for at the start")
+        params = listed[-1].url.params
+        self.assertEqual((params.get("order"), params.get("include_archived")), ("desc", "true"))
+        self.assertTrue(params.get("created_at[gte]", "").endswith("Z"), "newest first, from just before the job")
+        sid = "sesn_late00000001"
+        self.api.sessions[sid] = {"id": sid, "status": "running", "metadata": {"acs": D.PRODUCT_TAG, "job": JOB, "project": PROJECT},
+                                  "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                  "outcome_evaluations": [{"result": "pending"}], "usage": {}}
+        status, body = await self.poll()
+        row = self.table.rows[JOB]
+        self.assertEqual((row["checkpoint"]["session_id"], row["phase"], "start" in row["checkpoint"]),
+                         (sid, "LAYOUT", False))
+        self.assertEqual(body["job"]["state"], "RUNNING")
+
+    async def test_an_unconfirmed_start_never_found_closes_with_what_happened(self):
+        row = {"id": self.SOURCE, "media_type": "image/png", "page": 1}
+        with self.saved({self.SOURCE: (row, self.PNG)}), self.lose_answer(create=False):
+            await self.plan()
+        kept = self.table.rows[JOB]["checkpoint"]["plan_files"]
+        self.assertEqual((len(kept), self.api.deleted), (1, []), "kept while the session may hold it")
+        await self.poll()
+        self.assertEqual(self.table.rows[JOB]["state"], "RUNNING", "a young unconfirmed start is looked for again")
+        self.back(JOB, 6)
+        status, body = await self.poll()
+        self.assertEqual((body["job"]["state"], body["job"]["error_code"]), ("FAILED", "DESIGNER_START_UNCONFIRMED"))
+        message = body["job"]["error_message"]
+        self.assertIn("لم نجد جلسة", message)
+        for claim in ("تعذّر بدء", "لم يبدأ", "لم يُحتسب"):
+            self.assertNotIn(claim, message, "never that nothing ran")
+        self.assertEqual(self.api.deleted, kept, "its drawing leaves the provider when the job is closed")
+
+    async def test_a_start_refused_before_it_was_sent_still_says_it_did_not_start(self):
+        with self.lose_answer(connect=True):
+            status, body = await self.design()
+        self.assertEqual((status, body["error"]["code"]), (400, "DESIGNER_START_FAILED"))
+        self.assertEqual((self.table.rows[JOB]["state"], list(self.api.sessions)), ("FAILED", []))
+
     async def test_a_run_unreadable_past_three_hours_is_closed_and_frees_the_project(self):
         status, body = await self.design()
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
@@ -1206,9 +1343,13 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertIn("\n12. The owner uploaded a plan drawing", session["initial_events"][0]["rubric"]["content"])
         self.assertEqual(self.table.rows[JOB]["resume_command"]["source_id"], self.SOURCE)
 
-    async def test_a_pdf_with_a_page_per_floor_is_sent_once_with_each_page_named(self):
-        rows = {self.SOURCE: ({"id": self.SOURCE, "media_type": "application/pdf", "page": 1}, self.PDF),
-                self.PAGE2: ({"id": self.PAGE2, "media_type": "application/pdf", "page": 2}, self.PDF)}
+    async def test_a_pdf_sends_each_chosen_page_alone_never_the_whole_file(self):
+        """Review 2026-11-30 (#3): one chosen page sent the whole PDF to the
+        provider. Each floor's page is cut out on the server as a one-page PDF
+        holding only what that page draws; the file itself never leaves."""
+        pdf = two_page_pdf()
+        rows = {self.SOURCE: ({"id": self.SOURCE, "media_type": "application/pdf", "page": 1}, pdf),
+                self.PAGE2: ({"id": self.PAGE2, "media_type": "application/pdf", "page": 2}, pdf)}
         read = {"scale": {"kind": "extent"}, "north": "arrow",
                 "floors": [{"source_id": self.SOURCE, "level": 0}, {"source_id": self.PAGE2, "level": 1}]}
         with self.saved(rows):
@@ -1216,13 +1357,106 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["job"]["state"], "RUNNING")
         [session] = self.api.posted("/v1/sessions")
         plans = [r for r in session["resources"] if r["mount_path"].startswith("/owner_plan/")]
-        self.assertEqual(len(plans), 1, "one PDF, uploaded once")
+        self.assertEqual(len(plans), 2, "each floor's page on its own")
+        uploads = [r.content for r in self.api.sent if r.url.path == "/v1/files" and r.method == "POST"
+                   and b"owner_plan_" in r.content]
+        self.assertEqual(len(uploads), 2)
+        pages = ((b"GROUND-FLOOR-PAGE", b"PAGE-ONE-IMAGE"), (b"UPPER-FLOOR-PAGE", b"PAGE-TWO-IMAGE"))
+        for content, (text, image), (other_text, other_image) in zip(uploads, pages, pages[::-1]):
+            sent = content[content.index(b"%PDF"):content.rindex(b"%%EOF") + 5]
+            self.assertNotIn(pdf, content, "never the owner's whole file")
+            self.assertEqual(len(__import__("pypdf").PdfReader(__import__("io").BytesIO(sent)).pages), 1)
+            words = pdf_plain(sent)
+            self.assertIn(text, words)
+            self.assertIn(image, words)
+            for hidden in (other_text, other_image, b"Owner Name"):
+                self.assertNotIn(hidden, words, "nothing of another page, nor the file's metadata")
+            self.assertIn(b'name="expires_in_seconds"\r\n\r\n86400', content, "the provider's own expiry backstop")
         task = session["initial_events"][0]["description"]
-        path = D.PLAN_DIR + "/" + plans[0]["mount_path"].rsplit("/", 1)[1]
-        self.assertIn("- ground floor: " + path + ", page 1\n- floor 1 above ground: " + path + ", page 2", task)
+        paths = [D.PLAN_DIR + "/" + p["mount_path"].rsplit("/", 1)[1] for p in plans]
+        self.assertIn("- ground floor: %s, the page the owner chose (cut out as a one-page PDF)\n"
+                      "- floor 1 above ground: %s, the page the owner chose (cut out as a one-page PDF)" % tuple(paths), task)
         for words in ("<brief>\nأضف ملحقًا\n</brief>", "Do not redesign, move, resize",
                       "outer boundary is the plot boundary", "north arrow"):
             self.assertIn(words, task)
+        self.assertEqual(self.table.rows[JOB]["checkpoint"]["plan_files"], [p["file_id"] for p in plans],
+                         "the job keeps what it sent, to delete it")
+
+    async def test_a_pdf_page_that_cannot_be_cut_starts_nothing_and_sends_nothing(self):
+        rows = {self.SOURCE: ({"id": self.SOURCE, "media_type": "application/pdf", "page": 1}, b"%PDF-1.7 broken")}
+        with self.saved(rows):
+            status, body = await self.plan()
+        self.assertEqual((status, body["error"]["code"]), (400, "DESIGNER_PLAN_INVALID"))
+        self.assertIn("الصفحة المختارة", body["error"]["message"])
+        self.assertEqual((self.table.rows, self.api.posted("/v1/sessions"), self.api.uploads), ({}, [], 0))
+
+    async def test_the_owners_drawings_leave_the_provider_when_the_run_ends(self):
+        """Review 2026-11-30 (#3): nothing deleted the uploaded drawings. Saved or
+        failed, a finished run deletes them and records what was deleted."""
+        row = {"id": self.SOURCE, "media_type": "image/png", "page": 1}
+        for result, state in (("satisfied", "SUCCEEDED"), ("failed", "FAILED")):
+            with self.subTest(result=result):
+                self.api.deleted.clear()
+                with self.saved({self.SOURCE: (row, self.PNG)}):
+                    status, body = await self.plan(job_id=JOB if result == "satisfied" else JOB2)
+                job = JOB if result == "satisfied" else JOB2
+                uploaded = self.table.rows[job]["checkpoint"]["plan_files"]
+                self.assertEqual(len(uploaded), 1)
+                await self.poll_job(job)
+                self.assertEqual(self.api.deleted, [], "not while the run goes on")
+                sid = self.table.rows[job]["checkpoint"]["session_id"]
+                self.api.finish(sid, result=result, building=b"{}" if result == "failed" else VILLA)
+                self.api.sessions[sid]["status"] = "idle" if result == "satisfied" else "terminated"
+                status, body = await self.poll_job(job)
+                self.assertEqual(body["job"]["state"], state)
+                self.assertEqual(self.api.deleted, uploaded)
+                checkpoint = self.table.rows[job]["checkpoint"]
+                self.assertEqual((checkpoint["plan_files"], checkpoint["plan_files_deleted"]), ([], uploaded))
+                self.table.rows[job]["state"] = "SUCCEEDED"     # frees the project for the next start
+
+    async def test_a_delete_the_provider_refused_is_tried_again_when_the_job_is_read(self):
+        row = {"id": self.SOURCE, "media_type": "image/png", "page": 1}
+        with self.saved({self.SOURCE: (row, self.PNG)}):
+            await self.plan()
+        uploaded = self.table.rows[JOB]["checkpoint"]["plan_files"]
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.finish(sid)
+        busy = [True]
+
+        def flaky(request):
+            if request.method == "DELETE" and busy[0]:
+                return httpx.Response(529, json={"error": {"type": "overloaded_error"}})
+            return self.api(request)
+        client = type(D.Client())
+        with patch.object(D, "Client", lambda *a, **k: client(key=KEY, transport=httpx.MockTransport(flaky))):
+            status, body = await self.poll()
+            self.assertEqual(body["job"]["state"], "SUCCEEDED")
+            checkpoint = self.table.rows[JOB]["checkpoint"]
+            self.assertEqual((checkpoint["plan_files"], checkpoint["plan_files_deleted"]), (uploaded, []),
+                             "the job's last write says what is left at the provider")
+            self.assertEqual(self.api.deleted, [])
+            busy[0] = False
+            await self.poll()
+        self.assertEqual(self.api.deleted, uploaded, "tried again when the job is read")
+
+    async def test_a_start_the_provider_refused_after_the_upload_deletes_the_drawing(self):
+        refused = httpx.Response(400, json={"error": {"type": "invalid_request_error", "message": "bad"}})
+
+        def refuse(request):
+            if request.method == "POST" and request.url.path == "/v1/sessions":
+                return refused
+            return self.api(request)
+        client = type(D.Client())
+        row = {"id": self.SOURCE, "media_type": "image/png", "page": 1}
+        with self.saved({self.SOURCE: (row, self.PNG)}), \
+                patch.object(D, "Client", lambda *a, **k: client(key=KEY, transport=httpx.MockTransport(refuse))):
+            status, body = await self.plan()
+        self.assertEqual(body["error"]["code"], "DESIGNER_START_FAILED")
+        self.assertEqual(len(self.api.deleted), 1, "no session holds it: deleted at once")
+
+    async def poll_job(self, job):
+        DW._LAST.clear()
+        return await call(self.middleware, {"action": "job", "job_id": job})
 
     # ── the owner's AutoCAD file (owner 2026-11-30) ─────────────────────────
     def dxf_rows(self, units=4, k=1000.0):

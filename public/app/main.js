@@ -8,12 +8,10 @@ import './late-bindings.js';
    A device without WebGL must retain review, approval and file export. */
 import './core/plan-review-packet.mjs';
 import './core/plan-labels.mjs';
-import './render/frame-bounds.mjs';
-/* Shared realism layer of both 3D viewers (sky, sun, PBR surfaces, stills). */
-import './render/realism.mjs';
-/* «ألبوم صور واقعية»: the six views both 3D viewers set for an album (ui/photoreal.mjs). */
-import './ui/album-views.mjs';
-import './ui/approved-viewer.mjs';
+/* The 3D viewer route (ui/approved-viewer.mjs, its realism layer, album views
+   and frame bounds, and three.js under them) is not imported here: ui/connected-workspace.mjs
+   loads it with import() when 3D is opened, so a failed load of three cannot stop
+   sign-in, 2D review, approval or file export (tools/frontend_viewer.txt). */
 import './generated/requirement-metrics.mjs';
 import './core/brief-program.mjs';
 import './core/residential-program.mjs';

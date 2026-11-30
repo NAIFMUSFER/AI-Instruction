@@ -531,9 +531,14 @@ class WorkspaceMiddleware:
                           "finished_at": datetime.now(timezone.utc).isoformat()}
                 await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, job_id), failed)
                 raise
+            # A start whose answer was lost stays RUNNING as «بدء غير مؤكد» while its
+            # session is looked for (review 2026-11-30, #5): never «nothing ran».
+            update = {"checkpoint": checkpoint}
+            if DESIGNER.unconfirmed({"checkpoint": checkpoint}):
+                update["phase"] = "START_UNCONFIRMED"
             for attempt in range(3):   # the paid session exists: keep its id
                 try:
-                    await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, job_id), {"checkpoint": checkpoint})
+                    await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, job_id), update)
                     break
                 except Exception:
                     if attempt == 2:
@@ -542,7 +547,7 @@ class WorkspaceMiddleware:
                         raise
                     await asyncio.sleep(0.5 * (attempt + 1))
             LOG.info("designer_job_started", request_id=job_id)
-            return _job_view(dict(row, checkpoint=checkpoint))
+            return _job_view(dict(row, **update))
         finally:
             if ACTIVE_PROJECTS.get(project_id) == job_id:
                 ACTIVE_PROJECTS.pop(project_id, None)
@@ -740,6 +745,9 @@ class WorkspaceMiddleware:
                     row = await asyncio.to_thread(DESIGNER.reconcile, store, project_id, row)
                 if row["state"] == "RUNNING" and designer and row["checkpoint"].get("session_id"):
                     row = await asyncio.to_thread(DESIGNER.advance, store, project_id, actor_id, row)
+                if row["state"] != "RUNNING" and designer and row["checkpoint"].get("plan_files"):
+                    # The run is over: its drawings leave the provider (a delete that failed is retried).
+                    row = await asyncio.to_thread(DESIGNER.purge_plan_files, store, project_id, row)
                 # A finished worker that could not mark its job left its revision in
                 # history. A design is saved and marked by advance() alone, and a job
                 # whose worker runs in this process is marked by it: neither loads

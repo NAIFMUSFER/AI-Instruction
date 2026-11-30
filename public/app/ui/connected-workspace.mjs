@@ -1,5 +1,4 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
-import {decodeBase64,showApprovedGLTF,showDesignerModel} from './approved-viewer.mjs';
 import {briefLength,createBriefEditor,overLimitText} from './brief-review.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
@@ -8,6 +7,29 @@ import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {arabicDigits,floorLabel,planRoomName,roleName,roomLabelLayout} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
+// The 3D viewer, its realism layer, album views and three.js load only when 3D is
+// opened (review 2026-11-30, #22): imported with the page, one failed load of three
+// stopped the whole signed-in workspace. 2D review, approval and every download
+// never wait on it; a failed load says so in the viewer and can be tried again.
+// The only loader of the route: one import() per module, in the order that
+// tools/frontend_viewer.txt declares.
+export const VIEWER_UNAVAILABLE='تعذّر تحميل العرض ثلاثي الأبعاد الآن. تحقق من الاتصال ثم اضغط عرض 3D مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
+let viewerModule=null;
+async function viewerRoute(){
+  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
+  try{return await viewerModule;}
+  catch(error){
+    viewerModule=null;   // a later press tries again
+    const host=$('cwViewer');if(host){host.hidden=false;showViewerFallback(host,VIEWER_UNAVAILABLE);}
+    throw Object.assign(new Error(VIEWER_UNAVAILABLE),{code:'VIEWER_UNAVAILABLE'});
+  }
+}
+async function showApprovedGLTF(...args){return (await viewerRoute()).showApprovedGLTF(...args);}
+async function showDesignerModel(...args){return (await viewerRoute()).showDesignerModel(...args);}
+// What leaves for the provider when the design starts from the owner's drawing (review
+// 2026-11-30, #3): acs_designer_workspace.read_plan cuts a PDF to the chosen page, and
+// purge_now deletes the files when the run ends; public/privacy.html says the same.
+export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل دور إلى Anthropic (مزوّد الذكاء الاصطناعي) للتصميم: من ملف PDF الصفحة المختارة وحدها لا الملف كله، والصورة كما هي، وملف DXF كاملًا مع صورة الجزء المختار؛ وتُحذف من Anthropic بعد انتهاء التصميم.';
 
 const $ = id => document.getElementById(id);
 const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',program:'المتطلبات المقاسة',topology:'الترابط والفتحات',vertical_circulation:'محاذاة النوى بين الأدوار',warehouse_expansion_reserve:'حماية مساحة التوسّع المعلنة',regulatory_compliance:'الامتثال التنظيمي',structural_safety:'السلامة الإنشائية'};
@@ -246,7 +268,7 @@ function progressTick(){
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
-  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
+  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
   const text=labels[phase]||labels.CHECKING;
   if($('cwJobPhase').textContent!==text)$('cwJobPhase').textContent=text;
   $('cwJobProgress').dataset.phase=phase;
@@ -788,7 +810,7 @@ async function designFull(){
   const shown=!root.classList.contains('cw-designer-first')||root.classList.contains('cw-quick-open');
   const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown),held=statedText(stated.requirements);
   const holds=held?' سنراجع التصميم على ما ذكرته: '+held+'؛ وإن خالفه فلن يُعتمد حتى يُصحَّح أو تغيّر طلبك.':'';
-  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.'+holds,'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟')){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
+  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.'+holds,'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟')){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
   if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.'+holds,'ابدأ التصميم الكامل','بدء التصميم الكامل؟')){status('لم يبدأ التصميم، ووصفك محفوظ كما هو.');return;}
   const body={action:'design',job_id:crypto.randomUUID(),brief:stated.requirements.length?stated.brief:brief,expected_head:state?.head||null,confirmed:true,...source,
     ...(stated.requirements.length?{requirements:stated.requirements}:{})};
@@ -893,6 +915,7 @@ const beforeEdits=origin=>origin&&!origin.direct?(origin.version?'من النس�
 // only). Used for a designer version whose approved ACS 3D cannot be built yet.
 async function showDesignerModel3D(job,origin=null){
   const revisionId=state?.revision_id,epoch=revisionEpoch,current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
+  await viewerRoute();   // before the model is downloaded: a viewer that cannot load says so first
   const files=(await api({action:'designer_files',job_id:job})).files||[];
   const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
   if(!glb)throw new Error('لا يوجد مجسّم من المصمم لهذه النسخة.');
@@ -1282,7 +1305,14 @@ function clearOfBanner(node){
   if(r.bottom>top-8)root.scrollBy?.({top:Math.ceil(r.bottom-top+8),behavior:'auto'});
 }
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
-function bytes64(str){return decodeBase64(str);}
+// Audit 2026-11-29 (PERF-01): the native decoder where the browser has one, else a
+// plain loop over the binary string (approved-viewer.mjs decodes embedded buffers the same way).
+function bytes64(str){
+  if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(str);
+  const binary=atob(str),out=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)out[i]=binary.charCodeAt(i);
+  return out;
+}
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
 // («كل الأدوار»): the SVG stacks the sheets, the DXF puts each floor on its own
 // L0-/L1- layers. The single-floor file of the floor on screen stays as it was.

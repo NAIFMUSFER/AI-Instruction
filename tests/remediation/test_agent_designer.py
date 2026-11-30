@@ -25,7 +25,7 @@ KEY = "sk-ant-test-0000000000000000000000000000"
 
 class FakeAPI:
     def __init__(self, sessions=(), agents=(), environments=()):
-        self.sent, self.files, self.uploads = [], {}, 0
+        self.sent, self.files, self.uploads, self.deleted = [], {}, 0, []
         # A session's own events (GET /v1/sessions/{id}/events), as the API lists them.
         self.events = {}
         self.sessions = {s["id"]: s for s in sessions}
@@ -62,6 +62,11 @@ class FakeAPI:
         if path == "/v1/files" and method == "POST":
             self.uploads += 1
             return httpx.Response(200, json={"id": "file_up%010d" % self.uploads})
+        if path.startswith("/v1/files/") and method == "DELETE":
+            # Files API DeleteFile: {"id", "type": "file_deleted"}; recorded for the tests.
+            fid = path.rsplit("/", 1)[1]
+            self.deleted.append(fid)
+            return httpx.Response(200, json={"id": fid, "type": "file_deleted"})
         if path == "/v1/files" and method == "GET":
             sid = request.url.params.get("scope_id")
             return httpx.Response(200, json={"data": self.files.get(sid, [])})
@@ -213,6 +218,63 @@ class Spend(unittest.TestCase):
         [session] = api.posted("/v1/sessions")
         self.assertEqual(session["budget"]["max_list_cost"]["amount"], "2000")
         self.assertIn("ب" * 20000, session["initial_events"][0]["description"])
+
+
+class SessionList(unittest.TestCase):
+    """Review 2026-11-30 (#20): the list stopped after 20 pages without a word and
+    read the whole history, so the USD 40 cap and the per-account count could
+    miss sessions. Sessions are read newest first within the window; a list
+    still going at the page limit refuses the start."""
+
+    def listing(self, pages, per_page=1, newest="2026-11-30T10:00:00Z", step_hours=0):
+        self.calls = []
+
+        def handler(request):
+            self.calls.append(dict(request.url.params))
+            page = int(request.url.params.get("page") or 0)
+            data = []
+            for i in range(per_page):
+                n = page * per_page + i
+                created = datetime.fromisoformat(newest.replace("Z", "+00:00")).timestamp() - n * step_hours * 3600
+                data.append({"id": "sesn_%010d" % n, "metadata": {"acs": D.PRODUCT_TAG, "actor": "a"},
+                             "created_at": datetime.fromtimestamp(created, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                             "status": "running", "usage": {"list_cost": {"amount": "0"}},
+                             "budget": {"max_list_cost": {"amount": "1000"}}})
+            if request.method == "POST":
+                return httpx.Response(500, json={"error": {}})
+            return httpx.Response(200, json={"data": data, "next_page": str(page + 1) if page + 1 < pages else None})
+        return D.Client(key=KEY, transport=httpx.MockTransport(handler))
+
+    def test_a_list_past_the_page_limit_refuses_the_start_with_the_cap_message(self):
+        client = self.listing(pages=21)
+        with self.assertRaises(D.DesignerError) as listed:
+            D.committed_cents(client, D.PRODUCT_TAG, "2026-11-29T10:00:00")
+        self.assertEqual(listed.exception.code, "DESIGNER_LIST_INCOMPLETE", "never a count from part of the list")
+        self.assertEqual(len(self.calls), 20)
+        with self.assertRaises(D.DesignerError) as refused:
+            D.start("فيلا", client=self.listing(pages=21), tag=D.PRODUCT_TAG, since="2026-11-29T10:00:00",
+                    cap_cents=4000)
+        self.assertEqual((refused.exception.code, refused.exception.status), ("DESIGNER_DAILY_CAP_REACHED", 409))
+        self.assertFalse(any("page" not in c and c.get("order") != "desc" for c in self.calls))
+
+    def test_sessions_are_read_newest_first_and_only_back_to_the_window(self):
+        client = self.listing(pages=30, per_page=2, step_hours=1)     # 2 h of sessions per page
+        found = D.pilot_sessions(client, D.PRODUCT_TAG, "2026-11-29T10:00:00")
+        self.assertEqual(len(self.calls), 13, "the window's 24 h end on page 13; page 14 on is never read")
+        first = self.calls[0]
+        self.assertEqual((first.get("order"), first.get("created_at[gte]"), first.get("include_archived")),
+                         ("desc", "2026-11-29T10:00:00Z", "true"))
+        self.assertEqual(len(found), 25, "every session of the 24 h, none older")
+        self.assertEqual(D.committed_cents(self.listing(pages=30, per_page=2, step_hours=1), D.PRODUCT_TAG,
+                                           "2026-11-29T10:00:00"), 25 * 1000)
+
+    def test_the_per_account_count_refuses_when_the_list_is_incomplete(self):
+        import acs_designer_workspace as DW
+        from acs_plan_review import PlanError
+        with self.assertRaises(PlanError) as refused:
+            DW.sessions_today(self.listing(pages=21), "a", "2026-11-29T10:00:00")
+        self.assertEqual(refused.exception.code, "DESIGNER_DAILY_CAP_REACHED")
+        self.assertIn("حاول غدًا", str(refused.exception), "the existing message of the day's cap")
 
 
 class Results(unittest.TestCase):

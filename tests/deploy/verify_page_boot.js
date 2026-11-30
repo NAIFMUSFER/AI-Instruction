@@ -263,8 +263,12 @@ function localStudioReady(requiredPaths) {
      meaningful once the graph reports ready. It is checked right after. */
   if (!TARGET) {
     const lazy = new Set(APPSRC.lazyOrder());
+    /* The 3D viewer route (tools/frontend_viewer.txt, review 2026-11-30 #22) is
+       loaded by the account workspace when 3D is opened, not by this boot; the
+       local route may still import a module of it (frame-bounds) itself. */
+    const viewerRoute = new Set(APPSRC.viewerOrder());
     const want = Object.keys(APPSRC.modules())
-      .filter(k => k.indexOf('boot/') !== 0 && !lazy.has(k) && !SOFTWARE_FALLBACK.has(k));
+      .filter(k => k.indexOf('boot/') !== 0 && !lazy.has(k) && !SOFTWARE_FALLBACK.has(k) && !viewerRoute.has(k));
     const missing = want.filter(k => !served.has('/app/' + k));
     boot('EVERY eager WebGL-path module under public/app/ was fetched during boot',
       missing.length === 0,
@@ -273,6 +277,8 @@ function localStudioReady(requiredPaths) {
       SOFTWARE_FALLBACK.size === 3 && [...SOFTWARE_FALLBACK].every(k => !served.has('/app/' + k)));
     boot('declared lazy modules are not fetched before a panel is opened',
       lazy.size > 0 && [...lazy].every(k => !served.has('/app/' + k)));
+    boot('the account 3D viewer is not fetched by the local studio boot (it loads when 3D is opened)',
+      viewerRoute.has('ui/approved-viewer.mjs') && !served.has('/app/ui/approved-viewer.mjs'));
   }
 
   const api = await pg.evaluate(() => ({
@@ -370,8 +376,9 @@ function localStudioReady(requiredPaths) {
       boot('the 9.1 and 9.2 presentation bridges are live after panel loading',
         loaded.pbr && loaded.ad);
       if (!TARGET) {
+        const viewerRoute = new Set(APPSRC.viewerOrder());
         const missing = Object.keys(APPSRC.modules())
-          .filter(k => k.indexOf('boot/') !== 0 && !SOFTWARE_FALLBACK.has(k) && !served.has('/app/' + k));
+          .filter(k => k.indexOf('boot/') !== 0 && !SOFTWARE_FALLBACK.has(k) && !viewerRoute.has(k) && !served.has('/app/' + k));
         boot('EVERY shipped WebGL-path module was fetched after opening its panel',
           missing.length === 0, missing.join(', '));
         boot('opening WebGL panels does not load the software-only recovery branch',

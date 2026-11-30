@@ -437,6 +437,9 @@ def application(database,designer=False):
             if left:return 400,{'code':'P0001','message':'ACS_PROJECT_FILES_REMAIN'}
             projects[:]=[p for p in projects if p['id']!=pid]
             return 200,{'deleted':pid,'revisions':0}
+        # Review 2026-11-30 (#14): asked before any project is deleted; nothing in
+        # this fixture holds the account (the real check runs on PostgreSQL).
+        if path=='/rest/v1/rpc/acs_account_delete_blockers':return 200,[]
         if path=='/rest/v1/rpc/acs_delete_my_account':
             projects.clear();return 200,{'deleted':ACTOR}
         raise AssertionError(path)
