@@ -1,0 +1,307 @@
+"""The ACS Designer's deliverables: Arabic drawn right, the report in step, a section.
+
+Live QA 2026-11-29 on the warehouse a designer session delivered:
+  E-7  plans.pdf and the PNG plans drew «غرفة مضخات الحريق» as «قيرحلا تاخضم ةفرغ»;
+  E-6  report.md described an earlier iteration (one stair, rooms that do not
+       exist, depths of 4.60 m drawn 4.90, a 1.8 m corridor drawn 1.5);
+  E-12 no designer set held a section drawing.
+Offline: the PDFs and PNGs under fixtures/designer/drawing_text were drawn with
+the sandbox's pinned matplotlib 3.10.7 (shaped.* with acs_drawing_text.install(),
+raw_type3.* as matplotlib draws text by default, the live failure, and
+reshaped_only.pdf joined but never reordered). No provider call.
+"""
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE))
+
+import acs_agent_designer as D  # noqa: E402
+import acs_drawing_text as T  # noqa: E402
+import acs_report_facts as R  # noqa: E402
+from test_agent_designer import FakeAPI  # noqa: E402
+
+FIXTURES = HERE / "fixtures" / "designer" / "drawing_text"
+VILLA = json.loads((HERE / "fixtures" / "designer" / "villa_pilot.building").read_text(encoding="utf-8"))
+LIVE = "غرفة مضخات الحريق"
+
+
+def warehouse():
+    """The live warehouse's shape: two stairs, a 1.5 m corridor, rooms 4.90 m deep."""
+    return {"meta": {"type": "warehouse"}, "site": {"w": 60, "d": 40},
+            "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"},
+                       {"id": "L1", "index": 1, "name": "الدور الأول", "template": "level_1"}],
+            "floors": {
+                "level_0": {"rooms": [
+                    {"id": "store", "name": "منطقة التخزين", "role": "storage", "rect": [0, 0, 40, 30],
+                     "racks": [{"id": "r1", "aisle": 3.4}]},
+                    {"id": "pump", "name": LIVE, "role": "plant", "rect": [40, 0, 5, 4.9]},
+                    {"id": "office", "name": "مكتب المشرف", "role": "office", "rect": [45, 0, 4, 4.9]},
+                    {"id": "c0", "name": "ممر", "role": "corridor", "rect": [40, 4.9, 20, 1.5]},
+                    {"id": "sa", "name": "الدرج (أ)", "role": "stairs", "rect": [40, 6.4, 3, 6]},
+                    {"id": "sb", "name": "الدرج (ب)", "role": "stairs", "rect": [57, 6.4, 3, 6]},
+                    {"id": "wc", "name": "دورة مياه", "role": "bathroom", "rect": [49, 0, 2.5, 2.5]}]},
+                "level_1": {"rooms": [
+                    {"id": "sa1", "name": "الدرج (أ)", "role": "stairs", "rect": [40, 6.4, 3, 6]},
+                    {"id": "sb1", "name": "الدرج (ب)", "role": "stairs", "rect": [57, 6.4, 3, 6]},
+                    {"id": "adm", "name": "المكاتب الإدارية", "role": "office", "rect": [43, 0, 10, 4.9]},
+                    {"id": "c1", "name": "ممر", "role": "corridor", "rect": [40, 4.9, 20, 1.5]}]}}}
+
+
+# The live warehouse's report, as QA read it beside its drawings.
+STALE_REPORT = """تصميم مبدئي للدراسة
+# تقرير التصميم
+المستودع من دورين، ويخدمه درج واحد يصل الدورين، ولا يوجد مصعد.
+الغرف الإدارية بعمق 4.60 م، ويربطها ممر بعرض 1.8 م.
+
+| الفراغ | الأبعاد (م) | المساحة (م²) |
+|---|---|---|
+| منطقة التخزين | 40.00 × 30.00 | 1200.00 |
+| غرفة مضخات الحريق | 5.00 × 4.60 | 23.00 |
+| غرفة الشحن والتغليف | 6.00 × 4.60 | 27.60 |
+| المكاتب الإدارية | 10.00 × 4.90 | 49.00 |
+| المجموع | | 1299.60 |
+"""
+
+
+class ArabicText(unittest.TestCase):
+    def test_the_live_label_reads_wrong_and_shaping_reads_right(self):
+        self.assertEqual(T.problems("قيرحلا تاخضم ةفرغ"),
+                         [("unshaped", "قيرحلا"), ("unshaped", "تاخضم"), ("unshaped", "ةفرغ")])
+        import arabic_reshaper
+        joined_only = arabic_reshaper.reshape(LIVE)
+        self.assertEqual([p for p, _ in T.problems(joined_only)], ["reversed"] * 3)
+        shaped = T.ar(LIVE)
+        self.assertEqual(T.problems(shaped), [])
+        self.assertTrue(all(T.presentation(c) or c == " " for c in shaped), "every letter joined")
+        self.assertEqual(T.ar(shaped), shaped, "shaping twice changes nothing")
+        self.assertEqual(T.ar(joined_only), shaped, "text joined but not reordered is repaired")
+
+    def test_numbers_latin_and_lines_keep_their_order(self):
+        shaped = T.ar("مكتب المشرف 19.60 م²\nL0 الدور الأرضي")
+        first, second = shaped.split("\n")
+        self.assertIn("19.60", first)
+        self.assertTrue(second.startswith("L0 "), second)
+        self.assertEqual(T.problems(shaped), [])
+        for value in ("", "1:100", "N", None, 12.5):
+            self.assertEqual(T.ar(value), value if value is None else str(value))
+
+    def test_the_pdfs_as_drawn(self):
+        shaped = T.pdf_report(FIXTURES / "shaped.pdf")
+        self.assertEqual((shaped["problems"], shaped["missing"]), ([], 0))
+        for word in ("غرفة", "مضخات", "الحريق", "الدرج", "مكتب", "المشرف", "مقطع"):
+            self.assertIn(word, shaped["words"])
+        live = T.pdf_report((FIXTURES / "raw_type3.pdf").read_bytes())
+        self.assertEqual({p["problem"] for p in live["problems"]}, {"unshaped"}, "the live failure is found")
+        self.assertIn(LIVE, [T.example(p["word"], [LIVE, "الدرج (أ)"]) for p in live["problems"]])
+        joined = T.pdf_report(FIXTURES / "reshaped_only.pdf")
+        self.assertEqual({p["word"] for p in joined["problems"] if p["problem"] == "reversed"},
+                         {"غرفة", "مضخات", "الحريق", "الدرج", "مكتب", "المشرف"})
+
+    def test_a_png_carries_the_stamp_only_when_drawn_after_install(self):
+        self.assertEqual(T._png_stamp(FIXTURES / "shaped.png"), {"v": 1, "labels": 3, "problems": 0})
+        self.assertIsNone(T._png_stamp(FIXTURES / "raw_type3.png"))
+
+    def outputs(self, tmp, pdf, pngs, names=(LIVE,)):
+        out = Path(tmp)
+        (out / "renders").mkdir()
+        (out / "plans.pdf").write_bytes((FIXTURES / pdf).read_bytes())
+        for target, source in pngs.items():
+            (out / "renders" / target).write_bytes((FIXTURES / source).read_bytes())
+        building = {"floors": {"level_0": {"rooms": [{"name": n} for n in names]}}}
+        (out / "building.json").write_text(json.dumps(building, ensure_ascii=False), encoding="utf-8")
+        return str(out)
+
+    def test_the_designers_check_passes_shaped_drawings_with_a_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = T.check_outputs(self.outputs(tmp, "shaped.pdf", {"plan_L0.png": "shaped.png",
+                                                                      "section_1.png": "shaped.png"}))
+        self.assertEqual(result["blocking"], [])
+        self.assertEqual((result["module"], result["function"]), ("acs_drawing_text", "check_outputs"))
+
+    def test_the_designers_check_blocks_the_live_drawings_and_a_missing_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = T.check_outputs(self.outputs(tmp, "raw_type3.pdf", {"plan_L0.png": "raw_type3.png"}))
+        text = "\n".join(result["blocking"])
+        self.assertIn("«%s» is letters drawn apart and reversed" % LIVE, text)
+        self.assertIn("renders/plan_L0.png was saved without acs_drawing_text.install()", text)
+        self.assertIn("renders/section_<n>.png is missing", text)
+
+    def test_the_designers_check_reads_as_the_sandbox_runs_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = self.outputs(tmp, "reshaped_only.pdf", {"plan_L0.png": "shaped.png", "section_1.png": "shaped.png"})
+            run = subprocess.run([sys.executable, "-I", str(ROOT / "acs_drawing_text.py"), outputs],
+                                 capture_output=True, text=True, cwd=tmp)
+        self.assertEqual(run.returncode, 1, run.stderr[-800:])
+        self.assertIn("joined but reversed", json.loads(run.stdout)["blocking"][0])
+
+    @unittest.skipUnless(importlib.util.find_spec("matplotlib"), "matplotlib is not installed here (the "
+                         "sandbox installs it); the fixtures above were drawn with its pinned version")
+    def test_install_shapes_every_label_however_it_is_drawn(self):
+        script = r"""
+import sys
+sys.path.insert(0, %(root)r)
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+fig = plt.figure(figsize=(4, 2))
+early = fig.text(0.1, 0.8, %(live)r)              # set before install(): shaped when drawn
+import acs_drawing_text
+acs_drawing_text.install()
+fig.text(0.1, 0.5, "الدرج (أ)", family="serif")  # a font without Arabic: drawn in DejaVu Sans
+fig.suptitle("مقطع أ-أ")
+matplotlib.rcParams["pdf.fonttype"] = 3            # undone at save: text stays readable
+fig.savefig(%(pdf)r)
+fig.savefig(%(png)r, dpi=30)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf, png = os.path.join(tmp, "p.pdf"), os.path.join(tmp, "p.png")
+            run = subprocess.run([sys.executable, "-c", script % {"root": str(ROOT), "live": LIVE, "pdf": pdf,
+                                                                    "png": png}], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr[-1500:])
+            report = T.pdf_report(pdf)
+            self.assertEqual((report["problems"], report["missing"]), ([], 0))
+            self.assertTrue(T.name_drawn(LIVE, report["words"]))
+            self.assertEqual(T._png_stamp(png), {"v": 1, "labels": 3, "problems": 0})
+
+
+class ReportFacts(unittest.TestCase):
+    def test_the_facts_are_read_from_building_json(self):
+        found = R.facts(warehouse())
+        self.assertEqual((found["stairs"], found["lifts"], found["corridor_widths"]), (2, 0, [1.5]))
+        villa = R.facts(D.normalise_building(copy.deepcopy(VILLA)))
+        self.assertEqual((villa["stairs"], villa["lifts"], len(villa["levels"])), (1, 1, 3))
+
+    def test_a_report_carrying_the_generated_facts_agrees(self):
+        for building in (warehouse(), D.normalise_building(copy.deepcopy(VILLA))):
+            report = "%s\n\n%s" % (D.STAMP_AR, R.facts_markdown(building))
+            self.assertEqual(R.mismatches(report, building), [])
+
+    def test_the_live_stale_report_is_caught_point_by_point(self):
+        found = {(m["kind"], str(m["stated"]), str(m["actual"])) for m in R.mismatches(STALE_REPORT, warehouse())}
+        self.assertEqual(found, {
+            ("stair_count", "1", "2"),
+            ("unknown_room", "غرفة الشحن والتغليف", "None"),
+            ("room_size", "5.00 × 4.60", "5.00 × 4.90"),
+            ("corridor_width", "1.80", "1.50"),
+            ("depth", "4.60", "4.90"),
+        })
+        said = [R.describe(m) for m in R.mismatches(STALE_REPORT, warehouse())]
+        self.assertIn("عدد الأدراج في التقرير 1، وفي التصميم المحفوظ 2.", said)
+        self.assertIn("يذكر التقرير «غرفة الشحن والتغليف»، ولا يوجد فراغ بهذا الاسم في التصميم المحفوظ.", said)
+
+    def test_what_it_cannot_tie_to_the_building_is_not_judged(self):
+        report = """الحد الأدنى لعرض الممر 1.2 م وفق الكود، ومصعد واحد على الأقل غير مطلوب.
+ممرات الرفوف بعرض 3.4 م. عمق الرف 1.1 م. ارتداد بعمق 3 م.
+
+| البيان | المساحة |
+|---|---|
+| مساحة الأرض | 2400 |
+| المساحة المبنية | 1314 |
+
+| الفراغ | المساحة (م²) |
+|---|---|
+| دورات المياه | 6.25 |
+| الإدارة | 49 |
+| المجموع | 55.25 |
+"""
+        self.assertEqual(R.mismatches(report, warehouse()), [])
+
+    def outputs(self, tmp, report, building=None):
+        out = Path(tmp)
+        (out / "renders").mkdir()
+        (out / "building.json").write_text(json.dumps(building or warehouse(), ensure_ascii=False), encoding="utf-8")
+        for name in ("plans.pdf", "renders/plan_L0.png"):
+            (out / name).write_bytes(b"x")
+        (out / "report.md").write_text(report, encoding="utf-8")
+        return str(out)
+
+    def test_the_designers_check_wants_the_facts_and_nothing_older_than_the_building(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs = self.outputs(tmp, R.facts_markdown(warehouse()))
+            self.assertEqual(R.check(outputs)["blocking"], [])
+            later = time.time() + 5
+            os.utime(os.path.join(outputs, "building.json"), (later, later))   # building.json changed last
+            blocking = R.check(outputs)["blocking"]
+        self.assertEqual(sorted(b.split(" ")[0] for b in blocking), ["plans.pdf", "renders/plan_L0.png", "report.md"])
+        with tempfile.TemporaryDirectory() as tmp:
+            blocking = R.check(self.outputs(tmp, STALE_REPORT))["blocking"]
+        self.assertIn("عدد الأدراج في التقرير 1، وفي التصميم المحفوظ 2.", blocking)
+        self.assertTrue(any("lacks the facts section" in b for b in blocking))
+
+    def test_the_facts_section_is_printed_as_the_sandbox_runs_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "building.json"
+            path.write_text(json.dumps(warehouse(), ensure_ascii=False), encoding="utf-8")
+            run = subprocess.run([sys.executable, "-I", str(ROOT / "acs_report_facts.py"), "--markdown", str(path)],
+                                 capture_output=True, text=True, cwd=tmp)
+        self.assertEqual(run.returncode, 0, run.stderr[-800:])
+        self.assertEqual(run.stdout, R.facts_markdown(warehouse()))
+        self.assertIn("عدد الأدوار: 2 · عدد الأدراج: 2 · عدد المصاعد: 0", run.stdout)
+        self.assertIn("| %s | 5.00 × 4.90 | 24.50 |" % LIVE, run.stdout)
+
+
+class TheDesignerIsHeldToThem(unittest.TestCase):
+    def test_the_helpers_go_into_the_sandbox_and_the_prompt_requires_them(self):
+        for name in ("acs_drawing_text.py", "acs_report_facts.py"):
+            self.assertIn(name, D.CHECK_FILES)
+            self.assertIn(name[:-3], D.CHECKS_README)
+        self.assertIn("import acs_drawing_text; acs_drawing_text.install()", D.SYSTEM)
+        self.assertIn("never reverse it or call arabic-reshaper or python-bidi", D.SYSTEM)
+        self.assertIn("acs_report_facts.py --markdown", D.SYSTEM)
+        self.assertIn("whenever building.json changes, draw every", D.SYSTEM)
+        self.assertIn("renders/section_1.png", D.SYSTEM)
+        self.assertNotIn("pip install ezdxf", D.SYSTEM, "the environment installs the pinned packages")
+
+    def test_the_rubric_rejects_reversed_arabic_a_stale_report_and_no_section(self):
+        self.assertIn("«قيرحلا تاخضم ةفرغ» for «غرفة مضخات الحريق»", D.RUBRIC)
+        self.assertIn("acs_drawing_text.py\n   /mnt/session/outputs` reports no blocking finding", D.RUBRIC)
+        self.assertIn("at least one\n   renders/section_<n>.png", D.RUBRIC)
+        self.assertIn("9. At least one building section is drawn from building.json", D.RUBRIC)
+        self.assertIn("names no room building.json does not\n   have", D.RUBRIC)
+        numbers = re.findall(r"^(\d+)\. ", D._rubric({"mode": "preserve"}), re.M)
+        self.assertEqual(numbers, [str(n) for n in range(1, 13)], "criteria numbered in order")
+
+    def test_the_environment_installs_the_pinned_packages(self):
+        pins = dict(p.split("==") for p in D.ENV_PIP)
+        self.assertTrue(all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*", p) for p in D.ENV_PIP))
+        for name in ("matplotlib", "arabic-reshaper", "python-bidi", "pypdf", "pillow", "ezdxf", "shapely",
+                     "trimesh", "numpy"):
+            self.assertIn(name, pins)
+        server = dict(re.findall(r"^([A-Za-z0-9_.-]+)==([^\s#]+)", (ROOT / "requirements.in").read_text(), re.M))
+        server = {k.lower(): v for k, v in server.items()}
+        for name, version in pins.items():
+            if name.lower() in server:
+                self.assertEqual(version, server[name.lower()], "the sandbox and the server agree on " + name)
+        config = D.environment_config()
+        self.assertEqual(config["packages"], {"pip": list(D.ENV_PIP)})
+        self.assertEqual(config["networking"], {"type": "limited", "allow_package_managers": True})
+
+    def test_a_changed_environment_is_a_new_one_and_an_unchanged_one_is_reused(self):
+        old = {"id": "env_old0000001", "name": D.ENV_NAME}
+        api = FakeAPI(environments=[old])
+        env_id = D.ensure_environment(api.client())
+        [created] = api.posted("/v1/environments")
+        self.assertNotEqual(env_id, old["id"], "the old configuration is left to running sessions")
+        self.assertEqual(created["name"], D.environment_name())
+        self.assertTrue(created["name"].startswith(D.ENV_NAME + "-"))
+        self.assertEqual(created["config"], D.environment_config())
+        self.assertEqual(D.ensure_environment(api.client()), env_id)
+        self.assertEqual(len(api.posted("/v1/environments")), 1, "created once")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

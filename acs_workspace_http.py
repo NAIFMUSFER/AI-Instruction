@@ -293,6 +293,7 @@ def _job_view(row):
     if DESIGNER.is_designer(row):
         view["job"]["kind"] = "design"
         view["job"]["can_resume"] = False
+        view["job"]["notices"] = DESIGNER.notices(row)
         # Its session wrote files the owner can still download, whatever became of it.
         view["job"]["files"] = bool((row.get("checkpoint") or {}).get("session_id"))
         if failed:
@@ -621,7 +622,8 @@ class WorkspaceMiddleware:
                     raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
                 # Our own Storage first (audit DB-02), the provider's session otherwise.
                 if action == "designer_files":
-                    result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row, None, store)}
+                    result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row, None, store),
+                              "notices": DESIGNER.notices(row)}
                 else:
                     import base64
                     name, data = await asyncio.to_thread(DESIGNER.file, project_id, row, command.get("file_id"),

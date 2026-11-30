@@ -104,6 +104,8 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-designer-first')),true,'designer-first layout for a designer account');
  assert.equal(await page.locator('#cwDesigner').evaluate(n=>n.previousElementSibling?.id),'cwBrief','the designer card sits right under the brief');
  assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع بالكامل');
+ // Live QA 2026-11-29 (E-12): the card promises what the rubric requires, at least one section.
+ assert.ok((await page.locator('#cwDesigner').textContent()).includes('يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد'),'the start card promises the section the designer must draw');
  assert.equal(await page.locator('#cwQuickToggle').isVisible(),true);
  assert.equal(await page.locator('#cwReadBrief').isVisible(),false,'the quick generator\'s reading is folded');
  assert.equal(await fits(page),true,'designer-first step 1 fits at '+width+'px');
@@ -180,6 +182,7 @@ async function journey(page,width,actions){
  // The run finishes; the next poll imports its building as a version.
  await designer('finish');
  await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
+ assert.ok(!(await page.locator('#cwStatus').textContent()).includes('انتبه'),'files that agree with the design add no notice');
  await page.locator('#cwReviewContent').waitFor({state:'visible'});
  assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
  const view=await workspaceState(page);
@@ -195,11 +198,11 @@ async function journey(page,width,actions){
  assertConceptApproval(view,'The imported designer villa');
  // 2. The designer's deliverables, without ACS's own checks or the agent's scripts.
  await page.locator('#cwDesignFiles').waitFor({state:'visible'});
- await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=7);
+ await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=8);
  // QA 2026-11-29: «صورة view_1», «صورة plan_L0», «نموذج المبنى JSON». The renders are
  // named by what they show (plans first), and the JSON is for the engineer view.
  assert.deepEqual(await page.locator('#cwDesignFileList button').allTextContents(),
-  ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','منظور ١','بديل: مخطط الدور الأرضي (صورة)']);
+  ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع ١','منظور ١','بديل: مخطط الدور الأرضي (صورة)']);
  if(width===393&&SHOTS){
   await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();
   fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-files-393.png')});
@@ -207,7 +210,8 @@ async function journey(page,width,actions){
  // The report opens as text on the page: headings, a list and a table, no Markdown marks.
  await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();
  await page.locator('#cwReportViewer').waitFor({state:'visible'});
- assert.equal(await page.locator('#cwReportViewer .cw-report-body h3').first().textContent(),'تقرير التصميم');
+ assert.equal(await page.locator('#cwReportViewer .cw-report-body h3').first().textContent(),'تقرير التصميم','no ACS notice before a report that agrees');
+ assert.equal(await page.locator('#cwDesignNotices').count(),0,'nor above the files');
  assert.deepEqual(await page.locator('#cwReportViewer li').allTextContents(),['مجلس رجال قرب المدخل','أربع غرف نوم']);
  assert.equal(await page.locator('#cwReportViewer strong').textContent(),'فيلا سكنية');
  assert.deepEqual(await page.locator('#cwReportViewer td').allTextContents(),['الأرضي','180 م²']);
@@ -233,7 +237,7 @@ async function journey(page,width,actions){
  const folder=(await page.evaluate(()=>window.ACS.projectId))+'/'+job.id+'/';
  const stored=(await storedDesign(folder)).objects.filter(o=>o.key.startsWith(folder));
  assert.deepEqual(stored.map(o=>o.key.slice(folder.length)),
-  ['file_bld0000001','file_glb0000001','file_pdf0000001','file_png0000001','file_png0000002','file_png0000003','file_rep0000001','manifest.json'],
+  ['file_bld0000001','file_glb0000001','file_pdf0000001','file_png0000001','file_png0000002','file_png0000003','file_png0000004','file_rep0000001','manifest.json'],
   'every deliverable and the manifest, without ACS\'s checks or the agent\'s script');
  assert.equal(stored.find(o=>o.key.endsWith('/file_glb0000001')).media,'model/gltf-binary');
  const fromProvider=await providerReads(),fromStorage=(await designObjects()).reads;
@@ -405,6 +409,41 @@ async function failureReopened(page){
 // Owner 2026-11-29: with «عندي مخطط جاهز أرفعه» the designer was sent only the
 // brief, and a generic villa came out instead of his plan. The saved drawing now
 // goes into the session, and the task holds the design to it.
+// Live QA 2026-11-29: the warehouse stopped at its budget before the grader
+// finished, its report described an earlier iteration (E-6) and no section was
+// delivered (E-12). The design is saved, and ACS says so plainly: when it is
+// saved, above its files, and at the top of the report.
+const UNCONFIRMED_BUDGET='توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.';
+const SECTION_MISSING='لا يوجد مقطع رأسي للمبنى بين ملفات هذا التصميم؛ سلّم المصمم المخططات والمجسّم فقط.';
+async function filesDisagree(page){
+ await newProject(page,'تقرير لا يطابق');
+ await page.locator('#cwBrief').fill(BRIEF);
+ const started=await confirmDesign(page);
+ assert.equal(started.status(),202);
+ await designer('finish',{stale:true});
+ await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: ',60000);
+ const said=await page.locator('#cwStatus').textContent();
+ for(const part of [UNCONFIRMED_BUDGET,'تقرير المصمم لا يطابق التصميم المحفوظ في موضعين',SECTION_MISSING])
+  assert.ok(said.includes(part),'the saved design says «'+part+'»: '+said);
+ await page.locator('#cwDesignFiles').waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.querySelectorAll('#cwDesignNotices li').length===3);
+ const notes=await page.locator('#cwDesignNotices li').allTextContents();
+ assert.deepEqual([notes[0],notes[2]],[UNCONFIRMED_BUDGET,SECTION_MISSING],'above the files: '+notes);
+ assert.ok(notes[1].startsWith('تقرير المصمم لا يطابق التصميم المحفوظ في موضعين، مثل: ')&&notes[1].endsWith('المرجع هو التصميم المحفوظ، لا التقرير.'),notes[1]);
+ assert.equal(await page.locator('#cwDesignNotices').getAttribute('role'),'note');
+ assert.equal(await fits(page),true,'the notice fits at 393px');
+ if(SHOTS){await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-notices-393.png')});}
+ // The report opens with ACS's notice and each difference, then the designer's report as written.
+ await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();
+ await page.locator('#cwReportViewer').waitFor({state:'visible'});
+ assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,2),['تنبيه من ACS قبل قراءة هذا التقرير','تقرير التصميم'],'ACS\'s notice comes first');
+ const items=await page.locator('#cwReportViewer li').allTextContents();
+ for(const part of [UNCONFIRMED_BUDGET,'عدد الأدراج في التقرير 2، وفي التصميم المحفوظ 1.','يذكر التقرير «غرفة السينما»، ولا يوجد فراغ بهذا الاسم في التصميم المحفوظ.'])
+  assert.ok(items.includes(part),'the report lists «'+part+'»: '+items);
+ await page.locator('#cwReportViewer button').filter({hasText:'إغلاق التقرير'}).click();
+ console.log('PASS a design whose files disagree at 393px: saved, and the grader\'s missing review, the report\'s differences and the missing section said when saved, above the files and atop the report');
+}
+
 async function uploadedPlan(page,tmp){
  await newProject(page,'من مخططي');
  await page.locator('#cwStartMode').selectOption('upload');
@@ -528,7 +567,7 @@ async function deletion(page){
     }
    });
    await signIn(page);
-   if(refuse){await refusals(page);await failureReopened(page);await uploadedPlan(page,tmp);await deletion(page);}else await journey(page,width,actions);
+   if(refuse){await refusals(page);await failureReopened(page);await filesDisagree(page);await uploadedPlan(page,tmp);await deletion(page);}else await journey(page,width,actions);
    assert.deepEqual(errors,[],'no page errors');
    assert.deepEqual(routeErrors,[],'request routing failed during the case');
    closing=true;await context.close();

@@ -61,7 +61,11 @@ class FakeAPI:
             return httpx.Response(200, json={"data": list(self.sessions.values())})
         if path == "/v1/sessions" and method == "POST":
             sid = "sesn_%010d" % (len(self.sessions) + 1)
-            self.sessions[sid] = dict(body, id=sid, status="running", usage={},
+            # A session holds its outcome's evaluation from the start, "pending"
+            # until the grader scores (live QA 2026-11-29, E-6).
+            outcomes = [{"result": "pending", "iteration": 0} for e in body.get("initial_events") or []
+                        if e.get("type") == "user.define_outcome"]
+            self.sessions[sid] = dict(body, id=sid, status="running", usage={}, outcome_evaluations=outcomes,
                                       created_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
             return httpx.Response(200, json=self.sessions[sid])
         if path.startswith("/v1/sessions/") and path.endswith("/events") and method == "POST":
