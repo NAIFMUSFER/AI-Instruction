@@ -357,12 +357,15 @@ w.write(sys.argv[1])`,pdfFixture]);
 
    await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();
    await page.locator('#cwShow3D').waitFor({state:'visible'});assert.equal(await page.locator('#cwShow3D').isEnabled(),true);
-   const downloadPromise=page.waitForEvent('download');await page.locator('[data-format=svg]').click();const download=await downloadPromise;assert.match(download.suggestedFilename(),/^مخطط-الدور-الأرضي-V\d+\.svg$/,'one owner-named file per floor, no manifest beside it');
+   const downloadPromise=page.waitForEvent('download');await page.locator('[data-format=svg]:not([data-levels])').click();const download=await downloadPromise;assert.match(download.suggestedFilename(),/^مخطط-الدور-الأرضي-V\d+\.svg$/,'one owner-named file per floor, no manifest beside it');
+   // QA E-4 (2026-11-29): every floor in one SVG, through the same approved route.
+   const allPromise=page.waitForEvent('download');await page.locator('[data-format=svg][data-levels=all]').click();const allFloors=await allPromise;assert.match(allFloors.suggestedFilename(),/^مخطط-كل-الأدوار-V\d+\.svg$/,'one file with every floor');
+   const sheets=(await fs.promises.readFile(await allFloors.path(),'utf8')).match(/class="acs-sheet"/g)||[];assert.equal(sheets.length,JSON.parse(lockedAfterRoof.review_packet.payload_json).projections.length,'one sheet per approved level');
    await page.locator('#cwShow3D').click();
    if(noWebGL){
     await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('العرض ثلاثي الأبعاد غير متاح'));
     assert.equal(await page.locator('#cwViewer canvas').count(),0);
-    assert.equal(await page.locator('[data-format=svg]').isEnabled(),true);
+    assert.equal(await page.locator('[data-format=svg]:not([data-levels])').isEnabled(),true);
    }else{
     await page.locator('#cwViewer canvas').waitFor({state:'visible',timeout:45000});
     assert.ok((await page.locator('#cwViewer canvas').boundingBox()).width>100);

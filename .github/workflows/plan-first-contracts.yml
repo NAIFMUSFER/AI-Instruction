@@ -31,6 +31,7 @@ on:
       - 'acs_plan_store_reload.py'
       - 'tools/acs_plan_handoff.py'
       - 'tools/acs_plan_ifc_export.py'
+      - 'acs_plan_ifc_elements.py'
       - 'tests/remediation/test_plan_review.py'
       - 'tests/remediation/test_plan_provenance_admission.py'
       - 'tests/remediation/test_plan_requirement_evidence.py'

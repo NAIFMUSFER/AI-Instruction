@@ -12,7 +12,12 @@ const DEFAULTS = {
   villa:{frontMin:3,frontWide:6,streetMin:2,neighbor:1.5,neighborTall:1.5,coverage:.75},
 };
 export const ASSUMED_STREET_WIDTH = 15, STALL_W = 2.5, STALL_D = 5.5, PATH_W = 1.5, PILOTIS_M2_PER_STALL = 25, PILOTIS_CORE_M2 = 30;
-export const PLACEMENTS = {front_setback:'في الارتداد الأمامي على الشارع',pilotis:'تحت المبنى في الدور الأرضي (بيلوتي)',none:'بدون مواقف في هذا المقترح (قبو أو حل لاحق)'};
+export const PLACEMENTS = {front_setback:'في الارتداد الأمامي على الشارع',pilotis:'تحت المبنى في الدور الأرضي (بيلوتي)',none:'في قبو أو حل لاحق (لا تُرسم في هذا المقترح)'};
+// The page's default: the front setback when the stalls fit there, else pilotis
+// parking when that fits. Resolved in the page before any request (ui/plot-rules.mjs);
+// the server only ever receives one of PLACEMENTS.
+export const AUTO_PLACEMENT = 'auto';
+export const PLACEMENT_CHOICES = {auto:'تلقائي: أمام المبنى إن اتسع، وإلا تحت المبنى', ...PLACEMENTS};
 
 // Arabic-Indic (٠-٩) and Extended (۰-۹) digits, Arabic decimal separator and units.
 export function parseNumber(text) {
@@ -98,14 +103,15 @@ export function preview({villa=false, levels=1, units=null, width, depth, street
   const basis = requiredSource === 'user' ? 'من إدخالك' : villa ? 'افتراض نظامي لفيلا على أرض '+fmt(W * D)+' م²'
     : 'افتراض نظامي: 1.5 موقف لكل شقة × '+units+' شقق مقربة للأعلى';
   if (required == null && placement !== 'none') warnings.push('حدّد عدد الشقق أو عدد المواقف حتى تُحجز المواقف.');
+  // A shortfall in two plain sentences (owner QA 2026-11-29, R-3): what is short,
+  // then the one choice to make. The regulatory count itself is never offered lower.
   if (capacity != null && required != null && capacity < required) {
-    const lower = requiredSource === 'user' ? 'قلّل «عدد المواقف» إلى '+Math.max(capacity, 0)+' أو أقل'
-      : 'أدخل في «عدد المواقف» عددًا أقل ('+Math.max(capacity, 0)+' أو أقل) إن كان اشتراط أمانتك أقل، فالعدد '+required+' افتراض قابل للتعديل';
-    warnings.push(placement === 'pilotis'
-      ? 'المواقف المطلوبة '+required+' ('+basis+') ولا يتسع الدور الأرضي ('+fmt(parkingArea)+' م²) إلا لنحو '+Math.max(capacity, 0)+'. للمتابعة: '+lower
-        +'، أو قلّل عدد الشقق، أو راجع الارتدادات، أو اختر «'+PLACEMENTS.none+'» إن كانت المواقف في قبو.'
-      : 'المواقف المطلوبة '+required+' ('+basis+') ولا يتسع الارتداد الأمامي بطول '+fmt(frontage)+' م إلا لنحو '+capacity+' مع ممر المدخل. للمتابعة: '+lower
-        +'، أو اختر مكان المواقف «'+PLACEMENTS.pilotis+'»، أو «'+PLACEMENTS.none+'» إن كانت المواقف في قبو.');
+    const fit = Math.max(capacity, 0), under = placement === 'pilotis';
+    const head = (requiredSource === 'user' ? 'عدد المواقف الذي أدخلته '+required
+      : 'المواقف المطلوبة '+required+' ('+(villa ? 'لفيلا على أرض '+fmt(W * D)+' م²' : '1.5 لكل شقة × '+units+' شقق')+')')
+      +' ولا يتسع '+(under ? 'الدور الأرضي تحت المبنى' : 'الارتداد الأمامي')+' إلا لـ'+fit+'.';
+    warnings.push(head+(requiredSource === 'user' ? ' قلّل «عدد المواقف» إلى '+fit+'، أو اختر في «مكان المواقف» «'+(under ? 'في قبو' : 'تحت المبنى')+'».'
+      : under ? ' قلّل عدد الشقق، أو اختر في «مكان المواقف» «في قبو».' : ' اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».'));
   }
   if (placement === 'pilotis' && levels < 2) warnings.push('المواقف تحت المبنى تحتاج دورين على الأقل.');
   if (placement === 'none' && regulatory) warnings.push('اخترت عدم تخصيص مواقف؛ الاشتراط الافتراضي '+regulatory+' مواقف وستظهر ملاحظة في المراجعة.');
@@ -153,7 +159,9 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
   const p = preview({villa, levels, units, width:W, depth:D, streets,
     streetWidth:num(plot.street_width_m) ? plot.street_width_m : num(site.street_width_m) ? site.street_width_m : null,
     setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building});
-  const refuse = (code, message) => ({code, message:message+' لم يُرسل أي طلب ولم يُستهلك أي رصيد؛ عدّل «الأرض والارتدادات والمواقف» في الخطوة 01 ثم أعد المحاولة.'});
+  // ``reason`` alone is what step ١ shows before the option cards; ``message`` adds
+  // what a refusal at the paid step also has to say.
+  const refuse = (code, reason) => ({code, reason, message:reason+' لم يُرسل أي طلب ولم يُستهلك أي رصيد؛ عدّل «الأرض والارتدادات والمواقف» في الخطوة ١.'});
   if (p.required == null && placement !== 'none') return refuse('PLOT_PARKING_COUNT_REQUIRED', 'حدّد عدد الشقق أو عدد المواقف المطلوبة حتى تُحجز المواقف.');
   if (!p.ready) return refuse('PLOT_ENVELOPE_EMPTY', p.warnings.join(' '));
   if (building && (building[0] > p.envelope[2] + 0.01 || building[1] > p.envelope[3] + 0.01))

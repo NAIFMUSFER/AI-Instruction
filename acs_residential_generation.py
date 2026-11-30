@@ -29,8 +29,11 @@ ROOM_PROGRAM = '''
 المؤكد وتوزيعها على الأدوار كما حدده المستخدم. أبق مسار الدخول والممرات متصلة.
 استخدم قالب دور مشتركاً إذا تطابق توزيع الشقق المطلوب بين الأدوار، دون دمج أدوار مختلفة في متطلباتها.
 لكل دور درج role=stairs وcore_id ثابت ومستطيل مطابق في جميع الأدوار؛ وكذلك
-المصعد إذا طلبه المستخدم. لا تضف مصعداً أو ارتدادات أو موقفاً باعتباره اشتراطاً
+المصعد إذا طلبه المستخدم أو ورد في المناطق. لا تضف مصعداً أو ارتدادات أو موقفاً باعتباره اشتراطاً
 غير موثق. اذكر افتراضات الأبعاد في meta.assumptions للمراجعة، ولا تدّع المطابقة.
+''' + '''الشقة الصالحة للسكن: الصالة بمساحة أكبر غرفة نوم على الأقل، ولا يزيد طول غرفة نوم أو صالة أو مجلس
+على ضعف عرضها، والشقق ذات البرنامج نفسه في الدور متساوية المساحة تقريبًا (متناظرة حول الدرج).
+target_m في المنطقة مقاس صافٍ تقريبي [عرض، عمق] بالمتر بأي اتجاه.
 ''' + SITE_FEATURES
 
 # With plot rules the setbacks, coverage and parking are no longer "absent":
@@ -44,10 +47,13 @@ ROOM_PROGRAM_PLOT = '''
 قالب الدور الأرضي مستقل عن قالب الأدوار المتكررة: بهو مدخل العمارة وبابه الخارجي
 في الأرضي فقط، والدور المتكرر بلا باب خارجي وبلا بهو مدخل وفراغه المشترك بسطة الدرج.
 لكل دور درج role=stairs وcore_id ثابت ومستطيل مطابق في جميع الأدوار؛ وكذلك
-المصعد إذا طلبه المستخدم ولا تضف مصعدًا غير مطلوب. الارتدادات ونسبة البناء
+المصعد إذا طلبه المستخدم أو ورد في المناطق ولا تضف مصعدًا غير مطلوب. الارتدادات ونسبة البناء
 والمواقف تأتي من «اشتراطات الأرض» أدناه فقط: مدخلات المستخدم أو افتراضات معلنة
 قابلة للتعديل؛ لا تضف غيرها. اذكر افتراضات الأبعاد في meta.assumptions للمراجعة،
 ولا تدّع المطابقة.
+''' + '''الشقة الصالحة للسكن: الصالة بمساحة أكبر غرفة نوم على الأقل، ولا يزيد طول غرفة نوم أو صالة أو مجلس
+على ضعف عرضها، والشقق ذات البرنامج نفسه في الدور متساوية المساحة تقريبًا (متناظرة حول الدرج).
+target_m في المنطقة مقاس صافٍ تقريبي [عرض، عمق] بالمتر بأي اتجاه.
 ''' + SITE_FEATURES
 
 PLANNING_SYSTEM = '''You are the residential CONCEPT planner for ACS. Return only
@@ -371,7 +377,7 @@ def _unsupported_findings(building):
 
 def _finding_key(item):
     """A finding's identity for the free fixes' guard: a changed share is the same finding."""
-    return canonical({k: v for k, v in item.items() if k not in {'supported_share', 'deterministic_alignment'}})
+    return canonical({k: v for k, v in item.items() if k not in {'supported_share', 'deterministic_alignment', 'measured'}})
 
 
 def _overlaps(a, b):
@@ -916,6 +922,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
     from acs_residential_access import SINGLE_DWELLING, dwelling_kind, issues as access_issues
     from acs_villa_program import PROGRAM_ROLES, layout_findings
     from acs_floor_program import layout_findings as floor_findings
+    import acs_apartment_quality as Q
     floors = program
     building = _on_plot(_canonical_room_roles(building), plot)
     villa_rows = {r.get('id') for r in requirements if isinstance(r, dict) and r.get('metric') == 'room_count'
@@ -956,6 +963,9 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         soft += _unsupported_findings(value)
         if geometry_ok:
             soft += _majlis_far_findings(value, plot)
+            if not single:
+                # Livable flats (acs_apartment_quality): soft, like the villa rules.
+                soft += Q.layout_findings(value, brief, requirements)
         return issues + program, soft
     def added(before, after):
         known = {_finding_key(i) for i in before[0] + before[1]}
@@ -1049,9 +1059,35 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             meta.setdefault('assumptions', []).append(
                 'عُدّل مقاس ' + '، و'.join(notes) + ' ليقترب من المقاس المؤكد في برنامجك، في فراغ حر من الدور نفسه؛ راجعه.')
         return value, found
+    def quality_of(found):
+        return [i for i in found[1] if str(i.get('code', '')).startswith('APT_')]
+    def livable(value, found):
+        """Free re-cuts of a flat's rooms (acs_apartment_quality.repair): a shared
+        wall moved, or the living room and a larger bedroom swapped, kept only if
+        it clears quality findings and adds no finding of any kind."""
+        if not quality_of(found):
+            return value, found
+        state = {'found': found}
+        def accept(candidate):
+            try:
+                after = findings(candidate)
+            except PlanError:
+                return False
+            if added(state['found'], after) or len(quality_of(after)) >= len(quality_of(state['found'])):
+                return False
+            state['found'] = after
+            return True
+        repaired, notes = Q.repair(value, brief, requirements, accept)
+        if not notes:
+            return value, found
+        meta = repaired.setdefault('meta', {})
+        meta.setdefault('assumptions', []).append(
+            'عُدّلت مقاسات غرف في الشقق دون طلب إضافي لتكون الصالة بمساحة أكبر غرفة نوم على الأقل ولا يزيد طول غرفة '
+            'على ضعف عرضها: ' + '؛ '.join(notes) + '. راجعها.')
+        return repaired, state['found']
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = fit(*stack(*support(*trim(value, found))))
+        value, found = livable(*fit(*stack(*support(*trim(value, found)))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:
@@ -1094,6 +1130,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             import acs_floor_program as F
             context['program'] = F.floor_programs(floors, building)
             system += F.REPAIR_ADDENDUM
+        if any(str(i.get('code', '')).startswith('APT_') for i in soft):
+            system += Q.REPAIR_ADDENDUM
         response=U.extract_json(U.call_llm(canonical(context),btype='residential',user_msg='',
                          system_override=system,max_tokens=REPAIR_MAX_TOKENS,stage='repair'))
         if not isinstance(response,dict) or set(response)!={'floors'} or not isinstance(response['floors'],dict) or set(response['floors'])!=set(building['floors']):

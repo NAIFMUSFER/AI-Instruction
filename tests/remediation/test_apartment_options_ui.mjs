@@ -1,0 +1,321 @@
+// The quick generator's apartment cards and parking, after the regular-user QA of
+// 2026-11-29 (R-3, R-6, R-16), on minimal DOMs with the shipped modules and the
+// server's own checks. No browser, network or paid call.
+//
+// R-3  The site's example «عمارة بشقتين في كل دور» needs 9 stalls where the front
+//      setback holds 6: «تلقائي» now places them under the building before any card
+//      is offered and says so; an owner's own front-setback choice is told in two
+//      sentences in step ١, never after a card was picked.
+// R-6  Card B «غرف أكثر للأسرة» really has more bedrooms than A, or is not offered;
+//      card A «صالة أوسع» plans the larger living room.
+// R-16 The step-٢ call ceiling matches the paid dialog; the «متقدم» toggle reads what
+//      it shows; «استبدال الوصف بهذا النص» replaces the fields the old text set.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+import vm from 'node:vm';
+import {residentialOptions, APARTMENT_ISSUE_NAMES} from '../../public/app/core/residential-program.mjs';
+import {buildBriefProgram} from '../../public/app/core/brief-program.mjs';
+import {plotPreflight} from '../../public/app/core/plot-rules.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+let passed = 0;
+const check = async (name, fn) => { await fn(); passed++; console.log('PASS', name); };
+const python = (code, input) => {
+  const out = spawnSync('python3', ['-c', 'import sys,json;sys.path.insert(0,' + JSON.stringify(ROOT) + ');sys.path.insert(0,'
+    + JSON.stringify(path.join(ROOT, 'tests/remediation')) + ');' + code], {input: JSON.stringify(input), encoding: 'utf8', cwd: ROOT});
+  assert.equal(out.status, 0, out.stderr);
+  return JSON.parse(out.stdout.trim().split('\n').at(-1));
+};
+const source = readFileSync(path.join(ROOT, 'public/app/ui/connected-workspace.mjs'), 'utf8');
+const STARTER = /\{id:'apartments', label:'عمارة بشقتين في كل دور', text:'([^']+)'\}/.exec(readFileSync(path.join(ROOT, 'public/app/ui/brief-review.mjs'), 'utf8'));
+assert.ok(STARTER, 'the site example is found');
+const EXAMPLE = STARTER[1].replace(/\\n/g, '\n');
+
+await check('card B has more bedrooms than A, or is not offered; card A plans the larger living room', () => {
+  const open = residentialOptions({units: 2, scope: 'per_level', levels: 2, width: 20, depth: 25});
+  const [a, b, c] = open;
+  assert.ok(open.every(o => o.offered));
+  assert.ok(b.bedrooms > a.bedrooms, 'B adds a bedroom');
+  assert.ok(a.areas.living > b.areas.living && a.areas.living > c.areas.living, 'A plans the larger living room');
+  for (const bedrooms of [3, '2']) {
+    const fixed = residentialOptions({units: 2, scope: 'per_level', levels: 2, width: 20, depth: 25, bedrooms});
+    assert.deepEqual(fixed.map(o => [o.id, o.offered]), [['A', true], ['B', false], ['C', true]]);
+    assert.ok(fixed.every(o => o.bedrooms === Number(bedrooms)));
+  }
+  const family = residentialOptions({units: 2, scope: 'per_level', levels: 2, width: 20, depth: 25, purpose: 'family'});
+  assert.deepEqual(family.map(o => o.recommended), [false, true, false]);
+  const familyFixed = residentialOptions({units: 2, scope: 'per_level', levels: 2, width: 20, depth: 25, purpose: 'family', bedrooms: 3});
+  assert.deepEqual(familyFixed.map(o => o.recommended), [true, false, false], 'a card not offered is never the suggestion');
+});
+
+await check('the cards, the server checks and their Arabic names agree', () => {
+  const server = python(`
+import acs_apartment_quality as Q
+print(json.dumps({'living': Q.LIVING_TARGET_M2, 'titles': Q.OPTION_TITLES, 'codes': list(Q.CODES),
+                  'targets': {k: Q.card_targets(k) for k in 'ABC'}}, ensure_ascii=False))`, null);
+  const cards = residentialOptions({units: 2, levels: 2, width: 20, depth: 25});
+  for (const o of cards) {
+    assert.equal(server.living[o.id], o.areas.living, 'living target ' + o.id);
+    assert.equal(server.titles[o.id], o.title, 'title ' + o.id);
+    const [w, d] = server.targets[o.id].living;
+    assert.ok(Math.abs(w * d - o.areas.living) <= 0.5 && Math.max(w, d) <= 2 * Math.min(w, d), 'planner target ' + o.id);
+    for (const role of ['bedroom', 'kitchen', 'bathroom', 'majlis']) {
+      const [tw, td] = server.targets[o.id][role];
+      assert.ok(Math.abs(tw * td - o.areas[role]) <= 0.5, role + ' target area');
+    }
+  }
+  for (const code of server.codes) assert.ok(APARTMENT_ISSUE_NAMES[code], code);
+});
+
+// ── minimal DOM: the step-١ plot module and the step-٢ residential cards ───
+const registry = new Map();
+class Node {
+  constructor(tag, attrs = {}) {
+    Object.assign(this, {tagName: tag.toUpperCase(), listeners: {}, hidden: false, textContent: '', placeholder: '', value: '',
+      checked: false, disabled: false, dataset: {}, children: [], options: []}, attrs);
+  }
+  addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); }
+  fire(kind) { for (const node of [this, this.parent].filter(Boolean)) for (const fn of node.listeners[kind] || []) fn({target: this}); }
+  after(node) { node.placed = true; if (node.id) registry.set(node.id, node); }
+  before(node) { if (node.id) registry.set(node.id, node); }
+  closest(sel) { return sel === 'article' ? this.card : this; }
+  append(...nodes) { for (const n of nodes) { this.children.push(n); n.parent ||= this; } }
+  insertBefore(node) { this.children.push(node); }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  remove() { const holder = this.card || this.parent; if (holder) holder.children = holder.children.filter(n => n !== this); }
+  querySelector(sel) {
+    if (sel === '[data-residential-detail]') return this.children.find(n => 'residentialDetail' in n.dataset) || null;
+    return this.children.find(n => n.tagName === sel.toUpperCase()) || null;
+  }
+  get selectedOptions() { return [this.options.find(o => o.value === this.value) || {textContent: ''}]; }
+  set innerHTML(html) {
+    for (const m of html.matchAll(/<(\w+)\b([^>]*)>/g)) {
+      const id = /id="([^"]+)"/.exec(m[2])?.[1];
+      if (!id) continue;
+      const node = new Node(m[1], {id, type: /type="([^"]+)"/.exec(m[2])?.[1] || m[1], parent: this, hidden: /\bhidden\b/.test(m[2])});
+      if (m[1] === 'select') {
+        const body = html.slice(m.index, html.indexOf('</select>', m.index));
+        node.options = [...body.matchAll(/<option value="([^"]*)">([^<]*)</g)].map(o => ({value: o[1], textContent: o[2]}));
+        node.value = node.options[0]?.value ?? '';
+      }
+      registry.set(id, node);
+    }
+  }
+}
+const fields = {cwType: 'residential', cwBrief: EXAMPLE, cwWidth: '20', cwDepth: '25', cwLevels: '3', cwBldWidth: '', cwBldDepth: ''};
+for (const [id, value] of Object.entries(fields)) registry.set(id, new Node(id === 'cwBrief' ? 'textarea' : 'input', {id, value}));
+registry.set('cwConfirmed', new Node('input', {id: 'cwConfirmed', type: 'checkbox', checked: true}));
+registry.set('cwReadBrief', new Node('button', {id: 'cwReadBrief'}));
+registry.set('cwBuildingFields', new Node('div', {id: 'cwBuildingFields'}));
+const panel = new Node('section');
+const cards = ['A', 'B', 'C'].map(id => {
+  const card = new Node('article'), button = new Node('button', {textContent: 'توليد البديل ' + id, card});
+  button.dataset.option = id;
+  card.append(new Node('h2', {textContent: 'عنوان ' + id}), new Node('p', {textContent: 'وصف ' + id}), button);
+  return {card, button};
+});
+for (const {card} of cards) card.children.forEach(child => { child.card = card; });
+const store = new Map();
+globalThis.localStorage = {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)};
+globalThis.document = {createElement: tag => new Node(tag)};
+const root = {
+  querySelector(sel) {
+    if (sel.startsWith('#')) return registry.get(sel.slice(1)) || null;
+    if (sel === '[data-step-panel="2"]') return panel;
+    const option = /\[data-option="(\w)"\]/.exec(sel);
+    return option ? cards.find(c => c.button.dataset.option === option[1]).button : null;
+  },
+  querySelectorAll: sel => sel === '[data-option]' ? cards.map(c => c.button) : [],
+};
+const $ = id => registry.get(id);
+const {createResidentialOptions} = await import('../../public/app/ui/residential-options.mjs');
+const {createPlotRules} = await import('../../public/app/ui/plot-rules.mjs');
+let plot = null;
+const issueNames = {};
+const options = createResidentialOptions(root, {storageKey: () => 'draft:residential', api: async () => ({message: '', sources: []}),
+  onError: e => { throw e; }, buildable: () => plot?.buildable() ?? null, issueNames, scopeNames: {}, parking: () => plot?.placement() ?? null});
+plot = createPlotRules(root, {storageKey: () => 'draft:plot', issueNames, scopeNames: {}});
+// What the example starter fills (brief-review.mjs syncStarterFields).
+$('cwUnits').value = '2'; $('cwUnitsScope').value = 'per_level'; $('cwCity').value = 'الرياض';
+const base = () => buildBriefProgram({brief: $('cwBrief').value, type: 'residential', width: '20', depth: '25', levels: '3',
+  buildingWidth: '', buildingDepth: '', units: $('cwUnits').value, unitsScope: $('cwUnitsScope').value, rows: [], savedRequirements: []});
+const titles = () => cards.map(c => c.card.querySelector('h2').textContent.replace(/ · مقترح لك$/, ''));
+const requests = {};
+
+await check('the site example with every default: parking under the building, said before the cards', () => {
+  plot.fill();
+  assert.equal($('cwPlotParking').value, 'auto');
+  assert.equal(plot.placement(), 'pilotis');
+  assert.match($('cwPlotNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\./);
+  assert.equal($('cwPlotNote').hidden, false);
+  assert.equal($('cwPlotAlert').hidden, true);
+  const note = options.prepare(base());
+  assert.equal(note, '', 'every card is offered');
+  assert.deepEqual(titles(), ['صالة أوسع', 'غرف أكثر للأسرة', 'خصوصية الضيوف']);
+  for (const c of cards) {
+    assert.equal(c.card.hidden, false); assert.equal(c.button.disabled, false);
+    assert.match(c.card.querySelector('[data-residential-detail]').textContent, /^4 شقق؛ توزيعها على الأدوار: 2، 2 فوق دور أرضي للمواقف والمدخل\./);
+  }
+  for (const id of ['A', 'B', 'C']) {
+    const sent = {...plot.command(), ...options.program(base(), id)};
+    assert.equal(sent.plot.parking.placement, 'pilotis');
+    assert.equal(plotPreflight(sent), null, 'card ' + id + ' passes the server preflight');
+    requests[id] = sent;
+  }
+  const beds = id => requests[id].requirements.find(r => r.metric === 'room_count_per_unit' && r.role === 'bedroom').expected;
+  assert.ok(beds('B') > beds('A'), 'B sends more bedrooms per flat than A');
+});
+
+await check('the server admits every card of the example; card A, laid out, is approvable with no livability note', () => {
+  const out = python(`
+import copy
+import acs_workspace_service as S, acs_plot_layout as L, acs_apartment_quality as Q
+from test_connected_workspace import WorkspaceLifecycle, Runner, PROJECT, ACTOR
+requests = json.load(sys.stdin)
+placements = {}
+for option, c in requests.items():
+    cmd = S.generation_command({'action':'generate','job_id':'00000000-0000-4000-8000-00000000000'+str(len(placements)+1),
+        'brief':c['brief'],'requirements':c['requirements'],'option':option,'confirmed':True,'max_provider_calls':8,
+        'expected_head':None,'plot':c['plot']})
+    placements[option] = S.plot_rules(cmd)['parking']
+a = requests['A']
+rules = S.plot_rules({'plot': a['plot'], 'brief': a['brief'], 'requirements': a['requirements'], 'option': 'A'})
+building = L.propose(a['brief'], a['requirements'], rules)
+fixture = WorkspaceLifecycle(); fixture.setUp()
+try:
+    rid = S.generate_and_save(fixture.store, PROJECT, ACTOR, {'action':'generate','job_id':'00000000-0000-4000-8000-000000000009',
+        'brief':a['brief'],'requirements':a['requirements'],'option':'A','confirmed':True,'max_provider_calls':8,
+        'expected_head':None,'plot':a['plot']}, runner=Runner(building))
+    view = S.view(fixture.store, PROJECT, ACTOR)
+    print(json.dumps({'placements': placements, 'can_approve': view['authority']['can_approve_concept'],
+                      'apt': [f['code'] for f in view['review_findings'] if str(f.get('code')).startswith('APT_')],
+                      'blocking': [f['code'] for f in view['review_findings'] if f.get('severity') != 'advisory']}))
+finally:
+    fixture.tearDown()`, requests);
+  for (const id of ['A', 'B', 'C']) assert.deepEqual([out.placements[id].placement, out.placements[id].required, out.placements[id].capacity_estimate], ['pilotis', 6, 11]);
+  assert.deepEqual(out.blocking, []);
+  assert.deepEqual(out.apt, []);
+  assert.equal(out.can_approve, true);
+});
+
+await check('a fixed bedroom count: «غرف أكثر للأسرة» is not offered and cannot be sent', () => {
+  $('cwBedrooms').value = '3';
+  const note = options.prepare(base());
+  assert.equal(note, 'لا نعرض «غرف أكثر للأسرة» لأنك حددت عدد غرف النوم في الشقة؛ امسح الرقم لعرضه.');
+  assert.deepEqual(cards.map(c => c.card.hidden), [false, true, false]);
+  assert.deepEqual(cards.map(c => c.button.disabled), [false, true, false]);
+  assert.throws(() => options.program(base(), 'B'), /غير معروض/);
+  assert.equal(options.program(base(), 'A').requirements.find(r => r.metric === 'room_count_per_unit' && r.role === 'bedroom').expected, 3);
+  $('cwBedrooms').value = '';
+  options.prepare(base());
+  assert.deepEqual(cards.map(c => c.card.hidden), [false, false, false], 'cleared: all three again');
+});
+
+// ── the shipped step-١ submit check, run on stubs ───────────────────────────
+const slice = (from, to) => { const i = source.indexOf(from); assert.ok(i > 0, from); return source.slice(i, source.indexOf(to, i)); };
+const upfront = slice("const UPFRONT_CODES=", '// Step ٢\'s note on the call ceiling');
+await check('an owner\'s own front-setback choice that cannot hold the stalls is said in step ١, before the cards', () => {
+  const submit = slice("$('cwBriefForm').addEventListener('submit'", '\n  const designer=');
+  assert.ok(submit.indexOf('upfrontRefusal(') > 0 && submit.indexOf('upfrontRefusal(') < submit.indexOf('step(2'), 'checked before step ٢');
+  assert.match(submit, /if\(refused\)\{backToPlot\(\);status\(refused,true\);return;\}/);
+  const context = vm.createContext({$, root, plotRules: plot, residentialOptions: options, briefReader: {command: () => ({})}});
+  vm.runInContext(upfront, context);
+  assert.equal(context.upfrontRefusal(base()), '', '«تلقائي» holds the stalls: nothing to say');
+  $('cwPlotParking').value = 'front_setback'; $('cwPlotParking').fire('change');
+  options.prepare(base());
+  assert.equal(context.upfrontRefusal(base()), 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  assert.equal($('cwPlotAlert').textContent, context.upfrontRefusal(base()), 'the same words above the confirmation');
+  $('cwPlotParking').value = 'none'; $('cwPlotParking').fire('change');
+  options.prepare(base());
+  assert.equal(context.upfrontRefusal(base()), '', 'a basement: nothing short');
+  $('cwPlotParking').value = 'auto'; $('cwPlotParking').fire('change');
+});
+
+await check('step ٢ states the call ceiling the paid dialog will send', () => {
+  assert.ok(!source.includes('بحد أعلى 12 طلبًا'), 'no fixed number in the markup');
+  const nodes = {cwBudget: {value: '8'}, cwDesignerHint: {textContent: ''}};
+  const code = slice('function generationCalls(program){', '// A 4xx answer') + slice('function callsHint(){', '\nasync function handleJob(');
+  for (const [budget, reading, words] of [['8', {}, 'بحد أعلى 8 طلبات'], ['8', {program: {levels: [{}, {}, {}]}}, 'بحد أعلى 12 طلبًا'], ['3', {}, 'بحد أعلى 3 طلبات']]) {
+    nodes.cwBudget.value = budget;
+    const context = vm.createContext({$: id => nodes[id], briefReader: {command: () => reading}});
+    vm.runInContext(code, context);
+    context.callsHint();
+    assert.ok(nodes.cwDesignerHint.textContent.startsWith('هذه البدائل توزّع الغرف ' + words + '.'), nodes.cwDesignerHint.textContent);
+  }
+  assert.match(source, /if\(n===2\)callsHint\(\);/, 'refreshed whenever step ٢ opens');
+});
+
+await check('the «متقدم» toggle reads what it shows, also back in step ١', () => {
+  const code = slice('function designerFirst(on){', '// The parking refusal this brief');
+  const classes = new Set(['cw-quick-open']);
+  const brief = {parentElement: 'form'}, card = {parentElement: 'form', previousElementSibling: brief, after() {}}, form = {after() {}};
+  const quick = {hidden: false, textContent: 'إخفاء التوليد السريع', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }};
+  const shown = [];
+  const context = vm.createContext({
+    $: id => ({cwDesigner: card, cwQuickToggle: quick, cwBrief: brief, cwBriefForm: form})[id],
+    root: {classList: {toggle: (c, on) => on ? classes.add(c) : classes.delete(c), contains: c => classes.has(c), remove: c => classes.delete(c)}},
+    step: n => shown.push('step' + n), plotRules: {show: () => shown.push('plot')},
+  });
+  vm.runInContext(code, context);
+  context.designerFirst(false);   // the designer card leaves: the quick fields close
+  assert.equal(classes.has('cw-quick-open'), false);
+  assert.equal(quick.textContent, 'التوليد السريع وتعديل الأرقام بنفسك (متقدم)');
+  assert.equal(quick.attrs['aria-expanded'], 'false');
+  context.designerFirst(true);    // back: still closed, and saying so
+  assert.equal(quick.textContent, 'التوليد السريع وتعديل الأرقام بنفسك (متقدم)');
+  context.backToPlot();           // a parking refusal opens the fields it points to
+  assert.equal(classes.has('cw-quick-open'), true);
+  assert.equal(quick.textContent, 'إخفاء التوليد السريع');
+  assert.deepEqual(shown, ['step1', 'plot']);
+});
+
+// ── «استبدال الوصف بهذا النص» on the brief editor ───────────────────────────
+await check('replacing the description with an example replaces the fields the old text set', async () => {
+  const ids = new Map();
+  class El {
+    constructor(tag) { Object.assign(this, {tagName: tag.toUpperCase(), listeners: {}, children: [], dataset: {}, hidden: false, value: '', textContent: '', checked: false}); }
+    set id(v) { this._id = v; ids.set(v, this); }
+    get id() { return this._id; }
+    addEventListener(kind, fn, capture) { (this.listeners[kind] ||= []).push(fn); }
+    dispatchEvent(ev) { let node = this; const e = {type: ev.type, target: this}; while (node) { for (const fn of node.listeners[ev.type] || []) fn(e); node = ev.bubbles ? node.parent : null; } return true; }
+    click() { this.dispatchEvent({type: 'click', bubbles: false}); }
+    append(...nodes) { for (const n of nodes) { this.children.push(n); n.parent = this; } }
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    after(...nodes) { for (const n of nodes) n.parent = this.parent; }
+    before(node) { node.parent = this.parent; }
+    closest() { return this; }
+    focus() {}
+    remove() {}
+    setAttribute() {}
+    setSelectionRange() {}
+    matches() { return false; }
+  }
+  globalThis.document = {createElement: tag => new El(tag)};
+  globalThis.localStorage = {getItem: () => null, setItem() {}, removeItem() {}};
+  const form = new El('form'); form.id = 'cwBriefForm';
+  const make = (id, tag = 'input', value = '') => { const n = new El(tag); n.id = id; n.value = value; n.parent = form; return n; };
+  make('cwType', 'select', 'residential'); make('cwBrief', 'textarea', 'عمارة على أرض ٣٠ × ٤٠ م من ٥ أدوار، ٤ شقق في كل دور.');
+  make('cwWidth', 'input', '30'); make('cwDepth', 'input', '40'); make('cwLevels', 'input', '5');
+  make('cwUnits', 'input', '4'); make('cwUnitsScope', 'select', 'per_level'); make('cwCity', 'input', 'جدة');
+  make('cwBedrooms', 'input', '4'); make('cwBathrooms', 'input', '3'); make('cwConfirmed', 'input');
+  make('cwRequirements', 'tbody'); make('cwAddRequirement', 'button');
+  const label = new El('label');
+  const page = {querySelector: sel => sel === 'label[for="cwBrief"]' ? label : ids.get(sel.slice(1)) || null};
+  const {createBriefEditor} = await import('../../public/app/ui/brief-review.mjs?replace');
+  createBriefEditor(page, {storageKey: () => 'draft', onError: e => { throw e; }});
+  const starters = [];
+  const walk = n => { if (n.dataset?.briefStarter) starters.push(n); n.children.forEach(walk); };
+  walk(ids.get('cwBriefStarters'));
+  const apartments = starters.find(b => b.dataset.briefStarter === 'apartments');
+  apartments.click();                                     // the description is not empty: a preview opens
+  assert.equal(ids.get('cwBrief').value.startsWith('عمارة على أرض ٣٠'), true, 'nothing replaced yet');
+  ids.get('cwReplaceBrief').click();
+  assert.equal(ids.get('cwBrief').value, EXAMPLE);
+  assert.deepEqual(['cwWidth', 'cwDepth', 'cwLevels', 'cwUnits', 'cwUnitsScope', 'cwCity', 'cwBedrooms', 'cwBathrooms'].map(id => String(ids.get(id).value)),
+    ['20', '25', '3', '2', 'per_level', 'الرياض', '', '']);
+});
+
+console.log('APARTMENT OPTIONS UI: ' + passed + ' passed, 0 failed');

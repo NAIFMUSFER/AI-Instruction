@@ -1,7 +1,7 @@
-// Step 01 plot inputs: street side(s), setbacks, coverage and parking. Empty
+// Step ١ plot inputs: street side(s), setbacks, coverage and parking. Empty
 // fields use labelled default assumptions that the server resolves and writes
 // into the review; nothing here is a regulatory ruling.
-import {PLACEMENTS,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief} from '../core/plot-rules.mjs';
+import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief} from '../core/plot-rules.mjs';
 
 const sideOptions = first => first+SIDES.map(s => '<option value="'+s+'">'+SIDE_AR[s].replace('ال','')+'</option>').join('');
 
@@ -21,7 +21,7 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     + '<label>عرض الشارع (م)<input id="cwPlotStreetWidth" inputmode="decimal" autocomplete="off" placeholder="غير معروف"></label></div>'
     + '<div class="cw-fields">'+SIDES.map(s => '<label>ارتداد '+SIDE_AR[s]+' (م)<input id="cwPlotSetback'+s+'" inputmode="decimal" autocomplete="off"></label>').join('')+'</div>'
     + '<div class="cw-fields"><label>نسبة البناء القصوى (٪)<input id="cwPlotCoverage" inputmode="decimal" autocomplete="off"></label>'
-    + '<label>مكان المواقف<select id="cwPlotParking">'+Object.entries(PLACEMENTS).map(([k, v]) => '<option value="'+k+'">'+v+'</option>').join('')+'</select></label>'
+    + '<label>مكان المواقف<select id="cwPlotParking">'+Object.entries(PLACEMENT_CHOICES).map(([k, v]) => '<option value="'+k+'">'+v+'</option>').join('')+'</select></label>'
     + '<label>عدد المواقف<input id="cwPlotParkingCount" inputmode="numeric" autocomplete="off"></label></div>'
     + '<label class="cw-check"><input id="cwPlotLanding" type="checkbox"> مدخل كل شقة من بسطة الدرج مباشرة</label>'
     + '<p id="cwPlotSummary" class="cw-muted" role="status" aria-live="polite"></p>';
@@ -34,22 +34,27 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   alert.id = 'cwPlotAlert'; alert.className = 'cw-warning'; alert.hidden = true;
   alert.setAttribute?.('role', 'alert');
   $('cwConfirmed')?.closest?.('label')?.before?.(alert);
+  // «تلقائي» moved the parking under the building: said where it is seen, before the cards.
+  const note = document.createElement('p');
+  note.id = 'cwPlotNote'; note.className = 'cw-muted'; note.hidden = true;
+  $('cwConfirmed')?.closest?.('label')?.before?.(note);
   const fields = ['cwPlotStreet','cwPlotStreet2','cwPlotStreetWidth',...SIDES.map(s => 'cwPlotSetback'+s),'cwPlotCoverage','cwPlotParking','cwPlotParkingCount','cwPlotLanding'];
   const value = id => { const n = $(id); return !n ? '' : n.type === 'checkbox' ? n.checked : n.value; };
   const primary = () => { const v = own ? value('cwPlotStreet') : value('cwStreet'); return SIDES.includes(v) ? v : ''; };
-  function inputs() {
+  const chosen = () => value('cwPlotParking') || AUTO_PLACEMENT;
+  function inputs(placement) {
     return {streets:[primary(), value('cwPlotStreet2')].filter(Boolean), streetWidth:value('cwPlotStreetWidth'),
       setbacks:Object.fromEntries(SIDES.map(s => [s, value('cwPlotSetback'+s)])), coverage:value('cwPlotCoverage'),
-      placement:value('cwPlotParking') || 'front_setback', count:value('cwPlotParkingCount'), landing:value('cwPlotLanding')};
+      placement, count:value('cwPlotParkingCount'), landing:value('cwPlotLanding')};
   }
-  function program(pilotis = value('cwPlotParking') === 'pilotis') {
+  function program(pilotis) {
     const levels = parseNumber(value('cwLevels')) || 1, units = parseNumber(value('cwUnits')) || null;
     const total = units && value('cwUnitsScope') === 'per_level' ? units * Math.max(1, levels - (pilotis ? 1 : 0)) : units;
     const villa = villaBrief(value('cwBrief'), total);
     return {levels, units:total, villa};
   }
-  function current(placement) {
-    const raw = inputs(), parsed = plotCommand(raw), at = placement || parsed.parking.placement, {levels, units, villa} = program(at === 'pilotis');
+  function current(placement = resolve().placement) {
+    const parsed = plotCommand(inputs(placement)), at = parsed.parking.placement, {levels, units, villa} = program(at === 'pilotis');
     const bw = parseNumber(value('cwBldWidth')), bd = parseNumber(value('cwBldDepth'));
     const p = preview({villa, levels, units, width:parseNumber(value('cwWidth')), depth:parseNumber(value('cwDepth')),
       streets:parsed.streets, streetWidth:parsed.street_width_m ?? null, setbacks:parsed.setbacks_m,
@@ -57,37 +62,53 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
       building:bw > 0 && bd > 0 ? [bw, bd] : null});
     return {p, parsed};
   }
-  // When the front setback is short, say whether pilotis parking would hold the flats above it.
-  function pilotisNote(p, parsed) {
-    if (parsed.parking.placement !== 'front_setback' || p.ok || !(p.capacity < p.required)) return '';
-    try {
-      const alt = current('pilotis').p;
-      if (!alt.ready || !alt.ok || alt.required == null || alt.capacity < alt.required || (parseNumber(value('cwLevels')) || 1) < 2) return '';
-      const stalls = n => n === 1 ? 'موقف واحد' : n === 2 ? 'موقفين' : n + (n <= 10 ? ' مواقف' : ' موقفًا');
-      return ' تحت المبنى (بيلوتي) يتسع الدور الأرضي لنحو '+stalls(alt.capacity)+'، والمطلوب حينها '+alt.required+' للشقق في الأدوار فوقه؛ اختياره يغيّر عدد الشقق، فراجع البدائل بعده.';
-    } catch (e) { return ''; }
+  const fits = p => p.ready && p.ok && !(p.capacity != null && p.required != null && p.capacity < p.required);
+  // «تلقائي» (the default, owner QA 2026-11-29, R-3): the front setback when the
+  // stalls fit there; else, for an apartment building of two storeys or more,
+  // pilotis parking when it holds the stalls for the flats above it; else the
+  // front setback, whose shortfall step ١ then states before the option cards.
+  // {placement, auto, front, under}: front/under are the two previews compared.
+  function resolve() {
+    const pick = chosen();
+    if (pick !== AUTO_PLACEMENT) return {placement:pick, auto:false};
+    const front = current('front_setback').p;
+    if (fits(front)) return {placement:'front_setback', auto:true};
+    if (!program(false).villa && (parseNumber(value('cwLevels')) || 1) >= 2) {
+      const under = current('pilotis').p;
+      if (fits(under)) return {placement:'pilotis', auto:true, front, under};
+    }
+    return {placement:'front_setback', auto:true};
+  }
+  const flats = n => n === 1 ? 'شقة واحدة' : n === 2 ? 'شقتان' : n >= 3 && n <= 10 ? n+' شقق' : n+' شقة';
+  function autoNote(r) {
+    if (!r.auto || r.placement !== 'pilotis') return '';
+    const units = program(true).units;
+    return 'افتراض: المواقف تحت المبنى (بيلوتي)، لأن الارتداد الأمامي '+(r.front.capacity > 0 ? 'يتسع لـ'+r.front.capacity+' مواقف' : 'لا يتسع لأي موقف')
+      +' من '+r.front.required+' مطلوبة؛ فالدور الأرضي للمواقف والمدخل'+(units ? '، و'+flats(units)+' في الأدوار فوقه' : '')
+      +'. لإبقاء شقق في الأرضي اختر «في قبو» في «مكان المواقف».';
   }
   function refresh() {
     // A plan read from the owner's file is transcribed as drawn: no plot rules (U8).
     section.hidden = value('cwType') !== 'residential' || value('cwStartMode') === 'upload';
     let p;
     try {
-      const now = current(), alternative = pilotisNote(now.p, now.parsed); p = now.p;
-      $('cwPlotSummary').textContent = summaryText(p, now.parsed.parking.placement) + alternative
+      const r = resolve(), now = current(r.placement), stated = autoNote(r); p = now.p;
+      $('cwPlotSummary').textContent = summaryText(p, r.placement) + (stated ? ' '+stated : '')
         + (primary() ? '' : ' جهة الشارع غير محددة فنفترض الشمال.');
       const short = p.ready && p.capacity != null && p.required != null && p.capacity < p.required;
       if ($('cwPlotSummary').dataset) $('cwPlotSummary').dataset.parking = short ? 'short' : 'ok';
-      alert.textContent = short ? 'المواقف لا تتسع: '+p.warnings.find(w => w.includes('لا يتسع'))+alternative
-        +' (التفاصيل في «تفاصيل إضافية» ← «الأرض والارتدادات والمواقف»).' : '';
-    } catch (e) { $('cwPlotSummary').textContent = e.message; alert.textContent = ''; }
+      alert.textContent = short ? p.warnings.find(w => w.includes('لا يتسع')) : '';
+      note.textContent = stated;
+    } catch (e) { $('cwPlotSummary').textContent = e.message; alert.textContent = ''; note.textContent = ''; }
     alert.hidden = section.hidden || !alert.textContent;
+    note.hidden = section.hidden || !note.textContent;
     for (const s of SIDES) $('cwPlotSetback'+s).placeholder = p?.setbacks ? 'افتراضي '+p.setbacks[s] : 'افتراضي';
     $('cwPlotCoverage').placeholder = p?.coverage ? 'افتراضي '+Math.round(p.coverage * 100) : 'افتراضي';
     $('cwPlotStreetWidth').placeholder = 'غير معروف — نفترض 15';
     $('cwPlotParkingCount').placeholder = p?.regulatory ? 'افتراضي '+p.regulatory : 'حسب عدد الشقق';
   }
   function save() {
-    try { localStorage.setItem(storageKey(), JSON.stringify(Object.fromEntries(fields.filter($).map(id => [id, value(id)])))); } catch (e) {}
+    try { localStorage.setItem(storageKey(), JSON.stringify({...Object.fromEntries(fields.filter($).map(id => [id, value(id)])), v:2})); } catch (e) {}
     const confirmed = $('cwConfirmed'); if (confirmed) confirmed.checked = false;   // re-confirm, like the residential card
     refresh();
   }
@@ -98,6 +119,10 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   return {
     fill() {
       try { const data = JSON.parse(localStorage.getItem(storageKey()) || 'null');
+        // A draft saved before «تلقائي» stored the old default «في الارتداد الأمامي»
+        // whether or not the owner chose it: it reads as «تلقائي», which keeps the
+        // front setback whenever the stalls fit there.
+        if (data && data.v !== 2 && data.cwPlotParking === 'front_setback') data.cwPlotParking = AUTO_PLACEMENT;
         if (data) for (const id of fields) { const n = $(id); if (!n || !(id in data)) continue; if (n.type === 'checkbox') n.checked = data[id] === true; else if (typeof data[id] === 'string') n.value = data[id]; }
       } catch (e) {}
       refresh();
@@ -108,9 +133,14 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
       try { const {p} = current(); return p.ready ? p.area : null; } catch (e) { return null; }
     },
     // {plot} for a residential generation from the description; {} otherwise.
+    // «تلقائي» is resolved here: the server receives the placement the page stated.
     command() {
       if (value('cwType') !== 'residential') return {};
-      return {plot:plotCommand(inputs())};
+      return {plot:plotCommand(inputs(resolve().placement))};
+    },
+    // The parking placement a request would send now ('front_setback', 'pilotis' or 'none').
+    placement() {
+      try { return resolve().placement; } catch (e) { return chosen() === AUTO_PLACEMENT ? 'front_setback' : chosen(); }
     },
     // The server's deterministic plot refusal for this exact request, or null:
     // checked before the paid confirmation ({brief, requirements, plot, program}).
@@ -120,6 +150,7 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     // Open the plot inputs where the owner fixes a refusal.
     show() {
       const more = section.closest?.('details'); if (more) more.open = true;
+      $('cwPlotParking')?.focus?.();
       section.scrollIntoView?.({block:'start', behavior:'smooth'});
     },
     draw(projection, summary, add) {
