@@ -180,8 +180,8 @@ class Normalise(unittest.TestCase):
              "عناصر الفراغات 1."),
             ("فيلا", villa_with_reception_furniture(), HANDOFF._require_explicit_approved_room_presentation_geometry,
              "Approved furniture geometry is missing name,mat at level_0/level_0_entrance/furniture/0",
-             "لم يحدّد المصمم اسم 1 قطعة أثاث أو مادتها، فسُمّيت بنوعها (أو «قطعة أثاث») واعتُبرت مادتها مادة أثاث "
-             "محايدة افتراضيًا."),
+             "لم يحدّد المصمم اسم 1 قطعة أثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها (أو «قطعة أثاث») واعتُبرت "
+             "مادتها مادة أثاث محايدة وأبعادها الناقصة مقاسات نوعها القياسية في مكتبة المجسّم افتراضيًا."),
         ]
         for brief, raw, guard, refusal, note in cases:
             with self.subTest(brief), tempfile.TemporaryDirectory() as tmp:
@@ -233,7 +233,9 @@ class Normalise(unittest.TestCase):
         hall = {"id": "hall", "rect": [0, 0, 40, 30], "objects": objects,
                 "furniture": [{"x": 1, "z": 1, "w": 1, "d": 1, "h": 1, "kind": "desk"},
                               {"x": 1, "z": 1, "w": 1, "d": 1, "h": 1, "name": "كرسي", "mat": "steel"},
-                              {"name": "خزانة", "x": 1, "z": 1}],
+                              {"name": "خزانة", "x": 1, "z": 1},                          # library size
+                              {"kind": "hospital_bed", "x": 1, "z": 1, "w": 1, "d": 2.1},  # height from the library's bed
+                              {"kind": "machine", "x": 1, "z": 1, "w": 1, "d": 1}],      # unknown kind, no height
                 "points": [{"type": "outlet", "x": 1, "z": 1}, {"type": "switch", "x": 1, "z": 1, "height": 1.0},
                            {"type": "light", "x": 1, "z": 1}, {"type": "column", "x": 2, "z": 2}, {"type": "exit", "x": 3}],
                 "racks": [{"x": 1, "z": 1, "w": 30, "d": 10, "h": 8},
@@ -252,7 +254,7 @@ class Normalise(unittest.TestCase):
         D.normalise_building(building)                  # ids, as at import; nothing more to complete
         admitted_by_the_handoff(building)
         self.assertEqual({k: v for k, v in counts["filled"].items() if v},
-                         {"objects": 3, "furniture": 1, "points": 1, "racks": 1, "lanes": 2, "stations": 1, "docks": 2})
+                         {"objects": 3, "furniture": 3, "points": 1, "racks": 1, "lanes": 2, "stations": 1, "docks": 2})
         self.assertEqual({k: v for k, v in counts["removed"].items() if v},
                          {"objects": 3, "furniture": 1, "points": 2, "racks": 2, "lanes": 1, "stations": 1, "docks": 1})
         tv, rug, sofa = hall["objects"]
@@ -262,7 +264,11 @@ class Normalise(unittest.TestCase):
                          "a stated count is kept; copies side by side; a rug lies on the floor")
         self.assertEqual({k: sofa[k] for k in ("w", "d", "h", "dir", "pitch")},
                          {"w": 2.2, "d": 0.9, "h": 0.8, "dir": "z", "pitch": 0.9}, "the 3D library's sofa")
-        self.assertEqual([(f["name"], f["mat"]) for f in hall["furniture"]], [("desk", "furn"), ("كرسي", "steel")])
+        self.assertEqual([(f["name"], f["mat"]) for f in hall["furniture"]],
+                         [("desk", "furn"), ("كرسي", "steel"), ("خزانة", "furn"), ("hospital_bed", "furn")])
+        wardrobe, bed = hall["furniture"][2:]
+        self.assertEqual([(f["w"], f["d"], f["h"]) for f in (wardrobe, bed)], [(2.0, 0.6, 2.3), (1, 2.1, 0.55)],
+                         "a known kind takes the 3D library's size for what is missing; a stated size is kept")
         self.assertEqual([(p["type"], p.get("height")) for p in hall["points"]],
                          [("outlet", 0.4), ("switch", 1.0), ("light", None)], "a stated height is kept")
         [rack] = hall["racks"]

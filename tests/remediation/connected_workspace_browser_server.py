@@ -153,6 +153,11 @@ DESIGNER_ACCESS={'listed':ACTOR,'everyone':'*'}
 OTHER_ACCOUNT='33333333-3333-4333-8333-333333333333'
 
 
+def villa_bytes():
+    from designer_fake_api import VILLA
+    return VILLA
+
+
 def designer_stand_in():
     """The Managed Agents API as the browser journey drives it. A session runs
     until the test moves it: to the grader's review, to a finished design with
@@ -191,6 +196,24 @@ def designer_stand_in():
                     for sid in self.running():
                         self.sessions[sid].update(outcome_evaluations=[{'result':'needs_revision','iteration':0}],
                                                   usage={'active_seconds':900})
+                elif op=='long':
+                    # Past the usual 15 to 30 minutes (live 2026-11-29: a hospital ran 40).
+                    for sid in self.running():
+                        self.sessions[sid]['usage']={'active_seconds':2100}
+                elif op=='oversize':
+                    # Live 2026-11-29: a hospital the designer finished was too large
+                    # to save. Its building.json is past the review's limit; its
+                    # drawings, model and report are delivered like any design's.
+                    import acs_plan_review
+                    building=json.loads(villa_bytes())
+                    building.setdefault('meta',{})['ci_padding']='x'*(acs_plan_review.MAX_BYTES+1024)
+                    raw=json.dumps(building,ensure_ascii=False).encode('utf-8')
+                    for sid in self.running():
+                        self.finish(sid,building=raw)
+                        model=designer_model_glb();report='# تقرير التصميم\n'.encode('utf-8')
+                        self.files[sid]+=[{'id':'file_glb0000001','filename':'model.glb','size_bytes':len(model)},
+                                          {'id':'file_rep0000001','filename':'report.md','size_bytes':len(report)}]
+                        self.contents.update(file_glb0000001=model,file_rep0000001=report)
                 elif op=='finish':
                     for sid in self.running():
                         self.finish(sid)

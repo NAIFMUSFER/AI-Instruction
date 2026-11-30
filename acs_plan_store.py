@@ -20,7 +20,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from acs_plan_review import PlanError, canonical, digest
+from acs_plan_review import MAX_BYTES, PlanError, canonical, digest
 from acs_plan_semantic_locks import verify_lock_manifest
 
 SCHEMA = "acs.plan-store/1.0"
@@ -29,7 +29,9 @@ APPROVAL_SCHEMA = "acs.plan-store-approval/1.0"
 HANDOFF_SCHEMA = "acs.plan-store-handoff/1.0"
 LOCK_BINDING_SCHEMA = "acs.plan-lock-binding/1.0"
 ROLES = {"owner", "editor", "viewer"}
-MAX_STORE_BYTES = 2_500_000
+# One stored document: a revision (model, requirements, brief and note, together
+# at most MAX_BYTES by canonical()) plus its hashes, ids and room locks.
+MAX_STORE_BYTES = MAX_BYTES + 1_000_000
 
 
 def _id(value: Any, label: str) -> str:
