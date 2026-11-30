@@ -205,6 +205,9 @@ CREDIT_WORDS = ("balance", "credit", "locked", "billing", "payment", "insufficie
 def message(code, kind="image"):
     if kind == "video" and code in _VIDEO_ERRORS:
         return _VIDEO_ERRORS[code]
+    limited = {code_: kind_ for kind_, code_ in LIMIT_CODES.items()}
+    if code in limited:
+        return account_limit_message(limited[code])
     return _ERRORS.get(code) or _ERRORS["PHOTOREAL_FAILED"]
 
 
@@ -287,6 +290,40 @@ def exempt(actor_id):
     """The designer's exemption list (ACS_DESIGNER_USER_IDS): the owner and QA."""
     import acs_designer_workspace as DESIGNER
     return DESIGNER.unlimited(actor_id)
+
+
+def told_daily_limit(kind="image"):
+    """The renders (albums, videos) a day the page tells an account, or None when
+    the configured limit holds nobody in practice (as the designer's: 100 or more;
+    owner 2026-11-30, ACS_PHOTOREAL_PER_ACCOUNT_DAILY=1000). The server still counts."""
+    import acs_designer_workspace as DESIGNER
+    limit = daily_limit(kind)
+    return limit if limit < DESIGNER.NO_PRACTICAL_LIMIT else None
+
+
+# The words of a refusal past the account's day, per kind: the count's one, two,
+# 3-10 and 11-99 forms; the thing asked for; the account's oldest (one, several);
+# and what is not available at a limit of 0.
+_LIMIT_WORDS = {
+    "image": (("صورة واقعية واحدة", "صورتان واقعيتان", "صور واقعية", "صورة واقعية"), "صورة جديدة",
+              ("صورتك", "أقدم صورك اليوم"), "الصور الواقعية"),
+    "album": (("ألبوم واحد", "ألبومان", "ألبومات", "ألبومًا"), "ألبوم جديد",
+              ("ألبومك", "أقدم ألبوماتك اليوم"), "ألبومات الصور"),
+    "video": (("جولة فيديو واحدة", "جولتا فيديو", "جولات فيديو", "جولة فيديو"), "جولة جديدة",
+              ("جولتك", "أقدم جولاتك اليوم"), "جولات الفيديو"),
+}
+
+
+def account_limit_message(kind="image"):
+    """The refusal of a render, album or video past the account's day, with the
+    configured number (owner 2026-11-30: not a fixed five, two or two)."""
+    import acs_designer_workspace as DESIGNER
+    forms, asked, oldest, things = _LIMIT_WORDS[kind]
+    limit = daily_limit(kind)
+    if limit < 1:
+        return things + " غير متاحة لحسابك حاليًا."
+    return ("لكل حساب " + DESIGNER.arabic_count(limit, *forms) + " يوميًا. يمكنك طلب " + asked
+            + " بعد ٢٤ ساعة من " + (oldest[0] if limit == 1 else oldest[1]) + ".")
 
 
 def excluded_accounts():
@@ -1434,7 +1471,7 @@ def listing(store, project_id, actor_id, command):
         if counted is not None:
             for kind, field in (("image", "remaining"), ("album", "albums_remaining"), ("video", "videos_remaining")):
                 used = _used(counted, actor_id, kind)
-                if used is not None:
+                if used is not None and told_daily_limit(kind) is not None:   # 100 a day or more: nothing to tell
                     out[field] = max(0, daily_limit(kind) - used)
     return out
 

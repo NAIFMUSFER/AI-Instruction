@@ -46,6 +46,12 @@ async function verifyPromptStarters(page,port,width){
  const generationCount=async()=>(await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation;
  const initialCount=await generationCount();
  assert.equal(await brief.inputValue(),'','a new account project starts without another project’s draft');
+ // Without the AI designer only the examples the quick generator makes are offered,
+ // six at a time; «المزيد من الأمثلة» opens the rest in place (owner 2026-11-30).
+ const offered=()=>page.locator('#cwBriefStarters [data-brief-starter]').evaluateAll(b=>b.filter(n=>!n.hidden).map(n=>n.dataset.briefStarter));
+ assert.deepEqual(await offered(),['apartments','poolvilla','docks','villa','courtyard','coldstore','custom']);
+ assert.equal(await page.locator('#cwMoreStarters').textContent(),'المزيد من الأمثلة (٢)');
+ for(const id of ['clinic','offices','showroom','istiraha','workshop'])assert.equal(await start(id).count(),0,id+' is the designer\'s alone');
  await start('apartments').click();
  assert.equal(await page.locator('#cwWidth').inputValue(),'20');
  assert.equal(await page.locator('#cwLevels').inputValue(),'3');
@@ -68,9 +74,12 @@ async function verifyPromptStarters(page,port,width){
  await brief.fill((await brief.inputValue()).replace('عمق الأرض ٢٨ متر','عمق الأرض ٣١ متر'));
  assert.equal(await page.locator('#cwDepth').inputValue(),'30','manually entered values must not be overwritten by later edits');
  await page.locator('#cwDepth').fill('');
- await page.locator('#cwType').selectOption('warehouse');
+ assert.equal(await page.locator('#cwType').inputValue(),'residential');
+ await page.locator('#cwMoreStarters').click();
+ assert.equal(await page.locator('#cwMoreStarters').getAttribute('aria-expanded'),'true');
  await start(width===393?'distribution':'storage').click();
  await page.locator('#cwReplaceBrief').click();
+ assert.equal(await page.locator('#cwType').inputValue(),'warehouse','a warehouse example sets its project type');
  const edited=await brief.inputValue()+'\nأبغى فصل مسار دخول الموظفين عن باب التحميل.';
  await brief.fill(edited);
  await page.reload();

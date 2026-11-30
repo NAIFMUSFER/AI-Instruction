@@ -340,6 +340,9 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-source{padding:12px 14px;margin:0 0 4px}
 #designWorkspace .cw-source > label:first-child{margin-top:0}
 #designWorkspace .cw-starter-buttons button{min-height:44px;padding:8px 14px;border-radius:999px;font-size:14px;font-weight:600}
+/* «المزيد من الأمثلة (n)» opens the rest of the examples in place; the note says where a designer-only example goes. */
+#designWorkspace .cw-starter-buttons .cw-starter-more{border-style:dashed;background:transparent;color:var(--cw-accent)}
+#designWorkspace .cw-starter-route{margin:10px 0 0;font-size:14px}
 #designWorkspace #cwReadBrief,#designWorkspace .cw-smart-read{margin-top:10px}
 #designWorkspace .cw-smart-read{margin-inline-start:8px}
 #designWorkspace .cw-brief-review{margin:14px 0;padding:14px}

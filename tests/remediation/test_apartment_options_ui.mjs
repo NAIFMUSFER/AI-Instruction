@@ -17,7 +17,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
 import {residentialOptions, APARTMENT_ISSUE_NAMES} from '../../public/app/core/residential-program.mjs';
-import {buildBriefProgram} from '../../public/app/core/brief-program.mjs';
+import {analyzeBrief, buildBriefProgram} from '../../public/app/core/brief-program.mjs';
 import {plotPreflight} from '../../public/app/core/plot-rules.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -30,7 +30,7 @@ const python = (code, input) => {
   return JSON.parse(out.stdout.trim().split('\n').at(-1));
 };
 const source = readFileSync(path.join(ROOT, 'public/app/ui/connected-workspace.mjs'), 'utf8');
-const STARTER = /\{id:'apartments', label:'عمارة بشقتين في كل دور', text:'([^']+)'\}/.exec(readFileSync(path.join(ROOT, 'public/app/ui/brief-review.mjs'), 'utf8'));
+const STARTER = /\{id:'apartments', type:'residential', label:'عمارة بشقتين في كل دور', text:'([^']+)'\}/.exec(readFileSync(path.join(ROOT, 'public/app/ui/brief-review.mjs'), 'utf8'));
 assert.ok(STARTER, 'the site example is found');
 const EXAMPLE = STARTER[1].replace(/\\n/g, '\n');
 
@@ -320,6 +320,129 @@ await check('replacing the description with an example replaces the fields the o
   assert.equal(ids.get('cwBrief').value, EXAMPLE);
   assert.deepEqual(['cwWidth', 'cwDepth', 'cwLevels', 'cwUnits', 'cwUnitsScope', 'cwCity', 'cwBedrooms', 'cwBathrooms'].map(id => String(ids.get(id).value)),
     ['20', '25', '3', '2', 'per_level', 'الرياض', '', '']);
+});
+
+// Owner 2026-11-30: «موجود بس أمثلة لعمائر — أضف مستودعات ووش ممكن للموقع يسوي».
+// «ابدأ بمثال وعدّله» shows the range the designer takes: each example fills the
+// description, the land and the floors; a residential or warehouse example sets the
+// quick generator's type; any other is offered with the AI designer only and is
+// routed to it. A phone sees six and «المزيد من الأمثلة».
+await check('the examples show the range, set their type, and route the others to the designer', async () => {
+  const ids = new Map(), stored = new Map();
+  class El {
+    constructor(tag) { Object.assign(this, {tagName: tag.toUpperCase(), listeners: {}, children: [], dataset: {}, attributes: {}, hidden: false, value: '', textContent: '', checked: false}); }
+    set id(v) { this._id = v; ids.set(v, this); }
+    get id() { return this._id; }
+    addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); }
+    dispatchEvent(ev) { let node = this; const e = {type: ev.type, target: this}; while (node) { for (const fn of node.listeners[ev.type] || []) fn(e); node = ev.bubbles ? node.parent : null; } return true; }
+    click() { this.dispatchEvent({type: 'click', bubbles: false}); }
+    append(...nodes) { for (const n of nodes) { this.children.push(n); n.parent = this; } }
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    after(...nodes) { for (const n of nodes) n.parent = this.parent; }
+    before(node) { node.parent = this.parent; }
+    closest() { return this; }
+    focus() { focused = this; }
+    remove() {}
+    setAttribute(k, v) { this.attributes[k] = String(v); }
+    getAttribute(k) { return this.attributes[k] ?? null; }
+    setSelectionRange() {}
+    matches() { return false; }
+  }
+  let focused = null;
+  globalThis.document = {createElement: tag => new El(tag)};
+  globalThis.localStorage = {getItem: k => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v), removeItem: k => stored.delete(k)};
+  const form = new El('form'); form.id = 'cwBriefForm';
+  const make = (id, tag = 'input', value = '') => { const n = new El(tag); n.id = id; n.value = value; n.parent = form; return n; };
+  make('cwType', 'select', 'residential'); make('cwBrief', 'textarea', '');
+  for (const id of ['cwWidth', 'cwDepth', 'cwLevels', 'cwUnits', 'cwCity', 'cwBedrooms', 'cwBathrooms', 'cwConfirmed']) make(id);
+  make('cwUnitsScope', 'select', 'total'); make('cwRequirements', 'tbody'); make('cwAddRequirement', 'button');
+  const typeChanges = []; ids.get('cwType').addEventListener('change', () => typeChanges.push(ids.get('cwType').value));
+  const label = new El('label');
+  const page = {querySelector: sel => sel === 'label[for="cwBrief"]' ? label : ids.get(sel.slice(1)) || null};
+  const {createBriefEditor, briefStarters, SHOWN_STARTERS} = await import('../../public/app/ui/brief-review.mjs?examples');
+  const routedTo = [];
+  const editor = createBriefEditor(page, {storageKey: () => 'draft', onError: e => { throw e; }, onDesignerExample: s => routedTo.push(s.id)});
+  const group = ids.get('cwBriefStarters'), buttons = () => group.children.find(n => n.className === 'cw-starter-buttons').children;
+  const shown = () => buttons().filter(b => !b.hidden).map(b => b.dataset.briefStarter || b.id);
+  const chip = id => buttons().find(b => b.dataset.briefStarter === id);
+
+  // Every example is one building the designer can deliver, on a stated plot with its floors.
+  const required = ['مستودع بأرصفة تحميل ورفوف', 'مستودع تبريد صغير', 'مجمع عيادات صغير', 'مبنى مكاتب', 'فيلا بمسبح وحديقة',
+    'استراحة بمسبح وجلسات', 'معرض مع مستودع خلفي', 'ورشة صيانة سيارات', 'عمارة بشقتين في كل دور', 'فيلا عائلية', 'عمارة بفناء داخلي'];
+  for (const name of required) assert.ok(briefStarters.some(s => s.label === name), name);
+  assert.equal(new Set(briefStarters.map(s => s.id)).size, briefStarters.length, 'one id each');
+  assert.ok(briefStarters.every(s => [null, 'residential', 'warehouse'].includes(s.type)));
+  assert.ok(!briefStarters.some(s => /مستشفى/.test(s.text)), 'nothing as large as a hospital');
+  for (const s of briefStarters) {
+    const asked = analyzeBrief(s.text).candidates.filter(c => c.source === 'requested');
+    const one = metric => { const found = asked.filter(c => c.metric === metric); assert.equal(found.length, 1, s.id + ' states ' + metric + ' once'); return found[0].expected; };
+    const [width, depth, levels] = ['site_width_m', 'site_depth_m', 'level_count'].map(one);
+    assert.ok(width * depth >= 300 && width * depth <= 5000, s.id + ': a realistic plot, ' + width * depth + ' m²');
+    assert.ok(levels <= 4, s.id + ': one design, at most four floors');
+    if (s.type === null) assert.ok(/الارتداد/.test(s.text), s.id + ': its setbacks are stated');
+    // The quick generator's program reads (a counted dock is confirmed from «اقرأ الأرقام من وصفي»).
+    if (s.type) buildBriefProgram({brief: s.text, type: s.type, width, depth, levels, savedRequirements: [],
+      rows: asked.filter(c => !['site_width_m', 'site_depth_m', 'level_count'].includes(c.metric)).map(c => ({metric: c.metric, role: c.role, expected: c.expected}))});
+  }
+  // The server's quick generator reads each typed example as its own type.
+  const detected = python('import acs_programs as P;from acs_understand import _is_residential as R;d=json.load(sys.stdin);'
+    + 'print(json.dumps([("residential" if R(P.detect_type(t)) else P.detect_type(t)) for t in d]))', briefStarters.filter(s => s.type).map(s => s.text));
+  assert.deepEqual(detected, briefStarters.filter(s => s.type).map(s => s.type), 'the quick generator detects the type each example sets');
+
+  // Without the designer: the examples the quick generator makes, six and «المزيد».
+  const quick = briefStarters.filter(s => s.type);
+  assert.deepEqual(shown(), [...quick.slice(0, SHOWN_STARTERS).map(s => s.id), 'cwMoreStarters', 'custom']);
+  assert.equal(SHOWN_STARTERS, 6);
+  // With the designer (the workspace's state): the range, the designer-only ones among the first six.
+  editor.setDesigner(true);
+  assert.deepEqual(shown(), ['apartments', 'poolvilla', 'docks', 'clinic', 'offices', 'showroom', 'cwMoreStarters', 'custom']);
+  const more = ids.get('cwMoreStarters');
+  assert.deepEqual([more.textContent, more.getAttribute('aria-expanded')], ['المزيد من الأمثلة (٧)', 'false']);
+  more.click();
+  assert.deepEqual(shown(), [...briefStarters.map(s => s.id), 'cwMoreStarters', 'custom'], 'all thirteen, in place');
+  assert.deepEqual([more.textContent, more.getAttribute('aria-expanded'), focused], ['أمثلة أقل', 'true', chip('villa')]);
+  more.click(); more.click();
+
+  // A warehouse example sets the type as «نوع المبنى» would, and fills the land and floors.
+  chip('docks').click();
+  assert.equal(ids.get('cwBrief').value, briefStarters.find(s => s.id === 'docks').text);
+  assert.deepEqual(typeChanges, ['warehouse']);
+  assert.deepEqual(['cwType', 'cwWidth', 'cwDepth', 'cwLevels'].map(id => String(ids.get(id).value)), ['warehouse', '50', '70', '1']);
+  assert.equal(ids.get('cwStarterRoute').hidden, true);
+  assert.equal(editor.designerExample(), null);
+  // A clinic is not the quick generator's: the type stays, the note says where it goes.
+  chip('clinic').click(); ids.get('cwReplaceBrief').click();
+  assert.equal(ids.get('cwBrief').value, briefStarters.find(s => s.id === 'clinic').text);
+  assert.deepEqual(typeChanges, ['warehouse'], 'no type is set for it');
+  assert.deepEqual(['cwWidth', 'cwDepth', 'cwLevels'].map(id => String(ids.get(id).value)), ['25', '30', '2']);
+  assert.deepEqual(routedTo, ['clinic']);
+  assert.deepEqual(editor.designerExample(), {id: 'clinic', label: 'مجمع عيادات صغير'});
+  assert.equal(ids.get('cwStarterRoute').hidden, false);
+  assert.equal(ids.get('cwStarterRoute').textContent,
+    '«مجمع عيادات صغير» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط. عدّل الوصف كما تريد، ثم اضغط «صمّم المشروع بالكامل».');
+  assert.equal(JSON.parse(stored.get('draft')).designerExample, 'clinic', 'the draft keeps where it goes');
+  // Editing keeps it; a residential example sets the type back; the draft restores it.
+  ids.get('cwBrief').value += '\nأبغى مدخلًا للإسعاف.'; ids.get('cwBrief').dispatchEvent({type: 'input', bubbles: true});
+  assert.equal(editor.designerExample()?.id, 'clinic');
+  editor.fill(null, null);
+  assert.equal(editor.designerExample()?.id, 'clinic', 'restored from the draft');
+  assert.equal(ids.get('cwStarterRoute').hidden, false);
+  chip('poolvilla').click(); ids.get('cwReplaceBrief').click();
+  assert.deepEqual(typeChanges, ['warehouse', 'residential']);
+  assert.equal(editor.designerExample(), null); assert.equal(ids.get('cwStarterRoute').hidden, true);
+  // «اكتب وصفك بنفسك» ends it, and so does an emptied description; without the designer nothing is routed.
+  chip('offices').click(); ids.get('cwReplaceBrief').click();
+  assert.equal(editor.designerExample()?.id, 'offices');
+  chip('custom').click();
+  assert.equal(editor.designerExample(), null);
+  chip('workshop').click(); ids.get('cwReplaceBrief').click();
+  assert.equal(editor.designerExample()?.id, 'workshop');
+  ids.get('cwBrief').value = ''; ids.get('cwBrief').dispatchEvent({type: 'input', bubbles: true});
+  assert.equal(editor.designerExample(), null);
+  chip('istiraha').click();
+  editor.setDesigner(false);
+  assert.equal(editor.designerExample(), null, 'no designer, nothing routed to it');
+  assert.ok(!shown().includes('istiraha') && !buttons().some(b => b.dataset.briefStarter === 'istiraha'), 'nor offered');
 });
 
 console.log('APARTMENT OPTIONS UI: ' + passed + ' passed, 0 failed');

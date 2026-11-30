@@ -1,22 +1,38 @@
 import {analyzeBrief,asciiNumberText,buildBriefProgram,metricLabels,normalizeNumberText,requirementKey,requirementLabel} from '../core/brief-program.mjs';
 import {readResidential} from '../core/residential-program.mjs';
 
-const briefStarters = {
-  residential: [
-    {id:'apartments', label:'عمارة بشقتين في كل دور', text:'أبغى عمارة سكنية في الرياض. عرض الأرض ٢٠ متر وعمق الأرض ٢٥ متر. عدد الأدوار ٣ شاملة الأرضي.\nأبغى شقتين في كل دور، ومدخل كل شقة من بسطة الدرج المشترك. خلّ غرف النوم بعيدة عن مدخل الضيوف.'},
-    {id:'villa', label:'فيلا عائلية', text:'أبغى فيلا عائلية في جدة. عرض الأرض ١٨ متر وعمق الأرض ٢٨ متر. عدد الأدوار ٢ شاملة الأرضي.\nأبغى مجلس الضيوف قريب من المدخل، وصالة الأسرة تطل على الحديقة. خلّ غرف النوم في الدور العلوي والمطبخ قريب من غرفة الطعام.'},
-    {id:'courtyard', label:'عمارة بفناء داخلي', text:'أبغى عمارة سكنية حول فناء مفتوح للسماء في الرياض. عرض الأرض ٢٤ متر وعمق الأرض ٢٨ متر. عدد الأدوار ٤ شاملة الأرضي.\nفي كل دور شقتان. أبغى المدخل من الشمال، وممر يربط الدرج بأبواب الشقق حول الفناء.'},
-  ],
-  warehouse: [
-    {id:'distribution', label:'مستودع توزيع', text:'أبغى مستودع توزيع في الدمام. عرض الأرض ٦٠ متر وعمق الأرض ٨٠ متر. المستودع من دور واحد.\nخلّ الاستلام في الواجهة الشرقية والشحن في الغربية، ومنطقة التجهيز قريبة من الشحن. أبغى مسار مشاة منفصل عن حركة الرافعات.'},
-    {id:'storage', label:'مستودع قطع غيار', text:'أبغى مستودع قطع غيار في الرياض. عرض الأرض ٤٠ متر وعمق الأرض ٦٠ متر. المستودع من دور واحد.\nأحتاج رصيف استلام، ورفوفًا للقطع الصغيرة، ومنطقة فحص للمواد المرتجعة. خلّ مكتب الصرف قريب من مدخل العملاء.'},
-  ],
-};
+// «ابدأ بمثال وعدّله»: examples that show the range the AI designer takes (owner
+// 2026-11-30: «موجود بس أمثلة لعمائر — أضف مستودعات ووش ممكن للموقع يسوي»). Each
+// is one building the designer can deliver in one design, on a realistic Saudi plot.
+// type: the quick generator's project type the example sets (residential or
+// warehouse); null: a building the quick generator does not make, offered only to
+// accounts with the AI designer and routed to it (as a project too large for the
+// quick generator is: «صمّم المشروع بالكامل»). The first SHOWN_STARTERS show the
+// range; «المزيد من الأمثلة» opens the rest.
+export const briefStarters = Object.freeze([
+  {id:'apartments', type:'residential', label:'عمارة بشقتين في كل دور', text:'أبغى عمارة سكنية في الرياض. عرض الأرض ٢٠ متر وعمق الأرض ٢٥ متر. عدد الأدوار ٣ شاملة الأرضي.\nأبغى شقتين في كل دور، ومدخل كل شقة من بسطة الدرج المشترك. خلّ غرف النوم بعيدة عن مدخل الضيوف.'},
+  {id:'poolvilla', type:'residential', label:'فيلا بمسبح وحديقة', text:'أبغى فيلا بمسبح وحديقة في الرياض. عرض الأرض ٢٥ متر وعمق الأرض ٣٠ متر. عدد الأدوار ٢ شاملة الأرضي.\nالارتداد ٤ م من الشارع و٢ م من الجوانب والخلف. أبغى المسبح في الحديقة الخلفية مع جلسة خارجية مظللة، وصالة الأسرة تطل على المسبح. مجلس الرجال قريب من المدخل ومعه دورة مياه، وغرف النوم في الدور الأول.'},
+  {id:'docks', type:'warehouse', label:'مستودع بأرصفة تحميل ورفوف', text:'أبغى مستودع توزيع في الرياض بالمدينة الصناعية الثانية. عرض الأرض ٥٠ متر وعمق الأرض ٧٠ متر. المستودع من دور واحد بارتفاع صافٍ ١٠ م.\nالارتداد ٦ م من الشارع و٣ م من الجوانب والخلف. أبغى ٤ أرصفة تحميل بأبواب هيدروليكية في الواجهة الخلفية، وخلفها ساحة مناورة للشاحنات. ورفوف بالتات انتقائية بممرات للرافعات، وغرفة تبريد مساحتها ١٥٠ م² قريبة من الأرصفة، ومكتبًا إداريًا ودورات مياه للعمال قرب المدخل.'},
+  {id:'clinic', type:null, label:'مجمع عيادات صغير', text:'أبغى مجمع عيادات صغيرًا على شارع تجاري في الرياض. عرض الأرض ٢٥ متر وعمق الأرض ٣٠ متر. عدد الأدوار ٢ شاملة الأرضي.\nالارتداد ٦ م من الشارع للمواقف و٢ م من الجوانب والخلف. في الأرضي استقبال، وانتظار منفصل للرجال وللنساء، وصيدلية صغيرة، وأربع عيادات أسنان. في الدور الأول ست عيادات عامة وغرفة أشعة ومختبر صغير. أبغى مصعدًا يتسع لنقالة، ودورات مياه لذوي الإعاقة في كل دور.'},
+  {id:'offices', type:null, label:'مبنى مكاتب', text:'أبغى مبنى مكاتب إدارية في الرياض. عرض الأرض ٢٥ متر وعمق الأرض ٣٥ متر. عدد الأدوار ٤ شاملة الأرضي.\nالارتداد ٦ م من الشارع للمواقف و٢ م من الجوانب والخلف. في الأرضي مدخل واستقبال وقاعة اجتماعات كبيرة، والأدوار العلوية مكاتب مفتوحة قابلة للتقسيم، في كل منها غرفة اجتماعات ومطبخ تحضيري ودورات مياه. أبغى الدرج والمصعدين في نواة واحدة.'},
+  {id:'showroom', type:null, label:'معرض مع مستودع خلفي', text:'أبغى معرضًا للأثاث في الرياض على أرض بين شارعين: تجاري من الأمام وخدمة من الخلف. عرض الأرض ٢٠ متر وعمق الأرض ٤٠ متر. عدد الأدوار ٢ شاملة الأرضي.\nالارتداد ٦ م من الشارع التجاري لمواقف الزبائن و٢ م من الخلف. في الأرضي صالة عرض بواجهة زجاجية على الشارع، وخلفها مستودع ببابي تحميل على شارع الخدمة. في الدور الأول امتداد لصالة العرض ومكاتب الإدارة. أبغى درجًا للزبائن داخل صالة العرض، ومدخلًا منفصلًا للموظفين.'},
+  {id:'villa', type:'residential', label:'فيلا عائلية', text:'أبغى فيلا عائلية في جدة. عرض الأرض ١٨ متر وعمق الأرض ٢٨ متر. عدد الأدوار ٢ شاملة الأرضي.\nأبغى مجلس الضيوف قريب من المدخل، وصالة الأسرة تطل على الحديقة. خلّ غرف النوم في الدور العلوي والمطبخ قريب من غرفة الطعام.'},
+  {id:'courtyard', type:'residential', label:'عمارة بفناء داخلي', text:'أبغى عمارة سكنية حول فناء مفتوح للسماء في الرياض. عرض الأرض ٢٤ متر وعمق الأرض ٢٨ متر. عدد الأدوار ٤ شاملة الأرضي.\nفي كل دور شقتان. أبغى المدخل من الشمال، وممر يربط الدرج بأبواب الشقق حول الفناء.'},
+  {id:'coldstore', type:'warehouse', label:'مستودع تبريد صغير', text:'أبغى مستودع تبريد صغيرًا في جدة لتوزيع الخضار والفواكه. عرض الأرض ٣٠ متر وعمق الأرض ٤٠ متر. المستودع من دور واحد.\nالارتداد ٦ م من الشارع و٢ م من الجوانب والخلف. أبغى غرفتي تبريد وغرفة تجميد بأبواب عازلة، يفتح عليها ممر مبرّد يوصل إلى رصيفي تحميل. وأبغى غرفة لضواغط التبريد، ومكتبًا صغيرًا ودورة مياه.'},
+  {id:'istiraha', type:null, label:'استراحة بمسبح وجلسات', text:'أبغى استراحة للعائلة والضيوف في الرياض. عرض الأرض ٣٠ متر وعمق الأرض ٥٠ متر. المبنى من دور واحد.\nالارتداد ٢ م من كل الجهات. أبغى مجلسًا كبيرًا للرجال بمدخل مستقل، وقسمًا للعائلة فيه صالة وغرفتا نوم ومطبخ. في الحوش مسبح تحيط به جلسات خارجية مظللة، ومنطقة شواء، وملعب صغير للأطفال، ومواقف عند المدخل.'},
+  {id:'workshop', type:null, label:'ورشة صيانة سيارات', text:'أبغى ورشة صيانة سيارات في الدمام. عرض الأرض ٣٠ متر وعمق الأرض ٤٠ متر. المبنى من دور واحد بارتفاع صافٍ ٦ م.\nالارتداد ٦ م من الشارع لانتظار السيارات و٢ م من الجوانب والخلف. أبغى ستة مواقع صيانة منها موقعان برافعات، وغرفة لتغيير الزيوت، ومستودعًا لقطع الغيار، واستقبالًا مع استراحة للعملاء. وأبغى مكتبًا للمشرف يطل على الصالة، وغرف تبديل ودورات مياه للفنيين.'},
+  {id:'distribution', type:'warehouse', label:'مستودع توزيع', text:'أبغى مستودع توزيع في الدمام. عرض الأرض ٦٠ متر وعمق الأرض ٨٠ متر. المستودع من دور واحد.\nخلّ الاستلام في الواجهة الشرقية والشحن في الغربية، ومنطقة التجهيز قريبة من الشحن. أبغى مسار مشاة منفصل عن حركة الرافعات.'},
+  {id:'storage', type:'warehouse', label:'مستودع قطع غيار', text:'أبغى مستودع قطع غيار في الرياض. عرض الأرض ٤٠ متر وعمق الأرض ٦٠ متر. المستودع من دور واحد.\nأحتاج رصيف استلام، ورفوفًا للقطع الصغيرة، ومنطقة فحص للمواد المرتجعة. خلّ مكتب الصرف قريب من مدخل العملاء.'},
+]);
+export const SHOWN_STARTERS = 6;
+const arabicDigits = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 
 // Owns the existing requirements form only. No network, model or approval access.
 // siteOptional(): true when the plot's width and depth may stay empty (an uploaded plan read
 // from its own dimensions, plan-upload.mjs plotOptional()).
-export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false}) {
+// onDesignerExample(starter): an example the quick generator does not make was chosen
+// (the workspace folds the quick generator so «صمّم المشروع بالكامل» is the way on).
+export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,onDesignerExample=()=>{}}) {
   const $=id=>root.querySelector('#'+id);
   // The land (site) and the building are separate sizes (owner decision 3).
   const fields={site_width_m:'cwWidth',site_depth_m:'cwDepth',level_count:'cwLevels',building_width_m:'cwBldWidth',building_depth_m:'cwBldDepth'};
@@ -39,6 +55,9 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   starterGroup.id='cwBriefStarters';
   el('legend','ابدأ بمثال وعدّله',starterGroup);
   const starterButtons=el('div',null,starterGroup,'cw-starter-buttons');
+  // Said while the description is a designer-only example, under the chips.
+  const routeNote=el('p','',starterGroup,'cw-muted cw-starter-route');
+  routeNote.id='cwStarterRoute';routeNote.setAttribute('role','status');routeNote.hidden=true;
   const replacement=el('div',null,starterGroup,'cw-starter-preview');
   replacement.hidden=true;
   const previewText=el('p',null,replacement);
@@ -52,11 +71,26 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // A starter that names its city fills «المدينة» too, while that field is blank or starter-filled.
   const CITY=/(?:^|[\s،.])(?:في|بمدينة|مدينة)\s+(الرياض|جدة|الدمام|مكة المكرمة|مكة|المدينة المنورة|الخبر|الطائف|تبوك|أبها|بريدة|حائل|جازان|نجران|الأحساء|الجبيل|ينبع)(?![\p{L}])/u;
   let linkedFields=new Set(), pendingStarter=null;
+  // designer: this account has the AI designer (the workspace says so from its state).
+  // routed: the designer-only example the description came from, until another
+  // example, «اكتب وصفك بنفسك» or an emptied description.
+  let designer=false, expanded=false, routed=null;
   function closeStarterPreview(){
     replacement.hidden=true;pendingStarter=null;
   }
+  function syncRoute(){
+    const on=!!routed&&designer;routeNote.hidden=!on;
+    routeNote.textContent=on?'«'+routed.label+'» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط. عدّل الوصف كما تريد، ثم اضغط «صمّم المشروع بالكامل».':'';
+  }
   function applyStarter(starter,replace=false){
     closeStarterPreview();
+    // The quick generator's type follows the example, as if chosen in «نوع المبنى»;
+    // an example it does not make leaves the type and goes to the designer.
+    if(starter.type&&$('cwType').value!==starter.type){
+      $('cwType').value=starter.type;
+      for(const kind of ['input','change'])$('cwType').dispatchEvent(new Event(kind,{bubbles:true}));
+    }
+    routed=starter.type?null:starter;syncRoute();
     // Only follow blank fields and fields already supplied by a starter.
     // Values typed by the user keep their authority during a template switch,
     // unless the owner pressed «استبدال الوصف بهذا النص» (owner QA 2026-11-29,
@@ -76,26 +110,42 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     brief.value=starter.text;
     brief.dispatchEvent(new Event('input',{bubbles:true}));
     brief.focus();
+    if(routed&&designer)onDesignerExample(starter);
   }
+  // Every example, whatever «نوع المبنى» says (it is folded away for designer
+  // accounts); the designer-only ones with the designer. A phone at 393 px shows the
+  // first SHOWN_STARTERS and «المزيد من الأمثلة (n)», which opens the rest in place.
   function showStarters(){
     closeStarterPreview();
     starterButtons.replaceChildren();
-    for(const starter of briefStarters[$('cwType').value]||[]){
+    const offered=briefStarters.filter(starter=>starter.type||designer),extra=[];
+    offered.forEach((starter,index)=>{
       const button=el('button',starter.label,starterButtons);
       button.type='button';button.dataset.briefStarter=starter.id;
+      if(index>=SHOWN_STARTERS){button.dataset.more='';button.hidden=!expanded;extra.push(button);}
       button.addEventListener('click',()=>{
         if(!brief.value.trim()||brief.value===starter.text){applyStarter(starter);return;}
         pendingStarter=starter;previewText.textContent=starter.text;
         replacement.hidden=false;replace.focus();
       });
+    });
+    if(extra.length){
+      const more=el('button',null,starterButtons,'cw-starter-more');
+      more.type='button';more.id='cwMoreStarters';
+      const label=()=>{more.textContent=expanded?'أمثلة أقل':'المزيد من الأمثلة ('+arabicDigits(extra.length)+')';more.setAttribute('aria-expanded',String(expanded));};
+      label();
+      more.addEventListener('click',()=>{
+        expanded=!expanded;label();
+        for(const button of extra)button.hidden=!expanded;
+        if(expanded)extra[0].focus();
+      });
     }
     const custom=el('button','اكتب وصفك بنفسك',starterButtons);
     custom.type='button';custom.dataset.briefStarter='custom';
-    custom.addEventListener('click',()=>{closeStarterPreview();brief.focus();});
+    custom.addEventListener('click',()=>{closeStarterPreview();if(routed){routed=null;syncRoute();draft();}brief.focus();});
   }
   replace.addEventListener('click',()=>{if(pendingStarter)applyStarter(pendingStarter,true);});
   keep.addEventListener('click',()=>{closeStarterPreview();brief.focus();});
-  $('cwType').addEventListener('change',showStarters);
   showStarters();
 
   function syncStarterFields(){
@@ -132,7 +182,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     buildingWidth:residential?$('cwBldWidth').value:'',buildingDepth:residential?$('cwBldDepth').value:'',units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
   function draft(){
     const data=input();
-    try{localStorage.setItem(storageKey(),JSON.stringify({brief:data.brief,type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields]}));}catch(e){}
+    try{localStorage.setItem(storageKey(),JSON.stringify({brief:data.brief,type:data.type,w:data.width,d:data.depth,levels:data.levels,bw:$('cwBldWidth').value,bd:$('cwBldDepth').value,rows:data.rows,savedRequirements,starterFields:[...linkedFields],designerExample:routed?.id||null}));}catch(e){}
     $('cwConfirmed').checked=false;
   }
   function add(data={}){
@@ -225,6 +275,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   $('cwBriefForm').addEventListener('input',e=>{
     if(e.target.id==='cwConfirmed')return;
     if(e.target.id==='cwBrief'){
+      if(!brief.value.trim()&&routed){routed=null;syncRoute();}
       closeStarterPreview();syncStarterFields();
       analysis=null;savedRequirements=[];cards.replaceChildren();sources.replaceChildren();questions.replaceChildren();
       notice.textContent='';
@@ -242,6 +293,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     fill(data,typology){
       let saved=null;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}
       linkedFields=new Set(starterFieldIds.filter(id=>Array.isArray(saved?.starterFields)&&saved.starterFields.includes(id)));
+      routed=briefStarters.find(starter=>!starter.type&&starter.id===saved?.designerExample&&typeof saved?.brief==='string'&&saved.brief.trim())||null;
       $('cwRequirements').replaceChildren();
       if(saved&&typeof saved==='object'&&!Array.isArray(saved)){
         $('cwBrief').value=typeof saved.brief==='string'?saved.brief:'';$('cwType').value=saved.type||'residential';
@@ -257,7 +309,12 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         if(typology==='warehouse')$('cwType').value='warehouse';
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.
-      showStarters();$('cwConfirmed').checked=false;showQuestions();
+      showStarters();syncRoute();$('cwConfirmed').checked=false;showQuestions();
     },
+    // The AI designer on or off for this account (workspace state): designer-only
+    // examples are offered with it alone.
+    setDesigner(on){if(designer===(on===true))return;designer=on===true;showStarters();syncRoute();},
+    // The designer-only example the description came from ({id,label}), or null.
+    designerExample(){return routed&&designer?{id:routed.id,label:routed.label}:null;},
   };
 }

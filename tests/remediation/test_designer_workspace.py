@@ -435,6 +435,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual(body["designer_enabled"], True, "the beta account sees the button")
             self.assertEqual(body["designer_unlimited"], True, "a listed account has no daily limit to be told")
+            self.assertIsNone(body["designer_daily_limit"], "nor a number")
             with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": ""}):
                 status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual((body["designer_enabled"], body["designer_unlimited"]), (False, False))
@@ -801,6 +802,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
                 status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual(body["designer_enabled"], True, "any signed-in account sees the designer")
             self.assertEqual(body["designer_unlimited"], False, "«*» opens the designer, with its daily limit")
+            self.assertEqual(body["designer_daily_limit"], 2, "the page is told the number it holds the account to")
             status, body = await self.design()
             self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
             self.table.rows[JOB]["state"] = "SUCCEEDED"
@@ -815,6 +817,41 @@ class Http(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
             status, body = await self.design(job_id=third)
         self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "a listed account (owner, QA) is not held to it")
+
+    async def test_the_page_and_the_refusal_say_the_configured_number_or_none(self):
+        """Owner 2026-11-30: the site opened to everyone with ACS_DESIGNER_PER_ACCOUNT_DAILY=1000,
+        and the page still said «تصميمان كاملان لكل حساب يوميًا». The state carries the
+        configured number, or None when it holds nobody in practice (100 or more)."""
+        other = "66666666-6666-4666-8666-666666666666"
+        for configured, told in (("1", 1), ("3", 3), ("99", 99), ("100", None), ("1000", None), ("x", 2)):
+            with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": configured}), \
+                    patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
+                status, body = await call(self.middleware, {"action": "state"})
+            self.assertEqual((status, body["designer_unlimited"], body["designer_daily_limit"]), (200, False, told), configured)
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": "1"}):
+            status, body = await self.design()
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
+            self.table.rows[JOB]["state"] = "SUCCEEDED"
+            status, body = await self.design(job_id=other)
+        self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
+        self.assertEqual(body["error"]["message"], "لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. "
+                                                   "يمكنك التصميم من جديد بعد ٢٤ ساعة من تصميمك.")
+        self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session is opened")
+
+    def test_the_limit_is_worded_in_arabic_with_its_number(self):
+        self.assertEqual([DW.designs_text(n) for n in (1, 2, 3, 10, 11, 99, 100, 102, 105, 1000)],
+                         ["تصميم كامل واحد", "تصميمان كاملان", "٣ تصاميم كاملة", "١٠ تصاميم كاملة",
+                          "١١ تصميمًا كاملًا", "٩٩ تصميمًا كاملًا", "١٠٠ تصميم كامل", "١٠٢ تصميم كامل",
+                          "١٠٥ تصاميم كاملة", "١٠٠٠ تصميم كامل"])
+        self.assertEqual(DW.account_limit_message(2), "لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. "
+                                                      "يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.")
+        self.assertIn("لكل حساب ٥ تصاميم كاملة يوميًا", DW.account_limit_message(5))
+        self.assertIn("من أقدم تصاميمك.", DW.account_limit_message(5))
+        with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT_DAILY": "1000"}):
+            self.assertIn("لكل حساب ١٠٠٠ تصميم كامل يوميًا", DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"),
+                          "a refusal at the configured number says that number")
+            self.assertEqual(DW.failure_message("DESIGNER_ACCOUNT_DAILY_LIMIT"), DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
+            self.assertEqual(str(DW._refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")), DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
 
     async def test_a_start_the_provider_refused_does_not_use_the_days_design(self):
         self.table.rows["77777777-7777-4777-8777-777777777777"] = {
