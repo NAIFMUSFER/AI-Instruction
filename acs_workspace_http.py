@@ -536,8 +536,10 @@ class WorkspaceMiddleware:
 
     async def _admit(self, store, project_id, actor_id, command, job_id, fingerprint):
         if command.get("source_id"):
-            for floor in SOURCES.read_options(command)["floors"]:
-                await asyncio.to_thread(SOURCES.source, store, project_id, floor["source_id"])
+            options, rows = SOURCES.read_options(command), []
+            for floor in options["floors"]:
+                rows.append(await asyncio.to_thread(SOURCES.source, store, project_id, floor["source_id"]))
+            SOURCES.check_file_scale(rows, options["scale"])
         if len(self.tasks) >= 8:
             raise PlanError("STORE_UNAVAILABLE", "التوليد مشغول حاليًا. حاول لاحقًا.")
         # Reuse the deployment's shared admission limiter. Job reattachment above
@@ -602,6 +604,13 @@ class WorkspaceMiddleware:
                     import acs_cpu_pool as CPU
                     checked = await CPU.run("validate_plan_source", args=(command,))
                     result = {"ok": True, "source": await asyncio.to_thread(SOURCES.save_source, store, project_id, actor_id, checked)}
+                elif action == "inspect":
+                    # A DXF's parts and one drawn, before saving: nothing stored, no paid call.
+                    import acs_cpu_pool as CPU
+                    checked = await CPU.run("inspect_plan_source", args=(command,))
+                    if "error" in checked:
+                        raise PlanError(checked["error"]["code"], checked["error"]["message"])
+                    result = dict(checked, ok=True)
                 elif action == "list":
                     SERVICE.checked_command(command, set())
                     result = {"ok": True, "sources": await asyncio.to_thread(SOURCES.list_sources, store, project_id)}

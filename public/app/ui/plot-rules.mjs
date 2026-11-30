@@ -36,7 +36,7 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   $('cwConfirmed')?.closest?.('label')?.before?.(alert);
   // «تلقائي» moved the parking under the building: said where it is seen, before the cards.
   const note = document.createElement('p');
-  note.id = 'cwPlotNote'; note.className = 'cw-muted'; note.hidden = true;
+  note.id = 'cwParkingNote'; note.className = 'cw-muted'; note.hidden = true;
   $('cwConfirmed')?.closest?.('label')?.before?.(note);
   const fields = ['cwPlotStreet','cwPlotStreet2','cwPlotStreetWidth',...SIDES.map(s => 'cwPlotSetback'+s),'cwPlotCoverage','cwPlotParking','cwPlotParkingCount','cwPlotLanding'];
   const value = id => { const n = $(id); return !n ? '' : n.type === 'checkbox' ? n.checked : n.value; };

@@ -197,14 +197,22 @@ def plan_options(command):
 
 
 def read_plan(store, project_id, options):
-    """The saved drawings (the originals, not the previews) for start()."""
+    """The saved drawings (the originals, not the previews) for start(). A DXF
+    also brings the PNG ACS drew of the chosen part, and that part's rectangle
+    and units: the designer reads the DXF itself for every dimension."""
     import acs_plan_sources as PS
-    floors = []
+    floors, rows = [], []
     for floor in options["floors"]:
         row, raw = PS.read_source(store, project_id, floor["source_id"], "original")
+        rows.append(row)
         media = row.get("media_type")
-        floors.append({"level": floor["level"], "media_type": media, "data": raw,
-                       "page": row.get("page") if media == "application/pdf" else None})
+        item = {"level": floor["level"], "media_type": media, "data": raw,
+                "page": row.get("page") if media in ("application/pdf", D.DXF_MEDIA) else None}
+        if media == D.DXF_MEDIA:
+            item["render"] = PS.read_source(store, project_id, floor["source_id"], "preview")[1]
+            item["cad"] = row.get("cad_view")
+        floors.append(item)
+    PS.check_file_scale(rows, options["scale"])
     return {"mode": options["mode"], "scale": options["scale"], "north": options["north"], "floors": floors}
 
 

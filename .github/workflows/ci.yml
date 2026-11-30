@@ -93,6 +93,7 @@ jobs:
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_designer_files_storage.py \
                    tests/remediation/test_failures_visible.py \
+                   tests/remediation/test_plan_dxf.py \
                    tests/remediation/test_designer_deliverables.py \
                    tests/remediation/test_audit_batch1.py \
                    tests/remediation/test_life_safety.py \
@@ -887,6 +888,7 @@ jobs:
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
+            tests/remediation/test_plan_upload_browser.cjs \
             tests/remediation/test_approved_viewer_browser.cjs \
             tests/remediation/test_designer_viewer_browser.cjs \
             tests/remediation/test_designer_journey_browser.cjs \

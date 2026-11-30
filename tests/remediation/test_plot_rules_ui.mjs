@@ -190,14 +190,14 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   assert.equal($('cwPlotParkingCount').placeholder, 'افتراضي 6');
   assert.equal(plot.placement(), 'pilotis');
   assert.equal(plot.command().plot.parking.placement, 'pilotis');
-  assert.match($('cwPlotNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\. لإبقاء شقق في الأرضي اختر «في قبو» في «مكان المواقف»\.$/);
-  assert.equal($('cwPlotNote').hidden, false);
+  assert.match($('cwParkingNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\. لإبقاء شقق في الأرضي اختر «في قبو» في «مكان المواقف»\.$/);
+  assert.equal($('cwParkingNote').hidden, false);
   assert.equal($('cwPlotAlert').hidden, true, 'nothing is short: no alert');
   assert.match($('cwPlotSummary').textContent, /المساحة القابلة للبناء/);
   // The owner's own choice of the front setback is kept, and its shortfall said in two sentences.
   $('cwPlotParking').value = 'front_setback'; $('cwPlotParking').fire('change');
   assert.equal(plot.placement(), 'front_setback');
-  assert.equal($('cwPlotNote').hidden, true);
+  assert.equal($('cwParkingNote').hidden, true);
   assert.equal($('cwPlotAlert').textContent, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
   assert.equal($('cwPlotAlert').hidden, false);
   // A draft saved before «تلقائي» existed held the old default; it reads as «تلقائي».

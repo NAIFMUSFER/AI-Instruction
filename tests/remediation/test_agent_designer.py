@@ -28,6 +28,7 @@ class FakeAPI:
         self.sent, self.files, self.uploads = [], {}, 0
         self.sessions = {s["id"]: s for s in sessions}
         self.agents, self.environments = list(agents), list(environments)
+        self.refuse_environment_update = False
 
     def __call__(self, request):
         self.sent.append(request)
@@ -36,8 +37,15 @@ class FakeAPI:
         if path == "/v1/environments" and method == "GET":
             return httpx.Response(200, json={"data": self.environments})
         if path == "/v1/environments" and method == "POST":
-            env = {"id": "env_0123456789", "name": body["name"]}
+            env = {"id": "env_0123456789", "name": body["name"], "config": body["config"],
+                   "metadata": body.get("metadata") or {}}
             self.environments.append(env)
+            return httpx.Response(200, json=env)
+        if path.startswith("/v1/environments/") and method == "POST":
+            if self.refuse_environment_update:
+                return httpx.Response(400, json={"error": {"type": "invalid_request_error"}})
+            env = next(e for e in self.environments if e["id"] == path.rsplit("/", 1)[1])
+            env.update(body)
             return httpx.Response(200, json=env)
         if path == "/v1/agents" and method == "GET":
             return httpx.Response(200, json={"data": self.agents})
@@ -135,6 +143,22 @@ class StartSession(unittest.TestCase):
         self.assertEqual(len(self.api.posted("/v1/agents")), 1)
         self.assertEqual(len(self.api.posted("/v1/environments")), 1)
         self.assertEqual(self.api.uploads, before)
+
+    def test_the_environment_pins_ezdxf_to_the_servers_own_version(self):
+        """Owner 2026-11-30: the designer reads the owner's DXF with the parser
+        that drew its preview, the version requirements.txt pins. The pin is one
+        of the environment's packages (ENV_PIP, #267); a changed package set is a
+        new environment by its fingerprinted name, never an in-place update."""
+        [env] = self.api.posted("/v1/environments")
+        pinned = next(line.split()[0] for line in (ROOT / "requirements.txt").read_text().splitlines()
+                      if line.startswith("ezdxf=="))
+        self.assertIn(pinned, env["config"]["packages"]["pip"])
+        self.assertTrue(env["config"]["networking"]["allow_package_managers"], "packages need the registries")
+        self.assertEqual(env["name"], D.environment_name())
+        D.start("فيلا", client=self.api.client())
+        self.assertEqual(len(self.api.posted("/v1/environments")), 1, "the current environment is reused")
+        self.assertFalse([r for r in self.api.sent if r.url.path.startswith("/v1/environments/")],
+                         "an environment is never updated in place")
 
     def test_a_changed_prompt_updates_the_agent_in_place(self):
         with patch.object(D, "SYSTEM", D.SYSTEM + "\nExtra."):

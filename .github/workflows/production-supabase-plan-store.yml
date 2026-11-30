@@ -9,6 +9,7 @@ on:
       - 'tests/remediation/test_one_running_job_postgres.py'
       - 'tests/remediation/test_project_delete_postgres.py'
       - 'tests/remediation/test_membership_consent_postgres.py'
+      - 'tests/remediation/test_plan_source_dxf_postgres.py'
       - '.github/workflows/production-supabase-plan-store.yml'
 
 permissions:
@@ -43,5 +44,6 @@ jobs:
           python tests/remediation/test_one_running_job_postgres.py
           python tests/remediation/test_project_delete_postgres.py
           python tests/remediation/test_membership_consent_postgres.py
+          python tests/remediation/test_plan_source_dxf_postgres.py
       - name: No generated diff
         run: git diff --exit-code

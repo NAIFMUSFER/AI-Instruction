@@ -86,11 +86,30 @@ def fixture_building(brief, requirements, plot=None, option='A'):
     return building
 
 
+PLAN_READS=[]
+
+
+def plan_read_inputs(source):
+    """What a plan read was given for each floor, without the provider: for a DXF
+    floor, the scale line and the text the read would see (/test-plan-reads)."""
+    import base64
+    import acs_plan_dxf as DXF
+    scale=source.get('scale') or {}
+    unit=scale.get('units') if scale.get('kind')=='file' else None
+    drawings={sha:base64.b64decode(data) for sha,data in (source.get('cad') or {}).items()}
+    return {'scale':scale,'floors':[{'level':f['level'],'dxf':f.get('dxf') in drawings,'page':f.get('page'),
+            'scale_text':DXF.scale_text(f.get('view'),unit) if f.get('dxf') in drawings else '',
+            'text':DXF.view_text(drawings[f['dxf']],f.get('view'),unit) if f.get('dxf') in drawings else ''}
+            for f in source.get('floors') or []]}
+
+
 class FixtureRunner:
     def __init__(self, counts, *, delay_seconds=1.2):
         self.counts, self.delay_seconds = counts, delay_seconds
 
     def run(self,target,kwargs,**controls):
+        if target=='acs_plan_sources:candidate':
+            PLAN_READS.append(plan_read_inputs(kwargs['plan_source']))
         if target.endswith('generate_plan_candidate') or target=='acs_plan_sources:candidate':
             self.counts['generation']+=1;time.sleep(self.delay_seconds)
             return {'building':fixture_building(kwargs['brief'],kwargs['requirements'],kwargs.get('plot'),kwargs.get('option','A')),'provider_calls':1}
@@ -435,6 +454,8 @@ def application(database,designer=False):
         def designer_control(command:dict):return stand_in.control(command)
     @app.get('/test-stats')
     def stats():return counts
+    @app.get('/test-plan-reads')
+    def plan_reads():return PLAN_READS
     @app.get('/test-source-objects')
     def source_objects():
         # Loopback-only, synthetic files: sizes and whether camera metadata survived.

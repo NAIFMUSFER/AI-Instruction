@@ -55,7 +55,7 @@ async function openGuestWorkspace() {
       <div class="guest-ways">
         <button id="guestCreate" class="guest-way guest-way-main" type="button"><b>اكتب وصف بيتك</b><span>الغرف والمساحات بكلماتك، ونرسم المخطط والمجسّم.</span></button>
         <a id="guestNewDraft" class="guest-way guest-way-main" href="/?guest=1&amp;new=1" hidden><b>اكتب وصف بيتك</b><span>مشروع جديد منفصل على هذا الجهاز.</span></a>
-        <a id="guestUploadPlan" class="guest-way" href="/?signin=1"><b>ارفع مخطط بيتك</b><span>صورة أو PDF · يحتاج تسجيل الدخول.</span></a>
+        <a id="guestUploadPlan" class="guest-way" href="/?signin=1"><b>ارفع مخطط بيتك</b><span>صورة أو PDF أو ملف أوتوكاد DXF · يحتاج تسجيل الدخول.</span></a>
         <div class="guest-way guest-way-examples" role="group" aria-labelledby="guestExamplesTitle">
           <b id="guestExamplesTitle">ابدأ من مثال</b>
           <div class="guest-way-row"><button id="guestExample" type="button">عمارة سكنية</button><button id="guestWarehouse" type="button">مستودع</button><a id="guestExampleLink" href="/?guest=1&amp;example=apartment-20x25" hidden>افتح المثال</a></div>

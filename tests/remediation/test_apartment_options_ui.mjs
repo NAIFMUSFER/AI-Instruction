@@ -149,8 +149,8 @@ await check('the site example with every default: parking under the building, sa
   plot.fill();
   assert.equal($('cwPlotParking').value, 'auto');
   assert.equal(plot.placement(), 'pilotis');
-  assert.match($('cwPlotNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\./);
-  assert.equal($('cwPlotNote').hidden, false);
+  assert.match($('cwParkingNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\./);
+  assert.equal($('cwParkingNote').hidden, false);
   assert.equal($('cwPlotAlert').hidden, true);
   const note = options.prepare(base());
   assert.equal(note, '', 'every card is offered');
