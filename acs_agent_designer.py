@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -746,11 +747,283 @@ def fill_opening_defaults(building, lead="لم يحدّد المصمم"):
     if defaulted["window"]:
         notes.append("%s جلسة %d نافذة أو ارتفاعها، فاعتُبرت جلستها %.1f م وارتفاعها %.1f م افتراضيًا."
                      % (lead, defaulted["window"], WINDOW_SILL, WINDOW_HEIGHT))
+    _state(building, notes)
+    return defaulted
+
+
+def _state(building, notes):
+    """Each note once in meta.assumptions, after the ones already there."""
     if notes and isinstance(building, dict):
         meta = building.setdefault("meta", {}) if isinstance(building.get("meta", {}), dict) else None
         if meta is not None:
             meta["assumptions"] = [a for a in meta.get("assumptions") or [] if a not in notes] + notes
-    return defaulted
+
+
+# ── the approved 3D's other values (live QA 2026-11-29) ──────────────────────
+# A designer warehouse's steps object carried only kind and name, a clinic's
+# furniture no name or material: the approved 3D refused both
+# (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED) and the page fell back to the designer's
+# model, without the owner's edits. A missing value takes a stated default only
+# where one is honest (the 3D compiler's own tables, a sourced dock standard);
+# an element without its position, or without its size and of a kind the 3D's
+# object library does not know, or with a value the 3D cannot draw as stated, is
+# removed. Both are stated once in meta.assumptions. The numbers are
+# acs_compiler's RACK_DEF, STA_DEF, POINT_KINDS, OBJ_LIB and its panel/conveyor
+# heights; test_designer_workspace keeps them equal to the compiler's.
+COMPLETED_COLLECTIONS = ("doors", "windows", "objects", "furniture", "points", "racks", "lanes", "stations", "docks")
+WAREHOUSE_COLLECTIONS = ("racks", "lanes", "stations", "docks")   # the handoff checks these in warehouses only
+OBJECT_PANEL_HEIGHT = 1.35                  # centre of a wall panel (tv, sign, curtain)
+RUG_KINDS = frozenset({"rug", "سجادة"})     # a rug lies on the floor
+FURNITURE_NAME, FURNITURE_MAT = "قطعة أثاث", "furn"   # "furn": the 3D's neutral furniture material
+POINT_HEIGHTS = {"outlet": 0.40, "network": 0.40, "usb": 0.55, "ev": 0.90, "switch": 1.20, "tv": 1.40, "exit": 2.10}
+RACK_STANDARD = {  # kind: (depth, bay, height, levels, aisle)
+    "pallet": (1.10, 2.70, 8.0, 4, 3.40),
+    "shelf":  (0.60, 1.20, 2.40, 5, 1.40),
+    "bin":    (0.45, 0.90, 2.10, 6, 1.10),
+    "mezz":   (1.20, 3.00, 5.00, 2, 2.50),
+    "flow":   (1.20, 1.50, 2.20, 4, 1.60),
+    "cage":   (1.00, 1.20, 1.80, 1, 1.20),
+}
+STATION_PITCH = {"pack": 2.6, "inspect": 2.4, "label": 1.8, "qa": 2.2, "sort": 3.0,
+                 "void": 2.0, "desk": 2.0, "charger": 1.2, "locker": 0.95, "wrap": 3.0}
+CONVEYOR_HEIGHT = 0.85
+REMOVED_LABELS = {"objects": "عناصر الفراغات", "furniture": "قطع الأثاث", "points": "نقاط الكهرباء والإنارة",
+                  "racks": "الرفوف", "lanes": "الممرات", "stations": "محطات العمل", "docks": "أبواب التحميل"}
+
+
+def _finite(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _positive(value):
+    return _finite(value) and value > 0
+
+
+def _label(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _whole(value, low, high):
+    return type(value) is int and low <= value <= high
+
+
+def _placed(item, position, size):
+    return all(_finite(item.get(k)) for k in position) and all(_positive(item.get(k)) for k in size)
+
+
+def _default(item, key, value):
+    """Set a missing (absent or null) value; True when it was missing."""
+    if item.get(key) is None:
+        item[key] = value
+        return True
+    return False
+
+
+# Each completer returns None to remove the element, else whether a default was used.
+def _complete_object(obj, room, kinds):
+    if "stair_provenance" in obj or "form" in obj:
+        return False                          # the stair contract owns its objects
+    used = False
+    if not _label(obj.get("kind")):
+        if not _label(obj.get("name")):
+            return None
+        obj["kind"] = obj["name"].strip()     # the 3D draws an object by its name when it has no kind
+        used = True
+    if not _placed(obj, ("x", "z"), ()):
+        return None
+    if any(obj.get(k) is None for k in ("w", "d", "h")):
+        # A known kind (sofa, bed, stairs …) takes the 3D library's standard size;
+        # an unknown kind without its size cannot be drawn.
+        import acs_object_library as L    # the compiler's own table, without the compiler
+        kind = L.obj_kind(obj)
+        if kind is None:
+            return None
+        for key, value in zip(("w", "d", "h"), L.OBJ_LIB[kind][:3]):
+            used = _default(obj, key, value) | used
+    if not _placed(obj, (), ("w", "d", "h")):
+        return None
+    used = _default(obj, "y", 0) | _default(obj, "count", 1) | _default(obj, "dir", "x") | used
+    if obj["dir"] not in ("x", "z") or not _finite(obj["y"]) or not _whole(obj["count"], 1, 200):
+        return None
+    used = _default(obj, "pitch", obj["w"] if obj["dir"] == "x" else obj["d"]) | used
+    if not _positive(obj["pitch"]):
+        return None
+    kind = obj["kind"].strip().lower()
+    if kind in kinds["panel"]:
+        used = _default(obj, "height", round(obj["h"] / 2, 4) if kind in RUG_KINDS else OBJECT_PANEL_HEIGHT) | used
+        if not (_finite(obj["height"]) and obj["height"] >= 0):
+            return None
+    return used
+
+
+def _complete_furniture(item, room, kinds):
+    if not _placed(item, ("x", "z"), ("w", "d", "h")):
+        return None
+    used = False
+    if not _label(item.get("name")):
+        item["name"] = next((item[k].strip() for k in ("kind", "type") if _label(item.get(k))), FURNITURE_NAME)
+        used = True
+    if not _label(item.get("mat")):
+        item["mat"] = FURNITURE_MAT
+        used = True
+    return used
+
+
+def _complete_point(point, room, kinds):
+    kind = point.get("type")
+    if not (isinstance(kind, str) and kind in kinds["point"]) or not _placed(point, ("x", "z"), ()):
+        return None
+    if kind not in kinds["point_height"]:
+        return False
+    used = _default(point, "height", POINT_HEIGHTS[kind])
+    return used if _finite(point["height"]) and point["height"] >= 0 else None
+
+
+def _complete_rack(rack, room, kinds):
+    if not _placed(rack, ("x", "z"), ("w", "d", "h")):
+        return None
+    kind = rack.get("kind")
+    depth, bay, _, levels, aisle = RACK_STANDARD.get(kind if isinstance(kind, str) else "", RACK_STANDARD["pallet"])
+    used = _default(rack, "dir", "x" if rack["w"] >= rack["d"] else "z")   # a rack runs along its length
+    for key, value in (("depth", depth), ("bay", bay), ("aisle", aisle), ("levels", levels)):
+        used = _default(rack, key, value) | used
+    if (rack["dir"] not in ("x", "z") or not all(_positive(rack[k]) for k in ("depth", "bay", "aisle"))
+            or not _whole(rack["levels"], 1, 10)):
+        return None
+    run, across = (rack["w"], rack["d"]) if rack["dir"] == "x" else (rack["d"], rack["w"])
+    pitch = rack["depth"] + rack["aisle"]
+    used = _default(rack, "rows", max(1, min(40, int((across + rack["aisle"]) / pitch)))) | used
+    rect = room.get("rect")
+    room_w, room_d = (rect[2], rect[3]) if isinstance(rect, list) and len(rect) == 4 else (None, None)
+    # What the 3D would clamp or truncate is not drawn as stated (tools/acs_plan_handoff).
+    if (not _whole(rack["rows"], 1, 40) or not _positive(room_w) or not _positive(room_d)
+            or rack["w"] > room_w or rack["d"] > room_d or (rack["rows"] - 1) * pitch > across - 0.05
+            or not 1 <= math.floor(run / rack["bay"]) <= 60):
+        return None
+    return used
+
+
+def _complete_lane(lane, room, kinds):
+    kind = lane.get("kind")
+    if not (isinstance(kind, str) and kind in kinds["lane"]) or not _placed(lane, ("x", "z"), ("w", "d")):
+        return None
+    used = _default(lane, "dir", "x" if lane["w"] >= lane["d"] else "z")     # a lane runs along its length
+    if lane["dir"] not in ("x", "z"):
+        return None
+    if kind == "conveyor":
+        used = _default(lane, "h", CONVEYOR_HEIGHT) | used
+        if not _positive(lane["h"]):
+            return None
+    return used
+
+
+def _complete_station(station, room, kinds):
+    kind = station.get("kind")
+    if not (isinstance(kind, str) and kind in kinds["station"]) or not _placed(station, ("x", "z"), ("w", "d", "h")):
+        return None
+    used = _default(station, "count", 1) | _default(station, "dir", "x")
+    if station["dir"] not in ("x", "z") or not _whole(station["count"], 1, 60):
+        return None
+    own = station["w"] if station["dir"] == "x" else station["d"]
+    used = _default(station, "pitch", max(STATION_PITCH[kind], own)) | used
+    return used if _positive(station["pitch"]) else None
+
+
+def _complete_dock(dock, room, kinds):
+    from warehouse_planning import DOCK_DOOR_H, DOCK_DOOR_W, DOCK_PITCH
+    if dock.get("edge") not in ("N", "S", "E", "W") or not (_finite(dock.get("offset")) and dock["offset"] >= 0):
+        return None
+    used = _default(dock, "width", DOCK_DOOR_W) | _default(dock, "height", DOCK_DOOR_H) | _default(dock, "count", 1)
+    if not (_positive(dock["width"]) and _positive(dock["height"]) and _whole(dock["count"], 1, 24)):
+        return None
+    used = _default(dock, "pitch", max(DOCK_PITCH, dock["width"])) | used
+    return used if _positive(dock["pitch"]) else None
+
+
+_COMPLETERS = {"objects": _complete_object, "furniture": _complete_furniture, "points": _complete_point,
+               "racks": _complete_rack, "lanes": _complete_lane, "stations": _complete_station,
+               "docks": _complete_dock}
+
+
+def _filled_notes(lead, filled):
+    from warehouse_planning import DOCK_DOOR_H, DOCK_DOOR_W, DOCK_PITCH
+    depth, bay, _, levels, aisle = RACK_STANDARD["pallet"]
+    texts = {
+        "objects": "%%s بعض قيم %%d عنصرًا من عناصر الفراغات، فاعتُبر ما نقص منها افتراضيًا: الأبعاد بمقاسات نوعه "
+                   "القياسية في مكتبة المجسّم، والارتفاع عن الأرض 0 م، والعدد 1، والاتجاه x، وتباعد التكرار بطول "
+                   "العنصر، والنوع من اسمه، ومركز الشاشة أو اللوحة أو الستارة على ارتفاع %.2f م والسجادة على الأرض."
+                   % OBJECT_PANEL_HEIGHT,
+        "furniture": "%%s اسم %%d قطعة أثاث أو مادتها، فسُمّيت بنوعها (أو «%s») واعتُبرت مادتها مادة أثاث محايدة "
+                     "افتراضيًا." % FURNITURE_NAME,
+        "points": "%s ارتفاع %d نقطة كهرباء أو لوحة خروج، فاعتُبر ارتفاعها ارتفاع التركيب القياسي لنوعها: المقبس "
+                  "والشبكة 0.4 م، USB 0.55 م، شاحن السيارة 0.9 م، المفتاح 1.2 م، التلفاز 1.4 م، لوحة الخروج 2.1 م.",
+        "racks": "%%s بعض قيم %%d رفًّا، فاعتُبر ما نقص منها افتراضيًا: الاتجاه على طول الرف، والعمق وعرض الخلية "
+                 "والممر وعدد المستويات قيم نوعه القياسية في ACS (رف الطبليات: %.1f م و%.1f م و%.1f م و%d مستويات)، "
+                 "وعدد الصفوف ما يسعه عرضه." % (depth, bay, aisle, levels),
+        "lanes": "%%s اتجاه %%d ممرًّا أو ارتفاع سيره الناقل، فاعتُبر الاتجاه على طول الممر وارتفاع السير %.2f م "
+                 "افتراضيًا." % CONVEYOR_HEIGHT,
+        "stations": "%s عدد %d محطة عمل أو اتجاهها أو تباعدها، فاعتُبرت محطة واحدة باتجاه x بالتباعد القياسي لنوعها "
+                    "افتراضيًا.",
+        "docks": "%%s بعض قيم %%d مجموعة أبواب تحميل، فاعتُبر ما نقص منها افتراضيًا: الباب %.1f × %.1f م، العدد 1، "
+                 "والتباعد بين المراكز %.1f م (أدلة تخطيط أرصفة التحميل)." % (DOCK_DOOR_W, DOCK_DOOR_H, DOCK_PITCH),
+    }
+    return [texts[c] % (lead, filled[c]) for c in _COMPLETERS if filled[c]]
+
+
+def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
+    """Make every nested element the approved 3D needs complete, or remove it.
+
+    Mirrors tools/acs_plan_handoff exactly: doors and windows take the opening
+    defaults (fill_opening_defaults); objects, furniture and points (any
+    building) and racks, lanes, stations and docks (warehouses, as the handoff
+    checks them) take the stated defaults above where a value is missing; an
+    object of a kind the 3D's object library knows takes its standard size. An
+    element whose position or size is missing otherwise, or whose stated value
+    the 3D cannot draw as stated (an unknown kind, a count out of range, a rack
+    wider than its room), is removed. Every default and every removal is stated once in
+    meta.assumptions, so the owner approves it knowingly. Doors and windows are
+    never removed. No provider call. Returns {"filled": {collection: n},
+    "removed": {collection: n}}."""
+    openings = fill_opening_defaults(building, lead)
+    filled = dict.fromkeys(COMPLETED_COLLECTIONS, 0)
+    removed = dict.fromkeys(COMPLETED_COLLECTIONS, 0)
+    filled["doors"], filled["windows"] = openings["door"], openings["window"]
+    if not isinstance(building, dict):
+        return {"filled": filled, "removed": removed}
+    from tools.acs_plan_handoff import (LANE_KINDS, PANEL_OBJECT_KINDS, POINT_HEIGHT_KINDS, POINT_KINDS,
+                                        STATION_KINDS)
+    kinds = {"panel": PANEL_OBJECT_KINDS, "lane": LANE_KINDS, "station": STATION_KINDS,
+             "point": POINT_KINDS, "point_height": POINT_HEIGHT_KINDS}
+    meta = building.get("meta")
+    warehouse = isinstance(meta, dict) and str(meta.get("type", "")).strip().lower() == "warehouse"
+    collections = [c for c in _COMPLETERS if warehouse or c not in WAREHOUSE_COLLECTIONS]
+    floors = building.get("floors")
+    for floor in (floors if isinstance(floors, dict) else {}).values():
+        rooms = floor.get("rooms") if isinstance(floor, dict) else None
+        for room in rooms if isinstance(rooms, list) else []:
+            if not isinstance(room, dict):
+                continue
+            for collection in collections:
+                items = room.get(collection)
+                if not isinstance(items, list):
+                    continue
+                kept = []
+                for item in items:
+                    used = _COMPLETERS[collection](item, room, kinds) if isinstance(item, dict) else None
+                    if used is None:
+                        removed[collection] += 1
+                    else:
+                        filled[collection] += bool(used)
+                        kept.append(item)
+                if len(kept) != len(items):
+                    items[:] = kept
+    notes = _filled_notes(lead, filled)
+    gone = ["%s %d" % (REMOVED_LABELS[c], removed[c]) for c in _COMPLETERS if removed[c]]
+    if gone:
+        notes.append("%s موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، فأُزيلت من هذه النسخة: %s."
+                     % (lead, "، ".join(gone)))
+    _state(building, notes)
+    return {"filled": filled, "removed": removed}
 
 
 def normalise_building(building):
@@ -769,8 +1042,11 @@ def normalise_building(building):
     version could not be built in 3D (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED). A door
     without a material is wood (glass when its kind says so), without a height
     2.1 m; a window without sill or height takes 0.9 m and 1.4 m, the defaults of
-    plan uploads. Each default used is stated once in meta.assumptions, so the
-    owner approves it knowingly. Nothing else changes."""
+    plan uploads. Live QA 2026-11-29: a warehouse's steps object (kind and name
+    only) and a clinic's furniture (no name or material) were refused the same
+    way, so every other element the approved 3D needs is completed or removed
+    too (fill_3d_defaults). Each default used and each removal is stated once in
+    meta.assumptions, so the owner approves it knowingly. Nothing else changes."""
     seen = {}
     floors = building.get("floors") if isinstance(building, dict) else None
     for floor in (floors or {}).values():
@@ -803,7 +1079,7 @@ def normalise_building(building):
                 if key not in seen:
                     seen[key] = "core_%s_%d" % (kind, sum(1 for k in seen if k[0] == kind) + 1)
                 room["core_id"] = seen[key]
-    fill_opening_defaults(building)
+    fill_3d_defaults(building)
     return building
 
 
