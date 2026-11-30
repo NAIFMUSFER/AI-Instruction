@@ -710,12 +710,19 @@ def set_roof(store, project_id, actor_id, command):
 
 
 def complete_openings(store, project_id, actor_id, command):
-    """Give doors and windows the stated defaults the approved 3D needs, as a new
-    draft revision (owner 2026-11-29). Designer versions saved before those
-    defaults existed have doors without a material, so their approved 3D was
-    refused (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED) with no way out but asking for a
-    new design. No provider call; the approved version stays as it is, and the
-    defaults used are stated in the new version's assumptions for its approval."""
+    """Complete the values the approved 3D needs, as a new draft revision
+    («إكمال قيم المجسّم»; the action keeps its first name for compatibility).
+
+    Owner 2026-11-29: designer versions saved before door defaults existed had
+    doors without a material; live QA the same day found a warehouse steps
+    object with only kind and name and clinic furniture without name or
+    material. Their approved 3D was refused (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED)
+    with no way out but asking for a new design. The import's own completion
+    (acs_agent_designer.fill_3d_defaults) applies: missing door, window,
+    furniture and element values take stated defaults, and an element without
+    its position or size is removed. No provider call; the approved version stays
+    as it is, and every default and removal is stated in the new version's
+    assumptions for its approval."""
     command = checked_command(command, {"expected_head"})
     ws = workspace(store, project_id, actor_id)
     expected = command.get("expected_head")
@@ -724,18 +731,20 @@ def complete_openings(store, project_id, actor_id, command):
     import acs_agent_designer as D
     before = ws.get(expected)
     candidate = before.model
-    filled = D.fill_opening_defaults(candidate, lead="لم تكن محدّدة في النسخة السابقة")
-    if not any(filled.values()):
-        raise PlanError("INVALID_GEOMETRY", "أبواب هذه النسخة ونوافذها مكتملة القيم؛ لا شيء لإكماله.")
+    counts = D.fill_3d_defaults(candidate, lead="لم تكن محدّدة في النسخة السابقة")
+    if not any(counts["filled"].values()) and not any(counts["removed"].values()):
+        raise PlanError("INVALID_GEOMETRY", "قيم المجسّم في هذه النسخة مكتملة؛ لا شيء لإكماله.")
     try:
         revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
-                              expected_head=expected, note="إكمال مادة الأبواب وارتفاعها وجلسات النوافذ بالقيم الافتراضية")
+                              expected_head=expected,
+                              note="إكمال قيم المجسّم بالقيم الافتراضية المعلنة وإزالة العناصر الناقصة")
     except PlanError as exc:
         if exc.code == "LOCK_CONTEXT_CHANGED":
-            raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: إكمال الأبواب والنوافذ يغيّر الفراغات المقفلة.")
+            raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: إكمال قيم المجسّم يغيّر الفراغات المقفلة.")
         raise
     result = _view_result(ws, "complete_openings", revision.id, reference_revision_id=expected)
-    result["completed_openings"] = filled
+    result["completed_3d"] = counts
+    result["completed_openings"] = {"door": counts["filled"]["doors"], "window": counts["filled"]["windows"]}
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return result
 

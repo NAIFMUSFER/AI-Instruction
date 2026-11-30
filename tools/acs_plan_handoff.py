@@ -108,6 +108,27 @@ _APPROVED_NESTED_COLLECTIONS = (
     "objects", "points", "furniture",
 )
 
+# Kinds the approved 3D draws as stated. Module-level so the designer import
+# (acs_agent_designer.fill_3d_defaults) completes elements against the same sets.
+PANEL_OBJECT_KINDS = frozenset({
+    "tv", "rug", "curtain", "sign",
+    "شاشة", "تلفزيون", "سجادة", "ستارة", "لوحة",
+})
+LANE_KINDS = frozenset({
+    "forklift", "pedestrian", "amr", "robot", "one_way",
+    "zone", "fire", "safety", "conveyor",
+})
+STATION_KINDS = frozenset({
+    "pack", "inspect", "label", "qa", "sort",
+    "void", "desk", "charger", "locker", "wrap",
+})
+POINT_KINDS = frozenset({
+    "outlet", "switch", "network", "usb", "tv", "ev",
+    "light", "spot", "camera", "ac", "vent", "smoke",
+    "sprinkler", "exit",
+})
+POINT_HEIGHT_KINDS = frozenset({"outlet", "switch", "network", "usb", "tv", "ev", "exit"})
+
 
 def _stable_nested_identity(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip()) and len(value) <= 160
@@ -161,10 +182,7 @@ def _require_explicit_object_geometry(building: dict) -> None:
     floors = building.get("floors")
     if not isinstance(floors, dict):
         return  # PlanWorkspace owns the top-level model contract.
-    panel_kinds = {
-        "tv", "rug", "curtain", "sign",
-        "شاشة", "تلفزيون", "سجادة", "ستارة", "لوحة",
-    }
+    panel_kinds = PANEL_OBJECT_KINDS
     for template, floor in floors.items():
         if not isinstance(floor, dict) or not isinstance(floor.get("rooms"), list):
             continue
@@ -327,10 +345,7 @@ def _require_explicit_warehouse_lane_geometry(building: dict) -> None:
     floors = building.get("floors")
     if not isinstance(floors, dict):
         return  # PlanWorkspace structure validation owns the top-level model contract.
-    lane_kinds = {
-        "forklift", "pedestrian", "amr", "robot", "one_way",
-        "zone", "fire", "safety", "conveyor",
-    }
+    lane_kinds = LANE_KINDS
     for template, floor in floors.items():
         if not isinstance(floor, dict) or not isinstance(floor.get("rooms"), list):
             continue
@@ -390,10 +405,7 @@ def _require_explicit_warehouse_station_geometry(building: dict) -> None:
     floors = building.get("floors")
     if not isinstance(floors, dict):
         return  # PlanWorkspace structure validation owns the top-level model contract.
-    station_kinds = {
-        "pack", "inspect", "label", "qa", "sort",
-        "void", "desk", "charger", "locker", "wrap",
-    }
+    station_kinds = STATION_KINDS
     for template, floor in floors.items():
         if not isinstance(floor, dict) or not isinstance(floor.get("rooms"), list):
             continue
@@ -506,12 +518,8 @@ def _require_explicit_approved_room_presentation_geometry(building: dict) -> Non
     if not isinstance(floors, dict):
         return
 
-    point_kinds = {
-        "outlet", "switch", "network", "usb", "tv", "ev",
-        "light", "spot", "camera", "ac", "vent", "smoke",
-        "sprinkler", "exit",
-    }
-    point_height_kinds = {"outlet", "switch", "network", "usb", "tv", "ev", "exit"}
+    point_kinds = POINT_KINDS
+    point_height_kinds = POINT_HEIGHT_KINDS
 
     def required(item: dict, keys: tuple[str, ...], label: str, where: str) -> None:
         missing = [key for key in keys if key not in item]

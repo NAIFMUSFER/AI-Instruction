@@ -6,6 +6,7 @@ on:
     paths:
       - 'public/**'
       - 'acs_compiler.py'
+      - 'acs_object_library.py'
       - 'acs_arch.py'
       - 'acs_visual.py'
       - 'tests/remediation/test_audit_engineering_door_meshes.py'
@@ -35,6 +36,7 @@ on:
     paths:
       - 'public/**'
       - 'acs_compiler.py'
+      - 'acs_object_library.py'
       - 'acs_arch.py'
       - 'acs_visual.py'
       - 'tests/remediation/test_audit_engineering_door_meshes.py'

@@ -373,6 +373,9 @@ class LargeDesign(unittest.TestCase):
         self.assertEqual(ws.head, saved["revision_id"])
         self.assertEqual(sum(len(f["rooms"]) for f in ws.get(ws.head).model["floors"].values()
                              if f["rooms"] and f["rooms"][0]["role"] == "ward"), 1080)
+        beds = [item for f in ws.get(ws.head).model["floors"].values() for r in f["rooms"] for item in r.get("furniture") or []]
+        self.assertEqual((len(beds), {b["h"] for b in beds}), (4320, {0.55}),
+                         "every bed is kept: its missing height is the 3D library's bed, not a removal")
         # The owner opens it: the review packet fits the browser's own limits, and
         # each level carries its own provenance rows (the union is the whole map).
         view = S.view(self.store, PROJECT, ACTOR)

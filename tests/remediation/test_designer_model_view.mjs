@@ -48,8 +48,11 @@ async function press({error,origin}){
   assert.deepEqual([edited.shown,edited.thrown],[[['job-1',false]],null],'an edited version falls back to the designer model, marked as earlier');
   // Owner 2026-11-29: his approved V2 (pool added) showed the designer's older model
   // with no word on why; the one-press way to his own version's 3D is offered.
-  assert.equal(edited.complete,true,'«إكمال الأبواب والنوافذ» is offered');
-  assert.ok(edited.said.at(-1).includes('إكمال الأبواب والنوافذ')&&edited.said.at(-1).includes('من قبل تعديلاتك'),edited.said.at(-1));
+  assert.equal(edited.complete,true,'«إكمال قيم المجسّم» is offered');
+  assert.ok(edited.said.at(-1).includes('إكمال قيم المجسّم')&&edited.said.at(-1).includes('من قبل تعديلاتك'),edited.said.at(-1));
+  // Live QA 2026-11-29: a warehouse steps object and clinic furniture were refused too;
+  // the owner is told plainly what is completed and what is removed.
+  assert.ok(['الأبواب','النوافذ','الأثاث','العناصر','قيم افتراضية معلنة','تُزال العناصر الناقصة التي لا أبعاد لها'].every(w=>edited.said.at(-1).includes(w)),edited.said.at(-1));
   const provenance=await press({error:{code:'DOWNSTREAM_PROVENANCE_NOT_SPECIFIED'},origin:{job:'job-1',direct:false,version:3}});
   assert.deepEqual([provenance.shown,provenance.complete],[[['job-1',false]],false],'only missing door/window values offer it');
   const builds=await press({error:null,origin:{job:'job-1',direct:false,version:3}});
