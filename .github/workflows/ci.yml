@@ -748,6 +748,7 @@ jobs:
       ACS_VISUAL_OUTPUT: logs/approved-viewer
       ACS_STAIRS_VISUAL_OUTPUT: logs/stairs
       ACS_REALISM_VISUAL_OUTPUT: logs/realism
+      ACS_NAVREAL_VISUAL_OUTPUT: logs/navreal
       ACS_CONTEXT_OUTPUT: logs/context-objects
     steps:
       - uses: actions/checkout@v4
@@ -875,6 +876,7 @@ jobs:
             tests/remediation/test_photoreal_album_ui.mjs \
             tests/remediation/test_designer_progress_words.mjs \
             tests/remediation/test_realism.mjs \
+            tests/remediation/test_navigable_realism.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_guest_invite.mjs \
@@ -901,6 +903,7 @@ jobs:
             tests/remediation/test_designer_viewer_browser.cjs \
             tests/remediation/test_designer_journey_browser.cjs \
             tests/remediation/test_realism_browser.cjs \
+            tests/remediation/test_navigable_realism_browser.cjs \
             tests/remediation/test_photoreal_browser.cjs \
             tests/remediation/test_photoreal_album_video_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \

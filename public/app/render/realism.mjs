@@ -177,6 +177,8 @@ export const PBR_PRESETS={
   aluminum:{color:'#c9cdd2',roughness:.3,metalness:.9,scale:.8,pattern:'brushed',tint:'#b8bdc3',albedo:.1,tintMix:.3,roughVar:.25,bump:.04,env:1},
   glass_clear:{color:'#eaf2f5',roughness:.06,metalness:0,scale:1,pattern:null,opacity:.35,env:1.8},
   glass_tinted:{color:'#7fa8b5',roughness:.08,metalness:0,scale:1,pattern:null,opacity:.45,env:2},
+  // A Riyadh flat roof as built and as rendered: light thermal tiles, not a dark membrane.
+  roof_tiles:{color:'#ddd5c6',roughness:.85,metalness:0,scale:1.6,pattern:'pavers',tint:'#cbc0ab',albedo:.18,tintMix:.5,roughVar:.2,bump:.45,env:.9,under:'#e8e4dc'},
   roof_membrane:{color:'#4b4e52',roughness:.9,metalness:0,scale:2.5,pattern:'membrane',tint:'#56595d',albedo:.2,tintMix:.4,roughVar:.15,bump:.3,env:1,under:'#e8e4dc'},
   asphalt:{color:'#3a3a3d',roughness:.95,metalness:0,scale:3,pattern:'concrete',tint:'#4a4946',albedo:.35,tintMix:.4,roughVar:.1,bump:.6,env:1},
   soil:{color:'#8a7a5f',roughness:.95,metalness:0,scale:3,pattern:'sand',tint:'#76664c',albedo:.3,tintMix:.6,roughVar:.1,bump:.6,env:.7},
@@ -195,6 +197,9 @@ export const PBR_PRESETS={
   coping:{color:'#ece5d6',roughness:.6,metalness:0,scale:1.2,pattern:'concrete',tint:'#ddd3bf',albedo:.15,tintMix:.5,roughVar:.2,bump:.25,env:.9},
   metal_cladding:{color:'#c3c8cc',roughness:.42,metalness:.15,scale:1,pattern:'flutes',tint:'#b2b8bd',albedo:.08,tintMix:.3,roughVar:.2,bump:1.2,env:1},
   water:{color:'#1f8c9e',roughness:.05,metalness:0,scale:1,pattern:null,opacity:.86,env:1.25,water:true},
+  // Planting (landscape below, and a designer's trees): leaves and palm trunks.
+  foliage:{color:'#5f8c3c',roughness:.8,metalness:0,scale:1.3,pattern:'grass',tint:'#7aa24a',albedo:.3,tintMix:.4,roughVar:.1,bump:.5,env:.8},
+  bark:{color:'#7d6a55',roughness:.95,metalness:0,scale:.9,pattern:'wood',tint:'#5f4e3d',albedo:.4,tintMix:.5,roughVar:.1,bump:.8,env:.6},
 };
 // acs_pbr.json engineering_material_map, mirrored (the approved compiler's
 // material names): kept equal by tests/remediation/test_realism.mjs.
@@ -385,7 +390,7 @@ export function createLook({tier=TIERS.medium,maxAnisotropy=4}={}){
         acsUnder:{value:under?new THREE.Vector4(under.r,under.g,under.b,1):new THREE.Vector4(0,0,0,0)},
         acsParams:{value:new THREE.Vector4(preset.albedo??.2,preset.roughVar??.2,(preset.bump??.3)*.02,keepColor?Math.min(.35,preset.tintMix??.5):preset.tintMix??.5)}});
     }
-    material.userData.acsAssumedFinish=true;material.userData.acsRealism=kind;
+    material.userData.acsAssumedFinish=true;material.userData.acsRealism=kind;if(kind==='foliage')material.userData.acsSkyKeep=.85;
     variants.set(key,material);return material;
   }
   const look={
@@ -432,6 +437,9 @@ export function createLook({tier=TIERS.medium,maxAnisotropy=4}={}){
 // Designer model (model.glb): a surface kind from the names a part carries
 // (material, mesh, then its parents) and, failing that, its colour and shape.
 const RULES=[
+  // Trees, palms and shrubs before any site word: «SITE_trees» is planting, not ground.
+  ['bark',/(?:^|[^a-z])(?:trunk|stem|bark)|جذع/],
+  ['foliage',/(?:^|[^a-z])(?:tree|palm|shrub|bush|hedge|foliage|frond|leaf|leaves|vegetation|flower|plant(?!er|[_\s-]?room))|شجر|أشجار|نخل|نخيل|شجير|نبات|زهور/],
   ['coping',/coping|pool[_\s-]?(edge|wall|tile|border|surround)|حافة المسبح/],
   ['wood_deck',/pool[_\s-]?deck|deck|terrace|decking|سطح المسبح|تراس|جلسة خارجية|خشب خارجي/],
   ['water',/pool|swim|water|jacuzzi|fountain|مسبح|ماء|نافورة/],
@@ -461,6 +469,11 @@ const RULES=[
 // Colour kinds stay as the designer painted them; finishes take a realistic colour
 // unless the designer chose a clearly coloured (non-grey) finish.
 const KEEP_COLOR=new Set(['rack_steel','steel_structural','carton','wood','steel_painted','aluminum']);
+// A designer's tree keeps its own green or brown; a beige or grey one gets the planting's.
+function plantColour(kind,color){
+  if(!color)return false;const {h,s,l}=hsl(color);
+  return kind==='foliage'?s>.15&&h>.13&&h<.47&&l>.08&&l<.75:s>.12&&h<.14&&l<.6;
+}
 export function hsl(color){const out={};new THREE.Color(color).getHSL(out,THREE.SRGBColorSpace);return out;}
 export function classifyDesignerPart(names,{color=null,vertexColors=false,flat=false,industrial=false}={}){
   let kind=null;
@@ -471,7 +484,7 @@ export function classifyDesignerPart(names,{color=null,vertexColors=false,flat=f
   }
   if(kind==='keep')return {kind:null,keepColor:true,reason:'name'};
   if(kind==='stair')kind=industrial?'concrete_exposed':'stone';
-  if(kind==='roof_membrane'&&industrial)kind='metal_cladding';
+  if(kind==='roof_membrane')kind=industrial?'metal_cladding':'roof_tiles';
   if(kind==='plaster'&&industrial&&!names.some(name=>/parapet|دروة|boundary|compound|perimeter|سور/i.test(String(name||''))))kind='metal_cladding';
   if(!kind&&color){
     // No telling name: a clearly blue flat part is water, a green one a lawn.
@@ -480,6 +493,7 @@ export function classifyDesignerPart(names,{color=null,vertexColors=false,flat=f
     else if(flat&&s>.18&&h>.2&&h<.42)kind='grass';
   }
   if(!kind)return vertexColors?{kind:'plaster',keepColor:true,reason:'vertex colours'}:{kind:null,keepColor:true,reason:'unknown'};
+  if(kind==='foliage'||kind==='bark')return {kind,keepColor:vertexColors||plantColour(kind,color),reason:'name'};
   let keepColor=KEEP_COLOR.has(kind)||vertexColors;
   if(!keepColor&&color&&['plaster','painted_wall','stone','metal_cladding'].includes(kind)){const {s}=hsl(color);keepColor=s>=.22;}
   return {kind,keepColor,reason:'name'};
@@ -499,14 +513,208 @@ export function classifyApprovedPart({kind,level,roofLevel=false,material='',fin
     if(finish==='plaster')return {kind:'plaster',keepColor:false,group:'walls'};
     return {kind:roofLevel?'plaster':'painted_wall',keepColor:true,group:'walls'};
   }
-  if(kind==='FLOOR'&&base==='floor')return {kind:roofLevel?'roof_membrane':'concrete_polished',keepColor,group:'floors'};
+  if(kind==='FLOOR'&&base==='floor')return {kind:roofLevel?'roof_tiles':'concrete_polished',keepColor,group:'floors'};
   if(kind==='ROOF')return {kind:'roof_membrane',keepColor,group:'other'};
   if(base==='window')return {kind:'glass_tinted',keepColor:false,group:'other'};
   if(base==='door_glass')return {kind:'glass_clear',keepColor:false,group:'other'};
   if(base==='door'||base==='dockdoor')return {kind:ENGINEERING_MATERIAL_MAP[base],keepColor,group:'other'};
   if(['FURN','OBJ','SAFETY'].includes(kind)&&ENGINEERING_MATERIAL_MAP[base])return {kind:ENGINEERING_MATERIAL_MAP[base],keepColor:true,group:'other'};
+  // The compiler's trees and potted plants: their leaves (its own green kept).
+  if(base==='leaf')return {kind:'foliage',keepColor:true,group:'other'};
   if(base==='ceiling')return {kind:'plaster',keepColor,group:'other'};
   return null;
+}
+
+// -------------------------------------------------------------- landscape ----
+// Presentation-only planting and site dressing, as in an architectural render:
+// palms, shrubs and ground cover in the gardens the site states, a sand ground
+// with soft variation, a low wall on the plot line (only where the site states
+// its gates) and soft contact shadows under objects. Planting is deterministic per
+// garden (seeded by its id), its density follows the area, and it keeps off paths,
+// paving, decks, pools, the building and the wall. Instanced and low-poly (a few
+// draws in all), it is never part of the model, its counts, its hash or an export.
+export const LANDSCAPE_VERSION='acs-landscape/1';
+export function seedOf(text){let h=2166136261;for(const ch of String(text)){h^=ch.codePointAt(0);h=Math.imul(h,16777619);}return h>>>0;}
+export function seededRandom(seed){let a=(seed>>>0)||1;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};}
+export const PLANTING_LIMITS={palms:160,shrubs:1800,cover:7000};
+// garden: {id, rect:[x0,z0,x1,z1] (its extent in plan), y (its top), inside(x,z)
+// (optional: the planted area when it is not the whole rect)}; free(x,z,margin):
+// false where a plant of that reach would touch something kept clear.
+export function plantGarden(garden,free=()=>true){
+  const [x0,z0,x1,z1]=garden.rect,w=x1-x0,d=z1-z0,y=garden.y,out={palms:[],shrubs:[],cover:[]};
+  if(!(w>.3&&d>.3)||!Number.isFinite(y))return out;
+  // A very large lawn is planted on a coarser grid (bounded work, same look from afar).
+  const rnd=seededRandom(seedOf(garden.id)),area=w*d,k=Math.max(1,Math.sqrt(area/1500));
+  const within=garden.inside||((x,z)=>x>=x0&&x<=x1&&z>=z0&&z<=z1);
+  // A plant of reach e fits when its footprint stays on the garden.
+  const fits=(x,z,e)=>within(x,z)&&within(x-e,z-e)&&within(x+e,z-e)&&within(x-e,z+e)&&within(x+e,z+e);
+  const edge=(x,z)=>Math.min(x-x0,x1-x,z-z0,z1-z);
+  const grid=(cell,each)=>{const nx=Math.max(1,Math.round(w/cell)),nz=Math.max(1,Math.round(d/cell));
+    for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){const jx=rnd(),jz=rnd(),r=rnd();each(x0+(i+.25+jx*.5)*w/nx,z0+(j+.25+jz*.5)*d/nz,r);}};
+  // Palms: about one per 18 m², in beds at least 1.6 m across and 5 m² large.
+  if(Math.min(w,d)>=1.6&&area>=5)grid(4.2*k,(x,z,r)=>{
+    const height=4.2+rnd()*2.6,turn=rnd()*Math.PI*2,lean=(rnd()-.5)*.14,leanTurn=rnd()*Math.PI*2,scale=.85+rnd()*.3,tint=rnd();
+    if(r>.88||!fits(x,z,.5)||!free(x,z,1.1))return;
+    out.palms.push({x,z,y,height,turn,lean,leanTurn,scale,tint});
+  });
+  // Shrubs: dense along the garden's edges, sparse inside, clear of the trunks.
+  grid(1.25*k,(x,z,r)=>{
+    const size=.35+rnd()*.5,squash=.6+rnd()*.35,turn=rnd()*Math.PI*2,tint=rnd();
+    if(r>(edge(x,z)<1.1?.8:.32)||!fits(x,z,Math.min(.25,size*.5))||!free(x,z,size*.75+.1))return;
+    if(out.palms.some(p=>Math.hypot(p.x-x,p.z-z)<.6))return;
+    out.shrubs.push({x,z,y,size,squash,turn,tint});
+  });
+  // Ground cover: small tufts all over.
+  grid(.55*k,(x,z,r)=>{
+    const size=.12+rnd()*.16,turn=rnd()*Math.PI*2,tint=rnd();
+    if(r>.72||!fits(x,z,.06)||!free(x,z,.08))return;
+    out.cover.push({x,z,y,size,turn,tint});
+  });
+  return out;
+}
+// Every garden of a site, in a fixed order, within the limits.
+export function plantSite(gardens,free=()=>true,limits=PLANTING_LIMITS){
+  const out={palms:[],shrubs:[],cover:[]};
+  for(const garden of [...gardens].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
+    const plants=plantGarden(garden,free);
+    for(const key of Object.keys(out))out[key].push(...plants[key].slice(0,Math.max(0,limits[key]-out[key].length)));
+  }
+  return out;
+}
+// The plot line as a low wall, open at each stated gate: [x0,z0,x1,z1] boxes in
+// plan, inside the plot. gates: [{edge:'N'|'S'|'W'|'E', from, to}] along the edge
+// (x for N/S, z for W/E); N is the plot's min z. No gate: no wall (the site says
+// nothing about how it is entered, so a closed wall would mislead).
+export function boundaryWall(plot,gates,{thickness=.2}={}){
+  const [x0,z0,x1,z1]=plot,t=thickness;
+  if(!(x1-x0>2*t&&z1-z0>2*t)||!gates?.length)return [];
+  const runs={N:[x0,x1],S:[x0,x1],W:[z0+t,z1-t],E:[z0+t,z1-t]},out=[];
+  for(const [edge,[a,b]] of Object.entries(runs)){
+    const cuts=gates.filter(g=>g.edge===edge).map(g=>[Math.max(a,Math.min(g.from,g.to)),Math.min(b,Math.max(g.from,g.to))]).filter(([p,q])=>q>p).sort((p,q)=>p[0]-q[0]);
+    let at=a;
+    const piece=(p,q)=>{if(q-p<.05)return;out.push(edge==='N'?[p,z0,q,z0+t]:edge==='S'?[p,z1-t,q,z1]:edge==='W'?[x0,p,x0+t,q]:[x1-t,p,x1,q]);};
+    for(const [p,q] of cuts){piece(at,p);at=Math.max(at,q);}
+    piece(at,b);
+  }
+  return out;
+}
+// The nearest plot edge of a box in plan, and its span along that edge.
+export function gateOnPlot(plot,box){
+  const [x0,z0,x1,z1]=plot,cx=(box[0]+box[2])/2,cz=(box[1]+box[3])/2;
+  const edges=[['N',Math.abs(cz-z0)],['S',Math.abs(cz-z1)],['W',Math.abs(cx-x0)],['E',Math.abs(cx-x1)]].sort((a,b)=>a[1]-b[1]);
+  const edge=edges[0][0];
+  return edge==='N'||edge==='S'?{edge,from:box[0],to:box[2]}:{edge,from:box[1],to:box[3]};
+}
+
+// Low-poly plant shapes, built once (non-indexed: faceted like an architect's model).
+function palmCrownGeometry(){
+  const positions=[];
+  const frond=(angle,length,rise,droop,width)=>{
+    const S=6,dx=Math.cos(angle),dz=Math.sin(angle),px=-dz,pz=dx,rows=[];
+    for(let k=0;k<=S;k++){
+      const t=k/S,r=length*t,h=rise*t-droop*t*t,half=width*Math.sin(Math.PI*Math.min(1,t*1.12+.02))*(1-.3*t)+.015;
+      const cx=dx*r,cz=dz*r;
+      rows.push([[cx+px*half,h-half*.15,cz+pz*half],[cx,h+half*.32,cz],[cx-px*half,h-half*.15,cz-pz*half]]);
+    }
+    for(let k=0;k<S;k++){const [a0,b0,c0]=rows[k],[a1,b1,c1]=rows[k+1];positions.push(...a0,...b0,...a1,...b0,...b1,...a1,...b0,...c0,...b1,...c0,...c1,...b1);}
+  };
+  for(let i=0;i<11;i++)frond(i*2*Math.PI/11+.21*Math.sin(i*1.7),2.35+.25*Math.sin(i*2.3),.62,1.35,.42);
+  for(let i=0;i<5;i++)frond(i*2*Math.PI/5+.6,1.35,1.05,.55,.26);
+  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.computeVertexNormals();
+  return geometry;
+}
+function lumpGeometry(detail,seed,lift){
+  const geometry=new THREE.IcosahedronGeometry(1,detail),position=geometry.attributes.position,v=new THREE.Vector3();
+  for(let i=0;i<position.count;i++){
+    v.fromBufferAttribute(position,i);
+    const k=1+.24*(hashInt(Math.round(v.x*1000),Math.round(v.y*1000)*7+Math.round(v.z*1000),seed)-.5);
+    position.setXYZ(i,v.x*k,v.y*k+lift,v.z*k);
+  }
+  geometry.computeVertexNormals();return geometry;
+}
+// A soft dark disc for contact shadows (alpha only, generated: no image download).
+function contactTexture(size=64){
+  const data=new Uint8Array(size*size*4);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1),a=Math.round(255*Math.pow(Math.max(0,1-r),1.8));
+    const o=(y*size+x)*4;data[o]=data[o+1]=data[o+2]=a;data[o+3]=255;
+  }
+  const texture=new THREE.DataTexture(data,size,size);texture.magFilter=texture.minFilter=THREE.LinearFilter;texture.needsUpdate=true;return texture;
+}
+// Soft contact shadows: one instanced draw of dark discs, [x,y,z,sx,sz] each.
+export function contactShadows(spots,{opacity=.42,clippingPlanes=null}={}){
+  const texture=contactTexture(),material=new THREE.MeshBasicMaterial({color:0x000000,alphaMap:texture,transparent:true,opacity,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,toneMapped:false});
+  if(clippingPlanes)material.clippingPlanes=clippingPlanes;
+  const geometry=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),mesh=new THREE.InstancedMesh(geometry,material,Math.max(1,spots.length));
+  const m=new THREE.Matrix4(),q=new THREE.Quaternion();
+  spots.forEach(([x,y,z,sx,sz],i)=>mesh.setMatrixAt(i,m.compose(new THREE.Vector3(x,y,z),q,new THREE.Vector3(sx,1,sz))));
+  mesh.count=spots.length;mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=false;mesh.renderOrder=1;
+  mesh.castShadow=false;mesh.receiveShadow=false;mesh.userData.presentationOnly=true;mesh.userData.acsContactShadow=true;
+  mesh.userData.dispose=()=>{geometry.dispose();material.dispose();texture.dispose();};
+  return mesh;
+}
+// The planting as instanced meshes in one presentation group. look: a createLook()
+// (the plants then follow «خامات واقعية»); wall: [x0,z0,x1,z1] boxes with y0, height.
+export function createLandscape({plants,wall=[],wallBase=0,wallHeight=1.2,look=null,group='site',clippingPlanes=null}){
+  const root=new THREE.Group();root.name='acs-landscape';root.userData.presentationOnly=true;
+  const owned=[],matrix=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),color=new THREE.Color();
+  const make=(geometry,material,count,{cast=true}={})=>{
+    if(clippingPlanes){material.clippingPlanes=clippingPlanes;material.clipShadows=true;}
+    const mesh=new THREE.InstancedMesh(geometry,material,Math.max(1,count));mesh.count=count;
+    mesh.castShadow=cast;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.userData.presentationOnly=true;owned.push(geometry,material);root.add(mesh);return mesh;
+  };
+  const tinted=(mesh,i,t,a,b)=>mesh.setColorAt(i,color.setRGB(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t));
+  const palms=plants.palms||[],shrubs=plants.shrubs||[],cover=plants.cover||[];
+  const trunkGeometry=new THREE.CylinderGeometry(.13,.21,1,7,4,true).translate(0,.5,0);
+  const trunks=make(trunkGeometry,new THREE.MeshStandardMaterial({color:0x8a735a,roughness:.95,flatShading:true}),palms.length);
+  const crowns=make(palmCrownGeometry(),new THREE.MeshStandardMaterial({color:0x8fbd5a,roughness:.72,side:THREE.DoubleSide,flatShading:true}),palms.length);
+  palms.forEach((p,i)=>{
+    e.set(Math.cos(p.leanTurn)*p.lean,p.turn,Math.sin(p.leanTurn)*p.lean,'YXZ');q.setFromEuler(e);
+    trunks.setMatrixAt(i,matrix.compose(new THREE.Vector3(p.x,p.y,p.z),q,new THREE.Vector3(p.scale,p.height,p.scale)));
+    const top=new THREE.Vector3(0,p.height,0).applyQuaternion(q).add(new THREE.Vector3(p.x,p.y,p.z));
+    crowns.setMatrixAt(i,matrix.compose(top,q,new THREE.Vector3(p.scale,p.scale,p.scale)));
+    tinted(crowns,i,p.tint,[.9,.95,.82],[1.16,1.1,.9]);
+  });
+  const shrubMesh=make(lumpGeometry(1,5,.72),new THREE.MeshStandardMaterial({color:0x5f9442,roughness:.85,flatShading:true}),shrubs.length);
+  shrubs.forEach((s,i)=>{q.setFromAxisAngle(new THREE.Vector3(0,1,0),s.turn);shrubMesh.setMatrixAt(i,matrix.compose(new THREE.Vector3(s.x,s.y,s.z),q,new THREE.Vector3(s.size,s.size*s.squash,s.size)));tinted(shrubMesh,i,s.tint,[.78,.86,.74],[1.1,1.06,.82]);});
+  const coverMesh=make(lumpGeometry(0,9,.55),new THREE.MeshStandardMaterial({color:0x6f9a45,roughness:.9,flatShading:true}),cover.length,{cast:false});
+  cover.forEach((c,i)=>{q.setFromAxisAngle(new THREE.Vector3(0,1,0),c.turn);coverMesh.setMatrixAt(i,matrix.compose(new THREE.Vector3(c.x,c.y,c.z),q,new THREE.Vector3(c.size,c.size*.7,c.size)));tinted(coverMesh,i,c.tint,[.8,.9,.7],[1.12,1.08,.84]);});
+  let wallMesh=null;
+  if(wall.length){
+    wallMesh=make(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:0xe2dacb,roughness:.85}),wall.length);
+    wall.forEach(([x0,z0,x1,z1],i)=>wallMesh.setMatrixAt(i,matrix.compose(new THREE.Vector3((x0+x1)/2,wallBase+wallHeight/2,(z0+z1)/2),new THREE.Quaternion(),new THREE.Vector3(x1-x0,wallHeight,z1-z0))));
+  }
+  for(const mesh of root.children){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+  if(look){
+    look.assign(trunks,'bark',{group});look.assign(crowns,'foliage',{group,keepColor:true});
+    look.assign(shrubMesh,'foliage',{group,keepColor:true});look.assign(coverMesh,'foliage',{group,keepColor:true});
+    if(wallMesh)look.assign(wallMesh,'plaster',{group});
+  }
+  // Contact shadows under the plants (the trunk's under its crown).
+  const blobs=contactShadows([...palms.map(p=>[p.x,p.y+.006,p.z,2.6*p.scale,2.6*p.scale]),...shrubs.map(s=>[s.x,s.y+.006,s.z,s.size*2.6,s.size*2.6])],{opacity:.36,clippingPlanes});
+  if(palms.length||shrubs.length)root.add(blobs);
+  return {group:root,blobs,wall:wallMesh,counts:{palms:palms.length,shrubs:shrubs.length,cover:cover.length,wallSegments:wall.length},
+    dispose(){owned.forEach(item=>item.dispose());blobs.userData.dispose();}};
+}
+// The desert around the plot: a disc in the circle's plane (rotate it to lie flat,
+// as a CircleGeometry), finer near the middle, with soft vertex-colour variation:
+// broad paler and darker drifts and a little grain, never a pattern.
+export function sandGeometry(radius,{centre=[0,0],segments=96,rings=30,seed=17}={}){
+  const positions=[],colors=[],normals=[],uvs=[],index=[];
+  const tone=(x,z)=>{const broad=valueNoise(x/38,z/38,1e6,1e6,seed),mid=valueNoise(x/9,z/9,1e6,1e6,seed+1),fine=valueNoise(x/2.2,z/2.2,1e6,1e6,seed+2);
+    return 1+(broad-.5)*.16+(mid-.5)*.07+(fine-.5)*.03;};
+  const push=(x,y)=>{const wx=centre[0]+x,wz=centre[1]-y,k=tone(wx,wz);positions.push(x,y,0);normals.push(0,0,1);uvs.push(x/radius*.5+.5,y/radius*.5+.5);colors.push(k,k*.995,k*.985);};
+  push(0,0);
+  for(let r=1;r<=rings;r++){const rr=radius*Math.pow(r/rings,2.2);for(let s=0;s<segments;s++){const a=s/segments*Math.PI*2;push(Math.cos(a)*rr,Math.sin(a)*rr);}}
+  for(let s=0;s<segments;s++)index.push(0,1+s,1+(s+1)%segments);
+  for(let r=1;r<rings;r++)for(let s=0;s<segments;s++){
+    const a=1+(r-1)*segments+s,b=1+(r-1)*segments+(s+1)%segments,c=1+r*segments+s,d=1+r*segments+(s+1)%segments;
+    index.push(a,c,b,b,c,d);
+  }
+  const geometry=new THREE.BufferGeometry();geometry.setIndex(index);
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  return geometry;
 }
 
 // --------------------------------------------------------------- AO pass ----
@@ -605,11 +813,13 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
     begin({sunMap=null,skyMap=1024,hide=[]}={}){
       if(saved)return;
       const cam=sun.shadow.camera;
-      saved={sunPosition:sun.position.clone(),sunTarget:sun.target.position.clone(),sunMap:sun.shadow.mapSize.x,
+      // setViewOffset sets the camera's aspect to the image's: it is put back too.
+      saved={aspect:camera.aspect,sunPosition:sun.position.clone(),sunTarget:sun.target.position.clone(),sunMap:sun.shadow.mapSize.x,
         shadowCamera:{left:cam.left,right:cam.right,top:cam.top,bottom:cam.bottom,near:cam.near,far:cam.far},bias:sun.shadow.bias,normalBias:sun.shadow.normalBias,
         autoUpdate:renderer.shadowMap.autoUpdate,lights:lights.map(light=>[light,light.intensity]),env:new Map(),hidden:hide.filter(object=>object?.visible)};
       scene.traverse(object=>{for(const material of object.material?(Array.isArray(object.material)?object.material:[object.material]):[])if(material.envMapIntensity!==undefined&&!saved.env.has(material))saved.env.set(material,material.envMapIntensity);});
-      for(const [material,value] of saved.env)material.envMapIntensity=value*SKY_KEEP;
+      // Leaves pass light on (they are lit through): they keep more of the open sky's light.
+      for(const [material,value] of saved.env)material.envMapIntensity=value*(material.userData.acsSkyKeep??SKY_KEEP);
       for(const light of lights)light.intensity*=SKY_KEEP;
       for(const object of saved.hidden)object.visible=false;
       if(sunMap&&sunMap!==sun.shadow.mapSize.x){sun.shadow.mapSize.set(sunMap,sunMap);sun.shadow.map?.dispose();sun.shadow.map=null;}
@@ -648,7 +858,7 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
     },
     end(){
       if(!saved)return;const s=saved;saved=null;
-      camera.clearViewOffset();
+      camera.aspect=s.aspect;camera.clearViewOffset();
       sun.position.copy(s.sunPosition);sun.target.position.copy(s.sunTarget);sun.target.updateMatrixWorld();sun.updateMatrixWorld();
       if(s.sunMap!==sun.shadow.mapSize.x){sun.shadow.mapSize.set(s.sunMap,s.sunMap);sun.shadow.map?.dispose();sun.shadow.map=null;}
       Object.assign(sun.shadow.camera,s.shadowCamera);sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=s.bias;sun.shadow.normalBias=s.normalBias;
@@ -673,6 +883,7 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
 // converged nothing more is drawn until the next change: no idle render loop.
 // tier: the current realism tier (or a function returning it); its refine budget
 // is null on the economy tier, which then stays exactly as drawn.
+// A budget may carry its own delay (a viewer's options.refine, as for tests).
 export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,canRun=()=>true,base=null,hide=()=>[],delay=300,onChange=null}){
   const acc=createAccumulator({renderer,scene,camera,sun,bounds,lights});
   let state='idle',timer=0,frame=0,frames=0,elapsed=0,started=0,last=0,perFrame=1,baseTarget=null,baseTexture=null,baseLinear=true,disposed=false,warmed=false,runs=0;
@@ -695,7 +906,7 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,c
     schedule(){
       clearTimeout(timer);timer=0;
       if(disposed||!budget()||state==='converged'||state==='refining')return;
-      warm();timer=setTimeout(begin,delay);set('waiting');
+      warm();timer=setTimeout(begin,budget().delay??delay);set('waiting');
     },
     dispose(){disposed=true;halt();acc.dispose();baseTarget?.dispose();baseTarget=null;baseTexture=null;},
   };

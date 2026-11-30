@@ -1,0 +1,204 @@
+// Moving around the 3D like the AI photo, in Node (owner 2026-11-30: «يخليها صوره
+// بس ما اقدر أتنقل»). The idle refinement's budgets and its life cycle (it waits,
+// refines, converges and then draws nothing; input pauses it at once and the scene
+// comes back exactly; a new view starts it over; the economy tier has none), the
+// planting (deterministic per garden, density by area, clear of paths, pools, the
+// building and the wall, within its limits), the plot wall (only with stated gates,
+// open at each), the sand, a designer's trees and lawns, the light roof, Fresnel
+// glass, and the walker's steps against walls and water.
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import * as R from '../../public/app/render/realism.mjs';
+import {walkStep,groundUnder,designerGardens,WALK_EYE} from '../../public/app/ui/approved-viewer.mjs';
+
+let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
+
+// 1. Refinement budgets by tier: a desktop more than a phone, the economy tier none.
+{
+  const high=R.realismTier({override:'high'}).refine,medium=R.realismTier({override:'medium'}).refine;
+  ok(high&&medium&&R.realismTier({override:'low'}).refine===null,'refinement on high and medium, off on the economy tier');
+  ok(high.samples>medium.samples&&high.perFrame>medium.perFrame&&high.skyMap>medium.skyMap,'a phone gets the lighter budget');
+  ok(medium.samples>=16&&medium.seconds<=8&&high.seconds<=10,'bounded in samples and time');
+  ok(R.realismTier({software:true}).refine===null,'a software renderer is the economy tier: no refinement');
+  const a=R.realismTier({override:'medium'});a.refine.samples=1;ok(R.realismTier({override:'medium'}).refine.samples===medium.samples,'a tier is a copy');
+}
+
+// 2. The refiner's life cycle, with a recording renderer (no GPU) and manual frames.
+{
+  const frames=[];let now=0;
+  globalThis.requestAnimationFrame=fn=>{frames.push(fn);return frames.length;};
+  globalThis.cancelAnimationFrame=id=>{if(frames[id-1])frames[id-1]=null;};
+  const flush=(max=200)=>{let n=0;while(n<max){const i=frames.findIndex(Boolean);if(i<0)break;const fn=frames[i];frames[i]=null;now+=16;fn(now);n++;}return n;};
+  const pending=()=>frames.some(Boolean);
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(45,1.33,.1,500);camera.position.set(30,20,30);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+  const box=new THREE.Mesh(new THREE.BoxGeometry(10,4,10),new THREE.MeshStandardMaterial({envMapIntensity:.75}));scene.add(box);
+  const glass=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({envMapIntensity:1.3}));scene.add(glass);
+  const sun=new THREE.DirectionalLight(0xffffff,3);sun.castShadow=true;scene.add(sun,sun.target);
+  const bounds=new THREE.Box3().setFromObject(box),direction=R.sunDirection(R.solarPosition());R.fitShadow(sun,bounds,direction,2048);
+  const hemisphere=new THREE.HemisphereLight(0xffffff,0x888888,.3);scene.add(hemisphere);
+  const blob=new THREE.Object3D();scene.add(blob);
+  const renders=[];
+  const renderer={extensions:{has:()=>true},capabilities:{maxTextureSize:4096,maxSamples:4},toneMappingExposure:.85,shadowMap:{autoUpdate:false,needsUpdate:false},
+    getDrawingBufferSize:v=>v.set(64,48),setRenderTarget(){},render(target){renders.push(target===scene?'scene':'quad');}};
+  const snapshot=()=>JSON.stringify({sun:sun.position.toArray(),target:sun.target.position.toArray(),cam:[sun.shadow.camera.left,sun.shadow.camera.right,sun.shadow.camera.top,sun.shadow.camera.bottom,sun.shadow.camera.near,sun.shadow.camera.far],
+    bias:[sun.shadow.bias,sun.shadow.normalBias],map:sun.shadow.mapSize.x,env:[box.material.envMapIntensity,glass.material.envMapIntensity],hemi:hemisphere.intensity,children:scene.children.length,blob:blob.visible,auto:renderer.shadowMap.autoUpdate,
+    view:camera.view?.enabled||false,projection:camera.projectionMatrix.elements.map(v=>+v.toFixed(9))});
+  const before=snapshot();
+  let tier=R.realismTier({override:'medium'});tier.refine={...tier.refine,samples:6,perFrame:1,seconds:60,delay:0};
+  let runnable=true;const states=[];
+  const refiner=R.createRefiner({renderer,scene,camera,sun,bounds,lights:[hemisphere],tier:()=>tier,canRun:()=>runnable,hide:()=>[blob],onChange:state=>states.push(state)});
+  assert.equal(refiner.state,'idle');checks++;
+  refiner.schedule();assert.equal(refiner.state,'waiting');checks++;
+  await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(refiner.state,'refining','it begins once the delay has passed');checks++;
+  ok(scene.children.length===before.length||scene.children.some(child=>child.isDirectionalLight&&child!==sun),'the sampled form adds the shadowed sky light');
+  ok(!blob.visible,'realtime helpers (contact shadows) are hidden while sampling');
+  flush(2);const mid=refiner.inspect();ok(mid.samples===2&&mid.frames===2,'one sample per frame on a phone budget: '+JSON.stringify(mid));
+  // Input: pause at once, the scene back exactly, the samples kept.
+  refiner.pause();assert.equal(refiner.state,'paused');assert.equal(snapshot(),before,'a pause restores the sun, its shadow camera, the light and reflection strengths, the helpers and the camera');checks+=2;
+  ok(!pending(),'nothing is left running after a pause');
+  refiner.schedule();await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(refiner.state,'refining');checks++;
+  const scenes=renders.filter(r=>r==='scene').length;flush(1);
+  ok(refiner.inspect().samples===3&&renders.filter(r=>r==='scene').length===scenes+1,'a resume continues where it stopped (no new base frame)');
+  flush(50);
+  assert.equal(refiner.state,'converged');assert.equal(refiner.inspect().samples,6);checks+=2;
+  assert.equal(snapshot(),before,'converged: the scene is exactly as it was');checks++;
+  ok(!pending(),'converged: no frame is requested any more (no idle render loop)');
+  const quiet=renders.length;await new Promise(resolve=>setTimeout(resolve,20));flush();ok(renders.length===quiet,'nothing is drawn while idle');
+  refiner.schedule();ok(refiner.state==='converged'&&!pending(),'a converged view is not refined again');
+  refiner.pause();ok(refiner.state==='converged','input over a converged view keeps it');
+  // A new live frame: start over.
+  refiner.invalidate();ok(refiner.state==='idle'&&refiner.inspect().samples===0,'a new view discards the samples');
+  // Not runnable (a still, a hidden page, a walker moving): it does not start.
+  runnable=false;refiner.schedule();await new Promise(resolve=>setTimeout(resolve,5));ok(refiner.state==='idle'&&!pending(),'it does not start while the viewer cannot draw');
+  runnable=true;
+  // The economy tier: off, and schedule does nothing.
+  tier=R.realismTier({override:'low'});refiner.invalidate();refiner.schedule();
+  ok(refiner.state==='off'&&refiner.inspect().target===0,'off on the economy tier');await new Promise(resolve=>setTimeout(resolve,5));ok(!pending()&&snapshot()===before,'and nothing happens');
+  refiner.dispose();ok(states.includes('waiting')&&states.includes('refining')&&states.includes('converged'),'states reported: '+states.join(','));
+  delete globalThis.requestAnimationFrame;delete globalThis.cancelAnimationFrame;
+}
+
+// 3. Planting: deterministic, by area, clear of what is kept clear, within limits.
+{
+  const garden={id:'front_garden|SITE|green|front_garden|0',rect:[.5,.5,9.5,5.5],y:-.06};
+  const one=R.plantGarden(garden),two=R.plantGarden({...garden});
+  assert.deepEqual(one,two,'the same garden is planted the same way every load');checks++;
+  ok(JSON.stringify(R.plantGarden({...garden,id:'other'}))!==JSON.stringify(one),'another garden, another planting');
+  ok(one.palms.length>=1&&one.shrubs.length>=6&&one.cover.length>=40,'a 45 m² garden: palms, shrubs and ground cover: '+[one.palms.length,one.shrubs.length,one.cover.length]);
+  const inRect=(p,[x0,z0,x1,z1])=>p.x>=x0&&p.x<=x1&&p.z>=z0&&p.z<=z1;
+  ok([...one.palms,...one.shrubs,...one.cover].every(p=>inRect(p,garden.rect)&&p.y===garden.y),'every plant stands on its garden');
+  const big=R.plantGarden({id:'big',rect:[0,0,20,20],y:0}),small=R.plantGarden({id:'small',rect:[0,0,6,5],y:0});
+  ok(big.cover.length>small.cover.length*6&&big.shrubs.length>small.shrubs.length*3,'density follows the area');
+  const bed=R.plantGarden({id:'bed',rect:[9,20.6,11.2,22.4],y:.03});ok(bed.palms.length===0&&bed.shrubs.length>0,'a small courtyard bed gets shrubs, no palm');
+  ok(R.plantGarden({id:'strip',rect:[0,0,24,1],y:0}).palms.length===0,'no palm in a strip narrower than 1.6 m');
+  // Kept clear: a path across the garden and the building beside it.
+  const path=[3,0,4.5,6],house=[9,0,20,6],clear=[path,house];
+  const free=(x,z,m)=>clear.every(([a,b,c,d])=>x<a-m||x>c+m||z<b-m||z>d+m);
+  const kept=R.plantGarden({id:'kept',rect:[0,0,10,6],y:0},free);
+  ok(kept.palms.every(p=>free(p.x,p.z,1.1))&&kept.shrubs.every(s=>free(s.x,s.z,s.size*.75+.1))&&kept.cover.every(c=>free(c.x,c.z,.08)),'nothing on the path or against the building');
+  ok(kept.cover.length>0,'the rest of the garden is planted');
+  // An irregular lawn: only its own area.
+  const L={id:'L',rect:[0,0,10,10],y:0,inside:(x,z)=>x<=4||z<=4};
+  ok(Object.values(R.plantGarden(L)).flat().every(p=>p.x<=4||p.z<=4),'an L-shaped lawn is planted inside the L only');
+  // Limits across a site, and a very large lawn stays bounded.
+  const site=R.plantSite([{id:'a',rect:[0,0,80,80],y:0},{id:'b',rect:[100,0,180,80],y:0}],()=>true,{palms:10,shrubs:50,cover:200});
+  ok(site.palms.length===10&&site.shrubs.length===50&&site.cover.length===200,'plantSite keeps the limits');
+  const field=R.plantGarden({id:'field',rect:[0,0,300,300],y:0});ok(field.cover.length<12000&&field.cover.length>1000,'a 9 ha lawn is planted on a coarser grid: '+field.cover.length);
+  ok(JSON.stringify(R.plantSite([{id:'b',rect:[0,0,5,5],y:0},{id:'a',rect:[10,0,15,5],y:0}]))===JSON.stringify(R.plantSite([{id:'a',rect:[10,0,15,5],y:0},{id:'b',rect:[0,0,5,5],y:0}])),'the order of the gardens does not change the planting');
+}
+
+// 4. The plot wall: only with stated gates, open at each, inside the plot.
+{
+  const plot=[0,0,25,36];
+  assert.deepEqual(R.boundaryWall(plot,[]),[],'no stated gate: no wall (a closed wall would mislead)');checks++;
+  const gate=R.gateOnPlot(plot,[16.25,0,20.75,.2]);assert.deepEqual(gate,{edge:'N',from:16.25,to:20.75});checks++;
+  assert.deepEqual(R.gateOnPlot(plot,[24.8,10,25,12]),{edge:'E',from:10,to:12});checks++;
+  const wall=R.boundaryWall(plot,[gate]);
+  ok(wall.every(([x0,z0,x1,z1])=>x0>=0&&z0>=0&&x1<=25&&z1<=36&&x1>x0&&z1>z0),'every piece inside the plot');
+  ok(!wall.some(([x0,z0,x1,z1])=>z0<.2&&x1>16.25+1e-9&&x0<20.75-1e-9),'the gate is open');
+  const length=wall.reduce((n,[x0,z0,x1,z1])=>n+Math.max(x1-x0,z1-z0),0);
+  ok(Math.abs(length-(2*25+2*(36-.4)-4.5))<1e-6,'the rest of the plot line is walled: '+length);
+  const two=R.boundaryWall(plot,[gate,{edge:'W',from:30,to:34}]);ok(two.length===wall.length+1,'a second gate opens its own edge');
+}
+
+// 5. The planting as instanced, presentation-only meshes; a look gives them foliage and bark.
+{
+  const plants=R.plantGarden({id:'g',rect:[0,0,10,6],y:0}),look=R.createLook({tier:R.realismTier({override:'medium'})});
+  const land=R.createLandscape({plants,wall:R.boundaryWall([0,0,25,36],[{edge:'N',from:16,to:20}]),wallBase:-.1,look});
+  ok(land.group.userData.presentationOnly&&land.group.children.every(child=>child.userData.presentationOnly&&child.isInstancedMesh),'all presentation, all instanced');
+  ok(land.group.children.length<=7,'a handful of draws: '+land.group.children.length);
+  assert.deepEqual(land.counts,{palms:plants.palms.length,shrubs:plants.shrubs.length,cover:plants.cover.length,wallSegments:5});checks++;
+  ok(look.kinds.foliage===3&&look.kinds.bark===1&&look.kinds.plaster===1,'crowns, shrubs and cover are foliage, trunks bark, the wall plaster: '+JSON.stringify(look.kinds));
+  ok(land.blobs.userData.acsContactShadow&&land.blobs.count===plants.palms.length+plants.shrubs.length&&!land.blobs.castShadow,'a soft contact shadow under each palm and shrub');
+  const matrix=new THREE.Matrix4(),p=new THREE.Vector3();land.group.children[0].getMatrixAt(0,matrix);p.setFromMatrixPosition(matrix);
+  ok(p.distanceTo(new THREE.Vector3(plants.palms[0].x,plants.palms[0].y,plants.palms[0].z))<1e-6,'the first trunk stands where it was planted');
+  land.dispose();look.dispose();
+  const empty=R.createLandscape({plants:{palms:[],shrubs:[],cover:[]}});ok(empty.counts.palms===0&&!empty.group.children.includes(empty.blobs),'nothing planted, nothing drawn');empty.dispose();
+}
+
+// 6. The sand: soft variation, the same every load.
+{
+  const a=R.sandGeometry(500,{centre:[12,18]}),b=R.sandGeometry(500,{centre:[12,18]}),colors=a.attributes.color.array;
+  ok(Buffer.from(colors.buffer).equals(Buffer.from(b.attributes.color.array.buffer)),'deterministic');
+  let min=Infinity,max=-Infinity;for(let i=0;i<colors.length;i+=3){min=Math.min(min,colors[i]);max=Math.max(max,colors[i]);}
+  ok(min>.85&&max<1.15&&max-min>.05,'subtle variation, never a pattern: '+[min.toFixed(3),max.toFixed(3)]);
+  a.computeBoundingSphere();ok(Math.abs(a.boundingSphere.radius-500)<1,'it reaches the horizon radius');
+}
+
+// 7. A designer's trees and lawns; the flat roof; the compiler's leaves.
+{
+  const kind=(names,color)=>R.classifyDesignerPart(names,{color:color?new THREE.Color(color):null}).kind;
+  for(const [names,expected] of [[['SITE_trees','SITE'],'foliage'],[['palm_tree'],'foliage'],[['tree_trunk'],'bark'],[['أشجار'],'foliage'],[['نخيل'],'foliage'],
+    [['L0_TreeCanopy'],'foliage'],[['street'],'asphalt'],[['planter'],'grass'],[['garden'],'grass'],[['plant_room'],null],[['SITE_ground','SITE'],'sand']])assert.equal(kind(names),expected,names.join('/'));
+  checks+=11;
+  ok(R.classifyDesignerPart(['SITE_trees'],{color:new THREE.Color('#3f7a2c')}).keepColor,'a green tree keeps the designer\'s green');
+  ok(!R.classifyDesignerPart(['SITE_trees'],{color:new THREE.Color('#cdbb98')}).keepColor,'a beige tree becomes foliage green');
+  ok(R.classifyDesignerPart(['tree_trunk'],{color:new THREE.Color('#6b4a2a')}).keepColor,'a brown trunk keeps its brown');
+  assert.equal(R.classifyDesignerPart(['roof','ROOF_roof']).kind,'roof_tiles');assert.equal(R.classifyDesignerPart(['roof'],{industrial:true}).kind,'metal_cladding');
+  assert.deepEqual(R.classifyApprovedPart({kind:'FURN',material:'leaf'}),{kind:'foliage',keepColor:true,group:'other'});
+  assert.equal(R.classifyApprovedPart({kind:'FLOOR',material:'floor',roofLevel:true}).kind,'roof_tiles');checks+=4;
+  const tiles=R.PBR_PRESETS.roof_tiles,{l}=R.hsl(tiles.color);ok(l>.75&&tiles.under,'the roof is light, with a plastered edge');
+}
+
+// 8. Glass reflects more along a facade than head-on (Fresnel), on its own program.
+{
+  const look=R.createLook({tier:R.realismTier({override:'medium'})}),mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial());look.assign(mesh,'glass_tinted');
+  const lib=THREE.ShaderLib.physical,shader={uniforms:THREE.UniformsUtils.clone(lib.uniforms),vertexShader:lib.vertexShader,fragmentShader:lib.fragmentShader};
+  mesh.material.onBeforeCompile(shader);
+  ok(shader.fragmentShader.includes('float acsF=pow(1.0-saturate(abs(dot(normalize(normal),normalize(vViewPosition)))),5.0);')&&shader.fragmentShader.indexOf('acsF')>shader.fragmentShader.indexOf('gl_FragColor = vec4( outgoingLight, diffuseColor.a );'),'the Fresnel term follows three\'s opaque_fragment');
+  assert.equal(mesh.material.customProgramCacheKey(),'acs-glass-1');checks++;
+  look.dispose();
+}
+
+// 9. Walking: a wall stops the step across it and the walker slides along it; water is not walked on.
+{
+  const wall=new THREE.Box3(new THREE.Vector3(10.375,0,6),new THREE.Vector3(10.625,3.6,14));
+  let step=walkStep({x:11,z:8},{x:10.6,z:8.4},[wall]);ok(step.blocked&&step.x===11&&Math.abs(step.z-8.4)<1e-9,'blocked across, sliding along: '+JSON.stringify(step));
+  step=walkStep({x:11,z:8},{x:11.2,z:8.2},[wall]);ok(!step.blocked&&step.x===11.2,'free away from it');
+  step=walkStep({x:10.5,z:8},{x:10.7,z:8},[wall]);ok(!step.blocked,'a start inside a wall does not hold the walker');
+  step=walkStep({x:5,z:5},{x:5.3,z:5},[],.28,(x,z)=>x>5.2);ok(step.blocked&&step.x===5,'water (or any no-go) stops a step');
+  // The plot's ground is open over the pool (as the compiler builds it); the floor covers the north wing.
+  const plane=(x0,z0,x1,z1)=>({box:new THREE.Box3(new THREE.Vector3(x0,-.15,z0),new THREE.Vector3(x1,-.1,z1))});
+  const surfaces=[plane(0,0,25,16),plane(0,20,25,36),plane(0,16,9.5,20),plane(15.5,16,25,20),{box:new THREE.Box3(new THREE.Vector3(3.5,-.3,6),new THREE.Vector3(21.5,0,14))},
+    {box:new THREE.Box3(new THREE.Vector3(9.7,-1.7,16.2),new THREE.Vector3(15.3,-.15,19.8)),water:true},{box:new THREE.Box3(new THREE.Vector3(3,3.5,6),new THREE.Vector3(22,3.8,30))}];
+  assert.deepEqual(groundUnder(1,1,-.1,surfaces,-.135),{y:-.1,water:false});assert.deepEqual(groundUnder(10,10,-.1,surfaces,-.135),{y:0,water:false},'a 10 cm step up onto the floor');
+  assert.equal(groundUnder(12,18,-.1,surfaces,-.135).water,true,'the pool is water');assert.deepEqual(groundUnder(-5,-5,-.1,surfaces,-.135),{y:-.135,water:false},'beyond the plot: the ground');
+  assert.equal(groundUnder(10,10,0,surfaces,-.135).y,0,'the roof slab above is not a floor');checks+=5;
+  ok(WALK_EYE===1.6,'eye level 1.6 m');
+}
+
+// 10. A designer's lawn mesh: its upward faces, by height, each a garden.
+{
+  const lawn=(x0,y0,z0,x1,y1,z1)=>new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0).toNonIndexed().translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
+  const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
+  const mesh=new THREE.Mesh(mergeGeometries([lawn(0,0,0,4,.05,10),lawn(8,0,0,12,.05,3),lawn(20,.28,20,22,.33,21.4)]));mesh.name='SITE_garden';mesh.updateMatrixWorld();
+  const gardens=designerGardens([mesh]);
+  ok(gardens.length===2,'two heights, two gardens: '+gardens.map(g=>g.id));
+  const low=gardens.find(g=>Math.abs(g.y-.05)<1e-6),high=gardens.find(g=>Math.abs(g.y-.33)<1e-6);
+  ok(low&&high&&low.inside(2,5)&&low.inside(10,1)&&!low.inside(6,1)&&!low.inside(10,5),'the planted area is the lawn itself, not its bounding box');
+  ok(high.inside(21,20.7)&&!high.inside(19,20.7),'the raised bed');
+}
+
+console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking.');
