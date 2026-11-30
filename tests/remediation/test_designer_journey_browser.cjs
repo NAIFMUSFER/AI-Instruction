@@ -117,7 +117,20 @@ async function examples(page,width){
  assert.equal(await more.getAttribute('aria-expanded'),'false');
  const folded=await layout();
  assert.deepEqual([folded.page,folded.inside,folded.tappable],[true,true,true],'the examples fit '+width+' px with 44 px targets: '+JSON.stringify(folded));
- if(width===393)assert.ok(folded.rows<=5,'six examples, «المزيد» and «اكتب وصفك بنفسك» in five rows at most: '+JSON.stringify(folded));
+ if(width===393){
+  assert.equal(folded.rows,4,'six examples, «المزيد» and «اكتب وصفك بنفسك» in four rows: '+JSON.stringify(folded));
+  assert.ok(folded.height<=300,'and a bounded height: '+JSON.stringify(folded));
+  // CI's fonts are wider than this machine's (live CI 2026-11-30: seven rows). With a
+  // much wider face forced on the chips, still four rows, inside the screen, bounded.
+  const face=on=>page.evaluate(on=>{for(const b of document.querySelectorAll('#cwBriefStarters .cw-starter-buttons button'))
+   for(const [k,v] of [['font-family','"DejaVu Sans Mono","Courier New",monospace'],['letter-spacing','0.12em'],['font-size','16px']])on?b.style.setProperty(k,v,'important'):b.style.removeProperty(k);},on);
+  await face(true);
+  const wide=await layout();
+  if(SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393-wide-font.png')});}
+  await face(false);
+  assert.deepEqual([wide.page,wide.inside,wide.tappable,wide.rows],[true,true,true,4],'a wider font keeps four rows: '+JSON.stringify(wide));
+  assert.ok(wide.height>folded.height&&wide.height<=360,'its height grows within a bound: '+JSON.stringify({folded,wide}));
+ }
  if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393.png')});}
  await more.click();
  assert.equal(await more.getAttribute('aria-expanded'),'true');assert.equal(await more.textContent(),'أمثلة أقل');
