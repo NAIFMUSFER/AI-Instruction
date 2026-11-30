@@ -16,8 +16,12 @@ services:
       # /admin/designer routes answer 404. Never sent to a browser.
       - key: ACS_DESIGNER_ADMIN_TOKEN
         sync: false
-      # ACS Designer in the workspace (beta): comma-separated account ids that may
-      # start a full design; empty = nobody. Not secret, but set per deployment.
+      # ACS Designer in the workspace (beta), acs_designer_workspace.enabled/unlimited:
+      # comma-separated entries. «*» opens the full design to every signed-in account,
+      # each held to the per-account daily designs and the shared daily cost cap; an
+      # account id named here may start designs too and is exempt from both limits
+      # (its designs are not counted in the shared cap). Empty = nobody. Not secret,
+      # but set per deployment.
       - key: ACS_DESIGNER_USER_IDS
         sync: false
       # AI photoreal stills of the 3D view (acs_photoreal, fal.ai queue): the fal

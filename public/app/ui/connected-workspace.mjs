@@ -232,7 +232,7 @@ function progressTick(){
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
-  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
+  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
   const text=labels[phase]||labels.CHECKING;
   if($('cwJobPhase').textContent!==text)$('cwJobPhase').textContent=text;
   $('cwJobProgress').dataset.phase=phase;
@@ -757,6 +757,10 @@ const DESIGN_NOTE=/^تصميم ACS Designer · task:([0-9a-f-]{36})$/;
 // acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».
 const PLAN_BRIEF='صمّم المبنى كما في مخططي المرفوع.';
 const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoCAD ‏DXF','model.glb':'المجسم GLB','report.md':'تقرير التصميم','program.json':'برنامج المشروع JSON','building.json':'نموذج المبنى JSON'};
+// What leaves for the provider when the design starts from the owner's drawing (review
+// 2026-11-30, #3): acs_designer_workspace.read_plan cuts a PDF to the chosen page, and
+// purge_now deletes the files when the run ends; public/privacy.html says the same.
+export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل دور إلى Anthropic (مزوّد الذكاء الاصطناعي) للتصميم: من ملف PDF الصفحة المختارة وحدها لا الملف كله، والصورة كما هي، وملف DXF كاملًا مع صورة الجزء المختار؛ وتُحذف من Anthropic بعد انتهاء التصميم.';
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
 async function designFull(){
@@ -771,7 +775,7 @@ async function designFull(){
   const shown=!root.classList.contains('cw-designer-first')||root.classList.contains('cw-quick-open');
   const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown),held=statedText(stated.requirements);
   const holds=held?' سنراجع التصميم على ما ذكرته: '+held+'؛ وإن خالفه فلن يُعتمد حتى يُصحَّح أو تغيّر طلبك.':'';
-  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.'+holds,'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟')){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
+  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.'+holds,'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟')){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
   if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.'+holds,'ابدأ التصميم الكامل','بدء التصميم الكامل؟')){status('لم يبدأ التصميم، ووصفك محفوظ كما هو.');return;}
   const body={action:'design',job_id:crypto.randomUUID(),brief:stated.requirements.length?stated.brief:brief,expected_head:state?.head||null,confirmed:true,...source,
     ...(stated.requirements.length?{requirements:stated.requirements}:{})};

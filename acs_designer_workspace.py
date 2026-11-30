@@ -76,6 +76,10 @@ _ERRORS = {
     "DESIGNER_PROVIDER_LIMIT": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
     "DESIGNER_PROVIDER_BUSY": "خدمة الذكاء الاصطناعي مزدحمة الآن. حاول بعد دقائق.",
     "DESIGNER_START_FAILED": "تعذّر بدء التصميم الآن من جهتنا. حاول بعد دقائق.",
+    # Review 2026-11-30 (#5): the provider may have opened the session though its
+    # answer was lost. Searched for by its job, not found: never «nothing ran».
+    "DESIGNER_START_UNCONFIRMED": "انقطع الرد بعد طلب بدء التصميم، ولم نجد جلسة لهذا التصميم لدى مزوّد الذكاء "
+                                  "الاصطناعي بعد البحث عنها، فلم تُحفظ نسخة. يمكنك المحاولة من جديد؛ وصفك محفوظ.",
     "DESIGNER_PLAN_INVALID": "تعذّر إرسال مخططك المرفوع إلى المصمم، فلم يبدأ التصميم. أعد اختيار المخطط المحفوظ ثم حاول.",
 }
 
@@ -248,17 +252,22 @@ def plan_options(command):
 
 
 def read_plan(store, project_id, options):
-    """The saved drawings (the originals, not the previews) for start(). A DXF
-    also brings the PNG ACS drew of the chosen part, and that part's rectangle
-    and units: the designer reads the DXF itself for every dimension."""
+    """The saved drawings for start(): an image or a DXF as saved (a DXF also
+    brings the PNG ACS drew of the chosen part, and that part's rectangle and
+    units: the designer reads the DXF itself for every dimension), and a PDF as
+    the chosen page alone, cut out here (review 2026-11-30, #3: the whole file
+    went to the provider for one page). The provider holds each file only for
+    the run (purge_plan_files)."""
     import acs_plan_sources as PS
     floors, rows = [], []
     for floor in options["floors"]:
         row, raw = PS.read_source(store, project_id, floor["source_id"], "original")
         rows.append(row)
         media = row.get("media_type")
-        item = {"level": floor["level"], "media_type": media, "data": raw,
-                "page": row.get("page") if media in ("application/pdf", D.DXF_MEDIA) else None}
+        page = row.get("page") if media in ("application/pdf", D.DXF_MEDIA) else None
+        if media == "application/pdf":
+            raw, page = PS.page_pdf(raw, page), 1
+        item = {"level": floor["level"], "media_type": media, "data": raw, "page": page}
         if media == D.DXF_MEDIA:
             item["render"] = PS.read_source(store, project_id, floor["source_id"], "preview")[1]
             item["cad"] = row.get("cad_view")
@@ -293,7 +302,13 @@ def sessions_today(client, actor_id, since):
     session the provider stopped on its side (its own error events say so) is
     not counted: the owner did not use a design (live 2026-11-30)."""
     count = 0
-    for s in D.pilot_sessions(client, D.PRODUCT_TAG, since):
+    try:
+        sessions = D.pilot_sessions(client, D.PRODUCT_TAG, since)
+    except D.DesignerError as exc:
+        if exc.code != "DESIGNER_LIST_INCOMPLETE":
+            raise
+        raise _refuse("DESIGNER_DAILY_CAP_REACHED") from None   # the day's count is unknown: closed (#20)
+    for s in sessions:
         if (s.get("metadata") or {}).get("actor") != actor_id:
             continue
         if _ended_unconfirmed(s) and isinstance(s.get("id"), str) and D.SESSION_ID.match(s["id"]) and \
@@ -310,7 +325,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
     start lock, against the provider's own sessions: the pre-check reads the
     jobs table, which two parallel starts both pass and which a user's own role
     can write (audit 2026-11-29, BR-02)."""
-    since = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")
+    began = datetime.now(timezone.utc)
+    since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")
     try:
         with _START:
             client = client or D.Client()
@@ -325,6 +341,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
                           capped=not unlimited(actor_id), exclude_actors=listed, plan=plan)
+    except D.StartUnconfirmed as exc:
+        return _unconfirmed_start(job_id, client, began, exc)
     except D.DesignerError as exc:
         # Nothing ran: «لم يكتمل التصميم» would say a design started and stopped.
         raise _refuse(exc.code if exc.code in _ERRORS else "DESIGNER_START_FAILED") from None
@@ -337,7 +355,49 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
         except Exception:
             pass
         raise _refuse("DESIGNER_START_FAILED") from None
-    return {"kind": KIND, "session_id": out["session_id"]}
+    checkpoint = {"kind": KIND, "session_id": out["session_id"]}
+    if out.get("plan_files"):
+        checkpoint["plan_files"] = list(out["plan_files"])
+    return checkpoint
+
+
+# ── a start whose answer was lost (review 2026-11-30, #5) ───────────────────
+# POST /v1/sessions went out and no answer came back (a read timeout, a dropped
+# connection, a gateway error). The provider may have opened the session, which
+# runs and spends: the job is FAILED with no session nowhere, the owner is not
+# told that nothing started, and a retry never opens a second session. The job
+# stays RUNNING as «بدء غير مؤكد» (phase START_UNCONFIRMED) while it is looked
+# for by its job id; reconcile() attaches it when found, and closes the job
+# with DESIGNER_START_UNCONFIRMED once it has stayed unfound for STALE_START_S.
+UNCONFIRMED_START = "unconfirmed"
+FIND_MARGIN = timedelta(minutes=10)     # a session is created after its job row
+
+
+def _unconfirmed_start(job_id, client, began, exc):
+    since = (began - FIND_MARGIN).strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        found = find_session(job_id, client, since)
+    except D.DesignerError:
+        found = None
+    if found:
+        checkpoint = {"kind": KIND, "session_id": found}
+        if exc.plan_files:
+            checkpoint["plan_files"] = list(exc.plan_files)
+        _warn("designer_start_answer_lost", request_id=job_id, found=True)
+        return checkpoint
+    if exc.answered:
+        # A reply that is not a session, and no session holds the job: as before.
+        D.discard_files(exc.plan_files, client)
+        _log("designer_start_failed", request_id=job_id, error_code=exc.code)
+        raise _refuse("DESIGNER_START_FAILED")
+    _warn("designer_start_answer_lost", request_id=job_id, found=False)
+    return {"kind": KIND, "session_id": None, "start": UNCONFIRMED_START, "plan_files": list(exc.plan_files)}
+
+
+def unconfirmed(row):
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    return isinstance(checkpoint, dict) and checkpoint.get("start") == UNCONFIRMED_START \
+        and not checkpoint.get("session_id")
 
 
 # ── polling ──────────────────────────────────────────────────────────────────
@@ -429,21 +489,18 @@ STALE_RUN_S = 3 * 3600         # a run whose session cannot be read after 3 hour
 
 
 def _age_s(row, now=None):
-    value = row.get("created_at")
-    if not isinstance(value, str):
+    started = _started(row)
+    if started is None:
         return None
-    try:
-        started = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    started = started if started.tzinfo else started.replace(tzinfo=timezone.utc)
     return ((now or datetime.now(timezone.utc)) - started).total_seconds()
 
 
-def find_session(job_id, client=None):
-    """The session a start opened for ``job_id``, found by its metadata."""
+def find_session(job_id, client=None, since=None):
+    """The session a start opened for ``job_id``, found by its metadata among
+    the sessions created at or after ``since`` (naive UTC ISO-8601). Raises
+    DesignerError when the list cannot be read to its end."""
     client = client or D.Client()
-    for s in D.pilot_sessions(client, D.PRODUCT_TAG):
+    for s in D.pilot_sessions(client, D.PRODUCT_TAG, since):
         sid = s.get("id")
         if (s.get("metadata") or {}).get("job") == job_id and isinstance(sid, str) and D.SESSION_ID.match(sid):
             return sid
@@ -460,19 +517,49 @@ def reconcile(store, project_id, row, client=None, now=None):
     if age is None:
         return row
     checkpoint = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
-    if not checkpoint.get("session_id") and age > STALE_START_S:
-        try:
-            found = find_session(row["id"], client)
-        except D.DesignerError:
-            if age <= STALE_RUN_S:
-                return row                     # the provider will answer later
-            found = None
-        if found:                              # the paid run is kept and followed
-            checkpoint = dict(checkpoint, session_id=found)
-            _patch(store, project_id, row["id"], {"checkpoint": checkpoint})
-            return dict(row, checkpoint=checkpoint)
-        return _fail(store, project_id, row, "DESIGNER_START_FAILED")
-    return row
+    lost = unconfirmed(row)
+    if checkpoint.get("session_id") or not (lost or age > STALE_START_S):
+        return row
+    if lost:
+        # Looked for at most once per POLL_EVERY_S while young (a poll every few seconds).
+        moment = time.monotonic()
+        key = "find:" + str(row["id"])
+        if age <= STALE_START_S and moment - _LAST.get(key, -1e9) < POLL_EVERY_S:
+            return row
+        _LAST[key] = moment
+    try:
+        found = find_session(row["id"], client, _find_since(row))
+    except D.DesignerError:
+        if age <= STALE_RUN_S:
+            return row                         # the provider will answer later
+        found = None
+    if found:                                  # the paid run is kept and followed
+        checkpoint = {k: v for k, v in checkpoint.items() if k != "start"}
+        checkpoint["session_id"] = found
+        update = {"checkpoint": checkpoint}
+        if lost:
+            update["phase"] = "LAYOUT"
+        _patch(store, project_id, row["id"], update)
+        return dict(row, **update)
+    if age <= STALE_START_S:
+        return row                             # an unconfirmed start is looked for again
+    return _fail(store, project_id, row, "DESIGNER_START_UNCONFIRMED" if lost else "DESIGNER_START_FAILED")
+
+
+def _find_since(row):
+    started = _started(row)
+    return None if started is None else (started - FIND_MARGIN).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _started(row):
+    value = row.get("created_at")
+    if not isinstance(value, str):
+        return None
+    try:
+        started = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return started if started.tzinfo else started.replace(tzinfo=timezone.utc)
 
 
 def _building(session_id, project_id, client):
@@ -696,12 +783,12 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
         except D.DesignerError as exc:
             if exc.status == 404:
-                return _fail(store, project_id, row, "DESIGNER_FAILED")
+                return _fail(store, project_id, row, "DESIGNER_FAILED", client=client)
             age = _age_s(row)
             if age is not None and age > STALE_RUN_S:
                 # Unreadable for 3 hours (a rotated key, a lost account): close it
                 # instead of answering «جارٍ» for good (audit DP-01).
-                return _fail(store, project_id, row, "DESIGNER_FAILED")
+                return _fail(store, project_id, row, "DESIGNER_FAILED", client=client)
             return row                               # transient: the next poll asks again
         verdict = _finished(status)
         if verdict is None:
@@ -760,7 +847,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         # Read once the design is saved (a save deferred to a later poll reads nothing).
         review = dict(review_deliverables(session_id, project_id, building, client), unconfirmed=why)
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
-                "checkpoint": dict(row["checkpoint"], review=review, **extra),
+                "checkpoint": dict(row["checkpoint"], review=review, **extra, **purge_now(row, client)),
                 "finished_at": datetime.now(timezone.utc).isoformat()}
         _patch(store, project_id, job_id, done)
         finished = dict(row, **done)
@@ -772,12 +859,61 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         lock.release()
 
 
-def _fail(store, project_id, row, code, checkpoint=None):
+def _fail(store, project_id, row, code, checkpoint=None, client=None):
     failed = {"state": "FAILED", "error_code": code, "finished_at": datetime.now(timezone.utc).isoformat()}
-    if checkpoint:
-        failed["checkpoint"] = dict(row.get("checkpoint") or {}, **checkpoint)
+    purged = purge_now(row, client)
+    if checkpoint or purged:
+        failed["checkpoint"] = dict(row.get("checkpoint") or {}, **(checkpoint or {}), **purged)
     _patch(store, project_id, row["id"], failed)
     return dict(row, **failed)
+
+
+# ── the owner's drawings at the provider (review 2026-11-30, #3) ────────────
+# The drawings uploaded for a run (checkpoint plan_files) are deleted from the
+# provider when the run ends, saved or failed, before the job's last write (a
+# finished job row can no longer be updated), which records what was deleted
+# (plan_files_deleted) and what is left. What is left is tried again whenever
+# the job is read and when the project or the account is deleted; a file no
+# delete reaches expires on its own (acs_agent_designer.PLAN_FILE_EXPIRES_S).
+PURGE_RETRY_S = 60.0
+_PURGED: set = set()
+
+
+def purge_now(row, client=None):
+    """Delete a run's drawings at the provider now; the checkpoint fields that
+    record it ({} when the run sent none). Never raises."""
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) and isinstance(row.get("checkpoint"), dict) else {}
+    sent = checkpoint.get("plan_files")
+    if not sent or not isinstance(sent, list):
+        return {}
+    try:
+        deleted, left = D.delete_files(sent, client)
+    except Exception as exc:
+        _log("designer_plan_files_delete_failed", exc, request_id=row.get("id"))
+        deleted, left = [], list(sent)
+    _PURGED.update(deleted)
+    try:
+        from acs_logging import LOG
+        LOG.info("designer_plan_files_deleted", request_id=row.get("id"), deleted=len(deleted), left=len(left))
+    except Exception:
+        pass
+    return {"plan_files": left, "plan_files_deleted": list(checkpoint.get("plan_files_deleted") or []) + deleted}
+
+
+def purge_plan_files(store, project_id, row, client=None):
+    """A finished run whose drawings could not all be deleted when it ended: try
+    again, at most once per PURGE_RETRY_S. The job row is final and is not
+    written; returns the row as it now stands. Never raises."""
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    if not is_designer(row) or row.get("state") == "RUNNING" or not checkpoint.get("plan_files"):
+        return row
+    left = [f for f in checkpoint["plan_files"] if f not in _PURGED]
+    key = "purge:" + str(row.get("id"))
+    if not left or time.monotonic() - _LAST.get(key, -1e9) < PURGE_RETRY_S:
+        return row
+    _LAST[key] = time.monotonic()
+    purged = purge_now(dict(row, checkpoint=dict(checkpoint, plan_files=left)), client)
+    return dict(row, checkpoint=dict(checkpoint, **purged)) if purged else row
 
 
 def _fail_finished(store, project_id, row, code, client=None, checkpoint=None):
@@ -786,7 +922,7 @@ def _fail_finished(store, project_id, row, code, client=None, checkpoint=None):
     our own Storage like a saved design's, so the paid files are never lost.
     ``checkpoint`` adds what the run's end showed: how many files it kept, and
     the provider's code when the provider stopped it."""
-    failed = _fail(store, project_id, row, code, checkpoint)
+    failed = _fail(store, project_id, row, code, checkpoint, client)
     mirror_later(store, project_id, failed, client)
     return failed
 
