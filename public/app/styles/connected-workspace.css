@@ -332,6 +332,9 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-last-failure p{margin:0;overflow-wrap:anywhere}
 #designWorkspace .cw-last-failure-next{font-weight:700}
 #designWorkspace .cw-last-failure .cw-actions{flex-wrap:wrap}
+/* An edit that changed nothing is a notice, not a failure (live QA 2026-11-30). */
+#designWorkspace .cw-last-failure.cw-last-notice{border-color:var(--cw-info-border);background:var(--cw-info-bg)}
+#designWorkspace .cw-last-failure.cw-last-notice h2{color:var(--cw-info-text)}
 /* Step 1 · الوصف */
 #designWorkspace .cw-form{width:100%;max-width:780px;margin-inline:auto}
 #designWorkspace .cw-source{padding:12px 14px;margin:0 0 4px}

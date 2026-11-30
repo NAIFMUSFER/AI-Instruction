@@ -162,6 +162,8 @@ async function runDxf(browser,dir,width){
   const read=(await planReads()).at(-1);
   ok(read.floors.length===2&&read.floors.every(f=>f.dxf&&f.scale_text.includes('مذكورة في الملف')&&f.scale_text.includes('المليمتر')),'DXF: each floor is read at the file\'s scale: '+JSON.stringify(read.floors.map(f=>f.scale_text.slice(0,90))));
   ok(read.floors[0].text.includes('مجلس الرجال')&&!read.floors[0].text.includes('غرفة النوم الرئيسية')&&read.floors[1].text.includes('غرفة النوم الرئيسية'),'DXF: each floor\'s own room names reach its read: '+JSON.stringify(read.floors.map(f=>f.text)));
+  // Live QA 2026-11-30 (N-2): each floor's rooms are measured from the file, not the picture.
+  ok(JSON.stringify(read.floors.map(f=>f.rooms.map(r=>[r.name,r.rect[2],r.rect[3]])))==='[[["مجلس الرجال",10,16]],[["غرفة النوم الرئيسية",10,16]]]','DXF: each floor\'s rooms are measured from the file: '+JSON.stringify(read.floors.map(f=>f.rooms)));
   ok((await stats()).generation===generationBefore+1,'DXF: one paid job');
   await page.locator('#cwSourceOriginal img').waitFor({state:'visible',timeout:20000});
   ok((await page.locator('#cwSourceOriginal figcaption').textContent()).includes('الأصل من ملفك · الجزء 1 من 2'),'DXF: the review shows the drawn part beside the draft, named as a part');

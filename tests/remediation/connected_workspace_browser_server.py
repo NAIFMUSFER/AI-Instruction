@@ -91,7 +91,8 @@ PLAN_READS=[]
 
 def plan_read_inputs(source):
     """What a plan read was given for each floor, without the provider: for a DXF
-    floor, the scale line and the text the read would see (/test-plan-reads)."""
+    floor, the scale line, the text and the file's own rooms the read would see
+    (/test-plan-reads)."""
     import base64
     import acs_plan_dxf as DXF
     scale=source.get('scale') or {}
@@ -99,7 +100,8 @@ def plan_read_inputs(source):
     drawings={sha:base64.b64decode(data) for sha,data in (source.get('cad') or {}).items()}
     return {'scale':scale,'floors':[{'level':f['level'],'dxf':f.get('dxf') in drawings,'page':f.get('page'),
             'scale_text':DXF.scale_text(f.get('view'),unit) if f.get('dxf') in drawings else '',
-            'text':DXF.view_text(drawings[f['dxf']],f.get('view'),unit) if f.get('dxf') in drawings else ''}
+            'text':DXF.view_text(drawings[f['dxf']],f.get('view'),unit) if f.get('dxf') in drawings else '',
+            'rooms':(DXF.view_rooms(drawings[f['dxf']],f.get('view'),unit) or {}).get('rooms') if f.get('dxf') in drawings else None}
             for f in source.get('floors') or []]}
 
 

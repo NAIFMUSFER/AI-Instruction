@@ -152,6 +152,9 @@ await check('the site example with every default: parking under the building, sa
   assert.match($('cwParkingNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\./);
   assert.equal($('cwParkingNote').hidden, false);
   assert.equal($('cwPlotAlert').hidden, true);
+  // Live QA 2026-11-30 (N-7): «الإجمالي 6 شقق» stood right above «4 شقق في الأدوار فوقه».
+  options.refresh();
+  assert.equal($('cwResidentialSummary').textContent, 'شقتان في كل دور؛ الإجمالي 4 شقق في الأدوار فوق دور المواقف.');
   const note = options.prepare(base());
   assert.equal(note, '', 'every card is offered');
   assert.deepEqual(titles(), ['صالة أوسع', 'غرف أكثر للأسرة', 'خصوصية الضيوف']);
@@ -226,6 +229,7 @@ await check('an owner\'s own front-setback choice that cannot hold the stalls is
   assert.equal(context.upfrontRefusal(base()), '', '«تلقائي» holds the stalls: nothing to say');
   $('cwPlotParking').value = 'front_setback'; $('cwPlotParking').fire('change');
   options.prepare(base());
+  assert.equal($('cwResidentialSummary').textContent, 'شقتان في كل دور؛ الإجمالي 6 شقق.', 'flats on every floor: 3 × 2');
   assert.equal(context.upfrontRefusal(base()), 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
   assert.equal($('cwPlotAlert').textContent, context.upfrontRefusal(base()), 'the same words above the confirmation');
   $('cwPlotParking').value = 'none'; $('cwPlotParking').fire('change');

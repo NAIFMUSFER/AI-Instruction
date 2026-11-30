@@ -18,11 +18,17 @@ photo or a PDF of it. This module is the only place that opens such a file:
             drawing; else the unit the written dimensions imply; else an
             assumption from the drawing's size, always said as one.
   render -> the chosen view as a black-on-white PNG at the vision read's 2576 px
-            long side (filled hatches light grey, text kept).
+            long side (filled hatches light grey, text kept, Arabic shaped
+            and right to left).
+  rooms  -> the closed outline (a closed polyline, else the walls drawn
+            around it) of every room name written in the view, in metres in
+            the read's frame: the read takes each room's size and place from
+            the file, never from the picture (live QA 2026-11-30, N-2).
 
 The caller (acs_plan_sources) stores the original DXF and the PNG; the PNG is
-what the plan read sees, and the designer gets both with the DXF named as the
-authority for dimensions. Owner-facing messages are Arabic; DWG is refused with
+what the plan read sees, with the file's rooms as data (each room it returns
+takes the file's rectangle), and the designer gets both with the DXF named as
+the authority for dimensions. Owner-facing messages are Arabic; DWG is refused with
 the steps to export DXF or PDF from AutoCAD (no open DWG converter ships in the
 Debian/Ubuntu archives this image is built from; see the PR of 2026-11-30).
 """
@@ -208,6 +214,37 @@ def _fonts():
         fonts.font_manager.build([str(FONT_DIR)], support_dirs=False)
 
 
+def _shaped_text():
+    """ezdxf's text engine, with Arabic shaped first (live QA 2026-11-30, N-3).
+
+    ezdxf draws a string's characters left to right as stored and does not join
+    Arabic letters, so «الدور الأرضي» was drawn «يضرألا رودلا» in the preview the
+    owner and the read see. A DXF stores text as typed; here every Arabic string
+    is shaped and put in drawing order (acs_drawing_text.ar, the pipeline of the
+    designer's drawings and of ACS's PDF exports) before it is measured or drawn,
+    in DejaVu Sans, which holds the joined forms. Other text is drawn as before."""
+    from ezdxf.addons.drawing.unified_text_renderer import UnifiedTextRenderer
+    from ezdxf.fonts import fonts
+    import acs_drawing_text as T
+    arabic_face = fonts.FontFace(filename="DejaVuSans.ttf", family="DejaVu Sans")
+
+    class ShapedText(UnifiedTextRenderer):
+        @staticmethod
+        def _shaped(text, font_face):
+            return (T.ar(text), arabic_face) if T.has_arabic(text) else (text, font_face)
+
+        def get_text_path(self, text, font_face, cap_height=1.0):
+            return super().get_text_path(*self._shaped(text, font_face), cap_height)
+
+        def get_text_glyph_paths(self, text, font_face, cap_height=1.0):
+            return super().get_text_glyph_paths(*self._shaped(text, font_face), cap_height)
+
+        def get_text_line_width(self, text, font_face, cap_height=1.0):
+            return super().get_text_line_width(*self._shaped(text, font_face), cap_height)
+
+    return ShapedText()
+
+
 def record(doc, seconds=RENDER_SECONDS):
     """Model space drawn once into tagged records; layers as the file sets them
     (if that shows nothing, every layer)."""
@@ -221,6 +258,7 @@ def record(doc, seconds=RENDER_SECONDS):
                            hatching_timeout=2.0, infinite_line_length=1.0)
     deadline = time.monotonic() + seconds
     Tagged = _recorder_class()
+    shaped = _shaped_text()
     for every_layer in (False, True):
         # An explicit plot style table: without it ezdxf opens the .ctb file the
         # DXF's layout names, a path an uploaded file must never choose.
@@ -231,8 +269,10 @@ def record(doc, seconds=RENDER_SECONDS):
                     layer.is_visible = True
             ctx.set_layer_properties_override(show)
         recorder = Tagged(deadline)
+        frontend = Frontend(ctx, recorder, config=config)
+        frontend.pipeline.text_engine = shaped        # Arabic joined and right to left
         try:
-            Frontend(ctx, recorder, config=config).draw_layout(doc.modelspace(), finalize=True)
+            frontend.draw_layout(doc.modelspace(), finalize=True)
         except _Deadline:
             raise _rejected("DXF_TOO_COMPLEX", "رسم هذا الملف أخذ وقتًا أطول من المسموح لكثرة تفاصيله. احذف منه الطبقات "
                             "غير اللازمة (الأثاث، التشجير، التهشير)، أو اطبعه PDF، ثم ارفعه.", "render deadline") from None
@@ -590,6 +630,357 @@ def scale_text(view, owner_unit=None):
 def _plain(text):
     text = re.sub(r"\\U\+([0-9A-Fa-f]{4})", lambda m: chr(int(m.group(1), 16)), text)
     return " ".join(text.split())
+
+
+# ── rooms: the outlines the file itself draws (live QA 2026-11-30, N-2) ──────
+# The read used to estimate every size from the drawn PNG: a 4 × 5 m bathroom
+# came back 3 × 4.8 m from a file that states it to the millimetre. Here the
+# closed outline around each room name is taken from the file's geometry.
+ROOM_LAYERS = re.compile(r"wall|room|space|area|mur|wand|muro|جدار|حائط|حوائط|غرف|فراغ", re.I)
+NOT_ROOM_LAYERS = re.compile(r"text|anno|dim|hatch|patt|furn|equip|fixt|plumb|elec|light|grid|axis|tree|plant|"
+                             r"title|frame|sheet|door|wind|glaz|نص|أبعاد|ابعاد|أثاث|اثاث|محاور|تهشير|باب|ابواب|أبواب|نواف",
+                             re.I)
+UNIT_WORDS = re.compile(r"(?i)\b(?:m2|m²|sqm|sq\.?\s*m|mm|cm|m)\b|م²|م2|\bم\b")
+ROOM_MIN_M = 0.5            # a room's shorter side; a smaller closed shape is a fixture or a symbol
+ROOM_TOL_M = 0.01           # drawn lines this close are the same line
+RAY_STEP_M = 0.25           # parallel rays, so a door opening on one does not hide the wall
+EDGE_COVERED = 0.6          # share of each side of a room that the file draws as a line
+MAX_SEGMENTS = 60_000
+MAX_LABELS = 200
+ROOMS_SECONDS = 10.0        # a room left unfound keeps the read's estimate, and is said
+
+
+def room_name(text):
+    """A text that names a space (at least two letters once units are set
+    aside), or None: «12.00», «20 م²» and «+1.20» are not names."""
+    text = _plain(text or "")
+    letters = sum(1 for c in UNIT_WORDS.sub(" ", text) if c.isalpha())
+    return text if letters >= 2 and len(text) <= 60 else None
+
+
+def _hidden_layers(doc):
+    hidden = set()
+    for layer in doc.layers:
+        try:
+            if layer.is_off() or layer.is_frozen():
+                hidden.add(layer.dxf.name.lower())
+        except Exception:
+            continue
+    return hidden
+
+
+def _labels(doc, rect):
+    """[(x, y, name, height)]: texts that name a space inside ``rect``, each at
+    the point the drafter placed it (a left-aligned text's start, a centred
+    one's centre), in world coordinates."""
+    from ezdxf.enums import TextEntityAlignment as A
+    x0, y0, x1, y1 = rect
+    out, hidden = [], _hidden_layers(doc)
+
+    def add(entity, text, point, height):
+        name = room_name(text)
+        if str(entity.dxf.get("layer", "0")).lower() in hidden:
+            return
+        if name and x0 <= point[0] <= x1 and y0 <= point[1] <= y1 and len(out) < MAX_LABELS:
+            out.append((float(point[0]), float(point[1]), name, float(height or 0)))
+
+    def placed(entity):
+        align, p1, p2 = entity.get_placement()
+        if p2 is None or align == A.LEFT:
+            point = p1
+        elif align in (A.ALIGNED, A.FIT):
+            point = (p1 + p2) / 2
+        else:
+            point = p2
+        return entity.ocs().to_wcs(point)
+    msp = doc.modelspace()
+    for entity in msp.query("TEXT MTEXT"):
+        try:
+            if entity.dxftype() == "MTEXT":
+                add(entity, entity.plain_text(), entity.dxf.insert, entity.dxf.get("char_height", 0))
+            else:
+                add(entity, entity.dxf.get("text", ""), placed(entity), entity.dxf.get("height", 0))
+        except Exception:
+            continue
+    for insert in msp.query("INSERT"):
+        for attrib in insert.attribs:            # a room tag block's name attribute
+            try:
+                add(attrib, attrib.dxf.get("text", ""), placed(attrib), attrib.dxf.get("height", 0))
+            except Exception:
+                continue
+    return out
+
+
+def _polyline(entity):
+    """(points, bulges, closed) of a 2D polyline in world coordinates, or None."""
+    kind = entity.dxftype()
+    if kind == "LWPOLYLINE":
+        rows = list(entity.get_points("xyb"))
+        ocs, z = entity.ocs(), entity.dxf.get("elevation", 0.0)
+        return [ocs.to_wcs((x, y, z)) for x, y, _ in rows], [b for _, _, b in rows], entity.closed
+    if kind == "POLYLINE" and (entity.is_2d_polyline or entity.is_3d_polyline):
+        points = list(entity.points_in_wcs())
+        return points, [v.dxf.get("bulge", 0.0) for v in entity.vertices], entity.is_closed
+    return None
+
+
+def _corners(points, tol):
+    """The corners of a closed outline: repeated points and points along a side dropped."""
+    out = []
+    for p in points:
+        if not out or abs(p[0] - out[-1][0]) > tol or abs(p[1] - out[-1][1]) > tol:
+            out.append((float(p[0]), float(p[1])))
+    if len(out) > 1 and abs(out[0][0] - out[-1][0]) <= tol and abs(out[0][1] - out[-1][1]) <= tol:
+        out.pop()
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for i in range(len(out)):
+            a, b, c = out[i - 1], out[i], out[(i + 1) % len(out)]
+            if abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) <= tol * (
+                    abs(c[0] - a[0]) + abs(c[1] - a[1]) + tol):
+                out.pop(i)
+                changed = True
+                break
+    return out
+
+
+def _outline(doc, rect, tol, blocks=False):
+    """(horizontal [(y, x0, x1)], vertical [(x, y0, y1)], closed rectangles
+    [(x0, y0, x1, y1)]): the straight, axis-parallel lines of walls and room
+    outlines near ``rect``. Wall and room layers when the file has them; else
+    every layer but text, dimensions, furniture, doors and the like. Layers
+    the file turns off are left out. ``blocks`` also opens block references
+    (a plan saved as one block)."""
+    hidden = _hidden_layers(doc)
+    x0, y0, x1, y1 = rect
+    pad = 0.05 * max(x1 - x0, y1 - y0)
+    found = {True: ([], [], []), False: ([], [], [])}      # preferred layer -> (h, v, rects)
+    count = 0
+    if blocks:
+        from ezdxf.disassemble import recursive_decompose
+        entities = recursive_decompose(doc.modelspace())
+    else:
+        entities = doc.modelspace()
+    for entity in entities:
+        count += 1
+        if count > MAX_ENTITIES:
+            break
+        kind = entity.dxftype()
+        if kind not in ("LINE", "LWPOLYLINE", "POLYLINE"):
+            continue
+        layer = str(entity.dxf.get("layer", "0"))
+        if layer.lower() in hidden:
+            continue
+        preferred = bool(ROOM_LAYERS.search(layer))
+        if not preferred and NOT_ROOM_LAYERS.search(layer):
+            continue
+        h, v, rects = found[preferred]
+        try:
+            if kind == "LINE":
+                parts, closed_rect = [(entity.dxf.start, entity.dxf.end)], None
+            else:
+                got = _polyline(entity)
+                if got is None:
+                    continue
+                points, bulges, closed = got
+                if len(points) < 2:
+                    continue
+                if not closed and len(points) > 3 and abs(points[0][0] - points[-1][0]) <= tol \
+                        and abs(points[0][1] - points[-1][1]) <= tol:
+                    closed = True
+                n = len(points)
+                parts = [(points[i], points[(i + 1) % n]) for i in range(n if closed else n - 1)
+                         if not (bulges[i] and abs(bulges[i]) > 1e-9)]
+                closed_rect = None
+                if closed and not any(b and abs(b) > 1e-9 for b in bulges):
+                    corners = _corners(points, tol)
+                    if len(corners) == 4 and all(
+                            abs(corners[i][0] - corners[i - 1][0]) <= tol or abs(corners[i][1] - corners[i - 1][1]) <= tol
+                            for i in range(4)):
+                        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+                        closed_rect = (min(xs), min(ys), max(xs), max(ys))
+        except Exception:
+            continue
+        for a, b in parts:
+            ax, ay, bx, by = float(a[0]), float(a[1]), float(b[0]), float(b[1])
+            if not all(math.isfinite(t) for t in (ax, ay, bx, by)):
+                continue
+            if max(ax, bx) < x0 - pad or min(ax, bx) > x1 + pad or max(ay, by) < y0 - pad or min(ay, by) > y1 + pad:
+                continue
+            if abs(ay - by) <= tol and abs(ax - bx) > tol:
+                h.append(((ay + by) / 2, min(ax, bx), max(ax, bx)))
+            elif abs(ax - bx) <= tol and abs(ay - by) > tol:
+                v.append(((ax + bx) / 2, min(ay, by), max(ay, by)))
+        if closed_rect is not None:
+            rects.append(closed_rect)
+        if len(h) + len(v) > MAX_SEGMENTS:
+            break
+    return found[True] if any(found[True]) else found[False]
+
+
+class _Walls:
+    """Ray casts and coverage over the axis-parallel lines of one view."""
+
+    def __init__(self, h, v, tol):
+        import numpy as np
+        self.np, self.tol = np, tol
+        self.h = np.asarray(h, dtype=float).reshape(-1, 3)
+        self.v = np.asarray(v, dtype=float).reshape(-1, 3)
+
+    def _hits(self, lines, along, across):
+        """Coordinates of the lines crossing the ray at ``across`` on both sides of ``along``."""
+        np, tol = self.np, self.tol
+        crossing = lines[(lines[:, 1] <= across + tol) & (lines[:, 2] >= across - tol), 0]
+        low, high = crossing[crossing < along - tol], crossing[crossing > along + tol]
+        return (float(low.max()) if low.size else None), (float(high.min()) if high.size else None)
+
+    def covered(self, lines, at, lo, hi):
+        """Share of the side at ``at`` from ``lo`` to ``hi`` that is drawn."""
+        np, tol = self.np, self.tol
+        rows = lines[np.abs(lines[:, 0] - at) <= tol]
+        spans = sorted((max(a, lo), min(b, hi)) for a, b in rows[:, 1:].tolist() if min(b, hi) > max(a, lo))
+        total, end = 0.0, lo
+        for a, b in spans:
+            if b > end:
+                total += b - max(a, end)
+                end = b
+        return total / max(hi - lo, 1e-12)
+
+    def crossed(self, left, bottom, right, top):
+        """A drawn line runs across most of the rectangle: it is two rooms, not one."""
+        np, tol = self.np, self.tol
+        for lines, lo, hi, a, b in ((self.v, left, right, bottom, top), (self.h, bottom, top, left, right)):
+            inside = lines[(lines[:, 0] > lo + tol) & (lines[:, 0] < hi - tol)]
+            if inside.size:
+                span = np.minimum(inside[:, 2], b) - np.maximum(inside[:, 1], a)
+                if (span >= EDGE_COVERED * (b - a)).any():
+                    return True
+        return False
+
+    def enclosing(self, x, y, step, least):
+        """The smallest rectangle of drawn walls around (x, y), each side drawn
+        for most of its length (a door opening may break it), with no wall
+        across it; None when the point is not enclosed that way."""
+        sides = {"left": [], "right": [], "bottom": [], "top": []}
+        for offset in (0.0, step, -step, 2 * step, -2 * step):
+            left, right = self._hits(self.v, x, y + offset)
+            bottom, top = self._hits(self.h, y, x + offset)
+            for key, value in (("left", left), ("right", right), ("bottom", bottom), ("top", top)):
+                if value is not None and all(abs(value - seen) > self.tol for seen in sides[key]):
+                    sides[key].append(value)
+        if not all(sides.values()):
+            return None
+        options = sorted(((r - l) * (t - b), l, b, r, t) for l in sides["left"] for r in sides["right"]
+                         for b in sides["bottom"] for t in sides["top"] if r - l >= least and t - b >= least)
+        for _, l, b, r, t in options[:64]:
+            if (self.covered(self.v, l, b, t) >= EDGE_COVERED and self.covered(self.v, r, b, t) >= EDGE_COVERED
+                    and self.covered(self.h, b, l, r) >= EDGE_COVERED and self.covered(self.h, t, l, r) >= EDGE_COVERED
+                    and not self.crossed(l, b, r, t)):
+                return (l, b, r, t)
+        return None
+
+
+def _inside(rect, x, y, tol):
+    return rect[0] + tol < x < rect[2] - tol and rect[1] + tol < y < rect[3] - tol
+
+
+def _holds(outer, inner, tol):
+    return outer != inner and outer[0] - tol <= inner[0] and outer[1] - tol <= inner[1] \
+        and inner[2] <= outer[2] + tol and inner[3] <= outer[3] + tol
+
+
+def _overlap(a, b, tol):
+    return min(a[2], b[2]) - max(a[0], b[0]) > tol and min(a[3], b[3]) - max(a[1], b[1]) > tol
+
+
+def _find_rooms(labels, h, v, closed, tol, least, deadline):
+    """{rect: [labels]} of the rooms around the labels: the smallest closed
+    outline holding the label, else the walls around it. An outline that holds
+    another room (the floor's own outline, a sheet frame) is not a room. Past
+    ``deadline`` (time.monotonic) the labels left get no room: their sizes stay
+    the read's estimates, and the read says so."""
+    import numpy as np
+    walls = _Walls(h, v, tol)
+    step = RAY_STEP_M * least / ROOM_MIN_M
+    sized = sorted({r for r in closed if r[2] - r[0] >= least and r[3] - r[1] >= least},
+                   key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
+    boxes = np.asarray(sized, dtype=float).reshape(-1, 4)
+    whole = {}
+
+    def one_room(rect):
+        # A closed outline with a wall drawn across it (a floor outline divided by lines) is not one room.
+        if rect not in whole:
+            whole[rect] = not walls.crossed(*rect)
+        return whole[rect]
+    first = {}
+    for i, (x, y, _, _) in enumerate(labels):
+        if time.monotonic() > deadline:
+            break
+        inside = np.nonzero((boxes[:, 0] + tol < x) & (x < boxes[:, 2] - tol)
+                            & (boxes[:, 1] + tol < y) & (y < boxes[:, 3] - tol))[0]
+        first[i] = next((sized[k] for k in inside[:32] if one_room(sized[k])), None)
+    taken = {r for r in first.values() if r}
+    rooms = {}
+    for i, (x, y, _, _) in enumerate(labels):
+        if i not in first or time.monotonic() > deadline:
+            break
+        rect = first[i]
+        if rect is not None and any(_holds(rect, other, tol) for other in taken):
+            rect = None
+        if rect is None:
+            rect = walls.enclosing(x, y, step, least)
+        if rect is not None:
+            rooms.setdefault(rect, []).append(labels[i])
+    # Rooms do not overlap: of two that do, the smaller is kept.
+    kept = []
+    for rect in sorted(rooms, key=lambda r: (r[2] - r[0]) * (r[3] - r[1])):
+        if not any(_overlap(rect, other, tol) for other in kept):
+            kept.append(rect)
+    return {rect: rooms[rect] for rect in kept}
+
+
+def view_rooms(data, view, owner_unit=None):
+    """The rooms the DXF itself draws in one view, in metres in the read's frame
+    (x from the left of the view's drawing, z from its top, as the read places
+    rooms on that image): {"unit", "frame": [w, d] of the image in metres,
+    "rooms": [{"name", "rect": [x, z, w, d]}], "names": the room names written
+    in the view}. A room is the closed outline (or the walls) around a name
+    written inside it. None when the file or its unit cannot be read."""
+    try:
+        doc = load(data)
+        x0, y0, x1, y1 = (float(v) for v in view["rect"])
+        ix0, iy0, ix1, iy1 = (float(v) for v in view["image"])
+    except Exception:
+        return None
+    code, _ = unit_of(view, owner_unit)
+    if code not in TO_M:
+        return None
+    k = TO_M[code]
+    tol, least = ROOM_TOL_M / k, ROOM_MIN_M / k
+    labels = _labels(doc, (x0, y0, x1, y1))
+    found, deadline = {}, time.monotonic() + ROOMS_SECONDS
+    if labels:
+        for blocks in (False, True):
+            try:
+                h, v, closed = _outline(doc, (x0, y0, x1, y1), tol, blocks)
+                found = _find_rooms(labels, h, v, closed, tol, least, deadline)
+            except Exception:
+                found = {}
+            if found or time.monotonic() > deadline:
+                break
+
+    def metres(value):
+        return round(value * k, 3)
+    rooms = []
+    for (l, b, r, t), named in found.items():
+        # The name: the tallest text in the room, then the highest (a number or an area is not a name).
+        name = max(named, key=lambda item: (item[3], item[1]))[2]
+        left, right, top, bottom = metres(l - ix0), metres(r - ix0), metres(iy1 - t), metres(iy1 - b)
+        rooms.append({"name": name, "rect": [left, top, round(right - left, 3), round(bottom - top, 3)]})
+    rooms.sort(key=lambda room: (room["rect"][1], room["rect"][0]))
+    return {"unit": code, "frame": [metres(ix1 - ix0), metres(iy1 - iy0)], "rooms": rooms,
+            "names": sorted({name for _, _, name, _ in labels})}
 
 
 def view_text(data, view, owner_unit=None, limit=3000):

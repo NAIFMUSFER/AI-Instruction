@@ -381,7 +381,9 @@ async function failureReopened(page){
  await page.locator('#cwLastFailure').waitFor({state:'visible'});
  assert.match(await page.locator('#cwLastFailureTitle').textContent(),/^لم يكتمل التصميم الكامل بالذكاء/,'what failed');
  const reason=await page.locator('#cwLastFailureReason').textContent();
- for(const part of ['المبنى أكبر من حد الحفظ','قسّمه إلى مراحل','تبقى محفوظة ومتاحة للتنزيل'])assert.ok(reason.includes(part),'the reason says «'+part+'»: '+reason);
+ for(const part of ['المبنى أكبر من حد الحفظ','قسّمه إلى مراحل'])assert.ok(reason.includes(part),'the reason says «'+part+'»: '+reason);
+ // Live QA 2026-11-30: the reason promised «والتقرير» to a session that wrote none; the kept files are said from their list.
+ assert.ok(!reason.includes('التقرير'),'the reason promises no file: '+reason);
  assert.equal(await page.locator('#cwLastFailureKept').textContent(),'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.','nothing was saved');
  assert.match(await page.locator('#cwLastFailureNext').textContent(),/^الخطوة التالية: .*المرحلة الأولى/,'the way on: a first phase');
  assert.equal(await page.locator('#cwBrief').inputValue(),brief,'the brief the design was given is back in the field');
@@ -391,6 +393,7 @@ async function failureReopened(page){
  // Named as in the design files list: the model's JSON is for the engineer view only (#262).
  await page.waitForFunction(()=>document.querySelectorAll('#cwLastFailureFiles button').length>=3,null,{timeout:30000});
  assert.deepEqual(await page.locator('#cwLastFailureFiles button').allTextContents(),['المخططات PDF','المجسم GLB','تقرير التصميم']);
+ assert.equal(await page.locator('#cwLastFailureFiles .cw-last-failure-files-title').textContent(),'ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:');
  const folder=(await page.evaluate(()=>window.ACS.projectId))+'/'+job.id+'/';
  const stored=(await storedDesign(folder)).objects.filter(o=>o.key.startsWith(folder));
  assert.deepEqual(stored.map(o=>o.key.slice(folder.length)),
