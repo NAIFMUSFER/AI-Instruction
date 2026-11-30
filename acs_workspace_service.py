@@ -367,6 +367,13 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                                                 detail, _canonical_room_roles, VILLA_ROOM_PROGRAM,
                                                 SINGLE_DWELLING_PLANNING, villa_program_text)
         prompt += "\n" + (ROOM_PROGRAM if rules is None else ROOM_PROGRAM_PLOT)
+        # Four or more storeys and no lift written: ACS's disclosed lift
+        # assumption (acs_apartment_quality), in the prompt and the zones.
+        import acs_apartment_quality as Q
+        assumed_lift = (not villa and Q.lift_assumed(confirmed.get('level_count'), brief)
+                        and not Q.lift_named(brief))
+        if assumed_lift:
+            prompt += "\n" + Q.LIFT_PROMPT
         if villa:
             prompt += VILLA_ROOM_PROGRAM + villa_program_text(requirements)
         if resume is None or (isinstance(resume,dict) and resume.get('kind') == 'start'):
@@ -456,6 +463,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 WP.disclose(result['building'], notes + moved)
         emit("REVIEW",provider_calls=budget["used"])
     candidate = result["building"]
+    if residential and assumed_lift:
+        Q.disclose_lift(candidate)
     if rules is not None:
         import acs_plot_rules as P
         P.stamp(candidate, rules)

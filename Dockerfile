@@ -59,6 +59,8 @@ COPY acs_life_safety.py ./
 COPY acs_villa_program.py ./
 # A confirmed per-floor program: its manifest, per-floor checks and target sizes, and its fallback.
 COPY acs_floor_program.py acs_floor_layout.py ./
+# Livable flats: living room against bedrooms, proportions, balance, lift (layout repair and review).
+COPY acs_apartment_quality.py ./
 # Approved artifacts are derived on demand from an authenticated frozen revision.
 COPY acs_compiler.py acs_object_library.py acs_pbr.py acs_pbr.json acs_bim.py acs_bim.json ./
 COPY tools/acs_plan_handoff.py tools/acs_plan_cad_export.py tools/acs_plan_pdf_export.py tools/acs_plan_ifc_export.py tools/

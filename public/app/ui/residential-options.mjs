@@ -1,4 +1,4 @@
-import {readResidential,residentialOptions,readVilla,villaProgram,villaSummary,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES} from '../core/residential-program.mjs';
+import {readResidential,residentialOptions,readVilla,villaProgram,villaSummary,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,APARTMENT_ISSUE_NAMES} from '../core/residential-program.mjs';
 import {PROGRAM_LIMITS,normalizeNumberText} from '../core/brief-program.mjs';
 import {villaBrief} from '../core/plot-rules.mjs';
 import {floorProgram,programOptions,programRows,programConflicts,MAX_REQUIREMENTS,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../core/floor-program.mjs';
@@ -6,8 +6,10 @@ import {floorProgram,programOptions,programRows,programConflicts,MAX_REQUIREMENT
 // issueNames/scopeNames: the review's label tables; the villa and per-floor codes are added to them.
 // confirmedProgram(): the smart-reading card ({program, confirmed}) or null; a confirmed
 // apartment program replaces the per-flat cards with layouts of its own floors.
-export function createResidentialOptions(root,{storageKey,api,onError,buildable=()=>null,issueNames,scopeNames,confirmedProgram=()=>null}) {
- if(issueNames)Object.assign(issueNames,VILLA_ISSUE_NAMES,PROGRAM_ISSUE_NAMES);if(scopeNames)Object.assign(scopeNames,VILLA_SCOPE_NAMES,PROGRAM_SCOPE_NAMES);
+// parking(): the placement step ١ would send ('front_setback', 'pilotis', 'none') or null;
+// pilotis parking leaves the ground floor without flats.
+export function createResidentialOptions(root,{storageKey,api,onError,buildable=()=>null,issueNames,scopeNames,confirmedProgram=()=>null,parking=()=>null}) {
+ if(issueNames)Object.assign(issueNames,VILLA_ISSUE_NAMES,PROGRAM_ISSUE_NAMES,APARTMENT_ISSUE_NAMES);if(scopeNames)Object.assign(scopeNames,VILLA_SCOPE_NAMES,PROGRAM_SCOPE_NAMES);
  const $=id=>root.querySelector('#'+id),el=(tag,text,parent)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n;};
  const section=el('section');section.className='cw-brief-review';section.id='cwResidential';
  const choice=(id,options)=>'<select id="'+id+'">'+options.map(([v,label])=>'<option value="'+v+'">'+label+'</option>').join('')+'</select>';
@@ -20,7 +22,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  const bedrooms=n=>counted(n,'غرفة نوم','غرفتا نوم','غرف نوم','غرفة نوم'),baths=n=>counted(n,'دورة مياه','دورتا مياه','دورات مياه','دورة مياه'),flats=n=>counted(n,'شقة واحدة','شقتان','شقق','شقة');
  const villaFields=['cwVillaBedrooms','cwVillaMaster','cwVillaBathrooms','cwVillaMaid','cwVillaDriver'];
  const fields=['cwUnits','cwUnitsScope','cwPurpose','cwBedrooms','cwBathrooms','cwGuests','cwCity','cwStreet',...villaFields];let choices=[],prepared=null,researchEpoch=0;const originals=[...root.querySelectorAll('[data-option]')].map(b=>({id:b.dataset.option,title:b.closest('article').querySelector('h2').textContent,body:b.closest('article').querySelector('p').textContent,button:b.textContent}));
- function fingerprint(base){const card=confirmedProgram();return JSON.stringify([base,snapshot(),$('cwLevels').value,$('cwWidth').value,$('cwDepth').value,$('cwBldWidth').value,$('cwBldDepth').value,$('cwType').value,card?.confirmed?card.program.levels:null]);}
+ function fingerprint(base){const card=confirmedProgram();return JSON.stringify([base,snapshot(),$('cwLevels').value,$('cwWidth').value,$('cwDepth').value,$('cwBldWidth').value,$('cwBldDepth').value,$('cwType').value,card?.confirmed?card.program.levels:null,parking()]);}
  // The confirmed card's program when it is planned floor by floor (an apartment building).
  function perFloor(){const card=confirmedProgram();return $('cwType').value==='residential'&&card?.confirmed&&floorProgram(card.program)&&!villa()?card.program:null;}
  function snapshot(){return Object.fromEntries(fields.map(id=>[id,$(id).value]));}
@@ -133,23 +135,26 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   },
   fill(){try{const data=JSON.parse(localStorage.getItem(storageKey())||'null');if(data)for(const id of fields)if(typeof data[id]==='string')$(id).value=data[id];}catch(e){}summary();},
   prepare(base){
-   summary();choices=[];prepared=fingerprint(base);for(const old of originals){const b=root.querySelector('[data-option="'+old.id+'"]'),card=b.closest('article');card.querySelector('h2').textContent=old.title;card.querySelector('p').textContent=old.body;card.querySelector('[data-residential-detail]')?.remove();b.textContent=old.button;b.dataset.unavailable='false';delete card.dataset.recommended;}sourcePanel.hidden=$('cwType').value!=='residential';
+   summary();choices=[];prepared=fingerprint(base);for(const old of originals){const b=root.querySelector('[data-option="'+old.id+'"]'),card=b.closest('article');card.querySelector('h2').textContent=old.title;card.querySelector('p').textContent=old.body;card.querySelector('[data-residential-detail]')?.remove();b.textContent=old.button;b.dataset.unavailable='false';card.hidden=false;delete card.dataset.recommended;}sourcePanel.hidden=$('cwType').value!=='residential';
    if($('cwType').value==='residential')sources();
    if($('cwType').value!=='residential')return;
    if(villa()){showVilla(base);return;}
    const program=perFloor();if(program){showProgram(base,program);return;}
    if(!$('cwUnits').value)return;
-   const levels=$('cwPlotParking')?.value==='pilotis'?String(Number($('cwLevels').value)-1):$('cwLevels').value; // parking floor holds no flats
+   const pilotis=parking()==='pilotis',levels=pilotis?String(Number($('cwLevels').value)-1):$('cwLevels').value; // parking floor holds no flats
    const units=Number($('cwUnits').value)*($('cwUnitsScope').value==='per_level'?Number(levels):1);
    const fixed=role=>base.requirements.find(r=>r.metric==='room_count'&&r.role===role)?.expected;
    choices=residentialOptions({units:$('cwUnits').value,scope:$('cwUnitsScope').value,levels,width:$('cwBldWidth').value||$('cwWidth').value,depth:$('cwBldDepth').value||$('cwDepth').value,bedrooms:fixed('bedroom')!=null?fixed('bedroom')/units:$('cwBedrooms').value,bathrooms:fixed('bathroom')!=null?fixed('bathroom')/units:$('cwBathrooms').value,guests:$('cwGuests').value,purpose:$('cwPurpose').value});
    for(const o of choices){const b=root.querySelector('[data-option="'+o.id+'"]'),card=b.closest('article');card.querySelector('h2').textContent=o.title+(o.recommended?' · مقترح لك':'');card.dataset.recommended=String(!!o.recommended);card.querySelector('p').textContent=bedrooms(o.bedrooms)+'، صالة، مطبخ، '+baths(o.bathrooms)+(o.majlis?'، مجلس مستقل':'')+' في كل شقة. '+o.why+' '+o.tradeoff;
-    card.querySelector('[data-residential-detail]')?.remove();const p=el('p',flats(o.total)+'؛ توزيعها على الأدوار: '+o.distribution.join('، ')+'. تقدير الشقة '+o.estimatedUnitArea+' م². '+(o.feasible?o.feasibilityNote:'المساحة الإجمالية لا تكفي هذا البرنامج المقترح. قلّل عدد الشقق أو عدّل الغرف قبل التوليد.'),card);p.dataset.residentialDetail='';card.insertBefore(p,b);b.textContent='اختيار '+o.title+' والتوليد';b.disabled=!o.feasible;b.dataset.unavailable=String(!o.feasible);
+    card.querySelector('[data-residential-detail]')?.remove();const p=el('p',flats(o.total)+'؛ توزيعها على الأدوار: '+o.distribution.join('، ')+(pilotis?' فوق دور أرضي للمواقف والمدخل':'')+'. تقدير الشقة '+o.estimatedUnitArea+' م². '+(o.feasible?o.feasibilityNote:'المساحة الإجمالية لا تكفي هذا البرنامج المقترح. قلّل عدد الشقق أو عدّل الغرف قبل التوليد.'),card);p.dataset.residentialDetail='';card.insertBefore(p,b);b.textContent='اختيار «'+o.title+'» والتوليد';
+    // «غرف أكثر للأسرة» with the bedroom count fixed would add no bedroom: not offered.
+    card.hidden=!o.offered;const usable=o.feasible&&o.offered;b.disabled=!usable;b.dataset.unavailable=String(!usable);
    }
+   return choices.some(o=>!o.offered)?'لا نعرض «غرف أكثر للأسرة» لأنك حددت عدد غرف النوم في الشقة؛ امسح الرقم لعرضه.':'';
   },
   program(base,id){
    if(choices.length&&prepared!==fingerprint(base))throw new Error('تغيّرت المدخلات. اضغط متابعة إلى البدائل لتحديث المقارنة.');
-   const o=choices.find(x=>x.id===id);if(!o){if($('cwType').value==='residential'&&(villa()||perFloor()||$('cwUnits').value))throw new Error(villa()?'راجع برنامج الفيلا من زر متابعة إلى البدائل أولًا.':'راجع خيارات الغرف من زر متابعة إلى البدائل أولًا.');return base;}if(!o.feasible)throw new Error('عدّل البرنامج ليتناسب مع مساحة الموقع أولًا.');
+   const o=choices.find(x=>x.id===id);if(!o){if($('cwType').value==='residential'&&(villa()||perFloor()||$('cwUnits').value))throw new Error(villa()?'راجع برنامج الفيلا من زر متابعة إلى البدائل أولًا.':'راجع خيارات الغرف من زر متابعة إلى البدائل أولًا.');return base;}if(o.offered===false)throw new Error('هذا البديل غير معروض لأنك حددت عدد غرف النوم؛ اختر بديلًا آخر.');if(!o.feasible)throw new Error('عدّل البرنامج ليتناسب مع مساحة الموقع أولًا.');
    if(o.villa)return villaCommand(base,o);
    if(o.floorProgram){const program=perFloor();if(!program)throw new Error('تغيّرت بطاقة البرنامج. اضغط متابعة إلى البدائل لتحديث المقارنة.');return programCommand(base,o,program);}
    let brief=base.brief;const requirements=base.requirements.map(r=>({...r}));
