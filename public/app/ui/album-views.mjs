@@ -3,12 +3,15 @@
 // sends them to acs_photoreal.py). The order is the server's (ALBUM_VIEWS): the
 // first view is the reference of the other five.
 //
-//   front     the front at eye level (1.65 m), the whole facade
+//   front     the main facade from a three-quarter view a little raised, framed on
+//             the building (live 2026-11-30: at eye level it was about half sand
+//             and nearly the same picture as the entrance)
 //   rear      the rear and garden side, a little above eye level
 //   pool      over the pool towards the building; without a pool the side court
 //   aerial    a three-quarter view from above, the roof shown
 //   living    inside the main living space (صالة / مجلس), as the viewer's interior view
-//   entrance  the entrance from the street at eye level, as the viewer's street view
+//   entrance  closer, at eye level, aimed at the entrance door (else the gate, else
+//             the middle of the entrance side), as the viewer's street view
 //
 // A viewer exposes them on its container with attachAlbumViews():
 //   container.acsViews.list()                  the six {name,label}
@@ -38,19 +41,42 @@ export function livingRoom(rooms){
   return named[0]||here.sort((a,b)=>area(b)-area(a))[0];
 }
 
+// frameBounds keeps its target in the middle of the frame, so a raised three-quarter
+// view of a wide building left bands of sand and sky around it. For the same
+// direction this puts the camera where the box's corners just fill the frame
+// (within 1/margin of its edges) along the tighter side, in the middle across, and
+// with less ground than sky under a wide building on a tall frame (a phone): each
+// side of the frustum is a plane through the camera, so the position across, up
+// and back is solved directly from the corners.
+export function fillFrame(box,direction,fov,aspect,margin=1.06){
+  const f=direction.clone().normalize(),r=new THREE.Vector3(0,1,0).cross(f).normalize(),u=f.clone().cross(r).normalize();
+  const kv=Math.tan(THREE.MathUtils.degToRad(fov/2))/margin,kh=kv*Math.max(aspect,.1);
+  let A=-Infinity,B=-Infinity,C=-Infinity,D=-Infinity;
+  for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+    const p=new THREE.Vector3(x,y,z),pr=p.dot(r),pu=p.dot(u),pf=p.dot(f);
+    A=Math.max(A,pr+kh*pf);B=Math.max(B,kh*pf-pr);C=Math.max(C,pu+kv*pf);D=Math.max(D,kv*pf-pu);
+  }
+  // Up: between the lowest camera that keeps the top in and the highest that keeps the bottom in, 0.8 of the way up.
+  const back=Math.max((A+B)/(2*kh),(C+D)/(2*kv)),low=C-kv*back,high=kv*back-D;
+  const position=new THREE.Vector3().addScaledVector(r,(A-B)/2).addScaledVector(u,low+.8*(high-low)).addScaledVector(f,back);
+  return {position,target:position.clone().addScaledVector(f,box.getCenter(new THREE.Vector3()).dot(f)-back)};
+}
+
 // The camera of each view. scene: {built (Box3, the building), front (horizontal
 // unit vector to the entrance side), ground (y), pools [Box3], rooms [{box,name,
-// level}], obstacles [{level,box}], door (Box3 of the entrance door or null),
+// level}], obstacles [{level,box}], door (Box3 of the entrance door or null), gate
+// (Box3 of the plot's entrance gate or null),
 // inside ({position,direction} of a camera the designer put inside, or null),
 // fov (the viewer's exterior lens)}; aspect: the canvas's.
 export function albumCameras(scene,aspect){
   const built=scene.built.clone(),front=scene.front.clone().setY(0).normalize(),up=new THREE.Vector3(0,1,0);
   const side=new THREE.Vector3(front.z,0,-front.x),fov=scene.fov||43,ground=Number.isFinite(scene.ground)?scene.ground:built.min.y;
   const along=(a,b,d)=>new THREE.Vector3().addScaledVector(front,a).addScaledVector(side,b).addScaledVector(up,d).normalize();
-  const center=built.getCenter(new THREE.Vector3()),eye=center.clone().setY(ground+EYE);
+  const center=built.getCenter(new THREE.Vector3());
   const out=[];const add=(name,label,{position,target},lens=fov,lamp=null)=>out.push({name,label,position,target,fov:lens,lamp});
-  // The front at eye level, the whole facade.
-  add('front',ALBUM_VIEWS[0][1],frameBounds(built,along(1,.12,0),fov,aspect,1.1,eye));
+  // The main facade, three-quarters and a little raised (about 15°), framed on the
+  // building itself: little sand below it, and never the entrance's eye-level shot.
+  add('front',ALBUM_VIEWS[0][1],fillFrame(built,along(1,.62,.28),fov,aspect,1.06));
   // The rear and garden, a little raised to see over a boundary wall.
   add('rear',ALBUM_VIEWS[1][1],frameBounds(built,along(-1,-.45,.16),fov,aspect,1.1));
   // Over the pool towards the building, else the side court.
@@ -84,14 +110,24 @@ export function albumCameras(scene,aspect){
     const b=built,s=b.getSize(new THREE.Vector3());
     add('living',ALBUM_VIEWS[4][1],{position:new THREE.Vector3(b.min.x+s.x*.18,ground+1.6,b.min.z+s.z*.18),target:new THREE.Vector3(b.max.x-s.x*.2,ground+1.4,b.max.z-s.z*.2)},64);
   }
-  // The entrance from the street at eye level (the viewer's street view), closer on the door when it is known.
-  if(scene.door&&!scene.door.isEmpty()){
-    // The door with 3.2 m either side of it, from the ground to 2 m above it.
-    const door=scene.door,c=door.getCenter(new THREE.Vector3()),box=new THREE.Box3();
-    for(const across of [-3.2,3.2])for(const depth of [-.5,.5])for(const y of [ground,Math.max(door.max.y+2,ground+4)])
+  // The entrance from the street at eye level (the viewer's street view), close on
+  // the entrance door, else the plot's gate, else the middle of the entrance side.
+  // A tall frame (a phone) takes less of the width, so the door stays large.
+  const entry=[scene.door,scene.gate].find(b=>b&&!b.isEmpty()),narrow=Math.min(1,Math.max(.6,aspect));
+  if(entry){
+    // The door (or gate) with 3.2 m either side of it, from the ground to 2 m above it.
+    const c=entry.getCenter(new THREE.Vector3()),box=new THREE.Box3();
+    for(const across of [-3.2*narrow,3.2*narrow])for(const depth of [-.5,.5])for(const y of [ground,Math.max(entry.max.y+2,ground+4)])
       box.expandByPoint(new THREE.Vector3(c.x,y,c.z).addScaledVector(side,across).addScaledVector(front,depth));
     add('entrance',ALBUM_VIEWS[5][1],frameBounds(box,along(1,.3,0),fov,aspect,1.15,c.clone().setY(ground+EYE)));
-  }else add('entrance',ALBUM_VIEWS[5][1],frameBounds(built,along(1,.42,0),fov,aspect,1.12,eye));
+  }else{
+    // At most 12 m of the entrance side around its middle, up to 7 m high.
+    const size=built.getSize(new THREE.Vector3()),reach=(v,u)=>Math.abs(v.x*u.x)+Math.abs(v.z*u.z);
+    const face=center.clone().addScaledVector(front,reach(size,front)/2),half=Math.min(6*narrow,reach(size,side)/2),box=new THREE.Box3();
+    for(const across of [-half,half])for(const depth of [-.5,.5])for(const y of [ground,Math.min(built.max.y,ground+7)])
+      box.expandByPoint(face.clone().setY(y).addScaledVector(side,across).addScaledVector(front,depth));
+    add('entrance',ALBUM_VIEWS[5][1],frameBounds(box,along(1,.3,0),fov,aspect,1.12,face.clone().setY(ground+EYE)));
+  }
   return out;
 }
 

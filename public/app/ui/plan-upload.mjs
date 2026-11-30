@@ -1,5 +1,6 @@
 // Project-scoped original + explicit PDF page selection. No automatic paid calls.
 // A plan read from the owner's file is approved as a transcription of it.
+import {asciiFileName} from './file-names.mjs';   // the owner's file, saved under an ASCII name (live 2026-11-30)
 export const TRANSCRIPTION={
   concept:'راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
   confirm:'أعتمد هذه النسخة كمخطط مقروء من ملفي (نقل مبدئي): الأبواب والنوافذ المرئية فقط مرسومة، ولم يُتحقق من الإنارة أو مسارات الوصول. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
@@ -347,7 +348,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     finally{uploading=false;armDelete(false);sync();}
   });
   $('cwDownloadSource').addEventListener('click',async()=>{
-    if(!selected)return;try{const data=await api({action:'download',source_id:selected});const bin=atob(data.data_base64),raw=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);const url=URL.createObjectURL(new Blob([raw],{type:data.media_type}));const a=node('a',null,document.body);a.href=url;a.download=data.name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){onError(e);}
+    if(!selected)return;try{const data=await api({action:'download',source_id:selected});const bin=atob(data.data_base64),raw=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);const url=URL.createObjectURL(new Blob([raw],{type:data.media_type}));const a=node('a',null,document.body);a.href=url;a.download=asciiFileName(data.name,'ACS-plan-source');a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){onError(e);}
   });
   // U13: upload-specific wording for step 2, the paid confirmation, and the review.
   const STEP2={title:'قراءة مخططك',lead:'سنقرأ مخططك المحفوظ ونحوّله إلى مسودة تراجعها مقابل الأصل. لا يُختار هنا برنامج أو بديل.',note:'القراءة مدفوعة وتبدأ بعد تأكيدك: قراءة واحدة لكل دور، من نصف دقيقة إلى دقيقتين عادةً لكل قراءة، وقد تبلغ نحو خمس دقائق للدور إن أُعيدت قراءته.'};

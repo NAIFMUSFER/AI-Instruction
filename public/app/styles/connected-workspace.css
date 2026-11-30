@@ -548,6 +548,8 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .pr-more{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
 #designWorkspace .pr-more button{flex:1 1 40%;min-width:0;padding:8px 10px;font-size:14px}
 #designWorkspace .pr-more button:disabled{opacity:.55;cursor:not-allowed}
+#designWorkspace .pr-source{flex:1 1 100%;min-width:0;padding:8px 10px;font-size:13px;background:transparent;border-style:dashed}
+#designWorkspace .pr-source:disabled{opacity:.55;cursor:not-allowed}
 #designWorkspace .pr-confirm{width:min(560px,calc(100vw - 24px))}
 #designWorkspace .pr-confirm p{margin:6px 0}
 #designWorkspace .pr-cost{font-weight:700}
