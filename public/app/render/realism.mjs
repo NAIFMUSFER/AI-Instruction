@@ -1,0 +1,681 @@
+// Realism layer shared by the designer model viewer and the approved 3D viewer.
+// Presentation only: it changes how surfaces, light and sky LOOK. It never edits
+// a geometry buffer, never adds a mesh to the model and never writes to the
+// artifact, so mesh/triangle counts and model hashes stay exactly as delivered.
+// Everything is generated at load time (no texture download, no HDR file).
+import * as THREE from 'three';
+
+export const REALISM_VERSION='acs-realism/1';
+
+// ---------------------------------------------------------------- tiers ----
+// high: desktop-class GPU (AO, 4K shadows); medium: phones and tablets;
+// low: software renderers and constrained devices: realistic colours, sky and
+// sun, without the procedural surface detail (detail:0) or water shading.
+// Reduced motion only stops the water animation; it does not lower image quality.
+const TIERS={
+  high:{name:'high',label:'عالية',pixelRatio:2,shadow:4096,ao:true,water:true,detail:256,still:{maxSide:2560,samples:384,seconds:60,perFrame:4}},
+  medium:{name:'medium',label:'متوازنة',pixelRatio:1.5,shadow:2048,ao:false,water:true,detail:256,still:{maxSide:1600,samples:128,seconds:25,perFrame:1}},
+  low:{name:'low',label:'اقتصادية',pixelRatio:1,shadow:1024,ao:false,water:false,detail:0,still:{maxSide:1024,samples:48,seconds:15,perFrame:1}},
+};
+export const TIER_ORDER=['high','medium','low'];
+export function reducedMotion(){return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;}
+export function realismTier({software=false,override=null,maxTextureSize=16384,webgl2=true}={}){
+  const nav=globalThis.navigator||{},ua=String(nav.userAgent||'');
+  const pick=(name,reason)=>{
+    const base=TIERS[name],tier={...base,still:{...base.still},reason};
+    tier.shadow=Math.min(tier.shadow,maxTextureSize||tier.shadow);
+    if(reducedMotion())tier.water=false;
+    return tier;
+  };
+  if(override&&TIERS[override])return pick(override,'chosen');
+  if(software)return pick('low','software renderer');
+  const memory=Number(nav.deviceMemory)||0,cores=Number(nav.hardwareConcurrency)||0;
+  if(nav.connection?.saveData===true)return pick('low','data saver');
+  if((memory&&memory<=2)||(cores&&cores<=2))return pick('low','limited memory or processor');
+  const touchMac=/Macintosh/.test(ua)&&Number(nav.maxTouchPoints)>1;
+  const mobile=nav.userAgentData?.mobile===true||/iPhone|iPad|iPod|Android|Mobile/i.test(ua)||touchMac||
+    (globalThis.matchMedia?.('(pointer: coarse)')?.matches===true&&Math.min(globalThis.screen?.width||1e4,globalThis.screen?.height||1e4)<900);
+  if(mobile)return pick('medium','phone or tablet');
+  if(!webgl2||maxTextureSize<8192)return pick('medium','graphics limits');
+  return pick('high','desktop graphics');
+}
+
+// ------------------------------------------------------------------ sun ----
+// Solar position for a latitude, day of year and local solar hour. Azimuth is
+// measured from north, clockwise. Riyadh (24.7 N), mid-April, mid-afternoon by default.
+export const RIYADH={latitude:24.71,day:105,hour:15.5};
+export function solarPosition({latitude=RIYADH.latitude,day=RIYADH.day,hour=RIYADH.hour}={}){
+  const rad=Math.PI/180,phi=latitude*rad,decl=23.44*rad*Math.sin(2*Math.PI*(284+day)/365),h=(hour-12)*15*rad;
+  const elevation=Math.asin(Math.sin(phi)*Math.sin(decl)+Math.cos(phi)*Math.cos(decl)*Math.cos(h));
+  const azimuth=Math.atan2(Math.sin(h),Math.cos(h)*Math.sin(phi)-Math.tan(decl)*Math.cos(phi))+Math.PI;
+  return {elevation,azimuth};
+}
+// Unit vector toward the sun. north is a horizontal direction in the scene
+// (-Z, the designer's plan convention, unless told otherwise); east = north x up.
+export function sunDirection(position,north=new THREE.Vector3(0,0,-1)){
+  const n=north.clone().setY(0).normalize(),east=new THREE.Vector3().crossVectors(n,new THREE.Vector3(0,1,0)).normalize();
+  const elevation=Math.max(position.elevation,THREE.MathUtils.degToRad(4));
+  return new THREE.Vector3().addScaledVector(n,Math.cos(position.azimuth)*Math.cos(elevation))
+    .addScaledVector(east,Math.sin(position.azimuth)*Math.cos(elevation)).setY(Math.sin(elevation)).normalize();
+}
+// The north that puts the default afternoon sun 35 degrees off a chosen facade,
+// for models that declare no north (the approved artifact): its front stays lit.
+export function northFacing(front,side,offsetDegrees=35){
+  const want=front.clone().multiplyScalar(Math.cos(THREE.MathUtils.degToRad(offsetDegrees))).addScaledVector(side,Math.sin(THREE.MathUtils.degToRad(offsetDegrees)));
+  const base=sunDirection(solarPosition()),turn=Math.atan2(want.x,want.z)-Math.atan2(base.x,base.z);
+  return new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(0,1,0),turn);
+}
+// Warm and dim near the horizon, neutral and strong high in the sky (r160 light units).
+export function sunLight(light,direction){
+  const s=THREE.MathUtils.clamp(direction.y,0,1),warm=1-THREE.MathUtils.smoothstep(s,.05,.6);
+  light.color.setRGB(1,.95-.25*warm,.88-.45*warm);
+  light.intensity=3.4*THREE.MathUtils.smoothstep(s,0,.35)+.4;
+}
+// Orthographic shadow camera around a box, seen from the light: tight, so a
+// villa gets centimetre shadows and a warehouse still fits.
+export function fitShadow(light,box,direction,mapSize){
+  const sphere=box.getBoundingSphere(new THREE.Sphere()),r=Math.max(sphere.radius,1);
+  light.target.position.copy(sphere.center);light.position.copy(sphere.center).addScaledVector(direction,r*2.2);
+  light.target.updateMatrixWorld();light.updateMatrixWorld();
+  const cam=light.shadow.camera,view=new THREE.Matrix4().lookAt(light.position,sphere.center,Math.abs(direction.y)>.999?new THREE.Vector3(0,0,1):new THREE.Vector3(0,1,0)).invert();
+  view.setPosition(0,0,0);
+  const local=new THREE.Box3(),point=new THREE.Vector3();
+  for(let i=0;i<8;i++){point.set(i&1?box.max.x:box.min.x,i&2?box.max.y:box.min.y,i&4?box.max.z:box.min.z).sub(sphere.center).applyMatrix4(view);local.expandByPoint(point);}
+  const pad=r*.02;
+  Object.assign(cam,{left:local.min.x-pad,right:local.max.x+pad,bottom:local.min.y-pad,top:local.max.y+pad,near:Math.max(.05,r*2.2-local.max.z-r*.2),far:r*2.2-local.min.z+r*.2});
+  cam.updateProjectionMatrix();
+  if(mapSize&&light.shadow.mapSize.x!==mapSize){light.shadow.mapSize.set(mapSize,mapSize);light.shadow.map?.dispose();light.shadow.map=null;}
+  const texel=Math.max(local.max.x-local.min.x,local.max.y-local.min.y)/(mapSize||light.shadow.mapSize.x);
+  light.shadow.bias=-.0002;light.shadow.normalBias=Math.min(.08,texel*1.6);
+}
+
+// ------------------------------------------------------------------ sky ----
+// An analytic clear sky with soft fair-weather clouds, as a half-float
+// equirectangular image: the background, the fog colour and, through PMREM,
+// the image-based lighting. No HDR file is downloaded.
+const SKY={zenith:[.16,.33,.72],horizon:[.70,.79,.88],ground:[.34,.30,.25]};
+function hashInt(x,y,seed){let h=Math.imul(x|0,374761393)+Math.imul(y|0,668265263)+Math.imul(seed|0,1442695041)|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295;}
+function valueNoise(x,y,px,py,seed){
+  const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);
+  const x0=((xi%px)+px)%px,x1=(x0+1)%px,y0=((yi%py)+py)%py,y1=(y0+1)%py;
+  const a=hashInt(x0,y0,seed),b=hashInt(x1,y0,seed),c=hashInt(x0,y1,seed),d=hashInt(x1,y1,seed);
+  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
+}
+// Tileable fractal noise over the unit square: integer periods fu, fv.
+function fbm(u,v,fu,fv,octaves,seed){
+  let sum=0,amp=.5,norm=0;
+  for(let o=0;o<octaves;o++){sum+=amp*valueNoise(u*fu,v*fv,fu,fv,seed+o*31);norm+=amp;amp*=.5;fu*=2;fv*=2;}
+  return sum/norm;
+}
+const smooth=(e0,e1,x)=>{const t=Math.min(1,Math.max(0,(x-e0)/(e1-e0)));return t*t*(3-2*t);};
+// Linear radiance of the sky in a direction (x, y, z), sun included as a glow only:
+// the directional light is the sun itself.
+export function skyRadiance(dir,sun,out=[0,0,0]){
+  const y=dir.y;
+  if(y<0){const t=smooth(0,-.25,y);for(let i=0;i<3;i++)out[i]=SKY.horizon[i]*(1-t)*.75+SKY.ground[i]*(.25+t*.75);return out;}
+  const h=Math.pow(1-y,3.2),mu=Math.max(0,dir.x*sun.x+dir.y*sun.y+dir.z*sun.z);
+  const glow=.35*Math.pow(mu,10)+1.4*Math.pow(mu,180),warm=1-smooth(.05,.5,sun.y);
+  out[0]=SKY.zenith[0]*(1-h)+SKY.horizon[0]*h+glow*(1+.2*warm);
+  out[1]=SKY.zenith[1]*(1-h)+SKY.horizon[1]*h+glow*(.92-.1*warm);
+  out[2]=SKY.zenith[2]*(1-h)+SKY.horizon[2]*h+glow*(.8-.3*warm);
+  return out;
+}
+export function createSky(renderer,{sun,size=512,clouds=true}={}){
+  const width=size,height=size/2,data=new Uint16Array(width*height*4),color=[0,0,0],dir=new THREE.Vector3();
+  const texture=new THREE.DataTexture(data,width,height,THREE.RGBAFormat,THREE.HalfFloatType);
+  texture.mapping=THREE.EquirectangularReflectionMapping;texture.colorSpace=THREE.LinearSRGBColorSpace;
+  texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearFilter;texture.generateMipmaps=false;texture.wrapS=THREE.RepeatWrapping;
+  const pmrem=new THREE.PMREMGenerator(renderer);let target=null;
+  const sky={texture,environment:null,fog:new THREE.Color(),sun:new THREE.Vector3(0,1,0),
+    update(direction){
+      sky.sun.copy(direction).normalize();const s=sky.sun;
+      for(let j=0;j<height;j++){
+        const theta=(j+.5)/height*Math.PI,y=Math.cos(theta),r=Math.sin(theta);
+        for(let i=0;i<width;i++){
+          const phi=(i+.5)/width*2*Math.PI;dir.set(-r*Math.cos(phi),y,-r*Math.sin(phi));
+          skyRadiance(dir,s,color);
+          if(clouds&&y>.02){
+            // Sparse soft cumulus, flattened toward the horizon.
+            const u=i/width,v=Math.min(1,(1-y)*1.1),n=fbm(u,v*.5,6,3,4,7)*.75+fbm(u,v,24,6,2,11)*.25;
+            const c=smooth(.56,.8,n)*smooth(.02,.25,y)*.9,lit=.95+.6*Math.pow(Math.max(0,dir.dot(s)),6);
+            for(let k=0;k<3;k++)color[k]=color[k]*(1-c)+lit*[1,.98,.96][k]*c;
+          }
+          const o=(j*width+i)*4;
+          data[o]=THREE.DataUtils.toHalfFloat(color[0]);data[o+1]=THREE.DataUtils.toHalfFloat(color[1]);data[o+2]=THREE.DataUtils.toHalfFloat(color[2]);data[o+3]=15360;
+        }
+      }
+      texture.needsUpdate=true;
+      target?.dispose();target=pmrem.fromEquirectangular(texture);sky.environment=target.texture;
+      dir.set(1,.02,0);skyRadiance(dir,new THREE.Vector3(-1,0,0),color);sky.fog.setRGB(color[0]*.95,color[1]*.95,color[2]*.95,THREE.LinearSRGBColorSpace);
+      return sky;
+    },
+    dispose(){target?.dispose();target=null;pmrem.dispose();texture.dispose();}};
+  return sky.update(sun||new THREE.Vector3(0,1,0));
+}
+
+// ------------------------------------------------------- surface library ----
+// Each surface is one tileable RGBA detail image (R albedo, G roughness, B height,
+// A tint mix), projected in world metres from three axes in the shader, so no
+// model needs UVs or normals. Presets named like acs_pbr.json reuse its values
+// (tests/remediation/test_realism.mjs keeps their colours, roughness and scale equal;
+// painted steel is a paint film, so its metalness is lower here); the others are
+// realism-only. under: the colour of the side and underside faces of a slab or
+// roof (its plastered edge and ceiling), so only the top shows the floor finish.
+export const PBR_PRESETS={
+  plaster:{color:'#e8e4dc',roughness:.85,metalness:0,scale:2.2,pattern:'plaster',tint:'#d8cfbf',albedo:.22,tintMix:.55,roughVar:.25,bump:.45,env:.9},
+  painted_wall:{color:'#eceae4',roughness:.6,metalness:0,scale:2.4,pattern:'plaster',tint:'#e2ddd2',albedo:.08,tintMix:.4,roughVar:.15,bump:.12,env:.9},
+  concrete_exposed:{color:'#b8b5af',roughness:.92,metalness:0,scale:2.8,pattern:'concrete',tint:'#a7a39b',albedo:.3,tintMix:.5,roughVar:.2,bump:.5,env:.8},
+  concrete_polished:{color:'#c4c1bb',roughness:.25,metalness:0,scale:3,pattern:'concrete',tint:'#b9b3a8',albedo:.18,tintMix:.5,roughVar:.2,bump:.08,env:1,under:'#e8e4dc'},
+  ceramic_tile:{color:'#d8d5cf',roughness:.18,metalness:0,scale:1.2,pattern:'tile',tint:'#cbc5ba',albedo:.25,tintMix:.6,roughVar:.5,bump:.35,env:1,under:'#e8e4dc'},
+  stone:{color:'#a99f90',roughness:.8,metalness:0,scale:2,pattern:'ashlar',tint:'#c2b293',albedo:.3,tintMix:.7,roughVar:.25,bump:.9,env:.85},
+  wood:{color:'#7a4a22',roughness:.55,metalness:0,scale:1.4,pattern:'wood',tint:'#5e3818',albedo:.35,tintMix:.6,roughVar:.25,bump:.25,env:.9},
+  steel_structural:{color:'#8f959c',roughness:.45,metalness:.85,scale:1,pattern:'brushed',tint:'#7f858c',albedo:.12,tintMix:.3,roughVar:.3,bump:.05,env:1},
+  steel_painted:{color:'#5f6a72',roughness:.5,metalness:.15,scale:1.2,pattern:'brushed',tint:'#56606a',albedo:.1,tintMix:.3,roughVar:.25,bump:.05,env:1},
+  aluminum:{color:'#c9cdd2',roughness:.3,metalness:.9,scale:.8,pattern:'brushed',tint:'#b8bdc3',albedo:.1,tintMix:.3,roughVar:.25,bump:.04,env:1},
+  glass_clear:{color:'#eaf2f5',roughness:.06,metalness:0,scale:1,pattern:null,opacity:.35,env:1.8},
+  glass_tinted:{color:'#7fa8b5',roughness:.08,metalness:0,scale:1,pattern:null,opacity:.45,env:2},
+  roof_membrane:{color:'#4b4e52',roughness:.9,metalness:0,scale:2.5,pattern:'membrane',tint:'#56595d',albedo:.2,tintMix:.4,roughVar:.15,bump:.3,env:1,under:'#e8e4dc'},
+  asphalt:{color:'#3a3a3d',roughness:.95,metalness:0,scale:3,pattern:'concrete',tint:'#4a4946',albedo:.35,tintMix:.4,roughVar:.1,bump:.6,env:1},
+  soil:{color:'#8a7a5f',roughness:.95,metalness:0,scale:3,pattern:'sand',tint:'#76664c',albedo:.3,tintMix:.6,roughVar:.1,bump:.6,env:.7},
+  fabric:{color:'#5b6a86',roughness:.9,metalness:0,scale:1,pattern:'plaster',tint:'#4f5c75',albedo:.15,tintMix:.3,roughVar:.1,bump:.2,env:.8},
+  plastic:{color:'#d0d3d8',roughness:.4,metalness:0,scale:1,pattern:null,env:1},
+  rack_steel:{color:'#3a6ea5',roughness:.45,metalness:.25,scale:1,pattern:'brushed',tint:'#33639a',albedo:.08,tintMix:.3,roughVar:.25,bump:.03,env:1},
+  carton:{color:'#b98e57',roughness:.85,metalness:0,scale:.8,pattern:'plaster',tint:'#a67c49',albedo:.2,tintMix:.5,roughVar:.1,bump:.2,env:.8},
+  safety_paint:{color:'#f2b705',roughness:.5,metalness:0,scale:1,pattern:null,env:.9},
+  // Realism-only surfaces: the site, water and the industrial envelope.
+  sand:{color:'#d6c39f',roughness:.96,metalness:0,scale:3,pattern:'sand',tint:'#bfa77f',albedo:.28,tintMix:.55,roughVar:.08,bump:.7,env:1},
+  desert:{color:'#c8b28a',roughness:.97,metalness:0,scale:11,pattern:'sand',tint:'#b8a077',albedo:.16,tintMix:.3,roughVar:.08,bump:.6,env:1},
+  grass:{color:'#557d33',roughness:.92,metalness:0,scale:2.5,pattern:'grass',tint:'#8c9b45',albedo:.55,tintMix:.45,roughVar:.1,bump:.9,env:.9},
+  wood_deck:{color:'#94653e',roughness:.7,metalness:0,scale:2.4,pattern:'planks',tint:'#6f4a2b',albedo:.4,tintMix:.6,roughVar:.25,bump:.55,env:.85},
+  paving:{color:'#d3c9b5',roughness:.82,metalness:0,scale:1.6,pattern:'pavers',tint:'#bdae93',albedo:.25,tintMix:.6,roughVar:.25,bump:.7,env:.8},
+  pool_tile:{color:'#e7eef0',roughness:.25,metalness:0,scale:.5,pattern:'mosaic',tint:'#c7dfe6',albedo:.15,tintMix:.5,roughVar:.4,bump:.3,env:1},
+  coping:{color:'#ece5d6',roughness:.6,metalness:0,scale:1.2,pattern:'concrete',tint:'#ddd3bf',albedo:.15,tintMix:.5,roughVar:.2,bump:.25,env:.9},
+  metal_cladding:{color:'#c3c8cc',roughness:.42,metalness:.15,scale:1,pattern:'flutes',tint:'#b2b8bd',albedo:.08,tintMix:.3,roughVar:.2,bump:1.2,env:1},
+  water:{color:'#1f8c9e',roughness:.05,metalness:0,scale:1,pattern:null,opacity:.86,env:1.25,water:true},
+};
+// acs_pbr.json engineering_material_map, mirrored (the approved compiler's
+// material names): kept equal by tests/remediation/test_realism.mjs.
+export const ENGINEERING_MATERIAL_MAP={wall:'painted_wall',ceiling:'plaster',floor:'ceramic_tile',door:'wood',window:'glass_clear',steel:'steel_structural',beam:'steel_painted',deck:'steel_painted',frame:'rack_steel',guard:'safety_paint',goods:'carton',pallet:'wood',belt:'plastic',furn:'wood',furn_soft:'fabric',ac:'aluminum',dockdoor:'steel_painted',counter:'stone',roof:'roof_membrane'};
+// The compiler's site and glazing materials the map leaves out.
+const SITE_MATERIAL_MAP={water:'water',pool_wall:'pool_tile',grass:'grass',deck_wood:'wood_deck',paving:'paving',concrete_m:'concrete_exposed',door_glass:'glass_clear',leaf:'grass'};
+
+// Tileable detail images, generated once per surface pattern and size.
+function detailPixels(pattern,size){
+  const px=new Uint8Array(size*size*4),rnd=(a,b,s)=>hashInt(a,b,s);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const u=x/size,v=y/size;let R=.5,G=.5,B=.5,A=0;
+    if(pattern==='plaster'){
+      const m=fbm(u,v,4,4,4,1),g=fbm(u,v,64,64,2,2),s=fbm(u,v,16,16,3,3);
+      R=.5+(m-.5)*.7+(g-.5)*.4;G=.5+(s-.5)*.9;B=.5+(g-.5)*.8+(s-.5)*.5;A=smooth(.35,.75,m);
+    }else if(pattern==='concrete'){
+      const m=fbm(u,v,3,3,4,5),g=fbm(u,v,48,48,3,6),pore=rnd(x,y,9)>.985?1:0;
+      R=.5+(m-.5)*.55+(g-.5)*.35-pore*.25;G=.5+(g-.5)*.6+pore*.3;B=.5+(g-.5)*.6-pore*.4;A=smooth(.3,.8,fbm(u,v,2,2,3,8));
+    }else if(pattern==='tile'){
+      // 2 x 2 tiles of 60 cm per 1.2 m, 3 mm grout, faint veining.
+      const cu=Math.floor(u*2),cv=Math.floor(v*2),fu=u*2-cu,fv=v*2-cv,j=Math.max(1.2/size,.0025)*2,joint=fu<j||fv<j;
+      const vein=fbm(u+rnd(cu,cv,3),v,6,6,4,13);
+      R=joint?.32:.5+(vein-.5)*.25;G=joint?.85:.4;B=joint?.15:.55;A=joint?0:rnd(cu,cv,4)*.7+smooth(.6,.8,vein)*.3;
+    }else if(pattern==='pavers'){
+      // 40 x 20 cm pavers in running bond over 1.6 m: 4 across, 8 down.
+      const row=Math.floor(v*8),shift=row%2?.5:0,cu=Math.floor(u*4+shift),fu=u*4+shift-cu,fv=v*8-row;
+      const e=Math.min(fu,1-fu,fv*.5,(1-fv)*.5),g=fbm(u,v,32,32,2,15);
+      B=e<.02?.1:.35+.3*smooth(.02,.09,e)+(g-.5)*.2;R=e<.02?.38:.5+(g-.5)*.3;G=e<.02?.8:.5+(g-.5)*.3;A=rnd(((cu%4)+4)%4,row,16);
+    }else if(pattern==='ashlar'){
+      // Limestone cladding over 2 m: 25 cm courses, 50 cm blocks, half bond, thin light joints.
+      const row=Math.floor(v*8),shift=row%2?.5:0,cu=Math.floor(u*4+shift),fu=u*4+shift-cu,fv=v*8-row;
+      const e=Math.min(fu*2,(1-fu)*2,fv,1-fv),g=fbm(u,v,24,24,3,17),k=rnd(((cu%4)+4)%4,row,18);
+      const joint=e<.035;R=joint?.62:.5+(g-.5)*.35+(k-.5)*.15;G=joint?.7:.5+(g-.5)*.4;B=joint?.15:.45+.25*smooth(.035,.12,e)+(g-.5)*.3;A=joint?0:k;
+    }else if(pattern==='grass'){
+      const blade=fbm(u,v,96,96,2,21),clump=fbm(u,v,24,24,3,22),patch=fbm(u,v,3,3,3,23);
+      R=.5+(blade-.5)*.9+(clump-.5)*.4;G=.5+(blade-.5)*.4;B=blade*.7+clump*.3;A=smooth(.45,.75,patch)*.8+(rnd(x,y,24)>.97?.2:0);
+    }else if(pattern==='sand'){
+      const g=fbm(u,v,48,48,2,31),m=fbm(u,v,4,4,3,32),ripple=.5+.5*Math.sin((v*10+fbm(u,v,3,3,2,33)*1.5)*2*Math.PI),peb=rnd(x,y,34)>.975?1:0;
+      R=.5+(m-.5)*.35+(g-.5)*.35-peb*.2;G=.5+(g-.5)*.3;B=.35+ripple*.25+(g-.5)*.4+peb*.2;A=Math.min(1,smooth(.4,.8,m)*.7+peb);
+    }else if(pattern==='planks'){
+      // 15 cm deck boards along u with 6 mm gaps and staggered butt joints.
+      const n=16,row=Math.floor(v*n),fv=v*n-row,end=rnd(row,0,41),gap=fv<.04||fv>.96,butt=Math.abs(((u-end)%.5+.5)%.5)<.004;
+      const grain=fbm(u,v,4,128,3,42),k=rnd(row,1,43);
+      R=gap||butt?.18:.5+(grain-.5)*.6;G=gap?.9:.5+(grain-.5)*.4;B=gap||butt?.05:.55+(grain-.5)*.3;A=k;
+    }else if(pattern==='wood'){
+      const grain=fbm(u,v,2,48,4,44);R=.5+(grain-.5)*.7;G=.5+(grain-.5)*.3;B=.5+(grain-.5)*.3;A=smooth(.4,.7,grain);
+    }else if(pattern==='brushed'){
+      const s=fbm(u,v,4,192,2,51);R=.5+(s-.5)*.35;G=.5+(s-.5)*.6;B=.5+(s-.5)*.2;A=fbm(u,v,2,2,2,52)*.5;
+    }else if(pattern==='membrane'){
+      const g=fbm(u,v,64,64,2,61),seam=Math.abs((u*3%1)-.5)>.495;R=.5+(g-.5)*.3;G=.5+(g-.5)*.3;B=seam?.85:.45+(g-.5)*.3;A=fbm(u,v,2,2,3,62);
+    }else if(pattern==='mosaic'){
+      // 2.5 cm pool mosaic: 20 per 50 cm, light grout.
+      const cu=Math.floor(u*20),cv=Math.floor(v*20),fu=u*20-cu,fv=v*20-cv,joint=fu<.1||fv<.1;
+      R=joint?.62:.5;G=joint?.8:.3;B=joint?.25:.55;A=joint?0:rnd(cu,cv,71);
+    }else if(pattern==='flutes'){
+      // Trapezoidal steel cladding, 8 ribs per metre across u.
+      const t=u*8%1,rib=smooth(.05,.2,t)*(1-smooth(.45,.6,t)),g=fbm(u,v,8,64,2,81);
+      R=.5+(g-.5)*.15-(t<.04?.08:0);G=.5+(g-.5)*.3;B=.25+.5*rib;A=fbm(u,v,2,2,2,82)*.4;
+    }
+    const o=(y*size+x)*4,c=k=>Math.max(0,Math.min(255,Math.round(k*255)));
+    px[o]=c(R);px[o+1]=c(G);px[o+2]=c(B);px[o+3]=c(A);
+  }
+  return px;
+}
+
+// ------------------------------------------------------- shader patches ----
+const DETAIL_VERTEX=`#include <project_vertex>
+#ifdef USE_INSTANCING
+  vAcsWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.0)).xyz;
+#else
+  vAcsWorld=(modelMatrix*vec4(transformed,1.0)).xyz;
+#endif`;
+const PERTURB=`
+varying vec3 vAcsWorld;
+vec3 acsPerturb(vec3 surfPos,vec3 surfNorm,vec2 dHdxy,float faceDir){
+  vec3 sx=normalize(dFdx(surfPos)),sy=normalize(dFdy(surfPos)),r1=cross(sy,surfNorm),r2=cross(surfNorm,sx);
+  float det=dot(sx,r1)*faceDir;vec3 grad=sign(det)*(dHdxy.x*r1+dHdxy.y*r2);
+  return normalize(abs(det)*surfNorm-grad);
+}`;
+function patchDetail(material,uniforms){
+  material.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,uniforms);
+    shader.vertexShader='varying vec3 vAcsWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',DETAIL_VERTEX);
+    shader.fragmentShader=`uniform sampler2D acsDetail;uniform float acsScale;uniform vec3 acsTint;uniform vec4 acsParams;uniform vec4 acsUnder;${PERTURB}
+vec3 acsNormal;float acsMacro;
+vec4 acsSample(){
+  acsNormal=normalize(cross(dFdx(vAcsWorld),dFdy(vAcsWorld)));vec3 w=pow(abs(acsNormal),vec3(4.0));w/=max(w.x+w.y+w.z,1e-4);
+  vec3 p=vAcsWorld/acsScale;
+  // A second, much larger sample breaks the repetition of the tile across a big surface.
+  acsMacro=texture2D(acsDetail,vAcsWorld.xz/(acsScale*9.37)+0.31).a*w.y+texture2D(acsDetail,vec2(vAcsWorld.x+vAcsWorld.z,vAcsWorld.y)/(acsScale*9.37)).a*(1.0-w.y);
+  return texture2D(acsDetail,p.zy)*w.x+texture2D(acsDetail,p.xz)*w.y+texture2D(acsDetail,vec2(p.x,p.y))*w.z;
+}
+`+shader.fragmentShader
+      .replace('#include <color_fragment>','#include <color_fragment>\nvec4 acsD=acsSample();\nfloat acsTop=mix(1.0,smoothstep(0.35,0.6,acsNormal.y),acsUnder.a);\ndiffuseColor.rgb=mix(acsUnder.rgb,diffuseColor.rgb,acsTop);\ndiffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*acsTint,acsD.a*acsParams.w)*clamp(1.0+(acsD.r-0.5)*2.0*acsParams.x+(acsMacro-0.5)*0.22,0.0,2.0);')
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(0.88,clamp(roughnessFactor+(acsD.g-0.5)*acsParams.y,0.03,1.0),acsTop);')
+      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=acsPerturb(-vViewPosition,normal,vec2(dFdx(acsD.b),dFdy(acsD.b))*acsParams.z,faceDirection);');
+  };
+  material.customProgramCacheKey=()=>'acs-detail-2';
+}
+// Economy tier: only a slab's or roof's plastered edge and ceiling (no texture).
+function patchUnder(material,under){
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.acsUnder={value:under};
+    shader.vertexShader='varying vec3 vAcsWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',DETAIL_VERTEX);
+    shader.fragmentShader='uniform vec3 acsUnder;varying vec3 vAcsWorld;\n'+shader.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\nfloat acsTop=smoothstep(0.35,0.6,normalize(cross(dFdx(vAcsWorld),dFdy(vAcsWorld))).y);\ndiffuseColor.rgb=mix(acsUnder,diffuseColor.rgb,acsTop);');
+  };
+  material.customProgramCacheKey=()=>'acs-under-1';
+}
+// Pool water: a sum of slow travelling waves, evaluated in world space on the
+// horizontal face (no UVs, no normal map download); the sides stay flat.
+function patchWater(material,uniforms){
+  material.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,uniforms);
+    shader.vertexShader='varying vec3 vAcsWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',DETAIL_VERTEX);
+    shader.fragmentShader=`uniform float acsTime;uniform float acsWaveScale;${PERTURB}
+vec2 acsWave(vec2 p,vec2 d,float k,float s,float a){float ph=dot(p,d)*k+acsTime*s;return d*(a*k*cos(ph));}
+`+shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+{
+  vec3 nW=normalize(cross(dFdx(vAcsWorld),dFdy(vAcsWorld)));
+  if(abs(nW.y)>0.6){
+    vec2 p=vAcsWorld.xz,g=vec2(0.0);
+    g+=acsWave(p,normalize(vec2(1.0,0.35)),2.1,1.3,0.020);g+=acsWave(p,normalize(vec2(-0.45,1.0)),3.3,1.7,0.012);
+    g+=acsWave(p,normalize(vec2(0.8,-0.7)),5.9,2.3,0.006);g+=acsWave(p,normalize(vec2(-1.0,-0.2)),9.7,3.1,0.003);
+    g+=acsWave(p,normalize(vec2(0.2,1.0)),15.0,4.2,0.0015);
+    vec3 w=normalize(vec3(-g.x*acsWaveScale,1.0,-g.y*acsWaveScale));
+    normal=normalize((viewMatrix*vec4(w,0.0)).xyz);
+  }
+}`);
+  };
+  material.customProgramCacheKey=()=>'acs-water-1';
+}
+
+// ------------------------------------------------------------ the look ----
+// Registers meshes with a surface kind and swaps their material for a realistic
+// variant, reversibly. Variants are shared per (kind, source material, colour policy).
+// Groups let a viewer switch walls, floors or everything separately.
+export function createLook({tier=TIERS.medium,maxAnisotropy=4}={}){
+  const textures=new Map(),variants=new Map(),parts=new Map(),groups=new Map(),water=[];
+  const time={value:0},waveScale={value:1};
+  function detailTexture(pattern){
+    if(!textures.has(pattern)){
+      const size=tier.detail||256,texture=new THREE.DataTexture(detailPixels(pattern,size),size,size);
+      texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearMipmapLinearFilter;
+      texture.generateMipmaps=true;texture.anisotropy=Math.min(8,maxAnisotropy);texture.colorSpace=THREE.NoColorSpace;texture.needsUpdate=true;
+      textures.set(pattern,texture);
+    }
+    return textures.get(pattern);
+  }
+  function variant(kind,source,keepColor){
+    const preset=PBR_PRESETS[kind],key=kind+'|'+(source?.uuid||'-')+'|'+(keepColor?1:0);
+    if(!preset)return source;
+    if(variants.has(key))return variants.get(key);
+    // The economy tier keeps the colours and the light, not the shader work.
+    const plain=!(tier.detail>0),glass=/^glass/.test(kind),physical=!plain&&(glass||preset.water);
+    const material=physical?new THREE.MeshPhysicalMaterial():new THREE.MeshStandardMaterial();
+    material.name='acs-realism:'+kind;
+    material.color.set(keepColor&&source?.color?source.color:preset.color);
+    material.roughness=preset.roughness;material.metalness=preset.metalness;material.envMapIntensity=preset.env??1;
+    if(source){
+      for(const k of ['side','vertexColors','flatShading','clippingPlanes','clipShadows','alphaTest','alphaMap','polygonOffset','polygonOffsetFactor','polygonOffsetUnits'])if(source[k]!==undefined)material[k]=source[k];
+      if(keepColor&&source.transparent){material.transparent=true;material.opacity=source.opacity;material.depthWrite=source.depthWrite;}
+      if(keepColor&&source.map)material.map=source.map;
+    }
+    if(preset.opacity!=null){material.transparent=true;material.opacity=preset.opacity;material.depthWrite=false;}
+    if(glass){material.side=THREE.DoubleSide;if(physical){material.specularIntensity=1;material.ior=1.5;}}
+    if(plain){if(preset.under)patchUnder(material,new THREE.Color(preset.under));}
+    else if(preset.water){material.clearcoat=.6;material.clearcoatRoughness=.06;patchWater(material,{acsTime:time,acsWaveScale:waveScale});}
+    else if(preset.pattern){
+      // The tint is a colour ratio, so it also shifts a kept (designer) colour.
+      const base=new THREE.Color(preset.color),t=new THREE.Color(preset.tint);
+      const tint=new THREE.Color(t.r/Math.max(base.r,1e-3),t.g/Math.max(base.g,1e-3),t.b/Math.max(base.b,1e-3));
+      const under=preset.under?new THREE.Color(preset.under):null;
+      patchDetail(material,{acsDetail:{value:detailTexture(preset.pattern)},acsScale:{value:preset.scale},acsTint:{value:tint},
+        acsUnder:{value:under?new THREE.Vector4(under.r,under.g,under.b,1):new THREE.Vector4(0,0,0,0)},
+        acsParams:{value:new THREE.Vector4(preset.albedo??.2,preset.roughVar??.2,(preset.bump??.3)*.02,keepColor?Math.min(.35,preset.tintMix??.5):preset.tintMix??.5)}});
+    }
+    material.userData.acsAssumedFinish=true;material.userData.acsRealism=kind;
+    variants.set(key,material);return material;
+  }
+  const look={
+    tier,kinds:{},
+    // kind: a PBR_PRESETS key or null (left as delivered). Returns whether it is realistic.
+    assign(mesh,kind,{group='other',keepColor=false}={}){
+      if(!mesh?.isMesh||!PBR_PRESETS[kind])return false;
+      const source=Array.isArray(mesh.material)?null:mesh.material;if(!source)return false;
+      const prior=parts.get(mesh);
+      const part=prior||{mesh,source,castShadow:mesh.castShadow,on:false};
+      part.kind=kind;part.keepColor=keepColor;part.group=group;parts.set(mesh,part);
+      if(!groups.has(group))groups.set(group,true);
+      look.kinds[kind]=(look.kinds[kind]||0)+(prior?0:1);
+      if(PBR_PRESETS[kind].water&&!water.includes(mesh))water.push(mesh);
+      if(part.on||groups.get(group))apply(part,true);
+      return true;
+    },
+    kindOf(mesh){return parts.get(mesh)?.kind||null;},
+    setGroup(group,on){groups.set(group,on);for(const part of parts.values())if(part.group===group)apply(part,on);},
+    groupOn(group){return groups.get(group)!==false;},
+    get count(){return parts.size;},
+    get hasWater(){return water.some(mesh=>parts.get(mesh)?.on&&mesh.visible!==false);},
+    waterMeshes(){return water.filter(mesh=>parts.get(mesh)?.on);},
+    tick(now){time.value=(now||0)/1000;},
+    setWaveScale(value){waveScale.value=value;},
+    sourceOf(mesh){return parts.get(mesh)?.source||mesh.material;},
+    // Run fn with every registered mesh on its delivered material (AR export, preview).
+    withSource(fn){const on=[...parts.values()].filter(part=>part.on);on.forEach(part=>apply(part,false));try{return fn();}finally{on.forEach(part=>apply(part,true));}},
+    dispose(){for(const part of parts.values())apply(part,false);variants.forEach(material=>material.dispose());textures.forEach(texture=>texture.dispose());variants.clear();textures.clear();parts.clear();},
+  };
+  function apply(part,on){
+    const {mesh}=part;
+    if(on){
+      mesh.material=variant(part.kind,part.source,part.keepColor);
+      // Glass and water let the sun through; everything else keeps its shadow.
+      mesh.castShadow=/^glass/.test(part.kind)||part.kind==='water'?false:part.castShadow;
+    }else{mesh.material=part.source;mesh.castShadow=part.castShadow;}
+    part.on=on;
+  }
+  return look;
+}
+
+// ---------------------------------------------------- classification ----
+// Designer model (model.glb): a surface kind from the names a part carries
+// (material, mesh, then its parents) and, failing that, its colour and shape.
+const RULES=[
+  ['coping',/coping|pool[_\s-]?(edge|wall|tile|border|surround)|حافة المسبح/],
+  ['wood_deck',/pool[_\s-]?deck|deck|terrace|decking|سطح المسبح|تراس|جلسة خارجية|خشب خارجي/],
+  ['water',/pool|swim|water|jacuzzi|fountain|مسبح|ماء|نافورة/],
+  ['glass_tinted',/glass|glaz|window|curtain|skylight|زجاج|نافذ|شباك/],
+  ['aluminum',/sectional|roller|shutter|overhead|frame|mullion|louver|louvre|الألمنيوم|ألمنيوم/],
+  ['steel_painted',/gate|fence|rail|guard|balustrade|grille|grill|canopy|shade|pergola|بوابة|سياج|درابزين|مظلة/],
+  ['wood',/door|باب/],
+  ['plaster',/parapet|دروة|boundary|compound|perimeter|سور/],
+  ['metal_cladding',/cold|insulat|sandwich|cladding|panel|corrugat|steel[_\s-]?wall|metal[_\s-]?wall/],
+  ['stone',/stone|plinth|base[_\s-]?course|حجر|رخام|marble|granite/],
+  ['painted_wall',/wall[_\s-]?int|int[_\s-]?wall|interior|partition|^l\d+[_\s-]int$|_int$|داخلي/],
+  ['plaster',/wall|ext|facade|façade|elevation|envelope|جدار|واجهة/],
+  ['roof_membrane',/roof|سقف|سطح|^rf$|^rf[_\s-]/],
+  ['stair',/stair|step|درج|سلم/],
+  ['concrete_polished',/slab|floor|بلاطة|أرضية|ceiling/],
+  ['grass',/grass|lawn|garden|green|turf|planter|bed|حديقة|عشب|زرع|نجيل/],
+  ['asphalt',/asphalt|road|street|parking|car[_\s-]?park|driveway|شارع|طريق|أسفلت|موقف/],
+  ['paving',/paving|pav|path|walk|court|plaza|patio|sidewalk|kerb|curb|ممر|رصيف|رصف|فناء|بلاط خارجي/],
+  ['sand',/ground|site|plot|land|terrain|soil|sand|earth|gravel|أرض|موقع|رمل|تربة|حصى/],
+  ['rack_steel',/rack|shelf|shelving|رف/],
+  ['steel_structural',/beam|column|truss|crane|structure|steel|عمود|كمرة/],
+  ['wood',/pallet|wood|timber|خشب/],
+  ['carton',/goods|carton|box|cargo|بضاع/],
+  ['concrete_exposed',/dock|ramp|leveller|leveler|concrete|خرسان|منصة/],
+  ['keep',/furn|sofa|bed|table|chair|desk|cabinet|kitchen|wc|toilet|sink|carpet|rug|counter|bath|أثاث|car|truck|forklift|tree|plant|palm|shrub|leaf|شجر|نخل|stall|line|mark|sign|light|lamp|mep|duct|pipe|cam/],
+];
+// Colour kinds stay as the designer painted them; finishes take a realistic colour
+// unless the designer chose a clearly coloured (non-grey) finish.
+const KEEP_COLOR=new Set(['rack_steel','steel_structural','carton','wood','steel_painted','aluminum']);
+export function hsl(color){const out={};new THREE.Color(color).getHSL(out,THREE.SRGBColorSpace);return out;}
+export function classifyDesignerPart(names,{color=null,vertexColors=false,flat=false,industrial=false}={}){
+  let kind=null;
+  for(const name of names){
+    const text=String(name||'').toLowerCase();if(!text)continue;
+    const rule=RULES.find(([,pattern])=>pattern.test(text));
+    if(rule){kind=rule[0];break;}
+  }
+  if(kind==='keep')return {kind:null,keepColor:true,reason:'name'};
+  if(kind==='stair')kind=industrial?'concrete_exposed':'stone';
+  if(kind==='roof_membrane'&&industrial)kind='metal_cladding';
+  if(kind==='plaster'&&industrial&&!names.some(name=>/parapet|دروة|boundary|compound|perimeter|سور/i.test(String(name||''))))kind='metal_cladding';
+  if(!kind&&color){
+    // No telling name: a clearly blue flat part is water, a green one a lawn.
+    const {h,s,l}=hsl(color);
+    if(flat&&s>.25&&h>.47&&h<.62&&l>.35)kind='water';
+    else if(flat&&s>.18&&h>.2&&h<.42)kind='grass';
+  }
+  if(!kind)return vertexColors?{kind:'plaster',keepColor:true,reason:'vertex colours'}:{kind:null,keepColor:true,reason:'unknown'};
+  let keepColor=KEEP_COLOR.has(kind)||vertexColors;
+  if(!keepColor&&color&&['plaster','painted_wall','stone','metal_cladding'].includes(kind)){const {s}=hsl(color);keepColor=s>=.22;}
+  return {kind,keepColor,reason:'name'};
+}
+// Approved artifact: the compiler's material name (acs_pbr engineering map) and
+// node identity. Owner-chosen colours ('wall@#hex') are kept; only the realism
+// detail is added to them.
+export function classifyApprovedPart({kind,level,roofLevel=false,material='',finish=null,industrial=false}){
+  const [base,tint]=String(material||'').split('@');
+  const keepColor=Boolean(tint);
+  if(kind==='SITE'){
+    if(base==='floor')return {kind:'sand',keepColor:false,group:'site'};
+    const site=SITE_MATERIAL_MAP[base];return site?{kind:site,keepColor:false,group:'site'}:null;
+  }
+  if(kind==='WALL'&&base==='wall'){
+    if(finish==='industrial_cladding')return {kind:'metal_cladding',keepColor:false,group:'walls'};
+    if(finish==='plaster')return {kind:'plaster',keepColor:false,group:'walls'};
+    return {kind:roofLevel?'plaster':'painted_wall',keepColor:true,group:'walls'};
+  }
+  if(kind==='FLOOR'&&base==='floor')return {kind:roofLevel?'roof_membrane':'concrete_polished',keepColor,group:'floors'};
+  if(kind==='ROOF')return {kind:'roof_membrane',keepColor,group:'other'};
+  if(base==='window')return {kind:'glass_tinted',keepColor:false,group:'other'};
+  if(base==='door_glass')return {kind:'glass_clear',keepColor:false,group:'other'};
+  if(base==='door'||base==='dockdoor')return {kind:ENGINEERING_MATERIAL_MAP[base],keepColor,group:'other'};
+  if(['FURN','OBJ','SAFETY'].includes(kind)&&ENGINEERING_MATERIAL_MAP[base])return {kind:ENGINEERING_MATERIAL_MAP[base],keepColor:true,group:'other'};
+  if(base==='ceiling')return {kind:'plaster',keepColor,group:'other'};
+  return null;
+}
+
+// --------------------------------------------------------------- AO pass ----
+// Ground-truth AO (three's GTAOPass) for settled frames on capable devices only.
+// Loaded on demand; any failure leaves the plain renderer in place.
+export async function createAmbientOcclusion(renderer,scene,camera,{clippingPlanes=null,transparent=()=>false,focus=()=>0}={}){
+  const [{EffectComposer},{RenderPass},{GTAOPass},{OutputPass}]=await Promise.all([
+    import('three/addons/postprocessing/EffectComposer.js'),import('three/addons/postprocessing/RenderPass.js'),
+    import('three/addons/postprocessing/GTAOPass.js'),import('three/addons/postprocessing/OutputPass.js')]);
+  const size=renderer.getDrawingBufferSize(new THREE.Vector2());
+  const target=new THREE.WebGLRenderTarget(Math.max(1,size.x),Math.max(1,size.y),{type:THREE.HalfFloatType,samples:Math.min(4,renderer.capabilities.maxSamples||0)});
+  const composer=new EffectComposer(renderer,target);composer.addPass(new RenderPass(scene,camera));
+  const gtao=new GTAOPass(scene,camera,Math.max(1,size.x),Math.max(1,size.y));
+  gtao.output=GTAOPass.OUTPUT.Default;gtao.blendIntensity=.9;
+  gtao.updateGtaoMaterial({radius:.9,distanceExponent:1.4,thickness:1.2,scale:1,samples:12,distanceFallOff:1,screenSpaceRadius:false});
+  gtao.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:6,rings:2,samples:12});
+  // Face normals from screen derivatives: a designer model often carries no normals.
+  gtao.normalMaterial.flatShading=true;gtao.normalMaterial.needsUpdate=true;
+  if(clippingPlanes)gtao.normalMaterial.clippingPlanes=clippingPlanes;
+  // Glass and water do not occlude; neither does a hidden part.
+  const hide=gtao.overrideVisibility.bind(gtao);
+  gtao.overrideVisibility=()=>{hide();scene.traverse(object=>{if(object.isMesh&&object.visible&&transparent(object))object.visible=false;});};
+  composer.addPass(gtao);composer.addPass(new OutputPass());
+  let width=size.x,height=size.y,ratio=renderer.getPixelRatio();
+  return {
+    render(){
+      const now=renderer.getDrawingBufferSize(new THREE.Vector2());
+      if(now.x!==width||now.y!==height||renderer.getPixelRatio()!==ratio){ratio=renderer.getPixelRatio();composer.setPixelRatio(ratio);const css=renderer.getSize(new THREE.Vector2());composer.setSize(css.x,css.y);width=now.x;height=now.y;}
+      // Depth precision: a far camera gets a near plane that scales with its
+      // distance, so the AO does not read depth noise as occlusion.
+      const near=camera.near,wanted=Math.max(near,focus()*.004);
+      if(wanted!==near){camera.near=wanted;camera.updateProjectionMatrix();}
+      try{composer.render();}finally{if(wanted!==near){camera.near=near;camera.updateProjectionMatrix();}}
+    },
+    dispose(){gtao.dispose();composer.dispose();target.dispose();},
+  };
+}
+
+// --------------------------------------------------------- still image ----
+// «صورة واقعية»: progressive accumulation of the current camera into a half-float
+// image. Each sample jitters the camera by a sub-pixel (anti-aliasing), the sun
+// across its disc (soft shadows) and adds one shadowed light from a random sky
+// direction in place of part of the unshadowed sky light, so courtyards, eaves
+// and rooms darken where the sky cannot reach them (sky occlusion). One to four
+// samples per display frame: the page keeps responding, and time and size are
+// capped by the device tier. The finished image is offered as a PNG download.
+const QUAD_VERTEX='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}';
+const ACES=`vec3 acsRRT(vec3 v){vec3 a=v*(v+0.0245786)-0.000090537;vec3 b=v*(0.983729*v+0.4329510)+0.238081;return a/b;}
+vec3 acsACES(vec3 c){const mat3 i=mat3(vec3(0.59719,0.07600,0.02840),vec3(0.35458,0.90834,0.13383),vec3(0.04823,0.01566,0.83777));
+const mat3 o=mat3(vec3(1.60475,-0.10208,-0.00327),vec3(-0.53108,1.10813,-0.07276),vec3(-0.07367,-0.00605,1.07602));
+c*=exposure/0.6;c=i*c;c=acsRRT(c);c=o*c;return clamp(c,0.0,1.0);}
+vec3 acsSRGB(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c));}`;
+function halton(index,base){let f=1,r=0,i=index;while(i>0){f/=base;r+=f*(i%base);i=Math.floor(i/base);}return r;}
+export function stillSize(aspect,maxSide,limit=8192){
+  const side=Math.max(256,Math.min(maxSide,limit));
+  return aspect>=1?{width:side,height:Math.max(1,Math.round(side/aspect))}:{width:Math.max(1,Math.round(side*aspect)),height:side};
+}
+export function createStill({renderer,scene,camera,host,sun,bounds,tier,lights=[],onStart,onEnd,fileName='acs-realistic.png'}){
+  let job=null,overlay=null,url=null;
+  const el=(tag,text,parent)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;parent?.append(node);return node;};
+  function ui(){
+    overlay?.remove();
+    overlay=el('div',null,host);overlay.className='acs-still';overlay.setAttribute('role','status');overlay.setAttribute('aria-live','polite');
+    overlay.style.cssText='position:absolute;inset-inline:10px;bottom:10px;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:rgba(8,16,28,.78);color:#fff;font-size:14px;line-height:1.5';
+    const text=el('span','',overlay);text.style.cssText='flex:1 1 160px';
+    const bar=el('progress',null,overlay);bar.max=100;bar.value=0;bar.style.cssText='flex:1 1 120px;height:10px';
+    const actions=el('div',null,overlay);actions.style.cssText='display:flex;gap:6px;flex-wrap:wrap';
+    return {text,bar,actions};
+  }
+  function button(label,action,parent){const b=el('button',label,parent);b.type='button';b.style.cssText='min-height:40px;padding:6px 12px';b.addEventListener('click',action);return b;}
+  function restore(){
+    if(!job)return;
+    const s=job.saved;
+    camera.clearViewOffset();camera.updateProjectionMatrix();
+    sun.position.copy(s.sunPosition);sun.target.updateMatrixWorld();
+    if(s.sunMap!==sun.shadow.mapSize.x){sun.shadow.mapSize.set(s.sunMap,s.sunMap);sun.shadow.map?.dispose();sun.shadow.map=null;}
+    scene.remove(job.skyLight,job.skyLight.target);job.skyLight.shadow.map?.dispose();job.skyLight.dispose?.();
+    for(const [light,intensity] of s.lights)light.intensity=intensity;
+    for(const [material,value] of s.env)material.envMapIntensity=value;
+    renderer.shadowMap.autoUpdate=s.autoUpdate;renderer.shadowMap.needsUpdate=true;
+    renderer.setRenderTarget(null);
+    for(const target of job.targets)target.dispose();job.quad.geometry.dispose();job.accumulate.dispose();job.display.dispose();
+  }
+  function stop(state){
+    if(!job)return;cancelAnimationFrame(job.frame);restore();const done=job;job=null;
+    if(overlay)overlay.dataset.acsStillState=state;
+    if(state!=='done'){overlay?.remove();overlay=null;onEnd?.(state);}
+    return done;
+  }
+  function close(){
+    const open=Boolean(job||overlay);if(job)stop('cancelled');
+    overlay?.remove();overlay=null;if(url){URL.revokeObjectURL(url);url=null;}
+    if(open)onEnd?.('closed');
+  }
+  function start(options={}){
+    if(job)return;close();
+    const settings={...tier.still,...options};
+    const gl=renderer.getContext(),limit=Math.min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)||8192);
+    const drawing=renderer.getDrawingBufferSize(new THREE.Vector2()),{width,height}=stillSize(drawing.x/Math.max(1,drawing.y),settings.maxSide,limit);
+    const floatOK=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float');
+    const type=floatOK?THREE.HalfFloatType:THREE.UnsignedByteType,opts={type,depthBuffer:false,magFilter:THREE.LinearFilter,minFilter:THREE.LinearFilter};
+    const sampleTarget=new THREE.WebGLRenderTarget(width,height,{type,depthBuffer:true});
+    const accum=[new THREE.WebGLRenderTarget(width,height,opts),new THREE.WebGLRenderTarget(width,height,opts)];
+    const output=new THREE.WebGLRenderTarget(width,height,{type:THREE.UnsignedByteType,depthBuffer:false});
+    const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2)),quadScene=new THREE.Scene(),quadCamera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);quad.frustumCulled=false;quadScene.add(quad);
+    const accumulate=new THREE.ShaderMaterial({uniforms:{previous:{value:null},current:{value:null},weight:{value:1}},vertexShader:QUAD_VERTEX,depthTest:false,depthWrite:false,
+      fragmentShader:'uniform sampler2D previous,current;uniform float weight;varying vec2 vUv;void main(){gl_FragColor=mix(texture2D(previous,vUv),texture2D(current,vUv),weight);}'});
+    const display=new THREE.ShaderMaterial({uniforms:{image:{value:null},exposure:{value:renderer.toneMappingExposure},flip:{value:0}},vertexShader:QUAD_VERTEX,depthTest:false,depthWrite:false,toneMapped:false,
+      fragmentShader:'uniform sampler2D image;uniform float exposure;uniform float flip;varying vec2 vUv;'+ACES+'void main(){vec2 uv=vec2(vUv.x,flip>0.5?1.0-vUv.y:vUv.y);vec3 c=texture2D(image,uv).rgb;gl_FragColor=vec4(acsSRGB(acsACES(c)),1.0);}'});
+    // The sky light: shadowed, from a new sky direction every sample.
+    const skyLight=new THREE.DirectionalLight(0xffffff,0);skyLight.castShadow=true;skyLight.shadow.mapSize.set(Math.min(2048,tier.shadow),Math.min(2048,tier.shadow));
+    scene.add(skyLight,skyLight.target);
+    const keep=.4,saved={sunPosition:sun.position.clone(),sunMap:sun.shadow.mapSize.x,autoUpdate:renderer.shadowMap.autoUpdate,lights:lights.map(light=>[light,light.intensity]),env:new Map()};
+    scene.traverse(object=>{for(const material of object.material?(Array.isArray(object.material)?object.material:[object.material]):[])if(material.envMapIntensity!==undefined&&!saved.env.has(material))saved.env.set(material,material.envMapIntensity);});
+    for(const [material,value] of saved.env)material.envMapIntensity=value*keep;
+    for(const light of lights)light.intensity*=keep;
+    const sunMap=Math.min(4096,renderer.capabilities.maxTextureSize);
+    renderer.shadowMap.autoUpdate=true;
+    const sunDir=saved.sunPosition.clone().sub(sun.target.position).normalize(),radiance=[0,0,0];
+    const {text,bar,actions}=ui();overlay.dataset.acsStillState='rendering';overlay.dataset.width=width;overlay.dataset.height=height;
+    text.textContent='جارٍ تجهيز الصورة الواقعية…';
+    button('إلغاء',()=>close(),actions);
+    job={targets:[sampleTarget,...accum,output],quad,accumulate,display,skyLight,saved,frame:0,n:0,started:performance.now(),width,height};
+    onStart?.();
+    const basis=(v)=>{const t=Math.abs(v.y)<.99?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0),a=new THREE.Vector3().crossVectors(v,t).normalize(),b=new THREE.Vector3().crossVectors(v,a);return [a,b];};
+    const [sa,sb]=basis(sunDir),sunRadius=THREE.MathUtils.degToRad(.9);
+    function sample(){
+      const i=job.n+1;
+      camera.setViewOffset(width,height,halton(i,2)-.5,halton(i,3)-.5,width,height);
+      // Sun disc.
+      const r=Math.sqrt(halton(i,5))*sunRadius,a=2*Math.PI*halton(i,7);
+      const d=sunDir.clone().addScaledVector(sa,Math.cos(a)*r).addScaledVector(sb,Math.sin(a)*r).normalize();
+      fitShadow(sun,bounds,d,sunMap);
+      // Sky light: uniform over the upper hemisphere, estimator 2*pi*L(w).
+      const z=halton(i,11)*.98+.02,phi=2*Math.PI*halton(i,13),s=Math.sqrt(1-z*z),w=new THREE.Vector3(s*Math.cos(phi),z,s*Math.sin(phi));
+      skyRadiance(w,sunDir,radiance);
+      // Half the sky's hue: the IBL that stays already carries its blue.
+      skyLight.color.setRGB(radiance[0],radiance[1],radiance[2]).multiplyScalar(1/Math.max(1e-4,Math.max(radiance[0],radiance[1],radiance[2]))).lerp(new THREE.Color(1,1,1),.5);
+      skyLight.intensity=2*Math.PI*(1-keep)*Math.max(radiance[0],radiance[1],radiance[2]);
+      fitShadow(skyLight,bounds,w,skyLight.shadow.mapSize.x);
+      renderer.setRenderTarget(sampleTarget);renderer.render(scene,camera);
+      const read=accum[job.n%2],write=accum[(job.n+1)%2];
+      accumulate.uniforms.previous.value=read.texture;accumulate.uniforms.current.value=sampleTarget.texture;accumulate.uniforms.weight.value=1/i;
+      quad.material=accumulate;renderer.setRenderTarget(write);renderer.render(quadScene,quadCamera);
+      job.n=i;job.latest=write;
+    }
+    function show(target,flip=0){quad.material=display;display.uniforms.image.value=target.texture;display.uniforms.flip.value=flip;renderer.render(quadScene,quadCamera);}
+    let perFrame=1,last=performance.now();
+    function frame(now){
+      if(!job)return;
+      const gap=now-last;last=now;
+      // Adapt: up to the tier's samples per frame while frames stay quick.
+      if(gap>45)perFrame=Math.max(1,perFrame-1);else if(gap<24)perFrame=Math.min(settings.perFrame||1,perFrame+1);
+      try{
+        for(let k=0;k<perFrame&&job.n<settings.samples;k++)sample();
+        renderer.setRenderTarget(null);show(job.latest);
+      }catch(error){stop('failed');overlay?.remove();overlay=null;onEnd?.('failed');return;}
+      const elapsed=(performance.now()-job.started)/1000,progress=Math.min(1,Math.max(job.n/settings.samples,elapsed/settings.seconds));
+      bar.value=Math.round(progress*100);text.textContent='جارٍ تجهيز الصورة الواقعية… '+Math.round(progress*100)+'٪';
+      overlay.dataset.samples=job.n;
+      if(job.n>=settings.samples||elapsed>=settings.seconds){finish();return;}
+      job.frame=requestAnimationFrame(frame);
+    }
+    function finish(){
+      const result=job;
+      // Tone-map once more into 8 bits and read it back for the PNG.
+      renderer.setRenderTarget(output);show(result.latest,0);
+      const pixels=new Uint8Array(width*height*4);renderer.readRenderTargetPixels(output,0,0,width,height,pixels);
+      renderer.setRenderTarget(null);show(result.latest);
+      stop('done');
+      const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+      const context=canvas.getContext('2d'),image=context.createImageData(width,height),row=width*4;
+      for(let y=0;y<height;y++)image.data.set(pixels.subarray((height-1-y)*row,(height-y)*row),y*row);
+      context.putImageData(image,0,0);
+      bar.value=100;text.textContent='الصورة الواقعية جاهزة · '+width+'×'+height;
+      overlay.dataset.samples=result.n;
+      actions.replaceChildren();
+      const save=button('حفظ الصورة',()=>{
+        const go=href=>{const link=document.createElement('a');link.href=href;link.download=fileName;document.body.append(link);link.click();link.remove();};
+        if(url)go(url);else canvas.toBlob(blob=>{if(!blob)return;url=URL.createObjectURL(blob);go(url);},'image/png');
+      },actions);
+      save.dataset.acsStillSave='1';
+      button('إغلاق',()=>close(),actions);
+    }
+    job.frame=requestAnimationFrame(frame);
+  }
+  return {start,cancel:()=>close(),get active(){return Boolean(job)||Boolean(overlay);},get rendering(){return Boolean(job);},dispose(){close();}};
+}

@@ -1,0 +1,104 @@
+"""An exact approved courtyard villa with a central pool, for the realism tests.
+
+Deterministic synthetic input, never evidence of provider or generation quality.
+It goes through the real canonical approval, geometry verifier and compiler
+handoff like approved_viewer_fixtures.py: a single-storey villa of 18 x 24 m
+on a 25 x 36 m plot, its rooms in a ring around a courtyard that holds a pool,
+planted beds and paving, with gardens, a deck and a driveway outside, and the
+canonical flat roof level.
+
+    python tests/remediation/realism_fixtures.py OUT_DIR
+"""
+from pathlib import Path
+import json
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from acs_plan_lock_binding import PlanLockWorkspace
+from acs_plan_bridge import existing_geometry_verifier
+from tools.acs_plan_handoff import compile_approved_baseline, verify_compiled_artifact
+from acs_roof import add_flat_roof_level
+
+
+def door(id_, edge, offset, width=1.0, material='wood'):
+    return {'id': id_, 'edge': edge, 'offset': offset, 'width': width, 'height': 2.2, 'material': material}
+
+
+def window(id_, edge, offset, width=1.6, sill=0.9, height=1.5):
+    return {'id': id_, 'edge': edge, 'offset': offset, 'width': width, 'height': height, 'sill': sill}
+
+
+def room(id_, name, role, rect, doors=(), windows=()):
+    return {'id': id_, 'name': name, 'role': role, 'rect': rect, 'walls': ['N', 'S', 'W', 'E'],
+            'doors': list(doors), 'windows': list(windows),
+            'points': [{'id': 'ceiling_light', 'type': 'light', 'x': rect[2] / 2, 'z': rect[3] / 2}]}
+
+
+def courtyard_villa():
+    # Plot x 0..25 (west to east), z 0..36 (north to south); street to the north.
+    # Building x 3.5..21.5, z 6..30; open courtyard x 8.5..16.5, z 14..23.
+    rooms = [
+        room('majlis', 'المجلس', 'majlis', [3.5, 6, 7, 8], [door('majlis_hall', 'E', 4)],
+             [window('majlis_n', 'N', 3.5, 2.4), window('majlis_w', 'W', 4)]),
+        room('hall', 'المدخل', 'entrance', [10.5, 6, 4, 8],
+             [door('entry', 'N', 2, 1.4), door('hall_court', 'S', 2, 1.6, 'glass')], []),
+        room('dining', 'الطعام', 'dining', [14.5, 6, 7, 8], [door('dining_hall', 'W', 4)],
+             [window('dining_n', 'N', 3.5, 2.4), window('dining_e', 'E', 4)]),
+        room('living', 'الصالة', 'living', [3.5, 14, 5, 9], [door('living_court', 'E', 4.5, 2.4, 'glass')],
+             [window('living_w', 'W', 4.5, 2.4)]),
+        room('kitchen', 'المطبخ', 'kitchen', [16.5, 14, 5, 9], [door('kitchen_court', 'W', 4.5, 1.2, 'glass')],
+             [window('kitchen_e', 'E', 4.5, 2)]),
+        room('family', 'جلسة العائلة', 'living', [3.5, 23, 9, 7], [door('family_court', 'N', 6.5, 2.4, 'glass')],
+             [window('family_s', 'S', 4.5, 2.4), window('family_w', 'W', 3.5)]),
+        room('master', 'غرفة النوم الرئيسية', 'bedroom', [12.5, 23, 9, 7], [door('master_court', 'N', 2.5, 1.2, 'glass')],
+             [window('master_s', 'S', 4.5, 2.4), window('master_e', 'E', 3.5)]),
+    ]
+    features = [
+        {'id': 'court', 'name': 'الفناء', 'role': 'paving', 'rect': [8.5, 14, 8, 9]},
+        {'id': 'pool', 'name': 'مسبح', 'role': 'pool', 'rect': [9.5, 16, 6, 4], 'depth': 1.5},
+        {'id': 'bed_w', 'name': 'حوض زرع', 'role': 'garden', 'rect': [9, 20.6, 2.2, 1.8]},
+        {'id': 'bed_e', 'name': 'حوض زرع', 'role': 'garden', 'rect': [13.8, 20.6, 2.2, 1.8]},
+        {'id': 'front_garden', 'name': 'الحديقة الأمامية', 'role': 'garden', 'rect': [0.5, 0.5, 9, 5]},
+        {'id': 'drive', 'name': 'ممر السيارات', 'role': 'paving', 'rect': [15, 0.5, 7, 5.5]},
+        {'id': 'walk', 'name': 'ممر المدخل', 'role': 'paving', 'rect': [11.5, 0.5, 2, 5.5]},
+        {'id': 'side_garden', 'name': 'حديقة جانبية', 'role': 'garden', 'rect': [22, 6, 2.5, 24]},
+        {'id': 'back_garden', 'name': 'الحديقة الخلفية', 'role': 'garden', 'rect': [0.5, 31, 13, 4.5]},
+        {'id': 'deck', 'name': 'جلسة خارجية', 'role': 'deck', 'rect': [14, 31, 9, 4.5]},
+        {'id': 'gate', 'name': 'بوابة سيارات', 'role': 'gate', 'edge': 'N', 'x': 18.5, 'width': 4.5},
+    ]
+    return {'meta': {'type': 'residential', 'name': 'Synthetic courtyard villa with a central pool'},
+            'site': {'w': 25, 'd': 36, 'features': features},
+            'wall_h': 3.6, 'wall_t': 0.25, 'floor_height': 3.8,
+            'levels': [{'index': 0, 'template': 'ground', 'elevation': 0}],
+            'floors': {'ground': {'rooms': rooms}}}
+
+
+def main(out):
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    model = courtyard_villa()
+    # The requirement is the occupied room area, counted before the roof level is added.
+    area = sum(r['rect'][2] * r['rect'][3] for level in model['levels'] for r in model['floors'][level['template']]['rooms'])
+    model, roof = add_flat_roof_level(model)
+    ws = PlanLockWorkspace(existing_geometry_verifier)
+    rev = ws.propose(model, brief='Synthetic total canonical room area %s square metres.' % area,
+                     requirements=[{'id': 'area', 'metric': 'building_target_area_m2', 'expected': area,
+                                    'source': 'requested', 'evidence': str(area)}],
+                     expected_head=None, note='Deterministic presentation fixture; no provider call')
+    review = ws.review(rev.id)
+    if not review['can_approve']:
+        raise SystemExit(json.dumps(review, ensure_ascii=False)[:2000])
+    ws.approve(rev.id, expected_head=rev.id, actor_label='synthetic-render-test', confirmed=True,
+               acknowledge_concept_only=True)
+    file = out / 'courtyard-villa.gltf'
+    receipt = compile_approved_baseline(ws, rev.id, file, overwrite=True)
+    assert verify_compiled_artifact(file)['ok']
+    record = {'kind': 'courtyard-villa', 'revision': rev.id, 'model_hash': rev.model_hash, 'receipt': receipt,
+              'gltf': file.name, 'canonical_roof': roof, 'claim': 'deterministic synthetic artifact; no provider call'}
+    (out / 'realism-fixtures.json').write_text(json.dumps([record], ensure_ascii=False, indent=2), encoding='utf-8')
+    print(json.dumps({'kind': record['kind'], 'revision': rev.id, 'hash': rev.model_hash}))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])

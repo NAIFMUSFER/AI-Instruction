@@ -260,6 +260,7 @@ def build():
         ('public/app/ui/connected-workspace.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
         ('public/app/ui/approved-viewer.mjs', 'initial-module'),
+        ('public/app/render/realism.mjs', 'initial-module'),
         ('public/app/styles/connected-workspace.css', 'initial-css'),
     ]
     connected = [{'path': path, 'loaded': loaded, 'bytes': b(read(path)),
