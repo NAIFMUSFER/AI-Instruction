@@ -45,8 +45,51 @@ export function planLikeness(source){
   // Density only rules out an (almost) empty page; a sparse drawing is still a plan.
   return {plan:ortho>=.62&&colour<=.3&&density>=.004,ortho,colour,density};
 }
-// Said once the image is redrawn (review 2026-11-30, #23), as the panel promises.
+// Said once an image's metadata is removed (review 2026-11-30, #23), as the panel promises.
 export const STRIPPED='حذفنا بيانات الكاميرا والموقع من الصورة على جهازك.';
+// What the server keeps of an image (acs_plan_sources._JPEG_KEEP_APP, _PNG_KEEP);
+// anything else is metadata: camera, GPS, XMP, comments, text chunks, an EXIF
+// orientation. A file that cannot be walked counts as carrying some.
+const JPEG_KEEP={0xE0:['JFIF\0','JFXX\0'],0xE2:['ICC_PROFILE\0'],0xEE:['Adobe']};
+const PNG_KEEP=new Set(['IHDR','PLTE','IDAT','IEND','tRNS','gAMA','cHRM','sRGB','iCCP','sBIT','pHYs','bKGD']);
+const ascii=(b,i,n)=>String.fromCharCode(...b.subarray(i,i+n));
+const has=(b,text)=>{const t=[...text].map(c=>c.charCodeAt(0));outer:for(let i=0;i+t.length<=b.length;i++){for(let j=0;j<t.length;j++)if(b[i+j]!==t[j])continue outer;return true;}return false;};
+export function carriesMetadata(b,media){
+  // EXIF or XMP anywhere (a JPEG may append a second image with its own EXIF after its end).
+  if(has(b,'Exif\0\0')||has(b,'http://ns.adobe.com/xap/'))return true;
+  if(media==='image/jpeg'){
+    for(let i=2;i+4<=b.length;){
+      if(b[i]!==0xFF)return true;
+      const m=b[i+1];
+      if(m===0xFF){i++;continue;}
+      if(m===0xDA)return false;
+      if((m>=0xD0&&m<=0xD7)||m===0x01){i+=2;continue;}
+      const length=(b[i+2]<<8)|b[i+3];
+      if(length<2||m===0xFE)return true;
+      if(m>=0xE0&&m<=0xEF&&!(JPEG_KEEP[m]||[]).some(p=>ascii(b,i+4,p.length)===p))return true;
+      i+=2+length;
+    }
+    return true;
+  }
+  if(media==='image/png'){
+    for(let i=8;i+12<=b.length;){
+      const length=((b[i]<<24)>>>0)+(b[i+1]<<16)+(b[i+2]<<8)+b[i+3],kind=ascii(b,i+4,4);
+      if(!PNG_KEEP.has(kind))return true;
+      i+=12+length;
+      if(kind==='IEND')return i<b.length;
+    }
+    return true;
+  }
+  if(media==='image/webp'){
+    for(let i=12;i+8<=b.length;){
+      const kind=ascii(b,i,4),length=b[i+4]|(b[i+5]<<8)|(b[i+6]<<16)|((b[i+7]<<24)>>>0);
+      if(kind==='EXIF'||kind==='XMP ')return true;
+      i+=8+length+(length&1);
+    }
+    return false;
+  }
+  return true;
+}
 export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=text=>text}) {
   const $=id=>root.querySelector('#'+id),MAX=LIMITS.file;
   let floorMap=[],file=null,pdf=null,preview64=null,rows=[],selected=null,epoch=0,ready=false,uploadId=null,objectUrl=null,uploading=false,opening=false;
@@ -184,14 +227,18 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
       if(img.naturalWidth*img.naturalHeight>LIMITS.pixels||Math.max(img.naturalWidth,img.naturalHeight)>LIMITS.side)throw new Error('أبعاد الصورة أكبر من 40 مليون بكسل أو 12000 بكسل للضلع. صدّر صورة أصغر.');
       img.dataset.media=png?'image/png':jpg?'image/jpeg':'image/webp';
       const before=[img.naturalWidth,img.naturalHeight];
-      // Every image is redrawn from its pixels on the device, whatever its size
-      // (review 2026-11-30, #23: a small photo left with its camera and GPS data):
-      // only the pixels are uploaded, upright as shown.
-      file=await downscale(img,file,png);if(current!==epoch)return;
-      releasePreview();objectUrl=URL.createObjectURL(file);img.src=objectUrl;await img.decode();if(current!==epoch)return;
-      img.dataset.media=file.type;
+      // An image with any metadata is redrawn from its pixels on the device, whatever
+      // its size (review 2026-11-30, #23: a small photo left with its camera and GPS
+      // data): only the pixels are uploaded, upright as shown. One with none, under
+      // the limits, is uploaded as it is.
+      const tagged=carriesMetadata(new Uint8Array(await file.arrayBuffer()),img.dataset.media);if(current!==epoch)return;
+      if(Math.max(...before)>LIMITS.read||file.size>MAX||tagged){
+        file=await downscale(img,file,png);if(current!==epoch)return;
+        releasePreview();objectUrl=URL.createObjectURL(file);img.src=objectUrl;await img.decode();if(current!==epoch)return;
+        img.dataset.media=file.type;
+      }
       img.hidden=false;ready=true;uploadId=crypto.randomUUID();flag(img);onOk();
-      notice((before[0]!==img.naturalWidth?'صغّرنا الصورة من '+before.join('×')+' إلى '+img.naturalWidth+'×'+img.naturalHeight+' بكسل على جهازك (حد قراءة المخطط). ':'')+STRIPPED+' المعاينة جاهزة. احفظ المخطط ثم راجع المتطلبات.');sync();
+      notice((before[0]!==img.naturalWidth?'صغّرنا الصورة من '+before.join('×')+' إلى '+img.naturalWidth+'×'+img.naturalHeight+' بكسل على جهازك (حد قراءة المخطط). ':'')+(tagged?STRIPPED+' ':'')+'المعاينة جاهزة. احفظ المخطط ثم راجع المتطلبات.');sync();
     }
   }
   // Long side at most 2576 px (the vision read's limit), re-encoded from pixels:

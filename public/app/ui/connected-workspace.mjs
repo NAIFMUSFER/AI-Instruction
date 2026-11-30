@@ -1,5 +1,4 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
-import {decodeBase64,showApprovedGLTF,showDesignerModel} from './approved-viewer.mjs';
 import {createBriefEditor} from './brief-review.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
@@ -865,6 +864,7 @@ const beforeEdits=origin=>origin&&!origin.direct?(origin.version?'من النس�
 // only). Used for a designer version whose approved ACS 3D cannot be built yet.
 async function showDesignerModel3D(job,origin=null){
   const revisionId=state?.revision_id,epoch=revisionEpoch,current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
+  const viewer=await loadViewer();if(!viewer||!current())return;
   const files=(await api({action:'designer_files',job_id:job})).files||[];
   const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
   if(!glb)throw new Error('لا يوجد مجسّم من المصمم لهذه النسخة.');
@@ -872,7 +872,7 @@ async function showDesignerModel3D(job,origin=null){
   const d=await api({action:'designer_file',job_id:job,file_id:glb.file_id});
   if(!current())return;
   clearViewer();const host=$('cwViewer');host.hidden=false;
-  const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,
+  const dispose=await viewer.showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
@@ -1254,7 +1254,32 @@ function clearOfBanner(node){
   if(r.bottom>top-8)root.scrollBy?.({top:Math.ceil(r.bottom-top+8),behavior:'auto'});
 }
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
-function bytes64(str){return decodeBase64(str);}
+// Audit 2026-11-29 (PERF-01): the native decoder where the browser has one, else a
+// plain loop over the binary string (approved-viewer.mjs decodes embedded buffers the same way).
+function bytes64(str){
+  if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(str);
+  const binary=atob(str),out=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)out[i]=binary.charCodeAt(i);
+  return out;
+}
+// The 3D viewer, its realism layer and three.js load only when 3D is opened
+// (review 2026-11-30, #22): imported with the page, a failed load of three
+// stopped the whole signed-in workspace. 2D review, approval and every file
+// download never wait on it; a failed load says so and can be tried again.
+// The only loader of the viewer route (tools/frontend_viewer.txt).
+export const VIEWER_UNAVAILABLE='تعذّر تحميل العرض ثلاثي الأبعاد الآن. تحقق من الاتصال ثم اضغط عرض 3D مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
+let viewerModule=null;
+async function loadViewer(){
+  // One import() per module of the route, in its declared order (tools/frontend_viewer.txt).
+  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
+  try{return await viewerModule;}
+  catch(error){
+    viewerModule=null;   // a later press tries again
+    status(VIEWER_UNAVAILABLE,true);
+    const host=$('cwViewer');if(host){host.hidden=false;showViewerFallback(host,VIEWER_UNAVAILABLE);}
+    return null;
+  }
+}
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
 // («كل الأدوار»): the SVG stacks the sheets, the DXF puts each floor on its own
 // L0-/L1- layers. The single-floor file of the floor on screen stays as it was.
@@ -1262,6 +1287,8 @@ async function exportFile(format, display=false, allLevels=false){
   const revisionId=state?.revision_id, epoch=revisionEpoch;
   if(!revisionId)return;
   const levelIndex=allLevels&&['svg','dxf'].includes(format)?'all':packet.projections[Number($('cwLevel').value)||0].level_index;
+  const viewer=display?await loadViewer():null;
+  if(display&&!viewer)return;
   if(display)clearViewer();
   const viewEpoch=viewerEpoch;
   const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&(!display||(viewerEpoch===viewEpoch&&activeStep===4));
@@ -1273,7 +1300,7 @@ async function exportFile(format, display=false, allLevels=false){
   if(display){
     const host=$('cwViewer');host.hidden=false;
     try{
-      const dispose=await showApprovedGLTF(host,bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:data.receipt,
+      const dispose=await viewer.showApprovedGLTF(host,bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:data.receipt,
         onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
         onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
       if(!current()){dispose?.();return;}

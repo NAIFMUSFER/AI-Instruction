@@ -40,6 +40,10 @@ for j in range(0,600,60): g.line([(0,j),(800,j)],fill=(40,40,52),width=4)
 g.rectangle([0,0,200,100],fill=(200,30,30))
 ex=Image.Exif(); ex[0x010F]='ExamplePhone'; ex[0x0112]=6; ex[0x8825]={1:'N',2:(24.0,42.0,0.0),3:'E',4:(46.0,40.0,0.0)}
 im.save(d+'/small_gps.jpg','JPEG',quality=90,exif=ex)
+# The same drawing as a clean JPEG and PNG (kept byte for byte), and a PNG with a text chunk.
+im.save(d+'/clean.jpg','JPEG',quality=90); im.save(d+'/clean.png')
+from PIL import PngImagePlugin
+info=PngImagePlugin.PngInfo(); info.add_text('Author','Owner Name'); im.save(d+'/texted.png',pnginfo=info)
 # Not a plan: a colourful photo-like picture.
 im=Image.new('RGB',(1200,900)); px=im.load()
 import math
@@ -361,6 +365,11 @@ async function run(browser,dir,width){
   try{
     let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:'+PORT+'/health')).ok){ready=true;break;}}catch(e){}await delay(250);}
     assert.ok(ready,'fixture backend did not start: '+log);
+    // Which images carry metadata to remove on the device (#23), as the server sees it.
+    const {carriesMetadata}=await import(require('node:url').pathToFileURL(path.join(PUB,'app','ui','plan-upload.mjs')).href);
+    for(const [name,media,tagged] of [['phone_12mp.jpg','image/jpeg',true],['small_gps.jpg','image/jpeg',true],['clean.jpg','image/jpeg',false],
+                                      ['clean.png','image/png',false],['texted.png','image/png',true]])
+      ok(carriesMetadata(new Uint8Array(fs.readFileSync(path.join(tmp,name))),media)===tagged,'#23: '+name+(tagged?' carries':' carries no')+' metadata');
     browser=await PW.launch();
     for(const width of [393,1280])await run(browser,tmp,width);
     await runSmallPhoto(browser,tmp,393);
