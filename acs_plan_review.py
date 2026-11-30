@@ -868,6 +868,11 @@ class PlanWorkspace:
         geometry_issues, metrics = _geometry(model)
         program_issues = _program(model, rev.brief, json.loads(rev.requirements_json))
         issues = geometry_issues + program_issues
+        # A room read from the owner's drawing whose drawn shape is not its saved
+        # rectangle (an L, or a box cut back over its neighbour) waits for him:
+        # saved as a draft, never approvable as it is (review 2026-11-30, #2).
+        from acs_plan_read_repair import shape_findings
+        issues.extend(shape_findings(model))
         scopes = {"rectangular_geometry": "FAIL" if geometry_issues else "PASS",
                   "program": "FAIL" if program_issues else "PASS",
                   "topology": "NOT_VERIFIED", "vertical_circulation": "NOT_VERIFIED",

@@ -446,11 +446,53 @@ def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -
     if other_objects:
         losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
                             "%d room objects other than stairs are not exported to IFC" % other_objects))
-    site = model.get("site") if isinstance(model.get("site"), dict) else {}
-    if site.get("features"):
-        losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
-                            "site features (pools, gardens, paving, gates) are drawn on the sheets but not "
-                            "exported to IFC"))
+    losses.extend(site_losses(model.get("site")))
+
+
+# What the plot holds outside the building is not an IFC element here. Review
+# 2026-11-30 (#11): only site.features was checked, so a site written as garden /
+# paths / gates (the designer's form) left the IFC without a word. The site is read
+# in all four forms (acs_site_features) and each kind is one loss with its count,
+# in English for the manifest and in Arabic for the owner.
+SITE_LOSS_NAMES = {
+    "pool": ("pool", "pools", ("مسبح واحد", "مسبحان", "مسابح", "مسبحًا")),
+    "green": ("garden or planted area", "gardens or planted areas",
+              ("مساحة خضراء واحدة", "مساحتان خضراوان", "مساحات خضراء", "مساحة خضراء")),
+    "deck": ("deck", "decks", ("سطح خارجي واحد", "سطحان خارجيان", "أسطح خارجية", "سطحًا خارجيًا")),
+    "paving": ("paved path or area", "paved paths or areas",
+               ("ممر أو رصف واحد", "ممران أو رصفان", "ممرات أو أرصفة", "ممرًا أو رصفًا")),
+    "gate": ("gate", "gates", ("بوابة واحدة", "بوابتان", "بوابات", "بوابة")),
+}
+
+
+def _counted_ar(n, forms):
+    one, two, few, many = forms
+    if n == 1:
+        return one
+    if n == 2:
+        return two
+    return "%d %s" % (n, few if 3 <= n <= 10 else many)
+
+
+def site_losses(site) -> list:
+    """One UNSUPPORTED_ENTITY loss per kind of site item, with its count."""
+    from acs_site_features import site_features
+    counts = {}
+    for item in site_features(site):
+        counts[item["kind"]] = counts.get(item["kind"], 0) + 1
+    out = []
+    for kind, (single, plural, forms) in SITE_LOSS_NAMES.items():
+        n = counts.get(kind)
+        if not n:
+            continue
+        loss = _loss("UNSUPPORTED_ENTITY", "WARNING", None,
+                     "%d site %s %s not exported to IFC (the plan sheets show the site)"
+                     % (n, single if n == 1 else plural, "is" if n == 1 else "are"))
+        loss["kind"] = "site_" + kind
+        loss["count"] = n
+        loss["message_ar"] = "لا يحمل ملف IFC من عناصر الموقع: %s. الموقع مرسوم في المخططات." % _counted_ar(n, forms)
+        out.append(loss)
+    return out
 
 
 # ---------------------------------------------------------------------------

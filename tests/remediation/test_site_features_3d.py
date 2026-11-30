@@ -184,7 +184,26 @@ class SiteFeaturesIn3D(unittest.TestCase):
         ground = [plan_rect(b) for n, b in got.items() if n.startswith("SITE|GROUND|plane|")]
         self.assertAlmostEqual(sum(r[2] * r[3] for r in ground), 20 * 25 - 5 * 3, places=5)
         self.assertFalse(any(overlap(r, [9.6, 21.4, 5, 3]) for r in ground), "the ground is open over the basin")
-        self.assertFalse([n for n in got if "gate" in n.lower()], "gates are boundary lines, not drawn in 3D")
+        # Review 2026-11-30 (#12): this line said «gates are boundary lines, not drawn in
+        # 3D» and the 3D said nothing of them. Each gate is now a low marker at its
+        # position and width just inside the plot line, and the scene says so.
+        gates = {name: box for name, box in got.items() if name.startswith("SITE|gate|")}
+        self.assertEqual(sorted(gates), ["SITE|gate|gate_car|1", "SITE|gate|gate_guest|0"])
+        for name, (x0, width) in (("SITE|gate|gate_guest|0", (8.4, 1.2)), ("SITE|gate|gate_car|1", (12.3, 5.4))):
+            lo, hi, mat, extras = gates[name]
+            for actual, expected in zip(plan_rect(gates[name]), (x0, 0.0, width, C.GATE_MARKER_T_M)):
+                self.assertAlmostEqual(actual, expected, places=5)
+            self.assertAlmostEqual(lo[1], GROUND, places=5)
+            self.assertAlmostEqual(hi[1], GROUND + C.GATE_MARKER_H_M, places=5, msg="a low marker, no assumed height")
+            self.assertEqual(mat, C.GATE_MARKER_MAT)
+            self.assertEqual((extras["acs_site_feature"]["kind"], extras["acs_site_feature"]["drawn_as"]),
+                             ("gate", "low_marker"))
+        self.assertEqual(gates["SITE|gate|gate_car|1"][3]["acs_site_feature"]["name"], "بوابة السيارات")
+        site = doc["scenes"][0]["extras"]["acs_site"]
+        self.assertEqual(site["schema"], C.SITE_REPORT_SCHEMA)
+        self.assertEqual([(g["id"], g["edge"], g["width_m"], g["drawn_as"]) for g in site["gates"]],
+                         [("gate_guest", "N", 1.2, "low_marker"), ("gate_car", "N", 5.4, "low_marker")])
+        self.assertEqual((site["not_drawn"], site["notes_ar"]), ([], [C.SITE_NOTES_AR["gates"]]))
 
         colours = {m["name"]: m["pbrMetallicRoughness"]["baseColorFactor"] for m in doc["materials"]}
         for name in ("water", "pool_wall", "grass", "paving"):
@@ -198,16 +217,33 @@ class SiteFeaturesIn3D(unittest.TestCase):
         print("PASS: the owner's pool (1.4 m basin, water below ground), both gardens and the path are in the 3D")
 
     def test_malformed_or_off_plot_site_adds_nothing(self):
-        bare, _ = compile_gltf(building({"w": 20, "d": 25}))
-        for extra in (MALFORMED,
-                      {"gates": OWNER_SITE["gates"]},
-                      {"garden": [{"kind": "pool", "name": "مسبح", "rect": [18, 20, 5, 3], "depth_m": 1.4}]},
-                      {"features": [{"role": "deck", "rect": [-2, 0, 3, 3]}, {"role": "pool", "rect": [0, 0, 2, float("inf")]}]}):
-            raw, _ = compile_gltf(building({"w": 20, "d": 25, **extra}))
-            self.assertEqual(raw, bare, json.dumps(extra, ensure_ascii=False)[:120])
+        # Review 2026-11-30 (#12) changed this test's intent in two cases: a gates-only
+        # site now adds its gate markers, and an item off the plot adds no geometry but
+        # is listed in the scene's acs_site extras instead of being dropped silently.
+        bare, bare_doc = compile_gltf(building({"w": 20, "d": 25}))
+        raw, _ = compile_gltf(building({"w": 20, "d": 25, **MALFORMED}))
+        self.assertEqual(raw, bare, "a malformed site adds nothing")
+        for extra, listed in (
+                ({"garden": [{"kind": "pool", "name": "مسبح", "rect": [18, 20, 5, 3], "depth_m": 1.4}]},
+                 [{"kind": "pool", "id": "", "name": "مسبح", "reason": "OUTSIDE_PLOT"}]),
+                ({"features": [{"role": "deck", "rect": [-2, 0, 3, 3]}, {"role": "pool", "rect": [0, 0, 2, float("inf")]}]},
+                 [{"kind": "deck", "id": "", "name": "", "reason": "OUTSIDE_PLOT"}]),
+                ({"gates": [{"id": "g", "name": "بوابة", "edge": "N", "x": "9"}]},
+                 [{"kind": "gate", "id": "g", "name": "بوابة", "reason": "GATE_NOT_PLACED"}])):
+            _, doc = compile_gltf(building({"w": 20, "d": 25, **extra}))
+            label = json.dumps(extra, ensure_ascii=False)[:120]
+            self.assertEqual(doc["nodes"], bare_doc["nodes"], label)
+            self.assertEqual(doc["accessors"], bare_doc["accessors"], label)
+            site = doc["scenes"][0]["extras"]["acs_site"]
+            self.assertEqual((site["gates"], site["not_drawn"]), ([], listed), label)
+            self.assertIn("لم تُرسم في المجسّم", site["notes_ar"][0])
+        _, doc = compile_gltf(building({"w": 20, "d": 25, "gates": OWNER_SITE["gates"]}))
+        added = [n["name"] for n in doc["nodes"] if n["name"].startswith("SITE|") and not n["name"].startswith("SITE|GROUND")]
+        self.assertEqual(added, ["SITE|gate|gate_guest|0", "SITE|gate|gate_car|1"], "a gates-only site adds its markers only")
         _, doc = compile_gltf(building({"w": 0, "d": 0, "garden": OWNER_SITE["garden"]}))
         self.assertFalse([n["name"] for n in doc["nodes"] if n["name"].startswith("SITE|")], "no plot, no site")
-        print("PASS: a malformed, off-plot or gates-only site adds nothing; the bytes match a bare plot")
+        self.assertEqual({row["reason"] for row in doc["scenes"][0]["extras"]["acs_site"]["not_drawn"]}, {"NO_PLOT_SIZE"})
+        print("PASS: a malformed site adds nothing; an off-plot item adds no geometry and is listed; gates add markers")
 
     def test_pool_depth_and_the_pilot_deck(self):
         for depth, expected in (({}, S.POOL_DEPTH_DEFAULT_M), ({"depth": 2.1}, 2.1), ({"depth_m": 0.9, "depth": 3}, 0.9),
