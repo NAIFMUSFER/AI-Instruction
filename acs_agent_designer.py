@@ -946,11 +946,20 @@ def _state(building, notes):
 # (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED) and the page fell back to the designer's
 # model, without the owner's edits. A missing value takes a stated default only
 # where one is honest (the 3D compiler's own tables, a sourced dock standard);
-# an element without its position, or without its size and of a kind the 3D's
-# object library does not know, or with a value the 3D cannot draw as stated, is
+# an element without its position or its footprint, or with a value the 3D
+# cannot draw as stated (a count out of range, a rack wider than its room), is
 # removed. Both are stated once in meta.assumptions. The numbers are
 # acs_compiler's RACK_DEF, STA_DEF, POINT_KINDS, OBJ_LIB and its panel/conveyor
 # heights; test_designer_workspace keeps them equal to the compiler's.
+#
+# GM decision 2026-11-30 (live QA: a designer warehouse lost 63 pieces of
+# furniture and 5 stations whose words the 3D did not know): a designed item is
+# never dropped for its word. Its words are read first as the 3D's own kinds
+# (LIBRARY_WORDS, STATION_WORDS, LANE_WORDS: "wc" is the library's toilet,
+# "forklift_charger" a charger station); an item still of no known kind but
+# with its footprint is kept as a neutral block of the furniture material, at a
+# stated height for its category (NEUTRAL_HEIGHTS); equipment the 3D has no
+# station for becomes such a block among the room's furniture.
 COMPLETED_COLLECTIONS = ("doors", "windows", "objects", "furniture", "points", "racks", "lanes", "stations", "docks")
 WAREHOUSE_COLLECTIONS = ("racks", "lanes", "stations", "docks")   # the handoff checks these in warehouses only
 OBJECT_PANEL_HEIGHT = 1.35                  # centre of a wall panel (tv, sign, curtain)
@@ -968,6 +977,53 @@ RACK_STANDARD = {  # kind: (depth, bay, height, levels, aisle)
 STATION_PITCH = {"pack": 2.6, "inspect": 2.4, "label": 1.8, "qa": 2.2, "sort": 3.0,
                  "void": 2.0, "desk": 2.0, "charger": 1.2, "locker": 0.95, "wrap": 3.0}
 CONVEYOR_HEIGHT = 0.85
+STATION_HEIGHT = {"pack": 0.9, "inspect": 0.9, "label": 0.9, "qa": 0.9, "sort": 0.85,
+                  "void": 1.3, "desk": 0.75, "charger": 0.5, "locker": 1.9, "wrap": 2.0}
+# A designer's word (English, singular) -> the 3D object library's kind for its size.
+LIBRARY_WORDS = {
+    "wc": "toilet", "urinal": "toilet", "basin": "sink", "washbasin": "sink", "lavatory": "sink", "handwash": "sink",
+    "shelving": "shelf", "bookcase": "shelf", "bookshelf": "shelf", "workstation": "desk", "couch": "sofa",
+    "settee": "sofa", "bathtub": "bath", "tub": "bath", "refrigerator": "fridge", "cooker": "oven", "stove": "oven",
+    "washing": "washer", "dryer": "washer", "carpet": "rug", "mat": "rug", "prayer": "rug", "stool": "chair",
+    "seat": "chair", "television": "tv",
+}
+# A designer's word -> the 3D's station kind (tools/acs_plan_handoff.STATION_KINDS).
+STATION_WORDS = {
+    "charger": "charger", "charging": "charger", "charge": "charger", "pack": "pack", "packing": "pack",
+    "packer": "pack", "packaging": "pack", "inspect": "inspect", "inspection": "inspect", "check": "inspect",
+    "checking": "inspect", "scan": "inspect", "scanning": "inspect", "count": "inspect", "qa": "qa", "qc": "qa",
+    "quality": "qa", "label": "label", "labelling": "label", "labeling": "label", "labeler": "label",
+    "sort": "sort", "sorting": "sort", "sorter": "sort", "void": "void", "dunnage": "void", "desk": "desk",
+    "office": "desk", "workstation": "desk", "computer": "desk", "locker": "locker", "wrap": "wrap",
+    "wrapping": "wrap", "wrapper": "wrap", "stretch": "wrap",
+}
+# A designer's word -> the 3D's lane kind (tools/acs_plan_handoff.LANE_KINDS); any other lane is a floor zone.
+LANE_WORDS = {
+    "forklift": "forklift", "aisle": "forklift", "truck": "forklift", "reach": "forklift", "vna": "forklift",
+    "pedestrian": "pedestrian", "walkway": "pedestrian", "walk": "pedestrian", "footpath": "pedestrian",
+    "path": "pedestrian", "people": "pedestrian", "amr": "amr", "agv": "amr", "robot": "robot",
+    "oneway": "one_way", "fire": "fire", "emergency": "fire", "egress": "fire", "escape": "fire",
+    "safety": "safety", "hazard": "safety", "conveyor": "conveyor", "belt": "conveyor", "roller": "conveyor",
+    "zone": "zone", "area": "zone", "staging": "zone", "buffer": "zone", "unloading": "zone", "loading": "zone",
+    "assembly": "zone", "marshalling": "zone", "marshaling": "zone",
+}
+LANE_OTHER = "zone"
+# A neutral block's height by its category (first match wins), else NEUTRAL_OTHER.
+NEUTRAL_HEIGHTS = (
+    ("equipment", 1.2, frozenset({"pump", "compressor", "generator", "genset", "transformer", "switchboard",
+                                  "switchgear", "mdb", "panel", "controller", "chiller", "boiler", "tank", "heater",
+                                  "ahu", "fcu", "fan", "condenser", "ups", "inverter", "plant", "machine",
+                                  "equipment", "motor", "hvac", "ac"})),
+    ("storage", 1.8, frozenset({"locker", "cabinet", "cupboard", "closet", "wardrobe", "rack", "shelving", "shelf",
+                                "storage", "filing", "file", "safe"})),
+    ("sanitary", 0.9, frozenset({"wc", "toilet", "urinal", "basin", "sink", "lavatory", "shower", "bidet", "bath",
+                                 "tub", "eyewash", "fountain", "bench", "seat", "stool"})),
+)
+NEUTRAL_OTHER = 0.9
+NEUTRAL_KIND = "عنصر"                         # an object with neither kind nor name: a neutral block
+TO_FURNITURE = object()                       # a station of no 3D kind: drawn among the room's furniture
+NEUTRAL_LABELS = {"equipment": "المعدات والمضخات", "storage": "الخزائن والدواليب",
+                  "sanitary": "التجهيزات الصحية والمنخفضة", "other": "غيرها"}
 REMOVED_LABELS = {"objects": "عناصر الفراغات", "furniture": "قطع الأثاث", "points": "نقاط الكهرباء والإنارة",
                   "racks": "الرفوف", "lanes": "الممرات", "stations": "محطات العمل", "docks": "أبواب التحميل"}
 
@@ -992,9 +1048,35 @@ def _placed(item, position, size):
     return all(_finite(item.get(k)) for k in position) and all(_positive(item.get(k)) for k in size)
 
 
+def _singular(word):
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith("ves"):
+        return word[:-3] + "f"                          # shelves
+    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _words(item, keys=("kind", "type", "name", "label")):
+    """An item's words in order, lower case and singular: "Forklift_Chargers" -> ["forklift", "charger"]."""
+    out = []
+    for key in keys:
+        value = item.get(key)
+        if _label(value):
+            for word in re.split(r"[\s_\-/.,]+", value.strip().lower()):
+                for form in (word, _singular(word)):
+                    if form and form not in out:
+                        out.append(form)
+    return out
+
+
 def _library_kind(item):
     """The 3D library's kind for an element, from its kind, type or name, as the
-    compiler resolves it; "hospital_bed" and "exam-chair" are read word by word."""
+    compiler resolves it; "hospital_bed" and "exam-chair" are read word by word,
+    and a designer's word the library spells otherwise ("wc", "basin") by LIBRARY_WORDS."""
     import acs_object_library as L    # the compiler's own table, without the compiler
     for key in ("kind", "type", "name"):
         value = item.get(key)
@@ -1004,7 +1086,17 @@ def _library_kind(item):
             kind = L.obj_kind({"kind": text})
             if kind is not None:
                 return kind
-    return None
+    return next((LIBRARY_WORDS[w] for w in _words(item, ("kind", "type", "name")) if w in LIBRARY_WORDS), None)
+
+
+def _neutral(item, kinds):
+    """Keep an item of no known kind as a neutral block of its drawn footprint: its
+    stated height, else its category's (NEUTRAL_HEIGHTS). Counted for the note."""
+    words = set(_words(item))
+    category, height = next(((c, h) for c, h, keys in NEUTRAL_HEIGHTS if words & keys), ("other", NEUTRAL_OTHER))
+    if item.get("h") is None:
+        item["h"] = height
+        kinds["neutral"][category] += 1
 
 
 def _library_size(item):
@@ -1032,18 +1124,19 @@ def _complete_object(obj, room, kinds):
     if "stair_provenance" in obj or "form" in obj:
         return False                          # the stair contract owns its objects
     used = False
-    if not _label(obj.get("kind")):
-        if not _label(obj.get("name")):
-            return None
-        obj["kind"] = obj["name"].strip()     # the 3D draws an object by its name when it has no kind
-        used = True
     if not _placed(obj, ("x", "z"), ()):
         return None
+    if not _label(obj.get("kind")):
+        # The 3D draws an object by its name when it has no kind; without either, a neutral block.
+        obj["kind"] = obj["name"].strip() if _label(obj.get("name")) else NEUTRAL_KIND
+        used = True
     if any(obj.get(k) is None for k in ("w", "d", "h")):
         # A known kind (sofa, bed, stairs …) takes the 3D library's standard size;
-        # an unknown kind without its size cannot be drawn.
+        # any other with its footprint is a neutral block; without its footprint it cannot be drawn.
         if not _library_size(obj):
-            return None
+            if not (_positive(obj.get("w")) and _positive(obj.get("d"))):
+                return None
+            _neutral(obj, kinds)
         used = True
     if not _placed(obj, (), ("w", "d", "h")):
         return None
@@ -1068,9 +1161,12 @@ def _complete_furniture(item, room, kinds):
     if any(item.get(k) is None for k in ("w", "d", "h")):
         # As for objects: a known kind (a bed, a desk, a wardrobe …) takes the 3D
         # library's standard size for what is missing (live QA: a hospital's beds
-        # without a height were removed); an unknown kind without its size is not.
+        # without a height were removed); any other with its footprint is a
+        # neutral block at its category's height (a wc, a locker, a pump).
         if not _library_size(item):
-            return None
+            if not (_positive(item.get("w")) and _positive(item.get("d"))):
+                return None
+            _neutral(item, kinds)
         used = True
     if not _placed(item, (), ("w", "d", "h")):
         return None
@@ -1094,11 +1190,14 @@ def _complete_point(point, room, kinds):
 
 
 def _complete_rack(rack, room, kinds):
-    if not _placed(rack, ("x", "z"), ("w", "d", "h")):
+    if not _placed(rack, ("x", "z"), ("w", "d")):
         return None
     kind = rack.get("kind")
-    depth, bay, _, levels, aisle = RACK_STANDARD.get(kind if isinstance(kind, str) else "", RACK_STANDARD["pallet"])
-    used = _default(rack, "dir", "x" if rack["w"] >= rack["d"] else "z")   # a rack runs along its length
+    depth, bay, height, levels, aisle = RACK_STANDARD.get(kind if isinstance(kind, str) else "", RACK_STANDARD["pallet"])
+    used = _default(rack, "h", height)
+    if not _positive(rack["h"]):
+        return None
+    used = _default(rack, "dir", "x" if rack["w"] >= rack["d"] else "z") | used   # a rack runs along its length
     for key, value in (("depth", depth), ("bay", bay), ("aisle", aisle), ("levels", levels)):
         used = _default(rack, key, value) | used
     if (rack["dir"] not in ("x", "z") or not all(_positive(rack[k]) for k in ("depth", "bay", "aisle"))
@@ -1118,10 +1217,17 @@ def _complete_rack(rack, room, kinds):
 
 
 def _complete_lane(lane, room, kinds):
-    kind = lane.get("kind")
-    if not (isinstance(kind, str) and kind in kinds["lane"]) or not _placed(lane, ("x", "z"), ("w", "d")):
+    if not _placed(lane, ("x", "z"), ("w", "d")):
         return None
-    used = _default(lane, "dir", "x" if lane["w"] >= lane["d"] else "z")     # a lane runs along its length
+    used = False
+    kind = lane.get("kind")
+    if not (isinstance(kind, str) and kind in kinds["lane"]):
+        # Its kind from its words ("walkway": pedestrian); any other lane is a floor zone.
+        if _label(kind) and not _label(lane.get("name")):
+            lane["name"] = kind.strip()
+        lane["kind"] = next((LANE_WORDS[w] for w in _words(lane) if w in LANE_WORDS), LANE_OTHER)
+        kind, used = lane["kind"], True
+    used = _default(lane, "dir", "x" if lane["w"] >= lane["d"] else "z") | used   # a lane runs along its length
     if lane["dir"] not in ("x", "z"):
         return None
     if kind == "conveyor":
@@ -1132,11 +1238,23 @@ def _complete_lane(lane, room, kinds):
 
 
 def _complete_station(station, room, kinds):
-    kind = station.get("kind")
-    if not (isinstance(kind, str) and kind in kinds["station"]) or not _placed(station, ("x", "z"), ("w", "d", "h")):
+    if not _placed(station, ("x", "z"), ("w", "d")):
         return None
-    used = _default(station, "count", 1) | _default(station, "dir", "x")
-    if station["dir"] not in ("x", "z") or not _whole(station["count"], 1, 60):
+    used = False
+    kind = station.get("kind")
+    if not (isinstance(kind, str) and kind in kinds["station"]):
+        # Its kind from its words ("forklift_charger": a charger); equipment the 3D
+        # has no station for (an eyewash) is drawn with the furniture, as a block.
+        mapped = next((STATION_WORDS[w] for w in _words(station) if w in STATION_WORDS), None)
+        if mapped is None:
+            return TO_FURNITURE
+        if _label(kind) and not _label(station.get("name")):
+            station["name"] = kind.strip()
+        station["kind"] = kind = mapped
+        used = True
+    used = _default(station, "h", STATION_HEIGHT[kind]) | _default(station, "count", 1) | _default(station, "dir", "x") | used
+    if (not _positive(station["h"]) or station["dir"] not in ("x", "z")
+            or not _whole(station["count"], 1, 60)):
         return None
     own = station["w"] if station["dir"] == "x" else station["d"]
     used = _default(station, "pitch", max(STATION_PITCH[kind], own)) | used
@@ -1161,7 +1279,7 @@ _COMPLETERS = {"objects": _complete_object, "furniture": _complete_furniture, "p
 
 def _filled_notes(lead, filled):
     from warehouse_planning import DOCK_DOOR_H, DOCK_DOOR_W, DOCK_PITCH
-    depth, bay, _, levels, aisle = RACK_STANDARD["pallet"]
+    depth, bay, height, levels, aisle = RACK_STANDARD["pallet"]
     texts = {
         "objects": "%%s بعض قيم %%d عنصرًا من عناصر الفراغات، فاعتُبر ما نقص منها افتراضيًا: الأبعاد بمقاسات نوعه "
                    "القياسية في مكتبة المجسّم، والارتفاع عن الأرض 0 م، والعدد 1، والاتجاه x، وتباعد التكرار بطول "
@@ -1172,17 +1290,30 @@ def _filled_notes(lead, filled):
                      % FURNITURE_NAME,
         "points": "%s ارتفاع %d نقطة كهرباء أو لوحة خروج، فاعتُبر ارتفاعها ارتفاع التركيب القياسي لنوعها: المقبس "
                   "والشبكة 0.4 م، USB 0.55 م، شاحن السيارة 0.9 م، المفتاح 1.2 م، التلفاز 1.4 م، لوحة الخروج 2.1 م.",
-        "racks": "%%s بعض قيم %%d رفًّا، فاعتُبر ما نقص منها افتراضيًا: الاتجاه على طول الرف، والعمق وعرض الخلية "
-                 "والممر وعدد المستويات قيم نوعه القياسية في ACS (رف الطبليات: %.1f م و%.1f م و%.1f م و%d مستويات)، "
-                 "وعدد الصفوف ما يسعه عرضه." % (depth, bay, aisle, levels),
-        "lanes": "%%s اتجاه %%d ممرًّا أو ارتفاع سيره الناقل، فاعتُبر الاتجاه على طول الممر وارتفاع السير %.2f م "
-                 "افتراضيًا." % CONVEYOR_HEIGHT,
-        "stations": "%s عدد %d محطة عمل أو اتجاهها أو تباعدها، فاعتُبرت محطة واحدة باتجاه x بالتباعد القياسي لنوعها "
-                    "افتراضيًا.",
+        "racks": "%%s بعض قيم %%d رفًّا، فاعتُبر ما نقص منها افتراضيًا: الاتجاه على طول الرف، والارتفاع والعمق "
+                 "وعرض الخلية والممر وعدد المستويات قيم نوعه القياسية في ACS (رف الطبليات: %.1f م و%.1f م و%.1f م "
+                 "و%.1f م و%d مستويات)، وعدد الصفوف ما يسعه عرضه." % (height, depth, bay, aisle, levels),
+        "lanes": "%%s اتجاه %%d ممرًّا أو ارتفاع سيره الناقل أو نوعه، فاعتُبر الاتجاه على طول الممر وارتفاع السير "
+                 "%.2f م، والنوع من اسمه (وما لم يُعرف نوعه منطقة أرضية)، افتراضيًا." % CONVEYOR_HEIGHT,
+        "stations": "%s عدد %d محطة عمل أو اتجاهها أو تباعدها أو ارتفاعها أو نوعها، فاعتُبرت محطة واحدة باتجاه x "
+                    "بالتباعد والارتفاع القياسيين لنوعها، ونوعها من اسمها، افتراضيًا.",
         "docks": "%%s بعض قيم %%d مجموعة أبواب تحميل، فاعتُبر ما نقص منها افتراضيًا: الباب %.1f × %.1f م، العدد 1، "
                  "والتباعد بين المراكز %.1f م (أدلة تخطيط أرصفة التحميل)." % (DOCK_DOOR_W, DOCK_DOOR_H, DOCK_PITCH),
     }
     return [texts[c] % (lead, filled[c]) for c in _COMPLETERS if filled[c]]
+
+
+def _neutral_notes(lead, neutral, moved):
+    """The neutral blocks, once: how many, and each category's height used."""
+    notes, total = [], sum(neutral.values())
+    if total:
+        used = ["%s %.1f م (%d)" % (NEUTRAL_LABELS[c], h, neutral[c])
+                for c, h, _ in NEUTRAL_HEIGHTS + (("other", NEUTRAL_OTHER, None),) if neutral[c]]
+        notes.append("%s ارتفاع %d عنصرًا لا يعرف المجسّم نوعه، فرُسمت كتلًا محايدة بمساحتها المرسومة وبارتفاع "
+                     "افتراضي لفئتها: %s." % (lead, total, "، ".join(used)))
+    if moved:
+        notes.append("ليس في المجسّم نوع لـ%d محطة عمل، فرُسمت مع الأثاث كتلًا محايدة بمساحتها المرسومة." % moved)
+    return notes
 
 
 # ── the designer's own forms (live QA 2026-11-30) ────────────────────────────
@@ -1273,6 +1404,39 @@ def _read_rack_type(rack):
         rack["bay"] = bay
 
 
+def _counter():
+    from collections import Counter
+    return Counter()
+
+
+def _station_blocks(stations, room):
+    """Stations of no 3D kind as the room's furniture: one block per station of its
+    row (count, pitch, dir), centred on its footprint, with an id unique among the
+    room's furniture; None for one that cannot join them (no furniture list)."""
+    if not stations:
+        return []
+    if not isinstance(room.setdefault("furniture", []), list):
+        return [None] * len(stations)
+    taken = {f.get("id") for f in room["furniture"] if isinstance(f, dict)}
+    out = []
+    for station in stations:
+        count = station.get("count") if _whole(station.get("count"), 1, 60) else 1
+        along = "z" if station.get("dir") == "z" else "x"
+        pitch = station["pitch"] if _positive(station.get("pitch")) else (station["w"] if along == "x" else station["d"])
+        for k in range(count):
+            block = {key: value for key, value in station.items() if key not in ("count", "pitch", "dir", "x", "z")}
+            block["x"] = round(station["x"] + station["w"] / 2 + (pitch * k if along == "x" else 0), 6)
+            block["z"] = round(station["z"] + station["d"] / 2 + (pitch * k if along == "z" else 0), 6)
+            base = str(station.get("id") or "station") + ("_%d" % (k + 1) if count > 1 else "")
+            block["id"], n = base, 1
+            while block["id"] in taken:
+                n += 1
+                block["id"] = "%s_%d" % (base, n)
+            taken.add(block["id"])
+            out.append(block)
+    return out
+
+
 def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     """Make every nested element the approved 3D needs complete, or remove it.
 
@@ -1282,10 +1446,12 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     fields (_read_designer_form); objects, furniture and points (any
     building) and racks, lanes, stations and docks (warehouses, as the handoff
     checks them) take the stated defaults above where a value is missing; an
-    object of a kind the 3D's object library knows takes its standard size. An
-    element whose position or size is missing otherwise, or whose stated value
-    the 3D cannot draw as stated (an unknown kind, a count out of range, a rack
-    wider than its room), is removed. Every default and every removal is stated once in
+    object of a kind the 3D's object library knows takes its standard size, one
+    of no known kind with its footprint is a neutral block at its category's
+    height, a station of no 3D kind such a block among the furniture. An
+    element whose position or footprint is missing, or whose stated value the
+    3D cannot draw as stated (a count out of range, a rack wider than its room),
+    is removed. Every default and every removal is stated once in
     meta.assumptions, so the owner approves it knowingly. Doors and windows are
     never removed. No provider call. Returns {"filled": {collection: n},
     "removed": {collection: n}}."""
@@ -1298,7 +1464,8 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     from tools.acs_plan_handoff import (LANE_KINDS, PANEL_OBJECT_KINDS, POINT_HEIGHT_KINDS, POINT_KINDS,
                                         STATION_KINDS)
     kinds = {"panel": PANEL_OBJECT_KINDS, "lane": LANE_KINDS, "station": STATION_KINDS,
-             "point": POINT_KINDS, "point_height": POINT_HEIGHT_KINDS}
+             "point": POINT_KINDS, "point_height": POINT_HEIGHT_KINDS, "neutral": _counter()}
+    moved = 0
     meta = building.get("meta")
     warehouse = isinstance(meta, dict) and str(meta.get("type", "")).strip().lower() == "warehouse"
     collections = [c for c in _COMPLETERS if warehouse or c not in WAREHOUSE_COLLECTIONS]
@@ -1312,19 +1479,30 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
                 items = room.get(collection)
                 if not isinstance(items, list):
                     continue
-                kept = []
+                kept, blocks = [], []
                 for item in items:
                     if isinstance(item, dict):
                         _read_designer_form(item, room, collection)
                     used = _COMPLETERS[collection](item, room, kinds) if isinstance(item, dict) else None
-                    if used is None:
+                    if used is TO_FURNITURE:
+                        blocks.append(item)
+                    elif used is None:
                         removed[collection] += 1
                     else:
                         filled[collection] += bool(used)
                         kept.append(item)
                 if len(kept) != len(items):
                     items[:] = kept
-    notes = _filled_notes(lead, filled)
+                for block in _station_blocks(blocks, room):
+                    if block is None:
+                        removed[collection] += 1
+                    elif _complete_furniture(block, room, kinds) is None:
+                        removed[collection] += 1
+                    else:
+                        room["furniture"].append(block)
+                        filled["furniture"] += 1
+                        moved += 1
+    notes = _filled_notes(lead, filled) + _neutral_notes(lead, kinds["neutral"], moved)
     gone = ["%s %d" % (REMOVED_LABELS[c], removed[c]) for c in _COMPLETERS if removed[c]]
     if gone:
         notes.append("%s موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، فأُزيلت من هذه النسخة: %s."
@@ -1415,6 +1593,62 @@ def state_enclosed_walls(building, lead="لم يحدّد المصمم"):
     return walled
 
 
+# ── the designer's item corners (GM decision 2026-11-30) ─────────────────────
+# The QA designer clinic wrote its furniture as room-local "x", "z", "w", "d"
+# with x/z the north-west corner, like a room's rect: all 117 pieces lie inside
+# their rooms read that way and 69 read as centres; its own plans.dxf draws 50
+# of the ground floor's 55 at the corner reading and none at the centre one. The
+# approved 3D reads furniture and objects x/z as their centres, so each stood
+# half its size north-west of where the designer drew it. At import a designer
+# building's furniture and objects are read as corners and moved to centres,
+# exactly once: the building is marked (meta.acs_item_anchor) and a marked one
+# is never moved again; a saved ACS revision is never normalised again either.
+# The reading that keeps more items inside their rooms wins (corners on a tie).
+ITEM_ANCHOR_KEY, ITEM_ANCHOR = "acs_item_anchor", "centre"
+
+
+def _inside(item, room, centre):
+    rx, rz, rw, rd = room["rect"]
+    x, z, w, d = (item[k] for k in ("x", "z", "w", "d"))
+    x0, z0 = (x - w / 2, z - d / 2) if centre else (x, z)
+    return -1e-6 <= x0 and x0 + w <= rw + 1e-6 and -1e-6 <= z0 and z0 + d <= rd + 1e-6
+
+
+def read_item_corners(building):
+    """Move a designer building's furniture and objects from their north-west
+    corners to the 3D's centres, once. Returns how many were moved."""
+    meta = building.get("meta") if isinstance(building, dict) else None
+    if not isinstance(meta, dict) or meta.get(ITEM_ANCHOR_KEY) == ITEM_ANCHOR:
+        return 0
+    floors = building.get("floors")
+    found, any_item = [], False
+    for floor in (floors if isinstance(floors, dict) else {}).values():
+        for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
+            if not isinstance(room, dict):
+                continue
+            for collection in RECT_CENTRE:
+                for item in room.get(collection) if isinstance(room.get(collection), list) else []:
+                    if not isinstance(item, dict):
+                        continue
+                    any_item = True
+                    if ("rect" not in item and "form" not in item and "stair_provenance" not in item
+                            and not item.get("rot") and _plan_rect(room.get("rect"))
+                            and all(_finite(item.get(k)) for k in ("x", "z")) and _positive(item.get("w"))
+                            and _positive(item.get("d"))):
+                        found.append((item, room))
+    if not any_item:
+        return 0
+    meta[ITEM_ANCHOR_KEY] = ITEM_ANCHOR
+    corners = sum(_inside(item, room, False) for item, room in found)
+    centres = sum(_inside(item, room, True) for item, room in found)
+    if centres > corners:
+        return 0
+    for item, _ in found:
+        item["x"] = round(item["x"] + item["w"] / 2, 6)
+        item["z"] = round(item["z"] + item["d"] / 2, 6)
+    return len(found)
+
+
 def normalise_building(building):
     """Make an agent's building.json meet the workspace review's explicit forms, for free.
 
@@ -1438,6 +1672,8 @@ def normalise_building(building):
     walls, so its lobby, toilets, prayer room, plant rooms and cold store took
     the open-zone default and had no walls in the drawings or the 3D; an
     enclosed room is now walled, open zones stay open (state_enclosed_walls).
+    The designer's furniture and objects, written from their north-west
+    corners, are moved to the 3D's centres once (read_item_corners).
     Each default used and each removal is stated once in meta.assumptions, so
     the owner approves it knowingly. Nothing else changes."""
     seen = {}
@@ -1472,6 +1708,7 @@ def normalise_building(building):
                 if key not in seen:
                     seen[key] = "core_%s_%d" % (kind, sum(1 for k in seen if k[0] == kind) + 1)
                 room["core_id"] = seen[key]
+    read_item_corners(building)
     state_enclosed_walls(building)
     fill_3d_defaults(building)
     return building

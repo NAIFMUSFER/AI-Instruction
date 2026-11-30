@@ -54,9 +54,10 @@ def light(x, z, h):
 def qa_warehouse(residue=False):
     """Rooms of the QA designer warehouse's ground floor, as its building.json
     states them (V1, before the chat edit that moved the cold store's north
-    wall). ``residue`` adds the items the 3D still cannot draw: furniture of a kind
-    its library does not know, without a height, and stations of kinds it has no
-    station for."""
+    wall). ``residue`` adds items whose words the 3D does not spell as its own:
+    furniture without a height (a wc, a basin, lockers, a fire pump, a shower)
+    and stations of kinds it has no station for (a forklift charger, an eyewash);
+    until 2026-11-30 they were removed."""
     rooms = [
         {"id": "l0_break", "name": "استراحة وطعام العمال", "role": "break_room", "rect": [8.5, 6.0, 6.5, 4.9],
          "doors": [{"id": "d1", "edge": "S", "offset": 3.25, "width": 1.0, "height": 2.1}],
@@ -125,6 +126,19 @@ def qa_warehouse(residue=False):
              "furniture": [{"id": "wc1", "kind": "wc", "rect": [8.8, 13.9, 0.8, 1.0]},
                            {"id": "b1", "kind": "basin", "rect": [10.8, 12.6, 0.6, 0.5]}],
              "points": [light(1.5, 1.35, 3.5)]},
+            {"id": "l0_fire_pump", "name": "غرفة مضخات الحريق", "role": "fire_pump", "rect": [20.0, 6.0, 5.0, 4.9],
+             "doors": [{"id": "d1", "edge": "S", "offset": 2.5, "width": 1.2, "height": 2.1}], "windows": [],
+             "floor_level": 0.15, "wall_h": 3.8,
+             "furniture": [{"id": "p_main", "kind": "fire_pump_electric", "rect": [20.5, 8.0, 1.8, 0.9]},
+                           {"id": "p_panel", "kind": "controller", "rect": [23.8, 10.1, 1.0, 0.5]}]},
+            {"id": "l0_changing", "name": "غرف تبديل الملابس", "role": "locker_room", "rect": [10.0, 17.1, 5.0, 5.3],
+             "doors": [{"id": "d1", "edge": "N", "offset": 2.5, "width": 1.0, "height": 2.1}], "windows": [],
+             "floor_level": 0.15, "wall_h": 4.5,
+             "furniture": [{"id": "lk0", "kind": "locker", "rect": [10.2, 21.8, 0.45, 0.5]},
+                           {"id": "lk1", "kind": "locker", "rect": [10.65, 21.8, 0.45, 0.5]},
+                           {"id": "bench1", "kind": "bench", "rect": [11.0, 19.3, 2.8, 0.4]},
+                           {"id": "sh0", "kind": "shower", "rect": [13.6, 17.4, 1.2, 0.95]},
+                           {"id": "rows", "kind": "prayer_rows", "rect": [10.2, 17.4, 2.0, 1.5]}]},
             {"id": "l0_battery", "name": "شحن بطاريات الرافعات الشوكية", "role": "battery_charging",
              "rect": [15.0, 21.1, 6.0, 6.3], "floor_level": 1.2, "wall_h": 3.45,
              "doors": [{"id": "d1", "edge": "E", "offset": 3.15, "width": 3.0, "height": 3.0, "kind": "roller"}],
@@ -260,15 +274,53 @@ class TheDesignersRectIsReadAsTheDrawingPutsIt(unittest.TestCase):
         D._read_designer_form(other, {"rect": [0, 0, 5, 5]}, "objects")
         self.assertEqual(other["kind"], "machine", "only steps are read as a stair")
 
-    def test_what_the_3d_still_cannot_draw_is_removed_and_said_as_before(self):
-        building = D.normalise_building(qa_warehouse(residue=True))
+    def test_an_item_is_never_removed_for_a_word_the_3d_does_not_know(self):
+        """GM 2026-11-30: words are read as the 3D's own kinds first; what has no
+        kind but its footprint is a neutral block at its category's height."""
+        raw = qa_warehouse(residue=True)
+        drawn = drawn_rects(raw)
+        building = D.normalise_building(raw)
         rooms = rooms_of(building)
-        self.assertEqual(rooms["l0_wc_m"]["furniture"], [], "a wc and a basin: no height, a kind the 3D library lacks")
-        self.assertEqual(rooms["l0_battery"]["stations"], [], "a forklift charger, an eyewash: no 3D station kind")
-        removed = [n for n in building["meta"]["assumptions"] if "فأُزيلت" in n]
-        self.assertEqual(removed, ["لم يحدّد المصمم موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، "
-                                   "فأُزيلت من هذه النسخة: قطع الأثاث 2، محطات العمل 2."])
-        self.assertEqual(len(rooms["l0_cold_store"]["racks"]) + len(rooms["l0_freezer"]["racks"]), 3, "the rest is kept")
+        notes = building["meta"]["assumptions"]
+        self.assertFalse([n for n in notes if "فأُزيلت" in n], notes)
+        heights = {f["id"]: (f["kind"], f["h"], f["mat"]) for r in ("l0_wc_m", "l0_fire_pump", "l0_changing")
+                   for f in rooms[r]["furniture"]}
+        self.assertEqual(heights, {
+            "wc1": ("wc", 0.8, "furn"), "b1": ("basin", 0.9, "furn"),            # the library's toilet and sink
+            "p_main": ("fire_pump_electric", 1.2, "furn"), "p_panel": ("controller", 1.2, "furn"),   # equipment
+            "lk0": ("locker", 1.8, "furn"), "lk1": ("locker", 1.8, "furn"),      # lockers and cabinets
+            "bench1": ("bench", 0.9, "furn"), "sh0": ("shower", 0.9, "furn"),    # sanitary and low fixtures
+            "rows": ("prayer_rows", 0.02, "furn"),                               # the library's rug: on the floor
+        })
+        [charger] = rooms["l0_battery"]["stations"]
+        self.assertEqual({k: charger[k] for k in ("id", "kind", "name", "h", "count")},
+                         {"id": "chg0", "kind": "charger", "name": "forklift_charger", "h": 0.5, "count": 1},
+                         "a charger station at the 3D's own height")
+        [eyewash] = rooms["l0_battery"]["furniture"]
+        self.assertEqual({k: eyewash[k] for k in ("id", "kind", "name", "h", "mat")},
+                         {"id": "eyewash", "kind": "eyewash", "name": "eyewash", "h": 0.9, "mat": "furn"},
+                         "no 3D station: a neutral block with the furniture")
+        for (rid, collection, iid), rect in drawn.items():
+            if (rid, collection, iid) == ("l0_battery", "stations", "eyewash"):
+                rid, collection = "l0_battery", "furniture"
+            item = next(i for i in rooms[rid][collection] if i["id"] == iid)
+            got = plan_rect(rooms[rid], collection, item)
+            self.assertTrue(all(abs(a - b) <= 1e-6 for a, b in zip(got, rect)), (rid, iid, got, rect))
+        self.assertIn("لم يحدّد المصمم ارتفاع 7 عنصرًا لا يعرف المجسّم نوعه، فرُسمت كتلًا محايدة بمساحتها المرسومة "
+                      "وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (2)، الخزائن والدواليب 1.8 م (2)، "
+                      "التجهيزات الصحية والمنخفضة 0.9 م (3).", notes)
+        self.assertIn("ليس في المجسّم نوع لـ1 محطة عمل، فرُسمت مع الأثاث كتلًا محايدة بمساحتها المرسومة.", notes)
+        self.assertEqual(D.normalise_building(copy.deepcopy(building)), building, "stable on a second pass")
+
+    def test_only_an_item_without_its_position_or_footprint_is_removed(self):
+        room = {"id": "r", "rect": [0, 0, 10, 10],
+                "furniture": [{"id": "a", "kind": "locker", "x": 1, "z": 1},                 # no footprint
+                              {"id": "b", "kind": "locker", "w": 1, "d": 1}],                # no position
+                "stations": [{"id": "c", "kind": "eyewash", "x": 1, "z": 1}]}               # no footprint
+        building = {"meta": {"type": "warehouse"}, "floors": {"g": {"rooms": [room]}}}
+        counts = D.fill_3d_defaults(building)
+        self.assertEqual({k: v for k, v in counts["removed"].items() if v}, {"furniture": 2, "stations": 1})
+        self.assertEqual(room["furniture"], [])
 
     def test_the_designer_is_asked_for_the_form_the_import_reads(self):
         from tools.acs_plan_handoff import LANE_KINDS, STATION_KINDS
@@ -365,8 +417,7 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
         result = S.complete_openings(self.plans, PROJECT, ACTOR, {"action": "complete_openings",
                                                                   "expected_head": self.rid})
         done = result["completed_3d"]
-        self.assertEqual({k: v for k, v in done["removed"].items() if v}, {"furniture": 2, "stations": 2},
-                         "only what the 3D cannot draw: the wc, the basin, the charger and the eyewash")
+        self.assertEqual({k: v for k, v in done["removed"].items() if v}, {}, "nothing is removed")
         head = result["head"]
         ws = S.workspace(self.plans, PROJECT, ACTOR)
         model = ws.get(head).model
@@ -376,18 +427,21 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
             got = plan_rect(rooms[rid], collection, item)
             self.assertTrue(all(abs(a - b) <= 1e-6 for a, b in zip(got, rect)), (rid, iid, got, rect))
         # N-4: the enclosed rooms are walled here as at import, said in the same line.
-        for rid in ("l0_wc_m", "l0_lobby", "l0_break", "l0_battery", "l0_cold_store", "l0_anteroom", "l0_freezer"):
+        for rid in ("l0_wc_m", "l0_lobby", "l0_break", "l0_battery", "l0_cold_store", "l0_anteroom", "l0_freezer",
+                    "l0_fire_pump", "l0_changing"):
             self.assertEqual(rooms[rid].get("walls"), "full", rid)
         for rid in ("l0_corridor", "l0_corridor_wk", "l0_level_steps", "l0_corridor_dk"):
             self.assertNotIn("walls", rooms[rid], "an open zone stays open: " + rid)
-        self.assertEqual(done["walled"], 7)
+        self.assertEqual(done["walled"], 9)
         notes = model["meta"]["assumptions"]
         walls = [n for n in notes if "فراغًا مغلقًا" in n]
         self.assertEqual(len(walls), 1)
-        self.assertTrue(walls[0].startswith("لم تكن محدّدة في النسخة السابقة جدران 7 فراغًا مغلقًا في هذا المبنى الصناعي"),
+        self.assertTrue(walls[0].startswith("لم تكن محدّدة في النسخة السابقة جدران 9 فراغًا مغلقًا في هذا المبنى الصناعي"),
                         walls[0])
-        self.assertIn("لم تكن محدّدة في النسخة السابقة موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، "
-                      "فأُزيلت من هذه النسخة: قطع الأثاث 2، محطات العمل 2.", notes)
+        self.assertFalse([n for n in notes if "فأُزيلت" in n], notes)
+        self.assertIn("لم تكن محدّدة في النسخة السابقة ارتفاع 7 عنصرًا لا يعرف المجسّم نوعه، فرُسمت كتلًا محايدة "
+                      "بمساحتها المرسومة وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (2)، الخزائن والدواليب "
+                      "1.8 م (2)، التجهيزات الصحية والمنخفضة 0.9 م (3).", notes)
         self.assertNotIn("walls", rooms_of(ws.get(self.rid).model)["l0_wc_m"], "the approved version is unchanged")
         approve(self.plans, head)
         built = gltf(self.plans, head)
@@ -395,6 +449,11 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
         self.assertTrue(boxes(built, "FURN|F0|l0_cold_store|rack0r"), "the racks are built")
         self.assertTrue(boxes(built, "OBJ|F0|l0_level_steps|"), "the steps are built")
         self.assertTrue([n for n in built["nodes"] if n["name"].startswith("WALL|F0|l0_wc_m|")], "the wc has its walls")
+        lo, hi = extent(built, "FURN|F0|l0_changing|locker0")
+        self.assertEqual([round(v, 3) for v in (lo[0], lo[2], hi[0], hi[2], hi[1])], [10.2, 21.8, 10.65, 22.3, 1.95],
+                         "a locker: its drawn footprint, 1.8 m above the room's floor")
+        self.assertTrue(boxes(built, "FURN|F0|l0_battery|st0_"), "the charger station is built")
+        self.assertTrue(boxes(built, "FURN|F0|l0_battery|eyewash"), "the eyewash is built, as a block")
         # The IFC hosts the wc's door in its wall now (live: 31 doors and windows without a host wall).
         def wc_doors(rid):
             level = IFC.collect(ws.get(rid).model, {0: project(ws.get(rid).revision, 0)})["levels"][0]
@@ -417,7 +476,123 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
                                                "resume_command": {"brief": "مستودع"}}, building)
         result = S.complete_openings(plans, PROJECT, ACTOR, {"action": "complete_openings", "expected_head": rid})
         self.assertEqual((result["completed_3d"]["walled"], any(result["completed_3d"]["removed"].values()),
-                          any(result["completed_3d"]["filled"].values())), (7, False, False))
+                          any(result["completed_3d"]["filled"].values())), (9, False, False))
+
+
+def qa_clinic():
+    """Rooms of the QA designer clinic's ground floor (polyclinic, 2026-11-29) as its
+    building.json states them: furniture with room-local "x", "z", "w", "d" and no
+    stated convention. Its own plans.dxf draws 50 of the floor's 55 pieces at the
+    north-west-corner reading of x/z and none at the centre reading."""
+    rooms = [
+        {"id": "level_0_reception", "name": "الاستقبال والتسجيل", "role": "reception", "rect": [11.6, 10.8, 5.2, 3.2],
+         "doors": [{"id": "d1", "edge": "W", "offset": 2.6, "width": 0.9, "height": 2.1, "to": "level_0_entrance"}],
+         "windows": [],
+         "furniture": [{"id": "f1", "type": "counter", "x": 0.3, "z": 0.8, "w": 0.6, "d": 2.2, "h": 1.05},
+                       {"id": "f2", "type": "desk", "x": 2.8, "z": 0.3, "w": 1.6, "d": 0.7, "h": 0.75},
+                       {"id": "f3", "type": "cabinet", "x": 4.4, "z": 0.3, "w": 0.5, "d": 2.4, "h": 1.8}],
+         "points": [{"id": "pt1", "type": "light", "x": 2.6, "z": 1.6}]},
+        {"id": "level_0_er", "name": "غرفة الطوارئ والإسعافات الأولية", "role": "treatment_room", "rect": [7.0, 2.0, 4.6, 4.4],
+         "doors": [{"id": "d1", "edge": "W", "offset": 2.2, "width": 1.2, "height": 2.1, "to": "outside"},
+                   {"id": "d2", "edge": "S", "offset": 2.9, "width": 1.2, "height": 2.1}],
+         "windows": [{"id": "w1", "edge": "N", "offset": 2.3, "width": 1.6, "height": 1.2, "sill": 0.9}],
+         "furniture": [{"id": "f1", "type": "stretcher", "x": 1.4, "z": 0.6, "w": 0.8, "d": 2.0, "h": 0.8},
+                       {"id": "f2", "type": "trolley", "x": 3.4, "z": 0.4, "w": 0.8, "d": 0.5, "h": 0.9},
+                       {"id": "f3", "type": "basin", "x": 3.6, "z": 3.5, "w": 0.6, "d": 0.45, "h": 0.85},
+                       {"id": "f4", "type": "bench", "x": 3.4, "z": 1.4, "w": 0.9, "d": 0.6, "h": 0.9}],
+         "points": [{"id": "pt1", "type": "light", "x": 2.3, "z": 2.2}]},
+        {"id": "level_0_entrance", "name": "المدخل والبهو", "role": "entrance", "rect": [7.0, 8.4, 4.6, 8.2],
+         "doors": [{"id": "d1", "edge": "W", "offset": 4.1, "width": 2.0, "height": 2.1, "to": "outside"},
+                   {"id": "d2", "edge": "N", "offset": 2.3, "width": 1.8, "height": 2.1},
+                   {"id": "d5", "edge": "E", "offset": 5.0, "width": 0.9, "height": 2.1, "to": "level_0_reception"}],
+         "windows": [{"id": "w1", "edge": "W", "offset": 1.5, "width": 1.6, "height": 1.8, "sill": 0.3}],
+         "furniture": [], "points": [{"id": "pt1", "type": "light", "x": 2.3, "z": 4.1}]},
+    ]
+    return {"meta": {"type": "polyclinic", "name": "مستوصف خاص - عيادات أهلية", "units": "m", "north": "-z"},
+            "site": {"w": 30.0, "d": 25.0}, "floor_height": 3.2, "wall_h": 3.0, "wall_t": 0.2,
+            "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"}],
+            "floors": {"level_0": {"rooms": rooms}}}
+
+
+def drawn_corners(building):
+    """{(room, id): [x, z, w, d]}: each piece of furniture where the designer drew it, in plan coordinates."""
+    return {(r["id"], f["id"]): [r["rect"][0] + f["x"], r["rect"][1] + f["z"], f["w"], f["d"]]
+            for fl in building["floors"].values() for r in fl["rooms"] for f in r.get("furniture") or []}
+
+
+class TheClinicsFurnitureStandsWhereItIsDrawn(unittest.TestCase):
+    """The QA clinic's furniture stood half its size north-west of where the designer
+    drew it: x/z are its north-west corner, the 3D reads them as its centre."""
+
+    def test_its_corners_become_the_3ds_centres_once(self):
+        raw = qa_clinic()
+        rooms = rooms_of(raw)
+        inside = [D._inside(f, rooms[rid], centre) for rid in rooms for f in rooms[rid].get("furniture") or []
+                  for centre in (False, True)]
+        self.assertTrue(all(inside[0::2]), "every piece inside its room read from its corner")
+        self.assertFalse(all(inside[1::2]), "not read from its centre (the counter would leave the reception)")
+        drawn = drawn_corners(raw)
+        building = D.normalise_building(copy.deepcopy(raw))
+        self.assertEqual(building["meta"][D.ITEM_ANCHOR_KEY], D.ITEM_ANCHOR)
+        rooms = rooms_of(building)
+        for (rid, fid), rect in drawn.items():
+            f = next(f for f in rooms[rid]["furniture"] if f["id"] == fid)
+            self.assertTrue(all(abs(a - b) <= 1e-6 for a, b in zip(plan_rect(rooms[rid], "furniture", f), rect)),
+                            (rid, fid))
+            self.assertTrue(D._inside(f, rooms[rid], True), (rid, fid))
+        self.assertEqual(D.normalise_building(copy.deepcopy(building)), building, "never moved twice")
+        self.assertFalse([a for a in building["meta"].get("assumptions") or [] if "أثاث" in a and "مركز" in a],
+                         "a change of form, not an assumption")
+
+    def test_the_approved_3d_builds_it_on_the_drawn_rectangle_and_a_completion_never_moves_it_again(self):
+        tmp, plans = store()
+        self.addCleanup(tmp.cleanup)
+        building = D.normalise_building(qa_clinic())
+        rooms_of(building)["level_0_er"]["doors"][0].pop("material")        # something left to complete
+        rid = DW.admit(plans, PROJECT, ACTOR, {"id": JOB, "expected_head": None,
+                                               "resume_command": {"brief": "مستوصف"}}, building)
+        result = S.complete_openings(plans, PROJECT, ACTOR, {"action": "complete_openings", "expected_head": rid})
+        self.assertEqual(result["completed_3d"]["filled"]["doors"], 1)
+        head = result["head"]
+        before = rooms_of(S.workspace(plans, PROJECT, ACTOR).get(rid).model)
+        after = rooms_of(S.workspace(plans, PROJECT, ACTOR).get(head).model)
+        for rid_ in before:
+            self.assertEqual([(f["x"], f["z"]) for f in before[rid_].get("furniture") or []],
+                             [(f["x"], f["z"]) for f in after[rid_].get("furniture") or []], "not moved again")
+        approve(plans, head)
+        built = gltf(plans, head)
+        drawn = drawn_corners(qa_clinic())
+        for (room, fid), name in ((("level_0_reception", "f1"), "FURN|F0|level_0_reception|counter0"),
+                                  (("level_0_er", "f3"), "FURN|F0|level_0_er|basin2")):
+            lo, hi = extent(built, name)
+            x, z, w, d = drawn[(room, fid)]
+            self.assertLess(max(abs(lo[0] - x), abs(lo[2] - z), abs(hi[0] - x - w), abs(hi[2] - z - d)), EPS, name)
+
+    def test_a_saved_version_is_never_moved_by_a_completion(self):
+        """A version saved before this import read corners (no mark): «إكمال قيم
+        المجسّم» completes its values and leaves every position as saved."""
+        tmp, plans = store()
+        self.addCleanup(tmp.cleanup)
+        saved = qa_clinic()
+        for room in rooms_of(saved).values():
+            for door in room["doors"]:
+                door.setdefault("material", "wood")
+        rid = DW.admit(plans, PROJECT, ACTOR, {"id": JOB, "expected_head": None,
+                                               "resume_command": {"brief": "مستوصف"}}, copy.deepcopy(saved))
+        result = S.complete_openings(plans, PROJECT, ACTOR, {"action": "complete_openings", "expected_head": rid})
+        after = rooms_of(S.workspace(plans, PROJECT, ACTOR).get(result["head"]).model)
+        for rid_, room in rooms_of(saved).items():
+            self.assertEqual([(f["x"], f["z"]) for f in room["furniture"]] if "furniture" in room else [],
+                             [(f["x"], f["z"]) for f in after[rid_].get("furniture") or []], rid_)
+
+    def test_items_that_fit_only_as_centres_are_left_as_centres(self):
+        room = {"id": "r", "rect": [0, 0, 4, 4], "doors": [], "windows": [],
+                "furniture": [{"id": "a", "kind": "desk", "x": 3.5, "z": 0.5, "w": 1.0, "d": 0.8, "h": 0.75}]}
+        building = {"meta": {"type": "office"}, "floors": {"g": {"rooms": [room]}},
+                    "levels": [{"id": "L0", "index": 0, "template": "g"}]}
+        self.assertEqual(D.read_item_corners(building), 0, "its corner reading would leave the room")
+        self.assertEqual((room["furniture"][0]["x"], building["meta"][D.ITEM_ANCHOR_KEY]), (3.5, D.ITEM_ANCHOR))
+        self.assertEqual(D.read_item_corners(building), 0, "marked: never read again")
 
 
 if __name__ == "__main__":
