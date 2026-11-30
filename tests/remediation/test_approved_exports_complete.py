@@ -335,11 +335,20 @@ class Ifc4CarriesTheBuilding(Fixtures):
                 placement = parent
             return round(z, 6)
 
+        # A space's plan id is its ACS_SpaceSource RoomId (its LongName is its Arabic name and floor).
+        values = {ref: m.group(1) for ref, body in rows.items()
+                  for m in [re.match(r"IFCPROPERTYSINGLEVALUE\('RoomId',\$,IFCIDENTIFIER\('([^']*)'\),\$\)", body)] if m}
+        sources = {ref: values[m.group(1)] for ref, body in rows.items()
+                   for m in [re.match(r"IFCPROPERTYSET\('[^']*',#\d+,'ACS_SpaceSource',\$,\((#\d+)\)\)", body)] if m}
+        room_of = {m.group(1): sources[m.group(2)] for body in rows.values()
+                   for m in [re.match(r"IFCRELDEFINESBYPROPERTIES\('[^']*',#\d+,\$,\$,\((#\d+)\),(#\d+)\)", body)]
+                   if m and m.group(2) in sources}
         z = {}
-        for body in rows.values():
+        for ref, body in rows.items():
             if body.startswith("IFCSPACE("):
                 args = body[len("IFCSPACE("):].split(",")
-                z[args[7].strip("'")] = world_z(args[5])
+                self.assertNotIn(args[7].strip("'"), room_of.values(), "LongName is the space's name, not its id")
+                z[room_of[ref]] = world_z(args[5])
         self.assertEqual(z["l0_cold_store"], 1.2, "the cold store's floor is at +1.20, not the storey's +0.15")
         self.assertEqual(z["l0_staging"], 1.2)
         self.assertEqual(z["l0_lobby"], 0.15)

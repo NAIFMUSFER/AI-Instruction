@@ -508,7 +508,8 @@ class FileGeometry(unittest.TestCase):
         ix0, iy0, ix1, iy1 = self.parts[0]['cad_view']['image']
         self.assertEqual(building['site'], {'w': round(ix1 - ix0, 3), 'd': round(iy1 - iy0, 3)})
         door = next(r for r in building['floors']['ground']['rooms'] if r['name'] == 'مجلس')['doors'][0]
-        self.assertEqual((door['edge'], door['offset']), ('N', round(2.9 * 6 / 5.84, 3)), 'the door keeps its share of the wall')
+        # A4-6: the file draws this door (a line 2.5–3.4 m along the wall), so the door is the file's.
+        self.assertEqual((door['edge'], door['offset'], door['width']), ('N', 2.95, 0.9), 'the door the file draws')
         notes = building['meta']['assumptions']
         for floor in ('الدور الأرضي', 'الدور الأول'):
             self.assertIn(floor + ': أبعاد الغرف ومواضعها مأخوذة من حدودها المرسومة في ملف DXF نفسه (وحدة الرسم المتر)، '
@@ -520,6 +521,42 @@ class FileGeometry(unittest.TestCase):
         self.assertIn('{"name":"حمام","rect":%s}' % json.dumps(bathroom).replace(' ', ''), words)
         self.assertIn(SRC.FILE_ROOMS_RULE, system)
         self.assertNotIn('حمام', system)
+
+    def test_doors_and_windows_are_the_files_own_symbols_on_every_floor(self):
+        """Live QA 2026-11-30 (A4-6): the ground floor came back with no door and the first
+        floor with four doors and four windows (6 «باب غير ظاهر في ملفك»), although the file
+        draws one door line on each floor and no window. Each floor takes the doors its part of
+        the file draws, on both rooms of the wall they are in, and no window the file does not draw."""
+        guessed = [dict(r, doors=[{'edge': 'S', 'offset': 1.5, 'width': 0.9}],
+                        windows=[{'edge': 'N', 'offset': 1.5, 'width': 1.2}]) for r in LIVE_FIRST[:4]]
+        building, sent = self.read([qa_read([dict(r, doors=[]) for r in LIVE_GROUND]), qa_read(guessed + LIVE_FIRST[4:])])
+        self.assertEqual(len(sent), 2)
+        doors = {t: {r['name']: [(d['edge'], d['offset'], d['width']) for d in r['doors']] for r in f['rooms']}
+                 for t, f in building['floors'].items()}
+        self.assertEqual({k: v for k, v in doors['ground'].items() if v},
+                         {'مجلس': [('N', 2.95, 0.9)], 'مطبخ': [('S', 2.95, 0.9)]}, 'the one door the ground floor draws')
+        self.assertEqual({k: v for k, v in doors['floor_1'].items() if v},
+                         {'غرفة نوم رئيسية': [('N', 2.95, 0.9)], 'حمام': [('S', 2.95, 0.9)]},
+                         'the one door the first floor draws, not four guessed ones')
+        self.assertEqual([w for f in building['floors'].values() for r in f['rooms'] for w in r['windows']], [],
+                         'the file draws no window')
+        notes = building['meta']['assumptions']
+        for floor in ('الدور الأرضي', 'الدور الأول'):
+            self.assertIn(floor + ': الأبواب مأخوذة من رموزها المرسومة في ملف DXF نفسه، لا من الصورة (1 في هذا الجزء).', notes)
+            self.assertIn(floor + ': النوافذ: لا يرسم ملف DXF رموزًا لها، فلم تُؤخذ من الصورة؛ أضفها بالتعديل إن كانت '
+                                  'في مخططك.', notes)
+        cad = X.view_rooms(self.data, self.parts[0]['cad_view'])
+        self.assertEqual((cad['drawn'], len(cad['openings']['doors']), cad['openings']['windows']),
+                         ({'doors': True, 'windows': False}, 1, []))
+
+    def test_a_file_that_draws_no_doors_keeps_the_doors_read_at_their_share_of_the_wall(self):
+        cad = X.view_rooms(self.data, self.parts[0]['cad_view'])
+        cad = dict(cad, drawn={'doors': False, 'windows': False}, openings={'doors': [], 'windows': []})
+        building = qa_read([dict(r) for r in LIVE_GROUND])
+        SRC.snap_to_file(building, cad)
+        door = next(r for r in building['floors']['ground']['rooms'] if r['name'] == 'مجلس')['doors'][0]
+        self.assertEqual((door['edge'], door['offset']), ('N', round(2.9 * 6 / 5.84, 3)), 'the door keeps its share of the wall')
+        self.assertFalse([n for n in building['meta']['assumptions'] if 'رموزها' in n])
 
     def test_rooms_the_file_and_the_read_do_not_share_are_said(self):
         rooms = [r for r in LIVE_FIRST if r['name'] != 'غرفة نوم 2'] + [
@@ -610,6 +647,56 @@ class Preview(unittest.TestCase):
         words = {T.as_read(run) for value, _ in arabic for run in T.runs(value)}
         self.assertTrue({'الدور', 'الأرضي', 'مجلس', 'دورة', 'مياه'} <= words, words)
         self.assertIn(('12.00', drawn[[t for t, _ in drawn].index('12.00')][1]), drawn, 'other text is drawn as before')
+
+
+    def test_a_preview_saved_before_the_arabic_was_shaped_is_drawn_again_when_served(self):
+        """Live QA 2026-11-30 (A4-5): DXF previews saved before #270 kept «لوألا رودلا» and
+        «مامح» in «الأصل من ملفك». A part saved now is stamped with its lettering; one without
+        the stamp is drawn again from its stored file when served, kept for the next view, and
+        nothing stored is written."""
+        data = QA_VILLA.read_bytes()
+        fresh = SRC.validate_upload({'action': 'upload', 'source_id': SOURCE, 'name': 'villa.dxf',
+                                     'media_type': X.MEDIA, 'data_base64': b64(data), 'page': 2})
+        self.assertEqual(fresh['row']['cad_view']['text'], X.PREVIEW_TEXT)
+        self.assertFalse(X.stale_preview(fresh['row']), 'a preview drawn now is served as saved')
+        old_view = {k: v for k, v in fresh['row']['cad_view'].items() if k != 'text'}
+        old_row = dict(fresh['row'], cad_view=old_view, preview_sha256=SRC.sha(b'old preview'))
+        self.assertTrue(X.stale_preview(old_row))
+        self.assertFalse(X.stale_preview({'media_type': 'image/png', 'cad_view': None}), 'only DXF parts')
+        reads, served = [], {'preview': b'old preview', 'original': data}
+
+        def read_source(store, project_id, source_id, part='original'):
+            reads.append(part)
+            return old_row, served[part]
+        SRC._REDRAWN.clear()
+        with patch.object(SRC, 'read_source', read_source):
+            first = SRC.preview_of(None, 'p', SOURCE)
+            self.assertEqual(base64.b64decode(first['data_base64']), b'old preview', 'the saved one until drawn')
+            redraw = first['redraw']
+            self.assertEqual((redraw['action'], redraw['page'], base64.b64decode(redraw['data_base64'])),
+                             ('redraw', 2, data), 'drawn again from the stored file, the same part')
+            drawn = SRC.redraw_preview(redraw)
+            self.assertEqual(drawn['media_type'], 'image/png')
+            self.assertEqual(base64.b64decode(drawn['data_base64']), fresh['preview'],
+                             'the same drawing as a part saved now: Arabic joined and right to left')
+            SRC.remember_redrawn(redraw, drawn)
+            reads.clear()
+            again = SRC.preview_of(None, 'p', SOURCE)
+            self.assertEqual(again, {'media_type': 'image/png', 'data_base64': drawn['data_base64']})
+            self.assertEqual(reads, ['preview'], 'kept: the file is not read and drawn again')
+            fresh_row = fresh['row']
+            with patch.object(SRC, 'read_source', lambda *a, **k: (fresh_row, fresh['preview'])):
+                self.assertNotIn('redraw', SRC.preview_of(None, 'p', SOURCE))
+        self.assertIn('error', SRC.redraw_preview({'action': 'redraw', 'page': 9, 'data_base64': redraw['data_base64']}))
+        self.assertIn('error', SRC.redraw_preview({'action': 'upload'}))
+        for k in range(SRC.REDRAWN_KEEP + 3):
+            SRC.remember_redrawn({'key': str(k)}, drawn)
+        self.assertEqual(len(SRC._REDRAWN), SRC.REDRAWN_KEEP, 'a bounded keep')
+        SRC._REDRAWN.clear()
+        import acs_cpu_pool as CPU
+        self.assertEqual(CPU.TARGETS['redraw_plan_preview'], ('acs_plan_sources', 'redraw_preview'))
+        http = (ROOT / 'acs_workspace_http.py').read_text(encoding='utf-8')
+        self.assertIn('await CPU.run("redraw_plan_preview", args=(redraw,))', http, 'drawn in the CPU pool, off the loop')
 
 
 class Page(unittest.TestCase):

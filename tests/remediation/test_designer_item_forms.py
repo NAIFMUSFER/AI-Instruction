@@ -433,6 +433,9 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
         for rid in ("l0_corridor", "l0_corridor_wk", "l0_level_steps", "l0_corridor_dk"):
             self.assertNotIn("walls", rooms[rid], "an open zone stays open: " + rid)
         self.assertEqual(done["walled"], 9)
+        # A4-3: the version is named by what was done; nothing was removed, so no removal is said.
+        self.assertEqual(ws.get(head).revision.note,
+                         "إكمال قيم المجسّم بالقيم الافتراضية المعلنة وإحاطة الفراغات المغلقة بجدرانها")
         notes = model["meta"]["assumptions"]
         walls = [n for n in notes if "فراغًا مغلقًا" in n]
         self.assertEqual(len(walls), 1)
@@ -477,6 +480,19 @@ class CompletingA3dSavedInTheDesignersForm(unittest.TestCase):
         result = S.complete_openings(plans, PROJECT, ACTOR, {"action": "complete_openings", "expected_head": rid})
         self.assertEqual((result["completed_3d"]["walled"], any(result["completed_3d"]["removed"].values()),
                           any(result["completed_3d"]["filled"].values())), (9, False, False))
+        self.assertEqual(S.workspace(plans, PROJECT, ACTOR).get(result["head"]).revision.note,
+                         "إكمال قيم المجسّم بإحاطة الفراغات المغلقة بجدرانها", "walls alone: walls alone are said")
+
+    def test_the_version_note_says_a_removal_only_when_one_was_made(self):
+        """Live QA 2026-11-30 (A4-3): after «إكمال قيم المجسّم» the version note read
+        «…وإزالة العناصر الناقصة» although nothing was removed."""
+        none = {"doors": 0, "objects": 0}
+        self.assertEqual(S.complete_note({"filled": {"doors": 3, "objects": 0}, "removed": none, "walled": 0}),
+                         "إكمال قيم المجسّم بالقيم الافتراضية المعلنة")
+        self.assertEqual(S.complete_note({"filled": {"doors": 3}, "removed": {"objects": 1}, "walled": 2}),
+                         "إكمال قيم المجسّم بالقيم الافتراضية المعلنة وإحاطة الفراغات المغلقة بجدرانها وإزالة العناصر الناقصة")
+        self.assertEqual(S.complete_note({"filled": none, "removed": {"objects": 1}, "walled": 0}),
+                         "إكمال قيم المجسّم بإزالة العناصر الناقصة")
 
 
 def qa_clinic():

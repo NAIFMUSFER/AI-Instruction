@@ -245,6 +245,19 @@ def _shaped_text():
     return ShapedText()
 
 
+# The preview's lettering, stamped on the part it draws (cad_view "text"). A
+# preview saved before the Arabic was shaped (#270) has no stamp and draws
+# «الدور الأرضي» as «يضرألا رودلا»: it is drawn again from the stored file when
+# it is served (acs_plan_sources.preview_of), never shown as saved (A4-5).
+PREVIEW_TEXT = "ar-shaped"
+
+
+def stale_preview(row) -> bool:
+    """True for a saved DXF part whose preview was drawn before Arabic was shaped."""
+    view = row.get("cad_view") if isinstance(row, dict) else None
+    return row.get("media_type") == MEDIA and isinstance(view, dict) and view.get("text") != PREVIEW_TEXT
+
+
 def record(doc, seconds=RENDER_SECONDS):
     """Model space drawn once into tagged records; layers as the file sets them
     (if that shows nothing, every layer)."""
@@ -593,7 +606,7 @@ def inspect(data, page=1, unit=None):
     size_du = (rect[2] - rect[0], rect[3] - rect[1])
     note = units_note(info, size_du) if info["source"] != "owner" else \
         "وحدة الرسم كما اخترتها: %s. مقاس هذا الرسم %s." % (UNIT_AR[unit], size_text(size_du[0] * TO_M[unit], size_du[1] * TO_M[unit]))
-    view = {"v": 1, "version": doc.dxfversion, "label": labels[page - 1],
+    view = {"v": 1, "version": doc.dxfversion, "label": labels[page - 1], "text": PREVIEW_TEXT,
             "units": dict({"code": info["code"], "source": info["source"]},
                           **{k: info[k] for k in ("insunits", "stated") if info.get(k) is not None}),
             "rect": _round(rect), "image": _round(image), "px": list(pixels), "note": note}
@@ -940,13 +953,88 @@ def _find_rooms(labels, h, v, closed, tol, least, deadline):
     return {rect: rooms[rect] for rect in kept}
 
 
+# ── doors and windows: the symbols the file draws (live QA 2026-11-30, A4-6) ──
+# The read placed doors and windows from the picture: the QA villa's ground floor
+# came back with none and its first floor with four of each, although the file
+# draws one door line on each floor and no window. A file that draws its doors
+# (a door layer, or door blocks) says where every door is; the same for windows.
+DOOR_LAYERS = re.compile(r"door|باب|أبواب|ابواب|porte|t[üu]r\b|puerta", re.I)
+WINDOW_LAYERS = re.compile(r"wind|glaz|نافذ|نواف|شباك|شبابيك|fen[eê]tre|fenster|ventana", re.I)
+OPENING_KINDS = ("LINE", "ARC", "LWPOLYLINE", "POLYLINE", "INSERT", "CIRCLE", "ELLIPSE", "SPLINE")
+MAX_OPENING_PIECES = 2000
+OPENING_JOIN_M = 0.05       # pieces of one symbol (a leaf and its swing) touch
+
+
+def _opening_kind(entity):
+    names = [str(entity.dxf.get("layer", "0"))]
+    if entity.dxftype() == "INSERT":
+        names.append(str(entity.dxf.get("name", "")))
+    for name in names:
+        if DOOR_LAYERS.search(name):
+            return "doors"
+        if WINDOW_LAYERS.search(name):
+            return "windows"
+    return None
+
+
+def _join(boxes, gap):
+    """Boxes that touch (within ``gap``) joined: one symbol drawn in pieces."""
+    boxes = [list(b) for b in boxes]
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, b = boxes[i], boxes[j]
+                if min(a[2], b[2]) + gap >= max(a[0], b[0]) and min(a[3], b[3]) + gap >= max(a[1], b[1]):
+                    boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del boxes[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return [tuple(b) for b in boxes]
+
+
+def _openings(doc, rect, gap):
+    """({"doors": [boxes], "windows": [boxes]} drawn inside ``rect``, {"doors": bool,
+    "windows": bool}: whether the file draws that kind anywhere). Boxes in world
+    coordinates, each symbol's pieces joined."""
+    from ezdxf import bbox
+    hidden = _hidden_layers(doc)
+    x0, y0, x1, y1 = rect
+    found, drawn, count = {"doors": [], "windows": []}, {"doors": False, "windows": False}, 0
+    for entity in doc.modelspace():
+        if entity.dxftype() not in OPENING_KINDS or str(entity.dxf.get("layer", "0")).lower() in hidden:
+            continue
+        kind = _opening_kind(entity)
+        if kind is None:
+            continue
+        count += 1
+        if count > MAX_OPENING_PIECES:
+            break
+        try:
+            ext = bbox.extents([entity], fast=True)
+        except Exception:
+            continue
+        if not ext.has_data:
+            continue
+        drawn[kind] = True
+        box = (float(ext.extmin.x), float(ext.extmin.y), float(ext.extmax.x), float(ext.extmax.y))
+        if x0 <= (box[0] + box[2]) / 2 <= x1 and y0 <= (box[1] + box[3]) / 2 <= y1:
+            found[kind].append(box)
+    return {k: _join(v[:400], gap) for k, v in found.items()}, drawn
+
+
 def view_rooms(data, view, owner_unit=None):
     """The rooms the DXF itself draws in one view, in metres in the read's frame
     (x from the left of the view's drawing, z from its top, as the read places
     rooms on that image): {"unit", "frame": [w, d] of the image in metres,
     "rooms": [{"name", "rect": [x, z, w, d]}], "names": the room names written
-    in the view}. A room is the closed outline (or the walls) around a name
-    written inside it. None when the file or its unit cannot be read."""
+    in the view, "openings": {"doors"|"windows": [[x, z, w, d]]} the door and
+    window symbols drawn in the view, "drawn": whether the file draws each kind
+    at all}. A room is the closed outline (or the walls) around a name written
+    inside it. None when the file or its unit cannot be read."""
     try:
         doc = load(data)
         x0, y0, x1, y1 = (float(v) for v in view["rect"])
@@ -979,8 +1067,15 @@ def view_rooms(data, view, owner_unit=None):
         left, right, top, bottom = metres(l - ix0), metres(r - ix0), metres(iy1 - t), metres(iy1 - b)
         rooms.append({"name": name, "rect": [left, top, round(right - left, 3), round(bottom - top, 3)]})
     rooms.sort(key=lambda room: (room["rect"][1], room["rect"][0]))
+    try:
+        symbols, drawn = _openings(doc, (x0, y0, x1, y1), OPENING_JOIN_M / k)
+    except Exception:
+        symbols, drawn = {"doors": [], "windows": []}, {"doors": False, "windows": False}
+    openings = {kind: sorted(([metres(l - ix0), metres(iy1 - t), metres(r - l), metres(t - b)]
+                              for l, b, r, t in boxes), key=lambda o: (o[1], o[0]))
+                for kind, boxes in symbols.items()}
     return {"unit": code, "frame": [metres(ix1 - ix0), metres(iy1 - iy0)], "rooms": rooms,
-            "names": sorted({name for _, _, name, _ in labels})}
+            "names": sorted({name for _, _, name, _ in labels}), "openings": openings, "drawn": drawn}
 
 
 def view_text(data, view, owner_unit=None, limit=3000):

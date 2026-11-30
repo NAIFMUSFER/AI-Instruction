@@ -184,6 +184,18 @@ def _bath_adjacent(bed, rooms):
     return any(role(r) in BATH_ROLES and shared(bed, r, False) for r in rooms if r is not bed)
 
 
+DRESSING_ROLES = {'dressing', 'closet', 'walk_in_closet', 'wardrobe'}
+DRESSING_WORDS = ('ملابس', 'دولاب', 'خزانة', 'dressing', 'closet', 'wardrobe')
+
+
+def _dressing_adjacent(bed, rooms):
+    """A dressing room of its own beside the bedroom (by its use, or its name)."""
+    def dressing(r):
+        name = str(r.get('name') or '').lower()
+        return role(r) in DRESSING_ROLES or any(w in name for w in DRESSING_WORDS)
+    return any(dressing(r) and shared(bed, r, False) for r in rooms if r is not bed)
+
+
 def _finding(code, severity, message, template=None, room=None):
     out = {'code': code, 'severity': severity, 'message': message}
     if template is not None and room is not None:
@@ -231,9 +243,15 @@ def check(building, brief, requirements, plot=None):
             if id(room) in merged or role(room) not in BED_ROLES or area <= BEDROOM_MAX_M2 + EPS:
                 continue
             hard = program is not None or area >= BEDROOM_UNAMBIGUOUS_M2 - EPS
+            # Owner journey 2026-11-30: a master bedroom whose bath and dressing are already
+            # their own rooms beside it was told to separate them. Only what is missing is said.
+            missing = [word for word, found in (('الحمام الخاص', _bath_adjacent(room, rooms[t])),
+                                                ('غرفة الملابس', _dressing_adjacent(room, rooms[t]))) if not found]
+            separate = ('، واجعل ' + ' و'.join(missing) + (' فراغين منفصلين' if len(missing) == 2 else ' فراغًا منفصلًا')
+                        ) if missing else ''
             add(hard, _finding('VILLA_BEDROOM_OVERSIZED', '', _label(t, room) + 'غرفة نوم مساحتها ' + _fmt(area)
-                + ' م²، أكبر من ' + _fmt(BEDROOM_MAX_M2) + ' م² المفترضة لغرفة نوم واحدة. قسّمها إلى غرف أو صغّرها، '
-                'واجعل الحمام الخاص وغرفة الملابس فراغين منفصلين. (' + _floor_name(first[t]) + ')', t, room))
+                + ' م²، أكبر من ' + _fmt(BEDROOM_MAX_M2) + ' م² المفترضة لغرفة نوم واحدة. قسّمها إلى غرف أو صغّرها'
+                + separate + '. (' + _floor_name(first[t]) + ')', t, room))
     baths = {t: [r for r in rooms[t] if role(r) in BATH_ROLES] for t in templates}
     beds = {t: [r for r in rooms[t] if role(r) in BED_ROLES] for t in templates}
     if not any(baths.values()):
