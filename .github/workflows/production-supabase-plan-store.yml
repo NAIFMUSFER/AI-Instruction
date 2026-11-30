@@ -12,6 +12,7 @@ on:
       - 'tests/remediation/test_plan_source_dxf_postgres.py'
       - 'tests/remediation/test_photoreal_postgres.py'
       - 'tests/remediation/test_photoreal_album_video_postgres.py'
+      - 'tests/remediation/test_photoreal_ledger_postgres.py'
       - '.github/workflows/production-supabase-plan-store.yml'
 
 permissions:
@@ -49,5 +50,6 @@ jobs:
           python tests/remediation/test_plan_source_dxf_postgres.py
           python tests/remediation/test_photoreal_postgres.py
           python tests/remediation/test_photoreal_album_video_postgres.py
+          python tests/remediation/test_photoreal_ledger_postgres.py
       - name: No generated diff
         run: git diff --exit-code

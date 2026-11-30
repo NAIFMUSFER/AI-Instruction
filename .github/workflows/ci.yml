@@ -98,6 +98,7 @@ jobs:
                    tests/remediation/test_designer_deliverables.py \
                    tests/remediation/test_photoreal.py \
                    tests/remediation/test_photoreal_album_video.py \
+                   tests/remediation/test_photoreal_ledger.py \
                    tests/remediation/test_audit_batch1.py \
                    tests/remediation/test_life_safety.py \
                    tests/remediation/test_project_lock.py \
