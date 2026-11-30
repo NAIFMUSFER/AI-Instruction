@@ -16,7 +16,7 @@
 import hashlib
 import json
 from decimal import Decimal
-from acs_geometry_contract import wall_edges
+from acs_geometry_contract import plan_north_deg, wall_edges
 import math
 import os
 
@@ -58,6 +58,11 @@ COMMAND_MAP = dict(SPEC["import_command_map"])
 # and glTF agreed. The exchange model stays canonical; only serialisation and
 # import cross this boundary, through these two functions.
 IFC_PLAN_AXES = "IFC_X=CANONICAL_X;IFC_Y=-CANONICAL_Z;IFC_Z=UP"
+
+
+# IFC TrueNorth (X, Y) for the owner's plan north, degrees clockwise from the top
+# of the page (canonical -Z = IFC +Y; canonical +X = IFC +X).
+TRUE_NORTH = {0: (0.0, 1.0), 90: (1.0, 0.0), 180: (0.0, -1.0), 270: (-1.0, 0.0)}
 
 
 def _ifc_y(z):
@@ -401,6 +406,12 @@ def build_exchange(project, options=None):
         "unsupported": [], "losses": [],
     }
 
+    # The north the owner stated for the drawing a plan was read from (#13);
+    # absent otherwise, so every other exchange keeps its exact shape.
+    north_deg = plan_north_deg(model)
+    if north_deg is not None:
+        ex["site"]["plan_north_deg"] = north_deg
+
     by_template = {}
     for tk, r in _rooms(model):
         by_template.setdefault(tk, []).append(r)
@@ -612,7 +623,9 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
     world = f.axis(0.0, 0.0, 0.0)
     # Canonical north is -Z (acs_project's site default and the CAD/SVG
     # projections), i.e. IFC +Y after _ifc_y. State it, not the reader default.
-    north = f.direction(0.0, 1.0)
+    # A plan read from the owner's drawing carries where he said north is on it
+    # (plan_north_deg, clockwise from the top of the page): TrueNorth turns with it.
+    north = f.direction(*TRUE_NORTH.get((exchange.get("site") or {}).get("plan_north_deg"), (0.0, 1.0)))
     ctx = f.add("IFCGEOMETRICREPRESENTATIONCONTEXT",
                 "$,'Model',3,1.E-05,%s,%s" % (world, north))
 

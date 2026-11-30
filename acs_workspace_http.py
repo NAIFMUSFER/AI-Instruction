@@ -62,8 +62,15 @@ def _running_job(store, project_id):
 # A listing selects JSON paths, not whole checkpoints: a quick generation's
 # checkpoint holds its building and a state read must stay light.
 LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,provider_calls,progress,"
-                   "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,"
+                   "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,files_kept:checkpoint->>files,"
                    "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id")
+
+
+def _count(value):
+    """A count read from a JSON path as text ("3"), or as the whole row's number."""
+    if type(value) is int:
+        return value
+    return int(value) if isinstance(value, str) and value.isdigit() else None
 
 
 def _flat(row, alias, column, key):
@@ -116,7 +123,8 @@ def _last_failed_job(store, project_id, actor_id, head):
     # The receipt as the job route reports it: its reason, and whether a resume
     # or the designer is the way on.
     job = _job_view({"id": row["id"], "state": "FAILED", "error_code": row.get("error_code"),
-                     "checkpoint": {"kind": checkpoint_kind, "session_id": _flat(row, "session_id", "checkpoint", "session_id")}
+                     "checkpoint": {"kind": checkpoint_kind, "session_id": _flat(row, "session_id", "checkpoint", "session_id"),
+                                    "files": _count(_flat(row, "files_kept", "checkpoint", "files"))}
                      if checkpoint_kind else None,
                      "resume_command": {"action": action, "source_id": source_id} if action else None,
                      "provider_calls": row.get("provider_calls"), "progress": row.get("progress")})["job"]
@@ -297,8 +305,12 @@ def _job_view(row):
         view["job"]["kind"] = "design"
         view["job"]["can_resume"] = False
         view["job"]["notices"] = DESIGNER.notices(row)
-        # Its session wrote files the owner can still download, whatever became of it.
-        view["job"]["files"] = bool((row.get("checkpoint") or {}).get("session_id"))
+        # Its session wrote files the owner can still download, whatever became of
+        # it: as many as the run's end counted (live QA 2026-11-30: «files: true»
+        # with an empty list); a job from before that count says it had a session.
+        checkpoint = row.get("checkpoint") or {}
+        counted = checkpoint.get("files")
+        view["job"]["files"] = counted > 0 if type(counted) is int else bool(checkpoint.get("session_id"))
         if failed:
             # Never null (live 2026-11-29: a hospital failed with INPUT_LIMIT and no reason).
             view["job"]["error_message"] = DESIGNER.failure_message(row.get("error_code"))
@@ -769,6 +781,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.set_roof, store, project_id, actor_id, command)
             elif action == "complete_openings":
                 result = await asyncio.to_thread(SERVICE.complete_openings, store, project_id, actor_id, command)
+            elif action == "accept_design_value":
+                result = await asyncio.to_thread(SERVICE.accept_design_value, store, project_id, actor_id, command)
             elif action == "artifact":
                 result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
             else:

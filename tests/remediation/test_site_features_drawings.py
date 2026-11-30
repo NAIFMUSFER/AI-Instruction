@@ -231,5 +231,40 @@ class SheetsWithoutSite(unittest.TestCase):
         print("PASS: the pilot's deck rings its pool, and only the ground-floor sheet shows the site")
 
 
+class SiteInTheIfcReceipt(unittest.TestCase):
+    """Review 2026-11-30 (#11): the IFC said what it leaves out only for a site written
+    as site.features; the owner's villa (garden / paths / gates) lost its pool, two
+    gardens, a path and two gates from the IFC without a word."""
+
+    def ifc_losses(self, site):
+        from tools.acs_plan_ifc_export import export_approved_ifc
+        ws, rev = approved(villa(site))
+        with tempfile.TemporaryDirectory() as temp:
+            receipt = export_approved_ifc(ws, rev.id, Path(temp) / "a.ifc")
+        self.assertEqual(receipt["losses"], receipt["ifc_manifest"]["losses"])
+        return [loss for loss in receipt["losses"] if str(loss.get("kind", "")).startswith("site_")]
+
+    def test_every_form_of_the_site_is_counted_kind_by_kind(self):
+        losses = self.ifc_losses(OWNER_SITE)
+        self.assertEqual({l["kind"]: l["count"] for l in losses},
+                         {"site_pool": 1, "site_green": 2, "site_paving": 1, "site_gate": 2})
+        self.assertTrue(all(l["type"] == "UNSUPPORTED_ENTITY" and l["severity"] == "WARNING" for l in losses))
+        by_kind = {l["kind"]: l for l in losses}
+        self.assertEqual(by_kind["site_pool"]["message"], "1 site pool is not exported to IFC (the plan sheets show the site)")
+        self.assertEqual(by_kind["site_gate"]["message_ar"],
+                         "لا يحمل ملف IFC من عناصر الموقع: بوابتان. الموقع مرسوم في المخططات.")
+        self.assertIn("مسبح واحد", by_kind["site_pool"]["message_ar"])
+        self.assertIn("مساحتان خضراوان", by_kind["site_green"]["message_ar"])
+        print("PASS: the owner's garden/paths/gates site is listed in the IFC losses kind by kind, in Arabic too")
+
+    def test_features_are_counted_the_same_way_and_a_bare_plot_says_nothing(self):
+        features = {"w": 20, "d": 25, "features": [
+            {"id": "pool_1", "role": "pool", "name": "pool", "rect": [9.6, 21.4, 5, 3]},
+            {"id": "g", "role": "gate", "name": "gate", "edge": "N", "x": 9, "width": 1.2}]}
+        self.assertEqual({l["kind"]: l["count"] for l in self.ifc_losses(features)}, {"site_pool": 1, "site_gate": 1})
+        self.assertEqual(self.ifc_losses({"w": 20, "d": 25}), [])
+        print("PASS: site.features counts the same way; a plot with nothing on it adds no site loss")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

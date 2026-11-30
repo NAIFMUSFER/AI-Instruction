@@ -61,7 +61,11 @@ class PageWording(unittest.TestCase):
         cw = (ROOT / 'public/app/ui/connected-workspace.mjs').read_text(encoding='utf-8')
         self.assertIn("title:'قراءة مخططك'", page)
         self.assertIn('قراءة واحدة لكل دور', page)
-        self.assertIn('من 20 إلى 30 ثانية', page)
+        # The time measured on live reads, not the 20 to 30 s once promised (live QA
+        # 2026-11-30: a coloured villa plan read in 208 and 232 s).
+        self.assertNotIn('من 20 إلى 30 ثانية', page)
+        self.assertIn('من نصف دقيقة إلى دقيقتين', page)
+        self.assertIn('نحو خمس دقائق', page)
         self.assertIn('سنتات', page)
         self.assertIn("LAYOUT:progressState.read?'قراءة المخطط'", cw)
         self.assertIn("onOk:()=>{if($('cwStatus').classList.contains('bad'))status('');}", cw)

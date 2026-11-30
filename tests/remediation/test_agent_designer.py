@@ -26,6 +26,8 @@ KEY = "sk-ant-test-0000000000000000000000000000"
 class FakeAPI:
     def __init__(self, sessions=(), agents=(), environments=()):
         self.sent, self.files, self.uploads = [], {}, 0
+        # A session's own events (GET /v1/sessions/{id}/events), as the API lists them.
+        self.events = {}
         self.sessions = {s["id"]: s for s in sessions}
         self.agents, self.environments = list(agents), list(environments)
         self.refuse_environment_update = False
@@ -80,6 +82,15 @@ class FakeAPI:
             sid = path.split("/")[3]
             self.sessions[sid]["status"] = "running"
             return httpx.Response(200, json={"data": []})
+        if path.startswith("/v1/sessions/") and path.endswith("/events") and method == "GET":
+            sid = path.split("/")[3]
+            if sid not in self.sessions:
+                return httpx.Response(404, json={"error": {}})
+            wanted = request.url.params.get_list("types[]")
+            found = [e for e in self.events.get(sid, []) if not wanted or e.get("type") in wanted]
+            if request.url.params.get("order") == "desc":
+                found = list(reversed(found))
+            return httpx.Response(200, json={"data": found, "next_page": None})
         if path.startswith("/v1/sessions/") and method == "GET":
             s = self.sessions.get(path.rsplit("/", 1)[1])
             return httpx.Response(200, json=s) if s else httpx.Response(404, json={"error": {}})
@@ -252,6 +263,87 @@ class Results(unittest.TestCase):
             if alerted:
                 self.assertEqual(log.call_args.args, ("ACS_ALERT designer_provider",))
                 self.assertEqual(log.call_args.kwargs, {"error_code": code, "status": status, "method": "GET"})
+
+
+CREDIT_TEXT = ("Your credit balance is too low to access the Anthropic API. "
+               "Please go to Plans & Billing to upgrade or purchase credits.")
+
+
+def session_error(kind, message, retry="exhausted", at="2026-11-30T15:05:10.000Z", n=1):
+    """One session.error event as GET /v1/sessions/{id}/events lists it (the
+    Managed Agents session error objects: type, message, retry_status)."""
+    return {"type": "session.error", "id": "sevt_%010d" % n, "processed_at": at,
+            "error": {"type": kind, "message": message, "retry_status": {"type": retry}}}
+
+
+class StoppedMidRun(unittest.TestCase):
+    """Live 2026-11-30 (job b6ae01a0): a run that had worked 915 s and spent USD
+    3.24 stopped when the account's credit ran out; the session's error events say
+    so. The provider's code is read from them; its text never leaves this module."""
+
+    def setUp(self):
+        s = spent("sesn_e000000001", 324)
+        s["outcome_evaluations"] = [{"result": "running", "iteration": 0}]
+        self.api = FakeAPI(sessions=[s])
+        self.sid = "sesn_e000000001"
+
+    def failure(self, *events, outcomes=()):
+        self.api.events[self.sid] = list(events)
+        return D.session_failure(self.sid, self.api.client(), outcomes=outcomes)
+
+    def test_each_kind_of_provider_stop_has_its_code(self):
+        usage = "You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."
+        cases = (
+            ((session_error("billing_error", CREDIT_TEXT),), "DESIGNER_PROVIDER_CREDIT"),
+            ((session_error("billing_error", CREDIT_TEXT, retry="terminal"),), "DESIGNER_PROVIDER_CREDIT"),
+            ((session_error("billing_error", usage),), "DESIGNER_PROVIDER_LIMIT"),
+            ((session_error("model_rate_limited_error", usage),), "DESIGNER_PROVIDER_LIMIT"),
+            ((session_error("model_rate_limited_error", "Rate limited"),), "DESIGNER_PROVIDER_BUSY"),
+            ((session_error("model_overloaded_error", "Overloaded"),), "DESIGNER_PROVIDER_BUSY"),
+            ((session_error("model_request_failed_error", "authentication_error: invalid x-api-key"),),
+             "DESIGNER_NOT_CONFIGURED"),
+            ((session_error("unknown_error", CREDIT_TEXT),), "DESIGNER_PROVIDER_CREDIT"),
+            # Retried while the credit lasted, then the turn died on it.
+            ((session_error("model_overloaded_error", "Overloaded", "retrying", "2026-11-30T15:01:00Z", 1),
+              session_error("billing_error", CREDIT_TEXT, "exhausted", "2026-11-30T15:05:10Z", 2)),
+             "DESIGNER_PROVIDER_CREDIT"),
+        )
+        for events, code in cases:
+            with self.subTest(code=code, kinds=[e["error"]["type"] for e in events]):
+                self.assertEqual(self.failure(*events), code)
+        [listing] = [r for r in self.api.sent if r.url.path.endswith("/events")][-1:]
+        self.assertEqual((listing.url.params.get("types[]"), listing.url.params.get("order")), ("session.error", "desc"))
+
+    def test_a_turn_that_ended_for_another_reason_is_not_the_providers(self):
+        self.assertIsNone(self.failure())                                         # no error at all
+        self.assertIsNone(self.failure(session_error("tool_use_limit_reached_error", "limit")))
+        self.assertIsNone(self.failure(session_error("mcp_connection_failed_error", CREDIT_TEXT)))
+        # A credit error retried away, then the turn died on something else.
+        self.assertIsNone(self.failure(
+            session_error("billing_error", CREDIT_TEXT, "retrying", "2026-11-30T15:00:00Z", 1),
+            session_error("compaction_limit_reached_error", "compacted", "exhausted", "2026-11-30T15:05:00Z", 2)))
+        self.assertIsNone(self.failure(session_error("model_request_failed_error", "bad request")))
+
+    def test_the_graders_last_word_counts_only_in_the_providers_own_wording(self):
+        out = [{"result": "failed", "iteration": 1, "explanation": CREDIT_TEXT}]
+        self.assertEqual(self.failure(outcomes=out), "DESIGNER_PROVIDER_CREDIT")
+        out = [{"result": "failed", "iteration": 1, "explanation": "The billing counter design is missing a quota row."}]
+        self.assertIsNone(self.failure(outcomes=out), "a brief about billing is not the account's billing")
+
+    def test_an_unreadable_session_is_not_classified(self):
+        self.assertIsNone(D.session_failure("sesn_x000000404", self.api.client()))
+        self.assertIsNone(D.session_failure("../v1/agents", self.api.client()))
+
+    def test_only_the_operators_codes_raise_the_alert(self):
+        import acs_logging
+        for code, alerted in (("DESIGNER_PROVIDER_CREDIT", True), ("DESIGNER_PROVIDER_LIMIT", True),
+                              ("DESIGNER_NOT_CONFIGURED", True), ("DESIGNER_PROVIDER_BUSY", False)):
+            with patch.object(acs_logging.LOG, "error") as log, patch.object(acs_logging, "alert") as alert:
+                self.assertEqual(D.operator_alert(code, "session"), alerted)
+            self.assertEqual(log.called, alerted, code)
+            if alerted:
+                self.assertEqual(log.call_args.kwargs, {"error_code": code, "status": None, "method": "session"})
+                alert.assert_called_once_with(code)
 
 
 class ConceptOnly(unittest.TestCase):

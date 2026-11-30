@@ -6,6 +6,26 @@ ADMIN_ROLES = ('office', 'admin', 'it', 'staff', 'maintenance', 'meeting')
 # meta.type values whose rooms without "walls" default to open zones (wall_edges).
 INDUSTRIAL_TYPES = ('warehouse', 'industrial', 'factory', 'logistics')
 
+# The owner's answer «where is north on my drawing» (acs_plan_sources.NORTH), kept
+# with a plan read in meta.acs_plan_source.north; «arrow» defers to the read of the
+# drawing's own arrow (meta.north_read). Degrees clockwise from the top of the page,
+# which is canonical -Z. Review 2026-11-30 (#13): the sheets' arrow and the IFC's
+# TrueNorth pointed up whatever the owner said.
+PLAN_NORTH_DEG = {'up': 0, 'right': 90, 'down': 180, 'left': 270}
+
+
+def plan_north_deg(model):
+    """Degrees clockwise from the top of the plan (canonical -Z) to the north the
+    owner stated for the drawing his plan was read from, or None when he stated
+    none (a generated design, «unknown», an arrow that could not be read)."""
+    meta = model.get('meta') if isinstance(model, dict) else None
+    source = meta.get('acs_plan_source') if isinstance(meta, dict) else None
+    north = source.get('north') if isinstance(source, dict) else None
+    if north == 'arrow':
+        north = meta.get('north_read')
+    return PLAN_NORTH_DEG.get(north) if isinstance(north, str) else None
+
+
 def wall_edges(room, industrial=False):
     value = room.get('walls')
     if isinstance(value, list):

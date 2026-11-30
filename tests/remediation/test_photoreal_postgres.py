@@ -79,9 +79,13 @@ def policy(name, column, row_sql, expected, label):
 
 
 def candidate(render, project, creator, state="RUNNING", request_id=None):
-    """A row as an insert would write it."""
+    """A row as an insert would write it (an image: the album and video
+    columns of 20261130210000 at their defaults)."""
     return ("select %s::uuid id, %s::uuid project_id, %s::uuid created_by, %s::text state, %s::text fal_request_id, "
-            "null::timestamptz submitted_at, null::text result_path, null::text error_code, null::timestamptz finished_at"
+            "null::timestamptz submitted_at, null::text result_path, null::text error_code, null::timestamptz finished_at, "
+            "'image'::text kind, null::uuid album_id, null::smallint album_index, null::text view_name, "
+            "null::smallint duration_s, null::uuid source_render_id, null::uuid end_render_id, 'day'::text lighting, "
+            "'approved'::text view_source"
             % (q(render), q(project), q(creator), q(state), "null" if request_id is None else q(request_id)))
 
 

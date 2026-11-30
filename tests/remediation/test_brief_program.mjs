@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {analyzeBrief, buildBriefProgram, normalizeNumberText, warehouseRequirementsPreflight} from '../../public/app/core/brief-program.mjs';
+import {analyzeBrief, buildBriefProgram, buildStatedProgram, normalizeNumberText, statedText, warehouseRequirementsPreflight} from '../../public/app/core/brief-program.mjs';
 
 const form = (brief, extra={}) => ({brief, type:'residential', width:'20', depth:'25', levels:'3', rows:[], ...extra});
 const evidence = program => {
@@ -232,6 +232,34 @@ const cases = [
     }
     // A building total is still read.
     assert.deepEqual(analyzeBrief('أربع غرف نوم').candidates.map(r=>[r.metric,r.expected]),[['room_count',4]]);
+  }],
+  ['A full design carries the plot and floors the client stated, never the designer\'s own (review #1)', () => {
+    // The brief's explicit numbers, with their own words as evidence.
+    const brief='أبغى فيلا عائلية في جدة. عرض الأرض ١٨ متر وعمق الأرض ٢٨ متر. عدد الأدوار ٢ شاملة الأرضي.';
+    let p=buildStatedProgram({brief});evidence(p);
+    assert.equal(p.brief,brief,'nothing appended when the brief says it');
+    assert.deepEqual(p.requirements.map(r=>[r.id,r.metric,r.expected,r.source,r.source_id]),
+      [['stated-site_width_m','site_width_m',18,'requested','brief:text'],['stated-site_depth_m','site_depth_m',28,'requested','brief:text'],
+       ['stated-level_count','level_count',2,'requested','brief:text']]);
+    assert.equal(statedText(p.requirements),'عرض الأرض 18 م، عمق الأرض 28 م، عدد الأدوار 2');
+    // Step ١ fields the brief does not state are written into it, as requested rows.
+    p=buildStatedProgram({brief:'فيلا 5 أدوار على أرض 30 × 40 م',width:'30',depth:'٤٠'});evidence(p);
+    assert.deepEqual(p.requirements.map(r=>[r.metric,r.expected,r.source_id]),
+      [['site_width_m',30,'brief:form'],['site_depth_m',40,'brief:form'],['level_count',5,'brief:text']]);
+    assert.ok(p.brief.endsWith('\nعرض الموقع (م): 30\nعمق الموقع (م): 40'),p.brief);
+    // An ambiguous «30 × 40» alone is not a stated width and depth (its order is the owner's to confirm).
+    assert.deepEqual(buildStatedProgram({brief:'فيلا على أرض 30 × 40 م'}).requirements,[]);
+    // «دورين وملحق علوي»: the annex may be a level of the design, so the brief's count is not held.
+    assert.deepEqual(buildStatedProgram({brief:'فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م'}).requirements,[]);
+    assert.equal(buildStatedProgram({brief:'فيلا دورين وقبو',levels:'3'}).requirements[0].expected,3,'a typed count still is');
+    // Nothing stated: no rows and the brief as written.
+    assert.deepEqual(buildStatedProgram({brief:'مستودع'}),{brief:'مستودع',requirements:[]});
+    p=buildStatedProgram({brief:'صمّم المبنى كما في مخططي المرفوع.',levels:'2'});evidence(p);
+    assert.equal(p.requirements[0].expected,2);
+    // A field that disagrees with the brief, or a bad value, is refused before any paid start.
+    assert.throws(()=>buildStatedProgram({brief:'عدد الأدوار ٢',levels:'3'}),/تعارض بين الوصف والحقول في عدد الأدوار/);
+    assert.throws(()=>buildStatedProgram({brief:'فيلا',levels:'2.5'}),/عددًا صحيحًا موجبًا/);
+    assert.throws(()=>buildStatedProgram({brief:'فيلا',width:'-3'}),/قيمة موجبة بالمتر/);
   }],
 ];
 for(const [name,test] of cases){test();console.log('PASS '+name);}

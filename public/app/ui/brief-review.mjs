@@ -1,4 +1,4 @@
-import {analyzeBrief,asciiNumberText,buildBriefProgram,metricLabels,normalizeNumberText,requirementKey,requirementLabel} from '../core/brief-program.mjs';
+import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,metricLabels,normalizeNumberText,requirementKey,requirementLabel} from '../core/brief-program.mjs';
 import {readResidential} from '../core/residential-program.mjs';
 
 const briefStarters = {
@@ -237,6 +237,9 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   });
   return {
     program(){try{return buildBriefProgram(input());}catch(e){showQuestions();throw e;}},
+    // The plot and floors the client stated, for a full design (review #1): the brief's
+    // explicit numbers, and the step ١ fields when they are shown (``fields``).
+    stated(brief,fields){return buildStatedProgram({brief,...(fields?{width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value}:{})});},
     // Confirmed values from another reader (the smart-reading card): fields or requirement rows.
     useValues(values){for(const value of values)apply(value);},
     fill(data,typology){

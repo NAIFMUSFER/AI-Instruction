@@ -207,6 +207,7 @@ class Builder:
         self._presentation_wall_finishes = {}
         self._object_context = None
         self._site_sources = {}
+        self.site_report = None        # build_site_features: gate markers and site items not drawn
         self._stair_room_sources = {}
         self.level_metadata = []
         # What was built beyond each room's own walls, as the drawings draw it.
@@ -361,6 +362,9 @@ class Builder:
         parity = self.plan_parity_extras()
         if parity:
             scene_extras["acs_plan_parity"] = parity
+        site = site_report_extras(self.site_report)
+        if site:
+            scene_extras["acs_site"] = site
         gltf = {
             "asset": {"version": "2.0", "generator": "ACS Geometry Compiler 1.0"},
             "scene": 0,
@@ -1073,16 +1077,75 @@ def _site_box(bld, cx, cy, cz, ex, ey, ez, mat, name, source):
         sources[index] = source
 
 
+# Review 2026-11-30 (#12): the sheets and the page draw each gate on the plot
+# line; the 3D drew none and said nothing. A gate is a low strip on the ground at
+# its stated position and width, just inside the plot line: a presentation marker,
+# not a gate (no leaf, post or height is stated, so none is assumed).
+GATE_MARKER_H_M = 0.05          # above the ground top
+GATE_MARKER_T_M = 0.2           # across the plot line, inside the plot
+GATE_MARKER_MAT = "concrete_m"
+SITE_REPORT_SCHEMA = "acs.site-3d/1"
+SITE_NOTES_AR = {
+    "gates": "البوابات مرسومة علامةً منخفضة على حد الأرض في موضعها وبعرضها، لا بوابةً بارتفاعها: "
+             "ارتفاعها وشكلها غير محددين في المخطط.",
+    "not_drawn": "عناصر في الموقع لم تُرسم في المجسّم لأن موضعها غير محدد أو خارج الأرض: %s.",
+}
+SITE_KIND_AR = {"pool": "مسبح", "green": "مساحة خضراء", "deck": "سطح خارجي", "paving": "ممر أو رصف",
+                "gate": "بوابة"}
+
+
+def site_report_extras(report):
+    """The scene's acs_site, with its notes in Arabic; None when every site item
+    was drawn as itself (no gate, nothing left out: the glTF is unchanged)."""
+    if not report or not (report.get("gates") or report.get("not_drawn")):
+        return None
+    notes = []
+    if report["gates"]:
+        notes.append(SITE_NOTES_AR["gates"])
+    if report["not_drawn"]:
+        notes.append(SITE_NOTES_AR["not_drawn"] % "، ".join(
+            "«%s»" % (row["name"] or SITE_KIND_AR.get(row["kind"], row["kind"])) for row in report["not_drawn"][:12]))
+    return dict(report, schema=SITE_REPORT_SCHEMA, notes_ar=notes)
+
+
+def build_site_gates(bld, gates):
+    """A low marker per gate on the plot line, inside the plot; returns them as reported."""
+    ground = SITE_GROUND_TOP
+    inward = {"N": (0.0, 1.0), "S": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}
+    out = []
+    for k, gate in enumerate(gates):
+        (ax, az), (bx, bz) = gate["a"], gate["b"]
+        nx, nz = inward[gate["edge"]]
+        t = GATE_MARKER_T_M
+        cx, cz = (ax + bx) / 2.0 + nx * t / 2.0, (az + bz) / 2.0 + nz * t / 2.0
+        ex, ez = (abs(bx - ax), t) if gate["edge"] in ("N", "S") else (t, abs(bz - az))
+        gid = re.sub(r"[^\w.-]", "_", gate.get("source_id") or "")[:60] or "gate_%d" % k
+        source = {"kind": "gate", "id": gate.get("source_id") or "", "name": gate["name"], "edge": gate["edge"],
+                  "width_m": gate["width"], "drawn_as": "low_marker", "height_m": GATE_MARKER_H_M}
+        _site_box(bld, cx, ground + GATE_MARKER_H_M / 2.0, cz, ex, GATE_MARKER_H_M, ez, GATE_MARKER_MAT,
+                  "SITE|gate|%s|%d" % (gid, k), source)
+        out.append({"id": gate.get("source_id") or "", "name": gate["name"], "edge": gate["edge"],
+                    "a": [ax, az], "b": [bx, bz], "width_m": gate["width"], "drawn_as": "low_marker",
+                    "height_m": GATE_MARKER_H_M})
+    return out
+
+
 def build_site_features(bld, defaults):
-    """Pools, gardens, decks and paving on the plot; returns how many were drawn.
+    """Pools, gardens, decks, paving and gate markers on the plot; returns how many
+    surfaces were drawn.
 
     A pool is a basin dug into the ground (build_site_plane leaves the ground open
     over it): a floor slab under the stated depth, four walls inside the pool rect
     whose tops stand POOL_COPING_M proud of the ground as the coping, and water
     whose surface is POOL_WATER_DROP_M below the ground. A garden, deck or path is
-    a thin slab on the ground; a pool opens every surface it crosses.
+    a thin slab on the ground; a pool opens every surface it crosses. A gate is a
+    low marker on the plot line (build_site_gates). What is drawn only as a marker,
+    and what could not be placed at all, is listed in the scene's acs_site extras.
     """
-    plan = site_plan(defaults["site"])
+    plan, gates, not_drawn = SITE.survey(defaults["site"], ids=True)
+    report = {"gates": [], "not_drawn": [dict(row) for row in not_drawn]}
+    if hasattr(bld, "site_report"):
+        bld.site_report = report
     pools = [f["rect"] for f in plan if f["kind"] == "pool"]
     ground = SITE_GROUND_TOP
     for f in plan:
@@ -1107,6 +1170,7 @@ def build_site_features(bld, defaults):
         for k, s in enumerate(PBR.slab_strips(x, z, w, d, pools)):
             _site_box(bld, s[0] + s[2] / 2.0, ground + height / 2.0, s[1] + s[3] / 2.0, s[2], height, s[3],
                       mat, "%s|%d" % (name, k), source)
+    report["gates"] = build_site_gates(bld, gates)
     return len(plan)
 
 
