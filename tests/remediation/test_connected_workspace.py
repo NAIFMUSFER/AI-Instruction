@@ -490,6 +490,46 @@ class WorkspaceLifecycle(unittest.TestCase):
                 old=S.artifact(reloaded,PROJECT,ACTOR,{'action':'artifact','revision_id':head,'format':'svg','level_index':0})
                 self.assertEqual(old['receipt']['revision_id'],head)
 
+    def test_a_version_without_door_materials_is_completed_as_a_new_version_whose_3d_builds(self):
+        """Owner 2026-11-29: a designer villa saved before door defaults existed was
+        approved, and its 3D was refused (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED) with no
+        way out. complete_openings saves the stated defaults as a new version."""
+        building = model()
+        rooms = building['floors']['ground']['rooms']
+        rooms[0]['doors'][0].pop('material')
+        rooms[1]['windows'] = [{'id': 'w-b', 'edge': 'N', 'offset': 3, 'width': 1.2}]
+        rid = S.generate_and_save(self.store, PROJECT, ACTOR, command(), runner=Runner(building))
+        def approve(head):
+            return execute_persisted_plan_command(self.store, PROJECT, {'action': 'approve', 'expected_head': head, 'confirmed': True,
+                                                  'acknowledge_concept_only': True}, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+        approve(rid)
+        with self.assertRaises(PlanError) as refused:
+            S.artifact(self.store, PROJECT, ACTOR, {'action': 'artifact', 'revision_id': rid, 'format': 'gltf'})
+        self.assertEqual(refused.exception.code, 'DOWNSTREAM_GEOMETRY_NOT_SPECIFIED')
+        with self.assertRaises(PlanError) as stale:
+            S.complete_openings(self.store, PROJECT, ACTOR, {'action': 'complete_openings', 'expected_head': 'plan_old'})
+        self.assertEqual(stale.exception.code, 'STALE_REVISION')
+        result = S.complete_openings(self.store, PROJECT, ACTOR, {'action': 'complete_openings', 'expected_head': rid})
+        self.assertEqual(result['completed_openings'], {'door': 1, 'window': 1})
+        head = result['head']
+        self.assertNotEqual(head, rid)
+        ws = S.workspace(self.store, PROJECT, ACTOR)
+        done = {r['id']: r for r in ws.get(head).model['floors']['ground']['rooms']}
+        self.assertEqual((done['a']['doors'][0]['material'], done['a']['doors'][0]['height']), ('wood', 2.2), 'a stated height is kept')
+        self.assertEqual((done['b']['doors'][0]['material'], done['b']['windows'][0]['sill'], done['b']['windows'][0]['height']), ('wood', 0.9, 1.4))
+        assumptions = ws.get(head).model['meta']['assumptions']
+        self.assertIn('لم تكن محدّدة في النسخة السابقة مادة 1 بابًا أو ارتفاعها، فاعتُبرت خشبية (والزجاجية زجاجًا) بارتفاع 2.1 م افتراضيًا.', assumptions)
+        self.assertIn('لم تكن محدّدة في النسخة السابقة جلسة 1 نافذة أو ارتفاعها، فاعتُبرت جلستها 0.9 م وارتفاعها 1.4 م افتراضيًا.', assumptions)
+        self.assertNotIn('material', ws.get(rid).model['floors']['ground']['rooms'][0]['doors'][0], 'the approved version is unchanged')
+        self.assertEqual(S.view(self.store, PROJECT, ACTOR)['baseline'], rid, 'the new version waits for its own approval')
+        approve(head)
+        built = S.artifact(self.store, PROJECT, ACTOR, {'action': 'artifact', 'revision_id': head, 'format': 'gltf'})
+        self.assertTrue(base64.b64decode(built['data_base64']))
+        with self.assertRaises(PlanError) as nothing:
+            S.complete_openings(self.store, PROJECT, ACTOR, {'action': 'complete_openings', 'expected_head': head})
+        self.assertEqual(nothing.exception.code, 'INVALID_GEOMETRY')
+        self.assertEqual(S.workspace(self.store, PROJECT, ACTOR).head, head, 'nothing to complete saves nothing')
+
     def test_every_generated_building_gets_the_default_roof_and_it_follows_edits(self):
         for kind in ['residential', 'warehouse']:
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:

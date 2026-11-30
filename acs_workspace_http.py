@@ -653,6 +653,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.edit_geometry, store, project_id, actor_id, command)
             elif action == "set_roof":
                 result = await asyncio.to_thread(SERVICE.set_roof, store, project_id, actor_id, command)
+            elif action == "complete_openings":
+                result = await asyncio.to_thread(SERVICE.complete_openings, store, project_id, actor_id, command)
             elif action == "artifact":
                 result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
             else:
