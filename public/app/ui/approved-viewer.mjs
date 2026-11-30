@@ -488,7 +488,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // storey, not the roof: «السقف» is still reported as the file has it.
   const ceilingLayers=[];
   {
-    const material=new THREE.MeshStandardMaterial({color:0xeeeae2,roughness:.9,metalness:0});material.clippingPlanes=clipPlanes;material.clipShadows=true;material.envMapIntensity=.75;
+    const material=ceilingMaterial();material.clippingPlanes=clipPlanes;material.clipShadows=true;
     if(meshes.length<=20000)for(const level of levels.keys()){
       if(roofLevels.has(level))continue;
       const own=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.level===level),walls=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='WALL');
@@ -524,7 +524,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const rendererName=String(debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):'unavailable'),software=/swiftshader|llvmpipe|software|microsoft basic render/i.test(rendererName);
   // Device tier (render/realism.mjs): resolution, shadow map, AO and water motion.
   const tierFor=name=>realismTier({software,override:name,maxTextureSize:renderer.capabilities.maxTextureSize,webgl2:renderer.capabilities.isWebGL2});
-  let tier=tierFor(options.quality),quality=qualityOf(tier),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior',ao=null,still=null,realOn=true,walker=null;
+  let tier=tierFor(options.quality),quality=qualityOf(tier),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior',ao=null,still=null,realOn=true,walker=null,cardTimer=0;
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio));
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.localClippingEnabled=true;
@@ -583,19 +583,63 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const plot=plotBox.isEmpty()?null:plan2d(plotBox);
   const gates=plot?siteRows.filter(row=>row.feature?.kind==='gate').map(row=>gateOnPlot(plot,plan2d(row.box))):[];
   const plotWall=plot&&meshes.length<=20000?boundaryWall(plot,gates):[];
-  const gardens=siteRows.filter(row=>row.feature?.kind==='green').map(row=>({id:String(row.feature.id||'green')+'|'+row.mesh.userData.acsViewerIdentity.name,rect:plan2d(row.box),y:row.box.max.y}));
+  // The site as the approved model states it: the review packet's projection of this
+  // revision and model (its planters' tree counts, parking bays, streets).
+  const statedSite=(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash&&Array.isArray(p?.site?.features))?.site||null;
+  const stated=new Map((statedSite?.features||[]).filter(f=>f&&typeof f.id==='string').map(f=>[f.id,f]));
+  const greens=siteRows.filter(row=>row.feature?.kind==='green'),within=(a,b,t=.05)=>a!==b&&a.min.x>=b.min.x-t&&a.max.x<=b.max.x+t&&a.min.z>=b.min.z-t&&a.max.z<=b.max.z+t;
+  const meets=(a,b)=>a.min.x<b.max.x&&a.max.x>b.min.x&&a.min.z<b.max.z&&a.max.z>b.min.z;
+  // Details the compiled site hides or does not draw: a bed inside a lawn (same green,
+  // same height) gets a low kerb and dark soil; a walk under a lawn its pavers on top;
+  // a parking bay its asphalt and white bay lines, open towards the street.
+  const overlays=[],soilTop=new Map();
+  if(meshes.length<=20000){
+    for(const row of greens){
+      if(!greens.some(other=>within(row.box,other.box)))continue;
+      const b=row.box,y=b.max.y,k=Math.min(.12,(b.max.x-b.min.x)/6,(b.max.z-b.min.z)/6),h=.14;
+      overlays.push({kind:'coping',box:[b.min.x,y,b.min.z,b.max.x,y+h,b.min.z+k]},{kind:'coping',box:[b.min.x,y,b.max.z-k,b.max.x,y+h,b.max.z]},
+        {kind:'coping',box:[b.min.x,y,b.min.z+k,b.min.x+k,y+h,b.max.z-k]},{kind:'coping',box:[b.max.x-k,y,b.min.z+k,b.max.x,y+h,b.max.z-k]},
+        {kind:'soil',box:[b.min.x+k,y,b.min.z+k,b.max.x-k,y+.012,b.max.z-k]});
+      soilTop.set(row,y+.012);
+    }
+    for(const row of siteRows.filter(r=>['paving','deck'].includes(r.feature?.kind))){
+      const over=greens.filter(g=>g.box.max.y>row.box.max.y+.001&&meets(g.box,row.box));if(!over.length)continue;
+      const y=Math.max(...over.map(g=>g.box.max.y));overlays.push({kind:row.feature.kind==='deck'?'wood_deck':'paving',box:[row.box.min.x,y,row.box.min.z,row.box.max.x,y+.01,row.box.max.z]});
+    }
+    const streets=Array.isArray(statedSite?.streets)?statedSite.streets:[];
+    for(const row of siteRows){
+      const f=stated.get(row.feature?.id);if(!f||!(f.kind==='parking'||/parking|موقف/i.test(String(f.role||''))))continue;
+      const b=row.box,y=b.max.y+.006,t=.1,line=(x0,z0,x1,z1)=>overlays.push({kind:'paint',box:[x0,y,z0,x1,y+.004,z1]});
+      overlays.push({kind:'asphalt',box:[b.min.x,b.max.y,b.min.z,b.max.x,y,b.max.z]});
+      if(b.max.z-b.min.z>=b.max.x-b.min.x){
+        line(b.min.x,b.min.z,b.min.x+t,b.max.z);line(b.max.x-t,b.min.z,b.max.x,b.max.z);
+        if(streets.includes('S')&&!streets.includes('N'))line(b.min.x,b.min.z,b.max.x,b.min.z+t);else if(streets.includes('N')&&!streets.includes('S'))line(b.min.x,b.max.z-t,b.max.x,b.max.z);
+      }else{
+        line(b.min.x,b.min.z,b.max.x,b.min.z+t);line(b.min.x,b.max.z-t,b.max.x,b.max.z);
+        if(streets.includes('E')&&!streets.includes('W'))line(b.min.x,b.min.z,b.min.x+t,b.max.z);else if(streets.includes('W')&&!streets.includes('E'))line(b.max.x-t,b.min.z,b.max.x,b.max.z);
+      }
+    }
+  }
+  const gardens=greens.map(row=>({id:String(row.feature.id||'green')+'|'+row.mesh.userData.acsViewerIdentity.name,rect:plan2d(row.box),y:soilTop.get(row)??row.box.max.y,row,
+    trees:Number.isInteger(stated.get(row.feature.id)?.trees)?stated.get(row.feature.id).trees:undefined}));
   const nearGardens=box=>gardens.some(({rect:[a,b,c,d]})=>box[0]<c+2&&box[2]>a-2&&box[1]<d+2&&box[3]>b-2);
   const keepClear=gardens.length?[...siteRows.filter(row=>['pool','paving','deck','gate'].includes(row.feature?.kind)).map(row=>plan2d(row.box)),
     ...meshes.filter(mesh=>!['SITE','LIGHT'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>plan2d(mesh.userData.acsBox)),...plotWall].filter(nearGardens):[];
-  const plants=plantSite(gardens,(x,z,m)=>keepClear.every(([a,b,c,d])=>x<a-m||x>c+m||z<b-m||z>d+m));
-  const landscape=createLandscape({plants,wall:plotWall,wallBase:siteTop,wallHeight:PLOT_WALL_M,look:surfaces,group:'site',clippingPlanes:clipPlanes});
+  // Each garden keeps clear of the beds inside it (they are planted on their own).
+  const plants={palms:[],trees:[],shrubs:[],cover:[]};
+  for(const garden of [...gardens].sort((a,b)=>a.id.localeCompare(b.id))){
+    const beds=greens.filter(row=>within(row.box,garden.row.box)).map(row=>plan2d(row.box)),clear=keepClear.concat(beds);
+    const one=plantSite([garden],(x,z,m)=>clear.every(([a,b,c,d])=>x<a-m||x>c+m||z<b-m||z>d+m));
+    for(const key of Object.keys(plants))plants[key].push(...one[key].slice(0,Math.max(0,PLANTING_LIMITS[key]-plants[key].length)));
+  }
+  const landscape=createLandscape({plants,wall:plotWall,wallBase:siteTop,wallHeight:PLOT_WALL_M,overlays,look:surfaces,group:'site',clippingPlanes:clipPlanes});
   scene.add(landscape.group);landscape.group.updateMatrixWorld(true);
   if(landscape.group.children.length)lightBounds.union(new THREE.Box3().setFromObject(landscape.group));
   // The first view is the building; the planting follows once its shader programs are
   // compiled in the background (where the browser compiles in parallel), so it does
   // not delay the first view.
   landscape.group.visible=false;let landscapeReady=false;
-  let landscapeOn=true;const dressed=landscape.counts.palms+landscape.counts.shrubs+landscape.counts.cover+landscape.counts.wallSegments>0;
+  let landscapeOn=true;const dressed=landscape.counts.palms+landscape.counts.trees+landscape.counts.shrubs+landscape.counts.cover+landscape.counts.wallSegments+landscape.counts.overlays>0;
   const contactLayers=[];
   {
     const byLevel=new Map();let spots=0;
@@ -669,7 +713,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const disclosure=element('details',null,shell,'av-evidence');element('summary','حدود العرض',disclosure);
   element('p','الأبعاد من الملف المعتمد. الخامات والإضاءة والسماء وأسماء الغرف وشخصا المقياس للعرض فقط ولا تدخل في التصدير. الملف لا يحدد الشمال، فالظلال ليست دراسة شمسية.',disclosure);
   element('p','«خامات واقعية» مظهر تقريبي للجص والبلاط والزجاج والماء والعشب والأرض حول المبنى، يُرسم في جهازك ولا يغيّر شكل المبنى ولا أبعاده.',disclosure);
-  if(dressed)element('p',(plotWall.length?'النخيل والشجيرات والغطاء النباتي في الحدائق، والسور المنخفض على حد الأرض (مفتوح عند البوابات المذكورة، وارتفاعه '+PLOT_WALL_M.toLocaleString('ar-SA')+' م)، ':'النخيل والشجيرات والغطاء النباتي في الحدائق ')+'للعرض فقط: تنسيق تقريبي يُرسم في جهازك ولا يدخل في النسخة المعتمدة ولا في التصدير ولا في الحسابات.',disclosure).dataset.acsLandscapeNote='1';
+  if(dressed)element('p','النخيل والأشجار (بالعدد الذي يذكره الموقع لكل حوض) والشجيرات والغطاء النباتي في الحدائق، وحواف الأحواض وبلاط الممرات وخطوط مواقف السيارات'+(plotWall.length?'، والسور المنخفض على حد الأرض (مفتوح عند البوابات المذكورة، وارتفاعه '+PLOT_WALL_M.toLocaleString('ar-SA')+' م)':'')+' للعرض فقط: تنسيق تقريبي يُرسم في جهازك ولا يدخل في النسخة المعتمدة ولا في التصدير ولا في الحسابات.',disclosure).dataset.acsLandscapeNote='1';
   element('p','عند توقف الحركة تتحسّن الصورة تدريجيًا في مكانها (ظلال ناعمة وإضاءة سماء أدق) على جهازك دون أي تكلفة، وتعود للعرض السريع فور الحركة. «تجوّل» يمنع المرور عبر الجدران والنوافذ والأثاث المعتمد فقط؛ الأبواب تُعامل مفتوحة، واتصال الدرج غير متحقق. وفي المنظر الداخلي والتجوّل يظهر فوق كل غرفة سقفٌ محايد للعرض فقط.',disclosure);
   if(walls.available)element('p','«تشطيب معماري افتراضي» يُطبَّق على الجدران التي لم تُحدَّد خامتها؛ اختر «ألوان الملف المصدر» لرؤية الألوان الأصلية.',disclosure);
   if(roofLevels.size)element('p','السطح جزء من النسخة المعتمدة وغير مشغول؛ الحواجز الظاهرة هي الموجودة في الملف فقط.',disclosure);
@@ -825,7 +869,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     setVisibility();
     const fixed=meshes.filter(mesh=>['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>mesh.userData.acsBox);
     for(const [x0,z0,x1,z1] of plotWall)fixed.push(new THREE.Box3(new THREE.Vector3(x0,siteTop,z0),new THREE.Vector3(x1,siteTop+PLOT_WALL_M,z1)));
-    const trunks=plants.palms.map(p=>new THREE.Box3(new THREE.Vector3(p.x-.2,p.y,p.z-.2),new THREE.Vector3(p.x+.2,p.y+p.height,p.z+.2)));
+    const trunks=[...plants.palms,...plants.trees].map(p=>new THREE.Box3(new THREE.Vector3(p.x-.2,p.y,p.z-.2),new THREE.Vector3(p.x+.2,p.y+p.height,p.z+.2)));
     const under=meshes.filter(mesh=>['FLOOR','SITE'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>({box:mesh.userData.acsBox,water:surfaces.sourceOf(mesh)?.name==='water'}));
     const fallback=ground.position.y,reach=extent*2.5,groundAt=(x,z,feet)=>groundUnder(x,z,feet,under,fallback);
     const body=feet=>(landscapeOn?fixed.concat(trunks):fixed).filter(b=>b.max.y>feet+.3&&b.min.y<feet+1.75);
@@ -905,7 +949,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
         if(!best||clear>best.clear+.05)best={spot,clear,fx,fz};
       }
       position=best.spot;target.x=r.min.x+rs.x*(1-best.fx*.6-.2);target.z=r.min.z+rs.z*(1-best.fz*.6-.2);
-      showInfo('كاميرا داخل '+roomTitle(room.identity.level,room.identity.room),'حركة حرة؛ اتصال الدرج والممرات غير متحقق هنا.');
+      // On a phone the card is one line and goes by itself after a few seconds (the
+      // stairs note stays in «حدود العرض»): the room keeps the screen.
+      const card=showInfo('كاميرا داخل '+roomTitle(room.identity.level,room.identity.room),phone?null:'حركة حرة؛ اتصال الدرج والممرات غير متحقق هنا.');
+      clearTimeout(cardTimer);if(phone)cardTimer=setTimeout(()=>{if(!disposed&&!selected&&card&&card===inspector&&inspector.textContent.startsWith('كاميرا داخل'))showInfo(null);},4000);
       const middle=r.getCenter(new THREE.Vector3());lamp.position.set(middle.x,r.min.y+rs.y*.82,middle.z);lamp.intensity=1.6*rs.y*rs.y+.12*rs.x*rs.z;
     }
     if(name==='detail'){
@@ -1011,7 +1058,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   stillButton.addEventListener('click',()=>{if(!still.active)still.start(options.still);});
   labelButton.addEventListener('click',()=>{labelsOn=!labelsOn;labelButton.setAttribute('aria-pressed',String(labelsOn));render();});
   function dispose(){
-    if(disposed)return;disposed=true;stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
+    if(disposed)return;disposed=true;clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
     if(current())options.onSelectObject?.(null);
     canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
@@ -1026,7 +1073,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   }
   // This is telemetry, not an FPS/GPU-completion benchmark. First software frames
   // can be slow; the user can choose economy without dropping canonical meshes.
-  telemetry.inspect=()=>({...telemetry,inspect:undefined,walk:walker?{active:true,...walker.inspect()}:{active:false},refine:refiner.inspect(),plants:{palms:plants.palms.map(p=>[p.x,p.z]),shrubs:plants.shrubs.map(p=>[p.x,p.z,p.size])},camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
+  telemetry.inspect=()=>({...telemetry,inspect:undefined,walk:walker?{active:true,...walker.inspect()}:{active:false},refine:refiner.inspect(),plants:{palms:plants.palms.map(p=>[p.x,p.z]),trees:plants.trees.map(p=>[p.x,p.z]),shrubs:plants.shrubs.map(p=>[p.x,p.z,p.size])},camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
   return dispose;
 }
 
@@ -1044,6 +1091,10 @@ const INDUSTRIAL=/rack|pallet|dock|sectional|forklift|warehouse|crane|مستود
 const DESIGNER_SOLID=new Set(['plaster','painted_wall','metal_cladding','stone','glass_tinted','glass_clear','steel_painted','rack_steel']);
 // The planted area of a designer's lawn meshes: their upward faces, grouped by
 // height (a courtyard bed sits higher than a garden), each a garden in plan.
+// A room's ceiling: matt white plaster. The open sky's image light (blurred over the
+// whole sky for a matt surface) would tint it the sky's blue and read as no ceiling,
+// so it takes none; a soft warm glow stands for the light bounced up from the floor.
+function ceilingMaterial(){return new THREE.MeshStandardMaterial({color:0xefebe3,roughness:1,metalness:0,envMapIntensity:0,emissive:0xb8b0a2,emissiveIntensity:.9});}
 // The upward faces of meshes in plan, grouped by height (5 cm): [{key,y,tris,rect,inside(x,z)}].
 const inTriangle=(x,z,t)=>{const d1=(x-t[2])*(t[1]-t[3])-(t[0]-t[2])*(z-t[3]),d2=(x-t[4])*(t[3]-t[5])-(t[2]-t[4])*(z-t[5]),d3=(x-t[0])*(t[5]-t[1])-(t[4]-t[0])*(z-t[1]);
   return !((d1<-1e-9||d2<-1e-9||d3<-1e-9)&&(d1>1e-9||d2>1e-9||d3>1e-9));};
@@ -1130,7 +1181,7 @@ function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=nul
     return ray.intersectObjects(near,false).length===0;
   };
   const free=garden=>(x,z,m)=>clearAbove(x,z,garden.y)&&(m<.1||[[m,0],[-m,0],[0,m],[0,-m]].every(([dx,dz])=>clearAbove(x+dx,z+dz,garden.y)));
-  const plants={palms:[],shrubs:[],cover:[]};
+  const plants={palms:[],trees:[],shrubs:[],cover:[]};
   for(const garden of gardens){const one=plantSite([garden],free(garden));for(const key of Object.keys(plants))plants[key].push(...one[key]);}
   for(const key of Object.keys(plants))plants[key].length=Math.min(plants[key].length,PLANTING_LIMITS[key]);
   const landscape=createLandscape({plants,look:surfaces,group:'context',clippingPlanes});
@@ -1311,13 +1362,12 @@ export async function showDesignerModel(container, bytes, options={}) {
   // floors. Presentation only; shown only while the camera is under it.
   {
     const floorMeshes=[];gltf.scene.traverse(object=>{if(object.isMesh&&['concrete_polished','ceramic_tile'].includes(surfaces.kindOf(object)))floorMeshes.push(object);});
-    const material=new THREE.MeshStandardMaterial({color:0xeeeae2,roughness:.9,side:THREE.DoubleSide});material.clippingPlanes=[cut];
+    const material=ceilingMaterial();material.side=THREE.DoubleSide;material.clippingPlanes=[cut];
     for(const storey of designerCeilings(floorMeshes,levels,bounds)){
       const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(storey.positions,3));geometry.computeVertexNormals();
       const ceiling=new THREE.Mesh(geometry,material);ceiling.visible=false;ceiling.castShadow=ceiling.receiveShadow=true;
       ceiling.userData.presentationOnly=true;ceiling.userData.acsCeiling=true;ceiling.userData.acsStorey=storey;presentation.add(ceiling);ceilings.push(ceiling);
     }
-    for(const ceiling of ceilings)surfaces.assign(ceiling,'plaster',{group:'context'});
   }
   const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',action);return b;};
   const cutHeight=1.4;     // a plan cut: walls, doors and furniture below it, nothing above

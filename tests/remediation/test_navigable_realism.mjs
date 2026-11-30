@@ -129,12 +129,24 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   const land=R.createLandscape({plants,wall:R.boundaryWall([0,0,25,36],[{edge:'N',from:16,to:20}]),wallBase:-.1,look});
   ok(land.group.userData.presentationOnly&&land.group.children.every(child=>child.userData.presentationOnly&&child.isInstancedMesh),'all presentation, all instanced');
   ok(land.group.children.length<=7,'a handful of draws: '+land.group.children.length);
-  assert.deepEqual(land.counts,{palms:plants.palms.length,shrubs:plants.shrubs.length,cover:plants.cover.length,wallSegments:5});checks++;
+  assert.deepEqual(land.counts,{palms:plants.palms.length,trees:0,shrubs:plants.shrubs.length,cover:plants.cover.length,wallSegments:5,overlays:0});checks++;
   ok(look.kinds.foliage===3&&look.kinds.bark===1&&look.kinds.plaster===1,'crowns, shrubs and cover are foliage, trunks bark, the wall plaster: '+JSON.stringify(look.kinds));
   ok(land.blobs.userData.acsContactShadow&&land.blobs.count===plants.palms.length+plants.shrubs.length&&!land.blobs.castShadow,'a soft contact shadow under each palm and shrub');
   const matrix=new THREE.Matrix4(),p=new THREE.Vector3();land.group.children[0].getMatrixAt(0,matrix);p.setFromMatrixPosition(matrix);
   ok(p.distanceTo(new THREE.Vector3(plants.palms[0].x,plants.palms[0].y,plants.palms[0].z))<1e-6,'the first trunk stands where it was planted');
   land.dispose();look.dispose();
+  // A bed with its stated trees, and the site's details over the ground.
+  const bed={id:'planter_north',rect:[16.6,10.05,28.05,13.95],y:-.048,trees:13},planted=R.plantGarden(bed);
+  ok(planted.trees.length===13&&planted.palms.length===0,'exactly the 13 trees the site states for the bed, and no palm');
+  ok(planted.trees.every(t=>t.x>bed.rect[0]&&t.x<bed.rect[2]&&t.z>bed.rect[1]&&t.z<bed.rect[3]&&t.crown>.4&&t.height>t.crown),'each tree in its bed');
+  assert.deepEqual(R.plantGarden({...bed}).trees,planted.trees,'the same trees every load');checks++;
+  ok(planted.shrubs.every(s=>planted.trees.every(t=>Math.hypot(t.x-s.x,t.z-s.z)>=.5)),'no shrub against a trunk');
+  const look2=R.createLook({tier:R.realismTier({override:'medium'})});
+  const site=R.createLandscape({plants:planted,look:look2,overlays:[{kind:'coping',box:[0,0,0,5,.14,.12]},{kind:'soil',box:[.12,0,.12,4.88,.012,3.88]},{kind:'paving',box:[6,0,0,7.2,.01,5]},{kind:'asphalt',box:[8,0,0,11,.006,5]},{kind:'paint',box:[8,.006,0,8.1,.01,5]}]});
+  ok(site.counts.trees===13&&site.counts.overlays===5,'trees and details counted');
+  ok(look2.kinds.coping===1&&look2.kinds.soil===1&&look2.kinds.paving===1&&look2.kinds.asphalt===1&&look2.kinds.bark===1,'details take their surfaces: '+JSON.stringify(look2.kinds));
+  ok(site.group.children.every(child=>child.userData.presentationOnly&&(!child.isInstancedMesh||child.count>0)),'presentation only; nothing empty is drawn');
+  site.dispose();look2.dispose();
   const empty=R.createLandscape({plants:{palms:[],shrubs:[],cover:[]}});ok(empty.counts.palms===0&&!empty.group.children.includes(empty.blobs),'nothing planted, nothing drawn');empty.dispose();
 }
 

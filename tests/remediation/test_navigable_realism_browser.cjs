@@ -24,7 +24,8 @@ const gltf=JSON.parse(fs.readFileSync(path.join(output,fixture.gltf),'utf8'));
 const canonical={meshes:gltf.nodes.filter(node=>node.mesh!==undefined).length,
   triangles:gltf.nodes.filter(node=>node.mesh!==undefined).reduce((n,node)=>n+gltf.meshes[node.mesh].primitives.reduce((m,p)=>m+gltf.accessors[p.indices].count/3,0),0)};
 // What the planting keeps clear of, from realism_fixtures.py (plot metres): paving, pool, deck, the building.
-const KEEP_CLEAR={court:[8.5,14,16.5,23],pool:[9.5,16,15.5,20],drive:[15,.5,22,6],walk:[11.5,.5,13.5,6],deck:[14,31,23,35.5],building:[3.375,5.875,21.625,30.125]};
+const KEEP_CLEAR={court:[8.5,14,16.5,23],pool:[9.5,16,15.5,20],drive:[15,.5,22,6],walk:[11.5,.5,13.5,6],deck:[14,31,23,35.5],building:[3.375,5.875,21.625,30.125],'garden path':[7.5,31,8.7,35.5]};
+const PLANTER=[1,31.6,6,35];   // «حوض أشجار», 4 trees stated, inside the back garden
 const importmap='{"imports":{"three":"/vendor/three@0.160.0/build/three.module.js","three/addons/":"/vendor/three@0.160.0/examples/jsm/"}}';
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1]
   .replace(/'sha256-[^']+'/,"'sha256-"+crypto.createHash('sha256').update(importmap).digest('base64')+"'");
@@ -52,7 +53,7 @@ const refineState=(page,states,which='acsViewer',timeout=400000)=>page.waitForFu
 async function showApproved(page,options){
   const bytes=[...fs.readFileSync(path.join(output,fixture.gltf))];
   return page.evaluate(async({bytes,revision,options})=>{const t=performance.now();const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');
-    window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,{...options,onFailure:m=>{window.failure=m;}});return performance.now()-t;},{bytes,revision:fixture.revision,options});
+    window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,{...options,onFailure:m=>{window.failure=m;}});return performance.now()-t;},{bytes,revision:fixture.revision,options:{projections:fixture.projections,...options}});
 }
 function sameModel(state){
   assert.equal(state.modelHash,fixture.model_hash,'the approved model hash');
@@ -91,8 +92,12 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.equal(live.presentation.realism.tier,'high');assert.equal(live.refine.state,'waiting','the refinement waits for the camera to rest');
     const L=live.presentation.landscape;
     assert.ok(L.palms>=4&&L.shrubs>=20&&L.cover>=100,'the gardens are planted: '+JSON.stringify(L));
-    assert.equal(L.gardens,5);assert.equal(L.plot,true);assert.equal(L.gates,1);assert.equal(L.wallSegments,5,'the plot line walled, open at its one stated gate');
     const inside=([x,z],[x0,z0,x1,z1],m)=>x>x0-m&&x<x1+m&&z>z0-m&&z<z1+m;
+    assert.equal(L.gardens,6);assert.equal(L.plot,true);
+    // The site as stated: the planter's 4 trees in it, its kerb and soil, the garden path's pavers over the lawn, the parking bay's asphalt and lines.
+    assert.equal(L.trees,4,'exactly the trees the site states');assert.ok(live.plants.trees.every(p=>inside(p,PLANTER,-.2)),'the trees stand in their planter: '+JSON.stringify(live.plants.trees));
+    assert.ok(L.overlays>=9,'planter kerb and soil, walk pavers, parking asphalt and bay lines: '+L.overlays);
+    assert.ok(!live.plants.palms.some(p=>inside(p,PLANTER,.3)),'the lawn\'s own palms keep out of the planter');assert.equal(L.gates,1);assert.equal(L.wallSegments,5,'the plot line walled, open at its one stated gate');
     for(const [name,rect] of Object.entries(KEEP_CLEAR)){
       assert.ok(!live.plants.palms.some(p=>inside(p,rect,.5)),'no palm on or against the '+name);
       assert.ok(!live.plants.shrubs.some(([x,z,size])=>inside([x,z],rect,size*.5)),'no shrub on the '+name);
@@ -145,6 +150,13 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
   {
     const viewport={width:393,height:852},{context,page,errors}=await open(browser,viewport,{hasTouch:true,isMobile:true,deviceScaleFactor:1});
     const firstMs=await showApproved(page,{quality:'medium',refine:{samples:6,seconds:400}});await settle(page);await planted(page);sameModel(await approved(page));
+    // The interior view's card on a phone: one line, and it goes by itself.
+    await page.locator('[data-view="interior"]').click();await settle(page);
+    const card=page.locator('.av-inspector');assert.ok((await card.textContent()).startsWith('كاميرا داخل')&&!(await card.textContent()).includes('اتصال الدرج'),'one line on a phone');
+    const cardBox=await card.boundingBox(),stageBox=await page.locator('.av-stage').boundingBox();assert.ok(cardBox.height<stageBox.height*.12,'a compact card: '+cardBox.height);
+    await seesCeiling(page,'the interior view on a phone');
+    await page.waitForFunction(()=>document.querySelector('.av-inspector').hidden,null,{timeout:8000});
+    await page.locator('[data-view="exterior"]').click();await settle(page);
     // Input stops a refinement at once.
     await refineState(page,['refining']);
     await page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.inspect().refine.samples>=1,null,{timeout:120000});

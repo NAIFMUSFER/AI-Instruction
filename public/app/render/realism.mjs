@@ -274,10 +274,14 @@ const DETAIL_VERTEX=`#include <project_vertex>
 #endif`;
 const PERTURB=`
 varying vec3 vAcsWorld;
+// A degenerate pixel (no screen-space change: an edge-on sliver) keeps its normal:
+// a NaN would be one black pixel live, and a lasting one in an accumulated image.
+vec3 acsSafeNormal(vec3 v,vec3 fallback){float l=dot(v,v);return l>1e-24?v*inversesqrt(l):fallback;}
 vec3 acsPerturb(vec3 surfPos,vec3 surfNorm,vec2 dHdxy,float faceDir){
-  vec3 sx=normalize(dFdx(surfPos)),sy=normalize(dFdy(surfPos)),r1=cross(sy,surfNorm),r2=cross(surfNorm,sx);
+  vec3 dx=dFdx(surfPos),dy=dFdy(surfPos);if(dot(dx,dx)<1e-24||dot(dy,dy)<1e-24)return surfNorm;
+  vec3 sx=normalize(dx),sy=normalize(dy),r1=cross(sy,surfNorm),r2=cross(surfNorm,sx);
   float det=dot(sx,r1)*faceDir;vec3 grad=sign(det)*(dHdxy.x*r1+dHdxy.y*r2);
-  return normalize(abs(det)*surfNorm-grad);
+  return acsSafeNormal(abs(det)*surfNorm-grad,surfNorm);
 }`;
 function patchDetail(material,uniforms){
   material.onBeforeCompile=shader=>{
@@ -286,7 +290,7 @@ function patchDetail(material,uniforms){
     shader.fragmentShader=`uniform sampler2D acsDetail;uniform float acsScale;uniform vec3 acsTint;uniform vec4 acsParams;uniform vec4 acsUnder;${PERTURB}
 vec3 acsNormal;float acsMacro;
 vec4 acsSample(){
-  acsNormal=normalize(cross(dFdx(vAcsWorld),dFdy(vAcsWorld)));vec3 w=pow(abs(acsNormal),vec3(4.0));w/=max(w.x+w.y+w.z,1e-4);
+  acsNormal=acsSafeNormal(cross(dFdx(vAcsWorld),dFdy(vAcsWorld)),vec3(0.0,1.0,0.0));vec3 w=pow(abs(acsNormal),vec3(4.0));w/=max(w.x+w.y+w.z,1e-4);
   vec3 p=vAcsWorld/acsScale;
   // A second, much larger sample breaks the repetition of the tile across a big surface.
   acsMacro=texture2D(acsDetail,vAcsWorld.xz/(acsScale*9.37)+0.31).a*w.y+texture2D(acsDetail,vec2(vAcsWorld.x+vAcsWorld.z,vAcsWorld.y)/(acsScale*9.37)).a*(1.0-w.y);
@@ -305,7 +309,7 @@ function patchUnder(material,under){
     shader.uniforms.acsUnder={value:under};
     shader.vertexShader='varying vec3 vAcsWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',DETAIL_VERTEX);
     shader.fragmentShader='uniform vec3 acsUnder;varying vec3 vAcsWorld;\n'+shader.fragmentShader.replace('#include <color_fragment>',
-      '#include <color_fragment>\nfloat acsTop=smoothstep(0.35,0.6,normalize(cross(dFdx(vAcsWorld),dFdy(vAcsWorld))).y);\ndiffuseColor.rgb=mix(acsUnder,diffuseColor.rgb,acsTop);');
+      '#include <color_fragment>\nvec3 acsC=cross(dFdx(vAcsWorld),dFdy(vAcsWorld));float acsTop=dot(acsC,acsC)>1e-24?smoothstep(0.35,0.6,normalize(acsC).y):1.0;\ndiffuseColor.rgb=mix(acsUnder,diffuseColor.rgb,acsTop);');
   };
   material.customProgramCacheKey=()=>'acs-under-1';
 }
@@ -319,7 +323,7 @@ function patchWater(material,uniforms){
 vec2 acsWave(vec2 p,vec2 d,float k,float s,float a){float ph=dot(p,d)*k+acsTime*s;return d*(a*k*cos(ph));}
 `+shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
 {
-  vec3 nW=normalize(cross(dFdx(vAcsWorld),dFdy(vAcsWorld)));
+  vec3 nW=acsSafeNormal(cross(dFdx(vAcsWorld),dFdy(vAcsWorld)),vec3(0.0));
   if(abs(nW.y)>0.6){
     vec2 p=vAcsWorld.xz,g=vec2(0.0);
     g+=acsWave(p,normalize(vec2(1.0,0.35)),2.1,1.3,0.020);g+=acsWave(p,normalize(vec2(-0.45,1.0)),3.3,1.7,0.012);
@@ -536,12 +540,13 @@ export function classifyApprovedPart({kind,level,roofLevel=false,material='',fin
 export const LANDSCAPE_VERSION='acs-landscape/1';
 export function seedOf(text){let h=2166136261;for(const ch of String(text)){h^=ch.codePointAt(0);h=Math.imul(h,16777619);}return h>>>0;}
 export function seededRandom(seed){let a=(seed>>>0)||1;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};}
-export const PLANTING_LIMITS={palms:160,shrubs:1800,cover:7000};
+export const PLANTING_LIMITS={palms:160,trees:400,shrubs:1800,cover:7000};
 // garden: {id, rect:[x0,z0,x1,z1] (its extent in plan), y (its top), inside(x,z)
-// (optional: the planted area when it is not the whole rect)}; free(x,z,margin):
-// false where a plant of that reach would touch something kept clear.
+// (optional: the planted area when it is not the whole rect), trees (optional: the
+// number of trees the site states for it)}; free(x,z,margin): false where a plant
+// of that reach would touch something kept clear.
 export function plantGarden(garden,free=()=>true){
-  const [x0,z0,x1,z1]=garden.rect,w=x1-x0,d=z1-z0,y=garden.y,out={palms:[],shrubs:[],cover:[]};
+  const [x0,z0,x1,z1]=garden.rect,w=x1-x0,d=z1-z0,y=garden.y,out={palms:[],trees:[],shrubs:[],cover:[]};
   if(!(w>.3&&d>.3)||!Number.isFinite(y))return out;
   // A very large lawn is planted on a coarser grid (bounded work, same look from afar).
   const rnd=seededRandom(seedOf(garden.id)),area=w*d,k=Math.max(1,Math.sqrt(area/1500));
@@ -551,8 +556,19 @@ export function plantGarden(garden,free=()=>true){
   const edge=(x,z)=>Math.min(x-x0,x1-x,z-z0,z1-z);
   const grid=(cell,each)=>{const nx=Math.max(1,Math.round(w/cell)),nz=Math.max(1,Math.round(d/cell));
     for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){const jx=rnd(),jz=rnd(),r=rnd();each(x0+(i+.25+jx*.5)*w/nx,z0+(j+.25+jz*.5)*d/nz,r);}};
-  // Palms: about one per 18 m², in beds at least 1.6 m across and 5 m² large.
-  if(Math.min(w,d)>=1.6&&area>=5)grid(4.2*k,(x,z,r)=>{
+  // Trees the site states for this bed: exactly that many, in even rows across it.
+  const stated=Number.isInteger(garden.trees)&&garden.trees>0?Math.min(garden.trees,200):0;
+  if(stated){
+    const cols=Math.max(1,Math.min(stated,Math.round(Math.sqrt(stated*w/d)))),rows=Math.ceil(stated/cols),cw=w/cols,cd=d/rows;
+    const crown=Math.min(2.2,Math.max(.45,Math.min(cw,cd)*.42));
+    for(let n=0;n<stated;n++){
+      const i=n%cols,j=Math.floor(n/cols),jx=rnd(),jz=rnd(),size=rnd(),turn=rnd()*Math.PI*2,tint=rnd();
+      out.trees.push({x:x0+(i+.5)*cw+(jx-.5)*cw*.2,z:z0+(j+.5)*cd+(jz-.5)*cd*.2,y,crown:crown*(.85+.3*size),height:crown*1.6+1.4+size*.8,turn,tint});
+    }
+  }
+  // Palms: about one per 18 m², in beds at least 1.6 m across and 5 m² large
+  // (none where the site states the bed's trees).
+  if(!stated&&Math.min(w,d)>=1.6&&area>=5)grid(4.2*k,(x,z,r)=>{
     const height=4.2+rnd()*2.6,turn=rnd()*Math.PI*2,lean=(rnd()-.5)*.14,leanTurn=rnd()*Math.PI*2,scale=.85+rnd()*.3,tint=rnd();
     if(r>.88||!fits(x,z,.5)||!free(x,z,1.1))return;
     out.palms.push({x,z,y,height,turn,lean,leanTurn,scale,tint});
@@ -561,7 +577,7 @@ export function plantGarden(garden,free=()=>true){
   grid(1.25*k,(x,z,r)=>{
     const size=.35+rnd()*.5,squash=.6+rnd()*.35,turn=rnd()*Math.PI*2,tint=rnd();
     if(r>(edge(x,z)<1.1?.8:.32)||!fits(x,z,Math.min(.25,size*.5))||!free(x,z,size*.75+.1))return;
-    if(out.palms.some(p=>Math.hypot(p.x-x,p.z-z)<.6))return;
+    if(out.palms.some(p=>Math.hypot(p.x-x,p.z-z)<.6)||out.trees.some(t=>Math.hypot(t.x-x,t.z-z)<.5))return;
     out.shrubs.push({x,z,y,size,squash,turn,tint});
   });
   // Ground cover: small tufts all over.
@@ -574,10 +590,10 @@ export function plantGarden(garden,free=()=>true){
 }
 // Every garden of a site, in a fixed order, within the limits.
 export function plantSite(gardens,free=()=>true,limits=PLANTING_LIMITS){
-  const out={palms:[],shrubs:[],cover:[]};
+  const out={palms:[],trees:[],shrubs:[],cover:[]};
   for(const garden of [...gardens].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
     const plants=plantGarden(garden,free);
-    for(const key of Object.keys(out))out[key].push(...plants[key].slice(0,Math.max(0,limits[key]-out[key].length)));
+    for(const key of Object.keys(out))out[key].push(...plants[key].slice(0,Math.max(0,(limits[key]??Infinity)-out[key].length)));
   }
   return out;
 }
@@ -654,8 +670,11 @@ export function contactShadows(spots,{opacity=.42,clippingPlanes=null}={}){
   return mesh;
 }
 // The planting as instanced meshes in one presentation group. look: a createLook()
-// (the plants then follow «خامات واقعية»); wall: [x0,z0,x1,z1] boxes with y0, height.
-export function createLandscape({plants,wall=[],wallBase=0,wallHeight=1.2,look=null,group='site',clippingPlanes=null}){
+// (the plants then follow «خامات واقعية»); wall: [x0,z0,x1,z1] boxes with y0, height;
+// overlays: [{kind, box:[x0,y0,z0,x1,y1,z1]}], flat or low site details (a planter's
+// kerb and soil, pavers over a walk, a parking bay's asphalt), kind a surface preset
+// or 'paint' (white road marking).
+export function createLandscape({plants,wall=[],wallBase=0,wallHeight=1.2,overlays=[],look=null,group='site',clippingPlanes=null}){
   const root=new THREE.Group();root.name='acs-landscape';root.userData.presentationOnly=true;
   const owned=[],matrix=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),color=new THREE.Color();
   const make=(geometry,material,count,{cast=true}={})=>{
@@ -664,7 +683,7 @@ export function createLandscape({plants,wall=[],wallBase=0,wallHeight=1.2,look=n
     mesh.castShadow=cast;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.userData.presentationOnly=true;owned.push(geometry,material);root.add(mesh);return mesh;
   };
   const tinted=(mesh,i,t,a,b)=>mesh.setColorAt(i,color.setRGB(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t));
-  const palms=plants.palms||[],shrubs=plants.shrubs||[],cover=plants.cover||[];
+  const palms=plants.palms||[],trees=plants.trees||[],shrubs=plants.shrubs||[],cover=plants.cover||[];
   const trunkGeometry=new THREE.CylinderGeometry(.13,.21,1,7,4,true).translate(0,.5,0);
   const trunks=make(trunkGeometry,new THREE.MeshStandardMaterial({color:0x8a735a,roughness:.95,flatShading:true}),palms.length);
   const crowns=make(palmCrownGeometry(),new THREE.MeshStandardMaterial({color:0x8fbd5a,roughness:.72,side:THREE.DoubleSide,flatShading:true}),palms.length);
@@ -675,6 +694,15 @@ export function createLandscape({plants,wall=[],wallBase=0,wallHeight=1.2,look=n
     crowns.setMatrixAt(i,matrix.compose(top,q,new THREE.Vector3(p.scale,p.scale,p.scale)));
     tinted(crowns,i,p.tint,[.9,.95,.82],[1.16,1.1,.9]);
   });
+  // Round-crowned trees (a planter's stated trees): a trunk and a lumpy crown.
+  const treeTrunks=make(trunkGeometry.clone(),new THREE.MeshStandardMaterial({color:0x7a6450,roughness:.95,flatShading:true}),trees.length);
+  const treeCrowns=make(lumpGeometry(1,13,0),new THREE.MeshStandardMaterial({color:0x5f8f3e,roughness:.85,flatShading:true}),trees.length);
+  trees.forEach((t,i)=>{
+    q.setFromAxisAngle(new THREE.Vector3(0,1,0),t.turn);const stem=t.height-t.crown*.6;
+    treeTrunks.setMatrixAt(i,matrix.compose(new THREE.Vector3(t.x,t.y,t.z),q,new THREE.Vector3(.75+t.crown*.25,stem,.75+t.crown*.25)));
+    treeCrowns.setMatrixAt(i,matrix.compose(new THREE.Vector3(t.x,t.y+stem+t.crown*.55,t.z),q,new THREE.Vector3(t.crown,t.crown*.82,t.crown)));
+    tinted(treeCrowns,i,t.tint,[.86,.92,.8],[1.1,1.06,.88]);
+  });
   const shrubMesh=make(lumpGeometry(1,5,.72),new THREE.MeshStandardMaterial({color:0x5f9442,roughness:.85,flatShading:true}),shrubs.length);
   shrubs.forEach((s,i)=>{q.setFromAxisAngle(new THREE.Vector3(0,1,0),s.turn);shrubMesh.setMatrixAt(i,matrix.compose(new THREE.Vector3(s.x,s.y,s.z),q,new THREE.Vector3(s.size,s.size*s.squash,s.size)));tinted(shrubMesh,i,s.tint,[.78,.86,.74],[1.1,1.06,.82]);});
   const coverMesh=make(lumpGeometry(0,9,.55),new THREE.MeshStandardMaterial({color:0x6f9a45,roughness:.9,flatShading:true}),cover.length,{cast:false});
@@ -684,16 +712,27 @@ export function createLandscape({plants,wall=[],wallBase=0,wallHeight=1.2,look=n
     wallMesh=make(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:0xe2dacb,roughness:.85}),wall.length);
     wall.forEach(([x0,z0,x1,z1],i)=>wallMesh.setMatrixAt(i,matrix.compose(new THREE.Vector3((x0+x1)/2,wallBase+wallHeight/2,(z0+z1)/2),new THREE.Quaternion(),new THREE.Vector3(x1-x0,wallHeight,z1-z0))));
   }
+  // Site details, one draw per surface.
+  const byKind=new Map();for(const row of overlays){if(!byKind.has(row.kind))byKind.set(row.kind,[]);byKind.get(row.kind).push(row.box);}
+  const details=[];
+  for(const [kind,boxes] of byKind){
+    const paint=kind==='paint',mesh=make(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:paint?0xf4f3ee:0x999999,roughness:paint?.55:.9}),boxes.length,{cast:boxes.some(b=>b[4]-b[1]>.05)});
+    boxes.forEach(([x0,y0,z0,x1,y1,z1],i)=>mesh.setMatrixAt(i,matrix.compose(new THREE.Vector3((x0+x1)/2,(y0+y1)/2,(z0+z1)/2),new THREE.Quaternion(),new THREE.Vector3(x1-x0,y1-y0,z1-z0))));
+    details.push([mesh,kind]);
+  }
   for(const mesh of root.children){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
   if(look){
-    look.assign(trunks,'bark',{group});look.assign(crowns,'foliage',{group,keepColor:true});
-    look.assign(shrubMesh,'foliage',{group,keepColor:true});look.assign(coverMesh,'foliage',{group,keepColor:true});
-    if(wallMesh)look.assign(wallMesh,'plaster',{group});
+    const assign=(mesh,kind,keepColor=false)=>{if(mesh&&mesh.count>0)look.assign(mesh,kind,{group,keepColor});};
+    assign(trunks,'bark');assign(crowns,'foliage',true);assign(shrubMesh,'foliage',true);assign(coverMesh,'foliage',true);
+    assign(wallMesh,'plaster');assign(treeTrunks,'bark');assign(treeCrowns,'foliage',true);
+    for(const [mesh,kind] of details)if(kind!=='paint'&&PBR_PRESETS[kind])assign(mesh,kind);
   }
   // Contact shadows under the plants (the trunk's under its crown).
-  const blobs=contactShadows([...palms.map(p=>[p.x,p.y+.006,p.z,2.6*p.scale,2.6*p.scale]),...shrubs.map(s=>[s.x,s.y+.006,s.z,s.size*2.6,s.size*2.6])],{opacity:.36,clippingPlanes});
-  if(palms.length||shrubs.length)root.add(blobs);
-  return {group:root,blobs,wall:wallMesh,counts:{palms:palms.length,shrubs:shrubs.length,cover:cover.length,wallSegments:wall.length},
+  const blobs=contactShadows([...palms.map(p=>[p.x,p.y+.006,p.z,2.6*p.scale,2.6*p.scale]),...trees.map(t=>[t.x,t.y+.006,t.z,t.crown*2.6,t.crown*2.6]),...shrubs.map(s=>[s.x,s.y+.006,s.z,s.size*2.6,s.size*2.6])],{opacity:.36,clippingPlanes});
+  if(palms.length||trees.length||shrubs.length)root.add(blobs);
+  // Empty instanced meshes draw nothing and are left out.
+  for(const mesh of [...root.children])if(mesh.isInstancedMesh&&mesh.count===0&&mesh!==blobs)root.remove(mesh);
+  return {group:root,blobs,wall:wallMesh,counts:{palms:palms.length,trees:trees.length,shrubs:shrubs.length,cover:cover.length,wallSegments:wall.length,overlays:overlays.length},
     dispose(){owned.forEach(item=>item.dispose());blobs.userData.dispose();}};
 }
 // The desert around the plot: a disc in the circle's plane (rotate it to lie flat,
@@ -787,7 +826,9 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
   quad.frustumCulled=false;quadScene.add(quad);
   const blank=new THREE.DataTexture(new Uint8Array(4),1,1);blank.needsUpdate=true;
   const accumulate=new THREE.ShaderMaterial({uniforms:{previous:{value:null},current:{value:null},weight:{value:1}},vertexShader:QUAD_VERTEX,depthTest:false,depthWrite:false,
-    fragmentShader:'uniform sampler2D previous,current;uniform float weight;varying vec2 vUv;void main(){gl_FragColor=mix(texture2D(previous,vUv),texture2D(current,vUv),weight);}'});
+    // A sample pixel that is not a finite colour (NaN, or beyond half float) is left out,
+    // so one bad pixel never stays black in the image.
+    fragmentShader:'uniform sampler2D previous,current;uniform float weight;varying vec2 vUv;void main(){vec4 p=texture2D(previous,vUv),c=texture2D(current,vUv);bool ok=c.r==c.r&&c.g==c.g&&c.b==c.b&&max(max(c.r,c.g),c.b)<6.0e4;gl_FragColor=ok?mix(p,c,weight):p;}'});
   // Tone-mapped like the live view (three's ACES and sRGB). blend < 1 fades in from
   // base, the live frame (linear, or already display-referred from the AO pass).
   const display=new THREE.ShaderMaterial({uniforms:{image:{value:null},base:{value:blank},blend:{value:1},baseLinear:{value:1},exposure:{value:1},flip:{value:0}},vertexShader:QUAD_VERTEX,depthTest:false,depthWrite:false,toneMapped:false,
