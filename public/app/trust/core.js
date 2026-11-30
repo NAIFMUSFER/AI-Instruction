@@ -512,6 +512,9 @@ const codeMap={
      يحدث حين كان يندرج تحت ACS_UPSTREAM_BAD_REQUEST — فيُلام الزائر على صياغة
      طلبٍ كانت سليمة. ولا تُذكَر الفوترة في أي نصّ يراه المستخدم. */
   ACS_UPSTREAM_BILLING:'PROVIDER_UNAVAILABLE',
+  /* حدّ الاستخدام المضبوط لحساب المزوّد (حيّ 2026-11-29): كالرصيد تمامًا من موقع
+     المستخدم — الخدمة متوقفة من جهتنا، ولا شيء في طلبه يصلحها. */
+  ACS_PROVIDER_LIMIT:'PROVIDER_UNAVAILABLE',
   ACS_UPSTREAM_REFUSED:'HTTP_4XX_VALIDATION',
   ACS_UPSTREAM_UNKNOWN:'HTTP_5XX'
 };

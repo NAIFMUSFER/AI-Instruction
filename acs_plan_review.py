@@ -22,8 +22,18 @@ from acs_plan_scorecard import measure_plan
 from acs_requirement_metrics import METRICS
 
 SCHEMA = "acs.plan-review/1.0"
-MAX_BYTES = 900_000
-MAX_NODES = 50_000
+# The largest canonical building one revision may hold, in compact UTF-8 JSON.
+# Live 2026-11-29: a hospital the ACS Designer wrote (35-40 minutes, USD 10)
+# was refused at save with INPUT_LIMIT and lost: 900 kB and 50,000 JSON values
+# had been sized for the quick generator's plans. Designer models carry every
+# door, window, bed and fitting: the pilot villa measured 46 values (566 bytes)
+# per room, so 50,000 values stopped a building near 1,000 rooms. 4 MB and
+# 400,000 values hold MAX_ROOMS rooms at about 2 kB each. The store, its
+# Supabase reads and the review packet are sized from these (acs_plan_store.
+# MAX_STORE_BYTES, acs_supabase_plan_store._MAX_RESPONSE_BYTES); request bodies
+# keep their own, smaller limits (acs_plan_http.MAX_BODY_BYTES).
+MAX_BYTES = 4_000_000
+MAX_NODES = 400_000
 MAX_DEPTH = 32
 MAX_ROOMS = 2048
 MAX_LEVELS = 256

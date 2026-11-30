@@ -36,6 +36,13 @@ class JobsTable:
         job_id = path.rsplit("id=eq.", 1)[-1]
         with self.lock:
             if method == "GET":
+                if "order=created_at.desc" in path and "&state=eq." not in path and "error_code=eq." not in path:
+                    # The account's latest jobs of the project (acs_workspace_http._last_failed_job).
+                    project = path.split("project_id=eq.", 1)[1].split("&", 1)[0]
+                    actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
+                    mine = [r for r in self.rows.values() if r.get("project_id") == project and r.get("created_by") == actor]
+                    mine.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+                    return [copy.deepcopy(r) for r in mine][:5]
                 if "created_by=eq." in path:   # an account's designs in the last 24 h
                     actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
                     since = datetime.fromisoformat(path.split("created_at=gte.", 1)[1].split("&", 1)[0].replace("Z", "+00:00"))

@@ -192,6 +192,26 @@ function hideToast(returnFocus){
   if((returnFocus||inside)&&toastReturn?.isConnected)toastReturn.focus?.({preventScroll:true});
   toastReturn=null;
 }
+// Minutes in Arabic counting (live 2026-11-29: «مضت 2 دقيقة»): دقيقة واحدة،
+// دقيقتان، 3 إلى 10 دقائق، 11 فأكثر دقيقة (beyond 100 by the last two digits:
+// 103 دقائق، 115 دقيقة). test_designer_progress_words.mjs reads this block.
+export function minutesText(n){
+  const m=Math.max(0,Math.floor(Number(n)||0)),last=m%100;
+  if(m===0)return 'أقل من دقيقة';
+  if(m===1)return 'دقيقة واحدة';
+  if(m===2)return 'دقيقتان';
+  return m+(last>=3&&last<=10?' دقائق':' دقيقة');
+}
+// The designer's progress line. A design usually takes 15 to 30 minutes; past
+// that (its working minutes, or the time since it was sent) the line says it is
+// longer than usual and still working (live 2026-11-29: a hospital ran 40
+// minutes while the card still promised «١٥ إلى ٣٠ دقيقة»).
+export const DESIGN_USUAL_MINUTES=30;
+export function designerNote(minutes,waitedSeconds=0){
+  const m=Math.max(0,Math.floor(Number(minutes)||0));
+  const long=m>DESIGN_USUAL_MINUTES||Number(waitedSeconds)>DESIGN_USUAL_MINUTES*60;
+  return ' مضت '+minutesText(m)+' من عمل المصمم'+(long?'. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.':'، والمعتاد ١٥ إلى ٣٠ دقيقة.');
+}
 function progressTick(){
   if(!progressState)return;
   const seconds=Math.max(0,Math.floor((Date.now()-progressState.startedAt)/1000));
@@ -200,7 +220,8 @@ function progressTick(){
   $('cwJobElapsed').dataset.seconds=String(seconds);
   // The job's own progress (the designer's minutes, the groups placed) is kept with
   // the clock: written once per poll, it was wiped by the next one-second tick.
-  $('cwJobHeartbeat').textContent=(progressState.lastSeenAt?'آخر تحديث من الخادم قبل '+Math.max(0,Math.floor((Date.now()-progressState.lastSeenAt)/1000))+' ثانية.':'في انتظار تأكيد الحالة من الخادم.')+(progressState.note||'');
+  const note=Number.isInteger(progressState.designMinutes)?designerNote(progressState.designMinutes,seconds):(progressState.note||'');
+  $('cwJobHeartbeat').textContent=(progressState.lastSeenAt?'آخر تحديث من الخادم قبل '+Math.max(0,Math.floor((Date.now()-progressState.lastSeenAt)/1000))+' ثانية.':'في انتظار تأكيد الحالة من الخادم.')+note;
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
@@ -212,11 +233,12 @@ function progressPhase(phase,confirmed=false){
   if(confirmed)progressState.lastSeenAt=Date.now();
   progressTick();
 }
-function beginJob(id,saved=null,read=!!saved?.read,design=!!saved?.design){
+function beginJob(id,saved=null,read=!!saved?.read,design=!!saved?.design,kind=JOB_KINDS.includes(saved?.kind)?saved.kind:design?'design':read?'read_plan':'generate'){
   clearInterval(progressTimer);pendingJob=id;failedJob=null;if($('cwResumeJob'))$('cwResumeJob').hidden=true;if($('cwToDesigner'))$('cwToDesigner').hidden=true;
+  renderLastFailure(null);   // a new attempt is the newest news; its own outcome follows
   const valid=typeof saved?.startedAt==='number'&&Number.isFinite(saved.startedAt)&&saved.startedAt>0&&saved.startedAt<=Date.now();
-  progressState={startedAt:valid?saved.startedAt:Date.now(),fromSubmission:saved===null||(valid&&saved.fromSubmission!==false),lastSeenAt:0,read,design};
-  try{localStorage.setItem(jobKey(),JSON.stringify({jobId:id,startedAt:progressState.startedAt,fromSubmission:progressState.fromSubmission,read,design}));}catch(e){}
+  progressState={startedAt:valid?saved.startedAt:Date.now(),fromSubmission:saved===null||(valid&&saved.fromSubmission!==false),lastSeenAt:0,read,design,kind};
+  try{localStorage.setItem(jobKey(),JSON.stringify({jobId:id,startedAt:progressState.startedAt,fromSubmission:progressState.fromSubmission,read,design,kind}));}catch(e){}
   $('cwJobProgress').hidden=false;$('cwJobProgress').dataset.startedAt=String(progressState.startedAt);$('cwJobProgress').scrollIntoView?.({block:'center',behavior:'smooth'});
   progressPhase(saved?'CHECKING':'SUBMITTING');progressTimer=setInterval(progressTick,1000);
 }
@@ -425,6 +447,10 @@ async function renderState(data, {keepStep=false}={}) {
   // as the last state read said, so the designer card does not leave and come back.
   for(const key of ['designer_enabled','designer_unlimited'])if(typeof data[key]!=='boolean'&&typeof state?.[key]==='boolean')data[key]=state[key];
   state=data;packet=parsed;selected=null;
+  // The workspace state carries the last failed job; any other answer that moved
+  // the head (an edit, an approval) is a newer revision, so the failure is past.
+  if(Object.hasOwn(data,'last_failed_job'))renderLastFailure(data.last_failed_job);
+  else if(lastFailure&&(data.head??null)!==(lastFailure.reference_revision_id??null))renderLastFailure(null);
   if($('cwDesigner'))$('cwDesigner').hidden=data.designer_enabled!==true;
   designerFirst(data.designer_enabled===true);
   syncDesignerHint();designerLimit();
@@ -828,6 +854,14 @@ async function renderDesignFiles(data){
   if(!origin.direct)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
   let files=[];try{files=(await api({action:'designer_files',job_id:job})).files||[];}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. حاول لاحقًا.',list,'cw-muted');return;}
   if(host.dataset.job!==job)return;
+  fileButtons(list,job,files,origin);
+  if(!list.childElementCount)el('p','لا توجد ملفات لهذا التصميم.',list,'cw-muted');
+}
+// One button per deliverable, named for the owner: plans first, images by what
+// they show, JSON in the engineer view only. With ``origin`` (a saved design
+// version) its model opens in the viewer here and its report in the reader beside
+// the list; for a failed design (the failure card) every file downloads.
+function fileButtons(list,job,files,origin=null){
   const engineer=engineerIds();
   const named=files.filter(f=>DESIGN_FILES[f.filename]&&(engineer||!isEngineerFile(f.filename))).sort((a,b)=>Object.keys(DESIGN_FILES).indexOf(a.filename)-Object.keys(DESIGN_FILES).indexOf(b.filename));
   const images=files.filter(f=>/\.png$/i.test(f.filename||'')).sort((a,b)=>imageRank(a.filename)-imageRank(b.filename)||String(a.filename).localeCompare(String(b.filename)));
@@ -838,16 +872,99 @@ async function renderDesignFiles(data){
     const image=/\.png$/i.test(f.filename||'');
     const label=image?(designImageName(f.filename)||'صورة من التصميم '+arabicDigits(++other)):DESIGN_FILES[f.filename];
     const b=el('button',label+(engineer&&image?' · '+f.filename:''),list);b.type='button';b.dataset.designFile=f.filename;
-    if(/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job,origin);}));}
-    if(f.filename==='report.md'){
+    if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job,origin);}));}
+    if(origin&&f.filename==='report.md'){
       b.setAttribute('aria-controls','cwReportViewer');
-      b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if(host.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b);}));
+      b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b);}));
       if(engineer){const raw=el('button','report.md (الملف كما كتبه المصمم)',list);raw.type='button';raw.addEventListener('click',()=>run(()=>save(f)));}
       continue;
     }
     b.addEventListener('click',()=>run(()=>save(f)));
   }
-  if(!list.childElementCount)el('p','لا توجد ملفات لهذا التصميم.',list,'cw-muted');
+}
+// The project's last failed job, from the server's state (live 2026-11-29: a
+// paid hospital design failed, the page forgot its job id once it saw the
+// failure, and the reopened project showed an empty brief, «مشروعك جاهز» and «لا
+// يوجد مخطط بعد»): what failed, the plain reason, that nothing was saved and the
+// earlier versions are intact, and the way on. A design's files stay downloadable.
+const JOB_KINDS=['design','generate','read_plan','chat_edit'];
+const FAILED_WHAT={design:'لم يكتمل التصميم الكامل بالذكاء',generate:'لم يكتمل التوليد السريع',read_plan:'لم تكتمل قراءة المخطط المرفوع',chat_edit:'لم يكتمل التعديل بالكتابة'};
+const TOO_LARGE='DESIGNER_BUILDING_TOO_LARGE';
+const OPERATOR_PAUSES=new Set(['ACS_PROVIDER_LIMIT','ACS_UPSTREAM_BILLING','DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNER_NOT_CONFIGURED']);
+let lastFailure=null;
+function failureReason(job){
+  const text=typeof job?.error_message==='string'&&job.error_message.length<=600&&hasArabic(job.error_message)?job.error_message:'';
+  return text||(job?.kind==='design'?'لم يكتمل التصميم.':job?.kind==='chat_edit'?'تعذّر إكمال التعديل.':'تعذّر إكمال التوليد.');
+}
+function failureNext(job){
+  if(job.error_code===TOO_LARGE)return 'الخطوة التالية: اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
+  if(OPERATOR_PAUSES.has(job.error_code))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.';
+  if(job.beyond_quick)return 'الخطوة التالية: صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.';
+  if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (استدعاء مدفوع)، أو راجع طلبك وحاول مرة أخرى.';
+  if(job.kind==='chat_edit')return 'الخطوة التالية: راجع طلب التعديل وأرسله مرة أخرى.';
+  return 'الخطوة التالية: راجع وصفك في خانة الوصف ثم حاول مرة أخرى.';
+}
+function failureWhen(at){
+  const when=new Date(typeof at==='string'?at:NaN);
+  if(Number.isNaN(when.getTime()))return '';
+  try{return ' · '+when.toLocaleString('ar',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}
+}
+function renderLastFailure(job){
+  const card=$('cwLastFailure');if(!card)return;
+  lastFailure=job&&typeof job.id==='string'&&JOB_KINDS.includes(job.kind)?job:null;
+  card.hidden=!lastFailure||!!pendingJob;
+  $('cwLastFailureFiles').replaceChildren();$('cwLastFailureFiles').hidden=true;
+  if(card.hidden){delete card.dataset.job;delete card.dataset.code;return;}
+  card.dataset.job=lastFailure.id;card.dataset.code=lastFailure.error_code||'';
+  $('cwLastFailureTitle').textContent=FAILED_WHAT[lastFailure.kind]+failureWhen(lastFailure.finished_at);
+  $('cwLastFailureReason').textContent=failureReason(lastFailure);
+  $('cwLastFailureKept').textContent=state?.head?'لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.':'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.';
+  $('cwLastFailureNext').textContent=failureNext(lastFailure);
+  $('cwLastFailureRetry').textContent=lastFailure.kind==='chat_edit'?'العودة إلى التعديل':lastFailure.error_code===TOO_LARGE?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'?'صمّم مرة أخرى':'العودة إلى الوصف';
+  syncFailureBrief();
+  if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});
+}
+// The brief the failed job was given, offered when the field holds another text.
+function syncFailureBrief(){
+  const button=$('cwLastFailureBrief');if(!button)return;
+  const brief=typeof lastFailure?.brief==='string'?lastFailure.brief:'';
+  button.hidden=!brief.trim()||$('cwBrief').value.trim()===brief.trim();
+}
+function restoreFailureBrief(){
+  const brief=typeof lastFailure?.brief==='string'?lastFailure.brief:'';
+  if(!brief.trim())return false;
+  $('cwBrief').value=brief;$('cwBrief').dispatchEvent(new Event('input',{bubbles:true}));   // saved as the draft too
+  syncFailureBrief();return true;
+}
+async function failureFiles(job){
+  const host=$('cwLastFailureFiles');
+  let files;try{files=(await api({action:'designer_files',job_id:job})).files||[];}
+  catch(e){if(lastFailure?.id===job){host.replaceChildren();el('p','تعذّر جلب ملفات هذا التصميم الآن. حاول لاحقًا.',host,'cw-muted');host.hidden=false;}return;}
+  if(lastFailure?.id!==job)return;
+  host.replaceChildren();
+  el('p','ملفات المصمم من هذه المحاولة:',host,'cw-muted cw-last-failure-files-title');
+  const list=el('div',null,host,'cw-actions');list.setAttribute('role','group');list.setAttribute('aria-label','ملفات المحاولة الأخيرة');
+  fileButtons(list,job,files);
+  host.hidden=!list.childElementCount;
+}
+// On opening the project, the failed quick generation's own ways on: resuming its
+// saved stages (paid, confirmed first), or the designer for a project too large.
+function offerFailureActions(){
+  const job=lastFailure;if(!job||pendingJob||job.kind==='design')return;
+  if(job.can_resume===true){failedJob=job.id;failedCalls=Number.isInteger(job.provider_calls)?job.provider_calls:0;$('cwResumeJob').hidden=false;}
+  if($('cwToDesigner'))$('cwToDesigner').hidden=!(job.beyond_quick===true&&state?.designer_enabled===true);
+}
+function retryAfterFailure(){
+  const job=lastFailure;if(!job)return;
+  if(job.kind==='chat_edit'){step(3,{record:true});$('cwChat')?.focus();$('cwChatForm')?.scrollIntoView?.({block:'center',behavior:'smooth'});return;}
+  step(1,{record:true});
+  if(!$('cwBrief').value.trim())restoreFailureBrief();
+  if(job.kind==='design'&&job.error_code!==TOO_LARGE&&$('cwDesigner')&&!$('cwDesigner').hidden){
+    $('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();
+    status('وصفك في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');return;
+  }
+  $('cwBrief').focus();
+  status(job.error_code===TOO_LARGE?'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.':'وصفك في خانة الوصف. راجعه ثم حاول مرة أخرى.');
 }
 // The report on the page: headings, paragraphs, lists, tables, quotes and bold,
 // built from text nodes only (the designer's Markdown is never read as HTML).
@@ -942,8 +1059,13 @@ async function handleJob(job) {
   if(['FAILED','INTERRUPTED'].includes(job.state)){
     // A finished job holds nothing open: release the workspace at once instead
     // of asking the owner to find «إنهاء المتابعة». Only a resumable failure
-    // keeps its id, for the paid «استئناف» action.
+    // keeps its id, for the paid «استئناف» action. The failure stays on the page
+    // (and on any reopening: the server's state carries it, not this browser).
+    const kind=job.kind==='design'?'design':progressState?.kind||'generate';
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
+    if(job.state==='FAILED')renderLastFailure({id:job.id,kind,error_code:job.error_code,error_message:job.error_message,finished_at:new Date().toISOString(),
+      can_resume:job.can_resume===true,beyond_quick:job.beyond_quick===true,files:job.files===true,brief:null,
+      reference_revision_id:typeof job.reference_revision_id==='string'?job.reference_revision_id:null,provider_calls:job.provider_calls});
     failedJob=job.can_resume===true?job.id:null;failedCalls=Number.isInteger(job.provider_calls)?job.provider_calls:0;
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=!failedJob;
     // Too large for the quick generator: a resume could never finish it.
@@ -952,13 +1074,15 @@ async function handleJob(job) {
     const next=toDesigner?' صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.':'';
     status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.'+next,true);setBusy(false);return;
   }
-  if(progressState)progressState.note=!job.progress?.total?'':job.kind==='design'?' '+minutesPassed(job.progress.completed)+' من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة.':' اكتملت '+job.progress.completed+' من '+job.progress.total+' مجموعات في هذه المرحلة.';
+  if(progressState){
+    const done=job.progress?.total&&Number.isInteger(job.progress.completed)?job.progress.completed:null;
+    // The designer's minutes are worded on each tick (designerNote); other jobs count their groups.
+    progressState.designMinutes=job.kind==='design'&&done!==null?done:null;
+    progressState.note=done===null||job.kind==='design'?'':' اكتملت '+done+' من '+job.progress.total+' مجموعات في هذه المرحلة.';
+  }
   progressPhase(job.phase||job.state,true);status('جارٍ إعداد المخطط. يمكنك مغادرة الصفحة والعودة لمتابعة المهمة نفسها.',false,{toast:false});
   schedulePoll(4000);
 }
-// The designer's working minutes in Arabic counting (QA 2026-11-29: «مضت 6 دقيقة»):
-// دقيقة واحدة، دقيقتان، 3–10 دقائق، 11 فأكثر دقيقة.
-function minutesPassed(n){n=Math.max(0,Math.floor(Number(n)||0));return n<1?'مضى أقل من دقيقة':n===1?'مضت دقيقة واحدة':n===2?'مضت دقيقتان':n<=10?'مضت '+n+' دقائق':'مضت '+n+' دقيقة';}
 const CHOICE_ADOPTED='اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته.';
 function showChoice(jobId){const box=$('cwChoice');box.dataset.job=jobId;box.hidden=false;}
 function hideChoice(){const box=$('cwChoice');if(box){box.hidden=true;delete box.dataset.job;}}
@@ -1098,6 +1222,7 @@ function mount(){
   <h1 class="cw-sr">خطوات مشروعك</h1>
   <nav class="cw-steps" aria-label="خطوات المشروع"><ol><li><button type="button" data-step="1" aria-current="step"><span class="cw-step-n" aria-hidden="true">١</span><span class="cw-step-t">الوصف</span></button></li><li><button type="button" data-step="2"><span class="cw-step-n" aria-hidden="true">٢</span><span class="cw-step-t">التصميم</span></button></li><li><button type="button" data-step="3"><span class="cw-step-n" aria-hidden="true">٣</span><span class="cw-step-t">المراجعة</span></button></li><li><button type="button" data-step="4"><span class="cw-step-n" aria-hidden="true">٤</span><span class="cw-step-t">ثلاثي الأبعاد</span></button></li></ol><span id="cwVersionBadge" class="cw-badge">جارٍ فتح المشروع</span></nav>
   <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
+  <section id="cwLastFailure" class="cw-card cw-last-failure" role="group" aria-labelledby="cwLastFailureTitle" hidden><h2 id="cwLastFailureTitle"></h2><p id="cwLastFailureReason"></p><p id="cwLastFailureKept"></p><p id="cwLastFailureNext" class="cw-last-failure-next"></p><div id="cwLastFailureFiles" hidden></div><div class="cw-actions"><button id="cwLastFailureRetry" type="button" class="cw-primary">العودة إلى الوصف</button><button id="cwLastFailureBrief" type="button" hidden>ضع وصف المحاولة في خانة الوصف</button></div></section>
   <div id="cwToast" class="cw-toast" hidden><p id="cwToastText"></p><button id="cwToastClose" type="button" aria-label="إغلاق التنبيه" title="إغلاق"><span aria-hidden="true">×</span></button></div>
   <section id="cwChoice" class="cw-card" role="group" aria-labelledby="cwChoiceTitle" hidden><h2 id="cwChoiceTitle">أي نسخة تريد اعتمادها؟</h2><p class="cw-muted">تعديلك هو النسخة الحالية. النسخة المولّدة محفوظة منفصلة ولن يُحسب توليدها مرة ثانية. ما لا تختاره يبقى محفوظًا.</p><div class="cw-actions"><button id="cwKeepEdit" type="button">الإبقاء على تعديلي</button><button id="cwUseGenerated" type="button" class="cw-primary">استخدام النسخة المولّدة</button></div></section>
   <div id="cwGeneratedVersions" class="cw-card" hidden></div>
@@ -1215,6 +1340,9 @@ function mount(){
   window.addEventListener('pageshow',event=>{if(event.persisted)pollNow();});
   window.addEventListener('online',pollNow);
   $('cwRecoverJob').addEventListener('click',()=>run(poll));
+  $('cwLastFailureRetry').addEventListener('click',retryAfterFailure);
+  $('cwLastFailureBrief').addEventListener('click',()=>{if(restoreFailureBrief()){step(1,{record:true});$('cwBrief').focus();status('وضعنا وصف المحاولة الأخيرة في خانة الوصف. راجعه قبل أي تصميم جديد.');}});
+  $('cwBrief').addEventListener('input',syncFailureBrief);
   $('cwKeepEdit').addEventListener('click',()=>run(keepEdit));
   $('cwUseGenerated').addEventListener('click',()=>run(()=>useGenerated($('cwChoice').dataset.job)));
   $('cwDismissJob').addEventListener('click',()=>{stopProgress();pendingJob=null;failedJob=null;$('cwResumeJob').hidden=true;clearTimeout(pollTimer);try{localStorage.removeItem(jobKey());}catch(e){}$('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;setBusy(false);status('انتهت المتابعة. تحقق من آخر نسخة قبل بدء مقترح جديد.');});
@@ -1239,7 +1367,7 @@ function mount(){
     if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');
     const text=$('cwChat').value.trim();if(!text)throw new Error('اكتب طلب التعديل.');
     const body={action:'chat_edit',job_id:crypto.randomUUID(),expected_head:state.head,notes:[{text}],confirmed:true,max_provider_calls:3};
-    beginJob(body.job_id);
+    beginJob(body.job_id,null,false,false,'chat_edit');
     $('cwRecoverJob').hidden=false;setBusy(true);status('جارٍ إرسال طلب التعديل…');
     try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
     catch(err){progressPhase('UNKNOWN');status('لم يصل تأكيد طلب التعديل. تابع المهمة قبل إرسال طلب آخر. '+ownerMessage(err?.code,err?.message,''),true);}
@@ -1292,12 +1420,18 @@ async function start(){
   if(starting||!window.ACS?.projectId||!window.ACS?.authSession)return;
   starting=true;projectId=window.ACS.projectId;mount();root.classList.add('cw-loading');root.hidden=false;document.body.classList.add('acs-connected');
   status('جارٍ فتح مشروعك ونسخه المحفوظة…');
-  try{const data=await api({action:'state'});await renderState(data);fillBrief(data);await projectList();
+  try{const data=await api({action:'state'});await renderState(data);fillBrief(data);
+    // The brief the failed job was given comes back to an empty field (the
+    // designer job keeps it; this browser may not: another device, cleared storage).
+    if(lastFailure&&!$('cwBrief').value.trim())restoreFailureBrief();
+    syncFailureBrief();offerFailureActions();
+    await projectList();
     // QA 2026-11-29: after a deletion the next project opened with no word of it.
     // The banner names the project deleted and the one now open.
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}
     const current=$('cwProject').selectedOptions?.[0]?.textContent||'';
     if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
+    else if(lastFailure)status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه. '+$('cwLastFailureKept').textContent,true);
     else status('مشروعك جاهز.');}
   catch(e){safeError(e);fillBrief(null);}
   finally{root.classList.remove('cw-loading');starting=false;try{history.replaceState({...(history.state||{}),acsStep:activeStep},'');}catch(e){}}

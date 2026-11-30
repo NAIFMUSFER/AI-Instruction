@@ -195,6 +195,12 @@ def _reraise_classified(classified):
     if code not in _E.HTTP_STATUS:
         return
     up = classified.get("upstream")
+    # The worker raised its ACS_ALERT in its own process, whose /health nobody
+    # reads (live 2026-11-29: a usage limit reached no operator). Alerted again
+    # here, in the process that serves /health and the uptime workflow.
+    seen = up if isinstance(up, dict) else {}
+    _E.operator_alert(code, seen="worker", status=seen.get("status"), provider=seen.get("provider"),
+                      provider_detail=seen.get("detail"))
     raise _E.AcsApiError(code, classified.get("message"),
                          retryable=classified.get("retryable"),
                          upstream=up if isinstance(up, dict) else None)
