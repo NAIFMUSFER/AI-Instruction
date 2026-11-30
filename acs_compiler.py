@@ -24,6 +24,7 @@ import numpy as np
 # عقد الامتداد المشترك: امتداد لوح الدور وقصّ الفراغات يأتيان من مصدر واحد
 # تشترك فيه بايثون والصفحة (acs_pbr.plate_rect / pqPlateRect) — لا حاسب ثانٍ.
 import acs_pbr as PBR
+import acs_site_features as SITE
 
 _OBJ_ACC = None   # مجمّع تقرير تغطية العناصر أثناء التجميع (يضبطه compile_building)
 
@@ -74,6 +75,12 @@ MAT = {
     "paint_car":  (0.18, 0.31, 0.48, 1.0, 0.30, 0.35),
     "leaf":       (0.22, 0.55, 0.28, 1.0, 0.00, 0.80),
     "concrete_m": (0.62, 0.62, 0.64, 1.0, 0.00, 0.85),
+    # ---- الموقع خارج المبنى: ماء المسبح وجداره وعشب وسطح خشبي ورصف ----
+    "water":      (0.06, 0.36, 0.64, 1.0, 0.00, 0.08),
+    "pool_wall":  (0.88, 0.89, 0.87, 1.0, 0.00, 0.60),
+    "grass":      (0.12, 0.30, 0.07, 1.0, 0.00, 0.95),
+    "deck_wood":  (0.42, 0.28, 0.15, 1.0, 0.00, 0.80),
+    "paving":     (0.60, 0.56, 0.49, 1.0, 0.00, 0.90),
 }
 
 ROLE_COLOR = {
@@ -198,6 +205,7 @@ class Builder:
         self._object_sources = {}
         self._presentation_wall_finishes = {}
         self._object_context = None
+        self._site_sources = {}
         self.level_metadata = []
 
     def add_box(self, cx, cy, cz, ex, ey, ez, mat, name, rotation=0.0):
@@ -322,6 +330,8 @@ class Builder:
                 source, repeat_index = self._object_sources[part_index]
                 nodes[-1].setdefault('extras', {})['acs_object_source'] = source
                 nodes[-1]['extras']['acs_object_repeat_index'] = repeat_index
+            if part_index in self._site_sources:
+                nodes[-1].setdefault('extras', {})['acs_site_feature'] = self._site_sources[part_index]
 
         b64 = base64.b64encode(bytes(buf)).decode("ascii")
         gltf = {
@@ -1042,9 +1052,84 @@ def build_site_plane(bld, defaults):
     d = float(site.get("d") or 0.0)
     if not (w > 0 and d > 0):
         return False
-    bld.add_box(w / 2.0, -0.1 - 0.025, d / 2.0, w, 0.05, d,
-                "floor", "SITE|GROUND|plane|0")
+    pools = [f["rect"] for f in site_plan(site) if f["kind"] == "pool"]
+    if not pools:
+        bld.add_box(w / 2.0, -0.1 - 0.025, d / 2.0, w, 0.05, d,
+                    "floor", "SITE|GROUND|plane|0")
+        return True
+    # A pool is dug into the plot, so the ground stays open over each basin
+    # (the same axis-aligned strips that open a slab over a stair void).
+    for k, s in enumerate(PBR.slab_strips(0.0, 0.0, w, d, pools)):
+        bld.add_box(s[0] + s[2] / 2.0, -0.1 - 0.025, s[1] + s[3] / 2.0, s[2], 0.05, s[3],
+                    "floor", "SITE|GROUND|plane|%d" % k)
     return True
+
+
+# ---------------------------------------------------------------------------
+# ما في الموقع خارج المبنى: مسابح وحدائق وأسطح وممرات
+# ---------------------------------------------------------------------------
+# Owner 2026-11-29: «أضف مسبح» saved a pool in the site and the approved 3D drew
+# only the plot, so the pool never appeared. The site is read once, by
+# acs_site_features (the twin of siteFeatures() in the page's ground-floor plan),
+# so the plan, the sheets and the 3D agree on what the site holds.
+SITE_GROUND_TOP = -0.1          # top face of SITE|GROUND|plane (centre -0.125, 0.05 thick)
+# kind -> (material, thickness above the ground top). Distinct heights keep an
+# overlap readable in the plan's order: paving, then deck, then green on top.
+SITE_SURFACES = {"paving": ("paving", 0.02), "deck": ("deck_wood", 0.03), "green": ("grass", 0.04)}
+POOL_DEPTH_DEFAULT_M = SITE.POOL_DEPTH_DEFAULT_M   # when the site gives no usable depth_m / depth
+POOL_WALL_M = 0.2               # basin wall, inside the pool rect
+POOL_FLOOR_M = 0.15             # basin floor slab, under the stated depth
+POOL_COPING_M = 0.05            # the wall top stands this far above the ground
+# The water surface sits this far below the ground. It stays above the bottom of
+# the site plane (0.05 below the ground top), so the approved viewer's context
+# ground, laid 0.035 under that plane, never covers the water.
+POOL_WATER_DROP_M = 0.05
+site_features = SITE.site_features
+site_plan = SITE.site_plan
+
+
+def _site_box(bld, cx, cy, cz, ex, ey, ez, mat, name, source):
+    index = bld.add_box(cx, cy, cz, ex, ey, ez, mat, name)
+    sources = getattr(bld, "_site_sources", None)
+    if index is not None and isinstance(sources, dict):
+        sources[index] = source
+
+
+def build_site_features(bld, defaults):
+    """Pools, gardens, decks and paving on the plot; returns how many were drawn.
+
+    A pool is a basin dug into the ground (build_site_plane leaves the ground open
+    over it): a floor slab under the stated depth, four walls inside the pool rect
+    whose tops stand POOL_COPING_M proud of the ground as the coping, and water
+    whose surface is POOL_WATER_DROP_M below the ground. A garden, deck or path is
+    a thin slab on the ground; a pool opens every surface it crosses.
+    """
+    plan = site_plan(defaults["site"])
+    pools = [f["rect"] for f in plan if f["kind"] == "pool"]
+    ground = SITE_GROUND_TOP
+    for f in plan:
+        x, z, w, d = f["rect"]
+        name = "SITE|%s|%s" % (f["kind"], f["id"])
+        source = {"kind": f["kind"], "id": f["source_id"], "name": f["name"]}
+        if f["kind"] == "pool":
+            bottom, top = ground - f["depth"], ground + POOL_COPING_M
+            t = min(POOL_WALL_M, w / 4.0, d / 4.0)
+            wall_y, wall_h = (bottom + top) / 2.0, top - bottom
+            _site_box(bld, x + w / 2.0, bottom - POOL_FLOOR_M / 2.0, z + d / 2.0, w, POOL_FLOOR_M, d,
+                      "pool_wall", name + "|floor", source)
+            _site_box(bld, x + w / 2.0, wall_y, z + t / 2.0, w, wall_h, t, "pool_wall", name + "|wall_N", source)
+            _site_box(bld, x + w / 2.0, wall_y, z + d - t / 2.0, w, wall_h, t, "pool_wall", name + "|wall_S", source)
+            _site_box(bld, x + t / 2.0, wall_y, z + d / 2.0, t, wall_h, d - 2 * t, "pool_wall", name + "|wall_W", source)
+            _site_box(bld, x + w - t / 2.0, wall_y, z + d / 2.0, t, wall_h, d - 2 * t, "pool_wall", name + "|wall_E", source)
+            water = ground - POOL_WATER_DROP_M
+            _site_box(bld, x + w / 2.0, (bottom + water) / 2.0, z + d / 2.0, w - 2 * t, water - bottom, d - 2 * t,
+                      "water", name + "|water", source)
+            continue
+        mat, height = SITE_SURFACES[f["kind"]]
+        for k, s in enumerate(PBR.slab_strips(x, z, w, d, pools)):
+            _site_box(bld, s[0] + s[2] / 2.0, ground + height / 2.0, s[1] + s[3] / 2.0, s[2], height, s[3],
+                      mat, "%s|%d" % (name, k), source)
+    return len(plan)
 
 
 # ---------------------------------------------------------------------------
@@ -1133,6 +1218,8 @@ def compile_building(data, out_path):
             pass
     # مستوى الموقع العرضي أولاً، ثم ألواح الأدوار ببصمة غرف كل دور فوقه
     build_site_plane(bld, defaults)
+    # ثم ما في الموقع خارج المبنى (مسابح وحدائق وأسطح وممرات)، إن وُجد
+    build_site_features(bld, defaults)
     # فراغات النوى من المصرِّف المعماري — نفس مصدر الحقيقة الذي تقرأه الصفحة
     try:
         import acs_arch

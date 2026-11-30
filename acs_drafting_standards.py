@@ -170,6 +170,33 @@ LAYERS = {
     "A-ANNO-TTLB": {"desc": "Sheet border and title block", "aci": 7, "lw": 0.35, "lt": "CONTINUOUS", "svg": "#111111"},
     "C-PROP": {"desc": "Canonical site rectangle", "aci": 1, "lw": 0.35, "lt": "PHANTOM", "svg": "#5b6b7a"},
 }
+# What the plot holds outside the building, drawn on the ground-floor sheet (owner
+# 2026-11-29: the pool was missing from the PDF/SVG/DXF). Kept apart from LAYERS so
+# a sheet without site features keeps its exact bytes: a renderer declares these
+# only when it draws one. ``fill`` is the paper tone, the same as the page's plan
+# (SITE_STYLE in public/app/ui/connected-workspace.mjs); in CAD the layer colour
+# is a light tone so a solid hatch reads like the paper.
+SITE_LAYERS = {
+    "A-SITE-PAVE": {"desc": "Site: paths, paving and parking", "aci": 254, "lw": 0.18, "lt": "CONTINUOUS",
+                    "svg": "#b5b2a8", "fill": "#ecebe6"},
+    "A-SITE-DECK": {"desc": "Site: decks and terraces", "aci": 41, "lw": 0.18, "lt": "DASHED",
+                    "svg": "#b8a27e", "fill": "#efe6d6"},
+    "A-SITE-PLNT": {"desc": "Site: gardens, lawns and play areas", "aci": 81, "lw": 0.18, "lt": "DASHED",
+                    "svg": "#8db27a", "fill": "#e2eed6"},
+    "A-SITE-POOL": {"desc": "Site: pools (outline and water)", "aci": 141, "lw": 0.25, "lt": "CONTINUOUS",
+                    "svg": "#2b7bb9", "fill": "#cfe6f5"},
+    "A-SITE-GATE": {"desc": "Site: gates on the plot line", "aci": 7, "lw": 0.7, "lt": "CONTINUOUS", "svg": "#33463c"},
+    "A-SITE-IDEN": {"desc": "Site: feature names and pool sizes", "aci": 2, "lw": 0.18, "lt": "CONTINUOUS",
+                    "svg": "#14507a"},
+}
+SITE_KIND_LAYERS = {"paving": "A-SITE-PAVE", "deck": "A-SITE-DECK", "green": "A-SITE-PLNT", "pool": "A-SITE-POOL"}
+
+
+def layer_spec(name: str) -> dict:
+    """The drawing layer ``name``: a standard layer, else a site layer."""
+    return LAYERS[name] if name in LAYERS else SITE_LAYERS[name]
+
+
 # Dash patterns on paper (mm): dash, gap, ... (dot = 0).
 LINETYPE_MM = {
     "CONTINUOUS": (),

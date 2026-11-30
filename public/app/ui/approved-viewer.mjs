@@ -41,6 +41,13 @@ export function embeddedGLB(bytes, revisionId, receipt=null) {
 
 const VIEW_LABELS={exterior:'منظور خارجي',aerial:'من الأعلى',street:'مستوى الشارع',interior:'داخل الفراغ',cutaway:'قص الدور',detail:'تفصيل قريب'};
 const KIND_LABELS={WALL:'جدار',FLOOR:'أرضية',ROOF:'سقف',DOOR:'باب',WINDOW:'نافذة',FURN:'عنصر',MEP:'خدمة',SITE:'موقع'};
+// A pool, garden, deck or path on the plot (compiler extras acs_site_feature) is
+// named as the owner named it («الحديقة الخلفية»), else by its kind.
+const SITE_FEATURE_WORDS={pool:'مسبح',green:'حديقة',deck:'سطح خارجي',paving:'أرضية مرصوفة'};
+export function siteFeatureTitle(feature){
+  const name=typeof feature?.name==='string'?feature.name.trim().slice(0,80):'';
+  return name||(Object.hasOwn(SITE_FEATURE_WORDS,String(feature?.kind))?SITE_FEATURE_WORDS[feature.kind]:'الموقع');
+}
 export function nodeIdentity(name){
   const parts=String(name||'').split('|'),match=/^F(-?\d+)$/.exec(parts[1]||'');
   return {name:String(name||''),kind:parts[0],level:match?Number(match[1]):null,room:parts[2]||null};
@@ -329,6 +336,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),extent=Math.max(size.x,size.y,size.z,1);
   const camera=new THREE.PerspectiveCamera(43,1,Math.max(.015,extent/10000),extent*40);
   const meshes=[],levels=new Map(),roomBounds=new Map(),groups=new Map(),built=new THREE.Box3(),envelope=new THREE.Box3(),kinds=new Set(),obstacles=[];let triangles=0;
+  // Site features (a pool dug into the plot, a lawn on it) are not where the ground is:
+  // the context ground and the scale grid keep to the plot and the building.
+  const grounded=new THREE.Box3();
   gltf.scene.updateMatrixWorld(true);
   // One clipping plane always exists on the artifact materials, so entering or
   // leaving the cutaway never recompiles them, and cut parts stop casting shadows.
@@ -340,6 +350,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const identity=nodeIdentity(name),box=new THREE.Box3().setFromObject(object);
     object.userData.acsViewerIdentity=identity;
     object.userData.acsOptionalWallFinish=original.nodes?.[association?.nodes]?.extras?.acs_optional_wall_finish;
+    const siteFeature=original.nodes?.[association?.nodes]?.extras?.acs_site_feature;
+    object.userData.acsSiteFeature=identity.kind==='SITE'&&siteFeature&&typeof siteFeature==='object'?siteFeature:null;
+    if(!object.userData.acsSiteFeature)grounded.union(box);
     const source=objectSourceFromExtras(original.nodes?.[association?.nodes]?.extras,objectSources);
     object.userData.acsApprovedObjectSource=source;
     const groupKey=source?'source|'+source.source_id+'|'+source.repeat_index:detailGroupKey(name);object.userData.acsDetailGroup=groupKey;
@@ -499,11 +512,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const lamp=new THREE.PointLight(0xfff1dc,0,0,2);lamp.userData.presentationOnly=true;scene.add(lamp);
   // Context plane is explicitly separate; it is not selectable/exported/quantified.
   const ground=new THREE.Mesh(new THREE.CircleGeometry(extent*18,72),new THREE.MeshStandardMaterial({color:0xb4b7ae,roughness:.97,metalness:0,envMapIntensity:.35}));
-  ground.rotation.x=-Math.PI/2;ground.position.set(center.x,bounds.min.y-.035,center.z);ground.receiveShadow=true;ground.userData.presentationOnly=true;scene.add(ground);
+  ground.rotation.x=-Math.PI/2;ground.position.set(center.x,(grounded.isEmpty()?bounds:grounded).min.y-.035,center.z);ground.receiveShadow=true;ground.userData.presentationOnly=true;scene.add(ground);
   // Scale cue: a metric reference grid around the building. Presentation only.
   const gridCell=Math.max(builtSize.x,builtSize.z)>60?5:1,gridMajor=gridCell*5,gridPad=Math.max(gridMajor,Math.ceil(Math.max(builtSize.x,builtSize.z)*.3/gridMajor)*gridMajor);
   const gx0=Math.floor((built.min.x-gridPad)/gridMajor)*gridMajor,gx1=Math.ceil((built.max.x+gridPad)/gridMajor)*gridMajor,gz0=Math.floor((built.min.z-gridPad)/gridMajor)*gridMajor,gz1=Math.ceil((built.max.z+gridPad)/gridMajor)*gridMajor;
-  let siteTop=bounds.min.y;for(const mesh of meshes)if(mesh.userData.acsViewerIdentity.kind==='SITE')siteTop=Math.max(siteTop,new THREE.Box3().setFromObject(mesh).max.y);
+  let siteTop=bounds.min.y;for(const mesh of meshes)if(mesh.userData.acsViewerIdentity.kind==='SITE'&&!mesh.userData.acsSiteFeature)siteTop=Math.max(siteTop,new THREE.Box3().setFromObject(mesh).max.y);
   const gridY=siteTop+.012,minor=[],major=[];
   for(let x=gx0;x<=gx1+1e-6;x+=gridCell)(Math.round(x/gridCell)%5===0?major:minor).push(x,gridY,gz0,x,gridY,gz1);
   for(let z=gz0;z<=gz1+1e-6;z+=gridCell)(Math.round(z/gridCell)%5===0?major:minor).push(gx0,gridY,z,gx1,gridY,z);
@@ -717,7 +730,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     telemetry.detailGroupSize=detailMeshes(object).length;selectionBox=new THREE.Box3Helper(detailBounds(object),0x078bba);selectionBox.material.depthTest=false;selectionBox.material.toneMapped=true;selectionBox.material.transparent=true;selectionBox.userData.presentationOnly=true;selectionBox.renderOrder=10;scene.add(selectionBox);
     const identity=object.userData.acsViewerIdentity;
     const source=options.projections?.find(p=>p.level_index===identity.level)?.primitives?.find(p=>p.source?.room_id===identity.room);
-    showInfo((KIND_LABELS[identity.kind]||'عنصر')+' · '+roomTitle(identity.level,identity.room),levelTitle(identity.level));
+    const site=object.userData.acsSiteFeature;
+    showInfo((KIND_LABELS[identity.kind]||'عنصر')+' · '+(site?siteFeatureTitle(site):roomTitle(identity.level,identity.room)),site?'في الموقع، خارج المبنى':levelTitle(identity.level));
     if(telemetry.detailGroupSize>1)element('span','مجموعة عرض مترابطة · '+telemetry.detailGroupSize+' أجزاء من الملف',inspector);
     const ids=element('details',null,inspector,'av-info-ids');ids.hidden=globalThis.document?.getElementById('cwEngineerIds')?.checked!==true;element('summary','معرّفات للمهندس',ids);
     if(source?.source_id)element('bdi','الفراغ المصدر: '+source.source_id,ids);

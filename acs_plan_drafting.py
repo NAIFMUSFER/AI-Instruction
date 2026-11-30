@@ -26,6 +26,7 @@ import json
 import math
 
 import acs_drafting_standards as STD
+import acs_site_features as SITE
 from acs_geometry_contract import parapet_spans, wall_edges
 from acs_plan_review import PlanError
 
@@ -730,8 +731,79 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         "drafting_defaults": list(DRAFTING_DEFAULTS), "not_drawn": list(NOT_DRAWN),
         "skipped": skipped,
     }
+    site, site_skipped = _site(model, level)
+    if site is not None:  # a sheet without site features keeps its exact content and hash
+        geometry["site"] = site
+    skipped.extend(site_skipped)
     geometry["drafting_hash"] = _hash(geometry)
     return geometry
+
+
+# ---------------------------------------------------------------------------
+# The site outside the building (ground-floor sheet only)
+# ---------------------------------------------------------------------------
+# Owner 2026-11-29: the pool was missing from the downloaded PDF, SVG and DXF.
+# acs_site_features reads the site once for the page's plan, the 3D model and
+# these sheets: pools, gardens, decks and paving as toned areas, gates as
+# markers on the plot line.
+SITE_PAINT_ORDER = {"paving": 0, "deck": 1, "green": 2, "pool": 3}   # as the page paints them
+SITE_LABEL_MIN_AREA_M2 = 1.5                                          # as the page labels them
+SITE_WORDS = {"pool": "مسبح", "green": "حديقة", "deck": "سطح خارجي", "paving": "أرضية مرصوفة"}
+
+
+def _site_label_band(rect, pools) -> list:
+    """Where a feature's label goes: its centre, or beside a pool that covers the centre."""
+    x, z, w, d = rect
+    cx, cz = x + w / 2, z + d / 2
+    for p in pools:
+        if p[0] < cx < p[2] and p[1] < cz < p[3]:
+            bands = [(x, z, x + w, p[1]), (x, p[3], x + w, z + d), (x, z, p[0], z + d), (p[2], z, x + w, z + d)]
+            bands = [b for b in bands if b[2] - b[0] > 1e-6 and b[3] - b[1] > 1e-6]
+            if bands:
+                return list(max(bands, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])))
+    return [x, z, x + w, z + d]
+
+
+def _site(model: dict, level: dict):
+    """(site drawing or None, skipped rows) for one level; only the ground floor shows the site."""
+    if level.get("index") != 0 or level.get("kind") == "roof":
+        return None, []
+    site = model.get("site")
+    plan, gates, not_drawn = SITE.survey(site)
+    skipped = [{"site_item": row["kind"], "id": row["id"], "name": row["name"], "reason": row["reason"]}
+               for row in not_drawn]
+    if not plan and not gates:
+        return None, skipped
+    plan = sorted(plan, key=lambda f: SITE_PAINT_ORDER[f["kind"]])
+    pools = [(f["rect"][0], f["rect"][1], f["rect"][0] + f["rect"][2], f["rect"][1] + f["rect"][3])
+             for f in plan if f["kind"] == "pool"]
+    features = []
+    for f in plan:
+        x, z, w, d = f["rect"]
+        own = (x, z, x + w, z + d)
+        # A pool is painted last and opens the surfaces it crosses (a deck rings it).
+        xs, zs, cells = _grid([own], [] if f["kind"] == "pool" else pools)
+        if not cells:
+            skipped.append({"site_item": f["kind"], "id": f["source_id"], "name": f["name"],
+                            "reason": "COVERED_BY_POOL"})
+            continue
+        if f["kind"] == "pool":
+            label = "%s %s × %s م" % (f["name"] or "مسبح", "%g" % w, "%g" % d)
+        else:
+            label = f["name"] if f["kind"] != "paving" else ""
+        band = _site_label_band(f["rect"], [] if f["kind"] == "pool" else pools)
+        entry = {"kind": f["kind"], "id": f["id"], "source_id": f["source_id"], "name": f["name"],
+                 "rect": [_q(v) for v in f["rect"]], "loops": _loops(xs, zs, cells),
+                 "area_m2": _q(_cells_area(xs, zs, cells)),
+                 "label": label if label and w * d >= SITE_LABEL_MIN_AREA_M2 else "",
+                 "label_at": [_q((band[0] + band[2]) / 2), _q((band[1] + band[3]) / 2)],
+                 "label_fit_w_m": _q(band[2] - band[0])}
+        if f["kind"] == "pool":
+            entry["depth_m"] = _q(f["depth"])
+        features.append(entry)
+    return {"features": features,
+            "gates": [{"name": g["name"], "edge": g["edge"], "a": [_q(v) for v in g["a"]],
+                       "b": [_q(v) for v in g["b"]], "width_m": _q(g["width"])} for g in gates]}, skipped
 
 
 def model_extents(model: dict) -> list:
@@ -895,9 +967,55 @@ def expand_dim(op: dict, paper: Paper) -> list:
     return ops
 
 
+def _site_ops(site, paper: Paper, ops: dict) -> None:
+    """Site tones, outlines, gate markers and labels; labels may be dropped by a font (optional)."""
+    if not site:
+        return
+    sizes = STD.TEXT_HEIGHT_MM
+    for f in site["features"]:
+        layer = STD.SITE_KIND_LAYERS[f["kind"]]
+        meta = {"site_kind": f["kind"], "site_id": f["id"], "site_name": f["name"]}
+        ops["site"].append(dict({"op": "fill", "layer": layer, "loops": f["loops"], "space": "model"}, **meta))
+        ops["site"].append(dict({"op": "loops", "layer": layer, "loops": f["loops"], "space": "model"}, **meta))
+        if f["label"]:
+            size = sizes["room_area"]
+            room = f["label_fit_w_m"] * paper.k - 2.0
+            width = text_width_mm(f["label"], size)
+            if width > room > 0:
+                size = max(sizes["minimum"], size * room / width)
+            cx, cy = paper.to_paper(f["label_at"])
+            text = _text("A-SITE-IDEN", f["label"], paper.to_model((cx, cy + size / 2)), round(size, 3), halo=True,
+                         role="site_" + f["kind"])
+            text["optional"] = True  # a name the PDF font cannot draw drops its label, never the sheet
+            ops["site_texts"].append(text)
+    inward = {"N": (0.0, 1.0), "S": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}
+    for gate in site["gates"]:
+        nx, nz = inward[gate["edge"]]
+        tick = paper.m(1.8)
+        a, b = gate["a"], gate["b"]
+        ops["site"].append(_line("A-SITE-GATE", a, b))
+        for end in (a, b):
+            ops["site"].append(_line("A-SITE-GATE", end, [end[0] + nx * tick, end[1] + nz * tick]))
+        size = sizes["minimum"]
+        mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        cx, cy = paper.to_paper([mid[0] + nx * paper.m(2.5), mid[1] + nz * paper.m(2.5)])
+        anchor = {"W": "start", "E": "end"}.get(gate["edge"], "middle")
+        baseline = cy + (size if gate["edge"] == "N" else 0.0 if gate["edge"] == "S" else size / 2)
+        text = _text("A-SITE-IDEN", gate["name"] or "بوابة", paper.to_model((cx, baseline)), size,
+                     anchor=anchor, halo=True, role="site_gate")
+        text["optional"] = True
+        ops["site_texts"].append(text)
+
+
 def plan_ops(draft: dict, paper: Paper) -> dict:
-    """Ordered draw ops for one level. Phases keep fills under lines and text on top."""
-    ops = {"areas": [], "fills": [], "lines": [], "symbols": [], "texts": [], "rooms": [], "dims": []}
+    """Ordered draw ops for one level. Phases keep fills under lines and text on top.
+
+    ``site`` (tones, outlines and gate markers, painted first, under the building)
+    and ``site_texts`` are empty unless the ground-floor sheet draws the site.
+    """
+    ops = {"areas": [], "fills": [], "lines": [], "symbols": [], "texts": [], "rooms": [], "dims": [],
+           "site": [], "site_texts": []}
+    _site_ops(draft.get("site"), paper, ops)
     for a, b in draft["separations"]:
         ops["areas"].append(_line("A-AREA-BNDY", a, b))
     if draft["walls"]["cut"]:
@@ -1117,7 +1235,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
 
 def summary(draft: dict, sheet: dict) -> dict:
     """Small, receipt-friendly description of a drawn level."""
-    return {
+    out = {
         "schema": SCHEMA, "scope": SCOPE, "drafting_hash": draft["drafting_hash"],
         "paper": sheet["paper"], "scale": sheet["scale"], "standard_scale": sheet["standard_scale"],
         "units": "m", "wall_thickness_m": draft["wall_thickness_m"], "cut_plane_m": draft["cut_plane_m"],
@@ -1132,3 +1250,14 @@ def summary(draft: dict, sheet: dict) -> dict:
         "drafting_defaults": draft["drafting_defaults"], "not_drawn": draft["not_drawn"],
         "skipped": draft["skipped"],
     }
+    site = draft.get("site")
+    if site:  # only a sheet that draws the site reports it
+        kinds = [f["kind"] for f in site["features"]]
+        out["counts"].update({"site_pools": kinds.count("pool"), "site_gardens": kinds.count("green"),
+                              "site_decks": kinds.count("deck"), "site_paving": kinds.count("paving"),
+                              "site_gates": len(site["gates"])})
+        labelled = site["gates"] or any(f["label"] for f in site["features"])
+        out["site_layers"] = sorted({STD.SITE_KIND_LAYERS[k] for k in kinds}
+                                    | ({"A-SITE-GATE"} if site["gates"] else set())
+                                    | ({"A-SITE-IDEN"} if labelled else set()))
+    return out

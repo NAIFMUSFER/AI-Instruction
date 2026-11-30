@@ -1,0 +1,235 @@
+"""The ground-floor PDF, SVG and DXF sheets draw the plot's pools, gardens, paths and gates.
+
+Owner 2026-11-29: «أضف مسبح» put a pool in the villa's site. The page's plan and
+now the approved 3D show it, but the downloaded PDF, SVG and DXF sheets did not.
+The sheets read the site through acs_site_features (the twin of siteFeatures() in
+the page): pools in light blue with «مسبح w × d م», gardens in green, decks and
+paving in their own tones, gates as markers on the plot line, all on the A-SITE-*
+layers. A sheet without site features keeps its exact content and hash.
+"""
+import copy
+import json
+import re
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests" / "remediation"))
+
+import acs_drafting_standards as STD  # noqa: E402
+import acs_plan_drafting as D  # noqa: E402
+from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
+from acs_plan_projection import project, to_svg  # noqa: E402
+from tools.acs_plan_cad_export import export_approved_cad  # noqa: E402
+from tools.acs_plan_pdf_export import export_approved_pdf  # noqa: E402
+
+SVG = "{http://www.w3.org/2000/svg}"
+# The owner's edited villa (V2): garden, paths, gates (tests/remediation/test_site_features.mjs).
+OWNER_SITE = {"w": 20, "d": 25,
+              "gates": [{"x": 9, "id": "gate_guest", "edge": "N", "name": "بوابة الضيوف", "width": 1.2},
+                        {"x": 15, "id": "gate_car", "edge": "N", "name": "بوابة السيارات", "width": 5.4}],
+              "paths": [{"id": "path_guest", "rect": [8.3, 0, 1.4, 6]}],
+              "garden": [{"id": "garden_lawn", "name": "الحديقة الخلفية", "rect": [0.2, 18.2, 9.2, 6.6]},
+                         {"id": "play_area", "name": "منطقة لعب الأطفال", "rect": [15.4, 18.6, 4.2, 6]},
+                         {"id": "pool_1", "kind": "pool", "name": "مسبح", "rect": [9.6, 21.4, 5, 3], "depth_m": 1.4}]}
+POOL_LABEL = "مسبح 5 × 3 م"
+
+
+def verified(_model):
+    return {"scopes": {"topology": "PASS", "vertical_circulation": "PASS"}, "issues": []}
+
+
+def villa(site):
+    """A two-storey villa (the delivery fixture's) set 4 m in and 6 m back on the owner's 20 x 25 m plot."""
+    def door(i, edge):
+        return {"id": i, "edge": edge, "offset": 4, "width": 1.2, "height": 2.2, "material": "wood"}
+    rooms = [{"id": "living", "name": "مجلس العائلة", "role": "living", "rect": [4, 6, 8, 8], "walls": ["N", "S", "W", "E"],
+              "doors": [door("entry", "N"), door("core_access", "E")],
+              "windows": [{"id": "west_window", "edge": "W", "offset": 4, "width": 2, "height": 1.5, "sill": 0.9}]},
+             {"id": "stairs", "name": "نواة درج", "role": "stairs", "core_id": "stair_core", "rect": [12, 6, 4, 8],
+              "walls": ["N", "S", "W", "E"], "doors": [door("living_access", "W")], "windows": []}]
+    return {"meta": {"type": "residential", "name": "Owner site villa"}, "site": copy.deepcopy(site),
+            "wall_h": 4.05, "wall_t": 0.2, "floor_height": 3.2,
+            "levels": [{"index": 0, "template": "home", "elevation": 0}, {"index": 1, "template": "home", "elevation": 4.2}],
+            "floors": {"home": {"rooms": rooms}}}
+
+
+def approved(model):
+    ws = PlanLockWorkspace(verified)
+    width = model["site"]["w"]
+    rev = ws.propose(model, brief="b %g" % width,
+                     requirements=[{"id": "w", "metric": "site_width_m", "expected": float(width),
+                                    "source": "requested", "evidence": "%g" % width}],
+                     expected_head=None, note="site drawing fixture; no provider call")
+    ws.approve(rev.id, expected_head=rev.id, actor_label="site-drawings-test", confirmed=True,
+               acknowledge_concept_only=True)
+    return ws, rev
+
+
+def draft_of(model, level=0):
+    ws, rev = approved(model)
+    p = project(rev, level)
+    return D.level_drafting(rev.model, level, p["primitives"], p["source_map"])
+
+
+class SiteOnTheSheets(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = villa(OWNER_SITE)
+        cls.before = copy.deepcopy(cls.model)
+        cls.ws, cls.rev = approved(cls.model)
+        cls.temp = tempfile.TemporaryDirectory()
+        out = Path(cls.temp.name)
+        cls.svg_receipt = export_approved_cad(cls.ws, cls.rev.id, 0, out / "ground.svg")
+        cls.dxf_receipt = export_approved_cad(cls.ws, cls.rev.id, 0, out / "ground.dxf")
+        cls.pdf_receipt = export_approved_pdf(cls.ws, cls.rev.id, out / "plans.pdf")
+        cls.svg = (out / "ground.svg").read_text(encoding="utf-8")
+        cls.dxf_path = out / "ground.dxf"
+        cls.pdf_path = out / "plans.pdf"
+        cls.sheet = D.sheet_for(cls.rev.model)
+        cls.paper = D.Paper(cls.sheet)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_svg_has_the_pool_gardens_path_and_gates(self):
+        root = ET.fromstring(self.svg)
+        site = root.find("%sg[@data-acs-site='ground-floor']" % SVG)
+        self.assertIsNotNone(site)
+        features = {(g.get("data-site-feature"), g.get("data-site-id")): g for g in site.findall("%sg" % SVG)}
+        self.assertEqual(sorted(features), [("green", "garden_lawn"), ("green", "play_area"),
+                                            ("paving", "path_guest"), ("pool", "pool_1")])
+        for (kind, sid), rect in (
+                (("pool", "pool_1"), [9.6, 21.4, 5, 3]), (("green", "garden_lawn"), [0.2, 18.2, 9.2, 6.6]),
+                (("green", "play_area"), [15.4, 18.6, 4.2, 6]), (("paving", "path_guest"), [8.3, 0, 1.4, 6])):
+            path = features[(kind, sid)].find("%spath" % SVG)
+            self.assertEqual(path.get("class"), STD.SITE_KIND_LAYERS[kind] + " site-area")
+            points = [tuple(map(float, xy.split())) for xy in re.findall(r"[ML]([-\d.]+ [-\d.]+)", path.get("d"))]
+            x0, y0 = self.paper.to_paper((rect[0], rect[1]))
+            x1, y1 = self.paper.to_paper((rect[0] + rect[2], rect[1] + rect[3]))
+            self.assertAlmostEqual(min(p[0] for p in points), x0, places=2)
+            self.assertAlmostEqual(max(p[0] for p in points), x1, places=2)
+            self.assertAlmostEqual(min(p[1] for p in points), y0, places=2)
+            self.assertAlmostEqual(max(p[1] for p in points), y1, places=2)
+        self.assertEqual(features[("pool", "pool_1")].find("%stitle" % SVG).text, "مسبح")
+        style = root.find("%sstyle" % SVG).text
+        self.assertIn(".A-SITE-POOL.site-area{fill:#cfe6f5}", style)
+        self.assertIn(".A-SITE-PLNT.site-area{fill:#e2eed6}", style)
+        gates = site.find("%spath[@class='A-SITE-GATE']" % SVG)
+        self.assertIsNotNone(gates, "gates are marked on the plot line")
+        texts = {t.text for t in root.iter("%stext" % SVG) if t.get("data-layer") == "A-SITE-IDEN"}
+        self.assertTrue({POOL_LABEL, "الحديقة الخلفية", "منطقة لعب الأطفال", "بوابة الضيوف", "بوابة السيارات"} <= texts)
+        print("PASS: the SVG draws the pool (light blue, «%s»), both gardens, the path and both gates" % POOL_LABEL)
+
+    def test_dxf_has_them_on_their_own_layers(self):
+        import ezdxf
+        doc = ezdxf.readfile(self.dxf_path)
+        msp = doc.modelspace()
+        self.assertFalse(doc.audit().has_errors)
+        for name, spec in STD.SITE_LAYERS.items():
+            self.assertEqual(doc.layers.get(name).dxf.color, spec["aci"])
+        pool = list(msp.query('HATCH[layer=="A-SITE-POOL"]'))
+        self.assertEqual(len(pool), 1)
+        corners = sorted({(round(v[0], 6), round(v[1], 6)) for path in pool[0].paths for v in path.vertices})
+        self.assertEqual(corners, [(9.6, -24.4), (9.6, -21.4), (14.6, -24.4), (14.6, -21.4)], "CAD y is -z")
+        self.assertEqual(len(msp.query('HATCH[layer=="A-SITE-PLNT"]')), 2)
+        self.assertEqual(len(msp.query('HATCH[layer=="A-SITE-PAVE"]')), 1)
+        self.assertEqual(len(msp.query('LINE[layer=="A-SITE-GATE"]')), 6, "two gates, each a line and two ticks")
+        labels = [t.dxf.text for t in msp.query('TEXT[layer=="A-SITE-IDEN"]')]
+        self.assertIn(POOL_LABEL, labels)
+        self.assertIn("الحديقة الخلفية", labels)
+        for entity in msp:
+            self.assertIn(entity.dxf.layer, set(STD.LAYERS) | set(STD.SITE_LAYERS))
+            self.assertEqual(entity.dxf.color, 256, "colour ByLayer")
+        print("PASS: the DXF holds the pool, gardens, path and gates on the A-SITE-* layers")
+
+    def test_pdf_has_the_pool_text_and_tone(self):
+        from pypdf import PdfReader
+        reader = PdfReader(self.pdf_path)
+        ground, upper = (page.get_contents().get_data() for page in reader.pages)
+        for text in (POOL_LABEL, "الحديقة الخلفية", "منطقة لعب الأطفال"):
+            self.assertIn(("﻿" + text).encode("utf-16-be").hex().upper().encode(), ground)
+        self.assertIn(b"0.8118 0.902 0.9608 rg", ground, "the pool's light-blue water tone")
+        self.assertIn("مسبح", reader.pages[0].extract_text())
+        self.assertNotIn(("﻿" + POOL_LABEL).encode("utf-16-be").hex().upper().encode(), upper,
+                         "the site belongs to the ground-floor sheet only")
+        print("PASS: the PDF ground-floor sheet carries «مسبح» and the pool's tone; the upper floor does not")
+
+    def test_receipts_count_what_is_drawn(self):
+        rows = [self.svg_receipt["drafting"], self.dxf_receipt["drafting"], self.pdf_receipt["pages"][0]["drafting"]]
+        self.assertEqual(len({row["drafting_hash"] for row in rows}), 1, "one drafting, three formats")
+        for row in rows:
+            self.assertEqual({k: v for k, v in row["counts"].items() if k.startswith("site_")},
+                             {"site_pools": 1, "site_gardens": 2, "site_decks": 0, "site_paving": 1, "site_gates": 2})
+            self.assertEqual(row["site_layers"], ["A-SITE-GATE", "A-SITE-IDEN", "A-SITE-PAVE", "A-SITE-PLNT", "A-SITE-POOL"])
+            self.assertEqual(row["skipped"], [])
+        upper = self.pdf_receipt["pages"][1]["drafting"]
+        self.assertNotIn("site_pools", upper["counts"])
+        self.assertEqual(self.rev.model, self.before, "exporting never changes the approved model")
+        print("PASS: the SVG, DXF and PDF receipts share one drafting hash and count the site honestly")
+
+
+class SiteLayerTable(unittest.TestCase):
+    def test_site_layers_follow_the_drawing_standard(self):
+        self.assertFalse(set(STD.SITE_LAYERS) & set(STD.LAYERS))
+        for name, spec in STD.SITE_LAYERS.items():
+            self.assertRegex(name, r"^A-SITE-[A-Z]{4}$")
+            self.assertIn(spec["lw"], STD.ISO_LINE_WIDTHS_MM)
+            self.assertIn(spec["lt"], STD.LINETYPE_MM)
+            for key in ("svg", "fill"):
+                if key in spec:
+                    self.assertRegex(spec[key], r"^#[0-9a-f]{6}$")
+            self.assertIs(STD.layer_spec(name), spec)
+        self.assertEqual(set(STD.SITE_KIND_LAYERS), {"pool", "green", "deck", "paving"})
+        print("PASS: the A-SITE-* layers use NCS names, ISO line widths and the plan's own tones")
+
+
+class SheetsWithoutSite(unittest.TestCase):
+    def test_no_site_features_means_the_same_sheet(self):
+        bare = draft_of(villa({"w": 20, "d": 25}))
+        self.assertNotIn("site", bare)
+        for extra in ({"garden": [{"name": "x", "rect": [0, 0, -1, 2]}, None, "pool"], "features": "no"},
+                      {"paths": [[0, 0, 1, 1]], "gates": "N"}):
+            self.assertEqual(draft_of(villa(dict({"w": 20, "d": 25}, **extra))), bare, json.dumps(extra)[:80])
+        ws, rev = approved(villa({"w": 20, "d": 25}))
+        svg = to_svg(rev, 0)
+        self.assertNotIn("A-SITE", svg)
+        self.assertNotIn("data-acs-site", svg)
+        print("PASS: a malformed or empty site leaves the sheet, its hash and its layers exactly as before")
+
+    def test_off_plot_items_are_disclosed_not_drawn(self):
+        site = {"w": 20, "d": 25, "garden": [{"id": "far_pool", "kind": "pool", "name": "مسبح", "rect": [18, 20, 5, 3]}],
+                "gates": [{"id": "g", "name": "بوابة", "edge": "N", "x": "9"}]}
+        draft = draft_of(villa(site))
+        self.assertNotIn("site", draft)
+        self.assertEqual(draft["skipped"], [
+            {"site_item": "pool", "id": "far_pool", "name": "مسبح", "reason": "OUTSIDE_PLOT"},
+            {"site_item": "gate", "id": "g", "name": "بوابة", "reason": "GATE_NOT_PLACED"}])
+        print("PASS: a pool off the plot and a gate without a numeric position are listed as skipped")
+
+    def test_a_deck_rings_its_pool_and_upper_floors_show_no_site(self):
+        pilot = json.loads((ROOT / "tests/remediation/fixtures/designer/villa_pilot.building").read_text(encoding="utf-8"))
+        ws, rev = approved(pilot)
+        p = project(rev, 0)
+        draft = D.level_drafting(rev.model, 0, p["primitives"], p["source_map"])
+        by_id = {f["id"]: f for f in draft["site"]["features"]}
+        self.assertEqual([f["kind"] for f in draft["site"]["features"]], ["paving", "deck", "pool"], "painted as the page")
+        self.assertAlmostEqual(by_id["pool_deck"]["area_m2"], 11 * 6 - 8 * 4, places=6)
+        self.assertEqual(len(by_id["pool_deck"]["loops"]), 2, "outer edge and the pool's opening")
+        self.assertEqual(by_id["pool"]["label"], "مسبح 8 × 4 م")
+        self.assertEqual(by_id["pool"]["depth_m"], 1.5)
+        self.assertLess(by_id["pool_deck"]["label_at"][1], 23, "the deck's name sits beside the pool, not on it")
+        self.assertEqual(len(draft["site"]["gates"]), 3)
+        upper = [lv["index"] for lv in rev.model["levels"] if lv["index"] != 0][0]
+        p1 = project(rev, upper)
+        self.assertNotIn("site", D.level_drafting(rev.model, upper, p1["primitives"], p1["source_map"]))
+        print("PASS: the pilot's deck rings its pool, and only the ground-floor sheet shows the site")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
