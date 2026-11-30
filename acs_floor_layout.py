@@ -167,10 +167,15 @@ def _floor(level, frame, kind, left_w=CORE_W):
     program_rooms = _rooms_of(level)
     own = lambda role: next((r for r in program_rooms if r['role'] == role), None)
     entrance, corridor_room = own('entrance'), own('corridor')
+    # A service column wider than the core starts below the core, so the floor
+    # beside the lift and under the foyer belonged to no room (a 1.6 x 2.2 m
+    # pocket the review now reports, acs_plan_integrity): the foyer then reaches
+    # down to the service column and the corridor starts below it.
+    foyer_d = core_d if left_w > CORE_W + EPS else F.LOBBY_D
     foyer = add('entrance', entrance['name'] if entrance else 'مدخل الشقة',
-                [CORE_W, 0, left_w - CORE_W + CORRIDOR_W, F.LOBBY_D], unit=True, slot='foyer')
+                [CORE_W, 0, left_w - CORE_W + CORRIDOR_W, foyer_d], unit=True, slot='foyer')
     corridor = add('corridor', corridor_room['name'] if corridor_room else 'ممر الشقة',
-                   [left_w, F.LOBBY_D, CORRIDOR_W, ld - F.LOBBY_D], unit=True, slot='corridor')
+                   [left_w, foyer_d, CORRIDOR_W, ld - foyer_d], unit=True, slot='corridor')
     links += [(hub, foyer), (foyer, corridor)]
     hosts = _rows([r for r in program_rooms if r is not entrance and r is not corridor_room])
     main = [r for r in hosts if r['role'] in MAIN and r.get('role_slot') != 'service']
@@ -203,7 +208,7 @@ def _floor(level, frame, kind, left_w=CORE_W):
             if room['role'] in OPEN_ROLES:
                 host['walls'] = 'none'
             # The corridor when the row runs along it for a door's width, else the foyer.
-            links.append((corridor if z + depth - max(z, F.LOBBY_D) >= 1.1 else foyer, host))
+            links.append((corridor if z + depth - max(z, foyer_d) >= 1.1 else foyer, host))
             dz = z
             for n, dep in enumerate(room['deps']):
                 # The last dependent takes what is left of the row's depth.

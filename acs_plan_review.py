@@ -905,6 +905,19 @@ class PlanWorkspace:
                 notes = []
                 scopes["topology"] = scopes["vertical_circulation"] = "NOT_VERIFIED"
                 issues.append({"code": "VERIFICATION_UNAVAILABLE", "severity": "error"})
+        # Floor no room covers, and what an edit broke against its parent revision
+        # (an emptied gap, a warehouse vehicle door narrowed below the minimum):
+        # live QA E-5/E-9 had both pass as topology PASS (acs_plan_integrity).
+        if not geometry_issues:
+            from acs_plan_integrity import review_findings
+            parent = self._revisions.get(rev.parent_id) if rev.parent_id else None
+            integrity = review_findings(rev.model_json, parent.model_json if parent is not None else None)
+            if integrity and transcription:
+                # The owner's own drawing is read as drawn: shown, never blocking.
+                notes = list(notes) + [dict(item, severity="advisory") for item in integrity]
+            elif integrity:
+                issues.extend(integrity)
+                scopes["topology"] = "FAIL"
         # Plot rules (setbacks, parking, Saudi residential basics) exist only on
         # revisions generated with them; older revisions review as before.
         meta = model.get("meta")
