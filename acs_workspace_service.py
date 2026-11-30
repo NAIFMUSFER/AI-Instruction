@@ -97,6 +97,11 @@ def geometry_failure_message(code):
     }
     if code in messages:
         return messages[code]
+    import acs_api_errors as E
+    if code in E.OPERATOR_ALERT_CODES:
+        # The provider account's usage limit or credit (live 2026-11-29): on our
+        # side, the team alerted, nothing charged. Never the provider's words.
+        return E.OPERATOR_PAUSE_AR
     if code in {"ACS_NOT_CONFIGURED","ACS_UPSTREAM_RATE_LIMIT","ACS_UPSTREAM_UNAVAILABLE","ACS_UPSTREAM_AUTH"}:
         return "خدمة التوليد غير متاحة حاليًا. احتُفظ بالمراحل التي اكتملت؛ حاول لاحقًا."
     if code == "ACS_PROVIDER_BUDGET_EXHAUSTED":

@@ -12,7 +12,9 @@ that job, made with the owner's own fresh session, advances it:
               so the existing 2D review, approval and 3D viewer serve it; the
               agent's PDF, DXF, model, renders and report stay downloadable,
               copied into our own Storage (mirror, audit DB-02);
-  failed   -> the job fails with a fixed code.
+  failed   -> the job fails with a fixed code and a plain reason (a building
+              too large for one revision says so); what the session delivered
+              is copied to our Storage too, so the paid files stay downloadable.
 
 Nothing runs between polls, so a deploy or a restart loses nothing and no
 long-lived worker holds the owner's token. Access is limited to the accounts
@@ -39,7 +41,15 @@ KIND = "designer"
 NOTE = "تصميم ACS Designer · "
 DAILY_CAP_CENTS = 4000            # USD 40 per rolling 24 hours, all workspace sessions together
 SESSION_BUDGET_CENTS = 1000       # USD 10: the most one project may spend
-BUILDING_MAX_BYTES = 900_000      # the review's canonical model limit
+# building.json as the agent wrote it. Its size counted against the review's
+# limit was the indented text (live 2026-11-29); indentation is up to about 2.5x
+# the compact form, so the file may be this large and the compact model is held
+# to the review's own limit (acs_plan_review.MAX_BYTES) once it is read.
+BUILDING_RAW_MAX_BYTES = 12 * 1024 * 1024
+TOO_LARGE = "DESIGNER_BUILDING_TOO_LARGE"
+# Refusals of a design too large to save as one revision, from the review
+# (JSON size, values, rooms, levels), the store or the review packet.
+SIZE_REFUSALS = frozenset({"INPUT_LIMIT", "STORE_INPUT_LIMIT", "REVIEW_VIEW_LIMIT", TOO_LARGE})
 # A detailed model is large: the live warehouse (2026-11-28) wrote a 14.8 MB
 # model.glb, every pallet load modelled. The pilot's were under 0.5 MB.
 FILE_MAX_BYTES = 40 * 1024 * 1024
@@ -55,8 +65,12 @@ _ERRORS = {
                                "جرّب وصفًا أقصر أو قسّم المشروع إلى مراحل.",
     "DESIGNER_OUTPUT_MISSING": "انتهى التصميم دون ملف المبنى. لم تُحفظ نسخة.",
     "DESIGNER_OUTPUT_INVALID": "ملف المبنى الناتج غير صالح. لم تُحفظ نسخة.",
+    TOO_LARGE: "المبنى أكبر من حد الحفظ في تصميم واحد، فلم تُحفظ نسخة جديدة. ملفات المصمم (المخططات وملف AutoCAD "
+               "والمجسم والتقرير) تبقى محفوظة ومتاحة للتنزيل. قسّمه إلى مراحل، مثل جناح أو مجموعة أدوار في كل "
+               "تصميم، ثم صمّم كل مرحلة.",
     "DESIGNER_NOT_CONFIGURED": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
     "DESIGNER_PROVIDER_CREDIT": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
+    "DESIGNER_PROVIDER_LIMIT": "التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.",
     "DESIGNER_PROVIDER_BUSY": "خدمة الذكاء الاصطناعي مزدحمة الآن. حاول بعد دقائق.",
     "DESIGNER_START_FAILED": "تعذّر بدء التصميم الآن من جهتنا. حاول بعد دقائق.",
     "DESIGNER_PLAN_INVALID": "تعذّر إرسال مخططك المرفوع إلى المصمم، فلم يبدأ التصميم. أعد اختيار المخطط المحفوظ ثم حاول.",
@@ -65,6 +79,20 @@ _ERRORS = {
 
 def message(code):
     return _ERRORS.get(code)
+
+
+def failure_message(code):
+    """The owner's reason for a failed design, never None (live 2026-11-29: a
+    hospital failed with INPUT_LIMIT and error_message null). A size refusal
+    saved under the review's own code says the building is too large; any other
+    code without a designer message keeps the geometry wording when there is one,
+    else the plain «لم يكتمل التصميم»."""
+    if code in SIZE_REFUSALS:
+        return _ERRORS[TOO_LARGE]
+    if code in _ERRORS:
+        return _ERRORS[code]
+    import acs_workspace_service as SERVICE
+    return SERVICE.geometry_failure_message(code) or _ERRORS["DESIGNER_FAILED"]
 
 
 def _listed():
@@ -342,15 +370,32 @@ def _building(session_id, project_id, client):
     if not found:
         raise _refuse("DESIGNER_OUTPUT_MISSING")
     _, raw = D.download(session_id, found[-1]["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
-    if len(raw) > BUILDING_MAX_BYTES:
-        raise _refuse("DESIGNER_OUTPUT_INVALID")
+    if len(raw) > BUILDING_RAW_MAX_BYTES:
+        raise _refuse(TOO_LARGE)
     try:
         building = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         raise _refuse("DESIGNER_OUTPUT_INVALID") from None
     if not isinstance(building, dict) or not isinstance(building.get("floors"), dict):
         raise _refuse("DESIGNER_OUTPUT_INVALID")
-    return D.normalise_building(building)
+    building = D.normalise_building(building)
+    if compact_bytes(building) > _max_bytes():
+        raise _refuse(TOO_LARGE)            # what the review would refuse, said before it runs
+    return building
+
+
+def _max_bytes():
+    from acs_plan_review import MAX_BYTES
+    return MAX_BYTES
+
+
+def compact_bytes(building):
+    """The model's size as the review and the store count it: compact UTF-8 JSON,
+    without the indentation the agent may have written."""
+    try:
+        return len(json.dumps(building, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        raise _refuse("DESIGNER_OUTPUT_INVALID") from None
 
 
 def admit(store, project_id, actor_id, row, building):
@@ -428,7 +473,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             code = str(exc.code)[:80]
             if why is not None and code == "DESIGNER_OUTPUT_MISSING":
                 code = "DESIGNER_BUDGET_REACHED" if why == "budget" else "DESIGNER_FAILED"
-            return _fail(store, project_id, row, code)
+            return _fail_finished(store, project_id, row, code, client)
         if why is not None:
             meta = building.setdefault("meta", {}) if isinstance(building.get("meta", {}), dict) else None
             if meta is not None:
@@ -438,7 +483,20 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         try:
             revision_id = admit(store, project_id, actor_id, row, building)
         except PlanError as exc:
-            return _fail(store, project_id, row, str(exc.code)[:80])
+            code = str(exc.code)[:80]
+            age = _age_s(row)
+            if code == "STORE_UNAVAILABLE" and (age is None or age <= STALE_RUN_S):
+                # A store that did not answer: the paid design is saved by a later
+                # poll, not failed for good (the run is still in its session).
+                try:
+                    from acs_logging import LOG
+                    LOG.warn("designer_save_deferred", request_id=job_id, error_code=code)
+                except Exception:
+                    pass
+                return row
+            # A design too large for one revision says so (live 2026-11-29: a
+            # hospital failed with the review's INPUT_LIMIT and no message).
+            return _fail_finished(store, project_id, row, TOO_LARGE if code in SIZE_REFUSALS else code, client)
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
                 "finished_at": datetime.now(timezone.utc).isoformat()}
         _patch(store, project_id, job_id, done)
@@ -455,6 +513,15 @@ def _fail(store, project_id, row, code):
     failed = {"state": "FAILED", "error_code": code, "finished_at": datetime.now(timezone.utc).isoformat()}
     _patch(store, project_id, row["id"], failed)
     return dict(row, **failed)
+
+
+def _fail_finished(store, project_id, row, code, client=None):
+    """A run that ended but whose design was not saved: the job fails with its
+    code, and what the session delivered (drawings, model, report) is copied to
+    our own Storage like a saved design's, so the paid files are never lost."""
+    failed = _fail(store, project_id, row, code)
+    mirror_later(store, project_id, failed, client)
+    return failed
 
 
 # ── files kept in our own Storage (audit 2026-11-29, DB-02) ─────────────────
@@ -623,7 +690,7 @@ def mirror(store, project_id, row, client=None):
     last, so a partial copy never has one. Errors are logged, never raised."""
     job_id = row.get("id") if isinstance(row, dict) else None
     try:
-        if not is_designer(row) or row.get("state") != "SUCCEEDED" or not row["checkpoint"].get("session_id"):
+        if not _kept(row):
             return False
         if stored_manifest(store, project_id, job_id) is not None:
             return True
@@ -644,6 +711,15 @@ def mirror(store, project_id, row, client=None):
         return False
 
 
+def _kept(row):
+    """A design whose deliverables are copied: its run ended (saved, or failed
+    after its session wrote files: live 2026-11-29, a hospital too large to save)
+    and its session is known. A run still going, or a start that opened no
+    session, has nothing to keep."""
+    return (is_designer(row) and row.get("state") in ("SUCCEEDED", "FAILED")
+            and isinstance(row["checkpoint"].get("session_id"), str) and bool(row["checkpoint"]["session_id"]))
+
+
 _MIRRORING: set = set()
 _MIRROR_FAILED: dict = {}
 
@@ -660,7 +736,7 @@ def mirror_later(store, project_id, row, client=None):
     One copy per design at a time in this process; a failed one is tried again
     after MIRROR_RETRY_S. Returns the thread, or None when nothing started."""
     job_id = row.get("id") if isinstance(row, dict) else None
-    if not is_designer(row) or row.get("state") != "SUCCEEDED" or not isinstance(job_id, str):
+    if not _kept(row) or not isinstance(job_id, str):
         return None
     with _GUARD:
         if job_id in _MIRRORING or time.monotonic() - _MIRROR_FAILED.get(job_id, -1e12) < MIRROR_RETRY_S:
@@ -719,10 +795,15 @@ def _stored_file(store, project_id, row, entry):
 
 
 def _provider_files(project_id, row, client):
+    session_id = row["checkpoint"].get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        # A start that opened no session (refused before it ran) wrote no files.
+        raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
     try:
-        return D.outputs(row["checkpoint"]["session_id"], client, tag=D.PRODUCT_TAG, project_id=project_id,
-                         deliverables=True)
-    except D.DesignerError:
+        return D.outputs(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id, deliverables=True)
+    except D.DesignerError as exc:
+        if exc.status == 404:
+            raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.") from None
         raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة ملفات التصميم. حاول لاحقًا.") from None
 
 
@@ -731,7 +812,10 @@ def files(project_id, row, client=None, store=None):
     """The design's deliverables as [{file_id, filename, size_bytes}]: from our
     own Storage once its copy is complete (no provider call), else from the
     provider's session, and the copy starts in the background, so a design
-    made before DB-02 is kept the first time its files are opened."""
+    made before DB-02 is kept the first time its files are opened. Any designer
+    job is answered, whatever its state: a design that failed after its session
+    ended (too large to save, live 2026-11-29) keeps its paid files too; only a
+    job of another kind is refused."""
     if not is_designer(row):
         raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
     stored = _stored_list(store, project_id, row)

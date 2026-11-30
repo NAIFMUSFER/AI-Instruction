@@ -8,7 +8,9 @@
 // reaches a provider, no key is read and nothing is paid. Its sessions move only
 // when this test says so (POST /test-designer). The refusals (a run stopped at its
 // budget, one design a day per account, the day's cap, the provider's credit) are
-// checked once, at phone width.
+// checked once, at phone width, and so is a design too large to save, reopened on
+// a browser that kept nothing (live QA 2026-11-29): its failure, reason, brief and
+// files come back from the server's state.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawn}=require('node:child_process');
 const PW=require('../../tools/pw_chromium.js');
@@ -152,7 +154,13 @@ async function journey(page,width,actions){
  await phaseIs(page,'REVIEW');
  assert.equal(await page.locator('#cwJobPhase').textContent(),'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين');
  await delay(2500);   // past the next one-second tick of the elapsed clock
- assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم/,'the designer\'s working minutes stay shown between polls');
+ assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة\./,'the designer\'s working minutes stay shown between polls');
+ // Live 2026-11-29: at 40 minutes the card still promised «١٥ إلى ٣٠ دقيقة». Past
+ // 30 it says the design is taking longer than usual and is still working.
+ await designer('long');
+ await page.waitForFunction(()=>/مضت 35 دقيقة من عمل المصمم\. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة\./
+  .test(document.querySelector('#cwJobHeartbeat')?.textContent||''),null,{timeout:30000});
+ assert.ok(!(await page.locator('#cwJobHeartbeat').textContent()).includes('١٥ إلى ٣٠'),'no longer the usual time once past it');
  const phases=(await page.evaluate(()=>window.__phases)).filter(p=>['SUBMITTING','UNDERSTANDING','LAYOUT','REVIEW'].includes(p));
  assert.deepEqual(phases,['SUBMITTING','UNDERSTANDING','LAYOUT','REVIEW'],'progress phases in order');
  // 4. A reload during the run keeps following the same job. At 1280 px the page's
@@ -338,6 +346,62 @@ async function refusals(page){
  console.log('PASS designer refusals at 393px: budget, two designs a day per account, the day\'s cap and the provider\'s credit each say so in Arabic and keep the brief');
 }
 
+// Live 2026-11-29: a paid hospital design ran 35-40 minutes and failed at save, too
+// large for one revision. The page dropped its job id when it saw the failure, so
+// the reopened project showed an empty brief, «مشروعك جاهز» and «لا يوجد مخطط بعد».
+// The failure now comes from the server's state: reloaded on a browser that kept
+// nothing, the page shows what failed, why, that nothing was saved, the way on,
+// the brief it was given, and the designer's files, which are kept.
+async function failureReopened(page){
+ await newProject(page,'مستشفى كبير');
+ const brief='مستشفى عام من ستة أدوار على أرض ١٢٠×٩٠ م: طوارئ وعيادات خارجية وأجنحة تنويم وغرف عمليات.';
+ await page.locator('#cwBrief').fill(brief);
+ const head=(await workspaceState(page)).head;
+ const started=await confirmDesign(page);
+ assert.equal(started.status(),202);
+ const {job}=await started.json();
+ await designer('oversize');
+ await statusHas(page,'المبنى أكبر من حد الحفظ',60000);
+ await page.locator('#cwLastFailure').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwJobProgress').isVisible(),false,'nothing is left running');
+ // Another device, or this one with its storage cleared: no job id, no brief draft.
+ await page.evaluate(()=>{for(const key of Object.keys(localStorage))if(/^acs_(plan_job|brief_draft)/.test(key))localStorage.removeItem(key);});
+ await page.reload();
+ await statusHas(page,'لم يكتمل التصميم الكامل بالذكاء في آخر محاولة');
+ const view=await workspaceState(page);
+ assert.deepEqual([view.last_failed_job?.id,view.last_failed_job?.kind,view.last_failed_job?.error_code],
+  [job.id,'design','DESIGNER_BUILDING_TOO_LARGE'],'the state names the last failed job');
+ assert.equal(view.running_job,null);
+ assert.equal(await page.locator('#cwStatus').getAttribute('role'),'alert');
+ assert.ok(!(await page.locator('#cwStatus').textContent()).includes('مشروعك جاهز'),'not «ready» over a failure');
+ await page.locator('#cwLastFailure').waitFor({state:'visible'});
+ assert.match(await page.locator('#cwLastFailureTitle').textContent(),/^لم يكتمل التصميم الكامل بالذكاء/,'what failed');
+ const reason=await page.locator('#cwLastFailureReason').textContent();
+ for(const part of ['المبنى أكبر من حد الحفظ','قسّمه إلى مراحل','تبقى محفوظة ومتاحة للتنزيل'])assert.ok(reason.includes(part),'the reason says «'+part+'»: '+reason);
+ assert.equal(await page.locator('#cwLastFailureKept').textContent(),'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.','nothing was saved');
+ assert.match(await page.locator('#cwLastFailureNext').textContent(),/^الخطوة التالية: .*المرحلة الأولى/,'the way on: a first phase');
+ assert.equal(await page.locator('#cwBrief').inputValue(),brief,'the brief the design was given is back in the field');
+ assert.equal(await page.locator('#cwVersionBadge').textContent(),'لا يوجد مخطط بعد');
+ assert.equal((await workspaceState(page)).head,head,'no version was saved');
+ // The paid files stay downloadable, kept in our own storage like a saved design's.
+ // Named as in the design files list: the model's JSON is for the engineer view only (#262).
+ await page.waitForFunction(()=>document.querySelectorAll('#cwLastFailureFiles button').length>=3,null,{timeout:30000});
+ assert.deepEqual(await page.locator('#cwLastFailureFiles button').allTextContents(),['المخططات PDF','المجسم GLB','تقرير التصميم']);
+ const folder=(await page.evaluate(()=>window.ACS.projectId))+'/'+job.id+'/';
+ const stored=(await storedDesign(folder)).objects.filter(o=>o.key.startsWith(folder));
+ assert.deepEqual(stored.map(o=>o.key.slice(folder.length)),
+  ['file_bld0000001','file_glb0000001','file_pdf0000001','file_rep0000001','manifest.json'],'the failed design\'s files are kept');
+ const downloaded=page.waitForEvent('download');
+ await page.locator('#cwLastFailureFiles button').filter({hasText:'المخططات PDF'}).click();
+ assert.equal(fs.readFileSync(await (await downloaded).path()).toString('latin1'),'%PDF-1.7 plans','the PDF the designer wrote');
+ // The way on: back to the brief for a first phase.
+ assert.equal(await page.locator('#cwLastFailureRetry').textContent(),'اكتب وصف المرحلة الأولى');
+ await page.locator('#cwLastFailureRetry').click();
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief');
+ assert.equal(await fits(page),true,'the failure card fits at phone width');
+ console.log('PASS a failed design reopened at 393px on a browser that kept nothing: the failure, its reason, nothing saved, the way on, the kept brief and the designer\'s kept files');
+}
+
 // Owner 2026-11-29: with «عندي مخطط جاهز أرفعه» the designer was sent only the
 // brief, and a generic villa came out instead of his plan. The saved drawing now
 // goes into the session, and the task holds the design to it.
@@ -464,7 +528,7 @@ async function deletion(page){
     }
    });
    await signIn(page);
-   if(refuse){await refusals(page);await uploadedPlan(page,tmp);await deletion(page);}else await journey(page,width,actions);
+   if(refuse){await refusals(page);await failureReopened(page);await uploadedPlan(page,tmp);await deletion(page);}else await journey(page,width,actions);
    assert.deepEqual(errors,[],'no page errors');
    assert.deepEqual(routeErrors,[],'request routing failed during the case');
    closing=true;await context.close();

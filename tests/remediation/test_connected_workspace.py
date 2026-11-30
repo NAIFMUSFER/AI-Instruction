@@ -575,8 +575,9 @@ class WorkspaceLifecycle(unittest.TestCase):
                 else:
                     item = rooms['a']['furniture'][0]
                     self.assertEqual((item['name'], item['mat'], item['w']), ('قطعة أثاث', 'furn', 1.6), 'its size is kept')
-                    self.assertIn('لم تكن محدّدة في النسخة السابقة اسم 1 قطعة أثاث أو مادتها، فسُمّيت بنوعها (أو «قطعة أثاث») '
-                                  'واعتُبرت مادتها مادة أثاث محايدة افتراضيًا.', notes)
+                    self.assertIn('لم تكن محدّدة في النسخة السابقة اسم 1 قطعة أثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها '
+                                  '(أو «قطعة أثاث») واعتُبرت مادتها مادة أثاث محايدة وأبعادها الناقصة مقاسات نوعها '
+                                  'القياسية في مكتبة المجسّم افتراضيًا.', notes)
                 self.assertEqual(ws.get(rid).model['floors']['ground']['rooms'], building['floors']['ground']['rooms'],
                                  'the approved version is unchanged')
                 self.assertEqual(S.view(store, PROJECT, ACTOR)['baseline'], rid, 'the new version waits for its own approval')

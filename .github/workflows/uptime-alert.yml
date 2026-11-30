@@ -4,7 +4,7 @@
 # Audit 2026-11-29 (RO-01): outages, an exhausted AI credit or a bad key reached
 # nobody. This job asks the live API for /health (retrying through a cold start)
 # and the site for its page. When either is down, or /health lists an operator
-# alert from the last hour (alerts: AI credit, bad key), it opens ONE issue
+# alert from the last hour (alerts: AI credit or usage limit, bad key), it opens ONE issue
 # labelled acs-alert; GitHub mails the owner. When everything is healthy again it
 # closes the open alert issue with a note. Free calls only: no sign-in, no
 # generation, no paid request.
@@ -50,7 +50,7 @@ jobs:
           else
             alerts=$(echo "$health" | jq -r '(.alerts // []) | map("\(.code) (قبل \(.minutes_ago) دقيقة)") | join("، ")')
             if [ -n "$alerts" ]; then
-              problem="الخادم يعمل لكنه سجّل تنبيهًا يحتاج تدخلك: $alerts. DESIGNER_PROVIDER_CREDIT أو ACS_UPSTREAM_BILLING يعني أن رصيد الذكاء الاصطناعي نفد؛ DESIGNER_NOT_CONFIGURED يعني مشكلة في المفتاح."
+              problem="الخادم يعمل لكنه سجّل تنبيهًا يحتاج تدخلك: $alerts. DESIGNER_PROVIDER_CREDIT أو ACS_UPSTREAM_BILLING يعني أن رصيد الذكاء الاصطناعي نفد؛ ACS_PROVIDER_LIMIT أو DESIGNER_PROVIDER_LIMIT يعني أن حساب الذكاء الاصطناعي بلغ حد الاستخدام المضبوط له (ارفعه من لوحة المزود؛ سطر ACS_ALERT في السجل يذكر موعد عودة الوصول)؛ DESIGNER_NOT_CONFIGURED يعني مشكلة في المفتاح."
             fi
           fi
           site=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$SITE/" || echo 000)

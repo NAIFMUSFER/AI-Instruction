@@ -112,11 +112,9 @@ async function press({error,origin}){
   assert.deepEqual(['plan_L0.png','plan_L1.png','plan_B1.png','plan_ROOF.png','view_1.png','view_3.png','variant_plan_L0.png','variant_2.png','section_A.png','elevation_N.png','mystery.png'].map(designImageName),
     ['مخطط الدور الأرضي (صورة)','مخطط الدور الأول (صورة)','مخطط القبو (صورة)','مخطط السطح (صورة)','منظور ١','منظور ٣','بديل: مخطط الدور الأرضي (صورة)','بديل ٢','مقطع A','الواجهة الشمالية',null]);
   assert.deepEqual(['program.json','building.json','report.md','plans.pdf'].map(isEngineerFile),[true,true,false,false],'the JSON files are for the engineer view');
-  const line=source.split('\n').find(l=>l.startsWith('function minutesPassed('));
-  assert.ok(line,'the minutes helper is found');
-  const minutes=vm.runInContext('('+line.replace(/^function minutesPassed/,'function')+')',vm.createContext({Math,Number}));
-  assert.deepEqual([0,1,2,3,6,10,11,15,25].map(minutes),['مضى أقل من دقيقة','مضت دقيقة واحدة','مضت دقيقتان','مضت 3 دقائق','مضت 6 دقائق','مضت 10 دقائق','مضت 11 دقيقة','مضت 15 دقيقة','مضت 25 دقيقة']);
-  console.log('PASS: the designer\'s renders are named by what they show, JSON is for the engineer, minutes agree in Arabic');
+  // The minutes' Arabic agreement has one source, minutesText (test_designer_progress_words.mjs).
+  assert.ok(source.includes('export function minutesText(')&&!source.includes('function minutesPassed('),'one minutes helper');
+  console.log('PASS: the designer\'s renders are named by what they show, JSON is for the engineer, minutes have one Arabic wording');
 }
 
 // QA 2026-11-29: ids and English reached a homeowner in findings, suggestions and

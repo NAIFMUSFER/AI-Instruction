@@ -76,13 +76,16 @@ FILE_ID = re.compile(r"^file_[A-Za-z0-9]{8,64}$")
 # reached zero and the owner saw «لم يكتمل التصميم» with no reason). They are
 # logged as ACS_ALERT for whoever watches the logs; the user is told it is on
 # ACS's side without the account's state.
-OPERATOR_ALERTS = frozenset({"DESIGNER_PROVIDER_CREDIT", "DESIGNER_NOT_CONFIGURED"})
+# Live 2026-11-29 from 21:31Z: «You have reached your specified API usage
+# limits» refused every call until 2026-12-01 (DESIGNER_PROVIDER_LIMIT).
+OPERATOR_ALERTS = frozenset({"DESIGNER_PROVIDER_CREDIT", "DESIGNER_PROVIDER_LIMIT", "DESIGNER_NOT_CONFIGURED"})
 
 
 def provider_refusal(response):
-    """The provider's refusal as (code, status). Its text is read only to tell a
-    billing refusal (acs_api_errors.is_billing_evidence: 402, billing_error, or
-    the provider's own credit wording) and never leaves this function."""
+    """The provider's refusal as (code, status). Its text is read only to tell an
+    account refusal (acs_api_errors.is_usage_limit_evidence: the account's usage
+    limit; is_billing_evidence: 402, billing_error, or the provider's own credit
+    wording) and never leaves this function."""
     import acs_api_errors as E
     status = response.status_code
     try:
@@ -91,6 +94,8 @@ def provider_refusal(response):
         error = None
     error = error if isinstance(error, dict) else {}
     detail = {"error_type": error.get("type"), "detail": error.get("message")}
+    if status not in (429, 529) and status < 500 and E.is_usage_limit_evidence(detail):
+        return "DESIGNER_PROVIDER_LIMIT", 503
     if E.is_billing_evidence(detail, status):
         return "DESIGNER_PROVIDER_CREDIT", 503
     if status in (401, 403):
@@ -811,6 +816,33 @@ def _placed(item, position, size):
     return all(_finite(item.get(k)) for k in position) and all(_positive(item.get(k)) for k in size)
 
 
+def _library_kind(item):
+    """The 3D library's kind for an element, from its kind, type or name, as the
+    compiler resolves it; "hospital_bed" and "exam-chair" are read word by word."""
+    import acs_object_library as L    # the compiler's own table, without the compiler
+    for key in ("kind", "type", "name"):
+        value = item.get(key)
+        if not _label(value):
+            continue
+        for text in dict.fromkeys((value.strip(), re.sub(r"[_\-]+", " ", value.strip()))):
+            kind = L.obj_kind({"kind": text})
+            if kind is not None:
+                return kind
+    return None
+
+
+def _library_size(item):
+    """Fill a missing width, depth or height with the library's standard size for
+    the element's kind; False when its kind is unknown (nothing is filled)."""
+    import acs_object_library as L
+    kind = _library_kind(item)
+    if kind is None:
+        return False
+    for key, value in zip(("w", "d", "h"), L.OBJ_LIB[kind][:3]):
+        _default(item, key, value)
+    return True
+
+
 def _default(item, key, value):
     """Set a missing (absent or null) value; True when it was missing."""
     if item.get(key) is None:
@@ -834,12 +866,9 @@ def _complete_object(obj, room, kinds):
     if any(obj.get(k) is None for k in ("w", "d", "h")):
         # A known kind (sofa, bed, stairs …) takes the 3D library's standard size;
         # an unknown kind without its size cannot be drawn.
-        import acs_object_library as L    # the compiler's own table, without the compiler
-        kind = L.obj_kind(obj)
-        if kind is None:
+        if not _library_size(obj):
             return None
-        for key, value in zip(("w", "d", "h"), L.OBJ_LIB[kind][:3]):
-            used = _default(obj, key, value) | used
+        used = True
     if not _placed(obj, (), ("w", "d", "h")):
         return None
     used = _default(obj, "y", 0) | _default(obj, "count", 1) | _default(obj, "dir", "x") | used
@@ -857,9 +886,18 @@ def _complete_object(obj, room, kinds):
 
 
 def _complete_furniture(item, room, kinds):
-    if not _placed(item, ("x", "z"), ("w", "d", "h")):
+    if not _placed(item, ("x", "z"), ()):
         return None
     used = False
+    if any(item.get(k) is None for k in ("w", "d", "h")):
+        # As for objects: a known kind (a bed, a desk, a wardrobe …) takes the 3D
+        # library's standard size for what is missing (live QA: a hospital's beds
+        # without a height were removed); an unknown kind without its size is not.
+        if not _library_size(item):
+            return None
+        used = True
+    if not _placed(item, (), ("w", "d", "h")):
+        return None
     if not _label(item.get("name")):
         item["name"] = next((item[k].strip() for k in ("kind", "type") if _label(item.get(k))), FURNITURE_NAME)
         used = True
@@ -953,8 +991,9 @@ def _filled_notes(lead, filled):
                    "القياسية في مكتبة المجسّم، والارتفاع عن الأرض 0 م، والعدد 1، والاتجاه x، وتباعد التكرار بطول "
                    "العنصر، والنوع من اسمه، ومركز الشاشة أو اللوحة أو الستارة على ارتفاع %.2f م والسجادة على الأرض."
                    % OBJECT_PANEL_HEIGHT,
-        "furniture": "%%s اسم %%d قطعة أثاث أو مادتها، فسُمّيت بنوعها (أو «%s») واعتُبرت مادتها مادة أثاث محايدة "
-                     "افتراضيًا." % FURNITURE_NAME,
+        "furniture": "%%s اسم %%d قطعة أثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها (أو «%s») واعتُبرت مادتها "
+                     "مادة أثاث محايدة وأبعادها الناقصة مقاسات نوعها القياسية في مكتبة المجسّم افتراضيًا."
+                     % FURNITURE_NAME,
         "points": "%s ارتفاع %d نقطة كهرباء أو لوحة خروج، فاعتُبر ارتفاعها ارتفاع التركيب القياسي لنوعها: المقبس "
                   "والشبكة 0.4 م، USB 0.55 م، شاحن السيارة 0.9 م، المفتاح 1.2 م، التلفاز 1.4 م، لوحة الخروج 2.1 م.",
         "racks": "%%s بعض قيم %%d رفًّا، فاعتُبر ما نقص منها افتراضيًا: الاتجاه على طول الرف، والعمق وعرض الخلية "
