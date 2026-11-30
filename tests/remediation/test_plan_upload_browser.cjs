@@ -44,24 +44,42 @@ for x in (20,100):
   p=w.add_blank_page(width=300,height=300); s=DecodedStreamObject()
   s.set_data(('0 0 0 RG 2 w %s 20 80 100 re S 20 20 260 260 re S 20 150 m 280 150 l S' % x).encode())
   p[NameObject('/Contents')]=w._add_object(s)
-w.write(d+'/two_floors.pdf')`,dir]);
+w.write(d+'/two_floors.pdf')
+# AutoCAD files (owner 2026-11-30): two floors side by side in millimetres; one
+# floor with no unit stated (centimetres by its size); a DWG; a broken .dxf.
+import ezdxf
+def villa(path, units, k, names):
+  doc=ezdxf.new('R2018',setup=True,units=units); msp=doc.modelspace()
+  for f,name in enumerate(names):
+    ox=f*40*k
+    msp.add_lwpolyline([(ox,0),(ox+25*k,0),(ox+25*k,36*k),(ox,36*k)],close=True)
+    msp.add_line((ox+10*k,0),(ox+10*k,36*k)); msp.add_line((ox,20*k),(ox+25*k,20*k))
+    msp.add_text(name,height=0.5*k).set_placement((ox+2*k,30*k))
+  doc.saveas(path)
+villa(d+'/two_floors.dxf',4,1000.0,['مجلس الرجال','غرفة النوم الرئيسية'])
+villa(d+'/no_units.dxf',0,100.0,['صالة'])
+open(d+'/plan.dwg','wb').write(b'AC1032'+bytes(200))
+open(d+'/broken.dxf','wb').write(bytes(range(256))*20)`,dir]);
 }
+async function planReads(){return (await (await fetch('http://127.0.0.1:'+PORT+'/test-plan-reads')).json());}
 
 async function stats(){return (await (await fetch('http://127.0.0.1:'+PORT+'/test-stats')).json());}
 async function objects(){return (await (await fetch('http://127.0.0.1:'+PORT+'/test-source-objects')).json());}
 async function shot(page,name){if(!SHOTS)return;fs.mkdirSync(SHOTS,{recursive:true});await page.screenshot({path:path.join(SHOTS,name+'.png'),fullPage:false});}
 async function status(page,text){await page.waitForFunction(t=>document.querySelector('#cwSourceStatus')?.textContent.includes(t)||document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout:20000});}
 
-async function run(browser,dir,width){
+// A signed-in page on a new project, every request to the backend recorded.
+async function signIn(browser,width,project){
   const phone=width<600;
   const context=await browser.newContext({viewport:{width,height:phone?852:900},deviceScaleFactor:1,acceptDownloads:true});
-  const page=await context.newPage(),errors=[],bodies=[];
+  const page=await context.newPage(),errors=[],bodies=[],sources=[];
   const snap=name=>shot(page,(phone?'phone-':'desktop-')+name);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.hostname==='acs-engine.onrender.com'){
       if(req.method()==='POST'&&url.pathname.endsWith('/workspace'))bodies.push(req.postDataJSON());
+      if(req.method()==='POST'&&url.pathname.endsWith('/plan-source')){const b=req.postDataJSON();if(b.action!=='list')sources.push({action:b.action,media_type:b.media_type,page:b.page});}
       return route.fulfill({response:await route.fetch({url:'http://127.0.0.1:'+PORT+url.pathname+url.search})});
     }
     if(url.origin!==ORIGIN)return route.abort();
@@ -72,9 +90,100 @@ async function run(browser,dir,width){
   await page.goto(ORIGIN+'/?signin=1');
   await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();
   await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
-  await page.locator('#cwNewProject').click();await page.locator('#cwProjectName').fill('قراءة مخطط '+width);
+  await page.locator('#cwNewProject').click();await page.locator('#cwProjectName').fill(project);
   await Promise.all([page.waitForEvent('framenavigated',frame=>frame===page.mainFrame()),page.locator('#cwNewProjectForm button[type=submit]').click()]);
   await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
+  return {context,page,errors,bodies,sources,snap};
+}
+
+// Owner 2026-11-30: the plan as an AutoCAD file. A DWG is answered at once with
+// AutoCAD's own export steps; a broken .dxf is refused with the server's reason;
+// a DXF with two floors side by side is drawn by the server (free), its unit read
+// from the file, one part saved per floor, and each floor read at the file's scale
+// with its own room names. A file with no unit says the unit it assumed.
+async function runDxf(browser,dir,width){
+  const {context,page,errors,bodies,sources,snap}=await signIn(browser,width,'مخطط أوتوكاد '+width);
+  await page.locator('#cwType').selectOption('residential');
+  await page.locator('#cwBrief').fill('فيلا سكنية من دورين كما في ملف أوتوكاد.');
+  await page.locator('#cwLevels').fill('2');
+  await page.locator('#cwStartMode').selectOption('upload');
+  ok((await page.locator('#cwPlanFile').getAttribute('accept')).split(',').includes('.dxf'),'DXF: the file picker offers .dxf');
+  ok((await page.locator('#cwUploadPanel').textContent()).includes('ملف أوتوكاد DXF'),'DXF: the panel names AutoCAD DXF');
+  const generationBefore=(await stats()).generation,before=await objects();
+  const count=(list,part)=>list.filter(o=>o.key.endsWith('/'+part)).length;
+
+  await page.locator('#cwPlanFile').setInputFiles(path.join(dir,'plan.dwg'));
+  await status(page,'ملفات DWG لا نفتحها مباشرة');
+  const dwg=await page.locator('#cwSourceStatus').textContent();
+  ok(dwg.includes('«Save As»')&&dwg.includes('AutoCAD 2018 DXF (*.dxf)')&&dwg.includes('DWG To PDF.pc3'),'DWG: AutoCAD\'s own menu words: '+dwg);
+  ok(await page.locator('#cwSaveSource').isDisabled()&&sources.length===0,'DWG: nothing to save and nothing sent');
+
+  await page.locator('#cwPlanFile').setInputFiles(path.join(dir,'broken.dxf'));
+  await status(page,'لا يبدو ملف DXF');
+  ok((await page.locator('#cwSourceStatus').textContent()).startsWith('لا يمكن استخدام هذا الملف كما هو: الملف لا يبدو ملف DXF'),'DXF: a broken file is refused in plain Arabic');
+  ok(await page.locator('#cwSaveSource').isDisabled(),'DXF: a refused file cannot be saved');
+
+  await page.locator('#cwPlanFile').setInputFiles(path.join(dir,'two_floors.dxf'));
+  await status(page,'رسمنا الرسم كاملًا من ملفك');
+  ok((await page.locator('#cwSourceStatus').textContent()).includes('جزءان منفصلان'),'DXF: the two floors are found');
+  ok(await page.locator('#cwPdfPagePanel').isVisible()&&(await page.locator('#cwPdfPageLabel').textContent())==='الجزء المطلوب من الرسم','DXF: the parts are picked like PDF pages');
+  const parts=await page.locator('#cwPdfPage option').allTextContents();
+  ok(parts.length===3&&parts[0].startsWith('الرسم كاملًا')&&parts[1].startsWith('الجزء 1 من 2')&&parts[2].startsWith('الجزء 2 من 2'),'DXF: whole drawing and two floors: '+JSON.stringify(parts));
+  ok(parts[1].includes('25.0 × 36.0 م'),'DXF: each part is sized from the file: '+parts[1]);
+  ok((await page.locator('#cwDxfUnits').textContent()).includes('وحدة الرسم مذكورة في الملف: المليمتر'),'DXF: the unit comes from the file');
+  ok(await page.locator('#cwDxfUnitPick').isHidden(),'DXF: no unit question when the file states it');
+  ok(await page.locator('#cwSourceScale').inputValue()==='file','DXF: the scale is taken from the file');
+  ok(await page.locator('#cwNotPlan').isHidden(),'DXF: no «not a plan» warning on a CAD drawing');
+  const side=await page.locator('#cwSourcePreview').evaluate(img=>new Promise(r=>{const i=new Image();i.onload=()=>r(Math.max(i.naturalWidth,i.naturalHeight));i.src=img.src;}));
+  ok(side===2576,'DXF: the server draws it at the read size, got '+side);
+  await page.locator('#cwPdfPage').selectOption('2');await status(page,'رسمنا الجزء 1 من 2 من ملفك');
+  await page.locator('#cwSourcePreview').scrollIntoViewIfNeeded();await snap('07-dxf-part');
+  ok((await stats()).generation===generationBefore&&(await objects()).length===before.length,'DXF: drawing the parts stores nothing and pays nothing');
+  ok(sources.every(s=>s.action==='inspect'&&s.media_type==='image/vnd.dxf'),'DXF: only the free inspection ran: '+JSON.stringify(sources));
+
+  await page.locator('#cwSaveAllPages').waitFor({state:'visible'});
+  ok((await page.locator('#cwSaveAllPages').textContent()).includes('أجزاء الرسم'),'DXF: the button saves the parts');
+  await page.locator('#cwSaveAllPages').click();await status(page,'حُفظ جزءان من الرسم ورُبطت بالأدوار بالترتيب');
+  const floorIds=[await page.locator('#cwFloorSource0').inputValue(),await page.locator('#cwFloorSource1').inputValue()];
+  ok(floorIds[0]&&floorIds[1]&&floorIds[0]!==floorIds[1],'DXF: each floor has its own part');
+  ok((await page.locator('#cwFloorSource0 option:checked').textContent()).includes('الجزء 1 من 2')&&(await page.locator('#cwFloorSource1 option:checked').textContent()).includes('الجزء 2 من 2'),'DXF: the ground floor is part 1, the upper floor part 2');
+  const after=await objects();
+  ok(count(after,'original')===count(before,'original')+1&&count(after,'preview')===count(before,'preview')+2,'DXF: the file is stored once, each part drawn once');
+  ok(JSON.stringify(sources.filter(s=>s.action==='upload').map(s=>s.page))==='[2,3]','DXF: the two parts are saved: '+JSON.stringify(sources));
+
+  await page.locator('#cwSourceNorth').selectOption('up');
+  await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();
+  await page.locator('#cwGenerateSource').waitFor({state:'visible'}).catch(async()=>{throw new Error('step 2 not reached: '+await page.locator('#cwStatus').textContent());});
+  await page.locator('#cwGenerateSource').click();await page.locator('#cwConfirmGenerate').click();
+  await page.locator('#cwReviewContent').waitFor({state:'visible',timeout:45000});
+  const sent=bodies.find(b=>b.action==='generate');
+  ok(JSON.stringify(sent.source_read.scale)==='{"kind":"file"}','DXF: the read is scaled from the file: '+JSON.stringify(sent.source_read));
+  ok(!sent.requirements.some(r=>/^site_/.test(r.metric)),'DXF: no plot size is asked for');
+  const read=(await planReads()).at(-1);
+  ok(read.floors.length===2&&read.floors.every(f=>f.dxf&&f.scale_text.includes('مذكورة في الملف')&&f.scale_text.includes('المليمتر')),'DXF: each floor is read at the file\'s scale: '+JSON.stringify(read.floors.map(f=>f.scale_text.slice(0,90))));
+  ok(read.floors[0].text.includes('مجلس الرجال')&&!read.floors[0].text.includes('غرفة النوم الرئيسية')&&read.floors[1].text.includes('غرفة النوم الرئيسية'),'DXF: each floor\'s own room names reach its read: '+JSON.stringify(read.floors.map(f=>f.text)));
+  ok((await stats()).generation===generationBefore+1,'DXF: one paid job');
+  await page.locator('#cwSourceOriginal img').waitFor({state:'visible',timeout:20000});
+  ok((await page.locator('#cwSourceOriginal figcaption').textContent()).includes('الأصل من ملفك · الجزء 1 من 2'),'DXF: the review shows the drawn part beside the draft, named as a part');
+
+  await page.locator('[data-step="1"]').click();
+  await page.locator('#cwLevels').fill('1');
+  await page.locator('#cwPlanFile').setInputFiles(path.join(dir,'no_units.dxf'));
+  await status(page,'رسمنا الرسم كاملًا من ملفك');
+  ok(await page.locator('#cwPdfPagePanel').isHidden(),'DXF: one floor, no part to pick');
+  const assumed=await page.locator('#cwDxfUnits').textContent();
+  ok(assumed.includes('افترضنا أنها السنتيمتر')&&assumed.includes('25.0 × 36.0 م'),'DXF: an assumed unit is said as one: '+assumed);
+  ok(await page.locator('#cwDxfUnitPick').isVisible()&&await page.locator('#cwDxfUnit').inputValue()==='cm','DXF: the owner may correct it');
+  await page.locator('#cwDxfUnit').selectOption('mm');
+  ok((await page.locator('#cwDxfUnits').textContent()).includes('وحدة الرسم كما اخترتها: المليمتر. مقاس هذا الرسم 2.5 × 3.6 م'),'DXF: the size follows the owner\'s unit');
+  await page.locator('#cwDxfUnitPick').scrollIntoViewIfNeeded();await snap('08-dxf-unit-question');
+  ok(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth<=innerWidth),'DXF: no horizontal scroll at '+width);
+  ok(errors.length===0,'DXF: no page errors: '+errors.join(' | '));
+  await context.close();
+}
+
+async function run(browser,dir,width){
+  const {context,page,errors,bodies,snap}=await signIn(browser,width,'قراءة مخطط '+width);
   await page.locator('#cwType').selectOption('residential');
   await page.locator('#cwBrief').fill('قراءة مخطط فيلا سكنية من دورين من ملفي.');
   await page.locator('#cwWidth').fill('20');await page.locator('#cwDepth').fill('25');await page.locator('#cwLevels').fill('1');
@@ -202,6 +311,7 @@ async function run(browser,dir,width){
     assert.ok(ready,'fixture backend did not start: '+log);
     browser=await PW.launch();
     for(const width of [393,1280])await run(browser,tmp,width);
+    for(const width of [393,1280])await runDxf(browser,tmp,width);
     console.log('plan upload browser: '+checks+' checks passed');
   }catch(e){console.error(e);console.error(log.slice(-3000));process.exitCode=1;}
   finally{await browser?.close();child.kill();fs.rmSync(tmp,{recursive:true,force:true});}

@@ -33,6 +33,8 @@ COPY acs_plan_review.py acs_plan_bridge.py acs_plan_commands.py acs_plan_persist
 # used by the browser reviewer and connected project workspace.
 COPY tools/acs_plan_review_packet.py tools/acs_plan_review_packet.py
 COPY acs_workspace_http.py acs_workspace_service.py acs_provider_budget.py acs_plan_overlap_repair.py acs_plan_sources.py ./
+# An owner's plan uploaded as a DXF: checked and drawn with ezdxf (no DWG converter ships here).
+COPY acs_plan_dxf.py ./
 # #155 stage-aware warehouse draft admission; contains policy only, no defaults.
 COPY warehouse_vertical_stage_gate.py ./
 COPY warehouse_program_feasibility.py ./

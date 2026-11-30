@@ -12,6 +12,19 @@ export const TRANSCRIPTION={
 // 2576 px long side. Larger photos are downscaled here before upload.
 export const LIMITS={file:5*1024*1024,image:25*1024*1024,pixels:40000000,side:12000,read:2576,preview:2*1024*1024};
 const UNUSABLE='لا يمكن استخدام هذا الملف كما هو: ';
+// A DXF is drawn by the server (acs_plan_dxf): the owner picks a part of it as
+// a PDF page is picked. A DWG cannot be opened; the steps are AutoCAD's own words
+// (the same text as acs_plan_dxf.DWG_MESSAGE).
+export const DXF='image/vnd.dxf';
+export const DWG_MESSAGE='ملفات DWG لا نفتحها مباشرة. في أوتوكاد افتح الملف ثم: «Save As» (حفظ باسم) ← من «Files of type» اختر «AutoCAD 2018 DXF (*.dxf)» ← «Save». أو اطبعه PDF: «Plot» (طباعة) ← في «Printer/plotter» اختر «DWG To PDF.pc3» ← «OK». ثم ارفع الملف الناتج.';
+export const UNIT_AR={mm:'المليمتر',cm:'السنتيمتر',dm:'الديسيمتر',m:'المتر',in:'البوصة',ft:'القدم'};
+const TO_M={mm:.001,cm:.01,dm:.1,m:1,in:.0254,ft:.3048};
+// The drawing's size in metres, as the page shows it ("25.0 × 36.0 م").
+export function cadSize(sizeDu,unit){return TO_M[unit]&&Array.isArray(sizeDu)?(sizeDu[0]*TO_M[unit]).toFixed(1)+' × '+(sizeDu[1]*TO_M[unit]).toFixed(1)+' م':'';}
+// The file's unit stands when the file or its written dimensions say it; else the owner's answer is asked.
+export function unitStated(units){return units?.source==='file'||units?.source==='dimensions';}
+export function isDwg(name,magic){const s=String.fromCharCode(...magic.subarray(0,6));return /\.dwg$/i.test(name||'')||/^AC10\d\d$/.test(s);}
+export function isDxf(name,head){return /\.dxf$/i.test(name||'')||head.startsWith('AutoCAD Binary DXF')||/SECTION/.test(head)&&/HEADER|CLASSES|TABLES|BLOCKS|ENTITIES/.test(head);}
 // U10: a free check on the preview before anything is paid. A floor plan is
 // mostly background with straight horizontal/vertical lines and little colour;
 // a photo of a room or a person is not. Measured in Chromium on the review
@@ -35,18 +48,20 @@ export function planLikeness(source){
 export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=text=>text}) {
   const $=id=>root.querySelector('#'+id),MAX=LIMITS.file;
   let floorMap=[],file=null,pdf=null,preview64=null,rows=[],selected=null,epoch=0,ready=false,uploadId=null,objectUrl=null,uploading=false,opening=false;
+  let cad=null,dxfData=null,unitPicked=false;const cadPages=new Map();   // the chosen DXF: its parts, each drawn once
   function node(tag,text,parent){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n;}
   const section=node('section');section.className='cw-source';section.id='cwSource';
   section.innerHTML=`<label for="cwStartMode">كيف تبدأ؟</label><select id="cwStartMode"><option value="describe">أصف مشروعي</option><option value="upload">عندي مخطط جاهز أرفعه</option></select>
-  <div id="cwUploadPanel" hidden><p id="cwPlotNote" class="cw-muted">في وضع رفع المخطط ننقل مخططك كما رسمته، لذلك أخفينا قسم الأرض والارتدادات والمواقف. عرض الأرض وعمقها يبقيان للمقياس.</p><p class="cw-muted">صورة أو PDF حتى 5 ميجابايت. نصغّر الصور الكبيرة ونحذف بيانات الكاميرا والموقع على جهازك قبل الرفع.</p>
-  <label for="cwPlanFile">ملف المخطط</label><input id="cwPlanFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp" data-mutate>
-  <div id="cwPdfPagePanel" hidden><label for="cwPdfPage">الصفحة المطلوب استخدامها</label><select id="cwPdfPage" data-mutate></select></div>
-  <img id="cwSourcePreview" alt="معاينة صفحة المخطط المختارة" hidden><div id="cwNotPlan" class="cw-warning" role="alert" hidden><p>لا يبدو هذا الملف مخططًا: ألوانه كثيرة وخطوطه قليلة الاستقامة. قراءة المخطط مدفوعة، فتأكد أنه مخطط قبل المتابعة.</p><label class="cw-check"><input id="cwNotPlanConfirm" type="checkbox" data-mutate>تأكدت أن الملف مخطط وأريد حفظه وقراءته</label></div><p id="cwSourceStatus" role="status" aria-live="polite"></p>
+  <div id="cwUploadPanel" hidden><p id="cwPlotNote" class="cw-muted">في وضع رفع المخطط ننقل مخططك كما رسمته، لذلك أخفينا قسم الأرض والارتدادات والمواقف. عرض الأرض وعمقها يبقيان للمقياس.</p><p class="cw-muted">صورة أو PDF أو ملف أوتوكاد DXF حتى 5 ميجابايت. نصغّر الصور الكبيرة ونحذف بيانات الكاميرا والموقع على جهازك قبل الرفع. ملف DWG احفظه أولًا بصيغة DXF أو PDF من أوتوكاد.</p>
+  <label for="cwPlanFile">ملف المخطط</label><input id="cwPlanFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.dxf,.dwg,application/pdf,image/png,image/jpeg,image/webp,image/vnd.dxf,application/dxf,image/vnd.dwg" data-mutate>
+  <div id="cwPdfPagePanel" hidden><label id="cwPdfPageLabel" for="cwPdfPage">الصفحة المطلوب استخدامها</label><select id="cwPdfPage" data-mutate></select></div>
+  <img id="cwSourcePreview" alt="معاينة صفحة المخطط المختارة" hidden><p id="cwDxfUnits" class="cw-muted" hidden></p>
+  <div id="cwDxfUnitPick" hidden><label for="cwDxfUnit">وحدة الرسم في ملف DXF</label><select id="cwDxfUnit" data-mutate><option value="mm">مليمتر</option><option value="cm">سنتيمتر</option><option value="m">متر</option><option value="in">بوصة</option><option value="ft">قدم</option></select></div><div id="cwNotPlan" class="cw-warning" role="alert" hidden><p>لا يبدو هذا الملف مخططًا: ألوانه كثيرة وخطوطه قليلة الاستقامة. قراءة المخطط مدفوعة، فتأكد أنه مخطط قبل المتابعة.</p><label class="cw-check"><input id="cwNotPlanConfirm" type="checkbox" data-mutate>تأكدت أن الملف مخطط وأريد حفظه وقراءته</label></div><p id="cwSourceStatus" role="status" aria-live="polite"></p>
   <button id="cwSaveSource" type="button" class="cw-primary" data-mutate disabled>حفظ المخطط في المشروع</button>
   <label for="cwSavedSource">مخطط محفوظ في هذا المشروع</label><select id="cwSavedSource" data-mutate><option value="">اختر مخططًا</option></select><button id="cwDownloadSource" type="button" disabled>تنزيل الملف الأصلي</button><button id="cwDeleteSource" type="button" data-mutate disabled>حذف الملف من المشروع</button>
-  <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة محفوظة، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><div id="cwFloorRows"></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
+  <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة أو جزءًا محفوظًا من رسم DXF، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><div id="cwFloorRows"></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
   <fieldset id="cwSourceAxes" class="cw-source-axes"><legend>المقياس والاتجاه في الرسم</legend>
-  <label for="cwSourceScale">كيف نضبط المقياس؟</label><select id="cwSourceScale" data-mutate><option value="">اختر طريقة</option><option value="extent">حدود الرسم هي حدود الأرض (العرض × العمق أعلاه)</option><option value="known">أعرف طول عنصر واحد في الرسم</option><option value="written">الأبعاد مكتوبة على الرسم</option></select>
+  <label for="cwSourceScale">كيف نضبط المقياس؟</label><select id="cwSourceScale" data-mutate><option value="">اختر طريقة</option><option value="file" hidden>من ملف DXF نفسه (وحدته ومقاسه)</option><option value="extent">حدود الرسم هي حدود الأرض (العرض × العمق أعلاه)</option><option value="known">أعرف طول عنصر واحد في الرسم</option><option value="written">الأبعاد مكتوبة على الرسم</option></select>
   <div id="cwScaleKnown" hidden><label for="cwScaleLabel">ما العنصر؟</label><input id="cwScaleLabel" maxlength="80" autocomplete="off" placeholder="مثال: عرض المجلس" data-mutate><label for="cwScaleMeters">طوله بالمتر</label><input id="cwScaleMeters" inputmode="decimal" autocomplete="off" placeholder="مثال: 5" data-mutate></div>
   <label for="cwSourceNorth">أين الشمال في الرسم؟</label><select id="cwSourceNorth" data-mutate><option value="">اختر الاتجاه</option><option value="up">أعلى الصفحة</option><option value="down">أسفل الصفحة</option><option value="left">يسار الصفحة</option><option value="right">يمين الصفحة</option><option value="arrow">اقرأ سهم الشمال من الرسم</option></select></fieldset>
   <label for="cwSourceMode">ماذا نفعل بالمخطط؟</label><select id="cwSourceMode" data-mutate><option value="preserve">قراءة التوزيع الحالي للمراجعة</option><option value="revise">اقتراح تعديلات حسب وصفي</option><option value="complete">قراءة المخطط ثم إكمال الأبواب (تصميم كامل)</option></select>
@@ -59,19 +74,61 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   }
   function persist(){
     $('cwConfirmed').checked=false;
-    try{localStorage.setItem(storageKey(),JSON.stringify({id:selected,floors:floorMap,mode:$('cwStartMode').value,policy:$('cwSourceMode').value,scale:$('cwSourceScale').value,north:$('cwSourceNorth').value}));}catch(e){}
+    try{localStorage.setItem(storageKey(),JSON.stringify({id:selected,floors:floorMap,mode:$('cwStartMode').value,policy:$('cwSourceMode').value,scale:$('cwSourceScale').value,north:$('cwSourceNorth').value,unit:unitPicked?$('cwDxfUnit').value:null}));}catch(e){}
   }
-  function selectSource(id){selected=rows.some(r=>r.id===id)?id:null;$('cwSavedSource').value=selected||'';$('cwDownloadSource').disabled=!selected;armDelete(false);}
+  function selectSource(id){selected=rows.some(r=>r.id===id)?id:null;$('cwSavedSource').value=selected||'';$('cwDownloadSource').disabled=!selected;armDelete(false);showCad();}
+  // The DXF in use: the file just chosen (before it is saved), else the saved part(s) the read will use.
+  function chosenRows(){const ids=levels()>1?floorMap:[selected];return ids.map(id=>rows.find(r=>r.id===id)).filter(Boolean);}
+  function cadInUse(){
+    const saved=chosenRows();
+    if(saved.length&&saved.every(r=>r.media_type===DXF&&r.cad_view)){
+      const view=saved[0].cad_view,rect=view.rect||[0,0,0,0];
+      return {units:view.units,note:view.note,size:[rect[2]-rect[0],rect[3]-rect[1]]};
+    }
+    if(cad&&dxfData&&!saved.length)return {units:cad.units,note:cad.note,size:cad.views?.[(cad.page||1)-1]?.size_du};
+    return null;
+  }
+  // Under the preview: the drawing's unit and size; the unit is asked only when the file does not say it.
+  function showCad(){
+    const info=cadInUse(),scale=$('cwSourceScale'),option=scale.querySelector('option[value="file"]');
+    option.hidden=!info&&!(cad&&dxfData);
+    // A saved picture or PDF chosen for the read: «from the DXF» no longer applies.
+    if(!info&&!(cad&&dxfData)&&chosenRows().length&&scale.value==='file')scale.value='';
+    $('cwDxfUnits').hidden=!info;$('cwDxfUnitPick').hidden=!info||unitStated(info.units);
+    if(!info)return;
+    const asked=!unitStated(info.units);
+    if(asked&&!unitPicked&&UNIT_AR[info.units?.code])$('cwDxfUnit').value=info.units.code;
+    const unit=$('cwDxfUnit').value;
+    $('cwDxfUnits').textContent=asked&&unitPicked?'وحدة الرسم كما اخترتها: '+UNIT_AR[unit]+'. مقاس هذا الرسم '+cadSize(info.size,unit)+'.':info.note;
+  }
   // Two taps: the first asks, the second deletes. Only the member who uploaded a file can delete it.
   function armDelete(on){const b=$('cwDeleteSource');b.dataset.armed=String(on);b.textContent=on?'تأكيد حذف الملف نهائيًا':'حذف الملف من المشروع';b.disabled=!selected||uploading||opening;}
   function renderRows(){
     $('cwSavedSource').replaceChildren();const blank=node('option','اختر مخططًا',$('cwSavedSource'));blank.value='';
-    for(const row of rows){const o=node('option',row.name+(row.media_type==='application/pdf'?' · الصفحة '+row.page+' من '+row.page_count:''),$('cwSavedSource'));o.value=row.id;}
+    for(const row of rows){const o=node('option',label_(row),$('cwSavedSource'));o.value=row.id;}
     selectSource(selected);renderFloors();
   }
   function releasePreview(){if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;$('cwSourcePreview').hidden=true;$('cwSourcePreview').removeAttribute('src');}
   function base64(bytes){let s='';for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s);}
+  // One part of the DXF drawn by the server (free: no AI call), each part fetched once.
+  async function drawPart(page){
+    const current=++epoch;ready=false;sync();notice(page===1?'جارٍ قراءة ملف DXF ورسمه… هذه الخطوة مجانية.':'جارٍ رسم الجزء المختار من الملف…');
+    let got=cadPages.get(page);
+    if(!got){got=await api({action:'inspect',name:file.name,media_type:DXF,data_base64:dxfData,page});if(current!==epoch)return;cadPages.set(page,got);}
+    if(current!==epoch)return;
+    cad=got.cad;const select=$('cwPdfPage');
+    if(select.options.length!==cad.page_count){
+      select.replaceChildren();
+      for(const view of cad.views){const size=unitStated(cad.units)||cad.units?.code?cadSize(view.size_du,cad.units.code):'';const o=node('option',view.label+(size?' · '+size:''),select);o.value=view.page;}
+    }
+    select.value=String(page);$('cwPdfPageLabel').textContent='الجزء المطلوب من الرسم';$('cwPdfPagePanel').hidden=cad.page_count<2;
+    $('cwSourcePreview').src='data:'+got.preview_media_type+';base64,'+got.preview_base64;$('cwSourcePreview').hidden=false;
+    $('cwNotPlan').hidden=true;ready=true;uploadId=crypto.randomUUID();showCad();renderFloors();onOk();
+    const parts=cad.page_count-1;
+    notice((parts>1&&page===1?'في الملف '+(parts===2?'جزءان منفصلان':parts+' أجزاء منفصلة')+' (أدوار مرسومة متجاورة غالبًا)؛ اختر الجزء المطلوب أو استخدم الرسم كاملًا. ':'')+'رسمنا '+cad.label+' من ملفك. احفظه ثم راجع المتطلبات.');
+  }
   async function renderPage(){
+    if(cad&&dxfData)return drawPart(Number($('cwPdfPage').value)||1);
     if(!pdf)return;const current=++epoch;ready=false;sync();notice('جارٍ تجهيز الصفحة المختارة…');
     const page=await pdf.getPage(Number($('cwPdfPage').value));const vp0=page.getViewport({scale:1});
     if(!Number.isFinite(vp0.width)||!Number.isFinite(vp0.height)||vp0.width<=0||vp0.height<=0)throw new Error('أبعاد صفحة PDF غير صالحة.');
@@ -87,12 +144,21 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     }finally{canvas.width=canvas.height=0;page.cleanup();sync();}
   }
   async function chooseFile(){
-    ++epoch;ready=false;uploadId=null;preview64=null;selectSource(null);persist();releasePreview();$('cwNotPlan').hidden=true;sync();
-    if(pdf){await pdf.destroy();pdf=null;}$('cwPdfPagePanel').hidden=true;renderFloors();
+    ++epoch;ready=false;uploadId=null;preview64=null;cad=null;dxfData=null;unitPicked=false;cadPages.clear();file=null;selectSource(null);persist();releasePreview();$('cwNotPlan').hidden=true;sync();
+    if(pdf){await pdf.destroy();pdf=null;}$('cwPdfPagePanel').hidden=true;$('cwPdfPageLabel').textContent='الصفحة المطلوب استخدامها';$('cwPdfPage').replaceChildren();renderFloors();
+    if($('cwSourceScale').value==='file'){$('cwSourceScale').value='';persist();}   // a DXF chosen next takes it again
     file=$('cwPlanFile').files[0]||null;if(!file){notice('');return;}
     if(!file.size)throw new Error('الملف فارغ. اختر ملف المخطط مرة أخرى.');
     notice('جارٍ فتح الملف…');const current=epoch;
     const magic=new Uint8Array(await file.slice(0,12).arrayBuffer());
+    if(isDwg(file.name,magic))throw new Error(UNUSABLE+DWG_MESSAGE);
+    if(isDxf(file.name,new TextDecoder('latin1').decode(await file.slice(0,512).arrayBuffer()))){
+      if(file.size>MAX)throw new Error(UNUSABLE+'ملف DXF أكبر من 5 ميجابايت. احذف منه الطبقات غير اللازمة (الأثاث، التشجير، التهشير) واحفظه من جديد، أو اطبعه PDF، ثم ارفعه.');
+      dxfData=base64(new Uint8Array(await file.arrayBuffer()));if(current!==epoch)return;
+      // A DXF knows its own size: «من ملف DXF نفسه» is the scale unless the owner picked another.
+      const scale=$('cwSourceScale');scale.querySelector('option[value="file"]').hidden=false;if(!scale.value)scale.value='file';$('cwScaleKnown').hidden=scale.value!=='known';
+      await drawPart(1);persist();return;
+    }
     const isPdf=String.fromCharCode(...magic.subarray(0,5))==='%PDF-';
     if(file.size>(isPdf?MAX:LIMITS.image))throw new Error(isPdf?'اختر ملف PDF لا يتجاوز 5 ميجابايت.':'اختر صورة لا تتجاوز 25 ميجابايت؛ نصغّرها إلى 5 ميجابايت قبل الرفع.');
     if(isPdf){
@@ -110,7 +176,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     }else{
       const png=magic[0]===137&&magic[1]===80,jpg=magic[0]===255&&magic[1]===216;
       const webp=String.fromCharCode(...magic.subarray(0,4))==='RIFF'&&String.fromCharCode(...magic.subarray(8,12))==='WEBP';
-      if(!png&&!jpg&&!webp)throw new Error('الملف ليس صورة مدعومة أو PDF.');
+      if(!png&&!jpg&&!webp)throw new Error('الملف ليس صورة مدعومة أو PDF أو ملف DXF.');
       objectUrl=URL.createObjectURL(file);const img=$('cwSourcePreview');img.src=objectUrl;
       await img.decode();if(current!==epoch)return;
       if(img.naturalWidth*img.naturalHeight>LIMITS.pixels||Math.max(img.naturalWidth,img.naturalHeight)>LIMITS.side)throw new Error('أبعاد الصورة أكبر من 40 مليون بكسل أو 12000 بكسل للضلع. صدّر صورة أصغر.');
@@ -142,17 +208,18 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     }finally{canvas.width=canvas.height=0;}
   }
   function flag(source){let plan=true;try{plan=planLikeness(source).plan;}catch(e){}$('cwNotPlan').hidden=plan;$('cwNotPlanConfirm').checked=false;}
-  function sync(){const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!$('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
+  function sync(){const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!$('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters','cwDxfUnit'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
   $('cwStartMode').addEventListener('change',()=>{$('cwUploadPanel').hidden=$('cwStartMode').value!=='upload';renderFloors();persist();});
   $('cwLevels')?.addEventListener('input',renderFloors);
   $('cwSourceMode').addEventListener('change',persist);
   $('cwNotPlanConfirm').addEventListener('change',sync);
   $('cwSourceScale').addEventListener('change',()=>{$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';persist();});
   $('cwSourceNorth').addEventListener('change',persist);
+  $('cwDxfUnit').addEventListener('change',()=>{unitPicked=true;showCad();persist();});
   async function prepare(fn){opening=true;sync();try{await fn();}catch(e){ready=false;releasePreview();notice(e.message);onError(e);}finally{opening=false;sync();}}
   $('cwPlanFile').addEventListener('change',()=>prepare(chooseFile));
   $('cwPdfPage').addEventListener('change',()=>{selectSource(null);persist();prepare(renderPage);});
-  $('cwSavedSource').addEventListener('change',()=>{ready=false;releasePreview();selectSource($('cwSavedSource').value);persist();sync();const row=rows.find(r=>r.id===selected);notice(row?'سيستخدم الطلب '+row.name+' · الصفحة '+row.page+'. يمكنك تنزيل الأصل للمراجعة.':'اختر مخططًا محفوظًا أو ارفع ملفًا جديدًا.');});
+  $('cwSavedSource').addEventListener('change',()=>{ready=false;releasePreview();selectSource($('cwSavedSource').value);persist();sync();const row=rows.find(r=>r.id===selected);notice(row?'سيستخدم الطلب '+(row.media_type===DXF?label_(row):row.name+' · الصفحة '+row.page)+'. يمكنك تنزيل الأصل للمراجعة.':'اختر مخططًا محفوظًا أو ارفع ملفًا جديدًا.');});
   // Floors (U4): one saved source per floor, ground first; one read per floor.
   const FLOORS=['الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الدور الخامس'];
   function levels(){const n=parseInt(String($('cwLevels')?.value||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)),10);return Number.isFinite(n)?Math.max(1,Math.min(FLOORS.length,n)):1;}
@@ -165,34 +232,45 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
       const select=node('select',null,$('cwFloorRows'));select.id='cwFloorSource'+i;select.dataset.floor=i;select.dataset.mutate='';
       node('option','اختر صفحة أو صورة',select).value='';
       for(const row of rows){const o=node('option',label_(row),select);o.value=row.id;}
-      select.value=floorMap[i]||'';select.addEventListener('change',()=>{floorMap[i]=select.value||null;persist();});
+      select.value=floorMap[i]||'';select.addEventListener('change',()=>{floorMap[i]=select.value||null;persist();showCad();});
     }
-    $('cwSaveAllPages').hidden=!pdf||n<2;
+    $('cwSaveAllPages').hidden=filePages().length<2||n<2;
+    $('cwSaveAllPages').textContent=pdf||!cad?'حفظ صفحات الملف وربطها بالأدوار بالترتيب':'حفظ أجزاء الرسم وربطها بالأدوار بالترتيب';
   }
   // The owner answers how the drawing is scaled and where north is (U5).
   function axes(){
     const kind=$('cwSourceScale').value,north=$('cwSourceNorth').value;
     if(!kind)throw new Error('اختر كيف نضبط مقياس الرسم قبل القراءة: حدود الأرض، أو طول عنصر معروف، أو الأبعاد المكتوبة.');
     if(!north)throw new Error('اختر أين الشمال في الرسم، أو اطلب قراءة سهم الشمال.');
+    if(kind==='file'){
+      const info=cadInUse();
+      if(!info)throw new Error('«من ملف DXF نفسه» يصلح حين يكون مخطط كل دور من ملف DXF محفوظ. اختر طريقة أخرى لضبط المقياس.');
+      if(unitStated(info.units))return {scale:{kind},north};
+      if(!info.units?.code&&!unitPicked)throw new Error('لم نعرف وحدة رسم ملف DXF. اختر الوحدة تحت المعاينة قبل القراءة.');
+      return {scale:{kind,units:$('cwDxfUnit').value},north};
+    }
     if(kind!=='known')return {scale:{kind},north};
     const label=$('cwScaleLabel').value.trim(),meters=Number($('cwScaleMeters').value.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[٫,]/,'.'));
     if(!label||!(meters>=0.3&&meters<=200))throw new Error('اكتب اسم العنصر المعروف وطوله بالمتر (بين 0.3 و200).');
     return {scale:{kind,label,meters},north};
   }
-  function label_(row){return row.name+(row.media_type==='application/pdf'?' · الصفحة '+row.page+' من '+row.page_count:'');}
+  function label_(row){return row.name+(row.media_type==='application/pdf'?' · الصفحة '+row.page+' من '+row.page_count:row.media_type===DXF?' · '+(row.cad_view?.label||'الجزء '+row.page):'');}
   function mapFloor(id){const n=levels();if(n<2)return;if(!floorMap.includes(id)){const free=[...Array(n).keys()].find(i=>!floorMap[i]);if(free!==undefined)floorMap[free]=id;}renderFloors();persist();}
   async function saveCurrent(){
     notice('جارٍ رفع المخطط وحفظ الأصل…');
-    const body={action:'upload',source_id:uploadId,name:file.name,media_type:pdf?'application/pdf':$('cwSourcePreview').dataset.media,data_base64:base64(new Uint8Array(await file.arrayBuffer())),page:pdf?Number($('cwPdfPage').value):1};
+    const body=cad&&dxfData?{action:'upload',source_id:uploadId,name:file.name,media_type:DXF,data_base64:dxfData,page:Number($('cwPdfPage').value)||1}
+      :{action:'upload',source_id:uploadId,name:file.name,media_type:pdf?'application/pdf':$('cwSourcePreview').dataset.media,data_base64:base64(new Uint8Array(await file.arrayBuffer())),page:pdf?Number($('cwPdfPage').value):1};
     if(pdf)body.preview_base64=preview64;
     const result=await api(body);rows=[result.source,...rows.filter(r=>r.id!==result.source.id)];selected=result.source.id;renderRows();mapFloor(selected);persist();
     return result.source;
   }
+  // The pages of a PDF, or the parts of a DXF (page 1 is its whole drawing), in order.
+  function filePages(){return pdf?[...Array(pdf.numPages).keys()].map(i=>i+1):cad&&dxfData&&cad.page_count>2?[...Array(cad.page_count-1).keys()].map(i=>i+2):[];}
   $('cwSaveAllPages').addEventListener('click',async()=>{
-    if(!pdf||uploading)return;const n=Math.min(levels(),pdf.numPages);floorMap=[];
+    const pages=filePages();if(!pages.length||uploading)return;const n=Math.min(levels(),pages.length),parts=!pdf;floorMap=[];
     try{
-      for(let page=1;page<=n;page++){$('cwPdfPage').value=String(page);await renderPage();uploading=true;sync();floorMap[page-1]=(await saveCurrent()).id;uploading=false;}
-      renderFloors();persist();notice((n===2?'حُفظت صفحتان':'حُفظت '+n+' صفحات')+' ورُبطت بالأدوار بالترتيب. عدّل الربط أعلاه إن لزم، ثم راجع المتطلبات.');
+      for(let i=0;i<n;i++){$('cwPdfPage').value=String(pages[i]);await renderPage();uploading=true;sync();floorMap[i]=(await saveCurrent()).id;uploading=false;}
+      renderFloors();persist();notice((parts?(n===2?'حُفظ جزءان من الرسم':'حُفظت '+n+' أجزاء من الرسم'):(n===2?'حُفظت صفحتان':'حُفظت '+n+' صفحات'))+' ورُبطت بالأدوار بالترتيب. عدّل الربط أعلاه إن لزم، ثم راجع المتطلبات.');
     }catch(e){notice('توقف حفظ الصفحات. الصفحات المحفوظة تبقى في القائمة؛ أكمل الربط أو أعد المحاولة. '+(e?.message||''));onError(e);}
     finally{uploading=false;sync();}
   });
@@ -243,7 +321,8 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     if(!info){box?.remove();$('cwSuggested')?.remove();return;}
     if(!box){box=node('figure');box.id='cwSourceOriginal';box.className='cw-original';(host.querySelector('#cwPlan')||host.firstChild).after(box);}
     const floor=info.floors.find(f=>f.level===level)||info.floors[0];
-    box.replaceChildren();node('figcaption','الأصل من ملفك'+(floor?.page?' · الصفحة '+floor.page:'')+(info.north?' · الشمال: '+({up:'أعلى',down:'أسفل',left:'يسار',right:'يمين',arrow:'من سهم الرسم'}[info.north]||'')+(info.north==='arrow'&&info.north_read?' ('+({up:'أعلى',down:'أسفل',left:'يسار',right:'يمين',unknown:'لم يُقرأ'}[info.north_read]||'')+')':''):''),box);
+    const saved=rows.find(r=>r.id===floor?.source_id);   // a DXF part is named as a part, not a page
+    box.replaceChildren();node('figcaption','الأصل من ملفك'+(saved?.media_type===DXF?' · '+(saved.cad_view?.label||'جزء من رسم DXF'):floor?.page?' · الصفحة '+floor.page:'')+(info.north?' · الشمال: '+({up:'أعلى',down:'أسفل',left:'يسار',right:'يمين',arrow:'من سهم الرسم'}[info.north]||'')+(info.north==='arrow'&&info.north_read?' ('+({up:'أعلى',down:'أسفل',left:'يسار',right:'يمين',unknown:'لم يُقرأ'}[info.north_read]||'')+')':''):''),box);
     try{
       if(!previews.has(floor.source_id))previews.set(floor.source_id,api({action:'preview',source_id:floor.source_id}));
       const p=await previews.get(floor.source_id);if(current!==reviewEpoch)return;
@@ -275,6 +354,6 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     // and depth are not needed (acs_plan_sources._scale asks for them only for «extent»).
     plotOptional(){return $('cwStartMode').value==='upload'&&$('cwSourceScale').value!=='extent';},
     calls(){const n=$('cwStartMode').value==='upload'?levels():0;return n?Math.min(12,2*n):null;},
-    async restore(){const data=await api({action:'list'});rows=data.sources;let saved;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}selected=saved?.id;floorMap=Array.isArray(saved?.floors)?saved.floors:[];renderRows();if(saved?.mode==='upload'){$('cwStartMode').value='upload';$('cwStartMode').dispatchEvent(new Event('change'));}if(['revise','complete'].includes(saved?.policy))$('cwSourceMode').value=saved.policy;if(saved?.scale)$('cwSourceScale').value=saved.scale;$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';if(saved?.north)$('cwSourceNorth').value=saved.north;sync();},
+    async restore(){const data=await api({action:'list'});rows=data.sources;let saved;try{saved=JSON.parse(localStorage.getItem(storageKey())||'null');}catch(e){}selected=saved?.id;floorMap=Array.isArray(saved?.floors)?saved.floors:[];renderRows();if(saved?.mode==='upload'){$('cwStartMode').value='upload';$('cwStartMode').dispatchEvent(new Event('change'));}if(['revise','complete'].includes(saved?.policy))$('cwSourceMode').value=saved.policy;if(saved?.scale)$('cwSourceScale').value=saved.scale;$('cwScaleKnown').hidden=$('cwSourceScale').value!=='known';if(saved?.north)$('cwSourceNorth').value=saved.north;if(UNIT_AR[saved?.unit]){$('cwDxfUnit').value=saved.unit;unitPicked=true;}showCad();sync();},
   };
 }
