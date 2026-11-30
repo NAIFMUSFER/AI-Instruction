@@ -1351,29 +1351,71 @@ def _text(layer, text, at, size, anchor="middle", rotate=0.0, space="model", hal
     return op
 
 
-def _tag_ops(tag: dict, paper: Paper) -> list:
-    """Room name, number/net area and clear size, fitted inside the room on paper."""
-    sizes = STD.TEXT_HEIGHT_MM
+TAG_GAP_MM = 0.75
+
+
+def _two_lines(text: str):
+    """The name split at the word boundary that balances its two lines, or None."""
+    words = str(text).split()
+    if len(words) < 2:
+        return None
+    splits = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+    return list(min(splits, key=lambda pair: max(text_width_mm(pair[0], 1.0), text_width_mm(pair[1], 1.0))))
+
+
+def _tag_room(tag: dict, paper: Paper) -> tuple[float, float]:
+    """The room's width and height on paper that its tag may take (mm)."""
     fit_w, fit_h = tag.get("fit_m") or (tag["clear_w_m"], tag["clear_d_m"])
-    room_w = fit_w * paper.k - 2.0
-    room_h = fit_h * paper.k - 1.0
-    name = tag["label"]
-    name_size = sizes["room_name"]
-    width = text_width_mm(name, name_size)
-    if width > room_w > 0:
-        name_size = max(sizes["minimum"], name_size * room_w / width)
-    lines = [(name, name_size, "A-FLOR-IDEN", "name"),
-             ("%s · %s" % (tag["number"], fmt_area(tag["net_area_m2"])), sizes["room_area"], "A-AREA-IDEN", "area"),
+    return fit_w * paper.k - 2.0, fit_h * paper.k - 1.0
+
+
+def tag_name_fit(tag: dict, paper: Paper) -> tuple[list, float, bool]:
+    """(lines, size, by_number): the room's name as it is drawn inside the room.
+
+    Live QA 2026-11-30 (N-8): the small warehouse rooms S6–S11 drew their names,
+    areas and sizes over each other, each wider than its room at the smallest
+    lettering. The name is drawn as large as fits, down to the minimum lettering,
+    on one line or two; when neither fits, the room's number stands in its place
+    and the sheet's area schedule («جدول المساحات», which lists every number with
+    its name) is its legend. A label never runs past its room's width."""
+    sizes = STD.TEXT_HEIGHT_MM
+    room_w, room_h = _tag_room(tag, paper)
+    top, least = sizes["room_name"], sizes["minimum"]
+    for lines in ([tag["label"]], _two_lines(tag["label"])):
+        if not lines:
+            continue
+        widest = max(text_width_mm(line, 1.0) for line in lines)
+        tall = 1.45 * len(lines) + TAG_GAP_MM * (len(lines) - 1) / top
+        size = min(top, room_w / widest if widest > 0 else top, room_h / tall if room_h > 0 else 0.0)
+        if size >= least - 1e-9:
+            return lines, size, False
+    number = tag["number"]
+    size = max(least, min(top, room_w / max(text_width_mm(number, 1.0), 1e-9), room_h / 1.45 if room_h > 0 else least))
+    return [number], size, True
+
+
+def _tag_ops(tag: dict, paper: Paper) -> list:
+    """Room name, number/net area and clear size, fitted inside the room on paper:
+    each line as large as fits its room, down to the minimum lettering, or left out."""
+    sizes = STD.TEXT_HEIGHT_MM
+    room_w, room_h = _tag_room(tag, paper)
+    names, name_size, by_number = tag_name_fit(tag, paper)
+    lines = [(name, name_size, "A-FLOR-IDEN", "name") for name in names]
+    area = fmt_area(tag["net_area_m2"]) if by_number else "%s · %s" % (tag["number"], fmt_area(tag["net_area_m2"]))
+    extra = [(area, sizes["room_area"], "A-AREA-IDEN", "area"),
              ("%s × %s" % (fmt_length(tag["clear_w_m"]), fmt_length(tag["clear_d_m"])), sizes["note"], "A-AREA-IDEN", "size")]
     if "floor_level_m" in tag:  # a split-level room: its own finished floor
-        lines.insert(2, ("منسوب %+.2f م" % (tag["floor_level_m"] + 0.0), sizes["note"], "A-AREA-IDEN", "level"))
-    gap = 0.75
-    while len(lines) > 1 and sum(1.45 * s for _, s, _, _ in lines) + gap * (len(lines) - 1) > room_h:
-        lines.pop()
-    for k, (text, size, layer, role) in enumerate(lines[1:], 1):
-        avail = room_w
-        if text_width_mm(text, size) > avail > 0:
-            lines[k] = (text, max(sizes["minimum"], size * avail / text_width_mm(text, size)), layer, role)
+        extra.insert(1, ("منسوب %+.2f م" % (tag["floor_level_m"] + 0.0), sizes["note"], "A-AREA-IDEN", "level"))
+    gap = TAG_GAP_MM
+    for text, size, layer, role in extra:
+        width = text_width_mm(text, size)
+        if width > room_w:
+            size = size * room_w / width if room_w > 0 else 0.0
+        if size < sizes["minimum"] - 1e-9:
+            break                      # a line that cannot fit is left out, with the ones after it
+        if sum(1.45 * s for _, s, _, _ in lines) + 1.45 * size + gap * len(lines) > room_h:
+            break
+        lines.append((text, size, layer, role))
     total = sum(1.45 * s for _, s, _, _ in lines) + gap * (len(lines) - 1)
     cx, cy = paper.to_paper(tag["center"])
     y = cy - total / 2
@@ -1664,7 +1706,13 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         available = max(0.0, fy1 - reserve - y)
         pitch = max(2.8, min(4.2, available / max(1, len(rows) + 2)))
         size = round(min(T["note"], pitch * 0.5), 3)
-        shown = rows if len(rows) * pitch <= available else rows[:max(0, int(available // pitch) - 1)]
+        shown = rows
+        if len(rows) * pitch > available:
+            # A room drawn by its number is always listed: this schedule is its legend.
+            room = max(0, int(available // pitch) - 1)
+            by_number = [t for t in rows if tag_name_fit(t, paper)[2]]
+            listed = {id(t) for t in (by_number + [t for t in rows if not any(t is b for b in by_number)])[:room]}
+            shown = [t for t in rows if id(t) in listed]
         for tag in shown:
             y += pitch
             name = tag["label"]
