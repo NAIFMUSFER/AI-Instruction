@@ -250,6 +250,20 @@ def designer_stand_in():
                             self.files[sid].append({'id':'file_png0000004','filename':'section_1.png','size_bytes':len(png)})
                         self.contents.update(file_glb0000001=model,file_rep0000001=report,file_png0000001=png,
                                              file_png0000002=png,file_png0000003=png,file_png0000004=png)
+                elif op=='credit':
+                    # Live 2026-11-30 (job b6ae01a0): the account's credit ran out after
+                    # 915 s and USD 3.24; the session went idle, its outcome never
+                    # graded, with the provider's error among its events. The drawings
+                    # it had written are kept.
+                    for sid in self.running():
+                        self.finish(sid,result='running')
+                        self.files[sid]=[f for f in self.files[sid] if f['filename']!='building.json']
+                        self.sessions[sid]['usage']={'list_cost':{'amount':'324','currency':'USD'},'active_seconds':915}
+                        self.events[sid]=[{'type':'session.error','id':'sevt_credit0000001',
+                            'processed_at':datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ'),
+                            'error':{'type':'billing_error','retry_status':{'type':'exhausted'},
+                                     'message':'Your credit balance is too low to access the Anthropic API. '
+                                               'Please go to Plans & Billing to upgrade or purchase credits.'}}]
                 elif op=='budget':
                     for sid in self.running():
                         self.finish(sid,result='needs_revision')
@@ -493,7 +507,10 @@ def application(database,designer=False):
                 'jobs':[{key:doc.get(key) for key in keys} for doc in documents],
                 **({'designer':stand_in.summary()} if stand_in is not None else {})}
     @app.get('/health')
-    def health():return {'ok':True,'api_key_configured':True}
+    def health():
+        # The operator's alerts, as the production /health lists them (acs_understand_api).
+        import acs_logging
+        return {'ok':True,'api_key_configured':True,'alerts':acs_logging.recent_alerts()}
     app.add_middleware(P.PlanCommandMiddleware)
     app.add_middleware(H.WorkspaceMiddleware)
     app.add_middleware(CORSMiddleware,allow_origins=[OFFICIAL_ORIGIN],allow_headers=['*'],allow_methods=['*'])

@@ -314,7 +314,8 @@ async function refusals(page){
  await designer('budget');
  const budget='بلغ المصمم حد تكلفة الجلسة قبل أن يكتب ملف المبنى، فلم تُحفظ نسخة جديدة. جرّب وصفًا أقصر أو قسّم المشروع إلى مراحل.';
  await statusHas(page,budget);
- assert.equal(await page.locator('#cwStatus').textContent(),budget+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.');
+ // Live QA 2026-11-30: «لم تُحفظ نسخة جديدة» was said twice in this line; once now.
+ assert.equal(await page.locator('#cwStatus').textContent(),budget+' نسخك السابقة كما هي.');
  await kept('budget');
  assert.equal((await workspaceState(page)).head,head,'budget: no version is saved');
  assert.ok((await sessions()).some(s=>s.job===job.id&&s.status==='idle'));
@@ -407,6 +408,48 @@ async function failureReopened(page){
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief');
  assert.equal(await fits(page),true,'the failure card fits at phone width');
  console.log('PASS a failed design reopened at 393px on a browser that kept nothing: the failure, its reason, nothing saved, the way on, the kept brief and the designer\'s kept files');
+}
+
+// Live 2026-11-30 (job b6ae01a0): the provider's credit ran out 915 s into a run.
+// The page said «لم يكتمل التصميم… يمكنك المحاولة مرة أخرى», «الخطوة التالية: راجع
+// وصفك في خانة الوصف» and «صمّم مرة أخرى», its status line said «لم تُحفظ نسخة
+// جديدة» twice, and /health had no alert. Now: on our side, the team alerted, not
+// the owner's brief, the day's design not used, the drawings it wrote kept, and no
+// banner over the card's own button at 393 px.
+async function creditMidRun(page){
+ await newProject(page,'نفد الرصيد أثناء التصميم');
+ await page.locator('#cwBrief').fill(BRIEF);
+ const started=await confirmDesign(page);
+ assert.equal(started.status(),202);
+ await designer('credit');
+ await page.locator('#cwLastFailure').waitFor({state:'visible',timeout:60000});
+ await statusHas(page,'من جهتنا');
+ const reason=await page.locator('#cwLastFailureReason').textContent();
+ assert.equal(reason,'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.');
+ const next=await page.locator('#cwLastFailureNext').textContent();
+ assert.ok(next.includes('لا يلزمك تغيير شيء')&&next.includes('لا تُحسب من تصاميمك اليومية'),next);
+ assert.ok(!next.includes('راجع وصفك'),'never «راجع وصفك»: '+next);
+ assert.equal(await page.locator('#cwLastFailureRetry').textContent(),'العودة إلى الوصف','never «صمّم مرة أخرى» for a stop on our side');
+ const line=await page.locator('#cwStatus').textContent();
+ assert.equal(line.split('لم تُحفظ').length-1,1,'said once: '+line);
+ // The error banner never covers the card's own button (live QA 2026-11-30, 393 px).
+ await page.waitForFunction(()=>{const box=document.querySelector('#cwToast');return box&&!box.hidden&&box.textContent.includes('من جهتنا');});
+ const clear=await page.evaluate(()=>{const b=document.querySelector('#cwLastFailureRetry').getBoundingClientRect(),
+  t=document.querySelector('#cwToast').getBoundingClientRect();return {button:b.bottom,banner:t.top,top:b.top};});
+ assert.ok(clear.button<=clear.banner&&clear.top>=0,'the card\'s button sits whole above the banner: '+JSON.stringify(clear));
+ await page.locator('#cwToastClose').click();
+ // The drawings it wrote are listed, as the job said.
+ await page.waitForFunction(()=>document.querySelectorAll('#cwLastFailureFiles button').length>=1,null,{timeout:30000});
+ assert.deepEqual(await page.locator('#cwLastFailureFiles button').allTextContents(),['المخططات PDF']);
+ const view=await workspaceState(page);
+ assert.deepEqual([view.last_failed_job?.error_code,view.last_failed_job?.files],['DESIGNER_PROVIDER_CREDIT',true]);
+ const health=await (await fetch(BACKEND+'/health')).json();
+ assert.ok((health.alerts||[]).some(a=>a.code==='DESIGNER_PROVIDER_CREDIT'),'the operator is alerted on /health: '+JSON.stringify(health.alerts));
+ await page.locator('#cwLastFailureRetry').click();
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief');
+ await statusHas(page,'التوقف كان من جهتنا');
+ assert.equal(await fits(page),true,'the card fits at phone width');
+ console.log('PASS a design stopped mid-run by the provider\'s credit: ours, alerted on /health, the brief kept, its drawings listed, no «راجع وصفك», no «صمّم مرة أخرى», no banner over the card');
 }
 
 // Owner 2026-11-29: with «عندي مخطط جاهز أرفعه» the designer was sent only the
@@ -523,7 +566,11 @@ async function deletion(page){
 
 (async()=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'acs-designer-ui-'));
- const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(PORT),'--database',path.join(tmp,'plans.sqlite3'),'--designer'],{cwd:ROOT,stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.env.PYTHON||'python',['tests/remediation/connected_workspace_browser_server.py','--port',String(PORT),'--database',path.join(tmp,'plans.sqlite3'),'--designer'],{cwd:ROOT,stdio:['ignore','pipe','pipe'],
+  // One server answers every case of this journey from one address: the hourly
+  // generation limit (8 by default, acs_rate_limit) is raised so the cases, not the
+  // limiter, decide each start; the limiter has its own tests.
+  env:{...process.env,ACS_RL_GEN_HOUR:'40'}});
  let backendLog='';const appendBackend=b=>{backendLog=(backendLog+String(b)).slice(-12000);};
  child.stdout.on('data',appendBackend);child.stderr.on('data',appendBackend);
  let browser,activePage,activeCase;
@@ -570,7 +617,7 @@ async function deletion(page){
     }
    });
    await signIn(page);
-   if(refuse){await refusals(page);await failureReopened(page);await filesDisagree(page);await uploadedPlan(page,tmp);await deletion(page);}else await journey(page,width,actions);
+   if(refuse){await refusals(page);await failureReopened(page);await creditMidRun(page);await filesDisagree(page);await uploadedPlan(page,tmp);await deletion(page);}else await journey(page,width,actions);
    assert.deepEqual(errors,[],'no page errors');
    assert.deepEqual(routeErrors,[],'request routing failed during the case');
    closing=true;await context.close();

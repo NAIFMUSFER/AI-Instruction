@@ -938,6 +938,16 @@ const unchangedEdit=job=>job?.kind==='chat_edit'&&job.error_code===UNCHANGED;
 const UNCHANGED_TITLE='لم يتغيّر المخطط بطلبك الأخير';
 const UNCHANGED_NEXT='لطلب تغيير: اذكر الغرفة ودورها وما تريد فيها بالأرقام، مثل «وسّع المجلس في الدور الأرضي إلى 5 × 6 م» أو «انقل باب المطبخ إلى جداره الشرقي». ما يطابقه المخطط الآن لا يحتاج طلبًا.';
 const OPERATOR_PAUSES=new Set(['ACS_PROVIDER_LIMIT','ACS_UPSTREAM_BILLING','DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNER_NOT_CONFIGURED']);
+// Live 2026-11-30: a design the AI provider stopped mid-run (credit, usage limit,
+// key or load) is on ACS's side: never «راجع وصفك», never «صمّم مرة أخرى» (the same
+// run at once), and it is not one of the account's designs of the day.
+const PROVIDER_STOPS=new Set([...OPERATOR_PAUSES,'DESIGNER_PROVIDER_BUSY']);
+const providerStop=job=>PROVIDER_STOPS.has(job?.error_code);
+// A plan read that failed is about the drawing, never the brief (live QA 2026-11-30).
+const PLAN_READ_NEXT={
+  PLAN_SOURCE_GEOMETRY_INCOMPLETE:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. ارفع صورة أوضح للمخطط (مقصوصة على الرسم، بلا أجزاء من صفحات أخرى)، أو اختر «أعرف طول عنصر واحد في الرسم» بطول تعرفه، ثم أعد القراءة.',
+  PLAN_SOURCE_READ_MALFORMED:'الخطوة التالية: المشكلة في قراءة الصورة لا في وصفك. أعد القراءة بعد قليل؛ الملف محفوظ ولا يلزمك رفعه من جديد.',
+};
 let lastFailure=null;
 function failureReason(job){
   const text=typeof job?.error_message==='string'&&job.error_message.length<=600&&hasArabic(job.error_message)?job.error_message:'';
@@ -945,7 +955,8 @@ function failureReason(job){
 }
 function failureNext(job){
   if(tooLarge(job))return 'الخطوة التالية: اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
-  if(OPERATOR_PAUSES.has(job.error_code))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.';
+  if(providerStop(job))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.'+(job.kind==='design'?' هذه المحاولة لا تُحسب من تصاميمك اليومية.':'');
+  if(job.kind==='read_plan')return PLAN_READ_NEXT[job.error_code]||'الخطوة التالية: أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.';
   if(job.beyond_quick)return 'الخطوة التالية: صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (استدعاء مدفوع)، أو راجع طلبك وحاول مرة أخرى.';
   if(unchangedEdit(job))return UNCHANGED_NEXT;
@@ -969,7 +980,7 @@ function renderLastFailure(job){
   $('cwLastFailureReason').textContent=failureReason(lastFailure);
   $('cwLastFailureKept').textContent=state?.head?'لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.':'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.';
   $('cwLastFailureNext').textContent=failureNext(lastFailure);
-  $('cwLastFailureRetry').textContent=lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'?'صمّم مرة أخرى':'العودة إلى الوصف';
+  $('cwLastFailureRetry').textContent=lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'&&!providerStop(lastFailure)?'صمّم مرة أخرى':'العودة إلى الوصف';
   syncFailureBrief();
   if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});
 }
@@ -1009,6 +1020,10 @@ function retryAfterFailure(){
   if(job.kind==='chat_edit'){step(3,{record:true});$('cwChat')?.focus();$('cwChatForm')?.scrollIntoView?.({block:'center',behavior:'smooth'});return;}
   step(1,{record:true});
   if(!$('cwBrief').value.trim())restoreFailureBrief();
+  if(providerStop(job)){
+    $('cwBrief').focus();
+    status('وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.');return;
+  }
   if(job.kind==='design'&&!tooLarge(job)&&$('cwDesigner')&&!$('cwDesigner').hidden){
     $('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();
     status('وصفك في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');return;
@@ -1100,6 +1115,9 @@ async function handleJob(job) {
       }catch(e){}
     }
     const notes=job.kind==='design'?designNotices(job.notices):[];
+    // A plan read kept as a draft to correct (live 2026-11-30): said, not only in the assumptions.
+    const draft=job.kind!=='design'&&(state?.planning_assumptions||[]).some(t=>typeof t==='string'&&t.includes('مسودة تحتاج تصحيحك'));
+    if(draft){status('حُفظت قراءة مخططك كمسودة تحتاج تصحيحك: بعض الغرف قُصّت حيث تداخلت قراءتها، وأسماؤها في «افتراضات التصميم». صحّحها من محرر الغرف مقابل الأصل قبل الاعتماد.'+used);setBusy(false);return;}
     status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'):(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
@@ -1129,7 +1147,13 @@ async function handleJob(job) {
     // A chat edit the model answered with the same plan: said plainly, never «تم الحفظ».
     const unchanged=job.error_code==='CHAT_EDIT_NO_CHANGE';
     const next=toDesigner?' صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.':unchanged?' جرّب صياغة أوضح: اذكر الغرفة والدور والمقاس أو الموضع المطلوب.':'';
-    status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.'+next,!unchanged);setBusy(false);return;
+    // Said once (live QA 2026-11-30: «لم تُحفظ نسخة جديدة» twice in one line).
+    const kept=/لم تُحفظ/.test(reason)?' نسخك السابقة كما هي.':' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.';
+    status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+kept+next,!unchanged);
+    // The failure card's own buttons stay clear of the banner (live QA 2026-11-30,
+    // 393 px: the banner hid «العودة إلى الوصف» under it).
+    if(job.state==='FAILED'&&!$('cwLastFailure').hidden)clearOfBanner($('cwLastFailureRetry'));
+    setBusy(false);return;
   }
   if(progressState){
     const done=job.progress?.total&&Number.isInteger(job.progress.completed)?job.progress.completed:null;
@@ -1192,6 +1216,15 @@ function followRunning(){
   const at=Date.parse(running.created_at);
   beginJob(running.id,{startedAt:Number.isFinite(at)&&at<=Date.now()?at:Date.now(),fromSubmission:false,design:running.design===true});
   $('cwRecoverJob').hidden=false;return true;
+}
+// A control the page shows at once (a failure card's button) moved whole above
+// the open banner, at once: the page keeps room for it (cw-toast-open).
+function clearOfBanner(node){
+  const box=$('cwToast');if(!box||box.hidden!==false||typeof node?.getBoundingClientRect!=='function')return;
+  let r=node.getBoundingClientRect();if(!r.height)return;
+  if(r.top<0||r.top>=innerHeight){node.scrollIntoView?.({block:'center',behavior:'auto'});r=node.getBoundingClientRect();}
+  const top=box.getBoundingClientRect().top;
+  if(r.bottom>top-8)root.scrollBy?.({top:Math.ceil(r.bottom-top+8),behavior:'auto'});
 }
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function bytes64(str){return decodeBase64(str);}
