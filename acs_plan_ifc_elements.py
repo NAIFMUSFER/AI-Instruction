@@ -1,0 +1,603 @@
+"""Building elements of an approved plan, for its IFC4 file (live QA 2026-11-29, E-4).
+
+The approved IFC4 carried spaces only: no wall, door, window, slab or stair, no
+area quantity, and a manifest whose ``losses`` was an empty list. QA found it on
+an approved warehouse and clinic. This module derives those elements from the
+same drafting layer that draws the PDF/SVG/DXF sheets (:mod:`acs_plan_drafting`),
+so the IFC and the sheets show one building:
+
+* IfcWall for every wall the sheets draw (declared room walls and the building
+  envelope around open-plan zones), at the model's wall thickness, from each
+  room's own floor (split levels) to its stated wall height; Pset_WallCommon
+  says whether it is external.
+* IfcDoor / IfcWindow (dock doors included) at their stated widths, heights and
+  sills, each in an IfcOpeningElement that voids its host wall.
+* IfcSlab per level and per split floor: the approved 3D's level plate (the
+  union of the level's rooms, 0.15 m), opened where a stair arrives.
+* IfcStair for each stair the sheets draw, built tread by tread from the same
+  figures (stated where the model states them).
+* Qto_SpaceBaseQuantities on every IfcSpace: net floor area between wall faces
+  (the sheets' figure) and gross area to the wall centre lines (the room
+  rectangle), its height and perimeter.
+
+Whatever is still not exported is listed in ``losses`` (never an empty list).
+Nothing here writes to the model, calls a provider or claims structural or
+regulatory approval. Standard library only.
+"""
+from __future__ import annotations
+
+import math
+
+import acs_plan_drafting as DR
+from acs_geometry_contract import level_elevation
+
+SCHEMA = "acs.plan-ifc-elements/1.0"
+SLAB_PLATE_M = 0.15           # acs_compiler's level plate (defaults "slab_t")
+DOOR_LEAF_M = 0.05            # acs_compiler's door leaf
+WINDOW_PANE_M = 0.04          # acs_compiler's glazing
+OPENING_EXTRA_M = 0.02        # an opening cuts slightly deeper than its wall
+LANDING_M = 0.15
+TOL = DR.TOL
+WALL_TYPE = {"cut": "STANDARD", "low": "PARAPET", "glazed": "USERDEFINED"}
+CATEGORY_RANK = {"low": 0, "glazed": 1, "cut": 2}
+NOT_EXPORTED_COLLECTIONS = ("furniture", "points", "racks", "lanes", "stations")
+
+
+def _q(value: float) -> float:
+    out = round(float(value), 6)
+    return 0.0 if out == 0 else out
+
+
+def _num(value) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _loss(kind, severity, entity_id, message):
+    return {"entity_id": entity_id, "type": kind, "severity": severity, "message": message}
+
+
+def _plate(model: dict) -> tuple[float, float]:
+    """(slab thickness, plate outset) exactly as acs_compiler builds the level plate."""
+    apartment = (model.get("meta") or {}).get("acs_apartment")
+    if isinstance(apartment, dict) and apartment.get("schema") == "acs.local-apartment/1":
+        try:
+            return (round(max(0.15, float(model["floor_height"]) - float(model["wall_h"])), 6),
+                    float(model["wall_t"]) / 2.0)
+        except (KeyError, TypeError, ValueError):
+            pass
+    return SLAB_PLATE_M, 0.0
+
+
+# ---------------------------------------------------------------------------
+# Walls: the drafting pieces merged per wall line, with heights
+# ---------------------------------------------------------------------------
+def _walls(pieces: list, rooms: list, t: float) -> list[dict]:
+    lines = {}
+    for p in pieces:
+        if p["u1"] - p["u0"] > TOL:
+            lines.setdefault((p["axis"], p["fixed"]), []).append(p)
+    segments = []
+    for (axis, fixed), group in sorted(lines.items()):
+        cuts = sorted({v for p in group for v in (p["u0"], p["u1"])})
+        cells = []
+        for a, b in zip(cuts, cuts[1:]):
+            if b - a <= TOL:
+                continue
+            cover = [p for p in group if p["u0"] <= a + TOL and p["u1"] >= b - TOL]
+            if not cover:
+                continue
+            lead = max(cover, key=lambda p: (p["top"], CATEGORY_RANK[p["category"]]))
+            key = (_q(min(p["base"] for p in cover)), _q(max(p["top"] for p in cover)), lead["category"],
+                   any(p["basis"] == "ENVELOPE_OF_OPEN_PLAN" for p in cover))
+            names = {p["room"] for p in cover if p["room"]}
+            if cells and cells[-1]["key"] == key and abs(cells[-1]["u1"] - a) <= TOL:
+                cells[-1]["u1"] = b
+                cells[-1]["rooms"] |= names
+            else:
+                cells.append({"axis": axis, "fixed": fixed, "u0": a, "u1": b, "key": key, "rooms": set(names)})
+        segments.extend(cells)
+    out = []
+    for seg in segments:
+        ends = []
+        for end in (seg["u0"], seg["u1"]):
+            meets = any(o["axis"] != seg["axis"] and abs(o["fixed"] - end) <= TOL
+                        and o["u0"] - TOL <= seg["fixed"] <= o["u1"] + TOL for o in segments)
+            ends.append(t / 2 if meets else 0.0)
+        base, top, category, envelope = seg["key"]
+        sides = _sides(rooms, seg["axis"], seg["fixed"], (seg["u0"] + seg["u1"]) / 2)
+        out.append({"axis": seg["axis"], "fixed": _q(seg["fixed"]), "u0": _q(seg["u0"] - ends[0]),
+                    "u1": _q(seg["u1"] + ends[1]), "span": [_q(seg["u0"]), _q(seg["u1"])],
+                    "base": base, "height": _q(top - base), "category": category,
+                    "external": envelope or len(sides) < 2, "rooms": sorted(seg["rooms"]),
+                    "basis": "ENVELOPE_OF_OPEN_PLAN" if envelope else "DECLARED_ROOM_WALL"})
+    return out
+
+
+def _sides(rooms: list, axis: str, fixed: float, mid: float) -> set:
+    """Which sides (+1 larger coordinate, -1 smaller) of a wall line hold an indoor room."""
+    sides = set()
+    for room in rooms:
+        if DR.open_air(room):
+            continue
+        x, z, w, d = room["rect"]
+        lo, hi, s0, s1 = (z, z + d, x, x + w) if axis == "x" else (x, x + w, z, z + d)
+        if not s0 - TOL <= mid <= s1 + TOL:
+            continue
+        if abs(lo - fixed) <= TOL:
+            sides.add(1)
+        elif abs(hi - fixed) <= TOL:
+            sides.add(-1)
+        elif lo < fixed < hi:
+            sides.update((1, -1))
+    return sides
+
+
+def _host(walls: list, axis: str, fixed: float, mid: float):
+    for k, wall in enumerate(walls):
+        if (wall["axis"] == axis and abs(wall["fixed"] - fixed) <= TOL
+                and wall["span"][0] - TOL <= mid <= wall["span"][1] + TOL):
+            return k
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Slabs: the approved 3D's plate, per floor level, opened where a stair arrives
+# ---------------------------------------------------------------------------
+def _signed_area(loop: list) -> float:
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(loop, loop[1:] + loop[:1])) / 2.0
+
+
+def _inside(point, loop) -> bool:
+    x, z = point
+    hit = False
+    for (x1, z1), (x2, z2) in zip(loop, loop[1:] + loop[:1]):
+        if (z1 > z) != (z2 > z) and x < x1 + (z - z1) * (x2 - x1) / (z2 - z1):
+            hit = not hit
+    return hit
+
+
+def _profiles(rects: list, holes: list) -> list:
+    """[(outer loop, [hole loops])] of the union of ``rects`` minus ``holes``."""
+    xs, zs, cells = DR._grid(rects, holes)
+    loops = DR._loops(xs, zs, cells)
+    if not loops:
+        return []
+    main = max(loops, key=lambda lp: abs(_signed_area(lp)))
+    sign = 1 if _signed_area(main) > 0 else -1
+    outers = [lp for lp in loops if _signed_area(lp) * sign > 0]
+    inners = [lp for lp in loops if _signed_area(lp) * sign < 0]
+    out = []
+    for outer in outers:
+        mine = [h for h in inners if _inside(_probe(h), outer)]
+        out.append((outer, mine))
+    return out
+
+
+def _probe(loop):
+    """The midpoint of a hole's first edge: it lies inside the outer loop that holds the hole."""
+    (x1, z1), (x2, z2) = loop[0], loop[1]
+    return ((x1 + x2) / 2, (z1 + z2) / 2)
+
+
+# ---------------------------------------------------------------------------
+# Stairs: tread boxes from the figures the sheets draw
+# ---------------------------------------------------------------------------
+def _frame_world(frame: dict):
+    x0, z0, x1, z1 = frame["clear"]
+    along_x, end = frame["along_x"], frame["end"]
+
+    def world(u, v):
+        if along_x:
+            return (x0 + u, z0 + v) if end == "W" else (x1 - u, z1 - v)
+        return (x0 + v, z0 + u) if end == "N" else (x1 - v, z1 - u)
+    return world
+
+
+def _stair_void(frame: dict) -> tuple:
+    """The slab opening over a stair room's flights and half landing (not its floor landing)."""
+    world = _frame_world(frame)
+    (ax, az), (bx, bz) = world(min(frame["a0"], frame["b0"]), 0.0), world(frame["length"], frame["span"])
+    return (_q(min(ax, bx)), _q(min(az, bz)), _q(max(ax, bx)), _q(max(az, bz)))
+
+
+def _uv_box(world, u0, u1, v0, v1, y0, y1) -> dict:
+    (ax, az), (bx, bz) = world(u0, v0), world(u1, v1)
+    return {"cx": _q((ax + bx) / 2), "cz": _q((az + bz) / 2), "sx": _q(abs(bx - ax)), "sz": _q(abs(bz - az)),
+            "y0": _q(y0), "h": _q(y1 - y0), "rot": 0.0}
+
+
+def _room_stair_boxes(stair: dict, base: float) -> list:
+    f = stair["frame"]
+    world = _frame_world(f)
+    fw, r, tread = stair["flight_width_m"], stair["rise_m"] / stair["risers_total"], stair["tread_m"]
+    n1 = f["t1"] + 1
+    boxes = []
+    for k in range(1, f["t1"] + 1):           # flight A, up from this floor
+        boxes.append(_uv_box(world, f["a0"] + (k - 1) * tread, f["a0"] + k * tread, 0.0, fw,
+                             base + (k - 1) * r, base + k * r))
+    top = base + n1 * r                         # the half landing
+    boxes.append(_uv_box(world, f["landing"], f["length"], 0.0, f["span"], top - LANDING_M, top))
+    for j in range(1, f["t2"] + 1):           # flight B, back to the floor above
+        boxes.append(_uv_box(world, f["landing"] - j * tread, f["landing"] - (j - 1) * tread,
+                             f["span"] - fw, f["span"], top + (j - 1) * r, top + j * r))
+    return boxes
+
+
+def _object_stair_boxes(stair: dict, base: float) -> list:
+    """acs_compiler's straight-run stair: n steps of rise h/n over run d/n."""
+    b = stair["box"]
+    n, d, w = b["n"], b["d"], b["w"]
+    rise, run = b["h"] / n, d / n
+    rot = math.radians(b["rot"])
+    co, sn = math.cos(rot), math.sin(rot)
+    cx, cz = b["center"]
+    boxes = []
+    for i in range(n):
+        local = -d / 2 + run * (i + 0.5)
+        boxes.append({"cx": _q(cx - local * sn), "cz": _q(cz + local * co), "sx": _q(w), "sz": _q(run),
+                      "y0": _q(base + b["y"] + rise * i), "h": _q(rise), "rot": _q(b["rot"])})
+    return boxes
+
+
+def _contract_stair_boxes(model: dict, level: dict, stair: dict, base: float) -> list:
+    """The U-stair contract's own components (acs_stairs), as the approved 3D builds them."""
+    import acs_stairs
+    floor = model["floors"][level["template"]]
+    room = next((r for r in floor["rooms"] if r.get("id") == stair["room_id"]), None)
+    obj = next((o for o in (room or {}).get("objects") or []
+                if isinstance(o, dict) and o.get("id") == stair["object_id"]), None)
+    if obj is None:
+        return []
+    geometry = acs_stairs.resolve_stair_geometry(obj)
+    turns = int(obj["rot"] / 90) % 4
+    ox, oz = room["rect"][0] + obj["x"], room["rect"][1] + obj["z"]
+    boxes = []
+    for part in geometry["components"]:
+        a, y, b = part["center"]
+        sa, sy, sb = part["size"]
+        ta, tb = ((a, b), (-b, a), (-a, -b), (b, -a))[turns]
+        sx, sz = (sa, sb) if turns % 2 == 0 else (sb, sa)
+        boxes.append({"cx": _q(ox + ta), "cz": _q(oz + tb), "sx": _q(sx), "sz": _q(sz),
+                      "y0": _q(base + y - sy / 2), "h": _q(sy), "rot": 0.0})
+    return boxes
+
+
+# ---------------------------------------------------------------------------
+# One approved revision
+# ---------------------------------------------------------------------------
+def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
+    """Every element of every occupied level. ``projections`` maps a level index
+    to its provenance-bound projection (acs_plan_projection.project)."""
+    t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
+    fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    slab_t, outset = _plate(model)
+    default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
+    out = {"schema": SCHEMA, "levels": [], "space_quantities": {}, "space_floors": {}, "losses": [],
+           "wall_thickness_m": _q(t)}
+    losses = out["losses"]
+    connections = {}
+    try:
+        import acs_stairs
+        for c in acs_stairs.stair_connections(model) if acs_stairs.has_u_stairs(model) else []:
+            connections.setdefault(c["target_level_index"], []).append(c["opening"])
+    except ValueError:
+        pass
+    split_levels = []
+    for level in model["levels"]:
+        if level.get("kind") == "roof":
+            continue
+        index = level["index"]
+        lid = "%s.flr_%s" % (building_id, index)
+        rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
+        p = projections[index]
+        draft = DR.level_drafting(model, index, p["primitives"], p["source_map"])
+        el = draft["elements"]
+        offsets = el["floor_offsets"]
+        if offsets:
+            split_levels.append(index)
+        by_id = {r.get("id"): r for r in rooms}
+        walls = _walls(el["wall_pieces"], rooms, t)
+        for k, wall in enumerate(walls):
+            wall["id"] = "%s.wall_%d" % (lid, k + 1)
+        openings, unhosted = [], []
+        for kind, drawn in (("door", draft["doors"]), ("window", draft["windows"]), ("dock", draft["docks"])):
+            extras = el["openings"][kind + "s"]
+            for k, (o, extra) in enumerate(zip(drawn, extras)):
+                oid = "%s.%s_%d" % (lid, kind, k + 1)
+                if extra["height"] is None or (kind == "window" and extra["sill"] is None):
+                    losses.append(_loss("PROPERTY_LOSS", "WARNING", oid,
+                                        "%s %s has no stated height or sill; it is not exported" % (kind, extra["id"])))
+                    continue
+                host = _host(walls, o["axis"], o["fixed"], (o["a"] + o["b"]) / 2)
+                if host is None:
+                    unhosted.append(oid)
+                base = offsets.get(extra["room"], 0.0) + (extra["sill"] or 0.0)
+                openings.append({"id": oid, "kind": kind, "axis": o["axis"], "fixed": o["fixed"], "a": o["a"],
+                                 "b": o["b"], "width": o["width"], "height": _q(extra["height"]), "base": _q(base),
+                                 "host": None if host is None else walls[host]["id"],
+                                 "thickness": t if host is not None else 0.0, "tag": extra["id"],
+                                 "glass": bool(extra.get("glass")), "rooms": o.get("rooms") or [extra["room"]]})
+        if unhosted:
+            # Doors on the edge of an open-plan zone: the model states no wall there.
+            losses.append(_loss("GEOMETRY_LOSS", "WARNING", lid,
+                                "%d door(s)/window(s) on level %s stand where the model states no wall; they are "
+                                "exported without a host wall or opening: %s" % (
+                                    len(unhosted), index, ", ".join(unhosted[:12]) + (" …" if len(unhosted) > 12 else ""))))
+        # Slabs: one per floor level of the level's rooms (split levels apart).
+        holes = [_stair_void(s["frame"]) for s in draft["stairs"]
+                 if s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
+        holes += [(o[0], o[1], o[0] + o[2], o[1] + o[3]) for o in connections.get(index, [])]
+        groups = {}
+        for room in rooms:
+            groups.setdefault(offsets.get(room.get("id"), 0.0), []).append(room)
+        slabs = []
+        for offset in sorted(groups):
+            rects = [(r["rect"][0] - outset, r["rect"][1] - outset, r["rect"][0] + r["rect"][2] + outset,
+                      r["rect"][1] + r["rect"][3] + outset) for r in groups[offset]]
+            profiles = _profiles(rects, holes)
+            if profiles:
+                slabs.append({"id": "%s.slab%s" % (lid, "" if offset == 0 else "_%+.2f" % offset),
+                              "top": _q(offset), "thickness": _q(slab_t), "profiles": profiles,
+                              "rooms": sorted(str(r.get("id")) for r in groups[offset])})
+        # Stairs: each connection once, on the floor it rises from.
+        stairs = []
+        for k, s in enumerate(draft["stairs"]):
+            base = offsets.get(s["room_id"], 0.0)
+            sid = "%s.stair_%d" % (lid, k + 1)
+            if s.get("basis") == "STAIR_ROOM":
+                if s["role"] not in ("up", "both"):
+                    if s["role"] == "none":
+                        losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", sid,
+                                            "stair room %s connects to no other floor; no IfcStair" % s["room_id"]))
+                    continue
+                boxes = _room_stair_boxes(s, base)
+                kind = "HALF_TURN_STAIR"
+                basis = "STATED_BY_THE_MODEL" if not (s["drafting_defaults"] or s["fitted"]) else "DRAFTING_STANDARDS"
+                if basis != "STATED_BY_THE_MODEL":
+                    losses.append(_loss("PROPERTY_LOSS", "WARNING", sid,
+                                        "stair room %s: %s not stated in the model; flights use drafting standards"
+                                        % (s["room_id"], ", ".join(s["drafting_defaults"] + s["fitted"]))))
+                risers, treads = s["risers_total"], s["frame"]["t1"] + s["frame"]["t2"]
+            elif s.get("basis") == "STAIR_OBJECT":
+                boxes = _object_stair_boxes(s, base)
+                kind, basis = "STRAIGHT_RUN_STAIR", "APPROVED_3D_STRAIGHT_RUN"
+                risers, treads = s["box"]["n"], s["box"]["n"]
+            else:
+                if s["role"] != "up" or not s.get("own"):
+                    continue
+                boxes = _contract_stair_boxes(model, level, s, base)
+                kind, basis = "HALF_TURN_STAIR", "U_STAIR_CONTRACT"
+                risers, treads = 2 * s["risers_per_flight"], 2 * (s["risers_per_flight"] - 1)
+            if boxes:
+                stairs.append({"id": sid, "room": s["room_id"], "object": s.get("object_id"), "type": kind,
+                               "basis": basis, "boxes": boxes, "risers": risers, "treads": treads,
+                               "riser_m": _q(s["riser_m"]), "tread_m": _q(s["tread_m"])})
+        # Area quantities, from the sheets' own figures.
+        for tag in draft["tags"]:
+            room_id = next((pr["source"]["room_id"] for pr in p["primitives"] if pr["source_id"] == tag["source_id"]), None)
+            room = by_id.get(room_id) or {}
+            height = room.get("wall_h", room.get("height", default_h))
+            sid = "%s.flr_%s.%s.%s" % (building_id, index, level["template"], room_id)
+            out["space_quantities"][sid] = {
+                "NetFloorArea": tag["net_area_m2"], "GrossFloorArea": tag["axis_area_m2"],
+                "Height": _q(height) if _num(height) else None,
+                "GrossPerimeter": _q(2 * (tag["rect"][2] + tag["rect"][3]))}
+            if room_id in offsets:
+                out["space_floors"][(index, str(room_id))] = offsets[room_id]
+        for row in draft["skipped"]:
+            if row.get("reason", "").startswith("ROOM_FLOOR_LEVEL"):
+                losses.append(_loss("PROPERTY_LOSS", "WARNING", "%s.%s" % (lid, row["room_id"]),
+                                    "room %s states a floor_level that cannot be used (%s); it stands at its level"
+                                    % (row["room_id"], row["reason"])))
+            elif row.get("reason", "").startswith("STAIR"):
+                losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", "%s.%s" % (lid, row["room_id"]),
+                                    "stair in %s is not drawn or exported (%s)" % (row["room_id"], row["reason"])))
+        out["levels"].append({"index": index, "id": lid, "walls": walls, "openings": openings, "slabs": slabs,
+                              "stairs": stairs})
+    _summary_losses(model, out, split_levels, slab_t)
+    out["counts"] = {
+        "walls": sum(len(lv["walls"]) for lv in out["levels"]),
+        "doors": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] in ("door", "dock")),
+        "windows": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] == "window"),
+        "openings": sum(1 for lv in out["levels"] for o in lv["openings"] if o["host"]),
+        "slabs": sum(len(lv["slabs"]) for lv in out["levels"]),
+        "stairs": sum(len(lv["stairs"]) for lv in out["levels"]),
+        "space_quantity_sets": len(out["space_quantities"]),
+    }
+    return out
+
+
+def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -> None:
+    """What the IFC does not carry, stated once each (never an empty list)."""
+    losses = out["losses"]
+    losses.append(_loss("PROPERTY_LOSS", "INFO", None,
+                        "slab thickness is not stated in the canonical model; slabs use the approved 3D's "
+                        "level plate (%.2f m), top at each floor" % slab_t))
+    losses.append(_loss("PROPERTY_LOSS", "INFO", None,
+                        "materials, wall layers, fire ratings and door operation (swing side and hand) are not "
+                        "stated in the model and are not exported"))
+    losses.append(_loss("UNSUPPORTED_ENTITY", "INFO", None,
+                        "roof construction, structural grid, columns, foundations and MEP are not modelled "
+                        "and are not exported"))
+    if split_levels:
+        losses.append(_loss("GEOMETRY_LOSS", "WARNING", None,
+                            "split levels on level(s) %s: each room's floor and walls stand at its stated "
+                            "floor_level; the platform edge or ramp between floors is not modelled"
+                            % ", ".join(str(i) for i in split_levels)))
+    counts = {c: 0 for c in NOT_EXPORTED_COLLECTIONS}
+    other_objects = 0
+    for level in model.get("levels") or []:
+        floor = model["floors"].get(level.get("template")) or {}
+        for room in floor.get("rooms") or []:
+            for c in NOT_EXPORTED_COLLECTIONS:
+                counts[c] += len(room.get(c) or []) if isinstance(room.get(c), list) else 0
+            other_objects += sum(1 for o in room.get("objects") or []
+                                 if isinstance(o, dict) and o.get("kind") != "stairs"
+                                 and not DR._plain_stair_object(o))
+    names = {"furniture": "furniture", "points": "electrical and lighting points", "racks": "racks",
+             "lanes": "lanes and conveyors", "stations": "work stations"}
+    for c in NOT_EXPORTED_COLLECTIONS:
+        if counts[c]:
+            losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
+                                "%d %s (per level they appear on) are not exported to IFC" % (counts[c], names[c])))
+    if other_objects:
+        losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
+                            "%d room objects other than stairs are not exported to IFC" % other_objects))
+    site = model.get("site") if isinstance(model.get("site"), dict) else {}
+    if site.get("features"):
+        losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", None,
+                            "site features (pools, gardens, paving, gates) are drawn on the sheets but not "
+                            "exported to IFC"))
+
+
+# ---------------------------------------------------------------------------
+# STEP writing (acs_bim.serialise_ifc extension)
+# ---------------------------------------------------------------------------
+class Writer:
+    """Prepares the exchange's split-level spaces and writes the elements."""
+
+    def __init__(self, elements: dict):
+        self.elements = elements
+        self.written = {}
+
+    def prepare(self, exchange: dict) -> None:
+        floors = self.elements["space_floors"]
+        for space in exchange.get("spaces") or []:
+            offset = floors.get((space["level_index"], space["number"]))
+            if offset:
+                space["base_offset"] = offset
+                space["floor_elevation"] = space["elevation"] + offset
+
+    def write(self, f, refs: dict) -> None:
+        import acs_bim as B
+        guid, owner, ctx = refs["guid"], refs["owner"], refs["context"]
+        counts = {"IFCWALL": 0, "IFCDOOR": 0, "IFCWINDOW": 0, "IFCOPENINGELEMENT": 0, "IFCSLAB": 0, "IFCSTAIR": 0,
+                  "IFCELEMENTQUANTITY": 0}
+        s = B.step_string
+
+        def body(*solids):
+            shp = f.add("IFCSHAPEREPRESENTATION", "%s,'Body','SweptSolid',(%s)" % (ctx, ",".join(solids)))
+            return f.add("IFCPRODUCTDEFINITIONSHAPE", "$,$,(%s)" % shp)
+
+        def box(x_dim, y_dim, depth, at_x=0.0, at_y=0.0, base=0.0, rot=0.0, centred=False):
+            position = f.axis2(0.0, 0.0) if centred else f.axis2(x_dim / 2.0, 0.0)
+            prof = f.add("IFCRECTANGLEPROFILEDEF", ".AREA.,$,%s,%s,%s" % (position, f.real(x_dim), f.real(y_dim)))
+            return f.add("IFCEXTRUDEDAREASOLID", "%s,%s,%s,%s" % (
+                prof, f.axis(at_x, at_y, base, rot), f.direction(0.0, 0.0, 1.0), f.real(depth)))
+
+        def pset(cid, name, owner_refs, props):
+            values = [f.add("IFCPROPERTYSINGLEVALUE", "%s,$,%s,$" % (s(k), v)) for k, v in props]
+            ps = f.add("IFCPROPERTYSET", "'%s',%s,%s,$,(%s)" % (guid(cid + ":" + name), owner, s(name), ",".join(values)))
+            f.add("IFCRELDEFINESBYPROPERTIES", "'%s',%s,$,$,(%s),%s" % (
+                guid(cid + ":" + name + ":link"), owner, ",".join(owner_refs), ps))
+
+        def label(text):
+            return "IFCLABEL(%s)" % s(text)
+
+        def start(axis, fixed, u):
+            """Storey-local IFC point and angle of a wall line's low end."""
+            if axis == "x":
+                return u, B._ifc_y(fixed), 0.0
+            return fixed, B._ifc_y(u), B._ifc_rot(90.0)
+
+        for level in self.elements["levels"]:
+            parent = refs["storey_placements"].get(level["index"])
+            contained = refs["contained"].setdefault(level["index"], [])
+            wall_refs = {}
+            for wall in level["walls"]:
+                x, y, rot = start(wall["axis"], wall["fixed"], wall["u0"])
+                length = wall["u1"] - wall["u0"]
+                pl = f.placement(parent, x, y, wall["base"], rot)
+                solid = box(length, float(self._t(wall)), wall["height"])
+                kind = WALL_TYPE[wall["category"]]
+                ref = f.add("IFCWALL", "'%s',%s,%s,%s,%s,%s,%s,$,.%s." % (
+                    guid(wall["id"]), owner, s(wall["id"]), s(", ".join(wall["rooms"]) or None),
+                    s("GLAZED_PARTITION") if kind == "USERDEFINED" else "$", pl, body(solid), kind))
+                wall_refs[wall["id"]] = ref
+                contained.append(ref)
+                counts["IFCWALL"] += 1
+                pset(wall["id"], "Pset_WallCommon", [ref], [("IsExternal", "IFCBOOLEAN(%s)" % (
+                    ".T." if wall["external"] else ".F."))])
+                pset(wall["id"], "ACS_ElementSource", [ref], [("Basis", label(wall["basis"])),
+                                                              ("CanonicalRooms", "IFCTEXT(%s)" % s(", ".join(wall["rooms"])))])
+            for o in level["openings"]:
+                x, y, rot = start(o["axis"], o["fixed"], o["a"])
+                width = o["b"] - o["a"]
+                if o["host"]:
+                    void = f.add("IFCOPENINGELEMENT", "'%s',%s,%s,$,$,%s,%s,$,.OPENING." % (
+                        guid(o["id"] + ":void"), owner, s(o["id"] + ":void"), f.placement(parent, x, y, o["base"], rot),
+                        body(box(width, o["thickness"] + OPENING_EXTRA_M, o["height"]))))
+                    f.add("IFCRELVOIDSELEMENT", "'%s',%s,$,$,%s,%s" % (
+                        guid(o["id"] + ":voids"), owner, wall_refs[o["host"]], void))
+                    counts["IFCOPENINGELEMENT"] += 1
+                pane = WINDOW_PANE_M if o["kind"] == "window" else DOOR_LEAF_M
+                shape = body(box(width, pane, o["height"]))
+                pl = f.placement(parent, x, y, o["base"], rot)
+                if o["kind"] == "window":
+                    ref = f.add("IFCWINDOW", "'%s',%s,%s,$,$,%s,%s,%s,%s,%s,.WINDOW.,.NOTDEFINED.,$" % (
+                        guid(o["id"]), owner, s(o["id"]), pl, shape, s(o["tag"]), f.real(o["height"]), f.real(width)))
+                    counts["IFCWINDOW"] += 1
+                else:
+                    ref = f.add("IFCDOOR", "'%s',%s,%s,$,%s,%s,%s,%s,%s,%s,.DOOR.,.NOTDEFINED.,$" % (
+                        guid(o["id"]), owner, s(o["id"]), s("OVERHEAD_DOCK_DOOR") if o["kind"] == "dock" else "$",
+                        pl, shape, s(o["tag"]), f.real(o["height"]), f.real(width)))
+                    counts["IFCDOOR"] += 1
+                if o["host"]:
+                    f.add("IFCRELFILLSELEMENT", "'%s',%s,$,$,%s,%s" % (guid(o["id"] + ":fills"), owner, void, ref))
+                contained.append(ref)
+            for slab in level["slabs"]:
+                solids = []
+                for outer, holes in slab["profiles"]:
+                    curve = self._polyline(f, outer)
+                    if holes:
+                        prof = f.add("IFCARBITRARYPROFILEDEFWITHVOIDS", ".AREA.,$,%s,(%s)" % (
+                            curve, ",".join(self._polyline(f, h) for h in holes)))
+                    else:
+                        prof = f.add("IFCARBITRARYCLOSEDPROFILEDEF", ".AREA.,$,%s" % curve)
+                    solids.append(f.add("IFCEXTRUDEDAREASOLID", "%s,%s,%s,%s" % (
+                        prof, f.axis(0.0, 0.0, slab["top"] - slab["thickness"]), f.direction(0.0, 0.0, 1.0),
+                        f.real(slab["thickness"]))))
+                ref = f.add("IFCSLAB", "'%s',%s,%s,$,$,%s,%s,$,.FLOOR." % (
+                    guid(slab["id"]), owner, s(slab["id"]), f.placement(parent, 0.0, 0.0, 0.0), body(*solids)))
+                contained.append(ref)
+                counts["IFCSLAB"] += 1
+                pset(slab["id"], "ACS_ElementSource", [ref], [
+                    ("Basis", label("APPROVED_3D_LEVEL_PLATE")), ("ThicknessStated", "IFCBOOLEAN(.F.)")])
+            for stair in level["stairs"]:
+                solids = [box(b["sx"], b["sz"], b["h"], b["cx"], B._ifc_y(b["cz"]), b["y0"], B._ifc_rot(b["rot"]),
+                              centred=True) for b in stair["boxes"]]
+                ref = f.add("IFCSTAIR", "'%s',%s,%s,%s,$,%s,%s,$,.%s." % (
+                    guid(stair["id"]), owner, s(stair["id"]), s(stair["room"]), f.placement(parent, 0.0, 0.0, 0.0),
+                    body(*solids), stair["type"]))
+                contained.append(ref)
+                counts["IFCSTAIR"] += 1
+                pset(stair["id"], "Pset_StairCommon", [ref], [
+                    ("NumberOfRiser", "IFCCOUNTMEASURE(%s)" % f.real(stair["risers"])),
+                    ("NumberOfTreads", "IFCCOUNTMEASURE(%s)" % f.real(stair["treads"])),
+                    ("RiserHeight", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(stair["riser_m"])),
+                    ("TreadLength", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(stair["tread_m"]))])
+                pset(stair["id"], "ACS_ElementSource", [ref], [("Basis", label(stair["basis"]))])
+        for cid, ref in sorted(refs["spaces"].items()):
+            q = self.elements["space_quantities"].get(cid)
+            if not q:
+                continue
+            rows = [f.add("IFCQUANTITYAREA", "'NetFloorArea',$,$,%s,$" % f.real(q["NetFloorArea"])),
+                    f.add("IFCQUANTITYAREA", "'GrossFloorArea',$,$,%s,$" % f.real(q["GrossFloorArea"])),
+                    f.add("IFCQUANTITYLENGTH", "'GrossPerimeter',$,$,%s,$" % f.real(q["GrossPerimeter"]))]
+            if q["Height"] is not None:
+                rows.append(f.add("IFCQUANTITYLENGTH", "'Height',$,$,%s,$" % f.real(q["Height"])))
+            qset = f.add("IFCELEMENTQUANTITY", "'%s',%s,'Qto_SpaceBaseQuantities',$,%s,(%s)" % (
+                guid(cid + ":qto"), owner,
+                s("ACS: net between wall faces; gross to wall centre lines (room rectangle)"), ",".join(rows)))
+            f.add("IFCRELDEFINESBYPROPERTIES", "'%s',%s,$,$,(%s),%s" % (guid(cid + ":qto:link"), owner, ref, qset))
+            counts["IFCELEMENTQUANTITY"] += 1
+        self.written = counts
+
+    def _t(self, wall):
+        return self.elements.get("wall_thickness_m", 0.2)
+
+    @staticmethod
+    def _polyline(f, loop):
+        import acs_bim as B
+        points = [f.point(x, B._ifc_y(z)) for x, z in loop]
+        return f.add("IFCPOLYLINE", "(%s)" % ",".join(points + points[:1]))

@@ -224,7 +224,16 @@ def elevator(program, brief):
     if stated is not None:
         return stated is True
     text = brief.replace('أ', 'ا').replace('إ', 'ا') if isinstance(brief, str) else ''
-    return bool(_ELEVATOR_WORD.search(text)) and not _NO_ELEVATOR.search(text)
+    if _ELEVATOR_WORD.search(text):
+        return not _NO_ELEVATOR.search(text)
+    return lift_assumed(program, brief)
+
+
+def lift_assumed(program, brief):
+    """No lift stated or written, four or more storeys: ACS's disclosed lift
+    assumption (acs_apartment_quality.LIFT_NOTE)."""
+    from acs_apartment_quality import lift_assumed as assumed
+    return program['core'].get('elevator') is None and assumed(len(program['levels']), brief)
 
 
 def core_rects(position, envelope, with_lift):
@@ -380,6 +389,10 @@ def manifest(program, brief, requirements, rules=None):
         assumptions.append('الدرج (' + _fmt(STAIR_W) + ' × ' + _fmt(STAIR_D) + ' م)' + (' والمصعد (' + _fmt(LIFT_W) + ' × '
                            + _fmt(LIFT_D) + ' م)' if lift else '') + ' في الموضع نفسه بكل الأدوار عند x = ' + _fmt(x)
                            + ' وz = ' + _fmt(z) + ' م حسب موضع النواة في الوصف؛ مقاسات تخطيطية تحتاج مراجعة.')
+    if lift and lift_assumed(program, brief) and not _ELEVATOR_WORD.search(
+            brief.replace('أ', 'ا').replace('إ', 'ا') if isinstance(brief, str) else ''):
+        from acs_apartment_quality import LIFT_NOTE
+        assumptions.append(LIFT_NOTE)
     meta = {'assumptions': assumptions, 'acs_manifest_source': 'confirmed_floor_program'}
     if land:
         meta['acs_plot'] = land
