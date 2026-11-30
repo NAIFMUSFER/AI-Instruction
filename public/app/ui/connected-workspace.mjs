@@ -7,6 +7,29 @@ import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {arabicDigits,floorLabel,planRoomName,roleName,roomLabelLayout} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
+// The 3D viewer, its realism layer, album views and three.js load only when 3D is
+// opened (review 2026-11-30, #22): imported with the page, one failed load of three
+// stopped the whole signed-in workspace. 2D review, approval and every download
+// never wait on it; a failed load says so in the viewer and can be tried again.
+// The only loader of the route: one import() per module, in the order that
+// tools/frontend_viewer.txt declares.
+export const VIEWER_UNAVAILABLE='تعذّر تحميل العرض ثلاثي الأبعاد الآن. تحقق من الاتصال ثم اضغط عرض 3D مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
+let viewerModule=null;
+async function viewerRoute(){
+  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
+  try{return await viewerModule;}
+  catch(error){
+    viewerModule=null;   // a later press tries again
+    const host=$('cwViewer');if(host){host.hidden=false;showViewerFallback(host,VIEWER_UNAVAILABLE);}
+    throw Object.assign(new Error(VIEWER_UNAVAILABLE),{code:'VIEWER_UNAVAILABLE'});
+  }
+}
+async function showApprovedGLTF(...args){return (await viewerRoute()).showApprovedGLTF(...args);}
+async function showDesignerModel(...args){return (await viewerRoute()).showDesignerModel(...args);}
+// What leaves for the provider when the design starts from the owner's drawing (review
+// 2026-11-30, #3): acs_designer_workspace.read_plan cuts a PDF to the chosen page, and
+// purge_now deletes the files when the run ends; public/privacy.html says the same.
+export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل دور إلى Anthropic (مزوّد الذكاء الاصطناعي) للتصميم: من ملف PDF الصفحة المختارة وحدها لا الملف كله، والصورة كما هي، وملف DXF كاملًا مع صورة الجزء المختار؛ وتُحذف من Anthropic بعد انتهاء التصميم.';
 
 const $ = id => document.getElementById(id);
 const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',program:'المتطلبات المقاسة',topology:'الترابط والفتحات',vertical_circulation:'محاذاة النوى بين الأدوار',warehouse_expansion_reserve:'حماية مساحة التوسّع المعلنة',regulatory_compliance:'الامتثال التنظيمي',structural_safety:'السلامة الإنشائية'};
@@ -756,10 +779,6 @@ const DESIGN_NOTE=/^تصميم ACS Designer · task:([0-9a-f-]{36})$/;
 // acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».
 const PLAN_BRIEF='صمّم المبنى كما في مخططي المرفوع.';
 const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoCAD ‏DXF','model.glb':'المجسم GLB','report.md':'تقرير التصميم','program.json':'برنامج المشروع JSON','building.json':'نموذج المبنى JSON'};
-// What leaves for the provider when the design starts from the owner's drawing (review
-// 2026-11-30, #3): acs_designer_workspace.read_plan cuts a PDF to the chosen page, and
-// purge_now deletes the files when the run ends; public/privacy.html says the same.
-export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل دور إلى Anthropic (مزوّد الذكاء الاصطناعي) للتصميم: من ملف PDF الصفحة المختارة وحدها لا الملف كله، والصورة كما هي، وملف DXF كاملًا مع صورة الجزء المختار؛ وتُحذف من Anthropic بعد انتهاء التصميم.';
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
 async function designFull(){
@@ -864,7 +883,7 @@ const beforeEdits=origin=>origin&&!origin.direct?(origin.version?'من النس�
 // only). Used for a designer version whose approved ACS 3D cannot be built yet.
 async function showDesignerModel3D(job,origin=null){
   const revisionId=state?.revision_id,epoch=revisionEpoch,current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
-  const viewer=await loadViewer();if(!viewer||!current())return;
+  await viewerRoute();   // before the model is downloaded: a viewer that cannot load says so first
   const files=(await api({action:'designer_files',job_id:job})).files||[];
   const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
   if(!glb)throw new Error('لا يوجد مجسّم من المصمم لهذه النسخة.');
@@ -872,7 +891,7 @@ async function showDesignerModel3D(job,origin=null){
   const d=await api({action:'designer_file',job_id:job,file_id:glb.file_id});
   if(!current())return;
   clearViewer();const host=$('cwViewer');host.hidden=false;
-  const dispose=await viewer.showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,
+  const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
@@ -1262,24 +1281,6 @@ function bytes64(str){
   for(let i=0;i<binary.length;i++)out[i]=binary.charCodeAt(i);
   return out;
 }
-// The 3D viewer, its realism layer and three.js load only when 3D is opened
-// (review 2026-11-30, #22): imported with the page, a failed load of three
-// stopped the whole signed-in workspace. 2D review, approval and every file
-// download never wait on it; a failed load says so and can be tried again.
-// The only loader of the viewer route (tools/frontend_viewer.txt).
-export const VIEWER_UNAVAILABLE='تعذّر تحميل العرض ثلاثي الأبعاد الآن. تحقق من الاتصال ثم اضغط عرض 3D مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
-let viewerModule=null;
-async function loadViewer(){
-  // One import() per module of the route, in its declared order (tools/frontend_viewer.txt).
-  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
-  try{return await viewerModule;}
-  catch(error){
-    viewerModule=null;   // a later press tries again
-    status(VIEWER_UNAVAILABLE,true);
-    const host=$('cwViewer');if(host){host.hidden=false;showViewerFallback(host,VIEWER_UNAVAILABLE);}
-    return null;
-  }
-}
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
 // («كل الأدوار»): the SVG stacks the sheets, the DXF puts each floor on its own
 // L0-/L1- layers. The single-floor file of the floor on screen stays as it was.
@@ -1287,8 +1288,6 @@ async function exportFile(format, display=false, allLevels=false){
   const revisionId=state?.revision_id, epoch=revisionEpoch;
   if(!revisionId)return;
   const levelIndex=allLevels&&['svg','dxf'].includes(format)?'all':packet.projections[Number($('cwLevel').value)||0].level_index;
-  const viewer=display?await loadViewer():null;
-  if(display&&!viewer)return;
   if(display)clearViewer();
   const viewEpoch=viewerEpoch;
   const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&(!display||(viewerEpoch===viewEpoch&&activeStep===4));
@@ -1300,7 +1299,7 @@ async function exportFile(format, display=false, allLevels=false){
   if(display){
     const host=$('cwViewer');host.hidden=false;
     try{
-      const dispose=await viewer.showApprovedGLTF(host,bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:data.receipt,
+      const dispose=await showApprovedGLTF(host,bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:data.receipt,
         onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
         onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
       if(!current()){dispose?.();return;}
