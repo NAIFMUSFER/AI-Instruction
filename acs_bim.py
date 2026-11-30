@@ -576,8 +576,14 @@ def _opening_record(bid, lv, r, op, j, kind, x, z, w, d, elev, rh):
             "authoring_space_id": "%s.%s" % (lv.get("template"), r.get("id"))}
 
 
-def serialise_ifc(exchange, generated_at=None):
-    """يكتب ملفّ IFC4 حقيقياً بصيغة ISO-10303-21. الجسم حتمي بالكامل."""
+def serialise_ifc(exchange, generated_at=None, extension=None):
+    """يكتب ملفّ IFC4 حقيقياً بصيغة ISO-10303-21. الجسم حتمي بالكامل.
+
+    ``extension`` (optional) writes further products before the storey
+    containment relations: ``extension.write(f, refs)``. A space may carry
+    ``base_offset`` (its floor above the storey) and ``floor_elevation``; both
+    are absent from build_exchange's own output, so its bytes do not change.
+    """
     f = StepFile(exact_numbers=(exchange.get("config") or {}).get("scope") == "SPACES_ONLY")
     mh = exchange.get("model_hash")
     sch = exchange["schema_version"]
@@ -647,7 +653,7 @@ def serialise_ifc(exchange, generated_at=None):
         x, z, w, d = sp["footprint"]
         # The placement is the canonical north-west corner; the footprint
         # extends east (+X) and south (-Y in IFC).
-        pl = f.placement(local(sp["level_index"]), x, _ifc_y(z), 0.0)
+        pl = f.placement(local(sp["level_index"]), x, _ifc_y(z), sp.get("base_offset", 0.0))
         half_w = w / 2.0 if f.exact_numbers else _q(w / 2.0)
         half_d = d / 2.0 if f.exact_numbers else _q(d / 2.0)
         prof = f.add("IFCRECTANGLEPROFILEDEF", ".AREA.,$,%s,%s,%s"
@@ -659,7 +665,7 @@ def serialise_ifc(exchange, generated_at=None):
         pds = f.add("IFCPRODUCTDEFINITIONSHAPE", "$,$,(%s)" % shp)
         ref = f.add("IFCSPACE", "'%s',%s,%s,$,$,%s,%s,%s,.ELEMENT.,.INTERNAL.,%s"
                     % (guid(sp["canonical_id"]), owner, step_string(sp["name"]), pl, pds,
-                       step_string(sp["number"]), f.real(sp["elevation"])))
+                       step_string(sp["number"]), f.real(sp.get("floor_elevation", sp["elevation"]))))
         space_refs[sp["canonical_id"]] = ref
         contained.setdefault(sp["level_index"], []).append(ref)
 
@@ -816,6 +822,11 @@ def serialise_ifc(exchange, generated_at=None):
                        step_string(st["canonical_id"]), pl, pds))
         contained.setdefault(st["level_index"], []).append(ref)
 
+    if extension is not None:
+        extension.write(f, {"guid": guid, "owner": owner, "context": ctx, "building": bldg,
+                            "storey_placements": dict(storey_pl), "contained": contained,
+                            "spaces": dict(space_refs)})
+
     for lv in exchange["levels"]:
         items = contained.get(lv["index"]) or []
         if not items:
@@ -841,8 +852,13 @@ def serialise_ifc(exchange, generated_at=None):
             "body_hash": _sha256_text(body)}
 
 
-def export_ifc(project, options=None, generated_at=None):
-    """تصدير كامل: بناء، تحقّق، تسلسل، ثم بيان. النموذج لا يتغيّر."""
+def export_ifc(project, options=None, generated_at=None, extension=None):
+    """تصدير كامل: بناء، تحقّق، تسلسل، ثم بيان. النموذج لا يتغيّر.
+
+    ``extension`` (optional): ``prepare(exchange)`` runs after validation and
+    may set a space's ``base_offset``/``floor_elevation``; ``write`` is handed to
+    serialise_ifc. Without it the export is exactly as before.
+    """
     before_hash = project.get("model_hash")
     before_rev = project.get("current_revision")
     built = build_exchange(project, options)
@@ -853,7 +869,9 @@ def export_ifc(project, options=None, generated_at=None):
     issues = validate_exchange(ex)
     if any(i["blocking"] for i in issues):
         return {"valid": False, "issues": issues, "file": None, "manifest": None}
-    ser = serialise_ifc(ex, generated_at)
+    if extension is not None:
+        extension.prepare(ex)
+    ser = serialise_ifc(ex, generated_at, extension)
     manifest = {
         "export_id": "bimexp_" + _sha16({"m": ex["model_hash"], "c": ex["config_hash"],
                                          "s": ex["schema_version"]}),
@@ -1732,7 +1750,11 @@ def stage_import(text, file_name=None, options=None, import_id=None, imported_at
                 "IFCMEASUREWITHUNIT", "IFCDIMENSIONALEXPONENTS", "IFCPERSON",
                 "IFCORGANIZATION", "IFCPERSONANDORGANIZATION", "IFCAPPLICATION",
                 "IFCOWNERHISTORY", "IFCGEOMETRICREPRESENTATIONCONTEXT",
-                "IFCPROPERTYSET", "IFCPROPERTYSINGLEVALUE"):
+                "IFCPROPERTYSET", "IFCPROPERTYSINGLEVALUE",
+                # Resources without a GlobalId (their first value is a name): the
+                # approved IFC's space quantities and slab outline profiles.
+                "IFCELEMENTQUANTITY", "IFCQUANTITYAREA", "IFCQUANTITYLENGTH", "IFCQUANTITYVOLUME",
+                "IFCQUANTITYCOUNT", "IFCARBITRARYCLOSEDPROFILEDEF", "IFCARBITRARYPROFILEDEFWITHVOIDS"):
             continue
         support = _support_of(t)
         gid = _arg(e, 0)

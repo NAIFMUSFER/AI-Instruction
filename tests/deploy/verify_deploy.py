@@ -912,7 +912,7 @@ image_files = set(copied)
 OFFLINE_TOOLS = []
 # The compiler is now an approved-artifact worker. It is intentionally lazy:
 # loading the Plan command boundary still imports no compiler or provider.
-ARTIFACT_WORKERS = ['acs_compiler.py', 'acs_pbr.py', 'acs_bim.py']
+ARTIFACT_WORKERS = ['acs_compiler.py', 'acs_pbr.py', 'acs_bim.py', 'acs_plan_ifc_elements.py']
 for t in ARTIFACT_WORKERS:
     chk('the approved-artifact worker %s is packaged' % t, t in image_files)
 chk('artifact compilation resolves an exact stored approval before deriving files',

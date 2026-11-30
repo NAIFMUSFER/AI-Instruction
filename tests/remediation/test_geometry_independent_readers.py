@@ -70,7 +70,12 @@ class IndependentGeometryReaders(unittest.TestCase):
             f=ifcopenshell.open(str(self.root/(name+'.ifc')))
             logger=ifcopenshell.validate.json_logger();ifcopenshell.validate.validate(f,logger)
             self.assertEqual(logger.statements,[],str(logger.statements))
-            self.assertEqual(f.schema,'IFC4');self.assertFalse(f.by_type('IfcWall'))
+            self.assertEqual(f.schema,'IFC4')
+            # QA E-4 (2026-11-29): the approved IFC carries the walls the sheets draw,
+            # each contained in its storey, never the general exporter's placeholder walls.
+            walls=f.by_type('IfcWall');self.assertTrue(walls);self.assertFalse(f.by_type('IfcWallStandardCase'))
+            held={e.GlobalId for rel in f.by_type('IfcRelContainedInSpatialStructure') for e in rel.RelatedElements}
+            self.assertTrue(all(w.GlobalId in held for w in walls))
             spaces=f.by_type('IfcSpace');self.assertEqual(len(spaces),sum(len(model['floors'][l['template']]['rooms']) for l in model['levels']))
             self.assertEqual(len({s.GlobalId for s in spaces}),len(spaces))
             settings=ifcopenshell.geom.settings();settings.set(settings.USE_WORLD_COORDS,True)
@@ -116,8 +121,12 @@ class IndependentGeometryReaders(unittest.TestCase):
         self.assertEqual(len(f.by_type('IfcBuildingStorey')),len(base['levels']))
         self.assertEqual(len(f.by_type('IfcSpace')),sum(len(base['floors'][l['template']]['rooms']) for l in base['levels']))
         self.assertEqual(len(f.by_type('IfcRoof')),0)
-        self.assertEqual(len(f.by_type('IfcElementQuantity')),0)
-        self.assertEqual(receipt['ifc_content_scope'],'SPACES_AND_UNOCCUPIED_ROOF_REFERENCES')
+        # Area quantities on every occupied space only, never on a roof reference (QA E-4).
+        quantities=f.by_type('IfcElementQuantity')
+        self.assertEqual(len(quantities),len(f.by_type('IfcSpace')))
+        measured={o.GlobalId for rel in f.by_type('IfcRelDefinesByProperties') if rel.RelatingPropertyDefinition.is_a('IfcElementQuantity') for o in rel.RelatedObjects}
+        self.assertEqual(measured,{s.GlobalId for s in f.by_type('IfcSpace')})
+        self.assertEqual(receipt['ifc_content_scope'],'SPACES_PLAN_ELEMENTS_AND_UNOCCUPIED_ROOF_REFERENCES')
         self.assertEqual(receipt['ifc_manifest']['level_count'],len(base['levels']))
         self.assertEqual(receipt['ifc_manifest']['roof_level_count'],1)
         self.assertEqual(receipt['ifc_manifest']['roof_reference_count'],len(rooms))
