@@ -369,7 +369,13 @@ READ_SYSTEM = (
     "ولكل غرفة windows: النوافذ المرسومة في الصورة فقط (رمز نافذة ظاهر في جدار الغرفة الخارجي)، كل نافذة "
     '{"edge":"N|S|E|W","offset":0.0,"width":1.2} بالمتر وبالاصطلاح نفسه للحافة وoffset كما في الأبواب. '
     "لا تختلق نوافذ غير مرسومة، ولا تضع نافذة على جدار يفصل الغرفة عن غرفة أخرى. "
-    "الغرفة التي لا تظهر لها نافذة تأخذ windows=[]. ")
+    "الغرفة التي لا تظهر لها نافذة تأخذ windows=[]. "
+    # Live 2026-11-30 (the owner's coloured villa plan): the garden and the parking
+    # came back as rooms, and the written sizes were not kept with each room.
+    "ما خارج المبنى ليس غرفًا: الحديقة والأشجار والمسطحات الخضراء ومواقف السيارات والممشى الخارجي والارتدادات "
+    'تُخرج في site.garden، كل عنصر {"name":"...","kind":"garden|parking|path","rect":[x,z,w,d]}، ولا تُخرج في rooms. '
+    "إن كُتبت أبعاد غرفة على الرسم فأضف لها dims=[العرض,العمق] كما كُتبت بالمتر (العرض على محور x). "
+    "الغرفتان المتجاورتان تتشاركان جدارًا واحدًا: اجعل حافتيهما على الإحداثي نفسه دون تداخل. ")
 NO_INVENTION = "لا تختلق أبوابًا غير مرسومة، ولا أثاثًا أو تجهيزات. "
 SHAPE = ('الهيكل: {"site":{"w":20,"d":25},"floor_height":3.2,"wall_h":3,"wall_t":0.2,'
          '"levels":[{"index":0,"template":"ground"}],"floors":{"ground":{"rooms":[]}},"meta":{"added":[]}}. '
@@ -1107,7 +1113,16 @@ MALFORMED = {"ACS_UPSTREAM_INVALID_JSON", "ACS_UPSTREAM_TRUNCATED", "ACS_UPSTREA
 def _read_floor(floor, prompt, system, brief, budget, reserve, cad=None):
     """At most two readings of one image; the re-read never spends a call that a
     later floor needs. A malformed reply is read again once (U11). ``cad``: the
-    rooms a DXF part draws; each reading's rooms take their rectangles (N-2)."""
+    rooms a DXF part draws; each reading's rooms take their rectangles (N-2).
+
+    Each reading is first made consistent without guessing (acs_plan_read_repair:
+    site items out of the rooms, the written sizes, one wall where it was read
+    twice, the plot line), each change said. When the last allowed reading still
+    fails the geometry, the best one is kept as a draft cut where it overlaps, each
+    cut named for the room editor (live 2026-11-30: the owner's villa plan failed
+    twice with «لم تُحفظ نسخة جديدة»); only one that cannot be made consistent fails."""
+    import copy
+    import acs_plan_read_repair as REPAIR
     import acs_understand as U
     import acs_upload_security as UPLOAD
     from acs_plan_bridge import _reject_provider_authority_changes
@@ -1116,7 +1131,8 @@ def _read_floor(floor, prompt, system, brief, budget, reserve, cad=None):
     checked = UPLOAD.validate_image(decode(floor["image"], MAX_FILE), floor["media_type"])
     preview = base64.b64encode(checked["normalized"]).decode("ascii")
     import acs_api_errors as E
-    findings, building, malformed = [], None, None
+    findings, building, malformed, best = [], None, None, None
+    level = floor.get("level") if type(floor.get("level")) is int else 0
     for attempt in range(2):
         if attempt and budget["limit"] - budget["used"] <= reserve:
             break
@@ -1146,11 +1162,18 @@ def _read_floor(floor, prompt, system, brief, budget, reserve, cad=None):
         _reject_provider_authority_changes({}, building)
         if cad is not None:
             snap_to_file(building, cad)
+        REPAIR.consistent(building, level, cad=cad is not None)
         read_rooms(building, ids=False)
         findings, _ = _geometry(building)
         emit('REVIEW', provider_calls=budget['used'])
         if not findings:
             return building
+        if best is None or len(findings) <= best[0]:
+            best = (len(findings), copy.deepcopy(building))
+    if best is not None:
+        draft = best[1]
+        if REPAIR.settle(draft, level) is not None and not _geometry(draft)[0]:
+            return draft
     if malformed:
         raise PlanError('PLAN_SOURCE_READ_MALFORMED', 'لم يُعد النموذج قراءة صالحة للمخطط بعد محاولتين. لم تُحفظ نسخة؛ أعد القراءة لاحقًا.')
     raise PlanError('PLAN_SOURCE_GEOMETRY_INCOMPLETE', 'لم تجتز قراءة المخطط فحص الهندسة.')

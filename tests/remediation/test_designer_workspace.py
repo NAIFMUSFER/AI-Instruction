@@ -31,6 +31,7 @@ from acs_plan_review import PlanError  # noqa: E402
 from acs_plan_store import SQLitePlanStore  # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
 from designer_fake_api import KEY, VILLA, DesignerAPI  # noqa: E402
+from test_agent_designer import CREDIT_TEXT, session_error  # noqa: E402
 from test_workspace_job_lifecycle import ACTOR, PROJECT, Allow, JobsTable, Workspace, authorize, call  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 import acs_plan_sources as PS  # noqa: E402
@@ -505,6 +506,108 @@ class Http(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((body["job"]["state"], body["job"]["error_code"]), ("FAILED", code))
             self.assertEqual(body["job"]["error_message"], DW.message(code))
         self.assertEqual(self.admitted, [])
+
+    def stop_mid_run(self, *events, building=False):
+        """The session of JOB idle with its outcome never graded, after working 915 s
+        and spending USD 3.24 (live 2026-11-30, job b6ae01a0), with these error events."""
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.finish(sid, result="running")
+        if not building:
+            self.api.files[sid] = [f for f in self.api.files[sid] if f["filename"] != "building.json"]
+        self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "324", "currency": "USD"}, "active_seconds": 915}
+        self.api.events[sid] = list(events)
+        return sid
+
+    async def test_a_run_the_providers_credit_stopped_mid_way_is_ours_and_alerted(self):
+        """Live 2026-11-30 (job b6ae01a0): the credit ran out after 915 s; the job said
+        DESIGNER_FAILED, the page «لم يكتمل التصميم… راجع وصفك في خانة الوصف», and
+        /health had no alert. The session's own error event says why."""
+        import acs_logging
+        await self.design()
+        self.stop_mid_run(session_error("billing_error", CREDIT_TEXT))
+        with patch.object(acs_logging.LOG, "error") as log:
+            status, body = await self.poll()
+        job = body["job"]
+        self.assertEqual((job["state"], job["error_code"]), ("FAILED", "DESIGNER_PROVIDER_CREDIT"))
+        self.assertEqual(job["error_message"], DW.message("DESIGNER_PROVIDER_CREDIT"))
+        for words in ("لم يكتمل", "وصفك", "رصيد", "credit"):
+            self.assertNotIn(words, job["error_message"], "on our side, never the owner's brief or the account's state")
+        self.assertIn("من جهتنا", job["error_message"])
+        self.assertIn(("ACS_ALERT designer_provider",), [c.args for c in log.call_args_list])
+        self.assertIn("DESIGNER_PROVIDER_CREDIT", [a["code"] for a in acs_logging.recent_alerts()], "/health shows it")
+        row = self.table.rows[JOB]
+        self.assertEqual((row["checkpoint"]["provider_failure"], row["checkpoint"]["files"]), ("DESIGNER_PROVIDER_CREDIT", 1))
+        # The files it wrote stay listed, and the job says so only because they are.
+        status, files = await call(self.middleware, {"action": "designer_files", "job_id": JOB})
+        self.assertEqual([f["filename"] for f in files["files"]], ["plans.pdf"])
+        self.assertIs(job["files"], True)
+        with patch.object(H.SERVICE, "view", lambda *a: {"ok": True, "head": None}):
+            status, state = await call(self.middleware, {"action": "state"})
+        self.assertEqual((state["last_failed_job"]["error_code"], state["last_failed_job"]["files"]),
+                         ("DESIGNER_PROVIDER_CREDIT", True))
+
+    async def test_a_run_the_provider_stopped_is_not_the_accounts_design_of_the_day(self):
+        other = "66666666-6666-4666-8666-666666666666"
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": "1"}):
+            await self.design()
+            self.stop_mid_run(session_error("billing_error", CREDIT_TEXT))
+            await self.poll()
+            self.assertEqual(self.table.rows[JOB]["error_code"], "DESIGNER_PROVIDER_CREDIT")
+            status, body = await self.design(job_id=other)
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "the stopped run used no design of the day")
+            self.assertEqual(len(self.api.posted("/v1/sessions")), 2)
+            # A run that ended for any other reason still counts.
+            self.table.rows[other]["state"] = "SUCCEEDED"
+            sid = self.table.rows[other]["checkpoint"]["session_id"]
+            self.api.finish(sid)
+            status, body = await self.design(job_id="77777777-7777-4777-8777-777777777777")
+            self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
+
+    async def test_each_provider_stop_says_ours_and_any_other_stop_stays_a_failure(self):
+        cases = ((session_error("billing_error", "You have reached your specified API usage limits."), "DESIGNER_PROVIDER_LIMIT", True),
+                 (session_error("model_overloaded_error", "Overloaded"), "DESIGNER_PROVIDER_BUSY", False),
+                 (session_error("model_request_failed_error", "invalid x-api-key"), "DESIGNER_NOT_CONFIGURED", True),
+                 (session_error("tool_use_limit_reached_error", "limit"), "DESIGNER_FAILED", False))
+        import acs_logging
+        for event, code, alerted in cases:
+            with self.subTest(code=code):
+                self.table.rows.clear()
+                H.ACTIVE_PROJECTS.clear()
+                await self.design()
+                self.stop_mid_run(event)
+                with patch.object(acs_logging.LOG, "error") as log:
+                    status, body = await self.poll()
+                self.assertEqual((body["job"]["state"], body["job"]["error_code"]), ("FAILED", code))
+                self.assertEqual(body["job"]["error_message"], DW.message(code))
+                self.assertEqual(("ACS_ALERT designer_provider",) in [c.args for c in log.call_args_list], alerted)
+                self.assertEqual(self.table.rows[JOB]["checkpoint"].get("provider_failure"),
+                                 None if code == "DESIGNER_FAILED" else code)
+
+    async def test_a_design_written_before_the_credit_ran_out_is_saved_and_says_why_it_is_unconfirmed(self):
+        import acs_logging
+        await self.design()
+        self.stop_mid_run(session_error("billing_error", CREDIT_TEXT), building=True)
+        with patch.object(acs_logging.LOG, "error") as log:
+            status, body = await self.poll()
+        self.assertEqual((body["job"]["state"], body["job"]["revision_id"]), ("SUCCEEDED", "plan_designed"))
+        [building] = self.admitted
+        self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["provider"])
+        self.assertIn("من جهتنا", DW.UNCONFIRMED["provider"])
+        self.assertIn(("ACS_ALERT designer_provider",), [c.args for c in log.call_args_list])
+        self.assertEqual(self.table.rows[JOB]["checkpoint"]["provider_failure"], "DESIGNER_PROVIDER_CREDIT")
+
+    async def test_a_failed_run_that_kept_no_file_does_not_say_it_did(self):
+        # Live QA 2026-11-30: «files: true» on the job, and an empty list from designer_files.
+        await self.design()
+        sid = self.stop_mid_run(session_error("billing_error", CREDIT_TEXT))
+        self.api.files[sid] = [f for f in self.api.files[sid] if not f["filename"].endswith(".pdf")]
+        status, body = await self.poll()
+        self.assertEqual((body["job"]["error_code"], body["job"]["files"]), ("DESIGNER_PROVIDER_CREDIT", False))
+        status, files = await call(self.middleware, {"action": "designer_files", "job_id": JOB})
+        self.assertEqual(files["files"], [])
+        with patch.object(H.SERVICE, "view", lambda *a: {"ok": True, "head": None}):
+            status, state = await call(self.middleware, {"action": "state"})
+        self.assertIs(state["last_failed_job"]["files"], False)
 
     async def test_the_review_phase_is_shown_only_while_the_grader_evaluates(self):
         # Live QA 2026-11-29 (E-6): «مقيّم مستقل يراجع التصميم» from second 8, the

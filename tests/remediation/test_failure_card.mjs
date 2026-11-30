@@ -87,3 +87,39 @@ console.log('PASS: a design too large to save, under any of its codes, offers a 
   assert.equal(text(t,'cwLastFailureTitle'),'لم يكتمل التعديل بالكتابة');
   console.log('PASS: an edit that changed nothing is a neutral notice that says how to word a change (N-6)');
 }
+
+// Live 2026-11-30 (job b6ae01a0): a design the provider's credit stopped 915 s in
+// showed «الخطوة التالية: راجع وصفك في خانة الوصف» and «صمّم مرة أخرى». A stop on
+// ACS's side says so, the brief is not the problem, and the same run is not
+// offered at once; the attempt is not one of the day's designs.
+for(const code of ['DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNER_NOT_CONFIGURED','DESIGNER_PROVIDER_BUSY']){
+  const t=setup({head:null});
+  t.card.renderLastFailure({id:'J7',kind:'design',error_code:code,files:false,brief:'فيلا',
+    error_message:'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.'});
+  const next=text(t,'cwLastFailureNext');
+  assert.ok(next.startsWith('الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه')&&next.includes('لا تُحسب من تصاميمك اليومية'),code+': '+next);
+  assert.ok(!next.includes('راجع وصفك'),code+': never «راجع وصفك»');
+  assert.equal(text(t,'cwLastFailureRetry'),'العودة إلى الوصف',code+': never «صمّم مرة أخرى»');
+  t.node('cwBrief').value='فيلا';
+  t.card.retryAfterFailure();
+  assert.equal(t.statuses.at(-1)[1],'وصفك محفوظ في خانة الوصف. التوقف كان من جهتنا وأُبلغ فريق ACS؛ حاول بعد قليل بالوصف نفسه.',code);
+}
+console.log('PASS: a design the provider stopped mid-run is ours: no «راجع وصفك», no «صمّم مرة أخرى», not the day\'s design');
+
+// Live QA 2026-11-30: the owner's plan read failed and the card said «راجع وصفك في
+// خانة الوصف»: the way on of a read is about the drawing, never the brief.
+for(const [code,words] of [['PLAN_SOURCE_GEOMETRY_INCOMPLETE','ارفع صورة أوضح للمخطط'],['PLAN_SOURCE_READ_MALFORMED','أعد القراءة بعد قليل'],['ACS_UPSTREAM_TIMEOUT','أعد قراءة المخطط المحفوظ']]){
+  const t=setup();
+  t.card.renderLastFailure({id:'J8',kind:'read_plan',error_code:code,error_message:'تعذّر استخراج حدود الغرف دون تداخل بعد مراجعة الصورة.'});
+  const next=text(t,'cwLastFailureNext');
+  assert.ok(next.includes(words),code+': '+next);
+  assert.ok(!next.includes('راجع وصفك'),code+': never «راجع وصفك»: '+next);
+  assert.equal(text(t,'cwLastFailureTitle').startsWith('لم تكتمل قراءة المخطط المرفوع'),true);
+}
+{
+  const t=setup();
+  t.card.renderLastFailure({id:'J9',kind:'read_plan',error_code:'ACS_UPSTREAM_BILLING',error_message:'متوقف مؤقتًا.'});
+  assert.ok(text(t,'cwLastFailureNext').startsWith('الخطوة التالية: حاول مرة أخرى بعد قليل'),'a stop on our side, whatever was asked');
+  assert.ok(!text(t,'cwLastFailureNext').includes('تصاميمك اليومية'),'only a design is counted in the day\'s designs');
+}
+console.log('PASS: a plan read that failed gives the drawing\'s way on, never «راجع وصفك»');

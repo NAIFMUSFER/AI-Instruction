@@ -155,15 +155,35 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(events[-1]['provider_calls'],2)
 
     def test_source_reading_does_not_retry_indefinitely_or_relocate_rooms(self):
+        # Live 2026-11-30: a reading still inconsistent after its last allowed read is
+        # kept as a draft the owner corrects in the room editor (each cut named), not
+        # «لم تُحفظ نسخة». It is never read a third time and no room is moved: the
+        # room that yields keeps the largest part of its own read rectangle.
         import acs_understand as U
+        from acs_plan_review import _geometry
         bad=model();bad['floors']['ground']['rooms'][1]['rect']=[2,0,8,8]
         def provider(*args,**kwargs):consume();return json.dumps(bad)
         for limit,expected in [(1,1),(6,2)]:
             with patch.object(U,'call_llm',side_effect=provider) as call:
-                with self.assertRaises(PlanError) as caught:
-                    S.candidate('مخطط مرفوع',[],'A',limit,{'image':base64.b64encode(picture()).decode(),'media_type':'image/png','mode':'preserve'})
-            self.assertEqual(caught.exception.code,'PLAN_SOURCE_GEOMETRY_INCOMPLETE')
+                result=S.candidate('مخطط مرفوع',[],'A',limit,{'image':base64.b64encode(picture()).decode(),'media_type':'image/png','mode':'preserve'})
             self.assertEqual(call.call_count,expected)
+            self.assertEqual(result['provider_calls'],expected)
+            building=result['building'];rooms={r['id']:r['rect'] for r in building['floors']['ground']['rooms']}
+            self.assertEqual(_geometry(building)[0],[],'the draft is consistent')
+            self.assertEqual(rooms['a'],[0,0,8,8],'the room that keeps its place is not moved')
+            x,z,w,d=rooms['b']
+            self.assertTrue(2<=x and x+w<=10 and 0<=z and z+d<=8,'cut inside its own read, never relocated: %s'%rooms['b'])
+            notes=building['meta']['assumptions']
+            self.assertTrue(any('مسودة تحتاج تصحيحك' in n for n in notes),notes)
+            self.assertTrue(any(n.startswith('الدور الأرضي: «B»') and 'محرر الغرف' in n for n in notes),notes)
+        # A reading that even cutting cannot make consistent (the same room twice) still fails.
+        twice=model();twice['floors']['ground']['rooms'][1]['rect']=[0,0,8,8]
+        def same(*args,**kwargs):consume();return json.dumps(twice)
+        with patch.object(U,'call_llm',side_effect=same) as call:
+            with self.assertRaises(PlanError) as caught:
+                S.candidate('مخطط مرفوع',[],'A',6,{'image':base64.b64encode(picture()).decode(),'media_type':'image/png','mode':'preserve'})
+        self.assertEqual(caught.exception.code,'PLAN_SOURCE_GEOMETRY_INCOMPLETE')
+        self.assertEqual(call.call_count,2)
 
     def test_stored_hash_and_project_binding(self):
         row=dict(S.validate_upload(upload())['row'],project_id=PROJECT,created_by=ACTOR)
