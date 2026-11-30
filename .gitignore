@@ -65,3 +65,6 @@ supabase/.temp/
 
 # Materialized from the hash-verified named guest asset by the frontend build.
 /public/guest-plans/apartment-20x25.usdz
+
+# Browser-test failure outputs (never committed)
+/logs/
