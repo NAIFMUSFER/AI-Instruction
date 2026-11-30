@@ -259,6 +259,52 @@ class AnnotationTests(unittest.TestCase):
         self.assertEqual([t["number"] for t in d["tags"]], ["S1", "S2", "S3", "S4"])
         self.assertEqual([t["source_id"] for t in d["tags"]], [x["source_id"] for x in p["primitives"]])
 
+    def test_small_room_labels_stay_inside_their_rooms_and_never_overlap(self):
+        """Live QA 2026-11-30 (N-8): the warehouse PDF drew the names of its small rooms
+        (S6–S11: stairs, toilets, a 1.8 m corridor, first aid) over each other."""
+        def room(i, name, rect):
+            return {"id": i, "name": name, "role": "office", "rect": rect, "doors": [], "windows": [], "racks": [],
+                    "lanes": [], "stations": [], "docks": []}
+        row = [("الدرج (أ)", 5.5), ("دورة مياه رجال", 3.0), ("ممر العمال إلى الإدارة", 1.8), ("دورة مياه نساء", 2.6),
+               ("إسعافات أولية", 3.4), ("الدرج (ب)", 5.5)]
+        rooms, x = [], 0.0
+        for k, (name, w) in enumerate(row):
+            rooms.append(room("r%d" % k, name, [round(x, 3), 0.0, w, 2.7]))
+            x += w
+        rooms.append(room("store", "التخزين المبرّد", [0.0, 2.7, 34.2, 43.35]))
+        model = {"meta": {"type": "warehouse", "name": "small-rooms"}, "site": {"w": 34.2, "d": 46.05}, "wall_h": 7.5,
+                 "wall_t": 0.2, "floor_height": 8.0, "levels": [{"index": 0, "template": "g"}],
+                 "floors": {"g": {"rooms": rooms}}}
+        rev, _, d = drafting(model)
+        sheet = D.sheet_for(rev.model)
+        for scale in (sheet["scale"], 200):          # as chosen, and at the live sheet's 1:200
+            paper = D.Paper(dict(sheet, mm_per_m=1000.0 / scale))
+            boxes, by_number = [], {}
+            for op in D.plan_ops(d, paper)["rooms"]:
+                x0, _ = paper.to_paper(op["rect"][:2])
+                x1, _ = paper.to_paper((op["rect"][0] + op["rect"][2], 0.0))
+                for t in op["texts"]:
+                    cx, cy = paper.to_paper(t["at"])
+                    half = D.text_width_mm(t["text"], t["size"]) / 2
+                    self.assertGreaterEqual(t["size"], STD.TEXT_HEIGHT_MM["minimum"] - 1e-9, t["text"])
+                    self.assertTrue(x0 <= cx - half and cx + half <= x1, "%s: «%s» runs past its room" % (op["number"], t["text"]))
+                    boxes.append((op["number"], (cx - half, cy - 1.15 * t["size"], cx + half, cy + 0.3 * t["size"])))
+                by_number[op["number"]] = [t["text"] for t in op["texts"] if t.get("role") == "name"]
+            for i, (a, box_a) in enumerate(boxes):
+                for b, box_b in boxes[i + 1:]:
+                    if a != b:
+                        self.assertFalse(min(box_a[2], box_b[2]) > max(box_a[0], box_b[0])
+                                         and min(box_a[3], box_b[3]) > max(box_a[1], box_b[1]), "%s over %s at 1:%d" % (a, b, scale))
+            # The corridor's name does not fit even on two lines: its number stands in, and the
+            # sheet's area schedule names it.
+            self.assertEqual(by_number["S3"], ["S3"])
+            sheet_texts = [op["text"] for op in D.sheet_ops(d, sheet, paper, model=rev.model, page_number=1, page_count=1,
+                                                             title_en="Level 0", revision_id=rev.id, model_hash="m",
+                                                             provenance_hash="p", schedule=True) if op["op"] == "text"]
+            self.assertIn("ممر العمال إلى الإدارة", sheet_texts)
+        self.assertEqual(by_number["S1"], ["الدرج (أ)"], "a name that fits is drawn whole")
+        self.assertEqual(by_number["S2"], ["دورة", "مياه رجال"], "a longer name takes two lines before its number")
+
     def test_dimension_chains_close_on_the_overall_dimension(self):
         _, _, d = drafting(home())
         sides = {c["side"] for c in d["chains"]}

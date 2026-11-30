@@ -69,3 +69,26 @@ function setup(){
   test.$('cwRoof').dataset.userAuthored='false';test.context.pendingJob='job';test.context.setBusy(false);assert.equal(test.$('cwRoof').disabled,true);
   console.log('PASS: authored roofs and pending jobs keep existing mutation restrictions');
 }
+{
+  // Live QA 2026-11-30 (N-8): «أدوات متقدمة › مصادر المتطلبات وفرق النسخ» showed raw JSON
+  // (site_width_m, source_id …) with the engineer view off, and the room list «20.384 م²».
+  const {requirementLabel}=await import('../../public/app/core/brief-program.mjs');
+  let engineer=false;
+  const owner=vm.createContext({engineerIds:()=>engineer,hasArabic:text=>/[؀-ۿ]/.test(text),requirementLabel,mapRows:()=>[]});
+  vm.runInContext(between('const value = ','const EDGE_NAMES')+between('function requirementsText(','function table('),owner);
+  const rows=[{id:'brief-0',metric:'site_width_m',expected:20,source:'requested',source_id:'brief:form',evidence:'عرض الأرض ٢٠ متر',source_span:{start:0,end:4},confirmed:true},
+    {id:'brief-1',metric:'level_count',expected:3,source:'inferred',source_id:'brief:form',evidence:'عدد الأدوار ٣',confirmed:false},
+    {id:'x',metric:'mystery_metric',expected:1,source:'inferred',source_id:'brief:form'}];
+  const text=owner.requirementsText(rows);
+  assert.equal(text,['• عرض الموقع (م): 20 — من: «عرض الأرض ٢٠ متر»','• عدد الأدوار: 3 (غير مؤكد) — من: «عدد الأدوار ٣»','• متطلب آخر: 1'].join('\n'));
+  assert.ok(!/site_width_m|source_id|source_span|brief-0|\{/.test(text),'no key or JSON outside the engineer view: '+text);
+  const diff={schema:'x',change_count:3,changes:[{kind:'room',change:'added'},{kind:'room',change:'modified'},{kind:'door',change:'removed'}]};
+  assert.ok(owner.diffText(diff).startsWith('تغييرات عن النسخة المرجعية: 3\nغرف أضيفت: 1\nغرف حُذفت: 0\nغرف عُدّلت أبعادها أو بياناتها: 1\nتغييرات في الأبواب والنوافذ والعناصر الأخرى: 1'));
+  assert.equal(owner.diffText({changes:[]}),'لا فرق في الغرف والعناصر بين النسختين.');
+  engineer=true;
+  assert.deepEqual(JSON.parse(owner.requirementsText(rows)),rows,'the engineer view keeps the rows as stored');
+  assert.deepEqual(JSON.parse(owner.diffText(diff)),diff);
+  for(const [area,shown] of [[20.384,'20.4'],[14.4,'14.4'],[30,'30'],[17.28,'17.3'],[null,'غير متحقق']])assert.equal(vm.runInContext('areaText',owner)(area),shown);
+  assert.ok(source.includes("label+' · '+areaText(item.space_rect_area_m2)+' م²'"),'the room list shows areas with one decimal');
+  console.log('PASS: requirements and the version diff read in Arabic outside the engineer view; areas with one decimal');
+}

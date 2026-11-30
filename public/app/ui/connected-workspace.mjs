@@ -6,6 +6,7 @@ import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {arabicDigits,floorLabel,planRoomName,roleName,roomLabelLayout} from '../core/plan-labels.mjs';
+import {requirementLabel} from '../core/brief-program.mjs';
 
 const $ = id => document.getElementById(id);
 const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',program:'المتطلبات المقاسة',topology:'الترابط والفتحات',vertical_circulation:'محاذاة النوى بين الأدوار',warehouse_expansion_reserve:'حماية مساحة التوسّع المعلنة',regulatory_compliance:'الامتثال التنظيمي',structural_safety:'السلامة الإنشائية'};
@@ -17,6 +18,8 @@ const ROLE_METRIC=/_by_role(?:_m2)?$/;
 const value = (v, roles=false) => v == null ? 'غير متحقق' : typeof v === 'object'
   ? (Array.isArray(v) ? v.map(item=>value(item)) : mapRows(v,roles).map(([k,n])=>k+': '+value(n))).join('\n') || 'لا توجد بيانات'
   : typeof v === 'number' && Number.isFinite(v) ? String(Number(v.toPrecision(12))) : String(v);
+// An area as the room list shows it: one decimal (live QA 2026-11-30, N-8: «20.384 م²»).
+const areaText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*10)/10):value(v);
 const EDGE_NAMES={N:'الواجهة الشمالية',S:'الواجهة الجنوبية',E:'الواجهة الشرقية',W:'الواجهة الغربية'};
 // QA 2026-11-29: «parking», «maid_room», «exam_room» reached a homeowner raw. A use
 // with no Arabic name reads «استخدامات أخرى» outside the engineer view, its numbers added.
@@ -337,7 +340,7 @@ function step(n,{record=false}={}) {
 }
 function briefProgram() { return briefEditor.program(); }
 function fillBrief(data) {
-  briefEditor.fill(data,packet?.scorecard?.typology);residentialOptions?.fill();plotRules?.fill();briefReader?.fill(data);projectCopy();
+  briefEditor.fill(data,packet?.scorecard?.typology);residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();briefReader?.fill(data);projectCopy();
   // A guest who wrote a villa brief and signed up from the invitation finds it here.
   try{const carried=sessionStorage.getItem('acs_carry_brief');const brief=$('cwBrief');
     if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
@@ -521,8 +524,8 @@ async function renderState(data, {keepStep=false}={}) {
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
     $('cwIssuesSummary').textContent=!findings.length?'✓ لا توجد ملاحظات.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ');
-    $('cwRequirementEvidence').textContent=JSON.stringify(data.requirements||packet.requirements,null,2);
-    $('cwDiff').textContent=data.semantic_diff?JSON.stringify(data.semantic_diff,null,2):'اختر نسخة مرجعية للمقارنة.';
+    $('cwRequirementEvidence').textContent=requirementsText(data.requirements||packet.requirements);
+    $('cwDiff').textContent=data.semantic_diff?diffText(data.semantic_diff):'اختر نسخة مرجعية للمقارنة.';
   }
   syncAssumptions();
   syncApproval();if(!keepStep)step(packet?3:1);
@@ -533,6 +536,30 @@ function syncAssumptions(){
   const open=card.classList.contains('cw-open');more.hidden=count<=3;
   more.textContent=open?'عرض أقل':'عرض كل الافتراضات ('+count+')';more.setAttribute('aria-expanded',String(open));
 }
+// Live QA 2026-11-30 (N-8): the requirement rows and the version diff reached a homeowner
+// as raw JSON (site_width_m, source_id …). The JSON is the engineer view's; the owner
+// reads each requirement by its Arabic name, its value and the words it came from.
+function requirementsText(rows){
+  if(engineerIds())return JSON.stringify(rows,null,2);
+  const list=Array.isArray(rows)?rows.filter(r=>r&&typeof r==='object'):[];
+  if(!list.length)return 'لا توجد متطلبات محفوظة لهذه النسخة.';
+  return list.map(r=>{
+    const label=requirementLabel(r),named=hasArabic(String(label))?label:'متطلب آخر';
+    const unit=/\(م²?\)/.test(named)?'':/_m2$/.test(r.metric||'')?' م²':/_m$/.test(r.metric||'')?' م':'';
+    const shown=r.expected==null||r.expected===''?'غير محدد':value(r.expected)+unit;
+    const words=typeof r.evidence==='string'&&r.evidence.trim()?' — من: «'+r.evidence.trim().slice(0,160)+'»':'';
+    return '• '+named+': '+shown+(r.confirmed===false?' (غير مؤكد)':'')+words;
+  }).join('\n');
+}
+function diffText(diff){
+  if(engineerIds())return JSON.stringify(diff,null,2);
+  const changes=Array.isArray(diff?.changes)?diff.changes:[];
+  if(!changes.length)return 'لا فرق في الغرف والعناصر بين النسختين.';
+  const rooms=kind=>changes.filter(c=>c.kind==='room'&&c.change===kind).length,other=changes.filter(c=>c.kind!=='room').length;
+  return ['تغييرات عن النسخة المرجعية: '+changes.length,'غرف أضيفت: '+rooms('added'),'غرف حُذفت: '+rooms('removed'),
+    'غرف عُدّلت أبعادها أو بياناتها: '+rooms('modified'),'تغييرات في الأبواب والنوافذ والعناصر الأخرى: '+other].join('\n')
+    +'\nالتفاصيل الكاملة في عرض المهندس («إظهار المعرّفات الهندسية»).';
+}
 function table(parent,rows) { parent.replaceChildren();for(const row of rows){const tr=el('tr',null,parent);row.forEach((v,i)=>el(i?'td':'th',value(v),tr));} }
 function showComparison(data) {
   const comparison=data.comparison, options=comparison.measured.options;
@@ -542,7 +569,7 @@ function showComparison(data) {
   table($('cwComparisonRows'),[...new Set([...Object.keys(a),...Object.keys(b)])].map(k=>[metricNames[k]||k,value(a[k]),value(b[k]),value(target.delta_from_reference.scalar[k]??target.delta_from_reference.mapping[k])]));
   $('cwComparisonNote').textContent=comparison.same_program_content?'النسختان تستخدمان برنامج المتطلبات المحفوظ نفسه. القيم غير المقاسة تظهر «غير متحقق».':'برنامج المتطلبات تغيّر بين النسختين؛ اقرأ الفرق في سياقه قبل الاختيار.';
   $('cwComparison').hidden=false;$('cwComparison').scrollIntoView({block:'start',behavior:'smooth'});
-  $('cwDiff').textContent=JSON.stringify(data.semantic_diff,null,2);
+  $('cwDiff').textContent=diffText(data.semantic_diff);
 }
 function svg(tag,attrs,parent,text){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,String(v)));if(text!==undefined)e.textContent=text;parent.append(e);return e;}
 function draw() {
@@ -568,7 +595,7 @@ function draw() {
       texts.push({text:svg('text',attrs,g,line.text),along:layout.along,size:line.size,offset:line.offset,cy,room:g});
     }
     g.addEventListener('click',()=>selectRoom(item));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRoom(item);}});
-    const b=el('button',label+' · '+value(item.space_rect_area_m2)+' م²',$('cwSpaces'));b.type='button';b.addEventListener('click',()=>selectRoom(item));
+    const b=el('button',label+' · '+areaText(item.space_rect_area_m2)+' م²',$('cwSpaces'));b.type='button';b.addEventListener('click',()=>selectRoom(item));
   }
   // The layout estimates glyph widths; where the page measures a wider line, the
   // room's whole label shrinks to fit (all reads first, then the writes).
