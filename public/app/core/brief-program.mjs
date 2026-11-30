@@ -493,3 +493,54 @@ export function buildBriefProgram(input) {
   if(cp(brief)>60000)throw new Error('الوصف مع المتطلبات يتجاوز الحد المسموح.');
   return {brief,requirements};
 }
+
+// Review 2026-11-30 (#1): a full design (ACS Designer) was reviewed against the
+// plot and floor count the designer wrote itself. What the client stated is sent
+// with it instead: the explicit plot width, depth and floor count in his brief,
+// and the step ١ fields he filled (only when they are shown). Each becomes a
+// requested row whose evidence is in the brief sent; a field the brief does not
+// state is written into it, as buildBriefProgram does. Nothing stated: no rows,
+// the brief unchanged. A field that disagrees with the brief is refused before
+// any paid start.
+export const STATED_METRICS=Object.freeze(['site_width_m','site_depth_m','level_count']);
+const STATED_EXTRA_LEVEL=/ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|penthouse|annex|basement/iu;
+export function buildStatedProgram(input){
+  const text=String(input?.brief??'').trim();
+  if(cp(text)>58000)throw new Error('الوصف يتجاوز الحد المسموح.');
+  const blank=value=>value===undefined||value===null||String(value).trim()==='';
+  const analysis=text?analyzeBrief(text):{candidates:[]};
+  const fields={site_width_m:input?.width,site_depth_m:input?.depth,level_count:input?.levels};
+  // «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex or a basement may be a level of the
+  // design too, so the brief's floor count is not held against it (a typed field still is).
+  const extraLevel=STATED_EXTRA_LEVEL.test(normal(text));
+  let brief=text;const requirements=[];
+  for(const metric of STATED_METRICS){
+    const label=requirementLabel({metric});
+    const said=metric==='level_count'&&extraLevel?[]:[...new Map(analysis.candidates.filter(c=>c.metric===metric&&c.source==='requested').map(c=>[c.expected,c])).values()];
+    if(said.length>1)throw new Error('تعارض في الوصف: '+label+' ورد بأكثر من قيمة. وضّح القيمة المطلوبة في الوصف قبل التصميم.');
+    let typed=null;
+    if(!blank(fields[metric])){
+      typed=Number(normalizeNumberText(String(fields[metric])));
+      if(!Number.isFinite(typed)||typed<=0||(metric==='level_count'&&!Number.isInteger(typed)))
+        throw new Error('أدخل '+(metric==='level_count'?'عددًا صحيحًا موجبًا':'قيمة موجبة بالمتر')+' في '+label+'، أو اتركه فارغًا.');
+    }
+    const found=said[0];
+    if(found&&typed!==null&&Math.abs(found.expected-typed)>1e-8)
+      throw new Error('تعارض بين الوصف والحقول في '+label+': الوصف يذكر «'+found.evidence+'» والحقل '+typed+'. صحّح أحدهما قبل التصميم.');
+    let row;
+    if(found)row={expected:found.expected,source_id:'brief:text',evidence:found.evidence,source_span:{...found.source_span}};
+    else if(typed!==null){
+      const evidence=label+': '+typed,start=cp(brief)+(brief?1:0);
+      brief+=(brief?'\n':'')+evidence;
+      row={expected:typed,source_id:'brief:form',evidence,source_span:{start,end:cp(brief)}};
+    }else continue;
+    requirements.push({id:'stated-'+metric,metric,...row,source:'requested',confirmed:true});
+  }
+  return {brief,requirements};
+}
+// «عرض الأرض 30 م، عمق الأرض 40 م، عدد الأدوار 5»: what a design will be held to, or ''.
+export function statedText(requirements){
+  const words={site_width_m:'عرض الأرض',site_depth_m:'عمق الأرض',level_count:'عدد الأدوار'};
+  return (Array.isArray(requirements)?requirements:[]).filter(r=>Object.hasOwn(words,r?.metric))
+    .map(r=>words[r.metric]+' '+r.expected+(r.metric==='level_count'?'':' م')).join('، ');
+}
