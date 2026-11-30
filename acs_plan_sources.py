@@ -563,7 +563,8 @@ FILE_ROOMS_RULE = ("إن جاءت مع الصورة «غرف بحدود مغلق
 _ARABIC_FOLD = str.maketrans("أإآٱىةؤئ٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "اااايهوي" + "0123456789" * 2)
 FILE_ROOMS_LIMIT = 80
 FILE_NOTES = ("أبعاد الغرف ومواضعها مأخوذة من حدودها", "لم نجد في ملف DXF", "في ملف DXF غرف بحدود مغلقة",
-              "تعذّر أخذ أبعاد هذا الدور من ملف DXF")
+              "تعذّر أخذ أبعاد هذا الدور من ملف DXF", "الأبواب مأخوذة من رموزها", "النوافذ مأخوذة من رموزها",
+              "الأبواب: لا يرسم ملف DXF", "النوافذ: لا يرسم ملف DXF")
 
 
 def _same_name(text):
@@ -712,6 +713,14 @@ def snap_to_file(building, cad):
         snapped += len(pairs)
         unread.extend(others)
         used_any |= used
+    placed = {"doors": 0, "windows": 0}
+    lost = dict(placed)
+    for template, floor in building["floors"].items():
+        rooms = floor.get("rooms") if isinstance(floor, dict) and template not in roofs else None
+        if isinstance(rooms, list):
+            for kind, (n, m) in place_file_openings(rooms, cad).items():
+                placed[kind] += n
+                lost[kind] += m
     frame = cad.get("frame")
     if snapped and isinstance(frame, list) and len(frame) == 2 and all(_finite(v) and v > 0 for v in frame):
         extent = [(r["rect"][0] + r["rect"][2], r["rect"][1] + r["rect"][3]) for f in building["floors"].values()
@@ -734,12 +743,91 @@ def snap_to_file(building, cad):
     if unread:
         disclose("لم نجد في ملف DXF حدودًا مغلقة تطابق: %s؛ أبعادها مقدّرة من صورة الرسم، فراجعها مقابل ملفك."
                  % "، ".join("«%s»" % n[:60] for n in unread[:12]))
+    drawn = cad.get("drawn") if isinstance(cad.get("drawn"), dict) else {}
+    words = {"doors": ("الأبواب", "باب"), "windows": ("النوافذ", "نافذة")}
+    for kind in ("doors", "windows") if drawn.get("doors") or drawn.get("windows") else ():
+        if drawn.get(kind):
+            disclose("%s مأخوذة من رموزها المرسومة في ملف DXF نفسه، لا من الصورة (%d في هذا الجزء)%s."
+                     % (words[kind][0], placed[kind],
+                        "؛ %d %s لم يقع على جدار غرفة فلم يُنقل" % (lost[kind], words[kind][1]) if lost[kind] else ""))
+        else:
+            disclose("%s: لا يرسم ملف DXF رموزًا لها، فلم تُؤخذ من الصورة؛ أضفها بالتعديل إن كانت في مخططك."
+                     % words[kind][0])
     missing = [f for j, f in enumerate(files) if j not in used_any]
     if missing:
         disclose("في ملف DXF غرف بحدود مغلقة لم ترد في القراءة: %s؛ أضفها بالتعديل إن كانت في مخططك."
                  % "، ".join("«%s» (%s × %s م)" % (f["name"][:60], _metres(f["rect"][2]), _metres(f["rect"][3]))
                             for f in missing[:12]))
     return building
+
+
+OPENING_WALL_M = 0.3          # a symbol this far from a room's side is on that wall
+OPENING_THIN_M = 0.35         # a symbol thinner than this is drawn in the wall
+
+
+def _walls_of(box, rooms):
+    """[(room, edge, offset, width)] of the walls a door or window symbol
+    ``box`` ([x, z, w, d] in the read's frame) lies on: a thin symbol on the
+    wall along it, a swing on the wall its leaf closes against (a side of its
+    box). Both rooms of a shared wall; the best wall only."""
+    x, z, w, d = box
+    thin = min(w, d) <= OPENING_THIN_M
+    found = []
+    for room in rooms:
+        rect = _rect(room)
+        if rect is None:
+            continue
+        rx, rz, rw, rd = (float(v) for v in rect)
+        for edge, along, at, start, span in (("N", True, rz, rx, rw), ("S", True, rz + rd, rx, rw),
+                                              ("W", False, rx, rz, rd), ("E", False, rx + rw, rz, rd)):
+            lo, hi, side = (x, x + w, (z, z + d)) if along else (z, z + d, (x, x + w))
+            if thin:
+                if (w >= d) != along:
+                    continue
+                far = abs((side[0] + side[1]) / 2 - at)
+            else:
+                far = min(abs(side[0] - at), abs(side[1] - at))
+            overlap = min(hi, start + span) - max(lo, start)
+            if far <= OPENING_WALL_M and overlap >= 0.3:
+                a, b = max(lo, start), min(hi, start + span)
+                found.append((round(-overlap, 3), round(far, 3), (along, round(at, 3)), room, edge,
+                              round((a + b) / 2 - start, 3), round(b - a, 3)))
+    if not found:
+        return []
+    found.sort(key=lambda f: (f[0], f[1], f[2]))
+    best = found[0][:3]          # one wall line: the two rooms it divides, never a wall across it
+    return [f[3:] for f in found if f[:3] == best]
+
+
+def place_file_openings(rooms, cad):
+    """Doors and windows from the symbols the DXF draws (acs_plan_dxf.view_rooms
+    "openings"), in place of the read's, for each kind the file draws at all:
+    {kind: (placed, not on a wall)}. A door on a wall two rooms share is each
+    room's (one opening, as the review pairs them); a window is its room's. A
+    file that draws its openings as symbols draws all of them: a kind it never
+    draws (the QA villa's windows) is not taken from the picture either."""
+    out = {}
+    drawn = cad.get("drawn") if isinstance(cad.get("drawn"), dict) else {}
+    symbols = cad.get("openings") if isinstance(cad.get("openings"), dict) else {}
+    if not (drawn.get("doors") or drawn.get("windows")):
+        return out
+    for kind in ("doors", "windows"):
+        for room in rooms:
+            if isinstance(room, dict):
+                room[kind] = []          # the file says where every one of them is
+        placed = lost = 0
+        for box in symbols.get(kind) or []:
+            if not (isinstance(box, list) and len(box) == 4 and all(_finite(v) for v in box)):
+                continue
+            walls = _walls_of(box, rooms)
+            if kind == "windows":
+                walls = walls[:1]
+            for room, edge, offset, width in walls:
+                room[kind].append({"edge": edge, "offset": offset, "width": width})
+            placed += bool(walls)
+            lost += not walls
+        out[kind] = (placed, lost)
+    return out
 
 
 def _metres(value):

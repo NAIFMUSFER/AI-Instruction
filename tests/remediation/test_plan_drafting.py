@@ -388,6 +388,35 @@ class AnnotationTests(unittest.TestCase):
         # At 1:200 the 1.4 m steps room holds its number only: the arrow alone says the way up.
         self.assertNotIn("درجات فرق المنسوب", homes)
 
+    def test_the_roof_deck_is_one_space_on_its_sheet_and_in_its_schedule(self):
+        """Owner journey 2026-11-30: the approved PDF's roof page listed 11 spaces all named
+        «سطح» (155.95 m2), each piece of the unoccupied roof deck tagged and fenced with a
+        dashed line; the roof is one deck."""
+        import acs_roof
+        model, _, reason = acs_roof.with_default_roof(copy.deepcopy(home()))
+        self.assertIsNone(reason)
+        rev = draft_revision(model)
+        p = project(rev, 1)
+        d = D.level_drafting(rev.model, 1, p["primitives"], p["source_map"])
+        self.assertEqual([t["label"] for t in d["tags"]], ["سطح"] * 4, "one piece over each room below")
+        self.assertEqual(d["separations"], [], "no line between two pieces of the deck")
+        paper = D.Paper(D.sheet_for(rev.model))
+        lettered = [[t["text"] for t in op["texts"]] for op in D.plan_ops(d, paper)["rooms"]]
+        self.assertEqual(sum(1 for texts in lettered if texts), 1, "the deck is named once")
+        total = sum(t["net_area_m2"] for t in d["tags"])
+        self.assertIn(["سطح", "S1–S4 · %s" % D.fmt_area(total)], lettered)
+        rows = D.schedule_tags(d)
+        self.assertEqual([(r["number"], r["label"]) for r in rows], [("S1–S4", "سطح")])
+        self.assertAlmostEqual(rows[0]["net_area_m2"], total, places=2)
+        sheet_texts = [op["text"] for op in D.sheet_ops(d, D.sheet_for(rev.model), paper, model=rev.model, page_number=2,
+                                                         page_count=2, title_en="Roof", revision_id=rev.id, model_hash="m",
+                                                         provenance_hash="p", schedule=True) if op["op"] == "text"]
+        self.assertEqual(sheet_texts.count("سطح"), 1, "one schedule row")
+        self.assertEqual(len(d["tags"]), 4, "each piece keeps its own tag and provenance for the receipts")
+        # An occupied floor keeps one tag per room.
+        ground = D.level_drafting(rev.model, 0, project(rev, 0)["primitives"], project(rev, 0)["source_map"])
+        self.assertFalse([t for t in ground["tags"] if "merged" in t or "merged_into" in t])
+
     def test_dimension_chains_close_on_the_overall_dimension(self):
         _, _, d = drafting(home())
         sides = {c["side"] for c in d["chains"]}

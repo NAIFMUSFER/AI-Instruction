@@ -508,7 +508,8 @@ class FileGeometry(unittest.TestCase):
         ix0, iy0, ix1, iy1 = self.parts[0]['cad_view']['image']
         self.assertEqual(building['site'], {'w': round(ix1 - ix0, 3), 'd': round(iy1 - iy0, 3)})
         door = next(r for r in building['floors']['ground']['rooms'] if r['name'] == 'مجلس')['doors'][0]
-        self.assertEqual((door['edge'], door['offset']), ('N', round(2.9 * 6 / 5.84, 3)), 'the door keeps its share of the wall')
+        # A4-6: the file draws this door (a line 2.5–3.4 m along the wall), so the door is the file's.
+        self.assertEqual((door['edge'], door['offset'], door['width']), ('N', 2.95, 0.9), 'the door the file draws')
         notes = building['meta']['assumptions']
         for floor in ('الدور الأرضي', 'الدور الأول'):
             self.assertIn(floor + ': أبعاد الغرف ومواضعها مأخوذة من حدودها المرسومة في ملف DXF نفسه (وحدة الرسم المتر)، '
@@ -520,6 +521,42 @@ class FileGeometry(unittest.TestCase):
         self.assertIn('{"name":"حمام","rect":%s}' % json.dumps(bathroom).replace(' ', ''), words)
         self.assertIn(SRC.FILE_ROOMS_RULE, system)
         self.assertNotIn('حمام', system)
+
+    def test_doors_and_windows_are_the_files_own_symbols_on_every_floor(self):
+        """Live QA 2026-11-30 (A4-6): the ground floor came back with no door and the first
+        floor with four doors and four windows (6 «باب غير ظاهر في ملفك»), although the file
+        draws one door line on each floor and no window. Each floor takes the doors its part of
+        the file draws, on both rooms of the wall they are in, and no window the file does not draw."""
+        guessed = [dict(r, doors=[{'edge': 'S', 'offset': 1.5, 'width': 0.9}],
+                        windows=[{'edge': 'N', 'offset': 1.5, 'width': 1.2}]) for r in LIVE_FIRST[:4]]
+        building, sent = self.read([qa_read([dict(r, doors=[]) for r in LIVE_GROUND]), qa_read(guessed + LIVE_FIRST[4:])])
+        self.assertEqual(len(sent), 2)
+        doors = {t: {r['name']: [(d['edge'], d['offset'], d['width']) for d in r['doors']] for r in f['rooms']}
+                 for t, f in building['floors'].items()}
+        self.assertEqual({k: v for k, v in doors['ground'].items() if v},
+                         {'مجلس': [('N', 2.95, 0.9)], 'مطبخ': [('S', 2.95, 0.9)]}, 'the one door the ground floor draws')
+        self.assertEqual({k: v for k, v in doors['floor_1'].items() if v},
+                         {'غرفة نوم رئيسية': [('N', 2.95, 0.9)], 'حمام': [('S', 2.95, 0.9)]},
+                         'the one door the first floor draws, not four guessed ones')
+        self.assertEqual([w for f in building['floors'].values() for r in f['rooms'] for w in r['windows']], [],
+                         'the file draws no window')
+        notes = building['meta']['assumptions']
+        for floor in ('الدور الأرضي', 'الدور الأول'):
+            self.assertIn(floor + ': الأبواب مأخوذة من رموزها المرسومة في ملف DXF نفسه، لا من الصورة (1 في هذا الجزء).', notes)
+            self.assertIn(floor + ': النوافذ: لا يرسم ملف DXF رموزًا لها، فلم تُؤخذ من الصورة؛ أضفها بالتعديل إن كانت '
+                                  'في مخططك.', notes)
+        cad = X.view_rooms(self.data, self.parts[0]['cad_view'])
+        self.assertEqual((cad['drawn'], len(cad['openings']['doors']), cad['openings']['windows']),
+                         ({'doors': True, 'windows': False}, 1, []))
+
+    def test_a_file_that_draws_no_doors_keeps_the_doors_read_at_their_share_of_the_wall(self):
+        cad = X.view_rooms(self.data, self.parts[0]['cad_view'])
+        cad = dict(cad, drawn={'doors': False, 'windows': False}, openings={'doors': [], 'windows': []})
+        building = qa_read([dict(r) for r in LIVE_GROUND])
+        SRC.snap_to_file(building, cad)
+        door = next(r for r in building['floors']['ground']['rooms'] if r['name'] == 'مجلس')['doors'][0]
+        self.assertEqual((door['edge'], door['offset']), ('N', round(2.9 * 6 / 5.84, 3)), 'the door keeps its share of the wall')
+        self.assertFalse([n for n in building['meta']['assumptions'] if 'رموزها' in n])
 
     def test_rooms_the_file_and_the_read_do_not_share_are_said(self):
         rooms = [r for r in LIVE_FIRST if r['name'] != 'غرفة نوم 2'] + [

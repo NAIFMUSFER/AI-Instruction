@@ -26,6 +26,8 @@ regulatory approval. Standard library only.
 """
 from __future__ import annotations
 
+import re
+
 import math
 
 import acs_plan_drafting as DR
@@ -275,7 +277,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
     slab_t, outset = _plate(model)
     default_h = model.get("wall_h") if _num(model.get("wall_h")) else 3.0
-    out = {"schema": SCHEMA, "levels": [], "space_quantities": {}, "space_floors": {}, "losses": [],
+    out = {"schema": SCHEMA, "levels": [], "space_quantities": {}, "space_floors": {}, "space_roles": {}, "losses": [],
            "wall_thickness_m": _q(t)}
     losses = out["losses"]
     connections = {}
@@ -381,6 +383,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
             room = by_id.get(room_id) or {}
             height = room.get("wall_h", room.get("height", default_h))
             sid = "%s.flr_%s.%s.%s" % (building_id, index, level["template"], room_id)
+            out["space_roles"][sid] = str(room.get("role") or "")
             out["space_quantities"][sid] = {
                 "NetFloorArea": tag["net_area_m2"], "GrossFloorArea": tag["axis_area_m2"],
                 "Height": _q(height) if _num(height) else None,
@@ -498,6 +501,33 @@ def site_losses(site) -> list:
 # ---------------------------------------------------------------------------
 # STEP writing (acs_bim.serialise_ifc extension)
 # ---------------------------------------------------------------------------
+AR_FLOORS = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس",
+             "الدور السادس", "الدور السابع", "الدور الثامن", "الدور التاسع", "الدور العاشر")
+
+
+ROLE_WORDS = {"roof_deck": "سطح", "stairs": "درج", "stair": "درج", "storage": "مخزن", "laundry": "غرفة غسيل",
+              "closet": "خزانة", "dressing": "غرفة ملابس", "balcony": "شرفة", "elevator": "مصعد"}
+
+
+def long_name(space: dict, role: str = "") -> str:
+    """«اسم الفراغ – الدور»: a space's readable name, never its plan id (a space
+    named only by its id reads as its use)."""
+    from acs_residential_access import ROLE_AR
+    name = str(space.get("name") or "").strip()
+    if not name or name == space.get("number") or re.fullmatch(r"[A-Za-z0-9_.:-]+", name):
+        name = ROLE_AR.get(role) or ROLE_WORDS.get(role) or "فراغ"
+    index = space.get("level_index")
+    if space.get("level_kind") == "roof":
+        floor = "السطح"
+    elif type(index) is int and 0 <= index < len(AR_FLOORS):
+        floor = AR_FLOORS[index]
+    elif type(index) is int and index < 0:
+        floor = "القبو %d" % abs(index)
+    else:
+        floor = "الدور %s" % index
+    return (name + " – " + floor)[:120]
+
+
 class Writer:
     """Prepares the exchange's split-level spaces and writes the elements."""
 
@@ -507,11 +537,20 @@ class Writer:
 
     def prepare(self, exchange: dict) -> None:
         floors = self.elements["space_floors"]
+        self.room_ids = {}
         for space in exchange.get("spaces") or []:
             offset = floors.get((space["level_index"], space["number"]))
             if offset:
                 space["base_offset"] = offset
                 space["floor_elevation"] = space["elevation"] + offset
+        # Owner journey 2026-11-30: IfcSpace.LongName held the plan's ids
+        # («level_0_closet_1») beside the Arabic Name. LongName is the space's
+        # readable name with its floor; its plan id stays in ACS_SpaceSource.
+        for space in (exchange.get("spaces") or []) + (exchange.get("roof_references") or []):
+            self.room_ids[space["canonical_id"]] = space["number"]
+            role = self.elements.get("space_roles", {}).get(space["canonical_id"]) or (
+                "roof_deck" if space.get("level_kind") == "roof" else "")
+            space["number"] = long_name(space, role)
 
     def write(self, f, refs: dict) -> None:
         import acs_bim as B
@@ -623,6 +662,8 @@ class Writer:
                     ("TreadLength", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(stair["tread_m"]))])
                 pset(stair["id"], "ACS_ElementSource", [ref], [("Basis", label(stair["basis"]))])
         for cid, ref in sorted(refs["spaces"].items()):
+            if cid in getattr(self, "room_ids", {}):
+                pset(cid, "ACS_SpaceSource", [ref], [("RoomId", "IFCIDENTIFIER(%s)" % s(self.room_ids[cid]))])
             q = self.elements["space_quantities"].get(cid)
             if not q:
                 continue

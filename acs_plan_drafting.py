@@ -1129,6 +1129,13 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     for room in rooms:
         by_id.setdefault(room.get("id"), room)
     all_openings = doors + windows + docks
+    # The unoccupied roof is one deck drawn in pieces (one over each room below):
+    # no line between two of its pieces (A4-6 / owner journey 2026-11-30).
+    decks = [p["rect_xz_m"] for p in primitives if level.get("kind") == "roof"
+             and str((by_id.get(p["source"].get("room_id")) or {}).get("role") or "").lower() in ROOF_DECK_ROLES]
+
+    def on_deck(px, pz):
+        return any(x0 + TOL < px < x0 + w0 - TOL and z0 + TOL < pz < z0 + d0 - TOL for x0, z0, w0, d0 in decks)
     for ordinal, primitive in enumerate(primitives, 1):
         room = by_id.get(primitive["source"].get("room_id"))
         x, z, w, d = primitive["rect_xz_m"]
@@ -1138,6 +1145,10 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             fixed = snap(_fixed_dim(axis), fixed)
             for s0, s1 in _uncovered_spans(runs, all_openings, axis, fixed, u0, u1):
                 a, b = _point(axis, s0, fixed), _point(axis, s1, fixed)
+                mid = _point(axis, (s0 + s1) / 2, fixed)
+                if decks and all(on_deck(mid[0] + dx, mid[1] + dz) for dx, dz in
+                                 (((0.0, -0.05), (0.0, 0.05)) if axis == "x" else ((-0.05, 0.0), (0.05, 0.0)))):
+                    continue
                 separations[tuple(a + b)] = [a, b]
         clear_w = max(0.0, w - half * (present["W"] + present["E"]))
         clear_d = max(0.0, d - half * (present["N"] + present["S"]))
@@ -1162,6 +1173,8 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
             lifts.append([[_q(cx0), _q(cz0)], [_q(cx1), _q(cz1)]])
             lifts.append([[_q(cx0), _q(cz1)], [_q(cx1), _q(cz0)]])
 
+    if decks:
+        _merge_roof_tags(tags)
     if runs:
         chain_runs, chain_t = runs, t
     else:  # wall-less zones (open warehouse floors): dimension the zone lines
@@ -1208,6 +1221,46 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         "openings": {k: opening_extras.get(k, []) for k in ("doors", "windows", "docks")},
     }
     return geometry
+
+
+ROOF_DECK_ROLES = frozenset({"roof_deck"})
+
+
+def _merge_roof_tags(tags: list) -> None:
+    """The roof deck's pieces as one tag: the largest piece carries the name with
+    the whole deck's areas ("merged"), the others are drawn without lettering
+    ("merged_into") and leave the area schedule. Each piece keeps its own tag
+    (its number, provenance and areas) for the receipts."""
+    groups = {}
+    for tag in tags:
+        if tag["role"].lower() in ROOF_DECK_ROLES:
+            groups.setdefault(tag["label"], []).append(tag)
+    for pieces in groups.values():
+        if len(pieces) < 2:
+            continue
+        head = max(pieces, key=lambda t: (t["axis_area_m2"], -t["ordinal"]))
+        numbers = [t["number"] for t in pieces]
+        head["merged"] = {"numbers": numbers, "count": len(pieces),
+                          "net_area_m2": _q(sum(t["net_area_m2"] for t in pieces)),
+                          "axis_area_m2": _q(sum(t["axis_area_m2"] for t in pieces))}
+        for tag in pieces:
+            if tag is not head:
+                tag["merged_into"] = head["number"]
+
+
+def schedule_tags(draft: dict) -> list:
+    """The area schedule's rows: one per tag, a roof deck drawn in pieces once."""
+    rows = []
+    for tag in draft["tags"]:
+        if "merged_into" in tag:
+            continue
+        merged = tag.get("merged")
+        if merged:
+            first, last = merged["numbers"][0], merged["numbers"][-1]
+            tag = dict(tag, number="%s–%s" % (first, last), net_area_m2=merged["net_area_m2"],
+                       axis_area_m2=merged["axis_area_m2"])
+        rows.append(tag)
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -1398,12 +1451,17 @@ def _tag_ops(tag: dict, paper: Paper) -> list:
     """Room name, number/net area and clear size, fitted inside the room on paper:
     each line as large as fits its room, down to the minimum lettering, or left out."""
     sizes = STD.TEXT_HEIGHT_MM
+    if "merged_into" in tag:
+        return []                      # a piece of the roof deck: the deck is named once
     room_w, room_h = _tag_room(tag, paper)
     names, name_size, by_number = tag_name_fit(tag, paper)
     lines = [(name, name_size, "A-FLOR-IDEN", "name") for name in names]
     area = fmt_area(tag["net_area_m2"]) if by_number else "%s · %s" % (tag["number"], fmt_area(tag["net_area_m2"]))
     extra = [(area, sizes["room_area"], "A-AREA-IDEN", "area"),
              ("%s × %s" % (fmt_length(tag["clear_w_m"]), fmt_length(tag["clear_d_m"])), sizes["note"], "A-AREA-IDEN", "size")]
+    if tag.get("merged"):              # the whole roof deck: its total area, not one piece's size
+        extra = [("%s · %s" % (schedule_tags({"tags": [tag]})[0]["number"], fmt_area(tag["merged"]["net_area_m2"])),
+                  sizes["room_area"], "A-AREA-IDEN", "area")]
     if "floor_level_m" in tag:  # a split-level room: its own finished floor
         extra.insert(1, ("منسوب %+.2f م" % (tag["floor_level_m"] + 0.0), sizes["note"], "A-AREA-IDEN", "level"))
     gap = TAG_GAP_MM
@@ -1835,7 +1893,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
             ops.append(_text("A-ANNO-TEXT", text, (x, header_y), T["note"], anchor="end", space="paper"))
         y = header_y + 1.5
         ops.append(_line("A-ANNO-TTLB", (lx, y), (rx, y), space="paper"))
-        rows = draft["tags"]
+        rows = schedule_tags(draft)
         reserve = 78.0
         available = max(0.0, fy1 - reserve - y)
         pitch = max(2.8, min(4.2, available / max(1, len(rows) + 2)))

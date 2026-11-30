@@ -130,3 +130,23 @@ function setup(){
   assert.ok(!/\$\('cw(?:RequirementEvidence|Diff)'\)\.textContent=/.test(source));
   console.log('PASS: requirement sources are the owner\'s words, right to left in the page\'s lettering');
 }
+{
+  // Live QA 2026-11-30 (A4-6): the read roof was five rooms all named «سطح» in «الغرف والمساحات»,
+  // and the footnote said «الموقع 14.258 × 13.18 م · الدور الثاني» on the roof.
+  const ctx=vm.createContext({value:v=>String(v)});
+  vm.runInContext("const isRoofProjection = p => p?.level_kind === 'roof';"+between('function roofDeck(','// Owner 2026-11-29: «أضف مسبح»'),ctx);
+  const piece=(id,w,d)=>({label:'سطح',source:{room_id:id},rect_xz_m:[0,0,w,d],space_rect_area_m2:w*d});
+  const roof={level_kind:'roof',primitives:[piece('a',4,5),piece('b',3,5),piece('c',5,5),piece('d',6,5),piece('e',6,5)]};
+  const deck=vm.runInContext('roofDeck',ctx)(roof);
+  assert.equal(deck.size,1);
+  const group=deck.get('سطح');
+  assert.equal(group.area,120,'the whole deck: 20 + 15 + 25 + 30 + 30 m²');
+  assert.equal(group.head,roof.primitives[3],'named on its largest piece');
+  assert.equal(vm.runInContext('roofDeck',ctx)({level_kind:null,primitives:roof.primitives}).size,0,'rooms of a floor stay rooms');
+  assert.equal(vm.runInContext('lengthText',ctx)(14.258),'14.26');
+  assert.equal(vm.runInContext('lengthText',ctx)(13.18),'13.18');
+  assert.equal(vm.runInContext('lengthText',ctx)(12),'12');
+  assert.ok(source.includes("' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':floorLabel(p.level_index))"));
+  assert.ok(source.includes("if(piece&&piece.head!==item)continue;"),'the deck is listed once');
+  console.log('PASS: a read roof is one deck in the room list, and the site reads to the centimetre');
+}
