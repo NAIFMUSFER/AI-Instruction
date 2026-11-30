@@ -193,8 +193,9 @@ def _frame_world(frame: dict):
     return world
 
 
-def _stair_void(frame: dict) -> tuple:
-    """The slab opening over a stair room's flights and half landing (not its floor landing)."""
+def stair_void(frame: dict) -> tuple:
+    """The slab opening over a stair room's flights and half landing (not its floor
+    landing), (x0, z0, x1, z1); the approved 3D opens its level plate the same way."""
     world = _frame_world(frame)
     (ax, az), (bx, bz) = world(min(frame["a0"], frame["b0"]), 0.0), world(frame["length"], frame["span"])
     return (_q(min(ax, bx)), _q(min(az, bz)), _q(max(ax, bx)), _q(max(az, bz)))
@@ -206,7 +207,9 @@ def _uv_box(world, u0, u1, v0, v1, y0, y1) -> dict:
             "y0": _q(y0), "h": _q(y1 - y0), "rot": 0.0}
 
 
-def _room_stair_boxes(stair: dict, base: float) -> list:
+def room_stair_boxes(stair: dict, base: float) -> list:
+    """A stair room's U stair as boxes (the sheets' figures), metres above its
+    level: flight A, the half landing, flight B. The approved 3D builds the same."""
     f = stair["frame"]
     world = _frame_world(f)
     fw, r, tread = stair["flight_width_m"], stair["rise_m"] / stair["risers_total"], stair["tread_m"]
@@ -324,7 +327,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                 "exported without a host wall or opening: %s" % (
                                     len(unhosted), index, ", ".join(unhosted[:12]) + (" …" if len(unhosted) > 12 else ""))))
         # Slabs: one per floor level of the level's rooms (split levels apart).
-        holes = [_stair_void(s["frame"]) for s in draft["stairs"]
+        holes = [stair_void(s["frame"]) for s in draft["stairs"]
                  if s.get("basis") == "STAIR_ROOM" and s["role"] in ("down", "both")]
         holes += [(o[0], o[1], o[0] + o[2], o[1] + o[3]) for o in connections.get(index, [])]
         groups = {}
@@ -350,7 +353,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                         losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", sid,
                                             "stair room %s connects to no other floor; no IfcStair" % s["room_id"]))
                     continue
-                boxes = _room_stair_boxes(s, base)
+                boxes = room_stair_boxes(s, base)
                 kind = "HALF_TURN_STAIR"
                 basis = "STATED_BY_THE_MODEL" if not (s["drafting_defaults"] or s["fitted"]) else "DRAFTING_STANDARDS"
                 if basis != "STATED_BY_THE_MODEL":

@@ -290,7 +290,10 @@ elevator, office, open_office, meeting, classroom, prayer_hall, ward, consult,
 storage, parking, terrace, ...). Every repeated floor may share a template.
 Every room carries a "doors" list and a "windows" list (empty when it has none).
 A stair or lift room carries "core_id": the same id and the same rect on every
-floor it serves. Every item of a room's racks, docks, lanes, stations, doors,
+floor it serves. In a warehouse or factory every room states "walls": "full" for
+an enclosed room (office, toilet, prayer room, lobby, plant, electrical or pump
+room, cold store, any room with doors) or "none" for an open zone (storage floor,
+staging, truck court, dock apron, circulation). Every item of a room's racks, docks, lanes, stations, doors,
 windows, objects, points and furniture carries an "id" unique in that room; the
 approved 3D model is built only from elements with ids. Leave out scorecard,
 metrics, validation, review, approval,
@@ -1229,6 +1232,88 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     return {"filled": filled, "removed": removed}
 
 
+# ── a warehouse's enclosed rooms (live QA 2026-11-30) ─────────────────────────
+# A designer warehouse states no "walls" on its rooms. In an industrial building
+# a room without "walls" is an open operational zone unless its role is one of
+# acs_geometry_contract.ADMIN_ROLES, so the lobby, toilets, prayer room, plant
+# rooms and cold store had no walls in the drawings or in the approved 3D. The
+# import states "walls": "full" on a room whose use is enclosed, or that has
+# doors and is not an open zone; open zones (a storage floor with its racks,
+# staging, docks, circulation) and rooms open to the air (the truck court) stay
+# open. The default itself is unchanged.
+ENCLOSED_ROLE_WORDS = frozenset({
+    "toilet", "toilets", "wc", "bathroom", "bath", "restroom", "washroom", "lavatory", "ablution", "shower",
+    "prayer", "musalla", "mosque", "office", "admin", "administration", "meeting", "conference", "boardroom",
+    "manager", "director", "lobby", "reception", "entrance", "entry", "foyer", "vestibule", "waiting",
+    "plant", "electrical", "electric", "mechanical", "pump", "generator", "transformer", "switchgear",
+    "substation", "server", "it", "ups", "telecom", "hvac", "boiler", "compressor", "cold", "freezer",
+    "chiller", "chilled", "refrigerated", "frozen", "anteroom", "break", "pantry", "kitchen", "canteen",
+    "cafeteria", "dining", "mess", "locker", "lockers", "changing", "change", "aid", "clinic", "medical",
+    "nurse", "security", "guard", "control", "cctv", "stairs", "stair", "elevator", "lift", "shaft",
+    "janitor", "cleaning", "archive", "records", "lab", "laboratory",
+})
+OPEN_ZONE_WORDS = frozenset({
+    "staging", "receiving", "shipping", "dispatch", "outbound", "inbound", "picking", "pick", "packing",
+    "pack", "sorting", "sort", "crossdock", "cross", "marshalling", "marshaling", "loading", "unloading",
+    "dock", "docks", "corridor", "circulation", "aisle", "passage", "hall", "production", "assembly",
+    "manufacturing", "forklift", "lane", "route", "qc", "quality", "buffer", "consolidation", "returns",
+    "kitting", "putaway",
+})
+STORAGE_WORDS = frozenset({"storage", "store", "stores", "stock", "inventory", "bulk", "rack", "racking",
+                           "goods", "pallet", "warehouse"})
+ZONE_CONTENTS = ("racks", "lanes", "stations", "docks")   # what makes a storage room a storage floor
+ENCLOSED_NAMES_LISTED = 6
+
+
+def _enclosed_use(room):
+    """True for a warehouse room that is an enclosed use, not an open zone."""
+    from acs_geometry_contract import open_air, role_words
+    if open_air(room):
+        return False
+    _, words = role_words(room)
+    if words & ENCLOSED_ROLE_WORDS:
+        return True
+    if words & OPEN_ZONE_WORDS:
+        return False
+    if words & STORAGE_WORDS and any(room.get(k) for k in ZONE_CONTENTS):
+        return False  # a storage floor with its racks, lanes, stations or docks
+    doors = room.get("doors")
+    return isinstance(doors, list) and any(isinstance(d, dict) for d in doors)
+
+
+def state_enclosed_walls(building, lead="لم يحدّد المصمم"):
+    """In a warehouse, an enclosed room without "walls" gets "walls": "full",
+    stated once in meta.assumptions. Returns the ids of the rooms walled."""
+    from acs_geometry_contract import INDUSTRIAL_TYPES, wall_edges
+    meta = building.get("meta") if isinstance(building, dict) else None
+    if not isinstance(meta, dict) or str(meta.get("type", "")).strip().lower() not in INDUSTRIAL_TYPES:
+        return []
+    walled, names = [], []
+    floors = building.get("floors")
+    for floor in (floors if isinstance(floors, dict) else {}).values():
+        rooms = floor.get("rooms") if isinstance(floor, dict) else None
+        for room in rooms if isinstance(rooms, list) else []:
+            if not isinstance(room, dict) or "walls" in room:
+                continue
+            try:
+                if wall_edges(room, True):
+                    continue  # already walled by the default (an office, a room without a role)
+            except ValueError:
+                continue
+            if _enclosed_use(room):
+                room["walls"] = "full"
+                walled.append(room.get("id"))
+                name = next((room[k].strip() for k in ("name", "id") if _label(room.get(k))), "فراغ")
+                if name not in names:
+                    names.append(name)
+    if walled:
+        listed = "، ".join(names[:ENCLOSED_NAMES_LISTED]) + ("…" if len(names) > ENCLOSED_NAMES_LISTED else "")
+        _state(building, ["%s جدران %d فراغًا مغلقًا في هذا المبنى الصناعي (%s)، فاعتُبرت محاطة بجدران كاملة؛ "
+                          "وبقيت مناطق التشغيل المفتوحة (التخزين والتجهيز والممرات وساحة الشاحنات) بلا جدران بينها."
+                          % (lead, len(walled), listed)])
+    return walled
+
+
 def normalise_building(building):
     """Make an agent's building.json meet the workspace review's explicit forms, for free.
 
@@ -1248,8 +1333,12 @@ def normalise_building(building):
     plan uploads. Live QA 2026-11-29: a warehouse's steps object (kind and name
     only) and a clinic's furniture (no name or material) were refused the same
     way, so every other element the approved 3D needs is completed or removed
-    too (fill_3d_defaults). Each default used and each removal is stated once in
-    meta.assumptions, so the owner approves it knowingly. Nothing else changes."""
+    too (fill_3d_defaults). Live QA 2026-11-30: a warehouse's rooms stated no
+    walls, so its lobby, toilets, prayer room, plant rooms and cold store took
+    the open-zone default and had no walls in the drawings or the 3D; an
+    enclosed room is now walled, open zones stay open (state_enclosed_walls).
+    Each default used and each removal is stated once in meta.assumptions, so
+    the owner approves it knowingly. Nothing else changes."""
     seen = {}
     floors = building.get("floors") if isinstance(building, dict) else None
     for floor in (floors or {}).values():
@@ -1282,6 +1371,7 @@ def normalise_building(building):
                 if key not in seen:
                     seen[key] = "core_%s_%d" % (kind, sum(1 for k in seen if k[0] == kind) + 1)
                 room["core_id"] = seen[key]
+    state_enclosed_walls(building)
     fill_3d_defaults(building)
     return building
 
