@@ -2171,12 +2171,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,714 B** |
-| first-party JavaScript, all modules | **3,007,209 B in 67 modules** |
-| account/sign-in entry (static modules + boot) | **730,491 B** |
-|   of which core modules | **657,312 B in 24 modules** |
+| first-party JavaScript, all modules | **3,012,644 B in 67 modules** |
+| account/sign-in entry (static modules + boot) | **577,888 B** |
+|   of which core modules | **504,709 B in 20 modules** |
 | additional when the local guest studio is entered | **1,803,185 B in 31 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **158,038 B in 4 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |
-| share of first-party JS deferred from account entry | **75.7 %** |
+| share of first-party JS deferred from account entry | **80.8 %** |
 | largest single module | **243,660 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
@@ -2212,6 +2213,13 @@ Local guest studio modules, in load order:
 * `public/app/trust/guest-draft-store.mjs`
 * `public/app/render/guest-software-view.mjs`
 * `public/app/ui/guest-software-studio.mjs`
+
+3D viewer route modules (tools/frontend_viewer.txt), in load order:
+
+* `public/app/render/frame-bounds.mjs`
+* `public/app/render/realism.mjs`
+* `public/app/ui/album-views.mjs`
+* `public/app/ui/approved-viewer.mjs`
 
 Optional panel modules, in load order:
 
