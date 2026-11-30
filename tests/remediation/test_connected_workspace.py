@@ -530,6 +530,64 @@ class WorkspaceLifecycle(unittest.TestCase):
         self.assertEqual(nothing.exception.code, 'INVALID_GEOMETRY')
         self.assertEqual(S.workspace(self.store, PROJECT, ACTOR).head, head, 'nothing to complete saves nothing')
 
+    def test_a_saved_version_with_incomplete_elements_is_completed_and_its_approved_3d_builds(self):
+        """Live QA 2026-11-29: designer versions saved today, after the door
+        defaults, were still refused (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED): a
+        warehouse's steps object with only kind and name, and a clinic's furniture
+        without name or material. «إكمال قيم المجسّم» (action complete_openings)
+        saves a new version that completes or removes them; its approved 3D builds."""
+        steps = model('warehouse')
+        steps['floors']['ground']['rooms'][1]['objects'] = [{'id': 'steps-1', 'kind': 'steps', 'name': 'درجات المنسوب'}]
+        furnished = model()
+        furnished['floors']['ground']['rooms'][0]['furniture'] = [{'id': 'desk-1', 'x': 2, 'z': 2, 'w': 1.6, 'd': 0.6, 'h': 1.1}]
+        cases = [
+            ('warehouse', steps, 'Approved object geometry is missing x,z,y,w,d,h,count,pitch,dir at ground/b/objects/0',
+             {'removed': {'objects': 1}, 'filled': {}}),
+            ('furniture', furnished, 'Approved furniture geometry is missing name,mat at ground/a/furniture/0',
+             {'removed': {}, 'filled': {'furniture': 1}}),
+        ]
+        for label, building, refusal, counts in cases:
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                db = SQLitePlanStore(Path(directory) / 'plans.sqlite3'); db.create_project(PROJECT, owner_id=ACTOR)
+                store = SQLitePlanStoreAdapter(db)
+                rid = S.generate_and_save(store, PROJECT, ACTOR, command(), runner=Runner(building))
+
+                def approve(head):
+                    return execute_persisted_plan_command(store, PROJECT, {'action': 'approve', 'expected_head': head, 'confirmed': True,
+                                                          'acknowledge_concept_only': True}, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+                approve(rid)
+                with self.assertRaises(PlanError) as refused:
+                    S.artifact(store, PROJECT, ACTOR, {'action': 'artifact', 'revision_id': rid, 'format': 'gltf'})
+                self.assertEqual((refused.exception.code, str(refused.exception)), ('DOWNSTREAM_GEOMETRY_NOT_SPECIFIED', refusal),
+                                 'the live refusal, reproduced')
+                result = S.complete_openings(store, PROJECT, ACTOR, {'action': 'complete_openings', 'expected_head': rid})
+                done = result['completed_3d']
+                self.assertEqual(({k: v for k, v in done['removed'].items() if v}, {k: v for k, v in done['filled'].items() if v}),
+                                 (counts['removed'], counts['filled']))
+                head = result['head']
+                ws = S.workspace(store, PROJECT, ACTOR)
+                rooms = {r['id']: r for r in ws.get(head).model['floors']['ground']['rooms']}
+                notes = ws.get(head).model['meta']['assumptions']
+                if label == 'warehouse':
+                    self.assertEqual(rooms['b']['objects'], [], 'a steps object without position or size is removed')
+                    self.assertIn('لم تكن محدّدة في النسخة السابقة موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، '
+                                  'فأُزيلت من هذه النسخة: عناصر الفراغات 1.', notes)
+                else:
+                    item = rooms['a']['furniture'][0]
+                    self.assertEqual((item['name'], item['mat'], item['w']), ('قطعة أثاث', 'furn', 1.6), 'its size is kept')
+                    self.assertIn('لم تكن محدّدة في النسخة السابقة اسم 1 قطعة أثاث أو مادتها، فسُمّيت بنوعها (أو «قطعة أثاث») '
+                                  'واعتُبرت مادتها مادة أثاث محايدة افتراضيًا.', notes)
+                self.assertEqual(ws.get(rid).model['floors']['ground']['rooms'], building['floors']['ground']['rooms'],
+                                 'the approved version is unchanged')
+                self.assertEqual(S.view(store, PROJECT, ACTOR)['baseline'], rid, 'the new version waits for its own approval')
+                approve(head)
+                built = json.loads(base64.b64decode(S.artifact(store, PROJECT, ACTOR,
+                                                               {'action': 'artifact', 'revision_id': head, 'format': 'gltf'})['data_base64']))
+                self.assertEqual(built['extras']['acs_plan_baseline']['revision_id'], head, 'its own approved 3D')
+                with self.assertRaises(PlanError) as nothing:
+                    S.complete_openings(store, PROJECT, ACTOR, {'action': 'complete_openings', 'expected_head': head})
+                self.assertEqual(nothing.exception.code, 'INVALID_GEOMETRY', 'a second press saves nothing')
+
     def test_every_generated_building_gets_the_default_roof_and_it_follows_edits(self):
         for kind in ['residential', 'warehouse']:
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:

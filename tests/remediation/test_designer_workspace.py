@@ -6,6 +6,7 @@ the revision store is SQLite. The fixture is the villa the pilot designed on
 2026-11-28 (tests/remediation/fixtures/designer/villa_pilot.building).
 """
 import asyncio
+import base64
 import copy
 import json
 import time
@@ -33,6 +34,47 @@ from designer_fake_api import KEY, VILLA, DesignerAPI  # noqa: E402
 from test_workspace_job_lifecycle import ACTOR, PROJECT, Allow, JobsTable, Workspace, authorize, call  # noqa: E402
 import acs_workspace_http as H  # noqa: E402
 import acs_plan_sources as PS  # noqa: E402
+from acs_plan_persisted_commands import execute_persisted_plan_command  # noqa: E402
+from tools import acs_plan_handoff as HANDOFF  # noqa: E402
+
+# The approved-3D handoff's admission guards, in compile_approved_baseline's order.
+HANDOFF_GUARDS = (
+    HANDOFF._require_traceable_approved_nested_elements,
+    HANDOFF._require_explicit_object_geometry,
+    HANDOFF._require_explicit_warehouse_rack_geometry,
+    HANDOFF._require_explicit_warehouse_lane_geometry,
+    HANDOFF._require_explicit_warehouse_station_geometry,
+    HANDOFF._require_explicit_warehouse_dock_geometry,
+    HANDOFF._require_explicit_approved_room_presentation_geometry,
+)
+
+
+def admitted_by_the_handoff(building):
+    for guard in HANDOFF_GUARDS:
+        guard(building)
+
+
+def designer_warehouse():
+    """A warehouse in the designer's schema whose level-steps room carries the
+    object live QA found on 2026-11-29: only kind and name."""
+    return {"meta": {"type": "warehouse", "typology": "warehouse"},
+            "site": {"w": 40, "d": 30}, "floor_height": 8, "wall_h": 7.5, "wall_t": 0.3,
+            "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "level_0"}],
+            "floors": {"level_0": {"rooms": [
+                {"id": "l0_storage", "name": "التخزين", "role": "storage", "walls": "none", "rect": [0, 0, 20, 20],
+                 "points": [{"type": "light", "x": 10, "z": 10}]},
+                {"id": "l0_level_steps", "name": "درج المنسوب", "role": "staging", "walls": "none",
+                 "rect": [22, 0, 6, 6], "objects": [{"kind": "steps", "name": "درجات تغيير المنسوب"}]},
+            ]}}}
+
+
+def villa_with_reception_furniture():
+    """The pilot villa with an item of furniture like the clinic's live on
+    2026-11-29: placed and sized, without name or material."""
+    villa = json.loads(VILLA)
+    room = next(r for r in villa["floors"]["level_0"]["rooms"] if r["id"] == "level_0_entrance")
+    room["furniture"] = [{"x": 1.0, "z": 1.0, "w": 1.6, "d": 0.6, "h": 1.1}]
+    return villa
 
 JOB = "55555555-5555-4555-8555-555555555555"
 
@@ -79,10 +121,11 @@ class Normalise(unittest.TestCase):
         # version could not be built in 3D (DOWNSTREAM_PROVENANCE_NOT_SPECIFIED).
         from tools.acs_plan_handoff import _require_traceable_approved_nested_elements
         building = {"floors": {"level_0": {"rooms": [
-            {"id": "hall", "walls": "none", "points": [{"type": "light", "x": 1, "z": 1}, {"id": "hall_points_1", "x": 2},
+            {"id": "hall", "walls": "none", "points": [{"type": "light", "x": 1, "z": 1},
+                                                        {"id": "hall_points_1", "type": "light", "x": 2, "z": 1},
                                                         {"type": "light", "x": 3, "z": 1}],
              "racks": [{"id": "A01", "x": 0}], "stations": [{"rect": [0, 0, 1, 1]}]},
-            {"id": "office", "points": [{"x": 1}], "doors": [], "windows": []}]}}}
+            {"id": "office", "points": [{"type": "light", "x": 1, "z": 1}], "doors": [], "windows": []}]}}}
         with self.assertRaises(PlanError):
             _require_traceable_approved_nested_elements(copy.deepcopy(building))
         normalised = D.normalise_building(building)
@@ -124,6 +167,191 @@ class Normalise(unittest.TestCase):
         self.assertEqual([(d["material"], d["height"]) for d in room["doors"]], [("steel", 2.4), ("glass", 2.1)],
                          "a stated material or height is kept; a glass kind is glass")
         self.assertEqual((room["windows"][0]["sill"], room["windows"][0]["height"]), (0.9, 1.0))
+
+    def test_the_live_refusals_are_completed_at_import_and_the_approved_3d_builds(self):
+        """Live QA 2026-11-29, after the door defaults: a warehouse's steps object
+        with only kind and name, and a clinic's furniture without name or material,
+        were refused by the approved 3D (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED). The
+        import now completes or removes them, states it, and the approved 3D builds."""
+        cases = [
+            ("مستودع", designer_warehouse(), HANDOFF._require_explicit_object_geometry,
+             "Approved object geometry is missing x,z,y,w,d,h,count,pitch,dir at level_0/l0_level_steps/objects/0",
+             "لم يحدّد المصمم موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، فأُزيلت من هذه النسخة: "
+             "عناصر الفراغات 1."),
+            ("فيلا", villa_with_reception_furniture(), HANDOFF._require_explicit_approved_room_presentation_geometry,
+             "Approved furniture geometry is missing name,mat at level_0/level_0_entrance/furniture/0",
+             "لم يحدّد المصمم اسم 1 قطعة أثاث أو مادتها، فسُمّيت بنوعها (أو «قطعة أثاث») واعتُبرت مادتها مادة أثاث "
+             "محايدة افتراضيًا."),
+        ]
+        for brief, raw, guard, refusal, note in cases:
+            with self.subTest(brief), tempfile.TemporaryDirectory() as tmp:
+                # As saved before this change: ids and the door defaults of batch 4, nothing else.
+                today = copy.deepcopy(raw)
+                for floor in today["floors"].values():
+                    for room in floor["rooms"]:
+                        for collection in D.NESTED_COLLECTIONS:
+                            for i, item in enumerate(room.get(collection) or []):
+                                item.setdefault("id", "%s_%s_%d" % (room["id"], collection, i + 1))
+                D.fill_opening_defaults(today)
+                with self.assertRaises(PlanError) as refused:
+                    guard(today)
+                self.assertEqual((refused.exception.code, str(refused.exception)),
+                                 ("DOWNSTREAM_GEOMETRY_NOT_SPECIFIED", refusal), "the live refusal, reproduced")
+
+                building = D.normalise_building(copy.deepcopy(raw))
+                admitted_by_the_handoff(building)
+                self.assertIn(note, building["meta"]["assumptions"], "stated once, for the owner's approval")
+                self.assertEqual(D.normalise_building(copy.deepcopy(building)), building, "stable on a second pass")
+                db = SQLitePlanStore(Path(tmp) / "p.sqlite3")
+                db.create_project(PROJECT, owner_id=ACTOR)
+                store = SQLitePlanStoreAdapter(db)
+                row = {"id": JOB, "expected_head": None, "resume_command": {"brief": brief}}
+                rid = DW.admit(store, PROJECT, ACTOR, row, building)
+                execute_persisted_plan_command(store, PROJECT, {"action": "approve", "expected_head": rid, "confirmed": True,
+                                                                "acknowledge_concept_only": True},
+                                               actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+                built = json.loads(base64.b64decode(
+                    S.artifact(store, PROJECT, ACTOR, {"action": "artifact", "revision_id": rid, "format": "gltf"})["data_base64"]))
+                self.assertEqual(built["extras"]["acs_plan_baseline"]["revision_id"], rid, "the approved version's own 3D")
+                saved = {r["id"]: r for f in S.workspace(store, PROJECT, ACTOR).get(rid).model["floors"].values()
+                         for r in f["rooms"]}
+                if brief == "مستودع":
+                    self.assertEqual(saved["l0_level_steps"]["objects"], [], "no position or size: removed")
+                else:
+                    self.assertEqual({k: saved["level_0_entrance"]["furniture"][0][k] for k in ("name", "mat", "w", "d", "h")},
+                                     {"name": "قطعة أثاث", "mat": "furn", "w": 1.6, "d": 0.6, "h": 1.1}, "its size is kept")
+
+    def test_every_value_the_approved_3d_needs_is_completed_or_the_element_removed(self):
+        objects = [
+            {"kind": "steps", "name": "درج"},                                             # no position or size
+            {"kind": "tv", "x": 1, "z": 1, "w": 1.3, "d": 0.08, "h": 0.75},               # a wall panel
+            {"name": "سجادة", "x": 2, "z": 2, "w": 2, "d": 1.5, "h": 0.02, "count": 2},   # a rug, kind from its name
+            {"kind": "sofa", "x": 3, "z": 3, "dir": "z"},                                 # library size
+            {"kind": "machine", "x": 3, "z": 3},                                          # unknown kind, no size
+            {"kind": "box", "x": 1, "z": 1, "w": 1, "d": 1, "h": 1, "count": 500},        # count the 3D would clamp
+        ]
+        hall = {"id": "hall", "rect": [0, 0, 40, 30], "objects": objects,
+                "furniture": [{"x": 1, "z": 1, "w": 1, "d": 1, "h": 1, "kind": "desk"},
+                              {"x": 1, "z": 1, "w": 1, "d": 1, "h": 1, "name": "كرسي", "mat": "steel"},
+                              {"name": "خزانة", "x": 1, "z": 1}],
+                "points": [{"type": "outlet", "x": 1, "z": 1}, {"type": "switch", "x": 1, "z": 1, "height": 1.0},
+                           {"type": "light", "x": 1, "z": 1}, {"type": "column", "x": 2, "z": 2}, {"type": "exit", "x": 3}],
+                "racks": [{"x": 1, "z": 1, "w": 30, "d": 10, "h": 8},
+                          {"x": 1, "z": 1, "w": 9, "d": 7.6, "h": 8.5, "dir": "z", "rows": 6, "aisle": 3.4},
+                          {"x": 1, "z": 1, "w": 50, "d": 10, "h": 8}],
+                "lanes": [{"kind": "conveyor", "x": 0, "z": 12, "w": 1, "d": 20},
+                          {"kind": "forklift", "x": 0, "z": 14, "w": 30, "d": 3}, {"kind": "walkway", "x": 0, "z": 0, "w": 2, "d": 2}],
+                "stations": [{"kind": "pack", "x": 1, "z": 20, "w": 1.8, "d": 0.9, "h": 0.9},
+                             {"kind": "pack", "x": 1, "z": 20, "w": 1.8, "d": 0.9}],
+                "docks": [{"edge": "N", "offset": 3}, {"edge": "N", "offset": 3, "count": 3, "width": 4.5}, {"offset": 3}],
+                "doors": [], "windows": []}
+        building = {"meta": {"type": "warehouse"}, "floors": {"level_0": {"rooms": [hall]}}}
+        with self.assertRaises(PlanError):
+            HANDOFF._require_explicit_object_geometry(copy.deepcopy(building))
+        counts = D.fill_3d_defaults(building)
+        D.normalise_building(building)                  # ids, as at import; nothing more to complete
+        admitted_by_the_handoff(building)
+        self.assertEqual({k: v for k, v in counts["filled"].items() if v},
+                         {"objects": 3, "furniture": 1, "points": 1, "racks": 1, "lanes": 2, "stations": 1, "docks": 2})
+        self.assertEqual({k: v for k, v in counts["removed"].items() if v},
+                         {"objects": 3, "furniture": 1, "points": 2, "racks": 2, "lanes": 1, "stations": 1, "docks": 1})
+        tv, rug, sofa = hall["objects"]
+        self.assertEqual({k: tv[k] for k in ("y", "count", "dir", "pitch", "height")},
+                         {"y": 0, "count": 1, "dir": "x", "pitch": 1.3, "height": 1.35})
+        self.assertEqual((rug["kind"], rug["count"], rug["pitch"], rug["height"]), ("سجادة", 2, 2, 0.01),
+                         "a stated count is kept; copies side by side; a rug lies on the floor")
+        self.assertEqual({k: sofa[k] for k in ("w", "d", "h", "dir", "pitch")},
+                         {"w": 2.2, "d": 0.9, "h": 0.8, "dir": "z", "pitch": 0.9}, "the 3D library's sofa")
+        self.assertEqual([(f["name"], f["mat"]) for f in hall["furniture"]], [("desk", "furn"), ("كرسي", "steel")])
+        self.assertEqual([(p["type"], p.get("height")) for p in hall["points"]],
+                         [("outlet", 0.4), ("switch", 1.0), ("light", None)], "a stated height is kept")
+        [rack] = hall["racks"]
+        self.assertEqual({k: rack[k] for k in ("dir", "depth", "bay", "aisle", "levels", "rows")},
+                         {"dir": "x", "depth": 1.1, "bay": 2.7, "aisle": 3.4, "levels": 4, "rows": 2})
+        conveyor, forklift = hall["lanes"]
+        self.assertEqual((conveyor["dir"], conveyor["h"], forklift["dir"]), ("z", 0.85, "x"), "a lane runs along its length")
+        self.assertEqual({k: hall["stations"][0][k] for k in ("count", "dir", "pitch")}, {"count": 1, "dir": "x", "pitch": 2.6})
+        self.assertEqual([(d["width"], d["height"], d["count"], d["pitch"]) for d in hall["docks"]],
+                         [(3.0, 3.0, 1, 4.0), (4.5, 3.0, 3, 4.5)])
+        notes = building["meta"]["assumptions"]
+        self.assertEqual(len(notes), 8, notes)
+        self.assertEqual(notes[-1], "لم يحدّد المصمم موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، "
+                                    "فأُزيلت من هذه النسخة: عناصر الفراغات 3، قطع الأثاث 1، نقاط الكهرباء والإنارة 2، "
+                                    "الرفوف 2، الممرات 1، محطات العمل 1، أبواب التحميل 1.")
+        self.assertEqual(D.fill_3d_defaults(copy.deepcopy(building))["removed"], dict.fromkeys(D.COMPLETED_COLLECTIONS, 0))
+        # Outside a warehouse the handoff does not check racks, lanes, stations or docks: they are left as drawn.
+        home = {"meta": {"type": "residential"}, "floors": {"g": {"rooms": [{"id": "r", "racks": [{"x": 0}]}]}}}
+        D.fill_3d_defaults(home)
+        self.assertEqual(home["floors"]["g"]["rooms"][0]["racks"], [{"x": 0}])
+        self.assertNotIn("assumptions", home["meta"])
+
+    def test_the_stated_defaults_are_the_3d_compilers_own(self):
+        import acs_compiler as C
+        import warehouse_planning as W
+        self.assertEqual(D.RACK_STANDARD, C.RACK_DEF)
+        self.assertEqual(D.STATION_PITCH, {kind: values[3] for kind, values in C.STA_DEF.items()})
+        self.assertEqual(set(D.STATION_PITCH), set(HANDOFF.STATION_KINDS))
+        self.assertEqual(D.POINT_HEIGHTS, {kind: values[2] for kind, values in C.POINT_KINDS.items() if values[2] is not None})
+        self.assertEqual(set(D.POINT_HEIGHTS), set(HANDOFF.POINT_HEIGHT_KINDS))
+        self.assertIn(D.FURNITURE_MAT, C.MAT)
+        self.assertEqual((W.DOCK_DOOR_W, W.DOCK_DOOR_H, W.DOCK_PITCH), (3.0, 3.0, 4.0), "the dock note's numbers")
+        self.assertTrue(D.RUG_KINDS <= HANDOFF.PANEL_OBJECT_KINDS)
+
+    def test_every_designer_like_fixture_passes_the_handoff_and_builds_after_import(self):
+        """Every building in tests/ in the designer's schema (levels with index and
+        template, rooms with id and rect) goes through the import normalisation,
+        then the approved-3D handoff's admission guards in its order and the
+        compiler it calls, which must not change it."""
+        import acs_compiler as C
+        from acs_plan_review import canonical
+
+        def found(value, where):
+            if isinstance(value, dict):
+                floors, levels = value.get("floors"), value.get("levels")
+                if (isinstance(floors, dict) and floors and isinstance(levels, list) and levels
+                        and all(isinstance(l, dict) and "index" in l and "template" in l for l in levels)
+                        and all(isinstance(f, dict) and isinstance(f.get("rooms"), list) for f in floors.values())
+                        and all(isinstance(r, dict) and "id" in r and "rect" in r
+                                for f in floors.values() for r in f["rooms"])):
+                    yield where, value
+                    return
+                for key, item in value.items():
+                    yield from found(item, "%s/%s" % (where, key))
+            elif isinstance(value, list):
+                for i, item in enumerate(value):
+                    yield from found(item, "%s/%d" % (where, i))
+
+        # Deliberate negative scenarios of the arch checks: an opening with a negative
+        # sill, a door with an edge alone. Doors and windows are never removed.
+        openings_left_as_drawn = {"tests/phase2/fixtures/arch_scen.json/models/badopen",
+                                  "tests/phase2/fixtures/arch_scen.json/models/unstated"}
+        root = HERE.parents[1]
+        built, refused = [], {}
+        for path in sorted(root.joinpath("tests").rglob("*")):
+            if path.suffix not in (".json", ".building") or not path.is_file():
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            for where, raw in found(data, str(path.relative_to(root))):
+                building = D.normalise_building(copy.deepcopy(raw))
+                try:
+                    admitted_by_the_handoff(building)
+                except PlanError as exc:
+                    refused[where] = str(exc)
+                    continue
+                before = canonical(building)
+                with tempfile.TemporaryDirectory() as tmp:
+                    nodes, size = C.compile_building(building, str(Path(tmp) / "m.gltf"))
+                    self.assertTrue(json.loads((Path(tmp) / "m.gltf").read_text(encoding="utf-8"))["nodes"], where)
+                self.assertEqual(canonical(building), before, where)
+                self.assertGreater(nodes, 0, where)
+                built.append(where)
+        self.assertIn("tests/remediation/fixtures/designer/villa_pilot.building", built)
+        self.assertGreater(len(built), 150)
+        self.assertEqual(set(refused), openings_left_as_drawn, refused)
+        self.assertTrue(all("door" in why or "window" in why for why in refused.values()), refused)
 
     def test_requirements_are_the_plot_and_the_occupied_floors(self):
         rows = D.requirements_for(json.loads(VILLA))
