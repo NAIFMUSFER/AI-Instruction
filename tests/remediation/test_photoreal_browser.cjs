@@ -48,6 +48,7 @@ async function installServer(page){
         if(body.action==='status'){if(++fake.polls>=2)Object.assign(render,{state:'SUCCEEDED',image:true,finished_at:'2026-11-30T12:00:30Z'});return {ok:true,render};}
         if(body.action==='file'){
           const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const ctx=canvas.getContext('2d');
+          ctx.fillStyle='#b9a77f';ctx.fillRect(0,0,320,180);   // an opaque image, as fal returns
           ctx.fillStyle='#87a9c4';ctx.fillRect(0,0,320,110);ctx.fillStyle='#c9b48f';ctx.fillRect(60,60,200,90);
           const data=canvas.toDataURL('image/png').split(',')[1];return {ok:true,media_type:'image/png',data_base64:data,render};
         }
@@ -55,6 +56,26 @@ async function installServer(page){
       }};
   },{project:PROJECT});
 }
+// Where the caption band sits in a downloaded image: the band's colour on every
+// row of the bottom band and on none at the top, and no transparent pixel
+// anywhere (live bug 2026-11-30: the band was drawn at y=0 over the image and a
+// transparent strip was left at the bottom, because the bitmap was closed before
+// its height was read).
+const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})=>{
+  const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+  const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+  const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+  const at=(x,y)=>{const i=(y*canvas.width+x)*4;return [pixels[i],pixels[i+1],pixels[i+2],pixels[i+3]];};
+  const isBand=([r,g,b,a])=>a===255&&Math.abs(r-0x14)<=3&&Math.abs(g-0x23)<=3&&Math.abs(b-0x1d)<=3;
+  let transparent=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]<255)transparent++;
+  const band=canvas.height-imageHeight,rows=[];
+  for(let y=0;y<canvas.height;y++)rows.push(isBand(at(0,y))&&isBand(at(canvas.width-1,y)));
+  return {width:canvas.width,height:canvas.height,band,transparent,
+    bandAtBottom:band>=40&&rows.slice(imageHeight).every(Boolean),
+    imageAtTop:!rows.slice(0,imageHeight).some(Boolean)};
+},{data:file.toString('base64'),imageHeight});
+
 // What the still shows: not blank (the model, its sky and ground).
 const stillPixels=page=>page.evaluate(async()=>{
   const bitmap=await createImageBitmap(window.fake.capture.blob),canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
@@ -143,6 +164,9 @@ const stillPixels=page=>page.evaluate(async()=>{
   const file=fs.readFileSync(saved);
   assert.deepEqual([...file.subarray(0,8)],[137,80,78,71,13,10,26,10]);
   assert.ok(file.readUInt32BE(20)>180,'the caption band is added under the image ('+file.readUInt32BE(20)+' px high)');
+  const band=await bandCheck(page,file,180);
+  assert.deepEqual([band.width,band.transparent,band.bandAtBottom,band.imageAtTop],[320,0,true,true],
+    'the caption band sits at the bottom, the image above it, no transparent rows: '+JSON.stringify(band));
   const dialogFits=await dialog.evaluate(d=>{const r=d.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;});
   assert.equal(dialogFits,true,'the image fits the phone');
   await dialog.locator('button',{hasText:'إغلاق'}).click();
@@ -157,7 +181,7 @@ const stillPixels=page=>page.evaluate(async()=>{
   assert.equal(await page.locator('dialog.pr-dialog figcaption').textContent(),CAPTION,'opened again from the list, with its caption');
   await page.locator('dialog.pr-dialog button',{hasText:'إغلاق'}).click();
   await page.waitForFunction(()=>!document.querySelector('dialog.pr-dialog'),null,{timeout:5000});
-  console.log('PASS: the image opens with «'+CAPTION+'», downloads with it, and is listed under «صور تخيلية»');
+  console.log('PASS: the image opens with «'+CAPTION+'», downloads with it (the band at the bottom, no transparent rows), and is listed under «صور تخيلية»');
 
   // A refusal is said in Arabic where the owner is.
   await page.evaluate(()=>{window.fake.refuse={code:'PHOTOREAL_ACCOUNT_DAILY_LIMIT',status:409,
