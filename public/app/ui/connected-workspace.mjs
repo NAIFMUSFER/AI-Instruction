@@ -5,6 +5,7 @@ import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
+import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {arabicDigits,floorLabel,planRoomName,roleName,roomLabelLayout} from '../core/plan-labels.mjs';
 
 const $ = id => document.getElementById(id);
@@ -144,6 +145,9 @@ let progressState=null,progressTimer=null,starting=false,objectSelection=null,fa
 const draftKey = () => 'acs_brief_draft:' + window.ACS_AUTH.storageScope();
 const jobKey = () => 'acs_plan_job:' + window.ACS_AUTH.storageScope();
 let plotRules=null,briefReader=null;
+// «صور تخيلية»: AI photoreal stills of the 3D view (ui/photoreal.mjs), apart from the engineering files.
+let renders=null;
+const photoreal=(host,source,revisionId)=>attachPhotoreal(host,{projectId:()=>projectId,revisionId,source,gallery:renders});
 function el(tag, text, parent, cls) { const n=document.createElement(tag);if(text!==null)n.textContent=text;if(cls)n.className=cls;if(parent)parent.append(n);return n; }
 // QA 2026-11-29 (iPhone, 393 px): every message went to #cwStatus at the top of the
 // page, usually scrolled away, so a refused tap seemed to do nothing. An error is
@@ -332,7 +336,7 @@ function step(n,{record=false}={}) {
   }
   root.querySelectorAll('[data-step-panel]').forEach(p=>{p.hidden=Number(p.dataset.stepPanel)!==n;});
   root.querySelectorAll('[data-step]').forEach(b=>{if(Number(b.dataset.step)===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');b.dataset.done=String(Number(b.dataset.step)<n);});
-  if(n!==4)clearViewer();
+  if(n!==4)clearViewer();else renders?.refresh();
   if(moved&&!root.classList.contains('cw-loading'))root.scrollTo?.(0,0);
 }
 function briefProgram() { return briefEditor.program(); }
@@ -817,7 +821,7 @@ async function showDesignerModel3D(job,origin=null){
   const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
-  viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;
+  viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
   const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
   status('هذا مجسّم المصمم كما سلّمه، للعرض والتجوّل. المخطط المعتمد هو المرجع.'+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
@@ -1171,7 +1175,7 @@ async function exportFile(format, display=false, allLevels=false){
         onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
         onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
       if(!current()){dispose?.();return;}
-      viewerDispose=dispose;host.dataset.revision=revisionId;$('cwShow3D').hidden=true;
+      viewerDispose=dispose;host.dataset.revision=revisionId;$('cwShow3D').hidden=true;photoreal(host,'approved',revisionId);
       status('هذا مجسّم النسخة المعتمدة نفسها. الإضاءة والخامات للعرض فقط ولا تغيّر المخطط.');
     }catch(error){if(current()){showViewerFallback(host,ownerMessage(error?.code,error?.message,'تعذّر عرض النموذج ثلاثي الأبعاد على هذا الجهاز.'));throw error;}}
   }else{
@@ -1294,6 +1298,7 @@ function mount(){
       throw error;
     }
   }));
+  renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId});renders.onError=text=>status(text,true);
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
   $('cwShow3D').after(showApproved);
   showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',true);}));

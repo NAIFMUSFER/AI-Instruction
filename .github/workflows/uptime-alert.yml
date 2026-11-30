@@ -50,7 +50,7 @@ jobs:
           else
             alerts=$(echo "$health" | jq -r '(.alerts // []) | map("\(.code) (قبل \(.minutes_ago) دقيقة)") | join("، ")')
             if [ -n "$alerts" ]; then
-              problem="الخادم يعمل لكنه سجّل تنبيهًا يحتاج تدخلك: $alerts. DESIGNER_PROVIDER_CREDIT أو ACS_UPSTREAM_BILLING يعني أن رصيد الذكاء الاصطناعي نفد؛ ACS_PROVIDER_LIMIT أو DESIGNER_PROVIDER_LIMIT يعني أن حساب الذكاء الاصطناعي بلغ حد الاستخدام المضبوط له (ارفعه من لوحة المزود؛ سطر ACS_ALERT في السجل يذكر موعد عودة الوصول)؛ DESIGNER_NOT_CONFIGURED يعني مشكلة في المفتاح."
+              problem="الخادم يعمل لكنه سجّل تنبيهًا يحتاج تدخلك: $alerts. DESIGNER_PROVIDER_CREDIT أو ACS_UPSTREAM_BILLING يعني أن رصيد الذكاء الاصطناعي نفد؛ ACS_PROVIDER_LIMIT أو DESIGNER_PROVIDER_LIMIT يعني أن حساب الذكاء الاصطناعي بلغ حد الاستخدام المضبوط له (ارفعه من لوحة المزود؛ سطر ACS_ALERT في السجل يذكر موعد عودة الوصول)؛ DESIGNER_NOT_CONFIGURED يعني مشكلة في المفتاح. PHOTOREAL_PROVIDER_CREDIT يعني أن رصيد fal.ai للصور الواقعية نفد، وPHOTOREAL_PROVIDER_KEY مشكلة في مفتاح FAL_KEY (تتوقف الصور الجديدة ١٠ دقائق بعد كل منهما)، وPHOTOREAL_PROVIDER_BUSY أو PHOTOREAL_TIMEOUT أن fal.ai مزدحم أو بطيء، وPHOTOREAL_UPSTREAM_REJECTED أن fal.ai رفض شكل الطلب."
             fi
           fi
           site=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$SITE/" || echo 000)

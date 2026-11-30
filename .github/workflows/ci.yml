@@ -95,6 +95,7 @@ jobs:
                    tests/remediation/test_failures_visible.py \
                    tests/remediation/test_plan_dxf.py \
                    tests/remediation/test_designer_deliverables.py \
+                   tests/remediation/test_photoreal.py \
                    tests/remediation/test_audit_batch1.py \
                    tests/remediation/test_life_safety.py \
                    tests/remediation/test_project_lock.py \
@@ -867,6 +868,7 @@ jobs:
             tests/remediation/test_residential_presentation.js \
             tests/remediation/test_approved_viewer_framing.mjs \
             tests/remediation/test_designer_model_view.mjs \
+            tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_designer_progress_words.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
@@ -893,6 +895,7 @@ jobs:
             tests/remediation/test_approved_viewer_browser.cjs \
             tests/remediation/test_designer_viewer_browser.cjs \
             tests/remediation/test_designer_journey_browser.cjs \
+            tests/remediation/test_photoreal_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \
             tests/remediation/test_context_objects_browser.cjs
       - uses: actions/upload-artifact@v4
