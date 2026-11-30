@@ -809,6 +809,7 @@ jobs:
             tests/remediation/test_auth_upstream_readiness.py \
             tests/remediation/test_plan_http_command_boundary.py \
             tests/remediation/test_plan_pdf_export.py \
+            tests/remediation/test_site_features_drawings.py \
             tests/remediation/test_geometry_delivery.py \
             tests/remediation/test_geometry_independent_readers.py \
             tests/remediation/test_courtyard_slab_pieces.py \
@@ -817,6 +818,7 @@ jobs:
             tests/remediation/test_roof_level.py \
             tests/remediation/test_guest_roof_parity.py \
             tests/remediation/test_apartment_floor_line_and_courtyard.py \
+            tests/remediation/test_site_features_3d.py \
             tests/remediation/test_warehouse_soft_area_fit.py \
             tests/remediation/test_warehouse_planning.py \
             tests/remediation/test_live_generation_verdict.py
