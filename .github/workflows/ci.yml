@@ -94,6 +94,7 @@ jobs:
                    tests/remediation/test_designer_files_storage.py \
                    tests/remediation/test_failures_visible.py \
                    tests/remediation/test_plan_dxf.py \
+                   tests/remediation/test_designer_deliverables.py \
                    tests/remediation/test_audit_batch1.py \
                    tests/remediation/test_life_safety.py \
                    tests/remediation/test_project_lock.py \
@@ -800,6 +801,7 @@ jobs:
             tests/remediation/test_bim_space_precision.py \
             tests/remediation/test_roof_ifc_semantics.py \
             tests/remediation/test_stair_ifc_reader.py \
+            tests/remediation/test_approved_exports_complete.py \
             tests/remediation/test_delivery_provider_identity.py \
             tests/remediation/test_delivery_arabic_pdf.py \
             tests/remediation/test_audit_*.py \

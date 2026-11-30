@@ -73,6 +73,23 @@ def adoption_marker(job_id):
     return "task:" + job_id
 
 
+def unchanged_chat_message(row):
+    """A chat job whose reply left the plan as it was: what the owner reads,
+    with the model's reason (kept in the receipt) and the requests it used."""
+    from acs_plan_bridge import CHAT_UNCHANGED_CODE, chat_unchanged_message
+    if not isinstance(row, dict) or row.get("error_code") != CHAT_UNCHANGED_CODE:
+        return None
+    kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
+    reason = kept.get("reason") if kept.get("kind") == "chat_unchanged" else None
+    text = chat_unchanged_message(reason if isinstance(reason, str) and 0 < len(reason) <= 200 else None)
+    calls = row.get("provider_calls")
+    if type(calls) is int and calls > 0:
+        count = ("طلب واحد" if calls == 1 else "طلبان" if calls == 2
+                 else str(calls) + (" طلبات" if calls <= 10 else " طلبًا"))
+        text += " استُخدم في هذه المحاولة " + count + " من رصيد الذكاء الاصطناعي."
+    return text
+
+
 def geometry_failure_message(code):
     messages = {
         "ACS_TIMEOUT":"انتهت مهلة المعالجة وحالة الطلب لدى المزود غير مؤكدة. احتُفظ بالمراحل؛ لن يبدأ استدعاء مكرر تلقائيًا.",
@@ -97,6 +114,9 @@ def geometry_failure_message(code):
     }
     if code in messages:
         return messages[code]
+    from acs_plan_bridge import CHAT_UNCHANGED_CODE, chat_unchanged_message
+    if code == CHAT_UNCHANGED_CODE:
+        return chat_unchanged_message()
     import acs_api_errors as E
     if code in E.OPERATOR_ALERT_CODES:
         # The provider account's usage limit or credit (live 2026-11-29): on our
@@ -372,6 +392,13 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                                                 detail, _canonical_room_roles, VILLA_ROOM_PROGRAM,
                                                 SINGLE_DWELLING_PLANNING, villa_program_text)
         prompt += "\n" + (ROOM_PROGRAM if rules is None else ROOM_PROGRAM_PLOT)
+        # Four or more storeys and no lift written: ACS's disclosed lift
+        # assumption (acs_apartment_quality), in the prompt and the zones.
+        import acs_apartment_quality as Q
+        assumed_lift = (not villa and Q.lift_assumed(confirmed.get('level_count'), brief)
+                        and not Q.lift_named(brief))
+        if assumed_lift:
+            prompt += "\n" + Q.LIFT_PROMPT
         if villa:
             prompt += VILLA_ROOM_PROGRAM + villa_program_text(requirements)
         if resume is None or (isinstance(resume,dict) and resume.get('kind') == 'start'):
@@ -461,6 +488,16 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 WP.disclose(result['building'], notes + moved)
         emit("REVIEW",provider_calls=budget["used"])
     candidate = result["building"]
+    if residential:
+        # Server-derived like the warehouse type above (detect_type of the brief),
+        # never left to the provider. Without it a residential revision had no
+        # typology, so the revision comparison the page asks for after every job
+        # was refused (OPTION_TYPOLOGY_UNKNOWN: a 400 on /plan/commands, R-20).
+        if not isinstance(candidate.get('meta'), dict):
+            candidate['meta'] = {}
+        candidate['meta'].setdefault('type', detected)
+    if residential and assumed_lift:
+        Q.disclose_lift(candidate)
     if rules is not None:
         import acs_plot_rules as P
         P.stamp(candidate, rules)
@@ -709,38 +746,6 @@ def set_roof(store, project_id, actor_id, command):
     return result
 
 
-def _room_title(room):
-    """A room as the owner reads it: its name, else its use; never its id."""
-    name = room.get("name") if isinstance(room, dict) else None
-    if isinstance(name, str) and name.strip():
-        return name.strip()[:60]
-    from acs_residential_access import ROLE_AR
-    role = room.get("role") if isinstance(room, dict) else None
-    return ROLE_AR.get(role) or "فراغ بلا اسم"
-
-
-def _refuse_named_conflict(model, ref):
-    """A resize that makes the room overlap another, or leave the plot, is refused
-    naming the room it meets (QA 2026-11-29: the refusal said «تُحدث تداخلًا» and
-    neither which room nor what to change). Other findings keep the general check."""
-    issues, _ = _geometry(model)
-    rooms = {r.get("id"): r for r in model["floors"][ref[0]]["rooms"] if isinstance(r, dict)}
-    edited = _room_title(rooms.get(ref[1]))
-    for issue in issues:
-        path = issue.get("path")
-        if (issue.get("code") == "ROOM_OVERLAP" and isinstance(path, list) and len(path) == 3
-                and path[0] == ref[0] and ref[1] in path[1:]):
-            other = path[2] if path[1] == ref[1] else path[1]
-            raise PlanError("INVALID_GEOMETRY",
-                            "لم يُحفظ التعديل: بالأبعاد الجديدة يتداخل «%s» مع «%s». نسختك كما هي؛ "
-                            "صغّر الفراغ أو حرّكه حتى لا يتداخل معه." % (edited, _room_title(rooms.get(other))))
-        if issue.get("code") == "OUTSIDE_SITE" and path == "/floors/" + ref[0] + "/rooms/" + ref[1]:
-            site = model.get("site") or {}
-            raise PlanError("INVALID_GEOMETRY",
-                            "لم يُحفظ التعديل: بالأبعاد الجديدة يخرج «%s» عن حدود الأرض (%s × %s م). نسختك كما هي؛ "
-                            "صغّر الفراغ أو حرّكه داخل الأرض." % (edited, site.get("w"), site.get("d")))
-
-
 def complete_openings(store, project_id, actor_id, command):
     """Complete the values the approved 3D needs, as a new draft revision
     («إكمال قيم المجسّم»; the action keeps its first name for compatibility).
@@ -801,16 +806,51 @@ def edit_geometry(store, project_id, actor_id, command):
     import acs_roof
     if acs_roof.is_auto_roof_template(candidate, ref[0]):
         raise PlanError("INVALID_GEOMETRY", "السطح يتبع الدور الأخير تلقائيًا. عدّل فراغات الدور الأخير وسيتبعه السطح.")
-    room["rect"] = rect
-    _refuse_named_conflict(candidate, ref)
+    # The review's own checks run before anything is saved (live QA E-9): an
+    # opening left outside its wall, an overlap, leaving the site or an empty
+    # gap refuses the edit with the sizes that work; a window that still fits
+    # its shorter wall slides back inside, stated in the version note.
+    from acs_plan_integrity import room_edit
+    moved = room_edit(candidate, ref[0], ref[1], rect)
     # Keep the automatic roof over the edited top storey; a removed or
     # user-authored roof is never touched.
     candidate = carry_roof_for_admission(before.model, candidate)
+    name = room["name"].strip()[:120] if isinstance(room.get("name"), str) and room["name"].strip() else ref[1]
     revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
-                          expected_head=expected, note="تعديل أبعاد وموضع " + (room["name"].strip()[:120] if isinstance(room.get("name"), str) and room["name"].strip() else ref[1]))
+                          expected_head=expected, note="تعديل أبعاد وموضع " + name + ("؛ " + moved if moved else ""))
     result = _view_result(ws, "edit_geometry", revision.id, reference_revision_id=expected)
+    if moved:
+        result["edit_notes"] = [moved]
+    # Whatever else the new size breaks is said with the saved version, never silently.
+    warnings = added_findings(ws.review(expected), ws.review(revision.id))
+    if warnings:
+        result["edit_warnings"] = warnings
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return result
+
+
+def _finding_key(item):
+    import re
+    code = item.get("code")
+    ref = item.get("room_ref")
+    if isinstance(ref, list) and ref:
+        return (code, tuple(str(v) for v in ref))
+    text = re.sub(r"[-+]?\d+(?:\.\d+)?", "#", str(item.get("message") or ""))
+    return (code, item.get("requirement_id"), text, json.dumps(item.get("path"), ensure_ascii=False))
+
+
+def added_findings(before, after):
+    """Owner messages of blocking findings ``after`` has and ``before`` had not."""
+    known = {_finding_key(i) for i in before.get("issues") or []}
+    out = []
+    for item in after.get("issues") or []:
+        if _finding_key(item) in known:
+            continue
+        message = str(item.get("message") or "").strip()
+        out.append(message[:400] if message else GEOMETRY_MESSAGES.get(str(item.get("code")), "ملاحظة جديدة تحتاج المراجعة"))
+        if len(out) >= 6:
+            break
+    return out
 
 
 def artifact(store, project_id, actor_id, command):

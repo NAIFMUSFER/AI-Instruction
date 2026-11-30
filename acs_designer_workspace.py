@@ -11,7 +11,9 @@ that job, made with the owner's own fresh session, advances it:
               from and saved as a normal revision (note "... task:<job_id>"),
               so the existing 2D review, approval and 3D viewer serve it; the
               agent's PDF, DXF, model, renders and report stay downloadable,
-              copied into our own Storage (mirror, audit DB-02);
+              copied into our own Storage (mirror, audit DB-02); ACS reads the
+              report and the PDF against the saved building and says what it
+              found (notices: in the job, above the files, atop the report);
   failed   -> the job fails with a fixed code and a plain reason (a building
               too large for one revision says so); what the session delivered
               is copied to our Storage too, so the paid files stay downloadable.
@@ -301,6 +303,19 @@ def _unconfirmed(status):
     return "rejected" if results and results[-1] == "failed" else "stopped"
 
 
+# Live QA 2026-11-29 (E-6): the progress card said «مقيّم مستقل يراجع التصميم»
+# from second 8 of a run whose grader never finished. A session holds its
+# outcome's evaluation from the start, its result "pending" or "running" while
+# the agent works and "evaluating" only while the grader scores an iteration
+# (Managed Agents outcomes); the review phase is shown for that alone.
+GRADING = "evaluating"
+
+
+def _phase(status):
+    results = [o.get("result") for o in status.get("outcomes") or []]
+    return "REVIEW" if results and results[-1] == GRADING else "LAYOUT"
+
+
 def _finished(status):
     """('import' | 'fail' | None) for a session status."""
     if status.get("status") == "terminated":
@@ -439,6 +454,139 @@ def _life_safety_notes(building):
         meta["assumptions"] = list(dict.fromkeys(notes)) + prior
 
 
+# ── what ACS itself finds in the delivered files (live QA 2026-11-29) ───────
+# E-6: the warehouse's report.md described an earlier iteration (one stair,
+# rooms that no longer exist, other sizes) and the reason was buried in the
+# assumptions. E-7: its plans.pdf drew Arabic reversed. E-12: no design held a
+# section. At import ACS reads report.md and plans.pdf itself, against the
+# building it saves, and says what it found plainly: in the workspace when the
+# design is saved, above its files, and at the top of the report the owner
+# downloads. The building and its assumptions are not changed by it.
+REPORT_MAX_BYTES = 512 * 1024
+PDF_REVIEW_MAX_BYTES = 25 * 1024 * 1024
+REVIEW_MISMATCHES = 12
+
+
+def _basename(name):
+    return name.rsplit("/", 1)[-1].lower() if isinstance(name, str) else ""
+
+
+def review_deliverables(session_id, project_id, building, client):
+    """{"report": {"present", "mismatches"} | None, "drawings": {...} | None,
+    "section": bool | None}; None where the file could not be read. Never raises:
+    a design is saved whatever its files hold."""
+    import acs_drawing_text as TEXT
+    import acs_report_facts as FACTS
+    out = {"report": None, "drawings": None, "section": None}
+    try:
+        listed = D.outputs(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id, deliverables=True)
+    except Exception as exc:
+        _log("designer_review_unavailable", exc, request_id=session_id)
+        return out
+    latest = {}
+    for f in listed:
+        latest[_basename(f.get("filename"))] = f          # a file written again: the last one
+    section = any(n.startswith("section") and n.endswith(".png") for n in latest)
+
+    def read(name, limit):
+        f = latest.get(name)
+        if f is None:
+            return None
+        if type(f.get("size_bytes")) is int and f["size_bytes"] > limit:
+            raise ValueError("too large to review")
+        _, raw = D.download(session_id, f["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
+        if len(raw) > limit:
+            raise ValueError("too large to review")
+        return raw
+    try:
+        raw = read("report.md", REPORT_MAX_BYTES)
+        found = FACTS.mismatches(raw.decode("utf-8", "replace"), building) if raw is not None else []
+        out["report"] = {"present": raw is not None, "mismatches": found[:REVIEW_MISMATCHES]}
+    except Exception as exc:
+        _log("designer_report_review_failed", exc, request_id=session_id)
+    try:
+        raw = read("plans.pdf", PDF_REVIEW_MAX_BYTES)
+        if raw is not None:
+            text = TEXT.pdf_report(raw)
+            names = [r["name"] for level in FACTS.facts(building)["levels"] for r in level["rooms"]
+                     if TEXT.has_arabic(r["name"])]
+            out["drawings"] = {"arabic_words": text["arabic_words"], "problems": len(text["problems"]),
+                               "missing": text["missing"], "arabic_names": bool(names),
+                               "examples": list(dict.fromkeys(TEXT.example(p["word"], names)
+                                                              for p in text["problems"]))[:3]}
+            section = section or any("مقطع" in FACTS.plain(w) for w in text["words"])
+    except Exception as exc:
+        _log("designer_drawing_review_failed", exc, request_id=session_id)
+    out["section"] = section
+    return out
+
+
+def _places(n):
+    """«n places» with the Arabic counted noun's agreement."""
+    if n == 1:
+        return "موضع واحد"
+    if n == 2:
+        return "موضعين"
+    return ("%d مواضع" if n <= 10 else "%d موضعًا") % n
+
+
+def review_notes(review):
+    """What the owner must know of the delivered files, in plain Arabic."""
+    import acs_report_facts as FACTS
+    notes = []
+    report = review.get("report") if isinstance(review, dict) else None
+    if isinstance(report, dict) and not report.get("present"):
+        notes.append("لم يسلّم المصمم تقرير التصميم.")
+    elif isinstance(report, dict) and report.get("mismatches"):
+        found = report["mismatches"]
+        notes.append("تقرير المصمم لا يطابق التصميم المحفوظ في %s، مثل: %s المرجع هو التصميم المحفوظ، لا التقرير."
+                     % (_places(len(found)), FACTS.describe(found[0])))
+    drawings = review.get("drawings") if isinstance(review, dict) else None
+    if isinstance(drawings, dict):
+        if drawings.get("problems"):
+            examples = "، ".join("«%s»" % e for e in drawings.get("examples") or [])
+            notes.append("في ملف المخططات PDF أسماء عربية مقلوبة أو حروفها منفصلة%s، فلا تعتمد على قراءتها منه؛ "
+                         "الأسماء الصحيحة في المخطط المحفوظ." % ((" مثل " + examples) if examples else ""))
+        if drawings.get("missing"):
+            notes.append("في ملف المخططات PDF حروف لا تظهر (مربعات فارغة).")
+        if drawings.get("arabic_names") and not drawings.get("arabic_words") and not drawings.get("problems"):
+            notes.append("تعذّر على ACS قراءة الأسماء العربية في ملف المخططات PDF للتحقق من اتجاهها.")
+    if isinstance(review, dict) and review.get("section") is False:
+        notes.append("لا يوجد مقطع رأسي للمبنى بين ملفات هذا التصميم؛ سلّم المصمم المخططات والمجسّم فقط.")
+    return notes
+
+
+def notices(row):
+    """Plain Arabic notes on a saved design: whether the independent grader
+    finished, and what ACS found in its files. Empty for a design saved before
+    ACS reviewed files, and for one with nothing to say."""
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
+    if not is_designer(row) or row.get("state") != "SUCCEEDED" or not isinstance(review, dict):
+        return []
+    why = review.get("unconfirmed")
+    return ([UNCONFIRMED[why]] if why in UNCONFIRMED else []) + review_notes(review)
+
+
+REPORT_NOTICE = "تنبيه من ACS قبل قراءة هذا التقرير"
+
+
+def annotate_report(row, data):
+    """report.md as the owner downloads it: ACS's notes first, then each
+    difference from the saved design, then the designer's report unchanged."""
+    import acs_report_facts as FACTS
+    notes = notices(row)
+    if not notes:
+        return data
+    review = row["checkpoint"]["review"]
+    found = ((review.get("report") or {}).get("mismatches") or []) if isinstance(review, dict) else []
+    lines = ["## " + REPORT_NOTICE, ""] + ["- " + n for n in notes]
+    if found:
+        lines += ["", "ما يخالف فيه هذا التقرير التصميمَ المحفوظ:", ""] + ["- " + FACTS.describe(m) for m in found]
+    lines += ["", "المرجع هو التصميم المحفوظ في ACS كما يظهر في صفحة المراجعة.", "", "---", "", ""]
+    return "\n".join(lines).encode("utf-8") + data
+
+
 def advance(store, project_id, actor_id, row, client=None, now=None):
     """Bring a RUNNING designer job up to date; returns the row to report."""
     if row.get("state") != "RUNNING" or not is_designer(row):
@@ -466,7 +614,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             return row                               # transient: the next poll asks again
         verdict = _finished(status)
         if verdict is None:
-            phase = "REVIEW" if status.get("outcomes") else "LAYOUT"
+            phase = _phase(status)
             minutes = int((status.get("active_seconds") or 0) // 60)
             update = {"phase": phase, "progress": {"completed": minutes, "total": 30}}
             _patch(store, project_id, job_id, update)
@@ -505,7 +653,10 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             # A design too large for one revision says so (live 2026-11-29: a
             # hospital failed with the review's INPUT_LIMIT and no message).
             return _fail_finished(store, project_id, row, TOO_LARGE if code in SIZE_REFUSALS else code, client)
+        # Read once the design is saved (a save deferred to a later poll reads nothing).
+        review = dict(review_deliverables(session_id, project_id, building, client), unconfirmed=why)
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
+                "checkpoint": dict(row["checkpoint"], review=review),
                 "finished_at": datetime.now(timezone.utc).isoformat()}
         _patch(store, project_id, job_id, done)
         finished = dict(row, **done)
@@ -837,7 +988,16 @@ def files(project_id, row, client=None, store=None):
 
 def file(project_id, row, file_id, client=None, store=None):
     """(filename, bytes) of one deliverable: from Storage when its manifest lists
-    it and its sha256 matches, else from the provider's session."""
+    it and its sha256 matches, else from the provider's session. report.md
+    opens with what ACS found (annotate_report); the stored copy stays as the
+    designer wrote it."""
+    name, data = _file(project_id, row, file_id, client, store)
+    if _basename(name) == "report.md":
+        data = annotate_report(row, data)
+    return name, data
+
+
+def _file(project_id, row, file_id, client=None, store=None):
     if not is_designer(row):
         raise PlanError("REVISION_NOT_FOUND", "لا توجد ملفات تصميم لهذه المهمة.")
     stored = _stored_list(store, project_id, row)

@@ -19,6 +19,7 @@ import acs_designer_workspace as DESIGNER
 from acs_logging import LOG
 from acs_workspace_progress import PHASES
 from acs_plan_review import PlanError, digest
+from acs_plan_bridge import ChatEditUnchanged
 
 ROUTE = re.compile(r"^/v1/projects/([0-9a-f-]+)/workspace(?P<source>/plan-source)?$")
 WORKER_ID = str(uuid.uuid4())
@@ -277,6 +278,7 @@ def _job_view(row):
         "revision_id": row.get("revision_id"), "reference_revision_id": row.get("expected_head"),
         "error_code": row.get("error_code"),
         "error_message": ((BRIEF.failure_message(row.get("error_code")) if reading else None)
+                          or SERVICE.unchanged_chat_message(row)
                           or DESIGNER.message(row.get("error_code"))
                           or SERVICE.geometry_failure_message(row.get("error_code"))) if failed else None,
         "phase": row.get("phase"), "progress": row.get("progress"),
@@ -293,6 +295,7 @@ def _job_view(row):
     if DESIGNER.is_designer(row):
         view["job"]["kind"] = "design"
         view["job"]["can_resume"] = False
+        view["job"]["notices"] = DESIGNER.notices(row)
         # Its session wrote files the owner can still download, whatever became of it.
         view["job"]["files"] = bool((row.get("checkpoint") or {}).get("session_id"))
         if failed:
@@ -390,6 +393,14 @@ class WorkspaceMiddleware:
             payload["error_code"] = str(exc.code)[:80]
             if isinstance(exc, SERVICE.GeneratedVersionConflict):
                 kept = exc.checkpoint()
+            elif isinstance(exc, ChatEditUnchanged) and exc.checkpoint():
+                # The model's reason for leaving the plan as it was, for the
+                # owner's message; best effort, the code alone still says it.
+                try:
+                    await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, command["job_id"]),
+                                            {"checkpoint": exc.checkpoint()})
+                except Exception:
+                    pass
         except Exception as exc:
             from acs_generation_job import JobRejected, JobError
             payload["error_code"] = "GENERATION_BUSY" if isinstance(exc, JobRejected) else "GENERATION_WORKER_FAILED" if isinstance(exc, JobError) else "GENERATION_FAILED"
@@ -630,7 +641,8 @@ class WorkspaceMiddleware:
                     raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
                 # Our own Storage first (audit DB-02), the provider's session otherwise.
                 if action == "designer_files":
-                    result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row, None, store)}
+                    result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row, None, store),
+                              "notices": DESIGNER.notices(row)}
                 else:
                     import base64
                     name, data = await asyncio.to_thread(DESIGNER.file, project_id, row, command.get("file_id"),

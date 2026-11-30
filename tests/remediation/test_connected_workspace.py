@@ -887,15 +887,17 @@ class WorkspaceLifecycle(unittest.TestCase):
                 self.assertEqual(len(reopened['history']),1)
 
     def test_refused_resize_names_the_room_it_meets_and_saves_nothing(self):
-        """QA 2026-11-29: «لم يُحفظ التعديل: الأبعاد الجديدة تُحدث تداخلًا…» named no room."""
+        """QA 2026-11-29: «لم يُحفظ التعديل: الأبعاد الجديدة تُحدث تداخلًا…» named no room.
+        The room-size preflight (acs_plan_integrity.room_edit) names the room edited,
+        the room it meets or the plot's bounds, and offers sizes that work."""
         first = self.generate()
-        for rect, words in (([6, 0, 8, 8], ('يتداخل «B» مع «A»', 'حرّكه')),
-                            ([15, 0, 8, 8], ('يخرج «B» عن حدود الأرض (20 × 20 م)', 'داخل الأرض'))):
+        for rect, words in (([6, 0, 8, 8], ('«B»', 'يتداخل مع «A»', 'مقاسات تعمل')),
+                            ([15, 0, 8, 8], ('«B»', 'يخرج عن حدود الأرض (20 × 20 م)'))):
             with self.subTest(rect=rect):
                 with self.assertRaises(PlanError) as caught:
                     S.edit_geometry(self.store, PROJECT, ACTOR, {'action': 'edit_geometry', 'expected_head': first,
                                                                  'room_ref': ['ground', 'b'], 'rect': rect})
-                self.assertEqual(caught.exception.code, 'INVALID_GEOMETRY')
+                self.assertEqual(caught.exception.code, 'ROOM_EDIT_REFUSED')
                 for word in words:
                     self.assertIn(word, str(caught.exception))
                 self.assertEqual(len(S.view(self.store, PROJECT, ACTOR)['history']), 1, 'nothing is saved')

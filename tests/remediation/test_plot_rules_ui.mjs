@@ -146,6 +146,7 @@ class Node {
   addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); }
   fire(kind) { for (const node of [this, this.parent].filter(Boolean)) for (const fn of node.listeners[kind] || []) fn({target: this}); }
   after(node) { this.next = node; node.placed = true; }
+  before(node) { if (node.id) registry.set(node.id, node); }   // the alert and the note above the confirmation
   closest() { return this; }
   append(node) { this.next = node; node.placed = true; }
 }
@@ -183,8 +184,32 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   assert.equal($('cwPlotSetbackS').placeholder, 'افتراضي 3');
   assert.equal($('cwPlotSetbackE').placeholder, 'افتراضي 2');
   assert.equal($('cwPlotCoverage').placeholder, 'افتراضي 65');
-  assert.equal($('cwPlotParkingCount').placeholder, 'افتراضي 9');
+  // «تلقائي»: 6 flats need 9 stalls and the 20 m front setback holds 6, so the
+  // page places them under the building, for the 4 flats above (6 stalls).
+  assert.equal($('cwPlotParking').value, 'auto');
+  assert.equal($('cwPlotParkingCount').placeholder, 'افتراضي 6');
+  assert.equal(plot.placement(), 'pilotis');
+  assert.equal(plot.command().plot.parking.placement, 'pilotis');
+  assert.match($('cwParkingNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\. لإبقاء شقق في الأرضي اختر «في قبو» في «مكان المواقف»\.$/);
+  assert.equal($('cwParkingNote').hidden, false);
+  assert.equal($('cwPlotAlert').hidden, true, 'nothing is short: no alert');
   assert.match($('cwPlotSummary').textContent, /المساحة القابلة للبناء/);
+  // The owner's own choice of the front setback is kept, and its shortfall said in two sentences.
+  $('cwPlotParking').value = 'front_setback'; $('cwPlotParking').fire('change');
+  assert.equal(plot.placement(), 'front_setback');
+  assert.equal($('cwParkingNote').hidden, true);
+  assert.equal($('cwPlotAlert').textContent, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  assert.equal($('cwPlotAlert').hidden, false);
+  // A draft saved before «تلقائي» existed held the old default; it reads as «تلقائي».
+  store.set('draft:plot', JSON.stringify({cwPlotParking: 'front_setback', cwPlotSetbackW: ''}));
+  plot.fill();
+  assert.equal($('cwPlotParking').value, 'auto');
+  $('cwPlotParking').fire('change');
+  assert.equal(JSON.parse(store.get('draft:plot')).v, 2);
+  store.set('draft:plot', JSON.stringify({cwPlotParking: 'front_setback', v: 2}));
+  plot.fill();
+  assert.equal($('cwPlotParking').value, 'front_setback', 'a choice saved since then is the owner\'s');
+  $('cwPlotParking').value = 'auto'; $('cwPlotParking').fire('change');
   $('cwPlotSetbackW').value = '٠'; $('cwPlotSetbackW').fire('input');
   assert.equal($('cwConfirmed').checked, false);
   $('cwPlotParking').value = 'none'; $('cwPlotParking').fire('change');

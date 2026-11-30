@@ -14,6 +14,12 @@ receipt. Structure, MEP, rack clearances and code checks are not drawn and no
 missing fact is invented. DXF uses NCS/AIA layer names, metre units and the
 optional ``ezdxf`` dependency, and makes no native-DWG or AutoCAD certification
 claim.
+
+``level_index="all"`` (live QA 2026-11-29, E-4: each file held only the floor on
+screen) exports every canonical level in one file: an SVG with the sheets one
+under another, or a DXF with the sheets side by side, each level on its own
+L0-/L1-/B1- prefixed layers. Its hash-bound manifest lists every level's
+projection; a single-floor export is unchanged.
 """
 from __future__ import annotations
 
@@ -25,12 +31,14 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from acs_plan_lock_binding import PlanLockWorkspace
-from acs_plan_projection import PROVENANCE_SCHEMA, SCOPE, project, provenance_map, render_svg, to_dxf
+from acs_plan_projection import (PROVENANCE_SCHEMA, SCOPE, project, provenance_map, render_svg, render_svg_set,
+                                 set_manifest, to_dxf, to_dxf_set)
 from acs_plan_review import PlanError, canonical, digest
 
 SCHEMA = "acs.plan-cad-export/1.0"
 MODE = "DETERMINISTIC_APPROVED_FROZEN_BASELINE_ONLY"
 FORMATS = {".svg": "SVG", ".dxf": "DXF"}
+ALL_LEVELS = "all"
 
 
 def _artifact_sha(path: Path) -> str:
@@ -113,9 +121,10 @@ def _approved_context(workspace: PlanLockWorkspace, revision_id: str) -> tuple[d
 
 def export_approved_cad(workspace: PlanLockWorkspace, revision_id: str, level_index: int,
                         out_path: str | os.PathLike[str], *, overwrite: bool = False) -> dict:
-    """Export one exact approved canonical level as SVG or DXF plus a hash-bound receipt."""
-    if type(level_index) is not int:
-        raise PlanError("INVALID_LEVEL", "Approved CAD export requires an explicit integer level index")
+    """Export one exact approved canonical level (or ``"all"`` of them) as SVG or DXF
+    plus a hash-bound receipt."""
+    if type(level_index) is not int and level_index != ALL_LEVELS:
+        raise PlanError("INVALID_LEVEL", "Approved CAD export requires an explicit integer level index or \"all\"")
     out, sidecar, fmt = _output_paths(out_path)
     if not overwrite and (out.exists() or sidecar.exists()):
         raise PlanError("OUTPUT_EXISTS", "Refusing to overwrite an existing CAD artifact or receipt")
@@ -123,7 +132,8 @@ def export_approved_cad(workspace: PlanLockWorkspace, revision_id: str, level_in
     # Authority first. A draft fails here before project(), to_svg(), to_dxf(), or
     # the optional ezdxf dependency can be reached.
     baseline, bound, provenance = _approved_context(workspace, revision_id)
-    projection = project(bound.revision, level_index)
+    every = level_index == ALL_LEVELS
+    projection = set_manifest(bound.revision)[1] if every else project(bound.revision, level_index)
     if (projection.get("scope") != SCOPE
             or projection.get("revision_id") != revision_id
             or projection.get("model_hash") != bound.model_hash
@@ -132,7 +142,7 @@ def export_approved_cad(workspace: PlanLockWorkspace, revision_id: str, level_in
         raise PlanError("PROJECTION_CHANGED", "CAD projection is detached from the Frozen Baseline")
 
     if fmt == "SVG":
-        rendered = render_svg(bound.revision, level_index)
+        rendered = render_svg_set(bound.revision) if every else render_svg(bound.revision, level_index)
         artifact_text, drafting = rendered["svg_text"], rendered["drafting"]
         try:
             root = ET.fromstring(artifact_text)
@@ -142,12 +152,14 @@ def export_approved_cad(workspace: PlanLockWorkspace, revision_id: str, level_in
             raise PlanError("INVALID_CAD_ARTIFACT", "SVG export did not preserve readable metadata") from exc
         if not isinstance(embedded, dict):
             raise PlanError("INVALID_CAD_ARTIFACT", "SVG export has no projection metadata")
+        if every and embedded.get("level_indices") != projection.get("level_indices"):
+            raise PlanError("PROJECTION_CHANGED", "SVG set metadata does not list every approved level")
         for key in ("scope", "revision_id", "model_hash", "requirements_hash", "provenance_hash"):
             if embedded.get(key) != projection.get(key):
                 raise PlanError("PROJECTION_CHANGED", "SVG metadata is detached from the approved projection")
         format_claims = {"native_dwg": False, "autocad_verified": False}
     else:
-        generated = to_dxf(bound.revision, level_index)
+        generated = to_dxf_set(bound.revision) if every else to_dxf(bound.revision, level_index)
         if not isinstance(generated, dict) or not isinstance(generated.get("dxf_text"), str):
             raise PlanError("INVALID_CAD_ARTIFACT", "DXF exporter did not return text")
         manifest = generated.get("manifest")
@@ -204,6 +216,8 @@ def export_approved_cad(workspace: PlanLockWorkspace, revision_id: str, level_in
         "structural_safety": "NOT_VERIFIED",
         **format_claims,
     }
+    if every:
+        receipt["level_indices"] = list(projection["level_indices"])
 
     temp_artifact = None
     temp_receipt = None

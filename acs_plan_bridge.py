@@ -23,6 +23,74 @@ _SERVER_DERIVED_BUILDING_FIELDS = frozenset({
 })
 
 
+CHAT_UNCHANGED_CODE = 'CHAT_EDIT_NO_CHANGE'
+_REASON_MAX_CHARS = 200
+
+
+def chat_unchanged_message(reason: str | None = None) -> str:
+    """Owner text for a chat edit whose reply left the plan as it was."""
+    text = ('لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب '
+            'أو النوافذ، فلم نحسب طلبك منفّذًا.')
+    if reason:
+        text += ' وذكر في رده: «' + reason + '».'
+    return text
+
+
+class ChatEditUnchanged(PlanError):
+    """A chat edit whose provider reply is the base plan: no version, no success.
+
+    Live QA 2026-11-29 (R-1): two paid edits reported «تم حفظ المخطط سحابيًا»
+    while the plan and its review notes stayed exactly the same."""
+
+    def __init__(self, reason: str | None = None):
+        PlanError.__init__(self, CHAT_UNCHANGED_CODE, chat_unchanged_message(reason))
+        self.reason = reason
+
+    def checkpoint(self) -> dict | None:
+        return {'kind': 'chat_unchanged', 'reason': self.reason} if self.reason else None
+
+
+def _plan_body(model: dict) -> dict:
+    """The plan without what an edit reply restates: meta (assumptions, issue
+    counts, carried server blocks) and opening identity bookkeeping."""
+    body = json.loads(canonical({k: v for k, v in model.items() if k not in ('meta', '_opening_identity')}))
+    floors = body.get('floors') if isinstance(body.get('floors'), dict) else {}
+    for floor in floors.values():
+        rooms = floor.get('rooms') if isinstance(floor, dict) else None
+        for room in rooms if isinstance(rooms, list) else []:
+            for kind in ('doors', 'windows'):
+                openings = room.get(kind) if isinstance(room, dict) else None
+                for opening in openings if isinstance(openings, list) else []:
+                    if isinstance(opening, dict):
+                        opening.pop('id', None)
+    return body
+
+
+def _new_assumptions(before: dict, candidate: dict) -> str | None:
+    """Lines the reply added to meta.assumptions: the model's own explanation."""
+    def lines(model):
+        meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
+        values = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
+        return [v.strip() for v in values if isinstance(v, str) and v.strip()]
+    known = set(lines(before))
+    added = [v for v in lines(candidate) if v not in known]
+    text = '؛ '.join(dict.fromkeys(added))
+    if not text:
+        return None
+    return text if len(text) <= _REASON_MAX_CHARS else text[:_REASON_MAX_CHARS - 1].rstrip() + '…'
+
+
+def reject_unchanged_chat_candidate(before: dict, candidate: dict) -> None:
+    """Raise ChatEditUnchanged when the admitted candidate is the base plan."""
+    a, b = _plan_body(before), _plan_body(candidate)
+    # acs_understand.validate() fills these when the base lacked them.
+    for key, default in (('floor_height', 3.2), ('wall_h', 3.0), ('wall_t', 0.15)):
+        if key not in a and b.get(key) == default:
+            b.pop(key, None)
+    if canonical(a) == canonical(b):
+        raise ChatEditUnchanged(_new_assumptions(before, candidate))
+
+
 def carry_roof_for_admission(before: dict, candidate: dict) -> dict:
     """Preserve the owner's roof choice and expose a known admission failure."""
     import acs_roof
@@ -112,6 +180,7 @@ def propose_chat_edit(workspace: PlanWorkspace, notes: list[dict], *,
     if semantic_lock_manifest is not None:
         from acs_plan_semantic_locks import verify_lock_manifest
         verify_lock_manifest(before.model, candidate, semantic_lock_manifest)
+    reject_unchanged_chat_candidate(before.model, candidate)
     return workspace.propose(candidate, brief=before.brief,
         requirements=json.loads(before.requirements_json), expected_head=expected_head,
         note='\n'.join(n['text'] for n in notes))
@@ -171,6 +240,9 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     detached_candidate = acs_plot_rules.carry(before.model, detached_candidate)
     import acs_brief_reader
     detached_candidate = acs_brief_reader.carry(before.model, detached_candidate)
+    # A reply that leaves the plan as it was is not a new version and not a
+    # success: the owner is told nothing changed (and the model's reason).
+    reject_unchanged_chat_candidate(before.model, detached_candidate)
     return workspace.propose(
         detached_candidate,
         brief=before.brief,

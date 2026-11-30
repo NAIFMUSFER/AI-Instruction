@@ -118,8 +118,10 @@ class FixtureRunner:
             candidate=copy.deepcopy(kwargs['building'])
             b=next(room for room in candidate['floors']['ground']['rooms'] if room['id']=='b')
             # Inside a plot envelope B has no free side to widen into; the
-            # edit then only renames it, which still appends one revision.
-            if 'acs_plot_rules' in (candidate.get('meta') or {}):b['name']='B'
+            # edit then only renames it, which still appends one revision. The
+            # new name differs: a reply that leaves the plan as it was is now
+            # reported as «لم يتغيّر المخطط» and saves nothing (live QA R-1).
+            if 'acs_plot_rules' in (candidate.get('meta') or {}):b['name']='B ٢'
             else:b['rect'][2]=6
             return candidate
         if target.endswith('artifact_from_snapshot'):return S.artifact_from_snapshot(**kwargs)
@@ -193,8 +195,10 @@ def designer_stand_in():
             op=command.get('op')
             with self.lock:
                 if op=='review':
+                    # The grader scoring the first iteration (its result reads
+                    # "evaluating" until it ends).
                     for sid in self.running():
-                        self.sessions[sid].update(outcome_evaluations=[{'result':'needs_revision','iteration':0}],
+                        self.sessions[sid].update(outcome_evaluations=[{'result':'evaluating','iteration':0}],
                                                   usage={'active_seconds':900})
                 elif op=='long':
                     # Past the usual 15 to 30 minutes (live 2026-11-29: a hospital ran 40).
@@ -215,22 +219,35 @@ def designer_stand_in():
                                           {'id':'file_rep0000001','filename':'report.md','size_bytes':len(report)}]
                         self.contents.update(file_glb0000001=model,file_rep0000001=report)
                 elif op=='finish':
+                    # stale: the live warehouse of 2026-11-29 (E-6, E-12): stopped at its
+                    # budget before the grader finished, a report of an earlier
+                    # iteration (two stairs in a one-stair villa, a room it does not
+                    # have) and no section among its renders.
+                    stale=bool(command.get('stale'))
                     for sid in self.running():
-                        self.finish(sid)
+                        self.finish(sid,result='needs_revision' if stale else 'satisfied')
+                        if stale:
+                            self.sessions[sid]['usage']={'list_cost':{'amount':'1000','currency':'USD'},'active_seconds':2640}
                         model=designer_model_glb()
-                        # The report in the designer's Markdown, and three of its renders
+                        # The report in the designer's Markdown, and four of its renders
                         # (the page names them by what they show, QA 2026-11-29).
                         report=('# تقرير التصميم\n\nفهمنا **فيلا سكنية** من دورين وملحق.\n\n'
                                 '## البرنامج\n\n- مجلس رجال قرب المدخل\n- أربع غرف نوم\n\n'
-                                '| الدور | المساحة |\n|---|---|\n| الأرضي | 180 م² |\n').encode('utf-8')
+                                '| الدور | المساحة |\n|---|---|\n| الأرضي | 180 م² |\n')
+                        if stale:
+                            report+=('\nفي الفيلا درجان.\n\n| الفراغ | المساحة (م²) |\n|---|---|\n'
+                                     '| مجلس الرجال | 37.52 |\n| غرفة السينما | 30.00 |\n')
+                        report=report.encode('utf-8')
                         png=b'\x89PNG\r\n\x1a\n'+b'\0'*24
                         self.files[sid]+=[{'id':'file_glb0000001','filename':'model.glb','size_bytes':len(model)},
                                           {'id':'file_rep0000001','filename':'report.md','size_bytes':len(report)},
                                           {'id':'file_png0000001','filename':'view_1.png','size_bytes':len(png)},
                                           {'id':'file_png0000002','filename':'plan_L0.png','size_bytes':len(png)},
                                           {'id':'file_png0000003','filename':'variant_plan_L0.png','size_bytes':len(png)}]
+                        if not stale:
+                            self.files[sid].append({'id':'file_png0000004','filename':'section_1.png','size_bytes':len(png)})
                         self.contents.update(file_glb0000001=model,file_rep0000001=report,file_png0000001=png,
-                                             file_png0000002=png,file_png0000003=png)
+                                             file_png0000002=png,file_png0000003=png,file_png0000004=png)
                 elif op=='budget':
                     for sid in self.running():
                         self.finish(sid,result='needs_revision')

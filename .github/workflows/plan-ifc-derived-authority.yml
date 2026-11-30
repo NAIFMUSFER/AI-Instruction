@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'tools/acs_plan_ifc_export.py'
+      - 'acs_plan_ifc_elements.py'
       - 'tests/remediation/test_plan_ifc_derived_authority.py'
       - '.github/workflows/plan-ifc-derived-authority.yml'
 permissions:

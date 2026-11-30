@@ -425,6 +425,8 @@ class Compatibility(unittest.TestCase):
         for change in ('drop', 'forge'):
             with self.subTest(change=change):
                 candidate = copy.deepcopy(ws.get(ws.head).model)
+                majlis = next(r for f in candidate['floors'].values() for r in f['rooms'] if r.get('role') == 'majlis')
+                majlis['name'] = 'مجلس الضيوف ' + change   # the requested rename: a real edit
                 if change == 'drop':
                     del candidate['meta'][P.META_KEY]
                 else:

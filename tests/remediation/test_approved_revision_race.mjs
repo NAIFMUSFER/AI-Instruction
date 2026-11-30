@@ -70,3 +70,17 @@ for(const fmt of ['svg','dxf']){
  await assert.rejects(pending);assert.equal(wrong.downloads.length,0);
  console.log('PASS: '+fmt.toUpperCase()+' delivery binds the requested floor and format');
 }
+
+// QA E-4 (2026-11-29): every floor in one SVG or DXF. The request asks for level
+// "all", the receipt must say "all", and a single-floor receipt is refused.
+for(const fmt of ['svg','dxf']){
+ const sent=[],run=setup();run.context.api=body=>{sent.push(body);return run.replies.promise;};
+ const work=run.context.invoke(fmt,false,true);
+ run.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:'all'}});
+ await work;assert.equal(sent[0].level_index,'all');assert.equal(run.downloads.length,1);
+ assert.match(run.downloads[0][1],new RegExp('^مخطط'+(fmt==='dxf'?'-CAD':'')+'-كل-الأدوار'));
+ const single=setup(),pending=single.context.invoke(fmt,false,true);
+ single.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:0}});
+ await assert.rejects(pending);assert.equal(single.downloads.length,0);
+ console.log('PASS: '+fmt.toUpperCase()+' all-floors delivery binds every floor');
+}

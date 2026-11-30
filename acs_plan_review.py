@@ -905,6 +905,19 @@ class PlanWorkspace:
                 notes = []
                 scopes["topology"] = scopes["vertical_circulation"] = "NOT_VERIFIED"
                 issues.append({"code": "VERIFICATION_UNAVAILABLE", "severity": "error"})
+        # Floor no room covers, and what an edit broke against its parent revision
+        # (an emptied gap, a warehouse vehicle door narrowed below the minimum):
+        # live QA E-5/E-9 had both pass as topology PASS (acs_plan_integrity).
+        if not geometry_issues:
+            from acs_plan_integrity import review_findings
+            parent = self._revisions.get(rev.parent_id) if rev.parent_id else None
+            integrity = review_findings(rev.model_json, parent.model_json if parent is not None else None)
+            if integrity and transcription:
+                # The owner's own drawing is read as drawn: shown, never blocking.
+                notes = list(notes) + [dict(item, severity="advisory") for item in integrity]
+            elif integrity:
+                issues.extend(integrity)
+                scopes["topology"] = "FAIL"
         # Plot rules (setbacks, parking, Saudi residential basics) exist only on
         # revisions generated with them; older revisions review as before.
         meta = model.get("meta")
@@ -937,6 +950,15 @@ class PlanWorkspace:
             issues.extend(blocking)
             advisories = advisories + advice
             scopes["dwelling_program"] = "FAIL" if blocking else "PASS"
+        # Livable flats in an apartment building (acs_apartment_quality): the
+        # living room against the bedrooms, room proportions, flats balanced on
+        # a floor and a lift from four storeys. Advisory notes; the owner's own
+        # drawing (a transcription) is read, not judged here.
+        apartment_notes = []
+        if not geometry_issues and not single and not transcription:
+            from acs_apartment_quality import check as apartment_check
+            apartment_notes = apartment_check(model, rev.brief, requirements)
+            advisories = advisories + apartment_notes
         # A confirmed step-01 program (acs_brief_reader) is checked floor by
         # floor: rooms, floors drawn alike, target sizes and wet stacks
         # (acs_floor_program). Revisions without one review as before.
@@ -975,7 +997,7 @@ class PlanWorkspace:
                   "model_hash": rev.model_hash, "can_approve": ready, "scopes": scopes,
                   "metrics": metrics, "issues": issues, "construction_approved": False,
                   "coverage": coverage}
-        if plot is not None or single or brief_program is not None or notes or warehouse_notes:
+        if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes:
             result["advisories"] = notes + advisories  # never block approval
         if transcription:
             result["transcription"] = True

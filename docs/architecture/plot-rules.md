@@ -70,7 +70,7 @@ July 2024 — <https://momah.gov.sa/sites/default/files/2024-07/ashtratat%20a%27
 | Pilotis capacity | 25 m² per stall incl. aisle, 30 m² for lobby/stairs | — | **unverified** planning ratio |
 | Window distance to a neighbour line | ≥ that side's setback; never on a 0 m line | same | derived from the setback rule |
 | Flat area target | option card estimate ±25 % | — | ACS estimate (not a regulation) |
-| Entry ↔ majlis ≤ 5 m, bedroom door ≥ 3 m from entry, landing ≤ 6 m, dead end ≤ 6 m | | | ACS planning assumptions (dead end **unverified** against the fire code) |
+| Entry ↔ majlis ≤ 5 m, bedroom door ≥ 3 m from entry, landing ≤ 6 m (or a landing hall at most twice as long as wide with the flat door ≤ 6 m from the stair), dead end ≤ 6 m | | | ACS planning assumptions (dead end **unverified** against the fire code) |
 
 Coverage is applied to every floor with the ground-floor ratio (conservative;
 upper floors could take 75 %).
@@ -145,7 +145,7 @@ Run only for revisions that carry `meta.acs_plot_rules`; identical storeys
 | `PLOT_UPPER_TERRACE_DOOR` upper door onto a lower roof | advisory |
 | `PLOT_UPPER_ENTRANCE_LOBBY` entrance lobby repeated upstairs | advisory |
 | `PLOT_ENTRANCE_NOT_ON_STREET` | advisory |
-| `PLOT_ENTRY_NOT_ON_LANDING` (only when requested) | blocking |
+| `PLOT_ENTRY_NOT_ON_LANDING` (only when requested; the stair opens onto the landing through a door on either room or an open side) | blocking |
 | `PLOT_DEAD_END_CORRIDOR` | advisory |
 | `PLOT_UNIT_AREA_OFF_TARGET` | advisory |
 | `PLOT_ZONING_MAJLIS_FAR`, `PLOT_ZONING_BEDROOM_AT_ENTRY` | blocking if the brief asked for guest privacy, else advisory |
