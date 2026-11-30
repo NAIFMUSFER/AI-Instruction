@@ -222,7 +222,8 @@ def build():
     # المُعلَن في tools/frontend_lazy.txt مقابل المقيس من الرسم. تطابقهما ليس
     # مفترضاً: إعلانٌ بلا تنفيذ، أو تأجيلٌ بلا إعلان، كلاهما يظهر هنا رقماً.
     declared_local = A.local_order()
-    declared_lazy = A.lazy_order() + declared_local
+    declared_viewer = A.viewer_order()
+    declared_lazy = A.lazy_order() + declared_local + declared_viewer
     lazy_declared_matches = sorted(declared_lazy) == lazy
     dyn = dynamic_specifiers(modules)
     dyn_first_party = [d for d in dyn if d["first_party"]]
@@ -238,6 +239,7 @@ def build():
           "loaded": ("boot-classic" if k.startswith("boot/")
                      else "eager" if k in eager
                      else "local-route" if k in declared_local
+                     else "viewer-route" if k in declared_viewer
                      else "lazy" if k in declared_lazy else "unreferenced"),
           "pct_of_first_party_js": round(
               100.0 * sizes[k] / first_party_total, 2)}
@@ -259,8 +261,8 @@ def build():
     connected_assets = [
         ('public/app/ui/connected-workspace.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
-        ('public/app/ui/approved-viewer.mjs', 'initial-module'),
-        ('public/app/render/realism.mjs', 'initial-module'),
+        ('public/app/ui/approved-viewer.mjs', 'viewer-route'),
+        ('public/app/render/realism.mjs', 'viewer-route'),
         ('public/app/styles/connected-workspace.css', 'initial-css'),
     ]
     connected = [{'path': path, 'loaded': loaded, 'bytes': b(read(path)),
@@ -325,6 +327,8 @@ def build():
             "core_initial_bytes": core_bytes,
             "guest_route_additional_bytes": sum(sizes[k] for k in declared_local if k not in eager),
             "guest_route_modules": ["public/app/" + k for k in declared_local],
+            "viewer_route_bytes": sum(sizes[k] for k in declared_viewer if k not in eager),
+            "viewer_route_modules": ["public/app/" + k for k in declared_viewer],
             "core_initial_module_count": len(eager),
             "core_initial_note": (
                 "core = public/app/main.js plus everything it reaches through "
@@ -343,11 +347,12 @@ def build():
             "lazy_declared": ["public/app/" + k for k in declared_lazy],
             "lazy_declaration_matches_graph": lazy_declared_matches,
             "lazy_note": (
-                "Guest-route and panel-level lazy loading of first-party code is IMPLEMENTED. "
+                "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. "
                 "%d module(s) totalling %d B are reached by no static import "
-                "from main.js; declared in tools/frontend_local.txt or frontend_lazy.txt and "
-                "fetched by exactly one dynamic import() in "
-                "the local route entry (guest/test only) or panel entry. "
+                "from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or "
+                "frontend_lazy.txt and fetched by exactly one dynamic import() in "
+                "the local route entry (guest/test only), the account workspace when 3D "
+                "is opened (ui/connected-workspace.mjs), or the panel entry. "
                 "The measured set and the declared set %s. %d dynamic import() "
                 "call(s) exist in total, %d of them first-party; the rest "
                 "target vendored library specifiers (three/addons/*, "

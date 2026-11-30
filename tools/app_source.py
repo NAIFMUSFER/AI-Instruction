@@ -52,9 +52,17 @@ def local_order():
     return [ln.strip() for ln in txt.split("\n") if ln.strip() and not ln.strip().startswith("#")]
 
 
+def viewer_order():
+    """The 3D viewer route (review 2026-11-30, #22): loaded with import() by
+    ui/connected-workspace.mjs when 3D is opened, as tools/frontend_viewer.txt declares."""
+    txt = _read(os.path.join(HERE, "frontend_viewer.txt"))
+    return [ln.strip() for ln in txt.split("\n") if ln.strip() and not ln.strip().startswith("#")]
+
+
 def full_order():
-    """ترتيب التقييم الكامل: المشحون بترتيب main.js ثم المؤجَّل بترتيبه."""
-    return order() + local_order() + lazy_order()
+    """ترتيب التقييم الكامل: المشحون بترتيب main.js، ثم مسار العارض ثلاثي الأبعاد
+    (يستورد منه المسار المحلي frame-bounds)، ثم المؤجَّل بترتيبه."""
+    return order() + viewer_order() + local_order() + lazy_order()
 
 
 def modules():

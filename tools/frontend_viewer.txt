@@ -1,0 +1,10 @@
+# The 3D viewer route (review 2026-11-30, #22). Loaded by ui/connected-workspace.mjs
+# with one import() per module, in this order, when the owner opens 3D; never by a
+# static import from an account module, so a failed load of three.js cannot stop
+# sign-in, 2D review, approval or file export. Static edges inside this route are
+# allowed (the local guest route may also import frame-bounds). Graph guards
+# (tools/check_index_guard.py, tests/remediation/test_module_graph.js) verify it.
+render/frame-bounds.mjs
+render/realism.mjs
+ui/album-views.mjs
+ui/approved-viewer.mjs

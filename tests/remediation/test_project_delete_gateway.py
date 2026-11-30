@@ -24,9 +24,11 @@ Q = "77777777-7777-4777-8777-777777777777"
 class Upstream:
     """Answers the gateway's calls in order of meaning, and records them."""
 
-    def __init__(self, busy=(), storage_status=200, names=None, remaining=None, design_status=200):
+    def __init__(self, busy=(), storage_status=200, names=None, remaining=None, design_status=200,
+                 blockers=(), blockers_status=200, account_status=200):
         self.calls, self.busy, self.storage_status = [], set(busy), storage_status
         self.names, self.design_status = names, design_status
+        self.blockers, self.blockers_status, self.account_status = list(blockers), blockers_status, account_status
         self.remaining = [{"id": Q, "name": "Q", "created_at": "2026-11-29T00:00:00Z"}] if remaining is None else remaining
 
     def __call__(self, method, path, payload=None, token=None, prefer=None):
@@ -51,7 +53,11 @@ class Upstream:
             return 200, self.remaining
         if method == "POST" and path == "/rest/v1/acs_projects":
             return 201, [{"id": "new", "name": payload["name"], "created_at": "now"}]
+        if path == "/rest/v1/rpc/acs_account_delete_blockers":
+            return self.blockers_status, self.blockers if self.blockers_status < 400 else {"message": "x"}
         if path == "/rest/v1/rpc/acs_delete_my_account":
+            if self.account_status >= 400:
+                return self.account_status, {"code": "23503", "message": "update or delete on table \"users\" violates"}
             return 200, {"deleted": UID}
         raise AssertionError("unexpected call %s %s" % (method, path))
 
@@ -129,6 +135,29 @@ class DeleteProject(unittest.TestCase):
                 self.assertEqual(call(up, {"action": "delete", "project_id": P})[0], 502)
                 self.assertFalse([p for p in up.paths() if p.startswith("/storage/")], "nothing deleted before the whole list is checked")
 
+    def test_drawings_left_at_the_ai_provider_are_deleted_before_the_project(self):
+        """Review 2026-11-30 (#3): the drawings a design run could not delete when it
+        ended are deleted at the provider first; the project stays while any is left."""
+        names = [P + "/s1/original", "provider-file:file_left00000001"]
+        import acs_agent_designer as DESIGNER
+        for result, kept in (((["file_left00000001"], []), False), (([], ["file_left00000001"]), True)):
+            with self.subTest(kept=kept), patch.object(DESIGNER, "delete_files", return_value=result) as deleting:
+                up = Upstream(names=names)
+                status, body = call(up, {"action": "delete", "project_id": P})
+                deleting.assert_called_once_with(["file_left00000001"])
+                if kept:
+                    self.assertEqual(body["error"]["code"], "PROJECT_PROVIDER_FILES_REMAIN")
+                    self.assertFalse([p for p in up.paths() if p.startswith("/storage/") or "acs_delete_project" in p])
+                else:
+                    self.assertEqual(status, 200)
+                    self.assertEqual([c[2] for c in up.calls if c[1] == "/storage/v1/object/acs-plan-sources"],
+                                     [{"prefixes": [P + "/s1/original"]}], "a provider id is never sent to Storage")
+        with patch.object(DESIGNER, "delete_files", side_effect=DESIGNER.DesignerError("DESIGNER_NOT_CONFIGURED", 503)):
+            status, body = call(Upstream(names=names), {"action": "delete", "project_id": P})
+        self.assertEqual(status, 200, "with no provider key nothing can delete them: they expire on their own")
+        status, body = call(Upstream(names=["provider-file:../" + Q]), {"action": "delete", "project_id": P})
+        self.assertEqual(status, 502, "only a provider file id is accepted")
+
     def test_a_malformed_project_id_is_refused(self):
         for bad in ("not-a-uuid", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", None, P + "/x"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -149,6 +178,29 @@ class DeleteAccount(unittest.TestCase):
         status, body = call(up, {"action": "delete_account", "confirm": "delete-my-account"})
         self.assertEqual((status, body["error"]["code"]), (409, "PROJECT_BUSY"))
         self.assertNotIn("/rest/v1/rpc/acs_delete_my_account", up.paths())
+
+    def test_what_would_hold_the_account_is_asked_before_any_project_is_deleted(self):
+        """Review 2026-11-30 (#14): a render in someone else's project failed the
+        account's deletion (23503) after its own projects were already gone."""
+        up = Upstream()
+        call(up, {"action": "delete_account", "confirm": "delete-my-account"})
+        self.assertLess(up.paths().index("/rest/v1/rpc/acs_account_delete_blockers"),
+                        up.paths().index("/rest/v1/rpc/acs_project_delete_prepare"))
+        for upstream, code in ((Upstream(blockers=["acs_photoreal_renders"]), "ACCOUNT_HAS_DEPENDENCIES"),
+                               (Upstream(blockers_status=404), "PROJECT_DELETE_FAILED")):
+            with self.subTest(code=code):
+                status, body = call(upstream, {"action": "delete_account", "confirm": "delete-my-account"})
+                self.assertEqual(body["error"]["code"], code)
+                self.assertIn("لم يُحذف", body["error"]["message"])
+                self.assertFalse([p for p in upstream.paths() if "delete_prepare" in p or "delete_project" in p
+                                  or "delete_my_account" in p], "nothing is deleted")
+
+    def test_an_account_that_fails_after_its_projects_says_they_were_deleted(self):
+        up = Upstream(account_status=409)
+        status, body = call(up, {"action": "delete_account", "confirm": "delete-my-account"})
+        self.assertEqual((body["error"]["code"], body["projects_deleted"]), ("ACCOUNT_DELETE_INCOMPLETE", 2))
+        self.assertIn("حُذفت مشاريعك (2)", body["error"]["message"])
+        self.assertNotIn("لم يُحذف", body["error"]["message"], "never that nothing was deleted")
 
     def test_it_needs_its_confirmation(self):
         for body in ({"action": "delete_account"}, {"action": "delete_account", "confirm": "yes"}):

@@ -54,8 +54,11 @@
     <li>لا ترفع مستنداً يحمل معلومات عميل سرّية أو بنداً تعاقدياً يمنع مشاركته.</li>
     <li>لا تضع في الوصف بيانات شخصية عن أشخاص آخرين لا تملك إذنهم بمشاركتها.</li>
   </ul>
-  <p>ما يخرج من متصفّحك إلى المزوّد لا يمكن استرجاعه من هنا. هذا الحدّ تقني لا
-     تحذيري: المنصّة لا تملك مسار حذف داخل نظام المزوّد.</p>
+  <p>ما يخرج من متصفّحك إلى المزوّد لا يمكن استرجاعه من هنا، إلا ملفات المخطط التي
+     يرسلها «التصميم الكامل» إلى Anthropic (القسم ٣): تحذفها المنصّة من Anthropic بعد
+     انتهاء التصميم. أما جلسة التصميم نفسها (وصفك وما يكتبه المصمم من ملفات) فتبقى عند
+     Anthropic. هذا الحدّ تقني لا تحذيري: لما عدا تلك الملفات لا تملك المنصّة مسار حذف
+     داخل نظام المزوّد.</p>
 </section>
 
 <section class="card">
@@ -67,7 +70,7 @@
     <li><strong>حفظ نسخ المشروع.</strong> مساحة التصميم المتصلة تحفظ وصف المشروع ومتطلباته والمخططات والأقفال والاعتمادات في Supabase عند اكتمال التوليد أو التعديل أو الاعتماد. يمكنك إعادة فتحها من الحساب نفسه وعلى جهاز آخر. النسخ المحلية القديمة في الاستوديو تظل نسخة على جهازك ولا تتحول تلقائيًا إلى نسخ سحابية.</li>
     <li><strong>متابعة التوليد.</strong> تُحفظ سجلات مهام مساحة التصميم في قاعدة البيانات. إذا توقف الخادم أثناء طلب غير مكتمل، تُعرض المهمة كمقاطعة ولا يُعاد طلب المزود تلقائيًا؛ أي نسخة اكتمل حفظها تبقى محفوظة. مسارات التوليد القديمة تحتفظ بالنتيجة في الذاكرة لمدة 30 دقيقة فقط.</li>
     <li><strong>ملفات التسليم.</strong> تُشتق من النسخة المعتمدة، وتُجهز في ملفات مؤقتة على الخادم ثم تُحذف بعد إتمام الطلب. تُنزّل الملفات وبيان مصدرها إلى جهازك.</li>
-    <li><strong>المخططات الأصلية المرفوعة.</strong> عند اختيار «حفظ المخطط في المشروع»، يُحفظ الأصل ومعاينة الصفحة المختارة في تخزين Supabase الخاص، ويمكن لأعضاء المشروع المخولين قراءتهما. الرفع وحده لا يرسل الملف إلى مزوّد التوليد؛ تُرسل المعاينة عند بدء قراءة المخطط أو طلب تعديله. الملف الأصلي ثابت، ولا تتوفر حاليًا أداة لحذفه من الواجهة.</li>
+    <li><strong>المخططات الأصلية المرفوعة.</strong> عند اختيار «حفظ المخطط في المشروع»، يُحفظ الأصل ومعاينة الصفحة المختارة في تخزين Supabase الخاص، ويمكن لأعضاء المشروع المخولين قراءتهما. الرفع وحده لا يرسل الملف إلى مزوّد التوليد. عند بدء قراءة المخطط أو طلب تعديله تُرسل معاينة الصفحة المختارة ونصّها المستخرج. وعند بدء «التصميم الكامل» من مخططك تُرسل الصفحة المختارة لكل دور إلى Anthropic (مزوّد الذكاء الاصطناعي) للتصميم: من ملف PDF تُقتطع الصفحة المختارة وحدها على خادم ACS ولا يُرسل الملف كله، والصورة تُرسل كما حُفظت، وملف DXF يُرسل كاملًا مع صورة الجزء المختار منه. تحذف ACS هذه الملفات من Anthropic بعد انتهاء التصميم، اكتمل أو تعثّر، وعند حذف المشروع أو الحساب، وتطلب عند رفعها أن تنتهي صلاحيتها بعد يوم واحد إن تعذّر حذفها. الملف الأصلي المحفوظ لا يُستبدل، ويحذفه من رفعه من المشروع بزر «حذف الملف من المشروع».</li>
     <li><strong>المعالجة على خادم ACS.</strong> تُقرأ الملفات وتُفحص في الذاكرة، دون إنشاء نسخة مؤقتة على قرص خادم ACS؛ يظل التخزين الخاص بالمشروع المذكور أعلاه منفصلًا عن هذه المعالجة.</li>
   </ul>
 </section>
@@ -146,7 +149,9 @@
      passwords or API keys in building descriptions, access tokens, identity or account numbers, confidential
      client material, or personal data about other people that you are not
      authorised to share. Once content reaches the provider, this platform has no
-     path to recall or delete it.</p>
+     path to recall or delete it, with one exception: the drawing files the full designer sends
+     to Anthropic (below) are deleted from Anthropic by this platform once the design ends. The
+     design session itself (your description and the files the designer writes) stays at Anthropic.</p>
 
   <h3>Where project data lives</h3>
   <ul>
@@ -156,7 +161,7 @@
     <li>The connected workspace saves durable plan revisions, briefs, requirements, locks and approvals in Supabase when generation, edits or approval complete. These versions can be reopened by the same account on another device. Older local studio backups are not automatically uploaded.</li>
     <li>Connected workspace job receipts are durable. Work interrupted by a server restart is reported without automatic provider resubmission; completed saved revisions remain available. Legacy generation results remain in server memory for 30 minutes, can be lost when the server restarts, and are not a permanent archive.</li>
     <li>Approved artifacts are generated in temporary server files, removed after delivery, and downloaded with a provenance manifest to your device.</li>
-    <li>Choosing “Save drawing in project” stores the original and selected-page preview in private Supabase Storage, readable by authorized project members. Upload alone does not send the file to the generation provider; the preview is sent when you explicitly start reading or revising the drawing. Originals are immutable and the interface currently has no deletion control.</li>
+    <li>Choosing “Save drawing in project” stores the original and selected-page preview in private Supabase Storage, readable by authorized project members. Upload alone does not send the file to the generation provider. Reading or revising the drawing sends the selected page’s preview and its extracted text. Starting the full design from your drawing sends each floor’s chosen page to Anthropic, the AI provider, for the design: from a PDF only the chosen page, cut out on the ACS server, never the whole file; an image as saved; a DXF whole, with a picture of the chosen part. ACS deletes these files from Anthropic when the design ends, finished or not, and when the project or the account is deleted, and asks at upload that they expire after one day should a delete fail. A saved original is never replaced; whoever uploaded it can delete it from the project with “حذف الملف من المشروع”.</li>
     <li>ACS reads and validates uploaded files in memory without creating temporary copies on the ACS server disk. This processing is separate from the private project storage above.</li>
   </ul>
 

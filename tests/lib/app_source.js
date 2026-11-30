@@ -56,8 +56,14 @@ const LOCAL_FALLBACK = Object.freeze([
   'render/guest-software-view.mjs',
   'ui/guest-software-studio.mjs'
 ]);
+/* The 3D viewer route (review 2026-11-30, #22): tools/frontend_viewer.txt, loaded
+   with import() by ui/connected-workspace.mjs when 3D is opened. It precedes the
+   local route in the evaluation order: the local route imports frame-bounds. */
+function viewerOrder() {
+  return fs.readFileSync(path.join(ROOT,'tools','frontend_viewer.txt'),'utf8').split('\n').map(s=>s.trim()).filter(s=>s&&!s.startsWith('#'));
+}
 function fullOrder() {
-  return order().concat(localOrder(),lazyOrder());
+  return order().concat(viewerOrder(),localOrder(),lazyOrder());
 }
 
 /* الطبقات النقيّة: لا DOM ولا Three ولا window — تعمل في Node كما كانت تعمل
@@ -152,7 +158,7 @@ function nodeBundle(files) {
   return parts.join('\n\n');
 }
 
-module.exports = { localOrder, LOCAL_FALLBACK, ROOT, PUB, APP, PURE, REGISTRIES, order, lazyOrder,
+module.exports = { localOrder, viewerOrder, LOCAL_FALLBACK, ROOT, PUB, APP, PURE, REGISTRIES, order, lazyOrder,
                    fullOrder, shell, modules,
                    appText, pageText, nodeBundle, registryPrelude,
                    stripModuleSyntax };
