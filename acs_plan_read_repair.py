@@ -31,7 +31,8 @@ makes in the floor's notes (meta.assumptions, «<floor>: …»):
   :func:`clamp_to_site` ends a room read up to TOL past the plot line at it; and
   :func:`cut_boxes` cuts a corridor read as one box over its neighbours, or a
   room read as a box around another (an L around its bathroom), to its largest
-  rectangle;
+  rectangle, and marks the room (``acs_read_shape``) so the review blocks its
+  approval until the owner sets it in the room editor (review 2026-11-30, #2);
 * :func:`settle` runs only when the last allowed read still fails: every
   remaining overlap is cut back on the room that yields (a corridor, else the
   room holding the other, else the larger, else the one read later), a room past
@@ -585,13 +586,119 @@ def _cut_notes(cut, dropped):
 def cut_boxes(rooms, notes):
     """A corridor or hall read as one box over its neighbours, or a room read as a
     box around another (an L-shaped room around its bathroom), keeps its largest
-    rectangle: that overlap says which room is the box, so no re-read is spent on it."""
+    rectangle: that overlap says which room is the box, so no re-read is spent on it.
+    The part cut away is not silently dropped: the room is marked (mark_cut) and the
+    review blocks approval until the owner sets it in the room editor."""
     if any(_rect(r) is None for r in rooms):
         return
     cut = {}
     _cut_overlaps(rooms, cut, boxes_only=True)
     if cut:
         notes.extend(_cut_notes(cut, _openings_on_walls(rooms)))
+        for room, before, _ in cut.values():
+            mark_cut(room, before, rooms)
+
+
+# ── a room whose drawn shape is not its rectangle (review 2026-11-30, #2) ───
+# An L-shaped living room (24.75 m²) was saved as its bounding box (33 m²) and
+# could be approved: the reader's outline was dropped and nothing said so. The
+# model has one rectangle per room, so such a room keeps a rectangle and carries
+# acs_read_shape: the review blocks approval on it (SPACE_SHAPE_UNRESOLVED) until
+# the owner sets its rectangle in the room editor (acs_plan_integrity.room_edit
+# drops the mark) or changes it by chat. The draft is still saved for review.
+SHAPE_KEY = "acs_read_shape"
+SHAPE_CODE = "SPACE_SHAPE_UNRESOLVED"
+SHAPE_TOL = 0.03          # share of the drawn area by which a room's rectangle may differ
+SHAPE_POINTS = 64
+
+
+def outline(value):
+    """A drawn room outline [[x, z], ...] (3 to SHAPE_POINTS points, metres), or None."""
+    if not isinstance(value, list) or not 3 <= len(value) <= SHAPE_POINTS:
+        return None
+    points = []
+    for p in value:
+        if not (isinstance(p, (list, tuple)) and len(p) == 2 and _num(p[0]) and _num(p[1])):
+            return None
+        points.append([round(float(p[0]), 3), round(float(p[1]), 3)])
+    return points
+
+
+def polygon_area(points):
+    """Area of a simple polygon (shoelace), or None when it has none."""
+    if not points:
+        return None
+    twice = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))
+    area = abs(twice) / 2.0
+    return area if area > 1e-6 else None
+
+
+def read_shape(room):
+    """The mark for a room the reader drew with an outline its rectangle does not
+    match (by more than SHAPE_TOL of the drawn area), or None."""
+    rect = _rect(room)
+    points = outline(room.get("polygon") if room.get("polygon") is not None else room.get("outline"))
+    area = polygon_area(points)
+    if rect is None or area is None or abs(rect[2] * rect[3] - area) <= SHAPE_TOL * area:
+        return None
+    return {"reason": "NOT_RECTANGULAR", "area_m2": round(area, 2), "read_rect": [round(v, 3) for v in rect],
+            "outline": points}
+
+
+def mark_cut(room, before, rooms=()):
+    """Mark a room cut back to its largest rectangle: the part cut away is the
+    owner's to place (approval waits for it). ``lost_m2``: the box as read, less
+    what is kept and what the other rooms hold of it. Keeps an outline already marked."""
+    shape = dict(room[SHAPE_KEY]) if isinstance(room.get(SHAPE_KEY), dict) else {"reason": "CUT"}
+    shape.setdefault("read_rect", [round(float(v), 3) for v in before])
+    kept = _rect(room)
+    if kept is not None:
+        held = sum(_overlap(before[0], before[0] + before[2], r[0], r[0] + r[2])
+                   * _overlap(before[1], before[1] + before[3], r[1], r[1] + r[3])
+                   for r in (_rect(o) for o in rooms if o is not room) if r is not None)
+        lost = before[2] * before[3] - kept[2] * kept[3] - held
+        if lost > 0.01:
+            shape["lost_m2"] = round(lost, 2)
+    room[SHAPE_KEY] = shape
+
+
+def shape_note(room):
+    """The owner's note on a marked room (the read's notes and the review)."""
+    shape = room.get(SHAPE_KEY)
+    rect = _rect(room)
+    if not isinstance(shape, dict) or rect is None:
+        return None
+    read = shape.get("read_rect") if isinstance(shape.get("read_rect"), list) and len(shape["read_rect"]) == 4 \
+        and all(_num(v) for v in shape["read_rect"]) else None
+    kept = "%s (%s م²)" % (_size(rect), _m(rect[2] * rect[3]))
+    if _num(shape.get("area_m2")):
+        text = "«%s» شكلها في المخطط الأصلي غير مستطيل: مساحتها المرسومة %s م²، والمستطيل المحفوظ لها %s" % (
+            _name(room), _m(shape["area_m2"]), kept)
+    else:
+        text = "«%s» قُرئت مستطيلًا %s يتداخل مع جيرانها (غالبًا شكلها في الرسم غير مستطيل)، فحُفظ منها %s" % (
+            _name(room), _size(read) if read else "أكبر", kept)
+        if _num(shape.get("lost_m2")):
+            text += " ولم يُنقل الباقي (%s م²)" % _m(shape["lost_m2"])
+    return text + ". لا تُعتمد النسخة حتى تحدّد مستطيلها في محرر الغرف أو تعدّلها بالمحادثة."
+
+
+def shape_findings(model):
+    """Blocking review findings: one per room marked acs_read_shape, on every level
+    it stands on. A transcription keeps them blocking: the drawn area is not saved."""
+    out = []
+    floors = model.get("floors") if isinstance(model, dict) else None
+    for template, floor in (floors.items() if isinstance(floors, dict) else ()):
+        rooms = floor.get("rooms") if isinstance(floor, dict) else None
+        for room in rooms if isinstance(rooms, list) else ():
+            if not isinstance(room, dict) or not isinstance(room.get(SHAPE_KEY), dict):
+                continue
+            text = shape_note(room)
+            if text:
+                out.append({"code": SHAPE_CODE, "severity": "error", "room_ref": [template, room.get("id")],
+                            "message": "[%s/%s] %s" % (template, room.get("id"), text)})
+            if len(out) >= 32:
+                return out
+    return out
 
 
 def settle(building, level):
@@ -620,6 +727,9 @@ def settle(building, level):
         if not _cut_overlaps(rooms, cut, boxes_only=False):
             return None
         dropped += _openings_on_walls(rooms)
+        for room, before, _ in cut.values():
+            if any(room is r for r in rooms):
+                mark_cut(room, before, rooms)
     notes = _cut_notes(cut, dropped)
     if cut:
         notes.insert(0, "هذه القراءة مسودة تحتاج تصحيحك: بقي فيها بعد إعادة القراءة تداخل لا يفسّره جدار مشترك، "

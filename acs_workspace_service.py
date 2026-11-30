@@ -178,11 +178,18 @@ def view(store, project_id, actor_id, revision_id=None):
                         line = [x+(w if edge=="E" else 0),z+offset-width/2,x+(w if edge=="E" else 0),z+offset+width/2]
                     openings.append({"level_index":level["index"],"template":level["template"],"room_id":room["id"],"kind":kind,"line":line})
     report = ws.review(rid)
+    stated = {r.get("id"): r for r in json.loads(revision.requirements_json) if isinstance(r, dict)}
     findings = [{"code": issue.get("code"),
-                 "message": str(issue.get("message") or "")[:1000],
+                 "message": str(issue.get("message") or mismatch_message(revision.model, stated.get(
+                     issue.get("requirement_id")), issue.get("code")) or "")[:1000],
                  "requirement_id": issue.get("requirement_id"),
                  "room_ref": issue.get("room_ref") or issue.get("room")}
                 for issue in report.get("issues", [])[:512]]
+    for item in findings:
+        row = stated.get(item["requirement_id"])
+        if item["code"] == "REQUIREMENT_MISMATCH" and isinstance(row, dict) and row.get("metric") in DESIGNED_METRICS \
+                and designed_value(revision.model, row["metric"]) is not None:
+            item["accept_design_value"] = True     # the owner may take the design's value instead (#1)
     # Advisory plot findings are shown with the others but never block approval.
     findings += [{"code": item.get("code"), "severity": "advisory",
                   "message": ("ملاحظة استشارية لا تمنع الاعتماد: " + str(item.get("message") or ""))[:1000],
@@ -204,6 +211,81 @@ def view(store, project_id, actor_id, revision_id=None):
     import acs_brief_reader as BRIEF
     result["plot_input"] = BRIEF.plot_input(plot)
     result["brief_program"] = BRIEF.usable(meta.get(BRIEF.META_KEY)) if isinstance(meta, dict) and BRIEF.META_KEY in meta else None
+    return result
+
+
+# Review 2026-11-30 (#1): the plot and the floor count the client stated, against
+# what a design holds. A mismatch blocks approval (REQUIREMENT_MISMATCH) and is
+# said as «طلبت … · في التصميم …»; the owner corrects the design, or changes his
+# own stated value to the design's in the review (accept_design_value).
+DESIGNED_METRICS = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض", "level_count": "عدد الأدوار"}
+
+
+def designed_value(model, metric):
+    """What the design holds for one of DESIGNED_METRICS, or None."""
+    if metric in ("site_width_m", "site_depth_m"):
+        site = model.get("site") if isinstance(model.get("site"), dict) else {}
+        value = site.get("w" if metric == "site_width_m" else "d")
+        return value if type(value) in (int, float) and math.isfinite(value) and value > 0 else None
+    if metric == "level_count":
+        count = sum(1 for lv in model.get("levels") or [] if isinstance(lv, dict) and lv.get("kind") != "roof")
+        return count or None
+    return None
+
+
+def _shown(metric, value):
+    text = ("%.2f" % value).rstrip("0").rstrip(".") if isinstance(value, float) else str(value)
+    return text + ("" if metric == "level_count" else " م")
+
+
+def mismatch_message(model, row, code):
+    """«طلبت X، وفي التصميم Y» for a stated plot or floor count the design misses."""
+    if code != "REQUIREMENT_MISMATCH" or not isinstance(row, dict) or row.get("metric") not in DESIGNED_METRICS:
+        return None
+    actual = designed_value(model, row["metric"])
+    if actual is None or type(row.get("expected")) not in (int, float):
+        return None
+    who = "طلبتَ" if row.get("source") == "requested" else "المتطلب المؤكد"
+    return "%s: %s %s، وفي التصميم %s. صحّح التصميم أو غيّر طلبك إلى ما في التصميم قبل الاعتماد." % (
+        DESIGNED_METRICS[row["metric"]], who, _shown(row["metric"], row["expected"]), _shown(row["metric"], actual))
+
+
+def accept_design_value(store, project_id, actor_id, command):
+    """The owner changes one stated plot size or floor count to what the design
+    holds, explicitly, in the review: a new version with the same design, the
+    brief carrying his decision as the requirement's evidence. Nothing else moves."""
+    command = checked_command(command, {"expected_head", "requirement_id", "confirmed"})
+    if command.get("confirmed") is not True:
+        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد أنك تغيّر طلبك إلى ما في التصميم.")
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل تغيير طلبك.")
+    before = ws.get(expected)
+    requirements = json.loads(before.requirements_json)
+    index = next((i for i, r in enumerate(requirements)
+                  if isinstance(r, dict) and r.get("id") == command.get("requirement_id")), None)
+    row = requirements[index] if index is not None else None
+    if row is None or row.get("metric") not in DESIGNED_METRICS:
+        raise PlanError("REQUIREMENT_NOT_FOUND", "هذا المتطلب ليس أرضًا أو عدد أدوار يمكن أخذه من التصميم.")
+    value = designed_value(before.model, row["metric"])
+    if value is None:
+        raise PlanError("REQUIREMENT_NOT_MEASURABLE", "التصميم لا يحدد هذه القيمة.")
+    if type(row.get("expected")) in (int, float) and abs(row["expected"] - value) <= EPS:
+        raise PlanError("REQUIREMENT_ALREADY_MET", "التصميم يطابق طلبك في هذه القيمة.")
+    label = DESIGNED_METRICS[row["metric"]]
+    evidence = "%s: %s" % (label, _shown(row["metric"], value))
+    line = "قرار المالك في المراجعة (بدل %s): %s" % (_shown(row["metric"], row.get("expected")), evidence)
+    brief = before.brief + "\n" + line
+    start = len(brief) - len(evidence)
+    requirements[index] = {k: v for k, v in row.items() if k != "source_span"}
+    requirements[index].update(expected=value, source="requested", source_id="review:owner", confirmed=True,
+                               evidence=evidence, source_span={"start": start, "end": len(brief)})
+    revision = ws.propose(before.model, brief=brief, requirements=requirements, expected_head=expected,
+                          note="غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (
+                              label, _shown(row["metric"], row.get("expected")), _shown(row["metric"], value)))
+    result = _view_result(ws, "accept_design_value", revision.id, reference_revision_id=expected)
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return result
 
 

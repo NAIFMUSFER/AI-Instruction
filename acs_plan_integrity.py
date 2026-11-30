@@ -8,7 +8,8 @@ outside the wall, and accepted sizes that left empty gaps. The topology review
 stayed PASS. This module finds those defects:
 
 * ``interior_voids``   floor enclosed by rooms that no room, declared courtyard
-                       or site feature covers (not in a warehouse, whose open
+                       or site feature covers, and that no site surface or
+                       open-air room joins to the open plot (not in a warehouse, whose open
                        floor between zones is circulation by convention, see
                        the F-51 note in acs_validate);
 * ``edit_findings``    against the parent revision: floor a room gave up that no
@@ -241,6 +242,28 @@ def _box(rects):
     return (x0, z0, max(r[0] + r[2] for r in rects) - x0, max(r[1] + r[3] for r in rects) - z0)
 
 
+def _airy_rooms(rooms):
+    """Indices of the rooms open to the sky (a terrace, a balcony, an open court)."""
+    from acs_geometry_contract import open_air
+    return {k for k, room in enumerate(rooms) if open_air(room)}
+
+
+def _touches_open_air(grid, cells, open_, owner, airy):
+    """True when an empty region borders a site surface (garden, path, deck,
+    paving, pool, a declared courtyard) or an open-air room: it is joined to the
+    open plot, so it is outside, not a hole in the building. Live 2026-11-30: the
+    owner's villa could not be approved for a 5.67 m² yard pocket between his
+    garden, the side path, the garden door step and the dining room, because only
+    the rooms' bounding box was taken as the way out."""
+    inside = set(cells)
+    for a, b in cells:
+        for p, q in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+            if 0 <= p < grid.nx and 0 <= q < grid.nz and (p, q) not in inside \
+                    and (open_[p][q] == -2 or owner[p][q] in airy):
+                return True
+    return False
+
+
 def _inside_building(info):
     """A hole, or an empty strip whose opening to the outside is narrower than half its depth."""
     return info['exposure'] <= EPS or info['area'] >= SLOT_DEPTH_RATIO * info['exposure'] ** 2
@@ -286,9 +309,12 @@ def interior_voids(model):
             continue
         owner = grid.layer(rects)
         open_ = grid.layer(declared, fill=-2)
+        airy = _airy_rooms(rooms)
         for cells in grid.components(lambda i, j: owner[i][j] == -1 and open_[i][j] == -1):
             info = grid.measure(cells)
             if info['exposure'] > EPS or not _wide_enough(info['area'], info['box']):
+                continue
+            if _touches_open_air(grid, cells, open_, owner, airy):
                 continue
             near = [rooms[k] for k in grid.neighbours(cells, owner)]
             names = [_name(r) for r in near]
@@ -331,10 +357,11 @@ def _gaps(parent_rooms, rooms, declared):
     owner = grid.layer(rects)
     open_ = grid.layer(declared, fill=-2)
     freed = grid.layer([g for _, g in given])
+    airy = _airy_rooms(rooms)
     out = []
     for cells in grid.components(lambda i, j: owner[i][j] == -1 and open_[i][j] == -1):
         mine = [(i, j) for i, j in cells if freed[i][j] >= 0]
-        if not mine:
+        if not mine or _touches_open_air(grid, cells, open_, owner, airy):
             continue
         part = grid.measure(mine)
         if not _wide_enough(part['area'], part['box']):
@@ -662,4 +689,8 @@ def room_edit(model, template, room_id, rect):
     for o, offset in slide:
         o['offset'] = round(offset, 4)
         notes.append('نُقلت نافذة الجدار ' + _SIDE_AR[o['edge']] + ' إلى داخل الجدار بعد تغيير المقاس')
+    # The owner set the rectangle of a room whose drawn shape was not one
+    # (acs_plan_read_repair.SHAPE_KEY): his rectangle is the room now.
+    if room.pop('acs_read_shape', None) is not None:
+        notes.append('اعتمد المالك هذا المستطيل لـ«' + _name(room) + '» بدل شكلها غير المستطيل في المخطط الأصلي')
     return '؛ '.join(notes)

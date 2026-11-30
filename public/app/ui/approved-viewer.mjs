@@ -44,7 +44,7 @@ const VIEW_LABELS={exterior:'منظور خارجي',aerial:'من الأعلى',s
 const KIND_LABELS={WALL:'جدار',FLOOR:'أرضية',ROOF:'سقف',DOOR:'باب',WINDOW:'نافذة',FURN:'عنصر',MEP:'خدمة',SITE:'موقع'};
 // A pool, garden, deck or path on the plot (compiler extras acs_site_feature) is
 // named as the owner named it («الحديقة الخلفية»), else by its kind.
-const SITE_FEATURE_WORDS={pool:'مسبح',green:'حديقة',deck:'سطح خارجي',paving:'أرضية مرصوفة'};
+const SITE_FEATURE_WORDS={pool:'مسبح',green:'حديقة',deck:'سطح خارجي',paving:'أرضية مرصوفة',gate:'بوابة'};
 export function siteFeatureTitle(feature){
   const name=typeof feature?.name==='string'?feature.name.trim().slice(0,80):'';
   return name||(Object.hasOwn(SITE_FEATURE_WORDS,String(feature?.kind))?SITE_FEATURE_WORDS[feature.kind]:'الموقع');

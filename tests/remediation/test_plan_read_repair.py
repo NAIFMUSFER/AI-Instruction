@@ -292,5 +292,302 @@ class SiteItems(unittest.TestCase):
         self.assertEqual(clean, before, 'a 0.2 m gap the review admits is not closed')
 
 
+def two_floor_site():
+    return {'w': 20, 'd': 30, 'garden': [{'name': 'حديقة', 'kind': 'garden', 'rect': [1, 20, 8, 8]}],
+            'features': [{'id': 'pool', 'name': 'مسبح', 'role': 'pool', 'rect': [11, 22, 6, 4], 'depth': 1.5},
+                         {'id': 'gate1', 'name': 'بوابة', 'role': 'gate', 'edge': 'N', 'x': 10, 'width': 4}]}
+
+
+def two_floor_read(level, site):
+    rooms = [{'id': 'r%d_a' % level, 'name': 'صالة', 'role': 'living', 'rect': [2, 2, 8, 6], 'doors': [], 'windows': []},
+             {'id': 'r%d_b' % level, 'name': 'غرفة نوم', 'role': 'bedroom', 'rect': [10, 2, 6, 6], 'doors': [], 'windows': []},
+             {'id': 'r%d_s' % level, 'name': 'درج', 'role': 'stairs', 'rect': [2, 8, 3, 4], 'doors': [], 'windows': []}]
+    if level == 0:   # a garden read as a room: moved to site.garden by the read repair
+        rooms.append({'id': 'yard', 'name': 'حديقة خلفية', 'role': 'garden', 'rect': [10, 12, 8, 6],
+                      'doors': [], 'windows': []})
+    return {'site': site, 'floor_height': 3.2, 'wall_h': 3, 'wall_t': 0.2,
+            'levels': [{'index': 0, 'template': 'ground'}], 'floors': {'ground': {'rooms': rooms}}, 'meta': {'added': []}}
+
+
+class SiteItemsSurviveTheMergeAndTheFile(unittest.TestCase):
+    """Review 2026-11-30 (#6): a plan read floor by floor rebuilt the site as {w, d}
+    when its floors were merged, and a DXF read replaced it with the file's frame:
+    the pool, gardens and gates the ground floor's read placed were lost silently."""
+
+    def merged(self, floors):
+        import acs_understand as U
+        from acs_site_features import site_features
+        replies = iter([two_floor_read(level, two_floor_site() if level == 0 else {'w': 18, 'd': 30})
+                        for level in range(floors)])
+
+        def provider(*args, **kwargs):
+            consume()
+            return json.dumps(next(replies), ensure_ascii=False)
+        source = {'mode': 'preserve', 'scale': {'kind': 'written'}, 'north': 'up'}
+        image = base64.b64encode(picture()).decode()
+        if floors == 1:
+            source.update(image=image, media_type='image/png')
+        else:
+            source['floors'] = [{'image': image, 'media_type': 'image/png', 'level': level} for level in range(floors)]
+        requirements = [{'id': 'b0', 'metric': 'level_count', 'source': 'requested', 'evidence': 'عدد الأدوار: %d' % floors,
+                         'expected': floors, 'confirmed': True}]
+        with patch.object(U, 'call_llm', side_effect=provider):
+            building = SRC.candidate('فيلا. عدد الأدوار: %d' % floors, requirements, 'A', 2 * floors, source)['building']
+        return building, [(f['kind'], f['name']) for f in site_features(building['site'])]
+
+    def test_a_two_floor_read_keeps_the_ground_floors_site(self):
+        one, single = self.merged(1)
+        two, merged = self.merged(2)
+        self.assertEqual(len(single), 4)
+        self.assertEqual(merged, single, 'every site item of the ground floor is kept')
+        self.assertEqual((two['site']['w'], two['site']['d']), (20, 30), 'the largest plot of any floor')
+        self.assertEqual(two['site']['features'][0]['depth'], 1.5, 'each item kept as read')
+        self.assertFalse([a for a in two['meta'].get('assumptions', []) if 'تعذّر الإبقاء' in a])
+
+    def test_an_upper_floors_site_items_join_once(self):
+        ground = two_floor_read(0, two_floor_site())
+        upper = two_floor_read(1, dict(two_floor_site(), garden=[{'name': 'حديقة', 'kind': 'garden', 'rect': [1, 20, 8, 8]},
+                                                                  {'name': 'نافورة', 'kind': 'garden', 'rect': [12, 12, 2, 2]}]))
+        site = SRC.merge_floors([(0, ground), (1, upper)])['site']
+        self.assertEqual([g['name'] for g in site['garden']], ['حديقة', 'نافورة'], 'the same item read twice is kept once')
+        self.assertEqual(SRC.site_item_count(site), 4)
+        self.assertIsNot(site['garden'], ground['site']['garden'], 'a copy, not the read itself')
+
+    def test_a_dxf_frame_sets_the_plot_size_only(self):
+        from acs_site_features import site_features
+        building = two_floor_read(0, two_floor_site())
+        before = site_features(building['site'])
+        cad = {'unit': 'm', 'frame': [22, 31], 'rooms': [{'name': 'صالة', 'rect': [2, 2, 8, 6]},
+                                                         {'name': 'غرفة نوم', 'rect': [10, 2, 6, 6]},
+                                                         {'name': 'درج', 'rect': [2, 8, 3, 4]}]}
+        SRC.snap_to_file(building, cad)
+        self.assertEqual((building['site']['w'], building['site']['d']), (22, 31))
+        self.assertEqual(site_features(building['site']), before, 'the pool, garden and gate stay')
+
+    def test_a_step_that_loses_a_site_item_says_so(self):
+        building = two_floor_read(0, {'w': 20, 'd': 30})
+        SRC._check_site_kept(building, 3, 'اختبار')
+        self.assertIn('تعذّر الإبقاء على 3 من عناصر الموقع', ' '.join(building['meta']['assumptions']))
+
+
+L_OUTLINE = [[0, 0], [5.5, 0], [5.5, 3], [2.75, 3], [2.75, 6], [0, 6]]   # 24.75 m², its box 5.5 × 6 = 33 m²
+
+
+class AnLShapedRoomWaitsForTheOwner(unittest.TestCase):
+    """Review 2026-11-30 (#2): the reader's outline of an L-shaped living room was
+    dropped, so the room was saved as its 33 m² box (or, around a bathroom, cut to
+    16.5 m² with only a note) and the version could be approved. The read now keeps
+    a rectangle, marks the room, and the review blocks approval until the owner sets
+    the room in the room editor."""
+    REQUIREMENTS = [
+        {'id': 'b0', 'metric': 'site_width_m', 'source': 'requested', 'evidence': 'عرض الموقع (م): 12', 'expected': 12,
+         'confirmed': True},
+        {'id': 'b1', 'metric': 'site_depth_m', 'source': 'requested', 'evidence': 'عمق الموقع (م): 10', 'expected': 10,
+         'confirmed': True},
+        {'id': 'b2', 'metric': 'level_count', 'source': 'requested', 'evidence': 'عدد الأدوار: 1', 'expected': 1,
+         'confirmed': True}]
+    BRIEF = 'فيلا دور واحد على أرض 12 × 10 م. عرض الموقع (م): 12 عمق الموقع (م): 10 عدد الأدوار: 1'
+
+    def reply(self, bathroom_in_the_notch, polygon=L_OUTLINE):
+        living = {'id': 'liv', 'name': 'صالة', 'role': 'living', 'rect': [0, 0, 5.5, 6],
+                  'doors': [{'edge': 'E', 'offset': 1.5, 'width': 0.9}], 'windows': []}
+        if polygon is not None:
+            living['polygon'] = polygon
+        rooms = [living,
+                 {'id': 'bed', 'name': 'غرفة نوم', 'role': 'bedroom', 'rect': [5.5, 0, 4, 6], 'doors': [], 'windows': []},
+                 {'id': 'kit', 'name': 'مطبخ', 'role': 'kitchen', 'rect': [0, 6, 5.5, 4], 'doors': [], 'windows': []}]
+        if bathroom_in_the_notch:
+            rooms.append({'id': 'wc', 'name': 'حمام', 'role': 'bathroom', 'rect': [2.75, 3, 2.75, 3], 'doors': [],
+                          'windows': []})
+        return {'site': {'w': 12, 'd': 10}, 'floor_height': 3.2, 'wall_h': 3, 'wall_t': 0.2,
+                'levels': [{'index': 0, 'template': 'ground'}], 'floors': {'ground': {'rooms': rooms}},
+                'meta': {'added': []}}
+
+    def saved(self, reply):
+        import acs_understand as U
+
+        def provider(*args, **kwargs):
+            consume()
+            return json.dumps(reply, ensure_ascii=False)
+        read_options = {'scale': {'kind': 'written'}, 'north': 'up'}
+        with patch.object(U, 'call_llm', side_effect=provider):
+            building = SRC.candidate(self.BRIEF, self.REQUIREMENTS, 'A', 2, dict(
+                read_options, image=base64.b64encode(picture()).decode(), media_type='image/png',
+                mode='preserve'))['building']
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = SQLitePlanStore(Path(temp.name) / 'p.sqlite3')
+        db.create_project(PROJECT, owner_id=ACTOR)
+        store = SQLitePlanStoreAdapter(db)
+        row = {'id': SOURCE, 'project_id': PROJECT, 'created_by': ACTOR, 'name': 'plan.png', 'media_type': 'image/png',
+               'byte_size': 10, 'sha256': 'a' * 64, 'page': 1, 'page_count': 1, 'preview_sha256': 'b' * 64,
+               'preview_media_type': 'image/png'}
+        command = {'action': 'generate', 'job_id': JOB, 'brief': self.BRIEF, 'requirements': self.REQUIREMENTS,
+                   'expected_head': None, 'option': 'A', 'confirmed': True, 'max_provider_calls': 2,
+                   'source_id': SOURCE, 'source_mode': 'preserve', 'source_read': read_options}
+        with patch.object(SRC, 'read_source', return_value=(row, picture())):
+            rid = S.generate_and_save(store, PROJECT, ACTOR, command, runner=Runner(building))
+        return store, rid
+
+    def approve(self, store, rid):
+        from acs_plan_persisted_commands import execute_persisted_plan_command
+        return execute_persisted_plan_command(store, PROJECT, {
+            'action': 'approve', 'expected_head': rid, 'confirmed': True, 'acknowledge_concept_only': True,
+            'acknowledge_transcription': True}, actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+
+    def shape_findings(self, store, rid):
+        return [f for f in S.view(store, PROJECT, ACTOR, rid)['review_findings'] if f['code'] == REPAIR.SHAPE_CODE]
+
+    def test_an_l_room_is_saved_as_a_draft_that_cannot_be_approved_as_it_is(self):
+        store, rid = self.saved(self.reply(False))
+        ws = S.workspace(store, PROJECT, ACTOR)
+        living = rooms_of(ws.get(rid).model)['صالة']
+        self.assertEqual(living['acs_read_shape']['area_m2'], 24.75)
+        self.assertEqual(living['acs_read_shape']['outline'], L_OUTLINE)
+        self.assertNotIn('polygon', living, 'the model stays one rectangle per room')
+        self.assertFalse(ws.review(rid)['can_approve'])
+        [finding] = self.shape_findings(store, rid)
+        self.assertEqual(finding['room_ref'], ['ground', 'liv'])
+        for words in ('24.75 م²', '33 م²', 'محرر الغرف'):
+            self.assertIn(words, finding['message'])
+        self.assertTrue(any('24.75' in a for a in ws.get(rid).model['meta']['assumptions']), 'said with the read too')
+        with self.assertRaises(PlanError) as refused:
+            self.approve(store, rid)
+        self.assertEqual(refused.exception.code, 'PLAN_NOT_READY')
+        # The owner sets its rectangle in the room editor: his rectangle is the room now.
+        edited = S.edit_geometry(store, PROJECT, ACTOR, {'action': 'edit_geometry', 'expected_head': rid,
+                                                         'room_ref': ['ground', 'liv'], 'rect': [0, 0, 5.5, 6]})
+        head = edited['head']
+        self.assertNotIn('acs_read_shape', rooms_of(S.workspace(store, PROJECT, ACTOR).get(head).model)['صالة'])
+        self.assertEqual(self.shape_findings(store, head), [])
+        self.assertIn('اعتمد المالك هذا المستطيل', S.workspace(store, PROJECT, ACTOR).history()[-1]['note'])
+
+    def test_an_l_room_around_its_bathroom_keeps_its_largest_part_and_waits(self):
+        store, rid = self.saved(self.reply(True))
+        living = rooms_of(S.workspace(store, PROJECT, ACTOR).get(rid).model)['صالة']
+        self.assertEqual(living['rect'][2] * living['rect'][3], 16.5)
+        self.assertEqual(living['acs_read_shape']['read_rect'], [0, 0, 5.5, 6], 'the box as first read')
+        [finding] = self.shape_findings(store, rid)
+        self.assertIn('24.75 م²', finding['message'])
+        self.assertFalse(S.workspace(store, PROJECT, ACTOR).review(rid)['can_approve'])
+
+    def test_a_box_cut_without_an_outline_is_marked_too_never_just_a_note(self):
+        store, rid = self.saved(self.reply(True, polygon=None))
+        living = rooms_of(S.workspace(store, PROJECT, ACTOR).get(rid).model)['صالة']
+        # The box as read, less the part kept (16.5 m²) and the bathroom (8.25 m²): the lost leg.
+        self.assertEqual(living['acs_read_shape'], {'reason': 'CUT', 'read_rect': [0, 0, 5.5, 6], 'lost_m2': 8.25})
+        [finding] = self.shape_findings(store, rid)
+        self.assertIn('ولم يُنقل الباقي (8.25 م²)', finding['message'])
+        self.assertIn('محرر الغرف', finding['message'])
+
+    def test_an_outline_that_is_its_rectangle_changes_nothing(self):
+        square = [[0, 0], [5.5, 0], [5.5, 6], [0, 6.1]]          # within 3% of 5.5 × 6
+        store, rid = self.saved(self.reply(False, polygon=square))
+        self.assertNotIn('acs_read_shape', rooms_of(S.workspace(store, PROJECT, ACTOR).get(rid).model)['صالة'])
+        self.assertEqual(self.shape_findings(store, rid), [])
+        self.assertIsNone(REPAIR.read_shape({'rect': [0, 0, 2, 2], 'polygon': [[0, 0], [1, 1]]}), 'not an outline')
+
+    def test_the_prompt_asks_for_the_outline(self):
+        self.assertIn('polygon=[[x,z],...]', SRC.READ_SYSTEM)
+
+    def test_the_owners_villa_maids_room_waits_for_him(self):
+        """PR #276's L-shaped maid's room around its bathroom: cut to its largest part
+        and, now, marked, so that version is not approvable until he sets the room."""
+        result, _ = read(reading('written'))
+        maid = rooms_of(result['building'])['غرفة خادمة']
+        self.assertEqual(maid['acs_read_shape']['reason'], 'CUT')
+        self.assertIn(REPAIR.SHAPE_CODE, {f['code'] for f in REPAIR.shape_findings(result['building'])})
+
+
+class TheOwnersNorthReachesTheSheetsAndTheIfc(unittest.TestCase):
+    """Review 2026-11-30 (#13): the owner answered «north is to the right of the
+    page»; the answer was saved with the read, but the sheets' arrow pointed up and
+    the IFC's TrueNorth was (0, 1) whatever he said."""
+    REPLY = {'site': {'w': 12, 'd': 10}, 'floor_height': 3.2, 'wall_h': 3, 'wall_t': 0.2,
+             'levels': [{'index': 0, 'template': 'ground'}],
+             'floors': {'ground': {'rooms': [
+                 {'id': 'liv', 'name': 'صالة', 'role': 'living', 'rect': [0, 0, 6, 10],
+                  'doors': [{'edge': 'N', 'offset': 3, 'width': 0.9}], 'windows': []},
+                 {'id': 'bed', 'name': 'غرفة نوم', 'role': 'bedroom', 'rect': [6, 0, 6, 10],
+                  'doors': [{'edge': 'W', 'offset': 5, 'width': 0.9}], 'windows': []}]}},
+             'meta': {'added': []}}
+
+    def exported(self, north, north_read=None):
+        import re
+        import acs_understand as U
+        from acs_plan_persisted_commands import execute_persisted_plan_command
+        requirements = [{'id': 'b2', 'metric': 'level_count', 'source': 'requested', 'evidence': 'عدد الأدوار: 1',
+                         'expected': 1, 'confirmed': True}]
+        brief = 'فيلا دور واحد. عدد الأدوار: 1'
+        reply = copy.deepcopy(self.REPLY)
+        if north_read:
+            reply['meta']['north_read'] = north_read
+
+        def provider(*args, **kwargs):
+            consume()
+            return json.dumps(reply, ensure_ascii=False)
+        read_options = {'scale': {'kind': 'written'}, 'north': north}
+        with patch.object(U, 'call_llm', side_effect=provider):
+            result = SRC.candidate(brief, requirements, 'A', 2, dict(read_options, image=base64.b64encode(picture()).decode(),
+                                                                     media_type='image/png', mode='preserve'))
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = SQLitePlanStore(Path(temp.name) / 'p.sqlite3')
+        db.create_project(PROJECT, owner_id=ACTOR)
+        store = SQLitePlanStoreAdapter(db)
+        row = {'id': SOURCE, 'project_id': PROJECT, 'created_by': ACTOR, 'name': 'plan.png', 'media_type': 'image/png',
+               'byte_size': 10, 'sha256': 'a' * 64, 'page': 1, 'page_count': 1, 'preview_sha256': 'b' * 64,
+               'preview_media_type': 'image/png'}
+        command = {'action': 'generate', 'job_id': JOB, 'brief': brief, 'requirements': requirements, 'expected_head': None,
+                   'option': 'A', 'confirmed': True, 'max_provider_calls': 2, 'source_id': SOURCE,
+                   'source_mode': 'preserve', 'source_read': read_options}
+        with patch.object(SRC, 'read_source', return_value=(row, picture())):
+            rid = S.generate_and_save(store, PROJECT, ACTOR, command, runner=Runner(result['building']))
+        execute_persisted_plan_command(store, PROJECT, {'action': 'approve', 'expected_head': rid, 'confirmed': True,
+                                                        'acknowledge_concept_only': True, 'acknowledge_transcription': True},
+                                       actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+        svg = base64.b64decode(S.artifact(store, PROJECT, ACTOR, {'action': 'artifact', 'revision_id': rid, 'format': 'svg',
+                                                                  'level_index': 0})['data_base64']).decode('utf-8')
+        ifc = base64.b64decode(S.artifact(store, PROJECT, ACTOR, {'action': 'artifact', 'revision_id': rid,
+                                                                  'format': 'ifc'})['data_base64']).decode('utf-8', 'replace')
+        context = re.search(r"IFCGEOMETRICREPRESENTATIONCONTEXT\(\$,'Model',3,1\.E-05,#\d+,#(\d+)\);", ifc)
+        true_north = re.search(r"#%s=IFCDIRECTION\(\(([^)]*)\)\);" % context.group(1), ifc).group(1)
+        letter = re.search(r'<text x="([\d.]+)" y="([\d.]+)"[^>]*data-layer="A-ANNO-SYMB"[^>]*>N</text>', svg)
+        return svg, true_north, (float(letter.group(1)), float(letter.group(2)))
+
+    def test_the_arrow_and_true_north_turn_with_the_owners_answer(self):
+        import acs_plan_drafting as DR
+        svg_up, north_up, n_up = self.exported('up')
+        self.assertEqual(north_up, '0.,1.')
+        self.assertIn(DR.PLAN_NORTH_NOTE_AR, svg_up, 'a stated north is plan north as drawn')
+        for north, expected, moved in (('right', '1.,0.', 'right'), ('down', '0.,-1.', 'down'), ('left', '-1.,0.', 'left')):
+            with self.subTest(north=north):
+                svg, true_north, letter = self.exported(north)
+                self.assertEqual(true_north, expected)
+                self.assertIn(DR.PLAN_NORTH_NOTE_AR, svg)
+                self.assertIn(DR.PLAN_NORTH_NOTE_EN, svg)
+                dx, dy = letter[0] - n_up[0], letter[1] - n_up[1]
+                if moved == 'right':
+                    self.assertGreater(dx, 8)
+                elif moved == 'left':
+                    self.assertLess(dx, -8)
+                else:
+                    self.assertGreater(dy, 15)
+        # The drawing's own arrow, read as pointing right, is the same answer.
+        _, true_north, _ = self.exported('arrow', north_read='right')
+        self.assertEqual(true_north, '1.,0.')
+
+    def test_no_stated_north_keeps_the_canonical_arrow_and_claims_nothing_more(self):
+        import acs_plan_drafting as DR
+        from acs_geometry_contract import plan_north_deg
+        svg, true_north, _ = self.exported('arrow', north_read='unknown')
+        self.assertEqual(true_north, '0.,1.')
+        self.assertNotIn(DR.PLAN_NORTH_NOTE_AR, svg)
+        self.assertIsNone(plan_north_deg({'meta': {}}))
+        self.assertEqual(DR._north_arrow(10.0, 20.0), DR._north_arrow(10.0, 20.0, 0), 'the up arrow is unchanged')
+        right = DR._north_arrow(10.0, 20.0, 90)
+        self.assertEqual(right[1]['pts'][0], [17.5, 20.0], 'the tip points right of the centre')
+
+
 if __name__ == '__main__':
     unittest.main()

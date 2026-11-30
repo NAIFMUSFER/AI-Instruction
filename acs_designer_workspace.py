@@ -237,7 +237,7 @@ PLAN_BRIEF = "صمّم المبنى كما في مخططي المرفوع."
 def design_command(command):
     from acs_workspace_service import checked_command
     out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
-                                    "source_id", "source_mode", "source_read"})
+                                    "source_id", "source_mode", "source_read", "requirements"})
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد بدء التصميم الكامل أولًا.")
     plan_options(out)                    # refused here, before any job or paid call
@@ -251,7 +251,44 @@ def design_command(command):
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
+    if "requirements" in out:
+        out["requirements"] = stated_requirements(out["requirements"], brief)
     return out
+
+
+# Review 2026-11-30 (#1): the design was reviewed against the plot and floor count
+# the designer itself wrote, so «5 floors on 30 × 40» came back as 3 floors on
+# 20 × 30 and was approvable. The page now sends what the client stated (his
+# brief's explicit numbers and the step ١ fields he filled) as requested rows,
+# carried in the job's resume_command; admit() reviews the design against them.
+STATED_METRICS = ("site_width_m", "site_depth_m", "level_count")
+STATED_LIMITS = {"site_width_m": 1000, "site_depth_m": 1000, "level_count": 60}
+
+
+def stated_requirements(rows, brief):
+    """The client's stated plot and floor count, checked: requested rows of
+    STATED_METRICS only, each once, its evidence in the brief the designer gets."""
+    from acs_plan_projection import _requirements
+    from acs_plan_review import canonical
+    from types import SimpleNamespace
+    bad = PlanError("INVALID_PROGRAM", "أرقام الأرض والأدوار المرسلة مع التصميم غير صالحة؛ راجعها ثم أعد المحاولة.")
+    if not isinstance(rows, list) or len(rows) > len(STATED_METRICS):
+        raise bad
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or row.get("metric") not in STATED_METRICS or row["metric"] in seen \
+                or row.get("source") != "requested" or row.get("confirmed") is not True:
+            raise bad
+        seen.add(row["metric"])
+        value, metric = row.get("expected"), row["metric"]
+        number = type(value) in (int, float) and value == value and 0 < value <= STATED_LIMITS[metric]
+        if not number or (metric == "level_count" and type(value) is not int):
+            raise bad
+        evidence = row.get("evidence")
+        if not isinstance(evidence, str) or not evidence.strip() or evidence not in brief:
+            raise PlanError("MISSING_SOURCE_EVIDENCE", "كل رقم ذكرته للأرض أو الأدوار يجب أن يكون في وصف التصميم.")
+    _requirements(SimpleNamespace(requirements_json=canonical(rows), brief=brief))
+    return rows
 
 
 def plan_options(command):
@@ -316,7 +353,7 @@ def _ended_unconfirmed(session):
     if session.get("status") not in ("idle", "terminated"):
         return False
     results = [o.get("result") for o in session.get("outcome_evaluations") or [] if isinstance(o, dict)]
-    return not results or results[-1] not in ("satisfied", "max_iterations_reached")
+    return not results or results[-1] not in (CONFIRMED, OUT_OF_ITERATIONS)
 
 
 def sessions_today(client, actor_id, since):
@@ -396,7 +433,16 @@ UNCONFIRMED = {
     # provider's account); never the owner's brief. The team is alerted.
     "provider": "توقفت جلسة المصمم لسبب تشغيلي من جهتنا قبل أن يكمل المقيّم المستقل مراجعته، وقد أُبلغ فريق ACS. "
                 "التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
+    # Review 2026-11-30 (#10): the grader's own "max_iterations_reached" ends a run
+    # whose last iteration it did not accept; the design is saved, never as confirmed.
+    "max_iterations": "استنفد المصمم جولات المراجعة المسموحة قبل أن يعتمد المقيّم المستقل التصميم كاملًا. "
+                      "التصميم محفوظ كما كتبه في آخر جولة؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
 }
+
+# The grader's results that end a run with a design to import: "satisfied" is the
+# grader's confirmation; "max_iterations_reached" is not (UNCONFIRMED["max_iterations"]).
+CONFIRMED = "satisfied"
+OUT_OF_ITERATIONS = "max_iterations_reached"
 
 
 def _unconfirmed(status):
@@ -429,7 +475,13 @@ def _finished(status):
         return None
     results = [o.get("result") for o in status.get("outcomes") or []]
     last = results[-1] if results else None
-    return "import" if last in ("satisfied", "max_iterations_reached") else "fail"
+    return "import" if last in (CONFIRMED, OUT_OF_ITERATIONS) else "fail"
+
+
+def _out_of_iterations(status):
+    """True when the grader ended the run out of iterations, not satisfied."""
+    results = [o.get("result") for o in status.get("outcomes") or []]
+    return bool(results) and results[-1] == OUT_OF_ITERATIONS
 
 
 def _patch(store, project_id, job_id, payload):
@@ -537,7 +589,10 @@ def admit(store, project_id, actor_id, row, building):
             if (revision.get("note") or "").endswith(marker):
                 return revision["revision_id"]       # saved by an earlier poll that could not mark the job
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية أثناء التصميم؛ لم تُحفظ نسخة فوقها.")
-    admitted = {"brief": command.get("brief") or "", "requirements": D.requirements_for(building),
+    # The client's stated plot and floors (#1) are the design's requirements; the
+    # designer's own values stand only for what the client did not state.
+    stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
+    admitted = {"brief": command.get("brief") or "", "requirements": D.requirements_for(building, stated),
                 "expected_head": row.get("expected_head")}
     return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                     on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
@@ -737,7 +792,8 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         # The owner paid for the run: whenever it ended, a design the agent wrote is
         # saved for the owner's review, which ACS checks like any other version. Only
         # the grader's confirmation is missing, and the design itself says so.
-        why = ("provider" if provider else _unconfirmed(status)) if verdict == "fail" else None
+        why = ("provider" if provider else _unconfirmed(status)) if verdict == "fail" else \
+            ("max_iterations" if _out_of_iterations(status) else None)
         try:
             building = _building(session_id, project_id, client)
         except PlanError as exc:

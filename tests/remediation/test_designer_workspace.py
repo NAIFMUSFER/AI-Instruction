@@ -386,6 +386,126 @@ class Normalise(unittest.TestCase):
         self.assertTrue(all(r["source"] == "inferred" and r["confirmed"] for r in rows))
 
 
+STATED_BRIEF = "فيلا سكنية على أرض كبيرة.\nعرض الموقع (م): 30\nعمق الموقع (م): 40\nعدد الأدوار: 5"
+
+
+def stated_rows(brief=STATED_BRIEF, **values):
+    """The client's stated plot and floors, as the page sends them (buildStatedProgram)."""
+    wanted = {"site_width_m": ("عرض الموقع (م): %s", 30), "site_depth_m": ("عمق الموقع (م): %s", 40),
+              "level_count": ("عدد الأدوار: %s", 5)}
+    rows = []
+    for metric, (form, value) in wanted.items():
+        value = values.get(metric, value)
+        if value is None:
+            continue
+        evidence = form % value
+        start = brief.index(evidence)
+        rows.append({"id": "stated-" + metric, "metric": metric, "expected": value, "source": "requested",
+                     "source_id": "brief:form", "evidence": evidence,
+                     "source_span": {"start": start, "end": start + len(evidence)}, "confirmed": True})
+    return rows
+
+
+class TheClientsStatedPlotAndFloors(unittest.TestCase):
+    """Review 2026-11-30 (#1): a design was reviewed against the plot and floor count
+    the designer wrote itself, so the client's 5 floors on 30 × 40 came back as the
+    designer's 3 floors on 20 × 30 and could be approved."""
+
+    def store(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = SQLitePlanStore(Path(temp.name) / "p.sqlite3")
+        db.create_project(PROJECT, owner_id=ACTOR)
+        return SQLitePlanStoreAdapter(db)
+
+    def admitted(self, store, command):
+        row = {"id": JOB, "expected_head": None, "resume_command": dict(command, action="design")}
+        return DW.admit(store, PROJECT, ACTOR, row, D.normalise_building(json.loads(VILLA)))
+
+    def test_the_design_command_carries_only_the_clients_own_stated_numbers(self):
+        base = {"action": "design", "job_id": JOB, "brief": STATED_BRIEF, "expected_head": None, "confirmed": True}
+        out = DW.design_command(dict(base, requirements=stated_rows()))
+        self.assertEqual([(r["metric"], r["expected"]) for r in out["requirements"]],
+                         [("site_width_m", 30), ("site_depth_m", 40), ("level_count", 5)])
+        self.assertNotIn("requirements", DW.design_command(dict(base)), "nothing stated, nothing carried")
+        for bad, code in (([dict(stated_rows()[0], source="inferred")], "INVALID_PROGRAM"),
+                          ([dict(stated_rows()[0], metric="room_count")], "INVALID_PROGRAM"),
+                          ([stated_rows()[2], stated_rows()[2]], "INVALID_PROGRAM"),
+                          ([dict(stated_rows()[2], expected=2.5)], "INVALID_PROGRAM"),
+                          ([dict(stated_rows()[2], evidence="عدد الأدوار: 7")], "MISSING_SOURCE_EVIDENCE"),
+                          ("5", "INVALID_PROGRAM")):
+            with self.subTest(bad=str(bad)[:60]):
+                with self.assertRaises(PlanError) as refused:
+                    DW.design_command(dict(base, requirements=bad))
+                self.assertEqual(refused.exception.code, code)
+
+    def test_a_design_that_misses_the_stated_plot_and_floors_cannot_be_approved(self):
+        store = self.store()
+        command = {"brief": STATED_BRIEF, "requirements": stated_rows()}
+        rid = self.admitted(store, command)
+        ws = S.workspace(store, PROJECT, ACTOR)
+        review = ws.review(rid)
+        self.assertFalse(review["can_approve"])
+        self.assertEqual(sorted((i["code"], i["requirement_id"]) for i in review["issues"]),
+                         [("REQUIREMENT_MISMATCH", "stated-level_count"), ("REQUIREMENT_MISMATCH", "stated-site_depth_m"),
+                          ("REQUIREMENT_MISMATCH", "stated-site_width_m")])
+        self.assertEqual({r["source"] for r in json.loads(ws.get(rid).requirements_json)}, {"requested"})
+        with self.assertRaises(PlanError) as refused:
+            execute_persisted_plan_command(store, PROJECT, {"action": "approve", "expected_head": rid, "confirmed": True,
+                                                            "acknowledge_concept_only": True},
+                                           actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+        self.assertEqual(refused.exception.code, "PLAN_NOT_READY")
+        # Requested against designed, in the review the owner reads.
+        findings = {f["requirement_id"]: f for f in S.view(store, PROJECT, ACTOR)["review_findings"]}
+        self.assertEqual(findings["stated-level_count"]["message"],
+                         "عدد الأدوار: طلبتَ 5، وفي التصميم 3. صحّح التصميم أو غيّر طلبك إلى ما في التصميم قبل الاعتماد.")
+        self.assertIn("طلبتَ 30 م، وفي التصميم 20 م", findings["stated-site_width_m"]["message"])
+        self.assertTrue(findings["stated-level_count"]["accept_design_value"])
+
+    def test_the_owner_may_change_his_stated_value_to_the_designs_explicitly(self):
+        store = self.store()
+        head = self.admitted(store, {"brief": STATED_BRIEF, "requirements": stated_rows()})
+        with self.assertRaises(PlanError) as unconfirmed:
+            S.accept_design_value(store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": head,
+                                                          "requirement_id": "stated-level_count"})
+        self.assertEqual(unconfirmed.exception.code, "EXPLICIT_CONFIRMATION_REQUIRED")
+        for rid in ("stated-level_count", "stated-site_width_m", "stated-site_depth_m"):
+            head = S.accept_design_value(store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": head,
+                                                                 "requirement_id": rid, "confirmed": True})["head"]
+        ws = S.workspace(store, PROJECT, ACTOR)
+        rows = {r["id"]: r for r in json.loads(ws.get(head).requirements_json)}
+        self.assertEqual((rows["stated-level_count"]["expected"], rows["stated-level_count"]["source"],
+                          rows["stated-level_count"]["source_id"]), (3, "requested", "review:owner"))
+        self.assertIn("قرار المالك في المراجعة (بدل 5): عدد الأدوار: 3", ws.get(head).brief)
+        self.assertEqual(ws.get(head).model_hash, ws.get(ws.history()[0]["revision_id"]).model_hash, "the design is unchanged")
+        self.assertTrue(ws.review(head)["can_approve"], ws.review(head)["issues"])
+        self.assertIn("غيّر المالك عدد الأدوار المطلوب من 5 إلى 3", ws.history()[1]["note"])
+        with self.assertRaises(PlanError) as met:
+            S.accept_design_value(store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": head,
+                                                          "requirement_id": "stated-level_count", "confirmed": True})
+        self.assertEqual(met.exception.code, "REQUIREMENT_ALREADY_MET")
+
+    def test_the_workspace_route_takes_the_owners_decision(self):
+        store = self.store()
+        head = self.admitted(store, {"brief": STATED_BRIEF, "requirements": stated_rows()})
+        middleware = H.WorkspaceMiddleware(None)
+        with patch.object(H.AUTH, "authorize_asgi", authorize), \
+                patch.object(H.SESSION, "authenticated_supabase_plan_store", lambda scope: store):
+            status, body = asyncio.run(call(middleware, {"action": "accept_design_value", "expected_head": head,
+                                                         "requirement_id": "stated-level_count", "confirmed": True}))
+        self.assertEqual((status, body["action"], len(body["history"])), (200, "accept_design_value", 2))
+
+    def test_a_metric_the_client_did_not_state_stays_the_designers(self):
+        store = self.store()
+        brief = "فيلا.\nعدد الأدوار: 3"
+        rid = self.admitted(store, {"brief": brief, "requirements": stated_rows(brief, site_width_m=None,
+                                                                               site_depth_m=None, level_count=3)})
+        rows = json.loads(S.workspace(store, PROJECT, ACTOR).get(rid).requirements_json)
+        self.assertEqual([(r["metric"], r["source"]) for r in rows],
+                         [("level_count", "requested"), ("site_width_m", "inferred"), ("site_depth_m", "inferred")])
+        self.assertTrue(S.workspace(store, PROJECT, ACTOR).review(rid)["can_approve"])
+
+
 class Http(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         D._UPLOADED.clear()
@@ -453,6 +573,25 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(row["checkpoint"]["session_id"].startswith("sesn_"))
         self.assertEqual(self.limiter.calls, ["gen"])
 
+    async def test_the_clients_stated_numbers_travel_with_the_job_and_reach_the_save(self):
+        # Review 2026-11-30 (#1): the stated plot and floors are in the job's
+        # resume_command, so the poll that saves the design reviews it against them.
+        seen = []
+
+        def admit(store, project_id, actor_id, row, building):
+            seen.append(row["resume_command"].get("requirements"))
+            return "plan_designed"
+        status, body = await self.design(brief=STATED_BRIEF, requirements=stated_rows())
+        self.assertEqual(status, 202)
+        row = self.table.rows[JOB]
+        self.assertEqual(row["resume_command"]["requirements"], stated_rows())
+        [session] = self.api.posted("/v1/sessions")
+        self.assertIn("عدد الأدوار: 5", session["initial_events"][0]["description"], "the designer reads them too")
+        self.api.finish(row["checkpoint"]["session_id"])
+        with patch.object(DW, "admit", admit):
+            status, body = await self.poll()
+        self.assertEqual((body["job"]["state"], seen), ("SUCCEEDED", [stated_rows()]))
+
     async def test_polls_follow_the_session_and_save_the_design_when_it_passes(self):
         await self.design()
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
@@ -481,6 +620,31 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((body["job"]["state"], body["job"]["revision_id"]), ("SUCCEEDED", "plan_designed"))
         [building] = self.admitted
         self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["rejected"])
+
+    async def test_a_run_the_grader_ended_out_of_iterations_is_saved_as_unconfirmed(self):
+        # Review 2026-11-30 (#10): «max_iterations_reached» is the grader giving up on
+        # the last iteration, not its confirmation. The design is kept, and says so in
+        # its assumptions, the job's review and the notices above its files.
+        await self.design()
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.finish(sid, result="max_iterations_reached")
+        status, body = await self.poll()
+        self.assertEqual((body["job"]["state"], body["job"]["revision_id"]), ("SUCCEEDED", "plan_designed"))
+        [building] = self.admitted
+        self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["max_iterations"])
+        self.assertEqual(self.table.rows[JOB]["checkpoint"]["review"]["unconfirmed"], "max_iterations")
+        self.assertEqual(body["job"]["notices"][0], DW.UNCONFIRMED["max_iterations"])
+        self.assertIn("المقيّم المستقل", DW.UNCONFIRMED["max_iterations"])
+        # A satisfied grader still says nothing of the kind.
+        self.table.rows.clear()
+        H.ACTIVE_PROJECTS.clear()
+        self.admitted.clear()
+        await self.design()
+        self.api.finish(self.table.rows[JOB]["checkpoint"]["session_id"], result="satisfied")
+        status, body = await self.poll()
+        [building] = self.admitted
+        self.assertNotIn(DW.UNCONFIRMED["max_iterations"], building["meta"].get("assumptions") or [])
+        self.assertIsNone(self.table.rows[JOB]["checkpoint"]["review"]["unconfirmed"])
 
     async def test_a_run_stopped_at_its_budget_keeps_the_design_it_wrote(self):
         # Live 2026-11-28: the owner's warehouse ran 44 minutes, reached its USD 10

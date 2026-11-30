@@ -1818,16 +1818,23 @@ def normalise_building(building):
     return building
 
 
-def requirements_for(building):
+def requirements_for(building, stated=()):
     """Requirement rows the review checks the design against: the plot and the
-    occupied floor count the designer settled (stated or assumed in its report)."""
+    occupied floor count. ``stated``: the client's own rows (source "requested",
+    evidence in the brief, acs_designer_workspace.stated_requirements) come first
+    and are kept as they are; the designer's settled value (stated or assumed in
+    its report) stands, as "inferred", only for a metric the client did not state."""
     site = building.get("site") if isinstance(building.get("site"), dict) else {}
     levels = [l for l in building.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"]
-    rows = []
+    rows = [dict(r) for r in stated if isinstance(r, dict)]
+    said, ids = {r.get("metric") for r in rows}, {r.get("id") for r in rows}
     for metric, value in (("site_width_m", site.get("w")), ("site_depth_m", site.get("d")),
                           ("level_count", len(levels) or None)):
+        if metric in said:
+            continue
         if isinstance(value, (int, float)) and value > 0:
-            rows.append({"id": metric, "metric": metric, "expected": value, "confirmed": True,
+            rows.append({"id": metric if metric not in ids else "designer_" + metric, "metric": metric,
+                         "expected": value, "confirmed": True,
                          "source": "inferred", "source_id": "designer:building",
                          "evidence": "%s: %s" % (metric, value)})
     return rows
