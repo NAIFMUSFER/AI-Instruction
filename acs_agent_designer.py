@@ -293,7 +293,16 @@ A stair or lift room carries "core_id": the same id and the same rect on every
 floor it serves. In a warehouse or factory every room states "walls": "full" for
 an enclosed room (office, toilet, prayer room, lobby, plant, electrical or pump
 room, cold store, any room with doors) or "none" for an open zone (storage floor,
-staging, truck court, dock apron, circulation). Every item of a room's racks, docks, lanes, stations, doors,
+staging, truck court, dock apron, circulation). Each item of a room's racks, lanes,
+stations, furniture and objects states "rect": [x, z, w, d] in the same plan
+coordinates as the rooms (its north-west corner and size, inside its room) and
+"h", its height; a point states "x" and "z" from its room's north-west corner.
+Racks state "kind" (pallet, shelf, bin, mezz, flow or cage), "levels" and "aisle";
+lanes "kind" (forklift, pedestrian, amr, robot, one_way, zone, fire, safety or
+conveyor); stations "kind" (pack, inspect, label, qa, sort, void, desk, charger,
+locker or wrap): any other equipment is furniture. Steps between two floor levels
+are an object {"kind": "steps", "rect", "from": lower level, "to": upper level,
+"direction": "N|S|E|W", the way up}. Every item of a room's racks, docks, lanes, stations, doors,
 windows, objects, points and furniture carries an "id" unique in that room; the
 approved 3D model is built only from elements with ids. Leave out scorecard,
 metrics, validation, review, approval,
@@ -1176,11 +1185,101 @@ def _filled_notes(lead, filled):
     return [texts[c] % (lead, filled[c]) for c in _COMPLETERS if filled[c]]
 
 
+# ── the designer's own forms (live QA 2026-11-30) ────────────────────────────
+# A designer warehouse placed its racks, lanes, stations, furniture and steps as
+# "rect": [x, z, w, d]: the north-west corner and the size in plan coordinates,
+# like a room's own rect (its meta.conventions: "racks_lanes_furniture_rect":
+# "absolute plan coordinates [x, z, w, d]", and every item rect lies inside its
+# room read that way). The approved 3D (acs_compiler) reads x and z from the
+# room's north-west corner: a rack's, lane's or station's own north-west corner,
+# the centre of an item of furniture or an object. Read only as x and z, all of
+# them were removed («إكمال قيم المجسّم»: 73 pieces of furniture, 7 racks, 8
+# lanes, 5 stations and the steps between +0.15 and +1.20). The designer's form
+# is now read as the 3D's before anything is completed: a change of form, not a
+# value assumed, so it adds no assumption, and a stated x, z, w or d is never
+# replaced. A rack's "depth" stated as its type ("single", "double") is the
+# footprint across the rack (one row) and "bays" (a count) gives the bay; steps
+# with their "from" and "to" levels are the 3D's straight-run stair, rising
+# to - from towards their "direction" (or away from "down").
+RECT_CORNER = frozenset({"racks", "lanes", "stations"})   # x, z: the item's own north-west corner
+RECT_CENTRE = frozenset({"furniture", "objects"})          # x, z: the item's centre
+STEP_KINDS = frozenset({"steps", "step"})
+ASCENT_ROT = {"S": 0, "N": 180, "E": 270, "W": 90}         # the 3D's stair rises along +z, turned by rot
+OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
+
+
+def _plan_rect(value):
+    return isinstance(value, list) and len(value) == 4 and all(_finite(v) for v in value)
+
+
+def _read_designer_form(item, room, collection):
+    """Read an item's designer form ("rect", a rack type, steps' levels) as the
+    approved 3D's own fields, in place. Only missing fields are written."""
+    rect, at = item.get("rect"), room.get("rect")
+    if (collection in RECT_CORNER | RECT_CENTRE and _plan_rect(rect) and _plan_rect(at)
+            and rect[2] > 0 and rect[3] > 0 and (item.get("x") is None or item.get("z") is None)):
+        x, z, w, d = rect
+        if collection in RECT_CENTRE:
+            x, z = x + w / 2, z + d / 2
+        sized = item.get("w") is None and item.get("d") is None
+        for key, value in (("x", x - at[0]), ("z", z - at[1]), ("w", w), ("d", d)):
+            if item.get(key) is None:
+                item[key] = round(value, 6)
+        del item["rect"]   # one position: the 3D's, which moves with its room
+        if collection == "objects":
+            _read_steps(item, room, sized)
+    if collection == "racks":
+        _read_rack_type(item)
+
+
+def _read_steps(obj, room, sized):
+    """Steps with "from"/"to" levels as the 3D's straight-run stair: its rise,
+    its height above the room's floor, and its turn towards the way up."""
+    kind, low, high = obj.get("kind"), obj.get("from"), obj.get("to")
+    if not (_label(kind) and kind.strip().lower() in STEP_KINDS and _finite(low) and _finite(high) and low != high):
+        return
+    obj["kind"] = "stairs"
+    if obj.get("h") is None:
+        obj["h"] = round(abs(high - low), 6)
+    floor = room.get("floor_level")
+    if obj.get("y") is None and _finite(floor):
+        obj["y"] = round(min(low, high) - floor, 6)
+    way, down = obj.get("direction"), obj.get("down")
+    up = (way if high > low else OPPOSITE[way]) if way in OPPOSITE else OPPOSITE.get(down)
+    if up is None or obj.get("rot") is not None:
+        return
+    obj["rot"] = ASCENT_ROT[up]
+    if sized and up in ("E", "W"):
+        obj["w"], obj["d"] = obj["d"], obj["w"]   # the plan's width is the run: the 3D's d
+
+
+def _read_rack_type(rack):
+    """A rack whose "depth" is its type ("single", "double") is one row as deep as
+    its footprint; its "bays" (a count) give the bay along its run."""
+    if not (_positive(rack.get("w")) and _positive(rack.get("d"))):
+        return
+    along_x = rack["dir"] == "x" if rack.get("dir") in ("x", "z") else rack["w"] >= rack["d"]
+    run, across = (rack["w"], rack["d"]) if along_x else (rack["d"], rack["w"])
+    if isinstance(rack.get("depth"), str):
+        rack["depth_type"] = rack["depth"]
+        rack["depth"] = across
+    bays = rack.get("bays")
+    if rack.get("bay") is None and type(bays) is int and 1 <= bays <= 60:
+        bay = round(run / bays, 6)
+        for _ in range(3):   # the 3D draws floor(run / bay) bays: never one fewer than stated
+            if math.floor(run / bay) >= bays:
+                break
+            bay = round(bay - 1e-6, 6)
+        rack["bay"] = bay
+
+
 def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     """Make every nested element the approved 3D needs complete, or remove it.
 
     Mirrors tools/acs_plan_handoff exactly: doors and windows take the opening
-    defaults (fill_opening_defaults); objects, furniture and points (any
+    defaults (fill_opening_defaults); an element in the designer's own form
+    (its plan "rect", a rack's type, steps' levels) is first read as the 3D's
+    fields (_read_designer_form); objects, furniture and points (any
     building) and racks, lanes, stations and docks (warehouses, as the handoff
     checks them) take the stated defaults above where a value is missing; an
     object of a kind the 3D's object library knows takes its standard size. An
@@ -1215,6 +1314,8 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
                     continue
                 kept = []
                 for item in items:
+                    if isinstance(item, dict):
+                        _read_designer_form(item, room, collection)
                     used = _COMPLETERS[collection](item, room, kinds) if isinstance(item, dict) else None
                     if used is None:
                         removed[collection] += 1

@@ -67,7 +67,7 @@ const compares=t=>t.requests.filter(r=>r.body.action==='compare');
   await t.context.handleJob({id:JOB,state:'FAILED',error_code:'CHAT_EDIT_NO_CHANGE',revision_id:null,can_resume:false,choice:null,provider_calls:2,
     error_message:'لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب أو النوافذ، فلم نحسب طلبك منفّذًا. وذكر في رده: «المدخل على البسطة بالفعل.». استُخدم في هذه المحاولة طلبان من رصيد الذكاء الاصطناعي.'});
   const [kind,text]=t.statuses.at(-1);
-  assert.equal(kind,'error');
+  assert.equal(kind,'info','a notice, not a failure: the plan may already do what was asked (live QA 2026-11-30)');
   assert.ok(text.includes('لم يتغيّر المخطط')&&text.includes('«المدخل على البسطة بالفعل.»'),text);
   assert.ok(text.includes('طلبان من رصيد الذكاء الاصطناعي'),'the paid requests are named: '+text);
   assert.ok(text.includes('لم تُحفظ نسخة جديدة')&&text.includes('اذكر الغرفة والدور'),text);

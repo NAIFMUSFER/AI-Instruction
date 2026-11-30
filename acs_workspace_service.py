@@ -759,7 +759,12 @@ def complete_openings(store, project_id, actor_id, command):
     furniture and element values take stated defaults, and an element without
     its position or size is removed. No provider call; the approved version stays
     as it is, and every default and removal is stated in the new version's
-    assumptions for its approval."""
+    assumptions for its approval.
+
+    Live QA 2026-11-30: a designer warehouse saved before the import walled its
+    enclosed rooms kept them open here too (toilets without walls, 31 doors and
+    windows without a host wall in the IFC). The import's walling
+    (acs_agent_designer.state_enclosed_walls) applies first, stated the same way."""
     command = checked_command(command, {"expected_head"})
     ws = workspace(store, project_id, actor_id)
     expected = command.get("expected_head")
@@ -768,8 +773,11 @@ def complete_openings(store, project_id, actor_id, command):
     import acs_agent_designer as D
     before = ws.get(expected)
     candidate = before.model
-    counts = D.fill_3d_defaults(candidate, lead="لم تكن محدّدة في النسخة السابقة")
-    if not any(counts["filled"].values()) and not any(counts["removed"].values()):
+    lead = "لم تكن محدّدة في النسخة السابقة"
+    walled = D.state_enclosed_walls(candidate, lead=lead)
+    counts = D.fill_3d_defaults(candidate, lead=lead)
+    counts["walled"] = len(walled)
+    if not walled and not any(counts["filled"].values()) and not any(counts["removed"].values()):
         raise PlanError("INVALID_GEOMETRY", "قيم المجسّم في هذه النسخة مكتملة؛ لا شيء لإكماله.")
     try:
         revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),

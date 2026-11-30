@@ -359,6 +359,29 @@ class R1UnchangedChatEdit(unittest.TestCase):
         self.assertEqual(len(ws.history()), 1, 'no new version')
         self.assertEqual(ws.head, first.id)
 
+    def test_a_plan_id_in_the_reply_is_named_or_left_out(self):
+        """Live QA 2026-11-30: the owner read «… من بسطة الدرج المشترك residential_2_landing
+        كما هو مطلوب»: a room's raw id. It becomes the room's name, or is left out when
+        the reply already names it; a receipt saved before is cleaned when read."""
+        ws, first = self.workspace()
+        same = copy.deepcopy(first.model)
+        same['meta']['assumptions'] = same['meta']['assumptions'] + [
+            'لم يُغيَّر شيء: مداخل الشقق أصلاً من بسطة الدرج المشترك residential_2_landing كما هو مطلوب.',
+            'نافذة residential_2_apartment_1_kitchen_1 كافية.']
+        with self.assertRaises(ChatEditUnchanged) as caught:
+            admit_bound_chat_edit_candidate(ws, [{'text': 'اجعل مداخل الشقق من بسطة الدرج'}],
+                                            expected_head=first.id, candidate=same)
+        reason = caught.exception.checkpoint()['reason']
+        self.assertEqual(reason, 'لم يُغيَّر شيء: مداخل الشقق أصلاً من بسطة الدرج المشترك كما هو مطلوب.؛ '
+                                 'نافذة «مطبخ 1 — الشقة 1» كافية.')
+        self.assertNotIn('residential_2', str(caught.exception))
+        row = {'id': JOB, 'state': 'FAILED', 'error_code': CHAT_UNCHANGED_CODE, 'provider_calls': 1,
+               'checkpoint': {'kind': 'chat_unchanged',
+                              'reason': 'مداخل الشقق أصلاً من بسطة الدرج المشترك residential_2_landing كما هو مطلوب.'}}
+        message = H._job_view(row)['job']['error_message']
+        self.assertIn('«مداخل الشقق أصلاً من بسطة الدرج المشترك كما هو مطلوب.»', message)
+        self.assertNotIn('residential_2_landing', message)
+
     def test_a_real_change_is_still_admitted(self):
         ws, first = self.workspace()
         changed = copy.deepcopy(first.model)
