@@ -168,12 +168,26 @@ class Mirror(Base):
         self.assertNotIn(PREFIX + "file_big0000001", self.bucket.objects)
         self.assertIsNone(self.bucket.manifest())
 
-    def test_only_a_saved_design_is_copied(self):
+    def test_only_a_finished_design_with_a_session_is_copied(self):
         for row in ({"id": JOB, "state": "SUCCEEDED", "checkpoint": {"kind": "generation"}},
-                    saved(state="RUNNING"), saved(state="FAILED"), saved(checkpoint={"kind": "designer", "session_id": None})):
+                    saved(state="RUNNING"), saved(state="FAILED", checkpoint={"kind": "designer", "session_id": None}),
+                    saved(checkpoint={"kind": "designer", "session_id": None})):
             with self.subTest(row=row):
                 self.assertFalse(DW.mirror(object(), PROJECT, row, self.client))
         self.assertEqual((self.bucket.calls, self.api.sent), ([], []))
+
+    def test_a_design_that_failed_after_its_run_keeps_its_paid_files(self):
+        """Live 2026-11-29: a hospital ran 35-40 minutes (USD 10.11) and failed at
+        save as too large. Its drawings, model and report are copied like a saved
+        design's, so they stay downloadable when the provider's session is gone."""
+        self.assertTrue(DW.mirror(object(), PROJECT, saved(state="FAILED", error_code=DW.TOO_LARGE), self.client))
+        self.assertEqual(sorted(e["file_id"] for e in self.bucket.manifest()), sorted(EXPECTED))
+        self.api.sent.clear()
+        listed = DW.files(PROJECT, saved(state="FAILED"), self.client, object())
+        self.assertEqual(sorted(f["filename"] for f in listed), sorted(n for n, _, _ in EXPECTED.values()))
+        self.assertEqual(DW.file(PROJECT, saved(state="FAILED"), "file_pdf0000001", self.client, object()),
+                         ("plans.pdf", b"%PDF-1.7 plans"))
+        self.assertEqual(self.api.sent, [], "served from our storage")
 
     def test_an_unreachable_provider_is_logged_not_raised(self):
         self.api.sessions.clear()

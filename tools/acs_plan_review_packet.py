@@ -19,8 +19,26 @@ from acs_plan_scorecard import measure_plan
 
 FILE_SCHEMA = 'acs.plan-review-file/1.0'
 VIEW_SCHEMA = 'acs.plan-review-view/1.0'
+# The browser's own limits (public/app/core/plan-review-packet.mjs): a packet
+# it would refuse is refused here, before a revision is saved that the owner
+# could not open.
 MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_PRIMITIVES = 10000
+
+
+def _level_rows(projection):
+    """The projection with the provenance rows of its own level only.
+
+    Each projection of acs_plan_projection.project carries the whole building's
+    source map, so a packet grew with levels x rooms: a six-storey hospital of
+    1,080 rooms passed 4 MB though its model was 0.5 MB. The browser checks each
+    primitive against its own level's rows and gathers element targets across
+    projections, so the union is the whole map, once. A one-level projection is
+    unchanged."""
+    level = projection['level_index']
+    return dict(projection, source_map=[e for e in projection['source_map']
+                                        if (e.get('source') or {}).get('level_index') == level])
 REQUIREMENT_FIELDS = ('id', 'source', 'source_id', 'source_span', 'metric',
                       'expected', 'role', 'edge', 'kind', 'room', 'template', 'confirmed')
 
@@ -42,7 +60,9 @@ def build_review_packet(workspace, revision_id: str) -> dict:
     if (report.get('revision_id') != rev.id or report.get('model_hash') != rev.model_hash
             or report.get('content_hash') != rev.content_hash):
         raise PlanError('REVIEW_REVISION_CHANGED', 'Review does not match the selected revision')
-    projections = [project(rev, level['index']) for level in rev.model['levels']]
+    projections = [_level_rows(project(rev, level['index'])) for level in rev.model['levels']]
+    if sum(len(p['primitives']) for p in projections) > MAX_PRIMITIVES:
+        raise PlanError('REVIEW_VIEW_LIMIT', 'View packet exceeds its presentation budget')
     manifest = getattr(rev, 'semantic_lock_manifest', None)
     selectors = [] if manifest is None else [r['selector'] for r in manifest['locks']]
     payload = {

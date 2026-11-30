@@ -322,6 +322,13 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace [data-step-panel]{display:grid;gap:12px}
 #designWorkspace [data-step-panel][hidden]{display:none!important}
 #designWorkspace #cwChoice,#designWorkspace #cwGeneratedVersions{margin-bottom:12px}
+/* The last failed job (from the server's state): what failed, why, the way on. */
+#designWorkspace .cw-last-failure{display:grid;gap:8px;margin-bottom:12px;border-color:var(--cw-bad-border);background:var(--cw-bad-bg)}
+#designWorkspace .cw-last-failure[hidden]{display:none}
+#designWorkspace .cw-last-failure h2{margin:0;font-size:17px;color:var(--cw-bad);overflow-wrap:anywhere}
+#designWorkspace .cw-last-failure p{margin:0;overflow-wrap:anywhere}
+#designWorkspace .cw-last-failure-next{font-weight:700}
+#designWorkspace .cw-last-failure .cw-actions{flex-wrap:wrap}
 /* Step 1 · الوصف */
 #designWorkspace .cw-form{width:100%;max-width:780px;margin-inline:auto}
 #designWorkspace .cw-source{padding:12px 14px;margin:0 0 4px}

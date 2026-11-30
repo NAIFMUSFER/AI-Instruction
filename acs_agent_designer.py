@@ -75,13 +75,16 @@ FILE_ID = re.compile(r"^file_[A-Za-z0-9]{8,64}$")
 # reached zero and the owner saw «لم يكتمل التصميم» with no reason). They are
 # logged as ACS_ALERT for whoever watches the logs; the user is told it is on
 # ACS's side without the account's state.
-OPERATOR_ALERTS = frozenset({"DESIGNER_PROVIDER_CREDIT", "DESIGNER_NOT_CONFIGURED"})
+# Live 2026-11-29 from 21:31Z: «You have reached your specified API usage
+# limits» refused every call until 2026-12-01 (DESIGNER_PROVIDER_LIMIT).
+OPERATOR_ALERTS = frozenset({"DESIGNER_PROVIDER_CREDIT", "DESIGNER_PROVIDER_LIMIT", "DESIGNER_NOT_CONFIGURED"})
 
 
 def provider_refusal(response):
-    """The provider's refusal as (code, status). Its text is read only to tell a
-    billing refusal (acs_api_errors.is_billing_evidence: 402, billing_error, or
-    the provider's own credit wording) and never leaves this function."""
+    """The provider's refusal as (code, status). Its text is read only to tell an
+    account refusal (acs_api_errors.is_usage_limit_evidence: the account's usage
+    limit; is_billing_evidence: 402, billing_error, or the provider's own credit
+    wording) and never leaves this function."""
     import acs_api_errors as E
     status = response.status_code
     try:
@@ -90,6 +93,8 @@ def provider_refusal(response):
         error = None
     error = error if isinstance(error, dict) else {}
     detail = {"error_type": error.get("type"), "detail": error.get("message")}
+    if status not in (429, 529) and status < 500 and E.is_usage_limit_evidence(detail):
+        return "DESIGNER_PROVIDER_LIMIT", 503
     if E.is_billing_evidence(detail, status):
         return "DESIGNER_PROVIDER_CREDIT", 503
     if status in (401, 403):
