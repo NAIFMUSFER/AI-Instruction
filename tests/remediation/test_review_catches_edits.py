@@ -382,6 +382,33 @@ class R1UnchangedChatEdit(unittest.TestCase):
         self.assertIn('«مداخل الشقق أصلاً من بسطة الدرج المشترك كما هو مطلوب.»', message)
         self.assertNotIn('residential_2_landing', message)
 
+    def test_an_element_or_key_of_the_plan_is_named_by_its_kind(self):
+        """Live QA 2026-11-30 (A4-2): the warehouse's assumptions read «وأُزيحت نقاط الإضاءة
+        وفراغ وفراغ»، «…/x3 وفراغ/فراغ» and «لاتصال anteroom-فراغ», and kept «z=30.0»: every
+        id that was not a room was the room placeholder or was dropped. An element reads as
+        its kind of its room, a designer key as what it is, two rooms as the two rooms, and a
+        coordinate in words or not at all."""
+        from acs_plan_bridge import owner_words
+        model = {'floors': {'level_0': {'rooms': [
+            {'id': 'l0_cold_store', 'name': 'التخزين المبرّد', 'doors': [{'id': 'd_ante'}, {'id': 'x3'}],
+             'lanes': [{'id': 'cross_aisle'}], 'points': [{'id': 'lt_1'}]},
+            {'id': 'l0_anteroom', 'name': 'الغرفة العازلة'}]}}}
+        lines = [
+            'l0_cold_store: نقص عمقه من الشمال بمقدار 2.6 م (يبدأ الآن من z=30.0)، وأُزيحت نقاط الإضاءة '
+            'وlabel_at وcross_aisle للحفاظ على مواقعها الوظيفية فوق الرفوف الثابتة.',
+            'l0_cold_store/d_ante: قُلّص عرضه إلى 1.4 م ونُقل ليبقى متراكبًا مع l0_anteroom؛ يُنصح بمراجعة '
+            'هندسية إضافية لاتصال anteroom-cold_store.',
+            'l0_cold_store/x3 وsite_works/st_x3: أُزيح السلم الخارجي المرتبط +2.6 م جنوبًا.',
+            'أُضيفت نقطة lt_1 عند x=12.5 على ارتفاع y=3.2']
+        self.assertEqual([owner_words(line, model) for line in lines], [
+            '«التخزين المبرّد»: نقص عمقه من الشمال بمقدار 2.6 م، وأُزيحت نقاط الإضاءة وموضع اسم الفراغ '
+            'والممر العرضي للحفاظ على مواقعها الوظيفية فوق الرفوف الثابتة.',
+            'باب «التخزين المبرّد»: قُلّص عرضه إلى 1.4 م ونُقل ليبقى متراكبًا مع «الغرفة العازلة»؛ يُنصح بمراجعة '
+            'هندسية إضافية لاتصال «الغرفة العازلة» و«التخزين المبرّد».',
+            'باب «التخزين المبرّد» ودرج أعمال الموقع: أُزيح السلم الخارجي المرتبط +2.6 م جنوبًا.',
+            'أُضيفت نقطة عند 12.5 م من الطرف الغربي للمخطط على ارتفاع 3.2 م فوق الأرضية'])
+        self.assertEqual(owner_words('x-ray and km/h stay', model), 'x-ray and km/h stay', 'plain words are kept')
+
     def test_a_real_change_is_still_admitted(self):
         ws, first = self.workspace()
         changed = copy.deepcopy(first.model)

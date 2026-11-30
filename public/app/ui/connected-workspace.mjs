@@ -108,22 +108,96 @@ function revisionNote(note){
   return raw&&!hasArabic(raw)?'تعديل محفوظ':ownerText(raw);
 }
 const WALL_NAMES={N:'الشمالي',S:'الجنوبي',E:'الشرقي',W:'الغربي'};
+// «إكمال قيم المجسّم» says what this completion did, from the counts it returned
+// (live QA 2026-11-30, A4-3: it said «وأُزيلت العناصر الناقصة…» when nothing was removed).
+function completedStatus(done){
+  const some=counts=>Object.values(counts||{}).some(n=>Number(n)>0);
+  const parts=[];
+  if(some(done?.filled))parts.push('أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة');
+  if(Number(done?.walled)>0)parts.push('أُحيطت فيها الفراغات المغلقة بجدرانها');
+  if(some(done?.removed))parts.push('أُزيلت منها العناصر الناقصة التي لا أبعاد لها');
+  const said=parts.length?parts.slice(0,-1).join('، ')+(parts.length>1?'، و':'')+parts.at(-1):'أُكملت فيها قيم المجسّم';
+  return 'حُفظت نسخة جديدة '+said+'، وكل ذلك مذكور في الافتراضات. راجعها واعتمدها ثم اعرض المجسّم.';
+}
+// An element of a room (a door, a lane, a light point…) by its kind, from the
+// packet's own source map (live QA 2026-11-30, A4-2: «وأُزيحت نقاط الإضاءة
+// وفراغ وفراغ»: every id that was not a room read «فراغ»).
+const ELEMENT_WORDS={doors:'باب',windows:'نافذة',docks:'رصيف',lanes:'ممر',racks:'رفوف',stations:'محطة عمل',furniture:'قطعة أثاث',points:'نقطة',objects:'عنصر'};
+// The designer's own keys and ids that name no room or element of the plan.
+const ID_WORDS={label_at:'موضع اسم الفراغ',label:'اسم الفراغ',rect:'حدود الفراغ',cross_aisle:'الممر العرضي',main_aisle:'الممر الرئيسي',
+  side_aisle:'الممر الجانبي',fire_lane:'ممر الإطفاء',site_works:'أعمال الموقع',site:'الموقع',lights:'نقاط الإضاءة',light_points:'نقاط الإضاءة',
+  sprinklers:'رشاشات الحريق',floor_level:'منسوب الأرضية',wall_h:'ارتفاع الجدار',floor_height:'ارتفاع الدور',walls:'الجدران'};
+// An id the plan does not hold, by the kind its prefix says.
+const ID_KINDS=[[/^(?:st|stair|stairs|steps?|ramp)(?:_|\d|$)/,'درج'],[/^(?:d|door)(?:_|\d|$)/,'باب'],[/^(?:w|win|window)(?:_|\d|$)/,'نافذة'],
+  [/^(?:lt|light|lights|lamp)(?:_|\d|$)/,'نقطة إضاءة'],[/^(?:dk|dock)(?:_|\d|$)/,'رصيف'],[/^(?:rk|rack)(?:_|\d|$)/,'رفوف'],
+  [/^(?:ln|lane|aisle)(?:_|\d|$)/,'ممر'],[/^(?:x|exit)(?:_|\d|$)/,'مخرج'],[/^(?:conn|link|connection)(?:_|\d|$)/,'اتصال']];
+const AXIS_WORDS={x:'من الطرف الغربي للمخطط',z:'من الطرف الشمالي للمخطط',y:'فوق الأرضية'};
+function idKnowledge(){
+  const rooms=new Map(),elements=new Map(),templates=new Set();
+  for(const p of packet?.projections||[]){
+    for(const r of p.primitives||[])if(r?.source?.room_id){rooms.set(r.source.room_id,r.source.template);templates.add(r.source.template);}
+    for(const e of p.source_map||[]){const s=e?.source;if(s?.kind==='element'&&s.element_id&&!elements.has(s.element_id))elements.set(s.element_id,s);}
+  }
+  return {rooms,elements,templates};
+}
+// A room of the plan by its id, or by the id without its level prefix
+// («cold_store» for «l0_cold_store»).
+function planRoomId(id,k){
+  if(k.rooms.has(id))return id;
+  const ends=[...k.rooms.keys()].filter(r=>r.endsWith('_'+id));
+  return ends.length===1?ends[0]:null;
+}
+// What an id names, in Arabic, or null.
+function idWord(id,k){
+  const room=planRoomId(id,k);
+  if(room)return roomName(null,room);
+  const role=roleName(id);
+  if(role)return role;
+  if(Object.hasOwn(ID_WORDS,id))return ID_WORDS[id];
+  const element=k.elements.get(id);
+  if(element)return ELEMENT_WORDS[element.collection]||'عنصر';
+  const kind=ID_KINDS.find(([re])=>re.test(id));
+  return kind?kind[1]:null;
+}
+const plainNumber=v=>String(Math.round(Number(v)*100)/100);
 // Text the engine or a model wrote, as a homeowner reads it (QA 2026-11-29):
 // «[template/room]» and bare ids become room names, «apartment_1» «الشقة 1»,
-// «see program.json» goes, and «باب S» says which wall. The engineer view
+// «see program.json» goes, and «باب S» says which wall. «room/element» reads as
+// the element of its room, «room-room» as the two rooms, any other id by its
+// kind (never the bare «فراغ»), and «z=30.0» in words. The engineer view
 // («إظهار المعرّفات الهندسية») keeps the text as written.
 function ownerText(message){
   const text=String(message??'');
   if(engineerIds())return text;
-  const known=id=>(packet?.projections||[]).some(p=>p.primitives?.some(r=>r.source?.room_id===id));
+  const k=idKnowledge();
+  const isId=v=>/[\d_]/.test(v)||idWord(v,k)!==null;
   return text
     .replace(/\[([^/\]\s]+)\/([^\]\s]+)\]\s*/g,(all,template,roomId)=>roomName(template,roomId)+': ')
     .replace(/\[[A-Za-z0-9_.-]+\]\s*/g,'')
-    .replace(/^([A-Za-z][\w-]*[\d_-][\w-]*):\s*/,(all,id)=>known(id)?roomName(null,id)+': ':'')
+    .replace(/\b([A-Za-z][\w-]*)\/([A-Za-z][\w-]*)\b/g,(all,a,b)=>{
+      if(!isId(a)&&!isId(b))return all;
+      const room=planRoomId(a,k);
+      if(k.templates.has(a)&&k.rooms.has(b))return roomName(a,b);
+      const element=k.elements.get(b);
+      if(room&&element&&element.room_id===room)return (ELEMENT_WORDS[element.collection]||'عنصر')+' '+roomName(element.template,room);
+      const inner=idWord(b,k),outer=idWord(a,k);
+      return inner&&outer?inner+' '+outer:inner||outer||'عنصر في التصميم';
+    })
+    .replace(/\b([a-z][a-z0-9_]*)-([a-z][a-z0-9_]*)\b/g,(all,a,b)=>{
+      const ra=planRoomId(a,k),rb=planRoomId(b,k);
+      return ra&&rb?roomName(null,ra)+' و'+roomName(null,rb):all;
+    })
+    .replace(/^([A-Za-z][\w-]*[\d_-][\w-]*):\s*/,(all,id)=>{const word=idWord(id,k);return word?word+': ':'';})
     .replace(/(?:الشقة\s+)?\bapartment_(\d+)\b/g,(all,n)=>'الشقة '+n)
     .replace(/\s*\(?\s*\b(?:see|راجع)\s+[\w./-]+\.(?:json|md|txt|py)\b\s*\)?/gi,'')
     .replace(/(باب|نافذة|شباك)\s+([NSEW])(?![A-Za-z])/g,(all,what,edge)=>what+' في الجدار '+WALL_NAMES[edge])
-    .replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g,id=>roleName(id)||(known(id)?roomName(null,id):'فراغ'));
+    // A coordinate is the engineer's: an aside that only states one goes, any other reads in metres.
+    .replace(/\s*\([^()]*\b[xyz]\s*=\s*[-+]?\d+(?:\.\d+)?[^()]*\)/g,'')
+    .replace(/(?<![A-Za-z])([xyz])\s*=\s*([-+]?\d+(?:\.\d+)?)/g,(all,axis,v)=>plainNumber(v)+' م '+AXIS_WORDS[axis])
+    .replace(/(\s?)\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g,(all,space,id,at,whole)=>{
+      const word=idWord(id,k)||'عنصر في التصميم';
+      return whole.slice(0,at).endsWith(word)?'':space+word;   // «نقطة lt_1» is «نقطة», not «نقطة نقطة»
+    });
 }
 // «[template/room] نص» becomes «اسم الفراغ – الدور: نص»; the bracket breaks RTL.
 function findingMessage(message){
@@ -528,8 +602,8 @@ async function renderState(data, {keepStep=false}={}) {
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
     $('cwIssuesSummary').textContent=!findings.length?'✓ لا توجد ملاحظات.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ');
-    $('cwRequirementEvidence').textContent=requirementsText(data.requirements||packet.requirements);
-    $('cwDiff').textContent=data.semantic_diff?diffText(data.semantic_diff):'اختر نسخة مرجعية للمقارنة.';
+    evidenceText('cwRequirementEvidence',requirementsText(data.requirements||packet.requirements,data.brief));
+    evidenceText('cwDiff',data.semantic_diff?diffText(data.semantic_diff):'اختر نسخة مرجعية للمقارنة.');
   }
   syncAssumptions();
   syncApproval();if(!keepStep)step(packet?3:1);
@@ -543,7 +617,7 @@ function syncAssumptions(){
 // Live QA 2026-11-30 (N-8): the requirement rows and the version diff reached a homeowner
 // as raw JSON (site_width_m, source_id …). The JSON is the engineer view's; the owner
 // reads each requirement by its Arabic name, its value and the words it came from.
-function requirementsText(rows){
+function requirementsText(rows,brief=''){
   if(engineerIds())return JSON.stringify(rows,null,2);
   const list=Array.isArray(rows)?rows.filter(r=>r&&typeof r==='object'):[];
   if(!list.length)return 'لا توجد متطلبات محفوظة لهذه النسخة.';
@@ -551,9 +625,38 @@ function requirementsText(rows){
     const label=requirementLabel(r),named=hasArabic(String(label))?label:'متطلب آخر';
     const unit=/\(م²?\)/.test(named)?'':/_m2$/.test(r.metric||'')?' م²':/_m$/.test(r.metric||'')?' م':'';
     const shown=r.expected==null||r.expected===''?'غير محدد':value(r.expected)+unit;
-    const words=typeof r.evidence==='string'&&r.evidence.trim()?' — من: «'+r.evidence.trim().slice(0,160)+'»':'';
-    return '• '+named+': '+shown+(r.confirmed===false?' (غير مؤكد)':'')+words;
+    return '• '+named+': '+shown+(r.confirmed===false?' (غير مؤكد)':'')+requirementSource(r,brief);
   }).join('\n');
+}
+// Live QA 2026-11-30 (A4-4): a designer's requirement showed its source as
+// «site_width_m: 40.0». The source is the owner's own words: the requirement's
+// evidence when it is words, else the clause of the brief that states its number
+// (in Western or Arabic-Indic digits), else who set it; never a metric key.
+const CLAUSE_WORDS={site_width_m:/أرض|موقع|قطعة|واجهة|عرض/,site_depth_m:/أرض|موقع|قطعة|عمق/,site_area_m2:/أرض|موقع|قطعة|مساحة/,
+  level_count:/دور|أدوار|طابق|طوابق/};
+const westernDigits=text=>String(text).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.').replace(/٬/g,',');
+function briefClause(r,brief){
+  const words=CLAUSE_WORDS[r?.metric],want=Number(r?.expected);
+  if(!words||!Number.isFinite(want)||typeof brief!=='string')return '';
+  for(const clause of brief.split(/[،؛\n]|\.(?=\s|$)/)){
+    const plain=westernDigits(clause);
+    const numbers=[...plain.matchAll(/(?<![\d.+\-−])\d+(?:\.\d+)?(?![\d.]|\s*°)/g)].map(m=>Number(m[0]));
+    if(words.test(clause)&&numbers.some(n=>Math.abs(n-want)<1e-6))return clause.replace(/^[\s\-–•]+/,'').trim().slice(0,160);
+  }
+  return '';
+}
+function requirementSource(r,brief){
+  const evidence=typeof r.evidence==='string'?r.evidence.trim():'';
+  if(evidence&&hasArabic(evidence)&&!/[a-z]_[a-z]/i.test(evidence))return ' — من: «'+evidence.slice(0,160)+'»';
+  const clause=briefClause(r,brief);
+  if(clause)return ' — من وصفك: «'+clause+'»';
+  return /^designer:/.test(String(r.source_id||''))?' — حدّده المصمم من وصفك':'';
+}
+// Outside the engineer view these boxes are Arabic sentences: right to left in the
+// page's own lettering, not a left-to-right fixed-width code box (A4-4).
+function evidenceText(id,text){
+  const box=$(id);box.textContent=text;
+  const plain=!engineerIds();box.classList.toggle('cw-owner-text',plain);box.dir=plain?'rtl':'ltr';
 }
 function diffText(diff){
   if(engineerIds())return JSON.stringify(diff,null,2);
@@ -573,7 +676,7 @@ function showComparison(data) {
   table($('cwComparisonRows'),[...new Set([...Object.keys(a),...Object.keys(b)])].map(k=>[metricNames[k]||k,value(a[k]),value(b[k]),value(target.delta_from_reference.scalar[k]??target.delta_from_reference.mapping[k])]));
   $('cwComparisonNote').textContent=comparison.same_program_content?'النسختان تستخدمان برنامج المتطلبات المحفوظ نفسه. القيم غير المقاسة تظهر «غير متحقق».':'برنامج المتطلبات تغيّر بين النسختين؛ اقرأ الفرق في سياقه قبل الاختيار.';
   $('cwComparison').hidden=false;$('cwComparison').scrollIntoView({block:'start',behavior:'smooth'});
-  $('cwDiff').textContent=diffText(data.semantic_diff);
+  evidenceText('cwDiff',diffText(data.semantic_diff));
 }
 function svg(tag,attrs,parent,text){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,String(v)));if(text!==undefined)e.textContent=text;parent.append(e);return e;}
 function draw() {
@@ -1442,8 +1545,7 @@ function mount(){
     if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل إكمال قيم المجسّم.');
     const data=await api({action:'complete_openings',expected_head:state.head});
     await renderState(data);step(3,{record:true});
-    const walled=data?.completed_3d?.walled>0?'، وأُحيطت الفراغات المغلقة بجدرانها':'';
-    status('حُفظت نسخة جديدة أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة'+walled+'، وأُزيلت العناصر الناقصة التي لا أبعاد لها، وكل ذلك مذكور في الافتراضات. راجعها واعتمدها ثم اعرض المجسّم.');
+    status(completedStatus(data?.completed_3d));
   }));
   roof.addEventListener('click',()=>run(async()=>{if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل تعديل السطح.');if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');const enabled=roof.dataset.enabled!=='true';const data=await api({action:'set_roof',expected_head:state.head,enabled});await renderState(data);status(enabled?'أُضيف السطح الافتراضي كنسخة جديدة.':'أُزيل السطح الافتراضي كنسخة جديدة. لن يُضاف تلقائيًا في التوليد القادم.');}));}
   $('cwRestore').addEventListener('click',()=>run(async()=>{await renderState(await api({action:'restore',expected_head:state.head,source_revision_id:state.revision_id,note:'استعادة نسخة محفوظة من واجهة المشروع'},true));status('تمت الاستعادة كمسودة جديدة؛ النسخ المعتمدة السابقة محفوظة.');}));

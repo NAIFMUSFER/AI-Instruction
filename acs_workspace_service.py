@@ -746,6 +746,20 @@ def set_roof(store, project_id, actor_id, command):
     return result
 
 
+def complete_note(counts) -> str:
+    """The version note of «إكمال قيم المجسّم»: what this completion did, from its
+    counts (live QA 2026-11-30, A4-3: «…وإزالة العناصر الناقصة» was said when
+    nothing was removed)."""
+    done = []
+    if any((counts.get("filled") or {}).values()):
+        done.append("بالقيم الافتراضية المعلنة")
+    if counts.get("walled"):
+        done.append("وإحاطة الفراغات المغلقة بجدرانها" if done else "بإحاطة الفراغات المغلقة بجدرانها")
+    if any((counts.get("removed") or {}).values()):
+        done.append("وإزالة العناصر الناقصة" if done else "بإزالة العناصر الناقصة")
+    return " ".join(["إكمال قيم المجسّم"] + done)
+
+
 def complete_openings(store, project_id, actor_id, command):
     """Complete the values the approved 3D needs, as a new draft revision
     («إكمال قيم المجسّم»; the action keeps its first name for compatibility).
@@ -781,8 +795,7 @@ def complete_openings(store, project_id, actor_id, command):
         raise PlanError("INVALID_GEOMETRY", "قيم المجسّم في هذه النسخة مكتملة؛ لا شيء لإكماله.")
     try:
         revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
-                              expected_head=expected,
-                              note="إكمال قيم المجسّم بالقيم الافتراضية المعلنة وإزالة العناصر الناقصة")
+                              expected_head=expected, note=complete_note(counts))
     except PlanError as exc:
         if exc.code == "LOCK_CONTEXT_CHANGED":
             raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: إكمال قيم المجسّم يغيّر الفراغات المقفلة.")

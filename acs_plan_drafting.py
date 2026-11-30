@@ -1522,6 +1522,107 @@ def _site_ops(site, paper: Paper, ops: dict) -> None:
         ops["site_texts"].append(text)
 
 
+# ---------------------------------------------------------------------------
+# Stair direction labels (live QA 2026-11-30, A4-1)
+# ---------------------------------------------------------------------------
+# The warehouse PDF drew «صعود» across the stair rooms' walls and door swings
+# (S6, S11) and, for the short level-change steps (S16), on the next room's
+# name, where that name's halo cut it to «معو…». A stair's direction label now
+# obeys the room tags' rules: it lies inside its stair room's clear rectangle,
+# as large as fits down to the minimum lettering, never over a room's lettering,
+# another stair label, the arrow's dot and head or a door's swing; where no
+# place is left the arrow alone says the direction.
+STAIR_LABEL_INSET_MM = 0.5     # clear of the wall faces
+STAIR_LABEL_GAP_MM = 0.3       # clear of other lettering and symbols
+STAIR_LABEL_STEP_MM = 0.1      # lettering sizes tried, largest first
+
+
+def _text_box(op: dict, paper: Paper) -> tuple:
+    """A text op's ink box on paper (mm, y down), as _tag_ops sets its lines."""
+    cx, cy = paper.to_paper(op["at"])
+    width = text_width_mm(op["text"], op["size"])
+    left = {"start": cx, "end": cx - width}.get(op.get("anchor"), cx - width / 2)
+    return (left, cy - 1.15 * op["size"], left + width, cy + 0.3 * op["size"])
+
+
+def _overlaps(a: tuple, b: tuple, gap: float = 0.0) -> bool:
+    return min(a[2], b[2]) + gap > max(a[0], b[0]) and min(a[3], b[3]) + gap > max(a[1], b[1])
+
+
+def _stair_room_box(draft: dict, point, paper: Paper) -> tuple | None:
+    """The clear rectangle on paper of the smallest room holding ``point``."""
+    half = (draft.get("wall_thickness_m") or 0.0) / 2
+    best = None
+    for tag in draft["tags"]:
+        x, z, w, d = tag["rect"]
+        if x - TOL <= point[0] <= x + w + TOL and z - TOL <= point[1] <= z + d + TOL and (best is None or w * d < best[0]):
+            present = set(tag.get("walls_present") or ())
+            clear = (x + half * ("W" in present), z + half * ("N" in present),
+                     x + w - half * ("E" in present), z + d - half * ("S" in present))
+            best = (w * d, clear)
+    if best is None:
+        return None
+    x0, y0 = paper.to_paper(best[1][:2])
+    x1, y1 = paper.to_paper(best[1][2:])
+    inset = STAIR_LABEL_INSET_MM
+    return (x0 + inset, y0 + inset, x1 - inset, y1 - inset)
+
+
+def _stair_obstacles(draft: dict, paper: Paper) -> list:
+    """Paper boxes a stair label keeps clear of: arrow dots and heads, door swings."""
+    boxes = []
+    for stair in draft["stairs"]:
+        for arrow in stair["arrows"]:
+            pts = arrow["points"]
+            r = 0.6
+            cx, cy = paper.to_paper(pts[0])
+            boxes.append((cx - r, cy - r, cx + r, cy + r))
+            (ax, ay), (bx, by) = paper.to_paper(pts[-2]), paper.to_paper(pts[-1])
+            length = math.hypot(bx - ax, by - ay) or 1.0
+            ux, uy = (bx - ax) / length, (by - ay) / length
+            head = [(bx, by), (bx - ux * 2.5 - uy * 0.9, by - uy * 2.5 + ux * 0.9),
+                    (bx - ux * 2.5 + uy * 0.9, by - uy * 2.5 - ux * 0.9)]
+            boxes.append((min(p[0] for p in head), min(p[1] for p in head),
+                          max(p[0] for p in head), max(p[1] for p in head)))
+    for door in draft["doors"]:
+        for leaf in door["leaves"]:
+            pts = [paper.to_paper(leaf[k]) for k in ("hinge", "open", "closed")]
+            boxes.append((min(p[0] for p in pts), min(p[1] for p in pts),
+                          max(p[0] for p in pts), max(p[1] for p in pts)))
+    return boxes
+
+
+def _stair_label(label: str, preferred, room: tuple | None, taken: list, paper: Paper) -> dict | None:
+    """The label's text op inside ``room`` nearest ``preferred``, as large as fits
+    down to the minimum lettering and clear of ``taken``; None: the arrow alone."""
+    if room is None or room[2] <= room[0] or room[3] <= room[1]:
+        return None
+    px, py = paper.to_paper(preferred)
+    top, least = STD.TEXT_HEIGHT_MM["dimension"], STD.TEXT_HEIGHT_MM["minimum"]
+    steps = int(round((top - least) / STAIR_LABEL_STEP_MM))
+    for k in range(steps + 1):
+        size = round(top - k * STAIR_LABEL_STEP_MM, 3)
+        w, h = text_width_mm(label, size), 1.45 * size
+        lo_x, hi_x = room[0] + w / 2, room[2] - w / 2
+        lo_y, hi_y = room[1] + h / 2, room[3] - h / 2
+        if lo_x > hi_x + 1e-9 or lo_y > hi_y + 1e-9:
+            continue
+        # The box centre sits 0.425 × size above the baseline (1.15 up, 0.3 down).
+        want = (min(max(px, lo_x), hi_x), min(max(py - 0.425 * size, lo_y), hi_y))
+        nx = max(1, int(math.ceil((hi_x - lo_x) / 0.25)))
+        ny = max(1, int(math.ceil((hi_y - lo_y) / 0.25)))
+        xs = [lo_x + (hi_x - lo_x) * i / nx for i in range(nx + 1)] if hi_x > lo_x else [lo_x]
+        ys = [lo_y + (hi_y - lo_y) * j / ny for j in range(ny + 1)] if hi_y > lo_y else [lo_y]
+        spots = sorted(((x, y) for x in xs for y in ys),
+                       key=lambda c: (math.hypot(c[0] - want[0], c[1] - want[1]), c[1], c[0]))
+        for cx, cy in [want] + spots:
+            box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+            if not any(_overlaps(box, other, STAIR_LABEL_GAP_MM) for other in taken):
+                at = paper.to_model((cx, cy + 0.425 * size))
+                return _text("A-FLOR-STRS", label, [_q(at[0]), _q(at[1])], size, halo=True, role="stair_label")
+    return None
+
+
 def plan_ops(draft: dict, paper: Paper) -> dict:
     """Ordered draw ops for one level. Phases keep fills under lines and text on top.
 
@@ -1530,6 +1631,14 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
     """
     ops = {"areas": [], "fills": [], "lines": [], "symbols": [], "texts": [], "rooms": [], "dims": [],
            "site": [], "site_texts": []}
+    room_ops = [{"op": "room", "layer": "A-AREA", "space": "model", "source_id": tag["source_id"],
+                 "label": tag["label"], "rect": tag["rect"], "number": tag["number"],
+                 "desc": "%s · axis rectangle %s × %s m (%s) · clear %s × %s m · net area %s" % (
+                     tag["number"], "%g" % tag["rect"][2], "%g" % tag["rect"][3],
+                     fmt_area(tag["axis_area_m2"]), fmt_length(tag["clear_w_m"]),
+                     fmt_length(tag["clear_d_m"]), fmt_area(tag["net_area_m2"])),
+                 "texts": _tag_ops(tag, paper)} for tag in draft["tags"]]
+    taken = [_text_box(t, paper) for op in room_ops for t in op["texts"]] + _stair_obstacles(draft, paper)
     _site_ops(draft.get("site"), paper, ops)
     for a, b in draft["separations"]:
         ops["areas"].append(_line("A-AREA-BNDY", a, b))
@@ -1581,19 +1690,15 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
             ops["symbols"].append({"op": "poly", "layer": "A-FLOR-STRS", "fill": True, "space": "model", "pts": [
                 [bx, bz], [bx - ux * head - uz * wing, bz - uz * head + ux * wing],
                 [bx - ux * head + uz * wing, bz - uz * head - ux * wing]]})
-            ops["texts"].append(_text("A-FLOR-STRS", arrow["label"], arrow["label_at"], STD.TEXT_HEIGHT_MM["dimension"], halo=True))
+            text = _stair_label(arrow["label"], arrow["label_at"], _stair_room_box(draft, pts[0], paper), taken, paper)
+            if text is not None:  # else the arrow alone says the direction
+                taken.append(_text_box(text, paper))
+                ops["texts"].append(text)
     for a, b in draft["lifts"]:
         ops["lines"].append(_line("A-FLOR-EVTR", a, b))
     for chain in draft["chains"]:
         ops["dims"].extend(dim_ops(chain, paper))
-    for tag in draft["tags"]:
-        ops["rooms"].append({"op": "room", "layer": "A-AREA", "space": "model", "source_id": tag["source_id"],
-                             "label": tag["label"], "rect": tag["rect"], "number": tag["number"],
-                             "desc": "%s · axis rectangle %s × %s m (%s) · clear %s × %s m · net area %s" % (
-                                 tag["number"], "%g" % tag["rect"][2], "%g" % tag["rect"][3],
-                                 fmt_area(tag["axis_area_m2"]), fmt_length(tag["clear_w_m"]),
-                                 fmt_length(tag["clear_d_m"]), fmt_area(tag["net_area_m2"])),
-                             "texts": _tag_ops(tag, paper)})
+    ops["rooms"] = room_ops
     return ops
 
 

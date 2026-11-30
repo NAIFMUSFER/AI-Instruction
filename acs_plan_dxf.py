@@ -245,6 +245,19 @@ def _shaped_text():
     return ShapedText()
 
 
+# The preview's lettering, stamped on the part it draws (cad_view "text"). A
+# preview saved before the Arabic was shaped (#270) has no stamp and draws
+# «الدور الأرضي» as «يضرألا رودلا»: it is drawn again from the stored file when
+# it is served (acs_plan_sources.preview_of), never shown as saved (A4-5).
+PREVIEW_TEXT = "ar-shaped"
+
+
+def stale_preview(row) -> bool:
+    """True for a saved DXF part whose preview was drawn before Arabic was shaped."""
+    view = row.get("cad_view") if isinstance(row, dict) else None
+    return row.get("media_type") == MEDIA and isinstance(view, dict) and view.get("text") != PREVIEW_TEXT
+
+
 def record(doc, seconds=RENDER_SECONDS):
     """Model space drawn once into tagged records; layers as the file sets them
     (if that shows nothing, every layer)."""
@@ -593,7 +606,7 @@ def inspect(data, page=1, unit=None):
     size_du = (rect[2] - rect[0], rect[3] - rect[1])
     note = units_note(info, size_du) if info["source"] != "owner" else \
         "وحدة الرسم كما اخترتها: %s. مقاس هذا الرسم %s." % (UNIT_AR[unit], size_text(size_du[0] * TO_M[unit], size_du[1] * TO_M[unit]))
-    view = {"v": 1, "version": doc.dxfversion, "label": labels[page - 1],
+    view = {"v": 1, "version": doc.dxfversion, "label": labels[page - 1], "text": PREVIEW_TEXT,
             "units": dict({"code": info["code"], "source": info["source"]},
                           **{k: info[k] for k in ("insunits", "stated") if info.get(k) is not None}),
             "rect": _round(rect), "image": _round(image), "px": list(pixels), "note": note}

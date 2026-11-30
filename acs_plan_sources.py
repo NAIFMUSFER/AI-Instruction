@@ -886,9 +886,55 @@ def review_view(meta):
             "suggested_changes": [v[:500] for v in added if isinstance(v, str)][:32]}
 
 
+# Previews drawn again from their DXF (A4-5), kept per process: a few parts, so
+# an old preview costs one drawing per server, not one per view.
+REDRAWN_KEEP = 16
+_REDRAWN: dict = {}
+
+
 def preview_of(store, project_id, source_id):
+    """The saved preview, or for a DXF part saved before its Arabic was shaped
+    (acs_plan_dxf.stale_preview) the one drawn again from its file: then
+    ``redraw`` asks the caller to draw it in the CPU pool (redraw_preview) and
+    keep it (remember_redrawn). Nothing stored is changed."""
+    import acs_plan_dxf as DXF
     row, raw = read_source(store, project_id, source_id, "preview")
-    return {"media_type": row["preview_media_type"], "data_base64": base64.b64encode(raw).decode("ascii")}
+    out = {"media_type": row["preview_media_type"], "data_base64": base64.b64encode(raw).decode("ascii")}
+    if DXF.stale_preview(row):
+        key = "%s:%s" % (row["sha256"], row.get("page"))
+        if key in _REDRAWN:
+            return dict(_REDRAWN[key])
+        original = read_source(store, project_id, source_id)[1]
+        out["redraw"] = {"action": "redraw", "key": key, "page": row.get("page", 1),
+                         "data_base64": base64.b64encode(original).decode("ascii")}
+    return out
+
+
+def redraw_preview(command):
+    """CPU worker: a saved DXF part's preview drawn again from its file, Arabic
+    shaped as at upload. No storage, no paid call."""
+    import acs_plan_dxf as DXF
+    import acs_upload_security as U
+    try:
+        if not isinstance(command, dict) or command.get("action") != "redraw":
+            raise PlanError("INVALID_PLAN_SOURCE", "طلب رسم المعاينة غير صالح.")
+        drawn = DXF.inspect(decode(command.get("data_base64"), MAX_FILE), command.get("page", 1))
+        preview = U.validate_image(drawn["png"], "image/png", max_side=U.VISION_MAX_SIDE)
+        return {"media_type": preview["media_type"],
+                "data_base64": base64.b64encode(preview["normalized"]).decode("ascii")}
+    except U.UploadRejected as exc:
+        return {"error": {"code": "INVALID_PLAN_SOURCE", "message": unusable(exc.message_ar)}}
+    except PlanError as exc:
+        return {"error": {"code": exc.code, "message": str(exc)}}
+
+
+def remember_redrawn(redraw, drawn):
+    """Keep a redrawn preview for the next view of the same part (bounded)."""
+    if isinstance(drawn, dict) and "error" not in drawn and isinstance(redraw, dict):
+        _REDRAWN.pop(redraw["key"], None)
+        _REDRAWN[redraw["key"]] = {"media_type": drawn["media_type"], "data_base64": drawn["data_base64"]}
+        while len(_REDRAWN) > REDRAWN_KEEP:
+            _REDRAWN.pop(next(iter(_REDRAWN)))
 
 
 def page_text(data, page, limit=PAGE_TEXT_CHARS):

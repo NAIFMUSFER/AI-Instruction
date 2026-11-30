@@ -612,6 +612,56 @@ class Preview(unittest.TestCase):
         self.assertIn(('12.00', drawn[[t for t, _ in drawn].index('12.00')][1]), drawn, 'other text is drawn as before')
 
 
+    def test_a_preview_saved_before_the_arabic_was_shaped_is_drawn_again_when_served(self):
+        """Live QA 2026-11-30 (A4-5): DXF previews saved before #270 kept «لوألا رودلا» and
+        «مامح» in «الأصل من ملفك». A part saved now is stamped with its lettering; one without
+        the stamp is drawn again from its stored file when served, kept for the next view, and
+        nothing stored is written."""
+        data = QA_VILLA.read_bytes()
+        fresh = SRC.validate_upload({'action': 'upload', 'source_id': SOURCE, 'name': 'villa.dxf',
+                                     'media_type': X.MEDIA, 'data_base64': b64(data), 'page': 2})
+        self.assertEqual(fresh['row']['cad_view']['text'], X.PREVIEW_TEXT)
+        self.assertFalse(X.stale_preview(fresh['row']), 'a preview drawn now is served as saved')
+        old_view = {k: v for k, v in fresh['row']['cad_view'].items() if k != 'text'}
+        old_row = dict(fresh['row'], cad_view=old_view, preview_sha256=SRC.sha(b'old preview'))
+        self.assertTrue(X.stale_preview(old_row))
+        self.assertFalse(X.stale_preview({'media_type': 'image/png', 'cad_view': None}), 'only DXF parts')
+        reads, served = [], {'preview': b'old preview', 'original': data}
+
+        def read_source(store, project_id, source_id, part='original'):
+            reads.append(part)
+            return old_row, served[part]
+        SRC._REDRAWN.clear()
+        with patch.object(SRC, 'read_source', read_source):
+            first = SRC.preview_of(None, 'p', SOURCE)
+            self.assertEqual(base64.b64decode(first['data_base64']), b'old preview', 'the saved one until drawn')
+            redraw = first['redraw']
+            self.assertEqual((redraw['action'], redraw['page'], base64.b64decode(redraw['data_base64'])),
+                             ('redraw', 2, data), 'drawn again from the stored file, the same part')
+            drawn = SRC.redraw_preview(redraw)
+            self.assertEqual(drawn['media_type'], 'image/png')
+            self.assertEqual(base64.b64decode(drawn['data_base64']), fresh['preview'],
+                             'the same drawing as a part saved now: Arabic joined and right to left')
+            SRC.remember_redrawn(redraw, drawn)
+            reads.clear()
+            again = SRC.preview_of(None, 'p', SOURCE)
+            self.assertEqual(again, {'media_type': 'image/png', 'data_base64': drawn['data_base64']})
+            self.assertEqual(reads, ['preview'], 'kept: the file is not read and drawn again')
+            fresh_row = fresh['row']
+            with patch.object(SRC, 'read_source', lambda *a, **k: (fresh_row, fresh['preview'])):
+                self.assertNotIn('redraw', SRC.preview_of(None, 'p', SOURCE))
+        self.assertIn('error', SRC.redraw_preview({'action': 'redraw', 'page': 9, 'data_base64': redraw['data_base64']}))
+        self.assertIn('error', SRC.redraw_preview({'action': 'upload'}))
+        for k in range(SRC.REDRAWN_KEEP + 3):
+            SRC.remember_redrawn({'key': str(k)}, drawn)
+        self.assertEqual(len(SRC._REDRAWN), SRC.REDRAWN_KEEP, 'a bounded keep')
+        SRC._REDRAWN.clear()
+        import acs_cpu_pool as CPU
+        self.assertEqual(CPU.TARGETS['redraw_plan_preview'], ('acs_plan_sources', 'redraw_preview'))
+        http = (ROOT / 'acs_workspace_http.py').read_text(encoding='utf-8')
+        self.assertIn('await CPU.run("redraw_plan_preview", args=(redraw,))', http, 'drawn in the CPU pool, off the loop')
+
+
 class Page(unittest.TestCase):
     def test_the_page_offers_dxf_and_answers_dwg_with_the_same_steps(self):
         page = (ROOT / 'public/app/ui/plan-upload.mjs').read_text(encoding='utf-8')
