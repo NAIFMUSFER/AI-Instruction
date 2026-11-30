@@ -39,8 +39,10 @@ assert.equal(leftToday(0,1),' استخدمت صورتك اليوم؛ تتاح ص
 assert.equal(leftToday(0,2),' استخدمت صورتيك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمهما.');
 for(const [remaining,perDay] of [[null,1000],[null,5],[undefined,null],[-1,5]])assert.equal(leftToday(remaining,perDay),'',remaining+' of '+perDay);
 assert.ok(!source.includes('من ٥')&&!source.includes('الخمس'),'no fixed five left in the page');
-assert.ok(source.includes("const left=unlimited?'':leftToday(remaining,perDay);")&&source.includes('perDay=Number.isInteger(data.per_day)?data.per_day:null'),
+assert.ok(source.includes("const left=unlimited?'':leftToday(remaining,perDay);")&&source.includes('perDay=count(data.per_day);albumsPerDay=count(data.albums_per_day);videosPerDay=count(data.videos_per_day);'),
   'the note reads the number the list sends');
+assert.ok(!source.includes('من ٢')&&source.includes("(albumsPerDay?' من '+arabicNumber(albumsPerDay):'')")&&source.includes("(videosPerDay?' من '+arabicNumber(videosPerDay):'')"),
+  'the album and video dialogs say their own numbers too');
 console.log('PASS: the renders left today use the server\'s per_day, and nothing is said with no practical limit');
 
 const bytes=new Uint8Array(70000);for(let i=0;i<bytes.length;i++)bytes[i]=(i*31)&255;

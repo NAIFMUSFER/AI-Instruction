@@ -1,0 +1,313 @@
+{
+  "case": {
+    "width": 393,
+    "noWebGL": true
+  },
+  "network": [
+    {
+      "action": "state",
+      "status": 200,
+      "head": null,
+      "revision_id": null
+    },
+    {
+      "action": "brief_read_latest",
+      "status": 200
+    },
+    {
+      "action": "generated_versions",
+      "status": 200
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": null,
+      "revision_id": null
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": null,
+      "revision_id": null
+    },
+    {
+      "action": "brief_read_latest",
+      "status": 200
+    },
+    {
+      "action": "generated_versions",
+      "status": 200
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": null,
+      "revision_id": null
+    },
+    {
+      "action": "generated_versions",
+      "status": 200
+    },
+    {
+      "action": "generate",
+      "status": 202,
+      "job": {
+        "id": "dbf61660-bcfd-4bd0-aac5-9db96a81af93",
+        "state": "RUNNING",
+        "phase": "UNDERSTANDING",
+        "revision_id": null,
+        "error_code": null,
+        "can_resume": false
+      }
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": null,
+      "revision_id": null
+    },
+    {
+      "action": "job",
+      "outcome": "intentional_poll_disconnect"
+    },
+    {
+      "action": "generated_versions",
+      "status": 200
+    },
+    {
+      "action": "job",
+      "status": 200,
+      "job": {
+        "id": "dbf61660-bcfd-4bd0-aac5-9db96a81af93",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_302dc012a6d14502bfba776e341690ad",
+        "error_code": null,
+        "can_resume": false
+      }
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_302dc012a6d14502bfba776e341690ad",
+      "revision_id": "plan_302dc012a6d14502bfba776e341690ad"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_302dc012a6d14502bfba776e341690ad",
+      "revision_id": "plan_302dc012a6d14502bfba776e341690ad"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_302dc012a6d14502bfba776e341690ad",
+      "revision_id": "plan_302dc012a6d14502bfba776e341690ad"
+    },
+    {
+      "action": "approve",
+      "status": 200
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_302dc012a6d14502bfba776e341690ad",
+      "revision_id": "plan_302dc012a6d14502bfba776e341690ad"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_302dc012a6d14502bfba776e341690ad",
+      "revision_id": "plan_302dc012a6d14502bfba776e341690ad"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_302dc012a6d14502bfba776e341690ad",
+      "revision_id": "plan_302dc012a6d14502bfba776e341690ad"
+    },
+    {
+      "action": "set_roof",
+      "status": 200,
+      "head": "plan_e3aa49363924414688b483f4052202d9",
+      "revision_id": "plan_e3aa49363924414688b483f4052202d9"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_e3aa49363924414688b483f4052202d9",
+      "revision_id": "plan_e3aa49363924414688b483f4052202d9"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_e3aa49363924414688b483f4052202d9",
+      "revision_id": "plan_e3aa49363924414688b483f4052202d9"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_e3aa49363924414688b483f4052202d9",
+      "revision_id": "plan_e3aa49363924414688b483f4052202d9"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_e3aa49363924414688b483f4052202d9",
+      "revision_id": "plan_e3aa49363924414688b483f4052202d9"
+    },
+    {
+      "action": "generated_versions",
+      "status": 200
+    },
+    {
+      "action": "generate",
+      "status": 429,
+      "error_code": "ACS_RATE_LIMITED"
+    },
+    {
+      "action": "state",
+      "status": 200,
+      "head": "plan_e3aa49363924414688b483f4052202d9",
+      "revision_id": "plan_e3aa49363924414688b483f4052202d9"
+    }
+  ],
+  "page_errors": [],
+  "backend_process": {
+    "exit_code": null,
+    "signal": null
+  },
+  "backend_log": "{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"d13ca436-bce3-4fdc-b776-38643eeeb25b\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:05:14Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"5b153bc1-58ed-44a8-ba53-0da182027c43\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:05:22Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"66d3ad38-48d6-489e-babb-0f56251112ec\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:05:27Z\"}\n{\"action\": \"set_roof\", \"error_code\": \"LOCK_CONTEXT_CHANGED\", \"event\": \"workspace_refused\", \"level\": \"info\", \"project\": \"2db1fb15\", \"request_id\": \"req_287b3263da474a5e\", \"service\": \"ACS Understanding Engine\", \"status\": 400, \"ts\": \"2026-11-30T20:05:31Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"f1942b07-b2f3-46ab-a575-528eb33852da\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:05:34Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"15fb8194-9348-472c-a63f-3ab89822a0ce\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:05:44Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"e2b4cce2-3f05-45e0-bff5-01d6d1560488\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:05:52Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"65f0cb26-7334-4a41-a03c-664a41d07333\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:05:57Z\"}\n{\"action\": \"set_roof\", \"error_code\": \"LOCK_CONTEXT_CHANGED\", \"event\": \"workspace_refused\", \"level\": \"info\", \"project\": \"355c39b2\", \"request_id\": \"req_43bd01fb85ba4566\", \"service\": \"ACS Understanding Engine\", \"status\": 400, \"ts\": \"2026-11-30T20:06:02Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"67fd4bdd-dfe0-4ec3-9372-eda8b11331d7\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:06:06Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"4a0d27d4-cae3-4af2-aeed-53167b0dfdd1\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:06:12Z\"}\n{\"event\": \"workspace_job_finished\", \"level\": \"info\", \"request_id\": \"dbf61660-bcfd-4bd0-aac5-9db96a81af93\", \"service\": \"ACS Understanding Engine\", \"state\": \"SUCCEEDED\", \"ts\": \"2026-11-30T20:06:16Z\"}\n{\"action\": \"generate\", \"error_code\": \"ACS_RATE_LIMITED\", \"event\": \"workspace_refused\", \"level\": \"warn\", \"project\": \"8fd54979\", \"request_id\": \"req_dd98e12125b34a83\", \"service\": \"ACS Understanding Engine\", \"status\": 429, \"ts\": \"2026-11-30T20:06:17Z\"}\n{\"action\": \"generate\", \"error_code\": \"ACS_RATE_LIMITED\", \"event\": \"workspace_refused\", \"level\": \"warn\", \"project\": \"bfa5b7b1\", \"request_id\": \"req_09a71fa738bb40a7\", \"service\": \"ACS Understanding Engine\", \"status\": 429, \"ts\": \"2026-11-30T20:06:19Z\"}\n",
+  "ui": {
+    "status": "تجاوزت حد التوليد. حاول لاحقًا. لم يبدأ التوليد، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.",
+    "busy": "false",
+    "active_step": "2",
+    "review_hidden": false,
+    "review_panel_hidden": true,
+    "revision": "plan_e3aa49363924414688b483f4052202d9",
+    "job_phase": "SUBMITTING",
+    "job_hidden": true,
+    "recover_disabled": false,
+    "recover_hidden": true
+  },
+  "backend": {
+    "counts": {
+      "generation": 8,
+      "chat": 2
+    },
+    "active_jobs": [],
+    "pending_tasks": 0,
+    "jobs": [
+      {
+        "id": "dbf61660-bcfd-4bd0-aac5-9db96a81af93",
+        "project_id": "bfa5b7b1-3e94-46fb-b77c-a7eecb873a12",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_302dc012a6d14502bfba776e341690ad",
+        "expected_head": null,
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:06:16.392641+00:00"
+      },
+      {
+        "id": "4a0d27d4-cae3-4af2-aeed-53167b0dfdd1",
+        "project_id": "3ef96b5b-2c5e-4e3a-9da8-ec10cbc30d1c",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_2c6a78b448ba416889dba5b8617c7ada",
+        "expected_head": null,
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:06:12.016762+00:00"
+      },
+      {
+        "id": "67fd4bdd-dfe0-4ec3-9372-eda8b11331d7",
+        "project_id": "355c39b2-66d7-417a-9ff5-2c3eec3e61ef",
+        "state": "SUCCEEDED",
+        "phase": "UNDERSTANDING",
+        "revision_id": "plan_9afafcee4621485aae457fb9d42e208f",
+        "expected_head": "plan_c96860ded2b944fb94f17c27dd309dde",
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:06:06.793197+00:00"
+      },
+      {
+        "id": "65f0cb26-7334-4a41-a03c-664a41d07333",
+        "project_id": "355c39b2-66d7-417a-9ff5-2c3eec3e61ef",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_16a647d80b5f47ad90e2cba7470a6a04",
+        "expected_head": "plan_8568677408294eb08796d7be32636381",
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:05:57.431417+00:00"
+      },
+      {
+        "id": "e2b4cce2-3f05-45e0-bff5-01d6d1560488",
+        "project_id": "355c39b2-66d7-417a-9ff5-2c3eec3e61ef",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_8a68ccb1d0ef46dea95a0d3fe296d117",
+        "expected_head": null,
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:05:52.693599+00:00"
+      },
+      {
+        "id": "15fb8194-9348-472c-a63f-3ab89822a0ce",
+        "project_id": "dc1b2b35-8483-4592-adda-fe62f3bfb5eb",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_bda1d402d9bc406d8f36489f8918c84e",
+        "expected_head": null,
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:05:44.268981+00:00"
+      },
+      {
+        "id": "f1942b07-b2f3-46ab-a575-528eb33852da",
+        "project_id": "2db1fb15-70d6-4cce-86f9-f2b9e36628d7",
+        "state": "SUCCEEDED",
+        "phase": "UNDERSTANDING",
+        "revision_id": "plan_0fe5015992a94894a562665c2022f51c",
+        "expected_head": "plan_c7620f17d7ac42d89d90a5175c591b08",
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:05:34.225600+00:00"
+      },
+      {
+        "id": "66d3ad38-48d6-489e-babb-0f56251112ec",
+        "project_id": "2db1fb15-70d6-4cce-86f9-f2b9e36628d7",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_e5c8cb995ca045a89e47b41895cc4608",
+        "expected_head": "plan_49ef89c57fe64166810c7ee42e5832c0",
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:05:27.024965+00:00"
+      },
+      {
+        "id": "5b153bc1-58ed-44a8-ba53-0da182027c43",
+        "project_id": "2db1fb15-70d6-4cce-86f9-f2b9e36628d7",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_eea3260d802b45afb566cf73db5658f9",
+        "expected_head": null,
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:05:22.625358+00:00"
+      },
+      {
+        "id": "d13ca436-bce3-4fdc-b776-38643eeeb25b",
+        "project_id": "05879ba5-3c59-42c5-84d5-d3a65ea561cc",
+        "state": "SUCCEEDED",
+        "phase": "SAVING",
+        "revision_id": "plan_4443e48a2ee243ba9ad6a28b1642b315",
+        "expected_head": null,
+        "error_code": null,
+        "provider_calls": null,
+        "finished_at": "2026-11-30T20:05:15.002714+00:00"
+      }
+    ]
+  }
+}
