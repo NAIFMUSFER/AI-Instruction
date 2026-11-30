@@ -596,6 +596,45 @@ class Limits(Base):
         self.assertNotIn(OTHER, self.store.rows, "nothing is written for a refused start")
         self.assertEqual(len(self.fal.of("submit")), 1, "nothing is sent to fal")
 
+    def test_the_count_left_and_the_refusal_follow_the_configured_number(self):
+        """Owner 2026-11-30: open to everyone with ACS_PHOTOREAL_PER_ACCOUNT_DAILY=1000.
+        A limit of 100 or more holds nobody in practice: no count left is told. Any
+        other limit is told with its own number, in the list and in the refusal."""
+        for n in range(2):
+            self.store.add("aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n)
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "1000"}):
+            listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
+            self.assertEqual((listed["unlimited"], listed["per_day"], listed["remaining"]), (False, 1000, None))
+            self.assertIn("١٠٠٠ صورة واقعية يوميًا", P.message("PHOTOREAL_ACCOUNT_DAILY_LIMIT"))
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "99"}):
+            listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
+            self.assertEqual((listed["per_day"], listed["remaining"]), (99, 97), "99 is still a limit")
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "3"}):
+            listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
+            self.assertEqual((listed["per_day"], listed["remaining"]), (3, 1))
+            self.start()
+            self.store.rows[RENDER]["state"] = "SUCCEEDED"
+            message = self.refused("PHOTOREAL_ACCOUNT_DAILY_LIMIT", render_id=OTHER)
+        self.assertEqual(message, "لكل حساب ٣ صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.")
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "2"}):
+            self.assertEqual(P.message("PHOTOREAL_ACCOUNT_DAILY_LIMIT"),
+                             "لكل حساب صورتان واقعيتان يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.")
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "1"}):
+            self.assertIn("صورة واقعية واحدة يوميًا", P.message("PHOTOREAL_ACCOUNT_DAILY_LIMIT"))
+        # Albums and video tours alike: their own configured numbers, none told at 100 or more.
+        self.assertEqual([P.message(P.LIMIT_CODES[k], k) for k in ("album", "video")],
+                         [P._ERRORS["PHOTOREAL_ALBUM_DAILY_LIMIT"], P._ERRORS["PHOTOREAL_VIDEO_DAILY_LIMIT"]], "the defaults read as before")
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "3", "ACS_PHOTOREAL_VIDEOS_PER_ACCOUNT_DAILY": "1"}):
+            self.assertEqual(P.message("PHOTOREAL_ALBUM_DAILY_LIMIT", "album"),
+                             "لكل حساب ٣ ألبومات يوميًا. يمكنك طلب ألبوم جديد بعد ٢٤ ساعة من أقدم ألبوماتك اليوم.")
+            self.assertEqual(P.message("PHOTOREAL_VIDEO_DAILY_LIMIT", "video"),
+                             "لكل حساب جولة فيديو واحدة يوميًا. يمكنك طلب جولة جديدة بعد ٢٤ ساعة من جولتك.")
+            listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
+            self.assertEqual((listed["albums_per_day"], listed["videos_per_day"]), (3, 1))
+            self.assertEqual((P.told_daily_limit("album"), P.told_daily_limit("video")), (3, 1))
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "1000", "ACS_PHOTOREAL_VIDEOS_PER_ACCOUNT_DAILY": "100"}):
+            self.assertEqual((P.told_daily_limit("album"), P.told_daily_limit("video"), P.told_daily_limit()), (None, None, 5))
+
     def test_the_owner_and_qa_are_exempt_exactly_as_from_the_designers_free_tier(self):
         for n in range(6):
             self.store.add("aaaaaaaa-aaaa-4aaa-8aaa-%012d" % n)

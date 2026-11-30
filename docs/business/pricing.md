@@ -23,7 +23,10 @@ site charges nothing until the billing work below ships.
   two edits: SAR 20 to 45. Re-measure on the first 50 paid projects and report
   to the owner before margins go thin.
 - Every designer session carries a hard spend cap (session budget):
-  USD 8 (SAR 30) for a residential project, up to USD 10 (SAR 38) for a large one.
+  USD 8 (SAR 30) for an admin pilot session, and USD 20 (SAR 75) for a design
+  from the workspace (owner 2026-11-30: a 26-room villa stopped at USD 10 before
+  its independent review and report). ACS_DESIGNER_SESSION_BUDGET_CENTS may set
+  less, never more than USD 20.
 - The free tier never starts a full design (the costly part).
 - Payment before generation; a failed generation returns the project credit.
 - Payments on the website, not through app-store in-app purchase.

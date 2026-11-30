@@ -955,6 +955,18 @@ class WorkspaceLifecycle(unittest.TestCase):
         for key in ['model','building','actor_id','approval_receipt','project_id']:
             with self.subTest(key=key), self.assertRaises(PlanError): S.generation_command(dict(command(),**{key:{}}))
 
+    def test_a_description_over_the_quick_limit_is_told_its_numbers(self):
+        # Owner 2026-11-30: «ضمن الحد المسموح» named no limit. The refusal states the
+        # description's length and the quick generator's limit, before any call.
+        with self.assertRaises(PlanError) as caught:
+            S.generation_command(dict(command(),brief='ب'*60001))
+        self.assertEqual((caught.exception.code,str(caught.exception)),
+                         ('DESCRIPTION_TOO_LONG','الوصف \u200e60001 حرف، والحد \u200e60000 حرف للتوليد السريع. اختصره ثم أرسله.'))
+        with self.assertRaises(PlanError) as caught:
+            S.generation_command(dict(command(),brief='   '))
+        self.assertEqual((caught.exception.code,str(caught.exception)),('DESCRIPTION_REQUIRED','اكتب وصف المشروع أولًا.'))
+        self.assertEqual(S.generation_command(dict(command(),brief=' '+'ب'*60000+' '))['brief'].strip(),'ب'*60000)
+
     def test_provider_budget_stops_before_an_additional_request(self):
         import acs_api_errors as E
         with limited(2) as budget:

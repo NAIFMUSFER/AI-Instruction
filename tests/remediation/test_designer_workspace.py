@@ -596,6 +596,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual(body["designer_enabled"], True, "the beta account sees the button")
             self.assertEqual(body["designer_unlimited"], True, "a listed account has no daily limit to be told")
+            self.assertIsNone(body["designer_daily_limit"], "nor a number")
             with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": ""}):
                 status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual((body["designer_enabled"], body["designer_unlimited"]), (False, False))
@@ -605,7 +606,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["job"]["state"], body["job"]["kind"]), (202, "RUNNING", "design"))
         [session] = self.api.posted("/v1/sessions")
         self.assertEqual(session["metadata"], {"acs": "designer", "project": PROJECT, "job": JOB, "actor": ACTOR})
-        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "1000")
+        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "2000", "USD 20 a design (owner 2026-11-30)")
         self.assertIn("<brief>\nفيلا دورين على أرض ٢٠×٣٠\n</brief>", session["initial_events"][0]["description"])
         row = self.table.rows[JOB]
         self.assertEqual((row["state"], row["checkpoint"]["kind"], row["resume_command"]["action"]),
@@ -689,17 +690,18 @@ class Http(unittest.IsolatedAsyncioTestCase):
     async def test_a_run_stopped_at_its_budget_keeps_the_design_it_wrote(self):
         # Live 2026-11-28: the owner's warehouse ran 44 minutes, reached its USD 10
         # budget while the grader reviewed it, and the job was failed with nothing saved.
+        # (The budget is USD 20 since 2026-11-30.)
         await self.design()
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
         self.api.finish(sid, result="needs_revision")
-        self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "1000", "currency": "USD"}, "active_seconds": 2640}
+        self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "2000", "currency": "USD"}, "active_seconds": 2640}
         status, body = await self.poll()
         self.assertEqual(body["job"]["state"], "SUCCEEDED")
         [building] = self.admitted
         self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["budget"])
 
     async def test_a_run_that_wrote_no_building_fails_with_a_plain_message(self):
-        for spent, code in (("1000", "DESIGNER_BUDGET_REACHED"), ("300", "DESIGNER_FAILED")):
+        for spent, code in (("2000", "DESIGNER_BUDGET_REACHED"), ("1000", "DESIGNER_FAILED")):
             self.table.rows.clear()
             H.ACTIVE_PROJECTS.clear()
             await self.design()
@@ -842,7 +844,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         await self.design()
         sid = self.table.rows[JOB]["checkpoint"]["session_id"]
         self.api.finish(sid, result="needs_revision")
-        self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "1000", "currency": "USD"}, "active_seconds": 2640}
+        self.api.sessions[sid]["usage"] = {"list_cost": {"amount": "2000", "currency": "USD"}, "active_seconds": 2640}
         stale = (D.STAMP_AR + "\n# تقرير التصميم\nفي الفيلا درجان ومصعد واحد.\n\n| الفراغ | المساحة (م²) |\n"
                  "|---|---|\n| مجلس الرجال | 37.52 |\n| غرفة السينما | 30.00 |\n")
         self.deliver(sid, stale, "raw_type3.pdf")
@@ -1006,6 +1008,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
                 status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual(body["designer_enabled"], True, "any signed-in account sees the designer")
             self.assertEqual(body["designer_unlimited"], False, "«*» opens the designer, with its daily limit")
+            self.assertEqual(body["designer_daily_limit"], 2, "the page is told the number it holds the account to")
             status, body = await self.design()
             self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
             self.table.rows[JOB]["state"] = "SUCCEEDED"
@@ -1020,6 +1023,71 @@ class Http(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
             status, body = await self.design(job_id=third)
         self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "a listed account (owner, QA) is not held to it")
+
+    async def test_the_page_and_the_refusal_say_the_configured_number_or_none(self):
+        """Owner 2026-11-30: the site opened to everyone with ACS_DESIGNER_PER_ACCOUNT_DAILY=1000,
+        and the page still said «تصميمان كاملان لكل حساب يوميًا». The state carries the
+        configured number, or None when it holds nobody in practice (100 or more)."""
+        other = "66666666-6666-4666-8666-666666666666"
+        for configured, told in (("1", 1), ("3", 3), ("99", 99), ("100", None), ("1000", None), ("x", 2)):
+            with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": configured}), \
+                    patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
+                status, body = await call(self.middleware, {"action": "state"})
+            self.assertEqual((status, body["designer_unlimited"], body["designer_daily_limit"]), (200, False, told), configured)
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": "1"}):
+            status, body = await self.design()
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
+            self.table.rows[JOB]["state"] = "SUCCEEDED"
+            status, body = await self.design(job_id=other)
+        self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
+        self.assertEqual(body["error"]["message"], "لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. "
+                                                   "يمكنك التصميم من جديد بعد ٢٤ ساعة من تصميمك.")
+        self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session is opened")
+
+    async def test_a_long_description_is_taken_and_one_over_the_limit_is_told_its_numbers(self):
+        """Owner 2026-11-30: his long villa description was refused with «اكتب وصف المشروع
+        ضمن الحد المسموح» and no numbers. 20000 characters are taken; past them the
+        refusal states the description's length and the limit, and nothing starts."""
+        status, body = await self.design(brief="ب" * 20001)
+        self.assertEqual((status, body["error"]["code"]), (400, "DESCRIPTION_TOO_LONG"))
+        self.assertEqual(body["error"]["message"], "الوصف \u200e20001 حرف، والحد \u200e20000 حرف. اختصره ثم أرسله.")
+        self.assertEqual((self.table.rows, self.api.posted("/v1/sessions")), ({}, []))
+        long = "أبغى فيلا من دورين، " + "ب" * 19980
+        status, body = await self.design(brief="  " + long + "\n")
+        self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "20000 characters, spaces around not counted")
+        [session] = self.api.posted("/v1/sessions")
+        self.assertIn(long, session["initial_events"][0]["description"])
+        with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
+            status, body = await call(self.middleware, {"action": "state"})
+        self.assertEqual(body["designer_brief_max_chars"], 20000, "the page's counter is told the limit")
+
+    async def test_a_design_may_spend_twenty_dollars_or_what_the_environment_sets_within_it(self):
+        """Owner 2026-11-30: a 26-room villa stopped at USD 10 before its independent
+        review and report. USD 20 a design; ACS_DESIGNER_SESSION_BUDGET_CENTS may set
+        less, never more than the designer's own ceiling."""
+        self.assertEqual((DW.SESSION_BUDGET_CENTS, DW.D.SESSION_BUDGET_MAX_CENTS, DW.session_budget_cents()), (2000, 2000, 2000))
+        for configured, cents in (("1500", 1500), ("5000", 2000), ("20", 100), ("x", 2000)):
+            with patch.dict("os.environ", {"ACS_DESIGNER_SESSION_BUDGET_CENTS": configured}):
+                self.assertEqual(DW.session_budget_cents(), cents, configured)
+        with patch.dict("os.environ", {"ACS_DESIGNER_SESSION_BUDGET_CENTS": "1500"}):
+            await self.design()
+        [session] = self.api.posted("/v1/sessions")
+        self.assertEqual(session["budget"]["max_list_cost"]["amount"], "1500")
+
+    def test_the_limit_is_worded_in_arabic_with_its_number(self):
+        self.assertEqual([DW.designs_text(n) for n in (1, 2, 3, 10, 11, 99, 100, 102, 105, 1000)],
+                         ["تصميم كامل واحد", "تصميمان كاملان", "٣ تصاميم كاملة", "١٠ تصاميم كاملة",
+                          "١١ تصميمًا كاملًا", "٩٩ تصميمًا كاملًا", "١٠٠ تصميم كامل", "١٠٢ تصميم كامل",
+                          "١٠٥ تصاميم كاملة", "١٠٠٠ تصميم كامل"])
+        self.assertEqual(DW.account_limit_message(2), "لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. "
+                                                      "يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.")
+        self.assertIn("لكل حساب ٥ تصاميم كاملة يوميًا", DW.account_limit_message(5))
+        self.assertIn("من أقدم تصاميمك.", DW.account_limit_message(5))
+        with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT_DAILY": "1000"}):
+            self.assertIn("لكل حساب ١٠٠٠ تصميم كامل يوميًا", DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"),
+                          "a refusal at the configured number says that number")
+            self.assertEqual(DW.failure_message("DESIGNER_ACCOUNT_DAILY_LIMIT"), DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
+            self.assertEqual(str(DW._refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")), DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
 
     async def test_a_start_the_provider_refused_does_not_use_the_days_design(self):
         self.table.rows["77777777-7777-4777-8777-777777777777"] = {
@@ -1507,7 +1575,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
 
     async def test_without_an_upload_the_brief_is_still_required_and_alone(self):
         status, body = await self.design(brief=" ")
-        self.assertEqual(body["error"]["code"], "DESCRIPTION_REQUIRED")
+        self.assertEqual((body["error"]["code"], body["error"]["message"]), ("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا."))
         await self.design()
         [session] = self.api.posted("/v1/sessions")
         self.assertNotIn("owner uploaded", session["initial_events"][0]["description"])
