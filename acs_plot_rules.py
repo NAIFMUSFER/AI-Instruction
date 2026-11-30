@@ -420,16 +420,16 @@ def resolve(plot, brief, requirements, option=None, program=None):
         capacity = max(0, int(math.floor((frontage - PATH_W) / stall_w + 1e-9)) - 1)
         if capacity < required:
             raise _plan_error('PLOT_PARKING_DOES_NOT_FIT', 'المواقف المطلوبة ' + str(required)
-                              + ' ولا يتسع الارتداد الأمامي بطول ' + _fmt(frontage) + ' م إلا لنحو ' + str(capacity)
-                              + ' مواقف مع ممر المدخل. اختر المواقف تحت المبنى (بيلوتي)، أو قلّل عدد الشقق، أو اختر «بدون مواقف في هذا المقترح» إن كانت في قبو.')
+                              + ' ولا يتسع الارتداد الأمامي بطول ' + _fmt(frontage) + ' م إلا لـ' + str(capacity)
+                              + '. اختر في «مكان المواقف» «تحت المبنى» (بيلوتي) أو «في قبو».')
     elif placement == 'pilotis':
         if levels < 2:
             raise _plan_error('PLOT_PILOTIS_NEEDS_LEVELS', 'المواقف تحت المبنى تحتاج دورين على الأقل: دور أرضي للمواقف وفوقه الشقق.')
         capacity = int(math.floor((env_area - PILOTIS_CORE_M2) / PILOTIS_M2_PER_STALL + 1e-9))
         if capacity < required:
-            raise _plan_error('PLOT_PARKING_DOES_NOT_FIT', 'المواقف المطلوبة ' + str(required) + ' ولا يتسع الدور الأرضي ('
-                              + _fmt(env_area) + ' م²) إلا لنحو ' + str(max(capacity, 0))
-                              + ' مواقف. قلّل عدد الشقق أو راجع الارتدادات.')
+            raise _plan_error('PLOT_PARKING_DOES_NOT_FIT', 'المواقف المطلوبة ' + str(required) + ' ولا يتسع الدور الأرضي تحت المبنى ('
+                              + _fmt(env_area) + ' م²) إلا لـ' + str(max(capacity, 0))
+                              + '. قلّل عدد الشقق، أو اختر في «مكان المواقف» «في قبو».')
     else:
         capacity = None
 

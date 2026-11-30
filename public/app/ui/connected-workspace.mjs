@@ -325,6 +325,7 @@ function step(n,{record=false}={}) {
   if(record&&activeStep!==n){try{history.pushState({...(history.state||{}),acsStep:n},'');}catch(e){}}
   const moved=activeStep!==n;
   activeStep=n;
+  if(n===2)callsHint();
   if(n===2&&$('cwGenerateSource')){
     const uploaded=$('cwStartMode').value==='upload';root.querySelector('.cw-options').hidden=uploaded;$('cwGenerateSource').hidden=!uploaded;
     planUpload.step2(uploaded);syncDesignerHint();
@@ -673,7 +674,7 @@ const refusedByServer=e=>Number.isInteger(e?.status)&&e.status>=400&&e.status<50
 function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ '+what+'، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.'){
   stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(err){}
   $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
-  if(e.code.startsWith('PLOT_')){step(1,{record:true});plotRules.show();}
+  if(e.code.startsWith('PLOT_'))backToPlot();
   status(ownerMessage(e.code,e.message,'رفض الخادم الطلب.')+outcome,true);
 }
 async function generation(option) {
@@ -686,7 +687,7 @@ async function generation(option) {
   // The server's deterministic plot refusals (parking that does not fit, no buildable
   // area) are checked on this exact request here, before the paid confirmation.
   const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program});
-  if(refused){step(1,{record:true});plotRules.show();throw new Error(refused.message);}
+  if(refused){backToPlot();throw new Error(refused.message);}
   const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,option,confirmed:true,expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program)};
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
@@ -737,13 +738,43 @@ function designerFirst(on){
   root.classList.toggle('cw-designer-first',on);
   if(on&&card.previousElementSibling!==brief){brief.after(card);card.after(quick);}
   if(!on&&card.parentElement===brief.parentElement){$('cwBriefForm').after(card);card.after(quick);root.classList.remove('cw-quick-open');}
-  quick.hidden=!on;syncQuick();
+  quick.hidden=!on;quickOpen(root.classList.contains('cw-quick-open'));
 }
-// The toggle names what it does now (QA 2026-11-29: it read «إخفاء» over a closed section).
-function syncQuick(){
-  const quick=$('cwQuickToggle');if(!quick)return;
-  const open=root.classList.contains('cw-quick-open');quick.setAttribute('aria-expanded',String(open));
-  quick.textContent=open?'إخفاء التوليد السريع':'التوليد السريع وتعديل الأرقام بنفسك (متقدم)';
+// The «متقدم» toggle's text follows whether the quick generator's fields are shown
+// (owner QA 2026-11-29, R-16: back in step ١ it read «إخفاء» over hidden fields).
+function quickOpen(open){
+  const quick=$('cwQuickToggle');if(!root?.classList)return;
+  root.classList.toggle('cw-quick-open',open);if(!quick)return;
+  quick.setAttribute('aria-expanded',String(open));quick.textContent=open?'إخفاء التوليد السريع':'التوليد السريع وتعديل الأرقام بنفسك (متقدم)';
+}
+// Back to step ١ at the plot inputs (parking, setbacks), with the quick generator's
+// fields shown when the designer comes first.
+function backToPlot(){
+  step(1,{record:true});
+  if(root?.classList?.contains('cw-designer-first'))quickOpen(true);
+  plotRules.show();
+}
+// The parking refusal this brief would meet, in step ١'s words, or ''. Checked
+// on the request the first offered card would send; cards the page cannot build
+// yet (their own message says why) and the other plot checks stay with the paid
+// step's preflight, as before.
+const UPFRONT_CODES=new Set(['PLOT_PARKING_DOES_NOT_FIT','PLOT_PILOTIS_NEEDS_LEVELS']);
+function upfrontRefusal(base){
+  if($('cwType').value!=='residential')return '';
+  let plot,program,reading={};
+  try{plot=plotRules.command();}catch(e){return '';}   // a field error shows on generation
+  if(!plot.plot)return '';
+  const offered=['A','B','C'].find(id=>{const b=root.querySelector('[data-option="'+id+'"]');return b&&b.dataset.unavailable!=='true'&&!b.closest('article')?.hidden;});
+  try{program=residentialOptions.program(base,offered||'A');}catch(e){return '';}
+  try{reading=briefReader.command();}catch(e){}
+  const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program});
+  return refused&&UPFRONT_CODES.has(refused.code)?(refused.reason||refused.message):'';
+}
+// Step ٢'s note on the call ceiling uses the number the paid dialog will state.
+function callsHint(){
+  const hint=$('cwDesignerHint');if(!hint)return;
+  let reading={};try{reading=briefReader.command();}catch(e){}
+  hint.textContent='هذه البدائل توزّع الغرف بحد أعلى '+requestsText(generationCalls(reading.program))+'. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.';
 }
 // «هذه البدائل توزّع الغرف…» speaks of the alternatives, which an uploaded plan does not have.
 function syncDesignerHint(){const hint=$('cwDesignerHint');if(hint)hint.hidden=state?.designer_enabled!==true||$('cwStartMode')?.value==='upload';}
@@ -1200,7 +1231,7 @@ function mount(){
   <div id="cwGeneratedVersions" class="cw-card" hidden></div>
   <section id="cwJobProgress" class="cw-card cw-job-progress" aria-label="متابعة إعداد المخطط" hidden><strong id="cwJobPhase" role="status" aria-live="polite"></strong><progress id="cwJobActivity" aria-label="جارٍ تنفيذ المهمة"></progress><output id="cwJobElapsed" aria-live="off"></output><p id="cwJobHeartbeat" class="cw-muted" aria-live="off"></p><p class="cw-muted">يمكنك إغلاق الصفحة والعودة؛ نتابع المهمة نفسها ويظهر المخطط عند اكتماله.</p></section>
   <section data-step-panel="1"><form id="cwBriefForm" class="cw-card cw-form" novalidate><h2>صف مشروعك</h2><label for="cwType">نوع المبنى</label><select id="cwType"><option value="residential">سكني / عمارة / فيلا</option><option value="warehouse">مستودع / صناعي</option></select><label for="cwBrief">الوصف</label><textarea id="cwBrief" rows="6" maxlength="58000" placeholder="مثال: فيلا من دورين على أرض ٢٠ × ٣٠ م، أربع غرف نوم ومجلس قريب من المدخل…"></textarea><div class="cw-fields"><div><label for="cwWidth">عرض الأرض (م)</label><input id="cwWidth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwDepth">عمق الأرض (م)</label><input id="cwDepth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwLevels">عدد الأدوار</label><input id="cwLevels" type="text" inputmode="numeric" autocomplete="off" placeholder="غير محدد"></div></div><details id="cwBriefMore" class="cw-more"><summary>تفاصيل إضافية (اختياري)</summary><div id="cwBriefMoreBody"><h3>متطلبات تريد التحقق منها</h3><p class="cw-muted">أعداد أو مساحات محددة. اكتب بقية القيود في الوصف.</p><div class="cw-table-wrap"><table class="cw-req-table"><thead><tr><th>المتطلب</th><th>الاستخدام</th><th>القيمة</th><th></th></tr></thead><tbody id="cwRequirements"></tbody></table></div><button id="cwAddRequirement" type="button">+ إضافة متطلب</button></div></details><label class="cw-check"><input id="cwConfirmed" type="checkbox">راجعت الوصف والأرقام، وأؤكد استخدامها في التصميم.</label><button type="submit" class="cw-primary cw-next">التالي: اختيار التصميم <span aria-hidden="true">←</span></button></form></section>
-  <section data-step-panel="2" hidden><div class="cw-card cw-step-intro"><h2>اختر تصميمًا</h2><p class="cw-muted">كل خيار يرتّب غرفك بطريقة مختلفة. اختر واحدًا لنصمّمه لك.</p><p class="cw-muted cw-paid-note">يبدأ التصميم بعد تأكيدك، ويستغرق من دقيقتين لمبنى صغير إلى نحو ربع ساعة لمبنى من ثلاثة أدوار، ويستهلك من رصيد الذكاء الاصطناعي.</p><p id="cwDesignerHint" class="cw-muted" hidden>هذه البدائل توزّع الغرف بحد أعلى 12 طلبًا. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.</p></div><div class="cw-options"><article class="cw-card cw-option"><span class="cw-option-code">A</span><h2>استثمار المساحة</h2><p>تركيز على توزيع البرنامج المطلوب ضمن الأبعاد والقيود.</p><button data-option="A" data-mutate>توليد البديل A</button></article><article class="cw-card cw-option"><span class="cw-option-code">B</span><h2>وضوح الحركة</h2><p>تركيز على العلاقات بين الفراغات وقرب الأنشطة المرتبطة.</p><button data-option="B" data-mutate>توليد البديل B</button></article><article class="cw-card cw-option"><span class="cw-option-code">C</span><h2>المرونة والفصل</h2><p>تركيز على فصل الاستخدامات ومرونة التوسع المطلوبة.</p><button data-option="C" data-mutate>توليد البديل C</button></article></div><details id="cwGenerationSettings" class="cw-more"><summary>خيارات متقدمة</summary><label for="cwBudget">أقصى عدد لطلبات الذكاء الاصطناعي</label><select id="cwBudget"><option value="3">حتى 3 طلبات</option><option value="6">حتى 6 طلبات</option><option value="8" selected>حتى 8 طلبات</option><option value="12">حتى 12 طلبًا</option></select><p class="cw-muted">يحتاج كل دور نحو طلبين؛ الحد يمنع تجاوز العدد المختار، ويُرفع تلقائيًا إلى 12 لبرنامج مؤكد من ثلاثة أدوار أو أكثر ما لم تختر غيره.</p></details></section>
+  <section data-step-panel="2" hidden><div class="cw-card cw-step-intro"><h2>اختر تصميمًا</h2><p class="cw-muted">كل خيار يرتّب غرفك بطريقة مختلفة. اختر واحدًا لنصمّمه لك.</p><p class="cw-muted cw-paid-note">يبدأ التصميم بعد تأكيدك، ويستغرق من دقيقتين لمبنى صغير إلى نحو ربع ساعة لمبنى من ثلاثة أدوار، ويستهلك من رصيد الذكاء الاصطناعي.</p><p id="cwDesignerHint" class="cw-muted" hidden>هذه البدائل توزّع الغرف بعدد محدود من طلبات الذكاء الاصطناعي تراه قبل البدء. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.</p></div><div class="cw-options"><article class="cw-card cw-option"><span class="cw-option-code">A</span><h2>استثمار المساحة</h2><p>تركيز على توزيع البرنامج المطلوب ضمن الأبعاد والقيود.</p><button data-option="A" data-mutate>توليد البديل A</button></article><article class="cw-card cw-option"><span class="cw-option-code">B</span><h2>وضوح الحركة</h2><p>تركيز على العلاقات بين الفراغات وقرب الأنشطة المرتبطة.</p><button data-option="B" data-mutate>توليد البديل B</button></article><article class="cw-card cw-option"><span class="cw-option-code">C</span><h2>المرونة والفصل</h2><p>تركيز على فصل الاستخدامات ومرونة التوسع المطلوبة.</p><button data-option="C" data-mutate>توليد البديل C</button></article></div><details id="cwGenerationSettings" class="cw-more"><summary>خيارات متقدمة</summary><label for="cwBudget">أقصى عدد لطلبات الذكاء الاصطناعي</label><select id="cwBudget"><option value="3">حتى 3 طلبات</option><option value="6">حتى 6 طلبات</option><option value="8" selected>حتى 8 طلبات</option><option value="12">حتى 12 طلبًا</option></select><p class="cw-muted">يحتاج كل دور نحو طلبين؛ الحد يمنع تجاوز العدد المختار، ويُرفع تلقائيًا إلى 12 لبرنامج مؤكد من ثلاثة أدوار أو أكثر ما لم تختر غيره.</p></details></section>
   <section data-step-panel="3" hidden><div id="cwReviewEmpty" class="cw-card"><h2>لا يوجد مخطط بعد</h2><p>صف مشروعك واختر تصميمًا لتبدأ المراجعة.</p></div><div id="cwReviewContent" hidden><div class="cw-review-bar"><div class="cw-pick"><label for="cwLevel">الدور</label><select id="cwLevel"></select></div><div class="cw-pick"><label for="cwRevision">النسخة</label><select id="cwRevision"></select></div></div><label id="cwEditApprovalNotice" class="cw-check cw-card cw-notice" hidden><input id="cwEditApprovalConfirm" type="checkbox">أفهم أن أي تعديل ينشئ مسودة جديدة تحتاج اعتمادًا، وأن النسخة المعتمدة تبقى محفوظة.</label><div class="cw-review"><div class="cw-card cw-plan-card"><div class="cw-drawing"><svg id="cwPlan" role="group" aria-label="المخطط القابل للاختيار"></svg><p id="cwExtent"></p></div></div><aside class="cw-card cw-rooms"><form id="cwSelection" hidden><h3 id="cwSelectedName"></h3><div class="cw-fields cw-fields-2"><div><label for="cwW">العرض (م)</label><input id="cwW" type="number" step="any" min=".01"></div><div><label for="cwD">العمق (م)</label><input id="cwD" type="number" step="any" min=".01"></div></div><details class="cw-position-details"><summary>الموضع (X/Z)</summary><div class="cw-fields cw-fields-2"><div><label for="cwX">X (م)</label><input id="cwX" type="number" step="any"></div><div><label for="cwZ">Z (م)</label><input id="cwZ" type="number" step="any"></div></div></details><div class="cw-actions"><button id="cwSaveGeometry" type="submit" class="cw-primary" data-mutate>حفظ التعديل</button><button id="cwLock" type="button" data-mutate>قفل الفراغ</button></div></form><details id="cwSpacesBox" class="cw-spaces-box"><summary>الغرف والمساحات</summary><div id="cwSpaces" class="cw-space-list"></div></details><p class="cw-hint">اضغط غرفة في المخطط لتعديل مقاسها.</p></aside></div><section class="cw-card cw-findings" aria-labelledby="cwIssuesTitle"><h2 id="cwIssuesTitle">ملاحظات المراجعة</h2><p id="cwIssuesSummary" class="cw-findings-summary" role="status"></p><ul id="cwIssues" class="cw-issues"></ul><details class="cw-more"><summary>تفاصيل الفحوصات والقياسات</summary><div class="cw-table-wrap"><table><tbody id="cwChecks"></tbody></table></div><div class="cw-table-wrap"><table><tbody id="cwMetrics"></tbody></table></div><p class="cw-muted">الفحوصات تخص نطاقها فقط؛ المتطلبات غير المقاسة تحتاج مراجعة مختص.</p></details></section><section id="cwAssumptionsCard" class="cw-card cw-assumptions-card" hidden><h2>افتراضات التصميم</h2><ul id="cwAssumptions"></ul><button id="cwAssumptionsMore" type="button" class="cw-link" aria-expanded="false" hidden></button></section><section class="cw-card cw-approve-card" aria-labelledby="cwApproveTitle"><h2 id="cwApproveTitle">اعتماد المخطط</h2><p id="cwApprovalNote" role="status"></p><button id="cwApprovalFix" type="button" hidden>إزالة السطح الافتراضي</button><label class="cw-check"><input id="cwApproveConfirm" type="checkbox">راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.</label><button id="cwApprove" class="cw-primary" data-mutate disabled>اعتماد المخطط</button></section><section class="cw-card cw-chat-card"><h2>تعديل بالكتابة</h2><form id="cwChatForm"><label for="cwChat">ما الذي تريد تغييره؟</label><textarea id="cwChat" rows="3" maxlength="6000" placeholder="مثال: انقل منطقة التجهيز بجوار الشحن، مع الحفاظ على الأقفال الحالية."></textarea><p class="cw-muted">يستخدم الذكاء الاصطناعي (حتى 3 طلبات من الرصيد). كل تعديل يصبح مسودة جديدة، والأقفال محفوظة.</p><button id="cwChatSubmit" type="submit" data-mutate>إرسال التعديل</button><p id="cwChatHint" class="cw-muted" hidden></p></form></section><details id="cwMore" class="cw-card cw-more cw-advanced-tools"><summary>أدوات متقدمة</summary><div id="cwMoreBody"><div class="cw-actions"><button id="cwRestore" data-mutate>استعادة كمسودة جديدة</button></div><button id="cwCompare">عرض المقارنة</button><label class="cw-check"><input id="cwEngineerIds" type="checkbox">إظهار المعرّفات الهندسية (للمهندس)</label><details><summary>مصادر المتطلبات وفرق النسخ</summary><pre id="cwRequirementEvidence"></pre><pre id="cwDiff"></pre></details></div></details></div></section>
   <section data-step-panel="4" hidden class="cw-card cw-final"><h2>المخطط المعتمد</h2><p id="cwExportNote"></p><button id="cwCompleteOpenings" type="button" class="cw-primary" data-mutate hidden>إكمال قيم المجسّم</button><button id="cwShow3D" class="cw-primary" disabled>عرض المجسّم ثلاثي الأبعاد</button><div id="cwViewer" hidden aria-label="عارض النسخة المعتمدة"></div><h3 class="cw-downloads-title">تنزيل</h3><div class="cw-actions cw-downloads" role="group" aria-label="تنزيل ملفات النسخة"><button data-format="pdf" disabled>المخطط PDF</button><button data-format="svg" disabled>صورة الدور SVG</button><button data-format="svg" data-levels="all" disabled>كل الأدوار SVG</button></div><details class="cw-more"><summary>ملفات للمهندس</summary><div class="cw-actions" role="group" aria-label="ملفات للمهندس"><button id="cwReceiptDownload" type="button" hidden>بيان آخر ملف (JSON)</button><button data-format="dxf" disabled>DXF</button><button data-format="dxf" data-levels="all" disabled>DXF كل الأدوار</button><button data-format="ifc" disabled>IFC4</button><button data-format="gltf" disabled>3D (glTF)</button><button data-format="review">ملف مراجعة</button></div><p class="cw-muted">ملفات PDF وSVG وDXF لوحات بمقياس رسم قياسي: جدران بسماكتها في النموذج، وأبواب ونوافذ ودرج، وأبعاد بالمتر، ومساحات صافية. اتجاه فتح الأبواب افتراض رسم. «كل الأدوار» يضع أدوار النسخة كلها في ملف واحد، وفي DXF كل دور على طبقاته (L0- وL1-). IFC4 يصدّر الجدران والأبواب والنوافذ والبلاطات والدرج والفراغات بمساحاتها الصافية والإجمالية، والسطح كمنطقة مرجعية، وما لا يصدّره مذكور في بيانه. ليست مخططات تنفيذية أو نموذجًا إنشائيًا.</p></details></section>
   <dialog id="cwPaidConfirm" class="cw-dialog" aria-labelledby="cwPaidConfirmTitle"><form method="dialog"><h2 id="cwPaidConfirmTitle">بدء توليد بالذكاء الاصطناعي؟</h2><p id="cwPaidConfirmText"></p><div class="cw-actions"><button id="cwConfirmGenerate" value="go" class="cw-primary">ابدأ التوليد</button><button id="cwCancelGenerate" value="cancel">ليس الآن</button></div></form></dialog>
@@ -1257,7 +1288,7 @@ function mount(){
   showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',true);}));
   briefEditor=createBriefEditor(root,{storageKey:draftKey,onError:safeError,siteOptional:()=>planUpload?.plotOptional()===true});
   residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,issueNames,scopeNames,
-    confirmedProgram:()=>briefReader?.current()??null});
+    confirmedProgram:()=>briefReader?.current()??null,parking:()=>plotRules?.placement()??null});
   const resumeButton=el('button','استئناف المراحل المحفوظة · استدعاء مدفوع',$('cwRecoverJob').parentElement);resumeButton.id='cwResumeJob';resumeButton.type='button';resumeButton.hidden=true;
   const toDesigner=el('button','صمّم المشروع بالكامل بالذكاء',$('cwRecoverJob').parentElement,'cw-primary');toDesigner.id='cwToDesigner';toDesigner.type='button';toDesigner.hidden=true;
   toDesigner.addEventListener('click',()=>{toDesigner.hidden=true;step(1);$('cwDesigner').scrollIntoView({block:'center'});$('cwDesignFull').focus();status('وصفك محفوظ في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');});
@@ -1286,7 +1317,11 @@ function mount(){
   const sourceGenerate=el('button','قراءة المخطط وحفظ مسودة',null,'cw-primary');sourceGenerate.id='cwGenerateSource';sourceGenerate.type='button';sourceGenerate.dataset.mutate='';sourceGenerate.hidden=true;
   root.querySelector('[data-step-panel="2"] .cw-card').append(sourceGenerate);
   sourceGenerate.addEventListener('click',()=>run(()=>generation('A')));
-  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');if(!uploaded){residentialOptions.validate();residentialOptions.prepare(confirmedProgram);}root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر تصميمًا لنبدأ؛ ستراجعه قبل الاعتماد.');step(2,{record:true});}catch(err){safeError(err);}});
+  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');let note='';if(!uploaded){residentialOptions.validate();note=residentialOptions.prepare(confirmedProgram)||'';
+    // Owner QA 2026-11-29 (R-3): parking the server would refuse is said here, in step ١,
+    // before any option card is offered, never after one is picked.
+    const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refused,true);return;}}
+    root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر تصميمًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''));step(2,{record:true});}catch(err){safeError(err);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
   designer.innerHTML='<h2 id="cwDesignerTitle">صمّم بالذكاء الاصطناعي <span class="cw-muted">(تجريبي)</span></h2><ul class="cw-designer-points"><li>يقرأ وصفك كما كتبته، لأي نوع مبنى.</li><li>يرسم المخططات والمقاطع والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يفحص التصميم بمعايير ACS ويكتب تقريرًا بكل افتراض.</li></ul><p class="cw-muted cw-designer-time">مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب يوميًا. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، ويمكنك مغادرة الصفحة والعودة.</p><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
@@ -1297,7 +1332,7 @@ function mount(){
   // With the designer, step 1 is the brief and one action; the quick generator
   // (reading the numbers, fields, alternatives) waits behind «متقدم».
   const quick=el('button','التوليد السريع وتعديل الأرقام بنفسك (متقدم)',null,'cw-quiet cw-quick-toggle');quick.id='cwQuickToggle';quick.type='button';quick.hidden=true;quick.setAttribute('aria-expanded','false');
-  quick.addEventListener('click',()=>{root.classList.toggle('cw-quick-open',!root.classList.contains('cw-quick-open'));syncQuick();});
+  quick.addEventListener('click',()=>quickOpen(!root.classList.contains('cw-quick-open')));
   designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
   designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما رسمه المصمم لهذه النسخة: المخططات وملف AutoCAD والمجسم والتقرير والصور. هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
@@ -1324,6 +1359,7 @@ function mount(){
     if(packet)renderState(state,{keepStep:true}).catch(safeError);
   });
   $('cwType').addEventListener('change',projectCopy);
+  $('cwBudget')?.addEventListener('change',callsHint);
   $('cwApproveConfirm').addEventListener('change',syncApproval);
   $('cwApprovalFix').addEventListener('click',()=>{$('cwRoof')?.click();});
   $('cwApprove').addEventListener('click',()=>run(async()=>{const transcribed=state.authority?.source_transcription===true;const data=await api({action:'approve',expected_head:state.head,confirmed:true,acknowledge_concept_only:true,...(transcribed?{acknowledge_transcription:true}:{})},true);await renderState(data);step(4,{record:true});status(transcribed?TRANSCRIPTION.approved:'اعتُمد المخطط. اعرض المجسّم أو نزّل ملفاته.');}));

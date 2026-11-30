@@ -30,20 +30,34 @@ export function residentialOptions({units,scope='total',levels,width,depth,bedro
   if(total<levels)throw new Error('عدد الشقق أقل من الأدوار؛ وضّح توزيع الأدوار غير السكنية في وصفك.');
   const distribution=Array.from({length:levels},(_,i)=>Math.floor(total/levels)+(i<total%levels?1:0));
   const variants=[{id:'A',title:'صالة أوسع',bedrooms:2,majlis:0,why:'يعطي مساحة أكبر لاجتماع الأسرة.',tradeoff:'عدد غرف نوم أقل من خيار الأسرة الكبيرة.'},{id:'B',title:'غرف أكثر للأسرة',bedrooms:3,majlis:0,why:'يوفر غرفًا مستقلة لعدد أكبر من أفراد الأسرة.',tradeoff:'تقل المساحة المتاحة للصالة عند ثبات مساحة الشقة.'},{id:'C',title:'خصوصية الضيوف',bedrooms:2,majlis:1,why:'يفصل استقبال الضيوف عن حركة الأسرة.',tradeoff:'المجلس ومدخله يحتاجان مساحة إضافية.'}];
+  // A fixed bedroom count gives every card the same bedrooms: «غرف أكثر للأسرة»
+  // would then add none, so it is not offered (owner QA 2026-11-29, R-6).
+  const fixedBeds=!(bedrooms===''||bedrooms==null);
+  const offered=id=>!(fixedBeds&&id==='B');
+  const wanted=guests==='separate'?'C':purpose==='family'&&offered('B')?'B':'A';
   return variants.map(o=>{
-    const count=bedrooms===''||bedrooms==null?o.bedrooms:Number(bedrooms), baths=bathrooms===''||bathrooms==null?2:Number(bathrooms);
+    const count=fixedBeds?Number(bedrooms):o.bedrooms, baths=bathrooms===''||bathrooms==null?2:Number(bathrooms);
     if(!Number.isInteger(count)||count<1||count>8||!Number.isInteger(baths)||baths<1||baths>8)throw new Error('راجع عدد غرف النوم ودورات المياه لكل شقة.');
     const majlis=guests==='separate'?1:guests==='none'?0:o.majlis;
     const areas={bedroom:12,living:o.id==='A'?24:18,kitchen:10,bathroom:4.5,majlis:18,circulation:10};
     const estimatedUnitArea=(count*areas.bedroom+areas.living+areas.kitchen+baths*areas.bathroom+majlis*areas.majlis+areas.circulation)*1.15;
     const available=Number(width)*Number(depth),required=estimatedUnitArea*Math.max(...distribution)+25;
     return {...o,bedrooms:count,bathrooms:baths,majlis,total,distribution,scope,units,areas,
-      recommended:(guests==='separate'?o.id==='C':purpose==='family'?o.id==='B':o.id==='A'),
+      offered:offered(o.id),recommended:o.id===wanted,
       estimatedUnitArea:Math.round(estimatedUnitArea),requiredFloorArea:Math.round(required),
       feasible:Number.isFinite(available)&&available>0&&required<=available,
       feasibilityNote:'تقدير مساحة أولي يشمل حركة داخلية و15٪ للجدران و25 م² للنواة المشتركة؛ لا يشمل الارتدادات والمواقف. يفحص التوزيع والفتحات بعد التوليد.'};
   });
 }
+
+// Arabic names of the apartment livability notes (acs_apartment_quality.py).
+export const APARTMENT_ISSUE_NAMES = Object.freeze({
+  APT_LIVING_SMALLER_THAN_BEDROOM: 'الصالة أصغر من غرفة نوم',
+  APT_ROOM_PROPORTION: 'غرفة طويلة ضيقة (أطول من ضعف عرضها)',
+  APT_UNITS_UNBALANCED: 'شقق الدور غير متوازنة',
+  APT_LIFT_MISSING: 'مبنى من أربعة أدوار فأكثر بلا مصعد',
+  APT_OPTION_LIVING_SMALL: 'الصالة أصغر مما يعد به خيار «صالة أوسع»',
+});
 
 // ── One villa or house: the step-01 villa program ───────────────────────────
 // The fields become confirmed requirement rows (room_count per role and

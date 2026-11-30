@@ -74,17 +74,21 @@ print(json.dumps(out))`, cases);
   assert.equal(server[0], 'PLOT_PARKING_DOES_NOT_FIT', 'the live request');
 });
 
-await check('the live refusal names the assumption, the capacity and the three fixes, in Arabic', () => {
-  const {message} = plotPreflight(LIVE);
-  for (const part of ['المواقف المطلوبة 9', '1.5 موقف لكل شقة × 6 شقق', 'إلا لنحو 6', '«عدد المواقف»', 'افتراض قابل للتعديل',
-    '«تحت المبنى في الدور الأرضي (بيلوتي)»', '«بدون مواقف في هذا المقترح', 'لم يُرسل أي طلب ولم يُستهلك أي رصيد', 'الخطوة 01'])
+await check('the live refusal says what is short and the one choice to make, in two plain Arabic sentences', () => {
+  // Owner QA 2026-11-29 (R-3): a ~90-word paragraph in the status line that named
+  // «الخطوة 01» while the steps read ١ to ٤.
+  const {message, reason} = plotPreflight(LIVE);
+  assert.equal(reason, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  assert.equal(reason.split(/[.؟!]\s/).length, 2, 'two sentences');
+  assert.ok(reason.split(/\s+/).length <= 30, reason.split(/\s+/).length + ' words');
+  for (const part of [reason, 'لم يُرسل أي طلب ولم يُستهلك أي رصيد', 'الخطوة ١'])
     assert.ok(message.includes(part), part + ' in ' + message);
-  assert.ok(!/[A-Z]{3,}/.test(message), 'no raw code');
+  assert.ok(!message.includes('01') && !/[A-Z]{3,}/.test(message), 'no «01», no raw code');
   // Step 01 shows the requirement against the capacity whether it fits or not.
   const fits = preview({levels: 3, units: 4, width: 20, depth: 25, placement: 'pilotis'});
   assert.match(summaryText(fits, 'pilotis'), /المواقف المطلوبة 6 \(افتراض نظامي: 1\.5 موقف لكل شقة × 4 شقق مقربة للأعلى\)؛ السعة التقديرية 11 في الدور الأرضي\./);
   const typed = preview({levels: 3, units: 6, width: 20, depth: 25, count: 8});
-  assert.match(summaryText(typed, 'front_setback'), /المواقف المطلوبة 8 \(من إدخالك\) ولا يتسع الارتداد الأمامي بطول 20 م إلا لنحو 6.*قلّل «عدد المواقف» إلى 6 أو أقل/);
+  assert.match(summaryText(typed, 'front_setback'), /عدد المواقف الذي أدخلته 8 ولا يتسع الارتداد الأمامي إلا لـ6\. قلّل «عدد المواقف» إلى 6، أو اختر في «مكان المواقف» «تحت المبنى»\./);
 });
 
 // ── the shipped generate handler, run on stubs ──────────────────────────────
