@@ -3,9 +3,10 @@
 Offline and unpaid, as test_photoreal.py: fal's queue and CDN are a scripted
 stand-in behind acs_photoreal._http (a request id per submission, statuses and
 results per request), the renders table is a PostgREST stand-in with the rules
-of 20261130210000_acs_photoreal_album_video.sql (one job per project, an album's
-views being one job; the columns a member may write; the usage counts per kind),
-and the private bucket is an in-memory dict. No key, no network, no database.
+of 20261130210000_acs_photoreal_album_video.sql and
+20261130231500_acs_photoreal_ledger.sql (one job per project, an album's views
+being one job; the rows written only by the begin/record RPCs; the usage counts
+per kind), and the private bucket is an in-memory dict. No key, no network, no database.
 The database's own rules are tested on PostgreSQL in
 test_photoreal_album_video_postgres.py; the page in test_photoreal_album_ui.mjs
 and test_photoreal_album_video_browser.cjs.
@@ -13,12 +14,10 @@ and test_photoreal_album_video_browser.cjs.
 import asyncio
 import base64
 import copy
-from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sys
 import unittest
-import urllib.parse
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
@@ -42,8 +41,6 @@ CDN_IMAGE = "https://v3b.fal.media/files/zebra/render-%s.png"
 CDN_VIDEO = "https://v3b.fal.media/files/b/0a84ab51/output.mp4"
 MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 4096
 CAPTURES = [T.png(1536, 864 - 40 * i) for i in range(6)]
-INSERTABLE = {"id", "project_id", "revision_id", "model", "unit_price_usd", "lighting", "view_source", "capture_path",
-              "kind", "album_id", "album_index", "view_name", "duration_s", "source_render_id", "end_render_id"}
 
 
 def iso(seconds_ago=0):
@@ -51,78 +48,10 @@ def iso(seconds_ago=0):
 
 
 class Store(T.Store):
-    """acs_photoreal_renders as PostgREST answers the member, with the album and
-    video columns and the one-job rule of 20261130210000."""
-
-    def add(self, render_id, state="SUCCEEDED", actor=ACTOR, age_s=60, request_id=T.REQUEST, project=PROJECT,
-            kind="image", album_id=None, album_index=None, price=0.08, duration=None, failed_code=None):
-        super().add(render_id, state=state, actor=actor, age_s=age_s, request_id=request_id, project=project)
-        row = self.rows[render_id]
-        row.update(kind=kind, album_id=album_id, album_index=album_index,
-                   view_name=VIEWS[album_index] if album_index is not None else None, duration_s=duration,
-                   source_render_id=None, end_render_id=None, unit_price_usd=price,
-                   error_code=failed_code if state == "FAILED" else None)
-        if kind == "video":
-            row.update(capture_path=None, model=P.VIDEO_MODEL["id"],
-                       result_path=project + "/" + render_id + "/video.mp4" if state == "SUCCEEDED" else None)
-        return row
-
-    def _request(self, method, path, payload=None, prefer=None):
-        split = urllib.parse.urlsplit(path)
-        if split.path == "/rest/v1/rpc/acs_photoreal_usage":
-            with self.lock:
-                self.calls.append((method, path))
-                self.exclude_seen.append(payload["p_exclude"])
-                cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-                recent = [r for r in self.rows.values() if datetime.fromisoformat(r["created_at"]) > cutoff]
-                mine = [r for r in recent if r["created_by"] == self.actor and r["state"] != "FAILED"]
-                return {"account": sum(1 for r in mine if r.get("kind", "image") == "image"),
-                        "albums": len({r["album_id"] for r in mine if r.get("kind") == "album_item"}),
-                        "videos": sum(1 for r in mine if r.get("kind") == "video"),
-                        "spend_usd": self.extra_spend + sum(
-                            r["unit_price_usd"] for r in recent if r["created_by"] not in payload["p_exclude"]
-                            and not (r["state"] == "FAILED" and r["fal_request_id"] is None))}
-        return super()._request(method, path, payload, prefer)
-
-    def _table(self, method, query, payload):
-        def match(row):
-            for key in ("project_id", "id", "state", "album_id"):
-                if key in query and str(row.get(key)) != query[key][3:]:
-                    return False
-            return True
-        if method == "GET":
-            found = [r for r in self.rows.values() if match(r)]
-            if query.get("order", "").startswith("album_index"):
-                found.sort(key=lambda r: r.get("album_index") or 0)
-            else:
-                found.sort(key=lambda r: r["created_at"], reverse=True)
-            return [copy.deepcopy(r) for r in found][:int(query.get("limit", 100))]
-        if method == "POST":
-            if payload["id"] in self.rows:
-                return []
-            assert set(payload) <= INSERTABLE, "only the columns the member may insert: %s" % set(payload)
-            kind = payload.get("kind", "image")
-            for r in self.rows.values():
-                if r["project_id"] == payload["project_id"] and r["state"] == "RUNNING" and (
-                        payload.get("album_id") is None or r.get("album_id") != payload.get("album_id")):
-                    raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
-            if kind == "album_item":
-                assert payload["capture_path"] == payload["project_id"] + "/" + payload["id"] + "/capture"
-                assert 0 <= payload["album_index"] < 6 and payload["view_name"] in VIEWS
-                if any(r.get("album_id") == payload["album_id"] and r.get("album_index") == payload["album_index"]
-                       for r in self.rows.values()):
-                    raise PlanError("STORE_UNAVAILABLE", "duplicate view")
-            if kind == "video":
-                assert "capture_path" not in payload and payload["duration_s"] in (5, 10)
-                source = self.rows.get(payload["source_render_id"])
-                assert source and source["project_id"] == payload["project_id"] and source["state"] == "SUCCEEDED"
-            row = dict({"kind": "image", "album_id": None, "album_index": None, "view_name": None, "duration_s": None,
-                        "source_render_id": None, "end_render_id": None, "capture_path": None}, **payload)
-            row.update(created_by=self.actor, state="RUNNING", fal_request_id=None, result_path=None, error_code=None,
-                       created_at=iso(), submitted_at=None, finished_at=None)
-            self.rows[row["id"]] = row
-            return [copy.deepcopy(row)]
-        return super()._table(method, query, payload)
+    """acs_photoreal_renders and its RPCs as test_photoreal.Store models them,
+    with every kind: the album and video columns, the one-job rule of
+    20261130210000 (an album's views being one job) and the counts per kind of
+    20261130231500."""
 
 
 class Fal:
@@ -185,6 +114,7 @@ class Base(unittest.TestCase):
         for held in (P._REQUESTS, P._LAST, P._SIZES):
             held.clear()
         P._FOLLOWING.clear()
+        P._OPENED_ALBUMS.clear()
         self.store, self.bucket, self.fal = Store(), T.Bucket(), Fal()
         self.spawned, self.alerts, self.slept = [], [], []
         for p in (patch.object(P, "_http", self.fal), patch.object(DW, "object_request", self.bucket),
@@ -615,6 +545,10 @@ class VideoLimits(Base):
         self.assertIn("جولة الفيديو وقتًا أطول", self.refused("PHOTOREAL_TIMEOUT", self.video))
         self.assertAlmostEqual(P.LEDGER.spend(), 0.35)
         self.assertEqual(P.LEDGER.account(ACTOR, "video"), 0)
+        self.assertEqual(self.store.rows[VIDEO]["state"], "UNCERTAIN", "the database keeps it in the cap too")
+        self.assertAlmostEqual(self.store.spend(), 0.35 + 0.08, msg="the clip and its still")
+        self.assertEqual(P.usage(self.store)["videos"], 0)
+        self.assertEqual(P.view(self.store.rows[VIDEO])["state"], "FAILED", "for the owner it failed, uncounted")
 
     def test_without_a_key_nothing_happens(self):
         with patch.dict("os.environ", {"FAL_KEY": ""}):
