@@ -2,26 +2,28 @@
 """«ألبوم صور واقعية» and «جولة فيديو» on real PostgreSQL (owner 2026-11-30, acs_photoreal).
 
 Applies every migration in supabase/migrations, including
-20261130210000_acs_photoreal_album_video.sql, to an isolated socket-less
-cluster with the synthetic auth/storage stubs of
-test_plan_rpc_membership_postgres, then writes albums and videos as synthetic
-members: an album’s six views run together as one job while nothing else runs
-in the project (the same refusal name as the old unique index); a later view
-joins only the album its own member opened, as it was opened, within 10
-minutes; the kind, album and video columns hold together (checks), a video’s
-stills are finished renders of the same project (foreign keys and the insert
-policy) and its file is <project>/<render>/video.mp4; acs_photoreal_usage
-counts images, albums (once, unless every view failed) and videos per account
-and every kind’s price for the day’s cap; acs_photoreal_release_stale waits 25
-minutes for an album and 15 for the rest; the private bucket takes video/mp4
-and the video name; the project’s deletion lists the MP4 and removes the rows.
-Never touches a configured database. Missing PostgreSQL is a FAILURE, never a
-skip.
+20261130210000_acs_photoreal_album_video.sql and
+20261130231500_acs_photoreal_ledger.sql, to an isolated socket-less cluster
+with the synthetic auth/storage stubs of test_plan_rpc_membership_postgres,
+then starts albums and videos as synthetic members through
+acs_photoreal_begin and moves them through acs_photoreal_record: an album’s six
+views run together as one job while nothing else runs in the project (the same
+refusal name as the old unique index); a later view joins only the album its
+own member opened, as it was opened (its time of day and view source), within
+10 minutes; the kind, album and video columns hold together (checks), a video’s
+stills are finished renders of the same project (foreign keys and begin) and
+its file is <project>/<render>/video.mp4, priced by its seconds;
+acs_photoreal_usage counts images, albums (once, unless every view failed) and
+videos per account, and the platform’s spend every kind’s price for the day’s
+cap; acs_photoreal_release_stale waits 25 minutes for an album and 15 for the
+rest; the private bucket takes video/mp4 and the video name; the project’s
+deletion waits for a running or uncertain render, lists the MP4 and removes the
+rows. Never touches a configured database. Missing PostgreSQL is a FAILURE,
+never a skip.
 
-As in test_photoreal_postgres, the single-user backend does not enforce row
-security, so each row-policy check evaluates the migration’s own predicate,
-read back from pg_policy, for that row as that caller; privileges,
-constraints, foreign keys, indexes and triggers are enforced for real.
+Privileges, constraints, foreign keys, indexes and triggers are enforced for
+real; a constraint or trigger is checked by a write of the table’s owner (the
+role the functions run as), since members write no row.
 
     PG_BINDIR=/usr/lib/postgresql/16/bin python tests/remediation/test_photoreal_album_video_postgres.py
 """
@@ -47,50 +49,44 @@ q = M.quote
 
 
 def view_row(render, project, album, index, lighting="day", source="approved", view=None):
-    return ("insert into public.acs_photoreal_renders(id,project_id,model,unit_price_usd,lighting,view_source,"
-            "capture_path,kind,album_id,album_index,view_name) values (%s,%s,'fal-ai/nano-banana-2/edit',0.08,%s,%s,"
-            "%s,'album_item',%s,%s,%s);" % (q(render), q(project), q(lighting), q(source),
+    """An album view as the table’s owner writes it (constraint checks)."""
+    return ("insert into public.acs_photoreal_renders(id,project_id,created_by,model,unit_price_usd,lighting,view_source,"
+            "capture_path,kind,album_id,album_index,view_name) values (%s,%s,%s,'fal-ai/nano-banana-2/edit',0.08,%s,%s,"
+            "%s,'album_item',%s,%s,%s);" % (q(render), q(project), q(EDITOR), q(lighting), q(source),
                                             q(project + "/" + render + "/capture"), q(album), index,
                                             q(view or VIEWS[index])))
 
 
 def video_row(render, project, source_render, duration=5, end=None, price="0.35", extra_columns="", extra_values=""):
-    return ("insert into public.acs_photoreal_renders(id,project_id,model,unit_price_usd,lighting,view_source,"
-            "kind,duration_s,source_render_id%s%s) values (%s,%s,'fal-ai/kling-video/v2.6/pro/image-to-video',%s,'day',"
+    """A video as the table’s owner writes it (constraint checks)."""
+    return ("insert into public.acs_photoreal_renders(id,project_id,created_by,model,unit_price_usd,lighting,view_source,"
+            "kind,duration_s,source_render_id%s%s) values (%s,%s,%s,'fal-ai/kling-video/v2.6/pro/image-to-video',%s,'day',"
             "'approved','video',%s,%s%s%s);" % (",end_render_id" if end else "", extra_columns, q(render), q(project),
-                                                price, duration, q(source_render), "," + q(end) if end else "",
-                                                extra_values))
+                                                q(EDITOR), price, duration, q(source_render),
+                                                "," + q(end) if end else "", extra_values))
 
 
-def finish(render, project, part="render", request="req-0000000100"):
-    return ("update public.acs_photoreal_renders set fal_request_id=%s, submitted_at=now(), state='SUCCEEDED', "
-            "result_path=%s, finished_at=now() where id=%s;" % (q(request + render[-4:]), q(project + "/" + render + "/" + part),
-                                                               q(render)))
+def open_view(render, project, album, index, lighting="day", source="approved", view=None):
+    """An album view started through acs_photoreal_begin."""
+    return P.begin(project, render, "album_item", lighting=lighting, source=source, album=album, index=index,
+                   view=view or VIEWS[index])
 
 
-def fail_row(render, sent=True):
-    return ("update public.acs_photoreal_renders set state='FAILED', error_code='PHOTOREAL_FAILED'%s where id=%s;"
-            % (", fal_request_id=%s" % q("req-0000000200" + render[-4:]) if sent else "", q(render)))
+def clip(render, project, source_render, duration=5, end=None):
+    """A video started through acs_photoreal_begin."""
+    extra = {"duration": duration, "source_render": source_render}
+    if end:
+        extra["end"] = end
+    return P.begin(project, render, "video", lighting=None, source=None, **extra)
 
 
-def item(render, project, creator, album, index, lighting="day", source="approved", kind="album_item"):
-    """An album view as an insert would write it."""
-    return ("select %s::uuid id, %s::uuid project_id, %s::uuid created_by, 'RUNNING'::text state, "
-            "null::text fal_request_id, null::timestamptz submitted_at, null::text result_path, null::text error_code, "
-            "null::timestamptz finished_at, %s::text kind, %s::uuid album_id, %s::smallint album_index, "
-            "%s::text view_name, null::smallint duration_s, null::uuid source_render_id, null::uuid end_render_id, "
-            "%s::text lighting, %s::text view_source"
-            % (q(render), q(project), q(creator), q(kind), q(album), index, q(VIEWS[index]), q(lighting), q(source)))
+def finish(render, project, request="req-0000000100"):
+    return P.run(P.record(project, render, "submitted", request + render[-4:])) + P.run(P.record(project, render, "succeeded"))
 
 
-def clip(render, project, creator, source_render, end=None):
-    """A video as an insert would write it."""
-    return ("select %s::uuid id, %s::uuid project_id, %s::uuid created_by, 'RUNNING'::text state, "
-            "null::text fal_request_id, null::timestamptz submitted_at, null::text result_path, null::text error_code, "
-            "null::timestamptz finished_at, 'video'::text kind, null::uuid album_id, null::smallint album_index, "
-            "null::text view_name, 5::smallint duration_s, %s::uuid source_render_id, %s::uuid end_render_id, "
-            "'day'::text lighting, 'approved'::text view_source"
-            % (q(render), q(project), q(creator), q(source_render), "null" if end is None else q(end)))
+def fail_row(render, project, sent=True):
+    out = P.run(P.record(project, render, "submitted", "req-0000000200" + render[-4:])) if sent else ""
+    return out + P.run(P.record(project, render, "failed", code="PHOTOREAL_FAILED"))
 
 
 def object_policy(actor, name, label, expected):
@@ -160,140 +156,149 @@ def main():
                          % (q(project), q(EDITOR), q(project), q(VIEWER)))
         if not execute(fixtures, "synthetic fixtures"):
             return 1
-        ins = "acs_photoreal_render_insert"
         v = R[:6]                      # the album’s six views
         img, img2, vid, vid2, vid3 = R[6:11]
+        refused, started, answered, run = P.refused, P.started, P.answered, P.run
         sql = ""
 
         # ── an album is one job ─────────────────────────────────────────────
-        sql += M.as_user(EDITOR, view_row(v[0], PROJECT, ALBUM, 0, lighting="sunset"))
+        sql += M.as_user(EDITOR, started(open_view(v[0], PROJECT, ALBUM, 0, lighting="sunset"), "an editor opens an album"))
         sql += M.expect("(select kind='album_item' and album_index=0 and view_name='front' and state='RUNNING' "
-                        "from public.acs_photoreal_renders where id=%s)" % q(v[0]), "an editor opens an album: its first view runs")
+                        "and lighting='sunset' from public.acs_photoreal_renders where id=%s)" % q(v[0]),
+                        "its first view runs, at sunset")
         for index in (1, 2):
-            sql += M.as_user(EDITOR, view_row(v[index], PROJECT, ALBUM, index, lighting="sunset"))
+            sql += M.as_user(EDITOR, run(open_view(v[index], PROJECT, ALBUM, index, lighting="sunset")))
         sql += M.expect("(select count(*)=3 from public.acs_photoreal_renders where album_id=%s and state='RUNNING')"
                         % q(ALBUM), "its later views run beside it: one job")
-        sql += M.as_user(EDITOR, P.unique_refused(P.insert(img, PROJECT), "a single image waits for the album"))
-        sql += M.as_user(OWNER, P.unique_refused(view_row(R[20], PROJECT, ALBUM2, 0), "so does another album"))
-        sql += M.as_user(EDITOR, P.unique_refused(video_row(vid, PROJECT, v[0]), "and a video (the same refusal name)"))
-        sql += M.as_user(OWNER, P.insert(R[21], OTHER))
-        sql += M.expect("%s='RUNNING'" % P.state_of(R[21]), "another project is not held by the album")
-        sql += M.as_user(OWNER, "update public.acs_photoreal_renders set state='FAILED' where id=%s;" % q(R[21]))
+        sql += M.as_user(EDITOR, answered(P.begin(PROJECT, img), "PHOTOREAL_IN_PROGRESS", "a single image waits for the album"))
+        sql += M.as_user(OWNER, answered(open_view(R[20], PROJECT, ALBUM2, 0), "PHOTOREAL_IN_PROGRESS", "so does another album"))
+        sql += P.unique_refused(video_row(vid, PROJECT, v[0]), "and a video (the same refusal name, under any writer)")
+        sql += M.as_user(OWNER, started(P.begin(OTHER, R[21]), "another project is not held by the album"))
+        sql += M.as_user(OWNER, run(P.record(OTHER, R[21], "failed")))
         # Who may join it, and how.
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", item(v[3], PROJECT, EDITOR, ALBUM, 3, "sunset"), True,
-                                          "its member adds a later view"))
-        sql += M.as_user(OWNER, P.policy(ins, "polwithcheck", item(v[3], PROJECT, OWNER, ALBUM, 3, "sunset"), False,
+        sql += M.as_user(OWNER, answered(open_view(v[3], PROJECT, ALBUM, 3), "PHOTOREAL_INVALID",
                                          "another member cannot add to it"))
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", item(v[3], PROJECT, EDITOR, ALBUM, 3, "night"), False,
-                                          "nor with another time of day"))
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", item(v[3], PROJECT, EDITOR, ALBUM, 3, "sunset", "designer"),
-                                          False, "nor from the other model"))
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", item(v[3], OTHER, EDITOR, ALBUM, 3, "sunset"), False,
-                                          "nor in another project"))
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", item(v[3], PROJECT, EDITOR, ALBUM3, 3, "sunset"), False,
+        sql += M.as_user(EDITOR, answered(open_view(v[3], OTHER, ALBUM, 3), "PHOTOREAL_INVALID", "nor in another project"))
+        sql += M.as_user(EDITOR, answered(open_view(v[3], PROJECT, ALBUM3, 3), "PHOTOREAL_INVALID",
                                           "a later view needs its album’s first"))
-        sql += M.as_user(VIEWER, P.policy(ins, "polwithcheck", item(R[22], PROJECT, VIEWER, ALBUM3, 0), False,
-                                          "a viewer cannot open an album"))
-        sql += M.as_user(EDITOR, P.refused(view_row(R[23], PROJECT, ALBUM, 1, lighting="sunset"),
-                                           "one view per place in the album", ("23505",)))
-        sql += M.as_user(EDITOR, P.refused(view_row(R[23], PROJECT, ALBUM, 6, lighting="sunset", view="front"),
-                                           "six views at most", ("23514",)))
-        sql += M.as_user(EDITOR, P.refused(view_row(R[23], PROJECT, ALBUM, 3, lighting="sunset", view="roof"),
-                                           "only the six named views", ("23514",)))
-        sql += M.as_user(EDITOR, P.refused(
-            "insert into public.acs_photoreal_renders(id,project_id,model,unit_price_usd,lighting,view_source,"
-            "capture_path,kind) values (%s,%s,'fal-ai/nano-banana-2/edit',0.08,'day','approved',%s,'album_item');"
-            % (q(R[23]), q(OTHER), q(OTHER + "/" + R[23] + "/capture")), "an album view has its album", ("23514",)))
-        sql += M.as_user(EDITOR, P.refused(
-            "insert into public.acs_photoreal_renders(id,project_id,model,unit_price_usd,lighting,view_source,"
-            "capture_path,album_id,album_index,view_name) values (%s,%s,'fal-ai/nano-banana-2/edit',0.08,'day','approved',"
-            "%s,%s,3,'aerial');" % (q(R[23]), q(PROJECT), q(PROJECT + "/" + R[23] + "/capture"), q(ALBUM)),
-            "an image belongs to no album", ("23514",)))
-        sql += M.as_user(EDITOR, P.refused(
-            "insert into public.acs_photoreal_renders(id,project_id,model,unit_price_usd,lighting,view_source,"
-            "capture_path,kind) values (%s,%s,'fal-ai/nano-banana-2/edit',0.08,'day','approved',%s,'panorama');"
-            % (q(R[23]), q(OTHER), q(OTHER + "/" + R[23] + "/capture")), "three kinds only", ("23514",)))
-        sql += M.as_user(EDITOR, P.refused("update public.acs_photoreal_renders set album_index=4 where id=%s;" % q(v[1]),
-                                           "a view’s place is written once"))
-        sql += M.as_user(EDITOR, P.refused("update public.acs_photoreal_renders set kind='image' where id=%s;" % q(v[1]),
-                                           "and its kind"))
+        sql += M.as_user(VIEWER, M.denied(open_view(R[22], PROJECT, ALBUM3, 0), "a viewer cannot open an album"))
+        sql += M.as_user(EDITOR, answered(open_view(R[23], PROJECT, ALBUM, 1), "PHOTOREAL_INVALID",
+                                          "one view per place in the album"))
+        sql += refused(view_row(R[23], PROJECT, ALBUM, 1, lighting="sunset"), "and its unique index", ("23505",))
+        sql += M.as_user(EDITOR, answered(open_view(R[23], PROJECT, ALBUM, 6, view="front"), "PHOTOREAL_INVALID",
+                                          "six views at most"))
+        sql += refused(view_row(R[23], PROJECT, ALBUM, 6, lighting="sunset", view="front"), "and its check", ("23514",))
+        sql += M.as_user(EDITOR, answered(open_view(R[23], PROJECT, ALBUM, 3, view="roof"), "PHOTOREAL_INVALID",
+                                          "only the six named views"))
+        sql += refused(view_row(R[23], PROJECT, ALBUM, 3, lighting="sunset", view="roof"), "and its check", ("23514",))
+        sql += M.as_user(EDITOR, answered(P.begin(OTHER, R[23], "album_item"), "PHOTOREAL_INVALID",
+                                          "an album view has its album"))
+        sql += refused(
+            "insert into public.acs_photoreal_renders(id,project_id,created_by,model,unit_price_usd,lighting,view_source,"
+            "capture_path,kind) values (%s,%s,%s,'fal-ai/nano-banana-2/edit',0.08,'day','approved',%s,'album_item');"
+            % (q(R[23]), q(OTHER), q(EDITOR), q(OTHER + "/" + R[23] + "/capture")), "and its check", ("23514",))
+        sql += M.as_user(EDITOR, answered(P.begin(PROJECT, R[23], album=ALBUM, index=3, view="aerial"), "PHOTOREAL_INVALID",
+                                          "an image belongs to no album"))
+        sql += refused(
+            "insert into public.acs_photoreal_renders(id,project_id,created_by,model,unit_price_usd,lighting,view_source,"
+            "capture_path,album_id,album_index,view_name) values (%s,%s,%s,'fal-ai/nano-banana-2/edit',0.08,'day','approved',"
+            "%s,%s,3,'aerial');" % (q(R[23]), q(PROJECT), q(EDITOR), q(PROJECT + "/" + R[23] + "/capture"), q(ALBUM)),
+            "and its check", ("23514",))
+        sql += M.as_user(EDITOR, answered(P.begin(OTHER, R[23], "panorama"), "PHOTOREAL_INVALID", "three kinds only"))
+        sql += refused(
+            "insert into public.acs_photoreal_renders(id,project_id,created_by,model,unit_price_usd,lighting,view_source,"
+            "capture_path,kind) values (%s,%s,%s,'fal-ai/nano-banana-2/edit',0.08,'day','approved',%s,'panorama');"
+            % (q(R[23]), q(OTHER), q(EDITOR), q(OTHER + "/" + R[23] + "/capture")), "and its check", ("23514",))
+        sql += M.as_user(EDITOR, refused("update public.acs_photoreal_renders set album_index=4 where id=%s;" % q(v[1]),
+                                         "a view’s place is not the member’s to write"))
+        sql += M.as_user(EDITOR, refused("update public.acs_photoreal_renders set kind='image' where id=%s;" % q(v[1]),
+                                         "nor its kind"))
         sql += age(v[0], "11 minutes")
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", item(v[3], PROJECT, EDITOR, ALBUM, 3, "sunset"), False,
+        sql += M.as_user(EDITOR, answered(open_view(v[3], PROJECT, ALBUM, 3), "PHOTOREAL_ALBUM_CLOSED",
                                           "no view joins an album after 10 minutes"))
         sql += "update public.acs_photoreal_renders set created_at=now() where id=%s;" % q(v[0])
-        for index in (3, 4, 5):
-            sql += M.as_user(EDITOR, view_row(v[index], PROJECT, ALBUM, index, lighting="sunset"))
+        sql += M.as_user(EDITOR, started(open_view(v[3], PROJECT, ALBUM, 3, lighting="night", source="designer"),
+                                         "its member adds a later view"))
+        sql += M.expect("(select lighting='sunset' and view_source='approved' from public.acs_photoreal_renders "
+                        "where id=%s)" % q(v[3]), "with the album’s time of day and view source, whatever is asked")
+        for index in (4, 5):
+            sql += M.as_user(EDITOR, run(open_view(v[index], PROJECT, ALBUM, index, lighting="sunset")))
         # Partial failure: four views finish, two fail; the album counts once.
         for index in (0, 1, 2, 4):
             sql += M.as_user(EDITOR, finish(v[index], PROJECT))
-        sql += M.as_user(EDITOR, fail_row(v[3]))
-        sql += M.as_user(EDITOR, fail_row(v[5], sent=False))
-        sql += M.as_user(EDITOR, P.refused("update public.acs_photoreal_renders set result_path=%s where id=%s;"
-                                           % (q(PROJECT + "/" + v[0] + "/video.mp4"), q(v[0])),
-                                           "a view’s file is its render, never a video", ("23514",)))
+        sql += M.as_user(EDITOR, fail_row(v[3], PROJECT))
+        sql += M.as_user(EDITOR, fail_row(v[5], PROJECT, sent=False))
+        sql += refused("update public.acs_photoreal_renders set result_path=%s where id=%s;"
+                       % (q(PROJECT + "/" + v[0] + "/video.mp4"), q(v[0])),
+                       "a view’s file is its render, never a video", ("23514",))
+        sql += M.expect("(select result_path=%s from public.acs_photoreal_renders where id=%s)"
+                        % (q(PROJECT + "/" + v[0] + "/render"), q(v[0])), "as the database names it")
 
         # ── a video starts from finished stills of the project ──────────────
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", clip(vid, PROJECT, EDITOR, v[0]), True,
-                                          "a video starts from a finished view"))
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", clip(vid, PROJECT, EDITOR, v[0], end=v[2]), True,
-                                          "and may end on another (start and end frames)"))
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", clip(vid, PROJECT, EDITOR, v[3]), False,
-                                          "not from a failed one"))
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", clip(vid, PROJECT, EDITOR, v[0], end=v[5]), False,
+        sql += M.as_user(EDITOR, answered(clip(vid, PROJECT, v[3]), "PHOTOREAL_SOURCE_INVALID", "not from a failed one"))
+        sql += M.as_user(EDITOR, answered(clip(vid, PROJECT, v[0], end=v[5]), "PHOTOREAL_SOURCE_INVALID",
                                           "nor ending on a failed one"))
-        sql += M.as_user(VIEWER, P.policy(ins, "polwithcheck", clip(vid, PROJECT, VIEWER, v[0]), False,
-                                          "a viewer cannot start a video"))
-        sql += M.as_user(EDITOR, P.refused(video_row(vid, OTHER, v[0]), "nor from another project’s still", ("23503",)))
-        sql += M.as_user(EDITOR, P.refused(video_row(vid, PROJECT, v[0], duration=7, price="0.49"),
-                                           "5 or 10 seconds", ("23514",)))
-        sql += M.as_user(EDITOR, P.refused(video_row(vid, PROJECT, v[0], end=v[0]), "it ends elsewhere than it starts",
-                                           ("23514",)))
-        sql += M.as_user(EDITOR, P.refused(video_row(vid, PROJECT, v[0], extra_columns=",capture_path",
-                                                     extra_values="," + q(PROJECT + "/" + vid + "/capture")),
-                                           "a video has no capture of its own", ("23514",)))
-        sql += M.as_user(EDITOR, P.refused(
-            "insert into public.acs_photoreal_renders(id,project_id,model,unit_price_usd,lighting,view_source,kind) "
-            "values (%s,%s,'fal-ai/kling-video/v2.6/pro/image-to-video',0.35,'day','approved','video');"
-            % (q(vid), q(PROJECT)), "a video has its still and duration", ("23514",)))
-        sql += M.as_user(EDITOR, video_row(vid, PROJECT, v[0], end=v[2]))
+        sql += M.as_user(VIEWER, M.denied(clip(vid, PROJECT, v[0]), "a viewer cannot start a video"))
+        sql += M.as_user(EDITOR, answered(clip(vid, OTHER, v[0]), "PHOTOREAL_SOURCE_INVALID",
+                                          "nor from another project’s still"))
+        sql += refused(video_row(vid, OTHER, v[0]), "and its foreign key", ("23503",))
+        sql += M.as_user(EDITOR, answered(clip(vid, PROJECT, v[0], duration=7), "PHOTOREAL_INVALID", "5 or 10 seconds"))
+        sql += refused(video_row(vid, PROJECT, v[0], duration=7, price="0.49"), "and its check", ("23514",))
+        sql += M.as_user(EDITOR, answered(clip(vid, PROJECT, v[0], end=v[0]), "PHOTOREAL_INVALID",
+                                          "it ends elsewhere than it starts"))
+        sql += refused(video_row(vid, PROJECT, v[0], end=v[0]), "and its check", ("23514",))
+        sql += refused(video_row(vid, PROJECT, v[0], extra_columns=",capture_path",
+                                 extra_values="," + q(PROJECT + "/" + vid + "/capture")),
+                       "a video has no capture of its own", ("23514",))
+        sql += M.as_user(EDITOR, answered(P.begin(PROJECT, vid, "video", lighting=None, source=None, source_render=v[0]),
+                                          "PHOTOREAL_INVALID", "a video has its duration"))
+        sql += refused(
+            "insert into public.acs_photoreal_renders(id,project_id,created_by,model,unit_price_usd,lighting,view_source,kind) "
+            "values (%s,%s,%s,'fal-ai/kling-video/v2.6/pro/image-to-video',0.35,'day','approved','video');"
+            % (q(vid), q(PROJECT), q(EDITOR)), "and its still, by its check", ("23514",))
+        sql += M.as_user(EDITOR, started(clip(vid, PROJECT, v[0], end=v[2]),
+                                         "a video starts from a finished view and may end on another"))
         sql += M.expect("(select kind='video' and duration_s=5 and capture_path is null and end_render_id=%s "
-                        "from public.acs_photoreal_renders where id=%s)" % (q(v[2]), q(vid)), "an editor starts a 5 s video")
-        sql += M.as_user(OWNER, P.unique_refused(P.insert(img, PROJECT), "an image waits for the video"))
-        sql += M.as_user(EDITOR, P.refused(finish(vid, PROJECT, "render"), "a video’s file is video.mp4", ("23514",)))
-        sql += M.as_user(EDITOR, finish(vid, PROJECT, "video.mp4"))
-        sql += M.as_user(EDITOR, P.policy(ins, "polwithcheck", clip(vid2, PROJECT, EDITOR, vid), False,
+                        "and unit_price_usd=0.35 and lighting='sunset' from public.acs_photoreal_renders where id=%s)"
+                        % (q(v[2]), q(vid)), "an editor’s 5 s video at 5 x 0.07, its still’s time of day")
+        sql += M.as_user(OWNER, answered(P.begin(PROJECT, img), "PHOTOREAL_IN_PROGRESS", "an image waits for the video"))
+        sql += M.as_user(EDITOR, finish(vid, PROJECT))
+        sql += M.expect("(select state='SUCCEEDED' and result_path=%s from public.acs_photoreal_renders where id=%s)"
+                        % (q(PROJECT + "/" + vid + "/video.mp4"), q(vid)), "a video’s file is video.mp4")
+        sql += refused("update public.acs_photoreal_renders set result_path=%s where id=%s;"
+                       % (q(PROJECT + "/" + vid + "/render"), q(vid)), "and never a render", ("23514",))
+        sql += M.as_user(EDITOR, answered(clip(vid2, PROJECT, vid), "PHOTOREAL_SOURCE_INVALID",
                                           "a video is not made from a video"))
-        sql += M.as_user(EDITOR, video_row(vid2, PROJECT, v[1], duration=10, price="0.70"))
-        sql += M.as_user(EDITOR, fail_row(vid2))                 # fal took it, then failed: not counted, price kept
-        sql += M.as_user(OWNER, P.insert(img, PROJECT))
+        sql += M.as_user(EDITOR, run(clip(vid2, PROJECT, v[1], duration=10)))
+        sql += M.expect("(select unit_price_usd=0.70 from public.acs_photoreal_renders where id=%s)" % q(vid2),
+                        "10 s at 10 x 0.07")
+        sql += M.as_user(EDITOR, fail_row(vid2, PROJECT))       # fal took it, then failed: not counted, price kept
+        sql += M.as_user(OWNER, run(P.begin(PROJECT, img)))
         sql += M.as_user(OWNER, finish(img, PROJECT))
         # Another album of the editor’s: every view failed, so it is not counted.
-        sql += M.as_user(EDITOR, view_row(R[24], PROJECT, ALBUM2, 0))
-        sql += M.as_user(EDITOR, view_row(R[25], PROJECT, ALBUM2, 1))
-        sql += M.as_user(EDITOR, fail_row(R[24]))
-        sql += M.as_user(EDITOR, fail_row(R[25], sent=False))
+        sql += M.as_user(EDITOR, run(open_view(R[24], PROJECT, ALBUM2, 0)))
+        sql += M.as_user(EDITOR, run(open_view(R[25], PROJECT, ALBUM2, 1)))
+        sql += M.as_user(EDITOR, fail_row(R[24], PROJECT))
+        sql += M.as_user(EDITOR, fail_row(R[25], PROJECT, sent=False))
 
         # ── the counts of the limits, per kind ──────────────────────────────
-        usage = "(public.acs_photoreal_usage(%s)->>%s)"
-        none = "'{}'::uuid[]"
-        sql += M.as_user(EDITOR, M.expect("(%s)::int = 0" % (usage % (none, q("account"))),
-                                          "the editor made no single image"))
-        sql += M.as_user(EDITOR, M.expect("(%s)::int = 1" % (usage % (none, q("albums"))),
+        usage = "(public.acs_photoreal_usage()->>%s)"
+        sql += M.as_user(EDITOR, M.expect("(%s)::int = 0" % (usage % q("account")), "the editor made no single image"))
+        sql += M.as_user(EDITOR, M.expect("(%s)::int = 1" % (usage % q("albums")),
                                           "one album: counted once although two of its views failed; the all-failed one not"))
-        sql += M.as_user(EDITOR, M.expect("(%s)::int = 1" % (usage % (none, q("videos"))),
-                                          "one video: the failed one not counted"))
+        sql += M.as_user(EDITOR, M.expect("(%s)::int = 1" % (usage % q("videos")), "one video: the failed one not counted"))
         sql += M.as_user(OWNER, M.expect("(%s)::int = 1 and (%s)::int = 0 and (%s)::int = 0"
-                                         % (usage % (none, q("account")), usage % (none, q("albums")),
-                                            usage % (none, q("videos"))), "the owner’s day: one image"))
+                                         % (usage % q("account"), usage % q("albums"), usage % q("videos")),
+                                         "the owner’s day: one image"))
         # 0.08 x (4 finished + 1 failed after sending + the other album’s sent one) + 0.35 + 0.70 + the owner’s 0.08
-        sql += M.as_user(EDITOR, M.expect("(%s)::numeric = 1.61" % (usage % (none, q("spend_usd"))),
-                                          "every kind’s price in the day’s cap (views fal never took excluded)"))
-        sql += M.as_user(EDITOR, M.expect("(%s)::numeric = 0.08" % (usage % ("array[%s]::uuid[]" % q(EDITOR), q("spend_usd"))),
-                                          "the exempt account’s albums and videos are not in it"))
+        sql += M.expect("%s = 1.61" % P.SPEND, "every kind’s price in the day’s cap (views fal never took excluded)")
+        sql += "update acs_private.acs_photoreal_settings set exempt_accounts = array[%s]::uuid[];" % q(EDITOR)
+        sql += M.expect("%s = 0.08" % P.SPEND, "the exempt account’s albums and videos are not in it")
+        sql += "update acs_private.acs_photoreal_settings set exempt_accounts = '{}';"
 
         # ── a job no server can still finish ────────────────────────────────
         for index, render in enumerate(R[26:29]):
-            sql += M.as_user(EDITOR, view_row(render, PROJECT, ALBUM3, index))
+            sql += M.as_user(EDITOR, run(open_view(render, PROJECT, ALBUM3, index)))
         for render in R[26:29]:
             sql += age(render, "20 minutes")
         sql += M.as_user(EDITOR, M.expect("public.acs_photoreal_release_stale(%s)=0" % q(PROJECT),
@@ -302,7 +307,7 @@ def main():
             sql += age(render, "26 minutes")
         sql += M.as_user(OWNER, M.expect("public.acs_photoreal_release_stale(%s)=3" % q(PROJECT),
                                          "after 25 minutes its views are released"))
-        sql += M.as_user(EDITOR, video_row(vid3, PROJECT, v[4]))
+        sql += M.as_user(EDITOR, run(clip(vid3, PROJECT, v[4])))
         sql += age(vid3, "16 minutes")
         sql += M.as_user(EDITOR, M.expect("public.acs_photoreal_release_stale(%s)=1" % q(PROJECT),
                                           "a video after 15 minutes"))
@@ -319,12 +324,21 @@ def main():
                 % q(PROJECT + "/" + vid + "/video.mp4"))
         if not execute(sql, "photoreal albums and videos"):
             return 1
-        sql = M.as_user(OWNER, M.expect(
+        # The released album views and video have no request id: uncertain, they hold the project 30 minutes (#15).
+        sql = M.as_user(OWNER, "do $t$ declare m text; begin begin perform public.acs_project_delete_prepare(%s); "
+                               "exception when others then get stacked diagnostics m = message_text; end; "
+                               "if m is distinct from 'ACS_PROJECT_BUSY' then raise exception 'REGRESSION: %%', m; end if; "
+                               "raise notice 'PASS the project waits while a render is uncertain'; end $t$;" % q(PROJECT))
+        M.count += 1
+        for render in R[26:29] + [vid3]:
+            sql += age(render, "31 minutes")
+        sql += M.as_user(OWNER, M.expect(
             "(select %s = any(n) from (select public.acs_project_delete_prepare(%s) n) s)"
             % (q("acs-design-files:" + PROJECT + "/" + vid + "/video.mp4"), q(PROJECT)),
             "deleting the project lists the video for removal"))
         sql += "delete from storage.objects where bucket_id='acs-design-files';"
-        sql += "delete from public.acs_projects where id=%s;" % q(PROJECT)
+        sql += M.as_user(OWNER, M.expect("(public.acs_delete_project(%s))->>'deleted' = %s" % (q(PROJECT), q(PROJECT)),
+                                         "the owner deletes the project once no render runs"))
         sql += M.expect("(select count(*)=0 from public.acs_photoreal_renders where project_id=%s)" % q(PROJECT),
                         "its albums and videos leave with it (the video’s still references included)")
         if not execute(sql, "photoreal album/video project deletion"):
