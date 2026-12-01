@@ -15,7 +15,7 @@
 import bisect
 import json
 import math
-from acs_geometry_contract import level_elevation, parapet_spans
+from acs_geometry_contract import level_elevation, open_passage, parapet_spans
 import re
 import sys
 import struct
@@ -887,13 +887,16 @@ def build_room(bld, room, fkey, base_y, defaults):
     # drawings cut it (build_level computes them; none when called alone).
     neighbours = (defaults.get('neighbour_openings') or {}).get(id(room)) or {}
 
-    # تشطيبات خاصة بالغرفة (لون جدار/أرضية/سقف مطلوب من المستخدم)
-    zone_col = room.get("wall_color") or ROLE_COLOR.get(str(room.get("role", "")).lower())
-    wall_mat = tinted("wall", zone_col)
-
     # نمط الجدار: مناطق المستودع مفتوحة (دهان أرضي) لا جدران كاملة
     ADMIN_ROLES = ("office", "admin", "it", "staff", "maintenance", "meeting")
     _ind = bool(defaults.get("industrial"))
+
+    # تشطيبات خاصة بالغرفة (لون جدار/أرضية/سقف مطلوب من المستخدم). Owner journey
+    # 2026-11-30 (J3-5): ROLE_COLOR is the warehouse zone code; a villa's «مستودع»
+    # (role storage) exported its walls in the zone blue while the viewer shows them
+    # as plaster. Outside industrial buildings walls take only a requested colour.
+    zone_col = room.get("wall_color") or ROLE_COLOR.get(str(room.get("role", "")).lower())
+    wall_mat = tinted("wall", zone_col if _ind else room.get("wall_color"))
     declared_walls = room.get("walls")
     wall_edges = tuple(declared_walls) if isinstance(declared_walls, list) else ('N','S','E','W')
     if any(e not in ('N','S','E','W') for e in wall_edges) or len(set(wall_edges)) != len(wall_edges):
@@ -947,8 +950,10 @@ def build_room(bld, room, fkey, base_y, defaults):
             bld.add_box(strip[0]+strip[2]/2,base_y+H-.03,strip[1]+strip[3]/2,strip[2],.05,strip[3],
                         tinted('ceiling',room['ceiling_color']), 'FLOOR|%s|%s|ceil_%d'%(fkey,name,k))
 
-    # لوح باب/زجاج في كل فتحة باب
+    # لوح باب/زجاج في كل فتحة باب؛ الفتحة بلا باب (open_passage) تقصّ الجدار فقط
     for i, dr in enumerate(doors):
+        if open_passage(dr, _ind):
+            continue
         e = dr["edge"]; uc = opening_u(e, rect, dr["offset"])
         wdt = dr.get("width", 0.9); dh = dr.get("height", 2.1)
         mat = "door_glass" if dr.get("material") == "glass" else "door"

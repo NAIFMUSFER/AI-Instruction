@@ -404,7 +404,9 @@ class AnnotationTests(unittest.TestCase):
         lettered = [[t["text"] for t in op["texts"]] for op in D.plan_ops(d, paper)["rooms"]]
         self.assertEqual(sum(1 for texts in lettered if texts), 1, "the deck is named once")
         total = sum(t["net_area_m2"] for t in d["tags"])
-        self.assertIn(["سطح", "S1–S4 · %s" % D.fmt_area(total)], lettered)
+        # J3-6: the label gives the deck's design area, as the page does; the schedule keeps the net.
+        design = sum(t["axis_area_m2"] for t in d["tags"])
+        self.assertIn(["سطح", "S1–S4 · %s" % D.fmt_area(design)], lettered)
         rows = D.schedule_tags(d)
         self.assertEqual([(r["number"], r["label"]) for r in rows], [("S1–S4", "سطح")])
         self.assertAlmostEqual(rows[0]["net_area_m2"], total, places=2)

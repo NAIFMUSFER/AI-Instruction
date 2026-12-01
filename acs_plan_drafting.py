@@ -24,11 +24,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 
 import acs_drafting_standards as STD
 import acs_site_features as SITE
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
-                                   OPEN_AIR_WORDS, open_air, parapet_spans, plan_north_deg, wall_edges)
+                                   OPEN_AIR_WORDS, open_air, open_passage, parapet_spans, plan_north_deg, wall_edges)
 from acs_plan_review import PlanError
 
 SCHEMA = "acs.plan-drafting/1.0"
@@ -538,13 +539,16 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
         hinge_low = (a - span0) <= (span1 - b)
         face = fixed + sign * thick / 2
         leaves = []
-        if width >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
+        # An opening without a leaf (acs_geometry_contract.open_passage): the wall
+        # gap and its head, no leaf and no swing (owner journey J3-3).
+        passage = all(open_passage(r["item"], industrial) for r in group["records"])
+        if not passage and width >= STD.DOUBLE_LEAF_MIN_WIDTH_M - 1e-9:
             mid = (a + b) / 2
             for hinge, latch in ((a, mid), (b, mid)):
                 leaves.append({"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
                                "open": _point(axis, hinge, face + sign * abs(latch - hinge)),
                                "radius": _q(abs(latch - hinge))})
-        else:
+        elif not passage:
             hinge, latch = (a, b) if hinge_low else (b, a)
             leaves.append({"hinge": _point(axis, hinge, face), "closed": _point(axis, latch, face),
                            "open": _point(axis, hinge, face + sign * width), "radius": _q(width)})
@@ -554,10 +558,12 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
                 "room": hosts[0].get("id"), "id": group["records"][0]["item"].get("id"),
                 "height": max(heights) if heights else None, "sill": 0.0,
                 "glass": any(r["item"].get("material") == "glass" for r in group["records"])})
+            if passage:
+                extras["doors"][-1]["passage"] = True
         doors.append({
-            "kind": "double" if len(leaves) == 2 else "single", "axis": axis, "fixed": fixed,
+            "kind": "opening" if passage else "double" if len(leaves) == 2 else "single", "axis": axis, "fixed": fixed,
             "a": a, "b": b, "width": _q(width), "wall_thickness": _q(thick), "leaves": leaves,
-            "swing_room": swing_room["id"], "swing_basis": "DRAFTING_DEFAULT",
+            "swing_room": None if passage else swing_room["id"], "swing_basis": None if passage else "DRAFTING_DEFAULT",
             "glass": any(r["item"].get("material") == "glass" for r in group["records"]),
             "rooms": sorted({r["room"]["id"] for r in group["records"]}),
             "source_ids": sorted({r["source_id"] for r in group["records"] if r["source_id"]}),
@@ -991,6 +997,78 @@ def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
     return items, skipped
 
 
+# Owner journey 2026-11-30 (J3-8): the villa's two stairs rise to the roof (their
+# flights reach the roof's level) but the roof sheet showed no stair head. A stair
+# room of the floor below whose stair reaches this roof, and that the roof holds no
+# stair room for, is drawn on the roof sheet where it arrives: the same U stair as
+# on its own floor, seen from above, with its «نزول» arrow and label.
+STAIR_PART_WORDS = re.compile(r"stair|flight|step|درج|سلم|قلبة")
+REACH_TOL_M = 0.05
+
+
+def _reaches(room: dict, floor_at: float, roof: dict, roof_at: float) -> bool:
+    """True when a stair room states its stair reaches the roof: its ``stair`` names
+    the roof, or one of its stair parts (a flight) rises to the roof's level."""
+    stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
+    if (stair.get("to") == "roof" or stair.get("reaches_roof") is True
+            or (type(stair.get("target_level_index")) is int and stair["target_level_index"] == roof.get("index"))):
+        return True
+    for obj in room.get("objects") or []:
+        if not isinstance(obj, dict):
+            continue
+        words = " ".join(str(obj.get(k)) for k in ("kind", "id", "name") if isinstance(obj.get(k), str)).lower()
+        base = obj.get("y") if _num(obj.get("y")) else 0.0
+        if STAIR_PART_WORDS.search(words) and _num(obj.get("h")) and obj["h"] > 0 \
+                and floor_at + base + obj["h"] >= roof_at - REACH_TOL_M:
+            return True
+    return False
+
+
+def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: float) -> tuple[list, list]:
+    """Stairs of the floor below that arrive on this roof (roof levels only)."""
+    if level.get("kind") != "roof":
+        return [], []
+    from acs_geometry_contract import room_floor_offset
+    rows = _elevations(model)
+    position = next((i for i, (_, lv) in enumerate(rows) if lv is level or lv.get("index") == level.get("index")), None)
+    if not position:
+        return [], []
+    roof_at = rows[position][0]
+    below_at, below = rows[position - 1]
+    fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
+    items, skipped = [], []
+    for room in (model["floors"].get(below.get("template")) or {}).get("rooms") or []:
+        if not isinstance(room, dict) or str(room.get("role") or "").lower() not in STAIR_ROLES:
+            continue
+        rect = room.get("rect")
+        if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
+            continue
+        if any(_same_core(room, other) for other in rooms):
+            continue  # the roof's own stair room is drawn as every other floor's
+        x, z, w, d = rect
+        if any(x < s["landing_center"][0] < x + w and z < s["landing_center"][1] < z + d for s in drawn):
+            continue  # already drawn here (a U-stair contract arriving on the roof)
+        floor_at = below_at + room_floor_offset(room, below_at, fh)[0]
+        if not _reaches(room, floor_at, level, roof_at):
+            continue
+        try:
+            edges = set(wall_edges(room, industrial))
+        except ValueError:
+            edges = set(EDGES)
+        clear = (x + half * ("W" in edges), z + half * ("N" in edges),
+                 x + w - half * ("E" in edges), z + d - half * ("S" in edges))
+        links = {"above": None, "floor_m": _q(roof_at),
+                 "below": {"level_index": below.get("index"), "room_id": room.get("id"), "rise_m": _q(roof_at - floor_at)}}
+        item, reason = _room_stair(model, level, room, clear, links)
+        if item is None:
+            skipped.append({"room_id": room.get("id"), "object_id": None, "reason": reason})
+            continue
+        item["arrival"] = "roof"
+        items.append(item)
+    return items, skipped
+
+
 # ---------------------------------------------------------------------------
 # Dimensions
 # ---------------------------------------------------------------------------
@@ -1111,13 +1189,15 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
 
     more, more_skipped = _more_stairs(model, level, rooms, generic, clear_of, stairs)
     stairs += more
-    skipped += more_skipped + level_problems
+    arrivals, arrival_skipped = _roof_arrivals(model, level, rooms, stairs, half)
+    stairs += arrivals
+    skipped += more_skipped + arrival_skipped + level_problems
 
     def landing_in(rect):
         x, z, w, d = rect
         for stair in stairs:  # own stairs first, then stairs arriving from below
-            if stair.get("basis") == "STAIR_OBJECT":
-                continue  # a straight-run object has no landing for the room's tag
+            if stair.get("basis") == "STAIR_OBJECT" or stair.get("arrival") == "roof":
+                continue  # a straight-run object has no landing for the room's tag; the roof deck keeps its name
             cx, cz = stair["landing_center"]
             if x < cx < x + w and z < cz < z + d:
                 return stair
@@ -1211,6 +1291,9 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
     if site is not None:  # a sheet without site features keeps its exact content and hash
         geometry["site"] = site
     skipped.extend(site_skipped)
+    plot = SITE.plot_size(model.get("site")) if level.get("index") == 0 and level.get("kind") != "roof" else None
+    if plot is not None:  # the ground-floor sheet dimensions the plot (owner journey J3-9)
+        geometry["plot"] = {"w": _q(plot[0]), "d": _q(plot[1]), "sides": list(PLOT_DIMENSION_SIDES)}
     geometry["drafting_hash"] = _hash(geometry)
     # Outside the drawing hash: what the IFC exporter builds from the same walls,
     # each piece with its base and top above the level (split levels included).
@@ -1224,6 +1307,11 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
 
 
 ROOF_DECK_ROLES = frozenset({"roof_deck"})
+# Owner journey 2026-11-30 (J3-9): the 30.10 × 28.48 plot was drawn but never
+# dimensioned. The ground-floor sheet gives its width along the top and its depth
+# along the left, beyond the building's own chains (the title is under the plan
+# and the title block on its right).
+PLOT_DIMENSION_SIDES = ("N", "W")
 
 
 def _merge_roof_tags(tags: list) -> None:
@@ -1288,6 +1376,14 @@ def _site_label_band(rect, pools) -> list:
     return [x, z, x + w, z + d]
 
 
+PARKING_WORD = "موقف"
+
+
+def parking_words(n: int) -> str:
+    """«موقفان», «3 مواقف», «12 موقفًا»: a surface that states its number of bays."""
+    return "موقفان" if n == 2 else "%d مواقف" % n if 3 <= n <= 10 else "%d موقفًا" % n
+
+
 def _site(model: dict, level: dict):
     """(site drawing or None, skipped rows) for one level; only the ground floor shows the site."""
     if level.get("index") != 0 or level.get("kind") == "roof":
@@ -1302,6 +1398,7 @@ def _site(model: dict, level: dict):
     pools = [(f["rect"][0], f["rect"][1], f["rect"][0] + f["rect"][2], f["rect"][1] + f["rect"][3])
              for f in plan if f["kind"] == "pool"]
     features = []
+    bays = [f for f in plan if f.get("parking")]
     for f in plan:
         x, z, w, d = f["rect"]
         own = (x, z, x + w, z + d)
@@ -1324,6 +1421,11 @@ def _site(model: dict, level: dict):
                  "label_fit_w_m": _q(band[2] - band[0])}
         if f["kind"] == "pool":
             entry["depth_m"] = _q(f["depth"])
+        if f.get("parking"):
+            # A parking bay is named «موقف» (numbered when the plot has several);
+            # plan_ops fits the name inside the bay, clear of every other lettering.
+            entry["parking_label"] = (parking_words(f["bays"]) if f.get("bays") else
+                                      "%s %d" % (PARKING_WORD, bays.index(f) + 1) if len(bays) > 1 else PARKING_WORD)
         features.append(entry)
     return {"features": features,
             "gates": [{"name": g["name"], "edge": g["edge"], "a": [_q(v) for v in g["a"]],
@@ -1376,6 +1478,7 @@ class Paper:
         self.ex, self.ez = sheet["extents_m"][0], sheet["extents_m"][1]
         self.ox, self.oy = sheet["origin_mm"]
         self.scale = sheet["scale"]
+        self.area = sheet.get("drawing_area_mm")   # the plan's part of the sheet (mm)
 
     def to_paper(self, point) -> tuple[float, float]:
         return (self.ox + (point[0] - self.ex) * self.k, self.oy + (point[1] - self.ez) * self.k)
@@ -1448,19 +1551,24 @@ def tag_name_fit(tag: dict, paper: Paper) -> tuple[list, float, bool]:
 
 
 def _tag_ops(tag: dict, paper: Paper) -> list:
-    """Room name, number/net area and clear size, fitted inside the room on paper:
-    each line as large as fits its room, down to the minimum lettering, or left out."""
+    """Room name, number/area and size, fitted inside the room on paper: each line
+    as large as fits its room, down to the minimum lettering, or left out.
+
+    Owner journey 2026-11-30 (J3-6): the kitchen the owner wrote and the page shows
+    as 5.75 × 5.50 read «5.55 × 5.30» on the sheets (its clear size between wall
+    faces). A room's label shows the room as designed, the same rectangle and area
+    the page shows; the area schedule keeps the net area under its own heading."""
     sizes = STD.TEXT_HEIGHT_MM
     if "merged_into" in tag:
         return []                      # a piece of the roof deck: the deck is named once
     room_w, room_h = _tag_room(tag, paper)
     names, name_size, by_number = tag_name_fit(tag, paper)
     lines = [(name, name_size, "A-FLOR-IDEN", "name") for name in names]
-    area = fmt_area(tag["net_area_m2"]) if by_number else "%s · %s" % (tag["number"], fmt_area(tag["net_area_m2"]))
+    area = fmt_area(tag["axis_area_m2"]) if by_number else "%s · %s" % (tag["number"], fmt_area(tag["axis_area_m2"]))
     extra = [(area, sizes["room_area"], "A-AREA-IDEN", "area"),
-             ("%s × %s" % (fmt_length(tag["clear_w_m"]), fmt_length(tag["clear_d_m"])), sizes["note"], "A-AREA-IDEN", "size")]
+             ("%s × %s" % (fmt_length(tag["rect"][2]), fmt_length(tag["rect"][3])), sizes["note"], "A-AREA-IDEN", "size")]
     if tag.get("merged"):              # the whole roof deck: its total area, not one piece's size
-        extra = [("%s · %s" % (schedule_tags({"tags": [tag]})[0]["number"], fmt_area(tag["merged"]["net_area_m2"])),
+        extra = [("%s · %s" % (schedule_tags({"tags": [tag]})[0]["number"], fmt_area(tag["merged"]["axis_area_m2"])),
                   sizes["room_area"], "A-AREA-IDEN", "area")]
     if "floor_level_m" in tag:  # a split-level room: its own finished floor
         extra.insert(1, ("منسوب %+.2f م" % (tag["floor_level_m"] + 0.0), sizes["note"], "A-AREA-IDEN", "level"))
@@ -1596,9 +1704,13 @@ STAIR_LABEL_STEP_MM = 0.1      # lettering sizes tried, largest first
 
 
 def _text_box(op: dict, paper: Paper) -> tuple:
-    """A text op's ink box on paper (mm, y down), as _tag_ops sets its lines."""
-    cx, cy = paper.to_paper(op["at"])
+    """A text op's ink box on paper (mm, y down), as _tag_ops sets its lines. A text
+    turned 90 degrees (a dimension along z) reads up the sheet, its top to the left."""
+    cx, cy = paper.to_paper(op["at"]) if op.get("space", "model") == "model" else op["at"]
     width = text_width_mm(op["text"], op["size"])
+    if op.get("rotate"):
+        low = {"start": cy - width, "end": cy}.get(op.get("anchor"), cy - width / 2)
+        return (cx - 1.15 * op["size"], low, cx + 0.3 * op["size"], low + width)
     left = {"start": cx, "end": cx - width}.get(op.get("anchor"), cx - width / 2)
     return (left, cy - 1.15 * op["size"], left + width, cy + 0.3 * op["size"])
 
@@ -1653,10 +1765,18 @@ def _stair_obstacles(draft: dict, paper: Paper) -> list:
 def _stair_label(label: str, preferred, room: tuple | None, taken: list, paper: Paper) -> dict | None:
     """The label's text op inside ``room`` nearest ``preferred``, as large as fits
     down to the minimum lettering and clear of ``taken``; None: the arrow alone."""
+    return _fit_label(label, preferred, room, taken, paper)
+
+
+def _fit_label(label: str, preferred, room: tuple | None, taken: list, paper: Paper, *,
+               layer: str = "A-FLOR-STRS", role: str = "stair_label", top: float | None = None) -> dict | None:
+    """A label inside the paper box ``room``, nearest ``preferred``, as large as fits
+    from ``top`` down to the minimum lettering and clear of every box in ``taken``;
+    None when no place is left (the stair labels' rules, A4-1)."""
     if room is None or room[2] <= room[0] or room[3] <= room[1]:
         return None
     px, py = paper.to_paper(preferred)
-    top, least = STD.TEXT_HEIGHT_MM["dimension"], STD.TEXT_HEIGHT_MM["minimum"]
+    top, least = top or STD.TEXT_HEIGHT_MM["dimension"], STD.TEXT_HEIGHT_MM["minimum"]
     steps = int(round((top - least) / STAIR_LABEL_STEP_MM))
     for k in range(steps + 1):
         size = round(top - k * STAIR_LABEL_STEP_MM, 3)
@@ -1677,8 +1797,69 @@ def _stair_label(label: str, preferred, room: tuple | None, taken: list, paper: 
             box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
             if not any(_overlaps(box, other, STAIR_LABEL_GAP_MM) for other in taken):
                 at = paper.to_model((cx, cy + 0.425 * size))
-                return _text("A-FLOR-STRS", label, [_q(at[0]), _q(at[1])], size, halo=True, role="stair_label")
+                return _text(layer, label, [_q(at[0]), _q(at[1])], size, halo=True, role=role)
     return None
+
+
+def _dim_text_boxes(dims: list, paper: Paper) -> list:
+    return [_text_box(part, paper) for op in dims for part in expand_dim(op, paper) if part["op"] == "text"]
+
+
+def _plot_dim_ops(draft: dict, paper: Paper) -> list:
+    """The plot's width and depth (J3-9), each one chain beyond the building's own
+    chains on its side, kept to the plan's part of the sheet."""
+    plot, dim = draft.get("plot"), STD.DIMENSION
+    if not plot:
+        return []
+    out = []
+    for side in plot["sides"]:
+        face = {"N": 0.0, "S": plot["d"], "W": 0.0, "E": plot["w"]}[side]
+        outward = -1 if side in ("N", "W") else 1
+        # How far beyond the plot line (mm) the building's outermost chain on this side lies.
+        reach = [outward * (c["face"] - face) * paper.k + dim["first_offset_mm"] + c["rank"] * dim["chain_spacing_mm"]
+                 for c in draft["chains"] if c["side"] == side]
+        rank = 0
+        if reach:
+            need = (max(reach) + dim["chain_spacing_mm"] - dim["first_offset_mm"]) / dim["chain_spacing_mm"]
+            rank = max(0, int(math.ceil(need - 1e-9)))
+        chain = {"side": side, "kind": "plot", "rank": rank, "face": _q(face),
+                 "points": [0.0, plot["w"] if side in ("N", "S") else plot["d"]]}
+        ops = dim_ops(chain, paper)
+        boxes = _dim_text_boxes(ops, paper)
+        for op in ops:
+            for part in expand_dim(op, paper):
+                if part["op"] == "line":
+                    (ax, ay), (bx, by) = paper.to_paper(part["a"]), paper.to_paper(part["b"])
+                    boxes.append((min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)))
+        area = paper.area
+        if area and not all(area[0] <= b[0] and area[1] <= b[1] and b[2] <= area[2] and b[3] <= area[3]
+                            for b in boxes):
+            continue  # no room on the sheet beyond the building's chains: the plot outline alone
+        out.extend(ops)
+    return out
+
+
+def _parking_labels(draft: dict, paper: Paper, ops: dict, taken: list) -> None:
+    """«موقف» inside each parking bay (J3-9), by the stair labels' fit rules: as
+    large as fits, clear of the rooms' and stairs' lettering, the site's names and
+    the dimension figures; a bay with no room left keeps its tone alone."""
+    site = draft.get("site")
+    features = [f for f in (site or {}).get("features") or [] if f.get("parking_label")]
+    if not features:
+        return
+    boxes = list(taken) + [_text_box(t, paper) for t in ops["texts"] + ops["site_texts"]]
+    boxes += _dim_text_boxes(ops["dims"], paper)
+    inset = STAIR_LABEL_INSET_MM
+    for f in features:
+        x, z, w, d = f["rect"]
+        (x0, y0), (x1, y1) = paper.to_paper((x, z)), paper.to_paper((x + w, z + d))
+        text = _fit_label(f["parking_label"], [x + w / 2, z + d / 2], (x0 + inset, y0 + inset, x1 - inset, y1 - inset),
+                          boxes, paper, layer="A-SITE-IDEN", role="site_parking", top=STD.TEXT_HEIGHT_MM["room_area"])
+        if text is None:
+            continue
+        text["optional"] = True  # a name the PDF font cannot draw drops its label, never the sheet
+        ops["site_texts"].append(text)
+        boxes.append(_text_box(text, paper))
 
 
 def plan_ops(draft: dict, paper: Paper) -> dict:
@@ -1717,6 +1898,12 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
             ops["lines"].append(dict(_line("A-GLAZ", _point(axis, a, f + v), _point(axis, b, f + v)),
                                      source_ids=window["source_ids"]))
     for door in draft["doors"]:
+        if door["kind"] == "opening" and door["wall_thickness"]:
+            # An opening without a leaf: its head above the cut, dashed on both wall faces.
+            axis, f, a, b, t = door["axis"], door["fixed"], door["a"], door["b"], door["wall_thickness"]
+            for v in (-t / 2, t / 2):
+                ops["lines"].append(dict(_line("A-FLOR-OVHD", _point(axis, a, f + v), _point(axis, b, f + v)),
+                                         source_ids=door["source_ids"]))
         for leaf in door["leaves"]:
             ops["lines"].append(dict(_line("A-DOOR", leaf["hinge"], leaf["open"]), source_ids=door["source_ids"]))
             ops["lines"].append({"op": "arc", "layer": "A-DOOR-SWNG", "c": leaf["hinge"], "r": leaf["radius"],
@@ -1756,6 +1943,8 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
         ops["lines"].append(_line("A-FLOR-EVTR", a, b))
     for chain in draft["chains"]:
         ops["dims"].extend(dim_ops(chain, paper))
+    ops["dims"].extend(_plot_dim_ops(draft, paper))
+    _parking_labels(draft, paper, ops, taken)
     ops["rooms"] = room_ops
     return ops
 
@@ -1802,6 +1991,51 @@ def _scale_bar(x: float, y: float, scale: int) -> list:
         label = ("%g" % value) + (" m" if i == parts else "")
         ops.append(_text("A-ANNO-SYMB", label, (x + i * step, y + 4.6), 2.0, space="paper"))
     return ops
+
+
+TITLE_STEP_MM = 0.1      # lettering sizes tried for the project name, largest first
+ELLIPSIS = "…"
+
+
+def title_lines(text: str, room_mm: float, top: float, least: float) -> tuple[list, float]:
+    """(lines, size): the project name in the title block, never cut inside a word.
+
+    Owner journey 2026-11-30 (J3-7): the title block cut the name at 60 characters,
+    mid-word («…ومقاسات ال»). The name is drawn on one line, else on two lines split
+    at a word boundary, as large as fits down to the minimum lettering; only a name
+    too long for two lines at the minimum ends with «…» after its last whole word."""
+    text = " ".join(str(text).split())
+    if not text:
+        return [], top
+    steps = max(0, int(round((top - least) / TITLE_STEP_MM)))
+    for k in range(steps + 1):
+        size = round(top - k * TITLE_STEP_MM, 3)
+        if text_width_mm(text, size) <= room_mm:
+            return [text], size
+        pair = _two_lines(text)
+        if pair and all(text_width_mm(line, size) <= room_mm for line in pair):
+            return pair, size
+    lines, words = [], text.split()
+    for last in (False, True):
+        line = ""
+        while words:
+            candidate = (line + " " + words[0]).strip()
+            if text_width_mm(candidate + ((" " + ELLIPSIS) if last and len(words) > 1 else ""), least) > room_mm:
+                break
+            line = candidate
+            words.pop(0)
+        if not line and words:   # one word wider than the block: its letters up to the edge
+            word = words.pop(0)
+            while word and text_width_mm(word + ELLIPSIS, least) > room_mm:
+                word = word[:-1]
+            line = word + ELLIPSIS
+            words = []
+        elif last and words:
+            line += " " + ELLIPSIS
+        lines.append(line)
+        if not words:
+            break
+    return lines, least
 
 
 def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_number: int, page_count: int,
@@ -1857,8 +2091,10 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     project_name = str((model.get("meta") or {}).get("name") or "").strip()
     if project_name:
         row("المشروع", T["note"])
-        row(project_name[:60], T["subtitle"])
-        ops[-1]["optional"] = True  # cosmetic: a renderer may drop it if its font cannot draw it
+        lines, size = title_lines(project_name, rx - lx, T["subtitle"], T["minimum"])
+        for line in lines:
+            row(line, size)
+            ops[-1]["optional"] = True  # cosmetic: a renderer may drop it if its font cannot draw it
         rule()
     section_top = y
     row("اللوحة", T["note"])
@@ -1887,9 +2123,11 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     rule()
     if schedule:
         row("جدول المساحات", T["subtitle"])
+        # J3-6: the room labels show the design size; the schedule says which area is which.
+        row("المساحة الصافية ومساحة التصميم (m2)", T["note"])
         cols = (rx, rx - 9.0, lx + 34.0, lx + 15.0)
         header_y = y + T["note"]
-        for text, x in (("رقم", cols[0]), ("الفراغ", cols[1]), ("صافي", cols[2]), ("محاور", cols[3])):
+        for text, x in (("رقم", cols[0]), ("الفراغ", cols[1]), ("الصافية", cols[2]), ("التصميم", cols[3])):
             ops.append(_text("A-ANNO-TEXT", text, (x, header_y), T["note"], anchor="end", space="paper"))
         y = header_y + 1.5
         ops.append(_line("A-ANNO-TTLB", (lx, y), (rx, y), space="paper"))
@@ -1912,7 +2150,11 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
             room_w = (cols[1] - cols[2]) - 12.0  # keep clear of the right-aligned area figure
             if text_width_mm(name, name_size) > room_w:
                 name_size = max(1.5, name_size * room_w / text_width_mm(name, name_size))
-            ops.append(_text("A-ANNO-TEXT", tag["number"], (cols[0], y), size, anchor="end", space="paper"))
+            # A merged roof deck's «S1–S26» keeps clear of the name column beside it.
+            number_size = size
+            if text_width_mm(tag["number"], size) > cols[0] - cols[1] - 1.0:
+                number_size = max(1.4, size * (cols[0] - cols[1] - 1.0) / text_width_mm(tag["number"], size))
+            ops.append(_text("A-ANNO-TEXT", tag["number"], (cols[0], y), round(number_size, 3), anchor="end", space="paper"))
             ops.append(_text("A-ANNO-TEXT", name, (cols[1], y), name_size, anchor="end", space="paper", role="schedule_name"))
             ops.append(_text("A-ANNO-TEXT", fmt_area(tag["net_area_m2"]), (cols[2], y), size, anchor="end", space="paper"))
             ops.append(_text("A-ANNO-TEXT", fmt_area(tag["axis_area_m2"]), (cols[3], y), size, anchor="end", space="paper"))
@@ -1931,7 +2173,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
             ops.append(_text("A-ANNO-TEXT", fmt_area(value), (lx, ops[-1]["at"][1]), T["note"], anchor="start", space="paper"))
         rule()
     y = max(y, fy1 - 52.0)
-    notes = ["صافي: بين أوجه الجدران · محاور: مستطيل الفراغ في النموذج",
+    notes = ["الصافية: بين أوجه الجدران · التصميم: مستطيل الفراغ في النموذج",
              "الجدران الداخلية إلى المحور، والخارجية إلى الوجه الخارجي",
              "اتجاه فتح الأبواب وجهة المفصلات افتراض رسم",
              "بلا شبكة محاور إنشائية أو أعمدة أو تمديدات"]
@@ -1960,7 +2202,8 @@ def summary(draft: dict, sheet: dict) -> dict:
         "units": "m", "wall_thickness_m": draft["wall_thickness_m"], "cut_plane_m": draft["cut_plane_m"],
         "counts": {
             "wall_outlines": len(draft["walls"]["cut"]) + len(draft["walls"]["low"]) + len(draft["walls"]["glazed"]),
-            "doors": len(draft["doors"]), "windows": len(draft["windows"]), "docks": len(draft["docks"]),
+            "doors": sum(1 for d in draft["doors"] if d["kind"] != "opening"),
+            "windows": len(draft["windows"]), "docks": len(draft["docks"]),
             "stairs": len(draft["stairs"]), "dimension_chains": len(draft["chains"]), "room_tags": len(draft["tags"]),
         },
         "net_area_total_m2": draft["net_area_total_m2"],
@@ -1969,6 +2212,9 @@ def summary(draft: dict, sheet: dict) -> dict:
         "drafting_defaults": draft["drafting_defaults"], "not_drawn": draft["not_drawn"],
         "skipped": draft["skipped"],
     }
+    passages = sum(1 for d in draft["doors"] if d["kind"] == "opening")
+    if passages:  # only a sheet with an opening without a leaf reports it
+        out["counts"]["open_passages"] = passages
     site = draft.get("site")
     if site:  # only a sheet that draws the site reports it
         kinds = [f["kind"] for f in site["features"]]

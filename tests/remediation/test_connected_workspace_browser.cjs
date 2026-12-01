@@ -342,13 +342,26 @@ w.write(sys.argv[1])`,pdfFixture]);
    const roofProviderBefore=(await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation;
    await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();await page.locator('#cwShow3D').waitFor({state:'visible'});
    const approvedRoof=await workspaceState(page);assert.equal(revisionState(approvedRoof),'APPROVED');
-   await page.locator('[data-step="3"]').click();await openReviewTools(page);await page.locator('#cwRoof').click();
+   await page.locator('[data-step="3"]').click();
+   // Owner journey J3-2: the approved version on screen says so, with its date, and
+   // offers neither the unticked box nor a second «اعتماد المخطط».
+   const approvedAt=approvedRoof.history.find(row=>row.revision_id===approvedRoof.head).approved_at;
+   assert.ok(approvedAt&&!Number.isNaN(Date.parse(approvedAt)),'an approved row states when');
+   const approvedDate=await page.evaluate(at=>new Date(at).toLocaleDateString('ar',{day:'numeric',month:'long',year:'numeric'}),approvedAt);
+   assert.equal(await page.locator('#cwApproveTitle').textContent(),'النسخة المعتمدة');
+   assert.equal(await page.locator('#cwApprovalNote').textContent(),'هذه النسخة معتمدة بتاريخ '+approvedDate+'، اعتمادًا تخطيطيًا فقط. أي تعديل عليها يُنشئ مسودة جديدة تُعتمد وحدها.');
+   assert.equal(await page.locator('#cwApprove').isVisible(),false,'no second approval of the same version');
+   assert.equal(await page.locator('#cwApproveConfirm').isVisible(),false,'and no unticked box');
+   await openReviewTools(page);await page.locator('#cwRoof').click();
    await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.includes('أكد إنشاء مسودة'));
    assert.equal((await workspaceState(page)).head,approvedRoof.head,'roof editing needs explicit approval-invalidation acknowledgement');
    await page.locator('#cwEditApprovalConfirm').check();await page.locator('#cwRoof').click();
    await page.waitForFunction(id=>document.querySelector('#cwRevision').value!==id&&document.querySelector('#cwRoof').dataset.enabled==='false',approvedRoof.head);
    const removedRoof=await workspaceState(page);assert.notEqual(removedRoof.head,approvedRoof.head);assert.equal(removedRoof.history.length,approvedRoof.history.length+1);assert.notEqual(revisionState(removedRoof),'APPROVED');assert.equal(revisionState(removedRoof,approvedRoof.head),'APPROVED');assert.equal(roofRows(removedRoof).length,0);
    assert.equal(await page.locator('#cwShow3D').isDisabled(),true,'the new roofless draft cannot borrow the old approval');
+   assert.equal(await page.locator('#cwApprove').isVisible(),true,'a newer unapproved version is offered for approval');
+   assert.equal(await page.locator('#cwApproveConfirm').isChecked(),false);
+   assert.equal(await page.locator('#cwApproveTitle').textContent(),'اعتماد المخطط');
    assert.equal((await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation,roofProviderBefore,'roof removal must not invoke the controlled provider');
    await page.reload();await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
    assert.equal((await workspaceState(page)).head,removedRoof.head);assert.equal(await page.locator('#cwRoof').textContent(),'إضافة سطح افتراضي');
