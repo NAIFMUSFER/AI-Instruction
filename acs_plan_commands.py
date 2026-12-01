@@ -26,6 +26,7 @@ _REMOVABLE_OBJECT_KINDS = frozenset({"column", "railing", "plant", "planter"})
 _OPTIONAL_TYPOLOGY_COMPARISON_ACTIONS = frozenset({
     "remove_object", "set_room_lock", "replace_semantic_locks", "restore",
     "chat_edit", "edit_geometry", "set_roof", "complete_openings", "accept_design_value",
+    "accept_room_finding",
 })
 
 
@@ -197,6 +198,11 @@ def _semantic_diff(workspace: PlanLockWorkspace, reference_revision_id: str,
     return result
 
 
+def _grader(workspace: PlanLockWorkspace, revision_id: str) -> dict | None:
+    from acs_designer_workspace import grader_state
+    return grader_state(workspace.get(revision_id).model)
+
+
 def _view_result(workspace: PlanLockWorkspace, action: str, revision_id: str,
                  *, reference_revision_id: str | None = None) -> dict:
     report = workspace.review(revision_id)
@@ -214,6 +220,8 @@ def _view_result(workspace: PlanLockWorkspace, action: str, revision_id: str,
             "construction_approved": False,
             # A plan transcribed from the owner's file is approved as such.
             **({"source_transcription": True} if report.get("transcription") is True else {}),
+            # A design the independent grader rejected or did not finish (#2, 2026-12-01).
+            **({"grader": grader} if (grader := _grader(workspace, revision_id)) else {}),
         },
         "review_packet": build_review_packet(workspace, revision_id),
         "object_actions": _object_actions(workspace, revision_id),
@@ -378,6 +386,10 @@ def execute_plan_command(workspace: PlanLockWorkspace, command: dict, *,
             raise PlanError("TRANSCRIPTION_ACKNOWLEDGEMENT_REQUIRED",
                             "هذه النسخة مقروءة من ملفك. أكد أنك تعتمدها كنسخة منقولة من ملفك "
                             "(الأبواب والنوافذ المرئية فقط مرسومة) قبل الاعتماد.")
+        # Review 2026-12-01 (#2): the independent grader's verdict is read here,
+        # by the server, whatever the page sent.
+        from acs_designer_workspace import grader_acknowledged
+        grader = grader_acknowledged(workspace.get(expected).model, command)
         receipt = workspace.approve(
             expected, expected_head=expected, actor_label=actor,
             confirmed=command.get("confirmed"),
@@ -395,6 +407,8 @@ def execute_plan_command(workspace: PlanLockWorkspace, command: dict, *,
         }
         if transcription:
             result["approval"]["source"] = "transcription"
+        if grader:
+            result["approval"]["grader_acknowledged"] = grader
         return result
 
     raise PlanError(

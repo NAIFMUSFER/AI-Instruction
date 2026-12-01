@@ -134,9 +134,12 @@ def main(out):
     records = [record(ws, rev, out, 'courtyard-villa', roof)]
     villa = owner_villa()
     width = villa['site']['w']
-    ws, rev = approve(villa, 'Plot width %g metres.' % width,
-                      [{'id': 'w', 'metric': 'site_width_m', 'expected': float(width), 'source': 'requested', 'evidence': '%g' % width}],
-                      'The owner villa fixture as approved; no provider call')
+    brief, requirements = 'Plot width %g metres.' % width, [
+        {'id': 'w', 'metric': 'site_width_m', 'expected': float(width), 'source': 'requested', 'evidence': '%g' % width}]
+    # Review 2026-12-01 (#7): its maid's room (1.95 m) is approved with the owner's own acceptance.
+    from acs_residential_access import accept
+    brief, requirements, _ = accept(brief, requirements, villa, 'ROOM_TOO_NARROW', ['level_0', 'level_0_maid_1'])
+    ws, rev = approve(villa, brief, requirements, 'The owner villa fixture as approved; no provider call')
     records.append(record(ws, rev, out, 'owner-villa', True))
     (out / 'realism-fixtures.json').write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps([{'kind': row['kind'], 'revision': row['revision'], 'hash': row['model_hash']} for row in records]))

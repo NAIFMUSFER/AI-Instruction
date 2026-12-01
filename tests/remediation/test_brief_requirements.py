@@ -1,0 +1,332 @@
+"""The owner's own numbers against the design (engineering review 2026-12-01, #1 and #11).
+
+The review compared a designer's design with the plot and the floor count only,
+and the import wrote the design's own values as its requirement rows, so the
+design was compared with itself. Every explicit number of the brief ACS can
+measure is now a requested row quoting the brief (acs_brief_check), held
+against the design: lengths within 0.05 m, areas within 3 %, counts exact.
+
+Owner 2026-12-01: a room size or area the owner writes is CLEAR internal (between
+the finished inside faces of the walls) unless he says it is on the wall
+centrelines (or, for an area, that it includes the walls); the design's clear
+size is its wall-centre rectangle less half of each bounding wall.
+
+Fixtures: three head revisions of the review (tests/remediation/fixtures/
+brief_check), trimmed to rooms, openings and site: the owner's villa (its ten
+stated sizes are drawn on the wall centrelines, so each room is 0.20 m short
+clear; its two parking bays are 4.88 m deep), the spare-parts warehouse «بيتي»
+(its four docks were deleted on import; its areas are stated gross, walls
+included) and the cold store (cooled storage 590 m² on centrelines, 580 m² clear,
+for «نحو 650 م²», no water tank).
+"""
+import copy
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+sys.path.insert(0, str(HERE))
+
+import acs_agent_designer as D  # noqa: E402
+import acs_brief_check as B  # noqa: E402
+import acs_designer_workspace as DW  # noqa: E402
+import acs_workspace_service as S  # noqa: E402
+from acs_plan_bridge import existing_geometry_verifier  # noqa: E402
+from acs_plan_persisted_commands import execute_persisted_plan_command  # noqa: E402
+from acs_plan_review import PlanError, PlanWorkspace  # noqa: E402
+from acs_plan_store import SQLitePlanStore  # noqa: E402
+from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
+from acs_requirement_metrics import BRIEF_CHECKED, METRICS  # noqa: E402
+
+FIXTURES = HERE / "fixtures" / "brief_check"
+PROJECT = "11111111-1111-4111-8111-111111111111"
+ACTOR = "22222222-2222-4222-8222-222222222222"
+JOB = "33333333-3333-4333-8333-333333333333"
+
+
+def fixture(name):
+    return json.loads((FIXTURES / (name + ".json")).read_text(encoding="utf-8"))
+
+
+def by_metric(rows, metric):
+    return [r for r in rows if r["metric"] == metric]
+
+
+def mismatches(model, rows, brief):
+    blocking, _ = B.check(model, rows, brief)
+    return {i["requirement_id"]: i["message"] for i in blocking}
+
+
+class Vocabulary(unittest.TestCase):
+    def test_the_checked_metrics_are_registered_and_skipped_by_the_programme_table(self):
+        self.assertEqual(BRIEF_CHECKED, set(B.METRICS))
+        for metric in B.METRICS:
+            self.assertFalse(METRICS[metric]["brief_supported"], metric)
+
+    def test_every_row_quotes_the_brief_and_none_comes_from_a_design(self):
+        for name in ("owner_villa", "baiti_warehouse", "cold_store"):
+            data = fixture(name)
+            rows = B.extract(data["brief"])
+            self.assertTrue(rows, name)
+            for row in rows:
+                self.assertEqual((row["source"], row["source_id"], row["confirmed"]), ("requested", "brief:text", True))
+                span = row["source_span"]
+                self.assertEqual(data["brief"][span["start"]:span["end"]], row["evidence"], row)
+                self.assertTrue(row["label"] and row["shown"], row)
+            self.assertEqual(len({r["id"] for r in rows}), len(rows))
+
+
+class OwnerVilla(unittest.TestCase):
+    """«مجلس ٧٫٦٠ × ٥٫٥٠، طعام ٦٫٨٠ × ٤٫٠٠ ...» on 30.10 × 28.48 with 2 m setbacks."""
+
+    def setUp(self):
+        self.data = fixture("owner_villa")
+        self.rows = B.extract(self.data["brief"])
+
+    def test_all_ten_stated_sizes_are_read(self):
+        sizes = by_metric(self.rows, "stated_room_size_m")
+        self.assertEqual({r["basis"] for r in sizes}, {"clear"}, "the owner did not say centreline")
+        self.assertEqual([(r["family"], r["sides"], r.get("count", 1), bool(r.get("master"))) for r in sizes],
+                         [("majlis", [7.6, 5.5], 1, False), ("dining", [6.8, 4.0], 1, False),
+                          ("living", [6.0, 7.2], 1, False), ("kitchen", [5.75, 5.5], 1, False),
+                          ("bedroom", [4.0, 5.5], 2, False), ("bedroom", [4.12, 7.5], 1, True)])
+        plot = by_metric(self.rows, "stated_plot_m")
+        self.assertEqual([r["sides"] for r in plot], [[30.1, 28.48]])
+        self.assertEqual([(r["side"], r["expected"]) for r in by_metric(self.rows, "stated_setback_m")], [("all", 2.0)])
+        stated = sum(r.get("count", 1) for r in sizes) + 2 * len(plot) + len(by_metric(self.rows, "stated_setback_m"))
+        self.assertEqual(stated, 10)
+        self.assertEqual([r["expected"] for r in by_metric(self.rows, "level_count")], [1])
+
+    def test_the_rooms_drawn_on_centrelines_are_short_clear_and_shown(self):
+        found = mismatches(self.data["model"], self.rows, self.data["brief"])
+        rooms = {r["id"] for r in by_metric(self.rows, "stated_room_size_m")}
+        self.assertEqual(rooms - set(found), set(), "each stated room is 0.20 m short clear")
+        kitchen = next(r["id"] for r in self.rows if r.get("family") == "kitchen")
+        self.assertEqual(found[kitchen], "مقاس المطبخ: طلبتَ 5.75 × 5.5 م صافٍ بين الوجوه الداخلية للجدران، وفي التصميم "
+                         "«مطبخ» 5.55 × 5.3 م صافيًا (5.75 × 5.5 م على المحاور). صحّح التصميم أو غيّر طلبك قبل الاعتماد.")
+        land = {r["id"] for r in self.rows if r["metric"] in ("stated_plot_m", "stated_setback_m", "level_count")}
+        self.assertEqual(land & set(found), set())
+        room = next(r for r in self.data["model"]["floors"]["level_0"]["rooms"] if r["role"] == "kitchen")
+        self.assertEqual(B.clear_room_size(room, self.data["model"]), (5.55, 5.3))
+
+    def test_said_on_centrelines_all_ten_stated_sizes_match(self):
+        brief = self.data["brief"] + "\nالمقاسات المكتوبة على محاور الجدران."
+        rows = B.extract(brief)
+        self.assertEqual({r["basis"] for r in by_metric(rows, "stated_room_size_m")}, {"centreline"})
+        found = mismatches(self.data["model"], rows, brief)
+        sized = {r["id"] for r in rows if r["metric"] in ("stated_room_size_m", "stated_plot_m", "stated_setback_m",
+                                                          "level_count")}
+        self.assertEqual(len(sized), 9)
+        self.assertFalse(sized & set(found), found)
+
+    def test_the_parking_bays_shorter_than_the_stall_are_a_mismatch(self):
+        # Review #11: two bays of 3 × 4.88 m are drawn; a stall is at least 2.5 × 5.5 m.
+        found = mismatches(self.data["model"], self.rows, self.data["brief"])
+        parking = by_metric(self.rows, "stated_parking_count")
+        self.assertEqual([r["expected"] for r in parking], [2])
+        self.assertIn(parking[0]["id"], found)
+        self.assertIn("4.88", found[parking[0]["id"]])
+        self.assertIn("2.5 × 5.5 م", found[parking[0]["id"]])
+        deep = copy.deepcopy(self.data["model"])
+        for f in deep["site"]["features"]:
+            if f["id"].startswith("parking"):
+                f["rect"][3] = 5.5
+        self.assertNotIn(parking[0]["id"], mismatches(deep, self.rows, self.data["brief"]))
+
+    def test_a_room_off_by_more_than_five_centimetres_is_a_mismatch(self):
+        majlis = next(r["id"] for r in self.rows if r.get("family") == "majlis")
+        for delta, expected in ((0.05, False), (0.06, True)):
+            model = copy.deepcopy(self.data["model"])
+            room = next(r for r in model["floors"]["level_0"]["rooms"] if r["id"] == "level_0_majlis_1")
+            room["rect"][2:] = [round(7.8 + delta, 4), 5.7]      # 7.60 × 5.50 clear, then off by delta
+            found = mismatches(model, self.rows, self.data["brief"])
+            self.assertEqual(majlis in found, expected, (delta, found))
+        self.assertIn("طلبتَ 7.6 × 5.5 م صافٍ", found[majlis])
+
+    def test_a_room_drawn_one_wall_larger_meets_the_clear_size(self):
+        model = copy.deepcopy(self.data["model"])
+        kitchen = next(r for r in model["floors"]["level_0"]["rooms"] if r["role"] == "kitchen")
+        kitchen["rect"][2:] = [5.95, 5.7]
+        self.assertEqual(B.clear_room_size(kitchen, model), (5.75, 5.5))
+        self.assertNotIn(next(r["id"] for r in self.rows if r.get("family") == "kitchen"),
+                         mismatches(model, self.rows, self.data["brief"]))
+
+    def test_the_clear_size_reads_each_wall_from_the_model(self):
+        model = copy.deepcopy(self.data["model"])
+        kitchen = next(r for r in model["floors"]["level_0"]["rooms"] if r["role"] == "kitchen")
+        model["meta"]["interior_wall_t"] = 0.1          # its east and south sides face other rooms
+        self.assertEqual(B.clear_room_size(kitchen, model), (5.6, 5.35))
+        kitchen["walls"] = ["N", "S", "E"]               # no wall on its west side
+        self.assertEqual(B.clear_room_size(kitchen, model), (5.7, 5.35))
+
+
+class Baiti(unittest.TestCase):
+    """Four docks at 4, 10, 39 and 46 m, thirteen zones with their areas."""
+
+    def setUp(self):
+        self.data = fixture("baiti_warehouse")
+        self.rows = B.extract(self.data["brief"])
+
+    def test_the_missing_docks_are_a_mismatch(self):
+        docks = by_metric(self.rows, "stated_dock_count")
+        self.assertEqual([r["expected"] for r in docks], [4])
+        found = mismatches(self.data["model"], self.rows, self.data["brief"])
+        self.assertEqual(found, {docks[0]["id"]: "أرصفة التحميل: طلبتَ 4، وفي التصميم 0. صحّح التصميم أو غيّر طلبك قبل الاعتماد."})
+
+    def test_the_zone_areas_parking_and_plot_match(self):
+        areas = by_metric(self.rows, "stated_room_area_m2")
+        self.assertEqual(sorted(r["expected"] for r in areas), [40, 60, 70, 100, 120, 140, 140, 220, 240, 240, 792])
+        # «والمساحات إجمالية تشمل الممرات الفرعية والجدران»: measured on the wall centrelines.
+        self.assertEqual({r["basis"] for r in areas}, {"centreline"})
+        self.assertEqual([r["expected"] for r in by_metric(self.rows, "stated_parking_count")], [8])
+        _, notes = B.check(self.data["model"], self.rows, self.data["brief"])
+        # «إدارة وخدمات» is several rooms there; the clear height is not modelled: notes, never blocks.
+        self.assertEqual({n["code"] for n in notes}, {"BRIEF_NOT_COMPARED"})
+        self.assertEqual(len(notes), 2)
+
+    def test_docks_on_the_building_meet_the_row(self):
+        model = copy.deepcopy(self.data["model"])
+        room = next(r for r in model["floors"]["level_0"]["rooms"] if r["id"] == "level_0_receiving_1")
+        room["docks"] = [{"id": "R", "edge": "S", "offset": 4, "width": 3, "pitch": 6, "count": 2}]
+        room = next(r for r in model["floors"]["level_0"]["rooms"] if r["id"] == "level_0_outbound_1")
+        room["docks"] = [{"id": "S", "edge": "S", "offset": 3, "width": 3, "pitch": 7, "count": 2}]
+        self.assertEqual(mismatches(model, self.rows, self.data["brief"]), {})
+
+
+class ColdStore(unittest.TestCase):
+    def setUp(self):
+        self.data = fixture("cold_store")
+        self.rows = B.extract(self.data["brief"])
+
+    def test_the_cooled_storage_and_the_tank(self):
+        found = mismatches(self.data["model"], self.rows, self.data["brief"])
+        cooled = next(r for r in self.rows if r["metric"] == "stated_room_area_m2" and "مبرّد" in r["label"])
+        self.assertEqual(cooled["expected"], 650)
+        self.assertEqual(cooled["basis"], "clear")
+        self.assertIn("طلبتَ 650 م² صافية", found[cooled["id"]])
+        self.assertIn("580.22 م² صافية", found[cooled["id"]])
+        tank = next(r for r in self.rows if r.get("key") == "tank")
+        self.assertEqual(found[tank["id"]],
+                         "ذكرتَ في وصفك «خزان»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم. صحّح التصميم أو غيّر طلبك قبل الاعتماد.")
+        # The facilities it has are found: the pumps, the prayer room, the server and electrical rooms.
+        present = {r["key"] for r in self.rows if r["metric"] == "stated_space_present"}
+        self.assertEqual(present, {"tank", "prayer", "server", "electrical", "pumps"})
+        self.assertEqual({r["id"] for r in self.rows if r.get("key") in present - {"tank"}} & set(found), set())
+
+    def test_an_area_within_three_percent_matches(self):
+        cooled = next(r["id"] for r in self.rows if r["metric"] == "stated_room_area_m2" and "مبرّد" in r["label"])
+        for area, expected in ((650 * 0.97 + 0.01, False), (650 * 0.97 - 0.5, True)):
+            model = copy.deepcopy(self.data["model"])
+            room = next(r for r in model["floors"]["level_0"]["rooms"] if r["id"] == "l0_cold_store")
+            width, depth = B.clear_room_size(room, model)
+            room["rect"][3] = round(area / width + (room["rect"][3] - depth), 6)     # this clear area
+            self.assertEqual(cooled in mismatches(model, self.rows, self.data["brief"]), expected, area)
+
+    def test_setbacks_are_minimums_read_against_the_street_side(self):
+        setbacks = {r["side"]: r["expected"] for r in by_metric(self.rows, "stated_setback_m")}
+        self.assertEqual(setbacks, {"front": 6, "back": 3, "sides": 3})
+        self.assertFalse({r["id"] for r in by_metric(self.rows, "stated_setback_m")}
+                         & set(mismatches(self.data["model"], self.rows, self.data["brief"])))
+        model = copy.deepcopy(self.data["model"])
+        for floor in model["floors"].values():
+            for room in floor["rooms"]:
+                room["rect"][1] -= 1.0          # one metre into the 6 m front (north) setback
+        found = mismatches(model, self.rows, self.data["brief"])
+        front = next(r["id"] for r in by_metric(self.rows, "stated_setback_m") if r["side"] == "front")
+        self.assertIn("5 م من الشمال", found[front])
+
+
+class Reading(unittest.TestCase):
+    def test_what_is_not_stated_or_is_ambiguous_is_not_read(self):
+        rows = B.extract("فيلا دور واحد على أرض ٢٠ × ٢٥ م، ثلاث غرف نوم، بدون غرفة خادمة، وموقفي شحن للرافعات.")
+        self.assertEqual([(r["metric"], r["expected"]) for r in rows],
+                         [("stated_plot_m", 500.0), ("level_count", 1), ("stated_room_count", 3)])
+        annex = B.extract("فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م.")
+        self.assertFalse(by_metric(annex, "level_count"), "whether the annex is a storey is not said")
+        clash = B.extract("ثلاث غرف نوم في الدور الأرضي.\nالمجموع: 4 غرف نوم")
+        self.assertFalse(by_metric(clash, "stated_room_count"), "two counts for the same rooms: neither is read")
+        per_flat = B.extract("أبغى شقتين في كل دور، لكل شقة 3 غرف نوم.")
+        self.assertEqual([(r["metric"], r["expected"]) for r in per_flat], [("stated_units_per_level", 2)])
+
+    def test_a_floor_header_scopes_its_counts(self):
+        brief = "بيت من دورين.\nالدور الأرضي: مجلس وصالة.\nالدور الأول: أربع غرف نوم وصالة."
+        rows = by_metric(B.extract(brief), "stated_room_count")
+        self.assertEqual([(r["family"], r["expected"], r["level"]) for r in rows], [("bedroom", 4, 1)])
+
+    def test_a_brief_without_numbers_says_so_in_one_row(self):
+        rows = D.requirements_for({}, (), DW.PLAN_BRIEF)
+        self.assertEqual([(r["metric"], r["source"], r["source_id"]) for r in rows],
+                         [("stated_none", "requested", "brief:text")])
+        self.assertEqual(B.check({}, rows, DW.PLAN_BRIEF), ([], []))
+
+
+def store():
+    temp = tempfile.TemporaryDirectory()
+    db = SQLitePlanStore(Path(temp.name) / "p.sqlite3")
+    db.create_project(PROJECT, owner_id=ACTOR)
+    return temp, SQLitePlanStoreAdapter(db)
+
+
+class DesignerImport(unittest.TestCase):
+    """A designer's design saved with the rows of its brief, reviewed and refused."""
+
+    def admit(self, name):
+        data = fixture(name)
+        self.temp, self.store = store()
+        self.addCleanup(self.temp.cleanup)
+        row = {"id": JOB, "expected_head": None, "resume_command": {"brief": data["brief"], "action": "design"}}
+        return DW.admit(self.store, PROJECT, ACTOR, row, D.normalise_building(copy.deepcopy(data["model"])))
+
+    def test_the_cold_store_is_saved_with_its_brief_rows_and_cannot_be_approved(self):
+        rid = self.admit("cold_store")
+        ws = S.workspace(self.store, PROJECT, ACTOR)
+        rows = json.loads(ws.get(rid).requirements_json)
+        self.assertNotIn("designer:building", {r.get("source_id") for r in rows})
+        self.assertEqual({r["source"] for r in rows}, {"requested"})
+        review = ws.review(rid)
+        self.assertFalse(review["can_approve"])
+        self.assertEqual(review["scopes"]["program"], "FAIL")
+        with self.assertRaises(PlanError) as refused:
+            execute_persisted_plan_command(self.store, PROJECT, {"action": "approve", "expected_head": rid, "confirmed": True,
+                                                                 "acknowledge_concept_only": True},
+                                           actor_id=ACTOR, verifier=S.existing_geometry_verifier)
+        self.assertEqual(refused.exception.code, "PLAN_NOT_READY")
+        findings = S.view(self.store, PROJECT, ACTOR)["review_findings"]
+        cooled = next(f for f in findings if f["code"] == "REQUIREMENT_MISMATCH" and "650" in f["message"])
+        self.assertIn("طلبتَ 650 م² صافية، وفي التصميم «التخزين المبرّد", cooled["message"])
+        self.assertTrue(cooled["accept_design_value"])
+
+    def test_the_owner_may_take_the_designs_area_instead(self):
+        rid = self.admit("cold_store")
+        rows = json.loads(S.workspace(self.store, PROJECT, ACTOR).get(rid).requirements_json)
+        cooled = next(r for r in rows if r["metric"] == "stated_room_area_m2" and r["expected"] == 650)
+        head = S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": rid,
+                                                                   "requirement_id": cooled["id"], "confirmed": True})["head"]
+        ws = S.workspace(self.store, PROJECT, ACTOR)
+        after = {r["id"]: r for r in json.loads(ws.get(head).requirements_json)}[cooled["id"]]
+        self.assertEqual((after["expected"], after["source_id"], after["shown"]), (580.22, "review:owner", "580.22 م² صافية"))
+        self.assertIn("قرار المالك في المراجعة (بدل 650 م² صافية)", ws.get(head).brief)
+        self.assertNotIn(cooled["id"], {i.get("requirement_id") for i in ws.review(head)["issues"]})
+        with self.assertRaises(PlanError) as met:
+            S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": head,
+                                                                "requirement_id": cooled["id"], "confirmed": True})
+        self.assertEqual(met.exception.code, "REQUIREMENT_ALREADY_MET")
+
+    def test_a_design_imported_before_the_rows_is_read_from_its_brief(self):
+        # Saved before 2026-12-01: its rows are the design's own plot and floors.
+        data = fixture("baiti_warehouse")
+        legacy = [{"id": m, "metric": m, "expected": v, "confirmed": True, "source": "inferred",
+                   "source_id": "designer:building", "evidence": "%s: %s" % (m, v)}
+                  for m, v in (("site_width_m", 80), ("site_depth_m", 100), ("level_count", 1))]
+        ws = PlanWorkspace(existing_geometry_verifier)
+        rev = ws.propose(data["model"], brief=data["brief"], requirements=legacy, expected_head=None, note="legacy")
+        review = ws.review(rev.id)
+        self.assertFalse(review["can_approve"])
+        self.assertIn("أرصفة التحميل: طلبتَ 4، وفي التصميم 0.", " ".join(i.get("message", "") for i in review["issues"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -187,9 +187,12 @@ def view(store, project_id, actor_id, revision_id=None):
                 for issue in report.get("issues", [])[:512]]
     for item in findings:
         row = stated.get(item["requirement_id"])
-        if item["code"] == "REQUIREMENT_MISMATCH" and isinstance(row, dict) and row.get("metric") in DESIGNED_METRICS \
-                and designed_value(revision.model, row["metric"]) is not None:
+        if item["code"] == "REQUIREMENT_MISMATCH" and isinstance(row, dict) \
+                and designed_value(revision.model, row.get("metric"), row, revision.brief) is not None:
             item["accept_design_value"] = True     # the owner may take the design's value instead (#1)
+    for item, issue in zip(findings, report.get("issues", [])[:512]):
+        if isinstance(issue.get("accept"), str):
+            item["accept_room"] = issue["accept"]  # «أقبل غرفة بلا نافذة/ضيقة», this room only (#7)
     # Advisory plot findings are shown with the others but never block approval.
     findings += [{"code": item.get("code"), "severity": "advisory",
                   "message": ("ملاحظة استشارية لا تمنع الاعتماد: " + str(item.get("message") or ""))[:1000],
@@ -221,8 +224,12 @@ def view(store, project_id, actor_id, revision_id=None):
 DESIGNED_METRICS = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض", "level_count": "عدد الأدوار"}
 
 
-def designed_value(model, metric):
-    """What the design holds for one of DESIGNED_METRICS, or None."""
+def designed_value(model, metric, row=None, brief=""):
+    """What the design holds for one of DESIGNED_METRICS, or for a brief row the
+    owner may settle by the design's value (acs_brief_check.ACCEPTABLE), or None."""
+    import acs_brief_check as BRIEF
+    if isinstance(row, dict) and metric in BRIEF.ACCEPTABLE:
+        return BRIEF.design_value(model, row, brief)
     if metric in ("site_width_m", "site_depth_m"):
         site = model.get("site") if isinstance(model.get("site"), dict) else {}
         value = site.get("w" if metric == "site_width_m" else "d")
@@ -266,25 +273,61 @@ def accept_design_value(store, project_id, actor_id, command):
     index = next((i for i, r in enumerate(requirements)
                   if isinstance(r, dict) and r.get("id") == command.get("requirement_id")), None)
     row = requirements[index] if index is not None else None
-    if row is None or row.get("metric") not in DESIGNED_METRICS:
-        raise PlanError("REQUIREMENT_NOT_FOUND", "هذا المتطلب ليس أرضًا أو عدد أدوار يمكن أخذه من التصميم.")
-    value = designed_value(before.model, row["metric"])
+    import acs_brief_check as BRIEF
+    stated_row = row is not None and row.get("metric") in BRIEF.ACCEPTABLE
+    if row is None or (row.get("metric") not in DESIGNED_METRICS and not stated_row):
+        raise PlanError("REQUIREMENT_NOT_FOUND", "هذا المتطلب ليس مما يمكن أخذه من التصميم.")
+    value = designed_value(before.model, row["metric"], row, before.brief)
     if value is None:
         raise PlanError("REQUIREMENT_NOT_MEASURABLE", "التصميم لا يحدد هذه القيمة.")
+    if stated_row and not BRIEF.check(before.model, [row], before.brief)[0]:
+        raise PlanError("REQUIREMENT_ALREADY_MET", "التصميم يطابق طلبك في هذه القيمة.")
     if type(row.get("expected")) in (int, float) and abs(row["expected"] - value) <= EPS:
         raise PlanError("REQUIREMENT_ALREADY_MET", "التصميم يطابق طلبك في هذه القيمة.")
-    label = DESIGNED_METRICS[row["metric"]]
-    evidence = "%s: %s" % (label, _shown(row["metric"], value))
-    line = "قرار المالك في المراجعة (بدل %s): %s" % (_shown(row["metric"], row.get("expected")), evidence)
+    label = row.get("label") if stated_row and isinstance(row.get("label"), str) else DESIGNED_METRICS.get(row["metric"])
+    shown = BRIEF.shown(row, value) if stated_row else _shown(row["metric"], value)
+    evidence = "%s: %s" % (label, shown)
+    line = "قرار المالك في المراجعة (بدل %s): %s" % (row.get("shown") if stated_row else _shown(row["metric"], row.get("expected")), evidence)
     brief = before.brief + "\n" + line
     start = len(brief) - len(evidence)
     requirements[index] = {k: v for k, v in row.items() if k != "source_span"}
     requirements[index].update(expected=value, source="requested", source_id="review:owner", confirmed=True,
                                evidence=evidence, source_span={"start": start, "end": len(brief)})
+    if stated_row:
+        requirements[index]["shown"] = shown
+    was = row.get("shown") if stated_row else _shown(row["metric"], row.get("expected"))
     revision = ws.propose(before.model, brief=brief, requirements=requirements, expected_head=expected,
-                          note="غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (
-                              label, _shown(row["metric"], row.get("expected")), _shown(row["metric"], value)))
+                          note="غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (label, was, shown))
     result = _view_result(ws, "accept_design_value", revision.id, reference_revision_id=expected)
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
+def accept_room_finding(store, project_id, actor_id, command):
+    """Review 2026-12-01 (#7): the owner accepts one room as it is, explicitly, in
+    the review: a habitable room without an exterior window, or narrower than the
+    practical minimum. A new version with the same design; the brief carries his
+    decision as its evidence (accepted_room_finding), so it travels with every
+    later version of the design. Nothing else moves; no provider call."""
+    from acs_residential_access import ROOM_FINDINGS, accept
+    command = checked_command(command, {"expected_head", "room_ref", "code", "confirmed"})
+    if command.get("confirmed") is not True:
+        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد قبولك لهذه الغرفة كما هي.")
+    code, ref = command.get("code"), command.get("room_ref")
+    if code not in ROOM_FINDINGS or not (isinstance(ref, list) and len(ref) == 2
+                                         and all(isinstance(v, str) and v.strip() and len(v) <= 120 for v in ref)):
+        raise PlanError("ROOM_NOT_FOUND", "اختر ملاحظة غرفة من المراجعة.")
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل قبول الغرفة.")
+    before = ws.get(expected)
+    if not any(i.get("code") == code and i.get("room_ref") == ref for i in ws.review(expected).get("issues") or []):
+        raise PlanError("ROOM_FINDING_NOT_FOUND", "لا توجد هذه الملاحظة على هذه الغرفة في النسخة الحالية.")
+    brief, requirements, evidence = accept(before.brief, json.loads(before.requirements_json), before.model, code, ref)
+    revision = ws.propose(before.model, brief=brief, requirements=requirements, expected_head=expected,
+                          note="قرار المالك: " + evidence)
+    result = _view_result(ws, "accept_room_finding", revision.id, reference_revision_id=expected)
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return result
 

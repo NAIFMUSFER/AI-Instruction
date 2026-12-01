@@ -341,6 +341,9 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     detached_candidate = acs_plot_rules.carry(before.model, detached_candidate)
     import acs_brief_reader
     detached_candidate = acs_brief_reader.carry(before.model, detached_candidate)
+    # The independent grader's verdict on a design stays with its edits (#2).
+    from acs_designer_workspace import carry_grader
+    detached_candidate = carry_grader(before.model, detached_candidate)
     # A reply that leaves the plan as it was is not a new version and not a
     # success: the owner is told nothing changed (and the model's reason).
     reject_unchanged_chat_candidate(before.model, detached_candidate)
@@ -395,6 +398,11 @@ def existing_geometry_verifier(building: dict) -> dict:
     # A plan transcribed from the owner's file draws only the doors visible in
     # it: missing doors and paths there are disclosed notes, not errors.
     transcription = V.transcribed(building)
+    # Habitable rooms with no exterior window or too narrow block until the owner
+    # accepts each in the review (#7, 2026-12-01; his decisions travel with the revision).
+    from acs_residential_access import accepted_rooms, room_quality
+    room_blocking, room_notes = room_quality(building, accepted_rooms(), transcription)
+    notes = notes + room_notes
     floors, levels = building['floors'], building['levels']
     rooms = [r for f in floors.values() for r in f['rooms']]
     def openings_explicit(room):
@@ -414,9 +422,10 @@ def existing_geometry_verifier(building: dict) -> dict:
             return opening.get('edge') in ('N', 'S', 'E', 'W') and _number(opening.get('offset'))
         return all(explicit(o) for o in room['doors'] + room['windows'])
     topology_known = all(openings_explicit(r) for r in rooms)
-    from acs_residential_access import issues as residential_access_issues, opening_collisions
+    from acs_residential_access import issues_as_drawn, opening_collisions
     if topology_known:
-        access = residential_access_issues(building)
+        # Every building's access, through its doors as drawn (#10, 2026-12-01).
+        access = issues_as_drawn(building)
         if transcription:
             notes += [dict(item, code='PATH_NOT_VISIBLE') for item in access]
         else:
@@ -442,7 +451,7 @@ def existing_geometry_verifier(building: dict) -> dict:
         vertical_known = bool(stacks)
         core_issue = vertical_known and any(s != stacks[0] for s in stacks[1:])
     issues = [{'code': 'ACS_GEOMETRY_FINDING', 'message': str(x), 'severity': 'error'}
-              for x in findings]
+              for x in findings] + room_blocking
     if core_issue:
         issues.append({'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error'})
     vertical_state = ('FAIL' if core_issue or findings else 'PASS') if vertical_known else 'NOT_VERIFIED'

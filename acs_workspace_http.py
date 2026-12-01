@@ -814,6 +814,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.complete_openings, store, project_id, actor_id, command)
             elif action == "accept_design_value":
                 result = await asyncio.to_thread(SERVICE.accept_design_value, store, project_id, actor_id, command)
+            elif action == "accept_room_finding":
+                result = await asyncio.to_thread(SERVICE.accept_room_finding, store, project_id, actor_id, command)
             elif action == "artifact":
                 result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
             else:

@@ -287,21 +287,34 @@ class GuestEntrance(unittest.TestCase):
 
 
 class RoomWidths(unittest.TestCase):
-    def test_a_room_below_the_floor_for_its_role_is_an_advisory(self):
+    # Review 2026-12-01 (#7): a habitable room below the floor for its role used to be
+    # a note only (the owner's villa: a maid's room 1.95 m wide); it now blocks
+    # until the owner accepts it. A service room (a kitchen, a bathroom) stays a note.
+    def test_a_habitable_room_below_the_floor_for_its_role_blocks(self):
         value = copy.deepcopy(trimmed())
         room(value, 'level_2', 'level_2_bedroom_2')['rect'] = [2.5, 20.8, 4.0, 1.9]
-        notes = [n for n in A.narrow_rooms(value)]
-        self.assertEqual([tuple(n['room_ref']) for n in notes], [('level_2', 'level_2_bedroom_2')])
-        self.assertEqual(notes[0]['severity'], 'advisory')
-        self.assertIn('1.9 م', notes[0]['message'])
-        self.assertFalse(A.narrow_rooms(trimmed()), 'the live rooms are all wide enough')
+        blocking, _ = A.room_quality(value)
+        narrow = [n for n in blocking if n['code'] == 'ROOM_TOO_NARROW']
+        self.assertEqual([tuple(n['room_ref']) for n in narrow], [('level_2', 'level_2_bedroom_2')])
+        self.assertEqual((narrow[0]['severity'], narrow[0]['accept']), ('error', 'أقبل غرفة ضيقة'))
+        self.assertIn('1.9 م', narrow[0]['message'])
+        self.assertFalse(A.narrow_rooms(value), 'a bedroom is no longer a service-room note')
+        self.assertFalse([n for n in A.room_quality(trimmed())[0] if n['code'] == 'ROOM_TOO_NARROW'],
+                         'the live rooms are all wide enough')
+        kitchen = next(r for f in value['floors'].values() for r in f['rooms'] if r['role'] == 'kitchen')
+        kitchen['rect'][2:] = [1.4, max(kitchen['rect'][2:])]
+        self.assertIn(kitchen['id'], [n['room_ref'][1] for n in A.narrow_rooms(value)])
 
-    def test_the_verifier_reports_it_without_blocking(self):
+    def test_the_verifier_blocks_it_until_the_owner_accepts_it(self):
         value = copy.deepcopy(trimmed())
         room(value, 'level_2', 'level_2_bedroom_2')['rect'] = [2.5, 20.8, 4.0, 1.9]
         evidence = existing_geometry_verifier(value)
-        self.assertIn('ROOM_TOO_NARROW', {n['code'] for n in evidence['advisories']})
+        self.assertIn('ROOM_TOO_NARROW', {i['code'] for i in evidence['issues']})
+        brief, rows, _ = A.accept('بيت', [], value, 'ROOM_TOO_NARROW', ['level_2', 'level_2_bedroom_2'])
+        with A.dwelling_context(brief, rows):
+            evidence = existing_geometry_verifier(value)
         self.assertNotIn('ROOM_TOO_NARROW', {i['code'] for i in evidence['issues']})
+        self.assertIn('ROOM_TOO_NARROW', {n['code'] for n in evidence['advisories']})
 
     def test_the_planning_targets_are_never_below_the_check(self):
         text = G.PLANNING_SYSTEM.split('sizes the room (m):', 1)[1]

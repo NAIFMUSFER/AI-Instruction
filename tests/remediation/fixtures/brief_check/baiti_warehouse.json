@@ -1,0 +1,976 @@
+{
+ "brief": "صمّم مستودع قطع غيار صناعية غير خطرة في الرياض. أنشئ مخططًا معماريًا وتشغيليًا بالأبعاد، ثم ابنِ منه مجسّمًا ثلاثي الأبعاد تظهر فيه الأرصفة والراكات والطبالي والرافعات ومناطق العمل في مواقعها الفعلية. يجب أن أستطيع تتبّع طبلية من الشاحنة إلى موقع تخزين محدد، وقطعة صغيرة من الرف إلى الشحن.\n\n1. الأرض والمبنى\nالأرض 80 م شرقًا–غربًا × 100 م جنوبًا–شمالًا، مساحتها 8,000 م². الشارع جنوبًا والشمال أعلى المخطط. المبنى دور أرضي واحد، واجهته الجنوبية 60 م وعمقه 40 م، بمساحة 2,400 م² وارتفاع داخلي صافٍ 10 م إلى أدنى عائق في صالة التخزين. اترك 42 م جنوب المبنى لساحة المناورة، و18 م شماله، و10 م في كل من الشرق والغرب. ميّز احتياطي التوسع شمالًا بتهشير، مع إبقاء الوصول إلى المخارج والخدمات متاحًا. لا تضف ميزانين.\n\n2. الساحة والأرصفة\nضع بوابة الشاحنات قرب الركن الجنوبي الغربي، ثم نقطة تحقق وموضع انتظار داخل الأرض. اجعل خروج الشاحنات من بوابة مستقلة شرق منتصف الواجهة الجنوبية. خصص مدخلًا للموظفين والزوار في أقصى الجنوب الشرقي، وثمانية مواقف مستهدفة بينها موقف ميسر، وممرًا محميًا يصل إلى الإدارة دون المرور خلف المقطورات. ارسم غلاف مناورة شاحنة مفصلية بطول افتراضي 16.5 م، واختبر رجوعها إلى رصيف بينما تقف شاحنة عند الرصيف المجاور.\nعلى الواجهة الجنوبية أربعة أرصفة: R01 وR02 للاستلام في الغرب، وS01 وS02 للشحن في الشرق. تقع مراكز الأبواب على مسافات 4 و10 و39 و46 م على التوالي من الركن الجنوبي الغربي للمبنى. لكل رصيف باب علوي بعرض مبدئي 3 م، وجسر تسوية ومصدات وإشارة حالة ورقم يراه السائق. بيّن في المقطع العلاقة بين منسوب الساحة وأرضية المقطورة وأرضية المستودع.\n\n3. التوزيع الداخلي الملزم\nنقطة الصفر هي الركن الجنوبي الغربي للمبنى؛ «س» يزيد شرقًا و«ص» شمالًا. جميع الحدود بالمتر، والمساحات إجمالية تشمل الممرات الفرعية والجدران داخل المنطقة. وزّع المناطق دون تداخل:\n• الشريط الأمامي، ص 0–10: من الغرب إلى الشرق: استلام س 0–14 (140 م²)؛ فحص س 14–20 (60 م²)؛ عزل ومرتجعات س 20–24 (40 م²)؛ تعبئة س 24–36 (120 م²)؛ تجهيز صادر س 36–50 (140 م²)؛ إدارة وخدمات س 50–60 (100 م²).\n• الممر العرضي الأمامي، ص 10–14: بطول المبنى وعرض 4 م، مساحته 240 م².\n• كتلة التخزين: راكات طبالي س 0–36، ص 14–36 (792 م²)؛ قطع صغيرة س 36–46، ص 14–36 (220 م²)؛ تخزين أرضي س 46–60، ص 14–31 (238 م²)؛ شحن وخدمة الرافعات س 46–60، ص 31–36 (70 م²).\n• الممر العرضي الخلفي، ص 36–40: بطول المبنى وعرض 4 م، مساحته 240 م².\nالمجموع 2,400 م². أبقِ الاستلام والتعبئة والصادر مساحات تشغيل مفتوحة بعلامات أرضية، مع ضبط الدخول إلى العزل والإدارة. إذا ظهر تعارض فعلي فحدّد موضعه والتعديل وأثره على المساحة أو السعة.",
+ "model": {
+  "levels": [
+   {
+    "id": "L0",
+    "name": "الدور الأرضي",
+    "index": 0,
+    "template": "level_0"
+   },
+   {
+    "auto": true,
+    "kind": "roof",
+    "name": "السطح",
+    "index": 1,
+    "template": "roof",
+    "elevation": 12.15
+   }
+  ],
+  "floors": {
+   "roof": {
+    "rooms": [
+     {
+      "id": "roof_level_0_receiving_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       10,
+       48,
+       14,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S",
+       "W"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_inspection_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       24,
+       48,
+       6,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_quarantine_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       30,
+       48,
+       4,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_packing_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       34,
+       48,
+       12,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_outbound_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       46,
+       48,
+       14,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_office_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       60,
+       48,
+       4,
+       4
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_office_2",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       64,
+       48,
+       3.6,
+       4
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_lobby_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       67.6,
+       48,
+       2.4,
+       5.5
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "E"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_corridor_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       60,
+       52,
+       7.6,
+       1.5
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_staff_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       60,
+       53.5,
+       3.8,
+       4.5
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_lockers_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       63.8,
+       53.5,
+       1.8,
+       4.5
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_toilet_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       65.6,
+       53.5,
+       2,
+       4.5
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_toilet_2",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       67.6,
+       53.5,
+       2.4,
+       2.5
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "E"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_electrical_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       67.6,
+       56,
+       2.4,
+       2
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "S",
+       "E"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_corridor_2",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       10,
+       44,
+       60,
+       4
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "W",
+       "E"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_corridor_3",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       10,
+       18,
+       60,
+       4
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "N",
+       "W",
+       "E"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_storage_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       10,
+       22,
+       36,
+       22
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "W"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_picking_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       46,
+       22,
+       10,
+       22
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_storage_2",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       56,
+       27,
+       14,
+       17
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "E"
+      ],
+      "wall_h": 0.9
+     },
+     {
+      "id": "roof_level_0_charging_1",
+      "name": "سطح",
+      "role": "roof_deck",
+      "rect": [
+       56,
+       22,
+       14,
+       5
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": [
+       "E"
+      ],
+      "wall_h": 0.9
+     }
+    ]
+   },
+   "level_0": {
+    "rooms": [
+     {
+      "id": "level_0_receiving_1",
+      "name": "منطقة الاستلام",
+      "role": "receiving",
+      "rect": [
+       10,
+       48,
+       14,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": "none",
+      "docks": []
+     },
+     {
+      "id": "level_0_inspection_1",
+      "name": "منطقة الفحص",
+      "role": "inspection",
+      "rect": [
+       24,
+       48,
+       6,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": "none"
+     },
+     {
+      "id": "level_0_quarantine_1",
+      "name": "العزل والمرتجعات",
+      "role": "quarantine",
+      "rect": [
+       30,
+       48,
+       4,
+       10
+      ],
+      "doors": [
+       {
+        "id": "QD-1",
+        "edge": "W",
+        "kind": "gate",
+        "width": 1.5,
+        "height": 2.4,
+        "offset": 7.5
+       },
+       {
+        "id": "QD-2",
+        "edge": "W",
+        "kind": "gate",
+        "width": 1.5,
+        "height": 2.4,
+        "offset": 2.5
+       },
+       {
+        "id": "QD-3",
+        "edge": "N",
+        "kind": "gate",
+        "width": 1.5,
+        "height": 2.4,
+        "offset": 2
+       }
+      ],
+      "windows": [],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_packing_1",
+      "name": "منطقة التعبئة",
+      "role": "packing",
+      "rect": [
+       34,
+       48,
+       12,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": "none"
+     },
+     {
+      "id": "level_0_outbound_1",
+      "name": "تجهيز الصادر",
+      "role": "shipping",
+      "rect": [
+       46,
+       48,
+       14,
+       10
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": "none",
+      "docks": []
+     },
+     {
+      "id": "level_0_office_1",
+      "name": "مكتب المشرف",
+      "role": "office",
+      "rect": [
+       60,
+       48,
+       4,
+       4
+      ],
+      "doors": [
+       {
+        "id": "D-SUP",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2
+       }
+      ],
+      "windows": [
+       {
+        "id": "W-SUP-W",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 2.4,
+        "height": 1.4,
+        "offset": 2
+       },
+       {
+        "id": "W-SUP-N",
+        "edge": "N",
+        "sill": 0.9,
+        "width": 2.4,
+        "height": 1.4,
+        "offset": 2
+       }
+      ],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_office_2",
+      "name": "محطة مراقبة المخزون",
+      "role": "office",
+      "rect": [
+       64,
+       48,
+       3.6,
+       4
+      ],
+      "doors": [
+       {
+        "id": "D-INV",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.8
+       }
+      ],
+      "windows": [
+       {
+        "id": "W-INV-N",
+        "edge": "N",
+        "sill": 0.9,
+        "width": 2,
+        "height": 1.4,
+        "offset": 1.8
+       }
+      ],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_lobby_1",
+      "name": "مدخل الإدارة",
+      "role": "lobby",
+      "rect": [
+       67.6,
+       48,
+       2.4,
+       5.5
+      ],
+      "doors": [
+       {
+        "id": "D-ENT",
+        "edge": "E",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 2.5
+       },
+       {
+        "id": "D-OPS",
+        "edge": "N",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.2
+       }
+      ],
+      "windows": [],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_corridor_1",
+      "name": "ممر الإدارة",
+      "role": "corridor",
+      "rect": [
+       60,
+       52,
+       7.6,
+       1.5
+      ],
+      "doors": [
+       {
+        "id": "D-COR",
+        "edge": "E",
+        "width": 1,
+        "height": 2.1,
+        "offset": 0.75
+       }
+      ],
+      "windows": [],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_staff_1",
+      "name": "استراحة العاملين",
+      "role": "staff_room",
+      "rect": [
+       60,
+       53.5,
+       3.8,
+       4.5
+      ],
+      "doors": [
+       {
+        "id": "D-BRK",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2
+       }
+      ],
+      "windows": [
+       {
+        "id": "W-BRK",
+        "edge": "S",
+        "sill": 1.2,
+        "width": 1.5,
+        "height": 1,
+        "offset": 1.9
+       }
+      ],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_lockers_1",
+      "name": "الخزائن",
+      "role": "lockers",
+      "rect": [
+       63.8,
+       53.5,
+       1.8,
+       4.5
+      ],
+      "doors": [
+       {
+        "id": "D-LKR",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.9
+       }
+      ],
+      "windows": [],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_toilet_1",
+      "name": "دورات المياه",
+      "role": "toilet",
+      "rect": [
+       65.6,
+       53.5,
+       2,
+       4.5
+      ],
+      "doors": [
+       {
+        "id": "D-WC",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1
+       }
+      ],
+      "windows": [
+       {
+        "id": "W-WC",
+        "edge": "S",
+        "sill": 2,
+        "width": 0.6,
+        "height": 0.6,
+        "offset": 1
+       }
+      ],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_toilet_2",
+      "name": "دورة مياه ميسرة",
+      "role": "toilet_accessible",
+      "rect": [
+       67.6,
+       53.5,
+       2.4,
+       2.5
+      ],
+      "doors": [
+       {
+        "id": "D-AWC",
+        "edge": "N",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.2
+       }
+      ],
+      "windows": [],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_electrical_1",
+      "name": "غرفة الكهرباء",
+      "role": "electrical",
+      "rect": [
+       67.6,
+       56,
+       2.4,
+       2
+      ],
+      "doors": [
+       {
+        "id": "D-ELE",
+        "edge": "E",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1
+       }
+      ],
+      "windows": [],
+      "walls": "full",
+      "wall_h": 3
+     },
+     {
+      "id": "level_0_corridor_2",
+      "name": "الممر العرضي الأمامي",
+      "role": "corridor",
+      "rect": [
+       10,
+       44,
+       60,
+       4
+      ],
+      "doors": [
+       {
+        "id": "EX-01",
+        "edge": "W",
+        "kind": "exit",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 2
+       },
+       {
+        "id": "EX-02",
+        "edge": "E",
+        "kind": "exit",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 2
+       }
+      ],
+      "windows": [],
+      "walls": "none"
+     },
+     {
+      "id": "level_0_corridor_3",
+      "name": "الممر العرضي الخلفي",
+      "role": "corridor",
+      "rect": [
+       10,
+       18,
+       60,
+       4
+      ],
+      "doors": [
+       {
+        "id": "EX-03",
+        "edge": "W",
+        "kind": "exit",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 2
+       },
+       {
+        "id": "EX-04",
+        "edge": "E",
+        "kind": "exit",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 2
+       },
+       {
+        "id": "EX-05",
+        "edge": "N",
+        "kind": "exit",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 6
+       },
+       {
+        "id": "EX-06",
+        "edge": "N",
+        "kind": "exit",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 30
+       },
+       {
+        "id": "EX-07",
+        "edge": "N",
+        "kind": "exit",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 54
+       }
+      ],
+      "windows": [],
+      "walls": "none"
+     },
+     {
+      "id": "level_0_storage_1",
+      "name": "منطقة راكات الطبالي",
+      "role": "storage",
+      "rect": [
+       10,
+       22,
+       36,
+       22
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": "none"
+     },
+     {
+      "id": "level_0_picking_1",
+      "name": "منطقة القطع الصغيرة",
+      "role": "picking",
+      "rect": [
+       46,
+       22,
+       10,
+       22
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": "none"
+     },
+     {
+      "id": "level_0_storage_2",
+      "name": "التخزين الأرضي",
+      "role": "storage",
+      "rect": [
+       56,
+       27,
+       14,
+       17
+      ],
+      "doors": [
+       {
+        "id": "EX-08",
+        "edge": "E",
+        "kind": "exit",
+        "width": 1.2,
+        "height": 2.2,
+        "offset": 9
+       }
+      ],
+      "windows": [],
+      "walls": "none"
+     },
+     {
+      "id": "level_0_charging_1",
+      "name": "شحن وخدمة الرافعات",
+      "role": "charging",
+      "rect": [
+       56,
+       22,
+       14,
+       5
+      ],
+      "doors": [],
+      "windows": [],
+      "walls": "none"
+     }
+    ]
+   }
+  },
+  "wall_t": 0.2,
+  "wall_h": 12,
+  "floor_height": 12,
+  "site": {
+   "w": 80,
+   "d": 100,
+   "features": [
+    {
+     "id": "PARK-01",
+     "kind": "parking",
+     "name": "موقف 1",
+     "rect": [
+      58.8,
+      88.5,
+      2.5,
+      5.5
+     ]
+    },
+    {
+     "id": "PARK-02",
+     "kind": "parking",
+     "name": "موقف 2",
+     "rect": [
+      61.3,
+      88.5,
+      2.5,
+      5.5
+     ]
+    },
+    {
+     "id": "PARK-03",
+     "kind": "parking",
+     "name": "موقف 3",
+     "rect": [
+      63.8,
+      88.5,
+      2.5,
+      5.5
+     ]
+    },
+    {
+     "id": "PARK-04",
+     "kind": "parking",
+     "name": "موقف 4",
+     "rect": [
+      66.3,
+      88.5,
+      2.5,
+      5.5
+     ]
+    },
+    {
+     "id": "PARK-05",
+     "kind": "parking",
+     "name": "موقف 5",
+     "rect": [
+      68.8,
+      88.5,
+      2.5,
+      5.5
+     ]
+    },
+    {
+     "id": "PARK-06",
+     "kind": "parking",
+     "name": "موقف 6",
+     "rect": [
+      71.3,
+      88.5,
+      2.5,
+      5.5
+     ]
+    },
+    {
+     "id": "PARK-07",
+     "kind": "parking",
+     "name": "موقف 7",
+     "rect": [
+      73.8,
+      88.5,
+      2.5,
+      5.5
+     ]
+    },
+    {
+     "id": "PARK-08",
+     "kind": "parking",
+     "name": "موقف ميسر (مع ممر جانبي مهشّر 1.2 م)",
+     "rect": [
+      76.3,
+      88.5,
+      3.7,
+      5.5
+     ]
+    }
+   ]
+  },
+  "meta": {
+   "type": "warehouse"
+  }
+ },
+ "source": "Head revision of a live project in the engineering review of 2026-12-01, trimmed to its rooms, openings and site (no account or project data)."
+}

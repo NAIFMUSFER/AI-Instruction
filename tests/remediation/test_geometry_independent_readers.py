@@ -36,8 +36,12 @@ def apartment_reader_fixture():
               ('bath','bathroom',[x+4,3,3,2],[door('W',1),door('N',1.5),door('S',1.5)]),
               ('bed','bedroom',[x,5,4,4],[door('N',2),door('E',2),door('S',3.5)]),
               ('hall','corridor',[x+4,5,3,4],[door('N',1.5),door('W',2)])]
+        # Since review 2026-12-01 (#7) a living room or bedroom without a window on an
+        # outside wall waits for the owner; each has one here (north, and south clear of the balcony).
+        lit={'living':[{'edge':'N','offset':3.4,'width':0.8,'height':1.4,'sill':0.9}],
+             'bed':[{'edge':'S','offset':0.9,'width':1.0,'height':1.4,'sill':0.9}]}
         for name,role,rect,doors in rows:
-            rooms.append({'id':f'unit{i}_{name}','name':name,'role':role,'rect':rect,'doors':doors,'windows':[]})
+            rooms.append({'id':f'unit{i}_{name}','name':name,'role':role,'rect':rect,'doors':doors,'windows':[dict(w) for w in lit.get(name,[])]})
         balcony=next(r for r in old if r['id']==f'bal{i}');balcony['doors']=[door('N',2)];balcony['windows']=[];rooms.append(balcony)
     for r in rooms:
         r['points']=[{'id':'fixture_light','type':'light','x':r['rect'][2]/2,'z':r['rect'][3]/2}]
@@ -246,7 +250,9 @@ class IndependentGeometryReaders(unittest.TestCase):
         rooms=model['floors']['home']['rooms'];door=lambda i,e,o:{'id':i,'edge':e,'offset':o,'width':1.0,'height':2.2,'material':'wood'}
         rooms[0]['doors'].append(door('to_south_bed','S',2))
         rooms.append({'id':'south_bed','name':'غرفة نوم جنوبية','role':'bedroom','rect':[0,8,6,4],'walls':['N','S','W','E'],
-                      'doors':[door('from_living','N',2)],'windows':[],'points':[{'id':'light','type':'light','x':3,'z':2}]})
+                      'doors':[door('from_living','N',2)],'points':[{'id':'light','type':'light','x':3,'z':2}],
+                      # a bedroom with no outside window waits for the owner since review 2026-12-01 (#7)
+                      'windows':[{'id':'south_bed_w','edge':'S','offset':3,'width':1.2,'height':1.4,'sill':0.9}]})
         area=sum(r['rect'][2]*r['rect'][3] for r in rooms)
         ws=PlanLockWorkspace(existing_geometry_verifier)
         rev=ws.propose(model,brief=f'Synthetic area {area}',requirements=[{'id':'area','metric':'building_target_area_m2','expected':area,'source':'requested','evidence':str(area)}],expected_head=None,note='north agreement')

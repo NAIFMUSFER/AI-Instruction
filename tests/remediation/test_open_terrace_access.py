@@ -31,10 +31,19 @@ LIVE = json.loads((ROOT / 'tests' / 'remediation' / 'fixtures' / 'floor_program'
                   .read_text(encoding='utf-8'))
 
 
-def review(model):
+def review(model, accepted=()):
+    brief, requirements = LIVE['brief'], LIVE['requirements']
+    for code, ref in accepted:      # the owner's acceptance in the review (#7)
+        brief, requirements, _ = A.accept(brief, requirements, model, code, ref)
     ws = PlanWorkspace(existing_geometry_verifier)
-    rev = ws.propose(model, brief=LIVE['brief'], requirements=LIVE['requirements'], expected_head=None, note='t')
+    rev = ws.propose(model, brief=brief, requirements=requirements, expected_head=None, note='t')
     return ws.review(rev.id)
+
+
+# Review 2026-12-01 (#7): two bedrooms of the live plan have no window: one is an
+# inner room, the other has none on its outside wall. They block until the owner
+# accepts each («أقبل غرفة بلا نافذة»).
+WINDOWLESS = [['level_0', 'level_0_bedroom_2'], ['level_2', 'level_2_bedroom_2']]
 
 
 def room(model, template, rid):
@@ -48,7 +57,11 @@ def codes_for(model, rid):
 
 class LiveOwnerPlan(unittest.TestCase):
     def test_the_live_plan_is_approvable(self):
-        result = review(copy.deepcopy(LIVE['model']))
+        model = copy.deepcopy(LIVE['model'])
+        held = review(model)
+        self.assertEqual([(i['code'], i['room_ref']) for i in held['issues']],
+                         [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS])
+        result = review(model, [('ROOM_NO_EXTERIOR_WINDOW', ref) for ref in WINDOWLESS])
         self.assertTrue(result['can_approve'], [i.get('message') for i in result['issues']][:3])
         self.assertEqual(result['scopes']['topology'], 'PASS')
         self.assertEqual(result['scopes']['brief_program'], 'PASS')
