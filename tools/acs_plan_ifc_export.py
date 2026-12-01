@@ -10,7 +10,8 @@ Scope ``APPROVED_PLAN_ELEMENTS`` (receipt schema 1.2, live QA 2026-11-29, E-4):
 occupied spaces with Qto_SpaceBaseQuantities, explicitly unoccupied roof
 reference zones (IfcSpatialZone), and the building elements the approved
 sheets draw (:mod:`acs_plan_ifc_elements`): IfcWall from the same wall pieces
-as the drafting outlines, IfcDoor/IfcWindow in IfcOpeningElements, IfcSlab per
+as the drafting outlines, IfcDoor/IfcWindow in IfcOpeningElements (an opening
+without a leaf is its IfcOpeningElement alone, counted in passage_count), IfcSlab per
 level (the approved 3D's plate) and IfcStair. Split-level rooms stand at their
 stated floor. The general exporter's own wall/slab/stair paths, which use
 placeholder geometry when a property is absent, are still never used: its
@@ -192,6 +193,7 @@ def export_approved_ifc(
         "wall_count": written["IFCWALL"], "door_count": written["IFCDOOR"],
         "window_count": written["IFCWINDOW"], "slab_count": written["IFCSLAB"],
         "stair_count": written["IFCSTAIR"], "opening_count": written["IFCOPENINGELEMENT"],
+        "passage_count": counts["passages"],
         "space_quantity_count": written["IFCELEMENTQUANTITY"],
         "object_count": manifest["object_count"] + sum(written[k] for k in (
             "IFCWALL", "IFCDOOR", "IFCWINDOW", "IFCSLAB", "IFCSTAIR")),
@@ -206,8 +208,8 @@ def export_approved_ifc(
         "ifc_scope": IFC_SCOPE,
         "ifc_content_scope": manifest["content_scope"],
         "ifc_elements": {k: manifest[k] for k in (
-            "space_count", "wall_count", "door_count", "window_count", "opening_count", "slab_count",
-            "stair_count", "space_quantity_count", "split_level_spaces")},
+            "space_count", "wall_count", "door_count", "window_count", "opening_count", "passage_count",
+            "slab_count", "stair_count", "space_quantity_count", "split_level_spaces")},
         "losses": losses,
         "roof_reference_policy": manifest["roof_policy"],
         "roof_reference_height_policy": manifest["roof_reference_height_policy"],

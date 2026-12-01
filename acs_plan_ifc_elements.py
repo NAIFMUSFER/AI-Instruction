@@ -11,7 +11,9 @@ so the IFC and the sheets show one building:
   room's own floor (split levels) to its stated wall height; Pset_WallCommon
   says whether it is external.
 * IfcDoor / IfcWindow (dock doors included) at their stated widths, heights and
-  sills, each in an IfcOpeningElement that voids its host wall.
+  sills, each in an IfcOpeningElement that voids its host wall. An opening
+  without a leaf (acs_geometry_contract.open_passage) is that IfcOpeningElement
+  alone, with no IfcDoor filling it.
 * IfcSlab per level and per split floor: the approved 3D's level plate (the
   union of the level's rooms, 0.15 m), opened where a stair arrives.
 * IfcStair for each stair the sheets draw, built tread by tread from the same
@@ -305,10 +307,14 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         for k, wall in enumerate(walls):
             wall["id"] = "%s.wall_%d" % (lid, k + 1)
         openings, unhosted = [], []
-        for kind, drawn in (("door", draft["doors"]), ("window", draft["windows"]), ("dock", draft["docks"])):
-            extras = el["openings"][kind + "s"]
-            for k, (o, extra) in enumerate(zip(drawn, extras)):
-                oid = "%s.%s_%d" % (lid, kind, k + 1)
+        numbers = {}
+        for group, drawn in (("door", draft["doors"]), ("window", draft["windows"]), ("dock", draft["docks"])):
+            extras = el["openings"][group + "s"]
+            for o, extra in zip(drawn, extras):
+                # An opening without a leaf (owner journey J3-3) is a void in its wall, no IfcDoor.
+                kind = "passage" if extra.get("passage") else group
+                numbers[kind] = numbers.get(kind, 0) + 1
+                oid = "%s.%s_%d" % (lid, kind, numbers[kind])
                 if extra["height"] is None or (kind == "window" and extra["sill"] is None):
                     losses.append(_loss("PROPERTY_LOSS", "WARNING", oid,
                                         "%s %s has no stated height or sill; it is not exported" % (kind, extra["id"])))
@@ -405,6 +411,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         "walls": sum(len(lv["walls"]) for lv in out["levels"]),
         "doors": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] in ("door", "dock")),
         "windows": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] == "window"),
+        "passages": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] == "passage"),
         "openings": sum(1 for lv in out["levels"] for o in lv["openings"] if o["host"]),
         "slabs": sum(len(lv["slabs"]) for lv in out["levels"]),
         "stairs": sum(len(lv["stairs"]) for lv in out["levels"]),
@@ -607,6 +614,18 @@ class Writer:
             for o in level["openings"]:
                 x, y, rot = start(o["axis"], o["fixed"], o["a"])
                 width = o["b"] - o["a"]
+                if o["kind"] == "passage":
+                    # An open passage: the void in its wall and nothing filling it.
+                    if o["host"]:
+                        void = f.add("IFCOPENINGELEMENT", "'%s',%s,%s,%s,$,%s,%s,%s,.OPENING." % (
+                            guid(o["id"]), owner, s(o["id"]), s("open passage, no door leaf"),
+                            f.placement(parent, x, y, o["base"], rot),
+                            body(box(width, o["thickness"] + OPENING_EXTRA_M, o["height"])), s(o["tag"])))
+                        f.add("IFCRELVOIDSELEMENT", "'%s',%s,$,$,%s,%s" % (
+                            guid(o["id"] + ":voids"), owner, wall_refs[o["host"]], void))
+                        counts["IFCOPENINGELEMENT"] += 1
+                        pset(o["id"], "ACS_ElementSource", [void], [("Basis", label("OPEN_PASSAGE_WITHOUT_LEAF"))])
+                    continue
                 if o["host"]:
                     void = f.add("IFCOPENINGELEMENT", "'%s',%s,%s,$,$,%s,%s,$,.OPENING." % (
                         guid(o["id"] + ":void"), owner, s(o["id"] + ":void"), f.placement(parent, x, y, o["base"], rot),
