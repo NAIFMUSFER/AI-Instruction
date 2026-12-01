@@ -1,7 +1,7 @@
 {
   "status": "MEASURED",
-  "generated_at_utc": "2026-11-30T15:39:21.246Z",
-  "policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self'; connect-src 'self' https://acs-engine.onrender.com; media-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests",
+  "generated_at_utc": "2026-12-01T10:16:25.237Z",
+  "policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self'; connect-src 'self' https://acs-engine.onrender.com; media-src 'self'; manifest-src 'self'; upgrade-insecure-requests",
   "policy_source": "netlify.toml [[headers]] for = \"/*\" — delivered as a real Content-Security-Policy response header by tools/csp_static_server.py, never as <meta http-equiv> (meta cannot express frame-ancestors)",
   "violations": [
     {
@@ -9,7 +9,7 @@
       "violatedDirective": "script-src-elem",
       "effectiveDirective": "script-src-elem",
       "blockedURI": "inline",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 60,
       "columnNumber": 19,
       "sample": "",
@@ -21,7 +21,7 @@
       "violatedDirective": "script-src",
       "effectiveDirective": "script-src",
       "blockedURI": "eval",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 69,
       "columnNumber": 14,
       "sample": "",
@@ -33,7 +33,7 @@
       "violatedDirective": "script-src",
       "effectiveDirective": "script-src",
       "blockedURI": "eval",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 76,
       "columnNumber": 6,
       "sample": "",
@@ -45,7 +45,7 @@
       "violatedDirective": "script-src-attr",
       "effectiveDirective": "script-src-attr",
       "blockedURI": "inline",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 84,
       "columnNumber": 7,
       "sample": "",
@@ -57,7 +57,7 @@
       "violatedDirective": "style-src-attr",
       "effectiveDirective": "style-src-attr",
       "blockedURI": "inline",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 103,
       "columnNumber": 8,
       "sample": "",
@@ -69,7 +69,7 @@
       "violatedDirective": "script-src-elem",
       "effectiveDirective": "script-src-elem",
       "blockedURI": "inline",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 120,
       "columnNumber": 7,
       "sample": "",
@@ -80,8 +80,8 @@
       "phase": "attack",
       "violatedDirective": "script-src-elem",
       "effectiveDirective": "script-src-elem",
-      "blockedURI": "http://127.0.0.1:35773/__csp_probe__/external.js",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "blockedURI": "http://127.0.0.1:39809/__csp_probe__/external.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 140,
       "columnNumber": 21,
       "sample": "",
@@ -93,7 +93,7 @@
       "violatedDirective": "script-src-elem",
       "effectiveDirective": "script-src-elem",
       "blockedURI": "data",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 140,
       "columnNumber": 21,
       "sample": "",
@@ -105,7 +105,7 @@
       "violatedDirective": "script-src-elem",
       "effectiveDirective": "script-src-elem",
       "blockedURI": "blob",
-      "sourceFile": "http://127.0.0.1:38599/__csp_probe__/hostile.js",
+      "sourceFile": "http://127.0.0.1:35689/__csp_probe__/hostile.js",
       "lineNumber": 140,
       "columnNumber": 21,
       "sample": "",
@@ -131,7 +131,7 @@
     "blob_script": "BLOCKED"
   },
   "attack_detail": {
-    "external_script_origin": "http://127.0.0.1:35773",
+    "external_script_origin": "http://127.0.0.1:39809",
     "external_script_block_reason_observed": [
       "csp"
     ],
@@ -144,11 +144,11 @@
       "function_constructor": "Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CL"
     },
     "driver_notes": {
-      "external_origin": "http://127.0.0.1:35773",
-      "self_origin": "http://127.0.0.1:38599",
+      "external_origin": "http://127.0.0.1:39809",
+      "self_origin": "http://127.0.0.1:35689",
       "inline_handler_compiled": false,
       "style_attribute_survived_in_dom": true,
-      "external_script_src": "http://127.0.0.1:35773/__csp_probe__/external.js",
+      "external_script_src": "http://127.0.0.1:39809/__csp_probe__/external.js",
       "data_url_script_src": "data:text/javascript,<payload>",
       "blob_url_created": true,
       "blob_script_src": "blob:http://127.0.…",
@@ -182,15 +182,15 @@
     "page_errors": [],
     "page_error_count": 0,
     "console_errors": [
-      "Access to fetch at 'https://acs-engine.onrender.com/health' from origin 'http://127.0.0.1:38599' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+      "Access to fetch at 'https://acs-engine.onrender.com/health' from origin 'http://127.0.0.1:35689' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
       "Failed to load resource: net::ERR_FAILED",
       "Executing inline script violates the following Content Security Policy directive 'script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA=''. Either the 'unsafe-inline' keyword, a hash ('sha256-vTQ+iIwL4I1/tnICU3j17vkOZtzjsZ8nH/CmegDdaGQ='), or a",
       "Executing inline event handler violates the following Content Security Policy directive 'script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA=''. Either the 'unsafe-inline' keyword, a hash ('sha256-...'), or a nonce ('nonce-...') is required t",
       "Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-rtnnut5LpdAWybXNnlQ52GEmC/dbwF0ZHOAE6vguopQ='), or a nonce ('nonce-...') is required to enable inline executi",
       "Running the JavaScript URL violates the following Content Security Policy directive 'script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA=''. Either the 'unsafe-inline' keyword, a hash ('sha256-...'), or a nonce ('nonce-...') is required to en",
-      "Loading the script 'http://127.0.0.1:35773/__csp_probe__/external.js' violates the following Content Security Policy directive: \"script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='\". Note that 'script-src-elem' was not explicitly set, so 's",
+      "Loading the script 'http://127.0.0.1:39809/__csp_probe__/external.js' violates the following Content Security Policy directive: \"script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='\". Note that 'script-src-elem' was not explicitly set, so 's",
       "Loading the script 'data:text/javascript,window.__ACS_ATK_DATA__%20%3D%20true%3B' violates the following Content Security Policy directive: \"script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='\". Note that 'script-src-elem' was not explicitl",
-      "Loading the script 'blob:http://127.0.0.1:38599/8517a188-8b8b-451f-bf55-47cf4d195e60' violates the following Content Security Policy directive: \"script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='\". Note that 'script-src-elem' was not expli"
+      "Loading the script 'blob:http://127.0.0.1:35689/4de19fd2-eb80-4dc2-acc3-4173d163d0d6' violates the following Content Security Policy directive: \"script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='\". Note that 'script-src-elem' was not expli"
     ],
     "console_error_count": 2,
     "failed_requests": [
@@ -199,11 +199,11 @@
         "error": "net::ERR_FAILED"
       },
       {
-        "url": "http://127.0.0.1:35773/__csp_probe__/external.js",
+        "url": "http://127.0.0.1:39809/__csp_probe__/external.js",
         "error": "csp"
       },
       {
-        "url": "blob:http://127.0.0.1:38599/8517a188-8b8b-451f-bf55-47cf4d195e60",
+        "url": "blob:http://127.0.0.1:35689/4de19fd2-eb80-4dc2-acc3-4173d163d0d6",
         "error": "csp"
       }
     ],

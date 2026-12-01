@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import {ALBUM_LABEL,CAPTION,NO_POOL,VIEW_NAMES,frontToPool,groupRenders,money,photoCount,renderFileName,videoLabel,videoSources,viewLabel} from '../../public/app/ui/photoreal.mjs';
+import * as photorealModule from '../../public/app/ui/photoreal.mjs';
+import {ALBUM_LABEL,CAPTION,NO_POOL,VIEW_NAMES,groupRenders,money,photoCount,renderFileName,shownRenders,viewLabel} from '../../public/app/ui/photoreal.mjs';
 import {ALBUM_VIEWS,albumCameras,attachAlbumViews,fillFrame,livingRoom} from '../../public/app/ui/album-views.mjs';
 import {frameBounds} from '../../public/app/render/frame-bounds.mjs';
 
-// «ألبوم صور واقعية (6 صور)» and «جولة فيديو (5 ثوانٍ)» (owner 2026-11-30): the page's
-// own rules. acs_photoreal.py is tested in test_photoreal_album_video.py; the page
-// in Chromium at 393 px in test_photoreal_album_video_browser.cjs.
+// «ألبوم صور واقعية (6 صور)» (owner 2026-11-30): the page's own rules; «جولة فيديو»
+// withdrawn (owner 2026-12-01: not suitable). acs_photoreal.py is tested in
+// test_photoreal_album_video.py; the page in Chromium at 393 px in
+// test_photoreal_album_video_browser.cjs.
 
 assert.equal(ALBUM_LABEL,'ألبوم صور واقعية (6 صور)');
-assert.equal(videoLabel(5),'جولة فيديو (5 ثوانٍ)');assert.equal(videoLabel(10),'جولة فيديو (10 ثوانٍ)');
+for(const name of ['videoLabel','videoSources','frontToPool','showVideo'])assert.equal(photorealModule[name],undefined,'no video tour in the page: '+name);
 assert.deepEqual(ALBUM_VIEWS.map(([name])=>name),['front','rear','pool','aerial','living','entrance'],'the server\'s order (ALBUM_VIEWS)');
 assert.deepEqual(Object.keys(VIEW_NAMES),ALBUM_VIEWS.map(([name])=>name));
 for(const [name,label] of ALBUM_VIEWS)assert.equal(VIEW_NAMES[name],label,'one Arabic name per view: '+name);
-assert.equal(money(.48),'٠٫٤٨ دولار');assert.equal(money(.35),'٠٫٣٥ دولار');assert.equal(money(0.7),'٠٫٧٠ دولار');assert.equal(money('x'),'');
-console.log('PASS: the button labels, the six views in the server\'s order and the prices in Arabic digits');
+assert.equal(money(.48),'٠٫٤٨ دولار');assert.equal(money(.08),'٠٫٠٨ دولار');assert.equal(money(0.7),'٠٫٧٠ دولار');assert.equal(money('x'),'');
+console.log('PASS: the album label, no video tour, the six views in the server\'s order and the prices in Arabic digits');
 
 // ── the six cameras ────────────────────────────────────────────────────────
 const v=(x,y,z)=>new THREE.Vector3(x,y,z),box=(a,b)=>new THREE.Box3(v(...a),v(...b));
@@ -116,20 +118,20 @@ console.log('PASS: container.acsViews sets a view, draws it once and puts the ca
 
 // ── the list, as the owner sees it ─────────────────────────────────────────
 const item=(i,state,extra={})=>({id:'v'+i,kind:'album_item',album_id:'A1',album_index:i,view_name:ALBUM_VIEWS[i][0],state,image:state==='SUCCEEDED',lighting:'sunset',created_at:'2026-11-30T12:00:0'+i+'Z',...extra});
+// A tour stored before 2026-12-01 (an older server may still list it): never shown.
 const renders=[{id:'vid',kind:'video',state:'SUCCEEDED',video:true,image:false,duration_s:5},
   item(1,'SUCCEEDED'),item(0,'SUCCEEDED'),item(2,'FAILED'),item(3,'SUCCEEDED'),item(4,'SUCCEEDED'),item(5,'SUCCEEDED'),
   {id:'one',kind:'image',state:'SUCCEEDED',image:true,lighting:'day'},{id:'old',state:'SUCCEEDED',image:true,lighting:'night'},
+  {id:'run',kind:'video',state:'RUNNING',image:false,duration_s:10},
   {id:'b0',kind:'album_item',album_id:'B',album_index:0,view_name:'front',state:'FAILED',image:false}];
 const groups=groupRenders(renders);
-assert.deepEqual(groups.map(g=>g.kind||'image'),['video','album','image','image','album']);
-assert.deepEqual(groups[1].items.map(i=>i.album_index),[0,1,2,3,4,5],'an album\'s views in order');
-assert.equal(groups[1].state,'SUCCEEDED','finished views are shown, a failed one with them');
-assert.equal(groups[4].state,'FAILED','an album whose views all failed is not offered');
-assert.deepEqual(videoSources(renders).map(r=>r.id),['v0','v1','v3','v4','v5','one','old'],'finished stills only (no video, no failed view), an album\'s in its order');
-assert.deepEqual(frontToPool(renders),null,'its pool view failed: no «من الواجهة إلى المسبح»');
-const pair=frontToPool(renders.map(r=>r.id==='v2'?{...r,state:'SUCCEEDED',image:true}:r));
-assert.deepEqual([pair.start.id,pair.end.id],['v0','v2']);
-console.log('PASS: «صور تخيلية» groups an album\'s views; a video starts from a finished still; «من الواجهة إلى المسبح» needs both');
+assert.deepEqual(groups.map(g=>g.kind||'image'),['album','image','image','album'],'no video tour among them');
+assert.deepEqual(groups[0].items.map(i=>i.album_index),[0,1,2,3,4,5],'an album\'s views in order');
+assert.equal(groups[0].state,'SUCCEEDED','finished views are shown, a failed one with them');
+assert.equal(groups[3].state,'FAILED','an album whose views all failed is not offered');
+assert.deepEqual(shownRenders(renders).map(r=>r.id),['v1','v0','v2','v3','v4','v5','one','old','b0'],'a stored tour, finished or running, is left out');
+assert.deepEqual([shownRenders(null),shownRenders([null,7,{kind:'video'}])],[[],[]]);
+console.log('PASS: «صور تخيلية» groups an album\'s views and never shows a stored video tour');
 
 // ── live 2026-11-30: the third view's name, the count, the file names ─────────
 assert.equal(viewLabel('pool',true),'المسبح والفناء');assert.equal(viewLabel('pool',false),'الفناء الجانبي');
@@ -147,46 +149,44 @@ assert.equal(new Set(names).size,6,'«تنزيل الكل»: six names, none ove
 assert.equal(renderFileName(album6[2],P,true),'ACS-4da55472-AI-render-album-03-pool-day-2026-11-30-2125.png','a pool only where the model has one');
 assert.equal(renderFileName(album6[2],P,null),'ACS-4da55472-AI-render-album-03-pool-day-2026-11-30-2125.png','an older album keeps its stored view');
 assert.equal(renderFileName({kind:'image',lighting:'sunset',created_at:'2026-11-30T19:31:56Z'},P),'ACS-4da55472-AI-render-image-sunset-2026-11-30-1931.png');
-assert.equal(renderFileName({kind:'video',duration_s:10,lighting:'day',created_at:'2026-11-30T21:29:00Z'},P),'ACS-4da55472-AI-render-video-10s-2026-11-30-2129.mp4','a video says AI-render: it has no caption band');
 assert.equal(renderFileName({kind:'album_item',view_name:'<x>',album_index:9,lighting:'?'},'',null),'ACS-project-AI-render-album-10-view.png','nothing outside ASCII, whatever the row says');
-for(const name of [...names,renderFileName({kind:'video'},P)])assert.ok(/^[A-Za-z0-9._-]+$/.test(name)&&name.includes('AI-render'),name);
+for(const name of names)assert.ok(/^[A-Za-z0-9._-]+$/.test(name)&&name.includes('AI-render')&&name.endsWith('.png'),name);
 const sourceText=fs.readFileSync('public/app/ui/photoreal.mjs','utf8');
 assert.ok(!/صورة-تخيلية-|جولة-فيديو-تخيلية-/.test(sourceText),'no Arabic file name is left');
-assert.ok(sourceText.includes("'من الواجهة إلى الفناء الجانبي (تبدأ من صورة الواجهة وتنتهي بصورة الفناء الجانبي من الألبوم)'")&&sourceText.includes('pairPool===false?'),'no pool: the side court\'s words');
-console.log('PASS: «الفناء الجانبي» without a pool (the slide, the alt text, the video list, the file), Arabic counts, ASCII file names unique per view with AI-render');
+assert.ok(!/\.mp4|video\/mp4/.test(sourceText),'no video file is named or saved');
+console.log('PASS: «الفناء الجانبي» without a pool (the slide, the alt text, the file), Arabic counts, ASCII file names unique per view with AI-render');
 
 // ── the page's requests, its DOM under the CSP, and the download ──────────
 const source=fs.readFileSync('public/app/ui/photoreal.mjs','utf8');
 assert.ok(/action:'album',album_id:albumId,render_id:newId\(\),index,view:shots\[index\]\.view,lighting,view_source:source,revision_id:revisionId\|\|null,capture_base64:capture/.test(source),'one view per request, the album\'s id on each');
 assert.ok(/for\(const view of views\)shots\.push\(\{view:view\.name,shot:await captureStill\(host,LONG_SIDE,view\.name\)\}\)/.test(source),'all six drawn before anything is sent');
-assert.ok(/action:'video',render_id:newId\(\),source_render_id:sourceId,duration:choice\.duration/.test(source)&&/body\.end_render_id=choice\.end/.test(source));
+assert.ok(!/action:'video'/.test(source),'the page never asks for a video tour');
 assert.ok(source.includes("action:'album_status',album_id:albumId"),'the album followed as one');
 for(const blocked of [/\.style\s*\.\s*cssText\s*=/,/setAttribute\(\s*['"]style['"]/,/style\s*=\s*"/,/innerHTML/])
   assert.ok(!blocked.test(source),'no inline style or HTML under the page CSP: '+blocked);
-assert.equal((source.match(/el\('figcaption',CAPTION,figure,'pr-caption'\)/g)||[]).length,3,'the caption on the image, on every album slide and on the video');
-assert.ok(source.includes("'تنزيل الكل'")&&source.includes("'تنزيل هذه الصورة'")&&source.includes("'تنزيل الفيديو'"));
-assert.ok(/video\.muted=true;video\.defaultMuted=true;video\.playsInline=true;video\.controls=true/.test(source)&&source.includes("video.setAttribute('playsinline','')"),'muted, inline, with controls');
+assert.equal((source.match(/el\('figcaption',CAPTION,figure,'pr-caption'\)/g)||[]).length,2,'the caption on the image and on every album slide');
+assert.ok(source.includes("'تنزيل الكل'")&&source.includes("'تنزيل هذه الصورة'")&&!source.includes("'تنزيل الفيديو'"));
+assert.ok(!/el\('video'|<video|createElement\('video'/.test(source),'no video player');
 assert.ok(source.includes("'التكلفة التقريبية: نحو '+money(prices.album)+' (٦ × '+money(prices.image)+').'"),'the album\'s cost before it starts');
-assert.ok(source.includes("'التكلفة التقريبية: نحو '+money(clip)+' لجولة '"),'the video\'s cost before it starts');
-assert.ok(source.includes('فنُعدّ أولًا صورة من العرض الحالي'),'without a still, the page says it makes one first, with its cost');
-assert.ok(source.includes("من الواجهة إلى المسبح"));
+assert.ok(!/فيديو|جولة|لجولة|prDuration|prSource|pr-pair|من الواجهة إلى المسبح/.test(source),'no tour wording, durations, start images or end frame');
 // Live bug 2026-11-30: the bitmap was closed before its height was read.
 const captioned=source.slice(source.indexOf('export async function captioned('),source.indexOf('// Inside the open dialog'));
 assert.ok(/const bitmap=await createImageBitmap\(blob\),width=bitmap\.width,height=bitmap\.height;/.test(captioned),'the size is read first');
 assert.ok(captioned.indexOf('bitmap.close')>captioned.indexOf('ctx.fillText(CAPTION'),'the bitmap is closed after the band is drawn');
 assert.ok(/ctx\.fillRect\(0,height,width,band\)/.test(captioned)&&!/bitmap\.height/.test(captioned.slice(captioned.indexOf('canvas.height='))),'the band under the image');
 assert.equal(CAPTION,'صورة تخيلية للعرض — المرجع هو المخططات والمجسّم');
-console.log('PASS: the requests, the CSP-safe DOM, the caption on every image and the video, the costs, and the band under the image');
+console.log('PASS: the requests, the CSP-safe DOM, the caption on every image, the album\'s cost, no video tour, and the band under the image');
 
 // ── the viewers, the CSP and the privacy page ──────────────────────────────
 const viewer=fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
 assert.equal((viewer.match(/attachAlbumViews\(container,\{camera,render,scene:/g)||[]).length,2,'both viewers set the six views');
 assert.ok(viewer.includes("import {attachAlbumViews} from './album-views.mjs';"));
 const netlify=fs.readFileSync('netlify.toml','utf8');
-assert.ok(/media-src 'self' blob:;/.test(netlify),'the clip plays from memory (blob:) and from nowhere else');
+assert.ok(/media-src 'self';/.test(netlify)&&!/media-src[^;"]*blob:/.test(netlify),'no media plays from memory: media-src \'self\' as before the tour');
 const css=fs.readFileSync('public/app/styles/connected-workspace.css','utf8');
 assert.ok(/\.pr-strip\{[^}]*scroll-snap-type:x mandatory/.test(css)&&/\.pr-slide\{[^}]*scroll-snap-align:center/.test(css),'one image at a time');
+assert.ok(!/\.pr-video|\.pr-choice|فيديو/.test(css),'no player or tour choices styled');
 const privacy=fs.readFileSync('public/privacy.html','utf8');
-assert.ok(privacy.includes('«جولة')&&privacy.includes('<strong>فيديو</strong>')&&privacy.includes('generates a short')&&privacy.includes('<strong>video</strong>'),'the privacy page says videos are made too');
-assert.ok(privacy.includes('أما الفيديو فلا يحمل هذا الشريط')&&privacy.includes('videos\n     carry no caption band')&&privacy.includes('AI-render'),'and that a video carries no caption band, its file named as an AI render');
-console.log('PASS: both viewers expose the album views; media-src blob: only; the gallery snaps; the privacy page names the videos');
+assert.ok(privacy.includes('«ألبوم صور واقعية»')&&privacy.includes('“photoreal album”')&&privacy.includes('AI-render'),'the privacy page names the album and the AI-render file names');
+assert.ok(!/فيديو|جولة|video|Kling/i.test(privacy),'and no video tour: the page says what the site does');
+console.log('PASS: both viewers expose the album views; media-src \'self\' only; the gallery snaps; the privacy page names no video');

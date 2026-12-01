@@ -547,9 +547,8 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-renders{margin-top:18px;padding-top:14px;border-top:1px solid var(--cw-line)}
 #designWorkspace .cw-renders h3{margin:0 0 4px}
 #designWorkspace .pr-list .pr-running{margin:6px 0}
-/* «ألبوم صور واقعية (6 صور)» and «جولة فيديو» beside the single image; the cost
-   shown before each starts; the album swiped one image at a time (scroll snap);
-   the clip played inline. */
+/* «ألبوم صور واقعية (6 صور)» beside the single image; the cost shown before it
+   starts; the album swiped one image at a time (scroll snap). */
 #designWorkspace .pr-more{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
 #designWorkspace .pr-more button{flex:1 1 40%;min-width:0;padding:8px 10px;font-size:14px}
 #designWorkspace .pr-more button:disabled{opacity:.55;cursor:not-allowed}
@@ -558,9 +557,6 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .pr-confirm{width:min(560px,calc(100vw - 24px))}
 #designWorkspace .pr-confirm p{margin:6px 0}
 #designWorkspace .pr-cost{font-weight:700}
-#designWorkspace .pr-choices{display:flex;flex-direction:column;gap:6px;margin:4px 0 10px}
-#designWorkspace .pr-choice{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 10px;border:1px solid var(--cw-line);border-radius:10px;cursor:pointer}
-#designWorkspace .pr-choice input[type=radio],#designWorkspace .pr-choice input[type=checkbox]{display:inline-block;flex:0 0 auto;width:20px;height:20px;min-height:0;margin:0;padding:0}
 #designWorkspace .pr-strip{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:thin;border-radius:12px}
 #designWorkspace .pr-slide{flex:0 0 100%;min-width:0;scroll-snap-align:center;scroll-snap-stop:always;display:flex;flex-direction:column}
 #designWorkspace .pr-frame{display:flex;align-items:center;justify-content:center;min-height:180px;background:#14231d}
@@ -570,7 +566,6 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .pr-slide-name{font-weight:600;font-size:14px}
 #designWorkspace .pr-nav{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:8px}
 #designWorkspace .pr-count{min-width:56px;text-align:center}
-#designWorkspace .pr-video{display:block;width:100%;max-height:70vh;background:#14231d}
 @media(max-width:600px){
  #designWorkspace .pr-bar{padding:8px}
  #designWorkspace .pr-lights{flex:1 1 100%}

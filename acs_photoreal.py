@@ -1,5 +1,5 @@
-"""AI photoreal stills, albums and video tours of a project's 3D view, made by
-fal.ai (owner 2026-11-30).
+"""AI photoreal stills and albums of a project's 3D view, made by fal.ai
+(owner 2026-11-30).
 
 The owner places the camera in the project's 3D viewer (the approved model or
 the designer's model) and presses «صورة واقعية بالذكاء الاصطناعي» with a time
@@ -42,27 +42,25 @@ recorded request id (one fal request belongs to one render). A view of an album
 opened by calling the database directly is FAILED, never sent
 (PHOTOREAL_ALBUM_UNVERIFIED).
 
-«جولة فيديو» (action «video»): a Kling image-to-video clip of 5 s (or 10 s)
-moving slowly around or into the building, from a finished still of the
-project (single or album view), optionally ending on a second one (start and
-end frames: «من الواجهة إلى المسبح»). 2 per account per 24 hours; its price is
-the model's price per second x the duration. The MP4 is stored as
-<project>/<render>/video.mp4. A clip can take minutes: the background thread
-asks fal every few seconds and the page's polls once each, within an overall
-limit (6 minutes for 5 s, 9 for 10 s).
+«جولة فيديو» (action «video») is not offered (owner 2026-12-01: not suitable):
+the action is refused (PHOTOREAL_VIDEO_UNAVAILABLE) before anything is read,
+written, counted or sent. The tours made before stay in the database and the
+bucket as they are (no migration, nothing deleted), but they are no longer
+listed, followed, polled or served.
 
 A render is a presentation image of the view («صورة تخيلية للعرض — المرجع هو
 المخططات والمجسّم»). It is listed with the project's files under «صور تخيلية»,
 is never one of the engineering deliverables (PDF, DXF, IFC, glTF are derived
 from the approved revision alone) and never feeds back into the model.
 
-Limits (owner 2026-11-30): per account per 24 hours 5 renders, 2 albums and 2
-videos, a failed one not counted; the accounts named in ACS_DESIGNER_USER_IDS
+Limits (owner 2026-11-30): per account per 24 hours 5 renders and 2 albums, a
+failed one not counted; the accounts named in ACS_DESIGNER_USER_IDS
 (the owner, QA) are exempt exactly as from the designer's free tier: no
 per-account limit, not held to the day's cap, and not counted in it. The cap is
-USD 10 of recorded renders x their price in 24 hours, all three kinds together.
-Each limit is read from the environment (ACS_PHOTOREAL_PER_ACCOUNT_DAILY,
-..._ALBUMS_..., ..._VIDEOS_..., ACS_PHOTOREAL_DAILY_CAP_USD) and checked twice:
+USD 10 of recorded renders x their price in 24 hours, every kind together (the
+tours of the last 24 hours included). Each limit is read from the environment
+(ACS_PHOTOREAL_PER_ACCOUNT_DAILY, ..._ALBUMS_..., ACS_PHOTOREAL_DAILY_CAP_USD)
+and checked twice:
 against this process's own record of what it sent (one process:
 ACS_SINGLE_INSTANCE), and in the database when the render is recorded
 (20261130231500_acs_photoreal_ledger.sql). Members only read the rows; the
@@ -111,7 +109,7 @@ from datetime import datetime, timezone
 
 from acs_plan_review import PlanError
 
-# ── the models: their ids and prices, switched together here ────────────────
+# ── the model: its id and price, switched together here ─────────────────────
 # Verified 2026-11-30 on fal's own pages (fal.ai/models/fal-ai/nano-banana-2/edit
 # and its API reference): «Your request will cost $0.08 per image» at 1K (2K is
 # 1.5x, 4K 2x, 0.5K 0.75x; web search adds $0.015 and is off here). Input:
@@ -122,17 +120,6 @@ from acs_plan_review import PlanError
 # The considered fallback is FLUX.1 Kontext Pro ("fal-ai/flux-pro/kontext",
 # about $0.04 an image); it takes one "image_url", so request_body() changes too.
 MODEL = {"id": "fal-ai/nano-banana-2/edit", "unit_price_usd": 0.08}
-# Verified 2026-11-30 on fal's pages for fal-ai/kling-video/v2.6/pro/image-to-video
-# and its API reference: «Videos generated without audio cost $0.07 per second»
-# (with native audio $0.14; off here), so 5 s is $0.35 and 10 s $0.70. Input:
-# prompt and start_image_url (required), end_image_url (the last frame),
-# duration "5"|"10", negative_prompt, generate_audio (default true: sent false),
-# voice_ids, enable_safety_checker. Output: {"video": {"url", "content_type":
-# "video/mp4", "file_name", "file_size"}}. Same price as Kling 2.5 Turbo Pro
-# ("fal-ai/kling-video/v2.5-turbo/pro/image-to-video": $0.35 for 5 s + $0.07 a
-# second; image_url / tail_image_url / cfg_scale, so video_body() changes too);
-# Kling 3 Pro is $0.112 a second, O3 Standard $0.084.
-VIDEO_MODEL = {"id": "fal-ai/kling-video/v2.6/pro/image-to-video", "usd_per_second": 0.07}
 
 QUEUE = "https://queue.fal.run"
 TABLE = "/rest/v1/acs_photoreal_renders"     # read only: the rows are written by the RPCs below
@@ -144,14 +131,18 @@ RELEASE_RPC = "/rest/v1/rpc/acs_photoreal_release_stale"
 # policies, its project deletion and its <project>/<id>/<part> names serve
 # renders as they serve the designer's deliverables.
 BUCKET = "acs-design-files"
+# «video»: a tour made before 2026-12-01, kept in the database but never listed,
+# followed or served again (video() refuses PHOTOREAL_VIDEO_UNAVAILABLE).
 KINDS = ("image", "album_item", "video")
 # The album's six views, in the order they are made: the first is the reference
 # of the other five. The viewer (ui/album-views.mjs) frames each.
 ALBUM_VIEWS = ("front", "rear", "pool", "aerial", "living", "entrance")
 ALBUM_SIZE = len(ALBUM_VIEWS)
-VIDEO_DURATIONS = (5, 10)
 PER_ACCOUNT_DAILY = 5
 ALBUMS_PER_ACCOUNT_DAILY = 2
+# The tours' allowance while they were offered: the database still weighs each
+# account's tours of the last 24 hours on the day's cap for at most this many
+# (acs_photoreal_spend's p_videos), as before. No tour is made any more.
 VIDEOS_PER_ACCOUNT_DAILY = 2
 DAILY_CAP_USD = 10.0
 CAPTURE_MAX_BYTES = 4 * 1024 * 1024
@@ -159,7 +150,6 @@ CAPTURE_MAX_SIDE = 1536
 CAPTURE_MIN_SIDE = 64
 MAX_BODY = 6 * 1024 * 1024          # the capture in base64 (4 MB -> 5.4 MB) and the rest
 RESULT_MAX_BYTES = 16 * 1024 * 1024
-VIDEO_MAX_BYTES = 40 * 1024 * 1024   # the bucket's own limit on one object
 STATUS_MAX_BYTES = 256 * 1024
 SIGNED_URL_TTL_S = 900               # fal reads the capture when the request leaves its queue
 CDN_KEEP_S = 86400                   # fal's copy of the result: we keep our own within minutes
@@ -167,19 +157,16 @@ SUBMIT_TIMEOUT_S = 20.0
 STATUS_TIMEOUT_S = 10.0
 RESULT_TIMEOUT_S = 20.0
 DOWNLOAD_TIMEOUT_S = 30.0
-VIDEO_DOWNLOAD_TIMEOUT_S = 90.0
 RUN_LIMIT_S = 600                    # a render not done in 10 minutes is closed
 # An album's later views wait for the first (up to RUN_LIMIT_S), then run.
 ALBUM_ITEM_RUN_LIMIT_S = 2 * RUN_LIMIT_S
 ALBUM_JOIN_S = 300                   # the other five views join within 5 minutes of the first
-VIDEO_RUN_LIMIT_S = {5: 360, 10: 540}
 START_GRACE_S = 120                  # a render whose request id never reached the row
 STALE_S = 900                        # acs_photoreal_release_stale's own thresholds
 ALBUM_STALE_S = 1500
 SETTLE_S = 1800                      # an uncertain render settles (and stops holding a deletion)
 POLL_EVERY_S = 2.0                   # one status read per render per 2 s, whoever polls
 FOLLOW_EVERY_S = 3.0
-VIDEO_FOLLOW_EVERY_S = 6.0
 ALBUM_POLL_ADVANCE = 2               # views of an album a page poll moves on (the thread does the rest)
 PAUSE_S = 600                        # after a key or credit refusal
 LIGHTING = ("day", "sunset", "night")
@@ -196,13 +183,11 @@ _ERRORS = {
     "PHOTOREAL_INVALID": "طلب الصورة الواقعية غير صالح. أعد فتح المجسّم ثم حاول مرة أخرى.",
     "PHOTOREAL_CAPTURE_INVALID": "تعذّر قراءة لقطة العرض. أعد فتح المجسّم ثم حاول مرة أخرى.",
     "PHOTOREAL_CAPTURE_TOO_LARGE": "لقطة العرض أكبر من الحد المسموح (٤ ميغابايت). صغّر نافذة العرض ثم حاول مرة أخرى.",
-    "PHOTOREAL_IN_PROGRESS": "توجد صور واقعية أو جولة فيديو قيد الإعداد لهذا المشروع. انتظر حتى تكتمل ثم اطلب غيرها.",
+    "PHOTOREAL_IN_PROGRESS": "توجد صور واقعية قيد الإعداد لهذا المشروع. انتظر حتى تكتمل ثم اطلب غيرها.",
     "PHOTOREAL_ACCOUNT_DAILY_LIMIT": "لكل حساب ٥ صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.",
     "PHOTOREAL_ALBUM_DAILY_LIMIT": "لكل حساب ألبومان يوميًا. يمكنك طلب ألبوم جديد بعد ٢٤ ساعة من أقدم ألبوماتك اليوم.",
-    "PHOTOREAL_VIDEO_DAILY_LIMIT": "لكل حساب جولتا فيديو يوميًا. يمكنك طلب جولة جديدة بعد ٢٤ ساعة من أقدم جولاتك اليوم.",
     "PHOTOREAL_DAILY_CAP_REACHED": "اكتملت الصور الواقعية المتاحة اليوم في المنصة. حاول غدًا؛ مجسّمك ومخططاتك كما هي.",
     "PHOTOREAL_ALBUM_CLOSED": "انتهى وقت إضافة صور هذا الألبوم. ابدأ ألبومًا جديدًا.",
-    "PHOTOREAL_SOURCE_INVALID": "اختر صورة واقعية مكتملة من هذا المشروع لتبدأ منها الجولة.",
     "PHOTOREAL_ALBUM_UNVERIFIED": "تعذّر إرسال هذه الصورة من الألبوم لأن بدايته لم تُسجَّل لدينا. ابدأ ألبومًا جديدًا؛ "
                                   "لم تُحسب من صورك اليوم.",
     "PHOTOREAL_PAUSED": _PAUSED_MESSAGE,
@@ -215,20 +200,9 @@ _ERRORS = {
     "PHOTOREAL_FAILED": "تعذّر إعداد الصورة الواقعية. لم تُحسب من صورك اليوم؛ حاول مرة أخرى.",
     "PHOTOREAL_STORE_UNAVAILABLE": "تعذّر حفظ لقطة العرض الآن، فلم تُرسل. لم تُحسب من صورك اليوم؛ حاول بعد قليل.",
     "PHOTOREAL_NOT_FOUND": "الصورة غير متاحة في هذا المشروع.",
+    "PHOTOREAL_VIDEO_UNAVAILABLE": "جولات الفيديو غير متاحة.",
 }
-# The same refusals said of a video tour.
-_VIDEO_ERRORS = {
-    "PHOTOREAL_PROVIDER_BUSY": "خدمة الفيديو مزدحمة الآن. حاول بعد دقائق؛ لم تُحسب من جولاتك اليوم.",
-    "PHOTOREAL_TIMEOUT": "استغرقت جولة الفيديو وقتًا أطول من المسموح فتوقفنا عن انتظارها. لم تُحسب من جولاتك اليوم؛ حاول مرة أخرى.",
-    "PHOTOREAL_REFUSED": "رفضت خدمة الفيديو هذه الصورة. جرّب صورة أخرى؛ لم تُحسب من جولاتك اليوم.",
-    "PHOTOREAL_UPSTREAM_REJECTED": "تعذّر إعداد جولة الفيديو لسبب من جهتنا، وقد أُبلغ فريق ACS. لم تُحسب من جولاتك اليوم.",
-    "PHOTOREAL_FAILED": "تعذّر إعداد جولة الفيديو. لم تُحسب من جولاتك اليوم؛ حاول مرة أخرى.",
-    "PHOTOREAL_STORE_UNAVAILABLE": "تعذّر تجهيز صورة البداية الآن، فلم تُرسل. لم تُحسب من جولاتك اليوم؛ حاول بعد قليل.",
-    "PHOTOREAL_INVALID": "طلب جولة الفيديو غير صالح. أعد فتح المجسّم ثم حاول مرة أخرى.",
-    "PHOTOREAL_NOT_FOUND": "جولة الفيديو غير متاحة في هذا المشروع.",
-}
-LIMIT_CODES = {"image": "PHOTOREAL_ACCOUNT_DAILY_LIMIT", "album": "PHOTOREAL_ALBUM_DAILY_LIMIT",
-               "video": "PHOTOREAL_VIDEO_DAILY_LIMIT"}
+LIMIT_CODES = {"image": "PHOTOREAL_ACCOUNT_DAILY_LIMIT", "album": "PHOTOREAL_ALBUM_DAILY_LIMIT"}
 # Refusals only the operator can fix: nothing is sent for PAUSE_S after one.
 OPERATOR_CODES = frozenset({"PHOTOREAL_PROVIDER_KEY", "PHOTOREAL_PROVIDER_CREDIT"})
 # Raised as ACS_ALERT and listed on /health (the uptime workflow opens an issue).
@@ -236,17 +210,15 @@ ALERT_CODES = OPERATOR_CODES | {"PHOTOREAL_PROVIDER_BUSY", "PHOTOREAL_TIMEOUT", 
 CREDIT_WORDS = ("balance", "credit", "locked", "billing", "payment", "insufficient", "exhausted")
 
 
-def message(code, kind="image"):
-    if kind == "video" and code in _VIDEO_ERRORS:
-        return _VIDEO_ERRORS[code]
+def message(code):
     limited = {code_: kind_ for kind_, code_ in LIMIT_CODES.items()}
     if code in limited:
         return account_limit_message(limited[code])
     return _ERRORS.get(code) or _ERRORS["PHOTOREAL_FAILED"]
 
 
-def refusal(code, kind="image"):
-    return PlanError(code, message(code, kind))
+def refusal(code):
+    return PlanError(code, message(code))
 
 
 # ── configuration ───────────────────────────────────────────────────────────
@@ -260,10 +232,10 @@ def configured():
     return _key() is not None
 
 
-def fal_key(kind="image"):
+def fal_key():
     key = _key()
     if key is None:
-        raise refusal("PHOTOREAL_NOT_CONFIGURED", kind)
+        raise refusal("PHOTOREAL_NOT_CONFIGURED")
     return key
 
 
@@ -282,12 +254,8 @@ def albums_per_account_daily():
     return _number("ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY", ALBUMS_PER_ACCOUNT_DAILY, int)
 
 
-def videos_per_account_daily():
-    return _number("ACS_PHOTOREAL_VIDEOS_PER_ACCOUNT_DAILY", VIDEOS_PER_ACCOUNT_DAILY, int)
-
-
 def daily_limit(kind):
-    return {"image": per_account_daily, "album": albums_per_account_daily, "video": videos_per_account_daily}[kind]()
+    return {"image": per_account_daily, "album": albums_per_account_daily}[kind]()
 
 
 def daily_cap_usd():
@@ -303,14 +271,9 @@ def album_price():
     return round(ALBUM_SIZE * image_price(), 4)
 
 
-def video_price(duration):
-    return round(duration * float(VIDEO_MODEL["usd_per_second"]), 4)
-
-
 def prices():
     """The prices the page shows before each action."""
-    return {"image": image_price(), "album": album_price(),
-            "video": {str(d): video_price(d) for d in VIDEO_DURATIONS}}
+    return {"image": image_price(), "album": album_price()}
 
 
 def _uuid_text(value):
@@ -329,7 +292,7 @@ def exempt(actor_id):
 
 
 def told_daily_limit(kind="image"):
-    """The renders (albums, videos) a day the page tells an account, or None when
+    """The renders (albums) a day the page tells an account, or None when
     the configured limit holds nobody in practice (as the designer's: 100 or more;
     owner 2026-11-30, ACS_PHOTOREAL_PER_ACCOUNT_DAILY=1000). The server still counts."""
     import acs_designer_workspace as DESIGNER
@@ -345,14 +308,12 @@ _LIMIT_WORDS = {
               ("صورتك", "أقدم صورك اليوم"), "الصور الواقعية"),
     "album": (("ألبوم واحد", "ألبومان", "ألبومات", "ألبومًا"), "ألبوم جديد",
               ("ألبومك", "أقدم ألبوماتك اليوم"), "ألبومات الصور"),
-    "video": (("جولة فيديو واحدة", "جولتا فيديو", "جولات فيديو", "جولة فيديو"), "جولة جديدة",
-              ("جولتك", "أقدم جولاتك اليوم"), "جولات الفيديو"),
 }
 
 
 def account_limit_message(kind="image"):
-    """The refusal of a render, album or video past the account's day, with the
-    configured number (owner 2026-11-30: not a fixed five, two or two)."""
+    """The refusal of a render or album past the account's day, with the
+    configured number (owner 2026-11-30: not a fixed five or two)."""
     import acs_designer_workspace as DESIGNER
     forms, asked, oldest, things = _LIMIT_WORDS[kind]
     limit = daily_limit(kind)
@@ -434,44 +395,21 @@ def request_body(image_url, lighting, size, reference_url=None):
             "limit_generations": True, "enable_web_search": False}
 
 
-VIDEO_NEGATIVE = ("blur, distort, low quality, warping, morphing, melting or bending walls, changing geometry, "
-                  "extra floors, new buildings, people, cars, text, watermark, flicker, shaky camera, cuts")
+def submit_url():
+    return QUEUE + "/" + MODEL["id"]
 
 
-def video_prompt(end_frame=False):
-    move = ("The camera moves smoothly from the first view of this building to its last view, as one continuous "
-            "slow cinematic move around the same building." if end_frame else
-            "Slow, smooth cinematic camera move: a gentle orbit around exactly this building for an exterior view, "
-            "or a slow dolly forward through the space for an interior view.")
-    return (move + " Keep the building exactly as in the image: its massing, proportions, floors, windows, doors, "
-            "materials, pool and planting do not change shape or position; only the camera moves, steadily, "
-            "with no cuts. Natural light as in the image. Do not add any new buildings, people, cars, animals, "
-            "text, logos or watermarks.")
-
-
-def video_body(start_url, duration, end_url=None):
-    body = {"prompt": video_prompt(end_frame=bool(end_url)), "start_image_url": start_url,
-            "duration": str(duration), "negative_prompt": VIDEO_NEGATIVE, "generate_audio": False}
-    if end_url:
-        body["end_image_url"] = end_url
-    return body
-
-
-def submit_url(model_id=None):
-    return QUEUE + "/" + (model_id or MODEL["id"])
-
-
-def _app(model_id=None):
+def _app():
     """owner/app of the model: fal's status and result URLs omit the endpoint path."""
-    return "/".join((model_id or MODEL["id"]).split("/")[:2])
+    return "/".join(MODEL["id"].split("/")[:2])
 
 
-def status_url(request_id, model_id=None):
-    return QUEUE + "/" + _app(model_id) + "/requests/" + request_id + "/status"
+def status_url(request_id):
+    return QUEUE + "/" + _app() + "/requests/" + request_id + "/status"
 
 
-def result_url(request_id, model_id=None):
-    return QUEUE + "/" + _app(model_id) + "/requests/" + request_id
+def result_url(request_id):
+    return QUEUE + "/" + _app() + "/requests/" + request_id
 
 
 def _headers(key, submit=False):
@@ -559,10 +497,10 @@ class ProviderError(Exception):
         self.code, self.status, self.uncertain = code, status, uncertain
 
 
-def submit(key, body, model_id=None):
-    """fal's request id for one queued render or video."""
+def submit(key, body):
+    """fal's request id for one queued render."""
     try:
-        status, data = _http("POST", submit_url(model_id), headers=_headers(key, submit=True),
+        status, data = _http("POST", submit_url(), headers=_headers(key, submit=True),
                              body=json.dumps(body).encode("utf-8"), timeout=SUBMIT_TIMEOUT_S, limit=STATUS_MAX_BYTES)
     except Unreachable as exc:
         # A timeout does not prove fal refused it: the request may be queued.
@@ -616,9 +554,9 @@ def paused():
 
 # ── what this process sent (the counts a member's token cannot lower) ──────
 class Ledger:
-    """What this process sent to fal in the last 24 hours, one entry per image,
-    album view (keyed album#index, reserved for all six when the album opens)
-    or video. ``account``: it counts for its account (not after a failure);
+    """What this process sent to fal in the last 24 hours, one entry per image
+    or album view (keyed album#index, reserved for all six when the album
+    opens). ``account``: it counts for its account (not after a failure);
     ``spent``: its price counts for the day's cap (dropped only when fal never
     took it). An album counts once while any of its views counts."""
 
@@ -718,10 +656,6 @@ def object_name(project_id, render_id, part):
     return project_id + "/" + render_id + "/" + part
 
 
-def result_part(kind):
-    return "video.mp4" if kind == "video" else "render"
-
-
 def _row_query(project_id, render_id):
     return TABLE + "?project_id=eq." + project_id + "&id=eq." + render_id
 
@@ -773,11 +707,11 @@ def known_revision(store, project_id, revision_id):
 
 def usage(store):
     """This account's own counts of the last 24 hours (acs_photoreal_usage):
-    {"account": images, "albums": albums, "videos": videos}, a failed or
-    uncertain one not counted. Nothing of any other account, and no spend."""
+    {"account": images, "albums": albums}, a failed or uncertain one not
+    counted. Nothing of any other account, and no spend."""
     out = store._request("POST", USAGE_RPC, {})
     counted = {}
-    for name in ("account", "albums", "videos"):
+    for name in ("account", "albums"):
         value = out.get(name) if isinstance(out, dict) else None
         if type(value) is int and value >= 0:
             counted[name] = value
@@ -786,7 +720,7 @@ def usage(store):
     return counted
 
 
-_USAGE_KEYS = {"image": "account", "album": "albums", "video": "videos"}
+_USAGE_KEYS = {"image": "account", "album": "albums"}
 
 
 def _used(counted, actor_id, kind):
@@ -801,17 +735,17 @@ def _check_limits(actor_id, price, kind="image"):
     database checks its own counts again in acs_photoreal_begin, under one lock
     for every start, and they survive a restart of this process."""
     if LEDGER.account(actor_id, kind) >= daily_limit(kind):
-        raise refusal(LIMIT_CODES[kind], kind)
+        raise refusal(LIMIT_CODES[kind])
     if LEDGER.spend() + price > daily_cap_usd() + 1e-9:
         _log("warn", "photoreal_daily_cap_reached", spend_usd=round(LEDGER.spend(), 2), source="process")
-        raise refusal("PHOTOREAL_DAILY_CAP_REACHED", kind)
+        raise refusal("PHOTOREAL_DAILY_CAP_REACHED")
 
 
 def _stale_after(row):
     return ALBUM_STALE_S if kind_of(row) == "album_item" else STALE_S
 
 
-def _make_room(store, project_id, album_id=None, kind="image"):
+def _make_room(store, project_id, album_id=None):
     """One job at a time per project (an album's six views are one job): a
     running one refuses, unless every one is past its deadline (released by
     acs_photoreal_release_stale)."""
@@ -827,12 +761,12 @@ def _make_room(store, project_id, album_id=None, kind="image"):
         released = store._request("POST", RELEASE_RPC, {"p_project": project_id})
         if type(released) is int and released > 0:
             return
-    raise refusal("PHOTOREAL_IN_PROGRESS", kind)
+    raise refusal("PHOTOREAL_IN_PROGRESS")
 
 
-_BEGIN_REFUSALS = frozenset({"PHOTOREAL_INVALID", "PHOTOREAL_ALBUM_CLOSED", "PHOTOREAL_SOURCE_INVALID",
-                             "PHOTOREAL_IN_PROGRESS", "PHOTOREAL_DAILY_CAP_REACHED"}) | frozenset(LIMIT_CODES.values())
-_ALLOWANCE = {"image": "image", "album_item": "album", "video": "video"}
+_BEGIN_REFUSALS = frozenset({"PHOTOREAL_INVALID", "PHOTOREAL_ALBUM_CLOSED", "PHOTOREAL_IN_PROGRESS",
+                             "PHOTOREAL_DAILY_CAP_REACHED"}) | frozenset(LIMIT_CODES.values())
+_ALLOWANCE = {"image": "image", "album_item": "album"}
 
 
 def _begin(store, project_id, actor_id, render_id, kind, free, **fields):
@@ -841,27 +775,27 @@ def _begin(store, project_id, actor_id, render_id, kind, free, **fields):
     counts the account's renders of this kind against ``p_limit`` and the
     platform's spend (the exempt accounts of its own list left out, every
     account counted for at most its allowance) against the day's cap, and
-    answers only whether the start fits. ``fields``: lighting, view_source,
-    revision, album_id, index, view_name, duration, source_id, end_id.
-    Returns (row, created): created False when the render already exists (the
-    same start sent again)."""
-    message_kind = "video" if kind == "video" else "image"
+    answers only whether the start fits. ``kind``: image or album_item (a
+    video is never begun). ``fields``: lighting, view_source, revision,
+    album_id, index, view_name. Returns (row, created): created False when the
+    render already exists (the same start sent again)."""
     payload = {"p_project": project_id, "p_render": render_id, "p_kind": kind,
                "p_lighting": fields.get("lighting"), "p_view_source": fields.get("view_source"),
                "p_revision": fields.get("revision"), "p_album": fields.get("album_id"),
                "p_album_index": fields.get("index"), "p_view_name": fields.get("view_name"),
-               "p_duration": fields.get("duration"), "p_source": fields.get("source_id"), "p_end": fields.get("end_id"),
+               # The video columns of acs_photoreal_begin (schema unchanged): never a tour.
+               "p_duration": None, "p_source": None, "p_end": None,
                # The exempt accounts are held to no limit and no cap (as from the designer's free tier).
                "p_limit": None if free else daily_limit(_ALLOWANCE[kind]),
                "p_cap_usd": None if free else daily_cap_usd(),
                # Every account's allowance: no account weighs on the cap for more than it.
                "p_images": per_account_daily(), "p_albums": albums_per_account_daily(),
-               "p_videos": videos_per_account_daily()}
+               "p_videos": VIDEOS_PER_ACCOUNT_DAILY}
     try:
         out = store._request("POST", BEGIN_RPC, payload)
     except PlanError as exc:
         if exc.code == "PHOTOREAL_IN_PROGRESS":       # the database's one-job rule, under concurrency
-            raise refusal("PHOTOREAL_IN_PROGRESS", message_kind) from None
+            raise refusal("PHOTOREAL_IN_PROGRESS") from None
         if exc.code == "PROJECT_ACCESS_DENIED":
             raise PlanError("PROJECT_ACCESS_DENIED", "المشروع غير متاح لهذا الحساب.") from None
         _log("error", "photoreal_begin_unrecorded", exc, request_id=render_id, kind=kind)
@@ -870,7 +804,7 @@ def _begin(store, project_id, actor_id, render_id, kind, free, **fields):
     if refused in _BEGIN_REFUSALS:
         if refused == "PHOTOREAL_DAILY_CAP_REACHED":
             _log("warn", "photoreal_daily_cap_reached", source="database")
-        raise refusal(refused, message_kind)
+        raise refusal(refused)
     row = out.get("render") if isinstance(out, dict) else None
     if not isinstance(row, dict) or row.get("id") != render_id or row.get("project_id") != project_id:
         raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ طلب الصورة.")
@@ -911,14 +845,11 @@ def image_media(data):
     return None
 
 
-def is_mp4(data):
-    return len(data) >= 12 and data[4:8] == b"ftyp"
-
-
 def view(row):
     """A render as the page reads it: never the request id or storage path. An
     UNCERTAIN render (sent, fal's answer lost) is a failed one for the owner:
-    it is not counted for the account; only the day's cap still counts it."""
+    it is not counted for the account; only the day's cap still counts it.
+    Never a tour (shown() leaves them out)."""
     state, kind = row.get("state"), kind_of(row)
     if state == "UNCERTAIN":
         state = "FAILED"
@@ -927,14 +858,17 @@ def view(row):
     out = {"id": row.get("id"), "kind": kind, "state": state, "lighting": row.get("lighting"),
            "view_source": row.get("view_source"), "revision_id": row.get("revision_id"),
            "created_at": row.get("created_at"), "finished_at": row.get("finished_at"),
-           "error_code": code, "error_message": message(code, kind) if state == "FAILED" else None,
-           "image": done and kind != "video"}
+           "error_code": code, "error_message": message(code) if state == "FAILED" else None,
+           "image": done}
     if kind == "album_item":
         out.update(album_id=row.get("album_id"), album_index=row.get("album_index"), view_name=row.get("view_name"))
-    if kind == "video":
-        out.update(video=done, duration_s=row.get("duration_s"), source_render_id=row.get("source_render_id"),
-                   end_render_id=row.get("end_render_id"))
     return out
+
+
+def shown(row):
+    """A row the page is given: an image or an album view, never a tour made
+    before the tours were withdrawn (kept in the database, never listed or served)."""
+    return isinstance(row, dict) and kind_of(row) != "video"
 
 
 def album_view(rows, album_id):
@@ -989,15 +923,15 @@ def _record_request(store, project_id, row, request_id):
 
 
 # ── start: one image ────────────────────────────────────────────────────────
-def _checked(command, allowed, kind="image"):
+def _checked(command, allowed):
     if not isinstance(command, dict) or set(command) - (set(allowed) | {"action"}):
-        raise refusal("PHOTOREAL_INVALID", kind)
+        raise refusal("PHOTOREAL_INVALID")
     return command
 
 
-def _render_id(value, kind="image"):
+def _render_id(value):
     if not _uuid_text(value):
-        raise refusal("PHOTOREAL_INVALID", kind)
+        raise refusal("PHOTOREAL_INVALID")
     return value
 
 
@@ -1189,7 +1123,7 @@ def _album_trusted(store, project_id, row, lead, key):
             or (lead.get("album_index") or 0) != 0 or lead.get("state") not in ("SUCCEEDED", "FAILED", "UNCERTAIN")):
         return False
     try:
-        status, data = _http("GET", status_url(request_id, MODEL["id"]), headers=_headers(key),
+        status, data = _http("GET", status_url(request_id), headers=_headers(key),
                              timeout=STATUS_TIMEOUT_S, limit=STATUS_MAX_BYTES)
     except Unreachable:
         return None
@@ -1255,64 +1189,11 @@ def album_status(store, project_id, actor_id, command):
     return {"ok": True, "album": album_view([moved.get(r["id"], r) for r in rows], album_id)}
 
 
-# ── «جولة فيديو»: Kling image-to-video from a finished still ────────────────
-def _still(store, project_id, render_id):
-    """A finished photoreal still of this project (single or album view)."""
-    row = read(store, project_id, render_id)
-    if (row is None or row.get("state") != "SUCCEEDED" or kind_of(row) == "video"
-            or row.get("result_path") != object_name(project_id, render_id, "render")):
-        raise refusal("PHOTOREAL_SOURCE_INVALID", "video")
-    return row
-
-
+# ── «جولة فيديو»: not offered (owner 2026-12-01) ─────────────────────────────
 def video(store, project_id, actor_id, command):
-    key = fal_key("video")
-    command = _checked(command, {"render_id", "source_render_id", "end_render_id", "duration"}, "video")
-    render_id = _render_id(command.get("render_id"), "video")
-    source_id = _render_id(command.get("source_render_id"), "video")
-    end_id = command.get("end_render_id")
-    if end_id is not None:
-        end_id = _render_id(end_id, "video")
-    duration = command.get("duration", 5)
-    if type(duration) is not int or duration not in VIDEO_DURATIONS or render_id in (source_id, end_id) \
-            or end_id == source_id:
-        raise refusal("PHOTOREAL_INVALID", "video")
-    prior = read(store, project_id, render_id)
-    if prior is not None:
-        return {"ok": True, "render": view(prior)}
-    source = _still(store, project_id, source_id)
-    end = _still(store, project_id, end_id) if end_id else None
-    held = paused()
-    if held:
-        raise refusal(held, "video")
-    free, price = exempt(actor_id), video_price(duration)
-    with _START:
-        _make_room(store, project_id, kind="video")
-        if not free:
-            _check_limits(actor_id, price, "video")
-        # The clip takes its still's time of day, view source and revision (the database copies them).
-        row, created = _begin(store, project_id, actor_id, render_id, "video", free, duration=duration,
-                              source_id=source_id, end_id=end_id)
-        if not created:
-            return {"ok": True, "render": view(row)}
-        LEDGER.add(render_id, actor_id, _price(row, price), free, kind="video")
-    try:
-        start_url = signed_url(store, source["result_path"])
-        end_url = signed_url(store, end["result_path"]) if end else None
-    except Exception as exc:
-        _log("error", "photoreal_video_source_unsigned", exc, request_id=render_id)
-        _end(store, project_id, row, "PHOTOREAL_STORE_UNAVAILABLE", spent=False)
-        raise refusal("PHOTOREAL_STORE_UNAVAILABLE", "video") from None
-    try:
-        request_id = submit(key, video_body(start_url, duration, end_url), VIDEO_MODEL["id"])
-    except ProviderError as exc:
-        _alert(exc.code, exc.status, "video_submit")
-        _end(store, project_id, row, exc.code, spent=exc.uncertain)
-        raise refusal(exc.code, "video") from None
-    row = _record_request(store, project_id, row, request_id)
-    _log("info", "photoreal_video_started", request_id=render_id, duration_s=duration, end_frame=bool(end_id))
-    follow_later(store, project_id, row)
-    return {"ok": True, "render": view(row)}
+    """Refused before anything: no read, no record, no count and no call to fal,
+    whatever the command holds and whoever asks."""
+    raise refusal("PHOTOREAL_VIDEO_UNAVAILABLE")
 
 
 # ── following a render until it is stored ───────────────────────────────────
@@ -1324,17 +1205,8 @@ def _doc(data):
     return out if isinstance(out, dict) else {}
 
 
-def _model_of(row):
-    if kind_of(row) == "video":
-        return VIDEO_MODEL["id"]
-    return MODEL["id"]
-
-
 def run_limit(row):
-    kind = kind_of(row)
-    if kind == "video":
-        return VIDEO_RUN_LIMIT_S.get(row.get("duration_s"), VIDEO_RUN_LIMIT_S[VIDEO_DURATIONS[-1]])
-    if kind == "album_item" and (row.get("album_index") or 0) > 0:
+    if kind_of(row) == "album_item" and (row.get("album_index") or 0) > 0:
         return ALBUM_ITEM_RUN_LIMIT_S
     return RUN_LIMIT_S
 
@@ -1348,8 +1220,8 @@ def _settling(row):
 def advance(store, project_id, row, force=False):
     """Bring a RUNNING render (or an uncertain one whose request id is known)
     up to date: one bounded call to fal, and the result fetched and stored once
-    fal completes. Returns the row as it stands."""
-    if not isinstance(row, dict) or not (row.get("state") == "RUNNING" or _settling(row)):
+    fal completes. Returns the row as it stands; a tour is never followed."""
+    if not shown(row) or not (row.get("state") == "RUNNING" or _settling(row)):
         return row
     render_id = row["id"]
     lock = _lock(render_id)
@@ -1376,9 +1248,8 @@ def advance(store, project_id, row, force=False):
         key = _key()
         if key is None:
             return row                               # closed by the run limit
-        model = _model_of(row)
         try:
-            status, data = _http("GET", status_url(request_id, model), headers=_headers(key),
+            status, data = _http("GET", status_url(request_id), headers=_headers(key),
                                  timeout=STATUS_TIMEOUT_S, limit=STATUS_MAX_BYTES)
         except Unreachable:
             return row
@@ -1426,9 +1297,8 @@ def _waiting_view(store, project_id, row, age):
 
 
 def _collect(store, project_id, row, request_id, key):
-    kind = kind_of(row)
     try:
-        status, data = _http("GET", result_url(request_id, _model_of(row)), headers=_headers(key),
+        status, data = _http("GET", result_url(request_id), headers=_headers(key),
                              timeout=RESULT_TIMEOUT_S, limit=STATUS_MAX_BYTES)
     except Unreachable:
         return row
@@ -1438,41 +1308,31 @@ def _collect(store, project_id, row, request_id, key):
         code = "PHOTOREAL_FAILED" if status == 404 else provider_refusal(status, data)
         _alert(code, status, "result")
         return _end(store, project_id, row, code, spent=True)
-    doc = _doc(data)
-    if kind == "video":
-        found = doc.get("video")
-        url = found.get("url") if isinstance(found, dict) else None
-        limit, timeout = VIDEO_MAX_BYTES, VIDEO_DOWNLOAD_TIMEOUT_S
-    else:
-        images = doc.get("images")
-        url = images[0].get("url") if isinstance(images, list) and images and isinstance(images[0], dict) else None
-        limit, timeout = RESULT_MAX_BYTES, DOWNLOAD_TIMEOUT_S
+    images = _doc(data).get("images")
+    url = images[0].get("url") if isinstance(images, list) and images and isinstance(images[0], dict) else None
     if not isinstance(url, str) or not media_url_allowed(url):
         _log("error", "photoreal_result_unusable", request_id=row["id"])
         return _end(store, project_id, row, "PHOTOREAL_FAILED", spent=True)
     try:
-        status, body = _http("GET", url, timeout=timeout, limit=limit)
+        status, body = _http("GET", url, timeout=DOWNLOAD_TIMEOUT_S, limit=RESULT_MAX_BYTES)
     except Unreachable:
         return row
     if status in (403, 404, 410):
         return _end(store, project_id, row, "PHOTOREAL_FAILED", spent=True)
     if status != 200:
         return row
-    if kind == "video":
-        media = "video/mp4" if is_mp4(body) else None
-    else:
-        media = image_media(body)
-    if len(body) > limit or media is None:
+    media = image_media(body)
+    if len(body) > RESULT_MAX_BYTES or media is None:
         _log("error", "photoreal_result_unusable", request_id=row["id"], status=status)
         return _end(store, project_id, row, "PHOTOREAL_FAILED", spent=True)
-    name = object_name(project_id, row["id"], result_part(kind))
+    name = object_name(project_id, row["id"], "render")
     try:
-        _object(store, "POST", name, body, media if media in ("image/png", "video/mp4") else "application/octet-stream")
+        _object(store, "POST", name, body, media if media == "image/png" else "application/octet-stream")
     except Exception as exc:
         _log("error", "photoreal_result_unstored", exc, request_id=row["id"])
         return row                                   # stored by a later poll
     try:
-        # The database names the stored result itself (<project>/<render>/render or video.mp4).
+        # The database names the stored result itself (<project>/<render>/render).
         updated = _record(store, project_id, row["id"], "succeeded",
                           request_id=None if row.get("fal_request_id") else request_id)
     except Exception as exc:
@@ -1481,7 +1341,7 @@ def _collect(store, project_id, row, request_id, key):
     if updated is None:
         return read(store, project_id, row["id"]) or row
     _REQUESTS.pop(row["id"], None)
-    _log("info", "photoreal_render_saved", request_id=row["id"], bytes=len(body), kind=kind)
+    _log("info", "photoreal_render_saved", request_id=row["id"], bytes=len(body), kind=kind_of(row))
     return dict(row, **updated)
 
 
@@ -1512,16 +1372,15 @@ def _stopped(render_id, why):
 
 
 def follow(store, project_id, row):
-    """Follow one render or video until it ends or passes its run limit; the
+    """Follow one render until it ends or passes its run limit; the
     page's polls may finish it first (they share the per-render lock). It stops
     at once when the row is gone (its project was deleted) or the member can no
     longer read it, and after FOLLOW_READ_FAILURES failed reads in a row: fal is
     never asked again about a result with nowhere to go (None then)."""
     deadline = time.monotonic() + run_limit(row) + 30
-    every = VIDEO_FOLLOW_EVERY_S if kind_of(row) == "video" else FOLLOW_EVERY_S
     failures = 0
     while time.monotonic() < deadline:
-        _sleep(every)
+        _sleep(FOLLOW_EVERY_S)
         try:
             current = read(store, project_id, row["id"])
         except PlanError as exc:
@@ -1628,15 +1487,15 @@ def follow_album_later(store, project_id, album_id):
 def status(store, project_id, actor_id, command):
     command = _checked(command, {"render_id"})
     row = read(store, project_id, _render_id(command.get("render_id")))
-    if row is None:
+    if not shown(row):
         raise refusal("PHOTOREAL_NOT_FOUND")
     return {"ok": True, "render": view(advance(store, project_id, row))}
 
 
 def listing(store, project_id, actor_id, command):
-    """The project's renders, albums and videos, newest first, with what the
-    buttons need: the service on or off, the prices, and what the account has
-    left today of each kind."""
+    """The project's renders and albums, newest first, with what the buttons
+    need: the service on or off, the prices, and what the account has left
+    today of each kind. The tours made before stay stored and are not listed."""
     _checked(command, set())
     rows = store._request("GET", TABLE + "?project_id=eq." + project_id + "&select=" + FIELDS
                           + "&order=created_at.desc&limit=60")
@@ -1645,16 +1504,14 @@ def listing(store, project_id, actor_id, command):
     free, enabled = exempt(actor_id), configured()
     out = {"ok": True, "enabled": enabled, "unlimited": free, "per_day": per_account_daily(), "remaining": None,
            "albums_per_day": albums_per_account_daily(), "albums_remaining": None,
-           "videos_per_day": videos_per_account_daily(), "videos_remaining": None,
-           "prices": prices(), "album_views": list(ALBUM_VIEWS), "video_durations": list(VIDEO_DURATIONS),
-           "video_end_frame": True, "renders": [view(r) for r in rows if isinstance(r, dict)]}
+           "prices": prices(), "album_views": list(ALBUM_VIEWS), "renders": [view(r) for r in rows if shown(r)]}
     if enabled and not free:
         try:
             counted = usage(store)
         except PlanError:
             counted = None
         if counted is not None:
-            for kind, field in (("image", "remaining"), ("album", "albums_remaining"), ("video", "videos_remaining")):
+            for kind, field in (("image", "remaining"), ("album", "albums_remaining")):
                 used = _used(counted, actor_id, kind)
                 if used is None:
                     continue
@@ -1671,15 +1528,14 @@ def file(store, project_id, actor_id, command):
     command = _checked(command, {"render_id"})
     render_id = _render_id(command.get("render_id"))
     row = read(store, project_id, render_id)
-    kind = kind_of(row)
-    name = object_name(project_id, render_id, result_part(kind))
-    if row is None or row.get("state") != "SUCCEEDED" or row.get("result_path") != name:
-        raise refusal("PHOTOREAL_NOT_FOUND", kind)
+    name = object_name(project_id, render_id, "render")
+    if not shown(row) or row.get("state") != "SUCCEEDED" or row.get("result_path") != name:
+        raise refusal("PHOTOREAL_NOT_FOUND")
     try:
         data = _object(store, "GET", name)
     except DW.StoredMissing:
-        raise refusal("PHOTOREAL_NOT_FOUND", kind) from None
-    media = ("video/mp4" if is_mp4(data) else None) if kind == "video" else image_media(data)
+        raise refusal("PHOTOREAL_NOT_FOUND") from None
+    media = image_media(data)
     return {"ok": True, "media_type": media or "application/octet-stream",
             "data_base64": base64.b64encode(data).decode("ascii"), "render": view(row)}
 

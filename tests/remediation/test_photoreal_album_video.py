@@ -1,4 +1,7 @@
-"""«ألبوم صور واقعية» and «جولة فيديو» through fal.ai (owner 2026-11-30, acs_photoreal).
+"""«ألبوم صور واقعية» through fal.ai (owner 2026-11-30, acs_photoreal), and «جولة فيديو»
+withdrawn (owner 2026-12-01: not suitable): the action is refused before anything
+is read, written, counted or sent, and the tours stored before are kept but never
+listed, polled or served.
 
 Offline and unpaid, as test_photoreal.py: fal's queue and CDN are a scripted
 stand-in behind acs_photoreal._http (a request id per submission, statuses and
@@ -6,10 +9,10 @@ results per request), the renders table is a PostgREST stand-in with the rules
 of 20261130210000_acs_photoreal_album_video.sql and
 20261130231500_acs_photoreal_ledger.sql (one job per project, an album's views
 being one job; the rows written only by the begin/record RPCs; the usage counts
-per kind), and the private bucket is an in-memory dict. No key, no network, no database.
-The database's own rules are tested on PostgreSQL in
-test_photoreal_album_video_postgres.py; the page in test_photoreal_album_ui.mjs
-and test_photoreal_album_video_browser.cjs.
+per kind; the schema keeps its video columns), and the private bucket is an
+in-memory dict. No key, no network, no database. The database's own rules are
+tested on PostgreSQL in test_photoreal_album_video_postgres.py; the page in
+test_photoreal_album_ui.mjs and test_photoreal_album_video_browser.cjs.
 """
 import asyncio
 import base64
@@ -38,7 +41,7 @@ ITEMS = ["a1b2c3d4-0000-4000-8000-00000000001%d" % i for i in range(6)]
 VIDEO = "b1b2c3d4-0000-4000-8000-000000000001"
 STILL = "c1c2c3d4-0000-4000-8000-000000000001"
 CDN_IMAGE = "https://v3b.fal.media/files/zebra/render-%s.png"
-CDN_VIDEO = "https://v3b.fal.media/files/b/0a84ab51/output.mp4"
+# A tour stored before 2026-12-01, as the bucket holds it (kept, never served).
 MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 4096
 CAPTURES = [T.png(1536, 864 - 40 * i) for i in range(6)]
 
@@ -49,9 +52,9 @@ def iso(seconds_ago=0):
 
 class Store(T.Store):
     """acs_photoreal_renders and its RPCs as test_photoreal.Store models them,
-    with every kind: the album and video columns, the one-job rule of
-    20261130210000 (an album's views being one job) and the counts per kind of
-    20261130231500."""
+    with every kind the schema keeps: the album and video columns, the one-job
+    rule of 20261130210000 (an album's views being one job) and the counts per
+    kind of 20261130231500."""
 
 
 class Fal:
@@ -96,11 +99,9 @@ class Fal:
             status, doc = seq.pop(0) if len(seq) > 1 else seq[0]
         elif kind == "result":
             rid = self.rid(url)
-            default = ({"video": {"url": CDN_VIDEO, "content_type": "video/mp4", "file_name": "output.mp4"}}
-                       if "/kling-video/" in url else {"images": [{"url": CDN_IMAGE % rid}]})
-            status, doc = self.result_of.get(rid, (200, default))
+            status, doc = self.result_of.get(rid, (200, {"images": [{"url": CDN_IMAGE % rid}]}))
         else:
-            return self.downloads.get(url, (200, MP4 if url == CDN_VIDEO else T.RESULT))
+            return self.downloads.get(url, (200, T.RESULT))
         return status, json.dumps(doc).encode("utf-8")
 
     def of(self, kind):
@@ -152,10 +153,6 @@ class Base(unittest.TestCase):
         out = {"action": "video", "render_id": VIDEO, "source_render_id": source, "duration": 5}
         out.update(extra)
         return P.handle(self.store, PROJECT, ACTOR, out)
-
-    def poll(self, render_id):
-        P._LAST.clear()
-        return self.call(action="status", render_id=render_id)["render"]
 
     def signed(self, render_id, part):
         return BASE + "/storage/v1/object/sign/acs-design-files/" + PROJECT + "/" + render_id + "/" + part + "?token=signed-token"
@@ -235,9 +232,8 @@ class Album(Base):
         self.view(0)
         self.view(1)
         msg = self.refused("PHOTOREAL_IN_PROGRESS", P.handle, self.store, PROJECT, ACTOR, T.command())
-        self.assertIn("قيد الإعداد", msg)
-        self.store.add(STILL)
-        self.refused("PHOTOREAL_IN_PROGRESS", self.video)
+        self.assertEqual(msg, "توجد صور واقعية قيد الإعداد لهذا المشروع. انتظر حتى تكتمل ثم اطلب غيرها.",
+                         "no tour is named any more")
         self.refused("PHOTOREAL_IN_PROGRESS", self.view, 0, album="a1b2c3d4-0000-4000-8000-000000000002",
                      render="a1b2c3d4-0000-4000-8000-000000000099")
         self.assertEqual(len(self.fal.of("submit")), 1)
@@ -373,199 +369,94 @@ class AlbumLimits(Base):
         self.assertEqual((self.fal.calls, self.store.rows), ([], {}))
 
 
-class Video(Base):
+class NoVideo(Base):
+    """«جولة فيديو» withdrawn (owner 2026-12-01). The schema and the rows stay
+    (no migration, nothing deleted); the server makes, lists, follows and serves
+    no tour."""
+
     def setUp(self):
         super().setUp()
         self.store.add(STILL, request_id="req-still-0001")
         self.store.rows[STILL]["lighting"] = "sunset"
 
-    def test_kling_gets_the_still_as_the_first_frame_audio_off(self):
-        out = self.video()
-        self.assertEqual((out["render"]["kind"], out["render"]["state"], out["render"]["duration_s"]), ("video", "RUNNING", 5))
-        [sent] = self.fal.of("submit")
-        self.assertEqual(sent["url"], "https://queue.fal.run/fal-ai/kling-video/v2.6/pro/image-to-video")
-        self.assertEqual(sent["headers"]["Authorization"], "Key " + KEY)
-        self.assertEqual(sent["headers"]["X-Fal-Store-IO"], "0")
-        body = sent["body"]
-        self.assertEqual(set(body), {"prompt", "start_image_url", "duration", "negative_prompt", "generate_audio"})
-        self.assertEqual((body["start_image_url"], body["duration"], body["generate_audio"]),
-                         (self.signed(STILL, "render"), "5", False), "the still the owner has; no audio (half the price)")
-        for words in ("Slow, smooth cinematic camera move", "gentle orbit around exactly this building",
-                      "slow dolly forward", "do not change shape or position", "only the camera moves",
-                      "Do not add any new buildings, people, cars, animals, text, logos or watermarks"):
-            self.assertIn(words, body["prompt"])
-        for words in ("distort", "warping", "morphing", "changing geometry", "new buildings", "people", "text"):
-            self.assertIn(words, body["negative_prompt"])
-        row = self.store.rows[VIDEO]
-        self.assertEqual((row["kind"], row["model"], row["unit_price_usd"], row["duration_s"], row["source_render_id"],
-                          row["capture_path"], row["lighting"], row["fal_request_id"]),
-                         ("video", "fal-ai/kling-video/v2.6/pro/image-to-video", 0.35, 5, STILL, None, "sunset",
-                          "req-fal-0001"))
-        self.assertEqual(len(self.spawned), 1, "followed in the background")
+    def nothing_happened(self, rows_before, calls_before=0):
+        self.assertEqual(self.fal.calls, [], "fal is never called")
+        self.assertEqual(self.store.begun, [], "nothing recorded: acs_photoreal_begin is never called")
+        self.assertEqual(len(self.store.calls), calls_before, "nothing read or written in the database")
+        self.assertEqual(set(self.store.rows), rows_before)
+        self.assertEqual((P.LEDGER.items, self.spawned, self.alerts), ({}, [], []), "nothing counted, followed or alerted")
+        self.assertEqual(P._REQUESTS, {})
 
-    def test_the_model_and_its_prices_are_one_constant(self):
-        self.assertEqual(P.VIDEO_MODEL, {"id": "fal-ai/kling-video/v2.6/pro/image-to-video", "usd_per_second": 0.07})
-        self.assertEqual((P.video_price(5), P.video_price(10), P.album_price()), (0.35, 0.7, 0.48))
-        self.assertEqual(P.prices(), {"image": 0.08, "album": 0.48, "video": {"5": 0.35, "10": 0.7}})
-        self.assertEqual(P.status_url("r-12345678", P.VIDEO_MODEL["id"]),
-                         "https://queue.fal.run/fal-ai/kling-video/requests/r-12345678/status")
-        self.assertEqual(P.result_url("r-12345678", P.VIDEO_MODEL["id"]),
-                         "https://queue.fal.run/fal-ai/kling-video/requests/r-12345678")
-
-    def test_from_the_front_to_the_pool_and_ten_seconds(self):
+    def test_the_video_action_is_refused_before_anything(self):
+        rows = set(self.store.rows)
+        msg = self.refused("PHOTOREAL_VIDEO_UNAVAILABLE", self.video)
+        self.assertEqual(msg, "جولات الفيديو غير متاحة.")
+        self.nothing_happened(rows)
+        # Whatever the command holds: a pair of stills, ten seconds, junk, another account's id.
         end = "c1c2c3d4-0000-4000-8000-000000000002"
         self.store.add(end)
-        self.video(end_render_id=end, duration=10)
-        body = self.fal.of("submit")[0]["body"]
-        self.assertEqual((body["start_image_url"], body["end_image_url"], body["duration"]),
-                         (self.signed(STILL, "render"), self.signed(end, "render"), "10"))
-        self.assertIn("from the first view of this building to its last view", body["prompt"])
-        row = self.store.rows[VIDEO]
-        self.assertEqual((row["end_render_id"], row["unit_price_usd"], row["duration_s"]), (end, 0.7, 10))
+        rows = set(self.store.rows)
+        for extra in ({"end_render_id": end, "duration": 10}, {"duration": 7}, {"prompt": "make it fly"},
+                      {"source_render_id": "not-a-uuid"}, {"render_id": STILL}):
+            with self.subTest(extra=extra):
+                self.refused("PHOTOREAL_VIDEO_UNAVAILABLE", self.video, **extra)
+        self.refused("PHOTOREAL_VIDEO_UNAVAILABLE", P.handle, self.store, PROJECT, ACTOR, {"action": "video"})
+        self.nothing_happened(rows)
 
-    def test_polls_follow_the_queue_and_store_the_mp4(self):
-        self.video()
-        self.fal.status_of["req-fal-0001"] = [(200, {"status": "IN_QUEUE", "queue_position": 3}),
-                                              (200, {"status": "IN_PROGRESS"}), (200, {"status": "IN_PROGRESS"}),
-                                              (200, {"status": "COMPLETED"})]
-        for _ in range(3):
-            self.assertEqual(self.poll(VIDEO)["state"], "RUNNING")
-        done = self.poll(VIDEO)
-        self.assertEqual((done["state"], done["video"], done["image"]), ("SUCCEEDED", True, False))
-        status = self.fal.of("status")[0]
-        self.assertEqual(status["url"], "https://queue.fal.run/fal-ai/kling-video/requests/req-fal-0001/status")
-        self.assertLessEqual(status["timeout"], 10)
-        download = self.fal.of("download")[0]
-        self.assertEqual((download["url"], download["headers"]), (CDN_VIDEO, {}), "the key never goes to the CDN")
-        self.assertEqual((download["limit"], download["timeout"]), (40 * 1024 * 1024, P.VIDEO_DOWNLOAD_TIMEOUT_S))
-        name = PROJECT + "/" + VIDEO + "/video.mp4"
-        self.assertEqual(self.bucket.objects[name], (MP4, "video/mp4"))
-        self.assertEqual(self.store.rows[VIDEO]["result_path"], name)
-        served = self.call(action="file", render_id=VIDEO)
-        self.assertEqual((served["media_type"], base64.b64decode(served["data_base64"])), ("video/mp4", MP4))
-        self.assertEqual(self.call(action="list")["videos_remaining"], 1)
-
-    def test_the_background_thread_asks_at_bounded_intervals_and_stops_at_the_limit(self):
-        self.video()
-        self.fal.status_of["req-fal-0001"] = [(200, {"status": "IN_PROGRESS"})]
-
-        def sleeping(seconds):
-            self.slept.append(seconds)
-            if len(self.slept) == 4:              # the clip has now run past its limit
-                self.store.rows[VIDEO]["created_at"] = iso(P.VIDEO_RUN_LIMIT_S[5] + 1)
-        with patch.object(P, "_sleep", sleeping):
-            done = P.follow(self.store, PROJECT, self.store.rows[VIDEO])
-        self.assertEqual((done["state"], done["error_code"]), ("FAILED", "PHOTOREAL_TIMEOUT"))
-        self.assertEqual(set(self.slept), {P.VIDEO_FOLLOW_EVERY_S}, "one status read every few seconds")
-        self.assertEqual(len(self.fal.of("status")), 3, "one bounded call per round, none after the limit")
-        self.assertIn("PHOTOREAL_TIMEOUT", self.alerts)
-        self.assertEqual((P.VIDEO_RUN_LIMIT_S[5], P.VIDEO_RUN_LIMIT_S[10]), (360, 540))
-        self.assertIn("جولة الفيديو وقتًا أطول", P.view(self.store.rows[VIDEO])["error_message"])
-        self.assertEqual(P.LEDGER.account(ACTOR, "video"), 0, "a clip that timed out is not counted for the account")
-        self.assertAlmostEqual(P.LEDGER.spend(), 0.35, msg="fal took it: its price stays in the day's cap")
-
-    def test_a_ten_second_clip_gets_its_longer_limit(self):
-        self.store.add(VIDEO, state="RUNNING", kind="video", duration=10, price=0.7, request_id="req-fal-0009",
-                       age_s=P.VIDEO_RUN_LIMIT_S[5] + 30)
-        self.fal.status_of["req-fal-0009"] = [(200, {"status": "IN_PROGRESS"})]
-        self.assertEqual(self.poll(VIDEO)["state"], "RUNNING", "10 s: not closed at 6 minutes")
-        self.store.rows[VIDEO]["created_at"] = iso(P.VIDEO_RUN_LIMIT_S[10] + 1)
-        self.assertEqual(self.poll(VIDEO)["error_code"], "PHOTOREAL_TIMEOUT")
-
-    def test_a_result_that_is_not_an_mp4_or_not_on_fals_cdn_fails(self):
-        self.video()
-        self.fal.downloads[CDN_VIDEO] = (200, b"<html>not a video</html>")
-        done = self.poll(VIDEO)
-        self.assertEqual((done["state"], done["error_code"]), ("FAILED", "PHOTOREAL_FAILED"))
-        self.assertIn("تعذّر إعداد جولة الفيديو", done["error_message"])
-        self.assertNotIn(PROJECT + "/" + VIDEO + "/video.mp4", self.bucket.objects)
-        self.setUp()
-        self.video()
-        self.fal.result_of["req-fal-0001"] = (200, {"video": {"url": "https://169.254.169.254/x.mp4"}})
-        self.assertEqual(self.poll(VIDEO)["state"], "FAILED")
-        self.assertEqual(self.fal.of("download"), [])
-
-    def test_only_a_finished_still_of_the_project_starts_a_video(self):
-        running = "c1c2c3d4-0000-4000-8000-000000000003"
-        self.store.add(running, state="FAILED")
-        for source in (running, "c1c2c3d4-0000-4000-8000-000000000404"):
-            self.assertIn("اختر صورة واقعية مكتملة", self.refused("PHOTOREAL_SOURCE_INVALID", self.video, source=source))
-        old = "c1c2c3d4-0000-4000-8000-000000000005"
-        self.store.add(old, kind="video", price=0.35, duration=5)
-        self.refused("PHOTOREAL_SOURCE_INVALID", self.video, source=old)
-        self.refused("PHOTOREAL_INVALID", self.video, duration=7)
-        self.refused("PHOTOREAL_INVALID", self.video, duration="5")
-        self.refused("PHOTOREAL_INVALID", self.video, end_render_id=STILL)
-        self.refused("PHOTOREAL_INVALID", self.video, render_id=STILL)
-        self.refused("PHOTOREAL_INVALID", self.video, prompt="make it fly")
-        self.assertEqual(self.fal.calls, [])
-        self.assertNotIn(VIDEO, self.store.rows)
-
-    def test_an_album_view_starts_a_video_too(self):
-        self.store.add(ITEMS[0], kind="album_item", album_id=ALBUM, album_index=0)
-        self.video(source=ITEMS[0])
-        self.assertEqual(self.fal.of("submit")[0]["body"]["start_image_url"], self.signed(ITEMS[0], "render"))
-
-
-class VideoLimits(Base):
-    def setUp(self):
-        super().setUp()
-        self.store.add(STILL)
-
-    def test_two_videos_a_day_a_failed_one_not_counted(self):
-        self.store.add("d1000000-0000-4000-8000-000000000001", kind="video", duration=5, price=0.35)
-        self.store.add("d1000000-0000-4000-8000-000000000002", kind="video", duration=5, price=0.35, state="FAILED")
-        self.assertEqual(self.video()["render"]["state"], "RUNNING", "the second of the day")
-        self.store.rows[VIDEO]["state"] = "SUCCEEDED"
-        msg = self.refused("PHOTOREAL_VIDEO_DAILY_LIMIT", self.video, render_id="d1000000-0000-4000-8000-000000000003")
-        self.assertIn("لكل حساب جولتا فيديو يوميًا", msg)
-        self.assertEqual(len(self.fal.of("submit")), 1)
-        self.assertEqual(P.handle(self.store, PROJECT, ACTOR, T.command())["render"]["state"], "RUNNING",
-                         "the images keep their own count")
-
-    def test_the_cap_counts_the_clips_price(self):
-        self.store.extra_spend = 9.4                     # 9.4 + 0.70 > 10, 9.4 + 0.35 fits
-        self.refused("PHOTOREAL_DAILY_CAP_REACHED", self.video, duration=10)
-        self.assertEqual(self.video(duration=5)["render"]["state"], "RUNNING")
-
-    def test_each_refusal_of_fal_is_said_of_the_video_and_not_counted(self):
-        for reply, code in (((401, {"detail": "Invalid API key"}), "PHOTOREAL_PROVIDER_KEY"),
-                            ((402, {"detail": "Payment required"}), "PHOTOREAL_PROVIDER_CREDIT"),
-                            ((429, {"error": "Too many requests"}), "PHOTOREAL_PROVIDER_BUSY"),
-                            ((503, {"detail": "no runner"}), "PHOTOREAL_PROVIDER_BUSY"),
-                            ((422, {"detail": [{"type": "content_policy_violation"}]}), "PHOTOREAL_REFUSED")):
-            with self.subTest(code=code, status=reply[0]):
-                self.setUp()
-                self.fal.submit_replies = [reply]
-                msg = self.refused(code, self.video)
-                self.assertTrue(any("؀" <= ch <= "ۿ" for ch in msg))
-                for leaked in ("Invalid", "Payment", "runner", "content_policy"):
-                    self.assertNotIn(leaked, msg)
-                if code == "PHOTOREAL_PROVIDER_BUSY":
-                    self.assertIn("لم تُحسب من جولاتك اليوم", msg)
-                self.assertEqual(self.store.rows[VIDEO]["state"], "FAILED")
-                self.assertEqual((P.LEDGER.account(ACTOR, "video"), P.LEDGER.spend()), (0, 0))
-                self.assertEqual(P.paused(), code if code in P.OPERATOR_CODES else None,
-                                 "a key or credit refusal pauses everything for 10 minutes")
-
-    def test_a_submit_timeout_keeps_the_price_in_the_cap(self):
-        self.fal.unreachable["submit"] = P.Unreachable(timeout=True)
-        self.assertIn("جولة الفيديو وقتًا أطول", self.refused("PHOTOREAL_TIMEOUT", self.video))
-        self.assertAlmostEqual(P.LEDGER.spend(), 0.35)
-        self.assertEqual(P.LEDGER.account(ACTOR, "video"), 0)
-        self.assertEqual(self.store.rows[VIDEO]["state"], "UNCERTAIN", "the database keeps it in the cap too")
-        self.assertAlmostEqual(self.store.spend(), 0.35 + 0.08, msg="the clip and its still")
-        self.assertEqual(P.usage(self.store)["videos"], 0)
-        self.assertEqual(P.view(self.store.rows[VIDEO])["state"], "FAILED", "for the owner it failed, uncounted")
-
-    def test_without_a_key_nothing_happens(self):
+    def test_refused_without_a_key_for_an_exempt_account_and_while_paused(self):
+        rows = set(self.store.rows)
         with patch.dict("os.environ", {"FAL_KEY": ""}):
-            self.refused("PHOTOREAL_NOT_CONFIGURED", self.video)
-            self.refused("PHOTOREAL_NOT_CONFIGURED", self.view_zero)
-        self.assertEqual(self.fal.calls, [])
+            self.refused("PHOTOREAL_VIDEO_UNAVAILABLE", self.video)
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": ACTOR}):
+            self.refused("PHOTOREAL_VIDEO_UNAVAILABLE", self.video)
+        P._PAUSE.update(until=1e18, code="PHOTOREAL_PROVIDER_CREDIT")
+        self.refused("PHOTOREAL_VIDEO_UNAVAILABLE", self.video)
+        self.nothing_happened(rows)
 
-    def view_zero(self):
-        return Base.view(self, 0)
+    def test_stored_tours_stay_but_are_never_listed_followed_or_served(self):
+        running, done, failed = ("d1000000-0000-4000-8000-00000000000%d" % n for n in range(3))
+        self.store.add(done, kind="video", duration=5, price=0.35)
+        self.store.add(failed, kind="video", duration=10, price=0.7, state="FAILED")
+        self.store.add(running, kind="video", duration=5, price=0.35, state="RUNNING", request_id="req-kling-0001",
+                       age_s=30)
+        self.bucket.objects[PROJECT + "/" + done + "/video.mp4"] = (MP4, "video/mp4")
+        rows = copy.deepcopy(self.store.rows)
+        listed = self.call(action="list")
+        self.assertEqual([r["id"] for r in listed["renders"]], [STILL], "the still only: no tour is listed")
+        self.assertNotIn("video", json.dumps(listed["renders"]))
+        self.assertFalse({"videos_per_day", "videos_remaining", "video_durations", "video_end_frame"} & set(listed))
+        self.assertEqual(listed["prices"], {"image": 0.08, "album": 0.48}, "no tour price")
+        for render in (done, running, failed):
+            with self.subTest(render=render):
+                self.assertIn("غير متاحة", self.refused("PHOTOREAL_NOT_FOUND", self.call, action="status", render_id=render))
+                self.refused("PHOTOREAL_NOT_FOUND", self.call, action="file", render_id=render)
+        self.assertEqual(self.fal.calls, [], "a stored tour is never asked of fal")
+        self.assertEqual(self.store.rows, rows, "every row as it was: nothing deleted or moved")
+        self.assertEqual(self.bucket.objects[PROJECT + "/" + done + "/video.mp4"], (MP4, "video/mp4"), "the file stays")
+        self.assertEqual(P.advance(self.store, PROJECT, copy.deepcopy(self.store.rows[running]), force=True)["state"],
+                         "RUNNING", "never followed")
+        self.assertEqual((self.fal.calls, self.spawned), ([], []))
+
+    def test_the_images_and_albums_keep_their_own_counts_beside_stored_tours(self):
+        for n in range(2):
+            self.store.add("d2000000-0000-4000-8000-00000000000%d" % n, kind="video", duration=5, price=0.35)
+        listed = self.call(action="list")
+        self.assertEqual((listed["per_day"], listed["remaining"], listed["albums_per_day"], listed["albums_remaining"]),
+                         (5, 4, 2, 2), "the still counts; the stored tours count for no image or album")
+        self.assertEqual(P.handle(self.store, PROJECT, ACTOR, T.command())["render"]["state"], "RUNNING")
+        self.assertEqual(self.store.begun[-1]["p_videos"], P.VIDEOS_PER_ACCOUNT_DAILY,
+                         "the day's cap weighs the stored tours for at most their old allowance, as before")
+        self.assertEqual((self.store.begun[-1]["p_duration"], self.store.begun[-1]["p_source"],
+                          self.store.begun[-1]["p_end"]), (None, None, None))
+
+    def test_no_tour_model_price_or_request_code_is_left(self):
+        for name in ("VIDEO_MODEL", "VIDEO_DURATIONS", "video_price", "video_body", "video_prompt",
+                     "VIDEO_NEGATIVE", "VIDEO_RUN_LIMIT_S", "VIDEO_MAX_BYTES", "videos_per_account_daily", "is_mp4"):
+            self.assertFalse(hasattr(P, name), name)
+        source = (HERE.parents[1] / "acs_photoreal.py").read_text(encoding="utf-8")
+        for word in ("kling", "Kling", "video/mp4", "start_image_url", "end_image_url"):
+            self.assertNotIn(word, source)
+        self.assertEqual(P.prices(), {"image": 0.08, "album": 0.48})
 
 
 async def authorize(scope, send):
@@ -585,7 +476,7 @@ class Route(Base):
     def http(self, payload):
         return asyncio.run(T.call(self.middleware, payload))
 
-    def test_the_route_serves_albums_and_videos_with_their_statuses(self):
+    def test_the_route_serves_albums_and_refuses_videos(self):
         self.store.add(STILL)
         self.fal.status_of["req-fal-0001"] = [(200, {"status": "IN_PROGRESS"})]
         payload = {"action": "album", "album_id": ALBUM, "render_id": ITEMS[0], "index": 0, "view": "front",
@@ -595,15 +486,14 @@ class Route(Base):
         self.assertEqual((status, body["album"]["state"]), (200, "RUNNING"))
         status, body = self.http({"action": "album_status", "album_id": ALBUM})
         self.assertEqual(status, 200)
-        status, body = self.http({"action": "video", "render_id": VIDEO, "source_render_id": STILL, "duration": 5})
-        self.assertEqual((status, body["error"]["code"]), (409, "PHOTOREAL_IN_PROGRESS"))
-        self.store.rows[ITEMS[0]]["state"] = "FAILED"
-        status, body = self.http({"action": "video", "render_id": VIDEO, "source_render_id": ITEMS[0], "duration": 5})
-        self.assertEqual((status, body["error"]["code"]), (400, "PHOTOREAL_SOURCE_INVALID"), "a failed view is no start")
-        for n in range(2):
-            self.store.add("d2000000-0000-4000-8000-00000000000%d" % n, kind="video", duration=5, price=0.35)
-        status, body = self.http({"action": "video", "render_id": VIDEO, "source_render_id": STILL, "duration": 5})
-        self.assertEqual((status, body["error"]["code"]), (409, "PHOTOREAL_VIDEO_DAILY_LIMIT"))
+        submits = len(self.fal.of("submit"))
+        for state in ("RUNNING", "SUCCEEDED"):
+            self.store.rows[ITEMS[0]]["state"] = state
+            status, body = self.http({"action": "video", "render_id": VIDEO, "source_render_id": STILL, "duration": 5})
+            self.assertEqual((status, body["error"]["code"], body["error"]["message"]),
+                             (400, "PHOTOREAL_VIDEO_UNAVAILABLE", "جولات الفيديو غير متاحة."))
+        self.assertEqual(len(self.fal.of("submit")), submits)
+        self.assertNotIn(VIDEO, self.store.rows)
 
 
 class Agreement(unittest.TestCase):
@@ -618,18 +508,16 @@ class Agreement(unittest.TestCase):
         self.assertEqual(P.ALBUM_VIEWS, VIEWS)
         self.assertEqual((P.ALBUM_STALE_S, P.STALE_S), (25 * 60, 15 * 60))
         self.assertLess(P.ALBUM_ITEM_RUN_LIMIT_S, P.ALBUM_STALE_S)
-        self.assertLess(max(P.VIDEO_RUN_LIMIT_S.values()), P.STALE_S)
         self.assertLess(P.ALBUM_JOIN_S, 10 * 60, "the server closes an album before the database does")
         self.assertEqual((P.PER_ACCOUNT_DAILY, P.ALBUMS_PER_ACCOUNT_DAILY, P.VIDEOS_PER_ACCOUNT_DAILY), (5, 2, 2))
-        self.assertLessEqual(P.VIDEO_MAX_BYTES, 41943040, "within the bucket's own limit")
+        self.assertIn("video", P.KINDS, "a stored tour is still read as one (and left out)")
         page = (root / "public/app/ui/album-views.mjs").read_text(encoding="utf-8")
         order = [page.index("['" + name + "'") for name in VIEWS]
         self.assertEqual(order, sorted(order), "the viewer frames the six views in the server's order")
         import acs_plan_http
         self.assertEqual([acs_plan_http._error_status(c) for c in ("PHOTOREAL_ALBUM_DAILY_LIMIT",
-                                                                   "PHOTOREAL_VIDEO_DAILY_LIMIT",
                                                                    "PHOTOREAL_ALBUM_CLOSED",
-                                                                   "PHOTOREAL_SOURCE_INVALID")], [409, 409, 409, 400])
+                                                                   "PHOTOREAL_VIDEO_UNAVAILABLE")], [409, 409, 400])
 
 
 if __name__ == "__main__":
