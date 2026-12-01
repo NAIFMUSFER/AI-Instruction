@@ -9,6 +9,9 @@ never a blocking finding); lighting never blocks a
 concept; on a transcription, unseen doors and paths are advisory notes with
 the disclosure «المخطط مقروء من ملفك؛ الأبواب والنوافذ المرئية فقط مرسومة», and the
 approval states that it approves a transcription. No provider is called.
+Review 2026-12-01 #9: a read with no exterior door on its ground floor, or a
+room no drawn door reaches, is no longer approvable; the replays that approve
+add the doors the owner would (with_doors).
 """
 import base64
 import copy
@@ -79,6 +82,38 @@ def command(case, mode='preserve'):
             'source_id': SOURCE, 'source_mode': mode}
 
 
+ENTRY_CODES = {'NO_EXTERIOR_DOOR', 'ROOM_UNREACHABLE'}
+
+
+def with_doors(building, entrance=True):
+    """The read with the doors its file did not show: one on every wall two rooms
+    share (on the first room's side) and an entrance on the ground floor's first
+    outer wall. Review 2026-12-01 #9: a read with no way in, or a room no drawn door
+    reaches, no longer approves; these replays add what the owner would."""
+    import acs_residential_access as A
+    out = copy.deepcopy(building)
+    ground = min((l for l in out['levels'] if l.get('kind') != 'roof'), key=lambda l: l['index'])['template']
+    for template, floor in out['floors'].items():
+        rooms = [r for r in floor['rooms'] if isinstance(r.get('rect'), list)]
+        entrance = not entrance or template != ground
+        for i, a in enumerate(rooms):
+            a.setdefault('doors', [])
+            for side, other in A.OPPOSITE.items():
+                line, lo, hi = A.edge(a, side)
+                shared = []
+                for b in rooms:
+                    line2, lo2, hi2 = A.edge(b, other)
+                    if b is not a and abs(line - line2) <= 1e-4 and min(hi, hi2) - max(lo, lo2) >= 1.0:
+                        shared.append((max(lo, lo2), min(hi, hi2), rooms.index(b)))
+                for low, high, j in shared:
+                    if j > i:
+                        a['doors'].append({'edge': side, 'offset': round((low + high) / 2 - lo, 3), 'width': 0.9})
+                if not entrance and not shared and hi - lo >= 1.2:
+                    a['doors'].append({'edge': side, 'offset': round((hi - lo) / 2, 3), 'width': 0.9})
+                    entrance = True
+    return out
+
+
 class Store(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -101,13 +136,80 @@ class Store(unittest.TestCase):
             **extra), actor_id=ACTOR, verifier=S.existing_geometry_verifier)
 
 
+class AReadNeedsAWayIn(unittest.TestCase):
+    """Review 2026-12-01 #9 (92819704, «QA r3 رفع DXF»): a DXF villa read with no door on its
+    ground floor and no path to its stair stayed approvable as a transcription."""
+
+    def villa(self, ground_doors=(), upper_doors=None):
+        def room(rid, role, rect, doors=()):
+            return {'id': rid, 'role': role, 'name': rid, 'rect': rect, 'windows': [],
+                    'doors': [dict(d, width=0.9, height=2.1, material='wood') for d in doors]}
+        ground = [room('kitchen', 'kitchen', [0.4, 1.1, 4, 5]), room('bath', 'bathroom', [4.4, 1.1, 3, 5]),
+                  room('stair', 'stairs', [7.4, 1.1, 5, 5]), room('majlis', 'living', [0.4, 6.1, 6, 5]),
+                  room('hall', 'living', [6.4, 6.1, 6, 5])]
+        for rid, edge, offset in ground_doors:
+            next(r for r in ground if r['id'] == rid)['doors'].append(
+                {'edge': edge, 'offset': offset, 'width': 0.9, 'height': 2.1, 'material': 'wood'})
+        upper = [room('bath_u', 'bathroom', [0.4, 1.1, 4, 5], [{'edge': 'S', 'offset': 2}]),
+                 room('bed3', 'bedroom', [4.4, 1.1, 3, 5], [{'edge': 'S', 'offset': 1.5}]),
+                 room('stair', 'stairs', [7.4, 1.1, 5, 5]),
+                 room('master', 'bedroom', [0.4, 6.1, 6, 5], [{'edge': 'N', 'offset': 3}]),
+                 room('bed2', 'bedroom', [6.4, 6.1, 6, 5], upper_doors if upper_doors is not None else [{'edge': 'N', 'offset': 1}])]
+        for r in (ground[2], upper[2]):
+            r['core_id'] = 'core'
+        return {'meta': {'acs_plan_source': {'mode': 'preserve'}}, 'site': {'w': 13, 'd': 12}, 'wall_t': 0.2,
+                'wall_h': 3.0, 'floor_height': 3.2, 'levels': [{'index': 0, 'template': 'ground'}, {'index': 1, 'template': 'floor_1'}],
+                'floors': {'ground': {'rooms': ground}, 'floor_1': {'rooms': upper}}}
+
+    def blocking(self, model):
+        ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+        rows = [{'id': 'levels', 'metric': 'level_count', 'expected': 2, 'source': 'requested', 'evidence': 'دورين',
+                 'confirmed': True}]
+        rev = ws.propose(model, brief='فيلا دورين من ملف DXF', requirements=rows, expected_head=None, note='قراءة')
+        review = ws.review(rev.id)
+        return review, [i for i in review['issues'] if i['code'] in ENTRY_CODES]
+
+    def test_no_door_out_and_a_room_no_door_reaches_block_a_transcription(self):
+        import acs_residential_access as A
+        review, found = self.blocking(self.villa())
+        self.assertFalse(review['can_approve'])
+        self.assertEqual([(i['code'], i['room_ref']) for i in found], [('NO_EXTERIOR_DOOR', ['ground', 'kitchen'])])
+        self.assertIn('أضف باب المدخل', found[0]['message'])
+        # An entrance on the hall's outer wall, the stair reached from it, the rest not.
+        doors = [('hall', 'S', 3), ('hall', 'N', 3)]     # the hall's north door is the stair's south wall
+        review, found = self.blocking(self.villa(doors))
+        self.assertEqual(sorted(i['room_ref'][1] for i in found), ['bath', 'kitchen', 'majlis'])
+        self.assertTrue(all(i['code'] == 'ROOM_UNREACHABLE' for i in found))
+        self.assertIn('«majlis» لا يُوصل إليه من باب المدخل', next(i['message'] for i in found if i['room_ref'][1] == 'majlis'))
+        # A door drawn once, on either side of the wall (upper floor: master, bath and bedroom 3
+        # through bedroom 2's door at the stair's corner), joins the rooms.
+        doors += [('hall', 'W', 2.5), ('majlis', 'N', 2), ('majlis', 'N', 5)]
+        review, found = self.blocking(self.villa(doors))
+        self.assertEqual(found, [])
+        self.assertTrue(review['can_approve'], review['issues'])
+        review, found = self.blocking(self.villa(doors, upper_doors=[]))
+        self.assertEqual(sorted(i['room_ref'][1] for i in found), ['bath_u', 'bed2', 'bed3', 'master'])
+        self.assertIn('من درج هذا الدور', found[0]['message'])
+        # A designed plan is the access check's: these never apply to it.
+        designed = self.villa()
+        designed['meta'] = {}
+        self.assertEqual(A.entry_findings(designed, transcription=False), [])
+
+
 class TranscribedReadsAreApprovedAndExported(Store):
     def test_recorded_reads_approve_as_transcriptions_and_export_every_format(self):
         for name in ('a_cad_ground', 'c_hand_sketch'):
             with self.subTest(case=name):
                 self.tearDown(); self.setUp()
                 case = fixture(name)
-                rid = self.save(case)
+                # The recorded read shows no door: no way in, so it is not approvable (#9).
+                self.save(case)
+                view = S.view(self.store, PROJECT, ACTOR)
+                blocking = {f['code'] for f in view['review_findings'] if f.get('severity') != 'advisory'}
+                self.assertEqual(blocking, {'NO_EXTERIOR_DOOR'}, 'no way in blocks, with nothing else')
+                self.assertFalse(view['authority']['can_approve_concept'])
+                self.tearDown(); self.setUp()
+                rid = self.save(case, building=with_doors(case['read']))
                 view = S.view(self.store, PROJECT, ACTOR)
                 blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
                 self.assertEqual(blocking, [], 'only advisory notes remain on a transcription')
@@ -140,14 +242,12 @@ class TranscribedReadsAreApprovedAndExported(Store):
         # «عرض 3D» failed with DOWNSTREAM_GEOMETRY_NOT_SPECIFIED. The recorded
         # fixtures carry no doors, so they never reached this check.
         case = fixture('a_cad_ground')
-        building = copy.deepcopy(case['read'])
-        rooms = building['floors']['ground']['rooms']
-        rooms[0]['doors'] = [{'edge': 'S', 'offset': 3, 'width': 0.9}]
-        rooms[2]['doors'] = [{'edge': 'E', 'offset': 2.5, 'width': 0.9}]
+        building = with_doors(case['read'])    # a way into every room (#9)
+        drawn = sum(len(r['doors']) for f in building['floors'].values() for r in f['rooms'])
         rid = self.save(case, building=building)
         revision = S.workspace(self.store, PROJECT, ACTOR).get(rid)
         doors = [d for f in revision.model['floors'].values() for r in f['rooms'] for d in r['doors']]
-        self.assertEqual(len(doors), 2)
+        self.assertEqual(len(doors), drawn)
         self.assertTrue(all(d['material'] == SRC.DOOR_MATERIAL and d['height'] == 2.1 for d in doors))
         self.assertIn(SRC.DOOR_DEFAULTS_NOTE, revision.model['meta']['assumptions'])
         self.approve(rid, acknowledge_transcription=True)
@@ -174,7 +274,7 @@ class TranscribedReadsAreApprovedAndExported(Store):
         rooms['r6']['windows'] = [{'edge': 'S', 'offset': 5.8, 'width': 1.6},   # over the door
                                   {'edge': 'S', 'offset': 9, 'width': 2},
                                   {'edge': 'E', 'offset': 3.5, 'width': 1.5}]
-        rid = self.save(case, building=building)
+        rid = self.save(case, building=with_doors(building, entrance=False))   # a door into every room (#9)
         revision = S.workspace(self.store, PROJECT, ACTOR).get(rid)
         saved = {r['id']: r for f in revision.model['floors'].values() for r in f['rooms']}
         def drawn(rid):
@@ -225,7 +325,7 @@ class TranscribedReadsAreApprovedAndExported(Store):
         # Read alone (one floor confirmed), only that count would still differ.
         one = copy.deepcopy(case)
         one['requirements'] = [r for r in one['requirements'] if r['metric'] != 'level_count']
-        self.save(one)
+        self.save(one, building=with_doors(one['read']))
         view = S.view(self.store, PROJECT, ACTOR)
         self.assertTrue(view['authority']['can_approve_concept'],
                         [f for f in view['review_findings'] if f.get('severity') != 'advisory'])
@@ -369,7 +469,8 @@ class SeveralFloorsInOneRead(Store):
         rows = {SOURCE: row(), self.UPPER: dict(row(), id=self.UPPER, page=2, page_count=2)}
         with patch.object(SRC, 'read_source', side_effect=lambda s, p, sid, part='original': (rows[sid], picture())), \
                 patch.object(SRC, 'source', side_effect=lambda s, p, sid: rows[sid]):
-            rid = S.generate_and_save(self.store, PROJECT, ACTOR, self.floors_command(), runner=Runner(building))
+            rid = S.generate_and_save(self.store, PROJECT, ACTOR, self.floors_command(),
+                                      runner=Runner(with_doors(building)))   # a way in on both floors (#9)
         saved = S.workspace(self.store, PROJECT, ACTOR).get(rid).model
         self.assertEqual([f['level'] for f in saved['meta']['acs_plan_source']['floors']], [0, 1])
         view = S.view(self.store, PROJECT, ACTOR)

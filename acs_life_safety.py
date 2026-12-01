@@ -19,17 +19,24 @@ Rules (IBC 2015 as adopted by SBC 201; values in metres):
 - Room exits (1006.2.1): a non-residential room with more than 49 occupants
   (assembly or retail roles at 2.79 m2 per person net) needs two doors.
 
-check(building) -> list of {"code", "level", "room", "blocking", "ar"}.
+check(building) -> list of {"code", "level", "room", "blocking", "ar"}; stair rooms are
+measured clear of their walls (the model's wall_t), and a stated flight the room
+cannot hold is a non-blocking STAIR_FLIGHT_FITTED.
 """
 from __future__ import annotations
 
 import math
+import re
 
 STAIR_ROLES = ("stairs", "stair")
 NOT_OCCUPIED = ("stairs", "stair", "elevator", "lift", "shaft", "roof_deck", "void", "duct")
 CROWD_ROLES = ("showroom", "shop", "retail", "hall", "assembly", "majlis_hall", "waiting", "prayer",
                "mosque", "classroom", "restaurant", "cafe", "auditorium", "multipurpose")
-RESIDENTIAL = ("residential", "villa", "apartment", "apartments", "house")
+# Whole words of the building type (review 2026-12-01 #4): «warehouse» contains
+# «house», so a warehouse was checked against the dwelling stair limits.
+RESIDENTIAL = frozenset({"residential", "residence", "residences", "villa", "villas", "apartment", "apartments",
+                         "flat", "flats", "house", "houses", "townhouse", "townhouses", "home", "homes",
+                         "dwelling", "dwellings", "سكني", "سكنية", "فيلا", "شقة", "شقق", "عمارة", "منزل", "بيت"})
 SPRINKLER_FRACTION = 1.0 / 3.0
 
 
@@ -80,7 +87,7 @@ def _exit_doors(room, roles):
 
 def _residential(building):
     kind = str(((building.get("meta") or {}).get("type")) or building.get("type") or "").lower()
-    return any(k in kind for k in RESIDENTIAL)
+    return any(word in RESIDENTIAL for word in re.findall(r"[^\W\d_]+", kind))
 
 
 def _storeys(building):
@@ -98,13 +105,35 @@ def _storeys(building):
     return sorted(out, key=lambda s: s[0])
 
 
-def _stair_fits(rect, floor_height, residential):
+STAIR_GAP = 0.1          # the well between the two flights of a U stair
+
+
+def _wall_t(building):
+    t = building.get("wall_t") if isinstance(building, dict) else None
+    return float(t) if isinstance(t, (int, float)) and 0 < t < 1 else 0.2
+
+
+def _stair_fits(rect, floor_height, residential, wall_t=0.2):
+    """A code-minimum U stair in the room's clear rectangle: the room's rect runs
+    on wall centrelines, so half a wall comes off each side (review 2026-12-01
+    #6: the centreline width less 0.1 was measured, a wall too generous)."""
     rmax, tmin, wmin = (0.196, 0.254, 0.914) if residential else (0.178, 0.279, 1.118)
-    length, width = max(rect[2], rect[3]), min(rect[2], rect[3])
+    length, width = max(rect[2], rect[3]) - wall_t, min(rect[2], rect[3]) - wall_t
     risers = math.ceil(floor_height / rmax)
-    flight = (width - 0.1) / 2
+    flight = (width - STAIR_GAP) / 2
     treads = math.ceil((risers - 1) / 2)
-    return flight >= wmin - 1e-6 and length >= treads * tmin + flight - 1e-6
+    # The code-minimum stair: two flights of at least wmin, and a half landing as
+    # deep as a flight of that width (a wider room need not widen its flights).
+    return flight >= wmin - 1e-6 and length >= treads * tmin + wmin - 1e-6
+
+
+def _stated_flight(room):
+    stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
+    for key in ("flight_w", "flight_width_m", "flight_width"):
+        value = stair.get(key)
+        if isinstance(value, (int, float)) and math.isfinite(value) and value > 0:
+            return float(value)
+    return None
 
 
 def check(building, sprinklered=True):
@@ -112,6 +141,7 @@ def check(building, sprinklered=True):
         return []
     residential = _residential(building)
     floor_height = float(building.get("floor_height") or 3.2)
+    wall_t = _wall_t(building)
     fraction = SPRINKLER_FRACTION if sprinklered else 0.5
     findings = []
 
@@ -145,10 +175,20 @@ def check(building, sprinklered=True):
                         "الدرجان متقاربان: %.1f م بين بابيهما، والمطلوب %.1f م على الأقل (ثلث قطر الدور %.1f م، بافتراض مرشات)."
                         % (best, fraction * diagonal, diagonal))
         for stair in stairs:
-            if not _stair_fits(_rect(stair), floor_height, residential):
+            if not _stair_fits(_rect(stair), floor_height, residential, wall_t):
                 add("STAIR_FIT", level_id, stair.get("id"), True,
-                    "غرفة الدرج %s (%.1f×%.1f م) لا تتسع لدرج بقلبتين لارتفاع دور %.2f م."
-                    % (stair.get("id"), _rect(stair)[2], _rect(stair)[3], floor_height))
+                    "غرفة الدرج %s (%.1f×%.1f م، صافيها %.2f×%.2f م) لا تتسع لدرج بقلبتين لارتفاع دور %.2f م."
+                    % (stair.get("id"), _rect(stair)[2], _rect(stair)[3], _rect(stair)[2] - wall_t,
+                       _rect(stair)[3] - wall_t, floor_height))
+            # A stated flight the room cannot hold is drawn narrower (the drawings'
+            # "fitted" flight): said, never silent.
+            flight = _stated_flight(stair)
+            clear = min(_rect(stair)[2], _rect(stair)[3]) - wall_t
+            if flight is not None and 2 * flight > clear + 1e-6:   # as the drawings fit it (acs_plan_drafting)
+                add("STAIR_FLIGHT_FITTED", level_id, stair.get("id"), False,
+                    "قلبتا الدرج في %s بعرض %.2f م لكل قلبة لا تتسعان في عرض الغرفة الصافي %.2f م، فتُرسم القلبة "
+                    "بعرض %.2f م. وسّع غرفة الدرج أو صحّح عرض القلبة."
+                    % (stair.get("id"), flight, clear, max(0.0, clear / 2)))
         if not residential:
             roles = {r.get("id"): str(r.get("role") or "") for r in rooms}
             for room in occupied:
@@ -169,3 +209,26 @@ def apartment_parking(units):
 
 def summary_ar(findings):
     return ["تنبيه سلامة: " + f["ar"] for f in findings if f.get("blocking")]
+
+
+def stair_advisories(building):
+    """The stair findings as review notes (never blocking there): a stair room
+    that cannot hold a code-minimum U stair in its clear rectangle, and a stated
+    flight drawn narrower to fit (review 2026-12-01 #6)."""
+    try:
+        found = check(building)
+    except Exception:
+        return []
+    templates = {(l.get("id") or l.get("template")): l.get("template")
+                 for l in building.get("levels") or [] if isinstance(l, dict)}
+    out, seen = [], set()
+    for f in found:
+        template = templates.get(f["level"])
+        if f["code"] not in ("STAIR_FIT", "STAIR_FLIGHT_FITTED") or (f["code"], f["room"]) in seen:
+            continue
+        seen.add((f["code"], f["room"]))   # one stair core on several storeys: once
+        item = {"code": f["code"], "severity": "advisory", "message": "تنبيه درج: " + f["ar"]}
+        if isinstance(template, str) and isinstance(f.get("room"), str):
+            item["room_ref"] = [template, f["room"]]
+        out.append(item)
+    return out[:16]

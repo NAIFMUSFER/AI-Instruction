@@ -11,7 +11,9 @@ const fixture=JSON.parse(fs.readFileSync(path.join(output,'stairs-fixture.json')
 const bytes=fs.readFileSync(path.join(output,fixture.gltf));
 const decoded=JSON.parse(execFileSync('node',['tests/remediation/stairs_gltf_reader.mjs',path.join(output,fixture.gltf)],{cwd:ROOT,encoding:'utf8'}));
 const components=decoded.meshes.filter(mesh=>mesh.extras.acs_stair);
-assert.equal(components.length,17,'serialized artifact contains sixteen treads and one mid landing');
+// Review 2026-12-01 #6: the fixture's default stair is the comfortable one (2 x 10 risers of 0.16 m at
+// 3.2 m, 0.30 m treads, 1.0 m flights in its 5 x 5 m core); it was 2 x 9 risers, 0.25 m treads, 0.90 m flights.
+assert.equal(components.length,19,'serialized artifact contains eighteen treads and one mid landing');
 const selected=components.find(mesh=>mesh.extras.acs_stair.component_id==='f2_t08');
 assert.ok(selected);const pickPoint=[0,1,2].map(k=>k===1?Math.max(...selected.vertices.map(v=>v[k])):(Math.min(...selected.vertices.map(v=>v[k]))+Math.max(...selected.vertices.map(v=>v[k])))/2);
 const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app/styles/connected-workspace.css"><script type="importmap">{"imports":{"three":"/vendor/three@0.160.0/build/three.module.js","three/addons/":"/vendor/three@0.160.0/examples/jsm/"}}</script></head><body><main id="designWorkspace"><h1>درج تجريبي من النسخة المعتمدة</h1><p>حالة اصطناعية ثابتة؛ السير والدرابزين والخلوص والمطابقة الهندسية غير متحققة.</p><div id="cwViewer"></div></main></body></html>`;

@@ -244,6 +244,62 @@ class StairTests(unittest.TestCase):
         self.assertIsNone(stair["break"])
 
 
+def stair_room_building(kind, rect, stair=None, floor_height=3.2):
+    """Two storeys and a stair room with no stair object: the drawings draw its U stair."""
+    def rooms():
+        room = {"id": "core", "name": "الدرج", "role": "stairs", "core_id": "c1", "rect": list(rect),
+                "doors": [door("core_hall", "N", rect[2] / 2)], "windows": []}
+        if stair:
+            room["stair"] = dict(stair)
+        return [{"id": "hall", "name": "ممر", "role": "corridor", "rect": [rect[0], rect[1] - 1.5, rect[2], 1.5],
+                 "doors": [door("hall_core", "S", rect[2] / 2)], "windows": []}, room]
+    return {"meta": {"type": kind}, "site": {"w": 20, "d": 20}, "floor_height": floor_height, "wall_h": 3.0,
+            "wall_t": 0.2, "levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "u"}],
+            "floors": {"g": {"rooms": rooms()}, "u": {"rooms": rooms()}}}
+
+
+class StairDefaultTests(unittest.TestCase):
+    """Review 2026-12-01 #4 and #6: drawn stairs took the code limits as defaults (riser 0.188,
+    tread 0.254), a warehouse the dwelling ones (0.190 / 0.254), and a flight narrowed to fit
+    its room was silent."""
+
+    def stair(self, kind, rect, **extra):
+        return drafting(stair_room_building(kind, rect, **extra))[2]
+
+    def test_a_roomy_stair_room_draws_a_comfortable_stair(self):
+        d = self.stair("villa", [1, 2, 3.0, 6.0])
+        [s] = d["stairs"]
+        self.assertEqual((s["risers_total"], s["tread_m"]), (19, 0.285))
+        self.assertTrue(0.16 <= s["riser_m"] <= 0.17)
+        self.assertTrue(0.60 <= 2 * s["riser_m"] + s["tread_m"] <= 0.65)
+        self.assertEqual(s["fitted"], [])
+        self.assertNotIn("stair_room_flight_fitted", d["drafting_defaults"])
+
+    def test_a_warehouse_or_a_clinic_draws_the_non_residential_stair(self):
+        for kind in ("warehouse", "clinic", "polyclinic"):
+            with self.subTest(kind=kind):
+                [s] = self.stair(kind, [1, 2, 3.0, 6.0], floor_height=4.0)["stairs"]
+                self.assertLessEqual(s["riser_m"], STD.STAIR["general"]["riser_max_m"]["value"])
+                self.assertGreaterEqual(s["tread_m"], STD.STAIR["general"]["tread_min_m"]["value"])
+                self.assertEqual((s["risers_total"], s["tread_m"]), (23, 0.28), "23 x 0.174 m, not 21 x 0.190")
+
+    def test_a_tight_room_falls_back_to_the_code_limits_before_any_fitting(self):
+        [s] = self.stair("villa", [1, 2, 4.0, 4.0])["stairs"]       # a residential layout's 4 x 4 m core
+        self.assertEqual((s["risers_total"], s["tread_m"], s["fitted"]), (17, 0.254, []))
+
+    def test_a_flight_narrowed_to_fit_is_said_on_the_sheet(self):
+        d = self.stair("villa", [1, 2, 2.4, 6.0], stair={"flight_w": 1.15})    # 971d30a9: 2.30 m in 2.20 m
+        [s] = d["stairs"]
+        self.assertEqual((s["fitted"], s["flight_width_m"]), (["flight_width_m"], 1.1))
+        self.assertIn("stair_room_flight_fitted", d["drafting_defaults"])
+        model = stair_room_building("villa", [1, 2, 2.4, 6.0])
+        sheet = D.sheet_for(model)
+        texts = [op["text"] for op in D.sheet_ops(d, sheet, D.Paper(sheet), model=model, page_number=1, page_count=1,
+                                                   title_en="Level 0", revision_id="r", model_hash="m",
+                                                   provenance_hash="p", schedule=False) if op["op"] == "text"]
+        self.assertIn("قلبة درج رُسمت أضيق أو بنائمة أقصر لتتسع في غرفته؛ راجع مقاس غرفة الدرج", texts)
+
+
 class AnnotationTests(unittest.TestCase):
     def test_room_tags_report_net_area_to_wall_faces(self):
         _, p, d = drafting(home())

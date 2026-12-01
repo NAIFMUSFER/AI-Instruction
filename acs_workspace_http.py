@@ -277,6 +277,38 @@ def _read_job(store, project_id, job_id):
     return rows[0] if rows else None
 
 
+def _reuse_design_reading(store, project_id, actor_id, command, options, job_id, fingerprint):
+    """A designer run that would read a file this owner's earlier run read for the
+    same request: that run's saved design, as this project's new revision and a
+    finished job of no session (no paid call, not one of the day's designs).
+    None when there is none, or it cannot be saved here (the paid run goes ahead)."""
+    prior = SOURCES.prior_reading(store, project_id, actor_id, command, options, "design", DESIGNER.plan_options)
+    if prior is None:
+        return None
+    stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
+    try:
+        revision_id = SERVICE.admit_prior_reading(
+            store, project_id, actor_id, command, prior,
+            note=SOURCES.REUSED_READING + " · " + SERVICE.adoption_marker(job_id),
+            requirements=lambda building: DESIGNER.D.requirements_for(building, stated, command.get("brief") or ""))
+    except PlanError as exc:
+        if exc.code == "STALE_REVISION":
+            raise
+        return None
+    row = {"id": job_id, "project_id": project_id, "created_by": actor_id, "input_hash": fingerprint,
+           "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
+           "resume_command": dict(command, action="design"), "phase": "SAVING", "provider_calls": 0,
+           "checkpoint": {"kind": DESIGNER.KIND, "session_id": None,
+                          "reused_reading": {k: prior.get(k) for k in
+                                             ("project_id", "job_id", "revision_id", "created_at", "same_project")}}}
+    inserted = _insert_job(store, project_id, row)
+    if not isinstance(inserted, list) or not inserted:
+        raise PlanError("STORE_UNAVAILABLE", "لم يصل تأكيد حفظ المهمة.")
+    done = {"state": "SUCCEEDED", "revision_id": revision_id, "finished_at": datetime.now(timezone.utc).isoformat()}
+    store._request("PATCH", _job_query(project_id, job_id), done)
+    return dict(row, **done)
+
+
 def _job_view(row):
     state = row.get("state")
     original = row.get("resume_command") or {}
@@ -500,6 +532,14 @@ class WorkspaceMiddleware:
                     raise PlanError("DESIGNER_IN_PROGRESS", DESIGNER.message("DESIGNER_IN_PROGRESS"))
             elif running:
                 raise PlanError("DESIGNER_IN_PROGRESS", DESIGNER.message("DESIGNER_IN_PROGRESS"))
+            # The same saved file read before for the same request: that reading,
+            # free and identical, unless the owner asks to read again (review 2026-12-01 #12).
+            options = DESIGNER.plan_options(command)
+            if options and command.get("reread") is not True:
+                reused = await asyncio.to_thread(_reuse_design_reading, store, project_id, actor_id, command,
+                                                 options, job_id, fingerprint)
+                if reused is not None:
+                    return _job_view(reused)
             # Free for users while payments are off (owner 2026-11-29): one design a
             # day per account, so one account cannot spend the day's cap for all.
             if not DESIGNER.unlimited(actor_id) and \
@@ -507,7 +547,6 @@ class WorkspaceMiddleware:
                 raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
             # Upload mode: the owner's saved drawing goes to the designer with the
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
-            options = DESIGNER.plan_options(command)
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
             # Counted in this process first, then in the shared counters every
             # instance reads (acs_rate_limit.SharedWindows, the member's own token).

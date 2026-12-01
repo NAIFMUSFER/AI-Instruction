@@ -241,7 +241,9 @@ PLAN_BRIEF = "صمّم المبنى كما في مخططي المرفوع."
 def design_command(command):
     from acs_workspace_service import checked_command
     out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
-                                    "source_id", "source_mode", "source_read", "requirements"})
+                                    "source_id", "source_mode", "source_read", "requirements", "reread"})
+    if "reread" in out and (out["reread"] is not True or out.get("source_id") is None):
+        raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد بدء التصميم الكامل أولًا.")
     plan_options(out)                    # refused here, before any job or paid call
@@ -910,6 +912,10 @@ def notices(row):
     finished, and what ACS found in its files. Empty for a design saved before
     ACS reviewed files, and for one with nothing to say."""
     checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    reused = checkpoint.get("reused_reading") if isinstance(checkpoint, dict) else None
+    if is_designer(row) and row.get("state") == "SUCCEEDED" and isinstance(reused, dict):
+        from acs_plan_sources import reused_note
+        return [reused_note(reused)]      # the same file read before: that reading (review 2026-12-01 #12)
     review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
     if not is_designer(row) or row.get("state") != "SUCCEEDED" or not isinstance(review, dict):
         return []

@@ -1497,3 +1497,89 @@ def _read_floor(floor, prompt, system, brief, budget, reserve, cad=None):
     if malformed:
         raise PlanError('PLAN_SOURCE_READ_MALFORMED', 'لم يُعد النموذج قراءة صالحة للمخطط بعد محاولتين. لم تُحفظ نسخة؛ أعد القراءة لاحقًا.')
     raise PlanError('PLAN_SOURCE_GEOMETRY_INCOMPLETE', 'لم تجتز قراءة المخطط فحص الهندسة.')
+
+
+# ---- The same file read once (review 2026-12-01 #12) ----------------------
+# The owner's IMG_0972.png was read twice, in two projects, by two paid designer
+# runs; the readings differed by up to 1.2 m and one held a 115 m2 courtyard the
+# other did not. A reading is now kept and reused: a read of saved sources whose
+# content (sha256, page, floor) and request (what is done with them, scale,
+# north, the brief and its stated rows) match a finished read of the same
+# owner, in this project or another of his, takes that read's saved revision
+# instead of a new paid run, unless he asks to read again (``reread``).
+REUSED_READING = "القراءة السابقة لنفس الملف"
+PRIOR_READ_JOBS = 50
+
+
+def reading_key(rows, options, command, kind):
+    """What a reading depends on, as one canonical text."""
+    floors = [[row.get("sha256"), row.get("page"), floor.get("level")] for row, floor in zip(rows, options["floors"])]
+    brief = command.get("brief") if isinstance(command.get("brief"), str) else ""
+    key = {"kind": kind, "mode": command.get("source_mode"), "scale": options.get("scale"),
+           "north": options.get("north"), "floors": floors, "brief": " ".join(brief.split()),
+           "requirements": command.get("requirements") or []}
+    if kind == "generate":
+        key["option"] = command.get("option")
+    return json.dumps(key, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _in(values):
+    return "in.(" + ",".join(values) + ")"
+
+
+def prior_reading(store, project_id, actor_id, command, options, kind, options_of):
+    """The owner's finished read of the same files for the same request, or None:
+    {project_id, job_id, revision_id, created_at, same_project}. ``options_of``
+    reads a stored job command's options (read_options, or the designer's
+    plan_options); ``kind`` is "generate" (a quick read) or "design". Reads only;
+    never raises (no prior reading is then found)."""
+    try:
+        rows = [source(store, project_id, f["source_id"]) for f in options["floors"]]
+        mine = reading_key(rows, options, command, kind)
+        shas = sorted({r["sha256"] for r in rows if isinstance(r.get("sha256"), str) and len(r["sha256"]) == 64})
+        if not shas or any(not all(c in "0123456789abcdef" for c in s) for s in shas):
+            return None
+        found = store._request("GET", TABLE + "?sha256=" + _in(shas) + "&select=id,project_id,sha256,page&limit=200")
+        if not isinstance(found, list) or not found:
+            return None
+        by_id = {(r.get("project_id"), r.get("id")): r for r in found if isinstance(r, dict)}
+        projects = sorted({p for p, _ in by_id if isinstance(p, str)})
+        jobs = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + identity(actor_id)
+                              + "&state=eq.SUCCEEDED&project_id=" + _in([identity(p) for p in projects])
+                              + "&select=id,project_id,resume_command,revision_id,checkpoint,created_at"
+                              + "&order=created_at.desc&limit=%d" % PRIOR_READ_JOBS)
+        if not isinstance(jobs, list):
+            return None
+        for job in jobs:
+            stored = job.get("resume_command") if isinstance(job, dict) else None
+            checkpoint = job.get("checkpoint") if isinstance(job.get("checkpoint"), dict) else {}
+            if not isinstance(stored, dict) or not stored.get("source_id") or not isinstance(job.get("revision_id"), str):
+                continue
+            designer = checkpoint.get("kind") == "designer"
+            if (kind == "design") != designer or (kind == "design") != (stored.get("action") == "design"):
+                continue
+            if checkpoint.get("reused_reading"):
+                continue                  # the first reading is the one to name
+            try:
+                theirs_options = options_of(stored)
+            except Exception:
+                continue
+            if not theirs_options:
+                continue
+            theirs = [by_id.get((job.get("project_id"), f.get("source_id"))) for f in theirs_options["floors"]]
+            if any(t is None for t in theirs) or reading_key(theirs, theirs_options, stored, kind) != mine:
+                continue
+            return {"project_id": job["project_id"], "job_id": job.get("id"), "revision_id": job["revision_id"],
+                    "created_at": job.get("created_at"), "same_project": job["project_id"] == project_id}
+    except Exception:
+        return None
+    return None
+
+
+def reused_note(prior):
+    """The plain Arabic line said with a reused reading."""
+    when = prior.get("created_at") if isinstance(prior.get("created_at"), str) else ""
+    where = "في هذا المشروع" if prior.get("same_project") else "في مشروع آخر لك"
+    return (REUSED_READING + ": قُرئ هذا الملف نفسه %s%s، فاستُعملت تلك القراءة دون قراءة جديدة مدفوعة، "
+            "لتبقى المقاسات كما هي. لقراءته من جديد اختر «اقرأ الملف من جديد» ثم ابدأ."
+            % (where, (" بتاريخ " + when[:10]) if when else ""))

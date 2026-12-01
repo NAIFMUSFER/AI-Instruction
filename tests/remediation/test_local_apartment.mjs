@@ -42,7 +42,10 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // objects state count/pitch/dir, the foyer role is 'entrance' and paired door
 // offsets share one rounded centre (each moved <= 1 mm). No room rectangle moved;
 // the prebuilt USDZ was refreshed and the schematic drawings are unchanged.
-assert.equal(createHash('sha256').update(original).digest('hex'),'b1c1bf1bb2aedc5628da929888b2ebeb4505c13bec1e70a7b641ffa542eeed58',
+// Re-pinned (review 2026-12-01 #6): the default stair is now comfortable (10 risers of
+// 0.17 m a flight at 3.4 m, 0.28 m treads, 1.0 m flights; it was 0.25 m treads and 0.90 m
+// flights, under the IRC). No room moved; the USDZ and the floor drawings were rebuilt.
+assert.equal(createHash('sha256').update(original).digest('hex'),'eef40c5626d75094d00c0659a3489a7230048526bb821b1270bce872b6d60a21',
   'the shipped sample and its prebuilt drawings/USDZ must retain their original source geometry');
 
 function outside(room,opening,step) {

@@ -199,6 +199,48 @@ function stairResourceLimited(model,levels){
   return size>STAIR_MAX_BYTES||nodes>STAIR_MAX_NODES;
 }
 
+// The default stair's dimensions: the twin of acs_stairs._default_profiles with
+// the values of acs_drafting_standards (STAIR, STAIR_COMFORT, comfortable_stair).
+const STAIR_RESIDENTIAL_WORDS=new Set(['residential','residence','residences','villa','villas','apartment','apartments',
+  'flat','flats','house','houses','townhouse','townhouses','home','homes','dwelling','dwellings',
+  'سكني','سكنية','فيلا','شقة','شقق','عمارة','منزل','بيت']);
+const STAIR_DEFAULT={dwelling:{comfortRiser:.17,comfortWidth:1.0,riserMax:.196,treadMin:.254,widthMin:.914},
+  general:{comfortRiser:.178,comfortWidth:1.2,riserMax:.178,treadMin:.279,widthMin:1.118}};
+const STAIR_CODE_MIN_ENTRY=.85;   // acs_stairs.CODE_MIN_ENTRY_M
+function stairResidentialType(kind){return (String(kind??'').toLowerCase().match(/\p{L}+/gu)||[]).some(word=>STAIR_RESIDENTIAL_WORDS.has(word));}
+function defaultStairProfiles(h,model){
+  if(!stairNumber(h)||h<=0)return [];
+  const kind=stairResidentialType(stairDict(model.meta)&&Object.hasOwn(model.meta,'type')?model.meta.type:'residential')?'dwelling':'general',v=STAIR_DEFAULT[kind];
+  const flights=Math.max(1,Math.ceil(h/(2*v.comfortRiser)-1e-9)),riser=h/Math.max(2,flights*2);
+  let tread=Math.floor((.62-2*riser)*200+.5)/200;tread=Math.max(Math.min(.3,Math.max(.28,tread)),v.treadMin);
+  const n=Math.max(2,Math.ceil(h/(2*v.riserMax)-1e-9));
+  return [[Math.max(2,flights*2)/2|0,tread,v.comfortWidth,v.comfortWidth,v.comfortWidth],[n,v.treadMin,v.widthMin,STAIR_CODE_MIN_ENTRY,v.widthMin]];
+}
+function defaultStair(model,core,level,elev,room,target,targetElev,profile){
+  const rc=room.rect,wall=model.wall_t;
+  if(!Array.isArray(rc)||rc.length!==4||rc.some(v=>!stairNumber(v))||!stairNumber(wall)||wall<=0)return [null,'STAIR_CORE_DIMENSION_NOT_SPECIFIED'];
+  const doors=room.doors||[],edges=new Set(doors.filter(stairDict).map(d=>d.edge)),edge=Array.from(edges)[0];
+  if(edges.size!==1||doors.length!==1||!['N','E','S','W'].includes(edge))return [null,'STAIR_ENTRY_UNSUPPORTED'];
+  const door=doors[0],rot={N:0,E:90,S:180,W:270}[edge],h=targetElev-elev;
+  if(h<2.4-STAIR_EPS||h>3.6+STAIR_EPS)return [null,'STAIR_DEFAULT_RISE_UNSUPPORTED'];
+  const [n,tread,flight,entry,mid]=profile,gap=.1;
+  const w=stairRound(2*flight+gap),d=stairRound(entry+(n-1)*tread+mid),[fw,fd]=rot%180===0?[w,d]:[d,w];
+  if(rc[2]<fw+wall-STAIR_EPS||rc[3]<fd+wall-STAIR_EPS)return [null,'STAIR_CORE_TOO_SMALL'];
+  const offset=door.offset,width=door.width;
+  if(!stairNumber(offset)||!stairNumber(width)||width<=0||width>w)return [null,'STAIR_ENTRY_UNSUPPORTED'];
+  const x=['N','S'].includes(edge)?offset:edge==='W'?wall/2+d/2:rc[2]-wall/2-d/2;
+  const z=['E','W'].includes(edge)?offset:edge==='N'?wall/2+d/2:rc[3]-wall/2-d/2;
+  if(x-fw/2<wall/2-STAIR_EPS||x+fw/2>rc[2]-wall/2+STAIR_EPS||z-fd/2<wall/2-STAIR_EPS||z+fd/2>rc[3]-wall/2+STAIR_EPS)return [null,'STAIR_ENTRY_UNSUPPORTED'];
+  const base=stairId('stairs_'+core+'_'+level.index+'_'+target.index),usedIds=new Set(Object.values(room).filter(Array.isArray).flatMap(values=>values.filter(item=>stairDict(item)&&typeof item.id==='string').map(item=>item.id)));
+  let objectId=base,k=2;while(usedIds.has(objectId)){const suffix='_'+k;objectId=Array.from(base).slice(0,160-suffix.length).join('')+suffix;k++;}
+  const obj={id:objectId,kind:'stairs',form:'u_return',x:stairRound(x),z:stairRound(z),y:0,w,d,h:stairRound(h),rot,count:1,pitch:1,dir:'x',
+    stair:{schema:'acs.stair/1',source_level_index:level.index,target_level_index:target.index,source_elevation_m:elev,target_elevation_m:targetElev,flight_width_m:flight,gap_m:gap,tread_m:tread,risers_per_flight:n,entry_landing_m:entry,mid_landing_m:mid,landing_thickness_m:.15},
+    stair_provenance:{source:'system_default',source_room_id:room.id??null,core_id:core}};
+  const geometry=resolveStairGeometry(obj),arrival=stairWorldRect(geometry.arrival,obj,room),targetRoom=stairCores(model,target).find(r=>r.core_id===core);
+  if(!stairEntryMatches(targetRoom,arrival,rot,wall))return [null,'STAIR_ENTRY_UNSUPPORTED'];
+  return [obj,null];
+}
+
 function withDefaultStairs(model){
   if(!stairShapeValid(model))return [model,null,'STAIR_MODEL_INVALID'];
   try{validateStairForms(model);}catch(error){return [model,null,error.message];}
@@ -223,26 +265,13 @@ function withDefaultStairs(model){
     }
     const proposed=[];
     if(!code)for(let i=0;i<chain.length-1;i++){
-      const [level,elev,room]=chain[i],[target,targetElev]=chain[i+1],rc=room.rect,wall=model.wall_t;
-      if(!Array.isArray(rc)||rc.length!==4||rc.some(v=>!stairNumber(v))||!stairNumber(wall)||wall<=0){code='STAIR_CORE_DIMENSION_NOT_SPECIFIED';break;}
-      const doors=room.doors||[],edges=new Set(doors.filter(stairDict).map(d=>d.edge)),edge=Array.from(edges)[0];
-      if(edges.size!==1||doors.length!==1||!['N','E','S','W'].includes(edge)){code='STAIR_ENTRY_UNSUPPORTED';break;}
-      const door=doors[0],rot={N:0,E:90,S:180,W:270}[edge],h=targetElev-elev;
-      if(h<2.4-STAIR_EPS||h>3.6+STAIR_EPS){code='STAIR_DEFAULT_RISE_UNSUPPORTED';break;}
-      const w=1.9,d=3.8,[fw,fd]=rot%180===0?[w,d]:[d,w];
-      if(rc[2]<fw+wall-STAIR_EPS||rc[3]<fd+wall-STAIR_EPS){code='STAIR_CORE_TOO_SMALL';break;}
-      const offset=door.offset,width=door.width;
-      if(!stairNumber(offset)||!stairNumber(width)||width<=0||width>w){code='STAIR_ENTRY_UNSUPPORTED';break;}
-      const x=['N','S'].includes(edge)?offset:edge==='W'?wall/2+d/2:rc[2]-wall/2-d/2;
-      const z=['E','W'].includes(edge)?offset:edge==='N'?wall/2+d/2:rc[3]-wall/2-d/2;
-      if(x-fw/2<wall/2-STAIR_EPS||x+fw/2>rc[2]-wall/2+STAIR_EPS||z-fd/2<wall/2-STAIR_EPS||z+fd/2>rc[3]-wall/2+STAIR_EPS){code='STAIR_ENTRY_UNSUPPORTED';break;}
-      const base=stairId('stairs_'+core+'_'+level.index+'_'+target.index),usedIds=new Set(Object.values(room).filter(Array.isArray).flatMap(values=>values.filter(item=>stairDict(item)&&typeof item.id==='string').map(item=>item.id)));
-      let objectId=base,n=2;while(usedIds.has(objectId)){const suffix='_'+n;objectId=Array.from(base).slice(0,160-suffix.length).join('')+suffix;n++;}
-      const obj={id:objectId,kind:'stairs',form:'u_return',x:stairRound(x),z:stairRound(z),y:0,w,d,h:stairRound(h),rot,count:1,pitch:1,dir:'x',
-        stair:{schema:'acs.stair/1',source_level_index:level.index,target_level_index:target.index,source_elevation_m:elev,target_elevation_m:targetElev,flight_width_m:.9,gap_m:.1,tread_m:.25,risers_per_flight:9,entry_landing_m:.9,mid_landing_m:.9,landing_thickness_m:.15},
-        stair_provenance:{source:'system_default',source_room_id:room.id??null,core_id:core}};
-      const geometry=resolveStairGeometry(obj),arrival=stairWorldRect(geometry.arrival,obj,room),targetRoom=stairCores(model,target).find(r=>r.core_id===core);
-      if(!stairEntryMatches(targetRoom,arrival,rot,wall)){code='STAIR_ENTRY_UNSUPPORTED';break;}
+      const [level,elev,room]=chain[i],[target,targetElev]=chain[i+1];let obj=null;
+      // A comfortable stair when it fits its core, else the code-minimum one (review 2026-12-01 #6).
+      for(const profile of defaultStairProfiles(targetElev-elev,model)){
+        [obj,code]=defaultStair(model,core,level,elev,room,target,targetElev,profile);
+        if(obj)break;
+      }
+      if(!obj)break;
       proposed.push([level.index,room.id??null,obj]);
     }
     if(code)report.unsupported.push({core_id:core,room_id:first.id??null,code});else plans.push(...proposed);

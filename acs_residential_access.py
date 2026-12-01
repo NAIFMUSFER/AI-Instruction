@@ -572,3 +572,97 @@ def detail_issues(building,dwelling=None):
     findings,_=V.validate_building(building)
     return ([{'code':'ACS_GEOMETRY_FINDING','message':str(x)} for x in findings]
             + issues(building,dwelling=dwelling) + opening_collisions(building))[:128]
+
+
+# ── a way in (review 2026-12-01 #9) ─────────────────────────────────────────
+# The DXF villa «QA r3» (92819704) was read with no door at all on its ground
+# floor and no path to its stair, and stayed approvable: a plan read from the
+# owner's file reported its missing doors and paths as notes only. A plan read
+# from a file now needs one exterior door on its ground floor, and every
+# occupied room reached from it (upper floors from their stair), through doors
+# drawn on either side of a shared wall.
+NOT_REACHED_ROLES = {'roof_deck', 'void', 'shaft', 'duct', 'parking', 'garage', 'garden', 'yard', 'courtyard',
+                     'pool', 'terrace', 'balcony', 'porch', 'portico', 'canopy', 'carport'}
+CORE_ROLES = {'stairs', 'stair', 'elevator', 'lift'}
+
+
+def _rect_ok(room):
+    r = room.get('rect') if isinstance(room, dict) else None
+    return (isinstance(r, list) and len(r) == 4 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in r)
+            and r[2] > 0 and r[3] > 0 and isinstance(room.get('id'), str))
+
+
+def _drawn_link(a, b):
+    """Two rooms joined by a wall-less side or a door drawn by either of them on
+    their shared wall (a plan read from a file draws a door once)."""
+    for side, other in OPPOSITE.items():
+        line, lo, hi = edge(a, side); line2, lo2, hi2 = edge(b, other)
+        low, high = max(lo, lo2), min(hi, hi2)
+        if abs(line - line2) > EPS or high - low <= EPS:
+            continue
+        if not wall(a, side) or not wall(b, other):
+            return True
+        for p, q in portals(a, side) + portals(b, other):
+            if min(q, high) - max(p, low) > EPS:
+                return True
+    return False
+
+
+def _way_out(room, rooms):
+    return (bool(room.get('docks')) or opens_outside(room, rooms) or open_air(room, rooms)
+            or (wall_less(room) and any(not any(abs(edge(room, s)[0] - edge(o, OPPOSITE[s])[0]) <= EPS
+                                                 and min(edge(room, s)[2], edge(o, OPPOSITE[s])[2])
+                                                 - max(edge(room, s)[1], edge(o, OPPOSITE[s])[1]) > EPS
+                                                 for o in rooms if o is not room and enclosed(o))
+                                        for s in OPPOSITE)))
+
+
+def entry_findings(building, transcription=False):
+    """Blocking review issues on a plan read from the owner's file
+    (``transcription``): a ground floor without any exterior door, and an
+    occupied room no drawn door reaches from it (on upper floors, from the
+    stair). A designed plan's access is the access check's (issues above)."""
+    floors, levels = building.get('floors'), building.get('levels')
+    if not transcription or not isinstance(floors, dict) or not isinstance(levels, list):
+        return []
+    occupied = sorted((l for l in levels if isinstance(l, dict) and l.get('kind') != 'roof'
+                       and type(l.get('index')) is int and isinstance(floors.get(l.get('template')), dict)),
+                      key=lambda l: l['index'])
+    if not occupied:
+        return []
+    ground = next((l for l in occupied if l['index'] == 0), occupied[0])
+    out, seen = [], set()
+    for level in occupied:
+        template = level['template']
+        if template in seen:
+            continue
+        seen.add(template)
+        rooms = [r for r in floors[template].get('rooms') or [] if _rect_ok(r)]
+        if not rooms:
+            continue
+        at_ground = level is ground or template == ground['template']
+        roots = [r for r in rooms if (_way_out(r, rooms) if at_ground else str(r.get('role') or '').lower() in CORE_ROLES)]
+        if at_ground and not roots:
+            out.append({'code': 'NO_EXTERIOR_DOOR', 'severity': 'error', 'room_ref': [template, rooms[0]['id']],
+                        'message': 'لا يوجد في الدور الأرضي أي باب يفتح إلى الخارج، فلا مدخل للمبنى. '
+                                   'أضف باب المدخل على جدار خارجي قبل الاعتماد.'})
+            continue
+        if not roots:
+            continue
+        graph = defaultdict(set)
+        for i, a in enumerate(rooms):
+            for b in rooms[i + 1:]:
+                if _drawn_link(a, b):
+                    graph[a['id']].add(b['id']); graph[b['id']].add(a['id'])
+        reached = reachable({r['id'] for r in roots}, {r['id'] for r in rooms}, graph)
+        lost = [r for r in rooms if r['id'] not in reached and enclosed(r)
+                and str(r.get('role') or '').lower() not in NOT_REACHED_ROLES
+                and not (at_ground and yard_service(r, rooms))]
+        for room in lost[:12]:
+            name = room.get('name') if isinstance(room.get('name'), str) and room['name'].strip() else room['id']
+            out.append({'code': 'ROOM_UNREACHABLE', 'severity': 'error', 'room_ref': [template, room['id']],
+                        'message': '[%s/%s] «%s» لا يُوصل إليه من %s: لا باب مرسوم بينه وبين فراغ موصول. '
+                                   'أضف الباب الناقص قبل الاعتماد.'
+                                   % (template, room['id'], str(name).strip()[:60],
+                                      'باب المدخل' if at_ground else 'درج هذا الدور')})
+    return out[:64]

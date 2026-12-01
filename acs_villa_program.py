@@ -46,6 +46,46 @@ _GUEST_WC = re.compile(r'(?:دوره\s+(?:ال)?مياه|حمام|wc|toilet)\s+(
 _KITCHEN_OUT = re.compile(r'مطبخ[^.\n،]{0,30}?(?:جدار\s+خارجي|واجه|نافذ|شباك|تهوي|يطل)')
 
 
+# «ماستر 4.12 × 7.50»: a size the owner wrote is never called oversized back to
+# him (review 2026-12-01 #13: VILLA_BEDROOM_OVERSIZED on the master he sized
+# 4.12 x 7.50). Matched within STATED_SIZE_TOL on the room's rect or its clear
+# size (the rect less one wall), either way round.
+STATED_SIZE_TOL = 0.05
+_SIZE = re.compile(r'(\d{1,3}(?:\.\d{1,3})?)\s*(?:×|x|\*|في)\s*(\d{1,3}(?:\.\d{1,3})?)', re.I)
+
+
+def stated_sizes(brief):
+    """Every «a × b» size in metres the brief writes (Arabic or Latin digits)."""
+    if not isinstance(brief, str):
+        return []
+    text = brief.translate(str.maketrans('٠١٢٣٤٥٦٧٨٩٫', '0123456789.'))
+    out = []
+    for m in _SIZE.finditer(text):
+        a, b = float(m.group(1)), float(m.group(2))
+        if 0.5 <= a <= 60 and 0.5 <= b <= 60:
+            out.append((a, b))
+    return out
+
+
+def owner_sized(room, sizes, wall_t=0.2):
+    """True when the room's size is one the owner stated."""
+    rect = room.get('rect') if isinstance(room, dict) else None
+    if not sizes or not isinstance(rect, list) or len(rect) != 4:
+        return False
+    w, d = float(rect[2]), float(rect[3])
+    for x, z in ((w, d), (w - wall_t, d - wall_t)):
+        for a, b in sizes:
+            if (abs(x - a) <= STATED_SIZE_TOL and abs(z - b) <= STATED_SIZE_TOL) or \
+                    (abs(x - b) <= STATED_SIZE_TOL and abs(z - a) <= STATED_SIZE_TOL):
+                return True
+    return False
+
+
+def _wall_t(building):
+    t = building.get('wall_t') if isinstance(building, dict) else None
+    return float(t) if isinstance(t, (int, float)) and 0 < t < 1 else 0.2
+
+
 def _norm(text):
     text = _TASHKEEL.sub('', text).replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
     return text.replace('ة', 'ه').replace('ى', 'ي').lower()
@@ -237,10 +277,12 @@ def check(building, brief, requirements, plot=None):
                 add(True, _finding('VILLA_AGGREGATE_ROOM', 'error', _label(t, room) + 'فراغ واحد مساحته '
                     + _fmt(_area(room)) + ' م² باسم أو استخدام يجمع عدة غرف. ارسم كل غرفة نوم وكل حمام فراغًا '
                     'مستقلًا باسم مفرد (غرفة نوم ١، غرفة نوم ٢، حمام…) بأبعاده وبابه. (' + _floor_name(first[t]) + ')', t, room))
+    sizes, wall_t = stated_sizes(brief), _wall_t(building)
     for t in templates:
         for room in rooms[t]:
             area = _area(room)
-            if id(room) in merged or role(room) not in BED_ROLES or area <= BEDROOM_MAX_M2 + EPS:
+            if id(room) in merged or role(room) not in BED_ROLES or area <= BEDROOM_MAX_M2 + EPS \
+                    or owner_sized(room, sizes, wall_t):
                 continue
             hard = program is not None or area >= BEDROOM_UNAMBIGUOUS_M2 - EPS
             # Owner journey 2026-11-30: a master bedroom whose bath and dressing are already
@@ -290,16 +332,18 @@ def check(building, brief, requirements, plot=None):
 
 
 # ── layout repair ────────────────────────────────────────────────────────────
-def layout_findings(building, requirements):
+def layout_findings(building, requirements, brief=None):
     """Structured findings for the layout repair, before any opening exists.
 
     The unambiguous failures always; with the confirmed villa program also a
     bedroom over BEDROOM_MAX_M2, a bedroom storey without a bathroom, no
     bathroom on the ground storey, an interior kitchen and a master bedroom
-    with no bathroom beside it. They inform the repair; the review decides."""
+    with no bathroom beside it. They inform the repair; the review decides. A
+    bedroom the brief sized itself (``brief``) is not called oversized."""
     program = confirmed_program(requirements)
     templates, _ = _storeys(building)
     rooms = {t: P._rooms(building, t) for t in templates}
+    sizes, wall_t = stated_sizes(brief), _wall_t(building)
     out = []
     for t in templates:
         for room in rooms[t]:
@@ -307,8 +351,8 @@ def layout_findings(building, requirements):
             if aggregate(room):
                 out.append({'code': 'VILLA_AGGREGATE_ROOM', 'room_ref': [t, room.get('id')], 'area_m2': area,
                             'fix': 'split into separate rooms: one bedroom or one bathroom each, singular names'})
-            elif role(room) in BED_ROLES and (area >= BEDROOM_UNAMBIGUOUS_M2 - EPS
-                                              or (program is not None and area > BEDROOM_MAX_M2 + EPS)):
+            elif role(room) in BED_ROLES and not owner_sized(room, sizes, wall_t) and (
+                    area >= BEDROOM_UNAMBIGUOUS_M2 - EPS or (program is not None and area > BEDROOM_MAX_M2 + EPS)):
                 out.append({'code': 'VILLA_BEDROOM_OVERSIZED', 'room_ref': [t, room.get('id')], 'area_m2': area,
                             'max_m2': BEDROOM_MAX_M2})
     baths = {t: [r for r in rooms[t] if role(r) in BATH_ROLES] for t in templates}

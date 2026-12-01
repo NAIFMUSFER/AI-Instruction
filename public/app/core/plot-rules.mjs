@@ -227,6 +227,7 @@ export const PLOT_ISSUE_NAMES = {
   PLOT_ZONING_MAJLIS_FAR:'المجلس بعيد عن المدخل',
   PLOT_ZONING_BEDROOM_AT_ENTRY:'غرفة نوم عند باب المدخل',
   PLOT_RULES_INVALID:'بيانات الأرض في النسخة غير صالحة',
+  PLOT_SETBACK_VIOLATED:'فراغات داخل ارتداد ذكرته في وصفك',   // acs_plot_rules.default_check (review 2026-12-01 #8)
 };
 
 // Drawing data for the plan: the dashed buildable envelope and, on the ground

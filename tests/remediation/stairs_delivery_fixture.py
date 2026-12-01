@@ -9,15 +9,17 @@ sys.path.insert(0, str(ROOT))
 
 
 def base_model(edge='N', levels=None, two_cores=False):
+    # A 5 x 5 m core: the default comfortable stair (2.1 x 4.7 m) fits it at a
+    # 3.2 m rise; at 3.6 m the code-minimum one does (review 2026-12-01 #6).
     rooms = []
     for suffix, x in [('a', 0), ('b', 6)] if two_cores else [('a', 0)]:
         rooms.append({'id': 'stairs_' + suffix, 'name': 'درج ' + suffix,
-                      'role': 'stairs', 'core_id': 'core_' + suffix, 'rect': [x, 0, 4, 4],
+                      'role': 'stairs', 'core_id': 'core_' + suffix, 'rect': [x, 0, 5, 5],
                       'doors': [{'id': 'entry_' + suffix, 'edge': edge, 'offset': 2,
                                  'width': 1, 'height': 2.1, 'material': 'wood'}],
                       'windows': [], 'points': [{'id': 'light_' + suffix, 'type': 'light', 'x': .4, 'z': .4}], 'objects': [],
                       'floor_color': '#c9c4b8', 'ceiling_color': '#f3f0e9'})
-    return {'site': {'w': 10 if two_cores else 4, 'd': 4}, 'wall_h': 3,
+    return {'site': {'w': 11 if two_cores else 5, 'd': 5}, 'wall_h': 3,
             'wall_t': .2, 'floor_height': 3.2,
             'levels': copy.deepcopy(levels or [{'index': 0, 'template': 'shared', 'elevation': 0},
                                              {'index': 1, 'template': 'shared', 'elevation': 3.2}]),
@@ -40,9 +42,9 @@ def approved_fixture(output):
     output = Path(output); output.mkdir(parents=True, exist_ok=True)
     model = canonical_fixture()
     workspace = PlanLockWorkspace(existing_geometry_verifier)
-    rev = workspace.propose(model, brief='Synthetic two-level stair core with 32 m² total room area.',
+    rev = workspace.propose(model, brief='Synthetic two-level stair core with 50 m² total room area.',
                             requirements=[{'id': 'area', 'metric': 'building_target_area_m2',
-                                           'expected': 32, 'source': 'requested', 'evidence': '32'}],
+                                           'expected': 50, 'source': 'requested', 'evidence': '50'}],
                             expected_head=None, note='Synthetic stairs QA; no provider call')
     review = workspace.review(rev.id)
     assert review['can_approve'], review
