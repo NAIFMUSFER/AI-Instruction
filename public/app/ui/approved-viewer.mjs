@@ -237,6 +237,8 @@ export const WALK_EYE=1.6;
 // a wall stops the step across it and the walker slides along it. A box the walker
 // already stands in (a start inside a wall) does not hold it. blocked(x,z): any
 // other place the walker may not stand (water).
+// The walk's advice goes this long after the first step, turn or look (owner QA 2026-12-01).
+export const HINT_AFTER_FIRST_STEP_MS=4000;
 export function walkStep(from,to,boxes,r=.28,blocked=null){
   const overlaps=(x,z,b)=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z;
   const solid=boxes.filter(b=>!overlaps(from.x,from.z,b));
@@ -296,8 +298,9 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   pad.style.cssText='position:absolute;right:16px;bottom:16px;z-index:3;width:116px;height:116px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.6);touch-action:none;user-select:none;-webkit-user-select:none';
   const knob=element('div',null,pad);knob.style.cssText='position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.88);pointer-events:none';
   for(const [x,y,mark] of [[50,6,'▲'],[50,92,'▼'],[8,50,'↶'],[92,50,'↷']]){const tip=element('span',mark,pad);tip.style.cssText=`position:absolute;left:${x}%;top:${y}%;transform:translate(-50%,-50%);color:rgba(255,255,255,.85);font-size:13px;line-height:1;pointer-events:none`;}
-  // The advice for this device, over the view beside the pad: it goes by itself after
-  // a few seconds, or with ✕ (as the interior view's card on a phone).
+  // The advice for this device, over the view beside the pad: it stays until the person
+  // first walks, turns or looks around, then goes by itself a few seconds later, or with ✕
+  // at any time. A slow device, a slow first frame or a long read never hides it unread.
   const touch=touchFirst(),hint=element('div',null,stage,'cw-walk-hint');hint.setAttribute('role','note');hint.dataset.device=touch?'touch':'keys';
   hint.style.cssText='position:absolute;left:12px;bottom:16px;z-index:3;max-width:min(420px,calc(100% - 160px));display:flex;align-items:flex-start;gap:6px;padding:6px 6px 6px 10px;border-radius:9px;background:rgba(8,16,28,.66);color:#fff;font-size:12px;line-height:1.55;pointer-events:none';
   const advice=element('span',null,hint);advice.style.cssText='flex:1;min-width:0';
@@ -305,33 +308,32 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   walkAdvice(touch).forEach((text,index)=>{if(index&&!touch)advice.append(' · ');element('span',text,advice).style.display=touch?'block':'inline-block';});
   const dismiss=element('button','✕',hint);dismiss.type='button';dismiss.setAttribute('aria-label','إخفاء إرشاد التجوّل');
   dismiss.style.cssText='flex:none;min-width:32px;min-height:32px;padding:0;border:0;border-radius:7px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;line-height:1;pointer-events:auto;cursor:pointer';
-  // The seconds count from the first frame drawn with it: a slow first frame does not eat them.
   let hintTimer=0;const hideHint=()=>{hint.hidden=true;clearTimeout(hintTimer);};dismiss.addEventListener('click',hideHint);
-  requestAnimationFrame(()=>{if(hint.isConnected&&!hint.hidden)hintTimer=setTimeout(hideHint,touch?6000:9000);});
+  const armHint=()=>{if(!hintTimer&&!hint.hidden&&hint.isConnected)hintTimer=setTimeout(hideHint,HINT_AFTER_FIRST_STEP_MS);};
   const stickAt=event=>{
     const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-box.width/2)/48,dy=(event.clientY-box.top-box.height/2)/48,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
     stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake();
   };
   const stickEnd=()=>{catchUp();stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
-  const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);stick.on=true;target=null;stickAt(event);};
+  const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);stick.on=true;target=null;stickAt(event);armHint();};
   const padMove=event=>{if(stick.on)stickAt(event);};
   pad.addEventListener('pointerdown',padDown);pad.addEventListener('pointermove',padMove);pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
   const down=event=>{if(event.target!==canvas)return;drag={x:event.clientX,y:event.clientY,x0:event.clientX,y0:event.clientY,t:performance.now(),id:event.pointerId};canvas.setPointerCapture?.(event.pointerId);};
   const move=event=>{
     if(!drag||event.pointerId!==drag.id)return;
     yaw-=(event.clientX-drag.x)*.0055;pitch=clamp(pitch-(event.clientY-drag.y)*.0045,-1.2,1.2);drag.x=event.clientX;drag.y=event.clientY;
-    if(Math.hypot(drag.x-drag.x0,drag.y-drag.y0)>6)target=null;wake();
+    if(Math.hypot(drag.x-drag.x0,drag.y-drag.y0)>6){target=null;armHint();}wake();
   };
   const up=event=>{
     if(!drag||event.pointerId!==drag.id)return;
     const tap=Math.hypot(event.clientX-drag.x0,event.clientY-drag.y0)<7&&performance.now()-drag.t<450;drag=null;
-    if(tap&&pick){const point=pick(event.clientX,event.clientY);if(point)target=aim(point);}
+    if(tap&&pick){const point=pick(event.clientX,event.clientY);if(point){target=aim(point);armHint();}}
     wake();
   };
   const field=event=>event.target?.closest?.('input,select,textarea');
   const keyDown=event=>{
     if(field(event)||!/^(Arrow(Up|Down|Left|Right)|Key[WASDQE]|Shift(Left|Right))$/.test(event.code))return;
-    if(!/^Shift/.test(event.code))event.preventDefault();keys.add(event.code);target=null;wake();
+    if(!/^Shift/.test(event.code))event.preventDefault();keys.add(event.code);target=null;armHint();wake();
   };
   const keyUp=event=>{if(keys.has(event.code))catchUp();keys.delete(event.code);wake();};
   const blur=()=>{keys.clear();stickEnd();};
