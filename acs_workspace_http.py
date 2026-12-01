@@ -509,7 +509,10 @@ class WorkspaceMiddleware:
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             options = DESIGNER.plan_options(command)
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
-            decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen")
+            # Counted in this process first, then in the shared counters every
+            # instance reads (acs_rate_limit.SharedWindows, the member's own token).
+            decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen",
+                                               store=store)
             if decision.get("degraded"):
                 raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
             if not decision.get("allowed"):
@@ -562,8 +565,11 @@ class WorkspaceMiddleware:
             raise PlanError("STORE_UNAVAILABLE", "التوليد مشغول حاليًا. حاول لاحقًا.")
         # Reuse the deployment's shared admission limiter. Job reattachment above
         # consumes no generation quota and never creates another provider request.
+        # The member's store carries the count to the counters every instance
+        # shares and a restart keeps (acs_rate_limit.SharedWindows).
         decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id,
-                                           "edit" if command["action"] in {"chat_edit", "read_brief"} else "gen")
+                                           "edit" if command["action"] in {"chat_edit", "read_brief"} else "gen",
+                                           store=store)
         if decision.get("degraded"):
             raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
         if not decision.get("allowed"):

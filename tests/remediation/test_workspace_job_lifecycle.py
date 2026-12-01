@@ -119,7 +119,9 @@ class Allow:
     def __init__(self):
         self.calls = []
 
-    def check(self, identity, kind="gen", now=None):
+    def check(self, identity, kind="gen", now=None, store=None):
+        # The member's store goes with every check (the shared counters, acs_rate_limit §6b).
+        assert store is not None, "the workspace passes the member's store to the limiter"
         self.calls.append(kind)
         return {"allowed": True}
 

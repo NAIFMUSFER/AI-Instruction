@@ -91,9 +91,12 @@ class DeliveryAdmission(unittest.TestCase):
             async def finish(*args):pass
             with patch.object(WORK.SERVICE,'job_command',return_value=command),patch.object(WORK.SERVICE,'workspace',return_value=SimpleNamespace(head=None)),patch.object(WORK.RL,'default_limiter') as limiter,patch.object(middleware,'_finish',side_effect=finish):
                 limiter.return_value.check.return_value={'allowed':True}
-                await middleware._start(request,Store(),PROJECT,ACTOR,command)
+                store=Store()
+                await middleware._start(request,store,PROJECT,ACTOR,command)
                 await asyncio.gather(*list(middleware.tasks))
-                limiter.return_value.check.assert_called_once_with('actor:'+ACTOR,'edit')
+                # The member's own store carries the count to the shared counters
+                # (acs_rate_limit.SharedWindows): the subject is still the verified actor.
+                limiter.return_value.check.assert_called_once_with('actor:'+ACTOR,'edit',store=store)
         asyncio.run(exercise())
 
     def test_quota_store_outage_is_unavailable_and_starts_no_paid_job(self):

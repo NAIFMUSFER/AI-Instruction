@@ -279,7 +279,8 @@ class Limiter:
     def __init__(self, allowed=True):
         self.allowed, self.kinds = allowed, []
 
-    def check(self, identity, kind):
+    def check(self, identity, kind, store=None):
+        assert store is not None, "the workspace passes the member's store to the limiter"
         self.kinds.append(kind)
         return {'allowed': self.allowed, 'retry_after': 30}
 

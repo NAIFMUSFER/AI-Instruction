@@ -36,6 +36,10 @@ _MAX_RESPONSE_BYTES = MAX_STORE_BYTES + 1_000_000
 RUNNING_JOB_INDEX = "acs_workspace_jobs_one_running"
 # One AI photoreal render running per project (acs_photoreal).
 RUNNING_RENDER_INDEX = "acs_photoreal_renders_one_running"
+# The shared rate-limit counters (acs_rate_limit.SharedWindows): PostgREST
+# answers 404 naming this function until its migration is applied, and the
+# limiter then keeps its in-process counts alone (/health says not_installed).
+RATE_LIMIT_RPC = "acs_rate_limit_check"
 _ERROR_MAP = {
     "ACS_PROJECT_NOT_FOUND": ("PROJECT_NOT_FOUND", "Project does not exist or is not accessible"),
     "ACS_PROJECT_ACCESS_DENIED": ("PROJECT_ACCESS_DENIED", "Authenticated actor lacks the required project role"),
@@ -174,6 +178,8 @@ class SupabasePlanStore:
                 raise PlanError("GENERATION_IN_PROGRESS", "Another job is already running for this project")
             if status == 409 and marker and RUNNING_RENDER_INDEX in marker:
                 raise PlanError("PHOTOREAL_IN_PROGRESS", "Another photoreal render is running for this project")
+            if status == 404 and marker and RATE_LIMIT_RPC in marker:
+                raise PlanError("RATE_LIMIT_STORE_MISSING", "The shared rate-limit function is not installed")
             raise PlanError("STORE_UNAVAILABLE", "Supabase plan-store request failed closed")
         if not raw:
             return None
