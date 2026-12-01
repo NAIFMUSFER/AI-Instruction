@@ -638,7 +638,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const rendererName=String(debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):'unavailable'),software=/swiftshader|llvmpipe|software|microsoft basic render/i.test(rendererName);
   // Device tier (render/realism.mjs): resolution, shadow map, AO and water motion.
   const tierFor=name=>realismTier({software,override:name,maxTextureSize:renderer.capabilities.maxTextureSize,webgl2:renderer.capabilities.isWebGL2});
-  let tier=tierFor(options.quality),quality=qualityOf(tier),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior',ao=null,still=null,realOn=true,walker=null,cardTimer=0;
+  let tier=tierFor(options.quality),quality=qualityOf(tier),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior',ao=null,still=null,realOn=true,walker=null,cardTimer=0,cardShown=0;
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio));
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.localClippingEnabled=true;
@@ -1120,7 +1120,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       // On a phone the card is one line and goes by itself after a few seconds (the
       // stairs note stays in «حدود العرض»): the room keeps the screen.
       const card=showInfo('كاميرا داخل '+roomTitle(room.identity.level,room.identity.room),phone?null:'حركة حرة؛ اتصال الدرج والممرات غير متحقق هنا.');
-      clearTimeout(cardTimer);if(phone)cardTimer=setTimeout(()=>{if(!disposed&&!selected&&card&&card===inspector&&inspector.textContent.startsWith('كاميرا داخل'))showInfo(null);},4000);
+      // The seconds count from the second frame drawn with it: a slow first render on a
+      // weak phone does not spend them before the card is seen.
+      clearTimeout(cardTimer);cardTimer=0;
+      if(phone){const shownAt=++cardShown;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(disposed||shownAt!==cardShown)return;
+        cardTimer=setTimeout(()=>{if(!disposed&&!selected&&card&&card===inspector&&inspector.textContent.startsWith('كاميرا داخل'))showInfo(null);},4000);}));}
       const middle=r.getCenter(new THREE.Vector3());lamp.position.set(middle.x,r.min.y+rs.y*.82,middle.z);lamp.intensity=1.6*rs.y*rs.y+.12*rs.x*rs.z;
     }
     if(name==='detail'){

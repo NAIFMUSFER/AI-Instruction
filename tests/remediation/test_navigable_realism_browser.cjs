@@ -183,10 +183,14 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     const viewport={width:393,height:852},{context,page,errors}=await open(browser,viewport,{hasTouch:true,isMobile:true,deviceScaleFactor:1});
     const firstMs=await showApproved(page,{quality:'medium',refine:{samples:6,seconds:400}});await settle(page);await planted(page);sameModel(await approved(page));
     // The interior view's card on a phone: one line, and it goes by itself.
-    await page.locator('[data-view="interior"]').click();await settle(page);
-    const card=page.locator('.av-inspector');assert.ok((await card.textContent()).startsWith('كاميرا داخل')&&!(await card.textContent()).includes('اتصال الدرج'),'one line on a phone');
-    const cardBox=await card.boundingBox(),stageBox=await page.locator('.av-stage').boundingBox();assert.ok(cardBox.height<stageBox.height*.12,'a compact card: '+cardBox.height);
-    await seesCeiling(page,'the interior view on a phone');
+    // The card is read as it appears: on a software renderer settling the view can take
+    // longer than the card's own few seconds.
+    await page.locator('[data-view="interior"]').click();
+    const card=page.locator('.av-inspector');await card.waitFor({state:'visible'});
+    const cardText=await card.textContent(),cardBox=await card.boundingBox(),stageBox=await page.locator('.av-stage').boundingBox();
+    assert.ok(cardText.startsWith('كاميرا داخل')&&!cardText.includes('اتصال الدرج'),'one line on a phone');
+    assert.ok(cardBox&&cardBox.height<stageBox.height*.12,'a compact card: '+JSON.stringify(cardBox));
+    await settle(page);await seesCeiling(page,'the interior view on a phone');
     await page.waitForFunction(()=>document.querySelector('.av-inspector').hidden,null,{timeout:8000});
     await page.locator('[data-view="exterior"]').click();await settle(page);
     // Input stops a refinement at once.
