@@ -121,8 +121,9 @@ const roomName=(template,roomId)=>planRoomName(packet?.projections,template,room
 // Nested lock targets (connected-semantic-locks.mjs writes the note in English).
 const LOCK_TARGETS={racks:'مجموعة رفوف',docks:'رصيف',lanes:'ممر',stations:'محطة عمل',doors:'باب',windows:'نافذة',objects:'عنصر',points:'نقطة',furniture:'قطعة أثاث'};
 function revisionNote(note){
-  // A chat edit's note ends «معرّف متابعة التعديل: task:<id>»; neither half is for the owner.
-  const raw=String(note||'').replace(/\s*[·،]?\s*(?:معرّف متابعة التعديل:\s*)?task:[0-9a-f-]+$/,'').trim();
+  // A chat edit's note ends «معرّف متابعة التعديل: task:<id>», a re-imported design's
+  // «reimport:<id>»; neither is for the owner.
+  const raw=String(note||'').replace(/\s*[·،]?\s*(?:معرّف متابعة التعديل:\s*)?(?:task|reimport):[0-9a-f-]+$/,'').trim();
   if(engineerIds())return raw;
   const lock=/^(UN)?LOCK \('([^']*)', '([^']*)'\)$/.exec(raw);
   if(lock)return (lock[1]?'إلغاء قفل ':'قفل ')+roomName(lock[2],lock[3]);
@@ -1022,7 +1023,7 @@ async function generation(option) {
 // ACS Designer (beta): one Managed Agents run understands the brief as written,
 // designs, checks with ACS's rules, draws and models; its result is saved as a
 // normal revision, so review, approval and 3D work as for any plan.
-const DESIGN_NOTE=/^تصميم ACS Designer · task:([0-9a-f-]{36})$/;
+const DESIGN_NOTE=/^تصميم ACS Designer · (?:task|إعادة استيراد · reimport):([0-9a-f-]{36})$/;
 // acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».
 const PLAN_BRIEF='صمّم المبنى كما في مخططي المرفوع.';
 const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoCAD ‏DXF','model.glb':'المجسم GLB','report.md':'تقرير التصميم','program.json':'برنامج المشروع JSON','building.json':'نموذج المبنى JSON'};
@@ -1152,7 +1153,7 @@ function designDoneText(data){
   if(!origin?.direct)return null;
   const head=(data.history||[]).find(r=>r.revision_id===data.head);
   const version=Number.isInteger(head?.version)?' V'+head.version:'';
-  return 'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة'+version+'.'
+  return (/ · reimport:/.test(head?.note||'')?'أُعيد استيراد التصميم الكامل وحُفظ كنسخة':'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة')+version+'.'
     +(head?.state==='APPROVED'?' النسخة معتمدة.':' راجعها واعتمدها في «المراجعة».');
 }
 function syncDesignDone(uploaded){
@@ -1226,12 +1227,36 @@ async function renderDesignFiles(data){
   const list=$('cwDesignFileList');list.replaceChildren();
   if(!job)return;
   if(!origin.direct)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
-  let files=[],notes=[];try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. حاول لاحقًا.',list,'cw-muted');return;}
+  const again=$('cwDesignReimport');again.replaceChildren();again.hidden=true;
+  let files=[],notes=[],reimport=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);reimport=d.reimport===true;}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. حاول لاحقًا.',list,'cw-muted');return;}
   if(host.dataset.job!==job)return;
+  if(reimport){again.replaceChildren();reimportButton(again,job);}
   // Live QA 2026-11-29 (E-6/E-7/E-12): what ACS found in these files, above them, never only in the assumptions.
   if(notes.length){const box=el('div',null,list,'cw-warning cw-design-notices');box.id='cwDesignNotices';box.setAttribute('role','note');el('p','قبل الاعتماد، انتبه:',box);const ul=el('ul',null,box);for(const n of notes)el('li',n,ul);}
   fileButtons(list,job,files,origin);
   if(!list.querySelector('button'))el('p','لا توجد ملفات لهذا التصميم.',list,'cw-muted');
+}
+// Owner 2026-12-01: «بيتي» was approved while the importer of the time dropped its
+// loading docks. A saved design whose building.json we keep is imported again
+// with today's importer into a new version for review: no AI call, no credit.
+// The versions saved since its import are listed first; they are not carried in.
+function reimportButton(host,job){
+  el('p','أعد قراءة ملف المبنى الذي سلّمه المصمم بالمستورد الحالي في نسخة جديدة تراجعها، مثل عناصر لم تكن تُقرأ عند حفظه. لا يُستدعى الذكاء الاصطناعي.',host,'cw-muted');
+  const b=el('button','أعد استيراد التصميم',host);b.type='button';b.id='cwReimportDesign';b.dataset.mutate='';
+  b.addEventListener('click',()=>run(()=>reimportDesign(job)));host.hidden=false;
+}
+async function reimportDesign(job){
+  if(pendingJob)throw new Error('أعد استيراد التصميم بعد انتهاء المهمة الحالية.');
+  const plan=(await api({action:'reimport_design',job_id:job,preview:true})).reimport||{};
+  const later=Array.isArray(plan.later_edits)?plan.later_edits:[];
+  const lost=later.map(e=>e.label).join('، ');
+  const text='يُقرأ ملف المبنى الذي سلّمه المصمم'+(Number.isInteger(plan.version)?' للنسخة V'+plan.version:'')+' من ملفاتنا المحفوظة ويُستورد من جديد بالمستورد الحالي، وتُحفظ النتيجة نسخة جديدة فوق النسخة الحالية تراجعها قبل الاعتماد. لا يُستدعى الذكاء الاصطناعي ولا يُستهلك رصيد.'
+    +(later.length?' ستُفقد هذه التعديلات اللاحقة من النسخة الجديدة: '+lost+'. تبقى في سجل النسخ، وتستطيع إعادتها بالتعديل بالكتابة.':'');
+  if(!await confirmPaid(text,later.length?'أعد الاستيراد دون هذه التعديلات':'أعد استيراد التصميم','إعادة استيراد التصميم؟')){status('لم يُعد استيراد التصميم، ولم يتغيّر شيء.');return;}
+  const data=await api({action:'reimport_design',job_id:job,expected_head:plan.head,confirmed:true,later_edits:later.map(e=>e.revision_id)});
+  if(data.unchanged){status(data.message||'لا تغيير.');return;}
+  await refresh(data.head);
+  status('أُعيد استيراد التصميم وحُفظ نسخة جديدة؛ راجعها قبل الاعتماد.'+(later.length?' لم تُنقل إليها تعديلاتك اللاحقة ('+lost+')؛ أعد ما تريده منها بالتعديل بالكتابة.':'')+' لم يُستدعَ مزود ذكاء اصطناعي.');
 }
 // One button per deliverable, named for the owner: plans first, images by what
 // they show, JSON in the engineer view only. With ``origin`` (a saved design
@@ -1782,7 +1807,7 @@ function mount(){
   quick.addEventListener('click',()=>quickOpen(!root.classList.contains('cw-quick-open')));
   designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
-  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما رسمه المصمم لهذه النسخة: المخططات وملف AutoCAD والمجسم والتقرير والصور. هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
+  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما رسمه المصمم لهذه النسخة: المخططات وملف AutoCAD والمجسم والتقرير والصور. هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
   $('cwReviewContent').prepend(designFiles);
   $('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();   // «تحديث» asks for the newest copy, never the shared one
   if(followRunning()){status('فتحنا آخر نسخة محفوظة، ونتابع التصميم الجاري.');schedulePoll(0);}else status('فتحنا آخر نسخة محفوظة.');}));

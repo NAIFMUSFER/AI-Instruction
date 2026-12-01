@@ -141,6 +141,8 @@ async function press({error,origin}){
   assert.equal(revisionNote('إزالة العنصر plant-1 من ground/a'),'إزالة عنصر من المجلس – الدور الأرضي');
   assert.equal(revisionNote('Some English engine note'),'تعديل محفوظ');
   assert.equal(revisionNote('تصميم ACS Designer · task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0'),'تصميم ACS Designer');
+  assert.equal(revisionNote('تصميم ACS Designer · إعادة استيراد · reimport:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0'),
+    'تصميم ACS Designer · إعادة استيراد','a re-import says so, without its marker');
   engineer=true;
   assert.equal(ownerText(finding),finding,'the engineer view keeps the text as written');
   assert.equal(revisionNote('lock whole element docks/dock-1 from connected design review'),'lock whole element docks/dock-1 from connected design review');
@@ -246,4 +248,37 @@ async function press({error,origin}){
   assert.ok(source.includes("syncDesignDone(uploaded);"),'step ٢ says it whenever it opens');
   assert.ok(source.includes("options.hidden=uploaded||!open;"),'the quick cards wait behind their own button');
   console.log('PASS: step ٢ says the full design is finished before offering quick alternatives');
+}
+
+// Owner 2026-12-01 («أعد استيراد التصميم»): a design imported again from its stored
+// building.json is the designer's own version (its files, its model), said as a
+// re-import at step ٢. The page's own DESIGN_NOTE is read from its source.
+{
+  const pattern=/const DESIGN_NOTE=(\/.*\/);\n/.exec(source);
+  assert.ok(pattern,'the page declares DESIGN_NOTE');
+  const DESIGN_NOTE=vm.runInNewContext(pattern[1]);
+  const tStart=source.indexOf('function designOrigin('),tEnd=source.indexOf('function syncDesignDone(',tStart);
+  const ctx=vm.createContext({DESIGN_NOTE,Map,Number,Array});
+  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.f={designOrigin,designDoneText};',ctx);
+  const J='6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0';
+  const history=[{revision_id:'R1',version:1,parent_id:null,note:'تصميم ACS Designer · task:'+J,state:'APPROVED'},
+    {revision_id:'R2',version:2,parent_id:'R1',note:'تعديل أبعاد وموضع دورات المياه',state:'APPROVED'},
+    {revision_id:'R3',version:3,parent_id:'R2',note:'تصميم ACS Designer · إعادة استيراد · reimport:'+J,state:'DRAFT'}];
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.f.designOrigin({revision_id:'R3',history}))),{job:J,direct:true,version:3},
+    'the re-imported version is the design itself, its files and model current');
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.f.designOrigin({revision_id:'R2',history}))),{job:J,direct:false,version:1});
+  assert.equal(ctx.f.designDoneText({head:'R3',history}),'أُعيد استيراد التصميم الكامل وحُفظ كنسخة V3. راجعها واعتمدها في «المراجعة».');
+  assert.equal(DESIGN_NOTE.exec('تصميم ACS Designer · reimport:'+J),null,'only the server\'s own wording');
+  // The button: shown only when the server says the design's building.json is kept, confirmed
+  // with the later edits listed, sent with the ids it listed, opening the new version in review.
+  assert.ok(source.includes("if(reimport){again.replaceChildren();reimportButton(again,job);}"));
+  assert.ok(source.includes("reimport=d.reimport===true;"));
+  const rStart=source.indexOf('async function reimportDesign('),rEnd=source.indexOf('\n}\n',rStart);
+  const body=source.slice(rStart,rEnd);
+  assert.ok(body.includes("' ستُفقد هذه التعديلات اللاحقة من النسخة الجديدة: '+lost"),'the later edits are listed before confirming');
+  assert.ok(body.includes("later_edits:later.map(e=>e.revision_id)"),'and confirmed by their ids');
+  assert.ok(body.includes("expected_head:plan.head"),'on the head they were listed against');
+  assert.ok(body.includes("if(data.unchanged){status(data.message||'لا تغيير.');return;}"),'«لا تغيير» saves nothing');
+  assert.ok(body.includes("await refresh(data.head);"),'the new version opens in review');
+  console.log('PASS: a re-imported design is the designer\'s own version, and its button lists the later edits first');
 }

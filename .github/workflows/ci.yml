@@ -107,6 +107,7 @@ jobs:
                    tests/remediation/test_privacy_statements.py \
                    tests/remediation/test_designer_item_forms.py \
                    tests/remediation/test_designer_files_storage.py \
+                   tests/remediation/test_designer_reimport.py \
                    tests/remediation/test_failures_visible.py \
                    tests/remediation/test_plan_dxf.py \
                    tests/remediation/test_designer_deliverables.py \
@@ -923,6 +924,7 @@ jobs:
             tests/remediation/test_approved_viewer_browser.cjs \
             tests/remediation/test_designer_viewer_browser.cjs \
             tests/remediation/test_designer_journey_browser.cjs \
+            tests/remediation/test_designer_reimport_browser.cjs \
             tests/remediation/test_realism_browser.cjs \
             tests/remediation/test_navigable_realism_browser.cjs \
             tests/remediation/test_photoreal_browser.cjs \
