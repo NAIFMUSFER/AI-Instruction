@@ -69,6 +69,16 @@ assert.equal(approved({kind:'FLOOR',material:'floor',roofLevel:true}).kind,'roof
 assert.equal(approved({kind:'FLOOR',material:'floor@#aa3322'}).keepColor,true);
 assert.equal(approved({kind:'WINDOW',material:'window'}).kind,'glass_tinted');assert.equal(approved({kind:'DOOR',material:'door'}).kind,'wood');
 assert.equal(approved({kind:'FURN',material:'frame'}).kind,'rack_steel');assert.equal(approved({kind:'MEP',material:'outlet'}),null);checks+=11;
+// A ceiling light (the compiler's yellow marker) is a white, lit fitting, never an olive block.
+{
+  assert.deepEqual(approved({kind:'LIGHT',material:'light'}),{kind:'light_fixture',keepColor:false,group:'other'});checks++;
+  for(const tier of ['high','low']){
+    const look=R.createLook({tier:R.realismTier({override:tier})}),mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({color:new THREE.Color(1,.86,.35)}));
+    look.assign(mesh,'light_fixture');const m=mesh.material,{s,l}=R.hsl(m.color),glow=R.hsl(m.emissive);
+    ok(l>.9&&s<.35&&glow.l>.85&&m.emissiveIntensity>=.8,tier+': a white diffuser that glows: '+m.color.getHexString()+' / '+m.emissive.getHexString());
+    look.dispose();ok(mesh.material.color.getHexString()==='ffdb59'||mesh.material.color.r===1,'switched off, the delivered marker is back');
+  }
+}
 
 // 4. The Riyadh sun: high at an equinox noon, in the west-south-west mid-afternoon.
 {

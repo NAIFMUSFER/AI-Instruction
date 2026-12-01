@@ -209,6 +209,9 @@ export const PBR_PRESETS={
   // Planting (landscape below, and a designer's trees): leaves and palm trunks.
   foliage:{color:'#5f8c3c',roughness:.8,metalness:0,scale:1.3,pattern:'grass',tint:'#7aa24a',albedo:.3,tintMix:.4,roughVar:.1,bump:.5,env:.8},
   bark:{color:'#7d6a55',roughness:.95,metalness:0,scale:.9,pattern:'wood',tint:'#5f4e3d',albedo:.4,tintMix:.5,roughVar:.1,bump:.8,env:.6},
+  // A ceiling light (the compiler's yellow 30 cm marker): a lit white diffuser, as a
+  // fitting reads in a room, never a dark yellow block. glow: its own light.
+  light_fixture:{color:'#f7f5f0',roughness:.5,metalness:0,scale:1,pattern:null,env:.2,emissive:'#fff6e4',glow:.9},
 };
 // acs_pbr.json engineering_material_map, mirrored (the approved compiler's
 // material names): kept equal by tests/remediation/test_realism.mjs.
@@ -391,6 +394,7 @@ export function createLook({tier=TIERS.medium,maxAnisotropy=4}={}){
       if(keepColor&&source.map)material.map=source.map;
     }
     if(preset.opacity!=null){material.transparent=true;material.opacity=preset.opacity;material.depthWrite=false;}
+    if(preset.emissive){material.emissive.set(preset.emissive);material.emissiveIntensity=preset.glow??1;}
     if(glass){material.side=THREE.DoubleSide;if(physical){material.specularIntensity=1;material.ior=1.5;patchGlass(material);}}
     if(plain){if(preset.under)patchUnder(material,new THREE.Color(preset.under));}
     else if(preset.water){material.clearcoat=.6;material.clearcoatRoughness=.06;patchWater(material,{acsTime:time,acsWaveScale:waveScale});}
@@ -535,6 +539,8 @@ export function classifyApprovedPart({kind,level,roofLevel=false,material='',fin
   // The compiler's trees and potted plants: their leaves (its own green kept).
   if(base==='leaf')return {kind:'foliage',keepColor:true,group:'other'};
   if(base==='ceiling')return {kind:'plaster',keepColor,group:'other'};
+  // A ceiling light point: a white, lit fitting (its yellow marker read as an olive block inside).
+  if(kind==='LIGHT'&&base==='light')return {kind:'light_fixture',keepColor:false,group:'other'};
   return null;
 }
 

@@ -7,6 +7,11 @@ on a 25 x 36 m plot, its rooms in a ring around a courtyard that holds a pool,
 planted beds and paving, with gardens, a deck and a driveway outside, and the
 canonical flat roof level.
 
+The second record is the owner's approved villa (fixtures/geometry/owner_villa_plan.json,
+the live journey's V1: room names, openings, site and stair parts, nothing personal)
+with its default roof and a ceiling light in every room, as the live V1 carries them.
+Its entrance door is set back 2.25 m behind the majlis, beside a tree planter.
+
     python tests/remediation/realism_fixtures.py OUT_DIR
 """
 from pathlib import Path
@@ -18,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 from acs_plan_lock_binding import PlanLockWorkspace
 from acs_plan_bridge import existing_geometry_verifier
 from tools.acs_plan_handoff import compile_approved_baseline, verify_compiled_artifact
-from acs_roof import add_flat_roof_level
+from acs_roof import add_flat_roof_level, with_default_roof
 from tools.acs_plan_review_packet import build_review_packet
 
 
@@ -80,6 +85,42 @@ def courtyard_villa():
             'floors': {'ground': {'rooms': rooms}}}
 
 
+OWNER_VILLA = ROOT / 'tests' / 'remediation' / 'fixtures' / 'geometry' / 'owner_villa_plan.json'
+
+
+def owner_villa():
+    model = json.loads(OWNER_VILLA.read_text(encoding='utf-8'))
+    for level in model['levels']:
+        for r in model['floors'][level['template']]['rooms']:
+            r.setdefault('points', []).append({'id': 'ceiling_light', 'type': 'light', 'x': r['rect'][2] / 2, 'z': r['rect'][3] / 2})
+    model, _, reason = with_default_roof(model, 1.0)   # «دروة السطح 1.00 م» as approved
+    assert reason is None, reason
+    return model
+
+
+def approve(model, brief, requirements, note):
+    ws = PlanLockWorkspace(existing_geometry_verifier)
+    rev = ws.propose(model, brief=brief, requirements=requirements, expected_head=None, note=note)
+    review = ws.review(rev.id)
+    if not review['can_approve']:
+        raise SystemExit(json.dumps(review, ensure_ascii=False)[:2000])
+    ws.approve(rev.id, expected_head=rev.id, actor_label='synthetic-render-test', confirmed=True,
+               acknowledge_concept_only=True)
+    return ws, rev
+
+
+def record(ws, rev, out, kind, roof):
+    file = out / (kind + '.gltf')
+    receipt = compile_approved_baseline(ws, rev.id, file, overwrite=True)
+    assert verify_compiled_artifact(file)['ok']
+    # The review packet's level projections, as the workspace hands them to the viewer
+    # (room names, and the site as the approved model states it).
+    projections = json.loads(build_review_packet(ws, rev.id)['payload_json'])['projections']
+    return {'kind': kind, 'revision': rev.id, 'model_hash': rev.model_hash, 'receipt': receipt,
+            'gltf': file.name, 'canonical_roof': roof, 'projections': projections,
+            'claim': 'deterministic synthetic artifact; no provider call'}
+
+
 def main(out):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -87,27 +128,18 @@ def main(out):
     # The requirement is the occupied room area, counted before the roof level is added.
     area = sum(r['rect'][2] * r['rect'][3] for level in model['levels'] for r in model['floors'][level['template']]['rooms'])
     model, roof = add_flat_roof_level(model)
-    ws = PlanLockWorkspace(existing_geometry_verifier)
-    rev = ws.propose(model, brief='Synthetic total canonical room area %s square metres.' % area,
-                     requirements=[{'id': 'area', 'metric': 'building_target_area_m2', 'expected': area,
-                                    'source': 'requested', 'evidence': str(area)}],
-                     expected_head=None, note='Deterministic presentation fixture; no provider call')
-    review = ws.review(rev.id)
-    if not review['can_approve']:
-        raise SystemExit(json.dumps(review, ensure_ascii=False)[:2000])
-    ws.approve(rev.id, expected_head=rev.id, actor_label='synthetic-render-test', confirmed=True,
-               acknowledge_concept_only=True)
-    file = out / 'courtyard-villa.gltf'
-    receipt = compile_approved_baseline(ws, rev.id, file, overwrite=True)
-    assert verify_compiled_artifact(file)['ok']
-    # The review packet's level projections, as the workspace hands them to the viewer
-    # (room names, and the site as the approved model states it).
-    projections = json.loads(build_review_packet(ws, rev.id)['payload_json'])['projections']
-    record = {'kind': 'courtyard-villa', 'revision': rev.id, 'model_hash': rev.model_hash, 'receipt': receipt,
-              'gltf': file.name, 'canonical_roof': roof, 'projections': projections,
-              'claim': 'deterministic synthetic artifact; no provider call'}
-    (out / 'realism-fixtures.json').write_text(json.dumps([record], ensure_ascii=False, indent=2), encoding='utf-8')
-    print(json.dumps({'kind': record['kind'], 'revision': rev.id, 'hash': rev.model_hash}))
+    ws, rev = approve(model, 'Synthetic total canonical room area %s square metres.' % area,
+                      [{'id': 'area', 'metric': 'building_target_area_m2', 'expected': area,
+                        'source': 'requested', 'evidence': str(area)}], 'Deterministic presentation fixture; no provider call')
+    records = [record(ws, rev, out, 'courtyard-villa', roof)]
+    villa = owner_villa()
+    width = villa['site']['w']
+    ws, rev = approve(villa, 'Plot width %g metres.' % width,
+                      [{'id': 'w', 'metric': 'site_width_m', 'expected': float(width), 'source': 'requested', 'evidence': '%g' % width}],
+                      'The owner villa fixture as approved; no provider call')
+    records.append(record(ws, rev, out, 'owner-villa', True))
+    (out / 'realism-fixtures.json').write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding='utf-8')
+    print(json.dumps([{'kind': row['kind'], 'revision': row['revision'], 'hash': row['model_hash']} for row in records]))
 
 
 if __name__ == '__main__':
