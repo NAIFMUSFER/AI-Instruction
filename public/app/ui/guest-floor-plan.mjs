@@ -153,9 +153,11 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     const number=index+1, rw=room.w*scale, rh=room.d*scale;
     const cx=x(room.x+room.w/2), cy=y(room.z+room.d/2);
     const display=room.displayName, showName=rw>66 && rh>32 && display.length*5.6<rw;
-    const font=rw>90 && rh>44?14:12;
-    groups.push(`<g data-room-key="${esc(room.id)}" data-unit="${esc(room.unit)}"><title>${esc(display)} · ${esc(roomMeasure(room))}</title><rect x="${q(x(room.x))}" y="${q(y(room.z))}" width="${q(rw)}" height="${q(rh)}" fill="${room.id===selected?'#d0ae6d':hasUnits?units[room.unit].fill:'#e7eeeb'}"/></g>`);
-    labels.push(`<g pointer-events="none">${label(cx,cy+(showName?-2:5),String(number),font,{weight:700})}${showName?label(cx,cy+14,display,12):''}</g>`);
+    // The clear size under the name, where it fits (owner 2026-12-01: clear sizes by default).
+    const size=Number.isFinite(room.clearW)?`${fmt(room.clearW)} × ${fmt(room.clearD)}`:'', showSize=showName && size && rh>58 && rw>74;
+    const font=rw>90 && rh>44?14:12, lift=showSize?8:0;
+    groups.push(`<g data-room-key="${esc(room.id)}" data-unit="${esc(room.unit)}"${showName?'':' data-name-hidden="true"'}><title>${esc(display)} · ${esc(roomMeasure(room))}</title><rect x="${q(x(room.x))}" y="${q(y(room.z))}" width="${q(rw)}" height="${q(rh)}" fill="${room.id===selected?'#d0ae6d':hasUnits?units[room.unit].fill:'#e7eeeb'}"/></g>`);
+    labels.push(`<g pointer-events="none">${label(cx,cy+(showName?-2-lift:5),String(number),font,{weight:700})}${showName?label(cx,cy+14-lift,display,12):''}${showSize?label(cx,cy+29-lift,size,11,{dir:'ltr',color:'#4d6161'}):''}</g>`);
   });
   const wallsById = new Map(walls.map(w => [w.id,w]));
   const wallWidth = w => Number.isFinite(w.thickness_m)&&w.thickness_m>0?Math.max(1,w.thickness_m*scale):2;
@@ -184,7 +186,11 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const scaleY=bottom+29;
   measures+=line(left,scaleY,left+bar*scale,scaleY,'#294449',3)+line(left,scaleY-5,left,scaleY+3,'#294449',2)+line(left+bar*scale,scaleY-5,left+bar*scale,scaleY+3,'#294449',2)+label(left+bar*scale/2,scaleY+19,`${fmt(bar)} م`,13);
   const dimensionNote = hasExteriorDimensions ? 'القياس العام بين الوجوه الخارجية للجدران' : 'القياس العام بين حدود شبكة الفراغات';
-  measures+=label(660,scaleY+15,dimensionNote,13,{anchor:'start',color:dim});
+  const clearRooms = spaces.some(room => Number.isFinite(room.clearW));
+  if (clearRooms) {
+    measures+=label(660,scaleY+6,dimensionNote,13,{anchor:'start',color:dim});
+    measures+=label(660,scaleY+24,'مقاسات الغرف صافية بين أوجه الجدران',13,{anchor:'start',color:dim});
+  } else measures+=label(660,scaleY+15,dimensionNote,13,{anchor:'start',color:dim});
   const drawEnd=bottom+63;
   let end=drawEnd, index='';
   if(schedule){
@@ -210,7 +216,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
       const [,,w,d]=court.drawRect;
       end+=22;index+=label(360,end,`${court.name || 'فناء مفتوح للسماء'} · ${fmt(w)} × ${fmt(d)} م ${court.clearDimensions?'بين وجوه الجدران':'على محاور الجدران'}`,14);
     }
-    end+=22;index+=label(360,end,onWallAxes?'أبعاد الغرف ومساحاتها محسوبة على محاور الجدران، قبل خصم سماكاتها.':'أبعاد الفراغات ومساحاتها محسوبة من حدودها في النموذج.',14);
+    end+=22;index+=label(360,end,clearRooms?'أبعاد الغرف ومساحاتها صافية بين أوجه الجدران، بعد خصم سماكاتها.':onWallAxes?'أبعاد الغرف ومساحاتها محسوبة على محاور الجدران، قبل خصم سماكاتها.':'أبعاد الفراغات ومساحاتها محسوبة من حدودها في النموذج.',14);
     end+=20;index+=label(360,end,'الخط المتقطع باب، والخط الأزرق نافذة.',14);end+=22;
   }
   const spread = landscape && schedule;
@@ -278,14 +284,16 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   const roomLabel=element('label','الفراغ'),roomChoice=element('select',null,'guestPlanRoom');roomLabel.append(roomChoice);
   controls.append(floorLabelNode,roomLabel);
   const viewport=element('div',null,'guestPlanViewport'),details=element('p',null,'guestPlanDetails');details.setAttribute('role','status');
+  // The rooms too small to carry their name on a phone are named here, by number.
+  const key=element('p',null,'guestPlanKey');
   const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),download=element('button','تنزيل مخطط SVG','guestPlanDownload');
   for(const btn of [zoom,download])btn.type='button';
   zoom.setAttribute('aria-pressed','false');footer.append(zoom,download);
-  dialog.append(header,controls,viewport,details,footer);document.body.append(dialog);
+  dialog.append(header,controls,viewport,key,details,footer);document.body.append(dialog);
   let packet, info;
   function sameModel() {
     if (acs.exportModel()===model) return true;
-    viewport.replaceChildren();
+    viewport.replaceChildren();key.hidden=true;
     details.textContent='تغيّر النموذج. أغلق المخطط وافتحه لعرض النسخة الحالية.';
     download.disabled=true;
     return false;
@@ -294,6 +302,9 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     if (!sameModel()) return;
     const id=roomChoice.value,r=info.spaces.find(item=>item.id===id);
     viewport.innerHTML=renderGuestFloorSVG(packet,model,{schedule:false,selected:id});
+    const unnamed=new Set([...viewport.querySelectorAll('[data-name-hidden]')].map(node=>node.getAttribute('data-room-key')));
+    key.textContent=info.spaces.map((space,i)=>unnamed.has(space.id)?`${i+1} ${space.displayName}`:null).filter(Boolean).join(' · ');
+    key.hidden=!unnamed.size;
     const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' على شبكة الفراغات';
     details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}`
       :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب.';
@@ -306,7 +317,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
       info.spaces.forEach((r,i)=>{const opt=element('option',`${i+1}. ${r.displayName}${info.hasUnits?' · '+unitName(model,r.unit):''}`);opt.value=r.id;roomChoice.append(opt);});
       draw();download.disabled=false;
     } catch {
-      viewport.replaceChildren();
+      viewport.replaceChildren();key.hidden=true;
       details.textContent='تعذّر عرض مساحات هذا الدور. اختر دورًا آخر.';
       roomChoice.replaceChildren();download.disabled=true;
     }

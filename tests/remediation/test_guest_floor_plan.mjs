@@ -91,6 +91,22 @@ for(const floor of apartment.levels) {
     if(stair.target_level_index===floor.index) assert.ok(sheet.includes(`data-stair-opening="${stair.object.id}"`));
   }
 }
+// Owner 2026-12-01: room sizes are clear, between the wall faces, and the sheet says so
+// (it once listed clear sizes under a note that they were on the wall centrelines).
+{
+  const sheet=readFileSync(new URL('../../public/guest-plans/apartment-floor-0.svg',import.meta.url),'utf8');
+  const preview=readFileSync(new URL('../../public/guest-plans/apartment-floor-0-preview.svg',import.meta.url),'utf8');
+  assert.ok(sheet.includes('أبعاد الغرف ومساحاتها صافية بين أوجه الجدران، بعد خصم سماكاتها.'));
+  assert.ok(!sheet.includes('قبل خصم سماكاتها'),'no centreline note over clear sizes');
+  for(const svg of [sheet,preview]) assert.ok(svg.includes('مقاسات الغرف صافية بين أوجه الجدران'));
+  // The family hall carries its clear size; the narrow rooms are marked for the key.
+  const hall=apartment.floors[apartment.levels[0].template].rooms.find(r=>r.name==='صالة عائلية'&&r.unit_id==='west');
+  const {clearRoomSize}=await import('../../public/app/core/room-dimensions.mjs');
+  const [cw,cd]=clearRoomSize(hall,apartment.floors[apartment.levels[0].template].rooms,apartment);
+  const metric=new Intl.NumberFormat('ar-SA-u-nu-latn',{maximumFractionDigits:2});
+  assert.ok(preview.includes(`>${metric.format(cw)} × ${metric.format(cd)}<`),'clear size drawn in the room');
+  assert.ok((preview.match(/data-name-hidden="true"/g)||[]).length>0,'rooms too small for their name are marked for the key');
+}
 console.log('PASS named apartment fallback, physical level/room/unit counts and source stair components');
 
 // Run the JSON download and floor projection on the same live model reference,
