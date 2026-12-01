@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 
 # Dock doors and their spacing (metres).
 DOCK_DOOR_W = 3.0           # 9-10 ft wide openings (2.74-3.05 m)        [dock]
@@ -569,3 +570,114 @@ def check(model, requirements=None):
                                        'قمة رفوف «%s» (%s م) تترك أقل من 0.46 م تحت سقف ارتفاعه %s م؛ رشاشات ESFR تحتاج 0.91 م.'
                                        % (name, _fmt(rack['h']), _fmt(own_h)), 'sprinkler', [t, room.get('id')]))
     return notes[:MAX_ADVISORIES]
+
+
+# --------------------------------------------- docks the plan must have ----
+# Review 2026-12-01 #3: the owner's warehouse «بيتي» stated four docks; the
+# import removed all four and the review, whose notes above never block, let
+# the warehouse be approved with no loading door at all. These findings block:
+# a warehouse with no loading door, and one with fewer dock doors than its brief
+# states or than the delivered design held (meta.acs_import_docks, written by
+# acs_agent_designer.fill_3d_defaults when a dock's wall could not be read).
+DOCKS_IMPORT_KEY = 'acs_import_docks'
+_VEHICLE_DOOR_WORDS = ('roller', 'overhead', 'sectional', 'shutter', 'garage', 'vehicle', 'loading', 'truck',
+                       'dock', 'rolling')
+_AR_NUMBERS = {'واحد': 1, 'واحده': 1, 'اثنان': 2, 'اثنين': 2, 'اثنتان': 2, 'اثنتين': 2, 'ثلاث': 3, 'ثلاثه': 3,
+               'اربع': 4, 'اربعه': 4, 'خمس': 5, 'خمسه': 5, 'ست': 6, 'سته': 6, 'سبع': 7, 'سبعه': 7, 'ثمان': 8,
+               'ثماني': 8, 'ثمانيه': 8, 'تسع': 9, 'تسعه': 9, 'عشر': 10, 'عشره': 10}
+_NUMBER = r'(\d{1,2}|(?:ال)?(?:%s))' % '|'.join(sorted(_AR_NUMBERS, key=len, reverse=True))
+_DOCK_NOUN = r'(?:ارصفه|رصيف|ابواب\s+(?:ال)?تحميل|باب\s+(?:ال)?تحميل)'
+_NOT_WALKWAY = r'(?!\s+(?:لل|ال|ل)?مشا)'      # «رصيف المشاة» is a pavement, not a dock
+_BRIEF_DOCKS = (re.compile(_NUMBER + r'\s+(?:من\s+)?' + _DOCK_NOUN + _NOT_WALKWAY),
+                re.compile(r'(?:ال)?' + _DOCK_NOUN + r'\s+' + _NUMBER + r'(?![\w])'),
+                re.compile(r'(\d{1,2})\s+(?:truck\s+|loading\s+)?dock(?:s|\s+doors?)?\b', re.I))
+_BRIEF_DUAL = re.compile(r'(?:ال)?رصيف(?:ان|ين|ا|ي)\s+(?:ال)?تحميل|(?:ال)?رصيف(?:ان|ين)(?![\w])' + _NOT_WALKWAY)
+
+
+def _normal_ar(text):
+    text = text.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ة', 'ه').replace('ى', 'ي')
+    text = re.sub('[\u064b-\u0652\u0640]', '', text)
+    return text.translate(str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789'))
+
+
+def _count(word):
+    word = word[2:] if word.startswith('ال') and word[2:] in _AR_NUMBERS else word
+    return int(word) if word.isdigit() else _AR_NUMBERS.get(word)
+
+
+def brief_dock_count(brief):
+    """The number of loading docks the brief states («أربعة أرصفة»، «رصيفَي تحميل»،
+    «4 loading docks»), or None. The largest number stated is taken."""
+    if not isinstance(brief, str) or not brief.strip():
+        return None
+    text = _normal_ar(brief)
+    found = [_count(m.group(1)) for p in _BRIEF_DOCKS for m in p.finditer(text)]
+    if _BRIEF_DUAL.search(text):
+        found.append(2)
+    found = [n for n in found if isinstance(n, int) and 1 <= n <= 200]
+    return max(found) if found else None
+
+
+def dock_doors(model):
+    """Dock doors on the ground floor (each group's count)."""
+    template = ground_template(model)
+    if template is None:
+        return 0
+    total = 0
+    for room in _rooms(model, template):
+        for d in room.get('docks') or []:
+            if isinstance(d, dict):   # where it stands is the handoff's check, not a missing door
+                total += d['count'] if type(d.get('count')) is int and 1 <= d['count'] <= MAX_DOCKS_PER_GROUP else 1
+    return total
+
+
+def vehicle_doors(model):
+    """Ground-floor doors a truck or forklift drives through (a door at least
+    VEHICLE_DOOR_MIN_W wide, or one its kind names: roller, overhead, sectional…)."""
+    template = ground_template(model)
+    count = 0
+    for room in _rooms(model, template) if template else []:
+        for door in room.get('doors') or []:
+            if not isinstance(door, dict):
+                continue
+            words = ' '.join(str(door.get(k) or '') for k in ('kind', 'type', 'name')).lower()
+            width = door.get('width')
+            if (_num(width) and width >= VEHICLE_DOOR_MIN_W - 1e-6) or any(w in words for w in _VEHICLE_DOOR_WORDS):
+                count += 1
+    return count
+
+
+def blocking_findings(model, brief=None, requirements=None, transcription=False):
+    """Review issues that block a warehouse's approval: no loading door at all, or
+    fewer dock doors than its brief states or the delivered design held. A plan
+    traced from the owner's own drawing that states no docks is only told."""
+    if not isinstance(model, dict) or not is_warehouse(model) or ground_template(model) is None:
+        return []
+    doors = dock_doors(model)
+    meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
+    record = meta.get(DOCKS_IMPORT_KEY) if isinstance(meta.get(DOCKS_IMPORT_KEY), dict) else {}
+    delivered = record.get('delivered_doors') if type(record.get('delivered_doors')) is int else None
+    unplaced = [u.get('label') for u in record.get('unplaced') or [] if isinstance(u, dict) and isinstance(u.get('label'), str)]
+    # Measured dock rows (acs_plan_review._program) speak for the brief when present.
+    rows = any(isinstance(r, dict) and str(r.get('metric') or '').endswith(('dock_count', 'dock_count_by_zone_role'))
+               for r in requirements or [])
+    stated = None if rows else brief_dock_count(brief)
+    expected = max([n for n in (stated, delivered) if n] or [0]) or None
+    target = 1 if rows else None
+    lost = (' في التصميم المسلَّم أبواب تحميل لم يُحدَّد جدارها فلم تُرسم: %s.' % '، '.join(unplaced[:8])) if unplaced else ''
+    said = ('، والمذكور في الوصف %d' % stated) if stated else ''
+    if doors == 0 and (expected or not vehicle_doors(model)):
+        # Blocking where docks are stated, or the plan has a receiving or shipping
+        # zone for them; a store with neither (and no truck door) is told.
+        zones = any(_role(r) in DOCK_ROLES for r in _rooms(model, ground_template(model)))
+        advisory = not expected and (transcription or not zones)
+        return [{'code': 'WAREHOUSE_NO_LOADING_DOORS', 'severity': 'advisory' if advisory else 'error', 'topic': 'dock',
+                 'message': 'لا يوجد في المستودع أي باب تحميل (رصيف أو باب شاحنات)%s.%s '
+                            'لا يُعتمد مستودع بلا أبواب تحميل: أضفها على الواجهة الخارجية لمنطقة الاستلام أو الشحن.'
+                            % (said, lost)}]
+    if expected and doors < expected and target is None:
+        return [{'code': 'WAREHOUSE_DOCKS_FEWER_THAN_STATED', 'severity': 'error', 'topic': 'dock',
+                 'message': 'في المخطط %d من أبواب التحميل، والمطلوب %d%s.%s أضف الأبواب الناقصة قبل الاعتماد.'
+                            % (doors, expected, ' كما في الوصف' if stated == expected else ' كما في التصميم المسلَّم', lost)}]
+    return []
+

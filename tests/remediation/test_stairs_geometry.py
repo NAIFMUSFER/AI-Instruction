@@ -6,12 +6,17 @@ from unittest import mock
 from acs_stairs import with_default_stairs, resolve_stair_geometry, stair_connections
 
 
+# Review 2026-12-01 #6: the default stair is a comfortable one (10 risers of
+# 0.16 m a flight at 3.2 m, 0.30 m treads, 1.0 m flights and landings: 2.1 x 4.7 m)
+# or, in a smaller core, the code-minimum one (0.254 m treads, 0.914 m flights);
+# the old 1.9 x 3.8 m stair (0.25 m treads, 0.90 m flights) was below the IRC and
+# fitted the 4 x 4 m core this corpus used. Its core is now 5 x 5 m.
 def model(levels=None, edge='N'):
-    return {'site': {'w': 4, 'd': 4}, 'wall_h': 3, 'wall_t': .2, 'floor_height': 3.2,
+    return {'site': {'w': 5, 'd': 5}, 'wall_h': 3, 'wall_t': .2, 'floor_height': 3.2,
             'levels': levels or [{'index': 0, 'template': 'shared', 'elevation': 0},
                                  {'index': 1, 'template': 'shared', 'elevation': 3.2}],
             'floors': {'shared': {'rooms': [{'id': 'stairs', 'role': 'stairs', 'core_id': 'core',
-                'rect': [0, 0, 4, 4], 'doors': [{'id': 'entry', 'edge': edge, 'offset': 2, 'width': 1, 'height': 2.1}],
+                'rect': [0, 0, 5, 5], 'doors': [{'id': 'entry', 'edge': edge, 'offset': 2, 'width': 1, 'height': 2.1}],
                 'windows': [], 'points': [], 'floor_color': '#cccccc', 'ceiling_color': '#ffffff'}]}}}
 
 
@@ -24,7 +29,8 @@ class PhysicalStairs(unittest.TestCase):
         connections = stair_connections(out)
         self.assertEqual(len(connections), 1)
         obj = connections[0]['object']; geometry = resolve_stair_geometry(obj)
-        self.assertEqual([p['role'] for p in geometry['components']].count('tread'), 16)
+        self.assertEqual([p['role'] for p in geometry['components']].count('tread'), 18)
+        self.assertEqual((obj['stair']['tread_m'], obj['stair']['flight_width_m'], obj['stair']['risers_per_flight']), (0.3, 1.0, 10))
         self.assertEqual([p['role'] for p in geometry['components']].count('mid_landing'), 1)
         self.assertEqual(obj['h'], 3.2)
         self.assertFalse(out['floors'][out['levels'][1]['template']]['rooms'][0].get('objects'))
@@ -42,6 +48,41 @@ class PhysicalStairs(unittest.TestCase):
         self.assertEqual([c['object']['h'] for c in cs], [3.2,3.6])
         self.assertEqual(out['floors']['deck'], b['floors']['deck'])
 
+    def test_default_stair_is_comfortable_or_code_minimum_never_below(self):
+        """Review 2026-12-01 #6 (aec2da63): the default stair object had a 0.25 m tread and
+        0.90 m flights, under the IRC 0.254 / 0.914 in acs_drafting_standards."""
+        import acs_drafting_standards as STD
+        def made(rect, kind=None, rise=3.2):
+            b = model([{'index': 0, 'template': 'shared', 'elevation': 0},
+                       {'index': 1, 'template': 'shared', 'elevation': rise}])
+            b['site'] = {'w': 10, 'd': 10}
+            b['floors']['shared']['rooms'][0]['rect'] = rect
+            b['floors']['shared']['rooms'][0]['doors'][0]['offset'] = rect[2] / 2
+            if kind:
+                b['meta'] = {'type': kind}
+            out, report, _ = with_default_stairs(b)
+            return stair_connections(out)[0]['object']['stair'] if report['generated_connections'] else None
+        roomy = made([0, 0, 3, 5])
+        self.assertEqual((roomy['risers_per_flight'], roomy['tread_m'], roomy['flight_width_m'],
+                          roomy['mid_landing_m']), (10, 0.3, 1.0, 1.0), "0.16 m risers, 2R+T = 0.62")
+        tight = made([0, 0, 2.4, 4.2])        # the guest courtyard flats' core
+        self.assertEqual((tight['risers_per_flight'], tight['tread_m'], tight['flight_width_m']), (9, 0.254, 0.914))
+        store = made([0, 0, 2.6, 4.8], 'warehouse')    # «warehouse» is not a dwelling (#4)
+        self.assertEqual((store['tread_m'], store['flight_width_m']), (0.279, 1.118), "general code minimum")
+        office = made([0, 0, 3, 6], 'office')
+        self.assertEqual((office['risers_per_flight'], office['tread_m'], office['flight_width_m']), (9, 0.28, 1.2))
+        for rise in (2.4, 2.8, 3.0, 3.2, 3.4, 3.6):
+            for kind, rect in ((None, [0, 0, 3, 6]), ('villa', [0, 0, 2.4, 4.6]), ('clinic', [0, 0, 3, 6])):
+                with self.subTest(rise=rise, kind=kind):
+                    stair = made(rect, kind, rise)
+                    self.assertIsNotNone(stair)
+                    code = STD.STAIR['general' if kind == 'clinic' else 'dwelling']
+                    riser = rise / (2 * stair['risers_per_flight'])
+                    self.assertLessEqual(riser, code['riser_max_m']['value'] + 1e-9)
+                    self.assertGreaterEqual(stair['tread_m'], code['tread_min_m']['value'] - 1e-9)
+                    self.assertGreaterEqual(stair['flight_width_m'], code['width_min_m']['value'] - 1e-9)
+                    self.assertGreaterEqual(stair['mid_landing_m'], stair['flight_width_m'] - 1e-9)
+
     def test_narrow_or_unstated_core_is_not_resized(self):
         b = model(); b['floors']['shared']['rooms'][0]['rect'] = [0,0,2,3]
         out, report, _ = with_default_stairs(b)
@@ -55,8 +96,8 @@ class PhysicalStairs(unittest.TestCase):
                 out, _, _ = with_default_stairs(model(edge=edge))
                 c = stair_connections(out)[0]
                 self.assertEqual(c['target_level_index'], 1)
-                self.assertAlmostEqual(c['opening'][2]*c['opening'][3], 1.9*2.9)
-                self.assertAlmostEqual(c['arrival'][2]*c['arrival'][3], 1.9*.9)
+                self.assertAlmostEqual(c['opening'][2]*c['opening'][3], 2.1*3.7)
+                self.assertAlmostEqual(c['arrival'][2]*c['arrival'][3], 2.1*1.0)
                 obj=copy.deepcopy(c['object']); obj['rot']=45
                 with self.assertRaisesRegex(ValueError, 'STAIR_ROTATION_UNSUPPORTED'):
                     resolve_stair_geometry(obj)
@@ -73,7 +114,7 @@ class PhysicalStairs(unittest.TestCase):
                                               {'index':-2,'template':'shared','elevation':0}]))
         obj=stair_connections(out)[0]['object']; builder=acs_compiler.Builder()
         acs_compiler.build_object(builder,obj,'stairs',2,2,-3.2,'F9','stairs',0)
-        self.assertEqual(len(builder.parts),17)
+        self.assertEqual(len(builder.parts),19)
         arch=acs_arch.compile_architecture(out)
         self.assertEqual([v['level_index'] for v in arch['voids']],[-2])
         self.assertEqual(arch['voids'][0]['rect'],stair_connections(out)[0]['opening'])
@@ -116,9 +157,9 @@ class PhysicalStairs(unittest.TestCase):
 
     def test_requirement_scope_covers_all_physical_variants_and_rejects_forgery(self):
         from acs_plan_review import _program
-        b=model();brief='2 stairs at least16'
+        b=model();brief='2 stairs at least25'
         req=[{'id':'count','metric':'room_count','template':'shared','role':'stairs','expected':2,'source':'requested','evidence':'2'},
-             {'id':'area','metric':'min_room_area_m2','room':['shared','stairs'],'expected':16,'source':'requested','evidence':'16'}]
+             {'id':'area','metric':'min_room_area_m2','room':['shared','stairs'],'expected':25,'source':'requested','evidence':'25'}]
         self.assertEqual(_program(b,brief,req),[])
         out,_,_=with_default_stairs(b)
         self.assertEqual(_program(out,brief,req),[])
@@ -194,7 +235,7 @@ class PhysicalStairs(unittest.TestCase):
         from acs_stairs import _resource_limited, _levels
         integer=model();floating=model()
         room=floating['floors']['shared']['rooms'][0]
-        room['rect']=[0.0,0.0,4.0,4.0];room['doors'][0]['offset']=2.0;room['doors'][0]['width']=1.0
+        room['rect']=[0.0,0.0,5.0,5.0];room['doors'][0]['offset']=2.0;room['doors'][0]['width']=1.0
         def limited(b,size):
             b['floors']['shared']['rooms'][0]['description']='x'*size
             return _resource_limited(b,_levels(b))

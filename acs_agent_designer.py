@@ -1612,6 +1612,114 @@ def _read_designer_form(item, room, collection):
             _read_steps(item, room, sized)
     if collection == "racks":
         _read_rack_type(item)
+    if collection == "docks":
+        _read_dock_position(item, room)
+
+
+# ── a dock written by its position (review 2026-12-01 #3) ───────────────────
+# The owner's warehouse «بيتي» stated four docks (R01, R02, S01, S02, 3 m doors
+# with levellers); the designer wrote them by position, not edge and offset, and
+# the import removed all four: the approved warehouse had no loading door. A dock
+# placed by its rect, x/z or position is read as the door on the room's wall it
+# stands at: the nearest edge within DOCK_SNAP_M, its centre's distance along
+# that wall from the room's corner as the offset. A position read the same way
+# in plan and room coordinates is taken once; one that fits two walls, or none,
+# is not guessed.
+DOCK_SNAP_M = 2.0
+DOCK_EDGE_WORDS = {"n": "N", "s": "S", "e": "E", "w": "W", "north": "N", "south": "S", "east": "E",
+                   "west": "W", "شمال": "N", "جنوب": "S", "شرق": "E", "غرب": "W"}
+
+
+def _dock_edge_word(dock):
+    for key in ("edge", "side", "wall", "facade", "face"):
+        value = dock.get(key)
+        if isinstance(value, str):
+            word = re.sub(r"^ال", "", value.strip().lower())
+            word = re.sub(r"(?:ية|ي|ه|ة)$", "", word) if word not in DOCK_EDGE_WORDS else word
+            if word in DOCK_EDGE_WORDS:
+                return DOCK_EDGE_WORDS[word]
+    return None
+
+
+def _dock_places(dock, at):
+    """Where a dock without edge/offset could stand, in plan coordinates: boxes
+    (x0, z0, x1, z1); a point is a box of no size. Plan and room readings both."""
+    rx, rz = at[0], at[1]
+    shapes = []
+    rect = dock.get("rect")
+    if _plan_rect(rect) and rect[2] >= 0 and rect[3] >= 0:
+        shapes.append((rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]))
+    if _finite(dock.get("x")) and _finite(dock.get("z")):
+        x, z = dock["x"], dock["z"]
+        shapes.append((x, z, x, z))
+        if _positive(dock.get("w")) and _positive(dock.get("d")):
+            shapes.append((x, z, x + dock["w"], z + dock["d"]))
+    for key in ("position", "center", "centre", "at"):
+        value = dock.get(key)
+        if isinstance(value, list) and len(value) == 2 and all(_finite(v) for v in value):
+            shapes.append((value[0], value[1], value[0], value[1]))
+    out = []
+    for x0, z0, x1, z1 in shapes:
+        for dx, dz in ((0.0, 0.0), (rx, rz)):
+            box = (round(x0 + dx, 6), round(z0 + dz, 6), round(x1 + dx, 6), round(z1 + dz, 6))
+            if box not in out:
+                out.append(box)
+    return out
+
+
+def _read_dock_position(dock, room):
+    """Give a dock written by its position the edge and offset the 3D needs, in
+    place; a dock that has them, or whose wall cannot be told, is left as it is."""
+    at = room.get("rect")
+    edge = dock.get("edge")
+    if (edge in ("N", "S", "E", "W") and _finite(dock.get("offset")) and dock["offset"] >= 0) \
+            or not (_plan_rect(at) and at[2] > 0 and at[3] > 0):
+        return
+    from warehouse_planning import DOCK_DOOR_W
+    stated = edge if edge in ("N", "S", "E", "W") else _dock_edge_word(dock)
+    rx, rz, rw, rd = at
+    width = dock["width"] if _positive(dock.get("width")) else None
+    along_stated = next((dock[k] for k in ("offset_m", "along", "along_m", "distance_m", "position_m")
+                         if _finite(dock.get(k)) and dock[k] >= 0), None)
+    if stated and along_stated is not None:
+        dock["edge"], dock["offset"] = stated, round(float(along_stated), 6)   # its wall and distance in other words
+        return
+    found = {}
+    for x0, z0, x1, z1 in _dock_places(dock, at):
+        point = x0 == x1 and z0 == z1
+        for side in (stated,) if stated else ("N", "S", "E", "W"):
+            line = {"N": rz, "S": rz + rd, "W": rx, "E": rx + rw}[side]
+            lo, hi = (z0, z1) if side in ("N", "S") else (x0, x1)
+            gap = 0.0 if lo - 1e-6 <= line <= hi + 1e-6 else min(abs(lo - line), abs(hi - line))
+            if stated and point:
+                gap = 0.0          # a stated wall: the point gives the distance along it only
+            along = ((x0 + x1) / 2 - rx) if side in ("N", "S") else ((z0 + z1) / 2 - rz)
+            span = rw if side in ("N", "S") else rd
+            extent = (x1 - x0) if side in ("N", "S") else (z1 - z0)
+            half = (width or (extent if extent > 0.5 else DOCK_DOOR_W)) / 2
+            if gap > DOCK_SNAP_M or along - half < -0.05 or along + half > span + 0.05:
+                continue
+            key = (side, round(along, 3))
+            found[key] = min(found.get(key, (9e9, 0.0)), (gap, -extent))
+    if not found:
+        return
+    best = min(found.values())
+    chosen = [k for k, v in found.items() if abs(v[0] - best[0]) <= 0.05]
+    if len(chosen) > 1:
+        # Two walls at the same distance (a dock in a room's corner): the wall it
+        # runs along (its longer side), else it is not guessed.
+        longest = min(found[k][1] for k in chosen)
+        chosen = [k for k in chosen if abs(found[k][1] - longest) <= 1e-6]
+    if len(chosen) != 1:
+        return
+    side, along = chosen[0]
+    dock["edge"], dock["offset"] = side, round(max(0.0, along), 6)
+    if not _positive(dock.get("width")) and _positive(dock.get("w")) and side in ("N", "S"):
+        dock["width"] = dock["w"]
+    elif not _positive(dock.get("width")) and _positive(dock.get("d")) and side in ("E", "W"):
+        dock["width"] = dock["d"]
+    for key in ("rect", "x", "z", "position", "center", "centre", "at"):
+        dock.pop(key, None)   # one position: the edge and offset, which move with the room
 
 
 def _read_steps(obj, room, sized):
@@ -1721,7 +1829,8 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
     warehouse = isinstance(meta, dict) and str(meta.get("type", "")).strip().lower() == "warehouse"
     collections = [c for c in _COMPLETERS if warehouse or c not in WAREHOUSE_COLLECTIONS]
     floors = building.get("floors")
-    for floor in (floors if isinstance(floors, dict) else {}).values():
+    unplaced, delivered = [], 0
+    for template, floor in (floors if isinstance(floors, dict) else {}).items():
         rooms = floor.get("rooms") if isinstance(floor, dict) else None
         for room in rooms if isinstance(rooms, list) else []:
             if not isinstance(room, dict):
@@ -1735,6 +1844,12 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
                     if isinstance(item, dict):
                         _read_designer_form(item, room, collection)
                     used = _COMPLETERS[collection](item, room, kinds) if isinstance(item, dict) else None
+                    if collection == "docks":
+                        doors = item.get("count") if isinstance(item, dict) and _whole(item.get("count"), 1, 24) else 1
+                        delivered += doors
+                        if used is None:
+                            unplaced.append({"room_ref": [template, room.get("id")], "doors": doors,
+                                             "label": _dock_label(item)})
                     if used is TO_FURNITURE:
                         blocks.append(item)
                     elif used is None:
@@ -1754,12 +1869,34 @@ def fill_3d_defaults(building, lead="لم يحدّد المصمم"):
                         filled["furniture"] += 1
                         moved += 1
     notes = _filled_notes(lead, filled) + _neutral_notes(lead, kinds["neutral"], moved)
-    gone = ["%s %d" % (REMOVED_LABELS[c], removed[c]) for c in _COMPLETERS if removed[c]]
+    gone = ["%s %d" % (REMOVED_LABELS[c], removed[c]) for c in _COMPLETERS if removed[c] and c != "docks"]
     if gone:
         notes.append("%s موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، فأُزيلت من هذه النسخة: %s."
                      % (lead, "، ".join(gone)))
+    if unplaced:
+        # A loading door is never dropped quietly (review 2026-12-01 #3): it is named
+        # here, and the review blocks approval until the plan has as many dock doors.
+        names = "، ".join(u["label"] for u in unplaced[:12]) + ("…" if len(unplaced) > 12 else "")
+        warning = ("تنبيه: أبواب التحميل %s في التصميم المسلَّم بلا جدار يمكن تحديده (لا ضلع ولا بُعد على الجدار)، "
+                   "فلم تُرسم في هذه النسخة. لا يُعتمد المستودع قبل إضافة أبواب التحميل %d."
+                   % (names, sum(u["doors"] for u in unplaced)))
+        meta = building.setdefault("meta", {}) if isinstance(building.get("meta", {}), dict) else None
+        if meta is not None:
+            meta[DOCKS_IMPORT_KEY] = {"delivered_doors": delivered, "unplaced": unplaced[:24]}
+            prior = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
+            meta["assumptions"] = [warning] + [a for a in prior if a != warning]   # first, where it is read
     _state(building, notes)
     return {"filled": filled, "removed": removed}
+
+
+DOCKS_IMPORT_KEY = "acs_import_docks"     # read by warehouse_planning.blocking_findings
+
+
+def _dock_label(dock):
+    for key in ("name", "label", "id"):
+        if _label(dock.get(key)):
+            return dock[key].strip()[:40]
+    return "رصيف"
 
 
 # ── a warehouse's enclosed rooms (live QA 2026-11-30) ─────────────────────────
@@ -1964,11 +2101,52 @@ def normalise_building(building):
     read_item_corners(building)
     state_enclosed_walls(building)
     fill_3d_defaults(building)
+    drop_unbuilt_dock_site(building)
     # Review 2026-12-01 (#10): a door the designer wrote on one room only is the
     # same opening for the room behind it; it is registered there too.
     from acs_residential_access import mirror_shared_doors
     mirror_shared_doors(building)
     return building
+
+
+# The site of a warehouse whose dock could not be placed kept its guide lines,
+# number signs, departure routes and a truck «docked» at that dock (review
+# 2026-12-01 #3, «بيتي»): the site plan showed trucks at doors the building did
+# not have. What the site draws for a dock goes with it, and is said.
+_DOCK_TOKEN = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,3}\d{1,3})(?![0-9])")
+
+
+def _dock_tokens(*values):
+    return {m.group(1).upper() for v in values if isinstance(v, str) for m in _DOCK_TOKEN.finditer(v.replace("_", " "))}
+
+
+def drop_unbuilt_dock_site(building, lead="لم يحدّد المصمم"):
+    """Remove the site items (site.features, site.trucks) named after a dock the
+    import could not place (meta.acs_import_docks); returns how many."""
+    meta = building.get("meta") if isinstance(building, dict) else None
+    record = meta.get(DOCKS_IMPORT_KEY) if isinstance(meta, dict) else None
+    site = building.get("site") if isinstance(building, dict) else None
+    if not isinstance(record, dict) or not isinstance(site, dict):
+        return 0
+    gone = set()
+    for u in record.get("unplaced") or []:
+        if isinstance(u, dict):
+            gone |= _dock_tokens(u.get("label"))
+    if not gone:
+        return 0
+    dropped = 0
+    for key in ("features", "trucks"):
+        items = site.get(key)
+        if not isinstance(items, list):
+            continue
+        kept = [i for i in items if not (isinstance(i, dict) and _dock_tokens(i.get("id"), i.get("name")) & gone)]
+        dropped += len(items) - len(kept)
+        items[:] = kept
+    if dropped:
+        _state(building, ["أُزيلت من الموقع %d من خطوط التوجيه ولوحات الأرقام ومسارات الشاحنات والشاحنات المتوقفة "
+                          "عند الأرصفة %s، لأن أبوابها غير مرسومة في المبنى." % (dropped, "، ".join(sorted(gone)))])
+    return dropped
+
 
 
 def requirements_for(building, stated=(), brief=""):

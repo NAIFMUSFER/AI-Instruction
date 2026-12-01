@@ -19,6 +19,7 @@ Stdlib only, no I/O: safe to import from ``python -S`` export gates.
 from __future__ import annotations
 
 import math
+import re
 
 SCHEMA = "acs.drafting-standards/1.0"
 
@@ -92,6 +93,26 @@ STAIR = {
     },
     # Blondel comfort rule 2R + T, used as a soft planning check only.
     "comfort_2r_plus_t_m": _rule([0.60, 0.65], "PRACTICE", "PRACTICE"),
+}
+
+# The stair ACS draws or authors when the model states none (review 2026-12-01
+# #6: drawings used the code limits themselves, riser 0.188-0.190 and tread 0.254,
+# and the default stair object had a 0.25 tread and 0.90 flights, below the IRC).
+# Comfortable values inside the code limits above: a dwelling riser of at most
+# 0.17 (0.16-0.17 for a storey), any other at most the IBC 0.178; treads 0.28-0.30
+# from 2R + T = 0.62; flights of at least the code width.
+STAIR_COMFORT = {
+    "dwelling": {
+        "riser_max_m": _rule(0.17, "PRACTICE", "PRACTICE", range_m=[0.16, 0.17]),
+        "tread_m": _rule([0.28, 0.30], "PRACTICE", "PRACTICE"),
+        "flight_width_m": _rule(1.0, "PRACTICE", "PRACTICE", note="above the IRC 0.914 m minimum"),
+    },
+    "general": {
+        "riser_max_m": _rule(0.178, "CODE_REFERENCE", "IBC2015", note="IBC 1011.5.2: 7 in maximum"),
+        "tread_m": _rule([0.28, 0.30], "PRACTICE", "PRACTICE", note="at least the IBC 0.279 m"),
+        "flight_width_m": _rule(1.2, "PRACTICE", "PRACTICE", note="above the IBC 1.118 m minimum"),
+    },
+    "two_r_plus_t_m": _rule(0.62, "PRACTICE", "PRACTICE", note="inside the 0.60-0.65 comfort band"),
 }
 
 CORRIDOR_WIDTH_MIN_M = {
@@ -268,6 +289,38 @@ def stair_ok(riser_m: float, tread_m: float, kind: str = "dwelling") -> dict:
     low, high = STAIR["comfort_2r_plus_t_m"]["value"]
     out["comfort_ok"] = low - 1e-9 <= 2 * float(riser_m) + float(tread_m) <= high + 1e-9
     return out
+
+
+# Building types that name a dwelling, matched as whole words of meta.type
+# (review 2026-12-01 #4: «warehouse» contains «house»).
+RESIDENTIAL_TYPE_WORDS = frozenset({
+    "residential", "residence", "residences", "villa", "villas", "apartment", "apartments", "flat", "flats",
+    "house", "houses", "townhouse", "townhouses", "home", "homes", "dwelling", "dwellings",
+    "سكني", "سكنية", "فيلا", "شقة", "شقق", "عمارة", "منزل", "بيت"})
+
+
+def residential_type(kind) -> bool:
+    """True when a building type names a dwelling, word by word (never inside a word)."""
+    words = re.findall(r"[^\W\d_]+", str(kind or "").lower())
+    return any(word in RESIDENTIAL_TYPE_WORDS for word in words)
+
+
+def comfortable_stair(rise_m: float, kind: str = "dwelling", even: bool = False) -> tuple[int, float, float]:
+    """(risers, riser_m, tread_m) of a comfortable stair for one rise.
+
+    The fewest risers no higher than STAIR_COMFORT's riser (an even count when
+    ``even``: two equal flights), and the tread from 2R + T = 0.62 kept within
+    0.28-0.30. Never below the code limits of STAIR for ``kind``."""
+    comfort = STAIR_COMFORT[kind]
+    step = comfort["riser_max_m"]["value"] * (2 if even else 1)
+    count = max(1, int(math.ceil(float(rise_m) / step - 1e-9)))
+    risers = max(2, count * 2 if even else count)
+    riser = float(rise_m) / risers
+    low, high = comfort["tread_m"]["value"]
+    # On a 5 mm grid (the same arithmetic as the default stair in stairs.mjs).
+    tread = math.floor((STAIR_COMFORT["two_r_plus_t_m"]["value"] - 2 * riser) * 200 + 0.5) / 200
+    tread = max(min(high, max(low, tread)), STAIR[kind]["tread_min_m"]["value"])
+    return risers, riser, tread
 
 
 def corridor_ok(width_m: float, context: str = "within_dwelling") -> bool:

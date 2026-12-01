@@ -338,18 +338,105 @@ class Normalise(unittest.TestCase):
         self.assertEqual([(d["width"], d["height"], d["count"], d["pitch"]) for d in hall["docks"]],
                          [(3.0, 3.0, 1, 4.0), (4.5, 3.0, 3, 4.5)])
         notes = building["meta"]["assumptions"]
-        self.assertEqual(len(notes), 9, notes)
+        self.assertEqual(len(notes), 10, notes)
         self.assertIn("لم يحدّد المصمم ارتفاع 1 عنصرًا لا يعرف المجسّم نوعه، فرُسمت كتلًا محايدة بمساحتها المرسومة "
                       "وبارتفاع افتراضي لفئتها: المعدات والمضخات 1.2 م (1).", notes)
         self.assertEqual(notes[-1], "لم يحدّد المصمم موضع بعض العناصر أو أبعادها، أو لم تكن قيمها صالحة للمجسّم، "
                                     "فأُزيلت من هذه النسخة: عناصر الفراغات 3، نقاط الكهرباء والإنارة 2، "
-                                    "الرفوف 2، الممرات 1، محطات العمل 1، أبواب التحميل 1.")
+                                    "الرفوف 2، الممرات 1، محطات العمل 1.")
+        # Review 2026-12-01 #3: a loading door is never one count in that list. It is named
+        # first, and the plan records it so the review blocks until the door is drawn.
+        self.assertEqual(notes[0], "تنبيه: أبواب التحميل رصيف في التصميم المسلَّم بلا جدار يمكن تحديده (لا ضلع ولا "
+                                   "بُعد على الجدار)، فلم تُرسم في هذه النسخة. لا يُعتمد المستودع قبل إضافة أبواب التحميل 1.")
+        self.assertEqual(building["meta"][D.DOCKS_IMPORT_KEY],
+                         {"delivered_doors": 5, "unplaced": [{"room_ref": ["level_0", "hall"], "doors": 1, "label": "رصيف"}]})
         self.assertEqual(D.fill_3d_defaults(copy.deepcopy(building))["removed"], dict.fromkeys(D.COMPLETED_COLLECTIONS, 0))
         # Outside a warehouse the handoff does not check racks, lanes, stations or docks: they are left as drawn.
         home = {"meta": {"type": "residential"}, "floors": {"g": {"rooms": [{"id": "r", "racks": [{"x": 0}]}]}}}
         D.fill_3d_defaults(home)
         self.assertEqual(home["floors"]["g"]["rooms"][0]["racks"], [{"x": 0}])
         self.assertNotIn("assumptions", home["meta"])
+
+    def test_docks_written_by_position_keep_their_doors_and_the_review_blocks_a_lost_one(self):
+        """Review 2026-12-01 #3 («بيتي», 6e7b8b48): the brief stated R01/R02 and S01/S02 with 3 m
+        doors; the designer wrote them by position, the import removed all four, the site kept
+        trucks «docked» at them, and the warehouse was approved with no loading door."""
+        import acs_plan_review as R
+        from acs_plan_bridge import existing_geometry_verifier
+        brief = "مستودع قطع غيار. على الواجهة الجنوبية أربعة أرصفة: R01 وR02 للاستلام، وS01 وS02 للشحن، لكل رصيف باب 3 م."
+
+        def warehouse(docks_in=None, docks_out=None):
+            return {"meta": {"type": "warehouse"}, "site": {"w": 80, "d": 100, "features": [
+                        {"id": "GUIDE-R01-W", "kind": "dock_guide", "line": [[12.4, 58.3], [12.4, 76]], "name": "خط توجيه R01"},
+                        {"id": "SIGN-S02", "kind": "dock_sign", "name": "S02", "rect": [55.4, 58, 1.2, 0.05]},
+                        {"id": "SITE-COURT", "kind": "paving", "name": "ساحة المناورة", "rect": [0, 58, 80, 42]}],
+                        "trucks": [{"id": "TRK-R01", "state": "docked", "name": "شاحنة متوقفة عند R01"}]},
+                    "floor_height": 12, "wall_h": 12, "wall_t": 0.3,
+                    "levels": [{"id": "L0", "index": 0, "template": "level_0"}],
+                    "floors": {"level_0": {"rooms": [
+                        {"id": "storage", "name": "التخزين", "role": "storage", "walls": "none", "rect": [10, 18, 60, 30]},
+                        {"id": "receiving", "name": "الاستلام", "role": "receiving", "walls": "none", "rect": [10, 48, 14, 10],
+                         "doors": [], "windows": [], "docks": docks_in or []},
+                        {"id": "outbound", "name": "تجهيز صادر", "role": "shipping", "walls": "none", "rect": [46, 48, 14, 10],
+                         "doors": [], "windows": [], "docks": docks_out or []},
+                        {"id": "middle", "name": "تعبئة", "role": "packing", "walls": "none", "rect": [24, 48, 22, 10],
+                         "doors": [{"id": "staff", "edge": "S", "offset": 11, "width": 1.2}], "windows": []}]}}}
+
+        def review(model):
+            ws = R.PlanWorkspace(verifier=existing_geometry_verifier)
+            rev = ws.propose(model, brief=brief, requirements=[], expected_head=None, note="test")
+            return ws.review(rev.id)
+        # Four forms a designer writes a dock in: plan centre, room centre, a strip, a position.
+        built = warehouse([{"id": "R01", "x": 14, "z": 58, "width": 3}, {"id": "R02", "x": 10, "z": 10}],
+                          [{"id": "S01", "rect": [47.5, 57.8, 3, 0.4]}, {"id": "S02", "position": [56, 58.4], "edge": "south"}])
+        D.normalise_building(built)
+        rooms = {r["id"]: r for r in built["floors"]["level_0"]["rooms"]}
+        self.assertEqual([(d["id"], d["edge"], d["offset"]) for d in rooms["receiving"]["docks"] + rooms["outbound"]["docks"]],
+                         [("R01", "S", 4.0), ("R02", "S", 10.0), ("S01", "S", 3.0), ("S02", "S", 10.0)])
+        self.assertTrue(all({"x", "z", "rect", "position"}.isdisjoint(d) for d in rooms["receiving"]["docks"]))
+        admitted_by_the_handoff(built)
+        self.assertNotIn(D.DOCKS_IMPORT_KEY, built["meta"])
+        self.assertEqual(len(built["site"]["features"]), 3, "the docks exist: their site stays")
+        self.assertNotIn("WAREHOUSE_NO_LOADING_DOORS", {i["code"] for i in review(built)["issues"]})
+        # Docks whose wall cannot be told: named, recorded, their site items go, and approval is refused.
+        lost = warehouse([{"id": "R01", "x": 14, "z": 52}], [{"id": "S02", "rect": [46, 55, 3, 3]}])
+        D.normalise_building(lost)
+        self.assertEqual([r.get("docks") for r in lost["floors"]["level_0"]["rooms"][1:3]], [[], []])
+        self.assertEqual(lost["meta"][D.DOCKS_IMPORT_KEY]["delivered_doors"], 2)
+        self.assertEqual([u["label"] for u in lost["meta"][D.DOCKS_IMPORT_KEY]["unplaced"]], ["R01", "S02"])
+        notes = lost["meta"]["assumptions"]
+        self.assertTrue(notes[0].startswith("تنبيه: أبواب التحميل R01، S02"), notes[0])
+        self.assertEqual([f["id"] for f in lost["site"]["features"]], ["SITE-COURT"], "no guide or sign at a door that is not there")
+        self.assertEqual(lost["site"]["trucks"], [])
+        self.assertTrue(any("أُزيلت من الموقع 3" in n for n in notes), notes)
+        result = review(lost)
+        self.assertFalse(result["can_approve"])
+        [issue] = [i for i in result["issues"] if i["code"] == "WAREHOUSE_NO_LOADING_DOORS"]
+        self.assertIn("والمذكور في الوصف 4", issue["message"])
+        self.assertIn("R01، S02", issue["message"])
+        # One of the four drawn: fewer than the brief states.
+        some = warehouse([{"id": "R01", "edge": "S", "offset": 4}])
+        D.normalise_building(some)
+        [issue] = [i for i in review(some)["issues"] if i["code"].startswith("WAREHOUSE_")]
+        self.assertEqual(issue["code"], "WAREHOUSE_DOCKS_FEWER_THAN_STATED")
+        self.assertIn("في المخطط 1 من أبواب التحميل، والمطلوب 4 كما في الوصف", issue["message"])
+
+    def test_a_warehouse_with_dock_zones_and_no_loading_door_is_not_approvable(self):
+        import warehouse_planning as W
+        model = {"meta": {"type": "warehouse"}, "site": {"w": 40, "d": 40}, "levels": [{"index": 0, "template": "g"}],
+                 "floors": {"g": {"rooms": [{"id": "rec", "role": "receiving", "rect": [0, 0, 20, 20]},
+                                            {"id": "st", "role": "storage", "rect": [20, 0, 20, 20]}]}}}
+        self.assertEqual([f["code"] for f in W.blocking_findings(model, "مستودع")], ["WAREHOUSE_NO_LOADING_DOORS"])
+        self.assertEqual(W.blocking_findings(model, "مستودع", transcription=True)[0]["severity"], "advisory",
+                         "the owner's own drawing that states no docks is told")
+        model["floors"]["g"]["rooms"][0]["doors"] = [{"edge": "N", "offset": 5, "width": 3.2, "kind": "roller"}]
+        self.assertEqual(W.blocking_findings(model, "مستودع"), [], "a truck door is a loading door")
+        model["floors"]["g"]["rooms"][0]["role"] = "storage"
+        model["floors"]["g"]["rooms"][0]["doors"] = []
+        self.assertEqual(W.blocking_findings(model, "مستودع")[0]["severity"], "advisory", "no dock zone, nothing stated")
+        self.assertEqual((W.brief_dock_count("رصيفَي تحميل"), W.brief_dock_count("الأرصفة الأربعة"),
+                          W.brief_dock_count("رصيف المشاة بعرض 2 م"), W.brief_dock_count("10 أوجه تحميل"),
+                          W.brief_dock_count("6 loading docks")), (2, 4, None, None, 6))
 
     def test_the_stated_defaults_are_the_3d_compilers_own(self):
         import acs_compiler as C

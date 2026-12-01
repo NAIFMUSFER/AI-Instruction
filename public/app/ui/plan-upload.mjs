@@ -7,7 +7,9 @@ export const TRANSCRIPTION={
   confirm:'أعتمد هذه النسخة كمخطط مقروء من ملفي (نقل مبدئي): الأبواب والنوافذ المرئية فقط مرسومة، ولم يُتحقق من الإنارة أو مسارات الوصول. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
   ready:'المخطط مقروء من ملفك؛ الأبواب والنوافذ المرئية فقط مرسومة. الملاحظات الاستشارية لا تمنع اعتماده كنسخة منقولة مبدئية.',
   approved:'حُفظ اعتماد المخطط المقروء من ملفك كنسخة منقولة مبدئية. يمكنك الآن تحويلها أو تصديرها.',
-  issues:{PLAN_SOURCE_TRANSCRIPTION:'مخطط مقروء من ملفك',DOOR_NOT_VISIBLE:'باب غير ظاهر في ملفك',PATH_NOT_VISIBLE:'مسار وصول غير ظاهر في ملفك',LIGHTING_NOT_DECLARED:'نقاط الإنارة لم تُحدَّد بعد',TRANSCRIPTION_ACKNOWLEDGEMENT_REQUIRED:'أكد اعتماد المخطط كنسخة مقروءة من ملفك'},
+  issues:{PLAN_SOURCE_TRANSCRIPTION:'مخطط مقروء من ملفك',DOOR_NOT_VISIBLE:'باب غير ظاهر في ملفك',PATH_NOT_VISIBLE:'مسار وصول غير ظاهر في ملفك',LIGHTING_NOT_DECLARED:'نقاط الإنارة لم تُحدَّد بعد',TRANSCRIPTION_ACKNOWLEDGEMENT_REQUIRED:'أكد اعتماد المخطط كنسخة مقروءة من ملفك',
+    // Review 2026-12-01 #9 (acs_residential_access.entry_findings): they block a read's approval.
+    NO_EXTERIOR_DOOR:'لا باب خارجي في الدور الأرضي',ROOM_UNREACHABLE:'فراغ لا يُوصل إليه بباب مرسوم'},
 };
 // Limits shared with the engine (acs_plan_sources / acs_upload_security):
 // 5 MB stored file, 40 MP and 12000 px per side at most, and the vision read's
@@ -112,7 +114,8 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   <div id="cwScaleKnown" hidden><label for="cwScaleLabel">ما العنصر؟</label><input id="cwScaleLabel" maxlength="80" autocomplete="off" placeholder="مثال: عرض المجلس" data-mutate><label for="cwScaleMeters">طوله بالمتر</label><input id="cwScaleMeters" inputmode="decimal" autocomplete="off" placeholder="مثال: 5" data-mutate></div>
   <label for="cwSourceNorth">أين الشمال في الرسم؟</label><select id="cwSourceNorth" data-mutate><option value="">اختر الاتجاه</option><option value="up">أعلى الصفحة</option><option value="down">أسفل الصفحة</option><option value="left">يسار الصفحة</option><option value="right">يمين الصفحة</option><option value="arrow">اقرأ سهم الشمال من الرسم</option></select></fieldset>
   <label for="cwSourceMode">ماذا نفعل بالمخطط؟</label><select id="cwSourceMode" data-mutate><option value="preserve">قراءة التوزيع الحالي للمراجعة</option><option value="revise">اقتراح تعديلات حسب وصفي</option><option value="complete">قراءة المخطط ثم إكمال الأبواب (تصميم كامل)</option></select>
-  <p class="cw-muted">القراءة لا تضمن دقة كل العناصر؛ ستراجع المسودة بجانب الأصل قبل اعتمادها.</p></div>`;
+  <label class="cw-check"><input id="cwPlanReread" type="checkbox" data-mutate>اقرأ الملف من جديد حتى لو قُرئ من قبل (قراءة جديدة مدفوعة)</label>
+  <p class="cw-muted">القراءة لا تضمن دقة كل العناصر؛ ستراجع المسودة بجانب الأصل قبل اعتمادها. الملف الذي قُرئ من قبل بالطلب نفسه تُستعمل قراءته السابقة مجانًا، فتبقى مقاساته كما هي.</p></div>`;
   $('cwBriefForm').querySelector('h2').after(section);
   function notice(text){$('cwSourceStatus').textContent=text;}
   async function api(body){
@@ -273,7 +276,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   }
   // The quick generator's fields open and close with the root's classes.
   if(typeof MutationObserver==='function')new MutationObserver(plotWords).observe(root,{attributes:true,attributeFilter:['class']});
-  function sync(){plotWords();const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!$('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters','cwDxfUnit'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
+  function sync(){plotWords();const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!$('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters','cwDxfUnit','cwPlanReread'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
   $('cwStartMode').addEventListener('change',()=>{$('cwUploadPanel').hidden=$('cwStartMode').value!=='upload';renderFloors();persist();});
   $('cwLevels')?.addEventListener('input',renderFloors);
   $('cwSourceMode').addEventListener('change',persist);
@@ -414,12 +417,14 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
       // The plan comes first (QA 2026-11-29: with nothing saved the owner was asked
       // about the scale); then the scale and north of the saved drawing.
       const n=levels(),mode=$('cwSourceMode').value;
+      // Review 2026-12-01 #12: a file read before is not read again unless the owner asks.
+      const again=$('cwPlanReread').checked?{reread:true}:{};
       if(!rows.length||n<2&&!selected)throw new Error(ready&&file?'احفظ المخطط أولًا بزر «حفظ المخطط في المشروع»، ثم تابع.':'احفظ المخطط أو اختر ملفًا محفوظًا أولًا.');
-      if(n<2)return {source_id:selected,source_mode:mode,source_read:axes()};
+      if(n<2)return {source_id:selected,source_mode:mode,source_read:axes(),...again};
       const floors=[...Array(n).keys()].map(i=>floorMap[i]);
       const missing=floors.findIndex(id=>!id);if(missing>=0)throw new Error('اختر مخطط '+FLOORS[missing]+' في «أي مخطط لكل دور؟» قبل المتابعة.');
       if(new Set(floors).size!==n)throw new Error('اختر صفحة مختلفة لكل دور.');
-      return {source_id:floors[0],source_mode:mode,source_read:{...axes(),floors:floors.map((source_id,level)=>({source_id,level}))}};
+      return {source_id:floors[0],source_mode:mode,source_read:{...axes(),floors:floors.map((source_id,level)=>({source_id,level}))},...again};
     },
     // Read with the drawing's own dimensions (or one known length), the plot's width
     // and depth are not needed (acs_plan_sources._scale asks for them only for «extent»).

@@ -945,6 +945,20 @@ class PlanWorkspace:
                 blocking, advisories = plot_check(model, plot)
                 issues.extend(blocking)
                 scopes["plot_rules"] = "FAIL" if blocking else "PASS"
+        elif not geometry_issues:
+            # Review 2026-12-01 #8: every residential revision is measured, against
+            # the defaults when nothing was stated (told, not blocking).
+            from acs_plot_rules import default_check
+            blocking, advisories = default_check(model, rev.brief, json.loads(rev.requirements_json), transcription)
+            issues.extend(blocking)
+        # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
+        # a plan read from the owner's file that no drawn door reaches, block.
+        # #6: a stair room too small for its stair, or a flight drawn narrower, is told.
+        if not geometry_issues:
+            from acs_residential_access import entry_findings
+            from acs_life_safety import stair_advisories
+            issues.extend(entry_findings(model, transcription))
+            advisories = advisories + stair_advisories(model)
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.
         # Malformed geometry already blocks; the dwelling is then not read.
@@ -999,6 +1013,11 @@ class PlanWorkspace:
         if not geometry_issues:
             from warehouse_planning import check as warehouse_check
             warehouse_notes = warehouse_check(model, json.loads(rev.requirements_json))
+            # Review 2026-12-01 #3: a warehouse without its loading doors blocks.
+            from warehouse_planning import blocking_findings as warehouse_blocking
+            found = warehouse_blocking(model, rev.brief, json.loads(rev.requirements_json), transcription)
+            issues.extend(f for f in found if f["severity"] == "error")
+            warehouse_notes = warehouse_notes + [f for f in found if f["severity"] != "error"]
             advisories = advisories + warehouse_notes
         ready = not issues and all(
             scopes[k] == "PASS" or (transcription and k in ("topology", "vertical_circulation")
@@ -1013,7 +1032,7 @@ class PlanWorkspace:
                   "coverage": coverage}
         advisories = advisories + brief_notes
         if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes \
-                or brief_notes:
+                or brief_notes or advisories:
             result["advisories"] = notes + advisories  # never block approval
         if transcription:
             result["transcription"] = True

@@ -27,7 +27,8 @@ for(const form of ['U_RETURN','',null,'spiral'])assert.throws(()=>ctx.probe({...
 const legacy={...stair};delete legacy.form;assert.equal(ctx.probe(legacy).length,21,'absent legacy form retains existing behavior without a physical U claim');
 assert.throws(()=>ctx.probe({...stair,rot:45}),/STAIR_ROTATION_UNSUPPORTED/,'unsupported opening rotation cannot be rendered as an accepted flight');
 vm.runInContext('globalThis.compileCapture=model=>{captured.length=0;compile(model);return JSON.parse(JSON.stringify(captured));};Object.assign(globalThis,{withDefaultStairs,stairConnections,compileArchitecture});',ctx);
-const base={wall_t:.2,wall_h:3,floor_height:3.2,levels:[{index:0,template:'core'},{index:1,template:'core'}],floors:{core:{rooms:[{id:'s',role:'stairs',core_id:'c',rect:[0,0,4,4],doors:[{edge:'N',offset:2,width:1}],floor_color:'#cccccc',ceiling_color:'#ffffff'}]}}};
+// The default stair is the comfortable one (10 risers a flight at 3.2 m), in a 5 x 5 m core (review 2026-12-01 #6).
+const base={wall_t:.2,wall_h:3,floor_height:3.2,levels:[{index:0,template:'core'},{index:1,template:'core'}],floors:{core:{rooms:[{id:'s',role:'stairs',core_id:'c',rect:[0,0,5,5],doors:[{edge:'N',offset:2,width:1}],floor_color:'#cccccc',ceiling_color:'#ffffff'}]}}};
 const overlap=(a,b)=>Math.max(0,Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]));
 const footprint=box=>[box.center[0]-box.size[0]/2,box.center[2]-box.size[2]/2,box.size[0],box.size[2]];
 for(const edge of ['N','E','S','W']){
@@ -44,7 +45,7 @@ for(const edge of ['N','E','S','W']){
  assert.ok(finish.length>1);for(const box of finish)assert.ok(overlap(footprint(box),opening)<1e-6,'floor finish cannot re-cover the opening');
  const ceiling=compiled.filter(box=>box.tag.startsWith('FLOOR|F0|s|ceil'));
  assert.ok(ceiling.length>1);for(const box of ceiling)assert.ok(overlap(footprint(box),opening)<1e-6,'source ceiling cannot block the physical flight');
- assert.equal(compiled.filter(box=>box.tag.startsWith('OBJ|F0|s|')).length,17);
+ assert.equal(compiled.filter(box=>box.tag.startsWith('OBJ|F0|s|')).length,19,'nine treads each side and one mid landing');
  assert.equal(compiled.filter(box=>box.tag.startsWith('OBJ|F1|s|')).length,0,'top level has no fictitious outbound flight');
  assert.equal(JSON.stringify(model),before,'rendering preserves canonical geometry and provenance');
  const stale=structuredClone(model);stale.levels[1].elevation=4.2;

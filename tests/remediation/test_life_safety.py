@@ -54,6 +54,39 @@ class Exits(unittest.TestCase):
         found = L.check(building("residential", 2, FLATS + [small]))
         self.assertEqual([f["code"] for f in found], ["STAIR_FIT", "STAIR_FIT"])
 
+    def test_the_building_type_is_read_word_by_word(self):
+        """Review 2026-12-01 #4: «warehouse» contains «house», so a warehouse was checked
+        against the dwelling stair limits (0.196 / 0.254 / 0.914) instead of 0.178 / 0.279 / 1.118."""
+        for kind, dwelling in (("warehouse", False), ("Warehouse", False), ("clinic", False), ("polyclinic", False),
+                               ("apartment", True), ("apartment_building", True), ("villa", True),
+                               ("residential", True), ("guest_house", True), ("townhouse", True),
+                               ("فيلا", True), ("مستودع", False), ("", False)):
+            with self.subTest(kind=kind):
+                self.assertEqual(L._residential({"meta": {"type": kind}}), dwelling)
+        # A 2.4 m wide stair room (2.2 m clear) holds two 0.914 m dwelling flights, not two 1.118 m ones.
+        stair = dict(STAIR, rect=[10, 10, 2.4, 5.6])
+        self.assertEqual(L.check(building("villa", 2, FLATS + [stair])), [])
+        self.assertEqual([f["code"] for f in L.check(building("warehouse", 2, FLATS + [stair]))
+                          if f["code"] == "STAIR_FIT"], ["STAIR_FIT"] * 2)
+
+    def test_stair_rooms_are_measured_clear_of_their_walls_and_a_fitted_flight_is_told(self):
+        """Review 2026-12-01 #6: the stair room was measured on its wall centrelines (less a
+        0.1 m well), so a room one wall too narrow passed; a stated flight drawn narrower to fit
+        its room was silent."""
+        # 2.1 m between centrelines is 1.9 m clear: two 0.914 m flights and a 0.1 m well need 1.928 m.
+        narrow = dict(STAIR, rect=[10, 10, 2.1, 5.6])
+        self.assertEqual([f["code"] for f in L.check(building("villa", 2, FLATS + [narrow]))], ["STAIR_FIT"] * 2)
+        b = building("villa", 2, FLATS + [narrow]); b["wall_t"] = 0.1
+        self.assertEqual(L.check(b), [], "with 0.1 m walls it is 2.0 m clear")
+        stated = dict(STAIR, rect=[10, 10, 2.4, 5.6], stair={"flight_w": 1.15})   # 971d30a9: 2.30 m in 2.20 m
+        found = L.check(building("villa", 2, FLATS + [stated]))
+        self.assertEqual([(f["code"], f["blocking"]) for f in found], [("STAIR_FLIGHT_FITTED", False)] * 2)
+        self.assertIn("بعرض 1.10 م", found[0]["ar"])
+        notes = L.stair_advisories(building("villa", 2, FLATS + [stated]))
+        self.assertEqual([(n["code"], n["severity"], n["room_ref"]) for n in notes],
+                         [("STAIR_FLIGHT_FITTED", "advisory", ["typ", "stair_1"])], "once for its core")
+        self.assertEqual(L.summary_ar(found), [], "never one of the import's safety warnings")
+
     def test_a_crowded_room_needs_two_exits_not_a_door_to_its_store(self):
         """office (pilot): a 148 m2 showroom with one glass door out and two doors
         into its store and WC."""

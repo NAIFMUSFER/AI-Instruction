@@ -333,7 +333,9 @@ def accept_room_finding(store, project_id, actor_id, command):
 
 
 def generation_command(command):
-    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program"})
+    out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread"})
+    if "reread" in out and (out["reread"] is not True or "source_id" not in out):
+        raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
     if "source_id" in out:
         from acs_plan_sources import identity
         identity(out["source_id"])
@@ -679,6 +681,20 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         kwargs["program"] = command["program"]
     source_receipt = None
     target = "acs_workspace_service:generate_plan_candidate"
+    if command.get("source_id") and command.get("reread") is not True and not command.get("resume_job_id"):
+        # The same file read before for the same request: that reading, free (#12).
+        import acs_plan_sources as PS
+        prior = PS.prior_reading(store, project_id, actor_id, command, PS.read_options(command), "generate",
+                                 PS.read_options)
+        if prior is not None:
+            try:
+                return admit_prior_reading(store, project_id, actor_id, command, prior,
+                                           note=PS.REUSED_READING + " · " + adoption_marker(command["job_id"]),
+                                           source_receipt=PS.source_receipt(store, project_id, command))
+            except PlanError as exc:
+                if exc.code == "STALE_REVISION":
+                    raise
+                # Not savable here (locks, roof preference): the owner's paid read goes ahead.
     if command.get("source_id"):
         from acs_plan_sources import read_inputs
         kwargs["plan_source"], source_receipt = read_inputs(store, project_id, command)
@@ -800,6 +816,40 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
     _view_result(ws, "generate", revision.id)  # stage-aware 2D projection admission before write
     if on_progress:
         on_progress({"phase":"SAVING"})
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return revision.id
+
+
+def admit_prior_reading(store, project_id, actor_id, command, prior, *, note, requirements=None,
+                        source_receipt=None):
+    """Save an earlier reading of the same file (acs_plan_sources.prior_reading)
+    as a new revision of this project: no provider call (review 2026-12-01 #12).
+
+    The earlier revision's model is taken as it was saved and checked again like
+    any revision on this project's head; its plan receipt names this project's
+    own sources. The reading is said first in the assumptions. Returns the new
+    revision id; raises PlanError when it cannot be saved here."""
+    import acs_plan_sources as PS
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if ws.head != expected:
+        raise PlanError("STALE_REVISION", "تغيّرت النسخة. افتح آخر نسخة قبل القراءة.")
+    earlier = ws if prior.get("same_project") else workspace(store, prior["project_id"], actor_id)
+    building = json.loads(canonical(earlier.get(prior["revision_id"]).model))
+    meta = building.setdefault("meta", {})
+    if not isinstance(meta, dict):
+        raise PlanError("INVALID_PLAN", "النموذج السابق غير صالح للنقل.")
+    meta.pop("acs_plan_source", None)
+    if source_receipt:
+        meta["acs_plan_source"] = source_receipt
+    notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
+    meta["assumptions"] = [PS.reused_note(prior)] + [n for n in notes if not str(n).startswith(PS.REUSED_READING)]
+    if callable(requirements):
+        requirements = requirements(building)
+    revision = ws.propose(building, brief=command["brief"],
+                          requirements=command["requirements"] if requirements is None else requirements,
+                          expected_head=expected, note=note)
+    _view_result(ws, "generate", revision.id)
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return revision.id
 

@@ -954,7 +954,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             soft = [i for i in program if i.get('requirement_id') in villa_rows]
             program = [i for i in program if i.get('requirement_id') not in villa_rows]
             if geometry_ok:
-                soft += layout_findings(value, requirements)
+                soft += layout_findings(value, requirements, brief)
         if floors is not None and geometry_ok:
             soft += floor_findings(value, floors, requirements)
         # Blocking in the review («معلّق») but never a failed job: the openings

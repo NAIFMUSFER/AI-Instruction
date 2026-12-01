@@ -393,6 +393,79 @@ def _resource_limited(model, levels):
     return size>MAX_DEFAULT_BYTES or nodes>MAX_DEFAULT_NODES
 
 
+CODE_MIN_ENTRY_M = .85
+
+
+def _default_profiles(h, model):
+    """(risers per flight, tread, flight width, entry landing, mid landing) of the
+    default U stair, most comfortable first (review 2026-12-01 #6: it was 9 risers
+    per flight, a 0.25 tread and 0.90 flights, below the IRC's 0.254 and 0.914):
+    landings as deep as its flights. Then the code-minimum stair for a core too
+    small for it (the 4 x 4 m core of the residential layouts): never below the
+    code limits of acs_drafting_standards.STAIR, its half landing as deep as a
+    flight, its entry strip CODE_MIN_ENTRY_M (the floor beyond the core's door
+    completes it, as the 0.9 m strip of the old default did)."""
+    import acs_drafting_standards as STD
+    if not _number(h) or h<=0:
+        return []
+    kind='dwelling' if STD.residential_type((model.get('meta') or {}).get('type','residential')) else 'general'
+    code=STD.STAIR[kind]
+    risers,_,tread=STD.comfortable_stair(h,kind,even=True)
+    width=STD.STAIR_COMFORT[kind]['flight_width_m']['value']
+    n=max(2,math.ceil(h/(2*code['riser_max_m']['value'])-1e-9))
+    return [(risers//2,tread,width,width,width),
+            (n,code['tread_min_m']['value'],code['width_min_m']['value'],CODE_MIN_ENTRY_M,code['width_min_m']['value'])]
+
+
+def _default_stair(model, core, level, elev, room, target, target_elev, profile):
+    """One default U stair object for one core connection, or (None, code)."""
+    rc=room.get('rect'); wall=model.get('wall_t')
+    if not isinstance(rc,list) or len(rc)!=4 or any(not _number(v) for v in rc) or not _number(wall) or wall<=0:
+        return None,'STAIR_CORE_DIMENSION_NOT_SPECIFIED'
+    doors=room.get('doors') or []
+    edges={d.get('edge') for d in doors if isinstance(d,dict)}
+    if len(edges)!=1 or len(doors)!=1 or next(iter(edges),None) not in ('N','E','S','W'):
+        return None,'STAIR_ENTRY_UNSUPPORTED'
+    door=doors[0]; edge=door['edge']; rot={'N':0,'E':90,'S':180,'W':270}[edge]
+    h=target_elev-elev
+    if not 2.4-EPS<=h<=3.6+EPS:
+        return None,'STAIR_DEFAULT_RISE_UNSUPPORTED'
+    n,tread,flight,entry,mid=profile
+    gap=.1
+    w,d=_q(2*flight+gap),_q(entry+(n-1)*tread+mid); fw,fd=(w,d) if rot%180==0 else (d,w)
+    if rc[2]<fw+wall-EPS or rc[3]<fd+wall-EPS:
+        return None,'STAIR_CORE_TOO_SMALL'
+    offset=door.get('offset'); width=door.get('width')
+    if not _number(offset) or not _number(width) or width<=0 or width>w:
+        return None,'STAIR_ENTRY_UNSUPPORTED'
+    # Centre the entry strip on the actual door, placing its outer
+    # edge at the internal wall face. No room dimension is changed.
+    x=offset if edge in ('N','S') else (wall/2+d/2 if edge=='W' else rc[2]-wall/2-d/2)
+    z=offset if edge in ('E','W') else (wall/2+d/2 if edge=='N' else rc[3]-wall/2-d/2)
+    if x-fw/2<wall/2-EPS or x+fw/2>rc[2]-wall/2+EPS or z-fd/2<wall/2-EPS or z+fd/2>rc[3]-wall/2+EPS:
+        return None,'STAIR_ENTRY_UNSUPPORTED'
+    base=_id('stairs_'+core+'_'+str(level['index'])+'_'+str(target['index']))
+    used_ids={item.get('id') for values in room.values() if isinstance(values,list)
+              for item in values if isinstance(item,dict) and isinstance(item.get('id'),str)}
+    object_id=base;k=2
+    while object_id in used_ids:
+        suffix='_'+str(k);object_id=base[:160-len(suffix)]+suffix;k+=1
+    obj={'id':object_id,
+         'kind':'stairs','form':'u_return','x':_q(x),'z':_q(z),'y':0,'w':w,'d':d,'h':_q(h),
+         'rot':rot,'count':1,'pitch':1,'dir':'x',
+         'stair':{'schema':'acs.stair/1','source_level_index':level['index'],'target_level_index':target['index'],
+             'source_elevation_m':elev,'target_elevation_m':target_elev,'flight_width_m':flight,'gap_m':gap,
+             'tread_m':tread,'risers_per_flight':n,'entry_landing_m':entry,'mid_landing_m':mid,
+             'landing_thickness_m':.15},
+         'stair_provenance':{'source':'system_default','source_room_id':room.get('id'),'core_id':core}}
+    geometry=resolve_stair_geometry(obj)
+    arrival=_world_rect(geometry['arrival'],obj,room)
+    target_room=next(r for r in _cores(model,target) if r.get('core_id')==core)
+    if not _entry_matches(target_room,arrival,rot,wall):
+        return None,'STAIR_ENTRY_UNSUPPORTED'
+    return obj,None
+
+
 def with_default_stairs(model):
     """Author defaults only at a fresh-generation boundary; return (model, report, reason).
 
@@ -443,48 +516,15 @@ def with_default_stairs(model):
         proposed=[]
         if not code:
             for (level,elev,room),(target,target_elev,_) in zip(chain,chain[1:]):
-                rc=room.get('rect'); wall=model.get('wall_t')
-                if not isinstance(rc,list) or len(rc)!=4 or any(not _number(v) for v in rc) or not _number(wall) or wall<=0:
-                    code='STAIR_CORE_DIMENSION_NOT_SPECIFIED';break
-                doors=room.get('doors') or []
-                edges={d.get('edge') for d in doors if isinstance(d,dict)}
-                if len(edges)!=1 or len(doors)!=1 or next(iter(edges),None) not in ('N','E','S','W'):
-                    code='STAIR_ENTRY_UNSUPPORTED';break
-                door=doors[0]; edge=door['edge']; rot={'N':0,'E':90,'S':180,'W':270}[edge]
-                # Explicit conceptual profile, not a code-derived dimension.
-                h=target_elev-elev
-                if not 2.4-EPS<=h<=3.6+EPS:
-                    code='STAIR_DEFAULT_RISE_UNSUPPORTED';break
-                w,d=1.9,3.8; fw,fd=(w,d) if rot%180==0 else (d,w)
-                if rc[2]<fw+wall-EPS or rc[3]<fd+wall-EPS:
-                    code='STAIR_CORE_TOO_SMALL';break
-                offset=door.get('offset'); width=door.get('width')
-                if not _number(offset) or not _number(width) or width<=0 or width>w:
-                    code='STAIR_ENTRY_UNSUPPORTED';break
-                # Centre the entry strip on the actual door, placing its outer
-                # edge at the internal wall face. No room dimension is changed.
-                x=offset if edge in ('N','S') else (wall/2+d/2 if edge=='W' else rc[2]-wall/2-d/2)
-                z=offset if edge in ('E','W') else (wall/2+d/2 if edge=='N' else rc[3]-wall/2-d/2)
-                if x-fw/2<wall/2-EPS or x+fw/2>rc[2]-wall/2+EPS or z-fd/2<wall/2-EPS or z+fd/2>rc[3]-wall/2+EPS:
-                    code='STAIR_ENTRY_UNSUPPORTED';break
-                base=_id('stairs_'+core+'_'+str(level['index'])+'_'+str(target['index']))
-                used_ids={item.get('id') for values in room.values() if isinstance(values,list)
-                          for item in values if isinstance(item,dict) and isinstance(item.get('id'),str)}
-                object_id=base;n=2
-                while object_id in used_ids:
-                    suffix='_'+str(n);object_id=base[:160-len(suffix)]+suffix;n+=1
-                obj={'id':object_id,
-                     'kind':'stairs','form':'u_return','x':_q(x),'z':_q(z),'y':0,'w':w,'d':d,'h':_q(h),
-                     'rot':rot,'count':1,'pitch':1,'dir':'x',
-                     'stair':{'schema':'acs.stair/1','source_level_index':level['index'],'target_level_index':target['index'],
-                         'source_elevation_m':elev,'target_elevation_m':target_elev,'flight_width_m':.9,'gap_m':.1,
-                         'tread_m':.25,'risers_per_flight':9,'entry_landing_m':.9,'mid_landing_m':.9,'landing_thickness_m':.15},
-                     'stair_provenance':{'source':'system_default','source_room_id':room.get('id'),'core_id':core}}
-                geometry=resolve_stair_geometry(obj)
-                arrival=_world_rect(geometry['arrival'],obj,room)
-                target_room=next(r for r in _cores(model,target) if r.get('core_id')==core)
-                if not _entry_matches(target_room,arrival,rot,wall):
-                    code='STAIR_ENTRY_UNSUPPORTED';break
+                obj=None
+                # A comfortable stair when it fits its core, else the code-minimum
+                # one; never below the code (review 2026-12-01 #6).
+                for profile in _default_profiles(target_elev-elev,model):
+                    obj,code=_default_stair(model,core,level,elev,room,target,target_elev,profile)
+                    if obj is not None:
+                        break
+                if obj is None:
+                    break
                 proposed.append((level['index'],room.get('id'),obj))
         if code:
             report['unsupported'].append({'core_id':core,'room_id':first.get('id'),'code':code})
