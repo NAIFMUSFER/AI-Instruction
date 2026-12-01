@@ -23,6 +23,16 @@
 //   buffer is not kept), then draws the view again as it was.
 //   container.acsViews  {list(), still(name, pixelRatio, read)}: the album's views,
 //   each set, drawn and the camera put back in the same task.
+//
+// The model a still is drawn from (live 2026-11-30): the designer's model shows the
+// windows as flat blue patches and no doors, the approved ACS model wooden doors
+// and framed windows. For an approved version with both models the workspace gives
+// `switchSource` and the approved model is the default; «الالتقاط من» keeps the
+// owner's own choice. A capture asked in the other model's view opens that model
+// first: the album goes on there by itself (it sets its own views), a single image
+// waits for the owner to place the camera (the still is the view as he sees it).
+
+import {asciiFileName} from './file-names.mjs';
 
 export const CAPTION='صورة تخيلية للعرض — المرجع هو المخططات والمجسّم';
 export const LIGHTING=[['day','نهار'],['sunset','غروب'],['night','ليل']];
@@ -31,6 +41,14 @@ export const MAX_BYTES=4*1024*1024;
 export const ALBUM_LABEL='ألبوم صور واقعية (6 صور)';
 export const videoLabel=seconds=>'جولة فيديو ('+seconds+' ثوانٍ)';
 export const VIEW_NAMES={front:'الواجهة الأمامية',rear:'الجهة الخلفية والحديقة',pool:'المسبح والفناء',aerial:'منظر جوي',living:'الصالة والمجلس',entrance:'المدخل من الشارع'};
+// The third view is named from what the model has (live 2026-11-30: a villa without
+// a pool showed «المسبح والفناء» on the slide, in the alt text, the video's list and
+// the file name while the confirmation said «الفناء الجانبي»): «المسبح والفناء» with
+// a pool, else «الفناء الجانبي», as ui/album-views.mjs frames it. The server keeps the
+// view's name «pool» either way. `pool`: true or false from the model, or null when
+// the page does not know it (an album of another version keeps «المسبح والفناء»).
+export const NO_POOL='الفناء الجانبي';
+export const viewLabel=(view,pool=null)=>view==='pool'&&pool===false?NO_POOL:VIEW_NAMES[view]||'';
 // What the server answers before its list arrives (acs_photoreal.prices()).
 const DEFAULT_PRICES={image:.08,album:.48,video:{5:.35,10:.7}};
 const POLL_MS=3000,POLL_LIMIT_MS=11*60*1000,ALBUM_LIMIT_MS=22*60*1000,START_TIMEOUT_MS=90000,FILE_TIMEOUT_MS=60000,VIDEO_FILE_TIMEOUT_MS=120000;
@@ -107,7 +125,31 @@ const when=render=>render?.created_at?' · '+renderDate(render.created_at):'';
 const renderLabel=render=>'صورة تخيلية · '+(LIGHT_NAMES[render?.lighting]||'')+when(render);
 const albumLabel=album=>'ألبوم صور واقعية · '+(LIGHT_NAMES[album?.lighting]||'')+when(album);
 const videoName=render=>'جولة فيديو · '+arabicNumber(render?.duration_s||5)+' ثوانٍ'+when(render);
-const stillLabel=render=>render?.kind==='album_item'?'ألبوم · '+(VIEW_NAMES[render.view_name]||'')+' · '+(LIGHT_NAMES[render.lighting]||''):renderLabel(render);
+const stillLabel=(render,pool=null)=>render?.kind==='album_item'?'ألبوم · '+viewLabel(render.view_name,pool)+' · '+(LIGHT_NAMES[render.lighting]||''):renderLabel(render);
+// How many images, in Arabic: «١ صورة»، «صورتان»، «٣ صور» … «١٠ صور»، «١١ صورة»
+// (live 2026-11-30: «(١ صور)»).
+export function photoCount(n){
+  const count=Math.max(0,Math.trunc(Number(n)||0)),tail=count%100;
+  return count===2?'صورتان':arabicNumber(count)+(tail>=3&&tail<=10?' صور':' صورة');
+}
+
+// The saved file's name (live 2026-11-30: every image and the video came out as
+// «download», and «تنزيل الكل» wrote six files over one another; ui/file-names.mjs):
+// ASCII, with «AI-render» so a shared file still says what it is (a video carries no
+// caption band), the project, what it shows and when (UTC); one name per file.
+//   ACS-4da55472-AI-render-image-sunset-2026-11-30-1931.png
+//   ACS-4da55472-AI-render-album-03-court-day-2026-11-30-2125.png
+//   ACS-4da55472-AI-render-video-5s-2026-11-30-2129.mp4
+export function renderFileName(render,project='',pool=null){
+  const id=String(project||'').replace(/[^A-Za-z0-9]/g,'').slice(0,8)||'project';
+  const at=new Date(render?.created_at),stamp=Number.isNaN(at.getTime())?'':at.toISOString().slice(0,16).replace('T','-').replace(':','');
+  const light=Object.hasOwn(LIGHT_NAMES,String(render?.lighting))?render.lighting:'';
+  const what=render?.kind==='video'?['video',(Number(render.duration_s)||5)+'s']
+    :render?.kind==='album_item'?['album',String((Number(render.album_index)||0)+1).padStart(2,'0'),
+      render.view_name==='pool'&&pool===false?'court':Object.hasOwn(VIEW_NAMES,String(render.view_name))?render.view_name:'view',light]
+    :['image',light];
+  return asciiFileName(['ACS',id,'AI-render',...what,stamp].filter(Boolean).join('-')+(render?.kind==='video'?'.mp4':'.png'),'ACS-AI-render');
+}
 
 // The download keeps the caption in the picture: a band under the image. The
 // bitmap's size is read before anything else and the bitmap closed last: a
@@ -128,9 +170,9 @@ export async function captioned(blob){
   return out;
 }
 // Inside the open dialog: the page behind a modal dialog is inert, and a link
-// there loses its file name.
+// there loses its file name. The name is ASCII (ui/file-names.mjs).
 function saveBlob(blob,name,parent){
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;parent.append(a);a.click();a.remove();
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=asciiFileName(name,'ACS-AI-render');parent.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 async function fetchFile(request,render,timeout=FILE_TIMEOUT_MS){
@@ -156,10 +198,9 @@ function openModal(dialog,focus,cleanup){
   return dialog;
 }
 const NOTE='أُعدّت بالذكاء الاصطناعي من لقطة المجسّم للعرض فقط؛ قد تختلف فيها تفاصيل عن التصميم. ليست من ملفات التسليم الهندسية.';
-const fileDate=render=>String(render?.created_at||'').slice(0,10);
 
 // The image with its caption, in a dialog.
-export async function showRender(request,render){
+export async function showRender(request,render,{project=''}={}){
   const blob=await fetchFile(request,render),url=URL.createObjectURL(blob);
   const dialog=newDialog('صورة تخيلية بالذكاء الاصطناعي');
   const figure=el('figure',null,dialog,'pr-figure');
@@ -169,7 +210,7 @@ export async function showRender(request,render){
   const actions=el('div',null,dialog,'cw-actions');
   const save=el('button','تنزيل الصورة',actions,'cw-primary');save.type='button';
   const close=el('button','إغلاق',actions);close.type='button';
-  const name='صورة-تخيلية-'+(LIGHT_NAMES[render.lighting]||'')+'-'+fileDate(render)+'.png';
+  const name=renderFileName(render,project);
   save.addEventListener('click',async()=>{save.disabled=true;try{saveBlob(await captioned(blob),name,dialog);}catch(e){saveBlob(blob,name,dialog);}finally{save.disabled=false;}});
   close.addEventListener('click',()=>dialog.close());
   return openModal(dialog,close,()=>URL.revokeObjectURL(url));
@@ -177,8 +218,9 @@ export async function showRender(request,render){
 
 // «ألبوم صور واقعية»: the six views side by side, swiped one at a time (scroll
 // snap; «السابق» / «التالي» and the arrow keys too), each with the caption and
-// its own download, and «تنزيل الكل» one file after another.
-export async function showAlbum(request,album){
+// its own download, and «تنزيل الكل» one file after another. pool: what the
+// album's model has (viewLabel), project: for the file names.
+export async function showAlbum(request,album,{project='',pool=null}={}){
   const items=(album.items||[]).slice().sort((a,b)=>(a.album_index||0)-(b.album_index||0));
   const dialog=newDialog('ألبوم صور واقعية','pr-album');
   const strip=el('div',null,dialog,'pr-strip');strip.tabIndex=0;strip.setAttribute('role','group');
@@ -187,14 +229,14 @@ export async function showAlbum(request,album){
   const slides=items.map((item,index)=>{
     const figure=el('figure',null,strip,'pr-figure pr-slide');figure.dataset.index=String(index);figure.dataset.view=item.view_name||'';
     figure.setAttribute('role','group');figure.setAttribute('aria-roledescription','صورة');
-    figure.setAttribute('aria-label',(VIEW_NAMES[item.view_name]||'')+'، '+arabicNumber(index+1)+' من '+arabicNumber(total));
+    figure.setAttribute('aria-label',viewLabel(item.view_name,pool)+'، '+arabicNumber(index+1)+' من '+arabicNumber(total));
     const frame=el('div',null,figure,'pr-frame');
     const wait=el('p',item.state==='SUCCEEDED'?'جارٍ تحميل الصورة…':item.state==='RUNNING'?'قيد الإعداد…':(hasArabic(item.error_message)?item.error_message:'تعذّرت هذه الزاوية.'),frame,'pr-wait');
     el('figcaption',CAPTION,figure,'pr-caption');
     const foot=el('div',null,figure,'pr-slide-foot');
-    el('span',(VIEW_NAMES[item.view_name]||'')+' · '+arabicNumber(index+1)+' من '+arabicNumber(total),foot,'pr-slide-name');
+    el('span',viewLabel(item.view_name,pool)+' · '+arabicNumber(index+1)+' من '+arabicNumber(total),foot,'pr-slide-name');
     const save=el('button','تنزيل هذه الصورة',foot,'pr-save');save.type='button';save.disabled=true;
-    const slide={item,figure,frame,wait,save,blob:null,url:null,name:'صورة-تخيلية-'+(item.view_name||index)+'-'+(LIGHT_NAMES[item.lighting]||'')+'-'+fileDate(item)+'.png'};
+    const slide={item,figure,frame,wait,save,blob:null,url:null,name:renderFileName(item,project,pool)};
     save.addEventListener('click',async()=>{if(!slide.blob)return;save.disabled=true;try{saveBlob(await captioned(slide.blob),slide.name,dialog);}catch(e){saveBlob(slide.blob,slide.name,dialog);}finally{save.disabled=false;}});
     return slide;
   });
@@ -231,7 +273,7 @@ export async function showAlbum(request,album){
     try{
       slide.blob=await fetchFile(request,slide.item);if(closed)break;
       slide.url=URL.createObjectURL(slide.blob);
-      const img=el('img',null,null);img.alt='صورة تخيلية واقعية للمبنى: '+(VIEW_NAMES[slide.item.view_name]||'')+'، '+(LIGHT_NAMES[slide.item.lighting]||'');img.src=slide.url;
+      const img=el('img',null,null);img.alt='صورة تخيلية واقعية للمبنى: '+viewLabel(slide.item.view_name,pool)+'، '+(LIGHT_NAMES[slide.item.lighting]||'');img.src=slide.url;
       slide.wait.replaceWith(img);slide.save.disabled=false;all.disabled=false;
     }catch(e){slide.wait.textContent=ownerError(e);}
   }
@@ -239,7 +281,7 @@ export async function showAlbum(request,album){
 }
 
 // «جولة فيديو»: the clip, played inline and muted, with the caption.
-export async function showVideo(request,render){
+export async function showVideo(request,render,{project=''}={}){
   const blob=await fetchFile(request,render,VIDEO_FILE_TIMEOUT_MS),url=URL.createObjectURL(blob.type==='video/mp4'?blob:new Blob([blob],{type:'video/mp4'}));
   const dialog=newDialog('جولة فيديو بالذكاء الاصطناعي','pr-video-dialog');
   const figure=el('figure',null,dialog,'pr-figure');
@@ -248,11 +290,12 @@ export async function showVideo(request,render){
   video.setAttribute('muted','');video.setAttribute('playsinline','');video.setAttribute('aria-label','جولة فيديو تخيلية حول المبنى، '+arabicNumber(render.duration_s||5)+' ثوانٍ');
   video.src=url;
   el('figcaption',CAPTION,figure,'pr-caption');
-  el('p','أُعدّت بالذكاء الاصطناعي من صورة تخيلية للعرض فقط؛ قد تختلف فيها تفاصيل عن التصميم. ليست من ملفات التسليم الهندسية.',dialog,'cw-muted pr-note');
+  // The clip carries no caption band (it is not re-encoded): its file name says AI-render.
+  el('p','أُعدّت بالذكاء الاصطناعي من صورة تخيلية للعرض فقط؛ قد تختلف فيها تفاصيل عن التصميم. ليست من ملفات التسليم الهندسية. الفيديو المنزَّل بلا شريط «صورة تخيلية»، واسم ملفه فيه AI-render ليبقى واضحًا أنه تخيلي إن شاركته.',dialog,'cw-muted pr-note');
   const actions=el('div',null,dialog,'cw-actions');
   const save=el('button','تنزيل الفيديو',actions,'cw-primary');save.type='button';
   const close=el('button','إغلاق',actions);close.type='button';
-  save.addEventListener('click',()=>saveBlob(blob,'جولة-فيديو-تخيلية-'+arabicNumber(render.duration_s||5)+'ث-'+fileDate(render)+'.mp4',dialog));
+  save.addEventListener('click',()=>saveBlob(blob,renderFileName(render,project),dialog));
   close.addEventListener('click',()=>dialog.close());
   openModal(dialog,close,()=>{video.pause();video.removeAttribute('src');video.load?.();URL.revokeObjectURL(url);});
   video.play?.()?.catch?.(()=>{});
@@ -333,29 +376,44 @@ export function frontToPool(renders){
 }
 
 // «صور تخيلية»: the project's renders, listed apart from the engineering files.
-export function createRenderGallery(panel,{projectId,request=client(projectId)}={}){
+// poolOf(revisionId): whether that version's model has a pool (true / false), or
+// null when the page does not know (viewLabel).
+export function createRenderGallery(panel,{projectId,request=client(projectId),poolOf=null}={}){
   const section=el('section',null,panel,'cw-renders');section.id='cwRenders';section.hidden=true;section.setAttribute('aria-labelledby','cwRendersTitle');
   el('h3','صور تخيلية',section).id='cwRendersTitle';
   el('p','صور وجولات للعرض أُعدّت بالذكاء الاصطناعي من لقطات المجسّم. ليست من ملفات التسليم الهندسية؛ المرجع هو المخططات والمجسّم.',section,'cw-muted');
   const list=el('div',null,section,'cw-actions pr-list');list.setAttribute('role','group');list.setAttribute('aria-label','صور تخيلية');
   let config=null,epoch=0,watching=null;
   const open=async(button,show)=>{button.disabled=true;try{await show();}catch(e){gallery.onError?.(ownerError(e));}finally{button.disabled=false;}};
+  // An album opened from the list is read again first: the list may be older than
+  // the album (live 2026-11-30: it read «(١ صور)» with six ready); the list follows.
+  const openAlbum=async group=>{
+    let album=group;
+    try{const fresh=(await request({action:'album_status',album_id:group.id})).album;if(fresh?.items?.length)album=fresh;}catch(e){}
+    const ready=a=>(a.items||[]).filter(i=>i.state==='SUCCEEDED').length;
+    if(ready(album)!==ready(group))gallery.refresh();
+    return showAlbum(request,album,{project:projectId(),pool:gallery.poolOf(album.items?.[0]?.revision_id)});
+  };
   const gallery={section,request,
     config:()=>config,
-    async refresh(){
+    poolOf:revisionId=>(typeof poolOf==='function'?poolOf(revisionId):null)??null,
+    // A list that could not be read (the network) is asked once more a little later.
+    async refresh(again=true){
       const mine=++epoch;let data;
-      try{data=await request({action:'list'});}catch(e){return config;}
+      try{data=await request({action:'list'});}
+      catch(e){if(again)setTimeout(()=>{if(mine===epoch)gallery.refresh(false);},POLL_MS);return config;}
       if(mine!==epoch)return config;
       config=data;list.replaceChildren();
       const groups=groupRenders(data.renders||[]).filter(g=>g.state==='SUCCEEDED'||g.state==='RUNNING');
+      const project=projectId();
       for(const group of groups){
-        const label=group.kind==='album'?albumLabel(group)+' ('+arabicNumber(group.items.filter(i=>i.state==='SUCCEEDED').length)+' صور)'
+        const label=group.kind==='album'?albumLabel(group)+' ('+photoCount(group.items.filter(i=>i.state==='SUCCEEDED').length)+')'
           :group.kind==='video'?videoName(group):renderLabel(group);
         if(group.state==='RUNNING'){el('p',label+' · قيد الإعداد…',list,'cw-muted pr-running');continue;}
         const b=el('button',label,list);b.type='button';
-        if(group.kind==='album'){b.dataset.album=group.id;b.addEventListener('click',()=>open(b,()=>showAlbum(request,group)));}
-        else if(group.kind==='video'){b.dataset.video=group.id;b.addEventListener('click',()=>open(b,()=>showVideo(request,group)));}
-        else{b.dataset.render=group.id;b.addEventListener('click',()=>open(b,()=>showRender(request,group)));}
+        if(group.kind==='album'){b.dataset.album=group.id;b.addEventListener('click',()=>open(b,()=>openAlbum(group)));}
+        else if(group.kind==='video'){b.dataset.video=group.id;b.addEventListener('click',()=>open(b,()=>showVideo(request,group,{project})));}
+        else{b.dataset.render=group.id;b.addEventListener('click',()=>open(b,()=>showRender(request,group,{project})));}
       }
       section.hidden=!groups.length;
       const running=(data.renders||[]).find(r=>r.state==='RUNNING');
@@ -395,7 +453,10 @@ function radios(parent,name,options,selected,onChange){
 
 // The buttons in a 3D view: the time of day, a single image, an album and a
 // video, and one line saying what happens, what it costs and what is left today.
-export function attachPhotoreal(host,{projectId,revisionId=null,source='approved',gallery=null,request=gallery?.request||client(projectId)}={}){
+// switchSource (an approved version with both models, from the workspace):
+//   {preferred:'approved'|'designer', choose(source), open(source) -> the bar of
+//   the model then shown, or null}.
+export function attachPhotoreal(host,{projectId,revisionId=null,source='approved',gallery=null,request=gallery?.request||client(projectId),switchSource=null}={}){
   if(!host||typeof host.acsStill!=='function')return null;
   host.querySelector(':scope > .pr-bar')?.remove();
   const bar=el('div',null,host,'pr-bar');bar.setAttribute('role','group');bar.setAttribute('aria-labelledby','prTitle');
@@ -413,6 +474,14 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   const more=el('div',null,bar,'pr-more');
   const albumButton=typeof host.acsViews?.still==='function'?el('button',ALBUM_LABEL,more,'pr-album-go'):null;if(albumButton)albumButton.type='button';
   const videoButton=el('button',videoLabel(5),more,'pr-video-go');videoButton.type='button';
+  // «الالتقاط من»: the model the stills are drawn from, the approved one unless the owner chose.
+  const MODEL_NAMES={approved:'النسخة المعتمدة',designer:'مجسّم المصمم'};
+  let preferred=switchSource&&MODEL_NAMES[switchSource.preferred]?switchSource.preferred:source;
+  const sourceButton=switchSource?el('button','',bar,'pr-source'):null;
+  const showSource=()=>{if(!sourceButton)return;sourceButton.textContent='الالتقاط من: '+MODEL_NAMES[preferred];
+    sourceButton.setAttribute('aria-label','الصور الواقعية تُلتقط من '+MODEL_NAMES[preferred]+'؛ اضغط للالتقاط من '+MODEL_NAMES[preferred==='approved'?'designer':'approved']);};
+  if(sourceButton){sourceButton.type='button';showSource();
+    sourceButton.addEventListener('click',()=>{preferred=preferred==='approved'?'designer':'approved';switchSource.choose?.(preferred);showSource();});}
   const note=el('p','',bar,'pr-note');note.setAttribute('role','status');note.setAttribute('aria-live','polite');
   const say=(text,bad=false)=>{note.textContent=text;note.classList.toggle('bad',bad);note.setAttribute('role',bad?'alert':'status');};
   let enabled=null,working=false,remaining=null,albumsLeft=null,videosLeft=null,unlimited=false,prices=DEFAULT_PRICES,renders=[];
@@ -423,6 +492,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     if(albumButton)albumButton.disabled=working||enabled===false||albumsLeft===0;
     videoButton.disabled=working||enabled===false||videosLeft===0;
     lights.querySelectorAll('button').forEach(b=>{b.disabled=working||enabled===false;});
+    if(sourceButton)sourceButton.disabled=working;
   }
   function idle(){
     if(enabled===false){say('الخدمة غير مفعّلة بعد.');return;}
@@ -448,6 +518,26 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   // A later list (after a render) brings the account's renders left today.
   if(gallery)gallery.onConfig=data=>{if(data&&bar.isConnected)apply(data);};
   const refreshed=async()=>{const data=await (gallery?gallery.refresh():request({action:'list'}).catch(()=>null));if(data&&bar.isConnected)apply(data);return data;};
+  // What the model of a version has: this view's own six views for its version (the
+  // third is «الفناء الجانبي» without a pool), else what the gallery knows.
+  const poolOf=revision=>{
+    if(revision===revisionId){const third=host.acsViews?.list?.()?.find(v=>v.name==='pool');if(third)return third.label!==NO_POOL;}
+    return gallery?.poolOf?.(revision)??null;};
+  const project=()=>projectId?.()||'';
+  // A capture asked here while the owner's model is the other one: that model is
+  // opened (the workspace's switchSource.open) and the capture goes on in its view.
+  // True when the capture is not drawn here (it went on there, or could not start).
+  async function moveTo(kind){
+    if(!switchSource||preferred===source)return false;
+    const name=preferred==='approved'?'مجسّم النسخة المعتمدة':'مجسّم المصمم';
+    working=true;sync();say('جارٍ فتح '+name+' للالتقاط منه…');
+    let next=null;try{next=await switchSource.open(preferred);}catch(e){next=null;}
+    if(bar.isConnected){working=false;sync();idle();}
+    if(next===api)return false;
+    if(!next){if(bar.isConnected)say('تعذّر فتح '+name+' الآن؛ لم يُرسل شيء. حاول مرة أخرى بعد قليل.',true);return true;}
+    if(kind==='album')next.album(lighting);else next.frame(kind,lighting);
+    return true;
+  }
   async function watch(render){
     working=true;sync();say('جارٍ إعداد الصورة الواقعية… تستغرق عادةً أقل من دقيقة، ويمكنك متابعة العمل.');
     const done=await follow(projectId(),request,render);
@@ -455,7 +545,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     if(done?.state==='SUCCEEDED'){
       if(remaining!=null&&!unlimited&&render.fresh)remaining=Math.max(0,remaining-1);
       idle();say('اكتملت الصورة الواقعية. تجدها أيضًا في «صور تخيلية».');
-      if(bar.isConnected&&!render.quiet)try{await showRender(request,done);}catch(e){say(ownerError(e),true);}
+      if(bar.isConnected&&!render.quiet)try{await showRender(request,done,{project:project()});}catch(e){say(ownerError(e),true);}
     }else say(done?.error_message&&hasArabic(done.error_message)?done.error_message:FALLBACK,true);
     sync();await refreshed();
     return done;
@@ -479,6 +569,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   };
   go.addEventListener('click',async()=>{
     if(working||enabled===false)return;
+    if(await moveTo('single'))return;
     working=true;sync();
     try{await single();}catch(e){refused(e);}
   });
@@ -491,14 +582,17 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
       if(bar.isConnected&&current.state==='RUNNING')say('جارٍ إعداد صور الألبوم… جاهزة '+arabicNumber(ready)+' من '+arabicNumber(current.size||6)+'.');
     });
     working=false;
+    // The list re-reads now, before the gallery opens over it (live 2026-11-30: it was
+    // read again only after the six images had loaded, and read «(١ صور)» meanwhile).
+    const listed=refreshed();
     const ready=(album.items||[]).filter(i=>i.state==='SUCCEEDED').length,size=album.size||6;
     if(album.state==='SUCCEEDED'||ready>0){
       if(albumsLeft!=null&&!unlimited&&fresh)albumsLeft=Math.max(0,albumsLeft-1);
       say(ready===size?'اكتمل الألبوم. تجده أيضًا في «صور تخيلية».':'اكتمل الألبوم بـ'+arabicNumber(ready)+' من '+arabicNumber(size)+' صور؛ لم تُحسب الزوايا التي تعذّرت. تجده في «صور تخيلية».',ready!==size);
-      if(bar.isConnected)try{await showAlbum(request,album);}catch(e){say(ownerError(e),true);}
+      if(bar.isConnected)try{await showAlbum(request,album,{project:project(),pool:poolOf(album.items?.[0]?.revision_id??revisionId)});}catch(e){say(ownerError(e),true);}
     }else if(album.state==='RUNNING')say('استغرق الألبوم وقتًا أطول من المعتاد. سيظهر في «صور تخيلية» إن اكتمل.',true);
     else{const failed=(album.items||[]).find(i=>hasArabic(i.error_message));say(failed?failed.error_message:'تعذّر إعداد الألبوم. لم يُحسب من ألبوماتك اليوم؛ حاول مرة أخرى.',true);}
-    sync();await refreshed();
+    sync();await listed;
     return album;
   }
   async function runAlbum(){
@@ -535,6 +629,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
       return ()=>true;
     },'ابدأ الألبوم');
     if(!ok||working)return;
+    if(await moveTo('album'))return;
     working=true;sync();
     try{await runAlbum();}catch(e){refused(e);}
   });
@@ -547,14 +642,14 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     if(done?.state==='SUCCEEDED'){
       if(videosLeft!=null&&!unlimited&&render.fresh)videosLeft=Math.max(0,videosLeft-1);
       say('اكتملت جولة الفيديو. تجدها أيضًا في «صور تخيلية».');
-      if(bar.isConnected)try{await showVideo(request,done);}catch(e){say(ownerError(e,'تعذّر عرض جولة الفيديو الآن.'),true);}
+      if(bar.isConnected)try{await showVideo(request,done,{project:project()});}catch(e){say(ownerError(e,'تعذّر عرض جولة الفيديو الآن.'),true);}
     }else say(done?.error_message&&hasArabic(done.error_message)?done.error_message:'تعذّر إعداد جولة الفيديو الآن. حاول مرة أخرى بعد قليل.',true);
     sync();await refreshed();
     return done;
   }
   videoButton.addEventListener('click',async()=>{
     if(working||enabled===false)return;
-    const stills=videoSources(renders).slice(0,12),pair=frontToPool(renders);
+    const stills=videoSources(renders).slice(0,12),pair=frontToPool(renders),pairPool=pair?poolOf(pair.end.revision_id):null;
     const choice=await confirmDialog('جولة فيديو',dialog=>{
       let duration=5,fromPair=false;
       const costLine=el('p','',dialog,'pr-line pr-cost');
@@ -566,10 +661,12 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
       let list=null;
       if(stills.length){
         el('p','الصورة التي تبدأ منها الجولة:',dialog,'pr-line');
-        list=radios(dialog,'prSource',stills.map(s=>[s.id,stillLabel(s)]),pair?.start.id||stills[0].id);
+        list=radios(dialog,'prSource',stills.map(s=>[s.id,stillLabel(s,poolOf(s.revision_id))]),pair?.start.id||stills[0].id);
         if(pair){
+          // The pool's words only for a model with a pool: else the side court's.
           const row=el('label',null,dialog,'pr-choice pr-pair');const box=el('input',null,row);box.type='checkbox';
-          el('span','من الواجهة إلى المسبح (تبدأ من صورة الواجهة وتنتهي بصورة المسبح من الألبوم)',row);
+          el('span',pairPool===false?'من الواجهة إلى الفناء الجانبي (تبدأ من صورة الواجهة وتنتهي بصورة الفناء الجانبي من الألبوم)'
+            :'من الواجهة إلى المسبح (تبدأ من صورة الواجهة وتنتهي بصورة المسبح من الألبوم)',row);
           box.addEventListener('change',()=>{fromPair=box.checked;for(const input of list.inputs)input.disabled=fromPair;});
         }
       }
@@ -579,6 +676,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
       return ()=>({duration,source:fromPair?pair.start.id:list?.value()||null,end:fromPair?pair.end.id:null});
     },'ابدأ الجولة');
     if(!choice||working)return;
+    if(!choice.source&&await moveTo('video'))return;    // a still is made first: from the owner's model
     working=true;sync();
     try{
       let sourceId=choice.source;
@@ -600,8 +698,20 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   const known=gallery?.config?.();
   if(known)configure(known);
   else{say('جارٍ التحقق من الخدمة…');(gallery?gallery.refresh():request({action:'list'})).then(data=>{if(data)configure(data);else{idle();sync();}}).catch(()=>{idle();sync();});}
-  return {bar,inspect:()=>({lighting,enabled,remaining,albumsLeft,videosLeft,unlimited,working,note:note.textContent,disabled:go.disabled,
-    albumDisabled:albumButton?albumButton.disabled:null,videoDisabled:videoButton.disabled,prices})};
+  const pick=light=>{if(Object.hasOwn(LIGHT_NAMES,String(light)))lighting=light;sync();};
+  const api={bar,inspect:()=>({lighting,enabled,remaining,albumsLeft,videosLeft,unlimited,working,note:note.textContent,disabled:go.disabled,
+    albumDisabled:albumButton?albumButton.disabled:null,videoDisabled:videoButton.disabled,prices,source,preferred}),
+    // From the other model's bar (moveTo): the album, already confirmed with its cost, goes on here.
+    album(light){
+      pick(light);if(working||enabled===false||!albumButton)return;
+      working=true;sync();runAlbum().catch(refused);
+    },
+    // A single image (or the still a video starts from) waits for the owner's camera here.
+    frame(kind,light){
+      pick(light);if(working)return;
+      say('هذا '+(source==='approved'?'مجسّم النسخة المعتمدة':'مجسّم المصمم')+': ضع الكاميرا حيث تريد ثم اضغط «'+(kind==='video'?videoLabel(5):'صورة واقعية بالذكاء الاصطناعي')+'».');
+    }};
+  return api;
 }
 // The account's renders left today as the note says it, with the server's own
 // number (per_day; owner 2026-11-30: not a fixed five), or '' when the server

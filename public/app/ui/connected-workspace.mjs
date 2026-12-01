@@ -5,6 +5,7 @@ import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
+import {asciiFileName,exportFileName} from './file-names.mjs';
 import {arabicDigits,floorLabel,planRoomName,roleName,roomLabelLayout} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
@@ -250,8 +251,43 @@ const designerBriefMax=()=>Number.isInteger(state?.designer_brief_max_chars)&&st
 const jobKey = () => 'acs_plan_job:' + window.ACS_AUTH.storageScope();
 let plotRules=null,briefReader=null;
 // «صور تخيلية»: AI photoreal stills of the 3D view (ui/photoreal.mjs), apart from the engineering files.
-let renders=null;
-const photoreal=(host,source,revisionId)=>attachPhotoreal(host,{projectId:()=>projectId,revisionId,source,gallery:renders});
+let renders=null,photorealBar=null;
+const photoreal=(host,source,revisionId)=>(photorealBar=attachPhotoreal(host,{projectId:()=>projectId,revisionId,source,gallery:renders,switchSource:captureSource(revisionId)}));
+// Live 2026-11-30: the album and the single stills of the owner's approved designer
+// villa came from the designer's model (windows as flat blue patches, no doors)
+// while its approved ACS model has wooden doors and framed windows. An approved
+// version with both models captures from the approved one unless the owner chose
+// «الالتقاط من: مجسّم المصمم» (kept for that version). The 3D view still opens on
+// the designer's model first (audit UX3D-01: walking, AR/VR); a capture asked
+// there opens the approved model first (ui/photoreal.mjs).
+const captureChoice=new Map(),approvedMissing=new Set();
+function captureSource(revisionId){
+  const origin=designOrigin(state);
+  if(!origin?.job||!revisionId||state?.revision_id!==revisionId||!state?.history?.some(v=>v.revision_id===revisionId&&v.state==='APPROVED'))return null;
+  return {preferred:captureChoice.get(revisionId)||(approvedMissing.has(revisionId)?'designer':'approved'),
+    choose:source=>captureChoice.set(revisionId,source),open:source=>openForCapture(source,origin,revisionId)};
+}
+// The model the owner captures from, shown in the viewer; resolves with its photoreal
+// bar, or null. An approved 3D that cannot be built yet leaves the designer's model,
+// as «عرض المجسّم» does.
+async function openForCapture(source,origin,revisionId){
+  if(busy||state?.revision_id!==revisionId||activeStep!==4)return null;
+  setBusy(true);
+  try{
+    if(source==='designer')await showDesignerModel3D(origin.job,origin);
+    else try{await exportFile('gltf',true);}
+    catch(error){
+      if(!/^DOWNSTREAM_/.test(String(error?.code||'')))throw error;
+      approvedMissing.add(revisionId);await showDesignerModel3D(origin.job,origin);
+    }
+    return state?.revision_id===revisionId&&photorealBar?.bar?.isConnected?photorealBar:null;
+  }catch(error){safeError(error);return null;}
+  finally{setBusy(false);}
+}
+// The album's third view is named from the model (ui/photoreal.mjs viewLabel): the
+// site of the version on screen; another version's album keeps its stored name.
+const poolOf=revisionId=>revisionId&&revisionId===state?.revision_id&&Array.isArray(packet?.projections)
+  ?packet.projections.some(p=>siteFeatures(p?.site).some(f=>f.kind==='pool')):null;
 function el(tag, text, parent, cls) { const n=document.createElement(tag);if(text!==null)n.textContent=text;if(cls)n.className=cls;if(parent)parent.append(n);return n; }
 // QA 2026-11-29 (iPhone, 393 px): every message went to #cwStatus at the top of the
 // page, usually scrolled away, so a refused tap seemed to do nothing. An error is
@@ -1272,7 +1308,7 @@ function showReport(text,opener){
   const head=el('div',null,box,'cw-report-head');el('h3','تقرير التصميم',head).id='cwReportTitle';
   const actions=el('div',null,head,'cw-actions');
   const save=el('button','تنزيل التقرير نصًا',actions);save.type='button';
-  save.addEventListener('click',()=>{download(new TextEncoder().encode('\uFEFF'+plainMarkdown(text)),'تقرير-التصميم.txt','text/plain;charset=utf-8');status('نُزّل التقرير نصًا.');});
+  save.addEventListener('click',()=>{download(new TextEncoder().encode('\uFEFF'+plainMarkdown(text)),'ACS-design-report.txt','text/plain;charset=utf-8');status('نُزّل التقرير نصًا.');});
   const close=el('button','إغلاق التقرير',actions);close.type='button';close.addEventListener('click',()=>{closeReport();opener?.focus?.();});
   const body=el('div',null,box,'cw-report-body');renderMarkdown(text,body);
   if(!body.childElementCount)el('p','التقرير فارغ.',body,'cw-muted');
@@ -1459,7 +1495,8 @@ function clearOfBanner(node){
   const top=box.getBoundingClientRect().top;
   if(r.bottom>top-8)root.scrollBy?.({top:Math.ceil(r.bottom-top+8),behavior:'auto'});
 }
-function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=name;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+// Live 2026-11-30: an Arabic name came out as «download», no extension (ui/file-names.mjs).
+function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=asciiFileName(name);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 // Audit 2026-11-29 (PERF-01): the native decoder where the browser has one, else a
 // plain loop over the binary string (approved-viewer.mjs decodes embedded buffers the same way).
 function bytes64(str){
@@ -1494,12 +1531,12 @@ async function exportFile(format, display=false, allLevels=false){
       status('هذا مجسّم النسخة المعتمدة نفسها. الإضاءة والخامات للعرض فقط ولا تغيّر المخطط.');
     }catch(error){if(current()){showViewerFallback(host,ownerMessage(error?.code,error?.message,'تعذّر عرض النموذج ثلاثي الأبعاد على هذا الجهاز.'));throw error;}}
   }else{
-    // One file per tap, named for the owner: «مخطط-الدور-الأرضي-V7.svg». The
-    // receipt manifest is an engineer file (engineer view on).
+    // One file per tap, named in ASCII with its extension: «ACS-V7-L0.svg»,
+    // «ACS-V7-plan-all-floors.pdf» (live 2026-11-30: «مخطط-الدور-الأرضي-V7.svg» was
+    // saved as «download», no extension; ui/file-names.mjs). The receipt manifest is
+    // an engineer file (engineer view on).
     const ext=(String(data.filename||'').match(/\.[A-Za-z0-9]{1,8}$/)||['.'+format])[0];
-    const floor=levelIndex==='all'?'كل-الأدوار':['svg','dxf'].includes(format)?String($('cwLevel').selectedOptions?.[0]?.textContent||'').split('·')[0].trim():'';
-    const stem={svg:'مخطط',dxf:'مخطط-CAD',pdf:'مخطط-كل-الأدوار',gltf:'نموذج-3D',ifc:'نموذج-IFC',review:'ملف-مراجعة'}[format]||'ملف';
-    const name=[stem,floor,packet.revision.version?'V'+packet.revision.version:''].filter(Boolean).join('-').replace(/[\s/\\:*?"<>|·]+/g,'-').replace(/-+/g,'-')+ext;
+    const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext});
     download(bytes,name,data.mime);
     // Owner 2026-11-29: the receipt was downloaded right after the file, so a phone
     // showed this JSON instead of the PDF, its Arabic garbled. It is now asked for
@@ -1615,7 +1652,7 @@ function mount(){
       throw error;
     }
   }));
-  renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId});renders.onError=text=>status(text,true);
+  renders=createRenderGallery(root.querySelector('[data-step-panel="4"]'),{projectId:()=>projectId,poolOf});renders.onError=text=>status(text,true);
   const showApproved=el('button','عرض النسخة المعتمدة (للتحقق)',null,'cw-quiet');showApproved.id='cwShowApproved3D';showApproved.type='button';showApproved.hidden=true;
   $('cwShow3D').after(showApproved);
   showApproved.addEventListener('click',()=>run(async()=>{showApproved.hidden=true;await exportFile('gltf',true);}));
