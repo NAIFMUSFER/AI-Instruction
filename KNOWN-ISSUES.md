@@ -1575,6 +1575,34 @@ measured is Redis's own:
 * Redis down + `fail_policy=open` → opened **and** the failure is reported;
   `health_status().healthy` is false
 
+### The members' counts in the project's Postgres (review 2026-11-30, #21)
+
+Verified before fixing: production sets no `ACS_RATE_LIMIT_BACKEND` (no Redis is
+bought), so `make_backend` built the `memory` backend and every window counter of
+the quick requests — a member's generations and plan reads (8 an hour, 25 a day),
+chat edits and brief reads (30 an hour) and the platform's 400 a day — lived in one
+process; a restart reset them, and a second instance would have doubled them. The
+designer's daily design and the photoreal limits were already counted in the
+database and are unchanged.
+
+`acs_workspace_http` now passes the member's own store to the limiter, and
+`acs_rate_limit.SharedWindows` counts each request the in-process check admits
+again in `acs_private.acs_rate_limit_windows` through `public.acs_rate_limit_check`
+(`supabase/migrations/20261201120000_acs_rate_limit_windows.sql`, applied by the
+general manager): one row per (limit, subject, window start), one upsert that
+decides and counts, the subject taken from the member's token, the limits held
+under the database's settings. The in-process check stays first and stays the
+whole limiter whenever the database does not answer (before the migration, or
+unreachable) — never fewer limits than before. `/health` says where the counts
+live: `rate_limit.store` `memory` with `rate_limit.shared.state`
+`unverified` / `not_installed` / `unreachable`, or `postgres` with `active`.
+`ACS_SINGLE_INSTANCE=1` stays declared: the boot rule still reads the primary
+backend, and the per-process admission gate (`acs_request_admission`) and the
+photoreal process ledger are separate. Measured in
+`tests/remediation/test_rate_limit_shared.py` (restart, two instances, roll-over,
+fallback) and on PostgreSQL in `tests/remediation/test_rate_limit_postgres.py`,
+where 24 connections of one member at once take exactly the hour's 8 places.
+
 ## Scene complexity, compiler visibility and floor scalability (F-48)
 
 * **`SCENE_LIMITS`** — one frozen, exported, tested contract

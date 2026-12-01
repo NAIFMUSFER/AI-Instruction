@@ -13,6 +13,8 @@ on:
       - 'tests/remediation/test_photoreal_postgres.py'
       - 'tests/remediation/test_photoreal_album_video_postgres.py'
       - 'tests/remediation/test_photoreal_ledger_postgres.py'
+      - 'tests/remediation/test_rate_limit_postgres.py'
+      - 'acs_rate_limit.py'
       - '.github/workflows/production-supabase-plan-store.yml'
 
 permissions:
@@ -51,5 +53,6 @@ jobs:
           python tests/remediation/test_photoreal_postgres.py
           python tests/remediation/test_photoreal_album_video_postgres.py
           python tests/remediation/test_photoreal_ledger_postgres.py
+          python tests/remediation/test_rate_limit_postgres.py
       - name: No generated diff
         run: git diff --exit-code

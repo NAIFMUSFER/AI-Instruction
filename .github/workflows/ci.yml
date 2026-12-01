@@ -437,6 +437,7 @@ jobs:
                    tests/remediation/test_multi_provider.py \
                    tests/remediation/test_upload_security.py \
                    tests/remediation/test_rate_limit.py \
+                   tests/remediation/test_rate_limit_shared.py \
                    tests/remediation/test_engineering_authority.py \
                    tests/remediation/test_model_diagnostics.py \
                    tests/remediation/test_opening_identity.py \

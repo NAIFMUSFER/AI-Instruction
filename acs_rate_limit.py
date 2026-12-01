@@ -25,6 +25,10 @@
   * `client_identity` دالّة صرفة بلا FastAPI تُصلح أعطال الهويّة الأربعة.
   * `health_status()` يقول صراحةً إن كان الحدّ موزَّعاً أم محليّ العملية،
     ولا يكشف ACS_REDIS_URL ولا كلمة السرّ.
+  * `SharedWindows` (§6b) يعدّ حدود العضو المسجَّل مرّة ثانية في Postgres
+    المشروع (acs_private.acs_rate_limit_windows) — عدّادٌ واحد لكل النسخ يبقى
+    بعد إعادة التشغيل. الفحص داخل العملية يبقى أوّلاً، ويبقى وحده كما كان
+    حين لا يجيب المخزن المشترك.
 
 الرسائل الموجَّهة للزائر بالعربية؛ التفاصيل التقنية والرموز بالإنجليزية.
 كل الدوالّ آمنة على الخيوط، وكل قرار حتميّ عبر حقن `now`.
@@ -840,21 +844,132 @@ MSG_EVICTED = ("تعذّر التحقّق من حصّتك بسبب ضغط على
                "لاحقاً.")
 
 
+# ---------------------------------------------------------------------------
+# §6b — The shared window counters in the project's Postgres (review
+# 2026-11-30, finding #21).
+#
+# A signed-in member's quick-request limits (acs_workspace_http: quick
+# generations and plan reads, chat edits and brief reads, the designer's start)
+# are counted again in acs_private.acs_rate_limit_windows through
+# public.acs_rate_limit_check: one row per (limit, subject, window start),
+# shared by every instance and kept across a restart. The in-process check runs
+# first (a request it refuses costs no database call), and it stays the whole
+# limiter, exactly as before this store existed, whenever the shared store does
+# not answer: before its migration (PostgREST 404: "not_installed") or while the
+# database is unreachable. Nothing is ever admitted that the in-process limits
+# refuse.
+#
+# The server holds no service key: the call carries the signed-in member's own
+# token, as acs_photoreal_begin does, and the database takes the subject from
+# that token ('actor:' || auth.uid()): the same "actor:<id>" the in-process
+# check keys on, and no caller can name another subject's counters.
+# ---------------------------------------------------------------------------
+SHARED_RPC = "acs_rate_limit_check"
+SHARED_PATH = "/rest/v1/rpc/" + SHARED_RPC
+#: acs_supabase_plan_store raises this code for PostgREST's 404 on SHARED_RPC.
+SHARED_MISSING_CODE = "RATE_LIMIT_STORE_MISSING"
+SHARED_UNVERIFIED = "unverified"        # no check has reached it since start
+SHARED_ACTIVE = "active"
+SHARED_NOT_INSTALLED = "not_installed"
+SHARED_UNREACHABLE = "unreachable"
+_SHARED_SCOPES = (SCOPE_GLOBAL_DAY, SCOPE_GEN_HOUR, SCOPE_GEN_DAY,
+                  SCOPE_EDIT_HOUR)
+
+
+class SharedStoreUnavailable(RateLimitError):
+    """The shared counters did not answer: the in-process limits stand alone."""
+
+
+def _safe_code(exc):
+    """A store's error code when it is a plain constant, else the class name."""
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and 0 < len(code) <= 60 and code.isupper() \
+            and code.replace("_", "").isalnum():
+        return code
+    return type(exc).__name__[:60]
+
+
+class SharedWindows(object):
+    """Client of public.acs_rate_limit_check. Holds no counts of its own: only
+    the state /health reports (which store answered last, and how often the
+    in-process limits had to stand alone)."""
+
+    name = "postgres"
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._state = SHARED_UNVERIFIED
+        self._checks = 0
+        self._fallbacks = 0
+        self._last_fallback = None
+
+    def _fall_back(self, state, kind):
+        """state None: the store was not asked, so what it said last stands."""
+        with self._lock:
+            if state is not None:
+                self._state = state
+            self._fallbacks += 1
+            self._last_fallback = kind
+        LOG.warning("RATE_LIMIT_SHARED_FALLBACK state=%s kind=%s", state, kind)
+        return SharedStoreUnavailable(state)
+
+    def check(self, store, identity, kind, limits):
+        """(allowed, retry_after_s, scope) from the shared counters, counted
+        there when allowed. Raises SharedStoreUnavailable when they cannot say.
+
+        ``store`` is the member's own store (acs_supabase_plan_store): its
+        actor must be the subject the in-process check counted."""
+        owner = getattr(store, "actor_id", None)
+        if not isinstance(owner, str) or identity != "actor:" + owner:
+            raise self._fall_back(None, "SUBJECT_MISMATCH")
+        payload = {"p_kind": kind,
+                   "p_gen_hour": int(limits["gen_hour"]),
+                   "p_gen_day": int(limits["gen_day"]),
+                   "p_edit_hour": int(limits["edit_hour"]),
+                   "p_global_day": int(limits["global_day"])}
+        try:
+            out = store._request("POST", SHARED_PATH, payload)
+        except Exception as exc:
+            code = _safe_code(exc)
+            raise self._fall_back(SHARED_NOT_INSTALLED if code == SHARED_MISSING_CODE
+                                  else SHARED_UNREACHABLE, code) from None
+        allowed = out.get("allowed") if isinstance(out, dict) else None
+        scope = out.get("scope") if isinstance(out, dict) else None
+        wait = out.get("retry_after") if isinstance(out, dict) else None
+        if type(allowed) is not bool or (not allowed and (
+                scope not in _SHARED_SCOPES or type(wait) is not int or wait < 1)):
+            raise self._fall_back(SHARED_UNREACHABLE, "MALFORMED_ANSWER")
+        with self._lock:
+            self._state = SHARED_ACTIVE
+            self._checks += 1
+        if allowed:
+            return True, 0, None
+        return False, min(int(wait), WINDOW_DAY), scope
+
+    def status(self):
+        with self._lock:
+            return {"store": self.name, "rpc": SHARED_RPC, "state": self._state,
+                    "checks": self._checks, "fallbacks": self._fallbacks,
+                    "last_fallback": self._last_fallback}
+
+
 class RateLimiter(object):
     """يُركّب واجهةً خلفية مع السياسة. بلا حالة محلية — الحالة كلّها في الخلفية.
 
     ولذلك: نسختان من RateLimiter فوق نفس الـRedis تُطبّقان حِصّة واحدة، وإعادة
     بناء RateLimiter (إعادة تشغيل العملية) لا تُعيد أي حِصّة.
+    والأمر نفسه لحدود العضو المسجَّل فوق نفس Postgres (`shared`، §6b).
     """
 
     def __init__(self, backend=None, limits=None, fail_policy=None,
-                 namespace="v1", env=None):
+                 namespace="v1", env=None, shared=None):
         self.backend = backend if backend is not None else make_backend(env)
         self.limits = dict(limits or limits_from_env(env))
         self.fail_policy = (fail_policy or fail_policy_from_env(env)).lower()
         if self.fail_policy not in (FAIL_CLOSED, FAIL_OPEN):
             self.fail_policy = FAIL_CLOSED
         self.namespace = namespace
+        self.shared = shared if shared is not None else SharedWindows()
         self._lock = threading.Lock()
         self._last_error = None
         self._backend_errors = 0
@@ -911,8 +1026,39 @@ class RateLimiter(object):
         d["degraded"] = True
         return d
 
-    def check(self, identity, kind=KIND_GEN, now=None):
-        """القرار المُهيكل. `now` يُحقن للحتمية (اختبار بلا نوم)."""
+    def _message(self, scope, wait):
+        """نصّ الرفض للزائر — واحد للعدّ داخل العملية وللعدّ المشترك."""
+        if scope == SCOPE_GEN_HOUR:
+            return ("تجاوزت %d عمليات توليد في الساعة. أعِد المحاولة بعد "
+                    "%d دقيقة." % (self.limits["gen_hour"], max(1, wait // 60)))
+        if scope == SCOPE_GEN_DAY:
+            return ("تجاوزت %d عملية توليد اليوم. أعِد المحاولة غداً."
+                    % self.limits["gen_day"])
+        if scope == SCOPE_EDIT_HOUR:
+            return ("تجاوزت حدّ التعديلات في الساعة. أعِد المحاولة بعد "
+                    "%d دقيقة." % max(1, wait // 60))
+        return MSG_GLOBAL
+
+    def check(self, identity, kind=KIND_GEN, now=None, store=None):
+        """القرار المُهيكل. `now` يُحقن للحتمية (اختبار بلا نوم).
+
+        `store`: مخزن العضو المسجَّل (acs_supabase_plan_store). حين يُمرَّر،
+        يُعدّ الطلب الذي قبله الفحص داخل العملية مرّة ثانية في العدّادات
+        المشتركة (§6b)، ويُرفض إن رفضته. إن لم تُجب، يبقى قرار العملية كما هو."""
+        decision = self._check_local(identity, kind, now)
+        if store is None or self.shared is None or not decision["allowed"]:
+            return decision
+        try:
+            allowed, wait, scope = self.shared.check(
+                store, identity or UNKNOWN_IDENTITY, kind, self.limits)
+        except SharedStoreUnavailable:
+            return decision        # the in-process limits stand, as before
+        if allowed:
+            return decision
+        return self._decision(False, ACS_RATE_LIMITED, wait, scope,
+                              self._message(scope, wait))
+
+    def _check_local(self, identity, kind, now):
         if now is None:
             now = time.time()
         identity = identity or UNKNOWN_IDENTITY
@@ -934,16 +1080,14 @@ class RateLimiter(object):
                 if not ok:
                     return self._refusal(
                         SCOPE_GEN_HOUR, identity, wait,
-                        "تجاوزت %d عمليات توليد في الساعة. أعِد المحاولة بعد "
-                        "%d دقيقة." % (lim, max(1, wait // 60)), now)
+                        self._message(SCOPE_GEN_HOUR, wait), now)
                 lim = self.limits["gen_day"]
                 ok, wait, _ = self._hit(SCOPE_GEN_DAY, identity, lim,
                                         WINDOW_DAY, now, consume=True)
                 if not ok:
                     return self._refusal(
                         SCOPE_GEN_DAY, identity, wait,
-                        "تجاوزت %d عملية توليد اليوم. أعِد المحاولة غداً."
-                        % lim, now)
+                        self._message(SCOPE_GEN_DAY, wait), now)
             else:
                 lim = self.limits["edit_hour"]
                 ok, wait, _ = self._hit(SCOPE_EDIT_HOUR, identity, lim,
@@ -951,8 +1095,7 @@ class RateLimiter(object):
                 if not ok:
                     return self._refusal(
                         SCOPE_EDIT_HOUR, identity, wait,
-                        "تجاوزت حدّ التعديلات في الساعة. أعِد المحاولة بعد "
-                        "%d دقيقة." % max(1, wait // 60), now)
+                        self._message(SCOPE_EDIT_HOUR, wait), now)
 
             # 3) السقف العام يُستهلك أخيراً، بعد اجتياز كل فحوص الزائر.
             ok, wait, _ = self._hit(SCOPE_GLOBAL_DAY, "", gl, WINDOW_DAY,
@@ -1042,6 +1185,9 @@ def health_status(limiter=None, env=None):
       fail_policy  "closed" | "open"
       limits       الحدود الأربعة الفعّالة
       healthy      نتيجة فحص حيّ للواجهة الخلفية
+      store        "memory" | "postgres" | "redis" — أين تعيش العدّادات الآن
+      shared       حالة العدّادات المشتركة في Postgres (§6b): unverified |
+                   active | not_installed | unreachable
     ولا تحتوي أبداً على ACS_REDIS_URL ولا مضيف ولا كلمة سرّ.
     """
     lim = limiter if limiter is not None else default_limiter(env)
@@ -1058,8 +1204,16 @@ def health_status(limiter=None, env=None):
     choice, explicit = backend_choice(env)
     warnings = []
     distributed = bool(getattr(backend, "distributed", False))
-    if not distributed:
+    # §6b: which store the signed-in member's counts last lived in.
+    shared = getattr(lim, "shared", None)
+    shared_status = shared.status() if hasattr(shared, "status") else None
+    shared_state = (shared_status or {}).get("state")
+    if not distributed and shared_state != SHARED_ACTIVE:
         warnings.append("PROCESS_LOCAL_RATE_LIMIT")
+    if shared_state == SHARED_NOT_INSTALLED:
+        warnings.append("SHARED_STORE_NOT_INSTALLED")
+    elif shared_state == SHARED_UNREACHABLE:
+        warnings.append("SHARED_STORE_UNREACHABLE")
     if not explicit and env_str("ACS_ENV", "development", env).lower() \
             == "production":
         warnings.append("PRODUCTION_WITHOUT_DISTRIBUTED_BACKEND")
@@ -1072,6 +1226,13 @@ def health_status(limiter=None, env=None):
         # F-47: القرار التشغيليّ نفسه، لا التحذير وحده.
         "production_invariant": production_invariant(lim, env),
         "distributed": distributed,
+        # Where the counts that decided the last checks live: "memory" (this
+        # process alone: a restart resets them), "postgres" (shared by every
+        # instance, kept across a restart; §6b) or the distributed backend.
+        "store": (getattr(backend, "name", "unknown") if distributed
+                  else SharedWindows.name if shared_state == SHARED_ACTIVE
+                  else "memory"),
+        "shared": shared_status,
         "fail_policy": lim.fail_policy,
         "limits": dict(lim.limits),
         "healthy": healthy,
@@ -1093,6 +1254,9 @@ __all__ = [
     "RateLimitError", "RateLimitBackendUnavailable", "BackendOperationError",
     "RateLimitBackend", "MemoryBackend", "RedisBackend",
     "RateLimiter", "make_backend", "backend_choice", "redis_client_from_url",
+    "SharedWindows", "SharedStoreUnavailable", "SHARED_RPC", "SHARED_PATH",
+    "SHARED_MISSING_CODE", "SHARED_UNVERIFIED", "SHARED_ACTIVE",
+    "SHARED_NOT_INSTALLED", "SHARED_UNREACHABLE",
     "client_identity", "normalise_ip", "trusted_hops",
     "health_status", "default_limiter", "reset_default_limiter",
     "ProductionInvariantError", "production_invariant",
