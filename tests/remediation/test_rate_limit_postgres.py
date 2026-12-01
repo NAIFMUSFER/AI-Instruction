@@ -290,11 +290,15 @@ def main():
 
             def at_once(jobs, label, expected):
                 M.count += 1
-                procs = [subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                          stderr=subprocess.PIPE, text=True) for _ in jobs]
-                for proc, sql in zip(procs, jobs):
-                    proc.stdin.write(sql)
-                    proc.stdin.close()
+                # Each connection reads its own file, so all of them start before
+                # any is waited on (no stdin left to flush on any Python version).
+                files = []
+                for n, sql in enumerate(jobs):
+                    path = Path(temp) / ("job-%d.sql" % n)
+                    path.write_text(sql, encoding="utf-8")
+                    files.append(str(path))
+                procs = [subprocess.Popen(psql + ["-f", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, text=True) for path in files]
                 answers = []
                 for proc in procs:
                     out, err = proc.communicate(timeout=120)
