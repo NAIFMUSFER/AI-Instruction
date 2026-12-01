@@ -106,6 +106,20 @@ async function run(){
     const s=getComputedStyle(document.getElementById('guestPlanTitle'));
     return {fg:s.color,bg:getComputedStyle(dialog).backgroundColor};});
    assert.ok(contrast(plan.fg,plan.bg)>=4.5,width+': plan title contrast '+contrast(plan.fg,plan.bg).toFixed(2));
+   // The whole floor in view, the numbered rooms named in a key that opens, and no line
+   // of text under the buttons (owner's phone 2026-12-01: the key once squeezed both).
+   const layout=()=>page.locator('#guestPlanDialog').evaluate(()=>{
+    const box=id=>document.querySelector(id).getBoundingClientRect(),svg=box('#guestPlanViewport svg'),view=box('#guestPlanViewport');
+    const text=document.getElementById('guestPlanDetails'),footer=box('#guestPlanDialog footer');
+    return {svg:[svg.top,svg.bottom,svg.height],view:[view.top,view.bottom],textFits:text.scrollHeight<=text.clientHeight+1,textAbove:box('#guestPlanDetails').bottom<=footer.top+1,
+     key:document.querySelector('#guestPlanKey summary')?.textContent,keyText:document.querySelector('#guestPlanKey p')?.textContent,open:document.getElementById('guestPlanKey').open};});
+   let shown=await layout();
+   assert.ok(shown.svg[0]>=shown.view[0]-1&&shown.svg[1]<=shown.view[1]+1&&shown.svg[2]>100,width+': the whole floor is in view '+JSON.stringify(shown));
+   assert.ok(shown.textFits&&shown.textAbove,width+': the plan\'s note is whole and above the buttons '+JSON.stringify(shown));
+   assert.match(shown.key,/^أسماء الفراغات المرقّمة \(\d+\)/,width+': one line names the key');assert.equal(shown.open,false);
+   assert.ok(/(^|· )12 الدرج المشترك( ·|$)/.test(shown.keyText),width+': the stair, numbered only on the drawing, is named in the key: '+shown.keyText);
+   await page.locator('#guestPlanKey summary').click();shown=await layout();
+   assert.equal(shown.open,true);assert.ok(shown.svg[0]>=shown.view[0]-1&&shown.svg[1]<=shown.view[1]+1,width+': opened, the floor still fits '+JSON.stringify(shown));
    await page.locator('#guestPlanClose').click();
    passed++;
 
