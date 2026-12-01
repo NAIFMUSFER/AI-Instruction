@@ -876,6 +876,7 @@ jobs:
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \
+            tests/remediation/test_download_names.mjs \
             tests/remediation/test_designer_progress_words.mjs \
             tests/remediation/test_realism.mjs \
             tests/remediation/test_navigable_realism.mjs \

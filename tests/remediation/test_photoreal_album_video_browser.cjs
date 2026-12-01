@@ -63,14 +63,14 @@ async function installServer(page,mp4){
         if(body.action==='start'){
           if(refusal)throw fail(refusal.code,refusal.message,refusal.status);
           fake.single=await png(body.capture_base64);
-          const render={id:body.render_id,kind:'image',state:'RUNNING',lighting:body.lighting,view_source:body.view_source,created_at:stamp(),image:false};
+          const render={id:body.render_id,kind:'image',state:'RUNNING',lighting:body.lighting,view_source:body.view_source,revision_id:body.revision_id,created_at:stamp(),image:false};
           fake.renders.push(render);fake.remaining--;return {ok:true,render};
         }
         if(body.action==='album'){
           if(refusal&&(body.index===0||refusal.every))throw fail(refusal.code,refusal.message,refusal.status);
           fake.captures[body.index]={...(await png(body.capture_base64)),view:body.view,album_id:body.album_id,lighting:body.lighting};
           fake.renders.push({id:body.render_id,kind:'album_item',album_id:body.album_id,album_index:body.index,view_name:body.view,
-            state:'RUNNING',lighting:body.lighting,view_source:body.view_source,created_at:stamp(),image:false});
+            state:'RUNNING',lighting:body.lighting,view_source:body.view_source,revision_id:body.revision_id,created_at:stamp(),image:false});
           if(body.index===0)fake.albumsLeft--;
           return {ok:true,album:album(body.album_id)};
         }
@@ -173,7 +173,7 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   const confirm=page.locator('dialog.pr-confirm[open]');await confirm.waitFor();
   const text=await confirm.textContent();
   for(const words of ['التكلفة التقريبية: نحو ٠٫٤٨ دولار (٦ × ٠٫٠٨ دولار).','متبقٍّ لك اليوم: ٢ من ٢ ألبوم.','الإضاءة: غروب',
-    'الواجهة الأمامية','الجهة الخلفية والحديقة','منظر جوي','الصالة والمجلس','المدخل من الشارع','يعيد الكاميرا إلى حيث تركتها'])
+    'الواجهة الأمامية','الجهة الخلفية والحديقة','الفناء الجانبي','منظر جوي','الصالة والمجلس','المدخل من الشارع','يعيد الكاميرا إلى حيث تركتها'])
     assert.ok(text.includes(words),words+' in: '+text);
   await shoot(page,'album-cost');
   await confirm.locator('button',{hasText:'إلغاء'}).click();
@@ -204,6 +204,10 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.deepEqual(await album.locator('.pr-slide figcaption').allTextContents(),Array(6).fill(CAPTION),'the caption on every image');
   assert.ok((await album.locator('.pr-slide[data-view=aerial]').textContent()).includes('رفضت خدمة الصور هذه اللقطة'),'the failed view says so in Arabic');
   assert.equal(await album.locator('.pr-count').textContent(),'١ / ٦');
+  // Live 2026-11-30: a villa without a pool showed «المسبح والفناء»; this approved model has none.
+  assert.equal(await album.locator('.pr-slide[data-view=pool] .pr-slide-name').textContent(),'الفناء الجانبي · ٣ من ٦');
+  assert.equal(await album.locator('.pr-slide[data-view=pool] img').getAttribute('alt'),'صورة تخيلية واقعية للمبنى: الفناء الجانبي، غروب');
+  assert.ok(!(await album.textContent()).includes('المسبح'),'no pool words for a model without a pool');
   const geometry=await album.evaluate(d=>{const strip=d.querySelector('.pr-strip'),r=d.getBoundingClientRect(),s=strip.getBoundingClientRect(),slide=d.querySelector('.pr-slide').getBoundingClientRect();
     return {dialog:r.left>=0&&r.right<=innerWidth,strip:strip.scrollWidth>strip.clientWidth*5,slide:Math.abs(slide.width-s.width)<1.5,
       buttons:[...d.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width>0).every(b=>b.getBoundingClientRect().height>=44)};});
@@ -226,7 +230,8 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   await album.locator('.pr-prev').click();
   await page.waitForFunction(()=>document.querySelector('dialog.pr-album .pr-count').textContent==='٢ / ٦');
   const [one]=await Promise.all([page.waitForEvent('download'),album.locator('.pr-slide[data-view=rear] .pr-save').click()]);
-  assert.ok(one.suggestedFilename().startsWith('صورة-تخيلية-rear-غروب'),one.suggestedFilename());
+  // Live 2026-11-30: the Arabic name came out as «download»; ASCII, with AI-render, one per view.
+  assert.equal(one.suggestedFilename(),'ACS-11111111-AI-render-album-02-rear-sunset-2026-11-30-1200.png');
   const oneFile=fs.readFileSync(await one.path());
   const band=await bandCheck(page,oneFile,180);
   assert.deepEqual([band.width,band.height,band.transparent,band.bandAtBottom,band.imageAtTop],[320,220,0,true,true],
@@ -235,7 +240,9 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   await album.locator('.pr-save-all').click();
   await page.waitForFunction(()=>!document.querySelector('dialog.pr-album .pr-save-all').disabled,null,{timeout:20000});
   await new Promise(r=>setTimeout(r,500));
-  assert.deepEqual(files.map(d=>d.suggestedFilename().split('-')[2]).sort(),['entrance','front','living','pool','rear'],'«تنزيل الكل»: every finished view');
+  const saved=files.map(d=>d.suggestedFilename());
+  assert.deepEqual(saved.map(n=>/^ACS-11111111-AI-render-album-0\d-([a-z]+)-sunset-2026-11-30-1200\.png$/.exec(n)?.[1]).sort(),['court','entrance','front','living','rear'],'«تنزيل الكل»: every finished view: '+saved);
+  assert.equal(new Set(saved).size,5,'«تنزيل الكل»: one name per file, none over another');
   for(const d of files){const b=await bandCheck(page,fs.readFileSync(await d.path()),180);assert.ok(b.bandAtBottom&&b.imageAtTop&&b.transparent===0,d.suggestedFilename()+': '+JSON.stringify(b));}
   await album.locator('.cw-actions button',{hasText:'إغلاق'}).click();
   await page.waitForFunction(()=>!document.querySelector('dialog.pr-album'));
@@ -252,7 +259,8 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.equal(await ask.locator('.pr-cost').textContent(),'التكلفة التقريبية: نحو ٠٫٣٥ دولار لجولة ٥ ثوانٍ.');
   assert.deepEqual(await ask.locator('[name=prDuration] + span').allTextContents(),['٥ ثوانٍ — نحو ٠٫٣٥ دولار','١٠ ثوانٍ — نحو ٠٫٧٠ دولار']);
   const stills=await ask.locator('[name=prSource] + span').allTextContents();
-  assert.deepEqual(stills,['ألبوم · الواجهة الأمامية · غروب','ألبوم · الجهة الخلفية والحديقة · غروب','ألبوم · المسبح والفناء · غروب','ألبوم · الصالة والمجلس · غروب','ألبوم · المدخل من الشارع · غروب'],'finished stills only');
+  assert.deepEqual(stills,['ألبوم · الواجهة الأمامية · غروب','ألبوم · الجهة الخلفية والحديقة · غروب','ألبوم · الفناء الجانبي · غروب','ألبوم · الصالة والمجلس · غروب','ألبوم · المدخل من الشارع · غروب'],'finished stills only, the side court named as such');
+  assert.equal(await ask.locator('.pr-pair span').textContent(),'من الواجهة إلى الفناء الجانبي (تبدأ من صورة الواجهة وتنتهي بصورة الفناء الجانبي من الألبوم)','no pool: no pool words');
   assert.ok((await ask.textContent()).includes('متبقٍّ لك اليوم: ٢ من ٢ جولة.'));
   await ask.locator('[name=prDuration][value="10"]').check();
   assert.equal(await ask.locator('.pr-cost').textContent(),'التكلفة التقريبية: نحو ٠٫٧٠ دولار لجولة ١٠ ثوانٍ.');
@@ -278,14 +286,15 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.deepEqual(await page.evaluate(()=>window.violations.filter(v=>/media/.test(v.directive))),[],'no media-src violation: blob: is allowed');
   await shoot(page,'video');
   const [video]=await Promise.all([page.waitForEvent('download'),clip.locator('button',{hasText:'تنزيل الفيديو'}).click()]);
-  assert.ok(/^جولة-فيديو-تخيلية-١٠ث-.*\.mp4$/.test(video.suggestedFilename()),video.suggestedFilename());
+  assert.ok(/^ACS-11111111-AI-render-video-10s-2026-11-30-12\d\d\.mp4$/.test(video.suggestedFilename()),video.suggestedFilename());
+  assert.ok((await clip.locator('.pr-note').textContent()).includes('بلا شريط «صورة تخيلية»'),'the note says the clip has no caption band');
   assert.ok(fs.readFileSync(await video.path()).equals(MP4),'the MP4 as stored');
   await clip.locator('button',{hasText:'إغلاق'}).click();
   await page.waitForFunction(()=>!document.querySelector('dialog.pr-video-dialog'));
   assert.deepEqual(await camera(),before,'a video moves nothing in the 3D view');
   await page.waitForFunction(()=>!!document.querySelector('#cwRenders .pr-list button[data-video]'));
   assert.ok((await page.locator('#cwRenders .pr-list button[data-video]').textContent()).startsWith('جولة فيديو · ١٠ ثوانٍ'));
-  console.log('PASS: the video from the front to the pool (10 s, ٠٫٧٠ دولار shown first) plays inline, muted, with the caption, under media-src blob:, and downloads');
+  console.log('PASS: the video from the front to the side court (no pool here; 10 s, ٠٫٧٠ دولار shown first) plays inline, muted, with the caption, under media-src blob:, and downloads');
 
   // ── refusals, in Arabic ────────────────────────────────────────────────
   await page.evaluate(()=>{window.fake.refuse.video={code:'PHOTOREAL_VIDEO_DAILY_LIMIT',status:409,message:'لكل حساب جولتا فيديو يوميًا. يمكنك طلب جولة جديدة بعد ٢٤ ساعة من أقدم جولاتك اليوم.'};});
@@ -345,6 +354,71 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   await page.evaluate(()=>window.dispose());
   assert.deepEqual(errors,[],'no page errors');
   console.log('PASS: without a still, the page says it makes one first with both costs (٠٫٤٣ دولار), then the video from it');
+
+  // ── the model captured from (live 2026-11-30): the approved one by default ──
+  // An approved version with both models: the 3D view opens on the designer's model
+  // (walking, AR/VR); a capture asked there opens the approved model first (the
+  // workspace's switchSource.open), whose doors and framed windows the stills show.
+  await page.evaluate(async({project,bytes,revision,receipt})=>{
+    Object.assign(window.fake,{renders:[],refuse:{},remaining:5,albumsLeft:2,videosLeft:2,video:null,captures:[],failView:null});
+    const THREE=await import('three');const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+    const scene=new THREE.Scene(),stone=new THREE.MeshStandardMaterial({color:0xd8cdb8});
+    for(const [name,y] of [['L0',1.5],['L1',4.7]]){const mesh=new THREE.Mesh(new THREE.BoxGeometry(16,3,12),stone);mesh.name=name;mesh.position.set(0,y,0);scene.add(mesh);}
+    const glb=new Uint8Array(await new GLTFExporter().parseAsync(scene,{binary:true}));
+    const {showApprovedGLTF,showDesignerModel}=await import('/app/ui/approved-viewer.mjs');
+    const {attachPhotoreal}=await import('/app/ui/photoreal.mjs');
+    const host=document.getElementById('cwViewer');window.opened=[];window.chosen=[];
+    window.showDesigner=async preferred=>{
+      window.dispose?.();host.replaceChildren();
+      window.dispose=await showDesignerModel(host,glb.slice(),{onFailure:message=>{window.failure=message;}});
+      window.photoreal=attachPhotoreal(host,{projectId:()=>project,revisionId:revision,source:'designer',gallery:window.gallery,
+        switchSource:{preferred,choose:source=>window.chosen.push(source),open:async source=>{
+          window.opened.push(source);window.dispose?.();host.replaceChildren();
+          window.dispose=await showApprovedGLTF(host,new Uint8Array(bytes),revision,{receipt,onFailure:message=>{window.failure=message;}});
+          return window.photoreal=attachPhotoreal(host,{projectId:()=>project,revisionId:revision,source:'approved',gallery:window.gallery});}}});
+    };
+    await window.gallery.refresh();await window.showDesigner('approved');
+  },{project:PROJECT,bytes,revision:fixture.revision,receipt:fixture.receipt});
+  await page.waitForFunction(()=>window.photoreal.inspect().enabled===true);
+  assert.equal(await bar.locator('.pr-source').textContent(),'الالتقاط من: النسخة المعتمدة','the approved model is the default capture source');
+  assert.deepEqual(await fits(),{page:true,controls:true,tappable:true},'the bar with «الالتقاط من» fits 393 px, 44 px targets');
+  const albumCalls=await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='album').length);
+  await bar.locator('.pr-album-go').click();
+  const sure=page.locator('dialog.pr-confirm[open]');await sure.waitFor();
+  assert.ok((await sure.textContent()).includes('التكلفة التقريبية: نحو ٠٫٤٨ دولار (٦ × ٠٫٠٨ دولار).'),'the album\'s cost and confirmation as before');
+  await sure.locator('button',{hasText:'ابدأ الألبوم'}).click();
+  await page.waitForFunction(n=>window.fake.calls.filter(c=>c.action==='album').length===n+6,albumCalls,{timeout:60000});
+  const moved=await page.evaluate(()=>({opened:window.opened,sources:window.fake.calls.filter(c=>c.action==='album').slice(-6).map(c=>c.body.view_source),
+    viewer:!!document.getElementById('cwViewer').acsViewer,bar:window.photoreal.inspect().source}));
+  assert.deepEqual(moved,{opened:['approved'],sources:Array(6).fill('approved'),viewer:true,bar:'approved'},'the album was drawn from the approved model: '+JSON.stringify(moved));
+  await page.waitForSelector('dialog.pr-album[open]',{timeout:60000});
+  await page.locator('dialog.pr-album .cw-actions button',{hasText:'إغلاق'}).click();
+  await page.waitForFunction(()=>!document.querySelector('dialog.pr-album'));
+  // A single image waits for the owner's camera in the approved model: nothing is sent yet.
+  await page.evaluate(()=>window.showDesigner('approved'));
+  await page.waitForFunction(()=>window.photoreal.inspect().source==='designer'&&window.photoreal.inspect().enabled===true);
+  const starts=await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='start').length);
+  await bar.locator('[data-lighting=night]').click();
+  await bar.locator('.pr-go').click();
+  await page.waitForFunction(()=>window.photoreal.inspect().source==='approved'&&window.photoreal.inspect().note.startsWith('هذا مجسّم النسخة المعتمدة'));
+  assert.equal(await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='start').length),starts,'nothing sent before the owner places the camera');
+  assert.deepEqual(await page.evaluate(()=>({lighting:window.photoreal.inspect().lighting,note:window.photoreal.inspect().note})),
+    {lighting:'night',note:'هذا مجسّم النسخة المعتمدة: ضع الكاميرا حيث تريد ثم اضغط «صورة واقعية بالذكاء الاصطناعي».'});
+  // The owner's own choice is kept: «الالتقاط من: مجسّم المصمم» draws from the designer's model.
+  await page.evaluate(()=>window.showDesigner('approved'));
+  await page.waitForFunction(()=>window.photoreal.inspect().source==='designer'&&window.photoreal.inspect().enabled===true);
+  await bar.locator('.pr-source').click();
+  assert.equal(await bar.locator('.pr-source').textContent(),'الالتقاط من: مجسّم المصمم');
+  assert.deepEqual(await page.evaluate(()=>window.chosen),['designer'],'the choice is handed to the workspace, which keeps it for the version');
+  await bar.locator('.pr-go').click();
+  await page.waitForFunction(n=>window.fake.calls.filter(c=>c.action==='start').length===n+1,starts,{timeout:30000});
+  const single=await page.evaluate(()=>({source:window.fake.calls.filter(c=>c.action==='start').at(-1).body.view_source,opened:window.opened.length}));
+  assert.deepEqual(single,{source:'designer',opened:2},'drawn from the designer\'s model, nothing else opened');
+  await page.waitForSelector('dialog.pr-dialog[open]',{timeout:30000});
+  await page.locator('dialog.pr-dialog .cw-actions button',{hasText:'إغلاق'}).click();
+  await page.evaluate(()=>window.dispose());
+  assert.deepEqual(errors,[],'no page errors');
+  console.log('PASS: with both models, captures come from the approved model (the album goes on there by itself, a single image waits for the camera); «الالتقاط من: مجسّم المصمم» is kept');
 
   // ── the CSP change is needed: the old policy blocks the clip ────────────
   const old=await context.newPage();

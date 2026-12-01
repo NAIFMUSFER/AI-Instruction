@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import {ALBUM_LABEL,CAPTION,VIEW_NAMES,frontToPool,groupRenders,money,videoLabel,videoSources} from '../../public/app/ui/photoreal.mjs';
-import {ALBUM_VIEWS,albumCameras,attachAlbumViews,livingRoom} from '../../public/app/ui/album-views.mjs';
+import {ALBUM_LABEL,CAPTION,NO_POOL,VIEW_NAMES,frontToPool,groupRenders,money,photoCount,renderFileName,videoLabel,videoSources,viewLabel} from '../../public/app/ui/photoreal.mjs';
+import {ALBUM_VIEWS,albumCameras,attachAlbumViews,fillFrame,livingRoom} from '../../public/app/ui/album-views.mjs';
+import {frameBounds} from '../../public/app/render/frame-bounds.mjs';
 
 // «ألبوم صور واقعية (6 صور)» and «جولة فيديو (5 ثوانٍ)» (owner 2026-11-30): the page's
 // own rules. acs_photoreal.py is tested in test_photoreal_album_video.py; the page
@@ -28,8 +29,32 @@ const cams=albumCameras(scene,393/400);
 assert.deepEqual(cams.map(c=>c.name),['front','rear','pool','aerial','living','entrance']);
 const byName=Object.fromEntries(cams.map(c=>[c.name,c]));
 const look=c=>c.target.clone().sub(c.position).normalize();
-assert.ok(Math.abs(byName.front.position.y-1.65)<1e-6&&byName.front.position.z>12,'the front at eye level, on the entrance side');
-assert.ok(look(byName.front).z<-.9,'looking at the facade');
+// Live 2026-11-30: the front was an eye-level shot, about half sand, and nearly the
+// entrance's own. It is now a three-quarter view a little raised, framed on the building.
+assert.ok(byName.front.position.z>12&&byName.front.position.y>6,'the front from the entrance side, raised: '+byName.front.position.toArray());
+const frontLook=look(byName.front);
+assert.ok(frontLook.z<-.6&&Math.abs(frontLook.x)>.3,'three-quarters onto the facade: '+frontLook.toArray());
+assert.ok(frontLook.y<-.15&&frontLook.y>-.4,'looking a little down (about 15°): '+frontLook.y);
+// How much of the frame the building takes: its box's corners as the camera sees them.
+const framed=(cam,aspect,box=built)=>{
+  const camera=new THREE.PerspectiveCamera(cam.fov,aspect,.1,1e4);camera.position.copy(cam.position);camera.lookAt(cam.target);camera.updateMatrixWorld();
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+  for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+    const p=v(x,y,z).project(camera);x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
+  return {wide:(x1-x0)/2,tall:(y1-y0)/2,below:(y0+1)/2,inside:x0>=-1.001&&x1<=1.001&&y0>=-1.001&&y1<=1.001};
+};
+for(const aspect of [393/400,351/511,1142/576,1.6]){
+  const cam=albumCameras(scene,aspect)[0],f=framed(cam,aspect);
+  assert.ok(f.inside,'the whole building in the front view at '+aspect.toFixed(2)+': '+JSON.stringify(f));
+  assert.ok(Math.max(f.wide,f.tall)>=.9,'the building fills the front view across its tighter side at '+aspect.toFixed(2)+': '+JSON.stringify(f));
+  assert.ok(f.below<=.2,'little ground under the building at '+aspect.toFixed(2)+': '+JSON.stringify(f));
+}
+// The eye-level front it replaces left about 40 % of the frame as ground under the building.
+{const eye=v(8,1.65,6),old={...frameBounds(built,v(.12,0,1).normalize(),43,393/400,1.1,eye),fov:43};assert.ok(framed(old,393/400).below>.35,'the old front: '+JSON.stringify(framed(old,393/400)));}
+// fillFrame keeps the direction it is given and fills the frame with the box.
+{const fit=fillFrame(built,v(1,.3,1),43,1.5,1.06),dir=fit.position.clone().sub(fit.target).normalize();
+  assert.ok(dir.distanceTo(v(1,.3,1).normalize())<1e-9,'the same direction');
+  const f=framed({...fit,fov:43},1.5);assert.ok(f.inside&&Math.abs(Math.max(f.wide,f.tall)-1/1.06)<.01,JSON.stringify(f));}
 assert.ok(byName.rear.position.z<0&&byName.rear.position.y>1.65,'the rear and garden from behind, a little raised');
 assert.ok(byName.pool.position.z>19&&look(byName.pool).z<0&&byName.pool.label==='المسبح والفناء','beyond the pool, towards the building');
 assert.ok(byName.aerial.position.y>built.max.y+5&&look(byName.aerial).y<-.5,'from above, three-quarters');
@@ -37,16 +62,36 @@ assert.ok(rooms[1].box.containsPoint(byName.living.position)&&byName.living.fov=
 assert.ok(Math.abs(byName.living.position.y-1.6)<1e-6&&byName.living.lamp?.intensity>0,'at eye level, the room lamp on');
 assert.ok(Math.abs(byName.entrance.position.y-1.65)<1e-6&&byName.entrance.position.z>12,'the entrance from the street at eye level');
 assert.ok(byName.entrance.position.distanceTo(door.getCenter(v()))<byName.front.position.distanceTo(door.getCenter(v())),'closer on the door than the front view');
+// Two different pictures: the cameras apart and aimed at different points.
+const apart=(a,b,size=built.getSize(v()).length())=>{
+  assert.ok(a.position.distanceTo(b.position)>.3*size,'the front and the entrance cameras are apart: '+a.position.distanceTo(b.position).toFixed(1)+' m');
+  assert.ok(a.target.distanceTo(b.target)>1.5||look(a).angleTo(look(b))>THREE.MathUtils.degToRad(12),'aimed differently');
+  assert.ok(look(a).angleTo(look(b))>THREE.MathUtils.degToRad(10),'looking differently: '+THREE.MathUtils.radToDeg(look(a).angleTo(look(b))).toFixed(1)+'°');
+};
+apart(byName.front,byName.entrance);
+assert.ok(Math.abs(look(byName.entrance).y)<.08,'the entrance looks straight ahead, at eye level');
+assert.ok(byName.entrance.target.distanceTo(door.getCenter(v()).setY(1.65))<1e-6,'aimed at the door');
+// No door known: the gate; neither: the middle of the entrance side, closer than the front, at eye level.
+{
+  const gate=box([12,0,22],[15,2,22.3]);
+  const viaGate=albumCameras({...scene,door:null,gate},1).find(c=>c.name==='entrance');
+  assert.ok(viaGate.target.distanceTo(gate.getCenter(v()).setY(1.65))<1e-6&&Math.abs(viaGate.position.y-1.65)<1e-6,'the gate when no door is known');
+  const none=albumCameras({...scene,door:null},1),f=none[0],e=none[5];
+  apart(f,e);
+  assert.ok(Math.abs(e.position.y-1.65)<1e-6&&e.target.z>=12-1e-6&&Math.abs(e.target.x-8)<1e-6,'the middle of the entrance side at eye level: '+e.target.toArray());
+  assert.ok(e.position.distanceTo(e.target)<f.position.distanceTo(f.target),'closer than the front view');
+}
 for(const c of cams)for(const n of [...c.position.toArray(),...c.target.toArray()])assert.ok(Number.isFinite(n),c.name+' is a real camera');
 // Fallbacks: no pool (the side court), no room (a designer camera inside), nothing known.
 const plain=albumCameras({built,front,ground:0,fov:45,pools:[],rooms:[],door:null,inside:{position:v(3,1.6,3),direction:v(1,0,0)}},1);
 assert.equal(plain.find(c=>c.name==='pool').label,'الفناء الجانبي');
+assert.equal(plain.find(c=>c.name==='pool').label,NO_POOL,'the page (ui/photoreal.mjs) knows the viewer\'s word for no pool');
 assert.deepEqual(plain.find(c=>c.name==='living').position.toArray(),[3,1.6,3],'the designer\'s own camera inside');
 const bare=albumCameras({built,front,ground:0,pools:[],rooms:[]},1).find(c=>c.name==='living');
 assert.ok(built.containsPoint(bare.position),'across the ground floor when nothing else is known');
 assert.equal(livingRoom(rooms).name,'majlis مجلس','a room named for living on the lowest storey, before a larger bedroom');
 assert.equal(livingRoom(rooms.filter(r=>!/majlis/.test(r.name))).name,'bedroom_1 غرفة نوم','else the largest room there');
-console.log('PASS: the six views: the front and the entrance at eye level, the rear, over the pool, from above, inside the majlis; fallbacks');
+console.log('PASS: the six views: the front three-quarters and raised, filling the frame, the entrance close at eye level on the door (else the gate, else the entrance side), the rear, over the pool, from above, inside the majlis; fallbacks');
 
 // ── the hook puts the owner's camera back ──────────────────────────────────
 {
@@ -86,6 +131,30 @@ const pair=frontToPool(renders.map(r=>r.id==='v2'?{...r,state:'SUCCEEDED',image:
 assert.deepEqual([pair.start.id,pair.end.id],['v0','v2']);
 console.log('PASS: «صور تخيلية» groups an album\'s views; a video starts from a finished still; «من الواجهة إلى المسبح» needs both');
 
+// ── live 2026-11-30: the third view's name, the count, the file names ─────────
+assert.equal(viewLabel('pool',true),'المسبح والفناء');assert.equal(viewLabel('pool',false),'الفناء الجانبي');
+assert.equal(viewLabel('pool',null),'المسبح والفناء','an album of another version keeps the stored name');
+assert.equal(viewLabel('front',false),'الواجهة الأمامية');
+assert.deepEqual([0,1,2,3,5,6,10,11,12,99,100,103].map(photoCount),
+  ['٠ صورة','١ صورة','صورتان','٣ صور','٥ صور','٦ صور','١٠ صور','١١ صورة','١٢ صورة','٩٩ صورة','١٠٠ صورة','١٠٣ صور']);
+const P='4da55472-ee95-4870-a370-12e1e4839ac6';
+const album6=ALBUM_VIEWS.map(([name],i)=>({id:'a'+i,kind:'album_item',album_id:'A',album_index:i,view_name:name,lighting:'day',created_at:'2026-11-30T21:25:4'+i+'.497128+00:00'}));
+const names=album6.map(r=>renderFileName(r,P,false));
+assert.deepEqual(names,['ACS-4da55472-AI-render-album-01-front-day-2026-11-30-2125.png','ACS-4da55472-AI-render-album-02-rear-day-2026-11-30-2125.png',
+  'ACS-4da55472-AI-render-album-03-court-day-2026-11-30-2125.png','ACS-4da55472-AI-render-album-04-aerial-day-2026-11-30-2125.png',
+  'ACS-4da55472-AI-render-album-05-living-day-2026-11-30-2125.png','ACS-4da55472-AI-render-album-06-entrance-day-2026-11-30-2125.png']);
+assert.equal(new Set(names).size,6,'«تنزيل الكل»: six names, none over another');
+assert.equal(renderFileName(album6[2],P,true),'ACS-4da55472-AI-render-album-03-pool-day-2026-11-30-2125.png','a pool only where the model has one');
+assert.equal(renderFileName(album6[2],P,null),'ACS-4da55472-AI-render-album-03-pool-day-2026-11-30-2125.png','an older album keeps its stored view');
+assert.equal(renderFileName({kind:'image',lighting:'sunset',created_at:'2026-11-30T19:31:56Z'},P),'ACS-4da55472-AI-render-image-sunset-2026-11-30-1931.png');
+assert.equal(renderFileName({kind:'video',duration_s:10,lighting:'day',created_at:'2026-11-30T21:29:00Z'},P),'ACS-4da55472-AI-render-video-10s-2026-11-30-2129.mp4','a video says AI-render: it has no caption band');
+assert.equal(renderFileName({kind:'album_item',view_name:'<x>',album_index:9,lighting:'?'},'',null),'ACS-project-AI-render-album-10-view.png','nothing outside ASCII, whatever the row says');
+for(const name of [...names,renderFileName({kind:'video'},P)])assert.ok(/^[A-Za-z0-9._-]+$/.test(name)&&name.includes('AI-render'),name);
+const sourceText=fs.readFileSync('public/app/ui/photoreal.mjs','utf8');
+assert.ok(!/صورة-تخيلية-|جولة-فيديو-تخيلية-/.test(sourceText),'no Arabic file name is left');
+assert.ok(sourceText.includes("'من الواجهة إلى الفناء الجانبي (تبدأ من صورة الواجهة وتنتهي بصورة الفناء الجانبي من الألبوم)'")&&sourceText.includes('pairPool===false?'),'no pool: the side court\'s words');
+console.log('PASS: «الفناء الجانبي» without a pool (the slide, the alt text, the video list, the file), Arabic counts, ASCII file names unique per view with AI-render');
+
 // ── the page's requests, its DOM under the CSP, and the download ──────────
 const source=fs.readFileSync('public/app/ui/photoreal.mjs','utf8');
 assert.ok(/action:'album',album_id:albumId,render_id:newId\(\),index,view:shots\[index\]\.view,lighting,view_source:source,revision_id:revisionId\|\|null,capture_base64:capture/.test(source),'one view per request, the album\'s id on each');
@@ -119,4 +188,5 @@ const css=fs.readFileSync('public/app/styles/connected-workspace.css','utf8');
 assert.ok(/\.pr-strip\{[^}]*scroll-snap-type:x mandatory/.test(css)&&/\.pr-slide\{[^}]*scroll-snap-align:center/.test(css),'one image at a time');
 const privacy=fs.readFileSync('public/privacy.html','utf8');
 assert.ok(privacy.includes('«جولة')&&privacy.includes('<strong>فيديو</strong>')&&privacy.includes('generates a short')&&privacy.includes('<strong>video</strong>'),'the privacy page says videos are made too');
+assert.ok(privacy.includes('أما الفيديو فلا يحمل هذا الشريط')&&privacy.includes('videos\n     carry no caption band')&&privacy.includes('AI-render'),'and that a video carries no caption band, its file named as an AI render');
 console.log('PASS: both viewers expose the album views; media-src blob: only; the gallery snaps; the privacy page names the videos');
