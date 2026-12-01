@@ -5,7 +5,8 @@ export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,TIER_ORDER} from '../render/realism.mjs';
+import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,createRefiner,TIER_ORDER,
+  plantSite,boundaryWall,gateOnPlot,createLandscape,contactShadows,sandGeometry,LANDSCAPE_VERSION,PLANTING_LIMITS} from '../render/realism.mjs';
 
 // Convert the compiler's self-contained glTF buffer into GLB in memory. The
 // loader receives no external URI and therefore needs no additional CSP origin.
@@ -40,6 +41,8 @@ export function embeddedGLB(bytes, revisionId, receipt=null) {
   return glbFromDocument(JSON.parse(new TextDecoder().decode(bytes)), revisionId, receipt);
 }
 
+// The low wall drawn on the plot line when the site states its gates (presentation only).
+const PLOT_WALL_M=1.2;
 const VIEW_LABELS={exterior:'منظور خارجي',aerial:'من الأعلى',street:'مستوى الشارع',interior:'داخل الفراغ',cutaway:'قص الدور',detail:'تفصيل قريب'};
 const KIND_LABELS={WALL:'جدار',FLOOR:'أرضية',ROOF:'سقف',DOOR:'باب',WINDOW:'نافذة',FURN:'عنصر',MEP:'خدمة',SITE:'موقع'};
 // A pool, garden, deck or path on the plot (compiler extras acs_site_feature) is
@@ -210,6 +213,142 @@ export function declutterLabels(candidates,gap=4){
 }
 function element(tag,text,host,className){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(className)node.className=className;if(host)host.append(node);return node;}
 
+// ----------------------------------------------------------------- walking ----
+// Walking at eye level, in both viewers. One thumb is enough on a phone: the round
+// pad (bottom right, under the right thumb) walks forward and back when pushed up
+// or down and turns smoothly when pushed left or right; a tap on the ground walks
+// there; dragging the view looks around. On a computer: W/S or the up and down
+// arrows walk, A/D step aside, the left and right arrows (or Q/E) turn, Shift walks
+// faster. Motion eases in and out. The loop runs only while something moves; at
+// rest the viewer draws its settled frame once (and may refine it): no idle loop.
+export const WALK_EYE=1.6;
+// One step against axis-aligned boxes (the approved walls and windows are boxes):
+// the body is a square of half-width r in plan and each axis moves on its own, so
+// a wall stops the step across it and the walker slides along it. A box the walker
+// already stands in (a start inside a wall) does not hold it. blocked(x,z): any
+// other place the walker may not stand (water).
+export function walkStep(from,to,boxes,r=.28,blocked=null){
+  const overlaps=(x,z,b)=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z;
+  const solid=boxes.filter(b=>!overlaps(from.x,from.z,b));
+  const hit=(x,z)=>solid.some(b=>overlaps(x,z,b))||Boolean(blocked?.(x,z));
+  let x=from.x,z=from.z,stopped=false;
+  if(hit(to.x,z))stopped=true;else x=to.x;
+  if(hit(x,to.z))stopped=true;else z=to.z;
+  return {x,z,blocked:stopped};
+}
+// The floor under a point: the highest top within a step (45 cm) above the feet;
+// surfaces: [{box,water}]; none: the fallback (the ground around the plot).
+export function groundUnder(x,z,feet,surfaces,fallback,step=.45){
+  let best=null;
+  for(const s of surfaces){const b=s.box;if(x<b.min.x||x>b.max.x||z<b.min.z||z>b.max.z||b.max.y>feet+step)continue;if(!best||b.max.y>best.y)best={y:b.max.y,water:Boolean(s.water)};}
+  return best||{y:fallback,water:false};
+}
+function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=1.6,collide=null,ground=null,pick=null,onFrame,onRest}){
+  const feet=start.clone(),keys=new Set(),stick={x:0,y:0,on:false};
+  let yaw=startYaw,pitch=0,vx=0,vz=0,turn=0,frame=0,last=0,drag=null,target=null,stuck=0,steps=0,frames=0,longest=0;
+  const clamp=THREE.MathUtils.clamp;
+  const pad=element('div',null,stage,'cw-walk-pad');pad.setAttribute('aria-hidden','true');
+  pad.style.cssText='position:absolute;right:16px;bottom:16px;z-index:3;width:116px;height:116px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.6);touch-action:none;user-select:none;-webkit-user-select:none';
+  const knob=element('div',null,pad);knob.style.cssText='position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.88);pointer-events:none';
+  for(const [x,y,mark] of [[50,6,'▲'],[50,92,'▼'],[8,50,'↶'],[92,50,'↷']]){const tip=element('span',mark,pad);tip.style.cssText=`position:absolute;left:${x}%;top:${y}%;transform:translate(-50%,-50%);color:rgba(255,255,255,.85);font-size:13px;line-height:1;pointer-events:none`;}
+  const stickAt=event=>{
+    const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-box.width/2)/48,dy=(event.clientY-box.top-box.height/2)/48,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
+    stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake();
+  };
+  const stickEnd=()=>{catchUp();stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
+  const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);stick.on=true;target=null;stickAt(event);};
+  const padMove=event=>{if(stick.on)stickAt(event);};
+  pad.addEventListener('pointerdown',padDown);pad.addEventListener('pointermove',padMove);pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
+  const down=event=>{if(event.target!==canvas)return;drag={x:event.clientX,y:event.clientY,x0:event.clientX,y0:event.clientY,t:performance.now(),id:event.pointerId};canvas.setPointerCapture?.(event.pointerId);};
+  const move=event=>{
+    if(!drag||event.pointerId!==drag.id)return;
+    yaw-=(event.clientX-drag.x)*.0055;pitch=clamp(pitch-(event.clientY-drag.y)*.0045,-1.2,1.2);drag.x=event.clientX;drag.y=event.clientY;
+    if(Math.hypot(drag.x-drag.x0,drag.y-drag.y0)>6)target=null;wake();
+  };
+  const up=event=>{
+    if(!drag||event.pointerId!==drag.id)return;
+    const tap=Math.hypot(event.clientX-drag.x0,event.clientY-drag.y0)<7&&performance.now()-drag.t<450;drag=null;
+    if(tap&&pick){const point=pick(event.clientX,event.clientY);if(point)target={x:point.x,z:point.z};}
+    wake();
+  };
+  const field=event=>event.target?.closest?.('input,select,textarea');
+  const keyDown=event=>{
+    if(field(event)||!/^(Arrow(Up|Down|Left|Right)|Key[WASDQE]|Shift(Left|Right))$/.test(event.code))return;
+    if(!/^Shift/.test(event.code))event.preventDefault();keys.add(event.code);target=null;wake();
+  };
+  const keyUp=event=>{if(keys.has(event.code))catchUp();keys.delete(event.code);wake();};
+  const blur=()=>{keys.clear();stickEnd();};
+  canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
+  window.addEventListener('keydown',keyDown);window.addEventListener('keyup',keyUp);window.addEventListener('blur',blur);
+  function place(){camera.position.set(feet.x,feet.y+eye,feet.z);camera.rotation.set(pitch,yaw,0,'YXZ');camera.updateMatrixWorld();}
+  function wake(){if(!frame){last=performance.now();frame=requestAnimationFrame(tick);}}
+  // Walking covers the time that passed, not the frames drawn: a slow phone or a
+  // software renderer walks as far in a second as a fast one, in steps of at most
+  // 1/30 s so walls still stop the walker. A key or the pad let go between frames
+  // first walks the time it was held.
+  function advance(now){
+    const raw=Math.max(.001,(now-last)/1000),elapsed=Math.min(2,raw);last=now;longest=Math.max(longest,raw);
+    let total=elapsed;
+    while(total>1e-6){const dt=Math.min(total,1/30);total-=dt;step(dt);}
+    // The floor under the feet once per frame: a ray, not needed for every step.
+    let settling=false;
+    if(ground){const y=ground(feet.x,feet.z,feet.y);if(Math.abs(y-feet.y)>.002){feet.y+=(y-feet.y)*(1-Math.exp(-elapsed*14));settling=true;}else feet.y=y;}
+    return settling;
+  }
+  function catchUp(){if(frame&&(keys.size||stick.on))advance(performance.now());}
+  function tick(now){
+    frame=0;frames++;const settling=advance(now);
+    place();onFrame();
+    if(keys.size||stick.on||drag||target||vx||vz||turn||settling)frame=requestAnimationFrame(tick);
+    else onRest();
+  }
+  function step(dt){
+    const has=code=>keys.has(code);
+    let forward=-stick.y,side=0,spin=-stick.x;
+    if(has('KeyW')||has('ArrowUp'))forward+=1;if(has('KeyS')||has('ArrowDown'))forward-=1;
+    if(has('KeyD'))side+=1;if(has('KeyA'))side-=1;
+    if(has('ArrowLeft')||has('KeyQ'))spin+=1;if(has('ArrowRight')||has('KeyE'))spin-=1;
+    if(target){
+      const dx=target.x-feet.x,dz=target.z-feet.z,dist=Math.hypot(dx,dz);
+      if(dist<.3)target=null;
+      else{const delta=((Math.atan2(-dx,-dz)-yaw+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;spin=delta*2.4;forward=Math.min(1,dist/1.2)*Math.max(0,Math.cos(delta));}
+    }
+    forward=clamp(forward,-1,1);side=clamp(side,-1,1);spin=clamp(spin,-1,1);
+    const run=has('ShiftLeft')||has('ShiftRight')?2.2:1,sin=Math.sin(yaw),cos=Math.cos(yaw);
+    const wantX=(-sin*forward+cos*side)*speed*run,wantZ=(-cos*forward-sin*side)*speed*run,ease=1-Math.exp(-dt*9);
+    vx+=(wantX-vx)*ease;vz+=(wantZ-vz)*ease;turn+=(spin*1.6-turn)*(1-Math.exp(-dt*10));
+    if(!wantX&&Math.abs(vx)<.01)vx=0;if(!wantZ&&Math.abs(vz)<.01)vz=0;if(!spin&&Math.abs(turn)<.005)turn=0;
+    yaw+=turn*dt;
+    if(vx||vz){
+      const to={x:feet.x+vx*dt,z:feet.z+vz*dt},next=collide?collide(feet,to):{x:to.x,z:to.z,blocked:false};
+      if(target&&next.blocked&&Math.hypot(next.x-feet.x,next.z-feet.z)<speed*dt*.25){if(++stuck>10)target=null;}else stuck=0;
+      if(next.x!==feet.x||next.z!==feet.z)steps++;
+      feet.x=next.x;feet.z=next.z;
+    }
+    // Walking levels the gaze slowly; looking around keeps it where it is put.
+    if(!drag&&(vx||vz)&&pitch)pitch=Math.abs(pitch)<.002?0:pitch*Math.exp(-dt*1.2);
+  }
+  place();
+  return {
+    get moving(){return Boolean(frame);},wake,
+    inspect:()=>({feet:feet.toArray(),eye,yaw,pitch,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000}),
+    stop(){
+      if(frame)cancelAnimationFrame(frame);frame=0;
+      canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);
+      window.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',blur);pad.remove();
+    },
+  };
+}
+// Holds the live view's idle refinement back while anything in the viewer is
+// touched or typed into (the capture phase runs before the viewer's own handlers),
+// and lets it go on when the input ends.
+function refineAround(shell,refiner){
+  const pause=()=>refiner.pause(),resume=()=>refiner.schedule(),options={capture:true,passive:true};
+  for(const type of ['pointerdown','keydown','wheel','touchstart'])shell.addEventListener(type,pause,options);
+  for(const type of ['pointerup','pointercancel','keyup'])shell.addEventListener(type,resume,options);
+  return ()=>{for(const type of ['pointerdown','keydown','wheel','touchstart'])shell.removeEventListener(type,pause,options);for(const type of ['pointerup','pointercancel','keyup'])shell.removeEventListener(type,resume,options);};
+}
+
 export async function showApprovedGLTF(container, bytes, revisionId, options={}) {
   const current=options.isCurrent||(()=>true);
   const original=JSON.parse(new TextDecoder().decode(bytes));
@@ -223,6 +362,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const bounds=new THREE.Box3().setFromObject(gltf.scene);
   if(bounds.isEmpty()){releaseObject(gltf.scene);throw new Error('لم يتضمن الملف عناصر قابلة للعرض.');}
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),extent=Math.max(size.x,size.y,size.z,1);
+  // What the sun's shadow covers: the model, and the planting once it is placed.
+  const lightBounds=bounds.clone();
   const camera=new THREE.PerspectiveCamera(43,1,Math.max(.015,extent/10000),extent*40);
   const meshes=[],levels=new Map(),roomBounds=new Map(),groups=new Map(),built=new THREE.Box3(),envelope=new THREE.Box3(),kinds=new Set(),obstacles=[];let triangles=0;
   // Site features (a pool dug into the plot, a lawn on it) are not where the ground is:
@@ -236,7 +377,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(!object.isMesh)return;
     const association=gltf.parser.associations.get(object);
     const name=original.nodes?.[association?.nodes]?.name||object.userData.name||object.name;
-    const identity=nodeIdentity(name),box=new THREE.Box3().setFromObject(object);
+    const identity=nodeIdentity(name),box=new THREE.Box3().setFromObject(object);object.userData.acsBox=box;
     object.userData.acsViewerIdentity=identity;
     object.userData.acsOptionalWallFinish=original.nodes?.[association?.nodes]?.extras?.acs_optional_wall_finish;
     const siteFeature=original.nodes?.[association?.nodes]?.extras?.acs_site_feature;
@@ -354,6 +495,27 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     instances.castShadow=true;instances.receiveShadow=true;instances.frustumCulled=false;instances.userData.presentationOnly=true;scene.add(instances);
     detailObjects.push({object:instances,group,level:level==='all'?null:Number(level)});if(group==='detail')detailInstances+=matrices.length;
   }
+  // Inside (the interior view, a walk, the album's living room) every room has a
+  // ceiling, whatever the file holds above it (an upper floor hidden by the floor
+  // choice, a roof switched off, no roof at all): a plain plate under each storey's
+  // wall tops, over its floor slabs, never over a courtyard. Presentation only, per
+  // storey, not the roof: «السقف» is still reported as the file has it.
+  const ceilingLayers=[];
+  {
+    const material=ceilingMaterial();material.clippingPlanes=clipPlanes;material.clipShadows=true;
+    if(meshes.length<=20000)for(const level of levels.keys()){
+      if(roofLevels.has(level))continue;
+      const own=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.level===level),walls=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='WALL');
+      if(!walls.length)continue;
+      const top=Math.max(...walls.map(mesh=>mesh.userData.acsBox.max.y)),floorsOf=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR');
+      const slabs=floorsOf.filter(mesh=>mesh.userData.acsViewerIdentity.name.includes('|slab|')),boxes=(slabs.length?slabs:floorsOf).map(mesh=>mesh.userData.acsBox).filter(box=>box.max.y<top-1.8);
+      if(!boxes.length)continue;
+      const layer=new THREE.InstancedMesh(unitBox,material,boxes.length);
+      boxes.forEach((box,i)=>layer.setMatrixAt(i,new THREE.Matrix4().compose(new THREE.Vector3((box.min.x+box.max.x)/2,top-.025,(box.min.z+box.max.z)/2),new THREE.Quaternion(),new THREE.Vector3(box.max.x-box.min.x,.03,box.max.z-box.min.z))));
+      layer.instanceMatrix.needsUpdate=true;layer.castShadow=layer.receiveShadow=true;layer.frustumCulled=false;layer.visible=false;
+      layer.userData.presentationOnly=true;layer.userData.acsCeiling=true;layer.userData.level=level;scene.add(layer);ceilingLayers.push(layer);
+    }
+  }
   const figures=new THREE.Group();figures.userData.presentationOnly=true;scene.add(figures);
   {
     const entrance=meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onFront(mesh));
@@ -376,7 +538,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const rendererName=String(debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):'unavailable'),software=/swiftshader|llvmpipe|software|microsoft basic render/i.test(rendererName);
   // Device tier (render/realism.mjs): resolution, shadow map, AO and water motion.
   const tierFor=name=>realismTier({software,override:name,maxTextureSize:renderer.capabilities.maxTextureSize,webgl2:renderer.capabilities.isWebGL2});
-  let tier=tierFor(options.quality),quality=qualityOf(tier),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior',ao=null,still=null,realOn=true;
+  let tier=tierFor(options.quality),quality=qualityOf(tier),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior',ao=null,still=null,realOn=true,walker=null,cardTimer=0;
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio));
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.localClippingEnabled=true;
@@ -392,7 +554,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function applySun(hour,skyToo=true){
     sunHour=THREE.MathUtils.clamp(Number(hour)||15.5,6,18);
     const direction=sunDirection(solarPosition({hour:sunHour}),north);
-    sunLight(sun,direction);fitShadow(sun,bounds,direction,quality.shadow);
+    sunLight(sun,direction);fitShadow(sun,lightBounds,direction,quality.shadow);
     if(skyToo){sky.update(direction);scene.environment=sky.environment;}
   }
   sun.castShadow=true;scene.add(sun,sun.target);applySun(sunHour,false);
@@ -401,7 +563,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // no shader recompiles) and is off in every other view.
   const lamp=new THREE.PointLight(0xfff1dc,0,0,2);lamp.userData.presentationOnly=true;scene.add(lamp);
   // Context plane is explicitly separate; it is not selectable/exported/quantified.
-  const ground=new THREE.Mesh(new THREE.CircleGeometry(extent*18,72),new THREE.MeshStandardMaterial({color:0xb4b7ae,roughness:.97,metalness:0,envMapIntensity:.35}));
+  const ground=new THREE.Mesh(sandGeometry(extent*18,{centre:[center.x,center.z]}),new THREE.MeshStandardMaterial({color:0xb4b7ae,roughness:.97,metalness:0,envMapIntensity:.35,vertexColors:true}));
   ground.rotation.x=-Math.PI/2;ground.position.set(center.x,(grounded.isEmpty()?bounds:grounded).min.y-.035,center.z);ground.receiveShadow=true;ground.userData.presentationOnly=true;scene.add(ground);
   // Scale cue: a metric reference grid around the building. Presentation only.
   const gridCell=Math.max(builtSize.x,builtSize.z)>60?5:1,gridMajor=gridCell*5,gridPad=Math.max(gridMajor,Math.ceil(Math.max(builtSize.x,builtSize.z)*.3/gridMajor)*gridMajor);
@@ -425,6 +587,85 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(choice.group==='floors'&&!roofLevel&&identity.name.includes('|slab|')&&!material.map)floorSlabs.push([mesh,choice.keepColor]);
   }
   surfaces.assign(ground,'desert',{group:'site'});
+  // Site dressing (render/realism.mjs landscape), presentation only: planting in the
+  // gardens the site states, a low wall on the plot line when the site states its
+  // gates (open at each), soft contact shadows under the approved objects. None of
+  // it is in `meshes`: never selectable, counted, hashed, compared or exported.
+  const plan2d=box=>[box.min.x,box.min.z,box.max.x,box.max.z];
+  const siteRows=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='SITE').map(mesh=>({mesh,box:mesh.userData.acsBox,feature:mesh.userData.acsSiteFeature,plane:/^SITE\|GROUND\|/.test(mesh.userData.acsViewerIdentity.name)}));
+  const plotBox=siteRows.filter(row=>row.plane).reduce((box,row)=>box.union(row.box),new THREE.Box3());
+  const plot=plotBox.isEmpty()?null:plan2d(plotBox);
+  const gates=plot?siteRows.filter(row=>row.feature?.kind==='gate').map(row=>gateOnPlot(plot,plan2d(row.box))):[];
+  const plotWall=plot&&meshes.length<=20000?boundaryWall(plot,gates):[];
+  // The site as the approved model states it: the review packet's projection of this
+  // revision and model (its planters' tree counts, parking bays, streets).
+  const statedSite=(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash&&Array.isArray(p?.site?.features))?.site||null;
+  const stated=new Map((statedSite?.features||[]).filter(f=>f&&typeof f.id==='string').map(f=>[f.id,f]));
+  const greens=siteRows.filter(row=>row.feature?.kind==='green'),within=(a,b,t=.05)=>a!==b&&a.min.x>=b.min.x-t&&a.max.x<=b.max.x+t&&a.min.z>=b.min.z-t&&a.max.z<=b.max.z+t;
+  const meets=(a,b)=>a.min.x<b.max.x&&a.max.x>b.min.x&&a.min.z<b.max.z&&a.max.z>b.min.z;
+  // Details the compiled site hides or does not draw: a bed inside a lawn (same green,
+  // same height) gets a low kerb and dark soil; a walk under a lawn its pavers on top;
+  // a parking bay its asphalt and white bay lines, open towards the street.
+  const overlays=[],soilTop=new Map();
+  if(meshes.length<=20000){
+    for(const row of greens){
+      if(!greens.some(other=>within(row.box,other.box)))continue;
+      const b=row.box,y=b.max.y,k=Math.min(.12,(b.max.x-b.min.x)/6,(b.max.z-b.min.z)/6),h=.14;
+      overlays.push({kind:'coping',box:[b.min.x,y,b.min.z,b.max.x,y+h,b.min.z+k]},{kind:'coping',box:[b.min.x,y,b.max.z-k,b.max.x,y+h,b.max.z]},
+        {kind:'coping',box:[b.min.x,y,b.min.z+k,b.min.x+k,y+h,b.max.z-k]},{kind:'coping',box:[b.max.x-k,y,b.min.z+k,b.max.x,y+h,b.max.z-k]},
+        {kind:'soil',box:[b.min.x+k,y,b.min.z+k,b.max.x-k,y+.012,b.max.z-k]});
+      soilTop.set(row,y+.012);
+    }
+    for(const row of siteRows.filter(r=>['paving','deck'].includes(r.feature?.kind))){
+      const over=greens.filter(g=>g.box.max.y>row.box.max.y+.001&&meets(g.box,row.box));if(!over.length)continue;
+      const y=Math.max(...over.map(g=>g.box.max.y));overlays.push({kind:row.feature.kind==='deck'?'wood_deck':'paving',box:[row.box.min.x,y,row.box.min.z,row.box.max.x,y+.01,row.box.max.z]});
+    }
+    const streets=Array.isArray(statedSite?.streets)?statedSite.streets:[];
+    for(const row of siteRows){
+      const f=stated.get(row.feature?.id);if(!f||!(f.kind==='parking'||/parking|موقف/i.test(String(f.role||''))))continue;
+      const b=row.box,y=b.max.y+.006,t=.1,line=(x0,z0,x1,z1)=>overlays.push({kind:'paint',box:[x0,y,z0,x1,y+.004,z1]});
+      overlays.push({kind:'asphalt',box:[b.min.x,b.max.y,b.min.z,b.max.x,y,b.max.z]});
+      if(b.max.z-b.min.z>=b.max.x-b.min.x){
+        line(b.min.x,b.min.z,b.min.x+t,b.max.z);line(b.max.x-t,b.min.z,b.max.x,b.max.z);
+        if(streets.includes('S')&&!streets.includes('N'))line(b.min.x,b.min.z,b.max.x,b.min.z+t);else if(streets.includes('N')&&!streets.includes('S'))line(b.min.x,b.max.z-t,b.max.x,b.max.z);
+      }else{
+        line(b.min.x,b.min.z,b.max.x,b.min.z+t);line(b.min.x,b.max.z-t,b.max.x,b.max.z);
+        if(streets.includes('E')&&!streets.includes('W'))line(b.min.x,b.min.z,b.min.x+t,b.max.z);else if(streets.includes('W')&&!streets.includes('E'))line(b.max.x-t,b.min.z,b.max.x,b.max.z);
+      }
+    }
+  }
+  const gardens=greens.map(row=>({id:String(row.feature.id||'green')+'|'+row.mesh.userData.acsViewerIdentity.name,rect:plan2d(row.box),y:soilTop.get(row)??row.box.max.y,row,
+    trees:Number.isInteger(stated.get(row.feature.id)?.trees)?stated.get(row.feature.id).trees:undefined}));
+  const nearGardens=box=>gardens.some(({rect:[a,b,c,d]})=>box[0]<c+2&&box[2]>a-2&&box[1]<d+2&&box[3]>b-2);
+  const keepClear=gardens.length?[...siteRows.filter(row=>['pool','paving','deck','gate'].includes(row.feature?.kind)).map(row=>plan2d(row.box)),
+    ...meshes.filter(mesh=>!['SITE','LIGHT'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>plan2d(mesh.userData.acsBox)),...plotWall].filter(nearGardens):[];
+  // Each garden keeps clear of the beds inside it (they are planted on their own).
+  const plants={palms:[],trees:[],shrubs:[],cover:[]};
+  for(const garden of [...gardens].sort((a,b)=>a.id.localeCompare(b.id))){
+    const beds=greens.filter(row=>within(row.box,garden.row.box)).map(row=>plan2d(row.box)),clear=keepClear.concat(beds);
+    const one=plantSite([garden],(x,z,m)=>clear.every(([a,b,c,d])=>x<a-m||x>c+m||z<b-m||z>d+m));
+    for(const key of Object.keys(plants))plants[key].push(...one[key].slice(0,Math.max(0,PLANTING_LIMITS[key]-plants[key].length)));
+  }
+  const landscape=createLandscape({plants,wall:plotWall,wallBase:siteTop,wallHeight:PLOT_WALL_M,overlays,look:surfaces,group:'site',clippingPlanes:clipPlanes});
+  scene.add(landscape.group);landscape.group.updateMatrixWorld(true);
+  if(landscape.group.children.length)lightBounds.union(new THREE.Box3().setFromObject(landscape.group));
+  // The first view is the building; the planting follows once its shader programs are
+  // compiled in the background (where the browser compiles in parallel), so it does
+  // not delay the first view.
+  landscape.group.visible=false;let landscapeReady=false;
+  let landscapeOn=true;const dressed=landscape.counts.palms+landscape.counts.trees+landscape.counts.shrubs+landscape.counts.cover+landscape.counts.wallSegments+landscape.counts.overlays>0;
+  const contactLayers=[];
+  {
+    const byLevel=new Map();let spots=0;
+    for(const items of groups.values()){
+      const identity=items[0].userData.acsViewerIdentity;if(!['FURN','OBJ'].includes(identity.kind)||spots>=800)continue;
+      const box=new THREE.Box3();for(const mesh of items)box.union(mesh.userData.acsBox);
+      const d=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3());if(d.x*d.z<.04||d.x*d.z>16||d.y>3.5)continue;
+      if(!byLevel.has(identity.level))byLevel.set(identity.level,[]);byLevel.get(identity.level).push([c.x,box.min.y+.004,c.z,d.x*1.2+.25,d.z*1.2+.25]);spots++;
+    }
+    for(const [level,list] of byLevel){const layer=contactShadows(list,{clippingPlanes:clipPlanes});scene.add(layer);contactLayers.push(layer);detailObjects.push({object:layer,group:'contact',level});}
+  }
+  applySun(sunHour,false);
   // The scale grid reads as a drawing over a realistic ground: off until asked for.
   let gridOn=false;gridMinor.visible=gridMajorLines.visible=false;
   const edgeOpacity=on=>{for(const line of edgeLines.values())line.material.opacity=on?.14:.34;};edgeOpacity(true);
@@ -443,6 +684,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   floors.disabled=!levels.size;
   const reset=element('button','إعادة الضبط',toolbar);reset.type='button';
   const tourButton=element('button','جولة تلقائية',toolbar);tourButton.type='button';tourButton.setAttribute('aria-pressed','false');
+  // «تجوّل»: walk at eye level from the entrance (one thumb on a phone).
+  const walkButton=element('button','تجوّل',toolbar);walkButton.type='button';walkButton.setAttribute('aria-pressed','false');walkButton.title='امشِ بمستوى النظر من المدخل: الدائرة للمشي والالتفات، والمس الأرض للمشي إليها';
   // «لقطة عالية الجودة»: the current view as a still with soft shadows and sky
   // occlusion, accumulated over several seconds and saved as a PNG.
   const stillButton=element('button','لقطة عالية الجودة',toolbar);stillButton.type='button';stillButton.title='صورة ثابتة بظلال ناعمة وإضاءة أدقّ للمنظر الحالي، تُحفظ على جهازك';
@@ -457,6 +700,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const finishButton=element('button','تشطيب أرضية افتراضي · بلاط ٦٠ سم',moreBody);
   finishButton.type='button';finishButton.hidden=!finish.available;finishButton.setAttribute('aria-pressed','false');
   const gridButton=element('button','شبكة القياس',moreBody);gridButton.type='button';gridButton.setAttribute('aria-pressed','false');
+  const landscapeButton=element('button',plotWall.length?'نباتات وسور (للعرض)':'نباتات (للعرض)',moreBody);landscapeButton.type='button';landscapeButton.setAttribute('aria-pressed','true');landscapeButton.hidden=!dressed;
   const qualityButton=element('button','الجودة: '+quality.name,moreBody);qualityButton.type='button';
   // On a phone the room names pile over the model, so they start hidden there.
   const phone=globalThis.matchMedia?.('(max-width: 600px)')?.matches===true;
@@ -479,10 +723,12 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(detail)element('span',detail,inspector);inspector.hidden=false;return inspector;
   }
   const hint=element('p','',shell,'av-help');
-  const hintText=()=>{hint.textContent='اسحب للتدوير · إصبعان للتقريب والتحريك'+(gridOn?' · مربع الشبكة = '+gridCell+' م':'');};hintText();
+  const hintText=()=>{hint.textContent=walker?'الدائرة: أعلى وأسفل للمشي، يمين ويسار للالتفات · المس الأرض للمشي إليها · اسحب للنظر حولك · على الحاسب: الأسهم أو WASD':'اسحب للتدوير · إصبعان للتقريب والتحريك'+(gridOn?' · مربع الشبكة = '+gridCell+' م':'');};hintText();
   const disclosure=element('details',null,shell,'av-evidence');element('summary','حدود العرض',disclosure);
   element('p','الأبعاد من الملف المعتمد. الخامات والإضاءة والسماء وأسماء الغرف وشخصا المقياس للعرض فقط ولا تدخل في التصدير. الملف لا يحدد الشمال، فالظلال ليست دراسة شمسية.',disclosure);
   element('p','«خامات واقعية» مظهر تقريبي للجص والبلاط والزجاج والماء والعشب والأرض حول المبنى، يُرسم في جهازك ولا يغيّر شكل المبنى ولا أبعاده.',disclosure);
+  if(dressed)element('p','النخيل والأشجار (بالعدد الذي يذكره الموقع لكل حوض) والشجيرات والغطاء النباتي في الحدائق، وحواف الأحواض وبلاط الممرات وخطوط مواقف السيارات'+(plotWall.length?'، والسور المنخفض على حد الأرض (مفتوح عند البوابات المذكورة، وارتفاعه '+PLOT_WALL_M.toLocaleString('ar-SA')+' م)':'')+' للعرض فقط: تنسيق تقريبي يُرسم في جهازك ولا يدخل في النسخة المعتمدة ولا في التصدير ولا في الحسابات.',disclosure).dataset.acsLandscapeNote='1';
+  element('p','عند توقف الحركة تتحسّن الصورة تدريجيًا في مكانها (ظلال ناعمة وإضاءة سماء أدق) على جهازك دون أي تكلفة، وتعود للعرض السريع فور الحركة. «تجوّل» يمنع المرور عبر الجدران والنوافذ والأثاث المعتمد فقط؛ الأبواب تُعامل مفتوحة، واتصال الدرج غير متحقق. وفي المنظر الداخلي والتجوّل يظهر فوق كل غرفة سقفٌ محايد للعرض فقط.',disclosure);
   if(walls.available)element('p','«تشطيب معماري افتراضي» يُطبَّق على الجدران التي لم تُحدَّد خامتها؛ اختر «ألوان الملف المصدر» لرؤية الألوان الأصلية.',disclosure);
   if(roofLevels.size)element('p','السطح جزء من النسخة المعتمدة وغير مشغول؛ الحواجز الظاهرة هي الموجودة في الملف فقط.',disclosure);
   else if(!kinds.has('ROOF'))element('p','هذا الملف لا يحتوي سقفًا علويًا. «سقف افتراضي» بلاطة للعرض فقط ولا تدخل في النسخة أو التصدير.',disclosure);
@@ -534,7 +780,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       realism:{tier:tier.name,reason:tier.reason,materials:true,kinds:{...surfaces.kinds},sky:true,shadowMap:sun.shadow.mapSize.x,ao:false,grid:false,still:'idle'}}};
   container.acsViewer=telemetry;container.dataset.revision=revisionId;
   // One still of the view as the owner placed it (ui/photoreal.mjs): drawn at `ratio`, handed to `read` in the same task, then drawn as it was.
-  container.acsStill=(ratio,read)=>{if(disposed||lost)return null;const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
+  container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   // «ألبوم صور واقعية» (ui/album-views.mjs): six views set and drawn once each; the owner's camera, floor, grid and lamp put back.
   attachAlbumViews(container,{camera,render,scene:()=>({built,front,ground:built.min.y,fov:43,obstacles,
     door:(entrance=>entrance?new THREE.Box3().setFromObject(entrance):null)(meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onFront(mesh))),
@@ -542,16 +788,27 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     pools:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='pool').map(mesh=>new THREE.Box3().setFromObject(mesh)),
     rooms:[...roomBounds.values()].filter(row=>!isRoofRow(row)).map(row=>({box:row.box,level:row.identity.level,name:row.identity.room+' '+roomTitle(row.identity.level,row.identity.room)}))}),
     prepare:view=>{const kept={preset:currentPreset,floor:floors.value,lamp:lamp.intensity,at:lamp.position.clone()};
-      floors.value='all';currentPreset=view.name==='living'?'interior':'exterior';gridMinor.visible=gridMajorLines.visible=false;setVisibility();if(selectionBox)selectionBox.visible=false;
+      floors.value='all';currentPreset=view.name==='living'?'interior':'exterior';gridMinor.visible=gridMajorLines.visible=false;setVisibility();dress();if(selectionBox)selectionBox.visible=false;
       lamp.intensity=view.lamp?view.lamp.intensity:0;if(view.lamp)lamp.position.copy(view.lamp.position);
-      return()=>{floors.value=kept.floor;currentPreset=kept.preset;gridMinor.visible=gridMajorLines.visible=gridOn;setVisibility();lamp.intensity=kept.lamp;lamp.position.copy(kept.at);};}});
+      return()=>{floors.value=kept.floor;currentPreset=kept.preset;gridMinor.visible=gridMajorLines.visible=gridOn;setVisibility();dress();lamp.intensity=kept.lamp;lamp.position.copy(kept.at);};}});
   const info=()=>{evidence.textContent=`revision=${revisionId}\nmodel=${marker.model_hash}\nmeshes=${meshes.length}; triangles=${triangles}; quality=${quality.name}\nrender CPU submission (ms)=${measuredMs===null?'not measured':measuredMs.toFixed(2)}; device/browser=${navigator.userAgent}\nviewport=${stage.clientWidth}x${stage.clientHeight}; DPR=${renderer.getPixelRatio()}`;};
-  const preview=orbitPreview([...meshes,ground],[figures,gridMinor,...edgeLines.values(),...detailObjects.filter(item=>item.group!=='roof').map(item=>item.object)]);
+  const preview=orbitPreview([...meshes,ground],[figures,gridMinor,landscape.group,...edgeLines.values(),...detailObjects.filter(item=>item.group!=='roof').map(item=>item.object)]);
   const canDraw=()=>!disposed&&!lost&&!still?.active&&!document.hidden&&current()&&container.isConnected&&stage.clientWidth>0&&stage.clientHeight>0;
+  // The idle refinement (render/realism.mjs createRefiner): 300 ms after the last
+  // live frame the view accumulates the still's soft shadows and sky occlusion in
+  // place, until converged or anything moves. Off on the economy tier.
+  // options.refine narrows or widens the tier's budget (tests on a software renderer).
+  const refiner=createRefiner({renderer,scene,camera,sun,bounds:lightBounds,lights:[hemisphere,fill],tier:()=>tier.refine&&options.refine?{...tier,refine:{...tier.refine,...options.refine}}:tier,
+    canRun:()=>canDraw()&&!walker?.moving&&!transition,base:()=>ao?{texture:ao.render(true),linear:false}:null,
+    hide:()=>[landscape.blobs,...contactLayers],onChange:()=>{telemetry.presentation.realism.refine=refiner.inspect();}});
+  telemetry.presentation.realism.refine=refiner.inspect();
+  telemetry.presentation.landscape={version:LANDSCAPE_VERSION,...landscape.counts,gardens:gardens.length,plot:Boolean(plot),gates:gates.length,contactShadows:contactLayers.reduce((n,layer)=>n+layer.count,0),shown:dressed};
+  const unbindRefine=refineAround(shell,refiner);
   const motion=cameraFrameQueue(canDraw,()=>software||slowDevice||measuredMs>45,paint);
   function render(){motion.cancel();paint(false);}
   function paint(moving){
     if(!canDraw())return;
+    refiner.invalidate();
     const fullRatio=Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio);
     const ratio=moving?Math.min(fullRatio,.65,Math.sqrt(60000/(stage.clientWidth*stage.clientHeight))):fullRatio;
     if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
@@ -570,6 +827,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       autoAdjusted=true;const stable=samples.slice(2).sort((a,b)=>a-b);
       if(stable[Math.floor(stable.length/2)]>45&&quality.pixelRatio>1)Promise.resolve().then(()=>{if(!disposed)applyQuality('low');});
     }
+    refiner.schedule();
   }
   function stopMotion(){if(frame)cancelAnimationFrame(frame);frame=0;transition=null;telemetry.activeAnimation=false;}
   function animate(now){
@@ -594,6 +852,79 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(selected){const identity=selected.userData.acsViewerIdentity;const match=roomBounds.get(identity.level+'|'+identity.room);if(match)return match;}
     return [...roomBounds.values()].filter(row=>floors.value==='all'?!isRoofRow(row):row.identity.level===Number(floors.value)).sort((a,b)=>{const x=a.box.getSize(new THREE.Vector3()),y=b.box.getSize(new THREE.Vector3());return y.x*y.z-x.x*x.z;})[0];
   }
+  // The view's dressing, after setVisibility: the planting's switch and, while
+  // walking, no scale figures and the roof over the rooms (the assumed one too:
+  // inside, a room keeps its ceiling).
+  function dress(){
+    landscape.group.visible=landscapeOn&&landscapeReady;telemetry.presentation.landscape.shown=landscapeOn&&dressed&&landscapeReady;
+    const inside=Boolean(walker)||currentPreset==='interior',storey=floors.value==='all'?null:Number(floors.value);
+    for(const layer of ceilingLayers)layer.visible=inside&&(storey===null||layer.userData.level===storey);
+    telemetry.presentation.ceilingShown=ceilingLayers.some(layer=>layer.visible);renderer.shadowMap.needsUpdate=true;
+    if(!walker)return;
+    figures.visible=false;
+    if(floors.value==='all'){
+      for(const mesh of meshes)if(roofLevels.has(mesh.userData.acsViewerIdentity.level))mesh.visible=true;
+      for(const [key,line] of edgeLines)if(roofLevels.has(Number(key)))line.visible=true;
+    }
+    const p=telemetry.presentation;
+    p.assumedRoofShown=detailObjects.some(item=>item.group==='roof'&&item.object.visible);
+    p.visibleRoofMeshCount=meshes.filter(mesh=>mesh.visible&&roofLevels.has(mesh.userData.acsViewerIdentity.level)).length;
+    p.roofShown=p.assumedRoofShown||p.visibleRoofMeshCount>0;
+    if(!roofNote.hidden)roofNote.textContent=p.assumedRoofShown?'سقف افتراضي للعرض فقط':'السقف غير موجود في الملف المعتمد';
+    renderer.shadowMap.needsUpdate=true;
+  }
+  // «تجوّل»: eye level (1.6 m), from outside the entrance (or from the interior
+  // view's spot), on the approved floors and site; the approved walls, windows and
+  // furniture, the plot wall and the palm trunks stop a step, water is not walked on.
+  function startWalk(){
+    const from=currentPreset;
+    stopTour();stopMotion();motion.cancel();select(null,false);
+    floors.value='all';currentPreset='walk';framedBounds=null;lamp.intensity=0;
+    for(const button of Object.values(buttons))button.setAttribute('aria-pressed','false');
+    setVisibility();
+    const fixed=meshes.filter(mesh=>['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>mesh.userData.acsBox);
+    for(const [x0,z0,x1,z1] of plotWall)fixed.push(new THREE.Box3(new THREE.Vector3(x0,siteTop,z0),new THREE.Vector3(x1,siteTop+PLOT_WALL_M,z1)));
+    const trunks=[...plants.palms,...plants.trees].map(p=>new THREE.Box3(new THREE.Vector3(p.x-.2,p.y,p.z-.2),new THREE.Vector3(p.x+.2,p.y+p.height,p.z+.2)));
+    const under=meshes.filter(mesh=>['FLOOR','SITE'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>({box:mesh.userData.acsBox,water:surfaces.sourceOf(mesh)?.name==='water'}));
+    const fallback=ground.position.y,reach=extent*2.5,groundAt=(x,z,feet)=>groundUnder(x,z,feet,under,fallback);
+    const body=feet=>(landscapeOn?fixed.concat(trunks):fixed).filter(b=>b.max.y>feet+.3&&b.min.y<feet+1.75);
+    const away=(x,z,feet)=>groundAt(x,z,feet).water||Math.hypot(x-center.x,z-center.z)>reach;
+    // Inside the plot when there is one (the walk starts on the owner's land).
+    const clearAt=(x,z,feet)=>(!plot||x>plot[0]+.5&&x<plot[2]-.5&&z>plot[1]+.5&&z<plot[3]-.5)&&!away(x,z,feet)&&!body(feet).some(b=>x+.28>b.min.x&&x-.28<b.max.x&&z+.28>b.min.z&&z-.28<b.max.z);
+    let start=null,yaw=Math.atan2(front.x,front.z);
+    if(from==='interior'){const look=camera.getWorldDirection(new THREE.Vector3());start=camera.position.clone();start.y-=WALK_EYE;yaw=Math.atan2(-look.x,-look.z);}
+    else{
+      const door=meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onFront(mesh));
+      const at=door?door.userData.acsBox.getCenter(new THREE.Vector3()):builtCenter.clone().addScaledVector(front,Math.abs(front.x)*builtSize.x/2+Math.abs(front.z)*builtSize.z/2);
+      for(const distance of [8,6,5,4,3,2.2,1.5,1]){const spot=at.clone().addScaledVector(front,distance);spot.y=siteTop;if(clearAt(spot.x,spot.z,spot.y)){start=spot;break;}}
+      start=start||at.clone().addScaledVector(front,4).setY(siteTop);
+    }
+    start.y=groundAt(start.x,start.z,start.y+.2).y;
+    camera.fov=camera.aspect<1?70:60;camera.updateProjectionMatrix();controls.enabled=false;
+    walker=createWalker({camera,stage,canvas,start,yaw,speed:THREE.MathUtils.clamp(extent/25,1.6,4),
+      collide:(feet,to)=>walkStep(feet,to,body(feet.y),.28,(x,z)=>away(x,z,feet.y)),ground:(x,z,feet)=>groundAt(x,z,feet).y,pick:pickGround,
+      onFrame:()=>paint(software||slowDevice||measuredMs>45),onRest:()=>render()});
+    walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');hintText();dress();
+    telemetry.presentation.walkColliders=fixed.length;render();
+  }
+  function stopWalk(next='exterior'){
+    if(!walker)return;walker.stop();walker=null;
+    if(disposed)return;
+    controls.enabled=true;walkButton.textContent='تجوّل';walkButton.setAttribute('aria-pressed','false');hintText();
+    if(next){preset(next,false);return;}
+    // Stay where the walk stopped: orbit about a point a few metres ahead.
+    controls.target.copy(camera.position).addScaledVector(camera.getWorldDirection(new THREE.Vector3()),4);updateControls();setVisibility();dress();
+  }
+  // A tap while walking: the floor or ground point under it (not water, not a wall).
+  function pickGround(clientX,clientY){
+    const rect=canvas.getBoundingClientRect();pointer.set((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);
+    const hit=ray.intersectObjects([ground,...meshes.filter(mesh=>mesh.visible&&mesh.userData.acsViewerIdentity.kind!=='LIGHT')],false)[0];
+    if(!hit)return null;
+    const kind=hit.object===ground?'SITE':hit.object.userData.acsViewerIdentity.kind;
+    if(!['FLOOR','SITE'].includes(kind)||surfaces.sourceOf(hit.object)?.name==='water')return null;
+    const normal=hit.face?.normal?.clone().transformDirection(hit.object.matrixWorld);
+    return normal&&normal.y<.6?null:hit.point;
+  }
   function setVisibility(){
     const floor=floors.value==='all'?null:Number(floors.value);
     const roofVisible=roofOn&&!['aerial','cutaway'].includes(currentPreset);
@@ -609,7 +940,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(selectionBox)selectionBox.visible=selected?.visible!==false;
   }
   function preset(name,smooth=true){
-    currentPreset=name;setVisibility();for(const [key,button]of Object.entries(buttons))button.setAttribute('aria-pressed',String(key===name));
+    if(walker)stopWalk(null);if(!VIEW_LABELS[name])name='exterior';
+    currentPreset=name;setVisibility();dress();for(const [key,button]of Object.entries(buttons))button.setAttribute('aria-pressed',String(key===name));
     const box=chosenBounds().clone();if(name==='cutaway')box.max.y=Math.min(box.max.y,clipPlane.constant);framedBounds=box.clone();
     lamp.intensity=0;
     const fov=name==='interior'?64:43;if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
@@ -632,7 +964,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
         if(!best||clear>best.clear+.05)best={spot,clear,fx,fz};
       }
       position=best.spot;target.x=r.min.x+rs.x*(1-best.fx*.6-.2);target.z=r.min.z+rs.z*(1-best.fz*.6-.2);
-      showInfo('كاميرا داخل '+roomTitle(room.identity.level,room.identity.room),'حركة حرة؛ اتصال الدرج والممرات غير متحقق هنا.');
+      // On a phone the card is one line and goes by itself after a few seconds (the
+      // stairs note stays in «حدود العرض»): the room keeps the screen.
+      const card=showInfo('كاميرا داخل '+roomTitle(room.identity.level,room.identity.room),phone?null:'حركة حرة؛ اتصال الدرج والممرات غير متحقق هنا.');
+      clearTimeout(cardTimer);if(phone)cardTimer=setTimeout(()=>{if(!disposed&&!selected&&card&&card===inspector&&inspector.textContent.startsWith('كاميرا داخل'))showInfo(null);},4000);
       const middle=r.getCenter(new THREE.Vector3());lamp.position.set(middle.x,r.min.y+rs.y*.82,middle.z);lamp.intensity=1.6*rs.y*rs.y+.12*rs.x*rs.z;
     }
     if(name==='detail'){
@@ -674,8 +1009,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   }
   const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
   const pointerDown=event=>{down={x:event.clientX,y:event.clientY};stopTour();stopMotion();};
-  const pointerUp=event=>{if(!down||Math.hypot(event.clientX-down.x,event.clientY-down.y)>5)return;const rect=canvas.getBoundingClientRect();pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(meshes.filter(mesh=>mesh.visible),false).find(item=>clipPlane.distanceToPoint(item.point)>=0);select(hit?.object||null);};
+  const pointerUp=event=>{if(walker||!down||Math.hypot(event.clientX-down.x,event.clientY-down.y)>5)return;const rect=canvas.getBoundingClientRect();pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(meshes.filter(mesh=>mesh.visible),false).find(item=>clipPlane.distanceToPoint(item.point)>=0);select(hit?.object||null);};
   const keydown=event=>{
+    if(walker)return;   // walking reads the keys itself
     if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','Home'].includes(event.key))return;event.preventDefault();stopTour();stopMotion();
     if(event.key==='Home'){preset('exterior');return;}
     const offset=camera.position.clone().sub(controls.target),spherical=new THREE.Spherical().setFromVector3(offset);
@@ -685,7 +1021,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));updateControls();motion.request();
   };
   const resize=()=>{if(disposed||lost)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
-  const visibility=()=>{if(document.hidden){stopTour();stopMotion();motion.cancel();}else resize();};
+  const visibility=()=>{if(document.hidden){refiner.pause();stopTour();stopMotion();motion.cancel();}else resize();};
   // Quality is a device tier: resolution, shadow map size and AO change; the
   // approved meshes do not.
   function applyQuality(name){
@@ -706,12 +1042,14 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('keydown',keydown);document.addEventListener('visibilitychange',visibility);
   for(const [name,button]of Object.entries(buttons))button.addEventListener('click',()=>{stopTour();preset(name);});
   tourButton.addEventListener('click',()=>{if(tour)stopTour();else startTour();});
-  detailButton.addEventListener('click',()=>{detailOn=!detailOn;detailButton.setAttribute('aria-pressed',String(detailOn));setVisibility();render();});
-  roofButton.addEventListener('click',()=>{roofOn=!roofOn;roofButton.setAttribute('aria-pressed',String(roofOn));setVisibility();render();});
+  detailButton.addEventListener('click',()=>{detailOn=!detailOn;detailButton.setAttribute('aria-pressed',String(detailOn));setVisibility();dress();render();});
+  roofButton.addEventListener('click',()=>{roofOn=!roofOn;roofButton.setAttribute('aria-pressed',String(roofOn));setVisibility();dress();render();});
   // Dragging moves the sun and its shadows; the sky's glow follows on release.
   sunRange.addEventListener('input',()=>{applySun(sunRange.value,false);telemetry.presentation.sunHour=sunHour;renderer.shadowMap.needsUpdate=true;render();});
   sunRange.addEventListener('change',()=>{applySun(sunRange.value,true);render();});
-  floors.addEventListener('change',()=>{select(null,false);preset(currentPreset);});reset.addEventListener('click',()=>{stopTour();floors.value='all';select(null,false);preset('exterior');});qualityButton.addEventListener('click',()=>applyQuality(TIER_ORDER[(TIER_ORDER.indexOf(tier.name)+1)%TIER_ORDER.length]));
+  floors.addEventListener('change',()=>{select(null,false);preset(currentPreset);});
+  landscapeButton.addEventListener('click',()=>{landscapeOn=!landscapeOn;landscapeButton.setAttribute('aria-pressed',String(landscapeOn));dress();renderer.shadowMap.needsUpdate=true;render();});
+  walkButton.addEventListener('click',()=>{if(walker)stopWalk();else startWalk();});reset.addEventListener('click',()=>{stopTour();floors.value='all';select(null,false);preset('exterior');});qualityButton.addEventListener('click',()=>applyQuality(TIER_ORDER[(TIER_ORDER.indexOf(tier.name)+1)%TIER_ORDER.length]));
   wallMode.addEventListener('change',()=>{
     const assumed=wallMode.value==='assumed';
     surfaces.setGroup('walls',assumed);finishNote.textContent=assumed?'تشطيب جدران افتراضي':'ألوان الملف المصدر';
@@ -729,13 +1067,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   gridButton.addEventListener('click',()=>{
     gridOn=!gridOn;gridMinor.visible=gridMajorLines.visible=gridOn;gridButton.setAttribute('aria-pressed',String(gridOn));telemetry.presentation.realism.grid=gridOn;hintText();render();
   });
-  still=createStill({renderer,scene,camera,host:stage,sun,bounds,tier,lights:[hemisphere,fill],fileName:'acs-لقطة.png',
-    onStart:()=>{stopTour();stopMotion();motion.cancel();controls.enabled=false;labelLayer.hidden=true;telemetry.presentation.realism.still='rendering';},
+  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere,fill],hide:()=>[landscape.blobs,...contactLayers],fileName:'acs-لقطة.png',
+    onStart:()=>{refiner.pause();stopWalk(null);stopTour();stopMotion();motion.cancel();controls.enabled=false;labelLayer.hidden=true;telemetry.presentation.realism.still='rendering';},
     onEnd:state=>{controls.enabled=true;telemetry.presentation.realism.still=state;applySun(sunHour,false);renderer.shadowMap.needsUpdate=true;render();}});
   stillButton.addEventListener('click',()=>{if(!still.active)still.start(options.still);});
   labelButton.addEventListener('click',()=>{labelsOn=!labelsOn;labelButton.setAttribute('aria-pressed',String(labelsOn));render();});
   function dispose(){
-    if(disposed)return;disposed=true;stopTour();stopMotion();motion.cancel();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
+    if(disposed)return;disposed=true;clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
     if(current())options.onSelectObject?.(null);
     canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
@@ -744,9 +1082,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const contextRestored=()=>{lost=false;resize();};canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('webglcontextrestored',contextRestored);
   if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);resize();preset('exterior',false);useAO(tier.ao);
+  if(dressed){
+    landscape.group.visible=true;const compiled=renderer.compileAsync?renderer.compileAsync(landscape.group,camera,scene):Promise.resolve();landscape.group.visible=false;
+    compiled.catch(()=>{}).then(()=>requestAnimationFrame(()=>{if(disposed||lost)return;landscapeReady=true;dress();renderer.shadowMap.needsUpdate=true;render();}));
+  }
   // This is telemetry, not an FPS/GPU-completion benchmark. First software frames
   // can be slow; the user can choose economy without dropping canonical meshes.
-  telemetry.inspect=()=>({...telemetry,inspect:undefined,camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
+  telemetry.inspect=()=>({...telemetry,inspect:undefined,walk:walker?{active:true,...walker.inspect()}:{active:false},refine:refiner.inspect(),plants:{palms:plants.palms.map(p=>[p.x,p.z]),trees:plants.trees.map(p=>[p.x,p.z]),shrubs:plants.shrubs.map(p=>[p.x,p.z,p.size])},camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
   return dispose;
 }
 
@@ -760,11 +1102,65 @@ function softwareRenderer(renderer){
 // the ground are presentation objects outside the model: never exported, never
 // counted, never in AR.
 const INDUSTRIAL=/rack|pallet|dock|sectional|forklift|warehouse|crane|مستودع/i;
-function dressDesignerModel(root,surfaces,presentation,bounds){
+// What stops a walker in a designer model: its walls, glazing, fences, racks and stairs.
+const DESIGNER_SOLID=new Set(['plaster','painted_wall','metal_cladding','stone','glass_tinted','glass_clear','steel_painted','rack_steel']);
+// The planted area of a designer's lawn meshes: their upward faces, grouped by
+// height (a courtyard bed sits higher than a garden), each a garden in plan.
+// A room's ceiling: matt white plaster. The open sky's image light (blurred over the
+// whole sky for a matt surface) would tint it the sky's blue and read as no ceiling,
+// so it takes none; a soft warm glow stands for the light bounced up from the floor.
+function ceilingMaterial(){return new THREE.MeshStandardMaterial({color:0xefebe3,roughness:1,metalness:0,envMapIntensity:0,emissive:0xb8b0a2,emissiveIntensity:.9});}
+// The upward faces of meshes in plan, grouped by height (5 cm): [{key,y,tris,rect,inside(x,z)}].
+const inTriangle=(x,z,t)=>{const d1=(x-t[2])*(t[1]-t[3])-(t[0]-t[2])*(z-t[3]),d2=(x-t[4])*(t[3]-t[5])-(t[2]-t[4])*(z-t[5]),d3=(x-t[0])*(t[5]-t[1])-(t[4]-t[0])*(z-t[1]);
+  return !((d1<-1e-9||d2<-1e-9||d3<-1e-9)&&(d1>1e-9||d2>1e-9||d3>1e-9));};
+function upwardFaces(meshes,limit=6000){
+  const groups=new Map(),a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),ab=new THREE.Vector3(),ac=new THREE.Vector3();
+  for(const mesh of meshes){
+    const position=mesh.geometry.attributes.position,index=mesh.geometry.index,count=index?index.count:position?.count;
+    if(!position||count/3>limit)continue;
+    for(let i=0;i+2<count;i+=3){
+      a.fromBufferAttribute(position,index?index.getX(i):i).applyMatrix4(mesh.matrixWorld);b.fromBufferAttribute(position,index?index.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);c.fromBufferAttribute(position,index?index.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
+      const n=ab.subVectors(b,a).cross(ac.subVectors(c,a));if(n.y<=0||n.y<n.length()*.95)continue;
+      const key=(mesh.name||'')+'|'+Math.round(a.y*20);
+      if(!groups.has(key))groups.set(key,{key,name:mesh.name||'',y:-Infinity,tris:[],rect:[Infinity,Infinity,-Infinity,-Infinity]});
+      const group=groups.get(key);group.y=Math.max(group.y,a.y,b.y,c.y);group.tris.push([a.x,a.z,b.x,b.z,c.x,c.z]);
+      for(const p of [a,b,c]){group.rect[0]=Math.min(group.rect[0],p.x);group.rect[1]=Math.min(group.rect[1],p.z);group.rect[2]=Math.max(group.rect[2],p.x);group.rect[3]=Math.max(group.rect[3],p.z);}
+    }
+  }
+  return [...groups.values()].map(group=>({...group,inside:(x,z)=>x>=group.rect[0]&&x<=group.rect[2]&&z>=group.rect[1]&&z<=group.rect[3]&&group.tris.some(t=>inTriangle(x,z,t))}));
+}
+// The planted area of a designer's lawn meshes: their upward faces, grouped by
+// height (a courtyard bed sits higher than a garden), each a garden in plan.
+export function designerGardens(lawns,limit=6000){
+  return upwardFaces(lawns,limit).map(group=>({id:(group.name||'lawn')+'|'+group.key.split('|').pop(),rect:group.rect,y:group.y,inside:group.inside}));
+}
+// A plain ceiling over each storey's floors (their upward faces lifted to the storey's
+// top, facing down): over the rooms, never over a courtyard. levels: the storeys
+// found by name ({floor,box}); without any, the floors' own heights make the storeys.
+export function designerCeilings(floors,levels,bounds){
+  const faces=upwardFaces(floors).sort((p,q)=>p.y-q.y),out=[];
+  const storeys=levels.length?levels.map(level=>({floor:level.floor,top:level.box.max.y,box:level.box})):
+    faces.reduce((list,face)=>{if(!list.length||face.y-list[list.length-1].floor>.6)list.push({floor:face.y,top:null,box:null});return list;},[])
+      .map((storey,i,list)=>({...storey,top:i+1<list.length?list[i+1].floor:Math.min(bounds.max.y,storey.floor+4.5)}));
+  for(const storey of storeys){
+    if(!(storey.top-storey.floor>1.8))continue;
+    let tris=faces.filter(face=>face.y>=storey.floor-.25&&face.y<storey.floor+1.2).flatMap(face=>face.tris)
+      .filter(t=>!storey.box||((t[0]+t[2]+t[4])/3>=storey.box.min.x-.01&&(t[0]+t[2]+t[4])/3<=storey.box.max.x+.01&&(t[1]+t[3]+t[5])/3>=storey.box.min.z-.01&&(t[1]+t[3]+t[5])/3<=storey.box.max.z+.01));
+    if(!tris.length&&storey.box){const b=storey.box;tris=[[b.min.x,b.min.z,b.min.x,b.max.z,b.max.x,b.max.z],[b.min.x,b.min.z,b.max.x,b.max.z,b.max.x,b.min.z]];}
+    if(!tris.length)continue;
+    const y=storey.top-.03,positions=[];
+    // Reversed winding: the face looks down, into the room.
+    for(const t of tris)positions.push(t[0],y,t[1],t[4],y,t[5],t[2],y,t[3]);
+    const rect=[Math.min(...tris.flatMap(t=>[t[0],t[2],t[4]])),Math.min(...tris.flatMap(t=>[t[1],t[3],t[5]])),Math.max(...tris.flatMap(t=>[t[0],t[2],t[4]])),Math.max(...tris.flatMap(t=>[t[1],t[3],t[5]]))];
+    out.push({floor:storey.floor,top:storey.top,positions,inside:(x,z)=>x>=rect[0]&&x<=rect[2]&&z>=rect[1]&&z<=rect[3]&&tris.some(t=>inTriangle(x,z,t))});
+  }
+  return out;
+}
+function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=null){
   const meshes=[];root.traverse(object=>{if(object.isMesh)meshes.push(object);});
   const names=object=>{const out=[];if(object.material&&!Array.isArray(object.material))out.push(object.material.name);for(let node=object;node&&node!==root;node=node.parent)out.push(node.name);return out;};
   const industrial=meshes.some(mesh=>names(mesh).some(name=>INDUSTRIAL.test(name||'')));
-  const pools=[],grounds=[];
+  const pools=[],grounds=[],solid=[],lawns=[],plain=new Set();
   for(const mesh of meshes){
     if(Array.isArray(mesh.material)||!mesh.material)continue;
     const box=new THREE.Box3().setFromObject(mesh),d=box.getSize(new THREE.Vector3());
@@ -772,6 +1168,9 @@ function dressDesignerModel(root,surfaces,presentation,bounds){
     if(!kind||!surfaces.assign(mesh,kind,{keepColor,group:'model'}))continue;
     if(kind==='water'&&d.x>1&&d.z>1&&d.x<80&&d.z<80)pools.push(box);
     if(['sand','asphalt','paving','grass'].includes(kind)&&d.y<.6)grounds.push(box.min.y);
+    if(DESIGNER_SOLID.has(kind))solid.push(mesh);
+    if(kind==='grass'&&d.y<.6)lawns.push(mesh);
+    if(['sand','desert'].includes(kind))plain.add(mesh);
   }
   const coping=new THREE.MeshStandardMaterial({color:0xece5d6});
   for(const box of pools){
@@ -782,10 +1181,27 @@ function dressDesignerModel(root,surfaces,presentation,bounds){
     }
   }
   const size=bounds.getSize(new THREE.Vector3()),radius=Math.max(size.x,size.z,20)*14;
-  const land=new THREE.Mesh(new THREE.CircleGeometry(radius,72),new THREE.MeshStandardMaterial({color:0xc8b28a}));
-  land.rotation.x=-Math.PI/2;land.position.set((bounds.min.x+bounds.max.x)/2,(grounds.length?Math.min(...grounds):bounds.min.y)-.03,(bounds.min.z+bounds.max.z)/2);
+  const middle=[(bounds.min.x+bounds.max.x)/2,(bounds.min.z+bounds.max.z)/2];
+  const land=new THREE.Mesh(sandGeometry(radius,{centre:middle}),new THREE.MeshStandardMaterial({color:0xc8b28a,vertexColors:true}));
+  land.rotation.x=-Math.PI/2;land.position.set(middle[0],(grounds.length?Math.min(...grounds):bounds.min.y)-.03,middle[1]);
   land.receiveShadow=true;land.userData.presentationOnly=true;presentation.add(land);surfaces.assign(land,'desert',{group:'context'});
-  return {industrial,pools:pools.length};
+  // Planting on the designer's lawns (render/realism.mjs landscape): where nothing of
+  // the model stands over the spot or within the plant's reach.
+  const gardens=designerGardens(lawns),ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0),origin=new THREE.Vector3();
+  const over=meshes.filter(mesh=>!lawns.includes(mesh)&&!plain.has(mesh)&&!mesh.userData.acsCoping).concat(presentation.children.filter(object=>object.userData.acsCoping));
+  const boxes=over.map(mesh=>[mesh,new THREE.Box3().setFromObject(mesh)]);
+  const clearAbove=(x,z,y)=>{
+    const near=boxes.filter(([,box])=>x>=box.min.x&&x<=box.max.x&&z>=box.min.z&&z<=box.max.z&&box.max.y>y+.02).map(([mesh])=>mesh);
+    if(!near.length)return true;origin.set(x,bounds.max.y+5,z);ray.set(origin,down);ray.far=bounds.max.y+5-(y+.02);
+    return ray.intersectObjects(near,false).length===0;
+  };
+  const free=garden=>(x,z,m)=>clearAbove(x,z,garden.y)&&(m<.1||[[m,0],[-m,0],[0,m],[0,-m]].every(([dx,dz])=>clearAbove(x+dx,z+dz,garden.y)));
+  const plants={palms:[],trees:[],shrubs:[],cover:[]};
+  for(const garden of gardens){const one=plantSite([garden],free(garden));for(const key of Object.keys(plants))plants[key].push(...one[key]);}
+  for(const key of Object.keys(plants))plants[key].length=Math.min(plants[key].length,PLANTING_LIMITS[key]);
+  const landscape=createLandscape({plants,look:surfaces,group:'context',clippingPlanes});
+  presentation.add(landscape.group);
+  return {industrial,pools:pools.length,solid,landscape,gardens:gardens.length};
 }
 
 // Storeys and roof of a designer model, from the names its parts carry: L0, L1,
@@ -870,7 +1286,12 @@ export async function showDesignerModel(container, bytes, options={}) {
   gltf.scene.traverse(object=>{if(!object.isMesh)return;for(const material of Array.isArray(object.material)?object.material:[object.material])material.clippingPlanes=[cut];});
   const surfaces=createLook({tier,maxAnisotropy:renderer.capabilities.getMaxAnisotropy()});
   const presentation=new THREE.Group();presentation.userData.presentationOnly=true;scene.add(presentation);
-  dressDesignerModel(gltf.scene,surfaces,presentation,bounds);
+  const dressing=dressDesignerModel(gltf.scene,surfaces,presentation,bounds,[cut]);
+  dressing.landscape.group.visible=false;   // shown after the first view (below)
+  // The sun's shadow covers the planting too.
+  const lightBounds=bounds.clone();presentation.updateMatrixWorld(true);
+  if(dressing.landscape.group.children.length)lightBounds.union(new THREE.Box3().setFromObject(dressing.landscape.group));
+  fitShadow(sun,lightBounds,sunDir,tier.shadow);
   const camera=new THREE.PerspectiveCamera(45,1,Math.max(.05,extent/4000),extent*30);
   const shell=element('div',null,null,'cw-designer-viewer');
   const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px';
@@ -878,13 +1299,26 @@ export async function showDesignerModel(container, bytes, options={}) {
   const canvas=renderer.domElement;canvas.style.cssText='width:100%;height:100%;display:block;touch-action:none';canvas.tabIndex=0;
   canvas.setAttribute('aria-label','مجسّم المصمم ثلاثي الأبعاد');stage.append(canvas);
   const controls=new OrbitControls(camera,canvas);controls.maxDistance=extent*8;controls.maxPolarAngle=Math.PI*.98;controls.enableDamping=false;
-  let disposed=false,ao=null,settleTimer=0,water=null,lastInput=performance.now(),visible=true,degraded=false,still=null;
+  let disposed=false,ao=null,settleTimer=0,water=null,lastInput=performance.now(),visible=true,degraded=false,still=null,walk=null;
+  // The idle refinement (render/realism.mjs createRefiner), as in the approved viewer.
+  const refiner=createRefiner({renderer,scene,camera,sun,bounds:lightBounds,lights:[hemisphere],
+    tier:()=>tier.refine&&options.refine?{...tier,refine:{...tier.refine,...options.refine}}:tier,
+    canRun:()=>!disposed&&!still?.active&&!renderer.xr.isPresenting&&visible&&!document.hidden&&!walk?.moving,
+    base:()=>ao?{texture:ao.render(true),linear:false}:null,hide:()=>[dressing.landscape.blobs]});
+  const unbindRefine=refineAround(shell,refiner);
+  // Inside the top storey of a model without a roof, a plain ceiling (presentation
+  // only, shown only while the camera is under it): rooms are not open to the sky.
+  const ceilings=[];
   // A frame: water time, then AO only for a settled view (never while walking or
-  // dragging), so moving stays as fast as it was.
-  const draw=settled=>{
+  // dragging), so moving stays as fast as it was. live: a new view (it replaces any
+  // refined image; settled, it schedules the refinement); the water's own frames are not.
+  const draw=(settled,live=true)=>{
     if(disposed||still?.active||renderer.xr.isPresenting)return;
+    if(live)refiner.invalidate();
+    for(const ceiling of ceilings){const p=camera.position,c=ceiling.userData.acsStorey;ceiling.visible=cutAt==null&&p.y>c.floor&&p.y<c.top&&c.inside(p.x,p.z);}
     surfaces.tick(performance.now());
-    if(ao&&settled&&!walk)ao.render();else renderer.render(scene,camera);
+    if(ao&&settled&&!walk?.moving)ao.render();else renderer.render(scene,camera);
+    if(live&&settled&&!walk?.moving)refiner.schedule();
   };
   const render=()=>{
     if(disposed)return;draw(!ao);lastInput=performance.now();
@@ -902,9 +1336,13 @@ export async function showDesignerModel(container, bytes, options={}) {
       return surfaces.waterMeshes().some(mesh=>mesh.visible&&frustum.intersectsBox(box.setFromObject(mesh)));};
     const tick=now=>{
       if(disposed||document.hidden||!visible||now-lastInput>60000){water=null;return;}
+      // The refinement holds a still image of this view: the water rests with it,
+      // and once it has converged nothing is drawn until the next change.
+      if(refiner.state==='converged'){water=null;return;}
+      if(refiner.state==='refining'||refiner.holding){last=0;water=requestAnimationFrame(tick);return;}
       if(now-last>=32&&pool()){
         if(last&&!walk&&!still?.active){gaps.push(now-last);if(gaps.length>=24){gaps.sort((a,b)=>a-b);if(gaps[12]>70)degrade();gaps.length=0;}}
-        last=now;if(!walk)draw(true);
+        last=now;if(!walk)draw(true,false);
       }
       water=requestAnimationFrame(tick);
     };
@@ -934,6 +1372,18 @@ export async function showDesignerModel(container, bytes, options={}) {
   // model names storeys L0, L1, level_L2 or B1, and the roof RF, ROOF, roof or
   // «ROOF_السطح»; some (the villa) have no separate roof.
   const {levels,roofs}=designerParts(gltf.scene);
+  // Inside a storey (a designer's camera inside, a walk) its rooms have a ceiling,
+  // whatever the model holds above: a plain one under the storey's top, over its
+  // floors. Presentation only; shown only while the camera is under it.
+  {
+    const floorMeshes=[];gltf.scene.traverse(object=>{if(object.isMesh&&['concrete_polished','ceramic_tile'].includes(surfaces.kindOf(object)))floorMeshes.push(object);});
+    const material=ceilingMaterial();material.side=THREE.DoubleSide;material.clippingPlanes=[cut];
+    for(const storey of designerCeilings(floorMeshes,levels,bounds)){
+      const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(storey.positions,3));geometry.computeVertexNormals();
+      const ceiling=new THREE.Mesh(geometry,material);ceiling.visible=false;ceiling.castShadow=ceiling.receiveShadow=true;
+      ceiling.userData.presentationOnly=true;ceiling.userData.acsCeiling=true;ceiling.userData.acsStorey=storey;presentation.add(ceiling);ceilings.push(ceiling);
+    }
+  }
   const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',action);return b;};
   const cutHeight=1.4;     // a plan cut: walls, doors and furniture below it, nothing above
   let cutAt=null,roofShown=true,roofButton=null;
@@ -990,59 +1440,52 @@ export async function showDesignerModel(container, bytes, options={}) {
   const insideCamera=(gltf.cameras||[]).find(c=>{const at=c.getWorldPosition(new THREE.Vector3());
       return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);})
     ||(gltf.cameras||[]).find(c=>/aisle|driver|inside|interior|hall|dock|walk|lobby|living|majlis/i.test(c.name||''));
-  let walk=null;
   const walkButton=button('تجوّل بالداخل',()=>{if(walk)stopWalk();else startWalk();},false);
   // «لقطة عالية الجودة»: the current view as a still with soft shadows and sky
   // occlusion, accumulated over several seconds, saved as a PNG (render/realism.mjs).
-  still=createStill({renderer,scene,camera,host:stage,sun,bounds,tier,lights:[hemisphere],fileName:'acs-لقطة.png',
-    onStart:()=>{if(walk)stopWalk();controls.enabled=false;},onEnd:()=>{controls.enabled=true;fitShadow(sun,bounds,sunDir,tier.shadow);renderer.shadowMap.needsUpdate=true;render();}});
+  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere],hide:()=>[dressing.landscape.blobs],fileName:'acs-لقطة.png',
+    onStart:()=>{refiner.pause();if(walk)stopWalk();controls.enabled=false;},onEnd:()=>{controls.enabled=true;fitShadow(sun,lightBounds,sunDir,tier.shadow);renderer.shadowMap.needsUpdate=true;render();}});
   const stillButton=button('لقطة عالية الجودة',()=>{if(!still.active)still.start(options.still);});
   stillButton.title='صورة ثابتة بظلال ناعمة وإضاءة أدقّ للمنظر الحالي، تُحفظ على جهازك';
+  // A step against the designer's walls, glazing, fences, racks and stairs: two
+  // rays (knee and chest) along the step; blocked, the walker slides along the wall.
+  // A very heavy model walks freely rather than slowly.
+  const solidTriangles=dressing.solid.reduce((n,mesh)=>n+(mesh.geometry.index?.count||mesh.geometry.attributes.position?.count||0)/3,0);
+  const caster=new THREE.Raycaster(),rayFrom=new THREE.Vector3(),rayDir=new THREE.Vector3();
+  const blockedAlong=(feet,dx,dz)=>{
+    const distance=Math.hypot(dx,dz);if(distance<1e-9)return false;
+    rayDir.set(dx/distance,0,dz/distance);caster.far=distance+.3;
+    return [.5,1.3].some(h=>{rayFrom.set(feet.x,feet.y+h,feet.z);caster.set(rayFrom,rayDir);return caster.intersectObjects(dressing.solid,false).length>0;});
+  };
+  const collideDesigner=solidTriangles>0&&solidTriangles<=150000?(feet,to)=>{
+    const dx=to.x-feet.x,dz=to.z-feet.z;
+    if(!blockedAlong(feet,dx,dz))return {x:to.x,z:to.z,blocked:false};
+    if(dx&&!blockedAlong(feet,dx,0))return {x:to.x,z:feet.z,blocked:true};
+    if(dz&&!blockedAlong(feet,0,dz))return {x:feet.x,z:to.z,blocked:true};
+    return {x:feet.x,z:feet.z,blocked:true};
+  }:null;
+  // A tap while walking: a floor of this storey under the finger.
+  const pickFloor=(clientX,clientY)=>{
+    const rect=canvas.getBoundingClientRect(),pointer=new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);
+    caster.far=Infinity;caster.setFromCamera(pointer,camera);
+    const hit=caster.intersectObjects([gltf.scene,presentation],true).find(row=>row.object.visible&&!row.object.isInstancedMesh);
+    const normal=hit?.face?.normal?.clone().transformDirection(hit.object.matrixWorld);
+    return hit&&normal&&normal.y>.7&&Math.abs(hit.point.y-floor)<1.2&&surfaces.kindOf(hit.object)!=='water'?hit.point:null;
+  };
   function startWalk(){
     setCut(null);setRoof(true);markFloor(null);resetLabels();
     const start=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
     const look=insideCamera?insideCamera.getWorldDirection(new THREE.Vector3()):new THREE.Vector3(0,0,-1);
-    walk={yaw:Math.atan2(-look.x,-look.z),pitch:0,keys:new Set(),stick:{x:0,y:0},drag:null,frame:0,last:performance.now()};
-    controls.enabled=false;camera.position.set(start.x,floor+eyeHeight,start.z);
-    const pad=element('div',null,stage,'cw-walk-pad');
-    pad.style.cssText='position:absolute;left:16px;bottom:16px;width:112px;height:112px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.55);touch-action:none';
-    pad.setAttribute('aria-hidden','true');
-    const knob=element('div',null,pad);knob.style.cssText='position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.85);pointer-events:none';
-    const hint=element('p','حرّك الدائرة للمشي، واسحب الشاشة للالتفات. على الحاسب: الأسهم أو WASD.',stage);
+    controls.enabled=false;
+    const hint=element('p','الدائرة: أعلى وأسفل للمشي، يمين ويسار للالتفات · المس الأرض للمشي إليها · اسحب للنظر حولك · على الحاسب: الأسهم أو WASD',stage);
     hint.style.cssText='position:absolute;top:10px;inset-inline:10px;margin:0;padding:6px 10px;border-radius:8px;background:rgba(8,16,28,.6);color:#fff;font-size:13px;text-align:center;pointer-events:none';
-    const stickAt=event=>{const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-56)/46,dy=(event.clientY-box.top-56)/46,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
-      walk.stick={x:dx*k,y:dy*k};knob.style.left=(36+walk.stick.x*36)+'px';knob.style.top=(36+walk.stick.y*36)+'px';};
-    const stickEnd=()=>{walk.stick={x:0,y:0};knob.style.left=knob.style.top='36px';};
-    pad.addEventListener('pointerdown',event=>{event.stopPropagation();pad.setPointerCapture(event.pointerId);stickAt(event);});
-    pad.addEventListener('pointermove',event=>{if(pad.hasPointerCapture(event.pointerId))stickAt(event);});
-    pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
-    walk.down=event=>{if(event.target===canvas){walk.drag={x:event.clientX,y:event.clientY};canvas.setPointerCapture(event.pointerId);}};
-    walk.move=event=>{if(!walk.drag)return;walk.yaw-=(event.clientX-walk.drag.x)*.005;walk.pitch=Math.max(-1.2,Math.min(1.2,walk.pitch-(event.clientY-walk.drag.y)*.004));walk.drag={x:event.clientX,y:event.clientY};};
-    walk.up=()=>{walk.drag=null;};
-    walk.keyDown=event=>{if(/^(Arrow|Key[WASD])/.test(event.code)){walk.keys.add(event.code);event.preventDefault();}};
-    walk.keyUp=event=>walk.keys.delete(event.code);
-    canvas.addEventListener('pointerdown',walk.down);canvas.addEventListener('pointermove',walk.move);canvas.addEventListener('pointerup',walk.up);
-    window.addEventListener('keydown',walk.keyDown);window.addEventListener('keyup',walk.keyUp);
-    walk.pad=pad;walk.hint=hint;
-    const tick=now=>{
-      if(!walk||disposed)return;
-      const dt=Math.min(.1,(now-walk.last)/1000);walk.last=now;
-      let forward=-walk.stick.y,strafe=walk.stick.x;
-      if(walk.keys.has('KeyW')||walk.keys.has('ArrowUp'))forward+=1;if(walk.keys.has('KeyS')||walk.keys.has('ArrowDown'))forward-=1;
-      if(walk.keys.has('KeyD')||walk.keys.has('ArrowRight'))strafe+=1;if(walk.keys.has('KeyA')||walk.keys.has('ArrowLeft'))strafe-=1;
-      const sin=Math.sin(walk.yaw),cos=Math.cos(walk.yaw);
-      camera.position.x+=(-sin*forward+cos*strafe)*speed*dt;camera.position.z+=(-cos*forward-sin*strafe)*speed*dt;
-      camera.rotation.set(walk.pitch,walk.yaw,0,'YXZ');render();
-      walk.frame=requestAnimationFrame(tick);
-    };
-    walk.frame=requestAnimationFrame(tick);
-    walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');
+    walk=createWalker({camera,stage,canvas,start:new THREE.Vector3(start.x,floor,start.z),yaw:Math.atan2(-look.x,-look.z),eye:eyeHeight,speed,
+      collide:collideDesigner,pick:pickFloor,onFrame:()=>draw(false),onRest:()=>draw(true)});
+    walk.hint=hint;
+    walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');draw(true);
   }
   function stopWalk(){
-    if(!walk)return;cancelAnimationFrame(walk.frame);
-    canvas.removeEventListener('pointerdown',walk.down);canvas.removeEventListener('pointermove',walk.move);canvas.removeEventListener('pointerup',walk.up);
-    window.removeEventListener('keydown',walk.keyDown);window.removeEventListener('keyup',walk.keyUp);
-    walk.pad.remove();walk.hint.remove();walk=null;controls.enabled=true;
+    if(!walk)return;walk.stop();walk.hint.remove();walk=null;controls.enabled=true;
     walkButton.textContent='تجوّل بالداخل';walkButton.setAttribute('aria-pressed','false');home();
   }
 
@@ -1074,7 +1517,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   // AR: the model at table-top size on the floor 1.5 m ahead. VR: full size, standing
   // where the designer put a camera inside.
   async function enterXR(mode){
-    if(walk)stopWalk();
+    refiner.pause();if(walk)stopWalk();
     const session=await navigator.xr.requestSession(mode,{optionalFeatures:['local-floor']});
     const kept={background:scene.background,fog:scene.fog,position:holder.position.clone(),scale:holder.scale.clone()};
     presentation.visible=false;scene.fog=null;
@@ -1099,7 +1542,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
 
   function dispose(){
-    if(disposed)return;still?.dispose();disposed=true;stopWalk();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(disposed)return;still?.dispose();disposed=true;stopWalk();refiner.dispose();unbindRefine();dressing.landscape.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
     if(water)cancelAnimationFrame(water);water=null;clearTimeout(settleTimer);seen?.disconnect();ao?.dispose();ao=null;
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
@@ -1113,8 +1556,13 @@ export async function showDesignerModel(container, bytes, options={}) {
   // The water and AO only run while the viewer is on screen.
   const seen=globalThis.IntersectionObserver?new IntersectionObserver(rows=>{visible=rows.some(row=>row.isIntersecting);if(visible)startWater();}):null;
   container.replaceChildren(shell);observer.observe(stage);seen?.observe(stage);resize();home();
+  if(dressing.landscape.group.children.length){
+    const group=dressing.landscape.group;group.visible=true;const compiled=renderer.compileAsync?renderer.compileAsync(group,camera,scene):Promise.resolve();group.visible=false;
+    compiled.catch(()=>{}).then(()=>requestAnimationFrame(()=>{if(disposed)return;group.visible=true;render();}));
+  }
   // Read-only state for tests and support; it changes nothing.
-  container.acsDesignerViewer={inspect:()=>({walking:!!walk,camera:camera.position.toArray(),floor,eyeHeight,
+  container.acsDesignerViewer={inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor,eyeHeight,
+    landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
     roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
     floors:levels.map(level=>({key:level.key,label:level.label,floor:level.floor})),cut:cutAt,shadows:renderer.shadowMap.enabled,
     buttons:[...bar.querySelectorAll('button')].map(b=>b.textContent),xr:!!renderer.xr.isPresenting,
@@ -1122,7 +1570,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     realism:{tier:tier.name,reason:tier.reason,pixelRatio:renderer.getPixelRatio(),shadowMap:sun.shadow.mapSize.x,ao:!!ao,water:!!water,waterSurfaces:surfaces.waterMeshes().length,
       kinds:{...surfaces.kinds},sky:scene.background===sky.texture,coping:presentation.children.filter(o=>o.userData.acsCoping).length,degraded,still:still?.rendering?'rendering':still?.active?'done':'idle'}})};
   // One still of the view as the owner placed it (ui/photoreal.mjs), as the approved viewer draws one.
-  container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
+  container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;refiner.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   // «ألبوم صور واقعية» (ui/album-views.mjs), as the approved viewer: the whole building (no cut, the roof shown) for each view.
   attachAlbumViews(container,{camera,render,scene:()=>({built:[...levels.map(level=>level.box),...roofs.map(roof=>new THREE.Box3().setFromObject(roof))].reduce((box,part)=>box.union(part),new THREE.Box3()).union(levels.length?new THREE.Box3():bounds),
     front:new THREE.Vector3(homeDirection.x,0,homeDirection.z),ground:floor,fov:45,pools:surfaces.waterMeshes().map(mesh=>new THREE.Box3().setFromObject(mesh)),

@@ -62,6 +62,18 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   const [,,z2]=(await inspect()).camera;assert.ok(z2<z1-.3,'the joystick walks forward too: '+z2);
   console.log('PASS: walking starts in the aisle at eye height, and W and the joystick move forward');
 
+  // A slow device walks as far for the same press: the walk counts the time held,
+  // not the frames drawn (CI's software renderer once walked 0.498 m of 1.1).
+  // Frames 400 ms apart, as on a software renderer: the key goes up between frames.
+  await page.evaluate(()=>{window.__raf=window.requestAnimationFrame;window.requestAnimationFrame=cb=>setTimeout(()=>window.__raf(cb),400);});
+  try{
+    await page.keyboard.down('KeyW');await page.waitForTimeout(700);await page.keyboard.up('KeyW');await page.waitForTimeout(1300);
+  }finally{await page.evaluate(()=>{window.requestAnimationFrame=window.__raf;});}
+  await page.waitForTimeout(200);
+  const [x3,y3,z3]=(await inspect()).camera;
+  assert.ok(z3<z2-.7&&Math.abs(y3-y0)<1e-6,'at 2.5 frames a second W still walks the time it was held: '+[x3,y3,z3]+' from '+z2);
+  console.log('PASS: a slow device walks as far for the same press');
+
   await page.click('text=إنهاء التجول');state=await inspect();
   assert.equal(state.walking,false);assert.equal(await page.locator('.cw-walk-pad').count(),0,'leaving the walk removes its controls');
   assert.ok(state.buttons.includes('تجوّل بالداخل'));

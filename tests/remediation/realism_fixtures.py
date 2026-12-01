@@ -19,6 +19,7 @@ from acs_plan_lock_binding import PlanLockWorkspace
 from acs_plan_bridge import existing_geometry_verifier
 from tools.acs_plan_handoff import compile_approved_baseline, verify_compiled_artifact
 from acs_roof import add_flat_roof_level
+from tools.acs_plan_review_packet import build_review_packet
 
 
 def door(id_, edge, offset, width=1.0, material='wood'):
@@ -65,6 +66,11 @@ def courtyard_villa():
         {'id': 'side_garden', 'name': 'حديقة جانبية', 'role': 'garden', 'rect': [22, 6, 2.5, 24]},
         {'id': 'back_garden', 'name': 'الحديقة الخلفية', 'role': 'garden', 'rect': [0.5, 31, 13, 4.5]},
         {'id': 'deck', 'name': 'جلسة خارجية', 'role': 'deck', 'rect': [14, 31, 9, 4.5]},
+        # As an owner's plan states them: a tree planter and a walk inside the back
+        # garden (drawn under its lawn by the compiler), and a parking bay on the drive.
+        {'id': 'planter_back', 'name': 'حوض أشجار', 'role': 'garden', 'rect': [1, 31.6, 5, 3.4], 'trees': 4},
+        {'id': 'garden_path', 'name': 'ممشى الحديقة', 'role': 'paving', 'rect': [7.5, 31, 1.2, 4.5]},
+        {'id': 'parking_1', 'name': 'موقف سيارة 1', 'kind': 'parking', 'rect': [15.5, 0.6, 3, 5.2]},
         {'id': 'gate', 'name': 'بوابة سيارات', 'role': 'gate', 'edge': 'N', 'x': 18.5, 'width': 4.5},
     ]
     return {'meta': {'type': 'residential', 'name': 'Synthetic courtyard villa with a central pool'},
@@ -94,8 +100,12 @@ def main(out):
     file = out / 'courtyard-villa.gltf'
     receipt = compile_approved_baseline(ws, rev.id, file, overwrite=True)
     assert verify_compiled_artifact(file)['ok']
+    # The review packet's level projections, as the workspace hands them to the viewer
+    # (room names, and the site as the approved model states it).
+    projections = json.loads(build_review_packet(ws, rev.id)['payload_json'])['projections']
     record = {'kind': 'courtyard-villa', 'revision': rev.id, 'model_hash': rev.model_hash, 'receipt': receipt,
-              'gltf': file.name, 'canonical_roof': roof, 'claim': 'deterministic synthetic artifact; no provider call'}
+              'gltf': file.name, 'canonical_roof': roof, 'projections': projections,
+              'claim': 'deterministic synthetic artifact; no provider call'}
     (out / 'realism-fixtures.json').write_text(json.dumps([record], ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({'kind': record['kind'], 'revision': rev.id, 'hash': rev.model_hash}))
 
