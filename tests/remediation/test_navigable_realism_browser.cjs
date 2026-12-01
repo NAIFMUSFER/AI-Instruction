@@ -193,14 +193,25 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await settle(page);await seesCeiling(page,'the interior view on a phone');
     await page.waitForFunction(()=>document.querySelector('.av-inspector').hidden,null,{timeout:8000});
     await page.locator('[data-view="exterior"]').click();await settle(page);
-    // Input stops a refinement at once.
+    // Input stops a refinement at once. Measured in the page as it happens: on a software
+    // renderer the key, its live frame and this test's own reads can be seconds apart,
+    // and by a late read the view, at rest again, has rightly started refining anew
+    // (CI 2026-12-01: the frames read after the live frame, 20 !== 18 and 22 !== 19).
     await refineState(page,['refining']);
     await page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.inspect().refine.samples>=1,null,{timeout:120000});
     await page.locator('#cwViewer canvas').focus();
-    const before=await approved(page);await page.keyboard.press('ArrowLeft');
-    const after=await approved(page);assert.notEqual(after.refine.state,'refining','a key stops the refinement at once');
-    await page.waitForFunction(calls=>document.getElementById('cwViewer').acsViewer.renderCalls>calls,before.renderCalls,{timeout:20000});
-    assert.equal((await approved(page)).refine.frames,after.refine.frames,'no refined frame after the input');
+    await page.evaluate(()=>{
+      const viewer=document.getElementById('cwViewer').acsViewer,probe=window.keyProbe={};let calls=viewer.renderCalls;
+      // The refinement once the viewer has handled the key (the window hears it last),
+      window.addEventListener('keydown',()=>{probe.key=viewer.inspect().refine;},{once:true});
+      // and as the first live frame after the key is drawn.
+      Object.defineProperty(viewer,'renderCalls',{configurable:true,enumerable:true,get:()=>calls,set:value=>{calls=value;if(probe.key&&!probe.live)probe.live=viewer.inspect().refine;}});
+    });
+    await page.keyboard.press('ArrowLeft');
+    const probe=await (await page.waitForFunction(()=>window.keyProbe.live&&window.keyProbe,null,{timeout:20000})).jsonValue();
+    await page.evaluate(()=>{const viewer=document.getElementById('cwViewer').acsViewer;Object.defineProperty(viewer,'renderCalls',{value:viewer.renderCalls,writable:true,configurable:true,enumerable:true});});
+    assert.notEqual(probe.key.state,'refining','a key stops the refinement at once: '+JSON.stringify(probe.key));
+    assert.equal(probe.live.frames,probe.key.frames,'no refined frame after the input, before its live frame');
     await refineState(page,['converged']);
     // The view only: a screenshot taller than the phone's screen ends the touch emulation
     // (pointer: coarse) for the rest of the page, and the walk's advice reads it.
