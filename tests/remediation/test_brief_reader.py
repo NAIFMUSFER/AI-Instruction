@@ -452,7 +452,9 @@ class GenerationHandOff(unittest.TestCase):
             S.generate_plan_candidate(residential_command()['brief'], residential_command()['requirements'], 'A', 3, program=program)
         prompt = captured[0]
         self.assertIn('برنامج المالك المؤكد', prompt)
-        self.assertIn('"target_m":[4,4.5]', prompt)
+        # Owner 2026-12-01: the stated 4 x 4.5 m is clear; the planner gets its rectangle on the
+        # wall centre lines, one 0.2 m wall wider each way ([4,4.5] before).
+        self.assertIn('"target_m":[4.2,4.7]', prompt)
         self.assertIn('"outdoor_not_drawn"', prompt)
         with patch.object(acs_plan_bridge, 'generate_candidate', capture), self.assertRaises(Stop):
             S.generate_plan_candidate(residential_command()['brief'], residential_command()['requirements'], 'A', 3)

@@ -304,10 +304,28 @@ held equal by `tests/remediation/test_room_dimensions_parity.mjs`), carries the 
   wall. A DXF keeps its drawn lines: each room is measured on the lines drawn
   around it (the inner wall faces when walls are drawn double), and the read
   says so.
-* **Not yet.** Quick generation's step-01 program targets are still area targets
-  on the room rectangle (±10 % / ±20 %), as its planner, free size fit and
-  fallback layout are tuned; moving them to clear sizes needs those fixtures
-  redrawn. Drawings build every wall at `wall_t`; a model's per-kind
+* **Quick generation.** The step-01 program's sizes are clear unless the brief
+  said centreline (the card names them «العرض الصافي» / «المحوري»). The planner,
+  the repair, the free size fit and the fallback layout are given each sized
+  room as its centreline rectangle, the clear size plus one wall thickness each
+  way (`stated_rect`, `acs_floor_program.rect_target`; 4 × 4.5 m is drawn
+  4.2 × 4.7 m), and the review holds the room's clear area to the stated one
+  with the program's tolerance (±10 % advisory, ±20 % blocking; «نحو» ±15/25 %),
+  in messages that say «صافيًا». The free fit grows a short room into free floor,
+  the whole way or as far as it goes (¾, ½, ¼); the fallback, when a column
+  cannot hold its stated sizes with their walls, lays its sized rows out at the
+  largest that fit. A size still beyond the blocking tolerance when the plan is
+  saved becomes the owner's stated room-size row with the plan's size as
+  «مقاس مقترح» (`acs_floor_program.size_proposals`, the same row and gate as the
+  designer's), so approval waits for him; no provider call is added for it.
+  A pantry, store, terrace or balcony has no such row (acs_brief_check names no
+  such room), so its size stays the program check's blocking finding. The
+  per-flat option cards' room sizes are ACS planning targets, not the owner's,
+  and are still drawn as rectangles of that size. Quick plans saved earlier
+  are measured clear too; a size they now miss beyond the blocking tolerance
+  stays the program check's finding (the «مقاس مقترح» row is made when a plan
+  is saved).
+* **Not yet.** Drawings build every wall at `wall_t`; a model's per-kind
   thicknesses are measured, not yet drawn (§10).
 
 ## 5. Wall drafting

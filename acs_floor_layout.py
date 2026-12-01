@@ -20,6 +20,14 @@ and whose west holds the core:
   bathroom, a dressing room or a pantry sits beside its host room and opens
   only into it.
 
+A stated room size is clear, between the wall faces, unless the brief said
+centreline (owner 2026-12-01): each sized room is planned as its wall-centreline
+rectangle, the clear size plus one wall thickness each way. When a column
+cannot hold its stated sizes even with rows moved to the other column, the
+sized rows share the shortfall down to their least depth (the largest sizes
+that fit) and the saved plan proposes those sizes to the owner
+(acs_floor_program.size_proposals) instead of failing or reducing them silently.
+
 Every dimension below is an editable planning assumption, not a regulation.
 """
 from __future__ import annotations
@@ -58,7 +66,8 @@ def _rooms_of(level):
         for k in range(room['count']):
             out.append({'role': room['role'], 'name': room['name'] + (' ' + str(k + 1) if room['count'] > 1 else ''),
                         'target': (room['width_m'], room['depth_m']) if room['width_m'] is not None else None,
-                        'approx': room['approx'], 'ensuite': room['ensuite'], 'deps': []})
+                        'basis': room.get('basis', 'clear'), 'approx': room['approx'], 'ensuite': room['ensuite'],
+                        'deps': []})
     return out
 
 
@@ -97,35 +106,62 @@ def _area(room):
     return room['target'][0] * room['target'][1] if room['target'] else DEFAULT_M2.get(room['role'], 6.0)
 
 
+def _clear(room):
+    return bool(room['target']) and room.get('basis', 'clear') != 'centreline'
+
+
+def _rect_depth(room, width):
+    """The rectangle's depth across ``width`` that gives a room its area: a stated
+    clear area between the wall faces (one wall thickness off each side), else
+    its stated centreline or default area on the rectangle."""
+    if _clear(room):
+        return _area(room) / max(width - F.WALL_T, EPS) + F.WALL_T
+    return _area(room) / width
+
+
 def _dep_width(dep):
-    return min(max(dep['target'][0] if dep['target'] else 1.8, 1.2), 3.6)
+    width = F.rect_target(dep['target'][0], dep['target'][1], dep.get('basis', 'clear'))[0] if dep['target'] else 1.8
+    return min(max(width, 1.2), 3.6)
 
 
 def _dep_depth(dep):
-    return max(_area(dep) / _dep_width(dep), MIN_SERVICE) if dep['target'] else MIN_SERVICE
+    return max(_rect_depth(dep, _dep_width(dep)), MIN_SERVICE) if dep['target'] else MIN_SERVICE
 
 
-def _row_depth(room, width):
+def _row_depth(room, width, stated=True):
     """(depth, dependent strip width) of a host row across a column of ``width``.
 
-    Dependents share one strip on the outer side, stacked along the row."""
+    Dependents share one strip on the outer side, stacked along the row.
+    ``stated=False``: the least depth, without the room's own stated size."""
     dep_w = max([_dep_width(dep) for dep in room['deps']] or [0.0])
     host_w = width - dep_w
     minimum = MIN_HABITABLE if room['role'] in HABITABLE else MIN_SERVICE
     if host_w < minimum - EPS:
         raise _NotFitted()
-    depth = max(_area(room) / host_w, minimum, sum(_dep_depth(dep) for dep in room['deps']))
+    own = _rect_depth(room, host_w) if stated or not room['target'] else 0.0
+    depth = max(own, minimum, sum(_dep_depth(dep) for dep in room['deps']))
     return depth, dep_w
 
 
-def _pack(rows, width, depth):
-    """Place rows down a column; leftover depth goes to rows without a target size first."""
+def _pack(rows, width, depth, shrink=False):
+    """Place rows down a column; leftover depth goes to rows without a target size first.
+
+    ``shrink``: when the stated sizes overflow the column, the sized rows share
+    the shortfall down to their least depth (the largest sizes that fit; the
+    owner is asked to approve them, acs_floor_program.size_proposals)."""
     if not rows:
         return []
     sized = [(room,) + _row_depth(room, width) for room in rows]
     used = sum(d for _, d, _ in sized)
     if used > depth + EPS:
-        raise _NotFitted()
+        if not shrink:
+            raise _NotFitted()
+        give = [d - _row_depth(room, width, stated=False)[0] if room['target'] else 0.0 for room, d, _ in sized]
+        short = used - depth
+        if sum(give) < short - EPS:
+            raise _NotFitted()
+        sized = [(room, d - g * short / sum(give), w) for (room, d, w), g in zip(sized, give)]
+        used = depth
     slack = depth - used
     flexible = [i for i, (room, _, _) in enumerate(sized) if not room['target']] or \
                [i for i, (room, _, _) in enumerate(sized) if room['approx']] or list(range(len(sized)))
@@ -136,11 +172,11 @@ def _pack(rows, width, depth):
     return out
 
 
-def _floor(level, frame, kind, left_w=CORE_W):
+def _floor(level, frame, kind, left_w=CORE_W, shrink=False):
     """Rooms of one floor in the local frame, or raise _NotFitted.
 
     ``left_w`` is the service column's width (at least the core's): the foyer
-    widens to reach the corridor beside it."""
+    widens to reach the corridor beside it. ``shrink``: see _pack."""
     lw, ld, stairs, lift = frame['lw'], frame['ld'], frame['stairs'], frame['lift']
     if lw < left_w + CORRIDOR_W + MIN_HABITABLE - EPS or ld < F.STAIR_D + MIN_SERVICE - EPS:
         raise _NotFitted()
@@ -187,7 +223,7 @@ def _floor(level, frame, kind, left_w=CORE_W):
     # Overflow moves the last rows of a full column to the other one.
     for _ in range(len(hosts) + 1):
         try:
-            right, left = _pack(main, right_w, right_d), _pack(service, left_w, left_d)
+            right, left = _pack(main, right_w, right_d, shrink), _pack(service, left_w, left_d, shrink)
             break
         except _NotFitted:
             need = lambda rows, w: sum(_row_depth(r, w)[0] for r in rows)
@@ -260,8 +296,11 @@ def _best_width(floors, frame):
             try:
                 rooms, links = _floor(copy.deepcopy(level), frame, kind, width)
             except _NotFitted:
-                laid = None
-                continue
+                try:    # the stated sizes do not fit: the largest that do, proposed to the owner
+                    rooms, links = _floor(copy.deepcopy(level), frame, kind, width, shrink=True)
+                except _NotFitted:
+                    laid = None
+                    continue
             fits[i] = True
             if laid is not None:
                 laid[i] = (rooms, links)
@@ -502,6 +541,7 @@ def _check(building, program, brief, requirements, rules, templates):
         rid = mismatched[0].get('requirement_id')
         row = next((r for r in counts if r.get('id') == rid), {})
         raise _fail(row.get('level') if type(row.get('level')) is int else 0, 'لم يطابق عدد الغرف المتطلبات المؤكدة.')
-    blocking, _ = F.check(building, program, requirements)
+    # A stated size the layout could not keep is proposed to the owner on his row, not failed (owner 2026-12-01).
+    blocking, _ = F.check(building, program, requirements + F.size_proposals(building, program, requirements))
     if blocking:
         raise _fail(floor_of(blocking[0]), 'لم تقترب مقاسات الغرف من المقاسات المستهدفة ضمن المسموح.')

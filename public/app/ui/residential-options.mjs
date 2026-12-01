@@ -95,7 +95,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
    card.querySelector('p').textContent='الغرف نفسها من برنامجك المؤكد، بتوزيع مختلف: '+o.why+' '+o.tradeoff;
    card.querySelector('[data-residential-detail]')?.remove();
    if(conflict)o.feasible=false;
-   const p=el('p',o.floors.join('؛ ')+'. '+(conflict?'متطلب مؤكد يخالف برنامج الأدوار: '+conflict+' احذفه من جدول المتطلبات أو أكّد بطاقة البرنامج من جديد.':o.feasible?(o.sized?'تُفحص أعداد غرف كل دور ومقاساتها المستهدفة بعد التوليد.':'تُفحص أعداد غرف كل دور بعد التوليد.'):'مجموع المقاسات المستهدفة في أكبر دور ('+o.largestTarget+' م²) مع الجدران والدرج لا يتسع في نحو '+o.available+' م². راجع المقاسات في بطاقة «فهمنا».'),card);
+   const p=el('p',o.floors.join('؛ ')+'. '+(conflict?'متطلب مؤكد يخالف برنامج الأدوار: '+conflict+' احذفه من جدول المتطلبات أو أكّد بطاقة البرنامج من جديد.':o.feasible?(o.sized?'تُفحص أعداد غرف كل دور ومقاساتها الصافية المستهدفة بعد التوليد.':'تُفحص أعداد غرف كل دور بعد التوليد.'):'مجموع المقاسات المستهدفة في أكبر دور ('+o.largestTarget+' م²) مع الجدران والدرج لا يتسع في نحو '+o.available+' م². راجع المقاسات في بطاقة «فهمنا».'),card);
    p.dataset.residentialDetail='';card.insertBefore(p,b);b.textContent='اختيار «'+o.title+'» والتوليد';b.disabled=!o.feasible;b.dataset.unavailable=String(!o.feasible);
   }
  }

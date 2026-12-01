@@ -155,7 +155,7 @@ const filled = () => [...siteRows(), ...programFields(validated).rows.map((r, i)
 
 await check('without a confirmed program the per-flat cards and their rows are unchanged', () => {
   assert.equal(issueNames.PROGRAM_ROOM_SIZE_OFF, 'مقاس غرفة بعيد عن المقاس المطلوب');
-  assert.equal(scopeNames.brief_program, 'برنامج كل دور والمقاسات المستهدفة');
+  assert.equal(scopeNames.brief_program, 'برنامج كل دور والمقاسات الصافية المستهدفة');
   $('cwUnits').value = '1'; $('cwUnitsScope').value = 'per_level';
   options.prepare({brief: BRIEF, requirements: siteRows()});
   assert.deepEqual(cards.map(c => c.card.querySelector('h2').textContent.replace(/ · مقترح لك$/, '')), ['صالة أوسع', 'غرف أكثر للأسرة', 'خصوصية الضيوف']);
@@ -177,7 +177,7 @@ await check('a confirmed program: layout cards, no contradicting rows, the same 
   for (const c of cards) {
     assert.match(c.card.querySelector('p').textContent, /^الغرف نفسها من برنامجك المؤكد، بتوزيع مختلف/);
     assert.match(c.card.querySelector('[data-residential-detail]').textContent,
-      /^الدور الأرضي: 3 غرف نوم، 4 حمامات، مجلس؛ الدور الأول: 4 غرف نوم، 3 حمامات، مجلس؛ الدور الثاني: غرفتا نوم، حمامان، مكتب، تراس\. تُفحص أعداد غرف كل دور ومقاساتها المستهدفة بعد التوليد\.$/);
+      /^الدور الأرضي: 3 غرف نوم، 4 حمامات، مجلس؛ الدور الأول: 4 غرف نوم، 3 حمامات، مجلس؛ الدور الثاني: غرفتا نوم، حمامان، مكتب، تراس\. تُفحص أعداد غرف كل دور ومقاساتها الصافية المستهدفة بعد التوليد\.$/);
     assert.equal(c.button.disabled, false);
   }
   const sent = ['A', 'B', 'C'].map(id => options.program(base, id));

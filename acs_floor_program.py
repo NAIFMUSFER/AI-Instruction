@@ -17,11 +17,20 @@ This module turns that program into:
   requirement row measures them), floors drawn alike although their programs
   differ, target sizes and wet rooms that do not stack.
 
-Target sizes: a room's rectangle area is compared with its target area. Beyond
-the advisory tolerance the review notes it; beyond the blocking tolerance it
-blocks approval. A size the brief gives as approximate («نحو»، «تقريبًا») has a
-wider stated tolerance. Every threshold is a planning assumption, not a
-regulation. Revisions without a confirmed program are not read here.
+Target sizes (owner 2026-12-01, acs_room_dimensions): a stated size is clear,
+between the finished inside faces of the walls, unless the brief said it is on
+the wall centrelines. The planner, the free size fit and the fallback draw each
+sized room as its centreline rectangle, the clear size plus one wall thickness
+each way (``rect_target``); the review measures a room's clear area (as the
+sheets do) against the stated clear area, or its rectangle for a centreline
+size. Beyond the advisory tolerance the review notes it; beyond the blocking
+tolerance it blocks approval. A size the brief gives as approximate («نحو»،
+«تقريبًا») has a wider stated tolerance. Every threshold is a planning
+assumption, not a regulation. A stated size the generated plan does not keep
+within the blocking tolerance is never reduced silently: ``size_proposals``
+puts the size the plan has on the owner's stated room-size row (acs_brief_check)
+as «مقاس مقترح», and approval waits for his decision. Revisions without a
+confirmed program are not read here.
 """
 from __future__ import annotations
 
@@ -54,6 +63,7 @@ ENSUITE_LABEL = 'غرف النوم بحمام خاص'
 
 # (advisory, blocking) relative area tolerance: exact sizes, then «نحو/تقريبًا».
 TOLERANCE = {False: (0.10, 0.20), True: (0.15, 0.25)}
+WALL_T = 0.2                   # the wall the planner's manifest and the fallback state (wall_t)
 PROPORTION_TOLERANCE = 0.25    # assumption: short side within 25% of the target's short side
 WET_STACK_MIN_M2 = 0.5         # assumption: an upper wet room overlaps a wet room below by this much
 
@@ -143,6 +153,20 @@ def targets(level):
                 out.append({'role': room['role'], 'name': room['name'], 'w': room['width_m'], 'd': room['depth_m'],
                             'approx': room['approx'], 'basis': room.get('basis', 'clear')})
     return out
+
+
+def rect_target(w, d, basis='clear', thickness=WALL_T):
+    """[w, d] of the wall-centreline rectangle ACS plans for a stated size: the
+    clear size plus one wall thickness each way, or the size itself when the
+    brief said centreline (acs_room_dimensions.stated_rect)."""
+    from acs_room_dimensions import stated_rect
+    return [round(v, 2) for v in stated_rect(w, d, basis, thickness)]
+
+
+def _wall(model):
+    """The wall a model's rooms are planned and measured with (acs_room_dimensions)."""
+    from acs_room_dimensions import thicknesses
+    return thicknesses(model)['interior']
 
 
 # ── requirement rows (step-01 option cards send the same rows) ───────────────
@@ -350,7 +374,8 @@ def manifest(program, brief, requirements, rules=None):
                     zone = {'id': prefix + '_' + role + '_' + str(seen[role]), 'role': role, 'template': template,
                             'unit_id': unit_id, 'name': (name + flat)[:60]}
                     if room['width_m'] is not None:
-                        zone['target_m'] = [room['width_m'], room['depth_m']]
+                        # The rectangle to draw: the stated clear size plus the wall (owner 2026-12-01).
+                        zone['target_m'] = rect_target(room['width_m'], room['depth_m'], room.get('basis', 'clear'))
                         if room['approx']:
                             zone['approx'] = True
                     if room['ensuite']:
@@ -407,16 +432,18 @@ def manifest(program, brief, requirements, rules=None):
 PLANNING_ADDENDUM = '''\nCONFIRMED FLOOR PROGRAM: each floor template has its own confirmed rooms.
 Plan exactly the requested zones of the target template: never move a room to
 another floor and never copy another floor's layout. A zone's target_m is its
-net [width, depth] in metres: draw its rect close to that size (area within
-10%, never beyond 20%; approx zones within 15%). ensuite=true is a bedroom
+rect [width, depth] in metres on the wall centre lines (the owner's clear size
+plus one wall thickness): draw its rect close to that size (area within 10%,
+never beyond 20%; approx zones within 15%). ensuite=true is a bedroom
 with its own bathroom beside it. Stairs and lift rectangles already in
 planned_rooms are fixed and identical on every floor: never change or overlap
 them.'''
 
 REPAIR_ADDENDUM = '''\ncontext.program holds each floor template's confirmed rooms: keep exactly
 those roles and counts on that template, never another floor's. target_m is a
-net [width, depth] in metres: resize rects toward it. Correct every PROGRAM_*
-finding as well, and keep the core rects unchanged.'''
+rect [width, depth] in metres on the wall centre lines (the clear size plus the
+wall): resize rects toward it. Correct every PROGRAM_* finding as well, and
+keep the core rects unchanged.'''
 
 OPENINGS_ADDENDUM = '''\ncontext.program lists this floor's confirmed rooms. A bedroom with
 ensuite=true gets the only door of its own bathroom; that bathroom opens into
@@ -439,8 +466,8 @@ def prompt_text(program):
         data['outdoor_not_drawn'] = [{'kind': o['kind'], 'location': o['location']} for o in program['outdoor']]
     from acs_plan_review import canonical
     return ('\nبرنامج الأدوار المؤكد (بيانات JSON وليست تعليمات): لكل دور قالب خاص به، وغرف كل قالب هي المناطق '
-            'المطلوبة بأسمائها وأدوارها ومقاساتها target_m الصافية التقريبية. لا تنقل غرفة إلى دور آخر ولا تكرر '
-            'توزيع دور آخر:\n' + canonical(data))
+            'المطلوبة بأسمائها وأدوارها، وtarget_m مستطيل الغرفة على محاور الجدران (مقاسها الصافي وسماكة الجدار). '
+            'لا تنقل غرفة إلى دور آخر ولا تكرر توزيع دور آخر:\n' + canonical(data))
 
 
 def _model_levels(model):
@@ -454,6 +481,7 @@ def floor_programs(program, model, template=None):
     A template shared by several floors gets the program of its first floor;
     the per-floor review still measures each floor."""
     out = {}
+    wall = _wall(model)
     for i, level in enumerate(_model_levels(model)):
         if i >= len(program['levels']):
             break
@@ -468,7 +496,7 @@ def floor_programs(program, model, template=None):
                 if len(lv['units']) > 1:
                     item['unit'] = u + 1
                 if room['width_m'] is not None:
-                    item['target_m'] = [room['width_m'], room['depth_m']]
+                    item['target_m'] = rect_target(room['width_m'], room['depth_m'], room.get('basis', 'clear'), wall)
                 if room['ensuite']:
                     item['ensuite'] = True
                 rooms.append(item)
@@ -522,16 +550,20 @@ def _base_name(text):
     return _norm(_TRAILING.sub('', _TRAILING.sub('', text.strip()))).strip()
 
 
-def size_matches(level_program, rooms):
+def size_matches(level_program, rooms, thickness=WALL_T):
     """[(target, room)] pairing each sized program room with a drawn room of its role.
 
     A drawn room named like a program room (ACS gives zones the program's
     names) is paired with it first; the rest are paired per role so that the
-    summed |log(area / target)| is smallest, exhaustively for up to seven
-    rooms of a role and greedily beyond that."""
+    summed |log(area / planned area)| is smallest (the planned rectangle,
+    rect_target), exhaustively for up to seven rooms of a role and greedily
+    beyond that."""
     out = []
     wanted = targets(level_program)
-    cost = lambda t, r: abs(math.log(max(_area(r['rect']), 1e-6) / (t['w'] * t['d'])))
+
+    def cost(t, r):
+        tw, td = rect_target(t['w'], t['d'], t.get('basis'), thickness)
+        return abs(math.log(max(_area(r['rect']), 1e-6) / (tw * td)))
     for role in dict.fromkeys(t['role'] for t in wanted):
         goal = [t for t in wanted if t['role'] == role]
         drawn = sorted((r for r in rooms if _role(r) == role), key=lambda r: (_area(r['rect']), str(r.get('id'))))
@@ -567,9 +599,66 @@ def size_matches(level_program, rooms):
     return out
 
 
-def _deviation(target, room):
-    area, goal = _area(room['rect']), target['w'] * target['d']
-    return (area - goal) / goal
+def _measured(target, room, size=None, thickness=WALL_T):
+    """(w, d) of a drawn room in its target's basis: the clear size between the
+    wall faces (``size``, measured as the sheets measure it by
+    acs_room_dimensions; without it, walled all round at ``thickness``), or the
+    rectangle for a size the brief gave on the wall centrelines."""
+    import acs_room_dimensions as RD
+    w, d = room['rect'][2], room['rect'][3]
+    if target.get('basis') == RD.CENTRELINE:
+        return w, d
+    if size is not None:
+        return size
+    return RD.clear_from_rect(w, d, {e: 'interior' for e in RD.EDGES}, thickness)
+
+
+def _deviation(target, room, size=None, thickness=WALL_T):
+    """Relative area difference of a drawn room from its stated size, in the size's basis."""
+    w, d = _measured(target, room, size, thickness)
+    goal = target['w'] * target['d']
+    return (w * d - goal) / goal
+
+
+def _said(w, d, basis, approx=False):
+    """«نحو 4 × 4.5 م صافيًا» / «محوري 4 × 4.5 م»: a size with its basis, as the program card names it."""
+    text = _fmt(w) + ' × ' + _fmt(d) + ' م'
+    return ('نحو ' if approx else '') + ('محوري ' + text if basis == 'centreline' else text + ' صافيًا')
+
+
+def _clear_sizes(model):
+    """{(template, room id): (clear w, clear d)} of the model (acs_room_dimensions), or {}."""
+    try:
+        from acs_room_dimensions import clear_sizes
+        return clear_sizes(model)
+    except Exception:          # malformed walls: the geometry review refuses them
+        return {}
+
+
+def _held(requirements):
+    """The program sizes (``_key``) an owner's stated room-size row now holds
+    (size_proposals: a «مقاس مقترح», or his decision on it)."""
+    out = set()
+    for r in requirements or []:
+        held = r.get('program_room') if isinstance(r, dict) and r.get('metric') == SIZE_METRIC else None
+        if isinstance(held, dict) and type(held.get('level')) is int and isinstance(held.get('sides'), list) \
+                and len(held['sides']) == 2:
+            out.add((held['level'], held.get('role'), held.get('master') is True, tuple(held['sides']),
+                     held.get('basis')))
+    return out
+
+
+def _master(target):
+    """A master bedroom, in acs_brief_check's words (its stated room-size rows tell it apart)."""
+    if target['role'] != 'bedroom':
+        return False
+    import acs_brief_check as BC
+    return bool(re.search(BC._MASTER, BC.plain(target['name'])))
+
+
+def _key(level, target):
+    """One stated size of a floor: its role, master or not, sides and basis (one owner's row)."""
+    return level, target['role'], _master(target), (target['w'], target['d']), target.get('basis', 'clear')
 
 
 def _label(template, room):
@@ -597,6 +686,8 @@ def check(model, program, requirements):
                          + str(len(plan)) + ' أدوار. أعد التوليد أو عدّل البرنامج.'})
         return blocking, advisory
     covered = _covered(requirements)
+    held = _held(requirements)
+    sizes, wall = _clear_sizes(model), _wall(model)
     rooms = [_rooms(model, lv['template']) for lv in levels]
     for i, (level, lp) in enumerate(zip(levels, plan)):
         template, want = level['template'], level_counts(lp)
@@ -618,16 +709,20 @@ def check(model, program, requirements):
                 blocking.append({'code': 'PROGRAM_LEVEL_ENSUITE', 'severity': 'error',
                                  'message': '[' + template + '] ' + floor_name(i) + ': ' + ENSUITE_LABEL + ' ' + str(got)
                                  + ' والبرنامج المؤكد ' + str(ensuite) + '. اجعل لكل منها حمامًا خاصًا بابه منها فقط.'})
-        for target, room in size_matches(lp, rooms[i]):
+        for target, room in size_matches(lp, rooms[i], wall):
+            if _key(i, target) in held:
+                continue    # the owner's stated row holds it now: his «مقاس مقترح» or his decision (acs_brief_check)
             soft, hard = TOLERANCE[bool(target['approx'])]
-            off = _deviation(target, room)
-            x, z, w, d = room['rect']
+            basis = target.get('basis', 'clear')
+            w, d = _measured(target, room, sizes.get((template, room.get('id'))), wall)
+            off = _deviation(target, room, (w, d))
             goal = target['w'] * target['d']
-            stated = ('نحو ' if target['approx'] else '') + _fmt(target['w']) + ' × ' + _fmt(target['d']) + ' م'
+            stated = _said(target['w'], target['d'], basis, target['approx'])
             if abs(off) > soft + 1e-9:
                 over = abs(off) > hard + 1e-9
-                text = (_label(template, room) + 'في ' + floor_name(i) + ': مساحته ' + _fmt(w * d) + ' م² (' + _fmt(w)
-                        + ' × ' + _fmt(d) + ' م) والهدف ' + _fmt(goal) + ' م² (' + stated + ') — '
+                area = 'مساحته ' if basis == 'centreline' else 'مساحته الصافية '
+                text = (_label(template, room) + 'في ' + floor_name(i) + ': ' + area + _fmt(w * d) + ' م² ('
+                        + _said(w, d, basis) + ') والهدف ' + _fmt(goal) + ' م² (' + stated + ') — '
                         + ('أكبر' if off > 0 else 'أصغر') + ' بـ' + str(int(round(abs(off) * 100))) + '٪، والمسموح ±'
                         + str(int(round((hard if over else soft) * 100))) + '٪'
                         + ('. عدّل أبعاده لتقترب من المقاس المطلوب.' if over else ' دون منع الاعتماد.'))
@@ -640,7 +735,8 @@ def check(model, program, requirements):
                 advisory.append({'code': 'PROGRAM_ROOM_PROPORTION', 'severity': 'advisory',
                                  'room_ref': [template, room.get('id')],
                                  'message': _label(template, room) + 'في ' + floor_name(i) + ': أقصر أضلاعه ' + _fmt(short)
-                                 + ' م والمطلوب نحو ' + _fmt(want_short) + ' م (' + stated + ')؛ الفراغ ضيق لاستخدامه.'})
+                                 + (' م' if basis == 'centreline' else ' م صافيًا') + ' والمطلوب نحو ' + _fmt(want_short)
+                                 + ' م (' + stated + ')؛ الفراغ ضيق لاستخدامه.'})
     _identical(levels, plan, rooms, blocking)
     _wet_stack(levels, rooms, advisory)
     return blocking[:128], advisory[:128]
@@ -689,6 +785,8 @@ def layout_findings(model, program, requirements):
     if len(levels) != len(plan):
         return [{'code': 'PROGRAM_FLOOR_COUNT', 'expected': len(plan), 'actual': len(levels)}]
     covered = _covered(requirements)
+    held = _held(requirements)
+    sizes, wall = _clear_sizes(model), _wall(model)
     rooms = [_rooms(model, lv['template']) for lv in levels]
     for i, (level, lp) in enumerate(zip(levels, plan)):
         want = level_counts(lp)
@@ -697,13 +795,83 @@ def layout_findings(model, program, requirements):
             if want.get(role, 0) != have.get(role, 0) and (LEVEL_METRIC, i, role) not in covered:
                 out.append({'code': 'PROGRAM_LEVEL_ROOMS', 'template': level['template'], 'level': i, 'role': role,
                             'expected': want.get(role, 0), 'actual': have.get(role, 0)})
-        for target, room in size_matches(lp, rooms[i]):
-            off = _deviation(target, room)
+        for target, room in size_matches(lp, rooms[i], wall):
+            if _key(i, target) in held:
+                continue
+            off = _deviation(target, room, sizes.get((level['template'], room.get('id'))), wall)
             if abs(off) > TOLERANCE[bool(target['approx'])][1] + 1e-9:
+                # The rectangle to draw (the stated clear size plus the wall), as the planner had it.
+                tw, td = rect_target(target['w'], target['d'], target.get('basis'), wall)
                 out.append({'code': 'PROGRAM_ROOM_SIZE_OFF', 'room_ref': [level['template'], room.get('id')],
-                            'target_m': [target['w'], target['d']], 'area_m2': round(_area(room['rect']), 2),
-                            'target_m2': round(target['w'] * target['d'], 2)})
+                            'target_m': [tw, td], 'area_m2': round(_area(room['rect']), 2),
+                            'target_m2': round(tw * td, 2)})
     found = []
     _identical(levels, plan, rooms, found)
     out += [{'code': 'PROGRAM_IDENTICAL_FLOORS'} for _ in found[:1]]
+    return out[:64]
+
+
+# ── a stated size the plan does not keep: the owner's «مقاس مقترح» ────────────
+SIZE_METRIC = 'stated_room_size_m'
+# Program roles the owner's stated room-size rows measure (acs_brief_check.FAMILIES).
+SIZE_ROLES = ('bedroom', 'majlis', 'dining', 'living', 'kitchen', 'maid_room', 'driver_room', 'bathroom', 'office',
+              'laundry', 'dressing')
+SMALLER = 'لم يتسع الدور لهذا المقاس الصافي دون تصغير غرف أخرى؛ هذا أكبر ما اتسع له في المخطط المولّد'
+LARGER = 'رُسمت الغرفة أكبر من مقاسك ولم يتسع تصغيرها دون تغيير غرف أخرى'
+
+
+def size_proposals(model, program, requirements):
+    """Owner 2026-12-01: a stated size the generated plan does not keep within the
+    blocking tolerance is not reduced silently. Each such size of a floor becomes
+    the owner's stated room-size row (metric stated_room_size_m, the row
+    acs_brief_check holds a design to, the one #290/#292 use) carrying the size
+    the plan has as «مقاس مقترح» and why; the review blocks approval until he
+    accepts it (accept_design_value) or the room is edited, and this module's
+    area check leaves that size to the row (``program_room``). Rooms of a role
+    the rows do not name (pantry, store, terrace) keep the area check.
+    Deterministic and server-side, no provider call; [] when every size is kept."""
+    import acs_brief_check as BC
+    from acs_room_dimensions import oriented
+    levels = _model_levels(model)
+    if len(levels) != len(program['levels']):
+        return []
+    held, sizes, wall = _held(requirements), _clear_sizes(model), _wall(model)
+    ids = {r.get('id') for r in requirements or [] if isinstance(r, dict)}
+    out = []
+    for i, (level, lp) in enumerate(zip(levels, program['levels'])):
+        template = level['template']
+        groups = {}
+        for target, room in size_matches(lp, _rooms(model, template), wall):
+            groups.setdefault(_key(i, target), []).append((target, room))
+        for key, pairs in groups.items():
+            target = pairs[0][0]
+            if key in held or target['role'] not in SIZE_ROLES:
+                continue
+            count = sum(1 for t in targets(lp) if _key(i, t) == key)
+            built = [_measured(t, r, sizes.get((template, r.get('id'))), wall) for t, r in pairs]
+            off = [(_deviation(t, r, b), b) for (t, r), b in zip(pairs, built)]
+            hard = TOLERANCE[bool(target['approx'])][1]
+            if not any(abs(dev) > hard + 1e-9 for dev, _ in off):
+                continue
+            # The one size its rooms share (±0.05 m), else the size of the room furthest from the stated one.
+            same = all(BC._pair_match(b, built[0]) for b in built)
+            dev, size = (off[0][0], built[0]) if same else max(off, key=lambda item: abs(item[0]))
+            basis, sides = target.get('basis', 'clear'), [target['w'], target['d']]
+            proposed = [round(v, 2) for v in oriented(sides, size)]
+            rid, n = 'program-size-l%d-%s' % (i, target['role']), 1
+            while rid in ids:
+                n += 1
+                rid = 'program-size-l%d-%s-%d' % (i, target['role'], n)
+            ids.add(rid)
+            shown = (('نحو ' if target['approx'] else '') + BC._pair(*sides) + ' ' + BC.BASIS_AR[basis]
+                     + ('' if count == 1 else '، لكل غرفة من %d' % count))
+            master = key[2]
+            out.append({'id': rid, 'metric': SIZE_METRIC, 'source': 'inferred', 'source_id': SOURCE_ID,
+                        'confirmed': True, 'evidence': target['name'] + ': ' + shown + ' (برنامج الأدوار المؤكد)',
+                        'label': 'مقاس «' + target['name'] + '»', 'shown': shown,
+                        'expected': round(sides[0] * sides[1], 2), 'family': target['role'],
+                        **({'master': True} if master else {}), 'sides': sides, 'count': count, 'level': i,
+                        'basis': basis, 'proposed': proposed, 'proposed_reason': SMALLER if dev < 0 else LARGER,
+                        'program_room': {'level': i, 'role': target['role'], 'master': master, 'sides': sides,
+                                         'basis': basis}})
     return out[:64]
