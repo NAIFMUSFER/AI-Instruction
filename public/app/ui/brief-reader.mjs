@@ -108,11 +108,14 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     role.value = room.role; role.addEventListener('change', () => {room.role = role.value; refreshChecks(); refreshSummaries();});
     const size = el('div', null, row, 'cw-program-room-size');
     field(size, 'العدد', room.count, v => {room.count = v; refreshSummaries();}, {kind:'numeric'});
-    field(size, 'العرض (م)', room.width_m, v => {room.width_m = v;});
-    field(size, 'العمق (م)', room.depth_m, v => {room.depth_m = v;});
+    // A stated size is clear between the wall faces unless the brief said centreline (owner 2026-12-01).
+    const basis = room.basis === 'centreline' ? 'المحوري' : 'الصافي';
+    field(size, 'العرض ' + basis + ' (م)', room.width_m, v => {room.width_m = v;});
+    field(size, 'العمق ' + basis + ' (م)', room.depth_m, v => {room.depth_m = v;});
     const remove = el('button', '✕', size); remove.type = 'button'; remove.setAttribute('aria-label', 'حذف ' + room.name); remove.title = 'حذف الفراغ';
     remove.addEventListener('click', () => {unit.rooms.splice(index, 1); render();});
-    const extra = [room.approx ? 'مقاس تقريبي' : null, room.ensuite ? 'بحمام خاص' : null, room.note].filter(Boolean);
+    const extra = [room.approx ? 'مقاس تقريبي' : null, room.basis === 'centreline' ? 'مقاس محوري (على محاور الجدران)' : null,
+      room.ensuite ? 'بحمام خاص' : null, room.note].filter(Boolean);
     if (extra.length) el('small', extra.join(' · '), row);
   }
 

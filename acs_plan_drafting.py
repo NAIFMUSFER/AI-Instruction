@@ -27,6 +27,7 @@ import math
 import re
 
 import acs_drafting_standards as STD
+import acs_room_dimensions as RD
 import acs_site_features as SITE
 from acs_geometry_contract import (INDOOR_COURT_ROLES, INDUSTRIAL_TYPES, OPEN_AIR_EXACT,  # noqa: F401 (re-exported)
                                    OPEN_AIR_WORDS, open_air, open_passage, parapet_spans, plan_north_deg, wall_edges)
@@ -1226,6 +1227,10 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
 
     def on_deck(px, pz):
         return any(x0 + TOL < px < x0 + w0 - TOL and z0 + TOL < pz < z0 + d0 - TOL for x0, z0, w0, d0 in decks)
+    try:
+        wall_kinds = RD.floor_walls(model, level["template"], level)
+    except Exception:                    # the sheets' own walls stand (a malformed wall raised above)
+        wall_kinds = {}
     for ordinal, primitive in enumerate(primitives, 1):
         room = by_id.get(primitive["source"].get("room_id"))
         x, z, w, d = primitive["rect_xz_m"]
@@ -1240,8 +1245,11 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
                                  (((0.0, -0.05), (0.0, 0.05)) if axis == "x" else ((-0.05, 0.0), (0.05, 0.0)))):
                     continue
                 separations[tuple(a + b)] = [a, b]
-        clear_w = max(0.0, w - half * (present["W"] + present["E"]))
-        clear_d = max(0.0, d - half * (present["N"] + present["S"]))
+        # Clear size between the wall faces drawn: one measure for all of ACS
+        # (acs_room_dimensions, owner 2026-12-01), each wall's own thickness.
+        kinds = (wall_kinds.get((room or {}).get("id")) if room is not None else None) or \
+            {e: "interior" if present[e] else None for e in EDGES}
+        clear_w, clear_d = RD.clear_from_rect(w, d, kinds, RD.thicknesses(model, room=room))
         tags.append({
             "ordinal": ordinal, "number": "S%d" % ordinal, "source_id": primitive["source_id"],
             "label": primitive["label"], "rect": [_q(v) for v in (x, z, w, d)],
@@ -1567,21 +1575,22 @@ def _tag_ops(tag: dict, paper: Paper) -> list:
     """Room name, number/area and size, fitted inside the room on paper: each line
     as large as fits its room, down to the minimum lettering, or left out.
 
-    Owner journey 2026-11-30 (J3-6): the kitchen the owner wrote and the page shows
-    as 5.75 × 5.50 read «5.55 × 5.30» on the sheets (its clear size between wall
-    faces). A room's label shows the room as designed, the same rectangle and area
-    the page shows; the area schedule keeps the net area under its own heading."""
+    Owner decision 2026-12-01 (acs_room_dimensions): a room's label gives its
+    clear size between the wall faces and its net area («5.75 × 5.50» is a
+    kitchen 5.75 m between its finished inside faces), as the page does; a size
+    on the wall centrelines is only ever written as such («محوري …»). The area
+    schedule keeps both areas under their own headings."""
     sizes = STD.TEXT_HEIGHT_MM
     if "merged_into" in tag:
         return []                      # a piece of the roof deck: the deck is named once
     room_w, room_h = _tag_room(tag, paper)
     names, name_size, by_number = tag_name_fit(tag, paper)
     lines = [(name, name_size, "A-FLOR-IDEN", "name") for name in names]
-    area = fmt_area(tag["axis_area_m2"]) if by_number else "%s · %s" % (tag["number"], fmt_area(tag["axis_area_m2"]))
+    area = fmt_area(tag["net_area_m2"]) if by_number else "%s · %s" % (tag["number"], fmt_area(tag["net_area_m2"]))
     extra = [(area, sizes["room_area"], "A-AREA-IDEN", "area"),
-             ("%s × %s" % (fmt_length(tag["rect"][2]), fmt_length(tag["rect"][3])), sizes["note"], "A-AREA-IDEN", "size")]
+             (RD.size_label(tag["clear_w_m"], tag["clear_d_m"]), sizes["note"], "A-AREA-IDEN", "size")]
     if tag.get("merged"):              # the whole roof deck: its total area, not one piece's size
-        extra = [("%s · %s" % (schedule_tags({"tags": [tag]})[0]["number"], fmt_area(tag["merged"]["axis_area_m2"])),
+        extra = [("%s · %s" % (schedule_tags({"tags": [tag]})[0]["number"], fmt_area(tag["merged"]["net_area_m2"])),
                   sizes["room_area"], "A-AREA-IDEN", "area")]
     if "floor_level_m" in tag:  # a split-level room: its own finished floor
         extra.insert(1, ("منسوب %+.2f م" % (tag["floor_level_m"] + 0.0), sizes["note"], "A-AREA-IDEN", "level"))
@@ -2136,11 +2145,12 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     rule()
     if schedule:
         row("جدول المساحات", T["subtitle"])
-        # J3-6: the room labels show the design size; the schedule says which area is which.
-        row("المساحة الصافية ومساحة التصميم (m2)", T["note"])
+        # The room labels give the clear size and net area; the schedule says which area is which
+        # (owner 2026-12-01: a centreline figure is always named as such).
+        row("المساحة الصافية والمساحة المحورية (m2)", T["note"])
         cols = (rx, rx - 9.0, lx + 34.0, lx + 15.0)
         header_y = y + T["note"]
-        for text, x in (("رقم", cols[0]), ("الفراغ", cols[1]), ("الصافية", cols[2]), ("التصميم", cols[3])):
+        for text, x in (("رقم", cols[0]), ("الفراغ", cols[1]), ("الصافية", cols[2]), ("المحورية", cols[3])):
             ops.append(_text("A-ANNO-TEXT", text, (x, header_y), T["note"], anchor="end", space="paper"))
         y = header_y + 1.5
         ops.append(_line("A-ANNO-TTLB", (lx, y), (rx, y), space="paper"))
@@ -2186,7 +2196,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
             ops.append(_text("A-ANNO-TEXT", fmt_area(value), (lx, ops[-1]["at"][1]), T["note"], anchor="start", space="paper"))
         rule()
     y = max(y, fy1 - 52.0)
-    notes = ["الصافية: بين أوجه الجدران · التصميم: مستطيل الفراغ في النموذج",
+    notes = ["مقاسات الغرف صافية بين أوجه الجدران · المحورية: على محاور الجدران",
              "الجدران الداخلية إلى المحور، والخارجية إلى الوجه الخارجي",
              "اتجاه فتح الأبواب وجهة المفصلات افتراض رسم",
              "بلا شبكة محاور إنشائية أو أعمدة أو تمديدات"]

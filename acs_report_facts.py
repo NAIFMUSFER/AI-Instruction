@@ -63,6 +63,113 @@ def _role(room):
     return str(room.get("role") or "").strip().lower()
 
 
+# Owner decision 2026-12-01: a room's size is its clear size between the inside
+# faces of its walls (acs_room_dimensions, which the sheets use). This copy keeps
+# the module standard-library only for the designer's sandbox, with the sheets'
+# rules (acs_geometry_contract.wall_edges, acs_plan_drafting._envelope_pieces):
+# each wall centred on its room edge at wall_t; an open plan's outline is walled;
+# an edge is walled when walls stand over at least half of it. A parity test
+# holds it to acs_room_dimensions.clear_sizes.
+EDGES = ("N", "S", "E", "W")
+INDUSTRIAL = ("warehouse", "industrial", "factory", "logistics")
+ADMIN_ROLES = ("office", "admin", "it", "staff", "maintenance", "meeting")
+TOL = 0.0025
+OPEN_AIR_WORDS = frozenset({
+    "porch", "terrace", "balcony", "veranda", "verandah", "patio", "deck", "courtyard", "garden",
+    "yard", "lawn", "pool", "parking", "carport", "driveway", "ramp", "canopy", "shade", "pergola",
+    "roof", "void", "atrium", "mezzanine", "apron", "outdoor", "outside", "external", "exterior",
+    "walkway", "path", "plaza", "setback", "playground", "court"})
+OPEN_AIR_EXACT = frozenset({"open_air", "truck_court", "loading_yard", "site", "street", "sidewalk"})
+INDOOR_COURTS = frozenset({"food_court", "court_room", "courtroom", "basketball_court", "sports_court"})
+
+
+def _open_air(room):
+    role = str(room.get("role") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if role in INDOOR_COURTS:
+        return False
+    return role in OPEN_AIR_EXACT or bool(set(w for w in role.split("_") if w) & OPEN_AIR_WORDS)
+
+
+def _outside(edge, fixed, rect):
+    """The span of ``rect`` along a room edge when it covers that edge's outside."""
+    ox, oz, ow, od = rect
+    lo, hi, o0, o1 = (oz, oz + od, ox, ox + ow) if edge in ("N", "S") else (ox, ox + ow, oz, oz + od)
+    if edge in ("S", "E"):
+        covers = lo <= fixed + TOL and hi > fixed + TOL
+    else:
+        covers = lo < fixed - TOL and hi >= fixed - TOL
+    return (o0, o1) if covers else None
+
+
+def _subtract(u0, u1, blocks):
+    out, cursor = [], u0
+    for b0, b1 in sorted(blocks):
+        if b1 <= cursor + TOL:
+            continue
+        if b0 > cursor + TOL:
+            out.append((cursor, min(b0, u1)))
+        cursor = max(cursor, b1)
+        if cursor >= u1 - TOL:
+            break
+    if cursor < u1 - TOL:
+        out.append((cursor, u1))
+    return [(a, b) for a, b in out if b - a > TOL]
+
+
+def _wall_edges(room, industrial):
+    value = room.get("walls")
+    if isinstance(value, list):
+        return tuple(e for e in value if e in EDGES)
+    if value in ("none", "line") or (not value and industrial and room.get("role") and room["role"] not in ADMIN_ROLES):
+        return ()
+    return EDGES
+
+
+def _line(edge, rect):
+    x, z, w, d = rect
+    return {"N": ("x", z, x, x + w), "S": ("x", z + d, x, x + w),
+            "W": ("z", x, z, z + d), "E": ("z", x + w, z, z + d)}[edge]
+
+
+def clear_sizes(building, rooms):
+    """{id(room): (clear w, clear d)} for the rooms of one floor."""
+    wall_t = _number(building.get("wall_t"))
+    t = float(wall_t) if wall_t and wall_t > 0 else 0.15
+    meta = building.get("meta") if isinstance(building.get("meta"), dict) else {}
+    industrial = str(meta.get("type", "residential")).lower() in INDUSTRIAL
+    walls = {}
+    sized = [r for r in rooms if _size(r)]
+    for room in sized:
+        for edge in _wall_edges(room, industrial):
+            axis, fixed, u0, u1 = _line(edge, room["rect"])
+            walls.setdefault((axis, round(fixed, 3)), []).append((u0, u1))
+    inside = [r for r in sized if not _open_air(r)]
+    for room in inside:                   # the outline of an open plan is a wall
+        if isinstance(room.get("walls"), list):
+            continue
+        for edge in EDGES:
+            axis, fixed, u0, u1 = _line(edge, room["rect"])
+            blocks = [span for other in inside if other is not room
+                      for span in [_outside(edge, fixed, other["rect"])]
+                      if span is not None and span[1] > u0 + TOL and span[0] < u1 - TOL]
+            walls.setdefault((axis, round(fixed, 3)), []).extend(_subtract(u0, u1, blocks))
+    out = {}
+    for room in sized:
+        reduce = {}
+        for edge in EDGES:
+            axis, fixed, u0, u1 = _line(edge, room["rect"])
+            covered, cursor = 0.0, u0
+            for a, b in sorted(walls.get((axis, round(fixed, 3)), ())):
+                a = max(a, cursor)
+                if min(b, u1) > a:
+                    covered += min(b, u1) - a
+                    cursor = min(b, u1)
+            reduce[edge] = t / 2 if u1 > u0 and covered / (u1 - u0) >= 0.5 else 0.0
+        w, d = _size(room)
+        out[id(room)] = (max(0.0, w - reduce["W"] - reduce["E"]), max(0.0, d - reduce["N"] - reduce["S"]))
+    return out
+
+
 def levels(building):
     """[(level name, template, rooms)] for every occupied level, lowest first."""
     floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
@@ -91,22 +198,30 @@ def _core_count(building, roles):
 
 
 def facts(building):
-    """{"levels": [{"name", "template", "rooms": [{"name", "role", "w", "d", "area"}]}],
-    "stairs", "lifts", "corridor_widths", "dimensions", "aisles"} from building.json."""
+    """{"levels": [{"name", "template", "rooms": [{"name", "role", "w", "d", "area",
+    "axis_w", "axis_d", "axis_area"}]}], "stairs", "lifts", "corridor_widths",
+    "dimensions", "aisles"} from building.json. w × d and area are clear, between
+    the wall faces; axis_* the room's rectangle on the wall centrelines."""
     if not isinstance(building, dict):
         building = {}
     out_levels, corridors, dimensions, aisles = [], set(), set(), set()
+    axis_corridors = set()
     for name, template, rooms in levels(building):
         listed = []
+        clear = clear_sizes(building, rooms)
         for room in rooms:
             size = _size(room)
-            w, d = size if size else (None, None)
+            aw, ad = size if size else (None, None)
+            w, d = clear[id(room)] if size else (None, None)
             listed.append({"name": str(room.get("name") or room.get("id") or ""), "role": _role(room),
-                           "w": w, "d": d, "area": round(w * d, 2) if size else None})
+                           "w": round(w, 3) if size else None, "d": round(d, 3) if size else None,
+                           "area": round(w * d, 2) if size else None,
+                           "axis_w": aw, "axis_d": ad, "axis_area": round(aw * ad, 2) if size else None})
             if size:
-                dimensions.update((round(w, 2), round(d, 2)))
+                dimensions.update((round(w, 2), round(d, 2), round(aw, 2), round(ad, 2)))
                 if _role(room) in CORRIDOR_ROLES:
                     corridors.add(round(min(w, d), 2))
+                    axis_corridors.add(round(min(aw, ad), 2))
             for rack in room.get("racks") or []:
                 if isinstance(rack, dict) and _number(rack.get("aisle")):
                     aisles.add(round(float(rack["aisle"]), 2))
@@ -116,6 +231,7 @@ def facts(building):
         out_levels.append({"name": name, "template": template, "rooms": listed})
     return {"levels": out_levels, "stairs": _core_count(building, STAIR_ROLES),
             "lifts": _core_count(building, LIFT_ROLES), "corridor_widths": sorted(corridors),
+            "corridor_axis_widths": sorted(axis_corridors),
             "dimensions": sorted(dimensions), "aisles": sorted(aisles)}
 
 
@@ -130,7 +246,8 @@ def facts_markdown(building):
              "عدد الأدوار: %d · عدد الأدراج: %d · عدد المصاعد: %d"
              % (len(found["levels"]), found["stairs"], found["lifts"])]
     if found["corridor_widths"]:
-        lines.append("عرض الممرات: " + "، ".join(_m(w) + " م" for w in found["corridor_widths"]))
+        lines.append("عرض الممرات الصافي: " + "، ".join(_m(w) + " م" for w in found["corridor_widths"]))
+    lines.append("الأبعاد والمساحات صافية بين الأوجه الداخلية للجدران.")
     drawn = {}
     for level in found["levels"]:
         lines += ["", "### " + level["name"], ""]
@@ -138,7 +255,7 @@ def facts_markdown(building):
             lines.append("مثل %s." % drawn[level["template"]])
             continue
         drawn[level["template"]] = level["name"]
-        lines += ["| الفراغ | الأبعاد (م) | المساحة (م²) |", "|---|---|---|"]
+        lines += ["| الفراغ | الأبعاد الصافية (م) | المساحة الصافية (م²) |", "|---|---|---|"]
         total = 0.0
         for room in level["rooms"]:
             name = room["name"].replace("|", "/")
@@ -370,16 +487,18 @@ def mismatches(report, building):
         if not same:
             continue
         pair = values["dims"]
+        # A size is clear, or a centreline one where the report says so: either is the building's.
         if pair and not any(abs(pair[0] - a) <= SIZE_TOLERANCE_M and abs(pair[1] - b) <= SIZE_TOLERANCE_M
-                            for r in same for a, b in ((r["w"], r["d"]), (r["d"], r["w"]))):
+                            for r in same for a, b in ((r["w"], r["d"]), (r["d"], r["w"]),
+                                                       (r["axis_w"], r["axis_d"]), (r["axis_d"], r["axis_w"]))):
             near = min(same, key=lambda r: min(abs(pair[0] - r["w"]) + abs(pair[1] - r["d"]),
                                                abs(pair[0] - r["d"]) + abs(pair[1] - r["w"])))
             add({"kind": "room_size", "stated": "%s × %s" % (_m(pair[0]), _m(pair[1])),
                  "actual": "%s × %s" % (_m(near["w"]), _m(near["d"])), "room": near["name"]})
             continue
         area = values["area"]
-        if area and not any(abs(area - r["area"]) <= max(AREA_TOLERANCE[0], AREA_TOLERANCE[1] * r["area"])
-                            for r in same):
+        if area and not any(abs(area - a) <= max(AREA_TOLERANCE[0], AREA_TOLERANCE[1] * a)
+                            for r in same for a in (r["area"], r["axis_area"])):
             near = min(same, key=lambda r: abs(area - r["area"]))
             add({"kind": "room_area", "stated": _m(area), "actual": _m(near["area"]), "room": near["name"]})
 
@@ -394,7 +513,7 @@ def mismatches(report, building):
                 add({"kind": kind, "stated": value, "actual": actual, "room": None})
                 break
     if found["corridor_widths"]:
-        allowed = found["corridor_widths"] + found["aisles"]
+        allowed = found["corridor_widths"] + found["corridor_axis_widths"] + found["aisles"]
         for pattern in (r"(?:ال)?(?:ممرات|ممر)((?:\s+[^\s\d]+){0,3}?)\s+(?:بعرض|عرضه|عرضها|عرض)\s*[:=]?\s*" + _NUM
                         + _METRES,
                         r"عرض\s+(?:ال)?(?:ممرات|ممر)((?:\s+[^\s\d]+){0,3}?)\s*[:=]?\s*" + _NUM + _METRES):

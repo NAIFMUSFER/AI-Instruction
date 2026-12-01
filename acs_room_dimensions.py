@@ -1,0 +1,601 @@
+"""Room sizes: clear internal dimensions by default (owner decision 2026-12-01).
+
+The owner, 2026-12-01: «Please use clear internal dimensions by default
+throughout ACS. If I specify a kitchen as 5.75 × 5.50 m, I expect those exact
+dimensions between the finished inside faces of the walls. Use wall centrelines
+only when explicitly requested, and label them clearly. If the requested clear
+size cannot fit within the building footprint, show me the proposed size and
+ask for approval before reducing it.»
+
+Before this, a written size meant different things in different flows: his
+villa (9a8c6ede, approved V1) took «مطبخ 5.75 × 5.50» as wall centrelines
+(clear 5.55 × 5.30), other flows added 0.20 m, and the sheets wrote the
+centreline size (engineering review 2026-11-30, systemic issue 5). One
+convention, here, for all of ACS:
+
+* A size the owner states is CLEAR, between the finished inside faces of the
+  walls, unless he says it is measured on the wall centrelines («محوري», «من محور
+  الجدار», «من منتصف الجدار», centreline, axis): :func:`says_centreline`,
+  :func:`basis_of`, :func:`size_basis` (acs_brief_check reads the brief's sizes
+  with them).
+* The canonical model keeps each room as its wall-centreline rectangle
+  (``rect``) and builds every wall centred on its edges. :func:`clear_room_size`
+  / :func:`clear_sizes` measure the clear size between the faces ACS draws: an
+  edge is walled as the sheets wall it (acs_plan_drafting: declared walls, an
+  open plan's outline, at least half the edge covered), and each wall takes its
+  thickness from the model (:func:`thicknesses`: the room's ``wall_t``, else
+  meta.exterior_wall_t / meta.interior_wall_t, else ``wall_t``); an open edge
+  is not reduced; finishes are not modelled, so the drawn face is the finished
+  face. :func:`centreline_size` and :func:`rect_for_clear` turn a stated clear
+  size into the rectangle the geometry needs. The sheets (PDF/SVG/DXF), the
+  IFC, the page, the designer's report facts (acs_report_facts, a standard-
+  library twin held to this by a test) and the brief check all measure here.
+* Labels: :func:`size_label` gives «5.75 × 5.50» for a clear size and
+  «محوري 5.75 × 5.50» for a centreline one.
+* The owner's stated sizes are acs_brief_check's requested rows (metric
+  stated_room_size_m, each with its basis), held to ±0.05 m by its review. Here:
+  which rooms each row names (:func:`size_targets`), the ACS Designer's
+  proposed sizes put on those rows as «مقاس مقترح» (:func:`proposals`), which
+  approval waits on until the owner accepts or edits; and :func:`enlarge`, a new
+  version grown to the stated clear sizes where they fit, offered for a version
+  that does not keep them (stored versions are never changed).
+
+Deterministic, no provider call, no I/O.
+"""
+from __future__ import annotations
+
+import copy
+import math
+import re
+
+CLEAR = "clear"
+CENTRELINE = "centreline"
+BASES = (CLEAR, CENTRELINE)
+TOLERANCE_M = 0.05          # a stated size is kept when every side is within this (the owner's ±0.05 m)
+EDGES = ("N", "S", "E", "W")
+MAX_ROWS = 256
+DEFAULT_WALL_T = 0.15       # the drafting's own fallback when a model states no thickness
+
+# ── the convention: clear unless the owner says centreline ─────────────────────
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫", "01234567890123456789.")
+_FOLD = str.maketrans("أإآٱىة", "اااايه")
+_MARKS = re.compile(r"[ً-ٰٟـ]")
+# Explicit centreline wording, matched on folded text (no marks, ا/ي/ه folded).
+_CENTRE = re.compile(
+    r"محوري|محوريه|محوريا|محاور\s+(?:ال)?جدر|محور\s+(?:ال)?جدا?ر|من\s+(?:ال)?محور|علي\s+(?:ال)?محاور|"
+    r"منتصف\s+(?:ال)?جدا?ر|من\s+(?:ال)?منتصف|وسط\s+(?:ال)?جدا?ر|"
+    r"cent(?:re|er)[\s-]?lines?|\baxis\b|\baxes\b|\baxial\b|\bc/c\b|cent(?:re|er)\s+to\s+cent(?:re|er)")
+_NEGATION = re.compile(r"(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)\s*(?:\S+\s+)?$")
+_SIZES_WORD = re.compile(r"مقاس|ابعاد|مساح|sizes?|dimensions?|measurements?")
+
+
+def plain(text):
+    """Text without vowel marks or tatweel, in Western digits («٥٫٧٥» -> 5.75)."""
+    return _MARKS.sub("", text).translate(_DIGITS) if isinstance(text, str) else ""
+
+
+def fold(text):
+    """:func:`plain` text compared as written: one alef, ي/ى and ه/ة alike. Folding
+    keeps every position of :func:`plain`, so a match in one is a place in the other."""
+    return plain(text).translate(_FOLD).lower()
+
+
+def _centre_said(text):
+    """True when ``text`` (folded) names centreline measurement, not negated."""
+    for found in _CENTRE.finditer(text):
+        if not _NEGATION.search(text[max(0, found.start() - 24):found.start()]):
+            return True
+    return False
+
+
+def says_centreline(text):
+    """True when ``text`` says its sizes are measured on the wall centrelines."""
+    return _centre_said(fold(text))
+
+
+def basis_of(text):
+    """CENTRELINE when the text says its sizes are on the wall centrelines, else CLEAR."""
+    return CENTRELINE if _centre_said(fold(text)) else CLEAR
+
+
+def declared_basis(text):
+    """CENTRELINE when a sentence of ``text`` says its sizes are on the wall
+    centrelines («المقاسات المكتوبة على محاور الجدران»), else CLEAR."""
+    folded = fold(text)
+    for sentence in re.split(r"[.\n]", folded):
+        if _SIZES_WORD.search(sentence) and _centre_said(sentence):
+            return CENTRELINE
+    return CLEAR
+
+
+def size_basis(text, start=None, end=None):
+    """The basis of one size written in ``text`` at ``start`` (a position in
+    :func:`plain` text): its own line says centreline, else a sentence about the
+    sizes does (:func:`declared_basis`), else CLEAR. Without a position: the
+    whole text. acs_brief_check reads the brief's sizes by the same rule."""
+    if start is None:
+        return basis_of(text)
+    folded = fold(text)
+    a = folded.rfind("\n", 0, start) + 1
+    b = folded.find("\n", start)
+    if _centre_said(folded[a:b if b >= 0 else len(folded)]):
+        return CENTRELINE
+    return declared_basis(text)
+
+
+# ── labels ─────────────────────────────────────────────────────────────────────
+def fmt(value):
+    """Metres to two decimals («5.50»), as the sheets write lengths."""
+    return "%.2f" % (float(value) + 0.0)
+
+
+def size_label(w, d, basis=CLEAR):
+    """«5.75 × 5.50» for a clear size; «محوري 5.75 × 5.50» for a centreline one."""
+    text = "%s × %s" % (fmt(w), fmt(d))
+    return ("محوري " + text) if basis == CENTRELINE else text
+
+
+def said_label(w, d, basis=CLEAR):
+    """The size with its basis in words: «5.75 × 5.50 صافيًا» / «محوري 5.75 × 5.50»."""
+    return size_label(w, d, basis) if basis == CENTRELINE else size_label(w, d) + " صافيًا"
+
+
+# ── the math ───────────────────────────────────────────────────────────────────
+def _num(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _thickness(*values):
+    return next((float(v) for v in values if _num(v) and 0 < v < 2), None)
+
+
+def thicknesses(model, thickness=None, room=None):
+    """{"exterior", "interior", "finish"} in metres, as the model states them: a
+    room's own ``wall_t``, else meta.exterior_wall_t / meta.interior_wall_t, else
+    the model's ``wall_t`` (every ACS model states that one; the drawings, the IFC
+    and the 3D build every wall at it). Finishes are not modelled: the drawn face
+    is the finished face. A caller that knows more overrides with ``thickness``."""
+    model = model if isinstance(model, dict) else {}
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    own = room.get("wall_t") if isinstance(room, dict) else None
+    base = _thickness(model.get("wall_t")) or DEFAULT_WALL_T
+    out = {"exterior": _thickness(own, meta.get("exterior_wall_t")) or base,
+           "interior": _thickness(own, meta.get("interior_wall_t")) or base, "finish": 0.0}
+    for key, value in (thickness or {}).items():
+        if key in out and _num(value) and value >= 0:
+            out[key] = float(value)
+    return out
+
+
+def _face(kind, t):
+    """Distance from a wall's centreline to its finished inside face."""
+    if kind is None:
+        return 0.0
+    return t[kind] / 2.0 + t["finish"]
+
+
+def clear_from_rect(w, d, walls, thickness):
+    """(clear w, clear d) of a w × d centreline rectangle. ``walls`` maps each
+    edge to "exterior", "interior" or None (open); ``thickness`` as
+    :func:`thicknesses` (a number is one thickness for every wall)."""
+    t = thickness if isinstance(thickness, dict) else {"exterior": float(thickness),
+                                                       "interior": float(thickness), "finish": 0.0}
+    cw = w - _face(walls.get("W"), t) - _face(walls.get("E"), t)
+    cd = d - _face(walls.get("N"), t) - _face(walls.get("S"), t)
+    return max(0.0, cw), max(0.0, cd)
+
+
+def centreline_size(clear_w, clear_d, walls=None, thickness=0.2):
+    """The centreline rectangle's (w, d) for a clear size: the inverse of
+    :func:`clear_from_rect`. ``walls`` defaults to a room walled on all four
+    sides by interior walls."""
+    walls = walls if walls is not None else {e: "interior" for e in EDGES}
+    t = thickness if isinstance(thickness, dict) else {"exterior": float(thickness),
+                                                       "interior": float(thickness), "finish": 0.0}
+    return (clear_w + _face(walls.get("W"), t) + _face(walls.get("E"), t),
+            clear_d + _face(walls.get("N"), t) + _face(walls.get("S"), t))
+
+
+def rect_for_clear(x, z, clear_w, clear_d, model=None, walls=None, thickness=None):
+    """[x, z, w, d]: the centreline rectangle whose clear size is clear_w × clear_d,
+    its north-west corner kept at (x, z)."""
+    w, d = centreline_size(clear_w, clear_d, walls, thicknesses(model, thickness))
+    return [round(x, 6), round(z, 6), round(w, 6), round(d, 6)]
+
+
+def _templates(model):
+    """[(template, level)] of the model's floors, each template once (its first level)."""
+    seen, out = set(), []
+    for level in model.get("levels") or []:
+        template = level.get("template") if isinstance(level, dict) else None
+        if isinstance(template, str) and template not in seen and template in (model.get("floors") or {}):
+            seen.add(template)
+            out.append((template, level))
+    return out
+
+
+def floor_walls(model, template, level=None):
+    """{room id: {edge: "exterior" | "interior" | None}} of one floor template,
+    walled as the sheets wall it (acs_plan_drafting: declared walls, the
+    envelope of an open plan, an edge at least half covered is walled)."""
+    import acs_plan_drafting as DRAFT
+    rooms = [r for r in (model.get("floors") or {}).get(template, {}).get("rooms") or []
+             if isinstance(r, dict) and isinstance(r.get("rect"), list) and len(r["rect"]) == 4]
+    level = level if isinstance(level, dict) else {"template": template}
+    snap = DRAFT._Snap()
+    pieces = DRAFT._wall_pieces(model, rooms, snap)
+    by_line = {}
+    for run in DRAFT._merge_runs(pieces + DRAFT._envelope_pieces(model, level, rooms, pieces, snap)):
+        by_line.setdefault((run[1], round(run[2], 3)), []).append(run)
+    lines = {}
+    for room in rooms:
+        for edge in EDGES:
+            axis, fixed, u0, u1 = DRAFT._edge_line(edge, room["rect"])
+            lines.setdefault((axis, round(fixed, 3)), []).append((id(room), u0, u1))
+    out = {}
+    for room in rooms:
+        walls = {}
+        for edge in EDGES:
+            axis, fixed, u0, u1 = DRAFT._edge_line(edge, room["rect"])
+            fixed = snap(DRAFT._fixed_dim(axis), fixed)
+            if DRAFT._coverage_fraction(by_line.get((axis, round(fixed, 3)), ()), axis, fixed, u0, u1) < 0.5:
+                walls[edge] = None
+                continue
+            shared = any(other != id(room) and min(a1, u1) - max(a0, u0) > 0.01
+                         for other, a0, a1 in lines.get((axis, round(fixed, 3)), ()))
+            walls[edge] = "interior" if shared else "exterior"
+        out.setdefault(room.get("id"), walls)
+    return out
+
+
+def clear_sizes(model, thickness=None):
+    """{(template, room id): (clear w, clear d)} for every room of every floor."""
+    out = {}
+    for template, level in _templates(model):
+        try:
+            walls = floor_walls(model, template, level)
+        except Exception:                    # malformed walls: the review refuses them; no size here
+            continue
+        for room in model["floors"][template].get("rooms") or []:
+            if isinstance(room, dict) and room.get("id") in walls and (template, room["id"]) not in out:
+                out[(template, room["id"])] = clear_from_rect(float(room["rect"][2]), float(room["rect"][3]),
+                                                              walls[room["id"]], thicknesses(model, thickness, room))
+    return out
+
+
+def clear_room_size(room, model, rooms=None, thickness=None):
+    """(clear w, clear d) of one room of ``model``: between the finished inside
+    faces of its walls, from the model's wall thicknesses, walled as the sheets
+    wall it. ``rooms``: the room's floor when the caller has it (else the
+    template holding the room; a room in none is measured by its own walls)."""
+    floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
+    template = next((name for name, floor in floors.items() if isinstance(floor, dict)
+                     and isinstance(floor.get("rooms"), list) and (rooms is None or floor["rooms"] is rooms)
+                     and any(r is room for r in floor["rooms"])), None)
+    if template is None:
+        template = next((name for name, floor in floors.items() if isinstance(floor, dict) and any(
+            isinstance(r, dict) and r.get("id") == room.get("id") for r in floor.get("rooms") or [])), None)
+    if template is not None:
+        level = next((lv for t, lv in _templates(model) if t == template), {"template": template})
+        walls = floor_walls(model, template, level).get(room.get("id"))
+    else:
+        walls = None
+    if walls is None:
+        from acs_geometry_contract import INDUSTRIAL_TYPES, wall_edges
+        meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+        own = wall_edges(room, str(meta.get("type", "residential")).lower() in INDUSTRIAL_TYPES)
+        walls = {e: "exterior" if e in own else None for e in EDGES}
+    return clear_from_rect(float(room["rect"][2]), float(room["rect"][3]), walls, thicknesses(model, thickness, room))
+
+
+def matches(stated, built, tol=TOLERANCE_M):
+    """True when a built (w, d) keeps a stated one within ``tol`` on every side, either way round."""
+    a, b = stated
+    w, d = built
+    return (abs(a - w) <= tol + 1e-9 and abs(b - d) <= tol + 1e-9) or \
+           (abs(a - d) <= tol + 1e-9 and abs(b - w) <= tol + 1e-9)
+
+
+def oriented(stated, built):
+    """``built`` in the order of ``stated`` (an owner writes width or depth first)."""
+    a, b = stated
+    w, d = built
+    return (w, d) if abs(a - w) + abs(b - d) <= abs(a - d) + abs(b - w) + 1e-9 else (d, w)
+
+
+# ── the owner's stated sizes (acs_brief_check's requested rows) ───────────────
+# The brief's stated room sizes are requested rows (metric stated_room_size_m,
+# acs_brief_check.extract, each with its basis); the review holds the design to
+# them within ±0.05 m (acs_brief_check.check). Here: which rooms each row names,
+# the designer's proposed sizes put on those rows, and a version grown to them.
+SIZE_METRIC = "stated_room_size_m"
+
+
+def size_rows(requirements, brief):
+    """The stated room-size rows a version is held to (acs_brief_check.rows_for)."""
+    import acs_brief_check as BC
+    return [r for r in BC.rows_for(requirements if isinstance(requirements, list) else [], brief or "")
+            if isinstance(r, dict) and r.get("metric") == SIZE_METRIC and isinstance(r.get("sides"), list)
+            and len(r["sides"]) == 2 and all(_num(v) and v > 0 for v in r["sides"])]
+
+
+def size_targets(model, rows):
+    """[(row, [(template, room)])]: the rooms each stated size names, as the review
+    pairs them (the master bedroom first; rooms of the size first, then the nearest)."""
+    import acs_brief_check as BC
+    used, out = set(), []
+    ordered = sorted(rows, key=lambda r: (0 if r.get("master") else 1, rows.index(r)))
+    for row in ordered:
+        family, master = row.get("family"), row.get("master") is True
+        if family not in BC.FAMILIES:
+            continue
+        level = row.get("level") if type(row.get("level")) is int else None
+        basis = row.get("basis") if row.get("basis") in BASES else CLEAR
+        found = [(t, r) for t, r in BC._rooms(model, level) if (t, r.get("id")) not in used
+                 and BC.in_family(r, family, master)]
+        want = row["sides"][0] * row["sides"][1]
+
+        def rank(item, basis=basis, row=row, want=want):
+            built = BC._size(item[1], model, basis)
+            other = family == "bedroom" and not master and BC.in_family(item[1], "bedroom", True)
+            return (0 if BC._pair_match(built, row["sides"]) else 1, other, abs(built[0] * built[1] - want))
+        count = row.get("count") if type(row.get("count")) is int and row["count"] > 0 else 1
+        chosen = sorted(found, key=rank)[:count]
+        used.update((t, r.get("id")) for t, r in chosen)
+        out.append((row, chosen))
+    return out
+
+
+def built_size(model, row, rooms):
+    """The size the rooms of a row have, in its basis, when they all have one
+    size (within ±0.05 m), oriented as stated; else None."""
+    import acs_brief_check as BC
+    basis = row.get("basis") if row.get("basis") in BASES else CLEAR
+    sizes = [BC._size(r, model, basis) for _, r in rooms]
+    if not sizes or any(not BC._pair_match(s, sizes[0]) for s in sizes):
+        return None
+    w, d = oriented(row["sides"], sizes[0])
+    return [round(w, 2), round(d, 2)]
+
+
+def proposals(building, rows):
+    """Put the sizes the ACS Designer proposes (building.json meta.room_sizes: a
+    stated size it could not fit, the largest clear size that fits, and why) on
+    the stated rows they answer, as «مقاس مقترح». The rows stay the owner's; the
+    review blocks approval until he accepts each one or the room is edited."""
+    meta = building.get("meta") if isinstance(building, dict) and isinstance(building.get("meta"), dict) else {}
+    listed = meta.pop("room_sizes", None)
+    if not isinstance(listed, list):
+        return rows
+    sized = [r for r in rows if isinstance(r, dict) and r.get("metric") == SIZE_METRIC]
+    paired = {id(row): rooms for row, rooms in size_targets(building, sized)}
+    for item in listed[:MAX_ROWS]:
+        proposed = item.get("proposed") if isinstance(item, dict) else None
+        if not (isinstance(proposed, list) and len(proposed) == 2 and all(_num(v) and 0.3 <= v <= 60 for v in proposed)):
+            continue
+        stated = item.get("stated") if isinstance(item.get("stated"), list) else None
+        for row in sized:
+            ids = {r.get("id") for _, r in paired.get(id(row), ())}
+            if item.get("room_id") in ids or (stated and len(stated) == 2 and all(_num(v) for v in stated)
+                                              and matches(row["sides"], stated)):
+                row["proposed"] = [round(float(v), 2) for v in oriented(row["sides"], proposed)]
+                reason = item.get("reason") if isinstance(item.get("reason"), str) else ""
+                row["proposed_reason"] = re.sub(r"\s+", " ", reason).strip()[:240] or None
+                break
+    return rows
+
+
+def view(model):
+    """The page's room sizes: {"clear": {"template/room": [w, d, net area]}}."""
+    return {"clear": {"%s/%s" % key: [round(w, 3), round(d, 3), round(w * d, 3)]
+                      for key, (w, d) in clear_sizes(model).items()}}
+
+
+# ── a new version at the stated clear sizes (no provider call) ────────────────
+STRETCH_MAX_COORDS = 600
+STRETCH_STEPS = (1.0, 0.75, 0.5, 0.25)
+
+
+def _envelope(model):
+    """(x0, z0, x1, z1) the building may occupy: the plot rules' envelope, else
+    the plot less its stated setbacks, else the building's own outline."""
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    rules = meta.get("acs_plot_rules")
+    env = rules.get("envelope") if isinstance(rules, dict) else None
+    if isinstance(env, list) and len(env) == 4 and all(_num(v) for v in env):
+        return env[0], env[1], env[0] + env[2], env[1] + env[3]
+    site = model.get("site") if isinstance(model.get("site"), dict) else {}
+    sb = site.get("setbacks_m")
+    if _num(site.get("w")) and _num(site.get("d")) and isinstance(sb, dict) and \
+            all(_num(sb.get(k)) and sb[k] >= 0 for k in ("N", "E", "S", "W")):
+        return sb["W"], sb["N"], site["w"] - sb["E"], site["d"] - sb["S"]
+    return None
+
+
+def _solve(coords, fixed, total):
+    """Shifts P_k of sorted coordinates with every gap growing or kept
+    (P_k <= P_k+1), each fixed span [a, b] growing by exactly g
+    (P_b - P_a = g), and the whole by at most ``total``: difference
+    constraints, solved by Bellman-Ford. None when infeasible."""
+    n = len(coords)
+    edges = [(k + 1, k, 0.0) for k in range(n - 1)]          # P_k - P_k+1 <= 0
+    for a, b, g in fixed:
+        edges += [(a, b, g), (b, a, -g)]                       # P_b - P_a <= g, P_a - P_b <= -g
+    edges.append((0, n - 1, total))                            # P_n-1 - P_0 <= total
+    dist = [0.0] * n
+    for _ in range(n + 1):
+        changed = False
+        for u, v, w in edges:
+            if dist[u] + w < dist[v] - 1e-9:
+                dist[v] = dist[u] + w
+                changed = True
+        if not changed:
+            return [d - dist[0] for d in dist]
+    return None                                                # still shortening: a negative cycle
+
+
+def _mapping(coords, shifts, offset):
+    def f(value):
+        if value <= coords[0]:
+            return value + shifts[0] + offset
+        if value >= coords[-1]:
+            return value + shifts[-1] + offset
+        for k in range(len(coords) - 1):
+            a, b = coords[k], coords[k + 1]
+            if a <= value <= b:
+                if b - a <= 1e-12:
+                    return a + shifts[k] + offset
+                share = (value - a) / (b - a)
+                return a + shifts[k] + offset + share * (b + shifts[k + 1] - a - shifts[k])
+        return value + offset
+    return f
+
+
+def _axis_plan(model, rows_by_ref, axis, env, fixed_refs):
+    """(f, step) for one axis: the coordinate map that grows each stated room to
+    its stated clear size (or ``step`` of the way), or (None, 0)."""
+    lo, size = (0, 2) if axis == "x" else (1, 3)
+    rooms = [(t, r) for t, lv in _templates(model) for r in model["floors"][t].get("rooms") or []
+             if isinstance(r, dict) and isinstance(r.get("rect"), list)]
+    values = sorted({round(float(r["rect"][lo]), 6) for _, r in rooms} |
+                    {round(float(r["rect"][lo]) + float(r["rect"][size]), 6) for _, r in rooms})
+    if len(values) < 2 or len(values) > STRETCH_MAX_COORDS:
+        return None, 0.0
+    index = {v: k for k, v in enumerate(values)}
+    room_lo = min(values)
+    room_hi = max(values)
+    total = max(0.0, (env[2 if axis == "x" else 3] - room_hi) + (room_lo - env[0 if axis == "x" else 1])) \
+        if env else 0.0
+    for step in STRETCH_STEPS:
+        fixed, seen = [], set()
+        for template, room in rooms:
+            a = index[round(float(room["rect"][lo]), 6)]
+            b = index[round(float(room["rect"][lo]) + float(room["rect"][size]), 6)]
+            key = (template, room["id"])
+            if key in rows_by_ref:
+                grow = rows_by_ref[key][axis] * step
+            elif key in fixed_refs:
+                grow = 0.0
+            else:
+                continue
+            if (a, b, round(grow, 6)) not in seen:
+                seen.add((a, b, round(grow, 6)))
+                fixed.append((a, b, grow))
+        shifts = _solve(values, fixed, total)
+        if shifts is not None:
+            # Grown past the far limit: the whole moves back, never past the near one (total).
+            end = values[-1] + shifts[-1]
+            limit = env[2 if axis == "x" else 3] if env else values[-1]
+            offset = min(0.0, max(limit, values[-1]) - end)
+            return _mapping(values, shifts, offset), step
+    return None, 0.0
+
+
+def enlarge(model, requirements, brief="", grow=True):
+    """A copy of ``model`` grown to the room sizes the owner stated, where they
+    fit: (model, rows, notes). ``rows`` are his stated room-size rows (the
+    version's, or for a design imported before they were kept, read from its
+    brief), each still short carrying the size it now has as «مقاس مقترح»
+    (``proposed``) for his approval.
+
+    Each stated room grows to its stated size (clear unless he said centreline);
+    rooms with no stated size may grow but never shrink; stairs, lifts and every
+    room already at its size keep their size; the building stays inside its plot
+    rules (or the plot less its setbacks, else its own outline). An axis that
+    cannot take the full growth takes 3/4, 1/2 or 1/4 of it, else none.
+    ``grow=False``: nothing moves, every size not kept is proposed as built."""
+    import acs_brief_check as BC
+    out = copy.deepcopy(model)
+    rows = [{k: v for k, v in r.items() if k not in ("proposed", "proposed_reason")}
+            for r in size_rows(requirements, brief)]
+    growth, fixed_refs = {}, set()
+    for row, rooms in size_targets(out, rows):
+        basis = row.get("basis") if row.get("basis") in BASES else CLEAR
+        for template, room in rooms:
+            have = BC._size(room, out, basis)
+            if BC._pair_match(have, row["sides"]):
+                fixed_refs.add((template, room["id"]))
+                continue
+            a, b = row["sides"]
+            want = (a, b) if abs(a - have[0]) + abs(b - have[1]) <= abs(a - have[1]) + abs(b - have[0]) + 1e-9 else (b, a)
+            growth[(template, room["id"])] = {"x": max(0.0, want[0] - have[0]), "z": max(0.0, want[1] - have[1])}
+    for template, level in _templates(out):
+        for room in out["floors"][template].get("rooms") or []:
+            if isinstance(room, dict) and (str(room.get("role") or "").lower() in ("stairs", "stair", "elevator", "lift")
+                                           or room.get("core_id")):
+                fixed_refs.add((template, room.get("id")))
+    env = _envelope(out)
+    notes, maps = [], {}
+    for axis in ("x", "z"):
+        wanted = any(g[axis] > 1e-6 for g in growth.values())
+        f, step = _axis_plan(out, growth, axis, env, fixed_refs) if grow and wanted else (None, 0.0)
+        maps[axis] = f
+        word = "العروض" if axis == "x" else "الأعماق"
+        if f is None and wanted:
+            notes.append("لم يتسع المبنى داخل حدوده المسموحة لزيادة %s المطلوبة، فبقيت كما هي واقترحناها لاعتمادك." % word)
+        elif f is not None and step < 1.0:
+            notes.append("اتسع المبنى لـ%d٪ فقط من الزيادة المطلوبة في %s؛ الباقي مقاس مقترح لاعتمادك."
+                         % (round(step * 100), word))
+    if maps["x"] or maps["z"]:
+        cut = _apply(out, maps["x"] or (lambda v: v), maps["z"] or (lambda v: v))
+        if cut:
+            notes.append("قصّر حدّ الأرض ما حول المبنى بعد تكبيره: %s؛ راجعها." % "، ".join("«%s»" % n for n in cut[:8]))
+        notes.append("كبرت الغرف ذات المقاسات المطلوبة إلى مقاسها الصافي بين أوجه الجدران حيث اتسع المبنى، "
+                     "وتحركت الغرف الأخرى معها دون أن تصغر.")
+    for row, rooms in size_targets(out, rows):
+        basis = row.get("basis") if row.get("basis") in BASES else CLEAR
+        if rooms and all(BC._pair_match(BC._size(r, out, basis), row["sides"]) for _, r in rooms):
+            continue
+        have = built_size(out, row, rooms)
+        if have is not None:
+            row["proposed"] = have
+            row["proposed_reason"] = "لا يتسع المبنى داخل حدوده المسموحة لأكثر من ذلك دون تصغير غرف أخرى"
+    return out, rows, notes
+
+
+def _apply(model, fx, fz):
+    """Every room, opening and site item moved by the coordinate maps; the names
+    of the site items the plot edge cut shorter."""
+    cut = []
+    for template, floor in (model.get("floors") or {}).items():
+        for room in floor.get("rooms") or []:
+            if not isinstance(room, dict) or not isinstance(room.get("rect"), list):
+                continue
+            x, z, w, d = (float(v) for v in room["rect"])
+            nx0, nx1, nz0, nz1 = fx(x), fx(x + w), fz(z), fz(z + d)
+            for key in ("doors", "windows", "docks"):
+                for item in room.get(key) or []:
+                    if not isinstance(item, dict) or not _num(item.get("offset")):
+                        continue
+                    if item.get("edge") in ("N", "S"):
+                        item["offset"] = round(fx(x + item["offset"]) - nx0, 4)
+                    elif item.get("edge") in ("E", "W"):
+                        item["offset"] = round(fz(z + item["offset"]) - nz0, 4)
+            room["rect"] = [round(nx0, 4), round(nz0, 4), round(nx1 - nx0, 4), round(nz1 - nz0, 4)]
+    site = model.get("site") if isinstance(model.get("site"), dict) else None
+    if site is None or not (_num(site.get("w")) and _num(site.get("d"))):
+        return cut
+    # A site item stays where it is unless the grown ground floor now covers it;
+    # then it moves with the building, cut at the plot edge.
+    ground = next((t for t, lv in _templates(model) if lv.get("index") == 0 and lv.get("kind") != "roof"), None)
+    built = [r["rect"] for r in (model["floors"].get(ground) or {}).get("rooms") or []
+             if isinstance(r, dict) and isinstance(r.get("rect"), list)] if ground else []
+
+    def covered(rect):
+        return any(min(rect[0] + rect[2], b[0] + b[2]) - max(rect[0], b[0]) > 0.01 and
+                   min(rect[1] + rect[3], b[1] + b[3]) - max(rect[1], b[1]) > 0.01 for b in built)
+    for key in ("features", "garden", "paths"):
+        for item in site.get(key) or []:
+            rect = item.get("rect") if isinstance(item, dict) else None
+            if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)) or not covered(rect):
+                continue
+            x0 = min(max(fx(rect[0]), 0.0), site["w"])
+            x1 = min(max(fx(rect[0] + rect[2]), 0.0), site["w"])
+            z0 = min(max(fz(rect[1]), 0.0), site["d"])
+            z1 = min(max(fz(rect[1] + rect[3]), 0.0), site["d"])
+            if x1 - x0 > 0.05 and z1 - z0 > 0.05:
+                moved = [round(x0, 4), round(z0, 4), round(x1 - x0, 4), round(z1 - z0, 4)]
+                if moved[2] < rect[2] - 0.01 or moved[3] < rect[3] - 0.01:
+                    cut.append(str(item.get("name") or item.get("id") or key)[:40])
+                item["rect"] = moved
+    return cut

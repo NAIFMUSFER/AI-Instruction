@@ -1,6 +1,7 @@
 // The drawing consumes the existing architectural projection for a single physical
 // level. Colours, index labels and scale annotations belong only to the drawing.
 import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stairs.mjs';
+import { clearRoomSize } from '../core/room-dimensions.mjs';
 
 const units = {
   east: { name: 'الشقة الشرقية', fill: '#e5efeb' },
@@ -21,7 +22,10 @@ const q = value => Number(value.toFixed(3));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]
 ));
-const roomMeasure = r => `${fmt(r.w)} × ${fmt(r.d)} م`;
+// A room's size and area are clear, between the wall faces (owner 2026-12-01); the
+// rectangle's own size is for the drawing only.
+const roomMeasure = r => `${fmt(r.clearW ?? r.w)} × ${fmt(r.clearD ?? r.d)} م`;
+const roomArea = r => Number.isFinite(r.clearW) ? r.clearW * r.clearD : r.area_m2;
 const validRect = rect => Array.isArray(rect) && rect.length===4 && rect.every(Number.isFinite) && rect[2]>0 && rect[3]>0;
 function levelLabel(level) {
   if (level?.name && /^(الأرضي|الأول|الثاني|الثالث|الرابع|الخامس)$/.test(level.name)) return `الدور ${level.name}`;
@@ -45,7 +49,10 @@ function floorData(packet, model) {
     .map(room => {
       const source = byId.get(String(room.name)) || {};
       const unit = source.unit_id === 'east' || source.unit_id === 'west' ? source.unit_id : 'shared';
-      return { ...room, displayName: String(source.name || room.name || room.space_id), unit };
+      let clear = null;
+      try { if (validRect(source.rect)) clear = clearRoomSize(source, rooms, model); } catch {}
+      return { ...room, displayName: String(source.name || room.name || room.space_id), unit,
+        ...(clear ? {clearW: clear[0], clearD: clear[1]} : {}) };
     })
     .sort((a,b) => a.z - b.z || a.x - b.x || a.displayName.localeCompare(b.displayName, 'ar'));
   const bounds=axisBounds(spaces);
@@ -191,7 +198,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
         const col=n%2, row=Math.floor(n/2), lx=col===0?665:342, ly=end+25+row*39;
         index+=label(lx-14,ly,String(i+1),14,{weight:700});
         index+=label(lx-35,ly,r.displayName,13,{dir:'rtl',anchor:'start'});
-        index+=label(lx-35,ly+15,`${roomMeasure(r)}  ·  ${fmt(r.area_m2)} م²`,12,{dir:'rtl',anchor:'start',color:'#4d6161'});
+        index+=label(lx-35,ly+15,`${roomMeasure(r)}  ·  ${fmt(roomArea(r))} م²`,12,{dir:'rtl',anchor:'start',color:'#4d6161'});
       });
       end+=Math.ceil(list.length/2)*39+9;
     }
@@ -230,14 +237,18 @@ export function guestRoomFacts(acs, levelIndex, roomId) {
   const rect=validRect(room.rect)?room.rect:null;
   const w=space?space.w:rect?.[2],d=space?space.d:rect?.[3];
   if(!Number.isFinite(w)||!Number.isFinite(d))return null;
-  const area=space&&Number.isFinite(space.area_m2)?space.area_m2:w*d;
+  // Owner 2026-12-01: the card gives the clear size between the wall faces, as the plan does.
+  let clear=space&&Number.isFinite(space.clearW)?[space.clearW,space.clearD]:null;
+  if(!clear&&rect){try{clear=clearRoomSize(room,model.floors[level.template].rooms,model);}catch{}}
+  const [cw,cd]=clear||[w,d];
+  const area=cw*cd;
   const roof=level.kind==='roof';
   return {
     name:space?.displayName||String(room.name||room.id),
     unit:space&&info?.hasUnits&&space.unit!=='shared'?unitName(model,space.unit):null,
     floor:roof?'السطح':levelLabel(level),levelIndex,roomId:String(room.id),spaceId:space?.id||null,
-    area:`${fmt(area)} م²`,size:`${fmt(w)} × ${fmt(d)} م`,
-    basis:model.meta?.acs_apartment?.wall_reference==='room_wall_centrelines'?'مقاسة على محاور الجدران، قبل خصم سماكاتها.':'مقاسة على مستطيل الفراغ.',
+    area:`${fmt(area)} م²`,size:`${fmt(cw)} × ${fmt(cd)} م`,
+    basis:clear?`صافية بين أوجه الجدران؛ على محاور الجدران ${fmt(w)} × ${fmt(d)} م.`:'مقاسة على مستطيل الفراغ.',
   };
 }
 function element(tag, text, id) {
@@ -283,8 +294,8 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     if (!sameModel()) return;
     const id=roomChoice.value,r=info.spaces.find(item=>item.id===id);
     viewport.innerHTML=renderGuestFloorSVG(packet,model,{schedule:false,selected:id});
-    const gridLabel=model.meta?.acs_apartment?.wall_reference==='room_wall_centrelines'?' على محاور الجدران':' على شبكة الفراغات';
-    details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(r.area_m2)} م²${gridLabel}`
+    const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' على شبكة الفراغات';
+    details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}`
       :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب.';
   }
   function changeFloor(){

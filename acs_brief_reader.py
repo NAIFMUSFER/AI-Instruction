@@ -42,6 +42,7 @@ OUTDOOR_KINDS = ("pool", "garden", "seating", "courtyard", "yard", "service_yard
 STAIRS = ("u_two_flights", "straight", "l_shape", "spiral")
 PLACEMENTS = ("front_setback", "pilotis", "basement", "street")
 OUTPUTS = ("furnished_plans", "site_plan", "outdoor_plan", "section", "views_3d", "floor_isolation")
+BASES = ("clear", "centreline")    # acs_room_dimensions: a stated size is clear unless said otherwise
 
 SIDE_AR = {"N": "الشمال", "E": "الشرق", "S": "الجنوب", "W": "الغرب"}
 
@@ -84,7 +85,10 @@ levels lists the occupied floors from the ground floor up (roof excluded): «أ�
 وأول وثانٍ» is three levels. Each level lists its dwelling units; each unit lists
 every interior space the brief names as a room with a role, a short Arabic
 name copied from the brief, a count (two equal rooms are one entry with count 2),
-the stated net size width_m x depth_m (null if not stated), "ensuite": true on a
+the stated size width_m x depth_m (null if not stated): a size is clear, between
+the finished inside faces of the walls, unless the brief says it is measured on
+the wall centrelines («محوري», «من محور الجدار», «من منتصف الجدار», centreline,
+axis); only then add "basis": "centreline" to the room. "ensuite": true on a
 bedroom with its own bathroom, and a short note in the brief's words for
 location or adjacency. List each bathroom, toilet and guest washroom as role
 "bathroom". A room that opens only to a yard (a pool bathroom, a pump room)
@@ -116,7 +120,8 @@ outdoor_dining, equipment, other.
  "levels":[{"name":string,"use":"residential"|"parking"|"services"|"other",
    "units":[{"name":string|null,"bedrooms":integer|null,"bathrooms":integer|null,
      "rooms":[{"role":role,"name":string,"count":integer,"width_m":number|null,
-       "depth_m":number|null,"approx":boolean,"ensuite":boolean,"note":string|null}]}],
+       "depth_m":number|null,"approx":boolean,"ensuite":boolean,"note":string|null,
+       "basis":"centreline" (only when the brief says so)}]}],
    "note":string|null}],
  "core":{"stair":"u_two_flights"|"straight"|"l_shape"|"spiral"|null,"elevator":boolean|null,
    "landing_entries":boolean|null,"position":position|null,"note":string|null},
@@ -283,8 +288,8 @@ def validate_program(raw):
                     "bathrooms": _int(unit.get("bathrooms"), 0, 20, upath + ".bathrooms"), "rooms": []}
             for k, room in enumerate(rooms):
                 rpath = upath + ".rooms[" + str(k + 1) + "]"
-                room = _obj(room, ("role", "name", "count", "width_m", "depth_m", "approx", "ensuite", "note"),
-                            rpath, required=True)
+                room = _obj(room, ("role", "name", "count", "width_m", "depth_m", "approx", "ensuite", "note",
+                                   "basis"), rpath, required=True)
                 w, d = _pair(room, 0.5, 40, rpath)
                 kept["rooms"].append({"role": _enum(room.get("role"), ROLES, rpath + ".role", nullable=False),
                                       "name": _text(room.get("name"), 40, rpath + ".name", required=True),
@@ -293,6 +298,9 @@ def validate_program(raw):
                                       "approx": _bool(room.get("approx"), rpath + ".approx"),
                                       "ensuite": _bool(room.get("ensuite"), rpath + ".ensuite"),
                                       "note": _text(room.get("note"), 120, rpath + ".note")})
+                # A size is clear between the wall faces; a centreline one says so (owner 2026-12-01).
+                if _enum(room.get("basis") or "clear", BASES, rpath + ".basis", nullable=False) == "centreline":
+                    kept["rooms"][-1]["basis"] = "centreline"
             row["units"].append(kept)
         out["levels"].append(row)
     if units_total > 100:
@@ -600,7 +608,10 @@ def normalize_reply(raw):
             for room in unit.get("rooms") if isinstance(unit.get("rooms"), list) else []:
                 if not isinstance(room, dict):
                     continue
-                room = _keep(room, ("role", "name", "count", "width_m", "depth_m", "approx", "ensuite", "note"))
+                room = _keep(room, ("role", "name", "count", "width_m", "depth_m", "approx", "ensuite", "note",
+                                    "basis"))
+                if room.get("basis") not in BASES:
+                    room.pop("basis", None)
                 if room.get("role") not in ROLES:
                     room["role"] = "other"
                     changes.append("role")

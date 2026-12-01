@@ -137,9 +137,12 @@ class DxfStandardsTests(unittest.TestCase):
         for text in texts:
             self.assertGreaterEqual(text.dxf.height + 1e-9, 1.4 * scale / 1000.0)
         areas = [t.dxf.text for t in texts if t.dxf.layer == "A-AREA-IDEN"]
-        # J3-6: a room's label gives its design size and area (the 6 x 5 m living room), as the page does.
-        self.assertIn("S1 · 30.00 m2", areas)
-        self.assertIn("6.00 × 5.00", areas)
+        # Owner 2026-12-01: a room's label gives its clear size and net area (the 6 x 5 m
+        # centreline living room is 5.80 × 4.80 between its 0.2 m walls), as the page
+        # does; #285 had pinned the centreline size here.
+        self.assertIn("S1 · 27.84 m2", areas)
+        self.assertIn("5.80 × 4.80", areas)
+        self.assertNotIn("6.00 × 5.00", areas)
 
     def test_dxf_output_is_deterministic(self):
         with tempfile.TemporaryDirectory() as td:

@@ -20,7 +20,8 @@ so the IFC and the sheets show one building:
   figures (stated where the model states them).
 * Qto_SpaceBaseQuantities on every IfcSpace: net floor area between wall faces
   (the sheets' figure) and gross area to the wall centre lines (the room
-  rectangle), its height and perimeter.
+  rectangle), its height and perimeter; ACS_SpaceSize gives its clear size
+  between the wall faces («5.55 × 5.30», owner decision 2026-12-01).
 
 Whatever is still not exported is listed in ``losses`` (never an empty list).
 Nothing here writes to the model, calls a provider or claims structural or
@@ -393,7 +394,9 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
             out["space_quantities"][sid] = {
                 "NetFloorArea": tag["net_area_m2"], "GrossFloorArea": tag["axis_area_m2"],
                 "Height": _q(height) if _num(height) else None,
-                "GrossPerimeter": _q(2 * (tag["rect"][2] + tag["rect"][3]))}
+                "GrossPerimeter": _q(2 * (tag["rect"][2] + tag["rect"][3])),
+                # Owner 2026-12-01: the room's size is its clear size between wall faces.
+                "ClearWidth": tag["clear_w_m"], "ClearDepth": tag["clear_d_m"]}
             if room_id in offsets:
                 out["space_floors"][(index, str(room_id))] = offsets[room_id]
         for row in draft["skipped"]:
@@ -691,6 +694,13 @@ class Writer:
                     f.add("IFCQUANTITYLENGTH", "'GrossPerimeter',$,$,%s,$" % f.real(q["GrossPerimeter"]))]
             if q["Height"] is not None:
                 rows.append(f.add("IFCQUANTITYLENGTH", "'Height',$,$,%s,$" % f.real(q["Height"])))
+            if "ClearWidth" in q:
+                import acs_room_dimensions as RD
+                pset(cid, "ACS_SpaceSize", [ref], [
+                    ("SizeBasis", label("clear: between the finished inside faces of the walls")),
+                    ("ClearSize", label(RD.size_label(q["ClearWidth"], q["ClearDepth"]))),
+                    ("ClearWidth", "IFCLENGTHMEASURE(%s)" % f.real(q["ClearWidth"])),
+                    ("ClearDepth", "IFCLENGTHMEASURE(%s)" % f.real(q["ClearDepth"]))])
             qset = f.add("IFCELEMENTQUANTITY", "'%s',%s,'Qto_SpaceBaseQuantities',$,%s,(%s)" % (
                 guid(cid + ":qto"), owner,
                 s("ACS: net between wall faces; gross to wall centre lines (room rectangle)"), ",".join(rows)))

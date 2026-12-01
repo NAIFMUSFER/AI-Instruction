@@ -132,7 +132,8 @@ def count_signature(level):
 
 
 def targets(level):
-    """Rooms with a stated size, one entry per copy: [{role, name, w, d, approx}]."""
+    """Rooms with a stated size, one entry per copy: [{role, name, w, d, approx, basis}]
+    (basis "centreline" only where the brief said so, acs_brief_reader)."""
     out = []
     for unit in level['units']:
         for room in unit['rooms']:
@@ -140,7 +141,7 @@ def targets(level):
                 continue
             for _ in range(room['count']):
                 out.append({'role': room['role'], 'name': room['name'], 'w': room['width_m'], 'd': room['depth_m'],
-                            'approx': room['approx']})
+                            'approx': room['approx'], 'basis': room.get('basis', 'clear')})
     return out
 
 

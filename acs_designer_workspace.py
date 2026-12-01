@@ -781,6 +781,10 @@ def admit(store, project_id, actor_id, row, building):
     brief = command.get("brief") or ""
     admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief),
                 "expected_head": row.get("expected_head")}
+    # A stated room size the designer could not fit, with the largest clear size
+    # that fits and why, rides on the owner's row as «مقاس مقترح» (owner 2026-12-01).
+    import acs_room_dimensions as RD
+    RD.proposals(building, admitted["requirements"])
     return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                     on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                     fresh_defaults=False)

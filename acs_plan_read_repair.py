@@ -194,10 +194,13 @@ def _set(room, new):
 
 
 # ── written sizes ───────────────────────────────────────────────────────────
-def _dims(room, r, close=0.5):
-    """The written size of a room as (along x, along z), matched to the read
-    rectangle's orientation, or None. ``close``: how far (as a share) the read
-    size may be from it and still be the same room's size."""
+def _dims(room, r, close=0.5, wall=0.0):
+    """The written size of a room as the rectangle on its wall centrelines (along
+    x, along z), matched to the read rectangle's orientation, or None. A written
+    size is clear between the wall faces (owner 2026-12-01, acs_room_dimensions)
+    unless the read marks it centreline (``dims_basis``): ``wall`` (the wall
+    thickness) is added to it. ``close``: how far (as a share) the read size may
+    be from it and still be the same room's size."""
     dims = room.get("dims")
     if isinstance(dims, str):
         found = re.findall(r"\d+(?:[.,٫]\d+)?", dims.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
@@ -206,7 +209,8 @@ def _dims(room, r, close=0.5):
         return None
     def fits(a, b):
         return 1 - close <= a / r[2] <= 1 / (1 - close) and 1 - close <= b / r[3] <= 1 / (1 - close)
-    a, b = float(dims[0]), float(dims[1])
+    extra = 0.0 if room.get("dims_basis") == "centreline" else wall
+    a, b = float(dims[0]) + extra, float(dims[1]) + extra
     if fits(a, b):
         return a, b                       # as asked: width along x, then depth
     if fits(b, a):
@@ -214,10 +218,10 @@ def _dims(room, r, close=0.5):
     return None                           # not this room's size: a label read beside it, or a box around more
 
 
-def written_scale(rooms, site, notes):
+def written_scale(rooms, site, notes, wall=0.0):
     """One factor for the whole floor when the sizes written on the drawing agree
     on it (the read measured the picture at the wrong scale)."""
-    sized = [(room, r, _dims(room, r)) for room in rooms for r in [_rect(room)] if r is not None]
+    sized = [(room, r, _dims(room, r, wall=wall)) for room in rooms for r in [_rect(room)] if r is not None]
     sized = [(room, r, dims) for room, r, dims in sized if dims is not None]
     if len(sized) < WRITTEN_MIN_ROOMS:
         return
@@ -303,7 +307,7 @@ def _solve(n, rows):
     return [float(v) for v in np.linalg.lstsq(a, y, rcond=None)[0]]
 
 
-def align_walls(rooms, notes, gap_tol=TOL, overlap_tol=OVERLAP_TOL):
+def align_walls(rooms, notes, gap_tol=TOL, overlap_tol=OVERLAP_TOL, wall=0.0):
     """Each wall read twice becomes one wall, on both axes, where the rooms'
     sizes (written on the drawing when given, else as read) and their read
     places agree best: a least-squares fit in which a written size weighs a
@@ -313,7 +317,10 @@ def align_walls(rooms, notes, gap_tol=TOL, overlap_tol=OVERLAP_TOL):
     rects = {i: r for i, r in rects.items() if r is not None}
     if len(rects) < 2:
         return
-    written = {i: _dims(rooms[i], r, close=0.25) for i, r in rects.items()}
+    written = {i: _dims(rooms[i], r, close=0.25, wall=wall) for i, r in rects.items()}
+    said = {i: (v[0] - (0.0 if rooms[i].get("dims_basis") == "centreline" else wall),
+                v[1] - (0.0 if rooms[i].get("dims_basis") == "centreline" else wall))
+            for i, v in written.items() if v}
     result = {i: list(r) for i, r in rects.items()}
     moved, shift_max, kept_read = set(), 0.0, set()
     for axis in (0, 1):
@@ -394,7 +401,7 @@ def align_walls(rooms, notes, gap_tol=TOL, overlap_tol=OVERLAP_TOL):
     if kept_read:
         notes.append("لم نأخذ المقاس المكتوب لهذه الغرف لأن ما رُسم حولها في الصورة لا يتسع له دون تحريك جدرانها "
                      "أكثر من %s م أو تداخلها مع جيرانها، فبقي المقروء؛ راجعها مقابل الأصل: %s."
-                     % (_m(SHIFT_MAX), "، ".join("«%s» (المكتوب %s × %s م)" % (_name(rooms[i]), _m(written[i][0]), _m(written[i][1]))
+                     % (_m(SHIFT_MAX), "، ".join("«%s» (المكتوب %s × %s م)" % (_name(rooms[i]), _m(said[i][0]), _m(said[i][1]))
                                                 for i in sorted(kept_read)[:12])))
     if moved:
         notes.append("جعلنا كل جدار مشترك قُرئ مرتين (متداخلًا حتى %s م أو بفجوة حتى %s م) جدارًا واحدًا، مع إبقاء "
@@ -449,11 +456,13 @@ def consistent(building, level, cad=False):
         admitted = not any(i.get("code") in GEOMETRY_CODES for i in _geometry(building)[0])
     except Exception:                     # a shape the review itself refuses: left to it
         admitted = True
+    # A written size is clear between the wall faces; the rectangles are on the centrelines.
+    wall = float(building["wall_t"]) if _num(building.get("wall_t")) and 0 < building["wall_t"] < 1 else 0.2
     for template, floor in _floors(building):
         rooms = floor["rooms"]
         if not cad and not admitted:
-            written_scale(rooms, building.get("site"), notes)
-            align_walls(rooms, notes)
+            written_scale(rooms, building.get("site"), notes, wall=wall)
+            align_walls(rooms, notes, wall=wall)
             clamp_to_site(rooms, building.get("site"), notes)
             cut_boxes(rooms, notes)
     _disclose(building, level, notes)

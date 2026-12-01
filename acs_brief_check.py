@@ -32,9 +32,11 @@ NONE_STATED = "stated_none"
 METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
            "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
            "stated_clear_height_m", "stated_units_per_level", "stated_space_present", NONE_STATED)
-# A mismatch on these may be settled by the owner taking the design's value.
+# A mismatch on these may be settled by the owner taking the design's value. A
+# room size he stated and the design does not keep is a «مقاس مقترح» he approves
+# that way, or the room is edited (owner 2026-12-01, acs_room_dimensions).
 ACCEPTABLE = ("stated_room_count", "stated_room_area_m2", "stated_setback_m", "stated_dock_count",
-              "stated_units_per_level", "stated_space_present")
+              "stated_units_per_level", "stated_space_present", "stated_room_size_m")
 
 # ── text ─────────────────────────────────────────────────────────────────────
 _DIGITS = {ord(c): str(i) for i, c in enumerate("٠١٢٣٤٥٦٧٨٩")}
@@ -267,20 +269,22 @@ def _plot(reader, stated):
 # Owner 2026-12-01: a size the owner writes is CLEAR internal, between the finished
 # inside faces of the walls, unless he says it is on the wall centrelines; an area
 # likewise, unless he says it includes the walls («إجمالية تشمل … الجدران»).
-_CENTRELINE = re.compile(r"محوري|من\s+(?:ال)?محور|على\s+(?:ال)?محور|محاور\s+(?:ال)?جدران|centre-?line|center-?line")
+# Which words say centreline is acs_room_dimensions' (one convention for all of ACS).
 _GROSS = re.compile(r"تشمل[^.\n]{0,40}(?:ال)?جدران|شامل\S*\s+(?:ال)?جدران|including\s+(?:the\s+)?walls|\bgross\b")
 BASIS_AR = {"clear": "صافٍ بين الوجوه الداخلية للجدران", "centreline": "على محاور الجدران"}
 
 
 def _basis(reader, pos, gross=False):
-    """"centreline" when the owner's line (or a sentence about his sizes) says so, else "clear"."""
+    """"centreline" when the owner's line (or a sentence about his sizes) says so,
+    in acs_room_dimensions' words, else "clear"."""
+    from acs_room_dimensions import says_centreline
     start = reader.low.rfind("\n", 0, pos) + 1
     end = reader.low.find("\n", pos)
     line = reader.low[start:end if end >= 0 else len(reader.low)]
-    if _CENTRELINE.search(line) or (gross and _GROSS.search(reader.low)):
+    if says_centreline(line) or (gross and _GROSS.search(reader.low)):
         return "centreline"
     for sentence in re.split(r"[.\n]", reader.low):
-        if re.search(r"مقاس|ابعاد|مساح", sentence) and (_CENTRELINE.search(sentence) or (gross and _GROSS.search(sentence))):
+        if re.search(r"مقاس|ابعاد|مساح", sentence) and (says_centreline(sentence) or (gross and _GROSS.search(sentence))):
             return "centreline"
     return "clear"
 
@@ -619,33 +623,14 @@ def _thickness(*values):
 
 
 def clear_room_size(room, model):
-    """(clear x-extent, clear z-extent) of ``room``: its wall-centre rectangle less
-    half the thickness of the wall on each side, between the finished inside faces.
-    A side on the outside takes the exterior wall (room wall_t, meta.exterior_wall_t,
-    else the model's wall_t), a side against another room the inner wall
-    (meta.interior_wall_t, else wall_t); a side with no wall on either room takes
-    nothing. The one place this reading lives (owner 2026-12-01): a shared
-    acs_room_dimensions.clear_room_size replaces it when there is one."""
-    from acs_residential_access import OPPOSITE, edge, industrial, industrial_wall, wall
-    floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
-    rooms = next((f["rooms"] for f in floors.values() if isinstance(f, dict) and isinstance(f.get("rooms"), list)
-                  and any(r is room for r in f["rooms"])), [room])
-    walled = industrial_wall if industrial(model) else wall
-    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
-    outer = _thickness(room.get("wall_t"), meta.get("exterior_wall_t"), model.get("wall_t"))
-    inner = _thickness(room.get("wall_t"), meta.get("interior_wall_t"), model.get("wall_t"))
-    cut = {}
-    for side in OPPOSITE:
-        line, lo, hi = edge(room, side)
-        touching = [o for o in rooms if o is not room and _rect(o)
-                    and abs(edge(o, OPPOSITE[side])[0] - line) <= 1e-4
-                    and min(hi, edge(o, OPPOSITE[side])[2]) - max(lo, edge(o, OPPOSITE[side])[1]) > 1e-4]
-        if touching:
-            cut[side] = inner / 2 if walled(room, side) or any(walled(o, OPPOSITE[side]) for o in touching) else 0.0
-        else:
-            cut[side] = outer / 2 if walled(room, side) else 0.0
-    x, z, w, d = _rect(room)
-    return round(w - cut["W"] - cut["E"], 4), round(d - cut["N"] - cut["S"], 4)
+    """(clear x-extent, clear z-extent) of ``room``: between the finished inside
+    faces of its walls (owner 2026-12-01). One reading for all of ACS: the
+    sheets, the IFC, the page and this check measure with acs_room_dimensions
+    (each wall's thickness from the model: the room's wall_t, meta.exterior_wall_t
+    or meta.interior_wall_t, else wall_t; a side with no wall takes nothing)."""
+    import acs_room_dimensions as RD
+    w, d = RD.clear_room_size(room, model)
+    return round(w, 4), round(d, 4)
 
 
 def _size(room, model, basis):
@@ -809,6 +794,8 @@ def _listing(rooms, model, basis, limit=3):
 def shown(row, value):
     """The plain Arabic value of ``row`` set to ``value`` (an owner's decision in the review)."""
     metric = row.get("metric")
+    if metric == "stated_room_size_m":
+        return _pair(*value) + " " + BASIS_AR[row.get("basis") if row.get("basis") in BASIS_AR else "clear"]
     if metric == "stated_room_area_m2":
         return _f(value) + " م²" + (" على محاور الجدران" if row.get("basis") == "centreline" else " صافية")
     if metric == "stated_setback_m":
@@ -823,6 +810,10 @@ def design_value(model, row, brief=""):
     if row.get("metric") not in ACCEPTABLE:
         return None
     try:
+        if row.get("metric") == "stated_room_size_m":    # the one size its rooms have, when they share one
+            import acs_room_dimensions as RD
+            rooms = next((rooms for _, rooms in RD.size_targets(model, [row])), [])
+            return RD.built_size(model, row, rooms)
         return _measure(model, row, set(), brief)[2]
     except (KeyError, TypeError, ValueError, IndexError):
         return None
@@ -1011,7 +1002,12 @@ def check(model, requirements, brief):
             state, message, _ = _measure(model, row, used, brief)
         except (KeyError, TypeError, ValueError, IndexError):
             state, message = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row)
-        if state == "mismatch":
+        if state == "mismatch" and row.get("metric") == "stated_room_size_m" and isinstance(row.get("proposed"), list):
+            # A size the design could not keep, proposed with its reason: approval waits for the owner.
+            why = (" السبب: %s." % row["proposed_reason"]) if row.get("proposed_reason") else ""
+            blocking.append(_mismatch(row, "مقاس مقترح — %s المقترح %s.%s وافق على المقاس المقترح أو عدّل الغرفة قبل "
+                                           "الاعتماد." % (message, shown(row, row["proposed"]), why)))
+        elif state == "mismatch":
             blocking.append(_mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد."))
         elif state == "note":
             advisory.append(_note(row, message))

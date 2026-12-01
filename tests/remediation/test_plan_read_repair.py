@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE))
 from PIL import Image
 
 import acs_plan_read_repair as REPAIR
+import acs_room_dimensions as RD
 import acs_plan_sources as SRC
 import acs_workspace_service as S
 from acs_plan_review import PlanError, _geometry
@@ -76,18 +77,34 @@ PLAN = [
 OUTSIDE = {'الحديقة', 'موقف سيارتين'}
 
 
-def reading(kind='written'):
+WALL = 0.2      # the read's wall_t
+
+
+def reading(kind='written', clear=True):
     """The vision reply. ``written``: each room at the size written in it, placed
-    where the picture shows it; ``picture``: the boxes measured on the picture."""
+    where the picture shows it; ``picture``: the boxes measured on the picture.
+
+    Owner decision 2026-12-01 (acs_room_dimensions): a size written on a plan is
+    the room's clear size between the wall faces, and the read's rect is on the
+    wall centrelines (READ_SYSTEM says so). A ``written`` read that follows that
+    gives a room written 5.75 × 5.50 a 5.95 × 5.70 rect, half a wall outside the
+    box it sees; before the decision this fixture gave it a 5.75 × 5.50 rect
+    (``clear=False``: the live reads of 2026-11-30, kept as evidence)."""
     rooms = []
     for k, (name, role, written, x0, x1, z0, z1) in enumerate(PLAN):
-        w, d = (written if kind == 'written' and written else (x1 - x0, z1 - z0))
+        if kind == 'written' and written and not clear:
+            w, d = written
+        elif kind == 'written' and written:
+            x0, z0, w, d = x0 - WALL / 2, z0 - WALL / 2, written[0] + WALL, written[1] + WALL
+        else:
+            w, d = x1 - x0, z1 - z0
         room = {'id': 'r%02d' % k, 'name': name, 'role': role,
                 'rect': [round(x0, 2), round(z0, 2), round(w, 2), round(d, 2)], 'doors': [], 'windows': []}
         if written:
             room['dims'] = list(written)
         rooms.append(room)
-    rooms[0]['doors'] = [{'edge': 'S', 'offset': 4.5, 'width': 0.9}]        # the kitchen's door to the hall
+    shift = WALL / 2 if kind == 'written' and clear else 0.0               # the rect starts half a wall earlier
+    rooms[0]['doors'] = [{'edge': 'S', 'offset': 4.5 + shift, 'width': 0.9}]  # the kitchen's door to the hall
     return {'site': {'w': SITE[0], 'd': SITE[1]}, 'floor_height': 3.5, 'wall_h': 3.2, 'wall_t': 0.2,
             'levels': [{'index': 0, 'template': 'ground'}], 'floors': {'ground': {'rooms': rooms}},
             'meta': {'added': []}}
@@ -135,7 +152,7 @@ class WhyTheReadFailed(unittest.TestCase):
         geometry), each kind of reading of this plan has overlaps the review refuses."""
         for kind, expected in (('written', 11), ('picture', 2)):
             with self.subTest(kind=kind):
-                old = SRC.read_rooms(reading(kind), ids=False)
+                old = SRC.read_rooms(reading(kind, clear=False), ids=False)
                 issues = _geometry(old)[0]
                 self.assertEqual({i['code'] for i in issues}, {'ROOM_OVERLAP'})
                 self.assertEqual(len(issues), expected)
@@ -157,11 +174,12 @@ class TheOwnersPlanIsRead(unittest.TestCase):
         self.assertEqual(_geometry(building)[0], [])
         rooms = rooms_of(building)
         self.assertEqual(set(rooms), {p[0] for p in PLAN} - OUTSIDE, 'every room of the plan is kept')
+        clear = RD.clear_sizes(building)
         for name, _, written, *_ in PLAN:
             if written:
-                r = rooms[name]['rect']
-                self.assertLessEqual(abs(r[2] - written[0]), 0.05, (name, r, written))
-                self.assertLessEqual(abs(r[3] - written[1]), 0.05, (name, r, written))
+                w, d = clear[('ground', rooms[name]['id'])]
+                self.assertLessEqual(abs(w - written[0]), 0.05, (name, (w, d), written))
+                self.assertLessEqual(abs(d - written[1]), 0.05, (name, (w, d), written))
         # No room left its place on the drawing by more than the stated limit.
         for name, _, written, x0, x1, z0, z1 in PLAN:
             if name in rooms and name != 'غرفة خادمة':
@@ -201,15 +219,19 @@ class TheOwnersPlanIsRead(unittest.TestCase):
         said = ' '.join(building['meta']['assumptions'])
         # A written size the drawn box cannot take without moving walls past the
         # limit or into a neighbour is not forced: the read is kept and named.
-        kept = {'صالة', 'طعام', 'مجلس'}
+        # Since the owner's decision of 2026-12-01 a written size is clear, so a room needs
+        # it plus one wall: the master suite and «حمام 3» cannot take that either inside
+        # what is drawn around them (before, only the three below were listed).
+        kept = {'صالة', 'طعام', 'مجلس', 'حمام الماستر', 'غرفة نوم ماستر', 'حمام 3'}
         self.assertIn('لم نأخذ المقاس المكتوب', said)
         for name in kept:
             self.assertIn('«%s» (المكتوب' % name, said)
+        clear = RD.clear_sizes(building)
         for name, _, written, *_ in PLAN:
             if written and name not in kept:
-                r = rooms[name]['rect']
-                self.assertLessEqual(abs(r[2] - written[0]), 0.05, (name, r, written))
-                self.assertLessEqual(abs(r[3] - written[1]), 0.05, (name, r, written))
+                w, d = clear[('ground', rooms[name]['id'])]
+                self.assertLessEqual(abs(w - written[0]), 0.05, (name, (w, d), written))
+                self.assertLessEqual(abs(d - written[1]), 0.05, (name, (w, d), written))
 
     def test_the_read_is_saved_as_a_version_the_owner_reviews(self):
         """Through the real save: a draft version, not «لم تُحفظ نسخة جديدة»."""

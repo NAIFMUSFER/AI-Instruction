@@ -16,6 +16,7 @@ on:
       - 'acs_plan_projection.py'
       - 'acs_plan_drafting.py'
       - 'acs_drafting_standards.py'
+      - 'acs_room_dimensions.py'
       - 'acs_site_features.py'
       - 'tests/remediation/test_plan_drafting.py'
       - 'tests/remediation/test_plan_drafting_exports.py'

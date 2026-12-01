@@ -243,6 +243,73 @@ title block repeats every room in an area schedule with net and axis (canonical
 rectangle) areas, plus totals. Level is given by the sheet title and number
 (A-101 ground, A-102 first ...), following the NCS sheet-number pattern.
 
+### 4a. Room sizes are clear by default (owner decision 2026-12-01)
+
+> «Please use clear internal dimensions by default throughout ACS. If I specify a
+> kitchen as 5.75 × 5.50 m, I expect those exact dimensions between the finished
+> inside faces of the walls. Use wall centrelines only when explicitly requested,
+> and label them clearly. If the requested clear size cannot fit within the
+> building footprint, show me the proposed size and ask for approval before
+> reducing it.»
+
+One module, `acs_room_dimensions.py` (page twin `public/app/core/room-dimensions.mjs`,
+held equal by `tests/remediation/test_room_dimensions_parity.mjs`), carries the rule:
+
+* **Reading a size.** A size the owner writes (brief, edit request, a size written
+  on his drawing) is *clear*: between the finished inside faces of the walls. It
+  is *centreline* only when he says so on its line, or in a sentence about his
+  sizes: «محوري», «من محور الجدار», «محاور الجدران», «من منتصف الجدار»,
+  centreline / centre line / axis / c/c (a negation such as «ليست محورية» keeps it
+  clear). `acs_brief_check` records the basis on every stated row
+  (`stated_room_size_m.basis`); the step-01 program keeps `"basis": "centreline"`
+  on a room only when the brief said so.
+* **Measuring a room.** The canonical `rect` stays on the wall centrelines. The
+  clear size is the rectangle less, on every walled edge, half that wall's
+  thickness: an edge is walled as the sheets wall it (declared walls, a
+  neighbour's wall on the same line, an open plan's outline; at least half the
+  edge covered), and a wall's thickness is the room's `wall_t`, else
+  `meta.exterior_wall_t` (outside) / `meta.interior_wall_t` (against another
+  room), else the model's `wall_t`. Finishes are not modelled, so the drawn face
+  is the finished face. A 5.75 × 5.50 m clear kitchen walled all round at 0.20 m
+  is a 5.95 × 5.70 m `rect` (`rect_for_clear`).
+* **Labels.** Sheets (PDF, SVG, DXF), the room list and plan on the page, the
+  room editor, the guest room card, the IFC (`ACS_SpaceSize`: ClearWidth,
+  ClearDepth, ClearSize, SizeBasis) and the designer's report facts give the
+  clear size («5.55 × 5.30») and the net area. A centreline figure is always
+  named: «محوري 5.75 × 5.50»; the area schedule has «الصافية» and «المحورية»
+  columns. The dimension chains (§3) still measure interior walls to their
+  centre line and are labelled so in the title block.
+* **Holding the design to it.** Each stated size is held within ±0.05 m
+  (`acs_brief_check`). A size the design does not keep blocks approval. The ACS
+  Designer must keep every stated size; only when one cannot fit inside the
+  plot, setbacks and stated footprint does it give the largest clear size that
+  fits and record it (`meta.room_sizes`), which the import puts on the owner's
+  row as a «مقاس مقترح». The owner approves a proposed or built size in the
+  review (`accept_design_value`, a new version with his decision in the brief)
+  or edits the room; nothing is reduced silently.
+* **Stored versions.** Their geometry is never changed. Their labels now give
+  the true clear size, the review says «طلبتَ 5.75 × 5.5 م صافٍ … وفي التصميم
+  «مطبخ» 5.55 × 5.3 م صافيًا (5.75 × 5.5 م على المحاور)», and
+  `clear_sizes_version` offers a new version grown to the stated clear sizes
+  (no provider call): stated rooms grow, rooms with no stated size may grow but
+  never shrink, stairs and lifts keep their size, the building stays inside its
+  plot rules or the plot less its setbacks; an axis that cannot take the growth
+  takes ¾, ½ or ¼ of it, else none, and every size still short is proposed for
+  approval. The owner's villa (9a8c6ede V1) takes every stated depth (the
+  building grows 0.60 m south, still inside its 2 m setback) and has its widths
+  proposed (its north row would pass the east setback by 0.77 m).
+* **Plan reading.** A size written on an uploaded image or PDF plan is clear
+  unless the plan marks it centreline (`dims_basis`); the read's rectangle is
+  that size plus the wall, and the repair that fits written sizes adds the
+  wall. A DXF keeps its drawn lines: each room is measured on the lines drawn
+  around it (the inner wall faces when walls are drawn double), and the read
+  says so.
+* **Not yet.** Quick generation's step-01 program targets are still area targets
+  on the room rectangle (±10 % / ±20 %), as its planner, free size fit and
+  fallback layout are tuned; moving them to clear sizes needs those fixtures
+  redrawn. Drawings build every wall at `wall_t`; a model's per-kind
+  thicknesses are measured, not yet drawn (§10).
+
 ## 5. Wall drafting
 
 * **Thickness (practice).** Saudi block suppliers: 20 cm blocks for exterior
@@ -363,7 +430,7 @@ stairs; `acs_drafting_standards.stair_ok` reports it.
 | Windows | None | Sill lines + double glazing line |
 | Stairs | None | Treads, UP/DN arrows, 1.2 m cut line, dashed flights above |
 | Dimensions | One "4.36 × 7.148 m" label per room | Three closing chains per face; DXF `DIMENSION` entities |
-| Room tags | Name + centre-line size (SVG) / centre-line area (PDF) | Name, number, net area, clear size; schedule with net and axis areas |
+| Room tags | Name + centre-line size (SVG) / centre-line area (PDF) | Name, number, net area, clear size (§4a); schedule with net and centreline («المحورية») areas |
 | Scale | None (SVG unitless; PDF fitted to A4 at an arbitrary scale) | Standard scale and ISO paper for the set; SVG at true size |
 | North arrow / scale bar | None | Both, on every sheet |
 | Title block | Header and footer lines | Project, drawing title (AR/EN), sheet number, scale/paper, units, area schedule, notes, hashes, disclaimer |
