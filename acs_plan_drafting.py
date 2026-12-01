@@ -1217,6 +1217,10 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
 
     def on_deck(px, pz):
         return any(x0 + TOL < px < x0 + w0 - TOL and z0 + TOL < pz < z0 + d0 - TOL for x0, z0, w0, d0 in decks)
+    try:
+        wall_kinds = RD.floor_walls(model, level["template"], level)
+    except Exception:                    # the sheets' own walls stand (a malformed wall raised above)
+        wall_kinds = {}
     for ordinal, primitive in enumerate(primitives, 1):
         room = by_id.get(primitive["source"].get("room_id"))
         x, z, w, d = primitive["rect_xz_m"]
@@ -1231,8 +1235,11 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
                                  (((0.0, -0.05), (0.0, 0.05)) if axis == "x" else ((-0.05, 0.0), (0.05, 0.0)))):
                     continue
                 separations[tuple(a + b)] = [a, b]
-        # Clear size between the wall faces drawn (acs_room_dimensions, owner 2026-12-01).
-        clear_w, clear_d = RD.clear_from_rect(w, d, {e: "interior" if present[e] else None for e in EDGES}, t)
+        # Clear size between the wall faces drawn: one measure for all of ACS
+        # (acs_room_dimensions, owner 2026-12-01), each wall's own thickness.
+        kinds = (wall_kinds.get((room or {}).get("id")) if room is not None else None) or \
+            {e: "interior" if present[e] else None for e in EDGES}
+        clear_w, clear_d = RD.clear_from_rect(w, d, kinds, RD.thicknesses(model, room=room))
         tags.append({
             "ordinal": ordinal, "number": "S%d" % ordinal, "source_id": primitive["source_id"],
             "label": primitive["label"], "rect": [_q(v) for v in (x, z, w, d)],

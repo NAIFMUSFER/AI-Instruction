@@ -126,10 +126,12 @@ function twoLines(text) {
  *  with «…» (the full name stays in the room list and the accessible name).
  *  Returns null when no readable text fits. Items are offset across the text
  *  from the room centre; `along` is the length each line may take. */
-export function roomLabelLayout(name, w, d, {min = .18, max = .62} = {}) {
+export function roomLabelLayout(name, w, d, {min = .18, max = .62, size = null} = {}) {
   const text = String(name || '').trim().slice(0, 40);
   if (!text || !(w > 0 && d > 0)) return null;
-  const sizes = [metres(w) + ' × ' + metres(d) + ' م', metres(w * d) + ' م²', null];
+  // The size written is the room's clear size when the caller has it (owner 2026-12-01).
+  const [sw, sd] = Array.isArray(size) && size.length === 2 && size.every(v => v > 0) ? size : [w, d];
+  const sizes = [metres(sw) + ' × ' + metres(sd) + ' م', metres(sw * sd) + ' م²', null];
   let best = null;
   for (const vertical of d > w * 1.6 ? [false, true] : [false]) {
     const along = (vertical ? d : w) * .86, across = (vertical ? w : d) * .86;

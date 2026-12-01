@@ -182,8 +182,10 @@ class Lifecycle(unittest.TestCase):
             self.assertTrue(base64.b64decode(result['data_base64']), fmt)
 
     def test_designer_villa_pool_yard_room_becomes_a_pool_and_its_walk(self):
+        # The pilot villa's own program: two floors and a roof annex (three storeys in its
+        # model); the brief is compared with the design since review 2026-12-01 (#1).
         row = {'id': '44444444-4444-4444-8444-444444444444', 'expected_head': None,
-               'resume_command': {'brief': 'فيلا دورين'}}
+               'resume_command': {'brief': 'فيلا دورين وملحق علوي'}}
         v1 = DW.admit(self.store, PROJECT, ACTOR, row, designer_villa())
         self.assertTrue(S.view(self.store, PROJECT, ACTOR)['authority']['can_approve_concept'])
         before = S.workspace(self.store, PROJECT, ACTOR).get(v1).model

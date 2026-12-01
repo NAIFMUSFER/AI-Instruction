@@ -204,13 +204,14 @@ ROLE_AR={'bedroom':'غرفة نوم','maid_room':'غرفة خادمة','driver_r
          'entrance':'مدخل','lobby':'بهو'}
 
 def narrow_rooms(building):
-    """Advisory notes for rooms narrower than MIN_SHORT_SIDE_M for their role."""
+    """Advisory notes for service rooms (kitchen, bathroom, corridor ...) narrower
+    than MIN_SHORT_SIDE_M; a habitable room is room_quality's (#7, it blocks)."""
     out=[]
     for template,floor in (building.get('floors') or {}).items():
         for room in (floor.get('rooms') or []) if isinstance(floor,dict) else []:
             if not isinstance(room,dict):continue
             role,rect=room.get('role'),room.get('rect')
-            if role not in MIN_SHORT_SIDE_M or not isinstance(rect,list) or len(rect)!=4 \
+            if role not in MIN_SHORT_SIDE_M or role in HABITABLE_WIDTH or not isinstance(rect,list) or len(rect)!=4 \
                     or not all(isinstance(v,(int,float)) and math.isfinite(v) for v in rect):continue
             short=min(rect[2],rect[3])
             if short<MIN_SHORT_SIDE_M[role]-EPS:
@@ -221,6 +222,258 @@ def narrow_rooms(building):
                             +' م لـ'+ROLE_AR[role]+'؛ وسّعه.'})
     return out[:64]
 
+# Review 2026-12-01 (#7): habitable rooms without an exterior window (five
+# projects) and a maid's room 1.95 m wide were approvable: the designer's rubric
+# asks for the window, the review did not, and narrow rooms were a note only. A
+# bedroom, living room or majlis with no window on an exterior wall, and a
+# habitable room narrower than its MIN_SHORT_SIDE_M (2.10 m), now block approval
+# until the owner accepts that room explicitly (accepted_room_finding, saved with
+# the revision); a kitchen or dining room without one stays a note.
+WINDOW_REQUIRED={'bedroom','master_bedroom','maid_room','driver_room','living','majlis','family','family_living','living_room'}
+WINDOW_ADVISED={'kitchen','dining'}
+HABITABLE_WIDTH={'bedroom','maid_room','driver_room','living','majlis','dining','office'}
+RESIDENTIAL_ROLES={'bedroom','master_bedroom','majlis','maid_room','driver_room'}
+# A window onto these (or onto a space with no wall) looks outdoors: a courtyard, a yard, a porch.
+OPEN_AIR_ROLES={'courtyard','yard','garden','patio','terrace','balcony','pool','deck','porch','parking',
+                'carport','roof_deck','light_well','open'}
+ROOM_FINDINGS=('ROOM_NO_EXTERIOR_WINDOW','ROOM_TOO_NARROW')
+ACCEPT_AR={'ROOM_NO_EXTERIOR_WINDOW':'أقبل غرفة بلا نافذة','ROOM_TOO_NARROW':'أقبل غرفة ضيقة'}
+
+def accepted_rooms(requirements=None):
+    """{(code, template, room_id)} the owner accepted in the review (accepted_room_finding rows)."""
+    if requirements is None:
+        held=_dwelling_brief.get()
+        requirements=held[1] if held else []
+    out=set()
+    for r in requirements or []:
+        room=r.get('room') if isinstance(r,dict) else None
+        if (isinstance(r,dict) and r.get('metric')=='accepted_room_finding' and r.get('code') in ROOM_FINDINGS
+                and isinstance(room,list) and len(room)==2 and all(isinstance(v,str) for v in room)):
+            out.add((r['code'],room[0],room[1]))
+    return out
+
+def accept(brief,requirements,building,code,ref):
+    """(brief, requirements, evidence) with the owner's acceptance of one room
+    finding added: «قرار المالك في المراجعة: أقبل غرفة بلا نافذة: «…»» appended to
+    the brief, quoted by a new accepted_room_finding row."""
+    room=next((r for r in ((building.get('floors') or {}).get(ref[0]) or {}).get('rooms') or []
+               if isinstance(r,dict) and r.get('id')==ref[1]),{})
+    name=room.get('name') if isinstance(room.get('name'),str) and room['name'].strip() else ref[1]
+    evidence=ACCEPT_AR[code]+': «'+name.strip()[:80]+'»'
+    brief=brief+'\nقرار المالك في المراجعة: '+evidence
+    start=len(brief)-len(evidence)
+    rid=('accept-'+('window' if code=='ROOM_NO_EXTERIOR_WINDOW' else 'width')+'-'+ref[0]+'-'+ref[1])[:160]
+    rows=list(requirements)+[{'id':rid,'metric':'accepted_room_finding','code':code,'room':list(ref),'expected':1,
+                              'source':'requested','source_id':'review:owner','confirmed':True,'evidence':evidence,
+                              'source_span':{'start':start,'end':len(brief)},'label':'قرار المالك في المراجعة',
+                              'shown':evidence}]
+    return brief,rows,evidence
+
+def residential(building):
+    """A building with a bedroom, a majlis or a domestic worker's room: its rooms are lived in."""
+    return any(isinstance(r,dict) and str(r.get('role') or '').lower() in RESIDENTIAL_ROLES
+               for f in (building.get('floors') or {}).values() if isinstance(f,dict) for r in f.get('rooms') or [])
+
+def _looks_out(room,side,window,rooms):
+    """True when the window's span on ``side`` meets no enclosed indoor neighbour."""
+    line,lo,_=edge(room,side)
+    try:centre=lo+float(window.get('offset'));half=float(window.get('width',window.get('w',1.2)))/2
+    except (TypeError,ValueError):return False
+    if not (math.isfinite(centre) and math.isfinite(half)) or half<=0:return False
+    for other in rooms:
+        if other is room or not isinstance(other,dict) or not isinstance(other.get('rect'),list):continue
+        line2,lo2,hi2=edge(other,OPPOSITE[side])
+        if abs(line-line2)>EPS or min(centre+half,hi2)-max(centre-half,lo2)<=EPS:continue
+        if str(other.get('role') or '').lower() in OPEN_AIR_ROLES or not enclosed(other) or not wall(other,OPPOSITE[side]):continue
+        return False
+    return True
+
+def _rooms_of(building,every=False):
+    levels=building.get('levels') or []
+    used=[l.get('template') for l in levels if isinstance(l,dict) and (every or l.get('kind')!='roof')]
+    for template in dict.fromkeys(used):
+        floor=(building.get('floors') or {}).get(template)
+        rooms=[r for r in (floor.get('rooms') or []) if isinstance(r,dict) and isinstance(r.get('rect'),list)
+               and len(r['rect'])==4 and all(isinstance(v,(int,float)) and math.isfinite(v) for v in r['rect'])] \
+            if isinstance(floor,dict) else []
+        yield template,rooms
+
+def room_quality(building,accepted=frozenset(),transcription=False):
+    """(blocking, advisory) for habitable rooms of a lived-in building: no exterior
+    window, or narrower than MIN_SHORT_SIDE_M. A room the owner accepted, and the
+    owner's own drawing (a transcription), are notes."""
+    blocking,advisory=[],[]
+    if not residential(building):
+        return blocking,advisory
+    for template,rooms in _rooms_of(building):
+        for room in rooms:
+            role=str(room.get('role') or '').lower();rid=str(room.get('id'))
+            name=room.get('name') if isinstance(room.get('name'),str) and room['name'].strip() else rid
+            label='['+template+'/'+rid+'] «'+str(name).strip()[:60]+'»'
+            def put(code,text,advice,block):
+                item={'code':code,'room_ref':[template,rid],'severity':'error' if block else 'advisory',
+                      'message':label+' '+text+advice}
+                if block and (code,template,rid) in accepted:
+                    item.update(severity='advisory',accepted=True,
+                                message=label+' '+text+'، وقبلتَ ذلك في المراجعة («'+ACCEPT_AR[code]+'»).')
+                elif block and not transcription:
+                    item['accept']=ACCEPT_AR[code]
+                    blocking.append(item);return
+                else:
+                    item['severity']='advisory'
+                advisory.append(item)
+            if (role in WINDOW_REQUIRED or role in WINDOW_ADVISED) and enclosed(room):
+                windows=[w for w in room.get('windows') or [] if isinstance(w,dict) and w.get('edge') in OPPOSITE
+                         and wall(room,w['edge'])]
+                if not any(_looks_out(room,w['edge'],w,rooms) for w in windows):
+                    put('ROOM_NO_EXTERIOR_WINDOW','بلا نافذة على جدار خارجي أو فناء مكشوف',
+                        '؛ أضف نافذة.' if role in WINDOW_REQUIRED else ' (ملاحظة: المطبخ والطعام يُفضَّل لهما ضوء وتهوية طبيعيان).',
+                        role in WINDOW_REQUIRED)
+            if role in HABITABLE_WIDTH and role in MIN_SHORT_SIDE_M:
+                short=min(room['rect'][2],room['rect'][3])
+                if short<MIN_SHORT_SIDE_M[role]-EPS:
+                    put('ROOM_TOO_NARROW','أقصر أضلاعه '+('%g'%round(short,2))+' م، أقل من الحد الأدنى العملي '
+                        +('%g'%MIN_SHORT_SIDE_M[role])+' م لـ'+ROLE_AR[role],'؛ وسّعه.',True)
+    return blocking[:64],advisory[:64]
+
+# Review 2026-12-01 (#10): a door the designer wrote on one room only (37 places
+# in one warehouse), or a little off its twin, is drawn as one door through the
+# shared wall (acs_plan_drafting groups them, the compiler cuts both walls), but
+# the access check needs it on both sides and skipped every building whose
+# bedrooms carry no unit_id. Imports now register each shared door on both rooms
+# (mirror_shared_doors), and the review reads every building's access through
+# the doors as drawn (issues_as_drawn).
+# acs_geometry_contract's reading of a warehouse room's walls, kept here so this
+# check stays self-contained in the designer's sandbox (twin pinned by a test).
+INDUSTRIAL_TYPES=('warehouse','industrial','factory','logistics')
+ADMIN_ROLES=('office','admin','it','staff','maintenance','meeting')
+
+def industrial(building):
+    meta=building.get('meta') if isinstance(building,dict) and isinstance(building.get('meta'),dict) else {}
+    return str(meta.get('type') or '').strip().lower() in INDUSTRIAL_TYPES
+
+def industrial_wall(room,side):
+    """wall_edges(room, industrial=True): a zone without stated walls is open floor."""
+    value=room.get('walls')
+    if isinstance(value,list):return side in value
+    if value in ('none','line'):return False
+    if not value and room.get('role') and room['role'] not in ADMIN_ROLES:return False
+    return True
+
+def _door_span(room,side,door):
+    _,origin,_=edge(room,side)
+    try:offset=float(door.get('offset'));width=float(door.get('width',door.get('w')))
+    except (TypeError,ValueError):return None
+    if not (math.isfinite(offset) and math.isfinite(width)) or width<=0:return None
+    return origin+offset-width/2,origin+offset+width/2
+
+def mirror_shared_doors(building):
+    """Write each door that opens into a walled neighbour on that neighbour too
+    (the same opening: centre, width and every other field; opposite edge), when
+    the neighbour has no door there; a door on an open zone's edge is the walled
+    neighbour's door (the compiler cuts it there). Changes ``building`` in place; returns the
+    number of doors added. The twin's centre is the same float, so the 3D keeps
+    one leaf (acs_compiler.add_door_box) and the sheets one door."""
+    walled=industrial_wall if industrial(building) else wall
+    added=0
+    for template,rooms in _rooms_of(building,every=True):
+        for room in rooms:
+            for door in list(room.get('doors') or []):
+                side=door.get('edge') if isinstance(door,dict) else None
+                if side not in OPPOSITE:continue     # an open zone's door is the wall's behind it
+                span=_door_span(room,side,door)
+                if span is None:continue
+                line,lo,hi=edge(room,side)
+                if span[0]<lo-EPS or span[1]>hi+EPS:continue
+                centre=(span[0]+span[1])/2
+                for other in rooms:
+                    if other is room or not walled(other,OPPOSITE[side]):continue
+                    line2,lo2,hi2=edge(other,OPPOSITE[side])
+                    if abs(line-line2)>EPS or span[0]<lo2-EPS or span[1]>hi2+EPS:continue
+                    if any(isinstance(d,dict) and d.get('edge')==OPPOSITE[side] and (twin:=_door_span(other,OPPOSITE[side],d))
+                           and min(twin[1],span[1])-max(twin[0],span[0])>EPS for d in other.get('doors') or []):
+                        continue
+                    offset=centre-lo2
+                    if lo2+offset!=centre:
+                        offset=math.nextafter(offset,math.inf if lo2+offset<centre else -math.inf)
+                    if lo2+offset!=centre:continue
+                    twin=dict(door,edge=OPPOSITE[side],offset=offset)
+                    if isinstance(door.get('id'),str):
+                        twin['id']=door['id']+'_twin'
+                        taken={d.get('id') for d in other.get('doors') or [] if isinstance(d,dict)}
+                        while twin['id'] in taken:twin['id']+='_'
+                    other.setdefault('doors',[])
+                    if isinstance(other['doors'],list):
+                        other['doors'].append(twin);added+=1
+    return added
+
+def issues_as_drawn(building,dwelling=None):
+    """Access for every building (#10). A building whose bedrooms carry a unit_id
+    keeps issues() as it was: the dwelling and apartment rules, doors paired on
+    both sides. Any other is one building entered by its outside doors, read
+    through its doors as drawn: a door on one side of a shared wall opens both
+    rooms (mirror_shared_doors, on a copy), and twins up to TWIN_SLACK_M apart pass."""
+    if scoped(building):
+        return issues(building,dwelling=dwelling)
+    import copy
+    drawn=copy.deepcopy(building)
+    if industrial(drawn):
+        # A warehouse zone without stated walls is open floor (the compiler's reading).
+        for _,rooms in _rooms_of(drawn,every=True):
+            for room in rooms:
+                room['walls']=[side for side in OPPOSITE if industrial_wall(room,side)]
+    mirror_shared_doors(drawn)
+    return _unreached(drawn)
+
+STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}
+TWIN_SLACK_M=0.10   # two doors of one opening drawn up to 10 cm apart still pass (2ae75592: 5 cm)
+PASSAGE_MIN_M=0.6
+
+def _shared_drawn(a,b):
+    """shared() with twin doors up to TWIN_SLACK_M apart, as the sheets draw them."""
+    for side,other in OPPOSITE.items():
+        line,lo,hi=edge(a,side);line2,lo2,hi2=edge(b,other)
+        low,high=max(lo,lo2),min(hi,hi2)
+        if abs(line-line2)>EPS or high-low<=EPS:continue
+        aa=portals(a,side) if wall(a,side) else [(low,high)]
+        bb=portals(b,other) if wall(b,other) else [(low,high)]
+        for p,q in aa:
+            for r,t in bb:
+                overlap=min(q,t,high)-max(p,r,low)
+                if overlap>=PASSAGE_MIN_M-EPS and overlap>=min(q-p,t-r)-TWIN_SLACK_M-EPS:return True
+    return False
+
+def _unreached(building):
+    """Rooms of one building not reached through its doors: on the lowest storey
+    from any outside door or open-air space, on the others from their stairs or
+    lift. Open porches and small yard rooms with their own door are outdoors."""
+    out=[]
+    levels=[l for l in building.get('levels') or [] if isinstance(l,dict) and l.get('kind')!='roof']
+    if not levels:return out
+    ground=min(l.get('index',0) for l in levels)
+    entered=False
+    for template,rooms in _rooms_of(building):
+        at_ground=any(l.get('index',0)==ground and l.get('template')==template for l in levels)
+        rooms=[r for r in rooms if isinstance(r.get('id'),str)]
+        graph=defaultdict(set)
+        for i,a in enumerate(rooms):
+            for b in rooms[i+1:]:
+                if _shared_drawn(a,b):graph[a['id']].add(b['id']);graph[b['id']].add(a['id'])
+        if at_ground:
+            roots={r['id'] for r in rooms if not enclosed(r) or opens_outside(r,rooms)}
+            entered=entered or bool(roots)
+        else:
+            roots={r['id'] for r in rooms if str(r.get('role') or '').lower() in STAIR_ROLES}
+        reached=reachable(roots,{r['id'] for r in rooms},graph)
+        for room in rooms:
+            if room['id'] in reached or not enclosed(room) or (at_ground and open_air(room,rooms)):continue
+            out.append({'code':'RESIDENTIAL_ACCESS_DISCONNECTED','room_ref':[template,room['id']],'severity':'error',
+                        'message':'['+template+'/'+room['id']+'] '+('اربط هذا الفراغ بمدخل المبنى أو بباب خارجي'
+                        if at_ground else 'اربط هذا الفراغ بدرج هذا الدور أو مصعده')+' عبر أبواب الفراغات وممراته.'})
+    # A building with no outside door at all is not read here: that is its own
+    # finding (the building has no entrance), not one per room.
+    return out[:128] if entered else []
+
 def reachable(roots,allowed,graph):
     seen=set(roots)&allowed;pending=list(seen)
     while pending:
@@ -228,8 +481,10 @@ def reachable(roots,allowed,graph):
             if item in allowed and item not in seen:seen.add(item);pending.append(item)
     return seen
 
-def issues(building,doors=True,dwelling=None):
-    if not scoped(building):return []
+def issues(building,doors=True,dwelling=None,every=False):
+    """Rooms not reached from the entrance (or a storey's stair). ``every``: any
+    building, not only one whose bedrooms carry a unit_id (#10)."""
+    if not every and not scoped(building):return []
     single=(dwelling or dwelling_kind(building))==SINGLE_DWELLING
     out=[]
     # A declared roof deck is unoccupied; this check proves apartment/common

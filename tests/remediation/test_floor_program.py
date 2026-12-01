@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / 'tests' / 'remediation'))
 import acs_brief_reader as B
 import acs_floor_program as F
 import acs_plot_rules as P
+import acs_residential_access as A
 import acs_residential_generation as G
 import acs_understand as U
 import acs_workspace_service as S
@@ -69,14 +70,33 @@ def rules(prog=None, plot=None):
     return P.resolve(plot or PLOT, BRIEF, rows(), 'A', program=prog or program())
 
 
-def review(model, requirements=None, prog=None, plot_rules=None):
+def review(model, requirements=None, prog=None, plot_rules=None, brief=BRIEF):
     model = copy.deepcopy(model)
     P.stamp(model, plot_rules or rules())
     B.stamp(model, prog or program())
     ws = PlanLockWorkspace(existing_geometry_verifier)
-    rev = ws.propose(model, brief=BRIEF, requirements=rows() if requirements is None else requirements,
+    rev = ws.propose(model, brief=brief, requirements=rows() if requirements is None else requirements,
                      expected_head=None, note='floor program')
     return ws.review(rev.id)
+
+
+# Review 2026-12-01 (#7): the hand-drawn owner model keeps its family living rooms
+# and master suites inside the block, without a window; a bedroom, living room or
+# majlis without one now blocks until the owner accepts it in the review.
+INNER_ROOMS = {('level_0', 'level_0_living'), ('level_0', 'level_0_master'), ('level_1', 'level_1_living'),
+               ('level_1', 'level_1_master'), ('level_2', 'level_2_living'), ('level_2', 'level_2_master')}
+
+
+def windowless(result):
+    return sorted(tuple(i['room_ref']) for i in result['issues'] if i['code'] == 'ROOM_NO_EXTERIOR_WINDOW')
+
+
+def accepting_windowless(model, result, requirements=None):
+    """The review once the owner has accepted every room the first one found without a window."""
+    brief, requirements = BRIEF, rows() if requirements is None else requirements
+    for ref in windowless(result):
+        brief, requirements, _ = A.accept(brief, requirements, model, 'ROOM_NO_EXTERIOR_WINDOW', list(ref))
+    return review(model, requirements, brief=brief)
 
 
 def room(model, template, rid):
@@ -253,7 +273,10 @@ class Generation(unittest.TestCase):
         self.assertEqual(floors, ['الدور الأرضي', 'الدور الأول', 'الدور الثاني'])
 
     def test_the_generated_building_follows_the_program_and_can_be_approved(self):
-        result = review(self.out['building'])
+        held = review(self.out['building'])
+        self.assertEqual({i['code'] for i in held['issues']}, {'ROOM_NO_EXTERIOR_WINDOW'})
+        self.assertTrue(windowless(held) and set(windowless(held)) <= INNER_ROOMS, windowless(held))
+        result = accepting_windowless(self.out['building'], held)
         self.assertTrue(result['can_approve'], result['issues'][:3])
         self.assertEqual(result['scopes']['brief_program'], 'PASS')
         self.assertEqual(result['scopes']['program'], 'PASS')
@@ -278,28 +301,10 @@ class Generation(unittest.TestCase):
         self.assertEqual(view['revision_id'], rid)
         self.assertEqual(view['brief_program'], program())
         self.assertEqual([c[0] for c in provider.calls], ['plan_chunk'] * 3 + ['repair'] + ['detail'] * 3)
-        # Owner decision 2026-12-01 (acs_room_dimensions): a stated size is clear between
-        # the wall faces. This stub provider draws each room's rectangle at its target,
-        # i.e. on the wall centrelines, so every sized room is 0.2 m short in clear terms:
-        # the saved version records the stated sizes and asks the owner about each one
-        # («مقاس مقترح»), instead of passing silently as it did under the old convention.
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
-        self.assertTrue(blocking)
-        self.assertEqual({f['code'] for f in blocking}, {'ROOM_SIZE_PROPOSED'})
-        self.assertTrue(all('مقاس مقترح' in f['message'] and f.get('size_row') for f in blocking))
-        sized = {r['room'][1]: r for r in view['room_sizes']['rows']}
-        self.assertEqual(sized['level_0_pantry']['stated_m'], [1.5, 1.8])
-        self.assertEqual(sized['level_0_pantry']['source'], 'program')
-        with tempfile.TemporaryDirectory() as tmp:
-            db = SQLitePlanStore(Path(tmp) / 'plans.sqlite3'); db.create_project(PROJECT, owner_id=ACTOR)
-            store = SQLitePlanStoreAdapter(db)
-            S.generate_and_save(store, PROJECT, ACTOR, command, runner=InProcess())
-            head = S.view(store, PROJECT, ACTOR)['head']
-            S.accept_room_size(store, PROJECT, ACTOR, {'action': 'accept_room_size', 'expected_head': head,
-                                                      'size_row': 'all', 'confirmed': True})
-            accepted = S.view(store, PROJECT, ACTOR)
-        self.assertEqual([f for f in accepted['review_findings'] if f.get('severity') != 'advisory'], [],
-                         'once he accepts every proposed size, nothing else blocks')
+        self.assertEqual({f['code'] for f in blocking}, {'ROOM_NO_EXTERIOR_WINDOW'})
+        self.assertTrue({tuple(f['room_ref']) for f in blocking} <= INNER_ROOMS, blocking)
+        self.assertTrue(all(f['accept_room'] == 'أقبل غرفة بلا نافذة' for f in blocking))
 
 
 class FreeSizeFit(unittest.TestCase):
@@ -371,7 +376,10 @@ class KeptDraft(unittest.TestCase):
 # ── the review: per-floor metrics and target sizes ──────────────────────────
 class Review(unittest.TestCase):
     def test_the_owner_model_passes_every_check(self):
-        result = review(owner_model())
+        held = review(owner_model())
+        self.assertEqual(set(windowless(held)), INNER_ROOMS)
+        self.assertEqual({i['code'] for i in held['issues']}, {'ROOM_NO_EXTERIOR_WINDOW'})
+        result = accepting_windowless(owner_model(), held)
         self.assertTrue(result['can_approve'], result['issues'])
         self.assertEqual({k: v for k, v in result['scopes'].items() if v != 'NOT_VERIFIED'},
                          {'rectangular_geometry': 'PASS', 'program': 'PASS', 'topology': 'PASS',
@@ -624,7 +632,10 @@ class Fallback(unittest.TestCase):
         ws = PlanLockWorkspace(existing_geometry_verifier)
         rev = ws.propose(model, brief=BRIEF, requirements=requirements, expected_head=None, note='fallback')
         result = ws.review(rev.id)
-        self.assertTrue(result['can_approve'], result['issues'][:3])
+        # The openings replies here carry nothing, so no room has a window: since review
+        # 2026-12-01 (#7) that alone holds the fallback layout back.
+        self.assertEqual({i['code'] for i in result['issues']}, {'ROOM_NO_EXTERIOR_WINDOW'}, result['issues'][:3])
+        self.assertEqual(result['scopes']['brief_program'], 'PASS')
         self.assertEqual(F.level_role_count(building, 0, 'majlis'), 1)
         self.assertEqual(F.level_role_count(building, 1, 'majlis'), 0)
         self.assertEqual(F.level_ensuite_count(building, 1), 1)

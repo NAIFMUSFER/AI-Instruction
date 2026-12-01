@@ -180,10 +180,6 @@ class TheOwnersPlanIsRead(unittest.TestCase):
                 w, d = clear[('ground', rooms[name]['id'])]
                 self.assertLessEqual(abs(w - written[0]), 0.05, (name, (w, d), written))
                 self.assertLessEqual(abs(d - written[1]), 0.05, (name, (w, d), written))
-        # The written sizes are kept with the version, as clear sizes.
-        rows = {r['name']: r for r in building['meta'][RD.META_KEY]['rows']}
-        self.assertEqual((rows['مطبخ']['stated_m'], rows['مطبخ']['basis'], rows['مطبخ']['source']),
-                         ([5.75, 5.5], 'clear', 'plan'))
         # No room left its place on the drawing by more than the stated limit.
         for name, _, written, x0, x1, z0, z1 in PLAN:
             if name in rooms and name != 'غرفة خادمة':

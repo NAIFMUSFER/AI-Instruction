@@ -500,8 +500,6 @@ def read_rooms(building, ids=True):
     wall_h = building.get("wall_h")
     low_wall = _finite(wall_h) and WINDOW_SILL + WINDOW_HEIGHT > wall_h + OPENING_TOL
     import acs_plan_read_repair as REPAIR
-    import acs_room_dimensions as RD
-    RD.written_rows(building)            # the sizes written on the drawing, as clear sizes, kept
     kept = {"doors": 0, "windows": 0}
     dropped = dict(kept)
     shaped = []
@@ -1321,8 +1319,6 @@ def merge_floors(reads):
         out["floors"][template] = {"rooms": rooms}
         out["levels"].append({"index": level, "template": template})
         meta = building.get("meta") if isinstance(building.get("meta"), dict) else {}
-        import acs_room_dimensions as RD
-        RD.carry_written(building, occupied[:1], out, template)
         for key in ("added", "assumptions"):
             # The stated opening defaults are said once for the whole plan.
             out["meta"][key] += [v for v in meta.get(key, []) if isinstance(v, str) and not (

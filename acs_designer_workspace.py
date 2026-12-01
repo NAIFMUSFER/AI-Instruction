@@ -504,6 +504,103 @@ UNCONFIRMED = {
 CONFIRMED = "satisfied"
 OUT_OF_ITERATIONS = "max_iterations_reached"
 
+# ── the grader's verdict at approval (review 2026-12-01 #2) ─────────────────
+# Five designs were approved though the independent grader stopped at its budget
+# or rejected them: the warning was a line of the assumptions, and approval read
+# nothing. The verdict is now kept in the design (meta.acs_grader) and approval
+# requires the owner's explicit acknowledgement (acs_plan_commands): after a
+# rejection «أعتمد رغم رفض المراجع الآلي», with the reasons listed; after a run that
+# stopped first «لم يكتمل التحقق الآلي». Nothing is run again and nothing is paid.
+GRADER_KEY = "acs_grader"
+GRADER_REJECTED, GRADER_UNFINISHED = "rejected", "unfinished"
+REJECTED_WHY = ("rejected", "max_iterations")
+ACK_REJECTED = "أعتمد رغم رفض المراجع الآلي"
+ACK_UNFINISHED = "لم يكتمل التحقق الآلي"
+# The rubric's criteria (acs_agent_designer.RUBRIC), named for the owner.
+RUBRIC_AR = {1: "الملفات المسلّمة ناقصة أو لا تُفتح", 2: "برنامج المشروع لا يذكر كل ما في الوصف",
+             3: "المبنى لا يطابق البرنامج (الأدوار أو الفراغات أو المقاسات أو الارتدادات)",
+             4: "فحوص ACS فيها ملاحظات مانعة", 5: "الحركة: غرفة بلا باب أو لا تصل من المدخل، أو الدرج غير متطابق بين الأدوار",
+             6: "غرفة سكن بلا نافذة على جدار خارجي", 7: "المخططات لا تطابق النموذج أو ينقصها عنصر",
+             8: "النص العربي في المخططات مقلوب أو منفصل الحروف", 9: "لا يوجد مقطع رأسي من النموذج",
+             10: "المجسّم لا يطابق النموذج", 11: "التقرير لا يطابق النموذج أو ينقصه بند"}
+_FAILED_LINE = re.compile(r"fail|not met|not satisfied|missing|does not|doesn't|❌|✗", re.I)
+_CRITERION = re.compile(r"(?:criteri(?:on|a)\s*#?\s*|#\s*|^[\s\-*•]*\(?)(1[01]|[1-9])\s*[.):\-–]", re.I)
+
+
+def grader_reasons(outcomes):
+    """The rubric criteria the grader's last explanation marks failed, in Arabic."""
+    explanation = ""
+    for outcome in reversed([o for o in outcomes or () if isinstance(o, dict)]):
+        if isinstance(outcome.get("explanation"), str) and outcome["explanation"].strip():
+            explanation = outcome["explanation"]
+            break
+    found = []
+    for line in explanation.splitlines():
+        if not _FAILED_LINE.search(line):
+            continue
+        match = _CRITERION.search(line[:80])
+        number = int(match.group(1)) if match else None
+        if number in RUBRIC_AR and number not in found:
+            found.append(number)
+    return [RUBRIC_AR[n] for n in found[:6]]
+
+
+def grader_verdict(why, outcomes=()):
+    """meta.acs_grader for a design the grader did not confirm (``why`` a key of UNCONFIRMED)."""
+    if why not in UNCONFIRMED:
+        return None
+    rejected = why in REJECTED_WHY
+    return {"verdict": GRADER_REJECTED if rejected else GRADER_UNFINISHED, "why": why,
+            "reasons": (grader_reasons(outcomes) if rejected else []) or [UNCONFIRMED[why]]}
+
+
+def grader_state(model):
+    """{verdict, why, reasons} of a design the independent grader did not accept, or
+    None. A design saved before the stamp is read from the line its assumptions open with."""
+    meta = model.get("meta") if isinstance(model, dict) and isinstance(model.get("meta"), dict) else {}
+    stamp = meta.get(GRADER_KEY)
+    if isinstance(stamp, dict) and stamp.get("verdict") in (GRADER_REJECTED, GRADER_UNFINISHED):
+        reasons = [r[:300] for r in stamp.get("reasons") or [] if isinstance(r, str) and r.strip()][:6]
+        why = stamp.get("why") if stamp.get("why") in UNCONFIRMED else None
+        return {"verdict": stamp["verdict"], "why": why,
+                "reasons": reasons or ([UNCONFIRMED[why]] if why else [])}
+    assumptions = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
+    for text in assumptions[:8]:
+        for why, said in UNCONFIRMED.items():
+            if text == said:
+                return grader_verdict(why)
+    return None
+
+
+def carry_grader(before, candidate):
+    """A chat edit keeps the grader's verdict: an edited design is still one it did not accept."""
+    state = grader_state(before)
+    meta = candidate.get("meta") if isinstance(candidate.get("meta"), dict) else None
+    if meta is not None:
+        meta.pop(GRADER_KEY, None)
+    if state is not None:
+        candidate.setdefault("meta", {})
+        if isinstance(candidate["meta"], dict):
+            candidate["meta"][GRADER_KEY] = state
+    return candidate
+
+
+def grader_acknowledged(model, command):
+    """Refuse approval of a design the grader did not accept without the owner's
+    explicit acknowledgement of exactly that; returns the verdict acknowledged."""
+    state = grader_state(model)
+    if state is None:
+        return None
+    if state["verdict"] == GRADER_REJECTED:
+        if command.get("acknowledge_grader_rejected") is not True:
+            raise PlanError("GRADER_REJECTION_ACKNOWLEDGEMENT_REQUIRED",
+                            "رفض المراجع الآلي المستقل هذا التصميم: " + "؛ ".join(state["reasons"])
+                            + ". لا يُعتمد إلا بإقرارك «" + ACK_REJECTED + "».")
+    elif command.get("acknowledge_grader_unfinished") is not True:
+        raise PlanError("GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED",
+                        state["reasons"][0] + " أقرّ بأنه «" + ACK_UNFINISHED + "» قبل الاعتماد.")
+    return state["verdict"]
+
 
 def _unconfirmed(status):
     """Why the grader did not confirm the design (a key of UNCONFIRMED)."""
@@ -676,11 +773,16 @@ def admit(store, project_id, actor_id, row, building):
             if (revision.get("note") or "").endswith(marker):
                 return revision["revision_id"]       # saved by an earlier poll that could not mark the job
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية أثناء التصميم؛ لم تُحفظ نسخة فوقها.")
-    # The client's stated plot and floors (#1) are the design's requirements; the
-    # designer's own values stand only for what the client did not state.
+    # The client's stated plot and floors (#1) and every number of his brief ACS
+    # reads are the design's requirements; none is taken from the design (#1, 2026-12-01).
     stated = command.get("requirements") if isinstance(command.get("requirements"), list) else []
-    admitted = {"brief": command.get("brief") or "", "requirements": D.requirements_for(building, stated),
+    brief = command.get("brief") or ""
+    admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief),
                 "expected_head": row.get("expected_head")}
+    # A stated room size the designer could not fit, with the largest clear size
+    # that fits and why, rides on the owner's row as «مقاس مقترح» (owner 2026-12-01).
+    import acs_room_dimensions as RD
+    RD.proposals(building, admitted["requirements"])
     return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                     on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                     fresh_defaults=False)
@@ -895,6 +997,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             if meta is not None:
                 notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
                 meta["assumptions"] = [UNCONFIRMED[why]] + notes
+                meta[GRADER_KEY] = grader_verdict(why, status.get("outcomes"))   # read at approval (#2)
         _life_safety_notes(building)
         try:
             revision_id = admit(store, project_id, actor_id, row, building)

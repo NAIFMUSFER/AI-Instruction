@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from acs_plan_scorecard import measure_plan
-from acs_requirement_metrics import METRICS
+from acs_requirement_metrics import CHECKED_ELSEWHERE, METRICS
 
 SCHEMA = "acs.plan-review/1.0"
 # The largest canonical building one revision may hold, in compact UTF-8 JSON.
@@ -452,6 +452,8 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             issue("REQUIREMENT_NOT_SPECIFIED", rid)
             continue
         kind = r.get("metric")
+        if kind in CHECKED_ELSEWHERE:
+            continue  # the owner's brief numbers and room decisions: checked in review() (acs_brief_check, the verifier)
         if kind not in METRICS:
             issue("REQUIREMENT_METRIC_NOT_SUPPORTED", rid)
             continue
@@ -826,10 +828,7 @@ class PlanWorkspace:
             # compiler uses for placement/defaults. Unlocked room edits remain free.
             before = {k: v for k, v in old.items() if k != "floors"}
             after = {k: v for k, v in model.items() if k != "floors"}
-            # The owner's stated room sizes and his decisions on them place nothing
-            # (acs_room_dimensions): he may accept a proposed size under a lock.
-            from acs_room_dimensions import without_record
-            if canonical(without_record(before)) != canonical(without_record(after)):
+            if canonical(before) != canonical(after):
                 raise PlanError("LOCK_CONTEXT_CHANGED", "The enclosing model context changed")
             for template, _ in previous.locked_rooms:
                 a = {k: v for k, v in old["floors"][template].items() if k != "rooms"}
@@ -870,6 +869,13 @@ class PlanWorkspace:
         model = rev.model
         geometry_issues, metrics = _geometry(model)
         program_issues = _program(model, rev.brief, json.loads(rev.requirements_json))
+        # Every number the owner's brief states, against the plan (review
+        # 2026-12-01 #1, acs_brief_check): a difference blocks, the rest are notes.
+        brief_notes = []
+        if not geometry_issues:
+            from acs_brief_check import check as brief_check
+            brief_blocking, brief_notes = brief_check(model, json.loads(rev.requirements_json), rev.brief)
+            program_issues = program_issues + brief_blocking
         issues = geometry_issues + program_issues
         # A room read from the owner's drawing whose drawn shape is not its saved
         # rectangle (an L, or a box cut back over its neighbour) waits for him:
@@ -986,15 +992,6 @@ class PlanWorkspace:
                 issues.extend(blocking)
                 advisories = advisories + advice
                 scopes["brief_program"] = "FAIL" if blocking else "PASS"
-        # The room sizes the owner stated are clear sizes (owner 2026-12-01,
-        # acs_room_dimensions): one not kept is a «مقاس مقترح» that blocks approval
-        # until he accepts it; on a version stored before the decision it is a note.
-        size_notes = []
-        if not geometry_issues:
-            from acs_room_dimensions import review_findings as size_findings
-            blocking, size_notes = size_findings(model, rev.brief, transcription=transcription)
-            issues.extend(blocking)
-            advisories = advisories + size_notes
         # Warehouse planning dimensions (dock frontage and spacing, staging, truck
         # court, clear height, an egress-travel lower bound, rack aisles): cited
         # review notes measured from the plan. They never block approval.
@@ -1014,8 +1011,9 @@ class PlanWorkspace:
                   "model_hash": rev.model_hash, "can_approve": ready, "scopes": scopes,
                   "metrics": metrics, "issues": issues, "construction_approved": False,
                   "coverage": coverage}
+        advisories = advisories + brief_notes
         if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes \
-                or size_notes:
+                or brief_notes:
             result["advisories"] = notes + advisories  # never block approval
         if transcription:
             result["transcription"] = True

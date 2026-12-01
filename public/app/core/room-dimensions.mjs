@@ -15,9 +15,7 @@ const CENTRE = new RegExp('محوري|محوريه|محوريا|محاور\\s+(?
   + 'منتصف\\s+(?:ال)?جدا?ر|من\\s+(?:ال)?منتصف|وسط\\s+(?:ال)?جدا?ر|'
   + 'cent(?:re|er)[\\s-]?lines?|\\baxis\\b|\\baxes\\b|\\baxial\\b|\\bc/c\\b|cent(?:re|er)\\s+to\\s+cent(?:re|er)', 'g');
 const NEGATION = /(?:ليس|ليست|غير|لا|بدل|بدلا\s+من|not|non|instead\s+of)\s*(?:\S+\s+)?$/;
-const SIZES_WORD = /مقاس|مقاسات|ابعاد|الابعاد|اطوال|sizes?|dimensions?|measurements?/;
-const ALL_WORD = /كل|جميع|كافه|all|every|each/;
-const CLAUSE = /[\n؛;،,]|\.(?=\s|$)/g;
+const SIZES_WORD = /مقاس|ابعاد|مساح|sizes?|dimensions?|measurements?/;
 
 /** Text compared as written: no marks or tatweel, Western digits, one alef, ي/ى and ه/ة alike. */
 export function fold(text) {
@@ -29,30 +27,21 @@ function centreSaid(text) {
     if (!NEGATION.test(text.slice(Math.max(0, found.index - 24), found.index))) return true;
   return false;
 }
-function clauses(text) {
-  const out = []; let start = 0;
-  for (const found of text.matchAll(CLAUSE)) { out.push([start, found.index]); start = found.index + found[0].length; }
-  out.push([start, text.length]);
-  return out;
-}
+/** True when the text says its sizes are measured on the wall centrelines. */
+export function saysCentreline(text) { return centreSaid(fold(text)); }
 /** CENTRELINE when the text says its sizes are on the wall centrelines, else CLEAR. */
 export function basisOf(text) { return centreSaid(fold(text)) ? CENTRELINE : CLEAR; }
-/** The basis a brief declares for all its sizes («جميع المقاسات محورية»), else CLEAR. */
+/** CENTRELINE when a sentence says the sizes are on the wall centrelines, else CLEAR. */
 export function declaredBasis(text) {
-  const folded = fold(text);
-  for (const [a, b] of clauses(folded)) {
-    const clause = folded.slice(a, b);
-    if (SIZES_WORD.test(clause) && ALL_WORD.test(clause) && centreSaid(clause)) return CENTRELINE;
-  }
+  for (const sentence of fold(text).split(/[.\n]/))
+    if (SIZES_WORD.test(sentence) && centreSaid(sentence)) return CENTRELINE;
   return CLEAR;
 }
-/** The basis of the size at [start, end) of the text: its clause, else the brief's declaration. */
+/** The basis of the size at ``start`` (marks-free position): its line, else a sentence about the sizes. */
 export function sizeBasis(text, start = null) {
   if (start == null) return basisOf(text);
-  const folded = fold(text);
-  for (const [a, b] of clauses(folded)) {
-    if (a <= start && start <= b) { if (centreSaid(folded.slice(a, b))) return CENTRELINE; break; }
-  }
+  const folded = fold(text), a = folded.lastIndexOf('\n', start - 1) + 1, b = folded.indexOf('\n', start);
+  if (centreSaid(folded.slice(a, b >= 0 ? b : folded.length))) return CENTRELINE;
   return declaredBasis(text);
 }
 
@@ -83,36 +72,80 @@ export function centrelineSize(clearW, clearD, walls = {N:'interior', S:'interio
 function line(edge, [x, z, w, d]) {
   return {N:['x', z, x, x + w], S:['x', z + d, x, x + w], W:['z', x, z, z + d], E:['z', x + w, z, z + d]}[edge];
 }
+const ADMIN = ['office','admin','it','staff','maintenance','meeting'];
+const OPEN_WORDS = new Set(['porch','terrace','balcony','veranda','verandah','patio','deck','courtyard','garden','yard',
+  'lawn','pool','parking','carport','driveway','ramp','canopy','shade','pergola','roof','void','atrium','mezzanine','apron',
+  'outdoor','outside','external','exterior','walkway','path','plaza','setback','playground','court']);
+const OPEN_EXACT = new Set(['open_air','truck_court','loading_yard','site','street','sidewalk']);
+const INDOOR_COURTS = new Set(['food_court','court_room','courtroom','basketball_court','sports_court']);
+const TOL = 0.0025;
 function wallEdges(room, industrial) {
   const value = room.walls;
   if (Array.isArray(value)) return value.filter(e => EDGES.includes(e));
   if (value === 'none' || value === 'line') return [];
-  if (!value && industrial && room.role && !['office','admin','it','staff','maintenance','meeting'].includes(room.role)) return [];
+  if (!value && industrial && room.role && !ADMIN.includes(room.role)) return [];
   return EDGES;
 }
-/** (clear w, clear d) of one room of a floor: half a wall off every edge that
- *  its own walls or its neighbours' cover at least half of (the model's wall_t). */
+function openAir(room) {
+  const role = String(room.role || '').trim().toLowerCase().replace(/[- ]/g, '_');
+  if (INDOOR_COURTS.has(role)) return false;
+  return OPEN_EXACT.has(role) || role.split('_').some(w => w && OPEN_WORDS.has(w));
+}
+function outside(edge, fixed, [ox, oz, ow, od]) {
+  const [lo, hi, o0, o1] = edge === 'N' || edge === 'S' ? [oz, oz + od, ox, ox + ow] : [ox, ox + ow, oz, oz + od];
+  const covers = edge === 'S' || edge === 'E' ? lo <= fixed + TOL && hi > fixed + TOL : lo < fixed - TOL && hi >= fixed - TOL;
+  return covers ? [o0, o1] : null;
+}
+function subtract(u0, u1, blocks) {
+  const out = []; let cursor = u0;
+  for (const [b0, b1] of [...blocks].sort((p, q) => p[0] - q[0] || p[1] - q[1])) {
+    if (b1 <= cursor + TOL) continue;
+    if (b0 > cursor + TOL) out.push([cursor, Math.min(b0, u1)]);
+    cursor = Math.max(cursor, b1);
+    if (cursor >= u1 - TOL) break;
+  }
+  if (cursor < u1 - TOL) out.push([cursor, u1]);
+  return out.filter(([a, b]) => b - a > TOL);
+}
+const key = (axis, fixed) => axis + ':' + (Math.round(fixed * 1000) / 1000);
+const thick = (...values) => values.find(v => num(v) && v > 0 && v < 2);
+/** The wall thicknesses of a room as the model states them (acs_room_dimensions.thicknesses). */
+export function thicknesses(model = {}, room = null) {
+  const base = thick(model.wall_t) ?? 0.15, own = room?.wall_t, meta = model.meta || {};
+  return {exterior: thick(own, meta.exterior_wall_t) ?? base, interior: thick(own, meta.interior_wall_t) ?? base, finish: 0};
+}
+/** (clear w, clear d) of one room of a floor, walled as the sheets wall it: its own
+ *  and its neighbours' walls and an open plan's outline over at least half an edge. */
 export function clearRoomSize(room, rooms, model = {}) {
-  const t = num(model.wall_t) && model.wall_t > 0 ? model.wall_t : 0.15;
   const industrial = ['warehouse','industrial','factory','logistics'].includes(String(model.meta?.type || 'residential').toLowerCase());
-  const walls = new Map();
-  for (const other of rooms || []) {
-    if (!Array.isArray(other?.rect) || other.rect.length !== 4) continue;
-    for (const edge of wallEdges(other, industrial)) {
-      const [axis, fixed, u0, u1] = line(edge, other.rect), key = axis + ':' + fixed.toFixed(3);
-      if (!walls.has(key)) walls.set(key, []);
-      walls.get(key).push([u0, u1]);
+  const sized = (rooms || []).filter(r => Array.isArray(r?.rect) && r.rect.length === 4 && r.rect.every(num));
+  if (!sized.includes(room)) sized.push(room);
+  const walls = new Map(), lines = new Map();
+  const add = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
+  for (const other of sized) {
+    for (const edge of wallEdges(other, industrial)) { const [axis, fixed, u0, u1] = line(edge, other.rect); add(walls, key(axis, fixed), [u0, u1]); }
+    for (const edge of EDGES) { const [axis, fixed, u0, u1] = line(edge, other.rect); add(lines, key(axis, fixed), [other, u0, u1]); }
+  }
+  const inside = sized.filter(r => !openAir(r));
+  for (const other of inside) {
+    if (Array.isArray(other.walls)) continue;
+    for (const edge of EDGES) {
+      const [axis, fixed, u0, u1] = line(edge, other.rect);
+      const blocks = inside.filter(r => r !== other).map(r => outside(edge, fixed, r.rect))
+        .filter(span => span && span[1] > u0 + TOL && span[0] < u1 - TOL);
+      for (const piece of subtract(u0, u1, blocks)) add(walls, key(axis, fixed), piece);
     }
   }
-  const out = {};
+  const kinds = {};
   for (const edge of EDGES) {
     const [axis, fixed, u0, u1] = line(edge, room.rect);
     let covered = 0, cursor = u0;
-    for (const [a0, b] of [...(walls.get(axis + ':' + fixed.toFixed(3)) || [])].sort((p, q) => p[0] - q[0] || p[1] - q[1])) {
+    for (const [a0, b] of [...(walls.get(key(axis, fixed)) || [])].sort((p, q) => p[0] - q[0] || p[1] - q[1])) {
       const a = Math.max(a0, cursor);
       if (Math.min(b, u1) > a) { covered += Math.min(b, u1) - a; cursor = Math.min(b, u1); }
     }
-    out[edge] = u1 > u0 && covered / (u1 - u0) >= 0.5 ? 'interior' : null;
+    const shared = (lines.get(key(axis, fixed)) || []).some(([other, a0, a1]) => other !== room && Math.min(a1, u1) - Math.max(a0, u0) > 0.01);
+    kinds[edge] = u1 > u0 && covered / (u1 - u0) >= 0.5 ? (shared ? 'interior' : 'exterior') : null;
   }
-  return clearFromRect(room.rect[2], room.rect[3], out, t);
+  return clearFromRect(room.rect[2], room.rect[3], kinds, thicknesses(model, room));
 }
