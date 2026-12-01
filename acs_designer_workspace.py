@@ -736,6 +736,13 @@ def _building(session_id, project_id, client):
     if not found:
         raise _refuse("DESIGNER_OUTPUT_MISSING")
     _, raw = D.download(session_id, found[-1]["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
+    return parsed_building(raw)
+
+
+def parsed_building(raw):
+    """building.json's bytes as the review's model: read, checked and normalised
+    (acs_agent_designer.normalise_building), the same for a run's import and a
+    re-import of its stored file."""
     if len(raw) > BUILDING_RAW_MAX_BYTES:
         raise _refuse(TOO_LARGE)
     try:
@@ -1461,3 +1468,236 @@ def _file(project_id, row, file_id, client=None, store=None):
     if len(data) > FILE_MAX_BYTES:
         raise PlanError("ARTIFACT_TOO_LARGE", "الملف أكبر من الحد المسموح للتنزيل.")
     return name, data
+
+
+# ── a saved design imported again with the current importer (owner 2026-12-01) ─
+# «بيتي» (6e7b8b48) was approved while the importer of the time dropped its four
+# loading docks (R01/R02/S01/S02), written by their position; the importer now
+# reads them (#289). A saved design is imported again from the building.json kept
+# in our own Storage, the way its run imported it (its brief, its stated rows and
+# its grader's verdict), and saved as a new version on the current head, to be
+# reviewed like any version: no session, no paid call. A version that would
+# repeat the head is not saved («لا تغيير»). Versions saved after the design's
+# import (the owner's own edits) are not carried into it: they are listed to the
+# owner first and confirmed by their ids, and the new version names them in its
+# assumptions, so he can make each again by a written edit.
+REIMPORT_MARK = "reimport:"
+REIMPORT_NOTE = NOTE + "إعادة استيراد · "
+LATER_EDITS_LEAD = "أُعيد استيراد التصميم من ملف المصمم المحفوظ، ولم تُنقل إليه تعديلاتك اللاحقة: "
+REIMPORT_UNCHANGED = "لا تغيير: إعادة استيراد التصميم بالمستورد الحالي تعطي النسخة الحالية نفسها، فلم تُحفظ نسخة جديدة."
+REIMPORT_BUSY = "يوجد تصميم أو توليد أو تعديل جارٍ لهذا المشروع. انتظر حتى ينتهي ثم أعد استيراد التصميم."
+REIMPORT_ERRORS = {
+    "DESIGNER_REIMPORT_NONE": "لا يوجد في هذا المشروع تصميم كامل محفوظ من حسابك يمكن إعادة استيراده.",
+    "DESIGNER_FILES_NOT_STORED": "ملف المبنى لهذا التصميم غير محفوظ في ملفاتنا بعد، فلم يُعد استيراده ولم تُحفظ نسخة. "
+                                 "افتح «ملفات التصميم» ثم حاول بعد دقائق.",
+    "DESIGNER_FILES_CORRUPT": "ملف المبنى المحفوظ لهذا التصميم تالف أو غير صالح، فلم يُعد استيراده ولم تُحفظ نسخة جديدة.",
+}
+LOCK_REFUSALS = frozenset({"LOCK_VIOLATION", "LOCK_CONTEXT_CHANGED", "LOCK_SOURCE_CHANGED", "LOCK_TARGET_NOT_FOUND",
+                           "LOCK_MANIFEST_TAMPERED"})
+_NOTE_TAIL = re.compile(r"\s*[·،]?\s*(?:معرّف متابعة التعديل:\s*)?(?:task|reimport):[0-9a-f-]+\s*$")
+_ARABIC = re.compile(r"[؀-ۿ]")
+
+
+def reimport_marker(job_id):
+    return REIMPORT_MARK + job_id
+
+
+def reimportable(row):
+    """A design whose run saved a version and wrote files (a reused reading wrote none)."""
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    return (is_designer(row) and row.get("state") == "SUCCEEDED" and isinstance(row.get("revision_id"), str)
+            and isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]))
+
+
+def _reimport_refusal(code):
+    return PlanError(code, REIMPORT_ERRORS[code])
+
+
+def stored_building(store, project_id, row):
+    """The design's building.json as kept in our Storage: its manifest's last entry
+    of that name (the import read the last one written), its sha256 checked."""
+    try:
+        listed = stored_manifest(store, project_id, row["id"])
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
+    found = [e for e in listed or () if e["filename"] == "building.json"]
+    if not found:
+        raise _reimport_refusal("DESIGNER_FILES_NOT_STORED")
+    try:
+        raw = object_request(store, "GET", object_name(project_id, row["id"], found[-1]["file_id"]))
+    except StoredMissing:
+        raise _reimport_refusal("DESIGNER_FILES_NOT_STORED") from None
+    if hashlib.sha256(raw).hexdigest() != found[-1]["sha256"]:
+        raise _reimport_refusal("DESIGNER_FILES_CORRUPT")
+    return raw
+
+
+def reimport_ready(store, project_id, row):
+    """True when the page may offer «أعد استيراد التصميم»: a saved design whose
+    building.json is in our Storage. Never raises."""
+    if not reimportable(row) or store is None:
+        return False
+    try:
+        listed = stored_manifest(store, project_id, row["id"])
+    except Exception:
+        return False
+    return any(e["filename"] == "building.json" for e in listed or ())
+
+
+def edit_label(revision):
+    """«V2 «…»»: a version in the owner's words, its note without the job marker."""
+    note = " ".join(_NOTE_TAIL.sub("", str(revision.get("note") or "")).split())[:120]
+    return "V%s «%s»" % (revision.get("version"), note if _ARABIC.search(note) else "تعديل محفوظ")
+
+
+def later_edits(history, row):
+    """The versions saved after the design's latest import (its run's, or a
+    re-import of it), oldest first; None when that import is not in the history."""
+    marker, base = reimport_marker(row["id"]), None
+    for index, revision in enumerate(history):
+        if revision.get("revision_id") == row.get("revision_id") or (revision.get("note") or "").endswith(marker):
+            base = index
+    if base is None:
+        return None
+    return [{"revision_id": r["revision_id"], "version": r.get("version"), "label": edit_label(r)}
+            for r in history[base + 1:]]
+
+
+def later_edits_message(later):
+    return ("ستُفقد هذه التعديلات اللاحقة: " + "، ".join(e["label"] for e in later)
+            + ". النسخة الجديدة تُبنى من ملف المصمم المحفوظ وحده؛ تبقى هذه النسخ في سجل النسخ، "
+              "وتستطيع إعادة كل تعديل بالتعديل بالكتابة. أكّد ذلك ثم أعد الاستيراد.")
+
+
+def latest_design(store, project_id, actor_id):
+    """This account's latest saved design of the project, or None."""
+    rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id + "&created_by=eq."
+                          + str(actor_id) + "&state=eq.SUCCEEDED&checkpoint->>kind=eq." + KIND
+                          + "&checkpoint->>session_id=not.is.null"
+                          + "&select=id,project_id,state,revision_id,checkpoint,resume_command,created_at"
+                          + "&order=created_at.desc&limit=1")
+    if not isinstance(rows, list):
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر قراءة التصاميم المحفوظة.")
+    return next((r for r in rows if reimportable(r)), None)
+
+
+def _comparable(revision):
+    """A version as a re-import compares it: its design without the line naming
+    the later edits a re-import left out, its brief and its rows."""
+    from acs_plan_review import canonical
+    model = json.loads(canonical(revision.model))
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    if isinstance(meta.get("assumptions"), list):
+        meta["assumptions"] = [a for a in meta["assumptions"] if not (isinstance(a, str) and a.startswith(LATER_EDITS_LEAD))]
+    return canonical({"model": model, "brief": revision.brief,
+                      "requirements": json.loads(revision.requirements_json)})
+
+
+def _arabic_refusal(exc):
+    """A refusal of the save in the owner's words (the review's own are English)."""
+    code = str(exc.code)
+    if _ARABIC.search(str(exc)):
+        return exc
+    if code in LOCK_REFUSALS:
+        return PlanError(code, "في النسخة الحالية أقفال على غرف أو عناصر يغيّرها إعادة الاستيراد. ألغِ الأقفال "
+                               "ثم أعد الاستيراد؛ لم تُحفظ نسخة جديدة.")
+    if code in SIZE_REFUSALS:
+        return PlanError(code, _ERRORS[TOO_LARGE])
+    if code == "STALE_REVISION":
+        return PlanError(code, "تغيّرت النسخة الحالية. افتح آخر نسخة ثم أعد الاستيراد.")
+    return PlanError(code, "تعذّر إعادة استيراد التصميم (%s)، فلم تُحفظ نسخة جديدة." % code[:60])
+
+
+def reimport(store, project_id, actor_id, command):
+    """«أعد استيراد التصميم»: the project's saved design (``job_id``, else this
+    account's latest) imported again from its stored building.json; no provider
+    call. ``preview``: what it would do, {"reimport": {job_id, version,
+    later_edits}}, once its file is read and checked. ``confirmed`` with
+    ``expected_head`` (the head) and ``later_edits`` (the ids of the versions it
+    leaves out, as previewed): the new version's view, or {"unchanged": True}."""
+    import acs_workspace_service as SERVICE
+    from acs_workspace_http import _id, _read_job, _running_job
+    preview = command.get("preview") is True
+    if not preview and command.get("confirmed") is not True:
+        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد إعادة استيراد التصميم أولًا.")
+    try:
+        ws = SERVICE.workspace(store, project_id, actor_id)          # owner or editor
+    except PlanError as exc:
+        if exc.code == "PROJECT_ACCESS_DENIED":
+            raise PlanError("PROJECT_ACCESS_DENIED", "إعادة استيراد التصميم لمالك المشروع ومحرريه فقط.") from None
+        raise
+    job_id = command.get("job_id")
+    row = _read_job(store, project_id, _id(job_id)) if job_id is not None else latest_design(store, project_id, actor_id)
+    if not row or not reimportable(row):
+        raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
+    if _running_job(store, project_id):
+        raise PlanError("GENERATION_IN_PROGRESS", REIMPORT_BUSY)
+    history = ws.history()
+    later = later_edits(history, row)
+    if later is None:
+        raise _reimport_refusal("DESIGNER_REIMPORT_NONE")
+    try:
+        building = parsed_building(stored_building(store, project_id, row))
+    except PlanError as exc:
+        if exc.code in ("DESIGNER_OUTPUT_INVALID", "DESIGNER_OUTPUT_MISSING"):
+            raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
+        raise
+    base = next(r for r in reversed(history) if r["revision_id"] == row["revision_id"]
+                or (r.get("note") or "").endswith(reimport_marker(row["id"])))
+    if preview:
+        return {"ok": True, "reimport": {"job_id": row["id"], "version": base.get("version"), "head": ws.head,
+                                         "later_edits": later}}
+    expected = command.get("expected_head")
+    if not isinstance(expected, str) or expected != ws.head:
+        raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية. افتح آخر نسخة ثم أعد الاستيراد.")
+    confirmed = command.get("later_edits") if command.get("later_edits") is not None else []
+    if not (isinstance(confirmed, list) and all(isinstance(v, str) for v in confirmed)) \
+            or sorted(confirmed) != sorted(e["revision_id"] for e in later):
+        raise PlanError("LATER_EDITS_CONFIRMATION_REQUIRED", later_edits_message(later) if later else
+                        "تغيّرت النسخ منذ عرض التعديلات اللاحقة. افتح آخر نسخة ثم أعد الاستيراد.")
+    # The grader's verdict as its run left it: the stamp of the design's own version,
+    # else the one its job recorded (a design saved before the stamp, like «بيتي»).
+    review = row["checkpoint"].get("review") if isinstance(row["checkpoint"].get("review"), dict) else {}
+    why = review.get("unconfirmed")
+    meta = building.setdefault("meta", {}) if isinstance(building.get("meta", {}), dict) else None
+    if why in UNCONFIRMED and meta is not None:
+        notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
+        meta["assumptions"] = [UNCONFIRMED[why]] + notes
+        try:
+            stamp = grader_state(ws.get(row["revision_id"]).model)
+        except PlanError:
+            stamp = None
+        meta[GRADER_KEY] = stamp or grader_verdict(why)
+    _life_safety_notes(building)
+    if later and meta is not None:
+        meta["assumptions"] = [LATER_EDITS_LEAD + "، ".join(e["label"] for e in later)
+                               + ". أعد ما تريده منها بالتعديل بالكتابة؛ النسخ السابقة باقية في سجل النسخ."] \
+            + (meta.get("assumptions") or [])
+    original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else {}
+    stated = original.get("requirements") if isinstance(original.get("requirements"), list) else []
+    brief = original.get("brief") or ""
+    admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief), "expected_head": expected}
+    import acs_room_dimensions as RD
+    RD.proposals(building, admitted["requirements"])
+    head = _comparable(ws.get(expected))
+    try:
+        revision_id = SERVICE._admit_generated(
+            store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
+            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False,
+            unchanged=lambda revision: _comparable(revision) == head)
+    except PlanError as exc:
+        raise _arabic_refusal(exc) from None
+    _log_info("designer_reimported", request_id=row["id"], saved=revision_id is not None, later=len(later))
+    if revision_id is None:
+        return {"ok": True, "unchanged": True, "head": expected, "message": REIMPORT_UNCHANGED}
+    result = SERVICE.view(store, project_id, actor_id, revision_id)
+    result["later_edits"] = later
+    return result
+
+
+def _log_info(event, **fields):
+    try:
+        from acs_logging import LOG
+        LOG.info(event, **fields)
+    except Exception:
+        pass

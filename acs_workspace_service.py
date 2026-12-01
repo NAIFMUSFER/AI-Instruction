@@ -801,11 +801,13 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
 
 
 def _admit_generated(store, project_id, actor_id, command, building, ws, *, source_receipt, on_progress, note,
-                     fresh_defaults=True):
+                     fresh_defaults=True, unchanged=None):
     """Admit one provider building on top of ``ws.head`` and append it (no provider call).
 
     ``fresh_defaults=False`` keeps an authored building's own stairs and context
-    (the ACS Designer draws and checks its cores itself); the roof rules apply."""
+    (the ACS Designer draws and checks its cores itself); the roof rules apply.
+    ``unchanged(revision)`` true for the admitted revision: nothing is saved and
+    None is returned (a re-import that would repeat the head)."""
     expected = ws.head
     result = {"building": building}
     # The parent re-derives the plot rules from the validated command: the
@@ -888,6 +890,8 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         code = "PLAN_GEOMETRY_" + reason if reason in GEOMETRY_MESSAGES else "INVALID_GEOMETRY"
         raise PlanError(code, geometry_failure_message(code))
     _view_result(ws, "generate", revision.id)  # stage-aware 2D projection admission before write
+    if unchanged is not None and unchanged(revision):
+        return None
     if on_progress:
         on_progress({"phase":"SAVING"})
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
