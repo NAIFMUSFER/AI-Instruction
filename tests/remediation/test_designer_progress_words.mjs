@@ -28,15 +28,17 @@ console.log('PASS minutes in Arabic counting: دقيقة واحدة، دقيقت
 
 // Up to the usual 30 minutes: the working minutes and the usual time.
 assert.equal(USUAL, 30);
-assert.equal(designerNote(2), ' مضت دقيقتان من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة.');
-assert.equal(designerNote(15, 15 * 60), ' مضت 15 دقيقة من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة.');
-assert.equal(designerNote(30, 30 * 60), ' مضت 30 دقيقة من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة.', 'at 30 it is still the usual');
+assert.equal(designerNote(2), ' مضت دقيقتان من عمل المصمم، والمعتاد 15 إلى 30 دقيقة.');
+assert.equal(designerNote(15, 15 * 60), ' مضت 15 دقيقة من عمل المصمم، والمعتاد 15 إلى 30 دقيقة.');
+assert.equal(designerNote(30, 30 * 60), ' مضت 30 دقيقة من عمل المصمم، والمعتاد 15 إلى 30 دقيقة.', 'at 30 it is still the usual');
+// Owner journey 2026-11-30: «مضت 13 دقيقة… ١٥ إلى ٣٠» mixed two digit styles in one line.
+for (const m of [0, 1, 2, 13, 29, 30, 35]) assert.doesNotMatch(designerNote(m), /[٠-٩]/, 'one digit style: ' + designerNote(m));
 // Past 30 minutes of work, or of waiting since it was sent: longer than usual, still working.
 const longer = ' مضت 35 دقيقة من عمل المصمم. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.';
 assert.equal(designerNote(35), longer);
 assert.equal(designerNote(28, 31 * 60), ' مضت 28 دقيقة من عمل المصمم. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.',
   'the time since it was sent counts: the provider\'s working minutes can lag the owner\'s wait');
-assert.ok(!designerNote(40).includes('١٥ إلى ٣٠'), 'no promise of the usual time once past it');
+assert.ok(!designerNote(40).includes('15 إلى 30'), 'no promise of the usual time once past it');
 console.log('PASS the designer\'s progress line says the usual 15 to 30 minutes until it is past them, then that it takes longer and is still working');
 
 // Owner 2026-11-30: the free trial's designs a day are said with the server's own

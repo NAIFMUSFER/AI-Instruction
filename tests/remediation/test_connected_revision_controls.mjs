@@ -92,3 +92,61 @@ function setup(){
   assert.ok(source.includes("label+' · '+areaText(item.space_rect_area_m2)+' م²'"),'the room list shows areas with one decimal');
   console.log('PASS: requirements and the version diff read in Arabic outside the engineer view; areas with one decimal');
 }
+{
+  // Live QA 2026-11-30 (A4-4): with the engineer view off «مصادر المتطلبات وفرق النسخ» was a
+  // left-to-right code box («• من — 40 :(م) عرض الموقع») whose sources were raw keys
+  // («site_width_m: 40.0», «level_count: 2»). Its sources are the owner's own words, and the
+  // box reads right to left in the page's lettering.
+  const {requirementLabel}=await import('../../public/app/core/brief-program.mjs');
+  let engineer=false;
+  const nodes={};
+  const owner=vm.createContext({engineerIds:()=>engineer,hasArabic:text=>/[؀-ۿ]/.test(text),requirementLabel,mapRows:()=>[],
+    $:id=>nodes[id]||(nodes[id]={textContent:'',dir:'',classList:{set:new Set(),toggle(name,on){on?this.set.add(name):this.set.delete(name);}}})});
+  vm.runInContext(between('const value = ','const EDGE_NAMES')+between('function requirementsText(','function table('),owner);
+  const brief='مستودع تبريد ولوجستيات على أرض مساحتها 40 × 60 م، الواجهة 40 م على شارع بعرض 20 م من جهة الشمال.\n'
+    +'المبنى دور أرضي واحد لمنطقة التخزين، مع كتلة إدارية من دورين (أرضي + أول).\n- منطقة تخزين مبرّد (+2 إلى +8 درجة).';
+  const rows=[{confirmed:true,evidence:'site_width_m: 40.0',expected:40,id:'site_width_m',metric:'site_width_m',source:'inferred',source_id:'designer:building'},
+    {confirmed:true,evidence:'site_depth_m: 60.0',expected:60,id:'site_depth_m',metric:'site_depth_m',source:'inferred',source_id:'designer:building'},
+    {confirmed:true,evidence:'level_count: 2',expected:2,id:'level_count',metric:'level_count',source:'inferred',source_id:'designer:building'}];
+  const text=owner.requirementsText(rows,brief);
+  assert.equal(text,['• عرض الموقع (م): 40 — من وصفك: «مستودع تبريد ولوجستيات على أرض مساحتها 40 × 60 م»',
+    '• عمق الموقع (م): 60 — من وصفك: «مستودع تبريد ولوجستيات على أرض مساحتها 40 × 60 م»',
+    '• عدد الأدوار: 2 — حدّده المصمم من وصفك'].join('\n'));
+  assert.ok(!/[a-z]_[a-z]|:\s*\d+\.\d/.test(text),'no metric key outside the engineer view: '+text);
+  // Arabic-Indic digits and decimal separators in the owner's words are read too.
+  assert.equal(owner.requirementsText([{metric:'site_width_m',expected:30.1,evidence:'site_width_m: 30.1',source_id:'designer:building'}],
+    'فيلا دور واحد على أرض تقريبًا ٣٠٫١٠ × ٢٨٫٤٨ م، والمدخل من الأسفل.'),'• عرض الموقع (م): 30.1 — من وصفك: «فيلا دور واحد على أرض تقريبًا ٣٠٫١٠ × ٢٨٫٤٨ م»');
+  owner.evidenceText('cwRequirementEvidence',text);
+  assert.equal(nodes.cwRequirementEvidence.dir,'rtl');
+  assert.ok(nodes.cwRequirementEvidence.classList.set.has('cw-owner-text'),'the owner box is styled as text');
+  engineer=true;
+  owner.evidenceText('cwRequirementEvidence',owner.requirementsText(rows,brief));
+  assert.equal(nodes.cwRequirementEvidence.dir,'ltr');
+  assert.ok(!nodes.cwRequirementEvidence.classList.set.has('cw-owner-text'),'the engineer box stays code');
+  assert.deepEqual(JSON.parse(nodes.cwRequirementEvidence.textContent),rows);
+  const css=fs.readFileSync('public/app/styles/connected-workspace.css','utf8');
+  assert.match(css,/#designWorkspace pre\.cw-owner-text \{ direction:rtl; text-align:start; unicode-bidi:plaintext; font:inherit;/);
+  assert.equal((source.match(/evidenceText\('cw(?:RequirementEvidence|Diff)'/g)||[]).length,3,'every write to the two boxes styles them');
+  assert.ok(!/\$\('cw(?:RequirementEvidence|Diff)'\)\.textContent=/.test(source));
+  console.log('PASS: requirement sources are the owner\'s words, right to left in the page\'s lettering');
+}
+{
+  // Live QA 2026-11-30 (A4-6): the read roof was five rooms all named «سطح» in «الغرف والمساحات»,
+  // and the footnote said «الموقع 14.258 × 13.18 م · الدور الثاني» on the roof.
+  const ctx=vm.createContext({value:v=>String(v)});
+  vm.runInContext("const isRoofProjection = p => p?.level_kind === 'roof';"+between('function roofDeck(','// Owner 2026-11-29: «أضف مسبح»'),ctx);
+  const piece=(id,w,d)=>({label:'سطح',source:{room_id:id},rect_xz_m:[0,0,w,d],space_rect_area_m2:w*d});
+  const roof={level_kind:'roof',primitives:[piece('a',4,5),piece('b',3,5),piece('c',5,5),piece('d',6,5),piece('e',6,5)]};
+  const deck=vm.runInContext('roofDeck',ctx)(roof);
+  assert.equal(deck.size,1);
+  const group=deck.get('سطح');
+  assert.equal(group.area,120,'the whole deck: 20 + 15 + 25 + 30 + 30 m²');
+  assert.equal(group.head,roof.primitives[3],'named on its largest piece');
+  assert.equal(vm.runInContext('roofDeck',ctx)({level_kind:null,primitives:roof.primitives}).size,0,'rooms of a floor stay rooms');
+  assert.equal(vm.runInContext('lengthText',ctx)(14.258),'14.26');
+  assert.equal(vm.runInContext('lengthText',ctx)(13.18),'13.18');
+  assert.equal(vm.runInContext('lengthText',ctx)(12),'12');
+  assert.ok(source.includes("' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':floorLabel(p.level_index))"));
+  assert.ok(source.includes("if(piece&&piece.head!==item)continue;"),'the deck is listed once');
+  console.log('PASS: a read roof is one deck in the room list, and the site reads to the centimetre');
+}

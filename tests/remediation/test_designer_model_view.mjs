@@ -146,3 +146,104 @@ async function press({error,origin}){
   assert.equal(revisionNote('lock whole element docks/dock-1 from connected design review'),'lock whole element docks/dock-1 from connected design review');
   console.log('PASS: findings, suggestions and version names read as rooms and Arabic outside the engineer view');
 }
+
+// Live QA 2026-11-30 (A4-2): with the engineer view off the warehouse's design
+// assumptions read «وأُزيحت نقاط الإضاءة وفراغ وفراغ»، «…/x3 وفراغ/فراغ»،
+// «لاتصال anteroom-فراغ» and «z=30.0»: every id that was not a room became the
+// room placeholder «فراغ». An element reads as its kind (of its room), a designer
+// key as what it is, two rooms joined by a hyphen as the two rooms, and a
+// coordinate in words or not at all.
+{
+  const {roleName}=await import('../../public/app/core/plan-labels.mjs');
+  const tStart=source.indexOf('const LOCK_TARGETS='),tEnd=source.indexOf('\nfunction renderVersions(',tStart);
+  const names={'level_0/l0_cold_store':'التخزين المبرّد – الدور الأرضي','/l0_cold_store':'التخزين المبرّد – الدور الأرضي',
+    '/l0_anteroom':'الغرفة العازلة – الدور الأرضي','/l0_staging':'منطقة الاستلام والشحن – الدور الأرضي'};
+  const element=(collection,id,room)=>({source:{kind:'element',collection,element_id:id,room_id:room,template:'level_0',level_index:0}});
+  const packet={projections:[{primitives:['l0_cold_store','l0_anteroom','l0_staging'].map(room_id=>({source:{kind:'space',template:'level_0',room_id}})),
+    source_map:[element('doors','d_ante','l0_cold_store'),element('doors','x3','l0_cold_store'),element('lanes','cross_aisle','l0_cold_store'),
+      element('points','lt_1','l0_cold_store')]}]};
+  let engineer=false;
+  const ctx=vm.createContext({roleName,hasArabic:t=>/[؀-ۿ]/.test(t),engineerIds:()=>engineer,packet,
+    roomName:(template,id)=>names[(template||'')+'/'+id]||'فراغ'});
+  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.text={ownerText};',ctx);
+  const {ownerText}=ctx.text;
+  const lines=[
+    'l0_cold_store: نقص عمقه من الشمال بمقدار 2.6 م (يبدأ الآن من z=30.0)، وأُزيحت نقاط الإضاءة وlabel_at وcross_aisle للحفاظ على مواقعها الوظيفية فوق الرفوف الثابتة.',
+    'l0_cold_store/d_ante: قُلّص عرضه إلى 1.4 م ونُقل ليبقى متراكبًا مع l0_anteroom بعد تقليص الحد الشمالي؛ يُنصح بمراجعة هندسية إضافية لاتصال anteroom-cold_store.',
+    'l0_cold_store/x3 وsite_works/st_x3: أُزيح السلم الخارجي المرتبط +2.6 م جنوبًا ليطابق موقع الباب الجديد على الحافة الشرقية.',
+    'l0_staging: عمّق الامتداد الجنوبي من 9.4 إلى 12 م داخل l0_cold_store مع ثبات الرصيفين؛ أُضيفت نقطتا إضاءة لتغطية المساحة الجديدة.',
+    'أُضيفت نقطة lt_1 عند x=12.5 وz=4 على ارتفاع y=3.2، وأُزيل unknown_thing.'];
+  const owner=lines.map(ownerText);
+  assert.deepEqual(owner,[
+    'التخزين المبرّد – الدور الأرضي: نقص عمقه من الشمال بمقدار 2.6 م، وأُزيحت نقاط الإضاءة وموضع اسم الفراغ والممر العرضي للحفاظ على مواقعها الوظيفية فوق الرفوف الثابتة.',
+    'باب التخزين المبرّد – الدور الأرضي: قُلّص عرضه إلى 1.4 م ونُقل ليبقى متراكبًا مع الغرفة العازلة – الدور الأرضي بعد تقليص الحد الشمالي؛ يُنصح بمراجعة هندسية إضافية لاتصال الغرفة العازلة – الدور الأرضي والتخزين المبرّد – الدور الأرضي.',
+    'باب التخزين المبرّد – الدور الأرضي ودرج أعمال الموقع: أُزيح السلم الخارجي المرتبط +2.6 م جنوبًا ليطابق موقع الباب الجديد على الحافة الشرقية.',
+    'منطقة الاستلام والشحن – الدور الأرضي: عمّق الامتداد الجنوبي من 9.4 إلى 12 م داخل التخزين المبرّد – الدور الأرضي مع ثبات الرصيفين؛ أُضيفت نقطتا إضاءة لتغطية المساحة الجديدة.',
+    'أُضيفت نقطة عند 12.5 م من الطرف الغربي للمخطط و4 م من الطرف الشمالي للمخطط على ارتفاع 3.2 م فوق الأرضية، وأُزيل عنصر في التصميم.']);
+  for(const line of owner){
+    assert.doesNotMatch(line,/فراغ وفراغ|وفراغ\/|\/فراغ|-فراغ|[a-z]_[a-z]|[xyz]=\d/,'no placeholder, id or coordinate: '+line);
+  }
+  engineer=true;
+  assert.deepEqual(lines.map(ownerText),lines,'the engineer view keeps the text as written');
+  console.log('PASS: the design assumptions name each element by its kind, never the bare «فراغ»');
+}
+
+// Live QA 2026-11-30 (A4-3): after «إكمال قيم المجسّم» the status line said
+// «…وأُزيلت العناصر الناقصة التي لا أبعاد لها» when nothing was removed. It says
+// what the completion did, from the counts the server returned.
+{
+  const {roleName}=await import('../../public/app/core/plan-labels.mjs');
+  const tStart=source.indexOf('const LOCK_TARGETS='),tEnd=source.indexOf('\nfunction renderVersions(',tStart);
+  const ctx=vm.createContext({roleName,hasArabic:t=>/[؀-ۿ]/.test(t),engineerIds:()=>false,packet:null,roomName:()=>'فراغ'});
+  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.text={completedStatus};',ctx);
+  const {completedStatus}=ctx.text;
+  const zero={doors:0,windows:0,objects:0,furniture:0};
+  const filledOnly=completedStatus({filled:{...zero,doors:48,furniture:74},removed:zero,walled:27});
+  assert.equal(filledOnly,'حُفظت نسخة جديدة أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة، وأُحيطت فيها الفراغات المغلقة بجدرانها، وكل ذلك مذكور في الافتراضات. راجعها واعتمدها ثم اعرض المجسّم.');
+  assert.doesNotMatch(filledOnly,/أُزيلت/,'nothing removed, no removal said');
+  assert.equal(completedStatus({filled:zero,removed:{...zero,objects:1},walled:0}),
+    'حُفظت نسخة جديدة أُزيلت منها العناصر الناقصة التي لا أبعاد لها، وكل ذلك مذكور في الافتراضات. راجعها واعتمدها ثم اعرض المجسّم.');
+  assert.match(completedStatus({filled:{doors:1},removed:{objects:2},walled:3}),/بقيم افتراضية معلنة، أُحيطت فيها الفراغات المغلقة بجدرانها، وأُزيلت منها العناصر الناقصة/);
+  assert.equal(source.match(/status\(completedStatus\(data\?\.completed_3d\)\)/g)?.length,1,'the button says it from the returned counts');
+  console.log('PASS: «إكمال قيم المجسّم» says a removal only when the completion removed something');
+}
+
+// Owner journey 2026-11-30: the designer's model said «المخطط المعتمد هو المرجع» while
+// nothing was approved. A draft says it is the draft's model and not approved yet.
+{
+  const tStart=source.indexOf('function designerModelNote('),tEnd=source.indexOf('const beforeEdits=',tStart);
+  assert.ok(tStart>0&&tEnd>tStart,'the note is found');
+  const ctx=vm.createContext({});
+  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.note=designerModelNote;',ctx);
+  const history=[{revision_id:'R1',state:'APPROVED'},{revision_id:'R2',state:'DRAFT'}];
+  assert.match(ctx.note({history},'R1'),/المخطط المعتمد هو المرجع/);
+  const draft=ctx.note({history},'R2');
+  assert.doesNotMatch(draft,/المخطط المعتمد هو المرجع/,'a draft is not called approved');
+  assert.match(draft,/^هذا مجسّم المصمم كما سلّمه لهذه المسودة.*لم تُعتمد بعد/);
+  assert.match(ctx.note({history:[]},'R9'),/لم تُعتمد بعد/,'unknown: never claims an approval');
+  assert.ok(source.includes('status(designerModelNote(state,revisionId)+'),'the viewer says it');
+  console.log('PASS: the designer model says whether its version is approved');
+}
+
+// Owner journey 2026-11-30: back at step ٢ after a full design, the page showed the
+// quick generator's A/B/C cards and nothing said the design had finished.
+{
+  const tStart=source.indexOf('function designOrigin('),tEnd=source.indexOf('function syncDesignDone(',tStart);
+  assert.ok(tStart>0&&tEnd>tStart,'the finished-design words are found');
+  const ctx=vm.createContext({DESIGN_NOTE:/^تصميم ACS Designer · task:([0-9a-f-]{36})$/});
+  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.done=designDoneText;',ctx);
+  const task='تصميم ACS Designer · task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0';
+  const designed={head:'R2',history:[{revision_id:'R1',version:1,note:'توليد سريع',state:'DRAFT'},
+    {revision_id:'R2',version:2,note:task,parent_id:'R1',state:'DRAFT'}]};
+  assert.equal(ctx.done(designed),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة V2. راجعها واعتمدها في «المراجعة».');
+  const approved={head:'R2',history:[designed.history[0],{...designed.history[1],state:'APPROVED'}]};
+  assert.equal(ctx.done(approved),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة V2. النسخة معتمدة.');
+  const edited={head:'R3',history:[...designed.history,{revision_id:'R3',version:3,note:'تعديل',parent_id:'R2',state:'DRAFT'}]};
+  assert.equal(ctx.done(edited),null,'after an edit or another generation, step ٢ is a new step');
+  assert.equal(ctx.done({head:'R1',history:designed.history.slice(0,1)}),null,'a quick design keeps step ٢ as it was');
+  assert.equal(ctx.done(null),null);
+  assert.match(source,/<div id="cwDesignDone" class="cw-card cw-notice" role="status" hidden><h2>التصميم الكامل جاهز<\/h2>/);
+  assert.ok(source.includes("syncDesignDone(uploaded);"),'step ٢ says it whenever it opens');
+  assert.ok(source.includes("options.hidden=uploaded||!open;"),'the quick cards wait behind their own button');
+  console.log('PASS: step ٢ says the full design is finished before offering quick alternatives');
+}

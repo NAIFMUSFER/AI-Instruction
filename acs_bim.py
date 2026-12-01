@@ -1849,7 +1849,11 @@ def stage_import(text, file_name=None, options=None, import_id=None, imported_at
                 issues.append(issue("BIM_GEOMETRY_LOSS", "WARNING", "#%d" % eid,
                                     "space geometry is not a mappable rectangle"))
             rec["geometry"] = g
-            rec["properties"]["number"] = long_name if isinstance(long_name, str) else None
+            # ACS's plan export names the space in LongName and keeps its plan id in
+            # ACS_SpaceSource.RoomId (owner journey 2026-11-30); other files keep LongName.
+            room_id = (unstated.get(eid) or {}).get("RoomId")
+            rec["properties"]["number"] = room_id if isinstance(room_id, str) else (
+                long_name if isinstance(long_name, str) else None)
         elif t in ("IFCWALL", "IFCWALLSTANDARDCASE"):
             rec["canonical_kind"] = "wall"
             length = _axis_length(step, e)
