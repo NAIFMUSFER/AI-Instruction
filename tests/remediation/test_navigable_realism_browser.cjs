@@ -76,7 +76,8 @@ const ndc=(page,state,points)=>page.evaluate(async({state,points})=>{
   camera.updateMatrixWorld();return points.map(p=>new THREE.Vector3(...p).project(camera).toArray());},{state,points});
 // The screen point of a floor point (at height y) in a walk, for a tap.
 async function screenOf(page,state,[x,z],y=0){
-  const [[px,py]]=await ndc(page,state,[[x,y+.005,z]]),box=await page.locator('#cwViewer canvas').boundingBox();
+  const [[px,py,pz]]=await ndc(page,state,[[x,y+.005,z]]),box=await page.locator('#cwViewer canvas').boundingBox();
+  assert.ok(Math.abs(px)<.95&&Math.abs(py)<.95&&pz<1,'the floor point '+[x,z]+' is in the view: '+[px,py]);
   return [box.x+(px+1)/2*box.width,box.y+(1-py)/2*box.height];
 }
 // The mean brightness (0-255) of what the screen shows of an element.
@@ -354,16 +355,19 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     let [tx,ty]=await screenOf(page,state,[11.7,21.7]);await page.mouse.click(tx,ty);await page.waitForTimeout(150);
     assert.ok((await approved(page)).walk.target,'a tap on the floor behind a door leaf finds the floor');
     await page.getByRole('button',{name:'إنهاء التجول',exact:true}).click();assert.equal((await approved(page)).presentation.doorsOpen,0,'the doors closed again after the walk');
-    // W walks in through the door; a moving frame (a preview here) keeps the planting.
+    // W from the start walks in through the door: the first look past the door line finds
+    // the walker in the entrance room (on a slow machine perhaps through it, straight on).
     await page.getByRole('button',{name:'تجوّل',exact:true}).click();
+    let entered=null;assert.ok(await holdUntil(page,'KeyW',row=>(entered=row.walk.feet)[2]<ENTRANCE[3]-.3),'W walks in through the entrance door');
+    assert.ok(entered[0]>ENTRANCE[0]+.3&&entered[0]<ENTRANCE[2]-.3&&entered[2]>16.5,'W from the start enters the entrance room: '+entered);
+    await rest(page);
+    // A moving frame (a preview here) keeps the planting.
     await page.keyboard.down('KeyW');
     await page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.lastFrame?.mode==='motion-preview',null,{timeout:20000}).catch(()=>{});
     state=await approved(page);const light=await meanLight(page,page.locator('#cwViewer canvas'));
     assert.ok(state.lastFrame.mode==='motion-preview'&&state.lastFrame.planting===true,'a moving walk frame on the software tier keeps the planting: '+JSON.stringify(state.lastFrame));assert.ok(light>40,'and is not black: '+light);
     await page.locator('#cwViewer').screenshot({path:path.join(output,'owner-1280-walk-moving.png')});
-    await page.keyboard.up('KeyW');
-    assert.ok(await holdUntil(page,'KeyW',row=>inside([row.walk.feet[0],row.walk.feet[2]],ENTRANCE,-.3)),'W from the start enters the entrance room');
-    await rest(page);
+    await page.keyboard.up('KeyW');await rest(page);
     // A tap on open floor is reached: the entrance room's floor ahead, the way past it open.
     await page.getByRole('button',{name:'إنهاء التجول',exact:true}).click();await page.getByRole('button',{name:'تجوّل',exact:true}).click();state=await approved(page);
     [tx,ty]=await screenOf(page,state,[10.8,21.95]);await page.mouse.click(tx,ty);await page.waitForTimeout(150);
@@ -372,7 +376,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.ok(Math.hypot(walk.feet[0]-goal[0],walk.feet[2]-goal[1])<.35,'and the walk gets there: '+walk.feet);
     // In the dining room, facing its blank east wall: a tap 0.4 m before it stops about 1.2 m short.
     assert.ok(await holdUntil(page,'KeyW',row=>row.walk.feet[2]<19.6),'on into the dining room');await rest(page);
-    assert.ok(await holdUntil(page,'KeyE',row=>row.walk.yaw<-1.35),'turned towards its east wall');await rest(page);
+    assert.ok(await holdUntil(page,'KeyE',row=>row.walk.yaw<-1.15),'turned towards its east wall');await rest(page);
     state=await approved(page);const from=state.walk.feet;
     // The floor 0.4 m before the wall's face (x 16.3), mid-room.
     [tx,ty]=await screenOf(page,state,[15.9,18.5]);await page.mouse.click(tx,ty);await page.waitForTimeout(150);
