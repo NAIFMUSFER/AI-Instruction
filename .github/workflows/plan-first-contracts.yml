@@ -11,6 +11,7 @@ on:
       - '.github/workflows/plan-review-ui.yml'
       - 'acs_plan_review.py'
       - 'acs_plan_integrity.py'
+      - 'acs_room_dimensions.py'
       - 'acs_plot_rules.py'
       - 'acs_floor_layout.py'
       - 'acs_workspace_service.py'

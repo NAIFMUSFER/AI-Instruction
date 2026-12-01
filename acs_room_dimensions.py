@@ -537,7 +537,9 @@ def enlarge(model, requirements, brief="", grow=True):
             notes.append("اتسع المبنى لـ%d٪ فقط من الزيادة المطلوبة في %s؛ الباقي مقاس مقترح لاعتمادك."
                          % (round(step * 100), word))
     if maps["x"] or maps["z"]:
-        _apply(out, maps["x"] or (lambda v: v), maps["z"] or (lambda v: v))
+        cut = _apply(out, maps["x"] or (lambda v: v), maps["z"] or (lambda v: v))
+        if cut:
+            notes.append("قصّر حدّ الأرض ما حول المبنى بعد تكبيره: %s؛ راجعها." % "، ".join("«%s»" % n for n in cut[:8]))
         notes.append("كبرت الغرف ذات المقاسات المطلوبة إلى مقاسها الصافي بين أوجه الجدران حيث اتسع المبنى، "
                      "وتحركت الغرف الأخرى معها دون أن تصغر.")
     for row, rooms in size_targets(out, rows):
@@ -552,7 +554,9 @@ def enlarge(model, requirements, brief="", grow=True):
 
 
 def _apply(model, fx, fz):
-    """Every room, opening and site item moved by the coordinate maps."""
+    """Every room, opening and site item moved by the coordinate maps; the names
+    of the site items the plot edge cut shorter."""
+    cut = []
     for template, floor in (model.get("floors") or {}).items():
         for room in floor.get("rooms") or []:
             if not isinstance(room, dict) or not isinstance(room.get("rect"), list):
@@ -570,15 +574,28 @@ def _apply(model, fx, fz):
             room["rect"] = [round(nx0, 4), round(nz0, 4), round(nx1 - nx0, 4), round(nz1 - nz0, 4)]
     site = model.get("site") if isinstance(model.get("site"), dict) else None
     if site is None or not (_num(site.get("w")) and _num(site.get("d"))):
-        return
+        return cut
+    # A site item stays where it is unless the grown ground floor now covers it;
+    # then it moves with the building, cut at the plot edge.
+    ground = next((t for t, lv in _templates(model) if lv.get("index") == 0 and lv.get("kind") != "roof"), None)
+    built = [r["rect"] for r in (model["floors"].get(ground) or {}).get("rooms") or []
+             if isinstance(r, dict) and isinstance(r.get("rect"), list)] if ground else []
+
+    def covered(rect):
+        return any(min(rect[0] + rect[2], b[0] + b[2]) - max(rect[0], b[0]) > 0.01 and
+                   min(rect[1] + rect[3], b[1] + b[3]) - max(rect[1], b[1]) > 0.01 for b in built)
     for key in ("features", "garden", "paths"):
         for item in site.get(key) or []:
             rect = item.get("rect") if isinstance(item, dict) else None
-            if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
+            if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)) or not covered(rect):
                 continue
             x0 = min(max(fx(rect[0]), 0.0), site["w"])
             x1 = min(max(fx(rect[0] + rect[2]), 0.0), site["w"])
             z0 = min(max(fz(rect[1]), 0.0), site["d"])
             z1 = min(max(fz(rect[1] + rect[3]), 0.0), site["d"])
             if x1 - x0 > 0.05 and z1 - z0 > 0.05:
-                item["rect"] = [round(x0, 4), round(z0, 4), round(x1 - x0, 4), round(z1 - z0, 4)]
+                moved = [round(x0, 4), round(z0, 4), round(x1 - x0, 4), round(z1 - z0, 4)]
+                if moved[2] < rect[2] - 0.01 or moved[3] < rect[3] - 0.01:
+                    cut.append(str(item.get("name") or item.get("id") or key)[:40])
+                item["rect"] = moved
+    return cut

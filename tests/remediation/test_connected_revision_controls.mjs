@@ -89,7 +89,10 @@ function setup(){
   assert.deepEqual(JSON.parse(owner.requirementsText(rows)),rows,'the engineer view keeps the rows as stored');
   assert.deepEqual(JSON.parse(owner.diffText(diff)),diff);
   for(const [area,shown] of [[20.384,'20.4'],[14.4,'14.4'],[30,'30'],[17.28,'17.3'],[null,'غير متحقق']])assert.equal(vm.runInContext('areaText',owner)(area),shown);
-  assert.ok(source.includes("label+' · '+areaText(item.space_rect_area_m2)+' م²'"),'the room list shows areas with one decimal');
+  // Owner 2026-12-01: the room list gives the clear size and net area (one decimal), the
+  // rectangle's area only when the server sent no clear size (this pinned the rectangle's before).
+  assert.ok(source.includes("sizeLabel(clear[0],clear[1])+' م · '+areaText(clear[2])+' م² صافية':areaText(item.space_rect_area_m2)+' م²'"),
+    'the room list shows clear sizes and areas with one decimal');
   console.log('PASS: requirements and the version diff read in Arabic outside the engineer view; areas with one decimal');
 }
 {
