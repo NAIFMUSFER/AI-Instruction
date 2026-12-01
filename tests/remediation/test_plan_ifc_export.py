@@ -124,6 +124,32 @@ class ApprovedIfcExportTests(unittest.TestCase):
             self.assertTrue(Path(str(out) + ".baseline.json").exists())
             self.assertTrue(X.verify_ifc_export(out)["ok"])
 
+    def test_a_space_is_named_in_arabic_and_keeps_its_id_beside_its_name(self):
+        """Owner journey 2026-11-30: IfcSpace LongName held the plan's ids («level_0_closet_1»)
+        beside the Arabic Name. LongName is the space's name and floor; the id is ACS_SpaceSource.RoomId,
+        which ACS's own importer reads back."""
+        import acs_bim
+        ws, rev = approved_workspace(residential_model())
+        rooms = {r["id"]: r.get("role") for level in rev.model["levels"]
+                 for r in rev.model["floors"][level["template"]]["rooms"]}
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "names.ifc"
+            X.export_approved_ifc(ws, rev.id, out)
+            text = out.read_text(encoding="utf-8")
+        staged = acs_bim.stage_import(text, "names.ifc", {}, None, "1970-01-01T00:00:00")
+        self.assertTrue(staged["valid"], staged["issues"][:3])
+        spaces = [e for e in staged["staging"]["entities"] if e["canonical_kind"] == "space"]
+        self.assertEqual(sorted(e["properties"]["number"] for e in spaces), sorted(rooms), "the ids read back")
+        import re
+        names = re.findall(r"IFCSPACE\('[^']*',#\d+,'([^']*)',\$,\$,#\d+,#\d+,'([^']*)'", text)
+        self.assertEqual(len(names), len(rooms))
+        decode = lambda v: re.sub(r"\\X2\\([0-9A-F]+)\\X0\\", lambda m: bytes.fromhex(m.group(1)).decode("utf-16-be"), v)
+        self.assertEqual(sorted(decode(long) for _, long in names), ["صالة – الدور الأرضي", "غرفة نوم – الدور الأرضي"],
+                         "rooms named only by their ids read as their use and floor")
+        for name, long in names:
+            self.assertNotIn(long, rooms, "LongName is never a plan id")
+        self.assertEqual(text.count("'ACS_SpaceSource'"), len(rooms))
+
     def test_plan_ifc_carries_the_plans_elements_never_exporter_placeholders(self):
         """QA E-4 (2026-11-29): the approved IFC carries the walls, openings, slabs and
         area quantities the approved sheets draw. The general exporter's placeholder

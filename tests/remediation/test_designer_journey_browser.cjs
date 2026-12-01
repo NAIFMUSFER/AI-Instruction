@@ -259,13 +259,13 @@ async function journey(page,width,actions){
  await phaseIs(page,'REVIEW');
  assert.equal(await page.locator('#cwJobPhase').textContent(),'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين');
  await delay(2500);   // past the next one-second tick of the elapsed clock
- assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم، والمعتاد ١٥ إلى ٣٠ دقيقة\./,'the designer\'s working minutes stay shown between polls');
+ assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم، والمعتاد 15 إلى 30 دقيقة\./,'the designer\'s working minutes stay shown between polls');
  // Live 2026-11-29: at 40 minutes the card still promised «١٥ إلى ٣٠ دقيقة». Past
  // 30 it says the design is taking longer than usual and is still working.
  await designer('long');
  await page.waitForFunction(()=>/مضت 35 دقيقة من عمل المصمم\. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة\./
   .test(document.querySelector('#cwJobHeartbeat')?.textContent||''),null,{timeout:30000});
- assert.ok(!(await page.locator('#cwJobHeartbeat').textContent()).includes('١٥ إلى ٣٠'),'no longer the usual time once past it');
+ assert.ok(!(await page.locator('#cwJobHeartbeat').textContent()).includes('15 إلى 30'),'no longer the usual time once past it');
  const phases=(await page.evaluate(()=>window.__phases)).filter(p=>['SUBMITTING','UNDERSTANDING','LAYOUT','REVIEW'].includes(p));
  assert.deepEqual(phases,['SUBMITTING','UNDERSTANDING','LAYOUT','REVIEW'],'progress phases in order');
  // 4. A reload during the run keeps following the same job. At 1280 px the page's

@@ -68,6 +68,15 @@ print(json.dumps({'living': Q.LIVING_TARGET_M2, 'titles': Q.OPTION_TITLES, 'code
     }
   }
   for (const code of server.codes) assert.ok(APARTMENT_ISSUE_NAMES[code], code);
+  // Owner journey 2026-11-30: the residential access and room-width notes have their own titles.
+  const access = python(`
+import re, acs_residential_access as A
+src = open(A.__file__, encoding='utf-8').read()
+print(json.dumps(sorted(set(re.findall(r"'code':'([A-Z_]+)'", src)))))`, null);
+  assert.ok(access.includes('ROOM_TOO_NARROW'), access);
+  const pageNames = /const issueNames = (\{[^;]*\});/.exec(source)[1];
+  for (const code of access) assert.ok(APARTMENT_ISSUE_NAMES[code] || pageNames.includes(code + ':'), 'a title for ' + code);
+  assert.equal(APARTMENT_ISSUE_NAMES.ROOM_TOO_NARROW, 'غرفة أضيق من الحد العملي لاستخدامها');
 });
 
 // ── minimal DOM: the step-١ plot module and the step-٢ residential cards ───

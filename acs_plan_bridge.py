@@ -33,21 +33,94 @@ _REASON_MAX_CHARS = 200
 _PLAN_ID = re.compile(r'(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+(?![A-Za-z0-9_])')
 
 
+# Live QA 2026-11-30 (A4-2): the designer's assumptions name elements and keys
+# of the plan, not only rooms («وأُزيحت نقاط الإضاءة وlabel_at وcross_aisle»,
+# «l0_cold_store/d_ante»، «z=30.0»). An element reads as its kind (of its room),
+# a designer key as what it is, a coordinate in words; the page's ownerText
+# (public/app/ui/connected-workspace.mjs) reads them with the same words.
+ELEMENT_WORDS = {'doors': 'باب', 'windows': 'نافذة', 'docks': 'رصيف', 'lanes': 'ممر', 'racks': 'رفوف',
+                 'stations': 'محطة عمل', 'furniture': 'قطعة أثاث', 'points': 'نقطة', 'objects': 'عنصر'}
+ID_WORDS = {'label_at': 'موضع اسم الفراغ', 'cross_aisle': 'الممر العرضي', 'main_aisle': 'الممر الرئيسي',
+            'side_aisle': 'الممر الجانبي', 'fire_lane': 'ممر الإطفاء', 'site_works': 'أعمال الموقع',
+            'light_points': 'نقاط الإضاءة', 'floor_level': 'منسوب الأرضية', 'wall_h': 'ارتفاع الجدار',
+            'floor_height': 'ارتفاع الدور'}
+ID_KINDS = ((re.compile(r'^(?:st|stair|stairs|steps?|ramp)(?:_|\d|$)'), 'درج'),
+            (re.compile(r'^(?:d|door)(?:_|\d|$)'), 'باب'), (re.compile(r'^(?:w|win|window)(?:_|\d|$)'), 'نافذة'),
+            (re.compile(r'^(?:lt|light|lights|lamp)(?:_|\d|$)'), 'نقطة إضاءة'),
+            (re.compile(r'^(?:dk|dock)(?:_|\d|$)'), 'رصيف'), (re.compile(r'^(?:rk|rack)(?:_|\d|$)'), 'رفوف'),
+            (re.compile(r'^(?:ln|lane|aisle)(?:_|\d|$)'), 'ممر'), (re.compile(r'^(?:x|exit)(?:_|\d|$)'), 'مخرج'),
+            (re.compile(r'^(?:conn|link|connection)(?:_|\d|$)'), 'اتصال'))
+_PLAN_PATH = re.compile(r'(?<![A-Za-z0-9_/])([A-Za-z][A-Za-z0-9_-]*)/([A-Za-z][A-Za-z0-9_-]*)(?![A-Za-z0-9_/])')
+_PLAN_PAIR = re.compile(r'(?<![A-Za-z0-9_-])([a-z][a-z0-9_]*)-([a-z][a-z0-9_]*)(?![A-Za-z0-9_-])')
+_COORD_ASIDE = re.compile(r'\s*\([^()]*(?<![A-Za-z])[xyz]\s*=\s*[-+]?\d+(?:\.\d+)?[^()]*\)')
+_COORD = re.compile(r'(?<![A-Za-z])([xyz])\s*=\s*([-+]?\d+(?:\.\d+)?)')
+_AXIS_WORDS = {'x': 'من الطرف الغربي للمخطط', 'z': 'من الطرف الشمالي للمخطط', 'y': 'فوق الأرضية'}
+
+
+def _kind_word(element_id: str, elements: dict) -> str | None:
+    if element_id in ID_WORDS:
+        return ID_WORDS[element_id]
+    if element_id in elements:
+        return ELEMENT_WORDS.get(elements[element_id][0], 'عنصر')
+    return next((word for pattern, word in ID_KINDS if pattern.match(element_id)), None)
+
+
 def owner_words(text: str, model: dict | None = None) -> str:
     """``text`` without the plan's raw ids: a room's id becomes its name when the
-    text does not already say it, any other id is left out."""
-    names = {}
+    text does not already say it, an element's or a designer key's id what it is
+    (a door, a lane, the label's position…), any other id is left out; a
+    coordinate («z=30.0») reads in metres, or goes with the aside that states it."""
+    names, elements = {}, {}
     floors = model.get('floors') if isinstance(model, dict) and isinstance(model.get('floors'), dict) else {}
     for floor in floors.values():
         for room in (floor.get('rooms') if isinstance(floor, dict) else None) or []:
-            if isinstance(room, dict) and isinstance(room.get('id'), str) and isinstance(room.get('name'), str) \
-                    and room['name'].strip():
+            if not isinstance(room, dict) or not isinstance(room.get('id'), str):
+                continue
+            if isinstance(room.get('name'), str) and room['name'].strip():
                 names[room['id']] = room['name'].strip()
+            for collection in ELEMENT_WORDS:
+                for item in room.get(collection) if isinstance(room.get(collection), list) else []:
+                    if isinstance(item, dict) and isinstance(item.get('id'), str):
+                        elements.setdefault(item['id'], (collection, room['id']))
+
+    def room_id(value):   # the room's id, or its id without the level prefix («cold_store»)
+        if value in names:
+            return value
+        ends = [r for r in names if r.endswith('_' + value)]
+        return ends[0] if len(ends) == 1 else None
+
+    def room_word(value):
+        found = room_id(value)
+        return '«' + names[found] + '»' if found else None
+
+    def pair(match):
+        a, b = room_word(match.group(1)), room_word(match.group(2))
+        return a + ' و' + b if a and b else match.group(0)
+
+    def path(match):
+        outer, inner = match.group(1), match.group(2)
+        if not (re.search(r'[\d_]', outer + inner) or outer in names or inner in elements):
+            return match.group(0)
+        element = elements.get(inner)
+        if room_id(outer) and element and element[1] == room_id(outer):
+            return ELEMENT_WORDS.get(element[0], 'عنصر') + ' ' + room_word(outer)
+        words = [w for w in (_kind_word(inner, elements) or room_word(inner),
+                             room_word(outer) or _kind_word(outer, elements)) if w]
+        return ' '.join(words)
 
     def named(match):
-        name = names.get(match.group(0))
-        return '«' + name + '»' if name and name not in text else ''
-    out = _PLAN_ID.sub(named, text)
+        found = room_id(match.group(0))
+        name = names.get(found) if found else None
+        if name:
+            return '«' + name + '»' if name not in text else ''
+        word = _kind_word(match.group(0), elements)
+        return word if word and not match.string[:match.start()].rstrip().endswith(word) else ''
+    out = _PLAN_PATH.sub(path, text)
+    out = _PLAN_PAIR.sub(pair, out)
+    out = _COORD_ASIDE.sub('', out)
+    out = _COORD.sub(lambda m: '%s م %s' % (('%.2f' % float(m.group(2))).rstrip('0').rstrip('.'),
+                                           _AXIS_WORDS[m.group(1)]), out)
+    out = _PLAN_ID.sub(named, out)
     out = re.sub(r'(«|\()\s*(»|\))', '', out)
     out = re.sub(r'\s+([،؛:.!?»)])', r'\1', out)
     out = re.sub(r'[،؛:]+([.!?]|$)', r'\1', out)

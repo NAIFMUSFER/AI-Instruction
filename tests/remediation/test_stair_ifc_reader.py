@@ -50,6 +50,16 @@ def physical_ifc_id(model_hash, canonical_id):
     return ''.join(alphabet[(value >> shift) & 63] for shift in range(126, -1, -6))
 
 
+
+def space_room_id(space):
+    """The plan id of an exported space: its ACS_SpaceSource RoomId, or for a roof
+    reference the room part of its CanonicalId (LongName is its Arabic name)."""
+    import ifcopenshell.util.element
+    psets = ifcopenshell.util.element.get_psets(space)
+    if 'ACS_SpaceSource' in psets:
+        return psets['ACS_SpaceSource']['RoomId']
+    return psets['ACS_RoofReference']['CanonicalId'].rsplit('.', 1)[1]
+
 class ConnectedStairIfcReader(unittest.TestCase):
     def test_approved_fallback_exports_exact_physical_spaces_only(self):
         brief = 'عمارة دورين، كل دور شقتين. جهة الشارع: جنوب'
@@ -199,7 +209,9 @@ class ConnectedStairIfcReader(unittest.TestCase):
             for space in list(spaces) + list(roof_references):
                 is_roof = space.is_a('IfcSpatialZone')
                 storey_id, room_id, bounds, source = (expected_roofs if is_roof else expected_spaces)[space.GlobalId]
-                self.assertEqual(space.LongName, room_id)
+                self.assertEqual(space_room_id(space), room_id)
+                self.assertNotEqual(space.LongName, room_id, 'LongName is the space\'s readable name, not its id')
+                self.assertRegex(space.LongName, '[\u0600-\u06FF]')
                 if is_roof:
                     self.assertNotIn(space.GlobalId, containers)
                     self.assertEqual(space.PredefinedType, 'USERDEFINED')
@@ -269,7 +281,7 @@ class DesignerWarehouseIfcReader(unittest.TestCase):
         for product in parsed.by_type('IfcElement'):
             if not product.is_a('IfcOpeningElement'):
                 z_range(product)
-        spaces = {s.LongName: s for s in parsed.by_type('IfcSpace')}
+        spaces = {space_room_id(s): s for s in parsed.by_type('IfcSpace')}
         self.assertEqual(z_range(spaces['l0_cold_store']), (1.2, 12.2), 'dock level +1.20, 11 m above its floor')
         self.assertEqual(z_range(spaces['l0_lobby']), (0.15, 3.95))
         external = [w for w in parsed.by_type('IfcWall')

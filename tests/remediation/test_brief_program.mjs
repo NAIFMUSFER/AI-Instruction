@@ -261,6 +261,22 @@ const cases = [
     assert.throws(()=>buildStatedProgram({brief:'فيلا',levels:'2.5'}),/عددًا صحيحًا موجبًا/);
     assert.throws(()=>buildStatedProgram({brief:'فيلا',width:'-3'}),/قيمة موجبة بالمتر/);
   }],
+  ['An approximate plot size in Arabic-Indic digits is read for the owner to confirm (journey 2026-11-30)', () => {
+    // «اقرأ الأرقام من وصفي» read nothing from this sentence, not even a question.
+    const brief='فيلا دور واحد (دور أرضي فقط) على أرض تقريبًا ٣٠٫١٠ × ٢٨٫٤٨ م، والمدخل الرئيسي والمواقف من جهة أسفل المخطط.';
+    const a=analyzeBrief(brief);
+    const plot=a.candidates.filter(c=>/^site_/.test(c.metric));
+    assert.deepEqual(plot.map(c=>[c.metric,c.expected,c.source,c.confirmed]),[['site_width_m',30.1,'inferred',false],['site_depth_m',28.48,'inferred',false]]);
+    assert.equal(plot[0].evidence,'أرض تقريبًا ٣٠٫١٠ × ٢٨٫٤٨ م','the owner\'s own words, as written');
+    const points=Array.from(brief);
+    for(const c of a.candidates)assert.equal(points.slice(c.source_span.start,c.source_span.end).join(''),c.evidence);
+    assert.ok(a.candidates.every(c=>c.source==='inferred'),'an approximate sentence is never read as requested');
+    assert.ok(a.questions.some(q=>q.startsWith('القيمة تقريبية في «فيلا دور واحد')),'the approximation is said');
+    for(const word of ['حوالي','تقريباً'])assert.deepEqual(analyzeBrief('على أرض '+word+' 20 × 25 م').candidates.map(c=>c.expected),[20,25],word);
+    // Only a plot size is tolerated: an approximate building block, a range or an alternative stays a question.
+    for(const text of ['- كتلة المبنى: ١٣ × ١٦ م تقريبًا','أرض 20 × 25 م أو 30 × 30 م تقريبًا','أرض 20-25 × 30 م تقريبًا'])
+      assert.equal(analyzeBrief(text).candidates.length,0,text);
+  }],
 ];
 for(const [name,test] of cases){test();console.log('PASS '+name);}
 console.log('BRIEF PROGRAM: '+cases.length+' passed');

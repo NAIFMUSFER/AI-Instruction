@@ -260,7 +260,20 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     }finally{canvas.width=canvas.height=0;}
   }
   function flag(source){let plan=true;try{plan=planLikeness(source).plan;}catch(e){}$('cwNotPlan').hidden=plan;$('cwNotPlanConfirm').checked=false;}
-  function sync(){const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!$('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters','cwDxfUnit'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
+  // Owner journey 2026-11-30: the panel said «عرض الأرض وعمقها يبقيان للمقياس» and offered
+  // «(العرض × العمق أعلاه)» while the designer-first page keeps those fields behind
+  // «التوليد السريع… (متقدم)». The words follow what the owner can see.
+  function plotWords(){
+    const hidden=root.classList?.contains('cw-designer-first')&&!root.classList.contains('cw-quick-open');
+    $('cwPlotNote').textContent='في وضع رفع المخطط ننقل مخططك كما رسمته، لذلك أخفينا قسم الأرض والارتدادات والمواقف. '
+      +(hidden?'عرض الأرض وعمقها يلزمان للمقياس فقط إن اخترت أن حدود الرسم هي حدود الأرض: اكتبهما في وصفك (مثل «على أرض 30 × 28 م»).'
+        :'عرض الأرض وعمقها (الحقلان أعلاه) يلزمان للمقياس فقط إن اخترت أن حدود الرسم هي حدود الأرض.');
+    const extent=$('cwSourceScale').querySelector('option[value="extent"]');
+    if(extent)extent.textContent='حدود الرسم هي حدود الأرض ('+(hidden?'العرض × العمق كما في وصفك':'العرض × العمق أعلاه')+')';
+  }
+  // The quick generator's fields open and close with the root's classes.
+  if(typeof MutationObserver==='function')new MutationObserver(plotWords).observe(root,{attributes:true,attributeFilter:['class']});
+  function sync(){plotWords();const blocked=uploading||opening||root.getAttribute('aria-busy')==='true'||!$('cwRecoverJob').hidden;$('cwSaveSource').disabled=blocked||!ready||(!$('cwNotPlan').hidden&&!$('cwNotPlanConfirm').checked);for(const id of ['cwStartMode','cwPlanFile','cwPdfPage','cwSavedSource','cwSourceMode','cwSourceScale','cwSourceNorth','cwScaleLabel','cwScaleMeters','cwDxfUnit'])$(id).disabled=blocked;$('cwDeleteSource').disabled=blocked||!selected;}
   $('cwStartMode').addEventListener('change',()=>{$('cwUploadPanel').hidden=$('cwStartMode').value!=='upload';renderFloors();persist();});
   $('cwLevels')?.addEventListener('input',renderFloors);
   $('cwSourceMode').addEventListener('change',persist);
@@ -355,7 +368,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   const STEP2={title:'قراءة مخططك',lead:'سنقرأ مخططك المحفوظ ونحوّله إلى مسودة تراجعها مقابل الأصل. لا يُختار هنا برنامج أو بديل.',note:'القراءة مدفوعة وتبدأ بعد تأكيدك: قراءة واحدة لكل دور، من نصف دقيقة إلى دقيقتين عادةً لكل قراءة، وقد تبلغ نحو خمس دقائق للدور إن أُعيدت قراءته.'};
   let step2Saved=null;
   function step2(uploaded){
-    const card=root.querySelector('[data-step-panel="2"] .cw-card');if(!card)return;
+    const card=root.querySelector('[data-step-panel="2"] .cw-step-intro')||root.querySelector('[data-step-panel="2"] .cw-card');if(!card)return;
     const h=card.querySelector('h2'),p=[...card.querySelectorAll('p')];
     step2Saved??={title:h?.textContent,lines:p.map(n=>n.textContent)};
     if(h)h.textContent=uploaded?STEP2.title:step2Saved.title;

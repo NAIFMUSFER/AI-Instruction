@@ -652,8 +652,20 @@ class WorkspaceMiddleware:
                     result = {"ok": True, "name": row["name"], "media_type": row["media_type"], "data_base64": base64.b64encode(raw).decode("ascii")}
                 elif action == "preview":
                     SERVICE.checked_command(command, {"source_id"})
-                    result = dict(await asyncio.to_thread(SOURCES.preview_of, store, project_id,
-                                                          command.get("source_id")), ok=True)
+                    result = await asyncio.to_thread(SOURCES.preview_of, store, project_id, command.get("source_id"))
+                    redraw = result.pop("redraw", None)
+                    if redraw is not None:
+                        # A DXF preview saved before its Arabic was shaped is drawn again from
+                        # the file (A4-5); if that cannot be done now, the saved one is shown.
+                        import acs_cpu_pool as CPU
+                        try:
+                            drawn = await CPU.run("redraw_plan_preview", args=(redraw,))
+                        except (CPU.PoolSaturated, CPU.PoolTimeout, CPU.WorkerCrashed):
+                            drawn = None
+                        if isinstance(drawn, dict) and "error" not in drawn:
+                            SOURCES.remember_redrawn(redraw, drawn)
+                            result = drawn
+                    result = dict(result, ok=True)
                 elif action == "delete":
                     SERVICE.checked_command(command, {"source_id"})
                     result = dict(await asyncio.to_thread(SOURCES.delete_source, store, project_id, actor_id,
