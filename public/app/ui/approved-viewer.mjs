@@ -245,7 +245,7 @@ export function groundUnder(x,z,feet,surfaces,fallback,step=.45){
 }
 function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=1.6,collide=null,ground=null,pick=null,onFrame,onRest}){
   const feet=start.clone(),keys=new Set(),stick={x:0,y:0,on:false};
-  let yaw=startYaw,pitch=0,vx=0,vz=0,turn=0,frame=0,last=0,drag=null,target=null,stuck=0,steps=0;
+  let yaw=startYaw,pitch=0,vx=0,vz=0,turn=0,frame=0,last=0,drag=null,target=null,stuck=0,steps=0,frames=0,longest=0;
   const clamp=THREE.MathUtils.clamp;
   const pad=element('div',null,stage,'cw-walk-pad');pad.setAttribute('aria-hidden','true');
   pad.style.cssText='position:absolute;right:16px;bottom:16px;z-index:3;width:116px;height:116px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.6);touch-action:none;user-select:none;-webkit-user-select:none';
@@ -287,13 +287,17 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   // 1/30 s so walls still stop the walker. A key or the pad let go between frames
   // first walks the time it was held.
   function advance(now){
-    let total=Math.min(1,Math.max(.001,(now-last)/1000)),settling=false;last=now;
-    while(total>1e-6){const dt=Math.min(total,1/30);total-=dt;settling=step(dt)||settling;}
+    const raw=Math.max(.001,(now-last)/1000),elapsed=Math.min(2,raw);last=now;longest=Math.max(longest,raw);
+    let total=elapsed;
+    while(total>1e-6){const dt=Math.min(total,1/30);total-=dt;step(dt);}
+    // The floor under the feet once per frame: a ray, not needed for every step.
+    let settling=false;
+    if(ground){const y=ground(feet.x,feet.z,feet.y);if(Math.abs(y-feet.y)>.002){feet.y+=(y-feet.y)*(1-Math.exp(-elapsed*14));settling=true;}else feet.y=y;}
     return settling;
   }
   function catchUp(){if(frame&&(keys.size||stick.on))advance(performance.now());}
   function tick(now){
-    frame=0;const settling=advance(now);
+    frame=0;frames++;const settling=advance(now);
     place();onFrame();
     if(keys.size||stick.on||drag||target||vx||vz||turn||settling)frame=requestAnimationFrame(tick);
     else onRest();
@@ -321,16 +325,13 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
       if(next.x!==feet.x||next.z!==feet.z)steps++;
       feet.x=next.x;feet.z=next.z;
     }
-    let settling=false;
-    if(ground){const y=ground(feet.x,feet.z,feet.y);if(Math.abs(y-feet.y)>.002){feet.y+=(y-feet.y)*(1-Math.exp(-dt*14));settling=true;}else feet.y=y;}
     // Walking levels the gaze slowly; looking around keeps it where it is put.
     if(!drag&&(vx||vz)&&pitch)pitch=Math.abs(pitch)<.002?0:pitch*Math.exp(-dt*1.2);
-    return settling;
   }
   place();
   return {
     get moving(){return Boolean(frame);},wake,
-    inspect:()=>({feet:feet.toArray(),eye,yaw,pitch,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps}),
+    inspect:()=>({feet:feet.toArray(),eye,yaw,pitch,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000}),
     stop(){
       if(frame)cancelAnimationFrame(frame);frame=0;
       canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);

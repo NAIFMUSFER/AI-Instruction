@@ -128,9 +128,9 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     const roofed=await approved(page);assert.ok(roofed.presentation.visibleRoofMeshCount>0&&roofed.presentation.ceilingShown,'inside, the approved roof and a ceiling are over the walker');
     await seesCeiling(page,'walking in the hall');
     await page.keyboard.down('KeyD');await page.waitForTimeout(3000);await page.keyboard.up('KeyD');await rest(page);
-    walk=(await approved(page)).walk;assert.ok(walk.feet[0]>=10.625+.28-.01,'the hall\'s west wall stops a step: '+walk.feet);
+    walk=(await approved(page)).walk;assert.ok(walk.feet[0]>=10.625+.28-.01,'the hall\'s west wall stops a step: '+JSON.stringify(walk));
     await page.keyboard.down('KeyA');await page.waitForTimeout(4000);await page.keyboard.up('KeyA');await rest(page);
-    walk=(await approved(page)).walk;assert.ok(walk.feet[0]<=14.375-.28+.01&&walk.feet[0]>13.3,'and its east wall: '+walk.feet);
+    walk=(await approved(page)).walk;assert.ok(walk.feet[0]<=14.375-.28+.01&&walk.feet[0]>13.3,'and its east wall: '+JSON.stringify(walk));
     await page.keyboard.down('KeyW');await page.waitForTimeout(4000);await page.keyboard.up('KeyW');await rest(page);
     walk=(await approved(page)).walk;assert.ok(walk.feet[2]<=14-.125-.28+.01,'the south wall beside the courtyard door stops it: '+walk.feet);
     sameModel(await approved(page));
