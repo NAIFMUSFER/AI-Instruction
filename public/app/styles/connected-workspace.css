@@ -414,6 +414,10 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace #cwAssumptionsCard:not(.cw-open) #cwAssumptions > li:nth-child(n+4){display:none}
 #designWorkspace .cw-approve-card{border-color:var(--cw-accent)}
 #designWorkspace .cw-approve-card #cwApprovalNote:empty{display:none}
+#designWorkspace .cw-grader-ack{border:1px solid var(--cw-warn-border);background:var(--cw-warn-bg);color:var(--cw-warn);border-radius:12px;padding:12px 14px;margin:14px 0}
+#designWorkspace .cw-grader-ack p{margin:0 0 6px;font-weight:600}
+#designWorkspace .cw-grader-ack ul{margin:0 0 4px;padding-inline-start:20px}
+#designWorkspace .cw-grader-ack .cw-check{margin:10px 0 0;color:var(--cw-text)}
 #designWorkspace #cwApprove{width:100%;min-height:52px;font-size:17px}
 #designWorkspace #cwApprovalFix{margin-bottom:6px}
 #designWorkspace .cw-chat-card textarea{min-height:96px}

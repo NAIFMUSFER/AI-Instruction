@@ -608,7 +608,32 @@ async function filesDisagree(page){
  for(const part of [UNCONFIRMED_BUDGET,'عدد الأدراج في التقرير 2، وفي التصميم المحفوظ 1.','يذكر التقرير «غرفة السينما»، ولا يوجد فراغ بهذا الاسم في التصميم المحفوظ.'])
   assert.ok(items.includes(part),'the report lists «'+part+'»: '+items);
  await page.locator('#cwReportViewer button').filter({hasText:'إغلاق التقرير'}).click();
- console.log('PASS a design whose files disagree at 393px: saved, and the grader\'s missing review, the report\'s differences and the missing section said when saved, above the files and atop the report');
+ // Review 2026-12-01 (#2): a design the grader did not finish is approved only with the
+ // owner's own «لم يكتمل التحقق الآلي», which the server checks whatever the page sends.
+ await page.locator('[data-step="3"]').click();
+ await page.locator('#cwGraderAckRow').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwGraderAckText').textContent(),'لم يكتمل التحقق الآلي');
+ assert.deepEqual(await page.locator('#cwGraderReasons li').allTextContents(),[UNCONFIRMED_BUDGET],'the reason is listed');
+ assert.ok((await page.locator('#cwApprovalNote').textContent()).includes('لم يكمل التحقق من هذا التصميم'));
+ await page.locator('#cwApproveConfirm').check();
+ assert.equal(await page.locator('#cwApprove').isDisabled(),true,'the concept box alone does not approve it');
+ const refused=await page.evaluate(async()=>{const session=await window.ACS_AUTH.freshSession(),state=await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',{action:'state'},session.access_token);
+  try{await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/plan/commands',{action:'approve',expected_head:state.head,confirmed:true,acknowledge_concept_only:true},session.access_token);return 'approved';}
+  catch(e){return String(e.code||'')+' '+String(e.message||'');}});
+ assert.ok(refused.startsWith('GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED'),'the server refuses it without the acknowledgement: '+refused);
+ assert.ok(refused.includes('«لم يكتمل التحقق الآلي»'),refused);
+ await page.locator('#cwGraderAck').check();
+ assert.equal(await page.locator('#cwApprove').isDisabled(),false,'both boxes ticked, approval opens');
+ if(SHOTS){await page.locator('.cw-approve-card').scrollIntoViewIfNeeded();await page.locator('.cw-approve-card').screenshot({path:path.join(SHOTS,'grader-acknowledgement-393.png')});}
+ const approve=page.waitForRequest(request=>request.url().endsWith('/plan/commands')&&request.postDataJSON()?.action==='approve');
+ await page.locator('#cwApprove').click();
+ assert.equal((await approve).postDataJSON().acknowledge_grader_unfinished,true);
+ await page.locator('#cwShow3D').waitFor({state:'visible'});
+ const approved=await workspaceState(page);
+ assert.equal(approved.history.find(v=>v.revision_id===approved.head)?.state,'APPROVED');
+ assert.equal(await page.locator('#cwGraderAckRow').isVisible(),false,'an approved version asks nothing more');
+ assert.equal(await fits(page),true,'the approval card fits at 393px');
+ console.log('PASS a design whose files disagree at 393px: saved, and the grader\'s missing review, the report\'s differences and the missing section said when saved, above the files and atop the report; approved only with «لم يكتمل التحقق الآلي», checked by the server');
 }
 
 async function uploadedPlan(page,tmp){

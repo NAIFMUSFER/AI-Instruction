@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from acs_plan_scorecard import measure_plan
-from acs_requirement_metrics import METRICS
+from acs_requirement_metrics import CHECKED_ELSEWHERE, METRICS
 
 SCHEMA = "acs.plan-review/1.0"
 # The largest canonical building one revision may hold, in compact UTF-8 JSON.
@@ -452,6 +452,8 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             issue("REQUIREMENT_NOT_SPECIFIED", rid)
             continue
         kind = r.get("metric")
+        if kind in CHECKED_ELSEWHERE:
+            continue  # the owner's brief numbers and room decisions: checked in review() (acs_brief_check, the verifier)
         if kind not in METRICS:
             issue("REQUIREMENT_METRIC_NOT_SUPPORTED", rid)
             continue
@@ -867,6 +869,13 @@ class PlanWorkspace:
         model = rev.model
         geometry_issues, metrics = _geometry(model)
         program_issues = _program(model, rev.brief, json.loads(rev.requirements_json))
+        # Every number the owner's brief states, against the plan (review
+        # 2026-12-01 #1, acs_brief_check): a difference blocks, the rest are notes.
+        brief_notes = []
+        if not geometry_issues:
+            from acs_brief_check import check as brief_check
+            brief_blocking, brief_notes = brief_check(model, json.loads(rev.requirements_json), rev.brief)
+            program_issues = program_issues + brief_blocking
         issues = geometry_issues + program_issues
         # A room read from the owner's drawing whose drawn shape is not its saved
         # rectangle (an L, or a box cut back over its neighbour) waits for him:
@@ -1002,7 +1011,9 @@ class PlanWorkspace:
                   "model_hash": rev.model_hash, "can_approve": ready, "scopes": scopes,
                   "metrics": metrics, "issues": issues, "construction_approved": False,
                   "coverage": coverage}
-        if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes:
+        advisories = advisories + brief_notes
+        if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes \
+                or brief_notes:
             result["advisories"] = notes + advisories  # never block approval
         if transcription:
             result["transcription"] = True

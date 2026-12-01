@@ -194,7 +194,12 @@ class TranscribedReadsAreApprovedAndExported(Store):
         self.assertTrue(any('تُركت 4 من النوافذ المقروءة' in a for a in assumptions), assumptions)
         view = S.view(self.store, PROJECT, ACTOR)
         self.assertEqual([f for f in view['review_findings'] if f.get('severity') != 'advisory'], [])
-        self.assertFalse([f for f in view['review_findings'] if 'نافذة' in f['message']])
+        # The windows left out raise no finding. A room of the owner's drawing with no window
+        # (r5, the dining room) is a livability note since review 2026-12-01 (#7), never blocking.
+        self.assertFalse([f for f in view['review_findings'] if 'نافذة' in f['message']
+                          and f['code'] != 'ROOM_NO_EXTERIOR_WINDOW'])
+        self.assertEqual({f.get('severity') for f in view['review_findings'] if f['code'] == 'ROOM_NO_EXTERIOR_WINDOW'},
+                         {'advisory'})
         self.assertTrue(view['authority']['can_approve_concept'])
         self.assertEqual(sum(1 for o in view['openings'] if o['kind'] == 'windows'), 5)
         self.approve(rid, acknowledge_transcription=True)

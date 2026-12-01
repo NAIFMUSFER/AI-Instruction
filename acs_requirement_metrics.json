@@ -217,6 +217,113 @@
       "operator": "minimum",
       "label_ar": "min_expansion_reserve_area_m2",
       "brief_supported": false
+    },
+    "stated_plot_m": {
+      "unit": "m",
+      "operator": "equal",
+      "label_ar": "أبعاد الأرض كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_room_size_m": {
+      "unit": "m",
+      "operator": "equal",
+      "label_ar": "مقاس غرفة كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_room_count": {
+      "unit": "count",
+      "operator": "equal",
+      "label_ar": "عدد غرف من نوع كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_room_area_m2": {
+      "unit": "m2",
+      "operator": "equal",
+      "label_ar": "مساحة فراغ كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_setback_m": {
+      "unit": "m",
+      "operator": "minimum",
+      "label_ar": "ارتداد كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_parking_count": {
+      "unit": "count",
+      "operator": "minimum",
+      "label_ar": "عدد المواقف كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_pool_size_m": {
+      "unit": "m",
+      "operator": "equal",
+      "label_ar": "مقاس المسبح كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_dock_count": {
+      "unit": "count",
+      "operator": "equal",
+      "label_ar": "عدد أرصفة التحميل كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_clear_height_m": {
+      "unit": "m",
+      "operator": "minimum",
+      "label_ar": "الارتفاع الصافي كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_units_per_level": {
+      "unit": "count",
+      "operator": "equal",
+      "label_ar": "الشقق في كل دور كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_space_present": {
+      "unit": "count",
+      "operator": "minimum",
+      "label_ar": "فراغ أو عنصر يذكره الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "stated_none": {
+      "unit": "count",
+      "operator": "equal",
+      "label_ar": "أرقام صريحة في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
+    "accepted_room_finding": {
+      "unit": "count",
+      "operator": "equal",
+      "label_ar": "قبول المالك لملاحظة على غرفة",
+      "brief_supported": false,
+      "checked_by": "acs_residential_access",
+      "codes": [
+        "ROOM_NO_EXTERIOR_WINDOW",
+        "ROOM_TOO_NARROW"
+      ]
     }
   }
 }

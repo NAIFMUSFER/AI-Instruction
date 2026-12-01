@@ -1,0 +1,1018 @@
+"""The owner's own numbers, read from his brief and held against the design.
+
+Review 2026-12-01 (#1): a designer's design was reviewed against the plot and
+the floor count only, and its import wrote the designer's own values as the
+requirement rows («inferred», source designer:building), so the design was
+compared with itself. Here every explicit number of the brief that ACS can
+measure becomes a requested row, its words quoted from the brief: rooms by type
+and count, room sizes and areas, setbacks, parking (#11), a pool, loading docks,
+the clear height, flats per floor, and the facilities a program list names (a
+tank, a prayer room ...). ``check`` holds each row against the design: lengths
+within LENGTH_TOL, areas within AREA_TOL, counts exact. A difference blocks
+approval and is said in plain Arabic; what the design cannot show is a note.
+
+Read only and deterministic: no provider call, nothing here changes a model.
+A number the brief states in a way this reader does not know is not read; the
+rows say what was read, and nothing is guessed from the design.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+LENGTH_TOL = 0.05      # m, a stated length (owner 2026-12-01)
+AREA_TOL = 0.03        # 3 % of a stated area
+SOURCE_ID = "brief:text"
+DESIGNER_SOURCE = "designer:building"   # rows the import copied from the design itself (before #1)
+MAX_ROWS = 80
+NONE_STATED = "stated_none"
+
+# The metrics this module reads and checks (acs_requirement_metrics.json marks
+# them "checked_by": "acs_brief_check"; acs_plan_review._program skips them).
+METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
+           "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
+           "stated_clear_height_m", "stated_units_per_level", "stated_space_present", NONE_STATED)
+# A mismatch on these may be settled by the owner taking the design's value.
+ACCEPTABLE = ("stated_room_count", "stated_room_area_m2", "stated_setback_m", "stated_dock_count",
+              "stated_units_per_level", "stated_space_present")
+
+# ── text ─────────────────────────────────────────────────────────────────────
+_DIGITS = {ord(c): str(i) for i, c in enumerate("٠١٢٣٤٥٦٧٨٩")}
+_DIGITS.update({ord(c): str(i) for i, c in enumerate("۰۱۲۳۴۵۶۷۸۹")})
+_DIGITS.update({ord("٫"): ".", ord("٬"): ",", ord("أ"): "ا", ord("إ"): "ا", ord("آ"): "ا", ord("ٱ"): "ا",
+                ord("ة"): "ه", ord("ى"): "ي", ord("ـ"): None})
+_MARKS = re.compile("[ً-ْٰ]")
+
+
+def normal(text):
+    """(text with ASCII digits and plain Arabic letters, original index of each character)."""
+    out, where = [], []
+    for i, ch in enumerate(text if isinstance(text, str) else ""):
+        if _MARKS.match(ch):
+            continue
+        ch = ch.translate(_DIGITS)
+        if not ch:
+            continue
+        out.append(ch)
+        where.append(i)
+    return "".join(out), where
+
+
+def plain(text):
+    return normal(text)[0].lower()
+
+
+NUM = r"\d+(?:\.\d+)?"
+_WORDS = {"واحد": 1, "واحده": 1, "اثنان": 2, "اثنين": 2, "اثنتان": 2, "اثنتين": 2, "ثلاث": 3, "ثلاثه": 3,
+          "اربع": 4, "اربعه": 4, "خمس": 5, "خمسه": 5, "ست": 6, "سته": 6, "سبع": 7, "سبعه": 7, "ثمان": 8,
+          "ثماني": 8, "ثمانيه": 8, "تسع": 9, "تسعه": 9, "عشر": 10, "عشره": 10}
+_WORD = "|".join(sorted(_WORDS, key=len, reverse=True))
+COUNT = r"(?P<n>\d{1,3}|" + _WORD + r")"
+_B = r"(?<![\w.])"          # no letter, digit or decimal point before
+_E = r"(?![\w])"
+_BY = r"\s*(?:م(?:تر)?\s*)?[×xX*]\s*"
+_TAIL = r"[^\s،.؛:()]*"
+_NEGATED = re.compile(r"(?:^|\s)(?:بدون|بلا|دون|لا|ليس|ليست|غير|ما\s+فيه|ما\s+نبي|مانبي|without|no)\s+(?:\S+\s+){0,1}$")
+_LATER = re.compile(r"^\W{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)")
+
+
+def _count(value):
+    value = value.strip()
+    return int(value) if value.isdigit() else _WORDS.get(value)
+
+
+def _f(value):
+    value = round(float(value), 2)
+    return str(int(value)) if value == int(value) else ("%.2f" % value).rstrip("0").rstrip(".")
+
+
+def _pair(a, b):
+    return _f(a) + " × " + _f(b) + " م"
+
+
+# ── the vocabulary of rooms ─────────────────────────────────────────────────
+# family: (roles, Arabic name words in a room's own name, label)
+FAMILIES = {
+    "bedroom": ({"bedroom", "master_bedroom", "guest_bedroom", "master"}, r"غرف\S*\s+(?:ال)?نوم|(?:^|\s)(?:ال)?نوم(?:\s|$)", "غرف النوم"),
+    "majlis": ({"majlis"}, r"مجلس|مجالس", "المجلس"),
+    "dining": ({"dining"}, r"طعام", "غرفة الطعام"),
+    "living": ({"living", "family", "family_living", "living_room"}, r"صال[هت](?!\s+(?:ال)?طعام)|معيش", "الصالة"),
+    "kitchen": ({"kitchen"}, r"مطبخ|مطابخ", "المطبخ"),
+    "maid_room": ({"maid_room"}, r"خادم", "غرفة الخادمة"),
+    "driver_room": ({"driver_room"}, r"سائق", "غرفة السائق"),
+    "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
+                  "accessible_toilet", "toilet_accessible", "ensuite"}, r"حمام|دور\S*\s+(?:ال)?مياه", "الحمامات"),
+    "office": ({"office"}, r"مكتب", "المكتب"),
+    "laundry": ({"laundry"}, r"غسيل", "غرفة الغسيل"),
+    "dressing": ({"dressing", "closet"}, r"ملابس", "غرفة الملابس"),
+}
+_UNNAMED_ROLES = {"", "room", "other", "space", "none", "unknown", "generic"}
+_MASTER = r"ماستر|رئيسي|(?:^|\s)(?:ال)?جناح"
+# Room names in a brief, most specific first: (family, pattern, master?, count)
+_SIZE_NAMES = (
+    ("bedroom", r"غرف\S*\s+(?:ال)?نوم\s+(?:ال)?(?:ماستر|رئيسي\S*)|(?:ال)?ماستر|(?:ال)?جناح\s+(?:ال)?رئيسي", True),
+    ("bedroom", r"غرفتا\s+نوم|غرفتي\s+نوم|غرفتان\s+نوم|غرفتين\s+نوم|غرف\s+(?:ال)?نوم|غرفه\s+(?:ال)?نوم", False),
+    ("maid_room", r"غرفه\s+(?:ال)?خادمه", False),
+    ("driver_room", r"غرفه\s+(?:ال)?سائق", False),
+    ("majlis", r"(?:ال)?مجلس(?:\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?", False),
+    ("dining", r"(?:غرفه\s+|صاله\s+)?(?:ال)?طعام", False),
+    ("living", r"(?:ال)?صاله(?:\s+(?:ال)?(?:عائليه|معيشه))?|(?:ال)?معيشه", False),
+    ("kitchen", r"(?:ال)?مطبخ", False),
+    ("laundry", r"(?:غرفه\s+)?(?:ال)?غسيل", False),
+    ("dressing", r"(?:غرفه\s+)?(?:ال)?ملابس", False),
+    ("pool", r"(?:ال)?مسبح", False),
+)
+_DUAL = re.compile(r"^(?:غرفتا|غرفتي|غرفتان|غرفتين)\s")
+_SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
+                   + r"(?P<gap>[^\d\n.،؛:]{0,24}?)(?P<a>" + NUM + r")" + _BY + r"(?P<b>" + NUM + r")(?![\d.])")
+# Counted rooms: (family, plural words, dual words); clinics are named, not a family.
+_COUNTED = (
+    ("bedroom", r"غرف\s+(?:ال)?نوم", r"غرفتا\s+نوم|غرفتي\s+نوم|غرفتان\s+نوم|غرفتين\s+نوم"),
+    ("bathroom", r"حمامات|دورات\s+(?:ال)?مياه", r"حمامين|حمامان|دورتا\s+مياه|دورتي\s+مياه|دورتين\s+مياه"),
+    ("majlis", r"مجالس", r"مجلسين|مجلسان"),
+    ("kitchen", r"مطابخ", r"مطبخين|مطبخان"),
+    ("living", r"صالات", r"صالتين|صالتان"),
+    ("clinic", r"عيادات", r"عيادتا|عيادتي|عيادتين|عيادتان"),
+)
+_PLURAL = {"bedroom": "عدد غرف النوم", "bathroom": "عدد الحمامات ودورات المياه", "majlis": "عدد المجالس",
+           "kitchen": "عدد المطابخ", "living": "عدد الصالات"}
+_QUAL_STOP = {"مع", "في", "على", "من", "الى", "منها", "بحيث", "لكل", "كل", "او", "ثم", "حول", "قرب", "بجوار"}
+_STOP = {"منطقه", "غرفه", "غرف", "قاعه", "مساحه", "بمساحه", "مساحتها", "مساحته", "نحو", "حوالي", "تقريبا",
+         "و", "مع", "في", "من", "على", "الى", "ذات", "مقاس", "مقاسه", "مقاسها", "بمقاس", "صغيره", "كبيره"}
+_EXCLUDED_AREA = re.compile(r"ارض|مبني|المبني|مجموع|اجمالي|جدول|مساحات|كامل|الكلي")
+
+
+def _tokens(text):
+    out = []
+    for word in re.findall(r"[^\W\d_]+", plain(text)):
+        for prefix in ("وال", "بال", "لل", "فال", "كال", "ال", "و"):
+            if word.startswith(prefix) and len(word) - len(prefix) >= 3:
+                word = word[len(prefix):]
+                break
+        if len(word) >= 2 and word not in _STOP:
+            out.append(word)
+    return out
+
+
+def _token_match(want, have):
+    return all(any(w == h or (min(len(w), len(h)) >= 3 and (w.startswith(h) or h.startswith(w)))
+                   for h in have) for w in want)
+
+
+# ── extraction ───────────────────────────────────────────────────────────────
+_HEADERS = (("ارضي", 0), ("اول", 1), ("ثاني", 2), ("ثالث", 3), ("رابع", 4), ("خامس", 5))
+_HEADER = re.compile(r"^\s*[-•*]?\s*(?:ال)?(?:دور|طابق)\s+(?:ال)?(ارضي|اول|ثاني|ثالث|رابع|خامس)\S*\s*:")
+
+
+class _Reader:
+    def __init__(self, brief):
+        self.brief = brief
+        self.text, self.where = normal(brief)
+        self.low = self.text.lower()
+        self.rows, self.ids = [], set()
+        starts = [0] + [m.end() for m in re.finditer(r"\n", self.text)]
+        self.lines = []
+        for i, start in enumerate(starts):
+            end = starts[i + 1] if i + 1 < len(starts) else len(self.text)
+            header = _HEADER.match(self.text[start:end])
+            level = dict(_HEADERS)[header.group(1)] if header else None
+            self.lines.append((start, end, level))
+
+    def original(self, start, end):
+        """The brief's own text of the normalised span [start, end)."""
+        return self.brief[self.where[start]:self.where[end - 1] + 1] if end > start else ""
+
+    def level_at(self, pos):
+        for start, end, level in self.lines:
+            if start <= pos < end or (pos == end and end == len(self.text)):
+                return level
+        return None
+
+    def negated(self, start, end=None):
+        before = self.low[max(0, start - 18):start]
+        after = self.low[end:end + 30] if end is not None else ""
+        return bool(_NEGATED.search(before)) or bool(_LATER.match(after))
+
+    def add(self, metric, start, end, label, shown, expected, **extra):
+        if len(self.rows) >= MAX_ROWS:
+            return
+        a, b = self.where[start], self.where[end - 1] + 1
+        evidence = self.brief[a:b]
+        if not evidence.strip():
+            return
+        base = "brief-" + metric.replace("stated_", "").replace("_", "-")
+        rid, n = base, 1
+        while rid in self.ids:
+            n += 1
+            rid = "%s-%d" % (base, n)
+        self.ids.add(rid)
+        row = {"id": rid, "metric": metric, "source": "requested", "source_id": SOURCE_ID, "confirmed": True,
+               "evidence": evidence, "source_span": {"start": a, "end": b}, "expected": expected,
+               "label": label, "shown": shown}
+        row.update({k: v for k, v in extra.items() if v is not None})
+        self.rows.append(row)
+
+
+def _first_sentence(text):
+    match = re.search(r"[.\n؟!]", text)
+    return (0, match.start()) if match else (0, len(text))
+
+
+_LEVELS_SAID = (
+    (re.compile(_B + r"(?:من\s+)?(?:دورين|دوران|طابقين|طابقان)" + _E), 2),
+    (re.compile(_B + r"(?:دور|طابق)\s+واحد" + _E), 1),
+    (re.compile(_B + r"(?:دور|طابق)\s+ارضي\s+(?:فقط|واحد)" + _E), 1),
+    (re.compile(_B + r"عدد\s+(?:ال)?(?:ادوار|طوابق)\s*[:：]?\s*(?P<n>\d{1,2})" + _E), None),
+    (re.compile(_B + COUNT + r"\s+(?:ادوار|طوابق)" + _E), None),
+)
+
+
+def _levels(reader, stated):
+    if "level_count" in stated:
+        return
+    start, end = _first_sentence(reader.low)
+    sentence = reader.low[start:end]
+    if re.search(r"ملحق|بدروم|قبو|ميزانين|سرداب", sentence):
+        return            # «دورين وملحق»: whether the annex is a storey of the model is not said
+    found = []
+    for pattern, value in _LEVELS_SAID:
+        for m in pattern.finditer(sentence):
+            n = value if value is not None else _count(m.group("n"))
+            if n:
+                found.append((m.start(), m.end(), n))
+    lone = re.search(_B + r"(?:دور|طابق)\s+ارضي" + _E, sentence)
+    if lone and not found and not re.search(r"اول|ثاني|علوي|ادوار|طوابق|ملحق|\+", sentence):
+        found.append((lone.start(), lone.end(), 1))
+    if found and len({n for _, _, n in found}) == 1:
+        s, e, n = min(found)
+        reader.add("level_count", start + s, start + e, "عدد الأدوار", str(n), n)
+
+
+_PLOT = re.compile(_B + r"[وب]?(?:ال)?(?:ارض|قطعه\s+(?:ال)?ارض)" + _E
+                   + r"[^\n.؛]{0,60}?(?P<a>" + NUM + r")\s*(?:م(?:تر)?)?\s*(?:[^\d\n×xX*،.]{0,22})?[×xX*]\s*(?P<b>"
+                   + NUM + r")(?![\d.])")
+
+
+def _plot(reader, stated):
+    if {"site_width_m", "site_depth_m"} & stated:
+        return
+    m = _PLOT.search(reader.low)
+    if m:
+        a, b = float(m.group("a")), float(m.group("b"))
+        if 2 <= a <= 1000 and 2 <= b <= 1000:
+            reader.add("stated_plot_m", m.start(), m.end(), "أبعاد الأرض", _pair(a, b), round(a * b, 2),
+                       sides=[a, b])
+
+
+# Owner 2026-12-01: a size the owner writes is CLEAR internal, between the finished
+# inside faces of the walls, unless he says it is on the wall centrelines; an area
+# likewise, unless he says it includes the walls («إجمالية تشمل … الجدران»).
+_CENTRELINE = re.compile(r"محوري|من\s+(?:ال)?محور|على\s+(?:ال)?محور|محاور\s+(?:ال)?جدران|centre-?line|center-?line")
+_GROSS = re.compile(r"تشمل[^.\n]{0,40}(?:ال)?جدران|شامل\S*\s+(?:ال)?جدران|including\s+(?:the\s+)?walls|\bgross\b")
+BASIS_AR = {"clear": "صافٍ بين الوجوه الداخلية للجدران", "centreline": "على محاور الجدران"}
+
+
+def _basis(reader, pos, gross=False):
+    """"centreline" when the owner's line (or a sentence about his sizes) says so, else "clear"."""
+    start = reader.low.rfind("\n", 0, pos) + 1
+    end = reader.low.find("\n", pos)
+    line = reader.low[start:end if end >= 0 else len(reader.low)]
+    if _CENTRELINE.search(line) or (gross and _GROSS.search(reader.low)):
+        return "centreline"
+    for sentence in re.split(r"[.\n]", reader.low):
+        if re.search(r"مقاس|ابعاد|مساح", sentence) and (_CENTRELINE.search(sentence) or (gross and _GROSS.search(sentence))):
+            return "centreline"
+    return "clear"
+
+
+def _sizes(reader):
+    for m in _SIZE.finditer(reader.low):
+        name = m.group("name").strip()
+        family, master = next(((f, mst) for f, p, mst in _SIZE_NAMES if re.fullmatch(p, name)), (None, False))
+        if family is None or reader.negated(m.start()):
+            continue
+        a, b = float(m.group("a")), float(m.group("b"))
+        if not (0.5 <= a <= 60 and 0.5 <= b <= 60):
+            continue
+        count = 2 if _DUAL.match(name + " ") else 1
+        before = reader.low[max(0, m.start() - 12):m.start()]
+        said = re.search(COUNT + r"\s*$", before)
+        if said and name.startswith("غرف ") and _count(said.group("n")):
+            count = _count(said.group("n"))
+        level = reader.level_at(m.start())
+        if family == "pool":
+            reader.add("stated_pool_size_m", m.start(), m.end(), "المسبح", _pair(a, b), round(a * b, 2), sides=[a, b])
+            continue
+        label = ("غرفة النوم الرئيسية" if master else "غرفة النوم" if family == "bedroom" else FAMILIES[family][2])
+        basis = _basis(reader, m.start())
+        reader.add("stated_room_size_m", m.start(), m.end(), "مقاس " + label,
+                   _pair(a, b) + " " + BASIS_AR[basis] + ("" if count == 1 else "، لكل غرفة من %d" % count),
+                   round(a * b, 2), family=family, master=master or None, sides=[a, b], count=count, level=level,
+                   basis=basis)
+
+
+def _counted(reader):
+    for family, plural, dual in _COUNTED:
+        patterns = ((re.compile(_B + r"[وف]?" + COUNT + r"[ \t]+(?P<noun>" + plural + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False),
+                    (re.compile(_B + r"[وف]?(?P<noun>" + dual + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), True))
+        for pattern, is_dual in patterns:
+            for m in pattern.finditer(reader.low):
+                n = 2 if is_dual else _count(m.group("n"))
+                around = reader.low[max(0, m.start() - 30):m.end() + 30]
+                if not n or reader.negated(m.start()) or re.search(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)", around) \
+                        or re.match(r"[^\d\n.،؛]{0,26}" + NUM + _BY + NUM, reader.low[m.end():m.end() + 60]):
+                    continue      # per flat, or the count of a stated size (its size row holds it)
+                qual = []
+                for word in m.group("qual").split():
+                    if word in _QUAL_STOP or word.startswith("و") and len(word) > 3 and word[1:] in _QUAL_STOP:
+                        break
+                    qual.append(word)
+                words = _tokens(" ".join(qual))
+                if family == "bathroom" and any(re.search(r"مشترك|خاص|ضيوف|ماستر|رئيسي", w) for w in words):
+                    continue      # shared or private: not a total the design can be counted against
+                if family == "clinic":
+                    name = ["عياده"] + words
+                    said = ""
+                    if qual:
+                        first = m.start("qual") + m.group("qual").index(qual[0])
+                        last = m.start("qual") + m.group("qual").index(qual[-1]) + len(qual[-1])
+                        said = reader.original(first, last)
+                    label = "عدد العيادات" + ((" «" + said + "»") if said else "")
+                    reader.add("stated_room_count", m.start(), m.end(), label, str(n), n,
+                               words=name, level=reader.level_at(m.start()))
+                    continue
+                if family in ("bedroom", "majlis", "kitchen", "living") and words:
+                    words = []    # «غرف نوم للأبناء»: the family is counted whole
+                reader.add("stated_room_count", m.start(), m.end(), _PLURAL[family], str(n), n, family=family,
+                           level=reader.level_at(m.start()))
+
+
+_AREA = re.compile(r"(?P<n>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²|متر(?:ا)?\s+مربع(?:ا)?|m2|m²)(?![\w])")
+_COORD = re.compile(r"[سص]\s*" + NUM + r"\s*[–—-]\s*" + NUM + r"\s*،?")
+_PRONOUN = re.compile(r"(?:مساحت(?:ه|ها))\s*(?:نحو|حوالي|تقريبا)?\s*$")
+_LEAD = re.compile(r"(?:\s|ب?مساح\S*|نحو|حوالي|تقريبا|اجمالي\S*)+$")
+
+
+def _settle_counts(reader):
+    """One row per counted kind and floor: repeats of one number are one row, and
+    two different numbers for the same rooms are ambiguous, so neither is kept."""
+    groups = {}
+    for row in reader.rows:
+        if row["metric"] == "stated_room_count":
+            key = (row.get("family"), tuple(row.get("words") or ()), row.get("level"))
+            groups.setdefault(key, []).append(row)
+    drop = set()
+    for rows in groups.values():
+        if len({r["expected"] for r in rows}) > 1:
+            drop |= {id(r) for r in rows}
+        else:
+            drop |= {id(r) for r in rows[1:]}
+    reader.rows = [r for r in reader.rows if id(r) not in drop]
+
+
+def _areas(reader):
+    work = _COORD.sub(lambda m: " " * len(m.group(0)), reader.low)
+    for m in _AREA.finditer(work):
+        value = float(m.group("n").replace(",", ""))
+        if not 1 <= value <= 200000:
+            continue
+        line_start = work.rfind("\n", 0, m.start()) + 1
+        before = work[line_start:m.start()]
+        if before.rstrip().endswith("("):
+            before = before.rstrip()[:-1]
+        if _PRONOUN.search(before):
+            item = re.sub(r"^\s*[-•*]?\s*", "", before)
+            name = re.split(r"[،:(]", item, maxsplit=1)[0]
+        else:
+            clause = re.split(r"[؛:\n•،]", before)[-1]
+            clause = re.sub(r"\([^)]*\)", " ", clause)
+            name = _LEAD.sub("", clause)
+        name = re.sub(r"^\s*[-•*]?\s*", "", name).strip()
+        words = _tokens(name)
+        after = work[m.end():m.end() + 14]
+        if not words or len(words) > 5 or _EXCLUDED_AREA.search(name) or re.match(r"\s*لكل\s+(?:دور|طابق)", after):
+            continue
+        start = line_start + work[line_start:m.start()].find(name) if name in work[line_start:m.start()] else m.start()
+        basis = _basis(reader, m.start(), gross=True)
+        reader.add("stated_room_area_m2", start, m.end(), "مساحة «" + reader.brief[reader.where[start]:reader.where[start + len(name) - 1] + 1].strip() + "»"
+                   if name in work[line_start:m.start()] else "مساحة فراغ",
+                   _f(value) + " م²" + (" صافية" if basis == "clear" else " على محاور الجدران"), value,
+                   words=words, level=reader.level_at(m.start()), basis=basis)
+
+
+_SIDE_WORDS = (("امام", "front"), ("واجهه", "front"), ("خلف", "back"), ("جانب", "sides"), ("جوانب", "sides"),
+               ("شمال", "N"), ("جنوب", "S"), ("شرق", "E"), ("غرب", "W"))
+SIDE_AR = {"front": "الأمامي", "back": "الخلفي", "sides": "الجانبي", "N": "الشمالي", "S": "الجنوبي",
+           "E": "الشرقي", "W": "الغربي", "all": "من كل الجهات"}
+
+
+def _setbacks(reader):
+    for sentence in re.finditer(r"[^.\n]*ارتداد[^.\n]*", reader.low):
+        text, base, found = sentence.group(0), sentence.start(), False
+        for m in re.finditer(r"(?P<n>" + NUM + r")\s*م(?:تر)?\s+(?:من|في|عند|جهه|لل|ل)\s*(?P<sides>(?:(?:ال|و|وال|و\s*ال|من\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه)\S*\s*(?:،|و)?\s*)+)", text):
+            sides = []
+            for word, key in _SIDE_WORDS:
+                if word in m.group("sides") and key not in sides:
+                    sides.append(key)
+            for side in sides:
+                value = float(m.group("n"))
+                reader.add("stated_setback_m", base + m.start(), base + m.end(), "الارتداد " + SIDE_AR[side],
+                           _f(value) + " م على الأقل", value, side=side)
+                found = True
+        if not found:
+            m = re.search(r"ارتداد\S*\s*[:：]?\s*(?:\S+\s+){0,1}?(?P<n>" + NUM + r")\s*م(?:تر)?(?![\w²2])", text)
+            if m and not re.search(r"امام|خلف|جانب|شمال|جنوب|شرق|غرب", text[m.end():m.end() + 30]):
+                value = float(m.group("n"))
+                reader.add("stated_setback_m", base + m.start(), base + m.end(), "الارتداد من كل الجهات",
+                           _f(value) + " م على الأقل", value, side="all")
+
+
+_PARKING = (
+    (re.compile(_B + r"[وب]?" + COUNT + r"\s+مواقف" + r"(?!\s+(?:ال)?(?:شحن|شاحنات|للشاحنات|انتظار|للرافعات|رافعات))"), None),
+    (re.compile(_B + r"[وب]?مواقف\s+(?:ل|لعدد\s+)?" + COUNT + r"\s+سيارات"), None),
+    (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
+    (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف)(?:\s+[^\d\s،.]+){0,2}\s+لسيارتين" + _E), 2),
+)
+
+
+def _parking(reader):
+    for pattern, value in _PARKING:
+        m = pattern.search(reader.low)
+        if m and not reader.negated(m.start()):
+            n = value or _count(m.group("n"))
+            if n:
+                reader.add("stated_parking_count", m.start(), m.end(), "عدد المواقف", str(n), n)
+                return
+
+
+_DOCKS = (
+    (re.compile(_B + r"[وب]?" + COUNT + r"\s+(?:ارصفه|رصيف|ابواب\s+تحميل)" + _E), None),
+    (re.compile(_B + r"[وب]?(?:لل|ال)ارصفه\s+(?:ال)(?P<n>" + _WORD + r")" + _E), None),
+    (re.compile(_B + r"[وب]?رصيف(?:ي|ين|ان)" + _E), 2),
+)
+
+
+def _docks(reader):
+    found = []
+    for pattern, value in _DOCKS:
+        for m in pattern.finditer(reader.low):
+            n = value or _count(m.group("n"))
+            if n:
+                found.append((m.start(), m.end(), n))
+    if found and len({n for _, _, n in found}) == 1:
+        s, e, n = min(found)
+        reader.add("stated_dock_count", s, e, "عدد أرصفة التحميل", str(n), n)
+
+
+def _clear_height(reader):
+    m = re.search(r"ارتفاع\S*\s+(?:داخلي\s+)?صاف\S*\s*(?P<n>" + NUM + r")\s*م(?:تر)?" + _E, reader.low)
+    if m:
+        value = float(m.group("n"))
+        if 2 <= value <= 60:
+            reader.add("stated_clear_height_m", m.start(), m.end(), "الارتفاع الصافي", _f(value) + " م", value)
+
+
+def _units(reader):
+    m = re.search(_B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E,
+                  reader.low)
+    if m:
+        n = 2 if m.group("two") else _count(m.group("n"))
+        if n:
+            reader.add("stated_units_per_level", m.start(), m.end(), "الشقق في كل دور", str(n), n)
+
+
+# Facilities a program list names, without a number: each must be in the design.
+# (key, words in the brief, words in a design name, roles, label)
+PRESENCE = (
+    ("tank", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])",
+     {"tank", "water_tank", "fire_tank", "water_storage", "cistern"}, "خزان"),
+    ("prayer", r"مصل[يى](?![\w])", r"مصل[يى](?![\w])", {"prayer_room", "prayer", "musalla", "mosque"}, "مصلى"),
+    ("elevator", r"مصعد", r"مصعد", {"elevator", "lift"}, "مصعد"),
+    ("maid_room", r"غرف\S*\s+(?:ال)?خادم" + _TAIL, r"خادم", {"maid_room"}, "غرفة الخادمة"),
+    ("driver_room", r"غرف\S*\s+(?:ال)?سائق" + _TAIL, r"سائق", {"driver_room"}, "غرفة السائق"),
+    ("laundry", r"(?<![\w])(?:و)?(?:غرفه\s+)?(?:ال)?غسيل(?!\s+(?:ال)?(?:سيار|ادوات|اواني|ايدي))(?![\w])", r"غسيل",
+     {"laundry"}, "غرفة الغسيل"),
+    ("server", r"(?:غرف\S*\s+)?(?:ال)?(?:خوادم|سيرفر)" + _TAIL, r"خوادم|سيرفر", {"server", "server_room", "it", "data_room"}, "غرفة الخوادم"),
+    ("electrical", r"غرف\S*\s+(?:ال)?كهرباء" + _TAIL, r"كهرباء", {"electrical", "electrical_room", "substation"},
+     "غرفة الكهرباء"),
+    ("pumps", r"غرف\S*\s+(?:ال)?مضخات" + _TAIL + r"|مضخات\s+(?:ال)?حريق", r"مضخ", {"pump_room", "fire_pump", "pumps"}, "غرفة المضخات"),
+    ("pharmacy", r"صيدلي" + _TAIL, r"صيدلي", {"pharmacy"}, "صيدلية"),
+    ("lab", r"مختبر", r"مختبر", {"lab", "laboratory"}, "مختبر"),
+    ("pool", r"(?<![\w])[وب]?(?:ال)?مسبح(?![\w])", None, {"pool", "swimming_pool"}, "مسبح"),
+)
+
+
+def _presence(reader):
+    for key, words, _, _, label in PRESENCE:
+        for m in re.finditer(words, reader.low):
+            if reader.negated(m.start(), m.end()):
+                continue
+            reader.add("stated_space_present", m.start(), m.end(), label, "موجود", 1, key=key)
+            break
+
+
+def extract(brief, stated=()):
+    """Requested rows for every number of ``brief`` this reader measures.
+
+    ``stated``: rows already held (the client's plot and floors): their metrics
+    are not read again. Each row quotes its words (evidence, source_span) and
+    carries a plain Arabic label and value; none comes from a design."""
+    if not isinstance(brief, str) or not brief.strip():
+        return []
+    reader = _Reader(brief)
+    said = {r.get("metric") for r in stated if isinstance(r, dict)}
+    _plot(reader, said)
+    _levels(reader, said)
+    _sizes(reader)
+    _counted(reader)
+    _settle_counts(reader)
+    _areas(reader)
+    _setbacks(reader)
+    _parking(reader)
+    _docks(reader)
+    _clear_height(reader)
+    _units(reader)
+    _presence(reader)
+    return reader.rows
+
+
+def none_stated(brief):
+    """The one row of a brief that states no number this reader measures: says so,
+    quoting the brief's opening words, so the review compares nothing with itself."""
+    text = brief.strip() if isinstance(brief, str) else ""
+    if not text:
+        return []
+    start = brief.find(text[:1])
+    end = start + min(len(text), 120)
+    return [{"id": "brief-none-stated", "metric": NONE_STATED, "source": "requested", "source_id": SOURCE_ID,
+             "confirmed": True, "evidence": brief[start:end], "source_span": {"start": start, "end": end},
+             "expected": 0, "label": "أرقام صريحة في وصفك", "shown": "لا يوجد ما يُقارن بالتصميم"}]
+
+
+# ── the design ───────────────────────────────────────────────────────────────
+OUTDOOR_ROLES = {"parking", "carport", "garage", "porch", "terrace", "balcony", "yard", "garden", "courtyard",
+                 "pool", "deck", "patio", "roof_deck", "roof", "canopy", "walkway"}
+
+
+def _num(v):
+    return type(v) in (int, float) and math.isfinite(v)
+
+
+def _rect(room):
+    rect = room.get("rect") if isinstance(room, dict) else None
+    return rect if isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect) \
+        and rect[2] > 0 and rect[3] > 0 else None
+
+
+def _levels_of(model):
+    """[(level number from the ground up, template)] of occupied storeys."""
+    levels = [l for l in model.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"
+              and isinstance(l.get("template"), str)]
+    levels.sort(key=lambda l: l.get("index") if _num(l.get("index")) else 0)
+    return [(i, l["template"]) for i, l in enumerate(levels)]
+
+
+def _rooms(model, level=None):
+    """[(template, room)] of every occupied level instance (a template used twice is there twice)."""
+    floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
+    out = []
+    for i, template in _levels_of(model):
+        if level is not None and i != level:
+            continue
+        floor = floors.get(template)
+        for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
+            if isinstance(room, dict) and _rect(room):
+                out.append((template, room))
+    return out
+
+
+def _name(room):
+    return room.get("name") if isinstance(room.get("name"), str) and room["name"].strip() else str(room.get("id"))
+
+
+def _role(room):
+    return str(room.get("role") or "").strip().lower()
+
+
+def in_family(room, family, master=False):
+    roles, words, _ = FAMILIES[family]
+    role, name = _role(room), plain(_name(room))
+    # A room's own role decides; its name only when it has no role of its own
+    # («ممر النوم» is a corridor, not a bedroom).
+    member = role in roles or (role in _UNNAMED_ROLES and bool(re.search(words, name)))
+    if family == "living" and re.search(r"طعام", name) and role != "living":
+        member = False
+    if member and master:
+        return role in ("master_bedroom", "master") or bool(re.search(_MASTER, name))
+    return member
+
+
+def _pair_match(have, want):
+    """Two sides against the stated two, in either order, within LENGTH_TOL each."""
+    a, b = sorted(have)
+    x, y = sorted(want)
+    return abs(a - x) <= LENGTH_TOL + 1e-9 and abs(b - y) <= LENGTH_TOL + 1e-9
+
+
+def _thickness(*values):
+    return next((float(v) for v in values if _num(v) and 0 < v < 2), 0.2)
+
+
+def clear_room_size(room, model):
+    """(clear x-extent, clear z-extent) of ``room``: its wall-centre rectangle less
+    half the thickness of the wall on each side, between the finished inside faces.
+    A side on the outside takes the exterior wall (room wall_t, meta.exterior_wall_t,
+    else the model's wall_t), a side against another room the inner wall
+    (meta.interior_wall_t, else wall_t); a side with no wall on either room takes
+    nothing. The one place this reading lives (owner 2026-12-01): a shared
+    acs_room_dimensions.clear_room_size replaces it when there is one."""
+    from acs_residential_access import OPPOSITE, edge, industrial, industrial_wall, wall
+    floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
+    rooms = next((f["rooms"] for f in floors.values() if isinstance(f, dict) and isinstance(f.get("rooms"), list)
+                  and any(r is room for r in f["rooms"])), [room])
+    walled = industrial_wall if industrial(model) else wall
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    outer = _thickness(room.get("wall_t"), meta.get("exterior_wall_t"), model.get("wall_t"))
+    inner = _thickness(room.get("wall_t"), meta.get("interior_wall_t"), model.get("wall_t"))
+    cut = {}
+    for side in OPPOSITE:
+        line, lo, hi = edge(room, side)
+        touching = [o for o in rooms if o is not room and _rect(o)
+                    and abs(edge(o, OPPOSITE[side])[0] - line) <= 1e-4
+                    and min(hi, edge(o, OPPOSITE[side])[2]) - max(lo, edge(o, OPPOSITE[side])[1]) > 1e-4]
+        if touching:
+            cut[side] = inner / 2 if walled(room, side) or any(walled(o, OPPOSITE[side]) for o in touching) else 0.0
+        else:
+            cut[side] = outer / 2 if walled(room, side) else 0.0
+    x, z, w, d = _rect(room)
+    return round(w - cut["W"] - cut["E"], 4), round(d - cut["N"] - cut["S"], 4)
+
+
+def _size(room, model, basis):
+    return clear_room_size(room, model) if basis == "clear" else tuple(_rect(room)[2:])
+
+
+def footprint(model):
+    """(x0, z0, x1, z1) of the enclosed rooms of every occupied storey, or None."""
+    boxes = [_rect(r) for _, r in _rooms(model) if _role(r) not in OUTDOOR_ROLES
+             and not (r.get("walls") in ("none", []) and _role(r) in ("porch", "canopy"))]
+    boxes = [b for b in boxes if b]
+    if not boxes:
+        return None
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+            max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes))
+
+
+def _street(model, brief):
+    text = plain(brief or "")
+    for word, side in (("شمال", "N"), ("جنوب", "S"), ("شرق", "E"), ("غرب", "W")):
+        if re.search(r"شارع[^.\n]{0,40}?(?:من\s+)?(?:جهه\s+)?(?:ال)?" + word, text):
+            return side
+    site = model.get("site") if isinstance(model.get("site"), dict) else {}
+    streets = site.get("streets")
+    if isinstance(streets, list) and streets and streets[0] in ("N", "S", "E", "W"):
+        return streets[0]
+    meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+    street = meta.get("street")
+    side = street.get("side") if isinstance(street, dict) else street if isinstance(street, str) else None
+    return side if side in ("N", "S", "E", "W") else None
+
+
+_OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
+_AROUND = {"N": ("E", "W"), "S": ("E", "W"), "E": ("N", "S"), "W": ("N", "S")}
+
+
+def setbacks(model):
+    """{side: open strip between the plot edge and the building}, or None."""
+    site = model.get("site") if isinstance(model.get("site"), dict) else {}
+    box = footprint(model)
+    if box is None or not (_num(site.get("w")) and _num(site.get("d"))):
+        return None
+    x0, z0, x1, z1 = box
+    return {"W": x0, "N": z0, "E": site["w"] - x1, "S": site["d"] - z1}
+
+
+def _site_items(model):
+    """Every object on the site (features, garden, paths, parking ...), as dicts."""
+    site = model.get("site") if isinstance(model.get("site"), dict) else {}
+    out = []
+    for key, value in site.items():
+        if isinstance(value, list):
+            out += [dict(v, _list=key) for v in value if isinstance(v, dict)]
+    return out
+
+
+_PARKING_WORDS = re.compile(r"park|carport|garage|stall|موقف|مواقف|كراج|جراج")
+_NOT_CAR = re.compile(r"شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane")
+
+
+def _stalls(model):
+    """(stalls drawn, stalls of a usable size, the short ones' sizes): STALL_W x
+    STALL_D of acs_plot_rules is the smallest stall counted (#11)."""
+    from acs_plot_rules import STALL_D, STALL_W
+    drawn, usable, short = 0, 0, []
+
+    def area(rect, bays=None):
+        nonlocal drawn, usable
+        w, d = sorted(rect[2:])
+        fit = max(math.floor((w + LENGTH_TOL) / STALL_W) * math.floor((d + LENGTH_TOL) / STALL_D),
+                  math.floor((d + LENGTH_TOL) / STALL_W) * math.floor((w + LENGTH_TOL) / STALL_D))
+        want = bays if bays else max(1, fit)          # the stalls this surface stands for
+        drawn += want
+        usable += min(fit, want)
+        if fit < want:
+            short.append((w, d))
+
+    for _, room in _rooms(model):
+        tag = " ".join(str(room.get(k) or "") for k in ("role", "name", "id")).lower()
+        if _PARKING_WORDS.search(plain(tag)) and not _NOT_CAR.search(plain(tag)):
+            bays = next((room[k] for k in ("bays", "stalls", "spaces") if type(room.get(k)) is int), None)
+            area(_rect(room), bays)
+    for item in _site_items(model):
+        tag = plain(" ".join(str(item.get(k) or "") for k in ("kind", "type", "role", "name", "id", "_list")).lower())
+        if not _PARKING_WORDS.search(tag) or _NOT_CAR.search(tag.replace("_list", "")):
+            continue
+        stalls = item.get("stalls") if isinstance(item.get("stalls"), list) else None
+        if stalls:
+            for stall in stalls:
+                if isinstance(stall, dict) and _rect(stall):
+                    area(_rect(stall), 1)
+            continue
+        if _rect(item):
+            bays = next((item[k] for k in ("bays", "spaces", "count") if type(item.get(k)) is int), None)
+            area(_rect(item), bays)
+    return drawn, usable, short
+
+
+def _pools(model):
+    import acs_site_features as SITE
+    out = [f["rect"] for f in SITE.site_plan(model.get("site")) if f.get("kind") == "pool"]
+    out += [_rect(r) for _, r in _rooms(model) if _role(r) in ("pool", "swimming_pool")
+            or re.search(r"(?<![\w])(?:ال)?مسبح(?![\w])", plain(_name(r))) and not re.search(r"حمام|دور", plain(_name(r)))]
+    return [r for r in out if r]
+
+
+def _docks_of(model):
+    count = 0
+    for _, room in _rooms(model):
+        for dock in room.get("docks") or []:
+            if isinstance(dock, dict):
+                n = dock.get("count", 1)
+                count += n if type(n) is int and n >= 0 else 1
+    return count
+
+
+def _present(model, key):
+    spec = next(p for p in PRESENCE if p[0] == key)
+    _, _, words, roles, _ = spec
+    if key == "pool":
+        return bool(_pools(model))
+    floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
+    things = []
+    for floor in floors.values():           # a roof tank or plant counts as well
+        for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
+            if isinstance(room, dict):
+                things.append(room)
+                things += [o for o in room.get("objects") or [] if isinstance(o, dict)]
+    things += _site_items(model)
+    for thing in things:
+        if str(thing.get("role") or thing.get("kind") or "").strip().lower() in roles:
+            return True
+        text = plain(" ".join(str(thing.get(k) or "") for k in ("name", "label", "kind", "type")))
+        if words and re.search(words, text):
+            return True
+    return False
+
+
+# ── the check ────────────────────────────────────────────────────────────────
+def _mismatch(row, message):
+    return {"code": "REQUIREMENT_MISMATCH", "requirement_id": row.get("id"), "severity": "error",
+            "message": message[:1000]}
+
+
+def _note(row, message):
+    return {"code": "BRIEF_NOT_COMPARED", "requirement_id": row.get("id"), "severity": "advisory",
+            "message": message[:1000]}
+
+
+def _quote(row):
+    return "«" + str(row.get("label") or "طلبك") + "»"
+
+
+def _listing(rooms, model, basis, limit=3):
+    if basis == "centreline":
+        return "، ".join("«%s» %s على المحاور" % (_name(r).strip()[:40], _pair(*_rect(r)[2:])) for r in rooms[:limit])
+    return "، ".join("«%s» %s صافيًا (%s على المحاور)" % (_name(r).strip()[:40], _pair(*clear_room_size(r, model)),
+                                                       _pair(*_rect(r)[2:])) for r in rooms[:limit])
+
+
+def shown(row, value):
+    """The plain Arabic value of ``row`` set to ``value`` (an owner's decision in the review)."""
+    metric = row.get("metric")
+    if metric == "stated_room_area_m2":
+        return _f(value) + " م²" + (" على محاور الجدران" if row.get("basis") == "centreline" else " صافية")
+    if metric == "stated_setback_m":
+        return _f(value) + " م على الأقل"
+    if metric == "stated_space_present":
+        return "موجود" if value else "لا أحتاجه"
+    return str(value)
+
+
+def design_value(model, row, brief=""):
+    """The design's own value for an ACCEPTABLE row, or None when it has none."""
+    if row.get("metric") not in ACCEPTABLE:
+        return None
+    try:
+        return _measure(model, row, set(), brief)[2]
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+
+
+def _measure(model, row, used, brief):
+    """(state, message, design value): state is "ok", "mismatch" or "note"."""
+    metric, expected = row.get("metric"), row.get("expected")
+    level = row.get("level") if type(row.get("level")) is int else None
+    if metric == NONE_STATED:
+        return "ok", "", None
+    if metric == "stated_plot_m":
+        site = model.get("site") if isinstance(model.get("site"), dict) else {}
+        if not (_num(site.get("w")) and _num(site.get("d"))):
+            return "note", "أبعاد الأرض غير محددة في التصميم لتُقارن بما طلبته (%s)." % row.get("shown"), None
+        if _pair_match((site["w"], site["d"]), row["sides"]):
+            return "ok", "", None
+        return "mismatch", "أبعاد الأرض: طلبتَ %s، وفي التصميم %s." % (_pair(*row["sides"]), _pair(site["w"], site["d"])), None
+    if metric == "stated_room_size_m":
+        family, master = row.get("family"), row.get("master") is True
+        if family not in FAMILIES:
+            return "note", "تعذّر على ACS قراءة نوع الغرفة في %s." % _quote(row), None
+        candidates = [r for t, r in _rooms(model, level) if (t, r.get("id")) not in used and in_family(r, family, master)]
+        if family == "bedroom" and not master:
+            others = [r for r in candidates if not in_family(r, "bedroom", True)]
+            candidates = others + [r for r in candidates if r not in others]
+        basis = row.get("basis") if row.get("basis") in BASIS_AR else "clear"
+        fits = [r for r in candidates if _pair_match(_size(r, model, basis), row["sides"])]
+        count = row.get("count") if type(row.get("count")) is int and row["count"] > 0 else 1
+        if len(fits) >= count:
+            for room in fits[:count]:
+                used.add(next((t, room.get("id")) for t, r in _rooms(model, level) if r is room))
+            return "ok", "", None
+        where = " في " + _floor_name(level) if level is not None else ""
+        want = row.get("shown") or _pair(*row["sides"])
+        if not candidates:
+            text = "%s: طلبتَ %s، ولا توجد في التصميم%s غرفة من هذا النوع." % (row.get("label"), want, where)
+            # In a building nobody lives in («صالة التخزين») the word is not this room.
+            return ("mismatch" if _lived_in(model) else "note"), text, None
+        return "mismatch", "%s: طلبتَ %s%s، وفي التصميم %s." % (
+            row.get("label"), want, where,
+            _listing([r for r in candidates if r not in fits] or candidates, model, basis)), None
+    if metric == "stated_room_count":
+        if row.get("family") in FAMILIES:
+            rooms = [r for _, r in _rooms(model, level) if in_family(r, row["family"])]
+            strong = True
+        else:
+            words = row.get("words") if isinstance(row.get("words"), list) else []
+            rooms = [r for _, r in _rooms(model, level) if words and _token_match(words, _tokens(_name(r)))]
+            strong = False
+        where = " في " + _floor_name(level) if level is not None else ""
+        if len(rooms) == expected:
+            return "ok", "", len(rooms)
+        if not rooms and (not strong or not _lived_in(model)):
+            return "note", "%s: طلبتَ %s%s، ولم يجد ACS في التصميم فراغات بهذا الاسم ليعدّها؛ راجعها بنفسك." % (
+                row.get("label"), expected, where), None
+        return "mismatch", "%s: طلبتَ %s%s، وفي التصميم %d." % (row.get("label"), expected, where, len(rooms)), len(rooms)
+    if metric == "stated_room_area_m2":
+        words = row.get("words") if isinstance(row.get("words"), list) else []
+        rooms = [r for _, r in _rooms(model, level) if words and _token_match(words, _tokens(_name(r)))]
+        if not rooms:
+            return "note", "%s: طلبتَ %s، ولم يجد ACS في التصميم فراغًا بهذا الاسم ليقارن مساحته؛ راجعه بنفسك." % (
+                row.get("label"), row.get("shown")), None
+        basis = row.get("basis") if row.get("basis") in BASIS_AR else "clear"
+        area = {id(r): math.prod(_size(r, model, basis)) for r in rooms}
+        best = min(rooms, key=lambda r: abs(area[id(r)] - expected))
+        total = sum(area.values())
+        value = area[id(best)]
+        if abs(value - expected) <= AREA_TOL * expected + 1e-9 or abs(total - expected) <= AREA_TOL * expected + 1e-9:
+            return "ok", "", round(value, 2)
+        diff = (value - expected) / expected * 100
+        return "mismatch", "%s: طلبتَ %s، وفي التصميم «%s» %s م²%s (%s بـ%s٪، والسماح %s٪)." % (
+            row.get("label"), row.get("shown"), _name(best).strip()[:60], _f(value),
+            " صافية" if basis == "clear" else " على المحاور",
+            "أكبر" if diff > 0 else "أقل", _f(abs(diff)), _f(AREA_TOL * 100)), round(value, 2)
+    if metric == "stated_setback_m":
+        open_ = setbacks(model)
+        if open_ is None:
+            return "note", "%s: لم يجد ACS في التصميم أرضًا ومبنى يقيس بينهما." % row.get("label"), None
+        side = row.get("side")
+        front = _street(model, brief)
+        if side == "all":
+            sides = ["N", "S", "E", "W"]
+        elif side in ("N", "S", "E", "W"):
+            sides = [side]
+        elif front is None:
+            return "note", "%s: جهة الشارع غير محددة في الوصف ولا في التصميم، فلم يُقَس." % row.get("label"), None
+        else:
+            sides = [front] if side == "front" else [_OPPOSITE[front]] if side == "back" else list(_AROUND[front])
+        short = [(s, open_[s]) for s in sides if open_[s] + LENGTH_TOL < expected]
+        least = min(open_[s] for s in sides)
+        if not short:
+            return "ok", "", round(least, 2)
+        names = {"N": "الشمال", "S": "الجنوب", "E": "الشرق", "W": "الغرب"}
+        return "mismatch", "%s: طلبتَ %s، وفي التصميم %s." % (
+            row.get("label"), row.get("shown"), "، ".join("%s م من %s" % (_f(v), names[s]) for s, v in short)), round(least, 2)
+    if metric == "stated_parking_count":
+        from acs_plot_rules import STALL_D, STALL_W
+        drawn, usable, short = _stalls(model)
+        if usable >= expected:
+            return "ok", "", None
+        if not drawn:
+            return "mismatch", "المواقف: طلبتَ %s، ولا توجد مواقف مرسومة في التصميم." % expected, None
+        if not short:
+            return "mismatch", "المواقف: طلبتَ %s، وفي التصميم %d." % (expected, usable), None
+        sizes = "، ".join(sorted({_pair(w, d) for w, d in short}))
+        return "mismatch", ("المواقف: طلبتَ %s، وفي التصميم %d مرسومة يصلح منها %d؛ أقل مقاس للموقف %s، "
+                            "والمرسوم %s." % (expected, drawn, usable, _pair(STALL_W, STALL_D), sizes)), None
+    if metric == "stated_pool_size_m":
+        pools = _pools(model)
+        if not pools:
+            return "mismatch", "المسبح: طلبتَ %s، ولا يوجد مسبح في التصميم." % row.get("shown"), None
+        if any(_pair_match(p[2:], row["sides"]) for p in pools):
+            return "ok", "", None
+        return "mismatch", "المسبح: طلبتَ %s، وفي التصميم %s." % (
+            row.get("shown"), "، ".join(_pair(*p[2:]) for p in pools[:3])), None
+    if metric == "stated_dock_count":
+        found = _docks_of(model)
+        if found == expected:
+            return "ok", "", found
+        return "mismatch", "أرصفة التحميل: طلبتَ %s، وفي التصميم %d." % (expected, found), found
+    if metric == "stated_clear_height_m":
+        walls = [r.get("wall_h") for _, r in _rooms(model) if _num(r.get("wall_h"))] + \
+                ([model["wall_h"]] if _num(model.get("wall_h")) else [])
+        if not walls:
+            return "note", "الارتفاع الصافي المطلوب %s غير محدد في التصميم؛ تحقّق منه." % row.get("shown"), None
+        top = max(walls)
+        if top + LENGTH_TOL < expected:
+            return "mismatch", "الارتفاع الصافي: طلبتَ %s، وأعلى جدار في التصميم %s م." % (row.get("shown"), _f(top)), None
+        return "note", ("الارتفاع الصافي المطلوب %s: ارتفاع الجدار في التصميم %s م، وعمق الإنشاء تحت السقف غير محدد، "
+                        "فلم يُتحقق من الصافي؛ أكّده مع المصمم الإنشائي." % (row.get("shown"), _f(top))), None
+    if metric == "stated_units_per_level":
+        per = []
+        for i, template in _levels_of(model):
+            units = {r.get("unit_id") for _, r in _rooms(model, i) if isinstance(r.get("unit_id"), str) and r["unit_id"]}
+            if units:
+                per.append(len(units))
+        if not per:
+            return "note", "الشقق في كل دور: طلبتَ %s، والتصميم لا يميّز الشقق في غرفه ليعدّها؛ راجعها بنفسك." % expected, None
+        if all(n == expected for n in per):
+            return "ok", "", per[0]
+        return "mismatch", "الشقق في كل دور: طلبتَ %s، وفي التصميم %s." % (
+            expected, "، ".join(str(n) for n in per)), (per[0] if len(set(per)) == 1 else None)
+    if metric == "stated_space_present":
+        key = row.get("key")
+        if not any(p[0] == key for p in PRESENCE):
+            return "note", "تعذّر على ACS قراءة %s." % _quote(row), None
+        here = _present(model, key)
+        if expected == 0 or here:
+            return "ok", "", 1 if here else 0
+        return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم." % row.get("label"), 0
+    return "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row), None
+
+
+def _lived_in(model):
+    from acs_residential_access import residential
+    return residential(model)
+
+
+def _floor_name(level):
+    names = ("الدور الأرضي", "الدور الأول", "الدور الثاني", "الدور الثالث", "الدور الرابع", "الدور الخامس")
+    return names[level] if 0 <= level < len(names) else "الدور %d" % level
+
+
+_ORDER = {"stated_room_size_m": 0}
+
+
+def rows_for(requirements, brief):
+    """The brief rows a revision is held to: its own, or for a design imported
+    before #1 (its rows copied from the design itself) the rows read now from
+    its brief."""
+    rows = [r for r in requirements if isinstance(r, dict) and r.get("metric") in METRICS]
+    if not rows and any(isinstance(r, dict) and r.get("source_id") == DESIGNER_SOURCE for r in requirements):
+        rows = extract(brief, requirements)
+    return rows
+
+
+def check(model, requirements, brief):
+    """(blocking, advisory) findings of the brief's rows against ``model``."""
+    rows = rows_for(requirements if isinstance(requirements, list) else [], brief)
+    blocking, advisory, used = [], [], set()
+    # The most specific room sizes first: the master bedroom before «غرفتا نوم».
+    ordered = sorted(rows, key=lambda r: (0 if r.get("master") else 1, rows.index(r)))
+    for row in ordered:
+        try:
+            state, message, _ = _measure(model, row, used, brief)
+        except (KeyError, TypeError, ValueError, IndexError):
+            state, message = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row)
+        if state == "mismatch":
+            blocking.append(_mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد."))
+        elif state == "note":
+            advisory.append(_note(row, message))
+    return blocking[:128], advisory[:64]

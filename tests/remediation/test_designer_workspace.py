@@ -135,7 +135,9 @@ class Normalise(unittest.TestCase):
             db = SQLitePlanStore(Path(tmp) / "p.sqlite3")
             db.create_project(PROJECT, owner_id=ACTOR)
             store = SQLitePlanStoreAdapter(db)
-            row = {"id": JOB, "expected_head": None, "resume_command": {"brief": "فيلا دورين"}}
+            # The pilot villa's own program: two floors and a roof annex (three storeys in its
+            # model). The brief is compared with the design since review 2026-12-01 (#1).
+            row = {"id": JOB, "expected_head": None, "resume_command": {"brief": "فيلا دورين وملحق علوي"}}
             rid = DW.admit(store, PROJECT, ACTOR, row, building)
             review = S.workspace(store, PROJECT, ACTOR).review(rid)
             history = S.workspace(store, PROJECT, ACTOR).history()
@@ -148,7 +150,9 @@ class Normalise(unittest.TestCase):
             db = SQLitePlanStore(Path(tmp) / "p.sqlite3")
             db.create_project(PROJECT, owner_id=ACTOR)
             store = SQLitePlanStoreAdapter(db)
-            row = {"id": JOB, "expected_head": None, "resume_command": {"brief": "فيلا دورين"}}
+            # The pilot villa's own program: two floors and a roof annex (three storeys in its
+            # model). The brief is compared with the design since review 2026-12-01 (#1).
+            row = {"id": JOB, "expected_head": None, "resume_command": {"brief": "فيلا دورين وملحق علوي"}}
             first = DW.admit(store, PROJECT, ACTOR, row, building)
             again = DW.admit(store, PROJECT, ACTOR, row, building)
             other = dict(row, id="66666666-6666-4666-8666-666666666666")
@@ -420,11 +424,20 @@ class Normalise(unittest.TestCase):
         self.assertEqual(set(refused), openings_left_as_drawn, refused)
         self.assertTrue(all("door" in why or "window" in why for why in refused.values()), refused)
 
-    def test_requirements_are_the_plot_and_the_occupied_floors(self):
-        rows = D.requirements_for(json.loads(VILLA))
-        self.assertEqual({r["metric"]: r["expected"] for r in rows},
-                         {"site_width_m": 20, "site_depth_m": 30, "level_count": 3})
-        self.assertTrue(all(r["source"] == "inferred" and r["confirmed"] for r in rows))
+    def test_requirements_come_from_the_brief_never_from_the_design(self):
+        # Review 2026-12-01 (#1): the rows used to be the design's own plot and floors
+        # («inferred», designer:building), so the design was compared with itself.
+        villa = json.loads(VILLA)
+        self.assertEqual(D.requirements_for(villa), [])
+        brief = "فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد."
+        rows = D.requirements_for(villa, (), brief)
+        self.assertEqual([(r["metric"], r["expected"]) for r in rows],
+                         [("stated_plot_m", 600.0), ("stated_room_count", 4), ("stated_space_present", 1)])
+        for r in rows:
+            self.assertEqual((r["source"], r["source_id"], r["confirmed"]), ("requested", "brief:text", True))
+            self.assertEqual(brief[r["source_span"]["start"]:r["source_span"]["end"]], r["evidence"])
+        none = D.requirements_for(villa, (), DW.PLAN_BRIEF)
+        self.assertEqual([(r["metric"], r["source"]) for r in none], [("stated_none", "requested")])
 
 
 STATED_BRIEF = "فيلا سكنية على أرض كبيرة.\nعرض الموقع (م): 30\nعمق الموقع (م): 40\nعدد الأدوار: 5"
@@ -536,14 +549,15 @@ class TheClientsStatedPlotAndFloors(unittest.TestCase):
                                                          "requirement_id": "stated-level_count", "confirmed": True}))
         self.assertEqual((status, body["action"], len(body["history"])), (200, "accept_design_value", 2))
 
-    def test_a_metric_the_client_did_not_state_stays_the_designers(self):
+    def test_a_metric_the_client_did_not_state_is_not_taken_from_the_design(self):
+        # Review 2026-12-01 (#1): the plot the client did not state used to be the
+        # designer's own («inferred»); the design is no longer compared with itself.
         store = self.store()
         brief = "فيلا.\nعدد الأدوار: 3"
         rid = self.admitted(store, {"brief": brief, "requirements": stated_rows(brief, site_width_m=None,
                                                                                site_depth_m=None, level_count=3)})
         rows = json.loads(S.workspace(store, PROJECT, ACTOR).get(rid).requirements_json)
-        self.assertEqual([(r["metric"], r["source"]) for r in rows],
-                         [("level_count", "requested"), ("site_width_m", "inferred"), ("site_depth_m", "inferred")])
+        self.assertEqual([(r["metric"], r["source"]) for r in rows], [("level_count", "requested")])
         self.assertTrue(S.workspace(store, PROJECT, ACTOR).review(rid)["can_approve"])
 
 
@@ -661,6 +675,8 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((body["job"]["state"], body["job"]["revision_id"]), ("SUCCEEDED", "plan_designed"))
         [building] = self.admitted
         self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["rejected"])
+        # Review 2026-12-01 (#2): the verdict approval reads, kept in the design.
+        self.assertEqual(building["meta"][DW.GRADER_KEY]["verdict"], DW.GRADER_REJECTED)
 
     async def test_a_run_the_grader_ended_out_of_iterations_is_saved_as_unconfirmed(self):
         # Review 2026-11-30 (#10): «max_iterations_reached» is the grader giving up on
@@ -674,6 +690,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         [building] = self.admitted
         self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["max_iterations"])
         self.assertEqual(self.table.rows[JOB]["checkpoint"]["review"]["unconfirmed"], "max_iterations")
+        self.assertEqual(building["meta"][DW.GRADER_KEY]["verdict"], DW.GRADER_REJECTED, "its last round was not accepted")
         self.assertEqual(body["job"]["notices"][0], DW.UNCONFIRMED["max_iterations"])
         self.assertIn("المقيّم المستقل", DW.UNCONFIRMED["max_iterations"])
         # A satisfied grader still says nothing of the kind.
@@ -685,6 +702,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         status, body = await self.poll()
         [building] = self.admitted
         self.assertNotIn(DW.UNCONFIRMED["max_iterations"], building["meta"].get("assumptions") or [])
+        self.assertNotIn(DW.GRADER_KEY, building["meta"])
         self.assertIsNone(self.table.rows[JOB]["checkpoint"]["review"]["unconfirmed"])
 
     async def test_a_run_stopped_at_its_budget_keeps_the_design_it_wrote(self):
@@ -699,6 +717,8 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["job"]["state"], "SUCCEEDED")
         [building] = self.admitted
         self.assertEqual(building["meta"]["assumptions"][0], DW.UNCONFIRMED["budget"])
+        self.assertEqual(building["meta"][DW.GRADER_KEY], {"verdict": DW.GRADER_UNFINISHED, "why": "budget",
+                                                           "reasons": [DW.UNCONFIRMED["budget"]]})
 
     async def test_a_run_that_wrote_no_building_fails_with_a_plain_message(self):
         for spent, code in (("2000", "DESIGNER_BUDGET_REACHED"), ("1000", "DESIGNER_FAILED")):
