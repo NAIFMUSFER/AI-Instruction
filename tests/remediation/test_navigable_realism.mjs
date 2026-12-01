@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import * as R from '../../public/app/render/realism.mjs';
-import {walkStep,groundUnder,designerGardens,designerCeilings,WALK_EYE} from '../../public/app/ui/approved-viewer.mjs';
+import {walkStep,groundUnder,designerGardens,designerCeilings,WALK_EYE,boxAhead,stopShort,WALL_GAP,walkAdvice} from '../../public/app/ui/approved-viewer.mjs';
 
 let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
 
@@ -246,4 +246,30 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   const up=new THREE.Vector3(0,1,0),uv=Math.asin(up.y)/Math.PI+.5;ok(Math.abs(uv*h-(h-.5))<.6,'three looks up at the last row');
 }
 
-console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking.');
+// 13. A tap walks to the floor tapped; by a wall it stops about 1.2 m short of it, never
+//     with the nose on it (owner villa run 4: the camera ended 0.3 m from a blank wall).
+{
+  const wall=new THREE.Box3(new THREE.Vector3(10,0,-5),new THREE.Vector3(10.2,3,5)),from={x:0,z:0};
+  ok(Math.abs(boxAhead(0,0,1,0,[wall])-10)<1e-9,'the wall face 10 m ahead');
+  ok(boxAhead(0,0,-1,0,[wall])===Infinity&&boxAhead(0,0,0,1,[wall],7)===7,'none behind or beside: `far`');
+  ok(boxAhead(10.1,0,1,0,[wall])===Infinity,'a box the walker stands in does not count');
+  ok(Math.abs(boxAhead(0,0,.8,.6,[wall,new THREE.Box3(new THREE.Vector3(0,0,6),new THREE.Vector3(30,3,6.2))])-10)<1e-9,'on a slant: the distance along the way to the nearer wall');
+  const near=stopShort(from,{x:9.6,z:0},boxAhead(0,0,1,0,[wall],9.6+WALL_GAP));
+  ok(WALL_GAP===1.2&&Math.abs(near.x-(10-WALL_GAP))<1e-9&&near.z===0,'a tap 0.4 m before the wall stops 1.2 m before it: '+JSON.stringify(near));
+  const open=stopShort(from,{x:6,z:0},boxAhead(0,0,1,0,[wall],6+WALL_GAP));
+  ok(open.x===6&&open.z===0,'open floor: the point itself (the wall 4 m beyond it)');
+  const behind=stopShort(from,{x:14,z:0},boxAhead(0,0,1,0,[wall],14+WALL_GAP));
+  ok(behind.x===14,'a point behind the wall keeps its way (the walls stop the walker, as before)');
+  const close=stopShort({x:9,z:0},{x:9.7,z:0},boxAhead(9,0,1,0,[wall],.7+WALL_GAP));
+  ok(close.x===9,'already within 1.2 m: no step towards the wall');
+}
+
+// 14. The walk's advice is for the device: the pad and a tap on a phone, the keys on a computer.
+{
+  const phone=walkAdvice(true).join(' · '),desk=walkAdvice(false).join(' · ');
+  ok(phone.includes('الدائرة')&&phone.includes('المس الأرض')&&!/WASD|الحاسب|الأسهم/.test(phone),'a phone: the pad and a tap only: '+phone);
+  ok(desk.includes('WASD')&&desk.includes('الأسهم')&&!desk.includes('الدائرة'),'a computer: the keys: '+desk);
+  ok(walkAdvice(true).every(text=>text.length<=45)&&walkAdvice(false).every(text=>text.length<=45),'short phrases');
+}
+
+console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking, a tap stopping short of a wall, the walk advice per device.');

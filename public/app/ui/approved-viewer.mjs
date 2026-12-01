@@ -127,16 +127,20 @@ function cameraFrameQueue(canDraw,needsPreview,paint){
 }
 // Keep every canonical mesh, index, material color, and alpha mask during
 // movement. Cache vertex-lit materials only for the duration of this mount.
-function orbitPreview(meshes,optional){
+// ambient: a share of each surface's own colour added as glow, standing in for the
+// sky's image light a plain material does not take (a room's walls would read black).
+function orbitPreview(meshes,optional,ambient=.4){
   const materials=new Map();
   function lightweight(source){
     if(!source.isMeshStandardMaterial)return source;
     if(!materials.has(source)){
+      const glow=source.emissive.clone().multiplyScalar(source.emissiveIntensity);
+      if(!source.vertexColors)glow.add(source.color.clone().multiplyScalar(ambient*Math.min(1,source.envMapIntensity??1)));
       const material=new THREE.MeshLambertMaterial({
-        color:source.color,emissive:source.emissive,emissiveIntensity:source.emissiveIntensity,
+        color:source.color,emissive:glow,emissiveIntensity:1,
         map:source.userData.acsAssumedFinish?null:source.map,alphaMap:source.alphaMap,
         alphaTest:source.alphaTest,transparent:source.transparent,opacity:source.opacity,
-        side:source.side,depthWrite:source.depthWrite,vertexColors:source.vertexColors,
+        side:source.side,depthWrite:source.depthWrite,vertexColors:source.vertexColors,flatShading:source.flatShading,
         clippingPlanes:source.clippingPlanes,
       });
       materials.set(source,material);
@@ -164,6 +168,12 @@ function orbitPreview(meshes,optional){
     },
     dispose(){materials.forEach(material=>material.dispose());materials.clear();}
   };
+}
+// Turn a mesh in world space: `rotation` about the point `from`, which lands on `to`.
+// Presentation only (where the viewer shows a part); its file geometry is unchanged.
+function placeAbout(mesh,from,to,rotation){
+  const world=new THREE.Matrix4().makeTranslation(to.x,to.y,to.z).multiply(rotation).multiply(new THREE.Matrix4().makeTranslation(-from.x,-from.y,-from.z)).multiply(mesh.matrixWorld);
+  new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert().multiply(world).decompose(mesh.position,mesh.quaternion,mesh.scale);mesh.updateMatrixWorld(true);
 }
 function releaseObject(root){
   const geometry=new Set(),materials=new Set(),textures=new Set();
@@ -243,7 +253,42 @@ export function groundUnder(x,z,feet,surfaces,fallback,step=.45){
   for(const s of surfaces){const b=s.box;if(x<b.min.x||x>b.max.x||z<b.min.z||z>b.max.z||b.max.y>feet+step)continue;if(!best||b.max.y>best.y)best={y:b.max.y,water:Boolean(s.water)};}
   return best||{y:fallback,water:false};
 }
-function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=1.6,collide=null,ground=null,pick=null,onFrame,onRest}){
+// A tap on the floor walks there; a tap by a wall stops about this far short of it
+// (one stops before a wall, not with the nose on it). Open floor is reached.
+export const WALL_GAP=1.2;
+// How far along the unit direction (dx,dz) from (x,z) the first box begins in plan;
+// `far` when none is nearer. A box the point stands in does not count.
+export function boxAhead(x,z,dx,dz,boxes,far=Infinity){
+  let best=far;
+  for(const b of boxes){
+    if(x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z)continue;
+    let near=0,end=best;
+    for(const [p,d,lo,hi] of [[x,dx,b.min.x,b.max.x],[z,dz,b.min.z,b.max.z]]){
+      if(Math.abs(d)<1e-12){if(p<lo||p>hi)near=Infinity;continue;}
+      const a=(lo-p)/d,c=(hi-p)/d;near=Math.max(near,Math.min(a,c));end=Math.min(end,Math.max(a,c));
+    }
+    if(near<=end&&near<best)best=near;
+  }
+  return best;
+}
+// The walk target for a tapped point `to` from `from`, given the distance to the first
+// wall in that direction: stopped `gap` short of a wall just beyond the point; the
+// point itself when the way past it is open (or already blocked before it).
+export function stopShort(from,to,wall,gap=WALL_GAP){
+  const dx=to.x-from.x,dz=to.z-from.z,dist=Math.hypot(dx,dz);
+  if(!(dist>1e-6)||!(wall>=dist-.3&&wall<dist+gap))return {x:to.x,z:to.z};
+  const keep=Math.max(0,Math.min(dist,wall-gap));
+  return {x:from.x+dx/dist*keep,z:from.z+dz/dist*keep};
+}
+// Whether the device is touch first (a phone or tablet): its walk advice is the pad
+// and a tap; a computer's is the keys.
+export function touchFirst(){return globalThis.matchMedia?.('(pointer: coarse)')?.matches===true;}
+// The walk's advice, short, in phrases that wrap whole (a key name never on a line alone).
+export function walkAdvice(touch){
+  return touch?['الدائرة: أعلى للمشي، يمين ويسار للالتفات','المس الأرض لتمشي إليها','اسحب للنظر حولك']
+    :['الأسهم أو WASD للمشي والالتفات','Shift أسرع','انقر الأرض لتمشي إليها','اسحب للنظر حولك'];
+}
+function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=1.6,collide=null,ground=null,pick=null,ahead=null,onFrame,onRest}){
   const feet=start.clone(),keys=new Set(),stick={x:0,y:0,on:false};
   let yaw=startYaw,pitch=0,vx=0,vz=0,turn=0,frame=0,last=0,drag=null,target=null,stuck=0,steps=0,frames=0,longest=0;
   const clamp=THREE.MathUtils.clamp;
@@ -251,6 +296,18 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   pad.style.cssText='position:absolute;right:16px;bottom:16px;z-index:3;width:116px;height:116px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.6);touch-action:none;user-select:none;-webkit-user-select:none';
   const knob=element('div',null,pad);knob.style.cssText='position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.88);pointer-events:none';
   for(const [x,y,mark] of [[50,6,'▲'],[50,92,'▼'],[8,50,'↶'],[92,50,'↷']]){const tip=element('span',mark,pad);tip.style.cssText=`position:absolute;left:${x}%;top:${y}%;transform:translate(-50%,-50%);color:rgba(255,255,255,.85);font-size:13px;line-height:1;pointer-events:none`;}
+  // The advice for this device, over the view beside the pad: it goes by itself after
+  // a few seconds, or with ✕ (as the interior view's card on a phone).
+  const touch=touchFirst(),hint=element('div',null,stage,'cw-walk-hint');hint.setAttribute('role','note');hint.dataset.device=touch?'touch':'keys';
+  hint.style.cssText='position:absolute;left:12px;bottom:16px;z-index:3;max-width:min(420px,calc(100% - 160px));display:flex;align-items:flex-start;gap:6px;padding:6px 6px 6px 10px;border-radius:9px;background:rgba(8,16,28,.66);color:#fff;font-size:12px;line-height:1.55;pointer-events:none';
+  const advice=element('span',null,hint);advice.style.cssText='flex:1;min-width:0';
+  // A phone: a phrase a line; a computer: one line of phrases, each kept whole.
+  walkAdvice(touch).forEach((text,index)=>{if(index&&!touch)advice.append(' · ');element('span',text,advice).style.display=touch?'block':'inline-block';});
+  const dismiss=element('button','✕',hint);dismiss.type='button';dismiss.setAttribute('aria-label','إخفاء إرشاد التجوّل');
+  dismiss.style.cssText='flex:none;min-width:32px;min-height:32px;padding:0;border:0;border-radius:7px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;line-height:1;pointer-events:auto;cursor:pointer';
+  // The seconds count from the first frame drawn with it: a slow first frame does not eat them.
+  let hintTimer=0;const hideHint=()=>{hint.hidden=true;clearTimeout(hintTimer);};dismiss.addEventListener('click',hideHint);
+  requestAnimationFrame(()=>{if(hint.isConnected&&!hint.hidden)hintTimer=setTimeout(hideHint,touch?6000:9000);});
   const stickAt=event=>{
     const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-box.width/2)/48,dy=(event.clientY-box.top-box.height/2)/48,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
     stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake();
@@ -268,7 +325,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   const up=event=>{
     if(!drag||event.pointerId!==drag.id)return;
     const tap=Math.hypot(event.clientX-drag.x0,event.clientY-drag.y0)<7&&performance.now()-drag.t<450;drag=null;
-    if(tap&&pick){const point=pick(event.clientX,event.clientY);if(point)target={x:point.x,z:point.z};}
+    if(tap&&pick){const point=pick(event.clientX,event.clientY);if(point)target=aim(point);}
     wake();
   };
   const field=event=>event.target?.closest?.('input,select,textarea');
@@ -280,6 +337,11 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   const blur=()=>{keys.clear();stickEnd();};
   canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
   window.addEventListener('keydown',keyDown);window.addEventListener('keyup',keyUp);window.addEventListener('blur',blur);
+  // Where a tap leads: the point, or WALL_GAP short of a wall just beyond it.
+  function aim(point){
+    const dx=point.x-feet.x,dz=point.z-feet.z,dist=Math.hypot(dx,dz);
+    return ahead&&dist>1e-6?stopShort(feet,point,ahead(feet,dx/dist,dz/dist,dist+WALL_GAP)):{x:point.x,z:point.z};
+  }
   function place(){camera.position.set(feet.x,feet.y+eye,feet.z);camera.rotation.set(pitch,yaw,0,'YXZ');camera.updateMatrixWorld();}
   function wake(){if(!frame){last=performance.now();frame=requestAnimationFrame(tick);}}
   // Walking covers the time that passed, not the frames drawn: a slow phone or a
@@ -331,11 +393,12 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   place();
   return {
     get moving(){return Boolean(frame);},wake,
-    inspect:()=>({feet:feet.toArray(),eye,yaw,pitch,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000}),
+    inspect:()=>({feet:feet.toArray(),eye,yaw,pitch,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
+      hint:{shown:!hint.hidden,device:hint.dataset.device,text:walkAdvice(touch).join(' · ')}}),
     stop(){
       if(frame)cancelAnimationFrame(frame);frame=0;
       canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);
-      window.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',blur);pad.remove();
+      window.removeEventListener('keydown',keyDown);window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',blur);pad.remove();clearTimeout(hintTimer);hint.remove();
     },
   };
 }
@@ -427,12 +490,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const buckets=new Map(),point=new THREE.Vector3();
     for(const mesh of meshes){
       const identity=mesh.userData.acsViewerIdentity;if(identity.kind==='SITE'||identity.kind==='LIGHT')continue;
-      const edges=new THREE.EdgesGeometry(mesh.geometry,30),positions=edges.attributes.position,key=identity.level===null?'all':String(identity.level);
+      const edges=new THREE.EdgesGeometry(mesh.geometry,30),positions=edges.attributes.position,key=(identity.level===null?'all':String(identity.level))+(identity.kind==='DOOR'?'|leaf':'');
       if(!buckets.has(key))buckets.set(key,[]);const values=buckets.get(key);
       for(let index=0;index<positions.count;index++){point.fromBufferAttribute(positions,index).applyMatrix4(mesh.matrixWorld);values.push(point.x,point.y,point.z);}
       edgeSegments+=positions.count/2;edges.dispose();
     }
-    for(const [key,values]of buckets){const line=lineSet(values,0x1f2d36,.34);line.material.clippingPlanes=clipPlanes;line.renderOrder=2;scene.add(line);edgeLines.set(key,line);}
+    // A line set per storey; a door leaf's outline apart, so it can go while the leaf stands open.
+    for(const [key,values]of buckets){const line=lineSet(values,0x1f2d36,.34);line.material.clippingPlanes=clipPlanes;line.renderOrder=2;[line.userData.level]=key.split('|');line.userData.leaf=key.endsWith('|leaf');scene.add(line);edgeLines.set(key,line);}
   }
   // Architectural dressing of elements that EXIST in the approved artifact: frames,
   // mullions and sills around approved windows, frames/handles/ribs on approved
@@ -464,7 +528,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const alongX=d.x>=d.z,width=alongX?d.x:d.z,thin=alongX?d.z:d.x;
     if(thin>width*.35||width<.3||d.y<.3)continue;   // only flat, axis-aligned openings are dressed
     const bar=THREE.MathUtils.clamp(Math.min(width,d.y)*.06,.045,.09);
-    const at=(u,y,su,sy,sd,material)=>put('detail',identity.level,material,alongX?c.x+u:c.x,y,alongX?c.z:c.z+u,alongX?su:sd,sy,alongX?sd:su);
+    const at=(u,y,su,sy,sd,material,group='detail')=>put(group,identity.level,material,alongX?c.x+u:c.x,y,alongX?c.z:c.z+u,alongX?su:sd,sy,alongX?sd:su);
     if(identity.kind==='WINDOW'){
       const depth=Math.max(thin+.08,.12),panes=Math.max(1,Math.round(width/1.1));
       at(0,box.max.y-bar/2,width,bar,depth,'frame');at(0,box.min.y+bar/2,width,bar,depth,'frame');
@@ -475,8 +539,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     }else{
       const large=width>2.2,proud=Math.max(thin+.1,.27),jamb=bar*1.5,material=large?'frame':'timber';
       at(-width/2,c.y+jamb/4,jamb,d.y+jamb/2,proud,material);at(width/2,c.y+jamb/4,jamb,d.y+jamb/2,proud,material);at(0,box.max.y,width+jamb,jamb,proud,material);
-      if(large){const ribs=Math.max(2,Math.floor(d.y/.55));for(let index=1;index<ribs;index++)at(0,box.min.y+d.y*index/ribs,width-jamb,.03,thin+.05,'frame');}
-      else{at(width/2-.15,box.min.y+Math.min(1.02,d.y*.48),.16,.035,thin+.11,'metal');at(0,box.min.y+d.y*.5,width-.34,.028,thin+.02,'timber');}
+      // The ribs, handle and rail are on the leaf itself ('leaf': they go while it stands open).
+      if(large){const ribs=Math.max(2,Math.floor(d.y/.55));for(let index=1;index<ribs;index++)at(0,box.min.y+d.y*index/ribs,width-jamb,.03,thin+.05,'frame','leaf');}
+      else{at(width/2-.15,box.min.y+Math.min(1.02,d.y*.48),.16,.035,thin+.11,'metal','leaf');at(0,box.min.y+d.y*.5,width-.34,.028,thin+.02,'timber','leaf');}
     }
   }
   const roofLevel=levels.size?Math.max(...levels.keys()):null;
@@ -493,7 +558,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const [group,level,material]=key.split('|'),instances=new THREE.InstancedMesh(unitBox,detailMaterials[material],matrices.length);
     matrices.forEach((matrix,index)=>instances.setMatrixAt(index,matrix));instances.instanceMatrix.needsUpdate=true;
     instances.castShadow=true;instances.receiveShadow=true;instances.frustumCulled=false;instances.userData.presentationOnly=true;scene.add(instances);
-    detailObjects.push({object:instances,group,level:level==='all'?null:Number(level)});if(group==='detail')detailInstances+=matrices.length;
+    detailObjects.push({object:instances,group,level:level==='all'?null:Number(level)});if(group==='detail'||group==='leaf')detailInstances+=matrices.length;
   }
   // Inside (the interior view, a walk, the album's living room) every room has a
   // ceiling, whatever the file holds above it (an upper floor hidden by the floor
@@ -515,6 +580,39 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       layer.instanceMatrix.needsUpdate=true;layer.castShadow=layer.receiveShadow=true;layer.frustumCulled=false;layer.visible=false;
       layer.userData.presentationOnly=true;layer.userData.acsCeiling=true;layer.userData.level=level;scene.add(layer);ceilingLayers.push(layer);
     }
+  }
+  // While walking the doors stand open (presentation only, never exported): each flat
+  // leaf turned about 85 degrees on its hinge, into the room that lists it, hinged at
+  // the end nearer that room's side wall; put back as it was when the walk ends.
+  const leaves=[];
+  for(const mesh of meshes){
+    const identity=mesh.userData.acsViewerIdentity,room=roomBounds.get(identity.level+'|'+identity.room)?.box;if(identity.kind!=='DOOR'||!room)continue;
+    const box=mesh.userData.acsBox,d=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3()),alongX=d.x>=d.z,width=alongX?d.x:d.z;
+    if(width<.3||(alongX?d.z:d.x)>width*.35)continue;
+    const middle=room.getCenter(new THREE.Vector3()),inward=(alongX?Math.sign(middle.z-c.z):Math.sign(middle.x-c.x))||1;
+    const end=(alongX?room.max.x-box.max.x<box.min.x-room.min.x:room.max.z-box.max.z<box.min.z-room.min.z)?1:-1;
+    const hinge=alongX?new THREE.Vector3(end>0?box.max.x:box.min.x,c.y,c.z):new THREE.Vector3(c.x,c.y,end>0?box.max.z:box.min.z);
+    // A turn about +Y takes the leaf's free end (towards -end) to +inward when the signs agree.
+    const angle=THREE.MathUtils.degToRad(85)*((alongX?inward===end:inward===-end)?1:-1);
+    leaves.push({mesh,hinge,angle,position:mesh.position.clone(),quaternion:mesh.quaternion.clone(),scale:mesh.scale.clone()});
+  }
+  let doorsOpen=false;
+  function swingDoors(open){
+    if(open===doorsOpen)return;doorsOpen=open;
+    for(const leaf of leaves){
+      const {mesh}=leaf;mesh.position.copy(leaf.position);mesh.quaternion.copy(leaf.quaternion);mesh.scale.copy(leaf.scale);mesh.updateMatrixWorld(true);
+      if(open)placeAbout(mesh,leaf.hinge,leaf.hinge,new THREE.Matrix4().makeRotationY(leaf.angle));
+    }
+  }
+  // A ceiling light point is compiled as a 30 cm square standing on edge under the
+  // ceiling: inside it read as a block hanging in the room. It is shown lying flat,
+  // flush under the ceiling, as a fitting is (white and lit: render/realism.mjs).
+  const lights=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='LIGHT');
+  for(const mesh of lights){
+    const box=mesh.userData.acsBox,d=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3()),thin=Math.min(d.x,d.z);
+    if(!(d.y>thin*2))continue;
+    placeAbout(mesh,c,new THREE.Vector3(c.x,box.max.y-.02-thin/2,c.z),d.z<=d.x?new THREE.Matrix4().makeRotationX(Math.PI/2):new THREE.Matrix4().makeRotationZ(Math.PI/2));
+    mesh.userData.acsBox=new THREE.Box3().setFromObject(mesh);
   }
   const figures=new THREE.Group();figures.userData.presentationOnly=true;scene.add(figures);
   {
@@ -595,6 +693,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const siteRows=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='SITE').map(mesh=>({mesh,box:mesh.userData.acsBox,feature:mesh.userData.acsSiteFeature,plane:/^SITE\|GROUND\|/.test(mesh.userData.acsViewerIdentity.name)}));
   const plotBox=siteRows.filter(row=>row.plane).reduce((box,row)=>box.union(row.box),new THREE.Box3());
   const plot=plotBox.isEmpty()?null:plan2d(plotBox);
+  // Everything on the site: the plot, its parking, paths and gardens (the top view frames them).
+  const siteBox=siteRows.reduce((box,row)=>box.union(row.box),new THREE.Box3());
   const gates=plot?siteRows.filter(row=>row.feature?.kind==='gate').map(row=>gateOnPlot(plot,plan2d(row.box))):[];
   const plotWall=plot&&meshes.length<=20000?boundaryWall(plot,gates):[];
   // The site as the approved model states it: the review packet's projection of this
@@ -685,7 +785,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const reset=element('button','إعادة الضبط',toolbar);reset.type='button';
   const tourButton=element('button','جولة تلقائية',toolbar);tourButton.type='button';tourButton.setAttribute('aria-pressed','false');
   // «تجوّل»: walk at eye level from the entrance (one thumb on a phone).
-  const walkButton=element('button','تجوّل',toolbar);walkButton.type='button';walkButton.setAttribute('aria-pressed','false');walkButton.title='امشِ بمستوى النظر من المدخل: الدائرة للمشي والالتفات، والمس الأرض للمشي إليها';
+  const walkButton=element('button','تجوّل',toolbar);walkButton.type='button';walkButton.setAttribute('aria-pressed','false');walkButton.title='امشِ بمستوى النظر من باب المدخل';
   // «لقطة عالية الجودة»: the current view as a still with soft shadows and sky
   // occlusion, accumulated over several seconds and saved as a PNG.
   const stillButton=element('button','لقطة عالية الجودة',toolbar);stillButton.type='button';stillButton.title='صورة ثابتة بظلال ناعمة وإضاءة أدقّ للمنظر الحالي، تُحفظ على جهازك';
@@ -723,12 +823,17 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(detail)element('span',detail,inspector);inspector.hidden=false;return inspector;
   }
   const hint=element('p','',shell,'av-help');
-  const hintText=()=>{hint.textContent=walker?'الدائرة: أعلى وأسفل للمشي، يمين ويسار للالتفات · المس الأرض للمشي إليها · اسحب للنظر حولك · على الحاسب: الأسهم أو WASD':'اسحب للتدوير · إصبعان للتقريب والتحريك'+(gridOn?' · مربع الشبكة = '+gridCell+' م':'');};hintText();
+  const hintText=()=>{hint.textContent=walker?walkAdvice(touchFirst()).join(' · '):'اسحب للتدوير · إصبعان للتقريب والتحريك'+(gridOn?' · مربع الشبكة = '+gridCell+' م':'');};hintText();
   const disclosure=element('details',null,shell,'av-evidence');element('summary','حدود العرض',disclosure);
   element('p','الأبعاد من الملف المعتمد. الخامات والإضاءة والسماء وأسماء الغرف وشخصا المقياس للعرض فقط ولا تدخل في التصدير. الملف لا يحدد الشمال، فالظلال ليست دراسة شمسية.',disclosure);
   element('p','«خامات واقعية» مظهر تقريبي للجص والبلاط والزجاج والماء والعشب والأرض حول المبنى، يُرسم في جهازك ولا يغيّر شكل المبنى ولا أبعاده.',disclosure);
   if(dressed)element('p','النخيل والأشجار (بالعدد الذي يذكره الموقع لكل حوض) والشجيرات والغطاء النباتي في الحدائق، وحواف الأحواض وبلاط الممرات وخطوط مواقف السيارات'+(plotWall.length?'، والسور المنخفض على حد الأرض (مفتوح عند البوابات المذكورة، وارتفاعه '+PLOT_WALL_M.toLocaleString('ar-SA')+' م)':'')+' للعرض فقط: تنسيق تقريبي يُرسم في جهازك ولا يدخل في النسخة المعتمدة ولا في التصدير ولا في الحسابات.',disclosure).dataset.acsLandscapeNote='1';
-  element('p','عند توقف الحركة تتحسّن الصورة تدريجيًا في مكانها (ظلال ناعمة وإضاءة سماء أدق) على جهازك دون أي تكلفة، وتعود للعرض السريع فور الحركة. «تجوّل» يمنع المرور عبر الجدران والنوافذ والأثاث المعتمد فقط؛ الأبواب تُعامل مفتوحة، واتصال الدرج غير متحقق. وفي المنظر الداخلي والتجوّل يظهر فوق كل غرفة سقفٌ محايد للعرض فقط.',disclosure);
+  // What happens when the view rests depends on the active tier: the economy tier has no refinement.
+  const refineNote=element('p','',disclosure);refineNote.dataset.acsRefineNote='1';
+  const refineText=()=>{refineNote.textContent=(tier.refine?'عند توقف الحركة تتحسّن الصورة تدريجيًا في مكانها (ظلال ناعمة وإضاءة سماء أدق) على جهازك دون أي تكلفة، وتعود للعرض السريع فور الحركة.'
+    :'بالجودة الاقتصادية تبقى الصورة كما رُسمت عند توقف الحركة، دون تحسين تدريجي للظلال والإضاءة، وقد تُرسم أثناء الحركة بدقة أقل وبلا ظلال. لصورة أنعم اختر جودة أعلى من «خيارات العرض» إن احتمل جهازك.')
+    +' «تجوّل» يمنع المرور عبر الجدران والنوافذ والأثاث المعتمد فقط (والنباتات والسور حين تظهر)؛ الأبواب تُعرض مفتوحة أثناء التجوّل للعرض فقط، واتصال الدرج غير متحقق. وفي المنظر الداخلي والتجوّل يظهر فوق كل غرفة سقفٌ محايد للعرض فقط، ونقاط الإنارة ألواحٌ بيضاء مضيئة ملاصقة له.';};
+  refineText();
   if(walls.available)element('p','«تشطيب معماري افتراضي» يُطبَّق على الجدران التي لم تُحدَّد خامتها؛ اختر «ألوان الملف المصدر» لرؤية الألوان الأصلية.',disclosure);
   if(roofLevels.size)element('p','السطح جزء من النسخة المعتمدة وغير مشغول؛ الحواجز الظاهرة هي الموجودة في الملف فقط.',disclosure);
   else if(!kinds.has('ROOF'))element('p','هذا الملف لا يحتوي سقفًا علويًا. «سقف افتراضي» بلاطة للعرض فقط ولا تدخل في النسخة أو التصدير.',disclosure);
@@ -792,7 +897,12 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       lamp.intensity=view.lamp?view.lamp.intensity:0;if(view.lamp)lamp.position.copy(view.lamp.position);
       return()=>{floors.value=kept.floor;currentPreset=kept.preset;gridMinor.visible=gridMajorLines.visible=gridOn;setVisibility();dress();lamp.intensity=kept.lamp;lamp.position.copy(kept.at);};}});
   const info=()=>{evidence.textContent=`revision=${revisionId}\nmodel=${marker.model_hash}\nmeshes=${meshes.length}; triangles=${triangles}; quality=${quality.name}\nrender CPU submission (ms)=${measuredMs===null?'not measured':measuredMs.toFixed(2)}; device/browser=${navigator.userAgent}\nviewport=${stage.clientWidth}x${stage.clientHeight}; DPR=${renderer.getPixelRatio()}`;};
-  const preview=orbitPreview([...meshes,ground],[figures,gridMinor,landscape.group,...edgeLines.values(),...detailObjects.filter(item=>item.group!=='roof').map(item=>item.object)]);
+  // A moving frame keeps what is instanced and cheap and what a walker can bump into:
+  // the planting, its paving and the plot wall, and the opening details. Only the
+  // scale figures, the grid, the outlines and the soft contact shadows wait for rest.
+  // The door leaves keep their own material (a dark leaf standing open in the shade
+  // would read black under the preview's plain light).
+  const preview=orbitPreview([...meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind!=='DOOR'),ground],[figures,gridMinor,landscape.blobs,...edgeLines.values(),...contactLayers]);
   const canDraw=()=>!disposed&&!lost&&!still?.active&&!document.hidden&&current()&&container.isConnected&&stage.clientWidth>0&&stage.clientHeight>0;
   // The idle refinement (render/realism.mjs createRefiner): 300 ms after the last
   // live frame the view accumulates the still's soft shadows and sky occlusion in
@@ -818,7 +928,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     surfaces.tick(start);
     if(moving)preview.draw(renderer,scene,camera);else if(ao)ao.render();else renderer.render(scene,camera);
     const ms=performance.now()-start;telemetry.renderCalls++;
-    telemetry.lastFrame={mode:moving?'motion-preview':'settled',pixelRatio:ratio,width:canvas.width,height:canvas.height,drawCalls:renderer.info.render.calls};
+    telemetry.lastFrame={mode:moving?'motion-preview':'settled',pixelRatio:ratio,width:canvas.width,height:canvas.height,drawCalls:renderer.info.render.calls,planting:dressed?landscape.group.visible:null};
     if(moving){telemetry.previewFrames++;return;}
     telemetry.settledFrames++;placeLabels();
     if(samples.length<12){samples.push(ms);measuredMs=samples.reduce((a,b)=>a+b,0)/samples.length;}
@@ -860,11 +970,14 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const inside=Boolean(walker)||currentPreset==='interior',storey=floors.value==='all'?null:Number(floors.value);
     for(const layer of ceilingLayers)layer.visible=inside&&(storey===null||layer.userData.level===storey);
     telemetry.presentation.ceilingShown=ceilingLayers.some(layer=>layer.visible);renderer.shadowMap.needsUpdate=true;
+    // Walking, the doors stand open: their leaves turned, the handle, rail and outline drawn on the closed leaf gone.
+    const open=Boolean(walker)&&currentPreset==='walk';swingDoors(open);telemetry.presentation.doorsOpen=open?leaves.length:0;
+    if(open){for(const item of detailObjects)if(item.group==='leaf')item.object.visible=false;for(const line of edgeLines.values())if(line.userData.leaf)line.visible=false;}
     if(!walker)return;
     figures.visible=false;
     if(floors.value==='all'){
       for(const mesh of meshes)if(roofLevels.has(mesh.userData.acsViewerIdentity.level))mesh.visible=true;
-      for(const [key,line] of edgeLines)if(roofLevels.has(Number(key)))line.visible=true;
+      for(const line of edgeLines.values())if(roofLevels.has(Number(line.userData.level))&&!line.userData.leaf)line.visible=true;
     }
     const p=telemetry.presentation;
     p.assumedRoofShown=detailObjects.some(item=>item.group==='roof'&&item.object.visible);
@@ -873,7 +986,26 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(!roofNote.hidden)roofNote.textContent=p.assumedRoofShown?'سقف افتراضي للعرض فقط':'السقف غير موجود في الملف المعتمد';
     renderer.shadowMap.needsUpdate=true;
   }
-  // «تجوّل»: eye level (1.6 m), from outside the entrance (or from the interior
+  // The way in: on the entrance storey, a door with a room on one side only (an
+  // outside door); the entrance room's (المدخل), else the one most to the front.
+  // A door set back behind a wing is still the way in. null: none.
+  function entranceDoor(){
+    const own=storeyLevels.filter(index=>index>=0),level=own.length?Math.min(...own):storeyLevels.length?Math.min(...storeyLevels):null;
+    const rooms=[...roomBounds.values()].filter(row=>row.identity.level===level).map(row=>row.box);
+    const inRoom=(x,z)=>rooms.some(box=>x>box.min.x&&x<box.max.x&&z>box.min.z&&z<box.max.z);
+    const doors=[];
+    for(const mesh of meshes){
+      const identity=mesh.userData.acsViewerIdentity;if(identity.kind!=='DOOR'||identity.level!==level)continue;
+      const box=mesh.userData.acsBox,c=box.getCenter(new THREE.Vector3()),alongX=box.max.x-box.min.x>=box.max.z-box.min.z;
+      const n=new THREE.Vector3(alongX?0:1,0,alongX?1:0),ahead=inRoom(c.x+n.x*.6,c.z+n.z*.6),behind=inRoom(c.x-n.x*.6,c.z-n.z*.6);
+      if(ahead===behind)continue;if(ahead)n.negate();   // n: out of the building
+      doors.push({mesh,c,n,room:identity.room});
+    }
+    const entrance=room=>/(?:^|_)(?:entrance|foyer)(?:_|$)/i.test(room||'')||/^(?:ال)?مدخل(?:\s+(?:ال)?رئيسي)?$/.test(roomTitle(level,room));
+    const pool=doors.some(door=>entrance(door.room))?doors.filter(door=>entrance(door.room)):doors;
+    return pool.sort((a,b)=>b.c.dot(front)-a.c.dot(front))[0]||null;
+  }
+  // «تجوّل»: eye level (1.6 m), from outside the entrance door (or from the interior
   // view's spot), on the approved floors and site; the approved walls, windows and
   // furniture, the plot wall and the palm trunks stop a step, water is not walked on.
   function startWalk(){
@@ -883,17 +1015,31 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     for(const button of Object.values(buttons))button.setAttribute('aria-pressed','false');
     setVisibility();
     const fixed=meshes.filter(mesh=>['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>mesh.userData.acsBox);
-    for(const [x0,z0,x1,z1] of plotWall)fixed.push(new THREE.Box3(new THREE.Vector3(x0,siteTop,z0),new THREE.Vector3(x1,siteTop+PLOT_WALL_M,z1)));
-    const trunks=[...plants.palms,...plants.trees].map(p=>new THREE.Box3(new THREE.Vector3(p.x-.2,p.y,p.z-.2),new THREE.Vector3(p.x+.2,p.y+p.height,p.z+.2)));
+    // The plot wall and the trunks stop a walker only while the planting is drawn:
+    // nothing unseen ever stands in the way.
+    const planting=[...plotWall.map(([x0,z0,x1,z1])=>new THREE.Box3(new THREE.Vector3(x0,siteTop,z0),new THREE.Vector3(x1,siteTop+PLOT_WALL_M,z1))),
+      ...[...plants.palms,...plants.trees].map(p=>new THREE.Box3(new THREE.Vector3(p.x-.2,p.y,p.z-.2),new THREE.Vector3(p.x+.2,p.y+p.height,p.z+.2)))];
     const under=meshes.filter(mesh=>['FLOOR','SITE'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>({box:mesh.userData.acsBox,water:surfaces.sourceOf(mesh)?.name==='water'}));
     const fallback=ground.position.y,reach=extent*2.5,groundAt=(x,z,feet)=>groundUnder(x,z,feet,under,fallback);
-    const body=feet=>(landscapeOn?fixed.concat(trunks):fixed).filter(b=>b.max.y>feet+.3&&b.min.y<feet+1.75);
+    const body=feet=>(landscapeOn&&landscapeReady?fixed.concat(planting):fixed).filter(b=>b.max.y>feet+.3&&b.min.y<feet+1.75);
     const away=(x,z,feet)=>groundAt(x,z,feet).water||Math.hypot(x-center.x,z-center.z)>reach;
     // Inside the plot when there is one (the walk starts on the owner's land).
     const clearAt=(x,z,feet)=>(!plot||x>plot[0]+.5&&x<plot[2]-.5&&z>plot[1]+.5&&z<plot[3]-.5)&&!away(x,z,feet)&&!body(feet).some(b=>x+.28>b.min.x&&x-.28<b.max.x&&z+.28>b.min.z&&z-.28<b.max.z);
-    let start=null,yaw=Math.atan2(front.x,front.z);
+    let start=null,yaw=Math.atan2(front.x,front.z),door=null;
     if(from==='interior'){const look=camera.getWorldDirection(new THREE.Vector3());start=camera.position.clone();start.y-=WALK_EYE;yaw=Math.atan2(-look.x,-look.z);}
-    else{
+    else if((door=entranceDoor())){
+      // In front of the entrance door, however far it is set back, facing it: on open
+      // ground (not in a planter's soil or among its trees) from which the way through
+      // the door is clear, so W walks in.
+      const beds=greens.map(row=>row.box),inside=door.c.clone().addScaledVector(door.n,-.6).setY(siteTop);
+      const open=spot=>clearAt(spot.x,spot.z,siteTop)&&!beds.some(b=>spot.x>b.min.x-.3&&spot.x<b.max.x+.3&&spot.z>b.min.z-.3&&spot.z<b.max.z+.3);
+      const way=spot=>{const steps=Math.ceil(spot.distanceTo(inside)/.2),p=new THREE.Vector3();
+        for(let k=0;k<=steps;k++){p.lerpVectors(spot,inside,k/steps);if(away(p.x,p.z,siteTop)||body(siteTop).some(b=>p.x+.28>b.min.x&&p.x-.28<b.max.x&&p.z+.28>b.min.z&&p.z-.28<b.max.z))return false;}return true;};
+      const spots=[2.5,2,3,1.6,3.5,4,1.2,5,6].map(distance=>door.c.clone().addScaledVector(door.n,distance).setY(siteTop));
+      start=spots.find(spot=>open(spot)&&way(spot))||spots.find(spot=>clearAt(spot.x,spot.z,siteTop))||null;
+      if(start)yaw=Math.atan2(door.n.x,door.n.z);else door=null;
+    }
+    if(!start){
       const door=meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onFront(mesh));
       const at=door?door.userData.acsBox.getCenter(new THREE.Vector3()):builtCenter.clone().addScaledVector(front,Math.abs(front.x)*builtSize.x/2+Math.abs(front.z)*builtSize.z/2);
       for(const distance of [8,6,5,4,3,2.2,1.5,1]){const spot=at.clone().addScaledVector(front,distance);spot.y=siteTop;if(clearAt(spot.x,spot.z,spot.y)){start=spot;break;}}
@@ -903,9 +1049,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     camera.fov=camera.aspect<1?70:60;camera.updateProjectionMatrix();controls.enabled=false;
     walker=createWalker({camera,stage,canvas,start,yaw,speed:THREE.MathUtils.clamp(extent/25,1.6,4),
       collide:(feet,to)=>walkStep(feet,to,body(feet.y),.28,(x,z)=>away(x,z,feet.y)),ground:(x,z,feet)=>groundAt(x,z,feet).y,pick:pickGround,
+      ahead:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y),far),
       onFrame:()=>paint(software||slowDevice||measuredMs>45),onRest:()=>render()});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');hintText();dress();
-    telemetry.presentation.walkColliders=fixed.length;render();
+    telemetry.presentation.walkColliders=fixed.length+plotWall.length;telemetry.presentation.walkDoor=door?door.mesh.userData.acsViewerIdentity.name:null;render();
   }
   function stopWalk(next='exterior'){
     if(!walker)return;walker.stop();walker=null;
@@ -916,9 +1063,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     controls.target.copy(camera.position).addScaledVector(camera.getWorldDirection(new THREE.Vector3()),4);updateControls();setVisibility();dress();
   }
   // A tap while walking: the floor or ground point under it (not water, not a wall).
+  // Door leaves are looked through: a tap on the floor behind a door walks there.
   function pickGround(clientX,clientY){
     const rect=canvas.getBoundingClientRect();pointer.set((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);
-    const hit=ray.intersectObjects([ground,...meshes.filter(mesh=>mesh.visible&&mesh.userData.acsViewerIdentity.kind!=='LIGHT')],false)[0];
+    const hit=ray.intersectObjects([ground,...meshes.filter(mesh=>mesh.visible&&!['LIGHT','DOOR'].includes(mesh.userData.acsViewerIdentity.kind))],false)[0];
     if(!hit)return null;
     const kind=hit.object===ground?'SITE':hit.object.userData.acsViewerIdentity.kind;
     if(!['FLOOR','SITE'].includes(kind)||surfaces.sourceOf(hit.object)?.name==='water')return null;
@@ -929,7 +1077,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const floor=floors.value==='all'?null:Number(floors.value);
     const roofVisible=roofOn&&!['aerial','cutaway'].includes(currentPreset);
     for(const mesh of meshes){const id=mesh.userData.acsViewerIdentity;mesh.visible=floor===null?(roofVisible||!roofLevels.has(id.level)):(id.level===null||id.level===floor);}
-    for(const [key,line]of edgeLines)line.visible=floor===null?(key==='all'||roofVisible||!roofLevels.has(Number(key))):(key==='all'||Number(key)===floor);
+    for(const line of edgeLines.values()){const key=line.userData.level;line.visible=floor===null?(key==='all'||roofVisible||!roofLevels.has(Number(key))):(key==='all'||Number(key)===floor);}
     const cut=chosenBounds();clipPlane.constant=currentPreset==='cutaway'?cut.min.y+Math.min(1.5,cut.getSize(new THREE.Vector3()).y*.65):clipOff;renderer.shadowMap.needsUpdate=true;
     for(const item of detailObjects)item.object.visible=(item.group==='roof'?roofVisible:detailOn)&&(floor===null||item.level===null||item.level===floor);
     figures.visible=detailOn&&floor===null&&!['detail','interior'].includes(currentPreset);
@@ -942,7 +1090,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function preset(name,smooth=true){
     if(walker)stopWalk(null);if(!VIEW_LABELS[name])name='exterior';
     currentPreset=name;setVisibility();dress();for(const [key,button]of Object.entries(buttons))button.setAttribute('aria-pressed',String(key===name));
-    const box=chosenBounds().clone();if(name==='cutaway')box.max.y=Math.min(box.max.y,clipPlane.constant);framedBounds=box.clone();
+    const box=chosenBounds().clone();if(name==='cutaway')box.max.y=Math.min(box.max.y,clipPlane.constant);
+    // From above, all floors: the plot with its parking, paths and gardens, not the building alone.
+    if(name==='aerial'&&floors.value==='all'&&!siteBox.isEmpty())box.union(siteBox);
+    framedBounds=box.clone();
     lamp.intensity=0;
     const fov=name==='interior'?64:43;if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
     const along=(a,b,d)=>new THREE.Vector3().addScaledVector(front,a).addScaledVector(side,b).addScaledVector(up,d).normalize();
@@ -1027,7 +1178,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function applyQuality(name){
     tier=tierFor(name);quality=qualityOf(tier);telemetry.quality=quality.name;
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio));applySun(sunHour,false);
-    renderer.shadowMap.needsUpdate=true;qualityButton.textContent='الجودة: '+quality.name;useAO(tier.ao);
+    renderer.shadowMap.needsUpdate=true;qualityButton.textContent='الجودة: '+quality.name;useAO(tier.ao);refineText();
     Object.assign(telemetry.presentation.realism,{tier:tier.name,reason:tier.reason,shadowMap:quality.shadow});resize();
   }
   let aoRequest=0;
@@ -1088,7 +1239,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   }
   // This is telemetry, not an FPS/GPU-completion benchmark. First software frames
   // can be slow; the user can choose economy without dropping canonical meshes.
-  telemetry.inspect=()=>({...telemetry,inspect:undefined,walk:walker?{active:true,...walker.inspect()}:{active:false},refine:refiner.inspect(),plants:{palms:plants.palms.map(p=>[p.x,p.z]),trees:plants.trees.map(p=>[p.x,p.z]),shrubs:plants.shrubs.map(p=>[p.x,p.z,p.size])},camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
+  telemetry.inspect=()=>({...telemetry,inspect:undefined,
+    lightFixture:lights.length?(material=>({count:lights.length,color:'#'+material.color.getHexString(),emissive:'#'+(material.emissive?.getHexString()||'000000'),glow:material.emissiveIntensity??0,realism:material.userData.acsRealism||null,
+      box:(box=>[box.min.toArray(),box.max.toArray()])(new THREE.Box3().setFromObject(lights[0])),level:lights[0].userData.acsViewerIdentity.level}))(lights[0].material):null,walk:walker?{active:true,...walker.inspect()}:{active:false},refine:refiner.inspect(),plants:{palms:plants.palms.map(p=>[p.x,p.z]),trees:plants.trees.map(p=>[p.x,p.z]),shrubs:plants.shrubs.map(p=>[p.x,p.z,p.size])},camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
   return dispose;
 }
 
@@ -1264,8 +1417,11 @@ export async function showDesignerModel(container, bytes, options={}) {
   catch(error){releaseObject(gltf.scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
   // Realism (presentation only, see render/realism.mjs): a device tier, a sky and
   // its image-based light, the Riyadh afternoon sun, and PBR surfaces by part name.
-  const tier=realismTier({software:softwareRenderer(renderer),override:options.quality,maxTextureSize:renderer.capabilities.maxTextureSize,webgl2:renderer.capabilities.isWebGL2});
-  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,tier.pixelRatio));
+  const software=softwareRenderer(renderer);
+  const tier=realismTier({software,override:options.quality,maxTextureSize:renderer.capabilities.maxTextureSize,webgl2:renderer.capabilities.isWebGL2});
+  // The settled resolution (a slow device lowers it, see degrade); a moving walk frame may draw lower still.
+  let fullRatio=Math.min(globalThis.devicePixelRatio||1,tier.pixelRatio);
+  renderer.setPixelRatio(fullRatio);
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
   renderer.localClippingEnabled=true;
   const sunDir=sunDirection(solarPosition());
@@ -1309,15 +1465,28 @@ export async function showDesignerModel(container, bytes, options={}) {
   // Inside the top storey of a model without a roof, a plain ceiling (presentation
   // only, shown only while the camera is under it): rooms are not open to the sky.
   const ceilings=[];
+  // A moving walk frame on a slow device (a software renderer, or settled frames above
+  // 45 ms), as in the approved viewer: a lower resolution, plain light, no shadow pass.
+  // The planting and the coping stay (a walker sees what is there); the soft shadows under the plants wait.
+  const parts=[];gltf.scene.traverse(object=>{if(object.isMesh)parts.push(object);});
+  const preview=orbitPreview(parts,[dressing.landscape.blobs]),samples=[];let settledMs=null,previewFrames=0,lastFrame=null;
   // A frame: water time, then AO only for a settled view (never while walking or
   // dragging), so moving stays as fast as it was. live: a new view (it replaces any
   // refined image; settled, it schedules the refinement); the water's own frames are not.
-  const draw=(settled,live=true)=>{
+  // stepping: a frame of the walker in motion.
+  const draw=(settled,live=true,stepping=false)=>{
     if(disposed||still?.active||renderer.xr.isPresenting)return;
     if(live)refiner.invalidate();
     for(const ceiling of ceilings){const p=camera.position,c=ceiling.userData.acsStorey;ceiling.visible=cutAt==null&&p.y>c.floor&&p.y<c.top&&c.inside(p.x,p.z);}
     surfaces.tick(performance.now());
-    if(ao&&settled&&!walk?.moving)ao.render();else renderer.render(scene,camera);
+    const moving=stepping&&(software||settledMs>45);
+    const ratio=moving?Math.min(fullRatio,.65,Math.sqrt(60000/Math.max(1,stage.clientWidth*stage.clientHeight))):fullRatio;
+    if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
+    const start=performance.now();
+    if(moving){preview.draw(renderer,scene,camera);previewFrames++;}
+    else if(ao&&settled&&!walk?.moving)ao.render();
+    else{renderer.render(scene,camera);if(samples.length<12){samples.push(performance.now()-start);settledMs=samples.reduce((a,b)=>a+b,0)/samples.length;}}
+    lastFrame={mode:moving?'motion-preview':'settled',pixelRatio:ratio,width:renderer.domElement.width,height:renderer.domElement.height,planting:dressing.landscape.group.visible};
     if(live&&settled&&!walk?.moving)refiner.schedule();
   };
   const render=()=>{
@@ -1350,7 +1519,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   // A device that cannot keep up drops AO, then resolution and the water motion.
   function degrade(){
-    if(ao){ao.dispose();ao=null;}else if(renderer.getPixelRatio()>1){renderer.setPixelRatio(Math.max(1,renderer.getPixelRatio()*.75));resize();}
+    if(ao){ao.dispose();ao=null;}else if(fullRatio>1){fullRatio=Math.max(1,fullRatio*.75);renderer.setPixelRatio(fullRatio);resize();}
     else{tier.water=false;surfaces.setWaveScale(.6);}
     degraded=true;
   }
@@ -1406,12 +1575,15 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   // The designer's own cameras (top, a forklift driver in an aisle, a dock...);
   // a model without any gets a view from above and one from the other side.
+  // A camera looking down («من أعلى») frames the whole model from its direction, the
+  // plot, parking and paths too, whatever the screen's shape.
   (gltf.cameras||[]).forEach((source,index)=>{
     const position=source.getWorldPosition(new THREE.Vector3()),direction=source.getWorldDirection(new THREE.Vector3());
     const reach=Math.max(3,Math.min(extent,position.distanceTo(center)*.6));
     const target=position.clone().addScaledVector(direction,reach);
     const name=String(source.name||'').replace(/[_-]+/g,' ').trim();
-    const b=button(designerCameraLabel(name,index),()=>look(position,target));if(name)b.title=name;
+    const above=direction.clone().negate();if(Math.hypot(above.x,above.z)<.02)above.z+=.02;
+    const b=button(designerCameraLabel(name,index),()=>direction.y<-.8?fit(bounds,above):look(position,target));if(name)b.title=name;
   });
   if(!(gltf.cameras||[]).length){
     button('من أعلى',()=>fit(bounds,new THREE.Vector3(0,1,.02)));
@@ -1464,6 +1636,12 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(dz&&!blockedAlong(feet,0,dz))return {x:feet.x,z:to.z,blocked:true};
     return {x:feet.x,z:feet.z,blocked:true};
   }:null;
+  // The nearest wall along a unit direction (knee or chest height), for a tap's stop.
+  const wallAhead=(feet,dx,dz,far)=>{
+    let best=far;rayDir.set(dx,0,dz);caster.far=far;
+    for(const h of [.5,1.3]){rayFrom.set(feet.x,feet.y+h,feet.z);caster.set(rayFrom,rayDir);const hit=caster.intersectObjects(dressing.solid,false)[0];if(hit&&hit.distance<best)best=hit.distance;}
+    return best;
+  };
   // A tap while walking: a floor of this storey under the finger.
   const pickFloor=(clientX,clientY)=>{
     const rect=canvas.getBoundingClientRect(),pointer=new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);
@@ -1477,15 +1655,12 @@ export async function showDesignerModel(container, bytes, options={}) {
     const start=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
     const look=insideCamera?insideCamera.getWorldDirection(new THREE.Vector3()):new THREE.Vector3(0,0,-1);
     controls.enabled=false;
-    const hint=element('p','الدائرة: أعلى وأسفل للمشي، يمين ويسار للالتفات · المس الأرض للمشي إليها · اسحب للنظر حولك · على الحاسب: الأسهم أو WASD',stage);
-    hint.style.cssText='position:absolute;top:10px;inset-inline:10px;margin:0;padding:6px 10px;border-radius:8px;background:rgba(8,16,28,.6);color:#fff;font-size:13px;text-align:center;pointer-events:none';
     walk=createWalker({camera,stage,canvas,start:new THREE.Vector3(start.x,floor,start.z),yaw:Math.atan2(-look.x,-look.z),eye:eyeHeight,speed,
-      collide:collideDesigner,pick:pickFloor,onFrame:()=>draw(false),onRest:()=>draw(true)});
-    walk.hint=hint;
+      collide:collideDesigner,pick:pickFloor,ahead:collideDesigner?wallAhead:null,onFrame:()=>draw(false,true,true),onRest:()=>draw(true)});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');draw(true);
   }
   function stopWalk(){
-    if(!walk)return;walk.stop();walk.hint.remove();walk=null;controls.enabled=true;
+    if(!walk)return;walk.stop();walk=null;controls.enabled=true;
     walkButton.textContent='تجوّل بالداخل';walkButton.setAttribute('aria-pressed','false');home();
   }
 
@@ -1542,7 +1717,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
 
   function dispose(){
-    if(disposed)return;still?.dispose();disposed=true;stopWalk();refiner.dispose();unbindRefine();dressing.landscape.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(disposed)return;still?.dispose();disposed=true;stopWalk();refiner.dispose();unbindRefine();dressing.landscape.dispose();preview.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
     if(water)cancelAnimationFrame(water);water=null;clearTimeout(settleTimer);seen?.disconnect();ao?.dispose();ao=null;
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
@@ -1562,6 +1737,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   // Read-only state for tests and support; it changes nothing.
   container.acsDesignerViewer={inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor,eyeHeight,
+    target:controls.target.toArray(),fov:camera.fov,aspect:camera.aspect,lastFrame,previewFrames,settledMs,
     landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
     roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
     floors:levels.map(level=>({key:level.key,label:level.label,floor:level.floor})),cut:cutAt,shadows:renderer.shadowMap.enabled,
