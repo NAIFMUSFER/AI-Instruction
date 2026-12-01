@@ -20,6 +20,10 @@ _GATE = re.compile(r"gate|بوابة")
 _DECK = re.compile(r"deck|terrace|سطح|تراس")   # «سطح المسبح» is the deck, not the pool
 _POOL = re.compile(r"pool|مسبح")
 _PAVING = re.compile(r"path|paving|walk|ممر|park|موقف")
+# A paved surface that is a car parking bay (owner journey J3-9: the sheets drew the
+# two bays as plain paving). Read from the same words, for the sheets' «موقف» label.
+_PARKING = re.compile(r"park|garage|carport|موقف|مواقف|كراج|جراج")
+PARKING_BAY_KEYS = ("bays", "stalls", "spaces", "count")   # a stated number of bays in one surface
 
 SURFACE_KINDS = ("pool", "green", "deck", "paving")
 POOL_DEPTH_DEFAULT_M = 1.5       # when the site gives no usable depth_m / depth
@@ -176,6 +180,13 @@ def survey(site, ids=False):
         used.add(node_id)
         entry = {"kind": kind, "id": node_id, "source_id": _js_text(raw), "name": record["name"],
                  "rect": [x, z, rw, rd]}
+        if kind == "paving" and isinstance(source, dict) and _PARKING.search(" ".join(
+                v for v in (source.get("kind"), source.get("role"), source.get("id"), source.get("name"))
+                if isinstance(v, str)).lower()):
+            entry["parking"] = True
+            bays = next((source[k] for k in PARKING_BAY_KEYS if type(source.get(k)) is int), None)
+            if bays is not None and 2 <= bays <= 200:
+                entry["bays"] = bays
         if kind == "pool":
             entry["depth"] = POOL_DEPTH_DEFAULT_M
             for key in ("depth_m", "depth"):

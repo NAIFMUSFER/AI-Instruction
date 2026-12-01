@@ -633,6 +633,12 @@ function buildRoom(group,room,fkey,baseY,def){
     // shares a physical leaf; anonymous/imported co-planar leaves stay separate.
     const pair=def.doorPairs?.get(dr);
     if(pair&&!pair.primary)return;
+    /* An opening without a leaf (owner journey J3-3): only the wall cut above.
+       Inline twin of acs_geometry_contract.open_passage. */
+    const words=['kind','type','name','label'].map(k=>typeof dr[k]==='string'?dr[k]:'').join(' ').toLowerCase();
+    if(dr.leaf===false||(!/garage|overhead|roller|rolling|shutter|slid|folding|bifold|pocket|gate|كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة/.test(words)
+      &&(/opening|passage|archway|\barch\b|فتحة|فتحه|قوس/.test(words)||(dr.material!=='glass'&&!words.includes('glass')
+      &&!def.industrial&&Number.isFinite(dr.width)&&dr.width>2.4+1e-9))))return;
     const uc=openU(dr.edge,rect,dr.offset),wd=dr.width||0.9,dh=dr.height||2.1;
     const mat=dr.material==='glass'?'door_glass':'door';const[axis,fixed]=edgeGeom(dr.edge,rect);const cy=baseY+dh/2;
     const dcol=normHex(dr.color),tag=`DOOR|${fkey}|${name}|${i}`;

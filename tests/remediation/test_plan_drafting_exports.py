@@ -115,7 +115,9 @@ class DxfStandardsTests(unittest.TestCase):
 
     def test_dimensions_are_real_dimension_entities_measuring_the_chains(self):
         dims = list(self.msp.query("DIMENSION"))
-        expected = sorted(round(b - a, 4) for c in self.draft["chains"] for a, b in zip(c["points"], c["points"][1:]))
+        expected = [round(b - a, 4) for c in self.draft["chains"] for a, b in zip(c["points"], c["points"][1:])]
+        # J3-9: the ground-floor sheet also dimensions the plot, its width and its depth.
+        expected = sorted(expected + [round(self.draft["plot"]["w"], 4), round(self.draft["plot"]["d"], 4)])
         measured = sorted(round(d.get_measurement(), 4) for d in dims)
         self.assertEqual(measured, expected)
         self.assertEqual({d.dxf.layer for d in dims}, {"A-ANNO-DIMS"})
@@ -135,7 +137,9 @@ class DxfStandardsTests(unittest.TestCase):
         for text in texts:
             self.assertGreaterEqual(text.dxf.height + 1e-9, 1.4 * scale / 1000.0)
         areas = [t.dxf.text for t in texts if t.dxf.layer == "A-AREA-IDEN"]
-        self.assertIn("S1 · 27.84 m2", areas)
+        # J3-6: a room's label gives its design size and area (the 6 x 5 m living room), as the page does.
+        self.assertIn("S1 · 30.00 m2", areas)
+        self.assertIn("6.00 × 5.00", areas)
 
     def test_dxf_output_is_deterministic(self):
         with tempfile.TemporaryDirectory() as td:
