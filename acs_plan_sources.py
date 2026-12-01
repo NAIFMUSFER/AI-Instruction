@@ -375,6 +375,10 @@ READ_SYSTEM = (
     "ما خارج المبنى ليس غرفًا: الحديقة والأشجار والمسطحات الخضراء ومواقف السيارات والممشى الخارجي والارتدادات "
     'تُخرج في site.garden، كل عنصر {"name":"...","kind":"garden|parking|path","rect":[x,z,w,d]}، ولا تُخرج في rooms. '
     "إن كُتبت أبعاد غرفة على الرسم فأضف لها dims=[العرض,العمق] كما كُتبت بالمتر (العرض على محور x). "
+    # Owner 2026-12-01 (acs_room_dimensions): a written size is clear between the wall faces.
+    "الأبعاد المكتوبة صافية بين الأوجه الداخلية للجدران ما لم يكتب الرسم أنها محورية (محوري، من محور الجدار، c/c)، "
+    'فإن كانت محورية فأضف للغرفة "dims_basis":"centreline". وrect على محاور الجدران: الغرفة المكتوبة 5.75 × 5.50 '
+    "صافيًا بجدار wall_t = 0.2 عرض rect لها 5.95 وعمقه 5.70، يبدأ قبل وجه جدارها الداخلي بنصف سماكته. "
     "الغرفتان المتجاورتان تتشاركان جدارًا واحدًا: اجعل حافتيهما على الإحداثي نفسه دون تداخل. "
     # Review 2026-11-30 (#2): an L-shaped room came back as its bounding box, silently.
     "الغرفة غير المستطيلة (شكل L أو غيره): rect مستطيلها المحيط، وأضف لها polygon=[[x,z],...] رؤوس حدودها المرسومة "
@@ -496,6 +500,8 @@ def read_rooms(building, ids=True):
     wall_h = building.get("wall_h")
     low_wall = _finite(wall_h) and WINDOW_SILL + WINDOW_HEIGHT > wall_h + OPENING_TOL
     import acs_plan_read_repair as REPAIR
+    import acs_room_dimensions as RD
+    RD.written_rows(building)            # the sizes written on the drawing, as clear sizes, kept
     kept = {"doors": 0, "windows": 0}
     dropped = dict(kept)
     shaped = []
@@ -564,7 +570,7 @@ _ARABIC_FOLD = str.maketrans("أإآٱىةؤئ٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶
 FILE_ROOMS_LIMIT = 80
 FILE_NOTES = ("أبعاد الغرف ومواضعها مأخوذة من حدودها", "لم نجد في ملف DXF", "في ملف DXF غرف بحدود مغلقة",
               "تعذّر أخذ أبعاد هذا الدور من ملف DXF", "الأبواب مأخوذة من رموزها", "النوافذ مأخوذة من رموزها",
-              "الأبواب: لا يرسم ملف DXF", "النوافذ: لا يرسم ملف DXF")
+              "الأبواب: لا يرسم ملف DXF", "النوافذ: لا يرسم ملف DXF", "قيست كل غرفة من ملف DXF")
 
 
 def _same_name(text):
@@ -737,6 +743,10 @@ def snap_to_file(building, cad):
     if snapped:
         disclose("أبعاد الغرف ومواضعها مأخوذة من حدودها المرسومة في ملف DXF نفسه%s، لا من تقدير الصورة (%d من %d)."
                  % (" (وحدة الرسم %s)" % unit if unit else "", snapped, snapped + len(unread)))
+        # Owner 2026-12-01: the file's lines are kept as drawn; which faces they are is said.
+        disclose("قيست كل غرفة من ملف DXF على الخطوط المرسومة حولها كما هي، دون تحويل: الوجه الداخلي لجدرانها إن "
+                 "رُسمت الجدران بخطين، أو حدّها المغلق المرسوم. يبني ACS جداره على هذه الخطوط، فمقاس الغرفة الصافي "
+                 "بين أوجه جدرانه أصغر منها بسماكة الجدار، ويظهر صافيًا في المخطط.")
     if refused:
         disclose("تعذّر أخذ أبعاد هذا الدور من ملف DXF: حدود %s فيه تتداخل مع غرف أخرى في القراءة، فبقيت الأبعاد "
                  "مقدّرة من صورة الرسم؛ راجعها مقابل ملفك." % "، ".join("«%s»" % n[:60] for n in refused[:12]))
@@ -1311,6 +1321,8 @@ def merge_floors(reads):
         out["floors"][template] = {"rooms": rooms}
         out["levels"].append({"index": level, "template": template})
         meta = building.get("meta") if isinstance(building.get("meta"), dict) else {}
+        import acs_room_dimensions as RD
+        RD.carry_written(building, occupied[:1], out, template)
         for key in ("added", "assumptions"):
             # The stated opening defaults are said once for the whole plan.
             out["meta"][key] += [v for v in meta.get(key, []) if isinstance(v, str) and not (

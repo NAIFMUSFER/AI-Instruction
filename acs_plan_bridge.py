@@ -278,6 +278,11 @@ def propose_chat_edit(workspace: PlanWorkspace, notes: list[dict], *,
     candidate = acs_plot_rules.carry(before.model, candidate)
     import acs_brief_reader
     candidate = acs_brief_reader.carry(before.model, candidate)
+    # The sizes the owner stated stay the version's; the ones this note states join
+    # them, as clear sizes unless the note says centreline (owner 2026-12-01).
+    import acs_room_dimensions
+    candidate = acs_room_dimensions.carry(before.model, candidate)
+    acs_room_dimensions.record(candidate, '\n'.join(n['text'] for n in notes))
     if semantic_lock_manifest is not None:
         from acs_plan_semantic_locks import verify_lock_manifest
         verify_lock_manifest(before.model, candidate, semantic_lock_manifest)
@@ -341,6 +346,11 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     detached_candidate = acs_plot_rules.carry(before.model, detached_candidate)
     import acs_brief_reader
     detached_candidate = acs_brief_reader.carry(before.model, detached_candidate)
+    # The sizes the owner stated stay the version's; the ones this note states join
+    # them, as clear sizes unless the note says centreline (owner 2026-12-01).
+    import acs_room_dimensions
+    detached_candidate = acs_room_dimensions.carry(before.model, detached_candidate)
+    acs_room_dimensions.record(detached_candidate, '\n'.join(n['text'] for n in parsed_notes))
     # A reply that leaves the plan as it was is not a new version and not a
     # success: the owner is told nothing changed (and the model's reason).
     reject_unchanged_chat_candidate(before.model, detached_candidate)

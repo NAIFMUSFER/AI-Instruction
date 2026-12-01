@@ -132,7 +132,8 @@ def count_signature(level):
 
 
 def targets(level):
-    """Rooms with a stated size, one entry per copy: [{role, name, w, d, approx}]."""
+    """Rooms with a stated size, one entry per copy: [{role, name, w, d, approx, basis}];
+    a size is clear between the wall faces unless the program says centreline."""
     out = []
     for unit in level['units']:
         for room in unit['rooms']:
@@ -140,7 +141,7 @@ def targets(level):
                 continue
             for _ in range(room['count']):
                 out.append({'role': room['role'], 'name': room['name'], 'w': room['width_m'], 'd': room['depth_m'],
-                            'approx': room['approx']})
+                            'approx': room['approx'], 'basis': room.get('basis', 'clear')})
     return out
 
 
@@ -350,6 +351,8 @@ def manifest(program, brief, requirements, rules=None):
                             'unit_id': unit_id, 'name': (name + flat)[:60]}
                     if room['width_m'] is not None:
                         zone['target_m'] = [room['width_m'], room['depth_m']]
+                        if room.get('basis') == 'centreline':
+                            zone['target_basis'] = 'centreline'   # else clear between the wall faces
                         if room['approx']:
                             zone['approx'] = True
                     if room['ensuite']:
@@ -406,15 +409,18 @@ def manifest(program, brief, requirements, rules=None):
 PLANNING_ADDENDUM = '''\nCONFIRMED FLOOR PROGRAM: each floor template has its own confirmed rooms.
 Plan exactly the requested zones of the target template: never move a room to
 another floor and never copy another floor's layout. A zone's target_m is its
-net [width, depth] in metres: draw its rect close to that size (area within
-10%, never beyond 20%; approx zones within 15%). ensuite=true is a bedroom
+clear [width, depth] in metres between the wall faces (on the wall centrelines
+only when the zone says target_basis "centreline"): its rect, on the wall
+centrelines, is that size plus one wall thickness (wall_t) each way; keep the
+clear area within 10% (never beyond 20%; approx zones within 15%). ensuite=true is a bedroom
 with its own bathroom beside it. Stairs and lift rectangles already in
 planned_rooms are fixed and identical on every floor: never change or overlap
 them.'''
 
 REPAIR_ADDENDUM = '''\ncontext.program holds each floor template's confirmed rooms: keep exactly
 those roles and counts on that template, never another floor's. target_m is a
-net [width, depth] in metres: resize rects toward it. Correct every PROGRAM_*
+clear [width, depth] in metres between the wall faces: resize rects toward it
+plus one wall thickness each way. Correct every PROGRAM_*
 finding as well, and keep the core rects unchanged.'''
 
 OPENINGS_ADDENDUM = '''\ncontext.program lists this floor's confirmed rooms. A bedroom with
@@ -468,6 +474,8 @@ def floor_programs(program, model, template=None):
                     item['unit'] = u + 1
                 if room['width_m'] is not None:
                     item['target_m'] = [room['width_m'], room['depth_m']]
+                    if room.get('basis') == 'centreline':
+                        item['target_basis'] = 'centreline'       # else clear between the wall faces
                 if room['ensuite']:
                     item['ensuite'] = True
                 rooms.append(item)
@@ -597,6 +605,13 @@ def check(model, program, requirements):
         return blocking, advisory
     covered = _covered(requirements)
     rooms = [_rooms(model, lv['template']) for lv in levels]
+    # A target is a clear size between the wall faces unless it says centreline (owner
+    # 2026-12-01). A version that records its stated sizes holds each room to it
+    # itself (acs_room_dimensions: ±0.05 m, «نحو» within 15%, and the owner accepts
+    # a size it cannot keep); a version stored before is read as it was drawn.
+    import acs_room_dimensions as RD
+    recorded = RD.recorded(model)
+    clear = RD.clear_sizes(model) if recorded is not None else {}
     for i, (level, lp) in enumerate(zip(levels, plan)):
         template, want = level['template'], level_counts(lp)
         have = Counter(_role(r) for r in rooms[i] if _role(r) in COUNTED_ROLES)
@@ -619,13 +634,20 @@ def check(model, program, requirements):
                                  + ' والبرنامج المؤكد ' + str(ensuite) + '. اجعل لكل منها حمامًا خاصًا بابه منها فقط.'})
         for target, room in size_matches(lp, rooms[i]):
             soft, hard = TOLERANCE[bool(target['approx'])]
-            off = _deviation(target, room)
-            x, z, w, d = room['rect']
+            if recorded is not None and (template, room.get('id')) in recorded:
+                continue                  # held to its stated clear size (ROOM_SIZE_PROPOSED)
+            centreline = target.get('basis') == 'centreline'
+            w, d = room['rect'][2:] if recorded is None or centreline else clear.get((template, room.get('id')),
+                                                                                   room['rect'][2:])
             goal = target['w'] * target['d']
-            stated = ('نحو ' if target['approx'] else '') + _fmt(target['w']) + ' × ' + _fmt(target['d']) + ' م'
+            off = (w * d - goal) / goal
+            stated = ('نحو ' if target['approx'] else '') + ('محوري ' if centreline else '') + _fmt(target['w']) \
+                + ' × ' + _fmt(target['d']) + ' م'
             if abs(off) > soft + 1e-9:
                 over = abs(off) > hard + 1e-9
-                text = (_label(template, room) + 'في ' + floor_name(i) + ': مساحته ' + _fmt(w * d) + ' م² (' + _fmt(w)
+                word = '' if recorded is None else 'المحورية ' if centreline else 'الصافية '
+                text = (_label(template, room) + 'في ' + floor_name(i) + ': مساحته ' + word
+                        + _fmt(w * d) + ' م² (' + _fmt(w)
                         + ' × ' + _fmt(d) + ' م) والهدف ' + _fmt(goal) + ' م² (' + stated + ') — '
                         + ('أكبر' if off > 0 else 'أصغر') + ' بـ' + str(int(round(abs(off) * 100))) + '٪، والمسموح ±'
                         + str(int(round((hard if over else soft) * 100))) + '٪'
@@ -689,6 +711,13 @@ def layout_findings(model, program, requirements):
         return [{'code': 'PROGRAM_FLOOR_COUNT', 'expected': len(plan), 'actual': len(levels)}]
     covered = _covered(requirements)
     rooms = [_rooms(model, lv['template']) for lv in levels]
+    # A target is a clear size between the wall faces unless it says centreline (owner
+    # 2026-12-01). A version that records its stated sizes holds each room to it
+    # itself (acs_room_dimensions: ±0.05 m, «نحو» within 15%, and the owner accepts
+    # a size it cannot keep); a version stored before is read as it was drawn.
+    import acs_room_dimensions as RD
+    recorded = RD.recorded(model)
+    clear = RD.clear_sizes(model) if recorded is not None else {}
     for i, (level, lp) in enumerate(zip(levels, plan)):
         want = level_counts(lp)
         have = Counter(_role(r) for r in rooms[i] if _role(r) in COUNTED_ROLES)

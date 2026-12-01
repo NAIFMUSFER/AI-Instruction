@@ -191,9 +191,17 @@ fig.savefig(%(png)r, dpi=30)
 
 
 class ReportFacts(unittest.TestCase):
+    # Owner decision 2026-12-01: report.md's sizes are clear, between the inside faces of the
+    # walls (acs_room_dimensions; this fixture states no wall_t, so the walls are the sheets'
+    # 0.15 m). These assertions pinned the centreline rectangles before: the 1.5 m corridor
+    # rectangle is 1.35 m clear, the 5.00 × 4.90 pump room 4.92 × 4.83 (walled by the
+    # office and the plan's outline). The rectangles stay in the facts as axis_w/axis_d.
     def test_the_facts_are_read_from_building_json(self):
         found = R.facts(warehouse())
-        self.assertEqual((found["stairs"], found["lifts"], found["corridor_widths"]), (2, 0, [1.5]))
+        self.assertEqual((found["stairs"], found["lifts"], found["corridor_widths"]), (2, 0, [1.35]))
+        self.assertEqual(found["corridor_axis_widths"], [1.5])
+        pump = next(r for r in found["levels"][0]["rooms"] if r["name"] == LIVE)
+        self.assertEqual((pump["axis_w"], pump["axis_d"]), (5, 4.9))
         villa = R.facts(D.normalise_building(copy.deepcopy(VILLA)))
         self.assertEqual((villa["stairs"], villa["lifts"], len(villa["levels"])), (1, 1, 3))
 
@@ -202,14 +210,31 @@ class ReportFacts(unittest.TestCase):
             report = "%s\n\n%s" % (D.STAMP_AR, R.facts_markdown(building))
             self.assertEqual(R.mismatches(report, building), [])
 
+    def test_a_centreline_size_in_the_report_is_still_the_buildings(self):
+        report = "| الفراغ | الأبعاد (م) |\n|---|---|\n| %s | محوري 5.00 × 4.90 |\n" % LIVE
+        self.assertEqual(R.mismatches(report, warehouse()), [])
+
+    def test_the_facts_measure_as_the_sheets_do(self):
+        import json as _json
+        import acs_room_dimensions as RD
+        villa = _json.loads((ROOT / "tests/remediation/fixtures/geometry/owner_villa_plan.json").read_text(encoding="utf-8"))
+        for building in (warehouse(), villa, D.normalise_building(copy.deepcopy(VILLA))):
+            sizes = RD.clear_sizes(building)
+            for level in R.facts(building)["levels"]:
+                rooms = building["floors"][level["template"]]["rooms"]
+                for room, fact in zip(rooms, level["rooms"]):
+                    w, d = sizes[(level["template"], room["id"])]
+                    self.assertAlmostEqual(fact["w"], w, places=3, msg=room["id"])
+                    self.assertAlmostEqual(fact["d"], d, places=3, msg=room["id"])
+
     def test_the_live_stale_report_is_caught_point_by_point(self):
         found = {(m["kind"], str(m["stated"]), str(m["actual"])) for m in R.mismatches(STALE_REPORT, warehouse())}
         self.assertEqual(found, {
             ("stair_count", "1", "2"),
             ("unknown_room", "غرفة الشحن والتغليف", "None"),
-            ("room_size", "5.00 × 4.60", "5.00 × 4.90"),
-            ("corridor_width", "1.80", "1.50"),
-            ("depth", "4.60", "4.90"),
+            ("room_size", "5.00 × 4.60", "4.92 × 4.83"),
+            ("corridor_width", "1.80", "1.35"),
+            ("depth", "4.60", "4.75"),
         })
         said = [R.describe(m) for m in R.mismatches(STALE_REPORT, warehouse())]
         self.assertIn("عدد الأدراج في التقرير 1، وفي التصميم المحفوظ 2.", said)
@@ -263,7 +288,9 @@ class ReportFacts(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr[-800:])
         self.assertEqual(run.stdout, R.facts_markdown(warehouse()))
         self.assertIn("عدد الأدوار: 2 · عدد الأدراج: 2 · عدد المصاعد: 0", run.stdout)
-        self.assertIn("| %s | 5.00 × 4.90 | 24.50 |" % LIVE, run.stdout)
+        self.assertIn("| %s | 4.92 × 4.83 | 23.76 |" % LIVE, run.stdout)
+        self.assertIn("| الفراغ | الأبعاد الصافية (م) | المساحة الصافية (م²) |", run.stdout)
+        self.assertIn("الأبعاد والمساحات صافية بين الأوجه الداخلية للجدران.", run.stdout)
 
 
 class TheDesignerIsHeldToThem(unittest.TestCase):

@@ -278,8 +278,28 @@ class Generation(unittest.TestCase):
         self.assertEqual(view['revision_id'], rid)
         self.assertEqual(view['brief_program'], program())
         self.assertEqual([c[0] for c in provider.calls], ['plan_chunk'] * 3 + ['repair'] + ['detail'] * 3)
+        # Owner decision 2026-12-01 (acs_room_dimensions): a stated size is clear between
+        # the wall faces. This stub provider draws each room's rectangle at its target,
+        # i.e. on the wall centrelines, so every sized room is 0.2 m short in clear terms:
+        # the saved version records the stated sizes and asks the owner about each one
+        # («مقاس مقترح»), instead of passing silently as it did under the old convention.
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
-        self.assertEqual(blocking, [])
+        self.assertTrue(blocking)
+        self.assertEqual({f['code'] for f in blocking}, {'ROOM_SIZE_PROPOSED'})
+        self.assertTrue(all('مقاس مقترح' in f['message'] and f.get('size_row') for f in blocking))
+        sized = {r['room'][1]: r for r in view['room_sizes']['rows']}
+        self.assertEqual(sized['level_0_pantry']['stated_m'], [1.5, 1.8])
+        self.assertEqual(sized['level_0_pantry']['source'], 'program')
+        with tempfile.TemporaryDirectory() as tmp:
+            db = SQLitePlanStore(Path(tmp) / 'plans.sqlite3'); db.create_project(PROJECT, owner_id=ACTOR)
+            store = SQLitePlanStoreAdapter(db)
+            S.generate_and_save(store, PROJECT, ACTOR, command, runner=InProcess())
+            head = S.view(store, PROJECT, ACTOR)['head']
+            S.accept_room_size(store, PROJECT, ACTOR, {'action': 'accept_room_size', 'expected_head': head,
+                                                      'size_row': 'all', 'confirmed': True})
+            accepted = S.view(store, PROJECT, ACTOR)
+        self.assertEqual([f for f in accepted['review_findings'] if f.get('severity') != 'advisory'], [],
+                         'once he accepts every proposed size, nothing else blocks')
 
 
 class FreeSizeFit(unittest.TestCase):

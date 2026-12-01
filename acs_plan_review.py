@@ -826,7 +826,10 @@ class PlanWorkspace:
             # compiler uses for placement/defaults. Unlocked room edits remain free.
             before = {k: v for k, v in old.items() if k != "floors"}
             after = {k: v for k, v in model.items() if k != "floors"}
-            if canonical(before) != canonical(after):
+            # The owner's stated room sizes and his decisions on them place nothing
+            # (acs_room_dimensions): he may accept a proposed size under a lock.
+            from acs_room_dimensions import without_record
+            if canonical(without_record(before)) != canonical(without_record(after)):
                 raise PlanError("LOCK_CONTEXT_CHANGED", "The enclosing model context changed")
             for template, _ in previous.locked_rooms:
                 a = {k: v for k, v in old["floors"][template].items() if k != "rooms"}
@@ -983,6 +986,15 @@ class PlanWorkspace:
                 issues.extend(blocking)
                 advisories = advisories + advice
                 scopes["brief_program"] = "FAIL" if blocking else "PASS"
+        # The room sizes the owner stated are clear sizes (owner 2026-12-01,
+        # acs_room_dimensions): one not kept is a «مقاس مقترح» that blocks approval
+        # until he accepts it; on a version stored before the decision it is a note.
+        size_notes = []
+        if not geometry_issues:
+            from acs_room_dimensions import review_findings as size_findings
+            blocking, size_notes = size_findings(model, rev.brief, transcription=transcription)
+            issues.extend(blocking)
+            advisories = advisories + size_notes
         # Warehouse planning dimensions (dock frontage and spacing, staging, truck
         # court, clear height, an egress-travel lower bound, rack aisles): cited
         # review notes measured from the plan. They never block approval.
@@ -1002,7 +1014,8 @@ class PlanWorkspace:
                   "model_hash": rev.model_hash, "can_approve": ready, "scopes": scopes,
                   "metrics": metrics, "issues": issues, "construction_approved": False,
                   "coverage": coverage}
-        if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes:
+        if plot is not None or single or brief_program is not None or notes or warehouse_notes or apartment_notes \
+                or size_notes:
             result["advisories"] = notes + advisories  # never block approval
         if transcription:
             result["transcription"] = True

@@ -183,7 +183,8 @@ def view(store, project_id, actor_id, revision_id=None):
                  "message": str(issue.get("message") or mismatch_message(revision.model, stated.get(
                      issue.get("requirement_id")), issue.get("code")) or "")[:1000],
                  "requirement_id": issue.get("requirement_id"),
-                 "room_ref": issue.get("room_ref") or issue.get("room")}
+                 "room_ref": issue.get("room_ref") or issue.get("room"),
+                 **({"size_row": issue["size_row"]} if issue.get("size_row") else {})}
                 for issue in report.get("issues", [])[:512]]
     for item in findings:
         row = stated.get(item["requirement_id"])
@@ -193,7 +194,8 @@ def view(store, project_id, actor_id, revision_id=None):
     # Advisory plot findings are shown with the others but never block approval.
     findings += [{"code": item.get("code"), "severity": "advisory",
                   "message": ("ملاحظة استشارية لا تمنع الاعتماد: " + str(item.get("message") or ""))[:1000],
-                  "requirement_id": None, "room_ref": item.get("room_ref")}
+                  "requirement_id": None, "room_ref": item.get("room_ref"),
+                  **({"size_row": item["size_row"]} if item.get("size_row") else {})}
                  for item in (report.get("advisories") or [])[:128]]
     result.update({"schema": SCHEMA, "ok": True, "brief": revision.brief,
                    "openings":openings,
@@ -207,6 +209,13 @@ def view(store, project_id, actor_id, revision_id=None):
     if isinstance(meta, dict) and isinstance(meta.get("acs_plan_source"), dict):
         from acs_plan_sources import review_view
         result["plan_source"] = review_view(meta)  # original beside the draft, suggested changes
+    # Room sizes as the owner reads them: clear between the wall faces, and each
+    # size he stated against the version (owner 2026-12-01, acs_room_dimensions).
+    try:
+        import acs_room_dimensions as RD
+        result["room_sizes"] = RD.view(revision.model, revision.brief)
+    except Exception:
+        result["room_sizes"] = None
     # Step-01 inputs travel with the revision, so another device restores them.
     import acs_brief_reader as BRIEF
     result["plot_input"] = BRIEF.plot_input(plot)
@@ -285,6 +294,74 @@ def accept_design_value(store, project_id, actor_id, command):
                           note="غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (
                               label, _shown(row["metric"], row.get("expected")), _shown(row["metric"], value)))
     result = _view_result(ws, "accept_design_value", revision.id, reference_revision_id=expected)
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
+# Owner 2026-12-01 (acs_room_dimensions): a room size he stated that a version
+# does not keep is a «مقاس مقترح»; approval waits until he accepts it here or
+# edits the room. A version made before the decision is offered a new version
+# grown to the sizes he stated, where they fit (clear_sizes_version).
+def accept_room_size(store, project_id, actor_id, command):
+    """The owner accepts one proposed room size (``size_row``) or all of them
+    ("all"): a new version with the same design, his decision recorded with
+    each size. Nothing else moves; no provider is called."""
+    import acs_room_dimensions as RD
+    command = checked_command(command, {"expected_head", "size_row", "confirmed"})
+    if command.get("confirmed") is not True:
+        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد موافقتك على المقاس المقترح.")
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل الموافقة على المقاس.")
+    which = command.get("size_row")
+    if which != "all" and not (isinstance(which, str) and len(which) <= 16 and which.startswith("size_")):
+        raise PlanError("SIZE_ROW_NOT_FOUND", "اختر المقاس المقترح من ملاحظات المراجعة.")
+    before = ws.get(expected)
+    model, accepted = RD.accept(before.model, None if which == "all" else {which})
+    if not accepted:
+        raise PlanError("SIZE_ROW_NOT_FOUND", "لا يوجد في هذه النسخة مقاس مقترح ينتظر موافقتك.")
+    note = "وافق المالك على المقاس المقترح: " + "، ".join(
+        "%s %s" % (row["name"], RD.said_label(row["accepted_m"][0], row["accepted_m"][1], row["basis"]))
+        for row in accepted[:8]) + ("، وغيرها" if len(accepted) > 8 else "")
+    revision = ws.propose(model, brief=before.brief, requirements=json.loads(before.requirements_json),
+                          expected_head=expected, note=note)
+    result = _view_result(ws, "accept_room_size", revision.id, reference_revision_id=expected)
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
+def clear_sizes_version(store, project_id, actor_id, command):
+    """A new version of the head grown to the room sizes the owner stated, as
+    clear sizes, where they fit inside the plot rules (acs_room_dimensions.enlarge);
+    what still does not fit is a proposed size awaiting his approval. The head
+    itself is never changed; no provider is called."""
+    import acs_room_dimensions as RD
+    command = checked_command(command, {"expected_head", "confirmed"})
+    if command.get("confirmed") is not True:
+        raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد إنشاء نسخة جديدة بالمقاسات الصافية.")
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل إنشاء نسخة بالمقاسات الصافية.")
+    before = ws.get(expected)
+    shown = RD.view(before.model, before.brief)
+    if not shown["can_enlarge"]:
+        raise PlanError("ROOM_SIZES_ALREADY_MET", "كل مقاس ذكرته محقق صافيًا في هذه النسخة.")
+    candidate, rows, notes = RD.enlarge(before.model, before.brief)
+    candidate = carry_roof_for_admission(before.model, candidate)
+    issues, _ = _geometry(candidate)
+    if issues:   # the free adjustment broke something: the sizes are proposed, the geometry kept
+        candidate, rows, notes = RD.enlarge(before.model, before.brief, grow=False)
+    candidate.setdefault("meta", {}).setdefault("assumptions", [])
+    if isinstance(candidate["meta"]["assumptions"], list):
+        candidate["meta"]["assumptions"] = ["مقاسات الغرف صافية بين أوجه الجدران: " + n for n in notes] + \
+            [a for a in candidate["meta"]["assumptions"] if not (isinstance(a, str) and a.startswith(
+                "مقاسات الغرف صافية بين أوجه الجدران: "))]
+    revision = ws.propose(candidate, brief=before.brief, requirements=json.loads(before.requirements_json),
+                          expected_head=expected, note="نسخة بالمقاسات الصافية المطلوبة (بين أوجه الجدران)")
+    result = _view_result(ws, "clear_sizes_version", revision.id, reference_revision_id=expected)
+    result["edit_notes"] = notes
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return result
 
@@ -697,6 +774,12 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
     # disclosed, before stairs and the default roof are added (acs_site_admission).
     from acs_site_admission import lift_outdoor
     result["building"] = lift_outdoor(result["building"])
+    # The room sizes the owner stated (his brief, the designer's reading of it,
+    # the confirmed program, the drawing's written sizes), kept with the version
+    # so its review holds it to them as clear sizes (owner 2026-12-01).
+    import acs_room_dimensions as RD
+    RD.stamp(result["building"], command.get("brief") or "",
+             program=(result["building"].get("meta") or {}).get(BRIEF.META_KEY))
     if on_progress:
         on_progress({"phase":"REVIEW"})
     # The deterministic stair default belongs only to a new described project.
@@ -920,6 +1003,9 @@ def edit_geometry(store, project_id, actor_id, command):
     # its shorter wall slides back inside, stated in the version note.
     from acs_plan_integrity import room_edit
     moved = room_edit(candidate, ref[0], ref[1], rect)
+    # A size the owner sets himself is his decision on the size he had stated (2026-12-01).
+    import acs_room_dimensions as RD
+    RD.accept_room(candidate, ref[0], ref[1])
     # Keep the automatic roof over the edited top storey; a removed or
     # user-authored roof is never touched.
     candidate = carry_roof_for_admission(before.model, candidate)

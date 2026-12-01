@@ -12,7 +12,8 @@ live journey found, in every download:
         in every format.
 * J3-5  the storage room's walls were exported in the warehouse zone blue (#2563eb).
 * J3-6  room labels gave clear sizes (kitchen «5.55 × 5.30») against the 5.75 × 5.50
-        the owner wrote and the page shows.
+        the page showed; since the owner's decision of 2026-12-01 every label, the
+        page's included, gives the clear size (RoomLabels).
 * J3-7  the title block cut the project name inside a word («…ومقاسات ال»).
 * J3-8  the roof sheet showed no stair head for the two stairs that reach the roof.
 * J3-9  no parking bay was named «موقف» and the 30.10 × 28.48 plot was not dimensioned.
@@ -293,27 +294,55 @@ class WallMaterials(OwnerVilla):
 
 
 class RoomLabels(OwnerVilla):
-    """J3-6: a label shows the room as designed; the schedule names its net area."""
+    """A label gives the room's clear size and net area; the schedule names both areas.
 
-    def test_labels_give_the_design_size_and_area(self):
+    Owner decision 2026-12-01 (acs_room_dimensions): sizes are clear between the
+    finished inside faces of the walls unless he says centreline. #285 (J3-6) had
+    the labels give the centreline rectangle («5.75 × 5.50» for this kitchen, whose
+    walls stand on those lines); the assertions that pinned that old convention now
+    pin the clear size, «5.55 × 5.30», on every sheet format and in the IFC."""
+
+    def test_labels_give_the_clear_size_and_net_area(self):
         areas = svg_texts(self.svg, "A-AREA-IDEN")
-        self.assertIn("5.75 × 5.50", areas, "the kitchen as the owner wrote it and the page shows it")
-        self.assertNotIn("5.55 × 5.30", areas)
-        self.assertIn("S1 · 31.62 m2", areas)
+        self.assertIn("5.55 × 5.30", areas, "the kitchen between its wall faces")
+        self.assertIn("S1 · 29.41 m2", areas, "its net area")
+        self.assertNotIn("5.75 × 5.50", areas, "a centreline size is never written without «محوري»")
+        self.assertFalse(any(t.startswith("محوري") for t in areas), "no label here is a centreline one")
         kitchen = next(t for t in self.ground["tags"] if t["label"] == "مطبخ")
-        self.assertAlmostEqual(kitchen["net_area_m2"], 5.55 * 5.30, places=2, msg="the net area is still measured")
+        self.assertEqual((kitchen["clear_w_m"], kitchen["clear_d_m"]), (5.55, 5.30))
+        self.assertAlmostEqual(kitchen["net_area_m2"], 5.55 * 5.30, places=2)
         page = self.pdf_text()[0]
-        self.assertIn("5.75 × 5.50", page)
+        self.assertIn("5.55 × 5.30", page)
+        self.assertNotIn("5.75 × 5.50", page)
         import ezdxf
         texts = [e.dxf.text for e in ezdxf.readfile(str(self.out / "ground.dxf")).modelspace().query("TEXT")]
-        self.assertIn("5.75 × 5.50", texts)
+        self.assertIn("5.55 × 5.30", texts)
+        self.assertNotIn("5.75 × 5.50", texts)
 
-    def test_the_schedule_says_net_area(self):
+    def test_the_label_is_the_one_clear_size_rule(self):
+        import acs_room_dimensions as RD
+        sizes = RD.clear_sizes(self.rev.model)
+        for tag in self.ground["tags"]:
+            room = next(p["source"]["room_id"] for p in project(self.rev, 0)["primitives"]
+                        if p["source_id"] == tag["source_id"])
+            w, d = sizes[(self.ground["template"], room)]
+            self.assertEqual((round(w, 3), round(d, 3)), (tag["clear_w_m"], tag["clear_d_m"]), tag["label"])
+
+    def test_the_schedule_says_net_and_centreline_area(self):
         texts = svg_texts(self.svg, "A-ANNO-TEXT")
-        self.assertIn("المساحة الصافية ومساحة التصميم (m2)", texts)
+        self.assertIn("المساحة الصافية والمساحة المحورية (m2)", texts)
         self.assertIn("الصافية", texts)
-        self.assertIn("التصميم", texts)
-        self.assertIn("29.41 m2", texts, "the kitchen's net area stays in the schedule")
+        self.assertIn("المحورية", texts, "the centreline column says it is centreline")
+        self.assertNotIn("التصميم", texts)
+        self.assertIn("29.41 m2", texts, "the kitchen's net area")
+        self.assertIn("31.62 m2", texts, "and its centreline area, in its own column")
+        self.assertIn("مقاسات الغرف صافية بين أوجه الجدران · المحورية: على محاور الجدران",
+                      svg_texts(self.svg, "A-ANNO-NOTE"))
+
+    def test_ifc_spaces_carry_the_clear_size(self):
+        self.assertIn("ACS_SpaceSize", self.ifc)
+        self.assertIn("'ClearWidth',$,IFCLENGTHMEASURE(5.55)", self.ifc)
+        self.assertIn("'ClearDepth',$,IFCLENGTHMEASURE(5.3)", self.ifc)
 
 
 class TitleBlock(OwnerVilla):
