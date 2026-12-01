@@ -1201,6 +1201,83 @@ def check(building, rules):
     return blocking[:128], advisory[:128]
 
 
+# ── a revision without plot rules (review 2026-12-01 #8) ─────────────────────
+# Setbacks, coverage and parking were checked only on revisions generated with
+# plot rules: 12 of 15 live projects had none, among them a villa on its plot
+# lines at 91% coverage. Every residential revision is now measured, against the
+# defaults above (and the street the site names) when nothing was stated. What
+# rests on defaults is told, never blocking; a plot line the owner stated (his
+# confirmed brief program) blocks where a room crosses it, unless the plan is
+# his own drawing read from a file, which is read as drawn.
+DEFAULT_NOTE = 'تنبيه بقيم افتراضية (لم تُحدَّد اشتراطات الأرض لهذه النسخة): '
+# What the plot itself decides: setbacks, coverage, openings on a neighbour's
+# line, parking. The layout notes of check() (zoning, landings, corridors, unit
+# areas, upper doors) belong to the plot rules a revision was generated with.
+DEFAULT_CODES = frozenset({'PLOT_OUTSIDE_ENVELOPE', 'PLOT_COVERAGE_EXCEEDED', 'PLOT_OPENING_ON_BOUNDARY',
+                           'PLOT_WINDOW_TOO_CLOSE', 'PLOT_WINDOW_BELOW_DEFAULT', 'PLOT_PARKING_SHORTFALL'})
+
+
+def _site_streets(site):
+    found = []
+    for key in ('streets', 'street_sides', 'street', 'street_side'):
+        value = site.get(key) if isinstance(site, dict) else None
+        for side in (value if isinstance(value, list) else [value]):
+            if isinstance(side, str) and side.strip().upper() in SIDES and side.strip().upper() not in found:
+                found.append(side.strip().upper())
+    return found[:2]
+
+
+def default_check(building, brief, requirements, transcription=False):
+    """(blocking, advisory) for a revision without meta.acs_plot_rules."""
+    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
+    from acs_drafting_standards import residential_type
+    if not residential_type(meta.get('type', 'residential')):
+        return [], []
+    site = building.get('site') if isinstance(building.get('site'), dict) else {}
+    rows = [r for r in requirements or [] if isinstance(r, dict)]
+    for metric, value in (('site_width_m', site.get('w')), ('site_depth_m', site.get('d'))):
+        if _confirmed(rows, metric) is None and _num(value) and value > 0:
+            rows.append({'metric': metric, 'expected': value})
+    words = set(re.findall(r'[^\W\d_]+', str(meta.get('type') or '').lower()))
+    if words & {'villa', 'villas', 'house', 'houses', 'townhouse', 'فيلا', 'منزل', 'بيت'} \
+            and _confirmed(rows, 'unit_count') is None:
+        rows.append({'metric': 'unit_count', 'expected': 1})   # a villa's defaults, not an apartment building's
+    program = meta.get('acs_brief_program')
+    if program is not None:
+        from acs_brief_reader import usable as usable_program
+        program = usable_program(program)
+    streets = _site_streets(site)
+    plot = {'streets': streets} if streets else {}
+    rules = None
+    for attempt in (plot, dict(plot, parking={'placement': 'none'})):
+        try:
+            rules = resolve(attempt, brief, rows, program=program)
+            break
+        except Exception:
+            continue
+    if rules is None:
+        return [], []
+    blocking, advisory = check(building, rules)
+    soft = [dict(item, severity='advisory', message=DEFAULT_NOTE + str(item.get('message') or ''))
+            for item in blocking + advisory if item.get('code') in DEFAULT_CODES]
+    hard = []
+    stated = [side for side in SIDES if rules['setback_sources'].get(side) == 'user']
+    if stated and not transcription:
+        for template, indices in _groups(building):
+            for side in stated:
+                inside = [r for r in _rooms(building, template)
+                          if _plot_distance(rules, r, side) < rules['setbacks_m'][side] - EPS]
+                if inside:
+                    gap = min(_plot_distance(rules, r, side) for r in inside)
+                    hard.append({'code': 'PLOT_SETBACK_VIOLATED', 'room_ref': [template, inside[0].get('id')],
+                                 'severity': 'error', 'message': _label(template, inside[0]) + 'الارتداد من جهة '
+                                 + SIDE_AR[side] + ' ' + _fmt(max(gap, 0.0)) + ' م، والمذكور في وصفك '
+                                 + _fmt(rules['setbacks_m'][side]) + ' م، في: '
+                                 + '، '.join(str(r.get('name') or r.get('id')) for r in inside[:6])
+                                 + ('…' if len(inside) > 6 else '') + '.' + _where(indices)})
+    return hard[:64], soft[:128]
+
+
 def summary(building, rules):
     """Compact drawing data for the review UI (no authority)."""
     rules = usable(rules)

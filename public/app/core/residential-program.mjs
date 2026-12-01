@@ -62,6 +62,9 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   ROOM_TOO_NARROW: 'غرفة أضيق من الحد العملي لاستخدامها',
   RESIDENTIAL_ACCESS_DISCONNECTED: 'فراغ لا يُوصل إليه من المدخل',
   RESIDENTIAL_OPENING_COLLISION: 'فتحتان متداخلتان في جدار واحد',
+  // Review 2026-12-01 #6 (acs_life_safety.stair_advisories): stair notes of any dwelling.
+  STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
+  STAIR_FLIGHT_FITTED: 'قلبة درج رُسمت أضيق لتتسع في غرفتها',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────

@@ -726,8 +726,9 @@ def _plain_stair_object(obj) -> bool:
 
 
 def _residential(model: dict) -> bool:
-    kind = str((model.get("meta") or {}).get("type", "residential")).lower()
-    return any(word in kind for word in ("resid", "villa", "apartment", "house", "home", "dwelling"))
+    # Word by word (review 2026-12-01 #4): «warehouse» contains «house», so a
+    # warehouse's stairs were drawn at the dwelling limits (riser 0.190, tread 0.254).
+    return STD.residential_type((model.get("meta") or {}).get("type", "residential"))
 
 
 def _elevations(model: dict) -> list:
@@ -819,14 +820,6 @@ def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict)
     rise = (above or below or {}).get("rise_m") or fh
     kind = "dwelling" if _residential(model) else "general"
     defaults = []
-    risers = stair.get("risers")
-    if type(risers) is not int or not 2 <= risers <= 80:
-        risers = max(2, int(math.ceil(rise / STD.STAIR[kind]["riser_max_m"]["value"] - 1e-9)))
-        defaults.append("risers")
-    tread = _stated(stair, "tread_m", "tread")
-    if tread is None:
-        tread = STD.STAIR[kind]["tread_min_m"]["value"]
-        defaults.append("tread_m")
     fw = _stated(stair, "flight_w", "flight_width_m", "flight_width")
     if fw is None:
         fw = (span - STAIR_ROOM_GAP_M) / 2
@@ -836,11 +829,28 @@ def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict)
         fw = span / 2
         fitted.append("flight_width_m")
     gap = max(0.0, span - 2 * fw)
+    mid = min(fw, length * 0.4)
+    landing = length - mid
+    # Unstated risers and tread: a comfortable stair (STD.comfortable_stair) when
+    # it fits the room, else the code limits; only then is the tread fitted.
+    stated_risers = stair.get("risers") if type(stair.get("risers")) is int and 2 <= stair["risers"] <= 80 else None
+    stated_tread = _stated(stair, "tread_m", "tread")
+    comfort_risers, _, comfort_tread = STD.comfortable_stair(rise, kind)
+    code_risers = max(2, int(math.ceil(rise / STD.STAIR[kind]["riser_max_m"]["value"] - 1e-9)))
+    code_tread = STD.STAIR[kind]["tread_min_m"]["value"]
+    for risers, tread in ((comfort_risers, comfort_tread), (code_risers, code_tread)):
+        risers = stated_risers or risers
+        tread = stated_tread or tread
+        if (((risers + 1) // 2) - 1) * tread <= landing + TOL:
+            break
+    if stated_risers is None:
+        defaults.append("risers")
+    if stated_tread is None:
+        defaults.append("tread_m")
+    defaults.sort(key=("risers", "tread_m", "flight_width_m").index)
     n1 = (risers + 1) // 2
     n2 = risers - n1
     t1, t2 = n1 - 1, max(n2 - 1, 0)
-    mid = min(fw, length * 0.4)
-    landing = length - mid
     if t1 * tread > landing + TOL:
         tread = landing / t1 if t1 else tread
         fitted.append("tread_m")
@@ -1276,6 +1286,9 @@ def level_drafting(model: dict, level_index: int, primitives: list, source_map: 
         drafting_defaults.append("envelope_wall_on_open_plan_outline")
     if any(s.get("basis") == "STAIR_ROOM" and (s["drafting_defaults"] or s["fitted"]) for s in stairs):
         drafting_defaults.append("stair_room_flights_from_drafting_standards")
+    if any(s.get("basis") == "STAIR_ROOM" and s["fitted"] for s in stairs):
+        # A flight narrowed or a tread shortened to fit its room is said on the sheet.
+        drafting_defaults.append("stair_room_flight_fitted")
     geometry = {
         "schema": SCHEMA, "scope": SCOPE, "level_index": level_index, "level_kind": level.get("kind"),
         "template": level["template"], "wall_thickness_m": _q(t), "cut_plane_m": STD.CUT_PLANE_HEIGHT_M,
@@ -2182,6 +2195,8 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         notes.append("محيط المبنى جدار؛ الفراغات المفتوحة بلا جدران داخلية")
     if "stair_room_flights_from_drafting_standards" in draft["drafting_defaults"]:
         notes.append("الدرج مرسوم داخل غرفته، وما لم يذكره النموذج من قيم الرسم القياسية")
+    if "stair_room_flight_fitted" in draft["drafting_defaults"]:
+        notes.append("قلبة درج رُسمت أضيق أو بنائمة أقصر لتتسع في غرفته؛ راجع مقاس غرفة الدرج")
     for note in notes:
         row(note, T["minimum"], layer="A-ANNO-NOTE")
     rule()

@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import acs_validate as V
 import acs_villa_program as VP
+import acs_plot_rules as P
 import acs_workspace_service as S
 from acs_plan_bridge import existing_geometry_verifier
 from acs_plan_lock_binding import PlanLockWorkspace
@@ -207,6 +208,25 @@ class LivableVilla(unittest.TestCase):
         room(alone, 'upper', 'master_bath')['role'] = 'storage'
         self.assertIn('واجعل الحمام الخاص وغرفة الملابس فراغين منفصلين', advice(alone))
 
+    def test_a_bedroom_the_owner_sized_is_not_called_oversized(self):
+        """Review 2026-12-01 #13 (9a8c6ede): VILLA_BEDROOM_OVERSIZED on the master the owner sized
+        4.12 x 7.50 himself. A size the brief writes (rect or clear size, within 0.05 m) is his."""
+        model = copy.deepcopy(self.case['model'])
+        room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 4.12, 7.5]   # 30.9 m²
+        room(model, 'upper', 'master_bath')['rect'] = [9.62, 1.5, 2.5, 5.5]
+        found = lambda brief, rows=(): codes(sum(VP.check(model, brief, list(rows)), []))
+        self.assertIn('VILLA_BEDROOM_OVERSIZED', found('villa'))
+        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('فيلا، ماستر مع ملابس وحمام ٤٫١٢ × ٧٫٥٠'))
+        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('villa, master bedroom 7.5 x 4.12'))
+        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('فيلا، ماستر ٣٫٩٢ × ٧٫٣٠'), 'the clear size, one wall less')
+        self.assertIn('VILLA_BEDROOM_OVERSIZED', found('فيلا، ماستر ٤٫٠٠ × ٧٫٥٠'), 'another size: still told')
+        self.assertEqual(VP.stated_sizes('مجلس 7.60 × 5.50، طعام ٦٫٨٠ x ٤٫٠٠'), [(7.6, 5.5), (6.8, 4.0)])
+        rows = self.case['requirements']
+        repair = lambda brief: codes(VP.layout_findings(model, rows, brief))
+        with patch.object(VP, 'BEDROOM_MAX_M2', 30.0):
+            self.assertIn('VILLA_BEDROOM_OVERSIZED', repair(None), 'the layout repair is told without the brief')
+            self.assertNotIn('VILLA_BEDROOM_OVERSIZED', repair('ماستر 4.12 × 7.50'), 'and not with it')
+
     def test_an_upper_floor_without_a_bathroom(self):
         model = copy.deepcopy(self.case['model'])
         for rid in ('master_bath', 'bath_1', 'bath_2'):
@@ -288,7 +308,13 @@ class Compatibility(unittest.TestCase):
                           .read_text(encoding='utf-8'))
         result = review(case['model'], case['brief'], case['requirements'])
         self.assertNotIn('dwelling_program', result['scopes'])
-        self.assertNotIn('advisories', result)
+        # Review 2026-12-01 #8: a revision without plot rules is now measured against the
+        # default setbacks and coverage too; those notes are told, never blocking, and are
+        # the only notes this apartment gets (it had none before).
+        self.assertTrue(result['advisories'])
+        self.assertEqual({a['code'] for a in result['advisories']} - P.DEFAULT_CODES, set())
+        self.assertTrue(all(a['severity'] == 'advisory' and a['message'].startswith(P.DEFAULT_NOTE)
+                            for a in result['advisories']))
         self.assertFalse([i for i in result['issues'] if i['code'].startswith('VILLA_')])
 
     def test_the_metric_is_unknown_before_openings(self):

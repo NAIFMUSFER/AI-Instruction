@@ -8,12 +8,21 @@ const require=createRequire(import.meta.url),APP=require('../lib/app_source.js')
 const compileArchitecture=new Function(APP.nodeBundle()+';return compileArchitecture;')();
 import {hasUStairs,resolveStairGeometry,stairConnections,withDefaultStairs,validateStairReport} from '../../public/app/core/stairs.mjs';
 const clone=value=>JSON.parse(JSON.stringify(value));
-const model=()=>({wall_t:.2,wall_h:3,floor_height:3.2,levels:[{index:0,template:'core'},{index:1,template:'core'}],floors:{core:{rooms:[{id:'s',role:'stairs',core_id:'vertical',rect:[0,0,4,4],doors:[{edge:'N',offset:2,width:1}],floor_color:'#cccccc',ceiling_color:'#ffffff'}]}}});
+// A 5 x 5 m core holds the comfortable default stair (2.1 x 4.7 m at 3.2 m; review 2026-12-01 #6).
+const model=()=>({wall_t:.2,wall_h:3,floor_height:3.2,levels:[{index:0,template:'core'},{index:1,template:'core'}],floors:{core:{rooms:[{id:'s',role:'stairs',core_id:'vertical',rect:[0,0,5,5],doors:[{edge:'N',offset:2,width:1}],floor_color:'#cccccc',ceiling_color:'#ffffff'}]}}});
 const cases=[];function add(id,op,value){cases.push({id,op,value});}
 for(const edge of ['N','E','S','W']){const m=model();m.floors.core.rooms[0].doors[0].edge=edge;add('edge-'+edge,'default',m);add('architecture-'+edge,'architecture',withDefaultStairs(m)[0]);}
 const uneven=model();uneven.levels=[{index:9,template:'core',elevation:-3.2},{index:-2,template:'core',elevation:0},{index:4,template:'core',elevation:3.6},{index:0,template:'roof',kind:'roof',elevation:6.8}];uneven.floors.roof={rooms:[{id:'deck',rect:[0,0,4,4]}]};add('elevation-order-and-roof','default',uneven);add('architecture-nonuniform-elevation','architecture',withDefaultStairs(uneven)[0]);
 for(const [id,change]of [
  ['narrow',m=>m.floors.core.rooms[0].rect=[0,0,2,3]],
+ ['code-minimum-core',m=>{m.floors.core.rooms[0].rect=[0,0,2.4,4.2];m.floors.core.rooms[0].doors[0].offset=1.2;}],
+ ['four-metre-core',m=>m.floors.core.rooms[0].rect=[0,0,4,4]],
+ ['warehouse-core',m=>{m.meta={type:'warehouse'};m.floors.core.rooms[0].rect=[0,0,2.6,4.8];m.floors.core.rooms[0].doors[0].offset=1.3;}],
+ ['office-core',m=>{m.meta={type:'office'};m.floors.core.rooms[0].rect=[0,0,3,6];m.floors.core.rooms[0].doors[0].offset=1.5;}],
+ ['arabic-villa-type',m=>m.meta={type:'فيلا'}],
+ ['null-type',m=>m.meta={type:null}],
+ ['rise-3.6',m=>m.floor_height=3.6],
+ ['rise-2.4',m=>m.floor_height=2.4],
  ['unknown-elevation',m=>delete m.floor_height],
  ['unknown-core',m=>delete m.floors.core.rooms[0].core_id],
  ['only-named-room',m=>delete m.floors.core.rooms[0].role],
@@ -64,7 +73,7 @@ assert.equal(boundaryRun.status,0,boundaryRun.stderr||boundaryRun.error?.message
 const boundary=JSON.parse(boundaryRun.stdout);assert.equal(boundary.integer,boundary.float,'1/1.0 resource accounting has no serializer drift');
 assert.ok(boundary.integer>1000&&boundary.integer<600000,'actual resource bound found, not a vacuous test');
 for(const [suffix,n]of [['exact-fit',boundary.integer],['one-byte-over',boundary.integer+1]]){const m=model();m.meta={scalar:1,padding:'x'.repeat(n)};add('resource-'+suffix,'default',m);}
-const many=model();many.levels=Array.from({length:45},(_,index)=>({index,template:'core'}));many.floors.core.rooms=Array.from({length:3},(_,i)=>({...clone(model().floors.core.rooms[0]),id:'s'+i,core_id:'c'+i,rect:[i*5,0,4,4]}));add('resource-132-connections','default',many);
+const many=model();many.levels=Array.from({length:45},(_,index)=>({index,template:'core'}));many.floors.core.rooms=Array.from({length:3},(_,i)=>({...clone(model().floors.core.rooms[0]),id:'s'+i,core_id:'c'+i,rect:[i*6,0,5,5]}));add('resource-132-connections','default',many);
 const largeDescription=model();largeDescription.levels=Array.from({length:4},(_,index)=>({index,template:'core'}));largeDescription.floors.core.description='وصف'.repeat(30000);add('resource-clone-size','default',largeDescription);
 const manyNodes=model();manyNodes.meta={nodes:Array(30001).fill(null)};add('resource-node-count','default',manyNodes);
 const unsafe=model();unsafe.meta={number:Number.MAX_SAFE_INTEGER+1};add('resource-numeric-range','default',unsafe);
@@ -79,7 +88,7 @@ for(const [id,change]of [
  ['stale-height',m=>m.levels[1].elevation=4.2],
  ['stale-source-roof',m=>m.levels[0].kind='roof'],
  ['stale-target-door',m=>m.floors[m.levels[1].template].rooms[0].doors[0].edge='S'],
- ['stale-target-core',m=>m.floors[m.levels[1].template].rooms[0].rect[2]=5],
+ ['stale-target-core',m=>m.floors[m.levels[1].template].rooms[0].rect[2]=6],
  ['scope-record-key-order',m=>m.levels[1].stair_template_instance.room_mapping=m.levels[1].stair_template_instance.room_mapping.map(({id,role})=>({role,id}))],
  ['stale-scope-record',m=>delete m.levels[1].stair_template_instance],
  ['stale-scope-mapping',m=>m.levels[1].stair_template_instance.room_mapping[0].role='living'],

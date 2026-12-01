@@ -399,13 +399,38 @@ class PassingLayouts(unittest.TestCase):
 
 
 class Compatibility(unittest.TestCase):
-    def test_old_revisions_without_plot_rules_review_exactly_as_before(self):
+    def test_old_revisions_without_plot_rules_are_measured_against_the_defaults_and_told(self):
+        """Review 2026-12-01 #8: 12 of 15 live projects had no plot rules, so setbacks,
+        coverage and parking were never checked (a villa on its plot lines at 91%). Such a
+        revision is still approvable as before, but the default setbacks and coverage are told."""
         ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
         rev = ws.propose(REVIEW_MODEL, brief=REVIEW_BRIEF, requirements=REVIEW_REQUIREMENTS, expected_head=None, note='قديم')
         review = ws.review(rev.id)
         self.assertNotIn('plot_rules', review['scopes'])
-        self.assertNotIn('advisories', review)
+        self.assertTrue(review['can_approve'])
         self.assertFalse(any(i['code'].startswith('PLOT_') for i in review['issues']))
+        told = codes(review['advisories'])
+        self.assertTrue({'PLOT_OUTSIDE_ENVELOPE', 'PLOT_COVERAGE_EXCEEDED'} <= told, told)
+        self.assertEqual(told - P.DEFAULT_CODES, set(), 'only what the plot decides, not the layout notes')
+        self.assertTrue(all(a['message'].startswith(P.DEFAULT_NOTE) for a in review['advisories']))
+
+    def test_default_plot_check_blocks_only_a_setback_the_owner_stated(self):
+        import acs_brief_reader as BRIEF
+        model = copy.deepcopy(REVIEW_MODEL)
+        model['meta'] = dict(model.get('meta') or {}, type='villa')
+        hard, soft = P.default_check(model, 'فيلا', REVIEW_REQUIREMENTS)
+        self.assertEqual(hard, [])
+        self.assertTrue(soft)
+        stated = {'site': {'setbacks_m': {'N': 3, 'E': None, 'S': None, 'W': None}}}
+        with patch.object(BRIEF, 'usable', return_value=stated):
+            model['meta']['acs_brief_program'] = stated
+            hard, _ = P.default_check(model, 'فيلا', REVIEW_REQUIREMENTS)
+            self.assertEqual(codes(hard), {'PLOT_SETBACK_VIOLATED'})
+            self.assertIn('الشمال', hard[0]['message'])
+            traced, _ = P.default_check(model, 'فيلا', REVIEW_REQUIREMENTS, transcription=True)
+            self.assertEqual(traced, [], "the owner's own drawing is read as drawn")
+        warehouse = dict(model, meta={'type': 'warehouse'})
+        self.assertEqual(P.default_check(warehouse, 'مستودع', REVIEW_REQUIREMENTS), ([], []), 'residential rules only')
 
     def test_stamp_never_adds_meta_without_rules_and_removes_provider_blocks(self):
         bare = {'floors': {}}

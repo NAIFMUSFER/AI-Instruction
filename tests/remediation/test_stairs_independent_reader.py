@@ -32,16 +32,35 @@ def rect_world(rect, obj, room):
     return [min(xs), min(zs), max(xs)-min(xs), max(zs)-min(zs)]
 
 
+def declared(obj):
+    """The stair's own stated numbers, read here without the resolver: risers per
+    flight, tread, flight width, well, entry and mid landings, landing slab."""
+    s = obj['stair']
+    n, tread, fw, gap = s['risers_per_flight'], s['tread_m'], s['flight_width_m'], s['gap_m']
+    entry, mid, thick = s['entry_landing_m'], s['mid_landing_m'], s['landing_thickness_m']
+    return n, tread, fw, gap, entry, mid, thick, 2*fw+gap, entry+(n-1)*tread+mid
+
+
+def opening_and_arrival(obj):
+    n, tread, fw, gap, entry, mid, thick, w, d = declared(obj)
+    return [-w/2, -d/2+entry, w, d-entry], [-w/2, -d/2, w, entry]
+
+
 def expected_boxes(obj, room):
-    # Independently specified fixture: 18 equal risers, 8 treads/flight.
-    rise = obj['h']/18
+    # Specified from the declared numbers with this file's own arithmetic: 2n equal
+    # risers, n-1 treads a flight (review 2026-12-01 #6: the comfortable default is
+    # 10 risers of 0.16 m a flight at 3.2 m; it was 9 and a 0.25 m tread).
+    n, tread, fw, gap, entry, mid, thick, w, d = declared(obj)
+    rise = obj['h']/(2*n)
+    start, run = -d/2+entry, (n-1)*tread
     result = {}
     for flight in (1, 2):
-        for i in range(1, 9):
+        for i in range(1, n):
             top = i*rise if flight == 1 else obj['h']/2+i*rise
-            z = -1+(i-.5)*.25 if flight == 1 else 1-(i-.5)*.25
-            result['f%d_t%02d' % (flight, i)] = ((-.5 if flight == 1 else .5, top-rise/2, z), (.9,rise,.25))
-    result['mid_landing'] = ((0,obj['h']/2-.075,1.45),(1.9,.15,.9))
+            z = start+(i-.5)*tread if flight == 1 else start+run-(i-.5)*tread
+            result['f%d_t%02d' % (flight, i)] = ((-(fw+gap)/2 if flight == 1 else (fw+gap)/2, top-rise/2, z),
+                                                 (fw, rise, tread))
+    result['mid_landing'] = ((0, obj['h']/2-thick/2, d/2-mid/2), (w, thick, mid))
     output = {}
     for identity, (center, size) in result.items():
         points=[]
@@ -99,10 +118,10 @@ class SerializedStairs(unittest.TestCase):
             for room in model['floors'][level['template']]['rooms']:
                 for obj in room.get('objects',[]):
                     if obj.get('form')!='u_return':continue
-                    expected=expected_boxes(obj,room); expected_count+=17
+                    expected=expected_boxes(obj,room); expected_count+=len(expected)
                     prefix='OBJ|F%d|%s|%s|'%(level['index'],room['id'],obj['id'])
                     actual={m['name'][len(prefix):]:m for m in meshes if m['name'].startswith(prefix)}
-                    self.assertEqual(set(actual),set(expected),'all 16 treads and the mid landing must be serialized')
+                    self.assertEqual(set(actual),set(expected),'every tread and the mid landing must be serialized')
                     for identity,(lo,hi,size) in expected.items():
                         mesh=actual[identity]; physical_ids.append(mesh['name'])
                         self.assertEqual(len(triangles(mesh)),12)
@@ -119,8 +138,9 @@ class SerializedStairs(unittest.TestCase):
                             a,b,c=tri;u=[b[k]-a[k] for k in range(3)];v=[c[k]-a[k] for k in range(3)]
                             area+=math.sqrt(sum(q*q for q in (u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])))/2
                         self.assertAlmostEqual(area,2*(size[0]*size[1]+size[0]*size[2]+size[1]*size[2]),delta=TOL)
-                    opening=rect_world([-.95,-1,1.9,2.9],obj,room)
-                    arrival=rect_world([-.95,-1.9,1.9,.9],obj,room)
+                    local_opening,local_arrival=opening_and_arrival(obj)
+                    opening=rect_world(local_opening,obj,room)
+                    arrival=rect_world(local_arrival,obj,room)
                     source=level['index']; target=obj['stair']['target_level_index']
                     for prefix,height in [
                         ('FLOOR|F%d|slab|'%target,obj['stair']['target_elevation_m']),
@@ -130,7 +150,7 @@ class SerializedStairs(unittest.TestCase):
                         selected=[m for m in meshes if m['name'].startswith(prefix)]
                         self.assertTrue(selected,prefix+' must not be silently omitted')
                         self.assertAlmostEqual(surface_area(selected,height,opening),0,delta=TOL,msg=prefix+' blocks the physical opening')
-                        self.assertAlmostEqual(surface_area(selected,height,arrival),1.71,delta=TOL,msg=prefix+' loses or duplicates the arrival/entry strip')
+                        self.assertAlmostEqual(surface_area(selected,height,arrival),local_arrival[2]*local_arrival[3],delta=TOL,msg=prefix+' loses or duplicates the arrival/entry strip')
         self.assertEqual(len(stair_meshes),expected_count)
         self.assertEqual(len(set(physical_ids)),expected_count,'physical instance source IDs must be unique')
 
@@ -164,6 +184,9 @@ class SerializedStairs(unittest.TestCase):
 
     def test_reader_detects_serialized_blocked_hole_and_missing_arrival(self):
         model=canonical_fixture()
+        room=model['floors']['shared']['rooms'][0]
+        stair=next(o for o in room['objects'] if o.get('form')=='u_return')
+        arrival_rect=rect_world(opening_and_arrival(stair)[1],stair,room)
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'mutated.gltf';compile_building(model,path)
             original=json.loads(path.read_text())
@@ -180,7 +203,7 @@ class SerializedStairs(unittest.TestCase):
             path.write_text(json.dumps(original));decoded=read_artifact(path)
             arrival_names={m['name'] for m in decoded['meshes']
                            if m['name'].startswith('FLOOR|F1|slab|') and
-                           surface_area([m],3.2,[1.05,.1,1.9,.9])>TOL}
+                           surface_area([m],3.2,arrival_rect)>TOL}
             self.assertTrue(arrival_names)
             original['scenes'][0]['nodes']=[i for i in original['scenes'][0]['nodes']
                                            if original['nodes'][i]['name'] not in arrival_names]

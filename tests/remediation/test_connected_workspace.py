@@ -52,7 +52,8 @@ def stair_core_model():
     building['meta']['assumptions'] = ['Synthetic core dimensions; conceptual review only.']
     building['floors']['ground']['rooms'].append({
         'id': 'stair-core', 'name': 'الدرج', 'role': 'stairs', 'core_id': 'vertical-core',
-        'rect': [0, 10, 4, 4], 'walls': ['N', 'S', 'E', 'W'],
+        # 5 x 5 m: the comfortable default stair (2.1 x 4.7 m) fits it (review 2026-12-01 #6).
+        'rect': [0, 10, 5, 5], 'walls': ['N', 'S', 'E', 'W'],
         'doors': [{'id': 'stair-entry', 'edge': 'N', 'offset': 2, 'width': 1, 'height': 2.2}],
         'windows': [], 'points': [{'id': 'stair-light', 'type': 'light', 'x': 2, 'z': 2}],
     })
@@ -71,6 +72,119 @@ class Runner:
     def run(self, target, kwargs, **controls):
         self.calls.append((target, kwargs, controls))
         return {'building': copy.deepcopy(self.building), 'provider_calls': 1}
+
+
+class ReadingStore(SQLitePlanStoreAdapter):
+    """The SQLite store with the two PostgREST tables a repeated reading looks in
+    (acs_plan_sources, acs_workspace_jobs), as the owner's own RLS shows them."""
+
+    def __init__(self, db):
+        super().__init__(db)
+        self.sources, self.jobs = [], []
+
+    def _request(self, method, path, payload=None, **kwargs):
+        assert method == 'GET', (method, path)
+        from urllib.parse import unquote
+        path = unquote(path)
+        def value(key):
+            import re
+            return re.search(r'[?&]' + key + r'=([^&]*)', path).group(1)
+        if path.startswith('/rest/v1/acs_plan_sources'):
+            if 'id=eq.' in path:
+                return [r for r in self.sources if r['project_id'] == value('project_id').split('.', 1)[1]
+                        and r['id'] == value('id').split('.', 1)[1]]
+            shas = value('sha256')[4:-1].split(',')
+            return [{k: r[k] for k in ('id', 'project_id', 'sha256', 'page')} for r in self.sources if r['sha256'] in shas]
+        if path.startswith('/rest/v1/acs_workspace_jobs'):
+            projects = value('project_id')[4:-1].split(',')
+            return [copy.deepcopy(j) for j in sorted(self.jobs, key=lambda j: j['created_at'], reverse=True)
+                    if j['project_id'] in projects and j['created_by'] == value('created_by').split('.', 1)[1]
+                    and j['state'] == 'SUCCEEDED']
+        raise AssertionError(path)
+
+
+class TheSameFileIsReadOnce(unittest.TestCase):
+    """Review 2026-12-01 #12: IMG_0972.png was read by two paid runs in two projects, and the
+    readings differed by up to 1.2 m (one held a 115 m2 courtyard). A file the owner's earlier
+    read took for the same request is not read again unless he asks."""
+    OTHER = '66666666-6666-4666-8666-666666666666'
+    SOURCE_A, SOURCE_B = '44444444-4444-4444-8444-444444444444', '77777777-7777-4777-8777-777777777777'
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        db = SQLitePlanStore(Path(self.temp.name) / 'plans.sqlite3')
+        for project in (PROJECT, self.OTHER):
+            db.create_project(project, owner_id=ACTOR)
+        self.store = ReadingStore(db)
+        row = {'sha256': 'a' * 64, 'page': 1, 'page_count': 1, 'preview_sha256': 'b' * 64,
+               'preview_media_type': 'image/png', 'media_type': 'image/png', 'name': 'IMG_0972.png',
+               'created_by': ACTOR}
+        self.store.sources = [dict(row, id=self.SOURCE_A, project_id=self.OTHER),
+                              dict(row, id=self.SOURCE_B, project_id=PROJECT)]
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def read(self, project, source, job, runner, **extra):
+        rows = {r['id']: r for r in self.store.sources}
+        command = dict(globals()['command'](), job_id=job, source_id=source, source_mode='preserve', **extra)
+        with patch('acs_plan_sources.read_source', side_effect=lambda st, p, sid, part='original': (rows[sid], b'png')):
+            rid = S.generate_and_save(self.store, project, ACTOR, command, runner=runner)
+        self.store.jobs.append({'id': job, 'project_id': project, 'created_by': ACTOR, 'state': 'SUCCEEDED',
+                                'revision_id': rid, 'resume_command': command, 'checkpoint': {'kind': 'start'},
+                                'created_at': '2026-11-30T12:%02d:00Z' % len(self.store.jobs)})
+        return rid
+
+    def test_a_second_read_of_the_same_file_takes_the_first_reading_free(self):
+        import acs_plan_sources as PS
+        first = Runner(model())
+        earlier = self.read(self.OTHER, self.SOURCE_A, '88888888-8888-4888-8888-888888888888', first)
+        again = Runner(model('warehouse'))      # what a second paid read would have returned
+        rid = self.read(PROJECT, self.SOURCE_B, JOB, again)
+        self.assertEqual(again.calls, [], 'no provider call')
+        saved = S.workspace(self.store, PROJECT, ACTOR).get(rid)
+        kept = S.workspace(self.store, self.OTHER, ACTOR).get(earlier).model
+        self.assertEqual(saved.model['floors'], kept['floors'], 'the same rooms, to the centimetre')
+        self.assertTrue(saved.note.startswith(PS.REUSED_READING))
+        self.assertTrue(saved.model['meta']['assumptions'][0].startswith(PS.REUSED_READING + ': قُرئ هذا الملف نفسه في مشروع آخر لك'))
+        self.assertEqual(saved.model['meta']['acs_plan_source']['id'], self.SOURCE_B, "this project's own source")
+        # Asked to read again, or another request: a new read.
+        self.read(PROJECT, self.SOURCE_B, '99999999-9999-4999-8999-999999999999', again, reread=True,
+                  expected_head=rid)
+        self.assertEqual(len(again.calls), 1)
+        self.read(PROJECT, self.SOURCE_B, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', again, expected_head=self.store.jobs[-1]['revision_id'],
+                  source_read={'north': 'down'})
+        self.assertEqual(len(again.calls), 2, 'the north is part of the reading')
+        with self.assertRaises(PlanError):
+            S.generation_command(dict(command(), reread=True))   # only with a saved plan
+
+    def test_a_design_from_a_file_read_before_opens_no_session(self):
+        import acs_plan_sources as PS
+        import acs_designer_workspace as DW
+        stored = {'action': 'design', 'job_id': '88888888-8888-4888-8888-888888888888', 'brief': DW.PLAN_BRIEF,
+                  'expected_head': None, 'confirmed': True, 'source_id': self.SOURCE_A, 'source_mode': 'preserve'}
+        first = Runner(model())
+        earlier = S.generate_and_save(self.store, self.OTHER, ACTOR, dict(command(), job_id=stored['job_id']), runner=first)
+        self.store.jobs.append({'id': stored['job_id'], 'project_id': self.OTHER, 'created_by': ACTOR, 'state': 'SUCCEEDED',
+                                'revision_id': earlier, 'resume_command': stored,
+                                'checkpoint': {'kind': 'designer', 'session_id': 'sesn_0000000001'},
+                                'created_at': '2026-11-30T12:20:29Z'})
+        mine = DW.design_command(dict(stored, job_id=JOB, source_id=self.SOURCE_B))
+        inserted, patched = [], []
+        with patch.object(H, '_insert_job', lambda store, project, row: inserted.append(row) or [row]), \
+                patch.object(self.store, '_request', side_effect=lambda m, p, payload=None, **k:
+                             patched.append(payload) if m == 'PATCH' else ReadingStore._request(self.store, m, p, payload)):
+            row = H._reuse_design_reading(self.store, PROJECT, ACTOR, mine, DW.plan_options(mine), JOB, 'f' * 64)
+        self.assertEqual((row['state'], row['checkpoint']['session_id']), ('SUCCEEDED', None))
+        self.assertEqual(row['checkpoint']['reused_reading']['job_id'], stored['job_id'])
+        self.assertEqual(patched[0]['state'], 'SUCCEEDED')
+        view = H._job_view(row)['job']
+        self.assertEqual((view['kind'], view['files']), ('design', False))
+        self.assertTrue(view['notices'][0].startswith(PS.REUSED_READING), view['notices'])
+        saved = S.workspace(self.store, PROJECT, ACTOR).get(row['revision_id']).model
+        self.assertEqual(saved['floors'], S.workspace(self.store, self.OTHER, ACTOR).get(earlier).model['floors'])
+        with self.assertRaises(PlanError):
+            DW.design_command(dict(stored, job_id=JOB, source_id=None, reread=True))
 
 
 class WorkspaceLifecycle(unittest.TestCase):
