@@ -162,6 +162,10 @@ def villa_bytes():
     return VILLA
 
 
+def baiti_bytes():
+    return (Path(__file__).resolve().parent/'fixtures'/'designer'/'baiti_warehouse.building').read_bytes()
+
+
 def designer_stand_in():
     """The Managed Agents API as the browser journey drives it. A session runs
     until the test moves it: to the grader's review, to a finished design with
@@ -226,8 +230,10 @@ def designer_stand_in():
                     # iteration (two stairs in a one-stair villa, a room it does not
                     # have) and no section among its renders.
                     stale=bool(command.get('stale'))
+                    # building 'baiti': the warehouse «بيتي» (owner 2026-12-01), its docks written by position.
+                    building=baiti_bytes() if command.get('building')=='baiti' else villa_bytes()
                     for sid in self.running():
-                        self.finish(sid,result='needs_revision' if stale else 'satisfied')
+                        self.finish(sid,result='needs_revision' if stale else 'satisfied',building=building)
                         if stale:   # its whole budget (USD 20 a design since 2026-11-30)
                             self.sessions[sid]['usage']={'list_cost':dict(self.sessions[sid]['budget']['max_list_cost']),'active_seconds':2640}
                         model=designer_model_glb()

@@ -730,12 +730,19 @@ class WorkspaceMiddleware:
                 # Our own Storage first (audit DB-02), the provider's session otherwise.
                 if action == "designer_files":
                     result = {"ok": True, "files": await asyncio.to_thread(DESIGNER.files, project_id, row, None, store),
-                              "notices": DESIGNER.notices(row)}
+                              "notices": DESIGNER.notices(row),
+                              # «أعد استيراد التصميم» is offered for a saved design whose building.json we keep.
+                              "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row)}
                 else:
                     import base64
                     name, data = await asyncio.to_thread(DESIGNER.file, project_id, row, command.get("file_id"),
                                                          None, store)
                     result = {"ok": True, "name": name, "data_base64": base64.b64encode(data).decode("ascii")}
+            elif action == "reimport_design":
+                # A saved design imported again from its stored building.json with the
+                # current importer (owner 2026-12-01): no provider call and no quota.
+                SERVICE.checked_command(command, {"job_id", "expected_head", "preview", "confirmed", "later_edits"})
+                result = await asyncio.to_thread(DESIGNER.reimport, store, project_id, actor_id, command)
             elif action == "brief_read_latest":
                 # The newest validated read of this project by this account, for
                 # another device before any revision exists. No provider request.
