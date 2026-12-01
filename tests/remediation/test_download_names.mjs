@@ -10,7 +10,8 @@ import {asciiFileName,exportFileName} from '../../public/app/ui/file-names.mjs';
 // the connected workspace saves is named in ASCII and keeps its extension. The
 // names as Chromium saves them are checked in test_connected_workspace_browser.cjs
 // (each export button), test_photoreal_browser.cjs and
-// test_photoreal_album_video_browser.cjs (the images and the video).
+// test_photoreal_album_video_browser.cjs (the images; the video tour was
+// withdrawn on 2026-12-01).
 
 // ── the approved exports: «ACS-V1-plan-all-floors.pdf» and the rest ─────────
 const exported=[['pdf',0,'.pdf'],['svg',0,'.svg'],['svg','all','.svg'],['dxf',0,'.dxf'],['dxf','all','.dxf'],['ifc',0,'.ifc'],['gltf',0,'.gltf'],['review',0,'.json']]
@@ -50,6 +51,6 @@ assert.ok(workspace.includes("'ACS-design-report.txt'"),'the designer report');
 const upload=fs.readFileSync('public/app/ui/plan-upload.mjs','utf8');
 assert.ok(upload.includes("a.download=asciiFileName(data.name,'ACS-plan-source');"),'the owner\'s uploaded plan');
 const photoreal=fs.readFileSync('public/app/ui/photoreal.mjs','utf8');
-assert.ok(photoreal.includes("a.download=asciiFileName(name,'ACS-AI-render');"),'the images and the video');
+assert.ok(photoreal.includes("a.download=asciiFileName(name,'ACS-AI-render');"),'the images and the album');
 assert.ok(!/a\.download\s*=\s*(?!asciiFileName\()/.test(workspace+upload+photoreal),'no other download name in these modules');
 console.log('PASS: the workspace, the plan upload and the photoreal downloads all save under ASCII names');

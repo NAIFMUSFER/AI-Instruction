@@ -1,17 +1,16 @@
 'use strict';
-// «ألبوم صور واقعية (6 صور)» and «جولة فيديو (5 ثوانٍ)» in real Three/WebGL on a phone
-// (393 px), under the site's own Content-Security-Policy (netlify.toml, its
-// script hash swapped for this page's import map): the approved model sets six
-// views itself and puts the camera back; the cost is shown before each action;
-// the six are sent as one album; the gallery is swiped (a real touch scroll
-// gesture), each image downloads with its caption band at the bottom, and
-// «تنزيل الكل» gives every finished one; a failed view is said in Arabic; the
-// video starts from a finished still (front to pool, 10 s), plays inline muted
-// from memory (media-src blob:), with the caption, and downloads; refusals are
-// said in Arabic; without a still, one is made first and the page says so with
-// its cost. The server is a stand-in inside the page (window.ACS_AUTH): nothing
-// leaves the browser and nothing is paid. acs_photoreal.py is tested in
-// test_photoreal_album_video.py.
+// «ألبوم صور واقعية (6 صور)» in real Three/WebGL on a phone (393 px), under the
+// site's own Content-Security-Policy (netlify.toml, its script hash swapped for
+// this page's import map): the approved model sets six views itself and puts the
+// camera back; the cost is shown before the album starts; the six are sent as one
+// album; the gallery is swiped (a real touch scroll gesture), each image downloads
+// with its caption band at the bottom, and «تنزيل الكل» gives every finished one; a
+// failed view is said in Arabic; refusals are said in Arabic. «جولة فيديو» is not
+// offered (owner 2026-12-01: not suitable): no button in either model's bar, no
+// player, no request for a tour, a tour a list still names is not shown, and the
+// page runs under media-src 'self' with no CSP violation. The server is a
+// stand-in inside the page (window.ACS_AUTH): nothing leaves the browser and
+// nothing is paid. acs_photoreal.py is tested in test_photoreal_album_video.py.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const PW=require('../../tools/pw_chromium.js');
@@ -19,7 +18,6 @@ const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
 const PROJECT='11111111-1111-4111-8111-111111111111';
 const CAPTION='صورة تخيلية للعرض — المرجع هو المخططات والمجسّم';
 const VIEWS=['front','rear','pool','aerial','living','entrance'];
-const MP4=fs.readFileSync(path.join(__dirname,'fixtures/photoreal/tour-160x90.mp4'));
 const output=fs.mkdtempSync(path.join(os.tmpdir(),'acs-photoreal-av-'));
 const shots=process.env.ACS_PHOTOREAL_VISUAL_OUTPUT||process.env.ACS_VISUAL_OUTPUT?path.resolve(process.env.ACS_PHOTOREAL_VISUAL_OUTPUT||process.env.ACS_VISUAL_OUTPUT):null;
 if(shots)fs.mkdirSync(shots,{recursive:true});
@@ -35,13 +33,16 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
 // The deployed policy, its one script hash being this page's import map's.
 const deployed=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
 const POLICY=deployed.replace(/'sha256-[^']+'/,"'sha256-"+crypto.createHash('sha256').update(importmap,'utf8').digest('base64')+"'");
-assert.ok(/media-src 'self' blob:;/.test(POLICY),'the deployed policy plays media from memory');
+assert.ok(/media-src 'self';/.test(POLICY)&&!/media-src[^;]*blob:/.test(POLICY),'the deployed policy plays no media from memory: no video tour');
 
 // The server as the page meets it (acs_photoreal.handle): list, start, status,
-// album, album_status, video, file.
-async function installServer(page,mp4){
-  await page.evaluate(({project,mp4})=>{
-    const fake=window.fake={calls:[],renders:[],enabled:true,remaining:5,albumsLeft:2,videosLeft:2,polls:{},refuse:{},failView:'aerial',captures:[]};
+// album, album_status, file; «video» refused as the server refuses it. `stored`:
+// a tour made before 2026-12-01, which an older server's list still named.
+async function installServer(page){
+  await page.evaluate(({project})=>{
+    const stored={id:'d1000000-0000-4000-8000-000000000001',kind:'video',state:'SUCCEEDED',video:true,image:false,duration_s:5,
+      lighting:'sunset',view_source:'approved',created_at:'2026-11-30T09:00:00.000Z'};
+    const fake=window.fake={calls:[],renders:[],stored:[stored],enabled:true,remaining:5,albumsLeft:2,polls:{},refuse:{},failView:'aerial',captures:[]};
     const fail=(code,message,status)=>Object.assign(new Error(message),{code,status});
     const album=id=>{const items=fake.renders.filter(r=>r.album_id===id).sort((a,b)=>a.album_index-b.album_index);
       const states=new Set(items.map(i=>i.state));
@@ -57,9 +58,8 @@ async function installServer(page,mp4){
         if(path!=='/v1/projects/'+project+'/workspace/photoreal')throw fail('ROUTE','route',404);
         const refusal=fake.refuse[body.action];
         if(body.action==='list')return {ok:true,enabled:fake.enabled,unlimited:false,per_day:5,remaining:fake.remaining,
-          albums_per_day:2,albums_remaining:fake.albumsLeft,videos_per_day:2,videos_remaining:fake.videosLeft,
-          prices:{image:.08,album:.48,video:{5:.35,10:.7}},album_views:['front','rear','pool','aerial','living','entrance'],
-          video_durations:[5,10],video_end_frame:true,renders:fake.renders.slice().reverse()};
+          albums_per_day:2,albums_remaining:fake.albumsLeft,prices:{image:.08,album:.48},
+          album_views:['front','rear','pool','aerial','living','entrance'],renders:[...fake.renders.slice().reverse(),...fake.stored]};
         if(body.action==='start'){
           if(refusal)throw fail(refusal.code,refusal.message,refusal.status);
           fake.single=await png(body.capture_base64);
@@ -84,22 +84,15 @@ async function installServer(page,mp4){
           }
           return {ok:true,album:album(body.album_id)};
         }
-        if(body.action==='video'){
-          if(refusal)throw fail(refusal.code,refusal.message,refusal.status);
-          fake.video=body;
-          const render={id:body.render_id,kind:'video',state:'RUNNING',duration_s:body.duration,source_render_id:body.source_render_id,
-            end_render_id:body.end_render_id||null,lighting:'sunset',created_at:stamp(),image:false,video:false};
-          fake.renders.push(render);fake.videosLeft--;return {ok:true,render};
-        }
+        if(body.action==='video')throw fail('PHOTOREAL_VIDEO_UNAVAILABLE','جولات الفيديو غير متاحة.',400);
         const render=fake.renders.find(r=>r.id===body.render_id);
         if(!render)throw fail('PHOTOREAL_NOT_FOUND','الصورة غير متاحة في هذا المشروع.',404);
         if(body.action==='status'){
           fake.polls[render.id]=(fake.polls[render.id]||0)+1;
-          if(fake.polls[render.id]>=2)Object.assign(render,render.kind==='video'?{state:'SUCCEEDED',video:true}:{state:'SUCCEEDED',image:true});
+          if(fake.polls[render.id]>=2)Object.assign(render,{state:'SUCCEEDED',image:true});
           return {ok:true,render};
         }
         if(body.action==='file'){
-          if(render.kind==='video')return {ok:true,media_type:'video/mp4',data_base64:mp4,render};
           const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const ctx=canvas.getContext('2d');
           const hue=(render.album_index||0)*50;ctx.fillStyle='hsl('+hue+',45%,62%)';ctx.fillRect(0,0,320,180);   // opaque, as fal returns
           ctx.fillStyle='#c9b48f';ctx.fillRect(60,60,200,90);
@@ -107,7 +100,7 @@ async function installServer(page,mp4){
         }
         throw fail('PLAN_COMMAND_NOT_SUPPORTED','الأمر غير مدعوم.',400);
       }};
-  },{project:PROJECT,mp4:mp4.toString('base64')});
+  },{project:PROJECT});
 }
 // The caption band in a downloaded image: at the bottom, the image above, no transparent pixel.
 const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})=>{
@@ -124,7 +117,7 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
 },{data:file.toString('base64'),imageHeight});
 
 (async()=>{let browser;try{
-  browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
   const context=await browser.newContext({viewport:{width:393,height:852},deviceScaleFactor:3,isMobile:true,hasTouch:true,acceptDownloads:true});
   const serve=(page,policy)=>page.route('**/*',route=>{
     const url=new URL(route.request().url());if(url.hostname!=='photoreal.test')return route.abort();
@@ -139,7 +132,7 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   await serve(page,POLICY);
   await page.goto('https://photoreal.test/');
   await page.evaluate(()=>{window.violations=[];document.addEventListener('securitypolicyviolation',e=>window.violations.push({directive:e.violatedDirective,uri:e.blockedURI}));});
-  await installServer(page,MP4);
+  await installServer(page);
 
   // ── the approved model: the buttons and their costs ────────────────────
   const bytes=[...fs.readFileSync(path.join(output,fixture.gltf))];
@@ -154,16 +147,19 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   await page.waitForFunction(()=>window.photoreal.inspect().enabled===true);
   const bar=page.locator('#cwViewer .pr-bar');
   assert.equal(await bar.locator('.pr-album-go').textContent(),'ألبوم صور واقعية (6 صور)');
-  assert.equal(await bar.locator('.pr-video-go').textContent(),'جولة فيديو (5 ثوانٍ)');
+  // Owner 2026-12-01: no «جولة فيديو (5 ثوانٍ)».
+  assert.equal(await bar.locator('.pr-video-go').count(),0,'no video tour button');
+  assert.deepEqual(await bar.locator('button').allTextContents(),['نهار','غروب','ليل','صورة واقعية بالذكاء الاصطناعي','ألبوم صور واقعية (6 صور)'],'the times of day, the single image and the album: nothing else');
+  assert.ok(!/فيديو|جولة/.test(await bar.textContent()),'no video wording in the bar: '+await bar.textContent());
   assert.ok((await bar.locator('.pr-note').textContent()).includes('٠٫٠٨ دولار'),'the single image says its cost too');
   const fits=()=>page.evaluate(()=>({page:document.querySelector('#designWorkspace').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth,
     controls:[...document.querySelectorAll('.pr-bar button, .pr-bar .pr-note')].every(n=>{const r=n.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.width>0;}),
     tappable:[...document.querySelectorAll('.pr-bar button')].every(n=>n.getBoundingClientRect().height>=44)}));
-  assert.deepEqual(await fits(),{page:true,controls:true,tappable:true},'the bar with the album and video buttons fits 393 px, 44 px targets');
+  assert.deepEqual(await fits(),{page:true,controls:true,tappable:true},'the bar with the album button fits 393 px, 44 px targets');
   await bar.scrollIntoViewIfNeeded();await shoot(page,'bar');
   const views=await page.evaluate(()=>document.getElementById('cwViewer').acsViews.list());
   assert.deepEqual(views.map(v=>v.name),VIEWS,'the approved viewer offers the six views in the server\'s order');
-  console.log('PASS: «ألبوم صور واقعية (6 صور)» and «جولة فيديو (5 ثوانٍ)» beside the single image, fitting 393 px');
+  console.log('PASS: «ألبوم صور واقعية (6 صور)» beside the single image and no «جولة فيديو», fitting 393 px');
 
   // ── «ألبوم صور واقعية»: the cost first; cancel sends nothing ─────────────
   const camera=()=>page.evaluate(()=>{const s=document.getElementById('cwViewer').acsViewer.inspect();return {camera:s.camera,target:s.target,view:s.view,fov:s.fov,visible:s.visibleMeshCount};});
@@ -253,56 +249,19 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.ok(listed.startsWith('ألبوم صور واقعية · غروب')&&listed.endsWith('(٥ صور)'),listed);
   console.log('PASS: the gallery swipes one image at a time, each with «'+CAPTION+'»; each and «تنزيل الكل» download with the band at the bottom; a failed view is said in Arabic');
 
-  // ── «جولة فيديو»: from the front to the pool, 10 s, played inline ───────
-  await bar.locator('.pr-video-go').click();
-  const ask=page.locator('dialog.pr-confirm[open]');await ask.waitFor();
-  assert.equal(await ask.locator('.pr-cost').textContent(),'التكلفة التقريبية: نحو ٠٫٣٥ دولار لجولة ٥ ثوانٍ.');
-  assert.deepEqual(await ask.locator('[name=prDuration] + span').allTextContents(),['٥ ثوانٍ — نحو ٠٫٣٥ دولار','١٠ ثوانٍ — نحو ٠٫٧٠ دولار']);
-  const stills=await ask.locator('[name=prSource] + span').allTextContents();
-  assert.deepEqual(stills,['ألبوم · الواجهة الأمامية · غروب','ألبوم · الجهة الخلفية والحديقة · غروب','ألبوم · الفناء الجانبي · غروب','ألبوم · الصالة والمجلس · غروب','ألبوم · المدخل من الشارع · غروب'],'finished stills only, the side court named as such');
-  assert.equal(await ask.locator('.pr-pair span').textContent(),'من الواجهة إلى الفناء الجانبي (تبدأ من صورة الواجهة وتنتهي بصورة الفناء الجانبي من الألبوم)','no pool: no pool words');
-  assert.ok((await ask.textContent()).includes('متبقٍّ لك اليوم: ٢ من ٢ جولة.'));
-  await ask.locator('[name=prDuration][value="10"]').check();
-  assert.equal(await ask.locator('.pr-cost').textContent(),'التكلفة التقريبية: نحو ٠٫٧٠ دولار لجولة ١٠ ثوانٍ.');
-  await ask.locator('.pr-pair input').check();
-  assert.equal(await ask.locator('[name=prSource]').first().isDisabled(),true,'from the front to the pool: the album chooses both');
-  await shoot(page,'video-cost');
-  const before=await camera();
-  await ask.locator('button',{hasText:'ابدأ الجولة'}).click();
-  await page.waitForSelector('dialog.pr-video-dialog[open]',{timeout:30000});
-  const asked=await page.evaluate(()=>window.fake.video);
-  const ids=await page.evaluate(()=>Object.fromEntries(window.fake.renders.filter(r=>r.kind==='album_item').map(r=>[r.view_name,r.id])));
-  assert.deepEqual([asked.source_render_id,asked.end_render_id,asked.duration],[ids.front,ids.pool,10]);
-  const clip=page.locator('dialog.pr-video-dialog');
-  const state=await clip.locator('video').evaluate(v=>({muted:v.muted,inline:v.playsInline,attr:v.hasAttribute('playsinline'),controls:v.controls,blob:v.src.startsWith('blob:'),
-    h264:v.canPlayType('video/mp4; codecs="avc1.42E01E"')}));
-  assert.deepEqual([state.muted,state.inline,state.attr,state.controls,state.blob],[true,true,true,true,true],'muted, inline, with controls, from memory');
-  assert.equal(await clip.locator('figcaption').textContent(),CAPTION);
-  if(state.h264){
-    const played=await clip.locator('video').evaluate(v=>new Promise(resolve=>{if(v.readyState>=1)return resolve({width:v.videoWidth,error:v.error?.code||null});
-      v.addEventListener('loadedmetadata',()=>resolve({width:v.videoWidth,error:null}),{once:true});v.addEventListener('error',()=>resolve({width:0,error:v.error?.code}),{once:true});setTimeout(()=>resolve({width:-1,error:'timeout'}),8000);}));
-    assert.deepEqual(played,{width:160,error:null},'the MP4 plays in the page under the deployed CSP');
-  }else console.log('  (this Chromium has no H.264 decoder: the clip\'s attributes and the CSP are checked, its frames are not)');
-  assert.deepEqual(await page.evaluate(()=>window.violations.filter(v=>/media/.test(v.directive))),[],'no media-src violation: blob: is allowed');
-  await shoot(page,'video');
-  const [video]=await Promise.all([page.waitForEvent('download'),clip.locator('button',{hasText:'تنزيل الفيديو'}).click()]);
-  assert.ok(/^ACS-11111111-AI-render-video-10s-2026-11-30-12\d\d\.mp4$/.test(video.suggestedFilename()),video.suggestedFilename());
-  assert.ok((await clip.locator('.pr-note').textContent()).includes('بلا شريط «صورة تخيلية»'),'the note says the clip has no caption band');
-  assert.ok(fs.readFileSync(await video.path()).equals(MP4),'the MP4 as stored');
-  await clip.locator('button',{hasText:'إغلاق'}).click();
-  await page.waitForFunction(()=>!document.querySelector('dialog.pr-video-dialog'));
-  assert.deepEqual(await camera(),before,'a video moves nothing in the 3D view');
-  await page.waitForFunction(()=>!!document.querySelector('#cwRenders .pr-list button[data-video]'));
-  assert.ok((await page.locator('#cwRenders .pr-list button[data-video]').textContent()).startsWith('جولة فيديو · ١٠ ثوانٍ'));
-  console.log('PASS: the video from the front to the side court (no pool here; 10 s, ٠٫٧٠ دولار shown first) plays inline, muted, with the caption, under media-src blob:, and downloads');
+  // ── «صور تخيلية»: a tour stored before is not shown; nothing asks for one ──
+  const gallery=page.locator('#cwRenders');
+  assert.equal(await gallery.locator('[data-video]').count(),0,'a stored tour is not listed');
+  assert.equal(await gallery.locator('.pr-list > *').count(),1,'the album only: '+await gallery.locator('.pr-list').textContent());
+  assert.ok(!/فيديو|جولة/.test(await gallery.textContent()),'no video wording in the list or its help text: '+await gallery.textContent());
+  assert.ok((await gallery.locator('p.cw-muted').first().textContent()).startsWith('صور للعرض أُعدّت بالذكاء الاصطناعي'));
+  assert.equal(await page.locator('video').count(),0,'no player anywhere');
+  assert.equal(await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='video'||(c.action==='file'&&c.body.render_id===window.fake.stored[0].id)).length),0,
+    'the page never asks for a tour, nor for the stored one\'s file');
+  console.log('PASS: «صور تخيلية» lists the album, not the tour an older list still names; no player, no tour request');
 
   // ── refusals, in Arabic ────────────────────────────────────────────────
-  await page.evaluate(()=>{window.fake.refuse.video={code:'PHOTOREAL_VIDEO_DAILY_LIMIT',status:409,message:'لكل حساب جولتا فيديو يوميًا. يمكنك طلب جولة جديدة بعد ٢٤ ساعة من أقدم جولاتك اليوم.'};});
-  await bar.locator('.pr-video-go').click();
-  await page.locator('dialog.pr-confirm[open] button',{hasText:'ابدأ الجولة'}).click();
-  await page.waitForFunction(()=>document.querySelector('.pr-bar .pr-note').classList.contains('bad'));
-  assert.ok((await bar.locator('.pr-note').textContent()).startsWith('لكل حساب جولتا فيديو يوميًا'));
-  assert.equal(await bar.locator('.pr-video-go').isDisabled(),true,'no third video today');
+  const before=await camera();
   await page.evaluate(()=>{window.fake.refuse.album={code:'PHOTOREAL_DAILY_CAP_REACHED',status:409,message:'اكتملت الصور الواقعية المتاحة اليوم في المنصة. حاول غدًا؛ مجسّمك ومخططاتك كما هي.'};});
   await bar.locator('.pr-album-go').click();
   await page.locator('dialog.pr-confirm[open] button',{hasText:'ابدأ الألبوم'}).click();
@@ -315,11 +274,11 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.deepEqual(await camera(),before,'a refused album leaves the camera where it was');
   assert.deepEqual(await fits(),{page:true,controls:true,tappable:true});
   await page.evaluate(()=>window.dispose());
-  console.log('PASS: a video or album refusal shows the server\'s Arabic message (or a plain Arabic one), the camera stays');
+  console.log('PASS: an album refusal shows the server\'s Arabic message (or a plain Arabic one), the camera stays');
 
-  // ── the designer's model, no still yet: one is made first ──────────────
+  // ── the designer's model: the album's six views, and no tour either ─────
   await page.evaluate(async({project})=>{
-    Object.assign(window.fake,{renders:[],refuse:{},remaining:5,albumsLeft:2,videosLeft:2,video:null});
+    Object.assign(window.fake,{renders:[],refuse:{},remaining:5,albumsLeft:2});
     const THREE=await import('three');const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
     const scene=new THREE.Scene(),stone=new THREE.MeshStandardMaterial({color:0xd8cdb8}),water=new THREE.MeshStandardMaterial({color:0x2f8fd0});
     const box=(name,w,h,d,x,y,z,m=stone)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);mesh.name=name;mesh.position.set(x,y,z);scene.add(mesh);};
@@ -336,31 +295,20 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   const designerViews=await page.evaluate(()=>document.getElementById('cwViewer').acsViews.list());
   assert.deepEqual(designerViews.map(v=>v.name),VIEWS);
   assert.equal(designerViews[2].label,'المسبح والفناء','the designer\'s pool is found');
-  const designerCamera=()=>page.evaluate(()=>document.getElementById('cwViewer').acsDesignerViewer.inspect().camera);
-  const where=await designerCamera();
-  await bar.locator('.pr-video-go').click();
-  const first=page.locator('dialog.pr-confirm[open]');await first.waitFor();
-  assert.equal(await first.locator('.pr-cost').textContent(),'لا توجد صورة واقعية بعد في هذا المشروع، فنُعدّ أولًا صورة من العرض الحالي (نحو ٠٫٠٨ دولار) ثم الجولة منها (نحو ٠٫٣٥ دولار)؛ المجموع نحو ٠٫٤٣ دولار.');
-  assert.equal(await first.locator('[name=prSource]').count(),0);
-  await first.locator('button',{hasText:'ابدأ الجولة'}).click();
-  await page.waitForSelector('dialog.pr-video-dialog[open]',{timeout:40000});
-  const made=await page.evaluate(()=>({calls:window.fake.calls.slice(-12).map(c=>c.action),video:window.fake.video,still:window.fake.renders.find(r=>r.kind==='image')}));
-  assert.equal(made.video.source_render_id,made.still.id,'the video starts from the still made first');
-  assert.equal(made.video.duration,5);
-  assert.ok(made.calls.indexOf('start')<made.calls.indexOf('video'));
-  assert.equal(await page.locator('dialog.pr-dialog:not(.pr-video-dialog)').count(),0,'the still is not opened on its own on the way');
-  assert.deepEqual(await designerCamera(),where,'the designer\'s camera stays where it was');
-  await page.locator('dialog.pr-video-dialog button',{hasText:'إغلاق'}).click();
+  assert.equal(await bar.locator('.pr-album-go').count(),1);
+  assert.equal(await bar.locator('.pr-video-go').count(),0,'no video tour button on the designer\'s model');
+  assert.ok(!/فيديو|جولة/.test(await bar.textContent()));
+  assert.deepEqual(await fits(),{page:true,controls:true,tappable:true});
   await page.evaluate(()=>window.dispose());
   assert.deepEqual(errors,[],'no page errors');
-  console.log('PASS: without a still, the page says it makes one first with both costs (٠٫٤٣ دولار), then the video from it');
+  console.log('PASS: the designer\'s model offers the six views and the album, and no «جولة فيديو»');
 
   // ── the model captured from (live 2026-11-30): the approved one by default ──
   // An approved version with both models: the 3D view opens on the designer's model
   // (walking, AR/VR); a capture asked there opens the approved model first (the
   // workspace's switchSource.open), whose doors and framed windows the stills show.
   await page.evaluate(async({project,bytes,revision,receipt})=>{
-    Object.assign(window.fake,{renders:[],refuse:{},remaining:5,albumsLeft:2,videosLeft:2,video:null,captures:[],failView:null});
+    Object.assign(window.fake,{renders:[],refuse:{},remaining:5,albumsLeft:2,captures:[],failView:null});
     const THREE=await import('three');const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
     const scene=new THREE.Scene(),stone=new THREE.MeshStandardMaterial({color:0xd8cdb8});
     for(const [name,y] of [['L0',1.5],['L1',4.7]]){const mesh=new THREE.Mesh(new THREE.BoxGeometry(16,3,12),stone);mesh.name=name;mesh.position.set(0,y,0);scene.add(mesh);}
@@ -420,18 +368,8 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.deepEqual(errors,[],'no page errors');
   console.log('PASS: with both models, captures come from the approved model (the album goes on there by itself, a single image waits for the camera); «الالتقاط من: مجسّم المصمم» is kept');
 
-  // ── the CSP change is needed: the old policy blocks the clip ────────────
-  const old=await context.newPage();
-  await serve(old,POLICY.replace("media-src 'self' blob:","media-src 'self'"));
-  await old.goto('https://photoreal.test/');
-  const blocked=await old.evaluate(async mp4=>{
-    const seen=[];document.addEventListener('securitypolicyviolation',e=>seen.push(e.violatedDirective));
-    const v=document.createElement('video');v.muted=true;document.body.append(v);
-    v.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(mp4),c=>c.charCodeAt(0))],{type:'video/mp4'}));
-    await new Promise(r=>{v.addEventListener('error',r,{once:true});setTimeout(r,3000);});
-    return seen;
-  },MP4.toString('base64'));
-  assert.ok(blocked.some(d=>/media-src/.test(d)),'under media-src \'self\' the clip is refused: '+JSON.stringify(blocked));
-  await old.close();
-  console.log('PASS: under the previous policy (media-src \'self\') the clip would be refused: blob: is the one change needed');
+  // ── nothing in the page needs media from memory ─────────────────────────
+  assert.deepEqual(await page.evaluate(()=>window.violations),[],'the bar, the album and the list ran under media-src \'self\' with no CSP violation');
+  assert.equal(await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='video').length),0,'and never asked for a tour');
+  console.log('PASS: under the restored policy (media-src \'self\') the page records no CSP violation and asks for no tour');
 }catch(error){console.error(error);process.exitCode=1;}finally{await browser?.close();fs.rmSync(output,{recursive:true,force:true});}})();

@@ -76,7 +76,7 @@ Read plainly: the policy we wanted was already known to work, and it broke
 ### 2.1 The new policy, verbatim (`netlify.toml`, header block `for = "/*"`)
 
 ```
-default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self'; connect-src 'self' https://acs-engine.onrender.com; media-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests
+default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self'; connect-src 'self' https://acs-engine.onrender.com; media-src 'self'; manifest-src 'self'; upgrade-insecure-requests
 ```
 
 What changed, directive by directive:
@@ -87,7 +87,6 @@ What changed, directive by directive:
 | `style-src` | `'self' 'unsafe-inline'` | `'self'` | zero `<style>` blocks and zero `style="…"` attributes remain in the page; all CSS is `/app/styles/app.css` |
 | `font-src` | `'self' data:` | `'self'` | `public/app/styles/app.css` contains zero `@font-face` rules and zero `data:` fonts |
 | `worker-src` | `'self' blob:` | `'self'` | the pdf.js worker is loaded from a real same-origin path (`/vendor/pdfjs@4.0.379/pdf.worker.min.mjs`) — see §5 |
-| `media-src` | `'self'` | `'self' blob:` (2026-11-30) | «جولة فيديو»: the AI video tour arrives from the API as bytes and plays from memory through `URL.createObjectURL()`; a media source cannot execute code — see §5 |
 | everything else | unchanged | unchanged | already minimal |
 
 The `'sha256-…'` source is the sha256 of the exact text content of the page's
@@ -279,12 +278,11 @@ networked machine.
 
 ## 5. Remaining exceptions
 
-These four, and nothing else.
+These three, and nothing else.
 
 | Exception | Why it is there | What would remove it |
 |---|---|---|
 | **`img-src 'self' data: blob:`** | `data:` — the inline favicon (`href="data:,"`) and canvas snapshots taken with `toDataURL()`. `blob:` — WebGL textures and user-imported images handed to the page through `URL.createObjectURL()` (7 call sites in `public/app/`), plus screenshot export. An image source is not a script source: neither token can execute code. | moving snapshot/import flows to same-origin object URLs served by a worker; low value, real cost |
-| **`media-src 'self' blob:`** | «جولة فيديو» (2026-11-30, `public/app/ui/photoreal.mjs`): the AI video tour (an MP4 kept in the project's private storage) arrives from the API as bytes and is played inline, muted, from memory through `URL.createObjectURL()`. The API origin is not a media origin of this page, so without `blob:` the clip could not be shown in the page. A media source is not a script source: the token cannot execute code. | a same-origin media route on this site (the API lives on another origin), or a link the owner opens outside the page |
 | **The single `'sha256-…'` in `script-src`** | The import map. An import map **cannot** be an external file with adequate cross-browser support, so it is the one inline element left in the page; it is pinned by content, so any edit invalidates it. It is JSON, not code. | rewriting the bare specifiers at build time so no import map is needed at all — see §4.3 (NOT IMPLEMENTED) |
 | **`worker-src 'self'`** | Not an exception so much as a note: pdf.js is loaded from a real same-origin path and sets `GlobalWorkerOptions.workerSrc = '/vendor/pdfjs@4.0.379/pdf.worker.min.mjs'`, so `'self'` is sufficient. pdf.js does, however, have a documented fallback that constructs its worker through a `blob:` URL when the module worker cannot be instantiated directly. That fallback is **NOT VERIFIED** here — `public/vendor` is empty and there is no network. | nothing. But if the fallback is ever observed in production, **the single directive to add is `worker-src 'self' blob:`** — and nothing else. Do not widen `script-src`. |
 

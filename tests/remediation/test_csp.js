@@ -96,7 +96,7 @@ const EXPECTED = {
   'img-src': ["'self'", 'data:', 'blob:'],
   'font-src': ["'self'"],
   'worker-src': ["'self'"],
-  'media-src': ["'self'", 'blob:'],
+  'media-src': ["'self'"],
   'manifest-src': ["'self'"]
 };
 
@@ -527,8 +527,6 @@ const DOC_MUST_SAY = [
   ['img-src data: blob: attributed to textures / screenshots / user imports',
    /createObjectURL|texture|screenshot/i],
   ['the single import-map hash listed as an exception', /import map|import-map/i],
-  ["media-src 'self' blob: attributed to the video tour played from memory",
-   /media-src 'self' blob:[\s\S]{0,600}?createObjectURL/],
   ["worker-src 'self' and the pdf.js blob-worker note", /pdf\.js|pdfjs/i],
   ['the exact single directive to add if pdf.js needs a blob worker',
    /worker-src 'self' blob:/],
@@ -663,8 +661,8 @@ const MUTANTS = [
   ['upgrade-insecure-requests removed',
    r => r.replace('; upgrade-insecure-requests', '')],
   ['style-src removed entirely', r => r.replace("style-src 'self'; ", '')],
-  ['media-src opened to a remote origin',
-   r => swap(r, "media-src 'self' blob:", "media-src 'self' blob: https://cdn.example.com")],
+  ['media-src widened with blob: (no page media plays from memory: the video tour was withdrawn)',
+   r => swap(r, "media-src 'self'", "media-src 'self' blob:")],
   ['worker-src widened with blob:',
    r => swap(r, "worker-src 'self'", "worker-src 'self' blob:")],
   ['font-src widened with data:',
