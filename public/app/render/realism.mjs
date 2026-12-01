@@ -932,8 +932,8 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
 
 // ------------------------------------------------------- idle refinement ----
 // The live view, refined while the camera rests: `delay` ms after the last live
-// frame, the samples of the still accumulate in place on the canvas, a few per
-// display frame, fading in from that live frame, until the tier's budget is spent
+// frame has been drawn, the samples of the still accumulate in place on the canvas,
+// a few per display frame, fading in from that live frame, until the tier's budget is spent
 // or anything happens. Input stops it at once (pause keeps the samples, as the
 // view has not changed); a new live frame discards them (invalidate). Once
 // converged nothing more is drawn until the next change: no idle render loop.
@@ -945,6 +945,10 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
 // (a WebGL2 fence, polled). A slow device (a software renderer: CI 2026-12-01, a
 // tap waited 30 s behind ten samples of about 3 s each, every refined frame holding
 // the page until the GPU was done) keeps answering input while a sample is drawn.
+// The delay, too, counts from when the GPU has drawn the live frame: on a software
+// renderer a live frame can take seconds to appear (CI 2026-12-01: the planted view
+// of the desktop villa, over 5 s), and it is shown for the whole delay before the
+// refinement takes the GPU.
 export const REFINE_POLL_MS=10;
 export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,canRun=()=>true,base=null,hide=()=>[],delay=300,onChange=null}){
   const acc=createAccumulator({renderer,scene,camera,sun,bounds,lights});
@@ -970,10 +974,13 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,c
       else{clearTimeout(timer);timer=0;}
     },
     invalidate(){halt();acc.reset();shown=0;baseTexture=null;elapsed=0;set('idle');},
+    // A refinement under way or done is left as it is (its own timer and fence included).
     schedule(){
-      clearTimeout(timer);timer=0;
       if(disposed||!budget()||state==='converged'||state==='refining')return;
-      warm();timer=setTimeout(begin,budget().delay??delay);set('waiting');
+      clearTimeout(timer);timer=0;drop();
+      warm();set('waiting');
+      if(fences){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();rested();}
+      else timer=setTimeout(begin,budget().delay??delay);
     },
     dispose(){disposed=true;halt();acc.dispose();baseTarget?.dispose();baseTarget=null;baseTexture=null;},
   };
@@ -985,6 +992,13 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,c
     // the sky light is in the scene for this call only.
     const light=acc.skyLight;if(acc.active)return;scene.add(light);
     try{renderer.compileAsync(scene,camera).catch(()=>{});}finally{scene.remove(light);}
+  }
+  // The live frame drawn by the GPU: the delay starts.
+  function rested(){
+    timer=0;if(disposed||!budget())return;
+    if(gl.isContextLost?.()){drop();set('idle');return;}
+    if(gl.getSyncParameter(fence,gl.SYNC_STATUS)!==gl.SIGNALED){timer=setTimeout(rested,REFINE_POLL_MS);return;}
+    drop();timer=setTimeout(begin,budget().delay??delay);
   }
   function begin(){
     timer=0;const b=budget();

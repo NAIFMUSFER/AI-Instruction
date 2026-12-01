@@ -83,9 +83,10 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   delete globalThis.requestAnimationFrame;delete globalThis.cancelAnimationFrame;
 }
 
-// 2b. Paced by the GPU (WebGL2 fences): the samples are drawn off screen and shown only
-// once the GPU has finished them; meanwhile nothing waits for it, no frame is
-// requested, and input stops it at once with the scene back exactly.
+// 2b. Paced by the GPU (WebGL2 fences): the delay counts from when the GPU has drawn
+// the live frame; the samples are drawn off screen and shown only once the GPU has
+// finished them; meanwhile nothing waits for it, no frame is requested, and input
+// stops it at once with the scene back exactly.
 {
   const frames=[];let now=0;
   globalThis.requestAnimationFrame=fn=>{frames.push(fn);return frames.length;};
@@ -96,30 +97,38 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   const box=new THREE.Mesh(new THREE.BoxGeometry(10,4,10),new THREE.MeshStandardMaterial({envMapIntensity:.75}));scene.add(box);
   const sun=new THREE.DirectionalLight(0xffffff,3);sun.castShadow=true;scene.add(sun,sun.target);
   const bounds=new THREE.Box3().setFromObject(box);R.fitShadow(sun,bounds,R.sunDirection(R.solarPosition()),2048);
-  // The GPU: a fence signals once the test says the drawing is done.
-  let done=false;const fences=new Set(),deleted=[],renders=[];
+  // The GPU: a fence signals once the test has the GPU finish what was sent before it.
+  let instant=false;const fences=new Map(),deleted=[],renders=[],finish=()=>{for(const f of fences.keys())fences.set(f,true);};
   const gl={SYNC_GPU_COMMANDS_COMPLETE:0x9117,SYNC_STATUS:0x9114,SIGNALED:0x9119,UNSIGNALED:0x9118,
-    fenceSync(){const f={};fences.add(f);return f;},flush(){},deleteSync(f){fences.delete(f);deleted.push(f);},isContextLost:()=>false,
-    getSyncParameter(f,name){assert.equal(name,0x9114);return done?0x9119:0x9118;}};
+    fenceSync(){const f={};fences.set(f,instant);return f;},flush(){},deleteSync(f){fences.delete(f);deleted.push(f);},isContextLost:()=>false,
+    getSyncParameter(f,name){assert.equal(name,0x9114);return fences.get(f)?0x9119:0x9118;}};
   const renderer={getContext:()=>gl,extensions:{has:()=>true},capabilities:{maxTextureSize:4096,maxSamples:4},toneMappingExposure:.85,shadowMap:{autoUpdate:false,needsUpdate:false},
     getDrawingBufferSize:v=>v.set(64,48),setRenderTarget(){},render(target){renders.push(target===scene?'scene':'quad');}};
   const snapshot=()=>JSON.stringify({sun:sun.position.toArray(),cam:[sun.shadow.camera.left,sun.shadow.camera.right],env:box.material.envMapIntensity,children:scene.children.length,view:camera.view?.enabled||false});
   const before=snapshot(),tier=R.realismTier({override:'high'});tier.refine={...tier.refine,samples:4,perFrame:3,seconds:60,delay:0};
   const refiner=R.createRefiner({renderer,scene,camera,sun,bounds,tier:()=>tier});
-  refiner.schedule();await wait(5);
-  assert.equal(refiner.state,'refining');checks++;
-  const drawn=renders.filter(r=>r==='scene').length;
-  ok(drawn===2&&fences.size===1,'a base frame and one sample are drawn off screen, and fenced: '+drawn);
+  const scenes=()=>renders.filter(r=>r==='scene').length;
+  // A live frame the GPU is still drawing: the refinement waits for it, then for the delay.
+  refiner.schedule();await wait(4*R.REFINE_POLL_MS);
+  ok(refiner.state==='waiting'&&scenes()===0&&fences.size===1,'the delay waits for the GPU to draw the live frame: '+refiner.state);
+  finish();await wait(3*R.REFINE_POLL_MS);
+  assert.equal(refiner.state,'refining','the live frame drawn, the delay passed: it begins');checks++;
+  ok(scenes()===2&&fences.size===1,'a base frame and one sample are drawn off screen, and fenced: '+scenes());
   await wait(4*R.REFINE_POLL_MS);
   ok(!pending()&&refiner.inspect().frames===0&&refiner.inspect().samples===0,'while the GPU draws the sample, no frame is requested and nothing is shown');
+  // A stray schedule (a key let go) leaves a refinement under way as it is.
+  const inFlight=[...fences.keys()][0];refiner.schedule();ok(refiner.state==='refining'&&fences.has(inFlight),'a refinement under way keeps its fence when scheduled again');
   // Input while the GPU is busy: stopped at once, its fence dropped, the scene back exactly.
-  refiner.pause();ok(refiner.state==='paused'&&fences.size===0&&deleted.length===1&&snapshot()===before&&!pending(),'input stops it at once while the GPU is busy');
+  refiner.pause();ok(refiner.state==='paused'&&fences.size===0&&deleted.includes(inFlight)&&snapshot()===before&&!pending(),'input stops it at once while the GPU is busy');
   await wait(4*R.REFINE_POLL_MS);ok(!pending()&&refiner.inspect().frames===0,'and nothing is shown after the input');
   // Resumed: shown once the GPU has finished, then quick batches take more samples.
-  refiner.schedule();await wait(5);done=true;await wait(3*R.REFINE_POLL_MS);
+  refiner.schedule();finish();await wait(3*R.REFINE_POLL_MS);
+  ok(refiner.state==='refining'&&!pending(),'resumed: the next sample is drawn, not yet shown');
+  finish();await wait(3*R.REFINE_POLL_MS);
   ok(pending(),'the GPU done, the image is shown in the next display frame');
   flush(1);let state=refiner.inspect();ok(state.frames===1&&state.samples===2&&state.paced===true,'the kept sample and the new one are shown: '+JSON.stringify(state));
-  for(let i=0;i<20&&refiner.state==='refining';i++){await wait(3*R.REFINE_POLL_MS);flush(1);}
+  // A quick GPU (each batch done at once): more samples per batch, up to the tier's.
+  instant=true;for(let i=0;i<20&&refiner.state==='refining';i++){await wait(2);flush(1);}
   state=refiner.inspect();ok(refiner.state==='converged'&&state.samples===4&&state.frames<4,'converged with fewer frames than samples (more samples per quick batch): '+JSON.stringify(state));
   ok(snapshot()===before&&fences.size===0&&!pending(),'converged: the scene exactly as it was, no fence left, no frame requested');
   refiner.dispose();
