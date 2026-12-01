@@ -1054,8 +1054,11 @@ class PlanWorkspace:
                                for room in model["floors"][lv["template"]]["rooms"]]}
 
     def history(self) -> list[dict]:
+        # An approved row says when (owner journey J3-2: the review shows the shown
+        # version as approved, with its date, instead of offering approval again).
         with self._mutex:
-            return [{"revision_id": r.id, "version": r.number, "parent_id": r.parent_id,
-                     "state": "APPROVED" if r.id in self._approvals else "DRAFT",
-                     "baseline": r.id == self._baseline, "note": r.note}
+            return [dict({"revision_id": r.id, "version": r.number, "parent_id": r.parent_id,
+                          "state": "APPROVED" if r.id in self._approvals else "DRAFT",
+                          "baseline": r.id == self._baseline, "note": r.note},
+                         **({"approved_at": self._approvals[r.id].approved_at} if r.id in self._approvals else {}))
                     for r in self._revisions.values()]

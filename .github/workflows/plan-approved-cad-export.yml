@@ -22,6 +22,8 @@ on:
       - 'acs_compiler.py'
       - 'acs_agent_designer.py'
       - 'tests/remediation/test_approved_3d_matches_drawings.py'
+      - 'tests/remediation/test_owner_villa_exports.py'
+      - 'tests/remediation/fixtures/geometry/owner_villa_plan.json'
       - '.github/workflows/plan-approved-cad-export.yml'
 permissions:
   contents: read
@@ -40,7 +42,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile approval-bound CAD exporter
-        run: python -m py_compile tools/acs_plan_cad_export.py tests/remediation/test_plan_cad_export.py acs_plan_drafting.py acs_drafting_standards.py tests/remediation/test_plan_drafting_exports.py acs_plan_ifc_elements.py tests/remediation/test_approved_exports_complete.py acs_compiler.py tests/remediation/test_approved_3d_matches_drawings.py
+        run: python -m py_compile tools/acs_plan_cad_export.py tests/remediation/test_plan_cad_export.py acs_plan_drafting.py acs_drafting_standards.py tests/remediation/test_plan_drafting_exports.py acs_plan_ifc_elements.py tests/remediation/test_approved_exports_complete.py acs_compiler.py tests/remediation/test_approved_3d_matches_drawings.py tests/remediation/test_owner_villa_exports.py
       - name: Install existing locks and optional CAD test dependency
         run: |
           python -m pip install -r requirements.txt -r requirements-dev.txt
@@ -57,5 +59,6 @@ jobs:
           python tests/remediation/test_plan_drafting_exports.py
           python tests/remediation/test_approved_exports_complete.py
           python tests/remediation/test_approved_3d_matches_drawings.py
+          python tests/remediation/test_owner_villa_exports.py
       - name: No generated diff
         run: git diff --exit-code

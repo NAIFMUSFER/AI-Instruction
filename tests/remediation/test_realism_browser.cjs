@@ -77,7 +77,7 @@ async function still(page,name){
     let state=await designer(page);
     assert.deepEqual(state.model,model,'the viewer shows every mesh and triangle of the model, no more');
     assert.equal(state.realism.tier,'low','a software renderer gets the economy tier');assert.equal(state.realism.sky,true);
-    for(const kind of ['plaster','painted_wall','glass_tinted','wood','roof_membrane','concrete_polished','stone','water','grass','wood_deck','paving','sand','steel_painted','coping','desert'])
+    for(const kind of ['plaster','painted_wall','glass_tinted','wood','roof_tiles','concrete_polished','stone','water','grass','wood_deck','paving','sand','steel_painted','coping','desert'])
       assert.ok(state.realism.kinds[kind]>0,'the villa has a realistic '+kind+' surface: '+JSON.stringify(state.realism.kinds));
     assert.equal(state.realism.coping,4,'a tiled coping around the pool');assert.equal(state.realism.water,false,'no water motion on the economy tier');
     assert.ok(state.buttons.includes('لقطة عالية الجودة'));
@@ -128,7 +128,7 @@ async function still(page,name){
     await page.evaluate(async({bytes,revision,still})=>{const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,{still,onFailure:m=>{window.failure=m;}});},{bytes,revision:fixture.revision,still:STILL});
     await settle(page);const baseline=await approved(page);
     assert.equal(baseline.modelHash,fixture.model_hash);assert.equal(baseline.presentation.realism.tier,'low');assert.equal(baseline.presentation.realism.sky,true);
-    for(const kind of ['water','pool_tile','grass','paving','wood_deck','sand','plaster','glass_tinted','wood','concrete_polished','roof_membrane','desert'])
+    for(const kind of ['water','pool_tile','grass','paving','wood_deck','sand','plaster','glass_tinted','wood','concrete_polished','roof_tiles','desert'])
       assert.ok(baseline.presentation.realism.kinds[kind]>0,'approved '+kind+': '+JSON.stringify(baseline.presentation.realism.kinds));
     assert.equal(baseline.presentation.realism.grid,false,'the scale grid waits until asked for');
     await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-courtyard-villa-'+viewport.width+'-exterior.png')});

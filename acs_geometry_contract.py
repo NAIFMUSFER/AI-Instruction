@@ -1,5 +1,6 @@
 """Small canonical geometry rules shared by derived consumers (metres, X/Z plan)."""
 import math
+import re
 
 EDGES = ('N', 'S', 'E', 'W')
 ADMIN_ROLES = ('office', 'admin', 'it', 'staff', 'maintenance', 'meeting')
@@ -37,6 +38,46 @@ def wall_edges(room, industrial=False):
     if not value and industrial and room.get('role') and room['role'] not in ADMIN_ROLES:
         return ()
     return EDGES
+
+# Owner journey 2026-11-30 (J3-3): the owner's 4.00 m open passage from the corridor
+# into the hall, and two 2.9 m openings, were written as doors (the building schema
+# has no other opening) and every output gave them a leaf: a wooden panel in the 3D,
+# a 4 m double door on the sheets, a 4.0 x 2.6 m IfcDoor. A door record wider than
+# any sensible door, or one its source calls an opening, is an opening in the wall
+# without a leaf. One rule for the sheets (acs_plan_drafting), the IFC elements
+# (acs_plan_ifc_elements), the approved 3D (acs_compiler) and the page's 3D
+# (buildRoom in public/app/core/viewer.js, which keeps an inline twin).
+OPEN_PASSAGE_MIN_WIDTH_M = 2.4    # a leaf wider than this (clear) is an opening, not a door
+OPEN_PASSAGE_WORDS = re.compile(r'opening|passage|archway|\barch\b|فتحة|فتحه|قوس')
+# A wide door its source names as a kind of door keeps its leaf (a garage or sliding door).
+DOOR_KIND_WORDS = re.compile(r'garage|overhead|roller|rolling|shutter|slid|folding|bifold|pocket|gate|'
+                             r'كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة')
+
+
+def open_passage(door, industrial=False):
+    """True when a room's door record is an opening without a leaf.
+
+    In order: a record stating ``leaf: false`` is an opening; one whose kind,
+    type, name or label names a kind of door (garage, sliding ...) is a door;
+    one that names an opening («فتحة», opening, passage, archway) is an opening;
+    a glass door is a door; and outside industrial buildings (whose wide doors
+    are roller doors) a record wider than OPEN_PASSAGE_MIN_WIDTH_M is an opening.
+    """
+    if not isinstance(door, dict):
+        return False
+    if door.get('leaf') is False:
+        return True
+    words = ' '.join(door[k] for k in ('kind', 'type', 'name', 'label') if isinstance(door.get(k), str)).lower()
+    if DOOR_KIND_WORDS.search(words):
+        return False
+    if OPEN_PASSAGE_WORDS.search(words):
+        return True
+    if door.get('material') == 'glass' or 'glass' in words:
+        return False
+    width = door.get('width')
+    return (not industrial and type(width) in (int, float) and math.isfinite(width)
+            and width > OPEN_PASSAGE_MIN_WIDTH_M + 1e-9)
+
 
 def parapet_spans(room):
     """Wall spans along part of an edge (a roof parapet over an open stretch).

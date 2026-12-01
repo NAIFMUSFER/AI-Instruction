@@ -760,6 +760,7 @@ jobs:
       ACS_VISUAL_OUTPUT: logs/approved-viewer
       ACS_STAIRS_VISUAL_OUTPUT: logs/stairs
       ACS_REALISM_VISUAL_OUTPUT: logs/realism
+      ACS_NAVREAL_VISUAL_OUTPUT: logs/navreal
       ACS_CONTEXT_OUTPUT: logs/context-objects
     steps:
       - uses: actions/checkout@v4
@@ -819,6 +820,7 @@ jobs:
             tests/remediation/test_stair_ifc_reader.py \
             tests/remediation/test_approved_exports_complete.py \
             tests/remediation/test_approved_3d_matches_drawings.py \
+            tests/remediation/test_owner_villa_exports.py \
             tests/remediation/test_delivery_provider_identity.py \
             tests/remediation/test_delivery_arabic_pdf.py \
             tests/remediation/test_audit_*.py \
@@ -883,12 +885,14 @@ jobs:
             tests/remediation/test_guest_recovery_writes.cjs \
             tests/remediation/test_residential_presentation.js \
             tests/remediation/test_approved_viewer_framing.mjs \
+            tests/remediation/test_open_passage_viewer.mjs \
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \
             tests/remediation/test_download_names.mjs \
             tests/remediation/test_designer_progress_words.mjs \
             tests/remediation/test_realism.mjs \
+            tests/remediation/test_navigable_realism.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_guest_invite.mjs \
@@ -915,6 +919,7 @@ jobs:
             tests/remediation/test_designer_viewer_browser.cjs \
             tests/remediation/test_designer_journey_browser.cjs \
             tests/remediation/test_realism_browser.cjs \
+            tests/remediation/test_navigable_realism_browser.cjs \
             tests/remediation/test_photoreal_browser.cjs \
             tests/remediation/test_photoreal_album_video_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \

@@ -1,0 +1,278 @@
+'use strict';
+// Moving around the 3D like the AI photo (owner 2026-11-30: «يخليها صوره بس ما
+// اقدر أتنقل»), in real Chromium/WebGL under the production CSP. The exact approved
+// courtyard villa on a desktop (high tier) and a phone (medium tier, touch): the
+// view refines in place once the camera rests and then draws nothing; input stops
+// the refinement at once; palms, shrubs and ground cover stand in the stated
+// gardens and keep off its paving, pool, deck and building; a low wall stands on
+// the plot line, open at the stated gate, disclosed «للعرض فقط»; «تجوّل» walks at
+// 1.6 m with one thumb (the pad walks and turns, a tap walks there), the walls stop
+// it and the pool is not walked on. The approved meshes, triangles and model hash
+// never change. The designer's model: its lawns planted, its beige trees green,
+// its walls stop a walker, a roofless storey keeps a ceiling over a walker, and
+// «لقطة عالية الجودة» names itself apart from the AI image.
+// Screenshots and measurements: ACS_NAVREAL_VISUAL_OUTPUT (default: a temporary folder).
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');const PW=require('../../tools/pw_chromium.js');
+const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
+const output=path.resolve(process.env.ACS_NAVREAL_VISUAL_OUTPUT||path.join(os.tmpdir(),'acs-navreal-visuals'));
+fs.rmSync(output,{recursive:true,force:true});fs.mkdirSync(output,{recursive:true});
+execFileSync(process.env.PYTHON||'python',['tests/remediation/realism_fixtures.py',output],{cwd:ROOT,stdio:'inherit'});
+const fixture=JSON.parse(fs.readFileSync(path.join(output,'realism-fixtures.json'),'utf8'))[0];
+const gltf=JSON.parse(fs.readFileSync(path.join(output,fixture.gltf),'utf8'));
+// The canonical model as the file holds it: every mesh node and its triangles.
+const canonical={meshes:gltf.nodes.filter(node=>node.mesh!==undefined).length,
+  triangles:gltf.nodes.filter(node=>node.mesh!==undefined).reduce((n,node)=>n+gltf.meshes[node.mesh].primitives.reduce((m,p)=>m+gltf.accessors[p.indices].count/3,0),0)};
+// What the planting keeps clear of, from realism_fixtures.py (plot metres): paving, pool, deck, the building.
+const KEEP_CLEAR={court:[8.5,14,16.5,23],pool:[9.5,16,15.5,20],drive:[15,.5,22,6],walk:[11.5,.5,13.5,6],deck:[14,31,23,35.5],building:[3.375,5.875,21.625,30.125],'garden path':[7.5,31,8.7,35.5]};
+const PLANTER=[1,31.6,6,35];   // «حوض أشجار», 4 trees stated, inside the back garden
+const importmap='{"imports":{"three":"/vendor/three@0.160.0/build/three.module.js","three/addons/":"/vendor/three@0.160.0/examples/jsm/"}}';
+const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1]
+  .replace(/'sha256-[^']+'/,"'sha256-"+crypto.createHash('sha256').update(importmap).digest('base64')+"'");
+const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app/styles/connected-workspace.css"><script type="importmap">${importmap}</script><script src="/realism_models.js"></script></head><body><main id="designWorkspace"><div id="cwViewer"></div></main></body></html>`;
+const evidence={scope:'synthetic exact approved courtyard villa and designer models in SwiftShader; not a physical device',measurements:[]};
+async function open(browser,viewport,extra={}){
+  const context=await browser.newContext({viewport,reducedMotion:'no-preference',acceptDownloads:true,...extra}),page=await context.newPage(),errors=[];
+  page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url());if(url.hostname!=='navreal.test')return route.abort();
+    if(url.pathname==='/')return route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':CSP},body:html});
+    let file=path.resolve(PUB,'.'+url.pathname);
+    if(url.pathname==='/realism_models.js')file=path.join(__dirname,'realism_models.js');
+    if(url.pathname.startsWith('/vendor/three@0.160.0/'))file=path.join(ROOT,'node_modules','three',url.pathname.slice('/vendor/three@0.160.0/'.length));
+    if(!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
+    return route.fulfill({contentType:file.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file)});
+  });
+  await page.goto('https://navreal.test/');
+  return {context,page,errors};
+}
+const approved=page=>page.evaluate(()=>document.getElementById('cwViewer').acsViewer.inspect());
+const designer=page=>page.evaluate(()=>document.getElementById('cwViewer').acsDesignerViewer.inspect());
+const settle=page=>page.waitForFunction(()=>!document.getElementById('cwViewer').acsViewer.activeAnimation,null,{timeout:20000});
+const refineState=(page,states,which='acsViewer',timeout=400000)=>page.waitForFunction(({states,which})=>states.includes(document.getElementById('cwViewer')[which].inspect().refine.state),{states,which},{timeout});
+async function showApproved(page,options){
+  const bytes=[...fs.readFileSync(path.join(output,fixture.gltf))];
+  return page.evaluate(async({bytes,revision,options})=>{const t=performance.now();const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');
+    window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,{...options,onFailure:m=>{window.failure=m;}});return performance.now()-t;},{bytes,revision:fixture.revision,options:{projections:fixture.projections,...options}});
+}
+function sameModel(state){
+  assert.equal(state.modelHash,fixture.model_hash,'the approved model hash');
+  assert.equal(state.meshCount,canonical.meshes,'exactly the approved meshes, none of the planting');assert.equal(state.triangleCount,canonical.triangles,'exactly the approved triangles');
+}
+// Hold the pad from its centre towards (dx, dy) px for ms.
+async function pad(page,dx,dy,ms){
+  const box=await page.locator('.cw-walk-pad').boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y+dy,{steps:3});await page.waitForTimeout(ms);await page.mouse.up();
+}
+async function holdUntil(page,key,test,limit=30000){
+  const start=Date.now();await page.keyboard.down(key);
+  try{while(Date.now()-start<limit){if(test(await approved(page)))return true;await page.waitForTimeout(150);}return false;}finally{await page.keyboard.up(key);}
+}
+// The planting follows the first view once its programs are compiled.
+const planted=page=>page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.inspect().presentation.landscape.shown,null,{timeout:120000});
+// What an inside camera sees above it: the mean colour of a strip at the top of the
+// frame, drawn through the viewer's own still hook (the frame as the owner sees it).
+// The sky is blue (blue well above red); a ceiling is a warm white or grey.
+const topStrip=page=>page.evaluate(()=>document.getElementById('cwViewer').acsStill(1,canvas=>{
+  const copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;const g=copy.getContext('2d');g.drawImage(canvas,0,0);
+  const d=g.getImageData(Math.floor(copy.width*.25),Math.floor(copy.height*.02),Math.floor(copy.width*.5),Math.max(1,Math.floor(copy.height*.08))).data;
+  let r=0,b=0,n=0;for(let i=0;i<d.length;i+=4){r+=d[i];b+=d[i+2];n++;}return {r:Math.round(r/n),b:Math.round(b/n)};}));
+async function seesCeiling(page,where){const c=await topStrip(page);assert.ok(c.b-c.r<20,where+': a ceiling above, not the sky '+JSON.stringify(c));}
+const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwViewer').acsViewer.inspect().walk;return w.active&&!w.moving;},null,{timeout:30000});
+(async()=>{let browser;try{
+  browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
+
+  // A. Desktop, high tier: the refinement, the planting, the wall and the keyboard walk.
+  {
+    const viewport={width:1440,height:900},{context,page,errors}=await open(browser,viewport);
+    // A slower start so the live frame can be photographed before it refines.
+    const firstMs=await showApproved(page,{quality:'high',refine:{samples:10,seconds:400,delay:5000}});await settle(page);
+    const t0=Date.now();await planted(page);const plantedMs=firstMs+Date.now()-t0;
+    const live=await approved(page);sameModel(live);
+    assert.equal(live.presentation.realism.tier,'high');assert.equal(live.refine.state,'waiting','the refinement waits for the camera to rest');
+    const L=live.presentation.landscape;
+    assert.ok(L.palms>=4&&L.shrubs>=20&&L.cover>=100,'the gardens are planted: '+JSON.stringify(L));
+    const inside=([x,z],[x0,z0,x1,z1],m)=>x>x0-m&&x<x1+m&&z>z0-m&&z<z1+m;
+    assert.equal(L.gardens,6);assert.equal(L.plot,true);
+    // The site as stated: the planter's 4 trees in it, its kerb and soil, the garden path's pavers over the lawn, the parking bay's asphalt and lines.
+    assert.equal(L.trees,4,'exactly the trees the site states');assert.ok(live.plants.trees.every(p=>inside(p,PLANTER,-.2)),'the trees stand in their planter: '+JSON.stringify(live.plants.trees));
+    assert.ok(L.overlays>=9,'planter kerb and soil, walk pavers, parking asphalt and bay lines: '+L.overlays);
+    assert.ok(!live.plants.palms.some(p=>inside(p,PLANTER,.3)),'the lawn\'s own palms keep out of the planter');assert.equal(L.gates,1);assert.equal(L.wallSegments,5,'the plot line walled, open at its one stated gate');
+    for(const [name,rect] of Object.entries(KEEP_CLEAR)){
+      assert.ok(!live.plants.palms.some(p=>inside(p,rect,.5)),'no palm on or against the '+name);
+      assert.ok(!live.plants.shrubs.some(([x,z,size])=>inside([x,z],rect,size*.5)),'no shrub on the '+name);
+    }
+    const note=await page.locator('[data-acs-landscape-note]').textContent();
+    assert.ok(note.includes('للعرض فقط')&&note.includes('السور المنخفض')&&note.includes('النخيل'),'the planting and the wall are disclosed as for display only: '+note);
+    const liveShot=await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-1440-moving.png')});
+    await refineState(page,['refining']);
+    const startCalls=(await approved(page)).renderCalls;
+    await refineState(page,['converged']);
+    let done=await approved(page);assert.equal(done.refine.samples,10,'every sample accumulated');assert.equal(done.renderCalls,startCalls,'the refinement draws in place, no live frame');
+    const frames=done.refine.frames;await page.waitForTimeout(700);const idle=await approved(page);
+    assert.equal(idle.refine.frames,frames,'converged: nothing more is drawn');assert.equal(idle.renderCalls,done.renderCalls,'no idle render loop');sameModel(idle);
+    const refinedShot=await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-1440-converged.png')});
+    assert.ok(!refinedShot.equals(liveShot),'the converged view differs from the live frame');
+    // The aerial view, refined: the view the AI photo was made from.
+    await page.locator('[data-view="aerial"]').click();await settle(page);await refineState(page,['converged']);
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-1440-aerial-converged.png')});
+    // Walking with the keyboard: through the open entrance, stopped by the hall's walls.
+    await page.locator('#cwViewer canvas').scrollIntoViewIfNeeded();
+    await page.getByRole('button',{name:'تجوّل',exact:true}).click();
+    let walk=(await approved(page)).walk;
+    assert.equal(walk.active,true);assert.equal(await page.locator('.cw-walk-pad').count(),1);
+    const [fx,fy,fz]=walk.feet;assert.ok(fx>0&&fx<25&&fz>0&&fz<6,'the walk starts on the plot, before the entrance: '+walk.feet);
+    assert.ok(Math.abs((await approved(page)).camera[1]-(fy+1.6))<1e-6,'eye level 1.6 m');
+    assert.ok(await holdUntil(page,'KeyW',state=>state.walk.feet[2]>7.5),'W walks in through the entrance door');
+    await rest(page);walk=(await approved(page)).walk;assert.ok(Math.abs(walk.feet[1])<.02,'on the hall floor: '+walk.feet);
+    const roofed=await approved(page);assert.ok(roofed.presentation.visibleRoofMeshCount>0&&roofed.presentation.ceilingShown,'inside, the approved roof and a ceiling are over the walker');
+    await seesCeiling(page,'walking in the hall');
+    await page.keyboard.down('KeyD');await page.waitForTimeout(3000);await page.keyboard.up('KeyD');await rest(page);
+    walk=(await approved(page)).walk;assert.ok(walk.feet[0]>=10.625+.28-.01,'the hall\'s west wall stops a step: '+JSON.stringify(walk));
+    await page.keyboard.down('KeyA');await page.waitForTimeout(4000);await page.keyboard.up('KeyA');await rest(page);
+    walk=(await approved(page)).walk;assert.ok(walk.feet[0]<=14.375-.28+.01&&walk.feet[0]>13.3,'and its east wall: '+JSON.stringify(walk));
+    await page.keyboard.down('KeyW');await page.waitForTimeout(4000);await page.keyboard.up('KeyW');await rest(page);
+    walk=(await approved(page)).walk;assert.ok(walk.feet[2]<=14-.125-.28+.01,'the south wall beside the courtyard door stops it: '+walk.feet);
+    sameModel(await approved(page));
+    await refineState(page,['converged']);await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-1440-walk-converged.png')});
+    const calls=(await approved(page)).renderCalls;await page.waitForTimeout(500);assert.equal((await approved(page)).renderCalls,calls,'a walker at rest draws nothing');
+    await page.getByRole('button',{name:'إنهاء التجول',exact:true}).click();
+    assert.equal((await approved(page)).walk.active,false);assert.equal(await page.locator('.cw-walk-pad').count(),0,'leaving the walk removes the pad');
+    // The planting and wall can be hidden; the model never changes.
+    await page.locator('.av-more summary').click();await page.getByRole('button',{name:'نباتات وسور (للعرض)',exact:true}).click();
+    const bare=await approved(page);assert.equal(bare.presentation.landscape.shown,false);sameModel(bare);
+    evidence.measurements.push({viewport,tier:'high',first_view_ms:Math.round(firstMs),planting_shown_ms:Math.round(plantedMs),refine:done.refine});
+    await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[],'no page errors and no CSP violations');await context.close();
+    console.log('PASS: desktop: the view refines in place and then rests, the gardens are planted clear of paths, pool and building, the wall is open at the gate and disclosed, walls stop a walker, the model is unchanged');
+  }
+
+  // B. A phone (393 px, touch), medium tier: one-thumb walking, a tap, the pool, instant cancel.
+  {
+    const viewport={width:393,height:852},{context,page,errors}=await open(browser,viewport,{hasTouch:true,isMobile:true,deviceScaleFactor:1});
+    const firstMs=await showApproved(page,{quality:'medium',refine:{samples:6,seconds:400}});await settle(page);await planted(page);sameModel(await approved(page));
+    // The interior view's card on a phone: one line, and it goes by itself.
+    await page.locator('[data-view="interior"]').click();await settle(page);
+    const card=page.locator('.av-inspector');assert.ok((await card.textContent()).startsWith('كاميرا داخل')&&!(await card.textContent()).includes('اتصال الدرج'),'one line on a phone');
+    const cardBox=await card.boundingBox(),stageBox=await page.locator('.av-stage').boundingBox();assert.ok(cardBox.height<stageBox.height*.12,'a compact card: '+cardBox.height);
+    await seesCeiling(page,'the interior view on a phone');
+    await page.waitForFunction(()=>document.querySelector('.av-inspector').hidden,null,{timeout:8000});
+    await page.locator('[data-view="exterior"]').click();await settle(page);
+    // Input stops a refinement at once.
+    await refineState(page,['refining']);
+    await page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.inspect().refine.samples>=1,null,{timeout:120000});
+    await page.locator('#cwViewer canvas').focus();
+    const before=await approved(page);await page.keyboard.press('ArrowLeft');
+    const after=await approved(page);assert.notEqual(after.refine.state,'refining','a key stops the refinement at once');
+    await page.waitForFunction(calls=>document.getElementById('cwViewer').acsViewer.renderCalls>calls,before.renderCalls,{timeout:20000});
+    assert.equal((await approved(page)).refine.frames,after.refine.frames,'no refined frame after the input');
+    await refineState(page,['converged']);
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-393-converged.png')});
+    await page.getByRole('button',{name:'تجوّل',exact:true}).click();
+    const padBox=await page.locator('.cw-walk-pad').boundingBox(),stage=await page.locator('.av-stage').boundingBox();
+    assert.ok(padBox.width>=100&&padBox.height>=100,'a thumb-sized pad');
+    assert.ok(padBox.x>=stage.x&&padBox.x+padBox.width<=stage.x+stage.width&&padBox.x+padBox.width<=viewport.width&&padBox.y+padBox.height<=stage.y+stage.height,'inside the view on a 393 px phone');
+    assert.ok(padBox.x>stage.x+stage.width/2&&padBox.y>stage.y+stage.height/2,'under the right thumb');
+    let walk=(await approved(page)).walk;const yaw=walk.yaw;
+    // A tap on the ground ahead walks there.
+    const from=walk.feet;await page.touchscreen.tap(stage.x+stage.width/2,stage.y+stage.height*.85);
+    await page.waitForTimeout(200);walk=(await approved(page)).walk;assert.ok(walk.target||walk.moving||walk.steps>0,'a tap on the ground sets a destination');
+    await rest(page);walk=(await approved(page)).walk;assert.ok(walk.feet[2]-from[2]>.3,'and walks there: '+from+' -> '+walk.feet);
+    // Up: forward; the screenshot is taken while walking (the live, moving view).
+    const start=walk.feet,x=padBox.x+padBox.width/2,y=padBox.y+padBox.height/2;
+    await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y-60,{steps:3});await page.waitForTimeout(1200);
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-393-walk-moving.png')});
+    await page.waitForTimeout(600);await page.mouse.up();await rest(page);
+    walk=(await approved(page)).walk;assert.ok(walk.feet[2]-start[2]>.8&&Math.abs(walk.yaw-yaw)<1e-6,'the pad pushed up walks forward: '+start+' -> '+walk.feet);
+    // Right: turns, smoothly, in place.
+    const there=walk.feet;await pad(page,60,0,900);await rest(page);walk=(await approved(page)).walk;
+    assert.ok(walk.yaw<yaw-.3&&Math.hypot(walk.feet[0]-there[0],walk.feet[2]-there[2])<.2,'the pad pushed right turns right in place: '+walk.yaw);
+    await refineState(page,['converged']);
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-393-walk-converged.png')});
+    // Through the house to the courtyard pool: the water stops the walker at its edge.
+    await page.getByRole('button',{name:'إنهاء التجول',exact:true}).click();await page.getByRole('button',{name:'تجوّل',exact:true}).click();
+    await holdUntil(page,'KeyW',state=>state.walk.feet[2]>15.5,40000);await page.keyboard.down('KeyW');await page.waitForTimeout(2500);await page.keyboard.up('KeyW');await rest(page);
+    walk=(await approved(page)).walk;assert.ok(walk.feet[2]>=15.5&&walk.feet[2]<=16.2,'the walker reaches the courtyard and stops on the pool\'s edge, not in the water: '+walk.feet);
+    sameModel(await approved(page));
+    evidence.measurements.push({viewport,tier:'medium',first_view_ms:Math.round(firstMs)});
+    assert.equal(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth>innerWidth),false,'nothing overflows the phone');
+    await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[]);await context.close();
+    console.log('PASS: phone: input stops the refinement at once; one thumb walks, turns and taps to walk; the pool is not walked on');
+  }
+
+  // C. The designer's model on a phone: planted lawns, green trees, walls that stop, a ceiling, the still's name.
+  {
+    const {context,page,errors}=await open(browser,{width:393,height:852});
+    const model=await page.evaluate(async()=>{
+      const THREE=await import('three'),{GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+      const scene=new THREE.Scene(),mat=(name,color)=>{const m=new THREE.MeshStandardMaterial({color});m.name=name;return m;};
+      const add=(parent,name,geometry,material,x,y,z)=>{const mesh=new THREE.Mesh(geometry,material);mesh.name=name;mesh.position.set(x,y,z);parent.add(mesh);};
+      const L0=new THREE.Group();L0.name='L0';scene.add(L0);
+      add(scene,'SITE_ground',new THREE.BoxGeometry(40,.1,40),mat('ground',0xd8ceb6),10,-.05,10);
+      add(L0,'L0_slab',new THREE.BoxGeometry(20,.2,12),mat('slab',0xbdb8ae),10,.1,6);
+      const wall=mat('wall_ext',0xd6d2ca);add(L0,'L0_wall_ext',new THREE.BoxGeometry(20,3,.25),wall,10,1.7,0);add(L0,'L0_wall_ext_s',new THREE.BoxGeometry(20,3,.25),wall,10,1.7,12);
+      add(scene,'SITE_garden',new THREE.BoxGeometry(14,.06,6),mat('garden',0xa9c79a),10,.03,18);
+      // The designer's tree: a beige crown and trunk (as the pilot model delivered them).
+      add(scene,'SITE_tree_trunk',new THREE.CylinderGeometry(.15,.2,3,6),mat('tree_trunk',0xcdbb98),2,1.5,18);
+      add(scene,'SITE_tree',new THREE.IcosahedronGeometry(1.4,0),mat('tree',0xcdbb98),2,3.6,18);
+      const cam=new THREE.PerspectiveCamera(60,1.5,.1,500);cam.name='CAM_02_الصالة';cam.position.set(10,1.8,8);cam.lookAt(10,1.8,0);scene.add(cam);
+      let meshes=0,triangles=0;scene.traverse(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;}});
+      const glb=new Uint8Array(await new GLTFExporter().parseAsync(scene,{binary:true}));
+      const {showDesignerModel}=await import('/app/ui/approved-viewer.mjs');
+      window.dispose=await showDesignerModel(document.getElementById('cwViewer'),glb,{quality:'medium',refine:{samples:4,seconds:400},still:{samples:3,seconds:60,maxSide:320},onFailure:m=>{window.failure=m;}});
+      return {meshes,triangles};
+    });
+    await page.waitForFunction(()=>document.getElementById('cwViewer').acsDesignerViewer.inspect().landscape.shown,null,{timeout:120000});
+    let state=await designer(page);assert.deepEqual(state.model,model,'the designer model as delivered, no planting in it');
+    assert.ok(state.realism.kinds.foliage>0&&state.realism.kinds.bark>0,'the beige tree reads as foliage and bark: '+JSON.stringify(state.realism.kinds));
+    assert.ok(state.landscape.cover>20&&state.landscape.shrubs>0&&state.landscape.gardens===1,'the lawn is planted: '+JSON.stringify(state.landscape));
+    await refineState(page,['converged'],'acsDesignerViewer');
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'designer-393-converged.png')});
+    await page.locator('button',{hasText:'تجوّل بالداخل'}).click();state=await designer(page);
+    assert.equal(state.walking,true);assert.equal(state.ceiling,true,'inside a storey without a roof, a ceiling over the walker');assert.equal(state.landscape.collision,true);
+    await seesCeiling(page,'walking in a roofless designer storey');
+    await page.keyboard.down('KeyW');await page.waitForTimeout(5000);await page.keyboard.up('KeyW');
+    await page.waitForFunction(()=>!document.getElementById('cwViewer').acsDesignerViewer.inspect().walk.moving,null,{timeout:30000});
+    state=await designer(page);assert.ok(state.walk.feet[2]>.125+.15&&state.walk.feet[2]<7,'the wall stops the walker before it: '+state.walk.feet);
+    await page.locator('button',{hasText:'إنهاء التجول'}).click();state=await designer(page);assert.equal(state.ceiling,false,'outside, the storey is as the designer drew it');
+    // The designer's own camera inside the room: a ceiling too.
+    await page.locator('button',{hasText:'الصالة'}).click();state=await designer(page);assert.equal(state.ceiling,true,'the designer\'s inside camera sees a ceiling');
+    await seesCeiling(page,'the designer\'s living-room camera');
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'designer-393-inside-ceiling.png')});
+    await page.locator('button',{hasText:'المنظر العام'}).click();
+    // «لقطة عالية الجودة» names itself, never as the AI photoreal image.
+    await page.locator('button',{hasText:'لقطة عالية الجودة'}).click();
+    await page.waitForSelector('[data-acs-still-state="done"]',{timeout:180000});
+    const text=await page.locator('.acs-still').textContent();
+    assert.ok(text.includes('اللقطة عالية الجودة جاهزة')&&!text.includes('الصورة الواقعية'),'the still names itself: '+text);
+    await page.locator('.acs-still button',{hasText:'إغلاق'}).click();
+    assert.deepEqual((await designer(page)).model,model);
+    await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[]);await context.close();
+    console.log('PASS: designer: lawns planted, a beige tree green, walls stop a walker, a ceiling inside a roofless storey, the still named apart from the AI image');
+  }
+  // D. An approved file without a roof: inside (the interior view, a walk) a neutral
+  // ceiling over the rooms; outside none, and the roof is still reported as not in the file.
+  {
+    const dir=path.join(output,'approved');fs.mkdirSync(dir,{recursive:true});
+    execFileSync(process.env.PYTHON||'python',['tests/remediation/approved_viewer_fixtures.py',dir],{cwd:ROOT,stdio:'inherit'});
+    const roofless=JSON.parse(fs.readFileSync(path.join(dir,'fixtures.json'),'utf8')).find(row=>!row.canonical_roof);
+    assert.ok(roofless,'a fixture without a canonical roof');
+    const {context,page,errors}=await open(browser,{width:1440,height:900});
+    await page.evaluate(async({bytes,revision})=>{const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,{onFailure:m=>{window.failure=m;}});},{bytes:[...fs.readFileSync(path.join(dir,roofless.gltf))],revision:roofless.revision});
+    await settle(page);let state=await approved(page);
+    assert.equal(state.presentation.roofShown,false);assert.ok(!state.presentation.ceilingShown,'no ceiling from outside');
+    await page.locator('[data-view="interior"]').click();await settle(page);state=await approved(page);
+    assert.equal(state.presentation.ceilingShown,true,'inside a room of a roofless file, a ceiling over it');assert.equal(state.presentation.roofShown,false,'and the roof is still not claimed');
+    await seesCeiling(page,'the interior view of a roofless file');
+    // One storey chosen: its rooms keep their ceiling.
+    await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption({index:1});await settle(page);
+    await page.locator('[data-view="interior"]').click();await settle(page);assert.equal((await approved(page)).presentation.ceilingShown,true,'a chosen storey keeps its ceiling');await seesCeiling(page,'the interior view of one storey');
+    assert.equal(state.modelHash,roofless.model_hash);
+    await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-roofless-interior-ceiling.png')});
+    assert.ok((await page.locator('.av-evidence').textContent()).includes('سقفٌ محايد'),'the ceiling is disclosed');
+    await page.locator('[data-view="aerial"]').click();await settle(page);assert.ok(!(await approved(page)).presentation.ceilingShown,'and gone from above');
+    await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[]);await context.close();
+    console.log('PASS: a roofless approved file gets a neutral ceiling inside only, the roof still reported as absent');
+  }
+  fs.writeFileSync(path.join(output,'navreal-evidence.json'),JSON.stringify(evidence,null,2));
+  console.log('NAVIGABLE REALISM BROWSER: all passed. Evidence: '+output);
+}catch(error){console.error(error);process.exitCode=1;}finally{await browser?.close();}})();

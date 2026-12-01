@@ -37,7 +37,7 @@ for(const [id,preset] of Object.entries(R.PBR_PRESETS)){
 const kind=(names,extra)=>R.classifyDesignerPart(names,extra).kind;
 const table=[
   [['wall_ext','L0_wall_ext','L0'],'plaster'],[['wall_int','L1_wall_int','L1'],'painted_wall'],[['glass','L0_glass'],'glass_tinted'],
-  [['door','L0_door'],'wood'],[['roof','ROOF_roof','ROOF'],'roof_membrane'],[['parapet','ROOF_parapet','ROOF'],'plaster'],
+  [['door','L0_door'],'wood'],[['roof','ROOF_roof','ROOF'],'roof_tiles'],[['parapet','ROOF_parapet','ROOF'],'plaster'],
   [['slab','L0_slab'],'concrete_polished'],[['pool','SITE_pool','SITE'],'water'],[['pool_deck'],'wood_deck'],[['سطح المسبح'],'wood_deck'],
   [['coping','SITE_pool_edge'],'coping'],[['garden','SITE_garden'],'grass'],[['حديقة'],'grass'],[['paving','SITE_paving'],'paving'],
   [['ground','SITE_ground','SITE'],'sand'],[['asphalt'],'asphalt'],[['gate','SITE_gate'],'steel_painted'],[['boundary_wall'],'plaster'],
@@ -65,7 +65,7 @@ assert.deepEqual(approved({kind:'SITE',material:'pool_wall'}),{kind:'pool_tile',
 assert.deepEqual(approved({kind:'SITE',material:'grass'}),{kind:'grass',keepColor:false,group:'site'});
 assert.deepEqual(approved({kind:'SITE',material:'deck_wood'}),{kind:'wood_deck',keepColor:false,group:'site'});
 assert.deepEqual(approved({kind:'SITE',material:'floor'}),{kind:'sand',keepColor:false,group:'site'});
-assert.equal(approved({kind:'FLOOR',material:'floor',roofLevel:true}).kind,'roof_membrane');
+assert.equal(approved({kind:'FLOOR',material:'floor',roofLevel:true}).kind,'roof_tiles','a flat roof deck reads as light roof tiles');
 assert.equal(approved({kind:'FLOOR',material:'floor@#aa3322'}).keepColor,true);
 assert.equal(approved({kind:'WINDOW',material:'window'}).kind,'glass_tinted');assert.equal(approved({kind:'DOOR',material:'door'}).kind,'wood');
 assert.equal(approved({kind:'FURN',material:'frame'}).kind,'rack_steel');assert.equal(approved({kind:'MEP',material:'outlet'}),null);checks+=11;
