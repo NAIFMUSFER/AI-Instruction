@@ -224,7 +224,7 @@ class Usage(T.Base):
         self.store.add(OTHER, actor=ATTACKER)
         self.store.add(RENDER)
         counted = P.usage(self.store)
-        self.assertEqual(counted, {"account": 1, "albums": 0, "videos": 0})
+        self.assertEqual(counted, {"account": 1, "albums": 0}, "no tour count is read: tours are not offered")
         self.assertEqual(self.store.usage_payloads, [{}])
         self.assertFalse(hasattr(P, "excluded_accounts"), "the server no longer names accounts to leave out")
 
@@ -426,14 +426,12 @@ class Agreement(unittest.TestCase):
             self.assertIn(needle, sql)
         self.assertNotIn("service_role", sql, "no service key: the member's own token")
         self.assertEqual((P.MODEL["id"], P.MODEL["unit_price_usd"]), ("fal-ai/nano-banana-2/edit", 0.08))
-        self.assertEqual((P.VIDEO_MODEL["id"], P.VIDEO_MODEL["usd_per_second"]),
-                         ("fal-ai/kling-video/v2.6/pro/image-to-video", 0.07))
+        self.assertFalse(hasattr(P, "VIDEO_MODEL"), "the server sends no tour (owner 2026-12-01); the database keeps its setting")
         self.assertEqual((P.SETTLE_S, P.STALE_S, P.ALBUM_STALE_S), (30 * 60, 15 * 60, 25 * 60))
-        self.assertEqual(max(P.VIDEO_DURATIONS), 10)
         self.assertEqual(P.ALBUM_SIZE, 6)
         self.assertEqual(T.SETTINGS, {"image_model": P.MODEL["id"], "image_price_usd": P.MODEL["unit_price_usd"],
-                                      "video_model": P.VIDEO_MODEL["id"],
-                                      "video_usd_per_second": P.VIDEO_MODEL["usd_per_second"]},
+                                      "video_model": "fal-ai/kling-video/v2.6/pro/image-to-video",
+                                      "video_usd_per_second": 0.07},
                          "the stand-in's settings are the migration's")
 
 

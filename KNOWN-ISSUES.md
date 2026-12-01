@@ -372,7 +372,7 @@ security or architecture one, and it is recorded here as **KI-12**.
 **Closed by:** F-11, which F-09 unblocked. **Evidence:** `tests/remediation/csp_browser_probe.js`
 → `tests/remediation/outputs/csp_probe.json`, measured in real Chromium with the
 production policy served as a genuine response header; `tests/remediation/test_csp.js`
-(143 assertions, 31/31 hostile policy mutants caught); `tests/security/test_security.py`
+(142 assertions, 31/31 hostile policy mutants caught); `tests/security/test_security.py`
 (377/0); `tools/check_csp_hash.py`.
 
 **Final policy:**
@@ -381,7 +381,7 @@ default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none';
 frame-src 'none'; form-action 'self';
 script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA=';
 style-src 'self'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self';
-connect-src 'self' https://acs-engine.onrender.com; media-src 'self' blob:;
+connect-src 'self' https://acs-engine.onrender.com; media-src 'self';
 manifest-src 'self'; upgrade-insecure-requests
 ```
 
@@ -2199,13 +2199,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,714 B** |
-| first-party JavaScript, all modules | **3,145,664 B in 68 modules** |
-| account/sign-in entry (static modules + boot) | **622,119 B** |
-|   of which core modules | **548,940 B in 21 modules** |
+| first-party JavaScript, all modules | **3,136,075 B in 68 modules** |
+| account/sign-in entry (static modules + boot) | **612,530 B** |
+|   of which core modules | **539,351 B in 21 modules** |
 | additional when the local guest studio is entered | **1,804,642 B in 31 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **245,370 B in 4 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |
-| share of first-party JS deferred from account entry | **80.2 %** |
+| share of first-party JS deferred from account entry | **80.5 %** |
 | largest single module | **244,311 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:

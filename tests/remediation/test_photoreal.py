@@ -118,7 +118,7 @@ class Store:
                "view_name": VIEWS[album_index] if album_index is not None else None, "duration_s": duration,
                "source_render_id": None, "end_render_id": None}
         if kind == "video":
-            row.update(capture_path=None, model=P.VIDEO_MODEL["id"],
+            row.update(capture_path=None, model=SETTINGS["video_model"],
                        result_path=project + "/" + render_id + "/video.mp4" if state == "SUCCEEDED" else None)
         self.rows[render_id] = row
         return row
@@ -621,19 +621,20 @@ class Limits(Base):
                              "لكل حساب صورتان واقعيتان يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.")
         with patch.dict("os.environ", {"ACS_PHOTOREAL_PER_ACCOUNT_DAILY": "1"}):
             self.assertIn("صورة واقعية واحدة يوميًا", P.message("PHOTOREAL_ACCOUNT_DAILY_LIMIT"))
-        # Albums and video tours alike: their own configured numbers, none told at 100 or more.
-        self.assertEqual([P.message(P.LIMIT_CODES[k], k) for k in ("album", "video")],
-                         [P._ERRORS["PHOTOREAL_ALBUM_DAILY_LIMIT"], P._ERRORS["PHOTOREAL_VIDEO_DAILY_LIMIT"]], "the defaults read as before")
-        with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "3", "ACS_PHOTOREAL_VIDEOS_PER_ACCOUNT_DAILY": "1"}):
-            self.assertEqual(P.message("PHOTOREAL_ALBUM_DAILY_LIMIT", "album"),
+        # Albums alike: their own configured number, none told at 100 or more.
+        self.assertEqual(P.message(P.LIMIT_CODES["album"]), P._ERRORS["PHOTOREAL_ALBUM_DAILY_LIMIT"], "the default reads as before")
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "3"}):
+            self.assertEqual(P.message("PHOTOREAL_ALBUM_DAILY_LIMIT"),
                              "لكل حساب ٣ ألبومات يوميًا. يمكنك طلب ألبوم جديد بعد ٢٤ ساعة من أقدم ألبوماتك اليوم.")
-            self.assertEqual(P.message("PHOTOREAL_VIDEO_DAILY_LIMIT", "video"),
-                             "لكل حساب جولة فيديو واحدة يوميًا. يمكنك طلب جولة جديدة بعد ٢٤ ساعة من جولتك.")
             listed = P.handle(self.store, PROJECT, ACTOR, {"action": "list"})
-            self.assertEqual((listed["albums_per_day"], listed["videos_per_day"]), (3, 1))
-            self.assertEqual((P.told_daily_limit("album"), P.told_daily_limit("video")), (3, 1))
-        with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "1000", "ACS_PHOTOREAL_VIDEOS_PER_ACCOUNT_DAILY": "100"}):
-            self.assertEqual((P.told_daily_limit("album"), P.told_daily_limit("video"), P.told_daily_limit()), (None, None, 5))
+            self.assertEqual(listed["albums_per_day"], 3)
+            self.assertEqual(P.told_daily_limit("album"), 3)
+        with patch.dict("os.environ", {"ACS_PHOTOREAL_ALBUMS_PER_ACCOUNT_DAILY": "1000"}):
+            self.assertEqual((P.told_daily_limit("album"), P.told_daily_limit()), (None, 5))
+        # Owner 2026-12-01: no video tour, so no tour allowance is told or refused.
+        self.assertEqual(set(P.LIMIT_CODES), {"image", "album"})
+        self.assertNotIn("PHOTOREAL_VIDEO_DAILY_LIMIT", P._ERRORS)
+        self.assertFalse({"videos_per_day", "videos_remaining", "video_durations", "video_end_frame"} & set(listed))
 
     def test_the_owner_and_qa_are_exempt_exactly_as_from_the_designers_free_tier(self):
         for n in range(6):
@@ -737,7 +738,7 @@ class Refusals(Base):
                 self.assertEqual((row["state"], row["error_code"], row["fal_request_id"]), ("FAILED", code, None))
                 self.assertEqual(self.alerts, [code] if alerted else [])
                 self.assertEqual((P.usage(self.store), self.store.spend()),
-                                 ({"account": 0, "albums": 0, "videos": 0}, 0.0),
+                                 ({"account": 0, "albums": 0}, 0.0),
                                  "a render fal refused counts neither for the account nor the day")
                 self.assertEqual((P.LEDGER.account(ACTOR), P.LEDGER.spend()), (0, 0))
 
