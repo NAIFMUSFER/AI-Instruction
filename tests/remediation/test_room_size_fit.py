@@ -6,6 +6,12 @@ flat's laundry was drawn 1.7 x 1.4 m (2.4 m2) against 2.2 x 1.8 m (3.96 m2),
 with free floor right beside it. prepare_layout now moves one or two of its
 sides into that free space, without a provider call, and keeps the change
 only if it clears that finding and adds no other.
+
+Owner 2026-12-01: room sizes are clear, between the wall faces. The live
+layout drew every room at its stated size on the wall centre lines; the
+fixture keeps it, except the second floor's pantry, redrawn 1.5 m wide (was
+1.3 m) beside a 4.2 m kitchen (was 4.4 m) as the planner now draws it for its
+1.8 x 1.6 m clear size: measured clear, the 1.3 m pantry was 31 % short.
 """
 from __future__ import annotations
 
@@ -63,7 +69,14 @@ class FitRoomSize(unittest.TestCase):
         self.assertEqual(calls, [], 'no repair call is bought for it')
         x, z, w, d = rect(out, 'level_2', 'level_2_laundry_1')
         self.assertEqual((x, z, w), (11.1, 15, 1.7), 'it keeps its place and width')
-        self.assertAlmostEqual(w * d, 3.96, delta=0.4)
+        # Owner 2026-12-01: its stated 2.2 x 1.8 m (3.96 m²) is clear, between the 0.2 m wall
+        # faces (the rectangle's own area was held to 3.96 m² before). Its whole 2.4 x 2.0 m
+        # rectangle would hang too far over the first floor's void south of z 16.4 m, so the free
+        # fit takes it 3/4 of the way: 3.4 m² clear, inside the ±25 % of a «نحو» size.
+        clear = (w - 0.2) * (d - 0.2)
+        self.assertAlmostEqual(clear, 3.40, delta=0.05)
+        self.assertGreaterEqual(clear, 3.96 * 0.75)
+        self.assertLess(z + d, 17.82, 'not the whole rectangle')
         self.assertTrue(any('مقاس' in a and 'م²' in a for a in out['meta']['assumptions']), 'disclosed')
 
     def test_candidates_move_one_or_two_sides_smallest_change_first(self):

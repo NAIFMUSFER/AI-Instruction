@@ -126,7 +126,9 @@ class Manifest(unittest.TestCase):
         self.assertEqual(counts('level_2'), {'terrace': 1, 'living': 1, 'kitchen': 1, 'bedroom': 2, 'dressing': 1,
                                              'bathroom': 2, 'office': 1})
         majlis = next(z for z in m['zones'] if z['id'] == 'level_0_majlis_1')
-        self.assertEqual((majlis['name'], majlis['target_m'], majlis['unit_id']), ('مجلس الضيوف', [4, 4.5], 'apartment_1'))
+        # Owner 2026-12-01: the stated 4 x 4.5 m is clear; the planner draws its rectangle on the
+        # wall centre lines, one 0.2 m wall wider each way (it was asked for 4 x 4.5 m before).
+        self.assertEqual((majlis['name'], majlis['target_m'], majlis['unit_id']), ('مجلس الضيوف', [4.2, 4.7], 'apartment_1'))
         kids = [z for z in m['zones'] if z['template'] == 'level_0' and z['role'] == 'bedroom' and z.get('approx')]
         self.assertEqual([z['name'] for z in kids], ['غرفة نوم للأبناء 1', 'غرفة نوم للأبناء 2'])
         suite = next(z for z in m['zones'] if z['id'] == 'level_2_bedroom_1')
@@ -229,7 +231,8 @@ class Generation(unittest.TestCase):
         self.assertIn('جناح الوالدين', names[1]); self.assertNotIn('مجلس الضيوف', names[1])
         self.assertIn('تراس شمالي', names[2]); self.assertIn('مكتب', names[2]); self.assertNotIn('مجلس أمامي', names[2])
         self.assertEqual(sum('target_m' in z for z in chunks[0]), 10)
-        self.assertEqual(next(z for z in chunks[1] if z['name'] == 'مطبخ مغلق')['target_m'], [3.3, 3.8])
+        # The stated 3.3 x 3.8 m clear kitchen is drawn as a 3.5 x 4.0 m rectangle (owner 2026-12-01).
+        self.assertEqual(next(z for z in chunks[1] if z['name'] == 'مطبخ مغلق')['target_m'], [3.5, 4.0])
         for _, text, system in self.provider.stage('plan_chunk'):
             self.assertIn('برنامج الأدوار المؤكد', text)
             self.assertNotIn('برنامج المالك المؤكد', text, 'the per-floor rooms travel with their zones only')
@@ -327,7 +330,13 @@ class FreeSizeFit(unittest.TestCase):
             generate(provider)
         self.assertEqual([c[0] for c in provider.calls], ['plan_chunk'] * 3 + ['detail'])
         majlis = next(r for r in provider.detail['all_rooms'] if r['id'] == 'level_0_majlis_1')
-        self.assertEqual(majlis['rect'], provider.rooms[('level_0', 'مجلس الضيوف')]['rect'])
+        drawn = provider.rooms[('level_0', 'مجلس الضيوف')]['rect']
+        # Owner 2026-12-01: it grows back to its stated 18 m² clear (between the wall faces),
+        # in place and at its width; the hand-drawn 4.4 x 4.5 m holds 18.06 m² clear, so the
+        # fitted rectangle is a few millimetres shallower than the drawing (it matched it
+        # exactly when the rectangle's own area was the target).
+        self.assertEqual(majlis['rect'][:3], drawn[:3])
+        self.assertAlmostEqual((majlis['rect'][2] - 0.2) * (majlis['rect'][3] - 0.2), 18.0, delta=0.05)
 
 
 class KeptDraft(unittest.TestCase):
@@ -430,18 +439,24 @@ class Review(unittest.TestCase):
         off = [i for i in result['issues'] if i['code'] == 'PROGRAM_ROOM_SIZE_OFF']
         self.assertEqual(len(off), 1)
         self.assertEqual(off[0]['room_ref'], ['level_0', 'level_0_majlis'])
-        self.assertIn('«مجلس الضيوف» في الدور الأرضي: مساحته 18 م²', off[0]['message'])
-        self.assertIn('أكبر بـ40٪، والمسموح ±20٪', off[0]['message'])
+        # Owner 2026-12-01: the review measures the clear size between the wall faces
+        # (4.2 x 4.3 m of the 4.4 x 4.5 m rectangle, 18.06 m²) against the clear target
+        # 4 x 3.21 m, and says so; it measured the rectangle's 18 m² (40%) before.
+        self.assertIn('«مجلس الضيوف» في الدور الأرضي: مساحته الصافية 18.06 م² (4.2 × 4.3 م صافيًا) والهدف 12.84 م² '
+                      '(4 × 3.21 م صافيًا)', off[0]['message'])
+        self.assertIn('أكبر بـ41٪، والمسموح ±20٪', off[0]['message'])
         self.assertFalse(result['can_approve'])
 
     def test_a_drawn_majlis_forty_percent_over_its_target_is_blocking(self):
         def grow(model):
-            # Widen the majlis into the guest WC column: 5.6 x 4.5 = 25.2 m² (+40%).
+            # Widen the majlis into the guest WC column: 5.86 x 4.3 = 25.2 m² clear (+40%) in a
+            # 6.06 x 4.5 m rectangle (owner 2026-12-01: sizes are clear; 5.6 x 4.5 = 25.2 m² on the
+            # rectangle before, the old fixture's 4.0 m majlis widened by 1.6 m).
             majlis = room(model, 'level_0', 'level_0_majlis')
-            majlis['rect'][2] = 5.6
+            majlis['rect'][2] = 6.06
             for rid in ('level_0_guest_wc', 'level_0_pool_bath'):
                 r = room(model, 'level_0', rid)
-                r['rect'] = [r['rect'][0] + 1.6, r['rect'][1], r['rect'][2] - 1.6, r['rect'][3]]
+                r['rect'] = [r['rect'][0] + 1.66, r['rect'][1], round(r['rect'][2] - 1.66, 4), r['rect'][3]]
                 for o in r['doors'] + r['windows']:
                     if o['edge'] in ('N', 'S'):
                         o['offset'] = round(min(o['offset'], r['rect'][2] - 0.5), 4)
@@ -469,7 +484,9 @@ class Review(unittest.TestCase):
         for factor, expected in cases:
             target = room(model, 'level_0', 'level_0_master')
             want = 15.2 * factor
-            target_rect = [target['rect'][0], target['rect'][1], 4.0, round(want / 4.0, 4)]
+            # A rectangle whose clear size (0.2 m walls all round) is 3.8 m by want / 3.8 m:
+            # the stated size is clear (owner 2026-12-01); the rectangle's own area was measured before.
+            target_rect = [target['rect'][0], target['rect'][1], 4.0, round(want / 3.8 + 0.2, 4)]
             probe = {'role': 'bedroom', 'name': 'غرفة النوم الرئيسية', 'rect': target_rect}
             matches = F.size_matches(level, [probe])
             dev = F._deviation(*matches[0])
@@ -651,6 +668,131 @@ class Fallback(unittest.TestCase):
                 patch.object(U, 'call_llm', side_effect=broken), self.assertRaises(PlanError) as caught:
             S.generate_plan_candidate(BRIEF, rows(), 'A', 6, plot=PLOT, program=program())
         self.assertTrue(caught.exception.code.startswith(F.FLOOR_NOT_FITTED))
+
+
+# ── owner 2026-12-01: a stated clear size the plan does not keep waits for him ──
+def undersized(model):
+    """The owner model with its majlis 1.3 m short (4.4 x 3.2 m: 4.2 x 3.0 m clear, 30 %
+    under 4 x 4.5 m) and the family living room grown into the floor it left (4.4 x
+    6.3 m: 4.2 x 6.1 m clear, 27 % over 4.2 x 4.8 m), its doors kept where they were."""
+    majlis, living = room(model, 'level_0', 'level_0_majlis'), room(model, 'level_0', 'level_0_living')
+    majlis['rect'][3] = 3.2
+    living['rect'] = [living['rect'][0], round(living['rect'][1] - 1.3, 4), living['rect'][2], 6.3]
+    for o in living['doors'] + living['windows']:
+        if o['edge'] in ('E', 'W'):
+            o['offset'] = round(o['offset'] + 1.3, 4)
+
+
+class ProposedSizes(unittest.TestCase):
+    """A quick plan that does not keep a stated clear size within the blocking
+    tolerance is saved with the size it has as «مقاس مقترح» on the owner's stated
+    room-size row (acs_brief_check, the gate of #290/#292); approval waits until he
+    accepts it. No provider call is added for it."""
+
+    class Provider(Provider):
+        def __init__(self):
+            super().__init__()
+            self.model = owner_variant(undersized)
+            self.rooms = {(t, r['name']): r for t, f in self.model['floors'].items() for r in f['rooms']}
+
+        def __call__(self, text, **kw):
+            if kw['stage'] == 'plan_chunk':   # the variant as drawn, nothing shortened on top
+                self.calls.append(('plan_chunk', text, None))
+                consume()
+                return json.dumps({'rooms': [{'id': z['id'], 'rect': self.rooms[(z['template'], z['name'])]['rect'],
+                                              'role': z['role'], 'name': z['name'],
+                                              **{k: z[k] for k in ('unit_id', 'core_id') if k in z}}
+                                             for z in asked(text)]}, ensure_ascii=False)
+            return super().__call__(text, **kw)
+
+    def test_the_rows_name_each_size_and_the_program_check_leaves_them_to_the_rows(self):
+        model = owner_variant(undersized)
+        rows_ = F.size_proposals(model, program(), rows())
+        self.assertEqual([(r['id'], r['label'], r['sides'], r['basis'], r['proposed'], r['level'], r['count'])
+                          for r in rows_],
+                         [('program-size-l0-majlis', 'مقاس «مجلس الضيوف»', [4, 4.5], 'clear', [3.0, 4.2], 0, 1),
+                          ('program-size-l0-living', 'مقاس «الصالة العائلية»', [4.2, 4.8], 'clear', [4.2, 6.1], 0, 1)])
+        self.assertEqual([r['proposed_reason'] for r in rows_], [F.SMALLER, F.LARGER])
+        self.assertTrue(all(r['metric'] == 'stated_room_size_m' and r['source_id'] == F.SOURCE_ID for r in rows_))
+        self.assertEqual(F.size_proposals(owner_model(), program(), rows()), [], 'every size kept: nothing proposed')
+        blocking, _ = F.check(model, program(), rows())
+        self.assertEqual(sorted(i['room_ref'][1] for i in blocking if i['code'] == 'PROGRAM_ROOM_SIZE_OFF'),
+                         ['level_0_living', 'level_0_majlis'])
+        blocking, _ = F.check(model, program(), rows() + rows_)
+        self.assertFalse([i for i in blocking if i['code'].startswith('PROGRAM_ROOM_SIZE')], 'the rows hold them now')
+        self.assertEqual(F.size_proposals(model, program(), rows() + rows_), [], 'never proposed twice')
+
+    def test_saved_with_the_proposals_and_approved_once_the_owner_accepts_them(self):
+        provider = self.Provider()
+
+        class InProcess:
+            def run(self, target, kwargs, **controls):
+                with patch.object(U, 'call_llm', side_effect=provider), \
+                        patch.object(G, '_size_candidates', lambda *a, **k: []):
+                    return S.generate_plan_candidate(**kwargs)
+        command = {'action': 'generate', 'job_id': '77777777-7777-4777-8777-777777777777', 'brief': BRIEF,
+                   'requirements': rows(), 'expected_head': None, 'option': 'C', 'confirmed': True,
+                   'max_provider_calls': 12, 'plot': PLOT,
+                   'program': {k: v for k, v in program().items() if k not in ('checks', 'cannot_do')}}
+        with tempfile.TemporaryDirectory() as tmp:
+            db = SQLitePlanStore(Path(tmp) / 'plans.sqlite3'); db.create_project(PROJECT, owner_id=ACTOR)
+            store = SQLitePlanStoreAdapter(db)
+            S.generate_and_save(store, PROJECT, ACTOR, command, runner=InProcess())
+            view = S.view(store, PROJECT, ACTOR)
+            # The same paid calls as a plan that keeps its sizes: one repair carried the two sizes.
+            self.assertEqual([c[0] for c in provider.calls], ['plan_chunk'] * 3 + ['repair'] + ['detail'] * 3)
+            proposed = {r['id']: r for r in view['requirements'] if r.get('metric') == 'stated_room_size_m'}
+            self.assertEqual(sorted(proposed), ['program-size-l0-living', 'program-size-l0-majlis'])
+            sized = [f for f in view['review_findings'] if f['requirement_id'] in proposed]
+            self.assertEqual([(f['code'], f['room_size'], f['accept_design_value']) for f in sized],
+                             [('REQUIREMENT_MISMATCH', 'proposed', True)] * 2)
+            majlis = next(f['message'] for f in sized if f['requirement_id'] == 'program-size-l0-majlis')
+            self.assertIn('مقاس مقترح — مقاس «مجلس الضيوف»: طلبتَ 4 × 4.5 م صافٍ بين الوجوه الداخلية للجدران في الدور '
+                          'الأرضي، وفي التصميم «مجلس الضيوف» 4.2 × 3 م صافيًا (4.4 × 3.2 م على المحاور).', majlis)
+            self.assertIn('المقترح 3 × 4.2 م صافٍ بين الوجوه الداخلية للجدران. السبب: ' + F.SMALLER, majlis)
+            self.assertFalse([f for f in view['review_findings'] if f['code'].startswith('PROGRAM_ROOM_SIZE')])
+            for rid in ('program-size-l0-majlis', 'program-size-l0-living'):
+                S.accept_design_value(store, PROJECT, ACTOR, {'action': 'accept_design_value', 'confirmed': True,
+                                                             'expected_head': S.view(store, PROJECT, ACTOR)['revision_id'],
+                                                             'requirement_id': rid})
+            after = S.view(store, PROJECT, ACTOR)
+        accepted = {r['id']: r for r in after['requirements'] if r.get('metric') == 'stated_room_size_m'}
+        self.assertEqual({k: (r['sides'], 'proposed' in r, r['source_id']) for k, r in accepted.items()},
+                         {'program-size-l0-majlis': ([3.0, 4.2], False, 'review:owner'),
+                          'program-size-l0-living': ([4.2, 6.1], False, 'review:owner')})
+        blocking = [f for f in after['review_findings'] if f.get('severity') != 'advisory']
+        self.assertEqual({f['code'] for f in blocking}, {'ROOM_NO_EXTERIOR_WINDOW'})
+        self.assertFalse([f for f in after['review_findings'] if f['code'].startswith('PROGRAM_ROOM_SIZE')])
+
+
+class FallbackProposes(unittest.TestCase):
+    """The deterministic fallback plans each sized room as its clear size plus the
+    wall. Stated sizes its block cannot hold with their walls are laid out at the
+    largest that fit and proposed to the owner, instead of failing the job."""
+
+    def test_sizes_too_large_for_the_block_are_reduced_only_as_proposals(self):
+        from acs_floor_layout import propose
+        prog = simple_program()
+        for r in prog['levels'][1]['units'][0]['rooms']:
+            if r['role'] in ('living', 'bedroom'):
+                r['width_m'], r['depth_m'] = (8, 9) if r['role'] == 'living' else (6, 6)
+        prog = B.validate_program(prog)
+        requirements = [r for r in base_rows() if r['metric'] not in ('building_width_m', 'building_depth_m', 'unit_count')]
+        requirements = [dict(r, expected=2) if r['metric'] == 'level_count' else r for r in requirements]
+        requirements += [{'id': 'units', 'metric': 'unit_count', 'expected': 2, 'confirmed': True, 'source': 'inferred'}]
+        requirements += F.requirement_rows(prog)
+        building = propose(prog, BRIEF, requirements, P.resolve(PLOT, BRIEF, requirements, 'A', program=prog))
+        proposed = F.size_proposals(building, prog, requirements)
+        self.assertEqual([(r['label'], r['sides'], r['proposed_reason']) for r in proposed],
+                         [('مقاس «صالة»', [8, 9], F.SMALLER)])
+        living = next(r for r in building['floors']['level_1']['rooms'] if r['role'] == 'living')
+        clear = (living['rect'][2] - 0.2) * (living['rect'][3] - 0.2)
+        self.assertLess(clear, 72 * 0.8, 'reduced beyond the tolerance, so it waits for the owner')
+        self.assertAlmostEqual(clear, proposed[0]['proposed'][0] * proposed[0]['proposed'][1], delta=0.05)
+        # Every sized room is planned with its walls: a 6 x 6 m bedroom is never a 6 x 6 m rectangle.
+        for r in building['floors']['level_1']['rooms']:
+            if r['role'] == 'bedroom':
+                self.assertLessEqual((r['rect'][2] - 0.2) * (r['rect'][3] - 0.2), 36 + 1e-6)
 
 
 # ── prompt size: only the floor a call works on ─────────────────────────────

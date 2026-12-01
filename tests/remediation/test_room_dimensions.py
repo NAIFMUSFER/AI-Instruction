@@ -136,6 +136,16 @@ class ClearSize(unittest.TestCase):
         kitchen["rect"] = RD.rect_for_clear(2.0, 2.0, 5.75, 5.5, model)
         self.assertEqual(tuple(round(v, 3) for v in RD.clear_room_size(kitchen, model)), (5.75, 5.5))
 
+    def test_quick_generation_plans_the_stated_size_plus_the_wall(self):
+        # Its planner, free size fit and fallback draw a stated clear size as this rectangle;
+        # a size said centreline is drawn as it is (acs_floor_program.rect_target).
+        self.assertEqual(tuple(round(v, 6) for v in RD.stated_rect(5.75, 5.5)), (5.95, 5.7))
+        self.assertEqual(RD.stated_rect(5.75, 5.5, RD.CENTRELINE), (5.75, 5.5))
+        self.assertEqual(tuple(round(v, 6) for v in RD.stated_rect(4, 4.5, RD.CLEAR, 0.25)), (4.25, 4.75))
+        import acs_floor_program as F
+        self.assertEqual(F.rect_target(4, 4.5), [4.2, 4.7])
+        self.assertEqual(F.rect_target(4, 4.5, "centreline"), [4.0, 4.5])
+
     def test_the_brief_check_measures_here(self):
         model = villa()
         for r in model["floors"]["level_0"]["rooms"]:

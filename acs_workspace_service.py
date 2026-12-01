@@ -865,7 +865,16 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         result["building"], _, detail_reason = with_context_details(result["building"])
         if detail_reason in {"CONTEXT_DETAILS_RESOURCE_LIMIT", "CONTEXT_DETAILS_PROVENANCE_INVALID"}:
             raise PlanError(detail_reason, geometry_failure_message(detail_reason))
-    revision = ws.propose(result["building"], brief=command["brief"], requirements=command["requirements"],
+    requirements = command["requirements"]
+    if command.get("program") is not None:
+        # Owner 2026-12-01: a stated clear size the quick plan does not keep is his
+        # stated row with the plan's size as «مقاس مقترح»; approval waits for him.
+        from acs_floor_program import size_proposals
+        try:
+            requirements = requirements + size_proposals(result["building"], command["program"], requirements)
+        except (KeyError, TypeError, ValueError, IndexError):
+            pass    # a plan the review cannot measure: its program check says so, nothing is proposed
+    revision = ws.propose(result["building"], brief=command["brief"], requirements=requirements,
                           expected_head=expected, note=note)
     issues, _ = _geometry(revision.model)
     # Warehouse Design Options are allowed to reach read-only 2D review while

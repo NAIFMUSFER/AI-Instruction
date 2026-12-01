@@ -128,4 +128,4 @@ export const PROGRAM_ISSUE_NAMES = Object.freeze({
   PROGRAM_FLOOR_COUNT:'عدد الأدوار يخالف البرنامج المؤكد',
   BRIEF_PROGRAM_INVALID:'برنامج الأدوار المحفوظ غير صالح',
 });
-export const PROGRAM_SCOPE_NAMES = Object.freeze({brief_program:'برنامج كل دور والمقاسات المستهدفة'});
+export const PROGRAM_SCOPE_NAMES = Object.freeze({brief_program:'برنامج كل دور والمقاسات الصافية المستهدفة'});

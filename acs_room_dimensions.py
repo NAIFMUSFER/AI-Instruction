@@ -26,7 +26,8 @@ convention, here, for all of ACS:
   thickness from the model (:func:`thicknesses`: the room's ``wall_t``, else
   meta.exterior_wall_t / meta.interior_wall_t, else ``wall_t``); an open edge
   is not reduced; finishes are not modelled, so the drawn face is the finished
-  face. :func:`centreline_size` and :func:`rect_for_clear` turn a stated clear
+  face. :func:`centreline_size`, :func:`rect_for_clear` and :func:`stated_rect`
+  (quick generation's planner, free size fit and fallback) turn a stated clear
   size into the rectangle the geometry needs. The sheets (PDF/SVG/DXF), the
   IFC, the page, the designer's report facts (acs_report_facts, a standard-
   library twin held to this by a test) and the brief check all measure here.
@@ -201,6 +202,16 @@ def rect_for_clear(x, z, clear_w, clear_d, model=None, walls=None, thickness=Non
     its north-west corner kept at (x, z)."""
     w, d = centreline_size(clear_w, clear_d, walls, thicknesses(model, thickness))
     return [round(x, 6), round(z, 6), round(w, 6), round(d, 6)]
+
+
+def stated_rect(w, d, basis=CLEAR, thickness=0.2):
+    """(w, d) of the centreline rectangle ACS plans for a size stated in ``basis``:
+    a clear size plus one wall thickness each way (a room walled all round,
+    :func:`centreline_size`), or the size itself when it was said centreline.
+    Quick generation plans its rooms with it (acs_floor_program)."""
+    if basis == CENTRELINE:
+        return float(w), float(d)
+    return centreline_size(float(w), float(d), None, thickness)
 
 
 def _templates(model):

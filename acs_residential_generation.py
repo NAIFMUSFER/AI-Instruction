@@ -33,7 +33,7 @@ ROOM_PROGRAM = '''
 غير موثق. اذكر افتراضات الأبعاد في meta.assumptions للمراجعة، ولا تدّع المطابقة.
 ''' + '''الشقة الصالحة للسكن: الصالة بمساحة أكبر غرفة نوم على الأقل، ولا يزيد طول غرفة نوم أو صالة أو مجلس
 على ضعف عرضها، والشقق ذات البرنامج نفسه في الدور متساوية المساحة تقريبًا (متناظرة حول الدرج).
-target_m في المنطقة مقاس صافٍ تقريبي [عرض، عمق] بالمتر بأي اتجاه.
+target_m في المنطقة مستطيل الغرفة التقريبي على محاور الجدران [عرض، عمق] بالمتر بأي اتجاه؛ مقاس المالك الصافي أُضيف إليه الجدار.
 ''' + SITE_FEATURES
 
 # With plot rules the setbacks, coverage and parking are no longer "absent":
@@ -53,7 +53,7 @@ ROOM_PROGRAM_PLOT = '''
 ولا تدّع المطابقة.
 ''' + '''الشقة الصالحة للسكن: الصالة بمساحة أكبر غرفة نوم على الأقل، ولا يزيد طول غرفة نوم أو صالة أو مجلس
 على ضعف عرضها، والشقق ذات البرنامج نفسه في الدور متساوية المساحة تقريبًا (متناظرة حول الدرج).
-target_m في المنطقة مقاس صافٍ تقريبي [عرض، عمق] بالمتر بأي اتجاه.
+target_m في المنطقة مستطيل الغرفة التقريبي على محاور الجدران [عرض، عمق] بالمتر بأي اتجاه؛ مقاس المالك الصافي أُضيف إليه الجدار.
 ''' + SITE_FEATURES
 
 PLANNING_SYSTEM = '''You are the residential CONCEPT planner for ACS. Return only
@@ -1031,7 +1031,14 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         one or two sides toward it, for free. Live (job 624d60f2): the flat's
         laundry was drawn 1.7 x 1.4 m against 2.2 x 1.8 m with free floor beside
         it, and that one finding blocked approval. A change is kept only if it
-        clears that room's finding and adds no other finding."""
+        clears that room's finding and adds no other finding. The size is the
+        room's rectangle for its stated clear size (acs_floor_program.rect_target).
+
+        Owner 2026-12-01: a room the free floor cannot hold at its size grows as
+        far as it does (3/4, 1/2 or 1/4 of the way), kept only if it comes closer
+        and adds no other finding; a size still short is proposed to the owner
+        when the plan is saved (acs_floor_program.size_proposals), never reduced
+        silently. No provider call either way."""
         offs = [i for i in found[1] if i.get('code') == 'PROGRAM_ROOM_SIZE_OFF'
                 and isinstance(i.get('room_ref'), list) and len(i['room_ref']) == 2
                 and isinstance(i.get('target_m2'), (int, float))]
@@ -1042,18 +1049,36 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
                          if isinstance(r, dict) and r.get('id') == rid and _numeric_rect(r.get('rect'))), None)
             if room is None:
                 continue
-            for rect in _size_candidates(room['rect'], off['target_m2'], off.get('target_m'))[:16]:
-                candidate = json.loads(canonical(value))
-                moved = next(r for r in candidate['floors'][template]['rooms'] if r.get('id') == rid)
-                moved['rect'] = rect
-                after = findings(candidate)
-                if added(found, after) or any(i.get('code') == 'PROGRAM_ROOM_SIZE_OFF'
-                                              and i.get('room_ref') == [template, rid] for i in after[1]):
-                    continue
-                notes.append('«%s» من %.1f إلى %.1f م²' % (str(room.get('name') or rid)[:40],
-                                                         room['rect'][2] * room['rect'][3], rect[2] * rect[3]))
-                value, found = candidate, after
-                break
+            same = lambda i: i.get('code') == 'PROGRAM_ROOM_SIZE_OFF' and i.get('room_ref') == [template, rid]
+            area, goal = room['rect'][2] * room['rect'][3], off['target_m2']
+            steps = [(1.0, off['target_m2'], off.get('target_m'))]
+            if area < goal and isinstance(off.get('target_m'), list) and len(off['target_m']) == 2:
+                w, d = room['rect'][2], room['rect'][3]
+                tw, td = off['target_m']
+                if abs(tw - w) + abs(td - d) > abs(td - w) + abs(tw - d):
+                    tw, td = td, tw
+                steps += [(k, area + (goal - area) * k, [w + (tw - w) * k, d + (td - d) * k]) for k in (0.75, 0.5, 0.25)]
+            for step, want, sides in steps:
+                kept = None
+                for rect in _size_candidates(room['rect'], want, sides)[:16]:
+                    candidate = json.loads(canonical(value))
+                    moved = next(r for r in candidate['floors'][template]['rooms'] if r.get('id') == rid)
+                    moved['rect'] = rect
+                    after = findings(candidate)
+                    now = next((i for i in after[1] if same(i)), None)
+                    if step == 1.0 and (added(found, after) or now is not None):
+                        continue
+                    if step < 1.0 and ([i for i in added(found, after) if not same(i)] or (
+                            now is not None and abs(now.get('area_m2', 0) - goal) >= abs(area - goal) - 1e-6)):
+                        continue
+                    kept = (candidate, after, rect)
+                    break
+                if kept is not None:
+                    candidate, after, rect = kept
+                    notes.append('«%s» من %.1f إلى %.1f م²' % (str(room.get('name') or rid)[:40], area,
+                                                             rect[2] * rect[3]))
+                    value, found = candidate, after
+                    break
         if notes:
             meta = value.setdefault('meta', {})
             meta.setdefault('assumptions', []).append(

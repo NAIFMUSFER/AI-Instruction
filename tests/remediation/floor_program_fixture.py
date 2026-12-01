@@ -5,8 +5,9 @@ different flats on a 20 × 25 m plot: the building block 13 × 16 m placed west
 (1.5 m service lane), a 5.5 m front yard with two stalls, and a shared stair
 and lift core at the north-west corner on every floor. This module draws one
 plan that follows that program floor by floor, with every target size within
-its tolerance, so the per-floor checks have a passing model; the failing
-variants in test_floor_program.py are edits of it.
+its tolerance (measured clear, between the wall faces: owner 2026-12-01), so the
+per-floor checks have a passing model; the failing variants in
+test_floor_program.py are edits of it.
 
 Rooms are given in a local frame (x east, z south) from the block's
 north-west corner; openings are added from the listed connections. Any area
@@ -22,66 +23,76 @@ CORE = [('stairs', 'الدرج', [0, 0, 2.6, 5.0], {'core_id': 'stairs_core'}),
         ('elevator', 'المصعد', [2.6, 2.8, 2.0, 2.2], {'core_id': 'elevator_core'})]
 
 # (key, role, name, local rect). Keys are short room ids within a floor.
+# Redrawn for the owner's decision of 2026-12-01: a size he states is clear,
+# between the wall faces, so each sized room's rectangle (on the wall centre
+# lines) is its stated size plus one 0.2 m wall each way, within the program's
+# tolerance on its clear area (acs_floor_program). The 13 x 16 m block keeps its
+# core, foyer and hall; the east band is now 4.4 + 2.8 m (was 4.0 + 3.2 m) and the
+# ground floor's family bathroom moved from between the children's rooms to the
+# south band (reached by a short corridor), which the larger rooms filled.
 GROUND = [
     ('lobby', 'entrance', 'بهو مدخل العمارة', [2.6, 0, 2.0, 2.8]),
     ('foyer', 'entrance', 'ردهة مدخل الضيوف', [4.6, 0, 1.2, 2.8]),
     ('hall', 'corridor', 'ممر الشقة', [4.6, 2.8, 1.2, 13.2]),
-    ('majlis', 'majlis', 'مجلس الضيوف', [5.8, 0, 4.0, 4.5]),
-    ('guest_wc', 'bathroom', 'مغاسل ودورة مياه الضيوف', [9.8, 0, 3.2, 3.3]),
-    ('pool_bath', 'bathroom', 'حمام المسبح', [9.8, 3.3, 3.2, 1.2]),
-    ('living', 'living', 'الصالة العائلية', [5.8, 4.5, 4.0, 5.0]),
-    ('dining', 'dining', 'السفرة', [9.8, 4.5, 3.2, 3.4]),
-    ('kitchen', 'kitchen', 'المطبخ الرئيسي', [0, 5.0, 4.6, 2.8]),
-    ('pantry', 'pantry', 'مستودع المؤن', [0, 7.8, 1.4, 1.8]),
-    ('laundry', 'laundry', 'الغسيل والتخزين', [1.4, 7.8, 1.8, 1.8]),
-    ('service', 'corridor', 'ممر الخدمة', [3.2, 7.8, 1.4, 1.8]),
-    ('kid_1', 'bedroom', 'غرفة نوم للأبناء 1', [0, 9.6, 4.6, 2.45]),
-    ('family_bath', 'bathroom', 'الحمام العائلي', [0, 12.05, 4.6, 1.5]),
-    ('kid_2', 'bedroom', 'غرفة نوم للأبناء 2', [0, 13.55, 4.6, 2.45]),
-    ('master', 'bedroom', 'غرفة النوم الرئيسية', [5.8, 9.5, 4.0, 3.8]),
-    ('master_bath', 'bathroom', 'حمام غرفة النوم الرئيسية', [9.8, 9.5, 3.2, 3.8]),
+    ('majlis', 'majlis', 'مجلس الضيوف', [5.8, 0, 4.4, 4.5]),
+    ('guest_wc', 'bathroom', 'مغاسل ودورة مياه الضيوف', [10.2, 0, 2.8, 3.0]),
+    ('pool_bath', 'bathroom', 'حمام المسبح', [10.2, 3.0, 2.8, 1.5]),
+    ('living', 'living', 'الصالة العائلية', [5.8, 4.5, 4.4, 5.0]),
+    ('dining', 'dining', 'السفرة', [10.2, 4.5, 2.8, 4.2]),
+    ('kitchen', 'kitchen', 'المطبخ الرئيسي', [0, 5.0, 4.6, 3.1]),
+    ('pantry', 'pantry', 'مستودع المؤن', [0, 8.1, 1.7, 2.0]),
+    ('laundry', 'laundry', 'الغسيل والتخزين', [1.7, 8.1, 2.0, 2.0]),
+    ('service', 'corridor', 'ممر الخدمة', [3.7, 8.1, 0.9, 2.0]),
+    ('kid_1', 'bedroom', 'غرفة نوم للأبناء 1', [0, 10.1, 4.6, 2.95]),
+    ('kid_2', 'bedroom', 'غرفة نوم للأبناء 2', [0, 13.05, 4.6, 2.95]),
+    ('master', 'bedroom', 'غرفة النوم الرئيسية', [5.8, 9.5, 4.4, 3.8]),
+    ('master_bath', 'bathroom', 'حمام غرفة النوم الرئيسية', [10.2, 8.7, 2.8, 4.6]),
+    ('south_hall', 'corridor', 'ممر الحمام العائلي', [5.8, 13.3, 4.4, 2.7]),
+    ('family_bath', 'bathroom', 'الحمام العائلي', [10.2, 13.3, 2.8, 2.7]),
 ]
 GROUND_LINKS = [('lobby', 'stairs'), ('lobby', 'elevator'), ('lobby', 'foyer'), ('foyer', 'hall'), ('foyer', 'majlis'),
                 ('majlis', 'guest_wc'), ('hall', 'living'), ('living', 'dining'), ('dining', 'pool_bath'),
                 ('hall', 'kitchen'), ('kitchen', 'pantry'), ('kitchen', 'laundry'), ('hall', 'service'),
-                ('hall', 'kid_1'), ('hall', 'family_bath'), ('hall', 'kid_2'), ('hall', 'master'),
-                ('master', 'master_bath')]
+                ('hall', 'kid_1'), ('hall', 'kid_2'), ('hall', 'master'), ('master', 'master_bath'),
+                ('hall', 'south_hall'), ('south_hall', 'family_bath')]
 
 FIRST = [
     ('landing', 'lobby', 'بسطة الدرج', [2.6, 0, 2.0, 2.8]),
     ('foyer', 'entrance', 'مدخل الشقة', [4.6, 0, 1.2, 2.8]),
     ('hall', 'corridor', 'ممر الشقة', [4.6, 2.8, 1.2, 13.2]),
-    ('majlis', 'majlis', 'مجلس أمامي', [5.8, 0, 4.0, 3.6]),
-    ('majlis_wc', 'bathroom', 'دورة مياه المجلس', [9.8, 0, 3.2, 2.2]),
-    ('living', 'living', 'الصالة والسفرة', [5.8, 3.6, 4.0, 6.6]),
-    ('extra_1', 'bedroom', 'غرفة نوم إضافية 1', [9.8, 2.2, 3.2, 3.3]),
-    ('extra_2', 'bedroom', 'غرفة نوم إضافية 2', [9.8, 5.5, 3.2, 3.3]),
-    ('second', 'bedroom', 'غرفة نوم ثانية', [9.8, 8.8, 3.2, 3.6]),
-    ('kitchen', 'kitchen', 'مطبخ مغلق', [0, 5.0, 4.6, 2.7]),
-    ('pantry', 'pantry', 'خزانة مؤن', [0, 7.7, 1.6, 1.6]),
-    ('extra_bath', 'bathroom', 'حمام إضافي', [0, 12.0, 4.6, 1.6]),
-    ('laundry', 'laundry', 'غرفة غسيل', [1.6, 7.7, 1.8, 1.6]),
-    ('master', 'bedroom', 'جناح الوالدين', [5.8, 10.2, 4.0, 3.8]),
-    ('master_bath', 'bathroom', 'حمام جناح الوالدين', [9.8, 12.4, 3.2, 3.6]),
+    ('majlis', 'majlis', 'مجلس أمامي', [5.8, 0, 4.4, 3.6]),
+    ('majlis_wc', 'bathroom', 'دورة مياه المجلس', [10.2, 0, 2.8, 2.2]),
+    ('living', 'living', 'الصالة والسفرة', [5.8, 3.6, 4.4, 6.6]),
+    ('extra_1', 'bedroom', 'غرفة نوم إضافية 1', [10.2, 2.2, 2.8, 4.0]),
+    ('extra_2', 'bedroom', 'غرفة نوم إضافية 2', [10.2, 6.2, 2.8, 4.0]),
+    ('second', 'bedroom', 'غرفة نوم ثانية', [0, 10.1, 4.6, 3.4]),
+    ('kitchen', 'kitchen', 'مطبخ مغلق', [0, 5.0, 4.6, 3.1]),
+    ('pantry', 'pantry', 'خزانة مؤن', [0, 8.1, 1.7, 2.0]),
+    ('laundry', 'laundry', 'غرفة غسيل', [1.7, 8.1, 2.0, 2.0]),
+    ('master', 'bedroom', 'جناح الوالدين', [5.8, 10.2, 4.4, 3.8]),
+    ('master_bath', 'bathroom', 'حمام جناح الوالدين', [10.2, 10.2, 2.8, 3.8]),
+    ('south_hall', 'corridor', 'ممر الحمام', [5.8, 14.0, 4.4, 2.0]),
+    ('extra_bath', 'bathroom', 'حمام إضافي', [10.2, 14.0, 2.8, 2.0]),
 ]
 FIRST_LINKS = [('landing', 'stairs'), ('landing', 'elevator'), ('landing', 'foyer'), ('foyer', 'hall'),
                ('foyer', 'majlis'), ('majlis', 'majlis_wc'), ('hall', 'living'), ('living', 'extra_1'),
-               ('living', 'extra_2'), ('living', 'second'), ('hall', 'kitchen'), ('kitchen', 'pantry'),
-               ('kitchen', 'laundry'), ('hall', 'extra_bath'), ('hall', 'master'), ('master', 'master_bath')]
+               ('living', 'extra_2'), ('hall', 'second'), ('hall', 'kitchen'), ('kitchen', 'pantry'),
+               ('kitchen', 'laundry'), ('hall', 'south_hall'), ('south_hall', 'extra_bath'), ('hall', 'master'),
+               ('master', 'master_bath')]
 
 SECOND = [
     ('landing', 'lobby', 'بسطة الدرج', [2.6, 0, 2.0, 2.8]),
     ('foyer', 'entrance', 'مدخل الشقة', [4.6, 0, 1.2, 2.8]),
     ('hall', 'corridor', 'ممر الشقة', [4.6, 2.8, 1.2, 13.2]),
-    ('office', 'office', 'مكتب', [5.8, 0, 3.0, 3.2]),
-    ('terrace', 'terrace', 'تراس شمالي', [8.8, 0, 4.2, 4.7]),
-    ('living', 'living', 'الصالة والسفرة', [5.8, 4.7, 4.5, 6.0]),
-    ('kitchen', 'kitchen', 'مطبخ شبه مفتوح', [0, 5.0, 4.6, 3.0]),
-    ('bath', 'bathroom', 'حمام كامل', [0, 8.0, 4.6, 1.6]),
-    ('second', 'bedroom', 'غرفة نوم ثانية', [0, 9.6, 4.6, 2.65]),
-    ('master', 'bedroom', 'الجناح الرئيسي', [5.8, 10.7, 4.0, 4.2]),
-    ('dressing', 'dressing', 'غرفة الملابس', [9.8, 10.7, 3.2, 2.0]),
-    ('master_bath', 'bathroom', 'حمام الجناح', [9.8, 12.7, 3.2, 2.2]),
+    ('office', 'office', 'مكتب', [5.8, 0, 3.2, 3.4]),
+    ('terrace', 'terrace', 'تراس شمالي', [9.0, 0, 4.0, 5.0]),
+    ('living', 'living', 'الصالة والسفرة', [5.8, 5.0, 4.7, 5.8]),
+    ('kitchen', 'kitchen', 'مطبخ شبه مفتوح', [0, 5.0, 4.6, 3.3]),
+    ('bath', 'bathroom', 'حمام كامل', [0, 8.3, 4.6, 1.8]),
+    ('second', 'bedroom', 'غرفة نوم ثانية', [0, 13.0, 4.6, 3.0]),
+    ('master', 'bedroom', 'الجناح الرئيسي', [5.8, 10.8, 4.2, 4.1]),
+    ('dressing', 'dressing', 'غرفة الملابس', [10.0, 10.8, 3.0, 2.0]),
+    ('master_bath', 'bathroom', 'حمام الجناح', [10.0, 12.8, 3.0, 2.1]),
 ]
 SECOND_LINKS = [('landing', 'stairs'), ('landing', 'elevator'), ('landing', 'foyer'), ('foyer', 'hall'),
                 ('foyer', 'office'), ('office', 'terrace'), ('hall', 'living'), ('living', 'terrace'),
