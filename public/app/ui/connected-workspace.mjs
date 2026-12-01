@@ -130,22 +130,96 @@ function revisionNote(note){
   return raw&&!hasArabic(raw)?'تعديل محفوظ':ownerText(raw);
 }
 const WALL_NAMES={N:'الشمالي',S:'الجنوبي',E:'الشرقي',W:'الغربي'};
+// «إكمال قيم المجسّم» says what this completion did, from the counts it returned
+// (live QA 2026-11-30, A4-3: it said «وأُزيلت العناصر الناقصة…» when nothing was removed).
+function completedStatus(done){
+  const some=counts=>Object.values(counts||{}).some(n=>Number(n)>0);
+  const parts=[];
+  if(some(done?.filled))parts.push('أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة');
+  if(Number(done?.walled)>0)parts.push('أُحيطت فيها الفراغات المغلقة بجدرانها');
+  if(some(done?.removed))parts.push('أُزيلت منها العناصر الناقصة التي لا أبعاد لها');
+  const said=parts.length?parts.slice(0,-1).join('، ')+(parts.length>1?'، و':'')+parts.at(-1):'أُكملت فيها قيم المجسّم';
+  return 'حُفظت نسخة جديدة '+said+'، وكل ذلك مذكور في الافتراضات. راجعها واعتمدها ثم اعرض المجسّم.';
+}
+// An element of a room (a door, a lane, a light point…) by its kind, from the
+// packet's own source map (live QA 2026-11-30, A4-2: «وأُزيحت نقاط الإضاءة
+// وفراغ وفراغ»: every id that was not a room read «فراغ»).
+const ELEMENT_WORDS={doors:'باب',windows:'نافذة',docks:'رصيف',lanes:'ممر',racks:'رفوف',stations:'محطة عمل',furniture:'قطعة أثاث',points:'نقطة',objects:'عنصر'};
+// The designer's own keys and ids that name no room or element of the plan.
+const ID_WORDS={label_at:'موضع اسم الفراغ',label:'اسم الفراغ',rect:'حدود الفراغ',cross_aisle:'الممر العرضي',main_aisle:'الممر الرئيسي',
+  side_aisle:'الممر الجانبي',fire_lane:'ممر الإطفاء',site_works:'أعمال الموقع',site:'الموقع',lights:'نقاط الإضاءة',light_points:'نقاط الإضاءة',
+  sprinklers:'رشاشات الحريق',floor_level:'منسوب الأرضية',wall_h:'ارتفاع الجدار',floor_height:'ارتفاع الدور',walls:'الجدران'};
+// An id the plan does not hold, by the kind its prefix says.
+const ID_KINDS=[[/^(?:st|stair|stairs|steps?|ramp)(?:_|\d|$)/,'درج'],[/^(?:d|door)(?:_|\d|$)/,'باب'],[/^(?:w|win|window)(?:_|\d|$)/,'نافذة'],
+  [/^(?:lt|light|lights|lamp)(?:_|\d|$)/,'نقطة إضاءة'],[/^(?:dk|dock)(?:_|\d|$)/,'رصيف'],[/^(?:rk|rack)(?:_|\d|$)/,'رفوف'],
+  [/^(?:ln|lane|aisle)(?:_|\d|$)/,'ممر'],[/^(?:x|exit)(?:_|\d|$)/,'مخرج'],[/^(?:conn|link|connection)(?:_|\d|$)/,'اتصال']];
+const AXIS_WORDS={x:'من الطرف الغربي للمخطط',z:'من الطرف الشمالي للمخطط',y:'فوق الأرضية'};
+function idKnowledge(){
+  const rooms=new Map(),elements=new Map(),templates=new Set();
+  for(const p of packet?.projections||[]){
+    for(const r of p.primitives||[])if(r?.source?.room_id){rooms.set(r.source.room_id,r.source.template);templates.add(r.source.template);}
+    for(const e of p.source_map||[]){const s=e?.source;if(s?.kind==='element'&&s.element_id&&!elements.has(s.element_id))elements.set(s.element_id,s);}
+  }
+  return {rooms,elements,templates};
+}
+// A room of the plan by its id, or by the id without its level prefix
+// («cold_store» for «l0_cold_store»).
+function planRoomId(id,k){
+  if(k.rooms.has(id))return id;
+  const ends=[...k.rooms.keys()].filter(r=>r.endsWith('_'+id));
+  return ends.length===1?ends[0]:null;
+}
+// What an id names, in Arabic, or null.
+function idWord(id,k){
+  const room=planRoomId(id,k);
+  if(room)return roomName(null,room);
+  const role=roleName(id);
+  if(role)return role;
+  if(Object.hasOwn(ID_WORDS,id))return ID_WORDS[id];
+  const element=k.elements.get(id);
+  if(element)return ELEMENT_WORDS[element.collection]||'عنصر';
+  const kind=ID_KINDS.find(([re])=>re.test(id));
+  return kind?kind[1]:null;
+}
+const plainNumber=v=>String(Math.round(Number(v)*100)/100);
 // Text the engine or a model wrote, as a homeowner reads it (QA 2026-11-29):
 // «[template/room]» and bare ids become room names, «apartment_1» «الشقة 1»,
-// «see program.json» goes, and «باب S» says which wall. The engineer view
+// «see program.json» goes, and «باب S» says which wall. «room/element» reads as
+// the element of its room, «room-room» as the two rooms, any other id by its
+// kind (never the bare «فراغ»), and «z=30.0» in words. The engineer view
 // («إظهار المعرّفات الهندسية») keeps the text as written.
 function ownerText(message){
   const text=String(message??'');
   if(engineerIds())return text;
-  const known=id=>(packet?.projections||[]).some(p=>p.primitives?.some(r=>r.source?.room_id===id));
+  const k=idKnowledge();
+  const isId=v=>/[\d_]/.test(v)||idWord(v,k)!==null;
   return text
     .replace(/\[([^/\]\s]+)\/([^\]\s]+)\]\s*/g,(all,template,roomId)=>roomName(template,roomId)+': ')
     .replace(/\[[A-Za-z0-9_.-]+\]\s*/g,'')
-    .replace(/^([A-Za-z][\w-]*[\d_-][\w-]*):\s*/,(all,id)=>known(id)?roomName(null,id)+': ':'')
+    .replace(/\b([A-Za-z][\w-]*)\/([A-Za-z][\w-]*)\b/g,(all,a,b)=>{
+      if(!isId(a)&&!isId(b))return all;
+      const room=planRoomId(a,k);
+      if(k.templates.has(a)&&k.rooms.has(b))return roomName(a,b);
+      const element=k.elements.get(b);
+      if(room&&element&&element.room_id===room)return (ELEMENT_WORDS[element.collection]||'عنصر')+' '+roomName(element.template,room);
+      const inner=idWord(b,k),outer=idWord(a,k);
+      return inner&&outer?inner+' '+outer:inner||outer||'عنصر في التصميم';
+    })
+    .replace(/\b([a-z][a-z0-9_]*)-([a-z][a-z0-9_]*)\b/g,(all,a,b)=>{
+      const ra=planRoomId(a,k),rb=planRoomId(b,k);
+      return ra&&rb?roomName(null,ra)+' و'+roomName(null,rb):all;
+    })
+    .replace(/^([A-Za-z][\w-]*[\d_-][\w-]*):\s*/,(all,id)=>{const word=idWord(id,k);return word?word+': ':'';})
     .replace(/(?:الشقة\s+)?\bapartment_(\d+)\b/g,(all,n)=>'الشقة '+n)
     .replace(/\s*\(?\s*\b(?:see|راجع)\s+[\w./-]+\.(?:json|md|txt|py)\b\s*\)?/gi,'')
     .replace(/(باب|نافذة|شباك)\s+([NSEW])(?![A-Za-z])/g,(all,what,edge)=>what+' في الجدار '+WALL_NAMES[edge])
-    .replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g,id=>roleName(id)||(known(id)?roomName(null,id):'فراغ'));
+    // A coordinate is the engineer's: an aside that only states one goes, any other reads in metres.
+    .replace(/\s*\([^()]*\b[xyz]\s*=\s*[-+]?\d+(?:\.\d+)?[^()]*\)/g,'')
+    .replace(/(?<![A-Za-z])([xyz])\s*=\s*([-+]?\d+(?:\.\d+)?)/g,(all,axis,v)=>plainNumber(v)+' م '+AXIS_WORDS[axis])
+    .replace(/(\s?)\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g,(all,space,id,at,whole)=>{
+      const word=idWord(id,k)||'عنصر في التصميم';
+      return whole.slice(0,at).endsWith(word)?'':space+word;   // «نقطة lt_1» is «نقطة», not «نقطة نقطة»
+    });
 }
 // «[template/room] نص» becomes «اسم الفراغ – الدور: نص»; the bracket breaks RTL.
 function findingMessage(message){
@@ -253,7 +327,7 @@ export const DESIGN_USUAL_MINUTES=30;
 export function designerNote(minutes,waitedSeconds=0){
   const m=Math.max(0,Math.floor(Number(minutes)||0));
   const long=m>DESIGN_USUAL_MINUTES||Number(waitedSeconds)>DESIGN_USUAL_MINUTES*60;
-  return ' مضت '+minutesText(m)+' من عمل المصمم'+(long?'. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.':'، والمعتاد ١٥ إلى ٣٠ دقيقة.');
+  return ' مضت '+minutesText(m)+' من عمل المصمم'+(long?'. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة.':'، والمعتاد 15 إلى 30 دقيقة.');   // one digit style in the line (journey 2026-11-30)
 }
 function progressTick(){
   if(!progressState)return;
@@ -372,6 +446,7 @@ function step(n,{record=false}={}) {
   if(n===2&&$('cwGenerateSource')){
     const uploaded=$('cwStartMode').value==='upload';root.querySelector('.cw-options').hidden=uploaded;$('cwGenerateSource').hidden=!uploaded;
     planUpload.step2(uploaded);syncDesignerHint();
+    syncDesignDone(uploaded);
   }
   root.querySelectorAll('[data-step-panel]').forEach(p=>{p.hidden=Number(p.dataset.stepPanel)!==n;});
   root.querySelectorAll('[data-step]').forEach(b=>{if(Number(b.dataset.step)===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');b.dataset.done=String(Number(b.dataset.step)<n);});
@@ -570,8 +645,8 @@ async function renderState(data, {keepStep=false}={}) {
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
     $('cwIssuesSummary').textContent=!findings.length?'✓ لا توجد ملاحظات.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ');
-    $('cwRequirementEvidence').textContent=requirementsText(data.requirements||packet.requirements);
-    $('cwDiff').textContent=data.semantic_diff?diffText(data.semantic_diff):'اختر نسخة مرجعية للمقارنة.';
+    evidenceText('cwRequirementEvidence',requirementsText(data.requirements||packet.requirements,data.brief));
+    evidenceText('cwDiff',data.semantic_diff?diffText(data.semantic_diff):'اختر نسخة مرجعية للمقارنة.');
   }
   syncAssumptions();
   syncApproval();if(!keepStep)step(packet?3:1);
@@ -595,7 +670,7 @@ function syncAssumptions(){
 // Live QA 2026-11-30 (N-8): the requirement rows and the version diff reached a homeowner
 // as raw JSON (site_width_m, source_id …). The JSON is the engineer view's; the owner
 // reads each requirement by its Arabic name, its value and the words it came from.
-function requirementsText(rows){
+function requirementsText(rows,brief=''){
   if(engineerIds())return JSON.stringify(rows,null,2);
   const list=Array.isArray(rows)?rows.filter(r=>r&&typeof r==='object'):[];
   if(!list.length)return 'لا توجد متطلبات محفوظة لهذه النسخة.';
@@ -603,9 +678,38 @@ function requirementsText(rows){
     const label=requirementLabel(r),named=hasArabic(String(label))?label:'متطلب آخر';
     const unit=/\(م²?\)/.test(named)?'':/_m2$/.test(r.metric||'')?' م²':/_m$/.test(r.metric||'')?' م':'';
     const shown=r.expected==null||r.expected===''?'غير محدد':value(r.expected)+unit;
-    const words=typeof r.evidence==='string'&&r.evidence.trim()?' — من: «'+r.evidence.trim().slice(0,160)+'»':'';
-    return '• '+named+': '+shown+(r.confirmed===false?' (غير مؤكد)':'')+words;
+    return '• '+named+': '+shown+(r.confirmed===false?' (غير مؤكد)':'')+requirementSource(r,brief);
   }).join('\n');
+}
+// Live QA 2026-11-30 (A4-4): a designer's requirement showed its source as
+// «site_width_m: 40.0». The source is the owner's own words: the requirement's
+// evidence when it is words, else the clause of the brief that states its number
+// (in Western or Arabic-Indic digits), else who set it; never a metric key.
+const CLAUSE_WORDS={site_width_m:/أرض|موقع|قطعة|واجهة|عرض/,site_depth_m:/أرض|موقع|قطعة|عمق/,site_area_m2:/أرض|موقع|قطعة|مساحة/,
+  level_count:/دور|أدوار|طابق|طوابق/};
+const westernDigits=text=>String(text).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.').replace(/٬/g,',');
+function briefClause(r,brief){
+  const words=CLAUSE_WORDS[r?.metric],want=Number(r?.expected);
+  if(!words||!Number.isFinite(want)||typeof brief!=='string')return '';
+  for(const clause of brief.split(/[،؛\n]|\.(?=\s|$)/)){
+    const plain=westernDigits(clause);
+    const numbers=[...plain.matchAll(/(?<![\d.+\-−])\d+(?:\.\d+)?(?![\d.]|\s*°)/g)].map(m=>Number(m[0]));
+    if(words.test(clause)&&numbers.some(n=>Math.abs(n-want)<1e-6))return clause.replace(/^[\s\-–•]+/,'').trim().slice(0,160);
+  }
+  return '';
+}
+function requirementSource(r,brief){
+  const evidence=typeof r.evidence==='string'?r.evidence.trim():'';
+  if(evidence&&hasArabic(evidence)&&!/[a-z]_[a-z]/i.test(evidence))return ' — من: «'+evidence.slice(0,160)+'»';
+  const clause=briefClause(r,brief);
+  if(clause)return ' — من وصفك: «'+clause+'»';
+  return /^designer:/.test(String(r.source_id||''))?' — حدّده المصمم من وصفك':'';
+}
+// Outside the engineer view these boxes are Arabic sentences: right to left in the
+// page's own lettering, not a left-to-right fixed-width code box (A4-4).
+function evidenceText(id,text){
+  const box=$(id);box.textContent=text;
+  const plain=!engineerIds();box.classList.toggle('cw-owner-text',plain);box.dir=plain?'rtl':'ltr';
 }
 function diffText(diff){
   if(engineerIds())return JSON.stringify(diff,null,2);
@@ -625,7 +729,7 @@ function showComparison(data) {
   table($('cwComparisonRows'),[...new Set([...Object.keys(a),...Object.keys(b)])].map(k=>[metricNames[k]||k,value(a[k]),value(b[k]),value(target.delta_from_reference.scalar[k]??target.delta_from_reference.mapping[k])]));
   $('cwComparisonNote').textContent=comparison.same_program_content?'النسختان تستخدمان برنامج المتطلبات المحفوظ نفسه. القيم غير المقاسة تظهر «غير متحقق».':'برنامج المتطلبات تغيّر بين النسختين؛ اقرأ الفرق في سياقه قبل الاختيار.';
   $('cwComparison').hidden=false;$('cwComparison').scrollIntoView({block:'start',behavior:'smooth'});
-  $('cwDiff').textContent=diffText(data.semantic_diff);
+  evidenceText('cwDiff',diffText(data.semantic_diff));
 }
 function svg(tag,attrs,parent,text){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,String(v)));if(text!==undefined)e.textContent=text;parent.append(e);return e;}
 function draw() {
@@ -638,20 +742,23 @@ function draw() {
   // Label sizes follow the drawing's scale; a room's name and size stay inside it.
   const extent=Math.max(p.site.w,p.site.d)+2*pad,texts=[];
   const outside=p.level_index===0?drawSiteFeatures(p.site,extent):[];
+  const deck=roofDeck(p);
   for(const item of p.primitives){
     const [x,z,w,d]=item.rect_xz_m;
     const label=roomLabel(item.label);
     const g=svg('g',{class:'cw-room',role:'button',tabindex:0,'aria-label':label,'aria-pressed':false,'data-room':item.source_id},$('cwPlan'));
     svg('rect',{x,y:z,width:w,height:d},g);
-    const layout=roomLabelLayout(label,w,d,{min:extent*.009,max:extent*.026}),cx=x+w/2,cy=z+d/2;
-    for(const line of layout?.items||[]){
+    const piece=deck.get(item.label);
+    const layout=piece&&piece.head!==item?null:roomLabelLayout(label,w,d,{min:extent*.009,max:extent*.026}),cx=x+w/2,cy=z+d/2;
+    for(const line of (layout?.items||[]).filter(line=>!piece||line.kind==='name')){
       // The thin halo is proportional to the text, so names stay crisp over lines at any size.
       const attrs={x:cx,y:cy+line.offset,'font-size':line.size,'stroke-width':Math.round(line.size*140)/1000,class:line.kind==='name'?'cw-room-name':'cw-room-size'};
       if(layout.vertical)attrs.transform='rotate(-90 '+cx+' '+cy+')';
       texts.push({text:svg('text',attrs,g,line.text),along:layout.along,size:line.size,offset:line.offset,cy,room:g});
     }
     g.addEventListener('click',()=>selectRoom(item));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRoom(item);}});
-    const b=el('button',label+' · '+areaText(item.space_rect_area_m2)+' م²',$('cwSpaces'));b.type='button';b.addEventListener('click',()=>selectRoom(item));
+    if(piece&&piece.head!==item)continue;          // the roof deck is listed once
+    const b=el('button',piece?label+' · '+areaText(piece.area)+' م²':label+' · '+areaText(item.space_rect_area_m2)+' م²',$('cwSpaces'));b.type='button';b.addEventListener('click',()=>selectRoom(item));
   }
   // The layout estimates glyph widths; where the page measures a wider line, the
   // room's whole label shrinks to fit (all reads first, then the writes).
@@ -671,9 +778,26 @@ function draw() {
   }
   $('cwExtent').textContent='الأبواب بالبرتقالي والنوافذ بالأزرق عند وجودها في النسخة.'
     +(outside.includes('pool')?' المسبح بالأزرق الفاتح.':'')+(outside.includes('green')?' الحديقة بالأخضر.':'')
-    +' الموقع '+p.site.w+' × '+p.site.d+' م · '+floorLabel(p.level_index);
+    +' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':floorLabel(p.level_index));
   $('cwSelection').hidden=true;
 }
+// Live QA 2026-11-30 (A4-6): the roof read as five rooms all named «سطح» and the
+// site as «14.258 × 13.18 م». A roof's pieces of one name (one over each room
+// below) are one deck: named once on the plan and listed once with its whole area.
+function roofDeck(p){
+  const groups=new Map();
+  if(!isRoofProjection(p))return groups;
+  for(const item of p.primitives||[]){
+    const group=groups.get(item.label)||{items:[],area:0};
+    group.items.push(item);group.area+=Number(item.space_rect_area_m2)||0;groups.set(item.label,group);
+  }
+  for(const [label,group] of groups){
+    if(group.items.length<2){groups.delete(label);continue;}
+    group.head=group.items.reduce((a,b)=>(b.rect_xz_m[2]*b.rect_xz_m[3]>a.rect_xz_m[2]*a.rect_xz_m[3]?b:a));
+  }
+  return groups;
+}
+const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*100)/100):value(v);
 // Owner 2026-11-29: «أضف مسبح» saved a pool in the site (site.garden) and the plan
 // drew only rooms, so the edit looked lost. The ground floor now shows what the
 // site holds outside the building: pools, gardens, decks, paving and gates.
@@ -910,6 +1034,37 @@ function designOrigin(data){
   return null;
 }
 function designJobOf(data){return designOrigin(data)?.job||null;}
+// Owner journey 2026-11-30: back at step ٢ after a full design, the page showed the
+// quick generator's A/B/C cards and nothing said the design had finished. The latest
+// version's full design is said first, with its review one press away; the quick
+// alternatives (a separate, new version) wait behind their own button.
+function designDoneText(data){
+  // The latest version is the designer's own (an edit or another generation after it is a new step).
+  const origin=data?.head?designOrigin({history:data.history,revision_id:data.head}):null;
+  if(!origin?.direct)return null;
+  const head=(data.history||[]).find(r=>r.revision_id===data.head);
+  const version=Number.isInteger(head?.version)?' V'+head.version:'';
+  return 'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة'+version+'.'
+    +(head?.state==='APPROVED'?' النسخة معتمدة.':' راجعها واعتمدها في «المراجعة».');
+}
+function syncDesignDone(uploaded){
+  const card=$('cwDesignDone'),options=root.querySelector('.cw-options'),text=designDoneText(state);
+  if(!card||!options)return;
+  card.hidden=!text;
+  if(!text){root.querySelector('[data-step-panel="2"] .cw-step-intro').hidden=false;return;}
+  $('cwDesignDoneText').textContent=text;
+  const open=$('cwQuickOptions').getAttribute('aria-expanded')==='true';
+  options.hidden=uploaded||!open;
+  root.querySelector('[data-step-panel="2"] .cw-step-intro').hidden=!open&&!uploaded;
+}
+// Owner journey 2026-11-30: the designer's model said «المخطط المعتمد هو المرجع» on a
+// draft nothing had approved. It says which version it shows and what the reference is.
+function designerModelNote(data,revisionId){
+  const row=(data?.history||[]).find(r=>r.revision_id===revisionId);
+  return row?.state==='APPROVED'
+    ?'هذا مجسّم المصمم كما سلّمه، للعرض والتجوّل. المخطط المعتمد هو المرجع.'
+    :'هذا مجسّم المصمم كما سلّمه لهذه المسودة، للعرض والتجوّل. لم تُعتمد بعد؛ المرجع هو المخطط بعد مراجعته واعتماده.';
+}
 const beforeEdits=origin=>origin&&!origin.direct?(origin.version?'من النسخة V'+origin.version+'، ':'من نسخة المصمم الأصلية، ')+'قبل تعديلاتك، فلا تعكسها.':'';
 // The designer's own model.glb in the viewer, as it delivered it (presentation
 // only). Used for a designer version whose approved ACS 3D cannot be built yet.
@@ -928,7 +1083,7 @@ async function showDesignerModel3D(job,origin=null){
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
   const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
-  status('هذا مجسّم المصمم كما سلّمه، للعرض والتجوّل. المخطط المعتمد هو المرجع.'+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
+  status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
 // QA 2026-11-29: the list showed «صورة plan_L0», «برنامج المشروع JSON». The renders
 // are named by what they show, the JSON files are for the engineer view, and the
@@ -1408,7 +1563,7 @@ function mount(){
   <div id="cwGeneratedVersions" class="cw-card" hidden></div>
   <section id="cwJobProgress" class="cw-card cw-job-progress" aria-label="متابعة إعداد المخطط" hidden><strong id="cwJobPhase" role="status" aria-live="polite"></strong><progress id="cwJobActivity" aria-label="جارٍ تنفيذ المهمة"></progress><output id="cwJobElapsed" aria-live="off"></output><p id="cwJobHeartbeat" class="cw-muted" aria-live="off"></p><p class="cw-muted">يمكنك إغلاق الصفحة والعودة؛ نتابع المهمة نفسها ويظهر المخطط عند اكتماله.</p></section>
   <section data-step-panel="1"><form id="cwBriefForm" class="cw-card cw-form" novalidate><h2>صف مشروعك</h2><label for="cwType">نوع المبنى</label><select id="cwType"><option value="residential">سكني / عمارة / فيلا</option><option value="warehouse">مستودع / صناعي</option></select><label for="cwBrief">الوصف</label><textarea id="cwBrief" rows="6" maxlength="58000" placeholder="مثال: فيلا من دورين على أرض ٢٠ × ٣٠ م، أربع غرف نوم ومجلس قريب من المدخل…"></textarea><div class="cw-fields"><div><label for="cwWidth">عرض الأرض (م)</label><input id="cwWidth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwDepth">عمق الأرض (م)</label><input id="cwDepth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwLevels">عدد الأدوار</label><input id="cwLevels" type="text" inputmode="numeric" autocomplete="off" placeholder="غير محدد"></div></div><details id="cwBriefMore" class="cw-more"><summary>تفاصيل إضافية (اختياري)</summary><div id="cwBriefMoreBody"><h3>متطلبات تريد التحقق منها</h3><p class="cw-muted">أعداد أو مساحات محددة. اكتب بقية القيود في الوصف.</p><div class="cw-table-wrap"><table class="cw-req-table"><thead><tr><th>المتطلب</th><th>الاستخدام</th><th>القيمة</th><th></th></tr></thead><tbody id="cwRequirements"></tbody></table></div><button id="cwAddRequirement" type="button">+ إضافة متطلب</button></div></details><label class="cw-check"><input id="cwConfirmed" type="checkbox">راجعت الوصف والأرقام، وأؤكد استخدامها في التصميم.</label><button type="submit" class="cw-primary cw-next">التالي: اختيار التصميم <span aria-hidden="true">←</span></button></form></section>
-  <section data-step-panel="2" hidden><div class="cw-card cw-step-intro"><h2>اختر تصميمًا</h2><p class="cw-muted">كل خيار يرتّب غرفك بطريقة مختلفة. اختر واحدًا لنصمّمه لك.</p><p class="cw-muted cw-paid-note">يبدأ التصميم بعد تأكيدك، ويستغرق من دقيقتين لمبنى صغير إلى نحو ربع ساعة لمبنى من ثلاثة أدوار، ويستهلك من رصيد الذكاء الاصطناعي.</p><p id="cwDesignerHint" class="cw-muted" hidden>هذه البدائل توزّع الغرف بعدد محدود من طلبات الذكاء الاصطناعي تراه قبل البدء. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.</p></div><div class="cw-options"><article class="cw-card cw-option"><span class="cw-option-code">A</span><h2>استثمار المساحة</h2><p>تركيز على توزيع البرنامج المطلوب ضمن الأبعاد والقيود.</p><button data-option="A" data-mutate>توليد البديل A</button></article><article class="cw-card cw-option"><span class="cw-option-code">B</span><h2>وضوح الحركة</h2><p>تركيز على العلاقات بين الفراغات وقرب الأنشطة المرتبطة.</p><button data-option="B" data-mutate>توليد البديل B</button></article><article class="cw-card cw-option"><span class="cw-option-code">C</span><h2>المرونة والفصل</h2><p>تركيز على فصل الاستخدامات ومرونة التوسع المطلوبة.</p><button data-option="C" data-mutate>توليد البديل C</button></article></div><details id="cwGenerationSettings" class="cw-more"><summary>خيارات متقدمة</summary><label for="cwBudget">أقصى عدد لطلبات الذكاء الاصطناعي</label><select id="cwBudget"><option value="3">حتى 3 طلبات</option><option value="6">حتى 6 طلبات</option><option value="8" selected>حتى 8 طلبات</option><option value="12">حتى 12 طلبًا</option></select><p class="cw-muted">يحتاج كل دور نحو طلبين؛ الحد يمنع تجاوز العدد المختار، ويُرفع تلقائيًا إلى 12 لبرنامج مؤكد من ثلاثة أدوار أو أكثر ما لم تختر غيره.</p></details></section>
+  <section data-step-panel="2" hidden><div class="cw-card cw-step-intro"><h2>اختر تصميمًا</h2><p class="cw-muted">كل خيار يرتّب غرفك بطريقة مختلفة. اختر واحدًا لنصمّمه لك.</p><p class="cw-muted cw-paid-note">يبدأ التصميم بعد تأكيدك، ويستغرق من دقيقتين لمبنى صغير إلى نحو ربع ساعة لمبنى من ثلاثة أدوار، ويستهلك من رصيد الذكاء الاصطناعي.</p><p id="cwDesignerHint" class="cw-muted" hidden>هذه البدائل توزّع الغرف بعدد محدود من طلبات الذكاء الاصطناعي تراه قبل البدء. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.</p></div><div id="cwDesignDone" class="cw-card cw-notice" role="status" hidden><h2>التصميم الكامل جاهز</h2><p id="cwDesignDoneText"></p><div class="cw-actions"><button id="cwDesignDoneReview" type="button" class="cw-primary">مراجعة التصميم</button><button id="cwQuickOptions" type="button" class="cw-quiet" aria-expanded="false">بدائل سريعة أخرى (نسخة جديدة)</button></div></div><div class="cw-options"><article class="cw-card cw-option"><span class="cw-option-code">A</span><h2>استثمار المساحة</h2><p>تركيز على توزيع البرنامج المطلوب ضمن الأبعاد والقيود.</p><button data-option="A" data-mutate>توليد البديل A</button></article><article class="cw-card cw-option"><span class="cw-option-code">B</span><h2>وضوح الحركة</h2><p>تركيز على العلاقات بين الفراغات وقرب الأنشطة المرتبطة.</p><button data-option="B" data-mutate>توليد البديل B</button></article><article class="cw-card cw-option"><span class="cw-option-code">C</span><h2>المرونة والفصل</h2><p>تركيز على فصل الاستخدامات ومرونة التوسع المطلوبة.</p><button data-option="C" data-mutate>توليد البديل C</button></article></div><details id="cwGenerationSettings" class="cw-more"><summary>خيارات متقدمة</summary><label for="cwBudget">أقصى عدد لطلبات الذكاء الاصطناعي</label><select id="cwBudget"><option value="3">حتى 3 طلبات</option><option value="6">حتى 6 طلبات</option><option value="8" selected>حتى 8 طلبات</option><option value="12">حتى 12 طلبًا</option></select><p class="cw-muted">يحتاج كل دور نحو طلبين؛ الحد يمنع تجاوز العدد المختار، ويُرفع تلقائيًا إلى 12 لبرنامج مؤكد من ثلاثة أدوار أو أكثر ما لم تختر غيره.</p></details></section>
   <section data-step-panel="3" hidden><div id="cwReviewEmpty" class="cw-card"><h2>لا يوجد مخطط بعد</h2><p>صف مشروعك واختر تصميمًا لتبدأ المراجعة.</p></div><div id="cwReviewContent" hidden><div class="cw-review-bar"><div class="cw-pick"><label for="cwLevel">الدور</label><select id="cwLevel"></select></div><div class="cw-pick"><label for="cwRevision">النسخة</label><select id="cwRevision"></select></div></div><label id="cwEditApprovalNotice" class="cw-check cw-card cw-notice" hidden><input id="cwEditApprovalConfirm" type="checkbox">أفهم أن أي تعديل ينشئ مسودة جديدة تحتاج اعتمادًا، وأن النسخة المعتمدة تبقى محفوظة.</label><div class="cw-review"><div class="cw-card cw-plan-card"><div class="cw-drawing"><svg id="cwPlan" role="group" aria-label="المخطط القابل للاختيار"></svg><p id="cwExtent"></p></div></div><aside class="cw-card cw-rooms"><form id="cwSelection" hidden><h3 id="cwSelectedName"></h3><div class="cw-fields cw-fields-2"><div><label for="cwW">العرض (م)</label><input id="cwW" type="number" step="any" min=".01"></div><div><label for="cwD">العمق (م)</label><input id="cwD" type="number" step="any" min=".01"></div></div><details class="cw-position-details"><summary>الموضع (X/Z)</summary><div class="cw-fields cw-fields-2"><div><label for="cwX">X (م)</label><input id="cwX" type="number" step="any"></div><div><label for="cwZ">Z (م)</label><input id="cwZ" type="number" step="any"></div></div></details><div class="cw-actions"><button id="cwSaveGeometry" type="submit" class="cw-primary" data-mutate>حفظ التعديل</button><button id="cwLock" type="button" data-mutate>قفل الفراغ</button></div></form><details id="cwSpacesBox" class="cw-spaces-box"><summary>الغرف والمساحات</summary><div id="cwSpaces" class="cw-space-list"></div></details><p class="cw-hint">اضغط غرفة في المخطط لتعديل مقاسها.</p></aside></div><section class="cw-card cw-findings" aria-labelledby="cwIssuesTitle"><h2 id="cwIssuesTitle">ملاحظات المراجعة</h2><p id="cwIssuesSummary" class="cw-findings-summary" role="status"></p><ul id="cwIssues" class="cw-issues"></ul><details class="cw-more"><summary>تفاصيل الفحوصات والقياسات</summary><div class="cw-table-wrap"><table><tbody id="cwChecks"></tbody></table></div><div class="cw-table-wrap"><table><tbody id="cwMetrics"></tbody></table></div><p class="cw-muted">الفحوصات تخص نطاقها فقط؛ المتطلبات غير المقاسة تحتاج مراجعة مختص.</p></details></section><section id="cwAssumptionsCard" class="cw-card cw-assumptions-card" hidden><h2>افتراضات التصميم</h2><ul id="cwAssumptions"></ul><button id="cwAssumptionsMore" type="button" class="cw-link" aria-expanded="false" hidden></button></section><section class="cw-card cw-approve-card" aria-labelledby="cwApproveTitle"><h2 id="cwApproveTitle">اعتماد المخطط</h2><p id="cwApprovalNote" role="status"></p><button id="cwApprovalFix" type="button" hidden>إزالة السطح الافتراضي</button><label class="cw-check"><input id="cwApproveConfirm" type="checkbox">راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.</label><button id="cwApprove" class="cw-primary" data-mutate disabled>اعتماد المخطط</button></section><section class="cw-card cw-chat-card"><h2>تعديل بالكتابة</h2><form id="cwChatForm"><label for="cwChat">ما الذي تريد تغييره؟</label><textarea id="cwChat" rows="3" maxlength="6000" placeholder="مثال: انقل منطقة التجهيز بجوار الشحن، مع الحفاظ على الأقفال الحالية."></textarea><p class="cw-muted">يستخدم الذكاء الاصطناعي (حتى 3 طلبات من الرصيد). كل تعديل يصبح مسودة جديدة، والأقفال محفوظة.</p><button id="cwChatSubmit" type="submit" data-mutate>إرسال التعديل</button><p id="cwChatHint" class="cw-muted" hidden></p></form></section><details id="cwMore" class="cw-card cw-more cw-advanced-tools"><summary>أدوات متقدمة</summary><div id="cwMoreBody"><div class="cw-actions"><button id="cwRestore" data-mutate>استعادة كمسودة جديدة</button></div><button id="cwCompare">عرض المقارنة</button><label class="cw-check"><input id="cwEngineerIds" type="checkbox">إظهار المعرّفات الهندسية (للمهندس)</label><details><summary>مصادر المتطلبات وفرق النسخ</summary><pre id="cwRequirementEvidence"></pre><pre id="cwDiff"></pre></details></div></details></div></section>
   <section data-step-panel="4" hidden class="cw-card cw-final"><h2>المخطط المعتمد</h2><p id="cwExportNote"></p><button id="cwCompleteOpenings" type="button" class="cw-primary" data-mutate hidden>إكمال قيم المجسّم</button><button id="cwShow3D" class="cw-primary" disabled>عرض المجسّم ثلاثي الأبعاد</button><div id="cwViewer" hidden aria-label="عارض النسخة المعتمدة"></div><h3 class="cw-downloads-title">تنزيل</h3><div class="cw-actions cw-downloads" role="group" aria-label="تنزيل ملفات النسخة"><button data-format="pdf" disabled>المخطط PDF</button><button data-format="svg" disabled>صورة الدور SVG</button><button data-format="svg" data-levels="all" disabled>كل الأدوار SVG</button></div><details class="cw-more"><summary>ملفات للمهندس</summary><div class="cw-actions" role="group" aria-label="ملفات للمهندس"><button id="cwReceiptDownload" type="button" hidden>بيان آخر ملف (JSON)</button><button data-format="dxf" disabled>DXF</button><button data-format="dxf" data-levels="all" disabled>DXF كل الأدوار</button><button data-format="ifc" disabled>IFC4</button><button data-format="gltf" disabled>3D (glTF)</button><button data-format="review">ملف مراجعة</button></div><p class="cw-muted">ملفات PDF وSVG وDXF لوحات بمقياس رسم قياسي: جدران بسماكتها في النموذج، وأبواب ونوافذ ودرج، وأبعاد بالمتر، ومساحات صافية. اتجاه فتح الأبواب افتراض رسم. «كل الأدوار» يضع أدوار النسخة كلها في ملف واحد، وفي DXF كل دور على طبقاته (L0- وL1-). IFC4 يصدّر الجدران والأبواب والنوافذ والبلاطات والدرج والفراغات بمساحاتها الصافية والإجمالية، والسطح كمنطقة مرجعية، وما لا يصدّره مذكور في بيانه. ليست مخططات تنفيذية أو نموذجًا إنشائيًا.</p></details></section>
   <dialog id="cwPaidConfirm" class="cw-dialog" aria-labelledby="cwPaidConfirmTitle"><form method="dialog"><h2 id="cwPaidConfirmTitle">بدء توليد بالذكاء الاصطناعي؟</h2><p id="cwPaidConfirmText"></p><div class="cw-actions"><button id="cwConfirmGenerate" value="go" class="cw-primary">ابدأ التوليد</button><button id="cwCancelGenerate" value="cancel">ليس الآن</button></div></form></dialog>
@@ -1498,7 +1653,7 @@ function mount(){
   if(window.matchMedia?.('(min-width: 821px)').matches)$('cwSpacesBox').open=true;
   $('cwAssumptionsMore').addEventListener('click',()=>{$('cwAssumptionsCard').classList.toggle('cw-open');syncAssumptions();});
   const sourceGenerate=el('button','قراءة المخطط وحفظ مسودة',null,'cw-primary');sourceGenerate.id='cwGenerateSource';sourceGenerate.type='button';sourceGenerate.dataset.mutate='';sourceGenerate.hidden=true;
-  root.querySelector('[data-step-panel="2"] .cw-card').append(sourceGenerate);
+  root.querySelector('[data-step-panel="2"] .cw-step-intro').append(sourceGenerate);
   sourceGenerate.addEventListener('click',()=>run(()=>generation('A')));
   $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner())return;const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');let note='';if(!uploaded){residentialOptions.validate();note=residentialOptions.prepare(confirmedProgram)||'';
     // Owner QA 2026-11-29 (R-3): parking the server would refuse is said here, in step ١,
@@ -1567,11 +1722,12 @@ function mount(){
     if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل إكمال قيم المجسّم.');
     const data=await api({action:'complete_openings',expected_head:state.head});
     await renderState(data);step(3,{record:true});
-    const walled=data?.completed_3d?.walled>0?'، وأُحيطت الفراغات المغلقة بجدرانها':'';
-    status('حُفظت نسخة جديدة أُكملت فيها قيم الأبواب والنوافذ والأثاث والعناصر الناقصة بقيم افتراضية معلنة'+walled+'، وأُزيلت العناصر الناقصة التي لا أبعاد لها، وكل ذلك مذكور في الافتراضات. راجعها واعتمدها ثم اعرض المجسّم.');
+    status(completedStatus(data?.completed_3d));
   }));
   roof.addEventListener('click',()=>run(async()=>{if(!headRevisionSelected())throw new Error('اختر آخر نسخة قبل تعديل السطح.');if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');const enabled=roof.dataset.enabled!=='true';const data=await api({action:'set_roof',expected_head:state.head,enabled});await renderState(data);status(enabled?'أُضيف السطح الافتراضي كنسخة جديدة.':'أُزيل السطح الافتراضي كنسخة جديدة. لن يُضاف تلقائيًا في التوليد القادم.');}));}
   $('cwRestore').addEventListener('click',()=>run(async()=>{await renderState(await api({action:'restore',expected_head:state.head,source_revision_id:state.revision_id,note:'استعادة نسخة محفوظة من واجهة المشروع'},true));status('تمت الاستعادة كمسودة جديدة؛ النسخ المعتمدة السابقة محفوظة.');}));
+  $('cwDesignDoneReview').addEventListener('click',()=>step(packet?3:2,{record:true}));
+  $('cwQuickOptions').addEventListener('click',()=>{const b=$('cwQuickOptions');b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));syncDesignDone($('cwStartMode').value==='upload');});
   $('cwCompare').addEventListener('click',()=>run(async()=>{const reference=$('cwCompareRevision').value;if(!reference||reference===state.revision_id)throw new Error('اختر نسخة مرجعية مختلفة للمقارنة.');const data=await api({action:'compare',reference_revision_id:reference,target_revision_id:state.revision_id},true);showComparison(data);status('المقارنة من النسختين المحفوظتين.');}));
   $('cwLogout').addEventListener('click',()=>{stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
   $('cwNewProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=false;$('cwProjectName').focus();});

@@ -305,6 +305,118 @@ class AnnotationTests(unittest.TestCase):
         self.assertEqual(by_number["S1"], ["الدرج (أ)"], "a name that fits is drawn whole")
         self.assertEqual(by_number["S2"], ["دورة", "مياه رجال"], "a longer name takes two lines before its number")
 
+    def test_stair_labels_stay_inside_their_stair_rooms(self):
+        """Live QA 2026-11-30 (A4-1): in the warehouse PDF «صعود» crossed the walls and door
+        swings of the stair rooms S6 and S11, and the short level-change steps S16 put theirs
+        on the next room's name (S15), where that name cut it to «معو…»."""
+        def room(i, name, rect, role="office", **extra):
+            return dict({"id": i, "name": name, "role": role, "rect": rect, "doors": [], "windows": [], "racks": [],
+                         "lanes": [], "stations": [], "docks": []}, **extra)
+        stair = {"risers": 23, "tread_m": 0.279, "flight_w": 1.25, "floor_landing_end": "W"}
+        steps = {"id": "steps_1", "kind": "stairs", "x": 0.7, "z": 1.0, "w": 2.0, "d": 1.4, "h": 1.05, "rot": 270,
+                 "y": 0.0}   # the designer's steps from +0.15 up to the +1.20 dock level, rising east
+        ground = [
+            room("corr", "ممر الإدارة", [3.0, 10.9, 22.0, 1.5], "corridor",
+                 doors=[door("corr_a", "S", 1.0), door("corr_b", "S", 21.0)]),
+            room("stair_a", "الدرج (أ)", [3.0, 12.4, 5.6, 2.7], "stairs", core_id="ca", stair=stair),
+            room("wc_m", "دورة مياه رجال", [8.6, 12.4, 3.0, 2.7]),
+            room("pass", "ممر العمال إلى الإدارة", [11.6, 12.4, 1.8, 2.7]),
+            room("wc_f", "دورة مياه نساء", [13.4, 12.4, 2.6, 2.7]),
+            room("aid", "إسعافات أولية", [16.0, 12.4, 3.4, 2.7]),
+            room("stair_b", "الدرج (ب)", [19.4, 12.4, 5.6, 2.7], "stairs", core_id="cb",
+                 stair=dict(stair, floor_landing_end="E")),
+            room("elec", "غرفة الكهرباء الرئيسية", [3.0, 15.1, 7.0, 4.0]),
+            room("corr_wk", "ممر خدمات العمال", [10.0, 15.1, 4.6, 2.0], "corridor"),
+            room("steps", "درجات فرق المنسوب", [14.6, 15.1, 1.4, 2.0], "circulation", objects=[steps]),
+            room("corr_dk", "ممر العمال (منسوب الرصيف)", [16.0, 15.1, 5.0, 2.0], "corridor"),
+            room("entry", "مدخل العمال", [21.0, 15.1, 4.0, 2.9]),
+            room("cold", "التخزين المبرّد", [3.0, 19.1, 34.0, 33.85], "cold_storage"),
+        ]
+        upper = [room("stair_a", "الدرج (أ)", [3.0, 12.4, 5.6, 2.7], "stairs", core_id="ca", stair=stair),
+                 room("stair_b", "الدرج (ب)", [19.4, 12.4, 5.6, 2.7], "stairs", core_id="cb",
+                      stair=dict(stair, floor_landing_end="E")),
+                 room("offices", "مكاتب", [8.6, 12.4, 10.8, 2.7])]
+        model = {"meta": {"type": "warehouse", "name": "stair-labels"}, "site": {"w": 40.0, "d": 60.0},
+                 "wall_h": 3.8, "wall_t": 0.2, "floor_height": 4.0,
+                 "levels": [{"index": 0, "template": "g", "elevation": 0.0},
+                            {"index": 1, "template": "f", "elevation": 4.0}],
+                 "floors": {"g": {"rooms": ground}, "f": {"rooms": upper}}}
+        def ink(t, paper):   # a centred line's ink on paper, as the room tags set theirs
+            cx, cy = paper.to_paper(t["at"])
+            half_w = D.text_width_mm(t["text"], t["size"]) / 2
+            return (cx - half_w, cy - 1.15 * t["size"], cx + half_w, cy + 0.3 * t["size"])
+
+        def over(a, b):
+            return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+        rev, _, d = drafting(model)
+        sheet = D.sheet_for(rev.model)
+        self.assertEqual(sheet["scale"], 200, "the live sheet's scale")
+        self.assertEqual(sorted(s["room_id"] for s in d["stairs"]), ["stair_a", "stair_b", "steps"])
+        half = d["wall_thickness_m"] / 2
+        for scale in (100, 200):
+            paper = D.Paper(dict(sheet, mm_per_m=1000.0 / scale))
+            ops = D.plan_ops(d, paper)
+            clear = {}
+            for tag in d["tags"]:
+                x, z, w, dd = tag["rect"]
+                walls = set(tag["walls_present"])
+                a = paper.to_paper((x + half * ("W" in walls), z + half * ("N" in walls)))
+                b = paper.to_paper((x + w - half * ("E" in walls), z + dd - half * ("S" in walls)))
+                clear[tag["label"]] = (a[0], a[1], b[0], b[1])
+            lettering = [ink(t, paper) for op in ops["rooms"] for t in op["texts"]]
+            labels = [t for t in ops["texts"] if t["text"] in ("صعود", "نزول")]
+            homes = {}
+            for t in labels:
+                box = ink(t, paper)
+                self.assertGreaterEqual(t["size"], STD.TEXT_HEIGHT_MM["minimum"] - 1e-9)
+                home = [name for name, c in clear.items()
+                        if c[0] <= box[0] and box[2] <= c[2] and c[1] <= box[1] and box[3] <= c[3]]
+                self.assertTrue(home, "1:%d: «%s» at %s runs past its stair room" % (scale, t["text"], t["at"]))
+                homes.setdefault(home[0], []).append(box)
+                for other in lettering + [ink(o, paper) for o in labels if o is not t]:
+                    self.assertFalse(over(box, other), "1:%d: «%s» over another label" % (scale, t["text"]))
+                for door_op in (o for o in ops["lines"] if o["op"] == "arc"):
+                    pts = [paper.to_paper(door_op[k]) for k in ("c", "from", "to")]
+                    swing = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+                    self.assertFalse(over(box, swing), "1:%d: «%s» across a door swing" % (scale, t["text"]))
+            self.assertIn("الدرج (أ)", homes, "the stair rooms keep their «صعود»")
+            self.assertIn("الدرج (ب)", homes)
+            self.assertTrue(set(homes) <= {"الدرج (أ)", "الدرج (ب)", "درجات فرق المنسوب"}, homes)
+            arrows = [s for s in ops["symbols"] if s["op"] == "poly"]
+            self.assertEqual(len(arrows), 3, "every stair keeps its arrow, with or without its word")
+        # At 1:200 the 1.4 m steps room holds its number only: the arrow alone says the way up.
+        self.assertNotIn("درجات فرق المنسوب", homes)
+
+    def test_the_roof_deck_is_one_space_on_its_sheet_and_in_its_schedule(self):
+        """Owner journey 2026-11-30: the approved PDF's roof page listed 11 spaces all named
+        «سطح» (155.95 m2), each piece of the unoccupied roof deck tagged and fenced with a
+        dashed line; the roof is one deck."""
+        import acs_roof
+        model, _, reason = acs_roof.with_default_roof(copy.deepcopy(home()))
+        self.assertIsNone(reason)
+        rev = draft_revision(model)
+        p = project(rev, 1)
+        d = D.level_drafting(rev.model, 1, p["primitives"], p["source_map"])
+        self.assertEqual([t["label"] for t in d["tags"]], ["سطح"] * 4, "one piece over each room below")
+        self.assertEqual(d["separations"], [], "no line between two pieces of the deck")
+        paper = D.Paper(D.sheet_for(rev.model))
+        lettered = [[t["text"] for t in op["texts"]] for op in D.plan_ops(d, paper)["rooms"]]
+        self.assertEqual(sum(1 for texts in lettered if texts), 1, "the deck is named once")
+        total = sum(t["net_area_m2"] for t in d["tags"])
+        self.assertIn(["سطح", "S1–S4 · %s" % D.fmt_area(total)], lettered)
+        rows = D.schedule_tags(d)
+        self.assertEqual([(r["number"], r["label"]) for r in rows], [("S1–S4", "سطح")])
+        self.assertAlmostEqual(rows[0]["net_area_m2"], total, places=2)
+        sheet_texts = [op["text"] for op in D.sheet_ops(d, D.sheet_for(rev.model), paper, model=rev.model, page_number=2,
+                                                         page_count=2, title_en="Roof", revision_id=rev.id, model_hash="m",
+                                                         provenance_hash="p", schedule=True) if op["op"] == "text"]
+        self.assertEqual(sheet_texts.count("سطح"), 1, "one schedule row")
+        self.assertEqual(len(d["tags"]), 4, "each piece keeps its own tag and provenance for the receipts")
+        # An occupied floor keeps one tag per room.
+        ground = D.level_drafting(rev.model, 0, project(rev, 0)["primitives"], project(rev, 0)["source_map"])
+        self.assertFalse([t for t in ground["tags"] if "merged" in t or "merged_into" in t])
+
     def test_dimension_chains_close_on_the_overall_dimension(self):
         _, _, d = drafting(home())
         sides = {c["side"] for c in d["chains"]}

@@ -57,6 +57,11 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   APT_UNITS_UNBALANCED: 'شقق الدور غير متوازنة',
   APT_LIFT_MISSING: 'مبنى من أربعة أدوار فأكثر بلا مصعد',
   APT_OPTION_LIVING_SMALL: 'الصالة أصغر مما يعد به خيار «صالة أوسع»',
+  // Owner journey 2026-11-30: the maid room's narrowness note read «ملاحظة تحتاج المراجعة»
+  // (acs_residential_access codes had no title).
+  ROOM_TOO_NARROW: 'غرفة أضيق من الحد العملي لاستخدامها',
+  RESIDENTIAL_ACCESS_DISCONNECTED: 'فراغ لا يُوصل إليه من المدخل',
+  RESIDENTIAL_OPENING_COLLISION: 'فتحتان متداخلتان في جدار واحد',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────

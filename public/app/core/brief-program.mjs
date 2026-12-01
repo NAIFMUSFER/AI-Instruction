@@ -175,11 +175,19 @@ function qualifiedQuestion(text,quote){
   return 'راجع الشرط أو نطاق العدد في: '+q+'. أضف القيم الإجمالية المؤكدة في الحقول.';
 }
 
+// Owner journey 2026-11-30: «فيلا دور واحد … على أرض تقريبًا ٣٠٫١٠ × ٢٨٫٤٨ م» read
+// nothing, not even a question. A plot size that is only «approximately» so is read
+// for the owner to confirm (inferred, never requested) with the approximation said;
+// any other approximate, conditional or ranged quantity stays held back as before.
+const approxAll=/(?:تقريب[\u064B-\u0652ا]*(?![\p{L}])|حوالي|تقارب|قراب[ةه])/gu;
+const plotWord=new RegExp(`(?<![\\p{L}])(?:على\\s+)?${site}(?![\\p{L}])`,'iu');
 export function analyzeBrief(brief) {
   if(typeof brief!=='string'||cp(brief)>60000)throw new Error('الوصف يتجاوز الحد المسموح.');
   const candidates=[],questions=[],seen=new Set(),areas=[],listed=new Set(),docks=[];
   const chunks=brief.matchAll(/[^\n؛;!?؟]+/gu);
+  let approxPlot=false;
   const add=(metric,n,unit,match,base,source='requested',role)=>{
+    if(approxPlot)source='inferred';
     const numeric=typeof n==='string'?n.replace(/[,٬]/g,''):n;
     const expected=Number(numeric)*(unit?factor(unit):1);
     if(!Number.isFinite(expected)||expected<0||(['level_count','room_count','dock_count','min_dock_count','min_rack_group_count'].includes(metric)&&!Number.isInteger(expected))){
@@ -244,6 +252,12 @@ export function analyzeBrief(brief) {
     // not promote it to a hard requirement unless a supported area phrase
     // matched above; confirmed form values remain the source of truth.
     const groupedMeasuredArea=/[0-9]+(?:[,٬][0-9]{3})+\s*(?:م(?:تر)?\s*(?:مربع|²)|m²|sqm)(?![\p{L}\p{N}])/iu;
+    if(!approxPlot&&!plotOnly&&plotWord.test(text)&&approxAll.test(text)&&!ambiguous.test(blank(text,approxAll))&&!wordRange.test(text)){
+      approxPlot=true;
+      try{scan({0:blank(chunk[0],approxAll),index:chunk.index},{level,ctx,plotOnly:true,cite});}finally{approxPlot=false;}
+      questions.push(qualifiedQuestion(text,cite));
+      return;
+    }
     if((ambiguous.test(text)&&!areaPattern.test(text)&&!groupedMeasuredArea.test(text))||(wordCounts.length&&wordRange.test(text))){
       // Only the qualified sentence is held back; the line's other sentences are still read.
       const parts=level==='line'?sentences(chunk):[];

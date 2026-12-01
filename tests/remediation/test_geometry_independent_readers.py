@@ -48,6 +48,16 @@ def apartment_reader_fixture():
     b['floors']['t']['rooms']=rooms
     return b
 
+
+def space_room_id(space):
+    """The plan id of an exported space: its ACS_SpaceSource RoomId, or for a roof
+    reference the room part of its CanonicalId (LongName is its Arabic name)."""
+    import ifcopenshell.util.element
+    psets = ifcopenshell.util.element.get_psets(space)
+    if 'ACS_SpaceSource' in psets:
+        return psets['ACS_SpaceSource']['RoomId']
+    return psets['ACS_RoofReference']['CanonicalId'].rsplit('.', 1)[1]
+
 class IndependentGeometryReaders(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -88,7 +98,7 @@ class IndependentGeometryReaders(unittest.TestCase):
             for s in spaces:
                 shape=ifcopenshell.geom.create_shape(settings,s);v=shape.geometry.verts
                 bounds=[[round(min(v[i::3]),6),round(max(v[i::3]),6)] for i in range(3)]
-                actual.append((s.LongName,bounds))
+                actual.append((space_room_id(s),bounds))
             self.assertEqual(sorted(actual),sorted(expected))
     def test_explicit_roof_with_non_prefixed_ids_in_ifc_dxf_pdf_and_gltf(self):
         import acs_roof
@@ -140,7 +150,7 @@ class IndependentGeometryReaders(unittest.TestCase):
         settings=ifcopenshell.geom.settings();settings.set(settings.USE_WORLD_COORDS,True)
         for space in spaces:
             shape=ifcopenshell.geom.create_shape(settings,space);v=shape.geometry.verts
-            room=next(r for r in rooms if r['id']==space.LongName);x,z,w,d=room['rect']
+            room=next(r for r in rooms if r['id']==space_room_id(space));x,z,w,d=room['rect']
             source='bld_0.flr_%s.%s.%s'%(roof['index'],roof['template'],room['id'])
             self.assertEqual(space.GlobalId,physical_ifc_id(rev.model_hash,source))
             self.assertNotIn(space.GlobalId,contained)
@@ -203,7 +213,7 @@ class IndependentGeometryReaders(unittest.TestCase):
         self.assertEqual(receipt['ifc_manifest']['roof_reference_count'],len(rooms))
         settings=ifcopenshell.geom.settings();settings.set(settings.USE_WORLD_COORDS,True)
         for zone in zones:
-            room=next(r for r in rooms if r['id']==zone.LongName);x,z,w,d=room['rect']
+            room=next(r for r in rooms if r['id']==space_room_id(zone));x,z,w,d=room['rect']
             self.assertEqual(zone.GlobalId,physical_ifc_id(rev.model_hash,'bld_0.flr_%s.%s.%s'%(roof['index'],roof['template'],room['id'])))
             self.assertEqual(zone.Representation.Representations[0].RepresentationType,'SurfaceModel')
             props=ifcopenshell.util.element.get_psets(zone)['ACS_RoofReference']
@@ -250,7 +260,7 @@ class IndependentGeometryReaders(unittest.TestCase):
         norths=[c.TrueNorth for c in f.by_type('IfcGeometricRepresentationContext') if c.TrueNorth is not None]
         self.assertEqual([tuple(n.DirectionRatios) for n in norths],[(0.0,1.0)],'IFC declares +Y as true north')
         settings=ifcopenshell.geom.settings();settings.set(settings.USE_WORLD_COORDS,True)
-        ifc={s.LongName:sum(ifcopenshell.geom.create_shape(settings,s).geometry.verts[1::3])/len(ifcopenshell.geom.create_shape(settings,s).geometry.verts[1::3]) for s in f.by_type('IfcSpace')}
+        ifc={space_room_id(s):sum(ifcopenshell.geom.create_shape(settings,s).geometry.verts[1::3])/len(ifcopenshell.geom.create_shape(settings,s).geometry.verts[1::3]) for s in f.by_type('IfcSpace')}
         cad=ezdxf.readfile(out/'n.dxf');labels={t.dxf.text:t.dxf.insert.y for t in cad.modelspace().query('TEXT')}
         dxf={'living':labels['مجلس العائلة'],'south_bed':labels['غرفة نوم جنوبية']}
         svg={g.findtext('{http://www.w3.org/2000/svg}title'):-float(g.find('{http://www.w3.org/2000/svg}rect').get('y'))

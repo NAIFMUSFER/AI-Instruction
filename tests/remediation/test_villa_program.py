@@ -184,6 +184,29 @@ class LivableVilla(unittest.TestCase):
             room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 7.0, 7.0]   # 49 m²: several rooms
             self.assertIn('VILLA_BEDROOM_OVERSIZED', codes(VP.check(model, 'villa', [])[0]))
 
+    def test_the_oversized_bedroom_advice_names_only_what_is_not_a_room_of_its_own(self):
+        """Owner journey 2026-11-30: a master bedroom with its bath and dressing already their own
+        rooms beside it was told «واجعل الحمام الخاص وغرفة الملابس فراغين منفصلين»."""
+        model = copy.deepcopy(self.case['model'])
+        room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 5.0, 6.5]   # 32.5 m²
+        room(model, 'upper', 'master_bath')['rect'] = [10.5, 1.5, 2.5, 5.5]     # its own bath, beside it
+
+        def advice(m):
+            with patch.object(VP, 'BEDROOM_MAX_M2', 30.0):
+                found = VP.check(m, 'villa', [])
+            return next(f['message'] for f in found[0] + found[1] if f['code'] == 'VILLA_BEDROOM_OVERSIZED')
+        self.assertIn('واجعل غرفة الملابس فراغًا منفصلًا', advice(model), 'the bath is already its own room')
+        self.assertNotIn('الحمام الخاص', advice(model))
+        dressed = copy.deepcopy(model)
+        dressed['floors']['upper']['rooms'].append({'id': 'master_dressing', 'name': 'غرفة ملابس', 'role': 'dressing',
+                                                    'rect': [5.5, 8.0, 2.0, 1.5], 'doors': [], 'windows': []})
+        text = advice(dressed)
+        self.assertNotIn('واجعل', text, 'both are already rooms of their own: nothing to separate')
+        self.assertTrue(text.rstrip().endswith(')') and 'قسّمها إلى غرف أو صغّرها.' in text, text)
+        alone = copy.deepcopy(model)
+        room(alone, 'upper', 'master_bath')['role'] = 'storage'
+        self.assertIn('واجعل الحمام الخاص وغرفة الملابس فراغين منفصلين', advice(alone))
+
     def test_an_upper_floor_without_a_bathroom(self):
         model = copy.deepcopy(self.case['model'])
         for rid in ('master_bath', 'bath_1', 'bath_2'):
