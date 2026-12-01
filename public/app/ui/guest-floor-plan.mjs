@@ -284,8 +284,9 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   const roomLabel=element('label','الفراغ'),roomChoice=element('select',null,'guestPlanRoom');roomLabel.append(roomChoice);
   controls.append(floorLabelNode,roomLabel);
   const viewport=element('div',null,'guestPlanViewport'),details=element('p',null,'guestPlanDetails');details.setAttribute('role','status');
-  // The rooms too small to carry their name on a phone are named here, by number.
-  const key=element('p',null,'guestPlanKey');
+  // The rooms too small to carry their name on a phone are named here, by number:
+  // one line until opened, so the plan keeps its height on a phone.
+  const key=element('details',null,'guestPlanKey'),keySummary=element('summary'),keyText=element('p');key.append(keySummary,keyText);
   const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),download=element('button','تنزيل مخطط SVG','guestPlanDownload');
   for(const btn of [zoom,download])btn.type='button';
   zoom.setAttribute('aria-pressed','false');footer.append(zoom,download);
@@ -303,7 +304,8 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     const id=roomChoice.value,r=info.spaces.find(item=>item.id===id);
     viewport.innerHTML=renderGuestFloorSVG(packet,model,{schedule:false,selected:id});
     const unnamed=new Set([...viewport.querySelectorAll('[data-name-hidden]')].map(node=>node.getAttribute('data-room-key')));
-    key.textContent=info.spaces.map((space,i)=>unnamed.has(space.id)?`${i+1} ${space.displayName}`:null).filter(Boolean).join(' · ');
+    keyText.textContent=info.spaces.map((space,i)=>unnamed.has(space.id)?`${i+1} ${space.displayName}`:null).filter(Boolean).join(' · ');
+    keySummary.textContent=`أسماء الفراغات المرقّمة (${unnamed.size}) ▾`;
     key.hidden=!unnamed.size;
     const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' على شبكة الفراغات';
     details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}`
