@@ -382,10 +382,30 @@ w.write(sys.argv[1])`,pdfFixture]);
 
    await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();
    await page.locator('#cwShow3D').waitFor({state:'visible'});assert.equal(await page.locator('#cwShow3D').isEnabled(),true);
-   const downloadPromise=page.waitForEvent('download');await page.locator('[data-format=svg]:not([data-levels])').click();const download=await downloadPromise;assert.match(download.suggestedFilename(),/^مخطط-الدور-الأرضي-V\d+\.svg$/,'one owner-named file per floor, no manifest beside it');
+   // Live 2026-11-30: every approved export was saved as «download», no extension (an
+   // Arabic name on a blob link, a Chromium without a UTF-8 locale). ASCII names with the
+   // floor, the version and the right extension (ui/file-names.mjs).
+   const downloadPromise=page.waitForEvent('download');await page.locator('[data-format=svg]:not([data-levels])').click();const download=await downloadPromise;assert.match(download.suggestedFilename(),/^ACS-V\d+-L0\.svg$/,'one file per floor, no manifest beside it');
    // QA E-4 (2026-11-29): every floor in one SVG, through the same approved route.
-   const allPromise=page.waitForEvent('download');await page.locator('[data-format=svg][data-levels=all]').click();const allFloors=await allPromise;assert.match(allFloors.suggestedFilename(),/^مخطط-كل-الأدوار-V\d+\.svg$/,'one file with every floor');
+   const allPromise=page.waitForEvent('download');await page.locator('[data-format=svg][data-levels=all]').click();const allFloors=await allPromise;assert.match(allFloors.suggestedFilename(),/^ACS-V\d+-all-floors\.svg$/,'one file with every floor');
    const sheets=(await fs.promises.readFile(await allFloors.path(),'utf8')).match(/class="acs-sheet"/g)||[];assert.equal(sheets.length,JSON.parse(lockedAfterRoof.review_packet.payload_json).projections.length,'one sheet per approved level');
+   if(!limited){
+    // Every export button, as the owner presses it: one file each, named in ASCII with its own extension.
+    const want={'pdf':/^ACS-V\d+-plan-all-floors\.pdf$/,'dxf':/^ACS-V\d+-L0\.dxf$/,'dxf-all':/^ACS-V\d+-all-floors\.dxf$/,
+     'ifc':/^ACS-V\d+\.ifc$/,'gltf':/^ACS-V\d+-model\.gltf$/,'review':/^ACS-V\d+-review\.json$/};
+    const saved={svg:download.suggestedFilename(),'svg-all':allFloors.suggestedFilename()};
+    await page.evaluate(()=>{for(const more of document.querySelectorAll('[data-step-panel="4"] details.cw-more'))more.open=true;});   // «ملفات للمهندس»: DXF, IFC, glTF, the review file
+    for(const key of Object.keys(want)){
+     const [format,levels]=key.split('-'),button=page.locator('[data-format='+format+']'+(levels?'[data-levels=all]':':not([data-levels])'));
+     const [file]=await Promise.all([page.waitForEvent('download',{timeout:120000}),button.click()]);
+     saved[key]=file.suggestedFilename();
+     assert.match(saved[key],want[key],key+': '+saved[key]);
+     assert.equal(await file.failure(),null,key+' saved');
+     await page.waitForFunction(()=>!document.getElementById('designWorkspace').getAttribute('aria-busy')||document.getElementById('designWorkspace').getAttribute('aria-busy')==='false');
+    }
+    assert.ok(Object.values(saved).every(name=>/^[A-Za-z0-9._-]+\.(pdf|svg|dxf|ifc|gltf|json)$/.test(name)),JSON.stringify(saved));
+    assert.equal(new Set(Object.values(saved)).size,8,'eight different files: '+JSON.stringify(saved));
+   }
    assert.deepEqual(threeRequests,[],'nothing asks for three.js before 3D is opened');
    await page.locator('#cwShow3D').click();
    if(noThree){

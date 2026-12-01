@@ -22,6 +22,7 @@ import './ui/plot-rules.mjs';
 import './ui/brief-review.mjs';
 import './core/brief-reader.mjs';
 import './ui/brief-reader.mjs';
+import './ui/file-names.mjs';
 import './ui/plan-upload.mjs';
 import './ui/photoreal.mjs';
 import './ui/connected-workspace.mjs';

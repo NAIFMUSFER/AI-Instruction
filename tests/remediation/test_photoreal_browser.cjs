@@ -159,7 +159,8 @@ const stillPixels=page=>page.evaluate(async()=>{
   assert.equal(await dialog.locator('figure img').evaluate(img=>img.complete&&img.naturalWidth>0),true);
   assert.equal(await dialog.locator('button',{hasText:'إغلاق الشرح'}).count(),0,'the caption has no close button');
   const [download]=await Promise.all([page.waitForEvent('download'),dialog.locator('button',{hasText:'تنزيل الصورة'}).click()]);
-  assert.ok(download.suggestedFilename().startsWith('صورة-تخيلية-غروب'),download.suggestedFilename());
+  // Live 2026-11-30: the Arabic name came out as «download», no extension. ASCII, saying AI-render.
+  assert.equal(download.suggestedFilename(),'ACS-11111111-AI-render-image-sunset-2026-11-30-1200.png');
   const saved=path.join(output,'download.png');await download.saveAs(saved);
   const file=fs.readFileSync(saved);
   assert.deepEqual([...file.subarray(0,8)],[137,80,78,71,13,10,26,10]);
