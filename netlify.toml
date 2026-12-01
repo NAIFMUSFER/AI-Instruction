@@ -42,12 +42,10 @@
     #    فالتوجيه الواحد الذي يُضاف هو worker-src 'self' blob: ولا شيء غيره.
     #  • img-src data: blob: — خامات WebGL واللقطات وصور المستخدم المستوردة.
     #  • font-src 'self' — لا @font-face ولا خطّ data: في app.css (صفر).
-    #  • media-src 'self' blob: — «جولة فيديو» (ui/photoreal.mjs): المقطع يصل من الخادم
-    #    بايتاتٍ ويُشغَّل من الذاكرة عبر URL.createObjectURL؛ مصدر وسائط لا مصدر شيفرة.
     #  • frame-src/object-src 'none' · form-action 'self' — لا إطار ولا كائن
     #    ولا نموذج في الصفحة (صفر عنصر لكلٍّ منها، مفحوصة لا مفترَضة).
     #  ملاحظة: لم تُضَف COEP عمداً (تكسر خامات الكانفس عبر الأصول).
-    Content-Security-Policy = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self'; connect-src 'self' https://acs-engine.onrender.com; media-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests"
+    Content-Security-Policy = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' 'sha256-kmeUkbmn7TSoFc+bR+iKEW0CLiuQIqi5X7Op3y+XBkA='; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self'; connect-src 'self' https://acs-engine.onrender.com; media-src 'self'; manifest-src 'self'; upgrade-insecure-requests"
 
 
 # ── منع فهرسة الاستوديو نفسه ───────────────────────────────────────────────
