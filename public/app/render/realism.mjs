@@ -940,25 +940,36 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
 // tier: the current realism tier (or a function returning it); its refine budget
 // is null on the economy tier, which then stays exactly as drawn.
 // A budget may carry its own delay (a viewer's options.refine, as for tests).
+// Paced by the GPU, so it never holds the page: the samples are drawn off screen in
+// a task of their own, and the image is shown only once the GPU has finished them
+// (a WebGL2 fence, polled). A slow device (a software renderer: CI 2026-12-01, a
+// tap waited 30 s behind ten samples of about 3 s each, every refined frame holding
+// the page until the GPU was done) keeps answering input while a sample is drawn.
+export const REFINE_POLL_MS=10;
 export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,canRun=()=>true,base=null,hide=()=>[],delay=300,onChange=null}){
   const acc=createAccumulator({renderer,scene,camera,sun,bounds,lights});
-  let state='idle',timer=0,frame=0,frames=0,elapsed=0,started=0,last=0,perFrame=1,baseTarget=null,baseTexture=null,baseLinear=true,disposed=false,warmed=false,runs=0;
+  const gl=renderer.getContext?.()||null,fences=typeof gl?.fenceSync==='function';
+  let state='idle',timer=0,frame=0,frames=0,elapsed=0,started=0,perFrame=1,baseTarget=null,baseTexture=null,baseLinear=true,disposed=false,warmed=false,runs=0,fence=null,submitted=0,gpuMs=0,shown=0,last=0;
   const budget=()=>(typeof tier==='function'?tier():tier)?.refine||null;
   const set=next=>{if(state===next)return;state=next;onChange?.(next);};
+  function drop(){if(fence){gl.deleteSync(fence);fence=null;}}
   function halt(){
-    clearTimeout(timer);timer=0;if(frame)cancelAnimationFrame(frame);frame=0;
+    clearTimeout(timer);timer=0;if(frame)cancelAnimationFrame(frame);frame=0;drop();
     if(acc.active){elapsed+=performance.now()-started;acc.end();}
   }
+  function fail(){halt();acc.reset();shown=0;baseTexture=null;set('failed');}
   const api={
     get state(){return budget()?state:'off';},
     // True while the canvas holds a refined (or refining) image of this view.
-    get holding(){return ['refining','paused','converged'].includes(state)&&acc.n>0;},
-    inspect(){const b=budget();return {state:api.state,samples:acc.n,target:b?.samples||0,frames,runs,perFrame:b?.perFrame||0};},
+    get holding(){return ['refining','paused','converged'].includes(state)&&shown>0;},
+    // samples: those in the image on the canvas; gpuMs: how long the GPU took for the
+    // last batch of samples (drawn off screen before they are shown).
+    inspect(){const b=budget();return {state:api.state,samples:shown,target:b?.samples||0,frames,runs,perFrame:b?.perFrame||0,paced:fences,gpuMs:Math.round(gpuMs)};},
     pause(){
       if(state==='refining'||state==='waiting'){halt();set(acc.n?'paused':'idle');}
       else{clearTimeout(timer);timer=0;}
     },
-    invalidate(){halt();acc.reset();baseTexture=null;elapsed=0;set('idle');},
+    invalidate(){halt();acc.reset();shown=0;baseTexture=null;elapsed=0;set('idle');},
     schedule(){
       clearTimeout(timer);timer=0;
       if(disposed||!budget()||state==='converged'||state==='refining')return;
@@ -979,10 +990,10 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,c
     timer=0;const b=budget();
     if(disposed||!b||!canRun()){set('idle');return;}
     const size=renderer.getDrawingBufferSize(new THREE.Vector2());
-    if(acc.size(size.x,size.y)||!baseTexture||!acc.n){acc.reset();elapsed=0;capture(size);}
+    if(acc.size(size.x,size.y)||!baseTexture||!acc.n){acc.reset();shown=0;elapsed=0;capture(size);}
     acc.begin({skyMap:Math.min(b.skyMap||1024,renderer.capabilities.maxTextureSize),hide:hide()});
-    started=performance.now();last=0;perFrame=1;runs++;set('refining');
-    frame=requestAnimationFrame(step);
+    started=performance.now();perFrame=1;last=0;runs++;set('refining');
+    submit();
   }
   // The live frame to fade in from: the viewer's own (its AO frame) or a plain render.
   function capture(size){
@@ -996,19 +1007,40 @@ export function createRefiner({renderer,scene,camera,sun,bounds,lights=[],tier,c
     renderer.setRenderTarget(baseTarget);renderer.render(scene,camera);renderer.setRenderTarget(null);
     baseTexture=baseTarget.texture;baseLinear=true;
   }
-  function step(now){
-    frame=0;const b=budget();
+  // A task of its own, never inside a display frame: the next samples, off screen.
+  function submit(){
+    timer=0;const b=budget();
     if(disposed||!b||!canRun()){api.pause();return;}
-    if(last){const gap=now-last;if(gap>45)perFrame=Math.max(1,perFrame-1);else if(gap<24)perFrame=Math.min(b.perFrame||1,perFrame+1);}
-    last=now;
-    const ramp=Math.max(4,Math.round(b.samples*.4));
     try{
       for(let k=0;k<perFrame&&acc.n<b.samples;k++)acc.sample();
       camera.clearViewOffset();
-      acc.show({base:baseTexture,baseLinear,blend:Math.min(1,acc.n/ramp)});frames++;
-    }catch(error){halt();acc.reset();baseTexture=null;set('failed');return;}
+      if(fences){fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();}
+    }catch(error){fail();return;}
+    submitted=performance.now();ready();
+  }
+  // Waits, without holding the page, for the GPU to finish the samples; then shows them.
+  function ready(){
+    timer=0;
+    if(disposed||!budget()||!canRun()){api.pause();return;}
+    if(fence){
+      if(gl.isContextLost?.()){fail();return;}
+      if(gl.getSyncParameter(fence,gl.SYNC_STATUS)!==gl.SIGNALED){timer=setTimeout(ready,REFINE_POLL_MS);return;}
+      drop();
+    }
+    // Quick batches take more samples next time (up to the tier's), slow ones fewer.
+    if(fences)adapt(gpuMs=performance.now()-submitted,20);
+    frame=requestAnimationFrame(show);
+  }
+  function adapt(ms,quick){const most=budget().perFrame||1;if(ms>45)perFrame=Math.max(1,perFrame-1);else if(ms<=quick)perFrame=Math.min(most,perFrame+1);}
+  function show(now){
+    frame=0;const b=budget();
+    if(disposed||!b||!canRun()){api.pause();return;}
+    // Without fences (WebGL1) the time between shown frames is the measure.
+    if(!fences){if(last)adapt(now-last,24);last=now;}
+    const ramp=Math.max(4,Math.round(b.samples*.4));
+    try{acc.show({base:baseTexture,baseLinear,blend:Math.min(1,acc.n/ramp)});frames++;shown=acc.n;}catch(error){fail();return;}
     if(acc.n>=b.samples||elapsed+performance.now()-started>=b.seconds*1000){halt();set('converged');return;}
-    frame=requestAnimationFrame(step);
+    timer=setTimeout(submit,0);
   }
   return api;
 }
