@@ -183,10 +183,14 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     const viewport={width:393,height:852},{context,page,errors}=await open(browser,viewport,{hasTouch:true,isMobile:true,deviceScaleFactor:1});
     const firstMs=await showApproved(page,{quality:'medium',refine:{samples:6,seconds:400}});await settle(page);await planted(page);sameModel(await approved(page));
     // The interior view's card on a phone: one line, and it goes by itself.
-    await page.locator('[data-view="interior"]').click();await settle(page);
-    const card=page.locator('.av-inspector');assert.ok((await card.textContent()).startsWith('كاميرا داخل')&&!(await card.textContent()).includes('اتصال الدرج'),'one line on a phone');
-    const cardBox=await card.boundingBox(),stageBox=await page.locator('.av-stage').boundingBox();assert.ok(cardBox.height<stageBox.height*.12,'a compact card: '+cardBox.height);
-    await seesCeiling(page,'the interior view on a phone');
+    // The card is read as it appears: on a software renderer settling the view can take
+    // longer than the card's own few seconds.
+    await page.locator('[data-view="interior"]').click();
+    const card=page.locator('.av-inspector');await card.waitFor({state:'visible'});
+    const cardText=await card.textContent(),cardBox=await card.boundingBox(),stageBox=await page.locator('.av-stage').boundingBox();
+    assert.ok(cardText.startsWith('كاميرا داخل')&&!cardText.includes('اتصال الدرج'),'one line on a phone');
+    assert.ok(cardBox&&cardBox.height<stageBox.height*.12,'a compact card: '+JSON.stringify(cardBox));
+    await settle(page);await seesCeiling(page,'the interior view on a phone');
     await page.waitForFunction(()=>document.querySelector('.av-inspector').hidden,null,{timeout:8000});
     await page.locator('[data-view="exterior"]').click();await settle(page);
     // Input stops a refinement at once.
@@ -210,10 +214,13 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.equal(advice.device,'touch');assert.ok(advice.shown&&advice.text.includes('المس الأرض')&&!/WASD|الحاسب/.test(advice.text),'the pad and a tap on a phone: '+advice.text);
     assert.ok(hintBox.x>=stage.x&&hintBox.y>=stage.y&&hintBox.y+hintBox.height<=stage.y+stage.height&&hintBox.x+hintBox.width<=padBox.x,'over the view, beside the pad: '+JSON.stringify(hintBox));
     assert.ok(hintBox.height<stage.height*.3,'short: '+hintBox.height);assert.ok(!/WASD|الحاسب/.test(await page.locator('.av-help').textContent()),'and under the view too');
-    await page.waitForFunction(()=>document.querySelector('.cw-walk-hint')?.hidden,null,{timeout:12000});
+    // It waits for the first step: still there after longer than its own delay.
+    await page.waitForTimeout(4600);assert.equal((await approved(page)).walk.hint.shown,true,'the advice stays until the first step');
     let walk=(await approved(page)).walk;const yaw=walk.yaw;
     // A tap on the ground ahead walks there.
     const from=walk.feet;await page.touchscreen.tap(stage.x+stage.width/2,stage.y+stage.height*.85);
+    // and then the advice goes by itself.
+    await page.waitForFunction(()=>document.querySelector('.cw-walk-hint')?.hidden,null,{timeout:12000});
     await page.waitForTimeout(200);walk=(await approved(page)).walk;assert.ok(walk.target||walk.moving||walk.steps>0,'a tap on the ground sets a destination');
     await rest(page);walk=(await approved(page)).walk;assert.ok(walk.feet[2]-from[2]>.3,'and walks there: '+from+' -> '+walk.feet);
     // Up: forward; the screenshot is taken while walking (the live, moving view).
