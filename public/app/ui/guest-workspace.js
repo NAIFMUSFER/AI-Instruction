@@ -647,18 +647,28 @@ function introCard() {
       <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1">ابدأ مجانًا</a>
       <button id="guestIntroSample" type="button">تجوّل في المثال</button>
     </div>`;
-  const close = () => {
+  // Closed from inside the card (✕, «تجوّل في المثال», Escape), focus goes on to
+  // the project bar's first action instead of falling back to the top of the page.
+  const close = (fromCard = false) => {
+    const refocus = fromCard && card.contains(document.activeElement);
     card.remove(); document.removeEventListener('pointerdown', outside, true);
     try { localStorage.setItem(INTRO_KEY, '1'); } catch {}
+    if (refocus) $('guestStart')?.focus();
   };
   // Touching the model or any control means the visitor has begun: the card goes.
   const outside = e => { if (!card.contains(e.target)) close(); };
   document.addEventListener('pointerdown', outside, true);
-  card.querySelector('#guestIntroClose').addEventListener('click', close);
-  card.querySelector('#guestIntroSample').addEventListener('click', close);
+  card.querySelector('#guestIntroClose').addEventListener('click', () => close(true));
+  card.querySelector('#guestIntroSample').addEventListener('click', () => close(true));
   card.querySelector('#guestIntroStart').addEventListener('click', () => { try { localStorage.setItem(INTRO_KEY, '1'); } catch {} });
-  card.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
-  document.body.append(card);
+  card.addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
+  // Review 2026-11-30 (#28): appended last, «ابدأ مجانًا» was the 49th Tab stop
+  // on a desktop and the 11th on a phone. The card is fixed in place, so where it
+  // sits in the page sets only the order: right after the skip links, it is the
+  // first thing the keyboard reaches. It opens by itself, so it takes no focus.
+  const skips = document.querySelectorAll('body > a.acs-skip');
+  if (skips.length) skips[skips.length - 1].after(card);
+  else document.body.prepend(card);
 }
 function A_AUTH_SCOPE() { return window.ACS_AUTH.storageScope(); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openGuestWorkspace);

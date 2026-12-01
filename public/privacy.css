@@ -42,7 +42,11 @@
          border-top:1px solid var(--line);padding-top:16px}
   a{color:var(--accent)}
   @media (prefers-color-scheme: light){
-    :root{--bg:#ffffff;--panel:#f6f8fa;--line:#d8dee4;--fg:#11161c;--muted:#57606a}
+    /* Review 2026-11-30 (#29): the dark theme's accent, green and amber stayed on
+       white (2.6:1, 1.7:1 and 1.7:1); these keep every heading and link at 4.5:1
+       or more on each light background. test_accessibility.js §13 measures both. */
+    :root{--bg:#ffffff;--panel:#f6f8fa;--line:#d8dee4;--fg:#11161c;--muted:#57606a;
+          --accent:#0969da;--ok:#1a7f37;--warn:#8a5a00}
     code{background:#eef1f4}
     .warn{background:#fff8e8;border-color:#e6cf9a}
   }

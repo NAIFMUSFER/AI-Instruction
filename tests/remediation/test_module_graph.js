@@ -187,6 +187,22 @@ chk('the three declared recovery modules are exactly the real route catch-branch
 chk('every remaining local module belongs to the successful WebGL path',
     JSON.stringify(webglImports)===JSON.stringify(local.filter(f=>!APP.LOCAL_FALLBACK.includes(f))),
     JSON.stringify(webglImports));
+// Review 2026-11-30 (#30): the guest boot order is written three times — the
+// manifest (tools/frontend_local.txt), the literal import() chain and LOCAL_ROUTE,
+// the modulepreload list. The chain stays literal: the index guard, the bundle
+// report and the deploy closure read static import() calls. The two checks above
+// hold the chain to the manifest; this one holds the preload list to the chain.
+// Before it, a module dropped from LOCAL_ROUTE passed every gate.
+let preloadRoute=null;
+B.traverse(astOf['ui/local-studio-entry.mjs'],{
+  VariableDeclarator(p){
+    if(p.node.id.name!=='LOCAL_ROUTE'||p.node.init?.type!=='ArrayExpression')return;
+    preloadRoute=p.node.init.elements.map(e=>e?.type==='StringLiteral'?e.value.replace(/^\.\.\//,''):null);
+  }
+});
+chk('the modulepreload list (LOCAL_ROUTE) is the successful WebGL path, module for module and in order',
+    Array.isArray(preloadRoute)&&preloadRoute.length>20&&JSON.stringify(preloadRoute)===JSON.stringify(webglImports),
+    JSON.stringify(preloadRoute));
 const fallbackLeaks=edges.filter(([from,to])=>APP.LOCAL_FALLBACK.includes(to)&&!APP.LOCAL_FALLBACK.includes(from));
 chk('no WebGL or account module statically imports a recovery-only module',
     fallbackLeaks.length===0,JSON.stringify(fallbackLeaks));

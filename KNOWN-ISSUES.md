@@ -530,7 +530,7 @@ rediscover it.
 
 **Proof, in three independent places.**
 
-* `tests/remediation/test_module_graph.js` — 53 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22). §1 now
+* `tests/remediation/test_module_graph.js` — 54 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30). §1 now
   requires every module to be *either* imported once by `main.js` *or* declared
   lazy, and the two sets to be disjoint. §3 adds the property that makes the
   deferral real: **no eager module may statically import a declared lazy
@@ -2171,10 +2171,10 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,714 B** |
-| first-party JavaScript, all modules | **3,129,325 B in 68 modules** |
+| first-party JavaScript, all modules | **3,130,131 B in 68 modules** |
 | account/sign-in entry (static modules + boot) | **622,119 B** |
 |   of which core modules | **548,940 B in 21 modules** |
-| additional when the local guest studio is entered | **1,803,836 B in 31 modules** |
+| additional when the local guest studio is entered | **1,804,642 B in 31 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **229,837 B in 4 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |
 | share of first-party JS deferred from account entry | **80.1 %** |

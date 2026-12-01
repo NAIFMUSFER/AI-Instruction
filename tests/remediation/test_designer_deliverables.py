@@ -13,6 +13,7 @@ reshaped_only.pdf joined but never reordered). No provider call.
 from __future__ import annotations
 
 import copy
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -36,6 +37,10 @@ import httpx  # noqa: E402
 from test_agent_designer import FakeAPI, KEY  # noqa: E402
 
 FIXTURES = HERE / "fixtures" / "designer" / "drawing_text"
+# Where the drawings are meant to be checked (CI job «1 · Python contracts»
+# installs the sandbox's matplotlib and sets it), a missing matplotlib fails
+# instead of skipping (review 2026-11-30 #26).
+MATPLOTLIB_REQUIRED = os.environ.get("ACS_REQUIRE_MATPLOTLIB") == "1"
 VILLA = json.loads((HERE / "fixtures" / "designer" / "villa_pilot.building").read_text(encoding="utf-8"))
 LIVE = "غرفة مضخات الحريق"
 
@@ -149,9 +154,15 @@ class ArabicText(unittest.TestCase):
         self.assertEqual(run.returncode, 1, run.stderr[-800:])
         self.assertIn("joined but reversed", json.loads(run.stdout)["blocking"][0])
 
-    @unittest.skipUnless(importlib.util.find_spec("matplotlib"), "matplotlib is not installed here (the "
-                         "sandbox installs it); the fixtures above were drawn with its pinned version")
+    @unittest.skipUnless(MATPLOTLIB_REQUIRED or importlib.util.find_spec("matplotlib"), "matplotlib is not "
+                         "installed here (the sandbox installs it); the fixtures above were drawn with its pinned version")
     def test_install_shapes_every_label_however_it_is_drawn(self):
+        if MATPLOTLIB_REQUIRED:
+            pin = next(p for p in D.ENV_PIP if p.startswith("matplotlib=="))
+            self.assertIsNotNone(importlib.util.find_spec("matplotlib"),
+                                 "ACS_REQUIRE_MATPLOTLIB=1 and matplotlib is missing: pip install " + pin)
+            self.assertEqual("matplotlib==" + importlib.metadata.version("matplotlib"), pin,
+                             "the drawings are checked with the sandbox's own matplotlib")
         script = r"""
 import sys
 sys.path.insert(0, %(root)r)
