@@ -255,7 +255,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-box.width/2)/48,dy=(event.clientY-box.top-box.height/2)/48,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
     stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake();
   };
-  const stickEnd=()=>{stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
+  const stickEnd=()=>{catchUp();stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
   const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);stick.on=true;target=null;stickAt(event);};
   const padMove=event=>{if(stick.on)stickAt(event);};
   pad.addEventListener('pointerdown',padDown);pad.addEventListener('pointermove',padMove);pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
@@ -276,14 +276,29 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     if(field(event)||!/^(Arrow(Up|Down|Left|Right)|Key[WASDQE]|Shift(Left|Right))$/.test(event.code))return;
     if(!/^Shift/.test(event.code))event.preventDefault();keys.add(event.code);target=null;wake();
   };
-  const keyUp=event=>{keys.delete(event.code);wake();};
+  const keyUp=event=>{if(keys.has(event.code))catchUp();keys.delete(event.code);wake();};
   const blur=()=>{keys.clear();stickEnd();};
   canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
   window.addEventListener('keydown',keyDown);window.addEventListener('keyup',keyUp);window.addEventListener('blur',blur);
   function place(){camera.position.set(feet.x,feet.y+eye,feet.z);camera.rotation.set(pitch,yaw,0,'YXZ');camera.updateMatrixWorld();}
   function wake(){if(!frame){last=performance.now();frame=requestAnimationFrame(tick);}}
+  // Walking covers the time that passed, not the frames drawn: a slow phone or a
+  // software renderer walks as far in a second as a fast one, in steps of at most
+  // 1/30 s so walls still stop the walker. A key or the pad let go between frames
+  // first walks the time it was held.
+  function advance(now){
+    let total=Math.min(1,Math.max(.001,(now-last)/1000)),settling=false;last=now;
+    while(total>1e-6){const dt=Math.min(total,1/30);total-=dt;settling=step(dt)||settling;}
+    return settling;
+  }
+  function catchUp(){if(frame&&(keys.size||stick.on))advance(performance.now());}
   function tick(now){
-    frame=0;const dt=Math.min(.25,Math.max(.001,(now-last)/1000));last=now;
+    frame=0;const settling=advance(now);
+    place();onFrame();
+    if(keys.size||stick.on||drag||target||vx||vz||turn||settling)frame=requestAnimationFrame(tick);
+    else onRest();
+  }
+  function step(dt){
     const has=code=>keys.has(code);
     let forward=-stick.y,side=0,spin=-stick.x;
     if(has('KeyW')||has('ArrowUp'))forward+=1;if(has('KeyS')||has('ArrowDown'))forward-=1;
@@ -310,9 +325,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     if(ground){const y=ground(feet.x,feet.z,feet.y);if(Math.abs(y-feet.y)>.002){feet.y+=(y-feet.y)*(1-Math.exp(-dt*14));settling=true;}else feet.y=y;}
     // Walking levels the gaze slowly; looking around keeps it where it is put.
     if(!drag&&(vx||vz)&&pitch)pitch=Math.abs(pitch)<.002?0:pitch*Math.exp(-dt*1.2);
-    place();onFrame();
-    if(keys.size||stick.on||drag||target||vx||vz||turn||settling)frame=requestAnimationFrame(tick);
-    else onRest();
+    return settling;
   }
   place();
   return {
