@@ -145,13 +145,13 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await page.locator('#cwViewer canvas').scrollIntoViewIfNeeded();
     await page.getByRole('button',{name:'تجوّل',exact:true}).click();
     let walk=(await approved(page)).walk;
+    // A computer's advice: the keys, short, over the view; ✕ puts it away.
+    assert.equal(walk.hint.device,'keys');assert.ok(walk.hint.shown&&walk.hint.text.includes('WASD')&&!walk.hint.text.includes('الدائرة'),'the keys on a computer: '+walk.hint.text);
+    await page.locator('.cw-walk-hint button').click();assert.equal((await approved(page)).walk.hint.shown,false,'✕ hides the advice');
     assert.equal(walk.active,true);assert.equal(await page.locator('.cw-walk-pad').count(),1);
     const [fx,fy,fz]=walk.feet;assert.ok(fx>0&&fx<25&&fz>0&&fz<6,'the walk starts on the plot, before the entrance: '+walk.feet);
     let shown=await approved(page);assert.match(shown.presentation.walkDoor,/^DOOR\|F0\|hall\|/,'before the entrance hall\'s own outside door');assert.ok(Math.abs(Math.cos(walk.yaw)+1)<.01,'facing it (south, into the house): '+walk.yaw);
     assert.ok(shown.presentation.doorsOpen>0,'walking, the doors stand open');
-    // A computer's advice: the keys, short, over the view; ✕ puts it away.
-    assert.equal(walk.hint.device,'keys');assert.ok(walk.hint.shown&&walk.hint.text.includes('WASD')&&!walk.hint.text.includes('الدائرة'),'the keys on a computer: '+walk.hint.text);
-    await page.locator('.cw-walk-hint button').click();assert.equal((await approved(page)).walk.hint.shown,false,'✕ hides the advice');
     assert.ok(Math.abs((await approved(page)).camera[1]-(fy+1.6))<1e-6,'eye level 1.6 m');
     assert.ok(await holdUntil(page,'KeyW',state=>state.walk.feet[2]>7.5),'W walks in through the entrance door');
     await rest(page);walk=(await approved(page)).walk;assert.ok(Math.abs(walk.feet[1])<.02,'on the hall floor: '+walk.feet);
@@ -200,13 +200,12 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     // The view only: a screenshot taller than the phone's screen ends the touch emulation
     // (pointer: coarse) for the rest of the page, and the walk's advice reads it.
     await page.locator('.av-stage').screenshot({path:path.join(output,'approved-393-converged.png')});
-    await page.getByRole('button',{name:'تجوّل',exact:true}).click();
+    await page.getByRole('button',{name:'تجوّل',exact:true}).click();const advice=(await approved(page)).walk.hint,hintBox=await page.locator('.cw-walk-hint').boundingBox();
     const padBox=await page.locator('.cw-walk-pad').boundingBox(),stage=await page.locator('.av-stage').boundingBox();
     assert.ok(padBox.width>=100&&padBox.height>=100,'a thumb-sized pad');
     assert.ok(padBox.x>=stage.x&&padBox.x+padBox.width<=stage.x+stage.width&&padBox.x+padBox.width<=viewport.width&&padBox.y+padBox.height<=stage.y+stage.height,'inside the view on a 393 px phone');
     assert.ok(padBox.x>stage.x+stage.width/2&&padBox.y>stage.y+stage.height/2,'under the right thumb');
     // A phone's advice: the pad and a tap only, over the view beside the pad, and it goes by itself.
-    const advice=(await approved(page)).walk.hint,hintBox=await page.locator('.cw-walk-hint').boundingBox();
     assert.equal(advice.device,'touch');assert.ok(advice.shown&&advice.text.includes('المس الأرض')&&!/WASD|الحاسب/.test(advice.text),'the pad and a tap on a phone: '+advice.text);
     assert.ok(hintBox.x>=stage.x&&hintBox.y>=stage.y&&hintBox.y+hintBox.height<=stage.y+stage.height&&hintBox.x+hintBox.width<=padBox.x,'over the view, beside the pad: '+JSON.stringify(hintBox));
     assert.ok(hintBox.height<stage.height*.3,'short: '+hintBox.height);assert.ok(!/WASD|الحاسب/.test(await page.locator('.av-help').textContent()),'and under the view too');
@@ -270,8 +269,9 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.equal(state.walking,true);assert.equal(state.ceiling,true,'inside a storey without a roof, a ceiling over the walker');assert.equal(state.landscape.collision,true);
     await seesCeiling(page,'walking in a roofless designer storey');
     const settledRatio=state.realism.pixelRatio;
-    await page.keyboard.down('KeyW');await page.waitForTimeout(800);
+    await page.keyboard.down('KeyW');
     // A software renderer is a slow device: a moving frame is the preview, the planting in it.
+    await page.waitForFunction(()=>document.getElementById('cwViewer').acsDesignerViewer.inspect().lastFrame?.mode==='motion-preview',null,{timeout:20000}).catch(()=>{});
     const moving=(await designer(page)).lastFrame,light=await meanLight(page,page.locator('#cwViewer canvas'));
     assert.ok(moving.mode==='motion-preview'&&moving.planting===true&&moving.pixelRatio<settledRatio,'a moving designer frame is previewed, planting kept: '+JSON.stringify(moving));
     assert.ok(light>40,'and is not black: '+light);
@@ -356,7 +356,8 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await page.getByRole('button',{name:'إنهاء التجول',exact:true}).click();assert.equal((await approved(page)).presentation.doorsOpen,0,'the doors closed again after the walk');
     // W walks in through the door; a moving frame (a preview here) keeps the planting.
     await page.getByRole('button',{name:'تجوّل',exact:true}).click();
-    await page.keyboard.down('KeyW');await page.waitForTimeout(700);
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.lastFrame?.mode==='motion-preview',null,{timeout:20000}).catch(()=>{});
     state=await approved(page);const light=await meanLight(page,page.locator('#cwViewer canvas'));
     assert.ok(state.lastFrame.mode==='motion-preview'&&state.lastFrame.planting===true,'a moving walk frame on the software tier keeps the planting: '+JSON.stringify(state.lastFrame));assert.ok(light>40,'and is not black: '+light);
     await page.locator('#cwViewer').screenshot({path:path.join(output,'owner-1280-walk-moving.png')});
@@ -399,8 +400,8 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await page.locator('.av-stage').screenshot({path:path.join(output,'owner-393-interior-light.png')});
     await page.locator('[data-view="exterior"]').click();await settle(page);
     await page.getByRole('button',{name:'تجوّل',exact:true}).click();state=await approved(page);
-    assert.equal(state.walk.hint.device,'touch');assert.ok(!/WASD|الحاسب/.test(state.walk.hint.text),'a phone is told about the pad and a tap only: '+state.walk.hint.text);
-    await page.locator('#cwViewer').screenshot({path:path.join(output,'owner-393-walk-advice.png')});
+    assert.equal(state.walk.hint.device,'touch');assert.ok(state.walk.hint.shown&&!/WASD|الحاسب/.test(state.walk.hint.text),'a phone is told about the pad and a tap only: '+state.walk.hint.text);
+    await page.locator('.av-stage').screenshot({path:path.join(output,'owner-393-walk-advice.png')});
     await page.locator('.cw-walk-hint button').tap();assert.equal((await approved(page)).walk.hint.shown,false,'✕ hides it');
     await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[]);await context.close();
     console.log('PASS: owner villa: the walk starts before the set-back entrance door and W walks in; moving frames keep the planting; doors open while walking and taps look through them; a tap by a wall stops 1.2 m short; the top view holds the parking and paths; the tier note and the advice fit; a ceiling light is a flush white fitting');

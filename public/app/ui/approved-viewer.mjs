@@ -305,8 +305,9 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   walkAdvice(touch).forEach((text,index)=>{if(index&&!touch)advice.append(' · ');element('span',text,advice).style.display=touch?'block':'inline-block';});
   const dismiss=element('button','✕',hint);dismiss.type='button';dismiss.setAttribute('aria-label','إخفاء إرشاد التجوّل');
   dismiss.style.cssText='flex:none;min-width:32px;min-height:32px;padding:0;border:0;border-radius:7px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;line-height:1;pointer-events:auto;cursor:pointer';
-  const hideHint=()=>{hint.hidden=true;clearTimeout(hintTimer);};dismiss.addEventListener('click',hideHint);
-  const hintTimer=setTimeout(hideHint,touch?6000:9000);
+  // The seconds count from the first frame drawn with it: a slow first frame does not eat them.
+  let hintTimer=0;const hideHint=()=>{hint.hidden=true;clearTimeout(hintTimer);};dismiss.addEventListener('click',hideHint);
+  requestAnimationFrame(()=>{if(hint.isConnected&&!hint.hidden)hintTimer=setTimeout(hideHint,touch?6000:9000);});
   const stickAt=event=>{
     const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-box.width/2)/48,dy=(event.clientY-box.top-box.height/2)/48,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
     stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake();
