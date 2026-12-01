@@ -290,7 +290,7 @@ def _reuse_design_reading(store, project_id, actor_id, command, options, job_id,
         revision_id = SERVICE.admit_prior_reading(
             store, project_id, actor_id, command, prior,
             note=SOURCES.REUSED_READING + " · " + SERVICE.adoption_marker(job_id),
-            requirements=lambda building: DESIGNER.D.requirements_for(building, stated))
+            requirements=lambda building: DESIGNER.D.requirements_for(building, stated, command.get("brief") or ""))
     except PlanError as exc:
         if exc.code == "STALE_REVISION":
             raise
@@ -853,6 +853,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.complete_openings, store, project_id, actor_id, command)
             elif action == "accept_design_value":
                 result = await asyncio.to_thread(SERVICE.accept_design_value, store, project_id, actor_id, command)
+            elif action == "accept_room_finding":
+                result = await asyncio.to_thread(SERVICE.accept_room_finding, store, project_id, actor_id, command)
             elif action == "artifact":
                 result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
             else:

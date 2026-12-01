@@ -2061,7 +2061,9 @@ def normalise_building(building):
     the open-zone default and had no walls in the drawings or the 3D; an
     enclosed room is now walled, open zones stay open (state_enclosed_walls).
     The designer's furniture and objects, written from their north-west
-    corners, are moved to the 3D's centres once (read_item_corners).
+    corners, are moved to the 3D's centres once (read_item_corners). A door
+    written on one room of a shared wall is registered on the room behind it,
+    the same opening (mirror_shared_doors, review 2026-12-01 #10).
     Each default used and each removal is stated once in meta.assumptions, so
     the owner approves it knowingly. Nothing else changes."""
     seen = {}
@@ -2100,6 +2102,10 @@ def normalise_building(building):
     state_enclosed_walls(building)
     fill_3d_defaults(building)
     drop_unbuilt_dock_site(building)
+    # Review 2026-12-01 (#10): a door the designer wrote on one room only is the
+    # same opening for the room behind it; it is registered there too.
+    from acs_residential_access import mirror_shared_doors
+    mirror_shared_doors(building)
     return building
 
 
@@ -2142,23 +2148,21 @@ def drop_unbuilt_dock_site(building, lead="لم يحدّد المصمم"):
     return dropped
 
 
-def requirements_for(building, stated=()):
-    """Requirement rows the review checks the design against: the plot and the
-    occupied floor count. ``stated``: the client's own rows (source "requested",
-    evidence in the brief, acs_designer_workspace.stated_requirements) come first
-    and are kept as they are; the designer's settled value (stated or assumed in
-    its report) stands, as "inferred", only for a metric the client did not state."""
-    site = building.get("site") if isinstance(building.get("site"), dict) else {}
-    levels = [l for l in building.get("levels") or [] if isinstance(l, dict) and l.get("kind") != "roof"]
+
+def requirements_for(building, stated=(), brief=""):
+    """Requirement rows the review holds the design to: the client's own rows
+    (source "requested", evidence in the brief, acs_designer_workspace.
+    stated_requirements) as they are, then every number of the brief ACS reads
+    (acs_brief_check.extract). Review 2026-12-01 (#1): no row comes from the
+    design itself (the import used to copy its plot and floors as «inferred»,
+    so the design was compared with itself); a brief that states no number ACS
+    measures says so in one row. ``building`` is not read."""
+    import acs_brief_check as BRIEF
     rows = [dict(r) for r in stated if isinstance(r, dict)]
-    said, ids = {r.get("metric") for r in rows}, {r.get("id") for r in rows}
-    for metric, value in (("site_width_m", site.get("w")), ("site_depth_m", site.get("d")),
-                          ("level_count", len(levels) or None)):
-        if metric in said:
-            continue
-        if isinstance(value, (int, float)) and value > 0:
-            rows.append({"id": metric if metric not in ids else "designer_" + metric, "metric": metric,
-                         "expected": value, "confirmed": True,
-                         "source": "inferred", "source_id": "designer:building",
-                         "evidence": "%s: %s" % (metric, value)})
-    return rows
+    ids = {r.get("id") for r in rows}
+    for row in BRIEF.extract(brief, rows):
+        while row["id"] in ids:
+            row["id"] = "read-" + row["id"]
+        ids.add(row["id"])
+        rows.append(row)
+    return rows or BRIEF.none_stated(brief)

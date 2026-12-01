@@ -273,7 +273,12 @@ class PassingLayouts(unittest.TestCase):
         self.assertEqual([i['code'] for i in review['issues']], [])
         self.assertTrue(review['can_approve'])
         self.assertEqual(review['scopes']['plot_rules'], 'PASS')
-        self.assertEqual(codes(review['advisories']), {'PLOT_PARKING_NOT_PROVIDED', 'PLOT_UNIT_AREA_OFF_TARGET'})
+        # Review 2026-12-01 (#7): a kitchen without a window is a note (a bedroom, living room or majlis blocks).
+        self.assertEqual(codes(review['advisories']), {'PLOT_PARKING_NOT_PROVIDED', 'PLOT_UNIT_AREA_OFF_TARGET',
+                                                       'ROOM_NO_EXTERIOR_WINDOW'})
+        rooms = {(t, r['id']): r for t, f in b['floors'].items() for r in f['rooms']}
+        self.assertEqual({rooms[tuple(a['room_ref'])]['role'] for a in review['advisories']
+                          if a['code'] == 'ROOM_NO_EXTERIOR_WINDOW'}, {'kitchen'})
 
     def test_front_setback_stalls_fit_beside_the_entrance_path(self):
         rows = program(levels=2, units=4, per_level=2)
