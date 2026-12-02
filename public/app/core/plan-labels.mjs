@@ -69,6 +69,36 @@ export function roleName(role) {
   return Object.hasOwn(ROLE_NAMES, key) ? ROLE_NAMES[key] : null;
 }
 
+// The example warehouse's zones (core/viewer.js warehouseTemplate) carry their ids
+// only. The visitor's plan and room card named them «qc_inspection»,
+// «bulk_pallet_A»… (launch test 2026-12-02, A-11); these are their Arabic names.
+export const ZONE_NAMES = {
+  envelope: 'صالة المستودع', inbound_docks: 'أرصفة الاستلام', fast_unload: 'التفريغ السريع', unloading: 'التفريغ السريع',
+  inbound_staging: 'تجهيز الوارد', qc_inspection: 'فحص الجودة', crossdock: 'العبور المباشر', replenishment: 'ممر التعبئة',
+  maintenance: 'ورشة الصيانة', bulk_pallet_A: 'تخزين البالتات', pallet_storage: 'تخزين البالتات', medium_shelf_B: 'أرفف متوسطة',
+  shelf_storage: 'أرفف متوسطة', bin_storage_C: 'صناديق القطع الصغيرة', bin_storage: 'صناديق القطع الصغيرة',
+  flow_racks_fast: 'رفوف انسيابية', flow_racks: 'رفوف انسيابية', cold_storage: 'تخزين مبرّد', replen_aisle_main: 'ممر التعبئة الرئيسي',
+  inventory_office: 'مكتب المخزون', it_server_room: 'غرفة الخوادم', meeting_room: 'غرفة اجتماعات', rest_area: 'استراحة الموظفين',
+  lockers: 'خزائن الملابس', batch_picking: 'التقاط بالدفعات', wave_picking: 'التقاط بالموجات', zone_picking: 'التقاط بالمناطق',
+  amr_field: 'مسارات الروبوت', human_picking: 'التقاط يدوي', picking: 'الالتقاط', packing: 'التغليف', labeling_qa: 'الملصقات والتحقق',
+  void_fill: 'حشو الفراغات', consolidation: 'تجميع الطلبات', auto_sorter: 'الفرز الآلي', manual_sort: 'منطقة الفرز',
+  dispatch: 'تجهيز الشحن', dispatch_dhl: 'تجهيز شحن دي إتش إل', dispatch_aramex: 'تجهيز شحن أرامكس', dispatch_smsa: 'تجهيز شحن سمسا',
+  lastmile: 'الميل الأخير', lastmile_lanes: 'مسارات الميل الأخير', wrapping: 'لفّ البالتات', pallet_wrapping: 'لفّ البالتات',
+  outbound_docks: 'أرصفة الصادر', returns: 'المرتجعات', hazmat: 'المواد الخطرة', value_added: 'خدمات مضافة', expansion: 'مساحة التوسع',
+};
+// A space's name for the owner: its own when it is a name, never an id
+// («bulk_pallet_A»); else its zone's or its use's Arabic name; else «فراغ».
+const ID_LIKE = /^[A-Za-z0-9_.#:@-]+$/;
+export function spaceName(name, id, role) {
+  const own = typeof name === 'string' ? name.trim() : '';
+  if (own && !ID_LIKE.test(own)) return own.slice(0, 80);
+  for (const key of [id, own]) {
+    const text = String(key || '');
+    if (Object.hasOwn(ZONE_NAMES, text)) return ZONE_NAMES[text];
+  }
+  return roleName(role) || 'فراغ';
+}
+
 // A readable name from a generated room id, when the loaded version lacks the room.
 export function roomNameFromId(roomId) {
   const id = String(roomId || '');

@@ -5,7 +5,7 @@
    ============================================================ */
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
-import { apartmentJoinery, disposeGuestJoinery, fitGuestCamera, guestFocus, guestFrameScheduler, guestPaving, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { apartmentJoinery, disposeGuestJoinery, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
 import { ACS_PROJECT_CODE_CONTEXT, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
@@ -42,7 +42,7 @@ const orbit=new OrbitControls(camera,renderer.domElement); orbit.enableDamping=t
 renderer.domElement.getAttribute('style');
 renderer.domElement.removeAttribute('style');
 /* ---- متحكّم مشي يعمل على الحاسب والجوال (بلا Pointer Lock) ---- */
-const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0};
+const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0, feet:0, solid:null, door:null};
 function walkLook(dx,dy){
   walkState.yaw   -= dx*0.0032;
   walkState.pitch  = Math.max(-1.3, Math.min(1.3, walkState.pitch - dy*0.0032));
@@ -55,9 +55,17 @@ function walkMove(dt){
   const sp=walkState.speed*walkState.run*dt;
   const fwd=new THREE.Vector3(-Math.sin(walkState.yaw),0,-Math.cos(walkState.yaw));
   const rgt=new THREE.Vector3(Math.cos(walkState.yaw),0,-Math.sin(walkState.yaw));
-  camera.position.addScaledVector(fwd, walkState.vz*sp);
-  camera.position.addScaledVector(rgt, walkState.vx*sp);
-  if(walkState.vy) camera.position.y += walkState.vy*sp;
+  const dx=(fwd.x*walkState.vz+rgt.x*walkState.vx)*sp, dz=(fwd.z*walkState.vz+rgt.z*walkState.vx)*sp;
+  // Walls stop a step (launch test 2026-12-02, A-10), in steps of at most 10 cm
+  // so a long frame never carries the walker across a thin wall.
+  const boxes=walkState.solid?walkState.solid(walkState.feet):null, steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.1));
+  for(let i=0;i<steps&&(dx||dz);i++){
+    const to={x:camera.position.x+dx/steps,z:camera.position.z+dz/steps};
+    const next=boxes?guestWalkStep(camera.position,to,boxes):to;
+    camera.position.x=next.x; camera.position.z=next.z;
+  }
+  if(walkState.vy) walkState.feet += walkState.vy*sp;
+  camera.position.y=walkState.feet+walkState.eye;
 }
 
 let ground=null;
@@ -208,6 +216,7 @@ function setModel(data){
       color:'#'+o.material.color.getHexString()};
     registry[layer].meshes.push(o); if(layer==='DOOR')doorMeshes.push(o);
   });
+  if(walkState.active){walkState.solid=walkSetup().solid;updateVis();}   // a model redrawn mid-walk: its own walls stop the walker
   /* ═══ مصالحة الكاميرا الوحيدة المخوَّلة بعد تحميل نموذج ═══════════════════
      كان هنا: Box3().setFromObject(model) على كل شبكة في مجموعة المبنى بلا فحص
      صلاحية، ثم موضع كاميرا مشتقّ من نصف القطر — و**بلا أي إعادة ضبط لـ
@@ -497,9 +506,10 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   const shown=floor=>(floorSel==='all'||floor===floorSel)&&!(roofKeys&&roofKeys.has(floor));
   for(const l in registry){const r=registry[l];
   const cut=window.ACS?.guest&&guestCameraMode==='cutaway',warehouse=cut&&guestIsWarehouse();
-  r.meshes.forEach(m=>{m.visible=r.visible&&shown(m.userData.floor)&&(!cut||visibleInGuestCut(m.name,warehouse));});}
+  const walking=walkState.active&&l==='DOOR';   // walking, the doorways stand open (a loading dock's door stays shut)
+  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&shown(m.userData.floor)&&(!cut||visibleInGuestCut(m.name,warehouse));});}
   if(guestJoinery)for(const mesh of guestJoinery.children){
-    mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor);
+    mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor)&&!(walkState.active&&mesh.userData.sourceLayer==='DOOR');
   }
 }
 
@@ -1164,17 +1174,103 @@ const keys={};addEventListener('keydown',e=>keys[e.code]=true);addEventListener(
 const headLamp=new THREE.PointLight(0xfff2d8,0,26,2); scene.add(headLamp);
 
 const walkHUD=document.getElementById('walkHUD');
+/* Launch test 2026-12-02 (A-10): the walk began at the middle of the building,
+   inside its core, on a blank view, and walked through walls; on a phone ✕ and
+   🏃 sat under the bottom bar and the sliders under the top bar.
+   It now begins on the entrance storey, outside the entrance door and facing it;
+   the walls, windows, furniture and objects of the storey stop a step; and its
+   controls keep clear of the bars around the view. */
+const WALK_SOLID_LAYERS=['WALL','WINDOW','FURN','OBJ'];
+const STREET_FRONT={N:{x:0,z:-1},S:{x:0,z:1},E:{x:1,z:0},W:{x:-1,z:0}};
+function walkSetup(){
+  const levels=(lastBuilding?.levels||[]).filter(l=>Number.isInteger(l?.index));
+  const own=levels.filter(l=>l.index>=0), storey=(own.length?own:levels).slice().sort((a,b)=>a.index-b.index)[0];
+  const fh=Number(lastBuilding?.floor_height)||((Number(lastBuilding?.wall_h)||3)+0.2);
+  const feet=storey?(Number.isFinite(storey.elevation)?storey.elevation:storey.index*fh):0;
+  const fkey=storey?'F'+storey.index:null;
+  const boxes=[];
+  const shut=doorMeshes.filter(mesh=>/^dock/.test(String(mesh.name).split('|')[3]||''));   // a loading dock's door stays shut
+  for(const layer of [...WALK_SOLID_LAYERS,'DOCK']){const r=layer==='DOCK'?{visible:registry.DOOR?.visible,meshes:shut}:registry[layer];if(!r||!r.visible)continue;
+    for(const mesh of r.meshes){const box=new THREE.Box3().setFromObject(mesh);if(!box.isEmpty()&&Number.isFinite(box.min.x+box.max.x+box.min.z+box.max.z))boxes.push(box);}}
+  let cache=null,cacheFeet=NaN;
+  const solid=at=>{if(cache&&Math.abs(at-cacheFeet)<0.05)return cache;cacheFeet=at;return (cache=guestWalkBand(boxes,at));};
+  const blocked=(x,z)=>solid(feet).some(b=>x+GUEST_WALK_BODY>b.min.x&&x-GUEST_WALK_BODY<b.max.x&&z+GUEST_WALK_BODY>b.min.z&&z-GUEST_WALK_BODY<b.max.z);
+  const rooms=(storey&&lastBuilding?.floors?.[storey.template]?.rooms)||[];
+  const industrial=/warehouse|industrial|factory|logistic/.test(String(lastBuilding?.meta?.type||'').toLowerCase());
+  const walled=room=>Array.isArray(room?.rect)&&room.rect.length===4&&room.rect.every(Number.isFinite)&&
+    !(Array.isArray(room.walls)?room.walls.length===0:room.walls==='none'||room.walls==='line'||(room.walls==null&&industrial&&room.role));
+  const enclosed=(x,z)=>rooms.some(room=>walled(room)&&x>room.rect[0]&&x<room.rect[0]+room.rect[2]&&z>room.rect[1]&&z<room.rect[1]+room.rect[3]);
+  const doors=[];
+  for(const mesh of doorMeshes){
+    const [,floor,roomId,index='']=String(mesh.userData?.tag||mesh.name||'').split('|');
+    if(floor!==fkey||/^dock/.test(index))continue;
+    const box=new THREE.Box3().setFromObject(mesh),c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());
+    const room=rooms.find(r=>String(r?.id)===roomId),door=room?.doors?.[Number(index)]||{};
+    doors.push({x:c.x,z:c.z,alongX:size.x>=size.z,label:[door.id,door.name,door.kind,roomId,room?.role,room?.name].filter(v=>typeof v==='string').join(' ')});
+  }
+  const edge=lastBuilding?.meta?.acs_apartment?.street_edge||lastBuilding?.meta?.street_edge;
+  const front=STREET_FRONT[edge]||STREET_FRONT.N;
+  const door=guestEntrance(doors,enclosed,front);
+  let start=door?guestWalkStart(door,blocked):null;
+  if(!start){
+    // No door to the outside: from the street side of the storey, facing it.
+    const fp=new THREE.Box3();rooms.forEach(r=>{if(walled(r)){fp.expandByPoint(new THREE.Vector3(r.rect[0],0,r.rect[1]));fp.expandByPoint(new THREE.Vector3(r.rect[0]+r.rect[2],0,r.rect[1]+r.rect[3]));}});
+    const c=fp.isEmpty()?bounds.c.clone():fp.getCenter(new THREE.Vector3()),half=fp.isEmpty()?bounds.r:Math.abs(front.x)*(fp.max.x-fp.min.x)/2+Math.abs(front.z)*(fp.max.z-fp.min.z)/2;
+    for(const d of [4,3,6,2,8]){const x=c.x+front.x*(half+d),z=c.z+front.z*(half+d);if(!blocked(x,z)){start={x,z,yaw:Math.atan2(front.x,front.z)};break;}}
+    start=start||{x:c.x+front.x*(half+4),z:c.z+front.z*(half+4),yaw:Math.atan2(front.x,front.z)};
+  }
+  return {start,feet,solid,door:door?{label:door.label,x:door.x,z:door.z}:null};
+}
+// The walk's controls keep clear of the bars around the view: below the project
+// bar at the top, above the phone's bottom bar, left of the desktop side panel.
+function walkInsets(){
+  // The bars are fixed in place (no offsetParent): drawn means a size and not hidden.
+  const shown=el=>{const r=el?.getBoundingClientRect?.();if(!r||!(r.width>0&&r.height>0))return null;
+    const style=getComputedStyle(el);return style.display==='none'||style.visibility==='hidden'?null:r;};
+  const banner=shown(document.getElementById('acsGuestBanner'));
+  const docks=['panelToggle','mobileToolsToggle'].map(id=>shown(document.getElementById(id))).filter(r=>r&&r.top>innerHeight/2);
+  const panel=innerWidth>820?shown(document.getElementById('left')):null;
+  return {top:banner&&banner.top<innerHeight*0.3?Math.ceil(banner.bottom):0,
+    bottom:docks.length?Math.max(0,Math.ceil(innerHeight-Math.min(...docks.map(r=>r.top)))):0,
+    right:panel&&panel.left>innerWidth/2?Math.ceil(innerWidth-panel.left):0};
+}
+function placeWalkHUD(){
+  const {top,bottom,right}=walkInsets(),at=(id,prop,px)=>{const el=document.getElementById(id);if(el)el.style[prop]=px+'px';};
+  at('walkOpts','top',top+12); at('joy','bottom',bottom+26); at('walkBtns','bottom',bottom+26); at('walkBtns','right',right+18);
+}
+function clearWalkHUD(){
+  // Read before removing: Blink serialises style lazily (see the canvas above).
+  for(const id of ['walkOpts','joy','walkBtns']){const el=document.getElementById(id);if(el){el.getAttribute('style');el.removeAttribute('style');}}
+}
+// The hint for this device: the round pad on a phone, the keys on a computer.
+function walkHintText(){
+  return globalThis.matchMedia?.('(pointer: coarse)')?.matches===true
+    ?'الدائرة: ادفعها لتمشي · اسحب الشاشة لتنظر حولك · ✕ للخروج'
+    :'الأسهم أو WASD للمشي والالتفات · اسحب بالفأرة لتنظر حولك · ✕ للخروج';
+}
 function startWalk(){
   globalThis.window?.ACS?.requestGuestRender?.();
-  walkState.active=true; walkHUD.classList.add('on');
-  orbit.enabled=false;
-  const c=bounds.c;
-  camera.position.set(c.x, (model? new THREE.Box3().setFromObject(model).min.y : 0) + walkState.eye, c.z);
-  walkState.yaw=0; walkState.pitch=0; applyWalkCamera();
+  walkState.active=true; walkHUD.classList.add('on'); placeWalkHUD();
+  document.getElementById('walkHint').textContent=walkHintText();
+  orbit.enabled=false; fly.on=false;
+  // A walk is of the whole building: a cut or a single storey shown before is put back.
+  if(window.ACS?.guest&&(guestCameraMode==='cutaway'||floorSel!=='all')){
+    guestFocusTarget=null; guestCameraMode='exterior'; floorSel='all';
+    for(const button of document.querySelectorAll('#floors [data-floor]')){
+      button.classList.toggle('active',button.dataset.floor==='all');button.setAttribute('aria-pressed',String(button.dataset.floor==='all'));}
+    window.dispatchEvent(new CustomEvent('acs:guest-view',{detail:guestViewState()}));
+  }
+  const setup=walkSetup();
+  walkState.feet=setup.feet; walkState.solid=setup.solid; walkState.door=setup.door;
+  walkState.vx=walkState.vz=walkState.vy=0;
+  camera.clearViewOffset?.();
+  camera.position.set(setup.start.x, setup.feet+walkState.eye, setup.start.z);
+  walkState.yaw=setup.start.yaw; walkState.pitch=0; applyWalkCamera();
   camera.fov=+document.getElementById('optFov').value; camera.updateProjectionMatrix();
+  updateVis();
 }
-function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orbit.enabled=true;
-  camera.fov=52; camera.updateProjectionMatrix(); }
+function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.classList.remove('on'); clearWalkHUD(); orbit.enabled=true;
+  camera.fov=52; camera.updateProjectionMatrix(); updateVis(); }
 
 /* النظر بالسحب (فأرة/لمس) داخل وضع المشي */
 (function(){
@@ -1233,7 +1329,9 @@ function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orb
 })();
 
 function walkStep(dt){
-  const f=(keys.KeyW?1:0)-(keys.KeyS?1:0), s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  const f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0), s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  // The left and right arrows turn, as in the approved model's walk.
+  const turn=(keys.ArrowLeft?1:0)-(keys.ArrowRight?1:0); if(turn) walkState.yaw+=turn*1.6*Math.min(dt,0.1);
   const q=(keys.KeyQ||keys.Space?1:0)-(keys.KeyE||keys.ShiftLeft?1:0);
   /* تنعيم: نقترب من السرعة المطلوبة تدريجياً فتبدو الحركة سلسة لا مفاجئة */
   if(walkState.tx===undefined){walkState.tx=0;walkState.tz=0;}
@@ -1262,7 +1360,7 @@ addEventListener('drop',e=>{e.preventDefault();drop.style.display='none';
 addEventListener('resize',()=>{globalThis.window?.ACS?.requestGuestRender?.();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
   /* updateStyle=false: الأبعاد من ورقة الأنماط (#app > canvas)، فلا يكتب
      three.js سمة style على الكانفس. */
-  renderer.setSize(innerWidth,innerHeight,false);if(window.ACS?.guest&&model&&!walkState.active)guestFrame();});
+  renderer.setSize(innerWidth,innerHeight,false);if(walkState.active)placeWalkHUD();if(window.ACS?.guest&&model&&!walkState.active)guestFrame();});
 let last=performance.now();
 /* ==================================================================
    الواقع الافتراضي — Meta Quest 3 وغيرها عبر WebXR
@@ -2872,6 +2970,10 @@ window.ACS.showExample = showResidentialExample;
 window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
 window.ACS.guestViewState=guestViewState;
+// «تجوّل في المثال» on the first-visit card starts the walk (launch test 2026-12-02).
+window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
+window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,door:walkState.door,
+  position:camera.position.toArray(),hint:document.getElementById('walkHint')?.textContent||''});
 window.ACS.quickColourControls=o=>(o?.isMesh&&o.userData?.tag?quickColourControls(o):[]);
 window.ACS.viewportBusy=()=>walkState.active||TOOL!=='none'||noteMode;
 window.ACS.applyLocalEdit=applyLocalEdit;

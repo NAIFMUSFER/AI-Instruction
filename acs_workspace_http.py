@@ -47,18 +47,32 @@ MAX_PROVIDER_CALLS = 12        # the most one quick generation may use, resumes 
 BEYOND_QUICK_MESSAGE = "هذا المشروع أكبر مما يرسمه التوليد السريع ضمن حده الأعلى (12 طلبًا)، فتوقف قبل اكتمال المخطط."
 
 
+RUNNING_KINDS = {"design": "design", "generate": "generate", "resume": "generate", "chat_edit": "chat_edit"}
+
+
 def _running_job(store, project_id):
     """The project's one RUNNING job (the database allows one), so any device
-    the owner opens follows it; None when there is none or the read fails."""
+    the owner opens follows it; None when there is none or the read fails.
+
+    Launch test 2026-12-02: another device that opened the project during a design
+    showed an empty description, «لا يوجد مخطط بعد» and the paid quick options. The
+    job's kind and the brief it was given (the owner's own, by the jobs table's RLS)
+    travel with it, so the page shows the running design as the starting one did."""
     try:
         rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
-                              + "&state=eq.RUNNING&select=id,checkpoint,created_at&limit=1")
+                              + "&state=eq.RUNNING&select=id,checkpoint,created_at,"
+                              "action:resume_command->>action,brief:resume_command->>brief&limit=1")
     except PlanError:
         return None
     row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
     if not row or not isinstance(row.get("id"), str):
         return None
-    return {"id": row["id"], "design": DESIGNER.is_designer(row), "created_at": row.get("created_at")}
+    design = DESIGNER.is_designer(row)
+    action = _flat(row, "action", "resume_command", "action")
+    brief = _flat(row, "brief", "resume_command", "brief")
+    return {"id": row["id"], "design": design, "created_at": row.get("created_at"),
+            "kind": "design" if design else RUNNING_KINDS.get(action, "generate"),
+            "brief": brief if isinstance(brief, str) and 0 < len(brief) <= 20000 else None}
 
 
 # A listing selects JSON paths, not whole checkpoints: a quick generation's
@@ -459,6 +473,9 @@ def _job_view(row):
                           or DESIGNER.message(row.get("error_code"))
                           or SERVICE.geometry_failure_message(row.get("error_code"))) if failed else None,
         "phase": row.get("phase"), "progress": row.get("progress"),
+        # When the job was created: the page's clock counts from it on every device
+        # and every reopening, not from when the page was opened (launch test 2026-12-02).
+        "created_at": row.get("created_at"),
         "provider_calls": row.get("provider_calls", 0),
         "can_resume": not reading and bool(row.get("checkpoint") or can_restart) and state == "FAILED" and _resumable_failure(row.get("error_code"), row.get("checkpoint")) and not row.get("resumed_by"),
         "choice": None if reading else _choice(row),

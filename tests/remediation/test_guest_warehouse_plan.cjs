@@ -1,0 +1,48 @@
+'use strict';
+// Launch test 2026-12-02 (A-11): the visitor's «مستودع تجريبي» plan named its
+// zones by their ids («qc_inspection», «bulk_pallet_A», «envelope»…), in the
+// drawing, in «أسماء الفراغات المرقّمة» and in the room list. Served like
+// production (real CSP, every backend request aborted), at phone and desktop
+// size: every name the visitor reads on the plan is Arabic, the hall around the
+// zones is not named over them, and a tapped zone is named in Arabic too.
+const assert=require('node:assert/strict');
+const PW=require('../../tools/pw_chromium.js');
+const G=require('./lib_guest_browser.cjs');
+const ORIGIN='https://acs-guest-warehouse-plan.test';
+
+async function run(browser,size){
+ const {context,backend}=await G.guestContext(browser,size,ORIGIN);
+ const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
+ await G.press(page,size,'#guestStart');
+ await G.press(page,size,'#guestWarehouse');
+ await page.waitForFunction(()=>window.ACS.exportModel()?.site?.w===120&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete');
+ assert.match(await page.locator('#acsGuestStatus').textContent(),/مستودع تجريبي/);
+ await G.press(page,size,'#guestPlan');
+ await page.locator('#guestPlanDialog[open] svg').waitFor();
+ const read=await page.evaluate(()=>({
+  drawing:[...document.querySelectorAll('#guestPlanViewport svg text')].map(n=>n.textContent.trim()).filter(Boolean),
+  titles:[...document.querySelectorAll('#guestPlanViewport [data-room-key] title')].map(n=>n.textContent),
+  key:document.querySelector('#guestPlanKey p')?.textContent||'',
+  rooms:[...document.querySelectorAll('#guestPlanRoom option')].map(o=>o.textContent).slice(1),
+ }));
+ const latin=/[A-Za-z]/;
+ assert.ok(read.rooms.length>=30,size.name+': the zones are listed ('+read.rooms.length+')');
+ for(const [where,list] of [['drawing',read.drawing],['titles',read.titles],['rooms',read.rooms],['key',[read.key]]])
+  for(const text of list)assert.doesNotMatch(text,latin,size.name+': '+where+' is Arabic: «'+text+'»');
+ for(const name of ['فحص الجودة','تخزين البالتات','أرصفة الاستلام','أرصفة الصادر','مكتب المخزون'])
+  assert.ok(read.rooms.some(r=>r.includes(name)),size.name+': «'+name+'» is in the room list');
+ // The hall holds every zone: it comes last and is not named over them.
+ assert.match(read.rooms.at(-1),/صالة المستودع/,size.name+': the hall around the zones is listed last');
+ assert.ok(!read.drawing.includes('صالة المستودع'),size.name+': the hall is not named over the zones');
+ await page.locator('#guestPlanRoom').selectOption({index:3});
+ assert.doesNotMatch(await page.locator('#guestPlanDetails').textContent(),latin,size.name+': a chosen zone is named in Arabic');
+ assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
+ await context.close();
+ console.log('PASS '+size.name+': the example warehouse plan names every zone in Arabic');
+}
+
+(async()=>{
+ const browser=await PW.launch();
+ try{for(const size of G.SIZES)await run(browser,size);}
+ finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exit(1);});
