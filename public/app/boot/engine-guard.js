@@ -466,21 +466,47 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   /* BEGIN GENERATED GUEST PLANS */
   var guestPlans = {"villa":{"revision":"plan_2f9be76895a149dea97c0375a8cfd72e","hash":"2e363de60f5789596ea31c566aadd07458cdeb71b8cf45aa6bcb535056fd3593","levels":[{"index":0,"template":"home","elevation":0},{"index":1,"template":"home","elevation":4.2}],"rooms":{"home":[{"rect":[0,0,8,8],"name":"مجلس العائلة","id":"living"},{"rect":[8,0,4,8],"name":"نواة درج — المسار الرأسي غير متحقق","id":"stairs"}]}},"warehouse":{"revision":"plan_ea80f4b496ab4c7a86b1faa9ef40ee9a","hash":"9ebd2862038c49fae1f455cbc057bf75df58fe4c95a862906e2d193e3c7ecd9f","levels":[{"index":0,"template":"ground","elevation":0}],"rooms":{"ground":[{"rect":[0,0,14,16],"name":"التخزين","id":"storage"},{"rect":[14,0,6,16],"name":"الشحن","id":"dispatch"}]}}};
   /* END GENERATED GUEST PLANS */
+  // Launch test 2026-12-02: on a phone the 3D studio takes about 3 s to open, and
+  // the schematic below («…غير متاحة في هذا العرض البديل», «إعادة محاولة العرض»)
+  // flashed for those seconds as though the 3D had failed. While the 3D is only
+  // loading, the guest sees a short loading card; the schematic and its retry come
+  // when the 3D has failed, or is still not open after GUEST_FALLBACK_DELAY_MS.
+  var GUEST_FALLBACK_DELAY_MS=8000;
+  function webglFailure(e){return /WebGL|creating.*context/i.test((e&&e.message)||'');}
   function guestFallback(){
     if(!window.ACS.guest||window.ACS.guestWorkspaceReady||byId('acsGuestFallback'))return;
     document.body.classList.add('acs-guest-fallback-active');
+    var own=!!window.ACS_AUTH.guestProjectId;
+    var loading=document.createElement('section');loading.id='acsGuestFallback';
+    loading.setAttribute('data-engine-state','loading');loading.setAttribute('aria-busy','true');
+    loading.innerHTML='<div class="guest-fallback-card guest-fallback-loading"><div><p class="guest-fallback-brand" lang="en">ACS</p><h1>'+(own?'مشروعك المحلي':'مثال ثلاثي الأبعاد')+'</h1>'
+      +'<p id="acsGuestFallbackStatus" role="status">'+(own?'جارٍ فتح مساحة التصميم…':'جارٍ فتح المجسّم ثلاثي الأبعاد…')+'</p><span class="guest-fallback-spinner" aria-hidden="true"></span></div></div>';
+    document.body.appendChild(loading);
+    var timer=setTimeout(function(){guestSchematic(false);},GUEST_FALLBACK_DELAY_MS);
+    window.ACS.guestBootFailure=function(){clearTimeout(timer);guestSchematic(true);};
+    var own3d=own?(window.ACS_BOOT_ERRORS||[]).length>0:(window.ACS_BOOT_ERRORS||[]).some(webglFailure);
+    if(own3d){window.ACS.guestBootFailure();return;}
+    window.addEventListener('error',function(e){if(webglFailure(e)&&byId('acsGuestFallback'))window.ACS.guestBootFailure();});
+  }
+  // The schematic (or, for a guest's own project, the retry card), in place of the
+  // loading card: failed says the 3D could not run here.
+  function guestSchematic(failed){
+    var current=byId('acsGuestFallback');
+    if(!window.ACS.guest||window.ACS.guestWorkspaceReady||!current)return;
+    if(current.getAttribute('data-engine-state')!=='loading'){if(failed&&window.ACS.guestFallbackFailed)window.ACS.guestFallbackFailed();return;}
+    current.remove();
     if(window.ACS_AUTH.guestProjectId){
-      var loading=document.createElement('section');loading.id='acsGuestFallback';
-      loading.innerHTML='<div class="guest-fallback-card"><div><h1>مشروعك المحلي</h1><p id="acsGuestFallbackStatus" role="status">جارٍ فتح مساحة التصميم…</p><button type="button" id="guestFallbackReload">إعادة المحاولة</button></div></div>';
+      var loading=document.createElement('section');loading.id='acsGuestFallback';loading.setAttribute('data-engine-state','waiting');
+      loading.innerHTML='<div class="guest-fallback-card"><div><h1>مشروعك المحلي</h1><p id="acsGuestFallbackStatus" role="status">ما زالت مساحة التصميم تُفتح…</p><button type="button" id="guestFallbackReload">إعادة المحاولة</button></div></div>';
       document.body.appendChild(loading);
       byId('guestFallbackReload').onclick=function(){location.reload();};
-      window.ACS.guestBootFailure=function(){byId('acsGuestFallbackStatus').textContent='تعذّر تشغيل الاستوديو. جرّب متصفحًا يدعم العرض ثلاثي الأبعاد.';};
-      if((window.ACS_BOOT_ERRORS||[]).length)window.ACS.guestBootFailure();
+      window.ACS.guestFallbackFailed=function(){var s=byId('acsGuestFallbackStatus');if(s){s.textContent='تعذّر تشغيل الاستوديو. جرّب متصفحًا يدعم العرض ثلاثي الأبعاد.';s.setAttribute('role','alert');}loading.setAttribute('data-engine-state','unavailable');};
+      if(failed)window.ACS.guestFallbackFailed();
       return;
     }
     var controls=document.querySelectorAll('#left button,#left input,#left textarea,#left select,#camBar button');
     for(var i=0;i<controls.length;i++)if(!controls[i].disabled){controls[i].disabled=true;controls[i].setAttribute('data-guest-boot-disabled','1');}
-    var panel=document.createElement('section');panel.id='acsGuestFallback';panel.setAttribute('aria-label','تجربة محلية ثنائية الأبعاد');
+    var panel=document.createElement('section');panel.id='acsGuestFallback';panel.setAttribute('aria-label','تجربة محلية ثنائية الأبعاد');panel.setAttribute('data-engine-state','waiting');
     panel.innerHTML='<div class="guest-fallback-card"><div class="guest-fallback-controls"><h1>مخطط المبنى</h1>'
       +'<p id="acsGuestFallbackStatus" role="status">جارٍ تجهيز العرض ثلاثي الأبعاد. يمكنك استعراض المثال التوضيحي أدناه الآن.</p>'
       +'<div class="guest-fallback-actions" aria-label="أمثلة محلية"><button type="button" data-plan="apartment">عمارة 20 × 25 م</button><button type="button" data-plan="villa">فيلا</button><button type="button" data-plan="warehouse">مستودع</button><label for="guestFallbackFloor">الطابق</label><select id="guestFallbackFloor"></select></div></div>'
@@ -584,15 +610,13 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     setPlan(active);
     byId('guestFallbackReload').addEventListener('click',function(){location.reload();});
     function failure(message){var status=byId('acsGuestFallbackStatus');if(status){status.textContent=message;status.setAttribute('role','alert');panel.setAttribute('data-engine-state','unavailable');}}
-    window.ACS.guestBootFailure=function(){failure('تعذّر تشغيل العرض ثلاثي الأبعاد في هذا المتصفح. يمكنك تكبير مخطط كل دور وتنزيله.');};
-    var errors=window.ACS_BOOT_ERRORS||[];
-    if(errors.some(function(e){return /WebGL|creating.*context/i.test(e.message||'');}))window.ACS.guestBootFailure();
-    window.addEventListener('error',function(e){if(/WebGL|creating.*context/i.test(e.message||''))window.ACS.guestBootFailure();});
+    window.ACS.guestFallbackFailed=function(){failure('تعذّر تشغيل العرض ثلاثي الأبعاد في هذا المتصفح. يمكنك تكبير مخطط كل دور وتنزيله.');};
+    if(failed)window.ACS.guestFallbackFailed();
   }
-  // A guest sees the read-only schematic as soon as the HTML is parsed.
-  // DOMContentLoaded waits for the whole static module graph (three.module.js
-  // included): about 4 s later on a slow phone link. guestFallback is idempotent,
-  // so the normal entry path at DOMContentLoaded finds the panel already there.
+  // A guest sees the loading card (then, if need be, the read-only schematic) as
+  // soon as the HTML is parsed. DOMContentLoaded waits for the whole static module
+  // graph: about 4 s later on a slow phone link. guestFallback is idempotent, so the
+  // normal entry path at DOMContentLoaded finds the card already there.
   if(window.ACS.guest&&document.readyState==='loading'){
     document.addEventListener('readystatechange',function early(){
       if(document.readyState==='loading')return;

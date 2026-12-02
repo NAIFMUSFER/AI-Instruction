@@ -110,8 +110,11 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   assert.equal(await page.locator('.cw-designer-viewer-floors button[aria-pressed=true]').textContent(),'الأول');
   await page.click('text=المنظر العام');assert.equal((await inspect()).cut,null);
   await page.click('text=تجوّل بالداخل');state=await inspect();
-  assert.ok(Math.abs(state.camera[1]-(state.floors[0].floor+state.eyeHeight))<1e-6&&Math.abs(state.camera[0])<1e-6&&Math.abs(state.camera[2])<1e-6,
-    'with no camera inside, the walk starts in the middle of the ground floor at eye height: '+state.camera);
+  // Launch test C-7: the eye is 1.6 m above the floor's top face (the slab top, 0.00),
+  // not above the storey's lowest part (the slab's underside, −0.20).
+  assert.ok(Math.abs(state.floors[0].floor+.2)<1e-6,'the ground storey reaches down to its slab underside: '+state.floors[0].floor);
+  assert.ok(Math.abs(state.floor)<1e-6&&Math.abs(state.camera[1]-state.eyeHeight)<1e-6&&Math.abs(state.camera[0])<1e-6&&Math.abs(state.camera[2])<1e-6,
+    'with no camera inside, the walk starts in the middle of the ground floor, the eye 1.6 m above its floor: '+state.camera+' on '+state.floor);
   await page.click('text=إنهاء التجول');await page.evaluate(()=>window.dispose());
   assert.deepEqual(errors,[],'no page errors');
   console.log('PASS: a villa without roof or cameras gets views, floors cut at plan height, a working roof button, and a ground-floor walk');

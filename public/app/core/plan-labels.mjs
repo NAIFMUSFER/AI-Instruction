@@ -52,6 +52,11 @@ export const ROLE_NAMES = {
   receiving: 'الاستلام', shipping: 'الشحن', staging: 'التجهيز', packing: 'التعبئة', outbound: 'الصادر',
   expansion: 'مساحة التوسع', truck_yard: 'ساحة الشاحنات', open_office: 'مكاتب مفتوحة', meeting_room: 'غرفة اجتماعات',
   admin: 'الإدارة', fire_safety: 'غرفة الحريق والسلامة', aisle: 'ممر الرفوف',
+  // Live QA 2026-12-02: the version comparison listed «electrical, guard…» raw.
+  electrical: 'غرفة الكهرباء', electrical_room: 'غرفة الكهرباء', guard: 'غرفة الحارس', security: 'الأمن',
+  warehouse: 'المستودع', loading: 'التحميل', loading_bay: 'منطقة التحميل', dock: 'رصيف', docks: 'الأرصفة',
+  cold_store: 'التخزين المبرّد', chiller: 'غرفة التبريد', pump_room: 'غرفة المضخات', generator: 'غرفة المولد',
+  workshop: 'ورشة', battery_charging: 'شحن البطاريات', waste: 'النفايات', mezzanine: 'الميزانين', anteroom: 'غرفة عازلة',
   // schools, mosques, hotels
   classroom: 'فصل دراسي', library: 'مكتبة', canteen: 'مقصف', staff_room: 'غرفة المعلمين', reception: 'استقبال',
   restaurant: 'مطعم', suite: 'جناح', prayer_hall: 'مصلى', women_prayer_hall: 'مصلى النساء', wudu_male: 'ميضأة الرجال',
@@ -67,6 +72,36 @@ export const ROLE_NAMES = {
 export function roleName(role) {
   const key = String(role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   return Object.hasOwn(ROLE_NAMES, key) ? ROLE_NAMES[key] : null;
+}
+
+// The example warehouse's zones (core/viewer.js warehouseTemplate) carry their ids
+// only. The visitor's plan and room card named them «qc_inspection»,
+// «bulk_pallet_A»… (launch test 2026-12-02, A-11); these are their Arabic names.
+export const ZONE_NAMES = {
+  envelope: 'صالة المستودع', inbound_docks: 'أرصفة الاستلام', fast_unload: 'التفريغ السريع', unloading: 'التفريغ السريع',
+  inbound_staging: 'تجهيز الوارد', qc_inspection: 'فحص الجودة', crossdock: 'العبور المباشر', replenishment: 'ممر التعبئة',
+  maintenance: 'ورشة الصيانة', bulk_pallet_A: 'تخزين البالتات', pallet_storage: 'تخزين البالتات', medium_shelf_B: 'أرفف متوسطة',
+  shelf_storage: 'أرفف متوسطة', bin_storage_C: 'صناديق القطع الصغيرة', bin_storage: 'صناديق القطع الصغيرة',
+  flow_racks_fast: 'رفوف انسيابية', flow_racks: 'رفوف انسيابية', cold_storage: 'تخزين مبرّد', replen_aisle_main: 'ممر التعبئة الرئيسي',
+  inventory_office: 'مكتب المخزون', it_server_room: 'غرفة الخوادم', meeting_room: 'غرفة اجتماعات', rest_area: 'استراحة الموظفين',
+  lockers: 'خزائن الملابس', batch_picking: 'التقاط بالدفعات', wave_picking: 'التقاط بالموجات', zone_picking: 'التقاط بالمناطق',
+  amr_field: 'مسارات الروبوت', human_picking: 'التقاط يدوي', picking: 'الالتقاط', packing: 'التغليف', labeling_qa: 'الملصقات والتحقق',
+  void_fill: 'حشو الفراغات', consolidation: 'تجميع الطلبات', auto_sorter: 'الفرز الآلي', manual_sort: 'منطقة الفرز',
+  dispatch: 'تجهيز الشحن', dispatch_dhl: 'تجهيز شحن دي إتش إل', dispatch_aramex: 'تجهيز شحن أرامكس', dispatch_smsa: 'تجهيز شحن سمسا',
+  lastmile: 'الميل الأخير', lastmile_lanes: 'مسارات الميل الأخير', wrapping: 'لفّ البالتات', pallet_wrapping: 'لفّ البالتات',
+  outbound_docks: 'أرصفة الصادر', returns: 'المرتجعات', hazmat: 'المواد الخطرة', value_added: 'خدمات مضافة', expansion: 'مساحة التوسع',
+};
+// A space's name for the owner: its own when it is a name, never an id
+// («bulk_pallet_A»); else its zone's or its use's Arabic name; else «فراغ».
+const ID_LIKE = /^[A-Za-z0-9_.#:@-]+$/;
+export function spaceName(name, id, role) {
+  const own = typeof name === 'string' ? name.trim() : '';
+  if (own && !ID_LIKE.test(own)) return own.slice(0, 80);
+  for (const key of [id, own]) {
+    const text = String(key || '');
+    if (Object.hasOwn(ZONE_NAMES, text)) return ZONE_NAMES[text];
+  }
+  return roleName(role) || 'فراغ';
 }
 
 // A readable name from a generated room id, when the loaded version lacks the room.
@@ -163,4 +198,58 @@ export function roomLabelLayout(name, w, d, {min = .18, max = .62, size = null} 
   const items = best.lines.map((line, i) => ({kind: 'name', text: line, size: floor(best.size), offset: round(top + best.size * 1.2 * (i + .5))}));
   if (best.dims) items.push({kind: 'size', text: best.dims, size: floor(best.small), offset: round(top + best.lines.length * best.size * 1.2 + best.small * .65)});
   return {vertical: best.vertical, along: round(best.along), items};
+}
+
+// ---------------------------------------------------------------- plan view ----
+// Launch test 2026-12-02 (W-5): the warehouse's 90 × 84 m plot filled the review
+// plan, so its 12 × 8 m office read as specks with names cut off, and the plan had
+// no zoom. A plot larger than PLAN_FIT_SITE_M opens on the floor's own rooms; the
+// plan zooms (in steps, or a pinch) and pans, and names are laid out for the part
+// in view, so a name that does not fit yet fits once zoomed in.
+export const PLAN_FIT_SITE_M = 40;
+export const PLAN_MIN_VIEW_M = 4;          // the closest zoom: 4 m across
+const viewPad = (w, d) => Math.max(w, d) * .035;
+// The whole plot with its usual margin: [x, y, w, h] in plan metres (y = z).
+export function wholePlotView(site) {
+  const w = Number(site?.w) || 0, d = Number(site?.d) || 0, pad = viewPad(w, d);
+  return [-pad, -pad, w + 2 * pad, d + 2 * pad];
+}
+// The plan's opening view: the whole plot, or on a large plot the rooms of the floor
+// shown (their bounding box and a margin), when that is a real zoom. force: the rooms
+// whatever the plot's size («المبنى»).
+export function planFitView(site, rects, {force = false} = {}) {
+  const whole = wholePlotView(site);
+  const rows = (rects || []).filter(r => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite) && r[2] > 0 && r[3] > 0);
+  if ((!force && Math.max(Number(site?.w) || 0, Number(site?.d) || 0) <= PLAN_FIT_SITE_M) || !rows.length) return whole;
+  const x0 = Math.min(...rows.map(r => r[0])), z0 = Math.min(...rows.map(r => r[1]));
+  const x1 = Math.max(...rows.map(r => r[0] + r[2])), z1 = Math.max(...rows.map(r => r[1] + r[3]));
+  const margin = Math.max(2, Math.max(x1 - x0, z1 - z0) * .06);
+  const box = [x0 - margin, z0 - margin, x1 - x0 + 2 * margin, z1 - z0 + 2 * margin];
+  return force || box[2] * box[3] < whole[2] * whole[3] * .85 ? box : whole;
+}
+// Zoom a view by `factor` (> 1 closer) about the point `at` [x, y], which stays put,
+// kept between PLAN_MIN_VIEW_M across and the whole plot.
+export function zoomView(view, factor, at, whole) {
+  const [x, y, w, h] = view, limit = Math.max(whole[2], whole[3]);
+  let k = 1 / factor;
+  if (Math.max(w, h) * k < PLAN_MIN_VIEW_M) k = PLAN_MIN_VIEW_M / Math.max(w, h);
+  if (Math.max(w, h) * k > limit) k = limit / Math.max(w, h);
+  const [ax, ay] = at || [x + w / 2, y + h / 2];
+  return panView([ax - (ax - x) * k, ay - (ay - y) * k, w * k, h * k], 0, 0, whole);
+}
+// Move a view by (dx, dy) metres, never wholly off the plot.
+export function panView(view, dx, dy, whole) {
+  const [x, y, w, h] = view;
+  const clamp = (v, lo, hi) => lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v));
+  return [clamp(x + dx, whole[0] - w / 2, whole[0] + whole[2] - w / 2), clamp(y + dy, whole[1] - h / 2, whole[1] + whole[3] - h / 2), w, h];
+}
+// Launch test 2026-12-02 (C-3): an outside door named as an emergency exit is
+// labelled on the plan, outside its wall, along it. line: [x1, y1, x2, y2] of the
+// door; outward: the side away from the building (+1 larger x or y, −1 smaller).
+export const EXIT_WORDS = 'مخرج طوارئ';
+export function exitLabelAt(line, outward, size) {
+  const [x1, y1, x2, y2] = line, along = Math.abs(x2 - x1) >= Math.abs(y2 - y1), gap = size * .9;
+  const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+  return along ? {x: cx, y: cy + outward * (gap + size / 2), vertical: false}
+    : {x: cx + outward * (gap + size / 2), y: cy, vertical: true};
 }

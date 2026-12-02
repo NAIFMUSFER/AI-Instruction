@@ -105,6 +105,7 @@ jobs:
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_brief_requirements.py \
                    tests/remediation/test_review_gates.py \
+                   tests/remediation/test_launch_review_blockers.py \
                    tests/remediation/test_privacy_statements.py \
                    tests/remediation/test_designer_item_forms.py \
                    tests/remediation/test_designer_files_storage.py \
@@ -834,6 +835,7 @@ jobs:
             tests/remediation/test_connected_workspace.py \
             tests/remediation/test_plan_read_review.py \
             tests/remediation/test_site_features_chat.py \
+            tests/remediation/test_chat_edit_launch.py \
             tests/remediation/test_workspace_recovery.py \
             tests/remediation/test_auth_gateway.py \
             tests/remediation/test_project_delete_gateway.py \
@@ -851,6 +853,7 @@ jobs:
             tests/remediation/test_guest_roof_parity.py \
             tests/remediation/test_apartment_floor_line_and_courtyard.py \
             tests/remediation/test_site_features_3d.py \
+            tests/remediation/test_launch_deliverables.py \
             tests/remediation/test_warehouse_soft_area_fit.py \
             tests/remediation/test_warehouse_planning.py \
             tests/remediation/test_live_generation_verdict.py
@@ -898,12 +901,14 @@ jobs:
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \
+            tests/remediation/test_chat_edit_launch_ui.mjs \
             tests/remediation/test_download_names.mjs \
             tests/remediation/test_designer_progress_words.mjs \
             tests/remediation/test_realism.mjs \
             tests/remediation/test_navigable_realism.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
+            tests/remediation/test_launch_plan_view.mjs \
             tests/remediation/test_guest_invite.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
@@ -922,11 +927,17 @@ jobs:
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
+            tests/remediation/test_guest_walk.cjs \
+            tests/remediation/test_guest_warehouse_plan.cjs \
+            tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
             tests/remediation/test_plan_upload_browser.cjs \
             tests/remediation/test_approved_viewer_browser.cjs \
             tests/remediation/test_designer_viewer_browser.cjs \
+            tests/remediation/test_launch_deliverables_browser.cjs \
+            tests/remediation/test_launch_plan_browser.cjs \
             tests/remediation/test_designer_journey_browser.cjs \
+            tests/remediation/test_designer_waiting_browser.cjs \
             tests/remediation/test_designer_reimport_browser.cjs \
             tests/remediation/test_realism_browser.cjs \
             tests/remediation/test_navigable_realism_browser.cjs \

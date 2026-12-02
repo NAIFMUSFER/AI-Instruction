@@ -195,12 +195,16 @@ def export_approved_ifc(
         "stair_count": written["IFCSTAIR"], "opening_count": written["IFCOPENINGELEMENT"],
         "passage_count": counts["passages"],
         "space_quantity_count": written["IFCELEMENTQUANTITY"],
-        "object_count": manifest["object_count"] + sum(written[k] for k in (
-            "IFCWALL", "IFCDOOR", "IFCWINDOW", "IFCSLAB", "IFCSTAIR")),
+        "object_count": manifest["object_count"] + sum(written.get(k, 0) for k in (
+            "IFCWALL", "IFCDOOR", "IFCWINDOW", "IFCSLAB", "IFCSTAIR", "IFCRAMP")),
         "element_source": acs_plan_ifc_elements.SCHEMA,
         "split_level_spaces": len(elements["space_floors"]),
         "losses": losses,
     })
+    if "IFCRAMP" in written:   # only a plan whose site states a ramp reports it (launch test C-2)
+        if written["IFCRAMP"] != counts.get("ramps"):
+            raise PlanError("INVALID_IFC_ARTIFACT", "IFC ramps do not match the approved plan's site")
+        manifest["ramp_count"] = written["IFCRAMP"]
 
     receipt = {
         "schema": SCHEMA,
@@ -209,7 +213,8 @@ def export_approved_ifc(
         "ifc_content_scope": manifest["content_scope"],
         "ifc_elements": {k: manifest[k] for k in (
             "space_count", "wall_count", "door_count", "window_count", "opening_count", "passage_count",
-            "slab_count", "stair_count", "space_quantity_count", "split_level_spaces")},
+            "slab_count", "stair_count", "space_quantity_count", "split_level_spaces")
+            if k in manifest} | ({"ramp_count": manifest["ramp_count"]} if "ramp_count" in manifest else {}),
         "losses": losses,
         "roof_reference_policy": manifest["roof_policy"],
         "roof_reference_height_policy": manifest["roof_reference_height_policy"],
@@ -321,6 +326,8 @@ def verify_ifc_export(out_path: str | os.PathLike[str], receipt: dict | None = N
     else:
         for key, entity in ELEMENT_ENTITIES.items():
             if text.count("=%s(" % entity) != manifest.get(key):
+                raise PlanError("ARTIFACT_CHANGED", "IFC building elements no longer match the receipt")
+        if text.count("=IFCRAMP(") != manifest.get("ramp_count", 0):
                 raise PlanError("ARTIFACT_CHANGED", "IFC building elements no longer match the receipt")
         if (not isinstance(receipt.get("losses"), list) or not receipt["losses"]
                 or receipt["losses"] != manifest.get("losses")):

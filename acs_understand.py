@@ -665,7 +665,7 @@ _EFFORT_MODELS = re.compile(r"^claude-(?:(?:opus|sonnet|fable)-5|opus-4-[6-9]|so
 # models (see the attempt ladder in _call_llm_impl). Comma-separated override.
 LOW_EFFORT_FIRST_STAGES = frozenset(
     s.strip() for s in os.environ.get("ACS_LOW_EFFORT_FIRST_STAGES",
-                                      "plan_chunk,repair,detail").split(",") if s.strip())
+                                      "plan_chunk,repair,detail,edit").split(",") if s.strip())
 
 
 def _supports_effort(model):
@@ -1468,7 +1468,7 @@ def apply_notes(building, notes, model=None):
     """ينفّذ ملاحظات المهندس (تعديل/نقل/أبعاد/حذف/إضافة) على النموذج الحالي."""
     import acs_validate as V
     from acs_opening_identity import (OpeningIdentityError, inherited_collisions,
-                                      stabilise_opening_ids)
+                                      rekey_new_openings, stabilise_opening_ids)
     # Stage a versioned copy before showing an existing model to the provider.
     # The input and its old revisions remain untouched even if the reply fails.
     building = json.loads(json.dumps(building))
@@ -1496,6 +1496,17 @@ def apply_notes(building, notes, model=None):
         "لا تغيّر ما لم يُطلب تغييره. حافظ على معرّفات الغرف غير المتأثرة كما هي.\n"
         "إن تعذّر تنفيذ طلب أو كان المخطط يحققه أصلًا فلا تغيّر شيئًا لأجله، وأضف إلى meta.assumptions "
         "سطرًا عربيًا واحدًا قصيرًا يذكر السبب؛ يُعرض للمالك حين لا يتغيّر المخطط.\n"
+        "هذا السطر يقرؤه صاحب المشروع: اكتبه بعربية بسيطة بلا أي كلمة إنجليزية ولا معرّف ولا مفتاح من النموذج "
+        "(مثل site.features أو level_0_kitchen_1) ولا حرف جهة (N/S/E/W) ولا إحداثيات؛ سمِّ الغرف بأسمائها "
+        "والجدران بجهاتها (الشمالي، الجنوبي، الشرقي، الغربي).\n"
+        "وأضف إلى meta كائن chat_outcome واحدًا يصف ما فعلته: {\"kind\": \"done\"} إن نفّذت الطلب، "
+        "أو \"already_done\" إن كان المخطط يحققه أصلًا، أو \"not_possible\" إن تعذّر لسبب غير المساحة، "
+        "أو \"unclear\" إن لم يتضح المطلوب، مع \"reason\" بالسطر نفسه.\n"
+        "إن طلب المالك مقاسًا لغرفة لا يتسع له مكانها: كبّرها إلى أقرب مقاس صافٍ يتسع دون المساس بغرف لم يُطلب تغييرها، "
+        "واكتب chat_outcome = {\"kind\": \"proposed_size\", \"room_id\": \"<id الغرفة>\", "
+        "\"requested\": [العرض الصافي المطلوب, العمق الصافي المطلوب], \"reason\": \"<لماذا لا يتسع>\"}؛ "
+        "يُعرض على المالك مقاسًا مقترحًا ولا يُحفظ قبل موافقته. وإن لم يتسع أي تكبير فلا تغيّر شيئًا واجعل "
+        "kind = \"not_possible\" مع السبب.\n"
         "حافظ على id لكل باب ونافذة موجودة وكتلة _opening_identity كما هي. "
         "للإضافات الجديدة فقط اختر id نصياً فريداً؛ لا تعِد ترقيم العناصر عند حذف أو نقل عنصر.\n"
         "كل ملاحظة تذكر «الغرفة» و«الدور» — طبّقها على تلك الغرفة في ذلك الدور فقط.\n"
@@ -1513,11 +1524,21 @@ def apply_notes(building, notes, model=None):
     )
     mt = int(os.environ.get("ACS_MAX_TOKENS_REPAIR", "48000"))
     bt = str((building.get("meta") or {}).get("type") or "residential")
+    # Stage «edit»: on an adaptive-thinking model its one request asks for low
+    # effort first (LOW_EFFORT_FIRST_STAGES). Live 2026-12-02 (job 59e89254, A-3):
+    # at the default effort a six-flat edit spent its whole cap thinking, a second
+    # request followed, and the job hit its 14-minute deadline with no edit.
     raw = extract_json(call_llm(prompt, model=model, max_tokens=mt, truncate=False,
-                               btype=bt, user_msg=""))
+                               btype=bt, user_msg="", stage="edit"))
     if raw.get("_opening_identity") != building["_opening_identity"]:
         raise E.AcsApiError(E.ACS_UPSTREAM_INVALID_JSON,
                             "تعذر الحفاظ على معرّفات عناصر النموذج؛ لم يُطبّق التعديل.")
+    # A door or window the reply ADDED under an ID the plan already uses (a
+    # designer plan's room-local «d2») gets its own (live 2026-12-02, job d775114c).
+    try:
+        rekey_new_openings(building, raw, inherited)
+    except (AttributeError, TypeError, KeyError):
+        pass                    # a malformed reply fails in validate() below, as before
     reply_levels = json.loads(json.dumps(raw.get("levels")))
     # validate() rejects missing identities and any repeat the source lacked.
     try:

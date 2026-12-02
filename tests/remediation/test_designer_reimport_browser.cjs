@@ -96,7 +96,7 @@ async function reimport(page){
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'إعادة استيراد التصميم؟');
  const text=await page.locator('#cwPaidConfirmText').textContent();
- for(const part of ['للنسخة V1','بالمستورد الحالي','لا يُستدعى الذكاء الاصطناعي ولا يُستهلك رصيد',
+ for(const part of ['للنسخة V1','بالمستورد الحالي','لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة',
    'ستُفقد هذه التعديلات اللاحقة من النسخة الجديدة: V2 «'+TOILETS+'».','تبقى في سجل النسخ'])
   assert.ok(text.includes(part),'the confirmation says «'+part+'»: '+text);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'أعد الاستيراد دون هذه التعديلات');

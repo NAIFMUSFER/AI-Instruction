@@ -81,7 +81,7 @@ await check('the live refusal says what is short and the one choice to make, in 
   assert.equal(reason, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
   assert.equal(reason.split(/[.؟!]\s/).length, 2, 'two sentences');
   assert.ok(reason.split(/\s+/).length <= 30, reason.split(/\s+/).length + ' words');
-  for (const part of [reason, 'لم يُرسل أي طلب ولم يُستهلك أي رصيد', 'الخطوة ١'])
+  for (const part of [reason, 'لم يُرسل أي طلب إلى الذكاء الاصطناعي', 'الخطوة ١'])
     assert.ok(message.includes(part), part + ' in ' + message);
   assert.ok(!message.includes('01') && !/[A-Z]{3,}/.test(message), 'no «01», no raw code');
   // Step 01 shows the requirement against the capacity whether it fits or not.
@@ -194,7 +194,9 @@ await check('the paid dialog states the call ceiling the request sends', async (
     const {t, context} = setup({request: FITS, answer: {job: {id: 'J1', state: 'RUNNING'}}, budget, reading});
     await context.generation('A');
     assert.equal(t.requests[0].max_provider_calls, calls);
-    assert.ok(t.confirms[0].includes(words) && t.confirms[0].includes('أربع دقائق') && t.confirms[0].includes('رصيد'), t.confirms[0]);
+    // Rule 5 (live QA 2026-12-02): the cost said one way everywhere: AI requests, free in the trial; never «الرصيد».
+    assert.ok(t.confirms[0].includes(words) && t.confirms[0].includes('أربع دقائق') && t.confirms[0].includes('التكلفة: ' + words + ' للذكاء الاصطناعي، مجانًا في الفترة التجريبية')
+      && !t.confirms[0].includes('رصيد'), t.confirms[0]);
   }
 });
 
