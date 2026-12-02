@@ -63,7 +63,7 @@ async function nudge(page,read,settle,axis,target,tolerance,plusKey,minusKey,sam
     const state=await settle();samples.push(state);const d=target-state.feet[axis];if(Math.abs(d)<=tolerance)return state;
     const key=d>0?plusKey:minusKey;await page.keyboard.down(key);await page.waitForTimeout(Math.min(500,minMs+Math.abs(d)*msPerMetre));await page.keyboard.up(key);
   }
-  assert.fail('could not step to '+target+' on axis '+axis);
+  assert.fail('could not step to '+target+' on axis '+axis+': '+JSON.stringify(samples.slice(-6).map(s=>s.feet)));
 }
 // Look round to a heading by dragging the view (0.0055 rad a pixel in both viewers).
 async function turnTo(page,canvas,readYaw,yaw){
@@ -135,7 +135,7 @@ function noWallCrossed(samples,boxes,what){
     w=await walk();samples.push(w);near(w.floor,upperFloor,.05,'walking on the upper floor');assert.ok(w.feet[2]<14.6,'out of the stair room: '+w.feet);
     // And back down: the second flight, the landing, the first flight, the ground floor.
     await turnTo(page,'#cwViewer canvas',yaw,Math.PI);
-    await nudge(page,walk,at,2,15.45,.12,'KeyW','KeyS',samples);   // back on the landing at the stairwell
+    await nudge(page,walk,at,2,15.56,.07,'KeyW','KeyS',samples);   // back on the landing, clear of the doorway (wall face + 0.28 = 15.38) and short of the stairwell (15.78)
     await nudge(page,walk,at,0,10.75,.15,'KeyA','KeyD',samples);
     await hold(page,walk,'KeyW',s=>s.floor<landingTop+.05,samples);await rest();
     w=await walk();samples.push(w);near(w.floor,landingTop,.05,'down the second flight to the landing');
@@ -213,6 +213,9 @@ function noWallCrossed(samples,boxes,what){
   if(only.has('visitor')){
     const ORIGIN='https://acs-walk-stairs.test';
     const {context}=await L.guestContext(browser,L.SIZES[1],ORIGIN);const {page,errors}=await L.openGuest(context,ORIGIN);
+    page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+    const samples=[];
+    try{
     // The page's CSP allows no eval: each look into the live studio is its own function.
     const stair=await page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),out=[];
       live.model.updateMatrixWorld(true);live.model.traverse(o=>{if(o.isMesh&&/^OBJ\|F0\|stair\|/.test(o.name)){const b=new THREE.Box3().setFromObject(o);out.push([o.name,b.min.toArray(),b.max.toArray()]);}});return out;});
@@ -234,7 +237,6 @@ function noWallCrossed(samples,boxes,what){
         const hit=ray.intersectObject(live.model,true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true;});out.push([name,hit?hit.object.name:null]);}
       return out;},stair);
     for(const [name,firstHit] of seen)assert.ok(firstHit&&/^OBJ\|F0\|stair\|/.test(firstHit),'from the foot of the stair '+name+' is seen, not hidden by '+firstHit);
-    const samples=[];
     await hold(page,read,'KeyW',s=>s.floor>landingY-.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'up the first flight to the landing');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
     await nudge(page,read,settleV,0,x2,.3,'KeyA','KeyD',samples,100,250);   // on to the second flight (1 m wide)
     await setWalk(null,0);
@@ -251,6 +253,7 @@ function noWallCrossed(samples,boxes,what){
     for(const s of samples)assert.ok(s.floor!==null&&s.camera[1]-s.floor<1.6+.35&&s.camera[1]-s.floor>1.6-.35,'the eye follows the floor: '+JSON.stringify(s));
     assert.deepEqual(errors,[]);
     evidence.walks.visitor={example:'apartment sample (shared stair)',samples:samples.length,landing:landingY};
+    }catch(error){console.error('visitor page errors: '+JSON.stringify(errors)+'; frames drawn: '+JSON.stringify(await page.evaluate(()=>window.ACS.guestRenderStats?.()).catch(()=>null)));throw error;}
     await context.close();
     console.log('PASS C: the visitor walk climbs the example\'s shared stair to the first floor and back down; the stair is seen from its foot');
   }

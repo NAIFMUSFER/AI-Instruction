@@ -1284,9 +1284,14 @@ function walkFollowGround(from,dt){
     if(y===null||y<at-WALK_DROP)return;
     feet=y;
   }else{
-    const dx=to.x-from.x,dz=to.z-from.z,n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1));let x=from.x,z=from.z;
-    for(let i=1;i<=n;i++){const px=from.x+dx*i/n,pz=from.z+dz*i/n,y=walkFooting(px,pz,feet);if(y===null||y<feet-WALK_DROP)break;feet=y;x=px;z=pz;}
-    to.x=x;to.z=z;
+    // Along the move, a floor every 10 cm; stopped at an edge, the walker slides along it.
+    const along=(tx,tz)=>{const dx=tx-from.x,dz=tz-from.z,n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1));let x=from.x,z=from.z,f=feet,i=1;
+      for(;i<=n;i++){const px=from.x+dx*i/n,pz=from.z+dz*i/n,y=walkFooting(px,pz,f);if(y===null||y<f-WALK_DROP)break;f=y;x=px;z=pz;}
+      return {x,z,feet:f,whole:i>n};};
+    let best=along(to.x,to.z);
+    if(!best.whole)for(const other of [along(to.x,from.z),along(from.x,to.z)])
+      if(Math.hypot(other.x-from.x,other.z-from.z)>Math.hypot(best.x-from.x,best.z-from.z))best=other;
+    to.x=best.x;to.z=best.z;feet=best.feet;
   }
   walkState.floor=feet;
   const want=feet+walkState.eye,gap=want-camera.position.y;
