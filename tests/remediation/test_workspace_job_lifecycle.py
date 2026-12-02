@@ -33,6 +33,10 @@ class JobsTable:
         self.fail_checkpoint = 0   # designer session-id saves that fail
 
     def _request(self, method, path, payload=None, **kwargs):
+        if path == "/rest/v1/rpc/acs_release_dead_job":
+            # The database before its migration: PostgREST answers 404 (PGRST202),
+            # which the Supabase store reports as this code.
+            raise PlanError("DEAD_JOB_RELEASE_MISSING", "The dead-job release function is not installed")
         job_id = path.rsplit("id=eq.", 1)[-1]
         with self.lock:
             if method == "GET":
@@ -83,7 +87,9 @@ class JobsTable:
                 row = self.rows.get(job_id)
                 if row is not None and row["state"] == "RUNNING":   # RLS: only RUNNING rows update
                     row.update(copy.deepcopy(payload))
-                return None
+                    if "return=representation" in (kwargs.get("prefer") or ""):
+                        return [copy.deepcopy(row)]
+                return [] if "return=representation" in (kwargs.get("prefer") or "") else None
         raise AssertionError(method)
 
 

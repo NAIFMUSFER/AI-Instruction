@@ -67,8 +67,9 @@ class SharedJobsTable(JobsTable):
                     freed += 1
             self.released += freed
             return freed
-        if method == "POST" and any(r["project_id"] == payload["project_id"] and r["state"] == "RUNNING"
-                                    and r["id"] != payload["id"] for r in self.rows.values()):
+        if method == "POST" and not path.startswith("/rest/v1/rpc/") and any(
+                r["project_id"] == payload["project_id"] and r["state"] == "RUNNING"
+                and r["id"] != payload["id"] for r in self.rows.values()):
             raise PlanError("GENERATION_IN_PROGRESS", "Another job is already running for this project")
         return super()._request(method, path, payload, **kwargs)
 
@@ -136,7 +137,8 @@ class TwoInstances(unittest.IsolatedAsyncioTestCase):
         H.ACTIVE_PROJECTS.clear()          # instance B: its own, empty process memory
         H.ACTIVE_JOBS.clear()
         second = dict(command(), job_id=JOB_B)
-        status, body = await call(b, second)
+        with patch.object(H, "WORKER_ID", "0000000b-0000-4000-8000-00000000000b"):   # and its own worker id
+            status, body = await call(b, second)
         self.assertEqual((status, body["error"]["code"]), (409, "GENERATION_IN_PROGRESS"))
         self.assertEqual(sorted(self.table.rows), [JOB_A], "the refused job wrote nothing")
 

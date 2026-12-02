@@ -5,6 +5,7 @@ import asyncio
 import math
 from datetime import datetime, timezone
 import re
+import time
 import uuid
 
 import acs_api_errors as E
@@ -12,6 +13,7 @@ import acs_auth as AUTH
 import acs_plan_http as HTTP
 import acs_plan_session as SESSION
 import acs_rate_limit as RL
+import acs_supabase_plan_store as STORE
 import acs_workspace_service as SERVICE
 import acs_brief_reader as BRIEF
 import acs_plan_sources as SOURCES
@@ -232,6 +234,37 @@ IN_PROGRESS_MESSAGE = ("توجد مهمة توليد أو تعديل جارية 
                        "لم يُرسل أي طلب إلى مزود النموذج.")
 
 
+# A workspace job runs with the member's own access token: the server holds no
+# service key, and a Supabase access token lasts one hour. Live 2026-12-02 a chat
+# edit started with minutes left on its token, and its worker was refused when
+# the token ended. A start (generate, chat_edit, read_brief, resume) now needs a
+# token that outlives the worker deadline and the receipt written after it. The
+# page renews its session before a start, so this refusal is the defence: the
+# page renews and sends the same start once more, and the owner never sees it.
+# A design is not refused: its run lives in its Managed Agents session, and each
+# poll advances it with that poll's own token.
+JOB_TOKEN_MARGIN_S = 120
+SESSION_REFRESH_CODE = "SESSION_REFRESH_REQUIRED"
+SESSION_REFRESH_MESSAGE = ("تنتهي جلسة دخولك قبل أن تكتمل هذه المهمة، فلم نبدأها ولم يُرسل أي طلب. "
+                           "أعد تحميل الصفحة ثم أرسل الطلب مرة أخرى.")
+
+
+def _job_token_check(scope, now=None):
+    """Refuse a job start whose bearer token ends before its worker could."""
+    from acs_generation_job import WORKSPACE_JOB_TIMEOUT_S
+    exp, iat = AUTH.bearer_times(scope)
+    if exp is None:
+        return                  # not a JWT (the test identity): nothing to read
+    need = WORKSPACE_JOB_TIMEOUT_S + JOB_TOKEN_MARGIN_S
+    if exp - (time.time() if now is None else now) >= need:
+        return
+    if iat is not None and exp - iat < need:
+        # No renewed token would last long enough: refusing would refuse every start.
+        LOG.warn("workspace_token_lifetime_short", lifetime_s=exp - iat, needed_s=int(need))
+        return
+    raise PlanError(SESSION_REFRESH_CODE, SESSION_REFRESH_MESSAGE)
+
+
 def _release_stale(store, project_id):
     """Expire this project's RUNNING job if no worker can still finish it (audit P0-3).
     Returns how many were released; a store that cannot say releases none."""
@@ -242,10 +275,110 @@ def _release_stale(store, project_id):
     return released if type(released) is int else 0
 
 
+# A job of this process whose worker has ended, still RUNNING in its row: live
+# 2026-12-02, a chat edit's token ended mid-job, the worker was refused
+# (PROJECT_ACCESS_DENIED) and the same ended token could not write the failure.
+# The page was told INTERRUPTED and «أرسل الطلب مرة أخرى», and the resend was
+# refused for 35 minutes (acs_release_stale_job). Such a job is provably over:
+# no other process holds this WORKER_ID, and this one no longer runs it. Its
+# project is freed at once, and its row then says what the page is told.
+#
+# The receipts this process could not write, by job id: the next request of
+# the project writes it with its own member's token (the jobs table lets the
+# job's creator finish it), so the row keeps the job's real outcome.
+UNDELIVERED = {}
+UNDELIVERED_MAX = 256
+
+
+def _remember_undelivered(project_id, job_id, payload):
+    UNDELIVERED.pop(job_id, None)
+    for oldest in list(UNDELIVERED)[:max(0, len(UNDELIVERED) - UNDELIVERED_MAX + 1)]:
+        UNDELIVERED.pop(oldest, None)
+    UNDELIVERED[job_id] = {"project_id": project_id, "payload": dict(payload)}
+
+
+def _dead(row, project_id):
+    """A RUNNING job of this process that nobody can still finish: its worker
+    is not running here (ACTIVE_JOBS) nor being admitted (ACTIVE_PROJECTS), and
+    it is not a design (a design's run lives in its Managed Agents session and
+    each poll advances it)."""
+    return (isinstance(row, dict) and row.get("state") == "RUNNING" and row.get("worker_id") == WORKER_ID
+            and isinstance(row.get("id"), str) and row["id"] not in ACTIVE_JOBS
+            and ACTIVE_PROJECTS.get(project_id) != row["id"]
+            and _flat(row, "checkpoint_kind", "checkpoint", "kind") != DESIGNER.KIND)
+
+
+def _deliver_lost(store, project_id, row):
+    """The receipt this process could not write for a dead job (_dead), written
+    now with this member's token: the row as finished, or None when there is
+    none or it could not be written (not the job's creator, store down)."""
+    lost = UNDELIVERED.get(row["id"])
+    if lost is None or lost["project_id"] != project_id:
+        return None
+    try:
+        # Only a RUNNING row of its creator takes it (the table's RLS); the answer
+        # says whether it did, without the row's checkpoint.
+        written = store._request("PATCH", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
+                                 + "&select=id,state&id=eq." + row["id"], lost["payload"],
+                                 prefer="return=representation")
+    except PlanError:
+        return None
+    if not (isinstance(written, list) and written and isinstance(written[0], dict)
+            and written[0].get("state") in ("SUCCEEDED", "FAILED")):
+        return None
+    UNDELIVERED.pop(row["id"], None)
+    LOG.info("workspace_receipt_delivered_late", request_id=row["id"], state=lost["payload"].get("state"),
+             error_code=lost["payload"].get("error_code"))
+    return dict(row, **lost["payload"])
+
+
+def _release_unknown(store, project_id, row):
+    """A dead job (_dead) whose outcome this process does not hold, marked FAILED
+    with PROVIDER_OUTCOME_UNKNOWN by acs_release_dead_job. None when nothing was
+    released, also before that function is applied (PostgREST 404, PGRST202):
+    the 35-minute release is then the way on, as before."""
+    try:
+        released = store._request("POST", "/rest/v1/rpc/" + STORE.DEAD_JOB_RPC,
+                                  {"p_project": project_id, "p_job": row["id"], "p_worker": WORKER_ID})
+    except PlanError as exc:
+        if exc.code != "DEAD_JOB_RELEASE_MISSING":
+            LOG.warn("workspace_dead_job_unreleased", request_id=row["id"], error_code=str(exc.code)[:80])
+        return None
+    if type(released) is not int or released < 1:
+        return None
+    UNDELIVERED.pop(row["id"], None)
+    LOG.info("workspace_dead_job_released", request_id=row["id"])
+    return dict(row, state="FAILED", error_code="PROVIDER_OUTCOME_UNKNOWN",
+                finished_at=datetime.now(timezone.utc).isoformat())
+
+
+def _release_dead(store, project_id, row):
+    """End a dead job (_dead): its own receipt, else an unknown outcome."""
+    return _deliver_lost(store, project_id, row) or _release_unknown(store, project_id, row)
+
+
+def _own_dead_job(store, project_id):
+    """The project's RUNNING job when it is a dead job of this process, else None."""
+    try:
+        rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
+                              + "&state=eq.RUNNING&select=id,state,worker_id,created_at,"
+                              "checkpoint_kind:checkpoint->>kind&limit=1")
+    except PlanError:
+        rows = None
+    row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    if row is None:
+        # Another member's job is not readable here (the table's RLS), but this
+        # process knows the jobs it ran; acs_release_dead_job checks the rest.
+        job_id = next((j for j, lost in list(UNDELIVERED.items()) if lost["project_id"] == project_id), None)
+        row = {"id": job_id, "state": "RUNNING", "worker_id": WORKER_ID} if job_id else None
+    return row if _dead(row, project_id) else None
+
+
 def _insert_job(store, project_id, row):
     """Write a RUNNING job row. The database admits one RUNNING row per project
     across every server instance; a row left by a dead worker is released once
-    and the write retried, otherwise the project is busy."""
+    (at once when the worker was this process's, else after its deadline) and
+    the write retried, otherwise the project is busy."""
     for attempt in (0, 1):
         try:
             return store._request("POST", "/rest/v1/acs_workspace_jobs?on_conflict=id", row,
@@ -253,7 +386,10 @@ def _insert_job(store, project_id, row):
         except PlanError as exc:
             if exc.code != "GENERATION_IN_PROGRESS":
                 raise
-            if attempt or not _release_stale(store, project_id):
+            if attempt:
+                raise PlanError("GENERATION_IN_PROGRESS", IN_PROGRESS_MESSAGE) from None
+            dead = _own_dead_job(store, project_id)
+            if not ((dead and _release_dead(store, project_id, dead)) or _release_stale(store, project_id)):
                 raise PlanError("GENERATION_IN_PROGRESS", IN_PROGRESS_MESSAGE) from None
 
 
@@ -464,10 +600,13 @@ class WorkspaceMiddleware:
                 payload["error_code"] = "STALE_REVISION"   # not kept: never offer a choice we cannot honour
         try:
             await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, command["job_id"]), payload)
-        except Exception:
+        except Exception as exc:
             # The revision append is durable even if this delivery receipt fails.
-            # A later job read recovers by its immutable revision task marker.
-            pass
+            # A later job read recovers by its immutable revision task marker, and
+            # the next request of the project writes this receipt (_deliver_lost).
+            _remember_undelivered(project_id, command["job_id"], payload)
+            LOG.warn("workspace_receipt_undelivered", request_id=command["job_id"], state=payload["state"],
+                     error_code=payload.get("error_code"), cause=str(getattr(exc, "code", type(exc).__name__))[:80])
 
     async def _start(self, scope, store, project_id, actor_id, command):
         reading = command.get("action") == "read_brief"
@@ -479,6 +618,8 @@ class WorkspaceMiddleware:
             if prior.get("input_hash") != fingerprint:
                 raise PlanError("STALE_REVISION", "معرّف المهمة مستخدم لطلب مختلف؛ لم يبدأ توليد آخر.")
             return _job_view(prior)
+        # Its worker runs with this token: before any row, quota or provider call.
+        _job_token_check(scope)
         # Membership is proven by this read, before any reservation below.
         before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
         if not reading and before.head != command.get("expected_head"):
@@ -812,6 +953,11 @@ class WorkspaceMiddleware:
                 if row["state"] != "RUNNING" and designer and row["checkpoint"].get("plan_files"):
                     # The run is over: its drawings leave the provider (a delete that failed is retried).
                     row = await asyncio.to_thread(DESIGNER.purge_plan_files, store, project_id, row)
+                # A job of this process whose receipt could not be written (its
+                # token had ended): written now, so the row holds its real outcome
+                # and the project is free (live 2026-12-02).
+                if _dead(row, project_id) and row["id"] in UNDELIVERED:
+                    row = await asyncio.to_thread(_deliver_lost, store, project_id, row) or row
                 # A finished worker that could not mark its job left its revision in
                 # history. A design is saved and marked by advance() alone, and a job
                 # whose worker runs in this process is marked by it: neither loads
@@ -822,6 +968,10 @@ class WorkspaceMiddleware:
                         if (revision.get("note") or "").endswith("task:" + row["id"]):
                             row = dict(row, state="SUCCEEDED", revision_id=revision["revision_id"])
                             break
+                # Any other dead job of this process is released before the page is
+                # told it ended, so «أرسل الطلب مرة أخرى» is admitted at once.
+                if _dead(row, project_id) and _orphaned(row):
+                    row = await asyncio.to_thread(_release_unknown, store, project_id, row) or row
                 if _orphaned(row):
                     row = dict(row, state="INTERRUPTED", error_code="PROVIDER_OUTCOME_UNKNOWN")
                 if SERVICE.generated_version(row) is not None:

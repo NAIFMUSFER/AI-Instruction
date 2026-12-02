@@ -458,11 +458,26 @@ if(typeof window!=='undefined'){
     ?sharedState({action:'state',...(body?.revision_id?{revision_id:body.revision_id}:{})}):null;
   window.ACS_WORKSPACE_STATE_DROP=dropSharedState;
 }
-async function fetchApi(body, commands=false) {
-  const session=await window.ACS_AUTH.freshSession();
+// A workspace job runs on the server with the access token it starts with (the
+// server holds no service key), for up to its 30-minute worker deadline. Live
+// 2026-12-02 a chat edit started with minutes left on an hour-old token: the
+// token ended mid-job and the job failed. Every request that starts a job goes
+// with a token that outlives it, renewed first when less than 35 minutes are
+// left; the server refuses one that does not (SESSION_REFRESH_REQUIRED), and the
+// page then renews and sends the same start once more (nothing started).
+const JOB_STARTS=new Set(['generate','chat_edit','read_brief','resume','design']);
+const JOB_TOKEN_MIN_S=35*60;
+async function fetchApi(body, commands=false, renewed=false) {
+  const starts=!commands&&JOB_STARTS.has(body?.action);
+  const session=await window.ACS_AUTH.freshSession(renewed?Infinity:starts?JOB_TOKEN_MIN_S:0);
   if(!session)throw Object.assign(new Error('انتهت جلسة الدخول. أعد تحميل الصفحة لتسجيل الدخول؛ نسخك محفوظة.'),{code:'AUTH_REQUIRED',status:401}); // nothing was sent
   const path='/v1/projects/'+projectId+(commands?'/plan/commands':'/workspace');
-  const response=await window.ACS_AUTH.acsFetchJSON(path,body,session.access_token,body.action==='artifact'||body.action==='designer_file'?90000:20000);
+  let response;
+  try{response=await window.ACS_AUTH.acsFetchJSON(path,body,session.access_token,body.action==='artifact'||body.action==='designer_file'?90000:20000);}
+  catch(e){
+    if(starts&&!renewed&&e?.code==='SESSION_REFRESH_REQUIRED')return fetchApi(body,commands,true);
+    throw e;
+  }
   if(commands){
     if(!response.result||typeof response.result!=='object')throw new Error('لم يصل تأكيد مكتمل من خدمة المراجعة. افتح آخر نسخة محفوظة.');
     return response.result;

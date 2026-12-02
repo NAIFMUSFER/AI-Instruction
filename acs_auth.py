@@ -304,6 +304,36 @@ async def _verify(token, mode, scope=None):
     return subject
 
 
+def token_times(token):
+    """(exp, iat) of a JWT access token, in Unix seconds, read without checking
+    its signature; (None, None) when the token carries no such claims.
+
+    Only for a token ``authorize_asgi`` has already verified: it says when the
+    token ends, never who it belongs to. A workspace job runs with the member's
+    own token (the server holds no service key), so a job must not start with a
+    token that ends before the job can (live 2026-12-02)."""
+    import base64
+    parts = token.split(".") if isinstance(token, str) and len(token) <= 8192 else []
+    if len(parts) != 3:
+        return None, None
+    try:
+        raw = base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4))
+        claims = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return None, None
+    if not isinstance(claims, dict):
+        return None, None
+    def seconds(value):
+        return int(value) if type(value) in (int, float) and 0 < value < 1e11 else None
+    return seconds(claims.get("exp")), seconds(claims.get("iat"))
+
+
+def bearer_times(scope):
+    """token_times of the request's one bearer token (see token_times)."""
+    from acs_auth_gateway import _bearer
+    return token_times(_bearer(scope))
+
+
 async def authorize_asgi(scope, send):
     """Authorize one protected ASGI request before any request-body read.
 

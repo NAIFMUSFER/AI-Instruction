@@ -475,7 +475,10 @@ def _refresh(body: dict) -> tuple[int, dict]:
 def _signout(token: str) -> tuple[int, dict]:
     if not token:
         return 401, {"ok": False, "error": {"code": "AUTH_REQUIRED", "message": "يلزم تسجيل الدخول."}}
-    status, payload = _request("POST", "/auth/v1/logout", token=token)
+    # This device only (product decision 2026-12-02). Supabase's default scope is
+    # global: it revoked every session's refresh token, so one sign-out on a phone
+    # signed the owner out on the desktop too, whose token then ended mid-job.
+    status, payload = _request("POST", "/auth/v1/logout?scope=local", token=token)
     if status >= 400:
         return _safe_auth_error(status, payload)
     return 200, {"ok": True}

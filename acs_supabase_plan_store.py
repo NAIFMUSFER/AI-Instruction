@@ -40,6 +40,10 @@ RUNNING_RENDER_INDEX = "acs_photoreal_renders_one_running"
 # answers 404 naming this function until its migration is applied, and the
 # limiter then keeps its in-process counts alone (/health says not_installed).
 RATE_LIMIT_RPC = "acs_rate_limit_check"
+# Frees the project of a job whose worker, in a live server process, has ended
+# (acs_workspace_http._release_dead). Until its migration is applied PostgREST
+# answers 404 (PGRST202) and the server keeps the 35-minute release alone.
+DEAD_JOB_RPC = "acs_release_dead_job"
 _ERROR_MAP = {
     "ACS_PROJECT_NOT_FOUND": ("PROJECT_NOT_FOUND", "Project does not exist or is not accessible"),
     "ACS_PROJECT_ACCESS_DENIED": ("PROJECT_ACCESS_DENIED", "Authenticated actor lacks the required project role"),
@@ -162,13 +166,16 @@ class SupabasePlanStore:
             # is not the transient STORE_UNAVAILABLE.
             raise PlanError("STORE_INPUT_LIMIT", "Supabase refused the payload as too large")
         if status < 200 or status >= 300:
-            marker = None
+            marker = err_code = None
             try:
                 err = json.loads(raw.decode("utf-8")) if raw else {}
                 msg = err.get("message") if isinstance(err, dict) else None
                 marker = msg if isinstance(msg, str) else None
+                err_code = err.get("code") if isinstance(err, dict) else None
             except Exception:
                 marker = None
+            if path == "/rest/v1/rpc/" + DEAD_JOB_RPC and (status == 404 or err_code == "PGRST202"):
+                raise PlanError("DEAD_JOB_RELEASE_MISSING", "The dead-job release function is not installed")
             mapped = _ERROR_MAP.get(marker)
             if mapped:
                 raise PlanError(mapped[0], mapped[1])

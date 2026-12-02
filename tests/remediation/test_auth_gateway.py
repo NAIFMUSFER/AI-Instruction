@@ -139,6 +139,22 @@ class AuthGatewayTests(unittest.TestCase):
             self.assertEqual(G._update_password('', {'password': 'new-fixture-password'})[0], 401)
             request.assert_not_called()
 
+    def test_sign_out_ends_this_device_session_only(self):
+        # Launch test 2026-12-02: the QA account is shared, and Supabase's default
+        # logout scope (global) revoked every device's refresh token, so a sign-out
+        # on a phone ended the desktop's session mid-job. Product decision: a
+        # sign-out ends this device's session only.
+        with patch.object(G, '_request', return_value=(204, {})) as request:
+            self.assertEqual(G._signout('verified-session'), (200, {'ok': True}))
+        request.assert_called_once_with('POST', '/auth/v1/logout?scope=local', token='verified-session')
+        with patch.object(G, '_request', return_value=(401, {'error': 'session_not_found'})):
+            status, result = G._signout('ended-session')
+        self.assertEqual((status, result['ok']), (401, False))
+        self.assertRegex(result['error']['message'], '[\u0600-\u06FF]')
+        with patch.object(G, '_request') as request:
+            self.assertEqual(G._signout('')[0], 401)
+            request.assert_not_called()
+
     def test_selected_project_denial_never_creates_a_replacement(self):
         with patch.object(G, '_request', side_effect=[(200, {'id': 'u'}), (200, [])]) as request:
             result = G._bootstrap_project('session', {'project_id': '11111111-1111-4111-8111-111111111111', 'name': 'do not create'})

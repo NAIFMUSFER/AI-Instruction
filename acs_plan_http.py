@@ -57,6 +57,10 @@ def _request_id(scope: dict[str, Any]) -> str:
 def _error_status(code: str) -> int:
     if code in {"AUTH_REQUIRED", "ACS_PROJECT_ACCESS_DENIED", "PROJECT_ACCESS_DENIED", "DESIGNER_NOT_ENABLED"}:
         return 403
+    if code == "SESSION_REFRESH_REQUIRED":
+        # A job start whose token ends before the job could (acs_workspace_http):
+        # the page renews its session and sends the same start once more.
+        return 401
     if code in {
         "ACS_PROJECT_NOT_FOUND", "PROJECT_NOT_FOUND",
         "REVISION_NOT_FOUND", "GENERATED_VERSION_NOT_FOUND",

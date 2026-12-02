@@ -36,11 +36,13 @@ jobs:
           python3 tests/remediation/test_async_generation_jobs.py 2>&1 | tee logs/async-python.log
           node tests/remediation/test_generation_jobs.js 2>&1 | tee logs/async-node.log
           node tests/remediation/test_auth_session.js 2>&1 | tee logs/auth-session.log
+          node tests/remediation/test_job_start_token.js 2>&1 | tee logs/job-start-token.log
           node tests/remediation/test_auth_fixture_waits.cjs 2>&1 | tee logs/auth-fixture-waits.log
           python3 tests/remediation/test_auth_gateway.py 2>&1 | tee logs/auth-gateway.log
           python3 tests/remediation/test_connected_workspace.py 2>&1 | tee logs/connected-workspace.log
           python3 tests/remediation/test_workspace_recovery.py 2>&1 | tee logs/workspace-recovery.log
           python3 tests/remediation/test_workspace_job_lifecycle.py 2>&1 | tee logs/workspace-job-lifecycle.log
+          python3 tests/remediation/test_job_token_lifetime.py 2>&1 | tee logs/job-token-lifetime.log
           node tests/remediation/test_generation_conflict_choice.mjs 2>&1 | tee logs/generation-conflict-choice.log
           node tests/remediation/test_job_end_compare.mjs 2>&1 | tee logs/job-end-compare.log
           node tests/remediation/test_failure_card.mjs 2>&1 | tee logs/failure-card.log
