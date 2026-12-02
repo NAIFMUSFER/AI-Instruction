@@ -267,7 +267,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | Building | Module | Instructions text | Check |
 |---|---|---|---|
 | Any | acs_validate | - | validate_building(b) -> issues; review_building(b) |
-| Homes, villas, apartments | acs_residential_access | - | issues(b) (doors, reach, yards); detail_issues(b) |
+| Homes, villas, apartments | acs_residential_access | - | issues_as_drawn(b) (every room reached through its doors: the check ACS's own review runs); issues(b) (doors, reach, yards); detail_issues(b) |
 | Office | acs_typology_office | program_text(options) | check(b, options) -> (blocking, advisory) |
 | Retail, shops, malls | acs_typology_retail | program_text(options) | check(b, options) |
 | School | acs_typology_school | program_text(options) | check(b, options) |

@@ -95,8 +95,49 @@ export function addFlatRoofLevel(model,parapetH=DEFAULT_PARAPET_H){
   const topWall=Math.max(...topRooms.map(([room])=>positiveHeight(own(room,'wall_h')?room.wall_h:wallH)));
   const rise=floorHeight>=topWall+.15-EPS?floorHeight:topWall+.15,roofElevation=round(elevation(top,floorHeight)+rise);
   let template='roof',n=2;while(own(floors,template))template='roof_'+n++;
-  const rects=topRooms.map(([,r])=>r),roofRooms=[],gaps=[],used=new Set();let parapetM=0;
-  for(const [room,r]of topRooms){
+  // Launch test 2026-12-02 (W-4): a room of a lower storey that no room above covers
+  // and that rises past the top storey's floor gets its own deck on its own walls, one
+  // roof level per height, numbered in height order after every storey (twin of acs_roof.py).
+  const lower=uncovered(occupied,floors,top,wallH,floorHeight);
+  const deckRooms=topRooms.concat(...[...lower.keys()].sort((a,b)=>a-b).filter(h=>Math.abs(h-roofElevation)<=EPS).map(h=>lower.get(h)));
+  const rects=deckRooms.map(([,r])=>r),used=new Set();
+  let [roofRooms,gaps,parapetM]=decks(deckRooms,parapetH,used);
+  const heights=[roofElevation,...[...lower.keys()].filter(h=>Math.abs(h-roofElevation)>EPS)].sort((a,b)=>a-b);
+  const first=roofIndex,mainIndex=first+heights.indexOf(roofElevation);
+  floors[template]={rooms:roofRooms};
+  const roofLevels=[{index:mainIndex,template,kind:'roof',auto:true,name:'السطح',elevation:roofElevation}],extra=[];
+  heights.forEach((height,position)=>{
+    if(height===roofElevation)return;
+    let k=2;while(own(floors,'roof_'+k))k++;const name='roof_'+k,rows=lower.get(height),index=first+position;
+    const [rooms,moreGaps,moreM]=decks(rows,parapetH,used);
+    floors[name]={rooms};roofLevels.push({index,template:name,kind:'roof',auto:true,name:'السطح',elevation:height});gaps=gaps.concat(moreGaps);
+    extra.push({level_index:index,template:name,elevation_m:height,deck_area_m2:round(rows.reduce((sum,[,r])=>sum+r[2]*r[3],0)),parapet_length_m:round(parapetH>0?moreM:0)});
+  });
+  levels.push(...roofLevels.sort((a,b)=>a.index-b.index));out.levels=levels;out.floors=floors;
+  const report={schema:'acs.roof/1',form:'flat',source:'system_default',level_index:mainIndex,template,elevation_m:roofElevation,parapet_height_m:parapetH,parapet_length_m:round(parapetH>0?parapetM:0),deck_area_m2:round(rects.reduce((sum,r)=>sum+r[2]*r[3],0)),parapet_gaps:gaps,occupied_floor:false,not_verified:caveats()};
+  if(extra.length)report.lower_roofs=extra;
+  return [out,report];
+}
+const overlaps=(a,b)=>Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0])>EPS&&Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1])>EPS;
+function uncovered(occupied,floors,top,wallH,floorHeight){
+  const rows=occupied.map(level=>[level,elevation(level,floorHeight),(floors[level.template].rooms||[]).map(room=>[room,rect(room)])]);
+  rows.sort((a,b)=>a[1]-b[1]||levelIndex(a[0])-levelIndex(b[0])||compareText(str(a[0].template??''),str(b[0].template??'')));
+  const out=new Map(),topHeight=elevation(top,floorHeight);
+  for(const [level,height,rooms]of rows){
+    if(level===top||height>=topHeight-EPS)continue;
+    const above=rows.filter(row=>row[1]>height+EPS).flatMap(row=>row[2].map(([,r])=>r)).filter(r=>r!==null);
+    for(const [room,r]of rooms){
+      if(r===null||above.some(other=>overlaps(r,other)))continue;
+      // On its own walls (its top plus the 0.15 m slab), and only above the top storey's floor.
+      const roomTop=positiveHeight(own(room,'wall_h')?room.wall_h:wallH),at=round(height+roomTop+.15);
+      if(at>topHeight+EPS){if(!out.has(at))out.set(at,[]);out.get(at).push([room,r]);}
+    }
+  }
+  return out;
+}
+function decks(rooms,parapetH,used){
+  const rects=rooms.map(([,r])=>r),roofRooms=[],gaps=[];let parapetM=0;
+  for(const [room,r]of rooms){
     const others=rects.filter(other=>other!==r),walls=[],roomGaps=[],spans=[];
     for(const edge of EDGES){const [,,a0,a1]=edgeSpan(edge,r),length=a1-a0,shared=sharedLength(edge,r,others);
       if(shared<=EPS){walls.push(edge);parapetM+=length;}
@@ -114,8 +155,7 @@ export function addFlatRoofLevel(model,parapetH=DEFAULT_PARAPET_H){
     if(parapetH>0&&spans.length)roofRoom.parapet_spans=spans;
     roofRooms.push(roofRoom);
   }
-  floors[template]={rooms:roofRooms};levels.push({index:roofIndex,template,kind:'roof',auto:true,name:'السطح',elevation:roofElevation});out.levels=levels;out.floors=floors;
-  return [out,{schema:'acs.roof/1',form:'flat',source:'system_default',level_index:roofIndex,template,elevation_m:roofElevation,parapet_height_m:parapetH,parapet_length_m:round(parapetH>0?parapetM:0),deck_area_m2:round(rects.reduce((sum,r)=>sum+r[2]*r[3],0)),parapet_gaps:gaps,occupied_floor:false,not_verified:caveats()}];
+  return [roofRooms,gaps,parapetM];
 }
 export function withDefaultRoof(model,parapetH=DEFAULT_PARAPET_H){
   if(!dict(model))return [model,null,'ROOF_MODEL_INVALID'];if(hasRoofLevel(model))return [model,null,'ROOF_LEVEL_EXISTS'];

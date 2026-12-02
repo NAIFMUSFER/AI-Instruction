@@ -234,6 +234,65 @@ export function guestFocus(model,building,kind,warehouse){
     target:new THREE.Vector3(x+w*.39,base+1.02,z+d*.31)};
 }
 
+// ── The visitor's walk «🚶 مشي» (launch test 2026-12-02, A-10) ──────────────────
+// It began at the middle of the building, inside its core (a blank view), and
+// walked through walls. It now begins outside the entrance door, facing it, and
+// the walls, windows, furniture and objects of the storey stop a step.
+export const GUEST_WALK_BODY=.28;          // half the walker's width in plan (m)
+const WALK_KNEE=.3,WALK_HEAD=1.75;         // what stops a step: knee to head above the feet
+// The boxes (THREE.Box3) that stop a walker whose feet are at `feet`.
+export function guestWalkBand(boxes,feet){return boxes.filter(b=>b.max.y>feet+WALK_KNEE&&b.min.y<feet+WALK_HEAD);}
+// One step against axis-aligned boxes in plan: each axis moves on its own, so a
+// wall stops the step across it and the walker slides along it. A box the walker
+// already stands in does not hold it. Twin of walkStep in ui/approved-viewer.mjs
+// (the account's 3D route, which this local route does not load).
+export function guestWalkStep(from,to,boxes,r=GUEST_WALK_BODY){
+  const overlaps=(x,z,b)=>x+r>b.min.x&&x-r<b.max.x&&z+r>b.min.z&&z-r<b.max.z;
+  const solid=boxes.filter(b=>!overlaps(from.x,from.z,b)),hit=(x,z)=>solid.some(b=>overlaps(x,z,b));
+  let x=from.x,z=from.z,blocked=false;
+  if(hit(to.x,z))blocked=true;else x=to.x;
+  if(hit(x,to.z))blocked=true;else z=to.z;
+  return {x,z,blocked};
+}
+const ENTRY_WORDS=/entrance|entry|foyer|lobby|porch|reception|personnel|مدخل|بهو|رواق|استقبال/i;
+const EXIT_WORDS=/exit|emergency|fire|طوارئ|مخرج/i;
+// The way in: on the entrance storey, a door with a walled room on one side only
+// (a door to the outside). Among those, one named as the entrance (by its own
+// name or its room's), never an emergency exit when another door is there; the
+// one most toward the street. doors: [{x,z,alongX,label}]; enclosed(x,z): inside
+// a walled room of that storey; front: the unit plan vector toward the street.
+// Returns the door with n, its unit normal out of the building, or null.
+export function guestEntrance(doors,enclosed,front={x:0,z:-1}){
+  const out=[];
+  for(const door of doors){
+    const n=door.alongX?{x:0,z:1}:{x:1,z:0};
+    const ahead=enclosed(door.x+n.x*.6,door.z+n.z*.6),behind=enclosed(door.x-n.x*.6,door.z-n.z*.6);
+    if(ahead===behind)continue;
+    if(ahead){n.x=-n.x||0;n.z=-n.z||0;}
+    out.push({...door,n});
+  }
+  const label=door=>String(door.label||'');
+  const named=out.filter(door=>ENTRY_WORDS.test(label(door))&&!EXIT_WORDS.test(label(door)));
+  const plain=out.filter(door=>!EXIT_WORDS.test(label(door)));
+  const pool=named.length?named:plain.length?plain:out;
+  const toward=door=>door.x*front.x+door.z*front.z;
+  return pool.sort((a,b)=>toward(b)-toward(a))[0]||null;
+}
+// Where the walk starts: outside the door, facing it, at the first distance whose
+// spot is clear and from which the way in through the door is clear; blocked(x,z):
+// a walker there touches something. yaw faces the door (forward is (-sin, -cos)).
+export function guestWalkStart(door,blocked){
+  const inside={x:door.x-door.n.x*.6,z:door.z-door.n.z*.6};
+  const way=spot=>{
+    const steps=Math.max(1,Math.ceil(Math.hypot(inside.x-spot.x,inside.z-spot.z)/.2));
+    for(let k=0;k<=steps;k++){const t=k/steps;if(blocked(spot.x+(inside.x-spot.x)*t,spot.z+(inside.z-spot.z)*t))return false;}
+    return true;
+  };
+  const spots=[2.5,2,3,1.6,3.5,4,1.2,5,6].map(d=>({x:door.x+door.n.x*d,z:door.z+door.n.z*d}));
+  const spot=spots.find(s=>!blocked(s.x,s.z)&&way(s))||spots.find(s=>!blocked(s.x,s.z));
+  return spot?{x:spot.x,z:spot.z,yaw:Math.atan2(door.n.x,door.n.z),through:way(spot)}:null;
+}
+
 // At most one requested frame. A changing orbit schedules its next step through
 // its normal change event. Walk, tour and camera flights opt into animation.
 export function guestFrameScheduler({available,moving,paint,schedule,cancel}){

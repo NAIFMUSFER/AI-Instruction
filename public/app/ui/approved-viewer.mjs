@@ -3,6 +3,7 @@ import {frameBounds} from '../render/frame-bounds.mjs';
 import {floorLabel as storeyName,roomNameFromId} from '../core/plan-labels.mjs';
 export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
+import {streetFront} from './album-views.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,createRefiner,TIER_ORDER,
@@ -47,10 +48,30 @@ const VIEW_LABELS={exterior:'منظور خارجي',aerial:'من الأعلى',s
 const KIND_LABELS={WALL:'جدار',FLOOR:'أرضية',ROOF:'سقف',DOOR:'باب',WINDOW:'نافذة',FURN:'عنصر',MEP:'خدمة',SITE:'موقع'};
 // A pool, garden, deck or path on the plot (compiler extras acs_site_feature) is
 // named as the owner named it («الحديقة الخلفية»), else by its kind.
-const SITE_FEATURE_WORDS={pool:'مسبح',green:'حديقة',deck:'سطح خارجي',paving:'أرضية مرصوفة',gate:'بوابة'};
+const SITE_FEATURE_WORDS={pool:'مسبح',green:'حديقة',deck:'سطح خارجي',paving:'أرضية مرصوفة',gate:'بوابة',ramp:'منحدر',steps:'درج'};
 export function siteFeatureTitle(feature){
   const name=typeof feature?.name==='string'?feature.name.trim().slice(0,80):'';
   return name||(Object.hasOwn(SITE_FEATURE_WORDS,String(feature?.kind))?SITE_FEATURE_WORDS[feature.kind]:'الموقع');
+}
+// Launch test 2026-12-02 (W-2): the warehouse's street is on the south (site.streets,
+// and the design's assumption «الشارع من جهة الجنوب»), but the approved 3D chose its
+// front from the doors on the envelope, which the guard house far to the south
+// stretched: «مستوى الشارع» and «منظور خارجي» looked at the rear and the walk began at
+// a rear emergency exit. The street side the design states decides the front.
+// Plan sides as the model states them: N is -z, S +z, W -x, E +x.
+const SIDE_OF_WORD={'الشمال':'N','شمال':'N','الجنوب':'S','جنوب':'S','الشرق':'E','شرق':'E','الغرب':'W','غرب':'W'};
+export const STREET_FRONT={N:'nz',S:'pz',W:'nx',E:'px'};
+export function streetSides(site,assumptions){
+  const stated=[...new Set((Array.isArray(site?.streets)?site.streets:[]).map(s=>String(s).trim().toUpperCase()).filter(s=>Object.hasOwn(STREET_FRONT,s)))];
+  if(stated.length)return stated;
+  for(const text of Array.isArray(assumptions)?assumptions:[]){
+    if(typeof text!=='string')continue;
+    for(const sentence of text.split(/[.؛\n]/)){
+      const found=/(?:ال)?شارع[^،,؛]{0,24}?(?:من\s+)?(?:جهة|ناحية|جانب)?\s*(الشمال|الجنوب|الشرق|الغرب|شمال|جنوب|شرق|غرب)/.exec(sentence);
+      if(found)return [SIDE_OF_WORD[found[1]]];
+    }
+  }
+  return [];
 }
 export function nodeIdentity(name){
   const parts=String(name||'').split('|'),match=/^F(-?\d+)$/.exec(parts[1]||'');
@@ -330,8 +351,15 @@ export function stopShort(from,to,wall,gap=WALL_GAP){
   return {x:from.x+dx/dist*keep,z:from.z+dz/dist*keep};
 }
 // Whether the device is touch first (a phone or tablet): its walk advice is the pad
-// and a tap; a computer's is the keys.
-export function touchFirst(){return globalThis.matchMedia?.('(pointer: coarse)')?.matches===true;}
+// and a tap; a computer's is the keys. Live QA 2026-12-02: a phone showed the keys'
+// advice (WASD) when its primary pointer read «fine»; any coarse pointer without
+// hover, or touch points with no fine pointer at all, is a touch device too.
+export function touchFirst(env=globalThis){
+  const media=query=>env.matchMedia?.(query)?.matches===true;
+  if(media('(pointer: coarse)'))return true;
+  if(media('(any-pointer: coarse)')&&!media('(hover: hover)'))return true;
+  return Number(env.navigator?.maxTouchPoints)>0&&!media('(any-pointer: fine)');
+}
 // The walk's advice, short, in phrases that wrap whole (a key name never on a line alone).
 export function walkAdvice(touch){
   return touch?['الدائرة: أعلى للمشي، يمين ويسار للالتفات','المس الأرض لتمشي إليها','اسحب للنظر حولك']
@@ -548,7 +576,12 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(span.x<span.z){if(Math.abs(box.max.x-envelope.max.x)<near)facade.px+=area;if(Math.abs(box.min.x-envelope.min.x)<near)facade.nx+=area;}
     else{if(Math.abs(box.max.z-envelope.max.z)<near)facade.pz+=area;if(Math.abs(box.min.z-envelope.min.z)<near)facade.nz+=area;}
   }
-  const facadeKey=Object.entries(facade).sort((a,b)=>b[1]-a[1])[0],frontKey=facadeKey[1]>0?facadeKey[0]:'pz';
+  const facadeKey=Object.entries(facade).sort((a,b)=>b[1]-a[1])[0];
+  // The street the design states (site.streets, else its street assumption) is the front;
+  // on a corner plot the street side with the most door area. Else the doors decide.
+  const streetSite=(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash)?.site||null;
+  const streetKeys=streetSides(streetSite,options.assumptions).map(s=>STREET_FRONT[s]).sort((a,b)=>facade[b]-facade[a]);
+  const frontKey=streetKeys[0]||(facadeKey[1]>0?facadeKey[0]:'pz');
   const front=new THREE.Vector3(frontKey==='px'?1:frontKey==='nx'?-1:0,0,frontKey==='pz'?1:frontKey==='nz'?-1:0),side=new THREE.Vector3(front.z,0,-front.x),up=new THREE.Vector3(0,1,0);
   // Edge articulation derived from the exact approved meshes (one draw per level).
   const edgeLines=new Map();let edgeSegments=0;
@@ -962,8 +995,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // One still of the view as the owner placed it (ui/photoreal.mjs): drawn at `ratio`, handed to `read` in the same task, then drawn as it was.
   container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   // «ألبوم صور واقعية» (ui/album-views.mjs): six views set and drawn once each; the owner's camera, floor, grid and lamp put back.
-  attachAlbumViews(container,{camera,render,scene:()=>({built,front,ground:built.min.y,fov:43,obstacles,
-    door:(entrance=>entrance?new THREE.Box3().setFromObject(entrance):null)(meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onFront(mesh))),
+  // Its front is the street side the site states, when it states one (live QA 2026-12-02:
+  // «الواجهة الأمامية» showed the rear), and its entrance a door on that side.
+  const albumFront=streetFront({streets:(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash)?.site?.streets})||front;
+  attachAlbumViews(container,{camera,render,scene:()=>({built,front:albumFront,ground:built.min.y,fov:43,obstacles,
+    door:(entrance=>entrance?new THREE.Box3().setFromObject(entrance):null)(meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onSide(mesh,albumFront))),
     gate:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='gate').map(mesh=>new THREE.Box3().setFromObject(mesh)).sort((a,b)=>b.getCenter(new THREE.Vector3()).dot(front)-a.getCenter(new THREE.Vector3()).dot(front))[0]||null,
     pools:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='pool').map(mesh=>new THREE.Box3().setFromObject(mesh)),
     rooms:[...roomBounds.values()].filter(row=>!isRoofRow(row)).map(row=>({box:row.box,level:row.identity.level,name:row.identity.room+' '+roomTitle(row.identity.level,row.identity.room)}))}),
@@ -1076,8 +1112,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       if(ahead===behind)continue;if(ahead)n.negate();   // n: out of the building
       doors.push({mesh,c,n,room:identity.room});
     }
-    const entrance=room=>/(?:^|_)(?:entrance|foyer)(?:_|$)/i.test(room||'')||/^(?:ال)?مدخل(?:\s+(?:ال)?رئيسي)?$/.test(roomTitle(level,room));
-    const pool=doors.some(door=>entrance(door.room))?doors.filter(door=>entrance(door.room)):doors;
+    // The entrance room: «المدخل», «بهو المدخل», «المدخل والاستقبال» or a lobby (not a service or emergency way in).
+    const entrance=room=>/(?:^|_)(?:entrance|foyer|lobby)(?:_|$)/i.test(room||'')||/^(?:بهو\s+)?(?:ال)?مدخل(?!\s*(?:ال)?(?:خدمة|طوارئ))/.test(roomTitle(level,room));
+    // On the street side first (W-2): the entrance room's door facing the street, else any entrance door, else any door facing the street.
+    const facing=door=>door.n.dot(front)>.5;
+    const pool=[doors.filter(door=>facing(door)&&entrance(door.room)),doors.filter(door=>entrance(door.room)),doors.filter(facing),doors].find(list=>list.length)||[];
     return pool.sort((a,b)=>b.c.dot(front)-a.c.dot(front))[0]||null;
   }
   // «تجوّل»: eye level (1.6 m), from outside the entrance door (or from the interior
@@ -1227,6 +1266,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     }
     move(position,target,smooth);
   }
+  function onSide(mesh,dir){const box=new THREE.Box3().setFromObject(mesh),probe=dir.x?(dir.x>0?envelope.max.x-box.max.x:box.min.x-envelope.min.x):(dir.z>0?envelope.max.z-box.max.z:box.min.z-envelope.min.z);return Math.abs(probe)<.65;}
   function onFront(mesh){const box=new THREE.Box3().setFromObject(mesh),probe=front.x?(front.x>0?envelope.max.x-box.max.x:box.min.x-envelope.min.x):(front.z>0?envelope.max.z-box.max.z:box.min.z-envelope.min.z);return Math.abs(probe)<.65;}
   function select(object,draw=true){
     if(selectionBox){scene.remove(selectionBox);selectionBox.geometry.dispose();selectionBox.material.dispose();selectionBox=null;}
@@ -1721,8 +1761,9 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   // A floor at a time: that floor and the ones below, cut at plan height, seen
   // from above. Shown for buildings of two floors or more.
+  let floorsRow=null;
   if(levels.length>=2){
-    const floors=element('div',null,shell,'cw-designer-viewer-floors');floors.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px';
+    const floors=floorsRow=element('div',null,shell,'cw-designer-viewer-floors');floors.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px';
     floors.setAttribute('role','group');floors.setAttribute('aria-label','الأدوار');stage.before(floors);
     element('span','الأدوار:',floors).style.cssText='font-weight:700';
     for(const level of levels){
@@ -1737,6 +1778,27 @@ export async function showDesignerModel(container, bytes, options={}) {
   // dragging looks around. It starts where the designer put a camera inside.
   const ground=levels.find(level=>level.n>=0)||levels[0];
   const floor=ground?ground.floor:bounds.min.y,eyeHeight=1.6,speed=Math.max(2,Math.min(8,extent/60));
+  // Launch test 2026-12-02 (C-7): a storey's lowest part is not its floor. The clinic's
+  // L0 holds its slab and plinth down to the natural ground (−0.45), so the walk stood
+  // there and the eye was 1.15 m above the floor. The walk stands on the floor under
+  // its start: the first upward face below it (water and the open ground aside).
+  // The floor finishes first (a table top is not a floor); else the highest upward face
+  // within a plinth's height (0.6 m) of the storey's lowest part.
+  let walkFloor=floor;
+  const finishes=parts.filter(mesh=>['concrete_polished','ceramic_tile'].includes(surfaces.kindOf(mesh)));
+  const floorBelow=(x,z,top)=>{
+    const upward=list=>{
+      caster.far=top-bounds.min.y+1;caster.set(rayFrom.set(x,top,z),rayDir.set(0,-1,0));
+      return caster.intersectObjects(list,false).filter(hit=>{
+        if(!hit.object.visible||surfaces.kindOf(hit.object)==='water')return false;
+        const normal=hit.face?.normal?.clone().transformDirection(hit.object.matrixWorld);return normal&&normal.y>.7;
+      }).map(hit=>hit.point.y);
+    };
+    const finish=upward(finishes)[0];
+    if(finish!==undefined)return finish;
+    const near=upward(parts).filter(y=>y<=floor+.6);
+    return near.length?Math.max(...near):null;
+  };
   // The walk starts at the first camera standing inside a storey (the designer
   // puts two or three at 1.6 m in the main spaces), else one named for an inside place.
   const insideCamera=(gltf.cameras||[]).find(insideStorey)
@@ -1795,8 +1857,18 @@ export async function showDesignerModel(container, bytes, options={}) {
     const rect=canvas.getBoundingClientRect(),pointer=new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);
     caster.far=Infinity;caster.setFromCamera(pointer,camera);
     const hit=caster.intersectObjects([gltf.scene,presentation],true).find(row=>row.object.visible&&!row.object.isInstancedMesh&&!row.object.userData.acsCeiling);
-    const normal=hit?.face?.normal?.clone().transformDirection(hit.object.matrixWorld),standing=walk?walk.inspect().floor:floor;
+    const normal=hit?.face?.normal?.clone().transformDirection(hit.object.matrixWorld),standing=walk?walk.inspect().floor:walkFloor;
     return hit&&normal&&normal.y>.7&&(dressing.stairs.includes(hit.object)||Math.abs(hit.point.y-standing)<1.2)&&surfaces.kindOf(hit.object)!=='water'?hit.point:null;
+  };
+  // Launch test 2026-12-02 (V-2, C-15): «تجوّل بالداخل» left the view, its pad and its
+  // advice below the screen under some thirteen buttons. While walking the bar folds to
+  // «إنهاء التجول» and the view is scrolled wholly into the screen.
+  let folded=[];
+  const fold=()=>{folded=[...bar.children,floorsRow].filter(node=>node&&node!==walkButton&&!node.hidden);for(const node of folded)node.hidden=true;};
+  const unfold=()=>{for(const node of folded)node.hidden=false;folded=[];};
+  const intoView=()=>{
+    const r=shell.getBoundingClientRect(),h=globalThis.innerHeight||0;
+    if(h&&(r.top<0||r.bottom>h))shell.scrollIntoView({block:r.height<=h?'start':'end',inline:'nearest'});
   };
   // From the inside camera the owner is looking from, else the designer's first inside one;
   // the feet land on the floor under it (its storey's, a tread's).
@@ -1805,14 +1877,19 @@ export async function showDesignerModel(container, bytes, options={}) {
     const source=from||insideCamera;
     const start=source?source.getWorldPosition(new THREE.Vector3()):(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
     const look=source?source.getWorldDirection(new THREE.Vector3()):new THREE.Vector3(0,0,-1);
+    // The floor under the start: below the designer's camera, or a storey's height above the storey's lowest part.
+    walkFloor=floorBelow(start.x,start.z,source?start.y:floor+2.2)??floor;
     controls.enabled=false;
+    fold();
     gltf.scene.updateMatrixWorld(true);presentation.updateMatrixWorld(true);
-    walk=createWalker({camera,stage,canvas,start:new THREE.Vector3(start.x,from?start.y-eyeHeight:floor,start.z),yaw:Math.atan2(-look.x,-look.z),eye:eyeHeight,speed,
+    // From there the feet follow the floors and the stair (groundAt), riser by riser.
+    walk=createWalker({camera,stage,canvas,start:new THREE.Vector3(start.x,walkFloor,start.z),yaw:Math.atan2(-look.x,-look.z),eye:eyeHeight,speed,
       collide:collideDesigner,ground:groundAt,pick:pickFloor,ahead:solidTriangles>0&&solidTriangles<=150000?wallAhead:null,onFrame:()=>draw(false,true,true),onRest:()=>draw(true)});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');draw(true);
+    intoView();
   }
   function stopWalk(){
-    if(!walk)return;walk.stop();walk=null;controls.enabled=true;
+    if(!walk)return;walk.stop();walk=null;controls.enabled=true;unfold();
     walkButton.textContent='تجوّل بالداخل';walkButton.setAttribute('aria-pressed','false');home();
   }
 
@@ -1896,7 +1973,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(!hit)return null;if(hit.object.userData.acsCeiling)return 'ceiling';
     const path=[];for(let o=hit.object;o&&o!==gltf.scene;o=o.parent)path.unshift(o.name);return path.join('/');
   };
-  container.acsDesignerViewer={sight,inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor,eyeHeight,
+  container.acsDesignerViewer={sight,inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor:walk?walk.inspect().floor:floor,storeyFloor:floor,eyeHeight,
     target:controls.target.toArray(),fov:camera.fov,aspect:camera.aspect,lastFrame,previewFrames,settledMs,
     landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,stairs:dressing.stairs.length,collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
     roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
@@ -1908,9 +1985,16 @@ export async function showDesignerModel(container, bytes, options={}) {
   // One still of the view as the owner placed it (ui/photoreal.mjs), as the approved viewer draws one.
   container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;refiner.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   // «ألبوم صور واقعية» (ui/album-views.mjs), as the approved viewer: the whole building (no cut, the roof shown) for each view.
-  attachAlbumViews(container,{camera,render,scene:()=>({built:[...levels.map(level=>level.box),...roofs.map(roof=>new THREE.Box3().setFromObject(roof))].reduce((box,part)=>box.union(part),new THREE.Box3()).union(levels.length?new THREE.Box3():bounds),
-    front:new THREE.Vector3(homeDirection.x,0,homeDirection.z),ground:floor,fov:45,pools:surfaces.waterMeshes().map(mesh=>new THREE.Box3().setFromObject(mesh)),
-    inside:insideCamera?{position:insideCamera.getWorldPosition(new THREE.Vector3()),direction:insideCamera.getWorldDirection(new THREE.Vector3())}:null}),
+  // Its front is the side the designer's street lies on (SITE_street), and its entrance
+  // the plot's gate (SITE_gate); the sunny side only when the model has no street.
+  const siteNode=name=>{let found=null;gltf.scene.traverse(object=>{if(!found&&String(object.name||'').toLowerCase()==='site_'+name)found=object;});return found;};
+  const streetNode=siteNode('street'),gateNode=siteNode('gate');
+  const nodeBox=node=>{if(!node)return null;const box=new THREE.Box3().setFromObject(node);return box.isEmpty()?null:box;};
+  attachAlbumViews(container,{camera,render,scene:()=>{
+    const built=[...levels.map(level=>level.box),...roofs.map(roof=>new THREE.Box3().setFromObject(roof))].reduce((box,part)=>box.union(part),new THREE.Box3()).union(levels.length?new THREE.Box3():bounds);
+    return {built,front:streetFront({street:nodeBox(streetNode),built})||new THREE.Vector3(homeDirection.x,0,homeDirection.z),gate:nodeBox(gateNode),
+    ground:floor,fov:45,pools:surfaces.waterMeshes().map(mesh=>new THREE.Box3().setFromObject(mesh)),
+    inside:insideCamera?{position:insideCamera.getWorldPosition(new THREE.Vector3()),direction:insideCamera.getWorldDirection(new THREE.Vector3())}:null};},
     prepare:()=>{const kept={cut:cutAt,roof:roofShown};setCut(null);setRoof(true);return()=>{setCut(kept.cut);setRoof(kept.roof);};}});
   return dispose;
 }

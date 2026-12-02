@@ -402,14 +402,78 @@ def _door_span(room,side,door):
     if not (math.isfinite(offset) and math.isfinite(width)) or width<=0:return None
     return origin+offset-width/2,origin+offset+width/2
 
-def mirror_shared_doors(building):
+def _offset_to(origin,u):
+    """An offset o with origin + o == u to the last bit, or None."""
+    o=u-origin
+    for _ in range(4):
+        got=origin+o
+        if got==u:return o
+        o=math.nextafter(o,math.inf if got<u else -math.inf)
+    return None
+
+def _one_centre(origin,offset,origin2):
+    """(offset on the door's room, offset on the room behind) putting both at one
+    float centre, as the 3D needs to keep one leaf (acs_compiler.add_door_box keys
+    on the exact centre): the door's own centre, else the nearest round one a few
+    bits away (5.05 + o never equals 14.6 + 0.95). None when no centre serves both."""
+    u=origin+offset
+    near=[]
+    for base in dict.fromkeys([u,round(u,6)]):
+        up=down=base;near.append(base)
+        for _ in range(32):
+            up,down=math.nextafter(up,math.inf),math.nextafter(down,-math.inf);near+=[up,down]
+    for c in dict.fromkeys(near):
+        if abs(c-u)>1e-9:continue
+        own=offset if c==u else _offset_to(origin,c)
+        other=_offset_to(origin2,c)
+        if own is not None and other is not None:return own,other
+    return None
+
+# acs_geometry_contract.open_passage, the compiler's and the sheets' reading of a
+# door record with no leaf, kept here so this check stays self-contained in the
+# designer's sandbox (twin pinned by tests/remediation/test_launch_review_blockers.py).
+OPEN_PASSAGE_MIN_WIDTH_M=2.4
+OPEN_PASSAGE_WORDS=re.compile(r'opening|passage|archway|\barch\b|فتحة|فتحه|قوس')
+DOOR_KIND_WORDS=re.compile(r'garage|overhead|roller|rolling|shutter|slid|folding|bifold|pocket|gate|'
+                           r'كراج|جراج|قراج|منزلق|سحاب|جرار|شتر|بوابة')
+
+def _leafless(door,industrial_building=False):
+    """An opening with no door leaf, as the compiler reads it."""
+    if not isinstance(door,dict):return False
+    if door.get('leaf') is False:return True
+    words=' '.join(door[k] for k in ('kind','type','name','label') if isinstance(door.get(k),str)).lower()
+    if DOOR_KIND_WORDS.search(words):return False
+    if OPEN_PASSAGE_WORDS.search(words):return True
+    if door.get('material')=='glass' or 'glass' in words:return False
+    width=door.get('width')
+    return (not industrial_building and type(width) in (int,float) and math.isfinite(width)
+            and width>OPEN_PASSAGE_MIN_WIDTH_M+1e-9)
+
+def mirror_shared_doors(building,exact=True):
     """Write each door that opens into a walled neighbour on that neighbour too
     (the same opening: centre, width and every other field; opposite edge), when
     the neighbour has no door there; a door on an open zone's edge is the walled
-    neighbour's door (the compiler cuts it there). Changes ``building`` in place; returns the
-    number of doors added. The twin's centre is the same float, so the 3D keeps
-    one leaf (acs_compiler.add_door_box) and the sheets one door."""
-    walled=industrial_wall if industrial(building) else wall
+    neighbour's door (the compiler cuts it there). Changes ``building`` in place;
+    returns the number of doors added. This is the one rule both the import
+    (normalise_building) and the review (issues_as_drawn, on a copy) pair doors by.
+
+    Launch QA 2026-12-02 (P-1): four rooms of a designed villa were «not reached»
+    though their doors were drawn: three twins failed the exactness below
+    (14.6 + 0.95 never equals 5.05 + o), and the stair's 2.55 m opening spans two
+    neighbours (the hall and the lobby), so no one neighbour held all of it.
+    Now: an opening without a leaf (acs_geometry_contract.open_passage) that spans
+    neighbours is written on each of them holding at least PASSAGE_MIN_M of it,
+    cut to its part there; a door's twin takes the door's own centre, else both
+    take the nearest centre a few bits away (a change of about 1e-15 m).
+
+    ``exact`` (the import): a twin with a leaf is written only where the 3D keeps
+    one leaf for the two (acs_compiler.add_door_box keys on the exact centre and
+    wall line); elsewhere the compiler and the sheets already open the wall behind
+    from the door's own room, and the review reads it so. ``exact=False`` (the
+    review): every such twin is written, and a door with a leaf that spans
+    neighbours opens into the one holding its centre, the wall the compiler cuts."""
+    factory=industrial(building)
+    walled=industrial_wall if factory else wall
     added=0
     for template,rooms in _rooms_of(building,every=True):
         for room in rooms:
@@ -421,18 +485,34 @@ def mirror_shared_doors(building):
                 line,lo,hi=edge(room,side)
                 if span[0]<lo-EPS or span[1]>hi+EPS:continue
                 centre=(span[0]+span[1])/2
+                leafless=_leafless(door,factory)
                 for other in rooms:
                     if other is room or not walled(other,OPPOSITE[side]):continue
                     line2,lo2,hi2=edge(other,OPPOSITE[side])
-                    if abs(line-line2)>EPS or span[0]<lo2-EPS or span[1]>hi2+EPS:continue
-                    if any(isinstance(d,dict) and d.get('edge')==OPPOSITE[side] and (twin:=_door_span(other,OPPOSITE[side],d))
-                           and min(twin[1],span[1])-max(twin[0],span[0])>EPS for d in other.get('doors') or []):
+                    if abs(line-line2)>EPS:continue
+                    part=(max(span[0],lo2),min(span[1],hi2))
+                    if part[1]-part[0]<=EPS:continue
+                    whole=span[0]>=lo2-EPS and span[1]<=hi2+EPS
+                    if not whole and (part[1]-part[0]<PASSAGE_MIN_M-EPS or (
+                            not leafless and (exact or not lo2<centre<hi2))):
                         continue
-                    offset=centre-lo2
-                    if lo2+offset!=centre:
-                        offset=math.nextafter(offset,math.inf if lo2+offset<centre else -math.inf)
-                    if lo2+offset!=centre:continue
-                    twin=dict(door,edge=OPPOSITE[side],offset=offset)
+                    if exact and whole and not leafless and line!=line2:
+                        continue    # walls a bit apart (2.1 + 5.2 against 7.3): the 3D would build two leaves
+                    if any(isinstance(d,dict) and d.get('edge')==OPPOSITE[side] and (twin:=_door_span(other,OPPOSITE[side],d))
+                           and min(twin[1],part[1])-max(twin[0],part[0])>EPS for d in other.get('doors') or []):
+                        continue
+                    if whole and leafless:
+                        twin=dict(door,edge=OPPOSITE[side],offset=centre-lo2)
+                    elif whole:
+                        pair=_one_centre(lo,float(door['offset']),lo2)
+                        if pair is None and exact:continue
+                        if pair is not None and pair[0]!=door['offset']:
+                            door['offset']=pair[0]           # the same door, a few bits off
+                        twin=dict(door,edge=OPPOSITE[side],offset=pair[1] if pair else centre-lo2)
+                    else:
+                        twin=dict(door,edge=OPPOSITE[side],offset=round((part[0]+part[1])/2-lo2,6),
+                                  width=round(part[1]-part[0],6))
+                        twin.pop('w',None)
                     if isinstance(door.get('id'),str):
                         twin['id']=door['id']+'_twin'
                         taken={d.get('id') for d in other.get('doors') or [] if isinstance(d,dict)}
@@ -445,9 +525,11 @@ def mirror_shared_doors(building):
 def issues_as_drawn(building,dwelling=None):
     """Access for every building (#10). A building whose bedrooms carry a unit_id
     keeps issues() as it was: the dwelling and apartment rules, doors paired on
-    both sides. Any other is one building entered by its outside doors, read
-    through its doors as drawn: a door on one side of a shared wall opens both
-    rooms (mirror_shared_doors, on a copy), and twins up to TWIN_SLACK_M apart pass."""
+    both sides (a designer's import pairs them, mirror_shared_doors). Any other
+    is one building entered by its outside doors, read through its doors as
+    drawn: a door on one side of a shared wall opens both rooms, and a wide
+    opening every neighbour it spans (mirror_shared_doors, the import's rule, on
+    a copy), and twins up to TWIN_SLACK_M apart pass."""
     if scoped(building):
         return issues(building,dwelling=dwelling)
     import copy
@@ -457,7 +539,7 @@ def issues_as_drawn(building,dwelling=None):
         for _,rooms in _rooms_of(drawn,every=True):
             for room in rooms:
                 room['walls']=[side for side in OPPOSITE if industrial_wall(room,side)]
-    mirror_shared_doors(drawn)
+    mirror_shared_doors(drawn,exact=False)
     return _unreached(drawn)
 
 STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}

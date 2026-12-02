@@ -347,7 +347,12 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   await page.waitForFunction(()=>window.photoreal.inspect().source==='designer'&&window.photoreal.inspect().enabled===true);
   const starts=await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='start').length);
   await bar.locator('[data-lighting=night]').click();
+  // C-8 (live QA 2026-12-02): the first press opened the other model and drew nothing,
+  // silently. The confirmation says so and the owner chooses; here, that model first.
   await bar.locator('.pr-go').click();
+  const which=page.locator('dialog.pr-confirm[open]');await which.waitFor();
+  assert.ok((await which.textContent()).includes('تراه الآن من مجسّم المصمم، والالتقاط المختار من النسخة المعتمدة'),await which.textContent());
+  await which.locator('button',{hasText:'افتح النسخة المعتمدة أولًا'}).click();
   await page.waitForFunction(()=>window.photoreal.inspect().source==='approved'&&window.photoreal.inspect().note.startsWith('هذا مجسّم النسخة المعتمدة'));
   assert.equal(await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='start').length),starts,'nothing sent before the owner places the camera');
   assert.deepEqual(await page.evaluate(()=>({lighting:window.photoreal.inspect().lighting,note:window.photoreal.inspect().note})),
@@ -359,6 +364,8 @@ const bandCheck=(page,file,imageHeight)=>page.evaluate(async({data,imageHeight})
   assert.equal(await bar.locator('.pr-source').textContent(),'الالتقاط من: مجسّم المصمم');
   assert.deepEqual(await page.evaluate(()=>window.chosen),['designer'],'the choice is handed to the workspace, which keeps it for the version');
   await bar.locator('.pr-go').click();
+  assert.equal(await page.locator('dialog.pr-confirm[open] .pr-alt').count(),0,'the view seen is the source chosen: one way on');
+  await page.locator('dialog.pr-confirm[open] button',{hasText:'ابدأ الصورة'}).click();
   await page.waitForFunction(n=>window.fake.calls.filter(c=>c.action==='start').length===n+1,starts,{timeout:30000});
   const single=await page.evaluate(()=>({source:window.fake.calls.filter(c=>c.action==='start').at(-1).body.view_source,opened:window.opened.length}));
   assert.deepEqual(single,{source:'designer',opened:2},'drawn from the designer\'s model, nothing else opened');

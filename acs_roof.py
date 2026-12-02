@@ -178,10 +178,98 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
     while template in floors:
         template = "roof_%d" % n
         n += 1
-    rects = [rc for _, rc in top_rooms]
-    roof_rooms, gaps, parapet_m = [], [], 0.0
+    # Launch test 2026-12-02 (W-4): only the top storey was roofed, so the warehouse's
+    # 11.8 m hall on the ground floor, beside its two-storey office, had no roof in the
+    # approved model, glTF, IFC or PDF. A room of a lower storey that no room above
+    # covers and that rises past the top storey's floor gets its own deck on its own
+    # walls, one roof level per height. Roof levels are numbered in the order of their
+    # heights, after every storey, so a level's index still rises with its elevation.
+    # (A lower room that ends below the top storey, a guard house beside an office
+    # block, would need a roof level under a storey; it keeps the roof it had: none.)
+    lower = _uncovered(occupied, floors, top, wall_h, floor_height)
+    deck_rooms = top_rooms + [row for elevation, rows in sorted(lower.items())
+                              if abs(elevation - roof_elevation) <= _EPS for row in rows]
+    rects = [rc for _, rc in deck_rooms]
     used = set()
-    for room, rc in top_rooms:
+    roof_rooms, gaps, parapet_m = _decks(deck_rooms, parapet_h, used)
+    heights = sorted([roof_elevation] + [e for e in lower if abs(e - roof_elevation) > _EPS])
+    roof_index = roof_index + heights.index(roof_elevation)
+    floors[template] = {"rooms": roof_rooms}
+    roof_levels = [{"index": roof_index, "template": template,
+                    "kind": "roof", "auto": True, "name": "السطح",
+                    "elevation": roof_elevation}]
+    extra = []
+    for position, elevation in enumerate(heights):
+        if elevation == roof_elevation:
+            continue
+        n = 2
+        while "roof_%d" % n in floors:
+            n += 1
+        name = "roof_%d" % n
+        index = roof_index - heights.index(roof_elevation) + position
+        decks, more_gaps, more_m = _decks(lower[elevation], parapet_h, used)
+        floors[name] = {"rooms": decks}
+        roof_levels.append({"index": index, "template": name, "kind": "roof", "auto": True,
+                            "name": "السطح", "elevation": elevation})
+        gaps.extend(more_gaps)
+        extra.append({"level_index": index, "template": name, "elevation_m": elevation,
+                      "deck_area_m2": round(sum(rc[2] * rc[3] for _, rc in lower[elevation]), 6),
+                      "parapet_length_m": round(more_m if parapet_h > 0 else 0.0, 6)})
+    levels.extend(sorted(roof_levels, key=lambda l: l["index"]))
+    out["levels"], out["floors"] = levels, floors
+    report = {
+        "schema": "acs.roof/1", "form": "flat", "source": "system_default",
+        "level_index": roof_index, "template": template,
+        "elevation_m": roof_elevation, "parapet_height_m": parapet_h,
+        "parapet_length_m": round(parapet_m if parapet_h > 0 else 0.0, 6),
+        "deck_area_m2": round(sum(rc[2] * rc[3] for rc in rects), 6),
+        "parapet_gaps": gaps, "occupied_floor": False,
+        "not_verified": ["structure", "drainage", "waterproofing", "roof access", "code compliance"],
+    }
+    if extra:   # only a building with a lower roof reports it
+        report["lower_roofs"] = extra
+    return out, report
+
+
+def _overlaps(a, b):
+    """Whether two rectangles share interior area (a shared edge is not cover)."""
+    return min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > _EPS and \
+        min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > _EPS
+
+
+def _uncovered(occupied, floors, top, wall_h, floor_height):
+    """{roof elevation: [(room, rect)]}: the rooms of the storeys below the top one
+    that no room of any higher storey covers and whose own roof (on their walls: their
+    top plus the 0.15 m slab that hangs below a level's elevation) is above the top
+    storey's floor."""
+    rows = []
+    for level in occupied:
+        rows.append((level, _elevation(level, floor_height),
+                     [(r, _rect(r)) for r in (floors[level["template"]].get("rooms") or []) if isinstance(r, dict)]))
+    rows.sort(key=lambda row: (row[1], _level_index(row[0]), str(row[0].get("template", ""))))
+    out = {}
+    top_elevation = _elevation(top, floor_height)
+    for level, elevation, rooms in rows:
+        if level is top or elevation >= top_elevation - _EPS:
+            continue
+        above = [rc for other, e, others in rows if e > elevation + _EPS for _, rc in others if rc is not None]
+        for room, rc in rooms:
+            if rc is None or any(_overlaps(rc, other) for other in above):
+                continue
+            # Directly on its own walls (its top plus the 0.15 m slab), and only above
+            # the top storey's floor, where a roof level follows every storey.
+            room_top = _positive_height(room.get("wall_h", wall_h))
+            at = round(elevation + room_top + 0.15, 6)
+            if at > top_elevation + _EPS:
+                out.setdefault(at, []).append((room, rc))
+    return out
+
+
+def _decks(rooms, parapet_h, used):
+    """Roof deck rooms over ``rooms`` [(room, rect)], parapets on their open edges."""
+    rects = [rc for _, rc in rooms]
+    roof_rooms, gaps, parapet_m = [], [], 0.0
+    for room, rc in rooms:
         others = [o for o in rects if o is not rc]
         walls, room_gaps, spans = [], [], []
         for edge in EDGES:
@@ -228,21 +316,7 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
             roof_rooms[-1].pop("wall_h")
         elif spans:
             roof_rooms[-1]["parapet_spans"] = spans
-    floors[template] = {"rooms": roof_rooms}
-    levels.append({"index": roof_index, "template": template,
-                   "kind": "roof", "auto": True, "name": "السطح",
-                   "elevation": roof_elevation})
-    out["levels"], out["floors"] = levels, floors
-    report = {
-        "schema": "acs.roof/1", "form": "flat", "source": "system_default",
-        "level_index": roof_index, "template": template,
-        "elevation_m": roof_elevation, "parapet_height_m": parapet_h,
-        "parapet_length_m": round(parapet_m if parapet_h > 0 else 0.0, 6),
-        "deck_area_m2": round(sum(rc[2] * rc[3] for rc in rects), 6),
-        "parapet_gaps": gaps, "occupied_floor": False,
-        "not_verified": ["structure", "drainage", "waterproofing", "roof access", "code compliance"],
-    }
-    return out, report
+    return roof_rooms, gaps, parapet_m
 
 
 # ---------------------------------------------------------------------------

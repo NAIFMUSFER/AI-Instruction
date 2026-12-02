@@ -61,7 +61,7 @@ async function hold(page,read,key,test,samples,limit=60000){
 async function nudge(page,read,settle,axis,target,tolerance,plusKey,minusKey,samples,msPerMetre=220,minMs=20){
   for(let k=0;k<40;k++){
     const state=await settle();samples.push(state);const d=target-state.feet[axis];if(Math.abs(d)<=tolerance)return state;
-    const key=d>0?plusKey:minusKey;await page.keyboard.down(key);await page.waitForTimeout(Math.min(500,minMs+Math.abs(d)*msPerMetre));await page.keyboard.up(key);
+    const key=d>0?plusKey:minusKey;await page.keyboard.down(key);await page.waitForTimeout(Math.min(900,minMs+Math.abs(d)*msPerMetre));await page.keyboard.up(key);
   }
   assert.fail('could not step to '+target+' on axis '+axis+': '+JSON.stringify(samples.slice(-6).map(s=>s.feet)));
 }
@@ -219,17 +219,19 @@ function noWallCrossed(samples,boxes,what){
     // The page's CSP allows no eval: each look into the live studio is its own function.
     const stair=await page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),out=[];
       live.model.updateMatrixWorld(true);live.model.traverse(o=>{if(o.isMesh&&/^OBJ\|F0\|stair\|/.test(o.name)){const b=new THREE.Box3().setFromObject(o);out.push([o.name,b.min.toArray(),b.max.toArray()]);}});return out;});
-    const setWalk=(position,yaw)=>page.evaluate(async({position,yaw})=>{const live=await import('/app/ui/workspace-ui-wiring.js');if(position){live.camera.position.set(...position);live.walkState.floor=null;}live.walkState.yaw=yaw;},{position,yaw});
+    // Put on its feet there: it lands on the floor under that point (as after a flight with ▲ / ▼).
+    const setWalk=(position,yaw)=>page.evaluate(async({position,yaw})=>{const live=await import('/app/ui/workspace-ui-wiring.js');
+      if(position){live.camera.position.set(...position);live.walkState.feet=position[1]-live.walkState.eye;live.walkState.landed=false;}live.walkState.yaw=yaw;window.ACS.requestGuestRender();},{position,yaw});
     assert.ok(stair.length>=19,'the example\'s shared stair: '+stair.length+' parts');
     const first=stair.filter(([n])=>/f1_t\d+$/.test(n)),second=stair.filter(([n])=>/f2_t\d+$/.test(n)),mid=stair.find(([n])=>/mid_landing$/.test(n));
     const foot=first[0],x1=(foot[1][0]+foot[2][0])/2,x2=(second[0][1][0]+second[0][2][0])/2,landingY=mid[2][1];
-    const read=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),p=live.camera.position,floor=live.walkState.floor??p.y-live.walkState.eye;
-      return {feet:[p.x,floor,p.z],floor,camera:p.toArray(),eye:live.walkState.eye};});
+    const read=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),p=live.camera.position,floor=live.walkState.feet??p.y-live.walkState.eye;
+      return {feet:[p.x,floor,p.z],floor,camera:p.toArray(),eye:live.walkState.eye,landed:live.walkState.landed};});
     const settleV=async()=>{let a=await read();for(let k=0;k<40;k++){await page.waitForTimeout(150);const b=await read();if(Math.hypot(b.camera[0]-a.camera[0],b.camera[1]-a.camera[1],b.camera[2]-a.camera[2])<.001)return b;a=b;}return a;};
     await page.locator('#camBar button[data-view="walk"]').click();
     // A walking pace (the walk's «السرعة» slider at 1 m/s; it starts at 4), so a short press is a short step.
     await page.evaluate(()=>{const speed=document.getElementById('optSpd');speed.value='1';speed.dispatchEvent(new Event('input',{bubbles:true}));});
-    // The walk's start is another fix's (A-10): the walker is put at the stair's foot, facing up it.
+    // The walk starts at the entrance (A-10); here the walker is put at the stair's foot, facing up it.
     await setWalk([x1,1.6,foot[1][2]-.5],Math.PI);
     let w=await settleV();near(w.floor,.024,.03,'on the ground floor, at the foot of the stair');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
     const seen=await page.evaluate(async parts=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),ray=new THREE.Raycaster(),eye=live.camera.position.clone(),out=[];
@@ -238,17 +240,22 @@ function noWallCrossed(samples,boxes,what){
       return out;},stair);
     for(const [name,firstHit] of seen)assert.ok(firstHit&&/^OBJ\|F0\|stair\|/.test(firstHit),'from the foot of the stair '+name+' is seen, not hidden by '+firstHit);
     await hold(page,read,'KeyW',s=>s.floor>landingY-.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'up the first flight to the landing');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
-    await nudge(page,read,settleV,0,x2,.3,'KeyA','KeyD',samples,100,250);   // on to the second flight (1 m wide)
+    await nudge(page,read,settleV,0,x2,.3,'KeyA','KeyD',samples,300,500);   // on to the second flight (1 m wide)
     await setWalk(null,0);
     await hold(page,read,'KeyW',s=>s.floor>3.35&&s.camera[2]<second[0][1][2]-.1,samples);w=await settleV();samples.push(w);
     near(w.floor,3.4,.05,'the feet arrive on the first floor (+3.40)');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
-    await hold(page,read,'KeyW',s=>s.camera[2]<6,samples,8000);w=await settleV();samples.push(w);near(w.floor,3.4,.05,'walking on the first floor');
+    await hold(page,read,'KeyW',s=>s.camera[2]<7.8,samples);w=await settleV();samples.push(w);near(w.floor,3.4,.05,'walking on the first floor (its stair hall)');
     await setWalk(null,Math.PI);
     await hold(page,read,'KeyW',s=>s.floor<landingY+.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'back down the second flight');
-    await nudge(page,read,settleV,0,x1,.3,'KeyA','KeyD',samples,100,250);   // on to the first flight
+    await nudge(page,read,settleV,0,x1,.3,'KeyA','KeyD',samples,300,500);   // on to the first flight
     await setWalk(null,0);
     await hold(page,read,'KeyW',s=>s.floor<.05&&s.camera[2]<foot[1][2],samples);w=await settleV();samples.push(w);
     near(w.floor,.024,.03,'and down the first, on the ground floor');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
+    // Walls stop it: on the stair it never leaves the stair hall (the plate under the stair).
+    const hall=await page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three');let box=null;
+      live.model.traverse(o=>{if(o.isMesh&&o.name==='FLOOR|F0|stair|plate')box=new THREE.Box3().setFromObject(o);});return box&&[box.min.x,box.min.z,box.max.x,box.max.z];});
+    assert.ok(hall,'the example\'s stair hall');
+    for(const s of samples)if(s.floor>.1&&s.floor<3.3)assert.ok(s.camera[0]>hall[0]&&s.camera[0]<hall[2]&&s.camera[2]>hall[1]&&s.camera[2]<hall[3],'on the stair, inside the stair hall: '+s.camera);
     // The walker never stood in the air beside the stair: off the landing's edge is not walked.
     for(const s of samples)assert.ok(s.floor!==null&&s.camera[1]-s.floor<1.6+.35&&s.camera[1]-s.floor>1.6-.35,'the eye follows the floor: '+JSON.stringify(s));
     assert.deepEqual(errors,[]);

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 from datetime import datetime, timezone
 import re
@@ -22,7 +23,7 @@ import acs_photoreal as PHOTOREAL
 from acs_logging import LOG
 from acs_workspace_progress import PHASES
 from acs_plan_review import PlanError, digest
-from acs_plan_bridge import ChatEditUnchanged
+from acs_plan_bridge import CHAT_PROPOSED_CODE, CHAT_UNCHANGED_CODE, ChatEditProposedSize, ChatEditUnchanged
 
 ROUTE = re.compile(r"^/v1/projects/([0-9a-f-]+)/workspace(?:(?P<source>/plan-source)|(?P<photoreal>/photoreal))?$")
 WORKER_ID = str(uuid.uuid4())
@@ -47,24 +48,58 @@ MAX_PROVIDER_CALLS = 12        # the most one quick generation may use, resumes 
 BEYOND_QUICK_MESSAGE = "هذا المشروع أكبر مما يرسمه التوليد السريع ضمن حده الأعلى (12 طلبًا)، فتوقف قبل اكتمال المخطط."
 
 
+RUNNING_KINDS = {"design": "design", "generate": "generate", "resume": "generate", "chat_edit": "chat_edit"}
+
+
 def _running_job(store, project_id):
     """The project's one RUNNING job (the database allows one), so any device
-    the owner opens follows it; None when there is none or the read fails."""
+    the owner opens follows it; None when there is none or the read fails.
+
+    Launch test 2026-12-02: another device that opened the project during a design
+    showed an empty description, «لا يوجد مخطط بعد» and the paid quick options. The
+    job's kind and the brief it was given (the owner's own, by the jobs table's RLS)
+    travel with it, so the page shows the running design as the starting one did."""
     try:
         rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
-                              + "&state=eq.RUNNING&select=id,checkpoint,created_at&limit=1")
+                              + "&state=eq.RUNNING&select=id,checkpoint,created_at,"
+                              "action:resume_command->>action,brief:resume_command->>brief,"
+                              "source_id:resume_command->>source_id&limit=1")
     except PlanError:
         return None
     row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
     if not row or not isinstance(row.get("id"), str):
         return None
-    return {"id": row["id"], "design": DESIGNER.is_designer(row), "created_at": row.get("created_at")}
+    # What it is, so a page that follows it (another device, cleared storage)
+    # names it and words its end as that kind (live QA 2026-12-02, A-3: an edit
+    # followed this way failed as «لم يكتمل التوليد السريع» with «راجع وصفك»).
+    action = _flat(row, "action", "resume_command", "action")
+    brief = _flat(row, "brief", "resume_command", "brief")
+    return {"id": row["id"], "design": DESIGNER.is_designer(row), "created_at": row.get("created_at"),
+            "kind": _kind_of(row) or RUNNING_KINDS.get(action, "generate"),
+            "brief": brief if isinstance(brief, str) and 0 < len(brief) <= 20000 else None}
+
+
+def _kind_of(row):
+    """design / chat_edit / read_plan / generate / read_brief of a job row, or None.
+
+    The row is a whole one or a listing's selected JSON paths (_flat reads both)."""
+    if DESIGNER.is_designer(row):
+        return "design"
+    action = _flat(row, "action", "resume_command", "action")
+    if action == "chat_edit":
+        return "chat_edit"
+    if action == "read_brief":
+        return "read_brief"
+    if action == "generate":
+        return "read_plan" if _flat(row, "source_id", "resume_command", "source_id") else "generate"
+    return None
 
 
 # A listing selects JSON paths, not whole checkpoints: a quick generation's
 # checkpoint holds its building and a state read must stay light.
 LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,provider_calls,progress,"
                    "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,files_kept:checkpoint->>files,"
+                   "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,proposal:checkpoint->>proposal,"
                    "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id")
 
 
@@ -124,16 +159,31 @@ def _last_failed_job(store, project_id, actor_id, head):
         return None
     # The receipt as the job route reports it: its reason, and whether a resume
     # or the designer is the way on.
+    checkpoint = {"kind": checkpoint_kind, "session_id": _flat(row, "session_id", "checkpoint", "session_id"),
+                  "files": _count(_flat(row, "files_kept", "checkpoint", "files"))} if checkpoint_kind else None
+    if checkpoint is not None and checkpoint_kind == "chat_unchanged":
+        # The model's reason and what it found, as the job route says them (they
+        # were left out: a reopened page said the bare «لم يتغيّر المخطط»).
+        checkpoint.update(reason=_flat(row, "unchanged_reason", "checkpoint", "reason"),
+                          outcome=_flat(row, "unchanged_outcome", "checkpoint", "outcome"))
+    if checkpoint is not None and checkpoint_kind == "proposed_size":
+        # Selected as text (->>, as every path here): the proposal's JSON.
+        proposal = _flat(row, "proposal", "checkpoint", "proposal")
+        if isinstance(proposal, str):
+            try:
+                proposal = json.loads(proposal)
+            except ValueError:
+                proposal = None
+        checkpoint.update(proposal=proposal)
     job = _job_view({"id": row["id"], "state": "FAILED", "error_code": row.get("error_code"),
-                     "checkpoint": {"kind": checkpoint_kind, "session_id": _flat(row, "session_id", "checkpoint", "session_id"),
-                                    "files": _count(_flat(row, "files_kept", "checkpoint", "files"))}
-                     if checkpoint_kind else None,
+                     "checkpoint": checkpoint,
                      "resume_command": {"action": action, "source_id": source_id} if action else None,
                      "provider_calls": row.get("provider_calls"), "progress": row.get("progress")})["job"]
     brief = _flat(row, "brief", "resume_command", "brief")
     if not isinstance(brief, str) or not brief.strip() or len(brief) > 60000 or brief == DESIGNER.PLAN_BRIEF:
         brief = None                     # the designer's stand-in for «my uploaded plan» is not the owner's words
     return {"id": row["id"], "kind": kind, "error_code": row.get("error_code"),
+            "outcome": job.get("outcome"), "proposal": job.get("proposal"),
             "error_message": job.get("error_message"), "finished_at": row.get("finished_at") or row.get("created_at"),
             "reference_revision_id": row.get("expected_head"),
             "can_resume": job.get("can_resume") is True, "beyond_quick": job.get("beyond_quick") is True,
@@ -451,18 +501,34 @@ def _job_view(row):
     can_restart = isinstance(original,dict) and original.get('action') == 'generate' and not original.get('source_id')
     reading = isinstance(original, dict) and original.get("action") == "read_brief"
     failed = state in {"FAILED", "INTERRUPTED", "CANCELLED"}
+    chat = isinstance(original, dict) and original.get("action") == "chat_edit"
     view = {"ok": True, "job": {"id": row["id"], "state": state,
         "revision_id": row.get("revision_id"), "reference_revision_id": row.get("expected_head"),
         "error_code": row.get("error_code"),
         "error_message": ((BRIEF.failure_message(row.get("error_code")) if reading else None)
                           or SERVICE.unchanged_chat_message(row)
+                          or SERVICE.proposed_message(row)
+                          or (SERVICE.chat_failure_message(row) if chat else None)
                           or DESIGNER.message(row.get("error_code"))
                           or SERVICE.geometry_failure_message(row.get("error_code"))) if failed else None,
         "phase": row.get("phase"), "progress": row.get("progress"),
+        # When the job was created: the page's clock counts from it on every device
+        # and every reopening, not from when the page was opened (launch test 2026-12-02).
+        "created_at": row.get("created_at"),
         "provider_calls": row.get("provider_calls", 0),
         "can_resume": not reading and bool(row.get("checkpoint") or can_restart) and state == "FAILED" and _resumable_failure(row.get("error_code"), row.get("checkpoint")) and not row.get("resumed_by"),
         "choice": None if reading else _choice(row),
         "storage": "supabase", "automatic_resubmission": False}}
+    kind = _kind_of(row)
+    if kind:
+        view["job"]["kind"] = kind
+    if failed and SERVICE.unchanged_outcome(row):
+        view["job"]["outcome"] = SERVICE.unchanged_outcome(row)
+    kept = SERVICE.proposal_of(row)
+    if failed and kept is not None:
+        shown = SERVICE.public_proposal(kept["proposal"])
+        if shown is not None:
+            view["job"]["proposal"] = dict(shown, adopted_revision_id=row.get("adopted_revision_id"))
     if reading:
         # A brief read saves no revision: its receipt carries the validated program.
         view["job"]["kind"] = "read_brief"
@@ -572,7 +638,7 @@ class WorkspaceMiddleware:
             payload["error_code"] = E.ACS_TIMEOUT
         except (PlanError, E.AcsApiError) as exc:
             payload["error_code"] = str(exc.code)[:80]
-            if isinstance(exc, SERVICE.GeneratedVersionConflict):
+            if isinstance(exc, (SERVICE.GeneratedVersionConflict, ChatEditProposedSize)):
                 kept = exc.checkpoint()
             elif isinstance(exc, ChatEditUnchanged) and exc.checkpoint():
                 # The model's reason for leaving the plan as it was, for the
@@ -597,7 +663,10 @@ class WorkspaceMiddleware:
             try:
                 await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, command["job_id"]), {"checkpoint": kept})
             except Exception:
-                payload["error_code"] = "STALE_REVISION"   # not kept: never offer a choice we cannot honour
+                # Not kept: never offer a choice we cannot honour. A proposal that
+                # could not be kept is said as an edit that changed nothing.
+                payload["error_code"] = (CHAT_UNCHANGED_CODE if payload.get("error_code") == CHAT_PROPOSED_CODE
+                                         else "STALE_REVISION")
         try:
             await asyncio.to_thread(store._request, "PATCH", _job_query(project_id, command["job_id"]), payload)
         except Exception as exc:
@@ -974,7 +1043,7 @@ class WorkspaceMiddleware:
                     row = await asyncio.to_thread(_release_unknown, store, project_id, row) or row
                 if _orphaned(row):
                     row = dict(row, state="INTERRUPTED", error_code="PROVIDER_OUTCOME_UNKNOWN")
-                if SERVICE.generated_version(row) is not None:
+                if SERVICE.generated_version(row) is not None or SERVICE.proposal_of(row) is not None:
                     ws = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
                     row = dict(row, adopted_revision_id=_adoption(ws, row["id"]))
                 result = _job_view(row)
@@ -988,6 +1057,19 @@ class WorkspaceMiddleware:
                 if not row:
                     raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
                 rid = await asyncio.to_thread(SERVICE.adopt_generated_version, store, project_id, actor_id,
+                                              row, command.get("expected_head"))
+                result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, rid)
+                result["job"] = _job_view(dict(row, adopted_revision_id=rid))["job"]
+            elif action == "adopt_proposed_size":
+                # «مقاس مقترح»: the owner takes the size a chat edit proposed. No
+                # quota and no provider request: the edit was paid for by its job.
+                SERVICE.checked_command(command, {"job_id", "expected_head", "confirmed"})
+                if command.get("confirmed") is not True:
+                    raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد اختيار المقاس المقترح أولًا.")
+                row = await asyncio.to_thread(_read_job, store, project_id, _id(command.get("job_id")))
+                if not row:
+                    raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
+                rid = await asyncio.to_thread(SERVICE.adopt_proposed_size, store, project_id, actor_id,
                                               row, command.get("expected_head"))
                 result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, rid)
                 result["job"] = _job_view(dict(row, adopted_revision_id=rid))["job"]

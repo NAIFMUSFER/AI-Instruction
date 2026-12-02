@@ -385,7 +385,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
         // Measured on the live reads (2026-11-26..30): one read 10 to 50 s for a plain
         // drawing, about 100 to 150 s for a dense coloured villa plan; a floor read
         // twice took 203 to 307 s. The dialog promised 20 to 30 s (live QA 2026-11-30: 208 and 232 s).
-        +'تستغرق كل قراءة عادةً من نصف دقيقة إلى دقيقتين (المخطط الملوّن الكثيف أطول)، وإن أُعيدت قراءة دور فقد تبلغ نحو خمس دقائق، وتكلف القراءة نحو 5 إلى 7 سنتات من رصيد الذكاء الاصطناعي. إن لم تكتمل قراءة دور تُعاد مرة واحدة فقط، بحد أقصى '+max+' قراءات. يمكنك مغادرة الصفحة والعودة لمتابعتها.'};
+        +'تستغرق كل قراءة عادةً من نصف دقيقة إلى دقيقتين (المخطط الملوّن الكثيف أطول)، وإن أُعيدت قراءة دور فقد تبلغ نحو خمس دقائق، وقيمة القراءة نحو 5 إلى 7 سنتات، مجانًا في الفترة التجريبية. إن لم تكتمل قراءة دور تُعاد مرة واحدة فقط، بحد أقصى '+max+' قراءات. يمكنك مغادرة الصفحة والعودة لمتابعتها.'};
   }
   // Step 3: the original beside the draft, the owner's answers, suggested changes.
   let reviewEpoch=0;const previews=new Map();

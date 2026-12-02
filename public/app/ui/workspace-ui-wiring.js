@@ -5,7 +5,7 @@
    ============================================================ */
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
-import { apartmentJoinery, disposeGuestJoinery, fitGuestCamera, guestFocus, guestFrameScheduler, guestPaving, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { apartmentJoinery, disposeGuestJoinery, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
 import { ACS_PROJECT_CODE_CONTEXT, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
@@ -42,7 +42,7 @@ const orbit=new OrbitControls(camera,renderer.domElement); orbit.enableDamping=t
 renderer.domElement.getAttribute('style');
 renderer.domElement.removeAttribute('style');
 /* ---- متحكّم مشي يعمل على الحاسب والجوال (بلا Pointer Lock) ---- */
-const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0, floor:null};
+const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0, feet:0, solid:null, door:null, landed:false};
 function walkLook(dx,dy){
   walkState.yaw   -= dx*0.0032;
   walkState.pitch  = Math.max(-1.3, Math.min(1.3, walkState.pitch - dy*0.0032));
@@ -55,9 +55,29 @@ function walkMove(dt){
   const sp=walkState.speed*walkState.run*dt;
   const fwd=new THREE.Vector3(-Math.sin(walkState.yaw),0,-Math.cos(walkState.yaw));
   const rgt=new THREE.Vector3(Math.cos(walkState.yaw),0,-Math.sin(walkState.yaw));
-  camera.position.addScaledVector(fwd, walkState.vz*sp);
-  camera.position.addScaledVector(rgt, walkState.vx*sp);
-  if(walkState.vy) camera.position.y += walkState.vy*sp;
+  const dx=(fwd.x*walkState.vz+rgt.x*walkState.vx)*sp, dz=(fwd.z*walkState.vz+rgt.z*walkState.vx)*sp;
+  // Walls stop a step (launch test 2026-12-02, A-10), in steps of at most 10 cm
+  // so a long frame never carries the walker across a thin wall.
+  // A model redrawn mid-walk: its own walls stop the walker.
+  if(walkState.solid&&walkState.model!==model){walkState.solid=walkSetup().solid;walkState.model=model;updateVis();}
+  // Each 10 cm step also finds the floor there: a stair is climbed riser by riser (walkOnto).
+  let boxes=walkState.solid?walkState.solid(walkState.feet):null;const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.1)),flying=Boolean(walkState.vy);
+  for(let i=0;i<steps&&(dx||dz);i++){
+    const to={x:camera.position.x+dx/steps,z:camera.position.z+dz/steps};
+    const next=boxes?guestWalkStep(camera.position,to,boxes):to;
+    const placed=flying?{x:next.x,z:next.z,feet:walkState.feet}:walkOnto(camera.position,next);
+    camera.position.x=placed.x; camera.position.z=placed.z;
+    if(placed.feet!==walkState.feet){walkState.feet=placed.feet;boxes=walkState.solid?walkState.solid(walkState.feet):null;}
+  }
+  if(flying){walkState.feet += walkState.vy*sp;walkState.landed=false;}
+  else if(!walkState.landed){
+    // Let go of ▲ / ▼ (or the walk's first frame): on to a floor within reach below, else it stays.
+    const y=walkFooting(camera.position.x,camera.position.z,walkState.feet);
+    if(y!==null&&y>=walkState.feet-WALK_DROP){walkState.feet=y;walkState.landed=true;}
+  }
+  // The eye: 1.6 m (the slider) above the feet; on a stair it rises and falls to it smoothly.
+  const want=walkState.feet+walkState.eye,gap=want-camera.position.y;
+  camera.position.y=flying||Math.abs(gap)<.002||Math.abs(gap)>1?want:camera.position.y+gap*(1-Math.exp(-dt*16));
 }
 
 let ground=null;
@@ -497,9 +517,10 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   const shown=floor=>(floorSel==='all'||floor===floorSel)&&!(roofKeys&&roofKeys.has(floor));
   for(const l in registry){const r=registry[l];
   const cut=window.ACS?.guest&&guestCameraMode==='cutaway',warehouse=cut&&guestIsWarehouse();
-  r.meshes.forEach(m=>{m.visible=r.visible&&shown(m.userData.floor)&&(!cut||visibleInGuestCut(m.name,warehouse));});}
+  const walking=walkState.active&&l==='DOOR';   // walking, the doorways stand open (a loading dock's door stays shut)
+  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&shown(m.userData.floor)&&(!cut||visibleInGuestCut(m.name,warehouse));});}
   if(guestJoinery)for(const mesh of guestJoinery.children){
-    mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor);
+    mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor)&&!(walkState.active&&mesh.userData.sourceLayer==='DOOR');
   }
 }
 
@@ -1159,22 +1180,120 @@ document.getElementById('bJson').onclick=()=>{
 };
 
 /* مشي */
-const keys={};addEventListener('keydown',e=>keys[e.code]=true);addEventListener('keyup',e=>keys[e.code]=false);
+const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});addEventListener('keyup',e=>keys[e.code]=false);
+/* The walk draws only while it moves (launch test 2026-12-02): a walker standing
+   still costs no frames, and a key, the pad, a look or a slider wakes it. */
+const WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+function walkMoving(){
+  if(!walkState.active)return false;
+  return WALK_KEYS.some(k=>keys[k])||walkState.joy===true||!!walkState.vy||!!walkState.tx||!!walkState.tz||
+    Math.abs(walkState.vx)>1e-3||Math.abs(walkState.vz)>1e-3||
+    Math.abs(camera.position.y-(walkState.feet+walkState.eye))>.002;   // the eye still rising or falling to a tread
+}
 // ضوء داخلي يتبع الكاميرا حتى لا تكون الغرف مظلمة أثناء المشي
 const headLamp=new THREE.PointLight(0xfff2d8,0,26,2); scene.add(headLamp);
 
 const walkHUD=document.getElementById('walkHUD');
+/* Launch test 2026-12-02 (A-10): the walk began at the middle of the building,
+   inside its core, on a blank view, and walked through walls; on a phone ✕ and
+   🏃 sat under the bottom bar and the sliders under the top bar.
+   It now begins on the entrance storey, outside the entrance door and facing it;
+   the walls, windows, furniture and objects of the storey stop a step; and its
+   controls keep clear of the bars around the view. */
+const WALK_SOLID_LAYERS=['WALL','WINDOW','FURN','OBJ'];
+const STREET_FRONT={N:{x:0,z:-1},S:{x:0,z:1},E:{x:1,z:0},W:{x:-1,z:0}};
+function walkSetup(){
+  const levels=(lastBuilding?.levels||[]).filter(l=>Number.isInteger(l?.index));
+  const own=levels.filter(l=>l.index>=0), storey=(own.length?own:levels).slice().sort((a,b)=>a.index-b.index)[0];
+  const fh=Number(lastBuilding?.floor_height)||((Number(lastBuilding?.wall_h)||3)+0.2);
+  const feet=storey?(Number.isFinite(storey.elevation)?storey.elevation:storey.index*fh):0;
+  const fkey=storey?'F'+storey.index:null;
+  const boxes=[];
+  const shut=doorMeshes.filter(mesh=>/^dock/.test(String(mesh.name).split('|')[3]||''));   // a loading dock's door stays shut
+  for(const layer of [...WALK_SOLID_LAYERS,'DOCK']){const r=layer==='DOCK'?{visible:registry.DOOR?.visible,meshes:shut}:registry[layer];if(!r||!r.visible)continue;
+    for(const mesh of r.meshes){if(walkStairPart(mesh))continue;   // a stair is walked on (walkOnto), not a wall
+      const box=new THREE.Box3().setFromObject(mesh);if(!box.isEmpty()&&Number.isFinite(box.min.x+box.max.x+box.min.z+box.max.z))boxes.push(box);}}
+  let cache=null,cacheFeet=NaN;
+  const solid=at=>{if(cache&&Math.abs(at-cacheFeet)<0.05)return cache;cacheFeet=at;return (cache=guestWalkBand(boxes,at));};
+  const blocked=(x,z)=>solid(feet).some(b=>x+GUEST_WALK_BODY>b.min.x&&x-GUEST_WALK_BODY<b.max.x&&z+GUEST_WALK_BODY>b.min.z&&z-GUEST_WALK_BODY<b.max.z);
+  const rooms=(storey&&lastBuilding?.floors?.[storey.template]?.rooms)||[];
+  const industrial=/warehouse|industrial|factory|logistic/.test(String(lastBuilding?.meta?.type||'').toLowerCase());
+  const walled=room=>Array.isArray(room?.rect)&&room.rect.length===4&&room.rect.every(Number.isFinite)&&
+    !(Array.isArray(room.walls)?room.walls.length===0:room.walls==='none'||room.walls==='line'||(room.walls==null&&industrial&&room.role));
+  const enclosed=(x,z)=>rooms.some(room=>walled(room)&&x>room.rect[0]&&x<room.rect[0]+room.rect[2]&&z>room.rect[1]&&z<room.rect[1]+room.rect[3]);
+  const doors=[];
+  for(const mesh of doorMeshes){
+    const [,floor,roomId,index='']=String(mesh.userData?.tag||mesh.name||'').split('|');
+    if(floor!==fkey||/^dock/.test(index))continue;
+    const box=new THREE.Box3().setFromObject(mesh),c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());
+    const room=rooms.find(r=>String(r?.id)===roomId),door=room?.doors?.[Number(index)]||{};
+    doors.push({x:c.x,z:c.z,alongX:size.x>=size.z,label:[door.id,door.name,door.kind,roomId,room?.role,room?.name].filter(v=>typeof v==='string').join(' ')});
+  }
+  const edge=lastBuilding?.meta?.acs_apartment?.street_edge||lastBuilding?.meta?.street_edge;
+  const front=STREET_FRONT[edge]||STREET_FRONT.N;
+  const door=guestEntrance(doors,enclosed,front);
+  let start=door?guestWalkStart(door,blocked):null;
+  if(!start){
+    // No door to the outside: from the street side of the storey, facing it.
+    const fp=new THREE.Box3();rooms.forEach(r=>{if(walled(r)){fp.expandByPoint(new THREE.Vector3(r.rect[0],0,r.rect[1]));fp.expandByPoint(new THREE.Vector3(r.rect[0]+r.rect[2],0,r.rect[1]+r.rect[3]));}});
+    const c=fp.isEmpty()?bounds.c.clone():fp.getCenter(new THREE.Vector3()),half=fp.isEmpty()?bounds.r:Math.abs(front.x)*(fp.max.x-fp.min.x)/2+Math.abs(front.z)*(fp.max.z-fp.min.z)/2;
+    for(const d of [4,3,6,2,8]){const x=c.x+front.x*(half+d),z=c.z+front.z*(half+d);if(!blocked(x,z)){start={x,z,yaw:Math.atan2(front.x,front.z)};break;}}
+    start=start||{x:c.x+front.x*(half+4),z:c.z+front.z*(half+4),yaw:Math.atan2(front.x,front.z)};
+  }
+  return {start,feet,solid,door:door?{label:door.label,x:door.x,z:door.z}:null};
+}
+// The walk's controls keep clear of the bars around the view: below the project
+// bar at the top, above the phone's bottom bar, left of the desktop side panel.
+function walkInsets(){
+  // The bars are fixed in place (no offsetParent): drawn means a size and not hidden.
+  const shown=el=>{const r=el?.getBoundingClientRect?.();if(!r||!(r.width>0&&r.height>0))return null;
+    const style=getComputedStyle(el);return style.display==='none'||style.visibility==='hidden'?null:r;};
+  const banner=shown(document.getElementById('acsGuestBanner'));
+  const docks=['panelToggle','mobileToolsToggle'].map(id=>shown(document.getElementById(id))).filter(r=>r&&r.top>innerHeight/2);
+  const panel=innerWidth>820?shown(document.getElementById('left')):null;
+  return {top:banner&&banner.top<innerHeight*0.3?Math.ceil(banner.bottom):0,
+    bottom:docks.length?Math.max(0,Math.ceil(innerHeight-Math.min(...docks.map(r=>r.top)))):0,
+    right:panel&&panel.left>innerWidth/2?Math.ceil(innerWidth-panel.left):0};
+}
+function placeWalkHUD(){
+  const {top,bottom,right}=walkInsets(),at=(id,prop,px)=>{const el=document.getElementById(id);if(el)el.style[prop]=px+'px';};
+  at('walkOpts','top',top+12); at('joy','bottom',bottom+26); at('walkBtns','bottom',bottom+26); at('walkBtns','right',right+18);
+}
+function clearWalkHUD(){
+  // Read before removing: Blink serialises style lazily (see the canvas above).
+  for(const id of ['walkOpts','joy','walkBtns']){const el=document.getElementById(id);if(el){el.getAttribute('style');el.removeAttribute('style');}}
+}
+// The hint for this device: the round pad on a phone, the keys on a computer. A touch
+// device is read as app.css reads it for #walkHint .walk-keys (live QA 2026-12-02: a
+// phone whose primary pointer reads «fine» was shown the keys).
+function walkHintText(){
+  return globalThis.matchMedia?.('(pointer: coarse), (any-pointer: coarse) and (hover: none)')?.matches===true
+    ?'الدائرة: ادفعها لتمشي · اسحب الشاشة لتنظر حولك · ✕ للخروج'
+    :'الأسهم أو WASD للمشي والالتفات · اسحب بالفأرة لتنظر حولك · ✕ للخروج';
+}
 function startWalk(){
   globalThis.window?.ACS?.requestGuestRender?.();
-  walkState.active=true; walkState.floor=null; walkHUD.classList.add('on');
-  orbit.enabled=false;
-  const c=bounds.c;
-  camera.position.set(c.x, (model? new THREE.Box3().setFromObject(model).min.y : 0) + walkState.eye, c.z);
-  walkState.yaw=0; walkState.pitch=0; applyWalkCamera();
+  walkState.active=true; walkHUD.classList.add('on'); placeWalkHUD();
+  document.getElementById('walkHint').textContent=walkHintText();
+  orbit.enabled=false; fly.on=false;
+  // A walk is of the whole building: a cut or a single storey shown before is put back.
+  if(window.ACS?.guest&&(guestCameraMode==='cutaway'||floorSel!=='all')){
+    guestFocusTarget=null; guestCameraMode='exterior'; floorSel='all';
+    for(const button of document.querySelectorAll('#floors [data-floor]')){
+      button.classList.toggle('active',button.dataset.floor==='all');button.setAttribute('aria-pressed',String(button.dataset.floor==='all'));}
+    window.dispatchEvent(new CustomEvent('acs:guest-view',{detail:guestViewState()}));
+  }
+  const setup=walkSetup();
+  walkState.feet=setup.feet; walkState.solid=setup.solid; walkState.door=setup.door; walkState.model=model;
+  walkState.vx=walkState.vz=walkState.vy=0; walkState.landed=false;
+  camera.clearViewOffset?.();
+  camera.position.set(setup.start.x, setup.feet+walkState.eye, setup.start.z);
+  walkState.yaw=setup.start.yaw; walkState.pitch=0; applyWalkCamera();
   camera.fov=+document.getElementById('optFov').value; camera.updateProjectionMatrix();
+  updateVis();
 }
-function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orbit.enabled=true;
-  camera.fov=52; camera.updateProjectionMatrix(); }
+function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.classList.remove('on'); clearWalkHUD(); orbit.enabled=true;
+  camera.fov=52; camera.updateProjectionMatrix(); updateVis(); }
 
 /* النظر بالسحب (فأرة/لمس) داخل وضع المشي */
 (function(){
@@ -1183,7 +1302,7 @@ function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orb
   const start=e=>{ if(!walkState.active)return; const t=e.touches?e.touches[0]:e;
     if(e.touches&&e.touches.length>1)return; last=[t.clientX,t.clientY]; };
   const move=e=>{ if(!walkState.active||!last)return; const t=e.touches?e.touches[0]:e;
-    walkLook(t.clientX-last[0], t.clientY-last[1]); last=[t.clientX,t.clientY];
+    walkLook(t.clientX-last[0], t.clientY-last[1]); last=[t.clientX,t.clientY]; window.ACS?.requestGuestRender?.();
     if(e.cancelable)e.preventDefault(); };
   const end=()=>{ last=null; };
   el.addEventListener('mousedown',start); addEventListener('mousemove',move); addEventListener('mouseup',end);
@@ -1200,7 +1319,7 @@ function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orb
   function set(dx,dy){
     const len=Math.hypot(dx,dy), k=len>R?R/len:1;
     dx*=k; dy*=k; knob.style.left=(41+dx)+'px'; knob.style.top=(41+dy)+'px';
-    walkState.tx = dx/R; walkState.tz = -dy/R; walkState.joy = true;
+    walkState.tx = dx/R; walkState.tz = -dy/R; walkState.joy = true; window.ACS?.requestGuestRender?.();
   }
   function reset(){ knob.style.left='41px'; knob.style.top='41px';
     walkState.tx=walkState.tz=0; walkState.joy=false; }
@@ -1218,7 +1337,7 @@ function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orb
 /* أزرار المشي وخيارات الرؤية */
 (function(){
   const hold=(id,on,off)=>{const b=document.getElementById(id);
-    const s=e=>{on(); b.classList.add('active'); if(e.cancelable)e.preventDefault();};
+    const s=e=>{on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
     const t=()=>{off(); b.classList.remove('active');};
     b.addEventListener('mousedown',s); b.addEventListener('mouseup',t); b.addEventListener('mouseleave',t);
     b.addEventListener('touchstart',s,{passive:false}); b.addEventListener('touchend',t);};
@@ -1227,8 +1346,8 @@ function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orb
   const run=document.getElementById('wRun');
   run.onclick=()=>{ walkState.run = walkState.run>1?1:2.2; run.classList.toggle('active', walkState.run>1); };
   document.getElementById('wExit').onclick=()=>setMode('orbit');
-  document.getElementById('optFov').oninput=e=>{ camera.fov=+e.target.value; camera.updateProjectionMatrix(); };
-  document.getElementById('optEye').oninput=e=>{ walkState.eye=(+e.target.value)/100; };
+  document.getElementById('optFov').oninput=e=>{ camera.fov=+e.target.value; camera.updateProjectionMatrix(); window.ACS?.requestGuestRender?.(); };
+  document.getElementById('optEye').oninput=e=>{ walkState.eye=(+e.target.value)/100; camera.position.y=walkState.feet+walkState.eye; window.ACS?.requestGuestRender?.(); };
   document.getElementById('optSpd').oninput=e=>{ walkState.speed=+e.target.value; };
 })();
 
@@ -1236,26 +1355,30 @@ function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orb
    model's floors and on its stairs' treads and landings, and goes up and down a stair
    riser by riser, its eye 1.6 m (the eye slider) above the tread and easing to it as a
    head does. A floor is found every 10 cm along a move, so no riser is skipped on a slow
-   device; a step up is at most 45 cm (a riser is 15 to 19 cm), and a drop deeper than
-   90 cm (a stairwell's or a landing's edge, the end of the ground) stops the walker as a
-   railing would. While ▲ or ▼ is held the walker flies, as before; let go, it lands on
-   a floor within that drop, or stays where it is. The approved viewer's walk follows
-   the same rules (ui/approved-viewer.mjs). */
+   device; a step up is at most 45 cm on a floor and 30 cm on a stair (a riser is 15 to
+   19 cm), a stair's side or a flight overhead stops it, and a drop deeper than 90 cm
+   (a stairwell's or a landing's edge, the end of the ground) stops it as a railing
+   would; the walls stop it as before (walkSetup). While ▲ or ▼ is held the walker
+   flies, as before; let go, it lands on a floor within that drop, or stays where it is.
+   The approved viewer's walk follows the same rules (ui/approved-viewer.mjs). */
 const WALK_STEP_UP=.45, WALK_DROP=.9, WALK_FOOT=.15;
 let walkFloors=null;
+/* A tread, landing or rail of a stair: an object named a stair (stairs_…, درج, سلم). */
+function walkStairPart(o){const parts=String(o?.name||'').split('|');return parts[0]==='OBJ'&&/stair|درج|سلم/i.test(parts.slice(3).join('|'));}
 function walkSurfaces(){
   if(walkFloors&&walkFloors.model===model&&walkFloors.ground===ground)return walkFloors;
-  const floors=[];
+  const floors=[],stairs=[];
   if(ground){ground.updateMatrixWorld(true);floors.push({mesh:ground,box:new THREE.Box3().setFromObject(ground)});}
   if(model){model.updateMatrixWorld(true);model.traverse(o=>{
     if(!o.isMesh)return;const parts=String(o.name||'').split('|');
-    const stair=parts[0]==='OBJ'&&/stair|درج|سلم/i.test(parts.slice(3).join('|'));
+    const stair=walkStairPart(o);
     if(parts[0]!=='FLOOR'&&parts[0]!=='SITE'&&!stair)return;
     const box=new THREE.Box3().setFromObject(o);
+    if(stair)stairs.push(box);
     if(stair&&Math.min(box.max.x-box.min.x,box.max.z-box.min.z)<.15)return;   // a handrail
     floors.push({mesh:o,box});
   });}
-  walkFloors={model,ground,floors};return walkFloors;
+  walkFloors={model,ground,floors,stairs};return walkFloors;
 }
 function walkShown(o){for(let p=o;p;p=p.parent)if(p.visible===false)return false;return true;}
 /* The highest shown floor or tread top at (x,z) within a step above the feet; null: none. */
@@ -1274,44 +1397,42 @@ function walkFooting(x,z,feet){
   for(const [dx,dz] of [[WALK_FOOT,0],[-WALK_FOOT,0],[0,WALK_FOOT],[0,-WALK_FOOT]]){const y=walkFloorAt(x+dx,z+dz,feet);if(y!==null&&(best===null||y>best))best=y;}
   return best;
 }
-function walkFollowGround(from,dt){
-  if(walkState.vy){walkState.floor=null;return;}
-  const to=camera.position;let feet=walkState.floor;
-  if(feet===null){
-    // Not on a floor (the walk's first frame, or flown with ▲ / ▼): it lands on one
-    // within reach below, else stays where it is, as a flight leaves it.
-    const at=camera.position.y-walkState.eye,y=walkFooting(to.x,to.z,at);
-    if(y===null||y<at-WALK_DROP)return;
-    feet=y;
-  }else{
-    // Along the move, a floor every 10 cm; stopped at an edge, the walker slides along it.
-    const along=(tx,tz)=>{const dx=tx-from.x,dz=tz-from.z,n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1));let x=from.x,z=from.z,f=feet,i=1;
-      for(;i<=n;i++){const px=from.x+dx*i/n,pz=from.z+dz*i/n,y=walkFooting(px,pz,f);if(y===null||y<f-WALK_DROP)break;f=y;x=px;z=pz;}
-      return {x,z,feet:f,whole:i>n};};
-    let best=along(to.x,to.z);
-    if(!best.whole)for(const other of [along(to.x,from.z),along(from.x,to.z)])
-      if(Math.hypot(other.x-from.x,other.z-from.z)>Math.hypot(best.x-from.x,best.z-from.z))best=other;
-    to.x=best.x;to.z=best.z;feet=best.feet;
-  }
-  walkState.floor=feet;
-  const want=feet+walkState.eye,gap=want-camera.position.y;
-  camera.position.y=Math.abs(gap)<.002?want:camera.position.y+gap*(1-Math.exp(-Math.min(dt,.1)*16));
+/* The stair parts' boxes (rails too): a riser too high to step (30 cm) or a flight
+   overhead below the head stops the walker within 10 cm, as in the approved walk. */
+function walkStairClear(x,z,feet){
+  for(const b of walkSurfaces().stairs)
+    if(x+.1>b.min.x&&x-.1<b.max.x&&z+.1>b.min.z&&z-.1<b.max.z&&b.max.y>feet+.3&&b.min.y<feet+1.75)return false;
+  return true;
+}
+/* One 10 cm step on to the floor there (a tread a riser up or down): {x,z,feet}. A
+   stairwell's or landing's edge, a riser too high or a flight overhead stops it, and
+   the walker slides along it. Not standing on a floor (flown with ▲ / ▼), it moves
+   freely in plan. */
+function walkOnto(from,to){
+  const feet=walkState.feet;
+  if(!walkState.landed)return {x:to.x,z:to.z,feet};
+  const at=(x,z)=>{const y=walkFooting(x,z,feet);return y!==null&&y>=feet-WALK_DROP&&walkStairClear(x,z,feet)?y:null;};
+  for(const [x,z] of [[to.x,to.z],[to.x,from.z],[from.x,to.z]]){const y=at(x,z);if(y!==null)return {x,z,feet:y};}
+  return {x:from.x,z:from.z,feet};
 }
 function walkStep(dt){
-  const f=(keys.KeyW?1:0)-(keys.KeyS?1:0), s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  const f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0), s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  // The left and right arrows turn, as in the approved model's walk.
+  const turn=(keys.ArrowLeft?1:0)-(keys.ArrowRight?1:0); if(turn) walkState.yaw+=turn*1.6*Math.min(dt,0.1);
   const q=(keys.KeyQ||keys.Space?1:0)-(keys.KeyE||keys.ShiftLeft?1:0);
   /* تنعيم: نقترب من السرعة المطلوبة تدريجياً فتبدو الحركة سلسة لا مفاجئة */
   if(walkState.tx===undefined){walkState.tx=0;walkState.tz=0;}
   if(f||s){ walkState.tz=f; walkState.tx=s; }
-  else if(!walkState.joy){ walkState.tz*=0.82; walkState.tx*=0.82;
+  else if(!walkState.joy){ const decay=Math.exp(-dt*12);   // by time, not by frame: a slow device does not glide on
+    walkState.tz*=decay; walkState.tx*=decay;
     if(Math.abs(walkState.tz)<0.02)walkState.tz=0; if(Math.abs(walkState.tx)<0.02)walkState.tx=0; }
   const k=Math.min(dt*9,1);
   walkState.vz += (walkState.tz-walkState.vz)*k;
   walkState.vx += (walkState.tx-walkState.vx)*k;
+  if(!walkState.tz&&Math.abs(walkState.vz)<1e-3)walkState.vz=0; if(!walkState.tx&&Math.abs(walkState.vx)<1e-3)walkState.vx=0;
   if(q) walkState.vy=q;
   walkState.run = keys.ShiftRight?2.2:walkState.run;
-  const from=camera.position.clone();
-  applyWalkCamera(); walkMove(dt); walkFollowGround(from,dt);
+  applyWalkCamera(); walkMove(dt);
   if(!q&&!document.getElementById('wUp').classList.contains('active')
      &&!document.getElementById('wDown').classList.contains('active')) walkState.vy=0;
 }
@@ -1328,7 +1449,7 @@ addEventListener('drop',e=>{e.preventDefault();drop.style.display='none';
 addEventListener('resize',()=>{globalThis.window?.ACS?.requestGuestRender?.();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
   /* updateStyle=false: الأبعاد من ورقة الأنماط (#app > canvas)، فلا يكتب
      three.js سمة style على الكانفس. */
-  renderer.setSize(innerWidth,innerHeight,false);if(window.ACS?.guest&&model&&!walkState.active)guestFrame();});
+  renderer.setSize(innerWidth,innerHeight,false);if(walkState.active)placeWalkHUD();if(window.ACS?.guest&&model&&!walkState.active)guestFrame();});
 let last=performance.now();
 /* ==================================================================
    الواقع الافتراضي — Meta Quest 3 وغيرها عبر WebXR
@@ -1529,6 +1650,10 @@ vrSetup();
 })();
 
 let last2=performance.now();
+// A slow device walks as far for the same press (launch test 2026-12-02: rule 3):
+// up to half a second of a frame is walked, in 10 cm steps; a walk woken from rest
+// starts with one short step.
+let walkWasMoving=false;
 function acsLegacyFrame(){
   const now=performance.now(),elapsed=(now-last2)/1000,dt=Math.min(elapsed,0.1); last2=now;
   // OrbitControls r160 damps per update. Use elapsed time for guest inertia so a
@@ -1538,7 +1663,7 @@ function acsLegacyFrame(){
     vrStep(dt);
     headLamp.position.copy(camWorld());
   }else{
-    if(walkState.active)walkStep(dt);
+    if(walkState.active){walkStep(walkWasMoving?Math.min(elapsed,0.5):Math.min(elapsed,1/30));walkWasMoving=walkMoving();}
     else if(flyStep()){ /* انتقال ناعم جارٍ */ }
     else{ if(mode==='tour')tourStep(); orbit.update(); }
     if(window.ACS?.guest&&!walkState.active)keepGuestAboveGrade(camera,orbit,ground?.position.y??0);
@@ -1553,7 +1678,7 @@ function acsLegacyFrame(){
 let acsRenderOwner='hidden',guestSuspended=false,guestContextLost=false,guestDraws=0,guestOrbitDamping=null;
 const guestFrames=guestFrameScheduler({
   available:()=>acsRenderOwner==='guest',
-  moving:()=>walkState.active||fly.on||mode==='tour'||orbit.autoRotate,
+  moving:()=>(walkState.active&&walkMoving())||fly.on||mode==='tour'||orbit.autoRotate,
   paint:()=>{acsLegacyFrame();guestDraws++;},
   schedule:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id)
 });
@@ -2938,6 +3063,10 @@ window.ACS.showExample = showResidentialExample;
 window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
 window.ACS.guestViewState=guestViewState;
+// «تجوّل في المثال» on the first-visit card starts the walk (launch test 2026-12-02).
+window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
+window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,door:walkState.door,
+  position:camera.position.toArray(),hint:document.getElementById('walkHint')?.textContent||''});
 window.ACS.quickColourControls=o=>(o?.isMesh&&o.userData?.tag?quickColourControls(o):[]);
 window.ACS.viewportBusy=()=>walkState.active||TOOL!=='none'||noteMode;
 window.ACS.applyLocalEdit=applyLocalEdit;

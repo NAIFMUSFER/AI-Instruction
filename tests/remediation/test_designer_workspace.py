@@ -935,6 +935,39 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await self.poll()
             self.assertEqual((body["job"]["state"], body["job"]["phase"]), ("RUNNING", phase), result)
 
+    async def test_the_graders_rounds_travel_with_a_long_designs_progress(self):
+        # Launch test 2026-12-02: one phase line for all 34 minutes. Once the grader
+        # has begun, its finished rounds and whether it sent the design back to be
+        # improved are in the job's progress; before that, nothing is added.
+        await self.design()
+        sid = self.table.rows[JOB]["checkpoint"]["session_id"]
+        self.api.sessions[sid]["usage"] = {"active_seconds": 300}
+        status, body = await self.poll()
+        self.assertEqual(body["job"]["progress"], {"completed": 5, "total": 30}, "the first iteration: nothing guessed")
+        for outcomes, phase, rounds in (
+                ([{"result": "evaluating", "iteration": 0}], "REVIEW", {"reviews": 0, "revising": False}),
+                ([{"result": "needs_revision", "iteration": 0}, {"result": "running", "iteration": 1}], "LAYOUT",
+                 {"reviews": 1, "revising": True}),
+                ([{"result": "needs_revision", "iteration": 0}, {"result": "evaluating", "iteration": 1}], "REVIEW",
+                 {"reviews": 1, "revising": False})):
+            self.api.sessions[sid]["outcome_evaluations"] = outcomes
+            status, body = await self.poll()
+            self.assertEqual((body["job"]["state"], body["job"]["phase"]), ("RUNNING", phase))
+            self.assertEqual(body["job"]["progress"], dict(completed=5, total=30, rounds=3, **rounds), outcomes)
+        # The job's own start travels with it: the page's clock counts from it.
+        self.assertEqual(body["job"]["created_at"], self.table.rows[JOB]["created_at"])
+
+    async def test_the_running_design_reaches_another_device_with_its_brief(self):
+        # Launch test 2026-12-02: a device that opened the project during the design
+        # showed an empty description and the paid quick alternatives.
+        with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
+            await self.design(brief="فيلا دورين على أرض ٢٠×٣٠ ومجلس قرب المدخل")
+            status, body = await call(self.middleware, {"action": "state"})
+        running = body["running_job"]
+        self.assertEqual((running["id"], running["design"], running["kind"]), (JOB, True, "design"))
+        self.assertEqual(running["brief"], "فيلا دورين على أرض ٢٠×٣٠ ومجلس قرب المدخل")
+        self.assertEqual(running["created_at"], self.table.rows[JOB]["created_at"])
+
     def deliver(self, sid, report, pdf):
         """The session's report.md and plans.pdf (a fixture drawn with the sandbox's matplotlib)."""
         pdf = (HERE / "fixtures" / "designer" / "drawing_text" / pdf).read_bytes()

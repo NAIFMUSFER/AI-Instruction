@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import datetime
 import acs_request_admission as ADMISSION
 import acs_ingress as INGRESS
 import acs_api_errors as E
@@ -495,6 +496,45 @@ def _safe_project_error(status: int) -> tuple[int, dict]:
     return status, {"ok": False, "error": {"code": "PROJECT_ACCESS_FAILED", "message": message}}
 
 
+# Launch test 2026-12-02 (V-8): a sign-in that remembers no project (a new device,
+# or after a sign-out, which forgets it on that device) opened the account's
+# oldest project. It now opens the project used last: the one whose saved version
+# changed last (updated_at), or the one where the account's latest job started
+# after that, whichever is later.
+PROJECT_FIELDS = "id,name,owner_id,created_at,updated_at"
+
+
+def _when(value: Any) -> float | None:
+    """A PostgREST timestamp as seconds, or None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _last_used(token: str, newest: dict) -> dict:
+    """``newest`` (the latest saved project), or the project of the account's
+    latest job when that job started after it. A job or project that cannot be
+    read changes nothing: the sign-in still opens ``newest``."""
+    status, jobs = _request("GET", "/rest/v1/acs_workspace_jobs?select=project_id,created_at"
+                                   "&order=created_at.desc&limit=1", token=token)
+    job = jobs[0] if status < 400 and isinstance(jobs, list) and jobs and isinstance(jobs[0], dict) else {}
+    pid, started = job.get("project_id"), _when(job.get("created_at"))
+    used = _when(newest.get("updated_at")) or _when(newest.get("created_at"))
+    if not isinstance(pid, str) or pid == newest.get("id") or started is None or (used is not None and started <= used):
+        return newest
+    try:
+        if str(uuid.UUID(pid)) != pid:
+            return newest
+    except ValueError:
+        return newest
+    status, rows = _request("GET", "/rest/v1/acs_projects?select=" + PROJECT_FIELDS + "&id=eq." + pid + "&limit=1", token=token)
+    row = rows[0] if status < 400 and isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    return row if row and isinstance(row.get("id"), str) and row["id"] == pid else newest
+
+
 def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
     if not token:
         return 401, {"ok": False, "error": {"code": "AUTH_REQUIRED", "message": "يلزم تسجيل الدخول."}}
@@ -505,7 +545,7 @@ def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
         return 401, {"ok": False, "error": {"code": "AUTH_REQUIRED", "message": "جلسة الدخول غير صالحة."}}
     uid = user["id"]
     selected = body.get("project_id")
-    q = "/rest/v1/acs_projects?select=id,name,owner_id,created_at&order=created_at.asc&limit=1"
+    q = "/rest/v1/acs_projects?select=" + PROJECT_FIELDS + "&order=updated_at.desc,created_at.desc&limit=1"
     if selected is not None:
         if not isinstance(selected, str) or str(uuid.UUID(selected)) != selected:
             raise ValueError("invalid project selection")
@@ -516,7 +556,8 @@ def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
     if not isinstance(projects, list):
         return _safe_auth_error(502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"})
     if isinstance(projects, list) and projects:
-        return 200, {"ok": True, "project": projects[0], "created": False, "user": {"id": uid, "email": user.get("email")}}
+        project = projects[0] if selected is not None or not isinstance(projects[0], dict) else _last_used(token, projects[0])
+        return 200, {"ok": True, "project": project, "created": False, "user": {"id": uid, "email": user.get("email")}}
     if selected is not None:
         return 404, {"ok": False, "error": {"code": "PROJECT_NOT_AVAILABLE", "message": "المشروع المحدد غير متاح لهذا الحساب."}}
     name = body.get("name")
