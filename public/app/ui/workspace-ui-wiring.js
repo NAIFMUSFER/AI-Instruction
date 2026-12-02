@@ -42,7 +42,7 @@ const orbit=new OrbitControls(camera,renderer.domElement); orbit.enableDamping=t
 renderer.domElement.getAttribute('style');
 renderer.domElement.removeAttribute('style');
 /* ---- متحكّم مشي يعمل على الحاسب والجوال (بلا Pointer Lock) ---- */
-const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0};
+const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0, floor:null};
 function walkLook(dx,dy){
   walkState.yaw   -= dx*0.0032;
   walkState.pitch  = Math.max(-1.3, Math.min(1.3, walkState.pitch - dy*0.0032));
@@ -1166,7 +1166,7 @@ const headLamp=new THREE.PointLight(0xfff2d8,0,26,2); scene.add(headLamp);
 const walkHUD=document.getElementById('walkHUD');
 function startWalk(){
   globalThis.window?.ACS?.requestGuestRender?.();
-  walkState.active=true; walkHUD.classList.add('on');
+  walkState.active=true; walkState.floor=null; walkHUD.classList.add('on');
   orbit.enabled=false;
   const c=bounds.c;
   camera.position.set(c.x, (model? new THREE.Box3().setFromObject(model).min.y : 0) + walkState.eye, c.z);
@@ -1232,6 +1232,66 @@ function stopWalk(){ walkState.active=false; walkHUD.classList.remove('on'); orb
   document.getElementById('optSpd').oninput=e=>{ walkState.speed=+e.target.value; };
 })();
 
+/* الدرج في المشي (owner 2026-12-02: «في التجول ما يطلع الدرج»): the walker stands on the
+   model's floors and on its stairs' treads and landings, and goes up and down a stair
+   riser by riser, its eye 1.6 m (the eye slider) above the tread and easing to it as a
+   head does. A floor is found every 10 cm along a move, so no riser is skipped on a slow
+   device; a step up is at most 45 cm (a riser is 15 to 19 cm), and a drop deeper than
+   90 cm (a stairwell's or a landing's edge, the end of the ground) stops the walker as a
+   railing would. While ▲ or ▼ is held the walker flies, as before; let go, it lands on
+   a floor within that drop, or stays where it is. The approved viewer's walk follows
+   the same rules (ui/approved-viewer.mjs). */
+const WALK_STEP_UP=.45, WALK_DROP=.9, WALK_FOOT=.15;
+let walkFloors=null;
+function walkSurfaces(){
+  if(walkFloors&&walkFloors.model===model&&walkFloors.ground===ground)return walkFloors;
+  const floors=[];
+  if(ground){ground.updateMatrixWorld(true);floors.push({mesh:ground,box:new THREE.Box3().setFromObject(ground)});}
+  if(model){model.updateMatrixWorld(true);model.traverse(o=>{
+    if(!o.isMesh)return;const parts=String(o.name||'').split('|');
+    const stair=parts[0]==='OBJ'&&/stair|درج|سلم/i.test(parts.slice(3).join('|'));
+    if(parts[0]!=='FLOOR'&&parts[0]!=='SITE'&&!stair)return;
+    const box=new THREE.Box3().setFromObject(o);
+    if(stair&&Math.min(box.max.x-box.min.x,box.max.z-box.min.z)<.15)return;   // a handrail
+    floors.push({mesh:o,box});
+  });}
+  walkFloors={model,ground,floors};return walkFloors;
+}
+function walkShown(o){for(let p=o;p;p=p.parent)if(p.visible===false)return false;return true;}
+/* The highest shown floor or tread top at (x,z) within a step above the feet; null: none. */
+function walkFloorAt(x,z,feet){
+  let best=null;
+  for(const {mesh,box} of walkSurfaces().floors){
+    if(x<box.min.x||x>box.max.x||z<box.min.z||z>box.max.z||box.max.y>feet+WALK_STEP_UP||!walkShown(mesh))continue;
+    if(best===null||box.max.y>best)best=box.max.y;
+  }
+  return best;
+}
+/* A foot bridges a gap narrower than a stride (a drawn opening past a flight's top riser). */
+function walkFooting(x,z,feet){
+  const here=walkFloorAt(x,z,feet);if(here!==null&&here>=feet-WALK_DROP)return here;
+  let best=here;
+  for(const [dx,dz] of [[WALK_FOOT,0],[-WALK_FOOT,0],[0,WALK_FOOT],[0,-WALK_FOOT]]){const y=walkFloorAt(x+dx,z+dz,feet);if(y!==null&&(best===null||y>best))best=y;}
+  return best;
+}
+function walkFollowGround(from,dt){
+  if(walkState.vy){walkState.floor=null;return;}
+  const to=camera.position;let feet=walkState.floor;
+  if(feet===null){
+    // Not on a floor (the walk's first frame, or flown with ▲ / ▼): it lands on one
+    // within reach below, else stays where it is, as a flight leaves it.
+    const at=camera.position.y-walkState.eye,y=walkFooting(to.x,to.z,at);
+    if(y===null||y<at-WALK_DROP)return;
+    feet=y;
+  }else{
+    const dx=to.x-from.x,dz=to.z-from.z,n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1));let x=from.x,z=from.z;
+    for(let i=1;i<=n;i++){const px=from.x+dx*i/n,pz=from.z+dz*i/n,y=walkFooting(px,pz,feet);if(y===null||y<feet-WALK_DROP)break;feet=y;x=px;z=pz;}
+    to.x=x;to.z=z;
+  }
+  walkState.floor=feet;
+  const want=feet+walkState.eye,gap=want-camera.position.y;
+  camera.position.y=Math.abs(gap)<.002?want:camera.position.y+gap*(1-Math.exp(-Math.min(dt,.1)*16));
+}
 function walkStep(dt){
   const f=(keys.KeyW?1:0)-(keys.KeyS?1:0), s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
   const q=(keys.KeyQ||keys.Space?1:0)-(keys.KeyE||keys.ShiftLeft?1:0);
@@ -1245,7 +1305,8 @@ function walkStep(dt){
   walkState.vx += (walkState.tx-walkState.vx)*k;
   if(q) walkState.vy=q;
   walkState.run = keys.ShiftRight?2.2:walkState.run;
-  applyWalkCamera(); walkMove(dt);
+  const from=camera.position.clone();
+  applyWalkCamera(); walkMove(dt); walkFollowGround(from,dt);
   if(!q&&!document.getElementById('wUp').classList.contains('active')
      &&!document.getElementById('wDown').classList.contains('active')) walkState.vy=0;
 }

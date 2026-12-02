@@ -255,6 +255,53 @@ export function groundUnder(x,z,feet,surfaces,fallback,step=.45){
   for(const s of surfaces){const b=s.box;if(x<b.min.x||x>b.max.x||z<b.min.z||z>b.max.z||b.max.y>feet+step)continue;if(!best||b.max.y>best.y)best={y:b.max.y,water:Boolean(s.water)};}
   return best||{y:fallback,water:false};
 }
+// Stairs (owner 2026-12-02, «في التجول ما يطلع الدرج»): a walker goes up and down a
+// stair riser by riser, as a person does. Its treads and landings are floors to stand
+// on, never walls. A walker steps up at most STAIR_STEP at once (a riser is 15 to 19 cm),
+// so the side of a flight stops it, as does a flight or landing overhead (below the
+// head). It steps down at most MAX_DROP: the edge of a stairwell, a landing or a roof
+// stops it as a railing would. A move is at most WALK_STEP_M, so no riser is skipped.
+export const STAIR_STEP=.3,MAX_DROP=.9,STAIR_REACH=.1,WALK_HEAD=1.75,WALK_STEP_M=.1;
+// Whether feet at height `feet` may stand at (x,z): `floor` is the floor there (null:
+// unknown), `stairs` the stair parts' boxes.
+export function stairClear(x,z,feet,stairs,floor=null){
+  if(floor!==null&&floor<feet-MAX_DROP)return false;
+  for(const b of stairs)if(x+STAIR_REACH>b.min.x&&x-STAIR_REACH<b.max.x&&z+STAIR_REACH>b.min.z&&z-STAIR_REACH<b.max.z&&b.max.y>feet+STAIR_STEP&&b.min.y<feet+WALK_HEAD)return false;
+  return true;
+}
+// The floor a foot finds at (x,z): `at(x,z,feet)` there (a number, or null for none);
+// over a gap narrower than a stride (the drawn opening runs 29 cm past a flight's top
+// riser), the floor within FOOT of the point.
+export const FOOT=.15;
+export function footing(at,x,z,feet){
+  const here=at(x,z,feet);if(here!==null&&here>=feet-MAX_DROP)return here;
+  let best=here;
+  for(const [dx,dz] of [[FOOT,0],[-FOOT,0],[0,FOOT],[0,-FOOT]]){const y=at(x+dx,z+dz,feet);if(y!==null&&(best===null||y>best))best=y;}
+  return best;
+}
+// Plan rectangles [x0,z0,x1,z1] less the holes, as rectangles (a ceiling open over a stair).
+export function rectsMinus(rects,holes){
+  let out=rects.filter(r=>r[2]-r[0]>1e-6&&r[3]-r[1]>1e-6);
+  for(const [hx0,hz0,hx1,hz1] of holes){
+    const next=[];
+    for(const r of out){
+      const [x0,z0,x1,z1]=r;
+      if(hx1<=x0||hx0>=x1||hz1<=z0||hz0>=z1){next.push(r);continue;}
+      const ix0=Math.max(x0,hx0),ix1=Math.min(x1,hx1);
+      for(const piece of [[x0,z0,ix0,z1],[ix1,z0,x1,z1],[ix0,z0,ix1,Math.max(z0,hz0)],[ix0,Math.min(z1,hz1),ix1,z1]])
+        if(piece[2]-piece[0]>1e-6&&piece[3]-piece[1]>1e-6)next.push(piece);
+    }
+    out=next;
+  }
+  return out;
+}
+// A stair's part in the approved file: a tread, landing or rail of a stair object
+// (acs_stair), of a stair room's stair (acs_stair_room), or of an object named a stair.
+export function approvedStairPart(name,extras){
+  const parts=String(name||'').split('|');
+  if(parts[0]!=='OBJ')return false;
+  return Boolean(extras?.acs_stair||extras?.acs_stair_room)||/stair|درج|سلم/i.test(parts.slice(3).join('|'));
+}
 // A tap on the floor walks there; a tap by a wall stops about this far short of it
 // (one stops before a wall, not with the nose on it). Open floor is reached.
 export const WALL_GAP=1.2;
@@ -290,9 +337,15 @@ export function walkAdvice(touch){
   return touch?['الدائرة: أعلى للمشي، يمين ويسار للالتفات','المس الأرض لتمشي إليها','اسحب للنظر حولك']
     :['الأسهم أو WASD للمشي والالتفات','Shift أسرع','انقر الأرض لتمشي إليها','اسحب للنظر حولك'];
 }
+// ground(x,z,feet): the floor under a point for feet at that height (a stair's tread
+// too); collide(feet,to) and ahead(feet,...) get the feet on that floor. The eye rises
+// and falls to it smoothly, as one's head does on a stair, and rests 1.6 m above it.
 function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=1.6,collide=null,ground=null,pick=null,ahead=null,onFrame,onRest}){
   const feet=start.clone(),keys=new Set(),stick={x:0,y:0,on:false};
   let yaw=startYaw,pitch=0,vx=0,vz=0,turn=0,frame=0,last=0,drag=null,target=null,stuck=0,steps=0,frames=0,longest=0;
+  // support: the floor the feet stand on (found at every move); feet.y eases to it.
+  let support=ground?ground(feet.x,feet.z,feet.y+.05):feet.y;feet.y=support;
+  const standing=()=>({x:feet.x,y:support,z:feet.z});
   const clamp=THREE.MathUtils.clamp;
   const pad=element('div',null,stage,'cw-walk-pad');pad.setAttribute('aria-hidden','true');
   pad.style.cssText='position:absolute;right:16px;bottom:16px;z-index:3;width:116px;height:116px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.6);touch-action:none;user-select:none;-webkit-user-select:none';
@@ -342,7 +395,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   // Where a tap leads: the point, or WALL_GAP short of a wall just beyond it.
   function aim(point){
     const dx=point.x-feet.x,dz=point.z-feet.z,dist=Math.hypot(dx,dz);
-    return ahead&&dist>1e-6?stopShort(feet,point,ahead(feet,dx/dist,dz/dist,dist+WALL_GAP)):{x:point.x,z:point.z};
+    return ahead&&dist>1e-6?stopShort(feet,point,ahead(standing(),dx/dist,dz/dist,dist+WALL_GAP)):{x:point.x,z:point.z};
   }
   function place(){camera.position.set(feet.x,feet.y+eye,feet.z);camera.rotation.set(pitch,yaw,0,'YXZ');camera.updateMatrixWorld();}
   function wake(){if(!frame){last=performance.now();frame=requestAnimationFrame(tick);}}
@@ -350,14 +403,12 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   // software renderer walks as far in a second as a fast one, in steps of at most
   // 1/30 s so walls still stop the walker. A key or the pad let go between frames
   // first walks the time it was held.
+  // A move is at most WALK_STEP_M long, so a walker meets every riser of a stair.
   function advance(now){
     const raw=Math.max(.001,(now-last)/1000),elapsed=Math.min(2,raw);last=now;longest=Math.max(longest,raw);
-    let total=elapsed;
-    while(total>1e-6){const dt=Math.min(total,1/30);total-=dt;step(dt);}
-    // The floor under the feet once per frame: a ray, not needed for every step.
-    let settling=false;
-    if(ground){const y=ground(feet.x,feet.z,feet.y);if(Math.abs(y-feet.y)>.002){feet.y+=(y-feet.y)*(1-Math.exp(-elapsed*14));settling=true;}else feet.y=y;}
-    return settling;
+    let total=elapsed;const longestStep=Math.min(1/30,WALK_STEP_M/(speed*2.2));
+    while(total>1e-6){const dt=Math.min(total,longestStep);total-=dt;step(dt);}
+    return feet.y!==support;
   }
   function catchUp(){if(frame&&(keys.size||stick.on))advance(performance.now());}
   function tick(now){
@@ -384,18 +435,19 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     if(!wantX&&Math.abs(vx)<.01)vx=0;if(!wantZ&&Math.abs(vz)<.01)vz=0;if(!spin&&Math.abs(turn)<.005)turn=0;
     yaw+=turn*dt;
     if(vx||vz){
-      const to={x:feet.x+vx*dt,z:feet.z+vz*dt},next=collide?collide(feet,to):{x:to.x,z:to.z,blocked:false};
+      const to={x:feet.x+vx*dt,z:feet.z+vz*dt},next=collide?collide(standing(),to):{x:to.x,z:to.z,blocked:false};
       if(target&&next.blocked&&Math.hypot(next.x-feet.x,next.z-feet.z)<speed*dt*.25){if(++stuck>10)target=null;}else stuck=0;
-      if(next.x!==feet.x||next.z!==feet.z)steps++;
-      feet.x=next.x;feet.z=next.z;
+      if(next.x!==feet.x||next.z!==feet.z){steps++;feet.x=next.x;feet.z=next.z;if(ground)support=ground(feet.x,feet.z,support);}
     }
+    // The eye follows the floor smoothly (a riser is not a jolt) and rests 1.6 m above it.
+    if(feet.y!==support){const gap=support-feet.y;feet.y=Math.abs(gap)<.002?support:feet.y+gap*(1-Math.exp(-dt*16));}
     // Walking levels the gaze slowly; looking around keeps it where it is put.
     if(!drag&&(vx||vz)&&pitch)pitch=Math.abs(pitch)<.002?0:pitch*Math.exp(-dt*1.2);
   }
   place();
   return {
     get moving(){return Boolean(frame);},wake,
-    inspect:()=>({feet:feet.toArray(),eye,yaw,pitch,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
+    inspect:()=>({feet:feet.toArray(),floor:support,eye,yaw,pitch,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
       hint:{shown:!hint.hidden,device:hint.dataset.device,text:walkAdvice(touch).join(' · ')}}),
     stop(){
       if(frame)cancelAnimationFrame(frame);frame=0;
@@ -444,6 +496,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const name=original.nodes?.[association?.nodes]?.name||object.userData.name||object.name;
     const identity=nodeIdentity(name),box=new THREE.Box3().setFromObject(object);object.userData.acsBox=box;
     object.userData.acsViewerIdentity=identity;
+    object.userData.acsStair=approvedStairPart(name,original.nodes?.[association?.nodes]?.extras);
     object.userData.acsOptionalWallFinish=original.nodes?.[association?.nodes]?.extras?.acs_optional_wall_finish;
     const siteFeature=original.nodes?.[association?.nodes]?.extras?.acs_site_feature;
     object.userData.acsSiteFeature=identity.kind==='SITE'&&siteFeature&&typeof siteFeature==='object'?siteFeature:null;
@@ -474,6 +527,17 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   });
   if(built.isEmpty())built.copy(bounds);
   if(envelope.isEmpty())envelope.copy(built);
+  // The stairs: their treads and landings are floors to a walker (rails are thin), and
+  // each stair's opening is the plan box of its treads and landings, on the storey it
+  // rises from: [x0,z0,x1,z1,top] per storey.
+  const stairParts=meshes.filter(mesh=>mesh.userData.acsStair);
+  const stairFloors=stairParts.filter(mesh=>{const b=mesh.userData.acsBox;return Math.min(b.max.x-b.min.x,b.max.z-b.min.z)>=.15;});
+  const stairVoids=new Map();
+  {
+    const byRoom=new Map();
+    for(const mesh of stairFloors){const {level,room}=mesh.userData.acsViewerIdentity,key=level+'|'+room;if(level===null)continue;if(!byRoom.has(key))byRoom.set(key,{level,box:new THREE.Box3()});byRoom.get(key).box.union(mesh.userData.acsBox);}
+    for(const {level,box} of byRoom.values()){if(!stairVoids.has(level))stairVoids.set(level,[]);stairVoids.get(level).push([box.min.x,box.min.z,box.max.x,box.max.z,box.max.y]);}
+  }
   const builtCenter=built.getCenter(new THREE.Vector3()),builtSize=built.getSize(new THREE.Vector3());
   // Entrance side: exterior doors on the building perimeter decide which facade
   // the hero/street cameras face. This only chooses a camera; it adds no geometry.
@@ -554,6 +618,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       const box=new THREE.Box3().setFromObject(mesh),d=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3());
       put('roof',roofLevel,'roof',c.x,top+.11,c.z,d.x+.5,.22,d.z+.5);roofPieces++;
     }
+    // Over a stair that arrives at the top floor the roof is closed (its plate is open there).
+    const floorTop=levels.get(roofLevel).min.y;
+    if(roofPieces)for(const [x0,z0,x1,z1,rise] of stairVoids.get(roofLevel-1)||[])if(rise>floorTop-.6){put('roof',roofLevel,'roof',(x0+x1)/2,top+.11,(z0+z1)/2,x1-x0+.5,.22,z1-z0+.5);roofPieces++;}
   }
   const unitBox=new THREE.BoxGeometry(1,1,1);
   for(const [key,matrices]of detailBoxes){
@@ -577,8 +644,14 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       const top=Math.max(...walls.map(mesh=>mesh.userData.acsBox.max.y)),floorsOf=own.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR');
       const slabs=floorsOf.filter(mesh=>mesh.userData.acsViewerIdentity.name.includes('|slab|')),boxes=(slabs.length?slabs:floorsOf).map(mesh=>mesh.userData.acsBox).filter(box=>box.max.y<top-1.8);
       if(!boxes.length)continue;
-      const layer=new THREE.InstancedMesh(unitBox,material,boxes.length);
-      boxes.forEach((box,i)=>layer.setMatrixAt(i,new THREE.Matrix4().compose(new THREE.Vector3((box.min.x+box.max.x)/2,top-.025,(box.min.z+box.max.z)/2),new THREE.Quaternion(),new THREE.Vector3(box.max.x-box.min.x,.03,box.max.z-box.min.z))));
+      // Open over a stair that rises from this storey through its ceiling (the stair and
+      // the floor above are seen up the stairwell); closed over one arriving from below.
+      const floorTop=Math.max(...boxes.map(box=>box.max.y));
+      const rising=(stairVoids.get(level)||[]).filter(v=>v[4]>top-.6),arriving=(stairVoids.get(level-1)||[]).filter(v=>v[4]>floorTop-.6);
+      const rects=rectsMinus([...boxes.map(box=>[box.min.x,box.min.z,box.max.x,box.max.z]),...arriving.map(v=>v.slice(0,4))],rising);
+      if(!rects.length)continue;
+      const layer=new THREE.InstancedMesh(unitBox,material,rects.length);
+      rects.forEach(([x0,z0,x1,z1],i)=>layer.setMatrixAt(i,new THREE.Matrix4().compose(new THREE.Vector3((x0+x1)/2,top-.025,(z0+z1)/2),new THREE.Quaternion(),new THREE.Vector3(x1-x0,.03,z1-z0))));
       layer.instanceMatrix.needsUpdate=true;layer.castShadow=layer.receiveShadow=true;layer.frustumCulled=false;layer.visible=false;
       layer.userData.presentationOnly=true;layer.userData.acsCeiling=true;layer.userData.level=level;scene.add(layer);ceilingLayers.push(layer);
     }
@@ -1016,13 +1089,17 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     floors.value='all';currentPreset='walk';framedBounds=null;lamp.intensity=0;
     for(const button of Object.values(buttons))button.setAttribute('aria-pressed','false');
     setVisibility();
-    const fixed=meshes.filter(mesh=>['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>mesh.userData.acsBox);
+    // A stair is walked on, not walked into: its treads and landings are floors (below).
+    const fixed=meshes.filter(mesh=>['WALL','WINDOW','FURN','OBJ'].includes(mesh.userData.acsViewerIdentity.kind)&&!mesh.userData.acsStair).map(mesh=>mesh.userData.acsBox);
+    const stairs=stairParts.map(mesh=>mesh.userData.acsBox);
     // The plot wall and the trunks stop a walker only while the planting is drawn:
     // nothing unseen ever stands in the way.
     const planting=[...plotWall.map(([x0,z0,x1,z1])=>new THREE.Box3(new THREE.Vector3(x0,siteTop,z0),new THREE.Vector3(x1,siteTop+PLOT_WALL_M,z1))),
       ...[...plants.palms,...plants.trees].map(p=>new THREE.Box3(new THREE.Vector3(p.x-.2,p.y,p.z-.2),new THREE.Vector3(p.x+.2,p.y+p.height,p.z+.2)))];
-    const under=meshes.filter(mesh=>['FLOOR','SITE'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>({box:mesh.userData.acsBox,water:surfaces.sourceOf(mesh)?.name==='water'}));
+    const under=meshes.filter(mesh=>['FLOOR','SITE'].includes(mesh.userData.acsViewerIdentity.kind)).map(mesh=>({box:mesh.userData.acsBox,water:surfaces.sourceOf(mesh)?.name==='water'}))
+      .concat(stairFloors.map(mesh=>({box:mesh.userData.acsBox,water:false})));
     const fallback=ground.position.y,reach=extent*2.5,groundAt=(x,z,feet)=>groundUnder(x,z,feet,under,fallback);
+    const floorAt=(x,z,feet)=>footing((px,pz,f)=>groundAt(px,pz,f).y,x,z,feet);
     const body=feet=>(landscapeOn&&landscapeReady?fixed.concat(planting):fixed).filter(b=>b.max.y>feet+.3&&b.min.y<feet+1.75);
     const away=(x,z,feet)=>groundAt(x,z,feet).water||Math.hypot(x-center.x,z-center.z)>reach;
     // Inside the plot when there is one (the walk starts on the owner's land).
@@ -1050,11 +1127,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     start.y=groundAt(start.x,start.z,start.y+.2).y;
     camera.fov=camera.aspect<1?70:60;camera.updateProjectionMatrix();controls.enabled=false;
     walker=createWalker({camera,stage,canvas,start,yaw,speed:THREE.MathUtils.clamp(extent/25,1.6,4),
-      collide:(feet,to)=>walkStep(feet,to,body(feet.y),.28,(x,z)=>away(x,z,feet.y)),ground:(x,z,feet)=>groundAt(x,z,feet).y,pick:pickGround,
+      collide:(feet,to)=>walkStep(feet,to,body(feet.y),.28,(x,z)=>away(x,z,feet.y)||!stairClear(x,z,feet.y,stairs,floorAt(x,z,feet.y))),ground:floorAt,pick:pickGround,
       ahead:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y),far),
       onFrame:()=>paint(software||slowDevice||measuredMs>45),onRest:()=>render()});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');hintText();dress();
-    telemetry.presentation.walkColliders=fixed.length+plotWall.length;telemetry.presentation.walkDoor=door?door.mesh.userData.acsViewerIdentity.name:null;render();
+    telemetry.presentation.walkColliders=fixed.length+plotWall.length;telemetry.presentation.walkStairParts=stairFloors.length;telemetry.presentation.walkDoor=door?door.mesh.userData.acsViewerIdentity.name:null;render();
   }
   function stopWalk(next='exterior'){
     if(!walker)return;walker.stop();walker=null;
@@ -1070,11 +1147,20 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const rect=canvas.getBoundingClientRect();pointer.set((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);
     const hit=ray.intersectObjects([ground,...meshes.filter(mesh=>mesh.visible&&!['LIGHT','DOOR'].includes(mesh.userData.acsViewerIdentity.kind))],false)[0];
     if(!hit)return null;
+    // A stair's tread or landing is a floor: a tap on one walks up (or down) to it.
     const kind=hit.object===ground?'SITE':hit.object.userData.acsViewerIdentity.kind;
-    if(!['FLOOR','SITE'].includes(kind)||surfaces.sourceOf(hit.object)?.name==='water')return null;
+    if(!(['FLOOR','SITE'].includes(kind)||stairFloors.includes(hit.object))||surfaces.sourceOf(hit.object)?.name==='water')return null;
     const normal=hit.face?.normal?.clone().transformDirection(hit.object.matrixWorld);
     return normal&&normal.y<.6?null:hit.point;
   }
+  // Read-only, for tests and support: what an eye at `from` sees first on its way to `to`
+  // ([x,y,z]): the shown model part's name, 'ceiling' (a walk's ceiling) or null (nothing).
+  telemetry.sight=(from,to)=>{
+    const a=new THREE.Vector3(...from),d=new THREE.Vector3(...to).sub(a),far=d.length();
+    const caster=new THREE.Raycaster(a,d.normalize(),0,far+.002);
+    const hit=caster.intersectObjects([...meshes.filter(mesh=>mesh.visible&&mesh.userData.acsViewerIdentity.kind!=='LIGHT'),...ceilingLayers.filter(layer=>layer.visible)],false)[0];
+    return hit?(hit.object.userData.acsCeiling?'ceiling':hit.object.userData.acsViewerIdentity.name):null;
+  };
   function setVisibility(){
     const floor=floors.value==='all'?null:Number(floors.value);
     const roofVisible=roofOn&&!['aerial','cutaway'].includes(currentPreset);
@@ -1261,8 +1347,13 @@ function softwareRenderer(renderer){
 // the ground are presentation objects outside the model: never exported, never
 // counted, never in AR.
 const INDUSTRIAL=/rack|pallet|dock|sectional|forklift|warehouse|crane|مستودع/i;
-// What stops a walker in a designer model: its walls, glazing, fences, racks and stairs.
+// What stops a walker in a designer model: its walls, glazing, fences and racks. Its
+// stairs are walked up and down (their treads are floors), and stop a walker only at a
+// riser too high to step or a flight overhead (DESIGNER_STAIR).
 const DESIGNER_SOLID=new Set(['plaster','painted_wall','metal_cladding','stone','glass_tinted','glass_clear','steel_painted','rack_steel']);
+const DESIGNER_STAIR=/stair|step|درج|سلم/i,DESIGNER_RAIL=/rail|guard|balustrade|درابزين/i;
+// What a designer model's walker stands on: its floors, paving, decks, ground and roofs, and its stairs.
+const DESIGNER_FLOOR=new Set(['concrete_polished','ceramic_tile','wood_deck','paving','asphalt','sand','desert','grass','coping','concrete_exposed','roof_membrane','roof_tiles']);
 // The planted area of a designer's lawn meshes: their upward faces, grouped by
 // height (a courtyard bed sits higher than a garden), each a garden in plan.
 // A room's ceiling: matt white plaster. The open sky's image light (blurred over the
@@ -1293,10 +1384,29 @@ function upwardFaces(meshes,limit=6000){
 export function designerGardens(lawns,limit=6000){
   return upwardFaces(lawns,limit).map(group=>({id:(group.name||'lawn')+'|'+group.key.split('|').pop(),rect:group.rect,y:group.y,inside:group.inside}));
 }
+// Plan triangles ([x0,z0,x1,z1,x2,z2] each) less a rectangle [x0,z0,x1,z1]: each triangle
+// clipped to the four regions around the rectangle (left, right, before, behind).
+export function trianglesMinus(tris,[rx0,rz0,rx1,rz1]){
+  const clip=(poly,a,b,c)=>{const out=[];for(let i=0;i<poly.length;i++){const p=poly[i],q=poly[(i+1)%poly.length],fp=a*p[0]+b*p[1]-c,fq=a*q[0]+b*q[1]-c;
+    if(fp<=0)out.push(p);if((fp<0&&fq>0)||(fp>0&&fq<0)){const t=fp/(fp-fq);out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);}}return out;};
+  const regions=[[[1,0,rx0]],[[-1,0,-rx1]],[[-1,0,-rx0],[1,0,rx1],[0,1,rz0]],[[-1,0,-rx0],[1,0,rx1],[0,-1,-rz1]]],out=[];
+  for(const t of tris){
+    const x0=Math.min(t[0],t[2],t[4]),x1=Math.max(t[0],t[2],t[4]),z0=Math.min(t[1],t[3],t[5]),z1=Math.max(t[1],t[3],t[5]);
+    if(x1<=rx0||x0>=rx1||z1<=rz0||z0>=rz1){out.push(t);continue;}
+    for(const region of regions){
+      let poly=[[t[0],t[1]],[t[2],t[3]],[t[4],t[5]]];
+      for(const [a,b,c] of region){poly=clip(poly,a,b,c);if(poly.length<3)break;}
+      for(let i=1;i+1<poly.length;i++){const tri=[...poly[0],...poly[i],...poly[i+1]];if(Math.abs((tri[2]-tri[0])*(tri[5]-tri[1])-(tri[4]-tri[0])*(tri[3]-tri[1]))>1e-6)out.push(tri);}
+    }
+  }
+  return out;
+}
 // A plain ceiling over each storey's floors (their upward faces lifted to the storey's
 // top, facing down): over the rooms, never over a courtyard. levels: the storeys
 // found by name ({floor,box}); without any, the floors' own heights make the storeys.
-export function designerCeilings(floors,levels,bounds){
+// stairs: the stairs' boxes. A ceiling is open over a stair rising through it (the stair
+// and the floor above are seen up the stairwell) and closed over one arriving from below.
+export function designerCeilings(floors,levels,bounds,stairs=[]){
   const faces=upwardFaces(floors).sort((p,q)=>p.y-q.y),out=[];
   const storeys=levels.length?levels.map(level=>({floor:level.floor,top:level.box.max.y,box:level.box})):
     faces.reduce((list,face)=>{if(!list.length||face.y-list[list.length-1].floor>.6)list.push({floor:face.y,top:null,box:null});return list;},[])
@@ -1307,11 +1417,15 @@ export function designerCeilings(floors,levels,bounds){
       .filter(t=>!storey.box||((t[0]+t[2]+t[4])/3>=storey.box.min.x-.01&&(t[0]+t[2]+t[4])/3<=storey.box.max.x+.01&&(t[1]+t[3]+t[5])/3>=storey.box.min.z-.01&&(t[1]+t[3]+t[5])/3<=storey.box.max.z+.01));
     if(!tris.length&&storey.box){const b=storey.box;tris=[[b.min.x,b.min.z,b.min.x,b.max.z,b.max.x,b.max.z],[b.min.x,b.min.z,b.max.x,b.max.z,b.max.x,b.min.z]];}
     if(!tris.length)continue;
-    const y=storey.top-.03,positions=[];
+    const y=storey.top-.03,positions=[],footprint=tris;
+    for(const b of stairs)if(b.max.y>y-.6&&b.min.y<y-.6)tris=trianglesMinus(tris,[b.min.x,b.min.z,b.max.x,b.max.z]);
+    for(const b of stairs)if(b.min.y<storey.floor-1&&Math.abs(b.max.y-storey.floor)<.6)tris=tris.concat([[b.min.x,b.min.z,b.min.x,b.max.z,b.max.x,b.max.z],[b.min.x,b.min.z,b.max.x,b.max.z,b.max.x,b.min.z]]);
+    if(!tris.length)continue;
     // Reversed winding: the face looks down, into the room.
     for(const t of tris)positions.push(t[0],y,t[1],t[4],y,t[5],t[2],y,t[3]);
-    const rect=[Math.min(...tris.flatMap(t=>[t[0],t[2],t[4]])),Math.min(...tris.flatMap(t=>[t[1],t[3],t[5]])),Math.max(...tris.flatMap(t=>[t[0],t[2],t[4]])),Math.max(...tris.flatMap(t=>[t[1],t[3],t[5]]))];
-    out.push({floor:storey.floor,top:storey.top,positions,inside:(x,z)=>x>=rect[0]&&x<=rect[2]&&z>=rect[1]&&z<=rect[3]&&tris.some(t=>inTriangle(x,z,t))});
+    // Shown while the camera is over the storey's floors (in its stairwell too).
+    const rect=[Math.min(...footprint.flatMap(t=>[t[0],t[2],t[4]])),Math.min(...footprint.flatMap(t=>[t[1],t[3],t[5]])),Math.max(...footprint.flatMap(t=>[t[0],t[2],t[4]])),Math.max(...footprint.flatMap(t=>[t[1],t[3],t[5]]))];
+    out.push({floor:storey.floor,top:storey.top,positions,inside:(x,z)=>x>=rect[0]&&x<=rect[2]&&z>=rect[1]&&z<=rect[3]&&footprint.some(t=>inTriangle(x,z,t))});
   }
   return out;
 }
@@ -1319,12 +1433,17 @@ function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=nul
   const meshes=[];root.traverse(object=>{if(object.isMesh)meshes.push(object);});
   const names=object=>{const out=[];if(object.material&&!Array.isArray(object.material))out.push(object.material.name);for(let node=object;node&&node!==root;node=node.parent)out.push(node.name);return out;};
   const industrial=meshes.some(mesh=>names(mesh).some(name=>INDUSTRIAL.test(name||'')));
-  const pools=[],grounds=[],solid=[],lawns=[],plain=new Set();
+  const pools=[],grounds=[],solid=[],lawns=[],plain=new Set(),stairs=[],walkable=[];
   for(const mesh of meshes){
     if(Array.isArray(mesh.material)||!mesh.material)continue;
     const box=new THREE.Box3().setFromObject(mesh),d=box.getSize(new THREE.Vector3());
-    const {kind,keepColor}=classifyDesignerPart(names(mesh),{color:mesh.material.color,vertexColors:Boolean(mesh.geometry.attributes.color),flat:d.y<.6&&Math.max(d.x,d.z)>1,industrial});
+    const flat=d.y<.6&&Math.max(d.x,d.z)>1,{kind,keepColor,reason}=classifyDesignerPart(names(mesh),{color:mesh.material.color,vertexColors:Boolean(mesh.geometry.attributes.color),flat,industrial});
+    // A stair (by its name, whatever its finish) is walked on: never a wall.
+    if(names(mesh).some(name=>DESIGNER_STAIR.test(name||''))&&!names(mesh).some(name=>DESIGNER_RAIL.test(name||''))){stairs.push(mesh);walkable.push(mesh);if(kind)surfaces.assign(mesh,kind,{keepColor,group:'model'});continue;}
+    // A flat, wide part with no telling name (a slab the designer left unnamed) is a floor too.
+    if(!kind&&reason==='unknown'&&flat)walkable.push(mesh);
     if(!kind||!surfaces.assign(mesh,kind,{keepColor,group:'model'}))continue;
+    if(DESIGNER_FLOOR.has(kind))walkable.push(mesh);
     if(kind==='water'&&d.x>1&&d.z>1&&d.x<80&&d.z<80)pools.push(box);
     if(['sand','asphalt','paving','grass'].includes(kind)&&d.y<.6)grounds.push(box.min.y);
     if(DESIGNER_SOLID.has(kind))solid.push(mesh);
@@ -1336,14 +1455,14 @@ function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=nul
     const w=.3,y0=box.max.y-.02,y1=box.max.y+.1;
     for(const [x0,z0,x1,z1] of [[box.min.x-w,box.min.z-w,box.max.x+w,box.min.z],[box.min.x-w,box.max.z,box.max.x+w,box.max.z+w],[box.min.x-w,box.min.z,box.min.x,box.max.z],[box.max.x,box.min.z,box.max.x+w,box.max.z]]){
       const piece=new THREE.Mesh(new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0),coping);piece.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
-      piece.castShadow=piece.receiveShadow=true;piece.userData.acsCoping=true;piece.userData.presentationOnly=true;presentation.add(piece);surfaces.assign(piece,'coping',{group:'context'});
+      piece.castShadow=piece.receiveShadow=true;piece.userData.acsCoping=true;piece.userData.presentationOnly=true;presentation.add(piece);surfaces.assign(piece,'coping',{group:'context'});walkable.push(piece);
     }
   }
   const size=bounds.getSize(new THREE.Vector3()),radius=Math.max(size.x,size.z,20)*14;
   const middle=[(bounds.min.x+bounds.max.x)/2,(bounds.min.z+bounds.max.z)/2];
   const land=new THREE.Mesh(sandGeometry(radius,{centre:middle}),new THREE.MeshStandardMaterial({color:0xc8b28a,vertexColors:true}));
   land.rotation.x=-Math.PI/2;land.position.set(middle[0],(grounds.length?Math.min(...grounds):bounds.min.y)-.03,middle[1]);
-  land.receiveShadow=true;land.userData.presentationOnly=true;presentation.add(land);surfaces.assign(land,'desert',{group:'context'});
+  land.receiveShadow=true;land.userData.presentationOnly=true;presentation.add(land);surfaces.assign(land,'desert',{group:'context'});walkable.push(land);
   // Planting on the designer's lawns (render/realism.mjs landscape): where nothing of
   // the model stands over the spot or within the plant's reach.
   const gardens=designerGardens(lawns),ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0),origin=new THREE.Vector3();
@@ -1360,7 +1479,7 @@ function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=nul
   for(const key of Object.keys(plants))plants[key].length=Math.min(plants[key].length,PLANTING_LIMITS[key]);
   const landscape=createLandscape({plants,look:surfaces,group:'context',clippingPlanes});
   presentation.add(landscape.group);
-  return {industrial,pools:pools.length,solid,landscape,gardens:gardens.length};
+  return {industrial,pools:pools.length,solid,stairs,walkable,landscape,gardens:gardens.length};
 }
 
 // Storeys and roof of a designer model, from the names its parts carry: L0, L1,
@@ -1553,13 +1672,18 @@ export async function showDesignerModel(container, bytes, options={}) {
   {
     const floorMeshes=[];gltf.scene.traverse(object=>{if(object.isMesh&&['concrete_polished','ceramic_tile'].includes(surfaces.kindOf(object)))floorMeshes.push(object);});
     const material=ceilingMaterial();material.side=THREE.DoubleSide;material.clippingPlanes=[cut];
-    for(const storey of designerCeilings(floorMeshes,levels,bounds)){
+    for(const storey of designerCeilings(floorMeshes,levels,bounds,dressing.stairs.map(mesh=>new THREE.Box3().setFromObject(mesh)))){
       const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(storey.positions,3));geometry.computeVertexNormals();
       const ceiling=new THREE.Mesh(geometry,material);ceiling.visible=false;ceiling.castShadow=ceiling.receiveShadow=true;
       ceiling.userData.presentationOnly=true;ceiling.userData.acsCeiling=true;ceiling.userData.acsStorey=storey;presentation.add(ceiling);ceilings.push(ceiling);
     }
   }
-  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',action);return b;};
+  // viewFrom: the designer's camera inside a storey the owner is looking from (its
+  // button); «تجوّل بالداخل» then starts there. Any other view or an orbit clears it.
+  let viewFrom=null;
+  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',event=>{const from=viewFrom;viewFrom=null;action(event,from);});return b;};
+  const insideStorey=source=>{const at=source.getWorldPosition(new THREE.Vector3());return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);};
+  controls.addEventListener('start',()=>{viewFrom=null;});
   const cutHeight=1.4;     // a plan cut: walls, doors and furniture below it, nothing above
   let cutAt=null,roofShown=true,roofButton=null;
   const setCut=height=>{cutAt=height;cut.constant=height==null?1e9:height;};
@@ -1589,7 +1713,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     const target=position.clone().addScaledVector(direction,reach);
     const name=String(source.name||'').replace(/[_-]+/g,' ').trim();
     const above=direction.clone().negate();if(Math.hypot(above.x,above.z)<.02)above.z+=.02;
-    const b=button(designerCameraLabel(name,index),()=>direction.y<-.8?fit(bounds,above):look(position,target));if(name)b.title=name;
+    const b=button(designerCameraLabel(name,index),()=>{if(direction.y<-.8)fit(bounds,above);else{look(position,target);if(insideStorey(source))viewFrom=source;}});if(name)b.title=name;
   });
   if(!(gltf.cameras||[]).length){
     button('من أعلى',()=>fit(bounds,new THREE.Vector3(0,1,.02)));
@@ -1615,27 +1739,44 @@ export async function showDesignerModel(container, bytes, options={}) {
   const floor=ground?ground.floor:bounds.min.y,eyeHeight=1.6,speed=Math.max(2,Math.min(8,extent/60));
   // The walk starts at the first camera standing inside a storey (the designer
   // puts two or three at 1.6 m in the main spaces), else one named for an inside place.
-  const insideCamera=(gltf.cameras||[]).find(c=>{const at=c.getWorldPosition(new THREE.Vector3());
-      return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);})
+  const insideCamera=(gltf.cameras||[]).find(insideStorey)
     ||(gltf.cameras||[]).find(c=>/aisle|driver|inside|interior|hall|dock|walk|lobby|living|majlis/i.test(c.name||''));
-  const walkButton=button('تجوّل بالداخل',()=>{if(walk)stopWalk();else startWalk();},false);
+  const walkButton=button('تجوّل بالداخل',(event,from)=>{if(walk)stopWalk();else startWalk(from);},false);
   // «لقطة عالية الجودة»: the current view as a still with soft shadows and sky
   // occlusion, accumulated over several seconds, saved as a PNG (render/realism.mjs).
   still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere],hide:()=>[dressing.landscape.blobs],fileName:'acs-لقطة.png',
     onStart:()=>{refiner.pause();if(walk)stopWalk();controls.enabled=false;},onEnd:()=>{controls.enabled=true;fitShadow(sun,lightBounds,sunDir,tier.shadow);renderer.shadowMap.needsUpdate=true;render();}});
   const stillButton=button('لقطة عالية الجودة',()=>{if(!still.active)still.start(options.still);});
   stillButton.title='صورة ثابتة بظلال ناعمة وإضاءة أدقّ للمنظر الحالي، تُحفظ على جهازك';
-  // A step against the designer's walls, glazing, fences, racks and stairs: two
-  // rays (knee and chest) along the step; blocked, the walker slides along the wall.
-  // A very heavy model walks freely rather than slowly.
-  const solidTriangles=dressing.solid.reduce((n,mesh)=>n+(mesh.geometry.index?.count||mesh.geometry.attributes.position?.count||0)/3,0);
+  // A step against the designer's walls, glazing, fences and racks: two rays (knee and
+  // chest) along the step; blocked, the walker slides along the wall. A stair stops it
+  // only where a riser is too high to step (a ray just above a step's height) or a
+  // flight is overhead (a ray at head height), and a stairwell's edge where the floor
+  // drops away. A very heavy model walks freely rather than slowly.
+  const triangleCount=list=>list.reduce((n,mesh)=>n+(mesh.geometry.index?.count||mesh.geometry.attributes.position?.count||0)/3,0);
+  const solidTriangles=triangleCount(dressing.solid);
   const caster=new THREE.Raycaster(),rayFrom=new THREE.Vector3(),rayDir=new THREE.Vector3();
+  // The floor under a point for feet at a height: the first upward face below a step
+  // above the feet (a tread, a floor, the ground); null where there is none.
+  const floorRay=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0),normal=new THREE.Vector3();
+  const walkable=triangleCount(dressing.walkable)<=150000?dressing.walkable:[];
+  const floorUnder=(x,z,feet)=>{
+    rayFrom.set(x,feet+.45,z);floorRay.set(rayFrom,down);floorRay.far=80;
+    for(const hit of floorRay.intersectObjects(walkable,false)){if(!hit.object.visible||!hit.face)continue;if(normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y>.5)return hit.point.y;}
+    return null;
+  };
+  const groundAt=walkable.length?(x,z,feet)=>{const y=footing(floorUnder,x,z,feet);return y===null?feet:y;}:null;
+  const stairRays=[STAIR_STEP+.02,WALK_HEAD-.25];
   const blockedAlong=(feet,dx,dz)=>{
     const distance=Math.hypot(dx,dz);if(distance<1e-9)return false;
     rayDir.set(dx/distance,0,dz/distance);caster.far=distance+.3;
-    return [.5,1.3].some(h=>{rayFrom.set(feet.x,feet.y+h,feet.z);caster.set(rayFrom,rayDir);return caster.intersectObjects(dressing.solid,false).length>0;});
+    if(solidTriangles&&[.5,1.3].some(h=>{rayFrom.set(feet.x,feet.y+h,feet.z);caster.set(rayFrom,rayDir);return caster.intersectObjects(dressing.solid,false).length>0;}))return true;
+    caster.far=distance+STAIR_REACH;
+    if(dressing.stairs.length&&stairRays.some(h=>{rayFrom.set(feet.x,feet.y+h,feet.z);caster.set(rayFrom,rayDir);return caster.intersectObjects(dressing.stairs,false).length>0;}))return true;
+    if(groundAt){const y=footing(floorUnder,feet.x+dx,feet.z+dz,feet.y);if(y!==null&&y<feet.y-MAX_DROP)return true;}
+    return false;
   };
-  const collideDesigner=solidTriangles>0&&solidTriangles<=150000?(feet,to)=>{
+  const collideDesigner=solidTriangles<=150000&&(solidTriangles>0||dressing.stairs.length||groundAt)?(feet,to)=>{
     const dx=to.x-feet.x,dz=to.z-feet.z;
     if(!blockedAlong(feet,dx,dz))return {x:to.x,z:to.z,blocked:false};
     if(dx&&!blockedAlong(feet,dx,0))return {x:to.x,z:feet.z,blocked:true};
@@ -1648,21 +1789,26 @@ export async function showDesignerModel(container, bytes, options={}) {
     for(const h of [.5,1.3]){rayFrom.set(feet.x,feet.y+h,feet.z);caster.set(rayFrom,rayDir);const hit=caster.intersectObjects(dressing.solid,false)[0];if(hit&&hit.distance<best)best=hit.distance;}
     return best;
   };
-  // A tap while walking: a floor of this storey under the finger.
+  // A tap while walking: a floor of the walker's storey under the finger, or a stair's
+  // tread or landing (a tap on one walks up or down to it).
   const pickFloor=(clientX,clientY)=>{
     const rect=canvas.getBoundingClientRect(),pointer=new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);
     caster.far=Infinity;caster.setFromCamera(pointer,camera);
-    const hit=caster.intersectObjects([gltf.scene,presentation],true).find(row=>row.object.visible&&!row.object.isInstancedMesh);
-    const normal=hit?.face?.normal?.clone().transformDirection(hit.object.matrixWorld);
-    return hit&&normal&&normal.y>.7&&Math.abs(hit.point.y-floor)<1.2&&surfaces.kindOf(hit.object)!=='water'?hit.point:null;
+    const hit=caster.intersectObjects([gltf.scene,presentation],true).find(row=>row.object.visible&&!row.object.isInstancedMesh&&!row.object.userData.acsCeiling);
+    const normal=hit?.face?.normal?.clone().transformDirection(hit.object.matrixWorld),standing=walk?walk.inspect().floor:floor;
+    return hit&&normal&&normal.y>.7&&(dressing.stairs.includes(hit.object)||Math.abs(hit.point.y-standing)<1.2)&&surfaces.kindOf(hit.object)!=='water'?hit.point:null;
   };
-  function startWalk(){
+  // From the inside camera the owner is looking from, else the designer's first inside one;
+  // the feet land on the floor under it (its storey's, a tread's).
+  function startWalk(from=null){
     setCut(null);setRoof(true);markFloor(null);resetLabels();
-    const start=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
-    const look=insideCamera?insideCamera.getWorldDirection(new THREE.Vector3()):new THREE.Vector3(0,0,-1);
+    const source=from||insideCamera;
+    const start=source?source.getWorldPosition(new THREE.Vector3()):(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
+    const look=source?source.getWorldDirection(new THREE.Vector3()):new THREE.Vector3(0,0,-1);
     controls.enabled=false;
-    walk=createWalker({camera,stage,canvas,start:new THREE.Vector3(start.x,floor,start.z),yaw:Math.atan2(-look.x,-look.z),eye:eyeHeight,speed,
-      collide:collideDesigner,pick:pickFloor,ahead:collideDesigner?wallAhead:null,onFrame:()=>draw(false,true,true),onRest:()=>draw(true)});
+    gltf.scene.updateMatrixWorld(true);presentation.updateMatrixWorld(true);
+    walk=createWalker({camera,stage,canvas,start:new THREE.Vector3(start.x,from?start.y-eyeHeight:floor,start.z),yaw:Math.atan2(-look.x,-look.z),eye:eyeHeight,speed,
+      collide:collideDesigner,ground:groundAt,pick:pickFloor,ahead:solidTriangles>0&&solidTriangles<=150000?wallAhead:null,onFrame:()=>draw(false,true,true),onRest:()=>draw(true)});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');draw(true);
   }
   function stopWalk(){
@@ -1742,9 +1888,17 @@ export async function showDesignerModel(container, bytes, options={}) {
     compiled.catch(()=>{}).then(()=>requestAnimationFrame(()=>{if(disposed)return;group.visible=true;render();}));
   }
   // Read-only state for tests and support; it changes nothing.
-  container.acsDesignerViewer={inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor,eyeHeight,
+  // sight(from,to): what an eye at `from` sees first on its way to `to` ([x,y,z]): the
+  // part's name, 'ceiling' (a walk's ceiling) or null. Read-only, for tests and support.
+  const sight=(from,to)=>{
+    const a=new THREE.Vector3(...from),d=new THREE.Vector3(...to).sub(a),far=d.length(),probe=new THREE.Raycaster(a,d.normalize(),0,far+.002);
+    const hit=probe.intersectObjects([gltf.scene,...ceilings],true).find(row=>{for(let o=row.object;o;o=o.parent)if(o.visible===false)return false;return true;});
+    if(!hit)return null;if(hit.object.userData.acsCeiling)return 'ceiling';
+    const path=[];for(let o=hit.object;o&&o!==gltf.scene;o=o.parent)path.unshift(o.name);return path.join('/');
+  };
+  container.acsDesignerViewer={sight,inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor,eyeHeight,
     target:controls.target.toArray(),fov:camera.fov,aspect:camera.aspect,lastFrame,previewFrames,settledMs,
-    landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
+    landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,stairs:dressing.stairs.length,collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
     roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
     floors:levels.map(level=>({key:level.key,label:level.label,floor:level.floor})),cut:cutAt,shadows:renderer.shadowMap.enabled,
     buttons:[...bar.querySelectorAll('button')].map(b=>b.textContent),xr:!!renderer.xr.isPresenting,

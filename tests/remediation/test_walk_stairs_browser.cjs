@@ -1,0 +1,243 @@
+'use strict';
+// «في التجول ما يطلع الدرج» (owner 2026-12-02): in each of the three walks a walker
+// on the ground floor walks onto a real villa's stair, climbs it riser by riser, arrives
+// on the floor above through the slab opening, walks there and comes back down; walls
+// still stop it, the eye rests 1.6 m above the tread, and the stair is seen from the
+// foot of the climb (no ceiling over the stairwell).
+//   A. The approved model's «تجوّل»: the ACS Designer's pilot villa
+//      (fixtures/designer/villa_pilot.building) approved and compiled; keys, the pad and
+//      a tap on a tread.
+//   B. The designer model's «تجوّل بالداخل»: the designer's own model.glb of the launch
+//      QA villa (fixtures/designer/villa_launch_model.glb), from its «صالة التوزيع» camera.
+//   C. The visitor example's «🚶 مشي»: the shipped apartment example and its shared stair.
+// Walking counts time, not frames (a software renderer draws a few frames a second):
+// every wait is for a place or a height, within a time limit.
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process'),PW=require('../../tools/pw_chromium.js');
+const L=require('./lib_guest_browser.cjs');
+const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
+const output=path.resolve(process.env.ACS_WALK_STAIRS_OUTPUT||path.join(os.tmpdir(),'acs-walk-stairs'));
+fs.rmSync(output,{recursive:true,force:true});fs.mkdirSync(output,{recursive:true});
+execFileSync(process.env.PYTHON||'python',['tests/remediation/walk_stairs_fixture.py',output],{cwd:ROOT,stdio:'inherit'});
+const fixture=JSON.parse(fs.readFileSync(path.join(output,'walk-stairs-fixture.json'),'utf8'));
+const approvedBytes=fs.readFileSync(path.join(output,fixture.gltf));
+const decoded=JSON.parse(execFileSync('node',['tests/remediation/stairs_gltf_reader.mjs',path.join(output,fixture.gltf)],{cwd:ROOT,encoding:'utf8',maxBuffer:1<<28}));
+const parts=decoded.meshes.map(mesh=>({name:mesh.name,min:[0,1,2].map(k=>Math.min(...mesh.vertices.map(v=>v[k]))),max:[0,1,2].map(k=>Math.max(...mesh.vertices.map(v=>v[k])))}));
+const part=name=>{const found=parts.find(p=>p.name===name);assert.ok(found,'the approved villa has '+name);return found;};
+const topOf=p=>[(p.min[0]+p.max[0])/2,p.max[1],(p.min[2]+p.max[2])/2];
+const STAIR='OBJ|F0|stair_1_l0|stair_room|',stairParts=parts.filter(p=>p.name.startsWith(STAIR));
+const landingTop=part(STAIR+'half_landing').max[1],upperFloor=part('FLOOR|F1|slab|4').max[1];
+const walls=parts.filter(p=>p.name.startsWith('WALL|'));
+const tops=[0,upperFloor,...stairParts.map(p=>p.max[1])];
+const designerGlb=fs.readFileSync(path.join(ROOT,'tests/remediation/fixtures/designer/villa_launch_model.glb'));
+const IMPORTMAP='{"imports":{"three":"/vendor/three@0.160.0/build/three.module.js","three/addons/":"/vendor/three@0.160.0/examples/jsm/"}}';
+const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app/styles/connected-workspace.css"><script type="importmap">${IMPORTMAP}</script></head><body><main id="designWorkspace"><div id="cwViewer"></div></main></body></html>`;
+// ACS_WALK_STAIRS_ONLY=approved,designer,visitor runs some of the walks (all by default).
+const only=new Set((process.env.ACS_WALK_STAIRS_ONLY||'approved,designer,visitor').split(','));
+const evidence={owner_words:'في التجول ما يطلع الدرج',walks:{}};
+async function viewerPage(browser,host){
+  const context=await browser.newContext({viewport:{width:1280,height:860}}),page=await context.newPage(),errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url());if(url.hostname!==host)return route.abort();
+    if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
+    let file=path.resolve(PUB,'.'+url.pathname);
+    if(url.pathname.startsWith('/vendor/three@0.160.0/'))file=path.join(ROOT,'node_modules/three',url.pathname.slice('/vendor/three@0.160.0/'.length));
+    if(!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
+    return route.fulfill({contentType:file.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file)});
+  });
+  await page.goto('https://'+host+'/');
+  return {context,page,errors};
+}
+// Hold a key until the walk's state passes test (or the limit), sampling it on the way.
+async function hold(page,read,key,test,samples,limit=60000){
+  const start=Date.now();await page.keyboard.down(key);
+  try{while(Date.now()-start<limit){const state=await read();samples.push(state);if(test(state))return state;await page.waitForTimeout(100);}
+    assert.fail(key+' did not get the walker there in '+limit/1000+' s: '+JSON.stringify(samples.at(-1)));}
+  finally{await page.keyboard.up(key);}
+}
+// Look round to a heading by dragging the view (0.0055 rad a pixel in both viewers).
+async function turnTo(page,canvas,readYaw,yaw){
+  for(let k=0;k<5;k++){
+    const d=((yaw-await readYaw()+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;if(Math.abs(d)<.01)return;
+    const box=await page.locator(canvas).boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2,dx=Math.max(-480,Math.min(480,-d/.0055));
+    await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx/2,y,{steps:4});await page.mouse.move(x+dx,y,{steps:4});await page.mouse.up();await page.waitForTimeout(150);
+  }
+  assert.fail('could not turn to '+yaw);
+}
+const near=(a,b,tolerance,what)=>assert.ok(Math.abs(a-b)<=tolerance,what+': '+a+' (expected '+b+' within '+tolerance+')');
+// No sampled position stands in a wall that stands across the walker's body (feet+0.3 to feet+1.75).
+function noWallCrossed(samples,boxes,what){
+  for(const s of samples){const [x,,z]=s.feet,f=s.floor;
+    const inside=boxes.find(b=>b.max[1]>f+.3&&b.min[1]<f+1.75&&x>b.min[0]-.2&&x<b.max[0]+.2&&z>b.min[2]-.2&&z<b.max[2]+.2);
+    assert.ok(!inside,what+': the walker stood in '+inside?.name+' at '+s.feet);}
+}
+
+(async()=>{let browser;try{
+  browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
+
+  // ---------------------------------------------------------------- A. approved
+  if(only.has('approved')){
+    const {context,page,errors}=await viewerPage(browser,'walk-stairs.test');
+    await page.evaluate(async({bytes,revision})=>{const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');window.disposeFixture=await showApprovedGLTF(document.querySelector('#cwViewer'),new Uint8Array(bytes),revision,{});},{bytes:[...approvedBytes],revision:fixture.revision});
+    const inspect=()=>page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect());
+    const settle=()=>page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation,null,{timeout:30000});
+    const walk=async()=>{const s=await inspect();return {...s.walk,floor:s.walk?.floor??s.walk?.feet?.[1],camera:s.camera};};
+    const rest=()=>page.waitForFunction(()=>{const w=document.querySelector('#cwViewer').acsViewer.inspect().walk;return w.active&&!w.moving;},null,{timeout:60000});
+    const samples=[];
+    // The owner's way into the stair room: choose a tread, «داخلي», then «تجوّل».
+    await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption('0');await settle();
+    await page.locator('[data-view="aerial"]').click();await settle();
+    const screen=async(state,point,walking)=>{
+      const [x,y,z]=await page.evaluate(async({state,point,walking})=>{const THREE=await import('three'),camera=new THREE.PerspectiveCamera(state.fov,state.aspect,.05,5000);camera.position.fromArray(state.camera);
+        if(walking)camera.rotation.set(state.walk.pitch,state.walk.yaw,0,'YXZ');else camera.lookAt(new THREE.Vector3().fromArray(state.target));camera.updateMatrixWorld();return new THREE.Vector3(...point).project(camera).toArray();},{state,point,walking});
+      assert.ok(Math.abs(x)<.95&&Math.abs(y)<.95&&z<1,'the point '+point+' is in the view');
+      const box=await page.locator('#cwViewer canvas').boundingBox();return [box.x+(x+1)/2*box.width,box.y+(1-y)/2*box.height];};
+    let [px,py]=await screen(await inspect(),topOf(part(STAIR+'flight_a_03')),false);await page.mouse.click(px,py);
+    await page.waitForFunction(()=>document.querySelector('.av-inspector')?.textContent.includes('stair_room'),null,{timeout:10000});
+    await page.locator('[data-view="interior"]').click();await settle();
+    await page.getByRole('button',{name:'تجوّل',exact:true}).click();await rest();
+    let w=await walk();samples.push(w);
+    assert.equal(w.floor,0,'the walk starts on the ground floor: '+w.feet);
+    assert.ok(w.feet[2]<part(STAIR+'flight_a_01').min[2]&&w.feet[0]>8.9&&w.feet[0]<11.3,'at the foot of the stair: '+w.feet);
+    // Seen from the foot of the climb: every tread and the landing, nothing over them
+    // (the ground floor's ceiling was laid over the stairwell and hid the flight's top).
+    const seen=await page.evaluate(({targets})=>{const v=document.querySelector('#cwViewer').acsViewer,eye=v.inspect().camera;return targets.map(([name,to])=>[name,v.sight(eye,to)]);},
+      {targets:stairParts.map(p=>[p.name,[(p.min[0]+p.max[0])/2,p.max[1]-.002,(p.min[2]+p.max[2])/2]])});
+    for(const [name,first] of seen)assert.ok(first&&first.startsWith(STAIR),'from the foot of the stair '+name+' is seen, not hidden by '+first);
+    // A tap on a tread higher up walks up the flight to it.
+    [px,py]=await screen(await inspect(),topOf(part(STAIR+'flight_a_07')),true);await page.mouse.click(px,py);
+    await page.waitForFunction(()=>{const w=document.querySelector('#cwViewer').acsViewer.inspect().walk;return w.moving||w.target;},null,{timeout:10000});
+    await rest();w=await walk();samples.push(w);
+    assert.ok(w.floor>=part(STAIR+'flight_a_05').max[1]-.01,'a tap on a tread climbs the flight to it: '+w.floor);
+    near(w.camera[1]-w.floor,1.6,.01,'the eye rests 1.6 m above the tread');
+    assert.ok(tops.some(t=>Math.abs(t-w.floor)<.005),'standing on a tread top: '+w.floor);
+    // The phone pad (pushed up) climbs on to the half landing.
+    const pad=await page.locator('.cw-walk-pad').boundingBox(),cx=pad.x+pad.width/2,cy=pad.y+pad.height/2;
+    await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx,cy-40,{steps:3});
+    try{const start=Date.now();while(Date.now()-start<60000){w=await walk();samples.push(w);if(w.floor>landingTop-.01)break;await page.waitForTimeout(100);}}finally{await page.mouse.up();}
+    await rest();w=await walk();samples.push(w);near(w.floor,landingTop,.05,'the pad climbs to the half landing');
+    // The keys: across the landing, up the second flight and through the opening to the floor above.
+    const yaw=async()=>(await inspect()).walk.yaw;
+    await turnTo(page,'#cwViewer canvas',yaw,0);
+    await hold(page,walk,'KeyD',s=>s.feet[0]>10.65,samples);await rest();
+    await hold(page,walk,'KeyW',s=>s.floor>upperFloor-.2&&s.feet[2]<part(STAIR+'flight_b_08').min[2]-.2,samples);await rest();
+    w=await walk();samples.push(w);near(w.feet[1],upperFloor,.05,'the feet arrive on the upper floor');near(w.camera[1]-w.feet[1],1.6,.01,'the eye 1.6 m above it');
+    // The floor above is walked on: out through its stair room's door.
+    await hold(page,walk,'KeyA',s=>s.feet[0]<10.4,samples);await rest();   // before the door (9.5 to 10.7)
+    await hold(page,walk,'KeyW',s=>s.feet[2]<14.5,samples);await rest();
+    w=await walk();samples.push(w);near(w.floor,upperFloor,.05,'walking on the upper floor');assert.ok(w.feet[2]<14.6,'out of the stair room: '+w.feet);
+    // And back down: the second flight, the landing, the first flight, the ground floor.
+    await turnTo(page,'#cwViewer canvas',yaw,Math.PI);
+    await hold(page,walk,'KeyW',s=>s.feet[2]>15.3,samples);await rest();
+    await hold(page,walk,'KeyA',s=>s.feet[0]>10.65,samples);await rest();
+    await hold(page,walk,'KeyW',s=>s.floor<landingTop+.05,samples);await rest();
+    w=await walk();samples.push(w);near(w.floor,landingTop,.05,'down the second flight to the landing');
+    await turnTo(page,'#cwViewer canvas',yaw,0);
+    await hold(page,walk,'KeyA',s=>s.feet[0]<9.6,samples);await rest();
+    await hold(page,walk,'KeyW',s=>s.floor<.01&&s.feet[2]<part(STAIR+'flight_a_01').min[2],samples);await rest();
+    w=await walk();samples.push(w);near(w.feet[1],0,.05,'back down on the ground floor');near(w.camera[1],1.6,.01,'the eye 1.6 m above it');
+    noWallCrossed(samples,walls,'approved walk');
+    for(const s of samples){assert.ok(tops.some(t=>Math.abs(t-s.floor)<.005),'always on a floor or a tread, never in the air: '+s.floor);
+      assert.ok(Math.abs(s.camera[1]-s.feet[1]-1.6)<.01&&s.feet[1]>Math.min(...tops)-.01,'the eye stays 1.6 m above the (eased) feet');}
+    assert.ok((await inspect()).presentation.walkStairParts>=stairParts.length,'the stair parts are walked on');
+    assert.deepEqual(errors,[]);
+    evidence.walks.approved={fixture:fixture.source,samples:samples.length,landing:landingTop,upper:upperFloor,longestFrameS:w.longestFrameS};
+    await page.evaluate(()=>window.disposeFixture());await context.close();
+    console.log('PASS A: the approved walk climbs the pilot villa\'s stair (tap, pad, keys) to the floor above and back down; the stair is seen from its foot');
+  }
+
+  // ---------------------------------------------------------------- B. designer
+  if(only.has('designer')){
+    const {context,page,errors}=await viewerPage(browser,'walk-stairs-designer.test');
+    await page.evaluate(async glb=>{const {showDesignerModel}=await import('/app/ui/approved-viewer.mjs');window.disposeDesigner=await showDesignerModel(document.querySelector('#cwViewer'),new Uint8Array(glb),{});},[...designerGlb]);
+    const inspect=()=>page.evaluate(()=>document.querySelector('#cwViewer').acsDesignerViewer.inspect());
+    const walk=async()=>{const s=await inspect();return {...s.walk,floor:s.walk?.floor??s.walk?.feet?.[1],camera:s.camera};};
+    const rest=()=>page.waitForFunction(()=>{const w=document.querySelector('#cwViewer').acsDesignerViewer.inspect().walk;return w&&!w.moving;},null,{timeout:60000});
+    const yaw=async()=>(await inspect()).walk.yaw;
+    // The designer's stair (one mesh), its treads read from the file itself.
+    const treads=await page.evaluate(async glb=>{const THREE=await import('three'),{GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js'),bytes=new Uint8Array(glb);
+      const gltf=await new GLTFLoader().parseAsync(bytes.buffer,'');gltf.scene.updateMatrixWorld(true);let stair=null;gltf.scene.traverse(o=>{if(o.isMesh&&/stair/i.test(o.name))stair=o;});
+      const p=stair.geometry.attributes.position,v=new THREE.Vector3(),out=[];for(let b=0;b*8<p.count;b++){const box=new THREE.Box3();for(let i=b*8;i<b*8+8&&i<p.count;i++)box.expandByPoint(v.fromBufferAttribute(p,i).applyMatrix4(stair.matrixWorld));out.push([box.min.toArray(),box.max.toArray()]);}
+      return out;},[...designerGlb]);
+    assert.ok(treads.length>=18,'the designer\'s stair: '+treads.length+' treads and a landing');
+    const landing=treads.find(([lo,hi])=>hi[0]-lo[0]>2),stairRoom={x0:15.9,x1:18.5,z0:13.7,z1:18.5},samples=[];
+    await page.getByRole('button',{name:'صالة التوزيع'}).click();await page.waitForTimeout(200);
+    await page.getByRole('button',{name:'تجوّل بالداخل'}).click();await rest();
+    let w=await walk();samples.push(w);near(w.floor,0,.05,'the walk starts on the ground floor, at the hall camera');near(w.camera[0],15.2,.05,'from «صالة التوزيع»');
+    await turnTo(page,'#cwViewer canvas',yaw,0);await hold(page,walk,'KeyW',s=>s.feet[2]<14.35,samples);await rest();
+    await turnTo(page,'#cwViewer canvas',yaw,-Math.PI/2);await hold(page,walk,'KeyW',s=>s.feet[0]>16.45,samples);await rest();
+    await turnTo(page,'#cwViewer canvas',yaw,Math.PI);
+    w=await walk();assert.ok(w.feet[0]>stairRoom.x0&&w.feet[2]<14.7,'in the stair room, at the foot of the stair: '+w.feet);
+    // Seen from the foot: every tread, no ceiling over the stairwell.
+    const seen=await page.evaluate(({targets})=>{const v=document.querySelector('#cwViewer').acsDesignerViewer,eye=v.inspect().camera;return targets.map(to=>v.sight(eye,to));},
+      {targets:treads.map(([lo,hi])=>[(lo[0]+hi[0])/2,hi[1]-.002,(lo[2]+hi[2])/2])});
+    seen.forEach((first,i)=>assert.ok(first&&/stair/i.test(first),'from the foot of the stair tread '+i+' is seen, not hidden by '+first));
+    await hold(page,walk,'KeyW',s=>s.floor>landing[1][1]-.05,samples);await rest();
+    w=await walk();samples.push(w);near(w.floor,landing[1][1],.05,'up the first flight to the landing');near(w.camera[1]-w.feet[1],1.6,.01,'the eye 1.6 m above it');
+    await turnTo(page,'#cwViewer canvas',yaw,0);await hold(page,walk,'KeyD',s=>s.feet[0]>17.7,samples);await rest();
+    await hold(page,walk,'KeyW',s=>s.floor>3.1&&s.feet[2]<14.5,samples);await rest();
+    w=await walk();samples.push(w);near(w.feet[1],3.2,.05,'the feet arrive on the first floor (+3.20)');
+    await hold(page,walk,'KeyW',s=>s.feet[2]<12.8,samples);await rest();
+    w=await walk();samples.push(w);near(w.floor,3.2,.05,'walking on the first floor');assert.ok(w.feet[2]<13.6,'out through the stair room door: '+w.feet);
+    await turnTo(page,'#cwViewer canvas',yaw,Math.PI);await hold(page,walk,'KeyW',s=>s.floor<landing[1][1]+.05,samples);await rest();
+    w=await walk();samples.push(w);near(w.floor,landing[1][1],.05,'back down the second flight');
+    await hold(page,walk,'KeyD',s=>s.feet[0]<16.7,samples);await rest();
+    await turnTo(page,'#cwViewer canvas',yaw,0);await hold(page,walk,'KeyW',s=>s.floor<.05&&s.feet[2]<14.6,samples);await rest();
+    w=await walk();samples.push(w);near(w.feet[1],0,.05,'and down the first, on the ground floor');
+    // Walls stop it: on the stair it never leaves the stair room, and the upper door is the way out.
+    for(const s of samples)if(s.floor>.1&&s.floor<3.1)assert.ok(s.feet[0]>stairRoom.x0+.05&&s.feet[0]<stairRoom.x1-.05&&s.feet[2]>stairRoom.z0+.05&&s.feet[2]<stairRoom.z1-.05,'on the stair, inside the stair room: '+s.feet);
+    for(const s of samples)if(s.feet[2]>13.5&&s.feet[2]<13.85)assert.ok(s.feet[0]>17.3&&s.feet[0]<18.3||s.feet[0]<15.9,'through the stair room\'s doors only: '+s.feet);
+    for(const s of samples)assert.ok(Math.abs(s.camera[1]-s.feet[1]-1.6)<.01,'the eye stays 1.6 m above the feet');
+    assert.deepEqual(errors,[]);
+    evidence.walks.designer={fixture:'tests/remediation/fixtures/designer/villa_launch_model.glb',samples:samples.length,landing:landing[1][1]};
+    await page.evaluate(()=>window.disposeDesigner());await context.close();
+    console.log('PASS B: the designer walk climbs the launch villa\'s stair to the first floor and back down; the stair is seen from its foot');
+  }
+
+  // ---------------------------------------------------------------- C. visitor
+  if(only.has('visitor')){
+    const ORIGIN='https://acs-walk-stairs.test';
+    const {context}=await L.guestContext(browser,L.SIZES[1],ORIGIN);const {page,errors}=await L.openGuest(context,ORIGIN);
+    // The page's CSP allows no eval: each look into the live studio is its own function.
+    const stair=await page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),out=[];
+      live.model.updateMatrixWorld(true);live.model.traverse(o=>{if(o.isMesh&&/^OBJ\|F0\|stair\|/.test(o.name)){const b=new THREE.Box3().setFromObject(o);out.push([o.name,b.min.toArray(),b.max.toArray()]);}});return out;});
+    const setWalk=(position,yaw)=>page.evaluate(async({position,yaw})=>{const live=await import('/app/ui/workspace-ui-wiring.js');if(position){live.camera.position.set(...position);live.walkState.floor=null;}live.walkState.yaw=yaw;},{position,yaw});
+    assert.ok(stair.length>=19,'the example\'s shared stair: '+stair.length+' parts');
+    const first=stair.filter(([n])=>/f1_t\d+$/.test(n)),second=stair.filter(([n])=>/f2_t\d+$/.test(n)),mid=stair.find(([n])=>/mid_landing$/.test(n));
+    const foot=first[0],x1=(foot[1][0]+foot[2][0])/2,x2=(second[0][1][0]+second[0][2][0])/2,landingY=mid[2][1];
+    const read=()=>page.evaluate(async()=>{const live=await import('/app/ui/workspace-ui-wiring.js'),p=live.camera.position,floor=live.walkState.floor??p.y-live.walkState.eye;
+      return {feet:[p.x,floor,p.z],floor,camera:p.toArray(),eye:live.walkState.eye};});
+    const settleV=async()=>{let a=await read();for(let k=0;k<40;k++){await page.waitForTimeout(150);const b=await read();if(Math.hypot(b.camera[0]-a.camera[0],b.camera[1]-a.camera[1],b.camera[2]-a.camera[2])<.001)return b;a=b;}return a;};
+    await page.locator('#camBar button[data-view="walk"]').click();
+    // The walk's start is another fix's (A-10): the walker is put at the stair's foot, facing up it.
+    await setWalk([x1,1.6,foot[1][2]-.5],Math.PI);
+    let w=await settleV();near(w.floor,.024,.03,'on the ground floor, at the foot of the stair');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
+    const seen=await page.evaluate(async parts=>{const live=await import('/app/ui/workspace-ui-wiring.js'),THREE=await import('three'),ray=new THREE.Raycaster(),eye=live.camera.position.clone(),out=[];
+      for(const [name,lo,hi] of parts){const to=new THREE.Vector3((lo[0]+hi[0])/2,hi[1]-.002,(lo[2]+hi[2])/2),d=to.clone().sub(eye),far=d.length();ray.set(eye,d.normalize());ray.far=far+.002;
+        const hit=ray.intersectObject(live.model,true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true;});out.push([name,hit?hit.object.name:null]);}
+      return out;},stair);
+    for(const [name,firstHit] of seen)assert.ok(firstHit&&/^OBJ\|F0\|stair\|/.test(firstHit),'from the foot of the stair '+name+' is seen, not hidden by '+firstHit);
+    const samples=[];
+    await hold(page,read,'KeyW',s=>s.floor>landingY-.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'up the first flight to the landing');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
+    await hold(page,read,'KeyA',s=>s.camera[0]>x2-.05,samples);await settleV();
+    await setWalk(null,0);
+    await hold(page,read,'KeyW',s=>s.floor>3.35&&s.camera[2]<second[0][1][2]-.1,samples);w=await settleV();samples.push(w);
+    near(w.floor,3.4,.05,'the feet arrive on the first floor (+3.40)');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
+    await hold(page,read,'KeyW',s=>s.camera[2]<6,samples,8000);w=await settleV();samples.push(w);near(w.floor,3.4,.05,'walking on the first floor');
+    await setWalk(null,Math.PI);
+    await hold(page,read,'KeyW',s=>s.floor<landingY+.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'back down the second flight');
+    await hold(page,read,'KeyD',s=>s.camera[0]<x1+.05,samples);await settleV();
+    await setWalk(null,0);
+    await hold(page,read,'KeyW',s=>s.floor<.05&&s.camera[2]<foot[1][2],samples);w=await settleV();samples.push(w);
+    near(w.floor,.024,.03,'and down the first, on the ground floor');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
+    // The walker never stood in the air beside the stair: off the landing's edge is not walked.
+    for(const s of samples)assert.ok(s.floor!==null&&s.camera[1]-s.floor<1.6+.35&&s.camera[1]-s.floor>1.6-.35,'the eye follows the floor: '+JSON.stringify(s));
+    assert.deepEqual(errors,[]);
+    evidence.walks.visitor={example:'apartment sample (shared stair)',samples:samples.length,landing:landingY};
+    await context.close();
+    console.log('PASS C: the visitor walk climbs the example\'s shared stair to the first floor and back down; the stair is seen from its foot');
+  }
+  fs.writeFileSync(path.join(output,'walk-stairs-evidence.json'),JSON.stringify(evidence,null,2));
+  console.log('PASS: in the approved, designer and visitor walks a walker climbs a real stair riser by riser to the floor above and back down. '+output);
+}catch(error){console.error(error);process.exitCode=1;}finally{if(browser)await browser.close();}})();

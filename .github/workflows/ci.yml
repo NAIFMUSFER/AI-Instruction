@@ -901,6 +901,7 @@ jobs:
             tests/remediation/test_designer_progress_words.mjs \
             tests/remediation/test_realism.mjs \
             tests/remediation/test_navigable_realism.mjs \
+            tests/remediation/test_walk_stairs.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_guest_invite.mjs \
@@ -932,6 +933,7 @@ jobs:
             tests/remediation/test_photoreal_browser.cjs \
             tests/remediation/test_photoreal_album_video_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \
+            tests/remediation/test_walk_stairs_browser.cjs \
             tests/remediation/test_context_objects_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
