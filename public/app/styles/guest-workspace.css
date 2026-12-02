@@ -126,6 +126,13 @@ body.acs-guest #genLLM:disabled,body.acs-guest #bNotesApply:disabled { opacity:.
 body.acs-guest #left [hidden] { display: none!important; }
 /* The bar already says the project is kept on this device. */
 body.acs-guest #left #who { display: none; }
+/* The member's model tools (owner 2026-12-02): the visitor's studio on a signed-in
+   customer's approved version, read-only. No new project, sign-in, device projects or
+   local revision in the bar; no description tab and no local-save block in the panel. */
+body.acs-member-studio :is(#guestStart,#guestSigninTop,#guestSignin,#guestProjects,#guestRevise,#guestReviseExisting,#guestNativeSample,#guestStorageNote,#guestDownload) { display: none!important; }
+body.acs-member-studio :is(#acsTabMake,#acsPanelMake,.acs-member-off) { display: none!important; }
+#acsGuestBanner #memberBack { background: var(--ui-primary); color: var(--ui-on-primary); padding-inline: 14px; white-space: nowrap; }
+#acsGuestBanner #memberBack:hover { background: var(--ui-primary-hover); }
 /* A visible way in, beside «•••» (audit UXF-01). */
 #acsGuestBanner .guest-signin-top { flex: 0 0 auto; border-color: var(--ui-border); padding-inline: 12px; }
 /* First visit: what ACS does, once, over the sample (audit UXF-01). */
@@ -181,6 +188,9 @@ body.acs-guest #left #who { display: none; }
   #guestStartDialog { margin-block-end:0; width:100%; max-width:100%; max-height:88dvh; border-radius:20px 20px 0 0; padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px)); }
   body.acs-guest #camBar { top: auto; }
   body.acs-guest #left.open { z-index: 35; }
+  /* On a short phone (390 × 664) the open sheet covered the lower edge of the project
+     bar and its buttons («العودة إلى مشروعي», «المخطط»). It now stops under the bar. */
+  body.acs-guest #left { height: min(78vh, calc(100vh - 176px - env(safe-area-inset-bottom,0px))); height: min(78dvh, calc(100dvh - 176px - env(safe-area-inset-bottom,0px))); }
 }
 @media (max-width: 380px) {
   #acsGuestBanner .guest-controls { gap: 3px; }

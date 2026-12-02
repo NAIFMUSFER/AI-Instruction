@@ -263,7 +263,7 @@ function setModel(data){
      المسار المشترك (خادم · مثال · مستودع محلي · استيراد)، فالصدق يبدأ هنا. */
   let _sum=null; try{ _sum=acsCompileSummary(); }catch(e){ _sum=null; }
   const _deg=!!(_sum&&_sum.degraded);
-  statusEl.textContent=(_deg?'⚠ بُني ناقصاً  ':'تم التوليد ✓  ')
+  statusEl.textContent=(_deg?'⚠ بُني ناقصاً  ':window.ACS?.memberStudio?'مجسّم نسختك ✓  ':'تم التوليد ✓  ')
     +`${n} عنصر · ${nz} منطقة/غرفة · ${Object.keys(registry).length} طبقة · ${localCounts.occupied_levels} دور مشغول`+roofCountLabel
     +(_deg?(' — سقط: '+(_sum.degradation_reasons||[]).join(' · ')):'');
   const statEl=document.getElementById('statCount');
@@ -571,7 +571,7 @@ renderer.domElement.addEventListener('click',ev=>{ if(walkState.active||!model)r
   if(t[0]==='STRUCT'){ infoEl.innerHTML=structInfoCard(o); return; }
   if(t[0]==='MEP'){ infoEl.innerHTML=mepInfoCard(o); return; }
   if(t[0]==='FLS'){ infoEl.innerHTML=flsInfoCard(o); return; }
-  infoEl.innerHTML=`<b>${esc(LAYER_NAMES[t[0]]||t[0])}</b><br>الدور: ${esc(floorLabel(t[1]))} · الغرفة: ${esc(t[2]||'-')}<br><span class="acs-dim-60">${esc(t[3]||'')}</span>`;
+  infoEl.innerHTML=`<b>${esc(LAYER_NAMES[t[0]]||t[0])}</b><br>الدور: ${esc(floorLabel(t[1]))} · الغرفة: ${esc(roomTitle(o.userData.tag))}`;
   if(doorTexture){applyDoorTex(o);infoEl.innerHTML+='<br><span class="acs-ok">✓ طُبّقت الصورة على هذا العنصر</span>';}
   else infoQuickColors(o);});
 
@@ -765,6 +765,13 @@ function roomOfTag(tag){
   const room=(fdef.rooms||[]).find(r=>String(r.id)===t[2]);
   return room? {room:room, fkey:t[1], rid:t[2]} : null;
 }
+/* Owner rule 4 (2026-12-02): the customer reads the room's own name («المجلس»), not its
+   identifier (level_0_majlis). The identifier stays where no name was given. */
+function roomTitle(tag){
+  const rr=roomOfTag(tag), name=typeof rr?.room?.name==='string'?rr.room.name.trim().slice(0,80):'';
+  const id=String(tag||'').split('|')[2]||'-';
+  return name||(id==='slab'?'بلاطة الدور':id);
+}
 function meshesOfRoom(fkey,rid,layers){
   const out=[]; if(!model) return out;
   model.traverse(o=>{ if(!o.isMesh) return;
@@ -804,7 +811,7 @@ function applyFinish(tag, surface, hex, mesh){
     const ms=meshesOfRoom(rr.fkey,rr.rid,['WALL']);
     const m=getMat('wall',hex);
     ms.forEach(o=>{o.material=m;});
-    return 'طُبّق اللون على '+ms.length+' جزء جدار في غرفة «'+rr.rid+'» (الدور '+floorLabel(rr.fkey)+') ✓';
+    return 'طُبّق اللون على '+ms.length+' جزء جدار في غرفة «'+roomTitle(tag)+'» (الدور '+floorLabel(rr.fkey)+') ✓';
   }
   // أرضية/سقف: قد لا يكون اللوح موجوداً بعد → أنشئه في مكانه
   const det=surface==='floor'?'plate':'ceil';
@@ -826,7 +833,7 @@ function applyFinish(tag, surface, hex, mesh){
       registry.FLOOR.meshes.push(o); }
     updateVis();
   }
-  return 'طُبّق لون ال'+(surface==='floor'?'أرضية':'سقف')+' في غرفة «'+rr.rid+'» ✓';
+  return 'طُبّق لون ال'+(surface==='floor'?'أرضية':'سقف')+' في غرفة «'+roomTitle(tag)+'» ✓';
 }
 
 
@@ -961,7 +968,7 @@ function openNote(obj, point){
   noteTarget=obj; notePoint=point.clone();
   const t=(obj.userData.tag||'').split('|');
   document.getElementById('nmTarget').textContent=
-    (LAYER_NAMES[t[0]]||t[0])+' · الدور: '+floorLabel(t[1])+' · الغرفة: '+(t[2]||'-')+' · '+(t[3]||'');
+    (LAYER_NAMES[t[0]]||t[0])+' · الدور: '+floorLabel(t[1])+' · الغرفة: '+roomTitle(obj.userData.tag);
   document.getElementById('nmText').value='';
   document.getElementById('nmColorMsg').textContent='';
   noteModal.classList.add('on');
@@ -1017,7 +1024,7 @@ document.getElementById('nmSave').onclick=()=>{
   const tag=noteTarget.userData.tag||'';
   const t=tag.split('|');
   const note={kind:document.getElementById('nmKind').value, text:txt,
-    layer:LAYER_NAMES[t[0]]||t[0], floor:floorLabel(t[1]), room:t[2]||'-',
+    layer:LAYER_NAMES[t[0]]||t[0], floor:floorLabel(t[1]), room:roomTitle(tag),
     tag:tag, p:[notePoint.x,notePoint.y,notePoint.z]};
 
   /* تنفيذ فوري لطلبات اللون — بلا انتظار الخادم */
@@ -1033,7 +1040,10 @@ document.getElementById('nmSave').onclick=()=>{
   addMarker(notePoint, notes.length-1);
   noteModal.classList.remove('on'); renderNotes();
   statusEl.textContent = done ? ('✓ '+done+' — نُفّذ محلياً بلا خادم.')
-    : ('أُضيفت ملاحظة ('+notes.filter(n=>!n.done).length+' بانتظار المحرّك). اضغط «تنفيذ التعديلات».');
+    : ('أُضيفت ملاحظة ('+notes.filter(n=>!n.done).length+' بانتظار التنفيذ). '
+       +(window.ACS?.memberStudio?'انقلها إلى «تعديل بالكتابة» في مشروعك لتنفيذها.'
+         :window.ACS?.guest?'تنفيذها بالذكاء الاصطناعي يكون من حسابك بعد تسجيل الدخول؛ ويمكنك تصديرها الآن.'
+         :'اضغط «تنفيذ التعديلات».'));
 };
 document.getElementById('nmCancel').onclick=()=>noteModal.classList.remove('on');
 
@@ -1047,7 +1057,7 @@ document.getElementById('bNotesExport').onclick=()=>{
   const blob=new Blob([lines.join('\n')+'\n\n---\nJSON:\n'+JSON.stringify(notes,null,1)],
     {type:'text/plain;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-  a.download='ACS-notes.txt'; a.click();
+  a.download=exportBase('ACS-notes')+'.txt'; a.click();
 };
 document.getElementById('bNotesApply').onclick=async()=>{
   if(!notes.length){statusEl.textContent='أضِف ملاحظة واحدة على الأقل.';return;}
@@ -1131,8 +1141,17 @@ function markView(m){
   document.querySelectorAll('#camBar button[data-view]').forEach(b=>
     b.classList.toggle('on', b.dataset.view===m));
 }
+/* The member's model tools name every file in ASCII with its version (ACS-V3-model.glb):
+   an Arabic name on a blob link was saved as «download», with no extension (live 2026-11-30). */
+function exportBase(fallback){
+  const member=window.ACS?.memberStudio;
+  if(member)return 'ACS-V'+member.version+'-'+{'ACS-model':'model','ACS-building':'model-data','ACS-view':'view','ACS-notes':'notes'}[fallback];
+  if(fallback==='ACS-view'||fallback==='ACS-notes')return fallback;
+  return ((lastBuilding&&lastBuilding.meta&&lastBuilding.meta.name)||fallback).replace(/[\\/:*?"<>|]/g,'-').slice(0,60);
+}
 document.getElementById('bShot').onclick=()=>{renderer.render(scene,camera);
-  const a=document.createElement('a');a.download='ACS-view.png';a.href=renderer.domElement.toDataURL('image/png');a.click();};
+  const a=document.createElement('a');a.download=exportBase('ACS-view')+'.png';a.href=renderer.domElement.toDataURL('image/png');a.click();
+  statusEl.textContent='✓ حُفظت صورة العرض الحالي.';};
 
 /* تصدير GLB — الجسر إلى Unreal Engine وبقية برامج الـ3D */
 function dl(blob,name){ const u=URL.createObjectURL(blob); const a=document.createElement('a');
@@ -1140,19 +1159,17 @@ function dl(blob,name){ const u=URL.createObjectURL(blob); const a=document.crea
 document.getElementById('bGlb').onclick=()=>{
   if(!model){statusEl.textContent='ولّد نموذجاً أولاً.';return;}
   statusEl.textContent='جارٍ تجهيز ملف GLB…';
-  const nm=((lastBuilding&&lastBuilding.meta&&lastBuilding.meta.name)||'ACS-model')
-            .replace(/[\\/:*?"<>|]/g,'-').slice(0,60);
+  const nm=exportBase('ACS-model');
   new GLTFExporter().parse(model, res=>{
       dl(new Blob([res],{type:'model/gltf-binary'}), nm+'.glb');
       let n=0; model.traverse(o=>{if(o.isMesh)n++;});
-      statusEl.textContent='✓ صُدِّر '+nm+'.glb — '+n+' عنصراً · جاهز للاستيراد في Unreal.';
+      statusEl.textContent='✓ صُدِّر '+nm+'.glb — '+n+' عنصراً · جاهز لبرامج المجسّمات ثلاثية الأبعاد.';
     }, err=>{ statusEl.textContent='تعذّر التصدير: '+err; console.error(err); },
     {binary:true, onlyVisible:false, truncateDrawRange:false});
 };
 document.getElementById('bJson').onclick=()=>{
   if(!lastBuilding){statusEl.textContent='ولّد نموذجاً أولاً.';return;}
-  const nm=((lastBuilding.meta&&lastBuilding.meta.name)||'ACS-building')
-            .replace(/[\\/:*?"<>|]/g,'-').slice(0,60);
+  const nm=exportBase('ACS-building');
   const payload=projectEnvelope(lastBuilding);   // هرمية المشروع + حقول المرحلة 1 كما هي
   dl(new Blob([JSON.stringify(payload,null,1)],{type:'application/json'}), nm+'.json');
   statusEl.textContent='✓ صُدِّرت بيانات المبنى JSON.';
@@ -1434,14 +1451,14 @@ vrSetup();
   const box=document.getElementById('vrbox'); if(!box) return;
   const st=document.getElementById('vrState');
   if(!navigator.xr){
-    st.innerHTML='هذا المتصفّح لا يدعم WebXR. افتح الموقع من <b>متصفّح Meta Quest</b> داخل النظارة '
-      +'(الرابط نفسه)، ولا بدّ أن يكون <b>https</b>.';
+    st.innerHTML='هذا المتصفّح لا يشغّل نظّارات الواقع الافتراضي. افتح الرابط نفسه من '
+      +'<b>متصفّح Meta Quest</b> داخل النظارة، وسيظهر زر الدخول هنا.';
     return;
   }
   const secure=(location.protocol==='https:'||location.hostname==='localhost'||location.protocol==='file:');
   if(!secure){
-    st.innerHTML='⚠️ WebXR يتطلّب <b>https</b>. انشر الموقع (Netlify) ثم افتح الرابط '
-      +'من متصفّح Meta Quest داخل النظارة.';
+    st.innerHTML='الواقع الافتراضي يحتاج اتصالًا آمنًا بالموقع. افتح الموقع من رابطه الرسمي، '
+      +'ثم من <b>متصفّح Meta Quest</b> داخل النظارة.';
     return;
   }
   navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
@@ -1449,12 +1466,12 @@ vrSetup();
       +'<b>متصفّح Meta Quest</b> داخل النظارة، وسيظهر الزر.'; return; }
     const b=VRButton.createButton(renderer);
     box.appendChild(b);
-    st.innerHTML='✓ النظارة جاهزة — «ENTER VR» يدخلك المبنى بمقياس 1:1 حقيقي.';
+    st.innerHTML='✓ النظارة جاهزة: الزر أدناه يدخلك المبنى بمقياسه الحقيقي.';
     // Quest 3: وضع الماكيت بتمرير الكاميرا (Passthrough)
     navigator.xr.isSessionSupported('immersive-ar').then(ar=>{
       if(!ar) return;
       const a=ARButton.createButton(renderer,{optionalFeatures:['local-floor','bounded-floor']});
-      a.textContent='🏠 ماكيت في غرفتك (Passthrough)';
+      a.textContent='🏠 ماكيت في غرفتك';
       box.appendChild(a);
     }).catch(()=>{});
   }).catch(()=>{ st.textContent='تعذّر فحص دعم النظارة.'; });
@@ -2881,6 +2898,9 @@ window.ACS.localRoof={state:localRoofState,remove:()=>changeLocalRoof('remove'),
    المراحل ٦…٩٫٢ قابلة للفتح أصلاً (لا مشروع تُبنى عليه). لا نسخة ثانية ولا
    حالة موازية: هذا هو نفس المرجع الذي يعرضه العارض. */
 window.ACS.exportModel = ()=>lastBuilding;
+/* Engineer notes, read-only: the member's model tools hand the unexecuted ones, as text,
+   to «تعديل بالكتابة» in the project (ui/guest-workspace.js). Nothing is sent from here. */
+window.ACS.engineerNotes = ()=>notes.map(n=>({kind:n.kind,text:n.text,layer:n.layer,floor:n.floor,room:n.room,done:!!n.done}));
 window.ACS.ready = true;
 if(window.ACS.pending==='example'){ window.ACS.pending=null; showResidentialExample(); }
 
@@ -3420,6 +3440,9 @@ document.getElementById('cbClip').onclick=()=>{
   if(sl) sl.oninput=()=>setClip(ax, +sl.value);
 });
 document.getElementById('clipReset').onclick=resetClip;
+/* The section tools open from their own heading too: on a phone the ✂️ of the toolbar is
+   two taps away, under «أدوات العرض» (owner 2026-12-02). */
+{const open=document.getElementById('clipOpen');if(open)open.onclick=()=>document.getElementById('cbClip').click();}
 (function initSun(){
   const h=document.getElementById('sunHour'), d=document.getElementById('sunDay'),
         c=document.getElementById('sunCity');

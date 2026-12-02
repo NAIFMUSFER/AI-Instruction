@@ -592,6 +592,9 @@ window.ACS.announce=liveSay;
 const a11yBuild=b=>T.accessibility.buildModel(
   b||((typeof lastBuilding!=='undefined')?lastBuilding:null));
 const a11yPlanSvg=p=>T.accessibility.planSvg(p, escT);
+/* Owner rule 4 (2026-12-02): the customer reads the severity in Arabic; the code and
+   every English twin below are for the developer view (styles/app.css, [lang="en"]). */
+const SEVERITY_AR={ERROR:'خطأ',WARNING:'تنبيه',INFO:'للعلم'};
 function a11yRender(){
   const host=$('acsA11yBody'); if(!host) return null;
   const d=a11yBuild(null);
@@ -616,14 +619,14 @@ function a11yRender(){
   h+='<h3 id="acsA11yElH" lang="ar">قائمة العناصر وخصائصها '
     +'<span lang="en" dir="ltr">· Element list and properties</span></h3>'
     +'<table class="acs-a11y-tbl"><caption>كل قيمة غير معروفة تُعرض «غير محدد» '
-    +'ولا تُستبدل بصفر أو تقدير / Any unknown value is shown as Not specified, '
-    +'never as zero or an estimate.</caption><thead><tr>'
-    +'<th scope="col">الدور</th><th scope="col">المعرّف</th>'
+    +'ولا تُستبدل بصفر أو تقدير <span lang="en" dir="ltr">/ Any unknown value is shown as Not specified, '
+    +'never as zero or an estimate.</span></caption><thead><tr>'
+    +'<th scope="col">الدور</th><th scope="col">الفراغ</th>'
     +'<th scope="col">العرض (م)</th><th scope="col">العمق (م)</th>'
     +'<th scope="col">المساحة (م²)</th><th scope="col">أبواب</th>'
     +'<th scope="col">نوافذ</th><th scope="col">نقاط</th></tr></thead><tbody>';
   d.elements.forEach(e=>{
-    h+='<tr><td>'+escT(e.level)+'</td><th scope="row">'+escT(e.id)+'</th>'
+    h+='<tr><td>'+escT(e.level)+'</td><th scope="row">'+escT(e.name||e.id)+'</th>'
       +'<td>'+num(e.w)+'</td><td>'+num(e.d)+'</td><td>'+num(e.area)+'</td>'
       +'<td>'+escT(String(e.doors))+'</td><td>'+escT(String(e.windows))+'</td>'
       +'<td>'+escT(String(e.points))+'</td></tr>';
@@ -634,18 +637,20 @@ function a11yRender(){
   h+='<h3 id="acsA11yIsH" lang="ar">الملاحظات <span lang="en" dir="ltr">· Issues</span></h3>'
     +'<ul aria-labelledby="acsA11yIsH" class="acs-a11y-iss">'
     +(d.issues.length?d.issues.map(i=>'<li data-sev="'+escT(i.severity)+'">'
-      +'<b dir="ltr">'+escT(i.severity)+'</b> <span lang="ar">'+escT(i.ar)+'</span> '
+      +'<b>'+escT(SEVERITY_AR[i.severity]||'ملاحظة')+'</b> <b lang="en" dir="ltr">'+escT(i.severity)+'</b> <span lang="ar">'+escT(i.ar)+'</span> '
       +'<span lang="en" dir="ltr">'+escT(i.en)+'</span></li>').join('')
       :'<li lang="ar">لا ملاحظات مسجّلة على النموذج الحالي.</li>')
     +'</ul>';
   d.schedules.forEach((s,si)=>{
-    h+='<h3 id="acsA11ySch'+si+'">'+escT(s.name)+'</h3>'
+    const title=String(s.name).split(' / ');
+    h+='<h3 id="acsA11ySch'+si+'">'+escT(title[0])
+      +(title[1]?' <span lang="en" dir="ltr">· '+escT(title.slice(1).join(' / '))+'</span>':'')+'</h3>'
       +'<table class="acs-a11y-tbl" aria-labelledby="acsA11ySch'+si+'"><thead><tr>'
       +'<th scope="col">الدور</th><th scope="col">الفراغ</th>'
       +'<th scope="col">العرض</th><th scope="col">العمق</th>'
       +'<th scope="col">المساحة</th><th scope="col">أبواب</th>'
       +'<th scope="col">نوافذ</th></tr></thead><tbody>'
-      +s.rows.map(r=>'<tr><td>'+escT(r.level)+'</td><th scope="row">'+escT(r.id)
+      +s.rows.map(r=>'<tr><td>'+escT(r.level)+'</td><th scope="row">'+escT(r.name||r.id)
         +'</th><td>'+num(r.w)+'</td><td>'+num(r.d)+'</td><td>'+num(r.area)
         +'</td><td>'+escT(String(r.doors))+'</td><td>'+escT(String(r.windows))
         +'</td></tr>').join('')

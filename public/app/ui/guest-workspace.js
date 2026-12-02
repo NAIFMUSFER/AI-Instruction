@@ -11,6 +11,11 @@ async function openGuestWorkspace() {
   if (!A?.guest || $('acsGuestBanner')) return;
   A.finishGuestBoot?.();
   document.body.classList.add('acs-guest');
+  // Owner 2026-12-02: a signed-in customer's own approved version, opened from his
+  // project («أدوات المجسّم»). The same studio and tools as the visitor's, read-only:
+  // nothing is saved on this device, nothing is sent, and the way back is in the bar.
+  const member = A.memberStudio || null;
+  if (member) document.body.classList.add('acs-member-studio');
   const banner = document.createElement('aside');
   banner.id = 'acsGuestBanner';
   banner.setAttribute('aria-label', 'شريط المشروع');
@@ -291,12 +296,19 @@ async function openGuestWorkspace() {
   for(const event of ['input','change'])document.addEventListener(event,userIntent,true);
   banner.dataset.recovery='pending';
   const notice = text => { $('acsGuestStatus').textContent = text; };
-  for (const id of ['genLLM', 'bNotesApply']) {
+  for (const id of member ? ['genLLM'] : ['genLLM', 'bNotesApply']) {
     const button = $(id);
     if (!button) continue;
     button.disabled = true;
     button.setAttribute('aria-disabled', 'true');
     button.title = 'تتوفر خدمة الذكاء في مساحة الحساب.';
+  }
+  // «تنفيذ التعديلات» asks the AI: it is never started from this page. The visitor is
+  // told where it lives; the member's notes travel as text to his own written edit.
+  const notesHint = $('notesApplyHint');
+  if (notesHint && !member) {
+    notesHint.textContent = 'تنفيذ الملاحظات بالذكاء الاصطناعي يكون من حسابك: سجّل الدخول، وافتح مشروعك، واكتبها في «تعديل بالكتابة».';
+    notesHint.hidden = false;
   }
   $('genLLM').hidden = true;
   $('descText').placeholder = 'عمارة سكنية بعرض ٢٠ م وعمق ٢٥ م، أرضي وأول وثانٍ. شقتان في كل دور، وفي كل شقة ثلاث غرف نوم وصالة ومطبخ وحمام عائلي وحمام خاص ودورة مياه للضيوف.';
@@ -551,6 +563,22 @@ async function openGuestWorkspace() {
     }
   });
   A.guestWorkspace = { contract: 'acs-local-guest/1', localOnly: true, storageScope: A_AUTH_SCOPE(), sample, modelChanged };
+  if (member) {
+    // No draft is read and none is ever written: recovery stays pending for good, which
+    // refuses every local save (trust/wiring.js), and this page has no storage scope.
+    try {
+      restoring = true;
+      try { openMemberStudio(member, { notice, saveStatus }); } finally { restoring = false; }
+      facts(); syncViewButton();
+    } catch {
+      // The way back is already in the bar (it is placed before the model is read).
+      feedbackMessage('تعذّر فتح مجسّم مشروعك في هذه الصفحة. عد إلى مشروعك: مجسّم النسخة المعتمدة وملفاتها هناك كما هي.');
+    } finally {
+      banner.dataset.recovery = 'complete';
+      for (const event of ['input','change']) document.removeEventListener(event, userIntent, true);
+    }
+    return;
+  }
   // Named drafts start empty. Legacy and example links keep their preview.
   let timer;
   try {
@@ -599,6 +627,72 @@ async function openGuestWorkspace() {
     clearTimeout(timer);A.guestRecoveryPending=false;banner.dataset.recovery='complete';
     for(const event of ['input','change'])document.removeEventListener(event,userIntent,true);
   }
+}
+// The member's model tools (owner 2026-12-02). The project's name and version take the
+// place of the visitor's draft status, «العودة إلى مشروعي» the place of «مشروع جديد»
+// and «دخول»; the description tab, the local-save block and the device's projects are
+// not offered (styles/guest-workspace.css, body.acs-member-studio).
+function openMemberStudio(member, ui) {
+  const version = 'V' + member.version, name = member.project_name || 'مشروعي';
+  // The way back first: it is there whatever happens to the model below.
+  const leave = () => { location.replace('/'); };
+  const back = document.createElement('button');
+  back.id = 'memberBack'; back.type = 'button'; back.textContent = 'العودة إلى مشروعي';
+  back.addEventListener('click', leave);
+  $('guestStart').before(back);
+  ui.notice(name);
+  ui.saveStatus.textContent = 'النسخة ' + version + ' المعتمدة · للعرض فقط';
+  const building = JSON.parse(sessionStorage.getItem(member.model_key));
+  if (!building || typeof building !== 'object' || !Array.isArray(building.levels) || !building.floors) throw new Error('model');
+  // The panel: «النموذج» and «العرض» only, under the project's own name.
+  const heading = document.querySelector('#left header h1');
+  if (heading?.firstChild) heading.firstChild.textContent = 'أدوات المجسّم ';
+  const sub = document.querySelector('#left header .sub');
+  if (sub) sub.textContent = name + ' · النسخة ' + version + ' المعتمدة · للعرض فقط';
+  const dock = document.querySelector('#panelToggle .mobile-label');
+  if (dock) dock.textContent = 'الطبقات والأدوات';
+  for (const id of ['acsLocalH','acsSaveState','acsTabState','acsRecoverBox','acsRestoreState','acsLocalNote'])
+    $(id)?.classList.add('acs-member-off');
+  for (const id of ['acsSaveNow','acsRestoreBackup','acsClearLocal']) $(id)?.closest('.row')?.classList.add('acs-member-off');
+  const body = document.querySelector('#left .body');
+  if (body && !$('memberStudioNote')) {
+    const note = document.createElement('p');
+    note.id = 'memberStudioNote'; note.className = 'note';
+    note.textContent = 'هذه أدوات عرض لمجسّم النسخة ' + version + ' المعتمدة من مشروعك. ما تغيّره هنا (ألوان، صور، طبقات، مقاطع) يبقى ما دامت هذه الصفحة مفتوحة، ولا يُحفظ في مشروعك ولا يغيّر نسختك.'
+      // Honest about what this studio does not draw: the plot's own features stay in the approved 3D.
+      + (Array.isArray(building.site?.features) && building.site.features.length ? ' عناصر الموقع خارج المبنى (كالمسبح والحديقة والمظلّة والبوابات) لا تُرسم في هذه الأدوات؛ تجدها في «عرض المجسّم ثلاثي الأبعاد» وفي المخططات.' : '');
+    body.prepend(note);
+  }
+  const finishes = document.querySelector('#doorbox .hintline');
+  if (finishes && !$('memberFinishNote')) {
+    const note = document.createElement('div');
+    note.id = 'memberFinishNote'; note.className = 'hintline';
+    note.textContent = 'الألوان والصور التي تضعها هنا لا تُحفظ في مشروعك. للاحتفاظ بما تراه نزّل صورة أو ملف GLB من تبويب «العرض».';
+    finishes.after(note);
+  }
+  // Engineer notes: «تنفيذ التعديلات» would ask the AI. From here the unexecuted notes go,
+  // as text, to «تعديل بالكتابة» in the project: its cost is stated there and the member sends it.
+  const apply = $('bNotesApply'), hint = $('notesApplyHint');
+  if (apply) {
+    apply.textContent = 'انقلها إلى «تعديل بالكتابة» في مشروعي';
+    apply.removeAttribute('title');
+    apply.onclick = () => {
+      const pending = (A.engineerNotes?.() || []).filter(note => !note.done);
+      if (!pending.length) { $('status').textContent = 'لا توجد ملاحظات بانتظار التنفيذ. فعّل «وضع التحديد والتعليق» واكتب ملاحظتك على العنصر أولًا.'; return; }
+      const lines = pending.map((note, i) => (i + 1) + '. ' + note.kind + ' · ' + note.layer + ' · الدور ' + note.floor + ' · ' + note.room + ': ' + note.text);
+      try { sessionStorage.setItem(member.notes_key, ('نفّذ ملاحظات المهندس التالية على التصميم، مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف:\n' + lines.join('\n')).slice(0, 4000)); }
+      catch { $('status').textContent = 'تعذّر نقل الملاحظات من هذا المتصفح. اضغط «تصدير» لتنزيلها نصًا، ثم الصقها في «تعديل بالكتابة» في مشروعك.'; return; }
+      leave();
+    };
+  }
+  if (hint) {
+    hint.textContent = 'لا يُرسل شيء من هذه الصفحة. تُنقل ملاحظاتك غير المنفّذة نصًا إلى «تعديل بالكتابة» في مشروعك؛ هناك تقرأ تكلفة التعديل وترسله أنت.';
+    hint.hidden = false;
+  }
+  A.setModel(building);
+  $('status').textContent = 'فُتح مجسّم النسخة ' + version + ' من مشروعك، للعرض فقط.' + (innerWidth <= 820 ? ' اضغط «الطبقات والأدوات» للطبقات والمقطع والتصدير.' : '');
+  if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
+  $('acsTabModel')?.click();
 }
 // «دخول» sits in the bar only while every action label still fits beside it.
 // Fonts differ between phones (and test machines), so the fit is measured, not

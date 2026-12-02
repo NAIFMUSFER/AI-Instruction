@@ -829,20 +829,23 @@ function a11yBuild(b){
   const floors=model.floors||{};
   const tree=[], elements=[], schedules=[];
   const rows=[];
+  /* Owner rule 4 (2026-12-02): a space is read by its own name («المجلس»); its
+     identifier stands in only where the model gives no name. */
+  const named=r=>(typeof r.name==='string'&&r.name.trim())?r.name.trim().slice(0,120):r.id;
   levels.forEach(l=>{
     const f=floors[l.template]||{};
     const rooms=(f.rooms||[]);
     tree.push({kind:'LEVEL', id:'level_'+l.index, name:l.name,
       children:rooms.map(r=>({kind:'SPACE', id:r.id,
-        name:r.id, rect:r.rect||null}))});
+        name:named(r), rect:r.rect||null}))});
     rooms.forEach(r=>{
       const rc=r.rect||[null,null,null,null];
       const area=(rc[2]!=null&&rc[3]!=null)?(rc[2]*rc[3]):null;
-      elements.push({level:l.name, id:r.id, kind:'SPACE',
+      elements.push({level:l.name, id:r.id, name:named(r), kind:'SPACE',
         x:rc[0], z:rc[1], w:rc[2], d:rc[3], area:area,
         doors:(r.doors||[]).length, windows:(r.windows||[]).length,
         points:(r.points||[]).length, furniture:(r.furniture||[]).length});
-      rows.push({level:l.name, id:r.id, w:rc[2], d:rc[3], area:area,
+      rows.push({level:l.name, id:r.id, name:named(r), w:rc[2], d:rc[3], area:area,
         doors:(r.doors||[]).length, windows:(r.windows||[]).length});
     });
   });
@@ -851,7 +854,7 @@ function a11yBuild(b){
   return {empty:false, site:site, levels:levels, tree:tree, elements:elements,
           schedules:schedules,
           plan:{w:site.w||30, d:site.d||25, rooms:(ground.rooms||[]).map(r=>({
-            id:r.id, rect:r.rect||[0,0,0,0]}))},
+            id:r.id, name:named(r), rect:r.rect||[0,0,0,0]}))},
           issues:a11yIssues(model, elements)};
 }
 function a11yIssues(model, elements){
@@ -886,7 +889,7 @@ function a11yPlanSvg(plan, escFn){
     s+='<g><rect x="'+(pad+rc[0]*S)+'" y="'+(pad+rc[1]*S)+'" width="'+(rc[2]*S)
       +'" height="'+(rc[3]*S)+'" fill="#e5edff" stroke="#1d4ed8" stroke-width="1.5"/>'
       +'<text x="'+(pad+rc[0]*S+4)+'" y="'+(pad+rc[1]*S+14)
-      +'" font-size="11" fill="#111827">'+(escFn||_a11yEsc)(r.id)+'</text></g>';
+      +'" font-size="11" fill="#111827">'+(escFn||_a11yEsc)(r.name||r.id)+'</text></g>';
   });
   return s+'</svg>';
 }
