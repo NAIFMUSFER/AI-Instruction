@@ -56,6 +56,15 @@ async function hold(page,read,key,test,samples,limit=60000){
     assert.fail(key+' did not get the walker there in '+limit/1000+' s: '+JSON.stringify(samples.at(-1)));}
   finally{await page.keyboard.up(key);}
 }
+// Step to a place on one axis (0: x, 2: z) within a tolerance, with short presses measured at
+// rest: a loaded machine's late key-up never overshoots a doorway or a flight.
+async function nudge(page,read,settle,axis,target,tolerance,plusKey,minusKey,samples,msPerMetre=220,minMs=20){
+  for(let k=0;k<40;k++){
+    const state=await settle();samples.push(state);const d=target-state.feet[axis];if(Math.abs(d)<=tolerance)return state;
+    const key=d>0?plusKey:minusKey;await page.keyboard.down(key);await page.waitForTimeout(Math.min(500,minMs+Math.abs(d)*msPerMetre));await page.keyboard.up(key);
+  }
+  assert.fail('could not step to '+target+' on axis '+axis);
+}
 // Look round to a heading by dragging the view (0.0055 rad a pixel in both viewers).
 async function turnTo(page,canvas,readYaw,yaw){
   for(let k=0;k<5;k++){
@@ -116,21 +125,22 @@ function noWallCrossed(samples,boxes,what){
     // The keys: across the landing, up the second flight and through the opening to the floor above.
     const yaw=async()=>(await inspect()).walk.yaw;
     await turnTo(page,'#cwViewer canvas',yaw,0);
-    await hold(page,walk,'KeyD',s=>s.feet[0]>10.65,samples);await rest();
+    const at=async()=>{await rest();return walk();};
+    await nudge(page,walk,at,0,10.75,.15,'KeyD','KeyA',samples);   // on to the second flight (10.15 to 11.30)
     await hold(page,walk,'KeyW',s=>s.floor>upperFloor-.2&&s.feet[2]<part(STAIR+'flight_b_08').min[2]-.2,samples);await rest();
     w=await walk();samples.push(w);near(w.feet[1],upperFloor,.05,'the feet arrive on the upper floor');near(w.camera[1]-w.feet[1],1.6,.01,'the eye 1.6 m above it');
     // The floor above is walked on: out through its stair room's door.
-    await hold(page,walk,'KeyA',s=>s.feet[0]<10.4,samples);await rest();   // before the door (9.5 to 10.7)
+    await nudge(page,walk,at,0,10.1,.12,'KeyD','KeyA',samples);   // before the door (9.5 to 10.7)
     await hold(page,walk,'KeyW',s=>s.feet[2]<14.5,samples);await rest();
     w=await walk();samples.push(w);near(w.floor,upperFloor,.05,'walking on the upper floor');assert.ok(w.feet[2]<14.6,'out of the stair room: '+w.feet);
     // And back down: the second flight, the landing, the first flight, the ground floor.
     await turnTo(page,'#cwViewer canvas',yaw,Math.PI);
-    await hold(page,walk,'KeyW',s=>s.feet[2]>15.3,samples);await rest();
-    await hold(page,walk,'KeyA',s=>s.feet[0]>10.65,samples);await rest();
+    await nudge(page,walk,at,2,15.45,.12,'KeyW','KeyS',samples);   // back on the landing at the stairwell
+    await nudge(page,walk,at,0,10.75,.15,'KeyA','KeyD',samples);
     await hold(page,walk,'KeyW',s=>s.floor<landingTop+.05,samples);await rest();
     w=await walk();samples.push(w);near(w.floor,landingTop,.05,'down the second flight to the landing');
     await turnTo(page,'#cwViewer canvas',yaw,0);
-    await hold(page,walk,'KeyA',s=>s.feet[0]<9.6,samples);await rest();
+    await nudge(page,walk,at,0,9.45,.15,'KeyD','KeyA',samples);   // on to the first flight (8.90 to 10.05)
     await hold(page,walk,'KeyW',s=>s.floor<.01&&s.feet[2]<part(STAIR+'flight_a_01').min[2],samples);await rest();
     w=await walk();samples.push(w);near(w.feet[1],0,.05,'back down on the ground floor');near(w.camera[1],1.6,.01,'the eye 1.6 m above it');
     noWallCrossed(samples,walls,'approved walk');
@@ -169,7 +179,8 @@ function noWallCrossed(samples,boxes,what){
     await page.getByRole('button',{name:'تجوّل بالداخل'}).click();await rest();
     let w=await walk();samples.push(w);near(w.floor,0,.05,'the walk starts on the ground floor, at the hall camera');near(w.camera[0],15.2,.05,'from «صالة التوزيع»');
     await turnTo(page,'#cwViewer canvas',yaw,0);await hold(page,walk,'KeyW',s=>s.feet[2]<14.35,samples);await rest();
-    await turnTo(page,'#cwViewer canvas',yaw,-Math.PI/2);await hold(page,walk,'KeyW',s=>s.feet[0]>16.45,samples);await rest();
+    const at=async()=>{await rest();return walk();};
+    await turnTo(page,'#cwViewer canvas',yaw,-Math.PI/2);await nudge(page,walk,at,0,16.6,.15,'KeyW','KeyS',samples);   // through the door, before the first flight (16.00 to 17.15)
     await turnTo(page,'#cwViewer canvas',yaw,Math.PI);
     w=await walk();assert.ok(w.feet[0]>stairRoom.x0&&w.feet[2]<14.7,'in the stair room, at the foot of the stair: '+w.feet);
     // Seen from the foot: every tread, no ceiling over the stairwell.
@@ -178,14 +189,14 @@ function noWallCrossed(samples,boxes,what){
     seen.forEach((first,i)=>assert.ok(first&&/stair/i.test(first),'from the foot of the stair tread '+i+' is seen, not hidden by '+first));
     await hold(page,walk,'KeyW',s=>s.floor>landing[1][1]-.05,samples);await rest();
     w=await walk();samples.push(w);near(w.floor,landing[1][1],.05,'up the first flight to the landing');near(w.camera[1]-w.feet[1],1.6,.01,'the eye 1.6 m above it');
-    await turnTo(page,'#cwViewer canvas',yaw,0);await hold(page,walk,'KeyD',s=>s.feet[0]>17.7,samples);await rest();
+    await turnTo(page,'#cwViewer canvas',yaw,0);await nudge(page,walk,at,0,17.8,.15,'KeyD','KeyA',samples);   // the second flight (17.25 to 18.40)
     await hold(page,walk,'KeyW',s=>s.floor>3.1&&s.feet[2]<14.5,samples);await rest();
     w=await walk();samples.push(w);near(w.feet[1],3.2,.05,'the feet arrive on the first floor (+3.20)');
     await hold(page,walk,'KeyW',s=>s.feet[2]<12.8,samples);await rest();
     w=await walk();samples.push(w);near(w.floor,3.2,.05,'walking on the first floor');assert.ok(w.feet[2]<13.6,'out through the stair room door: '+w.feet);
     await turnTo(page,'#cwViewer canvas',yaw,Math.PI);await hold(page,walk,'KeyW',s=>s.floor<landing[1][1]+.05,samples);await rest();
     w=await walk();samples.push(w);near(w.floor,landing[1][1],.05,'back down the second flight');
-    await hold(page,walk,'KeyD',s=>s.feet[0]<16.7,samples);await rest();
+    await nudge(page,walk,at,0,16.55,.15,'KeyA','KeyD',samples);
     await turnTo(page,'#cwViewer canvas',yaw,0);await hold(page,walk,'KeyW',s=>s.floor<.05&&s.feet[2]<14.6,samples);await rest();
     w=await walk();samples.push(w);near(w.feet[1],0,.05,'and down the first, on the ground floor');
     // Walls stop it: on the stair it never leaves the stair room, and the upper door is the way out.
@@ -213,6 +224,8 @@ function noWallCrossed(samples,boxes,what){
       return {feet:[p.x,floor,p.z],floor,camera:p.toArray(),eye:live.walkState.eye};});
     const settleV=async()=>{let a=await read();for(let k=0;k<40;k++){await page.waitForTimeout(150);const b=await read();if(Math.hypot(b.camera[0]-a.camera[0],b.camera[1]-a.camera[1],b.camera[2]-a.camera[2])<.001)return b;a=b;}return a;};
     await page.locator('#camBar button[data-view="walk"]').click();
+    // A walking pace (the walk's «السرعة» slider at 1 m/s; it starts at 4), so a short press is a short step.
+    await page.evaluate(()=>{const speed=document.getElementById('optSpd');speed.value='1';speed.dispatchEvent(new Event('input',{bubbles:true}));});
     // The walk's start is another fix's (A-10): the walker is put at the stair's foot, facing up it.
     await setWalk([x1,1.6,foot[1][2]-.5],Math.PI);
     let w=await settleV();near(w.floor,.024,.03,'on the ground floor, at the foot of the stair');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
@@ -223,14 +236,14 @@ function noWallCrossed(samples,boxes,what){
     for(const [name,firstHit] of seen)assert.ok(firstHit&&/^OBJ\|F0\|stair\|/.test(firstHit),'from the foot of the stair '+name+' is seen, not hidden by '+firstHit);
     const samples=[];
     await hold(page,read,'KeyW',s=>s.floor>landingY-.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'up the first flight to the landing');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
-    await hold(page,read,'KeyA',s=>s.camera[0]>x2-.05,samples);await settleV();
+    await nudge(page,read,settleV,0,x2,.3,'KeyA','KeyD',samples,100,250);   // on to the second flight (1 m wide)
     await setWalk(null,0);
     await hold(page,read,'KeyW',s=>s.floor>3.35&&s.camera[2]<second[0][1][2]-.1,samples);w=await settleV();samples.push(w);
     near(w.floor,3.4,.05,'the feet arrive on the first floor (+3.40)');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
     await hold(page,read,'KeyW',s=>s.camera[2]<6,samples,8000);w=await settleV();samples.push(w);near(w.floor,3.4,.05,'walking on the first floor');
     await setWalk(null,Math.PI);
     await hold(page,read,'KeyW',s=>s.floor<landingY+.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'back down the second flight');
-    await hold(page,read,'KeyD',s=>s.camera[0]<x1+.05,samples);await settleV();
+    await nudge(page,read,settleV,0,x1,.3,'KeyA','KeyD',samples,100,250);   // on to the first flight
     await setWalk(null,0);
     await hold(page,read,'KeyW',s=>s.floor<.05&&s.camera[2]<foot[1][2],samples);w=await settleV();samples.push(w);
     near(w.floor,.024,.03,'and down the first, on the ground floor');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
