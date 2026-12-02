@@ -100,11 +100,7 @@ function noWallCrossed(samples,boxes,what){
     let w=await walk();samples.push(w);
     assert.equal(w.floor,0,'the walk starts on the ground floor: '+w.feet);
     assert.ok(w.feet[2]<part(STAIR+'flight_a_01').min[2]&&w.feet[0]>8.9&&w.feet[0]<11.3,'at the foot of the stair: '+w.feet);
-    // Seen from the foot of the climb: every tread and the landing, nothing over them
-    // (the ground floor's ceiling was laid over the stairwell and hid the flight's top).
-    const seen=await page.evaluate(({targets})=>{const v=document.querySelector('#cwViewer').acsViewer,eye=v.inspect().camera;return targets.map(([name,to])=>[name,v.sight(eye,to)]);},
-      {targets:stairParts.map(p=>[p.name,[(p.min[0]+p.max[0])/2,p.max[1]-.002,(p.min[2]+p.max[2])/2]])});
-    for(const [name,first] of seen)assert.ok(first&&first.startsWith(STAIR),'from the foot of the stair '+name+' is seen, not hidden by '+first);
+    const footEye=w.camera;
     // A tap on a tread higher up walks up the flight to it.
     [px,py]=await screen(await inspect(),topOf(part(STAIR+'flight_a_07')),true);await page.mouse.click(px,py);
     await page.waitForFunction(()=>{const w=document.querySelector('#cwViewer').acsViewer.inspect().walk;return w.moving||w.target;},null,{timeout:10000});
@@ -138,6 +134,13 @@ function noWallCrossed(samples,boxes,what){
     await hold(page,walk,'KeyW',s=>s.floor<.01&&s.feet[2]<part(STAIR+'flight_a_01').min[2],samples);await rest();
     w=await walk();samples.push(w);near(w.feet[1],0,.05,'back down on the ground floor');near(w.camera[1],1.6,.01,'the eye 1.6 m above it');
     noWallCrossed(samples,walls,'approved walk');
+    // Seen from the foot of the climb, while walking (its ceilings shown): every tread and the
+    // landing, nothing over them (the ground floor's ceiling was laid over the stairwell and hid
+    // the flight's top and the floor above).
+    const seen=await page.evaluate(({targets,eye})=>{const v=document.querySelector('#cwViewer').acsViewer;return targets.map(([name,to])=>[name,v.sight(eye,to)]);},
+      {eye:footEye,targets:stairParts.map(p=>[p.name,[(p.min[0]+p.max[0])/2,p.max[1]-.002,(p.min[2]+p.max[2])/2]])});
+    for(const [name,first] of seen)assert.ok(first&&first.startsWith(STAIR),'from the foot of the stair '+name+' is seen, not hidden by '+first);
+    assert.ok((await inspect()).presentation.ceilingShown,'with the walk\'s ceilings shown');
     for(const s of samples){assert.ok(tops.some(t=>Math.abs(t-s.floor)<.005),'always on a floor or a tread, never in the air: '+s.floor);
       assert.ok(Math.abs(s.camera[1]-s.feet[1]-1.6)<.01&&s.feet[1]>Math.min(...tops)-.01,'the eye stays 1.6 m above the (eased) feet');}
     assert.ok((await inspect()).presentation.walkStairParts>=stairParts.length,'the stair parts are walked on');
