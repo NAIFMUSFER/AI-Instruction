@@ -1,0 +1,39 @@
+{
+  "_source": "Live project «إطلاق-عمارة» 442269e3, V1 plan_f604e583b1044b928053df817fb1f3ec (quick generation, card A, pilotis parking), read 2026-12-02: the rooms' ids, names, roles, flats and rectangles; openings, points and the roof left out. The planner put both flats' master and second bedrooms in the middle of the floor (x 6.4-13.6 m) with no exterior wall.",
+  "site": {"w": 20, "d": 25}, "floor_height": 3.2, "wall_h": 3.0, "wall_t": 0.2,
+  "levels": [{"id": "L0", "name": "L0", "index": 0, "template": "parking_ground"},
+             {"id": "L1", "name": "L1", "index": 1, "template": "residential_2"},
+             {"id": "L2", "name": "L2", "index": 2, "template": "residential_2"}],
+  "floors": {
+    "parking_ground": {"rooms": [
+      {"id": "parking_ground_lobby", "name": "بهو المدخل", "role": "entrance", "rect": [2, 3, 4, 4], "walls": "full"},
+      {"id": "parking_ground_parking", "name": "مواقف بيلوتي", "role": "parking", "rect": [2, 7, 16, 16], "walls": "none"},
+      {"id": "parking_ground_stairs", "name": "درج مشترك", "role": "stairs", "rect": [6, 3, 2.4, 4], "walls": "full", "core_id": "stairs_core"},
+      {"id": "parking_ground_elevator", "name": "مصعد", "role": "elevator", "rect": [8.4, 3, 2, 4], "walls": "full", "core_id": "elevator_core"}]},
+    "residential_2": {"rooms": [
+      {"id": "residential_2_apartment_1_bedroom_1", "name": "غرفة نوم رئيسية 1", "role": "bedroom", "unit_id": "apartment_1", "rect": [6.4, 9, 3.6, 3.3], "walls": "full"},
+      {"id": "residential_2_apartment_1_bedroom_2", "name": "غرفة نوم 2", "role": "bedroom", "unit_id": "apartment_1", "rect": [6.4, 14.8, 3.6, 3.3], "walls": "full"},
+      {"id": "residential_2_apartment_1_bedroom_3", "name": "غرفة نوم 3", "role": "bedroom", "unit_id": "apartment_1", "rect": [2, 20.1, 3.2, 2.7], "walls": "full"},
+      {"id": "residential_2_apartment_1_living_1", "name": "صالة", "role": "living", "unit_id": "apartment_1", "rect": [2, 10.5, 3.2, 6.4], "walls": "full"},
+      {"id": "residential_2_apartment_1_kitchen_1", "name": "مطبخ", "role": "kitchen", "unit_id": "apartment_1", "rect": [2, 16.9, 3.2, 3.2], "walls": "full"},
+      {"id": "residential_2_apartment_1_bathroom_1", "name": "دورة مياه 1", "role": "bathroom", "unit_id": "apartment_1", "rect": [8.2, 12.3, 1.8, 2.5], "walls": "full"},
+      {"id": "residential_2_apartment_1_bathroom_2", "name": "دورة مياه 2", "role": "bathroom", "unit_id": "apartment_1", "rect": [6.4, 18.1, 1.8, 2.5], "walls": "full"},
+      {"id": "residential_2_apartment_1_bathroom_3", "name": "دورة مياه الغرفة الرئيسية", "role": "bathroom", "unit_id": "apartment_1", "rect": [6.4, 12.3, 1.8, 2.5], "walls": "full"},
+      {"id": "residential_2_apartment_1_corridor_1", "name": "ممر الشقة", "role": "corridor", "unit_id": "apartment_1", "rect": [5.2, 9, 1.2, 14], "walls": "full"},
+      {"id": "residential_2_apartment_1_entrance", "name": "مدخل الشقة", "role": "entrance", "unit_id": "apartment_1", "rect": [2, 9, 2, 1.5], "walls": "full"},
+      {"id": "residential_2_apartment_2_bedroom_1", "name": "غرفة نوم رئيسية 1", "role": "bedroom", "unit_id": "apartment_2", "rect": [10, 9, 3.6, 3.3], "walls": "full"},
+      {"id": "residential_2_apartment_2_bedroom_2", "name": "غرفة نوم 2", "role": "bedroom", "unit_id": "apartment_2", "rect": [10, 14.8, 3.6, 3.3], "walls": "full"},
+      {"id": "residential_2_apartment_2_bedroom_3", "name": "غرفة نوم 3", "role": "bedroom", "unit_id": "apartment_2", "rect": [14.8, 20.1, 3.2, 2.7], "walls": "full"},
+      {"id": "residential_2_apartment_2_living_1", "name": "صالة", "role": "living", "unit_id": "apartment_2", "rect": [14.8, 10.5, 3.2, 6.4], "walls": "full"},
+      {"id": "residential_2_apartment_2_kitchen_1", "name": "مطبخ", "role": "kitchen", "unit_id": "apartment_2", "rect": [14.8, 16.9, 3.2, 3.2], "walls": "full"},
+      {"id": "residential_2_apartment_2_bathroom_1", "name": "دورة مياه 1", "role": "bathroom", "unit_id": "apartment_2", "rect": [11.8, 12.3, 1.8, 2.5], "walls": "full"},
+      {"id": "residential_2_apartment_2_bathroom_2", "name": "دورة مياه 2", "role": "bathroom", "unit_id": "apartment_2", "rect": [10, 18.1, 1.8, 2.5], "walls": "full"},
+      {"id": "residential_2_apartment_2_bathroom_3", "name": "دورة مياه الغرفة الرئيسية", "role": "bathroom", "unit_id": "apartment_2", "rect": [10, 12.3, 1.8, 2.5], "walls": "full"},
+      {"id": "residential_2_apartment_2_corridor_1", "name": "ممر الشقة", "role": "corridor", "unit_id": "apartment_2", "rect": [13.6, 9, 1.2, 14], "walls": "full"},
+      {"id": "residential_2_apartment_2_entrance", "name": "مدخل الشقة", "role": "entrance", "unit_id": "apartment_2", "rect": [14.8, 9, 2, 1.5], "walls": "full"},
+      {"id": "residential_2_landing", "name": "بسطة الدرج المشتركة", "role": "lobby", "rect": [2, 7, 16, 2], "walls": "full"},
+      {"id": "residential_2_stairs", "name": "الدرج", "role": "stairs", "rect": [6, 3, 2.4, 4], "walls": "full", "core_id": "stairs_core"},
+      {"id": "residential_2_elevator", "name": "المصعد", "role": "elevator", "rect": [8.4, 3, 2, 4], "walls": "full", "core_id": "elevator_core"}]}
+  },
+  "meta": {"assumptions": []}
+}

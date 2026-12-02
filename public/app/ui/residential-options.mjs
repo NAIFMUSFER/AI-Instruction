@@ -101,7 +101,10 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  }
  // A confirmed floor program: per-floor rows (the same on every card) and one brief line.
  function programCommand(base,o,program){
-  let brief=base.brief;const requirements=base.requirements.map(r=>({...r}));
+  let brief=base.brief;
+  // The confirmed program carries its rooms' sizes and their tolerance (acs_floor_program):
+  // the brief's stated-size rows are not sent beside it.
+  const requirements=base.requirements.filter(r=>r.metric!=='stated_room_size_m').map(r=>({...r}));
   const conflicts=programConflicts(program,requirements);
   if(conflicts.length)throw new Error('المتطلبات المؤكدة تخالف برنامج الأدوار المؤكد: '+conflicts[0]+' احذف المتطلب المخالف من الجدول أو أكّد بطاقة البرنامج من جديد.');
   const units=program.levels.map(l=>l.units.length),rows=[{id:'program-unit_count',metric:'unit_count',expected:units.reduce((a,b)=>a+b,0),source:'inferred',source_id:'brief:program',evidence:'إجمالي الشقق: '+units.reduce((a,b)=>a+b,0),confirmed:true},...programRows(program)];
@@ -168,6 +171,10 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
    if(o.villa)return villaCommand(base,o);
    if(o.floorProgram){const program=perFloor();if(!program)throw new Error('تغيّرت بطاقة البرنامج. اضغط متابعة إلى البدائل لتحديث المقارنة.');return programCommand(base,o,program);}
    let brief=base.brief;const requirements=base.requirements.map(r=>({...r}));
+   // A stated room size is every flat's (owner launch test 2026-12-02, A-1: «كل شقة: صالة 5 × 4 م»):
+   // the review holds as many rooms to it as the flats have (per_unit in each flat).
+   for(const r of requirements)if(r.metric==='stated_room_size_m'){const each=Number.isInteger(r.per_unit)?r.per_unit:(Number.isInteger(r.count)&&r.count>0?r.count:1);
+    Object.assign(r,{per_unit:each,count:each*o.total});if(o.total>1&&typeof r.shown==='string'&&!r.shown.endsWith('في كل شقة'))r.shown+='، في كل شقة';}
    const add=(metric,expected,label,role)=>{const old=requirements.find(r=>r.metric===metric&&(r.role||'')===(role||''));if(old){if(old.expected!==expected)throw new Error('الخيار يتعارض مع المتطلب المؤكد: '+label);return;}
     const evidence=label+': '+expected,start=Array.from(brief).length+1;brief+='\n'+evidence;let rid='option-'+id+'-'+metric+'-'+(role||'all');while(requirements.some(r=>r.id===rid))rid+='x';requirements.push({id:rid,metric,expected,...(role?{role}:{}),source:'inferred',source_id:'brief:selected-option',evidence,source_span:{start,end:Array.from(brief).length},confirmed:true});};
    add('unit_count',o.total,'إجمالي الشقق');if(o.scope==='per_level')add('unit_count_per_level',o.units,'عدد الشقق في كل دور');

@@ -33,6 +33,7 @@ ROOM_PROGRAM = '''
 غير موثق. اذكر افتراضات الأبعاد في meta.assumptions للمراجعة، ولا تدّع المطابقة.
 ''' + '''الشقة الصالحة للسكن: الصالة بمساحة أكبر غرفة نوم على الأقل، ولا يزيد طول غرفة نوم أو صالة أو مجلس
 على ضعف عرضها، والشقق ذات البرنامج نفسه في الدور متساوية المساحة تقريبًا (متناظرة حول الدرج).
+كل غرفة نوم وصالة ومجلس على جدار خارجي بطول 1.4 م على الأقل لنافذة؛ ضع الحمامات والممرات في الداخل.
 target_m في المنطقة مستطيل الغرفة التقريبي على محاور الجدران [عرض، عمق] بالمتر بأي اتجاه؛ مقاس المالك الصافي أُضيف إليه الجدار.
 ''' + SITE_FEATURES
 
@@ -53,6 +54,7 @@ ROOM_PROGRAM_PLOT = '''
 ولا تدّع المطابقة.
 ''' + '''الشقة الصالحة للسكن: الصالة بمساحة أكبر غرفة نوم على الأقل، ولا يزيد طول غرفة نوم أو صالة أو مجلس
 على ضعف عرضها، والشقق ذات البرنامج نفسه في الدور متساوية المساحة تقريبًا (متناظرة حول الدرج).
+كل غرفة نوم وصالة ومجلس على جدار خارجي بطول 1.4 م على الأقل لنافذة؛ ضع الحمامات والممرات في الداخل.
 target_m في المنطقة مستطيل الغرفة التقريبي على محاور الجدران [عرض، عمق] بالمتر بأي اتجاه؛ مقاس المالك الصافي أُضيف إليه الجدار.
 ''' + SITE_FEATURES
 
@@ -358,6 +360,15 @@ def _core_instruction(issues):
 
 # Only on a repair call with a floating room. A room of storey 2 or up over a
 # void needs the porch on storey_below too, not only on the ground.
+# Owner launch test 2026-12-02 (A-1, A-5): only on a repair call with these findings.
+STATED_SIZE_REPAIR = '''\nPROGRAM_ROOM_SIZE_OFF: the owner stated this room's clear size. Draw its rect
+as target_m [w, d] (either way round): the wall-centreline rectangle of that clear
+size. Resize or move the other rooms of its flat to make the space.'''
+WINDOW_WALL_REPAIR = '''\nLAYOUT_ROOM_NO_EXTERIOR_WALL: a bedroom, living room or majlis with no exterior
+wall run of at least 1.4 m cannot have a window (the review blocks it). Move it to
+an exterior wall of its flat, swapping places with a bathroom, kitchen, store or
+corridor of the same flat; bathrooms and corridors may be interior.'''
+
 STACK_REPAIR = '''\nUNSUPPORTED_UPPER_ROOM: that upper room stands over a void of storey_below
 (the review blocks it as floating). Move or resize it over rooms of
 storey_below, or add a covered porch under it (role porch, walls "none",
@@ -869,6 +880,18 @@ def _majlis_far_findings(value, plot):
     return out
 
 
+def _clear_text(room, building, area=False):
+    """«3.00 × 4.20»: a room's clear size between its wall faces (acs_room_dimensions);
+    with ``area``, «3.00 × 4.20 م (12.6 م²)»."""
+    import acs_room_dimensions as RD
+    try:
+        w, d = RD.clear_room_size(room, building)
+    except Exception:          # malformed walls: measured as walled all round
+        w, d = RD.clear_from_rect(room['rect'][2], room['rect'][3], {e: 'interior' for e in RD.EDGES},
+                                  RD.thicknesses(building))
+    return RD.size_label(w, d) + (' م (%.1f م²)' % (w * d) if area else '')
+
+
 def _size_candidates(rect, target_m2, target_m=None):
     """Rectangles that bring ``rect`` to about ``target_m2`` by moving one or
     two of its sides, smallest change first. Free space and every other
@@ -924,6 +947,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
     from acs_floor_program import layout_findings as floor_findings
     import acs_apartment_quality as Q
     floors = program
+    import acs_room_dimensions as RD
+    sized = program is None and any(isinstance(r, dict) and r.get('metric') == RD.SIZE_METRIC for r in requirements)
     building = _on_plot(_canonical_room_roles(building), plot)
     villa_rows = {r.get('id') for r in requirements if isinstance(r, dict) and r.get('metric') == 'room_count'
                   and r.get('role') in PROGRAM_ROLES and r.get('template') is None}
@@ -957,6 +982,9 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
                 soft += layout_findings(value, requirements, brief)
         if floors is not None and geometry_ok:
             soft += floor_findings(value, floors, requirements)
+        elif sized and geometry_ok:
+            # The sizes the brief states (A-1), as a confirmed program's: the free fit and the repair.
+            soft += RD.size_findings(value, requirements, brief)
         # Blocking in the review («معلّق») but never a failed job: the openings
         # stage cannot move rooms, so it rides on the repair. Measured on any
         # numeric layout, so a free fix sees whether it adds one.
@@ -966,6 +994,12 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             if not single:
                 # Livable flats (acs_apartment_quality): soft, like the villa rules.
                 soft += Q.layout_findings(value, brief, requirements)
+            if floors is None and Q.chosen_option(brief) is not None and Q.applies(value, brief, requirements):
+                # A flat's bedrooms and living room on an exterior wall (A-5): the review blocks
+                # a windowless one, and only the layout can still move it. Flats from a per-flat
+                # card (quick generation); a confirmed floor program plans each floor's rooms
+                # where its owner placed them.
+                soft += _window_wall_findings(value)
         return issues + program, soft
     def added(before, after):
         known = {_finding_key(i) for i in before[0] + before[1]}
@@ -1075,14 +1109,16 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
                     break
                 if kept is not None:
                     candidate, after, rect = kept
-                    notes.append('«%s» من %.1f إلى %.1f م²' % (str(room.get('name') or rid)[:40], area,
-                                                             rect[2] * rect[3]))
+                    # Clear sizes, as the owner reads them (A-9): never the centreline rectangle unlabelled.
+                    moved = next(r for r in candidate['floors'][template]['rooms'] if r.get('id') == rid)
+                    notes.append('«%s» من %s إلى %s صافيًا' % (str(room.get('name') or rid)[:40],
+                                                             _clear_text(room, value, True), _clear_text(moved, candidate, True)))
                     value, found = candidate, after
                     break
         if notes:
             meta = value.setdefault('meta', {})
             meta.setdefault('assumptions', []).append(
-                'عُدّل مقاس ' + '، و'.join(notes) + ' ليقترب من المقاس المؤكد في برنامجك، في فراغ حر من الدور نفسه؛ راجعه.')
+                'عُدّل مقاس ' + '، و'.join(notes) + ' ليقترب من المقاس المؤكد، في فراغ حر من الدور نفسه؛ راجعه.')
         return value, found
     def quality_of(found):
         return [i for i in found[1] if str(i.get('code', '')).startswith('APT_')]
@@ -1157,6 +1193,10 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             system += F.REPAIR_ADDENDUM
         if any(str(i.get('code', '')).startswith('APT_') for i in soft):
             system += Q.REPAIR_ADDENDUM
+        if floors is None and any(i.get('code') == 'PROGRAM_ROOM_SIZE_OFF' for i in soft):
+            system += STATED_SIZE_REPAIR
+        if any(i.get('code') == 'LAYOUT_ROOM_NO_EXTERIOR_WALL' for i in soft):
+            system += WINDOW_WALL_REPAIR
         response=U.extract_json(U.call_llm(canonical(context),btype='residential',user_msg='',
                          system_override=system,max_tokens=REPAIR_MAX_TOKENS,stage='repair'))
         if not isinstance(response,dict) or set(response)!={'floors'} or not isinstance(response['floors'],dict) or set(response['floors'])!=set(building['floors']):
@@ -1185,6 +1225,92 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
 
 GUEST_DOOR_W = 1.0
 GUEST_DOOR_RUN_M = 1.4     # free façade run the door needs, with its frame
+
+
+WINDOW_RUN_M = 1.4     # a 1.2 m window and its frame (OPENINGS_SYSTEM)
+
+
+def _window_wall_findings(building):
+    """Owner launch test 2026-12-02 (A-5): the quick plan put both flats' master and second
+    bedrooms side by side in the middle of the floor, between the flat corridors, with no
+    exterior wall; the openings stage may not invent a window there, so the review blocked
+    four windowless bedrooms. A bedroom, living room or majlis of a flat whose walls have no
+    free exterior run of WINDOW_RUN_M is found at the layout stage, where it can still move."""
+    from acs_residential_access import WINDOW_REQUIRED, enclosed
+    out = []
+    for template in _storey_templates(building):
+        rooms = [r for r in building['floors'][template].get('rooms') or []
+                 if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+        for room in rooms:
+            if str(room.get('role') or '').lower() not in WINDOW_REQUIRED or not enclosed(room):
+                continue
+            if any(b - a >= WINDOW_RUN_M - 1e-6 for side in ('N', 'S', 'E', 'W')
+                   for a, b in _exterior_runs(room, rooms, side)):
+                continue
+            out.append({'code': 'LAYOUT_ROOM_NO_EXTERIOR_WALL', 'room_ref': [template, room.get('id')],
+                        'fix': 'move this room to an exterior wall of its flat with at least %g m free for a '
+                               'window; swap it with a bathroom, kitchen or corridor of the same flat' % WINDOW_RUN_M})
+    return out[:32]
+
+
+FREE_WINDOW = {'width': 1.2, 'height': 1.2, 'sill': 0.9}   # OPENINGS_SYSTEM's habitable window
+
+
+def _free_windows(building, plot):
+    """A bedroom, living room or majlis of a flat left without a window that looks out
+    gets one, for free, centred on the longest free stretch of an exterior wall (no
+    enclosed room behind it, clear of its doors), when that wall has WINDOW_RUN_M and
+    the window adds no plot opening finding. Owner launch test 2026-12-02 (A-5): the
+    openings left «غرفة نوم 2» windowless beside 1.8 m of exterior wall. Returns the
+    names of the rooms given a window."""
+    import acs_plot_rules as P
+    from acs_residential_access import WINDOW_REQUIRED, _door_span, _looks_out, edge, enclosed, wall
+    before = len(P.opening_findings(building, plot)) if plot is not None else 0
+    named = []
+    for template in _storey_templates(building):
+        rooms = [r for r in building['floors'][template].get('rooms') or []
+                 if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+        for room in rooms:
+            if str(room.get('role') or '').lower() not in WINDOW_REQUIRED or not enclosed(room):
+                continue
+            windows = [w for w in room.get('windows') or [] if isinstance(w, dict) and w.get('edge') in ('N', 'S', 'E', 'W')]
+            if any(wall(room, w['edge']) and _looks_out(room, w['edge'], w, rooms) for w in windows):
+                continue
+            best = None
+            for side in ('N', 'S', 'E', 'W'):
+                if not wall(room, side):
+                    continue
+                blocked = sorted(span for span in (_door_span(room, side, d) for d in room.get('doors') or []
+                                                   if isinstance(d, dict) and d.get('edge') == side) if span)
+                blocked += sorted((_door_span(room, side, w) or (0, 0)) for w in windows if w.get('edge') == side)
+                for a, b in _exterior_runs(room, rooms, side):
+                    cuts = [(a, b)]
+                    for lo, hi in blocked:
+                        cuts = [piece for x, y in cuts for piece in ((x, min(y, lo - 0.1)), (max(x, hi + 0.1), y))
+                                if piece[1] - piece[0] > 1e-6]
+                    for x, y in cuts:
+                        if y - x >= WINDOW_RUN_M - 1e-6 and (best is None or y - x > best[2] - best[1] + 1e-9):
+                            best = (side, x, y)
+            if best is None:
+                continue
+            side, x, y = best
+            _, lo, _ = edge(room, side)
+            window = dict(FREE_WINDOW, id=str(room.get('id')) + '_window_acs', edge=side, offset=round((x + y) / 2 - lo, 3))
+            room['windows'] = windows + [window]
+            if plot is not None and len(P.opening_findings(building, plot)) > before:
+                room['windows'] = windows
+                continue
+            named.append(str(room.get('name') or room.get('id')).strip()[:40])
+    if named:
+        meta = building.setdefault('meta', {})
+        if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+            meta['assumptions'].append('أُضيفت نافذة %s × %s م على جدار خارجي لـ%s بلا نافذة؛ راجع موضعها.' % (
+                _fmt_m(FREE_WINDOW['width']), _fmt_m(FREE_WINDOW['height']), '، '.join('«%s»' % n for n in named[:8])))
+    return named
+
+
+def _fmt_m(value):
+    return ('%.2f' % value).rstrip('0').rstrip('.')
 
 
 def _exterior_runs(room, rooms, side):
@@ -1627,6 +1753,12 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                                     | bool(_ease_bedroom_doors(building, plot, dwelling))):
             checkpoint()
         if _guest_doors(building, brief, plot, dwelling):
+            checkpoint()
+        # Free: a flat's bedroom or living room the openings left windowless beside an
+        # exterior wall gets its window (A-5; quick generation's per-flat cards).
+        import acs_apartment_quality as Q
+        if Q.chosen_option(brief) is not None and Q.applies(building, brief, requirements) \
+                and _free_windows(building, plot):
             checkpoint()
         # keep_unresolved: every room already has its openings, so the paid plan
         # is kept as a draft; what remains is a blocking finding in the review.

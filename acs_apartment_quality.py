@@ -169,6 +169,23 @@ def _dims(rect):
     return _fmt(rect[2]) + ' × ' + _fmt(rect[3]) + ' م'
 
 
+def _clear(room, building):
+    """(w, d) of a room between its wall faces, as the sheets measure it (acs_room_dimensions)."""
+    import acs_room_dimensions as RD
+    try:
+        return RD.clear_room_size(room, building)
+    except Exception:          # malformed walls: measured as walled all round
+        return RD.clear_from_rect(room['rect'][2], room['rect'][3], {e: 'interior' for e in RD.EDGES},
+                                  RD.thicknesses(building))
+
+
+def _clear_dims(room, building):
+    """«3.00 × 4.20 م صافيًا»: owner launch test 2026-12-02 (A-9), a size the owner reads is
+    clear, never the room's centreline rectangle unlabelled."""
+    import acs_room_dimensions as RD
+    return RD.size_label(*_clear(room, building)) + ' م صافيًا'
+
+
 def _name(room):
     name = room.get('name')
     return name.strip()[:60] if isinstance(name, str) and name.strip() else str(room.get('id'))
@@ -289,17 +306,22 @@ def layout_findings(building, brief=None, requirements=None):
     return out
 
 
-def _message(code, template, room, measured, where=''):
+def _message(code, template, room, measured, where='', building=None):
     if code == 'APT_LIVING_SMALLER_THAN_BEDROOM':
-        return (_label(template, room) + 'صالة الشقة ' + _dims(room['rect']) + ' (' + _fmt(measured['living_m2'])
-                + ' م²) أصغر من أكبر غرفة نوم فيها (' + _fmt(measured['bedroom_m2']) + ' م²). الصالة مكان اجتماع الأسرة، '
+        import acs_plot_rules as P
+        bed = next((r for r in P._rooms(building, template) if r.get('id') == measured.get('bedroom_id')), None)
+        hall_w, hall_d = _clear(room, building)
+        bed_m2 = math.prod(_clear(bed, building)) if bed is not None else measured['bedroom_m2']
+        return (_label(template, room) + 'صالة الشقة ' + _clear_dims(room, building) + ' (' + _fmt(hall_w * hall_d)
+                + ' م² صافية) أصغر من أكبر غرفة نوم فيها (' + _fmt(bed_m2) + ' م² صافية). الصالة مكان اجتماع الأسرة، '
                 'فلتكن بمساحة أكبر غرفة نوم على الأقل.' + where)
     if code == 'APT_OPTION_LIVING_SMALL':
-        return (_label(template, room) + 'اخترت «صالة أوسع» وصالة هذه الشقة ' + _fmt(measured['living_m2'])
-                + ' م² فقط؛ هذا الخيار يعد بصالة نحو ' + _fmt(LIVING_TARGET_M2['A']) + ' م² (' + _fmt(measured['min_m2'])
-                + ' م² على الأقل).' + where)
+        # The card's promise is a rectangle on the wall centrelines; said so, beside the clear area (A-9).
+        return (_label(template, room) + 'اخترت «صالة أوسع» وصالة هذه الشقة ' + _fmt(math.prod(_clear(room, building)))
+                + ' م² صافية فقط (' + _fmt(measured['living_m2']) + ' م² على محاور الجدران)؛ هذا الخيار يعد بصالة نحو '
+                + _fmt(LIVING_TARGET_M2['A']) + ' م² على محاور الجدران (' + _fmt(measured['min_m2']) + ' م² على الأقل).' + where)
     if code == 'APT_ROOM_PROPORTION':
-        return (_label(template, room) + '«' + _name(room) + '» بأبعاد ' + _dims(room['rect']) + '، طولها '
+        return (_label(template, room) + '«' + _name(room) + '» بأبعاد ' + _clear_dims(room, building) + '، طولها '
                 + _fmt(measured['ratio']) + ' مرة عرضها؛ غرفة بشكل شريط يصعب فرشها. القاعدة: لا يزيد الطول على ضعف العرض.' + where)
     if code == 'APT_UNITS_UNBALANCED':
         return (_label(template, room) + 'شقق هذا الدور غير متوازنة: ' + _fmt(measured['unit_m2']) + ' م² مقابل '
@@ -319,7 +341,7 @@ def check(building, brief=None, requirements=None):
     out = []
     for code, template, room, measured in _measure(building, brief, requirements):
         item = {'code': code, 'severity': 'advisory',
-                'message': _message(code, template, room, measured, where.get(template, ''))}
+                'message': _message(code, template, room, measured, where.get(template, ''), building)}
         if room is not None:
             item['room_ref'] = [template, room.get('id')]
         out.append(item)
@@ -474,11 +496,14 @@ def repair(building, brief, requirements, accept, rounds=6):
                     before = {}
                     for room in candidate['floors'][template]['rooms']:
                         if isinstance(room, dict) and room.get('unit_id') == unit and room.get('id') in rects:
-                            before[room.get('id')] = (room, list(room['rect']))
+                            was = next(r for r in building['floors'][template]['rooms']
+                                       if isinstance(r, dict) and r.get('id') == room.get('id'))
+                            before[room.get('id')] = (room, was)
                             room['rect'] = list(rects[room['id']])
                     if accept(candidate):
-                        notes.append('، '.join('«' + _name(room) + '» من ' + _dims(old) + ' إلى ' + _dims(room['rect'])
-                                               for room, old in before.values()))
+                        # Clear sizes, as the owner reads them (A-9): «صالة» من 3.00 × 5.80 م صافيًا إلى …
+                        notes.append('، '.join('«' + _name(room) + '» من ' + _clear_dims(was, building) + ' إلى '
+                                               + _clear_dims(room, candidate) for room, was in before.values()))
                         building, changed = candidate, True
                         break
                 if changed:

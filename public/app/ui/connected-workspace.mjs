@@ -1804,7 +1804,11 @@ function mount(){
   const sourceGenerate=el('button','قراءة المخطط وحفظ مسودة',null,'cw-primary');sourceGenerate.id='cwGenerateSource';sourceGenerate.type='button';sourceGenerate.dataset.mutate='';sourceGenerate.hidden=true;
   root.querySelector('[data-step-panel="2"] .cw-step-intro').append(sourceGenerate);
   sourceGenerate.addEventListener('click',()=>run(()=>generation('A')));
-  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner())return;const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');let note='';if(!uploaded){residentialOptions.validate();note=residentialOptions.prepare(confirmedProgram)||'';
+  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner())return;const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');let note='';if(!uploaded){
+    // Owner launch test 2026-12-02 (A-2): parking under the building that would take the ground floor's
+    // flats is asked here, with both answers, before any card counts the flats.
+    const asked=plotRules?.question?.();if(asked){backToPlot();status(asked,true);return;}
+    residentialOptions.validate();note=residentialOptions.prepare(confirmedProgram)||'';
     // Owner QA 2026-11-29 (R-3): parking the server would refuse is said here, in step ١,
     // before any option card is offered, never after one is picked.
     const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refused,true);return;}}
