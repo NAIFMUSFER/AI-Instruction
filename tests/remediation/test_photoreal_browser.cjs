@@ -131,7 +131,17 @@ const stillPixels=page=>page.evaluate(async()=>{
   const before=await camera();
   await bar.locator('[data-lighting=sunset]').click();
   assert.equal(await bar.locator('[data-lighting=sunset]').getAttribute('aria-checked'),'true');
+  // Rule 5 (live QA 2026-12-02): the single image starts only once confirmed with its cost.
   await bar.locator('.pr-go').click();
+  const sure=page.locator('dialog.pr-confirm[open]');await sure.waitFor();
+  const sureText=await sure.textContent();
+  for(const words of ['التكلفة التقريبية: نحو ٠٫٠٨ دولار للصورة، مجانًا في الفترة التجريبية.','الإضاءة: غروب','متبقٍّ لك اليوم: ٥ من ٥ صورة.'])
+    assert.ok(sureText.includes(words),words+' in: '+sureText);
+  await sure.locator('button',{hasText:'إلغاء'}).click();
+  await page.waitForFunction(()=>!document.querySelector('dialog.pr-confirm'));
+  assert.equal(await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='start').length),0,'cancelled: nothing is sent');
+  await bar.locator('.pr-go').click();
+  await page.locator('dialog.pr-confirm[open] button',{hasText:'ابدأ الصورة'}).click();
   await page.waitForFunction(()=>window.fake.calls.some(c=>c.action==='start'));
   const start=await page.evaluate(()=>window.fake.calls.find(c=>c.action==='start'));
   assert.equal(start.path,'/v1/projects/'+PROJECT+'/workspace/photoreal');
@@ -188,6 +198,7 @@ const stillPixels=page=>page.evaluate(async()=>{
   await page.evaluate(()=>{window.fake.refuse={code:'PHOTOREAL_ACCOUNT_DAILY_LIMIT',status:409,
     message:'لكل حساب ٥ صور واقعية يوميًا. يمكنك طلب صورة جديدة بعد ٢٤ ساعة من أقدم صورك اليوم.'};});
   await bar.locator('.pr-go').click();
+  await page.locator('dialog.pr-confirm[open] button',{hasText:'ابدأ الصورة'}).click();
   await page.waitForFunction(()=>document.querySelector('.pr-bar .pr-note').classList.contains('bad'));
   assert.ok((await bar.locator('.pr-note').textContent()).startsWith('لكل حساب ٥ صور واقعية يوميًا'));
   assert.equal(await bar.locator('.pr-go').isDisabled(),true,'no sixth press today');
@@ -210,10 +221,12 @@ const stillPixels=page=>page.evaluate(async()=>{
   const placed=await approvedCamera();
   await bar.locator('[data-lighting=night]').click();
   await bar.locator('.pr-go').click();
+  await page.locator('dialog.pr-confirm[open] button',{hasText:'ابدأ الصورة'}).click();
   await page.waitForFunction(()=>document.querySelector('.pr-bar .pr-note').classList.contains('bad'));
   assert.ok(/^تعذّر إعداد الصورة الواقعية/.test(await bar.locator('.pr-note').textContent()),'an English or technical message never reaches the owner');
   await page.evaluate(()=>{window.fake.refuse=null;});
   await bar.locator('.pr-go').click();
+  await page.locator('dialog.pr-confirm[open] button',{hasText:'ابدأ الصورة'}).click();
   await page.waitForSelector('dialog.pr-dialog[open]',{timeout:20000});
   const sent=await page.evaluate(()=>window.fake.calls.filter(c=>c.action==='start').at(-1).body);
   assert.deepEqual([sent.lighting,sent.view_source,sent.revision_id],['night','approved',fixture.revision]);

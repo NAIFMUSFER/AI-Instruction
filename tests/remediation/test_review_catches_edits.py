@@ -515,8 +515,12 @@ class R1UnchangedChatEdit(unittest.TestCase):
         self.assertIsNone(job['revision_id'])
         self.assertEqual(job['error_code'], CHAT_UNCHANGED_CODE)
         self.assertFalse(job['can_resume'])
-        for text in ('لم يتغيّر المخطط', '«المدخل على البسطة بالفعل.»', 'طلبان من رصيد الذكاء الاصطناعي'):
+        # Rule 5 (live QA 2026-12-02): the requests used, said as everywhere else:
+        # AI requests, free in the trial; never the unexplained «الرصيد».
+        for text in ('لم يتغيّر المخطط', '«المدخل على البسطة بالفعل.»', 'طلبان للذكاء الاصطناعي',
+                     'مجانًا لك في الفترة التجريبية'):
             self.assertIn(text, job['error_message'])
+        self.assertNotIn('رصيد', job['error_message'])
         self.assertLessEqual(len(job['error_message']), 500, 'the page shows messages up to 500 characters')
 
     def test_the_persisted_chat_path_writes_no_revision(self):

@@ -53,8 +53,48 @@ ID_KINDS = ((re.compile(r'^(?:st|stair|stairs|steps?|ramp)(?:_|\d|$)'), 'درج'
 _PLAN_PATH = re.compile(r'(?<![A-Za-z0-9_/])([A-Za-z][A-Za-z0-9_-]*)/([A-Za-z][A-Za-z0-9_-]*)(?![A-Za-z0-9_/])')
 _PLAN_PAIR = re.compile(r'(?<![A-Za-z0-9_-])([a-z][a-z0-9_]*)-([a-z][a-z0-9_]*)(?![A-Za-z0-9_-])')
 _COORD_ASIDE = re.compile(r'\s*\([^()]*(?<![A-Za-z])[xyz]\s*=\s*[-+]?\d+(?:\.\d+)?[^()]*\)')
-_COORD = re.compile(r'(?<![A-Za-z])([xyz])\s*=\s*([-+]?\d+(?:\.\d+)?)')
+_COORD = re.compile(r'(?<![A-Za-z])([xyz])\s*=\s*([-+]?\d+(?:\.\d+)?)(?:\s*/\s*(\d+(?:\.\d+)?)(?:\s*م(?![\u0600-\u06FF]))?)?')
 _AXIS_WORDS = {'x': 'من الطرف الغربي للمخطط', 'z': 'من الطرف الشمالي للمخطط', 'y': 'فوق الأرضية'}
+# Live QA 2026-12-02 (C-4, V-1): a no-change reason read «جدرانها الثلاثة الأخرى (N, S, E)
+# داخلية»، «موقف carport موجود أصلاً في site.features بسقيفة (canopy)», and the
+# assumptions «(قيمة acs_plot_rules الافتراضية)». A wall's letter reads as its side,
+# a block of the plan file and a check of ACS by what they are, and an English gloss
+# in brackets after the Arabic word goes; the page's ownerText does the same.
+WALL_WORDS = {'N': 'الشمالي', 'S': 'الجنوبي', 'E': 'الشرقي', 'W': 'الغربي'}
+_WALL_ASIDE = re.compile(r'\(\s*([NSEW](?:\s*(?:,|،|/|و|and)\s*[NSEW])*)\s*\)')
+_WALL_AFTER = re.compile(r'(الجدار|جدار|جدارها|جداره|الضلع|ضلع|الحافة|حافة|الواجهة|واجهة)\s+([NSEW])(?![A-Za-z])')
+PATH_WORDS = {'site.features': 'عناصر الموقع', 'site.garden': 'حدائق الموقع', 'site.paths': 'ممرات الموقع',
+              'site.gates': 'بوابات الموقع', 'site.streets': 'شوارع الموقع', 'site': 'الموقع',
+              'meta.assumptions': 'افتراضات التصميم', 'meta.room_sizes': 'مقاسات الغرف'}
+_CODE_PATH = re.compile(r'(?<![A-Za-z0-9_.])((?:site|meta|floors|levels)(?:\.[A-Za-z_][A-Za-z0-9_]*)+)(?![A-Za-z0-9_])')
+MODULE_WORDS = {'acs_plot_rules': 'جدول اشتراطات الأرض', 'acs_validate': 'فحص التصميم',
+                'acs_brief_check': 'فحص المتطلبات', 'acs_life_safety': 'فحص السلامة',
+                'acs_fls': 'فحص السلامة من الحريق', 'acs_egress': 'فحص مخارج الطوارئ',
+                'acs_room_dimensions': 'حساب المقاسات الصافية', 'acs_stairs': 'قواعد الدرج',
+                'acs_apartment_quality': 'فحص جودة الشقق', 'acs_residential_access': 'فحص الوصول والحركة',
+                'acs_site_features': 'عناصر الموقع', 'acs_programs': 'برامج المباني',
+                'acs_drafting_standards': 'معايير الرسم', 'acs_drawing_text': 'فحص النص في الرسومات',
+                'acs_report_facts': 'مطابقة التقرير للتصميم', 'acs_healthcare_program': 'برنامج المنشأة الصحية',
+                'warehouse_planning': 'فحص تخطيط المستودع'}
+# A module, any call on it and its arguments («acs_validate.review_building»,
+# «acs_plot_rules.check(resolve(...))» to one level): the check's name.
+_MODULE = re.compile(r'(?<![A-Za-z0-9_])(acs_[a-z0-9_]+|warehouse_planning)((?:\.[A-Za-z_+]+)*(?:\((?:[^()]|\([^()]*\))*\))?)')
+# English design words a reply may leave in its Arabic sentence.
+LATIN_WORDS = {'carport': 'مظلل', 'canopy': 'مظلة', 'stalls': 'مواقف', 'stall': 'موقف', 'parking': 'مواقف',
+               'driveway': 'ممر السيارات', 'setback': 'الارتداد', 'setbacks': 'الارتدادات'}
+_LATIN_WORD = re.compile(r'(?<![A-Za-z])(' + '|'.join(sorted(LATIN_WORDS, key=len, reverse=True)) + r')(?![A-Za-z])', re.I)
+_LATIN_GLOSS = re.compile(r'(?<=[\u0600-\u06FF»])\s*\(\s*[A-Za-z][A-Za-z ,./_-]*\)')
+
+
+def module_word(name: str) -> str:
+    """An ACS check or table named in a text (acs_plot_rules), as the owner reads it."""
+    name = name[:-3] if name.endswith('.py') else name
+    return MODULE_WORDS.get(name, 'أدوات الفحص في ACS')
+
+
+def _walls(match):
+    sides = [WALL_WORDS[s] for s in re.findall(r'[NSEW]', match.group(1))]
+    return '(' + ' و'.join(sides) + ')'
 
 
 def _kind_word(element_id: str, elements: dict) -> str | None:
@@ -115,11 +155,23 @@ def owner_words(text: str, model: dict | None = None) -> str:
             return '«' + name + '»' if name not in text else ''
         word = _kind_word(match.group(0), elements)
         return word if word and not match.string[:match.start()].rstrip().endswith(word) else ''
-    out = _PLAN_PATH.sub(path, text)
+    def metres(value):
+        return ('%.2f' % float(value)).rstrip('0').rstrip('.')
+
+    def coord(match):
+        said = '%s م %s' % (metres(match.group(2)), _AXIS_WORDS[match.group(1)])
+        return said + (' (من أصل %s م)' % metres(match.group(3)) if match.group(3) else '')
+    out = _MODULE.sub(lambda m: module_word(m.group(1)), text)
+    out = _CODE_PATH.sub(lambda m: PATH_WORDS.get(m.group(1), PATH_WORDS.get(m.group(1).split('.')[0], '')), out)
+    out = _WALL_ASIDE.sub(_walls, out)
+    out = _WALL_AFTER.sub(lambda m: m.group(1) + ' ' + WALL_WORDS[m.group(2)], out)
+    out = _LATIN_GLOSS.sub('', out)
+    out = _LATIN_WORD.sub(lambda m: LATIN_WORDS[m.group(1).lower()], out)
+    out = re.sub(r'\b(موقف|مواقف)\s+\1\b', r'\1', out)
+    out = _PLAN_PATH.sub(path, out)
     out = _PLAN_PAIR.sub(pair, out)
     out = _COORD_ASIDE.sub('', out)
-    out = _COORD.sub(lambda m: '%s م %s' % (('%.2f' % float(m.group(2))).rstrip('0').rstrip('.'),
-                                           _AXIS_WORDS[m.group(1)]), out)
+    out = _COORD.sub(coord, out)
     out = _PLAN_ID.sub(named, out)
     out = re.sub(r'(«|\()\s*(»|\))', '', out)
     out = re.sub(r'\s+([،؛:.!?»)])', r'\1', out)
@@ -137,18 +189,131 @@ def chat_unchanged_message(reason: str | None = None) -> str:
     return text
 
 
+# What a reply that changed nothing says it found (meta.chat_outcome, else read
+# from its reason): the page's way on follows it (live QA 2026-12-02, C-4/V-1: the
+# advice «اذكر الغرفة والمقاس» repeated what the owner had written).
+OUTCOMES = ('already_done', 'no_space', 'not_possible', 'unclear')
+_ALREADY = re.compile(r'بالفعل|أصلاً|أصلًا|أصلا|مسبقًا|مسبقاً|مسبقا|يحقق|كما هو مطلوب|كما طلبت|لم يلزم')
+_NO_SPACE = re.compile(r'لا\s+(?:ي|ت)تسع|تتسع|يتسع|محصور|دون\s+تضييق|ضيق|المساحة\s+لا|لا\s+مساحة|تعذّر\s+(?:توسيع|توسعة|تكبير)|تعذر\s+(?:توسيع|توسعة|تكبير)')
+
+
+def outcome_of(reason, said=None):
+    """One of OUTCOMES for a reply that changed nothing."""
+    if said in OUTCOMES:
+        return said
+    text = reason if isinstance(reason, str) else ''
+    if _NO_SPACE.search(text):
+        return 'no_space'
+    if re.search(r'لم\s+(?:تُ?ضَ?ف|يُ?ضَ?ف|تُ?نقل|يُ?نقل)|لا يمكن|غير ممكن|تعذّر|تعذر', text):
+        return 'not_possible'
+    if _ALREADY.search(text):
+        return 'already_done'
+    return 'unclear'
+
+
+def chat_outcome(candidate: dict) -> dict | None:
+    """The reply's own word on what it did (meta.chat_outcome), taken out of the
+    candidate: it is the reply's message to the owner, never saved with a plan."""
+    meta = candidate.get('meta') if isinstance(candidate, dict) else None
+    said = meta.pop('chat_outcome', None) if isinstance(meta, dict) else None
+    if not isinstance(said, dict) or not isinstance(said.get('kind'), str):
+        return None
+    out = {'kind': said['kind'] if said['kind'] in OUTCOMES + ('proposed_size', 'done') else 'unclear'}
+    if isinstance(said.get('reason'), str) and said['reason'].strip():
+        out['reason'] = said['reason'].strip()[:400]
+    if isinstance(said.get('room_id'), str) and said['room_id'].strip():
+        out['room_id'] = said['room_id'].strip()[:200]
+    requested = said.get('requested')
+    if isinstance(requested, list) and len(requested) == 2 and all(
+            type(v) in (int, float) and 0.5 <= v <= 200 for v in requested):
+        out['requested'] = [float(requested[0]), float(requested[1])]
+    return out
+
+
 class ChatEditUnchanged(PlanError):
     """A chat edit whose provider reply is the base plan: no version, no success.
 
     Live QA 2026-11-29 (R-1): two paid edits reported «تم حفظ المخطط سحابيًا»
     while the plan and its review notes stayed exactly the same."""
 
-    def __init__(self, reason: str | None = None):
+    def __init__(self, reason: str | None = None, outcome: str | None = None):
         PlanError.__init__(self, CHAT_UNCHANGED_CODE, chat_unchanged_message(reason))
         self.reason = reason
+        self.outcome = outcome_of(reason, outcome)
 
     def checkpoint(self) -> dict | None:
-        return {'kind': 'chat_unchanged', 'reason': self.reason} if self.reason else None
+        if not self.reason and self.outcome == 'unclear':
+            return None
+        kept = {'kind': 'chat_unchanged', 'outcome': self.outcome}
+        if self.reason:
+            kept['reason'] = self.reason
+        return kept
+
+
+# Owner 2026-12-01 and live QA 2026-12-02 (C-4: «تعذّر توسعة غرفة الأشعة إلى 3×4.3 م»
+# and nothing else): a room size that does not fit is offered as the nearest size
+# that does («مقاس مقترح»), kept with the job and saved only when the owner takes it,
+# without a new AI request.
+CHAT_PROPOSED_CODE = 'CHAT_EDIT_PROPOSED_SIZE'
+
+
+def _size_text(w, d):
+    return '%s × %s م' % tuple(('%.2f' % v).rstrip('0').rstrip('.') for v in (w, d))
+
+
+def proposed_size_message(proposal: dict) -> str:
+    """Owner text for a kept «مقاس مقترح»."""
+    name = proposal.get('room_name') or 'الغرفة'
+    text = ('مقاس مقترح لـ«' + name + '»: ' + _size_text(*proposal['proposed']) + ' صافية بين الجدران')
+    if proposal.get('requested'):
+        text += '، بدل ' + _size_text(*proposal['requested']) + ' التي طلبتها، لأنها لا تتسع في مكانها'
+    text += '.'
+    reason = owner_words(proposal['reason']) if isinstance(proposal.get('reason'), str) else ''
+    if reason:
+        text += ' ' + reason.rstrip('.') + '.'
+    return text + ' لم نحفظه بعد: اعتمده لنحفظه نسخة جديدة دون طلب جديد للذكاء الاصطناعي، أو اتركه فتبقى نسختك كما هي.'
+
+
+def proposed_size(before: dict, candidate: dict, outcome: dict) -> dict | None:
+    """The size the reply gave the room, measured, when it is the nearest to the
+    one asked: larger than the room was, and not the size asked (that is done)."""
+    import acs_room_dimensions as RD
+    rid = outcome.get('room_id')
+
+    def find(model):
+        for template, floor in (model.get('floors') or {}).items():
+            for room in (floor or {}).get('rooms') or [] if isinstance(floor, dict) else []:
+                if isinstance(room, dict) and room.get('id') == rid:
+                    return template, room
+        return None, None
+    template, room = find(candidate)
+    _, old = find(before)
+    if room is None or old is None:
+        return None
+    try:
+        now = [round(v, 2) for v in RD.clear_room_size(room, candidate)]
+        was = [round(v, 2) for v in RD.clear_room_size(old, before)]
+    except Exception:                                   # noqa: BLE001 - a proposal is optional
+        return None
+    requested = outcome.get('requested')
+    if requested and RD.matches(requested, now):
+        return None                                     # the size asked: an ordinary edit
+    if not (now[0] > was[0] + 0.04 or now[1] > was[1] + 0.04):
+        return None                                     # no larger: nothing to propose
+    name = room.get('name') if isinstance(room.get('name'), str) else None
+    return {'room_id': rid, 'template': template, 'room_name': name, 'proposed': now, 'before': was,
+            'requested': requested, 'reason': outcome.get('reason')}
+
+
+class ChatEditProposedSize(PlanError):
+    """A reply that gave a room the nearest size that fits, not the one asked."""
+
+    def __init__(self, building: dict, proposal: dict):
+        PlanError.__init__(self, CHAT_PROPOSED_CODE, proposed_size_message(proposal))
+        self.building, self.proposal = building, proposal
+
+    def checkpoint(self) -> dict:
+        return {'kind': 'proposed_size', 'building': self.building, 'proposal': self.proposal}
 
 
 def _plan_body(model: dict) -> dict:
@@ -181,7 +346,7 @@ def _new_assumptions(before: dict, candidate: dict) -> str | None:
     return text if len(text) <= _REASON_MAX_CHARS else text[:_REASON_MAX_CHARS - 1].rstrip() + '…'
 
 
-def reject_unchanged_chat_candidate(before: dict, candidate: dict) -> None:
+def reject_unchanged_chat_candidate(before: dict, candidate: dict, outcome: dict | None = None) -> None:
     """Raise ChatEditUnchanged when the admitted candidate is the base plan."""
     a, b = _plan_body(before), _plan_body(candidate)
     # acs_understand.validate() fills these when the base lacked them.
@@ -189,7 +354,12 @@ def reject_unchanged_chat_candidate(before: dict, candidate: dict) -> None:
         if key not in a and b.get(key) == default:
             b.pop(key, None)
     if canonical(a) == canonical(b):
-        raise ChatEditUnchanged(_new_assumptions(before, candidate))
+        reason = _new_assumptions(before, candidate)
+        if not reason and outcome and outcome.get('reason'):
+            text = owner_words(outcome['reason'], before)
+            reason = text if len(text) <= _REASON_MAX_CHARS else text[:_REASON_MAX_CHARS - 1].rstrip() + '…'
+        said = outcome.get('kind') if outcome else None
+        raise ChatEditUnchanged(reason, 'no_space' if said == 'proposed_size' else said)
 
 
 def carry_roof_for_admission(before: dict, candidate: dict) -> dict:
@@ -346,14 +516,39 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     detached_candidate = carry_grader(before.model, detached_candidate)
     # A reply that leaves the plan as it was is not a new version and not a
     # success: the owner is told nothing changed (and the model's reason).
-    reject_unchanged_chat_candidate(before.model, detached_candidate)
+    outcome = chat_outcome(detached_candidate)
+    reject_unchanged_chat_candidate(before.model, detached_candidate, outcome)
+    # A room given the nearest size that fits, not the one asked: kept for the
+    # owner to take («مقاس مقترح»), never saved before he does.
+    if outcome and outcome.get('kind') == 'proposed_size':
+        proposal = proposed_size(before.model, detached_candidate, outcome)
+        if proposal is not None:
+            raise ChatEditProposedSize(detached_candidate, proposal)
+    # Launch QA 2026-12-02 (W-3/V-3): a request that changes what the owner asked
+    # for («أضف باب تحميل خامس», «كبّر المطبخ إلى 5 × 4 م») is his newer word: the
+    # rows it names follow it, so the version is not blocked against his own request.
+    import acs_brief_check
+    brief, requirements, followed = acs_brief_check.follow_chat_request(
+        before.model, detached_candidate, before.brief, json.loads(before.requirements_json),
+        '\n'.join(n['text'] for n in parsed_notes))
+    if followed:
+        meta = detached_candidate.get('meta')
+        if not isinstance(meta, dict):
+            meta = detached_candidate['meta'] = {}
+        said = '، '.join('%s من %s إلى %s' % change for change in followed)
+        prior = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
+        meta['assumptions'] = [CHAT_FOLLOWED_LEAD + said + '. تُراجع هذه النسخة على طلبك الجديد.'] + [
+            a for a in prior if not (isinstance(a, str) and a.startswith(CHAT_FOLLOWED_LEAD))]
     return workspace.propose(
         detached_candidate,
-        brief=before.brief,
-        requirements=json.loads(before.requirements_json),
+        brief=brief,
+        requirements=requirements,
         expected_head=expected_head,
         note='\n'.join(n['text'] for n in parsed_notes),
     )
+
+
+CHAT_FOLLOWED_LEAD = 'غيّر تعديلك بالكتابة طلبك: '
 
 
 def propose_bound_chat_edit(workspace, notes: list[dict], *,

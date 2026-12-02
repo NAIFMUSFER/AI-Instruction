@@ -626,6 +626,23 @@ def _phase(status):
     return "REVIEW" if results and results[-1] == GRADING else "LAYOUT"
 
 
+# Launch test 2026-12-02: one phase line ran for 34 minutes with nothing else to
+# read. The grader's rounds are in the session's outcome evaluations: how many it
+# has finished, and whether its last sent the design back to be improved. They
+# travel with the job's progress once the grader has begun (before that, the
+# phase line says all there is).
+GRADED = frozenset({CONFIRMED, OUT_OF_ITERATIONS, "needs_revision", "failed"})
+
+
+def _rounds(status):
+    results = [o.get("result") for o in status.get("outcomes") or []]
+    graded = [r for r in results if r in GRADED]
+    if not graded and GRADING not in results:
+        return {}
+    return {"reviews": len(graded), "revising": bool(graded) and graded[-1] == "needs_revision"
+            and results[-1] != GRADING, "rounds": D.MAX_ITERATIONS}
+
+
 def _finished(status):
     """('import' | 'fail' | None) for a session status."""
     if status.get("status") == "terminated":
@@ -978,7 +995,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         if verdict is None:
             phase = _phase(status)
             minutes = int((status.get("active_seconds") or 0) // 60)
-            update = {"phase": phase, "progress": {"completed": minutes, "total": 30}}
+            update = {"phase": phase, "progress": {"completed": minutes, "total": 30, **_rounds(status)}}
             _patch(store, project_id, job_id, update)
             return dict(row, **update)
         # A run the provider stopped mid-way (its credit, usage limit, key or load:

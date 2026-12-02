@@ -87,8 +87,9 @@ export function albumCameras(scene,aspect){
     const target=middle.clone().lerp(center,.4).setY(ground+1.2),box=pool.clone().expandByScalar(1.5).union(built);
     add('pool',ALBUM_VIEWS[2][1],frameBounds(box,away.addScaledVector(up,.32).normalize(),fov,aspect,1.02,target));
   }else add('pool',NO_POOL,frameBounds(built,along(-.25,1,.3),fov,aspect,1.1));
-  // From above, three-quarters, with the plot's pools.
-  add('aerial',ALBUM_VIEWS[3][1],frameBounds(pools.length?boxOf([built,...pools]):built,along(.72,.62,1.05),fov,aspect,1.08));
+  // From above, three-quarters, with the plot's pools, from the front's other corner
+  // (live QA 2026-12-02: from the same corner it was nearly the front view again).
+  add('aerial',ALBUM_VIEWS[3][1],frameBounds(pools.length?boxOf([built,...pools]):built,along(.62,-.75,1.05),fov,aspect,1.08));
   // Inside the main living space (the viewer's interior view: a corner clear of furniture, a wide lens).
   const room=livingRoom(scene.rooms);
   if(room){
@@ -135,6 +136,19 @@ export function albumCameras(scene,aspect){
 // stands; prepare(view) shows what the view needs (the whole building, the room
 // lamp) and returns what puts the owner's state back; render() draws the view as
 // it was.
+// The street side as the album's front (live QA 2026-12-02: «الواجهة الأمامية» showed
+// the rear of a villa whose street is north): the first street the site states, in
+// the model's axes (plan x east, z south), or the side a street mesh lies on, from
+// the building's centre; null when neither says.
+const STREET_SIDES={N:[0,-1],S:[0,1],E:[1,0],W:[-1,0]};
+export function streetFront({streets=null,street=null,built=null}={}){
+  const side=(Array.isArray(streets)?streets:[]).find(s=>Object.hasOwn(STREET_SIDES,s));
+  if(side)return new THREE.Vector3(STREET_SIDES[side][0],0,STREET_SIDES[side][1]);
+  if(!street||street.isEmpty?.()||!built||built.isEmpty?.())return null;
+  const away=street.getCenter(new THREE.Vector3()).sub(built.getCenter(new THREE.Vector3())).setY(0);
+  if(away.lengthSq()<1e-6)return null;
+  return Math.abs(away.x)>Math.abs(away.z)?new THREE.Vector3(Math.sign(away.x),0,0):new THREE.Vector3(0,0,Math.sign(away.z));
+}
 export function attachAlbumViews(container,{camera,scene,prepare=null,render}){
   const still=container.acsStill;
   const views=()=>albumCameras(scene(),camera.aspect||1);

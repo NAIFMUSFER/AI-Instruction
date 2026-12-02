@@ -232,7 +232,9 @@ async function journey(page,width,actions){
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'بدء التصميم الكامل؟');
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
- for(const part of ['١٥ إلى ٣٠ دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ // Launch test 2026-12-02: the dialog said «١٥ إلى ٣٠» and the progress card «15 إلى 30»; one digit style now.
+ for(const part of ['15 إلى 30 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ assert.doesNotMatch(dialogText,/[٠-٩]/,'one digit style in the confirmation: '+dialogText);
  assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
  await page.locator('#cwCancelGenerate').click();
@@ -444,7 +446,7 @@ async function refusals(page){
  const time=()=>page.locator('#cwDesigner .cw-designer-time').textContent();
  await designer('per_account',{value:1000});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.equal(await time(),'مجاني في الفترة التجريبية. يستغرق عادةً من ١٥ إلى ٣٠ دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number');
+ assert.equal(await time(),'مجاني في الفترة التجريبية. يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number');
  await page.locator('#cwDesignFull').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  const open=await page.locator('#cwPaidConfirmText').textContent();
  assert.ok(open.includes('وهو مجاني في الفترة التجريبية. ')&&!open.includes('لكل حساب'),'nor in the confirmation: '+open);

@@ -76,6 +76,17 @@ def adoption_marker(job_id):
     return "task:" + job_id
 
 
+def spent_text(calls):
+    """What an AI job used, said the same way everywhere (live QA 2026-12-02, rule 5:
+    «مجاني» on one card, dollars on another, «الرصيد» never explained): the AI
+    requests it used, free for the owner in the trial."""
+    if type(calls) is not int or calls <= 0:
+        return ""
+    count = ("طلب واحد" if calls == 1 else "طلبان" if calls == 2
+             else str(calls) + (" طلبات" if calls <= 10 else " طلبًا"))
+    return " استُخدم في هذه المحاولة " + count + " للذكاء الاصطناعي، مجانًا لك في الفترة التجريبية."
+
+
 def unchanged_chat_message(row):
     """A chat job whose reply left the plan as it was: what the owner reads,
     with the model's reason (kept in the receipt) and the requests it used."""
@@ -85,12 +96,83 @@ def unchanged_chat_message(row):
     kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
     reason = kept.get("reason") if kept.get("kind") == "chat_unchanged" else None
     text = chat_unchanged_message(reason if isinstance(reason, str) and 0 < len(reason) <= 200 else None)
-    calls = row.get("provider_calls")
-    if type(calls) is int and calls > 0:
-        count = ("طلب واحد" if calls == 1 else "طلبان" if calls == 2
-                 else str(calls) + (" طلبات" if calls <= 10 else " طلبًا"))
-        text += " استُخدم في هذه المحاولة " + count + " من رصيد الذكاء الاصطناعي."
-    return text
+    return text + spent_text(row.get("provider_calls"))
+
+
+def unchanged_outcome(row):
+    """already_done / no_space / not_possible / unclear for a chat job that changed nothing."""
+    from acs_plan_bridge import CHAT_UNCHANGED_CODE, outcome_of
+    if not isinstance(row, dict) or row.get("error_code") != CHAT_UNCHANGED_CODE:
+        return None
+    kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
+    return outcome_of(kept.get("reason"), kept.get("outcome"))
+
+
+def proposal_of(row):
+    """The kept «مقاس مقترح» of a chat job ({..., building}), or None."""
+    from acs_plan_bridge import CHAT_PROPOSED_CODE
+    kept = row.get("checkpoint") if isinstance(row, dict) else None
+    if (not isinstance(row, dict) or row.get("error_code") != CHAT_PROPOSED_CODE or not isinstance(kept, dict)
+            or kept.get("kind") != "proposed_size" or not isinstance(kept.get("proposal"), dict)):
+        return None
+    return kept
+
+
+def public_proposal(proposal):
+    """What the page shows of a proposal: the room and the sizes, never geometry."""
+    if not isinstance(proposal, dict):
+        return None
+    sizes = {}
+    for key in ("proposed", "requested", "before"):
+        value = proposal.get(key)
+        if isinstance(value, list) and len(value) == 2 and all(type(v) in (int, float) for v in value):
+            sizes[key] = [round(float(v), 2) for v in value]
+    if "proposed" not in sizes:
+        return None
+    name = proposal.get("room_name")
+    return dict(sizes, room_name=name if isinstance(name, str) else None)
+
+
+def proposed_message(row):
+    """The owner's message of a kept «مقاس مقترح», with the requests it used."""
+    from acs_plan_bridge import proposed_size_message
+    kept = proposal_of(row)
+    if kept is None:
+        return None
+    return proposed_size_message(kept["proposal"]) + spent_text(row.get("provider_calls"))
+
+
+# A written edit that failed, said as an edit (live QA 2026-12-02: P-3's
+# ACS_UPSTREAM_INVALID_JSON and A-3's 14-minute timeout said nothing or «احتُفظ
+# بالمراحل», which an edit does not have): what happened, that nothing was saved,
+# and what the attempt used. The page adds the way on.
+CHAT_FAILURES = {
+    "ACS_UPSTREAM_INVALID_JSON": "أعاد الذكاء الاصطناعي ردًا لا يمكن تطبيقه على مخططك، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_TRAILING_JSON": "أعاد الذكاء الاصطناعي ردًا لا يمكن تطبيقه على مخططك، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_TRUNCATED": "انقطع رد الذكاء الاصطناعي قبل أن يكمل المخطط، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_NO_VISIBLE_OUTPUT": "لم يُكمل الذكاء الاصطناعي رده على طلبك، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_EMPTY_RESPONSE": "لم يُعد الذكاء الاصطناعي ردًا على طلبك، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_TIMEOUT": "تأخر رد خدمة الذكاء الاصطناعي حتى انتهت مهلته، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_CONNECTION": "انقطع الاتصال بخدمة الذكاء الاصطناعي أثناء التعديل، فلم يُطبّق.",
+    "PROVIDER_OUTCOME_UNKNOWN": "توقف التعديل قبل أن يكتمل (أُعيد تشغيل الخادم)، فلم يُطبّق.",
+    "GENERATION_WORKER_FAILED": "تعذّر إكمال التعديل بسبب خطأ داخلي في الخادم، فلم يُطبّق.",
+    "GENERATION_FAILED": "تعذّر إكمال التعديل بسبب خطأ داخلي في الخادم، فلم يُطبّق.",
+    "ACS_PROVIDER_BUDGET_EXHAUSTED": "بلغ التعديل حد طلبات الذكاء الاصطناعي (3) قبل أن يكتمل، فلم يُطبّق.",
+}
+
+
+def chat_failure_message(row):
+    """A failed written edit's message, or None for a code with its own."""
+    if not isinstance(row, dict):
+        return None
+    text = CHAT_FAILURES.get(row.get("error_code"))
+    if row.get("error_code") == "ACS_TIMEOUT":
+        from acs_generation_job import DEFAULT_TIMEOUT_S
+        text = ("لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (" + str(max(1, round(DEFAULT_TIMEOUT_S / 60)))
+                + " دقيقة)، فأوقفناه ولم يُطبّق.")
+    if text is None:
+        return None
+    return text + " نسختك كما هي." + spent_text(row.get("provider_calls"))
 
 
 def geometry_failure_message(code):
@@ -152,6 +234,55 @@ def checked_command(command, allowed):
     return json.loads(canonical(command))
 
 
+def plan_openings(model):
+    """Doors, windows and loading doors of every level as plan lines for the page's
+    2D review plan. Launch test 2026-12-02: the warehouse's four loading doors
+    (W-1) were drawn in the 3D, PDF, DXF and IFC but not on screen; a dock row is a
+    line per door, at its pitch, as the sheets draw it. An outside door named as an
+    emergency exit carries ``exit`` and the side it opens to (C-3), so the page
+    labels it «مخرج طوارئ» as the sheets do."""
+    from acs_plan_drafting import _adjacent, is_emergency_exit
+    def finite(v):
+        return type(v) in (int, float) and math.isfinite(v)
+    openings = []
+    for level in model["levels"]:
+        rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
+        for room in rooms:
+            x, z, w, d = room["rect"]
+            def line(edge, offset, width):
+                if edge in {"N", "S"}:
+                    return [x+offset-width/2, z+(d if edge == "S" else 0), x+offset+width/2, z+(d if edge == "S" else 0)]
+                return [x+(w if edge == "E" else 0), z+offset-width/2, x+(w if edge == "E" else 0), z+offset+width/2]
+            for kind in ("doors", "windows"):
+                for opening in room.get(kind, []) or []:
+                    if not isinstance(opening, dict):
+                        continue
+                    edge, offset = opening.get("edge"), opening.get("offset")
+                    width = opening.get("width", opening.get("w"))
+                    if edge not in {"N", "S", "E", "W"} or not all(finite(v) for v in (offset, width)) or width <= 0:
+                        continue
+                    row = {"level_index": level["index"], "template": level["template"], "room_id": room["id"],
+                           "kind": kind, "line": line(edge, offset, width)}
+                    if kind == "doors" and is_emergency_exit(opening):
+                        a, b = (row["line"][0], row["line"][2]) if edge in {"N", "S"} else (row["line"][1], row["line"][3])
+                        fixed = row["line"][1] if edge in {"N", "S"} else row["line"][0]
+                        sides = _adjacent(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b)
+                        if len(sides) == 1:
+                            row.update({"exit": True, "outward": -next(iter(sides))})
+                    openings.append(row)
+            for dock in room.get("docks") or []:
+                if not isinstance(dock, dict) or dock.get("edge") not in {"N", "S", "E", "W"}:
+                    continue
+                if not all(finite(dock.get(k)) for k in ("offset", "width", "pitch")) or type(dock.get("count")) is not int \
+                        or dock["width"] <= 0:
+                    continue
+                for i in range(max(1, min(dock["count"], 24))):
+                    openings.append({"level_index": level["index"], "template": level["template"],
+                                     "room_id": room["id"], "kind": "docks",
+                                     "line": line(dock["edge"], dock["offset"] + dock["pitch"] * i, dock["width"])})
+    return openings
+
+
 def workspace(store, project_id, actor_id):
     return load_workspace(store, project_id, actor_id=actor_id, verifier=existing_geometry_verifier)
 
@@ -166,21 +297,7 @@ def view(store, project_id, actor_id, revision_id=None):
     meta = revision.model.get('meta')
     assumptions = meta.get('assumptions', []) if isinstance(meta,dict) else []
     assumptions = [v[:1000] for v in assumptions if isinstance(v,str)][:64] if isinstance(assumptions,list) else []
-    openings = []
-    for level in revision.model["levels"]:
-        for room in revision.model["floors"][level["template"]]["rooms"]:
-            for kind in ("doors", "windows"):
-                for opening in room.get(kind, []) or []:
-                    edge, offset = opening.get("edge"), opening.get("offset")
-                    width = opening.get("width", opening.get("w"))
-                    if edge not in {"N", "S", "E", "W"} or any(type(v) not in (int,float) or not math.isfinite(v) for v in (offset,width)) or width <= 0:
-                        continue
-                    x,z,w,d = room["rect"]
-                    if edge in {"N", "S"}:
-                        line = [x+offset-width/2,z+(d if edge=="S" else 0),x+offset+width/2,z+(d if edge=="S" else 0)]
-                    else:
-                        line = [x+(w if edge=="E" else 0),z+offset-width/2,x+(w if edge=="E" else 0),z+offset+width/2]
-                    openings.append({"level_index":level["index"],"template":level["template"],"room_id":room["id"],"kind":kind,"line":line})
+    openings = plan_openings(revision.model)
     report = ws.review(rid)
     stated = {r.get("id"): r for r in json.loads(revision.requirements_json) if isinstance(r, dict)}
     findings = [{"code": issue.get("code"),
@@ -1046,6 +1163,34 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
     return _admit_generated(store, project_id, actor_id, command, building, ws, source_receipt=source_receipt,
                             on_progress=None,
                             note="اعتماد النسخة المولّدة (البديل " + command["option"] + ") بعد تعديل أحدث · " + marker)
+
+
+def adopt_proposed_size(store, project_id, actor_id, row, expected_head):
+    """Owner's explicit choice: save a kept «مقاس مقترح» as a new draft revision.
+
+    No provider request: the edit was paid for by its job. It is admitted exactly
+    as the edit would have been (the same chat admission: provider-authority fields,
+    roof, plot rules, locks, geometry), against the head the job started from,
+    which must still be the current head. Retrying the same choice returns the
+    same revision."""
+    kept = proposal_of(row)
+    original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else None
+    if kept is None or original is None or original.get("action") != "chat_edit":
+        raise PlanError("PROPOSAL_NOT_FOUND", "لا يوجد مقاس مقترح محفوظ لهذا الطلب.")
+    ws = workspace(store, project_id, actor_id)
+    marker = adoption_marker(row["id"])
+    for revision in ws.history():
+        if (revision.get("note") or "").endswith(marker):
+            return revision["revision_id"]
+    if expected_head is None or ws.head != expected_head or row.get("expected_head") != expected_head:
+        raise PlanError("STALE_REVISION", "تغيّرت النسخة منذ اقتُرح هذا المقاس. افتح آخر نسخة واطلب التعديل من جديد.")
+    from acs_plan_commands import admit_plan_chat_candidate
+    notes = json.loads(canonical(original.get("notes") or [{"text": "مقاس مقترح"}]))
+    notes[-1]["text"] += "\nمقاس مقترح وافق عليه المالك · " + marker
+    admit_plan_chat_candidate(ws, {"action": "chat_edit", "expected_head": expected_head, "notes": notes},
+                              actor_id=actor_id, candidate=json.loads(canonical(kept["building"])))
+    store.save_revision(project_id, actor_id=actor_id, revision=ws.get(ws.head), expected_head=expected_head)
+    return ws.head
 
 
 def set_roof(store, project_id, actor_id, command):

@@ -1,0 +1,439 @@
+{
+ "_source": "Live QA 2026-12-02, plan villa «إطلاق-مخطط» V2 plan_baa371c5e4f1410f8e794b1cc2803a7e (ACS Designer, read-only SQL): brief, requirement rows and ground-floor rooms as stored. meta.room_sizes is the designer's building.json of that run (the tester's download; ACS dropped it at import): the kitchen and store proposals, one kept size and one one-sided entry.",
+ "brief": "فيلا دور واحد (أرضي فقط) على أرض ٣٠٫١٠ × ٢٨٫٤٨ م، حسب المخطط المرفوع.\nأريد نفس التوزيع المرسوم ونفس المقاسات المكتوبة على المخطط لكل غرفة.\nالمدخل الرئيسي من أسفل المخطط، والحديقة الكبيرة يمين المخطط، وموقفان للسيارات أسفل اليمين، والارتدادات ٢ م.",
+ "requirements": [
+  {
+   "id": "stated-level_count",
+   "metric": "level_count",
+   "source": "requested",
+   "evidence": "دور واحد",
+   "expected": 1,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 13,
+    "start": 5
+   }
+  },
+  {
+   "id": "brief-plot-m",
+   "label": "أبعاد الأرض",
+   "shown": "30.1 × 28.48 م",
+   "sides": [
+    30.1,
+    28.48
+   ],
+   "metric": "stated_plot_m",
+   "source": "requested",
+   "evidence": "أرض ٣٠٫١٠ × ٢٨٫٤٨",
+   "expected": 857.25,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 46,
+    "start": 29
+   }
+  },
+  {
+   "id": "brief-setback-m",
+   "side": "all",
+   "label": "الارتداد من كل الجهات",
+   "shown": "2 م على الأقل",
+   "metric": "stated_setback_m",
+   "source": "requested",
+   "evidence": "ارتدادات ٢ م",
+   "expected": 2,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 245,
+    "start": 233
+   }
+  },
+  {
+   "id": "brief-parking-count",
+   "label": "عدد المواقف",
+   "shown": "2",
+   "metric": "stated_parking_count",
+   "source": "requested",
+   "evidence": "وموقفان للسيارات",
+   "expected": 2,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 216,
+    "start": 200
+   }
+  }
+ ],
+ "model": {
+  "meta": {
+   "type": "villa"
+  },
+  "wall_t": 0.2,
+  "wall_h": 3,
+  "floor_height": 3.2,
+  "site": {
+   "w": 30.1,
+   "d": 28.48,
+   "setbacks_m": {
+    "E": 2,
+    "N": 2,
+    "S": 2,
+    "W": 2
+   }
+  },
+  "levels": [
+   {
+    "id": "L0",
+    "name": "الدور الأرضي",
+    "index": 0,
+    "template": "level_0"
+   }
+  ],
+  "floors": {
+   "level_0": {
+    "rooms": [
+     {
+      "id": "level_0_kitchen_1",
+      "name": "مطبخ",
+      "rect": [
+       2.1,
+       2.1,
+       4.7,
+       5.2
+      ],
+      "role": "kitchen"
+     },
+     {
+      "id": "level_0_bedroom_1",
+      "name": "غرفة نوم",
+      "rect": [
+       6.8,
+       2.1,
+       4.2,
+       5.2
+      ],
+      "role": "bedroom"
+     },
+     {
+      "id": "level_0_bathroom_1",
+      "name": "حمام",
+      "rect": [
+       11,
+       4.1,
+       1.8,
+       3.2
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_0_bathroom_2",
+      "name": "حمام",
+      "rect": [
+       12.8,
+       4.1,
+       1.8,
+       3.2
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_0_bedroom_2",
+      "name": "غرفة نوم",
+      "rect": [
+       14.6,
+       2.1,
+       4.2,
+       5.2
+      ],
+      "role": "bedroom"
+     },
+     {
+      "id": "level_0_bathroom_3",
+      "name": "حمام",
+      "rect": [
+       18.8,
+       4.1,
+       2.7,
+       3.2
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_0_master_entry_1",
+      "name": "مدخل الماستر",
+      "rect": [
+       18.8,
+       7.3,
+       2.7,
+       2
+      ],
+      "role": "corridor"
+     },
+     {
+      "id": "level_0_master_bedroom_1",
+      "name": "غرفة نوم ماستر",
+      "rect": [
+       21.5,
+       2.1,
+       4.32,
+       7.2
+      ],
+      "role": "bedroom"
+     },
+     {
+      "id": "level_0_dressing_1",
+      "name": "ملابس",
+      "rect": [
+       25.82,
+       6.6,
+       2.18,
+       2.7
+      ],
+      "role": "dressing"
+     },
+     {
+      "id": "level_0_stair_ne",
+      "name": "درج",
+      "rect": [
+       25.82,
+       2.1,
+       2.18,
+       4.5
+      ],
+      "role": "stairs"
+     },
+     {
+      "id": "level_0_store_1",
+      "name": "مستودع",
+      "rect": [
+       2.1,
+       7.3,
+       2.95,
+       2
+      ],
+      "role": "storage"
+     },
+     {
+      "id": "level_0_corridor_1",
+      "name": "ممر",
+      "rect": [
+       5.05,
+       7.3,
+       13.75,
+       2
+      ],
+      "role": "corridor"
+     },
+     {
+      "id": "level_0_laundry_1",
+      "name": "غسيل",
+      "rect": [
+       3.2,
+       9.3,
+       3.55,
+       2.7
+      ],
+      "role": "laundry"
+     },
+     {
+      "id": "level_0_living_1",
+      "name": "صالة",
+      "rect": [
+       6.75,
+       9.3,
+       8.2,
+       7.45
+      ],
+      "role": "living"
+     },
+     {
+      "id": "level_0_maid_bath_1",
+      "name": "حمام",
+      "rect": [
+       3.2,
+       12,
+       2.05,
+       1.9
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_0_maid_entry_1",
+      "name": "مدخل الخادمة",
+      "rect": [
+       5.25,
+       12,
+       1.5,
+       1.9
+      ],
+      "role": "corridor"
+     },
+     {
+      "id": "level_0_maid_1",
+      "name": "خادمة",
+      "rect": [
+       3.2,
+       13.9,
+       3.55,
+       1.8
+      ],
+      "role": "bedroom"
+     },
+     {
+      "id": "level_0_stair_w",
+      "name": "درج",
+      "rect": [
+       3.2,
+       15.7,
+       3.55,
+       2.75
+      ],
+      "role": "stairs"
+     },
+     {
+      "id": "level_0_lobby_1",
+      "name": "موزع",
+      "rect": [
+       6.75,
+       16.75,
+       2.55,
+       1.7
+      ],
+      "role": "corridor"
+     },
+     {
+      "id": "level_0_bathroom_4",
+      "name": "حمام",
+      "rect": [
+       3.75,
+       18.45,
+       2.55,
+       2.2
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_0_wash_1",
+      "name": "مغاسل",
+      "rect": [
+       6.3,
+       18.45,
+       3,
+       2.2
+      ],
+      "role": "wash"
+     },
+     {
+      "id": "level_0_majlis_1",
+      "name": "مجلس",
+      "rect": [
+       2.1,
+       20.65,
+       7.2,
+       5.2
+      ],
+      "role": "majlis"
+     },
+     {
+      "id": "level_0_dining_1",
+      "name": "طعام",
+      "rect": [
+       9.3,
+       16.75,
+       6.8,
+       4.2
+      ],
+      "role": "dining"
+     },
+     {
+      "id": "level_0_entrance_1",
+      "name": "مدخل",
+      "rect": [
+       9.3,
+       20.95,
+       2.35,
+       2.85
+      ],
+      "role": "entrance"
+     },
+     {
+      "id": "level_0_wash_2",
+      "name": "مغاسل",
+      "rect": [
+       11.65,
+       20.95,
+       2,
+       2.85
+      ],
+      "role": "wash"
+     },
+     {
+      "id": "level_0_bathroom_5",
+      "name": "حمام",
+      "rect": [
+       13.65,
+       20.95,
+       1.9,
+       2.7
+      ],
+      "role": "bathroom"
+     }
+    ]
+   }
+  }
+ },
+ "room_sizes": [
+  {
+   "room_id": "level_0_kitchen_1",
+   "stated": [
+    5.75,
+    5.0
+   ],
+   "quote": "«مطبخ 5.75 × 5.00» (مكتوب على مخطط المالك)",
+   "basis": "clear",
+   "proposed": [
+    4.5,
+    5.0
+   ],
+   "reason": "الصف الشمالي المرسوم طوله 27.60 م بين الوجهين الخارجيين، والمتاح بين ارتدادي الغرب والشرق (2 م لكل منهما كما في وصفك) 26.10 م فقط؛ بعد تضييق الدرج غير المقاس وُضع العجز كله في المطبخ (أكبر عرض صافٍ يتسع: 4.50 م)"
+  },
+  {
+   "room_id": "level_0_bedroom_1",
+   "stated": [
+    4.0,
+    5.0
+   ],
+   "quote": "«غرفة نوم 4.00 × 5.00» (مكتوب على مخطط المالك)",
+   "basis": "clear",
+   "proposed": null,
+   "reason": null
+  },
+  {
+   "room_id": "level_0_store_1",
+   "stated": [
+    4.0,
+    null
+   ],
+   "quote": "«مستودع 4.00» (مكتوب على مخطط المالك)",
+   "basis": "clear",
+   "proposed": [
+    2.75,
+    null
+   ],
+   "reason": "المستودع يقع تحت المطبخ عند الطرف الغربي؛ مع الارتداد الغربي 2 م لا يتسع بين خط الارتداد والممر المؤدي إلى الغسيل وباب المطبخ إلا 2.75 م صافية"
+  },
+  {
+   "room_id": "level_0_corridor_1",
+   "stated": [
+    null,
+    1.8
+   ],
+   "quote": "«ممر 1.80» (مكتوب على مخطط المالك)",
+   "basis": "clear",
+   "proposed": null,
+   "reason": null
+  }
+ ]
+}

@@ -217,12 +217,54 @@ class AuthGatewayTests(unittest.TestCase):
                 return 200, {'id': 'verified-user', 'email': 'n@example.com'}
             if method == 'GET' and path.startswith('/rest/v1/acs_projects?'):
                 return 200, [{'id': 'p1', 'name': 'Existing', 'owner_id': 'verified-user'}]
+            if method == 'GET' and path.startswith('/rest/v1/acs_workspace_jobs?'):
+                return 200, []      # the last-used read (launch test 2026-12-02)
             self.fail('unexpected project creation')
         with patch.object(G, '_request', side_effect=fake):
             status, payload = G._bootstrap_project('real-token', {'name': 'Ignored'})
         self.assertEqual(status, 200)
         self.assertFalse(payload['created'])
         self.assertEqual(payload['project']['id'], 'p1')
+
+    def test_sign_in_opens_the_project_used_last_not_the_oldest(self):
+        # Launch test 2026-12-02 (V-8): with no remembered project (a new device,
+        # or after signing out) the account's oldest project «QA اختبار 1» opened.
+        P1, P2 = '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
+        def answer(job):
+            calls = []
+            def fake(method, path, **kwargs):
+                calls.append(path)
+                if path == '/auth/v1/user':
+                    return 200, {'id': 'u'}
+                if path.startswith('/rest/v1/acs_projects?') and '&id=eq.' + P2 in path:
+                    return 200, [{'id': P2, 'name': 'running design', 'updated_at': '2026-12-02T03:01:51+00:00'}]
+                if path.startswith('/rest/v1/acs_projects?'):
+                    return 200, [{'id': P1, 'name': 'edited last', 'updated_at': '2026-12-02T03:57:06.157018+00:00'}]
+                if path.startswith('/rest/v1/acs_workspace_jobs?'):
+                    return job
+                raise AssertionError(path)
+            with patch.object(G, '_request', side_effect=fake):
+                status, payload = G._bootstrap_project('t', {'name': 'unused'})
+            self.assertEqual(status, 200)
+            self.assertFalse(payload['created'])
+            return payload['project']['id'], calls
+        project, calls = answer((200, []))
+        self.assertEqual(project, P1)
+        listed = next(c for c in calls if c.startswith('/rest/v1/acs_projects?'))
+        self.assertIn('order=updated_at.desc', listed, 'the project saved last, not created first')
+        self.assertNotIn('created_at.asc', listed)
+        # A design started later in another project: that project is the one used last.
+        self.assertEqual(answer((200, [{'project_id': P2, 'created_at': '2026-12-02T04:35:46.045825+00:00'}]))[0], P2)
+        # A job older than the last saved version, or in the same project, changes nothing.
+        self.assertEqual(answer((200, [{'project_id': P2, 'created_at': '2026-12-02T03:00:00+00:00'}]))[0], P1)
+        self.assertEqual(answer((200, [{'project_id': P1, 'created_at': '2026-12-02T05:00:00+00:00'}]))[0], P1)
+        # An unreadable job list, or a bad id in it, still opens the project saved last.
+        self.assertEqual(answer((503, {'error': 'AUTH_UPSTREAM_UNAVAILABLE'}))[0], P1)
+        self.assertEqual(answer((200, [{'project_id': '../x', 'created_at': '2026-12-02T05:00:00+00:00'}]))[0], P1)
+        # A remembered project is opened as it is, with no job read.
+        with patch.object(G, '_request', side_effect=[(200, {'id': 'u'}), (200, [{'id': P1}])]) as request:
+            self.assertEqual(G._bootstrap_project('t', {'project_id': P1})[1]['project']['id'], P1)
+            self.assertEqual(request.call_count, 2)
 
     def test_duplicate_authorization_headers_are_rejected_fail_closed(self):
         scope = {'headers': [

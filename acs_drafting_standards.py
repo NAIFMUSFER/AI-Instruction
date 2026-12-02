@@ -209,8 +209,20 @@ SITE_LAYERS = {
     "A-SITE-GATE": {"desc": "Site: gates on the plot line", "aci": 7, "lw": 0.7, "lt": "CONTINUOUS", "svg": "#33463c"},
     "A-SITE-IDEN": {"desc": "Site: feature names and pool sizes", "aci": 2, "lw": 0.18, "lt": "CONTINUOUS",
                     "svg": "#14507a"},
+    # Launch test 2026-12-02 (C-2): a ramp and steps are drawn as themselves, not as
+    # planting: their own tone, the steps' treads and the way up as an arrow.
+    "A-SITE-RAMP": {"desc": "Site: ramps (outline and the way up)", "aci": 33, "lw": 0.25, "lt": "CONTINUOUS",
+                    "svg": "#8a6a3c", "fill": "#efe2c8"},
+    "A-SITE-STRS": {"desc": "Site: steps (outline, treads and the way up)", "aci": 33, "lw": 0.25, "lt": "CONTINUOUS",
+                    "svg": "#6e5a3e", "fill": "#e9dfcf"},
 }
 SITE_KIND_LAYERS = {"paving": "A-SITE-PAVE", "deck": "A-SITE-DECK", "green": "A-SITE-PLNT", "pool": "A-SITE-POOL"}
+SITE_ACCESS_LAYERS = {"ramp": "A-SITE-RAMP", "steps": "A-SITE-STRS"}
+
+
+def site_kind_layer(kind: str) -> str:
+    """The A-SITE-* layer of a site feature kind: a surface, a ramp or steps."""
+    return SITE_KIND_LAYERS[kind] if kind in SITE_KIND_LAYERS else SITE_ACCESS_LAYERS[kind]
 
 
 def layer_spec(name: str) -> dict:

@@ -361,7 +361,7 @@ async function quickCase(page,press,context){
  assert.match(fs.readFileSync(await notes.path(),'utf8'),/وسّع هذه الغرفة مترًا واحدًا نحو الشرق/);
  // «تنفيذ التعديلات» asks the AI: here it only carries the notes to the member's written edit.
  assert.equal(await page.locator('#bNotesApply').textContent(),'انقلها إلى «تعديل بالكتابة» في مشروعي');
- assert.match(await page.locator('#notesApplyHint').textContent(),/لا يُرسل شيء من هذه الصفحة.+تقرأ تكلفة التعديل وترسله أنت/);
+ assert.match(await page.locator('#notesApplyHint').textContent(),/لا يُرسل شيء من هذه الصفحة.+ترى تكلفة التعديل وتؤكّده قبل إرساله/);
  const paid=await stats(backend);
  workspaceActions.length=0;
  await page.locator('#bNotesApply').scrollIntoViewIfNeeded();await press('#bNotesApply');
@@ -370,6 +370,16 @@ async function quickCase(page,press,context){
  const request=await page.locator('#cwChat').inputValue();
  assert.match(request,/^نفّذ ملاحظات المهندس التالية على التصميم/);assert.ok(request.includes(' · '+noted+': وسّع هذه الغرفة مترًا واحدًا نحو الشرق')&&/\n1\. تعديل · /.test(request),'the note with its room by name: '+request);
  assert.ok(!workspaceActions.includes('chat_edit'),'nothing is sent until the member sends it: '+workspaceActions);
+ // Sending is the member's own written edit: it stops at its cost confirmation, and cancelling sends nothing.
+ await page.locator('#cwEditApprovalConfirm').check();
+ await page.locator('#cwChatSubmit').scrollIntoViewIfNeeded();await press('#cwChatSubmit');
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'إرسال التعديل إلى الذكاء الاصطناعي؟');
+ assert.match(await page.locator('#cwPaidConfirmText').textContent(),/التكلفة: حتى /,'the confirmation states the cost');
+ await press('#cwCancelGenerate');
+ await statusHas(page,'لم يُرسل التعديل');
+ assert.ok(!workspaceActions.includes('chat_edit'),'cancelled: nothing sent');
+ assert.equal(await page.locator('#cwChat').inputValue(),request,'the notes stay in the box');
  assert.deepEqual(await stats(backend),paid,'and nothing paid started');
  await shot(page,tag+'-7-notes-in-project');
  // Opened again from step ٤, the plain way back lands on step ٤ of the same version.

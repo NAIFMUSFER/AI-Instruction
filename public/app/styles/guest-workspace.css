@@ -328,3 +328,11 @@ body.acs-guest-fallback-active::after{display:none!important}
 @media (max-width: 820px) {
   #guestRoomCard { inset-inline:12px; inset-block-end:calc(76px + env(safe-area-inset-bottom,0px)); width:auto; }
 }
+/* While the 3D only loads: a short card, not the schematic and its retry
+   (launch test 2026-12-02: it flashed for ~3 s on a phone as if the 3D had failed). */
+#acsGuestFallback[data-engine-state=loading]{display:flex;align-items:center;justify-content:center}
+#acsGuestFallback .guest-fallback-loading{min-width:min(320px,100%);text-align:center}
+#acsGuestFallback .guest-fallback-spinner{display:block;width:28px;height:28px;margin:10px auto 0;border:3px solid var(--ui-border,#38506a);border-top-color:var(--ui-primary,#1f5c4a);border-radius:50%;animation:acs-guest-spin 1s linear infinite}
+@keyframes acs-guest-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#acsGuestFallback .guest-fallback-spinner{animation:none}}
+#acsGuestFallback .guest-fallback-loading .guest-fallback-brand{color:var(--ui-primary,#1f5c4a);margin:0;letter-spacing:3px}

@@ -671,7 +671,7 @@ function openMemberStudio(member, ui) {
     finishes.after(note);
   }
   // Engineer notes: «تنفيذ التعديلات» would ask the AI. From here the unexecuted notes go,
-  // as text, to «تعديل بالكتابة» in the project: its cost is stated there and the member sends it.
+  // as text, to «تعديل بالكتابة» in the project, where the cost is confirmed before it is sent.
   const apply = $('bNotesApply'), hint = $('notesApplyHint');
   if (apply) {
     apply.textContent = 'انقلها إلى «تعديل بالكتابة» في مشروعي';
@@ -686,7 +686,7 @@ function openMemberStudio(member, ui) {
     };
   }
   if (hint) {
-    hint.textContent = 'لا يُرسل شيء من هذه الصفحة. تُنقل ملاحظاتك غير المنفّذة نصًا إلى «تعديل بالكتابة» في مشروعك؛ هناك تقرأ تكلفة التعديل وترسله أنت.';
+    hint.textContent = 'لا يُرسل شيء من هذه الصفحة. تُنقل ملاحظاتك غير المنفّذة نصًا إلى «تعديل بالكتابة» في مشروعك؛ هناك ترى تكلفة التعديل وتؤكّده قبل إرساله.';
     hint.hidden = false;
   }
   A.setModel(building);
@@ -753,7 +753,9 @@ function introCard() {
   const outside = e => { if (!card.contains(e.target)) close(); };
   document.addEventListener('pointerdown', outside, true);
   card.querySelector('#guestIntroClose').addEventListener('click', () => close(true));
-  card.querySelector('#guestIntroSample').addEventListener('click', () => close(true));
+  // Launch test 2026-12-02: «تجوّل في المثال» only closed the card. It starts the
+  // walk at the example's entrance (as soon as the example is drawn).
+  card.querySelector('#guestIntroSample').addEventListener('click', () => { close(true); walkTheExample(); });
   card.querySelector('#guestIntroStart').addEventListener('click', () => { try { localStorage.setItem(INTRO_KEY, '1'); } catch {} });
   card.addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
   // Review 2026-11-30 (#28): appended last, «ابدأ مجانًا» was the 49th Tab stop
@@ -763,6 +765,17 @@ function introCard() {
   const skips = document.querySelectorAll('body > a.acs-skip');
   if (skips.length) skips[skips.length - 1].after(card);
   else document.body.prepend(card);
+}
+function walkTheExample() {
+  const banner = $('acsGuestBanner');
+  if (!banner || banner.dataset.recovery === 'complete') { A.startWalk?.(); return; }
+  const observer = new MutationObserver(() => {
+    if (banner.dataset.recovery !== 'complete') return;
+    observer.disconnect();
+    A.startWalk?.();
+  });
+  observer.observe(banner, { attributes: true, attributeFilter: ['data-recovery'] });
+  setTimeout(() => observer.disconnect(), 60000);
 }
 function A_AUTH_SCOPE() { return window.ACS_AUTH.storageScope(); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openGuestWorkspace);

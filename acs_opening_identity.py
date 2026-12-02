@@ -95,6 +95,70 @@ def inherited_collisions(model, building_id="bld_0"):
             if i["code"] == "ID_COLLISION"}
 
 
+def rekey_new_openings(before, reply, inherited=None, building_id="bld_0"):
+    """Give a fresh ID to each opening the reply ADDED under an ID already taken.
+
+    Live 2026-12-02 (job d775114c, P-3): a designer plan names its openings per
+    room («d1», «d2»… in every room). An edit that added a door wrote the next
+    room-local name («d2» in a room with one door, «d5» on the hall), which the
+    whole building already used; the reply then failed as invalid after a paid
+    five-minute call, and the owner got no edit.
+
+    Only an opening new to its room is renamed: one whose (template, room, kind,
+    ID) the source does not hold, with a valid-looking ID that now repeats
+    beyond what the source repeated (``inherited``) or names a room, level or
+    space. Every opening the source had keeps its ID untouched, so a copy of an
+    existing opening in the same room, a missing ID, a malformed or derived ID,
+    or a changed allocator still fails closed in :func:`stabilise_opening_ids`.
+    Returns the paths renamed."""
+    inherited = inherited or {}
+    held = {}
+    for t, room in _all_rooms(before):
+        for key in ("doors", "windows"):
+            for op in room.get(key) or []:
+                if isinstance(op, dict) and isinstance(op.get("id"), str):
+                    k = (t, room.get("id"), key, op["id"])
+                    held[k] = held.get(k, 0) + 1
+    reserved = {building_id, "site", "__proto__", "constructor", "prototype"}
+    for t, room in _all_rooms(reply):
+        reserved.update([str(room.get("id")), room.get("space_id") or _space_key(building_id, t, room.get("id"))])
+    for lv in reply.get("levels") or []:
+        if isinstance(lv, dict):
+            reserved.add(lv.get("id") or "%s.flr_%s" % (building_id, lv.get("index", 0)))
+    counts = _opening_id_counts(reply)
+    used = set(counts) | reserved
+    seen, fresh, changed = {}, [], []
+    for t, room in _all_rooms(reply):
+        for key in ("doors", "windows"):
+            for i, op in enumerate(room.get(key) or []):
+                oid = op.get("id") if isinstance(op, dict) else None
+                if not isinstance(oid, str) or not oid:
+                    continue
+                k = (t, room.get("id"), key, oid)
+                seen[k] = seen.get(k, 0) + 1
+                if seen[k] <= held.get(k, 0):
+                    continue                      # the source's own opening
+                if k in held:
+                    continue                      # a second copy in the same room: ambiguous, fails closed
+                if counts.get(oid, 0) <= inherited.get(oid, 1) and oid not in reserved:
+                    continue                      # new and unique (or within the source's repeats)
+                if re.search(r'''[@\s\x00-\x1f\x7f-\x9f﻿<>"'\\]''', oid) or \
+                        any(oid.startswith(ns) for ns in DERIVED_NS):
+                    continue                      # malformed: never repaired
+                fresh.append((t, room, key, i, op))
+    for t, room, key, i, op in fresh:
+        base = "%s.%s_%s" % (room.get("id"), key[:-1], re.sub(r"[^A-Za-z0-9_-]", "", str(op["id"]))[:40] or "new")
+        candidate, n = base, 1
+        while candidate in used:
+            n += 1
+            candidate = "%s_%d" % (base, n)
+        counts[op["id"]] -= 1
+        op["id"] = candidate
+        used.add(candidate)
+        changed.append("floors.%s.rooms.%s.%s[%d].id" % (t, room.get("id"), key, i))
+    return changed
+
+
 def stabilise_opening_ids(model, building_id="bld_0", inherited=None):
     """Explicit, idempotent migration on a candidate/new model, never on saved history.
 

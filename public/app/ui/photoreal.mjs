@@ -49,6 +49,9 @@ export const viewLabel=(view,pool=null)=>view==='pool'&&pool===false?NO_POOL:VIE
 const DEFAULT_PRICES={image:.08,album:.48};
 const POLL_MS=3000,POLL_LIMIT_MS=11*60*1000,ALBUM_LIMIT_MS=22*60*1000,START_TIMEOUT_MS=90000,FILE_TIMEOUT_MS=60000;
 const LIGHT_NAMES=Object.fromEntries(LIGHTING);
+// Rule 5 (live QA 2026-12-02: «مجاني» on one card, dollars here): every AI action
+// says the same thing of its cost to the owner. Each image's value is shown too.
+export const FREE='مجانًا في الفترة التجريبية';
 const FALLBACK='تعذّر إعداد الصورة الواقعية الآن. حاول مرة أخرى بعد قليل.';
 // Refusals after which the album's other views are not sent.
 const ALBUM_STOP=new Set(['PHOTOREAL_PAUSED','PHOTOREAL_PROVIDER_KEY','PHOTOREAL_PROVIDER_CREDIT','PHOTOREAL_ALBUM_CLOSED','PHOTOREAL_NOT_CONFIGURED','PHOTOREAL_IN_PROGRESS','AUTH_REQUIRED']);
@@ -387,12 +390,14 @@ export function createRenderGallery(panel,{projectId,request=client(projectId),p
 
 // A choice before a paid action: what it does, what it costs and what is left
 // today; resolves with the choice, or null when cancelled.
-function confirmDialog(title,build,startLabel){
+// `alt` {label, value}: a second way on (opening the other model first), chosen as `value`.
+function confirmDialog(title,build,startLabel,alt=null){
   return new Promise(resolve=>{
     const dialog=newDialog(title,'pr-confirm');let chosen=null;
     const read=build(dialog);
     const actions=el('div',null,dialog,'cw-actions');
     const go=el('button',startLabel,actions,'cw-primary pr-start');go.type='button';
+    if(alt){const other=el('button',alt.label,actions,'pr-alt');other.type='button';other.addEventListener('click',()=>{chosen=alt.value;dialog.close();});}
     const cancel=el('button','إلغاء',actions);cancel.type='button';
     go.addEventListener('click',()=>{chosen=read();dialog.close();});
     cancel.addEventListener('click',()=>dialog.close());
@@ -442,7 +447,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   function idle(){
     if(enabled===false){say('الخدمة غير مفعّلة بعد.');return;}
     const left=unlimited?'':leftToday(remaining,perDay);
-    say('تُرسل لقطة هذا العرض كما تراه إلى خدمة fal.ai لتصير صورة واقعية للعرض فقط (نحو '+money(prices.image)+' للصورة).'+left,remaining===0&&!unlimited);
+    say('تُرسل لقطة هذا العرض كما تراه إلى خدمة fal.ai لتصير صورة واقعية للعرض فقط (نحو '+money(prices.image)+' للصورة، '+FREE+'، وتؤكدها قبل الإرسال).'+left,remaining===0&&!unlimited);
   }
   function apply(data){
     enabled=data.enabled===true;unlimited=data.unlimited===true;remaining=Number.isInteger(data.remaining)?data.remaining:null;
@@ -510,9 +515,23 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
     if(e?.code==='PHOTOREAL_ACCOUNT_DAILY_LIMIT'){remaining=0;sync();}
     if(e?.code==='PHOTOREAL_ALBUM_DAILY_LIMIT'){albumsLeft=0;sync();}
   };
+  // Rule 5 (live QA 2026-12-02): the single image starts only once confirmed with its
+  // cost, as the album does. C-8: in the other model's view the first press opened
+  // that model and drew nothing, silently; now the owner chooses: the view he sees,
+  // or the other model first (nothing sent, no cost).
   go.addEventListener('click',async()=>{
     if(working||enabled===false)return;
-    if(await moveTo('single'))return;
+    const elsewhere=!!switchSource&&preferred!==source;
+    const choice=await confirmDialog('صورة واقعية بالذكاء الاصطناعي',dialog=>{
+      el('p','تُرسل لقطة العرض كما تراه الآن إلى خدمة fal.ai لتصير صورة واقعية للعرض فقط، ولا يتغيّر تصميمك.',dialog);
+      if(elsewhere)el('p','تراه الآن من '+MODEL_NAMES[source]+'، والالتقاط المختار من '+MODEL_NAMES[preferred]+'. ابدأ الصورة مما تراه الآن، أو افتح '+MODEL_NAMES[preferred]+' أولًا لتضع الكاميرا فيه (لا يُرسل شيء).',dialog,'pr-line');
+      el('p','الإضاءة: '+(LIGHT_NAMES[lighting]||''),dialog,'pr-line');
+      el('p','التكلفة التقريبية: نحو '+money(prices.image)+' للصورة، '+FREE+'.',dialog,'pr-line pr-cost');
+      if(!unlimited&&Number.isInteger(remaining))el('p','متبقٍّ لك اليوم: '+arabicNumber(remaining)+(perDay?' من '+arabicNumber(perDay):'')+' صورة.',dialog,'pr-line');
+      return ()=>'here';
+    },'ابدأ الصورة',elsewhere?{label:'افتح '+MODEL_NAMES[preferred]+' أولًا',value:'move'}:null);
+    if(!choice||working)return;
+    if(choice==='move'){await moveTo('single');return;}
     working=true;sync();
     try{await single();}catch(e){refused(e);}
   });
@@ -567,6 +586,7 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
       el('p','يضبط العرض ست زوايا بنفسه ثم يعيد الكاميرا إلى حيث تركتها: '+names+'.',dialog);
       el('p','الإضاءة: '+(LIGHT_NAMES[lighting]||''),dialog,'pr-line');
       el('p','التكلفة التقريبية: نحو '+money(prices.album)+' (٦ × '+money(prices.image)+').',dialog,'pr-line pr-cost');
+      el('p','وهي '+FREE+'؛ لا يُخصم منك شيء.',dialog,'pr-line');
       if(!unlimited&&albumsLeft!=null)el('p','متبقٍّ لك اليوم: '+arabicNumber(albumsLeft)+(albumsPerDay?' من '+arabicNumber(albumsPerDay):'')+' ألبوم.',dialog,'pr-line');
       el('p','تُرسل اللقطات الست إلى خدمة fal.ai لتصير صورًا واقعية للعرض فقط.',dialog,'cw-muted');
       return ()=>true;
