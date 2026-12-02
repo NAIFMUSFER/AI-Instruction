@@ -1603,6 +1603,47 @@ photoreal process ledger are separate. Measured in
 fallback) and on PostgreSQL in `tests/remediation/test_rate_limit_postgres.py`,
 where 24 connections of one member at once take exactly the hour's 8 places.
 
+## A job's token ended mid-job and held the project (launch test 2026-12-02)
+
+The server runs a workspace job with the member's own access token (it holds no
+service key), and a Supabase access token lasts one hour. A chat edit started at
+03:56:42 with a token signed in about an hour earlier; at 04:01:57 the worker was
+refused (`PROJECT_ACCESS_DENIED`), and the same ended token could not write the
+failure, so the row stayed `RUNNING`. The page was told `INTERRUPTED` («توقف
+الخادم أثناء المهمة… يمكنك إرسال الطلب مرة أخرى»), and the resend was refused
+with `GENERATION_IN_PROGRESS` for 35 minutes (`acs_release_stale_job`). The
+server had not restarted. The QA account is shared, and a sign-out called
+Supabase's logout with its default global scope, which revoked every device's
+refresh token.
+
+* **A job never starts with a token that ends first.** The page renews its
+  session before any request that starts a job (`generate`, `chat_edit`,
+  `read_brief`, `resume`, `design`) when less than 35 minutes are left
+  (`connected-workspace.mjs`, `ACS_AUTH.freshSession(minSeconds)`). The server
+  refuses a start (`generate`, `chat_edit`, `read_brief`, `resume`) whose token's
+  `exp` leaves less than the worker deadline (`WORKSPACE_JOB_TIMEOUT_S`) plus
+  120 s, before any row, quota or provider call: `SESSION_REFRESH_REQUIRED`
+  (401, Arabic); the page then renews and sends the same start once more. A
+  design is not refused: each poll advances it with that poll's own token.
+* **A dead job of this process frees its project at once.** A `RUNNING` row
+  with this process's `WORKER_ID` whose job it no longer runs is over. The
+  receipt the worker could not write is kept in the process and written by the
+  next request of the project with its member's token, so the row holds the
+  real outcome; otherwise `public.acs_release_dead_job`
+  (`supabase/migrations/20261202120000_acs_release_dead_job.sql`, applied by
+  the general manager) marks it `FAILED` / `PROVIDER_OUTCOME_UNKNOWN`. Until
+  that function is applied (PostgREST 404, `PGRST202`) an unknown outcome waits
+  for the 35-minute release, as before.
+* **The owner reads why.** A job refused for the member's sign-in says
+  «انتهت جلسة دخولك أثناء المهمة، فتوقفت ولم تُحفظ منها نسخة جديدة. يمكنك إرسال
+  الطلب مرة أخرى.», not «توقف الخادم».
+* **Sign-out is for this device only** (`/auth/v1/logout?scope=local`), a
+  product decision: signing out on one device no longer signs out the others.
+
+Measured in `tests/remediation/test_job_token_lifetime.py`,
+`tests/remediation/test_job_start_token.js`, `tests/remediation/test_auth_gateway.py`
+and on PostgreSQL in `tests/remediation/test_release_dead_job_postgres.py`.
+
 ## Scene complexity, compiler visibility and floor scalability (F-48)
 
 * **`SCENE_LIMITS`** — one frozen, exported, tested contract
@@ -2199,9 +2240,9 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,714 B** |
-| first-party JavaScript, all modules | **3,168,191 B in 69 modules** |
-| account/sign-in entry (static modules + boot) | **637,116 B** |
-|   of which core modules | **563,937 B in 22 modules** |
+| first-party JavaScript, all modules | **3,169,388 B in 69 modules** |
+| account/sign-in entry (static modules + boot) | **638,313 B** |
+|   of which core modules | **564,855 B in 22 modules** |
 | additional when the local guest studio is entered | **1,808,877 B in 31 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **248,665 B in 4 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |

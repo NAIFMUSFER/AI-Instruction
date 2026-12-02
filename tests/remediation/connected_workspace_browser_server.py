@@ -419,7 +419,7 @@ def application(database,designer=False):
             selected=query.get('id',[None])[0]
             rows=[p for p in projects if selected is None or selected=='eq.'+p['id']]
             return 200,rows[:1] if query.get('limit')==['1'] else rows
-        if path=='/auth/v1/logout':return 200,{}
+        if path=='/auth/v1/logout?scope=local':return 200,{}   # this device only
         # Project and account deletion (audit DB-01): the RPCs and the Storage call
         # in the order acs_auth_gateway sends them; the real authorisation is
         # tested on PostgreSQL in test_project_delete_postgres.py.

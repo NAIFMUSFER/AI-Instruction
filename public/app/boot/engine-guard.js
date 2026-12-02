@@ -172,9 +172,12 @@
     closePrivateProject();
     try{localStorage.removeItem(SESSION_KEY);localStorage.removeItem(PROJECT_KEY);localStorage.removeItem(RECOVERY_KEY);localStorage.removeItem("acs_user");}catch(e){}
   }
-  async function freshSession(){
+  // minSeconds: how long the token must still last (at least a minute). A
+  // workspace job runs with the token it starts with, so a start asks for one
+  // that outlives the job (connected-workspace.mjs); Infinity renews in any case.
+  async function freshSession(minSeconds){
     var s=loadSession();if(!s)return null;
-    if(Number(s.expires_at)>Math.floor(Date.now()/1000)+60)return s;
+    if(Number(s.expires_at)>Math.floor(Date.now()/1000)+Math.max(60,Number(minSeconds)||0))return s;
     if(refreshFlight)return refreshFlight;
     var epoch=sessionEpoch, token=s.refresh_token;
     refreshFlight=(async function(){
