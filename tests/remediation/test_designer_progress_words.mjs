@@ -53,3 +53,29 @@ const server = spawnSync('python3', ['-c', 'import json,sys;import acs_designer_
 assert.equal(server.status, 0, server.stderr);
 assert.deepEqual(counts.map(n => designsText(n)), JSON.parse(server.stdout));
 console.log('PASS the free trial\'s designs a day in Arabic counting, as the server words its refusal');
+
+// Launch test 2026-12-02: «آخر تحديث من الخادم قبل 0 ثانية» and «قبل 3 ثانية».
+// A fresh answer is «الآن»; after that the seconds and minutes are counted in Arabic.
+const {secondsAgoText, designStepText} = vm.runInContext('({secondsAgoText,designStepText})', context);
+const ago = {0: 'الآن', 3: 'الآن', 4.9: 'الآن', 5: 'قبل 5 ثوانٍ', 10: 'قبل 10 ثوانٍ', 11: 'قبل 11 ثانية', 59: 'قبل 59 ثانية',
+  60: 'قبل دقيقة واحدة', 130: 'قبل دقيقتين', 300: 'قبل 5 دقائق', 900: 'قبل 15 دقيقة'};
+for (const [n, text] of Object.entries(ago)) assert.equal(secondsAgoText(Number(n)), text, n + ' seconds');
+for (const odd of [-3, NaN, undefined, null]) assert.equal(secondsAgoText(odd), 'الآن', String(odd));
+for (const n of [0, 1, 2, 3, 4, 6, 9, 10]) assert.doesNotMatch(secondsAgoText(n), /قبل \d+ ثانية/, 'never «قبل ' + n + ' ثانية»');
+console.log('PASS the last answer from the server: «الآن», then seconds and minutes in Arabic counting');
+
+// Launch test 2026-12-02: one phase line for all 34 minutes. Under it, the independent
+// grader's rounds, only as the server reports them (progress.reviews); nothing is guessed.
+assert.equal(designStepText('LAYOUT', {completed: 10, total: 30}), '', 'a server that reports no rounds: nothing said');
+assert.equal(designStepText('LAYOUT', null), '');
+assert.equal(designStepText('LAYOUT', {completed: 3, total: 30, reviews: 0, revising: false, rounds: 3}),
+  'المصمم يعمل على تصميمه الأول؛ لم تبدأ المراجعة المستقلة بعد.');
+assert.equal(designStepText('REVIEW', {completed: 15, total: 30, reviews: 0, revising: false, rounds: 3}), 'المراجعة المستقلة: الجولة 1 من 3.');
+assert.equal(designStepText('LAYOUT', {completed: 25, total: 30, reviews: 1, revising: true, rounds: 3}),
+  'أعاد المقيّم المستقل التصميم للتحسين بعد الجولة 1 من 3، والمصمم يحسّنه الآن.');
+assert.equal(designStepText('REVIEW', {completed: 31, total: 30, reviews: 2, revising: false, rounds: 3}), 'المراجعة المستقلة: الجولة 3 من 3.');
+assert.equal(designStepText('REVIEW', {completed: 40, total: 30, reviews: 5, rounds: 3}), 'المراجعة المستقلة: الجولة 3 من 3.', 'never past the last round');
+assert.equal(designStepText('SAVING', {reviews: 1, rounds: 3}), '');
+for (const progress of [{reviews: 0, rounds: 3}, {reviews: 1, revising: true, rounds: 3}])
+  assert.doesNotMatch(designStepText('LAYOUT', progress), /[A-Za-z٠-٩]/, 'plain Arabic, one digit style');
+console.log('PASS under a long design\'s phase line: the grader\'s rounds as the server reports them, and nothing when it does not');

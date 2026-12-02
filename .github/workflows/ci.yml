@@ -927,6 +927,9 @@ jobs:
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
+            tests/remediation/test_guest_walk.cjs \
+            tests/remediation/test_guest_warehouse_plan.cjs \
+            tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
             tests/remediation/test_plan_upload_browser.cjs \
             tests/remediation/test_approved_viewer_browser.cjs \
@@ -934,6 +937,7 @@ jobs:
             tests/remediation/test_launch_deliverables_browser.cjs \
             tests/remediation/test_launch_plan_browser.cjs \
             tests/remediation/test_designer_journey_browser.cjs \
+            tests/remediation/test_designer_waiting_browser.cjs \
             tests/remediation/test_designer_reimport_browser.cjs \
             tests/remediation/test_realism_browser.cjs \
             tests/remediation/test_navigable_realism_browser.cjs \

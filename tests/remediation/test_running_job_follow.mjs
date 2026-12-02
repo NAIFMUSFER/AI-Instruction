@@ -16,24 +16,39 @@ const fStart=source.indexOf('function followRunning(){'),fEnd=source.indexOf('\n
 assert.ok(fStart>0&&fEnd>fStart,'the follow helper is found');
 const follow=source.slice(fStart,fEnd);
 
-function open({stored=null,running}){
-  const begun=[];let polled=0;
+function open({stored=null,running,brief=''}){
+  const begun=[],inputs=[];let polled=0;
+  const box={value:brief,dispatchEvent:event=>inputs.push(event.type)};
   const context=vm.createContext({
     localStorage:{getItem:()=>stored?JSON.stringify(stored):null},jobKey:()=>'job',
-    state:{running_job:running},pendingJob:null,Date,Number,JSON,
+    state:{running_job:running},pendingJob:null,Date,Number,JSON,Event:class{constructor(type){this.type=type;}},
     beginJob(id,saved){begun.push({id,saved:JSON.parse(JSON.stringify(saved))});context.pendingJob=id;},
-    $:()=>({hidden:true}),setBusy(){},safeError(){},autoPoll:async()=>{polled++;},
+    $:id=>id==='cwBrief'?box:{hidden:true},setBusy(){},safeError(){},autoPoll:async()=>{polled++;},
   });
   vm.runInContext(follow+restore,context);
-  return {begun,polled};
+  return {begun,polled,box,inputs};
 }
 const JOB='3cd9ccbe-2bd5-4d8c-9749-042099a2eeb1';
 {
+  // Launch test 2026-12-02: the clock counts from the job's start and says so
+  // («الوقت منذ إرسال الطلب»), on any device; the job's kind travels with it.
   const at='2026-11-28T19:59:16.492707+00:00';
-  const {begun,polled}=open({running:{id:JOB,design:true,created_at:at}});
-  assert.deepEqual(begun,[{id:JOB,saved:{startedAt:Date.parse(at),fromSubmission:false,design:true}}]);
+  const {begun,polled}=open({running:{id:JOB,design:true,created_at:at,kind:'design'}});
+  assert.deepEqual(begun,[{id:JOB,saved:{startedAt:Date.parse(at),fromSubmission:true,design:true,kind:'design'}}]);
   assert.equal(polled,1,'it is polled at once');
   console.log('PASS: opening the project follows its running design, timed from when it started');
+}
+{
+  // Launch test 2026-12-02: another device found the description box empty.
+  const brief='فيلا من دورين على أرض ٢٠×٣٠ م';
+  const filled=open({running:{id:JOB,design:true,created_at:'2026-11-28T19:59:16Z',kind:'design',brief}});
+  assert.equal(filled.box.value,brief,'the brief the design was given comes back to an empty box');
+  assert.deepEqual(filled.inputs,['input'],'as typed: the editor and counters follow it');
+  const kept=open({running:{id:JOB,design:true,created_at:'2026-11-28T19:59:16Z',kind:'design',brief},brief:'وصفي الحالي'});
+  assert.equal(kept.box.value,'وصفي الحالي','a description already in the box is never replaced');
+  const edit=open({running:{id:JOB,design:false,created_at:'2026-11-28T19:59:16Z',kind:'chat_edit',brief:'وسّع المجلس'}});
+  assert.equal(edit.box.value,'','a written edit\'s request is not a description');
+  console.log('PASS: the running design\'s description fills an empty box, never a written one');
 }
 {
   const {begun}=open({stored:{jobId:'saved-here',startedAt:1},running:{id:JOB,design:true,created_at:null}});

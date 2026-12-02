@@ -581,3 +581,13 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
  #designWorkspace .pr-more button{font-size:13px}
  #designWorkspace .pr-dialog{padding:14px}
 }
+/* A job running for this project (launch test 2026-12-02): step ٢ says so instead
+   of offering the paid quick alternatives, and an empty step ٣ says its review comes
+   when the job is done. connected-workspace.mjs syncRunning sets cw-job-running. */
+#cwRunningNote{display:none}
+#designWorkspace.cw-job-running #cwRunningNote{display:block}
+#designWorkspace.cw-job-running [data-step-panel="2"]>:not(#cwRunningNote){display:none!important}
+#cwReviewEmpty .cw-review-running{display:none}
+#designWorkspace.cw-job-running #cwReviewEmpty .cw-review-running{display:block}
+#designWorkspace.cw-job-running #cwReviewEmpty .cw-review-idle{display:none}
+#cwJobStep{margin:2px 0 6px;font-size:14px;color:var(--ui-text,#1b2420)}

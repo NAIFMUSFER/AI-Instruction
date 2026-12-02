@@ -226,6 +226,14 @@ def designer_stand_in():
                     for sid in self.running():
                         self.sessions[sid].update(outcome_evaluations=[{'result':'evaluating','iteration':0}],
                                                   usage={'active_seconds':900})
+                elif op=='revise':
+                    # The grader sent the first iteration back to be improved; the
+                    # agent works on the second (launch test 2026-12-02: one phase
+                    # line for 34 minutes, the rounds now said under it).
+                    for sid in self.running():
+                        self.sessions[sid].update(outcome_evaluations=[{'result':'needs_revision','iteration':0},
+                                                                       {'result':'running','iteration':1}],
+                                                  usage={'active_seconds':1500})
                 elif op=='long':
                     # Past the usual 15 to 30 minutes (live 2026-11-29: a hospital ran 40).
                     for sid in self.running():
@@ -439,6 +447,12 @@ def application(database,designer=False):
             selected=query.get('id',[None])[0]
             rows=[p for p in projects if selected is None or selected=='eq.'+p['id']]
             return 200,rows[:1] if query.get('limit')==['1'] else rows
+        if path.startswith('/rest/v1/acs_workspace_jobs?'):
+            # The account's latest job, newest first (acs_auth_gateway._last_used:
+            # a sign-in opens the project used last, launch test 2026-12-02).
+            with sqlite3.connect(database) as con:
+                latest=[json.loads(row[0]) for row in con.execute('select document from ci_jobs order by rowid desc limit 1')]
+            return 200,[{'project_id':d.get('project_id'),'created_at':d.get('created_at')} for d in latest]
         if path=='/auth/v1/logout?scope=local':return 200,{}   # this device only
         # Project and account deletion (audit DB-01): the RPCs and the Storage call
         # in the order acs_auth_gateway sends them; the real authorisation is

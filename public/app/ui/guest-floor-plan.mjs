@@ -2,6 +2,7 @@
 // level. Colours, index labels and scale annotations belong only to the drawing.
 import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stairs.mjs';
 import { clearRoomSize } from '../core/room-dimensions.mjs';
+import { spaceName } from '../core/plan-labels.mjs';
 
 const units = {
   east: { name: 'الشقة الشرقية', fill: '#e5efeb' },
@@ -51,10 +52,15 @@ function floorData(packet, model) {
       const unit = source.unit_id === 'east' || source.unit_id === 'west' ? source.unit_id : 'shared';
       let clear = null;
       try { if (validRect(source.rect)) clear = clearRoomSize(source, rooms, model); } catch {}
-      return { ...room, displayName: String(source.name || room.name || room.space_id), unit,
+      return { ...room, displayName: spaceName(source.name, source.id ?? room.name ?? room.space_id, source.role), unit,
         ...(clear ? {clearW: clear[0], clearD: clear[1]} : {}) };
-    })
-    .sort((a,b) => a.z - b.z || a.x - b.x || a.displayName.localeCompare(b.displayName, 'ar'));
+    });
+  // A space that holds the others (the warehouse hall around its zones) is the
+  // outline of the drawing: numbered last, and not named over the zones inside it.
+  for (const room of spaces) room.container = spaces.filter(other => other !== room &&
+    other.x >= room.x - 0.001 && other.z >= room.z - 0.001 && other.x + other.w <= room.x + room.w + 0.001 &&
+    other.z + other.d <= room.z + room.d + 0.001).length >= 2;
+  spaces.sort((a,b) => a.container - b.container || a.z - b.z || a.x - b.x || a.displayName.localeCompare(b.displayName, 'ar'));
   const bounds=axisBounds(spaces);
   const emptyCourtyards=courtyards.filter(court=>{
     const [x,z,w,d]=court.rect;
@@ -152,12 +158,12 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   spaces.forEach((room,index) => {
     const number=index+1, rw=room.w*scale, rh=room.d*scale;
     const cx=x(room.x+room.w/2), cy=y(room.z+room.d/2);
-    const display=room.displayName, showName=rw>66 && rh>32 && display.length*5.6<rw;
+    const display=room.displayName, showName=!room.container && rw>66 && rh>32 && display.length*5.6<rw;
     // The clear size under the name, where it fits (owner 2026-12-01: clear sizes by default).
     const size=Number.isFinite(room.clearW)?`${fmt(room.clearW)} × ${fmt(room.clearD)}`:'', showSize=showName && size && rh>58 && rw>74;
     const font=rw>90 && rh>44?14:12, lift=showSize?8:0;
     groups.push(`<g data-room-key="${esc(room.id)}" data-unit="${esc(room.unit)}"${showName?'':' data-name-hidden="true"'}><title>${esc(display)} · ${esc(roomMeasure(room))}</title><rect x="${q(x(room.x))}" y="${q(y(room.z))}" width="${q(rw)}" height="${q(rh)}" fill="${room.id===selected?'#d0ae6d':hasUnits?units[room.unit].fill:'#e7eeeb'}"/></g>`);
-    labels.push(`<g pointer-events="none">${label(cx,cy+(showName?-2-lift:5),String(number),font,{weight:700})}${showName?label(cx,cy+14-lift,display,12):''}${showSize?label(cx,cy+29-lift,size,11,{dir:'ltr',color:'#4d6161'}):''}</g>`);
+    if(!room.container)labels.push(`<g pointer-events="none">${label(cx,cy+(showName?-2-lift:5),String(number),font,{weight:700})}${showName?label(cx,cy+14-lift,display,12):''}${showSize?label(cx,cy+29-lift,size,11,{dir:'ltr',color:'#4d6161'}):''}</g>`);
   });
   const wallsById = new Map(walls.map(w => [w.id,w]));
   const wallWidth = w => Number.isFinite(w.thickness_m)&&w.thickness_m>0?Math.max(1,w.thickness_m*scale):2;
