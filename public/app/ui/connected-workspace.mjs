@@ -2080,7 +2080,7 @@ async function openStudioTools(){
       project_name:$('cwProject').selectedOptions?.[0]?.textContent||'',revision_id:revisionId,version:packet.revision.version,model_hash:packet.revision.model_hash}));
   }catch(error){
     forgetStudio();
-    throw new Error('تعذّر فتح أدوات المجسّم: هذا المتصفح لم يسمح بحمل المجسّم إلى صفحة الأدوات. أغلق بعض علامات التبويب أو استخدم نافذة عادية ثم حاول مجددًا.');
+    throw new Error('تعذّر فتح أدوات المجسّم: لم يسمح هذا المتصفح بحمل مجسّم هذه النسخة إلى صفحة الأدوات (المجسّم كبير جدًّا، أو التصفح خاص). مجسّم النسخة المعتمدة وملفاتها متاحة هنا كما هي.');
   }
   status('جارٍ فتح أدوات المجسّم…');
   location.assign('/?studio=1');

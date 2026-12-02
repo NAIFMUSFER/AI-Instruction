@@ -405,9 +405,11 @@ function buildLocalRoofControl(wrap){
   const state=localRoofState();
   if(!state.automatic&&!state.removed&&!state.present)return;
   const guest=!!window.ACS?.guest;
+  // The member's model tools show a saved version: its roof is added from the project's own review, never here.
+  const member=!!window.ACS?.memberStudio;
   const disclosure=document.createElement('p');disclosure.id='localRoofDisclosure';disclosure.className='note';
   const gaps=state.disclosures.reduce((sum,row)=>sum+row.parapet_gaps.length,0);
-  disclosure.textContent=state.removed?(guest?'هذه المسودة محفوظة بلا سطح افتراضي. يمكنك استعادته إلى التصميم.':'أزلت السطح الافتراضي. يبقى هذا الاختيار في المسودة المحلية حتى تستعيده.'):
+  disclosure.textContent=state.removed?(member?'نسختك محفوظة بلا سطح افتراضي. إضافة السطح تكون من مراجعة المخطط في مشروعك، ضمن «أدوات متقدمة».':guest?'هذه المسودة محفوظة بلا سطح افتراضي. يمكنك استعادته إلى التصميم.':'أزلت السطح الافتراضي. يبقى هذا الاختيار في المسودة المحلية حتى تستعيده.'):
     (state.automatic?'سطح افتراضي مسطّح ضمن النموذج وغير محسوب دوراً مشغولاً؛ الحواجز حسب هندسته المعلنة. ':'سطح معلن في النموذج؛ لا يُحذف بهذه الأداة. ')
     +(gaps?`توجد ${gaps} حواف جزئية بلا حاجز كامل. `:'')
     +(guest&&state.present?'«إخفاء السطح» للعرض فقط؛ يبقى السطح في التصميم وفي الملفات المنزّلة. ':'')
@@ -421,7 +423,7 @@ function buildLocalRoofControl(wrap){
         statusEl.textContent=roofViewHidden?'أُخفي السطح من العرض فقط؛ ما زال في التصميم.':'ظهر السطح.';};
       wrap.appendChild(view);
     }
-    if(state.removed){
+    if(state.removed&&!member){
       // Drafts saved before this change may lack the roof: offer its return to the design.
       const restore=document.createElement('button');restore.type='button';restore.id='localRoofRestore';restore.className='btn ghost acs-u-15';
       restore.textContent='استعادة السطح الافتراضي';restore.setAttribute('aria-describedby',disclosure.id);

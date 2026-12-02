@@ -231,6 +231,8 @@ async function modelTools(page,press,{kind,phone,name,backend,workspaceActions,e
  assert.ok(Number(/(\d+)°/.exec(evening)[1])<Number(/(\d+)°/.exec(noon)[1]),'a lower sun at 17:30: '+noon+' / '+evening);
  await panel(false);
  assert.ok(differing(whole,await picture(page))>20,'the evening sun changes the light on the building');
+ // The colour key of the service points is with the display tools, as on the visitor page.
+ assert.deepEqual(await page.locator('#left .legend span').allTextContents(),['فيش','مفتاح','شبكة','إنارة','كاميرا','تكييف','سلامة','شاشة']);
  // VR where the browser has no headset: said plainly in Arabic, the product by its name.
  await panel(true);
  const vr=await page.locator('#vrState').textContent();
@@ -250,7 +252,8 @@ async function modelTools(page,press,{kind,phone,name,backend,workspaceActions,e
  assert.deepEqual([...files.png.bytes.subarray(0,8)],[137,80,78,71,13,10,26,10],'a PNG image');assert.ok(files.png.bytes.length>5000);
  await shot(page,tag+'-5-display');
  // 7. Quality and performance: the detail level rebuilds the same model.
- await page.locator('#detailSel').selectOption('1.8');
+ // (Between «خفيف» and «متوازن»: the heaviest level only slows a software renderer down.)
+ await page.locator('#detailSel').selectOption(await page.locator('#detailSel').inputValue()==='1'?'0.5':'1');
  await page.waitForFunction(()=>document.getElementById('status').textContent.startsWith('مجسّم نسختك ✓'));
  assert.equal(JSON.stringify((await layers(page)).rows.map(r=>r.name)),JSON.stringify(listed.rows.map(r=>r.name)),'the same layers after the rebuild');
  // 8. The text alternative reads the rooms by their names, in Arabic.
@@ -319,7 +322,15 @@ async function quickCase(page,press,context){
   for(const selector of ['#camBar [data-view="orbit"]','#camBar [data-view="top"]','#camBar [data-view="walk"]','#camBar [data-tool="measure"]','#cbClip','#cbNote','#cbShot'])
    assert.equal(await reachable(page,selector),'ok',selector+' at 390 × 664');
   await shot(page,tag+'-6a-short-phone-view-tools');
-  await press('#mobileToolsToggle');await delay(350);
+  // The walk through the member's own building: its pad and its buttons above the dock, then out.
+  await press('#camBar [data-view="walk"]');
+  await page.waitForFunction(()=>{const exit=document.getElementById('wExit');return !!exit&&exit.getBoundingClientRect().width>0;});
+  await delay(600);
+  for(const selector of ['#joy','#wRun','#wExit'])assert.equal(await reachable(page,selector),'ok',selector+' in the walk at 390 × 664');
+  assert.ok(!/[A-Za-z]{3,}/.test(await page.locator('#walkHint').innerText()),'the walk tip on a phone is Arabic');
+  await shot(page,tag+'-6c-short-phone-walk');
+  await press('#wExit');await delay(400);
+  await page.evaluate(()=>window.ACS.setProjectPanelOpen(false));
   await page.setViewportSize(PHONE);await delay(400);
  }
  // Finishes with the member's own picture: on every wall at once, and taken off again.
