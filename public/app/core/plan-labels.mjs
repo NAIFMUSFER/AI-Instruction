@@ -164,3 +164,57 @@ export function roomLabelLayout(name, w, d, {min = .18, max = .62, size = null} 
   if (best.dims) items.push({kind: 'size', text: best.dims, size: floor(best.small), offset: round(top + best.lines.length * best.size * 1.2 + best.small * .65)});
   return {vertical: best.vertical, along: round(best.along), items};
 }
+
+// ---------------------------------------------------------------- plan view ----
+// Launch test 2026-12-02 (W-5): the warehouse's 90 × 84 m plot filled the review
+// plan, so its 12 × 8 m office read as specks with names cut off, and the plan had
+// no zoom. A plot larger than PLAN_FIT_SITE_M opens on the floor's own rooms; the
+// plan zooms (in steps, or a pinch) and pans, and names are laid out for the part
+// in view, so a name that does not fit yet fits once zoomed in.
+export const PLAN_FIT_SITE_M = 40;
+export const PLAN_MIN_VIEW_M = 4;          // the closest zoom: 4 m across
+const viewPad = (w, d) => Math.max(w, d) * .035;
+// The whole plot with its usual margin: [x, y, w, h] in plan metres (y = z).
+export function wholePlotView(site) {
+  const w = Number(site?.w) || 0, d = Number(site?.d) || 0, pad = viewPad(w, d);
+  return [-pad, -pad, w + 2 * pad, d + 2 * pad];
+}
+// The plan's opening view: the whole plot, or on a large plot the rooms of the floor
+// shown (their bounding box and a margin), when that is a real zoom. force: the rooms
+// whatever the plot's size («المبنى»).
+export function planFitView(site, rects, {force = false} = {}) {
+  const whole = wholePlotView(site);
+  const rows = (rects || []).filter(r => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite) && r[2] > 0 && r[3] > 0);
+  if ((!force && Math.max(Number(site?.w) || 0, Number(site?.d) || 0) <= PLAN_FIT_SITE_M) || !rows.length) return whole;
+  const x0 = Math.min(...rows.map(r => r[0])), z0 = Math.min(...rows.map(r => r[1]));
+  const x1 = Math.max(...rows.map(r => r[0] + r[2])), z1 = Math.max(...rows.map(r => r[1] + r[3]));
+  const margin = Math.max(2, Math.max(x1 - x0, z1 - z0) * .06);
+  const box = [x0 - margin, z0 - margin, x1 - x0 + 2 * margin, z1 - z0 + 2 * margin];
+  return force || box[2] * box[3] < whole[2] * whole[3] * .85 ? box : whole;
+}
+// Zoom a view by `factor` (> 1 closer) about the point `at` [x, y], which stays put,
+// kept between PLAN_MIN_VIEW_M across and the whole plot.
+export function zoomView(view, factor, at, whole) {
+  const [x, y, w, h] = view, limit = Math.max(whole[2], whole[3]);
+  let k = 1 / factor;
+  if (Math.max(w, h) * k < PLAN_MIN_VIEW_M) k = PLAN_MIN_VIEW_M / Math.max(w, h);
+  if (Math.max(w, h) * k > limit) k = limit / Math.max(w, h);
+  const [ax, ay] = at || [x + w / 2, y + h / 2];
+  return panView([ax - (ax - x) * k, ay - (ay - y) * k, w * k, h * k], 0, 0, whole);
+}
+// Move a view by (dx, dy) metres, never wholly off the plot.
+export function panView(view, dx, dy, whole) {
+  const [x, y, w, h] = view;
+  const clamp = (v, lo, hi) => lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v));
+  return [clamp(x + dx, whole[0] - w / 2, whole[0] + whole[2] - w / 2), clamp(y + dy, whole[1] - h / 2, whole[1] + whole[3] - h / 2), w, h];
+}
+// Launch test 2026-12-02 (C-3): an outside door named as an emergency exit is
+// labelled on the plan, outside its wall, along it. line: [x1, y1, x2, y2] of the
+// door; outward: the side away from the building (+1 larger x or y, −1 smaller).
+export const EXIT_WORDS = 'مخرج طوارئ';
+export function exitLabelAt(line, outward, size) {
+  const [x1, y1, x2, y2] = line, along = Math.abs(x2 - x1) >= Math.abs(y2 - y1), gap = size * .9;
+  const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+  return along ? {x: cx, y: cy + outward * (gap + size / 2), vertical: false}
+    : {x: cx + outward * (gap + size / 2), y: cy, vertical: true};
+}

@@ -18,6 +18,10 @@ so the IFC and the sheets show one building:
   union of the level's rooms, 0.15 m), opened where a stair arrives.
 * IfcStair for each stair the sheets draw, built tread by tread from the same
   figures (stated where the model states them).
+* IfcRamp and IfcStair for the ramps and steps the site states outside the
+  building (launch test 2026-12-02, C-2: the clinic's ramp and entrance steps
+  were missing from its IFC), on the ground storey from the natural ground up to
+  the floor or landing they reach, as the approved 3D and the sheets draw them.
 * Qto_SpaceBaseQuantities on every IfcSpace: net floor area between wall faces
   (the sheets' figure) and gross area to the wall centre lines (the room
   rectangle), its height and perimeter; ACS_SpaceSize gives its clear size
@@ -409,6 +413,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                     "stair in %s is not drawn or exported (%s)" % (row["room_id"], row["reason"])))
         out["levels"].append({"index": index, "id": lid, "walls": walls, "openings": openings, "slabs": slabs,
                               "stairs": stairs})
+    out["site_access"] = site_access(model)
     _summary_losses(model, out, split_levels, slab_t)
     out["counts"] = {
         "walls": sum(len(lv["walls"]) for lv in out["levels"]),
@@ -417,9 +422,41 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         "passages": sum(1 for lv in out["levels"] for o in lv["openings"] if o["kind"] == "passage"),
         "openings": sum(1 for lv in out["levels"] for o in lv["openings"] if o["host"]),
         "slabs": sum(len(lv["slabs"]) for lv in out["levels"]),
-        "stairs": sum(len(lv["stairs"]) for lv in out["levels"]),
+        "stairs": sum(len(lv["stairs"]) for lv in out["levels"])
+        + sum(1 for a in out["site_access"] if a["kind"] == "steps"),
         "space_quantity_sets": len(out["space_quantities"]),
     }
+    if out["site_access"]:   # only a plan whose site states them reports them
+        out["counts"]["ramps"] = sum(1 for a in out["site_access"] if a["kind"] == "ramp")
+    return out
+
+
+def site_access(model: dict) -> list:
+    """The ramps and steps of the site, as the approved 3D builds them
+    (acs_compiler.build_site_access): from the natural ground (site_ground_top) to
+    their stated high end, climbing the stated way. A ramp or steps without a
+    stated direction has no way up to export; it stays drawn on the sheets."""
+    import acs_site_features as SITE
+    site = model.get("site")
+    ground = SITE.ground_top(site if isinstance(site, dict) else {})
+    out = []
+    for f in SITE.site_plan(site):
+        if f["kind"] not in SITE.ACCESS_KINDS or f.get("direction") is None:
+            continue
+        high = max(f["to_m"] if f.get("to_m") is not None else 0.0, ground)
+        low = max(f["from_m"] if f.get("from_m") is not None else ground, ground)
+        if high - low < 1e-6:
+            continue
+        row = {"id": "bld_0.site.%s" % f["id"], "kind": f["kind"], "name": f["name"] or DR.SITE_WORDS[f["kind"]],
+               "source_id": f["source_id"], "rect": [_q(v) for v in f["rect"]], "direction": f["direction"],
+               "ground": _q(ground), "low": _q(low), "high": _q(high)}
+        if f["kind"] == "steps":
+            n = f.get("risers") or max(1, int(round((high - low) / SITE.STEP_RISER_DEFAULT_M)))
+            length = f["rect"][3] if f["direction"] in ("N", "S") else f["rect"][2]
+            row.update({"risers": n, "riser_m": _q((high - low) / n), "tread_m": _q(length / n)})
+        else:
+            row["slope"] = f.get("slope")
+        out.append(row)
     return out
 
 
@@ -567,6 +604,8 @@ class Writer:
         guid, owner, ctx = refs["guid"], refs["owner"], refs["context"]
         counts = {"IFCWALL": 0, "IFCDOOR": 0, "IFCWINDOW": 0, "IFCOPENINGELEMENT": 0, "IFCSLAB": 0, "IFCSTAIR": 0,
                   "IFCELEMENTQUANTITY": 0}
+        if self.elements.get("site_access"):
+            counts["IFCRAMP"] = 0
         s = B.step_string
 
         def body(*solids):
@@ -683,6 +722,7 @@ class Writer:
                     ("RiserHeight", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(stair["riser_m"])),
                     ("TreadLength", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(stair["tread_m"]))])
                 pset(stair["id"], "ACS_ElementSource", [ref], [("Basis", label(stair["basis"]))])
+        self._site_access(f, refs, counts, body, box, pset, label)
         for cid, ref in sorted(refs["spaces"].items()):
             if cid in getattr(self, "room_ids", {}):
                 pset(cid, "ACS_SpaceSource", [ref], [("RoomId", "IFCIDENTIFIER(%s)" % s(self.room_ids[cid]))])
@@ -707,6 +747,71 @@ class Writer:
             f.add("IFCRELDEFINESBYPROPERTIES", "'%s',%s,$,$,(%s),%s" % (guid(cid + ":qto:link"), owner, ref, qset))
             counts["IFCELEMENTQUANTITY"] += 1
         self.written = counts
+
+    def _site_access(self, f, refs, counts, body, box, pset, label) -> None:
+        """The site's ramps (IfcRamp) and steps (IfcStair) on the ground storey."""
+        import acs_bim as B
+        rows = self.elements.get("site_access") or []
+        if not rows:
+            return
+        placements = refs["storey_placements"]
+        index = 0 if 0 in placements else min(placements)
+        parent = placements[index]
+        contained = refs["contained"].setdefault(index, [])
+        guid, owner, s = refs["guid"], refs["owner"], B.step_string
+        climb = {"E": (1.0, 0.0), "W": (-1.0, 0.0), "S": (0.0, 1.0), "N": (0.0, -1.0)}
+        for row in rows:
+            x, z, w, d = row["rect"]
+            dx, dz = climb[row["direction"]]
+            along_z = row["direction"] in ("N", "S")
+            length, width = (d, w) if along_z else (w, d)
+            if row["kind"] == "steps":
+                n, step = row["risers"], length / row["risers"]
+                solids = []
+                for k in range(n):
+                    top = row["low"] + (row["high"] - row["low"]) * (k + 1) / n
+                    start = k * step if (dx > 0 or dz > 0) else length - (k + 1) * step
+                    cx, cz = (x + w / 2, z + start + step / 2) if along_z else (x + start + step / 2, z + d / 2)
+                    ex, ez = (w, step) if along_z else (step, d)
+                    solids.append(box(ex, ez, top - row["ground"], cx, B._ifc_y(cz), row["ground"], centred=True))
+                ref = f.add("IFCSTAIR", "'%s',%s,%s,%s,$,%s,%s,$,.STRAIGHT_RUN_STAIR." % (
+                    guid(row["id"]), owner, s(row["name"]), s(row["source_id"]),
+                    f.placement(parent, 0.0, 0.0, 0.0), body(*solids)))
+                counts["IFCSTAIR"] += 1
+                pset(row["id"], "Pset_StairCommon", [ref], [
+                    ("NumberOfRiser", "IFCCOUNTMEASURE(%s)" % f.real(n)),
+                    ("NumberOfTreads", "IFCCOUNTMEASURE(%s)" % f.real(n)),
+                    ("RiserHeight", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(row["riser_m"])),
+                    ("TreadLength", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(row["tread_m"]))])
+            else:
+                # A wedge: the side profile (along the climb, up) swept across the width.
+                X = (dx, -dz, 0.0)                    # the climb, in IFC axes (Y is north)
+                A = (X[1], -X[0], 0.0)                # X x up: the sweep across the width
+                cx, cy = x + w / 2, B._ifc_y(z + d / 2)
+                ox = cx - X[0] * length / 2 - A[0] * width / 2
+                oy = cy - X[1] * length / 2 - A[1] * width / 2
+                g, lo, hi = row["ground"], row["low"], row["high"]
+                points = [f.point(0.0, g), f.point(length, g), f.point(length, hi), f.point(0.0, lo)]
+                if hi - g < 1e-9 or lo - g < 1e-9:
+                    points = [p for p, keep in zip(points, (True, True, hi - g >= 1e-9, lo - g >= 1e-9)) if keep]
+                curve = f.add("IFCPOLYLINE", "(%s)" % ",".join(points + points[:1]))
+                prof = f.add("IFCARBITRARYCLOSEDPROFILEDEF", ".AREA.,$,%s" % curve)
+                position = f.add("IFCAXIS2PLACEMENT3D", "%s,%s,%s" % (
+                    f.point(B._q(ox), B._q(oy), 0.0), f.direction(B._q(A[0]), B._q(A[1]), 0.0),
+                    f.direction(B._q(X[0]), B._q(X[1]), 0.0)))
+                solid = f.add("IFCEXTRUDEDAREASOLID", "%s,%s,%s,%s" % (
+                    prof, position, f.direction(0.0, 0.0, 1.0), f.real(width)))
+                ref = f.add("IFCRAMP", "'%s',%s,%s,%s,$,%s,%s,$,.STRAIGHT_RUN_RAMP." % (
+                    guid(row["id"]), owner, s(row["name"]), s(row["source_id"]),
+                    f.placement(parent, 0.0, 0.0, 0.0), body(solid)))
+                counts["IFCRAMP"] += 1
+                if row.get("slope"):
+                    pset(row["id"], "ACS_RampSlope", [ref], [("Slope", label(row["slope"]))])
+            contained.append(ref)
+            pset(row["id"], "ACS_ElementSource", [ref], [
+                ("Basis", label("SITE_FEATURE")), ("SiteFeatureId", "IFCIDENTIFIER(%s)" % s(row["source_id"])),
+                ("FromLevel", "IFCLENGTHMEASURE(%s)" % f.real(row["low"])),
+                ("ToLevel", "IFCLENGTHMEASURE(%s)" % f.real(row["high"]))])
 
     def _t(self, wall):
         return self.elements.get("wall_thickness_m", 0.2)

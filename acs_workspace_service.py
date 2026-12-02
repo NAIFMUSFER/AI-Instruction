@@ -151,6 +151,55 @@ def checked_command(command, allowed):
     return json.loads(canonical(command))
 
 
+def plan_openings(model):
+    """Doors, windows and loading doors of every level as plan lines for the page's
+    2D review plan. Launch test 2026-12-02: the warehouse's four loading doors
+    (W-1) were drawn in the 3D, PDF, DXF and IFC but not on screen; a dock row is a
+    line per door, at its pitch, as the sheets draw it. An outside door named as an
+    emergency exit carries ``exit`` and the side it opens to (C-3), so the page
+    labels it «مخرج طوارئ» as the sheets do."""
+    from acs_plan_drafting import _adjacent, is_emergency_exit
+    def finite(v):
+        return type(v) in (int, float) and math.isfinite(v)
+    openings = []
+    for level in model["levels"]:
+        rooms = [r for r in model["floors"][level["template"]]["rooms"] if isinstance(r, dict)]
+        for room in rooms:
+            x, z, w, d = room["rect"]
+            def line(edge, offset, width):
+                if edge in {"N", "S"}:
+                    return [x+offset-width/2, z+(d if edge == "S" else 0), x+offset+width/2, z+(d if edge == "S" else 0)]
+                return [x+(w if edge == "E" else 0), z+offset-width/2, x+(w if edge == "E" else 0), z+offset+width/2]
+            for kind in ("doors", "windows"):
+                for opening in room.get(kind, []) or []:
+                    if not isinstance(opening, dict):
+                        continue
+                    edge, offset = opening.get("edge"), opening.get("offset")
+                    width = opening.get("width", opening.get("w"))
+                    if edge not in {"N", "S", "E", "W"} or not all(finite(v) for v in (offset, width)) or width <= 0:
+                        continue
+                    row = {"level_index": level["index"], "template": level["template"], "room_id": room["id"],
+                           "kind": kind, "line": line(edge, offset, width)}
+                    if kind == "doors" and is_emergency_exit(opening):
+                        a, b = (row["line"][0], row["line"][2]) if edge in {"N", "S"} else (row["line"][1], row["line"][3])
+                        fixed = row["line"][1] if edge in {"N", "S"} else row["line"][0]
+                        sides = _adjacent(rooms, "x" if edge in {"N", "S"} else "z", fixed, a, b)
+                        if len(sides) == 1:
+                            row.update({"exit": True, "outward": -next(iter(sides))})
+                    openings.append(row)
+            for dock in room.get("docks") or []:
+                if not isinstance(dock, dict) or dock.get("edge") not in {"N", "S", "E", "W"}:
+                    continue
+                if not all(finite(dock.get(k)) for k in ("offset", "width", "pitch")) or type(dock.get("count")) is not int \
+                        or dock["width"] <= 0:
+                    continue
+                for i in range(max(1, min(dock["count"], 24))):
+                    openings.append({"level_index": level["index"], "template": level["template"],
+                                     "room_id": room["id"], "kind": "docks",
+                                     "line": line(dock["edge"], dock["offset"] + dock["pitch"] * i, dock["width"])})
+    return openings
+
+
 def workspace(store, project_id, actor_id):
     return load_workspace(store, project_id, actor_id=actor_id, verifier=existing_geometry_verifier)
 
@@ -165,21 +214,7 @@ def view(store, project_id, actor_id, revision_id=None):
     meta = revision.model.get('meta')
     assumptions = meta.get('assumptions', []) if isinstance(meta,dict) else []
     assumptions = [v[:1000] for v in assumptions if isinstance(v,str)][:64] if isinstance(assumptions,list) else []
-    openings = []
-    for level in revision.model["levels"]:
-        for room in revision.model["floors"][level["template"]]["rooms"]:
-            for kind in ("doors", "windows"):
-                for opening in room.get(kind, []) or []:
-                    edge, offset = opening.get("edge"), opening.get("offset")
-                    width = opening.get("width", opening.get("w"))
-                    if edge not in {"N", "S", "E", "W"} or any(type(v) not in (int,float) or not math.isfinite(v) for v in (offset,width)) or width <= 0:
-                        continue
-                    x,z,w,d = room["rect"]
-                    if edge in {"N", "S"}:
-                        line = [x+offset-width/2,z+(d if edge=="S" else 0),x+offset+width/2,z+(d if edge=="S" else 0)]
-                    else:
-                        line = [x+(w if edge=="E" else 0),z+offset-width/2,x+(w if edge=="E" else 0),z+offset+width/2]
-                    openings.append({"level_index":level["index"],"template":level["template"],"room_id":room["id"],"kind":kind,"line":line})
+    openings = plan_openings(revision.model)
     report = ws.review(rid)
     stated = {r.get("id"): r for r in json.loads(revision.requirements_json) if isinstance(r, dict)}
     findings = [{"code": issue.get("code"),
