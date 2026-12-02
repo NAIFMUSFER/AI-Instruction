@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 from datetime import datetime, timezone
 import re
@@ -84,7 +85,7 @@ def _kind_of(row):
 # checkpoint holds its building and a state read must stay light.
 LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,provider_calls,progress,"
                    "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,files_kept:checkpoint->>files,"
-                   "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,proposal:checkpoint->proposal,"
+                   "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,proposal:checkpoint->>proposal,"
                    "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id")
 
 
@@ -152,7 +153,14 @@ def _last_failed_job(store, project_id, actor_id, head):
         checkpoint.update(reason=_flat(row, "unchanged_reason", "checkpoint", "reason"),
                           outcome=_flat(row, "unchanged_outcome", "checkpoint", "outcome"))
     if checkpoint is not None and checkpoint_kind == "proposed_size":
-        checkpoint.update(proposal=_flat(row, "proposal", "checkpoint", "proposal"))
+        # Selected as text (->>, as every path here): the proposal's JSON.
+        proposal = _flat(row, "proposal", "checkpoint", "proposal")
+        if isinstance(proposal, str):
+            try:
+                proposal = json.loads(proposal)
+            except ValueError:
+                proposal = None
+        checkpoint.update(proposal=proposal)
     job = _job_view({"id": row["id"], "state": "FAILED", "error_code": row.get("error_code"),
                      "checkpoint": checkpoint,
                      "resume_command": {"action": action, "source_id": source_id} if action else None,

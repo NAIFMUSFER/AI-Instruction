@@ -300,6 +300,24 @@ class FailuresSaidAsEdits(unittest.TestCase):
         self.assertIn('«الموقف موجود أصلاً في عناصر الموقع.»', job['error_message'])
 
 
+class ReopenedProposal(unittest.TestCase):
+    def test_a_reopened_project_shows_its_pending_proposal(self):
+        proposal = {'room_id': 'a', 'room_name': 'A', 'proposed': [9.0, 9.0], 'requested': [10.0, 9.0], 'before': [7.8, 7.8]}
+
+        class Store:
+            def _request(self, method, path, payload=None, **kw):
+                self.path = path
+                # PostgREST answers a ->> path with the JSON as text.
+                return [{'id': JOB, 'state': 'FAILED', 'error_code': B.CHAT_PROPOSED_CODE, 'expected_head': 'R1',
+                         'provider_calls': 1, 'checkpoint_kind': 'proposed_size', 'action': 'chat_edit',
+                         'proposal': json.dumps(proposal, ensure_ascii=False)}]
+        store = Store()
+        job = H._last_failed_job(store, PROJECT, ACTOR, 'R1')
+        self.assertIn('proposal:checkpoint->>proposal', store.path, 'the building is not read with the state')
+        self.assertEqual(job['proposal']['proposed'], [9.0, 9.0])
+        self.assertTrue(job['error_message'].startswith('مقاس مقترح لـ«A»'), job['error_message'])
+
+
 def small_house():
     from test_connected_workspace import model
     return model()
