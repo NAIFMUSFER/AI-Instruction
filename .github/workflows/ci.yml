@@ -291,6 +291,12 @@ jobs:
                    tests/remediation/test_model_apply.js \
                    tests/remediation/test_scene_limits.js \
                    tests/remediation/test_alignment_diagnostics.js || rc=1
+          # Owner 2026-12-02 «في التجول ما يطلع الدرج»: a real stair climbed in the approved,
+          # designer and visitor walks (about 7 minutes on a software GPU). Here, not in
+          # «Delivery critical journeys», whose 35 minutes its suites already fill.
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "stairs in the three walks" --runner "node" \
+                   tests/remediation/test_walk_stairs_browser.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
@@ -945,7 +951,6 @@ jobs:
             tests/remediation/test_photoreal_browser.cjs \
             tests/remediation/test_photoreal_album_video_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \
-            tests/remediation/test_walk_stairs_browser.cjs \
             tests/remediation/test_context_objects_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
