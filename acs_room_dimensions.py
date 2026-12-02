@@ -338,12 +338,13 @@ def size_targets(model, rows):
     ordered = sorted(rows, key=lambda r: (0 if r.get("master") else 1, rows.index(r)))
     for row in ordered:
         family, master = row.get("family"), row.get("master") is True
-        if family not in BC.FAMILIES:
+        named = BC.named_room(row)
+        if family not in BC.FAMILIES and named is None:
             continue
         level = row.get("level") if type(row.get("level")) is int else None
         basis = row.get("basis") if row.get("basis") in BASES else CLEAR
         found = [(t, r) for t, r in BC._rooms(model, level) if (t, r.get("id")) not in used
-                 and BC.in_family(r, family, master)]
+                 and (r.get("id") == named if named is not None else BC.in_family(r, family, master))]
         want = row["sides"][0] * row["sides"][1]
 
         def rank(item, basis=basis, row=row, want=want):
@@ -373,26 +374,45 @@ def proposals(building, rows):
     """Put the sizes the ACS Designer proposes (building.json meta.room_sizes: a
     stated size it could not fit, the largest clear size that fits, and why) on
     the stated rows they answer, as «مقاس مقترح». The rows stay the owner's; the
-    review blocks approval until he accepts each one or the room is edited."""
+    review blocks approval until he accepts each one or the room is edited.
+
+    Launch QA 2026-12-02 (P-4): an owner who uploads his drawing writes «نفس
+    المقاسات المكتوبة على المخطط»; his sizes are on the drawing, not in the brief,
+    so no row answered the designer's two proposals (kitchen 5.75 -> 4.50, store
+    4.00 -> 2.75) and they were dropped: the review showed the smaller kitchen as
+    plain and approval did not wait. A proposal no stated row answers becomes a
+    row of its own (:func:`drawn_row`): the size written on the owner's drawing,
+    held against that one room, with the proposal for his yes."""
     meta = building.get("meta") if isinstance(building, dict) and isinstance(building.get("meta"), dict) else {}
     listed = meta.pop("room_sizes", None)
     if not isinstance(listed, list):
         return rows
     sized = [r for r in rows if isinstance(r, dict) and r.get("metric") == SIZE_METRIC]
     paired = {id(row): rooms for row, rooms in size_targets(building, sized)}
+    added = []
     for item in listed[:MAX_ROWS]:
-        proposed = item.get("proposed") if isinstance(item, dict) else None
-        if not (isinstance(proposed, list) and len(proposed) == 2 and all(_num(v) and 0.3 <= v <= 60 for v in proposed)):
+        if not isinstance(item, dict):
             continue
+        proposed = item.get("proposed")
         stated = item.get("stated") if isinstance(item.get("stated"), list) else None
-        for row in sized:
-            ids = {r.get("id") for _, r in paired.get(id(row), ())}
-            if item.get("room_id") in ids or (stated and len(stated) == 2 and all(_num(v) for v in stated)
-                                              and matches(row["sides"], stated)):
-                row["proposed"] = [round(float(v), 2) for v in oriented(row["sides"], proposed)]
-                reason = item.get("reason") if isinstance(item.get("reason"), str) else ""
-                row["proposed_reason"] = re.sub(r"\s+", " ", reason).strip()[:240] or None
-                break
+        answered = False
+        if isinstance(proposed, list) and len(proposed) == 2 and all(_num(v) and 0.3 <= v <= 60 for v in proposed):
+            for row in sized:
+                ids = {r.get("id") for _, r in paired.get(id(row), ())}
+                if item.get("room_id") in ids or (stated and len(stated) == 2 and all(_num(v) for v in stated)
+                                                  and matches(row["sides"], stated)):
+                    row["proposed"] = [round(float(v), 2) for v in oriented(row["sides"], proposed)]
+                    reason = item.get("reason") if isinstance(item.get("reason"), str) else ""
+                    row["proposed_reason"] = re.sub(r"\s+", " ", reason).strip()[:240] or None
+                    answered = True
+                    break
+        if not answered:
+            row = drawn_row(building, item, [r.get("id") for r in rows if isinstance(r, dict)] + [r["id"] for r in added])
+            if row is not None:
+                added.append(row)
+    if added:
+        import acs_brief_check as BC
+        rows[:] = [r for r in rows if not (isinstance(r, dict) and r.get("metric") == BC.NONE_STATED)] + added
     return rows
 
 
@@ -445,6 +465,64 @@ def size_findings(model, requirements, brief="", thickness=None):
                         "target_m": [round(tw, 2), round(td, 2)], "target_m2": round(tw * td, 2),
                         "area_m2": round(float(room["rect"][2]) * float(room["rect"][3]), 2)})
     return out[:64]
+
+
+DRAWN_SOURCE = "designer:drawing"   # a size the designer read off the owner's own drawing
+
+
+def drawn_row(building, item, taken=()):
+    """The size row of one meta.room_sizes entry whose proposal no stated row
+    answers, or None. The size is the one written on the owner's drawing
+    (``stated``, clear unless the entry says centreline), held against the one
+    room the entry names (``room_id``); a side the drawing leaves unwritten
+    (null) is the side the room has, so only the written side is compared. The
+    row is the designer's reading of the owner's drawing (source «inferred»,
+    confirmed, evidence in ACS's own words), and it carries the proposal: the
+    review blocks approval until the owner accepts it (accept_design_value) or
+    the room is edited. None when the entry proposes nothing, names no room of
+    the building, or the room keeps the written size."""
+    import acs_brief_check as BC
+    stated, proposed = item.get("stated"), item.get("proposed")
+    pairs = (isinstance(stated, list) and len(stated) == 2 and isinstance(proposed, list) and len(proposed) == 2)
+    if not pairs or not any(_num(v) for v in stated) or not any(_num(v) for v in proposed):
+        return None
+    if any(v is not None and not (_num(v) and 0.3 <= v <= 60) for v in list(stated) + list(proposed)):
+        return None
+    rid = item.get("room_id")
+    found = next(((t, r) for t, r in BC._rooms(building) if isinstance(rid, str) and r.get("id") == rid), None)
+    if found is None:
+        return None
+    template, room = found
+    basis = item.get("basis") if item.get("basis") in BASES else CLEAR
+    built = BC._size(room, building, basis)
+    sides = [round(float(v), 2) if _num(v) else round(built[i], 2) for i, v in enumerate(stated)]
+    offer = [round(float(v), 2) if _num(v) else round(built[i], 2) for i, v in enumerate(proposed)]
+    if matches(sides, offer) or matches(sides, built):
+        return None
+    family = next((f for f in BC.FAMILIES if BC.in_family(room, f)), None)
+    name = BC._name(room).strip()[:40]
+    label = "مقاس " + (BC.FAMILIES[family][2] if family and family != "bedroom" else "«%s»" % name)
+    words = BC.BASIS_AR[basis]
+    if all(_num(v) for v in stated):
+        shown = BC._pair(*sides) + " " + words
+        written = "%s × %s" % (fmt(stated[0]), fmt(stated[1]))
+    else:
+        axis = "العرض" if _num(stated[0]) else "العمق"
+        value = stated[0] if _num(stated[0]) else stated[1]
+        shown = "%s %s م %s" % (axis, BC._f(value), words)
+        written = fmt(value)
+    n, base = 1, "drawn-room-size-m"
+    new = base
+    while new in taken:
+        n += 1
+        new = "%s-%d" % (base, n)
+    reason = item.get("reason") if isinstance(item.get("reason"), str) else ""
+    row = {"id": new, "metric": SIZE_METRIC, "source": "inferred", "source_id": DRAWN_SOURCE, "confirmed": True,
+           "evidence": "مكتوب على مخططك: %s %s" % (name, written), "expected": round(sides[0] * sides[1], 2),
+           "label": label, "shown": shown, "room_id": rid, "family": family, "sides": sides, "count": 1,
+           "basis": basis, "proposed": offer,
+           "proposed_reason": re.sub(r"\s+", " ", reason).strip()[:240] or None}
+    return {k: v for k, v in row.items() if v is not None}
 
 
 def view(model):

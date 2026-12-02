@@ -922,8 +922,8 @@ function draw() {
     if(opening.level_index!==p.level_index||!Array.isArray(opening.line)||opening.line.length!==4||!opening.line.every(Number.isFinite))continue;
     const [x1,y1,x2,y2]=opening.line;svg('line',{x1,y1,x2,y2,stroke:opening.kind==='doors'?'#b75f12':'#117bc0','stroke-width':.14},$('cwPlan'));
   }
-  $('cwExtent').textContent='الأبواب بالبرتقالي والنوافذ بالأزرق عند وجودها في النسخة.'
-    +(outside.includes('pool')?' المسبح بالأزرق الفاتح.':'')+(outside.includes('green')?' الحديقة بالأخضر.':'')
+  const legend=siteLegend(outside);
+  $('cwExtent').textContent='الأبواب بالبرتقالي والنوافذ بالأزرق عند وجودها في النسخة.'+(legend?' '+legend:'')
     +' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':floorLabel(p.level_index));
   $('cwSelection').hidden=true;
 }
@@ -948,7 +948,7 @@ const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*
 // drew only rooms, so the edit looked lost. The ground floor now shows what the
 // site holds outside the building: pools, gardens, decks, paving and gates.
 // Designers write them as site.garden/paths/gates or as site.features.
-const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8']};
+const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80']};
 export function siteFeatures(site){
   const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
   const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
@@ -970,18 +970,60 @@ export function siteFeatures(site){
   for(const g of Array.isArray(site?.gates)?site.gates:[])if(g&&typeof g==='object')out.push({kind:'gate',name:text(g.name),edge:g.edge,x:g.x,width:g.width});
   return out;
 }
+// Launch QA 2026-12-02 (V-1): a villa's «موقف مظلل لسيارتين» (paving, a canopy and
+// two stalls [x,z,w,d]) was an unlabelled grey box. The car parking on the site
+// and its stalls, read rule for rule as acs_site_features.parking reads them for
+// the review: an item of any list of the site whose words say car parking.
+const PARKING_WORDS=/park|carport|garage|stall|موقف|مواقف|كراج|جراج/,NOT_CAR_WORDS=/شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane/;
+function siteParking(site){
+  const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
+  const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
+  if(!site||typeof site!=='object'||Array.isArray(site))return out;
+  for(const [key,list] of Object.entries(site)){
+    if(!Array.isArray(list))continue;
+    for(const f of list){
+      if(!f||typeof f!=='object'||Array.isArray(f))continue;
+      const tag=[f.kind,f.type,f.role,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
+      if(!PARKING_WORDS.test(tag)||NOT_CAR_WORDS.test(tag))continue;
+      const own=rect(f.rect),stalls=(Array.isArray(f.stalls)?f.stalls:[]).map(s=>s&&typeof s==='object'&&!Array.isArray(s)?rect(s.rect):rect(s)).filter(Boolean).map(r=>[...r]);
+      if(!own&&!stalls.length)continue;
+      const bays=['bays','stalls','spaces','count'].map(k=>f[k]).find(v=>Number.isInteger(v)&&v>0)??null;
+      out.push({name:text(f.name),rect:own?[...own]:null,stalls,bays});
+    }
+  }
+  return out;
+}
+// What each colour of the ground-floor plan is, for the kinds drawn on it.
+function siteLegend(kinds){
+  const words={pool:'المسبح بالأزرق الفاتح.',green:'الحديقة بالأخضر.',deck:'سطح المسبح والتراس بالبيج.',
+    parking:'المواقف بالرمادي الداكن، وكل موقف سيارة بإطار متقطع.',paving:'الممرات والأرضيات المرصوفة بالرمادي الفاتح.'};
+  return ['pool','green','deck','parking','paving'].filter(k=>kinds.includes(k)).map(k=>words[k]).join(' ');
+}
 function drawSiteFeatures(site,extent){
   const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3};
-  const items=siteFeatures(site).filter(f=>f.kind==='gate'||f.rect[0]>=-.01&&f.rect[1]>=-.01&&f.rect[0]+f.rect[2]<=site.w+.01&&f.rect[1]+f.rect[3]<=site.d+.01);
+  const onPlot=r=>r[0]>=-.01&&r[1]>=-.01&&r[0]+r[2]<=site.w+.01&&r[1]+r[3]<=site.d+.01;
+  const items=siteFeatures(site).filter(f=>f.kind==='gate'||onPlot(f.rect));
+  // Parking is named on the plan, its stalls outlined, and its grey said in the legend (V-1).
+  const parking=siteParking(site),key=(name,r)=>name+'|'+r.join(',');
+  const parked=new Set(parking.filter(p=>p.rect).map(p=>key(p.name,p.rect)));
+  const label=(g,text,x,z,w,d,fill)=>{const size=Math.min(extent*.022,Math.max(extent*.009,Math.min(w,d)*.28));
+    svg('text',{x:x+w/2,y:z+d/2,'text-anchor':'middle','font-size':size,fill,stroke:'#ffffff','stroke-width':size*.12,'paint-order':'stroke'},g,text);};
   for(const f of items.filter(f=>f.rect).sort((a,b)=>order[a.kind]-order[b.kind])){
-    const [x,z,w,d]=f.rect,[fill,stroke]=SITE_STYLE[f.kind]||SITE_STYLE.green;
-    const g=svg('g',{class:'cw-site-feature','data-site-feature':f.kind},plan);
+    const [x,z,w,d]=f.rect,car=f.kind==='paving'&&parked.has(key(f.name,f.rect)),[fill,stroke]=SITE_STYLE[car?'parking':f.kind]||SITE_STYLE.green;
+    const g=svg('g',{class:'cw-site-feature','data-site-feature':car?'parking':f.kind},plan);
     svg('rect',{x,y:z,width:w,height:d,fill,stroke,'stroke-width':.05,'stroke-dasharray':f.kind==='paving'?'none':(f.kind==='pool'?'none':'.25 .15')},g);
-    const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':f.name;
-    const size=Math.min(extent*.022,Math.max(extent*.009,Math.min(w,d)*.28));
-    if(name&&w*d>=1.5&&f.kind!=='paving')svg('text',{x:x+w/2,y:z+d/2,'text-anchor':'middle','font-size':size,fill:f.kind==='pool'?'#14507a':'#35512a',
-      stroke:'#ffffff','stroke-width':size*.12,'paint-order':'stroke'},g,name);
-    if(!kinds.includes(f.kind))kinds.push(f.kind);
+    const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':car?(f.name||'مواقف السيارات'):f.name;
+    if(name&&w*d>=1.5&&(f.kind!=='paving'||car))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car?'#3d3b35':'#35512a');
+    const kind=car?'parking':f.kind;if(!kinds.includes(kind))kinds.push(kind);
+  }
+  for(const p of parking){
+    const stalls=p.stalls.filter(onPlot);if(!stalls.length)continue;
+    const g=svg('g',{class:'cw-site-feature','data-site-feature':'parking-stalls'},plan);
+    for(const [x,z,w,d] of stalls)svg('rect',{x,y:z,width:w,height:d,fill:'none',stroke:'#7d7a70','stroke-width':.05,'stroke-dasharray':'.3 .2'},g);
+    if(p.rect&&onPlot(p.rect))continue;           // named on its surface above
+    const x0=Math.min(...stalls.map(r=>r[0])),z0=Math.min(...stalls.map(r=>r[1])),x1=Math.max(...stalls.map(r=>r[0]+r[2])),z1=Math.max(...stalls.map(r=>r[1]+r[3]));
+    label(g,p.name||'مواقف السيارات',x0,z0,x1-x0,z1-z0,'#3d3b35');
+    if(!kinds.includes('parking'))kinds.push('parking');
   }
   for(const f of items.filter(f=>f.kind==='gate')){
     const half=(Number(f.width)||1)/2,at=Number(f.x);if(!Number.isFinite(at))continue;
@@ -1480,6 +1522,10 @@ function retryAfterFailure(){
   $('cwBrief').focus();
   status(tooLarge(job)?'اكتب وصف المرحلة الأولى من المبنى؛ وصفك السابق كاملًا في الخانة لتأخذ منه.':'وصفك في خانة الوصف. راجعه ثم حاول مرة أخرى.');
 }
+// Launch QA 2026-12-02 (P-8): the designer's report said «لا توجد أي ملاحظة مانعة»
+// while ACS's review blocked approval, so the owner read two verdicts. The report
+// is the designer's account of his own checks; the review is ACS's, and decides.
+const reportLead=findings=>{const fix=(Array.isArray(findings)?findings:[]).filter(f=>f&&f.severity!=='advisory').length;return 'هذا تقرير المصمم عن عمله وفحوصه هو. مراجعة ACS («ملاحظات المراجعة») فحص مستقل تجريه المنصة نفسها، وهي التي تقرر الاعتماد: إن قال التقرير إنه لا توجد ملاحظة مانعة وذكرت المراجعة ملاحظة تحتاج إصلاحًا، فالمرجع المراجعة.'+(fix?' في مراجعة النسخة المفتوحة الآن '+(fix===1?'ملاحظة واحدة تحتاج إصلاحًا':notesCount(fix)+' تحتاج إصلاحًا')+'.':'');};
 // The report on the page: headings, paragraphs, lists, tables, quotes and bold,
 // built from text nodes only (the designer's Markdown is never read as HTML).
 // The designer's report as the owner reads it (live QA 2026-12-02: «CONCEPT DESIGN -
@@ -1518,6 +1564,7 @@ function showReport(source,opener){
   const box=$('cwReportViewer');if(!box)return;
   box.replaceChildren();box.dataset.opener=opener?.dataset.designFile||'';
   const head=el('div',null,box,'cw-report-head');el('h3','تقرير التصميم',head).id='cwReportTitle';
+  el('p',reportLead(state?.review_findings),box,'cw-report-lead').dataset.reportLead='true';
   const actions=el('div',null,head,'cw-actions');
   const save=el('button','تنزيل التقرير نصًا',actions);save.type='button';
   save.addEventListener('click',()=>{download(new TextEncoder().encode('\uFEFF'+plainMarkdown(text)),'ACS-design-report.txt','text/plain;charset=utf-8');status('نُزّل التقرير نصًا.');});

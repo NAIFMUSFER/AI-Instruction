@@ -20,6 +20,8 @@ from __future__ import annotations
 import math
 import re
 
+from acs_site_features import NOT_CAR_WORDS, PARKING_WORDS
+
 LENGTH_TOL = 0.05      # m, a stated length (owner 2026-12-01)
 AREA_TOL = 0.03        # 3 % of a stated area
 SOURCE_ID = "brief:text"
@@ -312,6 +314,9 @@ def _sizes(reader):
             reader.add("stated_pool_size_m", m.start(), m.end(), "المسبح", _pair(a, b), round(a * b, 2), sides=[a, b])
             continue
         label = ("غرفة النوم الرئيسية" if master else "غرفة النوم" if family == "bedroom" else FAMILIES[family][2])
+        if family in ("majlis", "living") and len(name.split()) > 1:
+            # «مجلس رجال» and «مجلس نساء» are two rows: each keeps its own name (launch QA C-6).
+            label = reader.original(m.start("name"), m.end("name")).strip()
         basis = _basis(reader, m.start())
         reader.add("stated_room_size_m", m.start(), m.end(), "مقاس " + label,
                    _pair(a, b) + " " + BASIS_AR[basis] + ("" if count == 1 else "، لكل غرفة من %d" % count),
@@ -617,6 +622,13 @@ def in_family(room, family, master=False):
     return member
 
 
+def named_room(row):
+    """The id of the one room a size row names (a size written on the owner's own
+    drawing, acs_room_dimensions.proposals), else None: the row names a kind of room."""
+    rid = row.get("room_id") if isinstance(row, dict) else None
+    return rid if isinstance(rid, str) and rid.strip() else None
+
+
 def _pair_match(have, want):
     """Two sides against the stated two, in either order, within LENGTH_TOL each."""
     a, b = sorted(have)
@@ -693,45 +705,54 @@ def _site_items(model):
     return out
 
 
-_PARKING_WORDS = re.compile(r"park|carport|garage|stall|موقف|مواقف|كراج|جراج")
-_NOT_CAR = re.compile(r"شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane")
+# One vocabulary of car parking for rooms and the site (acs_site_features.parking).
+_PARKING_WORDS, _NOT_CAR = PARKING_WORDS, NOT_CAR_WORDS
 
 
 def _stalls(model):
     """(stalls drawn, stalls of a usable size, the short ones' sizes): STALL_W x
-    STALL_D of acs_plot_rules is the smallest stall counted (#11)."""
+    STALL_D of acs_plot_rules is the smallest stall counted (#11). Stall lines
+    drawn inside a paved parking surface (a carport) count by the surface when it
+    holds them at that size: the lines mark the bays, the paving is what a car
+    uses (launch QA 2026-12-02, V-1: two 3.0 x 5.4 bays in a 6.2 x 5.6 carport)."""
     from acs_plot_rules import STALL_D, STALL_W
     drawn, usable, short = 0, 0, []
 
+    def fit(rect):
+        w, d = sorted(rect[2:])
+        return max(math.floor((w + LENGTH_TOL) / STALL_W) * math.floor((d + LENGTH_TOL) / STALL_D),
+                   math.floor((d + LENGTH_TOL) / STALL_W) * math.floor((w + LENGTH_TOL) / STALL_D))
+
     def area(rect, bays=None):
         nonlocal drawn, usable
-        w, d = sorted(rect[2:])
-        fit = max(math.floor((w + LENGTH_TOL) / STALL_W) * math.floor((d + LENGTH_TOL) / STALL_D),
-                  math.floor((d + LENGTH_TOL) / STALL_W) * math.floor((w + LENGTH_TOL) / STALL_D))
-        want = bays if bays else max(1, fit)          # the stalls this surface stands for
+        room = fit(rect)
+        want = bays if bays else max(1, room)          # the stalls this surface stands for
         drawn += want
-        usable += min(fit, want)
-        if fit < want:
-            short.append((w, d))
+        usable += min(room, want)
+        if room < want:
+            short.append(tuple(sorted(rect[2:])))
 
     for _, room in _rooms(model):
         tag = " ".join(str(room.get(k) or "") for k in ("role", "name", "id")).lower()
         if _PARKING_WORDS.search(plain(tag)) and not _NOT_CAR.search(plain(tag)):
             bays = next((room[k] for k in ("bays", "stalls", "spaces") if type(room.get(k)) is int), None)
             area(_rect(room), bays)
-    for item in _site_items(model):
-        tag = plain(" ".join(str(item.get(k) or "") for k in ("kind", "type", "role", "name", "id", "_list")).lower())
-        if not _PARKING_WORDS.search(tag) or _NOT_CAR.search(tag.replace("_list", "")):
+    # The site's parking surfaces and their stalls, as acs_site_features reads them
+    # for the plan too (launch QA 2026-12-02, V-1: a carport's stalls [x, z, w, d]
+    # were not read, so «لا توجد مواقف مرسومة» blocked a villa that drew them).
+    from acs_site_features import parking
+    for surface in parking(model.get("site")):
+        stalls = surface["stalls"]
+        if not stalls:
+            if surface["rect"]:
+                area(surface["rect"], surface["bays"])
             continue
-        stalls = item.get("stalls") if isinstance(item.get("stalls"), list) else None
-        if stalls:
-            for stall in stalls:
-                if isinstance(stall, dict) and _rect(stall):
-                    area(_rect(stall), 1)
-            continue
-        if _rect(item):
-            bays = next((item[k] for k in ("bays", "spaces", "count") if type(item.get(k)) is int), None)
-            area(_rect(item), bays)
+        lines = sum(min(1, fit(stall)) for stall in stalls)
+        paved = min(len(stalls), fit(surface["rect"])) if surface["rect"] else 0
+        drawn += len(stalls)
+        usable += max(lines, paved)
+        if max(lines, paved) < len(stalls):
+            short += [tuple(sorted(stall[2:])) for stall in stalls if not fit(stall)]
     return drawn, usable, short
 
 
@@ -840,9 +861,11 @@ def _measure(model, row, used, brief):
         return "mismatch", "أبعاد الأرض: طلبتَ %s، وفي التصميم %s." % (_pair(*row["sides"]), _pair(site["w"], site["d"])), None
     if metric == "stated_room_size_m":
         family, master = row.get("family"), row.get("master") is True
-        if family not in FAMILIES:
+        named = named_room(row)
+        if family not in FAMILIES and named is None:
             return "note", "تعذّر على ACS قراءة نوع الغرفة في %s." % _quote(row), None
-        candidates = [r for t, r in _rooms(model, level) if (t, r.get("id")) not in used and in_family(r, family, master)]
+        candidates = [r for t, r in _rooms(model, level) if (t, r.get("id")) not in used
+                      and (r.get("id") == named if named is not None else in_family(r, family, master))]
         if family == "bedroom" and not master:
             others = [r for r in candidates if not in_family(r, "bedroom", True)]
             candidates = others + [r for r in candidates if r not in others]
@@ -1018,3 +1041,134 @@ def check(model, requirements, brief):
         elif state == "note":
             advisory.append(_note(row, message))
     return blocking[:128], advisory[:64]
+
+
+# ── a chat edit that changes what the owner asked for (launch QA 2026-12-02) ──
+# W-3: «أضف باب تحميل خامس على الواجهة الجنوبية» gave the warehouse its fifth
+# dock, and the new version was blocked: «أرصفة التحميل: طلبتَ 4، وفي التصميم 5».
+# V-3: «كبّر المطبخ إلى 5 × 4 م» gave the kitchen 5 × 4, and the version was
+# blocked against the brief's «مطبخ 4.5 × 4». The owner's own request in the
+# chat is his newer word: the row it changes follows it in the new version,
+# the brief carrying his request as the row's evidence. Only rows the request
+# names change: a number it states for that row («إلى 5 × 4»), or, for a count,
+# the design's own count when the request adds or removes one of those things
+# (a dock, a parking stall) and the version before held the count he asked for.
+# A request to fix the design while keeping the requirements changes no row.
+CHAT_LEAD = "طلبك في التعديل بالكتابة"
+CHAT_SOURCE = "chat:edit"
+_FOLLOW_ID = re.compile(r"معرّف متابعة التعديل:\s*task:\S*")
+_KEEP_ROWS = re.compile(r"(?:الحفاظ|المحافظه|حافظ)\s+علي\s+(?:ال)?متطلبات")
+_CHANGE = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|زد|زيد|زود|اضافه|زياده|اجعل|خل|خلي|حط|ضع|احذف|ازل|الغ|قلل|"
+                     r"انقص|نقص|شيل|add|remove|delete|drop|make)(?![\w])")
+_COUNT_SUBJECT = {"stated_dock_count": re.compile(r"رصيف|ارصفه|(?:باب|ابواب|بوابه|بوابات)\s+(?:ال)?تحميل|dock"),
+                  "stated_parking_count": re.compile(r"موقف|مواقف|parking")}
+_TO_SIZE = re.compile(r"\s*(?:م(?:تر)?\s*)?(?:الي|الى|ليصبح|لتصبح|ليكون|لتكون|to)\s*(?P<a>" + NUM + r")" + _BY
+                      + r"(?P<b>" + NUM + r")(?![\d.])")
+_FOLLOWED = ("stated_room_size_m", "stated_room_count", "stated_room_area_m2", "stated_setback_m",
+             "stated_parking_count", "stated_pool_size_m", "stated_dock_count", "stated_clear_height_m",
+             "stated_units_per_level", "stated_plot_m")
+_SIDED = ("stated_room_size_m", "stated_pool_size_m", "stated_plot_m")
+
+
+def _subject(row):
+    """What a row is about, so a request's row and a version's row can meet."""
+    metric = row.get("metric")
+    if metric == "stated_room_size_m":
+        return metric, row.get("family") or named_room(row), row.get("master") is True
+    if metric == "stated_room_count":
+        return metric, row.get("family"), tuple(row.get("words") or ())
+    if metric == "stated_room_area_m2":
+        return metric, tuple(row.get("words") or ())
+    if metric == "stated_setback_m":
+        return metric, row.get("side")
+    return (metric,)
+
+
+def _value_of(row):
+    return tuple(sorted(row["sides"])) if row.get("metric") in _SIDED else row.get("expected")
+
+
+def request_rows(text):
+    """The numbers an edit request states, read as the brief's are (extract); a
+    size said with its old value first («من 4.5 × 4 إلى 5 × 4») is the new one."""
+    reader_text = text if isinstance(text, str) else ""
+    rows = extract(reader_text)
+    low = plain(reader_text)
+    for row in rows:
+        if row.get("metric") not in _SIDED:
+            continue
+        span = row.get("source_span") or {}
+        end = len(normal(reader_text[:span.get("end", 0)])[0])
+        to = _TO_SIZE.match(low, end)
+        if to:
+            a, b = float(to.group("a")), float(to.group("b"))
+            if 0.5 <= a <= 1000 and 0.5 <= b <= 1000:
+                row["sides"], row["expected"] = [a, b], round(a * b, 2)
+                tail = row["shown"].split(" م", 1)[1] if " م" in row["shown"] else ""
+                row["shown"] = _pair(a, b) + tail
+    return rows
+
+
+def _design_count(model, row):
+    if row.get("metric") == "stated_parking_count":
+        return _stalls(model)[1]
+    if row.get("metric") == "stated_dock_count":
+        return _docks_of(model)
+    if row.get("metric") == "stated_room_count":
+        return _measure(model, row, set(), "")[2]
+    return None
+
+
+def follow_chat_request(before, candidate, brief, requirements, text):
+    """(brief, requirements, changes) for the version a chat edit makes: each
+    row the owner's request changes follows it (see above), its evidence his
+    request, said in a line added to the brief; ``changes`` is [(label, was,
+    now)] in plain Arabic. Nothing changes when the request asks to keep the
+    requirements, states nothing a row is about, or is unclear (two values for
+    one row, a size for one of several rooms of a kind)."""
+    rows = [dict(r) if isinstance(r, dict) else r for r in (requirements if isinstance(requirements, list) else [])]
+    said = _FOLLOW_ID.sub(" ", text if isinstance(text, str) else "").strip()
+    low = plain(said)
+    if not said or _KEEP_ROWS.search(low):
+        return brief, rows, []
+    asked = [r for r in request_rows(said) if r.get("metric") in _FOLLOWED]
+    changing = bool(_CHANGE.search(low))
+    changes = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or row.get("metric") not in _FOLLOWED:
+            continue
+        same = [r for r in rows if isinstance(r, dict) and _subject(r) == _subject(row)]
+        found = [r for r in asked if _subject(r) == _subject(row)]
+        value = shown_now = None
+        if found and len(same) == 1 and len({_value_of(r) for r in found}) == 1:
+            new = found[0]
+            if _value_of(new) != _value_of(row) and (row.get("metric") != "stated_room_size_m"
+                                                     or new.get("count", 1) == row.get("count", 1)):
+                value = list(new["sides"]) if row.get("metric") in _SIDED else new.get("expected")
+                shown_now = new.get("shown")
+                if row.get("metric") == "stated_room_size_m":
+                    row = dict(row, basis=new.get("basis", "clear"))
+        elif not found and changing and row.get("metric") in _COUNT_SUBJECT and _COUNT_SUBJECT[row["metric"]].search(low):
+            try:
+                was, now = _design_count(before, row), _design_count(candidate, row)
+            except (KeyError, TypeError, ValueError, IndexError):
+                was = now = None
+            if type(was) is int and type(now) is int and was == row.get("expected") and now != was and now >= 0:
+                value, shown_now = now, str(now)
+        if value is None or not shown_now:
+            continue
+        label = str(row.get("label") or "طلبك")
+        evidence = "%s: %s" % (label, shown_now)
+        was_shown = str(row.get("shown") or row.get("expected"))
+        brief = brief + "\n" + "%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence)
+        start = len(brief) - len(evidence)
+        new_row = {k: v for k, v in row.items() if k not in ("source_span", "proposed", "proposed_reason")}
+        new_row.update(source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=evidence,
+                       source_span={"start": start, "end": len(brief)}, shown=shown_now)
+        if isinstance(value, list):
+            new_row.update(sides=value, expected=round(value[0] * value[1], 2))
+        else:
+            new_row["expected"] = value
+        rows[index] = new_row
+        changes.append((label, was_shown, shown_now))
+    return brief, rows, changes

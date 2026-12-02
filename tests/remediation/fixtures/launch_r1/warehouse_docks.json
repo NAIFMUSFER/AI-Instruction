@@ -1,0 +1,120 @@
+{
+ "_source": "Live QA 2026-12-02, warehouse 27f82484 (read-only SQL). V1 plan_3c5535ea0d834b5aa92d29cbb83d08cb (ACS Designer): brief, requirement rows, the plot, the ground level and the one room with loading docks (4 on the south wall). V2 plan_ccb36995d31341029f01f1f75265fb66 is the chat edit «أضف باب تحميل خامس على الواجهة الجنوبية»: the same rows, the same room with count 5.",
+ "brief": "مستودع تخزين جاف بمساحة 60 × 40 م وارتفاع صافي 10 م، أربعة أبواب تحميل على الواجهة الجنوبية مع منصات تحميل، مكتب إداري من دورين 12 × 8 م ملاصق للمستودع، دورات مياه للعمال، غرفة حارس عند البوابة، مواقف لعشر سيارات وشاحنتين، مخارج طوارئ.",
+ "requirements": [
+  {
+   "id": "stated-level_count",
+   "metric": "level_count",
+   "source": "requested",
+   "evidence": "دورين",
+   "expected": 2,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 127,
+    "start": 122
+   }
+  },
+  {
+   "id": "brief-parking-count",
+   "label": "عدد المواقف",
+   "shown": "10",
+   "metric": "stated_parking_count",
+   "source": "requested",
+   "evidence": "مواقف لعشر سيارات",
+   "expected": 10,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 212,
+    "start": 195
+   }
+  },
+  {
+   "id": "brief-dock-count",
+   "label": "عدد أرصفة التحميل",
+   "shown": "4",
+   "metric": "stated_dock_count",
+   "source": "requested",
+   "evidence": "أربعة أبواب تحميل",
+   "expected": 4,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 70,
+    "start": 53
+   }
+  },
+  {
+   "id": "brief-clear-height-m",
+   "label": "الارتفاع الصافي",
+   "shown": "10 م",
+   "metric": "stated_clear_height_m",
+   "source": "requested",
+   "evidence": "ارتفاع صافي 10 م",
+   "expected": 10,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 51,
+    "start": 35
+   }
+  }
+ ],
+ "model": {
+  "meta": {
+   "type": "warehouse"
+  },
+  "wall_t": 0.2,
+  "wall_h": 11.8,
+  "floor_height": 4,
+  "site": {
+   "w": 90,
+   "d": 84
+  },
+  "levels": [
+   {
+    "id": "L0",
+    "name": "الدور الأرضي",
+    "index": 0,
+    "template": "level_0",
+    "elevation": 0
+   }
+  ],
+  "floors": {
+   "level_0": {
+    "rooms": [
+     {
+      "id": "level_0_warehouse_1",
+      "name": "صالة التخزين الجاف",
+      "rect": [
+       6,
+       6,
+       60.2,
+       40.2
+      ],
+      "role": "storage",
+      "walls": "full",
+      "docks": [
+       {
+        "id": "dock-s",
+        "edge": "S",
+        "seal": "dock shelter",
+        "count": 4,
+        "pitch": 4,
+        "width": 3,
+        "height": 3,
+        "offset": 24.1,
+        "leveler": "hydraulic 2.0 x 3.0 m"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "v2": {
+  "note": "أضف باب تحميل خامس على الواجهة الجنوبية",
+  "dock_count": 5
+ }
+}

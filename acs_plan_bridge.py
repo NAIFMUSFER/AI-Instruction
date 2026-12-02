@@ -524,13 +524,31 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         proposal = proposed_size(before.model, detached_candidate, outcome)
         if proposal is not None:
             raise ChatEditProposedSize(detached_candidate, proposal)
+    # Launch QA 2026-12-02 (W-3/V-3): a request that changes what the owner asked
+    # for («أضف باب تحميل خامس», «كبّر المطبخ إلى 5 × 4 م») is his newer word: the
+    # rows it names follow it, so the version is not blocked against his own request.
+    import acs_brief_check
+    brief, requirements, followed = acs_brief_check.follow_chat_request(
+        before.model, detached_candidate, before.brief, json.loads(before.requirements_json),
+        '\n'.join(n['text'] for n in parsed_notes))
+    if followed:
+        meta = detached_candidate.get('meta')
+        if not isinstance(meta, dict):
+            meta = detached_candidate['meta'] = {}
+        said = '، '.join('%s من %s إلى %s' % change for change in followed)
+        prior = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
+        meta['assumptions'] = [CHAT_FOLLOWED_LEAD + said + '. تُراجع هذه النسخة على طلبك الجديد.'] + [
+            a for a in prior if not (isinstance(a, str) and a.startswith(CHAT_FOLLOWED_LEAD))]
     return workspace.propose(
         detached_candidate,
-        brief=before.brief,
-        requirements=json.loads(before.requirements_json),
+        brief=brief,
+        requirements=requirements,
         expected_head=expected_head,
         note='\n'.join(n['text'] for n in parsed_notes),
     )
+
+
+CHAT_FOLLOWED_LEAD = 'غيّر تعديلك بالكتابة طلبك: '
 
 
 def propose_bound_chat_edit(workspace, notes: list[dict], *,

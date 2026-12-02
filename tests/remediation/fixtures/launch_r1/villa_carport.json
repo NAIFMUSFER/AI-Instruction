@@ -1,0 +1,702 @@
+{
+ "_source": "Live QA 2026-12-02, villa «إطلاق-فيلا» (read-only SQL). V1 plan_3e1dade6834e4767a751faab653bef7a (ACS Designer): brief, requirement rows, site and both floors' rooms (id, name, role, rect; no openings; the automatic roof level left out). V2 plan_9e15d1c0f877457ebcb6690b8ef5b760 is the chat edit «كبّر المطبخ إلى 5 × 4 م»: its brief and rows are V1's, and only the kitchen and the dining room moved.",
+ "brief": "فيلا سكنية دورين على أرض 20×30 م في الرياض، الشارع من الشمال بعرض 15 م. الدور الأرضي: مجلس رجال 5.75 × 5.50 م بمدخل مستقل ودورة مياه، مجلس نساء 5 × 5 م، صالة طعام، مطبخ مغلق 4.5 × 4 م، غرفة خادمة بدورة مياه، موقف مظلل لسيارتين. الدور الأول: غرفة نوم رئيسية 5 × 4.5 م بدورة مياه وغرفة ملابس، ثلاث غرف نوم 4 × 4 م لكل منها دورة مياه، صالة عائلية 6 × 5 م. درج داخلي. حديقة أمامية ومسبح صغير.",
+ "requirements": [
+  {
+   "id": "stated-level_count",
+   "metric": "level_count",
+   "source": "requested",
+   "evidence": "دورين",
+   "expected": 2,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 16,
+    "start": 11
+   }
+  },
+  {
+   "id": "brief-plot-m",
+   "label": "أبعاد الأرض",
+   "shown": "20 × 30 م",
+   "sides": [
+    20,
+    30
+   ],
+   "metric": "stated_plot_m",
+   "source": "requested",
+   "evidence": "أرض 20×30",
+   "expected": 600,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 30,
+    "start": 21
+   }
+  },
+  {
+   "id": "brief-room-size-m",
+   "basis": "clear",
+   "count": 1,
+   "label": "مقاس المجلس",
+   "shown": "5.75 × 5.5 م صافٍ بين الوجوه الداخلية للجدران",
+   "sides": [
+    5.75,
+    5.5
+   ],
+   "family": "majlis",
+   "metric": "stated_room_size_m",
+   "source": "requested",
+   "evidence": "مجلس رجال 5.75 × 5.50",
+   "expected": 31.62,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 107,
+    "start": 86
+   }
+  },
+  {
+   "id": "brief-room-size-m-2",
+   "basis": "clear",
+   "count": 1,
+   "label": "مقاس المجلس",
+   "shown": "5 × 5 م صافٍ بين الوجوه الداخلية للجدران",
+   "sides": [
+    5,
+    5
+   ],
+   "family": "majlis",
+   "metric": "stated_room_size_m",
+   "source": "requested",
+   "evidence": "مجلس نساء 5 × 5",
+   "expected": 25,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 149,
+    "start": 134
+   }
+  },
+  {
+   "id": "brief-room-size-m-3",
+   "basis": "clear",
+   "count": 1,
+   "label": "مقاس المطبخ",
+   "shown": "4.5 × 4 م صافٍ بين الوجوه الداخلية للجدران",
+   "sides": [
+    4.5,
+    4
+   ],
+   "family": "kitchen",
+   "metric": "stated_room_size_m",
+   "source": "requested",
+   "evidence": "مطبخ مغلق 4.5 × 4",
+   "expected": 18,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 181,
+    "start": 164
+   }
+  },
+  {
+   "id": "brief-room-size-m-4",
+   "basis": "clear",
+   "count": 1,
+   "label": "مقاس غرفة النوم الرئيسية",
+   "shown": "5 × 4.5 م صافٍ بين الوجوه الداخلية للجدران",
+   "sides": [
+    5,
+    4.5
+   ],
+   "family": "bedroom",
+   "metric": "stated_room_size_m",
+   "source": "requested",
+   "evidence": "غرفة نوم رئيسية 5 × 4.5",
+   "expected": 22.5,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 264,
+    "start": 241
+   },
+   "master": true
+  },
+  {
+   "id": "brief-room-size-m-5",
+   "basis": "clear",
+   "count": 3,
+   "label": "مقاس غرفة النوم",
+   "shown": "4 × 4 م صافٍ بين الوجوه الداخلية للجدران، لكل غرفة من 3",
+   "sides": [
+    4,
+    4
+   ],
+   "family": "bedroom",
+   "metric": "stated_room_size_m",
+   "source": "requested",
+   "evidence": "غرف نوم 4 × 4",
+   "expected": 16,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 309,
+    "start": 296
+   }
+  },
+  {
+   "id": "brief-room-size-m-6",
+   "basis": "clear",
+   "count": 1,
+   "label": "مقاس الصالة",
+   "shown": "6 × 5 م صافٍ بين الوجوه الداخلية للجدران",
+   "sides": [
+    6,
+    5
+   ],
+   "family": "living",
+   "metric": "stated_room_size_m",
+   "source": "requested",
+   "evidence": "صالة عائلية 6 × 5",
+   "expected": 30,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 349,
+    "start": 332
+   }
+  },
+  {
+   "id": "brief-parking-count",
+   "label": "عدد المواقف",
+   "shown": "2",
+   "metric": "stated_parking_count",
+   "source": "requested",
+   "evidence": "موقف مظلل لسيارتين",
+   "expected": 2,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 226,
+    "start": 208
+   }
+  },
+  {
+   "id": "brief-space-present",
+   "key": "maid_room",
+   "label": "غرفة الخادمة",
+   "shown": "موجود",
+   "metric": "stated_space_present",
+   "source": "requested",
+   "evidence": "غرفة خادمة",
+   "expected": 1,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 195,
+    "start": 185
+   }
+  },
+  {
+   "id": "brief-space-present-2",
+   "key": "pool",
+   "label": "مسبح",
+   "shown": "موجود",
+   "metric": "stated_space_present",
+   "source": "requested",
+   "evidence": "ومسبح",
+   "expected": 1,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 382,
+    "start": 377
+   }
+  }
+ ],
+ "model": {
+  "meta": {
+   "type": "villa"
+  },
+  "wall_t": 0.2,
+  "wall_h": 3,
+  "floor_height": 3.2,
+  "site": {
+   "d": 30,
+   "w": 20,
+   "streets": [
+    "N"
+   ],
+   "features": [
+    {
+     "id": "front_garden",
+     "kind": "green",
+     "name": "الحديقة الأمامية",
+     "rect": [
+      0.2,
+      0.2,
+      12.4,
+      7.6
+     ]
+    },
+    {
+     "id": "carport",
+     "kind": "paving",
+     "name": "موقف مظلل لسيارتين",
+     "rect": [
+      12.9,
+      0.2,
+      6.2,
+      5.6
+     ],
+     "canopy": {
+      "h": 2.7,
+      "posts": [
+       [
+        13,
+        0.4
+       ],
+       [
+        19,
+        0.4
+       ],
+       [
+        13,
+        5.6
+       ],
+       [
+        19,
+        5.6
+       ]
+      ]
+     },
+     "stalls": [
+      [
+       13,
+       0.3,
+       3,
+       5.4
+      ],
+      [
+       16,
+       0.3,
+       3,
+       5.4
+      ]
+     ]
+    },
+    {
+     "id": "path_majlis",
+     "kind": "paving",
+     "name": "ممر مدخل المجلس",
+     "rect": [
+      2.1,
+      0.2,
+      1.2,
+      7.8
+     ]
+    },
+    {
+     "id": "path_main",
+     "kind": "paving",
+     "name": "ممر المدخل الرئيسي",
+     "rect": [
+      10.8,
+      0.2,
+      1.6,
+      7.8
+     ]
+    },
+    {
+     "id": "pool",
+     "kind": "pool",
+     "name": "المسبح",
+     "rect": [
+      11,
+      23.6,
+      6,
+      3
+     ],
+     "depth": 1.4
+    },
+    {
+     "id": "pool_deck",
+     "kind": "deck",
+     "name": "سطح المسبح",
+     "rect": [
+      10,
+      21.3,
+      8.3,
+      6.6
+     ]
+    },
+    {
+     "id": "back_garden",
+     "kind": "green",
+     "name": "الحديقة الخلفية",
+     "rect": [
+      0.2,
+      21.3,
+      9.6,
+      8.5
+     ]
+    },
+    {
+     "id": "gate_car",
+     "edge": "N",
+     "kind": "gate",
+     "name": "بوابة السيارات",
+     "span": [
+      12.9,
+      19.1
+     ]
+    },
+    {
+     "id": "gate_majlis",
+     "edge": "N",
+     "kind": "gate",
+     "name": "باب المجلس الخارجي",
+     "span": [
+      2.1,
+      3.3
+     ]
+    },
+    {
+     "id": "gate_main",
+     "edge": "N",
+     "kind": "gate",
+     "name": "الباب الخارجي الرئيسي",
+     "span": [
+      10.8,
+      12.4
+     ]
+    }
+   ],
+   "setbacks_m": {
+    "E": 1.5,
+    "N": 3,
+    "S": 1.5,
+    "W": 1.5
+   },
+   "street_width_m": 15,
+   "boundary_wall_h": 3
+  },
+  "levels": [
+   {
+    "id": "L0",
+    "name": "الدور الأرضي",
+    "index": 0,
+    "template": "level_0"
+   },
+   {
+    "id": "L1",
+    "name": "الدور الأول",
+    "index": 1,
+    "template": "level_1"
+   }
+  ],
+  "floors": {
+   "level_0": {
+    "rooms": [
+     {
+      "id": "level_0_majlis_entry_1",
+      "name": "مدخل المجلس",
+      "rect": [
+       1.5,
+       8,
+       2.4,
+       3
+      ],
+      "role": "entrance"
+     },
+     {
+      "id": "level_0_majlis_wc_1",
+      "name": "دورة مياه المجلس",
+      "rect": [
+       1.5,
+       11,
+       2.4,
+       2.7
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_0_majlis_1",
+      "name": "مجلس الرجال",
+      "rect": [
+       3.9,
+       8,
+       5.95,
+       5.7
+      ],
+      "role": "majlis"
+     },
+     {
+      "id": "level_0_entrance_1",
+      "name": "المدخل الرئيسي",
+      "rect": [
+       9.85,
+       8,
+       3.45,
+       5.7
+      ],
+      "role": "entrance"
+     },
+     {
+      "id": "level_0_majlis_2",
+      "name": "مجلس النساء",
+      "rect": [
+       13.3,
+       8.5,
+       5.2,
+       5.2
+      ],
+      "role": "majlis"
+     },
+     {
+      "id": "level_0_kitchen_1",
+      "name": "المطبخ",
+      "rect": [
+       1.5,
+       13.7,
+       4.7,
+       4.2
+      ],
+      "role": "kitchen"
+     },
+     {
+      "id": "level_0_maid_room_1",
+      "name": "غرفة الخادمة",
+      "rect": [
+       1.5,
+       17.9,
+       3.2,
+       3.4
+      ],
+      "role": "maid_room"
+     },
+     {
+      "id": "level_0_maid_bath_1",
+      "name": "دورة مياه الخادمة",
+      "rect": [
+       4.7,
+       17.9,
+       1.5,
+       3.4
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_0_dining_1",
+      "name": "صالة الطعام",
+      "rect": [
+       6.2,
+       13.7,
+       3.65,
+       5.3
+      ],
+      "role": "dining"
+     },
+     {
+      "id": "level_0_lobby_1",
+      "name": "صالة التوزيع",
+      "rect": [
+       9.85,
+       13.7,
+       6.05,
+       5.2
+      ],
+      "role": "lobby"
+     },
+     {
+      "id": "level_0_guest_wc_1",
+      "name": "دورة مياه الضيوف",
+      "rect": [
+       9.85,
+       18.9,
+       2,
+       2.4
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_0_stair_1",
+      "name": "الدرج",
+      "rect": [
+       15.9,
+       13.7,
+       2.6,
+       4.8
+      ],
+      "role": "stairs"
+     }
+    ]
+   },
+   "level_1": {
+    "rooms": [
+     {
+      "id": "level_1_bedroom_1",
+      "name": "غرفة نوم 1",
+      "rect": [
+       1.5,
+       8,
+       4.2,
+       4.2
+      ],
+      "role": "bedroom"
+     },
+     {
+      "id": "level_1_bath_1",
+      "name": "دورة مياه غرفة نوم 1",
+      "rect": [
+       1.5,
+       12.2,
+       3,
+       2.4
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_1_bedroom_2",
+      "name": "غرفة نوم 2",
+      "rect": [
+       5.7,
+       8,
+       4.2,
+       4.2
+      ],
+      "role": "bedroom"
+     },
+     {
+      "id": "level_1_bath_2",
+      "name": "دورة مياه غرفة نوم 2",
+      "rect": [
+       9.9,
+       8,
+       2.4,
+       2.6
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_1_storage_1",
+      "name": "مخزن",
+      "rect": [
+       9.9,
+       10.6,
+       2.4,
+       1.6
+      ],
+      "role": "storage"
+     },
+     {
+      "id": "level_1_living_1",
+      "name": "الصالة العائلية",
+      "rect": [
+       12.3,
+       8.5,
+       6.2,
+       5.2
+      ],
+      "role": "living"
+     },
+     {
+      "id": "level_1_corridor_1",
+      "name": "الممر",
+      "rect": [
+       4.5,
+       12.2,
+       7.8,
+       1.5
+      ],
+      "role": "corridor"
+     },
+     {
+      "id": "level_1_bedroom_3",
+      "name": "غرفة نوم 3",
+      "rect": [
+       9.7,
+       13.7,
+       4.2,
+       4.2
+      ],
+      "role": "bedroom"
+     },
+     {
+      "id": "level_1_bath_3",
+      "name": "دورة مياه غرفة نوم 3",
+      "rect": [
+       13.9,
+       13.7,
+       2,
+       2.6
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_1_master_1",
+      "name": "غرفة النوم الرئيسية",
+      "rect": [
+       4.5,
+       13.7,
+       5.2,
+       4.7
+      ],
+      "role": "bedroom"
+     },
+     {
+      "id": "level_1_dressing_1",
+      "name": "غرفة الملابس",
+      "rect": [
+       1.5,
+       14.6,
+       3,
+       2
+      ],
+      "role": "dressing"
+     },
+     {
+      "id": "level_1_master_bath_1",
+      "name": "دورة مياه الغرفة الرئيسية",
+      "rect": [
+       1.5,
+       16.6,
+       3,
+       2.6
+      ],
+      "role": "bathroom"
+     },
+     {
+      "id": "level_1_stair_1",
+      "name": "الدرج",
+      "rect": [
+       15.9,
+       13.7,
+       2.6,
+       4.8
+      ],
+      "role": "stairs"
+     }
+    ]
+   }
+  }
+ },
+ "v2": {
+  "note": "كبّر المطبخ إلى 5 × 4 م",
+  "rects": {
+   "level_0_kitchen_1": [
+    1.5,
+    13.7,
+    5.2,
+    4.2
+   ],
+   "level_0_dining_1": [
+    6.7,
+    13.7,
+    3.15,
+    5.3
+   ]
+  }
+ }
+}
