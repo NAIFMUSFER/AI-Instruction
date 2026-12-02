@@ -8,14 +8,58 @@ import acs_apartment_quality as Q
 import acs_plan_chunks as PC
 
 ROLES = ('bedroom', 'living', 'kitchen', 'bathroom', 'majlis')
+SIZE_METRIC = 'stated_room_size_m'
+WALL_T = 0.2                     # the wall this manifest states (envelope wall_t)
+MASTER_NAME = 'غرفة نوم رئيسية'
+
+
+def owner_sizes(requirements, counts, thickness=WALL_T):
+    """{role: [(target_m, name or None)]} for one flat's rooms: the clear sizes the owner
+    stated (stated_room_size_m rows), each as the wall-centreline rectangle the planner
+    draws (acs_room_dimensions.stated_rect), the master bedroom first and named so.
+
+    Owner launch test 2026-12-02 (A-1): «صالة 5 × 4 م، مطبخ 3.5 × 3 م، رئيسية 4.5 × 4 م»
+    reached the planner as the option card's 4 × 6, 2.8 × 3.6 and 3.3 × 3.6 m; the
+    owner's sizes win over the card's wherever he stated one."""
+    from acs_room_dimensions import stated_rect
+    out = {}
+    rows = [r for r in requirements or [] if isinstance(r, dict) and r.get('metric') == SIZE_METRIC
+            and r.get('family') in ROLES and isinstance(r.get('sides'), list) and len(r['sides']) == 2
+            and all(type(v) in (int, float) and v > 0 for v in r['sides'])]
+    for row in sorted(rows, key=lambda r: 0 if r.get('master') else 1):
+        each = row.get('per_unit') if type(row.get('per_unit')) is int else row.get('count')
+        each = each if type(each) is int and each > 0 else 1
+        w, d = stated_rect(row['sides'][0], row['sides'][1], row.get('basis', 'clear'), thickness)
+        for _ in range(each):
+            if len(out.get(row['family'], [])) < counts.get(row['family'], 0):
+                out.setdefault(row['family'], []).append(([round(w, 2), round(d, 2)],
+                                                          MASTER_NAME if row.get('master') else None))
+    return out
+
+
+def _zone(zone, role, i, targets, sized):
+    """A flat room zone with its target: the owner's size for the i-th room of its role, else the card's."""
+    mine = (sized.get(role) or [])[i] if i < len(sized.get(role) or []) else None
+    if mine is not None:
+        zone['target_m'] = list(mine[0])
+        if mine[1]:
+            zone['name'] = mine[1]
+    elif role in (targets or {}):
+        zone['target_m'] = list(targets[role])
+    return zone
 
 
 def manifest(brief, requirements, plot=None):
     """``plot`` is a resolved acs_plot_rules block: the site becomes the land,
     the ground storey gets its own template (entrance lobby, or pilotis
     parking) and the upper storeys share a typical template without one."""
+    from acs_requirement_metrics import CHECKED_ELSEWHERE
     by_key = {}
     for row in requirements:
+        # The owner's brief rows and his review decisions are checked elsewhere (A-7: four
+        # «أقبل غرفة بلا نافذة» rows shared one key here and refused the manifest).
+        if isinstance(row, dict) and row.get('metric') in CHECKED_ELSEWHERE:
+            continue
         if row.get('confirmed') is not True or row.get('source') not in {'requested','inferred'}:
             return None
         key = (row.get('metric'), row.get('role'))
@@ -91,8 +135,9 @@ def manifest(brief, requirements, plot=None):
     # A per-flat card (residential-options.mjs) names its room sizes: each
     # room zone carries the card's target as net [width, depth] metres.
     targets = Q.card_targets(Q.chosen_option(brief))
+    sized = owner_sizes(requirements, counts)
     if plot is not None:
-        out = _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, targets)
+        out = _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, targets, sized)
         if out is not None and assumed_lift:
             out['envelope']['meta']['assumptions'].append(Q.LIFT_NOTE)
         return out
@@ -104,9 +149,8 @@ def manifest(brief, requirements, plot=None):
             unit_id = 'apartment_' + str(unit)
             for role,n in {**counts,'corridor':1}.items():
                 for i in range(n):
-                    zones.append({'id':template+'_'+unit_id+'_'+role+'_'+str(i+1),
-                                  'role':role,'template':template,'unit_id':unit_id,
-                                  **({'target_m':list(targets[role])} if role in targets else {})})
+                    zones.append(_zone({'id':template+'_'+unit_id+'_'+role+'_'+str(i+1),
+                                        'role':role,'template':template,'unit_id':unit_id}, role, i, targets, sized))
         zones.append({'id':template+'_lobby','role':'entrance','template':template})
         if count > 1:
             zones.append({'id':template+'_shared_corridor','role':'corridor','template':template})
@@ -126,7 +170,7 @@ def manifest(brief, requirements, plot=None):
             'results':[],'pending':PC.group_by_template(zones),'rate':None,'index':0}
 
 
-def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, targets=None):
+def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, targets=None, sized=None):
     """Ground and typical templates for a plot-rules generation.
 
     Ground: the building entrance lobby (external door on the street), the
@@ -142,9 +186,9 @@ def _plot_manifest(plot, counts, distribution, pilotis, levels, elevator, target
             unit_id = 'apartment_' + str(unit)
             for role, n in {**counts, 'corridor': 1}.items():
                 for i in range(n):
-                    zones.append({'id': template+'_'+unit_id+'_'+role+'_'+str(i+1),
-                                  'role': role, 'template': template, 'unit_id': unit_id,
-                                  **({'target_m': list(targets[role])} if role in (targets or {}) else {})})
+                    zones.append(_zone({'id': template+'_'+unit_id+'_'+role+'_'+str(i+1),
+                                        'role': role, 'template': template, 'unit_id': unit_id},
+                                       role, i, targets, sized or {}))
             # The flat's own foyer opens onto the lobby/landing beside the majlis.
             zones.append({'id': template+'_'+unit_id+'_entrance', 'role': 'entrance',
                           'template': template, 'unit_id': unit_id})

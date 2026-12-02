@@ -400,6 +400,71 @@ def clear_sizes_version(store, project_id, actor_id, command):
     return result
 
 
+SIZE_METRIC = "stated_room_size_m"
+
+
+def _size_row_valid(row):
+    import acs_brief_check as BC
+    sides = row.get("sides")
+    return (row.get("family") in BC.FAMILIES and isinstance(sides, list) and len(sides) == 2
+            and all(type(v) in (int, float) and math.isfinite(v) and 0.5 <= v <= 60 for v in sides)
+            and row.get("basis", "clear") in ("clear", "centreline")
+            and all(type(row.get(k)) is int and row[k] >= 1 for k in ("count", "per_unit") if k in row))
+
+
+def _same_size(a, b):
+    """Two stated-size rows for one statement: the same words of the brief, or the same room and sides."""
+    sa, sb = a.get("source_span"), b.get("source_span")
+    if isinstance(sa, dict) and isinstance(sb, dict) and a.get("source_id") == b.get("source_id") == "brief:text" \
+            and min(sa.get("end", 0), sb.get("end", 0)) > max(sa.get("start", 0), sb.get("start", 0)):
+        return True
+    return (a.get("family"), a.get("master") is True, sorted(a.get("sides") or [])) == \
+        (b.get("family"), b.get("master") is True, sorted(b.get("sides") or []))
+
+
+def stated_size_rows(command):
+    """The command's requirements with every room size its brief states as a row.
+
+    Owner launch test 2026-12-02 (A-1): «صالة 5 × 4 م، مطبخ 3.5 × 3 م، ثلاث غرف نوم منها
+    رئيسية 4.5 × 4 م» reached quick generation as counts only (the free reader and the
+    requirements table held no size), so the plan drew the option card's sizes and no
+    «مقاس مقترح» was asked. A described residential generation now carries each stated
+    size as the owner's requested row (acs_brief_check reads them as it does for a full
+    design): the planner draws it (acs_residential_manifest), the layout fits it, the
+    review holds it, and a size the plan cannot keep waits for him as «مقاس مقترح»
+    (acs_room_dimensions.generated_proposals). Rows the page already sends for a size
+    are kept as they are. In a building of flats a size is every flat's (``per_unit``).
+    A confirmed floor program carries its own sizes; a plan read from a file is drawn
+    as it is. Deterministic, the same rows for the worker and the parent."""
+    requirements = list(command.get("requirements") or [])
+    brief = command.get("brief")
+    if command.get("program") is not None or command.get("source_id") or not isinstance(brief, str):
+        return requirements
+    import acs_understand as U
+    if not U._is_residential(U.detect_type(brief)):
+        return requirements
+    import acs_brief_check as BC
+    from acs_plot_rules import VILLA, _confirmed, dwelling
+    have = [r for r in requirements if isinstance(r, dict) and r.get("metric") == SIZE_METRIC]
+    ids = {r.get("id") for r in requirements if isinstance(r, dict)}
+    units = _confirmed(requirements, "unit_count")
+    flats = dwelling(brief, requirements) != VILLA and type(units) is int and units > 1
+    added = []
+    for row in BC.extract(brief, requirements):
+        if row.get("metric") != SIZE_METRIC or any(_same_size(row, r) for r in have + added):
+            continue
+        rid = row["id"]
+        while rid in ids:
+            rid = "read-" + rid
+        ids.add(rid)
+        row = dict(row, id=rid, role="master_bedroom" if row.get("master") else row["family"])
+        if flats:
+            each = row.get("count") if type(row.get("count")) is int else 1
+            row.update(per_unit=each, count=each * units, shown=row["shown"] + "، في كل شقة")
+        added.append(row)
+    return requirements + added
+
+
 def generation_command(command):
     out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread"})
     if "reread" in out and (out["reread"] is not True or "source_id" not in out):
@@ -433,6 +498,8 @@ def generation_command(command):
     from acs_requirement_metrics import unsupported_metrics
     if unsupported_metrics(requirements):
         raise PlanError("REQUIREMENT_METRIC_NOT_SUPPORTED", "يوجد مقياس متطلب غير مدعوم. راجعه قبل بدء أي استدعاء مدفوع.")
+    if any(isinstance(r, dict) and r.get("metric") == SIZE_METRIC and not _size_row_valid(r) for r in requirements):
+        raise PlanError("INVALID_PROGRAM", "مقاس غرفة في المتطلبات غير مكتمل. اكتبه بالعرض × العمق بالمتر، مثل 5 × 4.")
     from acs_plan_projection import _requirements
     from types import SimpleNamespace
     _requirements(SimpleNamespace(requirements_json=canonical(requirements), brief=brief))
@@ -743,6 +810,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     kwargs = {
         k: command[k] for k in ("brief", "requirements", "option", "max_provider_calls")
     }
+    kwargs["requirements"] = stated_size_rows(command)
     if "plot" in command:
         kwargs["plot"] = command["plot"]
     if "program" in command:
@@ -816,7 +884,11 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
     # The parent re-derives the plot rules from the validated command: the
     # stamped block never comes from the worker or the provider.
     import acs_plot_rules as P
-    P.stamp(result["building"], plot_rules(command))
+    rules = plot_rules(command)
+    P.stamp(result["building"], rules)
+    if rules is not None and rules["parking"]["placement"] == "pilotis":
+        # The flats stand on columns over the parking (A-6): concept columns, stated.
+        result["building"] = P.with_pilotis_columns(result["building"])
     import acs_brief_reader as BRIEF
     BRIEF.stamp(result["building"], command.get("program"))
     if source_receipt:
@@ -870,7 +942,7 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         result["building"], _, detail_reason = with_context_details(result["building"])
         if detail_reason in {"CONTEXT_DETAILS_RESOURCE_LIMIT", "CONTEXT_DETAILS_PROVENANCE_INVALID"}:
             raise PlanError(detail_reason, geometry_failure_message(detail_reason))
-    requirements = command["requirements"]
+    requirements = stated_size_rows(command)
     if command.get("program") is not None:
         # Owner 2026-12-01: a stated clear size the quick plan does not keep is his
         # stated row with the plan's size as «مقاس مقترح»; approval waits for him.
@@ -879,6 +951,13 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
             requirements = requirements + size_proposals(result["building"], command["program"], requirements)
         except (KeyError, TypeError, ValueError, IndexError):
             pass    # a plan the review cannot measure: its program check says so, nothing is proposed
+    elif any(isinstance(r, dict) and r.get("metric") == SIZE_METRIC for r in requirements):
+        # The same for a size the brief states (A-1): the owner's row, the plan's size proposed on it.
+        import acs_room_dimensions as RD
+        try:
+            requirements = RD.generated_proposals(result["building"], requirements, command["brief"])
+        except (KeyError, TypeError, ValueError, IndexError):
+            pass    # a plan the review cannot measure: its check says so, nothing is proposed
     revision = ws.propose(result["building"], brief=command["brief"], requirements=requirements,
                           expected_head=expected, note=note)
     issues, _ = _geometry(revision.model)

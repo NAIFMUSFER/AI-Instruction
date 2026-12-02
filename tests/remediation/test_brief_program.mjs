@@ -166,8 +166,9 @@ const cases = [
   }],
   ['Land and building are separate sizes; the ground floor is added when the count excludes it (owner decision 3)', () => {
     const plot='عمارة سكنية على أرض ٢٥×٣٠ م، والمبنى ٢٠×٢٥ م، ثلاث أدوار';
+    // «ثلاث أدوار» in words is a floor count too (owner launch test 2026-12-02, A-8).
     assert.deepEqual(analyzeBrief(plot).candidates.map(r=>[r.metric,r.expected,r.source]),
-      [['building_width_m',20,'inferred'],['building_depth_m',25,'inferred'],['site_width_m',25,'inferred'],['site_depth_m',30,'inferred']]);
+      [['building_width_m',20,'inferred'],['building_depth_m',25,'inferred'],['level_count',3,'requested'],['site_width_m',25,'inferred'],['site_depth_m',30,'inferred']]);
     const p=buildBriefProgram(form(plot,{width:'25',depth:'30',buildingWidth:'20',buildingDepth:'25'}));evidence(p);
     assert.deepEqual(Object.fromEntries(p.requirements.map(r=>[r.metric,r.expected])),
       {site_width_m:25,site_depth_m:30,level_count:3,building_width_m:20,building_depth_m:25});
@@ -199,8 +200,12 @@ const cases = [
   ['The owner\'s detailed brief (live QA): plot width from the street frontage, depth, listed floors and the plot area check', () => {
     const owner=readFileSync(new URL('./fixtures/brief_reader/owner_brief.txt',import.meta.url),'utf8');
     const a=analyzeBrief(owner);
-    assert.deepEqual(a.candidates.map(r=>[r.metric,r.expected,r.evidence]),
+    assert.deepEqual(a.candidates.filter(r=>r.metric!=='stated_room_size_m').map(r=>[r.metric,r.expected,r.evidence]),
       [['level_count',3,'أرضي وأول وثانٍ'],['site_width_m',20,'عرض الواجهة الشمالية ٢٠ م'],['site_depth_m',25,'عمق الأرض ٢٥ م']]);
+    // Its room sizes are read too, each with its own words (owner launch test 2026-12-02, A-1),
+    // as acs_brief_check reads them (test_stated_room_sizes.mjs holds the two readers equal).
+    assert.deepEqual(a.candidates.filter(r=>r.metric==='stated_room_size_m').map(r=>r.evidence).slice(0,4),
+      ['مجلس الضيوف ٤ × ٤٫٥','الصالة العائلية ٤٫٢ × ٤٫٨','المطبخ الرئيسي ٣٫٤ × ٤','غرفة النوم الرئيسية ٣٫٨ × ٤']);
     assert.equal(a.site_area_m2.value,500);assert.equal(a.site_area_m2.matches,true);
     assert.equal(a.questions.length,2,'only the approximate building block and a per-floor count are questioned');
     evidence(buildBriefProgram(form(owner)));
@@ -215,7 +220,8 @@ const cases = [
     const corner=readFileSync(new URL('./fixtures/brief_reader/corner_duplex_brief.txt',import.meta.url),'utf8');
     const a=analyzeBrief(corner);
     // «اجعل الأرضي والأول مسكنًا واحدًا … وخصص الدور الثاني لشقة»: three floors, not two.
-    assert.equal(a.candidates.filter(r=>r.metric==='level_count').length,0);
+    // «من ثلاثة أدوار» in words is read now (owner launch test 2026-12-02, A-8): 3, never the list's 2.
+    assert.deepEqual(a.candidates.filter(r=>r.metric==='level_count').map(r=>[r.expected,r.evidence]),[[3,'من ثلاثة أدوار']]);
     // «٣. الدور الأول — أربع غرف نوم»: the first floor's bedrooms, not the building's.
     assert.equal(a.candidates.filter(r=>r.metric==='room_count').length,0);
     assert.ok(a.questions.some(q=>q.includes('الدور الأول — أربع غرف نوم')&&q.includes('لا للمبنى كله')),JSON.stringify(a.questions));

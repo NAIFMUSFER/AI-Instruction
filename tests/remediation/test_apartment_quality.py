@@ -107,9 +107,14 @@ class Measures(unittest.TestCase):
         self.assertEqual(codes(found), ['APT_LIVING_SMALLER_THAN_BEDROOM', 'APT_OPTION_LIVING_SMALL', 'APT_ROOM_PROPORTION'])
         by = {f['code']: f for f in found}
         self.assertEqual(by['APT_ROOM_PROPORTION']['room_ref'], ['t', 'bed2'])
-        self.assertIn('2.8 × 7 م، طولها 2.5 مرة عرضها', by['APT_ROOM_PROPORTION']['message'])
-        self.assertIn('صالة الشقة 4 × 4 م (16 م²) أصغر من أكبر غرفة نوم فيها (28 م²)', by['APT_LIVING_SMALLER_THAN_BEDROOM']['message'])
-        self.assertIn('اخترت «صالة أوسع» وصالة هذه الشقة 16 م² فقط', by['APT_OPTION_LIVING_SMALL']['message'])
+        # Owner launch test 2026-12-02 (A-9): sizes in the owner's messages are clear, between
+        # the 0.2 m wall faces (the 2.8 x 7 m rectangle is 2.60 x 6.80 m clear); a centreline
+        # figure is said as one.
+        self.assertIn('2.60 × 6.80 م صافيًا، طولها 2.5 مرة عرضها', by['APT_ROOM_PROPORTION']['message'])
+        self.assertIn('صالة الشقة 3.80 × 3.80 م صافيًا (14.4 م² صافية) أصغر من أكبر غرفة نوم فيها (25.8 م² صافية)',
+                      by['APT_LIVING_SMALLER_THAN_BEDROOM']['message'])
+        self.assertIn('اخترت «صالة أوسع» وصالة هذه الشقة 14.4 م² صافية فقط (16 م² على محاور الجدران)',
+                      by['APT_OPTION_LIVING_SMALL']['message'])
         self.assertTrue(all(f['severity'] == 'advisory' and f['message'].startswith('[t/') for f in found))
         # The same plan on another card: no «صالة أوسع» promise to keep.
         self.assertNotIn('APT_OPTION_LIVING_SMALL', codes(Q.check(b, 'الخيار المختار: خصوصية الضيوف', [])))
@@ -192,7 +197,8 @@ class PrepareLayout(unittest.TestCase):
         self.assertEqual(hall['rect'][1] + hall['rect'][3], bed['rect'][1], 'the shared wall moved; nothing else')
         note = [a for a in out['meta']['assumptions'] if a.startswith('عُدّلت مقاسات غرف في الشقق')]
         self.assertEqual(len(note), 1)
-        self.assertIn('«صالة 1 — الشقة 1» من 3.8 × 4 م إلى 3.8 × 5.6 م', note[0])
+        # Clear sizes between the wall faces (A-9), not the 3.83 x 4 m rectangle unlabelled.
+        self.assertIn('«صالة 1 — الشقة 1» من 3.63 × 3.80 م صافيًا إلى 3.63 × 5.40 م صافيًا', note[0])
 
     def test_a_strip_bedroom_is_recut_with_its_neighbour(self):
         # R-6's strip: a bedroom 3.83 x 8.2 m (1:2.14) behind a 1.5 m sliver of a bedroom.

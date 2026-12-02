@@ -639,6 +639,23 @@ def _candidates(old, new, model, template, room):
     return unique
 
 
+def _clear_label(model, room, rect):
+    """«2.40 × 4.30 م صافيًا»: the clear size between the wall faces ``room`` would have at
+    ``rect`` (acs_room_dimensions). Owner launch test 2026-12-02 (A-9/C-5): the refusal said
+    «مقاسات تعمل 2.6 × 4.5» on the wall centrelines while the editor's fields are clear."""
+    import acs_room_dimensions as RD
+    saved = room['rect']
+    try:
+        room['rect'] = [float(v) for v in rect]
+        w, d = RD.clear_room_size(room, model)
+    except Exception:          # malformed walls: measured as walled all round
+        w, d = RD.clear_from_rect(float(rect[2]), float(rect[3]), {e: 'interior' for e in RD.EDGES},
+                                  RD.thicknesses(model))
+    finally:
+        room['rect'] = saved
+    return RD.size_label(w, d) + ' م صافيًا'
+
+
 def room_edit(model, template, room_id, rect):
     """Preflight one room-size edit on a detached ``model``; return the note for
     the version, or raise PlanError(REFUSED_CODE) naming the sizes that work.
@@ -670,13 +687,13 @@ def room_edit(model, template, room_id, rect):
         for cand in _candidates(old, new, model, template, room):
             if _problems(model, template, room, cand)[0] or _gap_after(model, template, room, cand):
                 continue
-            label = _fmt(cand[2]) + ' × ' + _fmt(cand[3]) + ' م' + (' (المقاس السابق)' if cand == old else '')
+            label = _clear_label(model, room, cand) + (' (المقاس السابق)' if cand == old else '')
             if label not in working:
                 working.append(label)
             if len(working) >= 3:
                 break
-        message = ('لم يُحفظ التعديل ونسختك كما هي: المقاس الجديد لـ«' + _name(room) + '» ' + _fmt(new[2]) + ' × '
-                   + _fmt(new[3]) + ' م ' + '، و'.join(reasons) + '.')
+        message = ('لم يُحفظ التعديل ونسختك كما هي: المقاس الجديد لـ«' + _name(room) + '» '
+                   + _clear_label(model, room, new) + ' ' + '، و'.join(reasons) + '.')
         if working:
             message += ' مقاسات تعمل في هذا الموضع: ' + '، أو '.join(working) + '.'
         if gap and gap[1]:

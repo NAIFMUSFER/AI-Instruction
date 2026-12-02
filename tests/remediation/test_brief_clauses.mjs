@@ -153,7 +153,9 @@ await check('«استخدام» on the flats card fills the flat count per floor
   assert.deepEqual(flatEvents, [['2', 'per_level']], 'the residential editor and the plot step hear the change');
   assert.equal($('cwRequirements').children.length, 0, 'no requirement row: the chosen option confirms the flat count');
   const asked = [...$('cwBriefQuestions').children].map(n => n.textContent);
-  assert.deepEqual(asked, ['ما عرض المبنى وعمقه بعد الارتدادات؟ إن تركتهما فارغين فسيُرسم المبنى بحجم الأرض كاملة.'], 'only the optional building size: ' + asked.join(' | '));
+  // The optional building size, said as it is: with the plot rules an empty size is drawn inside the
+  // setbacks, not over the whole plot (owner launch test 2026-12-02, A-8: the questions are clear).
+  assert.deepEqual(asked, ['عرض المبنى وعمقه اختياريان: إن تركتهما فارغين فسيُرسم المبنى داخل حدود الارتدادات.'], 'only the optional building size: ' + asked.join(' | '));
   assert.equal(editor.program().requirements.length, 3);
   $('cwUnits').value = '3';
   assert.throws(() => editor.program(), /تعارض بين الوصف وعدد الشقق/);

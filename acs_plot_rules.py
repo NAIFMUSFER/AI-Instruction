@@ -606,6 +606,62 @@ def repair_instruction(findings):
 
 
 # ── geometry helpers ─────────────────────────────────────────────────────────
+# Owner launch test 2026-12-02 (A-6): the pilotis parking hall stood with no column under
+# the flats in the 3D, the glTF and the IFC. Its columns are concept positions (stated
+# assumptions, not a structural design): a square column every PILOTIS_SPAN_M at most on
+# a grid over the hall, where the storey above covers it.
+PILOTIS_COLUMN_M = 0.4          # assumption: a concept column's side
+PILOTIS_SPAN_M = 6.0            # assumption: the largest span between column lines
+PILOTIS_COLUMN_NOTE = ('أعمدة المواقف تحت المبنى (بيلوتي): %d عمود %s × %s م على شبكة لا يزيد فيها البعد بين '
+                       'الأعمدة على %s م تحت الأدوار فوقها؛ مواضع تخطيطية مقترحة، لا تصميم إنشائي، يحددها المهندس الإنشائي.')
+
+
+def _column_lines(span, side=PILOTIS_COLUMN_M, most=PILOTIS_SPAN_M):
+    """Local centres of column lines across ``span``: both ends and as few between as keep every gap <= most."""
+    reach = span - side
+    if reach <= 0:
+        return [span / 2.0]
+    gaps = max(1, int(math.ceil(reach / most - 1e-9)))
+    return [round(side / 2.0 + reach * i / gaps, 3) for i in range(gaps + 1)]
+
+
+def with_pilotis_columns(building):
+    """``building`` with concept columns (room objects, kind column) in each wall-less
+    parking hall of the lowest storey that a storey stands over, and the assumption stated.
+    A hall that already has columns keeps them. Deterministic; no provider call."""
+    levels = _occupied(building)
+    if len(levels) < 2:
+        return building
+    ground, upper = levels[0]['template'], levels[1]['template']
+    above = [r['rect'] for r in _rooms(building, upper)]
+    height = building.get('floor_height') if _num(building.get('floor_height')) else 3.2
+    added = 0
+    for room in _rooms(building, ground):
+        if str(room.get('role') or '').lower() not in ('parking', 'carport', 'garage') or room.get('walls') not in ('none', []):
+            continue
+        if any(isinstance(o, dict) and o.get('kind') == 'column' for o in room.get('objects') or []):
+            continue
+        x, z, w, d = room['rect']
+        columns = []
+        for cz in _column_lines(d):
+            for cx in _column_lines(w):
+                gx, gz = x + cx, z + cz
+                if any(a[0] - EPS <= gx <= a[0] + a[2] + EPS and a[1] - EPS <= gz <= a[1] + a[3] + EPS for a in above):
+                    columns.append({'id': '%s_column_%d' % (room.get('id'), len(columns) + 1), 'kind': 'column',
+                                    'name': 'عمود', 'x': cx, 'z': cz, 'w': PILOTIS_COLUMN_M, 'd': PILOTIS_COLUMN_M,
+                                    'h': height})
+        if columns:
+            room['objects'] = [o for o in room.get('objects') or [] if isinstance(o, dict)] + columns
+            added += len(columns)
+    if added:
+        meta = building.setdefault('meta', {})
+        if isinstance(meta, dict):
+            notes = meta.setdefault('assumptions', [])
+            if isinstance(notes, list):
+                notes.append(PILOTIS_COLUMN_NOTE % (added, _fmt(PILOTIS_COLUMN_M), _fmt(PILOTIS_COLUMN_M), _fmt(PILOTIS_SPAN_M)))
+    return building
+
+
 def _occupied(building):
     levels = [l for l in (building.get('levels') or []) if isinstance(l, dict) and l.get('kind') != 'roof'
               and isinstance(l.get('template'), str) and l['template'] in (building.get('floors') or {})]

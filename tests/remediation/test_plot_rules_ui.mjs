@@ -148,7 +148,8 @@ class Node {
   after(node) { this.next = node; node.placed = true; }
   before(node) { if (node.id) registry.set(node.id, node); }   // the alert and the note above the confirmation
   closest() { return this; }
-  append(node) { this.next = node; node.placed = true; }
+  append(node) { this.next = node; node.placed = true; if (node.id) registry.set(node.id, node); }
+  setAttribute(k, v) { this[k] = v; }
 }
 const registry = new Map();
 const base = {cwType: 'residential', cwBrief: 'عمارة سكنية', cwWidth: '٢٠', cwDepth: '٢٥', cwLevels: '3', cwUnits: '2', cwUnitsScope: 'per_level', cwStreet: 'S'};
@@ -184,16 +185,44 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   assert.equal($('cwPlotSetbackS').placeholder, 'افتراضي 3');
   assert.equal($('cwPlotSetbackE').placeholder, 'افتراضي 2');
   assert.equal($('cwPlotCoverage').placeholder, 'افتراضي 65');
-  // «تلقائي»: 6 flats need 9 stalls and the 20 m front setback holds 6, so the
-  // page places them under the building, for the 4 flats above (6 stalls).
+  // «تلقائي»: 6 flats need 9 stalls and the 20 m front setback holds 6. Parking under the
+  // building would leave 4 flats over the ground floor: owner launch test 2026-12-02 (A-2),
+  // that is asked, with one set of numbers, never assumed (it used to be placed under the
+  // building with a note).
   assert.equal($('cwPlotParking').value, 'auto');
-  assert.equal($('cwPlotParkingCount').placeholder, 'افتراضي 6');
+  assert.equal(plot.placement(), null, 'no placement until the owner answers');
+  const question = 'أين المواقف؟ 6 شقق تحتاج 9 مواقف، والارتداد الأمامي يتسع لـ6 مواقف فقط. اختر: «تحت المبنى (بيلوتي)»: '
+    + 'الدور الأرضي للمواقف والمدخل، فتصبح 4 شقق في الأدوار فوقه تحتاج 6 مواقف؛ أو «في قبو»: تبقى 6 شقق على 3 أدوار، والقبو لا يُرسم في هذا المقترح.';
+  assert.equal(plot.question(), question);
+  assert.throws(() => plot.command(), e => e.message === question, 'nothing is sent unanswered');
+  assert.equal($('cwParkingAsk').hidden, false);
+  assert.equal($('cwParkingAskText').textContent, question);
+  assert.equal($('cwParkingAskPilotis').textContent, 'المواقف تحت المبنى (4 شقق)');
+  assert.equal($('cwParkingAskBasement').textContent, 'المواقف في قبو (6 شقق)');
+  assert.equal($('cwParkingNote').hidden, true, 'no assumption is stated: nothing was assumed');
+  assert.equal($('cwPlotAlert').hidden, true, 'a question, not a shortfall');
+  assert.equal($('cwPlotSummary').textContent, question);
+  // Answered «تحت المبنى»: the owner's choice, four flats over the parking, six stalls.
+  $('cwParkingAskPilotis').fire('click');
+  assert.equal($('cwPlotParking').value, 'pilotis');
   assert.equal(plot.placement(), 'pilotis');
+  assert.equal(plot.question(), '');
   assert.equal(plot.command().plot.parking.placement, 'pilotis');
-  assert.match($('cwParkingNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\. لإبقاء شقق في الأرضي اختر «في قبو» في «مكان المواقف»\.$/);
-  assert.equal($('cwParkingNote').hidden, false);
-  assert.equal($('cwPlotAlert').hidden, true, 'nothing is short: no alert');
+  assert.equal($('cwParkingAsk').hidden, true);
+  assert.equal($('cwPlotParkingCount').placeholder, 'افتراضي 6');
   assert.match($('cwPlotSummary').textContent, /المساحة القابلة للبناء/);
+  // Answered «في قبو»: every flat kept, nothing drawn for the basement.
+  $('cwParkingAskBasement').fire('click');
+  assert.equal(plot.placement(), 'none');
+  assert.equal(plot.command().plot.parking.placement, 'none');
+  assert.equal($('cwPlotParkingCount').placeholder, 'افتراضي 9');
+  $('cwPlotParking').value = 'auto'; $('cwPlotParking').fire('change');
+  // A total for the building is not reduced by parking under it: no question, the assumption stated.
+  $('cwUnits').value = '6'; $('cwUnitsScope').value = 'total'; $('cwUnits').fire('input');
+  assert.equal(plot.question(), '');
+  assert.equal(plot.placement(), 'pilotis');
+  assert.match($('cwParkingNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و6 شقق في الأدوار فوقه\./);
+  $('cwUnits').value = '2'; $('cwUnitsScope').value = 'per_level'; $('cwUnits').fire('input');
   // The owner's own choice of the front setback is kept, and its shortfall said in two sentences.
   $('cwPlotParking').value = 'front_setback'; $('cwPlotParking').fire('change');
   assert.equal(plot.placement(), 'front_setback');

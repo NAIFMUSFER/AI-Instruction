@@ -101,7 +101,7 @@ const mutations=[
 for(const [name,from,to,guard] of mutations)cases.push(['reject mutation: '+name,async()=>{
   guard(analyzeBrief);
   assert.equal(source.split(from).length-1,1,'mutation anchor must match exactly once: '+name);
-  const mutant=await import('data:text/javascript;base64,'+Buffer.from(source.replace(from,to).replace("'../generated/requirement-metrics.mjs'",JSON.stringify(new URL('../../public/app/generated/requirement-metrics.mjs',import.meta.url).href))).toString('base64'));
+  const mutant=await import('data:text/javascript;base64,'+Buffer.from(source.replace(from,to).replace("'../generated/requirement-metrics.mjs'",JSON.stringify(new URL('../../public/app/generated/requirement-metrics.mjs',import.meta.url).href)).replace("'./room-dimensions.mjs'",JSON.stringify(new URL('../../public/app/core/room-dimensions.mjs',import.meta.url).href))).toString('base64'));
   assert.throws(()=>guard(mutant.analyzeBrief),assert.AssertionError,'mutation survived: '+name);
 }]);
 let failed=0;

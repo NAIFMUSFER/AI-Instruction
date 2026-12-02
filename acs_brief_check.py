@@ -298,10 +298,14 @@ def _sizes(reader):
         a, b = float(m.group("a")), float(m.group("b"))
         if not (0.5 <= a <= 60 and 0.5 <= b <= 60):
             continue
+        # Owner launch test 2026-12-02 (A-1): «ثلاث غرف نوم منها رئيسية 4.5 × 4 م» is the master
+        # bedroom's size, one room, not three bedrooms of that size.
+        if family == "bedroom" and not master and re.search(_MASTER, m.group("gap")):
+            master = True
         count = 2 if _DUAL.match(name + " ") else 1
         before = reader.low[max(0, m.start() - 12):m.start()]
         said = re.search(COUNT + r"\s*$", before)
-        if said and name.startswith("غرف ") and _count(said.group("n")):
+        if said and name.startswith("غرف ") and _count(said.group("n")) and not master:
             count = _count(said.group("n"))
         level = reader.level_at(m.start())
         if family == "pool":
@@ -334,6 +338,8 @@ def _counted(reader):
                 words = _tokens(" ".join(qual))
                 if family == "bathroom" and any(re.search(r"مشترك|خاص|ضيوف|ماستر|رئيسي", w) for w in words):
                     continue      # shared or private: not a total the design can be counted against
+                if re.match(r"\s*(?:\S+\s+)?(?:ال)?(?:اخر|اخري|اخريان|اخريين|اخرتان|اخرتين|اضافي)", m.group("qual")):
+                    continue      # «دورتا مياه أخريان»: more besides one named before, not a total
                 if family == "clinic":
                     name = ["عياده"] + words
                     said = ""
