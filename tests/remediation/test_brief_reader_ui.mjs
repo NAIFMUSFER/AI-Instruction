@@ -185,7 +185,7 @@ await check('the paid read starts only after an explicit confirmation', async ()
   assert.match(confirms[0].text, /طلب واحد/);
   assert.match(confirms[0].text, /لن تتغير حقولك قبل أن تراجع البطاقة/);
   assert.deepEqual(calls, [], 'cancelled: nothing sent');
-  assert.match($('cwProgramStatus').textContent, /لم يُستهلك أي رصيد/);
+  assert.match($('cwProgramStatus').textContent, /لم يُستخدم أي طلب للذكاء الاصطناعي/);
 });
 
 await check('one read, polled to a validated program shown in an editable card', async () => {

@@ -91,7 +91,8 @@ async function verifyPromptStarters(page,port,width){
  await page.locator('#cwBriefForm button[type=submit]').click();
  await page.locator('[data-option="A"]').click();
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
- assert.ok(dialogText.includes('أربع دقائق')&&dialogText.includes('رصيد'),'the paid confirmation states the time and the AI credit: '+dialogText);
+ // Rule 5 (live QA 2026-12-02): the cost said one way everywhere: AI requests, free in the trial; never the unexplained «الرصيد».
+ assert.ok(dialogText.includes('أربع دقائق')&&dialogText.includes('التكلفة: حتى 8 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية')&&!dialogText.includes('رصيد'),'the paid confirmation states the time and the cost: '+dialogText);
  await page.locator('#cwCancelGenerate').click();
  await page.waitForFunction(()=>document.querySelector('#designWorkspace').getAttribute('aria-busy')==='false');
  assert.equal(await generationCount(),initialCount,'cancelling the confirmation starts no generation');
@@ -442,6 +443,15 @@ w.write(sys.argv[1])`,pdfFixture]);
    const revisionsBeforeChat=await page.locator('#cwRevision option').count();
    const chatReferenceRevision=await page.locator('#cwRevision').inputValue();
    await page.locator('[data-step="3"]').click();await page.locator('#cwEditApprovalConfirm').check();await page.locator('#cwChat').fill('غيّر عرض الفراغ B مع تثبيت الفراغ المقفل.');await page.locator('#cwChatSubmit').click();
+   // Rule 5 (live QA 2026-12-02): «إرسال التعديل» asks first, with the edit's cost; «ليس الآن» sends nothing.
+   const chatConfirm=page.locator('#cwPaidConfirm[open]');await chatConfirm.waitFor();
+   const chatConfirmText=await chatConfirm.textContent();
+   assert.ok(chatConfirmText.includes('التكلفة: حتى 3 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية')&&chatConfirmText.includes('مقاس مقترح'),chatConfirmText);
+   assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'أرسل التعديل');
+   await page.locator('#cwCancelGenerate').click();
+   await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.startsWith('لم يُرسل التعديل'));
+   assert.equal(await page.locator('#cwRevision option').count(),revisionsBeforeChat,'cancelled: no edit');
+   await page.locator('#cwChatSubmit').click();await chatConfirm.waitFor();await page.locator('#cwConfirmGenerate').click();
    assert.equal(await page.locator('#cwSemanticLockToggle').isDisabled(),true,'pending generation disables nested lock writes');
    await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.includes('تم حفظ المخطط'),{},{timeout:45000});
    assert.equal(await page.locator('#cwRevision option').count(),revisionsBeforeChat+1,'one chat edit must append one revision; approval itself preserves the selected version');

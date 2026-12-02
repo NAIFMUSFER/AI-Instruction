@@ -35,7 +35,7 @@ export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل �
 
 const $ = id => document.getElementById(id);
 const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',program:'المتطلبات المقاسة',topology:'الترابط والفتحات',vertical_circulation:'محاذاة النوى بين الأدوار',warehouse_expansion_reserve:'حماية مساحة التوسّع المعلنة',regulatory_compliance:'الامتثال التنظيمي',structural_safety:'السلامة الإنشائية'};
-const metricNames = {site_area_m2:'مساحة الموقع (م²)',level_count:'الأدوار',space_instance_count:'الفراغات',space_rect_area_m2:'مساحة حدود الفراغات (م²)',space_count_by_role:'عدد الفراغات حسب الاستخدام',space_area_by_role_m2:'المساحة حسب الاستخدام (م²)',zone_area_by_role_m2:'مساحات التشغيل (م²)',zone_area_ratio_by_role:'نسب توزيع مناطق التشغيل',unclassified_zone_area_m2:'مساحة مناطق التشغيل غير المصنفة (م²)',dock_count:'الأرصفة',dock_count_by_edge:'الأرصفة حسب الواجهة',dock_count_by_zone_role:'الأرصفة حسب منطقة التشغيل',dock_site_x_by_slot_m:'مواضع الأرصفة X (م)',dock_site_z_by_slot_m:'مواضع الأرصفة Z (م)',rack_group_count:'مجموعات الرفوف',rack_declared_level_sum:'مجموع مستويات الرفوف المعلنة',rack_declared_height_max_m:'أقصى ارتفاع رف معلن (م)',rack_geometric_bay_count:'عدد خلايا الرفوف الهندسية',rack_geometric_bay_level_positions:'المواضع الهندسية للرفوف عبر المستويات',rack_declared_footprint_area_m2:'مساحة بصمة الرفوف المعلنة (م²)',rack_overlap_area_m2:'مساحة تداخل الرفوف (م²)',rack_lane_overlap_area_by_lane_kind_m2:'تداخل الرفوف مع الممرات حسب النوع (م²)',station_count:'محطات العمل',lane_area_by_kind_m2:'مساحات الممرات حسب النوع (م²)',lane_centerline_length_by_kind_m:'أطوال محاور الممرات حسب النوع (م)',lane_overlap_area_by_kind_pair_m2:'تداخل أنواع الممرات (م²)',configured_route_length_by_id_m:'أطوال المسارات المعلنة حسب المعرّف (م)',configured_route_length_by_flow_m:'أطوال المسارات المعلنة حسب التدفق (م)',expansion_reserve_area_m2:'مساحة التوسع المحجوزة (م²)',expansion_reserve_zone_overlap_area_m2:'تداخل مناطق التشغيل مع مساحة التوسع (م²)',expansion_reserve_rack_overlap_area_m2:'تداخل الرفوف مع مساحة التوسع (م²)',expansion_reserve_lane_overlap_area_by_kind_m2:'تداخل الممرات مع مساحة التوسع حسب النوع (م²)',storage_capacity_positions:'السعة التخزينية التشغيلية المتحققة (مواضع)',travel_distance_m:'مسافة الحركة المجمعة (م)',throughput_per_hour:'معدل التشغيل في الساعة',pedestrian_vehicle_separation_compliance:'التحقق من فصل المشاة والمركبات',fire_life_safety_compliance:'التحقق من الحريق وسلامة الأرواح'};
+const metricNames = {site_area_m2:'مساحة الموقع (م²)',level_count:'الأدوار',space_instance_count:'الفراغات',space_rect_area_m2:'مساحة حدود الفراغات (م²)',space_count_by_role:'عدد الفراغات حسب الاستخدام',space_area_by_role_m2:'المساحة حسب الاستخدام (م²)',zone_area_by_role_m2:'مساحات التشغيل (م²)',zone_area_ratio_by_role:'نسب توزيع مناطق التشغيل',unclassified_zone_area_m2:'مساحة مناطق التشغيل غير المصنفة (م²)',dock_count:'الأرصفة',dock_count_by_edge:'الأرصفة حسب الواجهة',dock_count_by_zone_role:'الأرصفة حسب منطقة التشغيل',dock_site_x_by_slot_m:'مواضع الأرصفة من الحد الغربي للأرض (م)',dock_site_z_by_slot_m:'مواضع الأرصفة من الحد الشمالي للأرض (م)',rack_group_count:'مجموعات الرفوف',rack_declared_level_sum:'مجموع مستويات الرفوف المعلنة',rack_declared_height_max_m:'أقصى ارتفاع رف معلن (م)',rack_geometric_bay_count:'عدد خلايا الرفوف الهندسية',rack_geometric_bay_level_positions:'المواضع الهندسية للرفوف عبر المستويات',rack_declared_footprint_area_m2:'مساحة بصمة الرفوف المعلنة (م²)',rack_overlap_area_m2:'مساحة تداخل الرفوف (م²)',rack_lane_overlap_area_by_lane_kind_m2:'تداخل الرفوف مع الممرات حسب النوع (م²)',station_count:'محطات العمل',lane_area_by_kind_m2:'مساحات الممرات حسب النوع (م²)',lane_centerline_length_by_kind_m:'أطوال محاور الممرات حسب النوع (م)',lane_overlap_area_by_kind_pair_m2:'تداخل أنواع الممرات (م²)',configured_route_length_by_id_m:'أطوال المسارات المعلنة حسب المعرّف (م)',configured_route_length_by_flow_m:'أطوال المسارات المعلنة حسب التدفق (م)',expansion_reserve_area_m2:'مساحة التوسع المحجوزة (م²)',expansion_reserve_zone_overlap_area_m2:'تداخل مناطق التشغيل مع مساحة التوسع (م²)',expansion_reserve_rack_overlap_area_m2:'تداخل الرفوف مع مساحة التوسع (م²)',expansion_reserve_lane_overlap_area_by_kind_m2:'تداخل الممرات مع مساحة التوسع حسب النوع (م²)',storage_capacity_positions:'السعة التخزينية التشغيلية المتحققة (مواضع)',travel_distance_m:'مسافة الحركة المجمعة (م)',throughput_per_hour:'معدل التشغيل في الساعة',pedestrian_vehicle_separation_compliance:'التحقق من فصل المشاة والمركبات',fire_life_safety_compliance:'التحقق من الحريق وسلامة الأرواح'};
 const ROOM_SIZE_ACCEPT={proposed:'أوافق على المقاس المقترح',short:'أوافق على المقاس المنفّذ'};
 // Owner 2026-12-01: a room's size is clear between the wall faces (the server measures it, acs_room_dimensions).
 const clearOf=item=>state?.room_sizes?.clear?.[item.source.template+'/'+item.source.room_id]||null;
@@ -54,7 +54,7 @@ const EDGE_NAMES={N:'الواجهة الشمالية',S:'الواجهة الجن
 function mapRows(map,roles){
   const rows=[],at=new Map();
   for(const [k,n] of Object.entries(map)){
-    let label=metricNames[k]||EDGE_NAMES[k]||roomLabel(k);
+    let label=metricNames[k]||EDGE_NAMES[k]||(engineerIds()?null:slotLabel(k))||roomLabel(k);
     if(roles&&!engineerIds()&&!hasArabic(String(label)))label='استخدامات أخرى';
     const i=at.get(label);
     if(i!==undefined&&typeof rows[i][1]==='number'&&typeof n==='number'){rows[i][1]+=n;continue;}
@@ -157,7 +157,7 @@ const ID_WORDS={label_at:'موضع اسم الفراغ',label:'اسم الفرا
   sprinklers:'رشاشات الحريق',floor_level:'منسوب الأرضية',wall_h:'ارتفاع الجدار',floor_height:'ارتفاع الدور',walls:'الجدران'};
 // An id the plan does not hold, by the kind its prefix says.
 const ID_KINDS=[[/^(?:st|stair|stairs|steps?|ramp)(?:_|\d|$)/,'درج'],[/^(?:d|door)(?:_|\d|$)/,'باب'],[/^(?:w|win|window)(?:_|\d|$)/,'نافذة'],
-  [/^(?:lt|light|lights|lamp)(?:_|\d|$)/,'نقطة إضاءة'],[/^(?:dk|dock)(?:_|\d|$)/,'رصيف'],[/^(?:rk|rack)(?:_|\d|$)/,'رفوف'],
+  [/^(?:lt|light|lights|lamp)(?:_|\d|$)/,'نقطة إضاءة'],[/^(?:dk|dock)(?:_|-|\d|$)/,'رصيف'],[/^(?:rk|rack)(?:_|\d|$)/,'رفوف'],
   [/^(?:ln|lane|aisle)(?:_|\d|$)/,'ممر'],[/^(?:x|exit)(?:_|\d|$)/,'مخرج'],[/^(?:conn|link|connection)(?:_|\d|$)/,'اتصال']];
 const AXIS_WORDS={x:'من الطرف الغربي للمخطط',z:'من الطرف الشمالي للمخطط',y:'فوق الأرضية'};
 function idKnowledge(){
@@ -194,12 +194,39 @@ const plainNumber=v=>String(Math.round(Number(v)*100)/100);
 // the element of its room, «room-room» as the two rooms, any other id by its
 // kind (never the bare «فراغ»), and «z=30.0» in words. The engineer view
 // («إظهار المعرّفات الهندسية») keeps the text as written.
+// ACS's own checks and tables a text may name (live QA 2026-12-02: «(قيمة acs_plot_rules
+// الافتراضية)» read «(قيمة عنصر في التصميم الافتراضية)», and the designer report
+// «acs_validate»), a block of the plan file, a wall's letter and an English gloss, as
+// acs_plan_bridge.owner_words says them.
+const MODULE_WORDS={acs_plot_rules:'جدول اشتراطات الأرض',acs_validate:'فحص التصميم',acs_brief_check:'فحص المتطلبات',acs_life_safety:'فحص السلامة',
+  acs_fls:'فحص السلامة من الحريق',acs_egress:'فحص مخارج الطوارئ',acs_room_dimensions:'حساب المقاسات الصافية',acs_stairs:'قواعد الدرج',
+  acs_apartment_quality:'فحص جودة الشقق',acs_residential_access:'فحص الوصول والحركة',acs_site_features:'عناصر الموقع',acs_programs:'برامج المباني',
+  acs_drafting_standards:'معايير الرسم',acs_drawing_text:'فحص النص في الرسومات',acs_report_facts:'مطابقة التقرير للتصميم',
+  acs_healthcare_program:'برنامج المنشأة الصحية',warehouse_planning:'فحص تخطيط المستودع'};
+const MODULE_CALL=/(?<![A-Za-z0-9_])(acs_[a-z0-9_]+|warehouse_planning)((?:\.[A-Za-z_+]+)*(?:\((?:[^()]|\([^()]*\))*\))?)/g;
+const PATH_WORDS={'site.features':'عناصر الموقع','site.garden':'حدائق الموقع','site.paths':'ممرات الموقع','site.gates':'بوابات الموقع',
+  'site.streets':'شوارع الموقع','meta.assumptions':'افتراضات التصميم','meta.room_sizes':'مقاسات الغرف'};
+const SIDE_WORDS={N:'الشمالي',S:'الجنوبي',E:'الشرقي',W:'الغربي'};
+const LATIN_WORDS={carport:'مظلل',canopy:'مظلة',stalls:'مواقف',stall:'موقف',driveway:'ممر السيارات'};
+const moduleWord=name=>MODULE_WORDS[name.replace(/\.py$/,'')]||'أدوات الفحص في ACS';
+// A slot of an element in a measured table («level_0_warehouse_1/dock-s#1»): its kind and number, of its room.
+function slotLabel(key){
+  const m=/^([A-Za-z][\w-]*)\/([A-Za-z][\w-]*)#(\d+)$/.exec(String(key));if(!m)return null;
+  const k=idKnowledge(),room=planRoomId(m[1],k),word=idWord(m[2],k)||'عنصر';
+  return word+' '+m[3]+(room?' – '+roomName(null,room):'');
+}
 function ownerText(message){
   const text=String(message??'');
   if(engineerIds())return text;
   const k=idKnowledge();
   const isId=v=>/[\d_]/.test(v)||idWord(v,k)!==null;
   return text
+    .replace(MODULE_CALL,(all,name)=>moduleWord(name))
+    .replace(/(?<![A-Za-z0-9_.])((?:site|meta)(?:\.[A-Za-z_][A-Za-z0-9_]*)+)(?![A-Za-z0-9_])/g,(all,path)=>PATH_WORDS[path]||(path.startsWith('site.')?'الموقع':''))
+    .replace(/\(\s*([NSEW](?:\s*(?:,|،|\/|و|and)\s*[NSEW])*)\s*\)/g,(all,sides)=>'('+sides.match(/[NSEW]/g).map(x=>SIDE_WORDS[x]).join(' و')+')')
+    .replace(/(?<=[\u0600-\u06FF»])\s*\(\s*[A-Za-z][A-Za-z ,.\/_-]*\)/g,'')
+    .replace(/(?<![A-Za-z])(carport|canopy|stalls|stall|driveway)(?![A-Za-z])/gi,w=>LATIN_WORDS[w.toLowerCase()])
+    .replace(/([A-Za-z][\w-]*\/[A-Za-z][\w-]*)#(\d+)/g,all=>slotLabel(all)||all)
     .replace(/\[([^/\]\s]+)\/([^\]\s]+)\]\s*/g,(all,template,roomId)=>roomName(template,roomId)+': ')
     .replace(/\[[A-Za-z0-9_.-]+\]\s*/g,'')
     .replace(/\b([A-Za-z][\w-]*)\/([A-Za-z][\w-]*)\b/g,(all,a,b)=>{
@@ -383,7 +410,7 @@ function progressTick(){
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
-  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
+  const labels={SUBMITTING:'جارٍ إرسال الطلب…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:progressState.kind==='chat_edit'?'الذكاء الاصطناعي يطبّق تعديلك على المخطط (عادةً من دقيقتين إلى خمس دقائق)':'فهم برنامج المشروع',LAYOUT:progressState.design?'المصمم يفهم وصفك ويصمم ويرسم ويفحص':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
   const text=labels[phase]||labels.CHECKING;
   if($('cwJobPhase').textContent!==text)$('cwJobPhase').textContent=text;
   $('cwJobProgress').dataset.phase=phase;
@@ -749,7 +776,7 @@ async function renderState(data, {keepStep=false}={}) {
 async function acceptDesignValue(requirement,issue){
   if(pendingJob||!headRevisionSelected())throw new Error('غيّر طلبك على آخر نسخة، بعد انتهاء المهمة الحالية.');
   const why=issue?.message?findingMessage(issue.message)+' ':'';
-  if(!await confirmPaid(why+'سيصبح طلبك ما في التصميم، وتُحفظ نسخة جديدة بالتصميم نفسه فيها قرارك. لا يُستدعى الذكاء الاصطناعي ولا يُستهلك رصيد.','غيّر طلبي','تغيير طلبك إلى ما في التصميم؟')){status('لم يتغيّر طلبك.');return;}
+  if(!await confirmPaid(why+'سيصبح طلبك ما في التصميم، وتُحفظ نسخة جديدة بالتصميم نفسه فيها قرارك. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','غيّر طلبي','تغيير طلبك إلى ما في التصميم؟')){status('لم يتغيّر طلبك.');return;}
   const data=await api({action:'accept_design_value',expected_head:state.head,requirement_id:requirement.id,confirmed:true});
   await refresh(data.head,true);
   status('تغيّر طلبك إلى ما في التصميم وحُفظت نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
@@ -760,7 +787,7 @@ const ROOM_ACCEPT={ROOM_NO_EXTERIOR_WINDOW:'أقبل غرفة بلا نافذة'
 // they fit; what does not fit is proposed for his approval. No AI call, no credit.
 async function clearSizesVersion(){
   if(pendingJob||!headRevisionSelected())throw new Error('أنشئ النسخة من آخر نسخة، بعد انتهاء المهمة الحالية.');
-  if(!await confirmPaid('تُحفظ نسخة جديدة تكبر فيها الغرف التي ذكرت مقاساتها إلى مقاسها الصافي بين أوجه الجدران حيث يتسع المبنى داخل الارتدادات، وما لا يتسع يظهر مقاسًا مقترحًا ينتظر موافقتك. النسخة الحالية تبقى كما هي. لا يُستدعى الذكاء الاصطناعي ولا يُستهلك رصيد.','أنشئ النسخة','نسخة بالمقاسات الصافية؟')){status('لم تُنشأ نسخة.');return;}
+  if(!await confirmPaid('تُحفظ نسخة جديدة تكبر فيها الغرف التي ذكرت مقاساتها إلى مقاسها الصافي بين أوجه الجدران حيث يتسع المبنى داخل الارتدادات، وما لا يتسع يظهر مقاسًا مقترحًا ينتظر موافقتك. النسخة الحالية تبقى كما هي. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.','أنشئ النسخة','نسخة بالمقاسات الصافية؟')){status('لم تُنشأ نسخة.');return;}
   const data=await api({action:'clear_sizes_version',expected_head:state.head,confirmed:true});
   await refresh(data.head,true);
   status('حُفظت نسخة بالمقاسات الصافية المطلوبة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+' لم يُستدعَ مزود ذكاء اصطناعي.');
@@ -768,7 +795,7 @@ async function clearSizesVersion(){
 async function acceptRoomFinding(issue){
   if(pendingJob||!headRevisionSelected())throw new Error('اقبل الغرفة على آخر نسخة، بعد انتهاء المهمة الحالية.');
   const why=issue?.message?findingMessage(issue.message)+' ':'';
-  if(!await confirmPaid(why+'ستبقى هذه الغرفة كما هي في التصميم، ويُحفظ قرارك «'+issue.accept_room+'» في نسخة جديدة بالتصميم نفسه. لا يُستدعى الذكاء الاصطناعي ولا يُستهلك رصيد.',issue.accept_room,issue.accept_room+'؟')){status('لم يتغيّر شيء.');return;}
+  if(!await confirmPaid(why+'ستبقى هذه الغرفة كما هي في التصميم، ويُحفظ قرارك «'+issue.accept_room+'» في نسخة جديدة بالتصميم نفسه. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',issue.accept_room,issue.accept_room+'؟')){status('لم يتغيّر شيء.');return;}
   const data=await api({action:'accept_room_finding',expected_head:state.head,room_ref:issue.room_ref,code:issue.code,confirmed:true});
   await refresh(data.head,true);
   status('حُفظ قرارك «'+issue.accept_room+'» في نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
@@ -840,7 +867,11 @@ function showComparison(data) {
   const reference=options.find(o=>o.option_id==='reference'), target=options.find(o=>o.option_id==='target');
   if(!reference||!target)throw new Error('لم تكتمل بيانات المقارنة.');
   const a=reference.scorecard.metrics,b=target.scorecard.metrics;
-  table($('cwComparisonRows'),[...new Set([...Object.keys(a),...Object.keys(b)])].map(k=>[metricNames[k]||k,value(a[k]),value(b[k]),value(target.delta_from_reference.scalar[k]??target.delta_from_reference.mapping[k])]));
+  // Live QA 2026-12-02: the room uses were listed raw («electrical, guard…»): each
+  // table reads as the metrics table does (Arabic uses, «استخدامات أخرى» otherwise).
+  const named=k=>metricNames[k]||(engineerIds()?k:'مؤشر آخر');
+  table($('cwComparisonRows'),[...new Set([...Object.keys(a),...Object.keys(b)])].map(k=>[named(k),value(a[k],ROLE_METRIC.test(k)),value(b[k],ROLE_METRIC.test(k)),
+    value(target.delta_from_reference.scalar[k]??target.delta_from_reference.mapping[k],ROLE_METRIC.test(k))]));
   $('cwComparisonNote').textContent=comparison.same_program_content?'النسختان تستخدمان برنامج المتطلبات المحفوظ نفسه. القيم غير المقاسة تظهر «غير متحقق».':'برنامج المتطلبات تغيّر بين النسختين؛ اقرأ الفرق في سياقه قبل الاختيار.';
   $('cwComparison').hidden=false;$('cwComparison').scrollIntoView({block:'start',behavior:'smooth'});
   evidenceText('cwDiff',diffText(data.semantic_diff));
@@ -998,6 +1029,16 @@ function generationCalls(program){
 }
 // The ceiling the request sends, in Arabic counting: «حتى 8 طلبات»، «حتى 12 طلبًا».
 const requestsText=n=>n===1?'طلبًا واحدًا':n===2?'طلبين':n>=3&&n<=10?n+' طلبات':n+' طلبًا';
+// Rule 5 (live QA 2026-12-02): one way to say what an AI action costs the owner,
+// on every confirmation and outcome: the AI requests it uses, free in the trial
+// (never «الرصيد», never explained; the photoreal images say their value too).
+const FREE_TRIAL='مجانًا في الفترة التجريبية';
+// The written edit's confirmation: what it does, what it may take and what it costs.
+const CHAT_CALLS=3;
+function chatConfirmText(){
+  return 'سيُرسل طلبك إلى الذكاء الاصطناعي ليعدّل المخطط في نسخة جديدة (مسودة)، وتبقى نسختك الحالية كما هي. يستغرق عادةً من دقيقتين إلى خمس دقائق. '
+    +'التكلفة: حتى '+requestsText(CHAT_CALLS)+' للذكاء الاصطناعي، '+FREE_TRIAL+'. إن لم يتغيّر المخطط أو تعذّر التعديل نخبرك بالسبب، وإن لم يتسع مقاس طلبته نعرض عليك أقرب مقاس مقترح.';
+}
 // A 4xx answer with the server's code is a refusal: the server created no job (it
 // checks the request before it saves one), so nothing is pending. A network loss,
 // a timeout (408 included) or a 5xx may have left a job, which the owner follows instead.
@@ -1023,7 +1064,7 @@ async function generation(option) {
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm():null;
-  if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من دقيقتين إلى أربع دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. يستهلك حتى '+requestsText(body.max_provider_calls)+' من رصيد الذكاء الاصطناعي؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title)){status(read?'لم تبدأ القراءة، ولم يُستهلك أي رصيد.':'لم يبدأ التوليد، ولم يُستهلك أي رصيد.');return;}
+  if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من دقيقتين إلى أربع دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
   beginJob(body.job_id,null,!!read);
   Object.assign(body,plot);
   setBusy(true);$('cwRecoverJob').hidden=false;status(read?read.sent:'جارٍ إرسال البديل '+option+' وحفظ رقم المهمة…');
@@ -1265,7 +1306,7 @@ async function reimportDesign(job){
   const plan=(await api({action:'reimport_design',job_id:job,preview:true})).reimport||{};
   const later=Array.isArray(plan.later_edits)?plan.later_edits:[];
   const lost=later.map(e=>e.label).join('، ');
-  const text='يُقرأ ملف المبنى الذي سلّمه المصمم'+(Number.isInteger(plan.version)?' للنسخة V'+plan.version:'')+' من ملفاتنا المحفوظة ويُستورد من جديد بالمستورد الحالي، وتُحفظ النتيجة نسخة جديدة فوق النسخة الحالية تراجعها قبل الاعتماد. لا يُستدعى الذكاء الاصطناعي ولا يُستهلك رصيد.'
+  const text='يُقرأ ملف المبنى الذي سلّمه المصمم'+(Number.isInteger(plan.version)?' للنسخة V'+plan.version:'')+' من ملفاتنا المحفوظة ويُستورد من جديد بالمستورد الحالي، وتُحفظ النتيجة نسخة جديدة فوق النسخة الحالية تراجعها قبل الاعتماد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.'
     +(later.length?' ستُفقد هذه التعديلات اللاحقة من النسخة الجديدة: '+lost+'. تبقى في سجل النسخ، وتستطيع إعادتها بالتعديل بالكتابة.':'');
   if(!await confirmPaid(text,later.length?'أعد الاستيراد دون هذه التعديلات':'أعد استيراد التصميم','إعادة استيراد التصميم؟')){status('لم يُعد استيراد التصميم، ولم يتغيّر شيء.');return;}
   const data=await api({action:'reimport_design',job_id:job,expected_head:plan.head,confirmed:true,later_edits:later.map(e=>e.revision_id)});
@@ -1318,6 +1359,22 @@ const UNCHANGED='CHAT_EDIT_NO_CHANGE';
 const unchangedEdit=job=>job?.kind==='chat_edit'&&job.error_code===UNCHANGED;
 const UNCHANGED_TITLE='لم يتغيّر المخطط بطلبك الأخير';
 const UNCHANGED_NEXT='لطلب تغيير: اذكر الغرفة ودورها وما تريد فيها بالأرقام، مثل «وسّع المجلس في الدور الأرضي إلى 5 × 6 م» أو «انقل باب المطبخ إلى جداره الشرقي». ما يطابقه المخطط الآن لا يحتاج طلبًا.';
+// What the reply found decides the way on (live QA 2026-12-02, C-4/V-1: the owner
+// had named the room and the size; «اذكر الغرفة والمقاس» repeated them). Without
+// a finding (an older receipt) the general advice stays.
+const UNCHANGED_NEXT_BY={
+  already_done:'الخطوة التالية: لا يلزمك طلب آخر لهذا؛ المخطط فيه ما طلبته بحسب رد الذكاء الاصطناعي. إن رأيت غير ذلك فصف ما تراه ناقصًا في المخطط نفسه: أين هو وما الذي ينقصه.',
+  no_space:'الخطوة التالية: المكان لا يتسع لما طلبته. اطلب مقاسًا أصغر قليلًا، أو اطلب تصغير غرفة مجاورة تسمّيها لتتسع له.',
+  not_possible:'الخطوة التالية: الطلب كما كتبته لا يمكن تنفيذه للسبب المذكور. اطلب بديلًا يتجنبه، مثل موضع آخر أو جدار آخر.'};
+// «مقاس مقترح» (live QA 2026-12-02, C-4): a room that did not fit at the size asked,
+// offered at the nearest size that does; taken from the card, with no new AI request.
+const PROPOSED='CHAT_EDIT_PROPOSED_SIZE';
+const proposedEdit=job=>job?.kind==='chat_edit'&&job.error_code===PROPOSED&&!!job.proposal&&!job.proposal.adopted_revision_id;
+const PROPOSED_TITLE='مقاس مقترح بانتظار موافقتك';
+// A written edit the AI could not finish: the request again, shorter (live QA
+// 2026-12-02: P-3's unusable reply, A-3's 14-minute timeout).
+const EDIT_RETRY_CODES=new Set(['ACS_UPSTREAM_INVALID_JSON','ACS_UPSTREAM_TRAILING_JSON','ACS_UPSTREAM_TRUNCATED','ACS_UPSTREAM_NO_VISIBLE_OUTPUT',
+  'ACS_UPSTREAM_EMPTY_RESPONSE','ACS_TIMEOUT','ACS_UPSTREAM_TIMEOUT','ACS_PROVIDER_BUDGET_EXHAUSTED']);
 const OPERATOR_PAUSES=new Set(['ACS_PROVIDER_LIMIT','ACS_UPSTREAM_BILLING','DESIGNER_PROVIDER_CREDIT','DESIGNER_PROVIDER_LIMIT','DESIGNER_NOT_CONFIGURED']);
 // Live 2026-11-30: a design the AI provider stopped mid-run (credit, usage limit,
 // key or load) is on ACS's side: never «راجع وصفك», never «صمّم مرة أخرى» (the same
@@ -1340,7 +1397,9 @@ function failureNext(job){
   if(job.kind==='read_plan')return PLAN_READ_NEXT[job.error_code]||'الخطوة التالية: أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.';
   if(job.beyond_quick)return 'الخطوة التالية: صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (استدعاء مدفوع)، أو راجع طلبك وحاول مرة أخرى.';
-  if(unchangedEdit(job))return UNCHANGED_NEXT;
+  if(unchangedEdit(job))return UNCHANGED_NEXT_BY[job.outcome]||UNCHANGED_NEXT;
+  if(proposedEdit(job))return 'الخطوة التالية: اعتمد المقاس المقترح لنحفظه نسخة جديدة دون طلب جديد للذكاء الاصطناعي، أو اكتب تعديلًا آخر.';
+  if(job.kind==='chat_edit'&&EDIT_RETRY_CODES.has(job.error_code))return 'الخطوة التالية: أرسل الطلب مرة أخرى، ويفضَّل أن تقسمه إلى طلبات أقصر: تغيير واحد أو غرفة واحدة في كل طلب.';
   if(job.kind==='chat_edit')return 'الخطوة التالية: راجع طلب التعديل وأرسله مرة أخرى.';
   return 'الخطوة التالية: راجع وصفك في خانة الوصف ثم حاول مرة أخرى.';
 }
@@ -1356,12 +1415,13 @@ function renderLastFailure(job){
   $('cwLastFailureFiles').replaceChildren();$('cwLastFailureFiles').hidden=true;
   if(card.hidden){delete card.dataset.job;delete card.dataset.code;return;}
   card.dataset.job=lastFailure.id;card.dataset.code=lastFailure.error_code||'';
-  card.classList.toggle('cw-last-notice',unchangedEdit(lastFailure));
-  $('cwLastFailureTitle').textContent=(unchangedEdit(lastFailure)?UNCHANGED_TITLE:FAILED_WHAT[lastFailure.kind])+failureWhen(lastFailure.finished_at);
+  card.classList.toggle('cw-last-notice',unchangedEdit(lastFailure)||proposedEdit(lastFailure));
+  $('cwLastFailureTitle').textContent=(unchangedEdit(lastFailure)?UNCHANGED_TITLE:proposedEdit(lastFailure)?PROPOSED_TITLE:FAILED_WHAT[lastFailure.kind])+failureWhen(lastFailure.finished_at);
+  if($('cwLastFailureAdopt'))$('cwLastFailureAdopt').hidden=!proposedEdit(lastFailure);
   $('cwLastFailureReason').textContent=failureReason(lastFailure);
   $('cwLastFailureKept').textContent=state?.head?'لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.':'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.';
   $('cwLastFailureNext').textContent=failureNext(lastFailure);
-  $('cwLastFailureRetry').textContent=lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'&&!providerStop(lastFailure)?'صمّم مرة أخرى':'العودة إلى الوصف';
+  $('cwLastFailureRetry').textContent=proposedEdit(lastFailure)?'اكتب تعديلًا آخر':lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'&&!providerStop(lastFailure)?'صمّم مرة أخرى':'العودة إلى الوصف';
   syncFailureBrief();
   if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});
 }
@@ -1396,6 +1456,14 @@ function offerFailureActions(){
   if(job.can_resume===true){failedJob=job.id;failedCalls=Number.isInteger(job.provider_calls)?job.provider_calls:0;$('cwResumeJob').hidden=false;}
   if($('cwToDesigner'))$('cwToDesigner').hidden=!(job.beyond_quick===true&&state?.designer_enabled===true);
 }
+// «اعتمد المقاس المقترح»: the kept proposal saved as a new draft, no AI request.
+async function adoptProposedSize(){
+  const job=lastFailure;if(!proposedEdit(job))return;
+  if(!state?.head)throw new Error('افتح آخر نسخة أولًا.');
+  const data=await api({action:'adopt_proposed_size',job_id:job.id,expected_head:state.head,confirmed:true});
+  renderLastFailure(null);await refresh(data.revision_id);
+  status('حُفظ المقاس المقترح نسخة جديدة دون طلب جديد للذكاء الاصطناعي. راجعه ثم اعتمده.');
+}
 function retryAfterFailure(){
   const job=lastFailure;if(!job)return;
   if(job.kind==='chat_edit'){step(3,{record:true});$('cwChat')?.focus();$('cwChatForm')?.scrollIntoView?.({block:'center',behavior:'smooth'});return;}
@@ -1414,7 +1482,39 @@ function retryAfterFailure(){
 }
 // The report on the page: headings, paragraphs, lists, tables, quotes and bold,
 // built from text nodes only (the designer's Markdown is never read as HTML).
-function showReport(text,opener){
+// The designer's report as the owner reads it (live QA 2026-12-02: «CONCEPT DESIGN -
+// NOT FOR CONSTRUCTION OR PERMIT», «acs_validate · review_building», «issues(every=True,
+// doors mirrored)»): ACS's checks by name, the files by what they are, the storeys and
+// the site in words, ids as ownerText says them. The engineer view and the file
+// «report.md (الملف كما كتبه المصمم)» keep it as written.
+const REPORT_FILES={'building.json':'ملف المبنى','checks.json':'ملف الفحوص','program.json':'برنامج الطلب','plans.pdf':'المخططات (PDF)',
+  'plans.dxf':'ملف AutoCAD','model.glb':'المجسّم','report.md':'هذا التقرير','plan_reading.md':'قراءة المخطط'};
+const REPORT_WORDS={renders:'الصور',default_check:'الفحص الافتراضي',check:'الفحص',clinic:'عيادة',hospital:'مستشفى',warehouse:'مستودع',
+  villa:'فيلا',apartment:'عمارة سكنية',residential:'سكني','dock shelter':'مظلة الرصيف','dock leveller':'معادل الرصيف','dock leveler':'معادل الرصيف'};
+const REPORT_WORD=new RegExp('(?<![A-Za-z0-9_])('+Object.keys(REPORT_WORDS).sort((a,b)=>b.length-a.length).join('|')+')(?![A-Za-z0-9_])(\\/)?','gi');
+const STOREY_WORDS=['الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الدور الخامس'];
+function ownerReport(text){
+  if(engineerIds())return String(text);
+  const out=[];
+  for(const raw of String(text).replace(/\r\n?/g,'\n').split('\n')){
+    const line=ownerText(raw
+      .replace(/CONCEPT\s+DESIGN\s*[-–—]+\s*NOT\s+FOR\s+CONSTRUCTION(?:\s+OR\s+PERMIT)?/gi,'تصميم مبدئي — ليس للتنفيذ ولا للترخيص')
+      // «acs_validate · review_building:» and «acs_plot_rules · resolve+check (street N 15 m stated):»: the check's name.
+      .replace(/(?<![A-Za-z0-9_])(acs_[a-z0-9_]+|warehouse_planning)\s*·\s*[^:\n]*:/g,(all,name)=>moduleWord(name)+':')
+      .replace(/(?<![A-Za-z0-9_])(building|checks|program|plans|model|report|plan_reading)\.(json|pdf|dxf|glb|md)(?![A-Za-z0-9_])/g,all=>REPORT_FILES[all]||all)
+      .replace(/(?<![A-Za-z0-9_])L(\d)(?![A-Za-z0-9_])/g,(all,n)=>STOREY_WORDS[Number(n)]||'الدور '+n)
+      .replace(/(?<![A-Za-z0-9_])ROOF(?![A-Za-z0-9_])/g,'السطح').replace(/(?<![A-Za-z0-9_])SITE(?![A-Za-z0-9_])/g,'الموقع')
+      .replace(/(?<![A-Za-z0-9_])CAM_\d+_/g,'')
+      .replace(MODULE_CALL,(all,name)=>moduleWord(name))
+      .replace(REPORT_WORD,(all,word)=>REPORT_WORDS[word.toLowerCase()]||all))
+      .replace(/\s*\(\s*[A-Za-z][^()\u0600-\u06FF]*\)/g,'');
+    if(/^\s*[-*]\s/.test(line)&&out.at(-1)===line)continue;   // the same check said twice
+    out.push(line);
+  }
+  return out.join('\n');
+}
+function showReport(source,opener){
+  const text=ownerReport(source);
   const box=$('cwReportViewer');if(!box)return;
   box.replaceChildren();box.dataset.opener=opener?.dataset.designFile||'';
   const head=el('div',null,box,'cw-report-head');el('h3','تقرير التصميم',head).id='cwReportTitle';
@@ -1485,6 +1585,14 @@ async function handleJob(job) {
     const referenceType=state?.revision_id===referenceRevision?packet?.scorecard?.typology:null;
     clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;await refresh(job.revision_id);
+    // Live QA 2026-12-02 (P-7): this browser kept the id of a job that ended long
+    // ago; on reopening it followed that job and opened its version (V2), not the
+    // project's latest, and the written edit stayed locked («اختر آخر نسخة»). A
+    // version that is no longer the latest is not opened in its place.
+    if(state?.head&&state.head!==job.revision_id){
+      await refresh();
+      status('فتحنا آخر نسخة من مشروعك'+(state?.history?.length?' (V'+state.history.length+')':'')+'. المهمة السابقة انتهت وحُفظت نسختها في قائمة النسخ.');setBusy(false);return;
+    }
     let comparisonShown=false;
     const comparable=!!referenceType&&referenceType!=='unknown'&&packet?.scorecard?.typology===referenceType;
     if(referenceRevision&&referenceRevision!==job.revision_id&&comparable){
@@ -1515,22 +1623,30 @@ async function handleJob(job) {
     // of asking the owner to find «إنهاء المتابعة». Only a resumable failure
     // keeps its id, for the paid «استئناف» action. The failure stays on the page
     // (and on any reopening: the server's state carries it, not this browser).
-    const kind=job.kind==='design'?'design':progressState?.kind||'generate';
+    // The job's own kind first (live QA 2026-12-02, A-3: an edit followed from
+    // another device ended as «لم يكتمل التوليد السريع» with «راجع وصفك»).
+    const kind=['design','generate','read_plan','chat_edit'].includes(job.kind)?job.kind:progressState?.kind||'generate';
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     if(job.state==='FAILED')renderLastFailure({id:job.id,kind,error_code:job.error_code,error_message:job.error_message,finished_at:new Date().toISOString(),
       can_resume:job.can_resume===true,beyond_quick:job.beyond_quick===true,files:job.files===true,brief:null,
-      reference_revision_id:typeof job.reference_revision_id==='string'?job.reference_revision_id:null,provider_calls:job.provider_calls});
+      reference_revision_id:typeof job.reference_revision_id==='string'?job.reference_revision_id:null,provider_calls:job.provider_calls,
+      outcome:typeof job.outcome==='string'?job.outcome:null,proposal:job.proposal&&typeof job.proposal==='object'?job.proposal:null});
     failedJob=job.can_resume===true?job.id:null;failedCalls=Number.isInteger(job.provider_calls)?job.provider_calls:0;
     $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;$('cwResumeJob').hidden=!failedJob;
     // Too large for the quick generator: a resume could never finish it.
     const toDesigner=job.beyond_quick===true&&state?.designer_enabled===true;$('cwToDesigner').hidden=!toDesigner;
-    const reason=typeof job.error_message==='string'&&job.error_message.length<=500&&/[\u0600-\u06FF]/.test(job.error_message)?job.error_message:'تعذّر إكمال التوليد.';
-    // A chat edit the model answered with the same plan: said plainly, never «تم الحفظ».
-    const unchanged=job.error_code==='CHAT_EDIT_NO_CHANGE';
-    const next=toDesigner?' صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.':unchanged?' جرّب صياغة أوضح: اذكر الغرفة والدور والمقاس أو الموضع المطلوب.':'';
+    const reason=typeof job.error_message==='string'&&job.error_message.length<=600&&/[\u0600-\u06FF]/.test(job.error_message)?job.error_message
+      :kind==='chat_edit'?'تعذّر إكمال التعديل.':kind==='design'?'لم يكتمل التصميم.':'تعذّر إكمال التوليد.';
+    // A chat edit the model answered with the same plan: said plainly, never «تم الحفظ»,
+    // with the way on that fits what the reply found (live QA 2026-12-02, C-4/V-1:
+    // «اذكر الغرفة والمقاس» to an owner who had written both).
+    const unchanged=job.error_code==='CHAT_EDIT_NO_CHANGE',proposed=job.error_code==='CHAT_EDIT_PROPOSED_SIZE'&&!!job.proposal;
+    const next=toDesigner?' صمّمه بـ«تصميم كامل بالذكاء» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.'
+      :unchanged?' '+(EDIT_UNCHANGED_HINTS[job.outcome]||'جرّب صياغة أوضح: اذكر الغرفة والدور والمقاس أو الموضع المطلوب.')
+      :proposed?' اعتمد المقاس المقترح من البطاقة أدناه، أو اكتب تعديلًا آخر.':kind==='chat_edit'?' '+EDIT_RETRY_HINT:'';
     // Said once (live QA 2026-11-30: «لم تُحفظ نسخة جديدة» twice in one line).
     const kept=/لم تُحفظ/.test(reason)?' نسخك السابقة كما هي.':' لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.';
-    status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+kept+next,!unchanged);
+    status(job.state==='INTERRUPTED'?'توقف الخادم أثناء المهمة. راجع قائمة النسخ؛ يمكنك إرسال الطلب مرة أخرى إن لم تظهر نسخة جديدة.':reason+kept+next,!unchanged&&!proposed);
     // The failure card's own buttons stay clear of the banner (live QA 2026-11-30,
     // 393 px: the banner hid «العودة إلى الوصف» under it).
     if(job.state==='FAILED'&&!$('cwLastFailure').hidden)clearOfBanner($('cwLastFailureRetry'));
@@ -1545,6 +1661,13 @@ async function handleJob(job) {
   progressPhase(job.phase||job.state,true);status('جارٍ إعداد المخطط. يمكنك مغادرة الصفحة والعودة لمتابعة المهمة نفسها.',false,{toast:false});
   schedulePoll(4000);
 }
+// The status line's way on after a written edit that changed nothing, by what the
+// reply found (the card below says it in full: failureNext).
+const EDIT_UNCHANGED_HINTS={
+  already_done:'لا يلزمك طلب آخر لهذا: المخطط فيه ما طلبته بحسب الرد. إن رأيت غير ذلك فصف ما تراه ناقصًا في المخطط نفسه.',
+  no_space:'المكان لا يتسع لما طلبته: اطلب مقاسًا أصغر قليلًا، أو تصغير غرفة مجاورة تسمّيها لتتسع له.',
+  not_possible:'اطلب بديلًا يتجنب السبب المذكور، مثل موضع آخر أو جدار آخر.'};
+const EDIT_RETRY_HINT='أرسل الطلب مرة أخرى، ويفضَّل أن تقسمه إلى طلبات أقصر: تغيير واحد أو غرفة واحدة في كل طلب.';
 const CHOICE_ADOPTED='اعتُمدت النسخة المولّدة كنسخة جديدة. تعديلك السابق محفوظ في سجل النسخ ويمكن استعادته.';
 function showChoice(jobId){const box=$('cwChoice');box.dataset.job=jobId;box.hidden=false;}
 function hideChoice(){const box=$('cwChoice');if(box){box.hidden=true;delete box.dataset.job;}}
@@ -1595,7 +1718,8 @@ function followRunning(){
   const running=state?.running_job;
   if(pendingJob||typeof running?.id!=='string'||!running.id)return false;
   const at=Date.parse(running.created_at);
-  beginJob(running.id,{startedAt:Number.isFinite(at)&&at<=Date.now()?at:Date.now(),fromSubmission:false,design:running.design===true});
+  beginJob(running.id,{startedAt:Number.isFinite(at)&&at<=Date.now()?at:Date.now(),fromSubmission:false,design:running.design===true,
+    kind:typeof running.kind==='string'?running.kind:undefined});
   $('cwRecoverJob').hidden=false;return true;
 }
 // A control the page shows at once (a failure card's button) moved whole above
@@ -1706,14 +1830,14 @@ function mount(){
   <h1 class="cw-sr">خطوات مشروعك</h1>
   <nav class="cw-steps" aria-label="خطوات المشروع"><ol><li><button type="button" data-step="1" aria-current="step"><span class="cw-step-n" aria-hidden="true">١</span><span class="cw-step-t">الوصف</span></button></li><li><button type="button" data-step="2"><span class="cw-step-n" aria-hidden="true">٢</span><span class="cw-step-t">التصميم</span></button></li><li><button type="button" data-step="3"><span class="cw-step-n" aria-hidden="true">٣</span><span class="cw-step-t">المراجعة</span></button></li><li><button type="button" data-step="4"><span class="cw-step-n" aria-hidden="true">٤</span><span class="cw-step-t">ثلاثي الأبعاد</span></button></li></ol><span id="cwVersionBadge" class="cw-badge">جارٍ فتح المشروع</span></nav>
   <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
-  <section id="cwLastFailure" class="cw-card cw-last-failure" role="group" aria-labelledby="cwLastFailureTitle" hidden><h2 id="cwLastFailureTitle"></h2><p id="cwLastFailureReason"></p><p id="cwLastFailureKept"></p><p id="cwLastFailureNext" class="cw-last-failure-next"></p><div id="cwLastFailureFiles" hidden></div><div class="cw-actions"><button id="cwLastFailureRetry" type="button" class="cw-primary">العودة إلى الوصف</button><button id="cwLastFailureBrief" type="button" hidden>ضع وصف المحاولة في خانة الوصف</button></div></section>
+  <section id="cwLastFailure" class="cw-card cw-last-failure" role="group" aria-labelledby="cwLastFailureTitle" hidden><h2 id="cwLastFailureTitle"></h2><p id="cwLastFailureReason"></p><p id="cwLastFailureKept"></p><p id="cwLastFailureNext" class="cw-last-failure-next"></p><div id="cwLastFailureFiles" hidden></div><div class="cw-actions"><button id="cwLastFailureAdopt" type="button" class="cw-primary" hidden>اعتمد المقاس المقترح</button><button id="cwLastFailureRetry" type="button" class="cw-primary">العودة إلى الوصف</button><button id="cwLastFailureBrief" type="button" hidden>ضع وصف المحاولة في خانة الوصف</button></div></section>
   <div id="cwToast" class="cw-toast" hidden><p id="cwToastText"></p><button id="cwToastClose" type="button" aria-label="إغلاق التنبيه" title="إغلاق"><span aria-hidden="true">×</span></button></div>
   <section id="cwChoice" class="cw-card" role="group" aria-labelledby="cwChoiceTitle" hidden><h2 id="cwChoiceTitle">أي نسخة تريد اعتمادها؟</h2><p class="cw-muted">تعديلك هو النسخة الحالية. النسخة المولّدة محفوظة منفصلة ولن يُحسب توليدها مرة ثانية. ما لا تختاره يبقى محفوظًا.</p><div class="cw-actions"><button id="cwKeepEdit" type="button">الإبقاء على تعديلي</button><button id="cwUseGenerated" type="button" class="cw-primary">استخدام النسخة المولّدة</button></div></section>
   <div id="cwGeneratedVersions" class="cw-card" hidden></div>
   <section id="cwJobProgress" class="cw-card cw-job-progress" aria-label="متابعة إعداد المخطط" hidden><strong id="cwJobPhase" role="status" aria-live="polite"></strong><progress id="cwJobActivity" aria-label="جارٍ تنفيذ المهمة"></progress><output id="cwJobElapsed" aria-live="off"></output><p id="cwJobHeartbeat" class="cw-muted" aria-live="off"></p><p class="cw-muted">يمكنك إغلاق الصفحة والعودة؛ نتابع المهمة نفسها ويظهر المخطط عند اكتماله.</p></section>
   <section data-step-panel="1"><form id="cwBriefForm" class="cw-card cw-form" novalidate><h2>صف مشروعك</h2><label for="cwType">نوع المبنى</label><select id="cwType"><option value="residential">سكني / عمارة / فيلا</option><option value="warehouse">مستودع / صناعي</option></select><label for="cwBrief">الوصف</label><textarea id="cwBrief" rows="6" maxlength="58000" placeholder="مثال: فيلا من دورين على أرض ٢٠ × ٣٠ م، أربع غرف نوم ومجلس قريب من المدخل…"></textarea><div class="cw-fields"><div><label for="cwWidth">عرض الأرض (م)</label><input id="cwWidth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwDepth">عمق الأرض (م)</label><input id="cwDepth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwLevels">عدد الأدوار</label><input id="cwLevels" type="text" inputmode="numeric" autocomplete="off" placeholder="غير محدد"></div></div><details id="cwBriefMore" class="cw-more"><summary>تفاصيل إضافية (اختياري)</summary><div id="cwBriefMoreBody"><h3>متطلبات تريد التحقق منها</h3><p class="cw-muted">أعداد أو مساحات محددة. اكتب بقية القيود في الوصف.</p><div class="cw-table-wrap"><table class="cw-req-table"><thead><tr><th>المتطلب</th><th>الاستخدام</th><th>القيمة</th><th></th></tr></thead><tbody id="cwRequirements"></tbody></table></div><button id="cwAddRequirement" type="button">+ إضافة متطلب</button></div></details><label class="cw-check"><input id="cwConfirmed" type="checkbox">راجعت الوصف والأرقام، وأؤكد استخدامها في التصميم.</label><button type="submit" class="cw-primary cw-next">التالي: اختيار التصميم <span aria-hidden="true">←</span></button></form></section>
-  <section data-step-panel="2" hidden><div class="cw-card cw-step-intro"><h2>اختر تصميمًا</h2><p class="cw-muted">كل خيار يرتّب غرفك بطريقة مختلفة. اختر واحدًا لنصمّمه لك.</p><p class="cw-muted cw-paid-note">يبدأ التصميم بعد تأكيدك، ويستغرق من دقيقتين لمبنى صغير إلى نحو ربع ساعة لمبنى من ثلاثة أدوار، ويستهلك من رصيد الذكاء الاصطناعي.</p><p id="cwDesignerHint" class="cw-muted" hidden>هذه البدائل توزّع الغرف بعدد محدود من طلبات الذكاء الاصطناعي تراه قبل البدء. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.</p></div><div id="cwDesignDone" class="cw-card cw-notice" role="status" hidden><h2>التصميم الكامل جاهز</h2><p id="cwDesignDoneText"></p><div class="cw-actions"><button id="cwDesignDoneReview" type="button" class="cw-primary">مراجعة التصميم</button><button id="cwQuickOptions" type="button" class="cw-quiet" aria-expanded="false">بدائل سريعة أخرى (نسخة جديدة)</button></div></div><div class="cw-options"><article class="cw-card cw-option"><span class="cw-option-code">A</span><h2>استثمار المساحة</h2><p>تركيز على توزيع البرنامج المطلوب ضمن الأبعاد والقيود.</p><button data-option="A" data-mutate>توليد البديل A</button></article><article class="cw-card cw-option"><span class="cw-option-code">B</span><h2>وضوح الحركة</h2><p>تركيز على العلاقات بين الفراغات وقرب الأنشطة المرتبطة.</p><button data-option="B" data-mutate>توليد البديل B</button></article><article class="cw-card cw-option"><span class="cw-option-code">C</span><h2>المرونة والفصل</h2><p>تركيز على فصل الاستخدامات ومرونة التوسع المطلوبة.</p><button data-option="C" data-mutate>توليد البديل C</button></article></div><details id="cwGenerationSettings" class="cw-more"><summary>خيارات متقدمة</summary><label for="cwBudget">أقصى عدد لطلبات الذكاء الاصطناعي</label><select id="cwBudget"><option value="3">حتى 3 طلبات</option><option value="6">حتى 6 طلبات</option><option value="8" selected>حتى 8 طلبات</option><option value="12">حتى 12 طلبًا</option></select><p class="cw-muted">يحتاج كل دور نحو طلبين؛ الحد يمنع تجاوز العدد المختار، ويُرفع تلقائيًا إلى 12 لبرنامج مؤكد من ثلاثة أدوار أو أكثر ما لم تختر غيره.</p></details></section>
-  <section data-step-panel="3" hidden><div id="cwReviewEmpty" class="cw-card"><h2>لا يوجد مخطط بعد</h2><p>صف مشروعك واختر تصميمًا لتبدأ المراجعة.</p></div><div id="cwReviewContent" hidden><div class="cw-review-bar"><div class="cw-pick"><label for="cwLevel">الدور</label><select id="cwLevel"></select></div><div class="cw-pick"><label for="cwRevision">النسخة</label><select id="cwRevision"></select></div></div><label id="cwEditApprovalNotice" class="cw-check cw-card cw-notice" hidden><input id="cwEditApprovalConfirm" type="checkbox">أفهم أن أي تعديل ينشئ مسودة جديدة تحتاج اعتمادًا، وأن النسخة المعتمدة تبقى محفوظة.</label><div class="cw-review"><div class="cw-card cw-plan-card"><div class="cw-drawing"><svg id="cwPlan" role="group" aria-label="المخطط القابل للاختيار"></svg><p id="cwExtent"></p></div></div><aside class="cw-card cw-rooms"><form id="cwSelection" hidden><h3 id="cwSelectedName"></h3><div class="cw-fields cw-fields-2"><div><label for="cwW">العرض الصافي (م)</label><input id="cwW" type="number" step="any" min=".01"></div><div><label for="cwD">العمق الصافي (م)</label><input id="cwD" type="number" step="any" min=".01"></div></div><details class="cw-position-details"><summary>الموضع على محاور الجدران (X/Z)</summary><div class="cw-fields cw-fields-2"><div><label for="cwX">X (م)</label><input id="cwX" type="number" step="any"></div><div><label for="cwZ">Z (م)</label><input id="cwZ" type="number" step="any"></div></div></details><div class="cw-actions"><button id="cwSaveGeometry" type="submit" class="cw-primary" data-mutate>حفظ التعديل</button><button id="cwLock" type="button" data-mutate>قفل الفراغ</button></div></form><details id="cwSpacesBox" class="cw-spaces-box"><summary>الغرف والمساحات</summary><div id="cwSpaces" class="cw-space-list"></div></details><p class="cw-hint">اضغط غرفة في المخطط لتعديل مقاسها.</p></aside></div><section class="cw-card cw-findings" aria-labelledby="cwIssuesTitle"><h2 id="cwIssuesTitle">ملاحظات المراجعة</h2><p id="cwIssuesSummary" class="cw-findings-summary" role="status"></p><ul id="cwIssues" class="cw-issues"></ul><details class="cw-more"><summary>تفاصيل الفحوصات والقياسات</summary><div class="cw-table-wrap"><table><tbody id="cwChecks"></tbody></table></div><div class="cw-table-wrap"><table><tbody id="cwMetrics"></tbody></table></div><p class="cw-muted">الفحوصات تخص نطاقها فقط؛ المتطلبات غير المقاسة تحتاج مراجعة مختص.</p></details></section><section id="cwAssumptionsCard" class="cw-card cw-assumptions-card" hidden><h2>افتراضات التصميم</h2><ul id="cwAssumptions"></ul><button id="cwAssumptionsMore" type="button" class="cw-link" aria-expanded="false" hidden></button></section><section class="cw-card cw-approve-card" aria-labelledby="cwApproveTitle"><h2 id="cwApproveTitle">اعتماد المخطط</h2><p id="cwApprovalNote" role="status"></p><button id="cwApprovalFix" type="button" hidden>إزالة السطح الافتراضي</button><label id="cwApproveConfirmRow" class="cw-check"><input id="cwApproveConfirm" type="checkbox">راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.</label><div id="cwGraderAckRow" class="cw-grader-ack" hidden><p id="cwGraderWhy"></p><ul id="cwGraderReasons"></ul><label class="cw-check"><input id="cwGraderAck" type="checkbox"><span id="cwGraderAckText"></span></label></div><button id="cwApprove" class="cw-primary" data-mutate disabled>اعتماد المخطط</button></section><section class="cw-card cw-chat-card"><h2>تعديل بالكتابة</h2><form id="cwChatForm"><label for="cwChat">ما الذي تريد تغييره؟</label><textarea id="cwChat" rows="3" maxlength="6000" placeholder="مثال: انقل منطقة التجهيز بجوار الشحن، مع الحفاظ على الأقفال الحالية."></textarea><p class="cw-muted">يستخدم الذكاء الاصطناعي (حتى 3 طلبات من الرصيد). كل تعديل يصبح مسودة جديدة، والأقفال محفوظة.</p><button id="cwChatSubmit" type="submit" data-mutate>إرسال التعديل</button><p id="cwChatHint" class="cw-muted" hidden></p></form></section><details id="cwMore" class="cw-card cw-more cw-advanced-tools"><summary>أدوات متقدمة</summary><div id="cwMoreBody"><div class="cw-actions"><button id="cwRestore" data-mutate>استعادة كمسودة جديدة</button></div><button id="cwCompare">عرض المقارنة</button><label class="cw-check"><input id="cwEngineerIds" type="checkbox">إظهار المعرّفات الهندسية (للمهندس)</label><details><summary>مصادر المتطلبات وفرق النسخ</summary><pre id="cwRequirementEvidence"></pre><pre id="cwDiff"></pre></details></div></details></div></section>
+  <section data-step-panel="2" hidden><div class="cw-card cw-step-intro"><h2>اختر تصميمًا</h2><p class="cw-muted">كل خيار يرتّب غرفك بطريقة مختلفة. اختر واحدًا لنصمّمه لك.</p><p class="cw-muted cw-paid-note">يبدأ التصميم بعد تأكيدك، ويستغرق من دقيقتين لمبنى صغير إلى نحو ربع ساعة لمبنى من ثلاثة أدوار، ويستخدم طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية.</p><p id="cwDesignerHint" class="cw-muted" hidden>هذه البدائل توزّع الغرف بعدد محدود من طلبات الذكاء الاصطناعي تراه قبل البدء. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.</p></div><div id="cwDesignDone" class="cw-card cw-notice" role="status" hidden><h2>التصميم الكامل جاهز</h2><p id="cwDesignDoneText"></p><div class="cw-actions"><button id="cwDesignDoneReview" type="button" class="cw-primary">مراجعة التصميم</button><button id="cwQuickOptions" type="button" class="cw-quiet" aria-expanded="false">بدائل سريعة أخرى (نسخة جديدة)</button></div></div><div class="cw-options"><article class="cw-card cw-option"><span class="cw-option-code">A</span><h2>استثمار المساحة</h2><p>تركيز على توزيع البرنامج المطلوب ضمن الأبعاد والقيود.</p><button data-option="A" data-mutate>توليد البديل A</button></article><article class="cw-card cw-option"><span class="cw-option-code">B</span><h2>وضوح الحركة</h2><p>تركيز على العلاقات بين الفراغات وقرب الأنشطة المرتبطة.</p><button data-option="B" data-mutate>توليد البديل B</button></article><article class="cw-card cw-option"><span class="cw-option-code">C</span><h2>المرونة والفصل</h2><p>تركيز على فصل الاستخدامات ومرونة التوسع المطلوبة.</p><button data-option="C" data-mutate>توليد البديل C</button></article></div><details id="cwGenerationSettings" class="cw-more"><summary>خيارات متقدمة</summary><label for="cwBudget">أقصى عدد لطلبات الذكاء الاصطناعي</label><select id="cwBudget"><option value="3">حتى 3 طلبات</option><option value="6">حتى 6 طلبات</option><option value="8" selected>حتى 8 طلبات</option><option value="12">حتى 12 طلبًا</option></select><p class="cw-muted">يحتاج كل دور نحو طلبين؛ الحد يمنع تجاوز العدد المختار، ويُرفع تلقائيًا إلى 12 لبرنامج مؤكد من ثلاثة أدوار أو أكثر ما لم تختر غيره.</p></details></section>
+  <section data-step-panel="3" hidden><div id="cwReviewEmpty" class="cw-card"><h2>لا يوجد مخطط بعد</h2><p>صف مشروعك واختر تصميمًا لتبدأ المراجعة.</p></div><div id="cwReviewContent" hidden><div class="cw-review-bar"><div class="cw-pick"><label for="cwLevel">الدور</label><select id="cwLevel"></select></div><div class="cw-pick"><label for="cwRevision">النسخة</label><select id="cwRevision"></select></div></div><label id="cwEditApprovalNotice" class="cw-check cw-card cw-notice" hidden><input id="cwEditApprovalConfirm" type="checkbox">أفهم أن أي تعديل ينشئ مسودة جديدة تحتاج اعتمادًا، وأن النسخة المعتمدة تبقى محفوظة.</label><div class="cw-review"><div class="cw-card cw-plan-card"><div class="cw-drawing"><svg id="cwPlan" role="group" aria-label="المخطط القابل للاختيار"></svg><p id="cwExtent"></p></div></div><aside class="cw-card cw-rooms"><form id="cwSelection" hidden><h3 id="cwSelectedName"></h3><div class="cw-fields cw-fields-2"><div><label for="cwW">العرض الصافي (م)</label><input id="cwW" type="number" step="any" min=".01"></div><div><label for="cwD">العمق الصافي (م)</label><input id="cwD" type="number" step="any" min=".01"></div></div><details class="cw-position-details"><summary>موضع الغرفة على الأرض (إلى محور جدارها)</summary><div class="cw-fields cw-fields-2"><div><label for="cwX">البعد عن الحد الغربي للأرض (م)</label><input id="cwX" type="number" step="any"></div><div><label for="cwZ">البعد عن الحد الشمالي للأرض (م)</label><input id="cwZ" type="number" step="any"></div></div></details><div class="cw-actions"><button id="cwSaveGeometry" type="submit" class="cw-primary" data-mutate>حفظ التعديل</button><button id="cwLock" type="button" data-mutate>قفل الفراغ</button></div></form><details id="cwSpacesBox" class="cw-spaces-box"><summary>الغرف والمساحات</summary><div id="cwSpaces" class="cw-space-list"></div></details><p class="cw-hint">اضغط غرفة في المخطط لتعديل مقاسها.</p></aside></div><section class="cw-card cw-findings" aria-labelledby="cwIssuesTitle"><h2 id="cwIssuesTitle">ملاحظات المراجعة</h2><p id="cwIssuesSummary" class="cw-findings-summary" role="status"></p><ul id="cwIssues" class="cw-issues"></ul><details class="cw-more"><summary>تفاصيل الفحوصات والقياسات</summary><div class="cw-table-wrap"><table><tbody id="cwChecks"></tbody></table></div><div class="cw-table-wrap"><table><tbody id="cwMetrics"></tbody></table></div><p class="cw-muted">الفحوصات تخص نطاقها فقط؛ المتطلبات غير المقاسة تحتاج مراجعة مختص.</p></details></section><section id="cwAssumptionsCard" class="cw-card cw-assumptions-card" hidden><h2>افتراضات التصميم</h2><ul id="cwAssumptions"></ul><button id="cwAssumptionsMore" type="button" class="cw-link" aria-expanded="false" hidden></button></section><section class="cw-card cw-approve-card" aria-labelledby="cwApproveTitle"><h2 id="cwApproveTitle">اعتماد المخطط</h2><p id="cwApprovalNote" role="status"></p><button id="cwApprovalFix" type="button" hidden>إزالة السطح الافتراضي</button><label id="cwApproveConfirmRow" class="cw-check"><input id="cwApproveConfirm" type="checkbox">راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.</label><div id="cwGraderAckRow" class="cw-grader-ack" hidden><p id="cwGraderWhy"></p><ul id="cwGraderReasons"></ul><label class="cw-check"><input id="cwGraderAck" type="checkbox"><span id="cwGraderAckText"></span></label></div><button id="cwApprove" class="cw-primary" data-mutate disabled>اعتماد المخطط</button></section><section class="cw-card cw-chat-card"><h2>تعديل بالكتابة</h2><form id="cwChatForm"><label for="cwChat">ما الذي تريد تغييره؟</label><textarea id="cwChat" rows="3" maxlength="6000" placeholder="مثال: انقل منطقة التجهيز بجوار الشحن، مع الحفاظ على الأقفال الحالية."></textarea><p class="cw-muted">يستخدم حتى 3 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية، وتؤكده قبل إرساله. كل تعديل يصبح مسودة جديدة، والأقفال محفوظة.</p><button id="cwChatSubmit" type="submit" data-mutate>إرسال التعديل</button><p id="cwChatHint" class="cw-muted" hidden></p></form></section><details id="cwMore" class="cw-card cw-more cw-advanced-tools"><summary>أدوات متقدمة</summary><div id="cwMoreBody"><div class="cw-actions"><button id="cwRestore" data-mutate>استعادة كمسودة جديدة</button></div><button id="cwCompare">عرض المقارنة</button><label class="cw-check"><input id="cwEngineerIds" type="checkbox">إظهار المعرّفات الهندسية (للمهندس)</label><details><summary>مصادر المتطلبات وفرق النسخ</summary><pre id="cwRequirementEvidence"></pre><pre id="cwDiff"></pre></details></div></details></div></section>
   <section data-step-panel="4" hidden class="cw-card cw-final"><h2>المخطط المعتمد</h2><p id="cwExportNote"></p><button id="cwCompleteOpenings" type="button" class="cw-primary" data-mutate hidden>إكمال قيم المجسّم</button><button id="cwShow3D" class="cw-primary" disabled>عرض المجسّم ثلاثي الأبعاد</button><div id="cwViewer" hidden aria-label="عارض النسخة المعتمدة"></div><h3 class="cw-downloads-title">تنزيل</h3><div class="cw-actions cw-downloads" role="group" aria-label="تنزيل ملفات النسخة"><button data-format="pdf" disabled>المخطط PDF</button><button data-format="svg" disabled>صورة الدور SVG</button><button data-format="svg" data-levels="all" disabled>كل الأدوار SVG</button></div><details class="cw-more"><summary>ملفات للمهندس</summary><div class="cw-actions" role="group" aria-label="ملفات للمهندس"><button id="cwReceiptDownload" type="button" hidden>بيان آخر ملف (JSON)</button><button data-format="dxf" disabled>DXF</button><button data-format="dxf" data-levels="all" disabled>DXF كل الأدوار</button><button data-format="ifc" disabled>IFC4</button><button data-format="gltf" disabled>3D (glTF)</button><button data-format="review">ملف مراجعة</button></div><p class="cw-muted">ملفات PDF وSVG وDXF لوحات بمقياس رسم قياسي: جدران بسماكتها في النموذج، وأبواب ونوافذ وفتحات بلا أبواب ودرج، وأبعاد بالمتر وأبعاد الأرض، والغرف بمقاساتها كما في التصميم ومساحاتها الصافية في جدول المساحات. اتجاه فتح الأبواب افتراض رسم. «كل الأدوار» يضع أدوار النسخة كلها في ملف واحد، وفي DXF كل دور على طبقاته (L0- وL1-). IFC4 يصدّر الجدران والأبواب والنوافذ والبلاطات والدرج والفراغات بمساحاتها الصافية والإجمالية، والسطح كمنطقة مرجعية، وما لا يصدّره مذكور في بيانه. ليست مخططات تنفيذية أو نموذجًا إنشائيًا.</p></details></section>
   <dialog id="cwPaidConfirm" class="cw-dialog" aria-labelledby="cwPaidConfirmTitle"><form method="dialog"><h2 id="cwPaidConfirmTitle">بدء توليد بالذكاء الاصطناعي؟</h2><p id="cwPaidConfirmText"></p><div class="cw-actions"><button id="cwConfirmGenerate" value="go" class="cw-primary">ابدأ التوليد</button><button id="cwCancelGenerate" value="cancel">ليس الآن</button></div></form></dialog>
   <footer><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a></footer>`;
@@ -1782,7 +1906,7 @@ function mount(){
   resumeButton.addEventListener('click',()=>run(async()=>{
     const oldId=failedJob;if(!oldId||pendingJob)return;
     const extra=Math.max(1,Math.min(Number($('cwBudget').value),12-failedCalls));
-    if(!await confirmPaid('استئناف المراحل المحفوظة يرسل طلبات جديدة إلى الذكاء الاصطناعي ويستهلك حتى '+(extra===1?'طلبًا إضافيًا واحدًا':extra===2?'طلبين إضافيين':extra<=10?extra+' طلبات إضافية':extra+' طلبًا إضافيًا')+' من رصيده، وقد يستغرق بضع دقائق. المراحل المكتملة لا تُعاد.','استئناف المراحل')){status('لم يبدأ الاستئناف، ولم يُستهلك أي رصيد.');return;}
+    if(!await confirmPaid('استئناف المراحل المحفوظة يرسل طلبات جديدة إلى الذكاء الاصطناعي ويستهلك حتى '+(extra===1?'طلبًا إضافيًا واحدًا':extra===2?'طلبين إضافيين':extra<=10?extra+' طلبات إضافية':extra+' طلبًا إضافيًا')+' للذكاء الاصطناعي، '+FREE_TRIAL+'، وقد يستغرق بضع دقائق. المراحل المكتملة لا تُعاد.','استئناف المراحل')){status('لم يبدأ الاستئناف، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
     const nextId=crypto.randomUUID();beginJob(nextId);failedJob=null;resumeButton.hidden=true;$('cwRecoverJob').hidden=false;
     try{await handleJob((await api({action:'resume',job_id:nextId,resume_job_id:oldId,confirmed:true,max_provider_calls:extra})).job);}
     catch(e){
@@ -1831,6 +1955,7 @@ function mount(){
   window.addEventListener('online',pollNow);
   $('cwRecoverJob').addEventListener('click',()=>run(poll));
   $('cwLastFailureRetry').addEventListener('click',retryAfterFailure);
+  $('cwLastFailureAdopt').addEventListener('click',()=>run(adoptProposedSize));
   $('cwLastFailureBrief').addEventListener('click',()=>{if(restoreFailureBrief()){step(1,{record:true});$('cwBrief').focus();status('وضعنا وصف المحاولة الأخيرة في خانة الوصف. راجعه قبل أي تصميم جديد.');}});
   $('cwBrief').addEventListener('input',syncFailureBrief);
   $('cwKeepEdit').addEventListener('click',()=>run(keepEdit));
@@ -1859,7 +1984,10 @@ function mount(){
     if(!state?.head||state.revision_id!==state.head)throw new Error('اختر آخر نسخة قبل التعديل.');
     if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');
     const text=$('cwChat').value.trim();if(!text)throw new Error('اكتب طلب التعديل.');
-    const body={action:'chat_edit',job_id:crypto.randomUUID(),expected_head:state.head,notes:[{text}],confirmed:true,max_provider_calls:3};
+    // Rule 5 (live QA 2026-12-02): an edit is a paid AI request; it starts only
+    // after the owner confirms it with its cost (it sent confirmed:true at once).
+    if(!await confirmPaid(chatConfirmText(),'أرسل التعديل','إرسال التعديل إلى الذكاء الاصطناعي؟')){status('لم يُرسل التعديل، ولم يُستخدم أي طلب للذكاء الاصطناعي. طلبك باقٍ في الخانة.');return;}
+    const body={action:'chat_edit',job_id:crypto.randomUUID(),expected_head:state.head,notes:[{text}],confirmed:true,max_provider_calls:CHAT_CALLS};
     beginJob(body.job_id,null,false,false,'chat_edit');
     $('cwRecoverJob').hidden=false;setBusy(true);status('جارٍ إرسال طلب التعديل…');
     try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
@@ -1930,6 +2058,7 @@ async function start(){
     const current=$('cwProject').selectedOptions?.[0]?.textContent||'';
     if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
     else if(lastFailure&&unchangedEdit(lastFailure))status('فتحنا مشروعك. '+UNCHANGED_TITLE+'؛ ما ذكره الذكاء الاصطناعي وطريقة صياغة التغيير في البطاقة أدناه.');
+    else if(lastFailure&&proposedEdit(lastFailure))status('فتحنا مشروعك. لديك '+PROPOSED_TITLE+' في البطاقة أدناه؛ اعتماده لا يحتاج طلبًا جديدًا للذكاء الاصطناعي.');
     else if(lastFailure)status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه. '+$('cwLastFailureKept').textContent,true);
     else status('مشروعك جاهز.');}
   catch(e){safeError(e);fillBrief(null);}

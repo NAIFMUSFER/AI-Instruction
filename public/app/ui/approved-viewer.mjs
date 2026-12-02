@@ -3,6 +3,7 @@ import {frameBounds} from '../render/frame-bounds.mjs';
 import {floorLabel as storeyName,roomNameFromId} from '../core/plan-labels.mjs';
 export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
+import {streetFront} from './album-views.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,createRefiner,TIER_ORDER,
@@ -283,8 +284,15 @@ export function stopShort(from,to,wall,gap=WALL_GAP){
   return {x:from.x+dx/dist*keep,z:from.z+dz/dist*keep};
 }
 // Whether the device is touch first (a phone or tablet): its walk advice is the pad
-// and a tap; a computer's is the keys.
-export function touchFirst(){return globalThis.matchMedia?.('(pointer: coarse)')?.matches===true;}
+// and a tap; a computer's is the keys. Live QA 2026-12-02: a phone showed the keys'
+// advice (WASD) when its primary pointer read «fine»; any coarse pointer without
+// hover, or touch points with no fine pointer at all, is a touch device too.
+export function touchFirst(env=globalThis){
+  const media=query=>env.matchMedia?.(query)?.matches===true;
+  if(media('(pointer: coarse)'))return true;
+  if(media('(any-pointer: coarse)')&&!media('(hover: hover)'))return true;
+  return Number(env.navigator?.maxTouchPoints)>0&&!media('(any-pointer: fine)');
+}
 // The walk's advice, short, in phrases that wrap whole (a key name never on a line alone).
 export function walkAdvice(touch){
   return touch?['الدائرة: أعلى للمشي، يمين ويسار للالتفات','المس الأرض لتمشي إليها','اسحب للنظر حولك']
@@ -889,8 +897,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // One still of the view as the owner placed it (ui/photoreal.mjs): drawn at `ratio`, handed to `read` in the same task, then drawn as it was.
   container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   // «ألبوم صور واقعية» (ui/album-views.mjs): six views set and drawn once each; the owner's camera, floor, grid and lamp put back.
-  attachAlbumViews(container,{camera,render,scene:()=>({built,front,ground:built.min.y,fov:43,obstacles,
-    door:(entrance=>entrance?new THREE.Box3().setFromObject(entrance):null)(meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onFront(mesh))),
+  // Its front is the street side the site states, when it states one (live QA 2026-12-02:
+  // «الواجهة الأمامية» showed the rear), and its entrance a door on that side.
+  const albumFront=streetFront({streets:(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash)?.site?.streets})||front;
+  attachAlbumViews(container,{camera,render,scene:()=>({built,front:albumFront,ground:built.min.y,fov:43,obstacles,
+    door:(entrance=>entrance?new THREE.Box3().setFromObject(entrance):null)(meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onSide(mesh,albumFront))),
     gate:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='gate').map(mesh=>new THREE.Box3().setFromObject(mesh)).sort((a,b)=>b.getCenter(new THREE.Vector3()).dot(front)-a.getCenter(new THREE.Vector3()).dot(front))[0]||null,
     pools:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='pool').map(mesh=>new THREE.Box3().setFromObject(mesh)),
     rooms:[...roomBounds.values()].filter(row=>!isRoofRow(row)).map(row=>({box:row.box,level:row.identity.level,name:row.identity.room+' '+roomTitle(row.identity.level,row.identity.room)}))}),
@@ -1141,6 +1152,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     }
     move(position,target,smooth);
   }
+  function onSide(mesh,dir){const box=new THREE.Box3().setFromObject(mesh),probe=dir.x?(dir.x>0?envelope.max.x-box.max.x:box.min.x-envelope.min.x):(dir.z>0?envelope.max.z-box.max.z:box.min.z-envelope.min.z);return Math.abs(probe)<.65;}
   function onFront(mesh){const box=new THREE.Box3().setFromObject(mesh),probe=front.x?(front.x>0?envelope.max.x-box.max.x:box.min.x-envelope.min.x):(front.z>0?envelope.max.z-box.max.z:box.min.z-envelope.min.z);return Math.abs(probe)<.65;}
   function select(object,draw=true){
     if(selectionBox){scene.remove(selectionBox);selectionBox.geometry.dispose();selectionBox.material.dispose();selectionBox=null;}
@@ -1754,9 +1766,16 @@ export async function showDesignerModel(container, bytes, options={}) {
   // One still of the view as the owner placed it (ui/photoreal.mjs), as the approved viewer draws one.
   container.acsStill=(ratio,read)=>{if(disposed||renderer.xr.isPresenting)return null;refiner.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   // «ألبوم صور واقعية» (ui/album-views.mjs), as the approved viewer: the whole building (no cut, the roof shown) for each view.
-  attachAlbumViews(container,{camera,render,scene:()=>({built:[...levels.map(level=>level.box),...roofs.map(roof=>new THREE.Box3().setFromObject(roof))].reduce((box,part)=>box.union(part),new THREE.Box3()).union(levels.length?new THREE.Box3():bounds),
-    front:new THREE.Vector3(homeDirection.x,0,homeDirection.z),ground:floor,fov:45,pools:surfaces.waterMeshes().map(mesh=>new THREE.Box3().setFromObject(mesh)),
-    inside:insideCamera?{position:insideCamera.getWorldPosition(new THREE.Vector3()),direction:insideCamera.getWorldDirection(new THREE.Vector3())}:null}),
+  // Its front is the side the designer's street lies on (SITE_street), and its entrance
+  // the plot's gate (SITE_gate); the sunny side only when the model has no street.
+  const siteNode=name=>{let found=null;gltf.scene.traverse(object=>{if(!found&&String(object.name||'').toLowerCase()==='site_'+name)found=object;});return found;};
+  const streetNode=siteNode('street'),gateNode=siteNode('gate');
+  const nodeBox=node=>{if(!node)return null;const box=new THREE.Box3().setFromObject(node);return box.isEmpty()?null:box;};
+  attachAlbumViews(container,{camera,render,scene:()=>{
+    const built=[...levels.map(level=>level.box),...roofs.map(roof=>new THREE.Box3().setFromObject(roof))].reduce((box,part)=>box.union(part),new THREE.Box3()).union(levels.length?new THREE.Box3():bounds);
+    return {built,front:streetFront({street:nodeBox(streetNode),built})||new THREE.Vector3(homeDirection.x,0,homeDirection.z),gate:nodeBox(gateNode),
+    ground:floor,fov:45,pools:surfaces.waterMeshes().map(mesh=>new THREE.Box3().setFromObject(mesh)),
+    inside:insideCamera?{position:insideCamera.getWorldPosition(new THREE.Vector3()),direction:insideCamera.getWorldDirection(new THREE.Vector3())}:null};},
     prepare:()=>{const kept={cut:cutAt,roof:roofShown};setCut(null);setRoof(true);return()=>{setCut(kept.cut);setRoof(kept.roof);};}});
   return dispose;
 }

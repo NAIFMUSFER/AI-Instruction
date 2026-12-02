@@ -52,6 +52,11 @@ export const ROLE_NAMES = {
   receiving: 'الاستلام', shipping: 'الشحن', staging: 'التجهيز', packing: 'التعبئة', outbound: 'الصادر',
   expansion: 'مساحة التوسع', truck_yard: 'ساحة الشاحنات', open_office: 'مكاتب مفتوحة', meeting_room: 'غرفة اجتماعات',
   admin: 'الإدارة', fire_safety: 'غرفة الحريق والسلامة', aisle: 'ممر الرفوف',
+  // Live QA 2026-12-02: the version comparison listed «electrical, guard…» raw.
+  electrical: 'غرفة الكهرباء', electrical_room: 'غرفة الكهرباء', guard: 'غرفة الحارس', security: 'الأمن',
+  warehouse: 'المستودع', loading: 'التحميل', loading_bay: 'منطقة التحميل', dock: 'رصيف', docks: 'الأرصفة',
+  cold_store: 'التخزين المبرّد', chiller: 'غرفة التبريد', pump_room: 'غرفة المضخات', generator: 'غرفة المولد',
+  workshop: 'ورشة', battery_charging: 'شحن البطاريات', waste: 'النفايات', mezzanine: 'الميزانين', anteroom: 'غرفة عازلة',
   // schools, mosques, hotels
   classroom: 'فصل دراسي', library: 'مكتبة', canteen: 'مقصف', staff_room: 'غرفة المعلمين', reception: 'استقبال',
   restaurant: 'مطعم', suite: 'جناح', prayer_hall: 'مصلى', women_prayer_hall: 'مصلى النساء', wudu_male: 'ميضأة الرجال',

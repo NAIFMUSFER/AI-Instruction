@@ -75,6 +75,17 @@ def adoption_marker(job_id):
     return "task:" + job_id
 
 
+def spent_text(calls):
+    """What an AI job used, said the same way everywhere (live QA 2026-12-02, rule 5:
+    «مجاني» on one card, dollars on another, «الرصيد» never explained): the AI
+    requests it used, free for the owner in the trial."""
+    if type(calls) is not int or calls <= 0:
+        return ""
+    count = ("طلب واحد" if calls == 1 else "طلبان" if calls == 2
+             else str(calls) + (" طلبات" if calls <= 10 else " طلبًا"))
+    return " استُخدم في هذه المحاولة " + count + " للذكاء الاصطناعي، مجانًا لك في الفترة التجريبية."
+
+
 def unchanged_chat_message(row):
     """A chat job whose reply left the plan as it was: what the owner reads,
     with the model's reason (kept in the receipt) and the requests it used."""
@@ -84,12 +95,83 @@ def unchanged_chat_message(row):
     kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
     reason = kept.get("reason") if kept.get("kind") == "chat_unchanged" else None
     text = chat_unchanged_message(reason if isinstance(reason, str) and 0 < len(reason) <= 200 else None)
-    calls = row.get("provider_calls")
-    if type(calls) is int and calls > 0:
-        count = ("طلب واحد" if calls == 1 else "طلبان" if calls == 2
-                 else str(calls) + (" طلبات" if calls <= 10 else " طلبًا"))
-        text += " استُخدم في هذه المحاولة " + count + " من رصيد الذكاء الاصطناعي."
-    return text
+    return text + spent_text(row.get("provider_calls"))
+
+
+def unchanged_outcome(row):
+    """already_done / no_space / not_possible / unclear for a chat job that changed nothing."""
+    from acs_plan_bridge import CHAT_UNCHANGED_CODE, outcome_of
+    if not isinstance(row, dict) or row.get("error_code") != CHAT_UNCHANGED_CODE:
+        return None
+    kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
+    return outcome_of(kept.get("reason"), kept.get("outcome"))
+
+
+def proposal_of(row):
+    """The kept «مقاس مقترح» of a chat job ({..., building}), or None."""
+    from acs_plan_bridge import CHAT_PROPOSED_CODE
+    kept = row.get("checkpoint") if isinstance(row, dict) else None
+    if (not isinstance(row, dict) or row.get("error_code") != CHAT_PROPOSED_CODE or not isinstance(kept, dict)
+            or kept.get("kind") != "proposed_size" or not isinstance(kept.get("proposal"), dict)):
+        return None
+    return kept
+
+
+def public_proposal(proposal):
+    """What the page shows of a proposal: the room and the sizes, never geometry."""
+    if not isinstance(proposal, dict):
+        return None
+    sizes = {}
+    for key in ("proposed", "requested", "before"):
+        value = proposal.get(key)
+        if isinstance(value, list) and len(value) == 2 and all(type(v) in (int, float) for v in value):
+            sizes[key] = [round(float(v), 2) for v in value]
+    if "proposed" not in sizes:
+        return None
+    name = proposal.get("room_name")
+    return dict(sizes, room_name=name if isinstance(name, str) else None)
+
+
+def proposed_message(row):
+    """The owner's message of a kept «مقاس مقترح», with the requests it used."""
+    from acs_plan_bridge import proposed_size_message
+    kept = proposal_of(row)
+    if kept is None:
+        return None
+    return proposed_size_message(kept["proposal"]) + spent_text(row.get("provider_calls"))
+
+
+# A written edit that failed, said as an edit (live QA 2026-12-02: P-3's
+# ACS_UPSTREAM_INVALID_JSON and A-3's 14-minute timeout said nothing or «احتُفظ
+# بالمراحل», which an edit does not have): what happened, that nothing was saved,
+# and what the attempt used. The page adds the way on.
+CHAT_FAILURES = {
+    "ACS_UPSTREAM_INVALID_JSON": "أعاد الذكاء الاصطناعي ردًا لا يمكن تطبيقه على مخططك، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_TRAILING_JSON": "أعاد الذكاء الاصطناعي ردًا لا يمكن تطبيقه على مخططك، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_TRUNCATED": "انقطع رد الذكاء الاصطناعي قبل أن يكمل المخطط، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_NO_VISIBLE_OUTPUT": "لم يُكمل الذكاء الاصطناعي رده على طلبك، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_EMPTY_RESPONSE": "لم يُعد الذكاء الاصطناعي ردًا على طلبك، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_TIMEOUT": "تأخر رد خدمة الذكاء الاصطناعي حتى انتهت مهلته، فلم يُطبّق التعديل.",
+    "ACS_UPSTREAM_CONNECTION": "انقطع الاتصال بخدمة الذكاء الاصطناعي أثناء التعديل، فلم يُطبّق.",
+    "PROVIDER_OUTCOME_UNKNOWN": "توقف التعديل قبل أن يكتمل (أُعيد تشغيل الخادم)، فلم يُطبّق.",
+    "GENERATION_WORKER_FAILED": "تعذّر إكمال التعديل بسبب خطأ داخلي في الخادم، فلم يُطبّق.",
+    "GENERATION_FAILED": "تعذّر إكمال التعديل بسبب خطأ داخلي في الخادم، فلم يُطبّق.",
+    "ACS_PROVIDER_BUDGET_EXHAUSTED": "بلغ التعديل حد طلبات الذكاء الاصطناعي (3) قبل أن يكتمل، فلم يُطبّق.",
+}
+
+
+def chat_failure_message(row):
+    """A failed written edit's message, or None for a code with its own."""
+    if not isinstance(row, dict):
+        return None
+    text = CHAT_FAILURES.get(row.get("error_code"))
+    if row.get("error_code") == "ACS_TIMEOUT":
+        from acs_generation_job import DEFAULT_TIMEOUT_S
+        text = ("لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (" + str(max(1, round(DEFAULT_TIMEOUT_S / 60)))
+                + " دقيقة)، فأوقفناه ولم يُطبّق.")
+    if text is None:
+        return None
+    return text + " نسختك كما هي." + spent_text(row.get("provider_calls"))
 
 
 def geometry_failure_message(code):
@@ -966,6 +1048,34 @@ def adopt_generated_version(store, project_id, actor_id, row, expected_head):
     return _admit_generated(store, project_id, actor_id, command, building, ws, source_receipt=source_receipt,
                             on_progress=None,
                             note="اعتماد النسخة المولّدة (البديل " + command["option"] + ") بعد تعديل أحدث · " + marker)
+
+
+def adopt_proposed_size(store, project_id, actor_id, row, expected_head):
+    """Owner's explicit choice: save a kept «مقاس مقترح» as a new draft revision.
+
+    No provider request: the edit was paid for by its job. It is admitted exactly
+    as the edit would have been (the same chat admission: provider-authority fields,
+    roof, plot rules, locks, geometry), against the head the job started from,
+    which must still be the current head. Retrying the same choice returns the
+    same revision."""
+    kept = proposal_of(row)
+    original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else None
+    if kept is None or original is None or original.get("action") != "chat_edit":
+        raise PlanError("PROPOSAL_NOT_FOUND", "لا يوجد مقاس مقترح محفوظ لهذا الطلب.")
+    ws = workspace(store, project_id, actor_id)
+    marker = adoption_marker(row["id"])
+    for revision in ws.history():
+        if (revision.get("note") or "").endswith(marker):
+            return revision["revision_id"]
+    if expected_head is None or ws.head != expected_head or row.get("expected_head") != expected_head:
+        raise PlanError("STALE_REVISION", "تغيّرت النسخة منذ اقتُرح هذا المقاس. افتح آخر نسخة واطلب التعديل من جديد.")
+    from acs_plan_commands import admit_plan_chat_candidate
+    notes = json.loads(canonical(original.get("notes") or [{"text": "مقاس مقترح"}]))
+    notes[-1]["text"] += "\nمقاس مقترح وافق عليه المالك · " + marker
+    admit_plan_chat_candidate(ws, {"action": "chat_edit", "expected_head": expected_head, "notes": notes},
+                              actor_id=actor_id, candidate=json.loads(canonical(kept["building"])))
+    store.save_revision(project_id, actor_id=actor_id, revision=ws.get(ws.head), expected_head=expected_head)
+    return ws.head
 
 
 def set_roof(store, project_id, actor_id, command):
