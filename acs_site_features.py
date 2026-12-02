@@ -221,6 +221,61 @@ def site_gates(site) -> list:
     return survey(site)[1]
 
 
+# ── car parking on the site (launch QA 2026-12-02, V-1) ───────────────────────
+# The villa «إطلاق-فيلا» drew «موقف مظلل لسيارتين» as a site feature (kind paving,
+# a canopy and two stalls [x, z, w, d] of 3.0 x 5.4): the review said no parking
+# was drawn and blocked approval for good (it read stalls as objects only), and
+# the plan drew an unlabelled grey box. One reading, for the review
+# (acs_brief_check) and the page (siteParking() in connected-workspace.mjs, its
+# twin rule for rule): every item of any list in the site whose words say car
+# parking, and its stalls, or the number of bays it states.
+PARKING_WORDS = re.compile(r"park|carport|garage|stall|موقف|مواقف|كراج|جراج")
+NOT_CAR_WORDS = re.compile(r"شاحن|truck|lorry|رافع|forklift|charg|شحن|انتظار|aisle|drive|lane")
+_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ـ": None})
+
+
+def _words(item: dict, key: str) -> str:
+    """The item's own words and its list's name, lower case, one alef."""
+    parts = [item.get(k) for k in ("kind", "type", "role", "name", "id")] + [key]
+    return " ".join(v for v in parts if isinstance(v, str)).lower().translate(_FOLD)
+
+
+def _stall_rect(stall):
+    """A stall as [x, z, w, d], written as that list or as an object with a rect."""
+    return _rect(stall.get("rect")) if isinstance(stall, dict) else _rect(stall)
+
+
+def parking(site) -> list:
+    """[{name, rect, stalls: [[x, z, w, d], ...], bays}] for each car parking
+    surface on the site: an item of any list of ``site`` (features, garden,
+    paths, parking ...) whose kind, type, role, name, id or list name says car
+    parking (not trucks, forklifts or charging), with a usable rect. ``stalls``
+    are the stalls drawn in it (a list item [x, z, w, d], or {rect}); ``bays``
+    the number of bays it states (bays, stalls, spaces or count), else None."""
+    out = []
+    if not isinstance(site, dict):
+        return out
+    for key, value in site.items():
+        if not isinstance(value, list) or not isinstance(key, str):
+            continue
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            tag = _words(item, key)
+            if not PARKING_WORDS.search(tag) or NOT_CAR_WORDS.search(tag):
+                continue
+            rect = _rect(item.get("rect"))
+            listed = item.get("stalls") if isinstance(item.get("stalls"), list) else []
+            stalls = [list(r) for r in (_stall_rect(s) for s in listed) if r]
+            if rect is None and not stalls:
+                continue
+            bays = next((int(item[k]) for k in PARKING_BAY_KEYS if _js_finite(item.get(k)) and item[k] > 0
+                         and float(item[k]).is_integer()), None)      # Number.isInteger(v) && v > 0
+            out.append({"name": _js_text(item.get("name")), "rect": list(rect) if rect else None,
+                        "stalls": stalls, "bays": bays})
+    return out
+
+
 def site_not_drawn(site) -> list:
     """Site items the reader found but cannot place: [{kind, id, name, reason}].
 
