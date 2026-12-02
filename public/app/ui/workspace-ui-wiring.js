@@ -58,6 +58,8 @@ function walkMove(dt){
   const dx=(fwd.x*walkState.vz+rgt.x*walkState.vx)*sp, dz=(fwd.z*walkState.vz+rgt.z*walkState.vx)*sp;
   // Walls stop a step (launch test 2026-12-02, A-10), in steps of at most 10 cm
   // so a long frame never carries the walker across a thin wall.
+  // A model redrawn mid-walk: its own walls stop the walker.
+  if(walkState.solid&&walkState.model!==model){walkState.solid=walkSetup().solid;walkState.model=model;updateVis();}
   const boxes=walkState.solid?walkState.solid(walkState.feet):null, steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.1));
   for(let i=0;i<steps&&(dx||dz);i++){
     const to={x:camera.position.x+dx/steps,z:camera.position.z+dz/steps};
@@ -216,7 +218,6 @@ function setModel(data){
       color:'#'+o.material.color.getHexString()};
     registry[layer].meshes.push(o); if(layer==='DOOR')doorMeshes.push(o);
   });
-  if(walkState.active){walkState.solid=walkSetup().solid;updateVis();}   // a model redrawn mid-walk: its own walls stop the walker
   /* ═══ مصالحة الكاميرا الوحيدة المخوَّلة بعد تحميل نموذج ═══════════════════
      كان هنا: Box3().setFromObject(model) على كل شبكة في مجموعة المبنى بلا فحص
      صلاحية، ثم موضع كاميرا مشتقّ من نصف القطر — و**بلا أي إعادة ضبط لـ
@@ -1169,7 +1170,15 @@ document.getElementById('bJson').onclick=()=>{
 };
 
 /* مشي */
-const keys={};addEventListener('keydown',e=>keys[e.code]=true);addEventListener('keyup',e=>keys[e.code]=false);
+const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});addEventListener('keyup',e=>keys[e.code]=false);
+/* The walk draws only while it moves (launch test 2026-12-02): a walker standing
+   still costs no frames, and a key, the pad, a look or a slider wakes it. */
+const WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+function walkMoving(){
+  if(!walkState.active)return false;
+  return WALK_KEYS.some(k=>keys[k])||walkState.joy===true||!!walkState.vy||!!walkState.tx||!!walkState.tz||
+    Math.abs(walkState.vx)>1e-3||Math.abs(walkState.vz)>1e-3;
+}
 // ضوء داخلي يتبع الكاميرا حتى لا تكون الغرف مظلمة أثناء المشي
 const headLamp=new THREE.PointLight(0xfff2d8,0,26,2); scene.add(headLamp);
 
@@ -1261,7 +1270,7 @@ function startWalk(){
     window.dispatchEvent(new CustomEvent('acs:guest-view',{detail:guestViewState()}));
   }
   const setup=walkSetup();
-  walkState.feet=setup.feet; walkState.solid=setup.solid; walkState.door=setup.door;
+  walkState.feet=setup.feet; walkState.solid=setup.solid; walkState.door=setup.door; walkState.model=model;
   walkState.vx=walkState.vz=walkState.vy=0;
   camera.clearViewOffset?.();
   camera.position.set(setup.start.x, setup.feet+walkState.eye, setup.start.z);
@@ -1279,7 +1288,7 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
   const start=e=>{ if(!walkState.active)return; const t=e.touches?e.touches[0]:e;
     if(e.touches&&e.touches.length>1)return; last=[t.clientX,t.clientY]; };
   const move=e=>{ if(!walkState.active||!last)return; const t=e.touches?e.touches[0]:e;
-    walkLook(t.clientX-last[0], t.clientY-last[1]); last=[t.clientX,t.clientY];
+    walkLook(t.clientX-last[0], t.clientY-last[1]); last=[t.clientX,t.clientY]; window.ACS?.requestGuestRender?.();
     if(e.cancelable)e.preventDefault(); };
   const end=()=>{ last=null; };
   el.addEventListener('mousedown',start); addEventListener('mousemove',move); addEventListener('mouseup',end);
@@ -1296,7 +1305,7 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
   function set(dx,dy){
     const len=Math.hypot(dx,dy), k=len>R?R/len:1;
     dx*=k; dy*=k; knob.style.left=(41+dx)+'px'; knob.style.top=(41+dy)+'px';
-    walkState.tx = dx/R; walkState.tz = -dy/R; walkState.joy = true;
+    walkState.tx = dx/R; walkState.tz = -dy/R; walkState.joy = true; window.ACS?.requestGuestRender?.();
   }
   function reset(){ knob.style.left='41px'; knob.style.top='41px';
     walkState.tx=walkState.tz=0; walkState.joy=false; }
@@ -1314,7 +1323,7 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
 /* أزرار المشي وخيارات الرؤية */
 (function(){
   const hold=(id,on,off)=>{const b=document.getElementById(id);
-    const s=e=>{on(); b.classList.add('active'); if(e.cancelable)e.preventDefault();};
+    const s=e=>{on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
     const t=()=>{off(); b.classList.remove('active');};
     b.addEventListener('mousedown',s); b.addEventListener('mouseup',t); b.addEventListener('mouseleave',t);
     b.addEventListener('touchstart',s,{passive:false}); b.addEventListener('touchend',t);};
@@ -1323,8 +1332,8 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
   const run=document.getElementById('wRun');
   run.onclick=()=>{ walkState.run = walkState.run>1?1:2.2; run.classList.toggle('active', walkState.run>1); };
   document.getElementById('wExit').onclick=()=>setMode('orbit');
-  document.getElementById('optFov').oninput=e=>{ camera.fov=+e.target.value; camera.updateProjectionMatrix(); };
-  document.getElementById('optEye').oninput=e=>{ walkState.eye=(+e.target.value)/100; };
+  document.getElementById('optFov').oninput=e=>{ camera.fov=+e.target.value; camera.updateProjectionMatrix(); window.ACS?.requestGuestRender?.(); };
+  document.getElementById('optEye').oninput=e=>{ walkState.eye=(+e.target.value)/100; camera.position.y=walkState.feet+walkState.eye; window.ACS?.requestGuestRender?.(); };
   document.getElementById('optSpd').oninput=e=>{ walkState.speed=+e.target.value; };
 })();
 
@@ -1336,11 +1345,13 @@ function walkStep(dt){
   /* تنعيم: نقترب من السرعة المطلوبة تدريجياً فتبدو الحركة سلسة لا مفاجئة */
   if(walkState.tx===undefined){walkState.tx=0;walkState.tz=0;}
   if(f||s){ walkState.tz=f; walkState.tx=s; }
-  else if(!walkState.joy){ walkState.tz*=0.82; walkState.tx*=0.82;
+  else if(!walkState.joy){ const decay=Math.exp(-dt*12);   // by time, not by frame: a slow device does not glide on
+    walkState.tz*=decay; walkState.tx*=decay;
     if(Math.abs(walkState.tz)<0.02)walkState.tz=0; if(Math.abs(walkState.tx)<0.02)walkState.tx=0; }
   const k=Math.min(dt*9,1);
   walkState.vz += (walkState.tz-walkState.vz)*k;
   walkState.vx += (walkState.tx-walkState.vx)*k;
+  if(!walkState.tz&&Math.abs(walkState.vz)<1e-3)walkState.vz=0; if(!walkState.tx&&Math.abs(walkState.vx)<1e-3)walkState.vx=0;
   if(q) walkState.vy=q;
   walkState.run = keys.ShiftRight?2.2:walkState.run;
   applyWalkCamera(); walkMove(dt);
@@ -1561,6 +1572,10 @@ vrSetup();
 })();
 
 let last2=performance.now();
+// A slow device walks as far for the same press (launch test 2026-12-02: rule 3):
+// up to half a second of a frame is walked, in 10 cm steps; a walk woken from rest
+// starts with one short step.
+let walkWasMoving=false;
 function acsLegacyFrame(){
   const now=performance.now(),elapsed=(now-last2)/1000,dt=Math.min(elapsed,0.1); last2=now;
   // OrbitControls r160 damps per update. Use elapsed time for guest inertia so a
@@ -1570,7 +1585,7 @@ function acsLegacyFrame(){
     vrStep(dt);
     headLamp.position.copy(camWorld());
   }else{
-    if(walkState.active)walkStep(dt);
+    if(walkState.active){walkStep(walkWasMoving?Math.min(elapsed,0.5):Math.min(elapsed,1/30));walkWasMoving=walkMoving();}
     else if(flyStep()){ /* انتقال ناعم جارٍ */ }
     else{ if(mode==='tour')tourStep(); orbit.update(); }
     if(window.ACS?.guest&&!walkState.active)keepGuestAboveGrade(camera,orbit,ground?.position.y??0);
@@ -1585,7 +1600,7 @@ function acsLegacyFrame(){
 let acsRenderOwner='hidden',guestSuspended=false,guestContextLost=false,guestDraws=0,guestOrbitDamping=null;
 const guestFrames=guestFrameScheduler({
   available:()=>acsRenderOwner==='guest',
-  moving:()=>walkState.active||fly.on||mode==='tour'||orbit.autoRotate,
+  moving:()=>(walkState.active&&walkMoving())||fly.on||mode==='tour'||orbit.autoRotate,
   paint:()=>{acsLegacyFrame();guestDraws++;},
   schedule:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id)
 });

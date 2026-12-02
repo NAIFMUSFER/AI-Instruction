@@ -32,6 +32,21 @@ async function box(page,selector){
  return page.locator(selector).first().evaluate(n=>{const r=n.getBoundingClientRect();
   const s=getComputedStyle(n);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'?{x:r.x,y:r.y,width:r.width,height:r.height}:null;});
 }
+// Holds a key until `done` (or, without it, until the walker stands still), at most 20 s.
+async function hold(page,key,done=null){
+ await page.keyboard.down(key);
+ const t0=Date.now();let at=await scene(page),still=0;
+ while(Date.now()-t0<20000){
+  await page.waitForTimeout(400);
+  const next=await scene(page),moved=Math.hypot(next.camera[0]-at.camera[0],next.camera[2]-at.camera[2]);
+  at=next;
+  if(done){if(done(at))break;}
+  else if(Date.now()-t0>1200&&moved<0.01){if(++still>=3)break;}
+  else still=0;
+ }
+ await page.keyboard.up(key);await page.waitForTimeout(300);
+ return scene(page);
+}
 async function startWalk(page,size){
  if(size.hasTouch){await page.locator('#mobileToolsToggle').tap();await page.waitForTimeout(300);}
  await G.press(page,size,'#camBar button[data-view="walk"]');
@@ -69,32 +84,33 @@ async function run(browser,size){
  assert.ok(x>lx&&x<lx+lw,size.name+': in front of the entrance');
  assert.ok(start.dir[2]>0.9,size.name+': facing the entrance door '+JSON.stringify(start.dir));
  await layout(page,size);
- if(!size.hasTouch){
-  // In through the door, then sideways into the lobby's wall: it stops the step.
+ if(size.name==='desktop'){
+  // In through the door, then sideways into the lobby's walls, which stop the step.
+  // Each key is held until the walker is through, or stands still, so a slow
+  // machine (a software GPU in CI) is judged on where it gets, not on how fast.
   await page.mouse.move(5,5);
-  await page.keyboard.down('KeyW');await page.waitForTimeout(2600);await page.keyboard.up('KeyW');
-  await page.waitForTimeout(300);
-  const inside=await scene(page);
+  const inside=await hold(page,'KeyW',at=>at.camera[2]>lz+1);
   assert.ok(inside.camera[2]>lz+0.5,'desktop: walked in through the entrance door '+JSON.stringify(inside.camera));
   assert.ok(inside.camera[0]>lx&&inside.camera[0]<lx+lw,'desktop: inside the lobby');
-  for(const key of ['KeyD','KeyA']){
-   await page.keyboard.down(key);await page.waitForTimeout(2500);await page.keyboard.up(key);await page.waitForTimeout(300);
-   const side=await scene(page);
-   assert.ok(side.camera[0]>lx+0.2&&side.camera[0]<lx+lw-0.2,'desktop: the lobby wall stops a step ('+key+') '+JSON.stringify(side.camera));
-  }
-  await page.keyboard.down('KeyW');await page.waitForTimeout(4000);await page.keyboard.up('KeyW');await page.waitForTimeout(300);
-  const far=await scene(page);
+  // Sideways one way, then the other: each of the lobby's side walls stops the walker.
+  const near=x=>Math.min(x-lx,lx+lw-x);
+  const one=await hold(page,'KeyD');
+  assert.ok(one.camera[0]>lx+0.2&&one.camera[0]<lx+lw-0.2,'desktop: the lobby\'s wall stops a step '+JSON.stringify(one.camera));
+  assert.ok(near(one.camera[0])<0.8,'desktop: walked up to that wall '+JSON.stringify(one.camera));
+  const other=await hold(page,'KeyA');
+  assert.ok(other.camera[0]>lx+0.2&&other.camera[0]<lx+lw-0.2&&near(other.camera[0])<0.8,'desktop: and the other wall '+JSON.stringify(other.camera));
+  assert.ok(Math.abs(other.camera[0]-one.camera[0])>lw-1.6,'desktop: across the lobby '+JSON.stringify([one.camera,other.camera]));
+  const far=await hold(page,'KeyW');
   assert.ok(far.camera[0]>lx+0.2&&far.camera[0]<lx+lw-0.2&&far.camera[2]<far.footprint[1],'desktop: walking on stays within the walls '+JSON.stringify(far.camera));
- }else{
+ }else if(size.name==='phone'){
   // The pad walks in through the door too.
   const pad=await box(page,'#joy'),cx=pad.x+pad.width/2,cy=pad.y+pad.height/2;
   const cdp=await context.newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx,y:cy,id:1}]});
   for(let i=1;i<=8;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx,y:cy-5*i,id:1}]});await page.waitForTimeout(20);}
-  await page.waitForTimeout(2600);
+  const t0=Date.now();let inside=await scene(page);
+  while(inside.camera[2]<z+1.2&&Date.now()-t0<20000){await page.waitForTimeout(300);inside=await scene(page);}
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
-  await page.waitForTimeout(300);
-  const inside=await scene(page);
   assert.ok(inside.camera[2]>z+1,size.name+': the pad walks toward the door '+JSON.stringify(inside.camera));
   assert.ok(inside.camera[0]>lx+0.2&&inside.camera[0]<lx+lw-0.2,size.name+': and stays between the walls');
  }
