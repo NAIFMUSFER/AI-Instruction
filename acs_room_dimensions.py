@@ -396,6 +396,57 @@ def proposals(building, rows):
     return rows
 
 
+# A stated size a generated plan does not keep (owner launch test 2026-12-02, A-1): the
+# reasons acs_floor_program gives a confirmed floor program's sizes, in the same words.
+SMALLER = 'لم يتسع الدور لهذا المقاس الصافي دون تصغير غرف أخرى؛ هذا أكبر ما اتسع له في المخطط المولّد'
+LARGER = 'رُسمت الغرفة أكبر من مقاسك ولم يتسع تصغيرها دون تغيير غرف أخرى'
+
+
+def generated_proposals(model, requirements, brief=""):
+    """``requirements`` with each stated room size the generated ``model`` does not keep
+    carrying the size it has as «مقاس مقترح» (``proposed``, ``proposed_reason``): the
+    owner's row stays his, and the review blocks approval until he accepts it
+    (accept_design_value) or the room is edited. Nothing moves; no provider call."""
+    _, rows, _ = enlarge(model, requirements, brief, grow=False)
+    found = {r.get("id"): r["proposed"] for r in rows if isinstance(r.get("proposed"), list)}
+    out = []
+    for row in requirements:
+        proposed = found.get(row.get("id")) if isinstance(row, dict) and row.get("metric") == SIZE_METRIC else None
+        if proposed is None:
+            out.append(row)
+            continue
+        smaller = proposed[0] * proposed[1] < row["sides"][0] * row["sides"][1]
+        out.append(dict(row, proposed=proposed, proposed_reason=SMALLER if smaller else LARGER))
+    return out
+
+
+def size_findings(model, requirements, brief="", thickness=None):
+    """Layout findings for each room a stated size names that is not at it (±0.05 m):
+    PROGRAM_ROOM_SIZE_OFF with the rectangle to draw (``target_m``, the stated clear size
+    plus the wall), as a confirmed floor program's sizes are (acs_floor_program), so the
+    free fit and the layout repair bring the room to it. One per drawn room."""
+    import acs_brief_check as BC
+    rows = size_rows(requirements, brief)
+    if not rows:
+        return []
+    wall = thicknesses(model, thickness)["interior"]
+    out, seen = [], set()
+    for row, rooms in size_targets(model, rows):
+        basis = row.get("basis") if row.get("basis") in BASES else CLEAR
+        tw, td = stated_rect(row["sides"][0], row["sides"][1], basis, wall)
+        for template, room in rooms:
+            key = (template, room.get("id"))
+            if key in seen:
+                continue
+            seen.add(key)
+            if BC._pair_match(BC._size(room, model, basis), row["sides"]):
+                continue
+            out.append({"code": "PROGRAM_ROOM_SIZE_OFF", "room_ref": [template, room.get("id")],
+                        "target_m": [round(tw, 2), round(td, 2)], "target_m2": round(tw * td, 2),
+                        "area_m2": round(float(room["rect"][2]) * float(room["rect"][3]), 2)})
+    return out[:64]
+
+
 def view(model):
     """The page's room sizes: {"clear": {"template/room": [w, d, net area]}}."""
     return {"clear": {"%s/%s" % key: [round(w, 3), round(d, 3), round(w * d, 3)]

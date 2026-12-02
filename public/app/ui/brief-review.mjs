@@ -1,4 +1,4 @@
-import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,metricLabels,normalizeNumberText,requirementKey,requirementLabel} from '../core/brief-program.mjs';
+import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SIZE_METRIC,SIZE_LABELS,sizeText} from '../core/brief-program.mjs';
 import {readResidential} from '../core/residential-program.mjs';
 
 // «ابدأ بمثال وعدّله»: examples that show the range the AI designer takes (owner
@@ -31,6 +31,16 @@ export const SHOWN_STARTERS = 6;
 export const briefLength = text => Array.from(String(text ?? '').trim()).length;
 export const overLimitText = (length, limit) => 'الوصف \u200e' + length + ' حرف، والحد \u200e' + limit + ' حرف. اختصره ثم أرسله.';
 const arabicDigits = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+// Rows a later step or a review decision derives from the owner's: the chosen option's flats
+// and rooms, the villa program, a confirmed floor program, a decision on one version.
+const DERIVED_SOURCES = new Set(['brief:program', 'brief:selected-option', 'brief:villa-program', 'review:owner']);
+// The owner's own words of a saved brief: buildBriefProgram appends «نوع المشروع: …», and the
+// form values, the chosen option and every review decision come after it.
+export function ownerText(brief) {
+  const text = String(brief ?? '');
+  const at = text.search(/\n+نوع المشروع: (?:سكني \/ عمارة \/ فيلا|مستودع \/ صناعي)(?:\n|$)/u);
+  return at > 0 ? text.slice(0, at) : text;
+}
 
 // Owns the existing requirements form only. No network, model or approval access.
 // siteOptional(): true when the plot's width and depth may stay empty (an uploaded plan read
@@ -44,6 +54,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // The land (site) and the building are separate sizes (owner decision 3).
   const fields={site_width_m:'cwWidth',site_depth_m:'cwDepth',level_count:'cwLevels',building_width_m:'cwBldWidth',building_depth_m:'cwBldDepth'};
   const optional=new Set(['building_width_m','building_depth_m']);
+  const flatField={bedroom:'cwBedrooms',bathroom:'cwBathrooms'};
   // Building width and depth sit beside the land fields; created here so the
   // workspace shell markup stays unchanged.
   const buildingRow=document.createElement('div');
@@ -197,6 +208,11 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   }
   syncCount();
 
+  // A metric the table can hold: the brief's supported metrics and a stated room size.
+  function tableMetric(metric){return metric===SIZE_METRIC||Object.hasOwn(metricLabels,metric);}
+  function ownRow(r){
+    return !!r&&typeof r==='object'&&tableMetric(r.metric)&&!DERIVED_SOURCES.has(r.source_id)&&!r.program_room;
+  }
   function rows(){return [...$('cwRequirements').children].map(row=>({metric:row.querySelector('select').value,role:row.querySelector('[data-role]').value,expected:row.querySelector('[data-value]').value}));}
   function input(){const residential=$('cwType').value==='residential';return {brief:$('cwBrief').value,type:$('cwType').value,width:$('cwWidth').value,depth:$('cwDepth').value,levels:$('cwLevels').value,
     buildingWidth:residential?$('cwBldWidth').value:'',buildingDepth:residential?$('cwBldDepth').value:'',units:$('cwUnits')?.value??'',unitsScope:$('cwUnitsScope')?.value??'',rows:rows(),savedRequirements,siteOptional:siteOptional()===true};}
@@ -210,13 +226,16 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     const cell=label=>{const td=el('td',null,row);td.dataset.label=label;return td;};
     const select=el('select',null,cell('المتطلب'));select.setAttribute('aria-label','نوع المتطلب');
     for(const [key,label] of Object.entries(metricLabels)){if(fields[key])continue;const o=el('option',label,select);o.value=key;}
+    // A room's clear size, width × depth (owner launch test 2026-12-02, A-1): the table held only counts and areas.
+    {const o=el('option','مقاس غرفة صافٍ (العرض × العمق م)',select);o.value=SIZE_METRIC;}
     if(data.metric&&!Object.hasOwn(metricLabels,data.metric)){const o=el('option',data.metric+' · متطلب محفوظ',select);o.value=data.metric;}
     select.value=data.metric||'room_count';
     const role=el('select',null,cell('الاستخدام'));role.dataset.role='';role.setAttribute('aria-label','استخدام الفراغ');
-    const uses={bedroom:'غرفة نوم',living:'صالة',kitchen:'مطبخ',bathroom:'دورة مياه',majlis:'مجلس',corridor:'ممر',stairs:'درج',elevator:'مصعد',maid_room:'غرفة خادمة',driver_room:'غرفة سائق',office:'مكتب',storage:'تخزين',staging:'تجهيز',receiving:'استلام',shipping:'شحن'};
+    const uses={bedroom:'غرفة نوم',master_bedroom:'غرفة نوم رئيسية',living:'صالة',kitchen:'مطبخ',bathroom:'دورة مياه',majlis:'مجلس',dining:'غرفة طعام',corridor:'ممر',stairs:'درج',elevator:'مصعد',maid_room:'غرفة خادمة',driver_room:'غرفة سائق',laundry:'غرفة غسيل',dressing:'غرفة ملابس',office:'مكتب',storage:'تخزين',staging:'تجهيز',receiving:'استلام',shipping:'شحن'};
     if(data.role&&!Object.hasOwn(uses,data.role))uses[data.role]=data.role;
     for(const [id,label] of Object.entries(uses)){const o=el('option',label,role);o.value=id;}role.value=data.role||'bedroom';
-    const expected=el('input',null,cell('القيمة'));expected.dataset.value='';expected.type='text';expected.inputMode='decimal';expected.autocomplete='off';expected.setAttribute('aria-label','القيمة المطلوبة');expected.value=data.expected??'';
+    const expected=el('input',null,cell('القيمة'));expected.dataset.value='';expected.type='text';expected.inputMode='decimal';expected.autocomplete='off';expected.setAttribute('aria-label','القيمة المطلوبة');expected.value=data.metric===SIZE_METRIC?sizeText(data):data.expected??'';
+    const sized=()=>{expected.placeholder=select.value===SIZE_METRIC?'مثل 5 × 4':'';expected.inputMode=select.value===SIZE_METRIC?'text':'decimal';};sized();select.addEventListener('change',sized);
     const remove=el('button','حذف',cell(''));remove.type='button';remove.setAttribute('aria-label','حذف المتطلب');
     remove.addEventListener('click',()=>{row.remove();draft();showQuestions();});
     return row;
@@ -227,21 +246,30 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     $('cwBuildingFields').hidden=!residential;
     // An empty new project shows no questions until the owner starts describing it.
     const started=!!$('cwBrief').value.trim()||Object.values(fields).some(id=>$(id).value!=='');
+    // Owner launch test 2026-12-02 (A-8): «ما عرض الموقع (م)؟ القيمة غير محددة.» beside a card that
+    // had read 20, then «حدّد عرض الموقع (م)؛ القيمة غير محددة.» again: one question per field,
+    // naming the value the brief gives when it gives one.
+    const asked=new Set();
     for(const [metric,id] of Object.entries(fields)){
       if(!started)break;
       if($(id).value!=='')continue;
-      if(!optional.has(metric)&&!(siteOptional()===true&&/^site_/.test(metric)))items.push('ما '+metricLabels[metric]+'؟ القيمة غير محددة.');
-      else if(residential&&metric==='building_width_m')items.push('ما عرض المبنى وعمقه بعد الارتدادات؟ إن تركتهما فارغين فسيُرسم المبنى بحجم الأرض كاملة.');
+      const read=[...new Set((analysis?.candidates||[]).filter(c=>c.metric===metric).map(c=>c.expected))];
+      if(!optional.has(metric)&&!(siteOptional()===true&&/^site_/.test(metric))){
+        asked.add(metric);
+        items.push(read.length===1?metricLabels[metric]+': في وصفك '+read[0]+'. اضغط «استخدام '+read[0]+'» أو اكتب القيمة في الحقل.'
+          :'ما '+metricLabels[metric]+'؟ اكتبه في الحقل.');
+      }
+      else if(residential&&metric==='building_width_m')items.push('عرض المبنى وعمقه اختياريان: إن تركتهما فارغين فسيُرسم المبنى داخل حدود الارتدادات.');
     }
     sources.replaceChildren();
     try{
       const p=buildBriefProgram(input());
       for(const r of p.requirements){
         const card=el('div',null,sources,'cw-brief-source');
-        el('strong',requirementLabel(r)+' · '+r.expected,card);
+        el('strong',requirementLabel(r)+' · '+(r.metric===SIZE_METRIC?sizeText(r)+' م'+(r.basis==='centreline'?'':' صافيًا'):r.expected),card);
         el('p',(r.source_id==='brief:form'?'إدخال منك':r.source==='inferred'?'تفسير للأبعاد يحتاج تأكيدك':'مذكور في الوصف')+' — «'+r.evidence+'»',card);
       }
-    }catch(e){if($('cwBrief').value.trim())items.push(e.message);}
+    }catch(e){if($('cwBrief').value.trim()&&!asked.has(e.metric))items.push(e.message);}
     questions.replaceChildren();for(const item of new Set(items))el('li',item,questions);
     questionTitle.hidden=questions.hidden=!items.length;
     syncPanel();
@@ -254,9 +282,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     else if(candidate.metric==='unit_count_per_level'&&$('cwUnits')&&$('cwUnitsScope')){
       $('cwUnits').value=String(candidate.expected);$('cwUnitsScope').value='per_level';
       $('cwUnits').dispatchEvent(new Event('change',{bubbles:true}));
+    // «كل شقة: … ثلاث غرف نوم» fills «غرف النوم في الشقة» (and its bathrooms «دورات المياه في الشقة»).
+    }else if(candidate.metric==='room_count_per_unit'&&flatField[candidate.role]&&$(flatField[candidate.role])){
+      const field=$(flatField[candidate.role]);field.value=String(candidate.expected);
+      field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
     }else{
-      let row=[...$('cwRequirements').children].find(node=>requirementKey({metric:node.querySelector('select').value,role:node.querySelector('[data-role]').value})===requirementKey(candidate));
-      if(!row)row=add(candidate);else row.querySelector('[data-value]').value=candidate.expected;
+      let row=[...$('cwRequirements').children].find(node=>requirementKey({metric:node.querySelector('select').value,role:node.querySelector('[data-role]').value,expected:node.querySelector('[data-value]').value})===requirementKey(candidate));
+      if(!row)row=add(candidate);else row.querySelector('[data-value]').value=candidate.metric===SIZE_METRIC?sizeText(candidate):candidate.expected;
     }
     draft();showQuestions();notice.textContent='أضفنا القيمة. راجع البقية ثم أكّد.';
   }
@@ -265,11 +297,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       analysis=analyzeBrief($('cwBrief').value.trim());cards.replaceChildren();
       for(const c of analysis.candidates){
         const card=el('article',null,cards,'cw-brief-candidate');
-        el('strong',requirementLabel(c)+' · '+c.expected,card);
-        el('span',c.source==='inferred'?'ترتيب مقترح للأبعاد — يحتاج تأكيدك':'مذكور في الوصف',card,'cw-badge');
+        const shown=c.metric===SIZE_METRIC?sizeText(c)+' م'+(c.basis==='centreline'?'':' صافيًا')+(c.count>1?' لكل غرفة من '+c.count:''):c.expected;
+        el('strong',requirementLabel(c)+' · '+shown,card);
+        el('span',c.source!=='inferred'?'مذكور في الوصف':c.metric==='room_count_per_unit'?'جمعناه من وصفك — يحتاج تأكيدك':'ترتيب مقترح للأبعاد — يحتاج تأكيدك',card,'cw-badge');
         el('blockquote',c.evidence,card);
-        const use=el('button','استخدام '+c.expected,card);use.type='button';use.dataset.briefMetric=c.metric;use.dataset.briefRole=c.role||'';
-        use.setAttribute('aria-label','استخدام '+requirementLabel(c)+' '+c.expected);use.addEventListener('click',()=>apply(c));
+        const value=c.metric===SIZE_METRIC?sizeText(c):c.expected;
+        const use=el('button','استخدام '+value,card);use.type='button';use.dataset.briefMetric=c.metric;use.dataset.briefRole=c.role||'';
+        use.setAttribute('aria-label','استخدام '+requirementLabel(c)+' '+value);use.addEventListener('click',()=>apply(c));
       }
       if(analysis.candidates.length>1){
         const all=el('button','استخدام كل القيم ('+analysis.candidates.length+')',cards,'cw-use-all cw-primary');all.type='button';all.id='cwUseAllBrief';
@@ -324,12 +358,15 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         $('cwWidth').value=saved.w??'';$('cwDepth').value=saved.d??'';$('cwLevels').value=saved.levels??'';
         $('cwBldWidth').value=saved.bw??'';$('cwBldDepth').value=saved.bd??'';
         savedRequirements=Array.isArray(saved.savedRequirements)?saved.savedRequirements:[];
-        for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object')add(r);
+        for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object'&&tableMetric(r.metric))add(r);
       }else if(data?.brief){
-        $('cwBrief').value=data.brief;savedRequirements=data.requirements||[];
+        $('cwBrief').value=ownerText(data.brief);savedRequirements=data.requirements||[];
         $('cwBldWidth').value='';$('cwBldDepth').value='';
-        // Per-floor rows come from the confirmed program card (step 02 adds them again), not the table.
-        for(const r of savedRequirements){if(r?.source_id==='brief:program')continue;const id=fields[r.metric];if(id)$(id).value=r.expected??'';else add(r);}
+        // The table holds the owner's own rows. Per-floor rows come from the confirmed program card, the
+        // flats and rooms of a chosen option and the villa program from step 02 (each adds them again),
+        // and his review decisions belong to the version he decided on (owner launch test 2026-12-02,
+        // A-7: «أقبل غرفة بلا نافذة» rows and the design's own flat count refused a new generation).
+        for(const r of savedRequirements){if(!ownRow(r))continue;const id=fields[r.metric];if(id)$(id).value=r.expected??'';else add(r);}
         if(typology==='warehouse')$('cwType').value='warehouse';
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.

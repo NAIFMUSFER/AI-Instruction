@@ -408,7 +408,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                 losses.append(_loss("UNSUPPORTED_ENTITY", "WARNING", "%s.%s" % (lid, row["room_id"]),
                                     "stair in %s is not drawn or exported (%s)" % (row["room_id"], row["reason"])))
         out["levels"].append({"index": index, "id": lid, "walls": walls, "openings": openings, "slabs": slabs,
-                              "stairs": stairs})
+                              "stairs": stairs, "columns": _columns(rooms, lid, offsets, fh)})
     _summary_losses(model, out, split_levels, slab_t)
     out["counts"] = {
         "walls": sum(len(lv["walls"]) for lv in out["levels"]),
@@ -418,8 +418,40 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
         "openings": sum(1 for lv in out["levels"] for o in lv["openings"] if o["host"]),
         "slabs": sum(len(lv["slabs"]) for lv in out["levels"]),
         "stairs": sum(len(lv["stairs"]) for lv in out["levels"]),
+        "columns": sum(len(lv["columns"]) for lv in out["levels"]),
         "space_quantity_sets": len(out["space_quantities"]),
     }
+    if out["counts"]["columns"]:
+        losses.append(_loss("PROPERTY_LOSS", "INFO", None,
+                            "%d column(s) are exported as IfcColumn at the model's concept positions and section; "
+                            "no structural sizing, grid or foundation is implied" % out["counts"]["columns"]))
+    return out
+
+
+def _is_column(o):
+    from acs_object_library import obj_kind
+    return isinstance(o, dict) and obj_kind(o) == "column"
+
+
+def _columns(rooms, lid, offsets, storey_h):
+    """Column objects of a level's rooms (owner launch test 2026-12-02, A-6: the pilotis
+    columns), each a box at its room-local centre: {id, room, cx, cz, w, d, h, base}."""
+    out = []
+    for room in rooms:
+        rect = room.get("rect")
+        if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
+            continue
+        for o in room.get("objects") or []:
+            if not _is_column(o):
+                continue
+            w = o.get("w") if _num(o.get("w")) and o["w"] > 0 else 0.45
+            d = o.get("d") if _num(o.get("d")) and o["d"] > 0 else 0.45
+            h = o.get("h") if _num(o.get("h")) and o["h"] > 0 else storey_h
+            cx = rect[0] + (o["x"] if _num(o.get("x")) else rect[2] / 2)
+            cz = rect[1] + (o["z"] if _num(o.get("z")) else rect[3] / 2)
+            out.append({"id": "%s.column_%d" % (lid, len(out) + 1), "room": str(room.get("id")), "object": o.get("id"),
+                        "cx": _q(cx), "cz": _q(cz), "w": _q(w), "d": _q(d), "h": _q(h),
+                        "base": _q(offsets.get(room.get("id"), 0.0))})
     return out
 
 
@@ -432,9 +464,12 @@ def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -
     losses.append(_loss("PROPERTY_LOSS", "INFO", None,
                         "materials, wall layers, fire ratings and door operation (swing side and hand) are not "
                         "stated in the model and are not exported"))
+    columns = any(_is_column(o) for level in model.get("levels") or []
+                  for room in (model["floors"].get(level.get("template")) or {}).get("rooms") or []
+                  if isinstance(room, dict) for o in room.get("objects") or [])
     losses.append(_loss("UNSUPPORTED_ENTITY", "INFO", None,
-                        "roof construction, structural grid, columns, foundations and MEP are not modelled "
-                        "and are not exported"))
+                        "roof construction, structural grid, %sfoundations and MEP are not modelled "
+                        "and are not exported" % ("" if columns else "columns, ")))
     if split_levels:
         losses.append(_loss("GEOMETRY_LOSS", "WARNING", None,
                             "split levels on level(s) %s: each room's floor and walls stand at its stated "
@@ -449,7 +484,7 @@ def _summary_losses(model: dict, out: dict, split_levels: list, slab_t: float) -
                 counts[c] += len(room.get(c) or []) if isinstance(room.get(c), list) else 0
             other_objects += sum(1 for o in room.get("objects") or []
                                  if isinstance(o, dict) and o.get("kind") != "stairs"
-                                 and not DR._plain_stair_object(o))
+                                 and not DR._plain_stair_object(o) and not _is_column(o))
     names = {"furniture": "furniture", "points": "electrical and lighting points", "racks": "racks",
              "lanes": "lanes and conveyors", "stations": "work stations"}
     for c in NOT_EXPORTED_COLLECTIONS:
@@ -566,7 +601,7 @@ class Writer:
         import acs_bim as B
         guid, owner, ctx = refs["guid"], refs["owner"], refs["context"]
         counts = {"IFCWALL": 0, "IFCDOOR": 0, "IFCWINDOW": 0, "IFCOPENINGELEMENT": 0, "IFCSLAB": 0, "IFCSTAIR": 0,
-                  "IFCELEMENTQUANTITY": 0}
+                  "IFCCOLUMN": 0, "IFCELEMENTQUANTITY": 0}
         s = B.step_string
 
         def body(*solids):
@@ -683,6 +718,15 @@ class Writer:
                     ("RiserHeight", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(stair["riser_m"])),
                     ("TreadLength", "IFCPOSITIVELENGTHMEASURE(%s)" % f.real(stair["tread_m"]))])
                 pset(stair["id"], "ACS_ElementSource", [ref], [("Basis", label(stair["basis"]))])
+            for column in level.get("columns") or []:
+                solid = box(column["w"], column["d"], column["h"], column["cx"], B._ifc_y(column["cz"]), column["base"],
+                            centred=True)
+                ref = f.add("IFCCOLUMN", "'%s',%s,%s,%s,$,%s,%s,$,.COLUMN." % (
+                    guid(column["id"]), owner, s(column["id"]), s(column["room"]), f.placement(parent, 0.0, 0.0, 0.0),
+                    body(solid)))
+                contained.append(ref)
+                counts["IFCCOLUMN"] += 1
+                pset(column["id"], "ACS_ElementSource", [ref], [("Basis", label("MODEL_COLUMN_OBJECT_CONCEPT_POSITION"))])
         for cid, ref in sorted(refs["spaces"].items()):
             if cid in getattr(self, "room_ids", {}):
                 pset(cid, "ACS_SpaceSource", [ref], [("RoomId", "IFCIDENTIFIER(%s)" % s(self.room_ids[cid]))])

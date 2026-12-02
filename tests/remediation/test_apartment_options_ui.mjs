@@ -154,12 +154,22 @@ const base = () => buildBriefProgram({brief: $('cwBrief').value, type: 'resident
 const titles = () => cards.map(c => c.card.querySelector('h2').textContent.replace(/ · مقترح لك$/, ''));
 const requests = {};
 
-await check('the site example with every default: parking under the building, said before the cards', () => {
+await check('the site example with every default: the page asks where the parking goes; answered, the cards follow', () => {
   plot.fill();
   assert.equal($('cwPlotParking').value, 'auto');
+  // Owner launch test 2026-12-02 (A-2): parking under the building takes the ground floor's two
+  // flats, so it is asked with both answers, never assumed (it was placed there with a note).
+  assert.equal(plot.placement(), null);
+  assert.match(plot.question(), /^أين المواقف؟ 6 شقق تحتاج 9 مواقف، والارتداد الأمامي يتسع لـ6 مواقف فقط\. اختر: «تحت المبنى \(بيلوتي\)»: الدور الأرضي للمواقف والمدخل، فتصبح 4 شقق/);
+  assert.equal($('cwParkingAsk').hidden, false);
+  options.refresh();
+  assert.equal($('cwResidentialSummary').textContent, 'شقتان في كل دور؛ الإجمالي 6 شقق.', 'nothing assumed yet: every flat asked for');
+  const [, under, basement] = $('cwParkingAsk').children;
+  assert.equal(basement.textContent, 'المواقف في قبو (6 شقق)');
+  under.fire('click');
   assert.equal(plot.placement(), 'pilotis');
-  assert.match($('cwParkingNote').textContent, /^افتراض: المواقف تحت المبنى \(بيلوتي\)، لأن الارتداد الأمامي يتسع لـ6 مواقف من 9 مطلوبة؛ فالدور الأرضي للمواقف والمدخل، و4 شقق في الأدوار فوقه\./);
-  assert.equal($('cwParkingNote').hidden, false);
+  assert.equal($('cwParkingAsk').hidden, true);
+  assert.equal($('cwParkingNote').hidden, true, 'the owner\'s answer, not an assumption');
   assert.equal($('cwPlotAlert').hidden, true);
   // Live QA 2026-11-30 (N-7): «الإجمالي 6 شقق» stood right above «4 شقق في الأدوار فوقه».
   options.refresh();

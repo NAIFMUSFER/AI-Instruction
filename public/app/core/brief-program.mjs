@@ -2,7 +2,37 @@
 // parser. Unsupported and conditional prose remains in the original brief.
 // All external source offsets are Unicode code points, matching Python slicing.
 import {metricLabels,requirementMetrics} from '../generated/requirement-metrics.mjs';
+import {saysCentreline,declaredBasis} from './room-dimensions.mjs';
 export {metricLabels};
+// Owner launch test 2026-12-02 (A-1): «صالة 5 × 4 م، مطبخ 3.5 × 3 م، ثلاث غرف نوم منها
+// رئيسية 4.5 × 4 م» read nothing, and the requirements table held only counts and
+// areas, so the quick generator planned the card's sizes instead. A stated room size
+// is a requirement row (stated_room_size_m, the row acs_brief_check reads from a
+// brief and holds a design to): its room kind, its two sides and their basis, clear
+// between the wall faces unless the brief says centreline (room-dimensions.mjs).
+// This reader and acs_brief_check._sizes read the same briefs alike (a parity test).
+export const SIZE_METRIC = 'stated_room_size_m';
+export const SIZE_LABELS = Object.freeze({bedroom:'غرفة النوم', master_bedroom:'غرفة النوم الرئيسية', living:'الصالة', kitchen:'المطبخ',
+  majlis:'المجلس', dining:'غرفة الطعام', maid_room:'غرفة الخادمة', driver_room:'غرفة السائق', laundry:'غرفة الغسيل', dressing:'غرفة الملابس'});
+export const SIZE_BASIS_AR = Object.freeze({clear:'صافٍ بين الوجوه الداخلية للجدران', centreline:'على محاور الجدران'});
+const sideText = v => String(Math.round(Number(v) * 100) / 100);
+/** «5 × 4 م صافٍ بين الوجوه الداخلية للجدران»، «…، لكل غرفة من 2»: a size as acs_brief_check says it. */
+export const sizeShown = (sides, basis = 'clear', count = 1) => sideText(sides[0]) + ' × ' + sideText(sides[1]) + ' م '
+  + (SIZE_BASIS_AR[basis] || SIZE_BASIS_AR.clear) + (count > 1 ? '، لكل غرفة من ' + count : '');
+/** The two sides a typed size holds: «5 × 4»، «٥ x ٤»، «محوري 5*4»; null when it is not one. */
+export function parseSize(text) {
+  const s = asciiNumberText(String(text ?? '')).replace(/[\u200E\u200F]/g, '').replace(/([0-9])\s*م(?:تر)?(?![\p{L}])/gu, '$1 ');
+  const m = /^\s*(?:محوري\s*)?([0-9]+(?:[.,،][0-9]+)?)\s*[×xX*]\s*([0-9]+(?:[.,،][0-9]+)?)\s*(?:محوري)?\s*$/.exec(s);
+  if (!m) return null;
+  const sides = [m[1], m[2]].map(v => Number(v.replace(/[,،]/, '.')));
+  return sides.every(v => Number.isFinite(v) && v > 0) ? {sides, basis: /محوري/.test(s) ? 'centreline' : 'clear'} : null;
+}
+export function sizeSides(r) {
+  if (Array.isArray(r?.sides) && r.sides.length === 2) return r.sides.map(Number);
+  return parseSize(r?.expected)?.sides || [];
+}
+/** The text a size row shows in the table: «5 × 4»، or «محوري 5 × 4» for a centreline size. */
+export const sizeText = r => { const s = sizeSides(r); return s.length ? (r.basis === 'centreline' ? 'محوري ' : '') + sideText(s[0]) + ' × ' + sideText(s[1]) : String(r?.expected ?? ''); };
 const roles = {bedroom:'غرف النوم',office:'المكاتب',kitchen:'المطابخ',living:'الصالات',bathroom:'دورات المياه',majlis:'المجالس',stairs:'الدرج',elevator:'المصاعد',maid_room:'غرف الخادمة',driver_room:'غرف السائق'};
 // Digits as typed on an Arabic phone keyboard: Arabic-Indic or Persian digits and
 // the Arabic decimal separator «٫». Length-preserving, so a caret can be kept.
@@ -24,12 +54,15 @@ export const PROGRAM_LIMITS = Object.freeze({
 });
 // A per-floor row (a confirmed floor program, core/floor-program.mjs) is keyed by its floor too.
 // Its labels repeat floor-program's ROLE_LABEL and floor names (a UI test keeps them equal).
-export const requirementKey = r => JSON.stringify(Number.isInteger(r.level) ? [r.metric, r.role || '', r.level] : [r.metric, r.role || '']);
+// A stated room size is keyed by its two sides too: «غرفة نوم 4 × 4» and «غرفة نوم 3 × 3.5» are two rows.
+export const requirementKey = r => JSON.stringify(r.metric === SIZE_METRIC ? [r.metric, r.role || '', ...sizeSides(r)]
+  : Number.isInteger(r.level) ? [r.metric, r.role || '', r.level] : [r.metric, r.role || '']);
 const floorRoles = {bedroom:'غرف النوم',bathroom:'الحمامات ودورات المياه',living:'الصالات',majlis:'المجالس',dining:'غرف الطعام',kitchen:'المطابخ',pantry:'مستودعات المؤن',laundry:'غرف الغسيل',storage:'المخازن',office:'المكاتب',dressing:'غرف الملابس',maid_room:'غرف الخادمة',driver_room:'غرف السائق',terrace:'التراسات',balcony:'الشرفات'};
 const floorNames = ['الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الدور الخامس','الدور السادس','الدور السابع','الدور الثامن','الدور التاسع'];
 const floorName = i => floorNames[i] ?? 'الدور ' + i;
 const floorLabel = r => r.metric === 'ensuite_bedroom_count_by_level' ? 'غرف النوم بحمام خاص' : (floorRoles[r.role] || roles[r.role] || r.role);
-export const requirementLabel = r => (r.metric==='room_count_per_unit' ? (roles[r.role]||r.role)+' في كل شقة'
+export const requirementLabel = r => (r.metric===SIZE_METRIC ? 'مقاس '+(SIZE_LABELS[r.role]||SIZE_LABELS[r.family]||'غرفة')
+  : r.metric==='room_count_per_unit' ? (roles[r.role]||r.role)+' في كل شقة'
   : ['room_count_by_level','ensuite_bedroom_count_by_level'].includes(r.metric) && Number.isInteger(r.level) ? floorLabel(r)+' في '+floorName(r.level)
   : r.metric==='room_count' && roles[r.role]) || metricLabels[r.metric] || r.metric;
 export function warehouseRequirementsPreflight(requirements) {
@@ -63,6 +96,9 @@ const bounded = /(?:على\s+(?:الاقل|الاكثر)|حد\s+(?:ادنى|اق
 const bedroomWords = Object.freeze({ثلاث:3,ثلاثة:3,اربع:4,اربعة:4,خمس:5,خمسة:5,ست:6,ستة:6,سبع:7,سبعة:7,ثمان:8,ثماني:8,ثمانية:8,تسع:9,تسعة:9,عشر:10,عشرة:10});
 const wordBedroom = `(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?<word>${Object.keys(bedroomWords).join('|')})\\s+غرف\\s+نوم(?![\\p{L}\\p{N}])`;
 const oneLevel = /(?<![\p{L}\p{N}.])(?:و\s*)?(?:دور|طابق)\s+واحد(?![\p{L}\p{N}])/gu;
+// Owner launch test 2026-12-02 (A-8): «عمارة سكنية ثلاثة أدوار» read no floor count, and
+// the form then asked «ما عدد الأدوار؟» about a number the brief states in words.
+const wordLevels = `(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?:من\\s+)?(?<word>${Object.keys(bedroomWords).join('|')})\\s+(?:ادوار|طوابق)(?![\\p{L}\\p{N}])`;
 // «ألف وأربع» و«أربع عشرة» و«دور واحد ونصف» ليست أعدادًا بسيطة مؤكدة.
 const numberWord = `(?:${Object.keys(bedroomWords).join('|')}|واحد|واحدة|احد|احدى|اثنان|اثنين|اثنتان|اثنتين|عشرون|عشرين|ثلاثون|ثلاثين|اربعون|اربعين|خمسون|خمسين|ستون|ستين|سبعون|سبعين|ثمانون|ثمانين|تسعون|تسعين|(?:ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)\\s*م(?:ا)?ئة|مائة|مئة|مئتان|مئتين|مائتان|مائتين|الف|الفان|الفين|الاف|مليون|مليونان|مليونين|ملايين|مليار|مليارات|نصف|ربع|ثلث|${N})`;
 const compoundBefore = new RegExp(`(?:^|\\s)${numberWord}\\s*(?:(?:و|الى|حتى)\\s*)?$`,'u');
@@ -175,6 +211,102 @@ function qualifiedQuestion(text,quote){
   return 'راجع الشرط أو نطاق العدد في: '+q+'. أضف القيم الإجمالية المؤكدة في الحقول.';
 }
 
+// ── stated room sizes (A-1) ─────────────────────────────────────────────────
+// The room names of acs_brief_check._SIZE_NAMES, most specific first: (role, pattern).
+const TA = '[ةه]';
+const SIZE_NAMES = [
+  ['master_bedroom', `غرف\\S*\\s+(?:ال)?نوم\\s+(?:ال)?(?:ماستر|رئيسي\\S*)|(?:ال)?ماستر|(?:ال)?جناح\\s+(?:ال)?رئيسي\\S*`],
+  ['bedroom', `غرفتا\\s+نوم|غرفتي\\s+نوم|غرفتان\\s+نوم|غرفتين\\s+نوم|غرف\\s+(?:ال)?نوم|غرف${TA}\\s+(?:ال)?نوم`],
+  ['maid_room', `غرف${TA}\\s+(?:ال)?خادم${TA}`],
+  ['driver_room', `غرف${TA}\\s+(?:ال)?سائق`],
+  ['majlis', `(?:ال)?مجلس(?:\\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?`],
+  ['dining', `(?:غرف${TA}\\s+|صال${TA}\\s+)?(?:ال)?طعام`],
+  ['living', `(?:ال)?صال${TA}(?:\\s+(?:ال)?(?:عائلي${TA}|معيش${TA}))?|(?:ال)?معيش${TA}`],
+  ['kitchen', `(?:ال)?مطبخ`],
+  ['laundry', `(?:غرف${TA}\\s+)?(?:ال)?غسيل`],
+  ['dressing', `(?:غرف${TA}\\s+)?(?:ال)?ملابس`],
+];
+const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})`
+  + `(?<gap>[^0-9\\n.،؛:]{0,24}?)(?<a>${N})\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*(?<b>${N})(?![0-9.])`, 'gu');
+const SIZE_COUNT_WORDS = {...bedroomWords, واحد:1, واحدة:1, واحده:1, اثنان:2, اثنين:2, اثنتان:2, اثنتين:2,
+  ثلاثه:3, اربعه:4, خمسه:5, سته:6, سبعه:7, ثمانيه:8, تسعه:9, عشره:10};
+const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
+const SIZE_NEGATED = /(?:^|\s)(?:بدون|بلا|دون|لا|ليس|ليست|غير|ما\s+فيه|ما\s+نبي|مانبي|without|no)\s+(?:\S+\s+){0,1}$/iu;
+const FLOOR_HEADER = /^\s*[-•*]?\s*(?:ال)?(?:دور|طابق)\s+(?:ال)?(ارضي|اول|ثاني|ثالث|رابع|خامس)\S*\s*:/u;
+const HEADER_LEVEL = {ارضي:0, اول:1, ثاني:2, ثالث:3, رابع:4, خامس:5};
+/** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
+export function roomSizes(brief) {
+  const text = normal(String(brief ?? '')), out = [];
+  const lineAt = i => { const a = text.lastIndexOf('\n', i - 1) + 1, b = text.indexOf('\n', i); return text.slice(a, b < 0 ? text.length : b); };
+  const declared = declaredBasis(brief);
+  for (const m of text.matchAll(ROOM_SIZE)) {
+    const name = m.groups.name.trim(), start = m.index, end = start + m[0].length;
+    let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
+    if (!role || SIZE_NEGATED.test(text.slice(Math.max(0, start - 18), start))) continue;
+    const sides = [Number(m.groups.a), Number(m.groups.b)];
+    if (!sides.every(v => v >= 0.5 && v <= 60)) continue;
+    // «ثلاث غرف نوم منها رئيسية 4.5 × 4 م»: the size is the master bedroom's, one room.
+    const master = role === 'master_bedroom' || (role === 'bedroom' && /رئيسي|ماستر/u.test(m.groups.gap));
+    if (master) role = 'master_bedroom';
+    let count = /^(?:غرفتا|غرفتي|غرفتان|غرفتين)\s/u.test(name + ' ') ? 2 : 1;
+    const said = SIZE_COUNT_BEFORE.exec(text.slice(Math.max(0, start - 12), start));
+    if (!master && said && /^غرف\s/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || count;
+    const line = lineAt(start), header = FLOOR_HEADER.exec(line);
+    const basis = saysCentreline(line) || declared === 'centreline' ? 'centreline' : 'clear';
+    const family = role === 'master_bedroom' ? 'bedroom' : role;
+    out.push({id: 'text-' + cp(brief.slice(0, start)) + '-' + SIZE_METRIC, metric: SIZE_METRIC, role, family,
+      ...(master ? {master: true} : {}), sides, basis, count, ...(header ? {level: HEADER_LEVEL[header[1]]} : {}),
+      expected: Math.round(sides[0] * sides[1] * 100) / 100, label: 'مقاس ' + SIZE_LABELS[role], shown: sizeShown(sides, basis, count),
+      source: 'requested', source_id: 'brief:text', evidence: brief.slice(start, end),
+      source_span: {start: cp(brief.slice(0, start)), end: cp(brief.slice(0, end))}, confirmed: false});
+  }
+  return out;
+}
+
+// ── a flat's own counts (A-8) ──────────────────────────────────────────────
+// «كل شقة: … ثلاث غرف نوم منها رئيسية … بدورة مياه، دورتا مياه أخريان»: the counts after
+// «كل شقة» are the flat's, not the building's. Its bedrooms are read; its bathrooms are
+// added up (one, two, a number) as an inference the owner confirms. They fill «غرف النوم
+// في الشقة» and «دورات المياه في الشقة»; the chosen option card makes them requirements.
+const FLAT_SCOPE = /(?:(?:في|ل)\s*)?كل\s+شق[ةه]|للشق[ةه]|في\s+الشق[ةه]/gu;
+const FLOOR_SCOPE = /(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)/gu;
+const BATHS = new RegExp(`(?<![\\p{L}\\p{N}])(?:و|ب)?(?:(?<n>[0-9]{1,2}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s+(?:دورات\\s+(?:ال)?مياه|حمامات)`
+  + `|(?<two>دورتا\\s+(?:ال)?مياه|دورتي\\s+(?:ال)?مياه|دورتين\\s+(?:ال)?مياه|دورتان\\s+(?:ال)?مياه|حمامان|حمامين)`
+  + `|(?<one>دور[ةه]\\s+(?:ال)?مياه|حمام))(?![\\p{L}\\p{N}])`, 'gu');
+/** {start, end} of each part of the brief that speaks of one flat: from «كل شقة» to the
+ *  end of its sentence, or to a floor scope («في كل دور») before that. */
+export function flatSpans(brief) {
+  const text = normal(String(brief ?? '')), out = [];
+  for (const m of text.matchAll(FLAT_SCOPE)) {
+    const rest = text.slice(m.index + m[0].length);
+    const stop = rest.search(/(?<![0-9])\.|\.(?![0-9])|[\n؟!؛]/u), floor = rest.search(FLOOR_SCOPE);
+    const span = [stop, floor].filter(v => v >= 0);
+    out.push({start: m.index, end: m.index + m[0].length + (span.length ? Math.min(...span) : rest.length)});
+  }
+  return out;
+}
+function flatCounts(brief, spans) {
+  const text = normal(String(brief ?? '')), out = [];
+  const piece = (start, end, metric, role, expected, source) => out.push({id: 'text-' + cp(brief.slice(0, start)) + '-' + metric + '-' + role,
+    metric, role, expected, source, source_id: 'brief:text', evidence: brief.slice(start, end),
+    source_span: {start: cp(brief.slice(0, start)), end: cp(brief.slice(0, end))}, confirmed: false});
+  for (const {start, end} of spans) {
+    const part = text.slice(start, end);
+    const beds = [...part.matchAll(new RegExp(`(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?:(?<n>[0-9]{1,2})|(?<w>${Object.keys(bedroomWords).join('|')}))\\s+غرف(?:[ةه])?\\s+نوم(?![\\p{L}\\p{N}])`, 'gu'))];
+    if (beds.length === 1) {
+      const b = beds[0], n = b.groups.n ? Number(b.groups.n) : bedroomWords[b.groups.w];
+      if (n >= 1 && n <= 8) piece(start + b.index, start + b.index + b[0].length, 'room_count_per_unit', 'bedroom', n, 'requested');
+    }
+    let total = 0, first = null, last = null;
+    for (const b of part.matchAll(BATHS)) {
+      total += b.groups.two ? 2 : b.groups.one ? 1 : Number(b.groups.n) || SIZE_COUNT_WORDS[b.groups.n] || 0;
+      first ??= b.index; last = b.index + b[0].length;
+    }
+    if (total >= 1 && total <= 8) piece(start + first, start + last, 'room_count_per_unit', 'bathroom', total, 'inferred');
+  }
+  return out;
+}
+
 // Owner journey 2026-11-30: «فيلا دور واحد … على أرض تقريبًا ٣٠٫١٠ × ٢٨٫٤٨ م» read
 // nothing, not even a question. A plot size that is only «approximately» so is read
 // for the owner to confirm (inferred, never requested) with the approximation said;
@@ -183,7 +315,7 @@ const approxAll=/(?:تقريب[\u064B-\u0652ا]*(?![\p{L}])|حوالي|تقار�
 const plotWord=new RegExp(`(?<![\\p{L}])(?:على\\s+)?${site}(?![\\p{L}])`,'iu');
 export function analyzeBrief(brief) {
   if(typeof brief!=='string'||cp(brief)>60000)throw new Error('الوصف يتجاوز الحد المسموح.');
-  const candidates=[],questions=[],seen=new Set(),areas=[],listed=new Set(),docks=[];
+  const candidates=[],questions=[],seen=new Set(),areas=[],listed=new Set(),docks=[],flats=flatSpans(brief);
   const chunks=brief.matchAll(/[^\n؛;!?؟]+/gu);
   let approxPlot=false;
   const add=(metric,n,unit,match,base,source='requested',role)=>{
@@ -235,12 +367,13 @@ export function analyzeBrief(brief) {
   const scan=(chunk,{level='line',ctx=null,plotOnly=false,cite=chunk[0]}={})=>{
     const text=normal(chunk[0]);
     // A clause of a qualified sentence keeps only plot and floor facts; any other count is asked about.
-    let held=false;
-    const keep=metric=>{if(!plotOnly||plotMetrics.has(metric))return true;held=true;return false;};
+    let held=false;const heldItems=[];
+    const keep=(metric,role)=>{if(!plotOnly||plotMetrics.has(metric))return true;held=true;heldItems.push({metric,role});return false;};
     floorLists(text,chunk);
     const wordCounts=[
       ...Array.from(text.matchAll(new RegExp(wordBedroom,'gu')),match=>({metric:'room_count',role:'bedroom',n:bedroomWords[match.groups.word],match})),
       ...Array.from(text.matchAll(oneLevel),match=>({metric:'level_count',n:1,match})),
+      ...Array.from(text.matchAll(new RegExp(wordLevels,'gu')),match=>({metric:'level_count',n:bedroomWords[match.groups.word],match,word:true})),
     ];
     // Building target area is a planning budget, not site area. Approximate
     // wording is intentionally reviewable/inferred rather than silently hard.
@@ -301,7 +434,7 @@ export function analyzeBrief(brief) {
     }
     for(const [metric,pattern,role] of patterns){
       for(const match of text.matchAll(new RegExp(pattern,'giu'))){
-        if(!keep(metric))continue;
+        if(!keep(metric,role))continue;
         // A minimum dock request must not become an exact count.
         const prefix=text.slice(Math.max(0,match.index-20),match.index);
         const minimum=metric==='dock_count'&&/(?:على\s+الاقل|at\s+least)\s*$/i.test(prefix);
@@ -314,12 +447,13 @@ export function analyzeBrief(brief) {
         add(minimum?'min_dock_count':metric,match.groups.n,match.groups.u,match,chunk.index,'requested',role);
       }
     }
-    for(const {metric,role,n,match} of wordCounts){
-      if(!keep(metric))continue;
+    for(const {metric,role,n,match,word} of wordCounts){
+      if(!keep(metric,role))continue;
       if(floorNamed.test(text)&&metric==='room_count'){questions.push(qualifiedQuestion('في الدور',chunk[0]));continue;}
       if(ambiguous.test(text)||bounded.test(text)||compoundWordCount(text,match)){
         questions.push('راجع العدد المركّب أو الشرط في: «'+chunk[0].trim().slice(0,200)+'». أضف العدد الإجمالي المؤكد في الحقول.');continue;
       }
+      if(word&&metric==='level_count'){levelCount(n,match);continue;}
       add(metric,n,null,match,chunk.index,'requested',role);
     }
     // Standalone project-dimension lines, never a room's dimensions or a
@@ -348,9 +482,16 @@ export function analyzeBrief(brief) {
       const quote=chunk[0].slice(match.index,match.index+match[0].length);
       questions.push('أكّد وحدة أبعاد الموقع «'+quote+'» وترتيب العرض والعمق، ثم أدخل القيم بالمتر في الحقول.');
     }
-    if(held)questions.push(qualifiedQuestion(floorNamed.test(ctx.text)?'في الدور':ctx.text,ctx.cite));
+    // A flat's own bedroom count («كل شقة: … ثلاث غرف نوم») is read for «غرف النوم في الشقة»
+    // below (flatCounts), not asked about as a count that may cover the whole building.
+    const flatBeds=heldItems.length&&heldItems.every(h=>h.metric==='room_count'&&h.role==='bedroom')
+      &&flats.some(f=>chunk.index>=f.start&&chunk.index<f.end);
+    if(held&&!flatBeds)questions.push(qualifiedQuestion(floorNamed.test(ctx.text)?'في الدور':ctx.text,ctx.cite));
   };
   for(const chunk of chunks)scan(chunk);
+  // The room sizes the brief states, and a flat's own bedroom and bathroom counts (A-1, A-8).
+  for(const c of [...roomSizes(brief),...flatCounts(brief,flats)])
+    if(!candidates.some(o=>requirementKey(o)===requirementKey(c)))candidates.push(c);
   // «4 أرصفة استلام … و4 أرصفة صادر» are two groups of one building: their sum is
   // the dock total, read as an inference to confirm. A count without a side keeps
   // its own reading (a repeated «عدد الأرصفة ٤؛ ٤ أرصفة» is one fact).
@@ -386,6 +527,26 @@ export function analyzeBrief(brief) {
   return {candidates,questions:[...new Set(questions)],...(siteArea?{site_area_m2:siteArea}:{})};
 }
 
+// One stated room size typed in the table or read from the brief: its kind, its two
+// sides (the brief's own basis when they are the brief's size), count and area.
+function sizeRow(r, analysis) {
+  const role = String(r.role || '').trim();
+  if (!Object.hasOwn(SIZE_LABELS, role)) throw new Error('اختر نوع الغرفة لمقاسها (غرفة نوم، صالة، مطبخ…).');
+  const typed = Array.isArray(r.sides) && r.sides.length === 2 ? {sides: r.sides.map(Number), basis: r.basis === 'centreline' ? 'centreline' : 'clear'}
+    : parseSize(r.expected);
+  if (!typed) throw new Error('اكتب مقاس ' + SIZE_LABELS[role] + ' بالعرض × العمق بالمتر، مثل 5 × 4.');
+  if (!typed.sides.every(v => Number.isFinite(v) && v >= 0.5 && v <= 60)) throw new Error('مقاس ' + SIZE_LABELS[role] + ': كل ضلع من 0.5 إلى 60 م.');
+  const said = analysis.candidates.find(c => c.metric === SIZE_METRIC && c.role === role
+    && c.sides[0] === typed.sides[0] && c.sides[1] === typed.sides[1]);
+  Object.assign(r, {role, family: role === 'master_bedroom' ? 'bedroom' : role, master: role === 'master_bedroom',
+    sides: typed.sides, basis: said?.basis || typed.basis,
+    count: Number.isInteger(r.count) && r.count > 0 ? r.count : said?.count || 1,
+    expected: Math.round(typed.sides[0] * typed.sides[1] * 100) / 100});
+  if (Number.isInteger(said?.level)) r.level = said.level;
+  if (!r.master) delete r.master;
+  return r;
+}
+
 export function buildBriefProgram(input) {
   const text=input.brief?.trim();
   if(!text)throw new Error('اكتب وصف المشروع أولًا.');
@@ -406,8 +567,11 @@ export function buildBriefProgram(input) {
   if(values.length>100)throw new Error('عدد المتطلبات يتجاوز الحد المسموح.');
   const known=new Map();
   for(const r of values){
+    if(r.metric===SIZE_METRIC){sizeRow(r,analysis);const key=requirementKey(r);
+      if(known.has(key))throw new Error('تكرار في '+requirementLabel(r)+' '+sizeText(r)+'. احذف أحد السطرين.');
+      known.set(key,r);continue;}
     if(!Object.hasOwn(metricLabels,r.metric))throw new Error('نوع المتطلب غير مدعوم.');
-    if(r.expected===''||r.expected===null||r.expected===undefined||(typeof r.expected==='string'&&!r.expected.trim()))throw new Error('حدّد '+requirementLabel(r)+'؛ القيمة غير محددة.');
+    if(r.expected===''||r.expected===null||r.expected===undefined||(typeof r.expected==='string'&&!r.expected.trim()))throw Object.assign(new Error('حدّد '+requirementLabel(r)+'؛ القيمة غير محددة.'),{metric:r.metric});
     if(!['number','string'].includes(typeof r.expected))throw new Error('أدخل قيمة رقمية في '+requirementLabel(r)+'.');
     if(typeof r.expected==='string')r.expected=normalizeNumberText(r.expected);
     r.expected=Number(r.expected);
@@ -441,6 +605,10 @@ export function buildBriefProgram(input) {
   const grouped=new Map();
   for(const c of analysis.candidates){
     const key=requirementKey(c), previous=grouped.get(key);
+    // A size the owner did not add to the table is still his: the server reads every
+    // stated room size of the brief into a row (acs_workspace_service.stated_size_rows).
+    // A flat's own counts fill «غرف النوم/دورات المياه في الشقة»; the option card confirms them.
+    if(!known.has(key)&&(c.metric===SIZE_METRIC||c.metric==='room_count_per_unit')){grouped.set(key,c);continue;}
     if(previous&&Math.abs(previous.expected-c.expected)>1e-8)throw new Error('تعارض في الوصف: '+requirementLabel(c)+' ورد بأكثر من قيمة. وضّح القيمة المطلوبة في الوصف.');
     grouped.set(key,c);
     const r=known.get(key);
@@ -495,13 +663,16 @@ export function buildBriefProgram(input) {
     const extracted=grouped.get(requirementKey(r));
     let source=prior || extracted;
     if(!source){
-      const evidence=requirementLabel(r)+(r.role?' ('+r.role+')':'')+': '+r.expected;
+      const evidence=r.metric===SIZE_METRIC?requirementLabel(r)+': '+sizeShown(r.sides,r.basis,r.count)
+        :requirementLabel(r)+(r.role?' ('+r.role+')':'')+': '+r.expected;
       const start=cp(brief)+1;brief+='\n'+evidence;
       source={source:'requested',source_id:'brief:form',evidence,source_span:{start,end:cp(brief)}};
     }
     let id=prior?.id;
     if(!id||usedIds.has(id))id=freshId();else usedIds.add(id);
     requirements.push({id,metric:r.metric,expected:r.expected,...(r.role?{role:r.role}:{}),
+      ...(r.metric===SIZE_METRIC?{family:r.family,...(r.master?{master:true}:{}),sides:r.sides,basis:r.basis,count:r.count,
+        ...(Number.isInteger(r.level)?{level:r.level}:{}),label:requirementLabel(r),shown:sizeShown(r.sides,r.basis,r.count)}:{}),
       source:source.source,source_id:source.source_id,evidence:source.evidence,source_span:{...source.source_span},confirmed:true});
   }
   if(cp(brief)>60000)throw new Error('الوصف مع المتطلبات يتجاوز الحد المسموح.');
