@@ -47,7 +47,27 @@ OFFICIAL_ORIGIN = re.search(r'OFFICIAL_ORIGIN\s*=\s*"([^"]+)"', (
     Path(__file__).resolve().parents[2] / 'public/app/boot/api-base.js').read_text(encoding='utf-8')).group(1)
 
 
+# Launch test round 1 (2026-12-02): a brief naming LAUNCH_FIXTURE:<name> builds the
+# saved live revision in tests/remediation/fixtures/launch_round1/<name>.json (with
+# its automatic roof), so the shipped review plan is checked on the real clinic and
+# warehouse (test_launch_deliverables_browser.cjs). No provider is involved.
+LAUNCH_FIXTURES=Path(__file__).resolve().parent/'fixtures'/'launch_round1'
+
+
+def launch_fixture(brief):
+    found=re.search(r'LAUNCH_FIXTURE:([a-z0-9_]+)',brief or '')
+    if not found:
+        return None
+    from acs_roof import with_default_roof
+    building=json.loads((LAUNCH_FIXTURES/(found.group(1)+'.json')).read_text(encoding='utf-8'))
+    building.pop('_source',None)
+    return with_default_roof(building)[0]
+
+
 def fixture_building(brief, requirements, plot=None, option='A'):
+    launch=launch_fixture(brief)
+    if launch is not None:
+        return launch
     kind='warehouse' if 'مستودع' in brief else 'residential'
     if kind!='residential' or not any(r.get('metric')=='unit_count' for r in requirements):
         return model(kind)

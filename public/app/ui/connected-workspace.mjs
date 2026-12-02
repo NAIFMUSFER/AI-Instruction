@@ -6,7 +6,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {asciiFileName,exportFileName} from './file-names.mjs';
-import {arabicDigits,floorLabel,planRoomName,roleName,roomLabelLayout} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,arabicDigits,exitLabelAt,floorLabel,panView,planFitView,planRoomName,roleName,roomLabelLayout,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
@@ -96,7 +96,10 @@ const metricValue = (key, v) => {
 };
 // Canonical level kind is explicit; room names never determine roof authority.
 const isRoofProjection = p => p?.level_kind === 'roof';
-const levelLabel = p => isRoofProjection(p) ? (p.level_auto===true?'السطح · افتراضي غير مشغول':'السطح · غير مشغول') : floorLabel(p.level_index);
+// A building roofed at two heights (launch test W-4: the office's roof and the taller
+// hall's) lists «السطح ١» and «السطح ٢», lowest first, as the levels are numbered.
+const roofNumber = p => {const roofs=(packet?.projections||[]).filter(isRoofProjection);return roofs.length>1?' '+arabicDigits(roofs.indexOf(p)+1):'';};
+const levelLabel = p => isRoofProjection(p) ? 'السطح'+roofNumber(p)+(p.level_auto===true?' · افتراضي غير مشغول':' · غير مشغول') : floorLabel(p.level_index);
 function issueRoomRef(issue){
   if(Array.isArray(issue?.room_ref)&&issue.room_ref.length===2&&issue.room_ref.every(v=>typeof v==='string'))return issue.room_ref;
   const match=typeof issue?.message==='string'?issue.message.match(/\[([^/\]]+)\/([^\]]+)\]/):null;
@@ -877,15 +880,26 @@ function showComparison(data) {
   evidenceText('cwDiff',diffText(data.semantic_diff));
 }
 function svg(tag,attrs,parent,text){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,String(v)));if(text!==undefined)e.textContent=text;parent.append(e);return e;}
-function draw() {
+// Launch test 2026-12-02 (W-5): the plan's view per floor of a version (zoomed and
+// panned by the owner); without one, the plan opens on planFitView.
+const planViews=new Map();
+const planKey=p=>(p?.revision_id||'')+'|'+p?.level_index;
+function planViewOf(p){
+  const whole=wholePlotView(p.site),fit=planFitView(p.site,p.primitives.map(item=>item.rect_xz_m));
+  return {whole,fit,view:planViews.get(planKey(p))||fit};
+}
+function draw({keep=false}={}) {
   if(!packet)return;
   const p=packet.projections[Number($('cwLevel').value)||0];$('cwPlan').replaceChildren();$('cwSpaces').replaceChildren();
-  const pad=Math.max(p.site.w,p.site.d)*.035;$('cwPlan').setAttribute('viewBox',[-pad,-pad,p.site.w+2*pad,p.site.d+2*pad].join(' '));
+  const {whole,view}=planViewOf(p);$('cwPlan').setAttribute('viewBox',view.join(' '));
+  // One finger pans a zoomed plan; the whole plot leaves the page to scroll.
+  const zoomed=view[2]*view[3]<whole[2]*whole[3]*.98;$('cwPlan').style.touchAction=zoomed?'none':'';$('cwPlan').dataset.zoomed=String(zoomed);
   svg('title',{},$('cwPlan'),'مخطط '+levelLabel(p));
   svg('rect',{x:0,y:0,width:p.site.w,height:p.site.d,fill:'#f7f9fb',stroke:'#668194','stroke-width':.06},$('cwPlan'));
   plotRules?.draw(p,state?.plot_rules,(tag,attrs)=>svg(tag,attrs,$('cwPlan')));
-  // Label sizes follow the drawing's scale; a room's name and size stay inside it.
-  const extent=Math.max(p.site.w,p.site.d)+2*pad,texts=[];
+  // Label sizes follow the scale of the part in view; a room's name and size stay inside it.
+  const extent=Math.max(view[2],view[3]),texts=[];
+  const canZoom=extent>PLAN_MIN_VIEW_M*1.05;let hiddenNames=0;
   const outside=p.level_index===0?drawSiteFeatures(p.site,extent):[];
   const deck=roofDeck(p);
   for(const item of p.primitives){
@@ -895,7 +909,9 @@ function draw() {
     svg('rect',{x,y:z,width:w,height:d},g);
     const piece=deck.get(item.label);
     const clear=clearOf(item);
-    const layout=piece&&piece.head!==item?null:roomLabelLayout(label,w,d,{min:extent*.009,max:extent*.026,size:clear?clear.slice(0,2):null}),cx=x+w/2,cy=z+d/2;
+    let layout=piece&&piece.head!==item?null:roomLabelLayout(label,w,d,{min:extent*.009,max:extent*.026,size:clear?clear.slice(0,2):null}),cx=x+w/2,cy=z+d/2;
+    // A name cut short («دورة…») while the plan can still zoom in is not shown: zoomed in, it fits whole (W-5).
+    if(canZoom&&layout?.items?.some(line=>line.kind==='name'&&line.text.endsWith('…'))){layout=null;hiddenNames++;g.dataset.nameHidden='true';}
     for(const line of (layout?.items||[]).filter(line=>!piece||line.kind==='name')){
       // The thin halo is proportional to the text, so names stay crisp over lines at any size.
       const attrs={x:cx,y:cy+line.offset,'font-size':line.size,'stroke-width':Math.round(line.size*140)/1000,class:line.kind==='name'?'cw-room-name':'cw-room-size'};
@@ -918,14 +934,91 @@ function draw() {
     const size=Math.round(line.size*ratio*1000)/1000;
     line.text.setAttribute('font-size',size);line.text.setAttribute('stroke-width',Math.round(size*140)/1000);line.text.setAttribute('y',line.cy+line.offset*ratio);
   }
+  // Doors, windows and (launch test W-1) the loading doors of a dock row, wide and
+  // purple; an outside emergency exit is named beside its door (C-3).
+  let docks=0,exits=0;
   for(const opening of state?.openings||[]){
     if(opening.level_index!==p.level_index||!Array.isArray(opening.line)||opening.line.length!==4||!opening.line.every(Number.isFinite))continue;
-    const [x1,y1,x2,y2]=opening.line;svg('line',{x1,y1,x2,y2,stroke:opening.kind==='doors'?'#b75f12':'#117bc0','stroke-width':.14},$('cwPlan'));
+    const [x1,y1,x2,y2]=opening.line,dock=opening.kind==='docks';
+    svg('line',{x1,y1,x2,y2,stroke:dock?'#6a3d9a':opening.kind==='doors'?'#b75f12':'#117bc0','stroke-width':dock?.34:.14,'data-opening':dock?'dock':opening.kind==='doors'?'door':'window'},$('cwPlan'));
+    if(dock)docks++;
+    if(opening.kind==='doors'&&opening.exit===true&&(opening.outward===1||opening.outward===-1)){
+      const size=Math.max(extent*.012,Math.min(extent*.018,1.2)),at=exitLabelAt(opening.line,opening.outward,size);
+      svg('text',{x:at.x,y:at.y,'font-size':size,'stroke-width':Math.round(size*140)/1000,class:'cw-exit-label','data-exit':'true',
+        ...(at.vertical?{transform:'rotate(-90 '+at.x+' '+at.y+')'}:{})},$('cwPlan'),EXIT_WORDS);exits++;
+    }
   }
   const legend=siteLegend(outside);
-  $('cwExtent').textContent='الأبواب بالبرتقالي والنوافذ بالأزرق عند وجودها في النسخة.'+(legend?' '+legend:'')
+  $('cwExtent').textContent='الأبواب بالبرتقالي والنوافذ بالأزرق عند وجودها في النسخة.'
+    +(docks?' أبواب التحميل بالبنفسجي العريض.':'')+(exits?' مخارج الطوارئ مكتوبة عند أبوابها.':'')
+    +(legend?' '+legend:'')
+    +(hiddenNames?' كبّر المخطط لقراءة أسماء الغرف الصغيرة.':'')
     +' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':floorLabel(p.level_index));
-  $('cwSelection').hidden=true;
+  if(!keep){$('cwSelection').hidden=true;return;}
+  const chosen=selected?.source_id;
+  if(chosen)$('cwPlan').querySelectorAll('[data-room]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.room===chosen)));
+}
+// Zoom the plan by `factor` about the plan point `at`; from the buttons, about the
+// chosen room (kept in the middle) when one is chosen on this floor, else the view's centre.
+function zoomPlan(factor,at=null){
+  if(!packet)return;
+  const p=packet.projections[Number($('cwLevel').value)||0],{whole,view}=planViewOf(p);
+  const room=!at&&selected&&p.primitives.includes(selected)?selected.rect_xz_m:null;
+  let next=zoomView(view,factor,room?[room[0]+room[2]/2,room[1]+room[3]/2]:at,whole);
+  if(room)next=panView(next,room[0]+room[2]/2-(next[0]+next[2]/2),room[1]+room[3]/2-(next[1]+next[3]/2),whole);
+  planViews.set(planKey(p),next);draw({keep:true});
+}
+function showPlanView(kind){
+  if(!packet)return;
+  const p=packet.projections[Number($('cwLevel').value)||0],{whole}=planViewOf(p);
+  planViews.set(planKey(p),kind==='whole'?whole:planFitView(p.site,p.primitives.map(item=>item.rect_xz_m),{force:true}));draw({keep:true});
+}
+// The plan point under a client position (the SVG keeps its aspect, centred).
+function planPoint(clientX,clientY){
+  const plan=$('cwPlan'),box=plan.getBoundingClientRect(),v=plan.viewBox.baseVal,k=Math.min(box.width/v.width,box.height/v.height)||1;
+  return [v.x+(clientX-box.left-(box.width-v.width*k)/2)/k,v.y+(clientY-box.top-(box.height-v.height*k)/2)/k];
+}
+function wirePlanZoom(){
+  const plan=$('cwPlan');if(!plan||plan.dataset.zoomWired)return;plan.dataset.zoomWired='true';
+  $('cwZoomIn')?.addEventListener('click',()=>zoomPlan(1.6));$('cwZoomOut')?.addEventListener('click',()=>zoomPlan(1/1.6));
+  $('cwZoomFit')?.addEventListener('click',()=>showPlanView('fit'));$('cwZoomAll')?.addEventListener('click',()=>showPlanView('whole'));
+  // Drag pans a zoomed plan; two fingers (or ctrl + wheel, a trackpad pinch) zoom it.
+  const pointers=new Map();let drag=null,moved=false,frame=0;
+  const current=()=>{const p=packet.projections[Number($('cwLevel').value)||0];return {p,...planViewOf(p)};};
+  plan.addEventListener('pointerdown',e=>{
+    if(!packet||plan.dataset.zoomed!=='true'&&e.pointerType!=='touch')return;
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=false;
+    const {view}=current();drag={view,at:planPoint(e.clientX,e.clientY),pinch:pointers.size===2?[...pointers.values()]:null};
+  });
+  plan.addEventListener('pointermove',e=>{
+    if(!drag||!pointers.has(e.pointerId))return;
+    const was=pointers.get(e.pointerId);if(Math.hypot(e.clientX-was.x,e.clientY-was.y)>5)moved=true;
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    const {p,whole}=current();
+    if(drag.pinch&&pointers.size===2){
+      const [a,b]=[...pointers.values()],[a0,b0]=drag.pinch,ratio=Math.hypot(a.x-b.x,a.y-b.y)/(Math.hypot(a0.x-b0.x,a0.y-b0.y)||1);
+      planViews.set(planKey(p),zoomView(drag.view,ratio,drag.at,whole));
+    }else if(plan.dataset.zoomed==='true'&&pointers.size===1){
+      const box=plan.getBoundingClientRect(),k=Math.min(box.width/drag.view[2],box.height/drag.view[3])||1,start=drag.start||(drag.start={x:e.clientX,y:e.clientY});
+      planViews.set(planKey(p),panView(drag.view,-(e.clientX-start.x)/k,-(e.clientY-start.y)/k,whole));
+    }else return;
+    plan.setAttribute('viewBox',planViews.get(planKey(p)).join(' '));
+  });
+  const end=e=>{
+    if(!pointers.delete(e.pointerId))return;
+    if(drag?.pinch&&!pointers.size){drag=null;draw({keep:true});return;}
+    if(!pointers.size)drag=null;
+  };
+  plan.addEventListener('pointerup',end);plan.addEventListener('pointercancel',end);
+  // A drag is not a tap on the room under it.
+  plan.addEventListener('click',e=>{if(moved){e.stopPropagation();e.preventDefault();moved=false;}},true);
+  plan.addEventListener('wheel',e=>{
+    if(!packet||!e.ctrlKey)return;e.preventDefault();
+    const at=planPoint(e.clientX,e.clientY),factor=Math.exp(-e.deltaY*.01);
+    const {p,whole,view}=current();planViews.set(planKey(p),zoomView(view,factor,at,whole));
+    plan.setAttribute('viewBox',planViews.get(planKey(p)).join(' '));
+    cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>draw({keep:true}));
+  },{passive:false});
 }
 // Live QA 2026-11-30 (A4-6): the roof read as five rooms all named «سطح» and the
 // site as «14.258 × 13.18 م». A roof's pieces of one name (one over each room
@@ -948,16 +1041,23 @@ const lengthText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*
 // drew only rooms, so the edit looked lost. The ground floor now shows what the
 // site holds outside the building: pools, gardens, decks, paving and gates.
 // Designers write them as site.garden/paths/gates or as site.features.
-const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80']};
+const SITE_STYLE={pool:['#cfe6f5','#2b7bb9'],green:['#e2eed6','#8db27a'],deck:['#efe6d6','#b8a27e'],paving:['#ecebe6','#b5b2a8'],parking:['#d9d7cf','#8f8b80'],ramp:['#efe2c8','#8a6a3c'],steps:['#e9dfcf','#6e5a3e']};
 export function siteFeatures(site){
   const out=[],text=v=>typeof v==='string'?v.slice(0,60):'';
   const rect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>0&&r[3]>0?r:null;
   const kindOf=(f,fallback)=>{
     const tag=[f.kind,f.role,f.id,f.name].filter(v=>typeof v==='string').join(' ').toLowerCase();
+    const own=[f.kind,f.role].filter(v=>typeof v==='string').join(' ').toLowerCase();
     if(/gate|بوابة/.test(tag)&&f.edge)return 'gate';
+    // A ramp or steps is itself (launch test C-2: they were drawn as planting), named
+    // by its own kind or role first; «ممر المشاة إلى المنحدر» of kind paving stays paving.
+    if(/ramp|منحدر/.test(own))return 'ramp';
+    if(/step|stair|درج/.test(own))return 'steps';
     if(/deck|terrace|سطح|تراس/.test(tag))return 'deck';     // «سطح المسبح» is the deck, not the pool
     if(/pool|مسبح/.test(tag))return 'pool';
     if(/path|paving|walk|ممر|park|موقف/.test(tag))return 'paving';
+    if(/ramp|منحدر/.test(tag))return 'ramp';
+    if(/step|stair|درج/.test(tag))return 'steps';
     return fallback;};
   for(const f of Array.isArray(site?.garden)?site.garden:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:kindOf(f,'green'),name:text(f.name),rect:f.rect});
   for(const f of Array.isArray(site?.paths)?site.paths:[])if(f&&typeof f==='object'&&rect(f.rect))out.push({kind:'paving',name:'',rect:f.rect});
@@ -996,24 +1096,50 @@ function siteParking(site){
 // What each colour of the ground-floor plan is, for the kinds drawn on it.
 function siteLegend(kinds){
   const words={pool:'المسبح بالأزرق الفاتح.',green:'الحديقة بالأخضر.',deck:'سطح المسبح والتراس بالبيج.',
-    parking:'المواقف بالرمادي الداكن، وكل موقف سيارة بإطار متقطع.',paving:'الممرات والأرضيات المرصوفة بالرمادي الفاتح.'};
-  return ['pool','green','deck','parking','paving'].filter(k=>kinds.includes(k)).map(k=>words[k]).join(' ');
+    parking:'المواقف بالرمادي الداكن، وكل موقف سيارة بإطار متقطع.',paving:'الممرات والأرضيات المرصوفة بالرمادي الفاتح.',
+    access:'المنحدرات والدرجات بالبيج، والسهم إلى أعلاها.'};
+  const drawn=kinds.includes('ramp')||kinds.includes('steps')?[...kinds,'access']:kinds;
+  return ['pool','green','deck','parking','paving','access'].filter(k=>drawn.includes(k)).map(k=>words[k]).join(' ');
+}
+// The way up a ramp or steps climbs, from the site item it was read from (its rect is
+// the same array siteFeatures passes on): an arrow to the high end, and for steps a
+// line at each tread (launch test C-2: the clinic's ramp and steps were drawn as garden).
+function accessMarks(f,site,g){
+  const source=(Array.isArray(site?.features)?site.features:[]).find(s=>s&&s.rect===f.rect)||{};
+  const dir=typeof source.direction==='string'?source.direction.toUpperCase():'';
+  if(!['N','S','E','W'].includes(dir))return;
+  const [x,z,w,d]=f.rect,alongZ=dir==='N'||dir==='S',length=alongZ?d:w,sign=dir==='S'||dir==='E'?1:-1;
+  const stroke=SITE_STYLE[f.kind][1],cx=x+w/2,cz=z+d/2,end=length/2-Math.min(.15,length/6);
+  const risers=Number.isInteger(source.risers)&&source.risers>1&&source.risers<=40?source.risers:0;
+  if(f.kind==='steps')for(let k=1;k<risers;k++){const t=(alongZ?z:x)+length*k/risers;
+    svg('line',{...(alongZ?{x1:x,y1:t,x2:x+w,y2:t}:{x1:t,y1:z,x2:t,y2:z+d}),stroke,'stroke-width':.04,'data-tread':k},g);}
+  const [ax,ay,bx,by]=alongZ?[cx,cz-sign*end,cx,cz+sign*end]:[cx-sign*end,cz,cx+sign*end,cz];
+  const head=Math.min(.45,length/3),ux=alongZ?0:sign,uy=alongZ?sign:0;
+  const arrow=svg('path',{d:'M'+ax+' '+ay+'L'+bx+' '+by+'M'+(bx-head*(ux-uy*.6))+' '+(by-head*(uy+ux*.6))+'L'+bx+' '+by+'L'+(bx-head*(ux+uy*.6))+' '+(by-head*(uy-ux*.6)),
+    fill:'none',stroke,'stroke-width':.06,'data-way-up':dir},g);
+  return arrow;
 }
 function drawSiteFeatures(site,extent){
-  const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3};
+  const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3,ramp:4,steps:4};
   const onPlot=r=>r[0]>=-.01&&r[1]>=-.01&&r[0]+r[2]<=site.w+.01&&r[1]+r[3]<=site.d+.01;
   const items=siteFeatures(site).filter(f=>f.kind==='gate'||onPlot(f.rect));
   // Parking is named on the plan, its stalls outlined, and its grey said in the legend (V-1).
   const parking=siteParking(site),key=(name,r)=>name+'|'+r.join(',');
   const parked=new Set(parking.filter(p=>p.rect).map(p=>key(p.name,p.rect)));
-  const label=(g,text,x,z,w,d,fill)=>{const size=Math.min(extent*.022,Math.max(extent*.009,Math.min(w,d)*.28));
-    svg('text',{x:x+w/2,y:z+d/2,'text-anchor':'middle','font-size':size,fill,stroke:'#ffffff','stroke-width':size*.12,'paint-order':'stroke'},g,text);};
+  // A ramp's or steps' name (access) runs along a long narrow one and stays within it.
+  const label=(g,text,x,z,w,d,fill,access=false)=>{let size=Math.min(extent*.022,Math.max(extent*.009,Math.min(w,d)*.28));
+    const vertical=access&&d>w*1.5;
+    if(access)size=Math.min(size,(vertical?d:w)*.9/Math.max(1,[...String(text||'')].length*.55));
+    svg('text',{x:x+w/2,y:z+d/2,'text-anchor':'middle','font-size':size,fill,stroke:'#ffffff','stroke-width':size*.12,'paint-order':'stroke',
+      ...(vertical?{transform:'rotate(-90 '+(x+w/2)+' '+(z+d/2)+')'}:{})},g,text);};
   for(const f of items.filter(f=>f.rect).sort((a,b)=>order[a.kind]-order[b.kind])){
     const [x,z,w,d]=f.rect,car=f.kind==='paving'&&parked.has(key(f.name,f.rect)),[fill,stroke]=SITE_STYLE[car?'parking':f.kind]||SITE_STYLE.green;
     const g=svg('g',{class:'cw-site-feature','data-site-feature':car?'parking':f.kind},plan);
-    svg('rect',{x,y:z,width:w,height:d,fill,stroke,'stroke-width':.05,'stroke-dasharray':f.kind==='paving'?'none':(f.kind==='pool'?'none':'.25 .15')},g);
+    svg('rect',{x,y:z,width:w,height:d,fill,stroke,'stroke-width':.05,'stroke-dasharray':['paving','pool','ramp','steps'].includes(f.kind)?'none':'.25 .15'},g);
+    const access=f.kind==='ramp'||f.kind==='steps';
+    if(access)accessMarks(f,site,g);
     const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':car?(f.name||'مواقف السيارات'):f.name;
-    if(name&&w*d>=1.5&&(f.kind!=='paving'||car))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car?'#3d3b35':'#35512a');
+    if(name&&w*d>=1.5&&(f.kind!=='paving'||car))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car?'#3d3b35':access?'#4a3a22':'#35512a',access);
     const kind=car?'parking':f.kind;if(!kinds.includes(kind))kinds.push(kind);
   }
   for(const p of parking){
@@ -1047,6 +1173,14 @@ function selectRoom(item) {
   const locked=packet.locks.rooms.some(r=>r[0]===item.source.template&&r[1]===item.source.room_id);
   $('cwLock').textContent=locked?'إلغاء قفل الفراغ':'قفل الفراغ';$('cwLock').dataset.locked=String(locked);
   syncApproval();
+  // A room chosen from the list but outside the zoomed plan comes into view (W-5).
+  const p=packet.projections[Number($('cwLevel').value)||0];
+  if(p?.primitives?.includes(item)){
+    const {whole,view}=planViewOf(p),[x,z,w,d]=item.rect_xz_m;
+    if(x<view[0]||z<view[1]||x+w>view[0]+view[2]||z+d>view[1]+view[3]){
+      planViews.set(planKey(p),panView(view,x+w/2-(view[0]+view[2]/2),z+d/2-(view[1]+view[3]/2),whole));draw({keep:true});
+    }
+  }
   root.querySelectorAll('[data-room]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.room===item.source_id)));
 }
 async function refresh(rid, keepStep=false) {
@@ -1806,7 +1940,7 @@ async function exportFile(format, display=false, allLevels=false){
   if(display){
     const host=$('cwViewer');host.hidden=false;
     try{
-      const dispose=await showApprovedGLTF(host,bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:data.receipt,
+      const dispose=await showApprovedGLTF(host,bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:data.receipt,assumptions:state?.planning_assumptions,
         onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
         onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
       if(!current()){dispose?.();return;}
@@ -1884,7 +2018,7 @@ function mount(){
   <section id="cwJobProgress" class="cw-card cw-job-progress" aria-label="متابعة إعداد المخطط" hidden><strong id="cwJobPhase" role="status" aria-live="polite"></strong><progress id="cwJobActivity" aria-label="جارٍ تنفيذ المهمة"></progress><output id="cwJobElapsed" aria-live="off"></output><p id="cwJobHeartbeat" class="cw-muted" aria-live="off"></p><p class="cw-muted">يمكنك إغلاق الصفحة والعودة؛ نتابع المهمة نفسها ويظهر المخطط عند اكتماله.</p></section>
   <section data-step-panel="1"><form id="cwBriefForm" class="cw-card cw-form" novalidate><h2>صف مشروعك</h2><label for="cwType">نوع المبنى</label><select id="cwType"><option value="residential">سكني / عمارة / فيلا</option><option value="warehouse">مستودع / صناعي</option></select><label for="cwBrief">الوصف</label><textarea id="cwBrief" rows="6" maxlength="58000" placeholder="مثال: فيلا من دورين على أرض ٢٠ × ٣٠ م، أربع غرف نوم ومجلس قريب من المدخل…"></textarea><div class="cw-fields"><div><label for="cwWidth">عرض الأرض (م)</label><input id="cwWidth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwDepth">عمق الأرض (م)</label><input id="cwDepth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwLevels">عدد الأدوار</label><input id="cwLevels" type="text" inputmode="numeric" autocomplete="off" placeholder="غير محدد"></div></div><details id="cwBriefMore" class="cw-more"><summary>تفاصيل إضافية (اختياري)</summary><div id="cwBriefMoreBody"><h3>متطلبات تريد التحقق منها</h3><p class="cw-muted">أعداد أو مساحات أو مقاسات غرف صافية (العرض × العمق). اكتب بقية القيود في الوصف.</p><div class="cw-table-wrap"><table class="cw-req-table"><thead><tr><th>المتطلب</th><th>الاستخدام</th><th>القيمة</th><th></th></tr></thead><tbody id="cwRequirements"></tbody></table></div><button id="cwAddRequirement" type="button">+ إضافة متطلب</button></div></details><label class="cw-check"><input id="cwConfirmed" type="checkbox">راجعت الوصف والأرقام، وأؤكد استخدامها في التصميم.</label><button type="submit" class="cw-primary cw-next">التالي: اختيار التصميم <span aria-hidden="true">←</span></button></form></section>
   <section data-step-panel="2" hidden><div class="cw-card cw-step-intro"><h2>اختر تصميمًا</h2><p class="cw-muted">كل خيار يرتّب غرفك بطريقة مختلفة. اختر واحدًا لنصمّمه لك.</p><p class="cw-muted cw-paid-note">يبدأ التصميم بعد تأكيدك، ويستغرق من دقيقتين لمبنى صغير إلى نحو ربع ساعة لمبنى من ثلاثة أدوار، ويستخدم طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية.</p><p id="cwDesignerHint" class="cw-muted" hidden>هذه البدائل توزّع الغرف بعدد محدود من طلبات الذكاء الاصطناعي تراه قبل البدء. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.</p></div><div id="cwDesignDone" class="cw-card cw-notice" role="status" hidden><h2>التصميم الكامل جاهز</h2><p id="cwDesignDoneText"></p><div class="cw-actions"><button id="cwDesignDoneReview" type="button" class="cw-primary">مراجعة التصميم</button><button id="cwQuickOptions" type="button" class="cw-quiet" aria-expanded="false">بدائل سريعة أخرى (نسخة جديدة)</button></div></div><div class="cw-options"><article class="cw-card cw-option"><span class="cw-option-code">A</span><h2>استثمار المساحة</h2><p>تركيز على توزيع البرنامج المطلوب ضمن الأبعاد والقيود.</p><button data-option="A" data-mutate>توليد البديل A</button></article><article class="cw-card cw-option"><span class="cw-option-code">B</span><h2>وضوح الحركة</h2><p>تركيز على العلاقات بين الفراغات وقرب الأنشطة المرتبطة.</p><button data-option="B" data-mutate>توليد البديل B</button></article><article class="cw-card cw-option"><span class="cw-option-code">C</span><h2>المرونة والفصل</h2><p>تركيز على فصل الاستخدامات ومرونة التوسع المطلوبة.</p><button data-option="C" data-mutate>توليد البديل C</button></article></div><details id="cwGenerationSettings" class="cw-more"><summary>خيارات متقدمة</summary><label for="cwBudget">أقصى عدد لطلبات الذكاء الاصطناعي</label><select id="cwBudget"><option value="3">حتى 3 طلبات</option><option value="6">حتى 6 طلبات</option><option value="8" selected>حتى 8 طلبات</option><option value="12">حتى 12 طلبًا</option></select><p class="cw-muted">يحتاج كل دور نحو طلبين؛ الحد يمنع تجاوز العدد المختار، ويُرفع تلقائيًا إلى 12 لبرنامج مؤكد من ثلاثة أدوار أو أكثر ما لم تختر غيره.</p></details></section>
-  <section data-step-panel="3" hidden><div id="cwReviewEmpty" class="cw-card"><h2>لا يوجد مخطط بعد</h2><p>صف مشروعك واختر تصميمًا لتبدأ المراجعة.</p></div><div id="cwReviewContent" hidden><div class="cw-review-bar"><div class="cw-pick"><label for="cwLevel">الدور</label><select id="cwLevel"></select></div><div class="cw-pick"><label for="cwRevision">النسخة</label><select id="cwRevision"></select></div></div><label id="cwEditApprovalNotice" class="cw-check cw-card cw-notice" hidden><input id="cwEditApprovalConfirm" type="checkbox">أفهم أن أي تعديل ينشئ مسودة جديدة تحتاج اعتمادًا، وأن النسخة المعتمدة تبقى محفوظة.</label><div class="cw-review"><div class="cw-card cw-plan-card"><div class="cw-drawing"><svg id="cwPlan" role="group" aria-label="المخطط القابل للاختيار"></svg><p id="cwExtent"></p></div></div><aside class="cw-card cw-rooms"><form id="cwSelection" hidden><h3 id="cwSelectedName"></h3><div class="cw-fields cw-fields-2"><div><label for="cwW">العرض الصافي (م)</label><input id="cwW" type="number" step="any" min=".01"></div><div><label for="cwD">العمق الصافي (م)</label><input id="cwD" type="number" step="any" min=".01"></div></div><details class="cw-position-details"><summary>موضع الغرفة على الأرض (إلى محور جدارها)</summary><div class="cw-fields cw-fields-2"><div><label for="cwX">البعد عن الحد الغربي للأرض (م)</label><input id="cwX" type="number" step="any"></div><div><label for="cwZ">البعد عن الحد الشمالي للأرض (م)</label><input id="cwZ" type="number" step="any"></div></div></details><div class="cw-actions"><button id="cwSaveGeometry" type="submit" class="cw-primary" data-mutate>حفظ التعديل</button><button id="cwLock" type="button" data-mutate>قفل الفراغ</button></div></form><details id="cwSpacesBox" class="cw-spaces-box"><summary>الغرف والمساحات</summary><div id="cwSpaces" class="cw-space-list"></div></details><p class="cw-hint">اضغط غرفة في المخطط لتعديل مقاسها.</p></aside></div><section class="cw-card cw-findings" aria-labelledby="cwIssuesTitle"><h2 id="cwIssuesTitle">ملاحظات المراجعة</h2><p id="cwIssuesSummary" class="cw-findings-summary" role="status"></p><ul id="cwIssues" class="cw-issues"></ul><details class="cw-more"><summary>تفاصيل الفحوصات والقياسات</summary><div class="cw-table-wrap"><table><tbody id="cwChecks"></tbody></table></div><div class="cw-table-wrap"><table><tbody id="cwMetrics"></tbody></table></div><p class="cw-muted">الفحوصات تخص نطاقها فقط؛ المتطلبات غير المقاسة تحتاج مراجعة مختص.</p></details></section><section id="cwAssumptionsCard" class="cw-card cw-assumptions-card" hidden><h2>افتراضات التصميم</h2><ul id="cwAssumptions"></ul><button id="cwAssumptionsMore" type="button" class="cw-link" aria-expanded="false" hidden></button></section><section class="cw-card cw-approve-card" aria-labelledby="cwApproveTitle"><h2 id="cwApproveTitle">اعتماد المخطط</h2><p id="cwApprovalNote" role="status"></p><button id="cwApprovalFix" type="button" hidden>إزالة السطح الافتراضي</button><label id="cwApproveConfirmRow" class="cw-check"><input id="cwApproveConfirm" type="checkbox">راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.</label><div id="cwGraderAckRow" class="cw-grader-ack" hidden><p id="cwGraderWhy"></p><ul id="cwGraderReasons"></ul><label class="cw-check"><input id="cwGraderAck" type="checkbox"><span id="cwGraderAckText"></span></label></div><button id="cwApprove" class="cw-primary" data-mutate disabled>اعتماد المخطط</button></section><section class="cw-card cw-chat-card"><h2>تعديل بالكتابة</h2><form id="cwChatForm"><label for="cwChat">ما الذي تريد تغييره؟</label><textarea id="cwChat" rows="3" maxlength="6000" placeholder="مثال: انقل منطقة التجهيز بجوار الشحن، مع الحفاظ على الأقفال الحالية."></textarea><p class="cw-muted">يستخدم حتى 3 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية، وتؤكده قبل إرساله. كل تعديل يصبح مسودة جديدة، والأقفال محفوظة.</p><button id="cwChatSubmit" type="submit" data-mutate>إرسال التعديل</button><p id="cwChatHint" class="cw-muted" hidden></p></form></section><details id="cwMore" class="cw-card cw-more cw-advanced-tools"><summary>أدوات متقدمة</summary><div id="cwMoreBody"><div class="cw-actions"><button id="cwRestore" data-mutate>استعادة كمسودة جديدة</button></div><button id="cwCompare">عرض المقارنة</button><label class="cw-check"><input id="cwEngineerIds" type="checkbox">إظهار المعرّفات الهندسية (للمهندس)</label><details><summary>مصادر المتطلبات وفرق النسخ</summary><pre id="cwRequirementEvidence"></pre><pre id="cwDiff"></pre></details></div></details></div></section>
+  <section data-step-panel="3" hidden><div id="cwReviewEmpty" class="cw-card"><h2>لا يوجد مخطط بعد</h2><p>صف مشروعك واختر تصميمًا لتبدأ المراجعة.</p></div><div id="cwReviewContent" hidden><div class="cw-review-bar"><div class="cw-pick"><label for="cwLevel">الدور</label><select id="cwLevel"></select></div><div class="cw-pick"><label for="cwRevision">النسخة</label><select id="cwRevision"></select></div></div><label id="cwEditApprovalNotice" class="cw-check cw-card cw-notice" hidden><input id="cwEditApprovalConfirm" type="checkbox">أفهم أن أي تعديل ينشئ مسودة جديدة تحتاج اعتمادًا، وأن النسخة المعتمدة تبقى محفوظة.</label><div class="cw-review"><div class="cw-card cw-plan-card"><div class="cw-drawing"><div class="cw-plan-zoom" role="group" aria-label="تكبير المخطط"><button id="cwZoomIn" type="button" aria-label="تكبير المخطط">+</button><button id="cwZoomOut" type="button" aria-label="تصغير المخطط">−</button><button id="cwZoomFit" type="button">المبنى</button><button id="cwZoomAll" type="button">الأرض كاملة</button></div><svg id="cwPlan" role="group" aria-label="المخطط القابل للاختيار"></svg><p id="cwExtent"></p></div></div><aside class="cw-card cw-rooms"><form id="cwSelection" hidden><h3 id="cwSelectedName"></h3><div class="cw-fields cw-fields-2"><div><label for="cwW">العرض الصافي (م)</label><input id="cwW" type="number" step="any" min=".01"></div><div><label for="cwD">العمق الصافي (م)</label><input id="cwD" type="number" step="any" min=".01"></div></div><details class="cw-position-details"><summary>موضع الغرفة على الأرض (إلى محور جدارها)</summary><div class="cw-fields cw-fields-2"><div><label for="cwX">البعد عن الحد الغربي للأرض (م)</label><input id="cwX" type="number" step="any"></div><div><label for="cwZ">البعد عن الحد الشمالي للأرض (م)</label><input id="cwZ" type="number" step="any"></div></div></details><div class="cw-actions"><button id="cwSaveGeometry" type="submit" class="cw-primary" data-mutate>حفظ التعديل</button><button id="cwLock" type="button" data-mutate>قفل الفراغ</button></div></form><details id="cwSpacesBox" class="cw-spaces-box"><summary>الغرف والمساحات</summary><div id="cwSpaces" class="cw-space-list"></div></details><p class="cw-hint">اضغط غرفة في المخطط لتعديل مقاسها.</p></aside></div><section class="cw-card cw-findings" aria-labelledby="cwIssuesTitle"><h2 id="cwIssuesTitle">ملاحظات المراجعة</h2><p id="cwIssuesSummary" class="cw-findings-summary" role="status"></p><ul id="cwIssues" class="cw-issues"></ul><details class="cw-more"><summary>تفاصيل الفحوصات والقياسات</summary><div class="cw-table-wrap"><table><tbody id="cwChecks"></tbody></table></div><div class="cw-table-wrap"><table><tbody id="cwMetrics"></tbody></table></div><p class="cw-muted">الفحوصات تخص نطاقها فقط؛ المتطلبات غير المقاسة تحتاج مراجعة مختص.</p></details></section><section id="cwAssumptionsCard" class="cw-card cw-assumptions-card" hidden><h2>افتراضات التصميم</h2><ul id="cwAssumptions"></ul><button id="cwAssumptionsMore" type="button" class="cw-link" aria-expanded="false" hidden></button></section><section class="cw-card cw-approve-card" aria-labelledby="cwApproveTitle"><h2 id="cwApproveTitle">اعتماد المخطط</h2><p id="cwApprovalNote" role="status"></p><button id="cwApprovalFix" type="button" hidden>إزالة السطح الافتراضي</button><label id="cwApproveConfirmRow" class="cw-check"><input id="cwApproveConfirm" type="checkbox">راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.</label><div id="cwGraderAckRow" class="cw-grader-ack" hidden><p id="cwGraderWhy"></p><ul id="cwGraderReasons"></ul><label class="cw-check"><input id="cwGraderAck" type="checkbox"><span id="cwGraderAckText"></span></label></div><button id="cwApprove" class="cw-primary" data-mutate disabled>اعتماد المخطط</button></section><section class="cw-card cw-chat-card"><h2>تعديل بالكتابة</h2><form id="cwChatForm"><label for="cwChat">ما الذي تريد تغييره؟</label><textarea id="cwChat" rows="3" maxlength="6000" placeholder="مثال: انقل منطقة التجهيز بجوار الشحن، مع الحفاظ على الأقفال الحالية."></textarea><p class="cw-muted">يستخدم حتى 3 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية، وتؤكده قبل إرساله. كل تعديل يصبح مسودة جديدة، والأقفال محفوظة.</p><button id="cwChatSubmit" type="submit" data-mutate>إرسال التعديل</button><p id="cwChatHint" class="cw-muted" hidden></p></form></section><details id="cwMore" class="cw-card cw-more cw-advanced-tools"><summary>أدوات متقدمة</summary><div id="cwMoreBody"><div class="cw-actions"><button id="cwRestore" data-mutate>استعادة كمسودة جديدة</button></div><button id="cwCompare">عرض المقارنة</button><label class="cw-check"><input id="cwEngineerIds" type="checkbox">إظهار المعرّفات الهندسية (للمهندس)</label><details><summary>مصادر المتطلبات وفرق النسخ</summary><pre id="cwRequirementEvidence"></pre><pre id="cwDiff"></pre></details></div></details></div></section>
   <section data-step-panel="4" hidden class="cw-card cw-final"><h2>المخطط المعتمد</h2><p id="cwExportNote"></p><button id="cwCompleteOpenings" type="button" class="cw-primary" data-mutate hidden>إكمال قيم المجسّم</button><button id="cwShow3D" class="cw-primary" disabled>عرض المجسّم ثلاثي الأبعاد</button><div id="cwViewer" hidden aria-label="عارض النسخة المعتمدة"></div><h3 class="cw-downloads-title">تنزيل</h3><div class="cw-actions cw-downloads" role="group" aria-label="تنزيل ملفات النسخة"><button data-format="pdf" disabled>المخطط PDF</button><button data-format="svg" disabled>صورة الدور SVG</button><button data-format="svg" data-levels="all" disabled>كل الأدوار SVG</button></div><details class="cw-more"><summary>ملفات للمهندس</summary><div class="cw-actions" role="group" aria-label="ملفات للمهندس"><button id="cwReceiptDownload" type="button" hidden>بيان آخر ملف (JSON)</button><button data-format="dxf" disabled>DXF</button><button data-format="dxf" data-levels="all" disabled>DXF كل الأدوار</button><button data-format="ifc" disabled>IFC4</button><button data-format="gltf" disabled>3D (glTF)</button><button data-format="review">ملف مراجعة</button></div><p class="cw-muted">ملفات PDF وSVG وDXF لوحات بمقياس رسم قياسي: جدران بسماكتها في النموذج، وأبواب ونوافذ وفتحات بلا أبواب ودرج، وأبعاد بالمتر وأبعاد الأرض، والغرف بمقاساتها كما في التصميم ومساحاتها الصافية في جدول المساحات. اتجاه فتح الأبواب افتراض رسم. «كل الأدوار» يضع أدوار النسخة كلها في ملف واحد، وفي DXF كل دور على طبقاته (L0- وL1-). IFC4 يصدّر الجدران والأبواب والنوافذ والبلاطات والدرج والفراغات بمساحاتها الصافية والإجمالية، والسطح كمنطقة مرجعية، وما لا يصدّره مذكور في بيانه. ليست مخططات تنفيذية أو نموذجًا إنشائيًا.</p></details></section>
   <dialog id="cwPaidConfirm" class="cw-dialog" aria-labelledby="cwPaidConfirmTitle"><form method="dialog"><h2 id="cwPaidConfirmTitle">بدء توليد بالذكاء الاصطناعي؟</h2><p id="cwPaidConfirmText"></p><div class="cw-actions"><button id="cwConfirmGenerate" value="go" class="cw-primary">ابدأ التوليد</button><button id="cwCancelGenerate" value="cancel">ليس الآن</button></div></form></dialog>
   <footer><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a></footer>`;
@@ -2014,6 +2148,7 @@ function mount(){
   $('cwDismissJob').addEventListener('click',()=>{stopProgress();pendingJob=null;failedJob=null;$('cwResumeJob').hidden=true;clearTimeout(pollTimer);try{localStorage.removeItem(jobKey());}catch(e){}$('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;setBusy(false);status('انتهت المتابعة. تحقق من آخر نسخة قبل بدء مقترح جديد.');});
   $('cwRevision').addEventListener('change',()=>{syncApproval();run(()=>refresh($('cwRevision').value,true));});
   $('cwLevel').addEventListener('change',()=>{draw();planUpload.review(state,packet?.projections?.[Number($('cwLevel').value)]?.level_index??0);});
+  wirePlanZoom();
   try{$('cwEngineerIds').checked=localStorage.getItem('acs_engineer_ids')==='1';}catch(e){}
   $('cwEngineerIds').addEventListener('change',()=>{
     try{localStorage.setItem('acs_engineer_ids',$('cwEngineerIds').checked?'1':'0');}catch(e){}

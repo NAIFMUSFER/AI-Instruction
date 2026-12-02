@@ -195,6 +195,40 @@ def box(cx, cy, cz, ex, ey, ez):
             np.array(uv, np.float32), np.array(idx, np.uint32))
 
 
+def wedge(x0, x1, z0, z1, y0, ylow, yhigh, direction):
+    """A ramp's solid: the plan rect [x0, x1] x [z0, z1] from y0 up to a top that
+    climbs from ``ylow`` to ``yhigh`` towards ``direction`` (N: -z, S: +z, W: -x,
+    E: +x). Flat faces, each with its own normal, like a box."""
+    def top(x, z):
+        t = {"E": (x - x0) / (x1 - x0), "W": (x1 - x) / (x1 - x0),
+             "S": (z - z0) / (z1 - z0), "N": (z1 - z) / (z1 - z0)}[direction]
+        return ylow + (yhigh - ylow) * t
+    corners = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+    up = [(x, top(x, z), z) for x, z in corners]
+    down = [(x, y0, z) for x, z in corners]
+    # Wound so that each face's normal points out of the solid.
+    faces = [[down[0], down[1], down[2], down[3]], [up[0], up[3], up[2], up[1]]]
+    for k in range(4):
+        a, b = k, (k + 1) % 4
+        faces.append([down[a], up[a], up[b], down[b]])
+    pos, nrm, uv, idx = [], [], [], []
+    for face in faces:
+        p = np.array(face, np.float64)
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        if np.linalg.norm(n) < 1e-12:
+            n = np.cross(p[2] - p[0], p[3] - p[0])
+        length = np.linalg.norm(n)
+        if length < 1e-12:     # a side of zero height (the low end on the ground)
+            continue
+        n = n / length
+        base = len(pos)
+        for k, v in enumerate(face):
+            pos.append(v); nrm.append(tuple(n)); uv.append(_UV[k])
+        idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+    return (np.array(pos, np.float32), np.array(nrm, np.float32),
+            np.array(uv, np.float32), np.array(idx, np.uint32))
+
+
 class Builder:
     """يجمّع أجزاء (صناديق) بمواد وأسماء، ثم يصدّرها glTF."""
     def __init__(self):
@@ -226,6 +260,13 @@ class Builder:
                 vectors[:, 0] = x*c - z*sn + origin[0]
                 vectors[:, 2] = x*sn + z*c + origin[1]
         self.parts.append((p, n, u, i, mat, name))
+        return len(self.parts) - 1
+
+    def add_wedge(self, rect, y0, ylow, yhigh, direction, mat, name):
+        x, z, w, d = rect
+        if w <= 0 or d <= 0 or max(ylow, yhigh) <= y0:
+            return None
+        self.parts.append(wedge(x, x + w, z, z + d, y0, ylow, yhigh, direction) + (mat, name))
         return len(self.parts) - 1
 
     def add_door_box(self, cx, cy, cz, ex, ey, ez, mat, name,
@@ -1039,15 +1080,16 @@ def build_site_plane(bld, defaults):
     d = float(site.get("d") or 0.0)
     if not (w > 0 and d > 0):
         return False
+    ground = site_ground_top(site)
     pools = [f["rect"] for f in site_plan(site) if f["kind"] == "pool"]
     if not pools:
-        bld.add_box(w / 2.0, -0.1 - 0.025, d / 2.0, w, 0.05, d,
+        bld.add_box(w / 2.0, ground - 0.025, d / 2.0, w, 0.05, d,
                     "floor", "SITE|GROUND|plane|0")
         return True
     # A pool is dug into the plot, so the ground stays open over each basin
     # (the same axis-aligned strips that open a slab over a stair void).
     for k, s in enumerate(PBR.slab_strips(0.0, 0.0, w, d, pools)):
-        bld.add_box(s[0] + s[2] / 2.0, -0.1 - 0.025, s[1] + s[3] / 2.0, s[2], 0.05, s[3],
+        bld.add_box(s[0] + s[2] / 2.0, ground - 0.025, s[1] + s[3] / 2.0, s[2], 0.05, s[3],
                     "floor", "SITE|GROUND|plane|%d" % k)
     return True
 
@@ -1059,7 +1101,12 @@ def build_site_plane(bld, defaults):
 # only the plot, so the pool never appeared. The site is read once, by
 # acs_site_features (the twin of siteFeatures() in the page's ground-floor plan),
 # so the plan, the sheets and the 3D agree on what the site holds.
-SITE_GROUND_TOP = -0.1          # top face of SITE|GROUND|plane (centre -0.125, 0.05 thick)
+SITE_GROUND_TOP = SITE.DEFAULT_GROUND_TOP   # top face of SITE|GROUND|plane (centre -0.125, 0.05 thick)
+# The top of SITE|GROUND|plane: the natural ground the site states (``ground_level_m``,
+# e.g. the clinic's −0.45 under its +0.00 floor) when it lies at or below
+# SITE_GROUND_TOP, else SITE_GROUND_TOP as before (launch test C-2: the approved 3D
+# showed no plinth for the ramp and steps to climb).
+site_ground_top = SITE.ground_top
 # kind -> (material, thickness above the ground top). Distinct heights keep an
 # overlap readable in the plan's order: paving, then deck, then green on top.
 SITE_SURFACES = {"paving": ("paving", 0.02), "deck": ("deck_wood", 0.03), "green": ("grass", 0.04)}
@@ -1096,7 +1143,8 @@ SITE_NOTES_AR = {
     "not_drawn": "عناصر في الموقع لم تُرسم في المجسّم لأن موضعها غير محدد أو خارج الأرض: %s.",
 }
 SITE_KIND_AR = {"pool": "مسبح", "green": "مساحة خضراء", "deck": "سطح خارجي", "paving": "ممر أو رصف",
-                "gate": "بوابة"}
+                "gate": "بوابة", "ramp": "منحدر", "steps": "درج"}
+SITE_ACCESS_MAT = "concrete_m"   # a ramp's and steps' solid (the gate markers' concrete)
 
 
 def site_report_extras(report):
@@ -1113,9 +1161,8 @@ def site_report_extras(report):
     return dict(report, schema=SITE_REPORT_SCHEMA, notes_ar=notes)
 
 
-def build_site_gates(bld, gates):
+def build_site_gates(bld, gates, ground=SITE_GROUND_TOP):
     """A low marker per gate on the plot line, inside the plot; returns them as reported."""
-    ground = SITE_GROUND_TOP
     inward = {"N": (0.0, 1.0), "S": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}
     out = []
     for k, gate in enumerate(gates):
@@ -1152,8 +1199,11 @@ def build_site_features(bld, defaults):
     if hasattr(bld, "site_report"):
         bld.site_report = report
     pools = [f["rect"] for f in plan if f["kind"] == "pool"]
-    ground = SITE_GROUND_TOP
+    ground = site_ground_top(defaults["site"])
     for f in plan:
+        if f["kind"] in SITE.ACCESS_KINDS:
+            build_site_access(bld, f, ground)
+            continue
         x, z, w, d = f["rect"]
         name = "SITE|%s|%s" % (f["kind"], f["id"])
         source = {"kind": f["kind"], "id": f["source_id"], "name": f["name"]}
@@ -1172,11 +1222,60 @@ def build_site_features(bld, defaults):
                       "water", name + "|water", source)
             continue
         mat, height = SITE_SURFACES[f["kind"]]
+        # A landing or path stated at a level above the ground (the clinic's landings
+        # at +0.00 on its −0.45 ground) is solid from the ground up to that level.
+        level = f.get("level_m")
+        if level is not None and level > ground + height:
+            height = level - ground
         for k, s in enumerate(PBR.slab_strips(x, z, w, d, pools)):
             _site_box(bld, s[0] + s[2] / 2.0, ground + height / 2.0, s[1] + s[3] / 2.0, s[2], height, s[3],
                       mat, "%s|%d" % (name, k), source)
-    report["gates"] = build_site_gates(bld, gates)
+    report["gates"] = build_site_gates(bld, gates, ground)
     return len(plan)
+
+
+def build_site_access(bld, f, ground):
+    """A ramp or steps on the plot, solid from the ground: a ramp's top climbs from
+    its low end (from_m) to its high end (to_m) the way its direction says; steps are
+    one block per riser, each the next riser higher. Without a stated direction a
+    ramp is drawn level at its high end (the way up is not invented); a low end below
+    the ground starts at the ground."""
+    x, z, w, d = f["rect"]
+    name = "SITE|%s|%s" % (f["kind"], f["id"])
+    high = f["to_m"] if f.get("to_m") is not None else 0.0
+    low = f["from_m"] if f.get("from_m") is not None else ground
+    low, high = max(low, ground), max(high, ground)
+    direction = f.get("direction")
+    source = {"kind": f["kind"], "id": f["source_id"], "name": f["name"], "from_m": f.get("from_m"),
+              "to_m": f.get("to_m"), "direction": direction}
+    if high - ground < 0.02:
+        high = ground + 0.02            # a ramp or steps on the ground still shows
+    if f["kind"] == "ramp" or direction is None or not f.get("risers"):
+        source["slope"] = f.get("slope") if f["kind"] == "ramp" else None
+        if direction is None or high - low < 1e-6:
+            _site_box(bld, x + w / 2.0, (ground + high) / 2.0, z + d / 2.0, w, high - ground, d,
+                      SITE_ACCESS_MAT, name + "|0", source)
+            return
+        index = bld.add_wedge([x, z, w, d], ground, low, high, direction, SITE_ACCESS_MAT, name + "|0")
+        sources = getattr(bld, "_site_sources", None)
+        if index is not None and isinstance(sources, dict):
+            sources[index] = source
+        return
+    n = f["risers"]
+    source["risers"] = n
+    along_z = direction in ("N", "S")
+    length = d if along_z else w
+    step = length / n
+    for k in range(n):
+        top = low + (high - low) * (k + 1) / n
+        # Block k covers the k-th tread from the low end, up to its riser's top.
+        start = k * step if direction in ("S", "E") else length - (k + 1) * step
+        if along_z:
+            cx, cz, ex, ez = x + w / 2.0, z + start + step / 2.0, w, step
+        else:
+            cx, cz, ex, ez = x + start + step / 2.0, z + d / 2.0, step, d
+        _site_box(bld, cx, (ground + top) / 2.0, cz, ex, top - ground, ez, SITE_ACCESS_MAT,
+                  "%s|%d" % (name, k), source)
 
 
 # ---------------------------------------------------------------------------
@@ -1444,6 +1543,16 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
     for k, s in enumerate(strips):
         bld.add_box(s[0] + s[2] / 2.0, base_y - slab_t / 2.0, s[1] + s[3] / 2.0,
                     s[2], slab_t, s[3], "floor", "FLOOR|%s|slab|%d" % (fkey, k))
+    # The plinth: a ground floor at +0.00 over natural ground the site states lower
+    # (the clinic's −0.45) stands on a solid base down to that ground, which its
+    # ramp and steps climb (launch test C-2). None where the ground is not stated.
+    plinth = defaults.get("site_ground")
+    if (plinth is not None and abs(base_y) < 1e-9 and level.get("kind") != "roof"
+            and plinth < base_y - slab_t - 1e-6):
+        height = base_y - slab_t - plinth
+        for k, s in enumerate(strips):
+            bld.add_box(s[0] + s[2] / 2.0, plinth + height / 2.0, s[1] + s[3] / 2.0,
+                        s[2], height, s[3], "floor", "FLOOR|%s|slab|plinth_%d" % (fkey, k))
     for room, off in zip(rooms, offsets):
         if not off:
             continue
@@ -1498,6 +1607,11 @@ def compile_building(data, out_path):
             defaults["plate_outset"] = float(defaults["wall_t"]) / 2.0
         except (TypeError, ValueError):
             pass
+    # The natural ground the site states, when it lies below the default ground
+    # top: the ground floor then stands on a plinth (build_level).
+    if isinstance(defaults["site"], dict) and SITE.ground_level(defaults["site"]) is not None \
+            and site_ground_top(defaults["site"]) < SITE_GROUND_TOP:
+        defaults["site_ground"] = site_ground_top(defaults["site"])
     # مستوى الموقع العرضي أولاً، ثم ألواح الأدوار ببصمة غرف كل دور فوقه
     build_site_plane(bld, defaults)
     # ثم ما في الموقع خارج المبنى (مسابح وحدائق وأسطح وممرات)، إن وُجد

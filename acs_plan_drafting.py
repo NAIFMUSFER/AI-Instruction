@@ -472,6 +472,24 @@ def _point(axis: str, u: float, v: float) -> list:
     return [_q(u), _q(v)] if axis == "x" else [_q(v), _q(u)]
 
 
+# Launch test 2026-12-02 (C-3): the clinic's designer named its outside door
+# «مخرج الطوارئ», and the approved plan, PDF, SVG and DXF drew it as a plain door.
+# An outside door named as an emergency exit (or of kind exit / emergency_exit /
+# fire_exit, the warehouse's escape doors) is labelled «مخرج طوارئ» outside it.
+EXIT_LABEL = "مخرج طوارئ"
+_EXIT_NAME = re.compile(r"طوارئ|طوارىء|emergency|fire\s*exit|escape", re.I)
+EXIT_KINDS = frozenset({"exit", "emergency_exit", "fire_exit"})
+
+
+def is_emergency_exit(door) -> bool:
+    """A door named as an emergency exit, or of an exit kind."""
+    if not isinstance(door, dict):
+        return False
+    name = door.get("name")
+    return (isinstance(name, str) and bool(_EXIT_NAME.search(name))) \
+        or str(door.get("kind") or "").strip().lower() in EXIT_KINDS
+
+
 def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, element_ids: dict, level: dict,
               extras: dict | None = None):
     """Doors, windows and docks as drawn. ``extras`` (optional) receives, in the
@@ -530,6 +548,8 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
         thick = t if _covered(runs, axis, fixed, uc) else 0.0
         sides = _adjacent(rooms, axis, fixed, a, b)
         hosts = [r["room"] for r in group["records"]]
+        # An outside door has a room on one side only; the label goes on the other.
+        outward = -next(iter(sides)) if len(sides) == 1 else None
         if not sides:
             sides = {1: hosts[0]}
         ranked = sorted(sides.items(), key=lambda kv: (-_room_rank(kv[1], industrial),
@@ -569,6 +589,9 @@ def _openings(model: dict, rooms: list, runs: list, snap: _Snap, t: float, eleme
             "rooms": sorted({r["room"]["id"] for r in group["records"]}),
             "source_ids": sorted({r["source_id"] for r in group["records"] if r["source_id"]}),
         })
+        if outward is not None and any(is_emergency_exit(r["item"]) for r in group["records"]):
+            doors[-1]["exit_label"] = EXIT_LABEL
+            doors[-1]["outward"] = outward
     windows = []
     for group in grouped("windows"):
         axis, fixed, uc, width = group["axis"], group["fixed"], group["uc"], group["w"]
@@ -761,7 +784,11 @@ def stair_room_links(model: dict, level: dict, room: dict) -> dict:
     own finished floor (split levels included)."""
     from acs_geometry_contract import room_floor_offset
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
-    rows = _elevations(model)
+    # A roof level without this core is passed over: a lower roof (acs_roof, launch
+    # test W-4) between two floors of a building never cuts its stairs.
+    rows = [(e, lv) for e, lv in _elevations(model)
+            if lv is level or lv.get("kind") != "roof"
+            or any(_same_core(room, r) for r in (model["floors"].get(lv.get("template")) or {}).get("rooms") or [])]
     position = next((i for i, (_, lv) in enumerate(rows) if lv is level or lv.get("index") == level.get("index")), None)
     out = {"above": None, "below": None}
     if position is None:
@@ -1040,12 +1067,16 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
     if level.get("kind") != "roof":
         return [], []
     from acs_geometry_contract import room_floor_offset
-    rows = _elevations(model)
+    # The floor below is the storey under this roof (another roof in between, a lower
+    # roof of acs_roof, is not a floor stairs rise from).
+    rows = [(e, lv) for e, lv in _elevations(model) if lv is level or lv.get("kind") != "roof"]
     position = next((i for i, (_, lv) in enumerate(rows) if lv is level or lv.get("index") == level.get("index")), None)
     if not position:
         return [], []
     roof_at = rows[position][0]
     below_at, below = rows[position - 1]
+    decks = [r["rect"] for r in rooms if isinstance(r, dict) and isinstance(r.get("rect"), list)
+             and len(r["rect"]) == 4 and all(_num(v) for v in r["rect"])]
     fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
     industrial = str((model.get("meta") or {}).get("type", "residential")).lower() in INDUSTRIAL_TYPES
     items, skipped = [], []
@@ -1058,6 +1089,9 @@ def _roof_arrivals(model: dict, level: dict, rooms: list, drawn: list, half: flo
         if any(_same_core(room, other) for other in rooms):
             continue  # the roof's own stair room is drawn as every other floor's
         x, z, w, d = rect
+        if decks and not any(min(x + w, a[0] + a[2]) - max(x, a[0]) > TOL and min(z + d, a[1] + a[3]) - max(z, a[1]) > TOL
+                             for a in decks):
+            continue  # not under this roof's deck
         if any(x < s["landing_center"][0] < x + w and z < s["landing_center"][1] < z + d for s in drawn):
             continue  # already drawn here (a U-stair contract arriving on the roof)
         floor_at = below_at + room_floor_offset(room, below_at, fh)[0]
@@ -1379,9 +1413,45 @@ def schedule_tags(draft: dict) -> list:
 # acs_site_features reads the site once for the page's plan, the 3D model and
 # these sheets: pools, gardens, decks and paving as toned areas, gates as
 # markers on the plot line.
-SITE_PAINT_ORDER = {"paving": 0, "deck": 1, "green": 2, "pool": 3}   # as the page paints them
+SITE_PAINT_ORDER = {"paving": 0, "deck": 1, "green": 2, "pool": 3, "ramp": 4, "steps": 4}   # as the page paints them
 SITE_LABEL_MIN_AREA_M2 = 1.5                                          # as the page labels them
-SITE_WORDS = {"pool": "مسبح", "green": "حديقة", "deck": "سطح خارجي", "paving": "أرضية مرصوفة"}
+SITE_WORDS = {"pool": "مسبح", "green": "حديقة", "deck": "سطح خارجي", "paving": "أرضية مرصوفة",
+              "ramp": "منحدر", "steps": "درج"}
+
+
+def _access_label(f) -> str:
+    """A ramp's or steps' name as drawn: «منحدر ذوي الإعاقة، ميل 1:12», «درجات المدخل، 3 قوائم»."""
+    name = f["name"] or SITE_WORDS[f["kind"]]
+    if f["kind"] == "ramp" and f.get("slope"):
+        return "%s، ميل %s" % (name, f["slope"])
+    if f["kind"] == "steps" and f.get("risers"):
+        n = f["risers"]
+        return "%s، %s" % (name, "قائمة واحدة" if n == 1 else "قائمتان" if n == 2 else "%d قوائم" % n
+                           if n <= 10 else "%d قائمة" % n)
+    return name
+
+
+def _access_marks(f) -> dict:
+    """The way up of a ramp or steps on the plan: an arrow from the low end to the
+    high end along its direction, and for steps a line at each tread's edge."""
+    x, z, w, d = f["rect"]
+    direction = f.get("direction")
+    if direction is None:
+        return {"arrow": None, "treads": []}
+    along_z = direction in ("N", "S")
+    length = d if along_z else w
+    sign = 1.0 if direction in ("S", "E") else -1.0
+    cx, cz = x + w / 2, z + d / 2
+    lo = -sign * (length / 2 - min(0.15, length / 6))
+    hi = sign * (length / 2 - min(0.15, length / 6))
+    arrow = ([_q(cx), _q(cz + lo)], [_q(cx), _q(cz + hi)]) if along_z else ([_q(cx + lo), _q(cz)], [_q(cx + hi), _q(cz)])
+    treads = []
+    n = f.get("risers") if f["kind"] == "steps" else None
+    if n and n > 1:
+        for k in range(1, n):
+            t = (z if along_z else x) + length * k / n
+            treads.append([[_q(x), _q(t)], [_q(x + w), _q(t)]] if along_z else [[_q(t), _q(z)], [_q(t), _q(z + d)]])
+    return {"arrow": [list(arrow[0]), list(arrow[1])], "treads": treads}
 
 
 def _site_label_band(rect, pools) -> list:
@@ -1431,6 +1501,8 @@ def _site(model: dict, level: dict):
             continue
         if f["kind"] == "pool":
             label = "%s %s × %s م" % (f["name"] or "مسبح", "%g" % w, "%g" % d)
+        elif f["kind"] in SITE.ACCESS_KINDS:
+            label = _access_label(f)
         else:
             label = f["name"] if f["kind"] != "paving" else ""
         band = _site_label_band(f["rect"], [] if f["kind"] == "pool" else pools)
@@ -1442,6 +1514,13 @@ def _site(model: dict, level: dict):
                  "label_fit_w_m": _q(band[2] - band[0])}
         if f["kind"] == "pool":
             entry["depth_m"] = _q(f["depth"])
+        if f["kind"] in SITE.ACCESS_KINDS:
+            entry.update({"from_m": f["from_m"], "to_m": f["to_m"], "direction": f["direction"]})
+            entry["risers" if f["kind"] == "steps" else "slope"] = f["risers" if f["kind"] == "steps" else "slope"]
+            entry.update(_access_marks(f))
+            if d > w * 1.5:   # a long narrow ramp along z: its name runs along it
+                entry["label_vertical"] = True
+                entry["label_fit_h_m"] = _q(band[3] - band[1])
         if f.get("parking"):
             # A parking bay is named «موقف» (numbered when the plot has several);
             # plan_ops fits the name inside the bay, clear of every other lettering.
@@ -1676,19 +1755,37 @@ def _site_ops(site, paper: Paper, ops: dict) -> None:
         return
     sizes = STD.TEXT_HEIGHT_MM
     for f in site["features"]:
-        layer = STD.SITE_KIND_LAYERS[f["kind"]]
+        layer = STD.site_kind_layer(f["kind"])
         meta = {"site_kind": f["kind"], "site_id": f["id"], "site_name": f["name"]}
         ops["site"].append(dict({"op": "fill", "layer": layer, "loops": f["loops"], "space": "model"}, **meta))
         ops["site"].append(dict({"op": "loops", "layer": layer, "loops": f["loops"], "space": "model"}, **meta))
+        for a, b in f.get("treads") or []:
+            ops["site"].append(dict(_line(layer, a, b), **meta))
+        if f.get("arrow"):
+            # The way up: a line from the low end with a head at the high end.
+            (ax, az), (bx, bz) = f["arrow"]
+            length = math.hypot(bx - ax, bz - az)
+            if length > 1e-6:
+                ux, uz = (bx - ax) / length, (bz - az) / length
+                head = min(paper.m(2.0), length / 3)
+                ops["site"].append(dict(_line(layer, [ax, az], [bx, bz]), **meta))
+                for side in (1.0, -1.0):
+                    ops["site"].append(dict(_line(layer, [bx, bz], [bx - head * (ux - side * uz * 0.6),
+                                                                    bz - head * (uz + side * ux * 0.6)]), **meta))
         if f["label"]:
             size = sizes["room_area"]
-            room = f["label_fit_w_m"] * paper.k - 2.0
+            vertical = bool(f.get("label_vertical"))
+            room = (f["label_fit_h_m"] if vertical else f["label_fit_w_m"]) * paper.k - 2.0
             width = text_width_mm(f["label"], size)
             if width > room > 0:
                 size = max(sizes["minimum"], size * room / width)
             cx, cy = paper.to_paper(f["label_at"])
-            text = _text("A-SITE-IDEN", f["label"], paper.to_model((cx, cy + size / 2)), round(size, 3), halo=True,
-                         role="site_" + f["kind"])
+            if vertical:
+                text = _text("A-SITE-IDEN", f["label"], paper.to_model((cx + size / 2, cy)), round(size, 3),
+                             rotate=90.0, halo=True, role="site_" + f["kind"])
+            else:
+                text = _text("A-SITE-IDEN", f["label"], paper.to_model((cx, cy + size / 2)), round(size, 3),
+                             halo=True, role="site_" + f["kind"])
             text["optional"] = True  # a name the PDF font cannot draw drops its label, never the sheet
             ops["site_texts"].append(text)
     inward = {"N": (0.0, 1.0), "S": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}
@@ -1931,6 +2028,9 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
             ops["lines"].append({"op": "arc", "layer": "A-DOOR-SWNG", "c": leaf["hinge"], "r": leaf["radius"],
                                  "from": leaf["open"], "to": leaf["closed"], "space": "model",
                                  "source_ids": door["source_ids"]})
+    for door in draft["doors"]:
+        if door.get("exit_label"):
+            ops["texts"].append(_exit_label(door, paper))
     for dock in draft["docks"]:
         axis, f, a, b, t = dock["axis"], dock["fixed"], dock["a"], dock["b"], dock["wall_thickness"]
         for v in ((-t / 2, t / 2) if t else (0.0,)):
@@ -1969,6 +2069,21 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
     _parking_labels(draft, paper, ops, taken)
     ops["rooms"] = room_ops
     return ops
+
+
+def _exit_label(door: dict, paper: Paper) -> dict:
+    """«مخرج طوارئ» just outside an emergency exit door, along its wall (C-3)."""
+    size = STD.TEXT_HEIGHT_MM["note"]
+    axis, f, t, out = door["axis"], door["fixed"], door["wall_thickness"], door["outward"]
+    mid = (door["a"] + door["b"]) / 2
+    gap = t / 2 + paper.m(1.0)
+    if axis == "x":
+        # Above a north wall the baseline sits at the gap; below a south wall the text hangs from it.
+        v = f + out * gap + (0.0 if out < 0 else paper.m(size))
+        return _text("A-ANNO-TEXT", door["exit_label"], _point(axis, mid, v), size, halo=True, role="exit_label")
+    v = f + out * gap + (paper.m(size) if out < 0 else 0.0)
+    return _text("A-ANNO-TEXT", door["exit_label"], _point(axis, mid, v), size, rotate=90.0, halo=True,
+                 role="exit_label")
 
 
 def _north_arrow(cx: float, cy: float, deg: float = 0) -> list:
@@ -2246,8 +2361,10 @@ def summary(draft: dict, sheet: dict) -> dict:
         out["counts"].update({"site_pools": kinds.count("pool"), "site_gardens": kinds.count("green"),
                               "site_decks": kinds.count("deck"), "site_paving": kinds.count("paving"),
                               "site_gates": len(site["gates"])})
+        if "ramp" in kinds or "steps" in kinds:   # only a sheet that draws them reports them
+            out["counts"].update({"site_ramps": kinds.count("ramp"), "site_steps": kinds.count("steps")})
         labelled = site["gates"] or any(f["label"] for f in site["features"])
-        out["site_layers"] = sorted({STD.SITE_KIND_LAYERS[k] for k in kinds}
+        out["site_layers"] = sorted({STD.site_kind_layer(k) for k in kinds}
                                     | ({"A-SITE-GATE"} if site["gates"] else set())
                                     | ({"A-SITE-IDEN"} if labelled else set()))
     return out
