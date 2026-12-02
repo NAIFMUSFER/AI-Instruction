@@ -17,6 +17,9 @@ EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
 SINGLE_DWELLING = 'single_dwelling'
 APARTMENTS = 'apartments'
+# A building for another use (a clinic, a warehouse, an office…): no dwelling, so
+# neither the villa program nor the apartment rules apply to it.
+NON_DWELLING = 'non_dwelling'
 
 # A reviewer that only receives the model (the plan review verifier) reads the
 # revision's own brief and requirements from here. Unset, only the building's
@@ -49,6 +52,35 @@ _HOUSE = _words(['فيلا', _feminine('فيل'), _feminine('فل'), 'بيت', '
 _APARTMENT = _words([_feminine('شق', True), 'شقق', _feminine('عمار', True), 'عمائر',
                      'apartments?', 'flats?', 'condo(?:minium)?s?'])
 _UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units', re.I)
+# Launch test 2026-12-02: a dental clinic, its rooms one unit, was read as a house
+# and its approval blocked by «المسكن بلا حمام». A building declared (meta.type) or
+# described for another use holds no dwelling. Whole words, as above; a villa's
+# «مكتب» or «مستودع» room never decides, as a house or apartment word wins first.
+_OTHER_USE_TYPES = frozenset({
+    'clinic', 'clinics', 'polyclinic', 'hospital', 'medical', 'healthcare', 'warehouse', 'warehouses',
+    'storage', 'logistics', 'industrial', 'factory', 'workshop', 'office', 'offices', 'commercial',
+    'retail', 'shop', 'shops', 'showroom', 'mall', 'restaurant', 'cafe', 'hotel', 'school', 'mosque',
+    'gym', 'عيادة', 'مستشفى', 'مستودع', 'مخزن', 'مكتب', 'مكاتب', 'تجاري', 'مصنع', 'ورشة', 'فندق',
+    'مدرسة', 'مسجد', 'مطعم', 'معرض'})
+_OTHER_USE = _words([_feminine('عياد', True), 'عيادات', 'مستوصف', 'مستشفى', 'مستشفيات', r'مجمع\s+طبي',
+                     'مستودع', 'مستودعات', 'مخازن', 'مصنع', 'ورش' + '[ةه]', 'مكاتب', r'مبنى\s+إداري',
+                     'فندق', 'مدرس[ةه]', 'مسجد', 'مطعم', 'معرض', 'clinic', 'hospital', 'warehouse',
+                     'factory', r'office\s+building', 'hotel', 'school', 'mosque'])
+
+
+def _other_use(building, said, text):
+    """True for a building of another use: its declared type names one (and no
+    dwelling), or, with no type, its brief names one and no house or apartment."""
+    from acs_drafting_standards import residential_type
+    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
+    declared = meta.get('type')
+    if isinstance(declared, str) and declared.strip():
+        words = set(re.findall(r'[^\W\d_]+', declared.lower()))
+        if not residential_type(declared) and words & _OTHER_USE_TYPES:
+            return True
+        if residential_type(declared):
+            return False
+    return said is None and isinstance(text, str) and bool(_OTHER_USE.search(text))
 # A roof stair or lift housing is not a house.
 _CORE_HOUSING = re.compile(r'بيت\s+(?:ال)?(?:درج|سلم|مصعد)')
 # The signed-in form appends «نوع المشروع: سكني / عمارة / فيلا» to every
@@ -71,7 +103,8 @@ def _unit_ids(rooms):
 
 
 def dwelling_kind(building, brief=None, requirements=None):
-    """Return SINGLE_DWELLING for one villa/house, otherwise APARTMENTS.
+    """Return SINGLE_DWELLING for one villa/house, NON_DWELLING for a building of
+    another use (a clinic, a warehouse…), otherwise APARTMENTS.
 
     Apartment evidence always wins: two dwellings on one floor, a dwelling on a
     template repeated over several storeys, an apartment brief, or a confirmed
@@ -97,6 +130,8 @@ def dwelling_kind(building, brief=None, requirements=None):
         house_ids |= ids
         rooms += floor['rooms']
     said = _brief_says(brief) if isinstance(brief, str) else None
+    if _other_use(building, said, brief):
+        return NON_DWELLING
     if said == APARTMENTS:
         return APARTMENTS
     units = [r.get('expected') for r in requirements or [] if isinstance(r, dict) and r.get('metric') == 'unit_count']
