@@ -38,6 +38,20 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   const note = document.createElement('p');
   note.id = 'cwParkingNote'; note.className = 'cw-muted'; note.hidden = true;
   $('cwConfirmed')?.closest?.('label')?.before?.(note);
+  // Owner launch test 2026-12-02 (A-2): «3 أدوار، شقتان في كل دور» became 4 flats over pilotis
+  // parking without a word. When parking under the building would take the ground floor's
+  // flats, the page asks: under the building (fewer flats) or in a basement (every flat kept).
+  const ask = document.createElement('div');
+  ask.id = 'cwParkingAsk'; ask.className = 'cw-warning'; ask.hidden = true;
+  ask.setAttribute?.('role', 'group');
+  const askLine = document.createElement('p'); askLine.id = 'cwParkingAskText'; ask.append(askLine);
+  const choice = (id, placement) => {
+    const button = document.createElement('button'); button.id = id; button.type = 'button';
+    button.addEventListener('click', () => { const select = $('cwPlotParking'); if (select) select.value = placement; save(); });
+    ask.append(button); return button;
+  };
+  const underButton = choice('cwParkingAskPilotis', 'pilotis'), basementButton = choice('cwParkingAskBasement', 'none');
+  $('cwConfirmed')?.closest?.('label')?.before?.(ask);
   const fields = ['cwPlotStreet','cwPlotStreet2','cwPlotStreetWidth',...SIDES.map(s => 'cwPlotSetback'+s),'cwPlotCoverage','cwPlotParking','cwPlotParkingCount','cwPlotLanding'];
   const value = id => { const n = $(id); return !n ? '' : n.type === 'checkbox' ? n.checked : n.value; };
   const primary = () => { const v = own ? value('cwPlotStreet') : value('cwStreet'); return SIDES.includes(v) ? v : ''; };
@@ -75,11 +89,26 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     if (fits(front)) return {placement:'front_setback', auto:true};
     if (!program(false).villa && (parseNumber(value('cwLevels')) || 1) >= 2) {
       const under = current('pilotis').p;
+      // The flats on every floor were stated: parking under the building would leave the ground
+      // floor without them. That is the owner's choice, never «تلقائي»'s.
+      const asked = program(false).units, fewer = program(true).units;
+      if (fits(under) && asked != null && fewer != null && fewer < asked) return {placement:'pilotis', auto:true, ask:true, front, under, asked, fewer};
       if (fits(under)) return {placement:'pilotis', auto:true, front, under};
     }
     return {placement:'front_setback', auto:true};
   }
   const flats = n => n === 1 ? 'شقة واحدة' : n === 2 ? 'شقتان' : n >= 3 && n <= 10 ? n+' شقق' : n+' شقة';
+  const stalls = n => n === 1 ? 'موقف واحد' : n === 2 ? 'موقفان' : n >= 3 && n <= 10 ? n+' مواقف' : n+' موقفًا';
+  const floors = n => n === 1 ? 'دور واحد' : n === 2 ? 'دورين' : n >= 3 && n <= 10 ? n+' أدوار' : n+' دورًا';
+  // One set of numbers: the flats asked for and the stalls they need, what the front setback
+  // holds, and what each of the two answers keeps.
+  function askQuestion(r) {
+    const levels = parseNumber(value('cwLevels')) || 1;
+    return 'أين المواقف؟ '+flats(r.asked)+' تحتاج '+stalls(r.front.required)+'، والارتداد الأمامي '
+      +(r.front.capacity > 0 ? 'يتسع لـ'+stalls(r.front.capacity)+' فقط' : 'لا يتسع لأي موقف')+'. اختر: '
+      +'«تحت المبنى (بيلوتي)»: الدور الأرضي للمواقف والمدخل، فتصبح '+flats(r.fewer)+' في الأدوار فوقه تحتاج '+stalls(r.under.required)
+      +'؛ أو «في قبو»: تبقى '+flats(r.asked)+' على '+floors(levels)+'، والقبو لا يُرسم في هذا المقترح.';
+  }
   function autoNote(r) {
     if (!r.auto || r.placement !== 'pilotis') return '';
     const units = program(true).units;
@@ -92,14 +121,20 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     section.hidden = value('cwType') !== 'residential' || value('cwStartMode') === 'upload';
     let p;
     try {
-      const r = resolve(), now = current(r.placement), stated = autoNote(r); p = now.p;
-      $('cwPlotSummary').textContent = summaryText(p, r.placement) + (stated ? ' '+stated : '')
+      const r = resolve(), now = current(r.ask ? 'front_setback' : r.placement), stated = r.ask ? '' : autoNote(r); p = now.p;
+      ask.hidden = section.hidden || !r.ask;
+      if (r.ask) {
+        askLine.textContent = askQuestion(r);
+        underButton.textContent = 'المواقف تحت المبنى ('+flats(r.fewer)+')';
+        basementButton.textContent = 'المواقف في قبو ('+flats(r.asked)+')';
+      }
+      $('cwPlotSummary').textContent = (r.ask ? askQuestion(r) : summaryText(p, r.placement) + (stated ? ' '+stated : ''))
         + (primary() ? '' : ' جهة الشارع غير محددة فنفترض الشمال.');
-      const short = p.ready && p.capacity != null && p.required != null && p.capacity < p.required;
+      const short = !r.ask && p.ready && p.capacity != null && p.required != null && p.capacity < p.required;
       if ($('cwPlotSummary').dataset) $('cwPlotSummary').dataset.parking = short ? 'short' : 'ok';
       alert.textContent = short ? p.warnings.find(w => w.includes('لا يتسع')) : '';
       note.textContent = stated;
-    } catch (e) { $('cwPlotSummary').textContent = e.message; alert.textContent = ''; note.textContent = ''; }
+    } catch (e) { $('cwPlotSummary').textContent = e.message; alert.textContent = ''; note.textContent = ''; ask.hidden = true; }
     alert.hidden = section.hidden || !alert.textContent;
     note.hidden = section.hidden || !note.textContent;
     for (const s of SIDES) $('cwPlotSetback'+s).placeholder = p?.setbacks ? 'افتراضي '+p.setbacks[s] : 'افتراضي';
@@ -136,11 +171,19 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     // «تلقائي» is resolved here: the server receives the placement the page stated.
     command() {
       if (value('cwType') !== 'residential') return {};
-      return {plot:plotCommand(inputs(resolve().placement))};
+      const r = resolve();
+      if (r.ask) throw new Error(askQuestion(r));
+      return {plot:plotCommand(inputs(r.placement))};
     },
-    // The parking placement a request would send now ('front_setback', 'pilotis' or 'none').
+    // The parking placement a request would send now ('front_setback', 'pilotis' or 'none'),
+    // or null while the owner has not answered where the parking goes.
     placement() {
-      try { return resolve().placement; } catch (e) { return chosen() === AUTO_PLACEMENT ? 'front_setback' : chosen(); }
+      try { const r = resolve(); return r.ask ? null : r.placement; } catch (e) { return chosen() === AUTO_PLACEMENT ? 'front_setback' : chosen(); }
+    },
+    // The question step ١ asks before the option cards, or '' (A-2).
+    question() {
+      if (value('cwType') !== 'residential' || section.hidden) return '';
+      try { const r = resolve(); return r.ask ? askQuestion(r) : ''; } catch (e) { return ''; }
     },
     // The server's deterministic plot refusal for this exact request, or null:
     // checked before the paid confirmation ({brief, requirements, plot, program}).

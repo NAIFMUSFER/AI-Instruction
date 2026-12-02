@@ -1,0 +1,218 @@
+// The free reader, the requirements table and step ١ on the launch test's apartment brief
+// (owner launch test 2026-12-02, «إطلاق-عمارة»), on a minimal DOM with the shipped modules.
+// No browser, network or paid call.
+//
+// A-1  «صالة 5 × 4 م، مطبخ 3.5 × 3 م، … رئيسية 4.5 × 4 م» are read as room sizes, offered as
+//      cards, held in the requirements table (width × depth) and sent as stated_room_size_m
+//      rows; this reader and acs_brief_check read the same sizes.
+// A-7  a project reopened on another device restores the owner's own rows and words, not the
+//      chosen card's counts or his «أقبل غرفة بلا نافذة» decisions, so a new generation starts.
+// A-8  «ثلاثة أدوار» is the floor count; a flat's own counts fill the flat fields; each empty
+//      field is asked about once, naming the value the brief gives.
+// A-2  the shipped step-١ submit asks where the parking goes before any card counts the flats.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+import {analyzeBrief, buildBriefProgram, roomSizes} from '../../public/app/core/brief-program.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+let passed = 0;
+const check = async (name, fn) => { await fn(); passed++; console.log('PASS', name); };
+const TEXT = 'عمارة سكنية ثلاثة أدوار على أرض 20 × 25 م، شقتان في كل دور، كل شقة: صالة 5 × 4 م، مطبخ 3.5 × 3 م، '
+  + 'ثلاث غرف نوم منها رئيسية 4.5 × 4 م بدورة مياه، دورتا مياه أخريان. درج مشترك ومصعد.';
+
+await check('the launch brief: floors in words, the plot, the flats, three room sizes and a flat\'s own counts; nothing to ask', () => {
+  const a = analyzeBrief(TEXT);
+  assert.deepEqual(a.candidates.map(c => [c.metric, c.role ?? null, c.sides ?? c.expected, c.source, c.evidence]), [
+    ['level_count', null, 3, 'requested', 'ثلاثة أدوار'],
+    ['site_width_m', null, 20, 'inferred', 'أرض 20 × 25 م'],
+    ['site_depth_m', null, 25, 'inferred', 'أرض 20 × 25 م'],
+    ['unit_count_per_level', null, 2, 'requested', 'شقتان في كل دور'],
+    ['stated_room_size_m', 'living', [5, 4], 'requested', 'صالة 5 × 4'],
+    ['stated_room_size_m', 'kitchen', [3.5, 3], 'requested', 'مطبخ 3.5 × 3'],
+    ['stated_room_size_m', 'master_bedroom', [4.5, 4], 'requested', 'غرف نوم منها رئيسية 4.5 × 4'],
+    ['room_count_per_unit', 'bedroom', 3, 'requested', 'ثلاث غرف نوم'],
+    ['room_count_per_unit', 'bathroom', 3, 'inferred', 'بدورة مياه، دورتا مياه']]);
+  for (const c of a.candidates) assert.equal(Array.from(TEXT).slice(c.source_span.start, c.source_span.end).join(''), c.evidence);
+  const master = a.candidates.find(c => c.role === 'master_bedroom');
+  assert.deepEqual([master.family, master.master, master.count, master.basis, master.label, master.shown],
+    ['bedroom', true, 1, 'clear', 'مقاس غرفة النوم الرئيسية', '4.5 × 4 م صافٍ بين الوجوه الداخلية للجدران']);
+  assert.deepEqual(a.questions, [], 'before: «العدد في «…» لدور أو لشقة…» quoting the whole sentence');
+  // A per-floor count is still a question, never a flat's or the building's.
+  assert.equal(analyzeBrief('في كل دور ٣ غرف نوم').questions.length, 1);
+  for (const [text, n] of [['عمارة من ثلاثة طوابق', 3], ['خمسة أدوار', 5], ['ثلاثة أدوار غير الأرضي', 4]])
+    assert.deepEqual(analyzeBrief(text).candidates.map(c => [c.metric, c.expected]), [['level_count', n]], text);
+});
+
+await check('the free reader and acs_brief_check read the same room sizes', () => {
+  const briefs = [TEXT, readFileSync(path.join(ROOT, 'tests/remediation/fixtures/brief_reader/owner_brief.txt'), 'utf8'),
+    'فيلا: مجلس الرجال ٥ × ٦ م، وغرفتا نوم ٤ × ٤ م، بدون صالة ٤ × ٥ م\nالمطبخ محوري ٣ × ٤ م',
+    'الدور الأرضي: صالة 4.2 × 5 م\nالدور الأول: غرفة النوم الرئيسية 4 × 5 م وجناح رئيسي 4.5 × 5.5 م'];
+  const out = spawnSync('python3', ['-c', 'import sys,json;sys.path.insert(0,' + JSON.stringify(ROOT) + ');import acs_brief_check as B;'
+    + 'print(json.dumps([[[r["family"],bool(r.get("master")),r["sides"],r["count"],r["basis"],r.get("level"),r["evidence"]] '
+    + 'for r in B.extract(b) if r["metric"]=="stated_room_size_m"] for b in json.load(sys.stdin)],ensure_ascii=False))'],
+    {input: JSON.stringify(briefs), encoding: 'utf8', cwd: ROOT});
+  assert.equal(out.status, 0, out.stderr);
+  const python = JSON.parse(out.stdout);
+  briefs.forEach((brief, i) => assert.deepEqual(roomSizes(brief).map(r => [r.family, !!r.master, r.sides, r.count, r.basis, r.level ?? null, r.evidence]),
+    python[i], 'brief ' + i));
+  assert.equal(python[2].length, 3, 'a negated size is not read');
+  assert.deepEqual(python[2].map(r => r[4]), ['clear', 'clear', 'centreline']);
+  assert.deepEqual(python[3].map(r => r[5]), [0, 1, 1], 'a floor heading sets the floor');
+});
+
+await check('a size typed in the table is a stated_room_size_m row with its sides; a wrong one is refused in Arabic', () => {
+  const form = rows => ({brief: TEXT, type: 'residential', width: '20', depth: '25', levels: '3', rows});
+  const p = buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'living', expected: '5 × 4'},
+    {metric: 'stated_room_size_m', role: 'master_bedroom', expected: '٤٫٥ x ٤'}, {metric: 'stated_room_size_m', role: 'bedroom', expected: '3.5*3.6'}]));
+  const sizes = p.requirements.filter(r => r.metric === 'stated_room_size_m');
+  assert.deepEqual(sizes.map(r => [r.role, r.family, r.master ?? false, r.sides, r.basis, r.count, r.expected, r.source_id]), [
+    ['living', 'living', false, [5, 4], 'clear', 1, 20, 'brief:text'],
+    ['master_bedroom', 'bedroom', true, [4.5, 4], 'clear', 1, 18, 'brief:text'],
+    ['bedroom', 'bedroom', false, [3.5, 3.6], 'clear', 1, 12.6, 'brief:form']]);
+  assert.equal(sizes[0].evidence, 'صالة 5 × 4', 'the brief\'s own words when the size is the brief\'s');
+  assert.equal(sizes[2].evidence, 'مقاس غرفة النوم: 3.5 × 3.6 م صافٍ بين الوجوه الداخلية للجدران');
+  assert.ok(p.brief.endsWith('\n' + sizes[2].evidence));
+  assert.throws(() => buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'living', expected: '5'}])), /بالعرض × العمق بالمتر، مثل 5 × 4/);
+  assert.throws(() => buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'stairs', expected: '5 × 4'}])), /اختر نوع الغرفة/);
+  assert.throws(() => buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'living', expected: '70 × 4'}])), /من 0.5 إلى 60 م/);
+  const centre = buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'kitchen', expected: 'محوري 3 × 4'}]));
+  assert.equal(centre.requirements.find(r => r.metric === 'stated_room_size_m').basis, 'centreline');
+  // A size the owner did not add stays out of the rows here; the server reads it (stated_size_rows).
+  assert.ok(buildBriefProgram(form([])).requirements.every(r => r.metric !== 'stated_room_size_m'));
+});
+
+// ── step ١ on a minimal DOM ─────────────────────────────────────────────────
+globalThis.Event = class { constructor(type, o = {}) { this.type = type; this.bubbles = !!o.bubbles; } };
+class El {
+  constructor(tag) { Object.assign(this, {tagName: tag.toUpperCase(), children: [], parent: null, listeners: {}, attrs: {}, dataset: {}, hidden: false, _text: '', value: '', checked: false, className: '', id: '', type: '', placeholder: ''}); }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  set textContent(t) { this._text = String(t); this.children = []; }
+  append(...nodes) { for (const n of nodes) { n.parent?.children.splice(n.parent.children.indexOf(n), 1); n.parent = this; this.children.push(n); } }
+  after(...nodes) { const list = this.parent.children; let i = list.indexOf(this); for (const n of nodes) { n.parent = this.parent; list.splice(++i, 0, n); } }
+  before(...nodes) { const list = this.parent.children; for (const n of nodes) { n.parent = this.parent; list.splice(list.indexOf(this), 0, n); } }
+  remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+  replaceChildren(...nodes) { this.children = []; this._text = ''; this.append(...nodes); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); }
+  dispatchEvent(event) { event.target ??= this; for (let n = this; n; n = n.parent) { for (const fn of n.listeners[event.type] || []) fn(event); if (!event.bubbles) break; } }
+  click() { this.dispatchEvent(new Event('click', {bubbles: true})); }
+  focus() {}
+  matches(sel) {
+    const m = /^([a-z]+)?(?:#([\w-]+))?(?:\.([\w-]+))?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/.exec(sel);
+    if (!m) return false;
+    const attr = m[4] && (m[4].startsWith('data-') ? this.dataset[m[4].slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] : this.attrs[m[4]] ?? this[m[4] === 'for' ? 'htmlFor' : m[4]]);
+    return (!m[1] || this.tagName === m[1].toUpperCase()) && (!m[2] || this.id === m[2]) && (!m[3] || this.className.split(' ').includes(m[3]))
+      && (!m[4] || (m[5] === undefined ? attr !== undefined : attr === m[5]));
+  }
+  closest(sel) { for (let n = this; n; n = n.parent) if (n.matches(sel)) return n; return null; }
+  *walk() { for (const c of this.children) { yield c; yield* c.walk(); } }
+  querySelector(sel) { return [...this.walk()].find(n => n.matches(sel)) || null; }
+}
+globalThis.document = {createElement: tag => new El(tag)};
+const store = new Map();
+globalThis.localStorage = {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)};
+const root = new El('section'), formEl = new El('form'); formEl.id = 'cwBriefForm'; root.append(formEl);
+const node = (tag, id, parent = formEl) => { const n = new El(tag); n.id = id; parent.append(n); return n; };
+const label = new El('label'); label.htmlFor = 'cwBrief'; formEl.append(label);
+for (const id of ['cwType', 'cwBrief']) node(id === 'cwBrief' ? 'textarea' : 'select', id);
+const fieldRow = new El('div'); fieldRow.className = 'cw-fields'; formEl.append(fieldRow);
+for (const id of ['cwWidth', 'cwDepth', 'cwLevels']) node('input', id, fieldRow);
+for (const id of ['cwUnits', 'cwUnitsScope', 'cwCity', 'cwConfirmed', 'cwAddRequirement', 'cwBedrooms', 'cwBathrooms']) node('input', id);
+node('tbody', 'cwRequirements');
+const $ = id => root.querySelector('#' + id);
+$('cwType').value = 'residential'; $('cwUnitsScope').value = 'total';
+const flat = [];
+for (const id of ['cwBedrooms', 'cwBathrooms']) $(id).addEventListener('change', () => flat.push([id, $(id).value]));
+const errors = [];
+const {createBriefEditor} = await import('../../public/app/ui/brief-review.mjs');
+const editor = createBriefEditor(root, {storageKey: () => 'draft:brief', onError: e => errors.push(e)});
+const table = () => [...$('cwRequirements').children].map(tr => [tr.querySelector('select').value, tr.querySelector('[data-role]').value,
+  tr.querySelector('[data-value]').value]);
+const asked = () => [...$('cwBriefQuestions').children].map(n => n.textContent);
+
+await check('«اقرأ الأرقام من وصفي»: one clear question per empty field, naming what the brief gives', () => {
+  $('cwBrief').value = TEXT;
+  $('cwReadBrief').click();
+  assert.deepEqual(asked(), [
+    'عرض الموقع (م): في وصفك 20. اضغط «استخدام 20» أو اكتب القيمة في الحقل.',
+    'عمق الموقع (م): في وصفك 25. اضغط «استخدام 25» أو اكتب القيمة في الحقل.',
+    'عدد الأدوار: في وصفك 3. اضغط «استخدام 3» أو اكتب القيمة في الحقل.',
+    'عرض المبنى وعمقه اختياريان: إن تركتهما فارغين فسيُرسم المبنى داخل حدود الارتدادات.'],
+    'before: «ما عدد الأدوار؟ القيمة غير محددة.», «حدّد عرض الموقع (م)؛ القيمة غير محددة.» beside «ما عرض الموقع (م)؟…»');
+  const cards = [...$('cwBriefCandidates').walk()].filter(n => n.tagName === 'STRONG').map(n => n.textContent);
+  assert.ok(cards.includes('مقاس الصالة · 5 × 4 م صافيًا'), cards.join(' | '));
+  assert.ok(cards.includes('مقاس غرفة النوم الرئيسية · 4.5 × 4 م صافيًا'));
+  assert.ok(cards.includes('دورات المياه في كل شقة · 3'));
+  const use = [...$('cwBriefCandidates').walk()].filter(n => n.dataset.briefMetric === 'stated_room_size_m').map(n => n.textContent);
+  assert.deepEqual(use, ['استخدام 5 × 4', 'استخدام 3.5 × 3', 'استخدام 4.5 × 4']);
+});
+
+await check('«استخدام كل القيم»: the fields, the flat fields and three size rows; the program sends them', () => {
+  $('cwUseAllBrief').click();
+  assert.deepEqual(['cwWidth', 'cwDepth', 'cwLevels', 'cwUnits', 'cwUnitsScope', 'cwBedrooms', 'cwBathrooms'].map(id => String($(id).value)),
+    ['20', '25', '3', '2', 'per_level', '3', '3']);
+  assert.deepEqual(flat, [['cwBedrooms', '3'], ['cwBathrooms', '3']], 'the residential editor hears the flat counts');
+  assert.deepEqual(table(), [['stated_room_size_m', 'living', '5 × 4'], ['stated_room_size_m', 'kitchen', '3.5 × 3'],
+    ['stated_room_size_m', 'master_bedroom', '4.5 × 4']]);
+  assert.deepEqual(asked(), ['عرض المبنى وعمقه اختياريان: إن تركتهما فارغين فسيُرسم المبنى داخل حدود الارتدادات.']);
+  const sources = [...$('cwBriefSources').walk()].filter(n => n.tagName === 'STRONG').map(n => n.textContent);
+  assert.ok(sources.includes('مقاس الصالة · 5 × 4 م صافيًا'), sources.join(' | '));
+  const p = editor.program();
+  assert.deepEqual(p.requirements.filter(r => r.metric === 'stated_room_size_m').map(r => [r.role, r.sides, r.evidence]),
+    [['living', [5, 4], 'صالة 5 × 4'], ['kitchen', [3.5, 3], 'مطبخ 3.5 × 3'], ['master_bedroom', [4.5, 4], 'غرف نوم منها رئيسية 4.5 × 4']]);
+  // The server admits the rows as they are sent (no paid call: preflight only).
+  const out = spawnSync('python3', ['-c', 'import sys,json;sys.path.insert(0,' + JSON.stringify(ROOT) + ');import acs_workspace_service as S;'
+    + 'p=json.load(sys.stdin);c=S.generation_command({"action":"generate","job_id":"77777777-7777-4777-8777-777777777777","brief":p["brief"],'
+    + '"requirements":p["requirements"],"option":"A","confirmed":True,"max_provider_calls":8,"expected_head":None});'
+    + 'print(json.dumps([r["id"] for r in S.stated_size_rows(c) if r["metric"]=="stated_room_size_m"]))'],
+    {input: JSON.stringify(p), encoding: 'utf8', cwd: ROOT});
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), p.requirements.filter(r => r.metric === 'stated_room_size_m').map(r => r.id),
+    'no size read twice');
+  assert.deepEqual(errors, []);
+});
+
+await check('a project reopened on another device restores the owner\'s rows and words only (A-7)', () => {
+  // V6 of «إطلاق-عمارة»: the owner's text, the form lines, card A and four review decisions.
+  const brief = TEXT + '\n\nنوع المشروع: سكني / عمارة / فيلا\nعدد الأدوار: 3\nإجمالي الشقق: 4\nعدد الشقق في كل دور: 2\n'
+    + 'الخيار المختار: صالة أوسع؛ لكل شقة 3 غرف نوم وصالة ومطبخ و3 دورات مياه و0 مجلس مستقل.\nتوزيع الشقق من الأرضي إلى الأعلى: 2، 2.\n'
+    + 'قرار المالك في المراجعة: أقبل غرفة بلا نافذة: «غرفة نوم رئيسية 1»';
+  const option = (metric, expected, role) => ({id: 'option-A-' + metric + '-' + (role || 'all'), metric, expected, ...(role ? {role} : {}),
+    source: 'inferred', source_id: 'brief:selected-option', evidence: 'x', confirmed: true});
+  const requirements = [
+    {id: 'brief-0', metric: 'site_width_m', expected: 20, source: 'inferred', source_id: 'brief:text', evidence: 'أرض 20 × 25 م', confirmed: true},
+    {id: 'brief-2', metric: 'level_count', expected: 3, source: 'requested', source_id: 'brief:form', evidence: 'عدد الأدوار: 3', confirmed: true},
+    option('unit_count', 4), option('unit_count_per_level', 2), option('room_count', 12, 'bedroom'), option('room_count_per_unit', 3, 'bedroom'),
+    {id: 'read-size', metric: 'stated_room_size_m', role: 'living', family: 'living', sides: [5, 4], basis: 'clear', count: 4, per_unit: 1,
+     expected: 20, proposed: [4.64, 3.63], source: 'requested', source_id: 'brief:text', evidence: 'صالة 5 × 4', confirmed: true},
+    {id: 'accept-window-x', metric: 'accepted_room_finding', code: 'ROOM_NO_EXTERIOR_WINDOW', room: ['residential_2', 'b1'], expected: 1,
+     source: 'requested', source_id: 'review:owner', evidence: 'أقبل', confirmed: true}];
+  store.clear();
+  editor.fill({brief, requirements});
+  assert.equal($('cwBrief').value, TEXT, 'his own words, not the card and the decisions after them');
+  assert.deepEqual(table(), [['stated_room_size_m', 'living', '5 × 4']], 'before: unit_count 4, room_count 12, «accepted_room_finding · متطلب محفوظ»');
+  assert.equal(String($('cwWidth').value), '20');
+  const p = editor.program();
+  assert.ok(!p.requirements.some(r => r.source_id === 'brief:selected-option' || r.metric === 'accepted_room_finding'));
+  // A draft saved by an older page with a decision row in its table restores without it.
+  store.set('draft:brief', JSON.stringify({brief: TEXT, type: 'residential', w: '20', d: '25', levels: '3',
+    rows: [{metric: 'accepted_room_finding', role: 'bedroom', expected: '1'}, {metric: 'stated_room_size_m', role: 'kitchen', expected: '3.5 × 3'}]}));
+  editor.fill(null);
+  assert.deepEqual(table(), [['stated_room_size_m', 'kitchen', '3.5 × 3']]);
+  assert.doesNotThrow(() => editor.program(), 'before: «نوع المتطلب غير مدعوم.»');
+});
+
+await check('the shipped step-١ submit asks where the parking goes before any card counts the flats (A-2)', () => {
+  const source = readFileSync(path.join(ROOT, 'public/app/ui/connected-workspace.mjs'), 'utf8');
+  const start = source.indexOf("$('cwBriefForm').addEventListener('submit'");
+  const submit = source.slice(start, source.indexOf('\n  const designer=', start));
+  const ask = submit.indexOf('plotRules?.question?.()');
+  assert.ok(ask > 0, 'the question is asked');
+  assert.ok(ask < submit.indexOf('residentialOptions.prepare(') && ask < submit.indexOf('step(2'), 'before the cards and step ٢');
+  assert.match(submit, /if\(asked\)\{backToPlot\(\);status\(asked,true\);return;\}/);
+});
+
+console.log('QUICKGEN BRIEF: ' + passed + ' passed');

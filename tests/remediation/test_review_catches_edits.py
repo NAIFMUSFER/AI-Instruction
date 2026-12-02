@@ -204,15 +204,18 @@ class E9RoomSizeEditor(unittest.TestCase):
         return message
 
     def test_shrinking_between_neighbours_is_refused_with_the_sizes_that_work(self):
+        # Owner launch test 2026-12-02 (A-9/C-5): the sizes are clear, as the editor's fields are
+        # (the 4 x 4 m rectangle is 3.80 x 3.80 m between its 0.2 m walls), never centreline unlabelled.
         message = self.assert_refused('exam', [6, 0, 3, 4], 'يترك فراغًا داخل المبنى مساحته 4 م²', '«غرفة الكشف ٢»',
-                                      '4 × 4 م (المقاس السابق)')
+                                      '«غرفة الكشف» 2.80 × 3.80 م صافيًا', '3.80 × 3.80 م صافيًا (المقاس السابق)')
         self.assertIn('وإن أردت هذا المقاس فكبّر', message)
 
     def test_a_door_left_outside_its_wall_is_refused_with_the_sizes_that_work(self):
         self.assert_refused('hall', [0, 4, 10, 1.6], 'يُخرج الباب عن جداره الشمالي', '11.45 م')
 
     def test_an_overlap_is_refused(self):
-        self.assert_refused('corner', [10, 0, 4, 4.5], 'يتداخل مع «الممر»', '4 × 4 م (المقاس السابق)')
+        self.assert_refused('corner', [10, 0, 4, 4.5], 'يتداخل مع «الممر»', '«غرفة الكشف ٢» 3.80 × 4.30 م صافيًا',
+                            '3.80 × 3.80 م صافيًا (المقاس السابق)')
 
     def test_a_window_slides_back_inside_a_shorter_facade_wall_and_is_stated(self):
         result = self.edit('corner', [10, 0, 3, 4])           # a facade recess at the corner

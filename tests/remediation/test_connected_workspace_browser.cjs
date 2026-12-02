@@ -128,6 +128,15 @@ async function verifyBuildingSeparateFromLand(page,width){
  await page.locator('#cwUnits').fill('2');await page.locator('#cwUnitsScope').selectOption('per_level');
  await page.locator('#cwConfirmed').check();
  await page.locator('#cwBriefForm button[type=submit]').click();
+ // Owner launch test 2026-12-02 (A-2): parking under the building would take the ground floor's
+ // two flats, so step ١ asks where the parking goes, with both answers, before any card.
+ await page.locator('#cwParkingAsk').waitFor({state:'visible'});
+ assert.match(await page.locator('#cwStatus').textContent(),/^أين المواقف؟ 8 شقق تحتاج 12 موقفًا/);
+ assert.ok(await page.locator('[data-step-panel="2"]').isHidden(),'no card before the answer');
+ await page.locator('#cwParkingAskPilotis').click();
+ assert.ok(await page.locator('#cwParkingAsk').isHidden());
+ await page.locator('#cwConfirmed').check();
+ await page.locator('#cwBriefForm button[type=submit]').click();
  await page.locator('[data-step-panel="2"]').waitFor({state:'visible'});
  assert.ok(!(await page.locator('#cwStatus').textContent()).includes('تعارض'));
  console.log('PASS signed-in land and building at '+width+'px: 25 x 30 land, 20 x 25 building and four floors confirmed');

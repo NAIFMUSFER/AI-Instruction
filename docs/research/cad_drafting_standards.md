@@ -325,6 +325,20 @@ held equal by `tests/remediation/test_room_dimensions_parity.mjs`), carries the 
   are measured clear too; a size they now miss beyond the blocking tolerance
   stays the program check's finding (the «مقاس مقترح» row is made when a plan
   is saved).
+* **Quick generation with the per-flat cards** (owner launch test 2026-12-02,
+  A-1). Without a confirmed floor program, the sizes the brief states
+  («صالة 5 × 4 م، … رئيسية 4.5 × 4 م») are the owner's stated room-size rows:
+  the free reader offers them as cards and the requirements table holds them
+  (width × depth, `brief-program.mjs` `roomSizes`, read as `acs_brief_check`
+  reads them); whatever the page did not send, the server reads into a row
+  (`acs_workspace_service.stated_size_rows`), each a size of every flat
+  (`per_unit`). The manifest gives the planner each as its zone's target
+  rectangle, the clear size plus the wall, in place of the card's size
+  (`acs_residential_manifest.owner_sizes`, the master bedroom named); the
+  layout stage holds them as `PROGRAM_ROOM_SIZE_OFF` findings for the free fit
+  and the repair (`acs_room_dimensions.size_findings`); and a size the saved
+  plan does not keep (±0.05 m) carries the plan's size as «مقاس مقترح» on his
+  row (`generated_proposals`), so approval waits for him.
 * **Not yet.** Drawings build every wall at `wall_t`; a model's per-kind
   thicknesses are measured, not yet drawn (§10).
 
