@@ -198,9 +198,9 @@ def _units(rooms):
 
 def applies(building, brief=None, requirements=None):
     """An apartment building: flats with bedrooms, not one villa or house."""
-    from acs_residential_access import SINGLE_DWELLING, dwelling_kind, scoped
+    from acs_residential_access import NON_DWELLING, SINGLE_DWELLING, dwelling_kind, scoped
     try:
-        return scoped(building) and dwelling_kind(building, brief, requirements) != SINGLE_DWELLING
+        return scoped(building) and dwelling_kind(building, brief, requirements) not in (SINGLE_DWELLING, NON_DWELLING)
     except (AttributeError, KeyError, TypeError):
         return False
 
