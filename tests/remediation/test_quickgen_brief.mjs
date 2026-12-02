@@ -158,6 +158,8 @@ await check('«استخدام كل القيم»: the fields, the flat fields and
   assert.deepEqual(table(), [['stated_room_size_m', 'living', '5 × 4'], ['stated_room_size_m', 'kitchen', '3.5 × 3'],
     ['stated_room_size_m', 'master_bedroom', '4.5 × 4']]);
   assert.deepEqual(asked(), ['عرض المبنى وعمقه اختياريان: إن تركتهما فارغين فسيُرسم المبنى داخل حدود الارتدادات.']);
+  const sources = [...$('cwBriefSources').walk()].filter(n => n.tagName === 'STRONG').map(n => n.textContent);
+  assert.ok(sources.includes('مقاس الصالة · 5 × 4 م صافيًا'), sources.join(' | '));
   const p = editor.program();
   assert.deepEqual(p.requirements.filter(r => r.metric === 'stated_room_size_m').map(r => [r.role, r.sides, r.evidence]),
     [['living', [5, 4], 'صالة 5 × 4'], ['kitchen', [3.5, 3], 'مطبخ 3.5 × 3'], ['master_bedroom', [4.5, 4], 'غرف نوم منها رئيسية 4.5 × 4']]);
