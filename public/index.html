@@ -173,12 +173,12 @@
 
       <h2>المقطع <span class="pill">قصّ المبنى</span></h2>
       <div class="acs-hidden" id="clipBox">
-        <div class="clipRow"><span aria-hidden="true">س</span><input aria-label="قصّ على المحور س — Clip on the X axis" id="clip_x" type="range" min="0" max="100" value="100"><i id="clipVal_x">—</i></div>
-        <div class="clipRow"><span aria-hidden="true">ع</span><input aria-label="قصّ على المحور ع — Clip on the Y axis" id="clip_y" type="range" min="0" max="100" value="100"><i id="clipVal_y">—</i></div>
-        <div class="clipRow"><span aria-hidden="true">ص</span><input aria-label="قصّ على المحور ص — Clip on the Z axis" id="clip_z" type="range" min="0" max="100" value="100"><i id="clipVal_z">—</i></div>
+        <div class="clipRow"><span aria-hidden="true">بالعرض</span><input aria-label="قصّ على المحور س — Clip on the X axis" id="clip_x" type="range" min="0" max="100" value="100"><i id="clipVal_x">—</i></div>
+        <div class="clipRow"><span aria-hidden="true">بالارتفاع</span><input aria-label="قصّ على المحور ع — Clip on the Y axis" id="clip_y" type="range" min="0" max="100" value="100"><i id="clipVal_y">—</i></div>
+        <div class="clipRow"><span aria-hidden="true">بالعمق</span><input aria-label="قصّ على المحور ص — Clip on the Z axis" id="clip_z" type="range" min="0" max="100" value="100"><i id="clipVal_z">—</i></div>
         <button class="ghost acs-u-07" id="clipReset">إلغاء المقطع</button>
       </div>
-      <div class="note" id="clipHint">اضغط ✂️ في الشريط العلوي لفتح أدوات المقطع.</div>
+      <div class="note" id="clipHint"><button class="ghost acs-u-11" id="clipOpen" type="button">✂️ افتح أدوات المقطع</button></div>
 
       <h2>الطبقات</h2>
       <div id="layers"></div>
@@ -209,6 +209,9 @@
         <button class="ghost acs-u-11" id="bNotesExport">⬇ تصدير</button>
         <button class="ghost acs-u-11" id="bNotesApply">🤖 تنفيذ التعديلات</button>
       </div>
+      <!-- Where «تنفيذ التعديلات» lives for this visitor or member (ui/guest-workspace.js):
+           it asks the AI, so it is never started from this page. -->
+      <div id="notesApplyHint" class="note" hidden></div>
     </div>
 
     <!-- ═════ ٣ · العرض: شمس · نظارة · تصدير ═════ -->
@@ -229,10 +232,10 @@
       <h2>🥽 نظّارة الواقع الافتراضي</h2>
       <div id="vrbox" class="vrbox"><div id="vrState" class="note acs-u-12" role="status" aria-live="polite">…</div></div>
       <div class="lay"><input type="checkbox" id="vrSnap" checked>
-        <label class="nm" for="vrSnap">التفاف مُقطَّع 30° (أريح للمعدة) <span lang="en" dir="ltr">· Snap turning, 30°</span></label></div>
-      <div class="fld"><div><label for="vrSpeed">سرعة المشي في VR</label>
+        <label class="nm" for="vrSnap">التفاف على درجات، 30° كل مرة (أريح للمعدة)</label></div>
+      <div class="fld"><div><label for="vrSpeed">سرعة المشي داخل النظّارة</label>
         <input id="vrSpeed" type="range" min="10" max="80" value="26"></div></div>
-      <div class="note"><b>VR:</b> العصا اليسرى مشي · اليمنى التفاف · الزناد انتقال · A/B تغيير الدور.<br>
+      <div class="note"><b>داخل النظّارة:</b> العصا اليسرى للمشي · اليمنى للالتفاف · الزناد للانتقال · الزرّان A و B لتغيير الدور.<br>
         <b>الماكيت:</b> المبنى مصغّر على طاولتك — اليمنى تدوّره، الزناد يعيده أمامك.</div>
 
       <h2>التصدير</h2>
@@ -244,7 +247,7 @@
 
       <h2>الجودة والأداء</h2>
       <div class="lay"><input type="checkbox" id="texOn" checked>
-        <label class="nm" for="texOn">خامات واقعية <span lang="en" dir="ltr">· Realistic materials</span></label></div>
+        <label class="nm" for="texOn">خامات واقعية</label></div>
       <div class="fld"><div><label for="detailSel">مستوى التفصيل</label>
         <select id="detailSel">
           <option value="0.5">خفيف — أسرع على الجوال</option>
@@ -364,8 +367,7 @@
       </p>
       <div id="acsCapList" class="acs-dev-only" role="group" aria-labelledby="acsCapH"></div>
 
-      <h2 id="acsAltH">البديل النصّي للعرض ثلاثي الأبعاد
-        <span class="pill" lang="en" dir="ltr">Text alternative</span></h2>
+      <h2 id="acsAltH">البديل النصّي للعرض ثلاثي الأبعاد</h2>
       <div class="row">
         <button class="ghost acs-u-11" type="button" id="acsA11yOpen"
                 aria-label="فتح البديل النصّي للعرض ثلاثي الأبعاد — Open the text alternative to the 3D view"
@@ -401,7 +403,7 @@
     <h2 id="acsA11yTitle">البديل النصّي للعرض ثلاثي الأبعاد
       <span lang="en" dir="ltr">· Text alternative to the 3D view</span></h2>
     <p class="acs-a11y-limit" id="acsA11yLimit">
-      <b>قيد معلَن:</b> لوحة العرض ثلاثي الأبعاد مبنيّة على WebGL، وقارئ الشاشة
+      <b>قيد معلَن:</b> العرض ثلاثي الأبعاد صورة مرسومة على الشاشة، وقارئ الشاشة
       <b>لا يستطيع</b> تفسير بكسلاتها؛ لا يوجد نصّ داخل الصورة المرسومة. لذلك
       يُشتَقّ كل ما في هذه الصفحة من هندسة النموذج نفسها — لا من الشاشة — وهي
       المصدر المتاح فعلاً: شجرة المشروع، وقائمة العناصر وخصائصها، والملاحظات،

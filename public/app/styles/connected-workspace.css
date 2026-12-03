@@ -440,6 +440,10 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 /* Step 4 · ثلاثي الأبعاد */
 #designWorkspace .cw-final > p{margin-bottom:10px}
 #designWorkspace #cwShow3D{width:100%;max-width:420px;min-height:52px}
+/* «أدوات المجسّم»: the visitor's model tools on this approved version (owner 2026-12-02). */
+#designWorkspace .cw-model-tools{margin-top:14px}
+#designWorkspace #cwStudioTools{width:100%;max-width:420px;min-height:52px;border-color:var(--cw-accent);color:var(--cw-accent);font-weight:700}
+#designWorkspace .cw-model-tools p{margin:8px 0 0;max-width:640px;font-size:14.5px}
 #designWorkspace .cw-downloads-title{margin:18px 0 0}
 #designWorkspace .cw-downloads{margin-top:8px}
 #designWorkspace .cw-downloads button{flex:1 1 160px}

@@ -939,6 +939,7 @@ jobs:
             tests/remediation/test_designer_journey_browser.cjs \
             tests/remediation/test_designer_waiting_browser.cjs \
             tests/remediation/test_designer_reimport_browser.cjs \
+            tests/remediation/test_member_model_tools_browser.cjs \
             tests/remediation/test_realism_browser.cjs \
             tests/remediation/test_navigable_realism_browser.cjs \
             tests/remediation/test_photoreal_browser.cjs \
