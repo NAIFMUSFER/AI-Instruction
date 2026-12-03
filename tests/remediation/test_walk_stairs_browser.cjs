@@ -231,6 +231,18 @@ function noWallCrossed(samples,boxes,what){
     await page.locator('#camBar button[data-view="walk"]').click();
     // A walking pace (the walk's «السرعة» slider at 1 m/s; it starts at 4), so a short press is a short step.
     await page.evaluate(()=>{const speed=document.getElementById('optSpd');speed.value='1';speed.dispatchEvent(new Event('input',{bubbles:true}));});
+    // A slow device walks as far for the same press: frames 400 ms apart, as on a software
+    // renderer, and W held 0.7 s at 1 m/s from the walk's start outside the entrance. The walk
+    // walked one 1/30 s step per press (1 cm) and lost the time a key was held between frames.
+    {
+      const before=await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).camera.position.toArray());
+      await page.evaluate(()=>{window.__raf=window.requestAnimationFrame;window.requestAnimationFrame=cb=>setTimeout(()=>window.__raf(cb),400);});
+      try{await page.keyboard.down('KeyW');await page.waitForTimeout(700);await page.keyboard.up('KeyW');await page.waitForTimeout(1600);}
+      finally{await page.evaluate(()=>{window.requestAnimationFrame=window.__raf;});}
+      const after=await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).camera.position.toArray());
+      const walked=Math.hypot(after[0]-before[0],after[2]-before[2]);
+      assert.ok(walked>.4&&walked<1.6,'at 2.5 frames a second a 0.7 s press at 1 m/s walks the time it was held: '+walked.toFixed(3)+' m');
+    }
     // The walk starts at the entrance (A-10); here the walker is put at the stair's foot, facing up it.
     await setWalk([x1,1.6,foot[1][2]-.5],Math.PI);
     let w=await settleV();near(w.floor,.024,.03,'on the ground floor, at the foot of the stair');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
@@ -240,14 +252,14 @@ function noWallCrossed(samples,boxes,what){
       return out;},stair);
     for(const [name,firstHit] of seen)assert.ok(firstHit&&/^OBJ\|F0\|stair\|/.test(firstHit),'from the foot of the stair '+name+' is seen, not hidden by '+firstHit);
     await hold(page,read,'KeyW',s=>s.floor>landingY-.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'up the first flight to the landing');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
-    await nudge(page,read,settleV,0,x2,.3,'KeyA','KeyD',samples,300,500);   // on to the second flight (1 m wide)
+    await nudge(page,read,settleV,0,x2,.3,'KeyA','KeyD',samples,600,60);   // on to the second flight (1 m wide; 1 m/s)
     await setWalk(null,0);
     await hold(page,read,'KeyW',s=>s.floor>3.35&&s.camera[2]<second[0][1][2]-.1,samples);w=await settleV();samples.push(w);
     near(w.floor,3.4,.05,'the feet arrive on the first floor (+3.40)');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
     await hold(page,read,'KeyW',s=>s.camera[2]<7.8,samples);w=await settleV();samples.push(w);near(w.floor,3.4,.05,'walking on the first floor (its stair hall)');
     await setWalk(null,Math.PI);
     await hold(page,read,'KeyW',s=>s.floor<landingY+.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'back down the second flight');
-    await nudge(page,read,settleV,0,x1,.3,'KeyA','KeyD',samples,300,500);   // on to the first flight
+    await nudge(page,read,settleV,0,x1,.3,'KeyA','KeyD',samples,600,60);   // on to the first flight
     await setWalk(null,0);
     await hold(page,read,'KeyW',s=>s.floor<.05&&s.camera[2]<foot[1][2],samples);w=await settleV();samples.push(w);
     near(w.floor,.024,.03,'and down the first, on the ground floor');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');

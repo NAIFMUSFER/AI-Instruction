@@ -1199,10 +1199,29 @@ document.getElementById('bJson').onclick=()=>{
 };
 
 /* مشي */
-const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});addEventListener('keyup',e=>keys[e.code]=false);
+const keys={};
+/* A press walks for as long as it is held, whatever the frame rate (owner 2026-12-02: on
+   a software renderer a short press walked one 1/30 s step, 1 cm). A key going down at
+   rest starts the walk's clock; a key let go between frames first walks the time it was
+   held (walkAdvance), as the approved model's walk does (createWalker). */
+addEventListener('keydown',e=>{
+  if(walkState.active&&WALK_KEYS.includes(e.code)&&!keys[e.code])walkWake();
+  keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});
+addEventListener('keyup',e=>{if(walkState.active&&keys[e.code]&&WALK_KEYS.includes(e.code))walkCatchUp();keys[e.code]=false;});
 /* The walk draws only while it moves (launch test 2026-12-02): a walker standing
    still costs no frames, and a key, the pad, a look or a slider wakes it. */
 const WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+/* The walk's clock: when it last walked (null at rest). */
+let walkClock=null;
+function walkWake(){if(walkClock===null)walkClock=performance.now();}
+/* Walk the time since the clock, at most 2 s, in steps of at most 1/30 s, so a slow frame
+   walks as far as many fast ones and the walls and stairs meet every step. */
+function walkAdvance(now){
+  if(walkClock===null)walkClock=now;     // woken by a look or a slider: nothing to walk yet
+  let total=Math.min(2,Math.max(0,(now-walkClock)/1000));walkClock=now;
+  do{const dt=Math.min(total,1/30);total-=dt;walkStep(dt);}while(total>1e-6);
+}
+function walkCatchUp(){if(walkClock!==null)walkAdvance(performance.now());window.ACS?.requestGuestRender?.();}
 function walkMoving(){
   if(!walkState.active)return false;
   return WALK_KEYS.some(k=>keys[k])||walkState.joy===true||!!walkState.vy||!!walkState.tx||!!walkState.tz||
@@ -1343,10 +1362,10 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
   function reset(){ knob.style.left='41px'; knob.style.top='41px';
     walkState.tx=walkState.tz=0; walkState.joy=false; }
   function down(e){ const r=joy.getBoundingClientRect(); cx=r.left+r.width/2; cy=r.top+r.height/2;
-    const t=e.touches?e.touches[0]:e; id=1; set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
+    const t=e.touches?e.touches[0]:e; id=1; if(walkState.active)walkWake(); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
   function mv(e){ if(!id)return; const t=e.touches?e.touches[0]:e; set(t.clientX-cx,t.clientY-cy);
     if(e.cancelable)e.preventDefault(); }
-  function up(){ id=null; reset(); }
+  function up(){ if(id&&walkState.active)walkCatchUp(); id=null; reset(); }
   joy.addEventListener('mousedown',down); addEventListener('mousemove',mv); addEventListener('mouseup',up);
   joy.addEventListener('touchstart',down,{passive:false});
   joy.addEventListener('touchmove',mv,{passive:false});
@@ -1356,8 +1375,8 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
 /* أزرار المشي وخيارات الرؤية */
 (function(){
   const hold=(id,on,off)=>{const b=document.getElementById(id);
-    const s=e=>{on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
-    const t=()=>{off(); b.classList.remove('active');};
+    const s=e=>{if(walkState.active)walkWake(); on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
+    const t=()=>{if(walkState.active&&b.classList.contains('active'))walkCatchUp(); off(); b.classList.remove('active');};
     b.addEventListener('mousedown',s); b.addEventListener('mouseup',t); b.addEventListener('mouseleave',t);
     b.addEventListener('touchstart',s,{passive:false}); b.addEventListener('touchend',t);};
   hold('wUp',  ()=>walkState.vy= 1, ()=>walkState.vy=0);
@@ -1669,10 +1688,8 @@ vrSetup();
 })();
 
 let last2=performance.now();
-// A slow device walks as far for the same press (launch test 2026-12-02: rule 3):
-// up to half a second of a frame is walked, in 10 cm steps; a walk woken from rest
-// starts with one short step.
-let walkWasMoving=false;
+// A slow device walks as far for the same press (launch test 2026-12-02: rule 3): the
+// time held is walked (walkAdvance), in 1/30 s steps and 10 cm moves.
 function acsLegacyFrame(){
   const now=performance.now(),elapsed=(now-last2)/1000,dt=Math.min(elapsed,0.1); last2=now;
   // OrbitControls r160 damps per update. Use elapsed time for guest inertia so a
@@ -1682,7 +1699,7 @@ function acsLegacyFrame(){
     vrStep(dt);
     headLamp.position.copy(camWorld());
   }else{
-    if(walkState.active){walkStep(walkWasMoving?Math.min(elapsed,0.5):Math.min(elapsed,1/30));walkWasMoving=walkMoving();}
+    if(walkState.active){walkAdvance(now);if(!walkMoving())walkClock=null;}
     else if(flyStep()){ /* انتقال ناعم جارٍ */ }
     else{ if(mode==='tour')tourStep(); orbit.update(); }
     if(window.ACS?.guest&&!walkState.active)keepGuestAboveGrade(camera,orbit,ground?.position.y??0);
