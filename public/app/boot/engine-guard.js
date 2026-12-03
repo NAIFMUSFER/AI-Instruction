@@ -46,12 +46,35 @@
     return false;
   }
   var entryQuery=new URLSearchParams(location.search||"");
-  var apartmentExample=entryQuery.getAll("example").length===1 && entryQuery.get("example")==="apartment-20x25";
-  var guestEntry=entryQuery.get("guest")==="1"
+  // Owner 2026-12-02 «أدوات المجسّم»: a signed-in customer gets the visitor's model
+  // tools on his own design. The signed-in workspace hands one approved version's
+  // model to this tab only (sessionStorage) and opens «/?studio=1». This page then
+  // runs the visitor's studio on that model: it reads no credential, calls no
+  // server and saves nothing on this device. Without that hand-over, or once this
+  // device is signed out, the address is the ordinary entry.
+  var STUDIO_KEY="acs_member_studio_v1", memberStudio=null;
+  if(entryQuery.get("studio")==="1"){
+    try{
+      var held=JSON.parse(sessionStorage.getItem(STUDIO_KEY)||"null");
+      if(held&&held.v===1&&hasStoredKey(SESSION_KEY)&&typeof held.project_id==="string"&&held.project_id
+        &&typeof held.revision_id==="string"&&held.revision_id&&Number.isSafeInteger(held.version)&&held.version>0
+        &&typeof sessionStorage.getItem(STUDIO_KEY+":model")==="string")
+        memberStudio={project_id:held.project_id,project_name:String(held.project_name||"").trim().slice(0,200),
+          revision_id:held.revision_id,version:held.version,model_key:STUDIO_KEY+":model",notes_key:STUDIO_KEY+":notes"};
+    }catch(e){memberStudio=null;}
+    if(!memberStudio){
+      try{sessionStorage.removeItem(STUDIO_KEY);sessionStorage.removeItem(STUDIO_KEY+":model");sessionStorage.removeItem(STUDIO_KEY+":notes");}catch(e){}
+      entryQuery.delete("studio");
+      var plainQuery=entryQuery.toString();
+      history.replaceState(null,"",location.pathname+(plainQuery?"?"+plainQuery:"")+location.hash);
+    }
+  }
+  var apartmentExample=!memberStudio&&entryQuery.getAll("example").length===1 && entryQuery.get("example")==="apartment-20x25";
+  var guestEntry=!!memberStudio||entryQuery.get("guest")==="1"
     ||(!googleCallback&&!callbackHash&&entryQuery.get("signin")!=="1"
       &&!localHost()&&!hasStoredKey(SESSION_KEY)&&!hasStoredKey(RECOVERY_KEY));
   var guestProjectId=null;
-  if(guestEntry && entryQuery.get("guest")==="1" && !apartmentExample){
+  if(!memberStudio && guestEntry && entryQuery.get("guest")==="1" && !apartmentExample){
     if(entryQuery.get("new")==="1"){
       guestProjectId=crypto.randomUUID();
       history.replaceState(null,"",location.pathname+"?guest=1&project="+guestProjectId);
@@ -445,6 +468,8 @@
     else acceptEmailCallback();
   }
   function storageScope(){
+    // The member's model tools keep nothing on this device: no scope, so no local record.
+    if(memberStudio)return null;
     if(guestEntry){
       if(guestProjectId)return "acs_guest_draft_"+guestProjectId;
       if(apartmentExample&&entryQuery.get("guest")==="1")return "acs_guest_apartment_20x25_v1";
@@ -455,10 +480,11 @@
     return typeof uid==="string"&&uid&&typeof pid==="string"&&pid ? "acs_local_project:"+uid+":"+pid : null;
   }
   window.ACS_AUTH={contract:"acs-production-auth/1.2",init:authInit,loadSession:loadSession,freshSession:freshSession,storageScope:storageScope,acsFetchJSON:acsFetchJSON,
-    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},guestProjectId:guestProjectId};
+    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},guestProjectId:guestProjectId,memberStudio:memberStudio};
 })();
 
-window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_AUTH.isGuest()) };
+window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_AUTH.isGuest()),
+  memberStudio:(window.ACS_AUTH&&window.ACS_AUTH.memberStudio)||null };
 (function(){
   function byId(i){return document.getElementById(i);}
   // This classic fallback survives a failed ESM/WebGL graph. It is an explicit
@@ -476,6 +502,17 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   function guestFallback(){
     if(!window.ACS.guest||window.ACS.guestWorkspaceReady||byId('acsGuestFallback'))return;
     document.body.classList.add('acs-guest-fallback-active');
+    if(window.ACS.memberStudio){
+      // The member's model tools: while the studio loads, and if this browser cannot run it,
+      // the way back to the project is on screen; no sample, no sign-in offer.
+      var opening=document.createElement('section');opening.id='acsGuestFallback';
+      opening.innerHTML='<div class="guest-fallback-card"><div><h1>أدوات المجسّم</h1><p id="acsGuestFallbackStatus" role="status">جارٍ فتح مجسّم مشروعك…</p><div class="guest-fallback-actions"><a id="memberFallbackBack" href="/">العودة إلى مشروعي</a><button type="button" id="guestFallbackReload">إعادة المحاولة</button></div></div></div>';
+      document.body.appendChild(opening);
+      byId('guestFallbackReload').onclick=function(){location.reload();};
+      window.ACS.guestBootFailure=function(){var line=byId('acsGuestFallbackStatus');if(line){line.textContent='تعذّر تشغيل أدوات المجسّم في هذا المتصفح. عد إلى مشروعك: مجسّم نسختك المعتمدة وملفاتها هناك كما هي.';line.setAttribute('role','alert');}};
+      if((window.ACS_BOOT_ERRORS||[]).length)window.ACS.guestBootFailure();
+      return;
+    }
     var own=!!window.ACS_AUTH.guestProjectId;
     var loading=document.createElement('section');loading.id='acsGuestFallback';
     loading.setAttribute('data-engine-state','loading');loading.setAttribute('aria-busy','true');

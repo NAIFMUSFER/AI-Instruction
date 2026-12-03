@@ -7,6 +7,7 @@ receipt. Derived artifacts always cross the existing frozen-baseline gate.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -1363,12 +1364,30 @@ def artifact(store, project_id, actor_id, command):
     command = checked_command(command, {"revision_id", "format", "level_index"})
     ws = workspace(store, project_id, actor_id)
     rid, fmt = command.get("revision_id"), command.get("format")
-    if fmt not in {"svg", "dxf", "pdf", "ifc", "gltf", "review"}:
+    if fmt not in {"svg", "dxf", "pdf", "ifc", "gltf", "review", "model"}:
         raise PlanError("INVALID_FORMAT", "صيغة التصدير غير مدعومة.")
     if fmt == "review":
         from tools.acs_plan_review_packet import build_review_packet
         raw = canonical(build_review_packet(ws, rid)).encode("utf-8")
         return {"ok": True, "filename": "acs-review.json", "mime": "application/json", "data_base64": base64.b64encode(raw).decode("ascii")}
+    if fmt == "model":
+        # Owner 2026-12-02: a signed-in customer gets the visitor's model tools
+        # (layers, section, sun study, exports) on his own design. They read the
+        # approved version's own model: the same approval boundary as every other
+        # approved file, nothing compiled, repaired or sent to a provider, and a
+        # receipt the page checks before it shows anything.
+        handoff = ws.handoff(rid)
+        baseline = handoff["baseline"]
+        raw = canonical(handoff["building"]).encode("utf-8")
+        receipt = {"schema": "acs.plan-model-export/1.0", "format": "MODEL", "revision_id": rid,
+                   "model_hash": baseline["model_hash"], "content_hash": baseline["content_hash"],
+                   "approval_scope": baseline.get("approval_scope"),
+                   "artifact_bytes": len(raw), "artifact_sha256": hashlib.sha256(raw).hexdigest(),
+                   "provider_calls": 0, "replanning_calls": 0, "read_only": True,
+                   "canonical_model_is_source_of_truth": True, "construction_document": False,
+                   "regulatory_compliance": "NOT_VERIFIED"}
+        return {"ok": True, "revision_id": rid, "filename": "acs-approved-model.json", "mime": "application/json",
+                "data_base64": base64.b64encode(raw).decode("ascii"), "receipt": receipt}
     # All other formats must first resolve the exact stored approval receipt.
     ws.handoff(rid)
     with tempfile.TemporaryDirectory(prefix="acs-approved-") as directory:

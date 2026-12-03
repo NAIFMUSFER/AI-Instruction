@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -1053,6 +1054,38 @@ class WorkspaceLifecycle(unittest.TestCase):
         rid=self.generate()
         with self.assertRaises(PlanError): S.view(self.store,PROJECT,'other-actor')
         with self.assertRaises(PlanError): S.artifact(self.store,PROJECT,'other-actor',{'action':'artifact','revision_id':rid,'format':'review'})
+
+    def test_the_model_tools_read_the_approved_version_s_own_model_and_never_a_draft(self):
+        """Owner 2026-12-02: the visitor's model tools (layers, section, sun study,
+        exports) open on a signed-in customer's own approved version. The page gets
+        that version's exact model with a receipt it can check; a draft, another
+        account and the worker boundary are refused as for every approved file, and
+        reading it saves nothing."""
+        rid=self.generate()
+        with self.assertRaises(PlanError) as draft:
+            S.artifact(self.store,PROJECT,ACTOR,{'action':'artifact','revision_id':rid,'format':'model'})
+        self.assertEqual(draft.exception.code,'APPROVAL_REQUIRED')
+        self.assertEqual(S.artifact_from_snapshot(self.store.workspace_snapshot(PROJECT,actor_id=ACTOR),
+                         {'action':'artifact','revision_id':rid,'format':'model'})['artifact_error']['code'],'APPROVAL_REQUIRED')
+        approved=execute_persisted_plan_command(self.store,PROJECT,{'action':'approve','expected_head':rid,'confirmed':True,
+                                                'acknowledge_concept_only':True},actor_id=ACTOR,verifier=S.existing_geometry_verifier)
+        self.assertEqual(approved['baseline'],rid)
+        before=S.view(self.store,PROJECT,ACTOR)
+        result=S.artifact(self.store,PROJECT,ACTOR,{'action':'artifact','revision_id':rid,'format':'model'})
+        raw=base64.b64decode(result['data_base64'])
+        revision=S.workspace(self.store,PROJECT,ACTOR).get(rid)
+        self.assertEqual(json.loads(raw),revision.model,'the exact model of the approved version')
+        receipt=result['receipt']
+        self.assertEqual([result['revision_id'],result['mime'],result['filename']],[rid,'application/json','acs-approved-model.json'])
+        self.assertEqual([receipt['revision_id'],receipt['model_hash'],receipt['content_hash']],[rid,revision.model_hash,revision.content_hash])
+        self.assertEqual([receipt['artifact_bytes'],receipt['artifact_sha256']],[len(raw),hashlib.sha256(raw).hexdigest()])
+        self.assertEqual(receipt['artifact_sha256'],revision.model_hash,'the file is the canonical model the hash was taken of')
+        self.assertEqual([receipt['provider_calls'],receipt['read_only']],[0,True])
+        after=S.view(self.store,PROJECT,ACTOR)
+        self.assertEqual([after['head'],after['history']],[before['head'],before['history']],'reading the model saves no version')
+        with self.assertRaises(PlanError): S.artifact(self.store,PROJECT,'other-actor',{'action':'artifact','revision_id':rid,'format':'model'})
+        worker=S.artifact_from_snapshot(self.store.workspace_snapshot(PROJECT,actor_id=ACTOR),{'action':'artifact','revision_id':rid,'format':'model'})
+        self.assertEqual(base64.b64decode(worker['data_base64']),raw,'the same bytes through the isolated worker')
 
     def test_artifact_validation_survives_worker_boundary(self):
         rid=self.generate()

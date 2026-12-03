@@ -698,7 +698,7 @@ function syncApproval() {
   }
   $('cwApprove').disabled=busy||!!pendingJob||!head||!!approvedRow||state?.authority?.can_approve_concept!==true||!$('cwApproveConfirm').checked||(!!grader&&!$('cwGraderAck').checked);
   const approved=!!approvedRow;
-  root.querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D').forEach(b=>{b.disabled=busy||!approved;});
+  root.querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D,#cwStudioTools').forEach(b=>{b.disabled=busy||!approved;});
   root.querySelector('[data-format=review]').disabled=busy||!loaded||!packet;
   $('cwChatSubmit').disabled=busy||!!pendingJob||!head;
   const chatHint=$('cwChatHint');
@@ -749,7 +749,7 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwVersionBadge').textContent=data.revision_id?'V'+packet.revision.version+' · '+(data.history.find(v=>v.revision_id===data.revision_id)?.state==='APPROVED'?'معتمدة':'مسودة'):'لا يوجد مخطط بعد';
   $('cwReviewEmpty').hidden=!!packet;$('cwReviewContent').hidden=!packet;
   const approved=data.history?.some(row=>row.revision_id===data.revision_id&&row.state==='APPROVED');
-  $('cwExportNote').textContent=approved?'النسخة معتمدة تخطيطيًا. اعرض مجسّمها أو نزّل ملفاتها.':packet?'اعتمد المخطط أولًا لفتح المجسّم والتنزيل.':'صف مشروعك وراجع المخطط أولًا.';
+  $('cwExportNote').textContent=approved?'النسخة معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.':packet?'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.':'صف مشروعك وراجع المخطط أولًا.';
   $('cwApproveConfirm').checked=false;$('cwGraderAck').checked=false;
   $('cwEditApprovalConfirm').checked=false;
   $('cwEditApprovalNotice').hidden=!data.history?.some(v=>v.revision_id===data.revision_id&&v.state==='APPROVED');
@@ -2046,6 +2046,66 @@ async function verifyArtifactDelivery(data, bytes, format, revision, levelIndex)
   const sha=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   if(sha!==receipt.artifact_sha256)throw mismatch();
 }
+// Owner 2026-12-02 («وإذا سجل تختفي هذي المميزات»): the visitor's model tools (layers and
+// their counts, section, finishes, engineer notes, sun study, VR, exports, quality, the
+// text alternative) open on the member's own approved version. They live in the visitor's
+// studio page («/?studio=1», boot/engine-guard.js). This hands it the version's exact
+// model, checked against its receipt, in this tab only: the page saves nothing, calls no
+// server and cannot change the version. Leaving it returns here, to this version.
+const STUDIO_KEY='acs_member_studio_v1',STUDIO_KEYS=[STUDIO_KEY,STUDIO_KEY+':model',STUDIO_KEY+':notes'];
+function forgetStudio(){for(const key of STUDIO_KEYS)try{sessionStorage.removeItem(key);}catch(e){}}
+async function openStudioTools(){
+  const revisionId=state?.revision_id,epoch=revisionEpoch;
+  if(!revisionId||!packet)return;
+  const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
+  // The tools are another page of this tab: the way back needs the sign-in this device keeps.
+  let kept=false;try{kept=!!localStorage.getItem('acs_supabase_session_v1');}catch(e){}
+  if(!kept)throw new Error('أدوات المجسّم تفتح في صفحة أخرى، وهذا المتصفح لا يحتفظ بتسجيل دخولك بين الصفحات (كما في التصفح الخاص). افتح الموقع في نافذة عادية ثم حاول مجددًا.');
+  status('جارٍ تجهيز مجسّم هذه النسخة لأدوات المجسّم…');
+  let data;
+  try{data=await api({action:'artifact',format:'model',revision_id:revisionId});}
+  catch(error){if(error?.code==='INVALID_FORMAT')throw new Error('أدوات المجسّم غير متاحة في هذه اللحظة. حدّث الصفحة بعد دقيقة ثم حاول مجددًا؛ مجسّم النسخة المعتمدة وملفاتها كما هي.');throw error;}
+  if(!current())return;
+  const bytes=bytes64(data.data_base64);
+  await verifyArtifactDelivery(data,bytes,'model',packet.revision,null);
+  if(!current())return;
+  const text=new TextDecoder().decode(bytes);
+  let building=null;try{building=JSON.parse(text);}catch(e){}
+  if(!building||typeof building!=='object'||!Array.isArray(building.levels)||!building.floors||typeof building.floors!=='object')
+    throw new Error('تعذّرت قراءة مجسّم هذه النسخة. حدّث المشروع ثم حاول مجددًا.');
+  try{
+    sessionStorage.setItem(STUDIO_KEY+':model',text);
+    sessionStorage.removeItem(STUDIO_KEY+':notes');
+    sessionStorage.setItem(STUDIO_KEY,JSON.stringify({v:1,user_id:window.ACS?.authSession?.user?.id||null,project_id:projectId,
+      project_name:$('cwProject').selectedOptions?.[0]?.textContent||'',revision_id:revisionId,version:packet.revision.version,model_hash:packet.revision.model_hash}));
+  }catch(error){
+    forgetStudio();
+    throw new Error('تعذّر فتح أدوات المجسّم: لم يسمح هذا المتصفح بحمل مجسّم هذه النسخة إلى صفحة الأدوات (المجسّم كبير جدًّا، أو التصفح خاص). مجسّم النسخة المعتمدة وملفاتها متاحة هنا كما هي.');
+  }
+  status('جارٍ فتح أدوات المجسّم…');
+  location.assign('/?studio=1');
+}
+// Back from the tools page: the same version at step ٤, and what was handed over is
+// forgotten. Engineer notes written there arrive as text in «تعديل بالكتابة»: nothing is
+// sent until the owner presses send and confirms its cost, as for any written edit.
+async function returnFromStudio(){
+  let held=null,notes='';
+  try{held=JSON.parse(sessionStorage.getItem(STUDIO_KEY)||'null');notes=sessionStorage.getItem(STUDIO_KEY+':notes')||'';}catch(e){}
+  forgetStudio();
+  if(!held||held.project_id!==projectId||held.user_id!==(window.ACS?.authSession?.user?.id||null)||!state?.history?.some(v=>v.revision_id===held.revision_id))return false;
+  if(state.revision_id!==held.revision_id)await refresh(held.revision_id,true);
+  if(state?.revision_id!==held.revision_id||!packet)return false;
+  const version='V'+packet.revision.version,carried=typeof notes==='string'?notes.trim().slice(0,4000):'';
+  if(carried){
+    step(3);
+    $('cwChat').value=carried;$('cwChatForm').scrollIntoView({block:'center'});$('cwChat').focus({preventScroll:true});
+    status(headRevisionSelected()?'عدت إلى مشروعك، والنسخة '+version+' كما هي. ملاحظاتك من أدوات المجسّم مكتوبة في «تعديل بالكتابة»: راجعها ثم أرسلها إن أردت؛ لم يُرسل شيء بعد.':'عدت إلى مشروعك، والنسخة '+version+' كما هي. ملاحظاتك مكتوبة في «تعديل بالكتابة»، والتعديل يكون على آخر نسخة: اخترها ثم أرسل.',false,{toast:true});
+    return true;
+  }
+  step(4);
+  status('عدت إلى مشروعك. النسخة '+version+' كما هي: ما غيّرته في أدوات المجسّم كان للعرض هناك فقط.',false,{toast:true});
+  return true;
+}
 function showViewerFallback(host,message){
   host.replaceChildren();const panel=el('div',null,host,'cw-viewer-fallback');
   el('h3','المخطط محفوظ — العرض ثلاثي الأبعاد غير متاح',panel);el('p',message,panel);
@@ -2111,6 +2171,12 @@ function mount(){
   $('cwChatForm').closest('section').before(comparison);
   root.querySelectorAll('[data-option]').forEach(b=>b.addEventListener('click',()=>run(()=>generation(b.dataset.option))));
   root.querySelectorAll('[data-format]').forEach(b=>b.addEventListener('click',()=>run(()=>exportFile(b.dataset.format,false,b.dataset.levels==='all'))));
+  // «أدوات المجسّم» sits under the 3D, above the downloads (owner 2026-12-02).
+  const modelTools=el('div',null,null,'cw-model-tools');
+  const studioTools=el('button','أدوات المجسّم (طبقات، مقطع، شمس وظل…)',modelTools);studioTools.id='cwStudioTools';studioTools.type='button';studioTools.disabled=true;
+  el('p','تفتح مجسّم هذه النسخة في صفحة الأدوات: الطبقات وأعدادها، مقطع المبنى، التشطيبات، ملاحظات المهندس، دراسة الشمس والظل، نظّارة الواقع الافتراضي والتصدير. للعرض فقط: نسختك المحفوظة لا تتغيّر، ولا يُستدعى الذكاء الاصطناعي.',modelTools,'cw-muted');
+  root.querySelector('[data-step-panel="4"] .cw-downloads-title').before(modelTools);
+  studioTools.addEventListener('click',()=>run(openStudioTools));
   $('cwShow3D').addEventListener('click',()=>run(async()=>{
     // A designer version opens the designer's own model first: walking, AR/VR,
     // floors, roof and its cameras (audit UX3D-01: the main button opened the
@@ -2259,7 +2325,7 @@ function mount(){
   $('cwDesignDoneReview').addEventListener('click',()=>step(packet?3:2,{record:true}));
   $('cwQuickOptions').addEventListener('click',()=>{const b=$('cwQuickOptions');b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));syncDesignDone($('cwStartMode').value==='upload');});
   $('cwCompare').addEventListener('click',()=>run(async()=>{const reference=$('cwCompareRevision').value;if(!reference||reference===state.revision_id)throw new Error('اختر نسخة مرجعية مختلفة للمقارنة.');const data=await api({action:'compare',reference_revision_id:reference,target_revision_id:state.revision_id},true);showComparison(data);status('المقارنة من النسختين المحفوظتين.');}));
-  $('cwLogout').addEventListener('click',()=>{stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
+  $('cwLogout').addEventListener('click',()=>{forgetStudio();stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;document.body.classList.remove('acs-connected');$('acsLogout')?.click();});
   $('cwNewProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=false;$('cwProjectName').focus();});
   $('cwCancelProject').addEventListener('click',()=>{$('cwNewProjectForm').hidden=true;});
   // Audit 2026-11-29 (DB-01): a project, or the whole account, can be deleted.
@@ -2306,7 +2372,9 @@ async function start(){
     // The banner names the project deleted and the one now open.
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}
     const current=$('cwProject').selectedOptions?.[0]?.textContent||'';
-    if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
+    // Back from «أدوات المجسّم»: the version left is on screen again, and says so.
+    if(await returnFromStudio()){}
+    else if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
     else if(lastFailure&&unchangedEdit(lastFailure))status('فتحنا مشروعك. '+UNCHANGED_TITLE+'؛ ما ذكره الذكاء الاصطناعي وطريقة صياغة التغيير في البطاقة أدناه.');
     else if(lastFailure&&proposedEdit(lastFailure))status('فتحنا مشروعك. لديك '+PROPOSED_TITLE+' في البطاقة أدناه؛ اعتماده لا يحتاج طلبًا جديدًا للذكاء الاصطناعي.');
     else if(lastFailure)status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه. '+$('cwLastFailureKept').textContent,true);
@@ -2328,5 +2396,6 @@ window.addEventListener('storage',event=>{
   if(nextUser&&nextUser===window.ACS?.authSession?.user?.id)return;
   revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;
 });
+window.addEventListener('pageshow',event=>{if(event.persisted&&root&&!root.hidden&&state&&!starting)returnFromStudio().catch(e=>safeError(e));});
 document.addEventListener('acs:authenticated',()=>{start().catch(e=>{if(root)safeError(e);});});
 if(document.body.classList.contains('acs-entered'))start().catch(e=>{if(root)safeError(e);});
