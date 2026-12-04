@@ -140,7 +140,15 @@ class AStairBehindTheLift(unittest.TestCase):
         found = A.issues(strip(BEHIND), doors=True)
         self.assertEqual([i["room_ref"] for i in found], [["ground", "ground_stairs"], ["upper", "upper_landing"]],
                          "no note per flat room beyond the landing")
-        self.assertTrue(all("بباب على الجدار المشترك" in i["message"] for i in found))
+        for item in found:
+            self.assertIn(NOT_A_PASSAGE, item["message"])
+            self.assertIn("الدرج لا يلامس البهو أو الممر المشترك، فانقله أو انقل المصعد حتى يلامسه", item["message"],
+                          "no shared wall to put a door on: a room has to move")
+            self.assertNotIn("الجدار المشترك", item["message"])
+        touching = A.issues(door_into_the_lift(), doors=True)
+        self.assertEqual(len(touching), 2)
+        self.assertTrue(all("افتح الدرج على البهو أو الممر المشترك مباشرة، بباب على الجدار المشترك بينهما." in i["message"]
+                            for i in touching), "the stair touches the lobby: a door on that wall is the cure")
         self.assertEqual(A.issues_as_drawn(strip(BEHIND)), found, "the review reads apartments through the same rule")
         self.assertEqual(A.issues(strip(SOUND), doors=True), [])
         print("PASS: with doors drawn the same two notes, and a stair that opens onto the lobby passes")
