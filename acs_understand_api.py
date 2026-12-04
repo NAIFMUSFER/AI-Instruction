@@ -1058,6 +1058,13 @@ def designer_status(request: Request, session_id: str, tag: str = "designer-pilo
     return _designer(request, lambda D: D.status(session_id, tag=_designer_tag(tag)))
 
 
+@app.get("/admin/designer/sessions/{session_id}/timeline")
+def designer_timeline(request: Request, session_id: str, tag: str = "designer-pilot", steps: bool = True):
+    """Where a run's time went, from the session's own events (no model is called)."""
+    _designer_guard(request)
+    return _designer(request, lambda D: D.timeline(session_id, tag=_designer_tag(tag), steps=steps))
+
+
 @app.post("/admin/designer/sessions/{session_id}/resume")
 def designer_resume(request: Request, session_id: str):
     return _designer(request, lambda D: D.resume(session_id))

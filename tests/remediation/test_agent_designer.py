@@ -416,6 +416,96 @@ class StoppedMidRun(unittest.TestCase):
                 alert.assert_called_once_with(code)
 
 
+def at(seconds):
+    return "2026-12-03T02:31:%06.3fZ" % seconds if seconds < 60 else \
+        "2026-12-03T02:%02d:%06.3fZ" % (31 + int(seconds // 60), seconds % 60)
+
+
+class Timeline(unittest.TestCase):
+    """Owner 2026-12-04: a design took 15 to 30 minutes and more. Where a run's
+    time went is read from the session's own events (no model is called): the
+    model's requests with their tokens, each tool call, the grader's rounds."""
+
+    SID = "sesn_t000000001"
+
+    def setUp(self):
+        s = spent(self.SID, 735)
+        s["usage"]["active_seconds"] = 141.0
+        s["outcome_evaluations"] = [{"result": "satisfied", "iteration": 0}]
+        self.api = FakeAPI(sessions=[s])
+        secret = "سطر من وصف المالك لا يخرج"
+        self.api.events[self.SID] = [
+            {"type": "user.define_outcome", "id": "sevt_u1", "processed_at": at(0)},
+            {"type": "span.model_request_start", "id": "sevt_m1", "processed_at": at(1)},
+            {"type": "agent.tool_use", "id": "sevt_t1", "name": "write", "processed_at": at(41),
+             "input": {"file_path": "/mnt/session/outputs/draw_plans.py", "content": secret + "x" * 475}},
+            {"type": "span.model_request_end", "id": "sevt_m1e", "model_request_start_id": "sevt_m1",
+             "processed_at": at(41), "model_usage": {"input_tokens": 3000, "output_tokens": 900,
+                                                     "cache_read_input_tokens": 0, "cache_creation_input_tokens": 3000}},
+            {"type": "agent.tool_result", "id": "sevt_r1", "tool_use_id": "sevt_t1", "processed_at": at(41.5)},
+            {"type": "span.model_request_start", "id": "sevt_m2", "processed_at": at(42)},
+            {"type": "agent.tool_use", "id": "sevt_t2", "name": "bash", "processed_at": at(50),
+             "input": {"command": "cd /mnt/session/outputs\n  &&   python3 draw_plans.py"}},
+            {"type": "span.model_request_end", "id": "sevt_m2e", "model_request_start_id": "sevt_m2",
+             "processed_at": at(50), "model_usage": {"input_tokens": 200, "output_tokens": 100,
+                                                     "cache_read_input_tokens": 6000, "cache_creation_input_tokens": 0}},
+            # A result that names no call answers the oldest call still open.
+            {"type": "agent.tool_result", "id": "sevt_r2", "processed_at": at(80)},
+            {"type": "agent.thread_context_compacted", "id": "sevt_c1", "processed_at": at(80.5)},
+            {"type": "span.outcome_evaluation_start", "id": "sevt_g1", "iteration": 0, "processed_at": at(81)},
+            {"type": "span.outcome_evaluation_end", "id": "sevt_g1e", "outcome_evaluation_start_id": "sevt_g1",
+             "iteration": 0, "result": "satisfied", "explanation": secret, "usage": {"output_tokens": 350},
+             "processed_at": at(141)},
+            {"type": "session.status_idle", "id": "sevt_i1", "processed_at": at(141)},
+        ]
+
+    def test_the_run_is_split_into_model_tools_and_grader(self):
+        t = D.timeline(self.SID, self.api.client())
+        self.assertEqual((t["wall_seconds"], t["events"], t["cost_cents"], t["active_seconds"]), (141.0, 13, 735, 141.0))
+        self.assertEqual(t["model"], {"requests": 2, "seconds": 48.0, "input_tokens": 3200, "output_tokens": 1000,
+                                      "cache_read_input_tokens": 6000, "cache_creation_input_tokens": 3000})
+        self.assertEqual(t["tools"], {"write": {"calls": 1, "seconds": 0.5, "chars": 534},
+                                      "bash": {"calls": 1, "seconds": 30.0, "chars": 52}})
+        self.assertEqual((t["tool_seconds"], t["grader_seconds"], t["compactions"]), (30.5, 60.0, 1))
+        self.assertEqual(t["grader"], [{"iteration": 0, "result": "satisfied", "seconds": 60.0, "output_tokens": 350}])
+        self.assertEqual(t["written"], {"draw_plans.py": {"writes": 1, "edits": 0, "chars": 534}})
+
+    def test_the_steps_are_in_order_and_name_files_and_commands_never_content(self):
+        t = D.timeline(self.SID, self.api.client())
+        self.assertEqual([(s["t"], s["kind"]) for s in t["steps"]],
+                         [(1.0, "model"), (41.0, "tool"), (42.0, "model"), (50.0, "tool"), (80.5, "compacted"),
+                          (81.0, "grade")])
+        self.assertEqual(t["steps"][1], {"t": 41.0, "kind": "tool", "name": "write", "what": "draw_plans.py",
+                                         "chars": 534, "s": 0.5})
+        self.assertEqual(t["steps"][3]["what"], "cd /mnt/session/outputs && python3 draw_plans.py")
+        self.assertEqual(t["steps"][0], {"t": 1.0, "kind": "model", "s": 40.0, "out": 900, "read": 0, "new": 3000})
+        self.assertNotIn("المالك", json.dumps(t, ensure_ascii=False), "what was written and the grader's text stay out")
+        self.assertNotIn("steps", D.timeline(self.SID, self.api.client(), steps=False))
+
+    def test_events_are_read_to_the_last_page_and_a_foreign_session_is_refused(self):
+        events, pages = self.api.events[self.SID], []
+
+        def handler(request):
+            if request.url.path.endswith("/events"):
+                page = request.url.params.get("page")
+                pages.append(page)
+                half = len(events) // 2
+                return httpx.Response(200, json={"data": events[half:], "next_page": None} if page else
+                                      {"data": events[:half], "next_page": "cursor-2"})
+            return self.api(request)
+        t = D.timeline(self.SID, D.Client(key=KEY, transport=httpx.MockTransport(handler)))
+        self.assertEqual((pages, t["events"], t["model"]["requests"]), ([None, "cursor-2"], 13, 2))
+        with self.assertRaises(D.DesignerError) as refused:
+            D.timeline(self.SID, self.api.client(), tag=D.PRODUCT_TAG)
+        self.assertEqual(refused.exception.code, "DESIGNER_NOT_FOUND")
+
+    def test_a_run_with_no_events_yet_is_empty_not_an_error(self):
+        self.api.events[self.SID] = []
+        t = D.timeline(self.SID, self.api.client())
+        self.assertEqual((t["wall_seconds"], t["model"]["requests"], t["tools"], t["grader"], t["steps"]),
+                         (0.0, 0, {}, [], []))
+
+
 class ConceptOnly(unittest.TestCase):
     """Audit 2026-11-29: the designer's drawings downloaded with no «not for
     construction» notice (1 of 7 DXFs carried one). With the designer open to
@@ -516,11 +606,17 @@ class Routes(unittest.TestCase):
             ok = self.http.get("/admin/designer/sessions/sesn_b000000001?tag=designer", headers={"X-ACS-Admin-Token": token})
             self.assertEqual(ok.json()["tag"], D.PRODUCT_TAG)
             for path in ("/admin/designer/sessions/sesn_b000000001?tag=other",
+                         "/admin/designer/sessions/sesn_b000000001/timeline?tag=other",
                          "/admin/designer/sessions/sesn_b000000001/files?tag=other",
                          "/admin/designer/sessions/sesn_b000000001/files/file_abc0000001?tag=other"):
                 self.assertEqual(self.http.get(path, headers={"X-ACS-Admin-Token": token}).status_code, 404, path)
             self.assertEqual(self.http.get("/admin/designer/sessions/sesn_b000000001?tag=designer").status_code, 404,
                              "no token, no answer, whatever the tag")
+            with patch.object(D, "timeline", lambda sid, tag, steps: {"session_id": sid, "tag": tag, "steps": steps}):
+                read = self.http.get("/admin/designer/sessions/sesn_b000000001/timeline?tag=designer&steps=false",
+                                     headers={"X-ACS-Admin-Token": token})
+                self.assertEqual(read.json(), {"session_id": "sesn_b000000001", "tag": D.PRODUCT_TAG, "steps": False})
+                self.assertEqual(self.http.get("/admin/designer/sessions/sesn_b000000001/timeline").status_code, 404)
             refused = self.http.post("/admin/designer/sessions", json={"brief": "فيلا"},
                                      headers={"X-ACS-Admin-Token": token})
             self.assertEqual((refused.status_code, refused.json()), (409, {"error": {"code": "DESIGNER_PILOT_CAP_REACHED"}}))
