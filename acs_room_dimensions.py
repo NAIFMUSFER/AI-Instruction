@@ -390,20 +390,28 @@ def built_size(model, row, rooms):
     return [round(w, 2), round(d, 2)]
 
 
-def built_sizes(model, row, rooms, limit=6):
-    """Each size the rooms of a row have, in its basis, smallest first, oriented as
-    stated: [[w, d], …]. Rooms within ±0.05 m of a size listed share it, so every room
-    keeps one of them (the flats of a floor are seldom one size: a kitchen 3.5 × 2.8,
-    its neighbour's 3.56 × 2.8). None for no rooms, or more than ``limit`` sizes."""
+def distinct_sizes(sizes, stated):
+    """The sizes a list of rooms' (w, d) holds, smallest first and rounded to the
+    centimetre: [[w, d], …]. The first is oriented as ``stated``, the others as the
+    first, so they read alike. Rooms within ±0.05 m of a size listed share it, so
+    every room keeps one of them."""
     import acs_brief_check as BC
-    basis = row.get("basis") if row.get("basis") in BASES else CLEAR
     found = []
-    for size in sorted((BC._size(r, model, basis) for _, r in rooms),
-                       key=lambda s: (round(s[0] * s[1], 4), min(s), max(s))):
+    for size in sorted(sizes, key=lambda s: (round(s[0] * s[1], 4), min(s), max(s))):
         if any(BC._pair_match(size, have) for have in found):
             continue
-        w, d = oriented(row["sides"], size)
+        w, d = oriented(found[0] if found else stated, size)
         found.append([round(w, 2), round(d, 2)])
+    return found
+
+
+def built_sizes(model, row, rooms, limit=6):
+    """Each size the rooms of a row have, in its basis (distinct_sizes): the flats of
+    a floor are seldom one size (a kitchen 3.5 × 2.8, its neighbour's 3.56 × 2.8).
+    None for no rooms, or more than ``limit`` sizes."""
+    import acs_brief_check as BC
+    basis = row.get("basis") if row.get("basis") in BASES else CLEAR
+    found = distinct_sizes([BC._size(r, model, basis) for _, r in rooms], row["sides"])
     return found if 0 < len(found) <= limit else None
 
 
