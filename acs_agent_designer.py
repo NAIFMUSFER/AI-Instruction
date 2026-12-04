@@ -2080,6 +2080,11 @@ def normalise_building(building):
     (columns, stations' marks) had no id, so its approved version could not be
     built in 3D (DOWNSTREAM_PROVENANCE_NOT_SPECIFIED): a nested element without
     an id gets one from its room, collection and order, unique in that room.
+    Launch QA 2026-12-03: a finished villa wrote the same door id two and three
+    times in one room (d_hall_twin on three walls of a corridor), and the review
+    refused the whole design (AMBIGUOUS_PROVENANCE_TARGET), so the paid design
+    was not saved: an id repeated in one room's list stays on the first element
+    and each later one takes it with its order (d_hall_twin_2).
     Audit 2026-11-29: the pilot villa's 76 doors had no material, so its approved
     version could not be built in 3D (DOWNSTREAM_GEOMETRY_NOT_SPECIFIED). A door
     without a material is wood (glass when its kind says so), without a height
@@ -2111,16 +2116,33 @@ def normalise_building(building):
                 if not isinstance(items, list):
                     continue
                 taken = {i.get("id") for i in items if isinstance(i, dict) and isinstance(i.get("id"), str)}
-                count = 0
+                kept, count = set(), 0
                 for item in items:
-                    if isinstance(item, dict) and not (isinstance(item.get("id"), str) and item["id"].strip()):
-                        while True:
-                            count += 1
-                            candidate = "%s_%s_%d" % (str(room.get("id") or "room")[:100], collection, count)
-                            if candidate not in taken:
-                                break
-                        item["id"] = candidate
-                        taken.add(candidate)
+                    if not isinstance(item, dict):
+                        continue
+                    own = item.get("id")
+                    if isinstance(own, str) and own.strip():
+                        if own in kept:
+                            # The same id twice in one room's list: the first keeps it,
+                            # each later one takes the id with its order.
+                            repeat = 1
+                            while True:
+                                repeat += 1
+                                candidate = "%s_%d" % (own[:150], repeat)
+                                if candidate not in taken:
+                                    break
+                            item["id"] = own = candidate
+                            taken.add(own)
+                        kept.add(own)
+                        continue
+                    while True:
+                        count += 1
+                        candidate = "%s_%s_%d" % (str(room.get("id") or "room")[:100], collection, count)
+                        if candidate not in taken:
+                            break
+                    item["id"] = candidate
+                    taken.add(candidate)
+                    kept.add(candidate)
             kind = CORE_KINDS.get(room.get("role"))
             rect = room.get("rect")
             if kind and not room.get("core_id") and isinstance(rect, list) and len(rect) == 4 \
