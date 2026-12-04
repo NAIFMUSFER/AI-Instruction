@@ -406,6 +406,9 @@ class LargeDesign(unittest.TestCase):
         self.assertEqual((failed["state"], failed["error_code"]), ("FAILED", DW.TOO_LARGE))
         self.assertEqual(self.store.patches[-1]["error_code"], DW.TOO_LARGE)
         self.assertEqual(self.kept, [failed], "the paid files are copied to our storage")
+        # What the grader said of the run goes with the kept file: a design saved from
+        # it later (DW.recoverable) is never shown as confirmed unless it was.
+        self.assertEqual(self.store.patches[-1]["checkpoint"][DW.RUN_END], DW.CONFIRMED_END)
         message = H._job_view(failed)["job"]["error_message"]
         for words in ("المبنى أكبر من حد الحفظ", "قسّمه إلى مراحل"):
             self.assertIn(words, message)
