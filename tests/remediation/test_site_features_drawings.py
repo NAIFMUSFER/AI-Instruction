@@ -37,6 +37,16 @@ OWNER_SITE = {"w": 20, "d": 25,
                          {"id": "play_area", "name": "منطقة لعب الأطفال", "rect": [15.4, 18.6, 4.2, 6]},
                          {"id": "pool_1", "kind": "pool", "name": "مسبح", "rect": [9.6, 21.4, 5, 3], "depth_m": 1.4}]}
 POOL_LABEL = "مسبح 5 × 3 م"
+# The launch villa's site (launch QA round 2, V-102): a pool deck within the back
+# garden, a shaded car park on the paved front yard.
+LAUNCH_SITE = {"w": 18, "d": 28, "streets": ["S"], "street_width_m": 20, "features": [
+    {"id": "garden_back", "kind": "green", "name": "الحديقة الخلفية", "rect": [0, 0, 18, 9.6]},
+    {"id": "pool_1", "kind": "pool", "name": "المسبح", "rect": [9.5, 2.5, 6, 3], "depth": 1.4, "basis": "water clear"},
+    {"id": "pool_deck", "kind": "deck", "name": "سطح المسبح", "rect": [8.5, 1.5, 8, 5]},
+    {"id": "carport_1", "kind": "paving", "name": "موقف مظلل لسيارتين", "rect": [12, 22.5, 5.5, 5.5], "stalls": 2,
+     "canopy_h": 2.6},
+    {"id": "front_yard", "kind": "paving", "name": "الفناء الأمامي", "rect": [0, 22.2, 18, 5.8]},
+    {"id": "gate_car", "kind": "gate", "name": "بوابة السيارات", "edge": "S", "x": 14.75, "width": 5}]}
 
 
 def verified(_model):
@@ -229,6 +239,90 @@ class SheetsWithoutSite(unittest.TestCase):
         p1 = project(rev, upper)
         self.assertNotIn("site", D.level_drafting(rev.model, upper, p1["primitives"], p1["source_map"]))
         print("PASS: the pilot's deck rings its pool, and only the ground-floor sheet shows the site")
+
+
+class SurfacesWithinOthers(unittest.TestCase):
+    """Launch QA round 2, V-102: painted by kind alone (paving, deck, green, pool), the
+    villa's pool deck was under its back garden and its car park under the front
+    yard, and the garden's name sat half behind the pool."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.model = villa(LAUNCH_SITE)
+        for room in cls.model["floors"]["home"]["rooms"]:
+            room["rect"][1] += 5          # the house stands between the garden and the front yard
+        cls.ws, cls.rev = approved(cls.model)
+        p = project(cls.rev, 0)
+        cls.draft = D.level_drafting(cls.rev.model, 0, p["primitives"], p["source_map"])
+        cls.features = cls.draft["site"]["features"]
+        cls.by_id = {f["id"]: f for f in cls.features}
+
+    def test_what_lies_within_another_is_painted_after_it(self):
+        self.assertEqual([f["id"] for f in self.features],
+                         ["front_yard", "garden_back", "carport_1", "pool_deck", "pool_1"])
+        self.assertEqual([f["kind"] for f in self.features], ["paving", "green", "paving", "deck", "pool"])
+        ops = D.plan_ops(self.draft, D.Paper(D.sheet_for(self.rev.model)))
+        fills = [op["site_id"] for op in ops["site"] if op["op"] == "fill"]
+        self.assertEqual(fills, ["front_yard", "garden_back", "carport_1", "pool_deck", "pool_1"],
+                         "the sheet fills them in that order")
+        print("PASS: the deck is painted after its garden and the car park after its yard, the pool last")
+
+    def test_surfaces_side_by_side_keep_the_order_of_their_kinds(self):
+        side_by_side = [{"kind": "green", "rect": [0, 0, 5, 5]}, {"kind": "deck", "rect": [5, 0, 5, 5]},
+                        {"kind": "pool", "rect": [6, 1, 2, 2]}, {"kind": "paving", "rect": [10, 0, 5, 5]},
+                        # Half on the paving, half off it: not within it.
+                        {"kind": "paving", "rect": [13, 2, 4, 2]}]
+        order = D._site_paint_order(side_by_side)
+        self.assertEqual([side_by_side.index(f) for f in order], [3, 4, 1, 0, 2])
+        self.assertEqual(D._site_paint_order([]), [])
+        print("PASS: surfaces that do not lie within another keep paving, deck, green, pool")
+
+    def test_a_name_stands_clear_of_what_is_painted_over_its_surface(self):
+        garden, deck, pool = self.by_id["garden_back"], self.by_id["pool_deck"], self.by_id["pool_1"]
+        gx, gz = garden["label_at"]
+        half = garden["label_fit_w_m"] / 2
+        self.assertEqual(garden["label"], "الحديقة الخلفية")
+        self.assertTrue(gx + half <= deck["rect"][0] + 1e-6 or gx - half >= deck["rect"][0] + deck["rect"][2] - 1e-6
+                        or not deck["rect"][1] < gz < deck["rect"][1] + deck["rect"][3],
+                        "the garden's name is beside the deck, not under it: %r" % garden["label_at"])
+        self.assertTrue(0 < gx < 18 and 0 < gz < 9.6, "and still on the garden")
+        dx, dz = deck["label_at"]
+        px, pz, pw, pd = pool["rect"]
+        self.assertFalse(px < dx < px + pw and pz < dz < pz + pd, "the deck's name is beside the pool")
+        self.assertEqual(pool["label"], "المسبح 6 × 3 م")
+        self.assertEqual(pool["label_at"], [12.5, 4.0], "the pool's name stays at its centre")
+        self.assertEqual(self.by_id["carport_1"]["parking_label"], "موقفان")
+        self.assertEqual(self.by_id["front_yard"]["label"], "", "paving carries no name on the sheet")
+        print("PASS: the garden's name is beside the deck, the deck's beside the pool, the pool's at its centre")
+
+    def test_a_band_beside_one_cover_moves_off_another(self):
+        # The centre is under A; the widest band beside A has its centre under B.
+        band = D._site_label_band([0, 0, 20, 10], [(8, 3, 12, 7), (13, 2, 19, 8)])
+        cx, cz = (band[0] + band[2]) / 2, (band[1] + band[3]) / 2
+        for cover in [(8, 3, 12, 7), (13, 2, 19, 8)]:
+            self.assertFalse(cover[0] < cx < cover[2] and cover[1] < cz < cover[3], (band, cover))
+        self.assertEqual(D._site_label_band([0, 0, 20, 10], []), [0, 0, 20, 10])
+        self.assertEqual(D._site_label_band([0, 0, 20, 10], [(0, 0, 3, 3)]), [0, 0, 20, 10], "a cover off the centre moves nothing")
+        print("PASS: a name's band is narrowed again while another surface covers its centre")
+
+    def test_the_sheets_are_written_with_the_site_in_that_order(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            cad = export_approved_cad(self.ws, self.rev.id, 0, out / "ground.svg")
+            pdf = export_approved_pdf(self.ws, self.rev.id, out / "plans.pdf")
+            svg = (out / "ground.svg").read_text(encoding="utf-8")
+            from pypdf import PdfReader
+            ground = PdfReader(out / "plans.pdf").pages[0].get_contents().get_data()
+        at = [svg.index('data-site-id="%s"' % i) for i in ["front_yard", "garden_back", "carport_1", "pool_deck", "pool_1"]]
+        self.assertEqual(at, sorted(at), "the SVG paints them in that order")
+        row = pdf["pages"][0]["drafting"]
+        self.assertEqual(row["drafting_hash"], cad["drafting"]["drafting_hash"], "one drafting, both formats")
+        self.assertEqual({k: v for k, v in row["counts"].items() if k.startswith("site_")},
+                         {"site_pools": 1, "site_gardens": 1, "site_decks": 1, "site_paving": 2, "site_gates": 1})
+        self.assertEqual(row["skipped"], [])
+        for text in ("المسبح 6 × 3 م", "الحديقة الخلفية", "سطح المسبح", "موقفان"):
+            self.assertIn(("\ufeff" + text).encode("utf-16-be").hex().upper().encode(), ground, text)
+        print("PASS: the SVG and the PDF are written with the site in nesting order, every name on the sheet")
 
 
 class SiteInTheIfcReceipt(unittest.TestCase):

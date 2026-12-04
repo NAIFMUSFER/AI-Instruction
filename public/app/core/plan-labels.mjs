@@ -154,6 +154,51 @@ function twoLines(text) {
   }
   return best.lines;
 }
+/** The order to paint rectangles [x, z, w, d] that may lie within one another: the
+ *  indexes of `rects`, what lies within another after it (a deck within a garden, a
+ *  carport on a paved yard), and otherwise by `rank` (lower first), then as given.
+ *  «Within» is nine tenths of its area inside a larger one. */
+export function paintOrder(rects, rank = []) {
+  const area = r => r[2] * r[3];
+  const shared = (a, b) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
+  const depth = rects.map((a, i) => rects.filter((b, j) => j !== i && area(b) > area(a) + 1e-9 && shared(a, b) >= area(a) * .9).length);
+  return rects.map((_, i) => i).sort((a, b) => depth[a] - depth[b] || (rank[a] ?? 0) - (rank[b] ?? 0) || a - b);
+}
+/** Where a one-line name goes inside the rectangle [x, z, w, d] it names when other
+ *  things are drawn over part of it (a pool on a garden, the building on a yard).
+ *  The middle, when the whole name is clear there; otherwise the nearest place within
+ *  the rectangle where it is clear of every `covers` rectangle, at a smaller size
+ *  (not below `min`) only when no place holds it at its own. With no clear place the
+ *  name stays in the middle. `vertical` is a name written along the depth.
+ *  Returns {x, y, size, moved}: the middle of the text. */
+export function clearLabelSpot(text, rect, covers, {size, min = size, vertical = false} = {}) {
+  const [x, z, w, d] = rect, cx = x + w / 2, cz = z + d / 2, centre = {x: cx, y: cz, size, moved: false};
+  const over = (Array.isArray(covers) ? covers : []).filter(c => Array.isArray(c) && c.length === 4 && c.every(Number.isFinite))
+    .map(([ox, oz, ow, od]) => [Math.max(x, ox), Math.max(z, oz), Math.min(x + w, ox + ow), Math.min(z + d, oz + od)])
+    .filter(o => o[2] - o[0] > .01 && o[3] - o[1] > .01).slice(0, 40);
+  if (!over.length || !(size > 0) || !(w > 0 && d > 0)) return centre;
+  const em = textEm(text), eps = 1e-6;
+  const hit = (px, pz, bw, bh) => over.some(o => px - bw / 2 < o[2] - eps && px + bw / 2 > o[0] + eps && pz - bh / 2 < o[3] - eps && pz + bh / 2 > o[1] + eps);
+  for (const scale of [1, .85, .7, .6]) {
+    const s = size * scale;
+    if (scale < 1 && s < min - eps) break;
+    // The name with a little air around it, as wide as the generous estimate of its letters.
+    const along = em * s + s * .6, across = s * 1.5, bw = vertical ? across : along, bh = vertical ? along : across;
+    if (bw > w + eps || bh > d + eps) continue;
+    if (scale === 1 && !hit(cx, cz, bw, bh)) return centre;
+    // The nearest clear place has each coordinate in the middle, against an edge of the
+    // rectangle, or against an edge of something drawn over it.
+    const xs = [cx, x + bw / 2, x + w - bw / 2, ...over.flatMap(o => [o[0] - bw / 2, o[2] + bw / 2])].filter(v => v - bw / 2 >= x - eps && v + bw / 2 <= x + w + eps);
+    const zs = [cz, z + bh / 2, z + d - bh / 2, ...over.flatMap(o => [o[1] - bh / 2, o[3] + bh / 2])].filter(v => v - bh / 2 >= z - eps && v + bh / 2 <= z + d + eps);
+    let best = null;
+    for (const px of xs) for (const pz of zs) {
+      const far = Math.hypot(px - cx, pz - cz);
+      if ((!best || far < best.far - eps) && !hit(px, pz, bw, bh)) best = {far, x: px, y: pz};
+    }
+    if (best) return {x: Math.round(best.x * 1000) / 1000, y: Math.round(best.y * 1000) / 1000, size: s, moved: best.far > eps || scale < 1};
+  }
+  return centre;
+}
 /** Where a room's name and size go inside its w × d rectangle (plan metres).
  *  Picks the largest legible name: one line or two, across the room or along a
  *  tall narrow one; the size line is «w × d م», shortened to the area, or left
