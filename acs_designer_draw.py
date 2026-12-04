@@ -90,6 +90,7 @@ COLORS = {          # the model's materials: name -> (r, g, b, a); the page read
     "rack": (0.20, 0.38, 0.62, 1.0), "ground": (0.86, 0.80, 0.68, 1.0), "paving": (0.80, 0.79, 0.75, 1.0),
     "asphalt": (0.36, 0.36, 0.38, 1.0), "grass": (0.52, 0.70, 0.38, 1.0), "water": (0.25, 0.60, 0.85, 0.85),
     "deck": (0.78, 0.66, 0.50, 1.0), "boundary": (0.84, 0.80, 0.72, 1.0), "canopy": (0.86, 0.86, 0.88, 1.0),
+    "roller": (0.70, 0.72, 0.74, 1.0),
 }
 
 
@@ -336,13 +337,15 @@ class Floor:
 
     def _openings(self):
         d, out = self.d, []
+        self.skipped = []                         # (room id, opening id, why): told to whoever runs the kit
         for r in self.rooms:
             for key in ("doors", "windows"):
                 for o in r.get(key) if isinstance(r.get(key), list) else []:
-                    if not isinstance(o, dict) or o.get("edge") not in EDGES:
+                    if not isinstance(o, dict):
                         continue
                     offset, width = _f(o.get("offset")), _f(o.get("width"), _f(o.get("w")))
-                    if offset is None or not width or width <= 0:
+                    if o.get("edge") not in EDGES or offset is None or not width or width <= 0:
+                        self.skipped.append((_text(r.get("id")), _text(o.get("id")), "no edge, offset or width"))
                         continue
                     axis, fixed, a0, _ = RF._line(o["edge"], r["rect"])
                     centre, window = a0 + offset, key == "windows"
@@ -351,6 +354,7 @@ class Floor:
                         continue                      # listed on both rooms: one opening
                     a, b = centre - width / 2, centre + width / 2
                     if not self.on_wall(axis, fixed, a, b):
+                        self.skipped.append((_text(r.get("id")), _text(o.get("id")), "no wall under its whole width"))
                         continue                      # no wall stands there: nothing to cut
                     kind = "window" if window else ("opening" if open_passage(o, d.industrial) else "door")
                     sill = max(0.0, _f(o.get("sill"), 0.9)) if window else 0.0
@@ -878,7 +882,8 @@ def room_name(room):
 
 def _label_fits(lines, caps, width, height):
     """True when a label's lines fit a box; its first line is bold when it has more than one."""
-    return (max(text_width(line, cap, i == 0 and len(lines) > 1) for i, (line, cap) in enumerate(zip(lines, caps))) <= width
+    bold = [len(lines) > 1 and (i == 0 or (i == 1 and caps[1] == caps[0])) for i in range(len(lines))]
+    return (max(text_width(line, cap, b) for line, cap, b in zip(lines, caps, bold)) <= width
             and sum(cap * 1.75 for cap in caps) <= height)
 
 
@@ -901,8 +906,9 @@ def label_room(sheet, floor, room, short=False):
         for i, (line, cap) in enumerate(zip(lines, caps)):
             at -= cap * 1.75 / 2
             point = (centre[0] - at, centre[1]) if turned else (centre[0], centre[1] + at)
-            sheet.text(point[0], point[1], line, cap=cap, rot=90 if turned else 0, bold=i == 0 and len(lines) > 1,
-                       color=INK if i == 0 or len(lines) == 1 else GREY, back=back)
+            named = len(lines) > 1 and (i == 0 or (i == 1 and caps[1] == caps[0]))
+            sheet.text(point[0], point[1], line, cap=cap, rot=90 if turned else 0, bold=named,
+                       color=INK if named or len(lines) == 1 else GREY, back=back)
             at -= cap * 1.75 / 2
 
     for cap in (2.6, 2.3, 2.0, 1.8, 1.6, 1.4, 1.25, 1.1):
@@ -1202,7 +1208,8 @@ def site_sheet(design, number):
             if max(text_width(l, cap) for l in lines) <= w * sheet.k - 1.0 and len(lines) * cap * 1.8 <= dd * sheet.k - 0.6:
                 at = P(cx, cz)
                 for i, line in enumerate(lines):
-                    sheet.text(at[0], at[1] + ((len(lines) - 1) / 2 - i) * cap * 1.8, line, cap=cap, color="#3c3c3c")
+                    sheet.text(at[0], at[1] + ((len(lines) - 1) / 2 - i) * cap * 1.8, line, cap=cap, color="#3c3c3c",
+                               back=bool(feature.get("stalls") or feature.get("stall_rects")))
                 break
             if max(text_width(l, cap) for l in turned) <= dd * sheet.k - 1.0 and len(turned) * cap * 1.8 <= w * sheet.k - 0.6:
                 at = P(cx, cz)
@@ -1382,3 +1389,438 @@ def draw_sheets(design, outputs, cuts):
             sheet.png(os.path.join(renders, name + ".png"))
             sheet.fig.clear()
     return [name for name, _ in made]
+
+
+# ── the model: boxes in metres (x east, y up, z south) ───────────────────────
+INWARD = {"N": (0.0, 1.0), "S": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}
+OUTWARD = {"N": (0.0, -1.0), "S": (0.0, 1.0), "W": (-1.0, 0.0), "E": (1.0, 0.0)}
+ITEMS = (("racks", "rack", None), ("stations", "furn", 0.9), ("furniture", "furn", 0.75), ("objects", "furn", 0.9))
+FOV_DEG = 48.0
+
+
+class Model:
+    """The building as boxes and flat polygons, by node and material, and its cameras."""
+
+    def __init__(self):
+        self.boxes = []          # (node, material, x0, y0, z0, x1, y1, z1)
+        self.tops = []           # (node, material, [(x, z)], y): a flat polygon seen from above
+        self.cameras = []        # (name, (x, y, z) eye, (x, y, z) target)
+
+    def box(self, node, material, x0, y0, z0, x1, y1, z1):
+        if x1 - x0 > 1e-4 and y1 - y0 > 1e-4 and z1 - z0 > 1e-4:
+            self.boxes.append((node, material, x0, y0, z0, x1, y1, z1))
+
+
+def _leaf(model, node, o, elev, t):
+    """A door's leaf: open at a right angle into its room, a roller's drum at
+    the head, a sliding panel beside the opening."""
+    dx, dz = INWARD[o["edge"]]
+    top = elev + max(0.5, o["head"] - 0.03)
+    along_x = o["axis"] == "x"
+
+    def put(u0, u1, w0, w1, y0, y1, material="door"):
+        """A box from u0 to u1 along the wall and w0 to w1 across it, measured from its centre line into the room."""
+        side = dz if along_x else dx
+        c0, c1 = sorted((o["fixed"] + side * w0, o["fixed"] + side * w1))
+        if along_x:
+            model.box(node, material, u0, y0, c0, u1, y1, c1)
+        else:
+            model.box(node, material, c0, y0, u0, c1, y1, u1)
+
+    if o["style"] == "roller":
+        put(o["a"], o["b"], -t / 2 - 0.05, t / 2 + 0.05, max(elev + 0.5, top - 0.35), top + 0.03, "roller")
+    elif o["style"] == "sliding":
+        put(o["a"] - o["w"] / 2, o["a"] + 0.05, t / 2 + 0.02, t / 2 + 0.07, elev, top)
+    elif o["style"] == "double":
+        put(o["a"], o["a"] + 0.045, t / 2, t / 2 + o["w"] / 2, elev, top)
+        put(o["b"] - 0.045, o["b"], t / 2, t / 2 + o["w"] / 2, elev, top)
+    else:
+        put(o["a"], o["a"] + 0.045, t / 2, t / 2 + min(o["w"], 1.2), elev, top)
+
+
+def build_model(design, camera_rooms=()):
+    """Every part of building.json as a box: slabs open over the stairs, walls
+    at their rooms' heights with the openings cut, glass, door leaves, stairs,
+    roofs with parapets, what stands in the rooms, and the site."""
+    d, t, model = design, design.t, Model()
+    for level in d.levels:
+        floor, node, elev = d.floor(level), level["node"], level["elev"]
+        below = [l for l in d.levels if l["index"] < level["index"]]
+        lower = max(below, key=lambda l: l["index"]) if below else None
+        voids = []
+        for _, layout in (d.stairs(lower) if lower else []):
+            u0, u1, v0, v1 = layout["room"]
+            voids.append((v0, u0, v1, u1) if layout["along"] == "z" else (u0, v0, u1, v1))
+        floored = floor.rooms if level["index"] > 0 else floor.inside
+        for x0, z0, x1, z1 in Region(floor.footprint(t / 2, floored), voids).boxes():
+            model.box(node, "slab", x0, elev - d.slab, z0, x1, elev, z1)
+        if level["index"] == 0 and elev - d.ground > 0.01:
+            for r in floor.rooms:                     # a terrace or court on the ground: its paving
+                if id(r) in floor.open_air:
+                    x, z, w, dd = r["rect"]
+                    model.box(node, "paving", x, d.ground, z, x + w, elev - 0.01, z + dd)
+        for w in floor.walls:
+            height = d.wall_h(w, level)
+            if height <= 0:
+                continue
+            material = "wall_ext" if w["ext"] else "wall_int"
+            a, b = w["a"] - t / 2, w["b"] + t / 2
+            holes = [o for o in floor.openings if o["axis"] == w["axis"] and abs(o["fixed"] - w["fixed"]) < 0.01
+                     and o["a"] < w["b"] + TOL and o["b"] > w["a"] - TOL]
+
+            def put(u0, u1, y0, y1, material=material, thick=t, w=w):
+                if w["axis"] == "x":
+                    model.box(node, material, u0, y0, w["fixed"] - thick / 2, u1, y1, w["fixed"] + thick / 2)
+                else:
+                    model.box(node, material, w["fixed"] - thick / 2, y0, u0, w["fixed"] + thick / 2, y1, u1)
+
+            for u0, u1 in _cut(a, b, [(o["a"], o["b"]) for o in holes]):
+                put(u0, u1, elev, elev + height)
+            for o in holes:
+                u0, u1 = max(a, o["a"]), min(b, o["b"])
+                sill, head = min(o["sill"], height), min(o["head"], height)
+                put(u0, u1, elev, elev + sill)
+                put(u0, u1, elev + head, elev + height)
+                if o["kind"] == "window":
+                    put(u0, u1, elev + sill, elev + head, "glass", 0.04)
+                elif o["kind"] == "door" and o["a"] >= w["a"] - TOL and o["a"] < w["b"]:
+                    _leaf(model, node, o, elev, t)
+        for room, layout in d.stairs(level):
+            for flight in layout["flights"]:
+                for u0, u1, top in flight["steps"]:
+                    lo, hi = min(u0, u1), max(u0, u1)
+                    base = max(0.0, top - max(2 * layout["each"], 0.32))
+                    if layout["along"] == "z":
+                        model.box(node, "stair", flight["v0"], elev + base, lo, flight["v1"], elev + top, hi)
+                    else:
+                        model.box(node, "stair", lo, elev + base, flight["v0"], hi, elev + top, flight["v1"])
+            if layout["landing"]:
+                u0, u1, top = layout["landing"]
+                v0, v1 = layout["room"][2], layout["room"][3]
+                if layout["along"] == "z":
+                    model.box(node, "stair", v0, elev + top - 0.15, u0, v1, elev + top, u1)
+                else:
+                    model.box(node, "stair", u0, elev + top - 0.15, v0, u1, elev + top, v1)
+        for r in floor.rooms:
+            for key, material, usual in ITEMS:
+                for item in r.get(key) if isinstance(r.get(key), list) else []:
+                    rect = _rect(item)
+                    if not rect:
+                        continue
+                    h = _f(item.get("h"), _f(item.get("height"), _f(item.get("height_m"))))
+                    if not h or h <= 0:
+                        h = usual or max(1.5, min(d.room_h(r) - 1.0, 9.0))
+                    h = max(0.1, min(h, d.room_h(r) - 0.05))
+                    model.box(node, material, rect[0], elev, rect[1], rect[0] + rect[2], elev + h, rect[1] + rect[3])
+        upper = d.above(level)
+        over = d.floor(upper).footprint(t / 2, d.floor(upper).rooms) if upper else []
+        heights = {}
+        for r in floor.inside:
+            heights.setdefault(round(d.room_h(r), 3), []).append(r)
+        for height, rooms in sorted(heights.items()):
+            region = Region(floor.footprint(t / 2, rooms), over)
+            y0 = elev + height
+            for x0, z0, x1, z1 in region.boxes():
+                model.box("ROOF", "roof", x0, y0, z0, x1, y0 + d.slab, z1)
+            if d.parapet <= 0:
+                continue
+            taller = [rect for h, others in heights.items() if h > height + 0.3 for rect in floor.footprint(t / 2, others)]
+            runs = {}
+            for (ax, az), (bx, bz), out in region.edges():
+                px, pz = (ax + bx) / 2 + OUTWARD[out][0] * 0.05, (az + bz) / 2 + OUTWARD[out][1] * 0.05
+                if any(r[0] < px < r[2] and r[1] < pz < r[3] for r in over + taller):
+                    continue                          # a wall already stands there
+                level_line = out in ("N", "S")
+                runs.setdefault((out, round(az if level_line else ax, 4)), []).append(
+                    (min(ax, bx), max(ax, bx)) if level_line else (min(az, bz), max(az, bz)))
+            y1 = y0 + d.slab
+            for (out, fixed), spans in runs.items():
+                for a, b in _merge(spans):
+                    if out == "N":
+                        model.box("ROOF", "parapet", a, y1, fixed, b, y1 + d.parapet, fixed + t)
+                    elif out == "S":
+                        model.box("ROOF", "parapet", a, y1, fixed - t, b, y1 + d.parapet, fixed)
+                    elif out == "W":
+                        model.box("ROOF", "parapet", fixed, y1, a, fixed + t, y1 + d.parapet, b)
+                    else:
+                        model.box("ROOF", "parapet", fixed - t, y1, a, fixed, y1 + d.parapet, b)
+    _site_model(d, model)
+    _cameras(d, model, camera_rooms)
+    return model
+
+
+def _site_model(d, model):
+    plot = d.plot or (d.box[0] - 4.0, d.box[1] - 4.0, d.box[2] + 4.0, d.box[3] + 4.0)
+    y = d.ground
+    model.box("SITE", "ground", plot[0], y - 0.3, plot[1], plot[2], y, plot[3])
+    width = _f(d.site.get("street_width_m"), _f(d.site.get("street_width"))) or 10.0
+    band = max(4.0, min(width, 30.0))
+    for edge in d.streets():
+        x0, z0, x1, z1 = {"N": (plot[0] - band, plot[1] - band, plot[2] + band, plot[1]),
+                          "S": (plot[0] - band, plot[3], plot[2] + band, plot[3] + band),
+                          "W": (plot[0] - band, plot[1], plot[0], plot[3]),
+                          "E": (plot[2], plot[1], plot[2] + band, plot[3])}[edge]
+        model.box("SITE", "asphalt", x0, y - 0.3, z0, x1, y - 0.04, z1)
+    shaped = []
+    for feature in d.features:
+        shape = _feature_shape(feature)
+        if shape and shape[0] != "line":
+            area = shape[1][2] * shape[1][3] if shape[0] == "rect" else 1e9
+            shaped.append((-area, len(shaped), feature, shape))
+    for rank, (_, _, feature, (form, value)) in enumerate(sorted(shaped, key=lambda item: item[:2])):
+        kind = _feature_kind(feature)
+        style = next((s for word, s in SITE_STYLE.items() if word in kind), ("", "paving", 0.02))
+        material = style[1]
+        if material is None:
+            continue
+        top = y + max(0.02, style[2]) + 0.006 * rank      # a feature inside another lies over it
+        if form == "poly":
+            model.tops.append(("SITE", material, [(float(px), float(pz)) for px, pz in value], top))
+            continue
+        x, z, w, dd = value
+        if material == "canopy":
+            model.box("SITE", "canopy", x, y + 2.6, z, x + w, y + 2.75, z + dd)
+            for px, pz in ((x, z), (x + w - 0.12, z), (x, z + dd - 0.12), (x + w - 0.12, z + dd - 0.12)):
+                model.box("SITE", "canopy", px, y, pz, px + 0.12, y + 2.6, pz + 0.12)
+        elif material == "wall_ext":
+            model.box("SITE", "wall_ext", x, y, z, x + w, y + 2.8, z + dd)
+        else:
+            model.box("SITE", material, x, y, z, x + w, top, z + dd)
+    high = _f(d.site.get("boundary_wall_h"))
+    if d.plot and high and 0 < high <= 6:
+        gates = {}
+        for feature in d.features:
+            span = _gate_span(feature, plot) if "gate" in _feature_kind(feature) else None
+            if span:
+                edge = str(feature.get("edge")).upper()[:1]
+                gates.setdefault(edge, []).append((min(span[0][0], span[1][0]), max(span[0][0], span[1][0]))
+                                                  if edge in ("N", "S") else (min(span[0][1], span[1][1]), max(span[0][1], span[1][1])))
+        for edge in EDGES:
+            lo, hi = (plot[0], plot[2]) if edge in ("N", "S") else (plot[1], plot[3])
+            for a, b in _cut(lo, hi, gates.get(edge, [])):
+                if edge == "N":
+                    model.box("SITE", "boundary", a, y, plot[1], b, y + high, plot[1] + 0.2)
+                elif edge == "S":
+                    model.box("SITE", "boundary", a, y, plot[3] - 0.2, b, y + high, plot[3])
+                elif edge == "W":
+                    model.box("SITE", "boundary", plot[0], y, a, plot[0] + 0.2, y + high, b)
+                else:
+                    model.box("SITE", "boundary", plot[2] - 0.2, y, a, plot[2], y + high, b)
+
+
+def _frame(d):
+    """What the outside views look at: (centre x, centre z, radius, height, outward of the entrance, sideways)."""
+    cx, cz = (d.box[0] + d.box[2]) / 2, (d.box[1] + d.box[3]) / 2
+    height = d.top() + d.parapet - d.ground
+    radius = math.hypot(d.box[2] - d.box[0], d.box[3] - d.box[1]) / 2 + 0.35 * height
+    entrance = d.main_entrance()
+    if entrance:
+        out = entrance[2]
+    else:
+        out = OUTWARD[(d.streets() or ["S"])[0]]
+    return cx, cz, radius, height, out, (-out[1], out[0])
+
+
+def _orbit(d, turn_deg, lift_deg, margin=1.12, radius=None):
+    """An eye that sees the whole building: turned from the entrance side, lifted above the ground."""
+    cx, cz, own, height, out, _ = _frame(d)
+    radius = radius or own
+    turn, lift = math.radians(turn_deg), math.radians(lift_deg)
+    hx = out[0] * math.cos(turn) - out[1] * math.sin(turn)
+    hz = out[0] * math.sin(turn) + out[1] * math.cos(turn)
+    far = margin * radius / math.sin(math.radians(FOV_DEG) / 2)
+    target = (cx, d.ground + 0.4 * height, cz)
+    return ((cx + hx * far * math.cos(lift), target[1] + far * math.sin(lift), cz + hz * far * math.cos(lift)), target)
+
+
+def _cameras(d, model, camera_rooms=()):
+    """The cameras the page offers: above, the entrance, inside the main rooms, a street corner."""
+    cx, cz, radius, height, out, side = _frame(d)
+    model.cameras.append(("CAM_01_من أعلى", *_orbit(d, 25, 52)))
+    entrance = d.main_entrance()
+    eye_y = d.ground + 1.6
+    if entrance:
+        _, o, _ = entrance
+        door = (o["c"], o["fixed"]) if o["axis"] == "x" else (o["fixed"], o["c"])
+        back = max(6.0, min(1.3 * height + 4.0, 28.0))
+        if d.plot:                                # stay on the plot or its street
+            edge = {(0.0, -1.0): door[1] - d.plot[1], (0.0, 1.0): d.plot[3] - door[1],
+                    (-1.0, 0.0): door[0] - d.plot[0], (1.0, 0.0): d.plot[2] - door[0]}.get((float(out[0]), float(out[1])))
+            if edge is not None and edge > 3.0:
+                back = min(back, edge + 6.0)
+        eye = (door[0] + out[0] * back + side[0] * back * 0.2, eye_y, door[1] + out[1] * back + side[1] * back * 0.2)
+        model.cameras.append(("CAM_02_المدخل", eye, (door[0], d.ground + min(0.45 * height, 3.0), door[1])))
+    else:
+        model.cameras.append(("CAM_02_المدخل", *_orbit(d, 0, 8)))
+    ground = next((l for l in d.levels if l["index"] == 0), d.levels[0])
+    floor = d.floor(ground)
+    wanted = [r for rid in camera_rooms for r in floor.inside if str(r.get("id")) == str(rid)]
+    if not wanted:
+        main = [r for r in floor.inside if any(word in RF._role(r) for word in MAIN_ROLES)]
+        wanted = sorted(main or floor.inside, key=lambda r: -r["rect"][2] * r["rect"][3])[:2]
+    number = 3
+    for r in wanted[:3]:
+        x, z, w, dd = r["rect"]
+        inset = min(0.7, w / 4, dd / 4) + t_half(d)
+        eye = (x + inset, ground["elev"] + 1.6, z + dd - inset)
+        model.cameras.append(("CAM_%02d_%s" % (number, room_name(r)), eye, (x + w - inset, ground["elev"] + 1.2, z + inset)))
+        number += 1
+    model.cameras.append(("CAM_%02d_من الخارج" % number, *_orbit(d, 205, 16)))
+
+
+def t_half(d):
+    return d.t / 2
+
+
+# ── model.glb ────────────────────────────────────────────────────────────────
+_FACES = (       # a face's normal, then its corners counter-clockwise from outside: low 0 or high 1 on x, y, z
+    ((1, 0, 0), ((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1))),
+    ((-1, 0, 0), ((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0))),
+    ((0, 1, 0), ((0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0))),
+    ((0, -1, 0), ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1))),
+    ((0, 0, 1), ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))),
+    ((0, 0, -1), ((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0))),
+)
+
+
+def _quads(boxes):
+    """The faces of boxes [(x0, y0, z0, x1, y1, z1)]: corners (n, 6, 4, 3) and the six normals."""
+    import numpy as np
+    corners = np.asarray(boxes, dtype=np.float64).reshape(-1, 2, 3)
+    pick = np.array([face for _, face in _FACES])
+    return corners[:, pick, np.arange(3)], np.array([normal for normal, _ in _FACES], dtype=np.float64)
+
+
+def _triangles(points):
+    """Index triples that fill a simple polygon [(x, z)] (ear clipping)."""
+    n = len(points)
+    area = sum(points[i][0] * points[(i + 1) % n][1] - points[(i + 1) % n][0] * points[i][1] for i in range(n))
+    order = list(range(n)) if area > 0 else list(range(n))[::-1]
+    out = []
+
+    def turn(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    for _ in range(n * n + 8):
+        if len(order) <= 3:
+            break
+        for i in range(len(order)):
+            ia, ib, ic = order[i - 1], order[i], order[(i + 1) % len(order)]
+            a, b, c = points[ia], points[ib], points[ic]
+            if turn(a, b, c) <= 1e-12:
+                continue
+            if any(turn(a, b, points[k]) >= 0 and turn(b, c, points[k]) >= 0 and turn(c, a, points[k]) >= 0
+                   for k in order if k not in (ia, ib, ic)):
+                continue
+            out.append((ia, ib, ic))
+            del order[i]
+            break
+        else:
+            break
+    if len(order) == 3:
+        out.append(tuple(order))
+    return out
+
+
+def _camera_matrix(eye, target):
+    """A glTF node matrix (column-major) that looks from eye to target, y up."""
+    f = [target[i] - eye[i] for i in range(3)]
+    n = math.sqrt(sum(v * v for v in f)) or 1.0
+    f = [v / n for v in f]
+    r = [f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0]      # f × (0, 1, 0)
+    n = math.sqrt(sum(v * v for v in r))
+    r = [v / n for v in r] if n > 1e-9 else [1.0, 0.0, 0.0]
+    u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
+    return [r[0], r[1], r[2], 0.0, u[0], u[1], u[2], 0.0, -f[0], -f[1], -f[2], 0.0, eye[0], eye[1], eye[2], 1.0]
+
+
+def write_glb(design, model, path):
+    """model.glb: a node for every storey (L0, L1 ..., B1), ROOF and SITE, each
+    with one mesh a material named <node>_<material>, and the named cameras."""
+    import numpy as np
+    groups = {}
+    for node, material, *box in model.boxes:
+        groups.setdefault((node, material), ([], []))[0].append(box)
+    for node, material, points, y in model.tops:
+        groups.setdefault((node, material), ([], []))[1].append((points, y))
+    binary, views, accessors = bytearray(), [], []
+
+    def accessor(array, kind, target):
+        data = array.tobytes()
+        views.append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(data), "target": target})
+        binary.extend(data)
+        binary.extend(b"\0" * (-len(binary) % 4))
+        entry = {"bufferView": len(views) - 1, "componentType": 5126 if array.dtype == np.float32 else 5125,
+                 "count": int(array.shape[0]), "type": kind}
+        if kind == "VEC3" and target == 34962 and array.dtype == np.float32:
+            entry["min"], entry["max"] = [float(v) for v in array.min(axis=0)], [float(v) for v in array.max(axis=0)]
+        accessors.append(entry)
+        return len(accessors) - 1
+
+    order = [l["node"] for l in d_levels(design)] + ["ROOF", "SITE"]
+    materials, meshes, nodes, roots = [], [], [], []
+    for parent in order:
+        children = []
+        for (node, material), (boxes, tops) in sorted(groups.items(), key=lambda item: item[0][1]):
+            if node != parent:
+                continue
+            positions, normals, indices, count = [], [], [], 0
+            if boxes:
+                quads, face_normals = _quads(boxes)
+                positions.append(quads.reshape(-1, 3))
+                normals.append(np.broadcast_to(face_normals[None, :, None, :], quads.shape).reshape(-1, 3))
+                base = np.arange(quads.shape[0] * 6, dtype=np.int64)[:, None] * 4
+                indices.append((base + np.array([0, 1, 2, 0, 2, 3])).reshape(-1))
+                count = quads.shape[0] * 24
+            for points, y in tops:
+                positions.append(np.array([(px, y, pz) for px, pz in points], dtype=np.float64))
+                normals.append(np.tile(np.array([0.0, 1.0, 0.0]), (len(points), 1)))
+                for a, b, c in _triangles(points):
+                    (ax, az), (bx, bz), (px, pz) = points[a], points[b], points[c]
+                    up = (bz - az) * (px - ax) - (bx - ax) * (pz - az)
+                    indices.append(np.array([a, b, c] if up > 0 else [a, c, b], dtype=np.int64) + count)
+                count += len(points)
+            if not indices:
+                continue
+            if material not in materials:
+                materials.append(material)
+            name = "%s_%s" % (node, material)
+            meshes.append({"name": name, "primitives": [{
+                "attributes": {"POSITION": accessor(np.concatenate(positions).astype(np.float32), "VEC3", 34962),
+                               "NORMAL": accessor(np.concatenate(normals).astype(np.float32), "VEC3", 34962)},
+                "indices": accessor(np.concatenate(indices).astype(np.uint32), "SCALAR", 34963),
+                "material": materials.index(material), "mode": 4}]})
+            nodes.append({"name": name, "mesh": len(meshes) - 1})
+            children.append(len(nodes) - 1)
+        if children:
+            nodes.append({"name": parent, "children": children})
+            roots.append(len(nodes) - 1)
+    cameras = []
+    for name, eye, target in model.cameras:
+        cameras.append({"name": name, "type": "perspective",
+                        "perspective": {"yfov": math.radians(FOV_DEG), "aspectRatio": 1.5, "znear": 0.05, "zfar": 3000.0}})
+        nodes.append({"name": name, "camera": len(cameras) - 1, "matrix": _camera_matrix(eye, target)})
+        roots.append(len(nodes) - 1)
+    doc = {"asset": {"version": "2.0", "generator": "ACS Designer drawing kit %d" % VERSION},
+           "scene": 0, "scenes": [{"name": design.name, "nodes": roots}], "nodes": nodes, "meshes": meshes,
+           "materials": [{"name": m, "doubleSided": True,
+                          "pbrMetallicRoughness": {"baseColorFactor": list(COLORS.get(m, COLORS["furn"])),
+                                                   "metallicFactor": 0.0, "roughnessFactor": 0.85},
+                          **({"alphaMode": "BLEND"} if COLORS.get(m, COLORS["furn"])[3] < 1 else {})} for m in materials],
+           "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(binary)}]}
+    if cameras:
+        doc["cameras"] = cameras
+    text = json.dumps(doc, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    text += b" " * (-len(text) % 4)
+    with open(path, "wb") as handle:
+        handle.write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(text) + 8 + len(binary)))
+        handle.write(struct.pack("<II", len(text), 0x4E4F534A))
+        handle.write(text)
+        handle.write(struct.pack("<II", len(binary), 0x004E4942))
+        handle.write(bytes(binary))
+    return {"nodes": [nodes[i]["name"] for i in roots if "camera" not in nodes[i]],
+            "cameras": [c["name"] for c in cameras], "boxes": len(model.boxes)}
+
+
+def d_levels(design):
+    return sorted(design.levels, key=lambda l: l["index"])
