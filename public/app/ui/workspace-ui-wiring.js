@@ -383,7 +383,7 @@ function changeLocalRoof(action){
   return next;
 }
 function localGenerationError(error){
-  if(error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED')return error.message;
+  if(error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;
   if(error.message==='ROOF_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: الحد المدعوم 64 مستوى شاملاً السطح؛ قلّل عدد الأدوار. بقي النموذج السابق كما هو.';
   if(error.message==='LOCAL_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: أدخل عدداً صحيحاً غير سالب؛ الحد المدعوم 64 مستوى شاملاً الأرضي والسطح. بقي النموذج السابق كما هو.';
   if(error.message==='LOCK_CONTEXT_CHANGED')return 'لا يمكن تعديل النموذج المحلي مع وجود نطاق مقفول.';
@@ -1877,16 +1877,13 @@ function buildLocal(txt,W,D,nF,form=localFormValues()){
       +'بأعداده ومقاساته، وسأبني ما ذكرتَه وحده. أو جرّب «مثال: مستودع 120×80» للاطّلاع.');
     return wm;
   }
-  /* المسار العام: أبنِ الغرف ثم أرفِق العناصر المطلوبة وأظهِر تغطيتها */
-  const b=parseDescription(txt,W,D,nF);
-  attachObjects(b, oi.objects);
-  const reqs=objCoverage(oi.objects);
-  stampMeta(b, t, reqs, oi.excluded, []);                    // تغطية في meta للتصدير
-  if(oi.objects.length || oi.excluded.length)
-    showCoverage(reqs, [], null, oi.excluded);
-  else
-    showCoverage(null);
-  return b;
+  /* A list of rooms is not a building this device can design. Packed in a row and
+     repeated on every storey above a lobby nobody asked for, it drew doors that open
+     onto a drop (the owner's phone, 2026-12-04). The device draws apartment buildings
+     and warehouses; every other building is the AI designer's, and the page says so. */
+  const error=new Error('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. هذا المبنى يصمّمه المصمم بالذكاء الاصطناعي من وصفك كما كتبته.');
+  error.code='LOCAL_PROGRAM_UNSUPPORTED';
+  throw error;
 }
 document.getElementById('genText').onclick=()=>{
   const txt=document.getElementById('descText').value.trim();
@@ -1897,7 +1894,8 @@ document.getElementById('genText').onclick=()=>{
   const failed=error=>{
     statusEl.textContent=localGenerationError(error);
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,message:statusEl.textContent,
-      question:error.question===true,missing:error.missing||[],conflicts:error.conflicts||[]}}));
+      question:error.question===true,missing:error.missing||[],conflicts:error.conflicts||[],
+      unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED'}}));
   };
   try {
     const candidate=buildLocal(txt,W,D,nF);
