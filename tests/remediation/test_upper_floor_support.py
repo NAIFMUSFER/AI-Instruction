@@ -330,8 +330,9 @@ class RoomWidths(unittest.TestCase):
 class InstructionBudget(unittest.TestCase):
     """Every added character is paid on every call; the growth is bounded."""
     def test_growth_per_call(self):
-        self.assertLess(len(G.PLANNING_SYSTEM), 2400)        # +~0.9 k chars on outline/plan/repair calls
-        self.assertLess(len(G.OPENINGS_SYSTEM), 2100)        # +~0.3 k chars on openings calls
+        # 2026-12-04 (A-104): +0.1 k and +0.05 k for «the stairs are never reached only through the lift».
+        self.assertLess(len(G.PLANNING_SYSTEM), 2500)        # +~1.0 k chars on outline/plan/repair calls
+        self.assertLess(len(G.OPENINGS_SYSTEM), 2150)        # +~0.35 k chars on openings calls
         self.assertLess(len(G.STACK_REPAIR), 300)            # only when a room floats
         self.assertNotIn('Stack upper bathrooms', F.PLANNING_ADDENDUM, 'stated once, in PLANNING_SYSTEM')
         self.assertNotIn('ADVISORY_REPAIR', dir(G))

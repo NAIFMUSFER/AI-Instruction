@@ -70,7 +70,8 @@ and connect every apartment entrance to circulation. Keep proposed rectangles
 inside the site, non-overlapping, with shared edges for circulation. Do not
 leave gaps between rooms intended to connect: snap their shared edges exactly.
 Reserve a continuous COMMON corridor connecting the lobby, every apartment's
-internal corridor, the stairs and elevator. Each apartment's rooms must be
+internal corridor, the stairs and elevator. Stairs touch the lobby or common
+corridor itself, never only the elevator (a lift is no passage). Each apartment's rooms must be
 reachable through that apartment only, without crossing another apartment.
 Plan the circulation backbone first and fit occupied rooms around it.
 Do not invent a plot's regulatory setbacks or claim compliance. Emit no furniture,
@@ -152,7 +153,8 @@ Doors must connect adjacent accessible spaces (paired openings align) or actual
 external entrances. Windows must be on exterior boundaries, never internal walls.
 For every apartment, connect its corridor to the COMMON corridor, then connect
 every room inside that unit. Connect the common corridor to the entrance and
-each vertical core. Put matching doors on BOTH sides of each shared wall, with
+each vertical core; the stairs' door is never only into the elevator. Put
+matching doors on BOTH sides of each shared wall, with
 the same GLOBAL center (local offsets can differ). Include an external entrance
 door at the requested street frontage where the existing geometry permits it.
 Never place a window on top of a door. A room with no external wall may have no

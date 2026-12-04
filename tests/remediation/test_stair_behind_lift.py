@@ -1,0 +1,148 @@
+"""A lift shaft is not a passage (launch QA round 2, A-104).
+
+Live, 2026-12-04, «إطلاق2-شقق» (quick generation): the common strip was drawn
+lobby, then the lift, then the shared stair behind it. The access review walked
+through the lift room, so the stair counted as reached and the plan was approved
+with a stair entered only through the lift.
+"""
+import copy
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests" / "remediation"))
+import acs_residential_access as A  # noqa: E402
+import acs_residential_generation as R  # noqa: E402
+import acs_understand as U  # noqa: E402
+from test_workspace_recovery import apartment_fixture  # noqa: E402
+
+NOT_A_PASSAGE = "بئر المصعد ليس ممرًا"
+
+
+def behind_the_lift(model):
+    """The fixture's front row redrawn stair, lift, lobby: the stair touches the lift alone."""
+    model = copy.deepcopy(model)
+    for floor in model["floors"].values():
+        by_role = {room["role"]: room for room in floor["rooms"] if not room.get("unit_id")}
+        by_role["stairs"]["rect"] = [0, 0, 4, 4]
+        by_role["elevator"]["rect"] = [4, 0, 4, 4]
+        by_role["entrance"]["rect"] = [8, 0, 12, 4]
+    return model
+
+
+def strip(order):
+    """Two storeys, two flats a storey, and a 2 m common strip between them drawn in
+    `order` from the back of the plot to the street door (doors on every shared wall)."""
+    def room(i, role, rect, unit=None):
+        out = {"id": i, "name": i, "role": role, "rect": rect, "walls": ["N", "S", "E", "W"], "doors": [], "windows": []}
+        if unit:
+            out["unit_id"] = unit
+        return out
+
+    def door(room_, edge, offset, width=0.9):
+        room_["doors"].append({"id": "%s_%s_%g" % (room_["id"], edge, offset), "edge": edge, "offset": offset,
+                               "width": width, "height": 2.1, "material": "wood"})
+
+    floors = {}
+    for template, walk in (("ground", "lobby"), ("upper", "landing")):
+        rooms, z, common = [], 2.0, []
+        for role, depth in order:
+            common.append(room("%s_%s" % (template, walk if role == "walk" else role),
+                               "lobby" if role == "walk" else role, [9, z, 2, depth]))
+            z += depth
+        for upper, lower in zip(common, common[1:]):      # each common room opens to the next
+            door(upper, "S", 1.0)
+            door(lower, "N", 1.0)
+        hall = next(r for r in common if r["role"] == "lobby")
+        if template == "ground":
+            door(hall, "S", 1.0, 1.2)                      # the street door
+        rooms += common
+        for n, x, edge, other in ((1, 3.0, "E", "W"), (2, 11.0, "W", "E")):
+            unit = "apartment_%d" % n
+            entrance = room("%s_%s_entrance" % (template, unit), "entrance", [x, 18, 6, 2], unit)
+            bedroom = room("%s_%s_bedroom_1" % (template, unit), "bedroom", [x, 20, 6, 4], unit)
+            living = room("%s_%s_living_1" % (template, unit), "living", [x, 14, 6, 4], unit)
+            door(entrance, edge, 1.0)
+            door(hall, other, 19.0 - hall["rect"][1])
+            door(entrance, "S", 3.0)
+            door(bedroom, "N", 3.0)
+            door(entrance, "N", 3.0)
+            door(living, "S", 3.0)
+            rooms += [entrance, bedroom, living]
+        floors[template] = {"rooms": rooms}
+    return {"meta": {"type": "residential"}, "site": {"w": 20, "d": 25}, "wall_h": 3.0, "wall_t": 0.2,
+            "floor_height": 3.2, "floors": floors,
+            "levels": [{"index": 0, "template": "ground"}, {"index": 1, "template": "upper"}]}
+
+
+BEHIND = [("stairs", 4.0), ("elevator", 2.5), ("walk", 15.5)]      # as drawn on the live project
+SOUND = [("elevator", 2.5), ("stairs", 4.0), ("walk", 15.5)]
+
+
+class AStairBehindTheLift(unittest.TestCase):
+    def test_touching_edges_do_not_reach_a_stair_through_the_lift(self):
+        found = A.issues(strip(BEHIND), doors=False)
+        self.assertEqual([i["room_ref"] for i in found], [["ground", "ground_stairs"], ["upper", "upper_landing"]],
+                         "said once a storey, at the first room behind the lift")
+        ground, upper = (i["message"] for i in found)
+        self.assertIn("لا يُوصل إلى الدرج من المدخل إلا عبر المصعد", ground)
+        self.assertIn("لا يُوصل إلى هذا الفراغ من الدرج إلا عبر المصعد", upper)
+        for item in found:
+            self.assertEqual((item["code"], item["severity"]), ("RESIDENTIAL_ACCESS_DISCONNECTED", "error"))
+            self.assertIn(NOT_A_PASSAGE, item["message"])
+            self.assertIn("بحافة متلامسة", item["message"])
+        self.assertEqual(A.issues(strip(SOUND), doors=False), [])
+        print("PASS: lobby, lift, stair in a row: the stair and the upper landing are not reached on foot")
+
+    def test_doors_as_drawn_say_the_same_and_the_flats_are_not_listed_again(self):
+        found = A.issues(strip(BEHIND), doors=True)
+        self.assertEqual([i["room_ref"] for i in found], [["ground", "ground_stairs"], ["upper", "upper_landing"]],
+                         "no note per flat room beyond the landing")
+        self.assertTrue(all("بباب على الجدار المشترك" in i["message"] for i in found))
+        self.assertEqual(A.issues_as_drawn(strip(BEHIND)), found, "the review reads apartments through the same rule")
+        self.assertEqual(A.issues(strip(SOUND), doors=True), [])
+        print("PASS: with doors drawn the same two notes, and a stair that opens onto the lobby passes")
+
+    def test_a_stair_with_its_own_way_in_passes_whatever_the_lift_touches(self):
+        # The lift between the lobby and the stair, and the stair open to the lobby as well.
+        model = strip(BEHIND)
+        for template in ("ground", "upper"):
+            rooms = {r["role"]: r for r in model["floors"][template]["rooms"] if not r.get("unit_id")}
+            rooms["stairs"]["rect"] = [7, 8.5, 2, 4]          # beside the lobby, not behind the lift
+            rooms["stairs"]["doors"] = []
+        self.assertEqual(A.issues(model, doors=False), [])
+        print("PASS: a stair that touches the lobby is reached, with a lift elsewhere on the strip")
+
+    def test_the_generator_repairs_it_before_the_openings(self):
+        sound, requirements = apartment_fixture()
+        drawn = behind_the_lift(sound)
+        self.assertEqual([i["room_ref"][1] for i in A.issues(drawn, doors=False)], ["residential_2_stairs"])
+        asked = []
+
+        def provider(text, **kw):
+            asked.append((text, kw))
+            return json.dumps({"floors": sound["floors"]}, ensure_ascii=False)
+
+        with patch.object(U, "call_llm", side_effect=provider) as paid:
+            result = R.prepare_layout(drawn, "عمارة", requirements, {"used": 0, "limit": 8})
+        self.assertEqual(paid.call_count, 1, "one repair call")
+        text, kw = asked[0]
+        self.assertEqual(kw["stage"], "repair")
+        self.assertIn(NOT_A_PASSAGE, json.loads(text)["findings"][0]["message"], "the planner is told what is wrong")
+        self.assertIn("never only the elevator (a lift is no passage)", kw["system_override"])
+        self.assertEqual(A.issues(result, doors=False), [])
+        self.assertEqual(result["floors"], sound["floors"])
+        print("PASS: the layout stage sends a stair behind the lift to one repair and keeps the sound layout")
+
+    def test_both_stages_are_told(self):
+        self.assertIn("Stairs touch the lobby or common\ncorridor itself, never only the elevator (a lift is no passage)", R.PLANNING_SYSTEM)
+        self.assertIn("the stairs' door is never only into the elevator", R.OPENINGS_SYSTEM)
+        print("PASS: the planner and the openings stage are told the stair opens onto the common walk")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
