@@ -1105,6 +1105,141 @@ def status(session_id, client=None, *, tag=PILOT_TAG, project_id=None):
     }
 
 
+# ── where a run's time went (owner 2026-12-04: «حل لسرعة البناء») ───────────
+# A design takes 20 to 37 minutes of the session's own work even when the grader
+# accepts it at its first look. Before anything is changed, the session's events
+# say where that time goes: each model request with its tokens, each tool call
+# with what it wrote or ran, each grader round. Reading events calls no model
+# and costs nothing (Managed Agents events: every persisted event carries
+# ``processed_at``; span.model_request_end carries ``model_usage`` and
+# ``model_request_start_id``; span.outcome_evaluation_end carries ``iteration``,
+# ``result`` and ``outcome_evaluation_start_id``; agent.tool_use carries ``name``
+# and ``input``).
+TIMELINE_PAGES = 30            # the list's own page size (1000 by default): a longer run is refused, not cut
+TIMELINE_STEPS = 4000
+_WHAT_MAX = 120
+
+
+def _instant(value):
+    """An event's processed_at as seconds since the epoch, or None."""
+    if not isinstance(value, str) or not value:
+        return None
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _tool_what(name, given):
+    """What a tool call touched: the file's name for a file tool, the head of the
+    command for bash. Never the content written."""
+    given = given if isinstance(given, dict) else {}
+    for key in ("file_path", "path", "pattern"):
+        if isinstance(given.get(key), str) and given[key]:
+            return given[key].rsplit("/", 1)[-1][:_WHAT_MAX]
+    if isinstance(given.get("command"), str):
+        return re.sub(r"\s+", " ", given["command"]).strip()[:_WHAT_MAX]
+    return ""
+
+
+def _tool_chars(given):
+    """How much the model wrote into the call (its output, in characters)."""
+    given = given if isinstance(given, dict) else {}
+    return sum(len(v) for v in given.values() if isinstance(v, str))
+
+
+def timeline(session_id, client=None, *, tag=PILOT_TAG, steps=True):
+    """Where a session's time went, from its own events: seconds and tokens of
+    the model's requests, seconds of each tool, the grader's rounds, and what was
+    written to which file. ``steps`` adds the run in order (at most
+    TIMELINE_STEPS entries). A session of another tag is refused as not found."""
+    client = client or Client()
+    now = status(session_id, client, tag=tag)                     # refuses a foreign session
+    # Every page, in whatever order the list gives them: the events are put in
+    # order by their own processed_at below.
+    events = [e for e in client.pages("/v1/sessions/" + session_id + "/events", None, TIMELINE_PAGES)
+              if isinstance(e, dict)]
+    timed = [(t, e) for t, e in ((_instant(e.get("processed_at")), e) for e in events) if t is not None]
+    timed.sort(key=lambda pair: pair[0])
+    start = timed[0][0] if timed else None
+    model = {"requests": 0, "seconds": 0.0, "input_tokens": 0, "output_tokens": 0,
+             "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+    tools, written, grader, run = {}, {}, [], []
+    requests, calls, grading, compactions = {}, [], {}, 0
+
+    def step(at, **entry):
+        if steps and len(run) < TIMELINE_STEPS:
+            run.append(dict({"t": round(at - start, 1)}, **entry))
+
+    for at, e in timed:
+        kind = e.get("type")
+        if kind == "span.model_request_start":
+            requests[e.get("id")] = at
+        elif kind == "span.model_request_end":
+            began = requests.pop(e.get("model_request_start_id"), None)
+            usage = e.get("model_usage") if isinstance(e.get("model_usage"), dict) else {}
+            took = at - began if began is not None else 0.0
+            model["requests"] += 1
+            model["seconds"] += took
+            for key in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
+                if type(usage.get(key)) is int:
+                    model[key] += usage[key]
+            if began is not None:
+                step(began, kind="model", s=round(took, 1), out=usage.get("output_tokens"),
+                     read=usage.get("cache_read_input_tokens"), new=usage.get("input_tokens"))
+        elif kind in ("agent.tool_use", "agent.mcp_tool_use"):
+            name = e.get("name") if isinstance(e.get("name"), str) else "tool"
+            what, chars = _tool_what(name, e.get("input")), _tool_chars(e.get("input"))
+            calls.append({"id": e.get("id"), "at": at, "name": name, "what": what, "chars": chars})
+            if name in ("write", "edit") and what:
+                entry = written.setdefault(what, {"writes": 0, "edits": 0, "chars": 0})
+                entry["writes" if name == "write" else "edits"] += 1
+                entry["chars"] += chars
+        elif kind in ("agent.tool_result", "agent.mcp_tool_result"):
+            # The call it answers: by its id where the event names one, else the oldest still open.
+            named = next((c for c in calls if c["id"] is not None and c["id"] == e.get("tool_use_id")), None)
+            call = named or (calls[0] if calls else None)
+            if call is not None:
+                calls.remove(call)
+                took = at - call["at"]
+                entry = tools.setdefault(call["name"], {"calls": 0, "seconds": 0.0, "chars": 0})
+                entry["calls"] += 1
+                entry["seconds"] += took
+                entry["chars"] += call["chars"]
+                step(call["at"], kind="tool", name=call["name"], what=call["what"], chars=call["chars"],
+                     s=round(took, 1))
+        elif kind == "span.outcome_evaluation_start":
+            grading[e.get("id")] = at
+        elif kind == "span.outcome_evaluation_end":
+            began = grading.pop(e.get("outcome_evaluation_start_id"), None)
+            took = round(at - began, 1) if began is not None else None
+            usage = e.get("usage") if isinstance(e.get("usage"), dict) else {}
+            grader.append({"iteration": e.get("iteration"), "result": e.get("result"), "seconds": took,
+                           "output_tokens": usage.get("output_tokens")})
+            if began is not None:
+                step(began, kind="grade", iteration=e.get("iteration"), result=e.get("result"), s=took)
+        elif kind == "agent.thread_context_compacted":
+            compactions += 1
+            step(at, kind="compacted")
+    for entry in tools.values():
+        entry["seconds"] = round(entry["seconds"], 1)
+    model["seconds"] = round(model["seconds"], 1)
+    wall = round(timed[-1][0] - start, 1) if timed else 0.0
+    graded = round(sum(g["seconds"] or 0 for g in grader), 1)
+    out = {
+        "session_id": now["session_id"], "status": now["status"], "cost_cents": now["cost_cents"],
+        "active_seconds": now["active_seconds"], "events": len(events), "wall_seconds": wall,
+        "model": model, "tools": tools, "tool_seconds": round(sum(t["seconds"] for t in tools.values()), 1),
+        "grader": grader, "grader_seconds": graded, "compactions": compactions,
+        "written": dict(sorted(written.items(), key=lambda item: -item[1]["chars"])[:60]),
+    }
+    if steps:
+        run.sort(key=lambda entry: entry["t"])
+        out["steps"] = run
+    return out
+
+
 CONTINUE_TASK = (
     "Continue the same design. Everything you wrote so far is still in %s: keep it, check what "
     "is missing or failing against your workflow and the rubric (for example report.md, a render, "
