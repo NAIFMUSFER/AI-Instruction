@@ -1,4 +1,4 @@
-import {readResidential,residentialOptions,readVilla,villaProgram,villaSummary,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,APARTMENT_ISSUE_NAMES} from '../core/residential-program.mjs';
+import {readResidential,readCity,residentialOptions,readVilla,villaProgram,villaSummary,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,APARTMENT_ISSUE_NAMES} from '../core/residential-program.mjs';
 import {PROGRAM_LIMITS,normalizeNumberText} from '../core/brief-program.mjs';
 import {villaBrief} from '../core/plot-rules.mjs';
 import {floorProgram,programOptions,programRows,programConflicts,MAX_REQUIREMENTS,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../core/floor-program.mjs';
@@ -58,6 +58,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  $('cwReadBrief').addEventListener('click',()=>{const text=$('cwBrief').value;
   // The street side helps a villa and a building alike (plot rules, entrance).
   const street=readResidential(text).street;if(street&&$('cwStreet').value==='unknown'){$('cwStreet').value=street;$('cwStreet').dispatchEvent(new Event('change',{bubbles:true}));}
+  // Launch test round 2 (A-101): «في الرياض» in the description fills an empty «المدينة»; a typed city stays.
+  const city=readCity(text),cityField=$('cwCity');if(city&&cityField&&!String(cityField.value||'').trim())cityField.value=city;
   if(villa()){const found=readVilla(text);if(found.bedrooms)$('cwVillaBedrooms').value=found.bedrooms;if(found.maid)$('cwVillaMaid').value=found.maid;if(found.driver)$('cwVillaDriver').value=found.driver;save();return;}
   const found=readResidential(text);if(found.units){$('cwUnits').value=found.units;$('cwUnitsScope').value=found.scope;}if(found.bedrooms)$('cwBedrooms').value=found.bedrooms;if(found.guests)$('cwGuests').value=found.guests;save();});
  async function sources(){
