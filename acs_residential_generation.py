@@ -1927,7 +1927,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     def checkpoint():
         emit('ROOM_DETAILS',{'kind':'details','building':building,'done':sorted(done)},
              completed=len(done),total=len(groups),provider_calls=budget['used'])
-    def propose(template, offset, rooms, findings=None):
+    def propose(template, offset, rooms, findings=None, part=False):
         key=template+':'+str(offset)
         context={'site':building['site'],'target_template':template,
                  'all_rooms':building['floors'][template]['rooms'],
@@ -1965,12 +1965,30 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                 raise PlanError('PLAN_DETAIL_INCOMPLETE','أعد نقاط الإنارة بمواقع صريحة.')
         for room in rooms:
             room.update({k:by_id[room['id']][k] for k in ('doors','windows','points')})
+        if part:
+            return
         done.add(key)
+        checkpoint()
+    def ask(template, offset, rooms, findings=None):
+        # A reply that spends its whole cap before the answer (live job 9e851198: the first
+        # openings request, 23 rooms, 16,000 tokens of thinking and no text) failed the job,
+        # and the same request again can end the same way. Half the rooms a request is a
+        # different, smaller request; both come out of the same request budget.
+        import acs_api_errors as E
+        try:
+            return propose(template, offset, rooms, findings)
+        except E.AcsApiError as err:
+            if err.code not in E.CEILING_CODES or len(rooms) < 2:
+                raise
+        half=(len(rooms)+1)//2
+        propose(template, offset, rooms[:half], findings, part=True)
+        propose(template, offset, rooms[half:], findings, part=True)
+        done.add(template+':'+str(offset))
         checkpoint()
     checkpoint()
     for template, offset, rooms in groups:
         if template+':'+str(offset) not in done:
-            propose(template, offset, rooms)
+            ask(template, offset, rooms)
     # Free and before any corrective call: the two halves of a doorway the
     # openings drew a little apart are lined up on their shared wall.
     if _match_doors(building):
@@ -2014,7 +2032,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                     if not findings or keep_unresolved:
                         break
                     raise PlanError('ACS_PROVIDER_BUDGET_EXHAUSTED','لم يكتمل تصحيح الفتحات ضمن الحد المختار.')
-                propose(template, offset, rooms, findings+extra)
+                ask(template, offset, rooms, findings+extra)
         # The corrective call rewrites whole room groups, so a door the free
         # steps added before it can be gone again (live job 1b0eb00e: the
         # upper lounge lost its door onto the balcony). They run once more.
