@@ -299,6 +299,26 @@ def clear_room_size(room, model, rooms=None, thickness=None):
     return clear_from_rect(float(room["rect"][2]), float(room["rect"][3]), walls, thicknesses(model, thickness, room))
 
 
+def noted_sizes(model):
+    """``of(template, room) -> (w, d, clear?)`` for the notes of a review: a room between
+    the finished faces of its walls, as the plan, its PDF and the owner state it (launch
+    QA round 2, P-101: a note said «أقصر أضلاعه 2 م» of a room drawn 3.35 × 1.80). Where
+    the walls cannot be measured: its centreline sides and False, and the note names
+    them «على محاور الجدران»."""
+    try:
+        sizes = clear_sizes(model)
+    except Exception:
+        sizes = {}
+
+    def of(template, room):
+        w, d = float(room["rect"][2]), float(room["rect"][3])
+        got = sizes.get((template, room.get("id")))
+        if got and all(math.isfinite(v) and v > 0 for v in got) and got[0] <= w + 1e-6 and got[1] <= d + 1e-6:
+            return got[0], got[1], True
+        return w, d, False
+    return of
+
+
 def matches(stated, built, tol=TOLERANCE_M):
     """True when a built (w, d) keeps a stated one within ``tol`` on every side, either way round."""
     a, b = stated

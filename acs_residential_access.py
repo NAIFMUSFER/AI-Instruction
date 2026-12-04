@@ -238,6 +238,29 @@ ROLE_AR={'bedroom':'غرفة نوم','maid_room':'غرفة خادمة','driver_r
          'dining':'غرفة طعام','office':'مكتب','kitchen':'مطبخ','bathroom':'حمام أو دورة مياه','corridor':'ممر',
          'entrance':'مدخل','lobby':'بهو'}
 
+def narrow_text(building,room,minimum):
+    """«أقصر أضلاعه الصافية 1.8 م، أقل من الحد الأدنى العملي 2.1 م»: a narrow room's
+    short side as the owner reads it on the plan, between the finished inside
+    faces of the walls (launch QA round 2, P-101: the note said «2 م», on wall
+    centrelines and unlabelled, of a room the plan and its PDF show 1.80 clear;
+    the owner's rule is clear sizes everywhere). MIN_SHORT_SIDE_M is a clear
+    floor too. Which rooms are noted is unchanged: the rule still compares the
+    centreline rectangle, so a room is noted only when its clear side is below
+    the floor as well. A room whose walls cannot be read is said on its
+    centrelines, labelled."""
+    w,d=room['rect'][2],room['rect'][3]
+    short=min(w,d)
+    try:
+        import acs_room_dimensions as RD
+        clear=RD.clear_room_size(room,building)
+        mine=clear[0] if w<=d else clear[1]
+        if not (math.isfinite(mine) and 0<mine<=short+EPS):raise ValueError('clear side')
+        said='أقصر أضلاعه الصافية '+('%g'%round(mine,2))
+    except Exception:
+        said='أقصر أضلاعه على محاور الجدران '+('%g'%round(short,2))
+    return said+' م، أقل من الحد الأدنى العملي '+('%g'%minimum)+' م'
+
+
 def narrow_rooms(building):
     """Advisory notes for service rooms (kitchen, bathroom, corridor ...) narrower
     than MIN_SHORT_SIDE_M; a habitable room is room_quality's (#7, it blocks)."""
@@ -252,9 +275,8 @@ def narrow_rooms(building):
             if short<MIN_SHORT_SIDE_M[role]-EPS:
                 name=room.get('name') if isinstance(room.get('name'),str) and room['name'].strip() else room.get('id')
                 out.append({'code':'ROOM_TOO_NARROW','room_ref':[template,room.get('id')],'severity':'advisory',
-                            'message':'['+template+'/'+str(room.get('id'))+'] «'+str(name).strip()[:60]+'» أقصر أضلاعه '
-                            +('%g'%round(short,2))+' م، أقل من الحد الأدنى العملي '+('%g'%MIN_SHORT_SIDE_M[role])
-                            +' م لـ'+ROLE_AR[role]+'؛ وسّعه.'})
+                            'message':'['+template+'/'+str(room.get('id'))+'] «'+str(name).strip()[:60]+'» '
+                            +narrow_text(building,room,MIN_SHORT_SIDE_M[role])+' لـ'+ROLE_AR[role]+'؛ وسّعه.'})
     return out[:64]
 
 # Review 2026-12-01 (#7): habitable rooms without an exterior window (five
@@ -367,8 +389,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
             if role in HABITABLE_WIDTH and role in MIN_SHORT_SIDE_M:
                 short=min(room['rect'][2],room['rect'][3])
                 if short<MIN_SHORT_SIDE_M[role]-EPS:
-                    put('ROOM_TOO_NARROW','أقصر أضلاعه '+('%g'%round(short,2))+' م، أقل من الحد الأدنى العملي '
-                        +('%g'%MIN_SHORT_SIDE_M[role])+' م لـ'+ROLE_AR[role],'؛ وسّعه.',True)
+                    put('ROOM_TOO_NARROW',narrow_text(building,room,MIN_SHORT_SIDE_M[role])+' لـ'+ROLE_AR[role],'؛ وسّعه.',True)
     return blocking[:64],advisory[:64]
 
 # Review 2026-12-01 (#10): a door the designer wrote on one room only (37 places

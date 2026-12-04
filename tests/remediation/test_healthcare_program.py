@@ -333,6 +333,20 @@ class SeededLayoutViolations(unittest.TestCase):
         room(model, 'ground', 'exam_1')['rect'] = [0, 6, 2.8, 3.6]
         self.assertTrue({'HC_ROOM_UNDERSIZED', 'HC_ROOM_TOO_NARROW'} <= self.blocking(model, 'polyclinic'))
 
+    def test_a_size_note_states_the_room_between_its_walls(self):
+        """Launch QA round 2 (P-101): the plan and its PDF state a room between its walls, and
+        so does the note about it; never its wall-centreline size, unnamed."""
+        import acs_room_dimensions as RD
+        model = clinic()
+        room(model, 'ground', 'exam_1')['rect'] = [0, 6, 2.8, 3.6]
+        cw, cd = RD.clear_sizes(model)[('ground', 'exam_1')]
+        self.assertTrue(cw < 2.8 and cd < 3.6, (cw, cd))
+        notes = {f['code']: f['message'] for f in H.check(model, 'polyclinic')[0]}
+        fmt = lambda v: ('%.2f' % v).rstrip('0').rstrip('.')
+        self.assertIn('مساحته الصافية ' + fmt(cw * cd) + ' م²', notes['HC_ROOM_UNDERSIZED'])
+        self.assertIn('أقصر أضلاعه الصافية ' + fmt(min(cw, cd)) + ' م', notes['HC_ROOM_TOO_NARROW'])
+        self.assertNotIn('مساحته 10.08', notes['HC_ROOM_UNDERSIZED'])
+
     def test_a_sterile_store_against_a_soiled_wall(self):
         model = hospital()
         room(model, 'ground', 'equip')['role'] = 'clean_up'

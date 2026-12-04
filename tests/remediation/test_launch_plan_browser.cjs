@@ -119,6 +119,14 @@ const plan=page=>page.evaluate(()=>{
    seen=await plan(page);assert.ok(seen.view[0]>before[0]+1,'dragging left moves the plan east: '+before+' → '+seen.view);
    await page.locator('#cwZoomAll').click();seen=await plan(page);
    assert.ok(seen.view[2]>=90&&seen.view[3]>=84,'«الأرض كاملة» shows the whole plot: '+seen.view);
+   // Launch QA round 2 (W-101): the truck yard and the truck stalls are named on the plan, a path is not.
+   const paved=seen.site.filter(f=>f.kind==='paving').map(f=>f.name).filter(Boolean);
+   for(const name of ['ساحة الشاحنات','موقف شاحنة 1','موقف شاحنة 2'])assert.ok(paved.includes(name),'W-101: «'+name+'» is named on the plan: '+paved);
+   assert.ok(!paved.includes('ممر المشاة إلى المكتب'),'a 2.5 m path keeps no name: '+paved);
+   const stall=await page.evaluate(()=>{const t=[...document.querySelectorAll('#cwPlan [data-site-feature="paving"] text')].find(t=>t.textContent==='موقف شاحنة 1'),b=t.getBBox();
+    return {vertical:/rotate/.test(t.getAttribute('transform')||''),long:Math.max(b.width,b.height),thick:Math.min(b.width,b.height)};});
+   assert.ok(stall.vertical&&stall.long<=18&&stall.thick<=4,'the name of a 4 × 18 m stall runs along it and stays within it: '+JSON.stringify(stall));
+   await shot(page,'warehouse-plot-'+width);
    await page.locator('#cwZoomFit').click();seen=await plan(page);assert.ok(seen.view[2]<90,'«المبنى» fits the building again');
    // The office floor (L1) opens on the office.
    await page.locator('#cwLevel').selectOption('1');seen=await plan(page);
