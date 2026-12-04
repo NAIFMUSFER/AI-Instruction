@@ -70,7 +70,8 @@ and connect every apartment entrance to circulation. Keep proposed rectangles
 inside the site, non-overlapping, with shared edges for circulation. Do not
 leave gaps between rooms intended to connect: snap their shared edges exactly.
 Reserve a continuous COMMON corridor connecting the lobby, every apartment's
-internal corridor, the stairs and elevator. Each apartment's rooms must be
+internal corridor, the stairs and elevator. Stairs touch the lobby or common
+corridor itself, never only the elevator (a lift is no passage). Each apartment's rooms must be
 reachable through that apartment only, without crossing another apartment.
 Plan the circulation backbone first and fit occupied rooms around it.
 Do not invent a plot's regulatory setbacks or claim compliance. Emit no furniture,
@@ -152,7 +153,8 @@ Doors must connect adjacent accessible spaces (paired openings align) or actual
 external entrances. Windows must be on exterior boundaries, never internal walls.
 For every apartment, connect its corridor to the COMMON corridor, then connect
 every room inside that unit. Connect the common corridor to the entrance and
-each vertical core. Put matching doors on BOTH sides of each shared wall, with
+each vertical core; the stairs' door is never only into the elevator. Put
+matching doors on BOTH sides of each shared wall, with
 the same GLOBAL center (local offsets can differ). Include an external entrance
 door at the requested street frontage where the existing geometry permits it.
 Never place a window on top of a door. A room with no external wall may have no
@@ -933,7 +935,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
     ride along on the repair call, or buy one call of their own when the
     budget also covers the openings stage, but never a second one and never a
     failed job. A layout without hard findings is kept even when they remain,
-    so the review states them instead.
+    so the review states them instead. A stair reached only through the lift
+    (acs_residential_access, via_lift) is soft as well: the review blocks it.
 
     ``program`` is a validated confirmed brief program (acs_brief_reader) or
     None. Its per-floor rows (room_count_by_level) are hard like any confirmed
@@ -962,8 +965,14 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             issues += P.envelope_findings(value, plot)
         kind = dwelling_kind(value, brief, requirements)
         single = kind == SINGLE_DWELLING
+        behind_lift = []
         if not issues:
-            issues += access_issues(value, doors=False, dwelling=kind)
+            access = access_issues(value, doors=False, dwelling=kind)
+            # A stair reached only through the lift (A-104) blocks approval in the review but is
+            # never a failed job: a brief with stated sizes has no computed fallback, so the
+            # paid plan is kept and the review says what to move. It rides on the repair.
+            behind_lift = [i for i in access if i.get('via_lift')]
+            issues += [i for i in access if not i.get('via_lift')]
         try:
             check_rooms(value)
         except PlanError as exc:
@@ -974,7 +983,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         # building size is the footprint the rooms fit in, not the land.
         measured = value if plot is None else dict(value, meta=dict(value.get('meta') or {}, acs_plot_rules=plot))
         program = _program(measured, brief, counts) if counts else []
-        soft = []
+        soft = list(behind_lift)
         if single:
             soft = [i for i in program if i.get('requirement_id') in villa_rows]
             program = [i for i in program if i.get('requirement_id') not in villa_rows]
@@ -1731,11 +1740,20 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # remain available if the provider fails or the original budget runs out.
     from acs_residential_access import scoped, detail_issues
     if scoped(building):
-        findings=detail_issues(building,dwelling)
+        from acs_residential_access import issues as access_issues
+        # A stair whose only door is into the lift (A-104) gets the corrective call when a
+        # door can cure it (the rooms touch by their edges); a layout that puts the stair
+        # behind the lift cannot be cured here. Neither fails the job: the review blocks it.
+        by_edges={tuple(i['room_ref']) for i in access_issues(building,doors=False,dwelling=dwelling) if i.get('via_lift')}
+        def hard(found):
+            return [i for i in found if not i.get('via_lift')]
+        every=detail_issues(building,dwelling)
+        findings=hard(every)
         # Plot opening findings (a window on a neighbour's line, an upper
         # external door) get the same corrective call but never fail the
         # job: whatever remains is a blocking finding in the review.
-        extra=P.opening_findings(building,plot) if plot is not None else []
+        extra=[i for i in every if i.get('via_lift') and tuple(i['room_ref']) not in by_edges]
+        extra+=P.opening_findings(building,plot) if plot is not None else []
         affected={i['room_ref'][0] for i in findings+extra if i.get('room_ref')}
         if any(not i.get('room_ref') for i in findings):
             affected=set()  # Legacy findings may span any template.
@@ -1762,6 +1780,6 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
             checkpoint()
         # keep_unresolved: every room already has its openings, so the paid plan
         # is kept as a draft; what remains is a blocking finding in the review.
-        if not keep_unresolved and detail_issues(building,dwelling):
+        if not keep_unresolved and hard(detail_issues(building,dwelling)):
             raise PlanError('PLAN_DETAIL_INCOMPLETE','لم تجتز الفتحات ومسارات الدخول الفحص بعد محاولة التصحيح.')
     return building

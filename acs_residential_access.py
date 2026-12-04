@@ -564,6 +564,7 @@ def issues_as_drawn(building,dwelling=None):
     return _unreached(drawn)
 
 STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}
+LIFT_ROLES={'elevator','lift'}
 TWIN_SLACK_M=0.10   # two doors of one opening drawn up to 10 cm apart still pass (2ae75592: 5 cm)
 PASSAGE_MIN_M=0.6
 
@@ -670,6 +671,25 @@ def issues(building,doors=True,dwelling=None,every=False):
         for rid in sorted(common-access):
             if outside(rid):continue
             issue(rid,'اربط المدخل والممر المشترك والدرج والمصعد بمسار متصل'+(' وأبواب متقابلة متطابقة.' if doors else ' وحواف متلامسة.'))
+        # A lift shaft is entered, never walked through: what the common walk reaches
+        # only through one is not reached on foot (launch QA round 2, A-104: lobby,
+        # then the lift, then the stair behind it). Said once, at the first room
+        # behind the lift; the rooms beyond it are not listed again.
+        lifts={rid for rid in common if str(by_id[rid].get('role') or '').lower() in LIFT_ROLES}
+        if lifts:
+            on_foot=reachable(roots,common-lifts,graph)
+            for rid in sorted(access-on_foot-lifts):
+                if not graph[rid]&lifts or outside(rid):continue
+                stair=by_id[rid].get('role') in {'stairs','stair'}
+                what='الدرج' if stair or not at_ground else 'هذا الفراغ'
+                # A door needs a shared wall: where the two do not touch, a room has to move.
+                touching=any(shared(by_id[rid],by_id[other],False) for other in on_foot)
+                issue(rid,'لا يُوصل إلى '+('الدرج' if stair else 'هذا الفراغ')+' من '+('المدخل' if at_ground else 'الدرج')
+                      +' إلا عبر المصعد، وبئر المصعد ليس ممرًا: '
+                      +('افتح '+what+' على البهو أو الممر المشترك مباشرة، بحافة متلامسة معه.' if not doors
+                        else 'افتح '+what+' على البهو أو الممر المشترك مباشرة، بباب على الجدار المشترك بينهما.' if touching
+                        else what+' لا يلامس البهو أو الممر المشترك، فانقله أو انقل المصعد حتى يلامسه ثم افتحه عليه بباب.'))
+                out[-1]['via_lift']=True   # the generator keeps such a plan for the review (never a failed job)
         for unit in sorted({r.get('unit_id') for r in rooms if isinstance(r.get('unit_id'),str) and r['unit_id']}):
             own={r['id'] for r in rooms if r.get('unit_id')==unit}
             entries={rid for rid in own if by_id[rid].get('role') in {'corridor','entrance','living','majlis'} and graph[rid]&access}
