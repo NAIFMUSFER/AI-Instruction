@@ -212,20 +212,35 @@ class LivableVilla(unittest.TestCase):
         """Review 2026-12-01 #13 (9a8c6ede): VILLA_BEDROOM_OVERSIZED on the master the owner sized
         4.12 x 7.50 himself. A size the brief writes (rect or clear size, within 0.05 m) is his."""
         model = copy.deepcopy(self.case['model'])
-        room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 4.12, 7.5]   # 30.9 m²
-        room(model, 'upper', 'master_bath')['rect'] = [9.62, 1.5, 2.5, 5.5]
+        room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 4.52, 7.9]   # 4.32 x 7.70 clear: 33.3 m²
+        room(model, 'upper', 'master_bath')['rect'] = [10.02, 1.5, 2.5, 5.5]
         found = lambda brief, rows=(): codes(sum(VP.check(model, brief, list(rows)), []))
         self.assertIn('VILLA_BEDROOM_OVERSIZED', found('villa'))
-        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('فيلا، ماستر مع ملابس وحمام ٤٫١٢ × ٧٫٥٠'))
-        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('villa, master bedroom 7.5 x 4.12'))
-        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('فيلا، ماستر ٣٫٩٢ × ٧٫٣٠'), 'the clear size, one wall less')
+        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('فيلا، ماستر مع ملابس وحمام ٤٫٥٢ × ٧٫٩٠'))
+        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('villa, master bedroom 7.9 x 4.52'))
+        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', found('فيلا، ماستر ٤٫٣٢ × ٧٫٧٠'), 'the clear size, one wall less')
         self.assertIn('VILLA_BEDROOM_OVERSIZED', found('فيلا، ماستر ٤٫٠٠ × ٧٫٥٠'), 'another size: still told')
         self.assertEqual(VP.stated_sizes('مجلس 7.60 × 5.50، طعام ٦٫٨٠ x ٤٫٠٠'), [(7.6, 5.5), (6.8, 4.0)])
         rows = self.case['requirements']
         repair = lambda brief: codes(VP.layout_findings(model, rows, brief))
         with patch.object(VP, 'BEDROOM_MAX_M2', 30.0):
             self.assertIn('VILLA_BEDROOM_OVERSIZED', repair(None), 'the layout repair is told without the brief')
-            self.assertNotIn('VILLA_BEDROOM_OVERSIZED', repair('ماستر 4.12 × 7.50'), 'and not with it')
+            self.assertNotIn('VILLA_BEDROOM_OVERSIZED', repair('ماستر 4.52 × 7.90'), 'and not with it')
+
+    def test_a_bedroom_is_measured_between_its_walls(self):
+        """Launch QA round 2 (P-101, «إطلاق2-مخطط»): «غرفة نوم ماستر مساحتها 30.96 م²، أكبر من 30 م²» of a
+        master the plan and its PDF show 4.10 x 7.00 = 28.70 m² clear. The owner reads and states
+        clear sizes, so the clear area is what is compared, and what the note says."""
+        model = copy.deepcopy(self.case['model'])
+        room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 4.3, 7.2]     # 30.96 m² on centrelines
+        room(model, 'upper', 'master_bath')['rect'] = [9.8, 1.5, 2.5, 5.5]
+        self.assertNotIn('VILLA_BEDROOM_OVERSIZED', codes(sum(VP.check(model, 'villa', []), [])),
+                         '4.10 x 7.00 clear is 28.70 m²: under the 30 m² of one bedroom')
+        room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 4.6, 7.2]     # 4.40 x 7.00 clear: 30.8 m²
+        room(model, 'upper', 'master_bath')['rect'] = [10.1, 1.5, 2.5, 5.5]
+        text = next(f['message'] for f in sum(VP.check(model, 'villa', []), []) if f['code'] == 'VILLA_BEDROOM_OVERSIZED')
+        self.assertIn('مساحتها الصافية 30.8 م²', text)
+        self.assertNotIn('33.12', text, 'never the centreline area, unlabelled')
 
     def test_an_upper_floor_without_a_bathroom(self):
         model = copy.deepcopy(self.case['model'])

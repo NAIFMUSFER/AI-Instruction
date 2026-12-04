@@ -1187,7 +1187,10 @@ function drawSiteFeatures(site,extent){
     const access=f.kind==='ramp'||f.kind==='steps';
     if(access)accessMarks(f,site,g);
     const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':car?(f.name||'مواقف السيارات'):f.name;
-    if(name&&w*d>=1.5&&(f.kind!=='paving'||car))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car?'#3d3b35':access?'#4a3a22':'#35512a',access);
+    // A paved yard is named too, its name kept within it (launch QA round 2, W-101: a warehouse's
+    // «مواقف الشاحنات» and «ساحة الشاحنات والمناورة» were grey boxes with no name); a path is not.
+    const yard=f.kind==='paving'&&!car&&Math.min(w,d)>=4&&w*d>=40;
+    if(name&&w*d>=1.5&&(f.kind!=='paving'||car||yard))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car||yard?'#3d3b35':access?'#4a3a22':'#35512a',access||yard);
     const kind=car?'parking':f.kind;if(!kinds.includes(kind))kinds.push(kind);
   }
   for(const p of parking){

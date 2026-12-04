@@ -17,6 +17,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
@@ -191,8 +192,15 @@ class Rooms(unittest.TestCase):
         blocking, _ = A.room_quality(model)
         narrow = [i for i in blocking if i["code"] == "ROOM_TOO_NARROW"]
         self.assertEqual([i["room_ref"] for i in narrow], [["g", "maid"]])
-        self.assertIn("1.95 م", narrow[0]["message"])
+        # Launch QA round 2 (P-101): «أقصر أضلاعه 2 م» of a room the plan and its PDF state
+        # 3.35 × 1.80. The note states the side between the walls' faces, as they do.
+        self.assertIn("أقصر أضلاعه الصافية 1.75 م، أقل من الحد الأدنى العملي 2.1 م", narrow[0]["message"])
+        self.assertNotIn("1.95", narrow[0]["message"], "never the wall-centreline side, unnamed")
         self.assertEqual(narrow[0]["accept"], "أقبل غرفة ضيقة")
+        # A room whose walls cannot be measured: its centreline side, named so.
+        with patch("acs_room_dimensions.clear_room_size", side_effect=ValueError("walls")):
+            text = next(i for i in A.room_quality(model)[0] if i["code"] == "ROOM_TOO_NARROW")["message"]
+        self.assertIn("أقصر أضلاعه على محاور الجدران 1.95 م", text)
 
     def test_the_owners_acceptance_and_his_own_drawing_are_notes(self):
         model = villa_two_bedrooms()
