@@ -93,6 +93,19 @@ async function holdUntil(page,key,test,limit=30000){
   const start=Date.now();await page.keyboard.down(key);
   try{while(Date.now()-start<limit){if(test(await approved(page)))return true;await page.waitForTimeout(150);}return false;}finally{await page.keyboard.up(key);}
 }
+// Turn a resting walker to face a yaw (within a tolerance) by presses timed for the
+// angle left, at the walk's 1.6 rad/s. Holding a key until the yaw is seen to pass
+// turns as far again as the look and the release take: on a slow runner (CI 2026-12-04,
+// frames a third of a second apart) the walker faced south-east and the east wall's
+// floor was out of the view.
+async function face(page,want,tolerance=.2){
+  for(let turnNo=0;turnNo<10;turnNo++){
+    await rest(page);const yaw=(await approved(page)).walk.yaw,off=want-yaw;
+    if(Math.abs(off)<=tolerance)return yaw;
+    const key=off>0?'KeyQ':'KeyE';await page.keyboard.down(key);await page.waitForTimeout(Math.max(40,Math.min(1500,Math.abs(off)/1.6*1000-60)));await page.keyboard.up(key);
+  }
+  await rest(page);return (await approved(page)).walk.yaw;
+}
 // The planting follows the first view once its programs are compiled.
 const planted=page=>page.waitForFunction(()=>document.getElementById('cwViewer').acsViewer.inspect().presentation.landscape.shown,null,{timeout:120000});
 // What an inside camera sees above it: the mean colour of a strip at the top of the
@@ -394,7 +407,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.ok(Math.hypot(walk.feet[0]-goal[0],walk.feet[2]-goal[1])<.35,'and the walk gets there: '+walk.feet);
     // In the dining room, facing its blank east wall: a tap 0.4 m before it stops about 1.2 m short.
     assert.ok(await holdUntil(page,'KeyW',row=>row.walk.feet[2]<19.6),'on into the dining room');await rest(page);
-    assert.ok(await holdUntil(page,'KeyE',row=>row.walk.yaw<-1.15),'turned towards its east wall');await rest(page);
+    const east=await face(page,-1.45);assert.ok(east<-1.15&&east>-1.75,'turned towards its east wall: '+east);
     state=await approved(page);const from=state.walk.feet;
     // The floor 0.4 m before the wall's face (x 16.3), mid-room.
     [tx,ty]=await screenOf(page,state,[15.9,18.5]);await page.mouse.click(tx,ty);await page.waitForTimeout(150);

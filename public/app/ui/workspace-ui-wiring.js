@@ -42,7 +42,7 @@ const orbit=new OrbitControls(camera,renderer.domElement); orbit.enableDamping=t
 renderer.domElement.getAttribute('style');
 renderer.domElement.removeAttribute('style');
 /* ---- متحكّم مشي يعمل على الحاسب والجوال (بلا Pointer Lock) ---- */
-const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0, feet:0, solid:null, door:null};
+const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0, feet:0, solid:null, door:null, landed:false};
 function walkLook(dx,dy){
   walkState.yaw   -= dx*0.0032;
   walkState.pitch  = Math.max(-1.3, Math.min(1.3, walkState.pitch - dy*0.0032));
@@ -60,14 +60,24 @@ function walkMove(dt){
   // so a long frame never carries the walker across a thin wall.
   // A model redrawn mid-walk: its own walls stop the walker.
   if(walkState.solid&&walkState.model!==model){walkState.solid=walkSetup().solid;walkState.model=model;updateVis();}
-  const boxes=walkState.solid?walkState.solid(walkState.feet):null, steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.1));
+  // Each 10 cm step also finds the floor there: a stair is climbed riser by riser (walkOnto).
+  let boxes=walkState.solid?walkState.solid(walkState.feet):null;const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.1)),flying=Boolean(walkState.vy);
   for(let i=0;i<steps&&(dx||dz);i++){
     const to={x:camera.position.x+dx/steps,z:camera.position.z+dz/steps};
     const next=boxes?guestWalkStep(camera.position,to,boxes):to;
-    camera.position.x=next.x; camera.position.z=next.z;
+    const placed=flying?{x:next.x,z:next.z,feet:walkState.feet}:walkOnto(camera.position,next);
+    camera.position.x=placed.x; camera.position.z=placed.z;
+    if(placed.feet!==walkState.feet){walkState.feet=placed.feet;boxes=walkState.solid?walkState.solid(walkState.feet):null;}
   }
-  if(walkState.vy) walkState.feet += walkState.vy*sp;
-  camera.position.y=walkState.feet+walkState.eye;
+  if(flying){walkState.feet += walkState.vy*sp;walkState.landed=false;}
+  else if(!walkState.landed){
+    // Let go of ▲ / ▼ (or the walk's first frame): on to a floor within reach below, else it stays.
+    const y=walkFooting(camera.position.x,camera.position.z,walkState.feet);
+    if(y!==null&&y>=walkState.feet-WALK_DROP){walkState.feet=y;walkState.landed=true;}
+  }
+  // The eye: 1.6 m (the slider) above the feet; on a stair it rises and falls to it smoothly.
+  const want=walkState.feet+walkState.eye,gap=want-camera.position.y;
+  camera.position.y=flying||Math.abs(gap)<.002||Math.abs(gap)>1?want:camera.position.y+gap*(1-Math.exp(-dt*16));
 }
 
 let ground=null;
@@ -331,7 +341,11 @@ function buildFloors(){const wrap=document.getElementById('floors');wrap.innerHT
 function floorLabel(fkey){
   const levels=Array.isArray(lastBuilding?.levels)?lastBuilding.levels.slice(0,SCENE_LIMITS.max_levels):[];
   const level=levels.find((row,index)=>'F'+acsRenderLevel(row,index).index===fkey);
-  return isRoofLevel(level)?'السطح':acsFloorName(fkey);
+  if(!isRoofLevel(level))return acsFloorName(fkey);
+  // A building roofed at several heights (a warehouse's office, hall and canopy) names each
+  // roof, lowest first, as the review plan does; a single roof stays «السطح».
+  const roofs=levels.filter(isRoofLevel);
+  return roofs.length>1?'السطح '+(roofs.indexOf(level)+1):'السطح';
 }
 function localModelCounts(building){
   const counts={occupied_levels:0,occupied_rooms:0,roof_levels:0,roof_decks:0};
@@ -1189,14 +1203,38 @@ document.getElementById('bJson').onclick=()=>{
 };
 
 /* مشي */
-const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});addEventListener('keyup',e=>keys[e.code]=false);
+const keys={};
+/* A press walks for as long as it is held, whatever the frame rate (owner 2026-12-02: on
+   a software renderer a short press walked one 1/30 s step, 1 cm). A key going down at
+   rest starts the walk's clock; a key let go between frames first walks the time it was
+   held (walkAdvance), as the approved model's walk does (createWalker).
+   The time held is the events' own (eventTime): a slow frame holds the page a second or
+   more and the key's «up» waits behind it, so the time its handler ran walked a 0.7 s
+   press 2.33 m (CI 2026-12-03). */
+function eventTime(e){const now=performance.now(),at=e?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;}
+addEventListener('keydown',e=>{
+  if(walkState.active&&WALK_KEYS.includes(e.code)&&!keys[e.code])walkWake(eventTime(e));
+  keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});
+addEventListener('keyup',e=>{if(walkState.active&&keys[e.code]&&WALK_KEYS.includes(e.code))walkCatchUp(eventTime(e));keys[e.code]=false;});
 /* The walk draws only while it moves (launch test 2026-12-02): a walker standing
    still costs no frames, and a key, the pad, a look or a slider wakes it. */
 const WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+/* The walk's clock: when it last walked (null at rest). */
+let walkClock=null;
+function walkWake(at=performance.now()){if(walkClock===null)walkClock=at;}
+/* Walk the time since the clock, at most 2 s, in steps of at most 1/30 s, so a slow frame
+   walks as far as many fast ones and the walls and stairs meet every step. */
+function walkAdvance(now){
+  if(walkClock===null)walkClock=now;     // woken by a look or a slider: nothing to walk yet
+  let total=Math.min(2,Math.max(0,(now-walkClock)/1000));walkClock=Math.max(walkClock,now);   // an event's time may be before a frame already walked
+  do{const dt=Math.min(total,1/30);total-=dt;walkStep(dt);}while(total>1e-6);
+}
+function walkCatchUp(at=performance.now()){if(walkClock!==null)walkAdvance(at);window.ACS?.requestGuestRender?.();}
 function walkMoving(){
   if(!walkState.active)return false;
   return WALK_KEYS.some(k=>keys[k])||walkState.joy===true||!!walkState.vy||!!walkState.tx||!!walkState.tz||
-    Math.abs(walkState.vx)>1e-3||Math.abs(walkState.vz)>1e-3;
+    Math.abs(walkState.vx)>1e-3||Math.abs(walkState.vz)>1e-3||
+    Math.abs(camera.position.y-(walkState.feet+walkState.eye))>.002;   // the eye still rising or falling to a tread
 }
 // ضوء داخلي يتبع الكاميرا حتى لا تكون الغرف مظلمة أثناء المشي
 const headLamp=new THREE.PointLight(0xfff2d8,0,26,2); scene.add(headLamp);
@@ -1219,7 +1257,8 @@ function walkSetup(){
   const boxes=[];
   const shut=doorMeshes.filter(mesh=>/^dock/.test(String(mesh.name).split('|')[3]||''));   // a loading dock's door stays shut
   for(const layer of [...WALK_SOLID_LAYERS,'DOCK']){const r=layer==='DOCK'?{visible:registry.DOOR?.visible,meshes:shut}:registry[layer];if(!r||!r.visible)continue;
-    for(const mesh of r.meshes){const box=new THREE.Box3().setFromObject(mesh);if(!box.isEmpty()&&Number.isFinite(box.min.x+box.max.x+box.min.z+box.max.z))boxes.push(box);}}
+    for(const mesh of r.meshes){if(walkStairPart(mesh))continue;   // a stair is walked on (walkOnto), not a wall
+      const box=new THREE.Box3().setFromObject(mesh);if(!box.isEmpty()&&Number.isFinite(box.min.x+box.max.x+box.min.z+box.max.z))boxes.push(box);}}
   let cache=null,cacheFeet=NaN;
   const solid=at=>{if(cache&&Math.abs(at-cacheFeet)<0.05)return cache;cacheFeet=at;return (cache=guestWalkBand(boxes,at));};
   const blocked=(x,z)=>solid(feet).some(b=>x+GUEST_WALK_BODY>b.min.x&&x-GUEST_WALK_BODY<b.max.x&&z+GUEST_WALK_BODY>b.min.z&&z-GUEST_WALK_BODY<b.max.z);
@@ -1292,7 +1331,7 @@ function startWalk(){
   }
   const setup=walkSetup();
   walkState.feet=setup.feet; walkState.solid=setup.solid; walkState.door=setup.door; walkState.model=model;
-  walkState.vx=walkState.vz=walkState.vy=0;
+  walkState.vx=walkState.vz=walkState.vy=0; walkState.landed=false;
   camera.clearViewOffset?.();
   camera.position.set(setup.start.x, setup.feet+walkState.eye, setup.start.z);
   walkState.yaw=setup.start.yaw; walkState.pitch=0; applyWalkCamera();
@@ -1331,10 +1370,10 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
   function reset(){ knob.style.left='41px'; knob.style.top='41px';
     walkState.tx=walkState.tz=0; walkState.joy=false; }
   function down(e){ const r=joy.getBoundingClientRect(); cx=r.left+r.width/2; cy=r.top+r.height/2;
-    const t=e.touches?e.touches[0]:e; id=1; set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
+    const t=e.touches?e.touches[0]:e; id=1; if(walkState.active)walkWake(eventTime(e)); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
   function mv(e){ if(!id)return; const t=e.touches?e.touches[0]:e; set(t.clientX-cx,t.clientY-cy);
     if(e.cancelable)e.preventDefault(); }
-  function up(){ id=null; reset(); }
+  function up(e){ if(id&&walkState.active)walkCatchUp(eventTime(e)); id=null; reset(); }
   joy.addEventListener('mousedown',down); addEventListener('mousemove',mv); addEventListener('mouseup',up);
   joy.addEventListener('touchstart',down,{passive:false});
   joy.addEventListener('touchmove',mv,{passive:false});
@@ -1344,8 +1383,8 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
 /* أزرار المشي وخيارات الرؤية */
 (function(){
   const hold=(id,on,off)=>{const b=document.getElementById(id);
-    const s=e=>{on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
-    const t=()=>{off(); b.classList.remove('active');};
+    const s=e=>{if(walkState.active)walkWake(eventTime(e)); on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
+    const t=e=>{if(walkState.active&&b.classList.contains('active'))walkCatchUp(eventTime(e)); off(); b.classList.remove('active');};
     b.addEventListener('mousedown',s); b.addEventListener('mouseup',t); b.addEventListener('mouseleave',t);
     b.addEventListener('touchstart',s,{passive:false}); b.addEventListener('touchend',t);};
   hold('wUp',  ()=>walkState.vy= 1, ()=>walkState.vy=0);
@@ -1358,6 +1397,70 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
   document.getElementById('optSpd').oninput=e=>{ walkState.speed=+e.target.value; };
 })();
 
+/* الدرج في المشي (owner 2026-12-02: «في التجول ما يطلع الدرج»): the walker stands on the
+   model's floors and on its stairs' treads and landings, and goes up and down a stair
+   riser by riser, its eye 1.6 m (the eye slider) above the tread and easing to it as a
+   head does. A floor is found every 10 cm along a move, so no riser is skipped on a slow
+   device; a step up is at most 45 cm on a floor and 30 cm on a stair (a riser is 15 to
+   19 cm), a stair's side or a flight overhead stops it, and a drop deeper than 90 cm
+   (a stairwell's or a landing's edge, the end of the ground) stops it as a railing
+   would; the walls stop it as before (walkSetup). While ▲ or ▼ is held the walker
+   flies, as before; let go, it lands on a floor within that drop, or stays where it is.
+   The approved viewer's walk follows the same rules (ui/approved-viewer.mjs). */
+const WALK_STEP_UP=.45, WALK_DROP=.9, WALK_FOOT=.15;
+let walkFloors=null;
+/* A tread, landing or rail of a stair: an object named a stair (stairs_…, درج, سلم). */
+function walkStairPart(o){const parts=String(o?.name||'').split('|');return parts[0]==='OBJ'&&/stair|درج|سلم/i.test(parts.slice(3).join('|'));}
+function walkSurfaces(){
+  if(walkFloors&&walkFloors.model===model&&walkFloors.ground===ground)return walkFloors;
+  const floors=[],stairs=[];
+  if(ground){ground.updateMatrixWorld(true);floors.push({mesh:ground,box:new THREE.Box3().setFromObject(ground)});}
+  if(model){model.updateMatrixWorld(true);model.traverse(o=>{
+    if(!o.isMesh)return;const parts=String(o.name||'').split('|');
+    const stair=walkStairPart(o);
+    if(parts[0]!=='FLOOR'&&parts[0]!=='SITE'&&!stair)return;
+    const box=new THREE.Box3().setFromObject(o);
+    if(stair)stairs.push(box);
+    if(stair&&Math.min(box.max.x-box.min.x,box.max.z-box.min.z)<.15)return;   // a handrail
+    floors.push({mesh:o,box});
+  });}
+  walkFloors={model,ground,floors,stairs};return walkFloors;
+}
+function walkShown(o){for(let p=o;p;p=p.parent)if(p.visible===false)return false;return true;}
+/* The highest shown floor or tread top at (x,z) within a step above the feet; null: none. */
+function walkFloorAt(x,z,feet){
+  let best=null;
+  for(const {mesh,box} of walkSurfaces().floors){
+    if(x<box.min.x||x>box.max.x||z<box.min.z||z>box.max.z||box.max.y>feet+WALK_STEP_UP||!walkShown(mesh))continue;
+    if(best===null||box.max.y>best)best=box.max.y;
+  }
+  return best;
+}
+/* A foot bridges a gap narrower than a stride (a drawn opening past a flight's top riser). */
+function walkFooting(x,z,feet){
+  const here=walkFloorAt(x,z,feet);if(here!==null&&here>=feet-WALK_DROP)return here;
+  let best=here;
+  for(const [dx,dz] of [[WALK_FOOT,0],[-WALK_FOOT,0],[0,WALK_FOOT],[0,-WALK_FOOT]]){const y=walkFloorAt(x+dx,z+dz,feet);if(y!==null&&(best===null||y>best))best=y;}
+  return best;
+}
+/* The stair parts' boxes (rails too): a riser too high to step (30 cm) or a flight
+   overhead below the head stops the walker within 10 cm, as in the approved walk. */
+function walkStairClear(x,z,feet){
+  for(const b of walkSurfaces().stairs)
+    if(x+.1>b.min.x&&x-.1<b.max.x&&z+.1>b.min.z&&z-.1<b.max.z&&b.max.y>feet+.3&&b.min.y<feet+1.75)return false;
+  return true;
+}
+/* One 10 cm step on to the floor there (a tread a riser up or down): {x,z,feet}. A
+   stairwell's or landing's edge, a riser too high or a flight overhead stops it, and
+   the walker slides along it. Not standing on a floor (flown with ▲ / ▼), it moves
+   freely in plan. */
+function walkOnto(from,to){
+  const feet=walkState.feet;
+  if(!walkState.landed)return {x:to.x,z:to.z,feet};
+  const at=(x,z)=>{const y=walkFooting(x,z,feet);return y!==null&&y>=feet-WALK_DROP&&walkStairClear(x,z,feet)?y:null;};
+  for(const [x,z] of [[to.x,to.z],[to.x,from.z],[from.x,to.z]]){const y=at(x,z);if(y!==null)return {x,z,feet:y};}
+  return {x:from.x,z:from.z,feet};
+}
 function walkStep(dt){
   const f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0), s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
   // The left and right arrows turn, as in the approved model's walk.
@@ -1593,10 +1696,8 @@ vrSetup();
 })();
 
 let last2=performance.now();
-// A slow device walks as far for the same press (launch test 2026-12-02: rule 3):
-// up to half a second of a frame is walked, in 10 cm steps; a walk woken from rest
-// starts with one short step.
-let walkWasMoving=false;
+// A slow device walks as far for the same press (launch test 2026-12-02: rule 3): the
+// time held is walked (walkAdvance), in 1/30 s steps and 10 cm moves.
 function acsLegacyFrame(){
   const now=performance.now(),elapsed=(now-last2)/1000,dt=Math.min(elapsed,0.1); last2=now;
   // OrbitControls r160 damps per update. Use elapsed time for guest inertia so a
@@ -1606,7 +1707,7 @@ function acsLegacyFrame(){
     vrStep(dt);
     headLamp.position.copy(camWorld());
   }else{
-    if(walkState.active){walkStep(walkWasMoving?Math.min(elapsed,0.5):Math.min(elapsed,1/30));walkWasMoving=walkMoving();}
+    if(walkState.active){walkAdvance(now);if(!walkMoving())walkClock=null;}
     else if(flyStep()){ /* انتقال ناعم جارٍ */ }
     else{ if(mode==='tour')tourStep(); orbit.update(); }
     if(window.ACS?.guest&&!walkState.active)keepGuestAboveGrade(camera,orbit,ground?.position.y??0);

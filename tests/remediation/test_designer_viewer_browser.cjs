@@ -72,7 +72,18 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   await page.waitForTimeout(200);
   const [x3,y3,z3]=(await inspect()).camera;
   assert.ok(z3<z2-.7&&Math.abs(y3-y0)<1e-6,'at 2.5 frames a second W still walks the time it was held: '+[x3,y3,z3]+' from '+z2);
-  console.log('PASS: a slow device walks as far for the same press');
+  // And no further: each frame holds the page 1.5 s, so the key's «up» waits behind a
+  // frame. The time held is the events' own, not the time their handlers ran (CI 2026-12-03:
+  // the visitor walk's 0.7 s press walked 2.33 m at 1 m/s). Walked back, the aisle is long.
+  await page.evaluate(()=>{window.__raf=window.requestAnimationFrame;
+    window.requestAnimationFrame=cb=>setTimeout(()=>window.__raf(t=>{cb(t);const end=performance.now()+1500;while(performance.now()<end){}}),400);});
+  try{
+    await page.keyboard.down('KeyS');await page.waitForTimeout(700);await page.keyboard.up('KeyS');await page.waitForTimeout(4600);
+  }finally{await page.evaluate(()=>{window.requestAnimationFrame=window.__raf;});}
+  await page.waitForTimeout(300);
+  const [,y4,z4]=(await inspect()).camera;
+  assert.ok(z4-z3>.7&&z4-z3<1.9&&Math.abs(y4-y0)<1e-6,'with frames holding the page 1.5 s a 0.7 s press at 1.6 m/s walks the time it was held: '+(z4-z3).toFixed(3)+' m');
+  console.log('PASS: a slow device walks as far for the same press, and no further when a frame holds the page');
 
   await page.click('text=إنهاء التجول');state=await inspect();
   assert.equal(state.walking,false);assert.equal(await page.locator('.cw-walk-pad').count(),0,'leaving the walk removes its controls');

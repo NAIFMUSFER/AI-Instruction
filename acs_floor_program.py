@@ -831,7 +831,7 @@ def size_proposals(model, program, requirements):
     the rows do not name (pantry, store, terrace) keep the area check.
     Deterministic and server-side, no provider call; [] when every size is kept."""
     import acs_brief_check as BC
-    from acs_room_dimensions import oriented
+    from acs_room_dimensions import distinct_sizes, oriented
     levels = _model_levels(model)
     if len(levels) != len(program['levels']):
         return []
@@ -853,11 +853,15 @@ def size_proposals(model, program, requirements):
             hard = TOLERANCE[bool(target['approx'])][1]
             if not any(abs(dev) > hard + 1e-9 for dev, _ in off):
                 continue
-            # The one size its rooms share (±0.05 m), else the size of the room furthest from the stated one.
+            # The one size its rooms share (±0.05 m). Rooms that differ: each size they have, smallest
+            # first (he accepts them together), with the reason of the room furthest from the stated size.
             same = all(BC._pair_match(b, built[0]) for b in built)
             dev, size = (off[0][0], built[0]) if same else max(off, key=lambda item: abs(item[0]))
             basis, sides = target.get('basis', 'clear'), [target['w'], target['d']]
-            proposed = [round(v, 2) for v in oriented(sides, size)]
+            proposed, also = [round(v, 2) for v in oriented(sides, size)], []
+            each = [] if same else distinct_sizes(built, sides)
+            if 1 < len(each) <= 6:
+                proposed, also = each[0], each[1:]
             rid, n = 'program-size-l%d-%s' % (i, target['role']), 1
             while rid in ids:
                 n += 1
@@ -872,6 +876,7 @@ def size_proposals(model, program, requirements):
                         'expected': round(sides[0] * sides[1], 2), 'family': target['role'],
                         **({'master': True} if master else {}), 'sides': sides, 'count': count, 'level': i,
                         'basis': basis, 'proposed': proposed, 'proposed_reason': SMALLER if dev < 0 else LARGER,
+                        **({'proposed_also': also} if also else {}),
                         'program_room': {'level': i, 'role': target['role'], 'master': master, 'sides': sides,
                                          'basis': basis}})
     return out[:64]

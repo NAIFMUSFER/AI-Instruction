@@ -20,6 +20,10 @@ const collision=structuredClone(bare);collision.floors.roof={rooms:[]};context.l
 context.lastBuilding=fresh;const unknownHeight=structuredClone(bare);unknownHeight.floor_height=null;assert.throws(()=>context.applyLocalEdit(unknownHeight,{generated:true}),/ROOF_HEIGHT_NOT_SPECIFIED/);assert.equal(context.lastBuilding,fresh,'failed default roof generation preserves prior model');
 const counts=context.localModelCounts(fresh);assert.equal(counts.occupied_levels,2);assert.equal(counts.occupied_rooms,2);assert.equal(counts.roof_levels,1);assert.equal(counts.roof_decks,1);
 context.lastBuilding=fresh;assert.equal(context.floorLabel('F2'),'السطح');context.lastBuilding=bare;assert.notEqual(context.floorLabel('F1'),'السطح');
+// Launch test round 2 (T-101): a warehouse roofed at three heights showed three chips all
+// named «السطح». Each roof is numbered, lowest first; an occupied floor keeps its name.
+const roofed={...structuredClone(bare),levels:[{index:0,template:'g'},{index:1,template:'g',kind:'roof'},{index:2,template:'g',kind:'roof'},{index:3,template:'g',kind:'roof'}]};
+context.lastBuilding=roofed;assert.deepEqual(['F0','F1','F2','F3'].map(key=>context.floorLabel(key)),['الأرضي','السطح 1','السطح 2','السطح 3']);
 context.document={createElement:()=>({setAttribute(){}})};
 // The compiler accepts legacy/null level rows using acsRenderLevel's display address.
 // UI derivation must tolerate the same input without writing inferred indices to it.

@@ -490,4 +490,18 @@ await check('the examples show the range, set their type, and route the others t
   assert.equal(overLimitText(23456, 20000), python('import acs_designer_workspace as D;print(json.dumps(D.brief_length_message(23456)))', null));
 });
 
+await check('«اقرأ الأرقام من وصفي» fills an empty «المدينة» from the description and keeps a typed one', () => {
+  // Launch test round 2 (A-101): «عمارة … في الرياض» left «المدينة» empty; only an example filled it.
+  $('cwBrief').value = 'عمارة سكنية في جدة على أرض 20 × 25 م.';
+  $('cwCity').value = '';
+  $('cwReadBrief').fire('click');
+  assert.equal($('cwCity').value, 'جدة');
+  $('cwCity').value = 'الدمام';
+  $('cwReadBrief').fire('click');
+  assert.equal($('cwCity').value, 'الدمام', 'the city he typed stays');
+  $('cwBrief').value = 'عمارة سكنية من ثلاثة أدوار.'; $('cwCity').value = '';
+  $('cwReadBrief').fire('click');
+  assert.equal($('cwCity').value, '', 'no city named: the field stays empty');
+});
+
 console.log('APARTMENT OPTIONS UI: ' + passed + ' passed, 0 failed');

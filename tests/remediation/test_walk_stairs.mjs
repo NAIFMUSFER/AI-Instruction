@@ -1,0 +1,93 @@
+// «في التجول ما يطلع الدرج» (owner 2026-12-02), in Node: the rules a walker climbs a
+// stair by (ui/approved-viewer.mjs). A tread is a floor to stand on; a riser above a
+// step stops it, as does a flight or landing overhead; a stairwell's edge is a railing;
+// a gap narrower than a stride is stepped over; a storey's ceiling opens over a stair
+// rising through it and closes over one arriving from below; the approved file's stair
+// parts are known by their stair extras or name. The browser walks are in
+// test_walk_stairs_browser.cjs.
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {stairClear,footing,rectsMinus,trianglesMinus,approvedStairPart,designerCeilings,groundUnder,STAIR_STEP,MAX_DROP,WALK_STEP_M,FOOT} from '../../public/app/ui/approved-viewer.mjs';
+
+let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
+const box=(x0,y0,z0,x1,y1,z1)=>new THREE.Box3(new THREE.Vector3(x0,y0,z0),new THREE.Vector3(x1,y1,z1));
+// A straight flight of 9 risers of 0.17 m and treads of 0.28 m from z = 1, 1 m wide at x 0..1.
+const treads=Array.from({length:9},(_,k)=>box(0,k*.17,1+k*.28,1,(k+1)*.17,1+(k+1)*.28));
+
+// 1. The limits: a riser is stepped, two are not; a stairwell is not walked off; every riser is met.
+ok(STAIR_STEP>=.2&&STAIR_STEP<=.3,'a step takes one riser (15 to 19 cm) with room to spare, not a knee-high ledge: '+STAIR_STEP);
+ok(MAX_DROP>=.5&&MAX_DROP<1.4,'a plinth or a sunken room is walked down; a landing\'s or stairwell\'s edge (1.4 m or more) is not: '+MAX_DROP);
+ok(WALK_STEP_M<=.25-STAIR_STEP/3,'a move is shorter than a tread, so no riser is skipped: '+WALK_STEP_M);
+
+// 2. Up the flight, riser by riser: from each tread the next one is clear, the one after the
+//    next is not reached within a move, and the floor under the feet is the tread's top.
+{
+  const surfaces=treads.map(b=>({box:b,water:false})).concat([{box:box(-5,-.15,-5,5,0,0.999),water:false}]);
+  let feet=0;
+  for(let z=.5;z<=1+9*.28-.01;z+=WALK_STEP_M/2){
+    ok(stairClear(.5,z,feet,treads,groundUnder(.5,z,feet,surfaces,-1).y),'a step up the flight at z '+z.toFixed(2)+' (feet '+feet.toFixed(2)+')');
+    feet=groundUnder(.5,z,feet,surfaces,-1).y;
+  }
+  ok(Math.abs(feet-9*.17)<1e-9,'at the top tread: '+feet);
+  // And back down, tread by tread.
+  for(let z=1+9*.28-.01;z>.5;z-=WALK_STEP_M/2){ok(stairClear(.5,z,feet,treads,groundUnder(.5,z,feet,surfaces,-1).y),'a step down at z '+z.toFixed(2));feet=groundUnder(.5,z,feet,surfaces,-1).y;}
+  ok(feet===0,'back on the floor');
+}
+// 3. The side of a flight stops a walker on the floor beside it; under a flight's high end
+//    there is headroom, under its low end (below the head) there is not.
+ok(!stairClear(1.05,1+5.5*.28,0,treads,0),'the side of the flight at its sixth tread is a wall to a walker on the floor');
+ok(stairClear(1.2,1+5.5*.28,0,treads,0),'a step beside it, the floor is clear');
+{
+  const overhead=[box(0,1.6,0,1,1.76,.28),box(0,2.4,1,1,2.56,1.28)];
+  ok(!stairClear(.5,.1,0,overhead,0),'a tread 1.6 m up is below the head: it stops a walker');
+  ok(stairClear(.5,1.1,0,overhead,0),'a tread 2.4 m up is headroom');
+}
+// 4. A stairwell's edge is a railing: a walker on the landing (1.7 m) does not step off to the floor.
+ok(!stairClear(.5,.5,1.7,[],0),'1.7 m down to the floor is not walked off');
+ok(stairClear(.5,.5,.45,[],0),'a 45 cm plinth is walked off');
+// 5. A gap narrower than a stride (the drawn opening past a flight's top riser) is stepped over.
+{
+  const at=(x,z)=>z<=0?3.2:z>=.29?3.03:0;   // the upper floor, the gap, the top tread
+  ok(footing((x,z)=>at(x,z),0,.145,3.03)===3.2,'over a 29 cm gap the foot finds the floor beyond');
+  ok(footing((x,z)=>at(x,z),0,.5,3.03)===3.03,'on the tread, the tread');
+  ok(footing((x,z)=>z<0?3.2:0,0,FOOT+.05,3.2)===0,'a wider gap is a drop (stopped by the drop rule)');
+  ok(footing(()=>null,0,0,1)===null,'no floor at all: null');
+}
+// 6. Ceilings: a rectangle less a stair's opening, and plan triangles less it, cover the same area.
+{
+  const area=rects=>rects.reduce((a,[x0,z0,x1,z1])=>a+(x1-x0)*(z1-z0),0);
+  const rest=rectsMinus([[0,0,10,8]],[[3,2,5.4,6.6]]);
+  ok(Math.abs(area(rest)-(80-2.4*4.6))<1e-9,'a ceiling less the stair opening: '+area(rest));
+  ok(rest.every(([x0,z0,x1,z1])=>x1<=3||x0>=5.4||z1<=2||z0>=6.6),'and nothing over the opening');
+  ok(rectsMinus([[0,0,1,1]],[[2,2,3,3]]).length===1,'an opening elsewhere leaves it whole');
+  const tris=trianglesMinus([[0,0,0,8,10,8],[0,0,10,8,10,0]],[3,2,5.4,6.6]);
+  const triArea=tris.reduce((a,t)=>a+Math.abs((t[2]-t[0])*(t[5]-t[1])-(t[4]-t[0])*(t[3]-t[1]))/2,0);
+  ok(Math.abs(triArea-(80-2.4*4.6))<1e-6,'plan triangles less the opening: '+triArea);
+  ok(tris.every(t=>{const cx=(t[0]+t[2]+t[4])/3,cz=(t[1]+t[3]+t[5])/3;return !(cx>3&&cx<5.4&&cz>2&&cz<6.6);}),'none over the opening');
+}
+// 7. A designer model's ceilings: open over the stair rising from the ground floor, closed over
+//    it on the first floor (where the slab has its opening).
+{
+  const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
+  const slab=(x0,y0,z0,x1,y1,z1)=>new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0).toNonIndexed().translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
+  const ground=new THREE.Mesh(slab(0,-.2,0,10,0,8));ground.updateMatrixWorld();
+  const first=new THREE.Mesh(mergeGeometries([slab(0,3,0,10,3.2,2),slab(0,3,6.6,10,3.2,8),slab(0,3,2,3,3.2,6.6),slab(5.4,3,2,10,3.2,6.6)]));first.updateMatrixWorld();
+  const levels=[{floor:-.2,box:box(0,-.2,0,10,3.04,8)},{floor:3,box:box(0,3,0,10,6.2,8)}],stair=box(3,-.1,2,5.4,3.04,6.6);
+  const [low,high]=designerCeilings([ground,first],levels,box(0,-.2,0,10,6.2,8),[stair]);
+  const covers=(c,x,z)=>{for(let i=0;i<c.positions.length;i+=9){const t=[c.positions[i],c.positions[i+2],c.positions[i+6],c.positions[i+8],c.positions[i+3],c.positions[i+5]];
+    const d=(ax,az,bx,bz)=>(x-bx)*(az-bz)-(ax-bx)*(z-bz),d1=d(t[0],t[1],t[2],t[3]),d2=d(t[2],t[3],t[4],t[5]),d3=d(t[4],t[5],t[0],t[1]);
+    if(!((d1<0||d2<0||d3<0)&&(d1>0||d2>0||d3>0)))return true;}return false;};
+  ok(!covers(low,4,4)&&covers(low,8,4)&&covers(low,1,1),'the ground floor\'s ceiling is open over the stair only');
+  ok(low.inside(4,4),'and is shown to a walker on the stair');
+  ok(covers(high,4,4)&&covers(high,8,4),'the first floor\'s ceiling is closed over the stairwell below');
+  const [plain]=designerCeilings([ground,first],levels,box(0,-.2,0,10,6.2,8));
+  ok(covers(plain,4,4),'without a stair the ceiling is whole (as before)');
+}
+// 8. The approved file's stair parts: by the compiler's stair extras, or an object named a stair.
+ok(approvedStairPart('OBJ|F0|stair_1_l0|stair_room|flight_a_01',{acs_stair_room:{component_id:'flight_a_01'}}),'a stair room\'s tread');
+ok(approvedStairPart('OBJ|F0|stairs_a|stairs_core_a_0_1|f1_t01',{acs_stair:{role:'tread'}}),'a stair object\'s tread');
+ok(approvedStairPart('OBJ|F1|hall|درج0',null)&&approvedStairPart('OBJ|F0|hall|stairs1000',undefined),'an object named a stair');
+ok(!approvedStairPart('OBJ|F0|level_0_stair_ne|box0',{acs_object_source:{element_id:'flight_1'}}),'a plain box in a stair room is not a tread');
+ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOOR|F1|slab|4',{}),'walls and slabs are not stair parts');
+
+console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');

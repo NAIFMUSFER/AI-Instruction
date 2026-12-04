@@ -430,9 +430,14 @@ def accept_design_value(store, project_id, actor_id, command):
     if stated_row:
         requirements[index]["shown"] = shown
     if isinstance(value, list):         # a room size (a «مقاس مقترح»): its two sides, his decision
-        requirements[index].update(sides=value, expected=round(value[0] * value[1], 2))
-        requirements[index].pop("proposed", None)
-        requirements[index].pop("proposed_reason", None)
+        # Rooms of several sizes (the flats of a floor): the smallest is the row's size, the
+        # others are sizes he accepted with it (acs_brief_check.keeps).
+        first, others = (value[0], value[1:]) if isinstance(value[0], list) else (value, [])
+        requirements[index].update(sides=first, expected=round(first[0] * first[1], 2))
+        for key in ("proposed", "proposed_reason", "proposed_also", "accepted"):
+            requirements[index].pop(key, None)
+        if others:
+            requirements[index]["accepted"] = others
     was = row.get("shown") if stated_row else _shown(row["metric"], row.get("expected"))
     revision = ws.propose(before.model, brief=brief, requirements=requirements, expected_head=expected,
                           note="غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (label, was, shown))

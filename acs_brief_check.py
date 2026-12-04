@@ -636,6 +636,19 @@ def _pair_match(have, want):
     return abs(a - x) <= LENGTH_TOL + 1e-9 and abs(b - y) <= LENGTH_TOL + 1e-9
 
 
+def size_pairs(value):
+    """The valid [w, d] pairs of a list of sizes (a row's ``accepted`` or ``proposed_also``)."""
+    return [list(p) for p in value if isinstance(p, (list, tuple)) and len(p) == 2
+            and all(_num(v) and 0 < v <= 1000 for v in p)][:8] if isinstance(value, list) else []
+
+
+def keeps(size, row):
+    """True when a built (w, d) keeps the size a row states, or another the owner
+    accepted for it in the review (``accepted``: one flat's kitchen 3.5 × 2.8, its
+    neighbour's 3.56 × 2.8), in either order, within LENGTH_TOL each."""
+    return _pair_match(size, row["sides"]) or any(_pair_match(size, p) for p in size_pairs(row.get("accepted")))
+
+
 def _thickness(*values):
     return next((float(v) for v in values if _num(v) and 0 < v < 2), 0.2)
 
@@ -821,8 +834,9 @@ def _listing(rooms, model, basis, limit=3):
 def shown(row, value):
     """The plain Arabic value of ``row`` set to ``value`` (an owner's decision in the review)."""
     metric = row.get("metric")
-    if metric == "stated_room_size_m":
-        return _pair(*value) + " " + BASIS_AR[row.get("basis") if row.get("basis") in BASIS_AR else "clear"]
+    if metric == "stated_room_size_m":     # one size, or the several sizes its rooms have
+        pairs = value if value and isinstance(value[0], (list, tuple)) else [value]
+        return " و".join(_pair(*p) for p in pairs) + " " + BASIS_AR[row.get("basis") if row.get("basis") in BASIS_AR else "clear"]
     if metric == "stated_room_area_m2":
         return _f(value) + " م²" + (" على محاور الجدران" if row.get("basis") == "centreline" else " صافية")
     if metric == "stated_setback_m":
@@ -837,10 +851,16 @@ def design_value(model, row, brief=""):
     if row.get("metric") not in ACCEPTABLE:
         return None
     try:
-        if row.get("metric") == "stated_room_size_m":    # the one size its rooms have, when they share one
+        if row.get("metric") == "stated_room_size_m":
+            # The one size its rooms have ([w, d]); where they differ (the flats of a floor),
+            # each size they have ([[w, d], …], smallest first).
             import acs_room_dimensions as RD
             rooms = next((rooms for _, rooms in RD.size_targets(model, [row])), [])
-            return RD.built_size(model, row, rooms)
+            one = RD.built_size(model, row, rooms)
+            if one is not None:
+                return one
+            several = RD.built_sizes(model, row, rooms)
+            return several[0] if several and len(several) == 1 else several
         return _measure(model, row, set(), brief)[2]
     except (KeyError, TypeError, ValueError, IndexError):
         return None
@@ -870,7 +890,7 @@ def _measure(model, row, used, brief):
             others = [r for r in candidates if not in_family(r, "bedroom", True)]
             candidates = others + [r for r in candidates if r not in others]
         basis = row.get("basis") if row.get("basis") in BASIS_AR else "clear"
-        fits = [r for r in candidates if _pair_match(_size(r, model, basis), row["sides"])]
+        fits = [r for r in candidates if keeps(_size(r, model, basis), row)]
         count = row.get("count") if type(row.get("count")) is int and row["count"] > 0 else 1
         if len(fits) >= count:
             for room in fits[:count]:
@@ -1034,8 +1054,10 @@ def check(model, requirements, brief):
         if state == "mismatch" and row.get("metric") == "stated_room_size_m" and isinstance(row.get("proposed"), list):
             # A size the design could not keep, proposed with its reason: approval waits for the owner.
             why = (" السبب: %s." % row["proposed_reason"]) if row.get("proposed_reason") else ""
+            also = size_pairs(row.get("proposed_also"))     # its rooms have several sizes: each is said
+            offer = shown(row, [row["proposed"]] + also if also else row["proposed"])
             blocking.append(_mismatch(row, "مقاس مقترح — %s المقترح %s.%s وافق على المقاس المقترح أو عدّل الغرفة قبل "
-                                           "الاعتماد." % (message, shown(row, row["proposed"]), why)))
+                                           "الاعتماد." % (message, offer, why)))
         elif state == "mismatch":
             blocking.append(_mismatch(row, message + " صحّح التصميم أو غيّر طلبك قبل الاعتماد."))
         elif state == "note":
@@ -1162,7 +1184,8 @@ def follow_chat_request(before, candidate, brief, requirements, text):
         was_shown = str(row.get("shown") or row.get("expected"))
         brief = brief + "\n" + "%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence)
         start = len(brief) - len(evidence)
-        new_row = {k: v for k, v in row.items() if k not in ("source_span", "proposed", "proposed_reason")}
+        new_row = {k: v for k, v in row.items()
+                   if k not in ("source_span", "proposed", "proposed_reason", "proposed_also", "accepted")}
         new_row.update(source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=evidence,
                        source_span={"start": start, "end": len(brief)}, shown=shown_now)
         if isinstance(value, list):

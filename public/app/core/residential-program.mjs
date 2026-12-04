@@ -23,6 +23,9 @@ export function readResidential(text) {
   if(sides.size===1)out.street=[...sides][0];
   return out;
 }
+// The city a description names («في الرياض», «بمدينة جدة»), for «المدينة»; '' when it names none.
+const CITY=/(?:^|[\s،.])(?:في|بمدينة|مدينة)\s+(الرياض|جدة|الدمام|مكة المكرمة|مكة|المدينة المنورة|الخبر|الطائف|تبوك|أبها|بريدة|حائل|جازان|نجران|الأحساء|الجبيل|ينبع)(?![\p{L}])/u;
+export function readCity(text){return CITY.exec(String(text??''))?.[1]||'';}
 export function residentialOptions({units,scope='total',levels,width,depth,bedrooms,bathrooms,guests='suggest',purpose='unknown'}) {
   units=Number(units);levels=Number(levels);
   if(!Number.isInteger(units)||units<1||units>100||!Number.isInteger(levels)||levels<1||levels>30)throw new Error('حدد عدد الشقق والأدوار للمقارنة.');
