@@ -163,6 +163,18 @@ def _area(room):
     return room['rect'][2] * room['rect'][3]
 
 
+def _clear_area(building, room):
+    """The room's area between the finished inside faces of its walls: the size
+    the owner reads on the plan. The centreline rectangle when its walls cannot
+    be read."""
+    try:
+        import acs_room_dimensions as RD
+        w, d = RD.clear_room_size(room, building)
+        return w * d if 0 < w * d <= _area(room) + EPS else _area(room)
+    except Exception:
+        return _area(room)
+
+
 def _doors(room):
     return [d for d in room.get('doors') or [] if isinstance(d, dict) and d.get('edge') in OPPOSITE]
 
@@ -280,9 +292,15 @@ def check(building, brief, requirements, plot=None):
     sizes, wall_t = stated_sizes(brief), _wall_t(building)
     for t in templates:
         for room in rooms[t]:
-            area = _area(room)
-            if id(room) in merged or role(room) not in BED_ROLES or area <= BEDROOM_MAX_M2 + EPS \
+            if id(room) in merged or role(room) not in BED_ROLES or _area(room) <= BEDROOM_MAX_M2 + EPS \
                     or owner_sized(room, sizes, wall_t):
+                continue
+            # Launch QA round 2 (P-101): the note said «مساحتها 30.96 م²» of a master
+            # bedroom the plan and its PDF show 4.10 x 7.00 = 28.70 m² clear, under the
+            # 30 m² it is compared with. The owner reads and states clear sizes, so the
+            # bedroom's clear area is what is compared and said.
+            area = _clear_area(building, room)
+            if area <= BEDROOM_MAX_M2 + EPS:
                 continue
             hard = program is not None or area >= BEDROOM_UNAMBIGUOUS_M2 - EPS
             # Owner journey 2026-11-30: a master bedroom whose bath and dressing are already
@@ -291,7 +309,7 @@ def check(building, brief, requirements, plot=None):
                                                 ('غرفة الملابس', _dressing_adjacent(room, rooms[t]))) if not found]
             separate = ('، واجعل ' + ' و'.join(missing) + (' فراغين منفصلين' if len(missing) == 2 else ' فراغًا منفصلًا')
                         ) if missing else ''
-            add(hard, _finding('VILLA_BEDROOM_OVERSIZED', '', _label(t, room) + 'غرفة نوم مساحتها ' + _fmt(area)
+            add(hard, _finding('VILLA_BEDROOM_OVERSIZED', '', _label(t, room) + 'غرفة نوم مساحتها الصافية ' + _fmt(area)
                 + ' م²، أكبر من ' + _fmt(BEDROOM_MAX_M2) + ' م² المفترضة لغرفة نوم واحدة. قسّمها إلى غرف أو صغّرها'
                 + separate + '. (' + _floor_name(first[t]) + ')', t, room))
     baths = {t: [r for r in rooms[t] if role(r) in BATH_ROLES] for t in templates}

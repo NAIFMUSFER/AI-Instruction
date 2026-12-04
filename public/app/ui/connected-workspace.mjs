@@ -1187,7 +1187,10 @@ function drawSiteFeatures(site,extent){
     const access=f.kind==='ramp'||f.kind==='steps';
     if(access)accessMarks(f,site,g);
     const name=f.kind==='pool'?(f.name||'مسبح')+' '+w+' × '+d+' م':car?(f.name||'مواقف السيارات'):f.name;
-    if(name&&w*d>=1.5&&(f.kind!=='paving'||car))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car?'#3d3b35':access?'#4a3a22':'#35512a',access);
+    // A paved yard is named too, its name kept within it (launch QA round 2, W-101: a warehouse's
+    // «مواقف الشاحنات» and «ساحة الشاحنات والمناورة» were grey boxes with no name); a path is not.
+    const yard=f.kind==='paving'&&!car&&Math.min(w,d)>=4&&w*d>=40;
+    if(name&&w*d>=1.5&&(f.kind!=='paving'||car||yard))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car||yard?'#3d3b35':access?'#4a3a22':'#35512a',access||yard);
     const kind=car?'parking':f.kind;if(!kinds.includes(kind))kinds.push(kind);
   }
   for(const p of parking){
@@ -1663,15 +1666,42 @@ function restoreFailureBrief(){
 }
 async function failureFiles(job){
   const host=$('cwLastFailureFiles');
-  let files;try{files=(await api({action:'designer_files',job_id:job})).files||[];}
+  let files,keep=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];keep=d.reimport===true;}
   catch(e){if(lastFailure?.id===job){host.replaceChildren();el('p','تعذّر جلب ملفات هذا التصميم الآن. حاول لاحقًا.',host,'cw-muted');host.hidden=false;}return;}
   if(lastFailure?.id!==job)return;
   host.replaceChildren();
+  if(keep)recoverOffer(host,job);
   // Said from the files listed, never promised by the reason (live QA 2026-11-30: «والتقرير» with no report).
   el('p','ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:',host,'cw-muted cw-last-failure-files-title');
   const list=el('div',null,host,'cw-actions');list.setAttribute('role','group');list.setAttribute('aria-label','ملفات المحاولة الأخيرة');
   fileButtons(list,job,files);
-  host.hidden=!list.childElementCount;
+  host.hidden=!list.childElementCount&&!keep;
+}
+// Launch QA 2026-12-03: a villa the designer finished after 37 minutes was refused
+// when ACS saved it (a door id written twice), and the card said «راجع وصفك ثم حاول
+// مرة أخرى»: another paid design for one already drawn. A finished design whose
+// building file we keep is saved as a version from that file with today's importer,
+// checked like any version: no AI call. Offered first, above its files.
+const RECOVER_NEXT='الخطوة التالية: احفظ التصميم كنسخة من ملف المصمم المحفوظ؛ لا يلزمك تغيير وصفك ولا تصميم جديد.';
+function recoverOffer(host,job){
+  const box=el('div',null,host,'cw-design-reimport cw-last-failure-recover');box.id='cwRecoverOffer';
+  el('p','اكتمل هذا التصميم عند المصمم وملف المبنى محفوظ لدينا، وتعذّر حفظه نسخةً عند انتهائه. احفظه الآن نسخة تراجعها قبل الاعتماد. لا يُستدعى الذكاء الاصطناعي.',box,'cw-muted');
+  const b=el('button','احفظ التصميم كنسخة',box,'cw-primary');b.type='button';b.id='cwRecoverDesign';b.dataset.mutate='';
+  b.addEventListener('click',()=>run(()=>recoverDesign(job)));
+  $('cwLastFailureNext').textContent=RECOVER_NEXT;
+}
+async function recoverDesign(job){
+  if(pendingJob)throw new Error('احفظ التصميم بعد انتهاء المهمة الحالية.');
+  const plan=(await api({action:'reimport_design',job_id:job,preview:true})).reimport||{};
+  const later=Array.isArray(plan.later_edits)?plan.later_edits:[];
+  const lost=later.map(e=>e.label).join('، ');
+  const text='يُقرأ ملف المبنى الذي سلّمه المصمم في هذه المحاولة من ملفاتنا المحفوظة، ويُحفظ '+(plan.head?'نسخة جديدة فوق النسخة الحالية':'نسخة أولى لمشروعك')+' تراجعها قبل الاعتماد. لا يُستدعى الذكاء الاصطناعي.'
+    +(later.length?' النسخة الجديدة من ملف المصمم وحده، فلا تحمل هذه التعديلات: '+lost+'. تبقى في سجل النسخ، وتستطيع إعادتها بالتعديل بالكتابة.':'');
+  if(!await confirmPaid(text,'احفظ التصميم كنسخة','حفظ التصميم من ملفه المحفوظ؟')){status('لم يُحفظ التصميم، ولم يتغيّر شيء.');return;}
+  const data=await api({action:'reimport_design',job_id:job,expected_head:plan.head??null,confirmed:true,later_edits:later.map(e=>e.revision_id)});
+  if(data.unchanged){status(data.message||'لا تغيير.');return;}
+  await refresh(data.head);
+  status('حُفظ التصميم نسخة من ملف المصمم المحفوظ؛ راجعها قبل الاعتماد.'+(later.length?' لم تُنقل إليها تعديلاتك ('+lost+')؛ أعد ما تريده منها بالتعديل بالكتابة.':'')+' لم يُستدعَ مزود ذكاء اصطناعي.');
 }
 // On opening the project, the failed quick generation's own ways on: resuming its
 // saved stages (paid, confirmed first), or the designer for a project too large.

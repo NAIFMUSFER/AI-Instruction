@@ -695,6 +695,8 @@ def table_errors(table, sources):
 def table_findings(building, table, known_neighbours=frozenset()):
     """Size, width, access and daylight of every room whose role the table lists."""
     out = []
+    import acs_room_dimensions as RD
+    noted = RD.noted_sizes(building)
     for template, index, _ in storeys(building):
         rooms = rooms_of(building, template)
         links = graph(rooms)
@@ -705,20 +707,25 @@ def table_findings(building, table, known_neighbours=frozenset()):
                 continue
             sev, basis, src = rule['severity'], rule['basis'], rule['source'][0]
             a = area(room)
+            # A note states the room as the plan does: between its walls' faces (P-101).
+            cw, cd, clear = noted(template, room)
+            net, side = (' الصافية ', ' الصافي ') if clear else (' على محاور الجدران ', ' على محاور الجدران ')
             if a < rule['min_area_m2'] - EPS:
-                out.append(finding('ROOM_TOO_SMALL', sev, label(template, room) + rule['ar'] + ' مساحتها '
-                    + fmt(a) + ' م² وأقل حد تخطيطي ' + fmt(rule['min_area_m2']) + ' م².', basis, src,
+                out.append(finding('ROOM_TOO_SMALL', sev, label(template, room) + rule['ar'] + ' مساحتها' + net
+                    + fmt(cw * cd) + ' م² وأقل حد تخطيطي ' + fmt(rule['min_area_m2']) + ' م².', basis, src,
                     template=template, room=room, fix=role(room) + ' area ' + fmt(a) + ' < '
                     + fmt(rule['min_area_m2']) + ' m2', area_m2=round(a, 2), minimum_m2=rule['min_area_m2']))
             if min_side(room) < rule['min_width_m'] - EPS:
-                out.append(finding('ROOM_TOO_NARROW', sev, label(template, room) + rule['ar'] + ' عرضها '
-                    + fmt(min_side(room)) + ' م وأقل حد ' + fmt(rule['min_width_m']) + ' م.', basis, src,
+                out.append(finding('ROOM_TOO_NARROW', sev, label(template, room) + rule['ar'] + ' عرضها' + side
+                    + fmt(min(cw, cd)) + ' م وأقل حد ' + fmt(rule['min_width_m']) + ' م.', basis, src,
                     template=template, room=room, fix=role(room) + ' width ' + fmt(min_side(room)) + ' < '
                     + fmt(rule['min_width_m']) + ' m', width_m=round(min_side(room), 2),
                     minimum_m=rule['min_width_m']))
-            if 'max_area_m2' in rule and a > rule['max_area_m2'] + EPS:
-                out.append(finding('ROOM_TOO_LARGE', 'advisory', label(template, room) + rule['ar'] + ' مساحتها '
-                    + fmt(a) + ' م² وتتجاوز ' + fmt(rule['max_area_m2']) + ' م²؛ قسّمها أو صغّرها.', basis, src,
+            # Too large is told of the room between its walls: 30.96 m² on the wall centrelines
+            # is 28.7 m² to stand in, and no more than the 30 m² allowed.
+            if 'max_area_m2' in rule and a > rule['max_area_m2'] + EPS and cw * cd > rule['max_area_m2'] + EPS:
+                out.append(finding('ROOM_TOO_LARGE', 'advisory', label(template, room) + rule['ar'] + ' مساحتها' + net
+                    + fmt(cw * cd) + ' م² وتتجاوز ' + fmt(rule['max_area_m2']) + ' م²؛ قسّمها أو صغّرها.', basis, src,
                     template=template, room=room, fix='split or shrink ' + role(room), area_m2=round(a, 2)))
             wanted = set(rule['adjacent_to'])
             if wanted and not (linked_roles(i, rooms, links) & wanted):

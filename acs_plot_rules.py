@@ -1030,6 +1030,19 @@ def parking_capacity(building, rules):
     return 0
 
 
+def _drawn_stalls(building):
+    """The car stalls a plan draws at a usable size, wherever on the plot: its parking
+    rooms and its site's parking surfaces, counted as the brief check counts them.
+    Launch QA round 2 (P-102, «إطلاق2-مخطط»): «يتسع الارتداد الأمامي لـ 0 فقط» of an
+    owner's plan that draws its two stalls beside the house, with «عدد المواقف 2»
+    confirmed in the same review."""
+    try:
+        from acs_brief_check import _stalls
+        return int(_stalls(building)[1])
+    except Exception:
+        return 0
+
+
 def _distance(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
@@ -1234,7 +1247,7 @@ def check(building, rules):
                              'message': 'لا مواقف في هذا المقترح باختيارك؛ الاشتراط الافتراضي '
                              + str(park['regulatory_default']) + ' مواقف داخل حدود الملكية.'})
     elif park.get('required'):
-        capacity = parking_capacity(building, rules)
+        capacity = max(parking_capacity(building, rules), _drawn_stalls(building))
         if capacity < park['required']:
             where = 'الارتداد الأمامي' if park['placement'] == 'front_setback' else 'مواقف الدور الأرضي'
             blocking.append({'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'error',

@@ -499,7 +499,14 @@ UNCONFIRMED = {
     # whose last iteration it did not accept; the design is saved, never as confirmed.
     "max_iterations": "استنفد المصمم جولات المراجعة المسموحة قبل أن يعتمد المقيّم المستقل التصميم كاملًا. "
                       "التصميم محفوظ كما كتبه في آخر جولة؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
+    # A design saved later from its kept file (recoverable) whose run's end was not
+    # recorded: never shown as confirmed.
+    "unknown": "حُفظ هذا التصميم من ملف المصمم المحفوظ بعد أن تعذّر حفظه عند انتهاء جلسته، ولم تُسجَّل نتيجة المقيّم "
+               "المستقل له. التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
 }
+# What a run's end said of the grader, kept on a job whose save was refused
+# (checkpoint[RUN_END]): a key of UNCONFIRMED, or CONFIRMED_END.
+RUN_END, CONFIRMED_END = "grader_end", "confirmed"
 
 # The grader's results that end a run with a design to import: "satisfied" is the
 # grader's confirmation; "max_iterations_reached" is not (UNCONFIRMED["max_iterations"]).
@@ -1013,6 +1020,9 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         # the grader's confirmation is missing, and the design itself says so.
         why = ("provider" if provider else _unconfirmed(status)) if verdict == "fail" else \
             ("max_iterations" if _out_of_iterations(status) else None)
+        # What the grader said goes with the files of a design that is not saved now:
+        # one saved from them later (recoverable) is never shown as confirmed unless it was.
+        unsaved = dict(extra, **{RUN_END: why or CONFIRMED_END})
         try:
             building = _building(session_id, project_id, client)
         except PlanError as exc:
@@ -1021,7 +1031,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
                 code = provider                  # cut short: a file missing or half written
             elif why is not None and code == "DESIGNER_OUTPUT_MISSING":
                 code = "DESIGNER_BUDGET_REACHED" if why == "budget" else "DESIGNER_FAILED"
-            return _fail_finished(store, project_id, row, code, client, extra)
+            return _fail_finished(store, project_id, row, code, client, unsaved)
         if why is not None:
             meta = building.setdefault("meta", {}) if isinstance(building.get("meta", {}), dict) else None
             if meta is not None:
@@ -1045,7 +1055,7 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
                 return row
             # A design too large for one revision says so (live 2026-11-29: a
             # hospital failed with the review's INPUT_LIMIT and no message).
-            return _fail_finished(store, project_id, row, TOO_LARGE if code in SIZE_REFUSALS else code, client, extra)
+            return _fail_finished(store, project_id, row, TOO_LARGE if code in SIZE_REFUSALS else code, client, unsaved)
         # Read once the design is saved (a save deferred to a later poll reads nothing).
         review = dict(review_deliverables(session_id, project_id, building, client), unconfirmed=why)
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
@@ -1520,9 +1530,27 @@ def reimport_marker(job_id):
 
 
 def reimportable(row):
-    """A design whose run saved a version and wrote files (a reused reading wrote none)."""
+    """A design whose run saved a version and wrote files (a reused reading wrote
+    none), or one whose run ended and whose save was refused (recoverable)."""
     checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
-    return (is_designer(row) and row.get("state") == "SUCCEEDED" and isinstance(row.get("revision_id"), str)
+    return (is_designer(row) and isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"])
+            and (row.get("state") == "SUCCEEDED" and isinstance(row.get("revision_id"), str) or recoverable(row)))
+
+
+def recoverable(row):
+    """A design whose run ended with files and whose save ACS refused: no version
+    was saved for it (launch QA 2026-12-03: a villa finished after 37 minutes was
+    refused at import for a door id written twice; its files were kept and the
+    customer had no way back to them but a new paid design). Its kept
+    building.json is imported with the current importer like a saved design's
+    («احفظ التصميم كنسخة»): no session, no paid call, every check run again."""
+    checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
+    code = row.get("error_code") if isinstance(row, dict) else None
+    # Refused at the save, by the review's or the store's own code. A run that
+    # wrote no readable building (the designer's codes) or one too large for a
+    # version would be refused the same way again: not offered.
+    refused_at_save = not (isinstance(code, str) and code.startswith("DESIGNER_")) and code not in SIZE_REFUSALS
+    return (is_designer(row) and row.get("state") == "FAILED" and not row.get("revision_id") and refused_at_save
             and isinstance(checkpoint.get("session_id"), str) and bool(checkpoint["session_id"]))
 
 
@@ -1550,8 +1578,9 @@ def stored_building(store, project_id, row):
 
 
 def reimport_ready(store, project_id, row):
-    """True when the page may offer «أعد استيراد التصميم»: a saved design whose
-    building.json is in our Storage. Never raises."""
+    """True when the page may offer «أعد استيراد التصميم» (a saved design) or «احفظ
+    التصميم كنسخة» (a finished design whose save was refused): its building.json
+    is in our Storage. Never raises."""
     if not reimportable(row) or store is None:
         return False
     try:
@@ -1574,6 +1603,10 @@ def later_edits(history, row):
     for index, revision in enumerate(history):
         if revision.get("revision_id") == row.get("revision_id") or (revision.get("note") or "").endswith(marker):
             base = index
+    if base is None and recoverable(row):
+        # Never saved: its version would have stood on the head its run began from.
+        began = row.get("expected_head")
+        base = -1 if began is None else next((i for i, r in enumerate(history) if r.get("revision_id") == began), None)
     if base is None:
         return None
     return [{"revision_id": r["revision_id"], "version": r.get("version"), "label": edit_label(r)}
@@ -1628,7 +1661,9 @@ def _arabic_refusal(exc):
 def reimport(store, project_id, actor_id, command):
     """«أعد استيراد التصميم»: the project's saved design (``job_id``, else this
     account's latest) imported again from its stored building.json; no provider
-    call. ``preview``: what it would do, {"reimport": {job_id, version,
+    call. The same for a finished design whose save was refused (recoverable,
+    named by its ``job_id``): its first version, on the current head or as the
+    project's first («احفظ التصميم كنسخة»; ``recover`` true in the preview). ``preview``: what it would do, {"reimport": {job_id, version,
     later_edits}}, once its file is read and checked. ``confirmed`` with
     ``expected_head`` (the head) and ``later_edits`` (the ids of the versions it
     leaves out, as previewed): the new version's view, or {"unchanged": True}."""
@@ -1659,13 +1694,14 @@ def reimport(store, project_id, actor_id, command):
         if exc.code in ("DESIGNER_OUTPUT_INVALID", "DESIGNER_OUTPUT_MISSING"):
             raise _reimport_refusal("DESIGNER_FILES_CORRUPT") from None
         raise
-    base = next(r for r in reversed(history) if r["revision_id"] == row["revision_id"]
-                or (r.get("note") or "").endswith(reimport_marker(row["id"])))
+    base = next((r for r in reversed(history) if r["revision_id"] == row.get("revision_id")
+                 or (r.get("note") or "").endswith(reimport_marker(row["id"]))), None)
     if preview:
-        return {"ok": True, "reimport": {"job_id": row["id"], "version": base.get("version"), "head": ws.head,
-                                         "later_edits": later}}
+        return {"ok": True, "reimport": {"job_id": row["id"], "version": base.get("version") if base else None,
+                                         "head": ws.head, "later_edits": later, "recover": base is None}}
     expected = command.get("expected_head")
-    if not isinstance(expected, str) or expected != ws.head:
+    # A design never saved may be the project's first version: no head to stand on.
+    if expected != ws.head or not (isinstance(expected, str) or expected is None and base is None):
         raise PlanError("STALE_REVISION", "تغيّرت النسخة الحالية. افتح آخر نسخة ثم أعد الاستيراد.")
     confirmed = command.get("later_edits") if command.get("later_edits") is not None else []
     if not (isinstance(confirmed, list) and all(isinstance(v, str) for v in confirmed)) \
@@ -1676,15 +1712,28 @@ def reimport(store, project_id, actor_id, command):
     # else the one its job recorded (a design saved before the stamp, like «بيتي»).
     review = row["checkpoint"].get("review") if isinstance(row["checkpoint"].get("review"), dict) else {}
     why = review.get("unconfirmed")
+
+    def stamped(revision_id):
+        try:
+            return grader_state(ws.get(revision_id).model) if revision_id else None
+        except PlanError:
+            return None
+    saved = row.get("revision_id") or (base["revision_id"] if base else None)
+    if recoverable(row):
+        # Its run saved no review: the verdict of the version already saved from it,
+        # else what its run's end recorded, else unknown (never shown as confirmed).
+        ended = row["checkpoint"].get(RUN_END)
+        if base:
+            why = (stamped(saved) or {}).get("why")
+        elif ended == CONFIRMED_END:
+            why = None
+        else:
+            why = ended if ended in UNCONFIRMED else "unknown"
     meta = building.setdefault("meta", {}) if isinstance(building.get("meta", {}), dict) else None
     if why in UNCONFIRMED and meta is not None:
         notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
         meta["assumptions"] = [UNCONFIRMED[why]] + notes
-        try:
-            stamp = grader_state(ws.get(row["revision_id"]).model)
-        except PlanError:
-            stamp = None
-        meta[GRADER_KEY] = stamp or grader_verdict(why)
+        meta[GRADER_KEY] = stamped(saved) or grader_verdict(why)
     _life_safety_notes(building)
     if later and meta is not None:
         meta["assumptions"] = [LATER_EDITS_LEAD + "، ".join(e["label"] for e in later)
@@ -1696,19 +1745,21 @@ def reimport(store, project_id, actor_id, command):
     admitted = {"brief": brief, "requirements": D.requirements_for(building, stated, brief), "expected_head": expected}
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
-    head = _comparable(ws.get(expected))
+    head = _comparable(ws.get(expected)) if expected is not None else None
     try:
         revision_id = SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
             note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False,
-            unchanged=lambda revision: _comparable(revision) == head)
+            unchanged=None if head is None else lambda revision: _comparable(revision) == head)
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
-    _log_info("designer_reimported", request_id=row["id"], saved=revision_id is not None, later=len(later))
+    _log_info("designer_reimported", request_id=row["id"], saved=revision_id is not None, later=len(later),
+              recovered=base is None)
     if revision_id is None:
         return {"ok": True, "unchanged": True, "head": expected, "message": REIMPORT_UNCHANGED}
     result = SERVICE.view(store, project_id, actor_id, revision_id)
     result["later_edits"] = later
+    result["recovered"] = base is None
     return result
 
 

@@ -311,6 +311,144 @@ class Refusals(Base):
         self.assertIn("ألغِ الأقفال", said)
 
 
+def twice_named_villa():
+    """The pilot villa as the launch QA villa was written: one door id on three walls of a corridor."""
+    raw = json.loads(VILLA)
+    corridor = next(r for r in raw["floors"]["level_0"]["rooms"] if r["id"] == "level_0_corridor")
+    for door in corridor["doors"][2:]:
+        door["id"] = "d_hall_twin"
+    return json.dumps(raw, ensure_ascii=False).encode("utf-8")
+
+
+class RefusedSave(Base):
+    """Launch QA 2026-12-03: a villa the designer finished after 37 minutes was refused
+    when ACS saved it (AMBIGUOUS_PROVENANCE_TARGET), its files were kept, and the only
+    way on was another paid design. Its kept building.json is saved as a version."""
+
+    def failed(self, expected_head=None, **checkpoint):
+        row = {"id": JOB, "project_id": PROJECT, "created_by": ACTOR, "state": "FAILED", "revision_id": None,
+               "error_code": "AMBIGUOUS_PROVENANCE_TARGET", "expected_head": expected_head,
+               "resume_command": {"action": "design", "brief": "فيلا دورين وملحق علوي"},
+               "checkpoint": dict({"kind": "designer", "session_id": SID, "files": 14}, **checkpoint),
+               "created_at": "2026-12-03T02:25:00+00:00"}
+        self.store.jobs.rows[JOB] = row
+        self.keep(twice_named_villa())
+        return row
+
+    def test_a_finished_design_whose_save_was_refused_becomes_the_projects_first_version(self):
+        row = self.failed()
+        self.assertTrue(DW.recoverable(row) and DW.reimport_ready(self.store, PROJECT, row))
+        plan = self.reimport(preview=True)["reimport"]
+        self.assertEqual(plan, {"job_id": JOB, "version": None, "head": None, "later_edits": [], "recover": True})
+        self.assertEqual(self.ws().history(), [], "a preview saves nothing")
+        self.refused("EXPLICIT_CONFIRMATION_REQUIRED", expected_head=None)
+        view = self.reimport(confirmed=True, expected_head=None, later_edits=[])
+        ws = self.ws()
+        v1 = view["head"]
+        self.assertEqual((view["recovered"], [h["revision_id"] for h in ws.history()]), (True, [v1]))
+        self.assertEqual(ws.history()[-1]["note"], "تصميم ACS Designer · إعادة استيراد · reimport:" + JOB,
+                         "the note the page reads the design's files by")
+        model = ws.get(v1).model
+        doors = [d["id"] for r in model["floors"]["level_0"]["rooms"] if r["id"] == "level_0_corridor" for d in r["doors"]]
+        self.assertEqual(doors[2:5], ["d_hall_twin", "d_hall_twin_2", "d_hall_twin_3"], "told apart by the importer")
+        self.assertEqual(ws.get(v1).brief, "فيلا دورين وملحق علوي")
+        # Its run's end was not recorded: never shown as confirmed, and approval says so.
+        self.assertEqual(model["meta"][DW.GRADER_KEY], {"verdict": DW.GRADER_UNFINISHED, "why": "unknown",
+                                                         "reasons": [DW.UNCONFIRMED["unknown"]]})
+        self.assertEqual(view["planning_assumptions"][0], DW.UNCONFIRMED["unknown"])
+        self.assertTrue(ws.review(v1)["can_approve"], ws.review(v1)["issues"])
+        approve = {"action": "approve", "expected_head": v1, "confirmed": True, "acknowledge_concept_only": True}
+        with self.assertRaises(PlanError) as unacknowledged:
+            execute_persisted_plan_command(self.store, PROJECT, approve, actor_id=ACTOR,
+                                           verifier=S.existing_geometry_verifier)
+        self.assertEqual(unacknowledged.exception.code, "GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED")
+        # The job is as it was; the same press again is a re-import of the version saved from it.
+        self.assertEqual(self.store.jobs.rows[JOB]["state"], "FAILED")
+        again = self.reimport(preview=True)["reimport"]
+        self.assertEqual((again["version"], again["head"], again["later_edits"], again["recover"]), (1, v1, [], False))
+        same = self.reimport(confirmed=True, expected_head=v1, later_edits=[])
+        self.assertEqual((same.get("unchanged"), len(self.ws().history())), (True, 1))
+        self.refused("STALE_REVISION", confirmed=True, expected_head=None, later_edits=[])
+
+    def test_what_its_run_recorded_of_the_grader_is_its_verdict(self):
+        for ended, verdict in ((DW.CONFIRMED_END, None), ("rejected", DW.GRADER_REJECTED),
+                               ("budget", DW.GRADER_UNFINISHED), ("something else", DW.GRADER_UNFINISHED)):
+            with self.subTest(ended=ended):
+                temp = tempfile.TemporaryDirectory()
+                self.addCleanup(temp.cleanup)
+                self.db = SQLitePlanStore(Path(temp.name) / "p.sqlite3")
+                self.db.create_project(PROJECT, owner_id=ACTOR)
+                self.store = Store(self.db)
+                self.failed(**{DW.RUN_END: ended})
+                view = self.reimport(confirmed=True, expected_head=None)
+                meta = self.ws().get(view["head"]).model["meta"]
+                self.assertEqual((meta.get(DW.GRADER_KEY) or {}).get("verdict"), verdict)
+                why = ended if ended in DW.UNCONFIRMED else "unknown"
+                self.assertEqual(DW.UNCONFIRMED[why] in view["planning_assumptions"], verdict is not None)
+
+    def test_on_a_project_with_versions_it_stands_on_the_head_and_names_the_edits_since(self):
+        # V1 an earlier design, V2 the owner's edit; the failed design began from V1.
+        earlier = "99999999-9999-4999-8999-999999999999"
+        first = {"id": earlier, "project_id": PROJECT, "created_by": ACTOR, "state": "SUCCEEDED", "expected_head": None,
+                 "resume_command": {"action": "design", "brief": "فيلا دورين وملحق علوي"},
+                 "checkpoint": {"kind": "designer", "session_id": "sesn_0000000000"},
+                 "created_at": "2026-12-01T10:00:00+00:00"}
+        first["revision_id"] = v1 = DW.admit(self.store, PROJECT, ACTOR, first, D.normalise_building(json.loads(VILLA)))
+        self.store.jobs.rows[earlier] = first
+        self.failed(expected_head=v1)
+        self.assertEqual(self.reimport(preview=True)["reimport"]["later_edits"], [], "the head it began from")
+        ws = self.ws()
+        model = copy.deepcopy(ws.get(v1).model)
+        next(r for r in model["floors"]["level_0"]["rooms"] if r["id"] == "level_0_corridor")["name"] = "الممر الرئيسي"
+        edit = ws.propose(model, brief=ws.get(v1).brief, requirements=json.loads(ws.get(v1).requirements_json),
+                          expected_head=v1, note="إعادة تسمية الممر")
+        self.store.save_revision(PROJECT, actor_id=ACTOR, revision=edit, expected_head=v1)
+        plan = self.reimport(preview=True)["reimport"]
+        self.assertEqual((plan["head"], [e["label"] for e in plan["later_edits"]], plan["recover"]),
+                         (edit.id, ["V2 «إعادة تسمية الممر»"], True))
+        self.refused("LATER_EDITS_CONFIRMATION_REQUIRED", confirmed=True, expected_head=edit.id)
+        view = self.reimport(confirmed=True, expected_head=edit.id, later_edits=[edit.id])
+        self.assertEqual([h["revision_id"] for h in self.ws().history()], [v1, edit.id, view["head"]])
+        self.assertTrue(view["planning_assumptions"][0].startswith(DW.LATER_EDITS_LEAD + "V2 «إعادة تسمية الممر»"))
+        # A design that began from a version the project no longer lists has nowhere to stand.
+        self.store.jobs.rows[JOB]["expected_head"] = "plan_" + "0" * 32
+        self.store.jobs.rows[JOB]["id"] = other = "44444444-4444-4444-8444-444444444444"
+        self.store.jobs.rows[other] = self.store.jobs.rows.pop(JOB)
+        self.refused("DESIGNER_REIMPORT_NONE", job_id=other, preview=True)
+
+    def test_a_refused_file_is_refused_again_in_arabic_and_nothing_is_saved(self):
+        self.failed()
+        self.keep(b'{"floors": [')
+        self.assertIn("تالف", self.refused("DESIGNER_FILES_CORRUPT", confirmed=True, expected_head=None))
+        del self.bucket.objects[PREFIX + "manifest.json"]
+        self.assertFalse(DW.reimport_ready(self.store, PROJECT, self.store.jobs.rows[JOB]), "offered once its file is kept")
+        # Not a design, not ended, or a run that wrote no building a version can hold:
+        # the same refusal again, so it is not offered.
+        for changed in ({"state": "RUNNING"}, {"checkpoint": {"kind": "designer", "session_id": None}},
+                        {"checkpoint": {"kind": "generate", "session_id": SID}}, {"error_code": "DESIGNER_OUTPUT_INVALID"},
+                        {"error_code": "DESIGNER_PROVIDER_CREDIT"}, {"error_code": "DESIGNER_FAILED"},
+                        {"error_code": DW.TOO_LARGE}, {"error_code": "INPUT_LIMIT"}):
+            with self.subTest(changed=changed):
+                self.assertFalse(DW.recoverable(dict(self.store.jobs.rows[JOB], **changed)))
+        for code in ("AMBIGUOUS_PROVENANCE_TARGET", "PLAN_GEOMETRY_ROOM_OVERLAP", "STALE_REVISION", None):
+            with self.subTest(code=code):
+                self.assertTrue(DW.recoverable(dict(self.store.jobs.rows[JOB], error_code=code)))
+
+    def test_the_workspace_route_offers_and_saves_it(self):
+        self.failed()
+        middleware = H.WorkspaceMiddleware(None)
+        with patch.object(H.AUTH, "authorize_asgi", authorize), \
+                patch.object(H.SESSION, "authenticated_supabase_plan_store", lambda scope: self.store):
+            status, files = asyncio.run(call(middleware, {"action": "designer_files", "job_id": JOB}))
+            self.assertEqual((status, files["reimport"]), (200, True), "offered on the failed design's card")
+            status, plan = asyncio.run(call(middleware, {"action": "reimport_design", "job_id": JOB, "preview": True}))
+            self.assertEqual((status, plan["reimport"]["recover"], plan["reimport"]["head"]), (200, True, None))
+            status, view = asyncio.run(call(middleware, {"action": "reimport_design", "job_id": JOB, "confirmed": True,
+                                                         "expected_head": None, "later_edits": []}))
+            self.assertEqual((status, len(view["history"]), view["head"], view["recovered"]),
+                             (200, 1, view["revision_id"], True))
+
+
 class Route(Base):
     def test_the_workspace_route_offers_previews_and_saves_it(self):
         _, v2 = self.baiti()

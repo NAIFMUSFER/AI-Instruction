@@ -122,6 +122,50 @@ def pdf_plain(data):
 
 
 class Normalise(unittest.TestCase):
+    def test_a_design_that_repeats_one_door_id_in_a_room_is_saved(self):
+        # Launch QA 2026-12-03: a finished villa wrote d_hall_twin on three walls of
+        # one corridor; the review refused the whole design (AMBIGUOUS_PROVENANCE_TARGET:
+        # two elements of one room under one id) and the paid design was not saved.
+        raw = json.loads(VILLA)
+        corridor = next(r for r in raw["floors"]["level_0"]["rooms"] if r["id"] == "level_0_corridor")
+        before = [dict(d) for d in corridor["doors"]]
+        self.assertGreaterEqual(len(before), 5)
+        for door in corridor["doors"][2:]:
+            door["id"] = "d_hall_twin"                 # the S wall's three doors, one id
+        corridor["doors"][1]["id"] = "d_hall_twin_2"   # a name the second one would take
+        building = D.normalise_building(copy.deepcopy(raw))
+        doors = next(r for r in building["floors"]["level_0"]["rooms"] if r["id"] == "level_0_corridor")["doors"]
+        ids = [d["id"] for d in doors[:len(before)]]
+        self.assertEqual(ids, [before[0]["id"], "d_hall_twin_2", "d_hall_twin", "d_hall_twin_3", "d_hall_twin_4"],
+                         "the first keeps its id; each later one takes it with its order, never a taken id")
+        self.assertEqual([(d["edge"], d["offset"], d["width"]) for d in doors[:len(before)]],
+                         [(d["edge"], d["offset"], d["width"]) for d in before], "no door moved, none dropped")
+        for floor in building["floors"].values():
+            for room in floor["rooms"]:
+                for collection in D.NESTED_COLLECTIONS:
+                    listed = [i["id"] for i in room.get(collection) or []]
+                    self.assertEqual(len(listed), len(set(listed)), (room["id"], collection))
+        with tempfile.TemporaryDirectory() as tmp:
+            db = SQLitePlanStore(Path(tmp) / "p.sqlite3")
+            db.create_project(PROJECT, owner_id=ACTOR)
+            store = SQLitePlanStoreAdapter(db)
+            row = {"id": JOB, "expected_head": None, "resume_command": {"brief": "فيلا دورين وملحق علوي"}}
+            rid = DW.admit(store, PROJECT, ACTOR, row, building)       # raised before the importer told them apart
+            self.assertTrue(S.workspace(store, PROJECT, ACTOR).review(rid)["can_approve"])
+
+    def test_the_review_still_refuses_one_id_twice_in_a_room(self):
+        # The importer tells them apart; the review's own rule is unchanged.
+        building = D.normalise_building(json.loads(VILLA))
+        corridor = next(r for r in building["floors"]["level_0"]["rooms"] if r["id"] == "level_0_corridor")
+        corridor["doors"][1]["id"] = corridor["doors"][0]["id"]
+        with tempfile.TemporaryDirectory() as tmp:
+            db = SQLitePlanStore(Path(tmp) / "p.sqlite3")
+            db.create_project(PROJECT, owner_id=ACTOR)
+            row = {"id": JOB, "expected_head": None, "resume_command": {"brief": "فيلا دورين وملحق علوي"}}
+            with self.assertRaises(PlanError) as refused:
+                DW.admit(SQLitePlanStoreAdapter(db), PROJECT, ACTOR, row, building)
+        self.assertEqual(refused.exception.code, "AMBIGUOUS_PROVENANCE_TARGET")
+
     def test_the_pilot_villa_becomes_approvable_once_normalised(self):
         raw = json.loads(VILLA)
         cores = [r for f in raw["floors"].values() for r in f["rooms"] if r["role"] in ("stairs", "elevator")]

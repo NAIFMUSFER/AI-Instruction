@@ -726,7 +726,9 @@ def _program(typology, templates, instances, rooms, out):
                                 role=name, min=need, found=counts[name]))
 
 
-def _sizes(templates, rooms, out):
+def _sizes(templates, rooms, out, building=None):
+    import acs_room_dimensions as RD
+    noted = RD.noted_sizes(building if isinstance(building, dict) else {})
     for t in templates:
         for room in rooms[t]:
             name = role_of(room.get('role'))
@@ -737,16 +739,22 @@ def _sizes(templates, rooms, out):
                                     'ولا علاقاته.', t, room))
                 continue
             x, z, w, d = _rect(room)
+            # A note states the room as the plan does: between its walls' faces (launch QA
+            # round 2, P-101); on the wall centrelines, named so, where they cannot be measured.
+            cw, cd, clear = noted(t, room)
             if spec['area'] and w * d < spec['area'][0] - EPS:
-                out.append(_finding('HC_ROOM_UNDERSIZED', _severity(spec['area'][1]), _label(t, room) + 'مساحته '
-                                    + _fmt(w * d) + ' م² وأقلها ' + _fmt(spec['area'][0]) + ' م² لـ«' + spec['ar'] + '».',
+                out.append(_finding('HC_ROOM_UNDERSIZED', _severity(spec['area'][1]), _label(t, room)
+                                    + ('مساحته الصافية ' if clear else 'مساحته على محاور الجدران ')
+                                    + _fmt(cw * cd) + ' م² وأقلها ' + _fmt(spec['area'][0]) + ' م² لـ«' + spec['ar'] + '».',
                                     t, room, area_m2=round(w * d, 2), min_m2=spec['area'][0], source=spec['area'][1]))
             if spec['width'] and min(w, d) < spec['width'][0] - EPS:
                 corridor = name in CORRIDORS
                 code = 'HC_CORRIDOR_TOO_NARROW' if corridor else 'HC_ROOM_TOO_NARROW'
                 key = 'min_width_m' if corridor else 'min_side_m'
-                out.append(_finding(code, _severity(spec['width'][1]), _label(t, room) + ('عرض الممر ' if corridor
-                                    else 'أقصر أضلاعه ') + _fmt(min(w, d)) + ' م وأقله ' + _fmt(spec['width'][0]) + ' م.',
+                said = (('عرض الممر الصافي ' if corridor else 'أقصر أضلاعه الصافية ') if clear
+                        else ('عرض الممر على محاور الجدران ' if corridor else 'أقصر أضلاعه على محاور الجدران '))
+                out.append(_finding(code, _severity(spec['width'][1]), _label(t, room) + said
+                                    + _fmt(min(cw, cd)) + ' م وأقله ' + _fmt(spec['width'][0]) + ' م.',
                                     t, room, **{'width_m': round(min(w, d), 2), key: spec['width'][0],
                                                 'source': spec['width'][1]}))
             if name == 'staff_corridor' and max(w, d) > STAFF_CORRIDOR_MAX_LEN_M + EPS and min(w, d) < PUBLIC_CORRIDOR_M - EPS:
@@ -932,7 +940,7 @@ def layout_findings(building, typology, requirements=None):
     if not templates:
         return out
     _program(typology, templates, instances, rooms, out)
-    _sizes(templates, rooms, out)
+    _sizes(templates, rooms, out, building)
     _adjacency(typology, templates, rooms, out)
     _walls(templates, rooms, out)
     _storey_rules(templates, rooms, out)
