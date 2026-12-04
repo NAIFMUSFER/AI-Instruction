@@ -38,4 +38,6 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--database', required=True)
     args = parser.parse_args()
-    uvicorn.run(seeded_application(args.database), host='127.0.0.1', port=args.port, log_level='warning')
+    # Idle kept-alive sockets stay open for a whole browser case (see connected_workspace_browser_server).
+    uvicorn.run(seeded_application(args.database), host='127.0.0.1', port=args.port, log_level='warning',
+                timeout_keep_alive=120)

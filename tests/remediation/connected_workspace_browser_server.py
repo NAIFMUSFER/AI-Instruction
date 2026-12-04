@@ -52,6 +52,7 @@ OFFICIAL_ORIGIN = re.search(r'OFFICIAL_ORIGIN\s*=\s*"([^"]+)"', (
 # its automatic roof), so the shipped review plan is checked on the real clinic and
 # warehouse (test_launch_deliverables_browser.cjs). No provider is involved.
 LAUNCH_FIXTURES=Path(__file__).resolve().parent/'fixtures'/'launch_round1'
+KEEP_ALIVE_S=120   # longer than any pause of a browser case between two requests
 
 
 def launch_fixture(brief):
@@ -564,4 +565,8 @@ if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--port',type=int,required=True);p.add_argument('--database',required=True)
     p.add_argument('--designer',action='store_true',help='turn the ACS Designer on for the CI identity, offline')
     args=p.parse_args()
-    uvicorn.run(application(args.database,designer=args.designer),host='127.0.0.1',port=args.port,log_level='warning')
+    # The browser tests forward the page's requests over kept-alive sockets (Playwright's
+    # route.fetch). uvicorn closes one idle for 5 s by default, and a POST sent as it closes
+    # is reset (ECONNRESET, CI 2026-12-04, twice, the case without WebGL). Keep them open.
+    uvicorn.run(application(args.database,designer=args.designer),host='127.0.0.1',port=args.port,log_level='warning',
+                timeout_keep_alive=KEEP_ALIVE_S)
