@@ -14,8 +14,8 @@ const start=source.indexOf('const JOB_KINDS=');
 const cardSource=source.slice(start,source.indexOf('// The report on the page',start));
 assert.ok(start>0&&cardSource.includes('function renderLastFailure('),'failure card source found');
 
-function setup({head='R1'}={}){
-  const nodes=new Map(),statuses=[],steps=[],requests=[];
+function setup({head='R1',answer=null,agree=true}={}){
+  const nodes=new Map(),statuses=[],steps=[],requests=[],asked=[],refreshed=[];
   const node=id=>{if(!nodes.has(id)){const classes=new Set();nodes.set(id,{id,hidden:id==='cwLastFailure',dataset:{},children:[],textContent:'',value:'',
     classList:{toggle:(name,on)=>{on?classes.add(name):classes.delete(name);},contains:name=>classes.has(name)},
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}
@@ -23,14 +23,15 @@ function setup({head='R1'}={}){
   const context=vm.createContext({
     $:node,pendingJob:null,state:{head,revision_id:head},Event:class{constructor(name){this.type=name;}},
     hasArabic:text=>/[؀-ۿ]/.test(text),
-    el:(tag,text,parent)=>{const n={tag,textContent:text,dataset:{},childElementCount:0,children:[],setAttribute(){},
-      append(child){this.children.push(child);this.childElementCount++;}};parent?.append?.(n);return n;},
+    el:(tag,text,parent,className)=>{const n={tag,textContent:text,className,dataset:{},childElementCount:0,children:[],listeners:{},setAttribute(){},
+      addEventListener(type,fn){this.listeners[type]=fn;},append(child){this.children.push(child);this.childElementCount++;}};parent?.append?.(n);return n;},
     fileButtons:(list,job,files)=>{for(const f of files)list.append({tag:'button',textContent:f.filename});},
-    api:async body=>{requests.push(body);return {files:[{filename:'plans.pdf'},{filename:'model.glb'}]};},
+    api:async body=>{requests.push(body);return answer?answer(body):{files:[{filename:'plans.pdf'},{filename:'model.glb'}]};},
+    run:fn=>fn(),confirmPaid:async(text,go,title)=>{asked.push({text,go,title});return agree;},refresh:async head=>{refreshed.push(head);},
     step:(n)=>steps.push(n),status:(text,error)=>statuses.push([error?'error':'info',text]),
   });
   vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,retryAfterFailure,failureFiles};',context);
-  return {card:context.__card,node,statuses,steps,requests};
+  return {card:context.__card,node,statuses,steps,requests,asked,refreshed};
 }
 const text=(t,id)=>t.node(id).textContent;
 
@@ -66,6 +67,51 @@ console.log('PASS: a design too large to save, under any of its codes, offers a 
   assert.deepEqual(files.children[1].children.map(c=>c.textContent),['plans.pdf','model.glb']);
   assert.equal(JSON.stringify(t.requests),JSON.stringify([{action:'designer_files',job_id:'J4'}]));
   console.log('PASS: the kept files are said from the list of files kept, not promised by the reason (N-5)');
+}
+
+// Launch QA 2026-12-03: a villa the designer finished after 37 minutes was refused when
+// ACS saved it (a door id written twice), and the card said «راجع وصفك… ثم حاول مرة
+// أخرى» beside «صمّم مرة أخرى»: another paid design for one already drawn and kept.
+{
+  const kept={files:[{filename:'plans.pdf'},{filename:'building.json'}],reimport:true};
+  const answers=body=>body.action==='designer_files'?kept
+    :body.preview?{reimport:{job_id:'J9',version:null,head:null,later_edits:[],recover:true}}
+    :{head:'R9',revision_id:'R9',recovered:true};
+  const t=setup({head:null,answer:answers});
+  t.card.renderLastFailure({id:'J9',kind:'design',error_code:'AMBIGUOUS_PROVENANCE_TARGET',error_message:'لم يكتمل التصميم.',files:true,brief:'فيلا دورين'});
+  assert.equal(text(t,'cwLastFailureNext'),'الخطوة التالية: راجع وصفك في خانة الوصف ثم حاول مرة أخرى.','until its files are listed');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const files=t.node('cwLastFailureFiles'),offer=files.children[0],button=offer.children[1];
+  assert.equal(files.hidden,false);
+  assert.equal(offer.id,'cwRecoverOffer','offered first, above the files');
+  assert.ok(offer.children[0].textContent.startsWith('اكتمل هذا التصميم عند المصمم وملف المبنى محفوظ لدينا'),offer.children[0].textContent);
+  assert.ok(offer.children[0].textContent.endsWith('لا يُستدعى الذكاء الاصطناعي.'));
+  assert.equal(button.textContent,'احفظ التصميم كنسخة');assert.equal(button.id,'cwRecoverDesign');assert.equal(button.dataset.mutate,'');
+  assert.equal(text(t,'cwLastFailureNext'),'الخطوة التالية: احفظ التصميم كنسخة من ملف المصمم المحفوظ؛ لا يلزمك تغيير وصفك ولا تصميم جديد.','never «راجع وصفك» for a design already drawn');
+  assert.equal(files.children[1].textContent,'ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:');
+  await button.listeners.click();
+  assert.equal(JSON.stringify(t.requests.slice(1)),JSON.stringify([{action:'reimport_design',job_id:'J9',preview:true},
+    {action:'reimport_design',job_id:'J9',expected_head:null,confirmed:true,later_edits:[]}]),'previewed, then saved on the head the preview named');
+  assert.equal(t.asked.length,1);assert.equal(t.asked[0].go,'احفظ التصميم كنسخة');
+  assert.ok(t.asked[0].text.includes('نسخة أولى لمشروعك')&&t.asked[0].text.includes('لا يُستدعى الذكاء الاصطناعي.'),t.asked[0].text);
+  assert.deepEqual(t.refreshed,['R9']);
+  assert.equal(t.statuses.at(-1)[1],'حُفظ التصميم نسخة من ملف المصمم المحفوظ؛ راجعها قبل الاعتماد. لم يُستدعَ مزود ذكاء اصطناعي.');
+  // Declined: nothing is asked of the server after the preview, and it says so.
+  const no=setup({head:'R1',answer:body=>body.action==='designer_files'?kept:{reimport:{job_id:'J9',version:null,head:'R2',recover:true,
+    later_edits:[{revision_id:'R2',version:2,label:'V2 «إعادة تسمية الممر»'}]}},agree:false});
+  no.card.renderLastFailure({id:'J9',kind:'design',error_code:'STALE_REVISION',error_message:'تغيّرت النسخة الحالية أثناء التصميم؛ لم تُحفظ نسخة فوقها.',files:true});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  await no.node('cwLastFailureFiles').children[0].children[1].listeners.click();
+  assert.equal(no.requests.length,2,'the files and the preview only');
+  assert.ok(no.asked[0].text.includes('نسخة جديدة فوق النسخة الحالية')&&no.asked[0].text.includes('فلا تحمل هذه التعديلات: V2 «إعادة تسمية الممر»'),no.asked[0].text);
+  assert.equal(no.statuses.at(-1)[1],'لم يُحفظ التصميم، ولم يتغيّر شيء.');
+  // A failed design whose building file is not kept is offered nothing more than before.
+  const none=setup({head:null});
+  none.card.renderLastFailure({id:'J8',kind:'design',error_code:'DESIGNER_FAILED',error_message:'لم يكتمل التصميم.',files:true});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(none.node('cwLastFailureFiles').children[0].textContent,'ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:');
+  assert.equal(text(none,'cwLastFailureNext'),'الخطوة التالية: راجع وصفك في خانة الوصف ثم حاول مرة أخرى.');
+  console.log('PASS: a finished design whose save was refused is saved as a version from its kept file, with no new paid design');
 }
 
 {
