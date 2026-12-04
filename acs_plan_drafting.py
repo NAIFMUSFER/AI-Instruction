@@ -1414,6 +1414,28 @@ def schedule_tags(draft: dict) -> list:
 # these sheets: pools, gardens, decks and paving as toned areas, gates as
 # markers on the plot line.
 SITE_PAINT_ORDER = {"paving": 0, "deck": 1, "green": 2, "pool": 3, "ramp": 4, "steps": 4}   # as the page paints them
+SITE_WITHIN_SHARE = 0.9          # nine tenths of a surface inside a larger one: it lies within it
+
+
+def _site_paint_order(plan: list) -> list:
+    """Site surfaces in the order they are painted: what lies within another after
+    it (a deck within a garden, a carport on a paved yard), and otherwise by kind,
+    then as read. The page's plan paints them the same way (paintOrder in
+    plan-labels.mjs). Launch QA round 2, V-102: painted by kind alone, the villa's
+    pool deck was under its garden and its carport under the front yard."""
+    def area(r):
+        return r[2] * r[3]
+
+    def shared(a, b):
+        return (max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+                * max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])))
+
+    rects = [f["rect"] for f in plan]
+    depth = [sum(1 for j, b in enumerate(rects)
+                 if j != i and area(b) > area(a) + 1e-9 and shared(a, b) >= area(a) * SITE_WITHIN_SHARE)
+             for i, a in enumerate(rects)]
+    return [plan[i] for i in sorted(range(len(plan)),
+                                    key=lambda i: (depth[i], SITE_PAINT_ORDER[plan[i]["kind"]], i))]
 SITE_LABEL_MIN_AREA_M2 = 1.5                                          # as the page labels them
 SITE_WORDS = {"pool": "مسبح", "green": "حديقة", "deck": "سطح خارجي", "paving": "أرضية مرصوفة",
               "ramp": "منحدر", "steps": "درج"}
@@ -1454,17 +1476,25 @@ def _access_marks(f) -> dict:
     return {"arrow": [list(arrow[0]), list(arrow[1])], "treads": treads}
 
 
-def _site_label_band(rect, pools) -> list:
-    """Where a feature's label goes: its centre, or beside a pool that covers the centre."""
+def _site_label_band(rect, covers) -> list:
+    """Where a feature's label goes: its centre, or beside what covers the centre (a
+    pool, or a surface painted after this one: the largest of them first). The band
+    beside one cover is narrowed again while another still covers its centre."""
     x, z, w, d = rect
-    cx, cz = x + w / 2, z + d / 2
-    for p in pools:
-        if p[0] < cx < p[2] and p[1] < cz < p[3]:
-            bands = [(x, z, x + w, p[1]), (x, p[3], x + w, z + d), (x, z, p[0], z + d), (p[2], z, x + w, z + d)]
-            bands = [b for b in bands if b[2] - b[0] > 1e-6 and b[3] - b[1] > 1e-6]
-            if bands:
-                return list(max(bands, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])))
-    return [x, z, x + w, z + d]
+    band = (x, z, x + w, z + d)
+    covers = sorted(covers, key=lambda p: -(p[2] - p[0]) * (p[3] - p[1]))
+    for _ in range(4):
+        cx, cz = (band[0] + band[2]) / 2, (band[1] + band[3]) / 2
+        hit = next((p for p in covers if p[0] < cx < p[2] and p[1] < cz < p[3]), None)
+        if hit is None:
+            break
+        bands = [(band[0], band[1], band[2], hit[1]), (band[0], hit[3], band[2], band[3]),
+                 (band[0], band[1], hit[0], band[3]), (hit[2], band[1], band[2], band[3])]
+        bands = [b for b in bands if b[2] - b[0] > 1e-6 and b[3] - b[1] > 1e-6]
+        if not bands:
+            break
+        band = max(bands, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+    return list(band)
 
 
 PARKING_WORD = "موقف"
@@ -1485,12 +1515,15 @@ def _site(model: dict, level: dict):
                for row in not_drawn]
     if not plan and not gates:
         return None, skipped
-    plan = sorted(plan, key=lambda f: SITE_PAINT_ORDER[f["kind"]])
-    pools = [(f["rect"][0], f["rect"][1], f["rect"][0] + f["rect"][2], f["rect"][1] + f["rect"][3])
-             for f in plan if f["kind"] == "pool"]
+    plan = _site_paint_order(plan)
+
+    def box(f):
+        return (f["rect"][0], f["rect"][1], f["rect"][0] + f["rect"][2], f["rect"][1] + f["rect"][3])
+
+    pools = [box(f) for f in plan if f["kind"] == "pool"]
     features = []
     bays = [f for f in plan if f.get("parking")]
-    for f in plan:
+    for index, f in enumerate(plan):
         x, z, w, d = f["rect"]
         own = (x, z, x + w, z + d)
         # A pool is painted last and opens the surfaces it crosses (a deck rings it).
@@ -1505,7 +1538,9 @@ def _site(model: dict, level: dict):
             label = _access_label(f)
         else:
             label = f["name"] if f["kind"] != "paving" else ""
-        band = _site_label_band(f["rect"], [] if f["kind"] == "pool" else pools)
+        # The name goes beside a pool, and beside any surface painted over this one.
+        over = [box(g) for g in plan[index + 1:] if g["kind"] != "pool"]
+        band = _site_label_band(f["rect"], over if f["kind"] == "pool" else pools + over)
         entry = {"kind": f["kind"], "id": f["id"], "source_id": f["source_id"], "name": f["name"],
                  "rect": [_q(v) for v in f["rect"]], "loops": _loops(xs, zs, cells),
                  "area_m2": _q(_cells_area(xs, zs, cells)),

@@ -6,7 +6,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {asciiFileName,exportFileName} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,arabicDigits,exitLabelAt,floorLabel,panView,planFitView,planRoomName,roleName,roomLabelLayout,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roomLabelLayout,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
@@ -948,7 +948,7 @@ function draw({keep=false}={}) {
   // Label sizes follow the scale of the part in view; a room's name and size stay inside it.
   const extent=Math.max(view[2],view[3]),texts=[];
   const canZoom=extent>PLAN_MIN_VIEW_M*1.05;let hiddenNames=0;
-  const outside=p.level_index===0?drawSiteFeatures(p.site,extent):[];
+  const outside=p.level_index===0?drawSiteFeatures(p.site,extent,p.primitives.map(item=>item.rect_xz_m)):[];
   const deck=roofDeck(p);
   for(const item of p.primitives){
     const [x,z,w,d]=item.rect_xz_m;
@@ -1167,20 +1167,26 @@ function accessMarks(f,site,g){
     fill:'none',stroke,'stroke-width':.06,'data-way-up':dir},g);
   return arrow;
 }
-function drawSiteFeatures(site,extent){
+function drawSiteFeatures(site,extent,rooms=[]){
   const plan=$('cwPlan'),kinds=[],order={paving:0,deck:1,green:2,pool:3,ramp:4,steps:4};
   const onPlot=r=>r[0]>=-.01&&r[1]>=-.01&&r[0]+r[2]<=site.w+.01&&r[1]+r[3]<=site.d+.01;
   const items=siteFeatures(site).filter(f=>f.kind==='gate'||onPlot(f.rect));
   // Parking is named on the plan, its stalls outlined, and its grey said in the legend (V-1).
   const parking=siteParking(site),key=(name,r)=>name+'|'+r.join(',');
   const parked=new Set(parking.filter(p=>p.rect).map(p=>key(p.name,p.rect)));
-  // A ramp's or steps' name (access) runs along a long narrow one and stays within it.
-  const label=(g,text,x,z,w,d,fill,access=false)=>{let size=Math.min(extent*.022,Math.max(extent*.009,Math.min(w,d)*.28));
+  // A ramp's, steps', yard's or car park's name (access) runs along a long narrow one and stays within it.
+  // A name is written where nothing drawn after it covers it: a pool on a garden, the rooms
+  // on a yard (launch QA round 2, V-102: «الحديقة الخلفية» was half behind the villa's pool).
+  const label=(g,text,x,z,w,d,fill,access=false,covers=[])=>{let size=Math.min(extent*.022,Math.max(extent*.009,Math.min(w,d)*.28));
     const vertical=access&&d>w*1.5;
     if(access)size=Math.min(size,(vertical?d:w)*.9/Math.max(1,[...String(text||'')].length*.55));
-    svg('text',{x:x+w/2,y:z+d/2,'text-anchor':'middle','font-size':size,fill,stroke:'#ffffff','stroke-width':size*.12,'paint-order':'stroke',
-      ...(vertical?{transform:'rotate(-90 '+(x+w/2)+' '+(z+d/2)+')'}:{})},g,text);};
-  for(const f of items.filter(f=>f.rect).sort((a,b)=>order[a.kind]-order[b.kind])){
+    const at=clearLabelSpot(text,[x,z,w,d],covers,{size,min:Math.min(size,extent*.009),vertical});
+    svg('text',{x:at.x,y:at.y,'text-anchor':'middle','font-size':at.size,fill,stroke:'#ffffff','stroke-width':at.size*.12,'paint-order':'stroke',
+      ...(at.moved?{'data-label-moved':'true'}:{}),...(vertical?{transform:'rotate(-90 '+at.x+' '+at.y+')'}:{})},g,text);};
+  // Painted by kind, and what lies within another after it (V-102: the villa's pool deck was
+  // under its garden and its carport under the front yard, so neither was seen).
+  const surfaces=items.filter(f=>f.rect),drawn=paintOrder(surfaces.map(f=>f.rect),surfaces.map(f=>order[f.kind])).map(i=>surfaces[i]);
+  for(const [index,f] of drawn.entries()){
     const [x,z,w,d]=f.rect,car=f.kind==='paving'&&parked.has(key(f.name,f.rect)),[fill,stroke]=SITE_STYLE[car?'parking':f.kind]||SITE_STYLE.green;
     const g=svg('g',{class:'cw-site-feature','data-site-feature':car?'parking':f.kind},plan);
     svg('rect',{x,y:z,width:w,height:d,fill,stroke,'stroke-width':.05,'stroke-dasharray':['paving','pool','ramp','steps'].includes(f.kind)?'none':'.25 .15'},g);
@@ -1190,7 +1196,8 @@ function drawSiteFeatures(site,extent){
     // A paved yard is named too, its name kept within it (launch QA round 2, W-101: a warehouse's
     // «مواقف الشاحنات» and «ساحة الشاحنات والمناورة» were grey boxes with no name); a path is not.
     const yard=f.kind==='paving'&&!car&&Math.min(w,d)>=4&&w*d>=40;
-    if(name&&w*d>=1.5&&(f.kind!=='paving'||car||yard))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car||yard?'#3d3b35':access?'#4a3a22':'#35512a',access||yard);
+    if(name&&w*d>=1.5&&(f.kind!=='paving'||car||yard))label(g,name,x,z,w,d,f.kind==='pool'?'#14507a':car||yard?'#3d3b35':access?'#4a3a22':'#35512a',access||yard||car,
+      [...drawn.slice(index+1).map(later=>later.rect),...rooms]);
     const kind=car?'parking':f.kind;if(!kinds.includes(kind))kinds.push(kind);
   }
   for(const p of parking){

@@ -75,13 +75,15 @@ def run_page(script, payload):
 # with a stub document that records the SVG it is asked to draw.
 PAGE = r"""
 import fs from 'node:fs';import vm from 'node:vm';
+import {clearLabelSpot,paintOrder} from './public/app/core/plan-labels.mjs';
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 const start=source.indexOf('function svg(tag'),end=source.indexOf('// The rectangle on the wall centrelines');
 if(!(start>0&&end>start))throw new Error('the plan drawing is not found');
 const made=[];
 const node=tag=>({tag,attrs:{},kids:[],textContent:'',setAttribute(k,v){this.attrs[k]=v;},append(c){this.kids.push(c);}});
 const plan=node('svg');
-const context=vm.createContext({document:{createElementNS:(ns,tag)=>{const n=node(tag);made.push(n);return n;}},$:id=>plan});
+const context=vm.createContext({document:{createElementNS:(ns,tag)=>{const n=node(tag);made.push(n);return n;}},$:id=>plan,
+  clearLabelSpot,paintOrder});
 vm.runInContext(source.slice(start,end).replace('export function siteFeatures','function siteFeatures')
   +';globalThis.siteParking=siteParking;globalThis.siteLegend=siteLegend;globalThis.drawSiteFeatures=drawSiteFeatures;',context);
 const input=JSON.parse(fs.readFileSync(0,'utf8'));

@@ -38,3 +38,65 @@ console.log('PASS: site.features are read too, and «سطح المسبح» is th
 assert.deepEqual(JSON.parse(JSON.stringify(context.siteFeatures({garden: [{name: 'x', rect: [0, 0, -1, 2]}, null, 'pool'], features: 'no'}))), []);
 assert.deepEqual(JSON.parse(JSON.stringify(context.siteFeatures(undefined))), []);
 console.log('PASS: a malformed site draws nothing');
+
+// Launch QA round 2 (V-102, the recovered villa «إطلاق2-فيلا»): its pool deck lies within
+// the back garden and its carport on the front yard. Painted by kind alone, the deck was
+// under the garden and the carport under the yard, and «الحديقة الخلفية» was written half
+// behind the pool. drawSiteFeatures is run here on that site with a recording svg().
+{
+  const {clearLabelSpot, paintOrder, textEm} = await import('../../public/app/core/plan-labels.mjs');
+  const drawEnd = source.indexOf('// The rectangle on the wall centrelines for the clear size typed');
+  assert.ok(drawEnd > end, 'the site drawing is found');
+  const made = [];
+  const svg = (tag, attrs, parent, text) => { const node = {tag, attrs, parent, text: text ?? null}; made.push(node); return node; };
+  const plan = {tag: 'svg'};
+  const page = vm.createContext({svg, $: () => plan, clearLabelSpot, paintOrder});
+  vm.runInContext(source.slice(start, drawEnd).replace('export function siteFeatures', 'function siteFeatures') + ';globalThis.drawSiteFeatures=drawSiteFeatures;', page);
+  const villa = {w: 18, d: 28, streets: ['S'], features: [
+    {id: 'garden_back', kind: 'green', name: 'الحديقة الخلفية', rect: [0, 0, 18, 9.6]},
+    {id: 'pool_1', kind: 'pool', name: 'المسبح', rect: [9.5, 2.5, 6, 3], depth: 1.4},
+    {id: 'pool_deck', kind: 'deck', name: 'سطح المسبح', rect: [8.5, 1.5, 8, 5]},
+    {id: 'carport_1', kind: 'paving', name: 'موقف مظلل لسيارتين', rect: [12, 22.5, 5.5, 5.5], stalls: 2, canopy_h: 2.6},
+    {id: 'front_yard', kind: 'paving', name: 'الفناء الأمامي', rect: [0, 22.2, 18, 5.8]},
+    {id: 'gate_car', kind: 'gate', name: 'بوابة السيارات', edge: 'S', width: 5, x: 14.75}]};
+  // The villa's rooms stand between the garden and the front yard.
+  const rooms = [[1.5, 9.6, 15, 12.6]];
+  const kinds = page.drawSiteFeatures(villa, 30, rooms);
+  const groups = made.filter(n => n.tag === 'g'), name = g => made.find(n => n.tag === 'text' && n.parent === g);
+  const painted = groups.map(g => name(g)?.text || g.attrs['data-site-feature']);
+  assert.deepEqual(painted, ['الفناء الأمامي', 'الحديقة الخلفية', 'موقف مظلل لسيارتين', 'سطح المسبح', 'المسبح 6 × 3 م'],
+    'the yard and the garden first, then what lies on them: the carport, the deck, and the pool on its deck');
+  assert.deepEqual(groups.map(g => g.attrs['data-site-feature']), ['paving', 'green', 'parking', 'deck', 'pool']);
+  assert.deepEqual(JSON.parse(JSON.stringify(kinds)), ['paving', 'green', 'parking', 'deck', 'pool']);
+  // Each name is clear of everything painted after its own surface, and stays within that surface.
+  const rects = groups.map(g => { const r = made.find(n => n.tag === 'rect' && n.parent === g).attrs; return [r.x, r.y, r.width, r.height]; });
+  for (const [i, g] of groups.entries()) {
+    const t = name(g), size = t.attrs['font-size'], half = textEm(t.text) * size / 2, [x, z, w, d] = rects[i];
+    const box = [t.attrs.x - half, t.attrs.y - size / 2, t.attrs.x + half, t.attrs.y + size / 2];
+    assert.ok(box[0] >= x && box[2] <= x + w && box[1] >= z && box[3] <= z + d, t.text + ' is written within its own surface');
+    for (const [ox, oz, ow, od] of [...rects.slice(i + 1), ...rooms])
+      assert.ok(box[2] <= ox || box[0] >= ox + ow || box[3] <= oz || box[1] >= oz + od, t.text + ' is not behind what is painted over it');
+  }
+  const garden = name(groups[1]), deck = name(groups[3]), yard = name(groups[0]);
+  assert.equal(garden.attrs['data-label-moved'], 'true');
+  assert.ok(garden.attrs.y > 6.5 && garden.attrs.x === 9, 'the garden is named just below the deck, the nearest clear place: ' + JSON.stringify(garden.attrs));
+  assert.ok(deck.attrs.y < 2.5 && deck.attrs['data-label-moved'] === 'true', 'the deck is named on its strip above the pool');
+  assert.ok(yard.attrs.x === 9 && Math.abs(yard.attrs.y - 25.1) < 1e-9 && !('data-label-moved' in yard.attrs), 'a name nothing covers stays in the middle');
+  console.log('PASS: the villa\'s deck and carport are painted on the garden and the yard, and every name is in the clear');
+
+  // The helpers by themselves.
+  assert.deepEqual(paintOrder([[0, 0, 2, 2], [5, 5, 2, 2], [9, 9, 1, 1]], [3, 0, 2]), [1, 2, 0], 'apart: by kind, as before');
+  assert.deepEqual(paintOrder([[0, 0, 4, 4], [0, 0, 4, 4]], [3, 1]), [1, 0], 'the same rectangle: by kind');
+  assert.deepEqual(paintOrder([[1, 1, 2, 2], [0, 0, 10, 10], [1.5, 1.5, 1, 1]], [0, 3, 0]), [1, 0, 2], 'nested twice: outermost first whatever its kind');
+  const middle = clearLabelSpot('فناء', [0, 0, 10, 6], [], {size: .5});
+  assert.deepEqual([middle.x, middle.y, middle.size, middle.moved], [5, 3, .5, false]);
+  // Covered whole: nothing better than the middle. Too little room at full size: a smaller name, never below the least.
+  assert.equal(clearLabelSpot('فناء', [0, 0, 4, 4], [[0, 0, 4, 4]], {size: .5, min: .2}).moved, false);
+  const tight = clearLabelSpot('سطح المسبح', [0, 0, 8, 5], [[0.4, .8, 7.2, 4.2]], {size: .66, min: .27});
+  assert.ok(tight.moved && tight.size < .66 && tight.size >= .27 && tight.y < .8, JSON.stringify(tight));
+  assert.equal(clearLabelSpot('سطح المسبح', [0, 0, 8, 5], [[0.4, .3, 7.2, 4.4]], {size: .66, min: .5}).moved, false, 'no clear place at a readable size: the middle');
+  // A name written along the depth moves along the width.
+  const upright = clearLabelSpot('منحدر', [0, 0, 6, 8], [[2, 0, 4, 8]], {size: .5, vertical: true});
+  assert.ok(upright.moved && upright.x < 2 && upright.y === 4, JSON.stringify(upright));
+  console.log('PASS: paint order and clear name places');
+}
