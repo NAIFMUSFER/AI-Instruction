@@ -761,7 +761,9 @@ jobs:
   delivery-critical:
     name: Delivery critical journeys
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # 27 to 31 minutes on a usual runner. 2026-12-04 (run 47332772228): a runner 40% slower
+    # reached the last four browser suites at 35 minutes and was cancelled, nothing failed.
+    timeout-minutes: 55
     env:
       PYTHONPATH: .
       PG_BINDIR: /usr/lib/postgresql/16/bin
