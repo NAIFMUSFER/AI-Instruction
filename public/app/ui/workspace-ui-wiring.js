@@ -341,7 +341,11 @@ function buildFloors(){const wrap=document.getElementById('floors');wrap.innerHT
 function floorLabel(fkey){
   const levels=Array.isArray(lastBuilding?.levels)?lastBuilding.levels.slice(0,SCENE_LIMITS.max_levels):[];
   const level=levels.find((row,index)=>'F'+acsRenderLevel(row,index).index===fkey);
-  return isRoofLevel(level)?'السطح':acsFloorName(fkey);
+  if(!isRoofLevel(level))return acsFloorName(fkey);
+  // A building roofed at several heights (a warehouse's office, hall and canopy) names each
+  // roof, lowest first, as the review plan does; a single roof stays «السطح».
+  const roofs=levels.filter(isRoofLevel);
+  return roofs.length>1?'السطح '+(roofs.indexOf(level)+1):'السطح';
 }
 function localModelCounts(building){
   const counts={occupied_levels:0,occupied_rooms:0,roof_levels:0,roof_decks:0};
