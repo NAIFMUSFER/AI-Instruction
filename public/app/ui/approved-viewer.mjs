@@ -393,9 +393,9 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   const armHint=()=>{if(!hintTimer&&!hint.hidden&&hint.isConnected)hintTimer=setTimeout(hideHint,HINT_AFTER_FIRST_STEP_MS);};
   const stickAt=event=>{
     const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-box.width/2)/48,dy=(event.clientY-box.top-box.height/2)/48,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
-    stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake();
+    stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake(event);
   };
-  const stickEnd=()=>{catchUp();stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
+  const stickEnd=event=>{catchUp(event);stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
   const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);stick.on=true;target=null;stickAt(event);armHint();};
   const padMove=event=>{if(stick.on)stickAt(event);};
   pad.addEventListener('pointerdown',padDown);pad.addEventListener('pointermove',padMove);pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
@@ -414,9 +414,9 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   const field=event=>event.target?.closest?.('input,select,textarea');
   const keyDown=event=>{
     if(field(event)||!/^(Arrow(Up|Down|Left|Right)|Key[WASDQE]|Shift(Left|Right))$/.test(event.code))return;
-    if(!/^Shift/.test(event.code))event.preventDefault();keys.add(event.code);target=null;armHint();wake();
+    if(!/^Shift/.test(event.code))event.preventDefault();keys.add(event.code);target=null;armHint();wake(event);
   };
-  const keyUp=event=>{if(keys.has(event.code))catchUp();keys.delete(event.code);wake();};
+  const keyUp=event=>{if(keys.has(event.code))catchUp(event);keys.delete(event.code);wake();};
   const blur=()=>{keys.clear();stickEnd();};
   canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
   window.addEventListener('keydown',keyDown);window.addEventListener('keyup',keyUp);window.addEventListener('blur',blur);
@@ -426,19 +426,23 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     return ahead&&dist>1e-6?stopShort(feet,point,ahead(standing(),dx/dist,dz/dist,dist+WALL_GAP)):{x:point.x,z:point.z};
   }
   function place(){camera.position.set(feet.x,feet.y+eye,feet.z);camera.rotation.set(pitch,yaw,0,'YXZ');camera.updateMatrixWorld();}
-  function wake(){if(!frame){last=performance.now();frame=requestAnimationFrame(tick);}}
+  // The time of a press or a release is the event's own: a slow frame holds the page a
+  // second or more and the event waits behind it (CI 2026-12-03: the visitor walk's 0.7 s
+  // press walked 2.33 m by the time its handler ran).
+  const eventTime=event=>{const now=performance.now(),at=event?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;};
+  function wake(event){if(!frame){last=eventTime(event);frame=requestAnimationFrame(tick);}}
   // Walking covers the time that passed, not the frames drawn: a slow phone or a
   // software renderer walks as far in a second as a fast one, in steps of at most
   // 1/30 s so walls still stop the walker. A key or the pad let go between frames
   // first walks the time it was held.
   // A move is at most WALK_STEP_M long, so a walker meets every riser of a stair.
   function advance(now){
-    const raw=Math.max(.001,(now-last)/1000),elapsed=Math.min(2,raw);last=now;longest=Math.max(longest,raw);
+    const raw=Math.max(.001,(now-last)/1000),elapsed=Math.min(2,raw);last=Math.max(last,now);longest=Math.max(longest,raw);
     let total=elapsed;const longestStep=Math.min(1/30,WALK_STEP_M/(speed*2.2));
     while(total>1e-6){const dt=Math.min(total,longestStep);total-=dt;step(dt);}
     return feet.y!==support;
   }
-  function catchUp(){if(frame&&(keys.size||stick.on))advance(performance.now());}
+  function catchUp(event){if(frame&&(keys.size||stick.on))advance(eventTime(event));}
   function tick(now){
     frame=0;frames++;const settling=advance(now);
     place();onFrame();

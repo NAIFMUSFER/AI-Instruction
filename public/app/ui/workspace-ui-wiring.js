@@ -1203,25 +1203,29 @@ const keys={};
 /* A press walks for as long as it is held, whatever the frame rate (owner 2026-12-02: on
    a software renderer a short press walked one 1/30 s step, 1 cm). A key going down at
    rest starts the walk's clock; a key let go between frames first walks the time it was
-   held (walkAdvance), as the approved model's walk does (createWalker). */
+   held (walkAdvance), as the approved model's walk does (createWalker).
+   The time held is the events' own (eventTime): a slow frame holds the page a second or
+   more and the key's «up» waits behind it, so the time its handler ran walked a 0.7 s
+   press 2.33 m (CI 2026-12-03). */
+function eventTime(e){const now=performance.now(),at=e?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;}
 addEventListener('keydown',e=>{
-  if(walkState.active&&WALK_KEYS.includes(e.code)&&!keys[e.code])walkWake();
+  if(walkState.active&&WALK_KEYS.includes(e.code)&&!keys[e.code])walkWake(eventTime(e));
   keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});
-addEventListener('keyup',e=>{if(walkState.active&&keys[e.code]&&WALK_KEYS.includes(e.code))walkCatchUp();keys[e.code]=false;});
+addEventListener('keyup',e=>{if(walkState.active&&keys[e.code]&&WALK_KEYS.includes(e.code))walkCatchUp(eventTime(e));keys[e.code]=false;});
 /* The walk draws only while it moves (launch test 2026-12-02): a walker standing
    still costs no frames, and a key, the pad, a look or a slider wakes it. */
 const WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 /* The walk's clock: when it last walked (null at rest). */
 let walkClock=null;
-function walkWake(){if(walkClock===null)walkClock=performance.now();}
+function walkWake(at=performance.now()){if(walkClock===null)walkClock=at;}
 /* Walk the time since the clock, at most 2 s, in steps of at most 1/30 s, so a slow frame
    walks as far as many fast ones and the walls and stairs meet every step. */
 function walkAdvance(now){
   if(walkClock===null)walkClock=now;     // woken by a look or a slider: nothing to walk yet
-  let total=Math.min(2,Math.max(0,(now-walkClock)/1000));walkClock=now;
+  let total=Math.min(2,Math.max(0,(now-walkClock)/1000));walkClock=Math.max(walkClock,now);   // an event's time may be before a frame already walked
   do{const dt=Math.min(total,1/30);total-=dt;walkStep(dt);}while(total>1e-6);
 }
-function walkCatchUp(){if(walkClock!==null)walkAdvance(performance.now());window.ACS?.requestGuestRender?.();}
+function walkCatchUp(at=performance.now()){if(walkClock!==null)walkAdvance(at);window.ACS?.requestGuestRender?.();}
 function walkMoving(){
   if(!walkState.active)return false;
   return WALK_KEYS.some(k=>keys[k])||walkState.joy===true||!!walkState.vy||!!walkState.tx||!!walkState.tz||
@@ -1362,10 +1366,10 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
   function reset(){ knob.style.left='41px'; knob.style.top='41px';
     walkState.tx=walkState.tz=0; walkState.joy=false; }
   function down(e){ const r=joy.getBoundingClientRect(); cx=r.left+r.width/2; cy=r.top+r.height/2;
-    const t=e.touches?e.touches[0]:e; id=1; if(walkState.active)walkWake(); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
+    const t=e.touches?e.touches[0]:e; id=1; if(walkState.active)walkWake(eventTime(e)); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
   function mv(e){ if(!id)return; const t=e.touches?e.touches[0]:e; set(t.clientX-cx,t.clientY-cy);
     if(e.cancelable)e.preventDefault(); }
-  function up(){ if(id&&walkState.active)walkCatchUp(); id=null; reset(); }
+  function up(e){ if(id&&walkState.active)walkCatchUp(eventTime(e)); id=null; reset(); }
   joy.addEventListener('mousedown',down); addEventListener('mousemove',mv); addEventListener('mouseup',up);
   joy.addEventListener('touchstart',down,{passive:false});
   joy.addEventListener('touchmove',mv,{passive:false});
@@ -1375,8 +1379,8 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
 /* أزرار المشي وخيارات الرؤية */
 (function(){
   const hold=(id,on,off)=>{const b=document.getElementById(id);
-    const s=e=>{if(walkState.active)walkWake(); on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
-    const t=()=>{if(walkState.active&&b.classList.contains('active'))walkCatchUp(); off(); b.classList.remove('active');};
+    const s=e=>{if(walkState.active)walkWake(eventTime(e)); on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
+    const t=e=>{if(walkState.active&&b.classList.contains('active'))walkCatchUp(eventTime(e)); off(); b.classList.remove('active');};
     b.addEventListener('mousedown',s); b.addEventListener('mouseup',t); b.addEventListener('mouseleave',t);
     b.addEventListener('touchstart',s,{passive:false}); b.addEventListener('touchend',t);};
   hold('wUp',  ()=>walkState.vy= 1, ()=>walkState.vy=0);

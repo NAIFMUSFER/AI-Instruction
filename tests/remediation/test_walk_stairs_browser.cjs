@@ -234,14 +234,18 @@ function noWallCrossed(samples,boxes,what){
     // A slow device walks as far for the same press: frames 400 ms apart, as on a software
     // renderer, and W held 0.7 s at 1 m/s from the walk's start outside the entrance. The walk
     // walked one 1/30 s step per press (1 cm) and lost the time a key was held between frames.
-    {
+    // Then with each frame holding the page 1.5 s, so the key's «up» waits behind a frame
+    // (CI 2026-12-03 walked 2.33 m: the time its handler ran, not the time the key went up).
+    for(const hold of [0,1500]){
       const before=await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).camera.position.toArray());
-      await page.evaluate(()=>{window.__raf=window.requestAnimationFrame;window.requestAnimationFrame=cb=>setTimeout(()=>window.__raf(cb),400);});
-      try{await page.keyboard.down('KeyW');await page.waitForTimeout(700);await page.keyboard.up('KeyW');await page.waitForTimeout(1600);}
+      await page.evaluate(hold=>{window.__raf=window.requestAnimationFrame;
+        window.requestAnimationFrame=cb=>setTimeout(()=>window.__raf(t=>{cb(t);const end=performance.now()+hold;while(performance.now()<end){}}),400);},hold);
+      try{await page.keyboard.down('KeyW');await page.waitForTimeout(700);await page.keyboard.up('KeyW');await page.waitForTimeout(1600+2*hold);}
       finally{await page.evaluate(()=>{window.requestAnimationFrame=window.__raf;});}
+      await page.waitForTimeout(300);
       const after=await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).camera.position.toArray());
       const walked=Math.hypot(after[0]-before[0],after[2]-before[2]);
-      assert.ok(walked>.4&&walked<1.6,'at 2.5 frames a second a 0.7 s press at 1 m/s walks the time it was held: '+walked.toFixed(3)+' m');
+      assert.ok(walked>.4&&walked<1.6,'at 2.5 frames a second'+(hold?', each holding the page '+hold/1000+' s,':'')+' a 0.7 s press at 1 m/s walks the time it was held: '+walked.toFixed(3)+' m');
     }
     // The walk starts at the entrance (A-10); here the walker is put at the stair's foot, facing up it.
     await setWalk([x1,1.6,foot[1][2]-.5],Math.PI);
