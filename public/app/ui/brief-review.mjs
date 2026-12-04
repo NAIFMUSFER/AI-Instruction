@@ -1,5 +1,5 @@
 import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SIZE_METRIC,SIZE_LABELS,sizeText} from '../core/brief-program.mjs';
-import {readResidential} from '../core/residential-program.mjs';
+import {readResidential,readCity} from '../core/residential-program.mjs';
 
 // «ابدأ بمثال وعدّله»: examples that show the range the AI designer takes (owner
 // 2026-11-30: «موجود بس أمثلة لعمائر — أضف مستودعات ووش ممكن للموقع يسوي»). Each
@@ -86,8 +86,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   root.querySelector('label[for="cwBrief"]').before(starterGroup);
 
   const starterFieldIds=[...Object.values(fields),'cwUnits','cwUnitsScope','cwCity'];
-  // A starter that names its city fills «المدينة» too, while that field is blank or starter-filled.
-  const CITY=/(?:^|[\s،.])(?:في|بمدينة|مدينة)\s+(الرياض|جدة|الدمام|مكة المكرمة|مكة|المدينة المنورة|الخبر|الطائف|تبوك|أبها|بريدة|حائل|جازان|نجران|الأحساء|الجبيل|ينبع)(?![\p{L}])/u;
+  // A starter that names its city fills «المدينة» too, while that field is blank or starter-filled (readCity).
   let linkedFields=new Set(), pendingStarter=null;
   // designer: this account has the AI designer (the workspace says so from its state).
   // routed: the designer-only example the description came from, until another
@@ -178,7 +177,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       const parsed=readResidential(brief.value);
       if(linkedFields.has('cwUnits'))$('cwUnits').value=parsed.units??'';
       if(linkedFields.has('cwUnitsScope'))$('cwUnitsScope').value=parsed.scope||'total';
-      if(linkedFields.has('cwCity')&&$('cwCity'))$('cwCity').value=CITY.exec(brief.value)?.[1]||'';
+      if(linkedFields.has('cwCity')&&$('cwCity'))$('cwCity').value=readCity(brief.value);
       // The residential editor owns its draft and the live unit-count summary.
       $('cwUnits').dispatchEvent(new Event('change',{bubbles:true}));
     }

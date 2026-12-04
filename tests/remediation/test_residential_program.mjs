@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import {readResidential,residentialOptions} from '../../public/app/core/residential-program.mjs';
+import {readResidential,readCity,residentialOptions} from '../../public/app/core/residential-program.mjs';
+// Launch test round 2 (A-101): the city a description names, for «المدينة».
+assert.equal(readCity('عمارة سكنية في الرياض على أرض 20 × 25'),'الرياض');
+assert.equal(readCity('فيلا بمدينة جدة، الشارع من الشمال'),'جدة');
+assert.equal(readCity('فيلا في مكة المكرمة'),'مكة المكرمة');
+assert.equal(readCity('غرفة في الدور الأرضي، والمطبخ في الخلف'),'');
+assert.equal(readCity('حي الرياضيين'),'');assert.equal(readCity(null),'');
 assert.deepEqual(readResidential('عمارة من دورين بإجمالي ٤ شقق'),{units:4,scope:'total',unitEvidence:'4 شقق',levels:2});
 assert.equal(readResidential('عمارة ٣ أدوار، ٤ شقق في كل دور').scope,'per_level');
 const total=residentialOptions({units:4,levels:2,width:20,depth:25});

@@ -370,7 +370,7 @@ def size_targets(model, rows):
         def rank(item, basis=basis, row=row, want=want):
             built = BC._size(item[1], model, basis)
             other = family == "bedroom" and not master and BC.in_family(item[1], "bedroom", True)
-            return (0 if BC._pair_match(built, row["sides"]) else 1, other, abs(built[0] * built[1] - want))
+            return (0 if BC.keeps(built, row) else 1, other, abs(built[0] * built[1] - want))
         count = row.get("count") if type(row.get("count")) is int and row["count"] > 0 else 1
         chosen = sorted(found, key=rank)[:count]
         used.update((t, r.get("id")) for t, r in chosen)
@@ -388,6 +388,31 @@ def built_size(model, row, rooms):
         return None
     w, d = oriented(row["sides"], sizes[0])
     return [round(w, 2), round(d, 2)]
+
+
+def distinct_sizes(sizes, stated):
+    """The sizes a list of rooms' (w, d) holds, smallest first and rounded to the
+    centimetre: [[w, d], …]. The first is oriented as ``stated``, the others as the
+    first, so they read alike. Rooms within ±0.05 m of a size listed share it, so
+    every room keeps one of them."""
+    import acs_brief_check as BC
+    found = []
+    for size in sorted(sizes, key=lambda s: (round(s[0] * s[1], 4), min(s), max(s))):
+        if any(BC._pair_match(size, have) for have in found):
+            continue
+        w, d = oriented(found[0] if found else stated, size)
+        found.append([round(w, 2), round(d, 2)])
+    return found
+
+
+def built_sizes(model, row, rooms, limit=6):
+    """Each size the rooms of a row have, in its basis (distinct_sizes): the flats of
+    a floor are seldom one size (a kitchen 3.5 × 2.8, its neighbour's 3.56 × 2.8).
+    None for no rooms, or more than ``limit`` sizes."""
+    import acs_brief_check as BC
+    basis = row.get("basis") if row.get("basis") in BASES else CLEAR
+    found = distinct_sizes([BC._size(r, model, basis) for _, r in rooms], row["sides"])
+    return found if 0 < len(found) <= limit else None
 
 
 def proposals(building, rows):
@@ -448,15 +473,20 @@ def generated_proposals(model, requirements, brief=""):
     owner's row stays his, and the review blocks approval until he accepts it
     (accept_design_value) or the room is edited. Nothing moves; no provider call."""
     _, rows, _ = enlarge(model, requirements, brief, grow=False)
-    found = {r.get("id"): r["proposed"] for r in rows if isinstance(r.get("proposed"), list)}
+    found = {r.get("id"): r for r in rows if isinstance(r.get("proposed"), list)}
     out = []
     for row in requirements:
-        proposed = found.get(row.get("id")) if isinstance(row, dict) and row.get("metric") == SIZE_METRIC else None
-        if proposed is None:
+        sized = found.get(row.get("id")) if isinstance(row, dict) and row.get("metric") == SIZE_METRIC else None
+        if sized is None:
             out.append(row)
             continue
+        proposed = sized["proposed"]
         smaller = proposed[0] * proposed[1] < row["sides"][0] * row["sides"][1]
-        out.append(dict(row, proposed=proposed, proposed_reason=SMALLER if smaller else LARGER))
+        new = dict(row, proposed=proposed, proposed_reason=SMALLER if smaller else LARGER)
+        new.pop("proposed_also", None)
+        if sized.get("proposed_also"):           # its rooms have several sizes (enlarge)
+            new["proposed_also"] = sized["proposed_also"]
+        out.append(new)
     return out
 
 
@@ -479,7 +509,7 @@ def size_findings(model, requirements, brief="", thickness=None):
             if key in seen:
                 continue
             seen.add(key)
-            if BC._pair_match(BC._size(room, model, basis), row["sides"]):
+            if BC.keeps(BC._size(room, model, basis), row):
                 continue
             out.append({"code": "PROGRAM_ROOM_SIZE_OFF", "room_ref": [template, room.get("id")],
                         "target_m": [round(tw, 2), round(td, 2)], "target_m2": round(tw * td, 2),
@@ -666,14 +696,14 @@ def enlarge(model, requirements, brief="", grow=True):
     ``grow=False``: nothing moves, every size not kept is proposed as built."""
     import acs_brief_check as BC
     out = copy.deepcopy(model)
-    rows = [{k: v for k, v in r.items() if k not in ("proposed", "proposed_reason")}
+    rows = [{k: v for k, v in r.items() if k not in ("proposed", "proposed_reason", "proposed_also")}
             for r in size_rows(requirements, brief)]
     growth, fixed_refs = {}, set()
     for row, rooms in size_targets(out, rows):
         basis = row.get("basis") if row.get("basis") in BASES else CLEAR
         for template, room in rooms:
             have = BC._size(room, out, basis)
-            if BC._pair_match(have, row["sides"]):
+            if BC.keeps(have, row):
                 fixed_refs.add((template, room["id"]))
                 continue
             a, b = row["sides"]
@@ -704,11 +734,17 @@ def enlarge(model, requirements, brief="", grow=True):
                      "وتحركت الغرف الأخرى معها دون أن تصغر.")
     for row, rooms in size_targets(out, rows):
         basis = row.get("basis") if row.get("basis") in BASES else CLEAR
-        if rooms and all(BC._pair_match(BC._size(r, out, basis), row["sides"]) for _, r in rooms):
+        if rooms and all(BC.keeps(BC._size(r, out, basis), row) for _, r in rooms):
             continue
-        have = built_size(out, row, rooms)
+        have, also = built_size(out, row, rooms), []
+        if have is None:        # its rooms differ (the flats of a floor): every size they have
+            several = built_sizes(out, row, rooms)
+            if several:
+                have, also = several[0], several[1:]
         if have is not None:
             row["proposed"] = have
+            if also:
+                row["proposed_also"] = also
             row["proposed_reason"] = "لا يتسع المبنى داخل حدوده المسموحة لأكثر من ذلك دون تصغير غرف أخرى"
     return out, rows, notes
 

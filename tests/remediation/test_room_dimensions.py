@@ -50,6 +50,18 @@ def rows(brief=BRIEF):
     return BC.extract(brief)
 
 
+def two_bedrooms(width=3.92):
+    """The villa with its second bedroom 8 cm narrower than the first: 3.72 × 5.3 clear
+    beside 3.8 × 5.3, the rooms of one row («غرفتا نوم 4.00 × 5.50 لكل غرفة»)."""
+    model = villa()
+    room(model, "level_0_bedroom_2")["rect"][2] = width
+    return model
+
+
+def bedrooms_row(sized=None):
+    return next(r for r in (sized if sized is not None else rows()) if r.get("family") == "bedroom" and not r.get("master"))
+
+
 class Convention(unittest.TestCase):
     """Clear by default; centreline only when the owner says so, in Arabic or English."""
 
@@ -255,8 +267,70 @@ class DesignerProposals(unittest.TestCase):
         self.assertIn(row["id"], {i["requirement_id"] for i in BC.check(model, rows(), BRIEF)[0]})
 
 
-class Workspace(unittest.TestCase):
-    """Through the real service: the gate, his acceptance, and the new version."""
+class RoomsOfSeveralSizes(unittest.TestCase):
+    """Launch test round 2 (A-102): the flats of a floor are seldom one size. A row whose
+    rooms differ («مطبخ 3.5 × 3 في كل شقة» drawn 3.5 × 2.8 in one flat and 3.56 × 2.8 in its
+    neighbour) had no one size to propose: its note blocked approval, said «اقترحناها
+    لاعتمادك», and offered nothing free to press. Every size its rooms have is proposed,
+    and his acceptance keeps each of them."""
+    BOTH = "3.72 × 5.3 م و3.8 × 5.3 م صافٍ بين الوجوه الداخلية للجدران"
+
+    def test_every_size_the_rooms_have_is_proposed(self):
+        model = two_bedrooms()
+        same, sized, _ = RD.enlarge(model, rows(), BRIEF, grow=False)
+        self.assertEqual(same["floors"], model["floors"])
+        row = bedrooms_row(sized)
+        self.assertEqual((row["proposed"], row["proposed_also"]), ([3.72, 5.3], [[3.8, 5.3]]))
+        said = next(i["message"] for i in BC.check(model, sized, BRIEF)[0] if i["requirement_id"] == row["id"])
+        self.assertTrue(said.startswith("مقاس مقترح — "))
+        self.assertIn("المقترح " + self.BOTH + ".", said)
+        carried = bedrooms_row(RD.generated_proposals(model, rows(), BRIEF))
+        self.assertEqual((carried["proposed"], carried["proposed_also"]), ([3.72, 5.3], [[3.8, 5.3]]))
+        self.assertEqual(carried["sides"], [4.0, 5.5], "the row stays his until he accepts")
+
+    def test_the_design_value_is_each_size_smallest_first(self):
+        row = bedrooms_row()
+        self.assertEqual(BC.design_value(two_bedrooms(), row, BRIEF), [[3.72, 5.3], [3.8, 5.3]])
+        self.assertEqual(BC.shown(row, [[3.72, 5.3], [3.8, 5.3]]), self.BOTH)
+
+    def test_rooms_of_one_size_are_proposed_as_one(self):
+        row = bedrooms_row(RD.enlarge(villa(), rows(), BRIEF, grow=False)[1])
+        self.assertEqual(row["proposed"], [3.8, 5.3])
+        self.assertNotIn("proposed_also", row)
+        self.assertEqual(BC.design_value(villa(), bedrooms_row(), BRIEF), [3.8, 5.3])
+        # Rooms within ±0.05 m of one another share a size.
+        self.assertEqual(BC.design_value(two_bedrooms(3.96), bedrooms_row(), BRIEF), [3.8, 5.3])
+
+    def test_the_sizes_he_accepted_are_kept_and_a_third_is_his_to_decide_again(self):
+        row = dict(bedrooms_row(), sides=[3.72, 5.3], accepted=[[3.8, 5.3]])
+        short = lambda model, r: [i["requirement_id"] for i in BC.check(model, [r], BRIEF)[0]]
+        self.assertEqual(short(two_bedrooms(), row), [])
+        self.assertEqual(RD.size_findings(two_bedrooms(), [row], BRIEF), [])
+        self.assertEqual(bedrooms_row(RD.enlarge(two_bedrooms(), [row], BRIEF)[1]).get("proposed"), None)
+        self.assertEqual(short(two_bedrooms(3.6), row), [row["id"]])                 # 3.4 clear: neither size
+        self.assertEqual(short(two_bedrooms(), dict(row, accepted=[])), [row["id"]])  # one size alone is not both
+        self.assertEqual(short(two_bedrooms(), dict(row, accepted="3.8 × 5.3")), [row["id"]])
+
+    def test_a_room_at_the_stated_size_beside_one_that_is_not(self):
+        model = villa()
+        room(model, "level_0_bedroom_1")["rect"][2:] = [4.2, 5.7]        # 4 × 5.5 clear, as he stated
+        row = bedrooms_row(RD.enlarge(model, rows(), BRIEF, grow=False)[1])
+        self.assertEqual((row["proposed"], row["proposed_also"]), ([3.8, 5.3], [[4.0, 5.5]]))
+        kept = dict(bedrooms_row(), sides=[3.8, 5.3], accepted=[[4.0, 5.5]])
+        self.assertEqual(BC.check(model, [kept], BRIEF)[0], [])
+
+    def test_a_new_size_asked_in_the_chat_replaces_them_all(self):
+        row = dict(bedrooms_row(), sides=[3.72, 5.3], accepted=[[3.8, 5.3]], proposed_also=[[3.8, 5.3]])
+        model = two_bedrooms()
+        _, after, changes = BC.follow_chat_request(model, model, BRIEF, [row], "غرفتا نوم 4.5 × 5.5 لكل غرفة")
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(after[0]["sides"], [4.5, 5.5])
+        self.assertFalse({"accepted", "proposed_also"} & set(after[0]))
+
+
+class _Service(unittest.TestCase):
+    """A project holding MODEL with the brief's rows, through the real service."""
+    MODEL = staticmethod(villa)
 
     def setUp(self):
         from acs_plan_store import SQLitePlanStore
@@ -270,12 +344,65 @@ class Workspace(unittest.TestCase):
         db.create_project(PROJECT, owner_id=ACTOR)
         self.store = SQLitePlanStoreAdapter(db)
         ws = S.workspace(self.store, PROJECT, ACTOR)
-        revision = ws.propose(villa(), brief=BRIEF, requirements=rows(), expected_head=None, note="the owner's villa")
+        revision = ws.propose(self.MODEL(), brief=BRIEF, requirements=rows(), expected_head=None, note="the owner's villa")
         self.store.save_revision(PROJECT, actor_id=ACTOR, revision=revision, expected_head=None)
         self.head = revision.id
 
     def view(self, rid=None):
         return self.S.view(self.store, self.project, self.actor, rid)
+
+
+class SeveralSizesInTheReview(_Service):
+    """A-102 through the real service: the note of a row whose rooms differ has his free choice."""
+    MODEL = staticmethod(two_bedrooms)
+
+    def sized(self, shown):
+        return {f["requirement_id"]: f for f in shown["review_findings"] if f.get("room_size")}
+
+    def test_he_accepts_the_sizes_his_rooms_have(self):
+        row = bedrooms_row()
+        finding = self.sized(self.view())[row["id"]]
+        self.assertEqual((finding["room_size"], finding.get("accept_design_value")), ("short", True))
+        out = self.S.accept_design_value(self.store, self.project, self.actor, {
+            "action": "accept_design_value", "expected_head": self.head, "requirement_id": row["id"],
+            "confirmed": True})
+        after = self.view(out["head"])
+        self.assertNotIn(row["id"], self.sized(after))
+        now = next(r for r in after["requirements"] if r["id"] == row["id"])
+        self.assertEqual((now["sides"], now["accepted"], now["expected"], now["source_id"]),
+                         ([3.72, 5.3], [[3.8, 5.3]], 19.72, "review:owner"))
+        self.assertEqual(now["shown"], RoomsOfSeveralSizes.BOTH)
+        self.assertIn("قرار المالك في المراجعة (بدل 4 × 5.5 م", after["brief"])
+        self.assertIn("مقاس غرفة النوم: " + RoomsOfSeveralSizes.BOTH, after["brief"])
+        self.assertEqual(self.S.workspace(self.store, self.project, self.actor).get(out["head"]).model, two_bedrooms(),
+                         "the geometry he accepted is the version's own")
+        with self.assertRaises(Exception):          # met now: nothing more to accept
+            self.S.accept_design_value(self.store, self.project, self.actor, {
+                "action": "accept_design_value", "expected_head": out["head"], "requirement_id": row["id"],
+                "confirmed": True})
+
+    def test_a_version_grown_to_his_sizes_proposes_what_is_left_and_he_accepts_it(self):
+        out = self.S.clear_sizes_version(self.store, self.project, self.actor, {
+            "action": "clear_sizes_version", "expected_head": self.head, "confirmed": True})
+        shown = self.view(out["head"])
+        sized = self.sized(shown)
+        self.assertTrue(sized and all(f["room_size"] == "proposed" and f.get("accept_design_value") for f in sized.values()),
+                        "every size «اقترحناها لاعتمادك» has its acceptance")
+        row = bedrooms_row()
+        self.assertIn("المقترح 3.72 × 5.5 م و3.8 × 5.5 م صافٍ", sized[row["id"]]["message"])
+        head = out["head"]
+        for rid in list(sized):
+            head = self.S.accept_design_value(self.store, self.project, self.actor, {
+                "action": "accept_design_value", "expected_head": head, "requirement_id": rid, "confirmed": True})["head"]
+        done = self.view(head)
+        self.assertEqual(self.sized(done), {})
+        now = next(r for r in done["requirements"] if r["id"] == row["id"])
+        self.assertEqual((now["sides"], now["accepted"]), ([3.72, 5.5], [[3.8, 5.5]]))
+        self.assertFalse({"proposed", "proposed_also", "proposed_reason"} & set(now))
+
+
+class Workspace(_Service):
+    """Through the real service: the gate, his acceptance, and the new version."""
 
     def test_the_page_gets_clear_sizes_and_the_short_rows(self):
         shown = self.view()

@@ -722,6 +722,23 @@ class ProposedSizes(unittest.TestCase):
         self.assertFalse([i for i in blocking if i['code'].startswith('PROGRAM_ROOM_SIZE')], 'the rows hold them now')
         self.assertEqual(F.size_proposals(model, program(), rows() + rows_), [], 'never proposed twice')
 
+    def test_rooms_of_one_stated_size_drawn_at_two_sizes_are_proposed_together(self):
+        """Launch test round 2 (A-102): the two «غرفة نوم للأبناء» (3.2 × 3.5 each) drawn 3.3 × 2.2
+        and 3.1 × 2.2 clear named only the further one as «مقاس مقترح», and the row could not be
+        accepted (its rooms share no one size). Both sizes are proposed; he accepts them together."""
+        model = owner_model()
+        kids = {r['id']: r for r in model['floors']['level_0']['rooms'] if r['id'].startswith('level_0_kid')}
+        kids['level_0_kid_1']['rect'][2:], kids['level_0_kid_2']['rect'][2:] = [3.5, 2.4], [3.3, 2.4]
+        row = next(r for r in F.size_proposals(model, program(), rows()) if r['id'] == 'program-size-l0-bedroom')
+        self.assertEqual((row['sides'], row['count'], row['proposed'], row['proposed_also'], row['proposed_reason']),
+                         ([3.2, 3.5], 2, [3.1, 2.2], [[3.3, 2.2]], F.SMALLER))
+        import acs_brief_check as BC
+        said = next(i['message'] for i in BC.check(model, rows() + [row], '')[0] if i['requirement_id'] == row['id'])
+        self.assertIn('المقترح 3.1 × 2.2 م و3.3 × 2.2 م صافٍ بين الوجوه الداخلية للجدران.', said)
+        self.assertEqual(BC.design_value(model, row, ''), [[3.1, 2.2], [3.3, 2.2]])
+        accepted = dict(row, sides=[3.1, 2.2], accepted=[[3.3, 2.2]])
+        self.assertFalse([i for i in BC.check(model, rows() + [accepted], '')[0] if i['requirement_id'] == row['id']])
+
     def test_saved_with_the_proposals_and_approved_once_the_owner_accepts_them(self):
         provider = self.Provider()
 
