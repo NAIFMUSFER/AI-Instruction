@@ -684,6 +684,7 @@ def issues(building,doors=True,dwelling=None,every=False):
                 issue(rid,'لا يُوصل إلى '+('الدرج' if stair else 'هذا الفراغ')+' من '+('المدخل' if at_ground else 'الدرج')
                       +' إلا عبر المصعد، وبئر المصعد ليس ممرًا: افتح '+('الدرج' if stair or not at_ground else 'هذا الفراغ')
                       +' على البهو أو الممر المشترك مباشرة'+('، بباب على الجدار المشترك بينهما.' if doors else '، بحافة متلامسة معه.'))
+                out[-1]['via_lift']=True   # the generator keeps such a plan for the review (never a failed job)
         for unit in sorted({r.get('unit_id') for r in rooms if isinstance(r.get('unit_id'),str) and r['unit_id']}):
             own={r['id'] for r in rooms if r.get('unit_id')==unit}
             entries={rid for rid in own if by_id[rid].get('role') in {'corridor','entrance','living','majlis'} and graph[rid]&access}

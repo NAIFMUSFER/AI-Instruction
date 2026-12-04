@@ -81,6 +81,43 @@ def strip(order):
 
 BEHIND = [("stairs", 4.0), ("elevator", 2.5), ("walk", 15.5)]      # as drawn on the live project
 SOUND = [("elevator", 2.5), ("stairs", 4.0), ("walk", 15.5)]
+DOOR = {"width": 0.9, "height": 2.1, "material": "wood"}
+
+
+def door_into_the_lift():
+    """The stair beside the lift and the lobby, touching both, its only door into the lift:
+    a door onto the lobby cures it, no room has to move."""
+    model = strip(BEHIND)
+    for template in ("ground", "upper"):
+        rooms = {r["role"]: r for r in model["floors"][template]["rooms"] if not r.get("unit_id")}
+        rooms["stairs"]["rect"] = [7, 6, 2, 6.5]
+        rooms["stairs"]["doors"] = [dict(DOOR, id="stair_e", edge="E", offset=0.8)]
+        lift = rooms["elevator"]
+        lift["doors"] = [d for d in lift["doors"] if d["edge"] != "N"] + [dict(DOOR, id="lift_w", edge="W", offset=0.8)]
+    return model
+
+
+def openings(cure):
+    """The openings provider: every asked room as drawn; with ``cure`` the stair and the
+    common walk also get a door on their shared wall."""
+    def provider(text, **kw):
+        context = json.loads(text)
+        rooms = []
+        for room in context["all_rooms"]:
+            if room["id"] not in context["requested_ids"]:
+                continue
+            doors = list(room["doors"])
+            if cure and room["role"] == "stairs":
+                doors.append(dict(DOOR, id="stair_lobby", edge="E", offset=4.0))
+            if cure and room["role"] == "lobby":
+                doors.append(dict(DOOR, id="lobby_stair", edge="W", offset=1.5))
+            rooms.append({"id": room["id"], "doors": doors, "windows": room["windows"], "points": []})
+        return json.dumps({"rooms": rooms}, ensure_ascii=False)
+    return provider
+
+
+def all_done(model):
+    return [template + ":0" for template in model["floors"]]
 
 
 class AStairBehindTheLift(unittest.TestCase):
@@ -95,6 +132,7 @@ class AStairBehindTheLift(unittest.TestCase):
             self.assertEqual((item["code"], item["severity"]), ("RESIDENTIAL_ACCESS_DISCONNECTED", "error"))
             self.assertIn(NOT_A_PASSAGE, item["message"])
             self.assertIn("بحافة متلامسة", item["message"])
+            self.assertIs(item.get("via_lift"), True, "the generator tells it from a room nothing reaches")
         self.assertEqual(A.issues(strip(SOUND), doors=False), [])
         print("PASS: lobby, lift, stair in a row: the stair and the upper landing are not reached on foot")
 
@@ -137,6 +175,68 @@ class AStairBehindTheLift(unittest.TestCase):
         self.assertEqual(A.issues(result, doors=False), [])
         self.assertEqual(result["floors"], sound["floors"])
         print("PASS: the layout stage sends a stair behind the lift to one repair and keeps the sound layout")
+
+    def test_a_repair_that_does_not_cure_it_keeps_the_plan_for_the_review(self):
+        # A brief with stated sizes has no computed fallback: a failed layout stage would leave
+        # the customer with nothing. The plan is kept; the review blocks its approval.
+        sound, requirements = apartment_fixture()
+        drawn = behind_the_lift(sound)
+        with patch.object(U, "call_llm", return_value=json.dumps({"floors": drawn["floors"]}, ensure_ascii=False)) as paid:
+            result = R.prepare_layout(drawn, "عمارة", requirements, {"used": 0, "limit": 8})
+        self.assertEqual(paid.call_count, 1, "one repair call, never a second for it")
+        self.assertEqual(result["floors"], drawn["floors"])
+        self.assertEqual([i["room_ref"][1] for i in A.issues(result, doors=False)], ["residential_2_stairs"])
+        with patch.object(U, "call_llm", side_effect=AssertionError("no call when the budget only covers the openings")) as paid:
+            kept = R.prepare_layout(drawn, "عمارة", requirements, {"used": 8, "limit": 8})
+        self.assertEqual(kept["floors"], drawn["floors"])
+        print("PASS: a stair still behind the lift after the repair is kept for the review, not a failed job")
+
+    def test_the_openings_stage_corrects_a_door_into_the_lift_and_never_fails_for_it(self):
+        drawn = door_into_the_lift()
+        self.assertEqual(A.issues(drawn, doors=False), [], "the rooms touch: a door can cure it")
+        self.assertEqual([(i["room_ref"], i.get("via_lift")) for i in A.detail_issues(drawn)],
+                         [(["ground", "ground_stairs"], True), (["upper", "upper_landing"], True)])
+        asked = []
+
+        def cured(text, **kw):
+            asked.append(json.loads(text))
+            return openings(True)(text, **kw)
+
+        with patch.object(U, "call_llm", side_effect=cured) as paid:
+            result = R.detail(copy.deepcopy(drawn), "عمارة", {"used": 0, "limit": 6}, done=all_done(drawn), requirements=[])
+        self.assertEqual(paid.call_count, 2, "one corrective call for each storey template")
+        self.assertIn(NOT_A_PASSAGE, asked[0]["findings_to_correct"][0]["message"])
+        self.assertEqual(A.detail_issues(result), [])
+
+        with patch.object(U, "call_llm", side_effect=openings(False)) as paid:
+            kept = R.detail(copy.deepcopy(drawn), "عمارة", {"used": 0, "limit": 6}, done=all_done(drawn), requirements=[])
+        self.assertEqual(paid.call_count, 2)
+        self.assertEqual(len(A.detail_issues(kept)), 2, "kept with the finding: the review blocks the approval")
+
+        with patch.object(U, "call_llm", side_effect=AssertionError("no budget left")) as paid:
+            R.detail(copy.deepcopy(drawn), "عمارة", {"used": 6, "limit": 6}, done=all_done(drawn), requirements=[])
+        self.assertEqual(paid.call_count, 0, "an exhausted budget ends the correction, not the job")
+
+        # A layout that puts the stair behind the lift: no door cures it, so no call is spent.
+        behind = strip(BEHIND)
+        with patch.object(U, "call_llm", side_effect=AssertionError("the openings cannot move a room")) as paid:
+            R.detail(copy.deepcopy(behind), "عمارة", {"used": 0, "limit": 6}, done=all_done(behind), requirements=[])
+        self.assertEqual(paid.call_count, 0)
+        print("PASS: the openings stage corrects a stair door into the lift when a door can, and keeps the plan either way")
+
+    def test_a_room_nothing_reaches_still_fails_the_openings_stage(self):
+        drawn = door_into_the_lift()
+        bedroom = next(r for r in drawn["floors"]["upper"]["rooms"] if r["id"] == "upper_apartment_1_bedroom_1")
+        entrance = next(r for r in drawn["floors"]["upper"]["rooms"] if r["id"] == "upper_apartment_1_entrance")
+        bedroom["doors"] = []
+        entrance["doors"] = [d for d in entrance["doors"] if d["edge"] != "S"]
+        self.assertIn((["upper", "upper_apartment_1_bedroom_1"], None),
+                      [(i.get("room_ref"), i.get("via_lift")) for i in A.detail_issues(drawn)])
+        with patch.object(U, "call_llm", side_effect=openings(True)):
+            with self.assertRaises(R.PlanError) as failed:
+                R.detail(copy.deepcopy(drawn), "عمارة", {"used": 0, "limit": 6}, done=all_done(drawn), requirements=[])
+        self.assertEqual(failed.exception.code, "PLAN_DETAIL_INCOMPLETE")
+        print("PASS: a bedroom without a door is still a failed openings stage")
 
     def test_both_stages_are_told(self):
         self.assertIn("Stairs touch the lobby or common\ncorridor itself, never only the elevator (a lift is no passage)", R.PLANNING_SYSTEM)
