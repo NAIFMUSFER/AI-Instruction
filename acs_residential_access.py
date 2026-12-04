@@ -196,6 +196,30 @@ def opens_outside(room,rooms):
                        for other in rooms if other['id']!=room['id'] and enclosed(other))
                for side in OPPOSITE for lo,hi in portals(room,side))
 
+def exterior_runs(room,rooms,side):
+    """Free (lo, hi) runs of a room's side, along its edge, that no enclosed room touches."""
+    line,lo,hi=edge(room,side);other=OPPOSITE[side]
+    cover=sorted((max(lo,edge(o,other)[1]),min(hi,edge(o,other)[2])) for o in rooms
+                 if o is not room and not wall_less(o) and abs(edge(o,other)[0]-line)<=1e-4
+                 and min(hi,edge(o,other)[2])-max(lo,edge(o,other)[1])>1e-4)
+    runs,cursor=[],lo
+    for a,b in cover:
+        if a-cursor>1e-4:runs.append((cursor,a))
+        cursor=max(cursor,b)
+    if hi-cursor>1e-4:runs.append((cursor,hi))
+    return runs
+
+ENTRANCE_RUN_M=0.9   # free exterior wall the narrowest door needs (OPENINGS_SYSTEM: rooms 0.9, entrance 1.0-1.2)
+
+def entrance_wall(room,rooms):
+    """(side, lo, hi) of the longest free exterior run of a walled side, or None."""
+    best=None
+    for side in ('N','E','S','W'):
+        if not wall(room,side):continue
+        for a,b in exterior_runs(room,rooms,side):
+            if best is None or b-a>best[2]-best[1]+1e-9:best=(side,a,b)
+    return best
+
 def yard_service(room,rooms):
     role=str(room.get('role') or '').lower()
     rect=room.get('rect') or [0,0,0,0]
@@ -613,6 +637,9 @@ def _unreached(building):
     # finding (the building has no entrance), not one per room.
     return out[:128] if entered else []
 
+def _metres(value):
+    return ('%.2f'%value).rstrip('0').rstrip('.')
+
 def reachable(roots,allowed,graph):
     seen=set(roots)&allowed;pending=list(seen)
     while pending:
@@ -646,7 +673,8 @@ def issues(building,doors=True,dwelling=None,every=False):
         common=set(by_id) if single else {r['id'] for r in rooms if not r.get('unit_id')}
         ground=min((l['index'] for l in occupied_levels),default=0)
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
-        roots={r['id'] for r in rooms if r['id'] in common and r.get('role') in ({'entrance','lobby'} if at_ground else {'stairs','stair'})}
+        declared={r['id'] for r in rooms if r['id'] in common and r.get('role') in ({'entrance','lobby'} if at_ground else {'stairs','stair'})}
+        roots=declared
         if doors and at_ground:
             # A declared entrance needs an opening onto unoccupied exterior.
             # A wall-less space (open porch, canopy) is exterior: shared()
@@ -657,6 +685,23 @@ def issues(building,doors=True,dwelling=None,every=False):
                         and min(hi,edge(other,OPPOSITE[side])[2])-max(lo,edge(other,OPPOSITE[side])[1])>EPS
                         for other in rooms if other['id']!=rid and enclosed(other))
                 for side in OPPOSITE for lo,hi in portals(by_id[rid],side))}
+            if declared and not roots:
+                # No declared entrance opens outside. Said once, at the room the door belongs
+                # to, with the wall that takes it (live job 43d8751b: the lobby's street door
+                # was drawn on its wall to the stair, and all 23 rooms of the storey got a note
+                # that named no door). The walk then starts at the declared entrance, so what
+                # follows lists only the rooms still cut off once that door is drawn.
+                def fits(rid):
+                    best=entrance_wall(by_id[rid],rooms)
+                    return best is not None and best[2]-best[1]>=ENTRANCE_RUN_M-EPS
+                rid=sorted(declared,key=lambda r:(not fits(r),by_id[r].get('role')!='entrance',r))[0]
+                best=entrance_wall(by_id[rid],rooms)
+                issue(rid,'لا باب لهذا المدخل على الخارج: باب الدخول الرئيسي يجب أن يقع كله على جدار خارجي لا يلامسه فراغ آخر.'
+                      +('' if not enclosed(by_id[rid])
+                        else ' الحافة '+best[0]+' من هذا الفراغ خارجية بطول '+_metres(best[2]-best[1])+' م وتتسع له.' if fits(rid)
+                        else ' لا جدار خارجي لهذا الفراغ يتسع لباب ('+_metres(ENTRANCE_RUN_M)+' م)، فانقله إلى واجهة المبنى ثم افتح بابه عليها.'))
+                out[-1]['no_way_in']=True
+                roots=declared
         access=reachable(roots,common,graph)
         def outside(rid):
             # Reached from the yard: a porch open to it, or a small service

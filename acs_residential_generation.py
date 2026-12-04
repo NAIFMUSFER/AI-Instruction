@@ -999,6 +999,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         # numeric layout, so a free fix sees whether it adds one.
         soft += _unsupported_findings(value)
         if geometry_ok:
+            # The entrance door needs an exterior wall (live job 43d8751b): soft, like the above.
+            soft += _entrance_wall_findings(value, kind)
             soft += _majlis_far_findings(value, plot)
             if not single:
                 # Livable flats (acs_apartment_quality): soft, like the villa rules.
@@ -1324,20 +1326,167 @@ def _fmt_m(value):
 
 def _exterior_runs(room, rooms, side):
     """Free (lo, hi) runs of a room's side, along its edge, that no enclosed room touches."""
-    from acs_residential_access import edge, wall_less
-    line, lo, hi = edge(room, side)
-    other_side = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}[side]
-    cover = sorted((max(lo, edge(o, other_side)[1]), min(hi, edge(o, other_side)[2])) for o in rooms
-                   if o is not room and not wall_less(o) and abs(edge(o, other_side)[0] - line) <= 1e-4
-                   and min(hi, edge(o, other_side)[2]) - max(lo, edge(o, other_side)[1]) > 1e-4)
-    runs, cursor = [], lo
-    for a, b in cover:
-        if a - cursor > 1e-4:
-            runs.append((cursor, a))
-        cursor = max(cursor, b)
-    if hi - cursor > 1e-4:
-        runs.append((cursor, hi))
-    return runs
+    from acs_residential_access import exterior_runs
+    return exterior_runs(room, rooms, side)
+
+
+def _entrance_rooms(building, dwelling):
+    """(ground template, its rooms, the rooms the building is entered through): the common
+    entrance or lobby of the lowest occupied storey, as the access check reads them."""
+    import acs_plot_rules as P
+    from acs_residential_access import SINGLE_DWELLING, scoped
+    levels = P._occupied(building)
+    if not levels or not scoped(building):
+        return None, [], []
+    ground = levels[0]['template']
+    rooms = [r for r in P._rooms(building, ground) if isinstance(r.get('id'), str)]
+    single = dwelling == SINGLE_DWELLING
+    declared = sorted((r for r in rooms if (single or not r.get('unit_id')) and r.get('role') in ('entrance', 'lobby')),
+                      key=lambda r: (r.get('role') != 'entrance', r['id']))
+    return ground, rooms, declared
+
+
+def _entrance_wall_findings(building, dwelling):
+    """A building is entered through its ground entrance or lobby, and the entrance door
+    needs an exterior wall: when no such room has ENTRANCE_RUN_M of wall that no room
+    touches, the openings stage cannot draw that door and the job fails after every paid
+    request. Found at the layout stage, where the room can still move; soft, so it rides
+    on the repair call and is never a failed job by itself."""
+    from acs_residential_access import ENTRANCE_RUN_M, enclosed, entrance_wall
+    ground, rooms, declared = _entrance_rooms(building, dwelling)
+    if not declared:
+        return []
+    for room in declared:
+        best = entrance_wall(room, rooms)
+        if not enclosed(room) or (best is not None and best[2] - best[1] >= ENTRANCE_RUN_M - 1e-6):
+            return []
+    return [{'code': 'LAYOUT_ENTRANCE_NO_EXTERIOR_WALL', 'room_ref': [ground, declared[0]['id']],
+             'fix': 'the building is entered through this room, and its entrance door needs an exterior wall: '
+                    'give it at least %g m of wall that no other room touches, on the building front' % ENTRANCE_RUN_M}]
+
+
+ENTRANCE_DOOR_W = 1.1      # OPENINGS_SYSTEM: entrance 1.0-1.2
+
+
+def _entrance_door(building, plot, dwelling):
+    """Put the building's entrance door on a wall that faces outside, for free.
+
+    Live (job 43d8751b, quick generation, two flats a storey): the openings drew the
+    lobby's street door on its wall to the stair, half of it over a 0.6 m recess, while
+    the lobby's whole front wall was free. No entrance opened outside, the corrective
+    call could not tell which door was meant, and the job failed after eight paid
+    requests. When no entrance or lobby of the ground storey opens outside, the door of
+    such a room that meets no other room's door moves to a free exterior run of that
+    room: its own side first, then the longest run; with plot rules never on a
+    neighbour's line and street sides first. A room without such a door gets one. The
+    door is kept only if the room then opens outside and no access, opening or zoning
+    finding is added. Mutates ``building``; True when a door was moved or added."""
+    import acs_plot_rules as P
+    from acs_residential_access import ENTRANCE_RUN_M, EPS, OPPOSITE, detail_issues, edge, enclosed, opens_outside, wall
+    ground, rooms, declared = _entrance_rooms(building, dwelling)
+    declared = [r for r in declared if enclosed(r)]
+    if not declared or any(opens_outside(r, rooms) for r in declared):
+        return False
+    streets = set((plot or {}).get('streets') or [])
+
+    def others():
+        found = {i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
+        if plot is not None:
+            found |= {i.get('message') for i in P.opening_findings(building, plot)}
+            hard, soft = [], []
+            P._zoning(building, plot, hard, soft)
+            found |= {i.get('message') for i in hard + soft}
+        return found
+
+    def span(room, opening):
+        if (not isinstance(opening, dict) or opening.get('edge') not in OPPOSITE
+                or not all(isinstance(opening.get(k), (int, float)) for k in ('offset', 'width'))):
+            return None
+        origin = edge(room, opening['edge'])[1]
+        return origin + opening['offset'] - opening['width'] / 2, origin + opening['offset'] + opening['width'] / 2
+
+    def stray(room, door):
+        """A door no neighbouring room answers: drawn as a door to the outside."""
+        own = span(room, door)
+        if own is None:
+            return False
+        side = door['edge']
+        line, lo, hi = edge(room, side)
+        for other in rooms:
+            if other is room:
+                continue
+            line2, lo2, hi2 = edge(other, OPPOSITE[side])
+            if abs(line - line2) > EPS or min(own[1], hi2) - max(own[0], lo2) <= EPS:
+                continue
+            if not wall(other, OPPOSITE[side]):
+                return False
+            for mate in other.get('doors') or []:
+                theirs = span(other, mate) if isinstance(mate, dict) and mate.get('edge') == OPPOSITE[side] else None
+                if theirs is not None and min(own[1], theirs[1]) - max(own[0], theirs[0]) > EPS:
+                    return False
+        return True
+
+    def places(room, door, width):
+        """(side, offset) of each free exterior stretch that takes the door, best first."""
+        own_side = door.get('edge') if door is not None else None
+        centre = (sum(span(room, door)) / 2) if door is not None else None
+        out = []
+        for side in ('N', 'E', 'S', 'W'):
+            if not wall(room, side):
+                continue
+            if plot is not None and side not in streets and P._plot_distance(plot, room, side) < P.EPS:
+                continue        # never a door on a neighbour's plot line
+            origin = edge(room, side)[1]
+            taken = sorted((a - 0.1, b + 0.1) for kind in ('doors', 'windows') for o in room.get(kind) or []
+                           if o is not door and isinstance(o, dict) and o.get('edge') == side
+                           for a, b in [span(room, o) or (0, 0)] if b > a)
+            for lo, hi in _exterior_runs(room, rooms, side):
+                cursor = lo
+                for a, b in taken + [(hi, hi)]:
+                    end = min(a, hi)
+                    if end - cursor >= width - 1e-9:
+                        at = (cursor + end) / 2
+                        if side == own_side:        # as near as the wall allows to where it was drawn
+                            at = min(max(centre, cursor + width / 2), end - width / 2)
+                        gap = P._plot_distance(plot, room, side) if plot is not None else 0.0
+                        out.append((side != own_side, side not in streets, -gap, -(end - cursor), side, round(at - origin, 3)))
+                    cursor = max(cursor, b)
+        return [(side, offset) for *_, side, offset in sorted(out)]
+
+    before = others()
+    new_in = declared[0].get('role')        # a new door only in an entrance, or a lobby where there is none
+    for room in declared:
+        doors = room.get('doors') if isinstance(room.get('doors'), list) else None
+        if doors is None:
+            continue
+        candidates = [d for d in doors if stray(room, d)]
+        if not candidates and room.get('role') == new_in:
+            candidates = [None]
+        for door in candidates:
+            widths = [door['width']] if door is not None else [ENTRANCE_DOOR_W]
+            widths += [w for w in (ENTRANCE_RUN_M,) if w < widths[0] - 1e-9]
+            for width in widths:
+                for side, offset in places(room, door, width):
+                    if door is None:
+                        placed = {'id': room['id'][:48] + '_entrance_door', 'edge': side, 'offset': offset,
+                                  'width': width, 'height': 2.1, 'material': 'wood'}
+                        doors.append(placed)
+                    else:
+                        old = {k: door[k] for k in ('edge', 'offset', 'width')}
+                        door.update(edge=side, offset=offset, width=width)
+                    if opens_outside(room, rooms) and others() <= before:
+                        name = '«' + str(room.get('name') or room['id']).strip()[:40] + '»'
+                        meta = building.setdefault('meta', {})
+                        if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+                            meta['assumptions'].append(
+                                ('أُضيف باب الدخول الرئيسي على جدار خارجي لـ%s لأن المبنى لم يكن له باب على الخارج؛ راجع موقعه.' if door is None
+                                 else 'نُقل باب الدخول الرئيسي في %s إلى جدار خارجي لأن موضعه المرسوم لم يكن على الخارج؛ راجع موقعه.') % name)
+                        return True
+                    if door is None:
+                        doors.remove(placed)
+                    else:
+                        door.update(old)
+    return False
 
 
 def _guest_doors(building, brief, plot, dwelling):
@@ -1732,6 +1881,10 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # door of the room it is entered from when the openings left it closed.
     if _support_doors(building, plot, dwelling):
         checkpoint()
+    # Free and before any corrective call: the building's entrance door on a
+    # wall that faces outside (live job 43d8751b).
+    if _entrance_door(building, plot, dwelling):
+        checkpoint()
     # Free: a bedroom door a little too close to the flat's door slides along
     # its own wall when the wall has room for it.
     if _ease_bedroom_doors(building, plot, dwelling):
@@ -1768,6 +1921,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         # steps added before it can be gone again (live job 1b0eb00e: the
         # upper lounge lost its door onto the balcony). They run once more.
         if (findings or extra) and (_match_doors(building) | bool(_support_doors(building, plot, dwelling))
+                                    | bool(_entrance_door(building, plot, dwelling))
                                     | bool(_ease_bedroom_doors(building, plot, dwelling))):
             checkpoint()
         if _guest_doors(building, brief, plot, dwelling):
