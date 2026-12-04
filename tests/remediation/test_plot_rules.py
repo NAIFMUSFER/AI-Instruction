@@ -196,6 +196,22 @@ class FailingReviewFixture(unittest.TestCase):
         _, advisory = P.check(REVIEW_MODEL, self.rules(placement='none', required=0, regulatory_default=9))
         self.assertIn('PLOT_PARKING_NOT_PROVIDED', codes(advisory))
 
+    def test_stalls_drawn_on_the_site_count_wherever_they_stand(self):
+        """Launch QA round 2 (P-102, «إطلاق2-مخطط»): «المواقف المطلوبة 2 ويتسع الارتداد الأمامي
+        في هذا المخطط لـ 0 فقط» of an owner's plan that draws its two stalls beside the house.
+        Stalls the plan draws at a usable size count; too few of them still block."""
+        model = copy.deepcopy(REVIEW_MODEL)
+        self.assertIn('PLOT_PARKING_SHORTFALL', codes(P.check(model, self.rules(required=2))[0]))
+        site = model.setdefault('site', {})
+        site['features'] = list(site.get('features') or []) + [{
+            'id': 'parking', 'name': 'موقفا سيارات', 'kind': 'paving', 'use': 'parking', 'rect': [21.6, 23.45, 6.05, 5.5],
+            'stalls': 2, 'stall_rects': [[21.6, 23.45, 3.0, 5.5], [24.65, 23.45, 3.0, 5.5]]}]
+        self.assertEqual(P._drawn_stalls(model), 2)
+        self.assertNotIn('PLOT_PARKING_SHORTFALL', codes(P.check(model, self.rules(required=2))[0]))
+        short = next(f for f in P.check(model, self.rules(required=6))[0] if f['code'] == 'PLOT_PARKING_SHORTFALL')
+        self.assertIn('لـ 2 فقط', short['message'], 'the two drawn are counted, the six asked are not met')
+        self.assertEqual(P._drawn_stalls({'floors': None}), 0, 'a model that cannot be read counts none')
+
     def test_b3_reversed_guest_family_zoning_blocks_when_the_brief_asked(self):
         blocking, _ = P.check(REVIEW_MODEL, self.rules())
         self.assertTrue({'PLOT_ZONING_MAJLIS_FAR', 'PLOT_ZONING_BEDROOM_AT_ENTRY'} <= codes(blocking))

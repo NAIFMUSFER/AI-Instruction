@@ -254,6 +254,34 @@ class OfficeViolations(unittest.TestCase):
         rooms(b, 'ground')['meeting']['rect'] = [20, 2, 2.0, 3.0]
         self.assertTrue({'ROOM_TOO_SMALL', 'ROOM_TOO_NARROW'} <= codes(OFFICE, b, self.OPT)[0])
 
+    def test_a_size_note_states_the_room_between_its_walls(self):
+        """Launch QA round 2 (P-101): a note said the centreline size of a room, unnamed, while
+        the plan and its PDF state the room between its walls (the owner's clear sizes). The
+        note now says the clear size; a room too large only on its wall centrelines is not told."""
+        import acs_room_dimensions as RD
+        b = no_doors(F.office())
+        rooms(b, 'ground')['meeting']['rect'] = [20, 2, 2.0, 3.0]
+        cw, cd = RD.clear_sizes(b)[('ground', 'meeting')]
+        self.assertTrue(cw < 2.0 and cd < 3.0, (cw, cd))
+        notes = {f['code']: f['message'] for f in OFFICE.check(b, self.OPT)[0]}
+        self.assertIn('مساحتها الصافية ' + C.fmt(cw * cd) + ' م²', notes['ROOM_TOO_SMALL'])
+        self.assertIn('عرضها الصافي ' + C.fmt(min(cw, cd)) + ' م', notes['ROOM_TOO_NARROW'])
+        self.assertNotIn('مساحتها 6 م²', notes['ROOM_TOO_SMALL'], 'never the centreline area, unnamed')
+        # Too large: 5.1 x 5.1 on the wall centrelines is over a 25 m² limit; between the walls it is not.
+        table = {'office': dict(OFFICE.ROOM_TABLE['office'], max_area_m2=25.0)}
+        big = no_doors(F.office())
+        office = next(r for r in big['floors']['typical']['rooms'] if C.role(r) == 'office')
+        office['rect'][2:] = [5.1, 5.1]
+        w, d = RD.clear_sizes(big)[('typical', office['id'])]
+        self.assertTrue(w * d < 25.0 < 5.1 * 5.1, (w, d))
+        told = lambda: [f for f in C.table_findings(big, table) if f['code'] == 'ROOM_TOO_LARGE'
+                        and f.get('room_ref', [None, None])[1] == office['id']]
+        self.assertEqual(told(), [], 'the room one stands in is under the limit')
+        office['rect'][2:] = [5.6, 5.6]
+        w, d = RD.clear_sizes(big)[('typical', office['id'])]
+        self.assertEqual(len(told()), 1)
+        self.assertIn('مساحتها الصافية ' + C.fmt(w * d) + ' م²', told()[0]['message'])
+
     def test_missing_and_unseparated_toilets(self):
         b = F.office()
         for t in ('ground', 'typical'):

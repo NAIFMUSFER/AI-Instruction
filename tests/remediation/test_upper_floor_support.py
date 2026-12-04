@@ -297,7 +297,7 @@ class RoomWidths(unittest.TestCase):
         narrow = [n for n in blocking if n['code'] == 'ROOM_TOO_NARROW']
         self.assertEqual([tuple(n['room_ref']) for n in narrow], [('level_2', 'level_2_bedroom_2')])
         self.assertEqual((narrow[0]['severity'], narrow[0]['accept']), ('error', 'أقبل غرفة ضيقة'))
-        self.assertIn('1.9 م', narrow[0]['message'])
+        self.assertIn('أقصر أضلاعه الصافية 1.7 م', narrow[0]['message'], 'the side between its walls, as the plan states it (P-101)')
         self.assertFalse(A.narrow_rooms(value), 'a bedroom is no longer a service-room note')
         self.assertFalse([n for n in A.room_quality(trimmed())[0] if n['code'] == 'ROOM_TOO_NARROW'],
                          'the live rooms are all wide enough')
