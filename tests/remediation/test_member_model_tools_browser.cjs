@@ -133,7 +133,12 @@ async function layers(page){
 
 // The tools page on the member's own approved version. `kind` is 'quick' or 'designer'.
 async function modelTools(page,press,{kind,phone,name,backend,workspaceActions,engineRequests,tag}){
- const panel=async open=>{if(!phone)return;if(await page.evaluate(()=>document.getElementById('left').classList.contains('open'))!==open){await press(open?'#panelToggle':'#projectPanelClose');await delay(450);}};
+ // The sheet slides in over a quarter of a second. On a slow runner its first frames come
+ // late (CI 2026-12-04: the tabs at its top were on the screen, the floor chips below them
+ // not yet), so the sheet is waited for where it rests, not only for a fixed time.
+ const panel=async open=>{if(!phone)return;if(await page.evaluate(()=>document.getElementById('left').classList.contains('open'))!==open){await press(open?'#panelToggle':'#projectPanelClose');await delay(450);
+  await page.waitForFunction(open=>{const left=document.getElementById('left'),style=getComputedStyle(left);
+   return left.classList.contains('open')===open&&(open?['none','matrix(1, 0, 0, 1, 0, 0)'].includes(style.transform):style.visibility==='hidden');},open,{timeout:20000});}};
  const before=await workspace(page,{action:'state'});
  const revisionId=before.head,version=before.history.find(v=>v.revision_id===revisionId).version;
  assert.equal(before.history.find(v=>v.revision_id===revisionId).state,'APPROVED');
