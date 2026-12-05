@@ -215,12 +215,19 @@ def _calls_to_finish(row):
 
 
 def _beyond_quick(row):
-    """A quick generation that ran out of calls and cannot finish within the cap."""
+    """A quick generation that cannot finish within the cap.
+
+    It ran out of calls and needs more than the cap leaves; or it failed in any
+    way a resume is offered for, with every call already used. A resume has
+    nothing left to ask with then: it was offered as paid and refused at once
+    (live 2026-12-05, job 1a4ee46b: 12 of 12 used, PLAN_DETAIL_INCOMPLETE)."""
+    used = row.get("provider_calls") if type(row.get("provider_calls")) is int else 0
+    if used >= MAX_PROVIDER_CALLS:
+        return _resumable_failure(row.get("error_code"), row.get("checkpoint"))
     if row.get("error_code") != "ACS_PROVIDER_BUDGET_EXHAUSTED":
         return False
-    used = row.get("provider_calls") if type(row.get("provider_calls")) is int else 0
     need = _calls_to_finish(row)
-    return used >= MAX_PROVIDER_CALLS or (need is not None and used + need > MAX_PROVIDER_CALLS)
+    return need is not None and used + need > MAX_PROVIDER_CALLS
 
 
 def _resumable_failure(code, checkpoint=None):

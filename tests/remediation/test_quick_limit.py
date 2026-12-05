@@ -70,6 +70,35 @@ class QuickLimit(Harness):
         self.failed(calls=12, checkpoint={"kind": "start"})
         self.assertEqual((await self.poll(OLD))["beyond_quick"], True)
 
+    async def test_a_job_that_failed_another_way_with_every_call_used_offers_no_paid_resume(self):
+        # Live 2026-12-05, job 1a4ee46b: 12 of 12 calls used, the openings incomplete. The page
+        # offered «استئناف المراحل المحفوظة · استدعاء مدفوع»; the press was refused in 0.25 s.
+        details = {"kind": "details", "building": {"floors": {}}, "done": ["typical:0"]}
+        for code in ("PLAN_DETAIL_INCOMPLETE", "PLAN_LAYOUT_INCOMPLETE", "PLAN_GEOMETRY_AREA_EXCEEDS_SITE", "ACS_TIMEOUT"):
+            with self.subTest(code=code):
+                self.failed(code=code, calls=12, checkpoint=details)
+                job = await self.poll(OLD)
+                self.assertEqual((job["can_resume"], job["beyond_quick"], job["error_message"]),
+                                 (False, True, H.BEYOND_QUICK_MESSAGE))
+                status, body = await self.resume(8)
+                self.assertEqual((status >= 400, body["error"]["code"]), (True, "INVALID_RESUME"))
+                self.assertEqual((sorted(self.table.rows), self.started), ([OLD], []), "nothing written, nothing asked")
+
+    async def test_the_same_failure_with_calls_left_still_offers_its_resume(self):
+        details = {"kind": "details", "building": {"floors": {}}, "done": ["typical:0"]}
+        self.failed(code="PLAN_DETAIL_INCOMPLETE", calls=11, checkpoint=details)
+        job = await self.poll(OLD)
+        self.assertEqual((job["can_resume"], "beyond_quick" in job), (True, False))
+        status, body = await self.resume(8)
+        await asyncio.gather(*list(self.middleware.tasks))
+        self.assertEqual((status, self.started[0]["max_provider_calls"]), (202, 12), body)
+
+    async def test_a_failure_no_resume_is_offered_for_keeps_its_own_reason_at_the_cap(self):
+        self.failed(code="GENERATION_FAILED", calls=12, checkpoint={"kind": "details", "building": {"floors": {}}})
+        job = await self.poll(OLD)
+        self.assertEqual((job["can_resume"], "beyond_quick" in job), (False, False))
+        self.assertNotEqual(job["error_message"], H.BEYOND_QUICK_MESSAGE)
+
     async def test_a_small_layout_that_ran_out_still_resumes_with_more_calls(self):
         self.failed(calls=5, progress={"total": 6, "completed": 4})
         job = await self.poll(OLD)
