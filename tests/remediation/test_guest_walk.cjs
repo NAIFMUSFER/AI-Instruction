@@ -4,13 +4,13 @@
 // view, and walked through walls; on a phone ✕ and 🏃 sat under the bottom bar
 // and the sliders under the project bar; the hint mixed English («Speed»,
 // «Field of view», «الجويستيك», WASD on a phone); and «تجوّل في المثال» on the
-// first-visit card only closed the card. Served like production (real CSP,
+// first-visit card only closed the card (it reads «تجوّل في عمارة تجريبية» since 2026-12-05). Served like production (real CSP,
 // every backend request aborted), at 393×852, 390×664 (in an app) and desktop:
 //  - the walk starts on the street outside the entrance door, facing it;
 //  - walking in through the door reaches the lobby, and its walls stop a step;
 //  - no walk control lies under the top bar or the bottom bar, or off the screen;
 //  - the hint and the sliders are Arabic only; a phone hint names no key;
-//  - «تجوّل في المثال» starts the walk.
+//  - «تجوّل في عمارة تجريبية» starts the walk.
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
@@ -127,15 +127,15 @@ async function introWalk(browser,size){
  const {context}=await G.guestContext(browser,size,ORIGIN);
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  await page.locator('#guestIntro').waitFor({state:'visible'});
- assert.equal((await page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في المثال');
+ assert.equal((await page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في عمارة تجريبية');
  await G.press(page,size,'#guestIntroSample');
  await page.locator('#guestIntro').waitFor({state:'detached'});
  await page.waitForFunction(()=>document.getElementById('walkHUD').classList.contains('on'),null,{timeout:10000});
  const at=await scene(page);
- assert.ok(at.camera[2]<at.footprint[0],size.name+': «تجوّل في المثال» starts the walk at the entrance');
+ assert.ok(at.camera[2]<at.footprint[0],size.name+': «تجوّل في عمارة تجريبية» starts the walk at the entrance');
  assert.deepEqual(errors,[]);
  await context.close();
- console.log('PASS '+size.name+': «تجوّل في المثال» starts the walk at the entrance');
+ console.log('PASS '+size.name+': «تجوّل في عمارة تجريبية» starts the walk at the entrance');
 }
 
 (async()=>{

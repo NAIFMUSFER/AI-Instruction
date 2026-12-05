@@ -753,7 +753,7 @@ const stored = key => { try { return localStorage.getItem(key); } catch { return
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const leftThisVisit = () => { try { return sessionStorage.getItem(INTRO_LEFT) === '1'; } catch { return false; } };
 const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_LEFT, '1'); } catch {} };
-// The open card: {project()} turns «تجوّل في المثال» into «متابعة مشروعي» when the
+// The open card: {project()} turns «تجوّل في عمارة تجريبية» into «متابعة مشروعي» when the
 // visitor's own project is restored behind it.
 let intro = null;
 function hasProject(yes) {
@@ -787,7 +787,7 @@ function introCard() {
       <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · تصميم مبدئي للدراسة، يعتمده مكتب هندسي مرخّص قبل التنفيذ.</p>
       <div class="guest-intro-actions">
         <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1">ابدأ مجانًا</a>
-        <button id="guestIntroSample" type="button">تجوّل في المثال</button>
+        <button id="guestIntroSample" type="button">تجوّل في عمارة تجريبية</button>
       </div>
     </div>
     <div class="guest-intro-gallery" data-main="picture">
@@ -817,7 +817,7 @@ function introCard() {
   const outside = e => { if (!card.contains(e.target)) close(); };
   document.addEventListener('pointerdown', outside, true);
   card.querySelector('#guestIntroClose').addEventListener('click', () => close(true));
-  // Launch test 2026-12-02: «تجوّل في المثال» only closed the card. It starts the
+  // Launch test 2026-12-02: the second button only closed the card. It starts the
   // walk at the example's entrance (as soon as the example is drawn). With the
   // visitor's own project behind the card, the same button only opens the project.
   const second = card.querySelector('#guestIntroSample');

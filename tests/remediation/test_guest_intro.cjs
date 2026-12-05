@@ -7,7 +7,7 @@
 // request aborted), at phone and desktop size:
 //  - «/» shows the picture and its plan, says what ACS delivers, that it is free
 //    during the beta and concept-only, with «ابدأ مجانًا» to sign-in and
-//    «تجوّل في المثال»; the picture carries the product's own «صورة تخيلية» caption;
+//    «تجوّل في عمارة تجريبية»; the picture carries the product's own «صورة تخيلية» caption;
 //  - on a phone the landing is the whole page: one figure fills the top and the
 //    other is a small picture that swaps with it; on a desktop both stand side by
 //    side; the full plan sheet opens from the plan's caption;
@@ -203,7 +203,7 @@ async function beforeTheLaunch(browser,size){
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  await page.locator('#guestIntro').waitFor({state:'visible'});
  await page.waitForFunction(()=>document.getElementById('acsGuestBanner').dataset.recovery==='complete');
- assert.equal((await page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في المثال',size.name+': a draft of a version before the launch is not the visitor\'s project');
+ assert.equal((await page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في عمارة تجريبية',size.name+': a draft of a version before the launch is not the visitor\'s project');
  assert.equal(await page.evaluate(()=>JSON.stringify(window.ACS.exportModel())),fresh,size.name+': the launch\'s example is behind the landing');
  const status=await page.locator('#acsGuestStatus').textContent();
  assert.match(status,/عمارة تجريبية/);assert.doesNotMatch(status,/استُعيد/);
@@ -275,7 +275,13 @@ async function run(browser,size){
  const again=await G.openGuest(context,ORIGIN,'',{landing:true});
  await again.page.locator('#guestIntro').waitFor({state:'visible'});
  assert.match(await again.page.locator('#acsGuestStatus').textContent(),/عمارة تجريبية/,size.name+': the saved example behind the landing is named as the example, not as a restored project');
- assert.equal((await again.page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في المثال',size.name+': a visitor with no project lands on the showcase again');
+ assert.equal((await again.page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في عمارة تجريبية',size.name+': a visitor with no project lands on the showcase again');
+ // Owner brief 2026-12-05: the picture is of a villa («مثال من ACS») and the walk opens
+ // another building. The button names the building it opens, in the bar's own words,
+ // and not «المثال», which under that picture read as a walk through the villa.
+ assert.match(await again.page.locator('.guest-intro-picture figcaption').textContent(),/مثال من ACS/);
+ assert.match(await again.page.locator('.guest-intro-picture img').getAttribute('alt'),/فيلا/);
+ assert.doesNotMatch(await again.page.locator('#guestIntroSample').textContent(),/المثال/,size.name+': the walk is not offered as the pictured villa\'s');
  assert.deepEqual(again.errors,[]);
  await again.page.close();
  // A fresh visitor who leaves it: touching the model beside the card on a
