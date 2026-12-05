@@ -25,7 +25,7 @@ dependency.
 | --- | --- |
 | Generated quality blocks in `public/index.html` | JS ≈ 41 KB, bridge ≈ 12.6 KB, DOM ≈ 0.6 KB, CSS ≈ 1.7 KB — marker-fenced, regenerable by `python3 tools/build_pbr_browser.py` (idempotent) |
 | Render loop | single dispatcher; `renderer.render(scene,camera)` preserved as the else-branch |
-| New asset roots | `public/assets/materials/`, `public/assets/env/` — README policy files only; `local_texture_sets` ships **empty** → zero runtime texture fetches |
+| New asset roots | `public/assets/materials/`, `public/assets/env/` — README policy files only; `local_texture_sets` shipped **empty** in this phase → zero runtime texture fetches (since 2026-12-05 `assets/materials/` holds the visitor view's photographed surfaces, listed in `local_texture_sets`; see `PHASE9.1-VISUAL-QUALITY.md` §4) |
 | Post-processing modules | 8 files under `vendor/three@0.160.0/examples/jsm/{postprocessing,shaders}/` — already copied by the existing `cp -R examples/jsm` in `tools/netlify-build.sh`; now individually **verified non-empty** by the build script's must-list |
 | Runtime network dependency | **none** — same-origin `three/addons/…` imports only; no CDN, no remote HDRI, no remote texture; CSP unchanged |
 | Three.js | pinned `0.160.0` — **not upgraded** |

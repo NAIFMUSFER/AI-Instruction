@@ -114,7 +114,8 @@ outside a real browser on real hardware.
    pairs and refuses honestly (exit 2) otherwise. No screenshot was fabricated.
 2. `local_texture_sets` ships empty by design: the realistic mode uses the deterministic
    procedural PBR set; image textures become active only by listing allow-listed local
-   files — never a URL.
+   files — never a URL. (Later, 2026-12-05: local files were listed for the visitor's 3D
+   view — `PHASE9.1-VISUAL-QUALITY.md` §4. The realistic mode is unchanged.)
 3. Basic real-time PBR is what is shipped and claimed; `photorealism_claimed: false`
    remains asserted (§30) — no path tracing, no offline rendering.
 4. Netlify/Render builds and the live site cannot be exercised from this sandbox

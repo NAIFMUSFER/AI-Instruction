@@ -469,6 +469,7 @@ jobs:
                    tests/remediation/test_image_build_metadata.py \
                    tests/remediation/test_plate_extent.py \
                    tests/remediation/test_bundle_report.py \
+                   tests/remediation/test_surface_textures_contract.py \
                    tests/remediation/test_api_wiring.py \
                    tests/remediation/test_ci_gate.py \
                    tests/remediation/test_live_generation_verdict.py \
@@ -882,6 +883,7 @@ jobs:
           python tools/build_bim_browser.py
           python tools/build_runtime_browser.py
           python tools/build_pbr_browser.py
+          python tools/build_surface_textures.py --check
           python tools/build_docs_browser.py
           git diff --exit-code -- public/app/generated/requirement-metrics.mjs public/app/generated/bim.js public/app/generated/runtime.js public/app/generated/pbr.js public/app/generated/pbr-bridge.js public/app/generated/docs.js public/app/styles/app.css public/index.html
       - name: Revision races and Arabic frontend contracts
@@ -966,7 +968,8 @@ jobs:
             tests/remediation/test_photoreal_browser.cjs \
             tests/remediation/test_photoreal_album_video_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \
-            tests/remediation/test_context_objects_browser.cjs
+            tests/remediation/test_context_objects_browser.cjs \
+            tests/remediation/test_surface_textures_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
