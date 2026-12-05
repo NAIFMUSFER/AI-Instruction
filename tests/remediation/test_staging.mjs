@@ -116,16 +116,76 @@ assert.ok(plan.site.some(i=>i.kind==='lounger'),'a pool deck gets its loungers')
 const lightsOnly=stageBuilding(HOME,{lightsOnly:true});
 assert.ok(lightsOnly.rooms.length&&lightsOnly.rooms.every(r=>r.items.every(i=>i.given||i.soft&&(i.ceiling||i.wall||i.finish)))&&!lightsOnly.site.length,'lights only: no furniture anywhere');
 
-// an industrial building: operational rooms are never dressed, people's rooms are
+// an industrial building: its working zones are halls dressed as working halls, its people's
+// rooms as rooms; nothing is put on the design's racks, lanes, workstations or dock approaches
 assert.ok(isIndustrial('cold_storage')&&isIndustrial('مستودع تبريد')&&isIndustrial('warehouse')&&!isIndustrial('residential')&&!isIndustrial('chalet'));
-assert.equal(spaceKind({role:'cold_storage',name:'غرفة تبريد'},'cold_storage'),null);
-assert.equal(spaceKind({role:'storage',name:'مخزن'},'warehouse'),null);
+assert.equal(spaceKind({role:'cold_storage',name:'غرفة تبريد'},'cold_storage'),'hall_cold');
+assert.equal(spaceKind({role:'storage',name:'مخزن'},'warehouse'),'hall_storage');
+assert.equal(spaceKind({role:'outbound',name:'الشحن'},'warehouse'),'hall_dock');
+assert.equal(spaceKind({role:'yard',name:'ساحة الشاحنات',open:true},'warehouse'),null,'a yard stays as drawn');
 assert.equal(spaceKind({role:'storage',name:'مخزن'},'residential'),'storage');
-const cold=stageBuilding(WAREHOUSE),coldIds=cold.rooms.map(r=>r.room.roomId).sort();
-assert.deepEqual(coldIds,['office','wc'],'only the office and the washroom of a cold store are dressed: '+coldIds);
+const cold=stageBuilding(WAREHOUSE),coldBy=Object.fromEntries(cold.rooms.map(r=>[r.room.roomId,r])),coldIds=Object.keys(coldBy).sort();
+assert.deepEqual(coldIds,['cold','dock','office','wc'],'the cold room, the receiving bay, the office and the washroom are dressed: '+coldIds);
 assert.ok(cold.rooms.every(r=>!r.items.some(i=>i.kind==='floor'||i.tray)),'no home finishes in an industrial building');
-assert.ok(cold.rooms.find(r=>r.room.roomId==='office').items.some(i=>i.kind==='desk'));
-console.log(`PASS staging plan: ${plan.rooms.length} rooms dressed, ${solids} solid pieces, cold store ${coldIds.join('+')}`);
+assert.ok(coldBy.office.items.some(i=>i.kind==='desk'));
+const coldKinds=new Set(coldBy.cold.items.map(i=>i.kind));
+for(const k of['rack_run','forklift','strip_curtain','highbay'])assert.ok(coldKinds.has(k),'a cold room without racks of its own is shown working: '+k);
+assert.ok(coldBy.cold.items.filter(i=>i.kind==='rack_run').every(i=>i.illustrative),'racks the design does not hold are marked illustrative');
+assert.equal(cold.illustrative,true,'and the plan says so, for the page to tell the visitor');
+assert.ok(coldBy.cold.items.filter(i=>i.kind==='highbay').every(i=>i.cool&&i.y>=2.6),'a cold room is lit cool from high up');
+assert.ok(coldBy.dock.items.some(i=>i.kind==='pallet_load'),'a receiving bay holds pallets');
+const DEPOT={meta:{name:'مستودع توزيع',type:'warehouse'},floor_height:11,wall_h:10.5,wall_t:.3,levels:[{index:0,template:'G'}],
+  floors:{G:{rooms:[
+    room('store','التخزين','storage',[0,0,40,30],[door('E',27,3)],[],{walls:['N','S','W'],
+      racks:[{kind:'pallet',x:2,z:2,w:30,d:20,dir:'x',rows:4,h:9}],lanes:[{kind:'forklift',x:0,z:24,w:40,d:3}]}),
+    room('dispatch','الشحن','outbound',[40,0,16,30],[],[],{walls:['N','S','E'],docks:[{edge:'E',offset:5,width:3.6,height:4.2,count:4,pitch:6}]}),
+    room('pack','التغليف','packing',[0,30,20,10],[],[],{walls:'none',stations:[{kind:'pack',x:1,z:1,count:4}]}),
+    room('yard','ساحة الشاحنات','yard',[56,0,20,30],[],[],{walls:'none'}),
+    room('office','مكتب المستودع','office',[20,30,6,5],[door('W',2.5)],[win('E',2.5,1.4)],{walls:['N','S','E','W']}),
+  ]}}};
+const depot=stageBuilding(DEPOT),depotBy=Object.fromEntries(depot.rooms.map(r=>[r.room.roomId,r]));
+assert.equal(depotBy.yard,undefined,'an open yard is left as drawn');
+assert.equal(depot.illustrative,false,'a store with its own racks gets none added');
+assert.ok(!depotBy.store.items.some(i=>i.kind==='rack_run'||i.kind==='shelf_run'),'the design\'s racks are the racks');
+assert.ok(depotBy.store.items.some(i=>i.kind==='forklift'),'a forklift works the design\'s aisles');
+assert.ok(depotBy.office.items.some(i=>i.kind==='desk'),'the warehouse office is an office');
+const rackRows=[0,1,2,3].map(r=>[2,2+r*4.5,32,2+r*4.5+1.1]),lane=[0,24,40,27],stationBlock=[1,1,1+2.6*3+1.8,1+.9];
+const vehicle=new Set(['forklift','pallet_jack','pick_cart']);
+for(const r of depot.rooms)for(const i of r.items){
+  if(i.ceiling||i.wall||i.soft||!(i.w&&i.d)||!square(i))continue;const b=foot(i);
+  assert.ok(b[0]>-.03&&b[1]>-.03&&b[2]<r.room.w+.03&&b[3]<r.room.d+.03,`${r.room.roomId} ${i.kind} stands inside its hall`);
+  if(r.room.roomId==='store'){for(const row of rackRows)assert.equal(cross(b,row),false,`${i.kind} is not put on the design's racks`);assert.equal(cross(b,lane),false,`${i.kind} is not put on a lane`);}
+  if(r.room.roomId==='pack')assert.equal(cross(b,stationBlock),false,`${i.kind} is not put on the design's packing benches`);
+  if(r.room.roomId==='dispatch'&&!vehicle.has(i.kind))for(let k=0;k<4;k++){const u=5+6*k;
+    assert.equal(cross(b,[16-4.5,u-2.1,16,u+2.1]),false,`${i.kind} leaves dock ${k+1}'s approach clear`);}
+}
+assert.ok(depotBy.dispatch.items.filter(i=>i.kind==='pallet_load').length>=4,'pallets wait behind the dock doors');
+console.log(`PASS staging plan: ${plan.rooms.length} rooms dressed, ${solids} solid pieces; cold store ${coldIds.join('+')}; depot ${Object.keys(depotBy).sort().join('+')}`);
+
+// other kinds of building: each room is told by its role or its name and dressed for its use
+const one=(type,rooms)=>stageBuilding({meta:{name:'نموذج',type},floor_height:3.6,wall_h:3.3,wall_t:.2,levels:[{index:0,template:'G'}],floors:{G:{rooms}}});
+const kindsIn=b=>Object.fromEntries(b.rooms.map(r=>[r.room.roomId,{kind:r.kind,has:new Set(r.items.map(i=>i.kind))}]));
+const TYPES={
+  hotel:[room('r101','غرفة 101','guest_room',[0,0,4.2,5],[door('S',.9)],[win('N',2.1,1.6)]),room('front','الاستقبال','reception',[4.2,0,8,6],[door('S',4,1.8)],[win('N',4,3)]),
+    room('dine','المطعم','restaurant',[12.2,0,10,8],[door('S',5,1.6)],[win('N',5,3)])],
+  school:[room('c1','فصل 1','classroom',[0,0,7,7],[door('S',1)],[win('N',3.5,3)]),room('lab','مختبر العلوم','science_lab',[7,0,8,7],[door('S',1)],[win('N',4,3)]),
+    room('lib','مصادر التعلم','library',[15,0,8,7],[door('S',1)],[win('N',4,3)]),room('wcs','دورات مياه الطلاب','toilet_students',[23,0,5,4],[door('S',1)])],
+  mosque:[room('hall','مصلى الرجال','prayer_hall',[0,0,14,12],[door('S',7,1.8)],[win('E',6,1.6)]),room('wudu','ميضأة الرجال','wudu_male',[14,0,4,6],[door('W',3)]),
+    room('shoe','خلع الأحذية','shoe_area',[14,6,4,4],[door('W',2)])],
+  office:[room('open','مكاتب مفتوحة','open_office',[0,0,14,10],[door('S',7,1.6)],[win('N',7,4)]),room('srv','غرفة الخوادم','it',[14,0,4,4],[door('W',2)]),
+    room('meet','غرفة اجتماعات','meeting_room',[14,4,6,6],[door('W',2)],[win('E',3,2)])],
+};
+const WANT={hotel:{r101:['bed','desk','tv'],front:['reception_desk'],dine:['table_set','counter']},
+  school:{c1:['whiteboard','school_desk','desk'],lab:['lab_bench'],lib:['bookshelf','table_set'],wcs:['cubicles','vanity']},
+  mosque:{hall:['rug'],wudu:['wudu_row'],shoe:['shoe_rack']},
+  office:{open:['desk_island'],srv:['server_rack'],meet:['meeting_table']}};
+const typed={};
+for(const[type,rooms]of Object.entries(TYPES)){
+  const b=one(type,rooms);typed[type]=b;const got=kindsIn(b);
+  for(const[id,kinds]of Object.entries(WANT[type]))for(const k of kinds)
+    assert.ok(got[id]?.has.has(k),`${type}: ${id} (${got[id]?.kind}) is dressed with a ${k} (has: ${[...(got[id]?.has||[])].join(' ')})`);
+}
+console.log('PASS staging types: hotel, school, mosque and office rooms dressed for their use');
 
 // --------------------------------------------------------------- the meshes ----
 assert.equal(STAGING_VERSION,'acs-staging/1');
@@ -161,6 +221,14 @@ const again=createStaging(plan,{seed:7}),coarse=createStaging(plan,{seed:7,detai
 assert.equal(again.stats.triangles,staging.stats.triangles,'the same seed draws the same furniture');
 assert.ok(coarse.stats.triangles<staging.stats.triangles*.6,'a coarse set is much lighter: '+coarse.stats.triangles+' of '+staging.stats.triangles);
 assert.equal(createStaging(cold,{seed:1}).floors().join(),'F0');
+// every kind the halls and the other buildings use has a builder, and a hall stays light
+for(const[name,b]of[['cold store',cold],['depot',depot],...Object.entries(typed)]){
+  const s=createStaging(b,{seed:3});
+  assert.deepEqual(s.stats.skipped,{},name+': every planned kind has a builder');
+  assert.ok(s.stats.triangles>500&&s.stats.triangles<400000&&s.stats.meshes<=60,name+': '+JSON.stringify(s.stats));
+  s.group.traverse(o=>{if(!o.isMesh)return;const q=o.geometry.getAttribute('position').array;for(let k=0;k<q.length;k++)assert.ok(Number.isFinite(q[k]),'finite geometry in '+name);});
+  s.dispose();
+}
 again.dispose();coarse.dispose();
 staging.dispose();
 assert.equal(disposed.size,meshes,'every geometry is released');assert.equal(staging.group.children.length,0);assert.equal(staging.colliders.length,0);
@@ -184,6 +252,8 @@ assert.match(wiring,/renderer\.compileAsync\(built\.staging\.group,camera,scene\
 assert.match(wiring,/if\(job!==stagingJob\)\{built\.staging\.dispose\(\);return;\}/,'a set prepared for a model that has gone is released, not shown');
 assert.match(panel,/id="guestStaging"[^>]*aria-pressed="true"[^>]*hidden>إخفاء الأثاث</,'the visitor can hide the furniture');
 assert.match(panel,/الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته\./,'and is told it is not part of the design');
+assert.match(panel,/state\?\.illustrative[\s\S]{0,40}'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين\.'/,'racks the design does not hold are said to be no measure of capacity');
+assert.match(wiring,/illustrative:!!plan\.illustrative/,'the page is told when racks were added for show');
 const plain=read('public/app/render/staging-plan.mjs');
 assert.ok(!/^import |\bdocument\.\w|\bwindow\.\w|\bTHREE\./m.test(plain),'the planner is plain data: no three.js, no page');
 assert.ok(!/^(const|let|var) [^\n]*new THREE\./m.test(read('public/app/render/staging.mjs')),'loading the staging module builds no three.js object (pages with a stub three still load)');

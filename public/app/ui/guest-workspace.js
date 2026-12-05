@@ -162,6 +162,10 @@ async function openGuestWorkspace() {
     const drawn = Boolean(state?.ready && state.items);
     stagingToggle.hidden = !drawn;
     $('guestStagingNote').hidden = !drawn || !state.on;
+    // a store without racks of its own is shown with some: they are not its capacity
+    $('guestStagingNote').textContent = state?.illustrative
+      ? 'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين.'
+      : 'الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.';
     stagingToggle.setAttribute('aria-pressed', String(Boolean(state?.on)));
     stagingToggle.textContent = state?.on ? 'إخفاء الأثاث' : 'إظهار الأثاث';
   }
