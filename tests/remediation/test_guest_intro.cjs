@@ -15,6 +15,11 @@
 //    view; an upright tablet has the two figures across the top;
 //  - it is the home page of a visitor with no project on this device; one who
 //    has a project sees it once, with «متابعة مشروعي», then opens on the project;
+//  - the engine's demo building, this page's example before the apartment sample,
+//    is nobody's project when a device still holds it (the owner's phone,
+//    2026-12-05: it came back under «متابعة مشروعي», its rooms unnamed and apart):
+//    today's example stays behind the landing; an apartment sample that differs
+//    from today's may be the visitor's work and comes back;
 //  - our own links (?guest=1, examples) open without it; «intro=1» previews it;
 //  - «دخول» is visible in the bar at every phone width, and no label is cut;
 //  - the keyboard reaches «ابدأ مجانًا» right after the skip links, and Escape
@@ -113,6 +118,80 @@ async function ownProject(browser,size){
  await context.close();
 }
 
+// The engine's demo building as the page still carries it. It was the visitor
+// page's example before the apartment sample; a device that saved it then has it
+// with the roof of that time (a parapet and a tank room).
+function engineDemo(){
+ const source=fs.readFileSync(path.join(__dirname,'../../public/app/ui/workspace-ui-wiring.js'),'utf8');
+ const start=source.indexOf('const EXAMPLE = {'),end=source.indexOf('\n};',start);
+ assert.ok(start>0&&end>start,'the engine demo is in the page');
+ const demo=Function('return '+source.slice(start+'const EXAMPLE = '.length,end+2))();
+ demo.levels.push({index:demo.levels.length,name:'السطح',template:'roof'});
+ demo.floors.roof={rooms:[{id:'parapet',rect:[0.2,0.2,demo.site.w-0.4,demo.site.d-0.4],wall_h:1.4},{id:'tanks',rect:[1,1,4,3]}]};
+ return demo;
+}
+
+// What the device holds is saved as an earlier visit left it; then the visitor comes
+// back to «/». {hint} is what that visit recorded: «1» a project, «0» the example.
+async function returning(browser,size,change,hint){
+ const {context,backend}=await G.guestContext(browser,size,ORIGIN);
+ const first=await G.openGuest(context,ORIGIN,'?guest=1');
+ const fresh=await first.page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
+ await first.page.evaluate(change);
+ assert.equal((await first.page.evaluate(()=>window.ACS.persistence.save('GUEST_TEST'))).ok,true);
+ await first.page.evaluate(value=>localStorage.setItem('acs_guest_has_project',value),hint);
+ await first.page.close();
+ const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
+ await page.locator('#guestIntro').waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.getElementById('acsGuestBanner').dataset.recovery==='complete');
+ const seen=await page.evaluate(()=>({second:document.querySelector('#guestIntroSample').textContent.trim(),
+  status:document.getElementById('acsGuestStatus').textContent,model:JSON.stringify(window.ACS.exportModel()),
+  hint:localStorage.getItem('acs_guest_has_project')}));
+ return {context,page,seen,fresh,errors:[...first.errors,...errors],backend};
+}
+
+async function engineDemoDraft(browser,size){
+ // The owner's phone: the engine's demo, saved as a draft and counted as a project.
+ const demo=engineDemo();
+ let visit=await returning(browser,size,`window.ACS.setModel(${JSON.stringify(demo)})`,'1');
+ assert.equal(visit.seen.second,'تجوّل في المثال',size.name+': the old demo is not offered as the visitor\'s project');
+ assert.equal(visit.seen.model,visit.fresh,size.name+': today\'s example stays behind the landing');
+ assert.match(visit.seen.status,/عمارة تجريبية/);assert.doesNotMatch(visit.seen.status,/استُعيد/);
+ assert.equal(visit.seen.hint,'0');
+ // Told by its ground storey or by its name on its plot; the example and a visitor's own model are not it.
+ const told=await visit.page.evaluate(demo=>{
+  const is=window.ACS.isEngineDemo,named=structuredClone(demo),moved=structuredClone(demo),own=structuredClone(demo);
+  named.floors.ground.rooms[0].rect[2]+=0.5;
+  moved.meta={};
+  own.meta={name:'مشروعي'};own.floors.ground.rooms.pop();
+  return [is(demo),is(named),is(moved),is(own),is(window.ACS.exportModel()),is(null)];
+ },demo);
+ assert.deepEqual(told,[true,true,true,false,false,false]);
+ await G.press(visit.page,size,'#guestIntroSample');
+ await visit.page.waitForFunction(()=>document.getElementById('walkHUD').classList.contains('on'));
+ // The page saves today's example over it by itself, as on any first visit.
+ await visit.page.waitForFunction(()=>/^محفوظ/.test(document.getElementById('guestSaveStatus').textContent),null,{timeout:20000});
+ await visit.page.close();
+ // The next visit is a visitor with no project.
+ const next=await G.openGuest(visit.context,ORIGIN,'',{landing:true});
+ await next.page.locator('#guestIntro').waitFor({state:'visible'});
+ await next.page.waitForFunction(()=>document.getElementById('acsGuestBanner').dataset.recovery==='complete');
+ assert.equal((await next.page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في المثال');
+ assert.equal(await next.page.evaluate(()=>JSON.stringify(window.ACS.exportModel())),visit.fresh);
+ assert.deepEqual([...visit.errors,...next.errors],[]);assert.deepEqual(visit.backend,[],'no backend request');
+ await visit.context.close();
+ // An apartment sample that differs from today's may hold the visitor's changes: it comes
+ // back, whatever the last visit recorded.
+ const changed=`(()=>{const model=window.ACS.exportModel();model.floors.level_0.rooms[0].wall_color='#bfab91';window.ACS.setModel(model);})()`;
+ for(const hint of ['0','1']){
+  visit=await returning(browser,size,changed,hint);
+  assert.equal(visit.seen.second,'متابعة مشروعي',size.name+': a sample that differs from today\'s comes back (hint '+hint+')');
+  assert.notEqual(visit.seen.model,visit.fresh);assert.match(visit.seen.status,/استُعيد/);
+  assert.deepEqual(visit.errors,[]);
+  await visit.context.close();
+ }
+}
+
 async function run(browser,size){
  const {context,backend}=await G.guestContext(browser,size,ORIGIN);
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
@@ -158,6 +237,7 @@ async function run(browser,size){
  else await G.tapAt(second.page,size,Math.round(vp.width/2),60);
  await second.page.locator('#guestIntro').waitFor({state:'detached'});
  await ownProject(browser,size);
+ await engineDemoDraft(browser,size);
  // Our own links open without it; intro=1 previews it.
  const other=await G.guestContext(browser,size,ORIGIN);
  const linked=await G.openGuest(other.context,ORIGIN,'?guest=1');
@@ -168,7 +248,7 @@ async function run(browser,size){
  assert.deepEqual([...errors,...second.errors,...linked.errors,...preview.errors],[]);
  assert.deepEqual([...backend,...fresh.backend,...other.backend],[],'no backend request');
  await Promise.all([context.close(),fresh.context.close(),other.context.close()]);
- console.log('PASS '+size.name+': the landing shows the near-real picture with its plan and what ACS does; a visitor with a project sees it once; «دخول» is in view; the keyboard reaches the card first');
+ console.log('PASS '+size.name+': the landing shows the near-real picture with its plan and what ACS does; a visitor with a project sees it once, and the old demo of the engine is not one; «دخول» is in view; the keyboard reaches the card first');
 }
 
 async function widths(browser){
