@@ -82,6 +82,17 @@ ENV_PIP = (
 )
 CHECKS_DIR = "/mnt/session/uploads/acs_checks"
 OUTPUTS_DIR = "/mnt/session/outputs"
+# The drawing kit (owner 2026-12-04: «حاول تشوف حل لسرعة البناء: كان من ربع ساعة
+# إلى نص ساعة وأكثر»). In 27 live designs 73 to 89% of a run was the model
+# writing, and two thirds or more of that its own drawing program.
+# acs_designer_draw.py is that program written once: one command draws every
+# sheet, the DXF, the model and the views from building.json. A session gets
+# it, and the agent that is told to run it, only when it is asked for
+# (start(draw_kit=True)): the usual designer and its prompt stay as they are
+# until a measured design with the kit has been approved.
+DRAW_KIT_FILE = "acs_designer_draw.py"
+DRAW_KIT_AGENT_NAME = AGENT_NAME + " (drawing kit)"
+DRAW_KIT_DEFAULT = False
 # Every drawing and report carries it (the 2026-11-29 audit found it on 1 of 7
 # DXFs): a study for the owner, never a permit or construction set.
 STAMP_AR = "تصميم مبدئي للدراسة - ليس للتنفيذ أو الترخيص؛ يلزم اعتماده من مكتب هندسي مرخّص"
@@ -521,6 +532,73 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
 """ % {"out": OUTPUTS_DIR, "stamp_ar": STAMP_AR, "stamp_en": STAMP_EN, "checks": CHECKS_DIR}
 
 
+# ── the drawing kit's words ──────────────────────────────────────────────────
+DRAW_KIT_README_ROW = (
+    "| Every drawing and the 3D model | acs_designer_draw | module docstring | "
+    "`python3 acs_designer_draw.py <outputs>` draws plans.pdf, plans.dxf, model.glb and renders/*.png "
+    "from building.json |\n")
+DRAW_KIT_STEP = """6. Draw: ACS draws for you. Run
+       python3 %(checks)s/acs_designer_draw.py %(out)s
+   It reads %(out)s/building.json (the single source of truth) and in under a
+   minute writes every drawing and the model:
+   - plans.pdf: A3 sheets at a stated scale - the site plan, one plan a floor
+     and two building sections - with walls, door swings, windows, stairs,
+     Arabic room names with their clear sizes and areas, overall dimensions,
+     a north arrow, a scale bar, a title block and the stamp
+     «%(stamp_ar)s» and "%(stamp_en)s";
+   - plans.dxf (R2018, metres): one block a floor laid side by side, on the
+     layers A-WALL, A-DOOR, A-GLAZ, A-STAIR, A-AREA-IDEN, A-ANNO-DIMS,
+     A-ANNO-TEXT and A-SITE, each block stamped;
+   - model.glb: walls with their door and window openings, slabs, the roof,
+     the stairs and the site, in the nodes L0, L1, L2 ... (B1 for a basement),
+     ROOF and SITE, with the named cameras the owner walks from: CAM_01_من أعلى,
+     CAM_02_المدخل, two or three inside the main rooms and CAM_<n>_من الخارج;
+   - renders/site_plan.png, renders/plan_<floor>.png for every floor,
+     renders/section_1.png and section_2.png, and renders/view_1.png ..
+     view_3.png (two from outside, one from above with the roof off).
+   Write no drawing or modelling code of your own and never edit a file the
+   command wrote. The owner is waiting for this design, and in earlier designs
+   most of the wait was the designer writing its own drawing program; your time
+   belongs to the design itself. What a drawing shows wrong is corrected in
+   building.json, and the command is run again: it replaces every file.
+   Options: --section z=<m> or --section x=<m> (two at most) cuts a section
+   where you choose, for example through the stair and the main hall; without
+   it the cuts pass through the stair and the largest room. --camera <room id>
+   (three at most) names the rooms the inside cameras stand in.
+   The command prints what it drew, and lists every opening it could not draw
+   with the reason (no wall under its whole width; no edge, offset or width):
+   correct each one in building.json and run it again until none is listed. A
+   line that starts with ERROR says what building.json lacks. Only if the
+   command itself breaks (a Python traceback, not an ERROR line) draw the same
+   files yourself with matplotlib, ezdxf and trimesh, each script starting with
+       import sys; sys.path.insert(0, "%(checks)s")
+       import acs_drawing_text; acs_drawing_text.install()
+   and say in report.md that you did.
+""" % {"checks": CHECKS_DIR, "out": OUTPUTS_DIR, "stamp_ar": STAMP_AR, "stamp_en": STAMP_EN}
+_DRAW_STEP_BEGINS, _DRAW_STEP_ENDS = "6. Draw from building.json", "7. Look: "
+
+
+def system_prompt(kit=False):
+    """The designer's instructions; with ``kit`` the drawing step is one command."""
+    if not kit:
+        return SYSTEM
+    begin, end = SYSTEM.index(_DRAW_STEP_BEGINS), SYSTEM.index(_DRAW_STEP_ENDS)
+    return SYSTEM[:begin] + DRAW_KIT_STEP + SYSTEM[end:]
+
+
+def checks_readme(kit=False):
+    if not kit:
+        return CHECKS_README
+    last = "| report.md facts |"
+    end = CHECKS_README.index("\n", CHECKS_README.index(last)) + 1
+    return CHECKS_README[:end] + DRAW_KIT_README_ROW + CHECKS_README[end:]
+
+
+def uses_draw_kit(asked=None):
+    """True when a session is to draw with the kit: as asked, else the default."""
+    return DRAW_KIT_DEFAULT if asked is None else asked is True
+
+
 # ── the owner's own drawing (owner 2026-11-29) ───────────────────────────────
 # «عندي مخطط جاهز أرفعه» then «صمّم المشروع بالكامل» sent the designer only the
 # brief's one line, so it drew a generic villa instead of the 25 x 36 m plan the
@@ -751,11 +829,11 @@ def _rubric(plan=None):
                         "and takes each size from the DXF geometry, not from its picture." if dxf else ""))
 
 
-def _agent_body():
+def _agent_body(kit=False):
     return {
-        "name": AGENT_NAME,
+        "name": DRAW_KIT_AGENT_NAME if kit else AGENT_NAME,
         "model": MODEL,
-        "system": SYSTEM,
+        "system": system_prompt(kit),
         "description": "Designs a building from an owner's brief: program, plans, DXF, PDF, 3D, report.",
         # The sandbox is isolated, holds no secret, and its network reaches only
         # package registries; nobody watches a run live, so calls are not paused
@@ -769,8 +847,8 @@ def _agent_body():
     }
 
 
-def agent_fingerprint():
-    return hashlib.sha256(json.dumps(_agent_body(), sort_keys=True, ensure_ascii=False)
+def agent_fingerprint(kit=False):
+    return hashlib.sha256(json.dumps(_agent_body(kit), sort_keys=True, ensure_ascii=False)
                           .encode("utf-8")).hexdigest()[:32]
 
 
@@ -902,13 +980,14 @@ def ensure_environment(client):
     raise DesignerError("DESIGNER_FAILED", 502)   # unreachable: the second configuration returns or raises
 
 
-def ensure_agent(client):
+def ensure_agent(client, kit=False):
     """The ACS Designer agent at this module's prompt; updated in place (a new
-    version) when the prompt or tools change, never created twice."""
-    body, mark = _agent_body(), agent_fingerprint()
+    version) when the prompt or tools change, never created twice. With ``kit``
+    it is the agent told to draw with the drawing kit, under its own name."""
+    body, mark = _agent_body(kit), agent_fingerprint(kit)
     body["metadata"] = {"acs": PILOT_TAG, "fingerprint": mark}
     for agent in client.pages("/v1/agents"):
-        if agent.get("name") == AGENT_NAME and not agent.get("archived_at"):
+        if agent.get("name") == body["name"] and not agent.get("archived_at"):
             if (agent.get("metadata") or {}).get("fingerprint") != mark:
                 agent = client.call("POST", "/v1/agents/" + agent["id"], body=body)
             return {"type": "agent", "id": agent["id"], "version": agent["version"]}
@@ -919,18 +998,19 @@ def ensure_agent(client):
 _UPLOADED: dict = {}
 
 
-def check_bundle():
-    """(mount name, bytes) of the README and every ACS check module."""
-    files = [("README.md", CHECKS_README.encode("utf-8"))]
-    for name in CHECK_FILES:
+def check_bundle(kit=False):
+    """(mount name, bytes) of the README and every ACS check module; with
+    ``kit`` the drawing kit too, and the README that names it."""
+    files = [("README.md", checks_readme(kit).encode("utf-8"))]
+    for name in CHECK_FILES + ((DRAW_KIT_FILE,) if kit else ()):
         files.append((name, (ROOT / name).read_bytes()))
     return files
 
 
-def upload_checks(client):
+def upload_checks(client, kit=False):
     """Session resources for the checks bundle, uploading each file once per content."""
     resources = []
-    for name, data in check_bundle():
+    for name, data in check_bundle(kit):
         digest = hashlib.sha256(data).hexdigest()
         if digest not in _UPLOADED:
             kind = "text/markdown" if name.endswith(".md") else "text/plain"
@@ -1011,15 +1091,18 @@ def clean_brief(text):
 
 
 def start(brief, title=None, budget_cents=SESSION_BUDGET_CENTS, client=None, *,
-          tag=PILOT_TAG, metadata=None, cap_cents=None, since=None, capped=True, exclude_actors=(), plan=None):
+          tag=PILOT_TAG, metadata=None, cap_cents=None, since=None, capped=True, exclude_actors=(), plan=None,
+          draw_kit=None):
     """Open one designer session for ``brief``; returns its id and cap.
 
     ``tag`` separates the admin pilot from workspace sessions; ``cap_cents`` and
     ``since`` bound what sessions of that tag may commit (the pilot total by
     default, a rolling window for the workspace). ``plan`` is the owner's own
     drawing (plan_spec): mounted read-only, and the task and rubric hold the
-    design to it."""
+    design to it. ``draw_kit`` True gives the session the drawing kit and the
+    agent told to run it (None: DRAW_KIT_DEFAULT); the rubric is the same."""
     brief = clean_brief(brief)
+    kit = uses_draw_kit(draw_kit)
     if plan is not None:
         plan = plan_spec(plan)
     if type(budget_cents) is not int or not 100 <= budget_cents <= SESSION_BUDGET_MAX_CENTS:
@@ -1039,15 +1122,17 @@ def start(brief, title=None, budget_cents=SESSION_BUDGET_CENTS, client=None, *,
             raise DesignerError(refused, 409)
     meta = {"acs": tag}
     meta.update({k: str(v)[:64] for k, v in (metadata or {}).items() if k != "acs"})
+    if kit:
+        meta["draw_kit"] = "1"                # which sessions drew with the kit: read when they are measured
     title = (title if isinstance(title, str) else "")[:80].strip() or "ACS design"
     uploaded = []
     try:
         resources, paths = plan_resources(client, plan, uploaded) if plan else ([], [])
         body = {
-            "agent": ensure_agent(client),
+            "agent": ensure_agent(client, kit),
             "environment_id": ensure_environment(client),
             "title": title,
-            "resources": upload_checks(client) + resources,
+            "resources": upload_checks(client, kit) + resources,
             "budget": {"type": "limit", "max_list_cost": {"amount": str(budget_cents), "currency": "USD"}},
             "metadata": meta,
             "initial_events": [{
@@ -1074,6 +1159,8 @@ def start(brief, title=None, budget_cents=SESSION_BUDGET_CENTS, client=None, *,
     out = {"session_id": session_id, "status": session.get("status"), "budget_cents": budget_cents}
     if plan is not None:
         out["plan_files"] = uploaded
+    if kit:
+        out["draw_kit"] = True
     return out
 
 
@@ -1283,7 +1370,7 @@ def outputs(session_id, client=None, *, tag=PILOT_TAG, project_id=None, delivera
     files = [{"file_id": f["id"], "filename": f.get("filename"), "size_bytes": f.get("size_bytes")}
              for f in client.pages("/v1/files", params={"scope_id": session_id})]
     if deliverables:
-        mounted = {"README.md", *CHECK_FILES}
+        mounted = {"README.md", DRAW_KIT_FILE, *CHECK_FILES}
         files = [f for f in files if isinstance(f["filename"], str) and f["filename"] not in mounted
                  and not f["filename"].startswith(PLAN_PREFIX)
                  and f["filename"].lower().endswith(DELIVERABLE_SUFFIXES)]

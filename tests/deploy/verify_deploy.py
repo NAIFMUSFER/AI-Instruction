@@ -927,11 +927,11 @@ browser_specs |= set(AUTHORING_COMPANIONS)
 # nothing imports them). Proven below to be unreachable and not shipped. Empty
 # since the owner wired the typology and healthcare packs in (2026-11-28): they
 # ship as the ACS Designer's sandbox checks (acs_agent_designer.CHECK_FILES).
-# 2026-12-05: the designer's drawing kit is staged: it draws every saved design
-# and its tests run, and the designer is told of it only once the owner has
-# approved a measured design with it.
-STAGED_PACKS = ['acs_designer_draw.py']
-DESIGNER_CHECKS = ['acs_healthcare_program.py', 'acs_typology_common.py', 'acs_typology_hotel.py',
+STAGED_PACKS = []
+# acs_designer_draw.py is the designer's drawing kit: uploaded only to a session
+# that is asked to draw with it (acs_agent_designer.start(draw_kit=True)).
+DESIGNER_CHECKS = ['acs_designer_draw.py',
+                   'acs_healthcare_program.py', 'acs_typology_common.py', 'acs_typology_hotel.py',
                    'acs_typology_mosque.py', 'acs_typology_office.py', 'acs_typology_retail.py',
                    'acs_typology_school.py']
 for t in DESIGNER_CHECKS:

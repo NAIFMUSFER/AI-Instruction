@@ -65,6 +65,8 @@ COPY acs_life_safety.py ./
 # The designer's Arabic drawing text and report facts: uploaded to its sandbox,
 # and read by ACS against every imported design's plans.pdf and report.md.
 COPY acs_drawing_text.py acs_report_facts.py ./
+# The designer's drawing kit: uploaded to the sandbox of a session that draws with it.
+COPY acs_designer_draw.py ./
 # AI photoreal stills of the 3D view (fal.ai queue; FAL_KEY in Render's environment).
 COPY acs_photoreal.py ./
 # One villa or house: its confirmed program and livability checks (review and layout repair).

@@ -8,7 +8,9 @@ villa (three storeys) and the live warehouse (one storey) and read back what
 was drawn: the files the designer must deliver, ACS's own check of them
 (acs_drawing_text.check_outputs), the PDF sheets, the DXF layers and blocks,
 the model's nodes and cameras, each room's clear size, and the command line the
-designer runs. Offline: no provider call.
+designer runs. The kit reaches a designer session only when the session is
+asked to draw with it (acs_agent_designer.start(draw_kit=True)): the usual
+designer, its prompt and its files stay as they were. Offline: no provider call.
 """
 from __future__ import annotations
 
@@ -30,9 +32,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 
+sys.path.insert(0, str(HERE))
+
+import acs_agent_designer as D  # noqa: E402
 import acs_designer_draw as K  # noqa: E402
 import acs_drawing_text as TEXT  # noqa: E402
 import acs_report_facts as RF  # noqa: E402
+from test_agent_designer import FakeAPI  # noqa: E402
 
 FIXTURES = HERE / "fixtures" / "designer"
 NEEDED = ("numpy", "matplotlib", "ezdxf", "pypdf", "PIL", "arabic_reshaper", "bidi")
@@ -465,6 +471,122 @@ class TheCommandLine(unittest.TestCase):
         for name in result["files"]:
             self.assertTrue(os.path.getsize(os.path.join(out, name)) > 1000, name)
         self.assertEqual(TEXT.check_outputs(out)["blocking"], [])
+
+
+class ToldToTheDesigner(unittest.TestCase):
+    """The kit is off unless a session asks for it; asked, the session gets the
+    file, the README that names it and the agent told to run it."""
+
+    def setUp(self):
+        D._UPLOADED.clear()
+        self.api = FakeAPI()
+
+    def start(self, **more):
+        out = D.start("فيلا دورين على أرض ٢٠ في ٣٠ متر", "villa", client=self.api.client(), **more)
+        return out, self.api.posted("/v1/sessions")[-1]
+
+    def test_the_usual_designer_is_as_it_was(self):
+        self.assertIs(D.DRAW_KIT_DEFAULT, False)
+        self.assertIs(D.system_prompt(), D.SYSTEM)
+        self.assertIs(D.checks_readme(), D.CHECKS_README)
+        self.assertNotIn(D.DRAW_KIT_FILE, D.CHECK_FILES)
+        for text in (D.SYSTEM, D.CHECKS_README, D.RUBRIC):
+            self.assertNotIn("acs_designer_draw", text)
+        out, session = self.start()
+        self.assertNotIn("draw_kit", out)
+        self.assertEqual(session["metadata"], {"acs": D.PILOT_TAG})
+        self.assertEqual(sorted(r["mount_path"] for r in session["resources"]),
+                         sorted("/acs_checks/" + n for n in ("README.md",) + D.CHECK_FILES))
+        [agent] = self.api.posted("/v1/agents")
+        self.assertEqual((agent["name"], agent["system"]), (D.AGENT_NAME, D.SYSTEM))
+
+    def test_a_session_asked_to_draw_with_the_kit_gets_the_file_and_its_own_agent(self):
+        out, session = self.start(draw_kit=True)
+        self.assertIs(out["draw_kit"], True)
+        self.assertEqual(session["metadata"], {"acs": D.PILOT_TAG, "draw_kit": "1"})
+        self.assertEqual(sorted(r["mount_path"] for r in session["resources"]),
+                         sorted("/acs_checks/" + n for n in ("README.md", D.DRAW_KIT_FILE) + D.CHECK_FILES))
+        [agent] = self.api.posted("/v1/agents")
+        self.assertEqual((agent["name"], agent["system"]), (D.DRAW_KIT_AGENT_NAME, D.system_prompt(True)))
+        self.assertEqual(agent["metadata"]["fingerprint"], D.agent_fingerprint(True))
+        self.assertNotEqual(D.agent_fingerprint(True), D.agent_fingerprint())
+        [event] = session["initial_events"]
+        self.assertEqual(event["rubric"], {"type": "text", "content": D.RUBRIC}, "graded by the same rubric")
+        bundle = dict(D.check_bundle(True))
+        self.assertEqual(bundle[D.DRAW_KIT_FILE], (ROOT / D.DRAW_KIT_FILE).read_bytes())
+        self.assertIn("acs_designer_draw", bundle["README.md"].decode("utf-8"))
+        self.assertLessEqual({"acs_report_facts.py", "acs_drawing_text.py"}, set(bundle), "the two modules it reads")
+
+    def test_only_true_asks_for_the_kit(self):
+        for asked in (None, False, "1", 1, "true"):
+            self.assertIs(D.uses_draw_kit(asked), False, asked)
+        self.assertIs(D.uses_draw_kit(True), True)
+
+    def test_the_two_agents_stand_side_by_side_and_neither_is_rewritten(self):
+        for kit in (False, True, False, True):
+            self.start(draw_kit=kit)
+        self.assertEqual([a["name"] for a in self.api.posted("/v1/agents")], [D.AGENT_NAME, D.DRAW_KIT_AGENT_NAME])
+        rewritten = [r.url.path for r in self.api.sent if r.method == "POST" and r.url.path.startswith("/v1/agents/")]
+        self.assertEqual(rewritten, [], "a design with the kit never changes the usual designer's agent")
+
+    def test_the_kit_prompt_draws_with_one_command_and_keeps_every_other_step(self):
+        usual, kit = D.SYSTEM, D.system_prompt(True)
+        begin, end = "6. Draw", "7. Look: "
+        self.assertEqual(kit[:kit.index(begin)], usual[:usual.index(begin)], "steps 1 to 5 are the same")
+        self.assertEqual(kit[kit.index(end):], usual[usual.index(end):], "steps 7 to 9 and the schema are the same")
+        step = kit[kit.index(begin):kit.index(end)]
+        self.assertIn("python3 %s/acs_designer_draw.py %s" % (D.CHECKS_DIR, D.OUTPUTS_DIR), step)
+        self.assertIn("Write no drawing or modelling code of your own", step)
+        for told in ("mplot3d", "(trimesh): walls", "pygltflib or by"):
+            self.assertIn(told, usual)
+            self.assertNotIn(told, step)
+        self.assertLess(len(kit), len(usual))
+
+    def test_what_the_prompt_promises_is_what_the_kit_does(self):
+        step = D.DRAW_KIT_STEP
+        self.assertEqual((K.STAMP_AR, K.STAMP_EN, K.OUTPUTS), (D.STAMP_AR, D.STAMP_EN, D.OUTPUTS_DIR))
+        self.assertIn(K.STAMP_AR, step)
+        self.assertIn(K.STAMP_EN, step)
+        for layer, _ in K.DXF_LAYERS:
+            self.assertIn(layer, step)
+        for name in ("plans.pdf", "plans.dxf", "model.glb", "renders/site_plan.png", "renders/plan_<floor>.png",
+                     "renders/section_1.png", "section_2.png", "renders/view_1.png", "view_3.png",
+                     "CAM_01_من أعلى", "CAM_02_المدخل", "CAM_<n>_من الخارج", "ROOF", "SITE", "B1",
+                     "--section z=<m>", "--section x=<m>", "--camera <room id>"):
+            self.assertIn(name, step)
+        for option in ("--section", "--camera"):
+            self.assertIn(option, K.__doc__)
+        source = (ROOT / D.DRAW_KIT_FILE).read_text(encoding="utf-8")
+        for reason in ("no wall under its whole width", "no edge, offset or width"):
+            self.assertIn(reason, step)
+            self.assertIn('"%s"' % reason, source)
+        self.assertIn('"ERROR: "', source)
+
+    def test_the_sandbox_installs_what_the_kit_draws_with(self):
+        pinned = {pin.split("==")[0] for pin in D.ENV_PIP}
+        self.assertLessEqual({"numpy", "matplotlib", "ezdxf", "arabic-reshaper", "python-bidi", "pillow"}, pinned)
+
+    def test_the_kit_ships_in_the_image_the_server_uploads_it_from(self):
+        copied = " ".join(line for line in (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+                          if line.startswith("COPY "))
+        self.assertIn(D.DRAW_KIT_FILE, copied)
+
+    def test_the_operator_asks_for_the_kit_on_one_pilot_session(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import acs_understand_api as API
+        token, calls = "t" * 40, []
+
+        def start(brief, title, budget_cents, **more):
+            calls.append(more)
+            return {"session_id": "sesn_k000000001", "status": "running", "budget_cents": budget_cents}
+        with patch.dict(os.environ, {"ACS_DESIGNER_ADMIN_TOKEN": token}), patch.object(D, "start", start):
+            http, headers = TestClient(API.app), {"X-ACS-Admin-Token": token}
+            for body in ({"brief": "فيلا"}, {"brief": "فيلا", "draw_kit": False}, {"brief": "فيلا", "draw_kit": True}):
+                self.assertEqual(http.post("/admin/designer/sessions", json=body, headers=headers).status_code, 200)
+            refused = http.post("/admin/designer/sessions", json={"brief": "فيلا", "draw_kit": "yes please"}, headers=headers)
+        self.assertEqual(calls, [{"draw_kit": None}, {"draw_kit": None}, {"draw_kit": True}])
+        self.assertEqual(refused.status_code, 422)
 
 
 if __name__ == "__main__":
