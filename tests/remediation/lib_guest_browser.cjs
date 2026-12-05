@@ -24,11 +24,24 @@ async function guestContext(browser,size,origin,options={}){
  });
  return {context,backend};
 }
-async function openGuest(context,origin,query=''){
+// The landing (owner 2026-12-05: the near-real picture with its plan) covers the page
+// a visitor lands on. A test that is not about it leaves it the way a visitor does,
+// by its ✕, and starts from the page behind with nothing focused, as before the
+// landing existed. {landing:true} keeps it open for the tests that are about it.
+async function leaveLanding(page){
+ const close=page.locator('#guestIntroClose');
+ if(!await close.count())return false;
+ await close.click();
+ await page.locator('#guestIntro').waitFor({state:'detached'});
+ await page.evaluate(()=>document.activeElement?.blur());
+ return true;
+}
+async function openGuest(context,origin,query='',{landing=false}={}){
  const page=await context.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/'+query);
  await page.waitForFunction(()=>window.ACS?.guestWorkspace&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:60000});
+ if(!landing)await leaveLanding(page);
  return {page,errors};
 }
 // A real finger: CDP touch events produce pointerType=touch pointer events.
@@ -67,4 +80,4 @@ async function roomPoint(page){
 }
 async function press(page,size,selector){return size.hasTouch?page.locator(selector).tap():page.locator(selector).click();}
 async function tapAt(page,size,x,y){return size.hasTouch?page.touchscreen.tap(x,y):page.mouse.click(x,y);}
-module.exports={ROOT,PUB,SIZES,guestContext,openGuest,touchPath,mousePath,outAndBack,gesture,roomPoint,press,tapAt};
+module.exports={ROOT,PUB,SIZES,guestContext,openGuest,leaveLanding,touchPath,mousePath,outAndBack,gesture,roomPoint,press,tapAt};

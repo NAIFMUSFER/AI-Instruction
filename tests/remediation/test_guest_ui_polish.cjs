@@ -10,6 +10,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const PW=require('../../tools/pw_chromium.js');
+const {leaveLanding}=require('./lib_guest_browser.cjs');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
 const MIME={'.jpg':'image/jpeg','.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
@@ -55,6 +56,7 @@ async function run(){
    await page.goto(ORIGIN+'/');
    await page.waitForFunction(()=>window.ACS?.guestWorkspace&&window.ACS.exportModel());
    await page.waitForFunction(()=>document.getElementById('acsGuestBanner').dataset.recovery==='complete');
+   await leaveLanding(page);   // the visitor's landing (picture and plan) is left by its ✕
 
    // 1 · floor selection is visible and announced, through both entry points.
    await openModelTab(page,width);

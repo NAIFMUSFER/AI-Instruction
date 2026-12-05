@@ -1784,8 +1784,13 @@ def expand_dim(op: dict, paper: Paper) -> list:
     return ops
 
 
-def _site_ops(site, paper: Paper, ops: dict) -> None:
-    """Site tones, outlines, gate markers and labels; labels may be dropped by a font (optional)."""
+def _site_ops(site, paper: Paper, ops: dict, room_texts: tuple = ()) -> None:
+    """Site tones, outlines, gate markers and labels; labels may be dropped by a font (optional).
+
+    ``room_texts``: the paper boxes of the rooms' own labels. A surface drawn inside a
+    room (a pool in a courtyard) has that room's label at its centre, so its name moves
+    to the nearest clear place inside the surface; a name that crosses no room label
+    stays exactly where it was."""
     if not site:
         return
     sizes = STD.TEXT_HEIGHT_MM
@@ -1821,6 +1826,16 @@ def _site_ops(site, paper: Paper, ops: dict) -> None:
             else:
                 text = _text("A-SITE-IDEN", f["label"], paper.to_model((cx, cy + size / 2)), round(size, 3),
                              halo=True, role="site_" + f["kind"])
+                # Live 2026-12-05 (a courtyard villa): «مسبح 9 × 5.7 م» was written over the
+                # courtyard's «S24 · 110.56 m2», both at the same centre.
+                if any(_overlaps(_text_box(text, paper), box) for box in room_texts):
+                    x, z, w, d = f["rect"]
+                    (ax, ay), (bx, by) = paper.to_paper((x, z)), paper.to_paper((x + w, z + d))
+                    inside = (min(ax, bx) + 1.0, min(ay, by) + 1.0, max(ax, bx) - 1.0, max(ay, by) - 1.0)
+                    moved = _fit_label(f["label"], f["label_at"], inside, list(room_texts), paper,
+                                       layer="A-SITE-IDEN", role="site_" + f["kind"], top=round(size, 3))
+                    if moved is not None:
+                        text = moved
             text["optional"] = True  # a name the PDF font cannot draw drops its label, never the sheet
             ops["site_texts"].append(text)
     inward = {"N": (0.0, 1.0), "S": (0.0, -1.0), "W": (1.0, 0.0), "E": (-1.0, 0.0)}
@@ -2032,7 +2047,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
                      fmt_length(tag["clear_d_m"]), fmt_area(tag["net_area_m2"])),
                  "texts": _tag_ops(tag, paper)} for tag in draft["tags"]]
     taken = [_text_box(t, paper) for op in room_ops for t in op["texts"]] + _stair_obstacles(draft, paper)
-    _site_ops(draft.get("site"), paper, ops)
+    _site_ops(draft.get("site"), paper, ops, tuple(_text_box(t, paper) for op in room_ops for t in op["texts"]))
     for a, b in draft["separations"]:
         ops["areas"].append(_line("A-AREA-BNDY", a, b))
     if draft["walls"]["cut"]:

@@ -4,6 +4,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const PW=require('../../tools/pw_chromium.js');
+const {leaveLanding}=require('./lib_guest_browser.cjs');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
 const MIME={'.jpg':'image/jpeg','.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
@@ -239,6 +240,9 @@ async function runGuestWorkspaceTests(){
    await page.goto(ORIGIN+'/');
    await page.waitForFunction(()=>window.ACS?.guestWorkspace&&window.ACS.exportModel());
    await page.waitForFunction(()=>document.getElementById('acsGuestBanner').dataset.recovery==='complete');
+   // A visitor lands on the showcase (the near-real picture with its plan) and leaves
+   // it by its ✕; the rest of this test is the workspace behind it.
+   assert.equal(await leaveLanding(page),true,'a fresh visit lands on the showcase');
    await assertGuestQuality(page,width,'fresh-entry');
    const freshSample=await page.evaluate(()=>window.ACS.exportModel());
    assertDefaultRoof(freshSample,'fresh residential sample');await assertOccupiedCounts(page,freshSample);

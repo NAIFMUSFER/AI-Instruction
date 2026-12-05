@@ -99,6 +99,10 @@ async function run(target,{expectSha=process.env.ACS_VERIFY_EXPECT_SHA||""}={}){
    begin('public_navigation');await page.goto(target,{waitUntil:'load',timeout:90000});
    begin('guest_boot');await page.waitForFunction(()=>window.ACS?.guestWorkspace&&window.ACS.exportModel(),{},{timeout:45000});
    begin('local_recovery');await page.waitForFunction(()=>document.getElementById('acsGuestBanner')?.dataset.recovery==='complete');
+   // The visitor's landing (the near-real picture with its plan) covers the fresh entry:
+   // leave it as a visitor does, by its ✕. A publish without it has nothing to leave.
+   begin('leave_landing');
+   if(await page.locator('#guestIntroClose').count()){await page.locator('#guestIntroClose').click();await page.locator('#guestIntro').waitFor({state:'detached'});}
    begin('guest_layout_and_isolation');assert.equal(await page.locator('#login').isVisible(),false,'fresh entry has no blocking sign-in');
    assert.equal(await page.locator('#acsGuestBanner').isVisible(),true);
    assert.deepEqual(await page.evaluate(()=>({lang:document.documentElement.lang,dir:document.documentElement.dir})),{lang:'ar',dir:'rtl'});

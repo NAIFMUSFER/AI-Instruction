@@ -125,7 +125,7 @@ async function run(browser,size){
 
 async function introWalk(browser,size){
  const {context}=await G.guestContext(browser,size,ORIGIN);
- const {page,errors}=await G.openGuest(context,ORIGIN,'');
+ const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  await page.locator('#guestIntro').waitFor({state:'visible'});
  assert.equal((await page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في المثال');
  await G.press(page,size,'#guestIntroSample');

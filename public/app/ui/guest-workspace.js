@@ -277,6 +277,7 @@ async function openGuestWorkspace() {
     interactionEpoch++;
     changedModel = true;
     notice('مسودة محلية');
+    hasProject(true);
     if (A.guestRecoveryReadable) {
       feedbackMessage('');
       A.guestAutosaveReady = true;
@@ -629,10 +630,13 @@ async function openGuestWorkspace() {
       try { A.setModel(recoveredModel); } finally { restoring = false; }
       saveStatus.textContent = 'استُعيد من هذا الجهاز';
       notice('استُعيد المشروع المحلي'); facts(); syncViewButton();
+      // The untouched example is saved like any draft; it is not the visitor's project.
+      hasProject(!matchesNativeSample());
       if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
     } else {
       markUnsaved();
       notice(namedDraft ? 'مشروع جديد' : 'عمارة تجريبية');
+      if (!namedDraft) hasProject(false);
     }
     A.guestAutosaveReady = true;
   } catch {
@@ -729,38 +733,76 @@ function fitBarNow(banner) {
   }
 }
 // Audit 2026-11-29 (UXF-01): a first visit opened straight into the sample
-// building, with no word on what ACS does and no visible way to sign up. A
-// short card says it once, over the sample; it is not shown again on this device.
-const INTRO_KEY = 'acs_intro_seen_v1';
+// building, with no word on what ACS does and no visible way to sign up.
+// Owner 2026-12-05: «ابغى صورة واجهة الزائر بالصورة شبه الحقيقيه مع مخططها». The
+// first thing a visitor sees is a real result: the near-real picture of a villa
+// and the plan sheet of the same design, both made by ACS, with the way in beside
+// them. It is the home page of a visitor who has no project on this device; one
+// who has a project sees it once, then opens on the project. Once left, it stays
+// away for the rest of the tab's visit, so a reload returns to the model.
+const INTRO_KEY = 'acs_intro_seen_v2';
+const INTRO_LEFT = 'acs_intro_left';
+const PROJECT_HINT = 'acs_guest_has_project';
+const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+const leftThisVisit = () => { try { return sessionStorage.getItem(INTRO_LEFT) === '1'; } catch { return false; } };
+const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_LEFT, '1'); } catch {} };
+// The open card: {project()} turns «تجوّل في المثال» into «متابعة مشروعي» when the
+// visitor's own project is restored behind it.
+let intro = null;
+function hasProject(yes) {
+  store(PROJECT_HINT, yes ? '1' : '0');
+  if (yes) intro?.project();
+}
 function showIntro() {
   // The card is extra: whatever fails in it, the workspace still opens.
   try { introCard(); } catch {}
 }
 function introCard() {
-  // A first visit lands on «/»; our own links (?guest=1, examples, projects) do
-  // not need it. «intro=1» shows it on any of them, for a preview.
+  // A visitor lands on «/»; our own links (?guest=1, examples, projects) do not
+  // need it. «intro=1» shows it on any of them, for a preview.
   const query = new URLSearchParams(location.search);
-  if (query.get('intro') !== '1' && [...query.keys()].length) return;
-  try { if (localStorage.getItem(INTRO_KEY)) return; } catch {}
+  const preview = query.get('intro') === '1';
+  if (!preview && [...query.keys()].length) return;
+  if (!preview && (leftThisVisit() || (stored(INTRO_KEY) && stored(PROJECT_HINT) !== '0'))) return;
   const card = document.createElement('section');
   card.id = 'guestIntro';
   card.className = 'guest-intro';
   card.setAttribute('aria-labelledby', 'guestIntroTitle');
+  // The text comes first in the page, so the keyboard reaches «ابدأ مجانًا» before
+  // the pictures; the stylesheet shows the pictures first on a phone.
   card.innerHTML = `
     <button id="guestIntroClose" class="guest-intro-close" type="button" aria-label="إغلاق">✕</button>
-    <h1 id="guestIntroTitle">صِف مبناك بكلماتك، ونصمّمه لك</h1>
-    <p>مصمّم ACS الذكي يرسم مخطط كل دور، ومجسّمًا ثلاثي الأبعاد تتجوّل فيه، وصورًا وملفات للتنزيل، من وصف عربي بسيط.</p>
-    <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · تصميم مبدئي للدراسة، يعتمده مكتب هندسي مرخّص قبل التنفيذ.</p>
-    <div class="guest-intro-actions">
-      <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1">ابدأ مجانًا</a>
-      <button id="guestIntroSample" type="button">تجوّل في المثال</button>
+    <div class="guest-intro-text">
+      <h1 id="guestIntroTitle">صِف مبناك بكلماتك، ونصمّمه لك</h1>
+      <p>مصمّم ACS الذكي يرسم مخطط كل دور، ومجسّمًا ثلاثي الأبعاد تتجوّل فيه، وصورًا وملفات للتنزيل، من وصف عربي بسيط.</p>
+      <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · تصميم مبدئي للدراسة، يعتمده مكتب هندسي مرخّص قبل التنفيذ.</p>
+      <div class="guest-intro-actions">
+        <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1">ابدأ مجانًا</a>
+        <button id="guestIntroSample" type="button">تجوّل في المثال</button>
+      </div>
+    </div>
+    <div class="guest-intro-gallery" data-main="picture">
+      <figure class="guest-intro-shot guest-intro-picture">
+        <img src="/showcase/villa-aerial-640.jpg" srcset="/showcase/villa-aerial-640.jpg 640w, /showcase/villa-aerial-1080.jpg 1080w"
+          sizes="(max-width: 820px) 100vw, 330px" width="1080" height="1574" decoding="async"
+          alt="صورة شبه حقيقية من الأعلى لفيلا بفناء داخلي ومسبح ونخيل داخل سورها">
+        <figcaption>مثال من ACS · صورة تخيلية للعرض — المرجع هو المخططات والمجسّم</figcaption>
+      </figure>
+      <figure class="guest-intro-shot guest-intro-plan">
+        <img src="/showcase/villa-plan-preview.svg" width="296" height="458" decoding="async"
+          alt="مخطط الدور الأرضي للفيلا نفسها بأسماء الغرف ومقاساتها">
+        <figcaption>مخطط الدور الأرضي للتصميم نفسه · <a id="guestIntroSheet" href="/showcase/villa-plan.svg" target="_blank" rel="noopener">فتح اللوحة كاملة</a></figcaption>
+      </figure>
+      <button id="guestIntroSwap" class="guest-intro-swap" type="button" aria-label="عرض المخطط بدل الصورة">المخطط</button>
     </div>`;
-  // Closed from inside the card (✕, «تجوّل في المثال», Escape), focus goes on to
+  // Closed from inside the card (✕, the second button, Escape), focus goes on to
   // the project bar's first action instead of falling back to the top of the page.
   const close = (fromCard = false) => {
     const refocus = fromCard && card.contains(document.activeElement);
     card.remove(); document.removeEventListener('pointerdown', outside, true);
-    try { localStorage.setItem(INTRO_KEY, '1'); } catch {}
+    intro = null;
+    leave();
     if (refocus) $('guestStart')?.focus();
   };
   // Touching the model or any control means the visitor has begun: the card goes.
@@ -768,10 +810,25 @@ function introCard() {
   document.addEventListener('pointerdown', outside, true);
   card.querySelector('#guestIntroClose').addEventListener('click', () => close(true));
   // Launch test 2026-12-02: «تجوّل في المثال» only closed the card. It starts the
-  // walk at the example's entrance (as soon as the example is drawn).
-  card.querySelector('#guestIntroSample').addEventListener('click', () => { close(true); walkTheExample(); });
-  card.querySelector('#guestIntroStart').addEventListener('click', () => { try { localStorage.setItem(INTRO_KEY, '1'); } catch {} });
+  // walk at the example's entrance (as soon as the example is drawn). With the
+  // visitor's own project behind the card, the same button only opens the project.
+  const second = card.querySelector('#guestIntroSample');
+  let own = false;
+  second.addEventListener('click', () => { close(true); if (!own) walkTheExample(); });
+  intro = { project() { own = true; second.textContent = 'متابعة مشروعي'; } };
+  card.querySelector('#guestIntroStart').addEventListener('click', leave);
   card.addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
+  // On a phone one figure fills the top of the page and the other is a small
+  // picture in its corner; pressing it swaps the two.
+  const gallery = card.querySelector('.guest-intro-gallery'), swap = card.querySelector('#guestIntroSwap');
+  swap.addEventListener('click', () => {
+    const plan = gallery.dataset.main !== 'plan';
+    gallery.dataset.main = plan ? 'plan' : 'picture';
+    swap.textContent = plan ? 'الصورة' : 'المخطط';
+    swap.setAttribute('aria-label', plan ? 'عرض الصورة بدل المخطط' : 'عرض المخطط بدل الصورة');
+  });
+  // A picture that does not arrive leaves the words and the two actions, not a hole.
+  for (const image of gallery.querySelectorAll('img')) image.addEventListener('error', () => { gallery.hidden = true; });
   // Review 2026-11-30 (#28): appended last, «ابدأ مجانًا» was the 49th Tab stop
   // on a desktop and the 11th on a phone. The card is fixed in place, so where it
   // sits in the page sets only the order: right after the skip links, it is the
