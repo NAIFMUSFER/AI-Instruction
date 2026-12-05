@@ -58,8 +58,9 @@ async function openGuestWorkspace() {
       <div class="guest-sheet-head"><h2 id="guestStartTitle">مشروع جديد</h2><button id="guestStartClose" class="guest-sheet-close" type="button" aria-label="إغلاق">✕</button></div>
       <p class="guest-sheet-lead">كيف تحب أن تبدأ؟</p>
       <div class="guest-ways">
-        <button id="guestCreate" class="guest-way guest-way-main" type="button"><b>اكتب وصف بيتك</b><span>الغرف والمساحات بكلماتك، ونرسم المخطط والمجسّم.</span></button>
-        <a id="guestNewDraft" class="guest-way guest-way-main" href="/?guest=1&amp;new=1" hidden><b>اكتب وصف بيتك</b><span>مشروع جديد منفصل على هذا الجهاز.</span></a>
+        <button id="guestCreate" class="guest-way guest-way-main" type="button"><b>اكتب وصف مبناك</b><span>عمارة سكنية أو مستودع بكلماتك، ونرسم المخطط والمجسّم على جهازك.</span></button>
+        <a id="guestNewDraft" class="guest-way guest-way-main" href="/?guest=1&amp;new=1" hidden><b>اكتب وصف مبناك</b><span>مشروع جديد منفصل على هذا الجهاز.</span></a>
+        <a id="guestDesignHome" class="guest-way" href="/?signin=1"><b>صمّم بيتك أو فيلتك</b><span>يقرأ المصمم بالذكاء الاصطناعي وصفك ويرسم المخططات والمجسّم · يحتاج تسجيلًا مجانيًا.</span></a>
         <a id="guestUploadPlan" class="guest-way" href="/?signin=1"><b>ارفع مخطط بيتك</b><span>صورة أو PDF أو ملف أوتوكاد DXF · يحتاج تسجيل الدخول.</span></a>
         <div class="guest-way guest-way-examples" role="group" aria-labelledby="guestExamplesTitle">
           <b id="guestExamplesTitle">ابدأ من مثال</b>
@@ -311,6 +312,9 @@ async function openGuestWorkspace() {
     notesHint.hidden = false;
   }
   $('genLLM').hidden = true;
+  // The device draws apartment buildings, never a villa: the list names what it draws.
+  const dwelling = document.querySelector('#bType option[value="residential"]');
+  if (dwelling) dwelling.textContent = 'عمارة سكنية';
   $('descText').placeholder = 'عمارة سكنية بعرض ٢٠ م وعمق ٢٥ م، أرضي وأول وثانٍ. شقتان في كل دور، وفي كل شقة ثلاث غرف نوم وصالة ومطبخ وحمام عائلي وحمام خاص ودورة مياه للضيوف.';
   // Building size is its own pair of fields, separate from the land (owner decision 3).
   // No field is prefilled: an empty field is a question, never a value (owner decision 1).
@@ -477,7 +481,7 @@ async function openGuestWorkspace() {
   const sub = document.querySelector('#left header .sub');
   if (sub) sub.textContent = 'يبقى كل شيء على جهازك';
   const firstNote = document.querySelector('#acsPanelMake > .note');
-  if (firstNote) firstNote.textContent = 'اكتب وصف بيتك، ونرسم لك مخططًا أوليًا ومجسّمًا.';
+  if (firstNote) firstNote.textContent = 'اكتب وصف عمارتك السكنية أو مستودعك، ونرسم لك على جهازك مخططًا أوليًا ومجسّمًا. البيت والفيلا وبقية المباني يصمّمها المصمم بالذكاء الاصطناعي بعد تسجيل مجاني.';
 
   function sample(kind, initial = false) {
     hideConfirm();
@@ -537,6 +541,9 @@ async function openGuestWorkspace() {
     link.textContent = 'سجّل مجانًا وصمّم بوصفك';
     feedback.after(link);
     inviteLink = link;
+    // On a phone the open project sheet covers this banner: the visitor saw one cut line
+    // and no way on. The sheet closes and the way on takes the focus; the description stays.
+    if (innerWidth <= 820) { A.setProjectPanelOpen?.(false); link.focus?.(); }
   };
   window.addEventListener('acs:local-generation', event => {
     const result = event.detail;
@@ -549,7 +556,9 @@ async function openGuestWorkspace() {
       // apartment buildings and warehouses; any other building goes to the AI
       // designer, free with an account, carrying the brief the visitor wrote.
       const brief = (document.getElementById('descText')?.value || '').trim();
-      if (OTHER_BUILDING.test(brief)) { designerInvite(brief); return; }
+      // A brief the device has no plan for (a list of rooms, an office block) is invited the
+      // same way: it is never drawn as a row of boxes, and never ends in an engine message.
+      if (result?.unsupported || OTHER_BUILDING.test(brief)) { designerInvite(brief); return; }
       feedbackMessage(result?.message || 'تعذّر إنشاء التصميم. راجع وصف المبنى.');
       return;
     }
@@ -561,6 +570,11 @@ async function openGuestWorkspace() {
       A.setProjectPanelOpen?.(false);
       $('guestPlan').focus();
     }
+  });
+  // An opened plan closes the sheet on a phone, and the line that says what the device
+  // assumed stays inside it. It is said again here, beside the drawing.
+  window.addEventListener('acs:local-import', event => {
+    if (event.detail?.assumed && A.guestRecoveryReadable) feedbackMessage(event.detail.assumed);
   });
   A.guestWorkspace = { contract: 'acs-local-guest/1', localOnly: true, storageScope: A_AUTH_SCOPE(), sample, modelChanged };
   if (member) {

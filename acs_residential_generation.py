@@ -1157,9 +1157,31 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             'عُدّلت مقاسات غرف في الشقق دون طلب إضافي لتكون الصالة بمساحة أكبر غرفة نوم على الأقل ولا يزيد طول غرفة '
             'على ضعف عرضها: ' + '؛ '.join(notes) + '. راجعها.')
         return repaired, state['found']
+    def face_street(value, found):
+        """The building's entrance on a street side, for free (G-102): the whole layout
+        mirrored, kept only if it adds no finding of any kind. A confirmed floor program
+        keeps each room where its owner placed it, and so does a brief that names a side
+        for anything but the street."""
+        if found[0] or floors is not None or _brief_places_a_side(brief):
+            return value, found
+        turned = _street_mirror(value, plot, dwelling_kind(value, brief, requirements))
+        if turned is None:
+            return value, found
+        try:
+            after = findings(turned[0])
+        except PlanError:
+            return value, found
+        if after[0] or added(found, after):
+            return value, found
+        import acs_plot_rules as P
+        meta = turned[0].setdefault('meta', {})
+        meta.setdefault('assumptions', []).append(
+            'عُكس توزيع المبنى كله دون طلب إضافي ليطل مدخل العمارة على الشارع (%s) بدل الجهة المقابلة؛ المقاسات '
+            'والجدران المشتركة كما هي. راجعه.' % P.SIDE_AR[turned[1]])
+        return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = livable(*fit(*stack(*support(*trim(value, found)))))
+        value, found = face_street(*livable(*fit(*stack(*support(*trim(value, found))))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:
@@ -1363,6 +1385,82 @@ def _entrance_wall_findings(building, dwelling):
     return [{'code': 'LAYOUT_ENTRANCE_NO_EXTERIOR_WALL', 'room_ref': [ground, declared[0]['id']],
              'fix': 'the building is entered through this room, and its entrance door needs an exterior wall: '
                     'give it at least %g m of wall that no other room touches, on the building front' % ENTRANCE_RUN_M}]
+
+
+_STREET_PHRASE = re.compile(r'(?:شارع|شوارع|شارعين|واجهه|واجهات)[^\n.،,؛;]{0,30}')
+_SIDE_NAMED = re.compile(r'شمال|جنوب|شرق|غرب|خلف')
+
+
+def _brief_places_a_side(brief):
+    """The brief names a side of the plot for something other than its streets («غرف النوم
+    على الجهة الشمالية», «المدخل من الخلف»): the customer placed it, so nothing is mirrored."""
+    if not isinstance(brief, str):
+        return False
+    import acs_plot_rules as P
+    return bool(_SIDE_NAMED.search(_STREET_PHRASE.sub(' ', P._normal(brief))))
+
+
+_MIRROR_ROOM_KEYS = {'id', 'name', 'role', 'unit_id', 'core_id', 'rect', 'walls', 'covered', 'doors', 'windows', 'points'}
+
+
+def _street_mirror(building, plot, dwelling):
+    """(the layout mirrored, the street side) when the building's entrance has its free
+    exterior wall on the side opposite a street and none on a street side, else None.
+
+    Live (job 43d8751b, G-102): the planner drew the lobby at the back of an apartment
+    building, the street on the other side. The openings stage is told to put the entrance
+    door facing the street, so it drew it on the lobby's wall to the stair and the job
+    failed; with the door moved to the free wall the building is entered from the back.
+    Every storey is mirrored inside the building's own bounding box, so sizes, shared walls,
+    stacking and the distances to the plot lines of the two sides are what they were. Only
+    a bare layout (no openings yet) of an apartment building, and only where the rooms that
+    come to face the neighbour may still have windows there."""
+    import acs_plot_rules as P
+    from acs_residential_access import ENTRANCE_RUN_M, OPPOSITE, SINGLE_DWELLING, enclosed, wall
+    if not isinstance(plot, dict) or dwelling == SINGLE_DWELLING:
+        return None
+    streets = [s for s in plot.get('streets') or [] if s in OPPOSITE]
+    ground, rooms, declared = _entrance_rooms(building, dwelling)
+    if not streets or not declared:
+        return None
+    def faces(rooms, declared):
+        return {side for room in declared if enclosed(room) for side in OPPOSITE if wall(room, side)
+                and any(hi - lo >= ENTRANCE_RUN_M - 1e-6 for lo, hi in _exterior_runs(room, rooms, side))}
+    have = faces(rooms, declared)
+    street = next((s for s in streets if OPPOSITE[s] in have), None)
+    if street is None or have & set(streets):
+        return None
+    floors = [f for f in building.get('floors', {}).values() if isinstance(f, dict)]
+    every = [r for f in floors for r in f.get('rooms') or []]
+    if any(not isinstance(r, dict) or not _numeric_rect(r.get('rect')) or set(r) - _MIRROR_ROOM_KEYS
+           or r.get('doors') or r.get('windows') or r.get('points') for r in every):
+        return None
+    # Nothing drawn on the site (a yard, a pool, parking) and no room out in a setback: those
+    # belong to a side of the plot, not to the building.
+    site = building.get('site') if isinstance(building.get('site'), dict) else {}
+    envelope = plot.get('envelope')
+    if set(site) - {'w', 'd'} or not _numeric_rect(envelope) or not all(P._inside(r['rect'], envelope) for r in every):
+        return None
+    if any(str(r.get('role') or '').lower() in ('parking', 'carport', 'garage') for r in every):
+        return None                             # cars come in from the street: parking stays on its side
+    axis = 1 if street in ('N', 'S') else 0
+    lo = min(r['rect'][axis] for r in every)
+    hi = max(r['rect'][axis] + r['rect'][axis + 2] for r in every)
+    # The rooms on the street front come to face the neighbour behind: their windows need its distance.
+    land = (plot.get('land') or {}).get('d' if axis else 'w')
+    back = lo if street in ('S', 'E') else (land - hi if type(land) in (int, float) else None)
+    least = plot.get('window_min_m')
+    if back is None or (type(least) in (int, float) and back < least - 1e-6):
+        return None
+    mirrored = json.loads(canonical(building))
+    for floor in mirrored['floors'].values():
+        for room in floor.get('rooms') or [] if isinstance(floor, dict) else []:
+            rect = room['rect']
+            rect[axis] = round(lo + hi - rect[axis] - rect[axis + 2], 4)
+            if isinstance(room.get('walls'), list):
+                room['walls'] = [OPPOSITE[s] if s in (street, OPPOSITE[street]) else s for s in room['walls']]
+    _, rooms, declared = _entrance_rooms(mirrored, dwelling)
+    return (mirrored, street) if street in faces(rooms, declared) else None
 
 
 ENTRANCE_DOOR_W = 1.1      # OPENINGS_SYSTEM: entrance 1.0-1.2
@@ -1829,7 +1927,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     def checkpoint():
         emit('ROOM_DETAILS',{'kind':'details','building':building,'done':sorted(done)},
              completed=len(done),total=len(groups),provider_calls=budget['used'])
-    def propose(template, offset, rooms, findings=None):
+    def propose(template, offset, rooms, findings=None, part=False):
         key=template+':'+str(offset)
         context={'site':building['site'],'target_template':template,
                  'all_rooms':building['floors'][template]['rooms'],
@@ -1867,12 +1965,30 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                 raise PlanError('PLAN_DETAIL_INCOMPLETE','أعد نقاط الإنارة بمواقع صريحة.')
         for room in rooms:
             room.update({k:by_id[room['id']][k] for k in ('doors','windows','points')})
+        if part:
+            return
         done.add(key)
+        checkpoint()
+    def ask(template, offset, rooms, findings=None):
+        # A reply that spends its whole cap before the answer (live job 9e851198: the first
+        # openings request, 23 rooms, 16,000 tokens of thinking and no text) failed the job,
+        # and the same request again can end the same way. Half the rooms a request is a
+        # different, smaller request; both come out of the same request budget.
+        import acs_api_errors as E
+        try:
+            return propose(template, offset, rooms, findings)
+        except E.AcsApiError as err:
+            if err.code not in E.CEILING_CODES or len(rooms) < 2:
+                raise
+        half=(len(rooms)+1)//2
+        propose(template, offset, rooms[:half], findings, part=True)
+        propose(template, offset, rooms[half:], findings, part=True)
+        done.add(template+':'+str(offset))
         checkpoint()
     checkpoint()
     for template, offset, rooms in groups:
         if template+':'+str(offset) not in done:
-            propose(template, offset, rooms)
+            ask(template, offset, rooms)
     # Free and before any corrective call: the two halves of a doorway the
     # openings drew a little apart are lined up on their shared wall.
     if _match_doors(building):
@@ -1916,7 +2032,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                     if not findings or keep_unresolved:
                         break
                     raise PlanError('ACS_PROVIDER_BUDGET_EXHAUSTED','لم يكتمل تصحيح الفتحات ضمن الحد المختار.')
-                propose(template, offset, rooms, findings+extra)
+                ask(template, offset, rooms, findings+extra)
         # The corrective call rewrites whole room groups, so a door the free
         # steps added before it can be gone again (live job 1b0eb00e: the
         # upper lounge lost its door onto the balcony). They run once more.
