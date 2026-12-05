@@ -1,0 +1,471 @@
+"""The designer's drawing kit: every drawing and the model from building.json alone.
+
+Owner 2026-12-04: «حاول تشوف حل لسرعة البناء: كان من ربع ساعة إلى نص ساعة وأكثر».
+In 27 live designs the designer wrote its own drawing program each time, 48 to
+196 KB of Python a session, and that writing was most of a design's time.
+acs_designer_draw.py is that program written once. These tests draw the pilot
+villa (three storeys) and the live warehouse (one storey) and read back what
+was drawn: the files the designer must deliver, ACS's own check of them
+(acs_drawing_text.check_outputs), the PDF sheets, the DXF layers and blocks,
+the model's nodes and cameras, each room's clear size, and the command line the
+designer runs. Offline: no provider call.
+"""
+from __future__ import annotations
+
+import collections
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT))
+
+import acs_designer_draw as K  # noqa: E402
+import acs_drawing_text as TEXT  # noqa: E402
+import acs_report_facts as RF  # noqa: E402
+
+FIXTURES = HERE / "fixtures" / "designer"
+NEEDED = ("numpy", "matplotlib", "ezdxf", "pypdf", "PIL", "arabic_reshaper", "bidi")
+ABSENT = [name for name in NEEDED if importlib.util.find_spec(name) is None]
+# CI job «1 · Python contracts» installs the sandbox's packages and sets this:
+# there a missing package fails instead of skipping.
+REQUIRED = os.environ.get("ACS_REQUIRE_MATPLOTLIB") == "1"
+drawn = unittest.skipIf(bool(ABSENT) and not REQUIRED, "the sandbox's drawing packages are not installed: "
+                        + ", ".join(ABSENT))
+A3_PT = (420 / 25.4 * 72, 297 / 25.4 * 72)
+
+
+def fixture(name):
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def tiny(rooms, levels=None, floors=None, **more):
+    """A small building: one storey of ``rooms`` unless levels and floors are given."""
+    building = {"meta": {"type": "residential", "name": "اختبار"}, "wall_t": 0.2, "floor_height": 3.2,
+                "site": {"w": 20, "d": 20},
+                "levels": levels or [{"id": "L0", "index": 0, "template": "g"}],
+                "floors": floors or {"g": {"rooms": rooms}}}
+    building.update(more)
+    return building
+
+
+def pair(doors=(), windows=(), other=()):
+    """Two rooms side by side, 4 × 4 m each on their wall lines; ``doors`` and
+    ``windows`` belong to the west one, ``other`` are the east one's doors."""
+    return [{"id": "a", "name": "غرفة", "role": "bedroom", "rect": [2, 2, 4, 4], "doors": list(doors),
+             "windows": list(windows)},
+            {"id": "b", "name": "الصالة", "role": "living", "rect": [6, 2, 4, 4], "doors": list(other)}]
+
+
+def block_of(building, name="FLOOR_L0"):
+    """The entities of one block of the DXF drawn for ``building``."""
+    import ezdxf
+    folder = tempfile.mkdtemp(prefix="acs-kit-")
+    try:
+        path = os.path.join(folder, "plans.dxf")
+        K.write_dxf(K.Design(building), path)
+        return list(ezdxf.readfile(path).blocks[name])
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def kinds(entities, layer):
+    return collections.Counter(e.dxftype() for e in entities if e.dxf.layer == layer)
+
+
+def texts(entities, layer=None):
+    return [e.dxf.text for e in entities if e.dxftype() == "TEXT" and layer in (None, e.dxf.layer)]
+
+
+def glb(path):
+    """(the JSON of a .glb, its binary chunk), the container checked on the way."""
+    raw = Path(path).read_bytes()
+    magic, version, total = struct.unpack("<III", raw[:12])
+    assert (magic, version, total) == (0x46546C67, 2, len(raw)), "a glTF 2 binary of the length it states"
+    size, kind = struct.unpack("<II", raw[12:20])
+    assert kind == 0x4E4F534A, "the first chunk is JSON"
+    doc = json.loads(raw[20:20 + size].decode("utf-8"))
+    length, kind = struct.unpack("<II", raw[20 + size:28 + size])
+    assert kind == 0x004E4942 and 28 + size + length == len(raw), "the second chunk is the binary, to the end"
+    return doc, raw[28 + size:]
+
+
+class Packages(unittest.TestCase):
+    def test_where_drawings_are_checked_every_package_is_installed(self):
+        if REQUIRED:
+            self.assertEqual(ABSENT, [], "ACS_REQUIRE_MATPLOTLIB=1 and the drawing kit cannot draw")
+
+    def test_importing_the_kit_loads_no_drawing_package(self):
+        # The file sits beside the server's modules: importing it must stay cheap.
+        code = ("import sys; sys.path.insert(0, %r); import acs_designer_draw; "
+                "print(sorted(m for m in ('numpy', 'matplotlib', 'ezdxf') if m in sys.modules))" % str(ROOT))
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "[]"), out.stderr[-600:])
+
+
+class Drawn(unittest.TestCase):
+    """One design drawn once for a whole class."""
+    FIXTURE = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out = tempfile.mkdtemp(prefix="acs-kit-")
+        cls.building = fixture(cls.FIXTURE)
+        Path(cls.out, "building.json").write_text(json.dumps(cls.building, ensure_ascii=False), encoding="utf-8")
+        cls.result = K.draw(cls.out)
+        cls.design = K.Design(cls.building)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.out, ignore_errors=True)
+
+    def path(self, name):
+        return os.path.join(self.out, name)
+
+    def dxf(self):
+        import ezdxf
+        return ezdxf.readfile(self.path("plans.dxf"))
+
+
+@drawn
+class TheVilla(Drawn):
+    FIXTURE = "villa_pilot.building"
+
+    def test_every_file_the_designer_must_deliver_is_drawn(self):
+        self.assertEqual(self.result["files"], [
+            "plans.pdf", "plans.dxf", "model.glb", "renders/site_plan.png", "renders/plan_L0.png",
+            "renders/plan_L1.png", "renders/plan_L2.png", "renders/section_1.png", "renders/section_2.png",
+            "renders/view_1.png", "renders/view_2.png", "renders/view_3.png"])
+        for name in self.result["files"]:
+            self.assertGreater(os.path.getsize(self.path(name)), 2000, name)
+        self.assertEqual(self.result["openings_not_drawn"], [])
+
+    def test_acs_own_check_of_the_drawings_finds_nothing(self):
+        # What the designer runs before it finishes, and what the server reads the PDF with.
+        report = TEXT.check_outputs(self.out)
+        self.assertEqual((report["blocking"], report["advisory"]), ([], []))
+
+    def test_the_pdf_is_a3_sheets_site_plans_then_sections_each_stamped(self):
+        from pypdf import PdfReader
+        pages = PdfReader(self.path("plans.pdf")).pages
+        self.assertEqual(self.result["sheets"], ["site_plan", "plan_L0", "plan_L1", "plan_L2", "section_1", "section_2"])
+        self.assertEqual(len(pages), len(self.result["sheets"]))
+        for page in pages:
+            self.assertAlmostEqual(float(page.mediabox.width), A3_PT[0], delta=0.5)
+            self.assertAlmostEqual(float(page.mediabox.height), A3_PT[1], delta=0.5)
+            self.assertIn(K.STAMP_EN, page.extract_text())
+        report = TEXT.pdf_report(self.path("plans.pdf"))
+        self.assertEqual((report["problems"], report["missing"]), ([], 0))
+        self.assertTrue(TEXT.name_drawn("تصميم مبدئي للدراسة", report["words"]), "the Arabic stamp is text")
+        self.assertTrue(any("مقطع" in RF.plain(word) for word in report["words"]), "a sheet is named a section")
+
+    def test_the_pictures_have_the_sizes_the_page_shows(self):
+        from PIL import Image
+        for name in self.result["files"]:
+            if not name.endswith(".png"):
+                continue
+            with Image.open(self.path(name)) as image:
+                size = image.size
+            if "/view_" in name:
+                self.assertEqual(size, K.VIEW_PX, name)
+            else:
+                self.assertEqual(size[0], K.PNG_WIDTH_PX, name)
+                self.assertAlmostEqual(size[0] / size[1], 420 / 297, delta=0.01, msg=name)
+
+    def test_the_dxf_is_r2018_in_metres_with_the_layers_and_a_block_a_floor(self):
+        doc = self.dxf()
+        self.assertEqual((doc.dxfversion, doc.units), ("AC1032", 6))
+        self.assertLessEqual({name for name, _ in K.DXF_LAYERS}, {layer.dxf.name for layer in doc.layers})
+        placed = [(e.dxf.name, e.dxf.insert.x) for e in doc.modelspace().query("INSERT")]
+        self.assertEqual([name for name, _ in placed], ["SITE", "FLOOR_L0", "FLOOR_L1", "FLOOR_L2"])
+        self.assertEqual(self.result["dxf_blocks"], [name for name, _ in placed])
+        plot_w = self.design.plot[2] - self.design.plot[0]
+        for (_, x0), (_, x1) in zip(placed, placed[1:]):
+            self.assertAlmostEqual(x1 - x0, plot_w + K.DXF_GAP_M, places=6, msg="side by side, never one on another")
+        self.assertEqual(len(doc.audit().errors), 0)
+
+    def test_each_floor_block_draws_its_walls_openings_names_and_stamp(self):
+        doc = self.dxf()
+        for level in self.design.levels:
+            floor, block = self.design.floor(level), list(doc.blocks["FLOOR_" + level["node"]])
+            walls = [e for e in block if e.dxf.layer == "A-WALL"]
+            self.assertEqual(len(walls), len(floor.wall_rects()))
+            self.assertTrue(all(e.dxftype() == "LWPOLYLINE" and e.closed for e in walls))
+            self.assertEqual(kinds(block, "A-GLAZ")["LINE"], 3 * sum(o["kind"] == "window" for o in floor.openings))
+            names = texts(block, "A-AREA-IDEN")
+            for room in floor.rooms:
+                self.assertIn(K.room_name(room), names)
+            stamp = texts(block, "A-ANNO-TEXT")
+            self.assertIn(K.STAMP_AR, stamp)
+            self.assertIn(K.STAMP_EN, stamp)
+            self.assertTrue(any(level["name"] in line and "منسوب" in line for line in stamp), stamp)
+
+    def test_each_room_is_labelled_with_its_clear_size(self):
+        # Owner: a size is the clear one, between the finished inside faces of the walls.
+        doc = self.dxf()
+        for level in self.design.levels:
+            floor = self.design.floor(level)
+            sizes = texts(doc.blocks["FLOOR_" + level["node"]], "A-ANNO-DIMS")
+            clear = RF.clear_sizes(self.building, floor.rooms)
+            for room in floor.rooms:
+                clear_w, clear_d = clear[id(room)]
+                self.assertIn("%.2f × %.2f" % (clear_w, clear_d), sizes, room.get("id"))
+                self.assertLess(clear_w, room["rect"][2])
+
+    def test_a_stair_is_drawn_on_the_floors_it_climbs_from_and_not_on_the_last(self):
+        doc = self.dxf()
+        climbs = {level["node"]: bool(self.design.stairs(level)) for level in self.design.levels}
+        self.assertEqual(climbs, {"L0": True, "L1": True, "L2": False})
+        for node, climbing in climbs.items():
+            block = list(doc.blocks["FLOOR_" + node])
+            self.assertEqual(kinds(block, "A-STAIR")["LINE"] > 3, climbing, node)
+            self.assertEqual("صعود" in texts(block, "A-STAIR"), climbing, node)
+
+    def test_the_model_has_a_node_a_storey_the_roof_the_site_and_named_cameras(self):
+        doc, binary = glb(self.path("model.glb"))
+        roots = [doc["nodes"][i] for i in doc["scenes"][0]["nodes"]]
+        self.assertEqual([n["name"] for n in roots if "camera" not in n], ["L0", "L1", "L2", "ROOF", "SITE"])
+        cameras = [n["name"] for n in roots if "camera" in n]
+        self.assertEqual(cameras[:2], ["CAM_01_من أعلى", "CAM_02_المدخل"])
+        self.assertEqual(cameras[-1], "CAM_%02d_من الخارج" % len(cameras))
+        self.assertIn(len(cameras), (4, 5, 6), "two or three cameras stand inside")
+        self.assertEqual(cameras, self.result["model"]["cameras"])
+        self.assertEqual(len(doc["cameras"]), len(cameras))
+        for node in roots:
+            if "camera" in node:
+                self.assertEqual(len(node["matrix"]), 16)
+        self.assertLessEqual({m["name"] for m in doc["materials"]}, set(K.COLORS))
+        self.assertEqual(doc["buffers"][0]["byteLength"], len(binary))
+
+    def test_every_mesh_of_the_model_is_whole_and_stands_at_its_storey(self):
+        import numpy as np
+        doc, binary = glb(self.path("model.glb"))
+
+        def array(index, dtype, width):
+            accessor = doc["accessors"][index]
+            view = doc["bufferViews"][accessor["bufferView"]]
+            self.assertLessEqual(view["byteOffset"] + view["byteLength"], len(binary))
+            return np.frombuffer(binary, dtype=dtype, count=accessor["count"] * width,
+                                 offset=view["byteOffset"]).reshape(-1, width)
+
+        elevation = {level["node"]: level["elev"] for level in self.design.levels}
+        for mesh in doc["meshes"]:
+            part = mesh["primitives"][0]
+            points = array(part["attributes"]["POSITION"], np.float32, 3)
+            normals = array(part["attributes"]["NORMAL"], np.float32, 3)
+            index = array(part["indices"], np.uint32, 1)
+            self.assertEqual(len(points), len(normals), mesh["name"])
+            self.assertEqual(len(index) % 3, 0, mesh["name"])
+            self.assertLess(int(index.max()), len(points), mesh["name"])
+            self.assertTrue(np.isfinite(points).all(), mesh["name"])
+            node = mesh["name"].split("_")[0]
+            if node in elevation and "wall" in mesh["name"]:
+                self.assertAlmostEqual(float(points[:, 1].min()), elevation[node], places=3, msg=mesh["name"])
+                self.assertLessEqual(float(points[:, 1].max()), elevation[node] + self.design.fh + 1e-3, mesh["name"])
+
+    def test_three_views_show_the_building_and_the_third_looks_into_the_ground_floor(self):
+        views = self.result["views"]
+        self.assertEqual([v["file"] for v in views], ["renders/view_%d.png" % n for n in (1, 2, 3)])
+        for view in views:
+            self.assertTrue(0.08 < view["covered"] < 0.97, view)
+        self.assertIn("السقف مرفوع", views[2]["shows"])
+        self.assertLess(views[2]["faces"], views[0]["faces"], "the roof and the storeys above are left out")
+
+    def test_two_sections_cross_each_other(self):
+        self.assertEqual(sorted(cut["line"] for cut in self.result["sections"]), ["x", "z"])
+
+
+@drawn
+class TheWarehouse(Drawn):
+    FIXTURE = "baiti_warehouse.building"
+
+    def test_one_storey_gives_one_plan_and_no_stair(self):
+        self.assertEqual([name for name in self.result["files"] if "/plan_" in name], ["renders/plan_L0.png"])
+        self.assertEqual(self.result["dxf_blocks"], ["SITE", "FLOOR_L0"])
+        self.assertEqual(self.result["model"]["nodes"], ["L0", "ROOF", "SITE"])
+        self.assertEqual(kinds(self.dxf().blocks["FLOOR_L0"], "A-STAIR"), {})
+
+    def test_acs_own_check_of_the_drawings_finds_nothing(self):
+        report = TEXT.check_outputs(self.out)
+        self.assertEqual((report["blocking"], report["advisory"]), ([], []))
+
+    def test_the_site_block_draws_the_plot_and_what_stands_on_it(self):
+        site = list(self.dxf().blocks["SITE"])
+        shapes = [f for f in self.design.features if K._feature_shape(f)]
+        self.assertGreater(len(shapes), 3)
+        self.assertEqual(kinds(site, "A-SITE")["LWPOLYLINE"], len(shapes) + 1 + bool(self.design.setbacks()))
+        self.assertIn("%.2f م" % self.design.plot[2], texts(site, "A-ANNO-DIMS"))
+
+
+@drawn
+class WhatIsDrawn(unittest.TestCase):
+    def test_a_kitchen_asked_at_5_75_by_5_50_is_labelled_5_75_by_5_50(self):
+        # The owner's example: the rect runs on the wall lines, 0.2 m wider each way.
+        rooms = [{"id": "kitchen", "name": "المطبخ", "role": "kitchen", "rect": [2, 2, 5.95, 5.70]}]
+        block = block_of(tiny(rooms))
+        self.assertIn("5.75 × 5.50", texts(block, "A-ANNO-DIMS"))
+        self.assertIn("31.6 م²", texts(block, "A-AREA-IDEN"))
+        self.assertIn("5.95 م", texts(block, "A-ANNO-DIMS"), "the overall dimension is the wall lines'")
+
+    def test_a_door_has_a_leaf_and_its_swing(self):
+        block = block_of(tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9}])))
+        self.assertEqual(kinds(block, "A-DOOR"), {"LINE": 3, "ARC": 1})
+        arc = next(e for e in block if e.dxftype() == "ARC")
+        self.assertAlmostEqual(arc.dxf.radius, 0.9)
+        self.assertAlmostEqual((arc.dxf.end_angle - arc.dxf.start_angle) % 360, 90.0)
+
+    def test_a_wide_door_has_two_leaves(self):
+        block = block_of(tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 1.6}])))
+        self.assertEqual(kinds(block, "A-DOOR"), {"LINE": 4, "ARC": 2})
+        self.assertEqual({round(e.dxf.radius, 3) for e in block if e.dxftype() == "ARC"}, {0.8})
+
+    def test_an_open_passage_is_two_jambs_and_no_leaf(self):
+        for door in ({"id": "d", "edge": "E", "offset": 2.0, "width": 1.2, "leaf": False},
+                     {"id": "d", "edge": "E", "offset": 2.0, "width": 1.2, "type": "opening"},
+                     {"id": "d", "edge": "E", "offset": 2.0, "width": 3.0}):
+            self.assertEqual(kinds(block_of(tiny(pair(doors=[door]))), "A-DOOR"), {"LINE": 2}, door)
+
+    def test_a_sliding_door_is_a_dashed_line_in_its_opening(self):
+        block = block_of(tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 1.8, "type": "sliding"}])))
+        self.assertEqual(kinds(block, "A-DOOR"), {"LINE": 3})
+        self.assertEqual([e.dxf.linetype for e in block if e.dxf.layer == "A-DOOR"].count("DASHED"), 1)
+
+    def test_a_door_listed_on_both_its_rooms_is_one_door(self):
+        block = block_of(tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9}],
+                                   other=[{"id": "d2", "edge": "W", "offset": 2.0, "width": 0.9}])))
+        self.assertEqual(kinds(block, "A-DOOR")["ARC"], 1)
+
+    def test_a_window_is_three_lines_across_the_wall(self):
+        block = block_of(tiny(pair(windows=[{"id": "w", "edge": "N", "offset": 2.0, "width": 1.5}])))
+        lines = [e for e in block if e.dxf.layer == "A-GLAZ"]
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(sorted(round(e.dxf.start.y, 3) for e in lines), [-2.1, -2.0, -1.9])
+        self.assertEqual({(round(e.dxf.start.x, 3), round(e.dxf.end.x, 3)) for e in lines}, {(3.25, 4.75)})
+
+    def test_an_opening_no_wall_carries_is_told_and_never_drawn(self):
+        rooms = pair(doors=[{"id": "far", "edge": "N", "offset": 12.0, "width": 0.9}, {"id": "bare", "width": 0.9}])
+        floor = K.Design(tiny(rooms)).floor({"template": "g"})
+        self.assertEqual(floor.skipped, [("a", "far", "no wall under its whole width"),
+                                         ("a", "bare", "no edge, offset or width")])
+        self.assertEqual(floor.openings, [])
+        self.assertEqual(kinds(block_of(tiny(rooms)), "A-DOOR"), {})
+
+    def test_a_basement_is_b1_below_l0(self):
+        levels = [{"id": "ground", "index": 0, "template": "g"}, {"id": "basement", "index": -1, "template": "b"}]
+        floors = {"g": {"rooms": pair()}, "b": {"rooms": pair()}}
+        design = K.Design(tiny(None, levels=levels, floors=floors))
+        self.assertEqual([(l["node"], l["name"], l["elev"]) for l in design.levels],
+                         [("B1", "القبو", -3.2), ("L0", "الدور الأرضي", 0.0)])
+        folder = tempfile.mkdtemp(prefix="acs-kit-")
+        try:
+            self.assertEqual(K.write_dxf(design, os.path.join(folder, "plans.dxf")), ["SITE", "FLOOR_B1", "FLOOR_L0"])
+            made = K.write_glb(design, K.build_model(design), os.path.join(folder, "model.glb"))
+            self.assertEqual(made["nodes"], ["B1", "L0", "ROOF", "SITE"])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_the_same_building_gives_the_same_model(self):
+        folder = tempfile.mkdtemp(prefix="acs-kit-")
+        try:
+            made = []
+            for name in ("one.glb", "two.glb"):
+                design = K.Design(fixture("villa_pilot.building"))
+                K.write_glb(design, K.build_model(design), os.path.join(folder, name))
+                made.append(Path(folder, name).read_bytes())
+            self.assertEqual(made[0], made[1])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_a_camera_stands_in_the_room_the_designer_names(self):
+        design = K.Design(tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9}])))
+        model = K.build_model(design, ["a"])
+        inside = [(name, eye) for name, eye, _ in model.cameras if name.endswith("_غرفة")]
+        self.assertEqual(len(inside), 1, [name for name, _, _ in model.cameras])
+        _, (x, y, z) = inside[0]
+        self.assertTrue(2 < x < 6 and 2 < z < 6, (x, z))
+        self.assertAlmostEqual(y, 1.6, places=2)
+
+    def test_a_stated_section_is_the_one_cut(self):
+        design = K.Design(fixture("villa_pilot.building"))
+        cuts = K.section_cuts(design, [("z", 12.5)])
+        self.assertEqual((cuts[0]["line"], cuts[1]["line"]), ("z", "x"))
+        self.assertLessEqual(abs(cuts[0]["at"] - 12.5), 0.9, "moved off a wall line at most")
+
+
+class TheCommandLine(unittest.TestCase):
+    def run_kit(self, *args):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            code = K.main(list(args))
+        return code, said.getvalue()
+
+    def folder(self, building=None):
+        path = tempfile.mkdtemp(prefix="acs-kit-")
+        self.addCleanup(shutil.rmtree, path, True)
+        if building is not None:
+            Path(path, "building.json").write_text(building if isinstance(building, str) else
+                                                   json.dumps(building, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_help_names_the_files_and_the_options(self):
+        code, said = self.run_kit("--help")
+        self.assertEqual(code, 0)
+        for word in ("plans.pdf", "plans.dxf", "model.glb", "--section", "--camera"):
+            self.assertIn(word, said)
+
+    def test_a_wrong_option_is_refused_before_anything_is_drawn(self):
+        for args in (("--section", "y=3"), ("--section", "z=north"), ("--section",), ("--camera",)):
+            code, said = self.run_kit(self.folder(), *args)
+            self.assertEqual(code, 2, args)
+            self.assertTrue(said.startswith("ERROR: "), said)
+
+    def test_a_building_that_cannot_be_drawn_says_why(self):
+        for building, why in ((None, "building.json cannot be read"), ("{not json", "building.json cannot be read"),
+                              ("[]", "building.json is not an object"), ({"floors": []}, "building.json has no floors"),
+                              ({"floors": {"g": {"rooms": [{"id": "a"}]}}}, "building.json has no room with a rect to draw")):
+            code, said = self.run_kit(self.folder(building))
+            self.assertEqual(code, 1, building)
+            self.assertIn("ERROR: " + why, said)
+            self.assertNotIn("Drawn.", said)
+
+    @drawn
+    def test_run_as_the_sandbox_runs_it_beside_its_two_modules_alone(self):
+        # The sandbox mounts the checks folder read-only and runs the file by its path.
+        checks, out, elsewhere = self.folder(), self.folder(), self.folder()
+        for name in ("acs_designer_draw.py", "acs_report_facts.py", "acs_drawing_text.py"):
+            shutil.copy(ROOT / name, checks)
+        rooms = pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9},
+                            {"id": "far", "edge": "N", "offset": 12.0, "width": 0.9}],
+                     windows=[{"id": "w", "edge": "N", "offset": 2.0, "width": 1.5}],
+                     other=[{"id": "front", "edge": "S", "offset": 2.0, "width": 1.0, "main": True}])
+        Path(out, "building.json").write_text(json.dumps(tiny(rooms), ensure_ascii=False), encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env.update({"PYTHONIOENCODING": "utf-8", "MPLBACKEND": "Agg"})
+        ran = subprocess.run([sys.executable, os.path.join(checks, "acs_designer_draw.py"), out, "--camera", "a",
+                              "--section", "z=4"], capture_output=True, text=True, encoding="utf-8", cwd=elsewhere,
+                             env=env, timeout=300)
+        self.assertEqual(ran.returncode, 0, ran.stdout[-800:] + ran.stderr[-800:])
+        result = json.loads(ran.stdout[:ran.stdout.rindex("}") + 1])
+        self.assertEqual(result["openings_not_drawn"],
+                         [{"level": "الدور الأرضي", "room": "a", "opening": "far", "why": "no wall under its whole width"}])
+        self.assertIn("NOTE: 1 opening(s) could not be drawn", ran.stdout)
+        self.assertTrue(ran.stdout.rstrip().endswith("look at each before you finish."))
+        self.assertEqual(result["sections"][0]["line"], "z")
+        self.assertIn("CAM_03_غرفة", result["model"]["cameras"])
+        for name in result["files"]:
+            self.assertTrue(os.path.getsize(os.path.join(out, name)) > 1000, name)
+        self.assertEqual(TEXT.check_outputs(out)["blocking"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

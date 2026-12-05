@@ -1824,3 +1824,379 @@ def write_glb(design, model, path):
 
 def d_levels(design):
     return sorted(design.levels, key=lambda l: l["index"])
+
+
+# ── plans.dxf ────────────────────────────────────────────────────────────────
+DXF_LAYERS = (("A-WALL", 7), ("A-DOOR", 30), ("A-GLAZ", 5), ("A-STAIR", 8), ("A-AREA-IDEN", 3),
+              ("A-ANNO-DIMS", 2), ("A-ANNO-TEXT", 1), ("A-SITE", 94))
+DXF_GAP_M = 6.0            # between two floors' blocks on the drawing
+
+
+def write_dxf(design, path):
+    """plans.dxf (R2018, metres): one block a floor, laid side by side from west
+    to east, and the site as its own block. In a block x runs east and y north,
+    so a point (x, z) of building.json is drawn at (x, -z).
+    Returns the blocks' names in the order they are laid."""
+    import ezdxf
+    d, t = design, design.t
+    doc = ezdxf.new("R2018", setup=True)
+    doc.units = 6                                           # metres
+    doc.header["$MEASUREMENT"] = 1
+    for name, colour in DXF_LAYERS:
+        doc.layers.add(name, color=colour)
+    if "ACS_AR" not in doc.styles:
+        doc.styles.add("ACS_AR", font="arial.ttf")
+    space = doc.modelspace()
+
+    def text(block, value, x, z, height, layer, align="MIDDLE_CENTER"):
+        from ezdxf.enums import TextEntityAlignment
+        entity = block.add_text(str(value), dxfattribs={"layer": layer, "height": height, "style": "ACS_AR"})
+        entity.set_placement((x, -z), align=getattr(TextEntityAlignment, align))
+
+    def loop(block, x0, z0, x1, z1, layer):
+        block.add_lwpolyline([(x0, -z0), (x1, -z0), (x1, -z1), (x0, -z1)], close=True, dxfattribs={"layer": layer})
+
+    def dim(block, a, b, z, label, vertical=False):
+        """A dimension as lines and text: read the same in every viewer."""
+        p0, p1 = ((z, -a), (z, -b)) if vertical else ((a, -z), (b, -z))
+        block.add_line(p0, p1, dxfattribs={"layer": "A-ANNO-DIMS"})
+        for p in (p0, p1):
+            tick = ((p[0] - 0.15, p[1]), (p[0] + 0.15, p[1])) if vertical else ((p[0], p[1] - 0.15), (p[0], p[1] + 0.15))
+            block.add_line(*tick, dxfattribs={"layer": "A-ANNO-DIMS"})
+        mid = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
+        entity = block.add_text(label, dxfattribs={"layer": "A-ANNO-DIMS", "height": 0.25, "style": "ACS_AR",
+                                                   "rotation": 90 if vertical else 0})
+        from ezdxf.enums import TextEntityAlignment
+        entity.set_placement((mid[0] - 0.2, mid[1]) if vertical else (mid[0], mid[1] + 0.2),
+                             align=TextEntityAlignment.BOTTOM_CENTER)
+
+    def stamp(block, x, z, title):
+        text(block, title, x, z, 0.45, "A-ANNO-TEXT", "TOP_LEFT")
+        text(block, STAMP_AR, x, z + 0.9, 0.28, "A-ANNO-TEXT", "TOP_LEFT")
+        text(block, STAMP_EN, x, z + 1.5, 0.24, "A-ANNO-TEXT", "TOP_LEFT")
+
+    names, cursor = [], 0.0
+    box = d.plot or d.box
+    width = (box[2] - box[0]) + DXF_GAP_M
+
+    site = doc.blocks.new("SITE")
+    if d.plot:
+        loop(site, *d.plot, "A-SITE")
+        backs = d.setbacks()
+        if backs:
+            loop(site, d.plot[0] + backs.get("W", 0.0), d.plot[1] + backs.get("N", 0.0),
+                 d.plot[2] - backs.get("E", 0.0), d.plot[3] - backs.get("S", 0.0), "A-SITE")
+        dim(site, d.plot[0], d.plot[2], d.plot[3] + 1.2, _m(d.plot[2] - d.plot[0]) + " م")
+        dim(site, d.plot[1], d.plot[3], d.plot[0] - 1.2, _m(d.plot[3] - d.plot[1]) + " م", vertical=True)
+    ground = next((l for l in d.levels if l["index"] == 0), d.levels[0])
+    for x0, z0, x1, z1 in d.floor(ground).footprint():
+        loop(site, x0, z0, x1, z1, "A-WALL")
+    for feature in d.features:
+        shape = _feature_shape(feature)
+        if not shape:
+            continue
+        kind, value = shape
+        points = ([(value[0], value[1]), (value[0] + value[2], value[1]), (value[0] + value[2], value[1] + value[3]),
+                   (value[0], value[1] + value[3])] if kind == "rect" else list(value))
+        site.add_lwpolyline([(x, -z) for x, z in points], close=kind != "line", dxfattribs={"layer": "A-SITE"})
+        label = _text(feature.get("name") or feature.get("label") or "", 40)
+        if label and kind != "line":
+            text(site, label, sum(q[0] for q in points) / len(points), sum(q[1] for q in points) / len(points), 0.3, "A-SITE")
+    stamp(site, box[0], box[3] + 2.4, "الموقع العام - " + d.name)
+    space.add_blockref("SITE", (cursor, 0.0))
+    names.append("SITE")
+    cursor += width
+
+    for level in d.levels:
+        floor, name = d.floor(level), "FLOOR_" + level["node"]
+        block = doc.blocks.new(name)
+        for x0, z0, x1, z1 in floor.wall_rects():
+            loop(block, x0, z0, x1, z1, "A-WALL")
+        for o in floor.openings:
+            along_x = o["axis"] == "x"
+            a, b, f = o["a"], o["b"], o["fixed"]
+            if o["kind"] == "window":
+                for off in (-t / 2, 0.0, t / 2):
+                    p0, p1 = ((a, -(f + off)), (b, -(f + off))) if along_x else ((f + off, -a), (f + off, -b))
+                    block.add_line(p0, p1, dxfattribs={"layer": "A-GLAZ"})
+                continue
+            for u in (a, b):                                  # the jambs
+                p0, p1 = ((u, -(f - t / 2)), (u, -(f + t / 2))) if along_x else ((f - t / 2, -u), (f + t / 2, -u))
+                block.add_line(p0, p1, dxfattribs={"layer": "A-DOOR"})
+            if o["kind"] != "door":
+                continue                                      # an open passage: its jambs and no leaf
+            if o["style"] in ("single", "double"):
+                dx, dz = INWARD[o["edge"]]
+                leaves = [(a, 1, o["w"] / 2), (b, -1, o["w"] / 2)] if o["style"] == "double" else [(a, 1, min(o["w"], 1.2))]
+                for hinge, turn, reach in leaves:
+                    hx, hz = (hinge, f) if along_x else (f, hinge)
+                    tip = (hx + dx * reach, hz + dz * reach)
+                    block.add_line((hx, -hz), (tip[0], -tip[1]), dxfattribs={"layer": "A-DOOR"})
+                    closed = (hx + turn * reach, hz) if along_x else (hx, hz + turn * reach)
+                    start = math.degrees(math.atan2(-(tip[1] - hz), tip[0] - hx))
+                    end = math.degrees(math.atan2(-(closed[1] - hz), closed[0] - hx))
+                    sweep = (end - start) % 360
+                    block.add_arc((hx, -hz), reach, start if sweep <= 180 else end, end if sweep <= 180 else start,
+                                  dxfattribs={"layer": "A-DOOR"})
+            else:                                             # a roller or a sliding door: its line in the opening
+                p0, p1 = ((a, -f), (b, -f)) if along_x else ((f, -a), (f, -b))
+                block.add_line(p0, p1, dxfattribs={"layer": "A-DOOR", "linetype": "DASHED"})
+        for room, layout in d.stairs(level):
+            for flight in layout["flights"]:
+                for u0, u1, _ in flight["steps"]:
+                    p, q = plan_point(layout, u0, flight["v0"]), plan_point(layout, u0, flight["v1"])
+                    block.add_line((p[0], -p[1]), (q[0], -q[1]), dxfattribs={"layer": "A-STAIR"})
+                last = flight["steps"][-1] if flight["steps"] else None
+                if last:
+                    p, q = plan_point(layout, last[1], flight["v0"]), plan_point(layout, last[1], flight["v1"])
+                    block.add_line((p[0], -p[1]), (q[0], -q[1]), dxfattribs={"layer": "A-STAIR"})
+            u0, u1, v = layout["up"]
+            p, q = plan_point(layout, u0, v), plan_point(layout, u1, v)
+            block.add_line((p[0], -p[1]), (q[0], -q[1]), dxfattribs={"layer": "A-STAIR"})
+            text(block, "صعود", p[0], p[1], 0.22, "A-STAIR")
+        for room in floor.rooms:
+            x, z, w, dd = room["rect"]
+            clear_w, clear_d = floor.clear[id(room)]
+            high = max(0.14, min(0.3, w / 9, dd / 5))
+            text(block, room_name(room), x + w / 2, z + dd / 2 - high * 0.9, high, "A-AREA-IDEN")
+            text(block, "%.1f م²" % (clear_w * clear_d), x + w / 2, z + dd / 2 + high * 0.7, high * 0.8, "A-AREA-IDEN")
+            text(block, "%s × %s" % (_m(clear_w), _m(clear_d)), x + w / 2, z + dd / 2 + high * 2.1, high * 0.75, "A-ANNO-DIMS")
+        bounds = floor.bounds()
+        dim(block, bounds[0], bounds[2], bounds[3] + 1.4, _m(bounds[2] - bounds[0]) + " م")
+        dim(block, bounds[1], bounds[3], bounds[0] - 1.4, _m(bounds[3] - bounds[1]) + " م", vertical=True)
+        stamp(block, bounds[0], bounds[3] + 2.6, level["name"] + " - " + d.name + " - منسوب " + level_text(level["elev"]))
+        space.add_blockref(name, (cursor, 0.0))
+        names.append(name)
+        cursor += width
+    doc.saveas(path)
+    return names
+
+
+# ── views: the model seen from its cameras ───────────────────────────────────
+VIEW_PX = (1600, 1000)
+VIEW_SAMPLES = 2                       # each pixel is the mean of 2 × 2 samples
+VIEW_LIGHT = (0.45, 0.80, 0.40)        # from the south-east, above
+VIEW_SKY = ((0.86, 0.91, 0.96), (0.98, 0.98, 0.97))     # top of the picture, horizon
+VIEW_NEAR_M = 0.3
+
+
+def _clip_near(points, near):
+    """A polygon in camera space (x right, y up, z ahead) cut at z = near."""
+    out = []
+    for i, p in enumerate(points):
+        q = points[(i + 1) % len(points)]
+        if p[2] >= near:
+            out.append(p)
+        if (p[2] >= near) != (q[2] >= near):
+            k = (near - p[2]) / (q[2] - p[2])
+            out.append((p[0] + k * (q[0] - p[0]), p[1] + k * (q[1] - p[1]), near))
+    return out
+
+
+def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
+    """One PNG of the model from eye to target: every face hidden or seen by its
+    depth at each sample (no sorting), shaded by the sun, edges drawn in ink.
+    ``hide`` names the nodes left out (the roof, for the cut-away view)."""
+    import numpy as np
+    W, H = VIEW_PX[0] * VIEW_SAMPLES, VIEW_PX[1] * VIEW_SAMPLES
+    eye = np.asarray(eye, dtype=np.float64)
+    f = np.asarray(target, dtype=np.float64) - eye
+    f /= np.linalg.norm(f) or 1.0
+    r = np.cross(f, (0.0, 1.0, 0.0))
+    r = r / np.linalg.norm(r) if np.linalg.norm(r) > 1e-9 else np.array((1.0, 0.0, 0.0))
+    u = np.cross(r, f)
+    basis = np.stack((r, u, f))                                 # world -> camera
+    scale = (W / 2) / math.tan(math.radians(fov_deg) / 2)
+    light = np.asarray(VIEW_LIGHT) / np.linalg.norm(VIEW_LIGHT)
+
+    faces = []                                                  # (camera-space corners, colour, id)
+    shown = [b for b in model.boxes if b[0] not in hide]
+    if shown:
+        quads, normals = _quads([b[2:] for b in shown])
+        centres = quads.mean(axis=2)                            # (n, 6, 3)
+        facing = np.einsum("nfk,fk->nf", eye - centres, normals) > 0
+        shade = 0.52 + 0.48 * np.clip(normals @ light, 0.0, 1.0) + 0.06 * np.clip(-(normals @ light), 0.0, 1.0)
+        for i, b in enumerate(shown):
+            colour = np.asarray(COLORS.get(b[1], COLORS.get("wall", (0.8, 0.8, 0.8, 1.0)))[:3])
+            for j in range(6):
+                if facing[i, j]:
+                    faces.append(((quads[i, j] - eye) @ basis.T, colour * min(1.0, shade[j]), len(faces) + 1))
+    up = 0.52 + 0.48 * max(0.0, float(light[1]))
+    for node, material, points, y in model.tops:
+        if node in hide or eye[1] <= y or len(points) < 3:
+            continue
+        colour = np.asarray(COLORS.get(material, (0.8, 0.8, 0.8, 1.0))[:3]) * min(1.0, up)
+        ident = len(faces) + 1
+        for ia, ib, ic in _triangles(points):
+            corners = np.array([(points[k][0], y, points[k][1]) for k in (ia, ib, ic)], dtype=np.float64)
+            faces.append(((corners - eye) @ basis.T, colour, ident))
+
+    depth = np.zeros((H, W), dtype=np.float64)                   # 1 / distance ahead: larger is nearer
+    ids = np.zeros((H, W), dtype=np.int32)
+    rows = np.linspace(0.0, 1.0, H)[:, None, None]
+    image = (np.asarray(VIEW_SKY[0]) * (1 - rows) + np.asarray(VIEW_SKY[1]) * rows) * np.ones((1, W, 1))
+    for corners, colour, ident in faces:
+        poly = _clip_near([tuple(p) for p in corners], VIEW_NEAR_M) if corners[:, 2].min() < VIEW_NEAR_M else corners
+        if len(poly) < 3:
+            continue
+        poly = np.asarray(poly)
+        sx = W / 2 + scale * poly[:, 0] / poly[:, 2]
+        sy = H / 2 - scale * poly[:, 1] / poly[:, 2]
+        x0, x1 = max(0, int(math.floor(sx.min()))), min(W, int(math.ceil(sx.max())) + 1)
+        y0, y1 = max(0, int(math.floor(sy.min()))), min(H, int(math.ceil(sy.max())) + 1)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        area = sum(sx[i] * sy[(i + 1) % len(poly)] - sx[(i + 1) % len(poly)] * sy[i] for i in range(len(poly)))
+        if abs(area) < 1e-9:
+            continue
+        gx = np.arange(x0, x1, dtype=np.float64)[None, :] + 0.5
+        gy = np.arange(y0, y1, dtype=np.float64)[:, None] + 0.5
+        inside = np.ones((y1 - y0, x1 - x0), dtype=bool)
+        sign = 1.0 if area > 0 else -1.0
+        for i in range(len(poly)):
+            j = (i + 1) % len(poly)
+            inside &= sign * ((sx[j] - sx[i]) * (gy - sy[i]) - (sy[j] - sy[i]) * (gx - sx[i])) >= -1e-9
+        if not inside.any():
+            continue
+        # 1/z is a plane over the picture: solve it from three corners that span it.
+        system = np.column_stack((sx[:3], sy[:3], np.ones(3)))
+        if abs(np.linalg.det(system)) < 1e-9:
+            system = np.column_stack((sx[-3:], sy[-3:], np.ones(3)))
+            if abs(np.linalg.det(system)) < 1e-9:
+                continue
+            plane = np.linalg.solve(system, 1.0 / poly[-3:, 2])
+        else:
+            plane = np.linalg.solve(system, 1.0 / poly[:3, 2])
+        inv = plane[0] * gx + plane[1] * gy + plane[2]
+        zone = depth[y0:y1, x0:x1]
+        win = inside & (inv > zone * (1 + 1e-7) + 1e-12)
+        if not win.any():
+            continue
+        zone[win] = inv[win]
+        ids[y0:y1, x0:x1][win] = ident
+        image[y0:y1, x0:x1][win] = colour
+
+    # Ink where one face ends and another begins, or the distance jumps.
+    edge = np.zeros((H, W), dtype=bool)
+    far = np.where(depth > 0, 1.0 / np.maximum(depth, 1e-12), 0.0)
+    for axis in (0, 1):
+        a, b = (ids[1:, :], ids[:-1, :]) if axis == 0 else (ids[:, 1:], ids[:, :-1])
+        da, db = (far[1:, :], far[:-1, :]) if axis == 0 else (far[:, 1:], far[:, :-1])
+        jump = (a != b) & ((a == 0) | (b == 0) | (np.abs(da - db) > 0.02 * np.minimum(np.where(da > 0, da, db), np.where(db > 0, db, da)) + 0.02))
+        crease = (a != b) & (a != 0) & (b != 0)
+        line = jump | crease
+        if axis == 0:
+            edge[1:, :] |= line
+        else:
+            edge[:, 1:] |= line
+    image[edge] = image[edge] * 0.35 + np.array((0.16, 0.16, 0.18)) * 0.65
+    small = image.reshape(VIEW_PX[1], VIEW_SAMPLES, VIEW_PX[0], VIEW_SAMPLES, 3).mean(axis=(1, 3))
+
+    import acs_drawing_text
+    acs_drawing_text.install()
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    fig = Figure(figsize=(VIEW_PX[0] / 100, VIEW_PX[1] / 100), dpi=100)
+    FigureCanvasAgg(fig)
+    ax = fig.add_axes((0, 0, 1, 1))
+    ax.imshow(np.clip(small, 0.0, 1.0), interpolation="nearest", aspect="auto")
+    ax.set_axis_off()
+    if title:
+        fig.text(0.985, 0.965, title, ha="right", va="top", fontsize=17, color="#1e2a2a", fontweight="bold",
+                 bbox={"boxstyle": "round,pad=0.35", "facecolor": "white", "edgecolor": "#c9c5b8", "alpha": 0.92})
+    fig.savefig(path, dpi=100)
+    fig.clear()
+    return {"faces": len(faces), "covered": float((ids > 0).mean())}
+
+
+def render_views(design, model, renders):
+    """renders/view_1.png (from the entrance side), view_2.png (from the far
+    corner) and view_3.png (from above with the roof off, and the storeys above
+    the ground left out so its rooms are seen). Returns what each shows."""
+    d = design
+    upper = {l["node"] for l in d.levels if l["index"] > 0}
+    shots = (("view_1", "منظر من جهة المدخل", _orbit(d, 28, 17, margin=1.3), ()),
+             ("view_2", "منظر من الجهة المقابلة", _orbit(d, 208, 20, margin=1.3), ()),
+             ("view_3", "منظر علوي والسقف مرفوع - " + next((l["name"] for l in d.levels if l["index"] == 0), d.levels[0]["name"]),
+              _orbit(d, 25, 58, margin=1.22), {"ROOF"} | upper))
+    out = []
+    for name, title, (eye, target), hide in shots:
+        info = render_view(model, eye, target, os.path.join(renders, name + ".png"), hide=hide, title=title)
+        out.append({"file": "renders/" + name + ".png", "shows": title, **info})
+    return out
+
+
+# ── everything, from one building.json ───────────────────────────────────────
+def draw(outputs=OUTPUTS, sections=(), cameras=()):
+    """Draw every file from <outputs>/building.json. Returns what was made and
+    what to look at; raises DrawingError with the reason when it cannot."""
+    source = os.path.join(outputs, "building.json")
+    try:
+        with open(source, encoding="utf-8") as handle:
+            building = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise DrawingError("building.json cannot be read: %s" % exc)
+    if not isinstance(building, dict):
+        raise DrawingError("building.json is not an object")
+    design = Design(building)
+    cuts = section_cuts(design, sections)
+    renders = os.path.join(outputs, "renders")
+    os.makedirs(renders, exist_ok=True)
+    sheets = draw_sheets(design, outputs, cuts)
+    blocks = write_dxf(design, os.path.join(outputs, "plans.dxf"))
+    model = build_model(design, cameras)
+    glb = write_glb(design, model, os.path.join(outputs, "model.glb"))
+    views = render_views(design, model, renders)
+    skipped = [{"level": level["name"], "room": room, "opening": opening, "why": why}
+               for level in design.levels for room, opening, why in design.floor(level).skipped]
+    return {"version": VERSION,
+            "files": ["plans.pdf", "plans.dxf", "model.glb"] + ["renders/%s.png" % name for name in sheets]
+                     + [v["file"] for v in views],
+            "sheets": sheets, "dxf_blocks": blocks, "model": glb, "views": views,
+            "sections": [{"line": c["line"], "at": c["at"]} for c in cuts],
+            "openings_not_drawn": skipped}
+
+
+def main(argv=None):
+    """python3 acs_designer_draw.py [outputs] [--section z=12.5] [--section x=8] [--camera <room id>]"""
+    args = list(sys.argv[1:] if argv is None else argv)
+    outputs, sections, cameras = OUTPUTS, [], []
+    while args:
+        arg = args.pop(0)
+        if arg in ("--section", "--camera"):
+            if not args:
+                print("ERROR: %s needs a value" % arg)
+                return 2
+            value = args.pop(0)
+            if arg == "--camera":
+                cameras.append(value)
+                continue
+            line, _, at = value.partition("=")
+            try:
+                at = _f(float(at))
+            except ValueError:
+                at = None
+            if line not in ("x", "z") or at is None:
+                print("ERROR: --section takes x=<metres> or z=<metres>")
+                return 2
+            sections.append((line, at))
+        elif arg in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        else:
+            outputs = arg
+    try:
+        result = draw(outputs, sections[:2], cameras[:3])
+    except DrawingError as exc:
+        print("ERROR: " + str(exc))
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    if result["openings_not_drawn"]:
+        print("NOTE: %d opening(s) could not be drawn; each is listed above with the reason. "
+              "Correct building.json and run again." % len(result["openings_not_drawn"]))
+    print("Drawn. Open the PNGs under renders/ and look at each before you finish.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

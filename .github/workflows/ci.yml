@@ -115,6 +115,7 @@ jobs:
                    tests/remediation/test_failures_visible.py \
                    tests/remediation/test_plan_dxf.py \
                    tests/remediation/test_designer_deliverables.py \
+                   tests/remediation/test_designer_draw_kit.py \
                    tests/remediation/test_photoreal.py \
                    tests/remediation/test_photoreal_album_video.py \
                    tests/remediation/test_photoreal_ledger.py \
