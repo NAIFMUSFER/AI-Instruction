@@ -56,6 +56,10 @@ DIST = {
     "fontTools": "fonttools",
     "ezdxf": "ezdxf",
     "ifcopenshell": "ifcopenshell",
+    # The designer's drawing kit draws with matplotlib, and its test draws with
+    # the kit. Not a server dependency (the server only uploads the kit to the
+    # sandbox), so the job that runs the test pins it on its own install line.
+    "matplotlib": "matplotlib",
 }
 
 # Dependencies intentionally supplied by another exact-pinned distribution.
