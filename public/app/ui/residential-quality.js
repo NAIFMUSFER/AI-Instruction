@@ -58,6 +58,17 @@ async function acsApplyResidentialQuality(building, token) {
       architectural_detail:true,mobile,issues:[]};
     return ACS_RQ_LAST;
   }
+  /* The visitor shell, and the member's model tools that open in it, light the model
+     themselves (PQ_GUEST_BOUNCE). The automatic presentation on top of that light
+     washed a restored project out to white on every device with a real GPU (owner's
+     phone, 2026-12-04, V-105); a software browser never applied it, and the first draw
+     of a brief or an opened file never asks for it. One look on every device, before
+     and after a reload. Both panels stay usable by hand. */
+  if(A.guest){
+    ACS_RQ_LAST={applied:false,type,reason:'guest_shell_lighting',pbr:false,
+      architectural_detail:false,mobile,issues:[]};
+    return ACS_RQ_LAST;
+  }
   // Recovered typed drafts must not undo the measured initial software budget.
   // This policy owns automatic enhancements only; manual PBR/detail stay usable.
   let softwareBudget=false;
