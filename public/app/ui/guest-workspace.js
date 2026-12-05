@@ -185,7 +185,8 @@ async function openGuestWorkspace() {
     $('guestExampleLink').hidden = !namedDraft;
     for (const id of ['guestPlan','guestExport','guestInterior','guestDetail','guestFloors']) $(id).hidden = !model;
   }
-  const exampleDraft = A_AUTH_SCOPE().startsWith('acs_guest_apartment_20x25_');
+  // The member's studio has no storage of its own (its scope is null): not an example's draft.
+  const exampleDraft = /^acs_guest_apartment_20x25_v[12]$/.test(A_AUTH_SCOPE() || '');
   $('guestStorageNote').hidden = !exampleDraft;
   if (exampleDraft) $('guestSignin').href = '/?signin=1&example=apartment-20x25';
   document.addEventListener('click', event => {
