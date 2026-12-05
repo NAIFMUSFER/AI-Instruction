@@ -345,33 +345,39 @@ class KeptDraft(unittest.TestCase):
     nothing was saved. A confirmed floor program has no fallback that fits it,
     so the paid plan is now kept as a draft that the review blocks."""
 
-    class DoorlessBedroom(Provider):
+    class WindowOverTheDoor(Provider):
+        """A finding no free step cures: a window laid over a bedroom's door. (A bedroom
+        that comes back with no door is given one for free now: test_openings_free_repairs.)"""
         def __call__(self, text, **kw):
             out = super().__call__(text, **kw)
             if kw['stage'] == 'detail':
                 context = json.loads(text)
                 if context['target_template'] == 'level_1':
                     target = next(r['id'] for r in context['all_rooms'] if r['role'] == 'bedroom')
-                    self.doorless = target
+                    self.flawed = target
                     value = json.loads(out)
                     for row in value['rooms']:
-                        if row['id'] == target:
-                            row['doors'] = []   # never corrected by this stub
+                        if row['id'] == target:   # never corrected by this stub
+                            door = row['doors'][0]
+                            row['windows'] = [{'edge': door['edge'], 'offset': door['offset'], 'width': 1.0,
+                                               'height': 1.2, 'sill': 0.9}]
                     out = json.dumps(value, ensure_ascii=False)
             return out
 
     def test_budget_out_during_correction_keeps_the_detailed_plan(self):
-        provider = self.DoorlessBedroom()
+        provider = self.WindowOverTheDoor()
         out = generate(provider, budget=7)
         self.assertEqual([c[0] for c in provider.calls], ['plan_chunk'] * 3 + ['repair'] + ['detail'] * 3)
         rooms = {r['id']: r for f in out['building']['floors'].values() for r in f['rooms']}
-        self.assertEqual(rooms[provider.doorless]['doors'], [])
+        flawed = rooms[provider.flawed]
+        self.assertEqual((flawed['windows'][0]['edge'], flawed['windows'][0]['offset']),
+                         (flawed['doors'][0]['edge'], flawed['doors'][0]['offset']))
         self.assertTrue(all('doors' in r for r in rooms.values()), 'every room has had its openings call')
         result = review(out['building'])
         self.assertFalse(result['can_approve'], 'what remains blocks approval in the review')
 
     def test_corrections_still_run_while_calls_remain(self):
-        provider = self.DoorlessBedroom()
+        provider = self.WindowOverTheDoor()
         out = generate(provider, budget=12)
         self.assertGreater([c[0] for c in provider.calls].count('detail'), 3, 'the corrective pass still runs')
         self.assertFalse(review(out['building'])['can_approve'])
