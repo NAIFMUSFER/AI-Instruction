@@ -178,7 +178,8 @@ let lastBuilding=null;
 function guestIsWarehouse(){return String(lastBuilding?.meta?.type).toLowerCase()==='warehouse';}
 function guestViewState(){
   return {mode:guestCameraMode,floorKey:floorSel==='all'?null:floorSel,focusSource:guestFocusTarget?.source??null,
-    orbitMaxPolar:orbit.maxPolarAngle,cameraY:camera.position.y,targetY:orbit.target.y,groundY:ground?.position.y??0};
+    orbitMaxPolar:orbit.maxPolarAngle,cameraY:camera.position.y,targetY:orbit.target.y,groundY:ground?.position.y??0,
+    lookAcross:Math.hypot(camera.position.x-orbit.target.x,camera.position.z-orbit.target.z),focusClear:guestFocusTarget?.seen??null};
 }
 function guestViewport(){
   const width=renderer.domElement.clientWidth||innerWidth,height=renderer.domElement.clientHeight||innerHeight;
@@ -215,8 +216,8 @@ function guestFrame(){
 function guestView(name,floorKey,roomId){
   if(!window.ACS?.guest||!model||!['exterior','street','aerial','top','cutaway','detail','interior'].includes(name))return false;
   const close=name==='detail'||name==='interior';
-  // the view never stands inside a piece of staged furniture
-  const blocked=(x,z)=>!!(stagingOn&&guestStaging)&&guestStaging.colliders.some(c=>x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3);
+  // the view never stands inside a piece of staged furniture on the storey it stands on
+  const blocked=(x,z,floor)=>!!(stagingOn&&guestStaging)&&guestStaging.colliders.some(c=>(!floor||c.floor===floor)&&x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3);
   const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked}:null;
   const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;

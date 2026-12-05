@@ -9,7 +9,9 @@
 //  - circulation (stairs, lift, corridors) is not offered; an apartment building's rooms follow
 //    the name of their dwelling, the way in first;
 //  - the line sits above the phone's dock and under the building, and leaves for a walk;
-//  - a warehouse's zones are entered too, not only its first rack aisle.
+//  - a warehouse's zones are entered too, not only its first rack aisle;
+//  - each room is seen across, never at its floor (a balcony or a porch along its length), and a
+//    dining table's edge a step in front is stepped around.
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
@@ -40,6 +42,7 @@ async function run(browser,size){
   return {levels:b.levels.map(l=>({index:l.index,kind:l.kind||null,template:l.template})),
    rooms:Object.fromEntries(Object.entries(b.floors).map(([t,f])=>[t,f.rooms.map(r=>({id:r.id,role:r.role,unit:r.unit_id||null}))]))};
  });
+ const roleOf=Object.fromEntries(Object.values(model.rooms).flat().map(r=>[r.id,r.role]));
 
  // outside: no line
  let now=await bar(page);
@@ -66,6 +69,28 @@ async function run(browser,size){
  assert.equal(now.pageWide,false,`${size.name}: the page does not scroll sideways`);
  assert.ok(now.box.left>=0&&now.box.right<=now.width&&now.box.top>now.bannerBottom,`${size.name}: the line is on screen under the bar: ${JSON.stringify(now.box)}`);
  if(now.dockTop!=null)assert.ok(now.box.bottom<=now.dockTop,`${size.name}: the line sits above the dock (${now.box.bottom} <= ${now.dockTop})`);
+
+ // every room of the two lower storeys, with the show furnished: seen across, never at its floor
+ await page.waitForFunction(()=>{const s=window.ACS.stagingState?.();return s&&s.ready&&!s.pending;});
+ const looks=await page.evaluate(()=>{
+  const out=[];
+  for(const key of ['F0','F1']){
+   window.ACS.guestView('cutaway',key);
+   for(const b of [...document.querySelectorAll('#guestTourRooms [data-room]')]){
+    const ok=window.ACS.guestView('interior',key,b.dataset.room),v=window.ACS.guestViewState();
+    out.push({key,id:b.dataset.room,ok,source:v.focusSource,drop:v.cameraY-v.targetY,across:v.lookAcross,clear:v.focusClear});
+   }
+  }
+  window.ACS.guestView('cutaway','F0');
+  return out;
+ });
+ assert.ok(looks.length>=20&&looks.every(l=>l.ok!==false&&l.source===l.key+'|'+l.id),`${size.name}: every room offered is entered: ${JSON.stringify(looks.filter(l=>l.ok===false||l.source!==l.key+'|'+l.id))}`);
+ const steep=looks.filter(l=>!(l.across>0)||l.drop/l.across>.8);
+ assert.deepEqual(steep.map(l=>l.id),[],`${size.name}: no room is seen at its floor: ${JSON.stringify(steep)}`);
+ const shallow=looks.filter(l=>/^(balcony|porch)$/.test(roleOf[l.id]));
+ assert.ok(shallow.length>=2&&shallow.every(l=>l.across>=1.5),`${size.name}: a balcony or a porch is seen along its length: ${JSON.stringify(shallow)}`);
+ const dining=looks.filter(l=>l.key==='F0'&&roleOf[l.id]==='dining');
+ assert.ok(dining.length>=2&&dining.every(l=>l.clear>=1),`${size.name}: the dining table is not a step in front of the eye: ${JSON.stringify(dining)}`);
 
  // a name: inside that room
  const living=now.rooms.find(r=>/living/.test(r.id));
