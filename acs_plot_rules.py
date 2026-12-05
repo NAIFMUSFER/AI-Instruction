@@ -549,7 +549,7 @@ def prompt_text(rules, ground_template=None, typical_template=None):
         lines.append('- قالب الدور الأرضي' + (' (' + ground_template + ')' if ground_template else '')
                      + ' مستقل عن قالب الدور المتكرر' + (' (' + typical_template + ')' if typical_template else '')
                      + '. الدور المتكرر بلا باب خارجي وبلا بهو مدخل؛ فراغه المشترك بسطة/ردهة الدرج (role=lobby) '
-                     'ملاصقة للدرج.')
+                     'ملاصقة للدرج، بمستطيل خاص بها لا يتداخل مع مستطيل الدرج ولا المصعد.')
         if rules['landing_entries']:
             lines.append('- مدخل كل شقة في الأدوار المتكررة يفتح مباشرة على بسطة الدرج (ردهة لا يزيد طولها عن '
                          + _fmt(LANDING_MAX_M) + ' م)، لا على ممر طويل، ولا تترك ممرًا مشتركًا مسدود النهاية.')
@@ -580,7 +580,8 @@ stated buildable envelope rectangle and leave the setbacks empty. The ground
 storey uses its own template with the building entrance lobby and its external
 door on a street side. Upper storeys use a typical template with no external
 door and no entrance lobby: their common space is the stair landing (role
-lobby) beside the stairs. With up to two apartments per storey the lobby or
+lobby) beside the stairs, a rectangle of its own that overlaps neither the
+stairs nor the lift. With up to two apartments per storey the lobby or
 landing is the common circulation and each apartment's own entrance opens onto
 it next to its majlis; add a common corridor only for more apartments, and
 never when entries from the landing are requested.'''

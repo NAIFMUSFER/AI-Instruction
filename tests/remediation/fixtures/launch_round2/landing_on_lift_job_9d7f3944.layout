@@ -1,0 +1,680 @@
+{
+ "meta": {
+  "assumptions": [
+   "ارتفاع الدور 3.2 م، وارتفاع الجدار 3 م وسماكته 0.2 م قيم أولية للمراجعة.",
+   "توزيع متماثل للشقق ذات برنامج الغرف نفسه. قالب للدور الأرضي ببهو المدخل، وقالب متكرر للأدوار العليا ببسطة الدرج دون باب خارجي."
+  ],
+  "acs_plan_contract": "acs.plan-chunks/1.0.0",
+  "acs_manifest_source": "confirmed_apartment_program",
+  "acs_plan_report": {
+   "capped": false,
+   "contract": "acs.plan-chunks/1.0.0",
+   "strategy": null,
+   "chunk_size": 60,
+   "size_class": null,
+   "issue_codes": {},
+   "capped_zones": 0,
+   "chunk_budget": 16000,
+   "failed_chunks": [],
+   "outline_zones": 46,
+   "chunks_executed": 3,
+   "chunk_count_planned": 2,
+   "measured_zone_tokens": 539,
+   "estimated_zone_tokens": 156
+  }
+ },
+ "site": {
+  "d": 25.0,
+  "w": 20.0
+ },
+ "floors": {
+  "residential_2": {
+   "rooms": [
+    {
+     "id": "residential_2_apartment_1_bedroom_1",
+     "name": "غرفة نوم رئيسية",
+     "rect": [
+      3.2,
+      7.6,
+      3.6,
+      4.0
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "غرفة نوم رئيسية 4.5×4 م مع دورة مياه خاصة"
+    },
+    {
+     "id": "residential_2_apartment_1_bedroom_2",
+     "name": "غرفة نوم ثانية",
+     "rect": [
+      3.2,
+      4.6,
+      3.3,
+      3.0
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "غرفة نوم ثانية"
+    },
+    {
+     "id": "residential_2_apartment_1_bedroom_3",
+     "name": "غرفة نوم ثالثة",
+     "rect": [
+      3.2,
+      2.0,
+      3.3,
+      2.6
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "غرفة نوم ثالثة"
+    },
+    {
+     "id": "residential_2_apartment_1_living_1",
+     "name": "صالة",
+     "rect": [
+      3.2,
+      14.8,
+      5.8,
+      4.2
+     ],
+     "role": "living",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "صالة 5×4 م أوسع"
+    },
+    {
+     "id": "residential_2_apartment_1_kitchen_1",
+     "name": "مطبخ",
+     "rect": [
+      3.2,
+      11.6,
+      3.7,
+      3.2
+     ],
+     "role": "kitchen",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "مطبخ 3.5×3 م"
+    },
+    {
+     "id": "residential_2_apartment_1_bathroom_1",
+     "name": "دورة مياه الرئيسية",
+     "rect": [
+      6.8,
+      8.1,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "دورة مياه ملحقة بغرفة النوم الرئيسية"
+    },
+    {
+     "id": "residential_2_apartment_1_bathroom_2",
+     "name": "دورة مياه ثانية",
+     "rect": [
+      6.9,
+      11.6,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "دورة مياه ثانية"
+    },
+    {
+     "id": "residential_2_apartment_1_bathroom_3",
+     "name": "دورة مياه ثالثة",
+     "rect": [
+      6.5,
+      5.1,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "دورة مياه ثالثة"
+    },
+    {
+     "id": "residential_2_apartment_1_corridor_1",
+     "name": "ممر الشقة",
+     "rect": [
+      2.0,
+      2.0,
+      1.2,
+      15.5
+     ],
+     "role": "corridor",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "ممر داخلي يربط غرف الشقة الأولى"
+    },
+    {
+     "id": "residential_2_apartment_1_entrance",
+     "name": "مدخل الشقة",
+     "rect": [
+      2.0,
+      17.5,
+      1.2,
+      1.5
+     ],
+     "role": "entrance",
+     "walls": "full",
+     "unit_id": "apartment_1",
+     "brief": "مدخل الشقة الأولى من سطة الدرج"
+    },
+    {
+     "id": "residential_2_apartment_2_bedroom_1",
+     "name": "غرفة نوم رئيسية",
+     "rect": [
+      13.2,
+      7.6,
+      3.6,
+      4.0
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_2",
+     "brief": "غرفة نوم رئيسية 4.5×4 م مع دورة مياه خاصة"
+    },
+    {
+     "id": "residential_2_apartment_2_bedroom_2",
+     "name": "غرفة نوم ثانية",
+     "rect": [
+      13.5,
+      4.6,
+      3.3,
+      3.0
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_2",
+     "brief": "غرفة نوم ثانية"
+    },
+    {
+     "id": "residential_2_apartment_2_bedroom_3",
+     "name": "غرفة نوم ثالثة",
+     "rect": [
+      13.5,
+      2.0,
+      3.3,
+      2.6
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_2",
+     "brief": "غرفة نوم ثالثة"
+    },
+    {
+     "id": "residential_2_apartment_2_living_1",
+     "name": "صالة",
+     "rect": [
+      11.0,
+      14.8,
+      5.8,
+      4.2
+     ],
+     "role": "living",
+     "walls": "full",
+     "unit_id": "apartment_2",
+     "brief": "صالة 5×4 م أوسع"
+    },
+    {
+     "id": "residential_2_apartment_2_kitchen_1",
+     "name": "مطبخ",
+     "rect": [
+      13.1,
+      11.6,
+      3.7,
+      3.2
+     ],
+     "role": "kitchen",
+     "walls": "full",
+     "unit_id": "apartment_2",
+     "brief": "مطبخ 3.5×3 م"
+    },
+    {
+     "id": "residential_2_apartment_2_bathroom_1",
+     "name": "دورة مياه الرئيسية",
+     "rect": [
+      11.4,
+      8.1,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_2",
+     "brief": "دورة مياه ملحقة بغرفة النوم الرئيسية"
+    },
+    {
+     "id": "residential_2_apartment_2_bathroom_2",
+     "name": "دورة مياه ثانية",
+     "rect": [
+      11.3,
+      11.6,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_2",
+     "brief": "دورة مياه ثانية"
+    },
+    {
+     "id": "residential_2_apartment_2_bathroom_3",
+     "name": "دورة مياه 3",
+     "rect": [
+      11.7,
+      5.1,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_apartment_2_corridor_1",
+     "name": "ممر الشقة",
+     "rect": [
+      16.8,
+      2.0,
+      1.2,
+      15.5
+     ],
+     "role": "corridor",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_apartment_2_entrance",
+     "name": "مدخل الشقة",
+     "rect": [
+      16.8,
+      17.5,
+      1.2,
+      1.5
+     ],
+     "role": "entrance",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_landing",
+     "name": "بسطة الدرج",
+     "rect": [
+      9.0,
+      13.5,
+      2.0,
+      2.5
+     ],
+     "role": "lobby",
+     "walls": "full"
+    },
+    {
+     "id": "residential_2_stairs",
+     "name": "درج",
+     "rect": [
+      9.0,
+      16.0,
+      2.0,
+      3.0
+     ],
+     "role": "stairs",
+     "walls": "full",
+     "core_id": "stairs_core"
+    },
+    {
+     "id": "residential_2_elevator",
+     "name": "مصعد",
+     "rect": [
+      9.0,
+      13.5,
+      2.0,
+      2.5
+     ],
+     "role": "elevator",
+     "walls": "full",
+     "core_id": "elevator_core"
+    }
+   ]
+  },
+  "residential_2_ground": {
+   "rooms": [
+    {
+     "id": "residential_2_ground_lobby",
+     "name": "بهو المدخل",
+     "rect": [
+      2.0,
+      19.0,
+      16.0,
+      3.0
+     ],
+     "role": "entrance",
+     "walls": "full"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_bedroom_1",
+     "name": "غرفة نوم رئيسية",
+     "rect": [
+      3.2,
+      7.6,
+      3.6,
+      4.0
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_bedroom_2",
+     "name": "غرفة نوم 2",
+     "rect": [
+      3.2,
+      4.6,
+      3.3,
+      3.0
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_bedroom_3",
+     "name": "غرفة نوم 3",
+     "rect": [
+      3.2,
+      2.0,
+      3.3,
+      2.6
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_living_1",
+     "name": "الصالة",
+     "rect": [
+      3.2,
+      14.8,
+      5.8,
+      4.2
+     ],
+     "role": "living",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_kitchen_1",
+     "name": "المطبخ",
+     "rect": [
+      3.2,
+      11.6,
+      3.7,
+      3.2
+     ],
+     "role": "kitchen",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_bathroom_1",
+     "name": "دورة مياه الرئيسية",
+     "rect": [
+      6.8,
+      8.1,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_bathroom_2",
+     "name": "دورة مياه 2",
+     "rect": [
+      6.9,
+      11.6,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_bathroom_3",
+     "name": "دورة مياه 3",
+     "rect": [
+      6.5,
+      5.1,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_corridor_1",
+     "name": "ممر الشقة",
+     "rect": [
+      2.0,
+      2.0,
+      1.2,
+      15.5
+     ],
+     "role": "corridor",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_1_entrance",
+     "name": "مدخل الشقة",
+     "rect": [
+      2.0,
+      17.5,
+      1.2,
+      1.5
+     ],
+     "role": "entrance",
+     "walls": "full",
+     "unit_id": "apartment_1"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_bedroom_1",
+     "name": "غرفة نوم رئيسية",
+     "rect": [
+      13.2,
+      7.6,
+      3.6,
+      4.0
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_bedroom_2",
+     "name": "غرفة نوم 2",
+     "rect": [
+      13.5,
+      4.6,
+      3.3,
+      3.0
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_bedroom_3",
+     "name": "غرفة نوم 3",
+     "rect": [
+      13.5,
+      2.0,
+      3.3,
+      2.6
+     ],
+     "role": "bedroom",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_living_1",
+     "name": "الصالة",
+     "rect": [
+      11.0,
+      14.8,
+      5.8,
+      4.2
+     ],
+     "role": "living",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_kitchen_1",
+     "name": "المطبخ",
+     "rect": [
+      13.1,
+      11.6,
+      3.7,
+      3.2
+     ],
+     "role": "kitchen",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_bathroom_1",
+     "name": "دورة مياه الرئيسية",
+     "rect": [
+      11.4,
+      8.1,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_bathroom_2",
+     "name": "دورة مياه 2",
+     "rect": [
+      11.3,
+      11.6,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_bathroom_3",
+     "name": "دورة مياه 3",
+     "rect": [
+      11.7,
+      5.1,
+      1.8,
+      2.5
+     ],
+     "role": "bathroom",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_corridor_1",
+     "name": "ممر الشقة",
+     "rect": [
+      16.8,
+      2.0,
+      1.2,
+      15.5
+     ],
+     "role": "corridor",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_apartment_2_entrance",
+     "name": "مدخل الشقة",
+     "rect": [
+      16.8,
+      17.5,
+      1.2,
+      1.5
+     ],
+     "role": "entrance",
+     "walls": "full",
+     "unit_id": "apartment_2"
+    },
+    {
+     "id": "residential_2_ground_stairs",
+     "name": "الدرج",
+     "rect": [
+      9.0,
+      16.0,
+      2.0,
+      3.0
+     ],
+     "role": "stairs",
+     "walls": "full",
+     "core_id": "stairs_core"
+    },
+    {
+     "id": "residential_2_ground_elevator",
+     "name": "المصعد",
+     "rect": [
+      9.0,
+      13.5,
+      2.0,
+      2.5
+     ],
+     "role": "elevator",
+     "walls": "full",
+     "core_id": "elevator_core"
+    }
+   ]
+  }
+ },
+ "levels": [
+  {
+   "id": "L0",
+   "name": "L0",
+   "index": 0,
+   "template": "residential_2_ground"
+  },
+  {
+   "id": "L1",
+   "name": "L1",
+   "index": 1,
+   "template": "residential_2"
+  },
+  {
+   "id": "L2",
+   "name": "L2",
+   "index": 2,
+   "template": "residential_2"
+  }
+ ],
+ "wall_h": 3.0,
+ "wall_t": 0.2,
+ "floor_height": 3.2,
+ "_opening_identity": {
+  "next": 0,
+  "schema": "acs.opening-identity/1"
+ }
+}

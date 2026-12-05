@@ -109,6 +109,7 @@ jobs:
                    tests/remediation/test_stair_behind_lift.py \
                    tests/remediation/test_entrance_door.py \
                    tests/remediation/test_entrance_faces_street.py \
+                   tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
                    tests/remediation/test_privacy_statements.py \
