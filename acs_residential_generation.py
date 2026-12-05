@@ -728,6 +728,68 @@ def _trim_overlaps(building, pairs):
     return value
 
 
+COMMON_ROLES = ('lobby', 'landing', 'corridor', 'entrance')   # with no unit_id: shared by the storey
+
+
+def _common_on_core(building, pairs):
+    """[(template, common room id, core room id)]: of the (template, a, b) overlap
+    pairs, those where a storey's common room lies on a stair or lift, by at least
+    half of the smaller of the two. Live (job 9d7f3944): the typical storey's
+    landing came back on the lift's own rectangle, and one repair call did not
+    clear it. A sliver is left to the trim."""
+    out = []
+    for template, a_id, b_id in pairs:
+        rooms = {r.get('id'): r for r in ((building.get('floors') or {}).get(template) or {}).get('rooms') or []
+                 if isinstance(r, dict) and _numeric_rect(r.get('rect'))}
+        a, b = rooms.get(a_id), rooms.get(b_id)
+        if a is None or b is None:
+            continue
+        is_core = lambda r: r.get('role') in CORE_ROLES or r.get('role') in _CORE_ROLES or bool(r.get('core_id'))
+        for room, core in ((a, b), (b, a)):
+            if is_core(room) or not is_core(core) or room.get('unit_id') or room.get('role') not in COMMON_ROLES:
+                continue
+            r, c = room['rect'], core['rect']
+            dx = min(r[0] + r[2], c[0] + c[2]) - max(r[0], c[0])
+            dz = min(r[1] + r[3], c[1] + c[3]) - max(r[1], c[1])
+            if dx > 0 and dz > 0 and dx * dz >= 0.5 * min(r[2] * r[3], c[2] * c[3]) - 1e-6:
+                out.append((template, room.get('id'), core.get('id')))
+    return out
+
+
+def _common_rects(building, template, room_id):
+    """[(rect, the ground room it is taken from)]: where a common room of an upper
+    storey ``template`` may go instead, best first. The rectangle of a common
+    room of the ground storey (its entrance lobby) that is free floor on this
+    storey: the flats above were drawn around the same space and it stands on
+    the lobby. Those that touch this storey's stair come first. Nothing for the
+    ground storey itself: its lobby needs its street wall, which no other
+    storey's room knows."""
+    floors = building.get('floors') or {}
+    templates = _storey_templates(building)
+    if not templates or template == templates[0] or not isinstance(floors.get(templates[0]), dict):
+        return []
+    here = [r for r in (floors.get(template) or {}).get('rooms') or []
+            if isinstance(r, dict) and _numeric_rect(r.get('rect')) and r.get('id') != room_id]
+    stairs = [r['rect'] for r in here if r.get('role') in ('stairs', 'stair')]
+    def touches(a, b):
+        ax, az, aw, ad = a; bx, bz, bw, bd = b
+        along_x = min(ax + aw, bx + bw) - max(ax, bx)
+        along_z = min(az + ad, bz + bd) - max(az, bz)
+        return ((abs(az + ad - bz) <= 1e-6 or abs(bz + bd - az) <= 1e-6) and along_x >= 0.9
+                or (abs(ax + aw - bx) <= 1e-6 or abs(bx + bw - ax) <= 1e-6) and along_z >= 0.9)
+    out = []
+    for source in floors[templates[0]].get('rooms') or []:
+        if (not isinstance(source, dict) or not _numeric_rect(source.get('rect')) or source.get('unit_id')
+                or source.get('core_id') or source.get('role') not in COMMON_ROLES):
+            continue
+        rect = [round(v, 3) for v in source['rect']]
+        if any(_overlaps(rect, r['rect']) for r in here) or any(rect == o[0] for o in out):
+            continue
+        out.append((rect, source))
+    out.sort(key=lambda o: not any(touches(o[0], s) for s in stairs))
+    return out
+
+
 def _regrow(before, after):
     """A copy of ``after`` where each trimmed room grows back to its area along
     its other axis, into free space on its floor and inside the site, or None.
@@ -1056,6 +1118,42 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         meta = trimmed.setdefault('meta', {})
         meta.setdefault('assumptions', []).append(note + '؛ راجع المقاسين.')
         return trimmed, after
+    def uncover(value, found):
+        """A storey's common room drawn on a stair or lift moves to free floor, for
+        free (live job 9d7f3944: the typical storey's landing on the lift's own
+        rectangle was the one hard finding, and the repair call did not clear it).
+        It takes the rectangle of the ground storey's common room that is free on
+        its own storey, kept only if that overlap goes, fewer hard findings remain
+        (clearing the last overlap is what lets the access and livability checks
+        run at all), it rests on the storey below and the plot's coverage holds."""
+        pairs = [tuple(i['path'][:3]) for i in found[0]
+                 if i.get('code') == 'ROOM_OVERLAP' and isinstance(i.get('path'), list) and len(i['path']) >= 3]
+        notes = []
+        for template, rid, core_id in _common_on_core(value, pairs):
+            for rect, source in _common_rects(value, template, rid):
+                candidate = json.loads(canonical(value))
+                rooms = candidate['floors'][template]['rooms']
+                moved = next(r for r in rooms if r.get('id') == rid)
+                moved['rect'] = rect
+                try:
+                    after = findings(candidate)
+                except PlanError:
+                    continue
+                if len(after[0]) >= len(found[0]) or not coverage_ok(candidate) or any(
+                        i.get('code') == 'ROOM_OVERLAP' and rid in (i.get('path') or [])[1:3] for i in after[0]) or any(
+                        i.get('room_ref') == [template, rid] for i in floating_of(after)):
+                    continue
+                core = next((r for r in rooms if r.get('id') == core_id), {})
+                notes.append('«%s» من فوق «%s» إلى الفراغ الحر الذي يعلو «%s»، بمقاس %s صافيًا' % (
+                    str(moved.get('name') or rid)[:40], str(core.get('name') or core_id)[:40],
+                    str(source.get('name') or source.get('id'))[:40], _clear_text(moved, candidate, True)))
+                value, found = candidate, after
+                break
+        if notes:
+            meta = value.setdefault('meta', {})
+            meta.setdefault('assumptions', []).append(
+                'نُقل فراغ مشترك رُسم فوق الدرج أو المصعد دون طلب إضافي: ' + '، و'.join(notes) + '؛ راجع موضعه ومقاسه.')
+        return value, found
     def floating_of(found):
         return [i for i in found[1] if i.get('code') == 'UNSUPPORTED_UPPER_ROOM']
     def coverage_ok(value):
@@ -1199,7 +1297,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = face_street(*livable(*fit(*stack(*support(*trim(value, found))))))
+        value, found = face_street(*livable(*fit(*stack(*support(*trim(*uncover(value, found)))))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:
