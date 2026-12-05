@@ -325,6 +325,51 @@ class SurfacesWithinOthers(unittest.TestCase):
         print("PASS: the SVG and the PDF are written with the site in nesting order, every name on the sheet")
 
 
+class PoolWithinACourtyardRoom(unittest.TestCase):
+    """Live 2026-12-05 (the owner's courtyard villa): the pool lies in the courtyard room
+    and shares its centre, so «مسبح 9 × 5.7 م» was written over the room's own
+    «S24 · 110.56 m2». The pool's name moves to the nearest clear place inside the pool;
+    a name that crosses no room label stays exactly where it was."""
+
+    @staticmethod
+    def sheet(pool_rect):
+        model = villa({"w": 20, "d": 25,
+                       "garden": [{"id": "pool_1", "kind": "pool", "name": "مسبح", "rect": pool_rect}]})
+        model["floors"]["home"]["rooms"][0].update(name="الفناء", role="terrace", open_to_sky=True)
+        draft = draft_of(model)
+        paper = D.Paper(D.sheet_for(model))
+        ops = D.plan_ops(draft, paper)
+        rooms = [D._text_box(t, paper) for op in ops["rooms"] for t in op["texts"]]
+        drawn = [t for t in ops["site_texts"] if t.get("role") == "site_pool"]
+        # The same site drawn with no room labels to avoid: the name at its own centre.
+        alone = {"site": [], "site_texts": []}
+        D._site_ops(draft["site"], paper, alone)
+        centred = [t for t in alone["site_texts"] if t.get("role") == "site_pool"]
+        return paper, rooms, drawn, centred
+
+    def test_the_pool_name_moves_off_the_courtyard_label(self):
+        # The courtyard is the 8 x 8 m room at (4, 6): its centre (8, 10) is the pool's too.
+        paper, rooms, drawn, centred = self.sheet([5.5, 8.5, 5, 3])
+        self.assertEqual([t["text"] for t in drawn], ["مسبح 5 × 3 م"])
+        self.assertTrue(any(D._overlaps(D._text_box(centred[0], paper), box) for box in rooms),
+                        "at its centre the pool's name crosses the courtyard's label (the live defect)")
+        box = D._text_box(drawn[0], paper)
+        self.assertFalse(any(D._overlaps(box, room) for room in rooms), "the drawn name crosses no room label")
+        (ax, ay), (bx, by) = paper.to_paper((5.5, 8.5)), paper.to_paper((10.5, 11.5))
+        self.assertTrue(min(ax, bx) <= box[0] and box[2] <= max(ax, bx) and min(ay, by) <= box[1] and box[3] <= max(ay, by),
+                        "and it is still written on the pool: %r" % (box,))
+        self.assertEqual((drawn[0]["size"], drawn[0]["layer"], drawn[0]["optional"]),
+                         (centred[0]["size"], "A-SITE-IDEN", True), "same height, layer and optional rule")
+        print("PASS: a pool in a courtyard room has its name beside the room's label, still on the pool")
+
+    def test_a_name_that_crosses_no_room_label_is_not_moved(self):
+        # A pool in the back garden, clear of the house (rooms end at 14 m).
+        paper, rooms, drawn, centred = self.sheet([5.5, 17, 5, 3])
+        self.assertFalse(any(D._overlaps(D._text_box(centred[0], paper), box) for box in rooms))
+        self.assertEqual(drawn, centred, "the sheet's text is the same op, at the same place")
+        print("PASS: a pool beside the house keeps its name at its centre")
+
+
 class SiteInTheIfcReceipt(unittest.TestCase):
     """Review 2026-11-30 (#11): the IFC said what it leaves out only for a site written
     as site.features; the owner's villa (garden / paths / gates) lost its pool, two

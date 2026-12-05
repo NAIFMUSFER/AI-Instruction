@@ -535,6 +535,9 @@ async function checkedViewport(browser,width,spec){
     step('open_public_entry');page=await ctx.newPage();
     page.on('pageerror',e=>errors.push(e.name));
     await page.goto(origin+'/');await ready(page);
+    // The visitor's landing (the near-real picture with its plan) covers the fresh entry:
+    // the journey leaves it as a visitor does, by its ✕, and goes on from the model.
+    if(await page.locator('#guestIntroClose').count()){await page.locator('#guestIntroClose').click();await page.locator('#guestIntro').waitFor({state:'detached'});await page.evaluate(()=>document.activeElement?.blur());}
     const identity=await page.evaluate(()=>window.ACS_BUILD_INFO?.git_sha||null);
     assert.equal(identity,sourceSHA,'rendered build stamp must match the exact candidate or published source SHA');
     report.checkedBuild=identity;
