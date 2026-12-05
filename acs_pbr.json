@@ -845,7 +845,333 @@
   "safe_asset_pattern": "^assets/materials/[A-Za-z0-9][A-Za-z0-9._\\-]{0,80}\\.(png|jpg|jpeg|webp|hdr)$",
   "allowed_schemes": [],
   "remote_texture_allowed": false,
-  "local_texture_sets": [],
+  "local_texture_sets": [
+   {
+    "id": "paving",
+    "source": "ambientCG",
+    "asset_id": "PavingStones099",
+    "license": "CC0-1.0",
+    "creation_method": "PBRPhotogrammetry",
+    "replaces": {
+     "pattern": "paving"
+    },
+    "tile_size_m": [
+     2.0,
+     2.0
+    ],
+    "tile_size_source": "ambientCG",
+    "mean_srgb": [
+     155.6,
+     149.6,
+     134.6
+    ],
+    "colour_treatment": "MEAN_MATCHED",
+    "normal_scale": 1.0,
+    "load_priority": 1,
+    "maps": {
+     "1024": {
+      "base_color": {
+       "path": "assets/materials/paving-color-1k.jpg",
+       "bytes": 176221,
+       "sha256": "0205f7140df5e073a13c165eee9497e5721dbe492befba80f2c990212bd3644e",
+       "width": 1024,
+       "height": 1024
+      },
+      "normal": {
+       "path": "assets/materials/paving-normal-1k.jpg",
+       "bytes": 273718,
+       "sha256": "49554d7fa6bad74f652676af9a5f0359f03448441faf6b678efe681f838fd7c8",
+       "width": 1024,
+       "height": 1024
+      }
+     },
+     "512": {
+      "base_color": {
+       "path": "assets/materials/paving-color-512.jpg",
+       "bytes": 44090,
+       "sha256": "831546827bd8dc4aa820ae6eb1e024b0d2a8e3d7974e99a2db53557a2d69a4f1",
+       "width": 512,
+       "height": 512
+      },
+      "normal": {
+       "path": "assets/materials/paving-normal-512.jpg",
+       "bytes": 43759,
+       "sha256": "4eaf530058e767c53ae39c886dfe5d4e1f78678d08ddb26bd254519a177f6449",
+       "width": 512,
+       "height": 512
+      }
+     }
+    },
+    "files": [
+     "assets/materials/paving-color-1k.jpg",
+     "assets/materials/paving-color-512.jpg",
+     "assets/materials/paving-normal-1k.jpg",
+     "assets/materials/paving-normal-512.jpg"
+    ]
+   },
+   {
+    "id": "plaster",
+    "source": "ambientCG",
+    "asset_id": "PaintedPlaster017",
+    "license": "CC0-1.0",
+    "creation_method": "PBRPhotogrammetry",
+    "replaces": {
+     "pattern": "plaster"
+    },
+    "tile_size_m": [
+     2.0,
+     1.0
+    ],
+    "tile_size_source": "estimate",
+    "mean_srgb": [
+     232.3,
+     229.3,
+     223.3
+    ],
+    "colour_treatment": "MEAN_MATCHED",
+    "normal_scale": 1.0,
+    "load_priority": 2,
+    "maps": {
+     "1024": {
+      "base_color": {
+       "path": "assets/materials/plaster-color-1k.jpg",
+       "bytes": 52629,
+       "sha256": "dfe548268212b6a01bd84e86b6852d6fb0dc81f6f7bf9c93a611b7046fb045e8",
+       "width": 1024,
+       "height": 512
+      },
+      "normal": {
+       "path": "assets/materials/plaster-normal-1k.jpg",
+       "bytes": 326452,
+       "sha256": "95bf5a7a61f03204a31e257c575d9a7f922642bd5eaa9b21ea2ef3b9281be99c",
+       "width": 1024,
+       "height": 512
+      }
+     },
+     "512": {
+      "base_color": {
+       "path": "assets/materials/plaster-color-512.jpg",
+       "bytes": 8453,
+       "sha256": "502937151e570ac5348a3ed027c02e61aa0cfa7f65fda687c6fa4cbe0570b747",
+       "width": 512,
+       "height": 256
+      },
+      "normal": {
+       "path": "assets/materials/plaster-normal-512.jpg",
+       "bytes": 65312,
+       "sha256": "092eb331411628040eccbb150d1bd6c648b1aa0834289afa6d1d38f912ea9c16",
+       "width": 512,
+       "height": 256
+      }
+     }
+    },
+    "files": [
+     "assets/materials/plaster-color-1k.jpg",
+     "assets/materials/plaster-color-512.jpg",
+     "assets/materials/plaster-normal-1k.jpg",
+     "assets/materials/plaster-normal-512.jpg"
+    ]
+   },
+   {
+    "id": "tile",
+    "source": "ambientCG",
+    "asset_id": "Tiles028",
+    "license": "CC0-1.0",
+    "creation_method": "PBRPhotogrammetry",
+    "replaces": {
+     "pattern": "tile",
+     "except_building_types": [
+      "warehouse"
+     ]
+    },
+    "tile_size_m": [
+     2.4,
+     2.4
+    ],
+    "tile_size_source": "estimate",
+    "mean_srgb": [
+     231.6,
+     228.4,
+     223.3
+    ],
+    "colour_treatment": "BRIGHTNESS_IN_ONE_HUE",
+    "normal_scale": 1.0,
+    "load_priority": 3,
+    "maps": {
+     "1024": {
+      "base_color": {
+       "path": "assets/materials/tile-color-1k.jpg",
+       "bytes": 231151,
+       "sha256": "8ebb4f188dcd4c9b1fbd4966233f9fc74e29b1e9580e70ec5650e84f4be10d17",
+       "width": 1024,
+       "height": 1024
+      },
+      "normal": {
+       "path": "assets/materials/tile-normal-1k.jpg",
+       "bytes": 355334,
+       "sha256": "3c79453d9789628c3ffc08853e10ba520621ac5eeb39e7d31714d7b5b0d09378",
+       "width": 1024,
+       "height": 1024
+      }
+     },
+     "512": {
+      "base_color": {
+       "path": "assets/materials/tile-color-512.jpg",
+       "bytes": 38456,
+       "sha256": "7bbe95dc8b1358b61521f08b20fa3a73bd9aaffbc6a34184497376f181a2a5d1",
+       "width": 512,
+       "height": 512
+      },
+      "normal": {
+       "path": "assets/materials/tile-normal-512.jpg",
+       "bytes": 55111,
+       "sha256": "1bfe468b786540bfba092b2e2d14f898ced444107ff0ad1927e0e893b4e4ddb1",
+       "width": 512,
+       "height": 512
+      }
+     }
+    },
+    "files": [
+     "assets/materials/tile-color-1k.jpg",
+     "assets/materials/tile-color-512.jpg",
+     "assets/materials/tile-normal-1k.jpg",
+     "assets/materials/tile-normal-512.jpg"
+    ]
+   },
+   {
+    "id": "concrete-floor",
+    "source": "ambientCG",
+    "asset_id": "Concrete025",
+    "license": "CC0-1.0",
+    "creation_method": "PBRPhotogrammetry",
+    "replaces": {
+     "pattern": "tile",
+     "only_building_types": [
+      "warehouse"
+     ]
+    },
+    "tile_size_m": [
+     1.5,
+     1.5
+    ],
+    "tile_size_source": "estimate",
+    "mean_srgb": [
+     206.0,
+     204.0,
+     199.0
+    ],
+    "colour_treatment": "MEAN_MATCHED",
+    "normal_scale": 0.0,
+    "load_priority": 3,
+    "maps": {
+     "1024": {
+      "base_color": {
+       "path": "assets/materials/concrete-floor-color-1k.jpg",
+       "bytes": 366078,
+       "sha256": "72166ea60c399a73883a6728daacaa1b297eb5b0f9d4a0f5970c535d82955616",
+       "width": 1024,
+       "height": 1024
+      }
+     },
+     "512": {
+      "base_color": {
+       "path": "assets/materials/concrete-floor-color-512.jpg",
+       "bytes": 89525,
+       "sha256": "18a9dc72e5b5fa188cb54a79668a63f39df49e176f423c1f55920c1197b233e0",
+       "width": 512,
+       "height": 512
+      }
+     }
+    },
+    "files": [
+     "assets/materials/concrete-floor-color-1k.jpg",
+     "assets/materials/concrete-floor-color-512.jpg"
+    ]
+   },
+   {
+    "id": "wood",
+    "source": "ambientCG",
+    "asset_id": "Wood092",
+    "license": "CC0-1.0",
+    "creation_method": "PBRPhotogrammetry",
+    "replaces": {
+     "pattern": "wood"
+    },
+    "tile_size_m": [
+     0.8,
+     0.8
+    ],
+    "tile_size_source": "ambientCG",
+    "mean_srgb": [
+     105.5,
+     63.0,
+     28.8
+    ],
+    "colour_treatment": "MEAN_MATCHED",
+    "normal_scale": 1.0,
+    "load_priority": 4,
+    "maps": {
+     "1024": {
+      "base_color": {
+       "path": "assets/materials/wood-color-1k.jpg",
+       "bytes": 67057,
+       "sha256": "d811e1af0660ddbac9d1d1b108ba5867730a86c83c638ea5713edc2b960f7b35",
+       "width": 1024,
+       "height": 1024
+      },
+      "normal": {
+       "path": "assets/materials/wood-normal-1k.jpg",
+       "bytes": 61505,
+       "sha256": "4c13de2d7a2cb48ddec56b80a9de8adba3044a19acebe13d736718e66f58c221",
+       "width": 1024,
+       "height": 1024
+      }
+     },
+     "512": {
+      "base_color": {
+       "path": "assets/materials/wood-color-512.jpg",
+       "bytes": 16015,
+       "sha256": "87c25ece0d58f17b09a3ca477b581157a283f077040a4a1c4c2316b4caad38c0",
+       "width": 512,
+       "height": 512
+      },
+      "normal": {
+       "path": "assets/materials/wood-normal-512.jpg",
+       "bytes": 8609,
+       "sha256": "34260e29b014d81b146794feb4330aed444289d8e9385c84c86259d5ce1d3f92",
+       "width": 512,
+       "height": 512
+      }
+     }
+    },
+    "files": [
+     "assets/materials/wood-color-1k.jpg",
+     "assets/materials/wood-color-512.jpg",
+     "assets/materials/wood-normal-1k.jpg",
+     "assets/materials/wood-normal-512.jpg"
+    ]
+   }
+  ],
+  "load_after_first_frame": true,
+  "download_budget_bytes": {
+   "phone": 1500000,
+   "desktop": 4000000
+  },
+  "size_tiers": {
+   "desktop": {
+    "base_color": 1024,
+    "normal": 1024
+   },
+   "phone": {
+    "base_color": 1024,
+    "normal": 512
+   },
+   "constrained": {
+    "base_color": 512,
+    "normal": 512
+   }
+  },
+  "applies_in": "VISITOR_SHELL_ON_HARDWARE_RENDERER",
   "map_kinds": [
    "base_color",
    "roughness",
@@ -854,7 +1180,7 @@
   ],
   "world_scale_tiling": true,
   "missing_texture_fallback": "PROCEDURAL_PBR",
-  "note": "textures load only from the declared same-origin asset root and only when listed in local_texture_sets. The shipped default set is empty, so the renderer performs zero texture fetches and falls back to the deterministic procedural materials — no broken texture icon and no network dependency. World-scale tiling reuses the existing per-face UV scaling; a texture is never stretched independently per mesh."
+  "note": "textures load only from the declared same-origin asset root and only when listed in local_texture_sets. The listed sets are CC0 photographed surfaces (ambientCG) that stand in for the generated patterns of the visitor's 3D view: they are fetched after the first frame, only for the patterns the open building shows, within download_budget_bytes, and each keeps the mean colour of the pattern it replaces. A set that fails to load leaves the generated pattern in place — no broken texture icon and no dependency on the network for a first picture. World-scale tiling reuses the existing per-face UV scaling with each set's tile_size_m; a texture is never stretched independently per mesh. Presentation only: nothing here is written to the model or to an exported file."
  },
  "unsafe_patterns": [
   "javascript:",

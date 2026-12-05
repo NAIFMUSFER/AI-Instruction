@@ -71,11 +71,15 @@ console.log('\n== §11/§22 — THE SHIPPED APPLICATION CODE ITSELF ==');
       &&qlayer.indexOf("import('http")<0&&qlayer.indexOf('import("http')<0);
   /* وجود ملفَي README على القرص يتحقّق منه verify_deploy.py في بيئة Node
      الحقيقية؛ هنا داخل المتصفّح يُثبَت جوهر السياسة نفسها من المواصفة المشحونة. */
-  chk('the shipped texture policy is local-only with an empty default set',
+  /* حتى 2026-12-05 كانت القائمة فارغة؛ صارت تسرد صور أسطح عرض الزائر. القاعدة الثابتة:
+     كل ملف مُدرج محلّي تحت الجذر المعلن ويقبله فاحص المسارات، ولا مخطّط بعيد. */
+  chk('the shipped texture policy is local-only and lists local files only',
       ACS_PBR_SPEC.texture_policy.local_only===true
       &&ACS_PBR_SPEC.texture_policy.remote_texture_allowed===false
       &&ACS_PBR_SPEC.texture_policy.allowed_schemes.length===0
-      &&ACS_PBR_SPEC.texture_policy.local_texture_sets.length===0);
+      &&ACS_PBR_SPEC.texture_policy.local_texture_sets.every(set=>set.files.length>0
+        &&set.files.every(file=>file.indexOf(ACS_PBR_SPEC.texture_policy.allowed_asset_root)===0
+          &&pqTexturePathOk(file).ok===true)));
 })();
 
 const HAS_DOM=(typeof document!=='undefined'&&!!document.getElementById);

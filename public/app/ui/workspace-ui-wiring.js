@@ -6,6 +6,7 @@
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
 import { apartmentJoinery, disposeGuestJoinery, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
 import { ACS_PROJECT_CODE_CONTEXT, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
@@ -83,6 +84,8 @@ function walkMove(dt){
 }
 
 let ground=null;
+// Photographed surfaces of the visitor's view (render/surface-textures.mjs); made at the first visitor build.
+let surfaceTextures=null;
 /* مستوى الموقع/الأرض العرضي — PHASE10_FOOTPRINT_PLATE §site_plane.
    هذا المستوى وحده هو ما يمثّل قطعة الأرض: يغطّي مستطيل الموقع كاملاً ويتمركز
    عليه، ويعيش في المشهد لا في مجموعة BUILDING، فهو مستثنى بنيوياً من الحدود
@@ -90,6 +93,7 @@ let ground=null;
    الموقع بل على بصمة غرف كل دور. */
 function ensureGround(cx,cz,size,siteRect){
   if(ground){
+    surfaceTextures?.release(ground.material);   // its own generated paving is what is disposed below
     scene.remove(ground);ground.geometry.dispose();ground.material.map?.dispose();ground.material.dispose();
   }
   const sr=(Array.isArray(siteRect)&&siteRect.length===4
@@ -158,9 +162,13 @@ function scheduleStaging(){
     try{built=buildStaging(lastBuilding);}
     catch(error){console.warn('ACS staging skipped:',error?.message||error);stagingPending=false;stagingChanged();return;}
     // its shaders are prepared off the main thread where the browser can, so the frame that
-    // first draws the furniture does not wait for them
+    // first draws the furniture does not wait for them; where it cannot (no parallel shader
+    // compile) they are prepared here, before that frame, and nothing is logged
     let ready=null;
-    try{if(typeof renderer.compileAsync==='function')ready=renderer.compileAsync(built.staging.group,camera,scene);}catch{ready=null;}
+    try{
+      if(typeof renderer.compileAsync==='function'&&renderer.extensions?.has?.('KHR_parallel_shader_compile'))ready=renderer.compileAsync(built.staging.group,camera,scene);
+      else if(typeof renderer.compile==='function')renderer.compile(built.staging.group,camera,scene);
+    }catch{ready=null;}
     if(ready&&typeof ready.then==='function')ready.then(()=>show(built),()=>show(built));else show(built);
   };
   // After the model's first frames, and never in the page's own opening work: the staging waits
@@ -344,6 +352,10 @@ function setModel(data){
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):apartmentJoinery(model,data);scene.add(guestJoinery);
     scheduleStaging();
     guestView(guestIsWarehouse()?'cutaway':'exterior');
+    // After this build's first frame: photographs in place of the generated surface patterns.
+    surfaceTextures??=createSurfaceTextures({renderer,scene,requestRender:()=>window.ACS?.requestGuestRender?.()});
+    window.ACS.surfaceTextures=surfaceTextures;
+    surfaceTextures.refresh({buildingType:String(lastBuilding?.meta?.type??data?.meta?.type??'').toLowerCase()});
   }
   let n=0; model.traverse(o=>{if(o.isMesh)n++});
   const localCounts=localModelCounts(data),nz=localCounts.occupied_rooms;
@@ -580,7 +592,7 @@ function buildLayers(){const wrap=document.getElementById('layers');wrap.innerHT
     const cb=document.createElement('input');cb.type='checkbox';cb.checked=r.visible;
     cb.onchange=()=>{r.visible=cb.checked;updateVis();};
     const col=document.createElement('input');col.type='color';col.value=r.color;
-    col.oninput=()=>{r.color=col.value;r.meshes.forEach(m=>{m.material.color.set(col.value);if(l==='DOOR')m.material.map=null;m.material.needsUpdate=true;});};
+    col.oninput=()=>{r.color=col.value;r.meshes.forEach(m=>{m.material.color.set(col.value);if(l==='DOOR'){surfaceTextures?.release(m.material);m.material.map=null;}m.material.needsUpdate=true;});};
     const nm=document.createElement('span');nm.className='nm';nm.textContent=LAYER_NAMES[l]||l;
     cb.setAttribute('aria-label','إظهار طبقة '+nm.textContent);col.setAttribute('aria-label','لون طبقة '+nm.textContent);
     const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;
@@ -634,7 +646,7 @@ function applyDoorTex(m){
   const t=doorTexture.clone(); t.needsUpdate=true;
   const rep=Math.max(0.1,+texRepeatEl.value||1); t.repeat.set(rep,rep);
   if(!m.userData._origMat) m.userData._origMat=m.material;
-  m.material=m.material.clone(); m.material.map=t; m.material.bumpMap=null;
+  m.material=m.material.clone(); m.material.map=t; m.material.bumpMap=null; m.material.normalMap=null;
   m.material.color.set(0xffffff); m.material.needsUpdate=true;
   if(photoApplied.indexOf(m)<0) photoApplied.push(m);
 }
@@ -1274,11 +1286,14 @@ document.getElementById('bGlb').onclick=()=>{
   if(!model){statusEl.textContent='ولّد نموذجاً أولاً.';return;}
   statusEl.textContent='جارٍ تجهيز ملف GLB…';
   const nm=exportBase('ACS-model');
+  // The file carries the generated patterns it always carried, not the visitor's photographed surfaces.
+  surfaceTextures?.suspend();
   new GLTFExporter().parse(model, res=>{
+      surfaceTextures?.resume();
       dl(new Blob([res],{type:'model/gltf-binary'}), nm+'.glb');
       let n=0; model.traverse(o=>{if(o.isMesh)n++;});
       statusEl.textContent='✓ صُدِّر '+nm+'.glb — '+n+' عنصراً · جاهز لبرامج المجسّمات ثلاثية الأبعاد.';
-    }, err=>{ statusEl.textContent='تعذّر التصدير: '+err; console.error(err); },
+    }, err=>{ surfaceTextures?.resume(); statusEl.textContent='تعذّر التصدير: '+err; console.error(err); },
     {binary:true, onlyVisible:false, truncateDrawRange:false});
 };
 document.getElementById('bJson').onclick=()=>{

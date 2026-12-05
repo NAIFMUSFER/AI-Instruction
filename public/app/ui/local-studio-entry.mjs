@@ -9,7 +9,7 @@ let loading=null;
 const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../core/context-details.mjs',
   '../core/viewer.js','../core/standards.js','../core/roof.mjs','../core/local-apartment.mjs','../core/disciplines.js',
   '../generated/runtime.js','../generated/authoring.js','../generated/pbr.js','../render/scene.js',
-  '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/staging-plan.mjs','../render/staging.mjs','../generated/pbr-bridge.js',
+  '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/surface-textures.mjs','../render/staging-plan.mjs','../render/staging.mjs','../generated/pbr-bridge.js',
   '../ui/tap-gesture.mjs','../ui/workspace-ui-wiring.js','../trust/core.js','../trust/wiring.js','../ui/panels-entry.js',
   '../ui/workspace-viewport-selection.js','../ui/workspace-viewport-selection-runtime.js',
   '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-floor-plan.mjs','../ui/guest-room-card.mjs',
@@ -42,6 +42,7 @@ function loadLocalStudio(){
     await import('../render/scene.js');
     await import('../render/warehouse-canonical-identity.js');
     await import('../render/guest-presentation.mjs');
+    await import('../render/surface-textures.mjs');
     await import('../render/staging-plan.mjs');
     await import('../render/staging.mjs');
     await import('../generated/pbr-bridge.js');
