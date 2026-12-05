@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+import acs_api_errors as E  # noqa: E402
 import acs_residential_access as A  # noqa: E402
 import acs_residential_generation as R  # noqa: E402
 import acs_understand as U  # noqa: E402
@@ -169,6 +170,72 @@ class TheLandingIsNotTheLift(unittest.TestCase):
                      coverage_source="default", street_width_source="assumed")
         rules["parking"].update(required_source="default")
         self.assertIn("بمستطيل خاص بها لا يتداخل مع مستطيل الدرج ولا المصعد", P.prompt_text(rules, GROUND, UPPER))
+
+
+class TheLayoutInHandOutlivesAnUnreadRepair(unittest.TestCase):
+    """Live, 2026-12-05, the resume of that job after the fix above (job 2ea3245c): the landing
+    was moved for free and no hard finding was left. The one repair request, sent for the soft
+    findings only, spent its 16,000-token cap on thinking and returned no text; the error went
+    up and the job failed with a sound layout in hand."""
+
+    def unread(self, code, asked):
+        def provider(context, **kw):
+            asked.append((json.loads(context), kw.get("stage")))
+            raise E.AcsApiError(code)
+        return provider
+
+    def test_the_cap_spent_with_no_text_keeps_the_layout(self):
+        asked, saved = [], []
+        with patch.object(R, "emit", side_effect=lambda phase, data, **kw: saved.append((phase, data))):
+            out, _ = prepare(layout(), used=4, provider=self.unread(E.ACS_UPSTREAM_NO_VISIBLE_OUTPUT, asked),
+                             requirements=[MASTER])
+        self.assertEqual([stage for _, stage in asked], ["repair"], "one request, not repeated")
+        self.assertEqual({f.get("code") for f in asked[0][0]["findings"]}, {"PROGRAM_ROOM_SIZE_OFF"},
+                         "only soft findings were asked about")
+        self.assertEqual(room(out, LANDING)["rect"], LOBBY_STRIP, "the free move is kept")
+        self.assertEqual(overlaps(out), [])
+        self.assertEqual(A.issues(out, doors=False), [])
+        phase, data = saved[-1]
+        self.assertEqual((phase, data["kind"]), ("LAYOUT", "layout"))
+        self.assertEqual(data["building"]["floors"], out["floors"], "the kept layout is the one the job saves")
+        print("PASS: a repair that spends its cap with no text keeps the layout in hand; the job goes on")
+
+    def test_every_reply_that_cannot_be_read_keeps_it(self):
+        self.assertEqual(R.UNREAD_REPLY, {E.ACS_UPSTREAM_NO_VISIBLE_OUTPUT, E.ACS_UPSTREAM_TRUNCATED,
+                                          E.ACS_UPSTREAM_EMPTY_RESPONSE, E.ACS_UPSTREAM_INVALID_JSON,
+                                          E.ACS_UPSTREAM_TRAILING_JSON})
+        for code in sorted(R.UNREAD_REPLY):
+            with self.subTest(code=code):
+                asked = []
+                out, _ = prepare(layout(), used=4, provider=self.unread(code, asked), requirements=[MASTER])
+                self.assertEqual(len(asked), 1)
+                self.assertEqual(overlaps(out), [])
+
+    def test_text_that_is_not_json_keeps_it_too(self):
+        # The same path through the real reader: words where the plan should be.
+        out, sent = prepare(layout(), used=4, provider=lambda *a, **kw: "تعذّر التصحيح", requirements=[MASTER])
+        self.assertEqual(sent.call_count, 1)
+        self.assertEqual(room(out, LANDING)["rect"], LOBBY_STRIP)
+
+    def test_a_provider_that_did_not_answer_still_fails_the_job(self):
+        # Not a reply at all: the openings stage would meet the same outage.
+        for code in (E.ACS_UPSTREAM_OVERLOADED, E.ACS_UPSTREAM_TIMEOUT, E.ACS_UPSTREAM_BILLING,
+                     E.ACS_PROVIDER_BUDGET_EXHAUSTED):
+            with self.subTest(code=code), self.assertRaises(E.AcsApiError) as failed:
+                prepare(layout(), used=4, provider=self.unread(code, []), requirements=[MASTER])
+            self.assertEqual(failed.exception.code, code)
+
+    def test_with_a_hard_finding_left_an_unread_repair_fails_as_before(self):
+        # Nowhere to put the landing: the overlap stays, so there is no layout to keep.
+        taken = layout()
+        taken["floors"][UPPER]["rooms"].append({"id": UPPER + "_apartment_1_store_1", "name": "مخزن", "role": "storage",
+                                                "unit_id": "apartment_1", "walls": "full", "rect": [4.0, 19.0, 3.0, 2.0]})
+        asked = []
+        with self.assertRaises(E.AcsApiError) as failed:
+            prepare(taken, used=4, provider=self.unread(E.ACS_UPSTREAM_NO_VISIBLE_OUTPUT, asked))
+        self.assertEqual(failed.exception.code, E.ACS_UPSTREAM_NO_VISIBLE_OUTPUT)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("ROOM_OVERLAP", {f.get("code") for f in asked[0][0]["findings"]})
 
 
 if __name__ == "__main__":
