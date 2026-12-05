@@ -15,6 +15,7 @@
 import bisect
 import json
 import math
+import os
 from acs_geometry_contract import level_elevation, open_passage, parapet_spans
 import re
 import sys
@@ -173,6 +174,24 @@ POINT_KINDS = {
 # ---------------------------------------------------------------------------
 _UV = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
 
+# How export_gltf lays the parts out in the file (the parts themselves never differ):
+#   compact  what the parts repeat is written once and shared (the default)
+#   legacy   four buffer views and four accessors per part, as before 2026-12-05
+# ACS_GLTF_LAYOUT=legacy on the server is the way back: approved 3D is compiled on
+# request, so the next request of any approved version gets the legacy file (a
+# building whose legacy file passes the delivery limit is refused, as it was before).
+GLTF_LAYOUTS = ("compact", "legacy")
+
+
+def gltf_layout():
+    value = os.environ.get("ACS_GLTF_LAYOUT", "").strip().lower()
+    if value and value not in GLTF_LAYOUTS:
+        # A mistyped way back must not pass in silence: the operator who set it reads this.
+        print("[ACS] ACS_GLTF_LAYOUT=%r is not one of %s; compact layout written"
+              % (value[:40], ", ".join(GLTF_LAYOUTS)), file=sys.stderr)
+    return value if value in GLTF_LAYOUTS else "compact"
+
+
 def box(cx, cy, cz, ex, ey, ez):
     hx, hy, hz = ex/2.0, ey/2.0, ez/2.0
     # 6 أوجه: +X,-X,+Y,-Y,+Z,-Z
@@ -320,37 +339,17 @@ class Builder:
         return dict(report, schema=PLAN_PARITY_SCHEMA, notes_ar=notes)
 
     # ---- تصدير glTF 2.0 (buffer مضمّن base64) ----
-    def export_gltf(self, path):
-        # مواد فريدة
-        mat_names = []
-        for part in self.parts:
-            m = part[4]
-            if m not in mat_names:
-                mat_names.append(m)
-        materials = []
-        for m in mat_names:
-            r, g, b, a, metal, rough = resolve_mat(m)
-            mat = {
-                "name": m,
-                "pbrMetallicRoughness": {
-                    "baseColorFactor": [r, g, b, a],
-                    "metallicFactor": metal, "roughnessFactor": rough,
-                },
-                "doubleSided": True,
-            }
-            if a < 1.0:
-                mat["alphaMode"] = "BLEND"
-            materials.append(mat)
-        mat_index = {m: k for k, m in enumerate(mat_names)}
-
+    def _gltf_legacy(self, mat_index):
+        """One buffer view and one accessor per attribute of every part: the layout
+        every artifact had before 2026-12-05, kept as the way back."""
         buf = bytearray()
-        bufferViews = []; accessors = []; meshes = []; nodes = []
+        bufferViews = []; accessors = []; meshes = []
 
         def align():
             while len(buf) % 4 != 0:
                 buf.append(0)
 
-        for part_index, (pos, nrm, uv, idx, mat, name) in enumerate(self.parts):
+        for pos, nrm, uv, idx, mat, _name in self.parts:
             # POSITION
             align(); off = len(buf); data = pos.tobytes(); buf += data
             bufferViews.append({"buffer": 0, "byteOffset": off, "byteLength": len(data), "target": 34962})
@@ -379,7 +378,164 @@ class Builder:
             meshes.append({"primitives": [{"attributes": {"POSITION": acc_pos, "NORMAL": acc_nrm,
                                                           "TEXCOORD_0": acc_uv},
                                            "indices": acc_idx, "material": mat_index[mat]}]})
-            nodes.append({"mesh": len(meshes)-1, "name": name})
+        return bytes(buf), bufferViews, accessors, meshes
+
+    def _gltf_compact(self, mat_index):
+        """The same parts with what they repeat written once.
+
+        Every upright box has the same normals, texture coordinates and triangle
+        indices as every other; only its positions are its own. Equal normals,
+        texture coordinates and indices are written once and their accessor is
+        shared, indices are 16-bit wherever the part's vertex count allows, and each
+        kind of data lies in one buffer view (byteStride on the vertex views, as
+        glTF asks of a shared view). Positions are always the part's own, even when
+        two rooms draw the same wall, so a reader still gets one geometry per part.
+        No value is rounded, moved or merged: every part reads back the exact
+        numbers of the legacy layout, under the same node, name, extras, material
+        and order.
+        """
+        kinds = ("position", "normal", "texcoord", "index16", "index32")
+        spec = {"position": (np.dtype("<f4"), "VEC3", 3, 5126),
+                "normal": (np.dtype("<f4"), "VEC3", 3, 5126),
+                "texcoord": (np.dtype("<f4"), "VEC2", 2, 5126),
+                "index16": (np.dtype("<u2"), "SCALAR", 1, 5123),
+                "index32": (np.dtype("<u4"), "SCALAR", 1, 5125)}
+        chunks = {kind: bytearray() for kind in kinds}
+        accessors = []; meshes = []; shared = {}
+
+        def accessor(kind, array, own=False):
+            dtype, type_name, width, component = spec[kind]
+            values = np.ascontiguousarray(array, dtype)
+            data = values.tobytes()
+            key = (kind, data)
+            if own or key not in shared:
+                entry = {"bufferView": kind, "byteOffset": len(chunks[kind]), "componentType": component,
+                         "count": int(values.size // width), "type": type_name}
+                if kind == "position":
+                    entry["min"] = array.min(0).tolist(); entry["max"] = array.max(0).tolist()
+                chunks[kind] += data
+                accessors.append(entry)
+                if own:
+                    return len(accessors) - 1
+                shared[key] = len(accessors) - 1
+            return shared[key]
+
+        for pos, nrm, uv, idx, mat, _name in self.parts:
+            index_kind = "index16" if len(pos) <= 65535 else "index32"   # 0xFFFF is the restart value
+            meshes.append({"primitives": [{"attributes": {"POSITION": accessor("position", pos, own=True),
+                                                          "NORMAL": accessor("normal", nrm),
+                                                          "TEXCOORD_0": accessor("texcoord", uv)},
+                                           "indices": accessor(index_kind, idx), "material": mat_index[mat]}]})
+
+        buf = bytearray(); bufferViews = []; view_of = {}
+        for kind in kinds:
+            if not chunks[kind]:
+                continue
+            while len(buf) % 4 != 0:
+                buf.append(0)
+            view = {"buffer": 0, "byteOffset": len(buf), "byteLength": len(chunks[kind]),
+                    "target": 34963 if kind.startswith("index") else 34962}
+            if not kind.startswith("index"):
+                view["byteStride"] = spec[kind][0].itemsize * spec[kind][2]
+            view_of[kind] = len(bufferViews)
+            bufferViews.append(view)
+            buf += chunks[kind]
+        for entry in accessors:
+            entry["bufferView"] = view_of[entry["bufferView"]]
+        return bytes(buf), bufferViews, accessors, meshes
+
+    def _gltf_reads_back(self, geometry):
+        """True when every part reads back out of ``geometry`` (buffer, views,
+        accessors, meshes) as the exact arrays the builder holds."""
+        buf, bufferViews, accessors, meshes = geometry
+        types = {5126: np.dtype("<f4"), 5123: np.dtype("<u2"), 5125: np.dtype("<u4")}
+        widths = {"VEC3": 3, "VEC2": 2, "SCALAR": 1}
+
+        def read(index):
+            entry = accessors[index]
+            view = bufferViews[entry["bufferView"]]
+            dtype, width = types[entry["componentType"]], widths[entry["type"]]
+            start = view["byteOffset"] + entry.get("byteOffset", 0)
+            size = entry["count"] * width * dtype.itemsize
+            if view.get("byteStride", dtype.itemsize * width) != dtype.itemsize * width:
+                raise ValueError("interleaved view")
+            if entry.get("byteOffset", 0) + size > view["byteLength"] or start + size > len(buf) or start % dtype.itemsize:
+                raise ValueError("accessor outside its view")
+            return np.frombuffer(buf, dtype, entry["count"] * width, start)
+
+        try:
+            if len(meshes) != len(self.parts):
+                return False
+            for (pos, nrm, uv, idx, _mat, _name), mesh in zip(self.parts, meshes):
+                primitive = mesh["primitives"][0]
+                attributes = primitive["attributes"]
+                for array, at in ((pos, attributes["POSITION"]), (nrm, attributes["NORMAL"]),
+                                  (uv, attributes["TEXCOORD_0"])):
+                    if read(at).tobytes() != np.ascontiguousarray(array, "<f4").tobytes():
+                        return False
+                if not np.array_equal(read(primitive["indices"]), idx.reshape(-1)):
+                    return False
+                bounds = accessors[attributes["POSITION"]]
+                if bounds["min"] != pos.min(0).tolist() or bounds["max"] != pos.max(0).tolist():
+                    return False
+            return True
+        except (KeyError, IndexError, TypeError, ValueError):
+            return False
+
+    def export_gltf(self, path, layout=None):
+        """Write the parts as one glTF 2.0 file and return (nodes, buffer bytes).
+
+        ``layout`` is "compact" or "legacy"; None reads ACS_GLTF_LAYOUT (compact when
+        unset). The compact layout is written only when it reads back equal to the
+        parts; otherwise the legacy one is written, and ``gltf_layout`` says which."""
+        layout = layout or gltf_layout()
+        if layout not in GLTF_LAYOUTS:
+            raise ValueError("unknown glTF layout: %r" % (layout,))
+        # مواد فريدة
+        mat_names = []
+        for part in self.parts:
+            m = part[4]
+            if m not in mat_names:
+                mat_names.append(m)
+        materials = []
+        for m in mat_names:
+            r, g, b, a, metal, rough = resolve_mat(m)
+            mat = {
+                "name": m,
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [r, g, b, a],
+                    "metallicFactor": metal, "roughnessFactor": rough,
+                },
+                "doubleSided": True,
+            }
+            if a < 1.0:
+                mat["alphaMode"] = "BLEND"
+            materials.append(mat)
+        mat_index = {m: k for k, m in enumerate(mat_names)}
+
+        geometry = None
+        if layout == "compact":
+            reason = None
+            try:
+                geometry = self._gltf_compact(mat_index)
+            except (ValueError, TypeError, KeyError, OverflowError) as error:
+                geometry, reason = None, "%s: %s" % (type(error).__name__, str(error)[:160])
+            if geometry is not None and not self._gltf_reads_back(geometry):
+                geometry, reason = None, "its arrays did not read back equal to the parts"
+            if geometry is None:
+                # The one line that tells an operator the compact layout failed: with its
+                # cause and the size of the model, since the file itself only gets larger.
+                print("[ACS] glTF compact layout not written (%s; %d parts); legacy layout written"
+                      % (reason, len(self.parts)), file=sys.stderr)
+        if geometry is None:
+            layout = "legacy"
+            geometry = self._gltf_legacy(mat_index)
+        self.gltf_layout = layout
+        buf, bufferViews, accessors, meshes = geometry
+
+        nodes = []
+        for part_index, (pos, nrm, uv, idx, mat, name) in enumerate(self.parts):
+            nodes.append({"mesh": part_index, "name": name})
             sources = self._opening_sources.get(part_index, [])
             if len(sources) > 1:
                 nodes[-1]['extras'] = {'acs_opening_sources': sources}
@@ -398,7 +554,7 @@ class Builder:
             if part_index in self._stair_room_sources:
                 nodes[-1].setdefault('extras', {})['acs_stair_room'] = self._stair_room_sources[part_index]
 
-        b64 = base64.b64encode(bytes(buf)).decode("ascii")
+        b64 = base64.b64encode(buf).decode("ascii")
         scene_extras = {"acs_levels": self.level_metadata}
         parity = self.plan_parity_extras()
         if parity:
@@ -1579,7 +1735,7 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
 # requested/generated + generic_box (مُثِّل كصندوق عام) + excluded/added (من meta).
 OBJECT_REPORT = {}
 
-def compile_building(data, out_path):
+def compile_building(data, out_path, gltf_layout=None):
     global _OBJ_ACC, OBJECT_REPORT
     from acs_stairs import has_stair_forms, stair_connections
     if has_stair_forms(data):
@@ -1639,7 +1795,7 @@ def compile_building(data, out_path):
         parity = level_plan_parity(data, lvl, defaults["industrial"])
         build_level(bld, lvl, fdef, base_y, defaults, fkey, holes, ceiling_holes, parity)
         _report_parity(bld, idx, fdef, base_y, defaults, parity)
-    n, size = bld.export_gltf(out_path)
+    n, size = bld.export_gltf(out_path, layout=gltf_layout)
     # دلالات التغطية: مرِّر excluded/added من meta كما هي (لا تُدمَج مع requested)
     meta = data.get("meta") or {}
     OBJECT_REPORT = {

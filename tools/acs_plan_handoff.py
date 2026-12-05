@@ -626,8 +626,13 @@ def compile_approved_baseline(
     *,
     compiler: Callable[[dict, str], tuple[int, int]] | None = None,
     overwrite: bool = False,
+    gltf_layout: str | None = None,
 ) -> dict:
     """Compile exactly one approved baseline and return its provenance receipt.
+
+    ``gltf_layout`` ("compact" or "legacy", acs_compiler.GLTF_LAYOUTS) asks the
+    default compiler for one file layout; None leaves the server's own. The parts,
+    their names and their numbers are the same in both.
 
     ``workspace.handoff`` is the authority boundary: drafts fail before the
     compiler is imported/called. The Building object is canonicalized and hashed
@@ -676,8 +681,15 @@ def compile_approved_baseline(
 
     if compiler is None:
         import acs_compiler as _compiler
-        compiler = _compiler.compile_building
+        if gltf_layout is None:
+            compiler = _compiler.compile_building
+        elif gltf_layout in _compiler.GLTF_LAYOUTS:
+            compiler = lambda model, path: _compiler.compile_building(model, path, gltf_layout=gltf_layout)
+        else:
+            raise PlanError("INVALID_FORMAT", "تركيب ملف 3D المطلوب غير مدعوم.")
         compiler_id = "acs_compiler.compile_building"
+    elif gltf_layout is not None:
+        raise PlanError("INVALID_FORMAT", "تركيب ملف 3D المطلوب غير مدعوم.")
     else:
         compiler_id = getattr(compiler, "__qualname__", None) or getattr(compiler, "__name__", None) or "callable"
 

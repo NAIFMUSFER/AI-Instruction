@@ -595,6 +595,15 @@ def _action_of(names):
     return action[:40] if isinstance(action, str) else None
 
 
+def _log_legacy_layout(scope, names):
+    """The page asks for the approved 3D file in its legacy layout only after its
+    viewer could not read the compact one (ui/connected-workspace.mjs exportFile).
+    The second request hides that from the member; this line is how the operator
+    learns that a compact file failed somewhere."""
+    LOG.warn("approved_3d_legacy_layout_served", request_id=HTTP._request_id(scope), action=_action_of(names),
+             project=str(names.get("project_id") or "")[:8] or None)
+
+
 def _log_refusal(scope, names, code, status):
     """One line per refused or failed workspace request (audit 2026-11-29: the
     designer start that failed at 23:48 left only the access line). A client's
@@ -1106,6 +1115,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.clear_sizes_version, store, project_id, actor_id, command)
             elif action == "artifact":
                 result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
+                if command.get("layout") == "legacy":
+                    _log_legacy_layout(scope, locals())
             else:
                 raise PlanError("PLAN_COMMAND_NOT_SUPPORTED", "الأمر غير مدعوم في مساحة المشروع.")
         except PlanError as exc:

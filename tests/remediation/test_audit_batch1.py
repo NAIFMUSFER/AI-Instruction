@@ -138,6 +138,20 @@ class RefusalsAreLogged(unittest.TestCase):
                           ("info", "workspace_refused", "STALE_REVISION")])
         self.assertEqual((lines[0]["action"], lines[0]["project"], lines[0]["request_id"]), ("design", "abcdef12", "req_1"))
 
+    def test_a_legacy_3d_file_served_after_an_unreadable_compact_one_leaves_a_line(self):
+        """Review 2026-12-05: the page's second request hides an unreadable compact 3D
+        file from the member, so without this line nobody would learn of it."""
+        import acs_workspace_http as WORK
+        stream = io.StringIO()
+        with patch.object(LOGGING.LOG, "_stream", stream):
+            WORK._log_legacy_layout({"state": {"request_id": "req_2"}}, {"action": "artifact", "project_id": "abcdef12-x"})
+        line = json.loads(stream.getvalue())
+        self.assertEqual((line["level"], line["event"], line["action"], line["project"], line["request_id"]),
+                         ("warn", "approved_3d_legacy_layout_served", "artifact", "abcdef12", "req_2"))
+        source = (ROOT / "acs_workspace_http.py").read_text(encoding="utf-8")
+        self.assertIn('if command.get("layout") == "legacy":\n                    _log_legacy_layout(scope, locals())', source)
+        self.assertEqual(source.count("_log_legacy_layout("), 2, "written for the legacy request alone")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -3105,7 +3105,7 @@ window.ACS.showExample = showResidentialExample;
 window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
 window.ACS.guestViewState=guestViewState;
-// «تجوّل في المثال» on the first-visit card starts the walk (launch test 2026-12-02).
+// «تجوّل في عمارة تجريبية» on the first-visit card starts the walk (launch test 2026-12-02).
 window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
 window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,door:walkState.door,
   position:camera.position.toArray(),hint:document.getElementById('walkHint')?.textContent||''});

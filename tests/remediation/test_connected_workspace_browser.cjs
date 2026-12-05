@@ -3,6 +3,7 @@
 // and provider. The backend lifecycle is also tested independently in Python.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawn,execFileSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
 const PW=require('../../tools/pw_chromium.js');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
@@ -175,6 +176,14 @@ w.write(sys.argv[1])`,pdfFixture]);
    const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true}),page=await context.newPage();
    activePage=page;activeCase={width,noWebGL:!!noWebGL,noThree:!!noThree};networkEvents.length=0;pageErrors.length=0;
    let blockJobPoll=false,comparisonPause=null,comparisonStarted=null;
+   // Owner brief 2026-12-05: the approved 3D file is compact by default (acs_compiler
+   // GLTF_LAYOUTS). A browser whose loader cannot read it asks once for the same approved
+   // version in the legacy layout; no other failure asks again. unreadable: how many of
+   // the next 3D files reach the page as a file its loader cannot read. refuseLegacy: how
+   // many of the next legacy requests the server refuses (review 2026-12-05: a legacy
+   // file past the delivery limit, or a server that predates the layouts). gltfLayouts:
+   // the layout every 3D file request named, downloads included.
+   let watchModel=false,unreadable=0,refuseLegacy=0;const modelRequests=[],gltfLayouts=[];
    const workspaceActions=[];
    const errors=[];page.on('pageerror',e=>{errors.push(e.message);pageErrors.push(e.message.slice(0,1000));if(pageErrors.length>12)pageErrors.shift();});
    if(noWebGL)await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return /webgl/i.test(type)?null:original.call(this,type,...args);};});
@@ -190,7 +199,33 @@ w.write(sys.argv[1])`,pdfFixture]);
       if(url.pathname.endsWith('/workspace'))workspaceActions.push(body?.action);
       if(comparisonPause&&url.pathname.endsWith('/plan/commands')&&body?.action==='compare'){comparisonStarted?.();await comparisonPause;}
       if(blockJobPoll&&url.pathname.endsWith('/workspace')&&req.method()==='POST'&&req.postDataJSON()?.action==='job'){recordNetwork({action:body?.action,outcome:'intentional_poll_disconnect'});return route.abort('failed');}
+      const gltfFile=body?.action==='artifact'&&body.format==='gltf';
+      if(gltfFile)gltfLayouts.push(body.layout||'default');
+      if(watchModel&&gltfFile&&body.layout==='legacy'&&refuseLegacy>0){
+       // The server's own refusal, of a layout it does not know.
+       refuseLegacy--;modelRequests.push('legacy');
+       const refusal=await route.fetch({url:'http://127.0.0.1:'+port+url.pathname+url.search,postData:JSON.stringify({...body,layout:'unknown-to-this-server'})});
+       recordNetwork({action:body.action,status:refusal.status(),outcome:'legacy_layout_refused'});
+       assert.equal(refusal.status(),400,'the server refuses a layout it does not know');
+       return route.fulfill({response:refusal});
+      }
       const response=await route.fetch({url:'http://127.0.0.1:'+port+url.pathname+url.search});
+      if(watchModel&&gltfFile){
+       modelRequests.push(body.layout||'default');
+       if(unreadable>0){
+        // One accessor names a buffer view that is not in the file; the receipt is the
+        // changed file's own, so only the loader refuses it.
+        unreadable--;
+        const reply=await response.json(),file=JSON.parse(Buffer.from(reply.data_base64,'base64').toString('utf8'));
+        file.accessors[0].bufferView=file.bufferViews.length+7;
+        const bytes=Buffer.from(JSON.stringify(file));
+        reply.data_base64=bytes.toString('base64');reply.receipt.artifact_bytes=bytes.length;
+        reply.receipt.artifact_sha256=createHash('sha256').update(bytes).digest('hex');
+        const headers={};for(const [key,value] of Object.entries(response.headers()))if(/^(?:access-control-|content-type$|vary$)/.test(key))headers[key]=value;
+        recordNetwork({action:body.action,status:200,outcome:'unreadable_3d_file',layout:body.layout||'default'});
+        return route.fulfill({status:200,headers,body:JSON.stringify(reply)});
+       }
+      }
       if(body){
        const receipt={action:body.action,status:response.status()};
        try{const reply=await response.json();receipt.error_code=reply.error?.code;receipt.head=reply.head;receipt.revision_id=reply.revision_id;if(reply.job){receipt.job={};for(const key of ['id','state','phase','revision_id','error_code','can_resume'])receipt.job[key]=reply.job[key];}}catch(e){receipt.invalid_json=true;}
@@ -428,9 +463,33 @@ w.write(sys.argv[1])`,pdfFixture]);
     }
     assert.ok(Object.values(saved).every(name=>/^[A-Za-z0-9._-]+\.(pdf|svg|dxf|ifc|gltf|json)$/.test(name)),JSON.stringify(saved));
     assert.equal(new Set(Object.values(saved)).size,8,'eight different files: '+JSON.stringify(saved));
+    assert.deepEqual(gltfLayouts,['default'],'the downloaded 3D file names no layout: it is the server\'s default');
    }
    assert.deepEqual(threeRequests,[],'nothing asks for three.js before 3D is opened');
+   // 1280 px: the compact file cannot be read once. 393 px: the compact file cannot be
+   // read and the server refuses the legacy one; then neither layout can be read; then
+   // «إعادة محاولة 3D» gets a readable file. Each failure leaves the plan and the retry.
+   watchModel=true;unreadable=limited?0:1;refuseLegacy=!limited&&width===393?1:0;
    await page.locator('#cwShow3D').click();
+   if(!limited&&width===393){
+    const unreadablePanel=async why=>{
+     await page.waitForFunction(()=>document.querySelector('#cwViewer .cw-viewer-fallback')&&document.querySelector('#cwStatus')?.textContent.includes('تعذّرت قراءة ملف 3D لهذه النسخة'));
+     assert.deepEqual(modelRequests,['default','legacy'],why+': the legacy layout is asked for once, and only once');
+     assert.equal(await page.locator('#cwViewer canvas').count(),0);
+     assert.equal(await page.locator('#cwViewer').isVisible(),true,why+': the panel is on screen');
+     assert.ok((await page.locator('#cwViewer').textContent()).includes('تعذّرت قراءة ملف 3D لهذه النسخة'),why+': the viewer says why');
+     assert.equal(await page.locator('#cwViewer button',{hasText:'متابعة المخطط ثنائي الأبعاد'}).count(),1,why+': the plan is one press away');
+     assert.equal(await page.locator('[data-format=svg]:not([data-levels])').isEnabled(),true,why+': the plan is still there');
+     modelRequests.length=0;
+    };
+    await unreadablePanel('the legacy file refused by the server');
+    assert.equal(refuseLegacy,0,'the refusal was the server\'s');
+    unreadable=2;
+    await page.locator('#cwViewer button',{hasText:'إعادة محاولة 3D'}).click();
+    await page.waitForFunction(()=>!document.querySelector('#cwViewer .cw-viewer-fallback'));
+    await unreadablePanel('neither layout readable');
+    await page.locator('#cwViewer button',{hasText:'إعادة محاولة 3D'}).click();
+   }
    if(noThree){
     await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('تعذّر تحميل العرض ثلاثي الأبعاد الآن'));
     assert.ok(threeRequests.length>0,'opening 3D asked for three.js');
@@ -446,8 +505,13 @@ w.write(sys.argv[1])`,pdfFixture]);
    }else{
     await page.locator('#cwViewer canvas').waitFor({state:'visible',timeout:45000});
     assert.ok((await page.locator('#cwViewer canvas').boundingBox()).width>100);
+    assert.deepEqual(modelRequests,width===1280?['default','legacy']:['default'],
+     width===1280?'the unreadable compact file was asked for again once, in the legacy layout':'a readable file is asked for once');
+    assert.ok((await page.locator('#cwStatus').textContent()).includes('هذا مجسّم النسخة المعتمدة نفسها'),'the same approved version is on screen');
     const names=await page.locator('#cwViewer .av-label').allTextContents();assert.ok(names.includes('A')&&names.includes('B'),'the connected viewer uses exact review-packet labels, not lowercase artifact room IDs');
    }
+   if(limited)assert.deepEqual(modelRequests,['default'],'no WebGL or no three.js is not a file the loader could not read: nothing is asked for again');
+   watchModel=false;
    assert.equal(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth>innerWidth),false);
    const revisionsBeforeChat=await page.locator('#cwRevision option').count();
    const chatReferenceRevision=await page.locator('#cwRevision').inputValue();

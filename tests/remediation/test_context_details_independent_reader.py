@@ -58,10 +58,13 @@ class ContextReader(unittest.TestCase):
         # Captured by executing the unchanged compiler at ad45ef1992c85a4aa5309cd1adc12c265d55fff1.
         # This fixes the comparison target even after commit/shallow CI checkout.
         # Hash covers complete serialized buffer/accessor/mesh/material tables.
+        # 2026-12-05: those tables are the file's legacy layout (acs_compiler.GLTF_LAYOUTS),
+        # still written byte for byte; that the default compact layout holds the same
+        # parts is tests/remediation/test_gltf_compact_layout.py's to say.
         baseline_geometry_hash='1ad84b5cbdef189cf55c84989d0245a1e65a0a54ed5e52f0b51c1fcddfe57aa9'
         with tempfile.TemporaryDirectory() as temp:
             model=context_fixture();before=copy.deepcopy(model)
-            path=Path(temp)/'current.gltf';compile_building(model,path);doc=json.loads(path.read_text())
+            path=Path(temp)/'current.gltf';compile_building(model,path,gltf_layout='legacy');doc=json.loads(path.read_text())
             geometry={key:doc[key] for key in ('buffers','bufferViews','accessors','meshes','materials')}
             self.assertEqual(hashlib.sha256(json.dumps(geometry,sort_keys=True,separators=(',',':')).encode()).hexdigest(),baseline_geometry_hash)
             self.assertEqual(model,before)
