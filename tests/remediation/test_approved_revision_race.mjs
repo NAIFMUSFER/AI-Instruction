@@ -5,7 +5,10 @@ import {createHash, webcrypto} from 'node:crypto';
 import {exportFileName} from '../../public/app/ui/file-names.mjs';
 // Execute the production export boundary with delayed artifact and loader replies.
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-const body=source.slice(source.indexOf('async function exportFile('),source.indexOf('function showViewerFallback('));
+// From the page's memory of the versions whose legacy 3D file it had to ask for, which
+// exportFile reads and writes, to the end of the delivery check.
+const from=source.indexOf('const legacyLayoutRead=new Set();');assert.ok(from>0&&from<source.indexOf('async function exportFile('),'the shipped exportFile and its memory');
+const body=source.slice(from,source.indexOf('function showViewerFallback('));
 const defer=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return{promise,resolve};};
 const revision={id:'R1',version:3,model_hash:'a'.repeat(64),content_hash:'b'.repeat(64)};
 const bytes=new TextEncoder().encode('approved artifact');
@@ -39,6 +42,57 @@ for(const [name,change,display]of[
  const work=run.context.invoke('gltf',true);run.replies.resolve(response);await started.promise;
  run.context.revisionEpoch++;run.context.state={revision_id:'R2'};loader.resolve(()=>{disposed++;});await work;
  assert.equal(disposed,1);assert.equal(run.context.viewerDispose,null);console.log('PASS: late viewer construction is disposed and never retained');
+}
+
+// Owner brief 2026-12-05 («ارجع للأصل إذا فشل المحسّن»): a 3D file the viewer cannot read
+// is asked for once more in the legacy layout. Review 2026-12-05: that second request is
+// held to the same version and view as the first, its failure shows the plan panel, and a
+// download never names a layout.
+const unreadable=()=>Object.assign(new Error('تعذّرت قراءة ملف 3D لهذه النسخة.'),{code:'MODEL_UNREADABLE'});
+const until=async done=>{for(let turn=0;turn<200&&!done();turn++)await new Promise(resolve=>setImmediate(resolve));assert.ok(done(),'reached');};
+{
+ const run=setup(),second=defer(),asked=[];let shows=0;
+ run.context.api=command=>{asked.push(command.layout||'default');return asked.length===1?Promise.resolve(response):second.promise;};
+ run.context.showApprovedGLTF=async()=>{shows++;throw unreadable();};
+ const work=run.context.invoke('gltf',true);await until(()=>asked.length===2);
+ run.context.revisionEpoch++;run.context.state={revision_id:'R2'};second.resolve(response);await work;
+ assert.deepEqual(asked,['default','legacy']);assert.equal(shows,1,'the late legacy file of R1 is never shown');
+ assert.equal(run.context.viewerDispose,null);assert.deepEqual(run.stills,[]);console.log('PASS: a legacy file that arrives after the version changed is never shown');
+}
+{
+ const run=setup(),asked=[],panels=[];let shows=0;
+ run.context.api=async command=>{asked.push(command.layout||'default');if(command.layout)throw Object.assign(new Error('الطلب يحتوي حقولاً غير مدعومة.'),{code:'INVALID_REQUEST'});return response;};
+ run.context.showApprovedGLTF=async()=>{shows++;throw unreadable();};
+ run.context.ownerMessage=(code,message)=>message;run.context.showViewerFallback=(host,message)=>panels.push(message);
+ await assert.rejects(run.context.invoke('gltf',true),error=>error.code==='MODEL_UNREADABLE','the reason is the file that could not be read, not the refused way back');
+ assert.deepEqual(asked,['default','legacy']);assert.equal(shows,1);assert.deepEqual(panels,['تعذّرت قراءة ملف 3D لهذه النسخة.'],'the plan panel, once');
+ assert.equal(run.context.viewerDispose,null);console.log('PASS: a refused legacy file leaves the plan panel with the reason');
+}
+{
+ const run=setup(),asked=[];let shows=0;
+ run.context.api=async command=>{asked.push(command.layout||'default');return response;};
+ run.context.showApprovedGLTF=async()=>{if(++shows===1)throw unreadable();return()=>{};};
+ await run.context.invoke('gltf',true);
+ assert.deepEqual(asked,['default','legacy']);assert.equal(shows,2);assert.equal(typeof run.context.viewerDispose,'function');assert.deepEqual(run.stills,[['approved','R1']]);
+ await run.context.invoke('gltf',true);
+ assert.deepEqual(asked,['default','legacy','legacy'],'a reopening of that version asks for the file it could read');
+ await run.context.invoke('gltf',false);
+ assert.deepEqual(asked,['default','legacy','legacy','default'],'a download names no layout');assert.equal(run.downloads.length,1);
+ run.context.state={revision_id:'R2'};run.context.revisionEpoch++;run.context.packet={revision:{...revision,id:'R2'},projections:[{level_index:0}]};
+ await run.context.invoke('gltf',true).catch(()=>{});
+ assert.equal(asked.at(-1),'default','another version starts from the default file');
+ console.log('PASS: the legacy file is asked for once a press, remembered for that version only, and never for a download');
+}
+{
+ const run=setup(),asked=[];
+ run.context.api=async command=>{asked.push(command.layout||'default');return response;};
+ run.context.showApprovedGLTF=async()=>{throw unreadable();};
+ run.context.ownerMessage=(code,message)=>message;run.context.showViewerFallback=()=>{};
+ await assert.rejects(run.context.invoke('gltf',true),error=>error.code==='MODEL_UNREADABLE');
+ assert.deepEqual(asked,['default','legacy'],'two requests a press, never a third');
+ await assert.rejects(run.context.invoke('gltf',true));
+ assert.deepEqual(asked,['default','legacy','default','legacy'],'a version whose legacy file could not be read either is not remembered');
+ console.log('PASS: neither layout readable ends after two requests');
 }
 
 for(const [label,changed] of [

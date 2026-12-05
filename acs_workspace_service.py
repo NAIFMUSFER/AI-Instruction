@@ -1383,7 +1383,7 @@ def artifact(store, project_id, actor_id, command):
     # version, same parts and numbers; nothing is generated or changed.
     layout = command.get("layout")
     if layout is not None and (fmt != "gltf" or layout not in ("compact", "legacy")):
-        raise PlanError("INVALID_FORMAT", "تخطيط ملف 3D غير مدعوم.")
+        raise PlanError("INVALID_FORMAT", "تركيب ملف 3D المطلوب غير مدعوم.")
     if fmt == "review":
         from tools.acs_plan_review_packet import build_review_packet
         raw = canonical(build_review_packet(ws, rid)).encode("utf-8")

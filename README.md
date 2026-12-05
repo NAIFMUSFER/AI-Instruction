@@ -586,7 +586,7 @@ size derived from the budget and re-derived from measured output.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ACS_GLTF_LAYOUT` | `compact` | How the approved glTF is laid out in its file (`acs_compiler.GLTF_LAYOUTS`). `compact` writes what the parts repeat once and shares it; `legacy` is the layout of before 2026-12-05 (four buffer views and four accessors a part), byte for byte. The parts, their names and their numbers are the same in both. The file is compiled on request, so `legacy` is the way back for every approved version, with no new approval and no generation. An unknown value means `compact`. |
+| `ACS_GLTF_LAYOUT` | `compact` | How the approved glTF is laid out in its file (`acs_compiler.GLTF_LAYOUTS`). `compact` writes what the parts repeat once and shares it; `legacy` is the layout of before 2026-12-05 (four buffer views and four accessors a part), byte for byte. The parts, their names and their numbers are the same in both. The file is compiled on request, so `legacy` is the way back with no new approval and no generation, for every approved version whose legacy file is within the 12 MiB delivery limit (a building past it was refused before this layout and is refused again under `legacy`). An unknown value means `compact` and says so on stderr. The page itself asks for `legacy` once when its viewer cannot read a compact file; the server then logs `approved_3d_legacy_layout_served`, and a compact file that fails its own read-back at export prints `[ACS] glTF compact layout not written (cause; N parts)`. |
 
 ### Logging and diagnostics
 

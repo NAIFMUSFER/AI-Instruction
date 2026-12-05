@@ -257,7 +257,7 @@ def corpus(revision):
     old_errors = []
     def parts(compiler, m):
         captured = []
-        def capture(builder, path):
+        def capture(builder, path, layout=None):
             captured.extend(builder.parts)
             return len(builder.parts), 0
         try:
@@ -349,10 +349,11 @@ def live_evidence(directory):
         arrays = []
         for a in g['accessors']:
             v = g['bufferViews'][a['bufferView']]
-            dtype = {5126: '<f4', 5125: '<u4'}[a['componentType']]
+            # 5123: the compact layout's 16-bit indices (acs_compiler.GLTF_LAYOUTS).
+            dtype, width = {5126: ('<f4', 4), 5125: ('<u4', 4), 5123: ('<u2', 2)}[a['componentType']]
             dims = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3}[a['type']]
             offset = v.get('byteOffset', 0) + a.get('byteOffset', 0)
-            size = a['count'] * dims * 4
+            size = a['count'] * dims * width
             assert 0 <= offset and offset + size <= len(raw)
             assert a.get('byteOffset', 0) + size <= v['byteLength']
             arr = np.frombuffer(raw, dtype=dtype, count=a['count']*dims, offset=offset).reshape(-1, dims)

@@ -178,12 +178,17 @@ _UV = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
 #   compact  what the parts repeat is written once and shared (the default)
 #   legacy   four buffer views and four accessors per part, as before 2026-12-05
 # ACS_GLTF_LAYOUT=legacy on the server is the way back: approved 3D is compiled on
-# request, so the next request of any approved version gets the legacy file.
+# request, so the next request of any approved version gets the legacy file (a
+# building whose legacy file passes the delivery limit is refused, as it was before).
 GLTF_LAYOUTS = ("compact", "legacy")
 
 
 def gltf_layout():
     value = os.environ.get("ACS_GLTF_LAYOUT", "").strip().lower()
+    if value and value not in GLTF_LAYOUTS:
+        # A mistyped way back must not pass in silence: the operator who set it reads this.
+        print("[ACS] ACS_GLTF_LAYOUT=%r is not one of %s; compact layout written"
+              % (value[:40], ", ".join(GLTF_LAYOUTS)), file=sys.stderr)
     return value if value in GLTF_LAYOUTS else "compact"
 
 
@@ -510,14 +515,18 @@ class Builder:
 
         geometry = None
         if layout == "compact":
+            reason = None
             try:
                 geometry = self._gltf_compact(mat_index)
-            except (ValueError, TypeError, KeyError, OverflowError):
-                geometry = None
+            except (ValueError, TypeError, KeyError, OverflowError) as error:
+                geometry, reason = None, "%s: %s" % (type(error).__name__, str(error)[:160])
             if geometry is not None and not self._gltf_reads_back(geometry):
-                geometry = None
+                geometry, reason = None, "its arrays did not read back equal to the parts"
             if geometry is None:
-                print("[ACS] glTF compact layout did not read back equal; legacy layout written", file=sys.stderr)
+                # The one line that tells an operator the compact layout failed: with its
+                # cause and the size of the model, since the file itself only gets larger.
+                print("[ACS] glTF compact layout not written (%s; %d parts); legacy layout written"
+                      % (reason, len(self.parts)), file=sys.stderr)
         if geometry is None:
             layout = "legacy"
             geometry = self._gltf_legacy(mat_index)

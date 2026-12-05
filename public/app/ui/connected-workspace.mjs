@@ -2026,31 +2026,52 @@ function bytes64(str){
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
 // («كل الأدوار»): the SVG stacks the sheets, the DXF puts each floor on its own
 // L0-/L1- layers. The single-floor file of the floor on screen stays as it was.
-async function exportFile(format, display=false, allLevels=false, layout=null){
+// Approved versions whose compact 3D file the viewer could not read here and whose
+// legacy file it could: this page asks for the legacy file of those from then on, so a
+// reopening does not compile and fetch both again.
+const legacyLayoutRead=new Set();
+async function exportFile(format, display=false, allLevels=false){
   const revisionId=state?.revision_id, epoch=revisionEpoch;
   if(!revisionId)return;
   const levelIndex=allLevels&&['svg','dxf'].includes(format)?'all':packet.projections[Number($('cwLevel').value)||0].level_index;
   if(display)clearViewer();
   const viewEpoch=viewerEpoch;
   const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&(!display||(viewerEpoch===viewEpoch&&activeStep===4));
-  const data=await api({action:'artifact',format,revision_id:revisionId,level_index:levelIndex,...(layout?{layout}:{})});
-  if(!current())return;
-  const bytes=bytes64(data.data_base64);
-  await verifyArtifactDelivery(data, bytes, format, packet.revision, levelIndex);
-  if(!current())return;
+  // The file and its receipt, checked against the chosen version; null when the member
+  // has moved on meanwhile. Only the 3D view ever names a layout, and only "legacy".
+  const fetchFile=async layout=>{
+    const data=await api({action:'artifact',format,revision_id:revisionId,level_index:levelIndex,...(layout?{layout}:{})});
+    if(!current())return null;
+    const bytes=bytes64(data.data_base64);
+    await verifyArtifactDelivery(data, bytes, format, packet.revision, levelIndex);
+    return current()?{data,bytes,layout}:null;
+  };
+  let file=await fetchFile(display&&legacyLayoutRead.has(revisionId)?'legacy':null);
+  if(!file)return;
+  const {data,bytes}=file;
   if(display){
     const host=$('cwViewer');host.hidden=false;
+    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:file.data.receipt,assumptions:state?.planning_assumptions,
+      onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
+      onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
     try{
-      const dispose=await showApprovedGLTF(host,bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:data.receipt,assumptions:state?.planning_assumptions,
-        onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
-        onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
+      let dispose;
+      try{dispose=await show(file);}
+      catch(error){
+        // The compact 3D file the viewer could not read: once, the same approved version
+        // in the legacy file layout. No new design, no new version. When that file does
+        // not arrive (the delivery limit, the network, a server that predates the
+        // layouts) the member is told what the reading said, with the plan beside it.
+        if(!current()||error?.code!=='MODEL_UNREADABLE'||file.layout==='legacy')throw error;
+        file=await fetchFile('legacy').catch(()=>{throw error;});
+        if(!file)return;
+        dispose=await show(file);
+        legacyLayoutRead.add(revisionId);
+      }
       if(!current()){dispose?.();return;}
       viewerDispose=dispose;host.dataset.revision=revisionId;$('cwShow3D').hidden=true;photoreal(host,'approved',revisionId);
       status('هذا مجسّم النسخة المعتمدة نفسها. الإضاءة والخامات للعرض فقط ولا تغيّر المخطط.');
     }catch(error){
-      // The compact 3D file that this browser's loader could not read: once, the same
-      // approved version in the legacy file layout. No new design, no new version.
-      if(current()&&error?.code==='MODEL_UNREADABLE'&&!layout)return exportFile(format,display,allLevels,'legacy');
       if(current()){showViewerFallback(host,ownerMessage(error?.code,error?.message,'تعذّر عرض النموذج ثلاثي الأبعاد على هذا الجهاز.'));throw error;}
     }
   }else{

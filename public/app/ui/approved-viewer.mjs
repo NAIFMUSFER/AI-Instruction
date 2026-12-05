@@ -196,6 +196,9 @@ function placeAbout(mesh,from,to,rotation){
   const world=new THREE.Matrix4().makeTranslation(to.x,to.y,to.z).multiply(rotation).multiply(new THREE.Matrix4().makeTranslation(-from.x,-from.y,-from.z)).multiply(mesh.matrixWorld);
   new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert().multiply(world).decompose(mesh.position,mesh.quaternion,mesh.scale);mesh.updateMatrixWorld(true);
 }
+// A model is released whole. The parts of a compact approved file share their normal,
+// UV and index arrays (acs_compiler GLTF_LAYOUTS), so disposing one part's geometry
+// while the others are drawn would delete the buffers they still draw from.
 function releaseObject(root){
   const geometry=new Set(),materials=new Set(),textures=new Set();
   root.traverse(object=>{if(object.geometry)geometry.add(object.geometry);for(const material of object.material?(Array.isArray(object.material)?object.material:[object.material]):[]){materials.add(material);for(const value of Object.values(material))if(value?.isTexture)textures.add(value);}});
@@ -505,12 +508,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const marker=original.extras.acs_plan_baseline;
   const objectSources=await approvedObjectSources(bytes,marker,options.receipt,revisionId);
   if(!current())return()=>{};
-  // A file this browser's loader cannot read is told apart from every other failure
-  // (no WebGL, a lost context): the page then asks once for the same approved version
-  // in the legacy file layout (acs_compiler GLTF_LAYOUTS). Nothing is generated again.
+  // A file the pinned loader cannot read is told apart from every other failure (no
+  // WebGL, a lost context): the page then asks once for the same approved version in
+  // the legacy file layout (acs_compiler GLTF_LAYOUTS). Nothing is generated again.
+  // The loader is the same on every device, so the message names the file, not the device.
   let gltf;
   try{gltf=await new GLTFLoader().parseAsync(buffer,'');}
-  catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف 3D على هذا الجهاز.'),{code:'MODEL_UNREADABLE',cause});}
+  catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف 3D لهذه النسخة.'),{code:'MODEL_UNREADABLE',cause});}
   if(!current()){releaseObject(gltf.scene);return()=>{};}
   const scene=new THREE.Scene();scene.background=new THREE.Color('#dce5e9');scene.add(gltf.scene);
   const bounds=new THREE.Box3().setFromObject(gltf.scene);

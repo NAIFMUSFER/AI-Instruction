@@ -18,9 +18,11 @@ compact layout writes what repeats once. This test holds it to the brief's terms
 
 Deterministic synthetic inputs; no provider call, no account.
 """
+from contextlib import redirect_stderr
 from pathlib import Path
 import base64
 import hashlib
+import io
 import json
 import os
 import sys
@@ -234,15 +236,16 @@ class CompactLayout(unittest.TestCase):
         model = repeated_building()
         saved = os.environ.get('ACS_GLTF_LAYOUT')
         try:
-            results = {}
+            results, said = {}, {}
             for value in (None, 'legacy', 'compact', ' LEGACY ', 'draco'):
                 if value is None:
                     os.environ.pop('ACS_GLTF_LAYOUT', None)
                 else:
                     os.environ['ACS_GLTF_LAYOUT'] = value
                 path = Path(self.directory.name) / 'switch.gltf'
-                C.compile_building(json.loads(json.dumps(model)), str(path))
-                results[value] = path.read_bytes()
+                with redirect_stderr(io.StringIO()) as stderr:
+                    C.compile_building(json.loads(json.dumps(model)), str(path))
+                results[value], said[value] = path.read_bytes(), stderr.getvalue()
         finally:
             if saved is None:
                 os.environ.pop('ACS_GLTF_LAYOUT', None)
@@ -253,6 +256,10 @@ class CompactLayout(unittest.TestCase):
         self.assertEqual(results['legacy'], self.files['repeated']['legacy'][0])
         self.assertEqual(results[' LEGACY '], results['legacy'])
         self.assertEqual(results['draco'], results[None], 'an unknown value changes nothing')
+        # A mistyped way back is said aloud to the operator; a known value says nothing.
+        self.assertIn("ACS_GLTF_LAYOUT='draco' is not one of compact, legacy", said['draco'])
+        for value in (None, 'legacy', 'compact', ' LEGACY '):
+            self.assertNotIn('ACS_GLTF_LAYOUT', said[value], value)
         with self.assertRaises(ValueError):
             C.compile_building(json.loads(json.dumps(model)), str(Path(self.directory.name) / 'bad.gltf'), gltf_layout='draco')
 
@@ -275,14 +282,24 @@ class CompactLayout(unittest.TestCase):
         def raises(self, mat_index):
             raise ValueError('compact layout failed')
 
-        for broken in (off_by_one_float, wrong_shared_accessor, raises):
+        parts = len(self.files['repeated']['legacy'][1]['nodes'])
+        for broken, cause in ((off_by_one_float, 'its arrays did not read back equal to the parts'),
+                              (wrong_shared_accessor, 'its arrays did not read back equal to the parts'),
+                              (raises, 'ValueError: compact layout failed')):
             C.Builder._gltf_compact = broken
             try:
                 path = Path(self.directory.name) / ('broken-%s.gltf' % broken.__name__)
-                C.compile_building(json.loads(json.dumps(model)), str(path), gltf_layout='compact')
+                with redirect_stderr(io.StringIO()) as stderr:
+                    C.compile_building(json.loads(json.dumps(model)), str(path), gltf_layout='compact')
             finally:
                 C.Builder._gltf_compact = original
             self.assertEqual(path.read_bytes(), legacy, broken.__name__)
+            # The operator's one sign of it: the cause and the size of the model.
+            self.assertIn('[ACS] glTF compact layout not written (%s; %d parts); legacy layout written' % (cause, parts),
+                          stderr.getvalue(), broken.__name__)
+        with redirect_stderr(io.StringIO()) as stderr:
+            C.compile_building(json.loads(json.dumps(model)), str(Path(self.directory.name) / 'sound.gltf'), gltf_layout='compact')
+        self.assertNotIn('compact layout not written', stderr.getvalue(), 'a sound compact file says nothing')
 
     def test_a_part_of_more_than_65535_vertices_keeps_32_bit_indices(self):
         builder = C.Builder()

@@ -7,7 +7,7 @@
 //
 //   node tests/performance/viewer_baseline.cjs OUT_DIR [--runs 3] [--label before]
 //        [--models villa,apartments,warehouse] [--engines approved,visitor,designer]
-//        [--profiles desktop,phone] [--reopens 8] [--compare-layouts PAIRS]
+//        [--profiles desktop,phone] [--reopens 8] [--switches ROUNDS] [--compare-layouts PAIRS]
 //
 // What it is: behaviour and relative cost in headless Chromium. Without a GPU the
 // browser draws in software (the report names the renderer), so its frame times are
@@ -32,6 +32,7 @@ const PROFILES={desktop:{viewport:{width:1280,height:720},deviceScaleFactor:1},
  phone:{viewport:{width:393,height:852},deviceScaleFactor:3,isMobile:true,hasTouch:true}};
 const PROFILE_NAMES=opt('profiles','desktop,phone').split(',').filter(name=>PROFILES[name]);
 const COMPARE=Math.max(0,Number(opt('compare-layouts',0))||0),REOPENS=Math.max(1,Number(opt('reopens',8))||8);
+const SWITCHES=Math.max(0,Number(opt('switches',0))||0);
 const FIXTURES=path.join(OUT,'fixtures'),SHOTS=path.join(OUT,'shots');
 fs.mkdirSync(FIXTURES,{recursive:true});fs.mkdirSync(SHOTS,{recursive:true});
 
@@ -60,7 +61,9 @@ function artifactSizes(file){
   description_bytes:raw.length-document.buffers[0].uri.length,
   nodes:document.nodes.length,meshes:document.meshes.length,accessors:document.accessors.length,buffer_views:document.bufferViews.length,
   artifact_gzip_bytes:zlib.gzipSync(raw,{level:6}).length,
-  // What travels: the server's reply holds the artifact as base64 inside JSON, and the CDN compresses the reply.
+  // What travels: the server's reply holds the artifact as base64 inside JSON, and the edge in
+  // front of the server compresses it (its /version answered content-encoding: br on
+  // 2026-12-05). These are local estimates of that, gzip 6 and Brotli 4; not the live sizes.
   reply_bytes:envelope.length,reply_gzip_bytes:zlib.gzipSync(envelope,{level:6}).length,
   reply_brotli_bytes:zlib.brotliCompressSync(envelope,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:4}}).length};
 }
@@ -314,6 +317,59 @@ async function designerRun(browser,profileName,run){
  return sample;
 }
 
+// ---- one project after another ---------------------------------------------
+// The approved models opened in turn in one page, ROUNDS times over, as a member moves
+// between projects. Every opening must show that model's own parts (never the last
+// one's) on one canvas that is not blank, and a late round must leave alive what the
+// first round left.
+async function picture(page){
+ const shot=(await page.locator('#cwViewer canvas').screenshot()).toString('base64');
+ return page.evaluate(async shot=>{
+  const image=new Image();image.src='data:image/png;base64,'+shot;await image.decode();
+  const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+  const context=canvas.getContext('2d');context.drawImage(image,0,0);
+  const {data}=context.getImageData(0,0,canvas.width,canvas.height),colours=new Set();let dark=0;
+  for(let i=0;i<data.length;i+=4){if(data[i]+data[i+1]+data[i+2]<24)dark++;colours.add((data[i]>>3)<<10|(data[i+1]>>3)<<5|data[i+2]>>3);}
+  return {size:[canvas.width,canvas.height],near_black_pct:Math.round(dark/(data.length/4)*1000)/10,distinct_colours:colours.size};
+ },shot);
+}
+async function switchRun(browser,rows,profileName){
+ const replies={};
+ for(const row of rows){
+  const raw=fs.readFileSync(path.join(FIXTURES,row.gltf));
+  replies['/api/artifact/'+row.kind]={type:'application/json',body:Buffer.from(JSON.stringify({ok:true,revision_id:row.revision,data_base64:raw.toString('base64'),receipt:row.receipt}))};
+ }
+ const {context,page,errors}=await hostedPage(browser,PROFILES[profileName],replies);
+ const open=row=>page.evaluate(async({kind,revision,projections})=>{
+  const viewer=window.baselineViewer??=await import('/app/ui/approved-viewer.mjs'),host=document.getElementById('cwViewer');
+  const data=await (await fetch('/api/artifact/'+kind)).json();
+  window.baselineDispose?.();window.baselineFailure=null;
+  const a=performance.now();
+  window.baselineDispose=await viewer.showApprovedGLTF(host,viewer.decodeBase64(data.data_base64),revision,{projections,receipt:data.receipt,onFailure:message=>{window.baselineFailure=message;}});
+  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+  const v=host.acsViewer.inspect();
+  return {show_ms:performance.now()-a,meshes:v.meshCount,draw_calls:v.lastFrame.drawCalls,canvases:host.querySelectorAll('canvas').length,failure:window.baselineFailure};
+ },{kind:row.kind,revision:row.revision,projections:row.projections});
+ const opened=[],heaps=[],alive={},pictures={};
+ for(let turn=1;turn<=SWITCHES;turn++){
+  for(const row of rows){
+   opened.push({round:turn,kind:row.kind,expected_meshes:row.drawn_parts,...await open(row)});
+   if(turn===1||turn===SWITCHES){await page.waitForTimeout(1200);(pictures[row.kind]??={})[turn===1?'first_round':'last_round']=await picture(page);}
+  }
+  heaps.push(await heap(page));
+  // The same model is open at the end of every round, so the counts compare like with like.
+  if(turn===1||turn===SWITCHES)alive[turn===1?'first_round':'last_round']=await live(page);
+  console.error('switching round',turn,'of',SWITCHES,'heap',round(heaps.at(-1)/2**20),'MB');
+ }
+ const out={profile:profileName,rounds:SWITCHES,order:rows.map(row=>row.kind),openings:opened.length,
+  own_parts_every_time:opened.every(row=>row.meshes===row.expected_meshes),one_canvas_every_time:opened.every(row=>row.canvases===1),
+  failures:opened.filter(row=>row.failure).map(row=>({round:row.round,kind:row.kind,failure:row.failure})),
+  show_ms:Object.fromEntries(rows.map(row=>[row.kind,spread(opened.filter(item=>item.kind===row.kind).map(item=>item.show_ms))])),
+  heap_mb_after_each_round:heaps.map(value=>round(value/2**20)),live_objects:alive,pictures,page_errors:errors.slice()};
+ await context.close();
+ return out;
+}
+
 // ---- the two file layouts, opened in turn ---------------------------------
 // The same approved versions compiled in each layout of acs_compiler.GLTF_LAYOUTS and
 // opened cold one after the other, PAIRS times a model and profile. Which of the two
@@ -405,6 +461,7 @@ const timings=(rows,key)=>Object.fromEntries(Object.keys(rows[0][key]).filter(na
    }
    fs.writeFileSync(path.join(OUT,LABEL+'.json'),JSON.stringify(report,null,1));
   }
+  if(SWITCHES&&ENGINES.includes('approved'))report.switching=await switchRun(browser,rows,PROFILE_NAMES[0]);
   if(ENGINES.includes('designer')){
    const samples=[];
    for(const profileName of PROFILE_NAMES)for(let run=1;run<=RUNS;run++)samples.push(await designerRun(browser,profileName,run));

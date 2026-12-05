@@ -686,10 +686,10 @@ def compile_approved_baseline(
         elif gltf_layout in _compiler.GLTF_LAYOUTS:
             compiler = lambda model, path: _compiler.compile_building(model, path, gltf_layout=gltf_layout)
         else:
-            raise PlanError("INVALID_FORMAT", "تخطيط ملف 3D غير مدعوم.")
+            raise PlanError("INVALID_FORMAT", "تركيب ملف 3D المطلوب غير مدعوم.")
         compiler_id = "acs_compiler.compile_building"
     elif gltf_layout is not None:
-        raise PlanError("INVALID_FORMAT", "تخطيط ملف 3D غير مدعوم.")
+        raise PlanError("INVALID_FORMAT", "تركيب ملف 3D المطلوب غير مدعوم.")
     else:
         compiler_id = getattr(compiler, "__qualname__", None) or getattr(compiler, "__name__", None) or "callable"
 

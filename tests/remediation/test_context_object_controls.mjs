@@ -38,7 +38,8 @@ await ctx.removeSelectedObject();assert.match(messages.at(-1),/نوع المبن
 // selected revision/epoch becomes R2 cannot mount even a valid old artifact.
 let release,mounted=0;ctx.viewerDispose=null;$('cwViewer').replaceChildren=()=>{};$('cwViewer').dataset={};
 ctx.packet.projections=[{level_index:0}];ctx.showApprovedGLTF=async()=>{mounted++;return()=>{};};ctx.api=async()=>new Promise(resolve=>{release=resolve;});
-vm.runInContext(fn('clearViewer')+'\n'+fn('exportFile'),ctx);
+assert.ok(source.includes('\nconst legacyLayoutRead=new Set();\nasync function exportFile('),'exportFile and the memory it keeps');
+vm.runInContext(fn('clearViewer')+'\nconst legacyLayoutRead=new Set();\n'+fn('exportFile'),ctx);
 const late=ctx.exportFile('gltf',true);ctx.revisionEpoch++;ctx.viewerEpoch++;ctx.state={head:'R2',revision_id:'R2'};ctx.packet={revision:{id:'R2',model_hash:'hash2'}};
 release({data_base64:'old R1 bytes'});await late;assert.equal(mounted,0,'late R1 must never mount after R2');assert.equal(ctx.objectSelection,null);
 console.log('PASS contextual object controls: exact source summary, draft confirmation, stale revision/epoch/selection, unsupported scope and provider-free command');
