@@ -9,6 +9,8 @@ import { apartmentJoinery, disposeGuestJoinery, fitGuestCamera, guestEntrance, g
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
 import { ACS_PROJECT_CODE_CONTEXT, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
+import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
+import { createStaging } from '../render/staging.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
@@ -109,6 +111,68 @@ let model=null,registry={},floorsFound=new Set(),floorSel='all',doorMeshes=[],do
 function tagOf(o){let p=o;while(p){if(p.name&&p.name.indexOf('|')>=0)return p.name;p=p.parent;}return null;}
 
 let guestBounce=null,guestJoinery=null,guestCameraMode='exterior',guestFocusTarget=null;
+/* Staging (render/staging.mjs): furniture drawn for PRESENTATION ONLY. It is built after the
+   model's first frame, stands in the scene beside the model (never inside BUILDING) and is
+   never saved, counted or exported. Where it draws a room's own furniture objects, their
+   plain boxes are hidden for as long as it is shown; hiding it brings them back. */
+let guestStaging=null,stagingOn=true,stagingHidden=new Set(),stagingLights=new Set(),stagingJob=0,stagingPending=false;
+function stagingState(){
+  return {on:stagingOn,ready:!!guestStaging,pending:stagingPending,items:guestStaging?.stats.items||0,triangles:guestStaging?.stats.triangles||0,
+    meshes:guestStaging?.stats.meshes||0,hidden:stagingHidden.size,lights:stagingLights.size,floors:guestStaging?.floors()||[],scheme:guestStaging?.scheme||null,night:guestStaging?.night()||0};
+}
+function stagingChanged(){updateVis();renderer.shadowMap.needsUpdate=true;window.dispatchEvent(new CustomEvent('acs:guest-staging',{detail:stagingState()}));}
+function disposeStaging(){stagingJob++;stagingPending=false;if(guestStaging){guestStaging.dispose();guestStaging=null;}stagingHidden=new Set();stagingLights=new Set();}
+const STAGING_FULL_ITEMS=320;
+function buildStaging(building){
+  const plan=stageBuilding(building),hidden=new Set(),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
+  (building.levels||[]).forEach((level,i)=>{
+    if(level?.kind==='roof')return;
+    const li=Number.isInteger(level?.index)?level.index:i;
+    for(const room of building.floors?.[level.template]?.rooms||[]){
+      if(!given.has(li+'|'+(room.id||null)))continue;
+      (room.objects||[]).forEach((o,oi)=>{
+        const kind=givenKind(o);if(!kind)return;
+        const n=Math.min(40,Math.max(1,Math.floor(+o.count||1)));
+        for(let k=0;k<n;k++)hidden.add(`OBJ|F${li}|${room.id||'room'}|${o.name||kind}${oi*1000+k}`);
+      });
+    }
+  });
+  // A house-sized set (about 55,000 triangles in 18 draws) is built in full on every device; a
+  // larger building follows the page's own detail level.
+  const count=plan.rooms.reduce((n,r)=>n+r.items.length,0)+(plan.site?.length||0);
+  // the design's light points that are drawn as fittings, by the names of their plain markers
+  const lights=new Set();
+  for(const r of plan.rooms)for(const l of r.lights||[])lights.add(`LIGHT|F${r.room.level}|${r.room.roomId||'room'}|${l.type}${l.index}`);
+  return {hidden,lights,staging:createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail:count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1,name:'PQ_GUEST_STAGING'})};
+}
+function scheduleStaging(){
+  disposeStaging();const job=stagingJob;stagingPending=true;
+  const show=built=>{
+    if(job!==stagingJob){built.staging.dispose();return;}   // a newer model came while this one was prepared
+    stagingPending=false;guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;scene.add(guestStaging.group);stagingChanged();
+  };
+  const run=()=>{
+    if(job!==stagingJob)return;
+    // staging must never cost the visitor the model: a fault leaves the view as it was
+    let built;
+    try{built=buildStaging(lastBuilding);}
+    catch(error){console.warn('ACS staging skipped:',error?.message||error);stagingPending=false;stagingChanged();return;}
+    // its shaders are prepared off the main thread where the browser can, so the frame that
+    // first draws the furniture does not wait for them
+    let ready=null;
+    try{if(typeof renderer.compileAsync==='function')ready=renderer.compileAsync(built.staging.group,camera,scene);}catch{ready=null;}
+    if(ready&&typeof ready.then==='function')ready.then(()=>show(built),()=>show(built));else show(built);
+  };
+  // After the model's first frames, and never in the page's own opening work: the staging waits
+  // for the page to finish opening (at most a few seconds) and then for the browser to be idle.
+  let waited=0;
+  const idle=()=>{
+    if(job!==stagingJob)return;
+    if(document.getElementById('acsGuestBanner')?.dataset.recovery==='pending'&&waited<6000){waited+=120;setTimeout(idle,120);return;}
+    if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(run,{timeout:1200});else setTimeout(run,160);
+  };
+  requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(idle,0)));
+}
 let lastBuilding=null;
 function guestIsWarehouse(){return String(lastBuilding?.meta?.type).toLowerCase()==='warehouse';}
 function guestViewState(){
@@ -143,10 +207,14 @@ function guestFrame(){
     camera.position.copy(guestFocusTarget.position);orbit.target.copy(guestFocusTarget.target);orbit.update();
   }
 }
-function guestView(name,floorKey){
+// guestView('interior','F1','<room id>') stands inside one named room of that storey.
+function guestView(name,floorKey,roomId){
   if(!window.ACS?.guest||!model||!['exterior','street','aerial','top','cutaway','detail','interior'].includes(name))return false;
   const close=name==='detail'||name==='interior';
-  const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse()):null;
+  // the view never stands inside a piece of staged furniture
+  const blocked=(x,z)=>!!(stagingOn&&guestStaging)&&guestStaging.colliders.some(c=>x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3);
+  const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked}:null;
+  const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;
   guestFocusTarget=focus;
   if(walkState.active)stopWalk();
@@ -274,6 +342,7 @@ function setModel(data){
     }
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):apartmentJoinery(model,data);scene.add(guestJoinery);
+    scheduleStaging();
     guestView(guestIsWarehouse()?'cutaway':'exterior');
   }
   let n=0; model.traverse(o=>{if(o.isMesh)n++});
@@ -521,12 +590,30 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // Choosing the roof floor itself always shows it.
   const roofKeys=roofViewHidden&&floorSel==='all'?roofFloorKeys():null;
   const shown=floor=>(floorSel==='all'||floor===floorSel)&&!(roofKeys&&roofKeys.has(floor));
+  // an opened view (a cut, one storey, the roof off) looks down into the rooms: no ceiling is drawn
+  const opened=(window.ACS?.guest&&guestCameraMode==='cutaway')||floorSel!=='all'||!!roofKeys;
   for(const l in registry){const r=registry[l];
   const cut=window.ACS?.guest&&guestCameraMode==='cutaway',warehouse=cut&&guestIsWarehouse();
   const walking=walkState.active&&l==='DOOR';   // walking, the doorways stand open (a loading dock's door stays shut)
-  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&shown(m.userData.floor)&&(!cut||visibleInGuestCut(m.name,warehouse));});}
+  const staged=l==='OBJ'&&stagingOn&&guestStaging&&stagingHidden.size>0;   // furniture the staging draws in its place
+  // the design's light points the staging draws as fittings: their plain markers step aside
+  // for as long as the ceiling they hang from is drawn (an opened view shows the markers)
+  const fitted=l==='LIGHT'&&stagingOn&&guestStaging&&stagingLights.size>0&&!opened;
+  r.meshes.forEach(m=>{m.visible=r.visible&&!(walking&&!/^dock/.test(String(m.name).split('|')[3]||''))&&shown(m.userData.floor)&&(!cut||visibleInGuestCut(m.name,warehouse))&&!(staged&&stagingHidden.has(m.name))&&!(fitted&&stagingLights.has(m.name));});}
   if(guestJoinery)for(const mesh of guestJoinery.children){
     mesh.visible=registry[mesh.userData.sourceLayer]?.visible===true&&shown(mesh.userData.floor)&&!(walkState.active&&mesh.userData.sourceLayer==='DOOR');
+  }
+  if(guestStaging){
+    // a ceiling is drawn only under a whole building with its roof on: any opened view looks down into the rooms
+    const cut=opened,lit=guestStaging.night()>.02;
+    for(const level of guestStaging.group.children){
+      level.visible=stagingOn&&(level.userData.floor==='SITE'||shown(level.userData.floor));
+      for(const mesh of level.children){
+        // what hangs from a ceiling goes with it when the storey is cut open
+        const here=!(cut&&mesh.userData.ceiling);
+        if(mesh.userData.surface==='pool'){mesh.userData.shown=here;mesh.visible=here&&lit;}else mesh.visible=here;
+      }
+    }
   }
 }
 
@@ -1258,7 +1345,10 @@ function walkSetup(){
   const shut=doorMeshes.filter(mesh=>/^dock/.test(String(mesh.name).split('|')[3]||''));   // a loading dock's door stays shut
   for(const layer of [...WALK_SOLID_LAYERS,'DOCK']){const r=layer==='DOCK'?{visible:registry.DOOR?.visible,meshes:shut}:registry[layer];if(!r||!r.visible)continue;
     for(const mesh of r.meshes){if(walkStairPart(mesh))continue;   // a stair is walked on (walkOnto), not a wall
+      if(layer==='OBJ'&&stagingOn&&guestStaging&&stagingHidden.has(mesh.name))continue;   // drawn by the staging: its own box stands below
       const box=new THREE.Box3().setFromObject(mesh);if(!box.isEmpty()&&Number.isFinite(box.min.x+box.max.x+box.min.z+box.max.z))boxes.push(box);}}
+  // the staged furniture stops a step as the model's own does (rugs and low mats do not)
+  if(stagingOn&&guestStaging)for(const c of guestStaging.colliders)if(c.maxY-c.minY>.25)boxes.push(new THREE.Box3(new THREE.Vector3(c.minX,c.minY,c.minZ),new THREE.Vector3(c.maxX,c.maxY,c.maxZ)));
   let cache=null,cacheFeet=NaN;
   const solid=at=>{if(cache&&Math.abs(at-cacheFeet)<0.05)return cache;cacheFeet=at;return (cache=guestWalkBand(boxes,at));};
   const blocked=(x,z)=>solid(feet).some(b=>x+GUEST_WALK_BODY>b.min.x&&x-GUEST_WALK_BODY<b.max.x&&z+GUEST_WALK_BODY>b.min.z&&z-GUEST_WALK_BODY<b.max.z);
@@ -3104,6 +3194,9 @@ window.ACS = window.ACS || {};
 window.ACS.showExample = showResidentialExample;
 window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
+window.ACS.stagingState=stagingState;
+window.ACS.setStaging=on=>{stagingOn=!!on;stagingChanged();return stagingState();};
+window.ACS.setStagingNight=level=>{guestStaging?.setNight(level);stagingChanged();return stagingState();};
 window.ACS.guestViewState=guestViewState;
 // «تجوّل في عمارة تجريبية» on the first-visit card starts the walk (launch test 2026-12-02).
 window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
