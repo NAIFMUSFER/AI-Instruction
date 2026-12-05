@@ -185,7 +185,7 @@ async function openGuestWorkspace() {
     $('guestExampleLink').hidden = !namedDraft;
     for (const id of ['guestPlan','guestExport','guestInterior','guestDetail','guestFloors']) $(id).hidden = !model;
   }
-  const exampleDraft = A_AUTH_SCOPE() === 'acs_guest_apartment_20x25_v1';
+  const exampleDraft = A_AUTH_SCOPE() === 'acs_guest_apartment_20x25_v2';
   $('guestStorageNote').hidden = !exampleDraft;
   if (exampleDraft) $('guestSignin').href = '/?signin=1&example=apartment-20x25';
   document.addEventListener('click', event => {
@@ -636,9 +636,11 @@ async function openGuestWorkspace() {
       restoring = true;
       try { A.setModel(recoveredModel); } finally { restoring = false; }
       saveStatus.textContent = 'استُعيد من هذا الجهاز';
-      notice('استُعيد المشروع المحلي'); facts(); syncViewButton();
-      // The untouched example is saved like any draft; it is not the visitor's project.
-      hasProject(!matchesNativeSample());
+      // The untouched example is saved like any draft; it is not the visitor's project,
+      // and the bar names it as the example it is.
+      const example = matchesNativeSample();
+      notice(example ? 'عمارة تجريبية' : 'استُعيد المشروع المحلي'); facts(); syncViewButton();
+      hasProject(!example);
       if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
     } else {
       markUnsaved();
@@ -747,9 +749,12 @@ function fitBarNow(banner) {
 // them. It is the home page of a visitor who has no project on this device; one
 // who has a project sees it once, then opens on the project. Once left, it stays
 // away for the rest of the tab's visit, so a reload returns to the model.
-const INTRO_KEY = 'acs_intro_seen_v2';
-const INTRO_LEFT = 'acs_intro_left';
-const PROJECT_HINT = 'acs_guest_has_project';
+// The keys carry the launch's number, like the storage the page reads (the boot's
+// «acs_guest_project_v2»): a browser that used a version before the launch starts as a
+// new visitor's, on this page first.
+const INTRO_KEY = 'acs_intro_seen_v3';
+const INTRO_LEFT = 'acs_intro_left_v2';
+const PROJECT_HINT = 'acs_guest_has_project_v2';
 const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const leftThisVisit = () => { try { return sessionStorage.getItem(INTRO_LEFT) === '1'; } catch { return false; } };

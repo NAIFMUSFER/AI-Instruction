@@ -472,8 +472,11 @@
     if(memberStudio)return null;
     if(guestEntry){
       if(guestProjectId)return "acs_guest_draft_"+guestProjectId;
-      if(apartmentExample&&entryQuery.get("guest")==="1")return "acs_guest_apartment_20x25_v1";
-      return "acs_guest_project_v1";
+      // «v2» is the launch: what a browser saved under «v1» was drawn by the versions before
+      // it (the engine's demo, a list of rooms as a row of boxes) and came back as the
+      // visitor's project on the owner's phone, 2026-12-05. It is left where it is, unread.
+      if(apartmentExample&&entryQuery.get("guest")==="1")return "acs_guest_apartment_20x25_v2";
+      return "acs_guest_project_v2";
     }
     if(localHost())return "acs_local_project";
     var a=window.ACS, uid=a&&a.authSession&&a.authSession.user&&a.authSession.user.id, pid=a&&a.projectId;

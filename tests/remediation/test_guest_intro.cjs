@@ -20,6 +20,10 @@
 //    2026-12-05: it came back under «متابعة مشروعي», its rooms unnamed and apart):
 //    today's example stays behind the landing; an apartment sample that differs
 //    from today's may be the visitor's work and comes back;
+//  - a browser that used a version before the launch starts as a new visitor's:
+//    what it saved then (the owner's Safari, 2026-12-05: a list of rooms the old
+//    generator drew as a row of boxes on three storeys, opened first as «استُعيد
+//    المشروع المحلي») is not read, and stays on the device untouched;
 //  - our own links (?guest=1, examples) open without it; «intro=1» previews it;
 //  - «دخول» is visible in the bar at every phone width, and no label is cut;
 //  - the keyboard reaches «ابدأ مجانًا» right after the skip links, and Escape
@@ -139,14 +143,14 @@ async function returning(browser,size,change,hint){
  const fresh=await first.page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
  await first.page.evaluate(change);
  assert.equal((await first.page.evaluate(()=>window.ACS.persistence.save('GUEST_TEST'))).ok,true);
- await first.page.evaluate(value=>localStorage.setItem('acs_guest_has_project',value),hint);
+ await first.page.evaluate(value=>localStorage.setItem('acs_guest_has_project_v2',value),hint);
  await first.page.close();
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  await page.locator('#guestIntro').waitFor({state:'visible'});
  await page.waitForFunction(()=>document.getElementById('acsGuestBanner').dataset.recovery==='complete');
  const seen=await page.evaluate(()=>({second:document.querySelector('#guestIntroSample').textContent.trim(),
   status:document.getElementById('acsGuestStatus').textContent,model:JSON.stringify(window.ACS.exportModel()),
-  hint:localStorage.getItem('acs_guest_has_project')}));
+  hint:localStorage.getItem('acs_guest_has_project_v2')}));
  return {context,page,seen,fresh,errors:[...first.errors,...errors],backend};
 }
 
@@ -192,6 +196,73 @@ async function engineDemoDraft(browser,size){
  }
 }
 
+// A list of rooms as the generator's removed general path drew it: the rooms in a row on
+// every storey above a lobby nobody asked for.
+function rowOfBoxes(){
+ const rooms=[['مجلس',5,4],['غرفة_نوم',4,4],['مطبخ',3,4],['حمام',2,3]];
+ let x=1;
+ const typical=rooms.map(([id,w,d])=>{const room={id,rect:[x,1,w,d],doors:[{edge:'N',offset:w/2,width:0.9,height:2.1,material:'wood'}],windows:[],points:[],furniture:[]};x+=w+0.4;return room;});
+ return {site:{w:30,d:25},floor_height:3.2,wall_h:3.0,wall_t:0.15,
+  levels:[{index:0,name:'الأرضي',template:'ground'},{index:1,name:'الأول',template:'typical'},{index:2,name:'الثاني',template:'typical'},{index:3,name:'الثالث',template:'typical'}],
+  floors:{ground:{rooms:[{id:'lobby',rect:[11,1,8,7],doors:[{edge:'N',offset:4,width:2.5,height:2.5,material:'glass'}]}]},typical:{rooms:typical}},
+  meta:{type:'residential',source:'local'}};
+}
+
+// The browser of someone who used the page before the launch: the draft that version
+// saved, where that version saved it, and its marks of a visitor who has a project.
+async function beforeTheLaunch(browser,size){
+ const {context,backend}=await G.guestContext(browser,size,ORIGIN);
+ const first=await G.openGuest(context,ORIGIN,'?guest=1');
+ const fresh=await first.page.evaluate(()=>JSON.stringify(window.ACS.exportModel()));
+ const record=await first.page.evaluate(model=>window.ACS.persistence.encode(
+  {contract:'acs-local-project-payload/1',project_id:'default',current_revision:null,model,request_text:'',notes:[],generation_in_flight:false},
+  {now:Date.now()-86400000,origin:'AUTOSAVE'}).record,rowOfBoxes());
+ await first.page.close();
+ // Written from a plain file of the same site: this browser never opened the launch's page.
+ const plain=await context.newPage();
+ await plain.goto(ORIGIN+'/showcase/villa-plan-preview.svg');
+ await plain.evaluate(record=>new Promise((resolve,reject)=>{
+  const gone=indexedDB.deleteDatabase('acs_guest_project_v2');
+  gone.onerror=()=>reject(gone.error);
+  gone.onsuccess=()=>{
+   const opening=indexedDB.open('acs_guest_project_v1',2);
+   opening.onupgradeneeded=()=>{const db=opening.result;
+    db.createObjectStore('records',{keyPath:'record_id'});db.createObjectStore('meta');db.createObjectStore('design_versions',{keyPath:'record_id'});};
+   opening.onerror=()=>reject(opening.error);
+   opening.onsuccess=()=>{const db=opening.result,tx=db.transaction(['records','meta'],'readwrite');
+    tx.objectStore('records').put(record);tx.objectStore('meta').put(record.record_id,'pointer');
+    tx.oncomplete=()=>{db.close();localStorage.clear();localStorage.setItem('acs_intro_seen_v2','1');localStorage.setItem('acs_guest_has_project','1');resolve();};
+    tx.onerror=()=>reject(tx.error);};
+  };
+ }),record);
+ await plain.close();
+ const saved=record.record_id;
+ const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
+ await page.locator('#guestIntro').waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.getElementById('acsGuestBanner').dataset.recovery==='complete');
+ assert.equal((await page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في المثال',size.name+': a draft of a version before the launch is not the visitor\'s project');
+ assert.equal(await page.evaluate(()=>JSON.stringify(window.ACS.exportModel())),fresh,size.name+': the launch\'s example is behind the landing');
+ const status=await page.locator('#acsGuestStatus').textContent();
+ assert.match(status,/عمارة تجريبية/);assert.doesNotMatch(status,/استُعيد/);
+ assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v2');
+ // The page saves the example where the launch reads; the old draft is where it was.
+ await G.press(page,size,'#guestIntroClose');
+ await page.waitForFunction(()=>/^محفوظ/.test(document.getElementById('guestSaveStatus').textContent),null,{timeout:20000});
+ const kept=await page.evaluate(()=>new Promise((resolve,reject)=>{
+  const opening=indexedDB.open('acs_guest_project_v1');
+  opening.onerror=()=>reject(opening.error);
+  opening.onsuccess=()=>{const db=opening.result,all=db.transaction('records').objectStore('records').getAll();
+   all.onsuccess=()=>{db.close();resolve(all.result.map(row=>row.record_id));};all.onerror=()=>reject(all.error);};
+ }));
+ assert.deepEqual(kept,[saved],size.name+': the old draft is neither read nor removed');
+ // Its own list of projects names the launch's project only.
+ const listed=await page.evaluate(async()=>{const {listGuestProjects}=await import('/app/ui/guest-projects.mjs');
+  return (await listGuestProjects(window.ACS,window.ACS_AUTH.storageScope())).rows.map(row=>row.scope);});
+ assert.deepEqual(listed,['acs_guest_project_v2']);
+ assert.deepEqual([...first.errors,...errors],[]);assert.deepEqual(backend,[],'no backend request');
+ await context.close();
+}
+
 async function run(browser,size){
  const {context,backend}=await G.guestContext(browser,size,ORIGIN);
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
@@ -224,7 +295,7 @@ async function run(browser,size){
  // The next visit (a new tab) of a visitor with no project of their own lands on it again.
  const again=await G.openGuest(context,ORIGIN,'',{landing:true});
  await again.page.locator('#guestIntro').waitFor({state:'visible'});
- assert.match(await again.page.locator('#acsGuestStatus').textContent(),/استُعيد/,size.name+': the saved example is restored behind the landing');
+ assert.match(await again.page.locator('#acsGuestStatus').textContent(),/عمارة تجريبية/,size.name+': the saved example behind the landing is named as the example, not as a restored project');
  assert.equal((await again.page.locator('#guestIntroSample').textContent()).trim(),'تجوّل في المثال',size.name+': a visitor with no project lands on the showcase again');
  assert.deepEqual(again.errors,[]);
  await again.page.close();
@@ -238,6 +309,7 @@ async function run(browser,size){
  await second.page.locator('#guestIntro').waitFor({state:'detached'});
  await ownProject(browser,size);
  await engineDemoDraft(browser,size);
+ await beforeTheLaunch(browser,size);
  // Our own links open without it; intro=1 previews it.
  const other=await G.guestContext(browser,size,ORIGIN);
  const linked=await G.openGuest(other.context,ORIGIN,'?guest=1');
@@ -248,7 +320,7 @@ async function run(browser,size){
  assert.deepEqual([...errors,...second.errors,...linked.errors,...preview.errors],[]);
  assert.deepEqual([...backend,...fresh.backend,...other.backend],[],'no backend request');
  await Promise.all([context.close(),fresh.context.close(),other.context.close()]);
- console.log('PASS '+size.name+': the landing shows the near-real picture with its plan and what ACS does; a visitor with a project sees it once, and the old demo of the engine is not one; «دخول» is in view; the keyboard reaches the card first');
+ console.log('PASS '+size.name+': the landing shows the near-real picture with its plan and what ACS does; a visitor with a project sees it once, the old demo of the engine is not one, and a browser of before the launch starts as new; «دخول» is in view; the keyboard reaches the card first');
 }
 
 async function widths(browser){

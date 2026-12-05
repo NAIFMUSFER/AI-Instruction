@@ -74,7 +74,7 @@ async function run(){
    await L.press(page,size,'#guestProjectsClose');
    // A second device, before its first save, describes what is on screen.
    const fresh=await L.guestContext(browser,size,ORIGIN);const device2=await L.openGuest(fresh.context,ORIGIN,'?guest=1');
-   await device2.page.evaluate(()=>indexedDB.deleteDatabase('acs_guest_project_v1'));
+   await device2.page.evaluate(()=>indexedDB.deleteDatabase('acs_guest_project_v2'));
    await L.press(device2.page,size,'#guestTools');await L.press(device2.page,size,'#guestProjects');
    await device2.page.waitForFunction(()=>document.getElementById('guestProjectsList').getAttribute('aria-busy')==='false');
    const only=await device2.page.locator('#guestProjectsList > li').allInnerTexts();

@@ -2,14 +2,14 @@
    link back to it, and the only way to move one to another device (download
    the JSON, then import it there). Read-only: databases are opened without a
    version, so listing never creates, upgrades or writes a project. */
-const SCOPE = /^acs_guest_(project_v1|apartment_20x25_v1|draft_([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))$/;
+const SCOPE = /^acs_guest_(project_v2|apartment_20x25_v2|draft_([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))$/;
 const when = new Intl.DateTimeFormat('ar-SA-u-nu-latn-ca-gregory', {dateStyle: 'medium', timeStyle: 'short'});
 
 export function guestProjectHref(scope) {
   const m = SCOPE.exec(scope);
   if (!m) return null;
-  if (m[1] === 'project_v1') return '/?guest=1';
-  if (m[1] === 'apartment_20x25_v1') return '/?guest=1&example=apartment-20x25';
+  if (m[1] === 'project_v2') return '/?guest=1';
+  if (m[1] === 'apartment_20x25_v2') return '/?guest=1&example=apartment-20x25';
   return '/?guest=1&project=' + m[2];
 }
 function request(operation) {

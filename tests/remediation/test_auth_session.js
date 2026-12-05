@@ -76,7 +76,7 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
   await test('fresh public entry is a guest with no auth network or identity',async()=>{
     const h=harness(()=>{throw new Error('guest must not fetch');},null,'acs.example.test','',{search:''});
     h.init();await settle();
-    assert.equal(h.entered[0].mode,'guest');assert.equal(h.auth.storageScope(),'acs_guest_project_v1');
+    assert.equal(h.entered[0].mode,'guest');assert.equal(h.auth.storageScope(),'acs_guest_project_v2');
     assert.equal(h.auth.loadSession(),null);assert.equal(await h.auth.freshSession(),null);
     await assert.rejects(h.auth.acsFetchJSON('/v1/auth/projects',{}),e=>e.code==='GUEST_SIGNIN_REQUIRED');
     assert.equal(h.calls.length,0);assert.equal(h.ctx.window.ACS.authSession,undefined);
@@ -100,9 +100,9 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
   });
   await test('the explicit apartment guest route cannot use the general draft or private session',async()=>{
     for(const [search,scope] of [
-      ['?guest=1&example=apartment-20x25','acs_guest_apartment_20x25_v1'],
-      ['?guest=1&example=from-private-project','acs_guest_project_v1'],
-      ['?example=apartment-20x25&guest=1&example=other','acs_guest_project_v1']
+      ['?guest=1&example=apartment-20x25','acs_guest_apartment_20x25_v2'],
+      ['?guest=1&example=from-private-project','acs_guest_project_v2'],
+      ['?example=apartment-20x25&guest=1&example=other','acs_guest_project_v2']
     ]){
       const h=harness(()=>{throw Error('unexpected network');},session(),'acs.example.test','',{search});
       h.ctx.localStorage.getItem=()=>{throw Error('unrelated storage read');};
@@ -403,7 +403,7 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.calls.length,0);
   });
   await test('guest entry on a preview copy is unchanged',async()=>{
-    for(const [search,scope] of [['','acs_guest_project_v1'],['?guest=1&example=apartment-20x25','acs_guest_apartment_20x25_v1']]){
+    for(const [search,scope] of [['','acs_guest_project_v2'],['?guest=1&example=apartment-20x25','acs_guest_apartment_20x25_v2']]){
       const h=harness(()=>{throw Error('guest must not fetch');},null,PREVIEW,'',{search});
       h.init();await settle();
       assert.equal(h.entered[0].mode,'guest');assert.equal(h.auth.storageScope(),scope);

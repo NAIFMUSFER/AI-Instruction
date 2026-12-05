@@ -118,7 +118,7 @@ async function run(target,{expectSha=process.env.ACS_VERIFY_EXPECT_SHA||""}={}){
    await assertTouchTargets(page,['#guestExample','#guestWarehouse','#guestCreate']);
    await page.locator('#guestWarehouse').focus();assert.equal(await page.evaluate(()=>document.activeElement.id),'guestWarehouse');
    assert.match(await page.locator('#acsGuestStatus').textContent(),/محلي|الجهاز|تجريبي/);
-   assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v1');
+   assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v2');
    assert.equal(await page.evaluate(()=>Boolean(ACS.authSession||ACS.projectId)),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    const views=[];
