@@ -234,7 +234,7 @@ function getTex(kind){
   const gen=TEX_GEN[kind]; if(!gen) return null;
   const t=new THREE.CanvasTexture(noiseCanvas(512,gen));
   t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace;
-  t.anisotropy=8; texCache[kind]=t; return t;
+  t.anisotropy=8; t.userData.acsSurfacePattern=kind; texCache[kind]=t; return t;
 }
 // خامة + مقياس بالمتر لكل نوع مادة
 const TEXMAP={ wall:['plaster',2.2], ceiling:['plaster',2.5], floor:['tile',1.6],
@@ -263,7 +263,9 @@ function getMat(name, tint){
   }
   if(tint){ m.color.set(tint); if(d.e) m.emissive.set(tint); }
   m.userData.matName=name; m.userData.tint=tint||null;
-  matCache[key]=m; return m;
+  matCache[key]=m;
+  if(m.map) __ACS_SHARED.surfaceMaterial?.(m);
+  return m;
 }
 function normHex(h){
   if(!h) return null;

@@ -226,10 +226,20 @@ print('\n== §4/§22 — TEXTURE SYSTEM SECURITY ==')
 chk('textures are local-only from the declared root',
     P.SPEC['texture_policy']['local_only'] is True
     and P.SPEC['texture_policy']['allowed_asset_root'] == 'assets/materials/')
-chk('the shipped texture set is empty so zero fetches happen',
-    P.SPEC['texture_policy']['local_texture_sets'] == []
-    and P.SPEC['texture_policy']['missing_texture_fallback']
-    == 'PROCEDURAL_PBR')
+# Until 2026-12-05 the shipped set was empty. It now lists the photographed surfaces of the
+# visitor's view (tests/remediation/test_surface_textures_contract.py proves the files); the rule
+# that holds for any set is that a listed file is a local one with a recorded hash, and that a
+# missing one falls back to the generated material.
+_shipped = [rec for s in P.SPEC['texture_policy']['local_texture_sets']
+            for by_kind in s['maps'].values() for rec in by_kind.values()]
+chk('every shipped texture is a listed local file with a recorded hash',
+    all(P.texture_path_ok(r['path'])['ok'] is True and len(r['sha256']) == 64
+        and r['bytes'] > 0 for r in _shipped)
+    and all(s['license'] == 'CC0-1.0' and s['files'] == sorted(
+        rec['path'] for by_kind in s['maps'].values() for rec in by_kind.values())
+        for s in P.SPEC['texture_policy']['local_texture_sets']))
+chk('a missing texture falls back to the generated material',
+    P.SPEC['texture_policy']['missing_texture_fallback'] == 'PROCEDURAL_PBR')
 for bad in ('https://cdn.evil/x.png', '//evil/x.png',
             'assets/materials/../../.env', '../x.png', '/etc/passwd',
             'assets/materials/ok.png.exe', 'javascript:alert(1)',
