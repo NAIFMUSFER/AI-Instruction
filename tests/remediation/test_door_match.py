@@ -178,11 +178,15 @@ class AfterCorrectiveCall(unittest.TestCase):
         from unittest.mock import patch
         from acs_provider_budget import limited
         m = model()
-        # A finding no free step can fix sends level_2 to the corrective call:
-        # its second bedroom has lost its door.
-        room(m, 'level_2', 'level_2_bedroom_2')['doors'] = []
-        # The corrective call answers with the live openings: the bedroom door
-        # is back, but the lobby door is 0.4 m off again and the terrace is closed.
+        # A finding no free step can fix sends level_2 to the corrective call: a
+        # window laid over the door of its second bedroom. (A door the room has lost
+        # is drawn again for free now, from its other half: test_openings_free_repairs.)
+        bedroom = room(m, 'level_2', 'level_2_bedroom_2')
+        door = bedroom['doors'][0]
+        bedroom['windows'] = list(bedroom.get('windows') or []) + [
+            {'edge': door['edge'], 'offset': door['offset'], 'width': 1.0, 'height': 1.2, 'sill': 0.9}]
+        # The corrective call answers with the live openings: the window is off
+        # the door, but the lobby door is 0.4 m off again and the terrace is closed.
         live = {r['id']: {k: copy.deepcopy(r.get(k) or []) for k in ('doors', 'windows', 'points')}
                 for f in model()['floors'].values() for r in f['rooms']}
         calls = []

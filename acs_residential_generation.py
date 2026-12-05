@@ -816,9 +816,27 @@ def _snap_stairs(building):
     return candidate, moved
 
 
+DETAIL_GROUP_ROOMS = 24   # the most rooms one openings request is asked for
+
+
+def detail_groups(rooms):
+    """(offset, rooms) of the groups one storey's openings are asked in: as few requests
+    as DETAIL_GROUP_ROOMS rooms each allow, with the rooms shared evenly between them.
+
+    Live (job 1a4ee46b): 25 rooms a storey were asked as 24 and then the lift alone, on
+    both storeys. The lift came back with no door, though the stair beside it had been
+    given its half of their doorway in the request before. 25 rooms are now 13 and 12.
+    A storey of up to 24 rooms is one request, as before, and its key is unchanged."""
+    count = len(rooms)
+    if not count:
+        return []
+    size = math.ceil(count / math.ceil(count / DETAIL_GROUP_ROOMS))
+    return [(offset, rooms[offset:offset + size]) for offset in range(0, count, size)]
+
+
 def _detail_calls(building):
     """Provider calls the openings stage needs at least (one per room group)."""
-    return sum(math.ceil(len(f['rooms']) / 24) for f in building['floors'].values())
+    return sum(len(detail_groups(f['rooms'])) for f in building['floors'].values())
 
 
 def _on_plot(building, plot):
@@ -1738,6 +1756,325 @@ def _match_doors(building):
     return aligned
 
 
+SIDE_AXES = (('N', 'S'), ('E', 'W'))
+SIDES_MISREAD_MIN_PAIRS = 2   # doorways that meet only with the two sides exchanged
+
+
+def _doorways(rooms, others, sides):
+    """Doorways on the walls of ``sides`` that are drawn in both their rooms and meet
+    there, between two of ``rooms`` or one of them and one of ``others``."""
+    from acs_residential_access import EPS, OPPOSITE, edge, portals, wall
+    count = 0
+    for i, a in enumerate(rooms):
+        for b in rooms[i + 1:] + others:
+            for side in sides:
+                other = OPPOSITE[side]
+                line, lo, hi = edge(a, side)
+                line2, lo2, hi2 = edge(b, other)
+                low, high = max(lo, lo2), min(hi, hi2)
+                if abs(line - line2) > EPS or high - low <= EPS or not (wall(a, side) and wall(b, other)):
+                    continue
+                if any(min(q, t, high) - max(p, r, low) > EPS
+                       and min(q, t, high) - max(p, r, low) >= min(q - p, t - r) - EPS
+                       for p, q in portals(a, side) for r, t in portals(b, other)):
+                    count += 1
+    return count
+
+
+def _exchange_sides(rooms, sides):
+    for room in rooms:
+        for kind in ('doors', 'windows'):
+            for o in room.get(kind) or []:
+                if isinstance(o, dict) and o.get('edge') in sides:
+                    o['edge'] = sides[0] if o['edge'] == sides[1] else sides[1]
+
+
+def _reread_sides(rooms, all_rooms):
+    """Exchange two opposite sides of one openings reply that read them the other way.
+
+    Live (job 1a4ee46b): the reply for the upper storey wrote every door of a north
+    wall on «S» and every door of a south wall on «N». No doorway on those walls met
+    its other half, every room of the storey was cut off from the stair, and the paid
+    plan was discarded. With the two letters exchanged the same reply draws the
+    flat's corridor onto its entrance, the landing onto the stair and the kitchen onto
+    the living room. The other storey's reply, in the same job, read them correctly.
+
+    A reply is reread only when it says so itself: none of its doorways on that pair
+    of walls meets as written, and at least SIDES_MISREAD_MIN_PAIRS meet once the two
+    sides are exchanged. Doors and windows of the reply's rooms move together; an
+    offset runs along the wall from the same corner on both sides, so none changes.
+    Mutates ``rooms``; returns the pairs of sides exchanged."""
+    ids = {id(r) for r in rooms}
+    others = [r for r in all_rooms if id(r) not in ids]
+    usable = [r for r in rooms if _numeric_rect(r.get('rect'))]
+    others = [r for r in others if _numeric_rect(r.get('rect'))]
+    exchanged = []
+    for sides in SIDE_AXES:
+        if _doorways(usable, others, sides):
+            continue
+        _exchange_sides(usable, sides)
+        if _doorways(usable, others, sides) >= SIDES_MISREAD_MIN_PAIRS:
+            exchanged.append(sides)
+        else:
+            _exchange_sides(usable, sides)
+    return exchanged
+
+
+def _cut_off(building, dwelling):
+    """(template, room id) of every room the doors as drawn do not reach."""
+    from acs_residential_access import issues
+    return {tuple(i['room_ref']) for i in issues(building, dwelling=dwelling)
+            if i.get('room_ref') and not i.get('via_lift') and not i.get('no_way_in')}
+
+
+def _door_spans(room, side, skip=None, kinds=('doors',)):
+    from acs_residential_access import _door_span
+    return [span for kind in kinds for o in room.get(kind) or []
+            if isinstance(o, dict) and o is not skip and o.get('edge') == side
+            and (span := _door_span(room, side, o)) is not None]
+
+
+def _twin_doors(building, dwelling):
+    """Draw a doorway in its second room when the openings drew it in one only, for free.
+
+    A doorway between two rooms is drawn in both. Live (job 1a4ee46b): the stair was
+    given its door onto the lift, the lift was asked in another request and came back
+    with none, so the lift was «not reached» on both storeys. A door that lies whole
+    on a wall its room shares with one walled neighbour is written on the neighbour
+    too, when the neighbour has no door there: the same opening, the opposite side,
+    one centre for the two.
+
+    Only where it lets someone in: one of the two rooms is still cut off. A door that
+    opens between two rooms already reached is left as it came. Returns the doors
+    written."""
+    from acs_residential_access import EPS, OPPOSITE, edge, wall, _door_span, _one_centre
+
+    def missing(cut):
+        for template in sorted({t for t, _ in cut}):
+            rooms = [r for r in building['floors'][template]['rooms']
+                     if isinstance(r, dict) and _numeric_rect(r.get('rect')) and isinstance(r.get('id'), str)]
+            for room in rooms:
+                for door in room.get('doors') or []:
+                    side = door.get('edge') if isinstance(door, dict) else None
+                    if side not in OPPOSITE or not wall(room, side):
+                        continue
+                    span = _door_span(room, side, door)
+                    line, lo, hi = edge(room, side)
+                    if span is None or span[0] < lo - EPS or span[1] > hi + EPS:
+                        continue
+                    for other in rooms:
+                        back = OPPOSITE[side]
+                        if other is room or not wall(other, back):
+                            continue
+                        line2, lo2, hi2 = edge(other, back)
+                        if abs(line - line2) > EPS or span[0] < lo2 - EPS or span[1] > hi2 + EPS:
+                            continue
+                        if (template, room['id']) not in cut and (template, other['id']) not in cut:
+                            continue
+                        if any(min(q, span[1]) - max(p, span[0]) > EPS for p, q in _door_spans(other, back)):
+                            continue
+                        return door, lo, other, back, lo2
+        return None
+
+    written = 0
+    while True:
+        cut = _cut_off(building, dwelling)
+        found = missing(cut) if cut else None
+        if found is None:
+            return written
+        door, lo, other, back, lo2 = found
+        pair = _one_centre(lo, float(door['offset']), lo2)
+        if pair is not None:
+            door['offset'] = pair[0]            # the same door, a few bits off at most
+        twin = dict(door, edge=back, offset=pair[1] if pair else lo + door['offset'] - lo2)
+        if isinstance(door.get('id'), str):
+            twin['id'] = door['id'][:56] + '_twin'
+        other.setdefault('doors', []).append(twin)
+        written += 1
+
+
+def _single_doors(building):
+    """Keep one of two doors a room was given at the same place on one wall, for free.
+
+    Live (job 1a4ee46b): a bathroom came back with two doors 3 cm apart on its wall to
+    the bedroom, one of them the bedroom's own doorway and the other a copy. Two doors
+    cannot stand in one stretch of wall, the plan was held for it, and the note that
+    names it names no room, so every request of the building was asked again. Where
+    the room across has one door there, the door that sits on it stays and the other
+    goes. Anything else (two doors and no door across, or two across) is left to the
+    corrective call. Returns the doors removed."""
+    from acs_residential_access import EPS, OPPOSITE, edge, wall, _door_span
+    removed = 0
+    for floor in (building.get('floors') or {}).values():
+        rooms = [r for r in floor.get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+        for room in rooms:
+            for side in OPPOSITE:
+                doors = [(d, span) for d in room.get('doors') or [] if isinstance(d, dict) and d.get('edge') == side
+                         and (span := _door_span(room, side, d)) is not None]
+                for i, (first, a) in enumerate(doors):
+                    for second, b in doors[i + 1:]:
+                        if first not in room['doors'] or second not in room['doors']:
+                            continue
+                        if min(a[1], b[1]) - max(a[0], b[0]) <= EPS:
+                            continue
+                        line = edge(room, side)[0]
+                        across = [span for other in rooms if other is not room and wall(other, OPPOSITE[side])
+                                  and abs(edge(other, OPPOSITE[side])[0] - line) <= EPS
+                                  for span in _door_spans(other, OPPOSITE[side])
+                                  if min(span[1], max(a[1], b[1])) - max(span[0], min(a[0], b[0])) > EPS]
+                        if len(across) != 1:
+                            continue
+                        def apart(span):
+                            return (abs((span[0] + span[1]) - (across[0][0] + across[0][1])),
+                                    abs((span[1] - span[0]) - (across[0][1] - across[0][0])))
+                        if apart(a) == apart(b):
+                            continue
+                        room['doors'].remove(second if apart(a) < apart(b) else first)
+                        removed += 1
+    return removed
+
+
+REACH_PARENT_ROLES = ('corridor', 'entrance', 'lobby', 'living')   # a flat's own circulation, in order
+REACH_COMMON_ROLES = ('lobby', 'entrance', 'corridor', 'stairs', 'stair')
+REACH_FLAT_DOOR_ROLES = ('entrance', 'corridor', 'living')
+REACH_DOOR_W = 0.9
+REACH_FLAT_DOOR_W = 1.0
+REACH_WET_DOOR_W = 0.8
+REACH_CLEAR_M = 0.1          # from the end of the shared wall and from another opening
+
+
+def _reach_doors(building, plot, dwelling):
+    """Open a room the openings left cut off onto the circulation it touches, for free.
+
+    Live (job 1a4ee46b): a bathroom was drawn with its door into the bedroom and none
+    onto the flat's corridor beside it, so the bathroom and the bedroom behind it were
+    «not reached», and the request that was to correct them rewrote every room of the
+    building. In an apartment building a room still cut off gets one doorway:
+
+    - a room of a flat, onto the corridor, entrance hall or living room of the same
+      flat that it touches and that is reached (a bathroom that touches none of them,
+      onto a reached bedroom of its flat);
+    - a flat's entrance hall, corridor or living room, onto the common landing, lobby
+      or corridor, when no room of the flat is reached;
+    - a common room, onto a reached common room that is not the lift shaft.
+
+    The doorway stands at the middle of the wall the two share, clear of every other
+    opening, in both rooms. It is kept only if the room is then reached and no access,
+    opening or plot finding is new; it is named in the plan's assumptions. A room that
+    touches no such space is a matter for the layout and stays as it is.
+    Mutates ``building``; True when a doorway was added."""
+    import acs_plot_rules as P
+    from acs_residential_access import (EPS, OPPOSITE, SINGLE_DWELLING, detail_issues, dwelling_kind, edge, scoped,
+                                        wall, wall_less, _one_centre)
+    if not scoped(building) or (dwelling or dwelling_kind(building)) == SINGLE_DWELLING:
+        return False
+
+    def others():
+        found = {i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
+        if plot is not None:
+            found |= {i.get('message') for i in P.opening_findings(building, plot)}
+            hard, soft = [], []
+            P._zoning(building, plot, hard, soft)
+            found |= {i.get('message') for i in hard + soft}
+        return found
+
+    def role(room):
+        return str(room.get('role') or '').lower()
+
+    def rank(room, parent, cut, template):
+        """Preference of ``parent`` as the room's way in, or None when it is not one."""
+        unit, other = room.get('unit_id'), parent.get('unit_id')
+        if (template, parent['id']) in cut or wall_less(parent):
+            return None
+        if unit and other == unit:
+            if role(parent) in REACH_PARENT_ROLES:
+                return REACH_PARENT_ROLES.index(role(parent))
+            return len(REACH_PARENT_ROLES) if role(room) == 'bathroom' and role(parent) == 'bedroom' else None
+        if not unit and not other:
+            return REACH_COMMON_ROLES.index(role(parent)) if role(parent) in REACH_COMMON_ROLES else None
+        if unit and not other and role(room) in REACH_FLAT_DOOR_ROLES and role(parent) in REACH_COMMON_ROLES[:3]:
+            rooms = building['floors'][template]['rooms']
+            if all((template, r.get('id')) in cut for r in rooms if r.get('unit_id') == unit):
+                return REACH_FLAT_DOOR_ROLES.index(role(room))
+        return None
+
+    def place(room, parent, side, low, high):
+        width = (REACH_FLAT_DOOR_W if bool(room.get('unit_id')) != bool(parent.get('unit_id'))
+                 else REACH_WET_DOOR_W if 'bathroom' in (role(room), role(parent)) else REACH_DOOR_W)
+        if high - low < width + 2 * REACH_CLEAR_M - EPS:
+            width = REACH_WET_DOOR_W
+            if high - low < width + 2 * REACH_CLEAR_M - EPS:
+                return None
+        taken = (_door_spans(room, side, kinds=('doors', 'windows'))
+                 + _door_spans(parent, OPPOSITE[side], kinds=('doors', 'windows')))
+        first, last = low + REACH_CLEAR_M + width / 2, high - REACH_CLEAR_M - width / 2
+        for centre in ((low + high) / 2, first, last):
+            if all(min(q, centre + width / 2) - max(p, centre - width / 2) <= -REACH_CLEAR_M + EPS
+                   for p, q in taken):
+                return centre, width
+        return None
+
+    added, tried = [], set()
+    while True:
+        cut = _cut_off(building, dwelling)
+        opened = False
+        for template, rid in sorted(cut):
+            rooms = [r for r in building['floors'][template]['rooms']
+                     if isinstance(r, dict) and _numeric_rect(r.get('rect')) and isinstance(r.get('id'), str)]
+            room = next((r for r in rooms if r['id'] == rid), None)
+            if room is None or wall_less(room):
+                continue
+            ways = []
+            for parent in rooms:
+                if parent is room:
+                    continue
+                order = rank(room, parent, cut, template)
+                if order is None:
+                    continue
+                for side, back in OPPOSITE.items():
+                    line, lo, hi = edge(room, side)
+                    line2, lo2, hi2 = edge(parent, back)
+                    low, high = max(lo, lo2), min(hi, hi2)
+                    if abs(line - line2) <= EPS and high - low > EPS and wall(room, side) and wall(parent, back):
+                        ways.append((order, -(high - low), parent['id'], parent, side, low, high))
+            for _, _, _, parent, side, low, high in sorted(ways, key=lambda w: w[:3]):
+                if (template, rid, parent['id'], side) in tried:
+                    continue
+                tried.add((template, rid, parent['id'], side))
+                spot = place(room, parent, side, low, high)
+                if spot is None:
+                    continue
+                centre, width = spot
+                back = OPPOSITE[side]
+                origin, origin2 = edge(room, side)[1], edge(parent, back)[1]
+                pair = _one_centre(origin, round(centre - origin, 3), origin2)
+                door = {'id': room['id'][:48] + '_way_in', 'edge': side,
+                        'offset': pair[0] if pair else round(centre - origin, 3),
+                        'width': width, 'height': 2.1, 'material': 'wood'}
+                twin = dict(door, id=door['id'] + '_twin', edge=back,
+                            offset=pair[1] if pair else round(centre - origin2, 3))
+                before = others()
+                room.setdefault('doors', []).append(door)
+                parent.setdefault('doors', []).append(twin)
+                if (template, rid) not in _cut_off(building, dwelling) and others() <= before:
+                    added.append('«' + str(room.get('name') or rid).strip()[:40] + '» من «'
+                                 + str(parent.get('name') or parent['id']).strip()[:40] + '»')
+                    opened = True
+                    break
+                room['doors'].remove(door)
+                parent['doors'].remove(twin)
+            if opened:
+                break
+        if not opened:
+            break
+    if added:
+        meta = building.setdefault('meta', {})
+        if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+            meta['assumptions'].append('أُضيف باب إلى ' + '، و'.join(added)
+                                       + ' لأن الفتحات المقترحة تركتها بلا مدخل؛ راجع موقعه.')
+    return bool(added)
+
+
 def _ease_bedroom_doors(building, plot, dwelling):
     """Slide a bedroom doorway along its wall, away from the flat's door, for free.
 
@@ -1921,9 +2258,8 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     done=set(done or [])
     groups=[]
     for template, floor in building['floors'].items():
-        rooms=floor['rooms']
-        for offset in range(0,len(rooms),24):
-            groups.append((template, offset, rooms[offset:offset+24]))
+        for offset, rooms in detail_groups(floor['rooms']):
+            groups.append((template, offset, rooms))
     def checkpoint():
         emit('ROOM_DETAILS',{'kind':'details','building':building,'done':sorted(done)},
              completed=len(done),total=len(groups),provider_calls=budget['used'])
@@ -1965,6 +2301,8 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                 raise PlanError('PLAN_DETAIL_INCOMPLETE','أعد نقاط الإنارة بمواقع صريحة.')
         for room in rooms:
             room.update({k:by_id[room['id']][k] for k in ('doors','windows','points')})
+        # Free: a reply that read two opposite sides the other way is read as it meant.
+        _reread_sides(rooms, building['floors'][template]['rooms'])
         if part:
             return
         done.add(key)
@@ -2001,6 +2339,12 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # wall that faces outside (live job 43d8751b).
     if _entrance_door(building, plot, dwelling):
         checkpoint()
+    # Free and before any corrective call (live job 1a4ee46b): one of two doors a room
+    # was given at the same place goes; a doorway drawn in one of its two rooms only is
+    # drawn in the other where that lets someone in; a room still cut off is opened
+    # onto the circulation of its own flat that it touches.
+    if _single_doors(building) | _twin_doors(building, dwelling) | _reach_doors(building, plot, dwelling):
+        checkpoint()
     # Free: a bedroom door a little too close to the flat's door slides along
     # its own wall when the wall has room for it.
     if _ease_bedroom_doors(building, plot, dwelling):
@@ -2032,12 +2376,21 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                     if not findings or keep_unresolved:
                         break
                     raise PlanError('ACS_PROVIDER_BUDGET_EXHAUSTED','لم يكتمل تصحيح الفتحات ضمن الحد المختار.')
-                ask(template, offset, rooms, findings+extra)
+                try:
+                    ask(template, offset, rooms, findings+extra)
+                except PlanError as err:
+                    if err.code != 'PLAN_DETAIL_INCOMPLETE':
+                        raise
+                    # A corrective reply that cannot be read changes nothing: every room
+                    # keeps the openings it had, and what they leave is judged below.
+                    break
         # The corrective call rewrites whole room groups, so a door the free
         # steps added before it can be gone again (live job 1b0eb00e: the
         # upper lounge lost its door onto the balcony). They run once more.
         if (findings or extra) and (_match_doors(building) | bool(_support_doors(building, plot, dwelling))
                                     | bool(_entrance_door(building, plot, dwelling))
+                                    | bool(_single_doors(building)) | bool(_twin_doors(building, dwelling))
+                                    | _reach_doors(building, plot, dwelling)
                                     | bool(_ease_bedroom_doors(building, plot, dwelling))):
             checkpoint()
         if _guest_doors(building, brief, plot, dwelling):
@@ -2051,5 +2404,9 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         # keep_unresolved: every room already has its openings, so the paid plan
         # is kept as a draft; what remains is a blocking finding in the review.
         if not keep_unresolved and hard(detail_issues(building,dwelling)):
-            raise PlanError('PLAN_DETAIL_INCOMPLETE','لم تجتز الفتحات ومسارات الدخول الفحص بعد محاولة التصحيح.')
+            failed=PlanError('PLAN_DETAIL_INCOMPLETE','لم تجتز الفتحات ومسارات الدخول الفحص بعد محاولة التصحيح.')
+            # Every room has its openings. Where no computed plan fits the brief either, the
+            # worker keeps this one as a draft the review blocks, as it does for a floor program.
+            failed.openings_drawn=True
+            raise failed
     return building
