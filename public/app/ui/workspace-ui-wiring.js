@@ -185,8 +185,11 @@ function guestViewport(){
   const panel=document.getElementById('left')?.getBoundingClientRect();
   const banner=document.getElementById('acsGuestBanner')?.getBoundingClientRect();
   const dock=document.getElementById('panelToggle')?.getBoundingClientRect();
+  // the line of room names (ui/guest-tour.mjs) sits under the building in these views
+  const tour=document.getElementById('guestTour'),line=tour&&!tour.hidden?tour.getBoundingClientRect():null;
+  const under=Math.max(width<=820&&dock?.height?height-dock.top+8:0,line?.height?height-line.top+8:0);
   return {width,height,right:width>820&&panel?.width?Math.max(0,width-panel.left):0,
-    top:Math.min(banner?.bottom||0,height*.24),bottom:width<=820&&dock?.height?Math.max(0,height-dock.top+8):0};
+    top:Math.min(banner?.bottom||0,height*.24),bottom:Math.max(0,Math.min(under,height*.4))};
 }
 function guestFrame(){
   const box=new THREE.Box3(),part=new THREE.Box3();
@@ -229,6 +232,8 @@ function guestView(name,floorKey,roomId){
     button.classList.toggle('active',button.dataset.floor===floorSel);
     button.setAttribute('aria-pressed',String(button.dataset.floor===floorSel));
   }
+  // the room names show (or go) before the view is framed above them
+  try{window.ACS?.guestTour?.sync?.();}catch{}
   updateVis();guestFrame();
   window.dispatchEvent(new CustomEvent('acs:guest-view',{detail:guestViewState()}));return true;
 }
@@ -1428,9 +1433,11 @@ function startWalk(){
   walkState.yaw=setup.start.yaw; walkState.pitch=0; applyWalkCamera();
   camera.fov=+document.getElementById('optFov').value; camera.updateProjectionMatrix();
   updateVis();
+  if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:true}}));
 }
 function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.classList.remove('on'); clearWalkHUD(); orbit.enabled=true;
-  camera.fov=52; camera.updateProjectionMatrix(); updateVis(); }
+  camera.fov=52; camera.updateProjectionMatrix(); updateVis();
+  if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:false}})); }
 
 /* النظر بالسحب (فأرة/لمس) داخل وضع المشي */
 (function(){
@@ -3201,6 +3208,7 @@ window.ACS.setStagingNight=level=>{guestStaging?.setNight(level);stagingChanged(
 window.ACS.guestViewState=guestViewState;
 // «تجوّل في عمارة تجريبية» on the first-visit card starts the walk (launch test 2026-12-02).
 window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
+window.ACS.walking=()=>walkState.active;
 window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,door:walkState.door,
   position:camera.position.toArray(),hint:document.getElementById('walkHint')?.textContent||''});
 window.ACS.quickColourControls=o=>(o?.isMesh&&o.userData?.tag?quickColourControls(o):[]);

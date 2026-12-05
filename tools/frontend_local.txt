@@ -28,6 +28,7 @@ ui/residential-quality.js
 ui/generation-jobs.js
 ui/guest-floor-plan.mjs
 ui/guest-room-card.mjs
+ui/guest-tour.mjs
 ui/guest-projects.mjs
 ui/guest-workspace.js
 trust/guest-draft-store.mjs

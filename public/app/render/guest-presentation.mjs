@@ -215,7 +215,8 @@ export function guestFocus(model,building,kind,warehouse,where=null){
       new THREE.Vector3(mid.x+dx,base+extent.y+.55,mid.z+dz))};
   }
   const eye=base+1.65;
-  if(warehouse){
+  // a warehouse's own view runs down its first rack aisle; a named zone is entered like any room
+  if(warehouse&&!where?.room){
     const first=meshes.find(o=>/^FURN\|[^|]+\|[^|]+\|rack\d+r0L0$/.test(o.name));
     const next=first&&meshes.find(o=>o.name===first.name.replace('r0L0','r1L0'));
     if(!next)return null;

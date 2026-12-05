@@ -1,0 +1,137 @@
+'use strict';
+// The visitor's tour of the rooms (owner 2026-12-05, after the reference video), in a real
+// browser served like production (real CSP, every backend request aborted), on a phone and on a
+// desktop:
+//  - outside, the line of room names is not shown; «كشف الدور» and the inside of a room show it,
+//    with the storey beside the names;
+//  - a name stands the view inside that room; the storey list changes the names only, and in the
+//    storey view the storey shown;
+//  - circulation (stairs, lift, corridors) is not offered; an apartment building's rooms follow
+//    the name of their dwelling, the way in first;
+//  - the line sits above the phone's dock and under the building, and leaves for a walk;
+//  - a warehouse's zones are entered too, not only its first rack aisle.
+const assert=require('node:assert/strict');
+const PW=require('../../tools/pw_chromium.js');
+const G=require('./lib_guest_browser.cjs');
+const ORIGIN='https://acs-guest-tour.test';
+
+const bar=page=>page.evaluate(()=>{
+ const nav=document.getElementById('guestTour'),select=document.getElementById('guestTourFloor');
+ const box=nav?.getBoundingClientRect(),dock=document.getElementById('panelToggle')?.getBoundingClientRect();
+ const banner=document.getElementById('acsGuestBanner')?.getBoundingClientRect();
+ const rooms=document.getElementById('guestTourRooms');
+ return {exists:!!nav,shown:!!nav&&!nav.hidden&&box.height>0,floors:[...select.options].map(o=>[o.value,o.textContent]),
+  floor:select.value,floorShown:!select.closest('label').hidden,
+  rooms:[...rooms.querySelectorAll('button')].map(b=>({id:b.dataset.room,text:b.textContent,pressed:b.getAttribute('aria-pressed')})),
+  units:[...rooms.querySelectorAll('.guest-tour-unit')].map(n=>n.textContent),
+  first:rooms.firstElementChild?.textContent||'',
+  box:box&&{top:box.top,bottom:box.bottom,left:box.left,right:box.right},dockTop:dock?.height?dock.top:null,bannerBottom:banner?.bottom??0,
+  width:innerWidth,height:innerHeight,pageWide:document.documentElement.scrollWidth>innerWidth+1,
+  view:window.ACS.guestViewState()};
+});
+
+async function run(browser,size){
+ const {context,backend}=await G.guestContext(browser,size,ORIGIN);
+ context.setDefaultTimeout(90000);
+ const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
+ await page.waitForFunction(()=>window.ACS.guestTour&&window.ACS.exportModel?.());
+ const model=await page.evaluate(()=>{
+  const b=window.ACS.exportModel();
+  return {levels:b.levels.map(l=>({index:l.index,kind:l.kind||null,template:l.template})),
+   rooms:Object.fromEntries(Object.entries(b.floors).map(([t,f])=>[t,f.rooms.map(r=>({id:r.id,role:r.role,unit:r.unit_id||null}))]))};
+ });
+
+ // outside: no line
+ let now=await bar(page);
+ assert.ok(now.exists,`${size.name}: the tour is installed`);
+ assert.equal(now.shown,false,`${size.name}: the line is not shown outside`);
+
+ // the storey view: the line, the storeys beside it, the ground storey's rooms
+ await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+ now=await bar(page);
+ const storeys=model.levels.filter(l=>l.kind!=='roof').map(l=>'F'+l.index);
+ assert.ok(now.shown,`${size.name}: «كشف الدور» shows the line`);
+ assert.deepEqual(now.floors.map(f=>f[0]),storeys,`${size.name}: every storey with rooms, lowest first, no roof`);
+ assert.equal(now.floors[0][1],'الدور الأرضي');
+ assert.ok(now.floorShown&&now.floor==='F0',`${size.name}: the storey shown is chosen: ${now.floor}`);
+ const ground=model.rooms[model.levels.find(l=>l.index===0).template];
+ const passage=new Set(ground.filter(r=>/^(stairs|elevator|corridor)$/.test(r.role)).map(r=>r.id));
+ assert.ok(passage.size>=2,`${size.name}: the example has stairs, a lift and corridors to leave out`);
+ assert.ok(now.rooms.length>=10&&now.rooms.every(r=>!passage.has(r.id)&&r.text.trim()&&!/[A-Za-z_]/.test(r.text)),
+  `${size.name}: the rooms are named in Arabic, circulation is not offered: ${JSON.stringify(now.rooms.map(r=>r.text))}`);
+ assert.ok(now.rooms.every(r=>r.pressed==='false'),`${size.name}: in the storey view no room is the current one`);
+ assert.equal(now.first,'بهو المدخل',`${size.name}: the way in comes first`);
+ assert.equal(now.units.length,2,`${size.name}: the two dwellings are named: ${now.units}`);
+ assert.ok(now.units.every(u=>/^الشقة /.test(u)));
+ assert.equal(now.pageWide,false,`${size.name}: the page does not scroll sideways`);
+ assert.ok(now.box.left>=0&&now.box.right<=now.width&&now.box.top>now.bannerBottom,`${size.name}: the line is on screen under the bar: ${JSON.stringify(now.box)}`);
+ if(now.dockTop!=null)assert.ok(now.box.bottom<=now.dockTop,`${size.name}: the line sits above the dock (${now.box.bottom} <= ${now.dockTop})`);
+
+ // a name: inside that room
+ const living=now.rooms.find(r=>/living/.test(r.id));
+ assert.ok(living,`${size.name}: a living room is offered`);
+ await G.press(page,size,`#guestTourRooms [data-room="${living.id}"]`);
+ now=await bar(page);
+ assert.equal(now.view.mode,'interior');
+ assert.equal(now.view.focusSource,'F0|'+living.id,`${size.name}: the view stands in the room named`);
+ assert.ok(now.shown,`${size.name}: inside a room the line stays`);
+ assert.deepEqual(now.rooms.filter(r=>r.pressed==='true').map(r=>r.id),[living.id],`${size.name}: the room is marked as the current one`);
+
+ // another storey from inside: the names change, the view does not
+ await page.locator('#guestTourFloor').selectOption('F1');
+ now=await bar(page);
+ assert.equal(now.floor,'F1');
+ assert.equal(now.view.focusSource,'F0|'+living.id,`${size.name}: choosing a storey moves nothing`);
+ assert.ok(now.rooms.length>=10&&now.rooms.every(r=>r.pressed==='false'),`${size.name}: the first storey's names, none current`);
+ const upper=now.rooms.find(r=>/bed/.test(r.id))||now.rooms[1];
+ await G.press(page,size,`#guestTourRooms [data-room="${upper.id}"]`);
+ now=await bar(page);
+ assert.equal(now.view.focusSource,'F1|'+upper.id,`${size.name}: a room of the first storey`);
+ assert.ok(now.view.cameraY>2.5,`${size.name}: the eye is on the first storey: ${now.view.cameraY}`);
+
+ // in the storey view, another storey shows that storey
+ await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+ await page.locator('#guestTourFloor').selectOption('F2');
+ now=await bar(page);
+ assert.equal(now.view.mode,'cutaway');assert.equal(now.view.floorKey,'F2',`${size.name}: the storey view follows the list`);
+
+ // a walk takes the screen; the line comes back after it
+ await page.evaluate(()=>window.ACS.guestView('interior','F0',document.querySelector('#guestTourRooms [data-room]')?.dataset.room));
+ await page.evaluate(()=>window.ACS.startWalk());
+ await page.waitForFunction(()=>window.ACS.walking());
+ assert.equal((await bar(page)).shown,false,`${size.name}: no line during a walk`);
+ await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+ assert.equal((await bar(page)).shown,true,`${size.name}: the line is back after the walk`);
+
+ // outside again: no line
+ await page.evaluate(()=>window.ACS.guestView('exterior'));
+ assert.equal((await bar(page)).shown,false,`${size.name}: the line leaves with the exterior view`);
+
+ // a warehouse's zones are entered, not only its first aisle
+ await G.press(page,size,'#guestStart');
+ await G.press(page,size,'#guestWarehouse');
+ await page.waitForFunction(()=>window.ACS.exportModel()?.site?.w===120&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete');
+ assert.equal((await page.evaluate(()=>window.ACS.guestView('interior'))),true);
+ const aisle=(await bar(page)).view.focusSource;
+ assert.match(aisle||'',/rack/,`${size.name}: the warehouse's own view is still its rack aisle: ${aisle}`);
+ now=await bar(page);
+ assert.ok(now.shown&&now.rooms.length>=5,`${size.name}: the warehouse's zones are offered: ${now.rooms.length}`);
+ const zone=now.rooms[now.rooms.length-1];
+ await G.press(page,size,`#guestTourRooms [data-room="${zone.id}"]`);
+ now=await bar(page);
+ assert.equal(now.view.focusSource,now.floor+'|'+zone.id,`${size.name}: a zone of the warehouse is entered (${zone.text})`);
+
+ assert.deepEqual(errors,[],`${size.name}: no page errors`);
+ assert.ok(backend.every(url=>!/\/v1\//.test(url)),`${size.name}: no backend call`);
+ await context.close();
+ return {size:size.name,storeys:storeys.length};
+}
+
+(async()=>{
+ const browser=await PW.launch();
+ try{
+  const out=[];
+  for(const size of G.SIZES)out.push(await run(browser,size));
+  console.log('PASS guest tour: '+out.map(o=>`${o.size} ${o.storeys} storeys`).join(', ')+'; names stand the view in the room, storeys, walk, warehouse zones');
+ }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exit(1);});

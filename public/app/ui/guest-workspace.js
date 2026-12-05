@@ -2,6 +2,7 @@
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
 import { apartmentConfirmation } from '../core/local-apartment.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
+import { installGuestTour } from './guest-tour.mjs';
 import { openGuestProjectsDialog, listGuestProjects } from './guest-projects.mjs';
 
 const A = window.ACS;
@@ -227,6 +228,8 @@ async function openGuestWorkspace() {
   // draft recovery below, which gates every local write; taps then fall back
   // to the inspector.
   try { installGuestRoomCard(A); } catch { A.guestRoomCard = null; }
+  // The tour of the rooms is presentation too: if it fails, the views stay in «•••».
+  try { installGuestTour(A, { message: text => { if (text || A.guestRecoveryReadable) feedbackMessage(text); } }); } catch { A.guestTour = null; }
   const showProjects = () => openGuestProjectsDialog(A, A_AUTH_SCOPE()).catch(() => feedbackMessage('تعذّر عرض المشاريع المحفوظة على هذا الجهاز.'));
   $('guestProjects').addEventListener('click', () => {
     closeOptions();
@@ -295,6 +298,7 @@ async function openGuestWorkspace() {
     if (plan?.open) plan.close();
     nativeSample.hidden = true;
     facts();
+    A.guestTour?.sync();
     if (restoring) return;
     interactionEpoch++;
     changedModel = true;
