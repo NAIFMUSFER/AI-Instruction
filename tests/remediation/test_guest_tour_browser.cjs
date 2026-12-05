@@ -1,0 +1,201 @@
+'use strict';
+// The visitor's tour of the rooms (owner 2026-12-05, after the reference video), in a real
+// browser served like production (real CSP, every backend request aborted), on a phone and on a
+// desktop:
+//  - outside, the line of room names is not shown; «كشف الدور» and the inside of a room show it,
+//    with the storey beside the names;
+//  - a name stands the view inside that room; the storey list changes the names only, and in the
+//    storey view the storey shown;
+//  - circulation (stairs, lift, corridors) is not offered; an apartment building's rooms follow
+//    the name of their dwelling, the way in first;
+//  - the line sits above the phone's dock and under the building, and leaves for a walk;
+//  - a warehouse's zones are entered too, not only its first rack aisle;
+//  - each room is seen across, never at its floor (a balcony or a porch along its length), and a
+//    dining table's edge a step in front is stepped around;
+//  - «ليلاً» shows the room by lamplight and moves nothing; pressed again, the day comes back as
+//    it was; it lasts through a walk, and the views from outside are by day.
+const assert=require('node:assert/strict');
+const PW=require('../../tools/pw_chromium.js');
+const G=require('./lib_guest_browser.cjs');
+const ORIGIN='https://acs-guest-tour.test';
+// The mean brightness (0-255) of what the screen shows of an element.
+const meanLight=async(page,locator)=>page.evaluate(async bytes=>{
+  const bitmap=await createImageBitmap(new Blob([new Uint8Array(bytes)],{type:'image/png'})),canvas=new OffscreenCanvas(bitmap.width,bitmap.height),g=canvas.getContext('2d');
+  g.drawImage(bitmap,0,0);const d=g.getImageData(0,0,canvas.width,canvas.height).data;let sum=0,n=0;for(let i=0;i<d.length;i+=32){sum+=(d[i]+d[i+1]+d[i+2])/3;n++;}return sum/n;},[...await locator.screenshot()]);
+// What the scene shows once a change has been drawn.
+async function lightAfter(page,change){
+ const before=await page.evaluate(()=>window.ACS.guestRenderStats().draws);
+ await change();
+ await page.waitForFunction(d=>window.ACS.guestRenderStats().draws>d,before);
+ await page.waitForTimeout(800);
+ return meanLight(page,page.locator('#app canvas'));
+}
+
+const bar=page=>page.evaluate(()=>{
+ const nav=document.getElementById('guestTour'),select=document.getElementById('guestTourFloor');
+ const box=nav?.getBoundingClientRect(),dock=document.getElementById('panelToggle')?.getBoundingClientRect();
+ const banner=document.getElementById('acsGuestBanner')?.getBoundingClientRect();
+ const rooms=document.getElementById('guestTourRooms');
+ const first=rooms.querySelector('button')?.getBoundingClientRect(),line=rooms.getBoundingClientRect();
+ return {exists:!!nav,shown:!!nav&&!nav.hidden&&box.height>0,floors:[...select.options].map(o=>[o.value,o.textContent]),
+  floor:select.value,floorShown:!select.closest('label').hidden,
+  rooms:[...rooms.querySelectorAll('button')].map(b=>({id:b.dataset.room,text:b.textContent,pressed:b.getAttribute('aria-pressed')})),
+  units:[...rooms.querySelectorAll('.guest-tour-unit')].map(n=>n.textContent),
+  first:rooms.firstElementChild?.textContent||'',firstInView:!!first&&first.width>0&&first.left>=line.left-1&&first.right<=line.right+1,
+  box:box&&{top:box.top,bottom:box.bottom,left:box.left,right:box.right},dockTop:dock?.height?dock.top:null,bannerBottom:banner?.bottom??0,
+  width:innerWidth,height:innerHeight,pageWide:document.documentElement.scrollWidth>innerWidth+1,
+  view:window.ACS.guestViewState()};
+});
+
+async function run(browser,size){
+ const {context,backend}=await G.guestContext(browser,size,ORIGIN);
+ context.setDefaultTimeout(90000);
+ const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
+ await page.waitForFunction(()=>window.ACS.guestTour&&window.ACS.exportModel?.());
+ const model=await page.evaluate(()=>{
+  const b=window.ACS.exportModel();
+  return {levels:b.levels.map(l=>({index:l.index,kind:l.kind||null,template:l.template})),
+   rooms:Object.fromEntries(Object.entries(b.floors).map(([t,f])=>[t,f.rooms.map(r=>({id:r.id,role:r.role,unit:r.unit_id||null}))]))};
+ });
+ const roleOf=Object.fromEntries(Object.values(model.rooms).flat().map(r=>[r.id,r.role]));
+
+ // outside: no line
+ let now=await bar(page);
+ assert.ok(now.exists,`${size.name}: the tour is installed`);
+ assert.equal(now.shown,false,`${size.name}: the line is not shown outside`);
+
+ // the storey view: the line, the storeys beside it, the ground storey's rooms
+ await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+ now=await bar(page);
+ const storeys=model.levels.filter(l=>l.kind!=='roof').map(l=>'F'+l.index);
+ assert.ok(now.shown,`${size.name}: «كشف الدور» shows the line`);
+ assert.deepEqual(now.floors.map(f=>f[0]),storeys,`${size.name}: every storey with rooms, lowest first, no roof`);
+ assert.equal(now.floors[0][1],'الدور الأرضي');
+ assert.ok(now.floorShown&&now.floor==='F0',`${size.name}: the storey shown is chosen: ${now.floor}`);
+ const ground=model.rooms[model.levels.find(l=>l.index===0).template];
+ const passage=new Set(ground.filter(r=>/^(stairs|elevator|corridor)$/.test(r.role)).map(r=>r.id));
+ assert.ok(passage.size>=2,`${size.name}: the example has stairs, a lift and corridors to leave out`);
+ assert.ok(now.rooms.length>=10&&now.rooms.every(r=>!passage.has(r.id)&&r.text.trim()&&!/[A-Za-z_]/.test(r.text)),
+  `${size.name}: the rooms are named in Arabic, circulation is not offered: ${JSON.stringify(now.rooms.map(r=>r.text))}`);
+ assert.ok(now.rooms.every(r=>r.pressed==='false'),`${size.name}: in the storey view no room is the current one`);
+ assert.equal(now.first,'بهو المدخل',`${size.name}: the way in comes first`);
+ assert.equal(now.units.length,2,`${size.name}: the two dwellings are named: ${now.units}`);
+ assert.ok(now.units.every(u=>/^الشقة /.test(u)));
+ assert.equal(now.pageWide,false,`${size.name}: the page does not scroll sideways`);
+ assert.ok(now.box.left>=0&&now.box.right<=now.width&&now.box.top>now.bannerBottom,`${size.name}: the line is on screen under the bar: ${JSON.stringify(now.box)}`);
+ if(now.dockTop!=null)assert.ok(now.box.bottom<=now.dockTop,`${size.name}: the line sits above the dock (${now.box.bottom} <= ${now.dockTop})`);
+
+ // every room of the two lower storeys, with the show furnished: seen across, never at its floor
+ await page.waitForFunction(()=>{const s=window.ACS.stagingState?.();return s&&s.ready&&!s.pending;});
+ const looks=await page.evaluate(()=>{
+  const out=[];
+  for(const key of ['F0','F1']){
+   window.ACS.guestView('cutaway',key);
+   for(const b of [...document.querySelectorAll('#guestTourRooms [data-room]')]){
+    const ok=window.ACS.guestView('interior',key,b.dataset.room),v=window.ACS.guestViewState();
+    out.push({key,id:b.dataset.room,ok,source:v.focusSource,drop:v.cameraY-v.targetY,across:v.lookAcross,clear:v.focusClear});
+   }
+  }
+  window.ACS.guestView('cutaway','F0');
+  return out;
+ });
+ assert.ok(looks.length>=20&&looks.every(l=>l.ok!==false&&l.source===l.key+'|'+l.id),`${size.name}: every room offered is entered: ${JSON.stringify(looks.filter(l=>l.ok===false||l.source!==l.key+'|'+l.id))}`);
+ const steep=looks.filter(l=>!(l.across>0)||l.drop/l.across>.8);
+ assert.deepEqual(steep.map(l=>l.id),[],`${size.name}: no room is seen at its floor: ${JSON.stringify(steep)}`);
+ const shallow=looks.filter(l=>/^(balcony|porch)$/.test(roleOf[l.id]));
+ assert.ok(shallow.length>=2&&shallow.every(l=>l.across>=1.5),`${size.name}: a balcony or a porch is seen along its length: ${JSON.stringify(shallow)}`);
+ const dining=looks.filter(l=>l.key==='F0'&&roleOf[l.id]==='dining');
+ assert.ok(dining.length>=2&&dining.every(l=>l.clear>=1),`${size.name}: the dining table is not a step in front of the eye: ${JSON.stringify(dining)}`);
+
+ // a name: inside that room
+ const living=now.rooms.find(r=>/living/.test(r.id));
+ assert.ok(living,`${size.name}: a living room is offered`);
+ await G.press(page,size,`#guestTourRooms [data-room="${living.id}"]`);
+ now=await bar(page);
+ assert.equal(now.view.mode,'interior');
+ assert.equal(now.view.focusSource,'F0|'+living.id,`${size.name}: the view stands in the room named`);
+ assert.ok(now.shown,`${size.name}: inside a room the line stays`);
+ assert.deepEqual(now.rooms.filter(r=>r.pressed==='true').map(r=>r.id),[living.id],`${size.name}: the room is marked as the current one`);
+
+ // another storey from inside: the names change, the view does not
+ await page.locator('#guestTourFloor').selectOption('F1');
+ now=await bar(page);
+ assert.equal(now.floor,'F1');
+ assert.equal(now.view.focusSource,'F0|'+living.id,`${size.name}: choosing a storey moves nothing`);
+ assert.ok(now.rooms.length>=10&&now.rooms.every(r=>r.pressed==='false'),`${size.name}: the first storey's names, none current`);
+ const upper=now.rooms.find(r=>/bed/.test(r.id))||now.rooms[1];
+ await G.press(page,size,`#guestTourRooms [data-room="${upper.id}"]`);
+ now=await bar(page);
+ assert.equal(now.view.focusSource,'F1|'+upper.id,`${size.name}: a room of the first storey`);
+ assert.ok(now.view.cameraY>2.5,`${size.name}: the eye is on the first storey: ${now.view.cameraY}`);
+
+ // «ليلاً»: the room by lamplight, nothing moved; again: the day as it was
+ const night=page.locator('#guestTourNight');
+ assert.ok(await night.isVisible(),`${size.name}: «ليلاً» is on the line`);
+ assert.equal(await night.getAttribute('aria-pressed'),'false');
+ const day=await lightAfter(page,()=>page.evaluate(()=>window.ACS.requestGuestRender()));
+ const dark=await lightAfter(page,()=>G.press(page,size,'#guestTourNight'));
+ now=await bar(page);
+ assert.equal(await night.getAttribute('aria-pressed'),'true');
+ assert.equal(now.view.night,true);
+ assert.equal(now.view.focusSource,'F1|'+upper.id,`${size.name}: the night moves nothing`);
+ assert.ok(dark<day*.8,`${size.name}: the room is darker by night: ${dark.toFixed(1)} < ${day.toFixed(1)}`);
+ const back=await lightAfter(page,()=>G.press(page,size,'#guestTourNight'));
+ assert.equal(await night.getAttribute('aria-pressed'),'false');
+ assert.ok(Math.abs(back-day)<day*.12,`${size.name}: the day comes back as it was: ${back.toFixed(1)} ~ ${day.toFixed(1)}`);
+ await G.press(page,size,'#guestTourNight');
+ assert.equal((await bar(page)).view.night,true);
+
+ // in the storey view, another storey shows that storey; its names from their first
+ await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+ assert.ok((await bar(page)).firstInView,`${size.name}: the ground storey's names from their first, wherever the first storey's were scrolled`);
+ await page.locator('#guestTourFloor').selectOption('F2');
+ now=await bar(page);
+ assert.equal(now.view.mode,'cutaway');assert.equal(now.view.floorKey,'F2',`${size.name}: the storey view follows the list`);
+
+ // a walk takes the screen; the line comes back after it
+ await page.evaluate(()=>window.ACS.guestView('interior','F0',document.querySelector('#guestTourRooms [data-room]')?.dataset.room));
+ await page.evaluate(()=>window.ACS.startWalk());
+ await page.waitForFunction(()=>window.ACS.walking());
+ assert.equal((await bar(page)).shown,false,`${size.name}: no line during a walk`);
+ await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+ now=await bar(page);
+ assert.equal(now.shown,true,`${size.name}: the line is back after the walk`);
+ assert.ok(now.view.night&&await night.getAttribute('aria-pressed')==='true',`${size.name}: the night lasts through a walk`);
+ assert.equal(now.rooms[0]?.text,'بهو المدخل',`${size.name}: another storey's names from their first`);
+ assert.ok(now.firstInView,`${size.name}: the first name is in view`);
+
+ // outside again: no line, and the day
+ await page.evaluate(()=>window.ACS.guestView('exterior'));
+ now=await bar(page);
+ assert.equal(now.shown,false,`${size.name}: the line leaves with the exterior view`);
+ assert.equal(now.view.night,false,`${size.name}: the views from outside are by day`);
+
+ // a warehouse's zones are entered, not only its first aisle
+ await G.press(page,size,'#guestStart');
+ await G.press(page,size,'#guestWarehouse');
+ await page.waitForFunction(()=>window.ACS.exportModel()?.site?.w===120&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete');
+ assert.equal((await page.evaluate(()=>window.ACS.guestView('interior'))),true);
+ const aisle=(await bar(page)).view.focusSource;
+ assert.match(aisle||'',/rack/,`${size.name}: the warehouse's own view is still its rack aisle: ${aisle}`);
+ now=await bar(page);
+ assert.ok(now.shown&&now.rooms.length>=5,`${size.name}: the warehouse's zones are offered: ${now.rooms.length}`);
+ const zone=now.rooms[now.rooms.length-1];
+ await G.press(page,size,`#guestTourRooms [data-room="${zone.id}"]`);
+ now=await bar(page);
+ assert.equal(now.view.focusSource,now.floor+'|'+zone.id,`${size.name}: a zone of the warehouse is entered (${zone.text})`);
+
+ assert.deepEqual(errors,[],`${size.name}: no page errors`);
+ assert.ok(backend.every(url=>!/\/v1\//.test(url)),`${size.name}: no backend call`);
+ await context.close();
+ return {size:size.name,storeys:storeys.length};
+}
+
+(async()=>{
+ const browser=await PW.launch();
+ try{
+  const out=[];
+  for(const size of G.SIZES)out.push(await run(browser,size));
+  console.log('PASS guest tour: '+out.map(o=>`${o.size} ${o.storeys} storeys`).join(', ')+'; names stand the view in the room, storeys, walk, warehouse zones');
+ }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exit(1);});

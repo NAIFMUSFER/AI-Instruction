@@ -217,7 +217,8 @@ export function guestFocus(model,building,kind,warehouse,where=null){
       new THREE.Vector3(mid.x+dx,base+extent.y+.55,mid.z+dz))};
   }
   const eye=base+1.65;
-  if(warehouse){
+  // a warehouse's own view runs down its first rack aisle; a named zone is entered like any room
+  if(warehouse&&!where?.room){
     const first=meshes.find(o=>/^FURN\|[^|]+\|[^|]+\|rack\d+r0L0$/.test(o.name));
     const next=first&&meshes.find(o=>o.name===first.name.replace('r0L0','r1L0'));
     if(!next)return null;
@@ -233,7 +234,7 @@ export function guestFocus(model,building,kind,warehouse,where=null){
   }
   // Where to stand: `where.blocked(x,z)` (furniture drawn for presentation) rules a spot out;
   // the first free one is used, the first of all where none is free.
-  const free=list=>list.find(c=>!where?.blocked?.(c[0],c[1]))||list[0];
+  const free=list=>list.find(c=>!where?.blocked?.(c[0],c[1],floor))||list[0];
   if(where?.room){
     // one named room, seen as on walking in: from a step inside its first door, else a corner
     const room=rooms.find(r=>r?.id===where.room&&Array.isArray(r.rect));
@@ -244,15 +245,32 @@ export function guestFocus(model,building,kind,warehouse,where=null){
       const at={N:[x+door.offset,z+.4],S:[x+door.offset,z+d-.4],W:[x+.4,z+door.offset],E:[x+w-.4,z+door.offset]}[door.edge];if(at)list.push(at);
     }
     for(const[u,v]of[[.89,.91],[.11,.91],[.89,.09],[.11,.09]])list.push([x+w*u,z+d*v]);
-    const stand=free(list);
-    return {source:floor+'|'+room.id,position:new THREE.Vector3(stand[0],eye,stand[1]),target:new THREE.Vector3(x+w/2,base+.95,z+d/2)};
+    // How far the eye sees across the room before the first piece of furniture: a dining
+    // table's edge a step in front is no picture of a dining room. A door is kept while it sees
+    // a fair way across; else the first free spot, unless another sees clearly farther.
+    const cx=x+w/2,cz=z+d/2;
+    const sight=([sx,sz])=>{
+      const len=Math.hypot(cx-sx,cz-sz);if(len<.01)return {seen:0,far:0};
+      const ux=(cx-sx)/len,uz=(cz-sz)/len;
+      const far=Math.min(ux>0?(x+w-sx)/ux:ux<0?(x-sx)/ux:Infinity,uz>0?(z+d-sz)/uz:uz<0?(z-sz)/uz:Infinity);
+      for(let t=.15;t<far;t+=.15)if(where.blocked(sx+ux*t,sz+uz*t,floor))return {seen:t,far};
+      return {seen:far,far};
+    };
+    const open=where.blocked?list.filter(c=>!where.blocked(c[0],c[1],floor)).map(c=>({c,...sight(c)})):[];
+    const best=open.length?open.reduce((a,b)=>b.seen>a.seen?b:a):null;
+    const pick=open.length?open.find(s=>s.seen>=Math.min(1.5,s.far*.55))||(best.seen>=open[0].seen+.3?best:open[0]):null;
+    const stand=pick?pick.c:free(list),seen=pick?Math.round(pick.seen*100)/100:null;
+    // a shallow room (a balcony, a porch) seen from its door: along its length, not at its floor
+    const target=Math.hypot(cx-stand[0],cz-stand[1])>=1.4?new THREE.Vector3(cx,base+.95,cz):
+      w>=d?new THREE.Vector3(stand[0]<=cx?x+w-.3:x+.3,base+1.2,cz):new THREE.Vector3(cx,base+1.2,stand[1]<=cz?z+d-.3:z+.3);
+    return {source:floor+'|'+room.id,position:new THREE.Vector3(stand[0],eye,stand[1]),target,seen};
   }
   const room=rooms.find(r=>r?.role==='living'&&Array.isArray(r.rect));
   if(!room)return null;
   const [x,z,w,d]=room.rect;
   if(![x,z,w,d].every(Number.isFinite)||w<2||d<2)return null;
   // the corner this view has always used, then the other three, each looking across the room
-  const corners=[[.89,.91],[.11,.91],[.89,.09],[.11,.09]],stand=corners.find(c=>!where?.blocked?.(x+w*c[0],z+d*c[1]))||corners[0];
+  const corners=[[.89,.91],[.11,.91],[.89,.09],[.11,.09]],stand=corners.find(c=>!where?.blocked?.(x+w*c[0],z+d*c[1],floor))||corners[0];
   return {source:floor+'|'+room.id,position:new THREE.Vector3(x+w*stand[0],eye,z+d*stand[1]),
     target:new THREE.Vector3(x+w*(stand[0]>.5?.39:.61),base+1.02,z+d*(stand[1]>.5?.31:.69))};
 }

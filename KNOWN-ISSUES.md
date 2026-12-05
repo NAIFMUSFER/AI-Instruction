@@ -2240,14 +2240,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,860 B** |
-| first-party JavaScript, all modules | **3,483,748 B in 72 modules** |
-| account/sign-in entry (static modules + boot) | **727,384 B** |
-|   of which core modules | **647,935 B in 22 modules** |
-| additional when the local guest studio is entered | **2,012,858 B in 34 modules** |
+| first-party JavaScript, all modules | **3,498,074 B in 73 modules** |
+| account/sign-in entry (static modules + boot) | **727,449 B** |
+|   of which core modules | **648,000 B in 22 modules** |
+| additional when the local guest studio is entered | **2,027,119 B in 35 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **269,973 B in 4 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |
-| share of first-party JS deferred from account entry | **79.1 %** |
-| largest single module | **265,552 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **79.2 %** |
+| largest single module | **269,084 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
@@ -2280,6 +2280,7 @@ Local guest studio modules, in load order:
 * `public/app/ui/generation-jobs.js`
 * `public/app/ui/guest-floor-plan.mjs`
 * `public/app/ui/guest-room-card.mjs`
+* `public/app/ui/guest-tour.mjs`
 * `public/app/ui/guest-projects.mjs`
 * `public/app/ui/guest-workspace.js`
 * `public/app/trust/guest-draft-store.mjs`

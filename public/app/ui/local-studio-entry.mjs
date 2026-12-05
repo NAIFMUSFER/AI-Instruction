@@ -12,7 +12,7 @@ const LOCAL_ROUTE=['../core/stairs.mjs','../core/apartment-door-pairs.mjs','../c
   '../render/warehouse-canonical-identity.js','../render/guest-presentation.mjs','../render/surface-textures.mjs','../render/staging-plan.mjs','../render/staging.mjs','../generated/pbr-bridge.js',
   '../ui/tap-gesture.mjs','../ui/workspace-ui-wiring.js','../trust/core.js','../trust/wiring.js','../ui/panels-entry.js',
   '../ui/workspace-viewport-selection.js','../ui/workspace-viewport-selection-runtime.js',
-  '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-floor-plan.mjs','../ui/guest-room-card.mjs',
+  '../ui/residential-quality.js','../ui/generation-jobs.js','../ui/guest-floor-plan.mjs','../ui/guest-room-card.mjs','../ui/guest-tour.mjs',
   '../ui/guest-projects.mjs','../ui/guest-workspace.js'];
 const LOCAL_ROUTE_VENDOR=['three/addons/webxr/VRButton.js','three/addons/webxr/ARButton.js',
   'three/addons/exporters/GLTFExporter.js','three/addons/objects/Sky.js'];
@@ -57,6 +57,7 @@ function loadLocalStudio(){
     await import('../ui/generation-jobs.js');
     await import('../ui/guest-floor-plan.mjs');
     await import('../ui/guest-room-card.mjs');
+    await import('../ui/guest-tour.mjs');
     await import('../ui/guest-projects.mjs');
     await import('../ui/guest-workspace.js');
   })().catch(async error=>{

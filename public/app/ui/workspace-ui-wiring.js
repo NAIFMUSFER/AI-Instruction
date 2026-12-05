@@ -9,7 +9,7 @@ import { apartmentJoinery, disposeGuestJoinery, fitGuestCamera, guestEntrance, g
 import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
-import { ACS_PROJECT_CODE_CONTEXT, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
+import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging } from '../render/staging.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
@@ -18,7 +18,7 @@ import { listContextDetails, withContextDetails } from '../core/context-details.
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
-import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
+import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, pmrem, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
 
 
 
@@ -125,6 +125,44 @@ function stagingState(){
     meshes:guestStaging?.stats.meshes||0,illustrative:!!guestStaging&&stagingIllustrative,hidden:stagingHidden.size,lights:stagingLights.size,floors:guestStaging?.floors()||[],scheme:guestStaging?.scheme||null,night:guestStaging?.night()||0};
 }
 function stagingChanged(){updateVis();renderer.shadowMap.needsUpdate=true;window.dispatchEvent(new CustomEvent('acs:guest-staging',{detail:stagingState()}));}
+// «ليلاً» on the visitor's tour (owner 2026-12-05, after the reference video): the sun goes
+// down, the sky and the light the rooms take from it go dark, and the show's lamps light the
+// rooms. The picture only: nothing in the model changes, and turning it off puts the day back
+// as it was. The rooms' light from the sky is the scene's environment map, which outweighs the
+// sun indoors: a darkened copy of it takes its place, made once.
+let guestNight=null,nightEnvironment=null;
+function nightEnv(){
+  if(!nightEnvironment){
+    const room=new RoomEnvironment();
+    room.traverse(o=>{if(o.material){o.material.color?.multiplyScalar(.15);o.material.emissive?.multiplyScalar(.15);}if(o.isLight)o.intensity*=.15;});
+    nightEnvironment=pmrem.fromScene(room,.04).texture;
+    room.traverse(o=>{o.geometry?.dispose?.();o.material?.dispose?.();});
+  }
+  return nightEnvironment;
+}
+function setGuestNight(on){
+  if(!window.ACS?.guest||!!on===!!guestNight)return !!guestNight;
+  if(on){
+    const at=su.sunPosition.value,hemis=[];
+    scene.traverse(o=>{if(o.isHemisphereLight)hemis.push([o,o.intensity]);});
+    guestNight={environment:scene.environment,exposure:renderer.toneMappingExposure,sun:sun.intensity,hemis,
+      elev:90-THREE.MathUtils.radToDeg(Math.acos(Math.min(1,Math.max(-1,at.y)))),azi:THREE.MathUtils.radToDeg(Math.atan2(at.x,at.z)),
+      turbidity:su.turbidity.value,rayleigh:su.rayleigh.value,lamps:guestStaging?.night()||0};
+    scene.environment=nightEnv();renderer.toneMappingExposure=1;
+    setSun(-6,guestNight.azi);sun.intensity=0;su.turbidity.value=2;su.rayleigh.value=.4;
+    for(const [light] of hemis)light.intensity=light===guestBounce?0.12:0.08;
+    guestStaging?.setNight(1);
+  }else{
+    const day=guestNight;guestNight=null;
+    scene.environment=day.environment;renderer.toneMappingExposure=day.exposure;
+    setSun(day.elev,day.azi);sun.intensity=day.sun;su.turbidity.value=day.turbidity;su.rayleigh.value=day.rayleigh;
+    for(const [light,intensity] of day.hemis)light.intensity=intensity;
+    guestStaging?.setNight(day.lamps);
+  }
+  stagingChanged();window.ACS?.requestGuestRender?.();
+  window.dispatchEvent(new CustomEvent('acs:guest-night',{detail:{night:!!guestNight}}));
+  return !!guestNight;
+}
 function disposeStaging(){stagingJob++;stagingPending=false;if(guestStaging){guestStaging.dispose();guestStaging=null;}stagingHidden=new Set();stagingLights=new Set();stagingIllustrative=false;}
 const STAGING_FULL_ITEMS=320;
 function buildStaging(building){
@@ -154,7 +192,9 @@ function scheduleStaging(){
   disposeStaging();const job=stagingJob;stagingPending=true;
   const show=built=>{
     if(job!==stagingJob){built.staging.dispose();return;}   // a newer model came while this one was prepared
-    stagingPending=false;guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;stagingIllustrative=built.illustrative;scene.add(guestStaging.group);stagingChanged();
+    stagingPending=false;guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;stagingIllustrative=built.illustrative;scene.add(guestStaging.group);
+    if(guestNight)guestStaging.setNight(1);
+    stagingChanged();
   };
   const run=()=>{
     if(job!==stagingJob)return;
@@ -186,15 +226,19 @@ let lastBuilding=null;
 function guestIsWarehouse(){return String(lastBuilding?.meta?.type).toLowerCase()==='warehouse';}
 function guestViewState(){
   return {mode:guestCameraMode,floorKey:floorSel==='all'?null:floorSel,focusSource:guestFocusTarget?.source??null,
-    orbitMaxPolar:orbit.maxPolarAngle,cameraY:camera.position.y,targetY:orbit.target.y,groundY:ground?.position.y??0};
+    orbitMaxPolar:orbit.maxPolarAngle,cameraY:camera.position.y,targetY:orbit.target.y,groundY:ground?.position.y??0,
+    lookAcross:Math.hypot(camera.position.x-orbit.target.x,camera.position.z-orbit.target.z),focusClear:guestFocusTarget?.seen??null,night:!!guestNight};
 }
 function guestViewport(){
   const width=renderer.domElement.clientWidth||innerWidth,height=renderer.domElement.clientHeight||innerHeight;
   const panel=document.getElementById('left')?.getBoundingClientRect();
   const banner=document.getElementById('acsGuestBanner')?.getBoundingClientRect();
   const dock=document.getElementById('panelToggle')?.getBoundingClientRect();
+  // the line of room names (ui/guest-tour.mjs) sits under the building in these views
+  const tour=document.getElementById('guestTour'),line=tour&&!tour.hidden?tour.getBoundingClientRect():null;
+  const under=Math.max(width<=820&&dock?.height?height-dock.top+8:0,line?.height?height-line.top+8:0);
   return {width,height,right:width>820&&panel?.width?Math.max(0,width-panel.left):0,
-    top:Math.min(banner?.bottom||0,height*.24),bottom:width<=820&&dock?.height?Math.max(0,height-dock.top+8):0};
+    top:Math.min(banner?.bottom||0,height*.24),bottom:Math.max(0,Math.min(under,height*.4))};
 }
 function guestFrame(){
   const box=new THREE.Box3(),part=new THREE.Box3();
@@ -220,8 +264,8 @@ function guestFrame(){
 function guestView(name,floorKey,roomId){
   if(!window.ACS?.guest||!model||!['exterior','street','aerial','top','cutaway','detail','interior'].includes(name))return false;
   const close=name==='detail'||name==='interior';
-  // the view never stands inside a piece of staged furniture
-  const blocked=(x,z)=>!!(stagingOn&&guestStaging)&&guestStaging.colliders.some(c=>x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3);
+  // the view never stands inside a piece of staged furniture on the storey it stands on
+  const blocked=(x,z,floor)=>!!(stagingOn&&guestStaging)&&guestStaging.colliders.some(c=>(!floor||c.floor===floor)&&x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3);
   const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked}:null;
   const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;
@@ -237,6 +281,10 @@ function guestView(name,floorKey,roomId){
     button.classList.toggle('active',button.dataset.floor===floorSel);
     button.setAttribute('aria-pressed',String(button.dataset.floor===floorSel));
   }
+  // outside, the day comes back with the room names gone
+  if(guestNight&&name!=='cutaway'&&name!=='interior')setGuestNight(false);
+  // the room names show (or go) before the view is framed above them
+  try{window.ACS?.guestTour?.sync?.();}catch{}
   updateVis();guestFrame();
   window.dispatchEvent(new CustomEvent('acs:guest-view',{detail:guestViewState()}));return true;
 }
@@ -343,6 +391,8 @@ function setModel(data){
     [0,0,Number((data.site||{}).w)||0,Number((data.site||{}).d)||0]);
   buildFloors(); buildLayers(); updateVis();
   if(window.ACS?.guest){
+    // another building opens by day: the check for a black screen after it is built stays true
+    if(guestNight)setGuestNight(false);
     sun.userData.guestDistance=Math.max(bounds.r*3,8);
     sun.position.copy(su.sunPosition.value).multiplyScalar(sun.userData.guestDistance).add(bounds.c);
     if(!guestBounce){
@@ -1443,9 +1493,11 @@ function startWalk(){
   walkState.yaw=setup.start.yaw; walkState.pitch=0; applyWalkCamera();
   camera.fov=+document.getElementById('optFov').value; camera.updateProjectionMatrix();
   updateVis();
+  if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:true}}));
 }
 function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.classList.remove('on'); clearWalkHUD(); orbit.enabled=true;
-  camera.fov=52; camera.updateProjectionMatrix(); updateVis(); }
+  camera.fov=52; camera.updateProjectionMatrix(); updateVis();
+  if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:false}})); }
 
 /* النظر بالسحب (فأرة/لمس) داخل وضع المشي */
 (function(){
@@ -3213,9 +3265,12 @@ window.ACS.guestView=guestView;
 window.ACS.stagingState=stagingState;
 window.ACS.setStaging=on=>{stagingOn=!!on;stagingChanged();return stagingState();};
 window.ACS.setStagingNight=level=>{guestStaging?.setNight(level);stagingChanged();return stagingState();};
+window.ACS.setGuestNight=setGuestNight;
+window.ACS.guestNight=()=>!!guestNight;
 window.ACS.guestViewState=guestViewState;
 // «تجوّل في عمارة تجريبية» on the first-visit card starts the walk (launch test 2026-12-02).
 window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
+window.ACS.walking=()=>walkState.active;
 window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,door:walkState.door,
   position:camera.position.toArray(),hint:document.getElementById('walkHint')?.textContent||''});
 window.ACS.quickColourControls=o=>(o?.isMesh&&o.userData?.tag?quickColourControls(o):[]);
