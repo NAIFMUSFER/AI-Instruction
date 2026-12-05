@@ -82,7 +82,7 @@
 #acsGuestBanner .guest-menu > #guestSignin { margin-top: 4px; border-top: 1px solid var(--ui-border); border-radius: 0 0 10px 10px; color: var(--ui-link); font-weight: 600; }
 #acsGuestBanner .guest-warning, #acsGuestBanner #guestDownload { grid-column: 1/-1; }
 #acsGuestBanner .guest-warning { color: var(--ui-warn-text); font-size: 13px; }
-#acsGuestBanner .guest-invite { display: inline-block; margin-top: 8px; padding: 10px 14px; border-radius: 10px; background: var(--ui-accent, #1f5f4a); color: #fff; font-weight: 700; text-decoration: none; min-height: 24px; }
+#acsGuestBanner .guest-invite { display: inline-flex; align-items: center; box-sizing: border-box; margin-top: 8px; padding: 10px 14px; border-radius: 10px; background: var(--ui-accent, #1f5f4a); color: #fff; font-weight: 700; text-decoration: none; min-height: 44px; }
 #acsGuestBanner #guestDownload { justify-self: start; background: var(--ui-warn-bg); border-color: var(--ui-warn-border); color: var(--ui-warn-text); }
 /* Shared light/dark dialog surface: start sheet, revision, projects. */
 :is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog) { box-sizing:border-box; margin:auto; border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface); color:var(--ui-text); font:16px/1.55 var(--ui-font); box-shadow:var(--ui-shadow); }

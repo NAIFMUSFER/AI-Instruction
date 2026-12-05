@@ -262,11 +262,15 @@ async function runGuestWorkspaceTests(){
    await page.locator('#guestStart').focus(); await page.keyboard.press('Enter');
    await page.locator('#guestStartDialog').waitFor({state:'visible'});
    assert.equal(await page.evaluate(()=>document.activeElement.id),'guestCreate','the sheet focuses its first way to begin');
-   for (const id of ['guestCreate','guestUploadPlan','guestExample','guestWarehouse']) {
+   for (const id of ['guestCreate','guestDesignHome','guestUploadPlan','guestExample','guestWarehouse']) {
     const box = await page.locator('#'+id).boundingBox();
     assert.ok(box && box.width>=44 && box.height>=44,'44 CSS-pixel start action '+id);
    }
    assert.equal(await page.locator('#guestUploadPlan').getAttribute('href'),'/?signin=1','plan upload needs an account');
+   // The device draws apartment buildings and warehouses: the sheet says so, and a house has its own way in.
+   assert.equal(await page.locator('#guestCreate').innerText(),'اكتب وصف مبناك\nعمارة سكنية أو مستودع بكلماتك، ونرسم المخطط والمجسّم على جهازك.');
+   assert.equal(await page.locator('#guestDesignHome b').textContent(),'صمّم بيتك أو فيلتك');
+   assert.equal(await page.locator('#guestDesignHome').getAttribute('href'),'/?signin=1','a house is designed by the AI designer, with an account');
    assert.equal(await page.locator('#guestRecent').isVisible(),false,'a first visit lists no projects of its own');
    await page.keyboard.press('Escape');
    assert.equal(await page.locator('#guestStartDialog').isVisible(),false);
@@ -294,10 +298,38 @@ async function runGuestWorkspaceTests(){
    assert.match(await page.locator('#acsGuestStatus').textContent(),/تجريبي/);
    diagnostic.phase('local-edit');
    await chooseGuestOption(page,'guestCreate');
-   await page.locator('#descText').fill('غرفة معيشة 5×4 ومطبخ 4×3 وغرفة نوم 4×4');
-   await page.locator('#siteW').fill('24');await page.locator('#siteD').fill('18');await page.locator('#nFloors').fill('1');
+   // A list of rooms is not a building the device can design. On the owner's phone
+   // (2026-12-04) it was drawn as the rooms in a row, repeated on every storey above a
+   // lobby nobody asked for, each with a door opening onto a drop. Nothing is drawn now:
+   // the visitor is invited to the AI designer, and the brief travels with the visitor.
+   const roomsBrief='غرفة معيشة 5×4 ومطبخ 4×3 وغرفة نوم 4×4';
+   const beforeRooms=await page.evaluate(()=>window.ACS.exportModel());
+   await page.locator('#descText').fill(roomsBrief);
+   await page.locator('#nFloors').fill('3');
    await page.locator('#genText').click();
+   await page.locator('#guestDesignerInvite').waitFor({state:'visible'});
+   assert.match(await page.locator('#guestFeedback').textContent(),/يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط/);
+   assert.equal(await page.locator('#guestDesignerInvite').getAttribute('href'),'/?signin=1');
+   assert.equal(await page.evaluate(()=>sessionStorage.getItem('acs_carry_brief')),roomsBrief,'the brief travels to the designer');
+   assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),beforeRooms,'a list of rooms draws nothing');
+   assert.equal(await page.locator('#descText').inputValue(),roomsBrief,'the description stays as written');
+   assert.match(await page.locator('#acsGuestStatus').textContent(),/تجريبي/,'the project shown keeps its own name');
+   const inviteBox=await page.locator('#guestDesignerInvite').boundingBox();
+   assert.ok(inviteBox&&inviteBox.height>=44,'the way on is a real touch target');
+   if(width<=820){
+    // The open project sheet covered the banner on a phone: one cut line and no way on.
+    assert.equal(await page.evaluate(()=>document.getElementById('left').classList.contains('open')),false,'the sheet closes so the invitation shows');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'guestDesignerInvite','the way on has the focus');
+    const top=await page.evaluate(()=>{const b=document.getElementById('guestDesignerInvite').getBoundingClientRect();const e=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);return e?.id||e?.closest('[id]')?.id;});
+    assert.equal(top,'guestDesignerInvite','nothing lies over the invitation');
+   }
+   await chooseGuestOption(page,'guestCreate');
+   await page.locator('#nFloors').fill('');
+   await page.locator('#descText').fill('عمارة سكنية بعرض 24 م وعمق 25 م، أرضي وأول. شقتان في كل دور، وفي كل شقة ثلاث غرف نوم');
+   await page.locator('#genText').click();
+   await page.locator('#guestConfirmDraw').click();
    await page.waitForFunction(()=>window.ACS.exportModel()?.site.w===24);
+   assert.equal(await page.locator('#guestDesignerInvite').count(),0,'the invitation leaves once a design is drawn');
    const generatedLocal=await page.evaluate(()=>window.ACS.exportModel());
    assertDefaultRoof(generatedLocal,'local description generation');await assertOccupiedCounts(page,generatedLocal);
    const saved=await page.evaluate(()=>window.ACS.persistence.save('GUEST_TEST'));
@@ -353,9 +385,9 @@ async function runGuestWorkspaceTests(){
    await page.waitForFunction(()=>window.ACS?.guestWorkspace&&document.getElementById('acsGuestBanner').dataset.recovery==='complete'&&window.ACS.exportModel()?.meta?.acs_roof?.removed_by_user===true);
    assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),removedLocal,'owner removal survives exact local recovery');
    await chooseGuestOption(page,'guestCreate');
-   await page.locator('#descText').fill('غرفة معيشة 5×4 ومطبخ 4×3 وغرفة نوم 4×4');
-   await page.locator('#siteW').fill('25');await page.locator('#siteD').fill('18');await page.locator('#nFloors').fill('1');
-   await page.locator('#genText').click();await page.waitForFunction(()=>window.ACS.exportModel()?.site.w===25);
+   await page.locator('#descText').fill('عمارة سكنية بعرض 25 م وعمق 25 م، أرضي وأول. شقتان في كل دور، وفي كل شقة ثلاث غرف نوم');
+   await page.locator('#genText').click();await page.locator('#guestConfirmDraw').click();
+   await page.waitForFunction(()=>window.ACS.exportModel()?.site.w===25);
    const editedBare=await page.evaluate(()=>window.ACS.exportModel());
    assert.equal(editedBare.meta?.acs_roof?.removed_by_user,true,'local generation in the same project respects explicit removal');
    assert.equal(roofLevels(editedBare).length,0,'local edit does not silently restore the removed roof');
@@ -385,7 +417,10 @@ async function runGuestWorkspaceTests(){
    // This fixture is synthetic; no real account files or credentials are read.
    diagnostic.phase('local-import-download');
    const originalModel=await page.evaluate(()=>window.ACS.exportModel());
-   const importedModel=JSON.parse(JSON.stringify(originalModel));
+   // The level edit below needs a file with no stair bound to its levels: a stair fixes the
+   // elevations it joins, and the importer rightly refuses a stale one (the apartment
+   // building has one). The warehouse sample is a single storey under its automatic roof.
+   const importedModel=JSON.parse(JSON.stringify(warehouseSample));
    importedModel.site.w=23;importedModel.meta={...importedModel.meta,name:'guest-import-'+width};
    importedModel.levels[0].id='explicit-guest-level';importedModel.levels[0].elevation=.45;
    const firstTemplate=importedModel.levels[0].template;
