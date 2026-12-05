@@ -723,8 +723,10 @@ const STAGERS={
     if(Math.min(p.w,p.d)>=3.4)p.float('play_set',p.w/2,p.d/2,1.6,1.6,0,{h:1.3});
     for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0))){const u=p.span(e,1.6,.4,{windows:'under',height:.9});if(u!==null){p.put('cabinet',e,u,1.6,.4,{h:.9});break;}}
   },
+  // a run of racks along one wall with a metre to work in front of them
   server(p){
-    along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)).slice(0,1),'server_rack',.6,1.1,{max:8,gap:0,opt:{windows:'avoid',front:1},extra:{h:2.1}});
+    const walls=p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)).filter(x=>p.depth(x)-2*p.m>=1.05+1.1);
+    along(p,walls.slice(0,1),'server_rack',.6,1.05,{max:8,gap:0,opt:{windows:'avoid',front:1.1},extra:{h:2.1}});
   },
   staff(p){
     along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)-(p.windows(x).length?1:0)).slice(0,1),'locker',.9,.5,{max:8,gap:0,opt:{windows:'avoid',front:.9},extra:{h:1.9}});
@@ -786,6 +788,11 @@ function hallObstacles(p,room){
     const n=clamp(Math.floor(num(D.count,1)),1,24),wd=pos(D.width,3),pitch=pos(D.pitch,wd+1.8),e=edgeOf(D.edge);
     for(let i=0;i<n;i++){const u=num(D.offset,3)+pitch*i;if(u<wd/2||u>p.len(e)-wd/2)continue;
       p.docks.push({e,u,wd,h:pos(D.height,4)});p.keep.push(p.box(e,u,2.25,wd+.6,4.5));}   // the doors' approach stays clear
+  }
+  // a hall's doors are reached: a forklift's run in front of a wide door, a walkway at a narrow one
+  for(const door of room.doors||[]){
+    const e=edgeOf(door.edge),wd=pos(door.width,.9),wide=wd>=1.8,dep=Math.min(p.depth(e)-2*p.m,wide?6:2.5);
+    if(dep>0)p.keep.push(p.box(e,num(door.offset,p.len(e)/2),p.m+dep/2,wd+(wide?1:.6),dep));
   }
 }
 // Rows of racking across a zone, a single row along each side and double rows between,
@@ -854,7 +861,9 @@ const HALLS={
       // the design's racking: a forklift working in an aisle of the first blocks
       for(const r of p.racks.slice(0,3)){
         if(r.rows<2||r.aisle<1.8)continue;const off=r.depth+r.aisle/2;
-        const[x,z]=r.dir==='x'?[r.b[0]+2.2,r.b[1]+off]:[r.b[0]+off,r.b[1]+2.2];
+        // part-way down the aisle, working there, not standing at its mouth where a visitor enters
+        const along=Math.max(2.2,(r.dir==='x'?r.b[2]-r.b[0]:r.b[3]-r.b[1])*.38);
+        const[x,z]=r.dir==='x'?[r.b[0]+along,r.b[1]+off]:[r.b[0]+off,r.b[1]+along];
         if(x>p.w-p.m-1.4||z>p.d-p.m-1.4)continue;
         p.items.push({kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot:r.dir==='x'?Math.PI/2:0});
       }

@@ -132,6 +132,8 @@ const coldKinds=new Set(coldBy.cold.items.map(i=>i.kind));
 for(const k of['rack_run','forklift','strip_curtain','highbay'])assert.ok(coldKinds.has(k),'a cold room without racks of its own is shown working: '+k);
 assert.ok(coldBy.cold.items.filter(i=>i.kind==='rack_run').every(i=>i.illustrative),'racks the design does not hold are marked illustrative');
 assert.equal(cold.illustrative,true,'and the plan says so, for the page to tell the visitor');
+for(const i of coldBy.cold.items)if(!i.wall&&!i.ceiling&&!i.soft&&i.w&&i.d&&square(i))
+  assert.equal(cross(foot(i),[13,20-6,17,20]),false,`${i.kind} leaves the run in front of the cold room's door clear`);
 assert.ok(coldBy.cold.items.filter(i=>i.kind==='highbay').every(i=>i.cool&&i.y>=2.6),'a cold room is lit cool from high up');
 assert.ok(coldBy.dock.items.some(i=>i.kind==='pallet_load'),'a receiving bay holds pallets');
 const DEPOT={meta:{name:'مستودع توزيع',type:'warehouse'},floor_height:11,wall_h:10.5,wall_t:.3,levels:[{index:0,template:'G'}],
