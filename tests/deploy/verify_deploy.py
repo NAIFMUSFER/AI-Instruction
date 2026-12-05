@@ -990,9 +990,19 @@ _pq = json.loads(rd('acs_pbr.json'))
 for mod in _pq['post_processing_modules']:
     chk('the vendor build verifies %s' % mod,
         'examples/jsm/' + mod in rd('tools/netlify-build.sh'))
-chk('the local texture root exists and documents the empty-set default',
+# Until 2026-12-05 the set was empty. The folder now holds the photographed surfaces of the
+# visitor's view: exactly the listed files, each with the recorded bytes, and a README of sources.
+_tex_listed = {rec['path']: rec for s in _pq['texture_policy']['local_texture_sets']
+               for by_kind in s['maps'].values() for rec in by_kind.values()}
+_tex_on_disk = {'assets/materials/' + n for n in os.listdir(os.path.join(ROOT, 'public/assets/materials'))
+                if n.lower().endswith(('.jpg', '.jpeg', '.png', '.webp', '.hdr'))}
+chk('the local texture root holds exactly the listed files and documents their sources',
     exists('public/assets/materials/README.txt')
-    and _pq['texture_policy']['local_texture_sets'] == []
+    and all(s['asset_id'] in rd('public/assets/materials/README.txt')
+            for s in _pq['texture_policy']['local_texture_sets'])
+    and _tex_on_disk == set(_tex_listed)
+    and all(hashlib.sha256(open(os.path.join(ROOT, 'public', p), 'rb').read()).hexdigest() == r['sha256']
+            for p, r in _tex_listed.items())
     and _pq['texture_policy']['remote_texture_allowed'] is False)
 chk('no remote texture or environment host is referenced by the quality layer',
     _pq['remote_environment_allowed'] is False

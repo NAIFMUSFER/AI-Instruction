@@ -135,7 +135,9 @@ export function guestPaving(size){
   tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
   tex.repeat.set(size/2,size/2);tex.generateMipmaps=true;
   tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;
-  tex.anisotropy=4;tex.needsUpdate=true;return tex;
+  tex.anisotropy=4;tex.needsUpdate=true;
+  tex.userData.acsSurfacePattern='paving';tex.userData.acsSurfaceModuleM=2;
+  return tex;
 }
 
 export function visibleInGuestCut(name,warehouse){

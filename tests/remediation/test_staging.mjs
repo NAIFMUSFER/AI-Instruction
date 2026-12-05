@@ -251,6 +251,7 @@ assert.match(wiring,/requestAnimationFrame\(\(\)=>requestAnimationFrame\(\(\)=>s
 assert.match(wiring,/dataset\.recovery==='pending'&&waited<6000/,'and not in the page\'s own opening work (with a bound, so it is never held for good)');
 assert.match(wiring,/typeof window\.requestIdleCallback==='function'\)window\.requestIdleCallback\(run,\{timeout:1200\}\);else setTimeout\(run,160\)/,'it waits for an idle browser, with a fallback where that is not offered');
 assert.match(wiring,/renderer\.compileAsync\(built\.staging\.group,camera,scene\)/,'its shaders are prepared before the frame that first draws it');
+assert.match(wiring,/renderer\.extensions\?\.has\?\.\('KHR_parallel_shader_compile'\)\)ready=renderer\.compileAsync[^\n]*\n\s*else if\(typeof renderer\.compile==='function'\)renderer\.compile\(built\.staging\.group,camera,scene\)/,'without parallel compile they are prepared in place, with no warning logged');
 assert.match(wiring,/if\(job!==stagingJob\)\{built\.staging\.dispose\(\);return;\}/,'a set prepared for a model that has gone is released, not shown');
 assert.match(panel,/id="guestStaging"[^>]*aria-pressed="true"[^>]*hidden>إخفاء الأثاث</,'the visitor can hide the furniture');
 assert.match(panel,/الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته\./,'and is told it is not part of the design');

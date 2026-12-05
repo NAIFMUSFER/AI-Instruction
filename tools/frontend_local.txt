@@ -14,6 +14,7 @@ generated/pbr.js
 render/scene.js
 render/warehouse-canonical-identity.js
 render/guest-presentation.mjs
+render/surface-textures.mjs
 render/staging-plan.mjs
 render/staging.mjs
 generated/pbr-bridge.js

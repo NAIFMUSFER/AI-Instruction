@@ -78,6 +78,9 @@ python3 "$HERE/test_plate_extent.py"; guard $?
 step "F-09 · shipped bundle measurement (measurement only — F-09 NOT IMPLEMENTED)"
 python3 "$HERE/test_bundle_report.py"; guard $?
 
+step "Visitor 3D · photographed surfaces: images, contract and list agree"
+python3 "$HERE/test_surface_textures_contract.py"; guard $?
+
 step "F-09 · module evaluation order (acyclic graph, backward edges, __ACS_LATE)"
 node "$HERE/test_module_graph.js"; guard $?
 

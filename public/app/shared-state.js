@@ -17,4 +17,7 @@ export const __ACS_SHARED = Object.seal({
   acsApplyErrorPanel: undefined,
   acsErrorPanel: undefined,
   acsFetchJSON: undefined,
+  /* A material that shows a generated surface pattern was just made (core/viewer.js getMat). The
+     visitor's photographed surfaces (render/surface-textures.mjs) set this to give it its image. */
+  surfaceMaterial: undefined,
 });

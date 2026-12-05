@@ -54,9 +54,19 @@ Unmapped engineering materials keep their engineering appearance
 ## 4. Textures (§4, §22)
 
 Local-only: `allowed_asset_root: assets/materials/`, safe-pattern validated IDs,
-`allowed_schemes: []`, `remote_texture_allowed: false`. The shipped
-`local_texture_sets` is **empty**, so the runtime performs **zero texture fetches** and
-falls back to the deterministic procedural PBR set — no CDN, no broken-texture icon.
+`allowed_schemes: []`, `remote_texture_allowed: false`. A missing or refused image
+falls back to the deterministic procedural set — no CDN, no broken-texture icon.
+
+Until 2026-12-05 `local_texture_sets` was empty and the runtime fetched no texture at all.
+It now lists five photographed surface sets (CC0, from ambientCG: paving, wall plaster,
+floor tile, a warehouse's concrete floor, wood), each file with its byte count and
+SHA-256. Only the visitor's 3D view uses them, after its first frame and only on a
+hardware renderer (`load_after_first_frame`, `applies_in`), inside
+`download_budget_bytes` (1.5 MB on a phone, 4 MB on a desktop); a software renderer,
+data saver and `?surfaces=generated` fetch nothing. The realistic mode of this layer
+itself still uses the procedural set. Loader: `public/app/render/surface-textures.mjs`;
+preparation and CI check: `tools/build_surface_textures.py`; sources and licence:
+`public/assets/materials/README.txt`.
 Hostile paths (`https://…`, `//host`, `../`, `javascript:`, `data:` …) are refused with
 typed issues; verified in Python, in parity, and in Chromium.
 
