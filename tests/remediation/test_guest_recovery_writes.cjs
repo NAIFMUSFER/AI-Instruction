@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const { stripModuleSyntax } = require('../lib/app_source.js');
 const source = stripModuleSyntax(fs.readFileSync('public/app/ui/guest-workspace.js', 'utf8'), 'guest-workspace');
 
-async function guest(recovery, interact, scope = 'acs_guest_project_v1') {
+async function guest(recovery, interact, scope = 'acs_guest_project_v2') {
   const nodes = new Map(), events = new Map();
   let boot, release;
   function element(id) {
@@ -82,7 +82,7 @@ function verifyWarehouseSelection() {
     assert.equal(ACS.guestAutosaveReady, false, 'a subsequent edit cannot rearm autosave');
   }
   // A click or rejected build must not relabel the existing sample as generated.
-  const studio = await guest({ ok: false, code: 'NO_RECORDS' }, false, 'acs_guest_apartment_20x25_v1');
+  const studio = await guest({ ok: false, code: 'NO_RECORDS' }, false, 'acs_guest_apartment_20x25_v2');
   assert.equal(studio.element('guestSignin').href, '/?signin=1&example=apartment-20x25');
   assert.equal(studio.element('guestStorageNote').hidden, false);
   // Native Quick Look always serves a fixed file. A copied marker or retained link

@@ -666,7 +666,7 @@ async function checkedViewport(browser,width,spec){
     }
     if(spec.baseline){
       step('separate_example');await page.goto(origin+'/?guest=1&example=apartment-20x25');await ready(page);
-      assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_apartment_20x25_v1');
+      assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_apartment_20x25_v2');
       inspectApartment(await page.evaluate(()=>window.ACS.exportModel()));
     }
     assert.deepEqual(denied,[]);assert.deepEqual(errors,[]);

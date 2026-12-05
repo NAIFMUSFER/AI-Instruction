@@ -118,7 +118,10 @@ async function run(target,{expectSha=process.env.ACS_VERIFY_EXPECT_SHA||""}={}){
    await assertTouchTargets(page,['#guestExample','#guestWarehouse','#guestCreate']);
    await page.locator('#guestWarehouse').focus();assert.equal(await page.evaluate(()=>document.activeElement.id),'guestWarehouse');
    assert.match(await page.locator('#acsGuestStatus').textContent(),/محلي|الجهاز|تجريبي/);
-   assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v1');
+   // A visitor's own scope, never an account's. Which version of it the publish uses is
+   // tests/remediation/test_auth_session.js's to say: this verifier also runs, from a
+   // pull request, against the publish of before it (v1 until 2026-12-05, v2 after).
+   assert.match(await page.evaluate(()=>window.ACS_AUTH.storageScope()),/^acs_guest_project_v[12]$/);
    assert.equal(await page.evaluate(()=>Boolean(ACS.authSession||ACS.projectId)),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    const views=[];

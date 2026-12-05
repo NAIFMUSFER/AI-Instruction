@@ -185,7 +185,8 @@ async function openGuestWorkspace() {
     $('guestExampleLink').hidden = !namedDraft;
     for (const id of ['guestPlan','guestExport','guestInterior','guestDetail','guestFloors']) $(id).hidden = !model;
   }
-  const exampleDraft = A_AUTH_SCOPE() === 'acs_guest_apartment_20x25_v1';
+  // The member's studio has no storage of its own (its scope is null): not an example's draft.
+  const exampleDraft = /^acs_guest_apartment_20x25_v[12]$/.test(A_AUTH_SCOPE() || '');
   $('guestStorageNote').hidden = !exampleDraft;
   if (exampleDraft) $('guestSignin').href = '/?signin=1&example=apartment-20x25';
   document.addEventListener('click', event => {
@@ -614,8 +615,8 @@ async function openGuestWorkspace() {
       if(interactionEpoch===0)saveStatus.textContent='استعادة المسودة مستمرة…';
     },1500);
     const recovered = await recovery;
-    const savedModel = recovered?.ok && recovered.project?.model;
-    if (!savedModel && recovered?.code !== 'NO_RECORDS') {
+    const recoveredModel = recovered?.ok && recovered.project?.model;
+    if (!recoveredModel && recovered?.code !== 'NO_RECORDS') {
       failedRecovery();
       return;
     }
@@ -625,20 +626,15 @@ async function openGuestWorkspace() {
       markUnsaved();
       return;
     }
-    // The engine's demo building was this page's example before the apartment sample.
-    // Saved then, it is nobody's project (the owner's phone, 2026-12-05: it came back
-    // under «متابعة مشروعي», its rooms unnamed and apart). Today's example is already
-    // drawn and stays; it is saved over the old one like any first visit's. An apartment
-    // sample that differs from today's is restored as before: the visitor may have
-    // changed it.
-    const recoveredModel = !namedDraft && savedModel && A.isEngineDemo?.(savedModel) ? null : savedModel;
     if (recoveredModel) {
       restoring = true;
       try { A.setModel(recoveredModel); } finally { restoring = false; }
       saveStatus.textContent = 'استُعيد من هذا الجهاز';
-      notice('استُعيد المشروع المحلي'); facts(); syncViewButton();
-      // The untouched example is saved like any draft; it is not the visitor's project.
-      hasProject(!matchesNativeSample());
+      // The untouched example is saved like any draft; it is not the visitor's project,
+      // and the bar names it as the example it is.
+      const example = matchesNativeSample();
+      notice(example ? 'عمارة تجريبية' : window.ACS_AUTH.savedBeforeLaunch ? 'مسودة من نسخة سابقة للموقع' : 'استُعيد المشروع المحلي'); facts(); syncViewButton();
+      hasProject(!example);
       if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
     } else {
       markUnsaved();
@@ -747,9 +743,12 @@ function fitBarNow(banner) {
 // them. It is the home page of a visitor who has no project on this device; one
 // who has a project sees it once, then opens on the project. Once left, it stays
 // away for the rest of the tab's visit, so a reload returns to the model.
-const INTRO_KEY = 'acs_intro_seen_v2';
-const INTRO_LEFT = 'acs_intro_left';
-const PROJECT_HINT = 'acs_guest_has_project';
+// The keys carry the launch's number, like the storage the page reads (the boot's
+// «acs_guest_project_v2»): a browser that used a version before the launch starts as a
+// new visitor's, on this page first.
+const INTRO_KEY = 'acs_intro_seen_v3';
+const INTRO_LEFT = 'acs_intro_left_v2';
+const PROJECT_HINT = 'acs_guest_has_project_v2';
 const stored = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const leftThisVisit = () => { try { return sessionStorage.getItem(INTRO_LEFT) === '1'; } catch { return false; } };
@@ -758,6 +757,8 @@ const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_
 // visitor's own project is restored behind it.
 let intro = null;
 function hasProject(yes) {
+  // A draft of before the launch, opened from the list, says nothing about the launch's page.
+  if (window.ACS_AUTH.savedBeforeLaunch) return;
   store(PROJECT_HINT, yes ? '1' : '0');
   if (yes) intro?.project();
 }
