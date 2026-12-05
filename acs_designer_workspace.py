@@ -241,9 +241,14 @@ PLAN_BRIEF = "صمّم المبنى كما في مخططي المرفوع."
 def design_command(command):
     from acs_workspace_service import checked_command
     out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
-                                    "source_id", "source_mode", "source_read", "requirements", "reread"})
+                                    "source_id", "source_mode", "source_read", "requirements", "reread",
+                                    "draw_kit"})
     if "reread" in out and (out["reread"] is not True or out.get("source_id") is None):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
+    # The page never sends it: how the owner's and QA's accounts ask for one
+    # design drawn with the drawing kit while it is measured (begin() below).
+    if "draw_kit" in out and out["draw_kit"] is not True:
+        raise PlanError("INVALID_PLAN_COMMAND", "الطلب يحتوي حقولاً غير مدعومة.")
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكد بدء التصميم الكامل أولًا.")
     plan_options(out)                    # refused here, before any job or paid call
@@ -389,8 +394,12 @@ def sessions_today(client, actor_id, since):
     return count
 
 
-def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None):
+def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False):
     """Open the session for one design; returns the job checkpoint.
+
+    ``draw_kit`` True asks for the drawing kit (acs_agent_designer.start); it is
+    honoured for the listed accounts only (the owner, QA), so no other account
+    can put itself on a flow that has not been measured yet.
 
     ``per_account`` (None for listed accounts) is checked again here, under the
     start lock, against the provider's own sessions: the pre-check reads the
@@ -411,7 +420,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
             out = D.start(brief, "ACS " + project_id[:8], session_budget_cents(), client,
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
-                          capped=not unlimited(actor_id), exclude_actors=listed, plan=plan)
+                          capped=not unlimited(actor_id), exclude_actors=listed, plan=plan,
+                          draw_kit=True if draw_kit is True and unlimited(actor_id) else None)
     except D.StartUnconfirmed as exc:
         return _unconfirmed_start(job_id, client, began, exc)
     except D.DesignerError as exc:
@@ -429,6 +439,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
     checkpoint = {"kind": KIND, "session_id": out["session_id"]}
     if out.get("plan_files"):
         checkpoint["plan_files"] = list(out["plan_files"])
+    if out.get("draw_kit") is True:
+        checkpoint["draw_kit"] = True
     return checkpoint
 
 

@@ -1020,6 +1020,10 @@ class DesignerStart(BaseModel):
     brief: str = Field(min_length=1, max_length=8000)
     title: str | None = Field(default=None, max_length=80)
     budget_cents: int = 800
+    # True: this one session draws with ACS's drawing kit (acs_designer_draw) instead of
+    # writing its own drawing program; how a design with the kit is measured before it is
+    # made the default for everyone.
+    draw_kit: bool = False
 
 
 def _designer_guard(request: Request):
@@ -1049,7 +1053,8 @@ def _designer_tag(tag):
 
 @app.post("/admin/designer/sessions")
 def designer_start(request: Request, body: DesignerStart):
-    return _designer(request, lambda D: D.start(body.brief, body.title, body.budget_cents))
+    return _designer(request, lambda D: D.start(body.brief, body.title, body.budget_cents,
+                                                draw_kit=True if body.draw_kit else None))
 
 
 @app.get("/admin/designer/sessions/{session_id}")
