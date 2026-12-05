@@ -163,7 +163,7 @@ async function guestDiagnostics(context,width){
 }
 async function guestSnapshot(page){
  return page.evaluate(()=>new Promise((resolve,reject)=>{
-  const open=indexedDB.open('acs_guest_project_v1',2);
+  const open=indexedDB.open('acs_guest_project_v2',2);
   open.onerror=()=>reject(open.error);
   open.onsuccess=()=>{
    const db=open.result,tx=db.transaction(['records','meta'],'readonly');
@@ -289,7 +289,7 @@ async function runGuestWorkspaceTests(){
    assert.equal(await page.evaluate(()=>window.__guestAuthEvents),0);
    assert.equal(await page.evaluate(()=>window.ACS.authSession),undefined);
    assert.equal(await page.evaluate(()=>window.ACS.projectId),undefined);
-   assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v1');
+   assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v2');
    if(width<=820)assert.equal(await page.locator('#panelToggle').getAttribute('aria-expanded'),'false');
    assert.equal(await page.locator('#genLLM').isEnabled(),false);
    assert.equal(await page.locator('#bNotesApply').isEnabled(),false);
@@ -512,7 +512,7 @@ async function runGuestWorkspaceTests(){
     await page.waitForFunction(()=>window.ACS.tabs().owner.tabs>=2);
     await second.waitForFunction(()=>window.ACS.tabs().owner.tabs>=2);
     assert.notEqual(await second.evaluate(()=>window.ACS.tabs().self),await page.evaluate(()=>window.ACS.tabs().self));
-    assert.equal(await second.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v1');
+    assert.equal(await second.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v2');
     await chooseGuestOption(second, 'guestWarehouse');
     await second.waitForFunction(()=>window.ACS.exportModel()?.site.w===120);
     assertDefaultRoof(await second.evaluate(()=>window.ACS.exportModel()),'second tab warehouse sample');
@@ -614,7 +614,7 @@ async function runGuestWorkspaceTests(){
     if(sessionStorage.getItem('acs_test_fail_guest_read')!=='1')return;
     const tx=IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction=function(stores, mode, ...rest){
-     if(this.name==='acs_guest_project_v1'&&mode==='readonly'&&Array.from(stores).includes('records')){
+     if(this.name==='acs_guest_project_v2'&&mode==='readonly'&&Array.from(stores).includes('records')){
       IDBDatabase.prototype.transaction=tx;
       throw new DOMException('Fixture: temporary read failure','UnknownError');
      }
@@ -656,7 +656,7 @@ async function runGuestWorkspaceTests(){
    await page.goto(ORIGIN+'/?guest=1');await page.waitForFunction(()=>window.ACS?.guestWorkspace&&window.ACS.exportModel());
    assert.equal(await page.evaluate(()=>window.__guestCredentialReads),0);
    assert.equal(await page.evaluate(()=>window.ACS_AUTH.loadSession()),null);
-   assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v1');
+   assert.equal(await page.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v2');
    assert.deepEqual(calls,[]);
    const preserved=await page.evaluate(()=>JSON.parse(localStorage.getItem('acs_supabase_session_v1')));
    assert.deepEqual(preserved,privateSession);
