@@ -124,5 +124,32 @@ async function flush() {
   chk('classifier is narrow: office is not silently treated as residential',
       context.window.ACS.residentialQuality.isResidential({meta:{type:'office'}}) === false);
 
+  // V-105 (owner's phone, 2026-12-04): the visitor shell, where the member's model tools
+  // also open, lights the model itself. A project restored there on a real GPU was given
+  // the automatic presentation on top of that light and came out white; a software
+  // browser never applied it, and neither did the first draw.
+  context.window.innerWidth = 390;
+  const beforeGuest={pbr:pbrApply,detail:detailApply,ensure,config:pbrCalls.length};
+  ACS.guest=true;
+  for(const type of ['residential','villa','apartment']){
+    context.window.ACS.setModel({meta:{type}});await flush();
+    const state=ACS.residentialQuality.state();
+    chk(`a restored ${type} in the visitor shell is left in that shell's own light`,
+        state.applied===false&&state.reason==='guest_shell_lighting'&&state.pbr===false&&state.architectural_detail===false&&state.type===type);
+  }
+  chk('the visitor shell never receives the automatic PBR presentation or its quality compiler',
+      pbrApply===beforeGuest.pbr&&pbrCalls.length===beforeGuest.config);
+  chk('the visitor shell never loads or applies automatic architectural detail',
+      detailApply===beforeGuest.detail&&ensure===beforeGuest.ensure);
+  context.window.ACS.setModel({meta:{type:'apartment',acs_apartment:{schema:'acs.local-apartment/1'}}});await flush();
+  chk('an authored apartment keeps its own report there, still without PBR',
+      ACS.residentialQuality.state().reason==='authored_guest_joinery'&&pbrApply===beforeGuest.pbr);
+  ACS.pbrApply(explicit.config);
+  chk('PBR by hand remains callable in the visitor shell',pbrApply===beforeGuest.pbr+1);
+  delete ACS.guest;
+  context.window.ACS.setModel({meta:{type:'villa'}});await flush();
+  chk('outside the visitor shell a villa still receives the presentation',
+      pbrApply===beforeGuest.pbr+2&&ACS.residentialQuality.state().pbr===true);
+
   console.log(`RESIDENTIAL PRESENTATION: ${passed} passed, 0 failed`);
 })().catch(err => { console.error(err); process.exitCode = 1; });
