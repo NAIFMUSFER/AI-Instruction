@@ -841,11 +841,18 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                     from acs_plot_layout import propose as propose_in_envelope
                     fallback = propose_in_envelope(brief, requirements, rules)
                 if fallback is None:
-                    raise
-                result["building"] = fallback
-                done = [t+':'+str(i) for t,f in fallback['floors'].items() for i in range(0,len(f['rooms']),24)]
-                emit('ROOM_DETAILS',{'kind':'details','building':fallback,'done':done},
-                     completed=len(done),total=len(done),provider_calls=budget['used'])
+                    # No computed plan fits this brief. A plan whose every room has its openings
+                    # is kept as a draft, and what its doors leave is a blocking finding in the
+                    # review (live job 1a4ee46b: discarded after 12 requests, then again on the
+                    # resume). A plan with rooms still to be opened is not a plan yet: it fails.
+                    if not getattr(exc, "openings_drawn", False):
+                        raise
+                else:
+                    result["building"] = fallback
+                    from acs_residential_generation import detail_groups
+                    done = [t+':'+str(i) for t,f in fallback['floors'].items() for i,_ in detail_groups(f['rooms'])]
+                    emit('ROOM_DETAILS',{'kind':'details','building':fallback,'done':done},
+                         completed=len(done),total=len(done),provider_calls=budget['used'])
         else:
             dock_intents = []
             if warehouse:

@@ -232,19 +232,20 @@ class AStairBehindTheLift(unittest.TestCase):
         self.assertEqual(paid.call_count, 0)
         print("PASS: the openings stage corrects a stair door into the lift when a door can, and keeps the plan either way")
 
-    def test_a_room_nothing_reaches_still_fails_the_openings_stage(self):
+    def test_a_finding_no_door_cures_still_fails_the_openings_stage(self):
+        # A window laid over the bedroom's door, which the provider draws again as it is.
+        # (A bedroom left with no door is given one for free now: test_openings_free_repairs.)
         drawn = door_into_the_lift()
         bedroom = next(r for r in drawn["floors"]["upper"]["rooms"] if r["id"] == "upper_apartment_1_bedroom_1")
-        entrance = next(r for r in drawn["floors"]["upper"]["rooms"] if r["id"] == "upper_apartment_1_entrance")
-        bedroom["doors"] = []
-        entrance["doors"] = [d for d in entrance["doors"] if d["edge"] != "S"]
+        door = bedroom["doors"][0]
+        bedroom["windows"] = [{"edge": door["edge"], "offset": door["offset"], "width": 1.0, "height": 1.2, "sill": 0.9}]
         self.assertIn((["upper", "upper_apartment_1_bedroom_1"], None),
                       [(i.get("room_ref"), i.get("via_lift")) for i in A.detail_issues(drawn)])
         with patch.object(U, "call_llm", side_effect=openings(True)):
             with self.assertRaises(R.PlanError) as failed:
                 R.detail(copy.deepcopy(drawn), "عمارة", {"used": 0, "limit": 6}, done=all_done(drawn), requirements=[])
         self.assertEqual(failed.exception.code, "PLAN_DETAIL_INCOMPLETE")
-        print("PASS: a bedroom without a door is still a failed openings stage")
+        print("PASS: a finding the openings do not cure is still a failed openings stage")
 
     def test_both_stages_are_told(self):
         self.assertIn("Stairs touch the lobby or common\ncorridor itself, never only the elevator (a lift is no passage)", R.PLANNING_SYSTEM)
