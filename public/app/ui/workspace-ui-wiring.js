@@ -119,13 +119,13 @@ let guestBounce=null,guestJoinery=null,guestCameraMode='exterior',guestFocusTarg
    model's first frame, stands in the scene beside the model (never inside BUILDING) and is
    never saved, counted or exported. Where it draws a room's own furniture objects, their
    plain boxes are hidden for as long as it is shown; hiding it brings them back. */
-let guestStaging=null,stagingOn=true,stagingHidden=new Set(),stagingLights=new Set(),stagingJob=0,stagingPending=false;
+let guestStaging=null,stagingOn=true,stagingHidden=new Set(),stagingLights=new Set(),stagingJob=0,stagingPending=false,stagingIllustrative=false;
 function stagingState(){
   return {on:stagingOn,ready:!!guestStaging,pending:stagingPending,items:guestStaging?.stats.items||0,triangles:guestStaging?.stats.triangles||0,
-    meshes:guestStaging?.stats.meshes||0,hidden:stagingHidden.size,lights:stagingLights.size,floors:guestStaging?.floors()||[],scheme:guestStaging?.scheme||null,night:guestStaging?.night()||0};
+    meshes:guestStaging?.stats.meshes||0,illustrative:!!guestStaging&&stagingIllustrative,hidden:stagingHidden.size,lights:stagingLights.size,floors:guestStaging?.floors()||[],scheme:guestStaging?.scheme||null,night:guestStaging?.night()||0};
 }
 function stagingChanged(){updateVis();renderer.shadowMap.needsUpdate=true;window.dispatchEvent(new CustomEvent('acs:guest-staging',{detail:stagingState()}));}
-function disposeStaging(){stagingJob++;stagingPending=false;if(guestStaging){guestStaging.dispose();guestStaging=null;}stagingHidden=new Set();stagingLights=new Set();}
+function disposeStaging(){stagingJob++;stagingPending=false;if(guestStaging){guestStaging.dispose();guestStaging=null;}stagingHidden=new Set();stagingLights=new Set();stagingIllustrative=false;}
 const STAGING_FULL_ITEMS=320;
 function buildStaging(building){
   const plan=stageBuilding(building),hidden=new Set(),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
@@ -147,13 +147,14 @@ function buildStaging(building){
   // the design's light points that are drawn as fittings, by the names of their plain markers
   const lights=new Set();
   for(const r of plan.rooms)for(const l of r.lights||[])lights.add(`LIGHT|F${r.room.level}|${r.room.roomId||'room'}|${l.type}${l.index}`);
-  return {hidden,lights,staging:createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail:count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1,name:'PQ_GUEST_STAGING'})};
+  // racks drawn where a store has none of its own: the page says they are no measure of capacity
+  return {hidden,lights,illustrative:!!plan.illustrative,staging:createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail:count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1,name:'PQ_GUEST_STAGING'})};
 }
 function scheduleStaging(){
   disposeStaging();const job=stagingJob;stagingPending=true;
   const show=built=>{
     if(job!==stagingJob){built.staging.dispose();return;}   // a newer model came while this one was prepared
-    stagingPending=false;guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;scene.add(guestStaging.group);stagingChanged();
+    stagingPending=false;guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;stagingIllustrative=built.illustrative;scene.add(guestStaging.group);stagingChanged();
   };
   const run=()=>{
     if(job!==stagingJob)return;

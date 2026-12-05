@@ -5,9 +5,12 @@
 //   1. Where the model already holds furniture objects in a space, those objects are the
 //      layout: they are only drawn better (`given` items keep the model's place and size) and
 //      the plan adds soft dressing around them (rug, curtains, plants, lights).
-//   2. Operational spaces of industrial buildings (storage zones, cold stores, docks, yards)
-//      get nothing: racks, pallets and equipment there are engineering quantities, so the
-//      viewer may redraw what the design holds but must not invent any.
+//   2. Operational zones of industrial buildings (storage, cold stores, docks) are dressed as
+//      working halls: high-bay lights, a forklift, pallets waiting at the docks, packing
+//      tables. Where the design holds racks, they are the racks (the viewer draws them) and
+//      nothing is added among them. Where a storage zone holds none, racking is drawn as an
+//      illustration and marked `illustrative`: the page then says that what is shown is not a
+//      storage capacity. Yards, courts and plant rooms get nothing.
 //
 // A space is furnished by what it IS (its kind), whatever the building: a living room in a
 // villa, a flat or a chalet is the same living room. The building type only decides which
@@ -34,20 +37,45 @@ const ROLE_KIND={
   bedroom:'bedroom',master_bedroom:'master',master:'master',guest_bedroom:'bedroom',kids_bedroom:'bedroom',
   maid_room:'single_bedroom',driver_room:'single_bedroom',guard_room:'single_bedroom',
   kitchen:'kitchen',pantry:'kitchen',kitchenette:'kitchen',
-  bathroom:'bathroom',toilet:'bathroom',wc:'bathroom',toilet_male:'bathroom',toilet_female:'bathroom',powder_room:'bathroom',
+  bathroom:'bathroom',toilet:'bathroom',wc:'bathroom',toilet_male:'bathroom',toilet_female:'bathroom',powder_room:'wc_room',
+  toilet_students:'bathroom',toilet_staff:'bathroom',toilets:'bathroom',restroom:'bathroom',imam_wc:'bathroom',
   washroom:'washroom',wash:'washroom',
   laundry:'laundry',storage:'storage',store:'storage',dressing:'dressing',closet:'dressing',
-  entrance:'entrance',foyer:'entrance',lobby:'lobby',reception:'lobby',
+  luggage_room:'storage',linen_room:'storage',shop_storage:'storage',
+  entrance:'entrance',foyer:'entrance',lobby:'lobby',residential_lobby:'lobby',
+  reception:'reception',front_desk:'reception',waiting:'waiting',waiting_area:'waiting',waiting_room:'waiting',
   corridor:'corridor',hall:'corridor',circulation:'corridor',bed_corridor:'corridor',
-  office:'office',study:'office',inventory_office:'office',manager_office:'office',
-  open_office:'open_office',meeting_room:'meeting',meeting:'meeting',
+  office:'office',study:'office',inventory_office:'office',manager_office:'office',imam_room:'office',
+  open_office:'open_office',meeting_room:'meeting',meeting:'meeting',staff_room:'meeting',teachers_room:'meeting',
   balcony:'balcony',terrace:'terrace',porch:'porch',
-  exam_room:'exam',treatment_room:'exam',patient_room:'patient',ward:'patient',
-  prayer_room:'prayer',prayer:'prayer',
-  retail:'retail',shop:'retail',showroom:'retail',sales:'retail',
-  stairs:null,stair:null,elevator:null,lift:null,roof_deck:null,garage:null,parking:null,mep:null,shaft:null,
+  exam_room:'exam',treatment_room:'exam',patient_room:'patient',ward:'patient',health_room:'exam',clinic:'exam',consultation:'exam',
+  prayer_room:'prayer',prayer:'prayer',prayer_hall:'prayer',women_prayer_hall:'prayer',musalla:'prayer',
+  wudu:'wudu',wudu_male:'wudu',wudu_female:'wudu',ablution:'wudu',shoe_area:'shoes',shoes:'shoes',
+  retail:'retail',shop:'retail',showroom:'retail',sales:'retail',pharmacy:'retail',
+  guest_room:'guest_room',hotel_room:'guest_room',suite:'guest_room',
+  classroom:'classroom',class:'classroom',library:'library',science_lab:'lab',lab:'lab',laboratory:'lab',computer_lab:'computer_lab',
+  restaurant:'restaurant',canteen:'restaurant',cafe:'restaurant',cafeteria:'restaurant',dining_hall:'restaurant',food_court:'restaurant',
+  gym:'gym',fitness:'gym',play_area:'play',playroom:'play',kids_area:'play',
+  it:'server',server_room:'server',staff:'staff',locker_room:'staff',
+  garage:'parking',parking:'parking',car_park:'parking',
+  public_toilet:'bathroom',accessible_toilet:'wc_room',staff_toilet:'bathroom',ensuite:'bathroom',staff_change:'staff',nurse_station:'reception',
+  procedure_room:'exam',ed_treatment:'exam',resuscitation:'exam',xray_room:'exam',ultrasound:'exam',sample_collection:'exam',
+  isolation_room:'patient',icu_room:'patient',recovery:'patient',equipment_store:'storage',sterile_store:'storage',
+  stairs:null,stair:null,elevator:null,lift:null,service_elevator:null,roof_deck:null,mep:null,shaft:null,mihrab:null,
 };
 const NAME_KIND=[
+  [/مكتب[ةه]|مصادر\s*(ال)?تعلم|library/i,'library'],
+  [/معمل\s*(ال)?حاسب|حاسب\s*آلي|computer\s*lab/i,'computer_lab'],
+  [/مختبر|معمل|\blab\b|laborator/i,'lab'],
+  [/^\s*(ال)?فصل|صف\s*دراسي|classroom/i,'classroom'],
+  [/مطعم|مقصف|كافتيريا|كافيه|مقهى|restaurant|cafe|canteen/i,'restaurant'],
+  [/انتظار|waiting/i,'waiting'],
+  [/ميضأ[ةه]|ميضا[ةه]|مواضئ|وضوء|wudu|ablution/i,'wudu'],
+  [/أحذي[ةه]|احذي[ةه]|shoe/i,'shoes'],
+  [/خوادم|سيرفر|server/i,'server'],
+  [/كراج|جراج|موقف|مواقف|garage|parking/i,'parking'],
+  [/نادي\s*رياضي|جيم|gym|fitness/i,'gym'],
+  [/ألعاب|العاب|playroom|play\s*area/i,'play'],
   [/ماستر|رئيسي[ةه]?\s*نوم|master/i,'master'],
   [/خادم|سائق|حارس|maid|driver|guard/i,'single_bedroom'],
   [/نوم|bed\s?room|bedroom/i,'bedroom'],
@@ -70,24 +98,62 @@ const NAME_KIND=[
   [/تراس|جلس[ةه]\s*خارجي|terrace|patio/i,'terrace'],
   [/صال[ةه]/i,'living'],
 ];
-// In an industrial building only these kinds are dressed; every other space is operational.
-const INDUSTRIAL_DRESSED=new Set(['office','open_office','meeting','lobby','bathroom','washroom','kitchen','living','prayer','corridor']);
+// In an industrial building these kinds are dressed as rooms; its operational zones are halls.
+const INDUSTRIAL_DRESSED=new Set(['office','open_office','meeting','lobby','entrance','reception','waiting','bathroom','wc_room','public_toilet','washroom',
+  'kitchen','living','prayer','wudu','shoes','corridor','server','staff','restaurant']);
 const INDUSTRIAL_TYPE=/warehouse|industrial|logistic|cold|factory|مستودع|مصنع|تبريد/i;
 const OPERATIONAL_ROLE=/storage|cold|receiving|shipping|staging|packing|outbound|inbound|dock|yard|court|expansion|equipment|charging|sorting|picking|production|mep/i;
+// Homes and hotels: a runner in a corridor, a bath in a bathroom, a reception room is a majlis.
+const HOMELIKE=/villa|house|home|residential|apartment|flat|chalet|resort|hotel|duplex|townhouse|منزل|فيلا|فل[ةه]|شاليه|شقق|شق[ةه]|سكني|فندق|منتجع|استراح/i;
+const DWELLING=/villa|house|home|residential|apartment|flat|chalet|duplex|townhouse|منزل|فيلا|فل[ةه]|شاليه|شقق|شق[ةه]|سكني|استراح/i;
+const MOSQUE=/mosque|مسجد|جامع/i;
 
 export function isIndustrial(buildingType){return INDUSTRIAL_TYPE.test(String(buildingType||''));}
+export function isHomelike(buildingType){const t=String(buildingType||'').trim();return !t||HOMELIKE.test(t);}
+
+// The zones of a working hall, by role or name (English or Arabic); the first match wins.
+const HALL_ZONE=[
+  [/charg|بطاري/i,'hall_charge'],
+  [/cold|freez|chill|تبريد|تجميد|مبرد|مجمد/i,'hall_cold'],
+  [/receiv|inbound|استلام|وارد/i,'hall_dock'],
+  [/ship|outbound|dispatch|cross_?dock|staging|dock|شحن|صادر|تحميل|رصيف/i,'hall_dock'],
+  [/pick|التقاط/i,'hall_pick'],
+  [/pack|تغليف|تعبئ/i,'hall_pack'],
+  [/sort|فرز/i,'hall_sort'],
+  [/\bqc\b|quality|inspect|return|فحص|جود[ةه]|مرتجع/i,'hall_qc'],
+  [/mainten|workshop|صيان[ةه]|ورش[ةه]/i,'hall_maint'],
+  [/production|manufactur|assembly|factory|process|إنتاج|انتاج|تصنيع|تجميع|مصنع/i,'hall_production'],
+  [/yard|court|expansion|parking|ساح[ةه]|توسع[ةه]?|موقف|مواقف/i,null],
+  [/mep|electric|generator|plant_room|كهرب|مولد|ميكانيك/i,null],
+  [/storage|store|reserve|bulk|تخزين|مخزن|مستودع/i,'hall_storage'],
+];
+export function hallKind(room){
+  const text=`${room?.role||''} ${room?.name||''}`;
+  for(const[re,k]of HALL_ZONE)if(re.test(text))return k;
+  return 'hall_open';
+}
+// A toilet for the public (a school's, an office's, a mosque's): a row of cubicles and basins.
+const PUBLIC_TOILET=/toilet_(male|female|students|staff|men|women)|^toilets$|^public_toilet$|^restroom$/;
+const PUBLIC_NAME=/دورات\s*مياه|دور[ةه]\s*مياه\s*(ال)?(رجال|نساء|طلاب|طالبات|معلم|موظف|عام)/;
 
 // The kind of a space, or null when it must stay as the model drew it.
 export function spaceKind(room,buildingType=''){
-  const role=String(room?.role||'').trim().toLowerCase(),name=String(room?.name||'');
-  const industrial=isIndustrial(buildingType);
-  if(industrial&&OPERATIONAL_ROLE.test(role))return null;
+  const role=String(room?.role||'').trim().toLowerCase(),name=String(room?.name||''),type=String(buildingType||'');
+  const industrial=isIndustrial(type);
+  if(industrial&&(OPERATIONAL_ROLE.test(role)||room?.open))return hallKind(room);
   let kind;
   if(Object.hasOwn(ROLE_KIND,role))kind=ROLE_KIND[role];
   else kind=(NAME_KIND.find(([re])=>re.test(name))||[])[1]??null;
   // a role says what a room is, its name which one: «غرفة نوم ماستر» with role bedroom
   if(kind==='bedroom'&&/ماستر|رئيسي|master/i.test(name))kind='master';
-  if(kind==='storage'&&industrial)return null;
+  if(kind==='storage'&&industrial)return hallKind({role:'storage',name});
+  if(kind==='reception'&&DWELLING.test(type))kind='majlis';
+  if(kind==='bathroom'){
+    const area=(+room?.w||0)*(+room?.d||0);
+    if((PUBLIC_TOILET.test(role)||PUBLIC_NAME.test(name))&&area>=7.5)kind='public_toilet';
+    else if(/دور[ةه]\s*مياه|\btoilet|\bwc\b|powder|restroom/i.test(`${role} ${name}`)&&!/حمام|bath/i.test(name))kind='wc_room';
+  }
+  if(kind==='entrance'&&MOSQUE.test(type))kind='shoes';
   if(industrial&&kind&&!INDUSTRIAL_DRESSED.has(kind))return null;
   return kind??null;
 }
@@ -110,9 +176,11 @@ export class Plan{
       const e=door.edge,c=door.offset,half=(door.width||.9)/2;if(!this.open[e])continue;
       this.open[e].push({a:c-half,b:c+half,door:true});
       // the way through a door stays clear a full step into the room; through a wide opening
-      // people walk down its middle
-      const way=2*half<=1.3?2*half+.24:Math.max(1.3,2*half*.8);
-      this.keep.push(this.box(e,c,.5,way,1));
+      // people walk down its middle. In a room too shallow for that and a WC opposite (a small
+      // toilet), the step is what is left in front of the WC.
+      const way=2*half<=1.3?2*half+.24:Math.max(1.3,2*half*.8),across=e==='N'||e==='S'?this.d:this.w;
+      const step=Math.min(1,Math.max(.55,across-.8-this.m));
+      this.keep.push(this.box(e,c,step/2,way,step));
     }
     for(const win of room.windows||[]){
       const e=win.edge,c=win.offset,half=(win.width||1.2)/2;if(!this.open[e])continue;
@@ -202,13 +270,14 @@ export class Plan{
 // ---------------------------------------------------------------- dressing ----
 // The room's finishes: a plastered ceiling (a dropped band with hidden light in the main
 // rooms of a home) and, in a home's dry rooms, a warm stone floor.
-const TRAY=new Set(['living','majlis','dining','bedroom','master','single_bedroom','entrance','lobby']);
-const WET=new Set(['bathroom','washroom','laundry']);
+const TRAY=new Set(['living','majlis','dining','bedroom','master','single_bedroom','entrance','lobby','guest_room','reception']);
+const WET=new Set(['bathroom','washroom','laundry','wc_room','public_toilet','wudu']);
+const BARE_FLOOR=new Set(['parking','server']);
 function finishes(p,kind,industrial){
   const w=p.w-2*p.m+.05,d=p.d-2*p.m+.05,side=Math.min(w,d);
   p.tray=!industrial&&TRAY.has(kind)&&side>=2.9&&p.h>=2.7?{band:Math.min(.55,Math.max(.36,side*.13)),drop:.13}:null;
   p.items.push({kind:'ceiling',x:p.w/2,z:p.d/2,y:p.h,w,d,rot:0,ceiling:true,soft:true,finish:true,...(p.tray?{tray:true,...p.tray}:{})});
-  if(!industrial&&!WET.has(kind))p.items.push({kind:'floor',x:p.w/2,z:p.d/2,w,d,rot:0,soft:true,finish:true});
+  if(!industrial&&!WET.has(kind)&&!BARE_FLOOR.has(kind))p.items.push({kind:'floor',x:p.w/2,z:p.d/2,w,d,rot:0,soft:true,finish:true});
 }
 // The design's own light points, each drawn as a fitting where the design put it: a flush
 // lamp for a light, a downlight for a spot. A lamp already hung there (over a dining table)
@@ -225,6 +294,7 @@ function ownLights(p,points=[]){
   return out;
 }
 function lights(p,spacing=2,own=[]){
+  spacing=Math.max(spacing,Math.sqrt(p.w*p.d/60));   // a large room is lit, not studded: 60 fittings at most
   const nx=Math.max(1,Math.round(p.w/spacing)),nz=Math.max(1,Math.round(p.d/spacing)),t=p.tray,edge=t?p.m+t.band:0;
   for(let i=0;i<nx;i++)for(let k=0;k<nz;k++){
     const x=(i+.5)*p.w/nx,z=(k+.5)*p.d/nz,under=t&&(x<edge||x>p.w-edge||z<edge||z>p.d-edge);
@@ -412,7 +482,8 @@ const STAGERS={
     if(Math.min(p.w,p.d)>=1.5)p.rug(p.w/2,p.d/2,Math.min(p.w-1,2.2),Math.min(p.d-1,1.5),0,{tone:'accent'});
     plant(p,.45);
   },
-  corridor(p){
+  corridor(p,o){
+    if(o.homelike===false)return;   // a school's or an office's corridor stays clear
     const along=p.w>=p.d,L=Math.max(p.w,p.d),W=Math.min(p.w,p.d);
     if(W>=1.2&&L>=3)p.rug(p.w/2,p.d/2,along?L-1.2:Math.min(.9,W-.5),along?Math.min(.9,W-.5):L-1.2,0,{tone:'runner'});
   },
@@ -494,8 +565,372 @@ const STAGERS={
     for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)))for(const[a,b]of p.intervals(e,.45,{windows:'avoid'})){for(let u=a+.6;u+.6<=b+EPS&&n<14;u+=1.2){p.put('shelving',e,u,1.16,.45,{h:2,retail:true});n++;}}
     const door=p.keep[0];if(door){const x=clamp((door[0]+door[2])/2+1.6,p.m+.9,p.w-p.m-.9),z=clamp((door[1]+door[3])/2,p.m+.5,p.d-p.m-.5);p.float('counter',x,z,1.6,.6,0,{h:1});}
   },
+  // a basin and a WC, nothing to bathe in
+  wc_room(p){
+    // the WC first: it needs the most room; the basin takes what is left
+    const vw=p.w*p.d<3.2?.55:.7;
+    for(const e of p.walls(x=>(p.hasDoor(OPPOSITE[x])?-.6:0)+(p.hasDoor(x)?-1:0)+p.len(x)*.1)){const u=p.span(e,.78,.7,{windows:'under',height:.85});if(u!==null){p.put('wc',e,u,.78,.7,{h:.8});break;}}
+    for(const e of p.walls(x=>(p.windows(x).length?-2:0)+p.len(x)*.2-(p.hasDoor(x)?.5:0))){const u=p.span(e,vw,.5,{windows:'avoid'});if(u!==null){p.put('vanity',e,u,vw,.5,{h:.86});break;}}
+  },
+  // a row of cubicles along the longest wall, basins facing them
+  public_toilet(p){
+    const longest=(e,dep,opt)=>p.intervals(e,dep,opt).sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
+    for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?2.5:0)-(p.windows(x).length?1:0))){
+      if(p.depth(e)-2*p.m<1.45+1.05)continue;
+      const iv=longest(e,1.45,{windows:'under',height:2.05});if(!iv)continue;
+      const n=Math.min(8,Math.floor((iv[1]-iv[0])/.95));if(n<1)continue;
+      const len=n*.95,u=iv[0]+len/2;p.put('cubicles',e,u,len,1.45,{h:2.05,n});
+      p.keep.push(p.box(e,u,p.m+1.45+.52,len,1.04));   // the way along the doors
+      for(const v of[OPPOSITE[e],...EDGES.filter(x=>x!==e&&x!==OPPOSITE[e])]){
+        const vi=longest(v,.5,{windows:'avoid'});if(!vi)continue;const k=Math.min(4,Math.floor((vi[1]-vi[0])/.9));if(k<1)continue;
+        for(let i=0;i<k;i++)p.put('vanity',v,vi[0]+.45+i*.9,.8,.5,{h:.86});break;
+      }
+      return;
+    }
+    STAGERS.wc_room(p);
+  },
+  // a hotel room: the bed, a desk with a chair, a screen facing the bed
+  guest_room(p){
+    STAGERS.bedroom(p,{kind:'bedroom'});
+    const bed=p.items.find(i=>i.kind==='bed');
+    for(const e of p.walls(x=>(x===bed?.edge?-4:0)+(p.windows(x).length?.5:0)-(p.hasDoor(x)?1:0))){
+      const u=p.span(e,1.1,.55,{windows:'under',height:.76,front:.7});if(u===null)continue;
+      p.put('desk',e,u,1.1,.55,{h:.76,chair:true});break;
+    }
+    if(bed){const e=OPPOSITE[bed.edge],u=bed.edge==='N'||bed.edge==='S'?bed.x:bed.z;p.hang('tv',e,u,1.25,1.1,.64);}
+  },
+  // a front desk with the staff behind it, facing whoever comes in; seats to wait on
+  reception(p,o){
+    for(const e of p.walls(x=>(p.hasDoor(x)?-3:0)+(p.windows(x).length?-.5:0)+Math.min(p.len(x),6)*.2)){
+      const L=p.len(e),len=clamp(L-1.6,1.4,3.2),q=p.m+.95+.35;
+      if(p.depth(e)-q-.35<1.1)continue;
+      for(const du of[0,.4,-.4,.8,-.8]){
+        const u=clamp(L/2+du,p.m+len/2+.1,L-p.m-len/2-.1),b=p.box(e,u,q,len,.7),staff=p.box(e,u,p.m+.48,len,.9);
+        if(!p.free(b)||!p.free(staff))continue;
+        const[x,z]=p.at(e,u,q);p.items.push({kind:'reception_desk',x,z,w:len,d:.7,h:1.1,rot:ROT[e]});p.solid.push([...b,1.1],[...staff,1]);
+        for(const s of len>=2.2?[-.5,.5]:[0]){const[cx,cz]=p.at(e,u+s*len*.45,p.m+.5);p.items.push({kind:'office_chair',x:cx,z:cz,w:.6,d:.6,rot:ROT[e],soft:true});}
+        if(o.kind==='reception'&&p.w*p.d>=16){const v=OPPOSITE[e],su=p.span(v,1.8,.85,{windows:'under',height:.82});
+          if(su!==null){p.put('sofa',v,su,1.8,.85,{h:.82});const[tx,tz]=p.at(v,su,p.m+.85+.45);p.float('coffee',tx,tz,.9,.5,ROT[v],{h:.4});}}
+        plant(p,.5);return;
+      }
+    }
+    STAGERS.entrance(p,o);
+  },
+  // a large lobby: a seating group on a rug in the middle, a console, plants; else an entrance
+  lobby(p,o){
+    if(p.w*p.d<20||Math.min(p.w,p.d)<3.6)return STAGERS.entrance(p,o);
+    for(const e of p.walls(x=>(p.hasDoor(x)?-1:0)+p.len(x)*.2)){const u=p.span(e,1.3,.38,{windows:'avoid'});if(u===null)continue;
+      p.put('console',e,u,1.3,.38,{h:.82});p.hang('mirror',e,u,1.5,.75,.95,{round:true});break;}
+    const along=p.w>=p.d,cx=p.w/2,cz=p.d/2,at=(a,c)=>along?[cx+a,cz+c]:[cx+c,cz+a],rot=along?0:Math.PI/2;
+    // the group's own frame: a along the sofa, c from the sofa's back toward the table
+    const[sx,sz]=at(0,-.85);
+    if(p.free(along?[sx-1.2,sz-.5,sx+1.2,sz+.5]:[sx-.5,sz-1.2,sx+.5,sz+1.2])){
+      const[rx,rz]=at(0,-.1);p.rug(rx,rz,along?4:3,along?3:4,0,{tone:'main'});
+      p.float('sofa',sx,sz,2.3,.92,rot,{h:.82});
+      const[tx,tz]=at(0,.3);p.float('coffee',tx,tz,1.1,.6,rot,{h:.4});
+      for(const s of[-1,1]){const[ax,az]=at(s*1.55,.45);p.float('armchair',ax,az,.84,.84,face(ax,az,tx,tz),{h:.8});}
+    }
+    for(let i=0;i<2;i++)plant(p,.6);
+  },
+  waiting(p){
+    let n=0;
+    for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)-(p.windows(x).length?.5:0))){
+      for(const[a,b]of p.intervals(e,.62,{windows:'under',height:.85,front:.8})){
+        const seats=Math.min(5,Math.floor((b-a)/.58));if(seats<2||n>=3)continue;
+        p.put('seat_row',e,a+seats*.58/2+.02,seats*.58,.62,{h:.85,seats});n++;
+      }
+      if(n>=3)break;
+    }
+    plant(p,.5);
+  },
+  // the pupils' desks in rows facing the board, the teacher's desk before it
+  classroom(p){
+    const front=p.walls(e=>(p.hasDoor(e)?-3:0)+(p.windows(e).length?-1.5:0)+Math.min(p.len(e),9)*.2)[0];
+    const L=p.len(front),D=p.depth(front),toBoard=ROT[OPPOSITE[front]];
+    p.hang('whiteboard',front,L/2,1.45,Math.min(3.6,L-1.4),1.15);
+    {const u=L/2>2.8?L*.28:L/2,[x,z]=p.at(front,u,1.55);if(p.float('desk',x,z,1.3,.65,toBoard,{h:.76})){const[cx,cz]=p.at(front,u,.85);p.items.push({kind:'office_chair',x:cx,z:cz,w:.6,d:.6,rot:ROT[front],soft:true});}}
+    const q0=2.75,q1=D-p.m-.75,cols=Math.max(0,Math.floor((L-2*p.m-1.1+.5)/1.2)),rows=Math.max(0,Math.floor((q1-q0-.95)/1.25)+1);
+    let n=0;
+    for(let r=0;r<rows;r++)for(let c=0;c<cols&&n<36;c++){
+      const u=L/2+(c-(cols-1)/2)*1.2,q=q0+.475+r*1.25,b=p.box(front,u,q,.7,.95);if(!p.free(b))continue;
+      const[x,z]=p.at(front,u,q);p.items.push({kind:'school_desk',x,z,w:.7,d:.95,h:.76,rot:toBoard});p.solid.push([...b,.76]);n++;
+    }
+    const back=OPPOSITE[front],u=p.span(back,1.8,.45,{windows:'under',height:.9});if(u!==null)p.put('cabinet',back,u,1.8,.45,{h:.9});
+  },
+  library(p){
+    along(p,p.walls(x=>-(p.windows(x).length?2:0)-(p.hasDoor(x)?1:0)+p.len(x)*.1),'bookshelf',.96,.36,{max:18,opt:{windows:'avoid',front:.7},extra:{h:2}});
+    grid(p,'table_set',[1.6,.9],{foot:[1.6,1.9],px:3.2,pz:3,inset:.7,max:6,extra:{h:.76,seats:4}});
+    plant(p,.55);
+  },
+  lab(p){
+    const front=p.walls(e=>(p.hasDoor(e)?-3:0)+(p.windows(e).length?-1:0)+p.len(e)*.1)[0];
+    p.hang('whiteboard',front,p.len(front)/2,1.45,Math.min(3,p.len(front)-1.4),1.1);
+    let runs=0;
+    for(const e of p.walls(x=>(x===front?-9:0)+(p.hasDoor(x)?-2:0)+p.len(x)*.1)){
+      const iv=p.intervals(e,.7,{windows:'under',height:.92,front:.9}).sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
+      if(!iv||iv[1]-iv[0]<1.5||runs>=2)continue;const len=Math.min(iv[1]-iv[0],5.4);p.put('lab_bench',e,iv[0]+len/2,len,.7,{h:.92,sink:runs===0});runs++;
+    }
+    const along=p.len(front)>=3.8&&(front==='N'||front==='S')?0:Math.PI/2;
+    grid(p,'lab_island',[2.4,1.2],{foot:along?[2.4,2.6]:[2.6,2.4],px:along?3.4:3.5,pz:along?3.5:3.4,inset:1,max:6,rot:along,extra:{h:.92}});
+  },
+  computer_lab(p){
+    const front=p.walls(e=>(p.hasDoor(e)?-3:0)+(p.windows(e).length?-1:0)+p.len(e)*.1)[0];
+    p.hang('whiteboard',front,p.len(front)/2,1.45,Math.min(3,p.len(front)-1.4),1.1);
+    along(p,p.walls(x=>(x===front?-9:0)+(p.hasDoor(x)?-2:0)+p.len(x)*.1).slice(0,3),'desk',1.2,.7,{max:14,gap:.05,opt:{windows:'under',height:.76,front:.9},extra:{h:.76,monitor:true,chair:true}});
+    grid(p,'desk_island',[3.2,1.5],{foot:[3.2,2.8],px:4.4,pz:4,inset:1.3,max:4,extra:{h:1.1}});
+  },
+  restaurant(p,o){
+    for(const e of p.walls(x=>(p.hasDoor(x)?-3:0)+(p.windows(x).length?-1:0)+p.len(x)*.1)){
+      const len=clamp(p.len(e)*.45,1.6,4.2),u=p.span(e,len,.7,{windows:'under',height:1,front:1.2});
+      if(u!==null){p.put('counter',e,u,len,.7,{h:1});break;}
+    }
+    grid(p,'table_set',[.8,.8],{foot:[1.75,1.75],px:2.3,pz:2.3,inset:.4,max:24,extra:{h:.75,seats:4,square:true}});
+    for(let i=0;i<2;i++)plant(p,.55);
+  },
+  wudu(p){
+    let rows=0;
+    for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?3:0)-(p.windows(x).length?1:0))){
+      const iv=p.intervals(e,.8,{windows:'under',height:.9}).sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
+      if(!iv||iv[1]-iv[0]<1.6)continue;const len=Math.min(iv[1]-iv[0],8);
+      p.put('wudu_row',e,iv[0]+len/2,len,.8,{h:.9,taps:Math.max(2,Math.floor(len/.8))});if(++rows>=2)break;
+    }
+  },
+  shoes(p){
+    along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?1:0)),'shoe_rack',.9,.35,{max:10,opt:{windows:'avoid',front:.5},extra:{h:1.2}});
+    if(p.w*p.d>=10&&Math.min(p.w,p.d)>=2.4)p.float('bench',p.w/2,p.d/2,1.4,.45,p.w>=p.d?0:Math.PI/2,{h:.45});
+  },
+  // one or two cars, never a count of bays
+  parking(p,o){
+    const garage=!o.room?.open,max=garage?2:3,R=seeded(seedOf(o.room?.id||`${p.w}x${p.d}`));let n=0;
+    for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?3:0))){
+      if(p.depth(e)<5.4)continue;
+      for(const[a,b]of p.intervals(e,4.8,{windows:'under',height:1.5}))
+        for(let u=a+1.2;u+1.2<=b+EPS&&n<max;u+=garage?2.9:5.6){p.put('car',e,u,2,4.8,{h:1.5,gap:.3,tone:Math.floor(R()*5)});n++;}
+      if(n)break;
+    }
+  },
+  gym(p){
+    let n=0;
+    for(const e of p.walls(x=>(p.windows(x).length?3:0)-(p.hasDoor(x)?3:0)+p.len(x)*.1)){
+      for(const[a,b]of p.intervals(e,2,{windows:'under',height:1.5}))for(let u=a+.5;u+.5<=b+EPS&&n<4;u+=1.1){p.put('treadmill',e,u,.85,2,{h:1.4});n++;}
+      if(n)break;
+    }
+    for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0))){const u=p.span(e,1.4,.5,{windows:'under',height:.8,front:.8});if(u!==null){p.put('dumbbell_rack',e,u,1.4,.5,{h:.8});break;}}
+    const c=p.corner(1.6);if(c)p.rug(c[0],c[1],2,1.6,0,{tone:'mat'});
+  },
+  play(p){
+    p.rug(p.w/2,p.d/2,p.w-1.2,p.d-1.2,0,{tone:'play'});
+    if(Math.min(p.w,p.d)>=3.4)p.float('play_set',p.w/2,p.d/2,1.6,1.6,0,{h:1.3});
+    for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0))){const u=p.span(e,1.6,.4,{windows:'under',height:.9});if(u!==null){p.put('cabinet',e,u,1.6,.4,{h:.9});break;}}
+  },
+  // a run of racks along one wall with a metre to work in front of them
+  server(p){
+    const walls=p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)).filter(x=>p.depth(x)-2*p.m>=1.05+1.1);
+    along(p,walls.slice(0,1),'server_rack',.6,1.05,{max:8,gap:0,opt:{windows:'avoid',front:1.1},extra:{h:2.1}});
+  },
+  staff(p){
+    along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)-(p.windows(x).length?1:0)).slice(0,1),'locker',.9,.5,{max:8,gap:0,opt:{windows:'avoid',front:.9},extra:{h:1.9}});
+    grid(p,'table_set',[1.6,.9],{foot:[1.6,1.9],px:3,pz:3,inset:.6,max:2,extra:{h:.76,seats:4}});
+  },
 };
-STAGERS.master=STAGERS.bedroom;STAGERS.single_bedroom=STAGERS.bedroom;STAGERS.lobby=STAGERS.entrance;
+STAGERS.master=STAGERS.bedroom;STAGERS.single_bedroom=STAGERS.bedroom;
+
+// Pieces of one kind side by side along walls, in the walls' order, as many as fit.
+function along(p,walls,kind,len,dep,{max=8,gap=.04,opt={windows:'avoid'},extra={}}={}){
+  let n=0;
+  for(const e of walls){for(const[a,b]of p.intervals(e,dep,opt))for(let u=a+len/2;u+len/2<=b+EPS&&n<max;u+=len+gap){p.put(kind,e,u,len,dep,extra);n++;}if(n>=max)break;}
+  return n;
+}
+// Pieces of one kind on a grid centred in the room, each where its footprint (with its chairs) is free.
+function grid(p,kind,[w,d],{foot=[w,d],px,pz,inset=.8,max=12,rot=0,extra={}}){
+  const W=p.w-2*(p.m+inset),D=p.d-2*(p.m+inset),nx=Math.max(0,Math.floor((W-foot[0])/px)+1),nz=Math.max(0,Math.floor((D-foot[1])/pz)+1);let n=0;
+  for(let i=0;i<nx;i++)for(let k=0;k<nz;k++){
+    if(n>=max)return n;
+    const x=p.w/2+(i-(nx-1)/2)*px,z=p.d/2+(k-(nz-1)/2)*pz,b=[x-foot[0]/2,z-foot[1]/2,x+foot[0]/2,z+foot[1]/2];
+    if(!p.free(b))continue;
+    p.items.push({kind,x,z,w,d,rot,...extra});p.solid.push([...b,extra.h??1]);n++;
+  }
+  return n;
+}
+
+// ------------------------------------------------------------------ halls ----
+// A working hall is dressed around what the design holds: its racks, lanes, workstations and
+// dock doors are read first (in the room's frame) and nothing is put on them.
+const RACK_SIZE={pallet:[1.1,2.7,8,3.4],shelf:[.6,1.2,2.4,1.4],bin:[.45,.9,2.1,1.1],mezz:[1.2,3,5,2.5]};   // depth, bay, height, aisle
+const STATION_SIZE={pack:[1.8,.9,2.6],inspect:[1.6,.9,2.4],label:[1.2,.8,1.8],qa:[1.4,.9,2.2],sort:[2.2,1,3],void:[1.2,1,2],desk:[1.5,.75,2],
+  charger:[.7,.5,1.2],locker:[.9,.5,.95],wrap:[1.6,1.6,3]};   // w, d, pitch
+const num=(v,dflt)=>v!==null&&v!==''&&v!==undefined&&Number.isFinite(+v)?+v:dflt;
+const pos=(v,dflt)=>num(v,0)>0?+v:dflt;
+const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+const edgeOf=e=>{const c=String(e??'N').trim().toUpperCase()[0];return c==='N'||c==='S'||c==='E'||c==='W'?c:'N';};
+function hallObstacles(p,room){
+  p.racks=[];p.docks=[];p.lanes=[];
+  for(const R of list(room.racks).slice(0,200)){
+    const K=RACK_SIZE[R.kind]||RACK_SIZE.pallet,depth=pos(R.depth,K[0]),aisle=pos(R.aisle,K[3]),h=pos(R.h,K[2]);
+    const ox=clamp(num(R.x,0),0,p.w),oz=clamp(num(R.z,0),0,p.d),bw=Math.min(pos(R.w,p.w-ox),p.w-ox),bd=Math.min(pos(R.d,p.d-oz),p.d-oz);
+    if(!(bw>0&&bd>0))continue;
+    const dir=R.dir==='z'?'z':'x',across=dir==='x'?bd:bw,pitch=depth+aisle;
+    const rows=clamp(num(R.rows,0)>=1?Math.floor(+R.rows):Math.floor((across+aisle)/pitch),1,60),used=Math.min(across,rows*pitch-aisle);
+    const b=dir==='x'?[ox,oz,ox+bw,oz+used]:[ox,oz,ox+used,oz+bd];
+    p.solid.push([...b,h]);p.racks.push({b,dir,depth,aisle,rows});
+  }
+  for(const L of list(room.lanes).slice(0,60)){
+    const x=num(L.x,0),z=num(L.z,0),b=[x,z,x+pos(L.w,2.5),z+pos(L.d,2.5)],kind=String(L.kind||'forklift');
+    if(kind==='conveyor')p.solid.push([...b,1.1]);else p.keep.push(b);
+    p.lanes.push({kind,b,dir:L.dir==='z'?'z':'x'});
+  }
+  for(const S of list(room.stations).slice(0,60)){
+    const K=STATION_SIZE[S.kind]||STATION_SIZE.pack,w=pos(S.w,K[0]),d=pos(S.d,K[1]),pitch=pos(S.pitch,K[2]),n=clamp(Math.floor(num(S.count,1)),1,60);
+    const x0=num(S.x,.6),z0=num(S.z,.6),b=S.dir==='z'?[x0,z0,x0+w,z0+pitch*(n-1)+d]:[x0,z0,x0+pitch*(n-1)+w,z0+d];
+    p.solid.push([...b,1]);p.keep.push(S.dir==='z'?[b[2],b[1],b[2]+1,b[3]]:[b[0],b[3],b[2],b[3]+1]);
+  }
+  for(const D of list(room.docks).slice(0,24)){
+    const n=clamp(Math.floor(num(D.count,1)),1,24),wd=pos(D.width,3),pitch=pos(D.pitch,wd+1.8),e=edgeOf(D.edge);
+    for(let i=0;i<n;i++){const u=num(D.offset,3)+pitch*i;if(u<wd/2||u>p.len(e)-wd/2)continue;
+      p.docks.push({e,u,wd,h:pos(D.height,4)});p.keep.push(p.box(e,u,2.25,wd+.6,4.5));}   // the doors' approach stays clear
+  }
+  // a hall's doors are reached: a forklift's run in front of a wide door, a walkway at a narrow one
+  for(const door of room.doors||[]){
+    const e=edgeOf(door.edge),wd=pos(door.width,.9),wide=wd>=1.8,dep=Math.min(p.depth(e)-2*p.m,wide?6:2.5);
+    if(dep>0)p.keep.push(p.box(e,num(door.offset,p.len(e)/2),p.m+dep/2,wd+(wide?1:.6),dep));
+  }
+}
+// Rows of racking across a zone, a single row along each side and double rows between,
+// aisles between them and a cross aisle at each end. Returns the rows' layout.
+function rackRows(p,{depth,double,aisle,bay,h,levels,kind,end=3.5,maxBays=240}){
+  const along=p.w>=p.d?'x':'z',e0=along==='x'?'N':'W',L=along==='x'?p.w:p.d,A=along==='x'?p.d:p.w;
+  const groups=[];let q=p.m+.25;const limit=A-p.m-.25;
+  if(limit-q<depth)return null;
+  groups.push([q,depth]);q+=depth+aisle;
+  while(q+double+aisle+depth<=limit+EPS){groups.push([q,double]);q+=double+aisle;}
+  if(q+depth<=limit+EPS)groups.push([q,depth]);
+  const u0=p.m+end,u1=L-p.m-end;if(u1-u0<bay*2)return null;
+  let bays=0;const segs=[];
+  for(const[gq,dep]of groups){
+    let start=null,n=0;const flush=()=>{if(start!==null&&n>=2)segs.push({q:gq,dep,u:start,n});start=null;n=0;};
+    for(let u=u0;u+bay<=u1+EPS;u+=bay){
+      if(bays>=maxBays){break;}
+      if(p.free(p.box(e0,u+bay/2,gq+dep/2,bay,dep))){if(start===null)start=u;n++;bays++;}else flush();
+    }
+    flush();
+  }
+  for(const s of segs){
+    const len=s.n*bay,uc=s.u+len/2,qc=s.q+s.dep/2,[x,z]=p.at(e0,uc,qc);
+    p.items.push({kind,x,z,w:len,d:s.dep,h,rot:along==='x'?0:Math.PI/2,levels,bay,double:s.dep>depth+EPS,illustrative:true});
+    p.solid.push([...p.box(e0,uc,qc,len,s.dep),h]);
+  }
+  return segs.length?{groups,e0,along,u0,u1,aisle}:null;
+}
+// A forklift parked in an aisle (`q` across the zone from wall e0, `u` along it), facing along it.
+function liftAt(p,e0,u,q,{check=true}={}){
+  const[x,z]=p.at(e0,u,q),rot=e0==='N'?Math.PI/2:0,ns=e0==='N';
+  const b=ns?[x-1.35,z-.65,x+1.35,z+.65]:[x-.65,z-1.35,x+.65,z+1.35];
+  if(!p.inside(b)||(check&&!p.free(b)))return null;
+  const item={kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot};p.items.push(item);p.solid.push([...b,2.2]);return item;
+}
+// Pallets with goods in a block of `nu` along by `nq` deep, from (u,q) on wall e.
+function palletBlock(p,e,u,q,nu,nq,R,max){
+  let n=0;
+  for(let i=0;i<nu;i++)for(let k=0;k<nq&&n<max;k++){
+    if(R()<.22)continue;
+    const uu=u+(i-(nu-1)/2)*1.12,qq=q+k*1.32,b=p.box(e,uu,qq,1,1.2);if(!p.free(b))continue;
+    const[x,z]=p.at(e,uu,qq),h=.9+R()*.7;p.items.push({kind:'pallet_load',x,z,w:1,d:1.2,h,rot:ROT[e],load:Math.floor(R()*4)});p.solid.push([...b,h]);n++;
+  }
+  return n;
+}
+function hallLights(p,points,kind){
+  const cool=kind==='hall_cold',y=Math.max(2.6,p.h-.55),own=[];
+  for(const l of points||[]){p.items.push({kind:'highbay',x:l.x,z:l.z,y,ceiling:true,soft:true,given:true,point:l.index,cool});own.push(l);}
+  const nx=Math.max(1,Math.round(p.w/8)),nz=Math.max(1,Math.round(p.d/8));let n=0;
+  for(let i=0;i<nx;i++)for(let k=0;k<nz&&n<160;k++){
+    const x=(i+.5)*p.w/nx,z=(k+.5)*p.d/nz;if(own.some(l=>Math.hypot(l.x-x,l.z-z)<2.5))continue;
+    p.items.push({kind:'highbay',x,z,y,ceiling:true,soft:true,cool});n++;
+  }
+  return own;
+}
+// PVC strips in the doorways of a cold store.
+function stripCurtains(p,room){
+  for(const door of room.doors||[]){const e=door.edge;if(!p.open[e])continue;const[x,z]=p.at(e,door.offset,p.m+.06);
+    p.items.push({kind:'strip_curtain',x,z,w:door.width||.9,h:door.height||2.1,rot:ROT[e],soft:true,wall:true});}
+  for(const dk of p.docks){const[x,z]=p.at(dk.e,dk.u,p.m+.06);p.items.push({kind:'strip_curtain',x,z,w:dk.wd,h:dk.h,rot:ROT[dk.e],soft:true,wall:true});}
+}
+const HALLS={
+  hall_storage(p,o){
+    const R=seeded(seedOf(o.room?.id||'hall'));
+    if(p.racks.length){
+      // the design's racking: a forklift working in an aisle of the first blocks
+      for(const r of p.racks.slice(0,3)){
+        if(r.rows<2||r.aisle<1.8)continue;const off=r.depth+r.aisle/2;
+        // part-way down the aisle, working there, not standing at its mouth where a visitor enters
+        const along=Math.max(2.2,(r.dir==='x'?r.b[2]-r.b[0]:r.b[3]-r.b[1])*.38);
+        const[x,z]=r.dir==='x'?[r.b[0]+along,r.b[1]+off]:[r.b[0]+off,r.b[1]+along];
+        if(x>p.w-p.m-1.4||z>p.d-p.m-1.4)continue;
+        p.items.push({kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot:r.dir==='x'?Math.PI/2:0});
+      }
+    }else{
+      const H=clamp(p.h-1.4,3,11),lv=clamp(Math.floor(H/1.75),2,6);
+      const r=rackRows(p,{depth:1.1,double:2.4,aisle:3.4,bay:2.7,h:H,levels:lv,kind:'rack_run'});
+      if(r){const g=r.groups[0];liftAt(p,r.e0,r.u0+2.4,g[0]+g[1]+r.aisle/2,{check:false});
+        if(r.groups.length>2){const g2=r.groups[Math.floor(r.groups.length/2)];liftAt(p,r.e0,r.u1-3,g2[0]+g2[1]+r.aisle/2,{check:false});}}
+    }
+    if(o.kind==='hall_cold')stripCurtains(p,o.room);
+    void R;
+  },
+  hall_dock(p,o){
+    const R=seeded(seedOf(o.room?.id||'dock'));let n=0;
+    for(const dk of p.docks.slice(0,16))n+=palletBlock(p,dk.e,dk.u,4.75+.6,2,4,R,Math.max(0,48-n));
+    const mid=p.docks[Math.floor(p.docks.length/2)];
+    if(mid){
+      const[x,z]=p.at(mid.e,mid.u,3.1),rot=ROT[OPPOSITE[mid.e]];p.items.push({kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot});
+      const first=p.docks[0],ju=first.u+first.wd/2+1.1,jb=p.box(first.e,ju,1.9,.6,1.6);
+      if(p.free(jb)){const[jx,jz]=p.at(first.e,ju,1.9);p.items.push({kind:'pallet_jack',x:jx,z:jz,w:.6,d:1.6,h:1.2,rot:ROT[OPPOSITE[first.e]]});p.solid.push([...jb,1.2]);}
+    }else{
+      // no dock doors in this zone: pallets waiting in blocks across it
+      const e=p.w>=p.d?'N':'W',L=p.len(e),D=p.depth(e);
+      for(let u=p.m+3;u+2<=L-p.m-1&&n<36;u+=6)for(let q=p.m+2;q+3<=D-p.m-1&&n<36;q+=6.5)n+=palletBlock(p,e,u,q,2,2,R,36-n);
+      const[x,z]=[p.w/2,p.d/2];if(p.free([x-1.35,z-1.35,x+1.35,z+1.35]))p.items.push({kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot:R()*Math.PI*2}),p.solid.push([x-.8,z-1.4,x+.8,z+1.4,2.2]);
+    }
+    if(o.kind==='hall_cold')stripCurtains(p,o.room);
+  },
+  hall_pick(p,o){
+    if(p.racks.length)return HALLS.hall_storage(p,o);
+    const r=rackRows(p,{depth:.6,double:1.3,aisle:1.6,bay:1.2,h:2.4,levels:5,kind:'shelf_run',end:2.5,maxBays:300});
+    if(r){let n=0;for(let gi=0;gi+1<r.groups.length&&n<4;gi+=2){const g=r.groups[gi],[x,z]=p.at(r.e0,r.u0+2+gi*1.7,g[0]+g[1]+r.aisle/2);
+      p.items.push({kind:'pick_cart',x,z,w:.6,d:1.1,h:1.1,rot:r.e0==='N'?Math.PI/2:0});n++;}}
+  },
+  hall_pack(p,o){
+    if(!list(o.room?.stations).length)grid(p,'packing_table',[1.8,.9],{foot:[1.8,2],px:3,pz:3.2,inset:1.4,max:12,extra:{h:.9}});
+    palletBlock(p,p.w>=p.d?'S':'E',p.len(p.w>=p.d?'S':'E')/2,p.m+.7,3,1,seeded(seedOf(o.room?.id||'pack')),3);
+  },
+  hall_sort(p,o){
+    if(!list(o.room?.stations).length)grid(p,'sort_table',[2.2,1],{foot:[2.2,2.2],px:3.4,pz:3.4,inset:1.4,max:8,extra:{h:.85}});
+    along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)).slice(0,1),'roll_cage',.8,.7,{max:5,gap:.2,opt:{windows:'avoid',front:.8},extra:{h:1.7}});
+  },
+  hall_qc(p,o){
+    if(!list(o.room?.stations).length)grid(p,'packing_table',[1.6,.9],{foot:[1.6,2],px:3,pz:3.2,inset:1.4,max:6,extra:{h:.9,inspect:true}});
+    along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)).slice(0,1),'roll_cage',.8,.7,{max:4,gap:.2,opt:{windows:'avoid',front:.8},extra:{h:1.7}});
+  },
+  hall_charge(p){
+    let n=0;
+    for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?3:0))){
+      for(const[a,b]of p.intervals(e,3.1,{windows:'avoid'}))for(let u=a+1;u+1<=b+EPS&&n<4;u+=2.2){
+        p.put('charger',e,u,.7,.35,{h:1.2});const[x,z]=p.at(e,u,p.m+.35+.25+1.3);p.items.push({kind:'forklift',x,z,w:1.2,d:2.6,h:2.2,rot:ROT[OPPOSITE[e]]});
+        p.solid.push([...p.box(e,u,p.m+.6+1.3,1.3,2.6),2.2]);n++;}
+      if(n)break;
+    }
+  },
+  hall_maint(p){
+    along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)).slice(0,2),'workbench',2,.75,{max:3,gap:.3,opt:{windows:'under',height:.95,front:1},extra:{h:.95}});
+    along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)).slice(2,3),'cabinet',1,.5,{max:2,opt:{windows:'avoid'},extra:{h:1.9}});
+    const c=p.corner(2.8);if(c)liftAt(p,'W',c[1],c[0]);
+  },
+  hall_production(p,o){
+    grid(p,'workbench',[2.4,.9],{foot:[2.4,2.2],px:3.8,pz:3.6,inset:1.5,max:10,extra:{h:.95}});
+    palletBlock(p,p.w>=p.d?'S':'E',p.len(p.w>=p.d?'S':'E')/2,p.m+.7,4,1,seeded(seedOf(o.room?.id||'prod')),4);
+  },
+  hall_open(){},
+};
+STAGERS.hall_cold=HALLS.hall_storage;for(const k of Object.keys(HALLS))STAGERS[k]??=HALLS[k];
 
 // The model's own furniture objects, drawn by this layer at the model's place and size.
 const GIVEN_KIND={sofa:'sofa',armchair:'armchair',bed:'bed',bed_single:'bed',table:'table',dining:'dining_table',desk:'desk',chair:'chair',
@@ -523,27 +958,36 @@ function given(p,room){
 }
 
 // Curtains hang where people sit or sleep; a kitchen, a bathroom or a store keeps a bare window.
-const CURTAINED=new Set(['living','majlis','dining','bedroom','master','single_bedroom','office','meeting','patient','exam']);
+const CURTAINED=new Set(['living','majlis','dining','bedroom','master','single_bedroom','office','meeting','patient','exam','guest_room']);
+const LIGHT_SPACING={corridor:2.4,dining:2.6,parking:5,prayer:3,restaurant:2.6,classroom:2.4,library:2.6,lab:2.4,computer_lab:2.4};
 // The staging of one room: `{kind, items}`; items in the room's own frame.
-// room: {id,name,role,w,d,h,doors,windows,objects,inset}
+// room: {id,name,role,w,d,h,doors,windows,objects,inset,open,racks,lanes,docks,stations}
 export function stageRoom(room,{buildingType='',lightsOnly=false}={}){
-  const kind=spaceKind(room,buildingType);
+  let kind=spaceKind(room,buildingType);
+  // a zone of a hall too small to work in is a store room, or stays as drawn
+  if(kind?.startsWith('hall_')&&room.w*room.d<40)kind=kind==='hall_storage'||kind==='hall_cold'?'storage':null;
   // a room that is not a rectangle keeps the model's drawing: its rect is only its bounds
   if(!kind||room.irregular||!(room.w>=1.1&&room.d>=1.1))return{kind:kind||null,items:[]};
-  const p=new Plan(room),had=given(p,room);
+  const p=new Plan(room),hall=kind.startsWith('hall_');
+  if(hall)hallObstacles(p,room);
+  const had=given(p,room),o={kind,room,type:buildingType,homelike:isHomelike(buildingType)};
   let mode;
   if(had&&lightsOnly){
     // the model's own pieces stand as drawn; nothing is added to them
+  }else if(had&&hall){
+    // a hall holding the design's own pieces: they are its layout, nothing is added
   }else if(had){
     // the model's layout stands; only a rug under a seating group, if there is none
     const seat=p.items.find(i=>i.kind==='sofa'),table=p.items.find(i=>i.kind==='coffee'||i.kind==='dining_table');
     if(!p.items.some(i=>i.kind==='rug')&&(seat||table)){const a=table||seat;p.rug(seat&&table?(seat.x+table.x)/2:a.x,seat&&table?(seat.z+table.z)/2:a.z,Math.max(a.w,seat?.w||0)+1.1,2.2,a.rot,{tone:'main'});}
     if(kind==='dining'&&table)p.items.push({kind:'pendant',x:table.x,z:table.z,y:p.h,w:Math.min(1.2,table.w*.55),rot:table.rot,ceiling:true,soft:true});
     if(p.w*p.d>=10)plant(p);
-  }else if(!lightsOnly&&!room.furnished){mode=STAGERS[kind]?.(p,{kind});}
-  // open-air spaces have no ceiling to light and no windows to curtain
+  }else if(!lightsOnly&&!room.furnished){mode=STAGERS[kind]?.(p,o);}
+  // a hall is lit from its roof and has no ceiling of its own; open-air spaces have no
+  // ceiling to light and no windows to curtain
   let own=[];
-  if(mode!=='none'){finishes(p,kind,isIndustrial(buildingType));own=ownLights(p,room.lightPoints);lights(p,kind==='corridor'?2.4:kind==='dining'?2.6:2,own);if(CURTAINED.has(kind))curtains(p);}
+  if(hall)own=hallLights(p,room.lightPoints,kind);
+  else if(mode!=='none'){finishes(p,kind,isIndustrial(buildingType));own=ownLights(p,room.lightPoints);lights(p,LIGHT_SPACING[kind]||2,own);if(CURTAINED.has(kind))curtains(p);}
   return{kind,items:p.items,given:had,...(own.length?{lights:own.map(l=>({index:l.index,type:l.type}))}:{})};
 }
 
@@ -591,6 +1035,7 @@ export function stageSite(features=[]){
 // World frame: the model's own (x east, z south), y = the storey's floor.
 export function roomsOfModel(building){
   const out=[],fh=+building?.floor_height||3.2,wallH=+building?.wall_h||3,t=+building?.wall_t||.2;
+  const industrial=isIndustrial(building?.meta?.type||building?.meta?.building_type);
   (building?.levels||[]).forEach((level,li)=>{
     if(level?.kind==='roof')return;
     // the viewer's own storey number: the level's index where it has one, else its place
@@ -598,7 +1043,11 @@ export function roomsOfModel(building){
     const floor=(building.floors||{})[level.template]||{},y=Number.isFinite(level.elevation)?level.elevation:li*fh;
     for(const room of floor.rooms||[]){
       const r=room?.rect;if(!Array.isArray(r)||r.length!==4||!r.every(Number.isFinite)||r[2]<=0||r[3]<=0)continue;
-      if(room.walls&&room.walls!=='full'&&room.walls!=='glass'&&!/balcony|terrace|porch/.test(String(room.role||'')))continue;
+      // walls as a list of sides are walls; a zone marked on the floor ('none', 'line', a low
+      // or half wall) is a room only in a working hall, under a building as its car park, or
+      // as an open-air space
+      const open=typeof room.walls==='string'&&room.walls!=='full'&&room.walls!=='glass';
+      if(open&&!industrial&&!/balcony|terrace|porch|parking|garage|car_park/.test(String(room.role||'')))continue;
       // a room drawn as a polygon keeps the model's drawing. (`points` is the room's list of
       // point elements, sockets and lights: it says nothing about the outline.)
       const irregular=!!(room.polygon||room.shape||room.vertices);
@@ -609,8 +1058,10 @@ export function roomsOfModel(building){
         .filter(l=>l.x>=0&&l.x<=r[2]&&l.z>=0&&l.z<=r[3]);
       // furniture written the older way (`furniture`) is the model's layout too: lights only
       const furnished=Array.isArray(room.furniture)&&room.furniture.length>0;
-      out.push({id:`${li}:${room.id||out.length}`,roomId:room.id||null,name:room.name||'',role:room.role||'',level:li,x:r[0],z:r[1],y,w:r[2],d:r[3],irregular,furnished,
-        h:+room.wall_h||wallH,inset:t/2+.02,doors:(room.doors||[]).filter(o=>Number.isFinite(o?.offset)),windows:(room.windows||[]).filter(o=>Number.isFinite(o?.offset)),objects:room.objects||[],lightPoints});
+      out.push({id:`${li}:${room.id||out.length}`,roomId:room.id||null,name:room.name||'',role:room.role||'',level:li,x:r[0],z:r[1],y,w:r[2],d:r[3],irregular,furnished,open,
+        h:+room.wall_h||wallH,inset:t/2+.02,doors:(room.doors||[]).filter(o=>Number.isFinite(o?.offset)),windows:(room.windows||[]).filter(o=>Number.isFinite(o?.offset)),objects:room.objects||[],lightPoints,
+        // a working hall's own equipment, read so that nothing is put on it
+        racks:room.racks||[],lanes:room.lanes||[],docks:room.docks||[],stations:room.stations||[]});
     }
   });
   return out;
@@ -620,5 +1071,7 @@ export function roomsOfModel(building){
 export function stageBuilding(building,{lightsOnly=false}={}){
   const buildingType=String(building?.meta?.type||building?.meta?.building_type||'');
   const rooms=roomsOfModel(building).map(room=>({room,...stageRoom(room,{buildingType,lightsOnly})})).filter(r=>r.items.length);
-  return{version:STAGING_PLAN_VERSION,buildingType,rooms,site:lightsOnly?[]:stageSite(building?.site?.features||[])};
+  // racking drawn where the design holds none: the page says it is no storage capacity
+  const illustrative=rooms.some(r=>r.items.some(i=>i.illustrative));
+  return{version:STAGING_PLAN_VERSION,buildingType,rooms,illustrative,site:lightsOnly?[]:stageSite(building?.site?.features||[])};
 }
