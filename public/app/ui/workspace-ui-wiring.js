@@ -3125,23 +3125,26 @@ window.ACS.ready = true;
 if(window.ACS.pending==='example'){ window.ACS.pending=null; showResidentialExample(); }
 
 /* ========================= استيراد: JSON / DXF / صورة / PDF ========================= */
-function decorateRoom(r){const [x,z,w,d]=r.rect;
+/* A room that comes without a door gets one, so it can be entered, and the page says the
+   doors are assumed. It gets nothing else: the lights, sockets, air conditioner and smoke
+   detector that used to be put in every opened room were never in the file (V-104). */
+function decorateRoom(r){const w=+r.rect[2];
   if(!r.doors)r.doors=[{edge:'N',offset:Math.max(0.6,Math.min(w/2,w-0.6)),width:0.9,height:2.1}];
-  if(!r.points)r.points=[{type:'light',x:w/2,z:d/2},{type:'outlet',x:0.8,z:0.3},
-    {type:'outlet',x:Math.max(1,w-0.8),z:0.3},{type:'ac',x:w/2,z:0.2},{type:'smoke',x:w/2,z:d/2}];
+  if(!r.points)r.points=[];
   return r;}
-function wrapBuilding(rooms, W, D, nF){
-  const levels=[{index:0,name:'الأرضي',template:'ground'}];
-  for(let i=1;i<=nF;i++)levels.push({index:i,name:acsFloorName('F'+i,nF+2),template:'typical'});
-  levels.push({index:nF+1,name:'السطح',template:'roof'});
-  const ground={rooms:[{id:'lobby',rect:[W/2-4,1,8,7],
-    doors:[{edge:'N',offset:4,width:2.5,height:2.5,material:'glass'}],
-    points:[{type:'light',x:4,z:3.5},{type:'camera',x:0.3,z:0.3},{type:'tv',x:7.7,z:3.5}],
-    furniture:[{name:'reception',x:4,z:3.5,w:2.4,d:0.8,h:1.1,mat:'counter'}]}]};
-  const roof={rooms:[{id:'parapet',rect:[0.2,0.2,W-0.4,D-0.4],wall_h:1.4},
-    {id:'tanks',rect:[1,1,4,3],furniture:[{name:'tank',x:2,z:1.5,w:1.6,d:1.6,h:2,mat:'furn'}]},
-    {id:'solar',rect:[Math.max(1,W-12),Math.max(1,D-8),10,6],furniture:[{name:'panel',x:5,z:3,w:8,d:4,h:0.15,mat:'tv'}]}]};
-  return {site:{w:W,d:D},floor_height:3.2,wall_h:3.0,wall_t:0.15,levels,floors:{ground,typical:{rooms},roof}};
+/* An opened plan is one storey: the one that was drawn. It used to be repeated on three
+   storeys above a lobby nobody drew, under tanks and solar panels nobody asked for, on a
+   lot of 30 × 25 m nobody typed (V-104). The lot a visitor did not type is the plan's own
+   extent and a metre around it. The roof is the canonical one, marked automatic and
+   disclosed like every roof this device adds; a plan it cannot cover is shown without one. */
+function wrapBuilding(rooms, W, D){
+  let maxX=0,maxZ=0;
+  for(const r of rooms){maxX=Math.max(maxX,(+r.rect[0]||0)+(+r.rect[2]||0));maxZ=Math.max(maxZ,(+r.rect[1]||0)+(+r.rect[3]||0));}
+  const site={w:Math.max(W||0,+(maxX+1).toFixed(2)),d:Math.max(D||0,+(maxZ+1).toFixed(2))};
+  const plan={site,floor_height:3.2,wall_h:3.0,wall_t:0.15,
+    levels:[{index:0,name:'الأرضي',template:'ground'}],floors:{ground:{rooms}}};
+  const [roofed,,reason]=withDefaultRoof(plan);
+  return reason?plan:roofed;
 }
 /* ---- DXF parser: يقرأ LWPOLYLINE/POLYLINE المغلقة كغرف ---- */
 // $INSUNITS → metres. Only these declared drawing units keep true size.
@@ -3173,7 +3176,7 @@ function parseDXF(text){
   polys.labels=labels;
   return polys;
 }
-function dxfToBuilding(text,W,D,nF){
+function dxfToBuilding(text,W,D){
   const polys=parseDXF(text);
   if(!polys.length) throw new Error('لم نجد مضلّعات مغلقة (Polylines) في الملف.');
   let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
@@ -3182,8 +3185,10 @@ function dxfToBuilding(text,W,D,nF){
   // A drawing that declares its units keeps its measured size; only a
   // unit-less drawing is fitted to the site fields as before.
   const unit=DXF_UNIT_M[polys.insunits]||null;
-  const scale=unit||Math.min((W-2)/dw,(D-2)/dh);
-  const siteW=unit?Math.max(W,dw*scale+2):W, siteD=unit?Math.max(D,dh*scale+2):D;
+  // W and D are what the visitor typed, or null. Only a unit-less drawing needs a lot to
+  // be fitted to, so only it falls back to the form's old 30 × 25 m.
+  const fitW=W||30, fitD=D||25;
+  const scale=unit||Math.min((fitW-2)/dw,(fitD-2)/dh);
   const rooms=polys.map((p,idx)=>{
     let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
     p.pts.forEach(([x,y])=>{x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);});
@@ -3196,8 +3201,8 @@ function dxfToBuilding(text,W,D,nF){
     return decorateRoom(room);
   }).filter(r=>r.rect[2]>0.8 && r.rect[3]>0.8);
   if(!rooms.length) throw new Error('المضلّعات صغيرة جداً بعد التحجيم.');
-  const b=wrapBuilding(rooms,siteW,siteD,nF);
-  b.meta={north:'-Z',acs_dxf_import:{insunits:polys.insunits,metres_per_unit:unit,true_scale:!!unit}};
+  const b=wrapBuilding(rooms,unit?W:fitW,unit?D:fitD);
+  b.meta={...(b.meta||{}),north:'-Z',acs_dxf_import:{insunits:polys.insunits,metres_per_unit:unit,true_scale:!!unit}};
   return b;
 }
 /* ---- استقبال الملف ---- */
@@ -3265,17 +3270,30 @@ async function handleImport(f){
     document.getElementById('impInfo').textContent='يمكن استيراد JSON وDXF محليًا. سجّل الدخول لقراءة الصور وPDF بالذكاء.';return;
   }
   const info=document.getElementById('impInfo'), name=f.name.toLowerCase();
-  const W=+document.getElementById('siteW').value||30,
-        D=+document.getElementById('siteD').value||25,
+  // What the visitor typed, or null: an opened plan is not fitted to a lot nobody stated.
+  const typedW=+document.getElementById('siteW').value||null,
+        typedD=+document.getElementById('siteD').value||null;
+  const W=typedW||30, D=typedD||25,
         nF=+document.getElementById('nFloors').value||3;
   info.textContent='جارٍ القراءة…';
+  // On a phone the sheet closes over this line as soon as the plan is drawn, so what the
+  // device assumed is also handed to the page that shows the drawing.
+  const opened=assumed=>window.dispatchEvent(new CustomEvent('acs:local-import',{detail:{assumed}}));
   try{
     if(name.endsWith('.json')){ const data=JSON.parse(await f.text());
-      const b=(data.levels&&data.floors)?data:wrapBuilding((data.rooms||[]).map(decorateRoom),W,D,nF);
-      setModel(b); info.textContent='تم استيراد JSON ✓'; }
-    else if(name.endsWith('.dxf')){ const b=dxfToBuilding(await f.text(),W,D,nF);
-      setModel(b); info.textContent='تم استيراد DXF ✓ ('+b.floors.typical.rooms.length+' غرفة · '
-        +(b.meta.acs_dxf_import.true_scale?'بالأبعاد الفعلية للملف':'الملف بلا وحدة معلنة، فوُسِّع ليلائم حدود الموقع')+')'; }
+      if(data.levels&&data.floors){ setModel(data); info.textContent='تم استيراد JSON ✓'; }
+      else { const drawn=data.rooms||[], noDoors=drawn.some(r=>!r.doors);
+        if(!drawn.length) throw new Error('لا توجد غرف في الملف.');
+        const b=wrapBuilding(drawn.map(decorateRoom),typedW||+data.site?.w||null,typedD||+data.site?.d||null);
+        const assumed=noDoors?'الأبواب مفترضة حيث لم يحددها الملف.':'';
+        setModel(b); info.textContent='تم استيراد JSON ✓ ('+drawn.length+' غرفة · دور واحد كما في الملف).'+(assumed&&' '+assumed);
+        opened(assumed&&'رُسم الملف دورًا واحدًا كما هو. '+assumed); } }
+    else if(name.endsWith('.dxf')){ const b=dxfToBuilding(await f.text(),typedW,typedD);
+      const assumed='الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط.';
+      setModel(b); info.textContent='تم استيراد DXF ✓ ('+b.floors.ground.rooms.length+' غرفة · دور واحد كما في الملف · '
+        +(b.meta.acs_dxf_import.true_scale?'بالأبعاد الفعلية للملف':'الملف بلا وحدة معلنة، فوُسِّع ليلائم حدود الموقع')
+        +'). '+assumed;
+      opened('رُسم المخطط دورًا واحدًا كما في الملف. '+assumed); }
     else if(name.endsWith('.pdf')){
       // (أ) الأفضل: أرسل الـPDF نفسه لمحرّك الفهم — استخراج نصّ سليم + مواضع دقيقة
       const llm=srvURL();
@@ -3373,11 +3391,10 @@ document.getElementById('trClose').onclick=()=>{document.getElementById('tracer'
 document.getElementById('trGen').onclick=()=>{
   if(!trRooms.length){document.getElementById('trCount').textContent='ارسم غرفة أولاً';return;}
   const Wm=+document.getElementById('trW').value||30, mpp=Wm/trImg.naturalWidth, Dm=trImg.naturalHeight*mpp;
-  const nF=+document.getElementById('nFloors').value||3;
   const rooms=trRooms.map((r,i)=>decorateRoom({id:'room'+(i+1),
     rect:[+(r.x*mpp).toFixed(2),+(r.y*mpp).toFixed(2),+(r.w*mpp).toFixed(2),+(r.h*mpp).toFixed(2)]}));
   document.getElementById('tracer').style.display='none';
-  setModel(wrapBuilding(rooms, Wm, +Dm.toFixed(1), nF));
+  setModel(wrapBuilding(rooms, Wm, +Dm.toFixed(1)));
 };
 
 /* ========================= مثال عمارة الرياض (مضمّن) ========================= */

@@ -1,5 +1,8 @@
 'use strict';
 // DXF import keeps the drawing's declared size, its north and its room labels.
+// An opened plan is one storey, the one that was drawn (V-104): it used to be repeated
+// on three storeys above a lobby nobody drew, under tanks and solar panels, on a lot of
+// 30 x 25 m nobody typed.
 // The ACS DXF export writes CAD Y = -plan Z (north up) with $INSUNITS=6 (metres);
 // importing that convention back must not mirror the plan or rescale it to the site.
 const assert=require('node:assert/strict');
@@ -50,8 +53,23 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
       return page.evaluate(()=>({model:window.ACS.exportModel(),info:document.getElementById('impInfo').textContent}));
     }
     // 1. Metres declared: true size, north stays north, labels kept.
+    // A number of storeys typed in the form is not a second storey in the file.
+    await page.evaluate(()=>{document.getElementById('nFloors').value='3';});
     const metric=await importDxf('north-south.dxf',dxf({insunits:6,rooms}));
-    const [a,b]=metric.model.floors.typical.rooms;
+    const occupied=metric.model.levels.filter(level=>level.kind!=='roof');
+    assert.deepEqual(occupied.map(level=>level.template),['ground'],'the opened plan is one storey: '+JSON.stringify(metric.model.levels));
+    assert.deepEqual(metric.model.levels.filter(level=>level.kind==='roof').map(level=>level.auto),[true],'under one roof, marked automatic');
+    assert.equal(metric.model.meta.acs_roof?.source,'system_default','and disclosed as the device\'s own');
+    const drawn=Object.values(metric.model.floors).flatMap(floor=>floor.rooms||[]);
+    assert.deepEqual(drawn.filter(room=>room.role!=='roof_deck').map(room=>room.name),['غرفة شمالية','غرفة جنوبية'],'no room the file does not draw');
+    assert.ok(!drawn.some(room=>(room.furniture||[]).length),'and no tank, panel or counter');
+    assert.ok(!drawn.some(room=>(room.points||[]).length),'no light, socket, air conditioner or smoke detector the file does not draw');
+    assert.deepEqual(metric.model.floors.ground.rooms.map(room=>room.doors.length),[1,1],'one assumed door a room, so it can be entered');
+    assert.deepEqual(metric.model.site,{w:6,d:12},'a lot nobody typed is the plan and a metre around it');
+    assert.match(metric.info,/دور واحد كما في الملف/);assert.match(metric.info,/الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط/);
+    assert.equal(await page.locator('#guestFeedback').innerText(),'رُسم المخطط دورًا واحدًا كما في الملف. الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط.','what was assumed is said beside the drawing');
+    assert.match(await page.locator('#status').innerText(),/1 دور مشغول/);
+    const [a,b]=metric.model.floors.ground.rooms;
     assert.deepEqual([a.rect[2],a.rect[3]],[4,4],'declared metres keep the north room size');
     assert.deepEqual([b.rect[2],b.rect[3]],[4,6],'declared metres keep the south room size');
     assert.ok(a.rect[1]<b.rect[1],'the CAD-north room stays north (smaller plan Z): '+JSON.stringify([a.rect,b.rect]));
@@ -62,17 +80,46 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
     assert.match(metric.info,/بالأبعاد الفعلية/);
     // 2. Millimetres declared: converted, not fitted to the site.
     const mm=await importDxf('north-south-mm.dxf',dxf({insunits:4,rooms:rooms.map(r=>({...r,pts:r.pts.map(([x,y])=>[x*1000,y*1000]),label:[r.label[0]*1000,r.label[1]*1000,r.label[2]]}))}));
-    const [am,bm]=mm.model.floors.typical.rooms;
+    const [am,bm]=mm.model.floors.ground.rooms;
     assert.ok(near(am.rect[2],4)&&near(am.rect[3],4)&&near(bm.rect[3],6),'millimetre drawings convert to metres');
     assert.ok(am.rect[1]<bm.rect[1]);
     // 3. No declared unit: previous fit-to-site behaviour, disclosed, still not mirrored.
     const unitless=await importDxf('unitless.dxf',dxf({insunits:null,rooms}));
-    const [au,bu]=unitless.model.floors.typical.rooms;
+    const [au,bu]=unitless.model.floors.ground.rooms;
     assert.equal(unitless.model.meta.acs_dxf_import.true_scale,false);
     assert.ok(au.rect[2]>4,'a unit-less drawing is still fitted to the site');
     assert.ok(au.rect[1]<bu.rect[1],'a unit-less drawing is not mirrored either');
     assert.match(unitless.info,/بلا وحدة معلنة/);
+    assert.deepEqual(unitless.model.site,{w:30,d:25},'only a unit-less drawing is fitted to the form\'s lot');
+    // 4. A lot the visitor typed is kept when the plan fits inside it.
+    await page.evaluate(()=>{document.getElementById('siteW').value='20';document.getElementById('siteD').value='18';});
+    const typed=await importDxf('north-south-typed.dxf',dxf({insunits:6,rooms}));
+    assert.deepEqual(typed.model.site,{w:20,d:18});
+    assert.deepEqual(typed.model.floors.ground.rooms.map(room=>room.rect),[[1,1,4,4],[1,5,4,6]],'the plan keeps its size on the typed lot');
+    await page.evaluate(()=>{document.getElementById('siteW').value='';document.getElementById('siteD').value='';});
+    // 5. A file of rooms only is one storey too. Doors it gives are kept and nothing is said;
+    // a room without one gets an assumed door, and the page says so.
+    async function importRooms(name,data){
+      await page.evaluate(()=>{document.getElementById('impInfo').textContent='';});
+      await page.locator('#impFile').setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data),'utf8')});
+      await page.waitForFunction(()=>/JSON ✓|خطأ/.test(document.getElementById('impInfo')?.textContent||''),null,{timeout:30000});
+      return page.evaluate(()=>({model:window.ACS.exportModel(),info:document.getElementById('impInfo').textContent,said:document.getElementById('guestFeedback').innerText}));
+    }
+    const door={edge:'S',offset:1,width:.9,height:2.1};
+    const given=await importRooms('rooms-doors.json',{rooms:[{id:'a',name:'مكتب',rect:[2,2,5,4],doors:[door]},{id:'b',name:'مخزن',rect:[7,2,3,4],doors:[door]}]});
+    assert.deepEqual(given.model.levels.filter(level=>level.kind!=='roof').map(level=>level.template),['ground']);
+    assert.deepEqual(given.model.floors.ground.rooms.map(room=>[room.name,room.rect,room.doors]),[['مكتب',[2,2,5,4],[door]],['مخزن',[7,2,3,4],[door]]],'rooms and doors as the file gives them');
+    assert.deepEqual(given.model.site,{w:11,d:7});
+    assert.equal(given.info,'تم استيراد JSON ✓ (2 غرفة · دور واحد كما في الملف).');assert.equal(given.said,'','nothing was assumed, so nothing is said');
+    const bare=await importRooms('rooms-bare.json',{site:{w:16,d:12},rooms:[{id:'a',name:'مكتب',rect:[2,2,5,4]}]});
+    assert.deepEqual(bare.model.site,{w:16,d:12},'the file\'s own lot is kept');
+    assert.equal(bare.model.floors.ground.rooms[0].doors.length,1);
+    assert.equal(bare.info,'تم استيراد JSON ✓ (1 غرفة · دور واحد كما في الملف). الأبواب مفترضة حيث لم يحددها الملف.');
+    assert.equal(bare.said,'رُسم الملف دورًا واحدًا كما هو. الأبواب مفترضة حيث لم يحددها الملف.');
+    const before=JSON.stringify(bare.model);
+    const empty=await importRooms('rooms-none.json',{rooms:[]});
+    assert.equal(empty.info,'خطأ: لا توجد غرف في الملف.');assert.equal(JSON.stringify(empty.model),before,'a file without rooms draws nothing and keeps the project');
     assert.deepEqual(errors,[]);assert.deepEqual(denied,[]);
-    console.log('guest DXF import: true scale, north and labels preserved');
+    console.log('guest DXF import: one storey as drawn, true scale, north and labels preserved; rooms-only JSON the same');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
