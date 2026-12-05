@@ -100,10 +100,10 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 647706,
+    "core_initial_bytes": 647791,
     "core_initial_module_count": 22,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
-    "dynamic_import_count": 54,
+    "dynamic_import_count": 55,
     "dynamic_imports": [
       {
         "first_party": false,
@@ -253,6 +253,11 @@
       {
         "first_party": true,
         "in_module": "public/app/ui/local-studio-entry.mjs",
+        "specifier": "../render/surface-textures.mjs"
+      },
+      {
+        "first_party": true,
+        "in_module": "public/app/ui/local-studio-entry.mjs",
         "specifier": "../generated/pbr-bridge.js"
       },
       {
@@ -376,10 +381,10 @@
         "specifier": "/vendor/pdfjs@4.10.38/pdf.min.mjs"
       }
     ],
-    "first_party_dynamic_import_count": 41,
+    "first_party_dynamic_import_count": 42,
     "first_party_module_count": 70,
-    "first_party_total_bytes": 3344768,
-    "guest_route_additional_bytes": 1860649,
+    "first_party_total_bytes": 3344874,
+    "guest_route_additional_bytes": 1874128,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
       "public/app/core/apartment-door-pairs.mjs",
@@ -395,6 +400,7 @@
       "public/app/render/scene.js",
       "public/app/render/warehouse-canonical-identity.js",
       "public/app/render/guest-presentation.mjs",
+      "public/app/render/surface-textures.mjs",
       "public/app/generated/pbr-bridge.js",
       "public/app/ui/tap-gesture.mjs",
       "public/app/ui/workspace-ui-wiring.js",
@@ -413,7 +419,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 727155,
+    "initial_javascript_bytes": 727240,
     "largest_module": {
       "bytes": 258116,
       "group": "ui",
@@ -423,8 +429,8 @@
       "pct_of_first_party_js": 7.72
     },
     "largest_module_pct_of_first_party_js": 7.72,
-    "lazy_bytes": 2617613,
-    "lazy_declaration_matches_graph": false,
+    "lazy_bytes": 2617634,
+    "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
       "public/app/generated/render-engine.js",
@@ -446,6 +452,7 @@
       "public/app/render/scene.js",
       "public/app/render/warehouse-canonical-identity.js",
       "public/app/render/guest-presentation.mjs",
+      "public/app/render/surface-textures.mjs",
       "public/app/generated/pbr-bridge.js",
       "public/app/ui/tap-gesture.mjs",
       "public/app/ui/workspace-ui-wiring.js",
@@ -513,7 +520,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 42 module(s) totalling 2617613 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by exactly one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry. The measured set and the declared set DISAGREE. 54 dynamic import() call(s) exist in total, 41 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 42 module(s) totalling 2617634 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by exactly one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry. The measured set and the declared set agree. 55 dynamic import() call(s) exist in total, 42 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 258116,
@@ -532,9 +539,9 @@
         "pct_of_first_party_js": 7.33
       },
       {
-        "bytes": 244395,
+        "bytes": 244402,
         "group": "core",
-        "gzip_bytes": 80169,
+        "gzip_bytes": 80177,
         "loaded": "local-route",
         "path": "public/app/core/viewer.js",
         "pct_of_first_party_js": 7.31
@@ -844,10 +851,10 @@
         "pct_of_first_party_js": 0.43
       },
       {
-        "bytes": 13458,
+        "bytes": 13472,
         "group": "render",
-        "gzip_bytes": 4812,
-        "loaded": "unreferenced",
+        "gzip_bytes": 4818,
+        "loaded": "local-route",
         "path": "public/app/render/surface-textures.mjs",
         "pct_of_first_party_js": 0.4
       },
@@ -972,9 +979,9 @@
         "pct_of_first_party_js": 0.15
       },
       {
-        "bytes": 4086,
+        "bytes": 4171,
         "group": "ui",
-        "gzip_bytes": 1444,
+        "gzip_bytes": 1460,
         "loaded": "eager",
         "path": "public/app/ui/local-studio-entry.mjs",
         "pct_of_first_party_js": 0.12
@@ -1178,7 +1185,7 @@
     "sha256": "b92df7d3347c8aa52e5d37dc5041c4ebcafffce5e249f3b11363460391b4d979",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55860 byte shell and the application JavaScript (3344768 bytes) lives in 70 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55860 byte shell and the application JavaScript (3344874 bytes) lives in 70 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

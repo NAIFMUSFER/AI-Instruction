@@ -234,7 +234,7 @@ function getTex(kind){
   const gen=TEX_GEN[kind]; if(!gen) return null;
   const t=new THREE.CanvasTexture(noiseCanvas(512,gen));
   t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace;
-  t.anisotropy=8; t.userData.acsSurfacePattern=kind; texCache[kind]=t; return t;
+  t.anisotropy=8; (t.userData??={}).acsSurfacePattern=kind; texCache[kind]=t; return t;
 }
 // خامة + مقياس بالمتر لكل نوع مادة
 const TEXMAP={ wall:['plaster',2.2], ceiling:['plaster',2.5], floor:['tile',1.6],

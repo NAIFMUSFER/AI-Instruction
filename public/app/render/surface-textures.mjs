@@ -188,8 +188,8 @@ export function createSurfaceTextures({renderer,scene,requestRender}){
   }
   const frame=()=>new Promise(done=>requestAnimationFrame(done));
   const pause=()=>new Promise(done=>setTimeout(done,200));
-  const idle=()=>new Promise(done=>typeof requestIdleCallback==='function'
-    ?requestIdleCallback(done,{timeout:1500}):setTimeout(done,120));
+  const idle=()=>new Promise(done=>typeof window.requestIdleCallback==='function'
+    ?window.requestIdleCallback(done,{timeout:1500}):setTimeout(done,120));
   async function run(mine){
     // The building is on screen before any request: wait until the renderer has drawn it, then one
     // more frame and the browser's next idle moment. A page that is not drawing (the landing over
