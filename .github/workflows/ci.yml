@@ -925,6 +925,7 @@ jobs:
             tests/remediation/test_realism.mjs \
             tests/remediation/test_navigable_realism.mjs \
             tests/remediation/test_walk_stairs.mjs \
+            tests/remediation/test_staging.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
@@ -948,6 +949,7 @@ jobs:
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
             tests/remediation/test_guest_walk.cjs \
+            tests/remediation/test_guest_staging_browser.cjs \
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \

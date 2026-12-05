@@ -192,8 +192,11 @@ export function keepGuestAboveGrade(camera,orbit,groundY){
 
 // Supported close views use the authored door, living room or two real rack
 // rows. A broken/missing anchor leaves the previous camera untouched.
-export function guestFocus(model,building,kind,warehouse){
-  const level=building?.levels?.find(l=>l?.index===0)||building?.levels?.find(l=>l?.index>=0);
+// `where` ({floor:'F1', room:'<id>'}) asks for the inside of one named room; without it the
+// interior view is the ground storey's living room, as before.
+export function guestFocus(model,building,kind,warehouse,where=null){
+  const level=(where?.floor&&building?.levels?.find(l=>'F'+l?.index===where.floor))||
+    building?.levels?.find(l=>l?.index===0)||building?.levels?.find(l=>l?.index>=0);
   if(!level)return null;
   const rooms=building.floors?.[level.template]?.rooms||[];
   const floor='F'+level.index;
@@ -228,12 +231,30 @@ export function guestFocus(model,building,kind,warehouse){
     target[across]+=(first.position[across]-position[across])*.48;target.y-=.1;
     return {source:first.name,position,target};
   }
+  // Where to stand: `where.blocked(x,z)` (furniture drawn for presentation) rules a spot out;
+  // the first free one is used, the first of all where none is free.
+  const free=list=>list.find(c=>!where?.blocked?.(c[0],c[1]))||list[0];
+  if(where?.room){
+    // one named room, seen as on walking in: from a step inside its first door, else a corner
+    const room=rooms.find(r=>r?.id===where.room&&Array.isArray(r.rect));
+    if(!room||!room.rect.every(Number.isFinite)||room.rect[2]<1.2||room.rect[3]<1.2)return null;
+    const [x,z,w,d]=room.rect,list=[];
+    for(const door of room.doors||[]){
+      if(!Number.isFinite(door?.offset))continue;
+      const at={N:[x+door.offset,z+.4],S:[x+door.offset,z+d-.4],W:[x+.4,z+door.offset],E:[x+w-.4,z+door.offset]}[door.edge];if(at)list.push(at);
+    }
+    for(const[u,v]of[[.89,.91],[.11,.91],[.89,.09],[.11,.09]])list.push([x+w*u,z+d*v]);
+    const stand=free(list);
+    return {source:floor+'|'+room.id,position:new THREE.Vector3(stand[0],eye,stand[1]),target:new THREE.Vector3(x+w/2,base+.95,z+d/2)};
+  }
   const room=rooms.find(r=>r?.role==='living'&&Array.isArray(r.rect));
   if(!room)return null;
   const [x,z,w,d]=room.rect;
   if(![x,z,w,d].every(Number.isFinite)||w<2||d<2)return null;
-  return {source:floor+'|'+room.id,position:new THREE.Vector3(x+w*.89,eye,z+d*.91),
-    target:new THREE.Vector3(x+w*.39,base+1.02,z+d*.31)};
+  // the corner this view has always used, then the other three, each looking across the room
+  const corners=[[.89,.91],[.11,.91],[.89,.09],[.11,.09]],stand=corners.find(c=>!where?.blocked?.(x+w*c[0],z+d*c[1]))||corners[0];
+  return {source:floor+'|'+room.id,position:new THREE.Vector3(x+w*stand[0],eye,z+d*stand[1]),
+    target:new THREE.Vector3(x+w*(stand[0]>.5?.39:.61),base+1.02,z+d*(stand[1]>.5?.31:.69))};
 }
 
 // ── The visitor's walk «🚶 مشي» (launch test 2026-12-02, A-10) ──────────────────

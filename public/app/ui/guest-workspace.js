@@ -42,7 +42,9 @@ async function openGuestWorkspace() {
           <div class="guest-menu-grid" role="group" aria-label="مشاهد المبنى">
             <button id="guestInterior" type="button">من الداخل</button>
             <button id="guestDetail" type="button">تفاصيل المدخل</button>
+            <button id="guestStaging" type="button" aria-pressed="true" aria-describedby="guestStagingNote" hidden>إخفاء الأثاث</button>
           </div>
+          <p id="guestStagingNote" hidden>الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.</p>
           <button id="guestFloors" type="button">الأدوار والطبقات</button>
           <a id="guestNativeSample" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون" hidden><img src="/guest-plans/apartment-20x25-preview.jpg" width="62" height="44" alt=""></a>
           <button id="guestExport" type="button">تنزيل ملف المشروع</button>
@@ -154,6 +156,21 @@ async function openGuestWorkspace() {
   }
   syncViewButton();
   window.addEventListener('acs:guest-view', event => syncViewButton(event.detail));
+  // Furniture is drawn for presentation only; the visitor may hide it and see the bare rooms.
+  const stagingToggle = $('guestStaging');
+  function syncStaging(state = A.stagingState?.()) {
+    const drawn = Boolean(state?.ready && state.items);
+    stagingToggle.hidden = !drawn;
+    $('guestStagingNote').hidden = !drawn || !state.on;
+    stagingToggle.setAttribute('aria-pressed', String(Boolean(state?.on)));
+    stagingToggle.textContent = state?.on ? 'إخفاء الأثاث' : 'إظهار الأثاث';
+  }
+  stagingToggle.addEventListener('click', () => {
+    closeOptions(true);
+    syncStaging(A.setStaging?.(!A.stagingState?.().on));
+  });
+  window.addEventListener('acs:guest-staging', event => syncStaging(event.detail));
+  syncStaging();
   const nativeSample = $('guestNativeSample');
   let referenceSample = '';
   function matchesNativeSample() {
