@@ -177,7 +177,11 @@ for(const name of['render/staging-plan.mjs','render/staging.mjs']){
 assert.ok(!read('tools/frontend_viewer.txt').includes('staging'),'the approved viewer does not carry the staging');
 assert.match(wiring,/scene\.add\(guestStaging\.group\)/,'staging is added to the scene, never to the model');
 assert.match(wiring,/catch\(error\)\{console\.warn\('ACS staging skipped:'/,'a staging fault leaves the view as it was');
-assert.match(wiring,/requestAnimationFrame\(\(\)=>requestAnimationFrame\(/,'staging is built after the first frames, not before them');
+assert.match(wiring,/requestAnimationFrame\(\(\)=>requestAnimationFrame\(\(\)=>setTimeout\(idle,0\)\)\)/,'staging is built after the first frames, not before them');
+assert.match(wiring,/dataset\.recovery==='pending'&&waited<6000/,'and not in the page\'s own opening work (with a bound, so it is never held for good)');
+assert.match(wiring,/typeof window\.requestIdleCallback==='function'\)window\.requestIdleCallback\(run,\{timeout:1200\}\);else setTimeout\(run,160\)/,'it waits for an idle browser, with a fallback where that is not offered');
+assert.match(wiring,/renderer\.compileAsync\(built\.staging\.group,camera,scene\)/,'its shaders are prepared before the frame that first draws it');
+assert.match(wiring,/if\(job!==stagingJob\)\{built\.staging\.dispose\(\);return;\}/,'a set prepared for a model that has gone is released, not shown');
 assert.match(panel,/id="guestStaging"[^>]*aria-pressed="true"[^>]*hidden>إخفاء الأثاث</,'the visitor can hide the furniture');
 assert.match(panel,/الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته\./,'and is told it is not part of the design');
 const plain=read('public/app/render/staging-plan.mjs');

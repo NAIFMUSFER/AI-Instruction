@@ -147,15 +147,31 @@ function buildStaging(building){
 }
 function scheduleStaging(){
   disposeStaging();const job=stagingJob;stagingPending=true;
+  const show=built=>{
+    if(job!==stagingJob){built.staging.dispose();return;}   // a newer model came while this one was prepared
+    stagingPending=false;guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;scene.add(guestStaging.group);stagingChanged();
+  };
   const run=()=>{
     if(job!==stagingJob)return;
-    stagingPending=false;
     // staging must never cost the visitor the model: a fault leaves the view as it was
-    try{const built=buildStaging(lastBuilding);guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;scene.add(guestStaging.group);}
-    catch(error){console.warn('ACS staging skipped:',error?.message||error);guestStaging=null;stagingHidden=new Set();stagingLights=new Set();}
-    stagingChanged();
+    let built;
+    try{built=buildStaging(lastBuilding);}
+    catch(error){console.warn('ACS staging skipped:',error?.message||error);stagingPending=false;stagingChanged();return;}
+    // its shaders are prepared off the main thread where the browser can, so the frame that
+    // first draws the furniture does not wait for them
+    let ready=null;
+    try{if(typeof renderer.compileAsync==='function')ready=renderer.compileAsync(built.staging.group,camera,scene);}catch{ready=null;}
+    if(ready&&typeof ready.then==='function')ready.then(()=>show(built),()=>show(built));else show(built);
   };
-  requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(run,0)));
+  // After the model's first frames, and never in the page's own opening work: the staging waits
+  // for the page to finish opening (at most a few seconds) and then for the browser to be idle.
+  let waited=0;
+  const idle=()=>{
+    if(job!==stagingJob)return;
+    if(document.getElementById('acsGuestBanner')?.dataset.recovery==='pending'&&waited<6000){waited+=120;setTimeout(idle,120);return;}
+    if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(run,{timeout:1200});else setTimeout(run,160);
+  };
+  requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(idle,0)));
 }
 let lastBuilding=null;
 function guestIsWarehouse(){return String(lastBuilding?.meta?.type).toLowerCase()==='warehouse';}
