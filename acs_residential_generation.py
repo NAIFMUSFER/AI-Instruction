@@ -5,6 +5,7 @@ import math
 import re
 from acs_plan_review import PlanError, canonical, _structure, _geometry, _program
 from acs_residential_access import MIN_SHORT_SIDE_M
+import acs_api_errors as E
 from acs_workspace_progress import emit
 
 # Output caps for the repair and openings calls. The model thinks before it
@@ -13,6 +14,11 @@ from acs_workspace_progress import emit
 # characters. The cap only bounds a reply; a call is billed for what it uses.
 DETAIL_MAX_TOKENS = 16000
 REPAIR_MAX_TOKENS = 16000
+
+# A reply that reached the service and holds no plan to read: cut at its cap, the cap
+# spent before any text, empty, or not JSON. The provider itself answered.
+UNREAD_REPLY = E.CEILING_CODES | {E.ACS_UPSTREAM_EMPTY_RESPONSE, E.ACS_UPSTREAM_INVALID_JSON,
+                                  E.ACS_UPSTREAM_TRAILING_JSON}
 
 # Pools and gardens are drawn only from the site (siteFeatures in the page,
 # acs_site_admission at admission): the quick generator is told so with the room
@@ -1346,8 +1352,17 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             system += STATED_SIZE_REPAIR
         if any(i.get('code') == 'LAYOUT_ROOM_NO_EXTERIOR_WALL' for i in soft):
             system += WINDOW_WALL_REPAIR
-        response=U.extract_json(U.call_llm(canonical(context),btype='residential',user_msg='',
-                         system_override=system,max_tokens=REPAIR_MAX_TOKENS,stage='repair'))
+        try:
+            response=U.extract_json(U.call_llm(canonical(context),btype='residential',user_msg='',
+                             system_override=system,max_tokens=REPAIR_MAX_TOKENS,stage='repair'))
+        except E.AcsApiError as err:
+            # A reply that ends at its cap, or cannot be read, is no repair. With a layout
+            # in hand that has no hard finding (live job 2ea3245c: twelve soft findings, the
+            # cap spent on thinking, no text) the job keeps that layout and goes on to the
+            # openings; what was asked stays for the review. Without one it fails as before.
+            if best is None or err.code not in UNREAD_REPLY:
+                raise
+            return keep('PLAN_LAYOUT_INCOMPLETE','لم يكتمل تصحيح توزيع الغرف.')
         if not isinstance(response,dict) or set(response)!={'floors'} or not isinstance(response['floors'],dict) or set(response['floors'])!=set(building['floors']):
             return keep('PLAN_LAYOUT_INCOMPLETE','لم يكتمل تصحيح توزيع الغرف.')
         candidate=json.loads(canonical(building))
@@ -2468,7 +2483,6 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         # openings request, 23 rooms, 16,000 tokens of thinking and no text) failed the job,
         # and the same request again can end the same way. Half the rooms a request is a
         # different, smaller request; both come out of the same request budget.
-        import acs_api_errors as E
         try:
             return propose(template, offset, rooms, findings)
         except E.AcsApiError as err:
