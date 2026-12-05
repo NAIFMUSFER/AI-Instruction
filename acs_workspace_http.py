@@ -777,7 +777,8 @@ class WorkspaceMiddleware:
             try:
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
-                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_daily(), plan)
+                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_daily(), plan,
+                    command.get("draw_kit") is True)
             except PlanError as exc:
                 failed = {"state": "FAILED", "error_code": str(exc.code)[:80],
                           "finished_at": datetime.now(timezone.utc).isoformat()}

@@ -589,5 +589,57 @@ class ToldToTheDesigner(unittest.TestCase):
         self.assertEqual(refused.status_code, 422)
 
 
+class AskedForOnOneDesign(unittest.TestCase):
+    """In the workspace only the listed accounts (the owner, QA) can ask for the
+    kit, one design at a time; the page never sends the field."""
+    PROJECT, JOB = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+
+    def begin(self, actor, asked):
+        from unittest.mock import patch
+        import acs_designer_workspace as DW
+        seen = {}
+
+        def start(*args, **kwargs):
+            seen.update(kwargs)
+            return dict({"session_id": "sesn_x0000000000"}, **({"draw_kit": True} if kwargs.get("draw_kit") else {}))
+        with patch.object(DW.D, "start", start), patch.object(DW, "sessions_today", lambda *a: 0), \
+                patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*,owner-1"}):
+            checkpoint = DW.begin(self.PROJECT, self.JOB, "فيلا", client=object(), actor_id=actor, per_account=None,
+                                  draw_kit=asked)
+        return seen["draw_kit"], checkpoint
+
+    def test_a_listed_account_that_asks_gets_the_kit_and_the_job_remembers_it(self):
+        asked, checkpoint = self.begin("owner-1", True)
+        self.assertIs(asked, True)
+        self.assertEqual(checkpoint, {"kind": "designer", "session_id": "sesn_x0000000000", "draw_kit": True})
+
+    def test_a_listed_account_that_does_not_ask_designs_as_before(self):
+        for value in (False, None, "1"):
+            asked, checkpoint = self.begin("owner-1", value)
+            self.assertIsNone(asked)
+            self.assertEqual(checkpoint, {"kind": "designer", "session_id": "sesn_x0000000000"})
+
+    def test_any_other_account_that_asks_designs_as_before(self):
+        asked, checkpoint = self.begin("someone-else", True)
+        self.assertIsNone(asked)
+        self.assertNotIn("draw_kit", checkpoint)
+
+    def test_the_design_command_takes_the_field_only_as_true(self):
+        import acs_designer_workspace as DW
+        from acs_workspace_service import PlanError
+        command = {"action": "design", "job_id": self.JOB, "brief": "فيلا دورين", "expected_head": None, "confirmed": True}
+        self.assertNotIn("draw_kit", DW.design_command(dict(command)))
+        self.assertIs(DW.design_command(dict(command, draw_kit=True))["draw_kit"], True)
+        for value in (False, "true", 1):
+            with self.assertRaises(PlanError) as refused:
+                DW.design_command(dict(command, draw_kit=value))
+            self.assertEqual(refused.exception.code, "INVALID_PLAN_COMMAND")
+
+    def test_the_page_never_asks_for_the_kit(self):
+        for path in sorted((ROOT / "public").rglob("*")):
+            if path.suffix in (".js", ".mjs", ".html"):
+                self.assertNotIn("draw_kit", path.read_text(encoding="utf-8"), path.name)
+
+
 if __name__ == "__main__":
     unittest.main()
