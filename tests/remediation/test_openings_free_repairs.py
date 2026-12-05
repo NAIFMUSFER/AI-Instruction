@@ -26,10 +26,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "remediation"))
 import acs_residential_access as A  # noqa: E402
+import acs_plot_rules as P  # noqa: E402
 import acs_residential_generation as G  # noqa: E402
 import acs_understand as U  # noqa: E402
 import acs_workspace_service as S  # noqa: E402
 from acs_plan_review import PlanError  # noqa: E402
+from test_plot_rules import program  # noqa: E402
 from test_workspace_recovery import apartment_fixture  # noqa: E402
 
 ROWS = (ROOT / "tests/remediation/fixtures/launch_round2/job_1a4ee46b_openings.rows").read_text(encoding="utf-8")
@@ -63,6 +65,12 @@ def live():
                        {"id": "L1", "name": "L1", "index": 1, "template": UPPER},
                        {"id": "L2", "name": "L2", "index": 2, "template": UPPER}],
             "floors": floors, "meta": {}}
+
+
+def plot():
+    """The plot of the live job: 20 × 25 m, the street on the south, no parking on the plot."""
+    return S.plot_rules({"plot": {"streets": ["S"], "parking": {"placement": "none"}}, "brief": "عمارة سكنية",
+                         "requirements": program(beds=3, baths=3, majlis=0), "option": "A", "program": None})
 
 
 def room(model, template, rid):
@@ -198,9 +206,10 @@ class SidesReadTheOtherWay(unittest.TestCase):
         old = [t + ":" + str(i) for t in (GROUND, UPPER) for i in (0, 24)]
         saved = []
         with patch.object(U, "call_llm") as paid, patch.object(G, "emit", side_effect=lambda *a, **k: saved.append(a[1])):
-            out = G.detail(model, "عمارة", {"used": 12, "limit": 20}, done=old, requirements=[])
+            out = G.detail(model, "عمارة", {"used": 12, "limit": 20}, done=old, requirements=[], plot=plot())
         self.assertEqual(paid.call_count, 0)
         self.assertEqual(A.detail_issues(out), [])
+        self.assertEqual(P.opening_findings(out, plot()), [])
         self.assertEqual(saved[-1]["done"], sorted(t + ":" + str(i) for t in (GROUND, UPPER) for i in (0, 13)))
 
     def test_a_storey_half_asked_before_the_change_is_asked_for_the_rest(self):
@@ -355,6 +364,50 @@ class AWayIn(unittest.TestCase):
         model = self.ready()
         before = copy.deepcopy(model)
         self.assertFalse(G._reach_doors(model, None, A.SINGLE_DWELLING))
+        self.assertEqual(model, before)
+
+
+class ADoorOntoTheAir(unittest.TestCase):
+    def ready(self):
+        model = live()
+        reread(model)
+        G._single_doors(model)
+        G._twin_doors(model, None)
+        G._reach_doors(model, None, None)
+        return model
+
+    def void(self, model):
+        return [i["room_ref"][1] for i in P.opening_findings(model, plot()) if i["code"] == "PLOT_UPPER_EXTERIOR_DOOR"]
+
+    def test_the_upper_living_rooms_stray_door_goes_and_its_doorway_stays(self):
+        # Its door to the kitchen was written 1.8 m along the wall, past the kitchen's corner.
+        model = self.ready()
+        living, kitchen = room(model, UPPER, "apartment_1_living_1"), room(model, UPPER, "apartment_1_kitchen_1")
+        self.assertEqual([(d["edge"], d["offset"]) for d in living["doors"]], [("N", 1.7), ("N", 3.5)])
+        self.assertEqual(self.void(model), [living["id"]])
+        self.assertEqual(G._void_doors(model, plot(), None), 1)
+        self.assertEqual([(d["edge"], d["offset"]) for d in living["doors"]], [("N", 3.5)])
+        self.assertTrue(A.shared(living, kitchen, True))
+        self.assertEqual(self.void(model), [])
+        self.assertEqual(A.detail_issues(model), [])
+        self.assertEqual(model["meta"]["assumptions"][-1],
+                         "حُذف باب في دور علوي كان يفتح على الفراغ من «" + living["name"][:40] + "»؛ للغرفة مدخلها الآخر.")
+        self.assertEqual(G._void_doors(model, plot(), None), 0)
+
+    def test_a_room_whose_only_door_it_is_keeps_it(self):
+        model = self.ready()
+        living, kitchen = room(model, UPPER, "apartment_1_living_1"), room(model, UPPER, "apartment_1_kitchen_1")
+        living["doors"] = [d for d in living["doors"] if d["offset"] == 1.7]
+        kitchen["doors"] = [d for d in kitchen["doors"] if d["edge"] != "S"]
+        before = copy.deepcopy(model)
+        self.assertEqual(G._void_doors(model, plot(), None), 0)
+        self.assertEqual(model, before)
+        self.assertEqual(self.void(model), [living["id"]])
+
+    def test_without_plot_rules_no_door_is_judged(self):
+        model = self.ready()
+        before = copy.deepcopy(model)
+        self.assertEqual(G._void_doors(model, None, None), 0)
         self.assertEqual(model, before)
 
 
