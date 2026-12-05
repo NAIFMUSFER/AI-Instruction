@@ -11,22 +11,37 @@
 //  - the line sits above the phone's dock and under the building, and leaves for a walk;
 //  - a warehouse's zones are entered too, not only its first rack aisle;
 //  - each room is seen across, never at its floor (a balcony or a porch along its length), and a
-//    dining table's edge a step in front is stepped around.
+//    dining table's edge a step in front is stepped around;
+//  - «ليلاً» shows the room by lamplight and moves nothing; pressed again, the day comes back as
+//    it was; it lasts through a walk, and the views from outside are by day.
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
 const ORIGIN='https://acs-guest-tour.test';
+// The mean brightness (0-255) of what the screen shows of an element.
+const meanLight=async(page,locator)=>page.evaluate(async bytes=>{
+  const bitmap=await createImageBitmap(new Blob([new Uint8Array(bytes)],{type:'image/png'})),canvas=new OffscreenCanvas(bitmap.width,bitmap.height),g=canvas.getContext('2d');
+  g.drawImage(bitmap,0,0);const d=g.getImageData(0,0,canvas.width,canvas.height).data;let sum=0,n=0;for(let i=0;i<d.length;i+=32){sum+=(d[i]+d[i+1]+d[i+2])/3;n++;}return sum/n;},[...await locator.screenshot()]);
+// What the scene shows once a change has been drawn.
+async function lightAfter(page,change){
+ const before=await page.evaluate(()=>window.ACS.guestRenderStats().draws);
+ await change();
+ await page.waitForFunction(d=>window.ACS.guestRenderStats().draws>d,before);
+ await page.waitForTimeout(800);
+ return meanLight(page,page.locator('#app canvas'));
+}
 
 const bar=page=>page.evaluate(()=>{
  const nav=document.getElementById('guestTour'),select=document.getElementById('guestTourFloor');
  const box=nav?.getBoundingClientRect(),dock=document.getElementById('panelToggle')?.getBoundingClientRect();
  const banner=document.getElementById('acsGuestBanner')?.getBoundingClientRect();
  const rooms=document.getElementById('guestTourRooms');
+ const first=rooms.querySelector('button')?.getBoundingClientRect(),line=rooms.getBoundingClientRect();
  return {exists:!!nav,shown:!!nav&&!nav.hidden&&box.height>0,floors:[...select.options].map(o=>[o.value,o.textContent]),
   floor:select.value,floorShown:!select.closest('label').hidden,
   rooms:[...rooms.querySelectorAll('button')].map(b=>({id:b.dataset.room,text:b.textContent,pressed:b.getAttribute('aria-pressed')})),
   units:[...rooms.querySelectorAll('.guest-tour-unit')].map(n=>n.textContent),
-  first:rooms.firstElementChild?.textContent||'',
+  first:rooms.firstElementChild?.textContent||'',firstInView:!!first&&first.width>0&&first.left>=line.left-1&&first.right<=line.right+1,
   box:box&&{top:box.top,bottom:box.bottom,left:box.left,right:box.right},dockTop:dock?.height?dock.top:null,bannerBottom:banner?.bottom??0,
   width:innerWidth,height:innerHeight,pageWide:document.documentElement.scrollWidth>innerWidth+1,
   view:window.ACS.guestViewState()};
@@ -114,8 +129,26 @@ async function run(browser,size){
  assert.equal(now.view.focusSource,'F1|'+upper.id,`${size.name}: a room of the first storey`);
  assert.ok(now.view.cameraY>2.5,`${size.name}: the eye is on the first storey: ${now.view.cameraY}`);
 
- // in the storey view, another storey shows that storey
+ // «ليلاً»: the room by lamplight, nothing moved; again: the day as it was
+ const night=page.locator('#guestTourNight');
+ assert.ok(await night.isVisible(),`${size.name}: «ليلاً» is on the line`);
+ assert.equal(await night.getAttribute('aria-pressed'),'false');
+ const day=await lightAfter(page,()=>page.evaluate(()=>window.ACS.requestGuestRender()));
+ const dark=await lightAfter(page,()=>G.press(page,size,'#guestTourNight'));
+ now=await bar(page);
+ assert.equal(await night.getAttribute('aria-pressed'),'true');
+ assert.equal(now.view.night,true);
+ assert.equal(now.view.focusSource,'F1|'+upper.id,`${size.name}: the night moves nothing`);
+ assert.ok(dark<day*.8,`${size.name}: the room is darker by night: ${dark.toFixed(1)} < ${day.toFixed(1)}`);
+ const back=await lightAfter(page,()=>G.press(page,size,'#guestTourNight'));
+ assert.equal(await night.getAttribute('aria-pressed'),'false');
+ assert.ok(Math.abs(back-day)<day*.12,`${size.name}: the day comes back as it was: ${back.toFixed(1)} ~ ${day.toFixed(1)}`);
+ await G.press(page,size,'#guestTourNight');
+ assert.equal((await bar(page)).view.night,true);
+
+ // in the storey view, another storey shows that storey; its names from their first
  await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+ assert.ok((await bar(page)).firstInView,`${size.name}: the ground storey's names from their first, wherever the first storey's were scrolled`);
  await page.locator('#guestTourFloor').selectOption('F2');
  now=await bar(page);
  assert.equal(now.view.mode,'cutaway');assert.equal(now.view.floorKey,'F2',`${size.name}: the storey view follows the list`);
@@ -126,11 +159,17 @@ async function run(browser,size){
  await page.waitForFunction(()=>window.ACS.walking());
  assert.equal((await bar(page)).shown,false,`${size.name}: no line during a walk`);
  await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
- assert.equal((await bar(page)).shown,true,`${size.name}: the line is back after the walk`);
+ now=await bar(page);
+ assert.equal(now.shown,true,`${size.name}: the line is back after the walk`);
+ assert.ok(now.view.night&&await night.getAttribute('aria-pressed')==='true',`${size.name}: the night lasts through a walk`);
+ assert.equal(now.rooms[0]?.text,'بهو المدخل',`${size.name}: another storey's names from their first`);
+ assert.ok(now.firstInView,`${size.name}: the first name is in view`);
 
- // outside again: no line
+ // outside again: no line, and the day
  await page.evaluate(()=>window.ACS.guestView('exterior'));
- assert.equal((await bar(page)).shown,false,`${size.name}: the line leaves with the exterior view`);
+ now=await bar(page);
+ assert.equal(now.shown,false,`${size.name}: the line leaves with the exterior view`);
+ assert.equal(now.view.night,false,`${size.name}: the views from outside are by day`);
 
  // a warehouse's zones are entered, not only its first aisle
  await G.press(page,size,'#guestStart');

@@ -1,6 +1,7 @@
 // The visitor's tour of the rooms (owner 2026-12-05, after the reference video): one line of
 // room names under the building. A name stands the view inside that room, as on walking in;
-// the storey is chosen beside them. It moves the camera only: nothing in the model changes.
+// the storey is chosen beside them, and «ليلاً» shows the rooms by lamplight. It moves the
+// camera and the light only: nothing in the model changes.
 import { floorLabel, spaceName } from '../core/plan-labels.mjs';
 import { isRoofLevel } from '../core/roof.mjs';
 
@@ -71,10 +72,15 @@ export function installGuestTour(A, { message = () => {} } = {}) {
   bar.setAttribute('aria-label', 'جولة في الغرف');
   bar.hidden = true;
   bar.innerHTML = '<label class="guest-tour-floor"><span class="acs-sr">الدور</span><select id="guestTourFloor"></select></label>'
+    + '<button type="button" id="guestTourNight" class="guest-tour-night" aria-pressed="false" hidden>ليلاً</button>'
     + '<div id="guestTourRooms" class="guest-tour-rooms" role="group" aria-label="غرف الدور"></div>';
   document.body.append(bar);
-  const select = $('guestTourFloor'), list = $('guestTourRooms');
-  let stops = [], floor = null, shownFor = null;
+  const select = $('guestTourFloor'), list = $('guestTourRooms'), night = $('guestTourNight');
+  night.addEventListener('click', () => {
+    const on = A.setGuestNight?.(!A.guestNight?.());
+    night.setAttribute('aria-pressed', String(!!on));
+  });
+  let stops = [], floor = null, shownFor = null, drawnFloor = null;
   const state = () => A.guestViewState?.() || null;
   const current = () => {
     const source = state()?.focusSource || '';
@@ -108,9 +114,12 @@ export function installGuestTour(A, { message = () => {} } = {}) {
       items.push(button);
     }
     list.replaceChildren(...items);
-    // the current room in the middle of the line, wherever it was scrolled
+    // the current room in the middle of the line, wherever it was scrolled; another storey's
+    // names from their first
     const pressed = list.querySelector('[aria-pressed="true"]');
     if (pressed) list.scrollLeft += pressed.getBoundingClientRect().left + pressed.offsetWidth / 2 - (list.getBoundingClientRect().left + list.clientWidth / 2);
+    else if (floor !== drawnFloor) list.scrollLeft = 0;
+    drawnFloor = floor;
   }
   function visit(key, id) {
     if (A.guestView?.('interior', key, id) === false) message('تعذّر الوقوف داخل هذه الغرفة. جرّب غرفة أخرى أو «كشف الدور».');
@@ -128,7 +137,7 @@ export function installGuestTour(A, { message = () => {} } = {}) {
       shownFor = model;
       try { stops = tourStops(model); } catch { stops = []; }
       select.replaceChildren(...stops.map(s => { const o = document.createElement('option'); o.value = s.key; o.textContent = s.label; return o; }));
-      floor = null;
+      floor = null; drawnFloor = null;
     }
     const view = state();
     const open = Boolean(stops.length && ['cutaway', 'interior'].includes(view?.mode) && !A.walking?.());
@@ -137,10 +146,13 @@ export function installGuestTour(A, { message = () => {} } = {}) {
     if (!open) return;
     floor = (view.mode === 'interior' ? current()?.floor : view.floorKey) || floor || stops[0].key;
     select.closest('label').hidden = stops.length < 2;
+    night.hidden = typeof A.setGuestNight !== 'function';
+    night.setAttribute('aria-pressed', String(!!A.guestNight?.()));
     drawRooms();
   }
   window.addEventListener('acs:guest-view', sync);
   window.addEventListener('acs:guest-walk', sync);
+  window.addEventListener('acs:guest-night', sync);
   A.guestTour = { element: bar, sync, stops: () => stops };
   sync();
   return A.guestTour;
