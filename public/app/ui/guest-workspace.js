@@ -571,6 +571,11 @@ async function openGuestWorkspace() {
       $('guestPlan').focus();
     }
   });
+  // An opened plan closes the sheet on a phone, and the line that says what the device
+  // assumed stays inside it. It is said again here, beside the drawing.
+  window.addEventListener('acs:local-import', event => {
+    if (event.detail?.assumed && A.guestRecoveryReadable) feedbackMessage(event.detail.assumed);
+  });
   A.guestWorkspace = { contract: 'acs-local-guest/1', localOnly: true, storageScope: A_AUTH_SCOPE(), sample, modelChanged };
   if (member) {
     // No draft is read and none is ever written: recovery stays pending for good, which
