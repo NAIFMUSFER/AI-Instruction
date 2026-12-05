@@ -2260,6 +2260,19 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     for template, floor in building['floors'].items():
         for offset, rooms in detail_groups(floor['rooms']):
             groups.append((template, offset, rooms))
+    # A checkpoint saved before the groups were made even names a storey's requests by
+    # groups of 24. A storey all of whose old requests are done has all its openings,
+    # and is not asked again for the rooms of the new second group.
+    for template, floor in building['floors'].items():
+        old = {template + ':' + str(i) for i in range(0, len(floor['rooms']), DETAIL_GROUP_ROOMS)}
+        new = {template + ':' + str(offset) for offset, _ in detail_groups(floor['rooms'])}
+        if old != new and old <= done:
+            done = (done - old) | new
+    # Openings that come from a checkpoint are read as a new reply is (free): a storey
+    # saved with two opposite sides read the other way is reread on the resume too.
+    for template, offset, rooms in groups:
+        if template + ':' + str(offset) in done:
+            _reread_sides(rooms, building['floors'][template]['rooms'])
     def checkpoint():
         emit('ROOM_DETAILS',{'kind':'details','building':building,'done':sorted(done)},
              completed=len(done),total=len(groups),provider_calls=budget['used'])

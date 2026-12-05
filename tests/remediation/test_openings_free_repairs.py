@@ -191,6 +191,39 @@ class SidesReadTheOtherWay(unittest.TestCase):
         self.assertTrue(any("بلا مدخل" in line for line in out["meta"]["assumptions"]))
 
 
+    def test_a_resume_of_the_live_checkpoint_asks_for_nothing(self):
+        # The checkpoint as it was saved: openings on every room, the requests named by
+        # groups of 24 («…:0», «…:24»). The resume cures it with no request at all.
+        model = live()
+        old = [t + ":" + str(i) for t in (GROUND, UPPER) for i in (0, 24)]
+        saved = []
+        with patch.object(U, "call_llm") as paid, patch.object(G, "emit", side_effect=lambda *a, **k: saved.append(a[1])):
+            out = G.detail(model, "عمارة", {"used": 12, "limit": 20}, done=old, requirements=[])
+        self.assertEqual(paid.call_count, 0)
+        self.assertEqual(A.detail_issues(out), [])
+        self.assertEqual(saved[-1]["done"], sorted(t + ":" + str(i) for t in (GROUND, UPPER) for i in (0, 13)))
+
+    def test_a_storey_half_asked_before_the_change_is_asked_for_the_rest(self):
+        # Only the first old request of the upper storey was done: its second group is asked.
+        drawn = live()
+        reread(drawn)
+        answers = {r["id"]: r for r in drawn["floors"][UPPER]["rooms"]}
+        model = live()
+        asked = []
+
+        def provider(text, **kw):
+            context = json.loads(text)
+            asked.append((context["target_template"], context["requested_ids"][0]))
+            return json.dumps({"rooms": [{"id": i, **{k: answers[i][k] for k in ("doors", "windows", "points")}}
+                                         for i in context["requested_ids"]]}, ensure_ascii=False)
+
+        with patch.object(U, "call_llm", side_effect=provider):
+            out = G.detail(model, "عمارة", {"used": 0, "limit": 12},
+                           done=[GROUND + ":0", GROUND + ":24", UPPER + ":0"], requirements=[])
+        self.assertEqual(asked, [(UPPER, UPPER + "_apartment_2_bedroom_2")])
+        self.assertEqual(A.detail_issues(out), [])
+
+
 DOOR = {"width": 0.9, "height": 2.1, "material": "wood"}
 
 
