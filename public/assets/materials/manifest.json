@@ -1,0 +1,188 @@
+{
+ "schema": "acs.surface-textures/1",
+ "generated_from": "acs_pbr.json texture_policy (tools/build_surface_textures.py --manifest)",
+ "asset_root": "assets/materials/",
+ "download_budget_bytes": {
+  "phone": 1500000,
+  "desktop": 4000000
+ },
+ "size_tiers": {
+  "desktop": {
+   "base_color": 1024,
+   "normal": 1024
+  },
+  "phone": {
+   "base_color": 1024,
+   "normal": 512
+  },
+  "constrained": {
+   "base_color": 512,
+   "normal": 512
+  }
+ },
+ "sets": [
+  {
+   "id": "paving",
+   "replaces": {
+    "pattern": "paving"
+   },
+   "tile_size_m": [
+    2.0,
+    2.0
+   ],
+   "normal_scale": 1.0,
+   "maps": {
+    "1024": {
+     "base_color": {
+      "path": "assets/materials/paving-color-1k.jpg",
+      "bytes": 176221
+     },
+     "normal": {
+      "path": "assets/materials/paving-normal-1k.jpg",
+      "bytes": 273718
+     }
+    },
+    "512": {
+     "base_color": {
+      "path": "assets/materials/paving-color-512.jpg",
+      "bytes": 44090
+     },
+     "normal": {
+      "path": "assets/materials/paving-normal-512.jpg",
+      "bytes": 43759
+     }
+    }
+   }
+  },
+  {
+   "id": "plaster",
+   "replaces": {
+    "pattern": "plaster"
+   },
+   "tile_size_m": [
+    2.0,
+    1.0
+   ],
+   "normal_scale": 1.0,
+   "maps": {
+    "1024": {
+     "base_color": {
+      "path": "assets/materials/plaster-color-1k.jpg",
+      "bytes": 52629
+     },
+     "normal": {
+      "path": "assets/materials/plaster-normal-1k.jpg",
+      "bytes": 326452
+     }
+    },
+    "512": {
+     "base_color": {
+      "path": "assets/materials/plaster-color-512.jpg",
+      "bytes": 8453
+     },
+     "normal": {
+      "path": "assets/materials/plaster-normal-512.jpg",
+      "bytes": 65312
+     }
+    }
+   }
+  },
+  {
+   "id": "concrete-floor",
+   "replaces": {
+    "pattern": "tile",
+    "only_building_types": [
+     "warehouse"
+    ]
+   },
+   "tile_size_m": [
+    1.5,
+    1.5
+   ],
+   "normal_scale": 0.0,
+   "maps": {
+    "1024": {
+     "base_color": {
+      "path": "assets/materials/concrete-floor-color-1k.jpg",
+      "bytes": 366078
+     }
+    },
+    "512": {
+     "base_color": {
+      "path": "assets/materials/concrete-floor-color-512.jpg",
+      "bytes": 89525
+     }
+    }
+   }
+  },
+  {
+   "id": "tile",
+   "replaces": {
+    "pattern": "tile",
+    "except_building_types": [
+     "warehouse"
+    ]
+   },
+   "tile_size_m": [
+    2.4,
+    2.4
+   ],
+   "normal_scale": 1.0,
+   "maps": {
+    "1024": {
+     "base_color": {
+      "path": "assets/materials/tile-color-1k.jpg",
+      "bytes": 231151
+     },
+     "normal": {
+      "path": "assets/materials/tile-normal-1k.jpg",
+      "bytes": 355334
+     }
+    },
+    "512": {
+     "base_color": {
+      "path": "assets/materials/tile-color-512.jpg",
+      "bytes": 38456
+     },
+     "normal": {
+      "path": "assets/materials/tile-normal-512.jpg",
+      "bytes": 55111
+     }
+    }
+   }
+  },
+  {
+   "id": "wood",
+   "replaces": {
+    "pattern": "wood"
+   },
+   "tile_size_m": [
+    0.8,
+    0.8
+   ],
+   "normal_scale": 1.0,
+   "maps": {
+    "1024": {
+     "base_color": {
+      "path": "assets/materials/wood-color-1k.jpg",
+      "bytes": 67057
+     },
+     "normal": {
+      "path": "assets/materials/wood-normal-1k.jpg",
+      "bytes": 61505
+     }
+    },
+    "512": {
+     "base_color": {
+      "path": "assets/materials/wood-color-512.jpg",
+      "bytes": 16015
+     },
+     "normal": {
+      "path": "assets/materials/wood-normal-512.jpg",
+      "bytes": 8609
+     }
+    }
+   }
+  }
+ ]
+}
