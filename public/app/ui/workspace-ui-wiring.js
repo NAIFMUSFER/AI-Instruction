@@ -3102,20 +3102,6 @@ document.getElementById('loadWarehouse').onclick=()=>{
 /* جسر مع سكربت الدخول العادي: المحرّك جاهز الآن */
 window.ACS = window.ACS || {};
 window.ACS.showExample = showResidentialExample;
-// The engine's demo building was the visitor page's example before the apartment
-// sample, and a device that opened the page then still holds it as a draft. It is told
-// by its ground storey (the same rooms on the same rectangles) or by its own name on
-// its own plot.
-const groundRects=model=>{
-  const ground=(model?.levels||[]).find(level=>level?.index===0);
-  const rooms=model?.floors?.[ground?.template]?.rooms;
-  return Array.isArray(rooms)?rooms.map(room=>(room?.rect||[]).map(v=>(+v).toFixed(2)).join(',')).sort().join('|'):'';
-};
-window.ACS.isEngineDemo = model=>{
-  const rects=groundRects(model);
-  return (Boolean(rects)&&rects===groundRects(EXAMPLE))
-    ||(model?.meta?.name===EXAMPLE.meta.name&&model?.site?.w===EXAMPLE.site.w&&model?.site?.d===EXAMPLE.site.d);
-};
 window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
 window.ACS.guestViewState=guestViewState;

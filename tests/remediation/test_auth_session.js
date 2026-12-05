@@ -80,6 +80,10 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     assert.equal(h.auth.loadSession(),null);assert.equal(await h.auth.freshSession(),null);
     await assert.rejects(h.auth.acsFetchJSON('/v1/auth/projects',{}),e=>e.code==='GUEST_SIGNIN_REQUIRED');
     assert.equal(h.calls.length,0);assert.equal(h.ctx.window.ACS.authSession,undefined);
+    // The link to a draft of before the launch is the explicit guest's alone.
+    const plain=harness(()=>{throw new Error('guest must not fetch');},null,'acs.example.test','',{search:'?saved=v1'});
+    plain.init();await settle();
+    assert.equal(plain.entered[0].mode,'guest');assert.equal(plain.auth.storageScope(),'acs_guest_project_v2');
   });
   await test('explicit guest leaves stored account credentials untouched and unread',async()=>{
     const h=harness(()=>{throw new Error('guest must not fetch');},session(),'acs.example.test','',{search:'?guest=1',recovery:'private-user'});
@@ -101,6 +105,10 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
   await test('the explicit apartment guest route cannot use the general draft or private session',async()=>{
     for(const [search,scope] of [
       ['?guest=1&example=apartment-20x25','acs_guest_apartment_20x25_v2'],
+      // What a browser saved before the launch opens only from its own link.
+      ['?guest=1&saved=v1','acs_guest_project_v1'],
+      ['?guest=1&example=apartment-20x25&saved=v1','acs_guest_apartment_20x25_v1'],
+      ['?guest=1&saved=v0','acs_guest_project_v2'],
       ['?guest=1&example=from-private-project','acs_guest_project_v2'],
       ['?example=apartment-20x25&guest=1&example=other','acs_guest_project_v2']
     ]){

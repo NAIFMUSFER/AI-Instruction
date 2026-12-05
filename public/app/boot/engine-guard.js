@@ -73,6 +73,9 @@
   var guestEntry=!!memberStudio||entryQuery.get("guest")==="1"
     ||(!googleCallback&&!callbackHash&&entryQuery.get("signin")!=="1"
       &&!localHost()&&!hasStoredKey(SESSION_KEY)&&!hasStoredKey(RECOVERY_KEY));
+  // «saved=v1» is the link «مشاريعي على هذا الجهاز» gives to what this browser saved
+  // before the launch. Nothing else opens it.
+  var savedBeforeLaunch=!memberStudio&&entryQuery.get("guest")==="1"&&entryQuery.get("saved")==="v1";
   var guestProjectId=null;
   if(!memberStudio && guestEntry && entryQuery.get("guest")==="1" && !apartmentExample){
     if(entryQuery.get("new")==="1"){
@@ -473,17 +476,19 @@
     if(guestEntry){
       if(guestProjectId)return "acs_guest_draft_"+guestProjectId;
       // «v2» is the launch: what a browser saved under «v1» was drawn by the versions before
-      // it (the engine's demo, a list of rooms as a row of boxes) and came back as the
-      // visitor's project on the owner's phone, 2026-12-05. It is left where it is, unread.
-      if(apartmentExample&&entryQuery.get("guest")==="1")return "acs_guest_apartment_20x25_v2";
-      return "acs_guest_project_v2";
+      // it (the engine's demo, a list of rooms as a row of boxes) and opened first, as the
+      // visitor's project, on the owner's phone, 2026-12-05. It is kept as it is, and the
+      // visitor opens it from the list of this device's projects.
+      var saved=savedBeforeLaunch?"v1":"v2";
+      if(apartmentExample&&entryQuery.get("guest")==="1")return "acs_guest_apartment_20x25_"+saved;
+      return "acs_guest_project_"+saved;
     }
     if(localHost())return "acs_local_project";
     var a=window.ACS, uid=a&&a.authSession&&a.authSession.user&&a.authSession.user.id, pid=a&&a.projectId;
     return typeof uid==="string"&&uid&&typeof pid==="string"&&pid ? "acs_local_project:"+uid+":"+pid : null;
   }
   window.ACS_AUTH={contract:"acs-production-auth/1.2",init:authInit,loadSession:loadSession,freshSession:freshSession,storageScope:storageScope,acsFetchJSON:acsFetchJSON,
-    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},guestProjectId:guestProjectId,memberStudio:memberStudio};
+    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
 })();
 
 window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_AUTH.isGuest()),
