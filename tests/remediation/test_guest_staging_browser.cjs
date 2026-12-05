@@ -1,0 +1,95 @@
+'use strict';
+// The furnished show in the visitor's 3D view, in a real browser, served like production (real
+// CSP, every backend request aborted), on a phone and on a desktop:
+//  - the furniture is built after the model is on screen, never before its first frame;
+//  - it is added to the scene, not to the model: the model's own meshes are not touched;
+//  - the pieces the design itself holds are drawn once (their plain boxes step aside);
+//  - «إخفاء الأثاث» takes all of it away and brings the model's own pieces back, and the note
+//    says the furniture is not part of the design;
+//  - a ceiling is drawn only under a whole building: an opened storey shows its rooms.
+const assert=require('node:assert/strict');
+const PW=require('../../tools/pw_chromium.js');
+const G=require('./lib_guest_browser.cjs');
+const ORIGIN='https://acs-guest-staging.test';
+
+const state=page=>page.evaluate(()=>window.ACS.stagingState());
+async function view(page){
+ return page.evaluate(async()=>{
+  const W=await import('/app/ui/workspace-ui-wiring.js');
+  let scene=Object.values(W.registry).flatMap(r=>r.meshes)[0];while(scene.parent)scene=scene.parent;
+  const group=scene.getObjectByName('PQ_GUEST_STAGING'),out={inScene:!!group,levels:0,shownLevels:0,ceilings:0,shownCeilings:0,model:0,objShown:0,objAll:0,lightShown:0,lightAll:0,marked:true};
+  if(group)for(const level of group.children){
+   out.levels++;if(level.visible)out.shownLevels++;
+   for(const mesh of level.children){
+    if(!(mesh.userData.presentationOnly&&mesh.userData.presentation_context&&mesh.name.startsWith('PQ_')))out.marked=false;
+    if(mesh.userData.ceiling&&mesh.userData.surface!=='pool'){out.ceilings++;   // pools of lamp light are a night matter
+     if(level.visible&&mesh.visible)out.shownCeilings++;}
+   }
+  }
+  for(const layer in W.registry)for(const mesh of W.registry[layer].meshes){
+   out.model++;if(mesh.userData.staging||String(mesh.name).startsWith('PQ_'))out.marked=false;
+   if(layer==='OBJ'){out.objAll++;if(mesh.visible)out.objShown++;}
+   if(layer==='LIGHT'){out.lightAll++;if(mesh.visible)out.lightShown++;}
+  }
+  const button=document.getElementById('guestStaging'),note=document.getElementById('guestStagingNote');
+  return {...out,button:{hidden:button.hidden,text:button.textContent.trim(),pressed:button.getAttribute('aria-pressed')},note:{hidden:note.hidden,text:note.textContent.trim()}};
+ });
+}
+const ready=page=>page.waitForFunction(()=>{const s=window.ACS.stagingState?.();return s&&s.ready&&!s.pending;},null,{timeout:60000});
+
+(async()=>{
+ const browser=await PW.launch();
+ try{
+  for(const size of G.SIZES){
+   const {context}=await G.guestContext(browser,size,ORIGIN);
+   context.setDefaultTimeout(90000);
+   const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
+   await G.leaveLanding(page);
+   await ready(page);
+   await page.evaluate(()=>window.ACS.guestView('interior'));   // inside the whole building, its roof on
+   const first=await state(page),drawn=await view(page);
+   assert.ok(first.on&&first.items>100&&first.triangles>10000,`${size.name}: the example building is furnished: ${JSON.stringify(first)}`);
+   assert.ok(first.meshes<=90,`${size.name}: furniture is batched into few meshes: ${first.meshes}`);
+   assert.equal(first.scheme,'warm');
+   assert.ok(drawn.inScene&&drawn.marked&&drawn.levels>=3&&drawn.shownLevels===drawn.levels,`${size.name}: staging stands in the scene, marked as presentation: ${JSON.stringify(drawn)}`);
+   assert.ok(first.hidden>0&&drawn.objShown<drawn.objAll,`${size.name}: the design's own furniture is drawn once (${first.hidden} named, ${drawn.objShown} of ${drawn.objAll} boxes shown)`);
+   assert.ok(drawn.ceilings>0&&drawn.shownCeilings===drawn.ceilings,`${size.name}: ceilings are drawn under the whole building: ${drawn.shownCeilings} of ${drawn.ceilings}`);
+   assert.ok(first.lights>0&&drawn.lightAll>=first.lights&&drawn.lightShown===drawn.lightAll-first.lights,
+    `${size.name}: the design's light points are drawn as fittings, their plain markers aside (${first.lights} points, ${drawn.lightShown} of ${drawn.lightAll} markers shown)`);
+   assert.deepEqual(drawn.button,{hidden:false,text:'إخفاء الأثاث',pressed:'true'});
+   assert.equal(drawn.note.hidden,false);assert.match(drawn.note.text,/للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته/);
+
+   // hide: everything goes, the model's own pieces come back
+   await page.evaluate(()=>document.getElementById('guestStaging').click());
+   const off=await state(page),hidden=await view(page);
+   assert.equal(off.on,false);assert.equal(hidden.shownLevels,0,`${size.name}: no furniture is drawn once hidden`);
+   assert.ok(hidden.objShown>drawn.objShown&&hidden.objShown===hidden.objAll,`${size.name}: the design's own pieces are back (${drawn.objShown} -> ${hidden.objShown} of ${hidden.objAll} part boxes, ${first.hidden} pieces)`);
+   assert.equal(hidden.lightShown,hidden.lightAll,`${size.name}: the design's light markers are back: ${hidden.lightShown} of ${hidden.lightAll}`);
+   assert.deepEqual(hidden.button,{hidden:false,text:'إظهار الأثاث',pressed:'false'});assert.equal(hidden.note.hidden,true);
+   assert.equal(hidden.model,drawn.model,`${size.name}: the model's own meshes are the same set`);
+   await page.evaluate(()=>document.getElementById('guestStaging').click());
+   assert.equal((await state(page)).on,true);assert.equal((await view(page)).shownLevels,drawn.levels);
+
+   // an opened storey: the ceiling goes with the storey above
+   await page.evaluate(()=>window.ACS.guestView('cutaway','F0'));
+   const cut=await view(page);
+   assert.equal(cut.shownCeilings,0,`${size.name}: an opened storey shows its rooms, not a ceiling`);
+   assert.ok(cut.lightShown>0,`${size.name}: with no ceiling drawn, the opened storey shows the design's own light markers: ${cut.lightShown}`);
+   assert.ok(cut.shownLevels>=1&&cut.shownLevels<cut.levels,`${size.name}: only the opened storey's furniture is drawn: ${cut.shownLevels} of ${cut.levels}`);
+
+   // a new model: the old furniture leaves at once and the new set waits for the first frames
+   const pending=await page.evaluate(async()=>{
+    const W=await import('/app/ui/workspace-ui-wiring.js'),model=JSON.parse(JSON.stringify(W.lastBuilding));
+    window.ACS.setModel(model);
+    let scene=Object.values(W.registry).flatMap(r=>r.meshes)[0];while(scene.parent)scene=scene.parent;
+    return {state:window.ACS.stagingState(),inScene:!!scene.getObjectByName('PQ_GUEST_STAGING')};
+   });
+   assert.ok(pending.state.pending&&!pending.state.ready&&!pending.inScene,`${size.name}: furniture is built after the model's first frames: ${JSON.stringify(pending)}`);
+   await ready(page);
+   assert.equal((await state(page)).items,first.items,`${size.name}: the same model is furnished the same way`);
+   assert.deepEqual(errors,[],`${size.name}: no page errors: ${errors.join(' | ')}`);
+   console.log(`PASS ${size.name}: boxes ${drawn.objShown}->${hidden.objShown}/${hidden.objAll}; ${first.items} items, ${first.triangles} triangles in ${first.meshes} meshes; hide, show, cutaway and reload hold`);
+   await context.close();
+  }
+ }finally{await browser.close();}
+})().catch(e=>{console.error('FAIL',String(e&&e.stack||e).split('\n').slice(0,6).join('\n'));process.exit(1);});
