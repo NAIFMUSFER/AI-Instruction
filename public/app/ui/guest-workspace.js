@@ -614,8 +614,8 @@ async function openGuestWorkspace() {
       if(interactionEpoch===0)saveStatus.textContent='استعادة المسودة مستمرة…';
     },1500);
     const recovered = await recovery;
-    const recoveredModel = recovered?.ok && recovered.project?.model;
-    if (!recoveredModel && recovered?.code !== 'NO_RECORDS') {
+    const savedModel = recovered?.ok && recovered.project?.model;
+    if (!savedModel && recovered?.code !== 'NO_RECORDS') {
       failedRecovery();
       return;
     }
@@ -625,6 +625,13 @@ async function openGuestWorkspace() {
       markUnsaved();
       return;
     }
+    // The engine's demo building was this page's example before the apartment sample.
+    // Saved then, it is nobody's project (the owner's phone, 2026-12-05: it came back
+    // under «متابعة مشروعي», its rooms unnamed and apart). Today's example is already
+    // drawn and stays; it is saved over the old one like any first visit's. An apartment
+    // sample that differs from today's is restored as before: the visitor may have
+    // changed it.
+    const recoveredModel = !namedDraft && savedModel && A.isEngineDemo?.(savedModel) ? null : savedModel;
     if (recoveredModel) {
       restoring = true;
       try { A.setModel(recoveredModel); } finally { restoring = false; }
