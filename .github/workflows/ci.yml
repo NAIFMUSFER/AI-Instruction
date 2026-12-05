@@ -860,6 +860,7 @@ jobs:
             tests/remediation/test_plan_pdf_export.py \
             tests/remediation/test_site_features_drawings.py \
             tests/remediation/test_geometry_delivery.py \
+            tests/remediation/test_gltf_compact_layout.py \
             tests/remediation/test_geometry_independent_readers.py \
             tests/remediation/test_courtyard_slab_pieces.py \
             tests/remediation/test_guest_apartment_approval.py \
@@ -922,6 +923,7 @@ jobs:
             tests/remediation/test_realism.mjs \
             tests/remediation/test_navigable_realism.mjs \
             tests/remediation/test_walk_stairs.mjs \
+            tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_launch_plan_view.mjs \

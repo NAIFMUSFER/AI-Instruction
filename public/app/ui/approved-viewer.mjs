@@ -505,7 +505,12 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const marker=original.extras.acs_plan_baseline;
   const objectSources=await approvedObjectSources(bytes,marker,options.receipt,revisionId);
   if(!current())return()=>{};
-  const gltf=await new GLTFLoader().parseAsync(buffer,'');
+  // A file this browser's loader cannot read is told apart from every other failure
+  // (no WebGL, a lost context): the page then asks once for the same approved version
+  // in the legacy file layout (acs_compiler GLTF_LAYOUTS). Nothing is generated again.
+  let gltf;
+  try{gltf=await new GLTFLoader().parseAsync(buffer,'');}
+  catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف 3D على هذا الجهاز.'),{code:'MODEL_UNREADABLE',cause});}
   if(!current()){releaseObject(gltf.scene);return()=>{};}
   const scene=new THREE.Scene();scene.background=new THREE.Color('#dce5e9');scene.add(gltf.scene);
   const bounds=new THREE.Box3().setFromObject(gltf.scene);

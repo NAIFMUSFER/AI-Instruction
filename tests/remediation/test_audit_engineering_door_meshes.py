@@ -193,7 +193,10 @@ class SharedDoorMeshes(unittest.TestCase):
             a = g["accessors"][prim["attributes"]["POSITION"]]
             v = g["bufferViews"][a["bufferView"]]
             raw = base64.b64decode(g["buffers"][0]["uri"].split(",")[1])
-            return (raw[v["byteOffset"]:v["byteOffset"]+v["byteLength"]],
+            # The part's own positions: its accessor's bytes, wherever the file's
+            # layout puts them in the view (acs_compiler GLTF_LAYOUTS).
+            start = v["byteOffset"] + a.get("byteOffset", 0)
+            return (raw[start:start + a["count"] * 12],
                     {s["opening_id"] for s in n["extras"]["acs_opening_sources"]})
         self.assertEqual(content(first), content(second))
 

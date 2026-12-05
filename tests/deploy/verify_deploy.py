@@ -918,7 +918,7 @@ for t in ARTIFACT_WORKERS:
     chk('the approved-artifact worker %s is packaged' % t, t in image_files)
 chk('artifact compilation resolves an exact stored approval before deriving files',
     'ws.handoff(rid)' in rd('acs_workspace_service.py')
-    and 'compile_approved_baseline(ws, rid, path)' in rd('acs_workspace_service.py'))
+    and 'compile_approved_baseline(ws, rid, path, gltf_layout=layout)' in rd('acs_workspace_service.py'))
 # رفقاء طبقة التأليف: شيفرة مرجعية تعيش حيث تعيش مرآة التأليف في المتصفّح، ولا
 # تُشحَن في صورة الخادوم. تُصنَّف صراحةً، ويُثبَت أدناه أن الخادوم لا يصل إليها.
 AUTHORING_COMPANIONS = ['acs_engineering_approval.py']

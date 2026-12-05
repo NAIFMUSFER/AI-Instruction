@@ -1373,11 +1373,17 @@ def added_findings(before, after):
 
 
 def artifact(store, project_id, actor_id, command):
-    command = checked_command(command, {"revision_id", "format", "level_index"})
+    command = checked_command(command, {"revision_id", "format", "level_index", "layout"})
     ws = workspace(store, project_id, actor_id)
     rid, fmt = command.get("revision_id"), command.get("format")
     if fmt not in {"svg", "dxf", "pdf", "ifc", "gltf", "review", "model"}:
         raise PlanError("INVALID_FORMAT", "صيغة التصدير غير مدعومة.")
+    # The approved 3D file's layout (acs_compiler.GLTF_LAYOUTS): the page asks for
+    # "legacy" once when its loader could not read the compact file. Same approved
+    # version, same parts and numbers; nothing is generated or changed.
+    layout = command.get("layout")
+    if layout is not None and (fmt != "gltf" or layout not in ("compact", "legacy")):
+        raise PlanError("INVALID_FORMAT", "تخطيط ملف 3D غير مدعوم.")
     if fmt == "review":
         from tools.acs_plan_review_packet import build_review_packet
         raw = canonical(build_review_packet(ws, rid)).encode("utf-8")
@@ -1416,7 +1422,7 @@ def artifact(store, project_id, actor_id, command):
             receipt = export_approved_ifc(ws, rid, path)
         else:
             from tools.acs_plan_handoff import compile_approved_baseline
-            receipt = compile_approved_baseline(ws, rid, path)
+            receipt = compile_approved_baseline(ws, rid, path, gltf_layout=layout)
         if path.stat().st_size > 12 * 1024 * 1024:
             raise PlanError("INPUT_LIMIT", "ملف التصدير أكبر من حد التسليم المباشر.")
         raw = path.read_bytes()
@@ -1456,7 +1462,7 @@ def artifact_from_snapshot(snapshot, command):
 
 
 def isolated_artifact(store, project_id, actor_id, command):
-    checked_command(command, {"revision_id", "format", "level_index"})
+    checked_command(command, {"revision_id", "format", "level_index", "layout"})
     snapshot = store.workspace_snapshot(project_id, actor_id=actor_id)
     from acs_generation_job import default_runner
     result = default_runner().run("acs_workspace_service:artifact_from_snapshot", {

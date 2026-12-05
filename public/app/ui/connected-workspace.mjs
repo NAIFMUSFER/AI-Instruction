@@ -2026,14 +2026,14 @@ function bytes64(str){
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
 // («كل الأدوار»): the SVG stacks the sheets, the DXF puts each floor on its own
 // L0-/L1- layers. The single-floor file of the floor on screen stays as it was.
-async function exportFile(format, display=false, allLevels=false){
+async function exportFile(format, display=false, allLevels=false, layout=null){
   const revisionId=state?.revision_id, epoch=revisionEpoch;
   if(!revisionId)return;
   const levelIndex=allLevels&&['svg','dxf'].includes(format)?'all':packet.projections[Number($('cwLevel').value)||0].level_index;
   if(display)clearViewer();
   const viewEpoch=viewerEpoch;
   const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&(!display||(viewerEpoch===viewEpoch&&activeStep===4));
-  const data=await api({action:'artifact',format,revision_id:revisionId,level_index:levelIndex});
+  const data=await api({action:'artifact',format,revision_id:revisionId,level_index:levelIndex,...(layout?{layout}:{})});
   if(!current())return;
   const bytes=bytes64(data.data_base64);
   await verifyArtifactDelivery(data, bytes, format, packet.revision, levelIndex);
@@ -2047,7 +2047,12 @@ async function exportFile(format, display=false, allLevels=false){
       if(!current()){dispose?.();return;}
       viewerDispose=dispose;host.dataset.revision=revisionId;$('cwShow3D').hidden=true;photoreal(host,'approved',revisionId);
       status('هذا مجسّم النسخة المعتمدة نفسها. الإضاءة والخامات للعرض فقط ولا تغيّر المخطط.');
-    }catch(error){if(current()){showViewerFallback(host,ownerMessage(error?.code,error?.message,'تعذّر عرض النموذج ثلاثي الأبعاد على هذا الجهاز.'));throw error;}}
+    }catch(error){
+      // The compact 3D file that this browser's loader could not read: once, the same
+      // approved version in the legacy file layout. No new design, no new version.
+      if(current()&&error?.code==='MODEL_UNREADABLE'&&!layout)return exportFile(format,display,allLevels,'legacy');
+      if(current()){showViewerFallback(host,ownerMessage(error?.code,error?.message,'تعذّر عرض النموذج ثلاثي الأبعاد على هذا الجهاز.'));throw error;}
+    }
   }else{
     // One file per tap, named in ASCII with its extension: «ACS-V7-L0.svg»,
     // «ACS-V7-plan-all-floors.pdf» (live 2026-11-30: «مخطط-الدور-الأرضي-V7.svg» was

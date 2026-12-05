@@ -1087,6 +1087,40 @@ class WorkspaceLifecycle(unittest.TestCase):
         worker=S.artifact_from_snapshot(self.store.workspace_snapshot(PROJECT,actor_id=ACTOR),{'action':'artifact','revision_id':rid,'format':'model'})
         self.assertEqual(base64.b64decode(worker['data_base64']),raw,'the same bytes through the isolated worker')
 
+    def test_approved_3d_is_delivered_in_either_file_layout_of_the_same_version(self):
+        """Owner brief 2026-12-05: the approved glTF is compact by default; the page
+        asks for the legacy layout once when its loader could not read it. Both are
+        the same approved version, part for part; no other value is taken, and no
+        other format takes one."""
+        rid=self.generate()
+        execute_persisted_plan_command(self.store,PROJECT,{'action':'approve','expected_head':rid,'confirmed':True,
+                                       'acknowledge_concept_only':True},actor_id=ACTOR,verifier=S.existing_geometry_verifier)
+        ask=lambda **extra:S.artifact(self.store,PROJECT,ACTOR,{'action':'artifact','revision_id':rid,'format':'gltf',**extra})
+        files={}
+        for name,extra in (('default',{}),('compact',{'layout':'compact'}),('legacy',{'layout':'legacy'})):
+            result=ask(**extra);raw=base64.b64decode(result['data_base64'])
+            self.assertEqual([result['receipt']['artifact_bytes'],result['receipt']['artifact_sha256']],[len(raw),hashlib.sha256(raw).hexdigest()])
+            self.assertEqual([result['revision_id'],result['receipt']['revision_id'],result['mime']],[rid,rid,'model/gltf+json'])
+            files[name]=(json.loads(raw),result['receipt'])
+        self.assertEqual(files['default'][0],files['compact'][0],'compact is what the page gets unasked')
+        compact,legacy=files['compact'][0],files['legacy'][0]
+        self.assertEqual(len(legacy['bufferViews']),4*len(legacy['nodes']));self.assertLessEqual(len(compact['bufferViews']),5)
+        self.assertEqual([compact[key] for key in ('nodes','materials','scenes','extras')],[legacy[key] for key in ('nodes','materials','scenes','extras')])
+        same=lambda receipt:{key:value for key,value in receipt.items() if key not in ('artifact_bytes','artifact_sha256','compiler_buffer_bytes')}
+        self.assertEqual(same(files['compact'][1]),same(files['legacy'][1]),'one approval, one receipt but the file')
+        self.assertLess(files['compact'][1]['artifact_bytes'],.75*files['legacy'][1]['artifact_bytes'])
+        for bad in ({'layout':'draco'},{'layout':''},{'layout':['legacy']},{'layout':'legacy','format':'ifc'},{'layout':'legacy','format':'model'}):
+            with self.assertRaises(PlanError) as refused:ask(**bad)
+            self.assertEqual(refused.exception.code,'INVALID_FORMAT',bad)
+        snapshot=self.store.workspace_snapshot(PROJECT,actor_id=ACTOR)
+        worker=S.artifact_from_snapshot(snapshot,{'action':'artifact','revision_id':rid,'format':'gltf','layout':'legacy'})
+        self.assertEqual(json.loads(base64.b64decode(worker['data_base64']))['accessors'],legacy['accessors'],'the same layout through the isolated worker')
+        self.assertEqual(S.artifact_from_snapshot(snapshot,{'action':'artifact','revision_id':rid,'format':'gltf','layout':'draco'})['artifact_error']['code'],'INVALID_FORMAT')
+        with patch('acs_generation_job.default_runner') as factory:
+            factory.return_value.run.return_value=worker
+            S.isolated_artifact(self.store,PROJECT,ACTOR,{'action':'artifact','revision_id':rid,'format':'gltf','layout':'legacy'})
+            self.assertEqual(factory.return_value.run.call_args[0][1]['command']['layout'],'legacy','the layout reaches the worker')
+
     def test_artifact_validation_survives_worker_boundary(self):
         rid=self.generate()
         snapshot=self.store.workspace_snapshot(PROJECT,actor_id=ACTOR)
