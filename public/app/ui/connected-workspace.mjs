@@ -19,7 +19,7 @@ import {sizeLabel} from '../core/room-dimensions.mjs';
 export const VIEWER_UNAVAILABLE='تعذّر تحميل العرض ثلاثي الأبعاد الآن. تحقق من الاتصال ثم اضغط عرض 3D مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
 let viewerModule=null;
 async function viewerRoute(){
-  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/staging.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
+  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/staging.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
   try{return await viewerModule;}
   catch(error){
     viewerModule=null;   // a later press tries again
@@ -2188,7 +2188,7 @@ async function exportFile(format, display=false, allLevels=false){
   const {data,bytes}=file;
   if(display){
     const host=$('cwViewer');host.hidden=false;
-    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:file.data.receipt,assumptions:state?.planning_assumptions,
+    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:file.data.receipt,assumptions:state?.planning_assumptions,roomSizes:state?.room_sizes?.clear,
       onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
       onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
     try{

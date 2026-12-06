@@ -8,6 +8,11 @@ import {streetFront} from './album-views.mjs';
 // since launch round 3 (L3-8) for the designer's model; the approved model's viewer draws none.
 import {seedOf,stageBuilding} from '../render/staging-plan.mjs';
 import {createStaging} from '../render/staging.mjs';
+// Launch round 4: the walks' one pace and one Esc (L4-5), the visitor's tap rule for a room's
+// card (room tap), and the clear size the card shows, as the visitor's card shows it.
+import {createTapTracker} from './tap-gesture.mjs';
+import {WALK_SPEED,walkEscape} from './walk-rules.mjs';
+import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,createRefiner,TIER_ORDER,
@@ -254,6 +259,98 @@ export function declutterLabels(candidates,gap=4){
 }
 function element(tag,text,host,className){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(className)node.className=className;if(host)host.append(node);return node;}
 
+// --------------------------------------------------------------- room card ----
+// Launch round 4 (room tap): the visitor's tour opens a room's card on the first tap on a
+// room (ui/guest-room-card.mjs); the designer's model opened nothing and the approved model
+// only an element's card («جدار · …»). Both viewers now open the room's card: its name, its
+// storey, its area and its clear size, in the visitor's words (core/room-dimensions.mjs
+// roomCardLines). ✕, Esc, a tap away from the rooms, a walk or another view closes it.
+// action: an optional {label, run} button (the approved model's «تفاصيل هندسية»).
+// Presentation only: nothing here writes to the model.
+export function createRoomCard(stage,{onClose=null}={}){
+  const card=element('section',null,stage,'cw-room-card');card.hidden=true;card.setAttribute('aria-live','polite');
+  card.style.cssText='position:absolute;inset-block-end:12px;inset-inline-start:12px;z-index:4;width:min(300px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;box-sizing:border-box;padding:10px 12px;border:1px solid #c8cbc3;border-radius:12px;background:#fbfaf6;color:#213c40;font:14px/1.5 system-ui,sans-serif;text-align:start;box-shadow:0 7px 22px #21393033';
+  const head=element('header',null,card);head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px';
+  const name=element('h3',null,head);name.style.cssText='margin:0;padding:0;border:0;font-size:1.05rem;color:inherit';
+  const close=element('button','✕',head);close.type='button';close.setAttribute('aria-label','إغلاق بطاقة الغرفة');
+  const buttonStyle='min-height:44px;min-width:44px;padding:4px 12px;border:1px solid #a0b1ab;border-radius:8px;background:#fffdf8;color:#1e383a;font:inherit;cursor:pointer';
+  close.style.cssText='flex:none;'+buttonStyle;
+  const where=element('p',null,card);where.style.cssText='margin:2px 0 6px;color:#34594d';
+  const list=element('dl',null,card);list.style.cssText='display:flex;gap:16px;margin:4px 0';
+  const fact=label=>{const row=element('div',null,list);element('dt',label,row).style.cssText='color:#4a5c53;font-size:12px';const value=element('dd',null,row);value.style.cssText='margin:0;font-weight:700;font-size:15px';return value;};
+  const area=fact('المساحة'),size=fact('الأبعاد');size.dir='rtl';
+  const basis=element('p',null,card);basis.style.cssText='margin:2px 0 0;color:#4a5c53;font-size:12px';
+  const more=element('button',null,card);more.type='button';more.style.cssText='margin-top:8px;'+buttonStyle;more.hidden=true;
+  // onClose(facts, reason): 'close' (✕ or Esc), 'action' (its button), 'drop' (the viewer let it go).
+  let shown=null,run=null;
+  const hide=(reason='drop')=>{if(card.hidden)return;card.hidden=true;const was=shown;shown=null;run=null;onClose?.(was,reason);};
+  close.addEventListener('click',()=>hide('close'));
+  more.addEventListener('click',()=>{const action=run;hide('action');action?.();});
+  // Esc closes the card first (a walk's Esc waits for it: ui/walk-rules.mjs).
+  const key=event=>{if(event.key==='Escape'&&!card.hidden&&!event.defaultPrevented&&!document.querySelector('dialog[open]')){event.preventDefault();hide('close');}};
+  document.addEventListener('keydown',key);
+  return {
+    show(facts,action=null){
+      name.textContent=facts.name;where.textContent=facts.floor||'';where.hidden=!facts.floor;area.textContent=facts.area;size.textContent=facts.size;basis.textContent=facts.basis;
+      card.setAttribute('aria-label','بطاقة '+facts.name);more.hidden=!action;more.textContent=action?.label||'';run=action?.run||null;
+      shown=facts;card.hidden=false;return true;
+    },
+    hide:()=>hide('drop'),get shown(){return shown;},element:card,
+    dispose(){document.removeEventListener('keydown',key);card.remove();},
+  };
+}
+// The room of a storey at a tapped point: the plan rooms ({x,z,w,d,...}) holding the point,
+// the smallest first (a room inside a hall); a tap on a wall looks just short of it, on the
+// tapper's side, then just past it (an outside wall seen from the street: the room behind it).
+// point, toward: the hit point and the way back to the eye ([x,z] unit vector).
+export function roomAtTap(rooms,point,toward){
+  const inside=(x,z)=>rooms.filter(r=>x>r.x-1e-6&&x<r.x+r.w+1e-6&&z>r.z-1e-6&&z<r.z+r.d+1e-6).sort((a,b)=>a.w*a.d-b.w*b.d)[0]||null;
+  for(const step of [.05,-.4]){const room=inside(point.x+toward[0]*step,point.z+toward[1]*step);if(room)return room;}
+  return null;
+}
+// Launch round 4 (L4-4): the designer's interior views stood where its cameras stand. On
+// «إطلاق2-فيلا» a phone saw «الصالة» as one flat brown: on the phone's narrow lens a piece or a
+// wall a step ahead was all the view. An interior view now stands in its room: inside the
+// plan's rectangle at least VIEW_CLEAR from its walls and from what stands at eye height (a
+// wardrobe, a shelf, a tall plant), with open room ahead (VIEW_OPEN, or half the diagonal of a
+// small room). The designer's own camera is kept when it is all that, its height and heading
+// too; else the spot nearest it that is, looking across the room to its farthest corner, 1.2 m
+// up, as the approved model's «داخلي» and the album's living-room view look.
+// room {x,z,w,d}; eye {x,y,z}; look {x,y,z}, a unit vector; pieces [{minX,minZ,maxX,maxZ}] that
+// stand at eye height; ahead(x,z,dx,dz,far): the open distance along (dx,dz) at eye height;
+// floor: the floor under the room. Returns {eye, look, moved}.
+export const VIEW_CLEAR=.6,VIEW_OPEN=2;
+export function roomViewpoint(room,eye,look,{pieces=[],ahead=()=>Infinity,floor=0,height=WALK_EYE}={}){
+  const inset=Math.max(.05,Math.min(VIEW_CLEAR,room.w/2-.05,room.d/2-.05));
+  const x0=room.x+inset,x1=room.x+room.w-inset,z0=room.z+inset,z1=room.z+room.d-inset;
+  const need=Math.min(VIEW_OPEN,Math.hypot(room.w,room.d)/2),apart=Math.min(VIEW_CLEAR,inset);
+  const gap=(x,z)=>pieces.reduce((n,c)=>Math.min(n,Math.hypot(Math.max(c.minX-x,0,x-c.maxX),Math.max(c.minZ-z,0,z-c.maxZ))),Infinity);
+  const inRoom=(x,z)=>x>=x0-1e-9&&x<=x1+1e-9&&z>=z0-1e-9&&z<=z1+1e-9;
+  const open=(x,z,d)=>ahead(x,z,d.x,d.z,need)>=need-1e-9;
+  const flat=Math.hypot(look.x,look.z),heading=flat>.2?{x:look.x/flat,z:look.z/flat}:null;
+  if(heading&&inRoom(eye.x,eye.z)&&gap(eye.x,eye.z)>=apart-1e-9&&open(eye.x,eye.z,heading))return {eye:{x:eye.x,y:eye.y,z:eye.z},look:{x:look.x,y:look.y,z:look.z},moved:false};
+  const y=floor+height,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+  // Across the room: to its farthest corner, 1.2 m above the floor.
+  const across=(x,z)=>{
+    const cx=x-room.x<room.x+room.w-x?room.x+room.w:room.x,cz=z-room.z<room.z+room.d-z?room.z+room.d:room.z;
+    const dx=cx-x,dz=cz-z,dy=floor+1.2-y,len=Math.hypot(dx,dy,dz)||1,h=Math.hypot(dx,dz)||1;
+    return {look:{x:dx/len,y:dy/len,z:dz/len},flat:{x:dx/h,z:dz/h}};
+  };
+  const mx=(x0+x1)/2,mz=(z0+z1)/2;
+  const spots=[[clamp(eye.x,x0,x1),clamp(eye.z,z0,z1)],[x0,z0],[x1,z0],[x0,z1],[x1,z1],[mx,z0],[mx,z1],[x0,mz],[x1,mz],[mx,mz]]
+    .map(([x,z])=>({x,z,away:Math.hypot(x-eye.x,z-eye.z),gap:gap(x,z)})).sort((a,b)=>a.away-b.away);
+  let best=null;
+  for(const spot of spots){
+    // The designer's heading where it is open from there, else across the room.
+    const view=heading&&open(spot.x,spot.z,heading)?{look:{x:look.x,y:look.y,z:look.z},flat:heading}:across(spot.x,spot.z);
+    const free=spot.gap>=apart-1e-9,seen=open(spot.x,spot.z,view.flat);
+    if(free&&seen)return {eye:{x:spot.x,y,z:spot.z},look:view.look,moved:true};
+    const score=(free?2:0)+(seen?1:0)+Math.min(spot.gap,VIEW_CLEAR)/VIEW_CLEAR*.5;
+    if(!best||score>best.score)best={score,eye:{x:spot.x,y,z:spot.z},look:view.look};
+  }
+  return {eye:best.eye,look:best.look,moved:true};
+}
+
 // ----------------------------------------------------------------- walking ----
 // Walking at eye level, in both viewers. One thumb is enough on a phone: the round
 // pad (bottom right, under the right thumb) walks forward and back when pushed up
@@ -434,7 +531,7 @@ export function walkAdvice(touch){
 // too); collide(feet,to) and ahead(feet,...) get the feet on that floor. The eye rises
 // and falls to it smoothly, as one's head does on a stair, and rests 1.6 m above it.
 // sight(feet,dx,dz,far): what rises above the eye ahead (keepSight); exit(): Esc ends the walk.
-function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=1.6,collide=null,ground=null,pick=null,ahead=null,sight=null,exit=null,onFrame,onRest}){
+function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=WALK_SPEED,collide=null,ground=null,pick=null,ahead=null,sight=null,exit=null,onFrame,onRest}){
   const feet=start.clone(),keys=new Set(),stick={x:0,y:0,on:false},presses=new Map();
   let yaw=startYaw,pitch=0,vx=0,vz=0,turn=0,frame=0,last=0,drag=null,target=null,stuck=0,steps=0,frames=0,longest=0;
   // support: the floor the feet stand on (found at every move); feet.y eases to it.
@@ -479,8 +576,10 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   };
   const field=event=>event.target?.closest?.('input,select,textarea');
   const keyDown=event=>{
-    // Esc ends the walk, as «إنهاء التجول» does (launch test round 3, L3-20).
-    if(event.key==='Escape'&&exit&&!field(event)&&!event.defaultPrevented){event.preventDefault();exit();return;}
+    // Esc ends the walk, as «إنهاء التجول» does (launch test round 3, L3-20), by the rule all
+    // three walks share (ui/walk-rules.mjs; round 4, L4-5): a room's card open over the walk
+    // takes Esc first.
+    if(exit&&walkEscape(event)){event.preventDefault();exit();return;}
     if(field(event)||!/^(Arrow(Up|Down|Left|Right)|Key[WASDQE]|Shift(Left|Right))$/.test(event.code))return;
     if(!/^Shift/.test(event.code))event.preventDefault();if(!keys.has(event.code))press(event.code,event);keys.add(event.code);target=null;armHint();wake();
   };
@@ -1014,11 +1113,17 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const roofNote=element('span','السقف غير موجود في الملف المعتمد',badge,'av-roof-note');
   roofNote.hidden=Boolean(roofLevels.size||kinds.has('ROOF'));
   const inspector=element('div',null,stage,'av-inspector');inspector.setAttribute('role','status');inspector.setAttribute('aria-live','polite');inspector.hidden=true;
+  // Launch round 4 (room tap): a tap on a room opens its card (createRoomCard), over the element's
+  // card, which stays one button away («تفاصيل هندسية»). ✕ or Esc on it chooses nothing, as ✕ on
+  // the element's card does. roomChoice: the room of the card, which «داخلي» then looks into.
+  let roomChoice=null;
+  const roomCard=createRoomCard(stage,{onClose:(facts,reason)=>{if(reason==='close')select(null);}});
   const roomTitle=(level,room)=>options.projections?.find(p=>p.level_index===level)?.primitives?.find(p=>p.source?.room_id===room)?.label||(room?roomNameFromId(room):'الموقع');
   const levelTitle=level=>level===null?'لا يحمل معرّف دور':roofLevels.has(level)?roofTitle(level):storeyName(level);
   // Tapping shows a small card with the Arabic room name; ids only in the engineer view.
   function showInfo(title,detail){
     inspector.replaceChildren();if(!title){inspector.hidden=true;return null;}
+    roomCard.hide();
     const head=element('div',null,inspector,'av-info-head');element('strong',title,head);
     const close=element('button','✕',head,'av-info-close');close.type='button';close.setAttribute('aria-label','إغلاق البطاقة');close.addEventListener('click',()=>select(null));
     if(detail)element('span',detail,inspector);inspector.hidden=false;return inspector;
@@ -1163,6 +1268,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function detailMeshes(object){return groups.get(object.userData.acsDetailGroup)||[object];}
   function detailBounds(object){const box=new THREE.Box3();for(const mesh of detailMeshes(object))box.union(new THREE.Box3().setFromObject(mesh));return box;}
   function chosenRoom(){
+    if(roomChoice&&roomBounds.has(roomChoice))return roomBounds.get(roomChoice);
     if(selected){const identity=selected.userData.acsViewerIdentity;const match=roomBounds.get(identity.level+'|'+identity.room);if(match)return match;}
     return [...roomBounds.values()].filter(row=>floors.value==='all'?!isRoofRow(row):row.identity.level===Number(floors.value)).sort((a,b)=>{const x=a.box.getSize(new THREE.Vector3()),y=b.box.getSize(new THREE.Vector3());return y.x*y.z-x.x*x.z;})[0];
   }
@@ -1246,7 +1352,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     }
     start.y=groundAt(start.x,start.z,start.y+.2).y;
     camera.fov=camera.aspect<1?70:60;camera.updateProjectionMatrix();controls.enabled=false;
-    walker=createWalker({camera,stage,canvas,start,yaw,speed:THREE.MathUtils.clamp(extent/25,1.6,4),
+    walker=createWalker({camera,stage,canvas,start,yaw,speed:WALK_SPEED,
       collide:(feet,to)=>walkStep(feet,to,body(feet.y),.28,(x,z)=>away(x,z,feet.y)||!stairClear(x,z,feet.y,stairs,floorAt(x,z,feet.y))),ground:floorAt,pick:pickGround,
       ahead:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y),far),
       sight:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y).filter(b=>b.max.y>feet.y+WALK_EYE),far),exit:()=>stopWalk(),
@@ -1350,13 +1456,19 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   }
   function onSide(mesh,dir){const box=new THREE.Box3().setFromObject(mesh),probe=dir.x?(dir.x>0?envelope.max.x-box.max.x:box.min.x-envelope.min.x):(dir.z>0?envelope.max.z-box.max.z:box.min.z-envelope.min.z);return Math.abs(probe)<.65;}
   function onFront(mesh){const box=new THREE.Box3().setFromObject(mesh),probe=front.x?(front.x>0?envelope.max.x-box.max.x:box.min.x-envelope.min.x):(front.z>0?envelope.max.z-box.max.z:box.min.z-envelope.min.z);return Math.abs(probe)<.65;}
-  function select(object,draw=true){
+  // The outline of the choice: an element's parts, or a room's box while its card is open.
+  function mark(box){
     if(selectionBox){scene.remove(selectionBox);selectionBox.geometry.dispose();selectionBox.material.dispose();selectionBox=null;}
+    if(!box)return;
+    selectionBox=new THREE.Box3Helper(box,0x078bba);selectionBox.material.depthTest=false;selectionBox.material.toneMapped=true;selectionBox.material.transparent=true;selectionBox.userData.presentationOnly=true;selectionBox.renderOrder=10;scene.add(selectionBox);
+  }
+  function select(object,draw=true){
+    mark(null);roomCard.hide();roomChoice=null;
     selected=object;
     const bound=object?.userData.acsApprovedObjectSource;
     if(current())options.onSelectObject?.(bound?{revision_id:revisionId,model_hash:marker.model_hash,...bound,source:{...bound.source}}:null);
     if(!object){showInfo(null);if(draw)render();return;}
-    telemetry.detailGroupSize=detailMeshes(object).length;selectionBox=new THREE.Box3Helper(detailBounds(object),0x078bba);selectionBox.material.depthTest=false;selectionBox.material.toneMapped=true;selectionBox.material.transparent=true;selectionBox.userData.presentationOnly=true;selectionBox.renderOrder=10;scene.add(selectionBox);
+    telemetry.detailGroupSize=detailMeshes(object).length;mark(detailBounds(object));
     const identity=object.userData.acsViewerIdentity;
     const source=options.projections?.find(p=>p.level_index===identity.level)?.primitives?.find(p=>p.source?.room_id===identity.room);
     const site=object.userData.acsSiteFeature;
@@ -1372,9 +1484,45 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     stopTour();tourIndex=0;select(null,false);preset(tourViews[0]);tourButton.setAttribute('aria-pressed','true');telemetry.presentation.tour=true;
     tour=setInterval(()=>{if(disposed||lost||document.hidden||!current()){stopTour();return;}tourIndex=(tourIndex+1)%tourViews.length;select(null,false);preset(tourViews[tourIndex]);},3800);
   }
-  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
-  const pointerDown=event=>{down={x:event.clientX,y:event.clientY};stopTour();stopMotion();};
-  const pointerUp=event=>{if(walker||!down||Math.hypot(event.clientX-down.x,event.clientY-down.y)>5)return;const rect=canvas.getBoundingClientRect();pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(meshes.filter(mesh=>mesh.visible),false).find(item=>clipPlane.distanceToPoint(item.point)>=0);select(hit?.object||null);};
+  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();
+  const pointerDown=()=>{stopTour();stopMotion();};
+  // The approved rooms of a storey, from the review packet: each space's rectangle and name.
+  const packetRooms=level=>(options.projections?.find(p=>p?.level_index===level)?.primitives||[])
+    .filter(p=>p?.source?.kind==='space'&&typeof p.source.room_id==='string'&&Array.isArray(p.rect_xz_m)&&p.rect_xz_m.length===4&&p.rect_xz_m.every(Number.isFinite)&&p.rect_xz_m[2]>0&&p.rect_xz_m[3]>0)
+    .map(p=>({x:p.rect_xz_m[0],z:p.rect_xz_m[1],w:p.rect_xz_m[2],d:p.rect_xz_m[3],room:p.source.room_id,template:p.source.template,label:p.label}));
+  // The card's facts: the size clear between the wall faces the server gives (options.roomSizes,
+  // "template/room_id" → [clear w, clear d, area]), else measured on the room's rectangle.
+  const roomFacts=(level,row)=>{
+    const clear=options.roomSizes?.[row.template+'/'+row.room],known=Array.isArray(clear)&&[clear[0],clear[1]].every(v=>Number.isFinite(v)&&v>0);
+    return {name:row.label||roomTitle(level,row.room),floor:levelTitle(level),level,room:row.room,...roomCardLines(row.w,row.d,known?[clear[0],clear[1]]:null)};
+  };
+  function chooseRoom(object,level,row){
+    select(object,false);inspector.hidden=true;roomChoice=level+'|'+row.room;
+    const lv=levels.get(level);
+    mark(roomBounds.get(roomChoice)?.box.clone()||(lv?new THREE.Box3(new THREE.Vector3(row.x,lv.min.y,row.z),new THREE.Vector3(row.x+row.w,lv.max.y,row.z+row.d)):null));
+    roomCard.show(roomFacts(level,row),{label:'تفاصيل هندسية',run:()=>select(object)});
+    const live=document.getElementById('acsLiveRegion');if(live)live.textContent='اخترت '+roomCard.shown.name+' في '+roomCard.shown.floor+': '+roomCard.shown.area+'.';
+    render();
+  }
+  // A view or a walk lets the room card go: the element's card comes back for what was tapped.
+  function dropRoomCard(){if(!roomCard.shown)return;roomCard.hide();if(selected){mark(detailBounds(selected));inspector.hidden=!inspector.childElementCount;}}
+  // A tap (ui/tap-gesture.mjs, the visitor's rule: one pointer, little travel, a short press):
+  // on a room of a storey, that room's card; on an object the owner can change, the site or a
+  // roof, its own card as before; on nothing, nothing chosen.
+  function tapAt(event){
+    if(walker||disposed||lost)return;
+    const rect=canvas.getBoundingClientRect();pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);
+    const hit=ray.intersectObjects(meshes.filter(mesh=>mesh.visible),false).find(item=>clipPlane.distanceToPoint(item.point)>=0);
+    if(!hit){select(null);return;}
+    const object=hit.object,identity=object.userData.acsViewerIdentity;
+    if(!object.userData.acsApprovedObjectSource&&identity.kind!=='SITE'&&identity.level!==null&&!roofLevels.has(identity.level)){
+      const rooms=packetRooms(identity.level),dir=ray.ray.direction,flat=Math.hypot(dir.x,dir.z);
+      const row=roomAtTap(rooms,hit.point,flat>1e-6?[-dir.x/flat,-dir.z/flat]:[0,0])||rooms.find(r=>r.room===identity.room);
+      if(row){chooseRoom(object,identity.level,row);return;}
+    }
+    select(object);
+  }
+  const taps=createTapTracker(canvas,{onTap:tapAt});
   const keydown=event=>{
     if(walker)return;   // walking reads the keys itself
     if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','Home'].includes(event.key))return;event.preventDefault();stopTour();stopMotion();
@@ -1406,8 +1554,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       .then(pass=>{if(disposed||request!==aoRequest){pass.dispose();return;}ao=pass;telemetry.presentation.realism.ao=true;render();}).catch(()=>{});
   }
   const observer=new ResizeObserver(resize);controls.addEventListener('change',controlsChanged);
-  canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('keydown',keydown);document.addEventListener('visibilitychange',visibility);
-  for(const [name,button]of Object.entries(buttons))button.addEventListener('click',()=>{stopTour();preset(name);});
+  canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('keydown',keydown);document.addEventListener('visibilitychange',visibility);
+  for(const [name,button]of Object.entries(buttons))button.addEventListener('click',()=>{stopTour();dropRoomCard();preset(name);});
   tourButton.addEventListener('click',()=>{if(tour)stopTour();else startTour();});
   detailButton.addEventListener('click',()=>{detailOn=!detailOn;detailButton.setAttribute('aria-pressed',String(detailOn));setVisibility();dress();render();});
   roofButton.addEventListener('click',()=>{roofOn=!roofOn;roofButton.setAttribute('aria-pressed',String(roofOn));setVisibility();dress();render();});
@@ -1442,7 +1590,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function dispose(){
     if(disposed)return;disposed=true;clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
     if(current())options.onSelectObject?.(null);
-    canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
+    canvas.removeEventListener('pointerdown',pointerDown);taps.destroy();roomCard.dispose();canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
   }
   const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('فُقد سياق الرسوم. المخطط ثنائي الأبعاد متاح؛ استخدم إعادة محاولة 3D لاستعادة العرض.');};
@@ -1455,7 +1603,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   }
   // This is telemetry, not an FPS/GPU-completion benchmark. First software frames
   // can be slow; the user can choose economy without dropping canonical meshes.
-  telemetry.inspect=()=>({...telemetry,inspect:undefined,
+  telemetry.inspect=()=>({...telemetry,inspect:undefined,roomCard:roomCard.shown?{...roomCard.shown}:null,
     lightFixture:lights.length?(material=>({count:lights.length,color:'#'+material.color.getHexString(),emissive:'#'+(material.emissive?.getHexString()||'000000'),glow:material.emissiveIntensity??0,realism:material.userData.acsRealism||null,
       box:(box=>[box.min.toArray(),box.max.toArray()])(new THREE.Box3().setFromObject(lights[0])),level:lights[0].userData.acsViewerIdentity.level}))(lights[0].material):null,walk:walker?{active:true,...walker.inspect()}:{active:false},refine:refiner.inspect(),plants:{palms:plants.palms.map(p=>[p.x,p.z]),trees:plants.trees.map(p=>[p.x,p.z]),shrubs:plants.shrubs.map(p=>[p.x,p.z,p.size])},camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
   return dispose;
@@ -1854,12 +2002,16 @@ export async function showDesignerModel(container, bytes, options={}) {
     else{tier.water=false;surfaces.setWaveScale(.6);}
     degraded=true;
   }
-  if(tier.ao)createAmbientOcclusion(renderer,scene,camera,{clippingPlanes:[cut],transparent:mesh=>mesh.material?.transparent===true,focus:()=>camera.position.distanceTo(controls.target)})
+  if(tier.ao)createAmbientOcclusion(renderer,scene,camera,{clippingPlanes:[cut],transparent:mesh=>mesh.material?.transparent===true,focus:()=>walk?0:camera.position.distanceTo(controls.target)})
     .then(pass=>{if(disposed){pass.dispose();return;}ao=pass;draw(true);}).catch(()=>{});
   const look=(position,target)=>{camera.position.copy(position);controls.target.copy(target);camera.updateProjectionMatrix();controls.update();render();};
+  // The lens: the overview's 45°, or at eye height in a room as wide as the walk's (L4-4: on a
+  // phone in portrait the 45° lens saw some 21° across, a step of a room).
+  const lens=inside=>{const fov=inside?(camera.aspect<1?70:60):45;if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}};
   // Frame a box from a direction, wide enough for the canvas: a phone in portrait
   // sees less across than up and down.
   const fit=(box,direction)=>{
+    lens(false);
     const sphere=box.getBoundingSphere(new THREE.Sphere()),vertical=THREE.MathUtils.degToRad(camera.fov),across=2*Math.atan(Math.tan(vertical/2)*(camera.aspect||1));
     const distance=sphere.radius/Math.sin(Math.min(vertical,across)/2)*1.02;
     look(sphere.center.clone().addScaledVector(direction.clone().normalize(),distance),sphere.center);
@@ -1876,7 +2028,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   // Launch round 3 (L3-8): the overview framed the whole file, the plot and the street band
   // beyond it, so a phone saw the villa from some 140 m. It frames the building, as the
   // approved viewer's overview does.
-  const home=()=>{const {position,target}=frameBounds(built,homeDirection,camera.fov,camera.aspect);look(position,target);};
+  const home=()=>{lens(false);const {position,target}=frameBounds(built,homeDirection,camera.fov,camera.aspect);look(position,target);};
   // The designer's building.json (options.building), where it lies over this model.
   const plan=designerPlan(options.building,levels,bounds);
   // Inside a storey (a designer's camera inside, a walk) its rooms have a ceiling,
@@ -1891,10 +2043,11 @@ export async function showDesignerModel(container, bytes, options={}) {
       ceiling.userData.presentationOnly=true;ceiling.userData.acsCeiling=true;ceiling.userData.acsStorey=storey;presentation.add(ceiling);ceilings.push(ceiling);
     }
   }
-  // viewFrom: the designer's camera inside a storey the owner is looking from (its
-  // button); «تجوّل بالداخل» then starts there. Any other view or an orbit clears it.
+  // viewFrom: the interior view the owner is looking from ({position, direction}: a designer's
+  // camera inside a storey, its button, placed in its room); «تجوّل بالداخل» then starts there.
+  // Any other view or an orbit clears it.
   let viewFrom=null;
-  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',event=>{const from=viewFrom;viewFrom=null;action(event,from);});return b;};
+  const button=(label,action,pressed,host=bar)=>{const b=element('button',label,host);b.type='button';if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.addEventListener('click',event=>{const from=viewFrom;viewFrom=null;roomCard.hide();action(event,from);});return b;};
   const insideStorey=source=>{const at=source.getWorldPosition(new THREE.Vector3());return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);};
   controls.addEventListener('start',()=>{viewFrom=null;});
   const cutHeight=1.4;     // a plan cut: walls, doors and furniture below it, nothing above
@@ -1928,7 +2081,12 @@ export async function showDesignerModel(container, bytes, options={}) {
     const above=direction.clone().negate();if(Math.hypot(above.x,above.z)<.02)above.z+=.02;
     const b=button(designerCameraLabel(name,index),()=>{
       if(direction.y<-.8){fit(bounds,above);return;}
-      const eye=eyeAt(position,direction);look(eye,eye.equals(position)?target:eye.clone().addScaledVector(direction,reach));if(insideStorey(source))viewFrom=source;
+      // Inside a storey: in its room, clear of the walls and the pieces, the lens of eye height (L4-4).
+      if(insideStorey(source)){
+        const view=interiorView(position,direction);lens(true);
+        look(view.eye,view.eye.clone().addScaledVector(view.look,reach));viewFrom={position:view.eye.clone(),direction:view.look.clone(),moved:view.moved};return;
+      }
+      lens(false);const eye=eyeAt(position,direction);look(eye,eye.equals(position)?target:eye.clone().addScaledVector(direction,reach));
     });if(name)b.title=name;
   });
   if(!(gltf.cameras||[]).length){
@@ -1949,11 +2107,64 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   const resize=()=>{if(disposed||renderer.xr.isPresenting)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
   const observer=new ResizeObserver(resize);controls.addEventListener('change',render);
+  // Launch round 4 (room tap): a tap on a room opened nothing here. Where the designer's
+  // building.json lies over the model (plan), the first tap on a room opens its card, as on
+  // the visitor's tour (createRoomCard): its name, storey, area and clear size (the visitor's
+  // clearRoomSize and roomCardLines), the room outlined. A tap away from the rooms, ✕, Esc,
+  // another view or a walk closes it.
+  let roomMark=null;
+  const unmarkRoom=()=>{if(roomMark){presentation.remove(roomMark);roomMark.geometry.dispose();roomMark.material.dispose();roomMark=null;}};
+  const roomCard=createRoomCard(stage,{onClose:()=>{unmarkRoom();render();}});
+  const shownInView=object=>{for(let o=object;o;o=o.parent)if(o.visible===false)return false;return true;};
+  // The designer's storey at a height (the highest whose floor is at or below it; the plan's
+  // own storey for a model that names none) and its rooms from building.json.
+  const storeyAt=y=>levels.filter(level=>level.floor<=y+.15).sort((a,b)=>b.floor-a.floor)[0]||levels[0]||null;
+  const planRooms=n=>{
+    const list=Array.isArray(options.building?.levels)?options.building.levels:[];
+    const level=list.find((l,i)=>l&&l.kind!=='roof'&&(Number.isInteger(l.index)?l.index:i)===n);
+    const rooms=(level&&options.building.floors?.[level.template]?.rooms||[]).filter(room=>Array.isArray(room?.rect)&&room.rect.length===4&&room.rect.every(Number.isFinite)&&room.rect[2]>0&&room.rect[3]>0);
+    return rooms.map(room=>({x:room.rect[0],z:room.rect[1],w:room.rect[2],d:room.rect[3],room,rooms}));
+  };
+  function tapRoom(event){
+    if(!plan||walk||still?.active||renderer.xr.isPresenting||disposed)return;
+    const rect=canvas.getBoundingClientRect(),pointer=new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);
+    const probe=new THREE.Raycaster();probe.setFromCamera(pointer,camera);
+    const hit=probe.intersectObjects([gltf.scene,presentation],true).find(row=>shownInView(row.object)&&!row.object.userData.acsCeiling&&row.object!==roomMark&&(cutAt==null||row.point.y<=cutAt));
+    const storey=hit?storeyAt(hit.point.y):null,n=storey?storey.n:plan.storey;
+    const dir=probe.ray.direction,flat=Math.hypot(dir.x,dir.z);
+    const row=hit?roomAtTap(planRooms(n),hit.point,flat>1e-6?[-dir.x/flat,-dir.z/flat]:[0,0]):null;
+    if(!row){roomCard.hide();return;}
+    let clear=null;try{clear=clearRoomSize(row.room,row.rooms,options.building);}catch{clear=null;}
+    const base=storey?storey.floor:walkFloor,top=storey?Math.min(storey.box.max.y,base+4):base+3;
+    unmarkRoom();roomMark=new THREE.Box3Helper(new THREE.Box3(new THREE.Vector3(row.x,base,row.z),new THREE.Vector3(row.x+row.w,top,row.z+row.d)),0x078bba);
+    roomMark.material.depthTest=false;roomMark.material.transparent=true;roomMark.renderOrder=10;roomMark.userData.presentationOnly=true;presentation.add(roomMark);
+    roomCard.show({name:String(row.room.name||'').trim()||roomNameFromId(String(row.room.id||'')),floor:storeyName(n),level:n,room:String(row.room.id||''),
+      ...roomCardLines(row.w,row.d,Array.isArray(clear)&&clear.length>=2&&clear.every(v=>Number.isFinite(v)&&v>0)?[clear[0],clear[1]]:null)});
+    render();
+  }
+  const taps=createTapTracker(canvas,{onTap:tapRoom});
+  // L4-4: the view from a designer's camera inside a storey, moved into its room where it
+  // stands in a wall, a piece or a step from one (roomViewpoint); as the designer put it
+  // otherwise, and wherever building.json does not lie over the model.
+  function interiorView(position,direction){
+    const keep={eye:position.clone(),look:direction.clone(),moved:false};
+    if(!plan)return keep;
+    const storey=storeyAt(position.y-.2),n=storey?storey.n:plan.storey,rows=planRooms(n);
+    const outside=r=>Math.hypot(Math.max(r.x-position.x,0,position.x-r.x-r.w),Math.max(r.z-position.z,0,position.z-r.z-r.d));
+    const room=rows.filter(r=>outside(r)<1).sort((a,b)=>outside(a)-outside(b)||a.w*a.d-b.w*b.d)[0];
+    if(!room)return keep;
+    const under=floorBelow(position.x,position.z,position.y),base=Number.isFinite(under)&&position.y-under>.5&&position.y-under<3?under:storey?storey.floor:floor;
+    const pieces=stagingOn?furniture.filter(c=>c.maxY>base+1.2&&c.minY<base+eyeHeight+.2):[];
+    const view=roomViewpoint(room,position,direction,{pieces,ahead:(x,z,dx,dz,far)=>eyeSight({x,y:base,z},dx,dz,far),floor:base,height:eyeHeight});
+    return {eye:new THREE.Vector3(view.eye.x,view.eye.y,view.eye.z),look:new THREE.Vector3(view.look.x,view.look.y,view.look.z).normalize(),moved:view.moved};
+  }
 
   // Walk inside at eye height (every device): a joystick (or WASD / arrows) moves,
   // dragging looks around. It starts where the designer put a camera inside.
   const ground=levels.find(level=>level.n>=0)||levels[0];
-  const floor=ground?ground.floor:bounds.min.y,eyeHeight=1.6,speed=Math.max(2,Math.min(8,extent/60));
+  // Launch round 4 (L4-5): at the pace of the approved model's walk and the visitor's (WALK_SPEED),
+  // not one that grew with the model's size (2 m/s and more).
+  const floor=ground?ground.floor:bounds.min.y,eyeHeight=1.6,speed=WALK_SPEED;
   // Launch test 2026-12-02 (C-7): a storey's lowest part is not its floor. The clinic's
   // L0 holds its slab and plinth down to the natural ground (−0.45), so the walk stood
   // there and the eye was 1.15 m above the floor. The walk stands on the floor under
@@ -2033,6 +2244,23 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(dz&&!blockedAlong(feet,0,dz))return {x:feet.x,z:to.z,blocked:true};
     return {x:feet.x,z:feet.z,blocked:true};
   }:null;
+  // Launch round 4 (L3-9): walked into a wall, the eye stood 30 cm from it and the whole view
+  // was the wall in one flat colour. As in the approved model's walk (keepSight), the eye stays
+  // WALK_SIGHT (60 cm, some ten times the near plane) back from what stands at eye height
+  // straight ahead: a wall, glazing, a fence, a rack, or a staged piece that rises past the eye
+  // (a wardrobe; not a bed or a table, which a walker walks up to). A doorway is looked through.
+  const eyeSight=(feet,dx,dz,far)=>{
+    let best=far;
+    if(solidTriangles&&solidTriangles<=150000){
+      rayDir.set(dx,0,dz);caster.far=far;rayFrom.set(feet.x,feet.y+eyeHeight,feet.z);caster.set(rayFrom,rayDir);
+      const hit=caster.intersectObjects(dressing.solid,false).find(row=>row.object.visible);if(hit&&hit.distance<best)best=hit.distance;
+    }
+    if(stagingOn&&furniture.length){
+      const eye=feet.y+eyeHeight,tall=furniture.filter(c=>c.maxY>eye&&c.minY<eye).map(c=>({min:{x:c.minX,z:c.minZ},max:{x:c.maxX,z:c.maxZ}}));
+      if(tall.length)best=Math.min(best,boxAhead(feet.x,feet.z,dx,dz,tall,best));
+    }
+    return best;
+  };
   // The nearest wall along a unit direction (knee or chest height), for a tap's stop.
   const wallAhead=(feet,dx,dz,far)=>{
     let best=far;rayDir.set(dx,0,dz);caster.far=far;
@@ -2172,12 +2400,13 @@ export async function showDesignerModel(container, bytes, options={}) {
   // facing it (walkEntrance); else the designer's first inside camera. The feet land on
   // the floor under it (its storey's, a tread's, the ground's).
   function startWalk(from=null){
-    setCut(null);setRoof(true);markFloor(null);resetLabels();
+    roomCard.hide();setCut(null);setRoof(true);markFloor(null);resetLabels();
     gltf.scene.updateMatrixWorld(true);presentation.updateMatrixWorld(true);
     const entry=from?null:walkEntrance();
-    const source=entry?null:from||insideCamera;
-    const start=entry?entry.start:source?source.getWorldPosition(new THREE.Vector3()):(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
-    const look=source?source.getWorldDirection(new THREE.Vector3()):new THREE.Vector3(0,0,-1);
+    // from: the interior view the owner is looking from ({position, direction}: L4-4 may have moved it into its room).
+    const source=entry?null:from||(insideCamera?{position:insideCamera.getWorldPosition(new THREE.Vector3()),direction:insideCamera.getWorldDirection(new THREE.Vector3())}:null);
+    const start=entry?entry.start:source?source.position.clone():(ground?ground.box.getCenter(new THREE.Vector3()):center.clone());
+    const look=source?source.direction.clone():new THREE.Vector3(0,0,-1);
     // The floor under the start: the ground outside the door, below the designer's camera, or a storey's height above the storey's lowest part.
     walkFloor=entry?start.y:floorBelow(start.x,start.z,source?start.y:floor+2.2)??floor;
     walkFrom=entry?entry.from:source?'camera':'storey';
@@ -2189,7 +2418,9 @@ export async function showDesignerModel(container, bytes, options={}) {
     fold();
     // From there the feet follow the floors and the stair (groundAt), riser by riser.
     walk=createWalker({camera,stage,canvas,start:new THREE.Vector3(start.x,walkFloor,start.z),yaw:entry?entry.yaw:Math.atan2(-look.x,-look.z),eye:eyeHeight,speed,
-      collide:collideDesigner,ground:groundAt,pick:pickFloor,ahead:solidTriangles>0&&solidTriangles<=150000?wallAhead:null,onFrame:()=>draw(false,true,true),onRest:()=>draw(true)});
+      collide:collideDesigner,ground:groundAt,pick:pickFloor,ahead:solidTriangles>0&&solidTriangles<=150000?wallAhead:null,
+      // Round 4: the eye kept back from walls and tall pieces (L3-9); Esc ends the walk, as in the others (L4-5).
+      sight:eyeSight,exit:()=>stopWalk(),onFrame:()=>draw(false,true,true),onRest:()=>draw(true)});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');draw(true);
     intoView();
   }
@@ -2251,7 +2482,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
 
   function dispose(){
-    if(disposed)return;still?.dispose();disposed=true;stopWalk();refiner.dispose();unbindRefine();dressing.landscape.dispose();staging?.dispose();preview.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(disposed)return;still?.dispose();disposed=true;stopWalk();taps.destroy();roomCard.dispose();unmarkRoom();refiner.dispose();unbindRefine();dressing.landscape.dispose();staging?.dispose();preview.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
     if(water)cancelAnimationFrame(water);water=null;clearTimeout(settleTimer);seen?.disconnect();ao?.dispose();ao=null;
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
@@ -2283,13 +2514,13 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(!hit)return null;if(hit.object.userData.acsCeiling)return 'ceiling';
     const path=[];for(let o=hit.object;o&&o!==gltf.scene&&o!==presentation;o=o.parent)path.unshift(o.name);return path.join('/');
   };
-  container.acsDesignerViewer={sight,inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,walkFrom:walk?walkFrom:null,walkDoor:walk?walkDoor:null,
+  container.acsDesignerViewer={sight,inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,roomCard:roomCard.shown?{...roomCard.shown}:null,walkFrom:walk?walkFrom:null,walkDoor:walk?walkDoor:null,
     built:[built.min.toArray(),built.max.toArray()],plan:Boolean(plan),
     staging:staging?{on:stagingOn,shown:staging.group.visible,items:staging.stats.items,meshes:staging.stats.meshes,triangles:staging.stats.triangles,builtMs:stagingMs,
       illustrative:Boolean(staging.illustrative),colliders:furniture.length,button:Boolean(furnitureButton),note:furnitureNote.hidden?null:furnitureNote.textContent,
       pieces:furniture.map(c=>({kind:c.kind,floor:c.floor,box:[c.minX,c.minY,c.minZ,c.maxX,c.maxY,c.maxZ].map(v=>Math.round(v*1000)/1000)}))}:null,
     refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor:walk?walk.inspect().floor:floor,storeyFloor:floor,eyeHeight,
-    target:controls.target.toArray(),fov:camera.fov,aspect:camera.aspect,lastFrame,previewFrames,settledMs,
+    target:controls.target.toArray(),fov:camera.fov,near:camera.near,aspect:camera.aspect,viewFrom:viewFrom?{position:viewFrom.position.toArray(),direction:viewFrom.direction.toArray(),moved:viewFrom.moved}:null,lastFrame,previewFrames,settledMs,
     landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,stairs:dressing.stairs.length,collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
     roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
     floors:levels.map(level=>({key:level.key,label:level.label,floor:level.floor})),cut:cutAt,shadows:renderer.shadowMap.enabled,

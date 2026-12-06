@@ -17,6 +17,7 @@ import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../c
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
+import { WALK_SPEED, walkEscape } from './walk-rules.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
 import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, pmrem, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
 
@@ -47,7 +48,7 @@ renderer.domElement.removeAttribute('style');
 /* ---- متحكّم مشي يعمل على الحاسب والجوال (بلا Pointer Lock) ---- */
 /* A walking pace (launch test round 3, L3-18: 4 m/s overshot a room in one touch): 1.6 m/s,
    the approved model's walk of a house; 🏃 and «السرعة» go faster. The pad is proportional. */
-const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:1.6, run:1, vx:0, vz:0, vy:0, feet:0, solid:null, door:null, landed:false};
+const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:WALK_SPEED, run:1, vx:0, vz:0, vy:0, feet:0, solid:null, door:null, landed:false};
 function walkLook(dx,dy){
   walkState.yaw   -= dx*0.0032;
   walkState.pitch  = Math.max(-1.3, Math.min(1.3, walkState.pitch - dy*0.0032));
@@ -1427,10 +1428,10 @@ const keys={};
    was let go (both behind one long task) walks the time it was held, once (walkRelease). */
 function eventTime(e){const now=performance.now(),at=e?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;}
 /* Esc leaves the walk on a computer, as ✕ does (L3-20). A field typed in, an open dialog or the
-   room's card keeps it: Esc closes those first (seen before their own handlers close them). */
+   room's card keeps it: Esc closes those first (seen before their own handlers close them).
+   The rule is the signed-in viewers' too (ui/walk-rules.mjs walkEscape, launch round 4 L4-5). */
 addEventListener('keydown',e=>{
-  if(!walkState.active||e.key!=='Escape'||e.defaultPrevented)return;
-  if(e.target?.closest?.('input,select,textarea')||document.querySelector('dialog[open],#guestRoomCard:not([hidden])'))return;
+  if(!walkState.active||!walkEscape(e))return;
   setMode('orbit');
 },true);
 addEventListener('keydown',e=>{

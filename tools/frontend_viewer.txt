@@ -8,9 +8,14 @@
 # too, as presentation, so the designer's model is furnished as the visitor's tour is.
 # It is the one part both routes declare (tools/frontend_local.txt fetches it for the
 # visitor); no account module imports it.
+# Launch round 4: the visitor's tap rule (ui/tap-gesture.mjs) and the walks' shared pace and Esc
+# (ui/walk-rules.mjs) are carried the same way, so a tap opens a room's card and a walk keeps one
+# pace in all three 3D views. Both routes declare them; no account module imports them.
 render/frame-bounds.mjs
 render/realism.mjs
 render/staging-plan.mjs
 render/staging.mjs
+ui/tap-gesture.mjs
+ui/walk-rules.mjs
 ui/album-views.mjs
 ui/approved-viewer.mjs

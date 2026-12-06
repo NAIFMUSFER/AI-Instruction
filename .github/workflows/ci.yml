@@ -952,6 +952,7 @@ jobs:
             tests/remediation/test_staging.mjs \
             tests/remediation/test_guest_views.mjs \
             tests/remediation/test_tap_gesture.mjs \
+            tests/remediation/test_r4_viewers.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
@@ -998,7 +999,8 @@ jobs:
           retention-days: 30
 
   # The 3D viewers' browser suites (the member's model tools, realism, photoreal, stairs,
-  # context objects, surface textures, the visitor's roof view and taps), run beside delivery-critical so neither reaches its
+  # context objects, surface textures, the visitor's roof view and taps, and launch round 4's
+  # signed-in viewers: room taps, interior views, the walks' pace, Esc and sight), run beside delivery-critical so neither reaches its
   # time limit. The same setup: they build approved models with the backend's Python.
   delivery-critical-viewers:
     name: Delivery critical journeys · 3D viewers
@@ -1058,7 +1060,8 @@ jobs:
             tests/remediation/test_context_objects_browser.cjs \
             tests/remediation/test_surface_textures_browser.cjs \
             tests/remediation/test_guest_roof_view.cjs \
-            tests/remediation/test_guest_tap_gesture.cjs
+            tests/remediation/test_guest_tap_gesture.cjs \
+            tests/remediation/test_r4_viewers_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,7 +1,7 @@
 // The drawing consumes the existing architectural projection for a single physical
 // level. Colours, index labels and scale annotations belong only to the drawing.
 import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stairs.mjs';
-import { clearRoomSize } from '../core/room-dimensions.mjs';
+import { clearRoomSize, roomCardLines } from '../core/room-dimensions.mjs';
 import { spaceName } from '../core/plan-labels.mjs';
 
 const units = {
@@ -252,15 +252,13 @@ export function guestRoomFacts(acs, levelIndex, roomId) {
   // Owner 2026-12-01: the card gives the clear size between the wall faces, as the plan does.
   let clear=space&&Number.isFinite(space.clearW)?[space.clearW,space.clearD]:null;
   if(!clear&&rect){try{clear=clearRoomSize(room,model.floors[level.template].rooms,model);}catch{}}
-  const [cw,cd]=clear||[w,d];
-  const area=cw*cd;
   const roof=level.kind==='roof';
+  // The card's lines (area, size, basis) as the 3D viewers' room cards write them (roomCardLines).
   return {
     name:space?.displayName||String(room.name||room.id),
     unit:space&&info?.hasUnits&&space.unit!=='shared'?unitName(model,space.unit):null,
     floor:roof?'السطح':levelLabel(level),levelIndex,roomId:String(room.id),spaceId:space?.id||null,
-    area:`${fmt(area)} م²`,size:`${fmt(cw)} × ${fmt(cd)} م`,
-    basis:clear?`صافية بين أوجه الجدران؛ على محاور الجدران ${fmt(w)} × ${fmt(d)} م.`:'مقاسة على مستطيل الفراغ.',
+    ...roomCardLines(w,d,clear),
   };
 }
 function element(tag, text, id) {
