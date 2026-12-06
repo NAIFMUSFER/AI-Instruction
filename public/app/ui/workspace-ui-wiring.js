@@ -1376,10 +1376,14 @@ const keys={};
    show nothing: a 0.7 s press at 1 m/s lurched 2.37 m. A press the page sees only after it
    was let go (both behind one long task) walks the time it was held, once (walkRelease). */
 function eventTime(e){const now=performance.now(),at=e?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;}
+/* Esc leaves the walk on a computer, as ✕ does (L3-20). A field typed in, an open dialog or the
+   room's card keeps it: Esc closes those first (seen before their own handlers close them). */
 addEventListener('keydown',e=>{
-  // Esc leaves the walk on a computer, as ✕ does (L3-20); a field or an open dialog keeps it.
-  if(walkState.active&&e.key==='Escape'&&!e.defaultPrevented&&!e.target?.closest?.('input,select,textarea')&&!document.querySelector('dialog[open]')){
-    keys[e.code]=false;setMode('orbit');return;}
+  if(!walkState.active||e.key!=='Escape'||e.defaultPrevented)return;
+  if(e.target?.closest?.('input,select,textarea')||document.querySelector('dialog[open],#guestRoomCard:not([hidden])'))return;
+  setMode('orbit');
+},true);
+addEventListener('keydown',e=>{
   if(walkState.active&&WALK_KEYS.includes(e.code)&&!keys[e.code])walkPress(e.code,e);
   keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});
 addEventListener('keyup',e=>{if(walkState.active&&keys[e.code]&&WALK_KEYS.includes(e.code))walkRelease(e.code,e);keys[e.code]=false;});
