@@ -259,6 +259,44 @@ section('R5 — a side shared by all docks',()=>{
   const clash=genError(plot+'الاستلام من الجهة الشمالية فيه خمسة أرصفة وثلاثة أرصفة للشحن، كلها من الجهة الجنوبية'+tail,80,45);
   ok('a shared side that contradicts a stated side is refused with the reason',clash&&clash.code==='LOCAL_WAREHOUSE_UNSUPPORTED'&&/جهة/.test(clash.message),clash&&clash.message);
 });
+// Launch round 3, L3-4: «4 أبواب تحميل» was one dock «لأن العدد لم يُذكر», the workers'
+// toilets were neither drawn nor listed, and «أرصفة الصادر» covered the whole hall.
+section('L3-4 — loading doors, workers\' toilets and a dock band its own depth',()=>{
+  const brief='مستودع في الدمام مساحته 60 في 40 متر وارتفاعه 10 متر، فيه 4 أبواب تحميل ومكتب صغير وحمامات للعمال';
+  ctx.__args=[brief,60,40,{form:{plotWidth:60,plotDepth:40}}];
+  const r=JSON.parse(JSON.stringify(run('warehouseFromText(__args[0],__args[1],__args[2],__args[3])')));
+  const b=r.building, all=rooms(b), wh=b.meta.acs_warehouse, env=envelope(b).rect;
+  const dockRooms=all.filter(x=>(x.docks||[]).length), dockCount=dockRooms.reduce((n,x)=>n+x.docks.reduce((m,d)=>m+d.count,0),0);
+  ok('L3-4: four loading doors are four docks',dockCount===4,JSON.stringify(dockRooms.map(x=>x.docks)));
+  ok('L3-4: the count is the brief\'s, not an assumption',(wh.shipping||wh.receiving).count_source==='brief'&&!b.meta.added.some(a=>/لأن العدد لم يُذكر/.test(a)),
+    JSON.stringify(b.meta.added.filter(a=>/العدد/.test(a))));
+  const wc=all.find(x=>x.id==='staff_toilets');
+  ok('L3-4: the workers\' toilets are drawn as a walled room with a door',!!wc&&wc.name==='دورات المياه'&&(wc.doors||[]).length===1&&wc.walls&&wc.walls!=='none',JSON.stringify(wc));
+  ok('L3-4: and listed with what was drawn',r.coverage.some(c=>c.where==='staff_toilets'));
+  // Furnished as toilets (cubicles and basins), never as a staff room of lockers and tables.
+  const STAGE=require('../../public/app/render/staging-plan.mjs');
+  const wcRoom=STAGE.roomsOfModel(b).find(x=>x.roomId==='staff_toilets');
+  const staged=wcRoom&&STAGE.stageRoom(wcRoom,{buildingType:b.meta.type});
+  ok('L3-4: the toilets are staged as toilets, with no lockers',!!staged&&['public_toilet','bathroom','wc_room'].includes(staged.kind)&&
+    staged.items.some(i=>i.kind==='cubicles')&&!staged.items.some(i=>/locker|table|desk/.test(i.kind)),
+    staged&&(staged.kind+': '+[...new Set(staged.items.map(i=>i.kind))].join(',')));
+  const area=x=>x.rect[2]*x.rect[3];
+  ok('L3-4: no dock zone is the whole hall',dockRooms.every(x=>area(x)<0.4*env[2]*env[3]),JSON.stringify(dockRooms.map(x=>x.rect)));
+  ok('L3-4: the rest of the hall is an open hall, said so',all.some(x=>x.id==='open_floor'&&x.name==='صالة مفتوحة')&&b.meta.added.some(a=>a.startsWith('صالة مفتوحة')));
+  ok('L3-4: no receiving, so no side «opposite the receiving»',!b.meta.added.some(a=>/المقابلة للاستلام/.test(a)),JSON.stringify(b.meta.added.filter(a=>/الشحن من/.test(a))));
+  ok('L3-20: the storey is the ground floor',b.levels[0].name==='الأرضي');
+  const sample=JSON.parse(JSON.stringify(run('warehouseModel(120,80,{clear:12})')));
+  ok('L3-20: the shipped sample\'s storey is the ground floor too',sample.levels[0].name==='الأرضي');
+  // Doors alone are not docks; dual and singular loading doors are counted.
+  for(const [text,count] of [['مستودع على أرض 60×40 م، بابين تحميل ومكتب',2],['مستودع على أرض 60×40 م، بوابة تفريغ واحدة ومكتب',1],
+    ['مستودع على أرض 60×40 م، استلام من الشمال بثلاث بوابات تفريغ، وشحن من الجنوب بأربعة أبواب تحميل',7]]){
+    const g=genWith(text,60,40,{form:{plotWidth:60,plotDepth:40}});
+    const n=rooms(g).flatMap(x=>x.docks||[]).reduce((m,d)=>m+d.count,0);
+    ok('L3-4: '+text+' → '+count+' docks',n===count,String(n));
+  }
+  const plain=genWith('مستودع على أرض 60×40 م، تخزين بالتات وباب للموظفين ومكتب',60,40,{form:{plotWidth:60,plotDepth:40}});
+  ok('L3-4: a personnel door is not a dock',!rooms(plain).some(x=>(x.docks||[]).length));
+});
 // The shipped sample keeps its site and stays a warehouse.
 section('The shipped sample keeps its site and stays a warehouse.',()=>{
 {

@@ -5,8 +5,8 @@ import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
-import {asciiFileName,exportFileName} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roomLabelLayout,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {asciiFileName,designerFileName,exportFileName,projectSlug} from './file-names.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roofName,roomLabelLayout,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
@@ -144,9 +144,12 @@ function stairText(l){
 // Canonical level kind is explicit; room names never determine roof authority.
 const isRoofProjection = p => p?.level_kind === 'roof';
 // A building roofed at two heights (launch test W-4: the office's roof and the taller
-// hall's) lists «السطح ١» and «السطح ٢», lowest first, as the levels are numbered.
-const roofNumber = p => {const roofs=(packet?.projections||[]).filter(isRoofProjection);return roofs.length>1?' '+arabicDigits(roofs.indexOf(p)+1):'';};
-const levelLabel = p => isRoofProjection(p) ? 'السطح'+roofNumber(p)+(p.level_auto===true?' · افتراضي غير مشغول':' · غير مشغول') : floorLabel(p.level_index);
+// hall's) has a roof level per height, lowest first, as the levels are numbered.
+// Launch test 2026-12-06 (L3-16): the warehouse listed them as «السطح ١ / ٢ / ٣», read as
+// three roof storeys. Each roof is named by what it covers (roofName), and a roof that
+// cannot be matched keeps its number.
+const roofNumber = p => {const roofs=(packet?.projections||[]).filter(isRoofProjection);return roofs.length>1?(roofName(p,packet.projections,roomLabel)||'السطح '+arabicDigits(roofs.indexOf(p)+1)):'السطح';};
+const levelLabel = p => isRoofProjection(p) ? roofNumber(p)+(p.level_auto===true?' · افتراضي غير مشغول':' · غير مشغول') : floorLabel(p.level_index);
 function issueRoomRef(issue){
   if(Array.isArray(issue?.room_ref)&&issue.room_ref.length===2&&issue.room_ref.every(v=>typeof v==='string'))return issue.room_ref;
   const match=typeof issue?.message==='string'?issue.message.match(/\[([^/\]]+)\/([^\]]+)\]/):null;
@@ -812,6 +815,10 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwReviewEmpty').hidden=!!packet;$('cwReviewContent').hidden=!packet;
   const approved=data.history?.some(row=>row.revision_id===data.revision_id&&row.state==='APPROVED');
   $('cwExportNote').textContent=approved?'النسخة معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.':packet?'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.':'صف مشروعك وراجع المخطط أولًا.';
+  // Launch test 2026-12-06 (L3-15): a designer version had two sets of files, step ٣'s
+  // «plans.pdf» (A3, with site plan and sections) and these, and nothing said which
+  // one counts. These are drawn from the approved version itself: they are the reference.
+  $('cwDownloadsRef').textContent=REFERENCE_SET+(designJobOf(data)?' '+DESIGNER_SET:'');
   $('cwApproveConfirm').checked=false;$('cwGraderAck').checked=false;
   $('cwEditApprovalConfirm').checked=false;
   $('cwEditApprovalNotice').hidden=!data.history?.some(v=>v.revision_id===data.revision_id&&v.state==='APPROVED');
@@ -1017,8 +1024,9 @@ function draw({keep=false}={}) {
     const [x,z,w,d]=item.rect_xz_m;
     const label=roomLabel(item.label);
     const g=svg('g',{class:'cw-room',role:'button',tabindex:0,'aria-label':label,'aria-pressed':false,'data-room':item.source_id},$('cwPlan'));
-    svg('rect',{x,y:z,width:w,height:d},g);
     const piece=deck.get(item.label);
+    // A piece of the roof deck has no outline of its own: the deck's is drawn once below.
+    svg('rect',{x,y:z,width:w,height:d,...(piece?{stroke:'none','data-roof-piece':'true'}:{})},g);
     const clear=clearOf(item);
     let layout=piece&&piece.head!==item?null:roomLabelLayout(label,w,d,{min:extent*.009,max:extent*.026,size:clear?clear.slice(0,2):null}),cx=x+w/2,cy=z+d/2;
     // A name cut short («دورة…») while the plan can still zoom in is not shown: zoomed in, it fits whole (W-5).
@@ -1032,6 +1040,13 @@ function draw({keep=false}={}) {
     g.addEventListener('click',()=>selectRoom(item));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRoom(item);}});
     if(piece&&piece.head!==item)continue;          // the roof deck is listed once
     const b=el('button',piece?label+' · '+areaText(piece.area)+' م²':label+' · '+(clear?sizeLabel(clear[0],clear[1])+' م · '+areaText(clear[2])+' م² صافية':areaText(item.space_rect_area_m2)+' م²'),$('cwSpaces'));b.type='button';b.addEventListener('click',()=>selectRoom(item));
+  }
+  // Launch test 2026-12-06 (L3-16): the villa's roof showed the first floor's rooms,
+  // unnamed, because the deck is drawn in pieces over them (acs_roof). The deck is one
+  // outline: each piece's edges less where another piece of it lies against them.
+  for(const group of deck.values()){
+    const d=deckOutline(group.items.map(item=>item.rect_xz_m)).map(([x1,y1,x2,y2])=>'M'+x1+' '+y1+'L'+x2+' '+y2).join('');
+    if(d)svg('path',{d,class:'cw-roof-edge','data-roof-edge':'true'},$('cwPlan'));
   }
   // The layout estimates glyph widths; where the page measures a wider line, the
   // room's whole label shrinks to fit (all reads first, then the writes).
@@ -1130,6 +1145,30 @@ function wirePlanZoom(){
     plan.setAttribute('viewBox',planViews.get(planKey(p)).join(' '));
     cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>draw({keep:true}));
   },{passive:false});
+}
+// The outline of a deck drawn in pieces, as [x1,z1,x2,z2] segments: every edge of every
+// piece except the stretches where another piece lies against it (within 5 mm).
+function deckOutline(rects,tol=.005){
+  const out=[];
+  for(const r of rects){
+    const [x,z,w,d]=r;
+    for(const [axis,fixed,a0,a1,low] of [['x',z,x,x+w,true],['x',z+d,x,x+w,false],['z',x,z,z+d,true],['z',x+w,z,z+d,false]]){
+      const cover=[];
+      for(const o of rects){
+        if(o===r)continue;
+        const [ox,oz,ow,od]=o,facing=axis==='x'?(low?oz+od:oz):(low?ox+ow:ox);
+        if(Math.abs(facing-fixed)>tol)continue;
+        const b0=axis==='x'?ox:oz,b1=axis==='x'?ox+ow:oz+od;
+        if(Math.min(a1,b1)-Math.max(a0,b0)>tol)cover.push([Math.max(a0,b0),Math.min(a1,b1)]);
+      }
+      cover.sort((a,b)=>a[0]-b[0]);
+      let at=a0;
+      const edge=(u0,u1)=>out.push(axis==='x'?[u0,fixed,u1,fixed]:[fixed,u0,fixed,u1]);
+      for(const [c0,c1] of cover){if(c0-at>tol)edge(at,c0);at=Math.max(at,c1);}
+      if(a1-at>tol)edge(at,a1);
+    }
+  }
+  return out;
 }
 // Live QA 2026-11-30 (A4-6): the roof read as five rooms all named «سطح» and the
 // site as «14.258 × 13.18 م». A roof's pieces of one name (one over each room
@@ -1382,6 +1421,9 @@ async function generation(option) {
 const DESIGN_NOTE=/^تصميم ACS Designer · (?:task|إعادة استيراد · reimport):([0-9a-f-]{36})$/;
 // acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».
 const PLAN_BRIEF='صمّم المبنى كما في مخططي المرفوع.';
+// Which set of files counts (L3-15): said in step ٤ beside the downloads.
+const REFERENCE_SET='هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها.';
+const DESIGNER_SET='أما «ملفات التصميم» في الخطوة ٣ فهي ما سلّمه المصمم كما هو، للاطلاع.';
 const DESIGN_FILES={'plans.pdf':'المخططات PDF','plans.dxf':'ملف AutoCAD ‏DXF','model.glb':'المجسم GLB','report.md':'تقرير التصميم','program.json':'برنامج المشروع JSON','building.json':'نموذج المبنى JSON'};
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
@@ -1625,7 +1667,10 @@ function fileButtons(list,job,files,origin=null){
   const images=files.filter(f=>/\.png$/i.test(f.filename||'')).sort((a,b)=>imageRank(a.filename)-imageRank(b.filename)||String(a.filename).localeCompare(String(b.filename)));
   let other=0;
   const fetchFile=async f=>api({action:'designer_file',job_id:job,file_id:f.file_id});
-  const save=async f=>{const d=await fetchFile(f);const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':'application/octet-stream';download(bytes64(d.data_base64),d.name,type);status('نُزّل الملف '+d.name+'.');};
+  // Saved as «ACS-<project>-V1-designer-plans.pdf» (L3-15): the project, the designer's
+  // version, and «designer», apart from the approved set of step ٤.
+  const save=async f=>{const d=await fetchFile(f);const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':'application/octet-stream';
+    const name=designerFileName({name:d.name,version:origin?.version??null,project:fileProject()});download(bytes64(d.data_base64),name,type);status('نُزّل الملف '+name+'.');};
   for(const f of [...named,...images]){
     const image=/\.png$/i.test(f.filename||'');
     const label=image?(designImageName(f.filename)||'صورة من التصميم '+arabicDigits(++other)):DESIGN_FILES[f.filename];
@@ -1633,7 +1678,7 @@ function fileButtons(list,job,files,origin=null){
     if(origin&&/\.glb$/i.test(f.filename||'')){const v=el('button','عرض المجسّم هنا',list,'cw-primary');v.type='button';v.addEventListener('click',()=>run(async()=>{step(4);await showDesignerModel3D(job,origin);}));}
     if(origin&&f.filename==='report.md'){
       b.setAttribute('aria-controls','cwReportViewer');
-      b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b);}));
+      b.addEventListener('click',()=>run(async()=>{const d=await fetchFile(f);if($('cwDesignFiles')?.dataset.job===job)showReport(new TextDecoder('utf-8').decode(bytes64(d.data_base64)),b,origin.version??null);}));
       if(engineer){const raw=el('button','report.md (الملف كما كتبه المصمم)',list);raw.type='button';raw.addEventListener('click',()=>run(()=>save(f)));}
       continue;
     }
@@ -1858,7 +1903,7 @@ function ownerReport(text){
   }
   return out.join('\n');
 }
-function showReport(source,opener){
+function showReport(source,opener,version=null){
   const text=ownerReport(source);
   const box=$('cwReportViewer');if(!box)return;
   box.replaceChildren();box.dataset.opener=opener?.dataset.designFile||'';
@@ -1866,7 +1911,7 @@ function showReport(source,opener){
   el('p',reportLead(state?.review_findings),box,'cw-report-lead').dataset.reportLead='true';
   const actions=el('div',null,head,'cw-actions');
   const save=el('button','تنزيل التقرير نصًا',actions);save.type='button';
-  save.addEventListener('click',()=>{download(new TextEncoder().encode('\uFEFF'+plainMarkdown(text)),'ACS-design-report.txt','text/plain;charset=utf-8');status('نُزّل التقرير نصًا.');});
+  save.addEventListener('click',()=>{download(new TextEncoder().encode('\uFEFF'+plainMarkdown(text)),designerFileName({name:'report.txt',version,project:fileProject()}),'text/plain;charset=utf-8');status('نُزّل التقرير نصًا.');});
   const close=el('button','إغلاق التقرير',actions);close.type='button';close.addEventListener('click',()=>{closeReport();opener?.focus?.();});
   const body=el('div',null,box,'cw-report-body');renderMarkdown(text,body);
   if(!body.childElementCount)el('p','التقرير فارغ.',body,'cw-muted');
@@ -2094,6 +2139,8 @@ function clearOfBanner(node){
   if(r.bottom>top-8)root.scrollBy?.({top:Math.ceil(r.bottom-top+8),behavior:'auto'});
 }
 // Live 2026-11-30: an Arabic name came out as «download», no extension (ui/file-names.mjs).
+// The project's name in every saved file (L3-15): «ACS-qyas-alada-fila-3-V1-…».
+function fileProject(){const o=$('cwProject')?.selectedOptions?.[0];return projectSlug(o?.dataset?.name??o?.textContent??'',projectId);}
 function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=asciiFileName(name);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 // Audit 2026-11-29 (PERF-01): the native decoder where the browser has one, else a
 // plain loop over the binary string (approved-viewer.mjs decodes embedded buffers the same way).
@@ -2160,7 +2207,7 @@ async function exportFile(format, display=false, allLevels=false){
     // saved as «download», no extension; ui/file-names.mjs). The receipt manifest is
     // an engineer file (engineer view on).
     const ext=(String(data.filename||'').match(/\.[A-Za-z0-9]{1,8}$/)||['.'+format])[0];
-    const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext});
+    const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,project:fileProject()});
     download(bytes,name,data.mime);
     // Owner 2026-11-29: the receipt was downloaded right after the file, so a phone
     // showed this JSON instead of the PDF, its Arabic garbled. It is now asked for
@@ -2256,10 +2303,24 @@ function showViewerFallback(host,message){
   const back=el('button','متابعة المخطط ثنائي الأبعاد',panel);back.type='button';back.addEventListener('click',()=>step(3));
   const retry=el('button','إعادة محاولة 3D',panel);retry.type='button';retry.addEventListener('click',()=>run(()=>exportFile('gltf',true)));
 }
+// Launch test 2026-12-06 (L3-16): 47 bare names, six the same, no date or state. Each
+// project shows the state of its latest version and the day it last changed; where two
+// share a name, the time too. That is the option's label: its text stays the name,
+// which the rest of the page reads (deletion, the model tools, saved file names).
+const PROJECT_STATE={APPROVED:'نسخة معتمدة',DRAFT:'مسودة',EMPTY:'بلا مخطط بعد'};
+function projectOptionLabel(p,twin=false){
+  const parts=[String(p?.name??'')],word=PROJECT_STATE[p?.state];if(word)parts.push(word);
+  const at=new Date(typeof p?.updated_at==='string'?p.updated_at:typeof p?.created_at==='string'?p.created_at:NaN);
+  if(!Number.isNaN(at.getTime()))try{parts.push(at.toLocaleString('ar',twin?{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'long'}));}catch(e){}
+  return parts.join(' · ');
+}
 async function projectList(){
   const s=await window.ACS_AUTH.freshSession();if(!s)return;
   const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'list'},s.access_token);
-  $('cwProject').replaceChildren();for(const p of data.projects){const o=el('option',p.name,$('cwProject'));o.value=p.id;}$('cwProject').value=projectId;
+  const named=new Map();for(const p of data.projects)named.set(p.name,(named.get(p.name)||0)+1);
+  $('cwProject').replaceChildren();
+  for(const p of data.projects){const o=el('option',p.name,$('cwProject'));o.value=p.id;o.dataset.name=p.name;o.label=projectOptionLabel(p,named.get(p.name)>1);}
+  $('cwProject').value=projectId;
 }
 function mount(){
   Object.assign(issueNames,TRANSCRIPTION.issues); // names of the upload transcription findings
@@ -2286,7 +2347,7 @@ function mount(){
   <section data-step-panel="1"><form id="cwBriefForm" class="cw-card cw-form" novalidate><h2>صف مشروعك</h2><label for="cwType">نوع المبنى</label><select id="cwType"><option value="residential">سكني / عمارة / فيلا</option><option value="warehouse">مستودع / صناعي</option></select><label for="cwBrief">الوصف</label><textarea id="cwBrief" rows="6" maxlength="58000" placeholder="مثال: فيلا من دورين على أرض ٢٠ × ٣٠ م، أربع غرف نوم ومجلس قريب من المدخل…"></textarea><div class="cw-fields"><div><label for="cwWidth">عرض الأرض (م)</label><input id="cwWidth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwDepth">عمق الأرض (م)</label><input id="cwDepth" type="text" inputmode="decimal" autocomplete="off" placeholder="غير محدد"></div><div><label for="cwLevels">عدد الأدوار</label><input id="cwLevels" type="text" inputmode="numeric" autocomplete="off" placeholder="غير محدد"></div></div><details id="cwBriefMore" class="cw-more"><summary>تفاصيل إضافية (اختياري)</summary><div id="cwBriefMoreBody"><h3>متطلبات تريد التحقق منها</h3><p class="cw-muted">أعداد أو مساحات أو مقاسات غرف صافية (العرض × العمق). اكتب بقية القيود في الوصف.</p><div class="cw-table-wrap"><table class="cw-req-table"><thead><tr><th>المتطلب</th><th>الاستخدام</th><th>القيمة</th><th></th></tr></thead><tbody id="cwRequirements"></tbody></table></div><button id="cwAddRequirement" type="button">+ إضافة متطلب</button></div></details><label class="cw-check"><input id="cwConfirmed" type="checkbox">راجعت الوصف والأرقام، وأؤكد استخدامها في التصميم.</label><button type="submit" class="cw-primary cw-next">التالي: اختيار التصميم <span aria-hidden="true">←</span></button></form></section>
   <section data-step-panel="2" hidden><div class="cw-card cw-step-intro"><h2>اختر تصميمًا</h2><p class="cw-muted">كل خيار يرتّب غرفك بطريقة مختلفة. اختر واحدًا لنصمّمه لك.</p><p class="cw-muted cw-paid-note">يبدأ التصميم بعد تأكيدك، ويستغرق من دقيقتين لمبنى صغير إلى نحو ربع ساعة لمبنى من ثلاثة أدوار، ويستخدم طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية.</p><p id="cwDesignerHint" class="cw-muted" hidden>هذه البدائل توزّع الغرف بعدد محدود من طلبات الذكاء الاصطناعي تراه قبل البدء. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.</p></div><div id="cwDesignDone" class="cw-card cw-notice" role="status" hidden><h2>التصميم الكامل جاهز</h2><p id="cwDesignDoneText"></p><div class="cw-actions"><button id="cwDesignDoneReview" type="button" class="cw-primary">مراجعة التصميم</button><button id="cwQuickOptions" type="button" class="cw-quiet" aria-expanded="false">بدائل سريعة أخرى (نسخة جديدة)</button></div></div><div class="cw-options"><article class="cw-card cw-option"><span class="cw-option-code">A</span><h2>استثمار المساحة</h2><p>تركيز على توزيع البرنامج المطلوب ضمن الأبعاد والقيود.</p><button data-option="A" data-mutate>توليد البديل A</button></article><article class="cw-card cw-option"><span class="cw-option-code">B</span><h2>وضوح الحركة</h2><p>تركيز على العلاقات بين الفراغات وقرب الأنشطة المرتبطة.</p><button data-option="B" data-mutate>توليد البديل B</button></article><article class="cw-card cw-option"><span class="cw-option-code">C</span><h2>المرونة والفصل</h2><p>تركيز على فصل الاستخدامات ومرونة التوسع المطلوبة.</p><button data-option="C" data-mutate>توليد البديل C</button></article></div><details id="cwGenerationSettings" class="cw-more"><summary>خيارات متقدمة</summary><label for="cwBudget">أقصى عدد لطلبات الذكاء الاصطناعي</label><select id="cwBudget"><option value="3">حتى 3 طلبات</option><option value="6">حتى 6 طلبات</option><option value="8" selected>حتى 8 طلبات</option><option value="12">حتى 12 طلبًا</option></select><p class="cw-muted">يحتاج كل دور نحو طلبين؛ الحد يمنع تجاوز العدد المختار، ويُرفع تلقائيًا إلى 12 لبرنامج مؤكد من ثلاثة أدوار أو أكثر ما لم تختر غيره.</p></details><div id="cwRunningNote" class="cw-card cw-notice cw-running-note" role="status"><h2>مهمة جارية لهذا المشروع</h2><p id="cwRunningNoteText"></p></div></section>
   <section data-step-panel="3" hidden><div id="cwReviewEmpty" class="cw-card"><div class="cw-review-idle"><h2>لا يوجد مخطط بعد</h2><p>صف مشروعك واختر تصميمًا لتبدأ المراجعة.</p></div><div class="cw-review-running" role="status"><h2 id="cwReviewRunningTitle"></h2><p id="cwReviewRunningText"></p></div></div><div id="cwReviewContent" hidden><div class="cw-review-bar"><div class="cw-pick"><label for="cwLevel">الدور</label><select id="cwLevel"></select></div><div class="cw-pick"><label for="cwRevision">النسخة</label><select id="cwRevision"></select></div></div><label id="cwEditApprovalNotice" class="cw-check cw-card cw-notice" hidden><input id="cwEditApprovalConfirm" type="checkbox">أفهم أن أي تعديل ينشئ مسودة جديدة تحتاج اعتمادًا، وأن النسخة المعتمدة تبقى محفوظة.</label><div class="cw-review"><div class="cw-card cw-plan-card"><div class="cw-drawing"><div class="cw-plan-zoom" role="group" aria-label="تكبير المخطط"><button id="cwZoomIn" type="button" aria-label="تكبير المخطط">+</button><button id="cwZoomOut" type="button" aria-label="تصغير المخطط">−</button><button id="cwZoomFit" type="button">المبنى</button><button id="cwZoomAll" type="button">الأرض كاملة</button></div><svg id="cwPlan" role="group" aria-label="المخطط القابل للاختيار"></svg><p id="cwExtent"></p></div></div><aside class="cw-card cw-rooms"><form id="cwSelection" hidden><h3 id="cwSelectedName"></h3><div class="cw-fields cw-fields-2"><div><label for="cwW">العرض الصافي (م)</label><input id="cwW" type="number" step="any" min=".01"></div><div><label for="cwD">العمق الصافي (م)</label><input id="cwD" type="number" step="any" min=".01"></div></div><details class="cw-position-details"><summary>موضع الغرفة على الأرض (إلى محور جدارها)</summary><div class="cw-fields cw-fields-2"><div><label for="cwX">البعد عن الحد الغربي للأرض (م)</label><input id="cwX" type="number" step="any"></div><div><label for="cwZ">البعد عن الحد الشمالي للأرض (م)</label><input id="cwZ" type="number" step="any"></div></div></details><div class="cw-actions"><button id="cwSaveGeometry" type="submit" class="cw-primary" data-mutate>حفظ التعديل</button><button id="cwLock" type="button" data-mutate>قفل الفراغ</button></div></form><details id="cwSpacesBox" class="cw-spaces-box"><summary>الغرف والمساحات</summary><div id="cwSpaces" class="cw-space-list"></div></details><p class="cw-hint">اضغط غرفة في المخطط لتعديل مقاسها.</p></aside></div><section class="cw-card cw-findings" aria-labelledby="cwIssuesTitle"><h2 id="cwIssuesTitle">ملاحظات المراجعة</h2><p id="cwIssuesSummary" class="cw-findings-summary" role="status"></p><ul id="cwIssues" class="cw-issues"></ul><details class="cw-more"><summary>تفاصيل الفحوصات والقياسات</summary><div class="cw-table-wrap"><table><tbody id="cwChecks"></tbody></table></div><div class="cw-table-wrap"><table><tbody id="cwMetrics"></tbody></table></div><p class="cw-muted">الفحوصات تخص نطاقها فقط؛ المتطلبات غير المقاسة تحتاج مراجعة مختص.</p></details></section><section id="cwAssumptionsCard" class="cw-card cw-assumptions-card" hidden><h2>افتراضات التصميم</h2><ul id="cwAssumptions"></ul><button id="cwAssumptionsMore" type="button" class="cw-link" aria-expanded="false" hidden></button></section><section class="cw-card cw-approve-card" aria-labelledby="cwApproveTitle"><h2 id="cwApproveTitle">اعتماد المخطط</h2><p id="cwApprovalNote" role="status"></p><button id="cwApprovalFix" type="button" hidden>إزالة السطح الافتراضي</button><label id="cwApproveConfirmRow" class="cw-check"><input id="cwApproveConfirm" type="checkbox">راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.</label><div id="cwGraderAckRow" class="cw-grader-ack" hidden><p id="cwGraderWhy"></p><ul id="cwGraderReasons"></ul><label class="cw-check"><input id="cwGraderAck" type="checkbox"><span id="cwGraderAckText"></span></label></div><button id="cwApprove" class="cw-primary" data-mutate disabled>اعتماد المخطط</button></section><section class="cw-card cw-chat-card"><h2>تعديل بالكتابة</h2><form id="cwChatForm"><label for="cwChat">ما الذي تريد تغييره؟</label><textarea id="cwChat" rows="3" maxlength="6000" placeholder="مثال: انقل منطقة التجهيز بجوار الشحن، مع الحفاظ على الأقفال الحالية."></textarea><p class="cw-muted">يستخدم حتى 3 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية، وتؤكده قبل إرساله. كل تعديل يصبح مسودة جديدة، والأقفال محفوظة.</p><button id="cwChatSubmit" type="submit" data-mutate>إرسال التعديل</button><p id="cwChatHint" class="cw-muted" hidden></p></form></section><details id="cwMore" class="cw-card cw-more cw-advanced-tools"><summary>أدوات متقدمة</summary><div id="cwMoreBody"><div class="cw-actions"><button id="cwRestore" data-mutate>استعادة كمسودة جديدة</button></div><button id="cwCompare">عرض المقارنة</button><label class="cw-check"><input id="cwEngineerIds" type="checkbox">إظهار المعرّفات الهندسية (للمهندس)</label><details><summary>مصادر المتطلبات وفرق النسخ</summary><pre id="cwRequirementEvidence"></pre><pre id="cwDiff"></pre></details></div></details></div></section>
-  <section data-step-panel="4" hidden class="cw-card cw-final"><h2>المخطط المعتمد</h2><p id="cwExportNote"></p><button id="cwCompleteOpenings" type="button" class="cw-primary" data-mutate hidden>إكمال قيم المجسّم</button><button id="cwShow3D" class="cw-primary" disabled>عرض المجسّم ثلاثي الأبعاد</button><div id="cwViewer" hidden aria-label="عارض النسخة المعتمدة"></div><h3 class="cw-downloads-title">تنزيل</h3><div class="cw-actions cw-downloads" role="group" aria-label="تنزيل ملفات النسخة"><button data-format="pdf" disabled>المخطط PDF</button><button data-format="svg" disabled>صورة الدور SVG</button><button data-format="svg" data-levels="all" disabled>كل الأدوار SVG</button></div><details class="cw-more"><summary>ملفات للمهندس</summary><div class="cw-actions" role="group" aria-label="ملفات للمهندس"><button id="cwReceiptDownload" type="button" hidden>بيان آخر ملف (JSON)</button><button data-format="dxf" disabled>DXF</button><button data-format="dxf" data-levels="all" disabled>DXF كل الأدوار</button><button data-format="ifc" disabled>IFC4</button><button data-format="gltf" disabled>3D (glTF)</button><button data-format="review">ملف مراجعة</button></div><p class="cw-muted">ملفات PDF وSVG وDXF لوحات بمقياس رسم قياسي: جدران بسماكتها في النموذج، وأبواب ونوافذ وفتحات بلا أبواب ودرج، وأبعاد بالمتر وأبعاد الأرض، والغرف بمقاساتها كما في التصميم ومساحاتها الصافية في جدول المساحات. اتجاه فتح الأبواب افتراض رسم. «كل الأدوار» يضع أدوار النسخة كلها في ملف واحد، وفي DXF كل دور على طبقاته (L0- وL1-). IFC4 يصدّر الجدران والأبواب والنوافذ والبلاطات والدرج والفراغات بمساحاتها الصافية والإجمالية، والسطح كمنطقة مرجعية، وما لا يصدّره مذكور في بيانه. ليست مخططات تنفيذية أو نموذجًا إنشائيًا.</p></details></section>
+  <section data-step-panel="4" hidden class="cw-card cw-final"><h2>المخطط المعتمد</h2><p id="cwExportNote"></p><button id="cwCompleteOpenings" type="button" class="cw-primary" data-mutate hidden>إكمال قيم المجسّم</button><button id="cwShow3D" class="cw-primary" disabled>عرض المجسّم ثلاثي الأبعاد</button><div id="cwViewer" hidden aria-label="عارض النسخة المعتمدة"></div><h3 class="cw-downloads-title">تنزيل</h3><p id="cwDownloadsRef" class="cw-muted cw-downloads-ref"></p><div class="cw-actions cw-downloads" role="group" aria-label="تنزيل ملفات النسخة"><button data-format="pdf" disabled>المخطط PDF</button><button data-format="svg" disabled>صورة الدور SVG</button><button data-format="svg" data-levels="all" disabled>كل الأدوار SVG</button></div><details class="cw-more"><summary>ملفات للمهندس</summary><div class="cw-actions" role="group" aria-label="ملفات للمهندس"><button id="cwReceiptDownload" type="button" hidden>بيان آخر ملف (JSON)</button><button data-format="dxf" disabled>DXF</button><button data-format="dxf" data-levels="all" disabled>DXF كل الأدوار</button><button data-format="ifc" disabled>IFC4</button><button data-format="gltf" disabled>3D (glTF)</button><button data-format="review">ملف مراجعة</button></div><p class="cw-muted">ملفات PDF وSVG وDXF لوحات بمقياس رسم قياسي: جدران بسماكتها في النموذج، وأبواب ونوافذ وفتحات بلا أبواب ودرج، وأبعاد بالمتر وأبعاد الأرض، والغرف بمقاساتها كما في التصميم ومساحاتها الصافية في جدول المساحات. اتجاه فتح الأبواب افتراض رسم. «كل الأدوار» يضع أدوار النسخة كلها في ملف واحد، وفي DXF كل دور على طبقاته (L0- وL1-). IFC4 يصدّر الجدران والأبواب والنوافذ والبلاطات والدرج والفراغات بمساحاتها الصافية والإجمالية، والسطح كمنطقة مرجعية، وما لا يصدّره مذكور في بيانه. ليست مخططات تنفيذية أو نموذجًا إنشائيًا.</p></details></section>
   <dialog id="cwPaidConfirm" class="cw-dialog" aria-labelledby="cwPaidConfirmTitle"><form method="dialog"><h2 id="cwPaidConfirmTitle">بدء توليد بالذكاء الاصطناعي؟</h2><p id="cwPaidConfirmText"></p><div class="cw-actions"><button id="cwConfirmGenerate" value="go" class="cw-primary">ابدأ التوليد</button><button id="cwCancelGenerate" value="cancel">ليس الآن</button></div></form></dialog>
   <footer><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a></footer>`;
   root.querySelectorAll('[data-step]').forEach(b=>b.addEventListener('click',()=>step(Number(b.dataset.step),{record:true})));
@@ -2404,7 +2465,7 @@ function mount(){
   quick.addEventListener('click',()=>quickOpen(!root.classList.contains('cw-quick-open')));
   designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
-  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما رسمه المصمم لهذه النسخة: المخططات وملف AutoCAD والمجسم والتقرير والصور. هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
+  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما سلّمه المصمم لهذه النسخة كما هو: المخططات وملف AutoCAD والمجسم والتقرير والصور. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة ٤، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> وملفات المصمم هذه هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
   $('cwReviewContent').prepend(designFiles);
   $('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();   // «تحديث» asks for the newest copy, never the shared one
   if(followRunning()){status('فتحنا آخر نسخة محفوظة، ونتابع التصميم الجاري.');schedulePoll(0);}else status('فتحنا آخر نسخة محفوظة.');}));

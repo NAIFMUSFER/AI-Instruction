@@ -24,7 +24,11 @@ async function run(browser,size){
   titles:[...document.querySelectorAll('#guestPlanViewport [data-room-key] title')].map(n=>n.textContent),
   key:document.querySelector('#guestPlanKey p')?.textContent||'',
   rooms:[...document.querySelectorAll('#guestPlanRoom option')].map(o=>o.textContent).slice(1),
+  floors:[...document.querySelectorAll('#guestPlanFloor option')].map(o=>o.textContent),
  }));
+ // Launch round 3 (L3-20): the plan's storey list said «صالة التشغيل» while the tour said
+ // «الدور الأرضي»; the storey has one name.
+ assert.equal(read.floors[0],'الدور الأرضي',size.name+': the storey is the ground floor: '+read.floors.join(' / '));
  const latin=/[A-Za-z]/;
  assert.ok(read.rooms.length>=30,size.name+': the zones are listed ('+read.rooms.length+')');
  for(const [where,list] of [['drawing',read.drawing],['titles',read.titles],['rooms',read.rooms],['key',[read.key]]])

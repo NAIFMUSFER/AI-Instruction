@@ -153,3 +153,38 @@ function setup(){
   assert.ok(source.includes("if(piece&&piece.head!==item)continue;"),'the deck is listed once');
   console.log('PASS: a read roof is one deck in the room list, and the site reads to the centimetre');
 }
+{
+  // Launch test 2026-12-06 (L3-16): the approved villa «قياس-العدة-فيلا-3» V1
+  // (plan_45bf5b7da6f44deea4c413ccb3b4fb05, read-only SQL): its roof plan in «المراجعة» showed
+  // the first floor's twelve rooms as outlines without names, as the automatic deck is drawn
+  // in pieces over them. The deck is one outline, named once.
+  const ctx=vm.createContext({});
+  vm.runInContext(between('function deckOutline(','// Live QA 2026-11-30 (A4-6)')+';this.deckOutline=deckOutline;',ctx);
+  const villa=[[1.5,9.5,4.7,5.2],[6.2,9.5,2.9,2.6],[6.2,12.1,2.9,2.6],[9.1,9.5,6.2,5.2],[15.3,9.5,3.2,5.2],[1.5,14.7,17,1.6],
+    [1.5,16.3,4.2,4.2],[5.7,16.3,2.2,2.1],[5.7,18.4,2.2,2.1],[7.9,16.3,4.2,4.2],[12.1,16.3,2.2,4.2],[14.3,16.3,4.2,4.2]];
+  const segments=ctx.deckOutline(villa);
+  const length=segments.reduce((sum,[x1,z1,x2,z2])=>sum+Math.hypot(x2-x1,z2-z1),0);
+  assert.ok(Math.abs(length-2*(17+11))<1e-6,'the outline is the deck\'s edge, 17 × 11 m: '+length);
+  const onEdge=([x1,z1,x2,z2])=>(x1===x2&&[1.5,18.5].some(v=>Math.abs(x1-v)<1e-6))||(z1===z2&&[9.5,20.5].some(v=>Math.abs(z1-v)<1e-6));
+  assert.equal(segments.filter(row=>!onEdge(row)).length,0,'no first-floor room outline inside the deck');
+  // An L-shaped deck keeps its re-entrant corner (4 + 2 + 2 + 2 + 2 + 4 m); two pieces apart keep both outlines.
+  const l=ctx.deckOutline([[0,0,4,2],[0,2,2,2]]);
+  assert.ok(Math.abs(l.reduce((sum,[x1,z1,x2,z2])=>sum+Math.hypot(x2-x1,z2-z1),0)-16)<1e-9,'the L outline is 16 m round');
+  assert.equal(l.filter(([x1,z1,x2,z2])=>z1===2&&z2===2&&Math.min(x1,x2)<2).length,0,'not the seam between the two pieces');
+  assert.equal(ctx.deckOutline([[0,0,2,2],[5,0,2,2]]).length,8);
+  const draw=between('function draw({keep=false}={}) {','  // The layout estimates glyph widths;');
+  assert.ok(draw.includes("svg('rect',{x,y:z,width:w,height:d,...(piece?{stroke:'none','data-roof-piece':'true'}:{})},g);"),'a deck piece has no outline of its own');
+  assert.ok(draw.includes("svg('path',{d,class:'cw-roof-edge','data-roof-edge':'true'},$('cwPlan'));"),'the deck\'s outline is drawn once');
+  assert.match(fs.readFileSync('public/app/styles/connected-workspace.css','utf8'),/#cwPlan \.cw-roof-edge \{ fill:none; stroke:#446a7e; stroke-width:\.08; pointer-events:none; \}/);
+  // The warehouse «إطلاق2-مستودع» V1 listed its three roofs as «السطح ١ / ٢ / ٣»: each is
+  // named by what it covers (roofName, tested in test_plan_labels.mjs).
+  const labels=vm.createContext({arabicDigits:v=>String(v).replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]),floorLabel:i=>'الدور '+i,roomLabel:v=>v,
+    roofName:(p,all,nameOf)=>p.cover?'سطح '+nameOf(p.cover):null,packet:null});
+  vm.runInContext(between('const isRoofProjection = p','function issueRoomRef(')+';this.levelLabel=levelLabel;',labels);
+  const roof=(index,cover)=>({level_index:index,level_kind:'roof',level_auto:true,cover});
+  labels.packet={projections:[{level_index:0,level_kind:null},roof(1,'غرفة التبريد'),roof(2,null),roof(3,'منطقة الاستلام')]};
+  assert.deepEqual(labels.packet.projections.map(labels.levelLabel),['الدور 0','سطح غرفة التبريد · افتراضي غير مشغول','السطح ٢ · افتراضي غير مشغول','سطح منطقة الاستلام · افتراضي غير مشغول']);
+  labels.packet={projections:[{level_index:0,level_kind:null},roof(1,'غرفة التبريد')]};
+  assert.equal(labels.levelLabel(labels.packet.projections[1]),'السطح · افتراضي غير مشغول','one roof is «السطح»');
+  console.log('PASS the roof plan is one deck with one outline, and several roofs are named by what they cover');
+}

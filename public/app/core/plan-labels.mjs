@@ -39,7 +39,7 @@ export const ROLE_NAMES = {
   // homes
   entrance: 'مدخل', lobby: 'بهو', foyer: 'مدخل', porch: 'رواق', majlis: 'مجلس', living: 'صالة', family_living: 'صالة العائلة',
   dining: 'غرفة طعام', kitchen: 'مطبخ', pantry: 'مستودع مؤن', bedroom: 'غرفة نوم', master_bedroom: 'غرفة النوم الرئيسية',
-  bathroom: 'دورة مياه', toilet: 'دورة مياه', wc: 'دورة مياه', ensuite: 'حمام خاص', dressing: 'غرفة ملابس',
+  bathroom: 'دورة مياه', toilet: 'دورة مياه', toilets: 'دورات المياه', wc: 'دورة مياه', ensuite: 'حمام خاص', dressing: 'غرفة ملابس',
   closet: 'خزانة', maid_room: 'غرفة خادمة', driver_room: 'غرفة سائق', guest_room: 'غرفة ضيوف', laundry: 'غرفة غسيل',
   storage: 'مخزن', store: 'مخزن', office: 'مكتب', study: 'غرفة مكتب', prayer_room: 'مصلى', corridor: 'ممر',
   shared_corridor: 'ممر مشترك', circulation: 'الحركة', hall: 'صالة', landing: 'بسطة', mid_landing: 'بسطة الدرج',
@@ -90,6 +90,7 @@ export const ZONE_NAMES = {
   dispatch: 'تجهيز الشحن', dispatch_dhl: 'تجهيز شحن دي إتش إل', dispatch_aramex: 'تجهيز شحن أرامكس', dispatch_smsa: 'تجهيز شحن سمسا',
   lastmile: 'الميل الأخير', lastmile_lanes: 'مسارات الميل الأخير', wrapping: 'لفّ البالتات', pallet_wrapping: 'لفّ البالتات',
   outbound_docks: 'أرصفة الصادر', returns: 'المرتجعات', hazmat: 'المواد الخطرة', value_added: 'خدمات مضافة', expansion: 'مساحة التوسع',
+  staff_toilets: 'دورات المياه', open_floor: 'صالة مفتوحة',
 };
 // A space's name for the owner: its own when it is a name, never an id
 // («bulk_pallet_A»); else its zone's or its use's Arabic name; else «فراغ».
@@ -130,6 +131,36 @@ export function planRoomName(projections, template, roomId) {
   }
   if (owner) return (label(primitive(owner, template, roomId)) || roomNameFromId(roomId)) + ' – ' + floorLabel(owner.level_index);
   return roomNameFromId(roomId);
+}
+
+// Launch test 2026-12-06 (L3-16): a building roofed at several heights (acs_roof: a
+// roof level per height) listed «السطح ١ / ٢ / ٣», read as three roof storeys. A roof
+// level is named by what it covers, from its deck pieces (each one the rectangle of
+// a room below): a whole storey «سطح الدور الأول», one room «سطح غرفة التبريد», or
+// the largest of several rooms «سطح منطقة الاستلام والشحن وما يجاورها». A piece is
+// matched to the highest storey with a room of its rectangle (to the millimetre);
+// null when one is not matched. nameOf: a room's label as the page shows it.
+export function roofName(roof, projections, nameOf = text => String(text || '').trim().slice(0, 80)) {
+  const storeys = (Array.isArray(projections) ? projections : []).filter(p => p && p.level_kind !== 'roof')
+    .sort((a, b) => b.level_index - a.level_index);
+  const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === 4 && b.length === 4 && a.every((v, i) => Math.abs(v - b[i]) <= .001);
+  const covered = new Map();
+  for (const piece of Array.isArray(roof?.primitives) ? roof.primitives : []) {
+    let found = null;
+    for (const storey of storeys) {
+      const room = (storey.primitives || []).find(row => same(row?.rect_xz_m, piece?.rect_xz_m));
+      if (room) { found = [storey, room]; break; }
+    }
+    if (!found) return null;
+    covered.set(found[0], [...(covered.get(found[0]) || []), found[1]]);
+  }
+  if (!covered.size) return null;
+  const [[storey, first]] = [...covered];
+  if (covered.size === 1 && first.length === storey.primitives.length) return 'سطح ' + floorLabel(storey.level_index);
+  const rooms = [...covered.values()].flat();
+  const big = rooms.reduce((a, b) => (Number(b.space_rect_area_m2) > Number(a.space_rect_area_m2) ? b : a));
+  const name = nameOf(big.label);
+  return name ? 'سطح ' + name + (rooms.length > 1 ? ' وما يجاورها' : '') : null;
 }
 
 // ── Room names on the 2D plan ──────────────────────────────────────────────
