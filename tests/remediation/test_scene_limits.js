@@ -797,9 +797,11 @@ const slabsOf = (R) => R.names.filter(n => n.indexOf('|slab|') >= 0).length;
   // Each of the 19 hosted doors splits one former solid into two jambs and a lintel.
   // Round 2 (agent 07): the sample sits inside a 12 m truck yard north and south,
   // its rack runs stop at 3.4 m forklift end aisles, and real personnel/exit doors
-  // cut the shell — so the measured count is 3157, not the former 3839.
-  chk('ومستودع ١٢٠×٨٠ المشحون: ٣١٥٧ شبكة غير البلاطات + ٢٢ قطعة بلاطة بلا تدهور',
-      R.err === null && R.meshes - slabsOf(R) === 3157 && slabsOf(R) === 22
+  // cut the shell — so the measured count was 3157, not the former 3839. The meeting
+  // room's bare table and the rest area's counter and sofa, drawn the older way, are
+  // gone: the visitor's staging furnishes those rooms (2026-12-06), so 3154.
+  chk('ومستودع ١٢٠×٨٠ المشحون: ٣١٥٤ شبكة غير البلاطات + ٢٢ قطعة بلاطة بلا تدهور',
+      R.err === null && R.meshes - slabsOf(R) === 3154 && slabsOf(R) === 22
       && R.summary.degraded === false,
       R.meshes + ' slabs=' + slabsOf(R) + ' degraded=' + (R.summary || {}).degraded);
 })();

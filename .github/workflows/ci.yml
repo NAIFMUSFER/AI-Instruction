@@ -939,6 +939,7 @@ jobs:
             tests/remediation/test_navigable_realism.mjs \
             tests/remediation/test_walk_stairs.mjs \
             tests/remediation/test_staging.mjs \
+            tests/remediation/test_guest_views.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
