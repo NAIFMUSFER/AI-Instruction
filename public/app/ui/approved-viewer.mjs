@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {frameBounds} from '../render/frame-bounds.mjs';
-import {floorLabel as storeyName,roomNameFromId} from '../core/plan-labels.mjs';
+import {arabicDigits,floorLabel as storeyName,roofName,roomNameFromId} from '../core/plan-labels.mjs';
 export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
 import {streetFront} from './album-views.mjs';
@@ -223,9 +223,12 @@ function lineSet(values,color,opacity){
 // Which storey's rooms are named. One chosen floor: that floor. Every floor in
 // the cutaway: the storey the cut passes through. Every floor from outside or
 // above: the top storey, the one actually seen; lower storeys are hidden by it.
-export function labelLevel(floor,preset,storeys,clip){
+// Launch test 2026-12-06 (L3-16): with the roof shown over every floor, the top
+// storey is under it, and its names floated over the roof: none then (null).
+export function labelLevel(floor,preset,storeys,clip,roofShown=false){
   if(floor!==null)return floor;
   if(!storeys.length)return null;
+  if(roofShown&&preset!=='cutaway')return null;
   if(preset==='cutaway'){
     const cut=storeys.filter(row=>row.min<=clip+1e-6).sort((a,b)=>b.min-a.min)[0];
     return (cut||[...storeys].sort((a,b)=>a.min-b.min)[0]).index;
@@ -940,7 +943,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const buttons={};for(const [name,label]of Object.entries(VIEW_LABELS)){const button=element('button',label,presets);button.type='button';button.dataset.view=name;buttons[name]=button;}
   const floorLabel=element('label','الدور المعروض',toolbar);const floors=element('select',null,floorLabel);floors.setAttribute('aria-label','الدور المعروض في 3D');
   const all=element('option','جميع الأدوار',floors);all.value='all';
-  [...levels.keys()].sort((a,b)=>a-b).forEach(index=>{const option=element('option',roofLevels.has(index)?'السطح':storeyName(index),floors);option.value=String(index);});
+  // Launch test 2026-12-06 (L3-16): a warehouse roofed at three heights listed «السطح»
+  // three times. Several roofs are each named by what they cover (roofName).
+  const roofOrder=[...roofLevels].sort((a,b)=>a-b);
+  const roofTitle=index=>roofOrder.length<2?'السطح':roofName(options.projections?.find(p=>p?.level_index===index),options.projections)||'السطح '+arabicDigits(roofOrder.indexOf(index)+1);
+  [...levels.keys()].sort((a,b)=>a-b).forEach(index=>{const option=element('option',roofLevels.has(index)?roofTitle(index):storeyName(index),floors);option.value=String(index);});
   floors.disabled=!levels.size;
   const reset=element('button','إعادة الضبط',toolbar);reset.type='button';
   const tourButton=element('button','جولة تلقائية',toolbar);tourButton.type='button';tourButton.setAttribute('aria-pressed','false');
@@ -974,7 +981,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   roofNote.hidden=Boolean(roofLevels.size||kinds.has('ROOF'));
   const inspector=element('div',null,stage,'av-inspector');inspector.setAttribute('role','status');inspector.setAttribute('aria-live','polite');inspector.hidden=true;
   const roomTitle=(level,room)=>options.projections?.find(p=>p.level_index===level)?.primitives?.find(p=>p.source?.room_id===room)?.label||(room?roomNameFromId(room):'الموقع');
-  const levelTitle=level=>level===null?'لا يحمل معرّف دور':roofLevels.has(level)?'السطح':storeyName(level);
+  const levelTitle=level=>level===null?'لا يحمل معرّف دور':roofLevels.has(level)?roofTitle(level):storeyName(level);
   // Tapping shows a small card with the Arabic room name; ids only in the engineer view.
   function showInfo(title,detail){
     inspector.replaceChildren();if(!title){inspector.hidden=true;return null;}
@@ -1014,7 +1021,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function placeLabels(){
     const show=labelsOn&&['exterior','aerial','cutaway'].includes(currentPreset),floor=floors.value==='all'?null:Number(floors.value),w=stage.clientWidth,h=stage.clientHeight;
     const storeys=storeyLevels.map(index=>({index,min:levels.get(index).min.y,max:levels.get(index).max.y}));
-    const level=show?labelLevel(floor,currentPreset,storeys,clipPlane.constant):null;
+    const level=show?labelLevel(floor,currentPreset,storeys,clipPlane.constant,telemetry.presentation.roofShown===true):null;
     const chosen=selected?selected.userData.acsViewerIdentity.level+'|'+selected.userData.acsViewerIdentity.room:null;
     const candidates=[];
     for(const label of labels){

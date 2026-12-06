@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+// Launch test 2026-12-06 (L3-16): «المشروع» was a flat list of 47 bare names; six were
+// «QA عمارة الزاوية» and two «QA عمارة المالك», and nothing told them apart. Each project
+// now reads its name, the state of its latest version and the day it last changed; a
+// name shared by several projects adds the time. The option's own text stays the name,
+// which the page reads back (the file names, the delete confirmation).
+const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
+const start=source.indexOf('const PROJECT_STATE='),end=source.indexOf('function mount(){',start);
+assert.ok(start>0&&end>start,'the project list helpers are in the page');
+const options=[],select={replaceChildren(){options.length=0;},value:''};
+const context=vm.createContext({
+  $:id=>{assert.equal(id,'cwProject');return select;},
+  el:(tag,text)=>{const o={tag,textContent:text,value:'',dataset:{},label:undefined};options.push(o);return o;},
+  projectId:'b',
+  window:{ACS_AUTH:{freshSession:async()=>({access_token:'t'}),acsFetchJSON:async(url,body)=>{assert.equal(url,'/v1/auth/projects');assert.deepEqual({...body},{action:'list'});return {projects:rows};}}},
+});
+const rows=[
+  {id:'a',name:'قياس-العدة-فيلا-3',state:'APPROVED',created_at:'2026-12-06T08:20:00Z',updated_at:'2026-12-06T09:30:00Z'},
+  {id:'b',name:'QA عمارة الزاوية',state:'DRAFT',created_at:'2026-11-29T10:00:00Z',updated_at:'2026-11-29T10:05:00Z'},
+  {id:'c',name:'QA عمارة الزاوية',state:'DRAFT',created_at:'2026-11-29T12:00:00Z',updated_at:'2026-11-29T12:40:00Z'},
+  {id:'d',name:'إطلاق3-شقق',state:'EMPTY',created_at:'2026-12-06T09:00:00Z',updated_at:'2026-12-06T09:00:00Z'},
+  {id:'e',name:'مشروع قديم'},                                      // a gateway without the new fields
+];
+vm.runInContext(source.slice(start,end)+';this.projectList=projectList;this.projectOptionLabel=projectOptionLabel;',context);
+await context.projectList();
+assert.deepEqual(options.map(o=>o.textContent),rows.map(r=>r.name),'the option text stays the project\'s name');
+assert.deepEqual(options.map(o=>o.dataset.name),rows.map(r=>r.name));
+assert.deepEqual(options.map(o=>o.value),['a','b','c','d','e']);
+assert.equal(select.value,'b','the open project stays chosen');
+const day=iso=>new Date(iso).toLocaleString('ar',{day:'numeric',month:'long'});
+assert.equal(options[0].label,'قياس-العدة-فيلا-3 · نسخة معتمدة · '+day('2026-12-06T09:30:00Z'),'name, state and the day it last changed');
+assert.equal(options[3].label,'إطلاق3-شقق · بلا مخطط بعد · '+day('2026-12-06T09:00:00Z'));
+assert.ok(options[1].label.startsWith('QA عمارة الزاوية · مسودة · '));
+assert.notEqual(options[1].label,options[2].label,'two projects of one name are told apart');
+assert.ok(options[1].label.length>('QA عمارة الزاوية · مسودة · '+day('2026-11-29T10:05:00Z')).length,'by the time as well');
+assert.equal(options[4].label,'مشروع قديم','no state or date known: the name alone');
+for(const o of options)assert.ok(!/[A-Za-z]/.test(o.label.replace(o.textContent,'')),'plain Arabic around the name: '+o.label);
+console.log('PASS: the project list gives each project its state and the day it last changed; twins by the time too');
