@@ -175,14 +175,22 @@ async function approved(browser){
   const fixture=JSON.parse(fs.readFileSync(path.join(output,'walk-stairs-fixture.json'),'utf8'));
   const bytes=fs.readFileSync(path.join(output,fixture.gltf));
   const decoded=JSON.parse(execFileSync('node',['tests/remediation/stairs_gltf_reader.mjs',path.join(output,fixture.gltf)],{cwd:ROOT,encoding:'utf8',maxBuffer:1<<28}));
-  const walls=decoded.meshes.filter(mesh=>/^WALL\|/.test(mesh.name)).map(mesh=>({name:mesh.name,min:[0,1,2].map(k=>Math.min(...mesh.vertices.map(v=>v[k]))),max:[0,1,2].map(k=>Math.max(...mesh.vertices.map(v=>v[k])))}));
-  // The distance from the eye, along the view in plan, to the first wall at eye height.
-  const wallAhead=(eye,yaw)=>{const dx=-Math.sin(yaw),dz=-Math.cos(yaw);let best=Infinity,name=null;
-    for(const b of walls){if(!(b.min[1]<eye[1]&&b.max[1]>eye[1]))continue;if(eye[0]>b.min[0]&&eye[0]<b.max[0]&&eye[2]>b.min[2]&&eye[2]<b.max[2])continue;
-      let lo=0,hi=Infinity;for(const [p,d,a,c] of [[eye[0],dx,b.min[0],b.max[0]],[eye[2],dz,b.min[2],b.max[2]]]){
+  const parts=decoded.meshes.map(mesh=>({name:mesh.name,min:[0,1,2].map(k=>Math.min(...mesh.vertices.map(v=>v[k]))),max:[0,1,2].map(k=>Math.max(...mesh.vertices.map(v=>v[k])))}));
+  const walls=parts.filter(p=>/^WALL\|/.test(p.name));
+  // The distance from (x, z), along the view in plan, to the first of the boxes.
+  const first=(x,z,yaw,boxes)=>{const dx=-Math.sin(yaw),dz=-Math.cos(yaw);let best=Infinity,name=null,box=null;
+    for(const b of boxes){if(x>b.min[0]&&x<b.max[0]&&z>b.min[2]&&z<b.max[2])continue;
+      let lo=0,hi=Infinity;for(const [p,d,a,c] of [[x,dx,b.min[0],b.max[0]],[z,dz,b.min[2],b.max[2]]]){
         if(Math.abs(d)<1e-12){if(p<a||p>c){lo=Infinity;break;}continue;}const t1=(a-p)/d,t2=(c-p)/d;lo=Math.max(lo,Math.min(t1,t2));hi=Math.min(hi,Math.max(t1,t2));}
-      if(lo<=hi&&lo<best){best=lo;name=b.name;}}
-    return {distance:best,name};};
+      if(lo<=hi&&lo<best){best=lo;name=b.name;box=b;}}
+    return {distance:Number.isFinite(best)?best:null,name,box};};
+  // The first wall at eye height ahead.
+  const wallAhead=(eye,yaw)=>{const {distance,name}=first(eye[0],eye[2],yaw,walls.filter(b=>b.min[1]<eye[1]&&b.max[1]>eye[1]));return {distance,name};};
+  // A heading whose first obstacle at body height (knee to head) is a wall rising above the eye, 1 to 4 m away.
+  const headingToWall=(eye,feet)=>{const band=parts.filter(b=>b.max[1]>feet+.3&&b.min[1]<feet+1.75);
+    for(const yaw of [-Math.PI/2,Math.PI/2,0,Math.PI]){const f=first(eye[0],eye[2],yaw,band);
+      if(f.name&&/^WALL\|/.test(f.name)&&f.box.max[1]>eye[1]&&f.distance>1&&f.distance<4)return {yaw,distance:f.distance,name:f.name};}
+    return null;};
   {
     const {context,page,errors,inspect,rest,walk}=await approvedPage(browser,'walk-r3.test',bytes,fixture.revision,{});
     try{
@@ -214,8 +222,15 @@ async function approved(browser){
         await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx/2,y,{steps:4});await page.mouse.move(x+dx,y,{steps:4});await page.mouse.up();await page.waitForTimeout(150);
       }
       return false;};
-    const east=-Math.PI/2,wall0=wallAhead((await inspect()).camera,east);
-    check(await turnTo(east)&&wall0.distance>1&&wall0.distance<4,'approved: the walker faces a wall across the room',wall0);
+    // On in through the entrance until a wall stands across a room beside the walker.
+    s=await inspect();
+    if(!headingToWall(s.camera,s.walk.floor)){
+      await page.keyboard.down('KeyW');const from=Date.now();
+      while(Date.now()-from<15000){s=await inspect();if(headingToWall(s.camera,s.walk.floor))break;await page.waitForTimeout(150);}
+      await page.keyboard.up('KeyW');await rest();s=await inspect();
+    }
+    const wall0=headingToWall(s.camera,s.walk.floor);
+    check(wall0&&await turnTo(wall0.yaw),'approved: the walker faces a wall across the room',wall0||{at:s.camera});
     await page.keyboard.down('KeyW');
     {const from=Date.now();let a=await inspect(),n=0;while(Date.now()-from<30000){await page.waitForTimeout(300);const b=await inspect();if(Date.now()-from>1500&&plan(a,b)<.01){if(++n>=3)break;}else n=0;a=b;}}
     await page.keyboard.up('KeyW');await rest();s=await inspect();
