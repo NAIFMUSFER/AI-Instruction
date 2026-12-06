@@ -1474,15 +1474,24 @@ async function showDesignerModel3D(job,origin=null){
   const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
   if(!glb)throw new Error('لا يوجد مجسّم من المصمم لهذه النسخة.');
   status('جارٍ تحميل مجسّم المصمم'+(glb.size_bytes>1048576?' ('+Math.round(glb.size_bytes/1048576)+' ميغابايت)':'')+'…');
-  const d=await api({action:'designer_file',job_id:job,file_id:glb.file_id});
+  // Launch round 3 (L3-2, L3-8): the designer's building.json beside its model: the walk
+  // starts at its entrance door and its rooms are furnished. Without it the model shows as before.
+  const [d,building]=await Promise.all([api({action:'designer_file',job_id:job,file_id:glb.file_id}),designerBuilding(job,files)]);
   if(!current())return;
   clearViewer();const host=$('cwViewer');host.hidden=false;
-  const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,
+  const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,building,
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
   const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
   status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
+}
+// The designer's building.json (the last one it delivered), read; null when there is none or it cannot be read.
+async function designerBuilding(job,files){
+  const file=files.filter(f=>/(?:^|\/)building\.json$/i.test(f.filename||'')).pop();
+  if(!file)return null;
+  try{const d=await api({action:'designer_file',job_id:job,file_id:file.file_id});const value=JSON.parse(new TextDecoder('utf-8').decode(bytes64(d.data_base64)));return value&&typeof value==='object'?value:null;}
+  catch(error){return null;}
 }
 // QA 2026-11-29: the list showed «صورة plan_L0», «برنامج المشروع JSON». The renders
 // are named by what they show, the JSON files are for the engineer view, and the
