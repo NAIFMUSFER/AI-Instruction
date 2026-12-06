@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs', import.meta.url), 'utf8');
-const body = src.match(/function generationCalls\(program\)\{[\s\S]*?\n\}/);
+const body = src.match(/function generationCalls\([^)]*\)\{[\s\S]*?\n\}/);
 assert.ok(body, 'generationCalls is defined');
 const make = value => new Function('$', body[0] + '\nreturn generationCalls;')(() => ({ value: String(value) }));
 const levels = n => ({ levels: Array.from({ length: n }, (_, i) => ({ name: 'L' + i })) });
@@ -13,6 +13,18 @@ assert.equal(make(8)(levels(2)), 8, 'two storeys keep the default');
 assert.equal(make(8)(undefined), 8, 'no confirmed program keeps the default');
 assert.equal(make(6)(levels(3)), 6, 'a limit the owner picked is kept');
 assert.equal(make(3)(levels(4)), 3);
-assert.ok(src.includes('max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program)'),
-  'the generate request uses it');
-console.log('GENERATION CALLS: 7 passed');
+// Launch test round 3 (L3-1): job 32b72080 had no program card; its confirmed
+// «عدد الأدوار» row said 3, and it was sent 8.
+const row = (n, more = {}) => [{metric: 'site_width_m', expected: 20, confirmed: true},
+  {metric: 'level_count', expected: n, confirmed: true, ...more}];
+assert.equal(make(8)(undefined, row(3)), 12, 'a confirmed level_count of three gets 12');
+assert.equal(make(8)({}, row(4)), 12);
+assert.equal(make(8)(undefined, row(2)), 8, 'two storeys keep the default');
+assert.equal(make(8)(undefined, row(3, {confirmed: false})), 8, 'only a confirmed row counts');
+assert.equal(make(6)(undefined, row(3)), 6, 'a limit the owner picked is kept');
+assert.equal(make(8)(levels(2), row(2)), 8);
+assert.ok(src.includes('max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)'),
+  'the generate request uses it, with the rows it sends');
+assert.ok(/function callsHint\(\)\{[\s\S]*?requirements=briefProgram\(\)\.requirements[\s\S]*?generationCalls\(reading\.program,requirements\)/.test(src),
+  'step ٢ states the same ceiling');
+console.log('GENERATION CALLS: 14 passed');

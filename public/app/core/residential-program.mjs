@@ -21,8 +21,13 @@ export function readResidential(text) {
   for(const m of s.matchAll(/(?:^|[\s،.,])و?(?:ال)?شارع\s+(?:(?:من|في)\s+)?(?:(?:ال)?(?:جهه|ناحيه)\s+)?(?:ال)?(شمال|جنوب|شرق|غرب)(?:ي|يه)?(?![ء-ي])/g))sides.add(side[m[1]]);
   for(const m of s.matchAll(/(?:^|[\s،.,])(?:ال)?(?:ارض|قطعه)\s+(شمال|جنوب|شرق|غرب)يه(?![ء-ي])/g))sides.add(side[m[1]]);
   if(sides.size===1)out.street=[...sides][0];
+  // «مواقف في القبو»، «مواقف السيارات بالقبو»، «قبو للمواقف»: «مكان المواقف» «في قبو» (launch test round 3,
+  // L3-5: it stayed «تلقائي», and «التالي» asked where the parking goes). The server reads the same words
+  // (acs_residential_manifest.BASEMENT_PARKING).
+  if(BASEMENT_PARKING.test(s))out.parking='none';
   return out;
 }
+const BASEMENT_PARKING=/(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم)|(?:ال)?(?:قبو|بدروم)\s+(?:لل|ل)?(?:مواقف|سيارات)|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement/i;
 // The city a description names («في الرياض», «بمدينة جدة»), for «المدينة»; '' when it names none.
 const CITY=/(?:^|[\s،.])(?:في|بمدينة|مدينة)\s+(الرياض|جدة|الدمام|مكة المكرمة|مكة|المدينة المنورة|الخبر|الطائف|تبوك|أبها|بريدة|حائل|جازان|نجران|الأحساء|الجبيل|ينبع)(?![\p{L}])/u;
 export function readCity(text){return CITY.exec(String(text??''))?.[1]||'';}

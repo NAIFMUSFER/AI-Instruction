@@ -5,6 +5,7 @@ import { withDefaultStairs } from './stairs.mjs';
 import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
+import { preview as plotPreview } from './plot-rules.mjs';
 export { apartmentDoorPairs };
 
 const round = value => Math.round(value * 1000) / 1000;
@@ -352,11 +353,25 @@ const assumptions = [
   'الأثاث والتشطيبات اقتراحات للمقياس. مجاري الخدمات والمواقف والارتدادات والتحقق الإنشائي والتنظيمي تحتاج إلى مراجعة مستقلة.'
 ];
 
+// The building sizes this one apartment layout can draw (its stair needs 18 m of width).
+const SIZE_RANGE={width:[18,32],depth:[22,36]};
+const DESIGNER_WAY='صمّمه مع المصمم بالذكاء الاصطناعي بعد تسجيل مجاني، فهو يقرأ وصفك كما كتبته.';
+// A size outside that range is said plainly, with the way to a design that can have it
+// (launch round 3, L3-3): never the bare range of a template.
+function sizeOutOfRange(width,depth) {
+  const known=value=>value!==undefined;
+  const asked=known(width)&&known(depth)?metresAr(width)+' × '+metresAr(depth)+' م':known(width)?'بعرض '+metresAr(width)+' م':'بعمق '+metresAr(depth)+' م';
+  const error=new Error('يرسم المولّد على جهازك عمارة بشقتين في كل دور، عرضها بين 18 و32 م وعمقها بين 22 و36 م، فلا يرسم مبنى '+asked+'. '+DESIGNER_WAY);
+  error.code='LOCAL_APARTMENT_UNSUPPORTED';error.designer=true;
+  throw error;
+}
 // Each stated value is checked against the supported range; undefined values are left for a question.
 function supportedEnvelope(width,depth,levels,height) {
   const known=value=>value!==undefined;
-  if((known(width)&&(!Number.isFinite(width)||width<18||width>32))||(known(depth)&&(!Number.isFinite(depth)||depth<22||depth>36)))
+  if((known(width)&&!Number.isFinite(width))||(known(depth)&&!Number.isFinite(depth)))
     unsupported('أدخل أبعاد المبنى الخارجية. يدعم هذا التوزيع عرضاً بين 18 و32 م وعمقاً بين 22 و36 م.');
+  if((known(width)&&(width<SIZE_RANGE.width[0]||width>SIZE_RANGE.width[1]))||(known(depth)&&(depth<SIZE_RANGE.depth[0]||depth>SIZE_RANGE.depth[1])))
+    sizeOutOfRange(width,depth);
   if(known(levels)&&(!Number.isInteger(levels)||levels<1||levels>6))
     unsupported('يدعم مخطط الشقق المحلي من دور سكني واحد إلى ستة أدوار شاملة الأرضي.');
   if(known(height)&&(!Number.isFinite(height)||height<2.8||height>3.6))
@@ -613,10 +628,85 @@ function formValues(form) {
 }
 
 // A question, not a refusal: the brief is supported once the missing value is given.
-function ask(message,missing) {
+// extra: {proposal:{width,depth}} a building size the visitor can approve in one tap,
+// or {designer:true} when the way on is the AI designer.
+function ask(message,missing,extra={}) {
   const error=new Error(message);
   error.code='LOCAL_APARTMENT_UNSUPPORTED';error.question=true;error.missing=missing;
+  Object.assign(error,extra);
   throw error;
+}
+
+// What the land leaves for an apartment building under the stated default setbacks
+// and coverage (core/plot-rules.mjs: the same defaults the signed-in page and the server
+// state). Launch round 3, L3-3: a 20 × 25 m plot was answered with «مثل: عرض المبنى ٢٠ م
+// وعمقه ٢٥ م بعد الارتدادات», the plot itself, and a building equal to the plot was drawn
+// without a word about setbacks.
+const round2=value=>Math.round(value*100)/100;
+function plotAllowance(plot,entrance,levels) {
+  const street=entrance??'N';
+  if(!(plot?.w>0&&plot?.d>0)) return null;
+  const p=plotPreview({villa:false,levels:levels??1,units:levels?2*levels:null,width:plot.w,depth:plot.d,streets:[street],placement:'none'});
+  if(!p.setbacks) return null;
+  const s=p.setbacks;
+  const free={w:round2(plot.w-s.E-s.W),d:round2(plot.d-s.N-s.S)};
+  const envelope=p.ready?{w:p.envelope[2],d:p.envelope[3]}:null;
+  return {front:s[street],other:Math.max(...cardinalEdges.filter(e=>e!==street).map(e=>s[e])),coverage:p.coverage,
+    cap:round2(p.coverage*plot.w*plot.d),free,envelope,capped:Boolean(envelope&&(envelope.w<free.w-1e-6||envelope.d<free.d-1e-6)),
+    street,streetAssumed:entrance===undefined};
+}
+function setbackWords(a,{coverage=false}={}) {
+  return 'الارتدادات الافتراضية للعمائر ('+metresAr(a.front)+(a.streetAssumed?' م من الشارع في الشمال افتراضاً':' م من جهة الشارع')+
+    ' و'+metresAr(a.other)+' م من الجهات الأخرى'+(coverage?'، ونسبة بناء '+Math.round(a.coverage*100)+'٪':'')+')';
+}
+const sizeAr=(w,d)=>metresAr(w)+' × '+metresAr(d)+' م';
+// The largest building, in half metres, inside what the land leaves that this layout
+// can actually draw; null when none can.
+function proposedBuilding(a,levels,height,options) {
+  if(!a.envelope) return null;
+  const half=value=>Math.floor(value*2+1e-9)/2;
+  const width=Math.min(half(a.envelope.w),SIZE_RANGE.width[1]), depth=Math.min(half(a.envelope.d),SIZE_RANGE.depth[1]);
+  if(width<SIZE_RANGE.width[0]||depth<SIZE_RANGE.depth[0]) return null;
+  try { design(width,depth,levels??2,height,'local_brief',{entrance:options.entrance??'N',courtyard:options.courtyard||null}); }
+  catch { return null; }
+  return {width,depth,largest:width<half(a.envelope.w)||depth<half(a.envelope.d)};
+}
+// Only the land was given: say what it leaves, then propose a size to approve, or say
+// plainly that this free layout cannot draw it and where it can be designed.
+function askFromPlot(plot,a,levels,height,options) {
+  const floors=levels===undefined;
+  const left=a.envelope??a.free;
+  const head='ذكرت الأرض فقط. على أرض '+sizeAr(plot.w,plot.d)+' تبقى بعد '+setbackWords(a,{coverage:a.capped})+
+    (a.envelope?' مساحة بناء نحو '+sizeAr(left.w,left.d)+'.':' مساحة بناء لا تكفي لمبنى.');
+  const proposal=proposedBuilding(a,levels,height,options);
+  if(proposal)
+    ask(head+' نقترح مبنى '+sizeAr(proposal.width,proposal.depth)+(proposal.largest?'، وهو أكبر ما يرسمه المولّد على جهازك':'')+
+      ': اعتمده، أو اكتب مقاساً آخر في الوصف أو في الحقول.'+(floors?' وكم عدد أدواره شاملة الأرضي؟':''),
+      ['width','depth',...(floors?['levels']:[])],{proposal:{width:proposal.width,depth:proposal.depth}});
+  const fits=a.envelope&&a.envelope.w>=SIZE_RANGE.width[0]&&a.envelope.d>=SIZE_RANGE.depth[0];
+  ask(head+(fits?' ولا يتسع هذا المقاس لتوزيع المولّد على جهازك بما طلبت.':
+      ' يرسم المولّد على جهازك عمارة بشقتين في كل دور لا يقل عرضها عن 18 م وعمقها عن 22 م، فلا يتسع لها هذا المقاس.')+
+    ' صمّمها مع المصمم بالذكاء الاصطناعي بعد تسجيل مجاني، فهو يقرأ وصفك كما كتبته. وإن كانت ارتدادات أرضك أصغر فاكتب عرض المبنى وعمقه'+
+    (floors?' وعدد أدواره شاملة الأرضي':'')+' في الوصف أو في الحقول.',
+    ['width','depth',...(floors?['levels']:[])],{designer:true});
+}
+// A drawn building measured against what the land leaves: shown on «فهمنا» and kept
+// with the model's assumptions, never left unsaid.
+function setbackReading(plot,a,width,depth) {
+  const covers=width>=plot.w-1e-9&&depth>=plot.d-1e-9;
+  const outside=width>a.free.w+1e-9||depth>a.free.d+1e-9;
+  const over=!outside&&width*depth>a.cap+1e-6;
+  const status=covers?'covers_plot':outside?'outside':over?'coverage':'within';
+  const rule=setbackWords(a,{coverage:true});
+  const check='نرسم المبنى كما طلبت؛ راجع اشتراطات البلدية قبل اعتماد مقاسه.';
+  const text={
+    within:{value:'ضمن المساحة التي تتركها الارتدادات الافتراضية',note:rule+'. تُراجع مع اشتراطات البلدية.'},
+    covers_plot:{value:'لا يترك المبنى أي ارتداد، فهو يغطي الأرض كلها',note:rule+' تترك نحو '+sizeAr(a.free.w,a.free.d)+'. '+check},
+    outside:{value:'المبنى أكبر مما تتركه الارتدادات الافتراضية (نحو '+sizeAr(a.free.w,a.free.d)+')',note:rule+'. '+check},
+    coverage:{value:'مساحة المبنى '+metresAr(width*depth)+' م² أكبر من نسبة البناء الافتراضية '+Math.round(a.coverage*100)+'٪ ('+metresAr(a.cap)+' م²)',note:rule+'. '+check}
+  }[status];
+  return {status,front:a.front,other:a.other,coverage:a.coverage,free:a.free,street:a.street,street_assumed:a.streetAssumed,
+    value:text.value,note:text.note,warn:status!=='within'};
 }
 
 export function apartmentFromBrief(text,form={}) {
@@ -658,6 +748,8 @@ export function apartmentConfirmation(model) {
     note:(u.width.source===u.depth.source?from(u.width.source):'العرض '+from(u.width.source)+' والعمق '+from(u.depth.source))+
       (u.width.chosen||u.depth.chosen?' — اخترتَه حين اختلف الوصف عن الحقل':''),assumed:false});
   if(u.plot) rows.push({key:'plot',label:'الأرض',value:u.plot.area!==undefined?'مساحتها '+metresAr(u.plot.area)+' م²':metresAr(u.plot.w)+' × '+metresAr(u.plot.d)+' م',note:from(u.plot.source),assumed:false});
+  // The building against the land's default setbacks; a building that does not fit them is flagged.
+  if(u.setbacks) rows.push({key:'setbacks',label:'الارتدادات',value:u.setbacks.value,note:u.setbacks.note,assumed:false,warn:u.setbacks.warn});
   rows.push({key:'units',label:'الشقق',value:'شقتان في كل دور، '+flatsAr(a.units_total)+' في المجموع',
     note:u.units.source==='assumed'?'يرسم المخطط المحلي شقتين في كل دور':null,assumed:u.units.source==='assumed'});
   rows.push({key:'bedrooms',label:'غرف النوم',value:'3 في كل شقة',note:u.bedrooms.source==='assumed'?'لم تحدد عددها':null,assumed:u.bedrooms.source==='assumed'});
@@ -669,7 +761,7 @@ export function apartmentConfirmation(model) {
     note:court.source==='assumed_size'?'لم تحدد مقاسه':null,assumed:court.source==='assumed_size'});
   // Requests the local generator cannot honour yet: the visitor sees them before drawing.
   const notDrawn=(u.not_drawn||[]).map(item=>item.text);
-  return {title:'فهمنا:',rows,notDrawn,assumed:rows.filter(row=>row.assumed).length};
+  return {title:'فهمنا:',rows,notDrawn,assumed:rows.filter(row=>row.assumed).length,warned:rows.filter(row=>row.warn).length};
 }
 
 function buildRequestedApartment(t,form,options) {
@@ -803,9 +895,16 @@ function buildRequestedApartment(t,form,options) {
   supportedEnvelope(width,depth,levels,height);
   const missing=[...(width===undefined?['width']:[]),...(depth===undefined?['depth']:[]),...(levels===undefined?['levels']:[])];
   if(missing.length) {
+    // Only the land was given: what it leaves after the default setbacks, then a size to
+    // approve or the plain answer that this layout cannot draw it (L3-3).
+    const allowance=plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels):null;
+    if(allowance&&width===undefined&&depth===undefined) askFromPlot(plot,allowance,levels,height,options);
     const sizeAsked=width===undefined&&depth===undefined?'كم عرض المبنى وعمقه بالمتر':width===undefined?'كم عرض المبنى بالمتر':depth===undefined?'كم عمق المبنى بالمتر':'';
     const floorsAsked=levels===undefined?(sizeAsked?'، وكم عدد أدواره شاملة الأرضي':'كم عدد الأدوار شاملة الأرضي'):'';
-    const example=sizeAsked?' مثل: عرض المبنى ٢٠ م وعمقه ٢٥ م'+(plot?' بعد الارتدادات':'')+'.':'';
+    // The example is never the land itself.
+    const left=allowance&&(allowance.envelope??allowance.free);
+    const example=!sizeAsked?'':allowance?' تبقى على الأرض بعد '+setbackWords(allowance,{coverage:allowance.capped})+' مساحة نحو '+sizeAr(left.w,left.d)+'.':
+      plot?' اكتب مقاس المبنى بعد الارتدادات؛ يرسم المولّد على جهازك من 18 × 22 م إلى 32 × 36 م.':' مثل: عرض المبنى ٢٠ م وعمقه ٢٥ م.';
     const unitsHint=levels===undefined&&totalsStated.length?' ذكرت '+totalsStated[0]+' شقق، والمخطط المحلي يضع شقتين في كل دور.':'';
     ask((plot||size.plotMentioned)&&sizeAsked?'ذكرت الأرض فقط. '+sizeAsked+floorsAsked+'؟'+example+unitsHint:sizeAsked+floorsAsked+'؟'+example+unitsHint,missing);
   }
@@ -813,12 +912,18 @@ function buildRequestedApartment(t,form,options) {
     unsupported('المبنى ('+width+' × '+depth+' م) أكبر من الأرض ('+plot.w+' × '+plot.d+' م). صحّح أبعاد المبنى أو الأرض.');
   const model=design(width,depth,levels,height,'local_brief',options);
   if(notDrawn.length) model.meta.acs_apartment.assumptions.push('لم يُرسم لأنه غير مدعوم في المولّد المحلي بعد: '+notDrawn.map(item=>item.text).join('؛ ')+'.');
+  // The building against what the land leaves after the default setbacks: said on «فهمنا»,
+  // and kept with the drawing's assumptions when it does not fit them.
+  const allowance=brief&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels):null;
+  const setbacks=allowance?setbackReading(plot,allowance,width,depth):null;
+  if(setbacks?.warn) model.meta.acs_apartment.assumptions.push('الارتدادات: '+setbacks.value+'. '+setbacks.note);
   if(brief) Object.assign(brief,{
     width:{value:width,source:size.width!==undefined&&chosen.width!=='form'?'text':'form',...(chosen.width?{chosen:true}:{})},
     depth:{value:depth,source:size.depth!==undefined&&chosen.depth!=='form'?'text':'form',...(chosen.depth?{chosen:true}:{})},
     not_drawn:notDrawn,
     levels:{value:levels,ground,...(chosen.levels?{chosen:true}:{})},
     plot:plot?{...(plot.area!==undefined&&plot.w===undefined?{area:plot.area}:{w:plot.w,d:plot.d}),source:plot.source}:null,
+    setbacks,
     units:{per_floor:2,total:2*levels,source:unitsStated?'text':'assumed'},
     bedrooms:{per_unit:3,source:bedroomsStated?'text':'assumed'}
   });
@@ -872,6 +977,12 @@ export function apartmentFromRevision(text,currentModel) {
   // Keep the brief's stated assumptions; drop the entrance one once a side is chosen.
   model.meta.acs_apartment.assumptions.push(...(prior.assumptions||[]).filter(line=>
     line.startsWith('لم تذكر ')||(entrance===undefined&&line.startsWith('لم تحدد جهة المدخل'))));
+  // The setback check is measured again from the new street side, never carried stale.
+  const priorPlot=prior.understanding?.plot;
+  const street=entrance===undefined&&prior.understanding?.entrance?.source==='assumed'?undefined:model.meta.acs_apartment.street_edge;
+  const allowance=priorPlot?.w>0&&priorPlot?.d>0?plotAllowance(priorPlot,street,existing.levels):null;
+  const reading=allowance&&setbackReading(priorPlot,allowance,existing.width,existing.depth);
+  if(reading?.warn) model.meta.acs_apartment.assumptions.push('الارتدادات: '+reading.value+'. '+reading.note);
   model.meta.acs_apartment.last_revision=String(text);
   return model;
 }

@@ -534,5 +534,44 @@ validate(east,22,26,3);assert.equal(east.meta.acs_apartment.street_edge,'E');
 assert.ok(!east.meta.acs_apartment.assumptions.some(line=>line.startsWith('لم تحدد جهة المدخل')),'a chosen entrance is no longer an assumption');
 for(const request of ['خل المدخل من الجنوب وزيد دور','خل المدخل جنوبي وضيف دور ثالث فوق','خل المدخل من الجنوب ونقص شقة'])
   assert.throws(()=>apartmentFromRevision(request,saudiBase),error=>error.code==='LOCAL_APARTMENT_UNSUPPORTED'&&error.message.includes('افصل'),request);
+// Launch round 3, L3-3: a 20 × 25 m plot. The question's example was the plot itself, a
+// building that fits the default setbacks (16 × 20) was refused with a template range, and
+// a building equal to the plot was drawn with no word about setbacks.
+{
+  const brief='أبغى عمارة سكنية في الرياض على أرض 20 في 25 متر، ثلاثة أدوار، في كل دور شقتين، كل شقة فيها 3 غرف نوم وصالة ومطبخ و3 حمامات، والشارع من الجنوب';
+  const latin=/[A-Za-z]/;
+  assert.throws(()=>apartmentFromBrief(brief),error=>error.question===true&&error.designer===true&&!error.proposal&&
+    JSON.stringify(error.missing)===JSON.stringify(['width','depth'])&&
+    !/٢٠ م وعمقه ٢٥ م|20 م وعمقه 25 م/.test(error.message)&&error.message.includes('16 × 20 م')&&
+    error.message.includes('3 م من جهة الشارع')&&error.message.includes('المصمم بالذكاء الاصطناعي')&&!latin.test(error.message),
+    'the plot is not offered as the building; what the setbacks leave is said, and the way on');
+  assert.throws(()=>apartmentFromBrief(brief,{width:16,depth:20}),error=>error.code==='LOCAL_APARTMENT_UNSUPPORTED'&&!error.question&&
+    error.designer===true&&error.message.includes('16 × 20 م')&&error.message.includes('المصمم بالذكاء الاصطناعي')&&
+    !error.message.includes('أدخل أبعاد المبنى الخارجية')&&!latin.test(error.message),'a size this layout cannot draw is said plainly, not as a field error');
+  const whole=apartmentFromBrief(brief,{width:20,depth:25});
+  const row=apartmentConfirmation(whole).rows.find(item=>item.key==='setbacks');
+  assert.ok(row&&row.warn===true&&row.value.includes('يغطي الأرض كلها')&&row.note.includes('16 × 20 م'),'a building equal to the plot is flagged on «فهمنا»');
+  assert.equal(apartmentConfirmation(whole).warned,1);
+  assert.ok(whole.meta.acs_apartment.assumptions.some(line=>line.startsWith('الارتدادات: ')),'and kept with the drawing');
+  // A plot that leaves room: a size to approve in one tap, inside the setbacks and coverage.
+  const land='عمارة سكنية على أرض ٢٥×٣٠ م، ثلاث أدوار';
+  let proposal;
+  assert.throws(()=>apartmentFromBrief(land),error=>{proposal=error.proposal;return error.question===true&&!error.designer&&
+    error.message.includes('نقترح مبنى '+proposal.width+' × '+proposal.depth+' م')&&error.message.includes('نسبة بناء 65٪')&&!latin.test(error.message);});
+  assert.deepEqual(proposal,{width:21,depth:23});
+  const approved=apartmentFromBrief(land,proposal);validate(approved,21,23,3);
+  const fits=apartmentConfirmation(approved).rows.find(item=>item.key==='setbacks');
+  assert.ok(fits&&fits.warn===false&&fits.value.includes('ضمن المساحة'),'the approved size sits inside the default setbacks');
+  assert.ok(!approved.meta.acs_apartment.assumptions.some(line=>line.startsWith('الارتدادات: ')));
+  // A large plot: the largest size this layout draws, said as such.
+  assert.throws(()=>apartmentFromBrief('عمارة سكنية على أرض ٤٠×٥٠ م، ثلاث أدوار'),error=>error.question===true&&
+    JSON.stringify(error.proposal)===JSON.stringify({width:32,depth:36})&&error.message.includes('أكبر ما يرسمه'));
+  // A building larger than what the setbacks leave, but inside the plot: drawn as asked, flagged.
+  const tight=apartmentConfirmation(apartmentFromBrief('عمارة سكنية على أرض ٢٥×٣٠ م، ثلاث أدوار',{width:24,depth:28})).rows.find(item=>item.key==='setbacks');
+  assert.ok(tight.warn&&tight.value.includes('أكبر مما تتركه الارتدادات'));
+  // The street side moves the front setback, and an entrance revision measures it again.
+  const turned=apartmentFromRevision('خل المدخل من الجنوب',whole);
+  assert.ok(turned.meta.acs_apartment.assumptions.filter(line=>line.startsWith('الارتدادات: ')).length===1,'one current setback line after a revision');
+}
 assert.equal(JSON.stringify(sample),original,'other local creations leave existing drafts untouched');
 console.log('PASS local apartment: four Arabic briefs, physical cardinal entries, open courtyard and roof, shared circulation, paired apertures, stairs, immutable default source and guarded revisions');

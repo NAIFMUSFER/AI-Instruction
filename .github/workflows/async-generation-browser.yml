@@ -87,6 +87,10 @@ jobs:
         run: |
           set -o pipefail
           node tests/remediation/test_connected_workspace_browser.cjs 2>&1 | tee logs/connected-workspace-browser.log
+      - name: A failed quick generation reopened on another device keeps the owner's values
+        run: |
+          set -o pipefail
+          node tests/remediation/test_failed_reopen_browser.cjs 2>&1 | tee logs/failed-reopen-browser.log
       - name: Existing lazy-panel integration remains intact
         run: |
           set -o pipefail

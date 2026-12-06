@@ -1,5 +1,5 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
-import {briefLength,createBriefEditor,overLimitText} from './brief-review.mjs';
+import {briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
@@ -632,6 +632,7 @@ function step(n,{record=false}={}) {
   const moved=activeStep!==n;
   activeStep=n;
   if(n===2)callsHint();
+  if(n===2)syncOptions();
   if(n===2&&$('cwGenerateSource')){
     const uploaded=$('cwStartMode').value==='upload';root.querySelector('.cw-options').hidden=uploaded;$('cwGenerateSource').hidden=!uploaded;
     planUpload.step2(uploaded);syncDesignerHint();
@@ -643,8 +644,17 @@ function step(n,{record=false}={}) {
   if(moved&&!root.classList.contains('cw-loading'))root.scrollTo?.(0,0);
 }
 function briefProgram() { return briefEditor.program(); }
-function fillBrief(data) {
-  briefEditor.fill(data,packet?.scorecard?.typology);residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();briefReader?.fill(data);projectCopy();
+// Launch test round 3 (L3-14): the project opened again after a failure showed step ٢'s
+// generic «استثمار المساحة / وضوح الحركة / المرونة والفصل» where the flat cards had been,
+// since «التالي» alone made them. Step ٢ opened directly shows the cards of step ١'s
+// values when they make a program; «التالي» still checks and asks as before.
+function syncOptions(){
+  if(!residentialOptions||pendingJob||$('cwStartMode')?.value==='upload'||$('cwType').value!=='residential')return;
+  let base;try{base=briefEditor.program();}catch(e){return;}
+  if(!residentialOptions.current(base))try{residentialOptions.prepare(base);}catch(e){}
+}
+function fillBrief(data,typology=packet?.scorecard?.typology) {
+  briefEditor.fill(data,typology);residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();briefReader?.fill(data);projectCopy();
   // A guest who wrote a villa brief and signed up from the invitation finds it here.
   try{const carried=sessionStorage.getItem('acs_carry_brief');const brief=$('cwBrief');
     if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
@@ -1348,9 +1358,12 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
 // openings call per storey plus a repair: the default 8 left no room for one
 // retried call (live jobs 6cd7137f, 1b0eb00e). Unless the owner picked another
 // limit, such a program gets 12, the highest the server allows. A limit is a
-// ceiling: a job spends only the calls it needs.
-function generationCalls(program){
-  const chosen=Number($('cwBudget').value),storeys=Array.isArray(program?.levels)?program.levels.length:0;
+// ceiling: a job spends only the calls it needs. The storeys are the confirmed
+// program card's, else the confirmed «عدد الأدوار» row the request sends (launch
+// test round 3, L3-1: job 32b72080 had no card, three storeys, and was sent 8).
+function generationCalls(program,requirements){
+  const chosen=Number($('cwBudget').value),stated=Array.isArray(requirements)?requirements.find(r=>r?.metric==='level_count'&&r.confirmed===true):null;
+  const storeys=Array.isArray(program?.levels)&&program.levels.length?program.levels.length:Number(stated?.expected)||0;
   return chosen===8&&storeys>=3?12:chosen;
 }
 // The ceiling the request sends, in Arabic counting: «حتى 8 طلبات»، «حتى 12 طلبًا».
@@ -1386,7 +1399,7 @@ async function generation(option) {
   // area) are checked on this exact request here, before the paid confirmation.
   const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program});
   if(refused){backToPlot();throw new Error(refused.message);}
-  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,option,confirmed:true,expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program)};
+  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,option,confirmed:true,expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm():null;
@@ -1499,8 +1512,9 @@ function upfrontRefusal(base){
 // Step ٢'s note on the call ceiling uses the number the paid dialog will state.
 function callsHint(){
   const hint=$('cwDesignerHint');if(!hint)return;
-  let reading={};try{reading=briefReader.command();}catch(e){}
-  hint.textContent='هذه البدائل توزّع الغرف بحد أعلى '+requestsText(generationCalls(reading.program))+'. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.';
+  let reading={},requirements=null;try{reading=briefReader.command();}catch(e){}
+  try{requirements=briefProgram().requirements;}catch(e){}
+  hint.textContent='هذه البدائل توزّع الغرف بحد أعلى '+requestsText(generationCalls(reading.program,requirements))+'. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، استخدم «تصميم كامل بالذكاء» في خطوة الوصف.';
 }
 // «هذه البدائل توزّع الغرف…» speaks of the alternatives, which an uploaded plan does not have.
 function syncDesignerHint(){const hint=$('cwDesignerHint');if(hint)hint.hidden=state?.designer_enabled!==true||$('cwStartMode')?.value==='upload';}
@@ -1766,17 +1780,30 @@ function renderLastFailure(job){
   syncFailureBrief();
   if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});
 }
-// The brief the failed job was given, offered when the field holds another text.
+// The brief the failed job was given, offered when the field holds another text: the
+// owner's own words, without the lines the page added to the request (launch test
+// round 3, L3-6: sixteen such lines came back in the box on another device).
+function failureWords(){return typeof lastFailure?.brief==='string'?ownerWords(lastFailure.brief).trim():'';}
 function syncFailureBrief(){
   const button=$('cwLastFailureBrief');if(!button)return;
-  const brief=typeof lastFailure?.brief==='string'?lastFailure.brief:'';
-  button.hidden=!brief.trim()||$('cwBrief').value.trim()===brief.trim();
+  const brief=failureWords();
+  button.hidden=!brief||$('cwBrief').value.trim()===brief;
 }
 function restoreFailureBrief(){
-  const brief=typeof lastFailure?.brief==='string'?lastFailure.brief:'';
-  if(!brief.trim())return false;
+  const brief=failureWords();
+  if(!brief)return false;
   $('cwBrief').value=brief;$('cwBrief').dispatchEvent(new Event('input',{bubbles:true}));   // saved as the draft too
   syncFailureBrief();return true;
+}
+// Launch test round 3 (L3-6): a project whose first attempt failed opened on another
+// device with every value the owner had confirmed empty (plot, storeys, flats, rooms,
+// street, parking). With no saved version to open, the attempt's own words, rows and
+// plot block fill step ١ as a version's do; a draft this browser kept still wins.
+function failedAttempt(data){
+  const job=lastFailure;
+  if(!data||typeof data!=='object'||data.brief||job?.kind==='chat_edit'||!failureWords())return null;
+  return {...data,brief:job.brief,requirements:Array.isArray(job.requirements)?job.requirements:[],
+    plot_input:job.plot&&typeof job.plot==='object'&&!Array.isArray(job.plot)?job.plot:null};
 }
 async function failureFiles(job){
   const host=$('cwLastFailureFiles');
@@ -2107,7 +2134,7 @@ function followRunning(){
   // The description it was given comes back to an empty box (launch test 2026-12-02).
   const box=$('cwBrief');
   if(typeof running.brief==='string'&&running.brief&&box&&typeof box.value==='string'&&!box.value.trim()&&running.kind!=='chat_edit'){
-    box.value=running.brief;box.dispatchEvent(new Event('input',{bubbles:true}));
+    box.value=ownerWords(running.brief);box.dispatchEvent(new Event('input',{bubbles:true}));
   }
   $('cwRecoverJob').hidden=false;return true;
 }
@@ -2548,7 +2575,9 @@ async function start(){
   if(starting||!window.ACS?.projectId||!window.ACS?.authSession)return;
   starting=true;projectId=window.ACS.projectId;mount();root.classList.add('cw-loading');root.hidden=false;document.body.classList.add('acs-connected');
   status('جارٍ فتح مشروعك ونسخه المحفوظة…');
-  try{const data=await api({action:'state'});await renderState(data);fillBrief(data);
+  try{const data=await api({action:'state'});await renderState(data);
+    const attempt=failedAttempt(data);
+    if(attempt)fillBrief(attempt,/\nنوع المشروع: مستودع \/ صناعي(?:\n|$)/.test(attempt.brief)?'warehouse':undefined);else fillBrief(data);
     // The brief the failed job was given comes back to an empty field (the
     // designer job keeps it; this browser may not: another device, cleared storage).
     if(lastFailure&&!$('cwBrief').value.trim())restoreFailureBrief();
@@ -2563,7 +2592,9 @@ async function start(){
     else if(deleted)status('حُذف المشروع '+(deleted!=='1'?'«'+deleted.slice(0,120)+'» ':'')+'نهائيًا بكل نسخه وملفاته.'+(current?' أنت الآن في مشروع «'+current+'».':''),false,{toast:true});
     else if(lastFailure&&unchangedEdit(lastFailure))status('فتحنا مشروعك. '+UNCHANGED_TITLE+'؛ ما ذكره الذكاء الاصطناعي وطريقة صياغة التغيير في البطاقة أدناه.');
     else if(lastFailure&&proposedEdit(lastFailure))status('فتحنا مشروعك. لديك '+PROPOSED_TITLE+' في البطاقة أدناه؛ اعتماده لا يحتاج طلبًا جديدًا للذكاء الاصطناعي.');
-    else if(lastFailure)status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه. '+$('cwLastFailureKept').textContent,true);
+    // Launch test round 3 (L3-14): the status line, the card and a red banner over the form
+    // on a phone said the same failure three times. The card says it; the line points to it.
+    else if(lastFailure){hideToast(false);status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه.',true,{toast:false});}
     else status('مشروعك جاهز.');}
   catch(e){safeError(e);fillBrief(null);}
   finally{root.classList.remove('cw-loading');starting=false;try{history.replaceState({...(history.state||{}),acsStep:activeStep},'');}catch(e){}}
