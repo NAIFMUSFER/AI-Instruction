@@ -242,6 +242,14 @@ async function run(browser,width){
       }
       if(c.name==='02-before'||c.courtyard){
         await camera(page,'top');await shot(page,dirNow,'top.png');
+        // «مسقط علوي» looks into the ground storey cut under its ceiling (launch test round 3,
+        // L3-10: over the whole building it showed only the roof)
+        const top=await runtime(page);
+        assert.equal(top.state.mode,'top');assert.deepEqual(top.floors,['F0'],'the top view shows the ground storey');
+        // the sky is probed over the whole building, as the aerial view shows it
+        await camera(page,'bird');
+        const whole=(await runtime(page)).floors;
+        assert.ok(Array.from({length:c.floors},(_,k)=>'F'+k).every(f=>whole.includes(f)),'the aerial view shows every storey: '+whole);
         // A control ray through an occupied roof must return a hit with either scheme.
         const control=await probeSky(page,[[c.width*.15,c.depth*.4]]);
         assert.ok(control[0].first?.y>=(c.floors-1)*3.4,'control ray intersects an upper surface');

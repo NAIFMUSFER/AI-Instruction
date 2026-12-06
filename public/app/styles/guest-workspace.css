@@ -79,6 +79,8 @@
 #acsGuestBanner .guest-menu-grid { padding-block: 4px; }
 #acsGuestBanner .guest-menu-grid > button { flex: 1; background: var(--ui-surface-2); }
 #acsGuestBanner .guest-menu > :is(a,button) { justify-content: flex-start; font-weight: 500; font-size: 15px; }
+#acsGuestBanner #guestNight::before { content: "☾"; content: "☾" / ""; margin-inline-end: 6px; }
+#acsGuestBanner #guestNight[aria-pressed=true] { background: #1d2742; border-color: #1d2742; color: #f6e7bd; }
 #acsGuestBanner .guest-menu > #guestSignin { margin-top: 4px; border-top: 1px solid var(--ui-border); border-radius: 0 0 10px 10px; color: var(--ui-link); font-weight: 600; }
 #acsGuestBanner .guest-warning, #acsGuestBanner #guestDownload { grid-column: 1/-1; }
 #acsGuestBanner .guest-warning { color: var(--ui-warn-text); font-size: 13px; }
