@@ -57,7 +57,10 @@ const ROLE_COLOR={
   sorting:'#a855f7', conveyor:'#7c3aed', robot:'#8b5cf6',
   outbound:'#8b5cf6', shipping:'#8b5cf6', dispatch:'#a78bfa',
   safety:'#ef4444', fire:'#ef4444', office:'#94a3b8', admin:'#94a3b8',
-  it:'#64748b', maintenance:'#78716c', staff:'#a8a29e', circulation:'#facc15', aisle:'#facc15'
+  it:'#64748b', maintenance:'#78716c', staff:'#a8a29e', circulation:'#facc15', aisle:'#facc15',
+  /* دورات مياه الموظفين (ZONE_LIB staff_toilets): لون الأماكن الرطبة في المخططات
+     (acs_designer_draw FILLS wet)، لا الأزرق الافتراضي. توأمه acs_compiler.ROLE_COLOR. */
+  toilets:'#e6f0f5'
 };
 const POINT_KINDS = {
   outlet:['ELEC','outlet',0.40,[0.09,0.09,0.03]], switch:['ELEC','switch',1.20,[0.09,0.12,0.03]],

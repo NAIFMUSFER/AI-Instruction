@@ -111,21 +111,8 @@ def _level_title(projection: dict) -> str:
     return f"Level {index}"
 
 
-_AR_ORDINALS = ("الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس", "السابع", "الثامن", "التاسع", "العاشر")
-
-
-def _arabic_level_title(projection: dict) -> str:
-    """Arabic page title: «مخطط الدور الأرضي», «مخطط السطح (غير مشغول)»."""
-    index = projection.get("level_index")
-    if projection.get("level_kind") == "roof":
-        return "مخطط السطح (غير مشغول)"
-    if type(index) is not int:
-        return "مخطط الدور"
-    if index == 0:
-        return "مخطط الدور الأرضي"
-    if 1 <= index <= len(_AR_ORDINALS):
-        return "مخطط الدور " + _AR_ORDINALS[index - 1]
-    return "مخطط الدور %d" % index
+# The page's Arabic title is drawn by acs_plan_drafting.sheet_ops (level_title_ar), one
+# source for the PDF, SVG and DXF sheets.
 
 
 MM = 72.0 / 25.4  # PDF points per millimetre

@@ -47,6 +47,20 @@ function workspace(){
   const rows=id=>document.getElementById(id).children.map(row=>row.children.map(cell=>cell.textContent));
   return {context,document,rows,engineer:on=>{document.getElementById('cwEngineerIds').checked=on;}};
 }
+// Round 4: the standalone review page (public/plan-review/review.mjs), opened on the same
+// packet. Its file-check rows are <dt>/<dd> pairs in #scopes.
+function standalone(){
+  const elements=new Map();
+  const document={getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},createElement:()=>new Element(),createElementNS:()=>new Element(),querySelectorAll:()=>[]};
+  const context={document,console,parseReviewFile:async raw=>JSON.parse(raw),MAX_FILE_BYTES:5*1024*1024,...labels};
+  vm.createContext(context);
+  const source=fs.readFileSync('public/plan-review/review.mjs','utf8');
+  vm.runInContext(source.replace(/^import .*;\s*$/gm,'').replace(/^export /gm,'')+`
+    draw=()=>{};
+    globalThis.open=packet=>{versions=[packet];$('revision').value='0';showVersion();};`,context,{filename:'review.mjs'});
+  const rows=()=>{const c=document.getElementById('scopes').children,out=[];for(let i=0;i<c.length;i+=2)out.push([c[i].textContent,c[i+1].textContent]);return out;};
+  return {context,rows};
+}
 // The review as the villa's owner opened it: its scorecard, checks and storey facts.
 const packet={...villa,projections:[],locks:{rooms:[],semantic:[]},requirements:[]};
 let passed=0;const failed=[];
@@ -73,6 +87,22 @@ await check('L3-7: the stair drawn on both floors is said, and walking on it sta
   const walk=row('المشي/الانتقال الفعلي بين الأدوار');
   assert.match(walk,/^غير متحقق — الدرج مرسوم في المخططات والمجسّم/,walk);
   assert.doesNotMatch(walk,/غير مكتملة/,'a drawn stair is not incomplete geometry');
+});
+
+await check('round 4: the standalone review page says the drawn stair in the in-app review\'s words',async()=>{
+  const w=workspace();w.engineer(false);await w.context.renderPacket(packet);
+  const inApp=w.rows('cwChecks'),app=label=>inApp.find(r=>r[0]===label)?.[1];
+  const page=standalone();page.context.open(packet);
+  const rows=page.rows(),row=label=>rows.find(r=>r[0]===label)?.[1];
+  assert.equal(row('الدرج بين الأدوار'),app('الدرج بين الأدوار'),'the stair row: '+JSON.stringify(rows));
+  assert.ok(row('الدرج بين الأدوار')?.startsWith('يصل الدور الأرضي بالدور الأول: 19 درجة'),row('الدرج بين الأدوار'));
+  const walk=row('المشي/الانتقال الفعلي بين الأدوار');
+  assert.equal(walk,app('المشي/الانتقال الفعلي بين الأدوار'),'the walk row says what the in-app review says');
+  assert.match(walk,/^غير متحقق — الدرج مرسوم في المخططات والمجسّم/,walk);
+  assert.doesNotMatch(walk,/غير مكتملة|لم يُنفّذ فحص/,'a drawn stair is neither incomplete nor unexamined');
+  const {storeys,stair_links,...old}=packet;page.context.open(old);
+  const before=page.rows().find(r=>r[0]==='المشي/الانتقال الفعلي بين الأدوار')[1];
+  assert.ok(!page.rows().some(r=>r[0]==='الدرج بين الأدوار')&&/^غير متحقق — /.test(before),'an older file without the storey facts: '+before);
 });
 
 await check('L3-7: a packet without the storey facts reads as before',async()=>{
