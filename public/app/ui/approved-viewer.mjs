@@ -389,6 +389,22 @@ export function boxAhead(x,z,dx,dz,boxes,far=Infinity){
 // The walk target for a tapped point `to` from `from`, given the distance to the first
 // wall in that direction: stopped `gap` short of a wall just beyond the point; the
 // point itself when the way past it is open (or already blocked before it).
+// Launch test round 3 (L3-9): a walker that walked into a wall stood 28 cm from it, and the
+// wall filled the view in one colour. The eye stays WALK_SIGHT back from what rises above it
+// straight ahead (a wall, a window, a wardrobe): a step brings it no nearer than that (or than
+// it already is), and it slides along what it may. Only the line of sight is held back, not
+// the body: a doorway is still looked and walked through, a counter below the eye walked up to.
+// ahead(feet,dx,dz,far): the distance to the first thing above the eye along (dx,dz).
+// Twin of guestKeepSight in render/guest-presentation.mjs.
+export const WALK_SIGHT=.6;
+export function keepSight(from,to,yaw,ahead,gap=WALK_SIGHT){
+  const dx=-Math.sin(yaw),dz=-Math.cos(yaw),at=(x,z)=>ahead({x,y:from.y,z},dx,dz,gap);
+  const limit=Math.min(gap,at(from.x,from.z)),clear=(x,z)=>at(x,z)>=limit-1e-9;
+  if(clear(to.x,to.z))return {x:to.x,z:to.z,blocked:false};
+  if(clear(to.x,from.z))return {x:to.x,z:from.z,blocked:true};
+  if(clear(from.x,to.z))return {x:from.x,z:to.z,blocked:true};
+  return {x:from.x,z:from.z,blocked:true};
+}
 export function stopShort(from,to,wall,gap=WALL_GAP){
   const dx=to.x-from.x,dz=to.z-from.z,dist=Math.hypot(dx,dz);
   if(!(dist>1e-6)||!(wall>=dist-.3&&wall<dist+gap))return {x:to.x,z:to.z};
@@ -413,8 +429,9 @@ export function walkAdvice(touch){
 // ground(x,z,feet): the floor under a point for feet at that height (a stair's tread
 // too); collide(feet,to) and ahead(feet,...) get the feet on that floor. The eye rises
 // and falls to it smoothly, as one's head does on a stair, and rests 1.6 m above it.
-function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=1.6,collide=null,ground=null,pick=null,ahead=null,onFrame,onRest}){
-  const feet=start.clone(),keys=new Set(),stick={x:0,y:0,on:false};
+// sight(feet,dx,dz,far): what rises above the eye ahead (keepSight); exit(): Esc ends the walk.
+function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=1.6,collide=null,ground=null,pick=null,ahead=null,sight=null,exit=null,onFrame,onRest}){
+  const feet=start.clone(),keys=new Set(),stick={x:0,y:0,on:false},presses=new Map();
   let yaw=startYaw,pitch=0,vx=0,vz=0,turn=0,frame=0,last=0,drag=null,target=null,stuck=0,steps=0,frames=0,longest=0;
   // support: the floor the feet stand on (found at every move); feet.y eases to it.
   let support=ground?ground(feet.x,feet.z,feet.y+.05):feet.y;feet.y=support;
@@ -438,10 +455,10 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   const armHint=()=>{if(!hintTimer&&!hint.hidden&&hint.isConnected)hintTimer=setTimeout(hideHint,HINT_AFTER_FIRST_STEP_MS);};
   const stickAt=event=>{
     const box=pad.getBoundingClientRect(),dx=(event.clientX-box.left-box.width/2)/48,dy=(event.clientY-box.top-box.height/2)/48,len=Math.hypot(dx,dy)||1,k=Math.min(1,len)/len;
-    stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake(event);
+    stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake();
   };
-  const stickEnd=event=>{catchUp(event);stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
-  const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);stick.on=true;target=null;stickAt(event);armHint();};
+  const stickEnd=event=>{catchUp(event,'pad');stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
+  const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);press('pad',event);stick.on=true;target=null;stickAt(event);armHint();};
   const padMove=event=>{if(stick.on)stickAt(event);};
   pad.addEventListener('pointerdown',padDown);pad.addEventListener('pointermove',padMove);pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
   const down=event=>{if(event.target!==canvas)return;drag={x:event.clientX,y:event.clientY,x0:event.clientX,y0:event.clientY,t:performance.now(),id:event.pointerId};canvas.setPointerCapture?.(event.pointerId);};
@@ -458,10 +475,12 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   };
   const field=event=>event.target?.closest?.('input,select,textarea');
   const keyDown=event=>{
+    // Esc ends the walk, as «إنهاء التجول» does (launch test round 3, L3-20).
+    if(event.key==='Escape'&&exit&&!field(event)&&!event.defaultPrevented){event.preventDefault();exit();return;}
     if(field(event)||!/^(Arrow(Up|Down|Left|Right)|Key[WASDQE]|Shift(Left|Right))$/.test(event.code))return;
-    if(!/^Shift/.test(event.code))event.preventDefault();keys.add(event.code);target=null;armHint();wake(event);
+    if(!/^Shift/.test(event.code))event.preventDefault();if(!keys.has(event.code))press(event.code,event);keys.add(event.code);target=null;armHint();wake();
   };
-  const keyUp=event=>{if(keys.has(event.code))catchUp(event);keys.delete(event.code);wake();};
+  const keyUp=event=>{if(keys.has(event.code))catchUp(event,event.code);keys.delete(event.code);wake();};
   const blur=()=>{keys.clear();stickEnd();};
   canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
   window.addEventListener('keydown',keyDown);window.addEventListener('keyup',keyUp);window.addEventListener('blur',blur);
@@ -471,11 +490,14 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     return ahead&&dist>1e-6?stopShort(feet,point,ahead(standing(),dx/dist,dz/dist,dist+WALL_GAP)):{x:point.x,z:point.z};
   }
   function place(){camera.position.set(feet.x,feet.y+eye,feet.z);camera.rotation.set(pitch,yaw,0,'YXZ');camera.updateMatrixWorld();}
-  // The time of a press or a release is the event's own: a slow frame holds the page a
-  // second or more and the event waits behind it (CI 2026-12-03: the visitor walk's 0.7 s
-  // press walked 2.33 m by the time its handler ran).
+  // A release is walked to its own time: a slow frame holds the page a second or more and
+  // the event waits behind it. A press starts the walk when the page sees it (task #86): one
+  // that went down while the page was busy started at its own time, and the first frame also
+  // walked the time the page could show nothing (a 0.7 s press lurched 2.37 m in the visitor
+  // walk on CI). A press the page sees only after it was let go walks the time it was held.
   const eventTime=event=>{const now=performance.now(),at=event?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;};
-  function wake(event){if(!frame){last=eventTime(event);frame=requestAnimationFrame(tick);}}
+  function wake(at=performance.now()){if(!frame){last=at;frame=requestAnimationFrame(tick);}}
+  function press(id,event){const seen=performance.now();presses.set(id,{at:eventTime(event),seen});wake(seen);}
   // Walking covers the time that passed, not the frames drawn: a slow phone or a
   // software renderer walks as far in a second as a fast one, in steps of at most
   // 1/30 s so walls still stop the walker. A key or the pad let go between frames
@@ -487,7 +509,13 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     while(total>1e-6){const dt=Math.min(total,longestStep);total-=dt;step(dt);}
     return feet.y!==support;
   }
-  function catchUp(event){if(frame&&(keys.size||stick.on))advance(eventTime(event));}
+  function catchUp(event,id){
+    const held=presses.get(id),at=eventTime(event);presses.delete(id);
+    if(!frame||!(keys.size||stick.on))return;
+    // Let go before the page saw it go down, nothing walked since: the time it was held, now.
+    if(held&&last===held.seen&&at<held.seen){const now=performance.now();last=now-Math.max(0,at-held.at);advance(now);return;}
+    advance(at);
+  }
   function tick(now){
     frame=0;frames++;const settling=advance(now);
     place();onFrame();
@@ -512,7 +540,9 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     if(!wantX&&Math.abs(vx)<.01)vx=0;if(!wantZ&&Math.abs(vz)<.01)vz=0;if(!spin&&Math.abs(turn)<.005)turn=0;
     yaw+=turn*dt;
     if(vx||vz){
-      const to={x:feet.x+vx*dt,z:feet.z+vz*dt},next=collide?collide(standing(),to):{x:to.x,z:to.z,blocked:false};
+      const free={x:feet.x+vx*dt,z:feet.z+vz*dt},aim=sight?keepSight(standing(),free,yaw,sight):free;
+      const to={x:aim.x,z:aim.z},next=collide?collide(standing(),to):{x:to.x,z:to.z,blocked:false};
+      if(aim.blocked)next.blocked=true;
       if(target&&next.blocked&&Math.hypot(next.x-feet.x,next.z-feet.z)<speed*dt*.25){if(++stuck>10)target=null;}else stuck=0;
       if(next.x!==feet.x||next.z!==feet.z){steps++;feet.x=next.x;feet.z=next.z;if(ground)support=ground(feet.x,feet.z,support);}
     }
@@ -524,7 +554,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   place();
   return {
     get moving(){return Boolean(frame);},wake,
-    inspect:()=>({feet:feet.toArray(),floor:support,eye,yaw,pitch,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
+    inspect:()=>({feet:feet.toArray(),floor:support,eye,yaw,pitch,speed,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
       hint:{shown:!hint.hidden,device:hint.dataset.device,text:walkAdvice(touch).join(' · ')}}),
     stop(){
       if(frame)cancelAnimationFrame(frame);frame=0;
@@ -1215,6 +1245,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     walker=createWalker({camera,stage,canvas,start,yaw,speed:THREE.MathUtils.clamp(extent/25,1.6,4),
       collide:(feet,to)=>walkStep(feet,to,body(feet.y),.28,(x,z)=>away(x,z,feet.y)||!stairClear(x,z,feet.y,stairs,floorAt(x,z,feet.y))),ground:floorAt,pick:pickGround,
       ahead:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y),far),
+      sight:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y).filter(b=>b.max.y>feet.y+WALK_EYE),far),exit:()=>stopWalk(),
       onFrame:()=>paint(software||slowDevice||measuredMs>45),onRest:()=>render()});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');hintText();dress();
     telemetry.presentation.walkColliders=fixed.length+plotWall.length;telemetry.presentation.walkStairParts=stairFloors.length;telemetry.presentation.walkDoor=door?door.mesh.userData.acsViewerIdentity.name:null;render();
@@ -1365,7 +1396,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const request=++aoRequest;
     if(!on){ao?.dispose();ao=null;telemetry.presentation.realism.ao=false;return;}
     if(ao)return;
-    createAmbientOcclusion(renderer,scene,camera,{clippingPlanes:clipPlanes,transparent:mesh=>mesh.material?.transparent===true,focus:()=>camera.position.distanceTo(controls.target)})
+    // While walking the orbit's centre is far behind: its distance would push the AO's near plane
+    // into a wall a step ahead (L3-9). A walk keeps the camera's own near plane.
+    createAmbientOcclusion(renderer,scene,camera,{clippingPlanes:clipPlanes,transparent:mesh=>mesh.material?.transparent===true,focus:()=>walker?0:camera.position.distanceTo(controls.target)})
       .then(pass=>{if(disposed||request!==aoRequest){pass.dispose();return;}ao=pass;telemetry.presentation.realism.ao=true;render();}).catch(()=>{});
   }
   const observer=new ResizeObserver(resize);controls.addEventListener('change',controlsChanged);

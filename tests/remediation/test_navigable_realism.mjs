@@ -9,7 +9,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import * as R from '../../public/app/render/realism.mjs';
-import {walkStep,groundUnder,designerGardens,designerCeilings,WALK_EYE,boxAhead,stopShort,WALL_GAP,walkAdvice} from '../../public/app/ui/approved-viewer.mjs';
+import {walkStep,groundUnder,designerGardens,designerCeilings,WALK_EYE,boxAhead,stopShort,WALL_GAP,walkAdvice,keepSight,WALK_SIGHT} from '../../public/app/ui/approved-viewer.mjs';
+import {guestKeepSight,GUEST_WALK_SIGHT} from '../../public/app/render/guest-presentation.mjs';
 
 let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
 
@@ -327,4 +328,34 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   ok(walkAdvice(true).every(text=>text.length<=45)&&walkAdvice(false).every(text=>text.length<=45),'short phrases');
 }
 
-console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking, a tap stopping short of a wall, the walk advice per device.');
+// 15. Launch test round 3 (L3-9): a walker stopped by a wall stood with the eye 28 cm from it
+//     and saw one colour. The eye stays a step (0.6 m) back from what it faces: a step that
+//     would bring it nearer is not taken, or slides along the wall; a doorway straight ahead
+//     is walked through; looking along a wall, or walking away, is free; a walker already
+//     nearer is only kept from going nearer. The visitor's walk has the same rule (its twin).
+{
+  const wall=new THREE.Box3(new THREE.Vector3(-5,0,-10.2),new THREE.Vector3(5,3,-10));   // its face 10 m ahead (yaw 0 looks along -z)
+  const door=[new THREE.Box3(new THREE.Vector3(-5,0,-10.2),new THREE.Vector3(-.45,3,-10)),new THREE.Box3(new THREE.Vector3(.45,0,-10.2),new THREE.Vector3(5,3,-10))];
+  const approved=boxes=>(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,boxes,far);
+  const both=(from,to,yaw,boxes)=>{const a=keepSight({...from,y:0},to,yaw,approved(boxes)),g=guestKeepSight(from,to,yaw,boxes);
+    ok(Math.abs(a.x-g.x)<1e-12&&Math.abs(a.z-g.z)<1e-12&&a.blocked===g.blocked,'the visitor\'s walk keeps the same sight: '+JSON.stringify([a,g]));return a;};
+  ok(WALK_SIGHT===.6&&GUEST_WALK_SIGHT===WALK_SIGHT,'a step back: 0.6 m in both walks');
+  let at=both({x:0,z:-9.3},{x:0,z:-9.4},0,[wall]);
+  ok(at.z===-9.4&&!at.blocked,'up to 0.6 m from the wall: walked '+JSON.stringify(at));
+  at=both({x:0,z:-9.35},{x:0,z:-9.45},0,[wall]);
+  ok(at.z===-9.35&&at.x===0&&at.blocked,'nearer than 0.6 m: the step is not taken '+JSON.stringify(at));
+  at=both({x:0,z:-9.35},{x:.1,z:-9.45},0,[wall]);
+  ok(at.x===.1&&at.z===-9.35&&at.blocked,'a slanting step slides along the wall '+JSON.stringify(at));
+  at=both({x:0,z:-9.35},{x:0,z:-9.45},0,door);
+  ok(at.z===-9.45&&!at.blocked,'a doorway straight ahead is walked through '+JSON.stringify(at));
+  at=both({x:0,z:-9.7},{x:-.1,z:-9.7},Math.PI/2,[wall]);
+  ok(at.x===-.1&&!at.blocked,'looking along the wall, the walker walks on beside it '+JSON.stringify(at));
+  at=both({x:0,z:-9.5},{x:0,z:-9.4},0,[wall]);
+  ok(at.z===-9.4&&!at.blocked,'a walker nearer than 0.6 m walks back from the wall '+JSON.stringify(at));
+  at=both({x:0,z:-9.7},{x:0,z:-9.75},0,[wall]);
+  ok(at.z===-9.7&&at.blocked,'and is kept from going nearer '+JSON.stringify(at));
+  at=both({x:0,z:-9.7},{x:.1,z:-9.7},0,[wall]);
+  ok(at.x===.1&&!at.blocked,'but walks sideways along it '+JSON.stringify(at));
+}
+
+console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking, a tap stopping short of a wall, the walk advice per device, the eye a step back from a wall.');
