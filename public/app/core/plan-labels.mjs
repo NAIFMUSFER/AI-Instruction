@@ -39,7 +39,7 @@ export const ROLE_NAMES = {
   // homes
   entrance: 'مدخل', lobby: 'بهو', foyer: 'مدخل', porch: 'رواق', majlis: 'مجلس', living: 'صالة', family_living: 'صالة العائلة',
   dining: 'غرفة طعام', kitchen: 'مطبخ', pantry: 'مستودع مؤن', bedroom: 'غرفة نوم', master_bedroom: 'غرفة النوم الرئيسية',
-  bathroom: 'دورة مياه', toilet: 'دورة مياه', wc: 'دورة مياه', ensuite: 'حمام خاص', dressing: 'غرفة ملابس',
+  bathroom: 'دورة مياه', toilet: 'دورة مياه', toilets: 'دورات المياه', wc: 'دورة مياه', ensuite: 'حمام خاص', dressing: 'غرفة ملابس',
   closet: 'خزانة', maid_room: 'غرفة خادمة', driver_room: 'غرفة سائق', guest_room: 'غرفة ضيوف', laundry: 'غرفة غسيل',
   storage: 'مخزن', store: 'مخزن', office: 'مكتب', study: 'غرفة مكتب', prayer_room: 'مصلى', corridor: 'ممر',
   shared_corridor: 'ممر مشترك', circulation: 'الحركة', hall: 'صالة', landing: 'بسطة', mid_landing: 'بسطة الدرج',

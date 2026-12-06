@@ -273,6 +273,13 @@ section('L3-4 — loading doors, workers\' toilets and a dock band its own depth
   const wc=all.find(x=>x.id==='staff_toilets');
   ok('L3-4: the workers\' toilets are drawn as a walled room with a door',!!wc&&wc.name==='دورات المياه'&&(wc.doors||[]).length===1&&wc.walls&&wc.walls!=='none',JSON.stringify(wc));
   ok('L3-4: and listed with what was drawn',r.coverage.some(c=>c.where==='staff_toilets'));
+  // Furnished as toilets (cubicles and basins), never as a staff room of lockers and tables.
+  const STAGE=require('../../public/app/render/staging-plan.mjs');
+  const wcRoom=STAGE.roomsOfModel(b).find(x=>x.roomId==='staff_toilets');
+  const staged=wcRoom&&STAGE.stageRoom(wcRoom,{buildingType:b.meta.type});
+  ok('L3-4: the toilets are staged as toilets, with no lockers',!!staged&&['public_toilet','bathroom','wc_room'].includes(staged.kind)&&
+    staged.items.some(i=>i.kind==='cubicles')&&!staged.items.some(i=>/locker|table|desk/.test(i.kind)),
+    staged&&(staged.kind+': '+[...new Set(staged.items.map(i=>i.kind))].join(',')));
   const area=x=>x.rect[2]*x.rect[3];
   ok('L3-4: no dock zone is the whole hall',dockRooms.every(x=>area(x)<0.4*env[2]*env[3]),JSON.stringify(dockRooms.map(x=>x.rect)));
   ok('L3-4: the rest of the hall is an open hall, said so',all.some(x=>x.id==='open_floor'&&x.name==='صالة مفتوحة')&&b.meta.added.some(a=>a.startsWith('صالة مفتوحة')));

@@ -1739,8 +1739,9 @@ const ZONE_LIB=[
    re:/استراحة|رست|break ?room|مطعم|كافي|canteen|صلاة|مصلى/i, walls:'full'},
   {id:'lockers',         ar:'خزائن الملابس',        role:'staff',       band:2, adm:true,
    re:/خزائن|locker|ملابس|تبديل/i, walls:'full'},
-  // «حمامات للعمال» لم تُرسم ولم تُذكر (الجولة ٣ للإطلاق، L3-4).
-  {id:'staff_toilets',   ar:'دورات المياه',          role:'staff',       band:2, adm:true,
+  // «حمامات للعمال» لم تُرسم ولم تُذكر (الجولة ٣ للإطلاق، L3-4). دورها «toilets» فتُؤثَّث
+  // بالمراحيض والمغاسل (render/staging-plan.mjs)، لا بخزائن غرفة الموظفين وطاولاتها.
+  {id:'staff_toilets',   ar:'دورات المياه',          role:'toilets',     band:2, adm:true,
    re:/حم\u0651?ام|دور(?:ة|ه|ات)\s*(?:ال)?مياه|مراحيض|مرحاض|toilets?|restrooms?|\bwc\b/i, walls:'full'},
   {id:'maintenance',     ar:'ورشة الصيانة',         role:'maintenance', band:2, adm:true,
    re:/صيانة|ورشة|maintenance|workshop|إصلاح/i, walls:'full'},

@@ -701,7 +701,7 @@ function setbackReading(plot,a,width,depth) {
   const check='نرسم المبنى كما طلبت؛ راجع اشتراطات البلدية قبل اعتماد مقاسه.';
   const text={
     within:{value:'ضمن المساحة التي تتركها الارتدادات الافتراضية',note:rule+'. تُراجع مع اشتراطات البلدية.'},
-    covers_plot:{value:'لا ارتدادات: المبنى يغطي الأرض كلها',note:rule+' تترك نحو '+sizeAr(a.free.w,a.free.d)+'. '+check},
+    covers_plot:{value:'لا يترك المبنى أي ارتداد، فهو يغطي الأرض كلها',note:rule+' تترك نحو '+sizeAr(a.free.w,a.free.d)+'. '+check},
     outside:{value:'المبنى أكبر مما تتركه الارتدادات الافتراضية (نحو '+sizeAr(a.free.w,a.free.d)+')',note:rule+'. '+check},
     coverage:{value:'مساحة المبنى '+metresAr(width*depth)+' م² أكبر من نسبة البناء الافتراضية '+Math.round(a.coverage*100)+'٪ ('+metresAr(a.cap)+' م²)',note:rule+'. '+check}
   }[status];
