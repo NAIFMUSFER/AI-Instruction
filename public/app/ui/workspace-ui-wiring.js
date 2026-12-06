@@ -255,7 +255,8 @@ function guestFrame(){
     }
   }
   if(box.isEmpty())return;
-  fitGuestCamera(guestFocusTarget?.box||box,guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,lastBuilding?.meta?.acs_apartment?.street_edge);
+  // «جولة تلقائية» turns round the whole building (guestTour below)
+  fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,lastBuilding?.meta?.acs_apartment?.street_edge);
   if(guestFocusTarget?.position){
     camera.position.copy(guestFocusTarget.position);orbit.target.copy(guestFocusTarget.target);orbit.update();
   }
@@ -271,20 +272,27 @@ function guestView(name,floorKey,roomId){
   const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked,furniture}:null;
   const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;
+  // the storey being seen before this view: one cut open, or the one a room or a door is on
+  const seen=floorSel!=='all'?floorSel:/(?:^|\|)(F-?\d+)\|/.exec(guestFocusTarget?.source||'')?.[1]||null;
   guestFocusTarget=focus;
   if(walkState.active)stopWalk();
-  fly.on=false; mode='orbit'; markView('orbit');
-  if(name==='cutaway'){
+  fly.on=false; mode='orbit'; markView('orbit'); orbit.autoRotate=false;
+  if(name==='cutaway'||name==='top'){
+    // «مسقط علوي» looks down into one storey cut above it, as «كشف الدور» does from the side:
+    // over the whole building it showed only the roof (launch test round 3, L3-10). The storey
+    // asked for, else the one being seen, else the ground storey; the line of names under it
+    // chooses another.
     const available=acsFloorOrder(floorsFound);
-    floorSel=available.includes(floorKey)?floorKey:available.includes('F0')?'F0':available[0]||'all';
+    const asked=available.includes(floorKey)?floorKey:name==='top'&&available.includes(seen)?seen:null;
+    floorSel=asked||(available.includes('F0')?'F0':available[0]||'all');
   }else floorSel='all';
   guestCameraMode=name;
   for(const button of document.querySelectorAll('#floors [data-floor]')){
     button.classList.toggle('active',button.dataset.floor===floorSel);
     button.setAttribute('aria-pressed',String(button.dataset.floor===floorSel));
   }
-  // outside, the day comes back with the room names gone
-  if(guestNight&&name!=='cutaway'&&name!=='interior')setGuestNight(false);
+  // «ليلاً» lasts outside too: the building by night, its rooms lit behind the windows (launch
+  // test round 3, L3-20: it went off on the way out, and there was no night outside)
   // the room names show (or go) before the view is framed above them
   try{window.ACS?.guestTour?.sync?.();}catch{}
   updateVis();guestFrame();
@@ -558,10 +566,11 @@ function buildLocalRoofControl(wrap){
   const disclosure=document.createElement('p');disclosure.id='localRoofDisclosure';disclosure.className='note';
   const gaps=state.disclosures.reduce((sum,row)=>sum+row.parapet_gaps.length,0);
   disclosure.textContent=state.removed?(member?'نسختك محفوظة بلا سطح افتراضي. إضافة السطح تكون من مراجعة المخطط في مشروعك، ضمن «أدوات متقدمة».':guest?'هذه المسودة محفوظة بلا سطح افتراضي. يمكنك استعادته إلى التصميم.':'أزلت السطح الافتراضي. يبقى هذا الاختيار في المسودة المحلية حتى تستعيده.'):
-    (state.automatic?'سطح افتراضي مسطّح ضمن النموذج وغير محسوب دوراً مشغولاً؛ الحواجز حسب هندسته المعلنة. ':'سطح معلن في النموذج؛ لا يُحذف بهذه الأداة. ')
-    +(gaps?`توجد ${gaps} حواف جزئية بلا حاجز كامل. `:'')
+    // Launch test L3-20: said to the visitor in plain words, not «ضمن النموذج… هندسته المعلنة».
+    (state.automatic?'سطح افتراضي مسطّح أضفناه للعرض، وليس دورًا مستخدمًا؛ وحاجزه (الدروة) كما رُسم. ':'سطح من التصميم نفسه؛ لا يُحذف من هنا. ')
+    +(gaps?`في ${gaps} من حوافّه حاجز غير مكتمل. `:'')
     +(guest&&state.present?'«إخفاء السطح» للعرض فقط؛ يبقى السطح في التصميم وفي الملفات المنزّلة. ':'')
-    +'لم تُتحقّق الإنشاءات أو التصريف أو العزل أو الوصول أو مطابقة الأنظمة.';
+    +'لم يُراجَع إنشاؤه ولا تصريف مياهه ولا عزله ولا الصعود إليه ولا مطابقته للأنظمة؛ يراجعها المكتب الهندسي.';
   if(guest){
     // Guests look inside by hiding the roof from view; the design is never edited here.
     if(state.present){
@@ -598,7 +607,8 @@ function buildLocalRoofControl(wrap){
 /* Physical stair disclosure is contextual and never authors imported geometry. */
 function localStairsText(building){
   const report=building?.meta?.acs_stairs;
-  const caveat='لم تُتحقّق قابلية المشي أو الخلوص الرأسي أو الحواجز أو الإنشاءات أو الإتاحة أو مطابقة الأنظمة.';
+  // Launch test L3-20: plain words for the visitor («الخلوص الرأسي» is the height above the stair).
+  const caveat='لم تُتحقّق قابلية المشي عليه، ولا ارتفاع السقف فوقه، ولا الدرابزين، ولا الإنشاء، ولا سهولة الوصول، ولا مطابقة الأنظمة؛ يراجعها المكتب الهندسي.';
   const messages={
     STAIR_CORE_NOT_DECLARED:'لا توجد نواة درج معلنة ومتطابقة بين المستويات؛ اسم الغرفة وحده لا ينشئ درجات.',
     STAIR_CORE_ID_NOT_SPECIFIED:'أكمل هوية نواة الدرج لربط الغرف بين المستويات.',
@@ -615,7 +625,7 @@ function localStairsText(building){
     let connections;try{validateStairReport(building);connections=stairConnections(building);}
     catch(error){return 'تقرير السلالم لا يطابق الهندسة المعلنة؛ لا نعتمد العدد أو حالة التحقق الواردة فيه. '+caveat;}
     const count=connections.filter(connection=>connection.object.stair_provenance?.source==='system_default').length;
-    const prefix=count?`سلالم افتراضية ضمن النموذج: ${count} وصلة بين مستويات، بمسارين وبسطة وسطية ومناسيب معلنة. `:'لم يُنشأ درج افتراضي مادي. ';
+    const prefix=count?'الدرج مرسوم بين الأدوار بقياسات افتراضية: قلبتان بينهما بسطة وسطية. ':'لم يُنشأ درج افتراضي مادي. ';
     const reasons=[...new Set(report.unsupported.map(item=>Object.hasOwn(messages,item?.code)?messages[item.code]:'توجد حالة درج غير مدعومة؛ راجع بيانات النواة.'))];
     return prefix+reasons.join(' ')+(reasons.length?' ':'')+caveat;
   }
@@ -638,6 +648,19 @@ function buildLocalContextDetailsDisclosure(wrap){
   const text=localContextDetailsText(lastBuilding);if(!text)return;
   const note=document.createElement('p');note.id='localContextDetailsDisclosure';note.className='note';note.textContent=text;wrap.appendChild(note);
 }
+/* Launch test L3-20: the visitor's layer list read «إنارة MEP (تمثيل)» and part counts
+   («جدران 997»). The owner (visitor or member) reads the representation layers in plain
+   words; the engineering names, with their disclaimers, stay for the engineer's tools.
+   The part count is the member's check of the approved model, not the visitor's. */
+const OWNER_LAYER_NAMES={STRUCT:'الهيكل الإنشائي (توضيحي)',
+  MEP_ELECTRICAL:'تمديدات الكهرباء (توضيحية)',MEP_LIGHTING:'نقاط الإنارة (توضيحية)',MEP_ICT:'الشبكات والاتصالات (توضيحية)',
+  MEP_PLUMBING:'السباكة (توضيحية)',MEP_DRAINAGE:'الصرف (توضيحي)',MEP_HVAC:'التكييف (توضيحي)',MEP_FIRE:'أنظمة الحريق (توضيحية)',
+  MEP_OTHER:'تمديدات أخرى (توضيحية)',MEP_RISER:'مناور التمديدات (توضيحية)',
+  FLS_DETECTION:'كاشفات الحريق (توضيحية)',FLS_ALARM:'إنذار الحريق (توضيحي)',FLS_SUPPRESSION:'إطفاء الحريق (توضيحي)',
+  FLS_FIRE_WATER:'مياه الحريق (توضيحية)',FLS_EMERGENCY_LIGHTING:'إنارة الطوارئ (توضيحية)',FLS_SIGNAGE:'لافتات المخارج (توضيحية)',
+  FLS_BARRIER:'حواجز الحريق (توضيحية)',FLS_FIRE_DOOR:'أبواب الحريق (توضيحية)',FLS_ZONE:'مناطق الحريق (توضيحية)',FLS_OTHER:'سلامة أخرى (توضيحية)'};
+const ownerLayerView=()=>!!(window.ACS?.guest||window.ACS?.memberStudio);
+const layerName=l=>(ownerLayerView()&&OWNER_LAYER_NAMES[l])||LAYER_NAMES[l]||l;
 /* الطبقات */
 function buildLayers(){const wrap=document.getElementById('layers');wrap.innerHTML='';
   LAYER_ORDER.filter(l=>registry[l]).forEach(l=>{const r=registry[l];
@@ -646,19 +669,24 @@ function buildLayers(){const wrap=document.getElementById('layers');wrap.innerHT
     cb.onchange=()=>{r.visible=cb.checked;updateVis();};
     const col=document.createElement('input');col.type='color';col.value=r.color;
     col.oninput=()=>{r.color=col.value;r.meshes.forEach(m=>{m.material.color.set(col.value);if(l==='DOOR'){surfaceTextures?.release(m.material);m.material.map=null;}m.material.needsUpdate=true;});};
-    const nm=document.createElement('span');nm.className='nm';nm.textContent=LAYER_NAMES[l]||l;
+    const nm=document.createElement('span');nm.className='nm';nm.textContent=layerName(l);
     cb.setAttribute('aria-label','إظهار طبقة '+nm.textContent);col.setAttribute('aria-label','لون طبقة '+nm.textContent);
-    const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;
-    row.append(cb,col,nm,ct);wrap.appendChild(row);});}
+    row.append(cb,col,nm);
+    // A member's model tools run on the guest workspace too (window.ACS.guest with memberStudio).
+    if(!window.ACS?.guest||window.ACS?.memberStudio){const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;row.append(ct);}
+    wrap.appendChild(row);});}
 function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // A hidden roof is a view choice only: the roof stays in the model, saves and exports.
   // Choosing the roof floor itself always shows it.
   const roofKeys=roofViewHidden&&floorSel==='all'?roofFloorKeys():null;
   const shown=floor=>(floorSel==='all'||floor===floorSel)&&!(roofKeys&&roofKeys.has(floor));
   // an opened view (a cut, one storey, the roof off) looks down into the rooms: no ceiling is drawn
-  const opened=(window.ACS?.guest&&guestCameraMode==='cutaway')||floorSel!=='all'||!!roofKeys;
+  // the visitor's storey views, from the side and from above, cut the storey under its ceiling
+  const guestCut=!!window.ACS?.guest&&(guestCameraMode==='cutaway'||guestCameraMode==='top');
+  const opened=guestCut||floorSel!=='all'||!!roofKeys;
   for(const l in registry){const r=registry[l];
-  const cut=window.ACS?.guest&&guestCameraMode==='cutaway',warehouse=cut&&guestIsWarehouse();
+  // a store's shell opens its two near sides to a view from the side, not from above
+  const cut=guestCut,warehouse=cut&&guestCameraMode==='cutaway'&&guestIsWarehouse();
   const walking=walkState.active&&l==='DOOR';   // walking, the doorways stand open (a loading dock's door stays shut)
   const staged=l==='OBJ'&&stagingOn&&guestStaging&&stagingHidden.size>0;   // furniture the staging draws in its place
   // the design's light points the staging draws as fittings: their plain markers step aside
@@ -750,7 +778,7 @@ renderer.domElement.addEventListener('click',ev=>{ if(walkState.active||!model)r
   if(t[0]==='STRUCT'){ infoEl.innerHTML=structInfoCard(o); return; }
   if(t[0]==='MEP'){ infoEl.innerHTML=mepInfoCard(o); return; }
   if(t[0]==='FLS'){ infoEl.innerHTML=flsInfoCard(o); return; }
-  infoEl.innerHTML=`<b>${esc(LAYER_NAMES[t[0]]||t[0])}</b><br>الدور: ${esc(floorLabel(t[1]))} · الغرفة: ${esc(roomTitle(o.userData.tag))}`;
+  infoEl.innerHTML=`<b>${esc(layerName(t[0]))}</b><br>الدور: ${esc(floorLabel(t[1]))} · الغرفة: ${esc(roomTitle(o.userData.tag))}`;
   if(doorTexture){applyDoorTex(o);infoEl.innerHTML+='<br><span class="acs-ok">✓ طُبّقت الصورة على هذا العنصر</span>';}
   else infoQuickColors(o);});
 
@@ -1303,8 +1331,30 @@ function viewPose(m){
             new THREE.Vector3(c.x, Math.max((ground?.position.y??0)+1.65,c.y-r*0.30), c.z)];
   return [new THREE.Vector3(c.x+r*1.45, c.y+r*0.80, c.z+r*1.45), c.clone()];
 }
+// «جولة تلقائية» for the visitor (launch test round 3, L3-11): it circled at one and a half times
+// the building's half-size, a few metres off the facade at the height of the roof parapet, and
+// the picture was the parapet for the whole turn. It now turns round the whole building, the
+// way the facade view frames it, from as far as its widest side needs (fitGuestCamera 'tour'):
+// one turn in 45 s, the visitor still free to tilt or come closer. Any other view ends it.
+const GUEST_TOUR_TURN_S=45;
+let guestTourAt=null;
+orbit.addEventListener('change',()=>{
+  if(!orbit.autoRotate||!window.ACS?.guest)return;
+  // OrbitControls turns by a step a frame: the step follows the time between frames, so a
+  // slow device turns at the same pace
+  const now=performance.now(),dt=guestTourAt===null?1/60:Math.min(.25,(now-guestTourAt)/1000);guestTourAt=now;
+  orbit.autoRotateSpeed=dt*60*60/GUEST_TOUR_TURN_S;
+});
+function guestTour(){
+  guestView('exterior');
+  guestTourAt=null;orbit.autoRotateSpeed=60/GUEST_TOUR_TURN_S;orbit.autoRotate=true;
+  guestFrame();markView('tour');window.ACS?.requestGuestRender?.();
+  return true;
+}
 function setMode(m){
   globalThis.window?.ACS?.requestGuestRender?.();
+  if(window.ACS?.guest)orbit.autoRotate=false;
+  if(window.ACS?.guest&&model&&m==='tour'){guestTour();return;}
   if(window.ACS?.guest&&model&&['arch','bird','top','orbit'].includes(m)){
     guestView({arch:'street',bird:'aerial',top:'top',orbit:'exterior'}[m]);markView(m);return;
   }
@@ -1828,18 +1878,18 @@ vrSetup();
   const st=document.getElementById('vrState');
   if(!navigator.xr){
     st.innerHTML='هذا المتصفّح لا يشغّل نظّارات الواقع الافتراضي. افتح الرابط نفسه من '
-      +'<b>متصفّح Meta Quest</b> داخل النظارة، وسيظهر زر الدخول هنا.';
+      +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر زر الدخول هنا.';
     return;
   }
   const secure=(location.protocol==='https:'||location.hostname==='localhost'||location.protocol==='file:');
   if(!secure){
     st.innerHTML='الواقع الافتراضي يحتاج اتصالًا آمنًا بالموقع. افتح الموقع من رابطه الرسمي، '
-      +'ثم من <b>متصفّح Meta Quest</b> داخل النظارة.';
+      +'ثم من <b>متصفّح نظّارة ميتا كويست</b> داخل النظارة.';
     return;
   }
   navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
     if(!ok){ st.innerHTML='لم تُكتشف نظارة على هذا الجهاز. افتح الرابط نفسه من '
-      +'<b>متصفّح Meta Quest</b> داخل النظارة، وسيظهر الزر.'; return; }
+      +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر الزر.'; return; }
     const b=VRButton.createButton(renderer);
     box.appendChild(b);
     st.innerHTML='✓ النظارة جاهزة: الزر أدناه يدخلك المبنى بمقياسه الحقيقي.';

@@ -138,7 +138,8 @@ const PUBLIC_NAME=/دورات\s*مياه|دور[ةه]\s*مياه\s*(ال)?(رج�
 
 // The kind of a space, or null when it must stay as the model drew it.
 export function spaceKind(room,buildingType=''){
-  const role=String(room?.role||'').trim().toLowerCase(),name=String(room?.name||''),type=String(buildingType||'');
+  // a room drawn without a name (the warehouse example's offices) is read by its id: «meeting_room»
+  const role=String(room?.role||'').trim().toLowerCase(),name=String(room?.name||room?.roomId||''),type=String(buildingType||'');
   const industrial=isIndustrial(type);
   if(industrial&&(OPERATIONAL_ROLE.test(role)||room?.open))return hallKind(room);
   let kind;
@@ -154,6 +155,9 @@ export function spaceKind(room,buildingType=''){
     else if(/دور[ةه]\s*مياه|\btoilet|\bwc\b|powder|restroom/i.test(`${role} ${name}`)&&!/حمام|bath/i.test(name))kind='wc_room';
   }
   if(kind==='entrance'&&MOSQUE.test(type))kind='shoes';
+  // a staff room that is the staff's rest room is their canteen: a counter and tables to sit at,
+  // not a second row of lockers beside the locker room
+  if(kind==='staff'&&/استراح|rest[\s_-]*area|break[\s_-]*room|canteen|كافتيري|كافيتري|مقصف/i.test(name))kind='restaurant';
   if(industrial&&kind&&!INDUSTRIAL_DRESSED.has(kind))return null;
   return kind??null;
 }
