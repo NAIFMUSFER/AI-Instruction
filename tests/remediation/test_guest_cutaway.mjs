@@ -353,3 +353,89 @@ for(let y=0;y<200;y++)for(let x=0;x<300;x++){
 assert.ok(changedRoofPixels>200);
 assert.ok(changedOutside<10);
 console.log('PASS CPU-only 3D renderer distinguishes the physical sky court at the center of the same roof');
+
+// Visitor door frames: walnut casings on both faces of an opaque leaf, just outside the wall's
+// own faces, a jamb dropped where a cross wall meets the opening, and a lever on the side away
+// from that corner. Glass and dock doors keep their own frames; nothing goes into BUILDING.
+const {doorCasings}=await import('../../public/app/render/guest-presentation.mjs');
+const wood=new THREE.MeshStandardMaterial(),framed=new THREE.Group();
+const part=(name,x0,y0,z0,x1,y1,z1,mat=wood)=>{
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0),mat);mesh.name=name;
+  mesh.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);framed.add(mesh);return mesh;
+};
+part('WALL|F0|hall|wN0',-1,0,-.09,1,3,.09);
+part('WALL|F0|hall|wN1',2,0,-.09,4,3,.09);
+part('WALL|F0|hall|wN2',1,2.2,-.09,2,3,.09);
+part('WALL|F0|bath|wW0',.9,0,.09,1,3,3);
+part('DOOR|F0|hall|0',1,0,-.03,2,2.2,.03);
+part('DOOR|F0|hall|1',6,0,-.03,7,2.2,.03,new THREE.MeshStandardMaterial({transparent:true}));
+part('DOOR|F0|inbound_docks|dock0_0',9,0,-.05,12,4.2,.05);
+framed.updateMatrixWorld(true);
+const framedJson=JSON.stringify(framed.toJSON());
+const casings=doorCasings(framed,{wall_t:.18});
+assert.equal(JSON.stringify(framed.toJSON()),framedJson,'the frames are presentation only, never part of BUILDING');
+assert.ok(casings.userData.presentation_context&&casings.children.every(m=>m.isInstancedMesh&&m.userData.presentation_context&&m.userData.floor==='F0'));
+const boxesOf=layer=>casings.children.filter(m=>m.userData.sourceLayer===layer).flatMap(mesh=>{
+  const out=[],matrix=new THREE.Matrix4();
+  for(let i=0;i<mesh.count;i++){mesh.getMatrixAt(i,matrix);out.push(new THREE.Box3(new THREE.Vector3(-.5,-.5,-.5),new THREE.Vector3(.5,.5,.5)).applyMatrix4(matrix));}
+  return out;
+});
+const frame=boxesOf('WALL'),lever=boxesOf('DOOR');
+// lining: two jamb sides and the soffit; the hall face: two jambs and the head;
+// the bath face: the jamb by the cross wall is left out, its other jamb and the head stay
+assert.equal(frame.length,8);assert.equal(lever.length,6,'rosette, neck and bar on each face of the one opaque leaf');
+assert.ok([...frame,...lever].every(b=>b.max.x<2.2&&b.min.x>.8),'glass and dock doors are not framed');
+const outside=frame.filter(b=>b.min.z>=.09-1e-6||b.max.z<=-.09+1e-6);
+assert.equal(outside.length,5);
+assert.ok(outside.every(b=>Math.abs(b.max.z-b.min.z-.018)<1e-6),'casings stand proud of the finished faces');
+assert.equal(outside.filter(b=>b.min.z>0&&b.max.x<=1+1e-6).length,0,'no jamb runs into the cross wall');
+assert.equal(outside.filter(b=>b.max.z<0&&b.max.x<=1+1e-6).length,1);
+assert.ok(outside.filter(b=>b.max.y>2.2+1e-6).every(b=>Math.abs(b.max.y-2.27)<1e-6),'the head sits on the jambs, over the leaf');
+for(const piece of frame)for(const wall of framed.children.filter(m=>m.name.startsWith('WALL|'))){
+  assert.ok(!piece.clone().expandByScalar(-1e-4).intersectsBox(new THREE.Box3().setFromObject(wall)),'no frame piece inside a wall');
+}
+assert.ok(lever.every(b=>b.min.x>1.75),'the lever is on the side away from the corner, the hinge by it');
+assert.equal(doorCasings(new THREE.Group(),{}).children.length,0);
+disposeGuestJoinery(casings);
+// The shipped sample: every opaque leaf gets its lever pair and no piece enters a wall.
+const shipped=doorCasings(rendered,sample),shippedWalls=rendered.children.filter(m=>m.name.startsWith('WALL|')).map(m=>new THREE.Box3().setFromObject(m));
+const opaque=rendered.children.filter(m=>m.name.startsWith('DOOR|')&&!m.material.transparent&&!/\|dock/.test(m.name));
+const shippedBoxes=layer=>shipped.children.filter(m=>m.userData.sourceLayer===layer).flatMap(mesh=>{
+  const out=[],matrix=new THREE.Matrix4();
+  for(let i=0;i<mesh.count;i++){mesh.getMatrixAt(i,matrix);out.push(new THREE.Box3(new THREE.Vector3(-.5,-.5,-.5),new THREE.Vector3(.5,.5,.5)).applyMatrix4(matrix));}
+  return out;
+});
+assert.ok(opaque.length>40);
+assert.equal(shippedBoxes('DOOR').length,6*opaque.length);
+let inside=0;
+for(const piece of shippedBoxes('WALL')){
+  const shrunk=piece.clone().expandByScalar(-1e-3);
+  if(shippedWalls.some(w=>shrunk.intersectsBox(w)))inside++;
+}
+assert.equal(inside,0,'no walnut piece passes into a wall of the sample apartment');
+disposeGuestJoinery(shipped);
+console.log('PASS visitor door frames: casings on both finished faces, a jamb dropped at a cross wall, lever away from the corner, '+opaque.length+' sample leaves');
+
+// A bedroom is seen from the foot of its bed toward the headboard, from in front of the
+// headboard only, even where a wardrobe and a plant hold both corners at the foot.
+const sleep={levels:[{index:0,template:'g',elevation:0}],floors:{g:{rooms:[
+  {id:'bed1',role:'bedroom',rect:[0,0,3.6,3.4],doors:[{id:'d',edge:'S',offset:.8,width:.9}]}]}}};
+const inBox=(x,z,b)=>x>=b.minX&&x<=b.maxX&&z>=b.minZ&&z<=b.maxZ;
+for(const {bed,head,front} of [
+  {bed:{floor:'F0',kind:'bed',rot:0,minX:1,maxX:2.6,minZ:.1,maxZ:2.2},head:[1.8,.1],front:[0,1]},
+  {bed:{floor:'F0',kind:'bed',rot:-Math.PI/2,minX:1.4,maxX:3.5,minZ:.9,maxZ:2.5},head:[3.5,1.7],front:[-1,0]},
+]){
+  const held=[bed,{minX:2.9,maxX:3.6,minZ:2.4,maxZ:3.4},{minX:0,maxX:.6,minZ:2.8,maxZ:3.4}];
+  const blocked=(x,z)=>held.some(b=>inBox(x,z,b));
+  const view=guestFocus(new THREE.Group(),sleep,'interior',false,{floor:'F0',room:'bed1',blocked,furniture:f=>f==='F0'?[bed]:[]});
+  assert.equal(view.bed,true);assert.equal(view.source,'F0|bed1');
+  assert.ok(Math.abs(view.target.x-head[0])<1e-9&&Math.abs(view.target.z-head[1])<1e-9,'looking at the head of the bed');
+  const to=[view.position.x-head[0],view.position.z-head[1]];
+  assert.ok(to[0]*front[0]+to[1]*front[1]>=1,'standing in front of the headboard, never behind it');
+  assert.ok(Math.hypot(...to)>=2.4,'from the foot side of the room');
+  assert.ok(!blocked(view.position.x,view.position.z));
+  assert.ok(view.target.y<view.position.y&&view.target.y>=.9,'the eye drops a little toward the pillows');
+}
+const plain=guestFocus(new THREE.Group(),sleep,'interior',false,{floor:'F0',room:'bed1',blocked:()=>false});
+assert.ok(plain&&!plain.bed,'with no staged bed the room is entered as before');
+console.log('PASS bedroom seen from the foot of its bed toward the headboard, both foot corners held');

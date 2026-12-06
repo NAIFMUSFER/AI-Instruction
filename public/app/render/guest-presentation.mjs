@@ -92,6 +92,82 @@ export function warehouseDockFinish(model,building){
     guide:{color:0x3f5255,roughness:.64,metalness:.12}
   });
 }
+// Doors in wood (owner 2026-12-05, after the reference video): a door drawn as a leaf in its
+// opening gets a casing round it on each face of its wall, and a lever on each face of the leaf.
+// Each piece is fitted to the drawn leaf and the wall it stands in: the faces are those of the
+// wall above the leaf, and a casing stops short of a wall that meets its own beside the door.
+// A glass door and a loading dock's door are left as they are. Nothing here is exported.
+export function doorCasings(model,building,group=null){
+  if(!group){group=new THREE.Group();group.name='PQ_GUEST_JOINERY';group.userData.presentation_context=true;}
+  const buckets=new Map(),walls=new Map(),doors=[];
+  model.updateMatrixWorld(true);
+  model.traverse(node=>{
+    if(!node.isMesh)return;
+    const [layer,floor,,part='']=node.name.split('|');
+    if(layer==='WALL'){if(!walls.has(floor))walls.set(floor,[]);walls.get(floor).push(new THREE.Box3().setFromObject(node));}
+    else if(layer==='DOOR'&&!node.material?.transparent&&!/^dock/.test(part))doors.push({floor,box:new THREE.Box3().setFromObject(node)});
+  });
+  const t=Number(building?.wall_t)||.15,CW=.07,CD=.018,EPS=.004,REACH=2;
+  const pose=new THREE.Matrix4(),identity=new THREE.Quaternion();
+  for(const {floor,box} of doors){
+    const size=box.getSize(new THREE.Vector3()),mid=box.getCenter(new THREE.Vector3());
+    const a=size.x>=size.z?'x':'z',c=a==='x'?'z':'x',width=size[a],height=size.y,bottom=box.min.y;
+    if(!(width>.4&&width<2.6&&height>1.2)||![width,height,bottom,mid[c]].every(Number.isFinite))continue;
+    const list=walls.get(floor)||[];
+    // the wall over the leaf gives the two faces; with none above it, the drawn thickness
+    const over=list.find(w=>w.min[a]<=mid[a]&&w.max[a]>=mid[a]&&w.min[c]<=mid[c]&&w.max[c]>=mid[c]&&
+      Math.abs(w.min.y-box.max.y)<.05);
+    const faces=over?[over.min[c],over.max[c]]:[mid[c]-t/2,mid[c]+t/2];
+    // how far a casing on face s may run from the leaf's edge on side k before a wall meets it
+    const room=(s,k,reach)=>{
+      const face=faces[s<0?0:1],lo=Math.min(face,face+s*CD)+EPS,hi=Math.max(face,face+s*CD)-EPS,edge=mid[a]+k*width/2;
+      let free=reach;
+      for(const w of list){
+        if(w.max[c]<=lo||w.min[c]>=hi||w.max.y<=bottom+.05||w.min.y>=bottom+height)continue;
+        const gap=k>0?w.min[a]-edge:edge-w.max[a];
+        if(gap>-EPS&&gap<free)free=Math.max(0,gap);
+        else if(gap<=-EPS&&(k>0?w.max[a]>edge:w.min[a]<edge))free=0;
+      }
+      return free;
+    };
+    const add=(layer,finish,along,y,across,lenA,h,depC)=>{
+      const key=[floor,layer,finish].join('|');
+      if(!buckets.has(key))buckets.set(key,[]);
+      const position=new THREE.Vector3();position[a]=along;position.y=y;position[c]=across;
+      const scale=a==='x'?new THREE.Vector3(lenA,h,depC):new THREE.Vector3(depC,h,lenA);
+      buckets.get(key).push(pose.compose(position,identity,scale).clone());
+    };
+    const headTop=bottom+height+CW,head=!!over&&over.max.y>=headTop-.002;
+    // the lining: the wall's own sides in the opening, from face to face, are wood too
+    const thick=faces[1]-faces[0],middle=(faces[0]+faces[1])/2;
+    if(thick>.02){
+      for(const k of [-1,1])add('WALL','wood',mid[a]+k*(width/2-.006),bottom+height/2,middle,.012,height,thick);
+      if(over)add('WALL','wood',mid[a],bottom+height-.006,middle,width,.012,thick);
+    }
+    for(const s of [-1,1]){
+      const face=faces[s<0?0:1],across=face+s*CD/2;
+      const jw={};
+      for(const k of [-1,1]){
+        const w=Math.min(CW,room(s,k,CW));jw[k]=w>=.02?w:0;
+        if(jw[k])add('WALL','wood',mid[a]+k*(width/2+jw[k]/2),bottom+(head?height+CW:height)/2,across,jw[k],head?height+CW:height,CD);
+      }
+      if(head)add('WALL','wood',mid[a]+(jw[1]-jw[-1])/2,bottom+height+CW/2,across,width+jw[-1]+jw[1],CW,CD);
+    }
+    // the lever on the side away from the nearer wall: the hinge is the side by the corner
+    const gap=k=>Math.min(room(-1,k,REACH),room(1,k,REACH));
+    const hk=gap(1)>=gap(-1)?1:-1,at=mid[a]+hk*(width/2-.075),y=bottom+Math.min(1.05,height*.48);
+    for(const s of [-1,1]){
+      const leaf=s<0?box.min[c]:box.max[c];
+      add('DOOR','steel',at,y,leaf+s*.006,.045,.11,.012);
+      add('DOOR','steel',at,y,leaf+s*.03,.02,.02,.05);
+      add('DOOR','steel',at-hk*.06,y,leaf+s*.055,.14,.022,.022);
+    }
+  }
+  return finishInstances(group,buckets,{
+    wood:{color:0x5e412d,roughness:.56,metalness:0},
+    steel:{color:0xc3c6c9,roughness:.32,metalness:.85}
+  });
+}
 function finishInstances(group,buckets,palette){
   if(!buckets.size)return group;
   const geometry=new THREE.BoxGeometry(1,1,1),finishes={};
@@ -258,10 +334,40 @@ export function guestFocus(model,building,kind,warehouse,where=null){
     };
     const open=where.blocked?list.filter(c=>!where.blocked(c[0],c[1],floor)).map(c=>({c,...sight(c)})):[];
     const best=open.length?open.reduce((a,b)=>b.seen>a.seen?b:a):null;
+    // A bedroom is seen as it is photographed: from the foot side, across to the head of the bed.
+    // From the door at the bed's foot every way across met the bed a step ahead, and the picture
+    // was the foot of the bed; the free spot farthest from its head sees the bed and the room.
+    // (a staged bed's headboard is on its own -z: turned by rot, toward (-sin rot, -cos rot))
+    const bed=(where.furniture?.(floor)||[]).find(c=>c.kind==='bed'&&Number.isFinite(c.rot)&&
+      (c.minX+c.maxX)/2>x&&(c.minX+c.maxX)/2<x+w&&(c.minZ+c.maxZ)/2>z&&(c.minZ+c.maxZ)/2<z+d);
+    let head=null,hx=0,hz=0;
+    if(bed){
+      hx=-Math.sin(bed.rot);hz=-Math.cos(bed.rot);const sideways=Math.abs(hx)>Math.abs(hz);
+      head=[(bed.minX+bed.maxX)/2+(sideways?Math.sign(hx)*(bed.maxX-bed.minX)/2:0),
+        (bed.minZ+bed.maxZ)/2+(sideways?0:Math.sign(hz)*(bed.maxZ-bed.minZ)/2)];
+    }
+    // only a spot in front of the headboard (a bed standing out in the room is not seen from
+    // behind), and anywhere on the floor, not only the door and the corners: a wardrobe and a
+    // plant can hold both corners at the foot
+    const front=[];
+    if(head&&where.blocked)for(let gx=x+.4;gx<=x+w-.4+1e-9;gx+=.3)for(let gz=z+.4;gz<=z+d-.4+1e-9;gz+=.3){
+      if((gx-head[0])*-hx+(gz-head[1])*-hz<1||where.blocked(gx,gz,floor))continue;
+      front.push({c:[gx,gz],...sight([gx,gz])});
+    }
+    const foot=front.length?front.map(s=>({...s,to:Math.hypot(head[0]-s.c[0],head[1]-s.c[1])})).reduce((a,b)=>b.to>a.to+.05?b:a):null;
+    if(foot&&foot.to>=1.6){
+      const y=Math.max(base+.9,eye-foot.to*Math.tan(THREE.MathUtils.degToRad(12)));
+      return {source:floor+'|'+room.id,position:new THREE.Vector3(foot.c[0],eye,foot.c[1]),
+        target:new THREE.Vector3(head[0],y,head[1]),seen:Math.round(foot.seen*100)/100,bed:true};
+    }
     const pick=open.length?open.find(s=>s.seen>=Math.min(1.5,s.far*.55))||(best.seen>=open[0].seen+.3?best:open[0]):null;
     const stand=pick?pick.c:free(list),seen=pick?Math.round(pick.seen*100)/100:null;
-    // a shallow room (a balcony, a porch) seen from its door: along its length, not at its floor
-    const target=Math.hypot(cx-stand[0],cz-stand[1])>=1.4?new THREE.Vector3(cx,base+.95,cz):
+    // a shallow room (a balcony, a porch) seen from its door: along its length, not at its floor.
+    // Across a small room the eye stays near level, as a photograph of a room is taken: looking
+    // down to the middle of a small bedroom from its door showed the foot of the bed, not the
+    // room. The eye drops no more than 12° on the way to the middle.
+    const across=Math.hypot(cx-stand[0],cz-stand[1]);
+    const target=across>=1.4?new THREE.Vector3(cx,Math.max(base+.95,eye-across*Math.tan(THREE.MathUtils.degToRad(12))),cz):
       w>=d?new THREE.Vector3(stand[0]<=cx?x+w-.3:x+.3,base+1.2,cz):new THREE.Vector3(cx,base+1.2,stand[1]<=cz?z+d-.3:z+.3);
     return {source:floor+'|'+room.id,position:new THREE.Vector3(stand[0],eye,stand[1]),target,seen};
   }
