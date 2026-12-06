@@ -749,6 +749,7 @@ jobs:
       - build-frontend
       - docker-build
       - delivery-critical
+      - delivery-critical-viewers
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -776,8 +777,9 @@ jobs:
   delivery-critical:
     name: Delivery critical journeys
     runs-on: ubuntu-24.04
-    # 27 to 31 minutes on a usual runner. 2026-12-04 (run 47332772228): a runner 40% slower
-    # reached the last four browser suites at 35 minutes and was cancelled, nothing failed.
+    # The browser suites of the 3D viewers run beside it in delivery-critical-viewers: together
+    # they had grown to 43 minutes of the 55 on a usual runner (2026-12-06), and a runner 40%
+    # slower was cancelled with nothing failed (runs 47332772228 and the PR #337 run).
     timeout-minutes: 55
     env:
       PYTHONPATH: .
@@ -962,7 +964,67 @@ jobs:
             tests/remediation/test_launch_plan_browser.cjs \
             tests/remediation/test_designer_journey_browser.cjs \
             tests/remediation/test_designer_waiting_browser.cjs \
-            tests/remediation/test_designer_reimport_browser.cjs \
+            tests/remediation/test_designer_reimport_browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-delivery-critical
+          path: logs/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The 3D viewers' browser suites (the member's model tools, realism, photoreal, stairs,
+  # context objects, surface textures), run beside delivery-critical so neither reaches its
+  # time limit. The same setup: they build approved models with the backend's Python.
+  delivery-critical-viewers:
+    name: Delivery critical journeys · 3D viewers
+    runs-on: ubuntu-24.04
+    # about 23 minutes on a usual runner (2026-12-06)
+    timeout-minutes: 55
+    env:
+      PYTHONPATH: .
+      PG_BINDIR: /usr/lib/postgresql/16/bin
+      ACS_VISUAL_OUTPUT: logs/approved-viewer
+      ACS_STAIRS_VISUAL_OUTPUT: logs/stairs
+      ACS_REALISM_VISUAL_OUTPUT: logs/realism
+      ACS_NAVREAL_VISUAL_OUTPUT: logs/navreal
+      ACS_CONTEXT_OUTPUT: logs/context-objects
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the pinned backend dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Install the independent IFC reader for test-only validation
+        run: pip install ifcopenshell==0.9.0.post1
+      - name: Verify a reachable Ubuntu-signed HTTPS package mirror
+        run: python tools/ci_prepare_apt.py
+      - name: Require independent PDF extraction with Poppler
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          command -v pdftotext
+      - name: Build reviewed browser dependencies
+        id: delivery_browser
+        run: |
+          bash tools/vendor.sh
+          npx playwright install --with-deps chromium
+      - name: Real Chromium approved-model, realism and photoreal views
+        if: ${{ !cancelled() && steps.delivery_browser.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ci_run.sh --log logs/delivery-viewers-browser.log --label "delivery critical 3D viewers Chromium" --runner node \
             tests/remediation/test_member_model_tools_browser.cjs \
             tests/remediation/test_realism_browser.cjs \
             tests/remediation/test_navigable_realism_browser.cjs \
@@ -974,7 +1036,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: log-delivery-critical
+          name: log-delivery-critical-viewers
           path: logs/
           if-no-files-found: error
           retention-days: 30
@@ -995,6 +1057,7 @@ jobs:
       - build-frontend
       - docker-build
       - delivery-critical
+      - delivery-critical-viewers
     steps:
       - name: Fail unless every mandatory job succeeded
         shell: bash
