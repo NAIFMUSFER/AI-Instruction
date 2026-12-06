@@ -312,7 +312,7 @@ jobs:
           # Launch round 3 (L3-2, L3-8): the designer's own model of the tester's villa, as the
           # kit draws it: the walk from its entrance door, the overview and «المدخل».
           bash tools/ci_run.sh --log logs/chromium-browser.log \
-               --label "designer model entrance and rooms" --runner "node" \
+               --label "designer model entrance and views" --runner "node" \
                    tests/remediation/test_designer_entrance_browser.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
