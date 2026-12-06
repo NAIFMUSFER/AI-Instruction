@@ -139,6 +139,12 @@ for(const [floor,view,expected]of [['2','aerial',true],['2','cutaway',true],['al
  assert.equal(labelLevel(1,'exterior',storeys,1e9),1,'a chosen floor names its own rooms');checks++;
  assert.equal(labelLevel(0,'cutaway',storeys,1.4),0);checks++;
  assert.equal(labelLevel(null,'aerial',[],1e9),null);checks++;
+ // Launch test 2026-12-06 (L3-16): the approved villa's names floated over its roof. With
+ // the roof shown over every floor, the top storey is under it: no storey is named.
+ assert.equal(labelLevel(null,'exterior',storeys,1e9,true),null,'names do not float over the roof');checks++;
+ assert.equal(labelLevel(null,'exterior',storeys,1e9,false),2,'the roof off: the top storey again');checks++;
+ assert.equal(labelLevel(1,'exterior',storeys,1e9,true),1,'a chosen floor still names its own rooms');checks++;
+ assert.equal(labelLevel(null,'cutaway',storeys,1.4,true),0,'the cutaway names the cut storey');checks++;
  // 19 rooms of one flat projected into a 1200 × 500 stage: none of the shown boxes overlap.
  const rooms=Array.from({length:19},(_,i)=>({x:420+(i%5)*55,y:200+Math.floor(i/5)*16,w:96,h:20,area:30-i}));
  const shown=declutterLabels(rooms),boxes=[...shown].map(i=>rooms[i]);
@@ -152,8 +158,13 @@ for(const [floor,view,expected]of [['2','aerial',true],['2','cutaway',true],['al
  assert.equal(declutterLabels([]).size,0);checks++;
  // The shipped placement uses both, and the old all-floor exterior exception is gone.
  const placement=viewerSource.slice(viewerSource.indexOf('  function placeLabels(){'),viewerSource.indexOf('  const controls=new OrbitControls'));
- assert.match(placement,/labelLevel\(floor,currentPreset,storeys,clipPlane\.constant\)/);assert.match(placement,/declutterLabels\(candidates\)/);
+ assert.match(placement,/labelLevel\(floor,currentPreset,storeys,clipPlane\.constant,telemetry\.presentation\.roofShown===true\)/);assert.match(placement,/declutterLabels\(candidates\)/);
  assert.doesNotMatch(placement,/currentPreset!=='exterior'/);checks++;
+ // Launch test 2026-12-06 (L3-16): the warehouse's three roofs read «السطح» three times in the
+ // floor list. Several roofs are named by what they cover (roofName, test_plan_labels.mjs).
+ assert.ok(viewerSource.includes("const roofTitle=index=>roofOrder.length<2?'السطح':roofName(options.projections?.find(p=>p?.level_index===index),options.projections)||'السطح '+arabicDigits(roofOrder.indexOf(index)+1);"));
+ assert.ok(viewerSource.includes("element('option',roofLevels.has(index)?roofTitle(index):storeyName(index),floors)"),'the floor list');
+ assert.ok(viewerSource.includes("roofLevels.has(level)?roofTitle(level):storeyName(level)"),'the tapped part\'s card');checks++;
 }
 // Site features (compiler extras acs_site_feature): a tapped pool or lawn reads as
 // the owner named it, else by its kind; the pool basin never lowers the ground.

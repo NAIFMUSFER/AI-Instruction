@@ -308,6 +308,9 @@ async function journey(page,width,actions){
  // named by what they show (plans first), and the JSON is for the engineer view.
  assert.deepEqual(await page.locator('#cwDesignFileList button').allTextContents(),
   ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع ١','منظور ١','بديل: مخطط الدور الأرضي (صورة)']);
+ // Launch test 2026-12-06 (L3-15): two sets of files (these, and the approved ones of step ٤) and
+ // nothing said which is the reference. This one says the approved set is.
+ assert.equal(await page.locator('#cwDesignFilesRef').textContent(),'المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة ٤، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.');
  if(width===393&&SHOTS){
   await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();
   fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-files-393.png')});
@@ -323,7 +326,9 @@ async function journey(page,width,actions){
  assert.ok(!/[#|*]/.test(await page.locator('#cwReportViewer .cw-report-body').textContent()),'no Markdown marks are shown');
  if(width===393&&SHOTS)await page.locator('#cwReportViewer').screenshot({path:path.join(SHOTS,'design-report-393.png')});
  const report=page.waitForEvent('download');await page.locator('#cwReportViewer button').filter({hasText:'تنزيل التقرير نصًا'}).click();
- const reportText=fs.readFileSync(await (await report).path(),'utf8');
+ // Saved with the project and «designer» (L3-15), never as one more «report.txt».
+ const reportFile=await report;assert.match(reportFile.suggestedFilename(),new RegExp('^ACS-tsmim-kaml-'+width+'-V\\d+-designer-report\\.txt$'),reportFile.suggestedFilename());
+ const reportText=fs.readFileSync(await reportFile.path(),'utf8');
  assert.ok(reportText.includes('فهمنا فيلا سكنية من دورين')&&!reportText.includes('**')&&reportText.includes('الأرضي · 180 م²'),'the report downloads as plain text: '+reportText);
  await page.locator('#cwReportViewer button').filter({hasText:'إغلاق التقرير'}).click();
  assert.equal(await page.locator('#cwReportViewer').isVisible(),false);
@@ -350,6 +355,8 @@ async function journey(page,width,actions){
  await page.locator('#cwDesignFileList button').filter({hasText:'المخططات PDF'}).click();
  const file=await downloaded;
  assert.equal(fs.readFileSync(await file.path()).toString('latin1'),'%PDF-1.7 plans','the PDF the designer wrote, byte for byte');
+ // «plans.pdf» of every project collided (L3-15): the project «تصميم كامل …», the version, «designer».
+ assert.match(file.suggestedFilename(),new RegExp('^ACS-tsmim-kaml-'+width+'-V\\d+-designer-plans\\.pdf$'),file.suggestedFilename());
  await statusHas(page,'نُزّل الملف');
  assert.ok(((await designObjects()).reads[folder+'file_pdf0000001']||0)>(fromStorage[folder+'file_pdf0000001']||0),'the PDF came from storage');
  assert.equal((await providerReads()).file_pdf0000001,fromProvider.file_pdf0000001,'the provider was not asked for the PDF');
@@ -366,6 +373,8 @@ async function journey(page,width,actions){
  const approved=await workspaceState(page);
  assert.equal(approved.history.find(v=>v.revision_id===approved.head)?.state,'APPROVED');
  assert.equal(approved.head,view.head,'approval keeps the imported version');
+ // Step ٤ says its files are the reference, and what the designer's files of step ٣ are (L3-15).
+ assert.equal(await page.locator('#cwDownloadsRef').textContent(),'هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها. أما «ملفات التصميم» في الخطوة ٣ فهي ما سلّمه المصمم كما هو، للاطلاع.');
  const built=actions.filter(action=>action==='artifact').length;
  await page.locator('#cwShow3D').click();
  await page.locator('#cwViewer canvas').waitFor({state:'visible',timeout:45000});
@@ -524,7 +533,9 @@ async function failureReopened(page){
   ['file_bld0000001','file_glb0000001','file_pdf0000001','file_rep0000001','manifest.json'],'the failed design\'s files are kept');
  const downloaded=page.waitForEvent('download');
  await page.locator('#cwLastFailureFiles button').filter({hasText:'المخططات PDF'}).click();
- assert.equal(fs.readFileSync(await (await downloaded).path()).toString('latin1'),'%PDF-1.7 plans','the PDF the designer wrote');
+ const failed=await downloaded;
+ assert.equal(fs.readFileSync(await failed.path()).toString('latin1'),'%PDF-1.7 plans','the PDF the designer wrote');
+ assert.equal(failed.suggestedFilename(),'ACS-mstshfa-kbir-designer-plans.pdf','the project, and no version: none was saved (L3-15)');
  // The way on: back to the brief for a first phase.
  assert.equal(await page.locator('#cwLastFailureRetry').textContent(),'اكتب وصف المرحلة الأولى');
  await page.locator('#cwLastFailureRetry').click();
