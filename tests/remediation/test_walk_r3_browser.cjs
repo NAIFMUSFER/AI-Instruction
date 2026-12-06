@@ -88,10 +88,14 @@ async function visitorDesktop(browser){
   check(down&&up&&down[3]>up[2],'#86 visitor: both events of the quick press waited behind the busy page',{down,up});
   check(held>.2&&quick>held*.6&&quick<held+.35,'#86 visitor: a press let go before the page saw it walks the time it was held',{walked:+quick.toFixed(3),heldS:+held.toFixed(3)});
   // A walk left mid-step (✕ with W held) and entered again: its old clock walks nothing.
+  // The two buttons are clicked in the page (their own click handlers), in one call each: a
+  // walk drawing every frame on a software GPU waits each of Playwright's ten or so checks
+  // of a click behind a frame (6 s here at 0.6 s a frame; past 30 s on CI, 2026-12-06), and
+  // the time held after entering again would grow with them.
   start=await again();
   await page.keyboard.down('KeyW');await page.waitForTimeout(600);
-  await page.locator('#wExit').click();await page.waitForTimeout(2500);
-  await page.locator('#camBar button[data-view="walk"]').click();await page.waitForTimeout(300);
+  await page.locator('#wExit').dispatchEvent('click');await page.waitForTimeout(2500);
+  await page.locator('#camBar button[data-view="walk"]').dispatchEvent('click');await page.waitForTimeout(300);
   await page.keyboard.up('KeyW');s=await still();
   const reentry=plan(start,s);
   check(s.active&&reentry<1.2,'#86 visitor: a walk entered again with W held walks from then, not the old clock',{walked:+reentry.toFixed(3)});
