@@ -241,7 +241,7 @@ async function modelTools(page,press,{kind,phone,name,backend,workspaceActions,e
  // VR where the browser has no headset: said plainly in Arabic, the product by its name.
  await panel(true);
  const vr=await page.locator('#vrState').textContent();
- assert.ok(/Meta Quest/.test(vr)&&!/WebXR|https|Netlify|ENTER VR/.test(vr),'the VR line: '+vr);
+ assert.ok(/ميتا كويست/.test(vr)&&!/[A-Za-z]/.test(vr),'the VR line, the headset named in Arabic letters (launch test L3-17): '+vr);
  // 6. Exports: three files, named in ASCII with the version, with real contents.
  const files={};
  for(const [id,key] of [['bGlb','glb'],['bJson','json'],['bShot','png']]){
@@ -276,7 +276,7 @@ async function modelTools(page,press,{kind,phone,name,backend,workspaceActions,e
  await press('#acsA11yClose');
  // 9. Plain Arabic in the panel: no English twin of any line, no local-save wording.
  const panelText=await page.evaluate(()=>document.getElementById('left').innerText);
- assert.deepEqual([...new Set(panelText.match(/[A-Za-z]{4,}(?: [A-Za-z]+)*/g)||[])].filter(t=>!['Meta Quest','JSON'].includes(t)),[],'no English in the tools panel');
+ assert.deepEqual([...new Set(panelText.match(/[A-Za-z]{4,}(?: [A-Za-z]+)*/g)||[])],[],'no English in the tools panel (launch test L3-17: not «Meta Quest», «JSON» or «GLB» either)');
  assert.ok(!/محفوظ محلياً|IndexedDB|سجّل الدخول|تسجيل الدخول/.test(panelText),'no local-save or sign-in wording for a member');
  // 10. Nothing left the page, nothing was saved on the device, nothing paid started.
  assert.equal(engineRequests.length,asked,'the tools page calls no server: '+JSON.stringify(engineRequests.slice(asked)));
