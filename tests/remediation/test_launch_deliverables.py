@@ -288,6 +288,34 @@ class WarehouseDocksExitsAndRoof(unittest.TestCase):
             self.assertIn(hall["index"], [p["level_index"] for p in pdf_pages])
         print("PASS W-4: the hall's roof is in the glTF (slab and parapet at +11.95), the IFC roof reference and the PDF")
 
+    def test_roof_sheets_are_titled_plainly_and_numbered(self):
+        """Launch round 4: a warehouse PDF had three sheets titled «مخطط السطح (غير مشغول)».
+        «(غير مشغول)» is jargon for the owner: a roof sheet is «مخطط السطح». The roofs are
+        separate (acs_roof: one roof level per height, here the office's at +8.00 and the
+        hall's at +11.95), so each keeps its sheet, numbered lowest first."""
+        import acs_plan_drafting as D
+        from acs_plan_projection import project
+        model = acs_roof.with_default_roof(saved("warehouse_v1"))[0]
+        ws, rev = approved(model)
+        sheet = D.sheet_for(rev.model)
+        titles = {}
+        for level in rev.model["levels"]:
+            p = project(rev, level["index"])
+            d = D.level_drafting(rev.model, level["index"], p["primitives"], p["source_map"])
+            texts = [op["text"] for op in D.sheet_ops(d, sheet, D.Paper(sheet), model=rev.model, page_number=1,
+                                                      page_count=1, title_en="Level", revision_id=rev.id,
+                                                      model_hash="m", provenance_hash="p", schedule=False)
+                     if op["op"] == "text"]
+            self.assertFalse([t for t in texts if "غير مشغول" in t], "no «غير مشغول» on a sheet")
+            titles[level["index"]] = [t for t in texts if t.startswith("مخطط ") and t != "مخطط معماري مفاهيمي من النموذج المعتمد"]
+        self.assertEqual(titles, {0: ["مخطط الدور الأرضي"] * 2, 1: ["مخطط الدور الأول"] * 2,
+                                  2: ["مخطط السطح ١"] * 2, 3: ["مخطط السطح ٢"] * 2},
+                         "under the drawing and in the title block")
+        one_roof = [{"index": 0}, {"index": 1}, {"index": 2, "kind": "roof"}]
+        self.assertEqual(D.level_title_ar(one_roof[2], 2, one_roof), "مخطط السطح", "a single roof is not numbered")
+        self.assertEqual(D.level_title_ar({"kind": "roof"}, 2), "مخطط السطح")
+        print("PASS round 4: roof sheets read «مخطط السطح», the office's and the hall's numbered ١ and ٢")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

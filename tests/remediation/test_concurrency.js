@@ -172,9 +172,13 @@ console.log('\n== §7 — تعدّد الألسنة: مالك واحد محدَ�
   /* من منظور اللسان الثاني */
   let s2={self_id:'tab_b', tabs:JSON.parse(JSON.stringify(s.tabs))};
   const o2=K.tabOwner(s2,'default',NOW+1000);
-  chk('THE OTHER TAB IS TOLD WHICH TAB OWNS THE PROJECT',
-      o2.is_self===false && o2.code==='ANOTHER_TAB_OWNS'
-      && o2.ar.indexOf('tab_a')>=0 && o2.en.indexOf('tab_a')>=0, o2.ar);
+  chk('THE OTHER TAB IS TOLD ANOTHER WINDOW OWNS THE PROJECT (the code keeps which one)',
+      o2.is_self===false && o2.code==='ANOTHER_TAB_OWNS' && o2.owner_id==='tab_a'
+      && o2.ar.indexOf('نافذة أخرى مفتوحة لهذا المشروع')===0, o2.ar);
+  /* الجولة ٤: الجملة كانت «نافذة أخرى (tab_mx3k9q_lq2…) تحفظ…» — معرّف خام أمام العميل. */
+  chk('the sentence carries no raw window id, in either language',
+      o2.ar.indexOf('tab_')<0 && o2.en.indexOf('tab_')<0 && !/[A-Za-z]/.test(o2.ar)
+      && o2.ar.indexOf('(')<0, o2.ar+' / '+o2.en);
   chk('the non-owning tab is told editing is disabled there',
       o2.ar.indexOf('معطّل')>=0 && o2.en.toLowerCase().indexOf('disabled')>=0);
   chk('ownership is decided by claim time then id — never by message arrival order',

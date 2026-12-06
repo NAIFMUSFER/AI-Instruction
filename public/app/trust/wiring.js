@@ -441,7 +441,7 @@ function lockedRun(op, btnId, payload, fn, opts){
   const own=tabOwnership();
   if(o.requires_ownership&&own.owner_id&&!own.is_self){
     showErrorState({class:'STALE_REVISION', operation:op});
-    liveSay(own.ar+' / '+own.en);
+    liveSay(own.ar);
     return Promise.resolve({ok:false, code:'ANOTHER_TAB_OWNS'});
   }
   const r=T.concurrency.beginIntent(cState,{op:op, project_id:'default',

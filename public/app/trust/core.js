@@ -705,17 +705,18 @@ function tabOwner(state, projectId, nowMs){
       ar:'لا توجد نافذة مسجّلة لهذا المشروع.', en:'No tab is registered for this project.'};
   const owner=live[0];
   const isSelf=(s.self_id!==null && owner.tab_id===String(s.self_id));
+  /* الجملة للعميل: لا يظهر فيها معرّف النافذة الخام (tab_…)؛ يبقى في owner_id للشيفرة. */
   return {owner_id:owner.tab_id, is_self:isSelf, tabs:live.length,
     code:isSelf?'THIS_TAB_OWNS':'ANOTHER_TAB_OWNS',
     ar:isSelf
       ? ('هذه النافذة هي التي تحفظ تعديلات المشروع'
          +(live.length>1?(' — والنوافذ الأخرى المفتوحة له ('+(live.length-1)+') للعرض فقط.'):'.'))
-      : ('نافذة أخرى ('+owner.tab_id+') تحفظ تعديلات هذا المشروع الآن — التعديل هنا معطّل '
+      : ('نافذة أخرى مفتوحة لهذا المشروع تحفظ تعديلاته الآن — التعديل هنا معطّل '
          +'حتى تُغلقها أو تنقل الحفظ إلى هذه النافذة صراحةً.'),
     en:isSelf
       ? ('This tab owns the project'
          +(live.length>1?(' — '+(live.length-1)+' other tab(s) are read-only.'):'.'))
-      : ('Another tab ('+owner.tab_id+') currently owns this project — editing here '
+      : ('Another open tab currently owns this project — editing here '
          +'is disabled until you close it or explicitly take over.')};
 }
 

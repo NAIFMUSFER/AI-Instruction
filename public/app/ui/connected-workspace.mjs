@@ -6,7 +6,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {asciiFileName,designerFileName,exportFileName,projectSlug} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roofName,roomLabelLayout,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
@@ -99,7 +99,7 @@ const metricValue = (key, v) => {
 // («مدخل المبنى: 15.105») and «مساحة حدود الفراغات». The packet carries each storey's
 // areas as the delivered sheets print them (acs_plan_review_packet._storey_facts):
 // the owner reads those, rounded; the engineer view keeps every scorecard row.
-const storeyFacts=p=>(Array.isArray(p?.storeys)?p.storeys:[]).filter(s=>s&&typeof s==='object'&&Number.isInteger(s.level_index)&&s.level_kind!=='roof');
+// storeyFacts: core/plan-labels.mjs, shared with the standalone review page.
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
 // Centreline and placeholder rows the storey areas replace for the owner.
 const OWNER_REPLACED_METRICS=new Set(['space_rect_area_m2','space_area_by_role_m2','gross_floor_area_m2','net_floor_area_m2','efficiency']);
@@ -127,21 +127,8 @@ function metricRows(p){
   }
   return rows;
 }
-// The stairs the sheets and the model draw between storeys. A drawn stair is not
-// «incomplete geometry»; walking on it is still checked by the engineering office.
-const stairLinks=p=>(Array.isArray(p?.stair_links)?p.stair_links:[]).filter(l=>l&&Number.isInteger(l.from_level_index)&&Number.isInteger(l.to_level_index));
-function stairsDrawn(p){
-  const levels=storeyFacts(p).map(s=>s.level_index).sort((a,b)=>a-b),links=stairLinks(p);
-  return levels.length>1&&levels.slice(1).every((to,i)=>links.some(l=>l.from_level_index===levels[i]&&l.to_level_index===to));
-}
-const cm=v=>String(Math.round(v*1000)/10);
-function stairText(l){
-  const sizes=[finite(l.risers)?l.risers+' درجة':null,finite(l.riser_m)?'ارتفاع الدرجة '+cm(l.riser_m)+' سم':null,
-    finite(l.tread_m)?'عمقها '+cm(l.tread_m)+' سم':null,finite(l.flight_width_m)?'عرض الدرج '+String(Math.round(l.flight_width_m*100)/100)+' م':null].filter(Boolean);
-  return 'يصل '+floorLabel(l.from_level_index)+' ب'+floorLabel(l.to_level_index)+(sizes.length?': '+sizes.join('، '):'')+'.'
-    +(l.from_drafting_standards===true?' قياساته من معايير الرسم لأن التصميم لم يحددها.':'')
-    +(l.fitted===true?' عُدّل عرضه أو عمق درجاته ليتّسع في غرفته.':'');
-}
+// The stairs the sheets and the model draw between storeys (stairsDrawn, stairText,
+// stairWalkReason): core/plan-labels.mjs, one source with the standalone review page.
 // Canonical level kind is explicit; room names never determine roof authority.
 const isRoofProjection = p => p?.level_kind === 'roof';
 // A building roofed at two heights (launch test W-4: the office's roof and the taller
@@ -842,8 +829,8 @@ async function renderState(data, {keepStep=false}={}) {
     draw();table($('cwMetrics'),metricRows(packet));
     const checks=Object.entries(packet.review.scopes).map(([k,v])=>[scopeNames[k]||k,{PASS:'اجتاز ضمن نطاق الفحص',FAIL:'يحتاج معالجة',NOT_VERIFIED:'غير متحقق',NOT_APPLICABLE:'لا ينطبق على هذا المشروع'}[v]||v]);
     // محاذاة النوى ووجود عناصر درج أو مصعد لا يثبتان الانتقال الفعلي، حتى في ملف قديم بلا تغطية معلنة.
-    const drawn=stairsDrawn(packet);if(drawn)checks.push(['الدرج بين الأدوار',stairLinks(packet).map(stairText).join('\n')]);
-    const traversal='غير متحقق — '+(packet.review.coverage?.vertical_circulation?.geometry==='MISSING'&&!drawn?'هندسة الدرج أو المصعد بين الأدوار غير مكتملة في النموذج.':drawn?'الدرج مرسوم في المخططات والمجسّم، ولم يُفحص هنا المشي الفعلي عليه (ارتفاع السقف فوقه والدرابزين)؛ يراجعه المكتب الهندسي.':'لم يُنفّذ فحص يثبت الانتقال الفعلي عبر الدرج أو المصعد بين الأدوار.');
+    const drawn=stairsDrawn(packet);if(drawn)checks.push([STAIR_ROW,stairLinks(packet).map(stairText).join('\n')]);
+    const traversal='غير متحقق — '+stairWalkReason(packet.review.coverage?.vertical_circulation?.geometry==='MISSING',drawn);
     checks.push(['المشي/الانتقال الفعلي بين الأدوار',traversal]);
     table($('cwChecks'),checks);
     const findings=data.review_findings||packet.review.issues;
