@@ -378,6 +378,13 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwLevel').selectOption('1');
    await page.locator('#cwReload').click();await page.waitForFunction(()=>document.querySelector('#cwStatus').textContent.includes('فتحنا آخر نسخة محفوظة'));
    assert.equal(await page.locator('#cwLevel').inputValue(),'1','the roof stays on screen after the version is drawn again');
+   // Launch test 2026-12-06 (L3-16): the roof deck drawn in pieces over the rooms below showed
+   // their outlines, unnamed. The pieces draw no outline; the deck's own is drawn once.
+   {const pieces=roofRows(initialRoof)[0].primitives.length,plan=await page.evaluate(()=>({edges:document.querySelectorAll('#cwPlan path.cw-roof-edge').length,
+     strokes:[...document.querySelectorAll('#cwPlan .cw-room > rect')].map(r=>getComputedStyle(r).stroke),names:[...document.querySelectorAll('#cwPlan .cw-room-name')].map(t=>t.textContent)}));
+    assert.equal(plan.strokes.length,pieces);
+    if(pieces>1){assert.equal(plan.edges,1,'one outline for the deck');assert.ok(plan.strokes.every(v=>v==='none'),'no piece outlined: '+plan.strokes);assert.equal(plan.names.length,1,'named once: '+plan.names);}
+    else assert.equal(plan.edges,0,'a deck of one piece is its own room outline');}
    await page.locator('#cwLevel').selectOption('0');
    // A tapped room shows no focus box over its name (a thin accent line is for the keyboard).
    await page.locator('#cwPlan g[role=button]').first().click();
@@ -440,17 +447,20 @@ w.write(sys.argv[1])`,pdfFixture]);
 
    await page.locator('#cwApproveConfirm').check();await page.locator('#cwApprove').click();
    await page.locator('#cwShow3D').waitFor({state:'visible'});assert.equal(await page.locator('#cwShow3D').isEnabled(),true);
+   // Launch test 2026-12-06 (L3-15): the approved files say they are the reference (no designer files here to compare).
+   assert.equal(await page.locator('#cwDownloadsRef').textContent(),'هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها.');
    // Live 2026-11-30: every approved export was saved as «download», no extension (an
    // Arabic name on a blob link, a Chromium without a UTF-8 locale). ASCII names with the
-   // floor, the version and the right extension (ui/file-names.mjs).
-   const downloadPromise=page.waitForEvent('download');await page.locator('[data-format=svg]:not([data-levels])').click();const download=await downloadPromise;assert.match(download.suggestedFilename(),/^ACS-V\d+-L0\.svg$/,'one file per floor, no manifest beside it');
+   // floor, the version and the right extension (ui/file-names.mjs), and (launch test
+   // 2026-12-06, L3-15) the project «مشروع قبول …» in Latin letters, so two projects' files never collide.
+   const downloadPromise=page.waitForEvent('download');await page.locator('[data-format=svg]:not([data-levels])').click();const download=await downloadPromise;assert.match(download.suggestedFilename(),new RegExp('^ACS-mshrua-qbul-'+width+'-V\\d+-L0\\.svg$'),'one file per floor, no manifest beside it');
    // QA E-4 (2026-11-29): every floor in one SVG, through the same approved route.
-   const allPromise=page.waitForEvent('download');await page.locator('[data-format=svg][data-levels=all]').click();const allFloors=await allPromise;assert.match(allFloors.suggestedFilename(),/^ACS-V\d+-all-floors\.svg$/,'one file with every floor');
+   const allPromise=page.waitForEvent('download');await page.locator('[data-format=svg][data-levels=all]').click();const allFloors=await allPromise;assert.match(allFloors.suggestedFilename(),new RegExp('^ACS-mshrua-qbul-'+width+'-V\\d+-all-floors\\.svg$'),'one file with every floor');
    const sheets=(await fs.promises.readFile(await allFloors.path(),'utf8')).match(/class="acs-sheet"/g)||[];assert.equal(sheets.length,JSON.parse(lockedAfterRoof.review_packet.payload_json).projections.length,'one sheet per approved level');
    if(!limited){
     // Every export button, as the owner presses it: one file each, named in ASCII with its own extension.
-    const want={'pdf':/^ACS-V\d+-plan-all-floors\.pdf$/,'dxf':/^ACS-V\d+-L0\.dxf$/,'dxf-all':/^ACS-V\d+-all-floors\.dxf$/,
-     'ifc':/^ACS-V\d+\.ifc$/,'gltf':/^ACS-V\d+-model\.gltf$/,'review':/^ACS-V\d+-review\.json$/};
+    const named=tail=>new RegExp('^ACS-mshrua-qbul-'+width+'-V\\d+'+tail+'$');
+    const want={'pdf':named('-plan-all-floors\\.pdf'),'dxf':named('-L0\\.dxf'),'dxf-all':named('-all-floors\\.dxf'),'ifc':named('\\.ifc'),'gltf':named('-model\\.gltf'),'review':named('-review\\.json')};
     const saved={svg:download.suggestedFilename(),'svg-all':allFloors.suggestedFilename()};
     await page.evaluate(()=>{for(const more of document.querySelectorAll('[data-step-panel="4"] details.cw-more'))more.open=true;});   // «ملفات للمهندس»: DXF, IFC, glTF, the review file
     for(const key of Object.keys(want)){

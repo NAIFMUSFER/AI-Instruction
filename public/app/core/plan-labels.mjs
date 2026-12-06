@@ -133,6 +133,36 @@ export function planRoomName(projections, template, roomId) {
   return roomNameFromId(roomId);
 }
 
+// Launch test 2026-12-06 (L3-16): a building roofed at several heights (acs_roof: a
+// roof level per height) listed «السطح ١ / ٢ / ٣», read as three roof storeys. A roof
+// level is named by what it covers, from its deck pieces (each one the rectangle of
+// a room below): a whole storey «سطح الدور الأول», one room «سطح غرفة التبريد», or
+// the largest of several rooms «سطح منطقة الاستلام والشحن وما يجاورها». A piece is
+// matched to the highest storey with a room of its rectangle (to the millimetre);
+// null when one is not matched. nameOf: a room's label as the page shows it.
+export function roofName(roof, projections, nameOf = text => String(text || '').trim().slice(0, 80)) {
+  const storeys = (Array.isArray(projections) ? projections : []).filter(p => p && p.level_kind !== 'roof')
+    .sort((a, b) => b.level_index - a.level_index);
+  const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === 4 && b.length === 4 && a.every((v, i) => Math.abs(v - b[i]) <= .001);
+  const covered = new Map();
+  for (const piece of Array.isArray(roof?.primitives) ? roof.primitives : []) {
+    let found = null;
+    for (const storey of storeys) {
+      const room = (storey.primitives || []).find(row => same(row?.rect_xz_m, piece?.rect_xz_m));
+      if (room) { found = [storey, room]; break; }
+    }
+    if (!found) return null;
+    covered.set(found[0], [...(covered.get(found[0]) || []), found[1]]);
+  }
+  if (!covered.size) return null;
+  const [[storey, first]] = [...covered];
+  if (covered.size === 1 && first.length === storey.primitives.length) return 'سطح ' + floorLabel(storey.level_index);
+  const rooms = [...covered.values()].flat();
+  const big = rooms.reduce((a, b) => (Number(b.space_rect_area_m2) > Number(a.space_rect_area_m2) ? b : a));
+  const name = nameOf(big.label);
+  return name ? 'سطح ' + name + (rooms.length > 1 ? ' وما يجاورها' : '') : null;
+}
+
 // ── Room names on the 2D plan ──────────────────────────────────────────────
 // Advance widths in em, on the generous side so an estimated label stays
 // inside its room; the page measures the drawn text and shrinks it further.
