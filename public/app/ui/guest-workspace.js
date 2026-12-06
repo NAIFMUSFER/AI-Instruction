@@ -421,6 +421,14 @@ async function openGuestWorkspace() {
         tag.textContent = 'افتراض';
         item.append(' ', tag);
       }
+      // A building that does not leave the land's default setbacks is flagged before drawing (L3-3).
+      if (row.warn) {
+        item.dataset.warn = 'true';
+        const tag = document.createElement('em');
+        tag.className = 'guest-confirm-warn';
+        tag.textContent = 'تنبيه';
+        item.append(' ', tag);
+      }
       if (row.note) {
         const note = document.createElement('small');
         note.textContent = row.note;
@@ -445,22 +453,57 @@ async function openGuestWorkspace() {
     $('guestConfirmDraw').scrollIntoView({ block: 'nearest' });
     $('guestConfirmDraw').focus({ preventScroll: true });
   }
-  function askQuestion(message, missing = []) {
+  // The question is asked once, in the card; the status line under the form only points
+  // to it (launch round 3, L3-20: the same question was shown twice).
+  const pointToCard = () => { $('status').textContent = 'لم يُرسم شيء بعد: أجب في البطاقة أعلاه.'; };
+  // proposal: a building size the visitor approves in one tap (it fills the size fields);
+  // designer: this free layout cannot draw it, and the way on is the AI designer (L3-3).
+  function askQuestion(message, missing = [], { proposal = null, designer = false } = {}) {
     pendingDraw = null;
     askedFields = missing;
     $('guestConfirmTitle').textContent = 'نحتاج معلومة قبل الرسم';
     const question = $('guestConfirmQuestion');
-    question.textContent = message + ' اكتبها في الوصف أو في الحقول.';
+    question.textContent = proposal || designer ? message : message + ' اكتبها في الوصف أو في الحقول.';
     question.hidden = false;
     $('guestConfirmRows').replaceChildren();
     $('guestConfirmRows').hidden = true;
-    $('guestConfirmChoices').hidden = true;
+    const choices = $('guestConfirmChoices');
+    choices.replaceChildren();
+    if (proposal) {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'guestConfirmProposal';
+      button.textContent = 'اعتمد مبنى ' + proposal.width + ' × ' + proposal.depth + ' م';
+      button.addEventListener('click', () => {
+        $('bldW').value = proposal.width;
+        $('bldD').value = proposal.depth;
+        hideConfirm();
+        $('genText').click();
+      });
+      item.append(button);
+      choices.append(item);
+    }
+    if (designer) {
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.id = 'guestConfirmDesigner'; link.href = '/?signin=1'; link.className = 'guest-invite';
+      link.textContent = 'سجّل مجانًا وصمّم بوصفك';
+      link.addEventListener('click', () => {
+        try { sessionStorage.setItem('acs_carry_brief', ($('descText')?.value || '').trim().slice(0, 8000)); } catch (e) {}
+      });
+      item.append(link);
+      choices.append(item);
+    }
+    choices.hidden = !choices.children.length;
     $('guestConfirmUnsupported').hidden = true;
     $('guestConfirmDraw').hidden = true;
     confirmCard.dataset.mode = 'question';
     confirmCard.hidden = false;
-    $('guestConfirmEdit').scrollIntoView({ block: 'nearest' });
-    $('guestConfirmEdit').focus({ preventScroll: true });
+    pointToCard();
+    const first = choices.querySelector('button, a') || $('guestConfirmEdit');
+    first.scrollIntoView({ block: 'nearest' });
+    first.focus({ preventScroll: true });
   }
   // The description and a field disagree: the visitor picks one value for each; nothing is preferred silently.
   A.guestFieldPreference = {};
@@ -498,6 +541,7 @@ async function openGuestWorkspace() {
     choices.hidden = false;
     confirmCard.dataset.mode = 'conflict';
     confirmCard.hidden = false;
+    pointToCard();
     choices.querySelector('button')?.scrollIntoView({ block: 'nearest' });
     choices.querySelector('button')?.focus({ preventScroll: true });
   }
@@ -593,7 +637,7 @@ async function openGuestWorkspace() {
     if (!result?.ok) {
       // A missing value is a question in the card, not an error banner.
       if (result?.conflicts?.length) { askConflict(result.conflicts); return; }
-      if (result?.question) { askQuestion(result.message, result.missing); return; }
+      if (result?.question) { askQuestion(result.message, result.missing, { proposal: result.proposal, designer: result.designer }); return; }
       // Audit 2026-11-29 (UXF-02): a villa brief, even the product's own «فيلا عائلية»
       // example, ended in a roof-engine error. The generator on this device draws
       // apartment buildings and warehouses; any other building goes to the AI
@@ -602,6 +646,8 @@ async function openGuestWorkspace() {
       // A brief the device has no plan for (a list of rooms, an office block) is invited the
       // same way: it is never drawn as a row of boxes, and never ends in an engine message.
       if (result?.unsupported || OTHER_BUILDING.test(brief)) { designerInvite(brief); return; }
+      // An apartment size this free layout cannot draw: said plainly, with the way on (L3-3).
+      if (result?.designer) { designerInvite(brief); feedback.textContent = result.message; return; }
       feedbackMessage(result?.message || 'تعذّر إنشاء التصميم. راجع وصف المبنى.');
       return;
     }
