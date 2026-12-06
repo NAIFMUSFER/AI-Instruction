@@ -664,7 +664,8 @@ function buildLayers(){const wrap=document.getElementById('layers');wrap.innerHT
     const nm=document.createElement('span');nm.className='nm';nm.textContent=layerName(l);
     cb.setAttribute('aria-label','إظهار طبقة '+nm.textContent);col.setAttribute('aria-label','لون طبقة '+nm.textContent);
     row.append(cb,col,nm);
-    if(!window.ACS?.guest){const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;row.append(ct);}
+    // A member's model tools run on the guest workspace too (window.ACS.guest with memberStudio).
+    if(!window.ACS?.guest||window.ACS?.memberStudio){const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;row.append(ct);}
     wrap.appendChild(row);});}
 function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // A hidden roof is a view choice only: the roof stays in the model, saves and exports.
