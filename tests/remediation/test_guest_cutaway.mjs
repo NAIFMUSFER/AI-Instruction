@@ -439,3 +439,45 @@ for(const {bed,head,front} of [
 const plain=guestFocus(new THREE.Group(),sleep,'interior',false,{floor:'F0',room:'bed1',blocked:()=>false});
 assert.ok(plain&&!plain.bed,'with no staged bed the room is entered as before');
 console.log('PASS bedroom seen from the foot of its bed toward the headboard, both foot corners held');
+
+// A kitchen is seen facing its main run of counters, from the far side of the room, past the
+// island; the second run of the L, the island and a bin by the door hold their floor. A bed
+// staged in the same storey's next room is not this room's.
+const cook={levels:[{index:0,template:'g',elevation:0}],floors:{g:{rooms:[
+  {id:'kitchen',role:'kitchen',rect:[0,0,4.2,3.8],doors:[{id:'d',edge:'N',offset:3.6,width:.9}]}]}}};
+const runN={floor:'F0',kind:'kitchen_run',rot:0,minX:.09,maxX:3,minZ:.09,maxZ:.71};
+const runW={floor:'F0',kind:'kitchen_run',rot:Math.PI/2,minX:.09,maxX:.71,minZ:.71,maxZ:2.6};
+const island={floor:'F0',kind:'island',rot:0,minX:1.3,maxX:3.1,minZ:1.5,maxZ:2.4};
+const bin={floor:'F0',kind:'bin',rot:0,minX:3.8,maxX:4.1,minZ:.5,maxZ:.8};
+const nextBed={floor:'F0',kind:'bed',rot:0,minX:5,maxX:6.6,minZ:.1,maxZ:2.2};
+const cookHeld=[runN,runW,island,bin],cookBlocked=(x,z)=>cookHeld.some(b=>inBox(x,z,b));
+const kv=guestFocus(new THREE.Group(),cook,'interior',false,{floor:'F0',room:'kitchen',blocked:cookBlocked,
+  furniture:f=>f==='F0'?[nextBed,runN,runW,island,bin]:[]});
+assert.equal(kv.counters,true);assert.ok(!kv.bed);assert.equal(kv.source,'F0|kitchen');
+assert.ok(Math.abs(kv.target.x-1.545)<1e-9&&Math.abs(kv.target.z-.09)<1e-9,'looking at the back of the main run');
+assert.ok(kv.position.z-.09>=2.4,'from the far side of the room, facing the counters');
+assert.ok(!cookBlocked(kv.position.x,kv.position.z));
+assert.ok(kv.target.y<kv.position.y&&kv.target.y>=.9);
+const bare=guestFocus(new THREE.Group(),cook,'interior',false,{floor:'F0',room:'kitchen',blocked:()=>false});
+assert.ok(bare&&!bare.counters,'with nothing staged the kitchen is entered as before');
+console.log('PASS kitchen seen from its far side facing the main run of counters');
+
+// A kitchen the design fitted itself, as the sample's west kitchen: a cabinet and a sink on its
+// west wall, a fridge and an oven on its south wall, a plant in a corner. It is seen from the
+// free spot farthest from the middle of its fittings, across to that middle, and a hall the
+// same fittings stand in is not a kitchen.
+const fittedRooms=[{id:'west_kitchen',role:'kitchen',rect:[0,0,4.36,3.97],doors:[{id:'n',edge:'N',offset:2.18,width:1.08},{id:'e',edge:'E',offset:1.99,width:.95}]},
+  {id:'west_hall',role:'corridor',rect:[0,0,4.36,3.97],doors:[{id:'n',edge:'N',offset:2.18,width:1.08}]}];
+const fittedHome={levels:[{index:0,template:'g',elevation:0}],floors:{g:{rooms:fittedRooms}}};
+const fit=(kind,x,z,w,d)=>({floor:'F0',kind,rot:0,minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2});
+const fittings=[fit('cabinet',.57,1.59,.55,1.95),fit('sink_unit',.65,.83,.5,.46),fit('fridge',.7,3.34,.72,.66),fit('oven',1.74,3.38,.6,.65)];
+const fittedHeld=[...fittings,fit('plant',3.95,3.56,.5,.5)],fittedBlocked=(x,z)=>fittedHeld.some(b=>inBox(x,z,b));
+const mid=[(.57+.65+.7+1.74)/4,(1.59+.83+3.34+3.38)/4];
+const fv=guestFocus(new THREE.Group(),fittedHome,'interior',false,{floor:'F0',room:'west_kitchen',blocked:fittedBlocked,furniture:f=>f==='F0'?fittedHeld:[]});
+assert.equal(fv.counters,true);
+assert.ok(Math.abs(fv.target.x-mid[0])<1e-9&&Math.abs(fv.target.z-mid[1])<1e-9,'looking across to the middle of the fittings');
+assert.ok(fv.position.x>3.5&&fv.position.z<1,'from the far corner, with both walls of fittings in sight');
+assert.ok(!fittedBlocked(fv.position.x,fv.position.z));
+const hall=guestFocus(new THREE.Group(),fittedHome,'interior',false,{floor:'F0',room:'west_hall',blocked:fittedBlocked,furniture:f=>f==='F0'?fittedHeld:[]});
+assert.ok(hall&&!hall.counters,'a room that is not a kitchen is entered as before');
+console.log('PASS kitchen fitted by its design seen across to the middle of its fittings');
