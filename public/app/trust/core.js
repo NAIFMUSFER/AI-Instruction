@@ -702,16 +702,16 @@ function tabOwner(state, projectId, nowMs){
       return a.tab_id<b.tab_id?-1:(a.tab_id>b.tab_id?1:0); });
   if(!live.length)
     return {owner_id:null, is_self:false, tabs:0, code:'NO_TAB',
-      ar:'لا لسان مسجَّل لهذا المشروع.', en:'No tab is registered for this project.'};
+      ar:'لا توجد نافذة مسجّلة لهذا المشروع.', en:'No tab is registered for this project.'};
   const owner=live[0];
   const isSelf=(s.self_id!==null && owner.tab_id===String(s.self_id));
   return {owner_id:owner.tab_id, is_self:isSelf, tabs:live.length,
     code:isSelf?'THIS_TAB_OWNS':'ANOTHER_TAB_OWNS',
     ar:isSelf
-      ? ('هذا اللسان هو صاحب المشروع'
-         +(live.length>1?(' — و'+(live.length-1)+' لسان آخر مفتوح للقراءة فقط.'):'.'))
-      : ('لسان آخر ('+owner.tab_id+') يملك هذا المشروع الآن — التحرير هنا معطّل '
-         +'حتى تُغلقه أو تستلم الملكية صراحةً.'),
+      ? ('هذه النافذة هي التي تحفظ تعديلات المشروع'
+         +(live.length>1?(' — والنوافذ الأخرى المفتوحة له ('+(live.length-1)+') للعرض فقط.'):'.'))
+      : ('نافذة أخرى ('+owner.tab_id+') تحفظ تعديلات هذا المشروع الآن — التعديل هنا معطّل '
+         +'حتى تُغلقها أو تنقل الحفظ إلى هذه النافذة صراحةً.'),
     en:isSelf
       ? ('This tab owns the project'
          +(live.length>1?(' — '+(live.length-1)+' other tab(s) are read-only.'):'.'))

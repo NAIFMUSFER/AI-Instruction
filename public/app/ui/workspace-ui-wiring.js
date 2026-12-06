@@ -558,10 +558,11 @@ function buildLocalRoofControl(wrap){
   const disclosure=document.createElement('p');disclosure.id='localRoofDisclosure';disclosure.className='note';
   const gaps=state.disclosures.reduce((sum,row)=>sum+row.parapet_gaps.length,0);
   disclosure.textContent=state.removed?(member?'نسختك محفوظة بلا سطح افتراضي. إضافة السطح تكون من مراجعة المخطط في مشروعك، ضمن «أدوات متقدمة».':guest?'هذه المسودة محفوظة بلا سطح افتراضي. يمكنك استعادته إلى التصميم.':'أزلت السطح الافتراضي. يبقى هذا الاختيار في المسودة المحلية حتى تستعيده.'):
-    (state.automatic?'سطح افتراضي مسطّح ضمن النموذج وغير محسوب دوراً مشغولاً؛ الحواجز حسب هندسته المعلنة. ':'سطح معلن في النموذج؛ لا يُحذف بهذه الأداة. ')
-    +(gaps?`توجد ${gaps} حواف جزئية بلا حاجز كامل. `:'')
+    // Launch test L3-20: said to the visitor in plain words, not «ضمن النموذج… هندسته المعلنة».
+    (state.automatic?'سطح افتراضي مسطّح أضفناه للعرض، وليس دورًا مستخدمًا؛ وحاجزه (الدروة) كما رُسم. ':'سطح من التصميم نفسه؛ لا يُحذف من هنا. ')
+    +(gaps?`في ${gaps} من حوافّه حاجز غير مكتمل. `:'')
     +(guest&&state.present?'«إخفاء السطح» للعرض فقط؛ يبقى السطح في التصميم وفي الملفات المنزّلة. ':'')
-    +'لم تُتحقّق الإنشاءات أو التصريف أو العزل أو الوصول أو مطابقة الأنظمة.';
+    +'لم يُراجَع إنشاؤه ولا تصريف مياهه ولا عزله ولا الصعود إليه ولا مطابقته للأنظمة؛ يراجعها المكتب الهندسي.';
   if(guest){
     // Guests look inside by hiding the roof from view; the design is never edited here.
     if(state.present){
@@ -598,7 +599,8 @@ function buildLocalRoofControl(wrap){
 /* Physical stair disclosure is contextual and never authors imported geometry. */
 function localStairsText(building){
   const report=building?.meta?.acs_stairs;
-  const caveat='لم تُتحقّق قابلية المشي أو الخلوص الرأسي أو الحواجز أو الإنشاءات أو الإتاحة أو مطابقة الأنظمة.';
+  // Launch test L3-20: plain words for the visitor («الخلوص الرأسي» is the height above the stair).
+  const caveat='لم تُتحقّق قابلية المشي عليه، ولا ارتفاع السقف فوقه، ولا الدرابزين، ولا الإنشاء، ولا سهولة الوصول، ولا مطابقة الأنظمة؛ يراجعها المكتب الهندسي.';
   const messages={
     STAIR_CORE_NOT_DECLARED:'لا توجد نواة درج معلنة ومتطابقة بين المستويات؛ اسم الغرفة وحده لا ينشئ درجات.',
     STAIR_CORE_ID_NOT_SPECIFIED:'أكمل هوية نواة الدرج لربط الغرف بين المستويات.',
@@ -615,7 +617,7 @@ function localStairsText(building){
     let connections;try{validateStairReport(building);connections=stairConnections(building);}
     catch(error){return 'تقرير السلالم لا يطابق الهندسة المعلنة؛ لا نعتمد العدد أو حالة التحقق الواردة فيه. '+caveat;}
     const count=connections.filter(connection=>connection.object.stair_provenance?.source==='system_default').length;
-    const prefix=count?`سلالم افتراضية ضمن النموذج: ${count} وصلة بين مستويات، بمسارين وبسطة وسطية ومناسيب معلنة. `:'لم يُنشأ درج افتراضي مادي. ';
+    const prefix=count?'الدرج مرسوم بين الأدوار بقياسات افتراضية: قلبتان بينهما بسطة وسطية. ':'لم يُنشأ درج افتراضي مادي. ';
     const reasons=[...new Set(report.unsupported.map(item=>Object.hasOwn(messages,item?.code)?messages[item.code]:'توجد حالة درج غير مدعومة؛ راجع بيانات النواة.'))];
     return prefix+reasons.join(' ')+(reasons.length?' ':'')+caveat;
   }
@@ -638,6 +640,19 @@ function buildLocalContextDetailsDisclosure(wrap){
   const text=localContextDetailsText(lastBuilding);if(!text)return;
   const note=document.createElement('p');note.id='localContextDetailsDisclosure';note.className='note';note.textContent=text;wrap.appendChild(note);
 }
+/* Launch test L3-20: the visitor's layer list read «إنارة MEP (تمثيل)» and part counts
+   («جدران 997»). The owner (visitor or member) reads the representation layers in plain
+   words; the engineering names, with their disclaimers, stay for the engineer's tools.
+   The part count is the member's check of the approved model, not the visitor's. */
+const OWNER_LAYER_NAMES={STRUCT:'الهيكل الإنشائي (توضيحي)',
+  MEP_ELECTRICAL:'تمديدات الكهرباء (توضيحية)',MEP_LIGHTING:'نقاط الإنارة (توضيحية)',MEP_ICT:'الشبكات والاتصالات (توضيحية)',
+  MEP_PLUMBING:'السباكة (توضيحية)',MEP_DRAINAGE:'الصرف (توضيحي)',MEP_HVAC:'التكييف (توضيحي)',MEP_FIRE:'أنظمة الحريق (توضيحية)',
+  MEP_OTHER:'تمديدات أخرى (توضيحية)',MEP_RISER:'مناور التمديدات (توضيحية)',
+  FLS_DETECTION:'كاشفات الحريق (توضيحية)',FLS_ALARM:'إنذار الحريق (توضيحي)',FLS_SUPPRESSION:'إطفاء الحريق (توضيحي)',
+  FLS_FIRE_WATER:'مياه الحريق (توضيحية)',FLS_EMERGENCY_LIGHTING:'إنارة الطوارئ (توضيحية)',FLS_SIGNAGE:'لافتات المخارج (توضيحية)',
+  FLS_BARRIER:'حواجز الحريق (توضيحية)',FLS_FIRE_DOOR:'أبواب الحريق (توضيحية)',FLS_ZONE:'مناطق الحريق (توضيحية)',FLS_OTHER:'سلامة أخرى (توضيحية)'};
+const ownerLayerView=()=>!!(window.ACS?.guest||window.ACS?.memberStudio);
+const layerName=l=>(ownerLayerView()&&OWNER_LAYER_NAMES[l])||LAYER_NAMES[l]||l;
 /* الطبقات */
 function buildLayers(){const wrap=document.getElementById('layers');wrap.innerHTML='';
   LAYER_ORDER.filter(l=>registry[l]).forEach(l=>{const r=registry[l];
@@ -646,10 +661,11 @@ function buildLayers(){const wrap=document.getElementById('layers');wrap.innerHT
     cb.onchange=()=>{r.visible=cb.checked;updateVis();};
     const col=document.createElement('input');col.type='color';col.value=r.color;
     col.oninput=()=>{r.color=col.value;r.meshes.forEach(m=>{m.material.color.set(col.value);if(l==='DOOR'){surfaceTextures?.release(m.material);m.material.map=null;}m.material.needsUpdate=true;});};
-    const nm=document.createElement('span');nm.className='nm';nm.textContent=LAYER_NAMES[l]||l;
+    const nm=document.createElement('span');nm.className='nm';nm.textContent=layerName(l);
     cb.setAttribute('aria-label','إظهار طبقة '+nm.textContent);col.setAttribute('aria-label','لون طبقة '+nm.textContent);
-    const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;
-    row.append(cb,col,nm,ct);wrap.appendChild(row);});}
+    row.append(cb,col,nm);
+    if(!window.ACS?.guest){const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;row.append(ct);}
+    wrap.appendChild(row);});}
 function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   // A hidden roof is a view choice only: the roof stays in the model, saves and exports.
   // Choosing the roof floor itself always shows it.
@@ -750,7 +766,7 @@ renderer.domElement.addEventListener('click',ev=>{ if(walkState.active||!model)r
   if(t[0]==='STRUCT'){ infoEl.innerHTML=structInfoCard(o); return; }
   if(t[0]==='MEP'){ infoEl.innerHTML=mepInfoCard(o); return; }
   if(t[0]==='FLS'){ infoEl.innerHTML=flsInfoCard(o); return; }
-  infoEl.innerHTML=`<b>${esc(LAYER_NAMES[t[0]]||t[0])}</b><br>الدور: ${esc(floorLabel(t[1]))} · الغرفة: ${esc(roomTitle(o.userData.tag))}`;
+  infoEl.innerHTML=`<b>${esc(layerName(t[0]))}</b><br>الدور: ${esc(floorLabel(t[1]))} · الغرفة: ${esc(roomTitle(o.userData.tag))}`;
   if(doorTexture){applyDoorTex(o);infoEl.innerHTML+='<br><span class="acs-ok">✓ طُبّقت الصورة على هذا العنصر</span>';}
   else infoQuickColors(o);});
 
@@ -1828,18 +1844,18 @@ vrSetup();
   const st=document.getElementById('vrState');
   if(!navigator.xr){
     st.innerHTML='هذا المتصفّح لا يشغّل نظّارات الواقع الافتراضي. افتح الرابط نفسه من '
-      +'<b>متصفّح Meta Quest</b> داخل النظارة، وسيظهر زر الدخول هنا.';
+      +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر زر الدخول هنا.';
     return;
   }
   const secure=(location.protocol==='https:'||location.hostname==='localhost'||location.protocol==='file:');
   if(!secure){
     st.innerHTML='الواقع الافتراضي يحتاج اتصالًا آمنًا بالموقع. افتح الموقع من رابطه الرسمي، '
-      +'ثم من <b>متصفّح Meta Quest</b> داخل النظارة.';
+      +'ثم من <b>متصفّح نظّارة ميتا كويست</b> داخل النظارة.';
     return;
   }
   navigator.xr.isSessionSupported('immersive-vr').then(ok=>{
     if(!ok){ st.innerHTML='لم تُكتشف نظارة على هذا الجهاز. افتح الرابط نفسه من '
-      +'<b>متصفّح Meta Quest</b> داخل النظارة، وسيظهر الزر.'; return; }
+      +'<b>متصفّح نظّارة ميتا كويست</b> داخل النظارة، وسيظهر الزر.'; return; }
     const b=VRButton.createButton(renderer);
     box.appendChild(b);
     st.innerHTML='✓ النظارة جاهزة: الزر أدناه يدخلك المبنى بمقياسه الحقيقي.';
