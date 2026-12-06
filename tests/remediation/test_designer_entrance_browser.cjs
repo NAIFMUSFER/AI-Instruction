@@ -7,7 +7,7 @@
 //         outside the entrance door, facing it. It begins there now, by the same rule, and
 //         W walks in through the door.
 //   L3-8  the overview stood some 140 m off on a phone; «المدخل» looked at the plot wall a
-//         few metres away; the rooms were empty while the tour and the model tools are furnished.
+//         few metres away.
 // Without building.json the walk starts at the designer's «المدخل» camera, stepped onto the plot.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'),PW=require('../../tools/pw_chromium.js');
@@ -98,23 +98,9 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   console.log('PASS L3-2: the walk starts '+(DOOR[1]-fz).toFixed(1)+' m outside the entrance door, facing it, and W walks in');
   await press('إنهاء التجول');
 
-  // ---- L3-8 (c): the rooms are furnished, as in the tour.
-  state=await inspect();
-  assert.ok(state.staging&&state.staging.items>40&&state.staging.colliders>5,'the rooms are furnished: '+JSON.stringify(state.staging));
-  await press('مجلس الرجال');state=await inspect();
-  // The men's majlis (1.5, 9.0, 5.95 × 5.7): its seats, and from its camera the first of them in sight.
-  const inMajlis=state.staging.pieces.filter(p=>p.floor==='F0'&&p.box[0]>1.5&&p.box[3]<7.45&&p.box[2]>9&&p.box[5]<14.7);
-  assert.ok(inMajlis.length>=3,'the men\'s majlis is furnished: '+JSON.stringify(inMajlis));
-  let seen=null;
-  for(const p of inMajlis){seen=await sight(state.camera,[(p.box[0]+p.box[3])/2,(p.box[1]+p.box[4])/2,(p.box[2]+p.box[5])/2]);if(/PQ_DESIGNER_STAGING/.test(String(seen)))break;}
-  assert.ok(/PQ_DESIGNER_STAGING/.test(String(seen)),'from «مجلس الرجال» the room\'s furniture is in sight: '+seen);
-  const lamp=await sight([1.5+5.95/2,1.5,9+5.7/2],[1.5+5.95/2,3.5,9+5.7/2]);
-  assert.ok(lamp==='ceiling'||/^L1\//.test(String(lamp))||/CEILING/.test(String(lamp)),'over the room its ceiling, not the sky: '+lamp);
-  console.log('PASS L3-8: the designer\'s rooms are furnished ('+state.staging.items+' pieces), seen from «مجلس الرجال»');
-
   // ---- Without building.json: from the designer's «المدخل» camera, stepped onto the plot.
   await show(false);state=await inspect();
-  assert.equal(state.plan,false);assert.equal(state.staging,null,'no building.json: the model as delivered');
+  assert.equal(state.plan,false,'no building.json: the model as delivered');
   await press('تجوّل بالداخل');state=await inspect();
   assert.equal(state.walkFrom,'entrance','the walk starts at the designer\'s «المدخل»: '+state.walkFrom);
   const [ex,,ez]=state.walk.feet,elook=[-Math.sin(state.walk.yaw),-Math.cos(state.walk.yaw)];

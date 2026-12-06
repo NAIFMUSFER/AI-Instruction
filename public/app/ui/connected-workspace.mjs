@@ -1475,7 +1475,7 @@ async function showDesignerModel3D(job,origin=null){
   if(!glb)throw new Error('لا يوجد مجسّم من المصمم لهذه النسخة.');
   status('جارٍ تحميل مجسّم المصمم'+(glb.size_bytes>1048576?' ('+Math.round(glb.size_bytes/1048576)+' ميغابايت)':'')+'…');
   // Launch round 3 (L3-2, L3-8): the designer's building.json beside its model: the walk
-  // starts at its entrance door and its rooms are furnished. Without it the model shows as before.
+  // starts at its entrance door and «المدخل» stands on its plot. Without it the model shows as before.
   const [d,building]=await Promise.all([api({action:'designer_file',job_id:job,file_id:glb.file_id}),designerBuilding(job,files)]);
   if(!current())return;
   clearViewer();const host=$('cwViewer');host.hidden=false;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import {designerPlan,designerStaging,entranceRoom,standBefore,wayIn} from '../../public/app/ui/approved-viewer.mjs';
+import {designerPlan,entranceRoom,standBefore,wayIn} from '../../public/app/ui/approved-viewer.mjs';
 
 // Launch round 3 (L3-2): «تجوّل بالداخل» in the designer's model (the one that opens first
 // after approval) began in the men's majlis; the approved model's walk begins outside its
@@ -72,20 +72,3 @@ const designer=source.slice(source.indexOf('export async function showDesignerMo
 assert.ok(/standBefore\(plan\.door,floor,/.test(designer)&&/const entry=from\?null:walkEntrance\(\);/.test(designer),'the designer\'s walk starts at standBefore\'s spot unless the owner looks from a camera inside');
 assert.equal((source.match(/\[2\.5,2,3,1\.6,3\.5,4,1\.2,5,6\]/g)||[]).length,1,'the spots are listed once');
 console.log('PASS: the approved and the designer walks share one rule for the way in');
-
-// L3-8: the rooms furnished as the tour furnishes them, on the model's floor, lit from its ceiling.
-const staged=designerStaging(villa,{floorAt:(x,z,y)=>y+.02,ceilingAt:(x,z,y)=>y+2.95});
-const room=id=>staged.rooms.find(r=>r.room.roomId===id);
-assert.ok(room('level_0_majlis_1').items.some(i=>i.kind==='majlis'),'the men\'s majlis has its seating');
-assert.ok(room('level_1_bedroom_1').items.some(i=>i.kind==='bed'),'the master bedroom has its bed');
-assert.ok(staged.rooms.every(r=>r.items.every(i=>i.kind!=='ceiling')),'the model keeps its own ceilings');
-assert.ok(staged.rooms.every(r=>r.items.filter(i=>i.ceiling&&['downlight','ceiling_lamp'].includes(i.kind)).every(i=>Math.abs(i.y-(2.95-.012))<1e-9)),'lamps on the model\'s ceiling');
-assert.ok(Math.abs(room('level_0_majlis_1').room.y-.02)<1e-9&&Math.abs(room('level_1_bedroom_1').room.y-3.22)<1e-9,'on the model\'s floor');
-assert.deepEqual(staged.site,[]);assert.equal(staged.illustrative,false);
-// A floor or ceiling far from the plan's is not the room's: the plan's own heights stay.
-const far=designerStaging(villa,{floorAt:()=>-9,ceilingAt:()=>null});
-assert.ok(Math.abs(far.rooms.find(r=>r.room.roomId==='level_1_bedroom_1').room.y-3.2)<1e-9);
-// A room the designer furnished itself keeps its own pieces only.
-const own=structuredClone(villa);own.floors.level_0.rooms[0].objects=[{kind:'sofa',rect:[.5,.5,2,.9]}];
-assert.equal(designerStaging(own).rooms.find(r=>r.room.roomId==='level_0_majlis_1'),undefined);
-console.log('PASS: the designer\'s rooms are furnished on its floors and lit from its ceilings; its own pieces stay');

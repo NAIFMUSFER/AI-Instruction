@@ -4,8 +4,6 @@ import {floorLabel as storeyName,roomNameFromId} from '../core/plan-labels.mjs';
 export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
 import {streetFront} from './album-views.mjs';
-import {seedOf,stageBuilding} from '../render/staging-plan.mjs';
-import {createStaging} from '../render/staging.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,createRefiner,TIER_ORDER,
@@ -1607,28 +1605,6 @@ export function designerPlan(building,levels=[],bounds=null){
   const w=Number(building.site?.w),d=Number(building.site?.d);
   return {storey:entry.index,rooms,doors,inRoom,front,plot:w>0&&d>0?[0,0,w,d]:null,door:wayIn(doors,inRoom,front)};
 }
-// The designer's rooms furnished as the visitor's tour furnishes them (render/staging,
-// launch round 3, L3-8): each room of building.json on the floor the model has there
-// (floorAt(x,z,y): the model's floor under a room's middle, near its plan height) and lit
-// from the model's own ceiling (ceilingAt(x,z,y): its height over that floor). A room the
-// designer furnished itself (furniture, objects, racks, stations: the kit draws them) keeps
-// its own pieces; the model's own ceilings stay, so no ceiling is added; no illustrative
-// racking and nothing on the site.
-export function designerStaging(building,{floorAt=null,ceilingAt=null}={}){
-  const plan=stageBuilding(building),rooms=[];
-  const own=room=>room.furnished||[room.objects,room.racks,room.stations].some(list=>Array.isArray(list)&&list.length);
-  for(const entry of plan.rooms){
-    const room=entry.room;if(own(room))continue;
-    const cx=room.x+room.w/2,cz=room.z+room.d/2,found=floorAt?.(cx,cz,room.y);
-    const y=Number.isFinite(found)&&Math.abs(found-room.y)<1.2?found:room.y,top=ceilingAt?.(cx,cz,y);
-    const h=Number.isFinite(top)&&top-y>1.8?top-y:room.h;
-    const items=entry.items.filter(item=>!item.illustrative&&item.kind!=='ceiling')
-      .map(item=>!item.ceiling?item:{...item,y:['downlight','ceiling_lamp'].includes(item.kind)?h-.012:h-(room.h-item.y)});
-    if(items.length)rooms.push({...entry,room:{...room,y,h},items});
-  }
-  return {...plan,rooms,illustrative:false,site:[]};
-}
-
 // Storeys and roof of a designer model, from the names its parts carry: L0, L1,
 // level_L2, B1 (a basement) and RF, ROOF, roof or «ROOF_السطح». A part belongs to
 // the nearest named storey above it; a storey's floor is the bottom of its parts.
@@ -1728,8 +1704,6 @@ export async function showDesignerModel(container, bytes, options={}) {
   canvas.setAttribute('aria-label','مجسّم المصمم ثلاثي الأبعاد');stage.append(canvas);
   const controls=new OrbitControls(camera,canvas);controls.maxDistance=extent*8;controls.maxPolarAngle=Math.PI*.98;controls.enableDamping=false;
   let disposed=false,ao=null,settleTimer=0,water=null,lastInput=performance.now(),visible=true,degraded=false,still=null,walk=null;
-  // The rooms' furniture (designerStaging, below), its lamps on the ceiling and its pieces a walker stops at.
-  let staging=null,stagingCeilings=[],furniture=[];
   // The idle refinement (render/realism.mjs createRefiner), as in the approved viewer.
   const refiner=createRefiner({renderer,scene,camera,sun,bounds:lightBounds,lights:[hemisphere],
     tier:()=>tier.refine&&options.refine?{...tier,refine:{...tier.refine,...options.refine}}:tier,
@@ -1752,8 +1726,6 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(disposed||still?.active||renderer.xr.isPresenting)return;
     if(live)refiner.invalidate();
     for(const ceiling of ceilings){const p=camera.position,c=ceiling.userData.acsStorey;ceiling.visible=cutAt==null&&p.y>c.floor&&p.y<c.top&&c.inside(p.x,p.z);}
-    // The lamps hung from the rooms' ceilings go with the roof (never over a cut floor).
-    for(const mesh of stagingCeilings)mesh.visible=cutAt==null&&roofShown;
     surfaces.tick(performance.now());
     const moving=stepping&&(software||settledMs>45);
     const ratio=moving?Math.min(fullRatio,.65,Math.sqrt(60000/Math.max(1,stage.clientWidth*stage.clientHeight))):fullRatio;
@@ -1956,12 +1928,9 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(solidTriangles&&[.5,1.3].some(h=>{rayFrom.set(feet.x,feet.y+h,feet.z);caster.set(rayFrom,rayDir);return caster.intersectObjects(dressing.solid,false).length>0;}))return true;
     caster.far=distance+STAIR_REACH;
     if(dressing.stairs.length&&stairRays.some(h=>{rayFrom.set(feet.x,feet.y+h,feet.z);caster.set(rayFrom,rayDir);return caster.intersectObjects(dressing.stairs,false).length>0;}))return true;
-    // The rooms' furniture stops a step into it (never one out of it).
-    if(furniture.length&&furnitureAt(feet.x+dx,feet.z+dz,feet.y)&&!furnitureAt(feet.x,feet.z,feet.y))return true;
     if(groundAt){const y=footing(floorUnder,feet.x+dx,feet.z+dz,feet.y);if(y!==null&&y<feet.y-MAX_DROP)return true;}
     return false;
   };
-  function furnitureAt(x,z,feet,r=.22){return furniture.some(c=>c.minY<feet+1.3&&c.maxY>feet+.3&&x+r>c.minX&&x-r<c.maxX&&z+r>c.minZ&&z-r<c.maxZ);}
   const collideDesigner=solidTriangles<=150000&&(solidTriangles>0||dressing.stairs.length||groundAt)?(feet,to)=>{
     const dx=to.x-feet.x,dz=to.z-feet.z;
     if(!blockedAlong(feet,dx,dz))return {x:to.x,z:to.z,blocked:false};
@@ -1984,22 +1953,6 @@ export async function showDesignerModel(container, bytes, options={}) {
     const normal=hit?.face?.normal?.clone().transformDirection(hit.object.matrixWorld),standing=walk?walk.inspect().floor:walkFloor;
     return hit&&normal&&normal.y>.7&&(dressing.stairs.includes(hit.object)||Math.abs(hit.point.y-standing)<1.2)&&surfaces.kindOf(hit.object)!=='water'?hit.point:null;
   };
-  // Launch round 3 (L3-8): the rooms were empty here while the visitor's tour and the
-  // approved model's tools are furnished. With the designer's building.json lying over
-  // the model (plan), its rooms are furnished as the tour furnishes them, presentation
-  // only (designerStaging). Never at the cost of the model: a failure leaves the rooms bare.
-  if(plan){
-    try{
-      const lift=new THREE.Raycaster(),from=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
-      const ceilingAt=(x,z,y)=>{lift.set(from.set(x,y+1.5,z),up);lift.far=30;const hit=lift.intersectObjects([...parts,...ceilings],false)[0];return hit?hit.point.y:null;};
-      const set=designerStaging(options.building,{floorAt:(x,z,y)=>floorBelow(x,z,y+1.5),ceilingAt});
-      const count=set.rooms.reduce((n,r)=>n+r.items.length,0);
-      staging=createStaging(set,{seed:seedOf(options.building?.meta?.name||''),detail:count<=320?1:.5,clippingPlanes:[cut],name:'PQ_DESIGNER_STAGING'});
-      staging.group.traverse(object=>{if(object.isMesh&&object.userData.ceiling)stagingCeilings.push(object);});
-      furniture=staging.colliders.filter(c=>c.maxY-c.minY>.3);
-      presentation.add(staging.group);
-    }catch(error){staging?.dispose();staging=null;stagingCeilings=[];furniture=[];}
-  }
   // Launch round 3 (L3-2): «تجوّل بالداخل» from the overview began at the designer's first
   // camera inside (the men's majlis), while the approved model's walk and the visitor's
   // begin outside the entrance door, facing it. It begins there now, by the same rule
@@ -2008,14 +1961,14 @@ export async function showDesignerModel(container, bytes, options={}) {
   // plot (eyeAt); else, as before, at its first camera inside.
   const feel=new THREE.Raycaster(),feelFrom=new THREE.Vector3(),feelDir=new THREE.Vector3();
   const plants=[...dressing.plants.palms,...dressing.plants.trees,...dressing.plants.shrubs];
-  // Something solid (a wall, glazing, a fence) or a piece of furniture within a body's reach.
+  // Something solid (a wall, glazing, a fence) within a body's reach.
   const solidNear=(feet,reach=.28)=>{
     if(!collideDesigner)return false;
     for(const h of [.5,1.3])for(let k=0;k<8;k++){
       const a=k*Math.PI/4;feel.set(feelFrom.set(feet.x,feet.y+h,feet.z),feelDir.set(Math.sin(a),0,Math.cos(a)));feel.far=reach;
       if(feel.intersectObjects(dressing.solid,false).length)return true;
     }
-    return furnitureAt(feet.x,feet.z,feet.y,reach);
+    return false;
   };
   const wetAt=(x,z,y)=>{feel.set(feelFrom.set(x,y+1.5,z),feelDir.set(0,-1,0));feel.far=3;const hit=feel.intersectObjects(parts,false).find(row=>row.object.visible);return Boolean(hit)&&surfaces.kindOf(hit.object)==='water';};
   // Standing ground at a spot outside: on the plot, not in a room, not in water, nothing in the way.
@@ -2028,7 +1981,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     spot.y=y;return !solidNear(spot);
   };
   const planted=spot=>plants.some(p=>Math.hypot(p.x-spot.x,p.z-spot.z)<.7);
-  // One step of the way in, as the walker takes it (its walls, furniture and floors).
+  // One step of the way in, as the walker takes it (its walls and floors).
   const stepIn=(from,to)=>{
     if(!collideDesigner){to.y=from.y;return true;}
     if(blockedAlong(from,to.x-from.x,to.z-from.z))return false;
@@ -2163,7 +2116,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
 
   function dispose(){
-    if(disposed)return;still?.dispose();disposed=true;stopWalk();refiner.dispose();unbindRefine();dressing.landscape.dispose();staging?.dispose();preview.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
+    if(disposed)return;still?.dispose();disposed=true;stopWalk();refiner.dispose();unbindRefine();dressing.landscape.dispose();preview.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
     if(water)cancelAnimationFrame(water);water=null;clearTimeout(settleTimer);seen?.disconnect();ao?.dispose();ao=null;
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
     observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
@@ -2186,14 +2139,13 @@ export async function showDesignerModel(container, bytes, options={}) {
   // part's name, 'ceiling' (a walk's ceiling) or null. Read-only, for tests and support.
   const sight=(from,to)=>{
     const a=new THREE.Vector3(...from),d=new THREE.Vector3(...to).sub(a),far=d.length(),probe=new THREE.Raycaster(a,d.normalize(),0,far+.002);
-    const hit=probe.intersectObjects([gltf.scene,...ceilings,...(staging?[staging.group]:[])],true).find(row=>{for(let o=row.object;o;o=o.parent)if(o.visible===false)return false;return true;});
+    const hit=probe.intersectObjects([gltf.scene,...ceilings],true).find(row=>{for(let o=row.object;o;o=o.parent)if(o.visible===false)return false;return true;});
     if(!hit)return null;if(hit.object.userData.acsCeiling)return 'ceiling';
-    const path=[];for(let o=hit.object;o&&o!==gltf.scene&&o!==presentation;o=o.parent)path.unshift(o.name);return path.join('/');
+    const path=[];for(let o=hit.object;o&&o!==gltf.scene;o=o.parent)path.unshift(o.name);return path.join('/');
   };
   container.acsDesignerViewer={sight,inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,walkFrom:walk?walkFrom:null,walkDoor:walk?walkDoor:null,
     built:[built.min.toArray(),built.max.toArray()],plan:Boolean(plan),
-    staging:staging?{items:staging.stats.items,meshes:staging.stats.meshes,colliders:furniture.length,
-      pieces:furniture.map(c=>({kind:c.kind,floor:c.floor,box:[c.minX,c.minY,c.minZ,c.maxX,c.maxY,c.maxZ].map(v=>Math.round(v*1000)/1000)}))}:null,refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor:walk?walk.inspect().floor:floor,storeyFloor:floor,eyeHeight,
+    refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor:walk?walk.inspect().floor:floor,storeyFloor:floor,eyeHeight,
     target:controls.target.toArray(),fov:camera.fov,aspect:camera.aspect,lastFrame,previewFrames,settledMs,
     landscape:{...dressing.landscape.counts,gardens:dressing.gardens,solid:dressing.solid.length,stairs:dressing.stairs.length,collision:Boolean(collideDesigner),shown:dressing.landscape.group.visible},
     roofs:roofs.length,roofShown:roofs.every(roof=>roof.visible),cameras:(gltf.cameras||[]).length,
