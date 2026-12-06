@@ -824,11 +824,23 @@ def _quote(row):
     return "«" + str(row.get("label") or "طلبك") + "»"
 
 
+def _rooms_count(n):
+    return "غرفتان" if n == 2 else ("%d غرف" % n if 3 <= n <= 10 else "%d غرفة" % n)
+
+
 def _listing(rooms, model, basis, limit=3):
-    if basis == "centreline":
-        return "، ".join("«%s» %s على المحاور" % (_name(r).strip()[:40], _pair(*_rect(r)[2:])) for r in rooms[:limit])
-    return "، ".join("«%s» %s صافيًا (%s على المحاور)" % (_name(r).strip()[:40], _pair(*clear_room_size(r, model)),
-                                                       _pair(*_rect(r)[2:])) for r in rooms[:limit])
+    """The rooms a size note names. Identical rooms (the same name and size, as on
+    every storey of a repeated plan) are named once with their count: launch test
+    L3-13 read one note that said the same master bedroom three times."""
+    counts = {}
+    for r in rooms:
+        if basis == "centreline":
+            text = "«%s» %s على المحاور" % (_name(r).strip()[:40], _pair(*_rect(r)[2:]))
+        else:
+            text = "«%s» %s صافيًا (%s على المحاور)" % (_name(r).strip()[:40], _pair(*clear_room_size(r, model)),
+                                                      _pair(*_rect(r)[2:]))
+        counts[text] = counts.get(text, 0) + 1
+    return "، ".join(text if n == 1 else _rooms_count(n) + " " + text for text, n in list(counts.items())[:limit])
 
 
 def shown(row, value):

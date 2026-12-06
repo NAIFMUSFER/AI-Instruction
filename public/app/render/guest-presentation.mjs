@@ -248,7 +248,16 @@ export function fitGuestCamera(box,mode,camera,orbit,viewport,groundY,streetEdge
   // Show the requested facade and keep north at the top in the overhead view.
   const turn={N:0,E:-Math.PI/2,S:Math.PI,W:Math.PI/2}[streetEdge]||0;
   if(mode!=='top'&&turn)direction.applyAxisAngle(new THREE.Vector3(0,1,0),turn);
-  const frame=frameBounds(box,direction,effective,availableW/availableH,1.1,target);
+  let frame=frameBounds(box,direction,effective,availableW/availableH,1.1,target);
+  // 'tour' turns round the building about the vertical through its middle, as the facade view
+  // sees it: it stands as far as the widest side asks, so the whole building stays in the
+  // picture all the way round (a phone's narrow picture asks the most)
+  if(mode==='tour'){
+    const up=new THREE.Vector3(0,1,0);
+    let far=frame.position.distanceTo(frame.target);
+    for(let k=1;k<36;k++)far=Math.max(far,frameBounds(box,direction.clone().applyAxisAngle(up,k*Math.PI/18),effective,availableW/availableH,1.1,target).position.distanceTo(target));
+    frame={position:target.clone().addScaledVector(direction.clone().normalize(),far),target};
+  }
   const radius=box.getBoundingSphere(new THREE.Sphere()).radius;
   const distance=frame.position.distanceTo(frame.target);
   camera.near=Math.max(.025,Math.min(.3,radius*.001));
@@ -318,6 +327,24 @@ export function guestFocus(model,building,kind,warehouse,where=null){
     const room=rooms.find(r=>r?.id===where.room&&Array.isArray(r.rect));
     if(!room||!room.rect.every(Number.isFinite)||room.rect[2]<1.2||room.rect[3]<1.2)return null;
     const [x,z,w,d]=room.rect,list=[];
+    // An entrance porch (a canopy on columns before the way in) is seen as it is approached: from
+    // outside, a few steps beyond its open side, facing its door into the building. From a step
+    // inside it the picture was a planter close up (launch test round 3, L3-20).
+    const entry=String(room.role||'').toLowerCase()==='porch'?(room.doors||[]).find(o=>Number.isFinite(o?.offset)&&/^[NSEW]$/.test(o.edge)):null;
+    if(entry){
+      const at={N:[x+entry.offset,z],S:[x+entry.offset,z+d],W:[x,z+entry.offset],E:[x+w,z+entry.offset]}[entry.edge];
+      const out={N:[0,1],S:[0,-1],W:[1,0],E:[-1,0]}[entry.edge],across=/^[NS]$/.test(entry.edge)?d:w;
+      // how far the eye sees toward the door before something stands in the way
+      const sight=([sx,sz])=>{
+        const len=Math.hypot(at[0]-sx,at[1]-sz);
+        for(let t=.15;t<len-.45;t+=.15)if(where.blocked?.(sx+(at[0]-sx)*t/len,sz+(at[1]-sz)*t/len,floor))return t;
+        return len;
+      };
+      const spots=[3.5,3,4.5,2.5,6].map(k=>[at[0]+out[0]*(across+k),at[1]+out[1]*(across+k)]);
+      const stand=spots.find(s=>!where.blocked?.(s[0],s[1],floor)&&sight(s)>=Math.hypot(at[0]-s[0],at[1]-s[1]))||spots[0];
+      return {source:floor+'|'+room.id,position:new THREE.Vector3(stand[0],eye,stand[1]),
+        target:new THREE.Vector3(at[0],base+1.3,at[1]),seen:Math.round(sight(stand)*100)/100,approach:true};
+    }
     for(const door of room.doors||[]){
       if(!Number.isFinite(door?.offset))continue;
       const at={N:[x+door.offset,z+.4],S:[x+door.offset,z+d-.4],W:[x+.4,z+door.offset],E:[x+w-.4,z+door.offset]}[door.edge];if(at)list.push(at);

@@ -48,6 +48,64 @@ def _json(value):
                       separators=(',', ':'), allow_nan=False)
 
 
+def _storey_facts(model, projections):
+    """Each storey's areas and the stairs between storeys, from the drafting that
+    draws the delivered sheets (acs_plan_drafting.level_drafting), so the review
+    states the plans' own numbers (launch test L3-7: the villa's review gave no
+    built-up area and called its drawn stair missing).
+
+    The gross area runs to the outer faces of the walls; the net areas are clear
+    room areas between wall faces. A stair link is one the sheets draw: a stair
+    room's flights (from drafting standards when the design gave no sizes) or a
+    declared U-stair object. None when a level cannot be drafted: the review
+    then shows only the scorecard, as before."""
+    import acs_plan_drafting
+    import acs_stairs
+    storeys, links, seen = [], [], set()
+    try:
+        for projection in projections:
+            sheet = acs_plan_drafting.level_drafting(
+                model, projection['level_index'], projection['primitives'], projection['source_map'])
+            by_role = {}
+            for tag in sheet['tags']:
+                role, area = tag.get('role'), tag.get('net_area_m2')
+                if role and isinstance(area, (int, float)):
+                    by_role[role] = round(by_role.get(role, 0.0) + area, 3)
+            storeys.append({'level_index': projection['level_index'], 'level_kind': sheet.get('level_kind'),
+                            'gross_area_outer_faces_m2': sheet['gross_area_outer_faces_m2'],
+                            'net_area_total_m2': sheet['net_area_total_m2'],
+                            'net_area_by_role_m2': by_role})
+            for stair in sheet['stairs']:
+                above = (stair.get('connects') or {}).get('above')
+                key = (projection['level_index'], above, stair.get('room_id'))
+                if stair.get('basis') != 'STAIR_ROOM' or above is None or key in seen:
+                    continue
+                seen.add(key)
+                links.append({'from_level_index': projection['level_index'], 'to_level_index': above,
+                              'room_id': stair.get('room_id'), 'core_id': stair.get('core_id'),
+                              'risers': stair['risers_total'], 'riser_m': stair['riser_m'],
+                              'tread_m': stair['tread_m'], 'flight_width_m': stair['flight_width_m'],
+                              'from_drafting_standards': bool(stair['drafting_defaults']),
+                              'fitted': bool(stair['fitted'])})
+        for link in acs_stairs.stair_connections(model) if acs_stairs.has_u_stairs(model) else []:
+            key = (link['source_level_index'], link['target_level_index'], link['room_id'])
+            if key in seen:
+                continue
+            seen.add(key)
+            stair, obj = link['object']['stair'], link['object']
+            risers = 2 * int(stair['risers_per_flight'])
+            links.append({'from_level_index': link['source_level_index'],
+                          'to_level_index': link['target_level_index'],
+                          'room_id': link['room_id'], 'core_id': link['core_id'], 'risers': risers,
+                          'riser_m': round((stair['target_elevation_m'] - stair['source_elevation_m']) / risers, 4),
+                          'tread_m': stair['tread_m'], 'flight_width_m': stair['flight_width_m'],
+                          'from_drafting_standards': (obj.get('stair_provenance') or {}).get('source') == 'system_default',
+                          'fitted': False})
+    except (PlanError, ValueError, KeyError, TypeError, ZeroDivisionError):
+        return None
+    return storeys, links
+
+
 def build_review_packet(workspace, revision_id: str) -> dict:
     """Project an exact revision; never use an unbound current-model variable.
 
@@ -82,6 +140,9 @@ def build_review_packet(workspace, revision_id: str) -> dict:
         'locks': {'rooms': [list(r) for r in rev.locked_rooms], 'semantic': selectors},
         'projections': projections,
     }
+    facts = _storey_facts(rev.model, projections)
+    if facts is not None:
+        payload['storeys'], payload['stair_links'] = facts
     vertical = (report.get('coverage') or {}).get('vertical_circulation') or {}
     geometry = vertical.get('geometry')
     if geometry in ('PRESENT', 'MISSING', 'NOT_APPLICABLE', 'NOT_VERIFIED'):

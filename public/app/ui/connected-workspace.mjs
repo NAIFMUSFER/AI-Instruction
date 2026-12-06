@@ -94,6 +94,53 @@ const metricValue = (key, v) => {
   const arabic=hasArabic(reason)?reason:key==='rack_declared_height_max_m'&&/^No declared rack groups/.test(reason)?'لا توجد مجموعات رفوف معلنة، فلا يوجد أقصى ارتفاع.':unavailableReasons[key]||'لا توجد طريقة قياس معتمدة لهذا المقياس في النموذج الحالي.';
   return 'غير متاح / غير قابل للقياس — '+arabic;
 };
+// Launch test L3-7: the villa's review gave no built-up area, raw centreline areas
+// («مدخل المبنى: 15.105») and «مساحة حدود الفراغات». The packet carries each storey's
+// areas as the delivered sheets print them (acs_plan_review_packet._storey_facts):
+// the owner reads those, rounded; the engineer view keeps every scorecard row.
+const storeyFacts=p=>(Array.isArray(p?.storeys)?p.storeys:[]).filter(s=>s&&typeof s==='object'&&Number.isInteger(s.level_index)&&s.level_kind!=='roof');
+const finite=v=>typeof v==='number'&&Number.isFinite(v);
+// Centreline and placeholder rows the storey areas replace for the owner.
+const OWNER_REPLACED_METRICS=new Set(['space_rect_area_m2','space_area_by_role_m2','gross_floor_area_m2','net_floor_area_m2','efficiency']);
+function storeyAreaText(storeys,key){
+  const rows=storeys.filter(s=>finite(s[key]));
+  if(!rows.length)return null;
+  const total=rows.reduce((sum,s)=>sum+s[key],0);
+  return rows.length>1?[areaText(total),...rows.map(s=>floorLabel(s.level_index)+': '+areaText(s[key]))].join('\n'):areaText(total);
+}
+// An area table in the owner's view: Arabic uses, one decimal.
+const ownerMetricValue=(k,v)=>!/_m2$/.test(k)||v==null?metricValue(k,v):finite(v)?areaText(v)
+  :typeof v==='object'&&!Array.isArray(v)?mapRows(v,ROLE_METRIC.test(k)).map(([a,n])=>a+': '+(finite(n)?areaText(n):value(n))).join('\n')||'لا توجد بيانات':metricValue(k,v);
+function metricRows(p){
+  const metrics=Object.entries(p?.scorecard?.metrics||{}),storeys=storeyFacts(p),engineer=engineerIds(),rows=[];
+  const built=storeyAreaText(storeys,'gross_area_outer_faces_m2'),net=storeyAreaText(storeys,'net_area_total_m2');
+  if(built)rows.push(['مسطحات البناء (م²، حتى الوجه الخارجي للجدران)',built]);
+  if(net)rows.push(['مجموع المساحات الصافية للغرف (م²)',net]);
+  if(engineer)return rows.concat(metrics.map(([k,v])=>[metricNames[k]||k,metricValue(k,v)]));
+  const byRole={};
+  for(const s of storeys)for(const [role,area] of Object.entries(s.net_area_by_role_m2&&typeof s.net_area_by_role_m2==='object'?s.net_area_by_role_m2:{}))if(finite(area))byRole[role]=(byRole[role]||0)+area;
+  if(Object.keys(byRole).length)rows.push(['المساحة الصافية حسب الاستخدام (م²)',ownerMetricValue('net_by_role_m2',byRole)]);
+  for(const [k,v] of metrics){
+    if(storeys.length&&(OWNER_REPLACED_METRICS.has(k)||(/^unclassified_/.test(k)&&v===0)))continue;
+    rows.push([metricNames[k]||k,ownerMetricValue(k,v)]);
+  }
+  return rows;
+}
+// The stairs the sheets and the model draw between storeys. A drawn stair is not
+// «incomplete geometry»; walking on it is still checked by the engineering office.
+const stairLinks=p=>(Array.isArray(p?.stair_links)?p.stair_links:[]).filter(l=>l&&Number.isInteger(l.from_level_index)&&Number.isInteger(l.to_level_index));
+function stairsDrawn(p){
+  const levels=storeyFacts(p).map(s=>s.level_index).sort((a,b)=>a-b),links=stairLinks(p);
+  return levels.length>1&&levels.slice(1).every((to,i)=>links.some(l=>l.from_level_index===levels[i]&&l.to_level_index===to));
+}
+const cm=v=>String(Math.round(v*1000)/10);
+function stairText(l){
+  const sizes=[finite(l.risers)?l.risers+' درجة':null,finite(l.riser_m)?'ارتفاع الدرجة '+cm(l.riser_m)+' سم':null,
+    finite(l.tread_m)?'عمقها '+cm(l.tread_m)+' سم':null,finite(l.flight_width_m)?'عرض الدرج '+String(Math.round(l.flight_width_m*100)/100)+' م':null].filter(Boolean);
+  return 'يصل '+floorLabel(l.from_level_index)+' ب'+floorLabel(l.to_level_index)+(sizes.length?': '+sizes.join('، '):'')+'.'
+    +(l.from_drafting_standards===true?' قياساته من معايير الرسم لأن التصميم لم يحددها.':'')
+    +(l.fitted===true?' عُدّل عرضه أو عمق درجاته ليتّسع في غرفته.':'');
+}
 // Canonical level kind is explicit; room names never determine roof authority.
 const isRoofProjection = p => p?.level_kind === 'roof';
 // A building roofed at two heights (launch test W-4: the office's roof and the taller
@@ -254,6 +301,11 @@ function ownerText(message){
     .replace(/(باب|نافذة|شباك)\s+([NSEW])(?![A-Za-z])/g,(all,what,edge)=>what+' في الجدار '+WALL_NAMES[edge])
     // A coordinate is the engineer's: an aside that only states one goes, any other reads in metres.
     .replace(/\s*\([^()]*\b[xyz]\s*=\s*[-+]?\d+(?:\.\d+)?[^()]*\)/g,'')
+    // Launch test L3-13: «(x من 16.2 إلى 16.8 م، وz من 3 إلى 9 م)» after a gap the finding already
+    // names by its rooms goes; the buildable area keeps only its size («14 × 17 م = 238 م²»).
+    .replace(/:\s*x\s+من\s+[-+]?[\d.]+\s+إلى\s+[-+]?[\d.]+\s*م?\s*،?\s*وz\s+من\s+[-+]?[\d.]+\s+إلى\s+[-+]?[\d.]+\s*م?\s*\(([^()]*)\)/g,(all,size)=>': '+size)
+    .replace(/\s*\(\s*[xz]\s+من\s[^()]*\)/g,'')
+    .replace(/\s*،?\s*و?\b[xz]\s+من\s+[-+]?[\d.]+\s+إلى\s+[-+]?[\d.]+(?:\s*م(?![\u0600-\u06FF]))?/g,'')
     .replace(/(?<![A-Za-z])([xyz])\s*=\s*([-+]?\d+(?:\.\d+)?)/g,(all,axis,v)=>plainNumber(v)+' م '+AXIS_WORDS[axis])
     .replace(/(\s?)\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g,(all,space,id,at,whole)=>{
       const word=idWord(id,k)||'عنصر في التصميم';
@@ -776,10 +828,11 @@ async function renderState(data, {keepStep=false}={}) {
         el('li','حاجز السطح غير مكتمل عند '+(engineerIds()?gap.room_id+' · الحافة '+gap.edge:roomName(null,gap.room_id)+(WALL_NAMES[gap.edge]?' · الضلع '+WALL_NAMES[gap.edge]:''))+' · طول مفتوح '+value(gap.open_length_m)+' م. هذه الفتحة لم تُملأ بافتراض هندسي.', $('cwAssumptions'));$('cwAssumptionsCard').hidden=false;
       }
     }
-    draw();table($('cwMetrics'),Object.entries(packet.scorecard.metrics).map(([k,v])=>[metricNames[k]||k,metricValue(k,v)]));
+    draw();table($('cwMetrics'),metricRows(packet));
     const checks=Object.entries(packet.review.scopes).map(([k,v])=>[scopeNames[k]||k,{PASS:'اجتاز ضمن نطاق الفحص',FAIL:'يحتاج معالجة',NOT_VERIFIED:'غير متحقق',NOT_APPLICABLE:'لا ينطبق على هذا المشروع'}[v]||v]);
     // محاذاة النوى ووجود عناصر درج أو مصعد لا يثبتان الانتقال الفعلي، حتى في ملف قديم بلا تغطية معلنة.
-    const traversal='غير متحقق — '+(packet.review.coverage?.vertical_circulation?.geometry==='MISSING'?'هندسة الدرج أو المصعد بين الأدوار غير مكتملة في النموذج.':'لم يُنفّذ فحص يثبت الانتقال الفعلي عبر الدرج أو المصعد بين الأدوار.');
+    const drawn=stairsDrawn(packet);if(drawn)checks.push(['الدرج بين الأدوار',stairLinks(packet).map(stairText).join('\n')]);
+    const traversal='غير متحقق — '+(packet.review.coverage?.vertical_circulation?.geometry==='MISSING'&&!drawn?'هندسة الدرج أو المصعد بين الأدوار غير مكتملة في النموذج.':drawn?'الدرج مرسوم في المخططات والمجسّم، ولم يُفحص هنا المشي الفعلي عليه (ارتفاع السقف فوقه والدرابزين)؛ يراجعه المكتب الهندسي.':'لم يُنفّذ فحص يثبت الانتقال الفعلي عبر الدرج أو المصعد بين الأدوار.');
     checks.push(['المشي/الانتقال الفعلي بين الأدوار',traversal]);
     table($('cwChecks'),checks);
     const findings=data.review_findings||packet.review.issues;
