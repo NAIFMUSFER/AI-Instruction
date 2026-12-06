@@ -776,7 +776,8 @@ class Sheet:
         angle = angle - 180 if angle > 90 else angle + 180 if angle <= -90 else angle
         up = 1.0 if (ny > 1e-6 or (abs(ny) <= 1e-6 and nx < 0)) else -1.0      # above the line, or to its left
         mid = ((a[0] + b[0]) / 2 + nx * up * 1.9, (a[1] + b[1]) / 2 + ny * up * 1.9)
-        self.text(mid[0], mid[1], value, cap=cap, rot=angle, z=7)
+        # on a white ground: a section line or an outline under the number breaks there
+        self.text(mid[0], mid[1], value, cap=cap, rot=angle, z=7, back=True)
 
     def chain(self, points, offset, labels, cap=2.0):
         """A string of dimensions along page points on one straight line: the line ``offset``
@@ -808,7 +809,7 @@ class Sheet:
                 if text_width(value, size) <= room:
                     lift = 1.9 if size >= cap else 1.6
                     self.text((a[0] + b[0]) / 2 + nx * up * lift, (a[1] + b[1]) / 2 + ny * up * lift, value, cap=size,
-                              rot=angle, z=7)
+                              rot=angle, z=7, back=True)
                     break
 
     def finish(self):
@@ -1149,6 +1150,15 @@ def chain_spans(floor, side):
             if r is not None and abs(a - span(r)[0]) < TOL * 10 and abs(b - span(r)[1]) < TOL * 10]
 
 
+def beyond(sheet, floor, side):
+    """Page millimetres from a floor's south or west face to the whole
+    building's: the dimensions of a floor smaller than the one below are drawn
+    out past that floor's dashed outline, where every plan of the set has them."""
+    own, whole = floor.bounds(), floor.d.box
+    gap = whole[3] - own[3] if side == "S" else own[0] - whole[0]
+    return max(0.0, gap) * sheet.k
+
+
 def dimension_chain(sheet, floor, side, offset=-4.5):
     """The clear size of every room along the south or the west face, the walls
     between them unlabelled: it adds up to the overall dimension beside it."""
@@ -1174,7 +1184,7 @@ def dimension_chain(sheet, floor, side, offset=-4.5):
         points = [sheet.P(u, own[3] + t / 2) for u in marks]
     else:
         points = [sheet.P(own[0] - t / 2, v) for v in marks]
-    sheet.chain(points, offset, labels)
+    sheet.chain(points, offset - beyond(sheet, floor, side), labels)
     return True
 
 
@@ -1228,8 +1238,8 @@ def plan_sheet(design, level, cuts, number):
     own = floor.bounds()
     left, bottom = P(own[0] - t / 2, own[3] + t / 2), P(own[2] + t / 2, own[3] + t / 2)
     top = P(own[0] - t / 2, own[1] - t / 2)
-    sheet.dimension(left, bottom, -9.0, _m(own[2] - own[0] + t))
-    sheet.dimension(top, left, -9.0, _m(own[3] - own[1] + t))
+    sheet.dimension(left, bottom, -9.0 - beyond(sheet, floor, "S"), _m(own[2] - own[0] + t))
+    sheet.dimension(top, left, -9.0 - beyond(sheet, floor, "W"), _m(own[3] - own[1] + t))
     chained = [dimension_chain(sheet, floor, side) for side in ("S", "W")]
     section_marks(sheet, cuts, box, reach=(14.5, 14.5, 8.0, 8.0))   # out beyond both dimension lines
     sheet.notes += ["الأبعاد بالمتر. مقاس كل فراغ صافٍ بين الأوجه الداخلية لجدرانه، ومساحته صافية.",
