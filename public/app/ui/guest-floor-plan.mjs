@@ -280,7 +280,8 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   }
   const previous=document.activeElement,dialog=element('dialog',null,'guestPlanDialog');dialog.dir='rtl';
   dialog.setAttribute('aria-labelledby','guestPlanTitle');
-  const header=element('header'), heading=element('h2','مخطط الدور','guestPlanTitle');
+  // A warehouse is drawn as its zones, not as rooms: the title says so (round 4, H).
+  const header=element('header'), heading=element('h2',model?.meta?.type==='warehouse'?'مخطط مناطق مبسّط':'مخطط الدور','guestPlanTitle');
   const close=element('button','إغلاق','guestPlanClose');close.type='button';close.addEventListener('click',()=>dialog.close());
   header.append(heading,close);
   const controls=element('div');controls.className='guest-plan-fields';

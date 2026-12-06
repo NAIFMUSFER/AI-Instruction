@@ -20,21 +20,26 @@ console.log('PASS: villas, houses and other buildings are told apart from what t
 const start=guest.indexOf('  const designerInvite = brief => {'),end=guest.indexOf('\n  };\n',start)+5;
 assert.ok(start>0&&end>start,'the invitation is found');
 const invite=innerWidth=>{
-  const store=new Map(),made=[],panel=[],focused=[];
+  const store=new Map(),kept=new Map(),made=[],panel=[],focused=[];
   const feedback={after:node=>made.push(node)};
   const context=vm.createContext({feedback,inviteLink:null,innerWidth,
     A:{setProjectPanelOpen:open=>panel.push(open)},
     feedbackMessage:text=>{context.message=text;},
-    sessionStorage:{setItem:(k,v)=>store.set(k,v)},
+    sessionStorage:{setItem:(k,v)=>store.set(k,v)},localStorage:{setItem:(k,v)=>kept.set(k,v)},Date,JSON,
     document:{getElementById:()=>null,createElement:tag=>({tag,focus(){focused.push(this.id);}})}});
   vm.runInContext(guest.slice(start,end).replace('const designerInvite','globalThis.designerInvite'),context);
   context.designerInvite('فيلا عائلية: مجلس رجال ومطبخ');
-  return {context,store,made,panel,focused};
+  return {context,store,kept,made,panel,focused};
 };
 const wide=invite(1440);
 assert.match(wide.context.message,/يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط/);
 assert.ok(!/ROOF|السطح/.test(wide.context.message),'no engine wording');
 assert.equal(wide.store.get('acs_carry_brief'),'فيلا عائلية: مجلس رجال ومطبخ');
+// Round 4, C: a sign-up confirmed from the e-mail opens a new tab, where this tab's session
+// storage is gone; a dated copy in local storage carries the brief there for one day.
+const keptBrief=JSON.parse(wide.kept.get('acs_carry_brief'));
+assert.equal(keptBrief.brief,'فيلا عائلية: مجلس رجال ومطبخ');
+assert.ok(Math.abs(Date.now()-keptBrief.at)<60e3,'the copy is dated');
 assert.deepEqual(wide.made.map(n=>[n.id,n.href,n.textContent]),[['guestDesignerInvite','/?signin=1','سجّل مجانًا وصمّم بوصفك']]);
 assert.deepEqual([wide.panel,wide.focused],[[],[]],'beside the model, the project panel stays as it is');
 console.log('PASS: the visitor is invited to sign up, and the brief is kept for the designer');
@@ -72,7 +77,21 @@ assert.ok(guest.includes("dwelling.textContent = 'عمارة سكنية'"),'the 
 console.log('PASS: the start sheet says what the device draws and where a house is designed');
 
 const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-assert.ok(workspace.includes("const carried=sessionStorage.getItem('acs_carry_brief')"),'the signed-in page reads the carried brief');
+assert.ok(workspace.includes("const carried=carriedBrief(),brief=$('cwBrief');"),'the signed-in page reads the carried brief');
 assert.ok(workspace.includes("if(carried&&brief&&!brief.value.trim()){brief.value=carried;"),'only into an empty description');
-assert.ok(workspace.includes("sessionStorage.removeItem('acs_carry_brief')"),'and only once');
-console.log('PASS: the carried brief fills an empty description once');
+// Round 4, C: read from this tab or, for one day, from the tab a confirmation e-mail opened; read once.
+const carryFrom=workspace.indexOf('function carriedBrief(){'),carryTo=workspace.indexOf('\n}\n',carryFrom)+3;
+assert.ok(carryFrom>0&&carryTo>carryFrom,'the carried brief is read in one place');
+const readCarry=({session,local})=>{
+  const stores={session:new Map(session?[['acs_carry_brief',session]]:[]),local:new Map(local?[['acs_carry_brief',local]]:[])};
+  const storage=map=>({getItem:k=>map.has(k)?map.get(k):null,removeItem:k=>map.delete(k)});
+  const context=vm.createContext({sessionStorage:storage(stores.session),localStorage:storage(stores.local),JSON,Date,Number});
+  vm.runInContext(workspace.slice(carryFrom,carryTo).replace('function carriedBrief','globalThis.carriedBrief=function'),context);
+  return {brief:context.carriedBrief(),left:stores.session.size+stores.local.size};
+};
+assert.deepEqual(readCarry({session:'عمارة على أرض ٢٠×٢٥'}),{brief:'عمارة على أرض ٢٠×٢٥',left:0});
+assert.deepEqual(readCarry({local:JSON.stringify({brief:'عمارة على أرض ٢٠×٢٥',at:Date.now()-3600e3})}),{brief:'عمارة على أرض ٢٠×٢٥',left:0},'the tab opened from the e-mail');
+assert.deepEqual(readCarry({local:JSON.stringify({brief:'قديم',at:Date.now()-2*864e5})}),{brief:'',left:0},'a copy older than a day is dropped');
+assert.deepEqual(readCarry({local:'{not json'}),{brief:'',left:0},'a damaged copy is dropped');
+assert.deepEqual(readCarry({}),{brief:'',left:0});
+console.log('PASS: the carried brief fills an empty description once, in this tab or the one a confirmation e-mail opens');

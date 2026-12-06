@@ -956,6 +956,7 @@ jobs:
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_launch_plan_view.mjs \
             tests/remediation/test_guest_invite.mjs \
+            tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
             tests/remediation/test_audit_frontend_brief.mjs \
@@ -974,6 +975,7 @@ jobs:
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
+            tests/remediation/test_free_draft_honesty_browser.cjs \
             tests/remediation/test_guest_walk.cjs \
             tests/remediation/test_guest_staging_browser.cjs \
             tests/remediation/test_guest_tour_browser.cjs \

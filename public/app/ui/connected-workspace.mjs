@@ -656,10 +656,20 @@ function syncOptions(){
 }
 function fillBrief(data,typology=packet?.scorecard?.typology) {
   briefEditor.fill(data,typology);residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();briefReader?.fill(data);projectCopy();
-  // A guest who wrote a villa brief and signed up from the invitation finds it here.
-  try{const carried=sessionStorage.getItem('acs_carry_brief');const brief=$('cwBrief');
-    if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
-    if(carried)sessionStorage.removeItem('acs_carry_brief');}catch(e){}
+  // A guest who wrote a brief and signed up from the invitation finds it here.
+  const carried=carriedBrief(),brief=$('cwBrief');
+  if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
+}
+// The visitor's brief, carried from the guest page in this browser only: this tab's session
+// storage, or local storage for one day when the sign-up confirmation e-mail opened a new tab
+// (round 4, C). Read once: both copies are cleared, used or not.
+function carriedBrief(){
+  let carried='';
+  try{carried=sessionStorage.getItem('acs_carry_brief')||'';sessionStorage.removeItem('acs_carry_brief');}catch(e){}
+  try{const kept=JSON.parse(localStorage.getItem('acs_carry_brief')||'null');
+    if(!carried&&typeof kept?.brief==='string'&&Date.now()-Number(kept.at)<864e5)carried=kept.brief;}catch(e){}
+  try{localStorage.removeItem('acs_carry_brief');}catch(e){}
+  return carried;
 }
 // A selected option is not authoritative until its matching revision is loaded.
 function loadedRevisionSelected() { return !!state?.revision_id&&$('cwRevision')?.value===state.revision_id; }

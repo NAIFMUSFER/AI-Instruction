@@ -2130,7 +2130,9 @@ function buildLocal(txt,W,D,nF,form=localFormValues()){
 }
 document.getElementById('genText').onclick=()=>{
   const txt=document.getElementById('descText').value.trim();
-  if(!txt){statusEl.textContent='اكتب وصفاً أولاً.';return;}
+  // An empty brief is answered in the page's own words, where the visitor is looking (round 4, F).
+  if(!txt){statusEl.textContent='اكتب وصف مبناك أولاً.';document.getElementById('descText').focus();
+    window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,empty:true,message:statusEl.textContent}}));return;}
   const W=+document.getElementById('siteW').value||30,D=+document.getElementById('siteD').value||25,
     nF=+document.getElementById('nFloors').value||3;
   statusEl.textContent='جارٍ التحليل والتوليد…';

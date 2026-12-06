@@ -26,6 +26,8 @@
 //  - «دخول» is visible in the bar at every phone width, and no label is cut;
 //  - the keyboard reaches «ابدأ مجانًا» right after the skip links, and Escape
 //    hands focus on to the project bar (review 2026-11-30 #28);
+//  - «جرّب بدون حساب» stands beside «ابدأ مجانًا», the next Tab stop: it closes the
+//    card and puts the visitor in his own description field (round 4, G);
 //  - the page carries a description and a share image, and the showcase files
 //    are plain pictures of a size a phone can load.
 const assert=require('node:assert/strict');
@@ -46,11 +48,11 @@ async function keyboard(page,size){
  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('body > a.acs-skip')].at(-1)?.nextElementSibling?.id),
   'guestIntro',size.name+': the card comes right after the skip links');
  const stops=[];
- for(let i=0;i<4;i++){
+ for(let i=0;i<5;i++){
   await page.keyboard.press('Tab');
   stops.push(await page.evaluate(()=>document.activeElement.id||document.activeElement.className));
  }
- assert.deepEqual(stops,['acs-skip','acs-skip','guestIntroClose','guestIntroStart'],size.name+': «ابدأ مجانًا» is the fourth Tab stop');
+ assert.deepEqual(stops,['acs-skip','acs-skip','guestIntroClose','guestIntroStart','guestIntroTry'],size.name+': «ابدأ مجانًا» is the fourth Tab stop, and «جرّب بدون حساب» the next');
  await page.keyboard.press('Escape');
  await page.locator('#guestIntro').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'guestStart',size.name+': Escape hands focus on to the project bar');
@@ -242,6 +244,26 @@ async function beforeTheLaunch(browser,size){
  await context.close();
 }
 
+// Round 4, G: a way in without an account, beside «ابدأ مجانًا». It closes the card and
+// opens the visitor's own description, with the focus in it, as «اكتب وصف مبناك» does.
+async function tryWithoutAccount(browser,size){
+ const {context,backend}=await G.guestContext(browser,size,ORIGIN);
+ const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
+ await page.locator('#guestIntro').waitFor({state:'visible'});
+ const start=page.locator('#guestIntroStart'),tryIt=page.locator('#guestIntroTry');
+ assert.equal((await tryIt.textContent()).trim(),'جرّب بدون حساب');
+ const [a,b]=[await start.boundingBox(),await tryIt.boundingBox()];
+ assert.ok(Math.abs(a.y-b.y)<4&&b.height>=44,size.name+': it stands beside «ابدأ مجانًا» '+JSON.stringify([a,b]));
+ await G.press(page,size,'#guestIntroTry');
+ await page.locator('#guestIntro').waitFor({state:'detached'});
+ await page.waitForFunction(()=>document.activeElement?.id==='descText');
+ assert.equal(await page.locator('#descText').isVisible(),true,size.name+': the description is open to write in');
+ assert.equal(page.url(),ORIGIN+'/','no account page: the visitor stays on his own draft page');
+ assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
+ await context.close();
+ console.log('PASS '+size.name+': «جرّب بدون حساب» closes the card and opens the visitor\'s description');
+}
+
 async function run(browser,size){
  const {context,backend}=await G.guestContext(browser,size,ORIGIN);
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
@@ -341,7 +363,7 @@ async function shapes(browser){
   const gallery=await box(page,'.guest-intro-gallery'),text=await box(page,'.guest-intro-text');
   assert.ok(gallery.height>=viewport.height-1&&gallery.width>=viewport.width*.38,name+': the picture stands the full height of the page');
   assert.ok(text.x>=gallery.right-1||text.right<=gallery.x+1,name+': the words stand beside the picture');
-  for(const id of ['#guestIntroStart','#guestIntroSample']){
+  for(const id of ['#guestIntroStart','#guestIntroTry','#guestIntroSample']){
    const b=await box(page,id);
    assert.ok(b.y>=0&&b.bottom<=viewport.height&&b.height>=44,name+': '+id+' is in view without scrolling');
   }
@@ -399,7 +421,7 @@ function files(){
  files();
  const browser=await PW.launch();
  try{
-  for(const size of G.SIZES)await run(browser,size);
+  for(const size of G.SIZES){await run(browser,size);await tryWithoutAccount(browser,size);}
   await shapes(browser);
   await widths(browser);
  }finally{await browser.close();}

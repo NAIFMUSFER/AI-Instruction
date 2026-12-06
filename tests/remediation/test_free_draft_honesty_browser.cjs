@@ -1,0 +1,161 @@
+'use strict';
+// Round 4 (testers, 2026-12-06): the visitor's free local draft, in the browser, says
+// what it does and does not apply. Served like production (real CSP, every backend
+// request aborted), at 1440×900 and on a phone:
+//  - the simplified studio (no WebGL) names its field «وصف المبنى»; an empty brief or
+//    revision is answered in Arabic, never by the browser's English bubble; a plot too
+//    small for the free draft asks for the size in the description (the studio shows no
+//    fields) and its designer link carries the visitor's brief, in this browser only;
+//  - the 3D page does the same, and lists a stair asked on the east as not applied;
+//  - the 2D fallback names its two ways on and what each needs, never says generation is
+//    unavailable, and titles its warehouse «مخطط مناطق مبسّط»;
+//  - a zoomed 2D plan scrolls inside its own box: the page and the dialog do not.
+// The parser side is test_free_draft_honesty.mjs.
+const assert=require('node:assert/strict');
+const PW=require('../../tools/pw_chromium.js');
+const G=require('./lib_guest_browser.cjs');
+const ORIGIN='https://acs-free-draft-honesty.test';
+const DESKTOP=G.SIZES.find(s=>s.name==='desktop'),PHONE=G.SIZES.find(s=>s.name==='phone');
+const BASE='عمارة سكنية 3 أدوار، عرض المبنى 20 م وعمقه 25 م، شقتين في كل دور، ';
+
+// Which boxes scroll, and which way, once the plan is zoomed.
+const scrolling=page=>page.evaluate(()=>{
+ const out={document:{x:document.scrollingElement.scrollWidth>innerWidth+1,y:document.scrollingElement.scrollHeight>innerHeight+1}};
+ for(const el of document.querySelectorAll('#acsGuestFallback,#guestSoftwareStudio,#guestPlanDialog,#guestPlanViewport,#guestInlinePlan')){
+  const s=getComputedStyle(el),r=el.getBoundingClientRect();
+  if(!r.width||!r.height)continue;
+  out[el.id]={x:/auto|scroll/.test(s.overflowX)&&el.scrollWidth>el.clientWidth+1,y:/auto|scroll/.test(s.overflowY)&&el.scrollHeight>el.clientHeight+1};
+ }
+ return out;
+});
+function contained(seen,box,label){
+ assert.ok(seen[box]?.x||seen[box]?.y,label+': the zoomed plan scrolls in its box '+JSON.stringify(seen));
+ for(const [id,s] of Object.entries(seen))if(id!==box)assert.ok(!(s.x&&s.y),label+': '+id+' does not scroll both ways '+JSON.stringify(seen));
+ assert.deepEqual(seen.document,{x:false,y:false},label+': the page does not scroll');
+}
+
+async function studio(){
+ const browser=await PW.launch({args:['--disable-webgl']});
+ try{
+  const {context,backend}=await G.guestContext(browser,DESKTOP,ORIGIN);
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(60000);
+  const open=async()=>{await page.goto(ORIGIN+'/?guest=1&new=1');await page.locator('#guestSoftwareStudio[data-recovery="complete"]').waitFor();};
+  await open();
+  assert.equal(await page.locator('#guestSoftwareStudio label[for="descText"]').textContent(),'وصف المبنى','D: the field names a building, whichever kind');
+  // F: an empty brief.
+  await page.locator('#guestSoftwareSubmit').click();
+  const error=page.locator('#guestSoftwareError');
+  await error.waitFor({state:'visible'});
+  assert.equal(await error.textContent(),'اكتب وصف مبناك أولاً.','F: the studio says it in Arabic');
+  assert.deepEqual(await page.evaluate(()=>[document.activeElement.id,document.activeElement.getAttribute('aria-invalid')]),['descText','true']);
+  // C: a plot too small, in a studio with no fields; the designer link carries the brief.
+  const brief='عمارة سكنية 3 أدوار على أرض 20 × 25 م، شقتين في كل دور';
+  await page.locator('#descText').fill(brief);
+  await page.locator('#guestSoftwareSubmit').click();
+  await page.waitForFunction(()=>/المصمم بالذكاء الاصطناعي/.test(document.getElementById('guestSoftwareError').textContent));
+  const said=await error.textContent();
+  assert.match(said,/اكتب عرض المبنى وعمقه في الوصف\./,'C: '+said);
+  assert.doesNotMatch(said,/الحقول|الحقل/,'C: the studio never mentions fields it does not show');
+  const designer=page.locator('#guestSoftwareDesigner');
+  assert.equal(await designer.isVisible(),true,'C: the way to the designer is on the page');
+  await Promise.all([page.waitForURL(url=>new URL(url).searchParams.get('signin')==='1'),designer.click()]);
+  const carried=await page.evaluate(()=>({session:sessionStorage.getItem('acs_carry_brief'),local:JSON.parse(localStorage.getItem('acs_carry_brief')||'null')}));
+  assert.equal(carried.session,brief,'C: this tab carries the brief to sign-up');
+  assert.equal(carried.local?.brief,brief,'C: and, for the tab a confirmation e-mail opens, this browser keeps a dated copy');
+  assert.ok(Date.now()-carried.local.at<120e3);
+  // F: an empty revision.
+  await open();
+  await page.locator('#descText').fill(BASE+'بدرج مركزي');
+  await page.locator('#guestSoftwareSubmit').click();
+  await page.locator('#guestConfirm').waitFor();
+  await page.locator('#guestConfirmDraw').click();
+  await page.locator('#guestSoftwareResult').waitFor();
+  await page.locator('#guestRevise').click();
+  await page.locator('#guestApplyRevision').click();
+  await page.locator('#guestRevisionDialog #guestRevisionError').waitFor({state:'visible'});
+  assert.equal(await page.locator('#guestRevisionDialog #guestRevisionError').textContent(),'اكتب التعديل الذي تريده أولاً.');
+  assert.equal(await page.locator('#guestRevisionDialog').evaluate(d=>d.open),true,'the dialog stays open to write in');
+  await page.locator('#guestCancelRevision').click();
+  // I: the zoomed plan scrolls in its box.
+  await page.locator('#guestPlan').click();
+  await page.locator('#guestPlanDialog[open] #guestPlanViewport svg').waitFor();
+  await page.locator('#guestPlanZoom').click();
+  contained(await scrolling(page),'guestPlanViewport','I: simplified studio at 1440×900');
+  assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
+  await context.close();
+  console.log('PASS the simplified studio: «وصف المبنى», Arabic for empty fields, no fields it does not show, the brief carried to the designer, the zoom kept in its box');
+ }finally{await browser.close();}
+}
+
+async function page3d(browser){
+ const {context,backend}=await G.guestContext(browser,DESKTOP,ORIGIN);
+ const {page,errors}=await G.openGuest(context,ORIGIN,'');
+ assert.equal(await page.locator('label[for="descText"]').textContent(),'وصف المبنى','D: the 3D page names the field the same way');
+ // F: an empty brief, said where the visitor looks.
+ await page.locator('#guestStart').click();
+ await page.locator('#guestCreate').click();
+ await page.waitForFunction(()=>document.activeElement?.id==='descText');
+ await page.locator('#genText').click();
+ await page.locator('#guestWarning').waitFor({state:'visible'});
+ assert.equal(await page.locator('#guestFeedback').textContent(),'اكتب وصف مبناك أولاً.','F: the 3D page says it in Arabic');
+ // A: a stair asked on the east is listed as not applied before anything is drawn.
+ await page.locator('#descText').fill(BASE+'والدرج في الطرف الشرقي');
+ await page.locator('#genText').click();
+ await page.locator('#guestConfirmUnsupported').waitFor({state:'visible'});
+ assert.ok((await page.locator('#guestConfirmUnsupported li').allTextContents()).some(t=>t.startsWith('موقع الدرج: طلبت الطرف الشرقي، وتضع المسودة المجانية الدرج والمصعد في وسط المبنى دائماً')),'A: the east stair is not applied, and says so');
+ assert.match(await page.locator('#guestConfirm').textContent(),/ثابت في المسودة المجانية/);
+ await page.locator('#guestConfirmEdit').click();
+ // F: an empty revision of the example.
+ if(!await page.locator('#guestReviseExisting').isVisible())await page.locator('#guestTools').click();
+ await page.locator('#guestReviseExisting').click();
+ await page.locator('#guestApplyRevision').click();
+ await page.locator('#guestRevisionError').waitFor({state:'visible'});
+ assert.equal(await page.locator('#guestRevisionError').textContent(),'اكتب التعديل الذي تريده أولاً.','F: the revision says it in Arabic');
+ await page.locator('#guestCancelRevision').click();
+ // I: the zoomed plan scrolls in its box.
+ await page.locator('#guestPlan').click();
+ await page.locator('#guestPlanDialog[open] #guestPlanViewport svg').waitFor();
+ await page.locator('#guestPlanZoom').click();
+ contained(await scrolling(page),'guestPlanViewport','I: the 3D page at 1440×900');
+ assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
+ await context.close();
+ console.log('PASS the 3D page: «وصف المبنى», Arabic for empty fields, an east stair listed as not applied, the zoom kept in its box');
+}
+
+async function fallback(browser,size){
+ const {context,backend}=await G.guestContext(browser,size,ORIGIN);
+ await context.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(kind,...args){return /webgl/i.test(kind)?null:original.call(this,kind,...args);};});
+ const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(ORIGIN+'/');
+ await page.waitForFunction(()=>document.getElementById('acsGuestFallback')?.dataset.engineState==='unavailable');
+ const local=page.locator('#guestFallbackLocal'),signin=page.locator('#guestFallbackSignin');
+ assert.deepEqual([await local.textContent(),await local.getAttribute('href')],['مسودة مبسطة على جهازك — بدون حساب','/?guest=1&new=1'],'E: the local way, and that it needs no account');
+ assert.deepEqual([await signin.textContent(),await signin.getAttribute('href')],['التصميم بالذكاء الاصطناعي — بعد تسجيل مجاني','/?signin=1'],'E: the AI way, and that it needs a free sign-up');
+ assert.doesNotMatch(await page.locator('#acsGuestFallback').innerText(),/غير متاح/,'E: nothing says generation is unavailable');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,size.name+': the two ways wrap, the page does not widen');
+ assert.equal(await page.locator('#guestFallbackTitle').textContent(),'مخطط المبنى');
+ await page.locator('[data-plan="warehouse"]').click();
+ assert.equal(await page.locator('#guestFallbackTitle').textContent(),'مخطط مناطق مبسّط','H: the warehouse is a simplified zone plan');
+ assert.match(await page.locator('#acsGuestFallbackPlan').getAttribute('aria-label'),/مخطط مناطق مبسّط/);
+ await page.locator('[data-plan="apartment"]').click();
+ assert.equal(await page.locator('#guestFallbackTitle').textContent(),'مخطط المبنى');
+ if(size===DESKTOP){
+  await page.waitForFunction(()=>document.getElementById('guestApartmentDrawing')?.complete&&document.getElementById('guestApartmentDrawing').naturalWidth>0);
+  await page.locator('#guestSheetZoom').click();
+  contained(await scrolling(page),'guestInlinePlan','I: the 2D fallback at 1440×900');
+ }
+ assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
+ await context.close();
+ console.log('PASS '+size.name+' 2D fallback: both ways named with what each needs, no «unavailable», the warehouse a simplified zone plan');
+}
+
+(async()=>{
+ await studio();
+ const browser=await PW.launch();
+ try{
+  await page3d(browser);
+  for(const size of [DESKTOP,PHONE])await fallback(browser,size);
+ }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exit(1);});

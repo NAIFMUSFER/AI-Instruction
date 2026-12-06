@@ -580,8 +580,44 @@ function entranceDirection(text) {
   return [...edges][0];
 }
 
+// «حوش خلفي/أمامي/جانبي» is, in Saudi usage, the open yard on the plot beside the building,
+// not a courtyard inside it (outside test team, launch round 4: «بدرج مركزي وحوش خلفي» was
+// refused with a message about a side or covered courtyard). «فناء خلفي/أمامي» reads the
+// same way; «فناء جانبي» only when the brief puts it outside the building. Internal
+// courtyards («فناء داخلي/وسطي/مفتوح للسماء») keep their own path.
+const yardSides={خلفي:'rear',خلف:'rear',وراء:'rear',ورا:'rear',امامي:'front',امام:'front',قدام:'front',جانبي:'side',جانب:'side',جنب:'side',خارجي:'outside'};
+const yardPattern=new RegExp('(?<![ء-ي])(?:و|ب|ل|ف)?(?:ال)?(حوش|فناء|باحه)\\s+(?:(?:في|من|على)\\s+)?(?:ال)?('+
+  Object.keys(yardSides).sort((a,b)=>b.length-a.length).join('|')+')(?:ه)?(?![ء-ي])','g');
+const outsideCue=/^[^،.\n]{0,30}?(?:خارج\s+(?:ال)?(?:مبنى|عماره|بنايه)|(?:في|من|على)\s+(?:ال)?ارض|للارض|(?:خلف|امام|قدام|بجانب|جنب|جانب)\s+(?:ال)?(?:مبنى|عماره|بنايه))/;
+const yardNegated=/(?:لا\s+(?:يوجد|توجد|اريد|ابي|نبي|يتضمن|يشمل)\s+|بدون\s+|بلا\s*|من دون\s+|دون\s+|احذف\s+|ازل\s+|شيل\s+|ما ابي\s+|(?:no|without)\s+)(?:اي\s*)?$/;
+function yardMatches(text) {
+  const found=[];
+  for(const match of String(text).matchAll(yardPattern)) {
+    const [whole,noun,word]=match, kind=yardSides[word];
+    // «فناء جانبي» may be a light court beside the stair: a yard only when said to be outside.
+    if(noun!=='حوش'&&kind==='side'&&!outsideCue.test(text.slice(match.index+whole.length))) continue;
+    found.push({index:match.index,length:whole.length,kind,noun,negated:yardNegated.test(text.slice(Math.max(0,match.index-24),match.index))});
+  }
+  return found;
+}
+// The yards the visitor asked for, in the order first asked; a removed yard is not one.
+function yardChoice(text) {
+  const kinds=[];
+  for(const item of yardMatches(text)) if(!item.negated&&!kinds.includes(item.kind)) kinds.push(item.kind);
+  return kinds;
+}
+// The text without its yard phrases, so that the courtyard reading never sees them.
+function withoutYards(text) {
+  let out=String(text);
+  for(const item of yardMatches(text).reverse()) out=out.slice(0,item.index)+' '+out.slice(item.index+item.length);
+  return out;
+}
+const yardLabel={rear:'الحوش الخلفي',front:'الحوش الأمامي',side:'الحوش الجانبي',outside:'الحوش'};
+const yardWhere={rear:'خلفه',front:'أمامه',side:'بجانبه',outside:'حوله'};
+
 function courtyardChoice(text,previous=null) {
   const noun='(?:فناء|افنيه|حوش|باحه|courtyard|atrium)';
+  text=withoutYards(text);
   if(!new RegExp(noun).test(text)) return undefined;
   const removed=new RegExp('(?:لا\\s+(?:يوجد|توجد|اريد|يتضمن|يشمل)(?:\\s+(?:بها|فيها|به|فيه))?\\s+|بدون\\s+|بلا\\s*|من دون\\s+|احذف\\s+|ازل\\s+|الغ\\s+|شيل\\s+|ما ابي\\s+|(?:no|without)\\s+)(?:اي\\s*)?(?:ال)?'+noun,'g');
   if(removed.test(text)) {
@@ -593,8 +629,15 @@ function courtyardChoice(text,previous=null) {
   const start=text.search(new RegExp(noun));
   const scope=text.slice(start,start+240).split(/\n/)[0];
   const positive=scope.replace(/(?:غير\s+(?:مسقوف|مغط[ىي])|(?:بلا|بدون|دون)\s+سقف|لا\s+(?:تغلقه|تغطه|تضع)[^،.!\n]{0,50})/g,'');
-  if(/مسقوف|مغط[ىي]|جانبي|امامي|خلفي|سقف\s+زجاجي|covered\s+(?:court|atrium)/.test(positive))
-    unsupported('يدعم هذا التوزيع فناءً مركزياً مفتوحاً للسماء. الفناء الجانبي أو المغطى يحتاج إلى توزيع آخر.');
+  // A refusal names what was asked, never a different request (outside test team, round 4).
+  const kind=positive.match(/مسقوف|مغط[ىي]|سقف\s+زجاجي|covered\s+(?:court|atrium)|جانبي|امامي|خلفي/)?.[0];
+  if(kind) {
+    const used=scope.match(/فناء|افنيه|حوش|باحه|courtyard|atrium/)?.[0];
+    const asked=({حوش:'حوشاً',باحه:'باحةً'}[used]??'فناءً')+' '+
+      ({جانبي:'جانبياً',امامي:'أمامياً',خلفي:'خلفياً'}[kind]??(/سقف\s+زجاجي/.test(kind)?'بسقف زجاجي':'مسقوفاً'));
+    unsupported('طلبت '+asked+'، ويرسم هذا التوزيع فناءً واحداً داخل المبنى، في وسطه ومفتوحاً للسماء. '+
+      (/جانبي|امامي|خلفي/.test(kind)?'إن كان مقصودك ساحة مفتوحة في أرضك '+{جانبي:'بجانب المبنى فاكتب «حوش جانبي»',امامي:'أمام المبنى فاكتب «حوش أمامي»',خلفي:'خلف المبنى فاكتب «حوش خلفي»'}[kind]+'، وإن كان فناءً داخلياً فاكتب «فناء داخلي».':'الفناء المسقوف يحتاج إلى توزيع آخر: صمّمه مع المصمم بالذكاء الاصطناعي بعد تسجيل مجاني.'));
+  }
   if(/(?:حافظ|احتفظ|نفس|دون تغيير|بدون تغيير)[^،.!\n]{0,16}(?:مساحات|ابعاد|مساحه)\s+(?:(?:جميع|كل)\s+)?(?:الغرف|غرف|الشقتين|الشقق)/.test(text))
     unsupported('إضافة الفناء تعيد توزيع الغرف داخل محيط المبنى. لا يمكن تثبيت أبعاد جميع الغرف مع هذا التعديل.');
   const pair=scope.match(new RegExp(decimal+'\\s*(?:مترا?|م)?\\s*(?:[×x*]|في)\\s*'+decimal));
@@ -617,6 +660,100 @@ function courtyardChoice(text,previous=null) {
     origins.every(o=>o==='default')?'default_assumption':'partly_default_assumption';
   return {width:Number(namedWidth?.[1]??pair?.[1]??old?.[2]??4),depth:Number(namedDepth?.[1]??pair?.[2]??old?.[3]??5),size_source,
     sized:Boolean(namedWidth||namedDepth||pair)};
+}
+
+// Where the visitor asked for the stair, the lift, the core or a room the plan fixes
+// (outside test team, launch round 4: «والدرج في الطرف الشرقي» and «في الجهة الغربية» were
+// drawn at the centre with no word). The free draft always puts the shared stair and lift
+// in the middle, between the two flats, and repeats one room layout, mirrored, in each
+// flat: a position that matches is shown as applied, any other as not applied.
+const placeAdjM={N:'الشمالي',E:'الشرقي',S:'الجنوبي',W:'الغربي'}, placeAdjF={N:'الشمالية',E:'الشرقية',S:'الجنوبية',W:'الغربية'};
+// «بجانب الدرج», «خلف الصالة»: a place beside another part of the plan, not in the building.
+const relativeTo='(?!\\s+(?:ال)?(?:درج|سلم|مصعد|مدخل|بهو|شقه|شقق|مجلس|مطبخ|صاله|غرف|غرفه|حمام|ممر))';
+const placeWords=[
+  ['central','(?:بال|في\\s+ال|ب|ال)?(?:مركزي|وسطي|وسط|منتصف)(?:ه)?(?![ء-ي])|(?:بال|في\\s+ال)نص(?![ء-ي])|\\b(?:central|centre|center|middle)\\b'],
+  ['cardinal','(?:ال)?(شمال|شرق|جنوب|غرب)(?:ي(?:ه)?|ا)?(?![ء-ي])|\\b(north|east|south|west)(?:ern)?\\b'],
+  ['street','(?:على|ع|جهه|ناحيه|يطل\\s+على|تطل\\s+على|مطل(?:ه)?\\s+على)\\s*(?:ال)?شارع(?![ء-ي])|(?:على\\s+)?(?:ال)?واجهه(?![ء-ي])|(?:قريب(?:ه)?\\s+من|عند|قرب|جنب|بجانب|جانب)\\s+(?:ال)?مدخل(?![ء-ي])'],
+  ['away','بعيد(?:ه|ا)?\\s+عن\\s+(?:ال)?(?:شارع|مدخل|واجهه)(?![ء-ي])'],
+  ['end','(?:ال)?(?:طرف|نهايه|اقصى|اخر)(?![ء-ي])'],
+  ['back','(?:ال)?(?:خلفي(?:ه)?|خلف|ورا|وراء)(?![ء-ي])'+relativeTo],
+  ['front','(?:ال)?(?:امامي(?:ه)?|امام|قدام)(?![ء-ي])'+relativeTo],
+  ['corner','(?:ال)?(?:زاويه|ركن)(?![ء-ي])'],
+  ['side','(?:ال)?(?:جانبي(?:ه)?|جانب)(?![ء-ي])'+relativeTo],
+  ['right','(?:ال)?يمين(?![ء-ي])'],['left','(?:ال)?يسار(?![ء-ي])'],
+  ['outside','(?:ال)?(?:خارجي(?:ه)?|خارج)(?![ء-ي])']
+];
+const placeAr={end:'طرف المبنى',back:'خلف المبنى',front:'أمام المبنى',corner:'زاوية المبنى',side:'جانب المبنى',
+  right:'يمين المبنى',left:'يسار المبنى',outside:'خارج المبنى',street:'جهة الشارع',away:'مكاناً بعيداً عن الشارع'};
+// The first position said after a noun, inside its own clause.
+function placeIn(scope,{rooms=false}={}) {
+  const seen=[];
+  for(const [kind,source] of placeWords) {
+    // A room is placed against the street or a side of the building; «نافذة خارجية» or
+    // «في طرف الشقة» says nothing the plan could be measured against.
+    if(rooms?!['cardinal','street','away','back','front','central'].includes(kind):(kind==='street'||kind==='away')) continue;
+    const match=new RegExp(source).exec(scope);
+    if(match) seen.push({kind,index:match.index,side:kind==='cardinal'?directions[match[1]]??{north:'N',east:'E',south:'S',west:'W'}[match[2]]:null});
+  }
+  if(!seen.length) return null;
+  // «في الطرف الشرقي»: the side is the request, «الطرف» only names it.
+  const cardinal=seen.find(item=>item.kind==='cardinal');
+  if(cardinal) {
+    const frame=/(?:ال)?طرف(?![ء-ي])/.test(scope)?'الطرف '+placeAdjM[cardinal.side]:'الجهة '+placeAdjF[cardinal.side];
+    return {kind:'cardinal',side:cardinal.side,asked:frame};
+  }
+  const first=seen.filter(item=>item.kind!=='central').sort((a,b)=>a.index-b.index)[0];
+  if(first) return {kind:first.kind,asked:placeAr[first.kind]};
+  return {kind:'central',asked:'الوسط'};
+}
+const coreNoun='(?<![ء-ي])(?:و|ب|ل|ف)?(?:ال)?(?:(بيت\\s+(?:ال)?(?:درج|سلم))|(درج|سلم|مصعد|نواه)(?:ين|ان)?)(?![ء-ي])';
+const clauseEnd=/[،,.؛;!؟?\n:]|\sو(?=[ء-ي])|\s(?:مع|ثم)\s/;
+const negatedBefore=before=>/(?:بدون|بلا|من\s+دون|دون|لا\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)|مافي|ما\s+(?:ابي|نبي))\s*(?:اي\s+)?$/.test(before);
+function corePlaces(t) {
+  const nouns=[...t.matchAll(new RegExp(coreNoun,'g'))].filter(m=>!negatedBefore(t.slice(Math.max(0,m.index-24),m.index)))
+    // «درج المدخل» is the entrance's steps, not the building's stair.
+    .filter(m=>!/^\s*(?:ال)?مدخل/.test(t.slice(m.index+m[0].length)));
+  const found=[];
+  for(let i=0;i<nouns.length;i++) {
+    // «الدرج والمصعد في الوسط»: nouns joined by «و» share the position said after the last.
+    let last=i;
+    while(last+1<nouns.length&&/^\s*$/.test(t.slice(nouns[last].index+nouns[last][0].length,nouns[last+1].index))&&/^و/.test(nouns[last+1][0])) last++;
+    const after=t.slice(nouns[last].index+nouns[last][0].length).slice(0,60);
+    const place=placeIn(after.split(clauseEnd,1)[0]);
+    for(let k=i;k<=last;k++) {
+      const word=nouns[k][2]??'درج';
+      const key=word==='مصعد'?'lift':word==='نواه'?'core':'stair';
+      if(place&&!found.some(item=>item.key===key)) found.push({key,...place});
+    }
+    i=last;
+  }
+  return found;
+}
+const coreLabel={stair:'الدرج',lift:'المصعد',core:'نواة الدرج والمصعد'};
+// Rooms whose place the plan fixes, and where it puts them relative to the street.
+const roomPlaces=[
+  {key:'majlis',label:'المجلس',noun:'مجلس(?!\\s+(?:لل)?(?:حريم|نساء|النساء|السيدات))(?:\\s+(?:ال)?(?:رجال|ضيوف))?',plan:'front',drawn:'على واجهة الشارع قرب مدخل الشقة'},
+  {key:'living',label:'الصالة',noun:'(?:صاله(?:\\s+(?:ال)?(?:معيشه|عائليه|جلوس))?|(?:غرفه\\s+)?(?:ال)?معيشه)(?!\\s+(?:ال)?طعام)',plan:'front',drawn:'على واجهة الشارع في طرف الشقة'},
+  {key:'bedrooms',label:'غرف النوم',noun:'غرف(?:ه)?\\s+(?:ال)?نوم(?:\\s+(?:ال)?(?:رئيسيه|ماستر))?',plan:'back',drawn:'في الخلف بعيداً عن الشارع'},
+  {key:'kitchen',label:'المطبخ',noun:'مطبخ',plan:null},
+  {key:'dining',label:'صالة الطعام',noun:'(?:صاله|غرفه)\\s+(?:ال)?طعام|مقلط',plan:null}
+];
+function roomPlacesIn(t,street) {
+  const found=[];
+  for(const room of roomPlaces) {
+    for(const match of t.matchAll(new RegExp('(?<![ء-ي])(?:و|ب|ل|ف)?(?:ال)?(?:'+room.noun+')(?![ء-ي])','g'))) {
+      if(negatedBefore(t.slice(Math.max(0,match.index-24),match.index))) continue;
+      const scope=t.slice(match.index+match[0].length).slice(0,60).split(clauseEnd,1)[0];
+      const place=placeIn(scope,{rooms:true});
+      if(!place||place.kind==='central') continue;
+      // Relative to the street: the side the plan puts this room on, if any.
+      const toStreet=place.kind==='cardinal'?(place.side===street?'front':place.side===opposite[street]?'back':'other'):
+        place.kind==='street'||place.kind==='front'?'front':place.kind==='away'||place.kind==='back'?'back':'other';
+      found.push({...room,asked:place.asked,applied:Boolean(room.plan)&&toStreet===room.plan});
+      break;
+    }
+  }
+  return found;
 }
 
 // Values the visitor typed in the form: a positive number, or nothing. Never a prefilled default.
@@ -679,16 +816,45 @@ function askFromPlot(plot,a,levels,height,options) {
   const head='ذكرت الأرض فقط. على أرض '+sizeAr(plot.w,plot.d)+' تبقى بعد '+setbackWords(a,{coverage:a.capped})+
     (a.envelope?' مساحة بناء نحو '+sizeAr(left.w,left.d)+'.':' مساحة بناء لا تكفي لمبنى.');
   const proposal=proposedBuilding(a,levels,height,options);
+  // The simplified studio shows the description alone: no field is named there.
+  const where=options.fields===false?' في الوصف':' في الوصف أو في الحقول';
   if(proposal)
     ask(head+' نقترح مبنى '+sizeAr(proposal.width,proposal.depth)+(proposal.largest?'، وهو أكبر ما يرسمه المولّد على جهازك':'')+
-      ': اعتمده، أو اكتب مقاساً آخر في الوصف أو في الحقول.'+(floors?' وكم عدد أدواره شاملة الأرضي؟':''),
+      (options.fields===false?': اكتب في الوصف «عرض المبنى '+metresAr(proposal.width)+' م وعمقه '+metresAr(proposal.depth)+' م»، أو مقاساً آخر.':
+        ': اعتمده، أو اكتب مقاساً آخر'+where+'.')+(floors?' وكم عدد أدواره شاملة الأرضي؟':''),
       ['width','depth',...(floors?['levels']:[])],{proposal:{width:proposal.width,depth:proposal.depth}});
   const fits=a.envelope&&a.envelope.w>=SIZE_RANGE.width[0]&&a.envelope.d>=SIZE_RANGE.depth[0];
   ask(head+(fits?' ولا يتسع هذا المقاس لتوزيع المولّد على جهازك بما طلبت.':
       ' يرسم المولّد على جهازك عمارة بشقتين في كل دور لا يقل عرضها عن 18 م وعمقها عن 22 م، فلا يتسع لها هذا المقاس.')+
     ' صمّمها مع المصمم بالذكاء الاصطناعي بعد تسجيل مجاني، فهو يقرأ وصفك كما كتبته. وإن كانت ارتدادات أرضك أصغر فاكتب عرض المبنى وعمقه'+
-    (floors?' وعدد أدواره شاملة الأرضي':'')+' في الوصف أو في الحقول.',
+    (floors?' وعدد أدواره شاملة الأرضي':'')+where+'.',
     ['width','depth',...(floors?['levels']:[])],{designer:true});
+}
+// The yard the visitor asked for, on the land: the building is kept at the setback of the
+// opposite side so that the open land is on the side asked for. The free draft draws the
+// building alone, so this is said, with the yard's approximate depth, never drawn.
+function yardReading(kind,plot,a,width,depth) {
+  const street=a.street, back=opposite[street], northSouth=street==='N'||street==='S';
+  const along=northSouth?plot.d-depth:plot.w-width, across=northSouth?plot.w-width:plot.d-depth;
+  const sides=cardinalEdges.filter(e=>e!==street&&e!==back);
+  const reading={
+    rear:{edges:[back],depth:along-a.front,placement:'building_at_street_setback',
+      note:'هو ما تتركه الارتدادات من أرضك خلف المبنى: نضع المبنى عند ارتداد الشارع ('+metresAr(a.front)+' م) ليبقى الحوش خلفه'},
+    front:{edges:[street],depth:along-a.other,placement:'building_at_rear_setback',
+      note:'هو ما تتركه الارتدادات من أرضك أمام المبنى: نضع المبنى عند الارتداد الخلفي ('+metresAr(a.other)+' م) ليبقى الحوش أمامه'},
+    side:{edges:sides,depth:across-a.other,placement:'building_at_other_side_setback',
+      note:'هو ما تتركه الارتدادات من أرضك على أحد جانبي المبنى: نضع المبنى عند ارتداد الجانب الآخر ('+metresAr(a.other)+' م) ليبقى الحوش بجانبه'},
+    outside:{edges:[...cardinalEdges],depth:null,placement:'setbacks_around_building',
+      note:'هو ما يبقى من أرضك حول المبنى بعد الارتدادات'}
+  }[kind];
+  const where={rear:'خلف المبنى',front:'أمام المبنى',side:'بجانب المبنى',outside:'حول المبنى'}[kind];
+  const area=round2(plot.w*plot.d-width*depth), metres=reading.depth===null?null:round2(Math.max(0,reading.depth));
+  const none=metres===null?area<1:metres<0.5;
+  const value=none?'لا يترك المبنى أرضاً مفتوحة '+where+' على هذه الأرض':
+    metres===null?'أرض مفتوحة '+where+'، نحو '+metresAr(area)+' م² في مجموعها':
+    'أرض مفتوحة '+where+(kind==='side'?' بعرض':' بعمق')+' نحو '+metresAr(metres)+' م';
+  return {kind,label:yardLabel[kind],edges:reading.edges,depth_m:metres,area_m2:area,placement:reading.placement,
+    value,note:reading.note+'. ترسم المسودة المبنى وحده، لا الحوش ولا السور.',warn:none};
 }
 // A drawn building measured against what the land leaves: shown on «فهمنا» and kept
 // with the model's assumptions, never left unsaid.
@@ -709,12 +875,14 @@ function setbackReading(plot,a,width,depth) {
     value:text.value,note:text.note,warn:status!=='within'};
 }
 
-export function apartmentFromBrief(text,form={}) {
+// fields:false is the simplified studio's description alone: its questions never point
+// to size fields it does not show (outside test team, round 4).
+export function apartmentFromBrief(text,form={},{fields=true}={}) {
   const t=normalize(text);
   if(!/(?:عماره|عمار[هة]|مبنى\s+سكني|بنايه\s+سكنيه|apartment\s+building|residential\s+building)/.test(t.slice(0,260))) return null;
   if(/^(?:صمم\s+|انشئ\s+|ابن\s+)?(?:مستودع|مصنع|فيلا|مدرسه)/.test(t.trim())) return null;
-  const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t);
-  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,understanding});
+  const understanding={}, entrance=entranceDirection(t), courtyard=courtyardChoice(t), yards=yardChoice(t);
+  const model=buildRequestedApartment(t,formValues(form),{entrance,courtyard,yards,understanding,fields});
   const meta=model.meta.acs_apartment;
   understanding.entrance={value:meta.street_edge,source:entrance===undefined?'assumed':'text'};
   understanding.courtyard=courtyard?{value:{w:courtyard.width,d:courtyard.depth},source:courtyard.sized?'text':'assumed_size'}:
@@ -728,6 +896,7 @@ export function apartmentFromBrief(text,form={}) {
 }
 
 const sideAr={N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
+export const FIXED_DRAFT='درج ومصعد مشتركان في الوسط بين الشقتين، شقتان في كل دور، ثلاث غرف نوم لكل شقة، وتوزيع الغرف نفسه في كل شقة';
 const floorsAr=n=>n===1?'دور واحد':n===2?'دوران':n+(n<=10?' أدوار':' دوراً');
 const flatsAr=n=>n===2?'شقتان':n+(n<=10?' شقق':' شقة');
 const metresAr=n=>String(Number(n.toFixed(2)));
@@ -755,10 +924,16 @@ export function apartmentConfirmation(model) {
   rows.push({key:'bedrooms',label:'غرف النوم',value:'3 في كل شقة',note:u.bedrooms.source==='assumed'?'لم تحدد عددها':null,assumed:u.bedrooms.source==='assumed'});
   rows.push({key:'entrance',label:'المدخل',value:'من '+sideAr[a.street_edge],
     note:u.entrance.source==='assumed'?'لم تحدد الجهة؛ يمكنك تغييرها بعد الرسم':null,assumed:u.entrance.source==='assumed'});
+  // A position the visitor asked for that the plan already has (round 4, A).
+  for(const place of u.places||[]) rows.push({key:place.key,label:place.label,value:place.value,note:null,assumed:false});
   const court=u.courtyard;
   rows.push({key:'courtyard',label:'الفناء',
     value:court.value?'فناء مفتوح للسماء '+metresAr(court.value.w)+' × '+metresAr(court.value.d)+' م':'لا يوجد',
     note:court.source==='assumed_size'?'لم تحدد مقاسه':null,assumed:court.source==='assumed_size'});
+  // A yard on the land (round 4, B): its approximate depth, never drawn.
+  for(const yard of u.yards||[]) rows.push({key:'yard_'+yard.kind,label:yard.label,value:yard.value,note:yard.note,assumed:false,warn:yard.warn});
+  // What the free draft always draws, so that a request the reading misses is no surprise.
+  rows.push({key:'fixed',label:'ثابت في المسودة المجانية',value:FIXED_DRAFT,note:null,assumed:false});
   // Requests the local generator cannot honour yet: the visitor sees them before drawing.
   const notDrawn=(u.not_drawn||[]).map(item=>item.text);
   return {title:'فهمنا:',rows,notDrawn,assumed:rows.filter(row=>row.assumed).length,warned:rows.filter(row=>row.warn).length};
@@ -818,6 +993,22 @@ function buildRequestedApartment(t,form,options) {
   const notDrawn=[];
   // In a brief the visitor sees these in «فهمنا» before drawing; a revision has no card, so it still refuses.
   const cannotDraw=(key,text,refusal)=>{ if(brief) { if(!notDrawn.some(item=>item.key===key)) notDrawn.push({key,text}); } else unsupported(refusal); };
+  // A position for the stair, lift or core, or for a room the plan fixes: shown as applied
+  // when the plan already has it there, listed as not applied otherwise (round 4, A).
+  const placesApplied=[], street=options.entrance??'N';
+  for(const place of corePlaces(t)) {
+    const label=coreLabel[place.key];
+    if(place.kind==='central') placesApplied.push({key:'place_'+place.key,label:'موقع '+label,value:'في الوسط بين الشقتين، كما طلبت'});
+    else cannotDraw('place_'+place.key,'موقع '+label+': طلبت '+place.asked+'، وتضع المسودة المجانية الدرج والمصعد في وسط المبنى دائماً. '+
+      (place.key==='core'?'لنقلها':'لنقله')+' صمّم مع المصمم بالذكاء الاصطناعي',
+      'تضع المسودة المجانية الدرج والمصعد في وسط المبنى دائماً؛ نقل '+label+' إلى '+place.asked+' يحتاج إلى المصمم بالذكاء الاصطناعي.');
+  }
+  for(const room of roomPlacesIn(t,street)) {
+    if(room.applied) placesApplied.push({key:'place_'+room.key,label:'موقع '+room.label,value:room.drawn+'، كما طلبت'});
+    else cannotDraw('place_'+room.key,'موقع '+room.label+': طلبت '+room.asked+'، وتثبّت المسودة المجانية مواقع الغرف في كل شقة وتعكسها بين الشقتين. '+
+      (room.key==='bedrooms'?'لتحديد موقعها':'لتحديد موقعه')+' صمّم مع المصمم بالذكاء الاصطناعي',
+      'تثبّت المسودة المجانية مواقع الغرف في كل شقة؛ وضع '+room.label+' حيث طلبت ('+room.asked+') يحتاج إلى المصمم بالذكاء الاصطناعي.');
+  }
   const otherBedrooms=bedroomCounts.find(n=>n!==3);
   if(otherBedrooms!==undefined)
     cannotDraw('bedrooms','غرف النوم: طلبت '+otherBedrooms+'، ويرسم المخطط المحلي 3 غرف نوم في كل شقة','يدعم هذا التوزيع ثلاث غرف نوم في كل شقة. يلزم توزيع آخر لعدد غرف النوم المطلوب.');
@@ -906,11 +1097,25 @@ function buildRequestedApartment(t,form,options) {
     const example=!sizeAsked?'':allowance?' تبقى على الأرض بعد '+setbackWords(allowance,{coverage:allowance.capped})+' مساحة نحو '+sizeAr(left.w,left.d)+'.':
       plot?' اكتب مقاس المبنى بعد الارتدادات؛ يرسم المولّد على جهازك من 18 × 22 م إلى 32 × 36 م.':' مثل: عرض المبنى ٢٠ م وعمقه ٢٥ م.';
     const unitsHint=levels===undefined&&totalsStated.length?' ذكرت '+totalsStated[0]+' شقق، والمخطط المحلي يضع شقتين في كل دور.':'';
-    ask((plot||size.plotMentioned)&&sizeAsked?'ذكرت الأرض فقط. '+sizeAsked+floorsAsked+'؟'+example+unitsHint:sizeAsked+floorsAsked+'؟'+example+unitsHint,missing);
+    const write=options.fields===false?' اكتب ذلك في الوصف.':'';
+    ask(((plot||size.plotMentioned)&&sizeAsked?'ذكرت الأرض فقط. '+sizeAsked+floorsAsked+'؟'+example+unitsHint:sizeAsked+floorsAsked+'؟'+example+unitsHint)+write,missing);
   }
   if(plot&&(width>plot.w+1e-9||depth>plot.d+1e-9))
     unsupported('المبنى ('+width+' × '+depth+' م) أكبر من الأرض ('+plot.w+' × '+plot.d+' م). صحّح أبعاد المبنى أو الأرض.');
+  // A yard on the plot (round 4, B): the open land the setbacks leave on that side,
+  // with its depth when the land is known; listed as not drawn when it is not.
+  const yards=[];
+  const land=options.yards?.length&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels):null;
+  for(const kind of options.yards||[]) {
+    if(land) yards.push(yardReading(kind,plot,land,width,depth));
+    else cannotDraw('yard_'+kind,yardLabel[kind]+': ترسم المسودة المبنى وحده؛ يبقى الحوش في أرضك '+yardWhere[kind],
+      yardLabel[kind]+': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[kind]+'.');
+  }
   const model=design(width,depth,levels,height,'local_brief',options);
+  if(yards.length) {
+    model.meta.acs_apartment.yards=yards.map(({kind,edges,depth_m,area_m2,placement})=>({kind,edges,depth_m,area_m2,placement}));
+    for(const yard of yards) model.meta.acs_apartment.assumptions.push(yard.label+': '+yard.value+'. '+yard.note);
+  }
   if(notDrawn.length) model.meta.acs_apartment.assumptions.push('لم يُرسم لأنه غير مدعوم في المولّد المحلي بعد: '+notDrawn.map(item=>item.text).join('؛ ')+'.');
   // The building against what the land leaves after the default setbacks: said on «فهمنا»,
   // and kept with the drawing's assumptions when it does not fit them.
@@ -924,6 +1129,8 @@ function buildRequestedApartment(t,form,options) {
     levels:{value:levels,ground,...(chosen.levels?{chosen:true}:{})},
     plot:plot?{...(plot.area!==undefined&&plot.w===undefined?{area:plot.area}:{w:plot.w,d:plot.d}),source:plot.source}:null,
     setbacks,
+    places:placesApplied,
+    yards:yards.map(({kind,label,value,note,warn})=>({kind,label,value,note,warn})),
     units:{per_floor:2,total:2*levels,source:unitsStated?'text':'assumed'},
     bedrooms:{per_unit:3,source:bedroomsStated?'text':'assumed'}
   });
@@ -934,6 +1141,9 @@ export function apartmentFromRevision(text,currentModel) {
   const prior=currentModel?.meta?.acs_apartment;
   if(prior?.schema!=='acs.local-apartment/1') unsupported('أنشئ أولاً عمارة سكنية محلية حتى تتمكن من تعديل مخططها.');
   const t=normalize(text), courtyard=courtyardChoice(t,prior.courtyard), entrance=entranceDirection(t);
+  // A yard is the land beside the building, never part of this drawing: said by name.
+  const yard=yardChoice(t)[0];
+  if(yard) unsupported(yardLabel[yard]+': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[yard]+'. يمكنك في هذا التعديل تغيير الفناء الداخلي أو جهة المدخل.');
   if(courtyard===undefined && entrance===undefined)
     unsupported('يمكنك تعديل الفناء أو تحديد جهة المدخل الرئيسي. اختر التعديل المطلوب أو اكتب وصفاً جديداً للمبنى.');
   if(/(?:احذف|ازل|الغ|شيل|اضف|ضيف|زد|زيد|زود|نقص|انقل|حرك|غير|بدل|وسع|كبر|صغر|قلل|ارفع|خفض)\s+(?:لي\s+)?(?:ال)?(?:غرف|غرفه|مجلس|مطبخ|درج|سلم|مصعد|دورا?|طابقا?|ادوار|طوابق|شقه|شقق|حمام|نافذه|نوافذ)/.test(t))
