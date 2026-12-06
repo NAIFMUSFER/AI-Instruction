@@ -997,7 +997,7 @@ jobs:
           retention-days: 30
 
   # The 3D viewers' browser suites (the member's model tools, realism, photoreal, stairs,
-  # context objects, surface textures), run beside delivery-critical so neither reaches its
+  # context objects, surface textures, the visitor's roof view and taps), run beside delivery-critical so neither reaches its
   # time limit. The same setup: they build approved models with the backend's Python.
   delivery-critical-viewers:
     name: Delivery critical journeys · 3D viewers
@@ -1055,7 +1055,9 @@ jobs:
             tests/remediation/test_photoreal_album_video_browser.cjs \
             tests/remediation/test_stairs_approved_browser.cjs \
             tests/remediation/test_context_objects_browser.cjs \
-            tests/remediation/test_surface_textures_browser.cjs
+            tests/remediation/test_surface_textures_browser.cjs \
+            tests/remediation/test_guest_roof_view.cjs \
+            tests/remediation/test_guest_tap_gesture.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

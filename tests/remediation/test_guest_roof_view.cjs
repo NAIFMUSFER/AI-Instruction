@@ -8,10 +8,15 @@ const ORIGIN='https://acs-guest-roof.test';
 const meshes=page=>page.evaluate(async()=>{
  const live=await import('/app/ui/workspace-ui-wiring.js');
  const roof=new Set(window.ACS.exportModel().levels.filter(l=>l.kind==='roof').map(l=>'F'+l.index));
- let roofShown=0,roofTotal=0,otherShown=0;
- for(const layer of Object.values(live.registry))for(const m of layer.meshes){
-  if(roof.has(m.userData.floor)){roofTotal++;if(m.visible)roofShown++;}else if(m.visible)otherShown++;}
- return {roofShown,roofTotal,otherShown};
+ // The design's light points: while a ceiling is drawn the staging hangs its fittings
+ // there and the plain markers step aside; a view opened from above (the roof off)
+ // takes the ceilings away and shows the markers instead. They are counted apart.
+ let roofShown=0,roofTotal=0,otherShown=0,lightShown=0,lightTotal=0;
+ for(const [name,layer] of Object.entries(live.registry))for(const m of layer.meshes){
+  if(roof.has(m.userData.floor)){roofTotal++;if(m.visible)roofShown++;}
+  else if(name==='LIGHT'){lightTotal++;if(m.visible)lightShown++;}
+  else if(m.visible)otherShown++;}
+ return {roofShown,roofTotal,otherShown,lightShown,lightTotal};
 });
 async function openModelTab(page,size){
  if(size.hasTouch&&await page.locator('#panelToggle').getAttribute('aria-expanded')!=='true')await L.press(page,size,'#panelToggle');
@@ -39,6 +44,7 @@ async function run(){
    const hidden=await meshes(page);
    assert.equal(hidden.roofShown,0,size.name+': no roof mesh is drawn');
    assert.equal(hidden.otherShown,shown.otherShown,size.name+': every occupied floor stays visible');
+   assert.ok(hidden.lightTotal>0&&hidden.lightShown===hidden.lightTotal,size.name+': with the ceilings gone, every light point shows as its marker');
    assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),model,size.name+': the design keeps its roof');
    assert.equal(await page.locator('#localRoofRestore').count(),0,'nothing to restore: the roof was never removed');
    const [download]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>document.getElementById('bJson').click())]);
