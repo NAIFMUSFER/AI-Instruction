@@ -1560,9 +1560,9 @@ function warehouseTemplate(W,D,opt){
     if(id==='inventory_office'){ ex.windows=[{edge:'W',offset:oh*0.8,width:Math.min(4,oh*0.4),sill:0.9,height:1.8}];
       ex.stations=[{kind:'desk',x:1,z:1,count:4,pitch:2.6,dir:'x'}]; ex.points.push(P('monitor',adm/2,0.6)); }
     if(id==='it_server_room') ex.points.push(P('server',3,1),P('server',6,1),P('server',9,1),P('network',1,oh/2,0.40));
-    if(id==='meeting_room') ex.furniture=[{name:'table',x:adm/2,z:oh/2,w:Math.min(4,adm*0.5),d:1.4,h:0.75,mat:'furn'}];
-    if(id==='rest_area') ex.furniture=[{name:'counter',x:adm/2,z:0.7,w:adm*0.5,d:0.7,h:0.9,mat:'counter'},
-      {name:'sofa',x:adm*0.7,z:oh-1,w:2.4,d:0.8,h:0.8,mat:'furn_soft'}];
+    // The meeting room and the rest area are furnished by what they are (the furnished show
+    // gives a meeting table with its chairs and a screen, and a staff canteen): the bare table,
+    // counter and sofa drawn here the older way stood alone in rooms 16 m long.
     if(id==='lockers') ex.stations=[{kind:'locker',x:0.6,z:0.4,count:Math.floor(adm/0.98),pitch:0.98,dir:'x'}];
     Z(id,[sx,oz,adm,oh],role,ex); oz+=oh;
   });
@@ -2324,7 +2324,6 @@ function warehouseFromText(txt, W, D, opt){
                 P('outlet',1.5,hz-0.4,0.40),P('switch',admW*0.3,hz-0.6,1.20)]};
       if(f.id==='it_server_room') ex.points.push(P('server',2,1),P('server',4,1),P('network',1,hz/2,0.40));
       if(f.id==='lockers') ex.stations=[{kind:'locker',x:0.6,z:0.4,count:Math.max(3,Math.floor(admW/0.98)),pitch:0.98,dir:'x'}];
-      if(f.id==='meeting_room') ex.furniture=[{name:'table',x:admW/2,z:hz/2,w:Math.min(3.4,admW*0.6),d:1.3,h:0.75,mat:'furn'}];
       if(f.id==='inventory_office'){ ex.stations=[{kind:'desk',x:1,z:1,count:Math.max(2,Math.floor(admW/2.6)),pitch:2.6,dir:'x'}];
         ex.windows=[{edge:inner,offset:whQ(hz*0.8),width:whQ(Math.min(3,hz*0.35)),sill:0.9,height:1.6}]; }
       const room=Object.assign({id:f.id,name:f.ar,rect:[ax,i*hz,admW,hz].map(whQ),role:f.role},ex);
