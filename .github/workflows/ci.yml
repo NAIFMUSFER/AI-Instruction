@@ -304,6 +304,12 @@ jobs:
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "stairs in the three walks" --runner "node" \
                    tests/remediation/test_walk_stairs_browser.cjs || rc=1
+          # Launch test round 3 (L3-9, L3-18, L3-20, task #86): the eye a step back from a wall and
+          # the view legible there, a walking pace and a proportional pad, Esc, no lurch after a busy
+          # page, in the visitor's and the approved model's walks (about 3 minutes).
+          ACS_WALK_R3_OUTPUT=logs/walk-r3 bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "walks at a wall, their pace, Esc and the first press" --runner "node" \
+                   tests/remediation/test_walk_r3_browser.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
