@@ -867,6 +867,7 @@ jobs:
             tests/remediation/test_plan_http_command_boundary.py \
             tests/remediation/test_plan_pdf_export.py \
             tests/remediation/test_site_features_drawings.py \
+            tests/remediation/test_showcase_plan_preview.py \
             tests/remediation/test_geometry_delivery.py \
             tests/remediation/test_gltf_compact_layout.py \
             tests/remediation/test_geometry_independent_readers.py \
@@ -886,6 +887,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/build_guest_schematics.py --check
+          python tools/build_showcase_plan_preview.py --check
           python tools/build_requirement_metrics.py
           python tools/build_bim_browser.py
           python tools/build_runtime_browser.py

@@ -192,6 +192,43 @@ async function run(browser, width) {
     assert.match(land.question, /ذكرت الأرض فقط/);
     assert.match(land.question, /بعد الارتدادات/);
     assert.equal(await page.evaluate(() => window.ACS.exportModel()), null);
+
+    // Launch round 3, L3-3 and L3-20: the tester's 20 × 25 m plot. The question says what the
+    // default setbacks leave (16 × 20 m) and the way on, never the plot as the example, and it
+    // is shown once: the status line under the form only points to the card.
+    await open(page);
+    const plotBrief = 'أبغى عمارة سكنية في الرياض على أرض 20 في 25 متر، ثلاثة أدوار، في كل دور شقتين، كل شقة فيها 3 غرف نوم وصالة ومطبخ و3 حمامات، والشارع من الجنوب';
+    await generate(page, plotBrief);
+    const tight = await card(page, 'question');
+    assert.match(tight.question, /16 × 20 م/);
+    assert.doesNotMatch(tight.question, /٢٠ م وعمقه ٢٥ م/);
+    assert.equal(await page.locator('#guestConfirmDesigner').getAttribute('href'), '/?signin=1');
+    const status = await page.locator('#status').textContent();
+    assert.ok(!status.includes('ذكرت الأرض فقط') && status.includes('البطاقة'), 'the question is shown once, the status points to it: ' + status);
+    await page.screenshot({ path: path.join(out, width + '-plot-setbacks.png') });
+    // The size the setbacks leave, which this layout cannot draw: said plainly, with the invitation.
+    await generate(page, plotBrief, { bldW: 16, bldD: 20 });
+    await page.locator('#guestDesignerInvite').waitFor();
+    assert.match(await page.locator('#guestFeedback').textContent(), /فلا يرسم مبنى 16 × 20 م/);
+    assert.doesNotMatch(await page.locator('#guestFeedback').textContent(), /أدخل أبعاد المبنى الخارجية/);
+    // A building equal to the plot: «فهمنا» flags that it leaves no setbacks.
+    await open(page);
+    await generate(page, plotBrief, { bldW: 20, bldD: 25 });
+    summary = await card(page, 'confirm');
+    assert.match(summary.rows.setbacks.text, /يغطي الأرض كلها/);
+    assert.equal(await page.locator('#guestConfirmRows li[data-key="setbacks"] .guest-confirm-warn').textContent(), 'تنبيه');
+    // A plot with room: one tap approves the proposed size, then «فهمنا» before drawing.
+    await open(page);
+    await generate(page, 'عمارة سكنية على أرض ٢٥×٣٠ م، ثلاث أدوار');
+    const offer = await card(page, 'question');
+    assert.match(offer.question, /نقترح مبنى 21 × 23 م/);
+    await onScreen(page, '#guestConfirmProposal', viewport);
+    await page.locator('#guestConfirmProposal').click();
+    summary = await card(page, 'confirm');
+    assert.match(summary.rows.building.text, /عرض 21 م × عمق 23 م/);
+    assert.match(summary.rows.setbacks.text, /ضمن المساحة/);
+    assert.equal(await page.evaluate(() => window.ACS.exportModel()), null, 'nothing is drawn before «ارسم»');
+    await page.screenshot({ path: path.join(out, width + '-proposal.png') });
     assert.deepEqual(errors, []);
     report.result = 'PASS';
   } catch (error) {

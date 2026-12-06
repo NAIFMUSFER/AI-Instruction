@@ -2105,7 +2105,7 @@ document.getElementById('genText').onclick=()=>{
     statusEl.textContent=localGenerationError(error);
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,message:statusEl.textContent,
       question:error.question===true,missing:error.missing||[],conflicts:error.conflicts||[],
-      unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED'}}));
+      unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED',proposal:error.proposal||null,designer:error.designer===true}}));
   };
   try {
     const candidate=buildLocal(txt,W,D,nF);
