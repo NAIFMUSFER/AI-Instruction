@@ -189,6 +189,22 @@ for(const[type,rooms]of Object.entries(TYPES)){
 }
 console.log('PASS staging types: hotel, school, mosque and office rooms dressed for their use');
 
+// A warehouse's staff rest room is its canteen, a counter and tables; the locker room keeps its
+// lockers. The visitor's warehouse example draws neither its meeting room nor its rest area the
+// older way any more (a bare table, a counter and a sofa stood alone in rooms 16 m long), so both
+// are dressed for their use.
+const restDepot=one('warehouse',[room('rest','استراحة الموظفين','staff',[0,0,16,4.9],[door('W',2.45)]),
+  room('lock','خزائن الملابس','staff',[0,4.9,16,3.5],[door('W',1.75)]),room('meet','غرفة اجتماعات','admin',[0,8.4,16,4.2],[door('W',2.1)])]);
+const depotKinds=kindsIn(restDepot);
+assert.equal(depotKinds.rest.kind,'restaurant','the rest area is a canteen');
+assert.ok(depotKinds.rest.has.has('counter')&&depotKinds.rest.has.has('table_set')&&!depotKinds.rest.has.has('locker'),'a counter and tables, no lockers: '+[...depotKinds.rest.has]);
+assert.equal(depotKinds.lock.kind,'staff');assert.ok(depotKinds.lock.has.has('locker'),'the locker room keeps its lockers');
+assert.ok(depotKinds.meet.has.has('meeting_table'),'the meeting room has its table and chairs');
+const viewerSrc=fs.readFileSync(new URL('../../public/app/core/viewer.js',import.meta.url),'utf8');
+assert.ok(!/id===['"]meeting_room['"]\)\s*ex\.furniture/.test(viewerSrc)&&!/id===['"]rest_area['"]\)\s*ex\.furniture/.test(viewerSrc)&&!/f\.id===['"]meeting_room['"]\)\s*ex\.furniture/.test(viewerSrc),
+  'the warehouse example draws no older-way furniture in its meeting room or rest area');
+console.log('PASS staging warehouse rooms: the rest area a canteen, the locker room its lockers, the meeting room its table');
+
 // --------------------------------------------------------------- the meshes ----
 assert.equal(STAGING_VERSION,'acs-staging/1');
 const staging=createStaging(plan,{seed:7,name:'PQ_GUEST_STAGING'});

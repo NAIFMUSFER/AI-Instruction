@@ -154,6 +154,9 @@ export function spaceKind(room,buildingType=''){
     else if(/دور[ةه]\s*مياه|\btoilet|\bwc\b|powder|restroom/i.test(`${role} ${name}`)&&!/حمام|bath/i.test(name))kind='wc_room';
   }
   if(kind==='entrance'&&MOSQUE.test(type))kind='shoes';
+  // a staff room that is the staff's rest room is their canteen: a counter and tables to sit at,
+  // not a second row of lockers beside the locker room
+  if(kind==='staff'&&/استراح|break\s*room|canteen|كافتيري|كافيتري|مقصف/i.test(name))kind='restaurant';
   if(industrial&&kind&&!INDUSTRIAL_DRESSED.has(kind))return null;
   return kind??null;
 }
