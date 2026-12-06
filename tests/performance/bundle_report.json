@@ -398,8 +398,8 @@
     ],
     "first_party_dynamic_import_count": 45,
     "first_party_module_count": 73,
-    "first_party_total_bytes": 3512010,
-    "guest_route_additional_bytes": 2036301,
+    "first_party_total_bytes": 3513202,
+    "guest_route_additional_bytes": 2037493,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
       "public/app/core/apartment-door-pairs.mjs",
@@ -447,7 +447,7 @@
       "pct_of_first_party_js": 7.73
     },
     "largest_module_pct_of_first_party_js": 7.73,
-    "lazy_bytes": 2779807,
+    "lazy_bytes": 2780999,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -544,7 +544,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 45 module(s) totalling 2779807 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by exactly one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry. The measured set and the declared set agree. 58 dynamic import() call(s) exist in total, 45 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 45 module(s) totalling 2780999 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by exactly one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry. The measured set and the declared set agree. 58 dynamic import() call(s) exist in total, 45 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 271556,
@@ -640,7 +640,7 @@
         "gzip_bytes": 29646,
         "loaded": "viewer-route",
         "path": "public/app/render/realism.mjs",
-        "pct_of_first_party_js": 2.39
+        "pct_of_first_party_js": 2.38
       },
       {
         "bytes": 81015,
@@ -779,6 +779,14 @@
         "pct_of_first_party_js": 0.87
       },
       {
+        "bytes": 27323,
+        "group": "render",
+        "gzip_bytes": 10366,
+        "loaded": "local-route",
+        "path": "public/app/render/guest-presentation.mjs",
+        "pct_of_first_party_js": 0.78
+      },
+      {
         "bytes": 27186,
         "group": "core",
         "gzip_bytes": 9074,
@@ -793,14 +801,6 @@
         "loaded": "eager",
         "path": "public/app/ui/residential-options.mjs",
         "pct_of_first_party_js": 0.76
-      },
-      {
-        "bytes": 26131,
-        "group": "render",
-        "gzip_bytes": 9897,
-        "loaded": "local-route",
-        "path": "public/app/render/guest-presentation.mjs",
-        "pct_of_first_party_js": 0.74
       },
       {
         "bytes": 24950,
@@ -1233,7 +1233,7 @@
     "sha256": "5e26f98f8cf99b6e555de5d5a26340564d30ff12f9a10a1a51c3a17424934375",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55895 byte shell and the application JavaScript (3512010 bytes) lives in 73 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55895 byte shell and the application JavaScript (3513202 bytes) lives in 73 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,
