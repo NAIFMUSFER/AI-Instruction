@@ -179,11 +179,48 @@ def owner_words(text: str, model: dict | None = None) -> str:
     return re.sub(r'\s{2,}', ' ', out).strip(' ،؛:')
 
 
+_JSON_OPEN = re.compile(r'\{\s*"')
+_JSON_REASON = re.compile(r'"reason"\s*:\s*"((?:[^"\\]|\\.)*)')
+
+
+def plain_reason(text) -> str:
+    """A reply's reason as the owner reads it, never JSON (launch test round 4, L4-2).
+
+    Live job a9daa457 showed «…بانتظار تحديد الشقة المقصودة.؛: {"kind": "unclear", "reason":
+    "يوجد مطبخان في الدور المذك…» in the status line and the card: the model had put its
+    outcome object in an assumption line too. An object is dropped where the line says
+    something of its own; a line that is only an object gives its "reason" words."""
+    if not isinstance(text, str):
+        return ''
+    out = text
+    for _ in range(8):
+        found = _JSON_OPEN.search(out)
+        if not found:
+            break
+        start = found.start()
+        try:
+            value, length = json.JSONDecoder().raw_decode(out[start:])
+            end = start + length
+            said = value.get('reason') if isinstance(value, dict) else None
+            inner = said.strip() if isinstance(said, str) else ''
+        except ValueError:          # cut off (the reason is kept to 200 characters): the rest goes
+            end = len(out)
+            cut = _JSON_REASON.search(out[start:])
+            inner = cut.group(1).strip().rstrip('…').strip() + '…' if cut and cut.group(1).strip() else ''
+        before = out[:start].rstrip(' :،؛,')
+        out = before + ('' if before.strip(' .') else inner) + out[end:]
+    out = re.sub(r'[{}\[\]"]', '', out)
+    out = re.sub(r'\.\s*[؛:،]+', '.', out)
+    out = re.sub(r'\s+([،؛:.!?])', r'\1', out)
+    out = re.sub(r'[؛:،\s]+$', '', out)
+    return re.sub(r'\s{2,}', ' ', out).strip()
+
+
 def chat_unchanged_message(reason: str | None = None) -> str:
     """Owner text for a chat edit whose reply left the plan as it was."""
     text = ('لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب '
             'أو النوافذ، فلم نحسب طلبك منفّذًا.')
-    reason = owner_words(reason) if reason else None
+    reason = owner_words(plain_reason(reason)) if reason else None
     if reason:
         text += ' وذكر في رده: «' + reason + '».'
     return text
@@ -339,8 +376,8 @@ def _new_assumptions(before: dict, candidate: dict) -> str | None:
         values = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
         return [v.strip() for v in values if isinstance(v, str) and v.strip()]
     known = set(lines(before))
-    added = [v for v in lines(candidate) if v not in known]
-    text = owner_words('؛ '.join(dict.fromkeys(added)), before)
+    added = [plain_reason(v) for v in lines(candidate) if v not in known]
+    text = owner_words('؛ '.join(dict.fromkeys(v for v in added if v)), before)
     if not text:
         return None
     return text if len(text) <= _REASON_MAX_CHARS else text[:_REASON_MAX_CHARS - 1].rstrip() + '…'
@@ -356,7 +393,7 @@ def reject_unchanged_chat_candidate(before: dict, candidate: dict, outcome: dict
     if canonical(a) == canonical(b):
         reason = _new_assumptions(before, candidate)
         if not reason and outcome and outcome.get('reason'):
-            text = owner_words(outcome['reason'], before)
+            text = owner_words(plain_reason(outcome['reason']), before)
             reason = text if len(text) <= _REASON_MAX_CHARS else text[:_REASON_MAX_CHARS - 1].rstrip() + '…'
         said = outcome.get('kind') if outcome else None
         raise ChatEditUnchanged(reason, 'no_space' if said == 'proposed_size' else said)

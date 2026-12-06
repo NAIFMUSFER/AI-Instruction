@@ -231,7 +231,8 @@ class FailingReviewFixture(unittest.TestCase):
         blocking, advisory = P.check(REVIEW_MODEL, self.rules())
         doors = [f for f in blocking if f['code'] == 'PLOT_UPPER_EXTERIOR_DOOR']
         self.assertEqual(len(doors), 1)                     # floors 1 and 2 share one layout
-        self.assertIn('الأدوار 1، 2', doors[0]['message'])
+        # The storey list's words (launch test round 4, L4-2), never «الأدوار 1، 2».
+        self.assertIn('(الدور الأول والدور الثاني)', doors[0]['message'])
         self.assertEqual(doors[0]['room_ref'][1], 'residential_2_lobby')
         self.assertIn('PLOT_UPPER_ENTRANCE_LOBBY', codes(advisory))
 

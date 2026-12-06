@@ -10,6 +10,8 @@ import './core/plan-review-packet.mjs';
 import './core/plan-labels.mjs';
 /* Room sizes are clear between the wall faces unless said centreline (owner 2026-12-01). */
 import './core/room-dimensions.mjs';
+/* Which room a written edit means, asked on the page before the paid request (launch round 4). */
+import './core/chat-target.mjs';
 /* The 3D viewer route (ui/approved-viewer.mjs, its realism layer, album views
    and frame bounds, and three.js under them) is not imported here: ui/connected-workspace.mjs
    loads it with import() when 3D is opened, so a failed load of three cannot stop
