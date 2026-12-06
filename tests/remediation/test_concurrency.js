@@ -168,7 +168,7 @@ console.log('\n== §7 — تعدّد الألسنة: مالك واحد محدَ�
   chk('when a second tab appears the FIRST claimant still owns the project',
       o.owner_id==='tab_a' && o.tabs===2, o);
   chk('the owning tab is told it owns it, and how many others are open',
-      o.is_self===true && o.ar.indexOf('هذا اللسان هو صاحب المشروع')>=0, o.ar);
+      o.is_self===true && o.ar.indexOf('هذه النافذة هي التي تحفظ تعديلات المشروع')>=0, o.ar);
   /* من منظور اللسان الثاني */
   let s2={self_id:'tab_b', tabs:JSON.parse(JSON.stringify(s.tabs))};
   const o2=K.tabOwner(s2,'default',NOW+1000);
