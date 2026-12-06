@@ -7,8 +7,12 @@
 //         outside the entrance door, facing it. It begins there now, by the same rule, and
 //         W walks in through the door.
 //   L3-8  the overview stood some 140 m off on a phone; «المدخل» looked at the plot wall a
-//         few metres away.
-// Without building.json the walk starts at the designer's «المدخل» camera, stepped onto the plot.
+//         few metres away. (c) Its rooms stood empty where the visitor's tour furnishes
+//         them; they are furnished now by the tour's rules (the shared staging), as
+//         presentation: disclosed, hidden by «أثاث (للعرض)», holding the walk only while
+//         shown, never in the model's measurements.
+// Without building.json the walk starts at the designer's «المدخل» camera, stepped onto the
+// plot, and nothing is furnished; nor where the building.json does not lie over the model.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'),PW=require('../../tools/pw_chromium.js');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
@@ -42,17 +46,22 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
     return route.fulfill({contentType:file.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file)});
   });
   await page.goto('https://designer-entrance.test/');
-  const show=withBuilding=>page.evaluate(async ([bytes,building])=>{
+  const show=given=>page.evaluate(async ([bytes,building])=>{
     window.dispose?.();
     const {showDesignerModel}=await import('/app/ui/approved-viewer.mjs');
     window.dispose=await showDesignerModel(document.getElementById('cwViewer'),new Uint8Array(bytes),{quality:'low',building,onFailure:message=>{window.failure=message;}});
-  },[glb,withBuilding?building:null]);
+  },[glb,given]);
   const inspect=()=>page.evaluate(()=>document.getElementById('cwViewer').acsDesignerViewer.inspect());
   const sight=(from,to)=>page.evaluate(([a,b])=>document.getElementById('cwViewer').acsDesignerViewer.sight(a,b),[from,to]);
   const press=async name=>{await page.getByRole('button',{name,exact:true}).click();await page.waitForTimeout(150);};
-  await show(true);
+  await show(building);
   let state=await inspect();
   assert.equal(state.plan,true,'the designer\'s building.json lies over its model');
+  // The furniture comes after the first frames, as on the tour (built when the page is idle).
+  let staged=null;for(let t=0;t<100&&!staged;t++){staged=(await inspect()).staging;if(!staged)await page.waitForTimeout(100);}
+  assert.ok(staged,'the designer\'s rooms are furnished once the model is shown');
+  state=await inspect();
+  const furnishedMeasures={built:state.built,model:state.model};
 
   // ---- L3-8 (a): the overview frames the building, on a phone.
   // How much of the canvas's width the built storeys and roof take, as seen from the view.
@@ -98,17 +107,73 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   console.log('PASS L3-2: the walk starts '+(DOOR[1]-fz).toFixed(1)+' m outside the entrance door, facing it, and W walks in');
   await press('إنهاء التجول');
 
+  // ---- L3-8 (c): the rooms furnished as on the visitor's tour, presentation only.
+  const FURNITURE='أثاث (للعرض)',toggle=page.getByRole('button',{name:FURNITURE,exact:true});
+  state=await inspect();
+  assert.ok(state.staging.on&&state.staging.shown&&state.staging.items>40&&state.staging.colliders>5,'furnished: '+JSON.stringify({...state.staging,pieces:undefined}));
+  assert.equal(state.staging.button,true);assert.equal(await toggle.getAttribute('aria-pressed'),'true','«'+FURNITURE+'» is offered, pressed');
+  assert.equal(state.staging.note,'الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.','the furniture is disclosed as illustration');
+  const box=p=>({minX:p.box[0],minY:p.box[1],minZ:p.box[2],maxX:p.box[3],maxY:p.box[4],maxZ:p.box[5]});
+  const ground=state.staging.pieces.filter(p=>p.floor==='F0').map(box);
+  // The men's majlis (1.5..7.45 x 9..14.7): its seating along the walls and its coffee tables.
+  const majlis=state.staging.pieces.filter(p=>p.floor==='F0'&&p.box[0]>1.4&&p.box[3]<7.5&&p.box[2]>8.9&&p.box[5]<14.8);
+  assert.ok(majlis.filter(p=>p.kind==='majlis').length>=2&&majlis.some(p=>p.kind==='coffee'),'the men\'s majlis is seated: '+majlis.map(p=>p.kind));
+  assert.ok(state.staging.pieces.some(p=>p.floor==='F1'&&p.kind==='bed'),'the bedrooms upstairs have their beds');
+  // The interior view «مجلس الرجال» shows them: the seating across the room, on its far wall, is in sight.
+  await press('مجلس الرجال');state=await inspect();
+  const middle=p=>[(p.box[0]+p.box[3])/2,(p.box[1]+p.box[4])/2,(p.box[2]+p.box[5])/2],away=p=>Math.hypot(middle(p)[0]-state.camera[0],middle(p)[2]-state.camera[2]);
+  const seatMiddle=middle(majlis.filter(p=>p.kind==='majlis').sort((a,b)=>away(b)-away(a))[0]);
+  let seen=await sight(state.camera,seatMiddle);
+  assert.ok(/^PQ_DESIGNER_STAGING\//.test(String(seen)),'from «مجلس الرجال» the majlis seating is in sight: '+seen);
+  // «أثاث (للعرض)» hides it all, and its notice; the view sees through to the room.
+  await press(FURNITURE);state=await inspect();
+  assert.equal(state.staging.shown,false);assert.equal(state.staging.note,null);assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+  seen=await sight(state.camera,seatMiddle);
+  assert.ok(!/^PQ_DESIGNER_STAGING/.test(String(seen)),'hidden, the furniture is not in sight: '+seen);
+  await press(FURNITURE);state=await inspect();
+  assert.ok(state.staging.shown&&state.staging.note&&/^PQ_DESIGNER_STAGING\//.test(String(await sight(state.camera,seatMiddle))),'shown again');
+  // The toggle leaves the view as it was: a walk begun now starts at the majlis camera.
+  await press('تجوّل بالداخل');assert.equal((await inspect()).walkFrom,'camera','the walk still starts from «مجلس الرجال»');await press('إنهاء التجول');
+  console.log('PASS L3-8: the designer\'s rooms are furnished ('+state.staging.items+' pieces, '+state.staging.colliders+' standing), seen from «مجلس الرجال», disclosed and hidden by «'+FURNITURE+'»');
+  // The walk, as on the tour: the pieces hold it while shown, and only then. From the view
+  // in the majlis, W heads across the coffee tables to the seating on the far wall.
+  // (A piece the walker starts in does not hold it, as on the tour: the camera stands 4 cm from the seating.)
+  const over=(feet,r,c)=>feet[0]+r>c.minX&&feet[0]-r<c.maxX&&feet[2]+r>c.minZ&&feet[2]-r<c.maxZ;
+  const inPiece=(feet,r,from=null)=>ground.some(c=>c.maxY-c.minY>.25&&over(feet,r,c)&&!(from&&over(from,r,c)));
+  const walkAcross=async()=>{
+    await press('مجلس الرجال');await press('تجوّل بالداخل');await page.waitForTimeout(200);
+    const track=[(await inspect()).walk.feet];await page.locator('canvas').focus().catch(()=>{});
+    await page.keyboard.down('KeyW');for(let t=0;t<30;t++){await page.waitForTimeout(100);track.push((await inspect()).walk.feet);}
+    await page.keyboard.up('KeyW');await press('إنهاء التجول');return track;
+  };
+  let track=await walkAcross();
+  assert.ok(track.every(feet=>!inPiece(feet,.27,track[0])),'shown, the walker never walks into a piece: '+JSON.stringify(track.find(feet=>inPiece(feet,.27,track[0]))));
+  assert.ok(Math.hypot(track.at(-1)[0]-track[0][0],track.at(-1)[2]-track[0][2])>2,'and goes round them: '+track.at(-1));
+  await press(FURNITURE);track=await walkAcross();await press(FURNITURE);
+  assert.ok(track.some(feet=>inPiece(feet,0,track[0])),'hidden, it walks where they stood: '+JSON.stringify(track.map(f=>f.map(v=>+v.toFixed(2)))));
+  console.log('PASS L3-8: the furniture holds the walk while it is shown, as on the tour');
+
   // ---- Without building.json: from the designer's «المدخل» camera, stepped onto the plot.
-  await show(false);state=await inspect();
+  await show(null);state=await inspect();
   assert.equal(state.plan,false,'no building.json: the model as delivered');
+  // The furniture is no part of the model's measurements: its box and its triangles are those of the unfurnished model.
+  assert.deepEqual({built:state.built,model:state.model},furnishedMeasures,'the furniture is not measured');
   await press('تجوّل بالداخل');state=await inspect();
   assert.equal(state.walkFrom,'entrance','the walk starts at the designer\'s «المدخل»: '+state.walkFrom);
   const [ex,,ez]=state.walk.feet,elook=[-Math.sin(state.walk.yaw),-Math.cos(state.walk.yaw)];
   assert.ok(ez>.5&&ez<DOOR[1]-2&&ex>.5&&ex<19.5,'on the plot, in front of the villa: '+[ex,ez].map(v=>v.toFixed(2)));
   assert.ok(elook[1]>.9,'facing the villa: '+elook.map(v=>v.toFixed(2)));
   await press('إنهاء التجول');
+  // ...and nothing is furnished, after the time the furnished model took and more.
+  await page.waitForTimeout(2500);state=await inspect();
+  assert.equal(state.staging,null,'no building.json: no furniture');assert.equal(await toggle.count(),0,'and no «'+FURNITURE+'»');
+  // A building.json that does not lie over the model (another revision's, moved 40 m): none either.
+  const moved=structuredClone(building);for(const floor of Object.values(moved.floors))for(const room of floor.rooms||[])if(Array.isArray(room.rect))room.rect[0]+=40;
+  await show(moved);await page.waitForTimeout(2500);state=await inspect();
+  assert.equal(state.plan,false,'the moved building.json does not lie over the model');
+  assert.equal(state.staging,null,'not over the model: no furniture');assert.equal(await toggle.count(),0);
   await page.evaluate(()=>window.dispose());
   assert.deepEqual(errors,[],'no page errors');
   assert.equal(await page.evaluate(()=>window.failure||null),null);
-  console.log('PASS: without building.json the walk starts at the designer\'s «المدخل» camera, on the plot, facing the villa');
+  console.log('PASS: without building.json the walk starts at the designer\'s «المدخل» camera, on the plot, facing the villa; nothing is furnished, with it or with one not over the model');
 }catch(error){console.error(error);process.exitCode=1;}finally{await browser?.close();fs.rmSync(output,{recursive:true,force:true});}})();

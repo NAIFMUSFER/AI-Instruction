@@ -14,11 +14,12 @@ import {sizeLabel} from '../core/room-dimensions.mjs';
 // stopped the whole signed-in workspace. 2D review, approval and every download
 // never wait on it; a failed load says so in the viewer and can be tried again.
 // The only loader of the route: one import() per module, in the order that
-// tools/frontend_viewer.txt declares.
+// tools/frontend_viewer.txt declares. The staging (furniture shown in the designer's
+// model, presentation only) is part of the route, never imported by this module.
 export const VIEWER_UNAVAILABLE='تعذّر تحميل العرض ثلاثي الأبعاد الآن. تحقق من الاتصال ثم اضغط عرض 3D مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
 let viewerModule=null;
 async function viewerRoute(){
-  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
+  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/staging.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
   try{return await viewerModule;}
   catch(error){
     viewerModule=null;   // a later press tries again

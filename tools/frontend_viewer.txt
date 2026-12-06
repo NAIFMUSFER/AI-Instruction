@@ -4,7 +4,13 @@
 # sign-in, 2D review, approval or file export. Static edges inside this route are
 # allowed (the local guest route may also import frame-bounds). Graph guards
 # (tools/check_index_guard.py, tests/remediation/test_module_graph.js) verify it.
+# Launch round 3 (L3-8): the visitor's staging (staging-plan, staging) is carried here
+# too, as presentation, so the designer's model is furnished as the visitor's tour is.
+# It is the one part both routes declare (tools/frontend_local.txt fetches it for the
+# visitor); no account module imports it.
 render/frame-bounds.mjs
 render/realism.mjs
+render/staging-plan.mjs
+render/staging.mjs
 ui/album-views.mjs
 ui/approved-viewer.mjs

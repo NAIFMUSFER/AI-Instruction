@@ -530,7 +530,7 @@ rediscover it.
 
 **Proof, in three independent places.**
 
-* `tests/remediation/test_module_graph.js` — 54 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30). §1 now
+* `tests/remediation/test_module_graph.js` — 55 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
   requires every module to be *either* imported once by `main.js` *or* declared
   lazy, and the two sets to be disjoint. §3 adds the property that makes the
   deferral real: **no eager module may statically import a declared lazy
@@ -2240,11 +2240,11 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,909 B** |
-| first-party JavaScript, all modules | **3,569,800 B in 73 modules** |
-| account/sign-in entry (static modules + boot) | **747,716 B** |
-|   of which core modules | **668,267 B in 22 modules** |
+| first-party JavaScript, all modules | **3,578,209 B in 73 modules** |
+| account/sign-in entry (static modules + boot) | **747,926 B** |
+|   of which core modules | **668,477 B in 22 modules** |
 | additional when the local guest studio is entered | **2,064,113 B in 35 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **284,438 B in 4 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **421,877 B in 6 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |
 | share of first-party JS deferred from account entry | **79.1 %** |
 | largest single module | **276,575 B of a 307,200 B cap** |
@@ -2291,6 +2291,8 @@ Local guest studio modules, in load order:
 
 * `public/app/render/frame-bounds.mjs`
 * `public/app/render/realism.mjs`
+* `public/app/render/staging-plan.mjs`
+* `public/app/render/staging.mjs`
 * `public/app/ui/album-views.mjs`
 * `public/app/ui/approved-viewer.mjs`
 

@@ -800,10 +800,20 @@ chk('every shipped module is declared and executable from main.js, the condition
     _orphans == [], ', '.join(_orphans))
 chk('and every declared eager/local/panel import exists — no missing import',
     _missing_imports == [], ', '.join(_missing_imports))
+# Launch round 3 (L3-8, deliberate): the visitor's staging (staging-plan, staging) is
+# declared by both the local guest route and the 3D viewer route, as presentation in
+# each. Both import() the same URL, and a browser evaluates a module URL once, whichever
+# route reaches it first: one copy of its state. Any other module declared twice, or
+# the staging declared twice in one route, is still refused.
+_SHARED_ROUTE = ['render/staging-plan.mjs', 'render/staging.mjs']
+_twice = sorted(x for x in set(_IMPORTED) if _IMPORTED.count(x) > 1)
 chk('the import list has no duplicate: a module evaluated twice is a second '
-    'copy of its state',
-    len(_IMPORTED) == len(set(_IMPORTED)),
-    str(sorted(x for x in set(_IMPORTED) if _IMPORTED.count(x) > 1)))
+    'copy of its state (the staging alone is declared by both the guest and the 3D viewer routes)',
+    _twice in ([], _SHARED_ROUTE)
+    and all(_IMPORTED.count(x) == 2 and x in AS.local_order() and x in AS.viewer_order()
+            and AS.local_order().count(x) == 1 and AS.viewer_order().count(x) == 1
+            for x in _twice),
+    str(_twice))
 note('the declared eager/local/panel routes reach %d module(s); '
      'shared-state.js carries the %d bindings written across module boundaries'
      % (len(_IMPORTED),

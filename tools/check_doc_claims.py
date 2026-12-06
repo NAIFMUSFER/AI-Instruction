@@ -198,6 +198,13 @@ def render_state():
     viewer = js.get('viewer_route_modules') or []
     viewer_bytes = js.get('viewer_route_bytes', 0)
     panels = [name for name in lazy if name not in set(guest) | set(viewer)]
+    # The panels' own bytes, module by module: the staging both the guest and the 3D
+    # viewer routes declare (launch round 3, L3-8) is in both of their totals, so
+    # lazy - guest - viewer would take it away twice.
+    sizes = {m.get('path'): m.get('bytes', 0) for m in js.get('modules') or []}
+    shared = set(guest) & set(viewer)
+    panel_bytes = (js['lazy_bytes'] - guest_bytes - viewer_bytes
+                   + sum(sizes.get(name, 0) for name in shared))
     rows = [
         ('index shell (`public/index.html`)', '%s B' % _fmt(os.path.getsize(shell))),
         ('first-party JavaScript, all modules', '%s B in %d modules'
@@ -211,7 +218,7 @@ def render_state():
         ('3D viewer, when an account opens 3D (review 2026-11-30, #22)', '%s B in %d modules'
          % (_fmt(viewer_bytes), len(viewer))),
         ('optional panels, after local studio entry', '%s B in %d modules'
-         % (_fmt(js['lazy_bytes'] - guest_bytes - viewer_bytes), len(panels))),
+         % (_fmt(panel_bytes), len(panels))),
         ('share of first-party JS deferred from account entry', '%.1f %%'
          % (100.0 * js['lazy_bytes'] / total if total else 0.0)),
         ('largest single module', '%s B of a %s B cap'

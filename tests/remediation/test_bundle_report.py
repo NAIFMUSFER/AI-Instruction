@@ -289,10 +289,12 @@ chk('lazy first-party JS is reported as the real number (%d bytes, %d modules)'
                         sum(IND_MODULES[k] for k in IND_LAZY), len(IND_LAZY)))
 # KI-12: التأجيل صار حقيقياً. الشاهد المستقلّ يقرأ الإعلان من ملفّه ويقارنه
 # بما حسبه من الرسم بنفسه — لا يأخذ أياً منهما من الأداة.
-IND_DECLARED_LAZY = sorted(
+# A module two routes declare (the staging: the local route and the 3D viewer route,
+# launch round 3 L3-8) is one module, deferred once: counted once.
+IND_DECLARED_LAZY = sorted(set(
     ln.strip() for manifest in ('frontend_lazy.txt','frontend_local.txt','frontend_viewer.txt') for ln in io.open(
         os.path.join(ROOT, 'tools', manifest), encoding='utf-8')
-    if ln.strip() and not ln.strip().startswith('#'))
+    if ln.strip() and not ln.strip().startswith('#')))
 chk('the declared lazy set and the set measured from the import graph are the '
     'same — a declaration without deferral, or deferral without a declaration, '
     'would show here',
