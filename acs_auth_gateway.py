@@ -702,6 +702,25 @@ def _owned_project_ids(token: str, uid: str) -> list[str] | None:
     return [r["id"] for r in rows]
 
 
+# Launch test 2026-12-06 (L3-16): the project list was 47 bare names, six of them the
+# same, with no date or state. Each project now comes with the day it last changed and
+# the state of its latest version, from the project row itself: its head is the latest
+# version and its baseline the approved one (the plan store moves both), so no
+# revision is read.
+PROJECT_LIST = ("/rest/v1/acs_projects?select=id,name,created_at,updated_at,head_revision_id,baseline_revision_id"
+                "&order=created_at.desc&limit=200")
+
+
+def _listed(row: dict) -> dict:
+    """One project of the list: id, name, created_at, updated_at and ``state`` —
+    EMPTY (no version yet), DRAFT (the latest version is not approved) or APPROVED."""
+    head = row.get("head_revision_id")
+    state = "EMPTY" if not head else "APPROVED" if head == row.get("baseline_revision_id") else "DRAFT"
+    out = {key: row.get(key) for key in ("id", "name", "created_at", "updated_at")}
+    out["state"] = state
+    return out
+
+
 def _projects(token: str, body: dict) -> tuple[int, dict]:
     if not token:
         return 401, {"ok": False, "error": {"code": "AUTH_REQUIRED", "message": "يلزم تسجيل الدخول."}}
@@ -712,7 +731,7 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         return _safe_auth_error(502, {})
     action = body.get("action", "list")
     if action == "list":
-        status, rows = _request("GET", "/rest/v1/acs_projects?select=id,name,created_at&order=created_at.desc&limit=200", token=token)
+        status, rows = _request("GET", PROJECT_LIST, token=token)
     elif action == "create":
         name = body.get("name")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 200:
@@ -726,7 +745,7 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         refused = _delete_project_rows(token, project_id)
         if refused:
             return refused
-        status, rows = _request("GET", "/rest/v1/acs_projects?select=id,name,created_at&order=created_at.desc&limit=200", token=token)
+        status, rows = _request("GET", PROJECT_LIST, token=token)
         if status < 400 and rows == []:
             # Signing in opens a project: the last one deleted is replaced by an empty one.
             status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
@@ -764,6 +783,8 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         return _safe_auth_error(502, {})
     if action == "create" and len(rows) != 1:
         return _safe_auth_error(502, {})
+    if action in ("list", "delete"):
+        rows = [_listed(row) for row in rows]
     return 200, {"ok": True, "projects": rows}
 
 

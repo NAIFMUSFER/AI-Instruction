@@ -96,3 +96,33 @@ console.log('PASS room names from the review packet, roof decks and generated id
   assert.doesNotMatch(source, /Math\.max\(\.16,Math\.min\(w,d\)\*\.105\)/, 'the old fixed label formula is gone');
   console.log('PASS plan text keeps a thin proportional halo and no inherited room outline');
 }
+
+// Launch test 2026-12-06 (L3-16): the warehouse «إطلاق2-مستودع» V1 (plan_1f8fb7373699411380518ab05c9d8408,
+// read-only SQL) is roofed at three heights (acs_roof: the cold room at +7.15, the office
+// storey at +7.20, the hall at +10.65), and the review listed «السطح ١ / ٢ / ٣», read as three
+// roof storeys. Each roof is named by what it covers.
+{
+  const {roofName} = await import('../../public/app/core/plan-labels.mjs');
+  const level = (index, rooms, kind = null) => ({level_index: index, level_kind: kind, level_auto: kind === 'roof',
+    primitives: rooms.map(([label, rect], i) => ({label, rect_xz_m: rect, space_rect_area_m2: rect[2] * rect[3], source: {room_id: 'r' + index + '_' + i}}))});
+  const deck = rects => rects.map(rect => ['سطح', rect]);
+  const ground = level(0, [['منطقة الاستلام والشحن', [16.3, 36, 50.2, 16]], ['منطقة التخزين الجاف', [16.3, 52, 38, 20.2]], ['غرفة التبريد', [54.3, 52, 12.2, 10.2]],
+    ['منطقة المرتجعات والحجز', [54.3, 62.2, 12.2, 10]], ['الدرج', [6.1, 36, 3.4, 5.4]], ['دورة مياه الموظفات', [6.1, 41.4, 3.4, 1.8]], ['الاستقبال', [9.5, 36, 3.6, 7.2]],
+    ['مكتب مشرف المستودع', [13.1, 36, 3.2, 3.8]], ['ممر إلى المستودع', [13.1, 39.8, 3.2, 1.4]], ['مطبخ صغير', [13.1, 41.2, 3.2, 2]], ['مصلى العمال', [6.1, 43.2, 3.4, 8.4]],
+    ['غرفة تبديل ملابس العمال', [6.1, 51.6, 3.4, 4.4]], ['ممر خدمات العمال', [9.5, 43.2, 1.8, 12.8]], ['مدخل العمال إلى المستودع', [11.3, 43.2, 5, 1.6]],
+    ['مكان الوضوء', [11.3, 44.8, 5, 3.2]], ['دورات مياه العمال', [11.3, 48, 5, 5]], ['غرفة الكهرباء', [11.3, 53, 5, 3]], ['غرفة مضخات الحريق', [11.3, 56, 5, 5]],
+    ['غرفة الحارس', [28.6, 1, 3.4, 3.4]], ['دورة مياه الحارس', [26.8, 1, 1.8, 2.4]]]);
+  const office = [[6.1, 36, 3.4, 5.4], [6.1, 41.4, 3.4, 1.8], [9.5, 36, 1.8, 7.2], [11.3, 36, 5, 3.4], [11.3, 39.4, 5, 3.8]];
+  const first = level(1, [['الدرج', office[0]], ['دورة مياه الموظفين', office[1]], ['ردهة الدور الأول', office[2]], ['مكتب المدير', office[3]], ['مكتب الموظفين', office[4]]]);
+  const cold = level(2, deck([[54.3, 52, 12.2, 10.2]]), 'roof'), top = level(3, deck(office), 'roof');
+  const hall = level(4, deck([[16.3, 36, 50.2, 16], [16.3, 52, 38, 20.2], [54.3, 62.2, 12.2, 10]]), 'roof');
+  const all = [ground, first, cold, top, hall];
+  assert.deepEqual([cold, top, hall].map(roof => roofName(roof, all)),
+    ['سطح غرفة التبريد', 'سطح الدور الأول', 'سطح منطقة الاستلام والشحن وما يجاورها']);
+  // The stair has the same rectangle on both storeys: its deck is the upper one's.
+  assert.equal(roofName(level(3, deck([office[0]]), 'roof'), all), 'سطح الدرج');
+  assert.equal(roofName(level(3, deck([office[0]]), 'roof'), all, () => 'بيت الدرج'), 'سطح بيت الدرج', 'named as the page names the room');
+  assert.equal(roofName(level(5, deck([[0, 0, 4, 4]]), 'roof'), all), null, 'a piece over no room: not guessed');
+  assert.equal(roofName(level(5, [], 'roof'), all), null);
+  console.log('PASS a building roofed at several heights names each roof by what it covers');
+}
