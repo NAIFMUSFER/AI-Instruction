@@ -51,6 +51,20 @@ export function sizeLabel(w, d, basis = CLEAR) {
   const text = fmt(w) + ' × ' + fmt(d);
   return basis === CENTRELINE ? 'محوري ' + text : text;
 }
+// A room's card, as the owner reads it (the visitor's #guestRoomCard, and since launch round 4
+// the room card of the designer's model and of the approved model): the area and the size
+// clear between the wall faces where the clear size is known, with the centreline size as
+// its basis; else both measured on the room's rectangle. Western digits, at most two decimals.
+const cardNumber = new Intl.NumberFormat('ar-SA-u-nu-latn', {maximumFractionDigits: 2});
+/** {area, size, basis} for a w × d centreline room whose clear size is `clear` ([w, d]) or unknown (null). */
+export function roomCardLines(w, d, clear = null) {
+  const say = value => cardNumber.format(value);
+  const [cw, cd] = clear || [w, d];
+  return {
+    area: `${say(cw * cd)} م²`, size: `${say(cw)} × ${say(cd)} م`,
+    basis: clear ? `صافية بين أوجه الجدران؛ على محاور الجدران ${say(w)} × ${say(d)} م.` : 'مقاسة على مستطيل الفراغ.',
+  };
+}
 /** The size with its basis in words: «5.75 × 5.50 صافيًا» / «محوري 5.75 × 5.50». */
 export function saidLabel(w, d, basis = CLEAR) {
   return basis === CENTRELINE ? sizeLabel(w, d, basis) : sizeLabel(w, d) + ' صافيًا';

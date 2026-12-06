@@ -2240,14 +2240,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,455 B** |
-| first-party JavaScript, all modules | **3,604,778 B in 73 modules** |
-| account/sign-in entry (static modules + boot) | **750,825 B** |
-|   of which core modules | **670,554 B in 22 modules** |
-| additional when the local guest studio is entered | **2,087,783 B in 35 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **421,877 B in 6 modules** |
+| first-party JavaScript, all modules | **3,626,789 B in 74 modules** |
+| account/sign-in entry (static modules + boot) | **751,968 B** |
+|   of which core modules | **671,697 B in 22 modules** |
+| additional when the local guest studio is entered | **2,089,743 B in 36 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **446,081 B in 8 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |
-| share of first-party JS deferred from account entry | **79.2 %** |
-| largest single module | **276,853 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **79.3 %** |
+| largest single module | **276,865 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
@@ -2270,6 +2270,7 @@ Local guest studio modules, in load order:
 * `public/app/render/staging.mjs`
 * `public/app/generated/pbr-bridge.js`
 * `public/app/ui/tap-gesture.mjs`
+* `public/app/ui/walk-rules.mjs`
 * `public/app/ui/workspace-ui-wiring.js`
 * `public/app/trust/core.js`
 * `public/app/trust/wiring.js`
@@ -2293,6 +2294,8 @@ Local guest studio modules, in load order:
 * `public/app/render/realism.mjs`
 * `public/app/render/staging-plan.mjs`
 * `public/app/render/staging.mjs`
+* `public/app/ui/tap-gesture.mjs`
+* `public/app/ui/walk-rules.mjs`
 * `public/app/ui/album-views.mjs`
 * `public/app/ui/approved-viewer.mjs`
 

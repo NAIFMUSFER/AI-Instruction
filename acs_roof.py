@@ -25,6 +25,10 @@ EDGES = ("N", "S", "W", "E")
 ROOF_ROOM_PREFIX = "roof_"
 DEFAULT_PARAPET_H = 0.9
 _EPS = 1e-6
+# Launch round 4 (L3-16): «إطلاق2-مستودع» listed three roof storeys, two of them 5 cm apart
+# (+7.15 m over its cold room's walls, +7.20 m over the office). Roof heights less than
+# ROOF_JOIN_M apart are one roof surface with a small step, so one roof storey.
+ROOF_JOIN_M = 0.3
 
 
 def is_roof_level(level):
@@ -182,38 +186,42 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
     # 11.8 m hall on the ground floor, beside its two-storey office, had no roof in the
     # approved model, glTF, IFC or PDF. A room of a lower storey that no room above
     # covers and that rises past the top storey's floor gets its own deck on its own
-    # walls, one roof level per height. Roof levels are numbered in the order of their
+    # walls, one roof level per height (heights less than ROOF_JOIN_M apart are one roof
+    # level: launch round 4, L3-16). Roof levels are numbered in the order of their
     # heights, after every storey, so a level's index still rises with its elevation.
     # (A lower room that ends below the top storey, a guard house beside an office
     # block, would need a roof level under a storey; it keeps the roof it had: none.)
     lower = _uncovered(occupied, floors, top, wall_h, floor_height)
-    deck_rooms = top_rooms + [row for elevation, rows in sorted(lower.items())
-                              if abs(elevation - roof_elevation) <= _EPS for row in rows]
+    # Heights less than ROOF_JOIN_M apart are one roof level, at the highest of them
+    # (_roof_groups): the main roof takes a lower room's deck a few centimetres from it.
+    groups = _roof_groups(roof_elevation, lower)
+    main_at = next(i for i, group in enumerate(groups) if group[2])
+    roof_elevation = groups[main_at][0]
+    deck_rooms = top_rooms + groups[main_at][1]
     rects = [rc for _, rc in deck_rooms]
     used = set()
     roof_rooms, gaps, parapet_m = _decks(deck_rooms, parapet_h, used)
-    heights = sorted([roof_elevation] + [e for e in lower if abs(e - roof_elevation) > _EPS])
-    roof_index = roof_index + heights.index(roof_elevation)
+    roof_index = roof_index + main_at
     floors[template] = {"rooms": roof_rooms}
     roof_levels = [{"index": roof_index, "template": template,
                     "kind": "roof", "auto": True, "name": "السطح",
                     "elevation": roof_elevation}]
     extra = []
-    for position, elevation in enumerate(heights):
-        if elevation == roof_elevation:
+    for position, (elevation, rows, main) in enumerate(groups):
+        if main:
             continue
         n = 2
         while "roof_%d" % n in floors:
             n += 1
         name = "roof_%d" % n
-        index = roof_index - heights.index(roof_elevation) + position
-        decks, more_gaps, more_m = _decks(lower[elevation], parapet_h, used)
+        index = roof_index - main_at + position
+        decks, more_gaps, more_m = _decks(rows, parapet_h, used)
         floors[name] = {"rooms": decks}
         roof_levels.append({"index": index, "template": name, "kind": "roof", "auto": True,
                             "name": "السطح", "elevation": elevation})
         gaps.extend(more_gaps)
         extra.append({"level_index": index, "template": name, "elevation_m": elevation,
-                      "deck_area_m2": round(sum(rc[2] * rc[3] for _, rc in lower[elevation]), 6),
+                      "deck_area_m2": round(sum(rc[2] * rc[3] for _, rc in rows), 6),
                       "parapet_length_m": round(more_m if parapet_h > 0 else 0.0, 6)})
     levels.extend(sorted(roof_levels, key=lambda l: l["index"]))
     out["levels"], out["floors"] = levels, floors
@@ -263,6 +271,22 @@ def _uncovered(occupied, floors, top, wall_h, floor_height):
             if at > top_elevation + _EPS:
                 out.setdefault(at, []).append((room, rc))
     return out
+
+
+def _roof_groups(roof_elevation, lower):
+    """[(elevation, [(room, rect)], holds the main roof)] in height order: the main roof's
+    height and the lower rooms' deck heights (``lower``), joined where two are less than
+    ROOF_JOIN_M apart (a run of small steps is one roof), each at the highest of its
+    heights, so no wall it covers rises through it; a lower room's walls may stop under
+    it, as the top storey's walls stop under a roof that follows the storey height."""
+    groups = []
+    for height in sorted(set(lower) | {roof_elevation}):
+        if groups and height - groups[-1][-1] < ROOF_JOIN_M - _EPS:
+            groups[-1].append(height)
+        else:
+            groups.append([height])
+    return [(round(max(group), 6), [row for height in group for row in lower.get(height, [])],
+             roof_elevation in group) for group in groups]
 
 
 def _decks(rooms, parapet_h, used):
