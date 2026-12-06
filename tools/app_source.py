@@ -62,7 +62,9 @@ def viewer_order():
 def full_order():
     """ترتيب التقييم الكامل: المشحون بترتيب main.js، ثم مسار العارض ثلاثي الأبعاد
     (يستورد منه المسار المحلي frame-bounds)، ثم المؤجَّل بترتيبه."""
-    return order() + viewer_order() + local_order() + lazy_order()
+    # A module declared by two routes (the staging: the 3D viewer route and the
+    # local route, launch round 3 L3-8) is evaluated once, where it first loads.
+    return list(dict.fromkeys(order() + viewer_order() + local_order() + lazy_order()))
 
 
 def modules():

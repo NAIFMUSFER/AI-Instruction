@@ -268,7 +268,19 @@ for(const name of['render/staging-plan.mjs','render/staging.mjs']){
   assert.ok(manifest.includes(name)&&manifest.indexOf(name)<manifest.indexOf('ui/workspace-ui-wiring.js'),name+' is loaded before the viewer that uses it');
   assert.ok(entry.includes(`await import('../${name}')`),name+' is fetched by the visitor\'s entry');
 }
-assert.ok(!read('tools/frontend_viewer.txt').includes('staging'),'the approved viewer does not carry the staging');
+// Launch round 3 (L3-8, deliberate): the 3D viewer route carries the staging too, as
+// presentation, so the designer's model is furnished as the visitor's tour is. It is
+// fetched by the workspace's route loader before the viewer, never statically by an
+// account module (test_module_graph), and the approved model's viewer still draws none.
+const viewerRoute=read('tools/frontend_viewer.txt').split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('#'));
+const workspace=read('public/app/ui/connected-workspace.mjs'),viewerSource=read('public/app/ui/approved-viewer.mjs');
+for(const name of['render/staging-plan.mjs','render/staging.mjs']){
+  assert.ok(viewerRoute.includes(name)&&viewerRoute.indexOf(name)<viewerRoute.indexOf('ui/approved-viewer.mjs'),name+' is in the 3D viewer route, before the viewer');
+  assert.ok(workspace.includes(`await import('../${name}')`),name+' is fetched by the workspace\'s 3D route loader');
+  assert.ok(!new RegExp(`from '\\.\\./${name.replace('.','\\.')}'`).test(workspace),name+' is never imported statically by the workspace');
+}
+const approvedAt=viewerSource.indexOf('export async function showApprovedGLTF'),approvedViewer=viewerSource.slice(approvedAt,viewerSource.indexOf('\n}\n',approvedAt)+2);
+assert.ok(approvedViewer.length>20000&&/\n  container\.acsViewer=telemetry;/.test(approvedViewer)&&!/createStaging|stageBuilding|designerStaging|PQ_DESIGNER_STAGING/.test(approvedViewer),'the approved model\'s viewer draws no staging');
 assert.match(wiring,/scene\.add\(guestStaging\.group\)/,'staging is added to the scene, never to the model');
 assert.match(wiring,/catch\(error\)\{console\.warn\('ACS staging skipped:'/,'a staging fault leaves the view as it was');
 assert.match(wiring,/requestAnimationFrame\(\(\)=>requestAnimationFrame\(\(\)=>setTimeout\(idle,0\)\)\)/,'staging is built after the first frames, not before them');
@@ -284,4 +296,4 @@ assert.match(wiring,/illustrative:!!plan\.illustrative/,'the page is told when r
 const plain=read('public/app/render/staging-plan.mjs');
 assert.ok(!/^import |\bdocument\.\w|\bwindow\.\w|\bTHREE\./m.test(plain),'the planner is plain data: no three.js, no page');
 assert.ok(!/^(const|let|var) [^\n]*new THREE\./m.test(read('public/app/render/staging.mjs')),'loading the staging module builds no three.js object (pages with a stub three still load)');
-console.log('PASS staging wiring: loaded for the visitor only, added to the scene, hideable, disclosed');
+console.log('PASS staging wiring: loaded for the visitor and by the 3D route (not the approved model), added to the scene, hideable, disclosed');

@@ -62,8 +62,10 @@ const LOCAL_FALLBACK = Object.freeze([
 function viewerOrder() {
   return fs.readFileSync(path.join(ROOT,'tools','frontend_viewer.txt'),'utf8').split('\n').map(s=>s.trim()).filter(s=>s&&!s.startsWith('#'));
 }
+/* A module declared by two routes (the staging: the 3D viewer route and the local
+   route, launch round 3 L3-8) is evaluated once, where it first loads. */
 function fullOrder() {
-  return order().concat(viewerOrder(),localOrder(),lazyOrder());
+  return [...new Set(order().concat(viewerOrder(),localOrder(),lazyOrder()))];
 }
 
 /* الطبقات النقيّة: لا DOM ولا Three ولا window — تعمل في Node كما كانت تعمل

@@ -265,10 +265,13 @@ function localStudioReady(requiredPaths) {
     const lazy = new Set(APPSRC.lazyOrder());
     /* The 3D viewer route (tools/frontend_viewer.txt, review 2026-11-30 #22) is
        loaded by the account workspace when 3D is opened, not by this boot; the
-       local route may still import a module of it (frame-bounds) itself. */
-    const viewerRoute = new Set(APPSRC.viewerOrder());
+       local route may still import a module of it (frame-bounds) itself. The
+       staging both routes declare (launch round 3, L3-8) is the local route's
+       too, so this boot must still have fetched it. */
+    const viewerRoute = new Set(APPSRC.viewerOrder()), localRoute = new Set(APPSRC.localOrder());
+    const viewerOnly = k => viewerRoute.has(k) && !localRoute.has(k);
     const want = Object.keys(APPSRC.modules())
-      .filter(k => k.indexOf('boot/') !== 0 && !lazy.has(k) && !SOFTWARE_FALLBACK.has(k) && !viewerRoute.has(k));
+      .filter(k => k.indexOf('boot/') !== 0 && !lazy.has(k) && !SOFTWARE_FALLBACK.has(k) && !viewerOnly(k));
     const missing = want.filter(k => !served.has('/app/' + k));
     boot('EVERY eager WebGL-path module under public/app/ was fetched during boot',
       missing.length === 0,
@@ -376,9 +379,9 @@ function localStudioReady(requiredPaths) {
       boot('the 9.1 and 9.2 presentation bridges are live after panel loading',
         loaded.pbr && loaded.ad);
       if (!TARGET) {
-        const viewerRoute = new Set(APPSRC.viewerOrder());
+        const viewerRoute = new Set(APPSRC.viewerOrder()), localRoute = new Set(APPSRC.localOrder());
         const missing = Object.keys(APPSRC.modules())
-          .filter(k => k.indexOf('boot/') !== 0 && !SOFTWARE_FALLBACK.has(k) && !viewerRoute.has(k) && !served.has('/app/' + k));
+          .filter(k => k.indexOf('boot/') !== 0 && !SOFTWARE_FALLBACK.has(k) && !(viewerRoute.has(k) && !localRoute.has(k)) && !served.has('/app/' + k));
         boot('EVERY shipped WebGL-path module was fetched after opening its panel',
           missing.length === 0, missing.join(', '));
         boot('opening WebGL panels does not load the software-only recovery branch',
