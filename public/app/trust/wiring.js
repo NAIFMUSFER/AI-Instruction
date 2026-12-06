@@ -689,7 +689,7 @@ function a11yOpen(){
   p.classList.add('on');
   p.removeAttribute('aria-hidden');
   const c=$('acsA11yClose'); if(c) c.focus();
-  liveSay('فُتح البديل النصّي للعرض ثلاثي الأبعاد.');
+  liveSay('فُتح وصف المبنى نصًّا.');
 }
 function a11yClose(){
   const p=$('acsA11yAlt'); if(!p) return;
@@ -765,9 +765,9 @@ function wireAll(){
      الكلاسيكي؛ هنا نملأ محتواه من النموذج وحسب. */
   const ob=$('acsA11yOpen');
   if(ob) ob.addEventListener('click', ()=>{ a11yRender();
-    liveSay('فُتح البديل النصّي للعرض ثلاثي الأبعاد.'); });
+    liveSay('فُتح وصف المبنى نصًّا.'); });
   const rb=$('acsA11yRefresh'); if(rb) rb.onclick=()=>{ a11yRender();
-    liveSay('حُدِّث البديل النصّي من النموذج الحالي.'); };
+    liveSay('حُدِّث وصف المبنى من التصميم الحالي.'); };
 
   /* 7g · قفل النقر المزدوج على التوليد + مفتاح التكرار */
   const g=$('genLLM');

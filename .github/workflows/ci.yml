@@ -104,6 +104,7 @@ jobs:
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_brief_requirements.py \
+                   tests/remediation/test_review_plain_words.py \
                    tests/remediation/test_review_gates.py \
                    tests/remediation/test_launch_review_blockers.py \
                    tests/remediation/test_stair_behind_lift.py \
@@ -298,6 +299,10 @@ jobs:
                    tests/remediation/test_model_apply.js \
                    tests/remediation/test_scene_limits.js \
                    tests/remediation/test_alignment_diagnostics.js || rc=1
+          # Launch test L3-17/L3-20: the visitor's «العرض» tab and side panel in plain Arabic.
+          bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "visitor panel words" --runner "node" \
+                   tests/remediation/test_visitor_panel_words.cjs || rc=1
           # Owner 2026-12-02 «في التجول ما يطلع الدرج»: a real stair climbed in the approved,
           # designer and visitor walks (about 7 minutes on a software GPU). Here, not in
           # «Delivery critical journeys», whose 35 minutes its suites already fill.
@@ -940,7 +945,8 @@ jobs:
             tests/remediation/test_audit_frontend_brief.mjs \
             tests/remediation/test_audit_frontend_guards.js \
             tests/remediation/test_audit_frontend_panels.js \
-            tests/remediation/test_audit_frontend_vertical.cjs
+            tests/remediation/test_audit_frontend_vertical.cjs \
+            tests/remediation/test_review_plain_words.mjs
           node tests/lib/run.js tests/remediation/test_geometry_delivery_browser.js
           node tests/lib/run.js tests/remediation/test_delivery_pdf_browser.js
       - name: Real Chromium guest, private-workspace fixture and approved-artifact views
