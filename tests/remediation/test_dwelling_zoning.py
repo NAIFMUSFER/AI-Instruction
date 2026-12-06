@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 import acs_dwelling_zoning as Z  # noqa: E402
+import acs_agent_designer as D  # noqa: E402
 
 OWNER_BRIEF = "عمارة سكنية من ٣ أدوار على أرض ٢٠×٢٥ متر، في كل دور شقتان، مع درج مركزي وحوش خلفي."
 PLOT_W = 20.0
@@ -374,6 +375,61 @@ class TheCommandLine(unittest.TestCase):
                                  capture_output=True, text=True, cwd=tmp)
             self.assertEqual((run.returncode, json.loads(run.stdout)["blocking"]), (0, []), run.stderr[-600:])
 
+
+
+class TheDesignerIsToldAndChecked(unittest.TestCase):
+    def test_both_prompts_carry_the_zoning_rules_and_the_storey_rule(self):
+        for prompt in (flat(D.system_prompt(kit=False)), flat(D.system_prompt(kit=True))):
+            for words in ("The guest zone sits at the dwelling's door", "within about 5 m of the dwelling's door",
+                          "A guest never walks past bedrooms or through the family living area",
+                          "No bedroom door opens into the majlis or the guest lobby",
+                          "say why in meta.assumptions", "on an exterior wall",
+                          "The master bedroom has an en-suite bathroom",
+                          "assume 3 bedrooms for a Saudi family flat", "A long corridor that only lines rooms up",
+                          "on every dwelling acs_dwelling_zoning.check(building, brief)",
+                          "Each advisory finding of acs_dwelling_zoning is fixed in the design or explained",
+                          "Draw exactly the storeys the brief states",
+                          "«٣ أدوار» means the ground, first and second floors",
+                          "Never add a basement, mezzanine, roof annex or extra storey",
+                          "starting «قرار للمالك:»", "a parking basement, a pilotis ground floor",
+                          "what each changes and the stall count each gives",
+                          "1.5 stalls per flat (MOMAH 2024", "place the stalls that fit at grade",
+                          "never a reason to add a storey",
+                          "never label an assumed value as municipal practice"):
+                self.assertIn(words, prompt)
+            self.assertNotIn("apartment_parking); take setbacks", prompt,
+                             "parking is no longer an order to reach the count at any cost")
+
+    def test_the_rubric_has_the_zoning_criterion_and_the_storey_rule(self):
+        rubric = flat(D.RUBRIC)
+        self.assertIn("\n12. Every dwelling is zoned", D.RUBRIC)
+        for words in ("no bedroom door opens into the majlis or the guest lobby",
+                      "the guest WC opens off that same entry or lobby beside the majlis",
+                      "a guest passes no bedroom door and crosses no family living area",
+                      "the master bedroom has an en-suite and another bathroom serves the other bedrooms",
+                      "acs_dwelling_zoning.check(building, brief) returns no blocking finding",
+                      "exactly the storeys the brief states («٣ أدوار» is the ground, first and second floors)",
+                      "no basement, mezzanine, roof annex or extra storey the brief does not ask for",
+                      "acs_dwelling_zoning for a dwelling"):
+            self.assertIn(words, rubric)
+        numbers = [int(n) for n in __import__("re").findall(r"^(\d+)\. ", D._rubric({"mode": "preserve"}), 8)]
+        self.assertEqual(numbers, list(range(1, 14)), "the owner's-drawing criterion follows as 13")
+
+    def test_the_module_goes_into_the_sandbox_and_the_image(self):
+        self.assertIn("acs_dwelling_zoning.py", D.CHECK_FILES)
+        self.assertIn("acs_dwelling_zoning", D.CHECKS_README)
+        self.assertIn("acs_dwelling_zoning", D.checks_readme(kit=True))
+        self.assertIn("acs_dwelling_zoning.py", dict(D.check_bundle(True)))
+        docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("COPY acs_dwelling_zoning.py ./", docker)
+
+    def test_the_owner_reads_the_failed_criterion_in_arabic(self):
+        import acs_designer_workspace as DW
+        self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "12. FAIL: guest WC far"}]),
+                         [DW.RUBRIC_AR[12]])
+        self.assertIn("الضيوف", DW.RUBRIC_AR[12])
+        self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "13. FAIL: plan"}]), [],
+                         "the owner's-drawing criterion is not read as the zoning one")
 
 
 if __name__ == "__main__":
