@@ -200,6 +200,14 @@ assert.equal(depotKinds.rest.kind,'restaurant','the rest area is a canteen');
 assert.ok(depotKinds.rest.has.has('counter')&&depotKinds.rest.has.has('table_set')&&!depotKinds.rest.has.has('locker'),'a counter and tables, no lockers: '+[...depotKinds.rest.has]);
 assert.equal(depotKinds.lock.kind,'staff');assert.ok(depotKinds.lock.has.has('locker'),'the locker room keeps its lockers');
 assert.ok(depotKinds.meet.has.has('meeting_table'),'the meeting room has its table and chairs');
+// The warehouse example draws these rooms without names: each is read by its id.
+const exampleDepot=kindsIn(one('warehouse',[room('rest_area','','staff',[0,0,16,4.9],[door('W',2.45)]),
+  room('lockers','','staff',[0,4.9,16,3.5],[door('W',1.75)]),room('meeting_room','','admin',[0,8.4,16,4.2],[door('W',2.1)])]));
+assert.equal(exampleDepot.rest_area.kind,'restaurant','the unnamed rest area is a canteen');
+assert.ok(!exampleDepot.rest_area.has.has('locker'),'no lockers in the unnamed rest area');
+assert.equal(exampleDepot.lockers.kind,'staff');assert.ok(exampleDepot.lockers.has.has('locker'));
+assert.equal(exampleDepot.meeting_room.kind,'meeting','the unnamed meeting room is read by its id');
+assert.ok(exampleDepot.meeting_room.has.has('meeting_table'));
 const viewerSrc=fs.readFileSync(new URL('../../public/app/core/viewer.js',import.meta.url),'utf8');
 assert.ok(!/id===['"]meeting_room['"]\)\s*ex\.furniture/.test(viewerSrc)&&!/id===['"]rest_area['"]\)\s*ex\.furniture/.test(viewerSrc)&&!/f\.id===['"]meeting_room['"]\)\s*ex\.furniture/.test(viewerSrc),
   'the warehouse example draws no older-way furniture in its meeting room or rest area');
