@@ -245,8 +245,9 @@ def design_command(command):
                                     "draw_kit"})
     if "reread" in out and (out["reread"] is not True or out.get("source_id") is None):
         raise PlanError("INVALID_PLAN_SOURCE", "«اقرأ الملف من جديد» يكون مع مخطط محفوظ.")
-    # The page never sends it: how the owner's and QA's accounts ask for one
-    # design drawn with the drawing kit while it is measured (begin() below).
+    # The page never sends it: how the owner's and QA's accounts asked for one
+    # design drawn with the drawing kit while it was measured (begin() below);
+    # every design draws with it now.
     if "draw_kit" in out and out["draw_kit"] is not True:
         raise PlanError("INVALID_PLAN_COMMAND", "الطلب يحتوي حقولاً غير مدعومة.")
     if out.get("confirmed") is not True:
@@ -397,9 +398,10 @@ def sessions_today(client, actor_id, since):
 def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False):
     """Open the session for one design; returns the job checkpoint.
 
-    ``draw_kit`` True asks for the drawing kit (acs_agent_designer.start); it is
-    honoured for the listed accounts only (the owner, QA), so no other account
-    can put itself on a flow that has not been measured yet.
+    Every design draws with the drawing kit (acs_agent_designer.DRAW_KIT_DEFAULT,
+    owner 2026-12-06). ``draw_kit`` True asks for it by name; it is honoured for
+    the listed accounts only (the owner, QA), so no other account can choose how
+    its design is drawn.
 
     ``per_account`` (None for listed accounts) is checked again here, under the
     start lock, against the provider's own sessions: the pre-check reads the

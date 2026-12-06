@@ -8,9 +8,11 @@ villa (three storeys) and the live warehouse (one storey) and read back what
 was drawn: the files the designer must deliver, ACS's own check of them
 (acs_drawing_text.check_outputs), the PDF sheets, the DXF layers and blocks,
 the model's nodes and cameras, each room's clear size, and the command line the
-designer runs. The kit reaches a designer session only when the session is
-asked to draw with it (acs_agent_designer.start(draw_kit=True)): the usual
-designer, its prompt and its files stay as they were. Offline: no provider call.
+designer runs. Measured on the pilot villa (21.2 min, USD 6.11, against 32.9
+min, USD 8.96 without it), the owner made the kit every design's default on
+2026-12-06 («موافق على الاثنين ما دام مافيه جودة اقل»): a session told not to use
+it (start(draw_kit=False)) gets the usual designer, its prompt and its files as
+they were. Offline: no provider call.
 """
 from __future__ import annotations
 
@@ -408,6 +410,85 @@ class WhatIsDrawn(unittest.TestCase):
         self.assertLessEqual(abs(cuts[0]["at"] - 12.5), 0.9, "moved off a wall line at most")
 
 
+class Paper:
+    """A sheet without matplotlib: model metres in, and what dimension_chain draws kept."""
+
+    def __init__(self):
+        self.chains = []
+
+    @staticmethod
+    def P(u, v):
+        return (u, v)
+
+    def chain(self, points, offset, labels, cap=2.0):
+        self.chains.append((points, labels))
+
+
+def only_floor(building):
+    design = K.Design(building)
+    return design, design.floor(design.levels[0])
+
+
+class OnThePlan(unittest.TestCase):
+    """Owner 2026-12-06 («موافق على الاثنين ما دام مافيه جودة اقل»): the kit's
+    plans gave only the overall dimensions, and in small rooms a name could
+    stand on a door's swing. Each plan now carries a string of every room's
+    clear size along two faces, and a name keeps clear of the swings."""
+
+    def test_the_south_string_is_each_rooms_clear_size_and_adds_up_to_the_overall(self):
+        _, floor = only_floor(tiny(pair()))
+        paper, t, own = Paper(), floor.d.t, floor.bounds()
+        self.assertTrue(K.dimension_chain(paper, floor, "S"))
+        [(points, labels)] = paper.chains
+        marks = [round(u, 3) for u, _ in points]
+        self.assertEqual(marks, [1.9, 2.1, 5.9, 6.1, 9.9, 10.1], "outer face, each room's inside faces, outer face")
+        self.assertEqual(labels, {1: "3.80", 3: "3.80"}, "the clear sizes; the walls between them unlabelled")
+        self.assertAlmostEqual(marks[-1] - marks[0], own[2] - own[0] + t, msg="the overall dimension beside it")
+        self.assertEqual({round(v, 3) for _, v in points}, {round(own[3] + t / 2, 3)}, "on the south face")
+
+    def test_a_kitchen_asked_at_5_75_reads_5_75_in_the_string(self):
+        rooms = [{"id": "kitchen", "name": "المطبخ", "role": "kitchen", "rect": [2, 2, 5.95, 5.70]},
+                 {"id": "hall", "name": "الصالة", "role": "living", "rect": [7.95, 2, 4, 5.70]}]
+        paper = Paper()
+        self.assertTrue(K.dimension_chain(paper, only_floor(tiny(rooms))[1], "S"))
+        self.assertEqual(sorted(paper.chains[0][1].values()), ["3.80", "5.75"])
+
+    def test_a_face_with_one_room_has_no_string(self):
+        paper = Paper()
+        self.assertFalse(K.dimension_chain(paper, only_floor(tiny(pair()))[1], "W"))
+        self.assertEqual(paper.chains, [])
+
+    def test_a_free_box_is_what_no_obstacle_covers_widest_first(self):
+        boxes = K.free_boxes((0.0, 0.0, 4.0, 4.0), [(3.0, 0.0, 4.0, 1.0)])
+        self.assertEqual(boxes[:2], [(0.0, 0.0, 3.0, 4.0), (0.0, 1.0, 4.0, 4.0)])
+        self.assertEqual(K.free_boxes((0.0, 0.0, 1.0, 1.0), [(0.0, 0.0, 1.0, 0.8)]), [], "none under 0.35 m")
+
+    def test_a_door_swing_is_the_square_its_leaf_sweeps_inside_the_room(self):
+        rooms = [{"id": "wc", "name": "حمام", "role": "bathroom", "rect": [2, 2, 1.5, 1.6],
+                  "doors": [{"id": "d", "edge": "S", "offset": 0.75, "width": 0.9}]}]
+        [swing] = K.swing_boxes(only_floor(tiny(rooms))[1])
+        self.assertEqual(tuple(round(v, 3) for v in swing), (2.3, 2.6, 3.2, 3.5))
+
+    @drawn
+    def test_a_rooms_name_keeps_clear_of_its_doors_swing(self):
+        # A WC 1.30 x 1.40 clear whose door swings over the middle of the room,
+        # where the name used to stand: it stands in the strip the leaf leaves free.
+        rooms = [{"id": "wc", "name": "حمام", "role": "bathroom", "rect": [2, 2, 1.5, 1.6],
+                  "doors": [{"id": "d", "edge": "S", "offset": 0.75, "width": 0.9}]}]
+        design, floor = only_floor(tiny(rooms))
+        swings = K.swing_boxes(floor)
+        sheet = K.Sheet(design, "اختبار", 1)
+        sheet.fit((1.9, 1.9, 3.6, 3.7), pad=(17, 17, 13, 13))
+        written = []
+        sheet.text = lambda x, y, value, **style: written.append((x, y, value))
+        K.label_room(sheet, floor, floor.rooms[0], swings=swings)
+        corners = [sheet.P(swings[0][0], swings[0][1]), sheet.P(swings[0][2], swings[0][3])]
+        (x0, x1), (y0, y1) = sorted(p[0] for p in corners), sorted(p[1] for p in corners)
+        self.assertEqual([value for _, _, value in written], ["حمام", "1.30 × 1.40", "1.8 م²"])
+        for x, y, value in written:
+            self.assertFalse(x0 < x < x1 and y0 < y < y1, value)
+
+
 class TheCommandLine(unittest.TestCase):
     def run_kit(self, *args):
         said = io.StringIO()
@@ -474,8 +555,8 @@ class TheCommandLine(unittest.TestCase):
 
 
 class ToldToTheDesigner(unittest.TestCase):
-    """The kit is off unless a session asks for it; asked, the session gets the
-    file, the README that names it and the agent told to run it."""
+    """Every session gets the kit, the README that names it and the agent told
+    to run it, unless it is told not to; then it is the usual designer."""
 
     def setUp(self):
         D._UPLOADED.clear()
@@ -485,14 +566,22 @@ class ToldToTheDesigner(unittest.TestCase):
         out = D.start("فيلا دورين على أرض ٢٠ في ٣٠ متر", "villa", client=self.api.client(), **more)
         return out, self.api.posted("/v1/sessions")[-1]
 
-    def test_the_usual_designer_is_as_it_was(self):
-        self.assertIs(D.DRAW_KIT_DEFAULT, False)
+    def test_every_design_draws_with_the_kit(self):
+        self.assertIs(D.DRAW_KIT_DEFAULT, True)
+        out, session = self.start()
+        self.assertIs(out["draw_kit"], True)
+        self.assertEqual(session["metadata"], {"acs": D.PILOT_TAG, "draw_kit": "1"})
+        self.assertIn("/acs_checks/" + D.DRAW_KIT_FILE, [r["mount_path"] for r in session["resources"]])
+        [agent] = self.api.posted("/v1/agents")
+        self.assertEqual((agent["name"], agent["system"]), (D.DRAW_KIT_AGENT_NAME, D.system_prompt(True)))
+
+    def test_told_not_to_the_usual_designer_is_as_it_was(self):
         self.assertIs(D.system_prompt(), D.SYSTEM)
         self.assertIs(D.checks_readme(), D.CHECKS_README)
         self.assertNotIn(D.DRAW_KIT_FILE, D.CHECK_FILES)
         for text in (D.SYSTEM, D.CHECKS_README, D.RUBRIC):
             self.assertNotIn("acs_designer_draw", text)
-        out, session = self.start()
+        out, session = self.start(draw_kit=False)
         self.assertNotIn("draw_kit", out)
         self.assertEqual(session["metadata"], {"acs": D.PILOT_TAG})
         self.assertEqual(sorted(r["mount_path"] for r in session["resources"]),
@@ -517,10 +606,21 @@ class ToldToTheDesigner(unittest.TestCase):
         self.assertIn("acs_designer_draw", bundle["README.md"].decode("utf-8"))
         self.assertLessEqual({"acs_report_facts.py", "acs_drawing_text.py"}, set(bundle), "the two modules it reads")
 
-    def test_only_true_asks_for_the_kit(self):
-        for asked in (None, False, "1", 1, "true"):
-            self.assertIs(D.uses_draw_kit(asked), False, asked)
+    def test_unsaid_takes_the_default_and_anything_but_true_is_the_usual_designer(self):
+        self.assertIs(D.uses_draw_kit(), True)
+        self.assertIs(D.uses_draw_kit(None), True)
         self.assertIs(D.uses_draw_kit(True), True)
+        for asked in (False, "1", 1, "true"):
+            self.assertIs(D.uses_draw_kit(asked), False, asked)
+
+    def test_the_designer_changes_a_file_with_edits_and_never_writes_it_again(self):
+        """The measured villa wrote its script 7 times and report.md 4 times,
+        whole, with no edit (115k characters): every character written is time."""
+        for prompt in (D.SYSTEM, D.system_prompt(True)):
+            self.assertIn("change only the\nlines concerned with the edit tool", prompt)
+            self.assertIn("never write the whole file again", prompt)
+            self.assertIn("bring report.md up to date\n   from it (with edits)", prompt)
+            self.assertNotIn("rewrite report.md", prompt)
 
     def test_the_two_agents_stand_side_by_side_and_neither_is_rewritten(self):
         for kit in (False, True, False, True):
@@ -590,8 +690,10 @@ class ToldToTheDesigner(unittest.TestCase):
 
 
 class AskedForOnOneDesign(unittest.TestCase):
-    """In the workspace only the listed accounts (the owner, QA) can ask for the
-    kit, one design at a time; the page never sends the field."""
+    """Every workspace design draws with the kit (the default, read in
+    ToldToTheDesigner). Only the listed accounts (the owner, QA) may also ask
+    for it by name, as they did while it was measured; the page never sends the
+    field. (start() is replaced here: what it is passed is what is read.)"""
     PROJECT, JOB = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 
     def begin(self, actor, asked):

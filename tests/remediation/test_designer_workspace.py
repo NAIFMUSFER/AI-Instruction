@@ -750,13 +750,16 @@ class Http(unittest.IsolatedAsyncioTestCase):
         status, body = await self.design()
         self.assertEqual((status, body["job"]["state"], body["job"]["kind"]), (202, "RUNNING", "design"))
         [session] = self.api.posted("/v1/sessions")
-        self.assertEqual(session["metadata"], {"acs": "designer", "project": PROJECT, "job": JOB, "actor": ACTOR})
+        kit = DW.D.DRAW_KIT_DEFAULT       # every design draws with the kit (owner 2026-12-06)
+        self.assertEqual(session["metadata"], dict({"acs": "designer", "project": PROJECT, "job": JOB, "actor": ACTOR},
+                                                   **({"draw_kit": "1"} if kit else {})))
         self.assertEqual(session["budget"]["max_list_cost"]["amount"], "2000", "USD 20 a design (owner 2026-11-30)")
         self.assertIn("<brief>\nفيلا دورين على أرض ٢٠×٣٠\n</brief>", session["initial_events"][0]["description"])
         row = self.table.rows[JOB]
         self.assertEqual((row["state"], row["checkpoint"]["kind"], row["resume_command"]["action"]),
                          ("RUNNING", "designer", "design"))
         self.assertTrue(row["checkpoint"]["session_id"].startswith("sesn_"))
+        self.assertEqual(row["checkpoint"].get("draw_kit"), True if kit else None, "the job remembers how it drew")
         self.assertEqual(self.limiter.calls, ["gen"])
 
     async def test_the_clients_stated_numbers_travel_with_the_job_and_reach_the_save(self):
