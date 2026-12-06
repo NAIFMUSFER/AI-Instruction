@@ -5,7 +5,7 @@
    ============================================================ */
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
-import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestKeepSight, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
 import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
@@ -45,7 +45,9 @@ const orbit=new OrbitControls(camera,renderer.domElement); orbit.enableDamping=t
 renderer.domElement.getAttribute('style');
 renderer.domElement.removeAttribute('style');
 /* ---- متحكّم مشي يعمل على الحاسب والجوال (بلا Pointer Lock) ---- */
-const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:4, run:1, vx:0, vz:0, vy:0, feet:0, solid:null, door:null, landed:false};
+/* A walking pace (launch test round 3, L3-18: 4 m/s overshot a room in one touch): 1.6 m/s,
+   the approved model's walk of a house; 🏃 and «السرعة» go faster. The pad is proportional. */
+const walkState={active:false, yaw:0, pitch:0, eye:1.6, speed:1.6, run:1, vx:0, vz:0, vy:0, feet:0, solid:null, door:null, landed:false};
 function walkLook(dx,dy){
   walkState.yaw   -= dx*0.0032;
   walkState.pitch  = Math.max(-1.3, Math.min(1.3, walkState.pitch - dy*0.0032));
@@ -64,13 +66,16 @@ function walkMove(dt){
   // A model redrawn mid-walk: its own walls stop the walker.
   if(walkState.solid&&walkState.model!==model){walkState.solid=walkSetup().solid;walkState.model=model;updateVis();}
   // Each 10 cm step also finds the floor there: a stair is climbed riser by riser (walkOnto).
-  let boxes=walkState.solid?walkState.solid(walkState.feet):null;const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.1)),flying=Boolean(walkState.vy);
+  // The eye stays a step back from what rises above it ahead (L3-9, guestKeepSight).
+  const tall=list=>list&&list.filter(b=>b.max.y>walkState.feet+walkState.eye);
+  let boxes=walkState.solid?walkState.solid(walkState.feet):null,sight=tall(boxes);const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.1)),flying=Boolean(walkState.vy);
   for(let i=0;i<steps&&(dx||dz);i++){
     const to={x:camera.position.x+dx/steps,z:camera.position.z+dz/steps};
-    const next=boxes?guestWalkStep(camera.position,to,boxes):to;
+    const aim=sight?guestKeepSight(camera.position,to,walkState.yaw,sight):to;
+    const next=boxes?guestWalkStep(camera.position,aim,boxes):aim;
     const placed=flying?{x:next.x,z:next.z,feet:walkState.feet}:walkOnto(camera.position,next);
     camera.position.x=placed.x; camera.position.z=placed.z;
-    if(placed.feet!==walkState.feet){walkState.feet=placed.feet;boxes=walkState.solid?walkState.solid(walkState.feet):null;}
+    if(placed.feet!==walkState.feet){walkState.feet=placed.feet;boxes=walkState.solid?walkState.solid(walkState.feet):null;sight=tall(boxes);}
   }
   if(flying){walkState.feet += walkState.vy*sp;walkState.landed=false;}
   else if(!walkState.landed){
@@ -1413,20 +1418,42 @@ const keys={};
    a software renderer a short press walked one 1/30 s step, 1 cm). A key going down at
    rest starts the walk's clock; a key let go between frames first walks the time it was
    held (walkAdvance), as the approved model's walk does (createWalker).
-   The time held is the events' own (eventTime): a slow frame holds the page a second or
-   more and the key's «up» waits behind it, so the time its handler ran walked a 0.7 s
-   press 2.33 m (CI 2026-12-03). */
+   A release is walked to its own time (eventTime): a slow frame holds the page a second or
+   more and the key's «up» waits behind it.
+   A press starts the clock when the page sees it (task #86, CI 2026-12-03 and 2026-12-06): a
+   key that went down while the page was busy (the walk's first rooms drawn on a software GPU)
+   started it at the key's own time, so the first frame also walked the second the page could
+   show nothing: a 0.7 s press at 1 m/s lurched 2.37 m. A press the page sees only after it
+   was let go (both behind one long task) walks the time it was held, once (walkRelease). */
 function eventTime(e){const now=performance.now(),at=e?.timeStamp;return at>0&&at<=now&&now-at<10000?at:now;}
+/* Esc leaves the walk on a computer, as ✕ does (L3-20). A field typed in, an open dialog or the
+   room's card keeps it: Esc closes those first (seen before their own handlers close them). */
 addEventListener('keydown',e=>{
-  if(walkState.active&&WALK_KEYS.includes(e.code)&&!keys[e.code])walkWake(eventTime(e));
+  if(!walkState.active||e.key!=='Escape'||e.defaultPrevented)return;
+  if(e.target?.closest?.('input,select,textarea')||document.querySelector('dialog[open],#guestRoomCard:not([hidden])'))return;
+  setMode('orbit');
+},true);
+addEventListener('keydown',e=>{
+  if(walkState.active&&WALK_KEYS.includes(e.code)&&!keys[e.code])walkPress(e.code,e);
   keys[e.code]=true;if(walkState.active)window.ACS?.requestGuestRender?.();});
-addEventListener('keyup',e=>{if(walkState.active&&keys[e.code]&&WALK_KEYS.includes(e.code))walkCatchUp(eventTime(e));keys[e.code]=false;});
+addEventListener('keyup',e=>{if(walkState.active&&keys[e.code]&&WALK_KEYS.includes(e.code))walkRelease(e.code,e);keys[e.code]=false;});
 /* The walk draws only while it moves (launch test 2026-12-02): a walker standing
    still costs no frames, and a key, the pad, a look or a slider wakes it. */
 const WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
-/* The walk's clock: when it last walked (null at rest). */
+/* The walk's clock: when it last walked (null at rest, and when the walk or its frames stop:
+   a clock left running by a walk ended mid-step walked its next press 2 s at once). */
 let walkClock=null;
 function walkWake(at=performance.now()){if(walkClock===null)walkClock=at;}
+/* What is held (a key, the pad, ▲ ▼): when it went down and when the page saw it. */
+const walkPresses=new Map();
+function walkPress(id,e){const seen=performance.now();walkPresses.set(id,{at:eventTime(e),seen});walkWake(seen);}
+function walkRelease(id,e){
+  const press=walkPresses.get(id),at=eventTime(e);walkPresses.delete(id);
+  // Let go before the page saw it go down, the clock untouched since: the time it was held, now.
+  if(press&&walkClock===press.seen&&at<press.seen){const now=performance.now();walkClock=now-Math.max(0,at-press.at);walkCatchUp(now);return;}
+  walkCatchUp(at);
+}
+function walkRest(){walkClock=null;walkPresses.clear();}
 /* Walk the time since the clock, at most 2 s, in steps of at most 1/30 s, so a slow frame
    walks as far as many fast ones and the walls and stairs meet every step. */
 function walkAdvance(now){
@@ -1442,7 +1469,12 @@ function walkMoving(){
     Math.abs(camera.position.y-(walkState.feet+walkState.eye))>.002;   // the eye still rising or falling to a tread
 }
 // ضوء داخلي يتبع الكاميرا حتى لا تكون الغرف مظلمة أثناء المشي
+/* L3-9: a lamp at the eye whose light falls off with the square of the distance (55 cd)
+   burnt whatever stood within a metre and a half to plain white: a walker stopped by a wall
+   saw a white screen. While walking it lights the view evenly (decay 0, startWalk): the rooms
+   are as bright as before and a wall a step away keeps its colour and grain. VR keeps its own. */
 const headLamp=new THREE.PointLight(0xfff2d8,0,26,2); scene.add(headLamp);
+const WALK_LAMP={day:2,night:.6};
 
 const walkHUD=document.getElementById('walkHUD');
 /* Launch test 2026-12-02 (A-10): the walk began at the middle of the building,
@@ -1527,6 +1559,7 @@ function walkHintText(){
 }
 function startWalk(){
   globalThis.window?.ACS?.requestGuestRender?.();
+  walkRest();headLamp.decay=0;
   walkState.active=true; walkHUD.classList.add('on'); placeWalkHUD();
   document.getElementById('walkHint').textContent=walkHintText();
   orbit.enabled=false; fly.on=false;
@@ -1547,7 +1580,7 @@ function startWalk(){
   updateVis();
   if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:true}}));
 }
-function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.classList.remove('on'); clearWalkHUD(); orbit.enabled=true;
+function stopWalk(){ walkState.active=false; walkState.solid=null; walkRest(); headLamp.decay=2; walkHUD.classList.remove('on'); clearWalkHUD(); orbit.enabled=true;
   camera.fov=52; camera.updateProjectionMatrix(); updateVis();
   if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:false}})); }
 
@@ -1580,10 +1613,10 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
   function reset(){ knob.style.left='41px'; knob.style.top='41px';
     walkState.tx=walkState.tz=0; walkState.joy=false; }
   function down(e){ const r=joy.getBoundingClientRect(); cx=r.left+r.width/2; cy=r.top+r.height/2;
-    const t=e.touches?e.touches[0]:e; id=1; if(walkState.active)walkWake(eventTime(e)); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
+    const t=e.touches?e.touches[0]:e; id=1; if(walkState.active)walkPress('joy',e); set(t.clientX-cx,t.clientY-cy); if(e.cancelable)e.preventDefault(); }
   function mv(e){ if(!id)return; const t=e.touches?e.touches[0]:e; set(t.clientX-cx,t.clientY-cy);
     if(e.cancelable)e.preventDefault(); }
-  function up(e){ if(id&&walkState.active)walkCatchUp(eventTime(e)); id=null; reset(); }
+  function up(e){ if(id&&walkState.active)walkRelease('joy',e); id=null; reset(); }
   joy.addEventListener('mousedown',down); addEventListener('mousemove',mv); addEventListener('mouseup',up);
   joy.addEventListener('touchstart',down,{passive:false});
   joy.addEventListener('touchmove',mv,{passive:false});
@@ -1593,8 +1626,8 @@ function stopWalk(){ walkState.active=false; walkState.solid=null; walkHUD.class
 /* أزرار المشي وخيارات الرؤية */
 (function(){
   const hold=(id,on,off)=>{const b=document.getElementById(id);
-    const s=e=>{if(walkState.active)walkWake(eventTime(e)); on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
-    const t=e=>{if(walkState.active&&b.classList.contains('active'))walkCatchUp(eventTime(e)); off(); b.classList.remove('active');};
+    const s=e=>{if(walkState.active)walkPress(id,e); on(); b.classList.add('active'); window.ACS?.requestGuestRender?.(); if(e.cancelable)e.preventDefault();};
+    const t=e=>{if(walkState.active&&b.classList.contains('active'))walkRelease(id,e); off(); b.classList.remove('active');};
     b.addEventListener('mousedown',s); b.addEventListener('mouseup',t); b.addEventListener('mouseleave',t);
     b.addEventListener('touchstart',s,{passive:false}); b.addEventListener('touchend',t);};
   hold('wUp',  ()=>walkState.vy= 1, ()=>walkState.vy=0);
@@ -1921,7 +1954,7 @@ function acsLegacyFrame(){
     else if(flyStep()){ /* انتقال ناعم جارٍ */ }
     else{ if(mode==='tour')tourStep(); orbit.update(); }
     if(window.ACS?.guest&&!walkState.active)keepGuestAboveGrade(camera,orbit,ground?.position.y??0);
-    headLamp.intensity = walkState.active ? 55 : 0;
+    headLamp.intensity = walkState.active ? (guestNight?WALK_LAMP.night:WALK_LAMP.day) : 0;
     if(walkState.active) headLamp.position.copy(camera.position);
   }
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
@@ -1948,7 +1981,7 @@ function syncLegacyRendering(){
   if(guestOwner&&guestOrbitDamping===null)guestOrbitDamping=orbit.dampingFactor;
   if(!guestOwner&&guestOrbitDamping!==null){orbit.dampingFactor=guestOrbitDamping;guestOrbitDamping=null;}
   if(owner===acsRenderOwner)return;
-  guestFrames.stop();acsRenderOwner=owner;
+  guestFrames.stop();acsRenderOwner=owner;if(walkState.active)walkRest();   // a walk's clock stops with its frames
   renderer.setAnimationLoop(owner==='legacy'||owner==='guest-xr'?acsLegacyFrame:null);
   window.ACS.legacyRenderActive=active;
   if(owner==='guest')guestFrames.request();

@@ -229,7 +229,7 @@ function noWallCrossed(samples,boxes,what){
       return {feet:[p.x,floor,p.z],floor,camera:p.toArray(),eye:live.walkState.eye,landed:live.walkState.landed};});
     const settleV=async()=>{let a=await read();for(let k=0;k<40;k++){await page.waitForTimeout(150);const b=await read();if(Math.hypot(b.camera[0]-a.camera[0],b.camera[1]-a.camera[1],b.camera[2]-a.camera[2])<.001)return b;a=b;}return a;};
     await page.locator('#camBar button[data-view="walk"]').click();
-    // A walking pace (the walk's «السرعة» slider at 1 m/s; it starts at 4), so a short press is a short step.
+    // A slow pace (the walk's «السرعة» slider at 1 m/s; it starts at 1.6), so a short press is a short step.
     await page.evaluate(()=>{const speed=document.getElementById('optSpd');speed.value='1';speed.dispatchEvent(new Event('input',{bubbles:true}));});
     // A slow device walks as far for the same press: frames 400 ms apart, as on a software
     // renderer, and W held 0.7 s at 1 m/s from the walk's start outside the entrance. The walk
@@ -260,7 +260,11 @@ function noWallCrossed(samples,boxes,what){
     await setWalk(null,0);
     await hold(page,read,'KeyW',s=>s.floor>3.35&&s.camera[2]<second[0][1][2]-.1,samples);w=await settleV();samples.push(w);
     near(w.floor,3.4,.05,'the feet arrive on the first floor (+3.40)');near(w.camera[1]-w.floor,1.6,.01,'the eye 1.6 m above it');
-    await hold(page,read,'KeyW',s=>s.camera[2]<7.8,samples);w=await settleV();samples.push(w);near(w.floor,3.4,.05,'walking on the first floor (its stair hall)');
+    // On along the first floor's landing (1 m deep, from the flight's top at z 8.33 to the hall's
+    // north wall at 7.33): 0.3 m past the top of the flight. The eye stays 0.6 m back from that
+    // wall (launch test round 3, L3-9), so it stops at about 7.93; before, at 7.61.
+    const top=Math.min(...second.map(([,lo])=>lo[2]));
+    await hold(page,read,'KeyW',s=>s.floor>3.35&&s.camera[2]<top-.3,samples);w=await settleV();samples.push(w);near(w.floor,3.4,.05,'walking on the first floor (its stair hall)');
     await setWalk(null,Math.PI);
     await hold(page,read,'KeyW',s=>s.floor<landingY+.05,samples);w=await settleV();samples.push(w);near(w.floor,landingY,.03,'back down the second flight');
     await nudge(page,read,settleV,0,x1,.3,'KeyA','KeyD',samples,600,60);   // on to the first flight
