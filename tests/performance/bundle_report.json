@@ -18,8 +18,8 @@
     "additional_css_bytes": 54329,
     "assets": [
       {
-        "bytes": 250051,
-        "gzip_bytes": 80168,
+        "bytes": 250078,
+        "gzip_bytes": 80175,
         "loaded": "initial-module",
         "path": "public/app/ui/connected-workspace.mjs"
       },
@@ -48,7 +48,7 @@
         "path": "public/app/styles/connected-workspace.css"
       }
     ],
-    "initial_javascript_bytes": 256053,
+    "initial_javascript_bytes": 256080,
     "lazy_javascript_bytes": 0,
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
@@ -100,7 +100,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 657866,
+    "core_initial_bytes": 657893,
     "core_initial_module_count": 22,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 58,
@@ -398,7 +398,7 @@
     ],
     "first_party_dynamic_import_count": 45,
     "first_party_module_count": 73,
-    "first_party_total_bytes": 3515589,
+    "first_party_total_bytes": 3515616,
     "guest_route_additional_bytes": 2034053,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -437,7 +437,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 737315,
+    "initial_javascript_bytes": 737342,
     "largest_module": {
       "bytes": 269340,
       "group": "ui",
@@ -555,9 +555,9 @@
         "pct_of_first_party_js": 7.66
       },
       {
-        "bytes": 250051,
+        "bytes": 250078,
         "group": "ui",
-        "gzip_bytes": 80168,
+        "gzip_bytes": 80175,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
         "pct_of_first_party_js": 7.11
@@ -1233,7 +1233,7 @@
     "sha256": "b92df7d3347c8aa52e5d37dc5041c4ebcafffce5e249f3b11363460391b4d979",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55860 byte shell and the application JavaScript (3515589 bytes) lives in 73 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55860 byte shell and the application JavaScript (3515616 bytes) lives in 73 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,
