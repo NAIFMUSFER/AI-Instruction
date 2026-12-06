@@ -62,7 +62,7 @@ export function tourStops(building) {
   return out.sort((a, b) => a.index - b.index);
 }
 
-// The bar under the building, in the storey view («كشف الدور») and inside a room.
+// The bar under the building, in the storey views («كشف الدور», «مسقط علوي») and inside a room.
 export function installGuestTour(A, { message = () => {} } = {}) {
   const $ = id => document.getElementById(id);
   if (!A || $('guestTour')) return A?.guestTour || null;
@@ -127,8 +127,16 @@ export function installGuestTour(A, { message = () => {} } = {}) {
   }
   select.addEventListener('change', () => {
     floor = select.value;
-    // in the storey view the storey shown follows; inside a room only the names change
-    if (state()?.mode === 'cutaway') A.guestView?.('cutaway', floor);
+    // the storey views, from the side and from above, show the storey chosen. Inside a room the
+    // view goes with it (launch test round 3, L3-19: the old room stayed on screen): into the
+    // same room on that storey where there is one, else the storey seen from the side.
+    const mode = state()?.mode, here = current();
+    if (mode === 'cutaway' || mode === 'top') A.guestView?.(mode, floor);
+    else if (mode === 'interior' && here?.floor !== floor) {
+      const storey = stops.find(s => s.key === floor);
+      if (!(here && storey?.rooms.some(room => room.id === here.room) && A.guestView?.('interior', floor, here.room) !== false))
+        A.guestView?.('cutaway', floor);
+    }
     drawRooms();
   });
   function sync() {
@@ -140,7 +148,7 @@ export function installGuestTour(A, { message = () => {} } = {}) {
       floor = null; drawnFloor = null;
     }
     const view = state();
-    const open = Boolean(stops.length && ['cutaway', 'interior'].includes(view?.mode) && !A.walking?.());
+    const open = Boolean(stops.length && ['cutaway', 'top', 'interior'].includes(view?.mode) && !A.walking?.());
     bar.hidden = !open;
     document.body.classList.toggle('acs-guest-touring', open);
     if (!open) return;
