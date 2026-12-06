@@ -27,6 +27,9 @@ function setup({before,after}){
     api:async(body,commands)=>{requests.push({body,commands});if(body.action==='compare')return {comparison:{}};throw new Error('unexpected '+body.action);},
   });
   context.refresh=async rid=>{context.state={head:rid,revision_id:rid};context.packet=after;};
+  // The failure card is a stand-in here (renderLastFailure) and stays hidden: the status
+  // line then says it all (with the card on screen it points to it: test_chat_edit_launch_ui.mjs).
+  node('cwLastFailure').hidden=true;
   vm.runInContext(handlerSource,context);
   return {context,requests,statuses};
 }

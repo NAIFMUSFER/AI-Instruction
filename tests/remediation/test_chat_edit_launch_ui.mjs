@@ -29,17 +29,22 @@ await check('Rule 5: the written edit asks first, with its cost',async()=>{
 
 // ── A-3, P-7, C-4: how a finished written edit is said ─────────────────────
 const handler=slice('async function handleJob(','function download(');
-function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null}={}){
-  const statuses=[],failures=[],refreshes=[];
-  const node=new Map(),$=id=>{if(!node.has(id))node.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:''});return node.get(id);};
+// card: the failure card is on screen once the job ends (renderLastFailure shows it).
+// Without it the status line says the reason and the way on itself.
+function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}={}){
+  const statuses=[],failures=[],refreshes=[],toasts=[];
+  const node=new Map(),$=id=>{if(!node.has(id))node.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:'',closest:()=>null,scrollIntoView(){toasts.push('scroll:'+id);}});return node.get(id);};
+  $('cwLastFailure').hidden=!card;
   const context=vm.createContext({$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
     stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},
+    hideToast:()=>toasts.push('hidden'),FAILED_WHAT:{chat_edit:'لم يكتمل التعديل بالكتابة',design:'لم يكتمل التصميم',generate:'لم يكتمل التوليد السريع'},
+    UNCHANGED_TITLE:'لم يتغيّر المخطط بطلبك الأخير',PROPOSED_TITLE:'مقاس مقترح بانتظار موافقتك',matchMedia:()=>({matches:true}),GEOMETRY_NEXT:'الخطوة التالية: اطلب تغييرًا واحدًا في كل مرة.',
     renderLastFailure:job=>failures.push(job),jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
-    status:(text,error)=>statuses.push([error?'error':'info',text]),showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},
+    status:(text,error,opts)=>statuses.push([error?'error':'info',text,opts]),showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},
     designNotices:()=>[],api:async()=>{throw new Error('no request expected');}});
   context.refresh=async rid=>{refreshes.push(rid??null);context.state=rid?{head:refreshTo||rid,revision_id:rid,history:[{},{},{},{}]}:{head:refreshTo,revision_id:refreshTo,history:[{},{},{},{}]};};
   vm.runInContext(handler,context);
-  return {context,statuses,failures,refreshes};
+  return {context,statuses,failures,refreshes,toasts};
 }
 await check('A-3: a failed edit is said as an edit',async()=>{
   // A-3: an edit followed from another device (no progress state here) ended as
@@ -202,5 +207,105 @@ await check('the album follows the street side',async()=>{
   ok(viewer.includes('const albumFront=streetFront({streets:')&&viewer.includes('onSide(mesh,albumFront)'),'the approved model\'s album faces the stated street');
 });
 
+// ── Launch test round 4 (2026-12-06) ─────────────────────────────────────
+await check('round 4 (L3-14): a fresh failure is said once, in its card, with no banner over the plan',async()=>{
+  // 393 × 852: the same sentence in the status line, the card and a banner over the plan.
+  const t=jobSetup({card:true});
+  await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'ACS_TIMEOUT',provider_calls:2,can_resume:false,choice:null,
+    error_message:'لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (14 دقيقة)، فأوقفناه ولم يُطبّق. نسختك كما هي.'});
+  const [kind,text,opts]=t.statuses.at(-1);
+  ok(t.failures[0].id==='J1','the card is given the job');
+  ok(kind==='error'&&text.includes('في البطاقة أدناه')&&!text.includes('خلال مهلته')&&!text.includes('أرسل الطلب مرة أخرى'),'the line points to the card, without repeating it: '+text);
+  ok(opts?.toast===false,'no banner opens over the plan: '+JSON.stringify(opts));
+  ok(t.toasts.includes('hidden'),'a banner still open from the request is closed');
+  const quiet=jobSetup({card:true});
+  await quiet.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'CHAT_EDIT_NO_CHANGE',outcome:'unclear',provider_calls:1,choice:null,error_message:'لم يتغيّر المخطط.'});
+  ok(quiet.statuses.at(-1)[0]==='info'&&quiet.statuses.at(-1)[1].startsWith('لم يتغيّر المخطط بطلبك الأخير؛'),quiet.statuses.at(-1)[1]);
+  const step2=slice("planUpload.step2(uploaded);step(2,{record:true});status(","catch(err){safeError(err);}");
+  ok(step2.includes(",false,{toast:false})"),'step 2 says «اختر تصميمًا» in its line, not in a banner over the first option: '+step2);
+});
+await check('round 4 (L4-2, L4-3): the card says what to do after an unclear reply or a failed geometry check',async()=>{
+  const c=card();
+  c.renderLastFailure({id:'J5',kind:'chat_edit',error_code:'CHAT_EDIT_NO_CHANGE',outcome:'unclear',
+    error_message:'لم يتغيّر المخطط بطلبك. ذكر الذكاء الاصطناعي أنه لم يتضح المقصود بالمطبخ: في الدور الأول مطبخان، واحد لكل شقة.'});
+  const unclear=c.node('cwLastFailureNext').textContent;
+  ok(unclear.includes('مطبخ الشقة 1 في الدور الأول')&&unclear.includes('اضغط الغرفة في المخطط'),'name the room with its flat, or edit it free: '+unclear);
+  ok(!/[{}]|"kind"|unclear/.test(c.node('cwLastFailureReason').textContent+unclear),'no JSON, no codes');
+  c.renderLastFailure({id:'J6',kind:'chat_edit',error_code:'INVALID_GEOMETRY',
+    error_message:'أعاد الذكاء الاصطناعي مخططًا لم يجتز فحص الهندسة (غرف متداخلة، أو خارج حدود الأرض، أو بمقاسات غير صالحة)، فلم يُطبّق التعديل. نسختك كما هي.'});
+  const geometry=c.node('cwLastFailureNext').textContent;
+  ok(geometry.includes('تغييرًا واحدًا')&&geometry.includes('اضغطها في المخطط')&&!geometry.includes('راجع طلب التعديل وأرسله مرة أخرى'),geometry);
+  ok(!c.node('cwLastFailureReason').textContent.includes('القديمة'),'never «المحاولة القديمة»');
+});
+await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before any request is spent',async()=>{
+  const {ambiguousTarget}=await import('../../public/app/core/chat-target.mjs');
+  // V1's own rooms (fixtures/launch/r4_apartments_v1.layout): the first floor's two kitchens are both «مطبخ».
+  const v1=JSON.parse(fs.readFileSync('tests/remediation/fixtures/launch/r4_apartments_v1.layout','utf8')).model;
+  const rooms=v1.levels.flatMap(level=>v1.floors[level.template].rooms.map(r=>({level:level.index,name:r.name,rect:r.rect})));
+  const asked='وسّع المطبخ في الدور الأول إلى 4 × 3';
+  const old=ambiguousTarget(asked,rooms);
+  ok(old&&old.where==='في الدور الأول'&&old.options.length===2,'V1 as saved: asked about '+JSON.stringify(old));
+  ok(old.options.map(o=>o.text).join('|')==='وسّع المطبخ (في الجهة الغربية) في الدور الأول إلى 4 × 3|وسّع المطبخ (في الجهة الشرقية) في الدور الأول إلى 4 × 3',
+    'the same name twice is told apart by where it stands: '+old.options.map(o=>o.text).join(' | '));
+  // A new generation names each flat's rooms (acs_flat_names): the request gets the plan's own name.
+  const named=rooms.map(r=>r.level>0&&/^مطبخ$/.test(r.name)?{...r,name:'مطبخ الشقة '+(r.rect[0]<8?1:2)}:r);
+  const now=ambiguousTarget(asked,named);
+  ok(now.options.map(o=>o.text).join('|')==='وسّع مطبخ الشقة 1 في الدور الأول إلى 4 × 3|وسّع مطبخ الشقة 2 في الدور الأول إلى 4 × 3',now.options.map(o=>o.text).join(' | '));
+  for(const sure of ['وسّع مطبخ الشقة 1 في الدور الأول إلى 4 × 3','وسّع الدرج في الدور الأول','وسّع المطبخ في كل الأدوار','وسّع المطبخ الغربي في الدور الأول','وسّع بهو المدخل في الدور الأرضي'])
+    ok(ambiguousTarget(sure,named)===null,'nothing to ask: '+sure);
+  // The page: asked in the form, nothing sent; the choice writes the name; «أرسله كما كتبته» goes on to the paid confirmation.
+  class Node{constructor(tag){this.tag=tag;this.hidden=false;this.children=[];this.dataset={};this.value='';this.textContent='';this.listeners={};}
+    append(c){this.children.push(c);}replaceChildren(){this.children=[];}addEventListener(type,f){this.listeners[type]=f;}
+    click(){this.listeners.click?.();}focus(){}scrollIntoView(){}requestSubmit(){this.listeners.submit?.({preventDefault(){}});}}
+  const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,new Node(id));return nodes.get(id);};
+  $('cwChatAsk').hidden=true;$('cwEditApprovalNotice').hidden=true;
+  const confirms=[],sent=[];let busy=Promise.resolve();
+  const packet={projections:v1.levels.map(level=>({level_index:level.index,level_kind:null,primitives:v1.floors[level.template].rooms.map(r=>({label:r.name,rect_xz_m:r.rect}))}))};
+  const ctx=vm.createContext({$,packet,state:{head:'R1',revision_id:'R1'},pendingJob:null,ambiguousTarget,isRoofProjection:p=>p?.level_kind==='roof',roomLabel:l=>l,
+    el:(tag,text,parent)=>{const n=new Node(tag);n.textContent=text;parent?.append(n);return n;},run:f=>{busy=f();},status(){},
+    confirmPaid:async text=>{confirms.push(text);return false;},chatConfirmText:()=>'cost',api:async b=>{sent.push(b);},crypto:{randomUUID:()=>'U'},CHAT_CALLS:3});
+  vm.runInContext(slice('let chatAskSkip=','const EDIT_RETRY_HINT=')+slice("$('cwChat').addEventListener('input'","$('cwSelection').addEventListener"),ctx);
+  $('cwChat').value=asked;$('cwChatForm').requestSubmit();await busy;
+  ok(!$('cwChatAsk').hidden&&confirms.length===0&&sent.length===0,'asked on the page; no confirmation, no request');
+  ok($('cwChatAskText').textContent.startsWith('«المطبخ» في الدور الأول أكثر من غرفة واحدة')&&$('cwChatAskText').textContent.includes('لم يُستخدم أي طلب'),$('cwChatAskText').textContent);
+  const buttons=$('cwChatAskOptions').children;
+  ok(buttons.map(b=>b.textContent).join('|')==='مطبخ في الجهة الغربية|مطبخ في الجهة الشرقية|أرسله كما كتبته',buttons.map(b=>b.textContent).join(' | '));
+  buttons[0].click();
+  ok($('cwChat').value==='وسّع المطبخ (في الجهة الغربية) في الدور الأول إلى 4 × 3'&&$('cwChatAsk').hidden,'the choice is written into the request: '+$('cwChat').value);
+  $('cwChatForm').requestSubmit();await busy;
+  ok(confirms.length===1&&$('cwChatAsk').hidden,'named: on to the paid confirmation');
+  $('cwChat').value=asked;$('cwChat').listeners.input();$('cwChatForm').requestSubmit();await busy;
+  ok(confirms.length===1&&!$('cwChatAsk').hidden,'asked again for the bare request');
+  $('cwChatAskOptions').children.at(-1).click();await busy;
+  ok(confirms.length===2&&$('cwChat').value===asked,'«أرسله كما كتبته» goes on with the request as written');
+});
+
+await check('round 4 (L4-1): a draft with interior voids gets «حوّل الفراغات إلى مخازن», free, once',async()=>{
+  const loop=slice("let fixCount=0,infoCount=0,offered=false","if(!findings.length)el('li'");
+  const offer=loop.indexOf("issue.code==='PLAN_INTERIOR_VOID'&&issue.severity!=='advisory'&&!storesOffered");
+  ok(offer>0&&loop.indexOf('storesOffered=true',offer)>0&&loop.indexOf('closeVoidsVersion()',offer)>0,'the first blocking void note offers it, once');
+  ok(/export const CLOSE_VOIDS_LABEL='حوّل الفراغات إلى مخازن';/.test(source),'its words');
+  // V1's void notes carry a room_ref and no decision of the owner's: no empty button beside «اطلب إصلاحها بالكتابة».
+  const decision=/\/\/ Review 2026-12-01 \(#7\)[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*if\((.+)\)\{\n/.exec(loop)?.[1];
+  ok(decision,'the owner\'s room decision is offered on a condition');
+  const offers=new Function('ROOM_ACCEPT','issue','return !!('+decision+')');
+  const ROOM_ACCEPT={ROOM_NO_EXTERIOR_WINDOW:'أقبل غرفة بلا نافذة',ROOM_TOO_NARROW:'أقبل غرفة ضيقة'};
+  ok(!offers(ROOM_ACCEPT,{code:'PLAN_INTERIOR_VOID',severity:'blocking',room_ref:['residential_2','residential_2_apartment_1_corridor_1']}),'no decision button on a void note');
+  ok(offers(ROOM_ACCEPT,{code:'ROOM_NO_EXTERIOR_WINDOW',accept_room:'أقبل غرفة بلا نافذة',room_ref:['residential_2','b']}),'a windowless room still gets its decision');
+  const confirms=[],sent=[],refreshed=[],statuses=[];
+  const ctx=vm.createContext({pendingJob:null,headRevisionSelected:()=>true,state:{head:'R1'},CLOSE_VOIDS_LABEL:'حوّل الفراغات إلى مخازن',
+    confirmPaid:async(text,go)=>{confirms.push([text,go]);return confirms.length>1;},
+    api:async body=>{sent.push(body);return {head:'R2',edit_notes:['أُضيف «مخزن المطبخ - شقة 1» 1.5 × 3.2 م في الدور الأول مكان فراغ داخلي لم تغطّه أي غرفة، وبابه من «مطبخ»؛ لم يتغير مقاس أي غرفة.']};},
+    refresh:async(head,keep)=>refreshed.push([head,keep]),status:(text,bad)=>statuses.push([text,!!bad]),findingMessage:t=>t});
+  vm.runInContext(slice('async function closeVoidsVersion(','async function acceptRoomFinding(')+';globalThis.go=closeVoidsVersion;',ctx);
+  await ctx.go();
+  ok(sent.length===0&&statuses.at(-1)[0]==='لم تُنشأ نسخة.','asked first; nothing saved when the owner holds back');
+  ok(confirms[0][0].includes('لا يتغير مقاس أي غرفة ذكرته')&&confirms[0][0].includes('بلا تكلفة')&&confirms[0][1]==='حوّل الفراغات إلى مخازن',confirms[0][0]);
+  await ctx.go();
+  ok(JSON.stringify(sent)===JSON.stringify([{action:'close_voids',expected_head:'R1'}]),JSON.stringify(sent));
+  ok(JSON.stringify(refreshed)===JSON.stringify([['R2',true]]),'the new version is opened and reviewed again');
+  ok(statuses.at(-1)[0].includes('«مخزن المطبخ - شقة 1»')&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
+});
+
 if(failed.length){console.log('CHAT EDIT LAUNCH UI: '+failed.length+' failed: '+failed.join(' | '));process.exit(1);}
-console.log('CHAT EDIT LAUNCH UI: '+passed+' passed; the edit asks first with its cost, failures and no-changes said as edits with their way on, «مقاس مقترح» taken free, the latest version reopened, no codes or English, the walk tip per device, the album from the street');
+console.log('CHAT EDIT LAUNCH UI: '+passed+' passed; the edit asks first with its cost, failures and no-changes said as edits with their way on, «مقاس مقترح» taken free, the latest version reopened, no codes or English, the walk tip per device, the album from the street; round 4: a fresh failure said once in its card, the way on after an unclear reply or a failed geometry check, which flat asked before any request');

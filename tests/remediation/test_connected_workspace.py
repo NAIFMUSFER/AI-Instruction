@@ -1202,7 +1202,10 @@ class JobsHTTP(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('private',json.dumps(row))
         self.assertNotIn('private',json.dumps(receipt))
         self.assertIsNone(H._job_view({'id':JOB,'state':'FAILED','error_code':'unknown'})['job']['error_message'])
-        self.assertIn('غير محفوظة',H._job_view({'id':JOB,'state':'FAILED','error_code':'INVALID_GEOMETRY'})['job']['error_message'])
+        # Launch test round 4 (L4-3): a plain reason and a way on, never «المحاولة القديمة».
+        geometry=H._job_view({'id':JOB,'state':'FAILED','error_code':'INVALID_GEOMETRY'})['job']['error_message']
+        self.assertIn('غرف متداخلة',geometry);self.assertIn('لم تتغير نسختك',geometry);self.assertIn('تغيير واحد',geometry)
+        self.assertNotIn('القديمة',geometry)
 
     async def test_auth_runs_before_body_and_duplicate_job_only_starts_once(self):
         jobs={};started=[];gate=asyncio.Event()

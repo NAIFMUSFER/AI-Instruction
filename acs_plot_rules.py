@@ -805,8 +805,9 @@ def _groups(building, part='all'):
 
 
 def _where(indices):
-    names = ['الأرضي' if i == 0 else str(i) for i in indices]
-    return ' (الدور ' + names[0] + ')' if len(names) == 1 else ' (الأدوار ' + '، '.join(names) + ')'
+    """« (الدور الأول)»: the storey list's own words (launch test round 4, L4-2)."""
+    from acs_storey_names import floors_text
+    return ' (' + floors_text(indices) + ')'
 
 
 # ── checks ───────────────────────────────────────────────────────────────────
