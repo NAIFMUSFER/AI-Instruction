@@ -4,16 +4,23 @@
 // desktop:
 //  - outside, the line of room names is not shown; «كشف الدور» and the inside of a room show it,
 //    with the storey beside the names;
-//  - a name stands the view inside that room; the storey list changes the names only, and in the
-//    storey view the storey shown;
+//  - a name stands the view inside that room; the storey list takes the view to the storey chosen:
+//    inside a room into the same room there, else that storey's view (launch test round 3, L3-19:
+//    the old room stayed on screen), and in the storey views the storey shown;
 //  - circulation (stairs, lift, corridors) is not offered; an apartment building's rooms follow
 //    the name of their dwelling, the way in first;
 //  - the line sits above the phone's dock and under the building, and leaves for a walk;
 //  - a warehouse's zones are entered too, not only its first rack aisle;
-//  - each room is seen across, never at its floor (a balcony or a porch along its length), and a
-//    dining table's edge a step in front is stepped around;
+//  - each room is seen across, never at its floor (a balcony along its length), and a dining
+//    table's edge a step in front is stepped around; the entrance porch is seen as it is
+//    approached, from outside facing its door (round 3, L3-20: it was a planter close up);
 //  - «ليلاً» shows the room by lamplight and moves nothing; pressed again, the day comes back as
-//    it was; it lasts through a walk, and the views from outside are by day.
+//    it was; it lasts through a walk and outside, where the menu turns it off and on (round 3,
+//    L3-20: it went off on the way out, and there was no night outside);
+//  - «مسقط علوي» looks down into one storey cut under its ceiling, with the line to choose another
+//    (round 3, L3-10: it showed only the white roof);
+//  - «جولة تلقائية» turns round the whole building, every corner of it in the picture (round 3,
+//    L3-11: it flew along the roof parapet), and another view ends it.
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
@@ -106,6 +113,27 @@ async function run(browser,size){
  assert.ok(shallow.length>=2&&shallow.every(l=>l.across>=1.5),`${size.name}: a balcony or a porch is seen along its length: ${JSON.stringify(shallow)}`);
  const dining=looks.filter(l=>l.key==='F0'&&roleOf[l.id]==='dining');
  assert.ok(dining.length>=2&&dining.every(l=>l.clear>=1),`${size.name}: the dining table is not a step in front of the eye: ${JSON.stringify(dining)}`);
+ // the entrance porch is seen as it is approached: from outside, beyond its open side, facing its
+ // door into the building, nothing in the way (it was a planter close up, from a step inside it)
+ const porch=await page.evaluate(async()=>{
+  const {camera,orbit}=await import('/app/ui/workspace-ui-wiring.js');
+  const b=window.ACS.exportModel(),room=b.floors[b.levels.find(l=>l.index===0).template].rooms.find(r=>r.role==='porch');
+  const ok=window.ACS.guestView('interior','F0',room.id),v=window.ACS.guestViewState();
+  const [x,z,w,d]=room.rect,door=room.doors[0];
+  const at={N:[x+door.offset,z],S:[x+door.offset,z+d],W:[x,z+door.offset],E:[x+w,z+door.offset]}[door.edge];
+  const seen={ok,id:room.id,rect:room.rect,edge:door.edge,door:at,eye:[camera.position.x,camera.position.z],target:[orbit.target.x,orbit.target.z],clear:v.focusClear,source:v.focusSource};
+  window.ACS.guestView('cutaway','F0');
+  return seen;
+ });
+ {
+  const [x,z,w,d]=porch.rect,out={N:[0,1],S:[0,-1],W:[1,0],E:[-1,0]}[porch.edge],across=/[NS]/.test(porch.edge)?d:w;
+  const beyond=(porch.eye[0]-porch.door[0])*out[0]+(porch.eye[1]-porch.door[1])*out[1];
+  const inside=porch.eye[0]>=x&&porch.eye[0]<=x+w&&porch.eye[1]>=z&&porch.eye[1]<=z+d;
+  assert.ok(porch.ok!==false&&porch.source==='F0|'+porch.id,`${size.name}: the porch is offered and entered: ${JSON.stringify(porch)}`);
+  assert.ok(!inside&&beyond>=across+2,`${size.name}: the porch is seen from outside, beyond its open side: ${JSON.stringify(porch)}`);
+  assert.ok(Math.hypot(porch.target[0]-porch.door[0],porch.target[1]-porch.door[1])<.3,`${size.name}: facing its door: ${JSON.stringify(porch)}`);
+  assert.ok(porch.clear>=3,`${size.name}: nothing stands between the eye and the door: ${JSON.stringify(porch)}`);
+ }
 
  // a name: inside that room
  const living=now.rooms.find(r=>/living/.test(r.id));
@@ -117,11 +145,24 @@ async function run(browser,size){
  assert.ok(now.shown,`${size.name}: inside a room the line stays`);
  assert.deepEqual(now.rooms.filter(r=>r.pressed==='true').map(r=>r.id),[living.id],`${size.name}: the room is marked as the current one`);
 
- // another storey from inside: the names change, the view does not
+ // another storey from inside: the view goes with it, into the same room on that storey
  await page.locator('#guestTourFloor').selectOption('F1');
  now=await bar(page);
  assert.equal(now.floor,'F1');
- assert.equal(now.view.focusSource,'F0|'+living.id,`${size.name}: choosing a storey moves nothing`);
+ assert.equal(now.view.mode,'interior');
+ assert.equal(now.view.focusSource,'F1|'+living.id,`${size.name}: choosing a storey takes the view into the same room there`);
+ assert.ok(now.view.cameraY>2.5,`${size.name}: the eye is on the first storey: ${now.view.cameraY}`);
+ assert.ok(now.rooms.length>=10,`${size.name}: the first storey's names`);
+ assert.deepEqual(now.rooms.filter(r=>r.pressed==='true').map(r=>r.id),[living.id],`${size.name}: that room is the current one`);
+ // a room the storey chosen has not (the porch): that storey, seen from the side
+ await page.locator('#guestTourFloor').selectOption('F0');
+ assert.equal((await bar(page)).view.focusSource,'F0|'+living.id,`${size.name}: and back down`);
+ const porchStop=(await bar(page)).rooms.find(r=>roleOf[r.id]==='porch');
+ assert.ok(porchStop&&!model.rooms[model.levels.find(l=>l.index===1).template].some(r=>r.id===porchStop.id),`${size.name}: the porch is on the ground storey only`);
+ await G.press(page,size,`#guestTourRooms [data-room="${porchStop.id}"]`);
+ await page.locator('#guestTourFloor').selectOption('F1');
+ now=await bar(page);
+ assert.equal(now.view.mode,'cutaway');assert.equal(now.view.floorKey,'F1',`${size.name}: from a room the first storey has not, the first storey's view`);
  assert.ok(now.rooms.length>=10&&now.rooms.every(r=>r.pressed==='false'),`${size.name}: the first storey's names, none current`);
  const upper=now.rooms.find(r=>/bed/.test(r.id))||now.rooms[1];
  await G.press(page,size,`#guestTourRooms [data-room="${upper.id}"]`);
@@ -165,11 +206,86 @@ async function run(browser,size){
  assert.equal(now.rooms[0]?.text,'بهو المدخل',`${size.name}: another storey's names from their first`);
  assert.ok(now.firstInView,`${size.name}: the first name is in view`);
 
- // outside again: no line, and the day
- await page.evaluate(()=>window.ACS.guestView('exterior'));
+ // outside again: no line; the night lasts, the building by night, and the menu turns it off
+ // and on there
+ const nightOut=await lightAfter(page,()=>page.evaluate(()=>window.ACS.guestView('exterior')));
  now=await bar(page);
  assert.equal(now.shown,false,`${size.name}: the line leaves with the exterior view`);
- assert.equal(now.view.night,false,`${size.name}: the views from outside are by day`);
+ assert.equal(now.view.night,true,`${size.name}: «ليلاً» lasts outside`);
+ await G.press(page,size,'#guestTools');
+ const menuNight=page.locator('#guestNight');
+ assert.ok(await menuNight.isVisible(),`${size.name}: outside, the menu offers «ليلاً»`);
+ assert.equal(await menuNight.getAttribute('aria-pressed'),'true');
+ const dayOut=await lightAfter(page,()=>G.press(page,size,'#guestNight'));
+ assert.equal((await bar(page)).view.night,false,`${size.name}: the menu brings the day back`);
+ assert.equal(await menuNight.getAttribute('aria-pressed'),'false');
+ assert.ok(nightOut<dayOut*.75,`${size.name}: the building by night is darker than by day: ${nightOut.toFixed(1)} < ${dayOut.toFixed(1)}`);
+ await G.press(page,size,'#guestTools');
+ await G.press(page,size,'#guestNight');
+ assert.equal((await bar(page)).view.night,true,`${size.name}: and the night again, from outside`);
+
+ // «مسقط علوي»: the ground storey from straight above, cut under its ceiling, and the line under
+ // it to choose another storey
+ const cam=async name=>{
+  const tools=page.locator('#mobileToolsToggle');
+  if(!await page.locator(`#camBar [data-view="${name}"]`).isVisible())await G.press(page,size,'#mobileToolsToggle');
+  await G.press(page,size,`#camBar [data-view="${name}"]`);
+  if(await tools.isVisible()&&await tools.getAttribute('aria-expanded')==='true')await G.press(page,size,'#mobileToolsToggle');
+ };
+ const drawn=()=>page.evaluate(async()=>{
+  const {registry,camera,orbit}=await import('/app/ui/workspace-ui-wiring.js');
+  const floors=new Set();let ceilings=0;
+  for(const layer of Object.values(registry))for(const m of layer.meshes){
+   if(!m.visible)continue;floors.add(m.userData.floor);if(/^FLOOR\|[^|]+\|[^|]+\|ceil\d*$/.test(m.name))ceilings++;
+  }
+  return {floors:[...floors].sort(),ceilings,down:(camera.position.y-orbit.target.y)/camera.position.distanceTo(orbit.target),
+   toggle:document.getElementById('guestViewToggle').textContent};
+ });
+ await cam('top');
+ now=await bar(page);let top=await drawn();
+ assert.equal(now.view.mode,'top');
+ assert.equal(now.view.floorKey,'F0',`${size.name}: «مسقط علوي» shows the ground storey`);
+ assert.deepEqual(top.floors,['F0'],`${size.name}: no storey above it and no roof: ${top.floors}`);
+ assert.equal(top.ceilings,0,`${size.name}: cut under its ceiling`);
+ assert.ok(top.down>.999,`${size.name}: seen from straight above: ${top.down}`);
+ assert.ok(now.shown&&now.floorShown&&now.floor==='F0'&&now.rooms.length>=10,`${size.name}: the line under it names the storey and its rooms`);
+ assert.equal(top.toggle,'الواجهة',`${size.name}: «الواجهة» goes back to the whole building`);
+ await page.locator('#guestTourFloor').selectOption('F1');
+ now=await bar(page);top=await drawn();
+ assert.equal(now.view.mode,'top');assert.equal(now.view.floorKey,'F1',`${size.name}: another storey from above`);
+ assert.deepEqual(top.floors,['F1'],`${size.name}: that storey alone: ${top.floors}`);
+
+ // «جولة تلقائية»: round the whole building, every corner of it in the picture all the way
+ await cam('tour');
+ const turns=[];
+ for(const wait of [1200,2500,2500]){
+  await page.waitForTimeout(wait);
+  turns.push(await page.evaluate(async()=>{
+   const {registry,camera,orbit,bounds}=await import('/app/ui/workspace-ui-wiring.js');
+   const {Box3,Vector3}=await import('three');
+   const box=new Box3(),part=new Box3();
+   for(const layer of Object.values(registry))for(const m of layer.meshes){
+    if(!m.visible)continue;part.setFromObject(m);
+    if(Number.isFinite(part.min.x+part.min.y+part.min.z+part.max.x+part.max.y+part.max.z)&&part.distanceToPoint(bounds.c)<=bounds.r*1.5)box.union(part);
+   }
+   const W=innerWidth,H=innerHeight,panel=document.getElementById('left')?.getBoundingClientRect(),right=W>820&&panel?.width?Math.max(0,W-panel.left):0;
+   const banner=document.getElementById('acsGuestBanner').getBoundingClientRect(),dock=document.getElementById('panelToggle')?.getBoundingClientRect();
+   const top=Math.min(banner.bottom,H*.24),bottom=W<=820&&dock?.height?H-dock.top:0,xs=[],off=[];
+   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+    const p=new Vector3(x,y,z).project(camera),px=(p.x+1)*W/2,py=(1-p.y)*H/2;xs.push(px);
+    if(!(p.z<1&&px>=-1&&px<=W-right+1&&py>=top-1&&py<=H-bottom+1))off.push([Math.round(px),Math.round(py)]);
+   }
+   return {off,span:(Math.max(...xs)-Math.min(...xs))/(W-right),azimuth:Math.atan2(camera.position.x-orbit.target.x,camera.position.z-orbit.target.z),
+    turning:orbit.autoRotate,mode:window.ACS.guestViewState().mode,floors:window.ACS.guestViewState().floorKey};
+  }));
+ }
+ assert.ok(turns.every(t=>t.turning&&t.mode==='exterior'&&t.floors===null),`${size.name}: the tour turns round the whole building: ${JSON.stringify(turns)}`);
+ assert.ok(turns.every(t=>!t.off.length),`${size.name}: every corner of the building stays in the picture: ${JSON.stringify(turns)}`);
+ assert.ok(turns.every(t=>t.span>.3),`${size.name}: the building fills the picture: ${JSON.stringify(turns.map(t=>t.span))}`);
+ const turned=(a,b)=>Math.abs(Math.atan2(Math.sin(b-a),Math.cos(b-a)));
+ assert.ok(turned(turns[0].azimuth,turns[2].azimuth)>.05,`${size.name}: it turns: ${turns.map(t=>t.azimuth.toFixed(3))}`);
+ await page.evaluate(()=>window.ACS.guestView('exterior'));
+ assert.equal(await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).orbit.autoRotate),false,`${size.name}: another view ends the tour`);
 
  // a warehouse's zones are entered, not only its first aisle
  await G.press(page,size,'#guestStart');
