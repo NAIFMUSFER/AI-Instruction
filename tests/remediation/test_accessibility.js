@@ -253,10 +253,16 @@ const icons=await page.evaluate(()=>{
     title:b.getAttribute('title')||'', pressed:b.getAttribute('aria-pressed')}));
   return {out:out, views:views};
 });
+/* Launch round 4: the «العرض» tab is read by visitors and members, whose text is
+   Arabic only (no English, no codes); its controls name themselves in Arabic alone.
+   The other icon buttons keep their bilingual names. */
+const SHOW_TAB_IDS=new Set(['bShot','acsA11yOpen','acsExportBackup','acsClearLocal']);
 Object.keys(icons.out).forEach(id=>{
   const e=icons.out[id];
   chk(id+' exists and carries an aria-label', !!e && e.aria.length>3, e);
-  if(e) chk(id+' names itself in Arabic AND English',
+  if(e&&SHOW_TAB_IDS.has(id)) chk(id+' (the «العرض» tab) names itself in plain Arabic',
+    /[؀-ۿ]/.test(e.aria) && !/[A-Za-z]/.test(e.aria) && !/[A-Za-z]/.test(e.title), e.aria+' | '+e.title);
+  else if(e) chk(id+' names itself in Arabic AND English',
     /[؀-ۿ]/.test(e.aria) && /[A-Za-z]/.test(e.aria), e.aria);
   if(e) chk(id+' keeps its title as a supplementary hint', e.title.length>3, e.title);
 });

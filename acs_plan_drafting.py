@@ -132,9 +132,20 @@ def _fixed_dim(axis: str) -> str:
     return "z" if axis == "x" else "x"
 
 
-def level_title_ar(level: dict, index: int) -> str:
+_AR_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+
+
+def level_title_ar(level: dict, index: int, levels: list | None = None) -> str:
+    """The sheet's Arabic title. A roof is «مخطط السطح»: «(غير مشغول)» was jargon on the
+    owner's sheet (launch round 4). A building roofed at several heights (acs_roof: one
+    roof level per height, the warehouse's office and hall) has one sheet per roof,
+    numbered lowest first as the levels are: «مخطط السطح ١», «مخطط السطح ٢»."""
     if level.get("kind") == "roof":
-        return "مخطط السطح (غير مشغول)"
+        roofs = sorted(v["index"] for v in levels or ()
+                       if isinstance(v, dict) and v.get("kind") == "roof" and type(v.get("index")) is int)
+        if len(roofs) > 1 and index in roofs:
+            return "مخطط السطح " + str(roofs.index(index) + 1).translate(_AR_DIGITS)
+        return "مخطط السطح"
     if index == 0:
         return "مخطط الدور الأرضي"
     if 1 <= index <= len(AR_ORDINALS):
@@ -2237,7 +2248,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
             "pts": [[fx0, fy0], [fx1, fy0], [fx1, fy1], [fx0, fy1]], "weight": 0.7},
            _line("A-ANNO-TTLB", (tb0, fy0), (tb0, fy1), space="paper")]
     level = next(v for v in model["levels"] if v.get("index") == draft["level_index"])
-    title_ar = level_title_ar(level, draft["level_index"])
+    title_ar = level_title_ar(level, draft["level_index"], model["levels"])
     scale_text = "1:%d" % sheet["scale"] if sheet["standard_scale"] else "1:%d (غير قياسي)" % sheet["scale"]
     # Drawing title and scale bar under the plan block.
     ext = sheet["extents_m"]

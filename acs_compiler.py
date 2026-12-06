@@ -93,6 +93,9 @@ ROLE_COLOR = {
     "sorting": "#a855f7", "outbound": "#8b5cf6", "shipping": "#8b5cf6", "dispatch": "#a78bfa",
     "safety": "#ef4444", "office": "#94a3b8", "admin": "#94a3b8", "it": "#64748b",
     "maintenance": "#78716c", "staff": "#a8a29e", "circulation": "#facc15", "aisle": "#facc15",
+    # Staff toilets (viewer.js ZONE_LIB staff_toilets): the drawings' wet-room colour
+    # (acs_designer_draw FILLS["wet"]), not the default zone blue (launch round 4).
+    "toilets": "#e6f0f5",
 }
 
 # أبعاد أنظمة التخزين القياسية (عمق, طول الخانة, ارتفاع, مستويات, ممر)
