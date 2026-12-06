@@ -166,6 +166,42 @@ class AuthGatewayTests(unittest.TestCase):
             self.assertEqual(G._projects('session', {'action': 'create', 'name': 'Second', 'owner_id': 'other'})[0], 200)
             self.assertEqual(request.call_args.kwargs['payload'], {'owner_id': 'verified', 'name': 'Second'})
 
+    def test_project_list_gives_each_project_its_state_and_last_change(self):
+        # Launch test 2026-12-06 (L3-16): the list was 47 bare names, six of them the same
+        # («QA عمارة الزاوية»), with no date or state. Each row now says when the project last
+        # changed and whether its latest version is approved, a draft, or there is none yet,
+        # from the project row itself (head = the latest version, baseline = the approved one).
+        rows = [
+            {'id': 'a', 'name': 'قياس-العدة-فيلا-3', 'created_at': '2026-12-06T08:20:00Z', 'updated_at': '2026-12-06T09:30:00Z',
+             'head_revision_id': 'plan_1', 'baseline_revision_id': 'plan_1'},
+            {'id': 'b', 'name': 'إطلاق2-شقق-د', 'created_at': '2026-12-05T08:00:00Z', 'updated_at': '2026-12-05T09:00:00Z',
+             'head_revision_id': 'plan_2', 'baseline_revision_id': None},
+            {'id': 'c', 'name': 'إطلاق3-شقق', 'created_at': '2026-12-06T09:00:00Z', 'updated_at': '2026-12-06T09:00:00Z',
+             'head_revision_id': None, 'baseline_revision_id': None},
+            {'id': 'd', 'name': 'فيلا', 'created_at': '2026-12-01T08:00:00Z', 'updated_at': '2026-12-04T08:00:00Z',
+             'head_revision_id': 'plan_4', 'baseline_revision_id': 'plan_3'},
+        ]
+        with patch.object(G, '_request', side_effect=[(200, {'id': 'u'}), (200, rows)]) as request:
+            status, result = G._projects('session', {'action': 'list'})
+        self.assertEqual(status, 200)
+        path = request.call_args_list[1].args[1]
+        self.assertTrue(path.startswith('/rest/v1/acs_projects?select='), path)
+        selected = path.split('select=')[1].split('&')[0].split(',')
+        self.assertEqual(selected, ['id', 'name', 'created_at', 'updated_at', 'head_revision_id', 'baseline_revision_id'])
+        self.assertIn('order=created_at.desc', path)
+        self.assertEqual([(p['id'], p['state']) for p in result['projects']],
+                         [('a', 'APPROVED'), ('b', 'DRAFT'), ('c', 'EMPTY'), ('d', 'DRAFT')])
+        self.assertEqual(result['projects'][0]['updated_at'], '2026-12-06T09:30:00Z')
+        for project in result['projects']:
+            self.assertEqual(set(project), {'id', 'name', 'created_at', 'updated_at', 'state'},
+                             'revision ids stay on the server')
+        # The list after a delete is the same list.
+        with patch.object(G, '_delete_project_rows', return_value=None), \
+                patch.object(G, '_request', side_effect=[(200, {'id': 'u'}), (200, rows[:1])]) as request:
+            status, result = G._projects('session', {'action': 'delete', 'project_id': '11111111-1111-4111-8111-111111111111'})
+        self.assertEqual((status, result['projects'][0]['state']), (200, 'APPROVED'))
+        self.assertEqual(request.call_args_list[1].args[1], path)
+
     def test_only_declared_auth_routes_are_intercepted(self):
         self.assertTrue(G.matches('/v1/auth/signup'))
         self.assertTrue(G.matches('/v1/auth/signin'))

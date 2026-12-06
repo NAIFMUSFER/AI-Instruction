@@ -104,6 +104,7 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace #cwPlan text.cw-exit-label { fill:#9d1c1c; font-weight:700; }
 #designWorkspace #cwPlan .cw-room { fill:#b4d9e5; fill-opacity:.72; stroke:#446a7e; stroke-width:.08; cursor:pointer; }
 #designWorkspace #cwPlan .cw-room[aria-pressed=true] { fill:#78d3eb; stroke:#096e97; stroke-width:.16; }
+#designWorkspace #cwPlan .cw-roof-edge { fill:none; stroke:#446a7e; stroke-width:.08; pointer-events:none; }
 /* Room names: the room group's fill-opacity and outline must not reach the text (that
    painted it doubled and smeared). A thin light halo, proportional to the text, sits
    under the glyphs (paint-order) so names stay crisp over door lines and the plot. */
@@ -445,6 +446,7 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace #cwStudioTools{width:100%;max-width:420px;min-height:52px;border-color:var(--cw-accent);color:var(--cw-accent);font-weight:700}
 #designWorkspace .cw-model-tools p{margin:8px 0 0;max-width:640px;font-size:14.5px}
 #designWorkspace .cw-downloads-title{margin:18px 0 0}
+#designWorkspace .cw-final > .cw-downloads-ref{margin:6px 0 0;max-width:640px;font-size:14.5px}
 #designWorkspace .cw-downloads{margin-top:8px}
 #designWorkspace .cw-downloads button{flex:1 1 160px}
 #designWorkspace .av-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(420px,64vh) auto auto auto}

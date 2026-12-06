@@ -930,6 +930,7 @@ jobs:
             tests/remediation/test_photoreal_album_ui.mjs \
             tests/remediation/test_chat_edit_launch_ui.mjs \
             tests/remediation/test_download_names.mjs \
+            tests/remediation/test_project_list.mjs \
             tests/remediation/test_designer_progress_words.mjs \
             tests/remediation/test_realism.mjs \
             tests/remediation/test_navigable_realism.mjs \

@@ -18,7 +18,7 @@ const response={revision_id:'R1',data_base64:Buffer.from(bytes).toString('base64
 function setup(){
  const nodes=new Map(),mounted=[],downloads=[],stills=[],replies=defer();let disposed=0;
  const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:true,value:'0',dataset:{},replaceChildren(){}});return nodes.get(id);};
- const context=vm.createContext({$,state:{revision_id:'R1'},packet:{revision,projections:[{level_index:0}]},revisionEpoch:1,viewerEpoch:1,activeStep:4,viewerDispose:null,api:()=>replies.promise,bytes64:s=>new Uint8Array(Buffer.from(s,'base64')),crypto:webcrypto,Uint8Array,exportFileName,showApprovedGLTF:async(c,b,id,options)=>{assert.equal(options.isCurrent(),true);mounted.push(id);return()=>{disposed++;};},status(){},download:(...args)=>downloads.push(args),photoreal:(host,source,id)=>stills.push([source,id]),clearViewer:()=>{context.viewerEpoch++;},showViewerFallback(){throw new Error('unexpected fallback');},JSON});
+ const context=vm.createContext({$,state:{revision_id:'R1'},packet:{revision,projections:[{level_index:0}]},revisionEpoch:1,viewerEpoch:1,activeStep:4,viewerDispose:null,api:()=>replies.promise,bytes64:s=>new Uint8Array(Buffer.from(s,'base64')),crypto:webcrypto,Uint8Array,exportFileName,fileProject:()=>'qyas-alada-fila-3',showApprovedGLTF:async(c,b,id,options)=>{assert.equal(options.isCurrent(),true);mounted.push(id);return()=>{disposed++;};},status(){},download:(...args)=>downloads.push(args),photoreal:(host,source,id)=>stills.push([source,id]),clearViewer:()=>{context.viewerEpoch++;},showViewerFallback(){throw new Error('unexpected fallback');},JSON});
  vm.runInContext(body+';globalThis.invoke=exportFile',context);return{context,mounted,downloads,stills,replies,get disposed(){return disposed;}};
 }
 for(const [name,change,display]of[
@@ -115,15 +115,16 @@ for(const fmt of ['svg','dxf']){
  const run=setup(),work=run.context.invoke(fmt,false);
  run.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:0}});
  await work;assert.equal(run.downloads.length,1,'one file per tap for the owner');
- // Live 2026-11-30: an Arabic name was saved as «download», no extension. ASCII, with the floor and the extension.
- assert.equal(run.downloads[0][1],'ACS-V3-L0.gltf');
+ // Live 2026-11-30: an Arabic name was saved as «download», no extension. ASCII, with the floor and the extension,
+ // and (launch test 2026-12-06, L3-15) the open project's name in Latin letters.
+ assert.equal(run.downloads[0][1],'ACS-qyas-alada-fila-3-V3-L0.gltf');
  const engineer=setup();engineer.context.$('cwEngineerIds').checked=true;const both=engineer.context.invoke(fmt,false);
  engineer.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:0}});await both;
  // Owner 2026-11-29: a second download right after the file made a phone show this
  // JSON instead of the file. The receipt waits behind its own button, in UTF-8.
  assert.equal(engineer.downloads.length,1,'one file per tap, in the engineer view too');
  const button=engineer.context.$('cwReceiptDownload');assert.equal(button.hidden,false,'the receipt is offered');button.onclick();
- assert.equal(engineer.downloads.length,2);assert.equal(engineer.downloads[1][1],'ACS-V3-L0-manifest.json');assert.equal(engineer.downloads[1][2],'application/json;charset=utf-8');
+ assert.equal(engineer.downloads.length,2);assert.equal(engineer.downloads[1][1],'ACS-qyas-alada-fila-3-V3-L0-manifest.json');assert.equal(engineer.downloads[1][2],'application/json;charset=utf-8');
  const wrong=setup(),pending=wrong.context.invoke(fmt,false);
  wrong.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:1}});
  await assert.rejects(pending);assert.equal(wrong.downloads.length,0);
@@ -137,7 +138,7 @@ for(const fmt of ['svg','dxf']){
  const work=run.context.invoke(fmt,false,true);
  run.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:'all'}});
  await work;assert.equal(sent[0].level_index,'all');assert.equal(run.downloads.length,1);
- assert.equal(run.downloads[0][1],'ACS-V3-all-floors.gltf');
+ assert.equal(run.downloads[0][1],'ACS-qyas-alada-fila-3-V3-all-floors.gltf');
  const single=setup(),pending=single.context.invoke(fmt,false,true);
  single.replies.resolve({...response,receipt:{...receipt,format:fmt.toUpperCase(),level_index:0}});
  await assert.rejects(pending);assert.equal(single.downloads.length,0);
