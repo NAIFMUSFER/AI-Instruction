@@ -163,6 +163,41 @@ export function roofName(roof, projections, nameOf = text => String(text || '').
   return name ? 'سطح ' + name + (rooms.length > 1 ? ' وما يجاورها' : '') : null;
 }
 
+// ── The storeys and the stairs between them, as the review says them ───────
+// Launch round 3 (L3-7): the review packet carries each storey's facts and the stairs
+// the delivered sheets draw between storeys (acs_plan_review_packet._storey_facts). A
+// stair drawn on both floors is said with its risers, tread and width, and the walk row
+// says walking on it is the engineering office's check, not «هندسة الدرج غير مكتملة».
+// Round 4: one source for the signed-in review (ui/connected-workspace.mjs) and the
+// standalone review page (public/plan-review/review.mjs), which still said the old words.
+const finiteNumber = v => typeof v === 'number' && Number.isFinite(v);
+export const storeyFacts = p => (Array.isArray(p?.storeys) ? p.storeys : [])
+  .filter(s => s && typeof s === 'object' && Number.isInteger(s.level_index) && s.level_kind !== 'roof');
+export const stairLinks = p => (Array.isArray(p?.stair_links) ? p.stair_links : [])
+  .filter(l => l && Number.isInteger(l.from_level_index) && Number.isInteger(l.to_level_index));
+// Every storey reaches the next one up by a drawn stair.
+export function stairsDrawn(p) {
+  const levels = storeyFacts(p).map(s => s.level_index).sort((a, b) => a - b), links = stairLinks(p);
+  return levels.length > 1 && levels.slice(1).every((to, i) => links.some(l => l.from_level_index === levels[i] && l.to_level_index === to));
+}
+export const STAIR_ROW = 'الدرج بين الأدوار';
+const cm = v => String(Math.round(v * 1000) / 10);
+export function stairText(l) {
+  const sizes = [finiteNumber(l.risers) ? l.risers + ' درجة' : null, finiteNumber(l.riser_m) ? 'ارتفاع الدرجة ' + cm(l.riser_m) + ' سم' : null,
+    finiteNumber(l.tread_m) ? 'عمقها ' + cm(l.tread_m) + ' سم' : null,
+    finiteNumber(l.flight_width_m) ? 'عرض الدرج ' + String(Math.round(l.flight_width_m * 100) / 100) + ' م' : null].filter(Boolean);
+  return 'يصل ' + floorLabel(l.from_level_index) + ' ب' + floorLabel(l.to_level_index) + (sizes.length ? ': ' + sizes.join('، ') : '') + '.'
+    + (l.from_drafting_standards === true ? ' قياساته من معايير الرسم لأن التصميم لم يحددها.' : '')
+    + (l.fitted === true ? ' عُدّل عرضه أو عمق درجاته ليتّسع في غرفته.' : '');
+}
+// Why walking between the storeys is not verified (the row keeps «غير متحقق — »):
+// a stair drawn on both floors is drawn, not incomplete.
+export function stairWalkReason(geometryMissing, drawn) {
+  if (geometryMissing && !drawn) return 'هندسة الدرج أو المصعد بين الأدوار غير مكتملة في النموذج.';
+  if (drawn) return 'الدرج مرسوم في المخططات والمجسّم، ولم يُفحص هنا المشي الفعلي عليه (ارتفاع السقف فوقه والدرابزين)؛ يراجعه المكتب الهندسي.';
+  return 'لم يُنفّذ فحص يثبت الانتقال الفعلي عبر الدرج أو المصعد بين الأدوار.';
+}
+
 // ── Room names on the 2D plan ──────────────────────────────────────────────
 // Advance widths in em, on the generous side so an estimated label stays
 // inside its room; the page measures the drawn text and shrinks it further.

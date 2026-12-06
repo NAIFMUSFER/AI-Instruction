@@ -1,4 +1,5 @@
 import {parseReviewFile, MAX_FILE_BYTES} from './packet.mjs';
+import {STAIR_ROW, stairLinks, stairText, stairWalkReason, stairsDrawn} from '../app/core/plan-labels.mjs';
 const $ = id => document.getElementById(id);
 const ns = 'http://www.w3.org/2000/svg';
 let versions = [], active = null, projection = null, zoom = 1, generation = 0;
@@ -88,7 +89,9 @@ function showVersion() {
   for(const[k,v]of Object.entries(active.scorecard.metrics))pair($('metrics'),metricNames[k]||k,metricValue(k,v));
   for(const[k,v]of Object.entries(active.review.scopes))pair($('scopes'),scopeNames[k]||k,states[v]);
   // لا تتحول محاذاة النوى أو هندستها الممثلة إلى ادعاء بأن الانتقال الفعلي متحقق.
-  const traversal='غير متحقق — '+(active.review.coverage?.vertical_circulation?.geometry==='MISSING'?'هندسة الدرج أو المصعد بين الأدوار غير مكتملة في النموذج.':'لم يُنفّذ فحص يثبت الانتقال الفعلي عبر الدرج أو المصعد بين الأدوار.');
+  // الدرج المرسوم بين الأدوار بكلمات المراجعة داخل التطبيق نفسها (core/plan-labels.mjs).
+  const drawn=stairsDrawn(active);if(drawn)pair($('scopes'),STAIR_ROW,stairLinks(active).map(stairText).join('\n'));
+  const traversal='غير متحقق — '+stairWalkReason(active.review.coverage?.vertical_circulation?.geometry==='MISSING',drawn);
   pair($('scopes'),'المشي/الانتقال الفعلي بين الأدوار',traversal);
   if(!active.review.issues.length)node('li','لا توجد ملاحظات مسجلة في الملف. لا يُعد ذلك اعتمادًا.', $('issues'));
   for(const i of active.review.issues)node('li',`${i.code}${i.requirement_id?' · '+i.requirement_id:''}`,$('issues'));
