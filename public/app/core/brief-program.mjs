@@ -364,6 +364,21 @@ export function analyzeBrief(brief) {
     scan({0:rest,index:chunk.index},{level:'clause',ctx:{text,cite:chunk[0]},plotOnly:true,cite:chunk[0]});
     return true;
   };
+  // Launch test round 3 (L3-14): «كل شقة 3 غرف نوم و3 دورات مياه وصالة 5 × 4 ومطبخ 3.5 × 3» was
+  // asked about («العدد في … لدور أو لشقة») though each of its numbers is read: the flat's
+  // bedrooms and bathrooms (flatCounts) and its room sizes (roomSizes). A flat's clause with no
+  // number left unread is no question.
+  const flatClauseRead=chunk=>{
+    const flat=flats.find(f=>chunk.index<f.end&&chunk.index+chunk[0].length>f.start);
+    if(!flat)return false;
+    let rest=chunk[0];
+    for(const c of [...flatCounts(brief,[flat]),...roomSizes(brief)]){
+      const at=c.evidence?rest.indexOf(c.evidence):-1;
+      if(at>=0)rest=rest.slice(0,at)+' '.repeat(c.evidence.length)+rest.slice(at+c.evidence.length);
+    }
+    const left=normal(rest);
+    return !/[0-9]/.test(left)&&left.search(new RegExp(wordBedroom,'u'))<0&&left.search(oneLevel)<0&&left.search(new RegExp(wordLevels,'u'))<0;
+  };
   const scan=(chunk,{level='line',ctx=null,plotOnly=false,cite=chunk[0]}={})=>{
     const text=normal(chunk[0]);
     // A clause of a qualified sentence keeps only plot and floor facts; any other count is asked about.
@@ -400,6 +415,7 @@ export function analyzeBrief(brief) {
       const pieces=level!=='clause'&&!reachesAcross(text)?clauses(chunk):[];
       if(pieces.length>1){for(const piece of pieces)scan(piece,{level:'clause',ctx:{text,cite:chunk[0]},plotOnly:true});return;}
       if(perFloorFlats(text,chunk,ctx||{text,cite:chunk[0]}))return;
+      if(flatClauseRead(chunk))return;
       if(/[0-9]/.test(text)||wordCounts.length)if(wordCounts.length||quantityHints.some(hint=>hint.test(text)))questions.push(qualifiedQuestion(text,cite));
       return;
     }

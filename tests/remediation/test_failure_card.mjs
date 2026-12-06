@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {ownerText} from '../../public/app/ui/brief-review.mjs';
 
 // Live QA 2026-11-30. N-5: a hospital design that failed too large to save
 // (INPUT_LIMIT, from before the save said DESIGNER_BUILDING_TOO_LARGE) offered
@@ -21,7 +22,7 @@ function setup({head='R1',answer=null,agree=true}={}){
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}
     return nodes.get(id);};
   const context=vm.createContext({
-    $:node,pendingJob:null,state:{head,revision_id:head},Event:class{constructor(name){this.type=name;}},
+    $:node,pendingJob:null,state:{head,revision_id:head},Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
     hasArabic:text=>/[؀-ۿ]/.test(text),
     el:(tag,text,parent,className)=>{const n={tag,textContent:text,className,dataset:{},childElementCount:0,children:[],listeners:{},setAttribute(){},
       addEventListener(type,fn){this.listeners[type]=fn;},append(child){this.children.push(child);this.childElementCount++;}};parent?.append?.(n);return n;},
@@ -30,7 +31,7 @@ function setup({head='R1',answer=null,agree=true}={}){
     run:fn=>fn(),confirmPaid:async(text,go,title)=>{asked.push({text,go,title});return agree;},refresh:async head=>{refreshed.push(head);},
     step:(n)=>steps.push(n),status:(text,error)=>statuses.push([error?'error':'info',text]),
   });
-  vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,retryAfterFailure,failureFiles};',context);
+  vm.runInContext(cardSource+';globalThis.__card={renderLastFailure,retryAfterFailure,failureFiles,restoreFailureBrief,failedAttempt:typeof failedAttempt==="function"?failedAttempt:null};',context);
   return {card:context.__card,node,statuses,steps,requests,asked,refreshed};
 }
 const text=(t,id)=>t.node(id).textContent;
@@ -169,3 +170,31 @@ for(const [code,words] of [['PLAN_SOURCE_GEOMETRY_INCOMPLETE','ارفع صورة
   assert.ok(!text(t,'cwLastFailureNext').includes('تصاميمك اليومية'),'only a design is counted in the day\'s designs');
 }
 console.log('PASS: a plan read that failed gives the drawing\'s way on, never «راجع وصفك»');
+
+// Launch test round 3 (L3-6, job 32b72080): on another device the failed quick generation came
+// back as its request's brief, the owner's sentence and sixteen lines the page had added, and
+// every value he had confirmed was empty. The box gets his words; with no saved version, the
+// attempt's rows and plot block fill step ١ as a version's do.
+{
+  const OWNER='عمارة سكنية في الرياض على أرض 20 × 25 م، الشارع جنوب، ثلاثة أدوار، شقتان في كل دور، مواقف في القبو';
+  const BRIEF=OWNER+'\n\nنوع المشروع: سكني / عمارة / فيلا\nإجمالي الشقق: 6\nعدد الشقق في كل دور: 2\nالمدينة: الرياض؛ جهة الشارع: جنوب.';
+  const rows=[{id:'brief-2',metric:'level_count',expected:3,source:'requested',source_id:'brief:text',confirmed:true}];
+  const plot={parking:{placement:'none'},streets:['S'],setbacks_m:{},landing_entries:false};
+  const t=setup({head:null});
+  t.card.renderLastFailure({id:'J10',kind:'generate',error_code:'ACS_PROVIDER_BUDGET_EXHAUSTED',error_message:'بلغ المقترح حد الاستدعاءات.',
+    brief:BRIEF,requirements:rows,plot});
+  t.node('cwBrief').value='';
+  assert.equal(t.card.restoreFailureBrief(),true);
+  assert.equal(t.node('cwBrief').value,OWNER,'his words, not the sixteen lines');
+  assert.equal(t.node('cwLastFailureBrief').hidden,true,'the box holds the attempt\'s words: nothing to offer');
+  t.node('cwBrief').value='وصف آخر';t.card.renderLastFailure({id:'J10',kind:'generate',brief:BRIEF});
+  assert.equal(t.node('cwLastFailureBrief').hidden,false,'another text in the box: the attempt\'s words are offered');
+  t.card.renderLastFailure({id:'J10',kind:'generate',error_code:'ACS_PROVIDER_BUDGET_EXHAUSTED',brief:BRIEF,requirements:rows,plot});
+  const state={ok:true,head:null,history:[]};
+  assert.deepEqual(JSON.parse(JSON.stringify(t.card.failedAttempt(state))),{...state,brief:BRIEF,requirements:rows,plot_input:plot},
+    'filled as a version: brief, rows, plot');
+  assert.equal(t.card.failedAttempt({...state,brief:'نسخة محفوظة'}),null,'a saved version opens as before');
+  t.card.renderLastFailure({id:'J11',kind:'generate',brief:BRIEF});
+  assert.deepEqual(JSON.parse(JSON.stringify(t.card.failedAttempt(state).requirements)),[],'an older job without rows: the words alone');
+}
+console.log('PASS: a failed attempt opened on another device brings back the owner\'s words, rows and plot (L3-6)');

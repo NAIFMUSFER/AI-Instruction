@@ -11,6 +11,12 @@ ROLES = ('bedroom', 'living', 'kitchen', 'bathroom', 'majlis')
 SIZE_METRIC = 'stated_room_size_m'
 WALL_T = 0.2                     # the wall this manifest states (envelope wall_t)
 MASTER_NAME = 'غرفة نوم رئيسية'
+# «مواقف في القبو»، «مواقف السيارات بالقبو»، «قبو للمواقف», «basement parking»: a basement
+# that holds the parking alone (read on the brief with أ/إ/آ as ا).
+BASEMENT_PARKING = re.compile(
+    r'(?:مواقف|موقف)(?:\s+(?:ال)?سيارات)?\s+(?:في\s+|ب)(?:ال)?(?:قبو|بدروم)'
+    r'|(?:ال)?(?:قبو|بدروم)\s+(?:لل|ل)?(?:مواقف|سيارات)'
+    r'|basement\s+(?:car\s+)?parking|parking\s+(?:in|at)\s+(?:the\s+)?basement', re.I)
 
 
 def owner_sizes(requirements, counts, thickness=WALL_T):
@@ -98,6 +104,13 @@ def manifest(brief, requirements, plot=None):
     # Do not replace explicit floor/core/room arrangements with an inferred one.
     # These less structured briefs retain the existing full outline stage.
     normalized = brief.replace('أ','ا').replace('إ','ا').replace('آ','ا')
+    # Launch test round 3 (L3-1, live job 32b72080): «مواقف في القبو» with the plot block's
+    # «في قبو» (parking not drawn in this proposal) sent a confirmed 3-storey, 6-flat
+    # programme to the outline stage; its 60 zones in eight groups did not fit the calls.
+    # A basement that only holds the parking is the plot block's answer, already stated
+    # to the owner; any other basement still takes the full outline.
+    if plot is not None and plot['parking']['placement'] == 'none':
+        normalized = BASEMENT_PARKING.sub(' ', normalized)
     if re.search(r'ارتفاع|قبو|ميزانين|سطح|طابق تجاري|دور تجاري|height|basement|mezzanine', normalized, re.I):
         return None
     # Extra spaces mentioned only in prose still need the full outline. A

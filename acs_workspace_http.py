@@ -100,7 +100,8 @@ def _kind_of(row):
 LAST_JOB_FIELDS = ("id,state,error_code,created_at,finished_at,expected_head,provider_calls,progress,"
                    "checkpoint_kind:checkpoint->>kind,session_id:checkpoint->>session_id,files_kept:checkpoint->>files,"
                    "unchanged_reason:checkpoint->>reason,unchanged_outcome:checkpoint->>outcome,proposal:checkpoint->>proposal,"
-                   "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id")
+                   "action:resume_command->>action,brief:resume_command->>brief,source_id:resume_command->>source_id,"
+                   "requirements:resume_command->>requirements,plot:resume_command->>plot")
 
 
 def _count(value):
@@ -117,6 +118,17 @@ def _flat(row, alias, column, key):
         return row[alias]
     value = row.get(column)
     return value.get(key) if isinstance(value, dict) else None
+
+
+def _json_path(row, key):
+    """A JSON value of the job's request, selected as text (->>) or read from the whole row."""
+    value = _flat(row, key, "resume_command", key)
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value
 
 
 def _last_failed_job(store, project_id, actor_id, head):
@@ -182,13 +194,23 @@ def _last_failed_job(store, project_id, actor_id, head):
     brief = _flat(row, "brief", "resume_command", "brief")
     if not isinstance(brief, str) or not brief.strip() or len(brief) > 60000 or brief == DESIGNER.PLAN_BRIEF:
         brief = None                     # the designer's stand-in for «my uploaded plan» is not the owner's words
+    # Launch test round 3 (L3-6): on another device the page showed the brief with its
+    # appended form lines and every confirmed value empty (plot, storeys, flats, rooms,
+    # street, parking). The rows and the plot block the owner confirmed for this attempt
+    # travel with its brief, so the page puts them back as he left them.
+    requirements, plot = _json_path(row, "requirements"), _json_path(row, "plot")
+    if not (brief and isinstance(requirements, list) and 0 < len(requirements) <= 100
+            and all(isinstance(r, dict) for r in requirements)):
+        requirements = None
+    if not (brief and isinstance(plot, dict)):
+        plot = None
     return {"id": row["id"], "kind": kind, "error_code": row.get("error_code"),
             "outcome": job.get("outcome"), "proposal": job.get("proposal"),
             "error_message": job.get("error_message"), "finished_at": row.get("finished_at") or row.get("created_at"),
             "reference_revision_id": row.get("expected_head"),
             "can_resume": job.get("can_resume") is True, "beyond_quick": job.get("beyond_quick") is True,
             "provider_calls": row.get("provider_calls") if type(row.get("provider_calls")) is int else 0,
-            "files": job.get("files") is True, "brief": brief}
+            "files": job.get("files") is True, "brief": brief, "requirements": requirements, "plot": plot}
 
 
 def _calls_to_finish(row):
