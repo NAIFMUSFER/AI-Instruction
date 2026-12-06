@@ -2239,7 +2239,7 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **55,909 B** |
+| index shell (`public/index.html`) | **55,455 B** |
 | first-party JavaScript, all modules | **3,578,326 B in 73 modules** |
 | account/sign-in entry (static modules + boot) | **747,926 B** |
 |   of which core modules | **668,477 B in 22 modules** |
