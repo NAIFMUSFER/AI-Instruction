@@ -132,21 +132,30 @@ async function visitorPhone(browser){
   let s=await still();
   check(Math.abs(s.speed-1.6)<1e-9,'L3-18 phone: the walk starts at a walking pace, 1.6 m/s',{speed:s.speed});
   const cdp=await context.newCDPSession(page);
-  // When the finger went down and up, as the page got them (a software GPU answers each touch late).
-  await page.evaluate(()=>{window.__touch=[];for(const type of ['touchstart','touchend'])addEventListener(type,e=>window.__touch.push([type,e.timeStamp]),true);});
-  // Push the pad up by dy px for ms, as a finger does: down at its centre, then out.
+  // When the finger went down and up: the event's own time, and when the page ran it.
+  await page.evaluate(()=>{window.__touch=[];for(const type of ['touchstart','touchend'])addEventListener(type,e=>window.__touch.push([type,e.timeStamp,performance.now()]),true);});
+  // Push the pad up by dy px for ms, as a finger does (down at its centre, out, up), while the page
+  // is busy: the page gets the three touches together afterwards and walks the time the finger was
+  // held at once, at the pad's pace, in the 1/30 s steps its frames take. The pace is then the
+  // pad's whatever the GPU. With the touches seen one by one it was not, on CI (2026-12-06): each
+  // waited behind a walk frame of over 2 s, so a 1 s push was held 10 to 12.6 s, a frame walks at
+  // most 2 s (a hitch must not lurch the walker), and the full push ran into the lobby's wall
+  // 7.6 m ahead: both pushes 0.6 m/s.
   const push=async(dy,ms)=>{
     await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).setMode('walk'));await page.waitForTimeout(400);
     const start=await still(),box=await page.locator('#joy').boundingBox(),cx=box.x+box.width/2,cy=box.y+box.height/2;
     await page.evaluate(()=>{window.__touch=[];});
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx,y:cy,id:1}]});
-    for(let i=1;i<=3;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx,y:cy-dy*i/3,id:1}]});
+    await busy(page,ms+700);await page.waitForTimeout(100);
+    const sent=[cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx,y:cy,id:1}]}),
+      cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx,y:cy-dy,id:1}]})];
     await page.waitForTimeout(ms);
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    sent.push(cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}));
+    await Promise.all(sent);
     const walked=plan(start,await still()),touch=await page.evaluate(()=>window.__touch),down=touch.find(t=>t[0]==='touchstart'),up=touch.find(t=>t[0]==='touchend');
-    return {walked,held:down&&up?(up[1]-down[1])/1000:NaN};
+    return {walked,held:down&&up?(up[1]-down[1])/1000:NaN,together:Boolean(down&&up&&down[2]>up[1])};
   };
   const half=await push(20,1000),full=await push(60,1000),pace=full.walked/full.held;
+  check(half.together&&full.together,'L3-18 phone: each push went down and up while the page was busy',{half:half.together,full:full.together});
   check(pace>.9&&pace<2.2,'L3-18 phone: a full push walks at about 1.6 m/s',{walked:+full.walked.toFixed(3),heldS:+full.held.toFixed(3),pace:+pace.toFixed(2)});
   const ratio=(half.walked/half.held)/pace;
   check(ratio>.3&&ratio<.7,'L3-18 phone: half a push walks at about half the pace of a full one',{half:+half.walked.toFixed(3),halfHeldS:+half.held.toFixed(3),ratio:+ratio.toFixed(2)});
