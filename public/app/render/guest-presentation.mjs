@@ -401,6 +401,38 @@ export function guestWalkStep(from,to,boxes,r=GUEST_WALK_BODY){
   if(hit(x,to.z))blocked=true;else z=to.z;
   return {x,z,blocked};
 }
+// Launch test round 3 (L3-9): a walker that walked into a wall stood 28 cm from it, and the
+// wall filled the view in one colour. The eye now stays GUEST_WALK_SIGHT back from what rises
+// above it straight ahead (a wall, a window, a wardrobe): a step brings it no nearer than that,
+// and it slides along what it may. A doorway is looked and walked through (only the line of
+// sight is held back, not the body), and a counter or a table below the eye is walked up to.
+// Twin of keepSight in ui/approved-viewer.mjs.
+export const GUEST_WALK_SIGHT=.6;
+// How far along the unit plan direction (dx,dz) from (x,z) the first box begins; `far` when
+// none is nearer. A box the point stands in does not count. Twin of boxAhead.
+export function guestAhead(x,z,dx,dz,boxes,far=Infinity){
+  let best=far;
+  for(const b of boxes){
+    if(x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z)continue;
+    let near=0,end=best;
+    for(const [p,d,lo,hi] of [[x,dx,b.min.x,b.max.x],[z,dz,b.min.z,b.max.z]]){
+      if(Math.abs(d)<1e-12){if(p<lo||p>hi)near=Infinity;continue;}
+      const a=(lo-p)/d,c=(hi-p)/d;near=Math.max(near,Math.min(a,c));end=Math.min(end,Math.max(a,c));
+    }
+    if(near<=end&&near<best)best=near;
+  }
+  return best;
+}
+// One step from `from` to `to` for an eye looking along `yaw` (forward is (-sin, -cos)): the
+// eye comes no nearer than `gap` to the boxes ahead (or no nearer than it already is).
+export function guestKeepSight(from,to,yaw,boxes,gap=GUEST_WALK_SIGHT){
+  const dx=-Math.sin(yaw),dz=-Math.cos(yaw),ahead=(x,z)=>guestAhead(x,z,dx,dz,boxes,gap);
+  const limit=Math.min(gap,ahead(from.x,from.z)),clear=(x,z)=>ahead(x,z)>=limit-1e-9;
+  if(clear(to.x,to.z))return {x:to.x,z:to.z,blocked:false};
+  if(clear(to.x,from.z))return {x:to.x,z:from.z,blocked:true};
+  if(clear(from.x,to.z))return {x:from.x,z:to.z,blocked:true};
+  return {x:from.x,z:from.z,blocked:true};
+}
 const ENTRY_WORDS=/entrance|entry|foyer|lobby|porch|reception|personnel|مدخل|بهو|رواق|استقبال/i;
 const EXIT_WORDS=/exit|emergency|fire|طوارئ|مخرج/i;
 // The way in: on the entrance storey, a door with a walled room on one side only

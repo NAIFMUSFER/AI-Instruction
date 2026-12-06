@@ -229,7 +229,7 @@ function noWallCrossed(samples,boxes,what){
       return {feet:[p.x,floor,p.z],floor,camera:p.toArray(),eye:live.walkState.eye,landed:live.walkState.landed};});
     const settleV=async()=>{let a=await read();for(let k=0;k<40;k++){await page.waitForTimeout(150);const b=await read();if(Math.hypot(b.camera[0]-a.camera[0],b.camera[1]-a.camera[1],b.camera[2]-a.camera[2])<.001)return b;a=b;}return a;};
     await page.locator('#camBar button[data-view="walk"]').click();
-    // A walking pace (the walk's «السرعة» slider at 1 m/s; it starts at 4), so a short press is a short step.
+    // A slow pace (the walk's «السرعة» slider at 1 m/s; it starts at 1.6), so a short press is a short step.
     await page.evaluate(()=>{const speed=document.getElementById('optSpd');speed.value='1';speed.dispatchEvent(new Event('input',{bubbles:true}));});
     // A slow device walks as far for the same press: frames 400 ms apart, as on a software
     // renderer, and W held 0.7 s at 1 m/s from the walk's start outside the entrance. The walk
