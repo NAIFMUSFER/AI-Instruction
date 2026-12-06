@@ -60,8 +60,9 @@ class GeometryDelivery(unittest.TestCase):
         zone blue and walled toilets were left untinted beside the tinted offices. They
         take the drawings' wet-room colour, the same in the viewer and the server model."""
         import re
-        from acs_designer_draw import FILLS
-        wet=FILLS['wet']
+        # Read from the source: acs_designer_draw imports matplotlib, which this job does not install.
+        draw=(Path(__file__).resolve().parents[2]/'acs_designer_draw.py').read_text(encoding='utf-8')
+        wet=re.search(r'^FILLS = \{[^}]*"wet": "(#[0-9a-f]{6})"',draw,re.M).group(1)
         self.assertEqual(C.ROLE_COLOR.get('toilets'),wet)
         viewer=(Path(__file__).resolve().parents[2]/'public/app/core/viewer.js').read_text(encoding='utf-8')
         block=re.search(r'const ROLE_COLOR=\{(.*?)\};',viewer,re.S).group(1)
