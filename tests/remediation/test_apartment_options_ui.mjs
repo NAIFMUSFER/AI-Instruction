@@ -16,7 +16,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
-import {residentialOptions, APARTMENT_ISSUE_NAMES} from '../../public/app/core/residential-program.mjs';
+import {readResidential, residentialOptions, APARTMENT_ISSUE_NAMES} from '../../public/app/core/residential-program.mjs';
 import {analyzeBrief, buildBriefProgram} from '../../public/app/core/brief-program.mjs';
 import {plotPreflight} from '../../public/app/core/plot-rules.mjs';
 
@@ -88,6 +88,7 @@ class Node {
   }
   addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); }
   fire(kind) { for (const node of [this, this.parent].filter(Boolean)) for (const fn of node.listeners[kind] || []) fn({target: this}); }
+  dispatchEvent(event) { this.fire(event.type); return true; }
   after(node) { node.placed = true; if (node.id) registry.set(node.id, node); }
   before(node) { if (node.id) registry.set(node.id, node); }
   closest(sel) { return sel === 'article' ? this.card : this; }
@@ -260,7 +261,7 @@ await check('an owner\'s own front-setback choice that cannot hold the stalls is
 await check('step ٢ states the call ceiling the paid dialog will send', () => {
   assert.ok(!source.includes('بحد أعلى 12 طلبًا'), 'no fixed number in the markup');
   const nodes = {cwBudget: {value: '8'}, cwDesignerHint: {textContent: ''}};
-  const code = slice('function generationCalls(program){', '// A 4xx answer') + slice('function callsHint(){', '\nasync function handleJob(');
+  const code = slice('function generationCalls(program,requirements){', '// A 4xx answer') + slice('function callsHint(){', '\nasync function handleJob(');
   for (const [budget, reading, words] of [['8', {}, 'بحد أعلى 8 طلبات'], ['8', {program: {levels: [{}, {}, {}]}}, 'بحد أعلى 12 طلبًا'], ['3', {}, 'بحد أعلى 3 طلبات']]) {
     nodes.cwBudget.value = budget;
     const context = vm.createContext({$: id => nodes[id], briefReader: {command: () => reading}});
@@ -502,6 +503,32 @@ await check('«اقرأ الأرقام من وصفي» fills an empty «المد
   $('cwBrief').value = 'عمارة سكنية من ثلاثة أدوار.'; $('cwCity').value = '';
   $('cwReadBrief').fire('click');
   assert.equal($('cwCity').value, '', 'no city named: the field stays empty');
+});
+
+await check('«مواقف في القبو» read from the description sets «مكان المواقف» «في قبو»; a placement he chose stays', () => {
+  // Launch test round 3 (L3-5): it stayed «تلقائي», and «التالي» asked «أين المواقف؟».
+  const LIVE = 'عمارة سكنية في الرياض على أرض 20 × 25 م، الشارع جنوب، ثلاثة أدوار، شقتان في كل دور، كل شقة 3 غرف نوم و3 دورات مياه وصالة 5 × 4 ومطبخ 3.5 × 3، مواقف في القبو';
+  assert.equal(readResidential(LIVE).parking, 'none');
+  for (const words of ['مواقف السيارات بالقبو', 'قبو للمواقف', 'موقف سيارات في البدروم', 'parking in the basement'])
+    assert.equal(readResidential('عمارة من ثلاثة أدوار، ' + words).parking, 'none', words);
+  for (const words of ['قبو للمخازن', 'مواقف أمام المبنى', 'عمارة من ثلاثة أدوار'])
+    assert.equal(readResidential(words).parking, undefined, words);
+  $('cwBrief').value = LIVE; $('cwUnits').value = '2'; $('cwUnitsScope').value = 'per_level'; $('cwLevels').value = '3';
+  $('cwPlotParking').value = 'auto'; $('cwPlotParking').fire('change');
+  assert.match(plot.question(), /^أين المواقف؟/, 'before: the page would ask');
+  $('cwConfirmed').checked = true;
+  $('cwReadBrief').fire('click');
+  assert.equal($('cwPlotParking').value, 'none');
+  assert.equal(plot.placement(), 'none');
+  assert.equal(plot.question(), '', 'no «أين المواقف؟» after «التالي»');
+  assert.equal($('cwParkingAsk').hidden, true);
+  assert.equal($('cwConfirmed').checked, false, 'a changed plot is confirmed again');
+  assert.equal(JSON.parse(localStorage.getItem('draft:plot')).cwPlotParking, 'none', 'kept in the draft');
+  assert.equal($('cwStreet').value, 'S', '«الشارع جنوب»');
+  $('cwPlotParking').value = 'pilotis'; $('cwPlotParking').fire('change');
+  $('cwReadBrief').fire('click');
+  assert.equal($('cwPlotParking').value, 'pilotis', 'his own choice stays');
+  $('cwPlotParking').value = 'auto'; $('cwPlotParking').fire('change');
 });
 
 console.log('APARTMENT OPTIONS UI: ' + passed + ' passed, 0 failed');

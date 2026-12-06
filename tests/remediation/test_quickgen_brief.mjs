@@ -215,4 +215,25 @@ await check('the shipped step-١ submit asks where the parking goes before any c
   assert.match(submit, /if\(asked\)\{backToPlot\(\);status\(asked,true\);return;\}/);
 });
 
+await check('round 3 (L3-14): a flat\'s clause whose every number is read is not asked about, before or after its values are used', () => {
+  // «أسئلة قبل التصميم» kept «العدد في «كل شقة 3 غرف نوم و3 دورات مياه…» لدور أو لشقة، لا للمبنى كله…»
+  // beside «شقتان في كل دور؛ الإجمالي 6 شقق», with the flat's bedrooms and bathrooms filled from it.
+  const LIVE = 'عمارة سكنية في الرياض على أرض 20 × 25 م، الشارع جنوب، ثلاثة أدوار، شقتان في كل دور، '
+    + 'كل شقة 3 غرف نوم و3 دورات مياه وصالة 5 × 4 ومطبخ 3.5 × 3، مواقف في القبو';
+  const read = analyzeBrief(LIVE);
+  assert.deepEqual(read.questions, []);
+  assert.deepEqual(read.candidates.filter(c => c.metric === 'room_count_per_unit').map(c => [c.role, c.expected]), [['bedroom', 3], ['bathroom', 3]]);
+  store.clear(); editor.fill(null);
+  for (const id of ['cwWidth', 'cwDepth', 'cwLevels', 'cwUnits', 'cwBedrooms', 'cwBathrooms']) $(id).value = '';
+  $('cwBrief').value = LIVE;
+  $('cwReadBrief').click();
+  $('cwUseAllBrief').click();
+  assert.deepEqual(['cwWidth', 'cwDepth', 'cwLevels', 'cwUnits', 'cwUnitsScope', 'cwBedrooms', 'cwBathrooms'].map(id => String($(id).value)),
+    ['20', '25', '3', '2', 'per_level', '3', '3']);
+  assert.deepEqual(asked(), ['عرض المبنى وعمقه اختياريان: إن تركتهما فارغين فسيُرسم المبنى داخل حدود الارتدادات.']);
+  // A number of the flat's clause that is not read is still asked about.
+  assert.equal(analyzeBrief('كل شقة 3 غرف نوم و3 دورات مياه ومخزن 2').questions.length, 1);
+  assert.equal(analyzeBrief('في كل دور ٣ غرف نوم').questions.length, 1);
+});
+
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

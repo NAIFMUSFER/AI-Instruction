@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {ownerText} from '../../public/app/ui/brief-review.mjs';
 
 // A design keeps running in its Managed Agents session for half an hour or more.
 // Live 2026-11-28 the owner started one on his phone; a job is only followed
@@ -23,7 +24,7 @@ function open({stored=null,running,brief=''}){
     localStorage:{getItem:()=>stored?JSON.stringify(stored):null},jobKey:()=>'job',
     state:{running_job:running},pendingJob:null,Date,Number,JSON,Event:class{constructor(type){this.type=type;}},
     beginJob(id,saved){begun.push({id,saved:JSON.parse(JSON.stringify(saved))});context.pendingJob=id;},
-    $:id=>id==='cwBrief'?box:{hidden:true},setBusy(){},safeError(){},autoPoll:async()=>{polled++;},
+    $:id=>id==='cwBrief'?box:{hidden:true},setBusy(){},safeError(){},autoPoll:async()=>{polled++;},ownerWords:ownerText,
   });
   vm.runInContext(follow+restore,context);
   return {begun,polled,box,inputs};
@@ -48,6 +49,11 @@ const JOB='3cd9ccbe-2bd5-4d8c-9749-042099a2eeb1';
   assert.equal(kept.box.value,'وصفي الحالي','a description already in the box is never replaced');
   const edit=open({running:{id:JOB,design:false,created_at:'2026-11-28T19:59:16Z',kind:'chat_edit',brief:'وسّع المجلس'}});
   assert.equal(edit.box.value,'','a written edit\'s request is not a description');
+  // Launch test round 3 (L3-6): a quick generation's request carries the lines the page adds
+  // («نوع المشروع: …», the flats and rooms of the card); the box gets the owner's words.
+  const quick=open({running:{id:JOB,design:false,created_at:'2026-11-28T19:59:16Z',kind:'generate',
+    brief:brief+'\n\nنوع المشروع: سكني / عمارة / فيلا\nإجمالي الشقق: 6\nعدد الشقق في كل دور: 2'}});
+  assert.equal(quick.box.value,brief,'the owner\'s words, not the lines the page added');
   console.log('PASS: the running design\'s description fills an empty box, never a written one');
 }
 {

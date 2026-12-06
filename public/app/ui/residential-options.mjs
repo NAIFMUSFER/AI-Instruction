@@ -60,6 +60,9 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   const street=readResidential(text).street;if(street&&$('cwStreet').value==='unknown'){$('cwStreet').value=street;$('cwStreet').dispatchEvent(new Event('change',{bubbles:true}));}
   // Launch test round 2 (A-101): «في الرياض» in the description fills an empty «المدينة»; a typed city stays.
   const city=readCity(text),cityField=$('cwCity');if(city&&cityField&&!String(cityField.value||'').trim())cityField.value=city;
+  // Launch test round 3 (L3-5): «مواقف في القبو» sets «مكان المواقف» «في قبو»; a placement he chose stays.
+  const parking=readResidential(text).parking,parkingField=$('cwPlotParking');
+  if(parking&&parkingField&&(!parkingField.value||parkingField.value==='auto')){parkingField.value=parking;parkingField.dispatchEvent(new Event('change',{bubbles:true}));}
   if(villa()){const found=readVilla(text);if(found.bedrooms)$('cwVillaBedrooms').value=found.bedrooms;if(found.maid)$('cwVillaMaid').value=found.maid;if(found.driver)$('cwVillaDriver').value=found.driver;save();return;}
   const found=readResidential(text);if(found.units){$('cwUnits').value=found.units;$('cwUnitsScope').value=found.scope;}if(found.bedrooms)$('cwBedrooms').value=found.bedrooms;if(found.guests)$('cwGuests').value=found.guests;save();});
  async function sources(){
@@ -149,6 +152,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   fill(){try{const data=JSON.parse(localStorage.getItem(storageKey())||'null');if(data)for(const id of fields)if(typeof data[id]==='string')$(id).value=data[id];}catch(e){}summary();},
   // The summary again once the plot inputs it depends on are restored (parking under the building).
   refresh(){summary();},
+  // Whether step ٢'s cards are the ones prepare() made for this program and these fields.
+  current(base){return prepared!=null&&prepared===fingerprint(base);},
   prepare(base){
    summary();choices=[];prepared=fingerprint(base);for(const old of originals){const b=root.querySelector('[data-option="'+old.id+'"]'),card=b.closest('article');card.querySelector('h2').textContent=old.title;card.querySelector('p').textContent=old.body;card.querySelector('[data-residential-detail]')?.remove();b.textContent=old.button;b.dataset.unavailable='false';card.hidden=false;delete card.dataset.recommended;}sourcePanel.hidden=$('cwType').value!=='residential';
    if($('cwType').value==='residential')sources();

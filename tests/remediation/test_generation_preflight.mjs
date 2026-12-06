@@ -93,7 +93,7 @@ await check('the live refusal says what is short and the one choice to make, in 
 
 // ── the shipped generate handler, run on stubs ──────────────────────────────
 const source = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs', import.meta.url), 'utf8');
-const start = source.indexOf('function generationCalls(program){');
+const start = source.indexOf('function generationCalls(program,requirements){');
 const handler = source.slice(start, source.indexOf('async function handleJob(', start));
 assert.ok(start > 0 && handler.includes('async function generation('), 'generate handler found');
 assert.match(source, /if\(!session\)throw Object\.assign\(new Error\('انتهت جلسة الدخول[^']*'\),\{code:'AUTH_REQUIRED',status:401\}\)/,
