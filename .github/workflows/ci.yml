@@ -888,6 +888,7 @@ jobs:
             tests/remediation/test_requirement_vocabulary.py \
             tests/remediation/test_roof_level.py \
             tests/remediation/test_guest_roof_parity.py \
+            tests/remediation/test_roof_join.py \
             tests/remediation/test_apartment_floor_line_and_courtyard.py \
             tests/remediation/test_site_features_3d.py \
             tests/remediation/test_launch_deliverables.py \
