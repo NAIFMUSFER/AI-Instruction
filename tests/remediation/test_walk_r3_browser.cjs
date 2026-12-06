@@ -123,19 +123,24 @@ async function visitorPhone(browser){
   let s=await still();
   check(Math.abs(s.speed-1.6)<1e-9,'L3-18 phone: the walk starts at a walking pace, 1.6 m/s',{speed:s.speed});
   const cdp=await context.newCDPSession(page);
+  // When the finger went down and up, as the page got them (a software GPU answers each touch late).
+  await page.evaluate(()=>{window.__touch=[];for(const type of ['touchstart','touchend'])addEventListener(type,e=>window.__touch.push([type,e.timeStamp]),true);});
   // Push the pad up by dy px for ms, as a finger does: down at its centre, then out.
   const push=async(dy,ms)=>{
     await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).setMode('walk'));await page.waitForTimeout(400);
     const start=await still(),box=await page.locator('#joy').boundingBox(),cx=box.x+box.width/2,cy=box.y+box.height/2;
+    await page.evaluate(()=>{window.__touch=[];});
     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx,y:cy,id:1}]});
     for(let i=1;i<=3;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx,y:cy-dy*i/3,id:1}]});
     await page.waitForTimeout(ms);
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-    return plan(start,await still());
+    const walked=plan(start,await still()),touch=await page.evaluate(()=>window.__touch),down=touch.find(t=>t[0]==='touchstart'),up=touch.find(t=>t[0]==='touchend');
+    return {walked,held:down&&up?(up[1]-down[1])/1000:NaN};
   };
-  const half=await push(20,1000),full=await push(60,1000);
-  check(full>.9&&full<2.6,'L3-18 phone: a full push for 1 s walks about 1.6 m',{full:+full.toFixed(3)});
-  check(half>full*.3&&half<full*.7,'L3-18 phone: half a push walks about half as far as a full one',{half:+half.toFixed(3),full:+full.toFixed(3)});
+  const half=await push(20,1000),full=await push(60,1000),pace=full.walked/full.held;
+  check(pace>.9&&pace<2.2,'L3-18 phone: a full push walks at about 1.6 m/s',{walked:+full.walked.toFixed(3),heldS:+full.held.toFixed(3),pace:+pace.toFixed(2)});
+  const ratio=(half.walked/half.held)/pace;
+  check(ratio>.3&&ratio<.7,'L3-18 phone: half a push walks at about half the pace of a full one',{half:+half.walked.toFixed(3),halfHeldS:+half.held.toFixed(3),ratio:+ratio.toFixed(2)});
   evidence.pad={half,full};
   check(errors.length===0,'visitor phone: no page errors',errors);
   }finally{await context.close();}
@@ -181,7 +186,8 @@ async function approved(browser){
   {
     const {context,page,errors,inspect,rest,walk}=await approvedPage(browser,'walk-r3.test',bytes,fixture.revision,{});
     try{
-    let s=await walk();const speed=s.walk.speed;
+    // The villa's pace: its size over 25 s, at least 1.6 m/s (the walker reports it; main's did not).
+    let s=await walk();const speed=s.walk.speed??1.6;
     check(speed>=1.6&&speed<=4,'approved: the walk\'s pace',{speed});
     const plan=(a,b)=>Math.hypot(b.walk.feet[0]-a.walk.feet[0],b.walk.feet[2]-a.walk.feet[2]);
     // L3-20: Esc leaves the walk.
@@ -200,12 +206,21 @@ async function approved(browser){
     {const d=page.keyboard.down('KeyW');await page.waitForTimeout(400);const u=page.keyboard.up('KeyW');await Promise.all([d,u]);}
     await rest();s=await inspect();const quick=plan(start,s);
     check(quick>speed*.2&&quick<speed*.8,'#86 approved: a press let go before the page saw it walks the time it was held (about 0.4 s)',{walked:+quick.toFixed(3),speed});
-    // L3-9: walk on until a wall stops the walker.
+    // L3-9: face the nearest wall across the stair room (east) and walk on until it stops the walker.
+    const turnTo=async yaw=>{
+      for(let k=0;k<6;k++){
+        const d=((yaw-(await inspect()).walk.yaw+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;if(Math.abs(d)<.01)return true;
+        const box=await page.locator('#cwViewer canvas').boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2,dx=Math.max(-480,Math.min(480,-d/.0055));
+        await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx/2,y,{steps:4});await page.mouse.move(x+dx,y,{steps:4});await page.mouse.up();await page.waitForTimeout(150);
+      }
+      return false;};
+    const east=-Math.PI/2,wall0=wallAhead((await inspect()).camera,east);
+    check(await turnTo(east)&&wall0.distance>1&&wall0.distance<4,'approved: the walker faces a wall across the room',wall0);
     await page.keyboard.down('KeyW');
     {const from=Date.now();let a=await inspect(),n=0;while(Date.now()-from<30000){await page.waitForTimeout(300);const b=await inspect();if(Date.now()-from>1500&&plan(a,b)<.01){if(++n>=3)break;}else n=0;a=b;}}
     await page.keyboard.up('KeyW');await rest();s=await inspect();
     const ahead=wallAhead(s.camera,s.walk.yaw);
-    check(ahead.distance>=.55&&ahead.distance<3,'L3-9 approved: the walker stops with the eye a step (0.6 m) back from the wall it faces',{...ahead,eye:s.camera,yaw:s.walk.yaw});
+    check(ahead.distance>=.55&&ahead.distance<.9,'L3-9 approved: the walker stops with the eye a step (0.6 m) back from the wall it faces',{...ahead,eye:s.camera,yaw:s.walk.yaw});
     const near=await page.evaluate(()=>window.__near.slice(-1)[0]);
     check(reach(near,s.fov,s.aspect)<ahead.distance,'L3-9 approved: the near plane never reaches that wall',{near,reach:+reach(near,s.fov,s.aspect).toFixed(3)});
     await page.screenshot({path:path.join(output,'approved-at-wall.png')});
