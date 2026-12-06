@@ -411,10 +411,11 @@ class WhatIsDrawn(unittest.TestCase):
 
 
 class Paper:
-    """A sheet without matplotlib: model metres in, and what dimension_chain draws kept."""
+    """A sheet without matplotlib, a millimetre a metre: what dimension_chain draws kept."""
+    k = 1.0
 
     def __init__(self):
-        self.chains = []
+        self.chains, self.offsets = [], []
 
     @staticmethod
     def P(u, v):
@@ -422,6 +423,7 @@ class Paper:
 
     def chain(self, points, offset, labels, cap=2.0):
         self.chains.append((points, labels))
+        self.offsets.append(offset)
 
 
 def only_floor(building):
@@ -452,6 +454,31 @@ class OnThePlan(unittest.TestCase):
         paper = Paper()
         self.assertTrue(K.dimension_chain(paper, only_floor(tiny(rooms))[1], "S"))
         self.assertEqual(sorted(paper.chains[0][1].values()), ["3.80", "5.75"])
+
+    def test_an_upper_floor_smaller_than_the_one_below_has_its_dimensions_past_its_outline(self):
+        # The measured villa (2026-12-06): the ground floor's maid's room stands
+        # 1.70 m south of the first floor, and the first floor's strings crossed
+        # its dashed outline. They now stand where the ground floor's stand.
+        south = {"id": "c", "name": "غرفة الخادمة", "role": "bedroom", "rect": [2, 6, 4, 2]}
+        levels = [{"id": "L0", "index": 0, "template": "g"}, {"id": "L1", "index": 1, "template": "f"}]
+        design = K.Design(tiny(None, levels=levels, floors={"g": {"rooms": pair() + [south]}, "f": {"rooms": pair()}}))
+        ground, upper = (design.floor(level) for level in design.levels)
+        for floor, past in ((ground, 0.0), (upper, 2.0)):
+            paper = Paper()
+            self.assertEqual(K.beyond(paper, floor, "S"), past)
+            self.assertEqual(K.beyond(paper, floor, "W"), 0.0)
+            self.assertTrue(K.dimension_chain(paper, floor, "S"))
+            self.assertEqual(paper.offsets, [-4.5 - past])
+
+    @drawn
+    def test_a_dimension_number_stands_on_a_white_ground_that_breaks_the_lines_under_it(self):
+        # The measured villa's first floor: section line أ ran through a "4.00".
+        sheet = K.Sheet(K.Design(tiny(pair())), "اختبار", 1)
+        written = []
+        sheet.text = lambda x, y, value, **style: written.append((value, style.get("back")))
+        sheet.dimension((10.0, 10.0), (90.0, 10.0), -9.0, "17.20")
+        sheet.chain([(10.0, 10.0), (50.0, 10.0), (90.0, 10.0)], -4.5, {0: "4.00", 1: "3.80"})
+        self.assertEqual(written, [("17.20", True), ("4.00", True), ("3.80", True)])
 
     def test_a_face_with_one_room_has_no_string(self):
         paper = Paper()
