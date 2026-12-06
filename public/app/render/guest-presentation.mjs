@@ -279,6 +279,8 @@ export function keepGuestAboveGrade(camera,orbit,groundY){
 // rows. A broken/missing anchor leaves the previous camera untouched.
 // `where` ({floor:'F1', room:'<id>'}) asks for the inside of one named room; without it the
 // interior view is the ground storey's living room, as before.
+// what a kitchen the design fitted itself is fitted with, as staged (an authored «sink» is a sink_unit)
+const KITCHEN_FITTING=new Set(['cabinet','counter','sink_unit','oven','fridge']);
 export function guestFocus(model,building,kind,warehouse,where=null){
   const level=(where?.floor&&building?.levels?.find(l=>'F'+l?.index===where.floor))||
     building?.levels?.find(l=>l?.index===0)||building?.levels?.find(l=>l?.index>=0);
@@ -365,27 +367,40 @@ export function guestFocus(model,building,kind,warehouse,where=null){
     // From the door at the bed's foot every way across met the bed a step ahead, and the picture
     // was the foot of the bed; the free spot farthest from its head sees the bed and the room.
     // (a staged bed's headboard is on its own -z: turned by rot, toward (-sin rot, -cos rot))
-    const bed=(where.furniture?.(floor)||[]).find(c=>c.kind==='bed'&&Number.isFinite(c.rot)&&
-      (c.minX+c.maxX)/2>x&&(c.minX+c.maxX)/2<x+w&&(c.minZ+c.maxZ)/2>z&&(c.minZ+c.maxZ)/2<z+d);
+    // A kitchen likewise, facing its main run of counters (the first run staged, the longest):
+    // its back is on its own -z. From the door the west kitchen of the sample looked at a bare
+    // wall and a bin with the counters behind the eye.
+    const inRoom=c=>Number.isFinite(c.rot)&&(c.minX+c.maxX)/2>x&&(c.minX+c.maxX)/2<x+w&&(c.minZ+c.maxZ)/2>z&&(c.minZ+c.maxZ)/2<z+d;
+    const pieces=(where.furniture?.(floor)||[]).filter(inRoom);
+    const bed=pieces.find(c=>c.kind==='bed')||pieces.find(c=>c.kind==='kitchen_run');
     let head=null,hx=0,hz=0;
     if(bed){
       hx=-Math.sin(bed.rot);hz=-Math.cos(bed.rot);const sideways=Math.abs(hx)>Math.abs(hz);
       head=[(bed.minX+bed.maxX)/2+(sideways?Math.sign(hx)*(bed.maxX-bed.minX)/2:0),
         (bed.minZ+bed.maxZ)/2+(sideways?0:Math.sign(hz)*(bed.maxZ-bed.minZ)/2)];
     }
+    // A kitchen the design fitted itself (its own cabinet, sink, oven and fridge, no run staged)
+    // has no one front to face: it is seen across to the middle of its fittings. The sample's
+    // west kitchen has them on two walls, and its door looked at the oven alone on a bare wall.
+    let aim=head;
+    if(!bed&&/kitchen|مطبخ/i.test(`${room.role||''} ${room.name||''} ${room.id}`)){
+      const fitted=pieces.filter(c=>KITCHEN_FITTING.has(c.kind));
+      if(fitted.length>=2)aim=[fitted.reduce((s,c)=>s+(c.minX+c.maxX)/2,0)/fitted.length,
+        fitted.reduce((s,c)=>s+(c.minZ+c.maxZ)/2,0)/fitted.length];
+    }
     // only a spot in front of the headboard (a bed standing out in the room is not seen from
     // behind), and anywhere on the floor, not only the door and the corners: a wardrobe and a
     // plant can hold both corners at the foot
     const front=[];
-    if(head&&where.blocked)for(let gx=x+.4;gx<=x+w-.4+1e-9;gx+=.3)for(let gz=z+.4;gz<=z+d-.4+1e-9;gz+=.3){
-      if((gx-head[0])*-hx+(gz-head[1])*-hz<1||where.blocked(gx,gz,floor))continue;
+    if(aim&&where.blocked)for(let gx=x+.4;gx<=x+w-.4+1e-9;gx+=.3)for(let gz=z+.4;gz<=z+d-.4+1e-9;gz+=.3){
+      if((head&&(gx-head[0])*-hx+(gz-head[1])*-hz<1)||where.blocked(gx,gz,floor))continue;
       front.push({c:[gx,gz],...sight([gx,gz])});
     }
-    const foot=front.length?front.map(s=>({...s,to:Math.hypot(head[0]-s.c[0],head[1]-s.c[1])})).reduce((a,b)=>b.to>a.to+.05?b:a):null;
+    const foot=front.length?front.map(s=>({...s,to:Math.hypot(aim[0]-s.c[0],aim[1]-s.c[1])})).reduce((a,b)=>b.to>a.to+.05?b:a):null;
     if(foot&&foot.to>=1.6){
       const y=Math.max(base+.9,eye-foot.to*Math.tan(THREE.MathUtils.degToRad(12)));
       return {source:floor+'|'+room.id,position:new THREE.Vector3(foot.c[0],eye,foot.c[1]),
-        target:new THREE.Vector3(head[0],y,head[1]),seen:Math.round(foot.seen*100)/100,bed:true};
+        target:new THREE.Vector3(aim[0],y,aim[1]),seen:Math.round(foot.seen*100)/100,[bed?.kind==='bed'?'bed':'counters']:true};
     }
     const pick=open.length?open.find(s=>s.seen>=Math.min(1.5,s.far*.55))||(best.seen>=open[0].seen+.3?best:open[0]):null;
     const stand=pick?pick.c:free(list),seen=pick?Math.round(pick.seen*100)/100:null;
