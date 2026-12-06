@@ -12,9 +12,10 @@
 //  L3-20  Esc leaves the walk on a computer, as ✕ / «إنهاء التجول» do.
 //  #86    The walk's lurch: a key pressed while the page was busy started the walk's clock
 //         at the key's own time, so the first frame also walked the time the page showed
-//         nothing (CI: a 0.7 s press at 1 m/s walked 2.37 m). A press walks from when the
-//         page sees it; one let go before the page saw it walks the whole time it was held;
-//         a walk left mid-step does not carry its clock into the next one.
+//         nothing (CI: a 0.7 s press at 1 m/s walked 2.37 m, and 2.76 m past the 2 s
+//         catch-up cap). A press walks from when the page sees it; one let go before the
+//         page saw it walks the whole time it was held; a walk left mid-step does not carry
+//         its clock into the next one.
 // Every finding is checked and reported, then the run fails if any did.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'),PW=require('../../tools/pw_chromium.js');
@@ -65,15 +66,19 @@ async function visitorDesktop(browser){
   await page.waitForFunction(()=>document.getElementById('walkHUD').classList.contains('on'));await page.mouse.move(5,5);
   // #86: the times below are at 1 m/s, as in test_walk_stairs_browser.cjs.
   await setSpeed(1);
-  // A 0.7 s press of a key that went down while the page was busy 1.5 s.
-  let start=await again();await keyLog();
-  await busy(page,1500);await page.waitForTimeout(100);
-  await page.keyboard.down('KeyW');await page.waitForTimeout(700);await page.keyboard.up('KeyW');
-  s=await still();let keys=await keyLog(),down=keys.find(k=>k[0]==='keydown'&&k[1]==='KeyW'),up=keys.find(k=>k[0]==='keyup'&&k[1]==='KeyW');
-  const lag=down?down[3]-down[2]:0,walked=plan(start,s);
-  check(lag>900,'#86 visitor: the key went down while the page was busy (its handler ran late)',{lagMs:Math.round(lag)});
-  check(walked>.35&&walked<1.3,'#86 visitor: a 0.7 s press after a busy page walks about 0.7 m at 1 m/s, not the time the page was busy',{walked:+walked.toFixed(3),heldByStamps:up&&down?Math.round(up[2]-down[2]):null});
-  evidence.busyPress={walked,lagMs:lag};
+  // A 0.7 s press of a key that went down while the page was busy: 1.5 s (2.17 m walked on
+  // main), and 2.6 s, past the 2 s catch-up cap (2.76 m on CI, PR #342, part C of the stairs walk).
+  let start,keys,down,up;evidence.busyPress=[];
+  for(const ms of [1500,2600]){
+    start=await again();await keyLog();
+    await busy(page,ms);await page.waitForTimeout(100);
+    await page.keyboard.down('KeyW');await page.waitForTimeout(700);await page.keyboard.up('KeyW');
+    s=await still();keys=await keyLog();down=keys.find(k=>k[0]==='keydown'&&k[1]==='KeyW');up=keys.find(k=>k[0]==='keyup'&&k[1]==='KeyW');
+    const lag=down?down[3]-down[2]:0,walked=plan(start,s);
+    check(lag>ms*.6,`#86 visitor: the key went down while the page was busy ${ms/1000} s (its handler ran late)`,{lagMs:Math.round(lag)});
+    check(walked>.35&&walked<1.3,`#86 visitor: a 0.7 s press after a page busy ${ms/1000} s walks about 0.7 m at 1 m/s, not the time the page was busy`,{walked:+walked.toFixed(3),heldByStamps:up&&down?Math.round(up[2]-down[2]):null});
+    evidence.busyPress.push({busyMs:ms,walked,lagMs:lag});
+  }
   // A quick press that goes down and up while the page is busy still walks the time it was held.
   start=await again();await keyLog();
   await busy(page,1500);await page.waitForTimeout(100);
