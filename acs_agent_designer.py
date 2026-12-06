@@ -66,7 +66,7 @@ CHECK_FILES = (
     "acs_typology_common.py", "acs_typology_office.py", "acs_typology_retail.py",
     "acs_typology_school.py", "acs_typology_mosque.py", "acs_typology_hotel.py",
     "acs_healthcare_program.py", "warehouse_planning.py",
-    "acs_life_safety.py", "acs_plot_rules.py",
+    "acs_life_safety.py", "acs_plot_rules.py", "acs_dwelling_zoning.py",
     "acs_drawing_text.py", "acs_report_facts.py",
 )
 # What the sandbox installs before the agent starts (environment packages), so
@@ -280,6 +280,7 @@ Add this folder to sys.path, then import the module that fits the building:
 |---|---|---|---|
 | Any | acs_validate | - | validate_building(b) -> issues; review_building(b) |
 | Homes, villas, apartments | acs_residential_access | - | issues_as_drawn(b) (every room reached through its doors: the check ACS's own review runs); issues(b) (doors, reach, yards); detail_issues(b) |
+| Every dwelling (each flat, villa, house) | acs_dwelling_zoning | module docstring (the zoning rules, how the guest WC is measured) | check(b, brief) -> (blocking, advisory): guest WC by the majlis, bedrooms out of the guest zone, en-suite, storeys the brief did not ask for |
 | Office | acs_typology_office | program_text(options) | check(b, options) -> (blocking, advisory) |
 | Retail, shops, malls | acs_typology_retail | program_text(options) | check(b, options) |
 | School | acs_typology_school | program_text(options) | check(b, options) |

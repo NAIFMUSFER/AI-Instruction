@@ -1,0 +1,650 @@
+"""Dwelling zoning: guests at the door, the family's rooms private (standard library only).
+
+Owner 2026-12-06: the designer drew a three-storey building of two flats a floor
+along a 10.8 m flat corridor - the majlis at the front with a bedroom right
+behind it sharing its wall, the guest WC halfway down the corridor past that
+bedroom's door, one bathroom and no en-suite - and added a parking basement no
+one asked for. «بالعقل كيف المجلس جنبه غرفة نوم والحمام حق الضيوف بعيد جدا سيء
+التصميم» and «ما طلبت قبو؛ المصمّم أضافه للمواقف». These checks catch that. The
+designer runs them on its own building.json in the sandbox (step 5 of its
+workflow), and ACS can run them on any building.
+
+    check(building, brief=None) -> (blocking, advisory)
+
+Each finding is a dict: "code", "blocking" (bool), "ar" (the owner's Arabic),
+"rooms" (room ids), and where it applies "template", "levels" (level ids) and
+"unit_id", plus the measured values it names.
+
+Dwellings. Every flat of an apartment building, a villa, a house. The rooms of
+one dwelling are those sharing a unit_id on one floor template; with no unit_id
+on a floor, the floor's rooms are read as one dwelling. A building that
+acs_residential_access.dwelling_kind reads as one villa or house is one dwelling
+over all its storeys; one it reads as another use (a clinic, an office ...) is
+not zoned. The stair, the lift and a common lobby (rooms without a unit_id on a
+floor whose flats carry one) belong to no dwelling.
+
+Blocking:
+- GUEST_WC_FAR: the guest WC's door is more than GUEST_WC_MAX_M from the
+  majlis door. The guest WC is a bathroom named for guests («ضيوف») or for a
+  majlis («دورة مياه المجلس», «الرجال», «النساء»: each majlis is measured to the
+  nearest), else the bathroom nearest the dwelling's door that is not entered
+  from a bedroom.
+  Measured as a walk from door to door, straight across each room it passes
+  (every room is a rectangle), through the dwelling's entry, lobbies and
+  corridors only (acs_typology_common.graph gives the doors); where no such walk
+  exists, the straight line between the nearest doors ("measure": "straight").
+- BEDROOM_IN_GUEST_ZONE: a bedroom door opens into the majlis, or into the
+  entry, lobby or corridor the majlis opens off.
+- UNASKED_BASEMENT, UNASKED_STOREY (only when ``brief`` is given): a basement,
+  or a storey above the count the brief states, a mezzanine or a roof annex,
+  that the brief does not ask for. A basement is a level below grade (a
+  negative index, an elevation of BELOW_GRADE_M or lower, kind "basement", an
+  id B1, B2 ... or a name with «قبو»); the brief asks for one with «قبو», «سرداب», «بدروم», basement or
+  cellar, not negated («بدون قبو», «ما طلبت قبو», "no basement"). A roof (kind
+  "roof", or a level named for it: «السطح», roof, id R) counts only when rooms
+  to live in stand on it, as a roof annex. The storey count is the one the
+  brief states («٣ أدوار» is the ground, first and second floors; «أرضي +
+  دورين» is three; G+2 is three); none is checked when it states none or two.
+
+Advisory:
+- BEDROOM_WALL_MAJLIS: a bedroom shares a wall with the majlis.
+- MASTER_NO_ENSUITE: the master bedroom (named so, else the largest of two or
+  more bedrooms) has no bathroom of its own (directly or through its dressing).
+- SINGLE_BATHROOM: two or more bedrooms and at most one bathroom besides the
+  guest WC.
+- LONG_CORRIDOR: a flat's internal corridor (rooms of the flat open off it)
+  longer than CORRIDOR_MAX_M clear. Villas and houses are not measured.
+
+Every threshold is a planning assumption stated here, not a regulation, and
+nothing here claims code compliance.
+
+    python3 acs_dwelling_zoning.py <outputs dir or building.json> [--brief-file <brief.txt>]
+
+prints the checks.json entry {"module", "function", "blocking", "advisory"} and
+exits 1 when a finding blocks.
+"""
+from __future__ import annotations
+
+import heapq
+import json
+import math
+import os
+import re
+import sys
+from collections import defaultdict
+
+import acs_typology_common as T
+
+GUEST_WC_MAX_M = 6.0        # a guest WC "next to the majlis": a few steps from its door, never a walk down the flat
+SHARED_WALL_MIN_M = T.SHARED_EDGE_MIN_M   # 0.6 m: a wall, not a corner touch (as acs_validate)
+CORRIDOR_MAX_M = 8.0        # a flat's own corridor longer than this only lines rooms up
+MASTER_FROM_BEDROOMS = 2    # with no room named master, the largest of this many bedrooms or more is the master
+BELOW_GRADE_M = -1.0        # a level whose floor is this far below the ground is a basement
+MAX_FINDINGS = 64           # enough to name every defect of a large building; more only repeat them
+
+BATH_ROLES = frozenset({'bathroom', 'bath', 'toilet', 'wc', 'guest_wc', 'guest_toilet', 'powder', 'powder_room',
+                        'ensuite', 'en_suite', 'washroom', 'restroom', 'lavatory'})
+GUEST_BATH_ROLES = frozenset({'guest_wc', 'guest_toilet', 'powder', 'powder_room'})
+BED_ROLES = frozenset({'bedroom', 'master_bedroom', 'master'})
+MASTER_ROLES = frozenset({'master_bedroom', 'master'})
+NOT_FAMILY_BED_ROLES = frozenset({'maid_room', 'maid', 'driver_room', 'driver', 'guest_bedroom', 'guest_room'})
+MAJLIS_ROLES = frozenset({'majlis', 'majlis_men', 'majlis_women', 'men_majlis', 'women_majlis', 'guest_majlis',
+                          'diwaniya'})
+CIRCULATION_ROLES = frozenset({'entrance', 'entry', 'lobby', 'foyer', 'hall', 'hallway', 'corridor', 'passage',
+                               'guest_lobby', 'vestibule', 'landing', 'distributor', 'circulation', 'reception'})
+CORRIDOR_ROLES = frozenset({'corridor', 'hallway', 'passage'})
+DRESSING_ROLES = frozenset({'dressing', 'closet', 'walk_in_closet', 'wardrobe'})
+CORE_ROLES = frozenset({'stairs', 'stair', 'elevator', 'lift', 'service_elevator', 'shaft', 'duct'})
+ENTRY_ROLES = frozenset({'entrance', 'entry', 'lobby', 'foyer', 'hall', 'guest_lobby', 'vestibule'})
+HABITABLE_ROLES = frozenset({'bedroom', 'master_bedroom', 'living', 'family', 'majlis', 'kitchen', 'dining',
+                             'bathroom', 'toilet', 'wc', 'office', 'maid_room', 'guest_room', 'multipurpose'})
+
+# ── words ────────────────────────────────────────────────────────────────────
+_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')
+_MARKS = re.compile('[ـً-ْٰ]')
+
+
+def _norm(text):
+    """Lower case, ASCII digits, one alef, ه for ة and ي for ى, no diacritics."""
+    if not isinstance(text, str):
+        return ''
+    text = _MARKS.sub('', text.translate(_DIGITS)).lower()
+    for a, b in (('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا'), ('ٱ', 'ا'), ('ة', 'ه'), ('ى', 'ي')):
+        text = text.replace(a, b)
+    return text
+
+
+def _has(text, words):
+    return any(w in text for w in words)
+
+
+def _role(room):
+    return T.role(room)
+
+
+def _name(room):
+    return _norm(room.get('name'))
+
+
+def _named(room):
+    name = room.get('name') if isinstance(room.get('name'), str) and room['name'].strip() else room.get('id')
+    return '«%s»' % str(name).strip()[:60]
+
+
+def _passage(room):
+    """A room whose role says it is a passage, a core or a dressing room: its name
+    («ممر غرف النوم», «ممر الحمامات») names the rooms it serves, not what it is."""
+    return _role(room) in CIRCULATION_ROLES | CORE_ROLES | DRESSING_ROLES
+
+
+def is_bath(room):
+    role, name = _role(room), _name(room)
+    if role in BATH_ROLES or role.startswith('toilet'):
+        return True
+    return not _passage(room) and (_has(name, ('حمام', 'دوره مياه', 'دورات مياه', 'دورة مياه', 'مرحاض', 'wc', 'toilet', 'bath'))
+            and 'سباح' not in name and 'pool' not in name)
+
+
+def is_guest_named(room):
+    """A WC named for guests, or for the majlis it serves («دورة مياه المجلس»,
+    «دورة مياه الرجال» and «دورة مياه النساء» beside the men's and women's majlis)."""
+    return _role(room) in GUEST_BATH_ROLES or _has(_name(room), ('ضيوف', 'ضيف', 'guest', 'مجلس', 'رجال',
+                                                                  'نساء', 'majlis'))
+
+
+def is_bedroom(room):
+    """A family bedroom: not a maid's, driver's or guest bedroom (those belong to their own zones)."""
+    role, name = _role(room), _name(room)
+    if role in NOT_FAMILY_BED_ROLES or _has(name, ('خادم', 'عامل', 'سائق', 'ضيوف', 'ضيف', 'maid', 'driver', 'guest')):
+        return False
+    if role in BED_ROLES:
+        return True
+    if _passage(room) or is_bath(room) or _has(name, _PASSAGE_WORDS) or is_dressing(room):
+        return False
+    return 'نوم' in name or 'bedroom' in name
+
+
+def is_master(room):
+    ident = str(room.get('id') or '').lower()
+    return is_bedroom(room) and (_role(room) in MASTER_ROLES or 'master' in ident
+                                 or _has(_name(room), ('رئيسي', 'ماستر', 'master')))
+
+
+_PASSAGE_WORDS = ('مدخل', 'ردهه', 'ممر', 'موزع', 'بهو', 'دهليز')
+
+
+def is_majlis(room):
+    """The guests' sitting room; «مدخل المجلس» and «دورة مياه المجلس» are its lobby and its WC."""
+    role, name = _role(room), _name(room)
+    if role in MAJLIS_ROLES or role.startswith('majlis'):
+        return True
+    if role in CIRCULATION_ROLES or is_bath(room) or _has(name, _PASSAGE_WORDS + ('عائل', 'family')):
+        return False
+    return _has(name, ('مجلس', 'ديوانيه', 'majlis'))
+
+
+def is_circulation(room):
+    role, name = _role(room), _name(room)
+    if role in CORE_ROLES or role in MAJLIS_ROLES or role.startswith('majlis') or is_bath(room) or is_bedroom(room):
+        return False
+    return role in CIRCULATION_ROLES or _has(name, _PASSAGE_WORDS)
+
+
+def is_corridor(room):
+    return is_circulation(room) and (_role(room) in CORRIDOR_ROLES or 'ممر' in _name(room))
+
+
+def is_dressing(room):
+    return _role(room) in DRESSING_ROLES or _has(_name(room), ('ملابس', 'دريسنج', 'dressing', 'closet'))
+
+
+# ── storeys the brief did not ask for ───────────────────────────────────────
+_BASEMENT = re.compile(r'قبو|سرداب|بدروم|بدرون|basement|cellar|underground|تحت\s+(?:مستوي\s+)?(?:ال)?ارض')
+_MEZZANINE = re.compile(r'ميزانين|ميزانيين|mezzanine')
+_ANNEX = re.compile(r'ملحق|روف|بنتهاوس|annex|penthouse|roof\s*(?:top\s+)?(?:room|annex|floor|unit)')
+_ROOF = re.compile(r'roof|سطح')
+_NEGATION = frozenset({'بدون', 'بلا', 'دون', 'غير', 'لا', 'ما', 'مافي', 'مافيه', 'ماابي', 'ليس', 'ليست', 'مب',
+                       'no', 'not', 'without', 'never', "don't", 'dont', 'nor'})
+_CLAUSE = re.compile(r'[،,.؛;:!?؟\n]')
+_COUNT_WORDS = {'واحد': 1, 'اثنين': 2, 'اثنان': 2, 'ثلاث': 3, 'ثلاثه': 3, 'اربع': 4, 'اربعه': 4, 'خمس': 5,
+                'خمسه': 5, 'ست': 6, 'سته': 6, 'سبع': 7, 'سبعه': 7, 'ثمان': 8, 'ثماني': 8, 'ثمانيه': 8,
+                'تسع': 9, 'تسعه': 9, 'عشر': 10, 'عشره': 10,
+                'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8,
+                'nine': 9, 'ten': 10}
+_NUM = r'(\d{1,2}|' + '|'.join(sorted(_COUNT_WORDS, key=len, reverse=True)) + r')'
+_B, _E = r'(?<!\w)', r'(?!\w)'
+_COUNT_AR = _NUM + r'\s*(?:ادوار|طوابق)'
+_TWO_AR = r'(?:دورين|دوران|طابقين|طابقان)'
+_ONE_AR = r'(?:دور|طابق)\s+واحد'
+_GROUND_PLUS = re.compile(_B + r'(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي\s*(?:\+|و|مع)\s*(?:'
+                          + _COUNT_AR + '|(' + _TWO_AR + ')|(' + _ONE_AR + '))' + _E)
+_STOREY_SAID = (
+    (re.compile(_B + r'عدد\s+(?:ال)?(?:ادوار|طوابق)\s*[:：]?\s*(\d{1,2})' + _E), None),
+    (re.compile(_B + r'(?:من\s+)?' + _COUNT_AR + _E), None),
+    (re.compile(_B + r'[وبل]?' + _TWO_AR + _E), 2),
+    (re.compile(_B + _ONE_AR + _E), 1),
+    (re.compile(_B + _NUM + r'[\s-]*(?:floors?|stor(?:e)?ys?|stories)' + _E), None),
+    (re.compile(_B + r'g\s*\+\s*(\d{1,2})' + _E), 'g+'),
+)
+# «الدور الثالث»: a storey the brief names by its order (the ground is the 0th).
+_ORDINALS = {'اول': 1, 'ثاني': 2, 'ثالث': 3, 'رابع': 4, 'خامس': 5, 'سادس': 6, 'سابع': 7, 'ثامن': 8}
+_ORDINAL = re.compile(_B + r'[وبفل]?(?:ال|ل)?(?:دور|طابق)\s+(?:ال)?(' + '|'.join(_ORDINALS) + ')' + _E)
+
+
+def _count(word):
+    return int(word) if word.isdigit() else _COUNT_WORDS.get(word)
+
+
+def stated_storeys(brief):
+    """The storey count above ground the brief states («٣ أدوار» is three: the
+    ground, the first and the second; «أرضي + دورين» is three), or None when it
+    states none, two different ones, or names a storey above its count."""
+    text = _norm(brief)
+    found = set()
+    for m in _GROUND_PLUS.finditer(text):
+        n = _count(m.group(1)) if m.group(1) else 2 if m.group(2) else 1
+        if n:
+            found.add(n + 1)
+        text = text[:m.start()] + ' ' * (m.end() - m.start()) + text[m.end():]
+    for pattern, value in _STOREY_SAID:
+        for m in pattern.finditer(text):
+            if value == 'g+':
+                found.add(int(m.group(1)) + 1)
+            elif value is not None:
+                found.add(value)
+            else:
+                n = _count(m.group(1))
+                if n:
+                    found.add(n)
+    if len(found) != 1:
+        return None
+    stated = found.pop()
+    named = [_ORDINALS[m.group(1)] for m in _ORDINAL.finditer(text)]
+    return None if named and max(named) + 1 > stated else stated
+
+
+def asks_for(brief, pattern):
+    """True when the brief names it without negating it («مع قبو» yes; «بدون قبو», «ما طلبت قبو» no)."""
+    text = _norm(brief)
+    for m in pattern.finditer(text):
+        clause = _CLAUSE.split(text[:m.start()])[-1]
+        words = [w[1:] if len(w) > 2 and w[0] in 'وف' and w[1:] in _NEGATION else w
+                 for w in re.findall(r"[\w']+", clause)][-3:]
+        if not any(w in _NEGATION for w in words):
+            return True
+    return False
+
+
+def _level_text(level):
+    return _norm(' '.join(str(level.get(k) or '') for k in ('id', 'name', 'kind', 'template')))
+
+
+def _habitable_rooms(building, template):
+    return [r for r in T.rooms_of(building, template)
+            if _role(r) in HABITABLE_ROLES or is_bedroom(r) or is_majlis(r) or is_bath(r)
+            or _has(_name(r), ('صاله', 'معيشه', 'مطبخ', 'طعام'))]
+
+
+def level_kind(building, level):
+    """'basement', 'mezzanine', 'roof_annex', 'storey', or None for a roof that holds no rooms to live in."""
+    kind = str(level.get('kind') or '').lower()
+    index, elevation = level.get('index'), level.get('elevation')
+    words = _level_text(level)
+    if (kind == 'basement' or (type(index) is int and index < 0)
+            or (T.num(elevation) and elevation <= BELOW_GRADE_M)
+            or re.match(r'b\d', str(level.get('id') or '').lower()) or _BASEMENT.search(words)):
+        return 'basement'
+    if _MEZZANINE.search(words) or kind == 'mezzanine':
+        return 'mezzanine'
+    if (kind in ('roof', 'roof_annex', 'annex') or _ANNEX.search(words) or _ROOF.search(words)
+            or str(level.get('id') or '').strip().lower() in ('r', 'rf')):
+        # A roof with its stair head, tanks or plant is no storey; rooms to live in on it are an annex.
+        return 'roof_annex' if _habitable_rooms(building, level.get('template')) else None
+    # A level with nothing drawn on it is no storey either.
+    return 'storey' if T.rooms_of(building, level.get('template')) else None
+
+
+def storey_findings(building, brief):
+    """UNASKED_BASEMENT and UNASKED_STOREY: storeys drawn that the brief does not ask for."""
+    out = []
+    levels = [l for l in building.get('levels') or [] if isinstance(l, dict)]
+    by_kind = defaultdict(list)
+    for level in levels:
+        kind = level_kind(building, level)
+        if kind:
+            by_kind[kind].append(level)
+    decision = (' احذفه من التصميم، أو اعرضه على المالك قرارًا يختاره في افتراضات التصميم والتقرير («قرار للمالك:») '
+                'مع ما يغيّره وعدد المواقف أو المساحة التي يعطيها.')
+
+    def finding(code, chosen, ar, **data):
+        ids = [str(l.get('id') or l.get('template')) for l in chosen]
+        templates = list(dict.fromkeys(str(l.get('template')) for l in chosen if l.get('template')))
+        rooms = list(dict.fromkeys(r.get('id') for t in templates for r in T.rooms_of(building, t) if r.get('id')))
+        out.append(dict({'code': code, 'blocking': True, 'levels': ids, 'templates': templates,
+                         'rooms': rooms[:MAX_FINDINGS], 'ar': ar % '، '.join(ids)}, **data))
+    if by_kind['basement'] and not asks_for(brief, _BASEMENT):
+        finding('UNASKED_BASEMENT', by_kind['basement'], 'أُضيف قبو (%s) لم يطلبه الوصف.' + decision)
+    if by_kind['mezzanine'] and not asks_for(brief, _MEZZANINE):
+        finding('UNASKED_STOREY', by_kind['mezzanine'], 'أُضيف دور ميزانين (%s) لم يطلبه الوصف.' + decision,
+                kind='mezzanine')
+    if by_kind['roof_annex'] and not asks_for(brief, _ANNEX):
+        finding('UNASKED_STOREY', by_kind['roof_annex'], 'أُضيف ملحق علوي (%s) لم يطلبه الوصف.' + decision,
+                kind='roof_annex')
+    stated = stated_storeys(brief)
+    above = sorted(by_kind['storey'], key=lambda l: l['index'] if type(l.get('index')) is int else 0)
+    if stated and len(above) > stated:
+        finding('UNASKED_STOREY', above[stated:],
+                'رُسم %d أدوار فوق الأرض والوصف يذكر %d؛ الدور الزائد (%%s) لم يطلبه المالك.%s'
+                % (len(above), stated, decision), kind='extra', stated=stated, drawn=len(above))
+    return out
+
+
+# ── the dwellings of a floor ────────────────────────────────────────────────
+_HOUSE_TYPES = frozenset({'villa', 'house', 'townhouse', 'duplex', 'فيلا', 'فله', 'بيت', 'منزل', 'قصر', 'دوبلكس'})
+
+
+def _dwelling_kind(building, brief):
+    """'single', 'other' (not a dwelling) or 'apartments', as acs_residential_access reads the building.
+    Without a brief, a building whose meta.type names a villa or house is read as one (two flats on a
+    floor, or a flat repeated over storeys, still make it apartments there)."""
+    if not (isinstance(brief, str) and brief.strip()):
+        said = (building.get('meta') or {}).get('type') if isinstance(building.get('meta'), dict) else None
+        brief = 'فيلا' if set(re.findall(r'[^\W\d_]+', _norm(str(said or '')))) & _HOUSE_TYPES else None
+    try:
+        import acs_residential_access as A
+        kind = A.dwelling_kind(building, brief)
+    except Exception:
+        return 'apartments'
+    return {A.SINGLE_DWELLING: 'single', A.NON_DWELLING: 'other'}.get(kind, 'apartments')
+
+
+def _unit(room):
+    unit = room.get('unit_id')
+    return unit if isinstance(unit, str) and unit else None
+
+
+def _groups(rooms, single):
+    """{dwelling key: [room indices]} of one floor. A villa or house is one
+    dwelling; flats are their unit_id, and the rooms of a floor whose flats carry
+    none are read as one. Common rooms of a floor whose flats carry one (the
+    stair, the lift, the landing) belong to none."""
+    groups = defaultdict(list)
+    units = any(_unit(r) for r in rooms)
+    for i, room in enumerate(rooms):
+        if single:
+            groups['house'].append(i)
+        elif not units:
+            groups[''].append(i)
+        elif _unit(room):
+            groups[_unit(room)].append(i)
+    return groups
+
+
+def _nodes(links):
+    """Door points of a floor: {(i, j): point} and {room: [keys of its doors]}."""
+    nodes, by_room = {}, defaultdict(list)
+    for i in links:
+        for j, point in links[i].items():
+            key = (min(i, j), max(i, j))
+            if key not in nodes:
+                nodes[key] = point
+                by_room[key[0]].append(key)
+                by_room[key[1]].append(key)
+    return nodes, by_room
+
+
+def _walk(nodes, by_room, starts, target, allowed):
+    """Shortest walk (m) from any start (room, point) to a door of ``target``,
+    straight across each room it passes, through rooms in ``allowed`` only; None
+    when there is none. Crossing a start room is always allowed."""
+    best, heap = {}, []
+    for room, point in starts:
+        for key in by_room.get(room, ()):
+            d = math.dist(point, nodes[key])
+            if d < best.get(key, math.inf):
+                best[key] = d
+                heapq.heappush(heap, (d, key))
+    done = set()
+    while heap:
+        d, key = heapq.heappop(heap)
+        if key in done:
+            continue
+        done.add(key)
+        if target in key:
+            return d
+        for room in key:
+            if room not in allowed:
+                continue
+            for other in by_room[room]:
+                nd = d + math.dist(nodes[key], nodes[other])
+                if other not in done and nd < best.get(other, math.inf) - 1e-12:
+                    best[other] = nd
+                    heapq.heappush(heap, (nd, other))
+    return None
+
+
+def _exterior_doors(room, rooms):
+    """Points of the room's doors that open to the outside."""
+    out = []
+    for side in T.EDGES:
+        runs = T.exterior_runs(room, rooms, side)
+        for p, q in T.door_spans(room, side):
+            for a, b in runs:
+                lo, hi = max(p, a), min(q, b)
+                if hi - lo > T.EPS:
+                    out.append(T.point_on(room, side, (lo + hi) / 2.0))
+    return out
+
+
+def _entries(rooms, mine, nodes):
+    """Where the dwelling is entered on this floor: its doors to a room of no
+    dwelling (the common lobby or landing), else its doors to the outside (an
+    entrance, lobby or majlis door first)."""
+    out = []
+    for (i, j), point in nodes.items():
+        if (i in mine) != (j in mine):
+            inside, other = (i, j) if i in mine else (j, i)
+            if _unit(rooms[other]) is None:
+                out.append((inside, point))
+    if out:
+        return out
+    outside = [(i, p) for i in sorted(mine) for p in _exterior_doors(rooms[i], rooms)]
+    preferred = [(i, p) for i, p in outside if _role(rooms[i]) in ENTRY_ROLES or is_majlis(rooms[i])]
+    return preferred or outside
+
+
+def _ensuite(bed, mine, links, rooms):
+    """True when the bedroom opens into a bathroom, directly or through its own dressing room."""
+    for j in links[bed]:
+        if j in mine and is_bath(rooms[j]):
+            return True
+        if j in mine and is_dressing(rooms[j]) and any(k in mine and is_bath(rooms[k]) for k in links[j]):
+            return True
+    return False
+
+
+def _bedroom_bath(bath, mine, links, rooms):
+    """True when every door of the bathroom opens into a bedroom or a dressing room (an en-suite)."""
+    doors = [j for j in links[bath] if j in mine]
+    return bool(doors) and all(is_bedroom(rooms[j]) or is_dressing(rooms[j]) for j in doors)
+
+
+def _fmt(value):
+    return T.fmt(round(value, 1))
+
+
+class _Place:
+    """Where a finding is: the floor template, its levels and the flat."""
+
+    def __init__(self, template, levels, unit, single):
+        self.template, self.unit, self.single = template, unit, single
+        self.levels = [str(l.get('id') or template) for l in levels]
+        names = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0) for l in levels)
+        self.ar = (names + ': ' if names else '') if single or not unit else \
+            ('%s، الشقة «%s»: ' % (names, unit) if names else 'الشقة «%s»: ' % unit)
+
+    def finding(self, code, hard, ar, rooms, **data):
+        item = dict({'code': code, 'blocking': hard, 'ar': self.ar + ar, 'template': self.template,
+                     'levels': self.levels, 'rooms': [r.get('id') for r in rooms]}, **data)
+        if self.unit and not self.single:
+            item['unit_id'] = self.unit
+        return item
+
+
+def _floor(rooms, own, place, wall_t, found):
+    """The zoning of one dwelling on one floor; what the dwelling's counts need."""
+    links = T.graph(rooms)
+    nodes, by_room = _nodes(links)
+    mine = set(own)
+    majlis = [i for i in own if is_majlis(rooms[i])]
+    beds = [i for i in own if is_bedroom(rooms[i])]
+    baths = [i for i in own if is_bath(rooms[i])]
+    named = [i for i in baths if is_guest_named(rooms[i])]
+    guests = list(named)
+    if majlis and not guests:
+        # No bathroom named for guests: the one nearest the dwelling's door that is not an en-suite.
+        entry = _entries(rooms, mine, nodes) or [(m, nodes[k]) for m in majlis for k in by_room.get(m, ())]
+        walks = [(_walk(nodes, by_room, entry, b, mine), b) for b in baths
+                 if not _bedroom_bath(b, mine, links, rooms)]
+        walks = sorted((d, b) for d, b in walks if d is not None)
+        guests = [walks[0][1]] if walks else []
+    # The majlis and its guest WC: a walk through the entry, lobbies and corridors.
+    through = {i for i in own if is_circulation(rooms[i]) or is_majlis(rooms[i])}
+    for m in majlis:
+        doors = [(m, nodes[k]) for k in by_room.get(m, ())]
+        measured = []
+        for wc in guests if doors else ():
+            d = _walk(nodes, by_room, doors, wc, through)
+            ends = [nodes[k] for k in by_room.get(wc, ())]
+            if d is not None:
+                measured.append((d, 'walk', wc))
+            elif ends:
+                measured.append((min(math.dist(p, q) for _, p in doors for q in ends), 'straight', wc))
+        if measured and min(measured)[0] > GUEST_WC_MAX_M + 1e-6:
+            d, how, wc = min(measured)
+            found.append(place.finding(
+                'GUEST_WC_FAR', True,
+                'دورة مياه الضيوف %s تبعد نحو %s م عن باب المجلس %s (الحد %s م)، فيمشي الضيف داخل المسكن '
+                'ليصلها. اجعلها تفتح على مدخل المسكن أو بهو الضيوف بجوار المجلس.'
+                % (_named(rooms[wc]), _fmt(d), _named(rooms[m]), _fmt(GUEST_WC_MAX_M)),
+                [rooms[m], rooms[wc]], distance_m=round(d, 2), measure=how, limit_m=GUEST_WC_MAX_M))
+    # The guest zone: the majlis and the entry, lobby or corridor it opens off.
+    told = set()
+    for m in majlis:
+        zone = [m] + [j for j in links[m] if j in mine and is_circulation(rooms[j])]
+        for b in beds:
+            into = [z for z in zone if b in links[z]]
+            if into and b not in told:
+                told.add(b)
+                z = into[0]
+                what = ('المجلس %s' % _named(rooms[z]) if z == m else
+                        '%s، وعليه يفتح المجلس %s أيضًا' % (_named(rooms[z]), _named(rooms[m])))
+                found.append(place.finding(
+                    'BEDROOM_IN_GUEST_ZONE', True,
+                    'باب غرفة النوم %s يفتح على %s، فغرفة النوم في منطقة الضيوف. اجعل غرف النوم على صالة '
+                    'العائلة أو ممر خاص لا يستعمله الضيوف.' % (_named(rooms[b]), what), [rooms[b], rooms[z]]))
+        for b in beds:
+            length = T.shared_length(rooms[b], rooms[m])
+            if length >= SHARED_WALL_MIN_M - T.EPS:
+                found.append(place.finding(
+                    'BEDROOM_WALL_MAJLIS', False,
+                    'غرفة النوم %s تشارك المجلس %s جدارًا بطول %s م. افصل بينهما بفراغ آخر (خزانة أو حمام أو '
+                    'ممر)، أو اذكر السبب في افتراضات التصميم.' % (_named(rooms[b]), _named(rooms[m]), _fmt(length)),
+                    [rooms[b], rooms[m]], shared_m=round(length, 2)))
+    # A flat's own corridor: rooms of the flat open off it. A villa's or house's
+    # corridors, and a common corridor that only leads to the flats' doors, are
+    # not measured.
+    for c in own if not place.single else ():
+        if is_corridor(rooms[c]) and any(j in mine and not is_circulation(rooms[j]) and _role(rooms[j]) not in CORE_ROLES
+                                         for j in links[c]):
+            clear = max(rooms[c]['rect'][2], rooms[c]['rect'][3]) - wall_t
+            if clear > CORRIDOR_MAX_M + 1e-6:
+                found.append(place.finding(
+                    'LONG_CORRIDOR', False,
+                    'الممر %s طوله الصافي نحو %s م (أكثر من %s م): ممر طويل يصفّ الغرف صفًا. قصّره، واجعل صالة '
+                    'العائلة توزّع الغرف الخاصة.' % (_named(rooms[c]), _fmt(clear), _fmt(CORRIDOR_MAX_M)),
+                    [rooms[c]], length_m=round(clear, 2), limit_m=CORRIDOR_MAX_M))
+    return {'beds': [(rooms[b], _ensuite(b, mine, links, rooms), place) for b in beds],
+            'baths': len(baths), 'guest_baths': len(named), 'place': place, 'zoned': bool(beds or majlis)}
+
+
+def zoning_findings(building, brief=None):
+    """(blocking, advisory) of every dwelling's zoning."""
+    kind = _dwelling_kind(building, brief)
+    if kind == 'other':
+        return [], []
+    single = kind == 'single'
+    wall_t = building.get('wall_t') if T.num(building.get('wall_t')) and 0 < building['wall_t'] < 1 else 0.2
+    by_template = defaultdict(list)
+    for level in T.occupied_levels(building):
+        by_template[level['template']].append(level)
+    found, dwellings = [], defaultdict(list)
+    for template, levels in by_template.items():
+        rooms = T.rooms_of(building, template)
+        for unit, own in _groups(rooms, single).items():
+            here = []
+            counts = _floor(rooms, own, _Place(template, levels, unit or None, single), wall_t, here)
+            # A floor read as one dwelling for want of unit_ids is zoned only where
+            # someone lives: not a basement car park, nor a lobby floor.
+            if single or unit or counts['zoned']:
+                found += here
+                dwellings['house' if single else (template, unit)].append(counts)
+    for floors in dwellings.values():
+        beds = [b for counts in floors for b in counts['beds']]
+        if not beds:
+            continue
+        masters = [b for b in beds if is_master(b[0])]
+        if not masters and len(beds) >= MASTER_FROM_BEDROOMS:
+            masters = [max(beds, key=lambda b: T.area(b[0]))]
+        for room, ensuite, place in masters:
+            if not ensuite:
+                found.append(place.finding(
+                    'MASTER_NO_ENSUITE', False,
+                    'غرفة النوم الرئيسية %s بلا حمام خاص يُدخل إليه منها. أضف لها حمامًا خاصًا، وحمامًا آخر لبقية '
+                    'غرف النوم.' % _named(room), [room]))
+        family = sum(c['baths'] - c['guest_baths'] for c in floors)
+        if len(beds) >= MASTER_FROM_BEDROOMS and family <= 1:
+            place = floors[0]['place'] if not single else _Place(None, [], None, True)
+            found.append(place.finding(
+                'SINGLE_BATHROOM', False,
+                'عدد غرف النوم في المسكن %d، ولها %s (عدا دورة مياه الضيوف). اجعل لغرفة النوم الرئيسية '
+                'حمامًا خاصًا، ولبقية الغرف حمامًا آخر.' % (len(beds), 'حمام واحد فقط' if family == 1 else 'لا حمام'),
+                [b[0] for b in beds], bedrooms=len(beds), bathrooms=family))
+    return [f for f in found if f['blocking']], [f for f in found if not f['blocking']]
+
+
+def check(building, brief=None):
+    """(blocking, advisory) for every dwelling of the building, and, with the
+    owner's ``brief``, for every storey he did not ask for."""
+    if not isinstance(building, dict):
+        return [], []
+    blocking = storey_findings(building, brief) if isinstance(brief, str) and brief.strip() else []
+    hard, advisory = zoning_findings(building, brief)
+    return (blocking + hard)[:MAX_FINDINGS], advisory[:MAX_FINDINGS]
+
+
+def summary_ar(blocking):
+    return ['تنبيه تقسيم المسكن: ' + f['ar'] for f in blocking]
+
+
+def main(argv):
+    args = list(argv)
+    brief = None
+    if '--brief-file' in args:
+        at = args.index('--brief-file')
+        with open(args[at + 1], encoding='utf-8') as handle:
+            brief = handle.read()
+        del args[at:at + 2]
+    path = args[0] if args else '/mnt/session/outputs'
+    if os.path.isdir(path):
+        path = os.path.join(path, 'building.json')
+    with open(path, encoding='utf-8') as handle:
+        building = json.load(handle)
+    blocking, advisory = check(building, brief)
+    print(json.dumps({'module': 'acs_dwelling_zoning', 'function': 'check', 'blocking': blocking,
+                      'advisory': advisory}, ensure_ascii=False, indent=1))
+    return 1 if blocking else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
