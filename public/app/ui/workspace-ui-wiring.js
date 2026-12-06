@@ -255,7 +255,8 @@ function guestFrame(){
     }
   }
   if(box.isEmpty())return;
-  fitGuestCamera(guestFocusTarget?.box||box,guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,lastBuilding?.meta?.acs_apartment?.street_edge);
+  // «جولة تلقائية» turns round the whole building (guestTour below)
+  fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,lastBuilding?.meta?.acs_apartment?.street_edge);
   if(guestFocusTarget?.position){
     camera.position.copy(guestFocusTarget.position);orbit.target.copy(guestFocusTarget.target);orbit.update();
   }
@@ -271,20 +272,27 @@ function guestView(name,floorKey,roomId){
   const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked,furniture}:null;
   const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;
+  // the storey being seen before this view: one cut open, or the one a room or a door is on
+  const seen=floorSel!=='all'?floorSel:/(?:^|\|)(F-?\d+)\|/.exec(guestFocusTarget?.source||'')?.[1]||null;
   guestFocusTarget=focus;
   if(walkState.active)stopWalk();
-  fly.on=false; mode='orbit'; markView('orbit');
-  if(name==='cutaway'){
+  fly.on=false; mode='orbit'; markView('orbit'); orbit.autoRotate=false;
+  if(name==='cutaway'||name==='top'){
+    // «مسقط علوي» looks down into one storey cut above it, as «كشف الدور» does from the side:
+    // over the whole building it showed only the roof (launch test round 3, L3-10). The storey
+    // asked for, else the one being seen, else the ground storey; the line of names under it
+    // chooses another.
     const available=acsFloorOrder(floorsFound);
-    floorSel=available.includes(floorKey)?floorKey:available.includes('F0')?'F0':available[0]||'all';
+    const asked=available.includes(floorKey)?floorKey:name==='top'&&available.includes(seen)?seen:null;
+    floorSel=asked||(available.includes('F0')?'F0':available[0]||'all');
   }else floorSel='all';
   guestCameraMode=name;
   for(const button of document.querySelectorAll('#floors [data-floor]')){
     button.classList.toggle('active',button.dataset.floor===floorSel);
     button.setAttribute('aria-pressed',String(button.dataset.floor===floorSel));
   }
-  // outside, the day comes back with the room names gone
-  if(guestNight&&name!=='cutaway'&&name!=='interior')setGuestNight(false);
+  // «ليلاً» lasts outside too: the building by night, its rooms lit behind the windows (launch
+  // test round 3, L3-20: it went off on the way out, and there was no night outside)
   // the room names show (or go) before the view is framed above them
   try{window.ACS?.guestTour?.sync?.();}catch{}
   updateVis();guestFrame();
@@ -656,9 +664,12 @@ function updateVis(){globalThis.window?.ACS?.requestGuestRender?.();
   const roofKeys=roofViewHidden&&floorSel==='all'?roofFloorKeys():null;
   const shown=floor=>(floorSel==='all'||floor===floorSel)&&!(roofKeys&&roofKeys.has(floor));
   // an opened view (a cut, one storey, the roof off) looks down into the rooms: no ceiling is drawn
-  const opened=(window.ACS?.guest&&guestCameraMode==='cutaway')||floorSel!=='all'||!!roofKeys;
+  // the visitor's storey views, from the side and from above, cut the storey under its ceiling
+  const guestCut=!!window.ACS?.guest&&(guestCameraMode==='cutaway'||guestCameraMode==='top');
+  const opened=guestCut||floorSel!=='all'||!!roofKeys;
   for(const l in registry){const r=registry[l];
-  const cut=window.ACS?.guest&&guestCameraMode==='cutaway',warehouse=cut&&guestIsWarehouse();
+  // a store's shell opens its two near sides to a view from the side, not from above
+  const cut=guestCut,warehouse=cut&&guestCameraMode==='cutaway'&&guestIsWarehouse();
   const walking=walkState.active&&l==='DOOR';   // walking, the doorways stand open (a loading dock's door stays shut)
   const staged=l==='OBJ'&&stagingOn&&guestStaging&&stagingHidden.size>0;   // furniture the staging draws in its place
   // the design's light points the staging draws as fittings: their plain markers step aside
@@ -1303,8 +1314,30 @@ function viewPose(m){
             new THREE.Vector3(c.x, Math.max((ground?.position.y??0)+1.65,c.y-r*0.30), c.z)];
   return [new THREE.Vector3(c.x+r*1.45, c.y+r*0.80, c.z+r*1.45), c.clone()];
 }
+// «جولة تلقائية» for the visitor (launch test round 3, L3-11): it circled at one and a half times
+// the building's half-size, a few metres off the facade at the height of the roof parapet, and
+// the picture was the parapet for the whole turn. It now turns round the whole building, the
+// way the facade view frames it, from as far as its widest side needs (fitGuestCamera 'tour'):
+// one turn in 45 s, the visitor still free to tilt or come closer. Any other view ends it.
+const GUEST_TOUR_TURN_S=45;
+let guestTourAt=null;
+orbit.addEventListener('change',()=>{
+  if(!orbit.autoRotate||!window.ACS?.guest)return;
+  // OrbitControls turns by a step a frame: the step follows the time between frames, so a
+  // slow device turns at the same pace
+  const now=performance.now(),dt=guestTourAt===null?1/60:Math.min(.25,(now-guestTourAt)/1000);guestTourAt=now;
+  orbit.autoRotateSpeed=dt*60*60/GUEST_TOUR_TURN_S;
+});
+function guestTour(){
+  guestView('exterior');
+  guestTourAt=null;orbit.autoRotateSpeed=60/GUEST_TOUR_TURN_S;orbit.autoRotate=true;
+  guestFrame();markView('tour');window.ACS?.requestGuestRender?.();
+  return true;
+}
 function setMode(m){
   globalThis.window?.ACS?.requestGuestRender?.();
+  if(window.ACS?.guest)orbit.autoRotate=false;
+  if(window.ACS?.guest&&model&&m==='tour'){guestTour();return;}
   if(window.ACS?.guest&&model&&['arch','bird','top','orbit'].includes(m)){
     guestView({arch:'street',bird:'aerial',top:'top',orbit:'exterior'}[m]);markView(m);return;
   }

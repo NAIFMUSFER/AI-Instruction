@@ -75,10 +75,18 @@ class Batch{
     for(let i=0;i<t.i.length;i++)bin.idx.push(base+t.i[i]);
   }
   // A disc of light on a surface: bright in the middle, nothing at the rim (drawn additively).
-  fan(key,x,y,z,r,col,seg=20){
+  // `clip` ([x0,z0,x1,z1], the room's floor) keeps it on its own floor: a lamp near a wall threw
+  // half its pool through the wall, and the night seen from outside showed it on the facade.
+  fan(key,x,y,z,r,col,seg=20,clip=null){
     const bin=this.bin(key),base=bin.pos.length/3;
+    const inside=clip&&x>clip[0]&&x<clip[2]&&z>clip[1]&&z<clip[3];
     bin.pos.push(x,y,z);bin.nor.push(0,1,0);bin.col.push(col[0],col[1],col[2]);
-    for(let i=0;i<seg;i++){const a=i/seg*Math.PI*2;bin.pos.push(x+Math.cos(a)*r,y,z+Math.sin(a)*r);bin.nor.push(0,1,0);bin.col.push(0,0,0);}
+    for(let i=0;i<seg;i++){
+      const a=i/seg*Math.PI*2,c=Math.cos(a),s=Math.sin(a);
+      // along each spoke, as far as the floor goes
+      const t=inside?Math.min(r,c>0?(clip[2]-x)/c:c<0?(clip[0]-x)/c:r,s>0?(clip[3]-z)/s:s<0?(clip[1]-z)/s:r):r;
+      bin.pos.push(x+c*t,y,z+s*t);bin.nor.push(0,1,0);bin.col.push(0,0,0);
+    }
     for(let i=0;i<seg;i++)bin.idx.push(base,base+1+(i+1)%seg,base+1+i);
   }
   // A quad that fades from one colour (edge a-b) to another (edge d-c): a wash of light.
@@ -144,7 +152,7 @@ class Pen{
   }
   glow(x,z,r,col,y=.03){
     // the pen's own turn does not matter for a round pool: place it by the item's origin
-    const e=this.base.elements;this.batch.fan('pool',e[12]+e[0]*x+e[8]*z,e[13]+y,e[14]+e[2]*x+e[10]*z,r,col);
+    const e=this.base.elements;this.batch.fan('pool',e[12]+e[0]*x+e[8]*z,e[13]+y,e[14]+e[2]*x+e[10]*z,r,col,20,this.clip||null);
   }
 }
 
@@ -786,6 +794,8 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
   };
   for(const entry of plan?.rooms||[]){
     const room=entry.room,l=levelGroup('F'+room.level,room.y),rng=seeded(seedOf(room.id)^(seed>>>0)),C=colours(rng);
+    // the room's floor holds its pools of lamp light
+    l.pf.clip=l.pc.clip=[room.x,room.z,room.w,room.d].every(Number.isFinite)?[room.x,room.z,room.x+room.w,room.z+room.d]:null;
     for(const item of entry.items){
       const P=item.ceiling?l.pc:l.pf;P.at(room.x+item.x,room.y,room.z+item.z,item.rot||0);
       if(!draw(P,item,C,rng))continue;
