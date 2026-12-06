@@ -5,7 +5,7 @@
    ============================================================ */
 import { __ACS_SHARED } from '../shared-state.js';
 import { __ACS_LATE } from '../late-bindings.js';
-import { apartmentJoinery, disposeGuestJoinery, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
+import { apartmentJoinery, disposeGuestJoinery, doorCasings, fitGuestCamera, guestEntrance, guestFocus, guestFrameScheduler, guestPaving, guestWalkBand, guestWalkStart, guestWalkStep, GUEST_WALK_BODY, keepGuestAboveGrade, visibleInGuestCut, warehouseDockFinish } from '../render/guest-presentation.mjs';
 import { createSurfaceTextures } from '../render/surface-textures.mjs';
 import { _sMaterialName, archDoorConnectsConfirmed, archElementById, archSharedWallBetween, archSummary, compileArchitecture, compileFls, compileMep, compileStructure, flsAudit, flsEgressFacts, flsElementById, flsRenderItems, flsRuleInputs, flsSummary, mepElementById, mepInterferences, mepRenderItems, mepRuleInputs, mepSummary, mepSystemById, structElementById, structGridToWorld, structRenderItems, structRuleInputs, structSummary, suggestStructuralGrid } from '../core/disciplines.js';
 import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults, allRules, assessCandidate, auditOccupancy, canonicalBuilding, canonicalProject, checkResultIntegrity, declareOccupancy, evaluateProject, evaluateRule, evaluateRuleSet, exportOccupancy, exportSnapshot, fragmentsOf, ingCandidate, ingRulePack, ingestAuditExport, ingestStoreIssues, modelHash, modelRevision, occClassification, occPack, occPacks, occupancyIndex, occupancyIssues, regulatoryRuleCount, resolveActiveRules, resolveOccupancy, resolveSubject, revisionDiff, ruleDefinitionHash, ruleIssues, ruleMatches, ruleSetById, ruleSets, ruleSources, snapshotResult, staleResults, suggestOccupancyFromProgram, validateRule, verifyCandidate, verifyOccupancy, verifyOccupancyPack, verifyPack } from '../core/standards.js';
@@ -266,7 +266,9 @@ function guestView(name,floorKey,roomId){
   const close=name==='detail'||name==='interior';
   // the view never stands inside a piece of staged furniture on the storey it stands on
   const blocked=(x,z,floor)=>!!(stagingOn&&guestStaging)&&guestStaging.colliders.some(c=>(!floor||c.floor===floor)&&x>c.minX-.3&&x<c.maxX+.3&&z>c.minZ-.3&&z<c.maxZ+.3);
-  const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked}:null;
+  // the staged pieces of a storey, for a room seen as it is photographed (a bedroom from its bed's foot)
+  const furniture=floor=>stagingOn&&guestStaging?guestStaging.colliders.filter(c=>c.floor===floor):[];
+  const where=name==='interior'?{floor:typeof roomId==='string'&&roomId?floorKey:null,room:typeof roomId==='string'&&roomId?roomId:null,blocked,furniture}:null;
   const focus=close?guestFocus(model,lastBuilding,name,guestIsWarehouse(),where):null;
   if(close&&!focus)return false;
   guestFocusTarget=focus;
@@ -400,7 +402,7 @@ function setModel(data){
       guestBounce.name='PQ_GUEST_BOUNCE';guestBounce.userData.presentation_context=true;scene.add(guestBounce);
     }
     disposeGuestJoinery(guestJoinery);
-    guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):apartmentJoinery(model,data);scene.add(guestJoinery);
+    guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
     scheduleStaging();
     guestView(guestIsWarehouse()?'cutaway':'exterior');
     // After this build's first frame: photographs in place of the generated surface patterns.

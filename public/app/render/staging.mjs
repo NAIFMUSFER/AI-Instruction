@@ -791,7 +791,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
       if(!draw(P,item,C,rng))continue;
       if(!item.soft&&!item.wall&&!item.ceiling&&item.w&&item.d){
         const quarter=Math.abs(Math.sin(item.rot||0))>.7,hx=(quarter?item.d:item.w)/2,hz=(quarter?item.w:item.d)/2,x=room.x+item.x,z=room.z+item.z;
-        colliders.push({floor:'F'+room.level,kind:item.kind,minX:x-hx,maxX:x+hx,minZ:z-hz,maxZ:z+hz,minY:room.y,maxY:room.y+(item.h||1)});
+        colliders.push({floor:'F'+room.level,kind:item.kind,rot:item.rot||0,minX:x-hx,maxX:x+hx,minZ:z-hz,maxZ:z+hz,minY:room.y,maxY:room.y+(item.h||1)});
       }
     }
   }
