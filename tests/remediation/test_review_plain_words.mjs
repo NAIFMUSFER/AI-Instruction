@@ -1,0 +1,109 @@
+// Launch test round 3 (2026-12-06), the review in plain words: L3-7 and L3-13.
+// The shipped connected-workspace renderer runs here with a minimal DOM on the
+// live villa's own review packet (fixtures/launch_r3/villa_v3_model.json, built
+// by tools/acs_plan_review_packet.py), in the owner's view and the engineer's.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import * as labels from '../../public/app/core/plan-labels.mjs';
+import * as program from '../../public/app/core/brief-program.mjs';
+import * as dimensions from '../../public/app/core/room-dimensions.mjs';
+
+const villa=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',`
+import json, sys
+sys.path[:0] = ['.', 'tools']
+from acs_plan_bridge import existing_geometry_verifier
+from acs_plan_lock_binding import PlanLockWorkspace
+from acs_plan_review_packet import build_review_packet
+model = json.load(open('tests/remediation/fixtures/launch_r3/villa_v3_model.json', encoding='utf-8'))
+ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+rev = ws.propose(model, brief='فيلا', requirements=[], expected_head=None, note='L3-7')
+print(build_review_packet(ws, rev.id)['payload_json'])
+`],{encoding:'utf8',maxBuffer:64*1024*1024}));
+
+class Element {
+  constructor(){this.children=[];this.value='';this.dataset={};this.hidden=false;this.checked=false;this._text='';this.classList={contains:()=>false,toggle(){},add(){},remove(){}};this.style={};}
+  set textContent(value){this._text=String(value);this.children=[];}
+  get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
+  append(...items){this.children.push(...items);}
+  appendChild(item){this.children.push(item);return item;}
+  replaceChildren(...items){this._text='';this.children=items;}
+  setAttribute(){}
+  removeAttribute(){}
+  addEventListener(){}
+  querySelectorAll(){return [];}
+  querySelector(){return null;}
+}
+function workspace(){
+  const elements=new Map();
+  const document={body:new Element(),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},createElement:()=>new Element(),addEventListener(){},querySelectorAll:()=>[]};
+  const context={document,window:{addEventListener(){}},console,parseReviewFile:async raw=>JSON.parse(raw),...labels,...program,...dimensions};
+  vm.createContext(context);
+  const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
+  vm.runInContext(source.replace(/^import .*;\s*$/gm,'').replace(/^export /gm,'')+`
+    draw=()=>{};
+    globalThis.renderPacket=async packet=>renderState({review_packet:packet,revision_id:'r1',head:'r1',history:[{revision_id:'r1',version:1,state:'DRAFT',note:'fixture'}]},{keepStep:true});`,context,{filename:'connected-workspace.mjs'});
+  const rows=id=>document.getElementById(id).children.map(row=>row.children.map(cell=>cell.textContent));
+  return {context,document,rows,engineer:on=>{document.getElementById('cwEngineerIds').checked=on;}};
+}
+// The review as the villa's owner opened it: its scorecard, checks and storey facts.
+const packet={...villa,projections:[],locks:{rooms:[],semantic:[]},requirements:[]};
+let passed=0;const failed=[];
+async function check(name,body){try{await body();passed++;console.log('PASS: '+name);}catch(error){failed.push(name);console.log('FAIL: '+name+' — '+String(error?.message||error).split('\n')[0].slice(0,400));}}
+
+await check('L3-7: the owner reads the built-up area and the clear room areas, rounded',async()=>{
+  const w=workspace();w.engineer(false);await w.context.renderPacket(packet);
+  const metrics=w.rows('cwMetrics'),text=metrics.map(r=>r.join(' = ')).join('\n');
+  const row=label=>metrics.find(r=>r[0]===label)?.[1];
+  assert.equal(row('مسطحات البناء (م²، حتى الوجه الخارجي للجدران)'),'398.8\nالدور الأرضي: 206.2\nالدور الأول: 192.6',text);
+  assert.equal(row('مجموع المساحات الصافية للغرف (م²)'),'347.6\nالدور الأرضي: 180\nالدور الأول: 167.6',text);
+  const uses=row('المساحة الصافية حسب الاستخدام (م²)')||'';
+  assert.match(uses,/^مدخل المبنى: 13\.5$/m,'the entrance by its clear area: '+uses);
+  assert.match(uses,/^المجلس: 56\.6$/m,uses);
+  for(const word of ['15.105','60.955','مساحة حدود الفراغات','غير متاح','إجمالي مساحة الأرضيات','كفاءة المساحة','غير المصنفة'])
+    assert.ok(!text.includes(word),'«'+word+'» is not shown to the owner:\n'+text);
+  assert.ok(!/\d\.\d{2,}/.test(text),'no area with more than one decimal:\n'+text);
+});
+
+await check('L3-7: the stair drawn on both floors is said, and walking on it stays the office\'s check',async()=>{
+  const w=workspace();w.engineer(false);await w.context.renderPacket(packet);
+  const checks=w.rows('cwChecks'),row=label=>checks.find(r=>r[0]===label)?.[1];
+  assert.equal(row('الدرج بين الأدوار'),'يصل الدور الأرضي بالدور الأول: 19 درجة، ارتفاع الدرجة 16.8 سم، عمقها 28.5 سم، عرض الدرج 1.45 م. قياساته من معايير الرسم لأن التصميم لم يحددها.');
+  const walk=row('المشي/الانتقال الفعلي بين الأدوار');
+  assert.match(walk,/^غير متحقق — الدرج مرسوم في المخططات والمجسّم/,walk);
+  assert.doesNotMatch(walk,/غير مكتملة/,'a drawn stair is not incomplete geometry');
+});
+
+await check('L3-7: a packet without the storey facts reads as before',async()=>{
+  const w=workspace();w.engineer(false);
+  const {storeys,stair_links,...old}=packet;await w.context.renderPacket(old);
+  const checks=w.rows('cwChecks');
+  assert.ok(!checks.some(r=>r[0]==='الدرج بين الأدوار'));
+  assert.match(checks.find(r=>r[0]==='المشي/الانتقال الفعلي بين الأدوار')[1],/هندسة الدرج أو المصعد.*غير مكتملة/);
+  assert.ok(w.rows('cwMetrics').some(r=>r[0]==='مساحة حدود الفراغات (م²)'));
+});
+
+await check('L3-7: the engineer view adds the storey areas and keeps every scorecard row as measured',async()=>{
+  const w=workspace();w.engineer(true);await w.context.renderPacket(packet);
+  const metrics=w.rows('cwMetrics');
+  assert.deepEqual(metrics.slice(0,2).map(r=>r[0]),['مسطحات البناء (م²، حتى الوجه الخارجي للجدران)','مجموع المساحات الصافية للغرف (م²)']);
+  assert.equal(metrics.length,2+Object.keys(packet.scorecard.metrics).length,'then one row per scorecard metric');
+  assert.ok(metrics.some(r=>r[0]==='مساحة حدود الفراغات (م²)'&&r[1]==='387.2'));
+  assert.ok(metrics.some(r=>r[0]==='المساحة حسب الاستخدام (م²)'&&r[1].includes('مدخل المبنى: 15.105')),JSON.stringify(metrics));
+});
+
+await check('L3-13: review notes give the owner rooms, not coordinates',async()=>{
+  const w=workspace();w.engineer(false);
+  const gap='فراغ داخل المبنى مساحته 3.6 م² (نحو 0.6 × 6 م) لا تغطيه أي غرفة بين «المطبخ» و«الصالة» (x من 16.2 إلى 16.8 م، وz من 3 إلى 9 م)';
+  const envelope='المساحة القابلة للبناء: x من 3 إلى 17 م وz من 4 إلى 21 م (14 × 17 م = 238 م²، 59.5٪ من الأرض).';
+  const outside='2 من الفراغات خارج المساحة القابلة للبناء (x من 3 إلى 17، z من 4 إلى 21) — داخل الارتدادات.';
+  assert.equal(w.context.ownerText(gap),'فراغ داخل المبنى مساحته 3.6 م² (نحو 0.6 × 6 م) لا تغطيه أي غرفة بين «المطبخ» و«الصالة»');
+  assert.equal(w.context.ownerText(envelope),'المساحة القابلة للبناء: 14 × 17 م = 238 م²، 59.5٪ من الأرض.');
+  assert.equal(w.context.ownerText(outside),'2 من الفراغات خارج المساحة القابلة للبناء — داخل الارتدادات.');
+  w.engineer(true);
+  assert.equal(w.context.ownerText(gap),gap,'the engineer keeps the coordinates');
+});
+
+console.log(`REVIEW PLAIN WORDS: ${passed} passed, ${failed.length} failed`);
+if(failed.length){console.log('FAILED: '+failed.join(' | '));process.exitCode=1;}

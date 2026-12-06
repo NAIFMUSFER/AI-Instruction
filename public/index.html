@@ -43,11 +43,11 @@
 <body>
 <!-- ===== ACS PRODUCTION TRUST DOM · SKIP LINKS (hand-written) ===== -->
 <a class="acs-skip" href="#left">تخطّي إلى لوحة المشروع · Skip to the project panel</a>
-<a class="acs-skip" href="#acsA11yOpen">تخطّي إلى البديل النصّي للعرض ثلاثي الأبعاد ·
+<a class="acs-skip" href="#acsA11yOpen">تخطّي إلى وصف المبنى نصًّا ·
   Skip to the text alternative for the 3D view</a>
 <div id="acsLiveRegion" class="acs-sr" role="status" aria-live="polite"
      aria-atomic="true"></div>
-<div id="app" role="img" lang="ar" aria-label="لوحة عرض ثلاثي الأبعاد (WebGL) — لا يستطيع قارئ الشاشة تفسير بكسلاتها؛ البديل النصّي الكامل متاح عبر الزرّ «فتح البديل النصّي للعرض». 3D WebGL viewport — a screen reader cannot interpret its pixels; the full text alternative is available from the “Open the text alternative” button."></div>
+<div id="app" role="img" lang="ar" aria-label="لوحة عرض ثلاثي الأبعاد (WebGL) — لا يستطيع قارئ الشاشة تفسير بكسلاتها؛ البديل النصّي الكامل متاح عبر الزرّ «فتح وصف المبنى نصًّا». 3D WebGL viewport — a screen reader cannot interpret its pixels; the full text alternative is available from the “Open the text alternative” button."></div>
 
 <div id="engineWarn" role="alert" aria-live="assertive">تعذّر تشغيل العرض ثلاثي الأبعاد في هذه الجلسة — قد لا يتوفر WebGL أو لم يكتمل تحميل المحرّك.
   <button class="acs-u-01" id="engineWarnReload" type="button" aria-label="إعادة تحميل الصفحة — Reload the page" title="إعادة تحميل الصفحة / Reload the page">إعادة التحميل</button>
@@ -235,13 +235,13 @@
         <label class="nm" for="vrSnap">التفاف على درجات، 30° كل مرة (أريح للمعدة)</label></div>
       <div class="fld"><div><label for="vrSpeed">سرعة المشي داخل النظّارة</label>
         <input id="vrSpeed" type="range" min="10" max="80" value="26"></div></div>
-      <div class="note"><b>داخل النظّارة:</b> العصا اليسرى للمشي · اليمنى للالتفاف · الزناد للانتقال · الزرّان A و B لتغيير الدور.<br>
+      <div class="note"><b>داخل النظّارة:</b> العصا اليسرى للمشي · اليمنى للالتفاف · الزناد للانتقال · زرّا اليد اليمنى لتغيير الدور.<br>
         <b>الماكيت:</b> المبنى مصغّر على طاولتك — اليمنى تدوّره، الزناد يعيده أمامك.</div>
 
       <h2>التصدير</h2>
       <div class="row">
-        <button class="ghost acs-u-11" type="button" id="bGlb" aria-label="تصدير النموذج بصيغة GLB — Export the model as GLB" title="تصدير النموذج بصيغة GLB / Export the model as GLB">⬇ GLB للأنريل</button>
-        <button class="ghost acs-u-11" type="button" id="bJson" aria-label="تصدير بيانات المشروع JSON — Export the project data as JSON" title="تصدير بيانات المشروع JSON / Export the project data as JSON">⬇ بيانات JSON</button>
+        <button class="ghost acs-u-11" type="button" id="bGlb" aria-label="تنزيل المجسّم ثلاثي الأبعاد في ملف تفتحه برامج التصميم والعرض — Download the 3D model as a GLB file" title="تنزيل المجسّم ثلاثي الأبعاد في ملف تفتحه برامج التصميم والعرض">⬇ ملف المجسّم ثلاثي الأبعاد</button>
+        <button class="ghost acs-u-11" type="button" id="bJson" aria-label="تنزيل بيانات المشروع في ملف — Download the project data as a JSON file" title="تنزيل بيانات المشروع في ملف">⬇ ملف بيانات المشروع</button>
       </div>
       <div class="row"><button class="ghost acs-u-11" type="button" id="bShot" aria-label="حفظ صورة من العرض — Save a snapshot of the view" title="حفظ صورة من العرض / Save a snapshot of the view"><span aria-hidden="true">📷</span> حفظ صورة</button></div>
 
@@ -347,7 +347,7 @@
       <div id="acsRestoreState" class="note acs-u-14" role="status" aria-live="polite"
           ></div>
       <p class="acs-local-note" id="acsLocalNote">
-        كل ما سبق <b>محفوظ محلياً على هذا الجهاز</b> داخل متصفّحك (IndexedDB).
+        كل ما سبق <b>محفوظ محلياً على هذا الجهاز</b> داخل متصفّحك.
         ليس نسخاً احتياطياً على خادم، ولا يُرفع إلى أي جهة، ويختفي إن مسحت بيانات
         المتصفّح أو استعملت جهازاً آخر.
         <span lang="en" dir="ltr">Everything above is <b>saved locally on this device</b>
@@ -367,15 +367,15 @@
       </p>
       <div id="acsCapList" class="acs-dev-only" role="group" aria-labelledby="acsCapH"></div>
 
-      <h2 id="acsAltH">البديل النصّي للعرض ثلاثي الأبعاد</h2>
+      <h2 id="acsAltH">وصف المبنى نصًّا</h2>
       <div class="row">
         <button class="ghost acs-u-11" type="button" id="acsA11yOpen"
-                aria-label="فتح البديل النصّي للعرض ثلاثي الأبعاد — Open the text alternative to the 3D view"
-                title="فتح البديل النصّي: شجرة المشروع والعناصر والخصائص والملاحظات والمسقط والجداول / Open the text alternative: project tree, elements, properties, issues, floor plan and schedules"
-                >📄 فتح البديل النصّي للعرض</button>
+                aria-label="فتح وصف المبنى نصًّا: الأدوار والغرف والعناصر والمقاسات — Open the text alternative to the 3D view"
+                title="وصف المبنى مكتوبًا: الأدوار والغرف والعناصر والمقاسات والملاحظات، ويقرؤه قارئ الشاشة"
+                >📄 فتح وصف المبنى نصًّا</button>
       </div>
 
-      <h2>دليل الألوان</h2>
+      <h2>ألوان نقاط الخدمات في المجسّم</h2>
       <div class="legend">
         <span><i class="dot acs-u-16"></i>فيش</span>
         <span><i class="dot acs-u-17"></i>مفتاح</span>
@@ -400,7 +400,7 @@
 <div id="acsA11yAlt" role="dialog" aria-modal="true" aria-hidden="true"
      aria-labelledby="acsA11yTitle" aria-describedby="acsA11yLimit">
   <div class="acs-a11y-card">
-    <h2 id="acsA11yTitle">البديل النصّي للعرض ثلاثي الأبعاد
+    <h2 id="acsA11yTitle">وصف المبنى نصًّا
       <span lang="en" dir="ltr">· Text alternative to the 3D view</span></h2>
     <p class="acs-a11y-limit" id="acsA11yLimit">
       <b>قيد معلَن:</b> العرض ثلاثي الأبعاد صورة مرسومة على الشاشة، وقارئ الشاشة
