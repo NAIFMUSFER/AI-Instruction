@@ -398,8 +398,8 @@
     ],
     "first_party_dynamic_import_count": 45,
     "first_party_module_count": 73,
-    "first_party_total_bytes": 3515616,
-    "guest_route_additional_bytes": 2034053,
+    "first_party_total_bytes": 3516808,
+    "guest_route_additional_bytes": 2035245,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
       "public/app/core/apartment-door-pairs.mjs",
@@ -447,7 +447,7 @@
       "pct_of_first_party_js": 7.66
     },
     "largest_module_pct_of_first_party_js": 7.66,
-    "lazy_bytes": 2778274,
+    "lazy_bytes": 2779466,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -544,7 +544,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 45 module(s) totalling 2778274 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by exactly one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry. The measured set and the declared set agree. 58 dynamic import() call(s) exist in total, 45 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 45 module(s) totalling 2779466 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by exactly one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry. The measured set and the declared set agree. 58 dynamic import() call(s) exist in total, 45 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 269340,
@@ -592,7 +592,7 @@
         "gzip_bytes": 58474,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs",
-        "pct_of_first_party_js": 4.95
+        "pct_of_first_party_js": 4.94
       },
       {
         "bytes": 164478,
@@ -779,6 +779,14 @@
         "pct_of_first_party_js": 0.87
       },
       {
+        "bytes": 27323,
+        "group": "render",
+        "gzip_bytes": 10366,
+        "loaded": "local-route",
+        "path": "public/app/render/guest-presentation.mjs",
+        "pct_of_first_party_js": 0.78
+      },
+      {
         "bytes": 27186,
         "group": "core",
         "gzip_bytes": 9074,
@@ -793,14 +801,6 @@
         "loaded": "eager",
         "path": "public/app/ui/residential-options.mjs",
         "pct_of_first_party_js": 0.76
-      },
-      {
-        "bytes": 26131,
-        "group": "render",
-        "gzip_bytes": 9897,
-        "loaded": "local-route",
-        "path": "public/app/render/guest-presentation.mjs",
-        "pct_of_first_party_js": 0.74
       },
       {
         "bytes": 24950,
@@ -1233,7 +1233,7 @@
     "sha256": "b92df7d3347c8aa52e5d37dc5041c4ebcafffce5e249f3b11363460391b4d979",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55860 byte shell and the application JavaScript (3515616 bytes) lives in 73 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55860 byte shell and the application JavaScript (3516808 bytes) lives in 73 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,
