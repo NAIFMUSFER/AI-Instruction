@@ -46,6 +46,7 @@ async function openGuestWorkspace() {
             <button id="guestStaging" type="button" aria-pressed="true" aria-describedby="guestStagingNote" hidden>إخفاء الأثاث</button>
           </div>
           <p id="guestStagingNote" hidden>الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.</p>
+          <button id="guestNight" type="button" aria-pressed="false" hidden>المنظر ليلاً</button>
           <button id="guestFloors" type="button">الأدوار والطبقات</button>
           <a id="guestNativeSample" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون" hidden><img src="/guest-plans/apartment-20x25-preview.jpg" width="62" height="44" alt=""></a>
           <button id="guestExport" type="button">تنزيل ملف المشروع</button>
@@ -136,13 +137,13 @@ async function openGuestWorkspace() {
   };
   function syncViewButton(state = A.guestViewState?.()) {
     viewToggle.hidden = typeof A.guestView !== 'function' || !A.exportModel?.();
-    const returnToExterior = ['cutaway','interior','detail'].includes(state?.mode);
+    const returnToExterior = ['cutaway','top','interior','detail'].includes(state?.mode);
     viewToggle.textContent = returnToExterior ? 'الواجهة' : 'كشف الدور';
     fitBar(banner);
   }
   viewToggle.addEventListener('click', () => {
     const mode = A.guestViewState?.()?.mode;
-    chooseView(['cutaway','interior','detail'].includes(mode) ? 'exterior' : 'cutaway');
+    chooseView(['cutaway','top','interior','detail'].includes(mode) ? 'exterior' : 'cutaway');
   });
   function chooseView(mode) {
     if (A.guestView?.(mode) === false) {
@@ -176,6 +177,21 @@ async function openGuestWorkspace() {
   });
   window.addEventListener('acs:guest-staging', event => syncStaging(event.detail));
   syncStaging();
+  // «ليلاً» from anywhere, the facade too (launch test round 3, L3-20): the line under the
+  // building has it in the storey views and the rooms; outside, this menu does.
+  const nightToggle = $('guestNight');
+  function syncNight() {
+    nightToggle.hidden = typeof A.setGuestNight !== 'function' || !A.exportModel?.();
+    nightToggle.setAttribute('aria-pressed', String(Boolean(A.guestNight?.())));
+  }
+  nightToggle.addEventListener('click', () => {
+    closeOptions(true);
+    A.setGuestNight?.(!A.guestNight?.());
+    syncNight();
+  });
+  window.addEventListener('acs:guest-night', syncNight);
+  window.addEventListener('acs:guest-view', syncNight);
+  syncNight();
   const nativeSample = $('guestNativeSample');
   let referenceSample = '';
   function matchesNativeSample() {
