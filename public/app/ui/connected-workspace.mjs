@@ -241,7 +241,7 @@ const plainNumber=v=>String(Math.round(Number(v)*100)/100);
 // acs_plan_bridge.owner_words says them.
 const MODULE_WORDS={acs_plot_rules:'جدول اشتراطات الأرض',acs_validate:'فحص التصميم',acs_brief_check:'فحص المتطلبات',acs_life_safety:'فحص السلامة',
   acs_fls:'فحص السلامة من الحريق',acs_egress:'فحص مخارج الطوارئ',acs_room_dimensions:'حساب المقاسات الصافية',acs_stairs:'قواعد الدرج',
-  acs_apartment_quality:'فحص جودة الشقق',acs_residential_access:'فحص الوصول والحركة',acs_site_features:'عناصر الموقع',acs_programs:'برامج المباني',
+  acs_apartment_quality:'فحص جودة الشقق',acs_residential_access:'فحص الوصول والحركة',acs_dwelling_zoning:'فحص تقسيم المسكن',acs_site_features:'عناصر الموقع',acs_programs:'برامج المباني',
   acs_drafting_standards:'معايير الرسم',acs_drawing_text:'فحص النص في الرسومات',acs_report_facts:'مطابقة التقرير للتصميم',
   acs_healthcare_program:'برنامج المنشأة الصحية',warehouse_planning:'فحص تخطيط المستودع'};
 const MODULE_CALL=/(?<![A-Za-z0-9_])(acs_[a-z0-9_]+|warehouse_planning)((?:\.[A-Za-z_+]+)*(?:\((?:[^()]|\([^()]*\))*\))?)/g;

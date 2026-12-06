@@ -312,7 +312,7 @@ class TheDesignerIsHeldToThem(unittest.TestCase):
         self.assertIn("9. At least one building section is drawn from building.json", D.RUBRIC)
         self.assertIn("names no room building.json does not\n   have", D.RUBRIC)
         numbers = re.findall(r"^(\d+)\. ", D._rubric({"mode": "preserve"}), re.M)
-        self.assertEqual(numbers, [str(n) for n in range(1, 13)], "criteria numbered in order")
+        self.assertEqual(numbers, [str(n) for n in range(1, 14)], "criteria numbered in order")
 
     def test_the_environment_installs_the_pinned_packages(self):
         pins = dict(p.split("==") for p in D.ENV_PIP)

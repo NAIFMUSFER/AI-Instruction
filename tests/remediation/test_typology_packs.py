@@ -742,12 +742,23 @@ class Instructions(unittest.TestCase):
         import acs_agent_designer as DESIGNER
         for name in PACKS:
             self.assertIn('acs_typology_%s.py' % name, DESIGNER.CHECK_FILES)
+        # acs_dwelling_zoning (owner 2026-12-06) is a sandbox check of its own: it
+        # reuses the packs' shared geometry (acs_typology_common), is uploaded the
+        # same way, and no server module imports it, so the packs still reach
+        # generation and review through no import.
+        sandbox_only = {'acs_dwelling_zoning.py'}
         for path in ROOT.glob('*.py'):
             if path.name.startswith('acs_typology_'):
                 continue
             with self.subTest(module=path.name):
                 text = path.read_text(encoding='utf-8')
+                if path.name in sandbox_only:
+                    self.assertIn(path.name, DESIGNER.CHECK_FILES)
+                    self.assertNotRegex(text, r'(?m)^\s*(?:import|from)\s+acs_typology_(?!common\b)')
+                    continue
                 self.assertNotRegex(text, r'(?m)^\s*(?:import|from)\s+acs_typology_')
+                self.assertNotRegex(text, r'(?m)^\s*(?:import|from)\s+(?:%s)\b'
+                                    % '|'.join(name[:-3] for name in sandbox_only))
                 if path.name != 'acs_agent_designer.py':
                     self.assertNotIn('acs_typology_', text)
 

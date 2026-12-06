@@ -62,6 +62,8 @@ COPY acs_agent_designer.py acs_designer_workspace.py acs_typology_common.py acs_
 COPY acs_typology_school.py acs_typology_mosque.py acs_typology_hotel.py acs_healthcare_program.py ./
 # Life-safety checks: uploaded to the designer and run on every import (audit ENG-01).
 COPY acs_life_safety.py ./
+# Dwelling zoning (guest zone, private zone, storeys not asked for): uploaded to the designer.
+COPY acs_dwelling_zoning.py ./
 # The designer's Arabic drawing text and report facts: uploaded to its sandbox,
 # and read by ACS against every imported design's plans.pdf and report.md.
 COPY acs_drawing_text.py acs_report_facts.py ./
