@@ -778,6 +778,39 @@ class Sheet:
         mid = ((a[0] + b[0]) / 2 + nx * up * 1.9, (a[1] + b[1]) / 2 + ny * up * 1.9)
         self.text(mid[0], mid[1], value, cap=cap, rot=angle, z=7)
 
+    def chain(self, points, offset, labels, cap=2.0):
+        """A string of dimensions along page points on one straight line: the line ``offset``
+        mm to the left of first -> last, a tick and an extension line at every point, and
+        labels[i] written between points i and i + 1 where it fits."""
+        p0, p1 = points[0], points[-1]
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        n = math.hypot(dx, dy)
+        if n < 1e-6:
+            return
+        ux, uy = dx / n, dy / n
+        nx, ny = -uy, ux
+        side = 1.0 if offset >= 0 else -1.0
+        shift = lambda p: (p[0] + nx * offset, p[1] + ny * offset)  # noqa: E731
+        self.line([shift(p0), shift(p1)], lw=0.13, z=6)
+        for p in points:
+            q = shift(p)
+            self.line([(p[0] + nx * side * 1.2, p[1] + ny * side * 1.2), (q[0] + nx * side * 1.4, q[1] + ny * side * 1.4)],
+                      lw=0.13, z=6)
+            self.line([(q[0] - (ux + nx) * 0.9, q[1] - (uy + ny) * 0.9), (q[0] + (ux + nx) * 0.9, q[1] + (uy + ny) * 0.9)],
+                      lw=0.35, z=6)
+        angle = math.degrees(math.atan2(dy, dx))
+        angle = angle - 180 if angle > 90 else angle + 180 if angle <= -90 else angle
+        up = 1.0 if (ny > 1e-6 or (abs(ny) <= 1e-6 and nx < 0)) else -1.0
+        for i, value in sorted(labels.items()):
+            a, b = shift(points[i]), shift(points[i + 1])
+            room = math.hypot(b[0] - a[0], b[1] - a[1]) - 1.0
+            for size in (cap, 1.6):
+                if text_width(value, size) <= room:
+                    lift = 1.9 if size >= cap else 1.6
+                    self.text((a[0] + b[0]) / 2 + nx * up * lift, (a[1] + b[1]) / 2 + ny * up * lift, value, cap=size,
+                              rot=angle, z=7)
+                    break
+
     def finish(self):
         """The frame and the title strip: project, sheet, scale, north, scale bar, key and stamp."""
         d = self.d
@@ -887,20 +920,57 @@ def _label_fits(lines, caps, width, height):
             and sum(cap * 1.75 for cap in caps) <= height)
 
 
-def label_room(sheet, floor, room, short=False):
+def free_boxes(box, obstacles, least=0.35):
+    """The largest rectangles (x0, z0, x1, z1) of ``box`` that no obstacle covers,
+    widest first; none narrower than ``least`` metres."""
+    out = [box]
+    for o in obstacles:
+        pieces = []
+        for r in out:
+            if o[0] >= r[2] - TOL or o[2] <= r[0] + TOL or o[1] >= r[3] - TOL or o[3] <= r[1] + TOL:
+                pieces.append(r)
+                continue
+            for piece in ((r[0], r[1], o[0], r[3]), (o[2], r[1], r[2], r[3]), (r[0], r[1], r[2], o[1]),
+                          (r[0], o[3], r[2], r[3])):
+                if piece[2] - piece[0] >= least and piece[3] - piece[1] >= least:
+                    pieces.append(piece)
+        out = [r for i, r in enumerate(pieces)
+               if not any(j != i and s[0] <= r[0] + TOL and s[1] <= r[1] + TOL and s[2] >= r[2] - TOL
+                          and s[3] >= r[3] - TOL and (s != r or j < i) for j, s in enumerate(pieces))]
+    return sorted(out, key=lambda r: -(r[2] - r[0]) * (r[3] - r[1]))
+
+
+def swing_boxes(floor):
+    """Plan rectangles (x0, z0, x1, z1) that the leaves of the floor's hinged doors sweep."""
+    t, out = floor.d.t, []
+    for o in floor.openings:
+        for hinge, along, radius, into in door_leaves(o):
+            u0, u1 = sorted((hinge, hinge + along * radius))
+            w0, w1 = sorted((o["fixed"] + into * t / 2, o["fixed"] + into * (t / 2 + radius)))
+            out.append((u0, w0, u1, w1) if o["axis"] == "x" else (w0, u0, w1, u1))
+    return out
+
+
+def label_room(sheet, floor, room, short=False, swings=()):
     """A room's name, clear size and net area inside it, as large as fits; a
-    number and a row of the sheet's key where nothing readable fits."""
+    number and a row of the sheet's key where nothing readable fits. The label
+    stands inside the room's clear size and, where it can, clear of the door
+    swings; where it cannot, it is written on a white ground over them."""
     x, z, w, d = room["rect"]
     clear_w, clear_d = floor.clear[id(room)]
     name = room_name(room)
     size, area = "%s × %s" % (_m(clear_w), _m(clear_d)), "%.1f م²" % (clear_w * clear_d)
-    centre = sheet.P(x + w / 2, z + d / 2)
-    page_w, page_d = w * sheet.k - 1.4, d * sheet.k - 1.4
+    inset_w, inset_d = max(0.0, (w - clear_w) / 2), max(0.0, (d - clear_d) / 2)
+    full = (x + inset_w, z + inset_d, x + w - inset_w, z + d - inset_d)
+    blocked = [b for b in swings if b[0] < full[2] - TOL and b[2] > full[0] + TOL and b[1] < full[3] - TOL
+               and b[3] > full[1] + TOL]
+    free = free_boxes(full, blocked) if blocked else [full]
     words = name.split()
     halves = [" ".join(words[:(len(words) + 1) // 2]), " ".join(words[(len(words) + 1) // 2:])] if len(words) > 1 else None
     back = RF._role(room) in RF.STAIR_ROLES or bool(room.get("racks") or room.get("furniture"))
 
-    def place(lines, caps, turned):
+    def place(lines, caps, turned, box, ground):
+        centre = sheet.P((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
         total = sum(cap * 1.75 for cap in caps)
         at = total / 2
         for i, (line, cap) in enumerate(zip(lines, caps)):
@@ -908,27 +978,61 @@ def label_room(sheet, floor, room, short=False):
             point = (centre[0] - at, centre[1]) if turned else (centre[0], centre[1] + at)
             named = len(lines) > 1 and (i == 0 or (i == 1 and caps[1] == caps[0]))
             sheet.text(point[0], point[1], line, cap=cap, rot=90 if turned else 0, bold=named,
-                       color=INK if named or len(lines) == 1 else GREY, back=back)
+                       color=INK if named or len(lines) == 1 else GREY, back=ground)
             at -= cap * 1.75 / 2
 
-    for cap in (2.6, 2.3, 2.0, 1.8, 1.6, 1.4, 1.25, 1.1):
+    def options(cap):
         sub = max(1.05, cap * 0.8)
-        options = [([name], [cap])] if short else [([name, size, area], [cap, sub, sub])]
+        out = [([name], [cap])] if short else [([name, size, area], [cap, sub, sub])]
         if halves and not short:
-            options.append((halves + [size, area], [cap, cap, sub, sub]))
+            out.append((halves + [size, area], [cap, cap, sub, sub]))
         if cap <= 1.4 and not short:
-            options += [([name, area], [cap, sub]), ([name], [cap])]
+            out += [([name, area], [cap, sub]), ([name], [cap])]
         if halves and short:
-            options.append((halves, [cap, cap]))
-        for lines, caps in options:
-            if _label_fits(lines, caps, page_w, page_d):
-                return place(lines, caps, False)
-            if _label_fits(lines, caps, page_d, page_w):
-                return place(lines, caps, True)
+            out.append((halves, [cap, cap]))
+        return out
+
+    tries = [(free, back)] + ([([full], True)] if blocked else [])
+    for caps_tried in ((2.6, 2.3, 2.0, 1.8, 1.6), (1.4, 1.25, 1.1)):   # readable sizes first, wherever they fit
+        for boxes, ground in tries:
+            for cap in caps_tried:
+                for lines, caps in options(cap):
+                    for box in boxes:
+                        page_w, page_d = (box[2] - box[0]) * sheet.k - 1.0, (box[3] - box[1]) * sheet.k - 1.0
+                        if _label_fits(lines, caps, page_w, page_d):
+                            return place(lines, caps, False, box, ground)
+                        if _label_fits(lines, caps, page_d, page_w):
+                            return place(lines, caps, True, box, ground)
+    centre = sheet.P((full[0] + full[2]) / 2, (full[1] + full[3]) / 2)
+    page_w, page_d = (full[2] - full[0]) * sheet.k, (full[3] - full[1]) * sheet.k
     number = len(sheet.key) + 1
     sheet.key.append((number, name, size, area))
     cap = 1.5 if min(page_w, page_d) >= 3.2 else 1.1
-    sheet.text(centre[0], centre[1], str(number), cap=cap, bold=True, color=RED)
+    sheet.text(centre[0], centre[1], str(number), cap=cap, bold=True, color=RED, back=bool(blocked))
+
+
+def door_into(o):
+    """+1 or -1: the side of the wall line a door's leaf swings to."""
+    room = o["room"]
+    into = {"N": 1.0, "S": -1.0, "W": 1.0, "E": -1.0}[o["edge"]]        # into the room that lists the door
+    swing = o["item"].get("swing_into")
+    if isinstance(swing, str) and swing.strip() and swing not in (room.get("id"), "in", "inside", "inward"):
+        into = -into
+    return into
+
+
+def door_leaves(o):
+    """A hinged door's leaves as (hinge, along, radius, into); none for any other opening."""
+    if o["kind"] != "door" or o["style"] in ("roller", "sliding"):
+        return []
+    into = door_into(o)
+    x, z, w, d = o["room"]["rect"]
+    e0, e1 = (x, x + w) if o["axis"] == "x" else (z, z + d)
+    a, b = o["a"], o["b"]
+    if o["style"] == "double":
+        return [(a, 1.0, o["w"] / 2, into), (b, -1.0, o["w"] / 2, into)]
+    # hinged on the jamb nearer the room's corner
+    return [(a, 1.0, o["w"], into)] if a - e0 <= e1 - b else [(b, -1.0, o["w"], into)]
 
 
 def opening_symbol(sheet, o):
@@ -947,11 +1051,7 @@ def opening_symbol(sheet, o):
         for off in (-t / 2, t / 2):
             sheet.line([at(a, off), at(b, off)], lw=0.13, color=GREY, ls=(0, (2, 2)), z=5)
         return
-    room = o["room"]
-    into = {"N": 1.0, "S": -1.0, "W": 1.0, "E": -1.0}[o["edge"]]        # into the room that lists the door
-    swing = o["item"].get("swing_into")
-    if isinstance(swing, str) and swing.strip() and swing not in (room.get("id"), "in", "inside", "inward"):
-        into = -into
+    into = door_into(o)
     if o["style"] == "roller":
         sheet.line([at(a, 0), at(b, 0)], lw=0.3, ls=(0, (3, 1.5)), z=5)
         for u in (a, b):
@@ -961,13 +1061,7 @@ def opening_symbol(sheet, o):
         sheet.line([at(a, into * (t / 2 + 0.06)), at(b, into * (t / 2 + 0.06))], lw=0.35, z=5)
         sheet.line([at(a, 0), at(b, 0)], lw=0.13, color=GREY, z=5)
         return
-    x, z, w, d = room["rect"]
-    e0, e1 = (x, x + w) if o["axis"] == "x" else (z, z + d)
-    if o["style"] == "double":
-        leaves = [(a, 1.0, o["w"] / 2), (b, -1.0, o["w"] / 2)]
-    else:                                   # hinged on the jamb nearer the room's corner
-        leaves = [(a, 1.0, o["w"])] if a - e0 <= e1 - b else [(b, -1.0, o["w"])]
-    for hinge, along, radius in leaves:
+    for hinge, along, radius, into in door_leaves(o):
         sheet.line([at(hinge, into * t / 2), at(hinge, into * (t / 2 + radius))], lw=0.3, z=5)
         sheet.line([at(hinge + along * radius * math.sin(i * math.pi / 24),
                        into * (t / 2 + radius * math.cos(i * math.pi / 24))) for i in range(13)],
@@ -1011,15 +1105,18 @@ def nested_items(sheet, floor):
                     sheet.box(r[0], r[1], r[0] + r[2], r[1] + r[3], fill=fill, edge=edge, lw=0.13, z=2, ls=ls)
 
 
-def section_marks(sheet, cuts, box):
-    """Where each section is cut and which way it is seen, on a plan."""
+def section_marks(sheet, cuts, box, reach=(8.0, 8.0, 8.0, 8.0)):
+    """Where each section is cut and which way it is seen, on a plan. ``reach`` is
+    how far (mm) its ends stand out west, south, east and north: beyond the
+    dimension strings where the plan has them."""
+    west, south, east, north = reach
     for cut in cuts:
         if cut["line"] == "z":
             (ax, y), (bx, _) = sheet.P(box[0], cut["at"]), sheet.P(box[2], cut["at"])
-            ends, stubs, look = [(ax - 8.0, y), (bx + 8.0, y)], [(ax - 1.5, y), (bx + 1.5, y)], (0.0, 1.0)
+            ends, stubs, look = [(ax - west, y), (bx + east, y)], [(ax - 1.5, y), (bx + 1.5, y)], (0.0, 1.0)
         else:
             (x, ay), (_, by) = sheet.P(cut["at"], box[1]), sheet.P(cut["at"], box[3])
-            ends, stubs, look = [(x, ay + 8.0), (x, by - 8.0)], [(x, ay + 1.5), (x, by - 1.5)], (1.0, 0.0)
+            ends, stubs, look = [(x, ay + north), (x, by - south)], [(x, ay + 1.5), (x, by - 1.5)], (1.0, 0.0)
         for end, stub in zip(ends, stubs):          # the line stops at the building: it crosses no label
             sheet.line([end, stub], lw=0.35, color=RED, ls=DOTDASH, z=6)
         for px, py in ends:
@@ -1027,6 +1124,58 @@ def section_marks(sheet, cuts, box):
             sheet.poly([tip, (px - look[1] * 1.5, py + look[0] * 1.5), (px + look[1] * 1.5, py - look[0] * 1.5)],
                        fill=RED, edge=RED, lw=0.13, z=6)
             sheet.text(px - look[0] * 2.8, py - look[1] * 2.8, cut["letter"], cap=2.3, bold=True, color=RED)
+
+
+def chain_spans(floor, side):
+    """The walled rooms seen first from the south ("S") or the west ("W") side of a
+    floor, in order along that side, as (room, a, b): each room's whole span only
+    (a room partly hidden behind another is left out of the string)."""
+    rooms = [r for r in floor.inside if RF._wall_edges(r, floor.d.industrial)]
+    if side == "S":
+        span, near = (lambda r: (r["rect"][0], r["rect"][0] + r["rect"][2])), (lambda r: r["rect"][1] + r["rect"][3])
+    else:
+        span, near = (lambda r: (r["rect"][1], r["rect"][1] + r["rect"][3])), (lambda r: -r["rect"][0])
+    marks = sorted({round(v, 4) for r in rooms for v in span(r)})
+    seen = []
+    for a, b in zip(marks, marks[1:]):
+        mid = (a + b) / 2
+        over = [r for r in rooms if span(r)[0] < mid < span(r)[1]]
+        front = max(over, key=near) if over else None
+        if seen and seen[-1][0] is front:
+            seen[-1][2] = b
+        else:
+            seen.append([front, a, b])
+    return [(r, a, b) for r, a, b in seen
+            if r is not None and abs(a - span(r)[0]) < TOL * 10 and abs(b - span(r)[1]) < TOL * 10]
+
+
+def dimension_chain(sheet, floor, side, offset=-4.5):
+    """The clear size of every room along the south or the west face, the walls
+    between them unlabelled: it adds up to the overall dimension beside it."""
+    t, own = floor.d.t, floor.bounds()
+    spans = chain_spans(floor, side)
+    if len(spans) < 2:
+        return False
+    lo, hi = (own[0], own[2]) if side == "S" else (own[1], own[3])
+    marks, labels = [lo - t / 2], {}
+    for room, a, b in spans:
+        clear = floor.clear[id(room)][0 if side == "S" else 1]
+        inset = max(0.0, (b - a - clear) / 2)
+        f0, f1 = a + inset, b - inset
+        if f0 < marks[-1] - TOL or f1 <= f0 + TOL:
+            continue
+        if f0 > marks[-1] + TOL:
+            marks.append(f0)
+        labels[len(marks) - 1] = _m(clear)
+        marks.append(f1)
+    if hi + t / 2 > marks[-1] + TOL:
+        marks.append(hi + t / 2)
+    if side == "S":
+        points = [sheet.P(u, own[3] + t / 2) for u in marks]
+    else:
+        points = [sheet.P(own[0] - t / 2, v) for v in marks]
+    sheet.chain(points, offset, labels)
+    return True
 
 
 def plan_sheet(design, level, cuts, number):
@@ -1072,17 +1221,22 @@ def plan_sheet(design, level, cuts, number):
                 x + t / 2, z + dd - t / 2)
             sheet.line([a, b], lw=0.13, color=GREY, z=3)
             sheet.line([c, e], lw=0.13, color=GREY, z=3)
+    swings = swing_boxes(floor)
     for r in sorted(floor.rooms, key=lambda r: -r["rect"][2] * r["rect"][3]):
         role = RF._role(r)
-        label_room(sheet, floor, r, short=role in RF.STAIR_ROLES or role in RF.LIFT_ROLES)
+        label_room(sheet, floor, r, short=role in RF.STAIR_ROLES or role in RF.LIFT_ROLES, swings=swings)
     own = floor.bounds()
     left, bottom = P(own[0] - t / 2, own[3] + t / 2), P(own[2] + t / 2, own[3] + t / 2)
     top = P(own[0] - t / 2, own[1] - t / 2)
     sheet.dimension(left, bottom, -9.0, _m(own[2] - own[0] + t))
     sheet.dimension(top, left, -9.0, _m(own[3] - own[1] + t))
-    section_marks(sheet, cuts, box)
+    chained = [dimension_chain(sheet, floor, side) for side in ("S", "W")]
+    section_marks(sheet, cuts, box, reach=(14.5, 14.5, 8.0, 8.0))   # out beyond both dimension lines
     sheet.notes += ["الأبعاد بالمتر. مقاس كل فراغ صافٍ بين الأوجه الداخلية لجدرانه، ومساحته صافية.",
                     "البعدان الخارجيان من الوجه الخارجي للجدران."]
+    if any(chained):
+        sheet.notes.append("سلسلة الأبعاد بجانبهما: المقاس الصافي لكل فراغ على ذلك الوجه، وبين الفراغات "
+                           "سماكة الجدار (%s م) بلا رقم." % _m(t))
     sheet.finish()
     return sheet
 

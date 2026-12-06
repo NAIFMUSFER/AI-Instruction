@@ -123,21 +123,26 @@ class StartSession(unittest.TestCase):
         self.session = self.api.posted("/v1/sessions")[0]
 
     def test_one_session_with_a_hard_budget_an_outcome_and_the_checks(self):
-        self.assertEqual(self.out, {"session_id": "sesn_0000000001", "status": "running", "budget_cents": 800})
+        # Every design draws with the kit unless told not to (owner 2026-12-06,
+        # tests/remediation/test_designer_draw_kit.py): what that adds is read here.
+        kit = D.DRAW_KIT_DEFAULT
+        self.assertEqual(self.out, dict({"session_id": "sesn_0000000001", "status": "running", "budget_cents": 800},
+                                        **({"draw_kit": True} if kit else {})))
         self.assertEqual(self.session["budget"], {"type": "limit", "max_list_cost": {"amount": "800", "currency": "USD"}})
-        self.assertEqual(self.session["metadata"], {"acs": D.PILOT_TAG})
+        self.assertEqual(self.session["metadata"], dict({"acs": D.PILOT_TAG}, **({"draw_kit": "1"} if kit else {})))
         [event] = self.session["initial_events"]
         self.assertEqual(event["type"], "user.define_outcome")
         self.assertEqual(event["max_iterations"], 3)
         self.assertIn("<brief>\nعمارة سكنية ٤ أدوار على أرض ٣٠ في ٢٥ متر\n</brief>", event["description"])
         self.assertEqual(event["rubric"], {"type": "text", "content": D.RUBRIC})
         mounts = sorted(r["mount_path"] for r in self.session["resources"])
-        self.assertEqual(mounts, sorted("/acs_checks/" + n for n in ("README.md",) + D.CHECK_FILES))
+        self.assertEqual(mounts, sorted("/acs_checks/" + n for n in ("README.md",) + D.CHECK_FILES
+                                        + ((D.DRAW_KIT_FILE,) if kit else ())))
 
     def test_the_agent_is_opus_with_sandbox_tools_and_no_web(self):
         [agent] = self.api.posted("/v1/agents")
         self.assertEqual(agent["model"], "claude-opus-5-5")
-        self.assertEqual(agent["metadata"]["fingerprint"], D.agent_fingerprint())
+        self.assertEqual(agent["metadata"]["fingerprint"], D.agent_fingerprint(D.DRAW_KIT_DEFAULT))
         [toolset] = agent["tools"]
         self.assertEqual({c["name"]: c["enabled"] for c in toolset["configs"]}, {"web_fetch": False, "web_search": False})
         self.assertEqual(self.session["agent"], {"type": "agent", "id": "agent_0123456789", "version": 1})

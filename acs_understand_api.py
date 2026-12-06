@@ -1020,9 +1020,9 @@ class DesignerStart(BaseModel):
     brief: str = Field(min_length=1, max_length=8000)
     title: str | None = Field(default=None, max_length=80)
     budget_cents: int = 800
-    # True: this one session draws with ACS's drawing kit (acs_designer_draw) instead of
-    # writing its own drawing program; how a design with the kit is measured before it is
-    # made the default for everyone.
+    # True: this session draws with ACS's drawing kit (acs_designer_draw) instead of
+    # writing its own drawing program. Every design does since 2026-12-06
+    # (acs_agent_designer.DRAW_KIT_DEFAULT), so leaving it out changes nothing.
     draw_kit: bool = False
 
 

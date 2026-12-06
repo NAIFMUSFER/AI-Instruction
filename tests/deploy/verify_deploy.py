@@ -928,8 +928,8 @@ browser_specs |= set(AUTHORING_COMPANIONS)
 # since the owner wired the typology and healthcare packs in (2026-11-28): they
 # ship as the ACS Designer's sandbox checks (acs_agent_designer.CHECK_FILES).
 STAGED_PACKS = []
-# acs_designer_draw.py is the designer's drawing kit: uploaded only to a session
-# that is asked to draw with it (acs_agent_designer.start(draw_kit=True)).
+# acs_designer_draw.py is the designer's drawing kit: uploaded to every designer
+# session (acs_agent_designer.DRAW_KIT_DEFAULT) unless one is told not to use it.
 DESIGNER_CHECKS = ['acs_designer_draw.py',
                    'acs_healthcare_program.py', 'acs_typology_common.py', 'acs_typology_hotel.py',
                    'acs_typology_mosque.py', 'acs_typology_office.py', 'acs_typology_retail.py',
