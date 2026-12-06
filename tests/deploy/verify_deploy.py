@@ -803,13 +803,15 @@ chk('and every declared eager/local/panel import exists — no missing import',
 # Launch round 3 (L3-8, deliberate): the visitor's staging (staging-plan, staging) is
 # declared by both the local guest route and the 3D viewer route, as presentation in
 # each. Both import() the same URL, and a browser evaluates a module URL once, whichever
-# route reaches it first: one copy of its state. Any other module declared twice, or
-# the staging declared twice in one route, is still refused.
-_SHARED_ROUTE = ['render/staging-plan.mjs', 'render/staging.mjs']
+# route reaches it first: one copy of its state. Launch round 4: the visitor's tap rule
+# (ui/tap-gesture.mjs) and the walks' shared pace and Esc (ui/walk-rules.mjs) are carried
+# the same way, so a tap opens a room's card and every walk keeps one pace in both routes.
+# Any other module declared twice, or one of these declared twice in one route, is still refused.
+_SHARED_ROUTE = ['render/staging-plan.mjs', 'render/staging.mjs', 'ui/tap-gesture.mjs', 'ui/walk-rules.mjs']
 _twice = sorted(x for x in set(_IMPORTED) if _IMPORTED.count(x) > 1)
 chk('the import list has no duplicate: a module evaluated twice is a second '
-    'copy of its state (the staging alone is declared by both the guest and the 3D viewer routes)',
-    _twice in ([], _SHARED_ROUTE)
+    'copy of its state (only the staging, the tap rule and the walk rules are declared by both the guest and the 3D viewer routes)',
+    set(_twice) <= set(_SHARED_ROUTE)
     and all(_IMPORTED.count(x) == 2 and x in AS.local_order() and x in AS.viewer_order()
             and AS.local_order().count(x) == 1 and AS.viewer_order().count(x) == 1
             for x in _twice),
