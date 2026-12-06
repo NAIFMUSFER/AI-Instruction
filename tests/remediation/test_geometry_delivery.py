@@ -54,6 +54,29 @@ class GeometryDelivery(unittest.TestCase):
             self.assertEqual(hint,'industrial_cladding' if source['name'].startswith('WALL|') else None)
             self.assertNotIn('acs_optional_wall_finish',chosen.get('extras',{}))
 
+    def test_toilets_take_the_wet_room_colour_not_the_default_blue(self):
+        """Launch round 4: ROLE_COLOR had no «toilets» (the warehouse's staff toilets,
+        viewer.js ZONE_LIB staff_toilets), so a toilets zone was painted the default
+        zone blue and walled toilets were left untinted beside the tinted offices. They
+        take the drawings' wet-room colour, the same in the viewer and the server model."""
+        import re
+        # Read from the source: acs_designer_draw imports matplotlib, which this job does not install.
+        draw=(Path(__file__).resolve().parents[2]/'acs_designer_draw.py').read_text(encoding='utf-8')
+        wet=re.search(r'^FILLS = \{[^}]*"wet": "(#[0-9a-f]{6})"',draw,re.M).group(1)
+        self.assertEqual(C.ROLE_COLOR.get('toilets'),wet)
+        viewer=(Path(__file__).resolve().parents[2]/'public/app/core/viewer.js').read_text(encoding='utf-8')
+        block=re.search(r'const ROLE_COLOR=\{(.*?)\};',viewer,re.S).group(1)
+        self.assertEqual(dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'",block)).get('toilets'),wet,"the viewer's twin")
+        def materials(walls,kind):
+            b=model();room=b['floors']['f']['rooms'][0];room.update(role='toilets',walls=walls)
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/'toilets.gltf';C.compile_building(b,path);g=json.loads(path.read_text())
+            return {g['materials'][g['meshes'][n['mesh']]['primitives'][0]['material']]['name']
+                    for n in g['nodes'] if n['name'].startswith(kind+'|') and '|a|' in n['name'] and 'mesh' in n}
+        # The open zone's painted floor band and its label plate.
+        self.assertEqual(materials('none','FLOOR'),{'paint_zone@'+wet},'an open toilets zone is not painted blue')
+        self.assertIn('wall@'+wet,materials('full','WALL'),'walled toilets take the colour like the offices take theirs')
+
     def test_original_unequal_elevation_fixture_does_not_invent_fill(self):
         from acs_plan_review import digest
         b=json.loads((Path(__file__).parent/'fixtures/geometry/villa_unequal_elevation.json').read_text())
