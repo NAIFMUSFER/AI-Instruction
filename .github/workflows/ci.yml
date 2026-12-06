@@ -962,7 +962,8 @@ jobs:
             tests/remediation/test_audit_frontend_guards.js \
             tests/remediation/test_audit_frontend_panels.js \
             tests/remediation/test_audit_frontend_vertical.cjs \
-            tests/remediation/test_review_plain_words.mjs
+            tests/remediation/test_review_plain_words.mjs \
+            tests/remediation/test_show_tab_tooltips.mjs
           node tests/lib/run.js tests/remediation/test_geometry_delivery_browser.js
           node tests/lib/run.js tests/remediation/test_delivery_pdf_browser.js
       - name: Real Chromium guest, private-workspace fixture and approved-artifact views

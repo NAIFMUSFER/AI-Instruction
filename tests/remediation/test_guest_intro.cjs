@@ -389,7 +389,10 @@ function files(){
   assert.ok(svg.includes('مخطط الدور الأرضي')&&svg.includes('الفناء')&&svg.includes('مسبح'),name+' is the villa\'s ground plan');
  }
  const sheet=fs.readFileSync(path.join(dir,'villa-plan.svg'),'utf8');
- assert.ok(sheet.includes('ليست للتنفيذ')&&sheet.includes('NOT FOR CONSTRUCTION'),'the full sheet keeps its concept-only stamp');
+ // Launch round 4: the full sheet speaks Arabic like its picture, so its concept-only
+ // stamp is the Arabic line alone (tools/build_showcase_plan_preview.py writes both).
+ assert.ok(sheet.includes('>ليست للتنفيذ · الامتثال النظامي والإنشائي غير متحقق<'),'the full sheet keeps its concept-only stamp');
+ assert.equal(/NOT FOR CONSTRUCTION|floor plan|>Scale |A-101|ACS plan/.test(sheet),false,'the full sheet has no English title block');
  assert.equal(/نقل مخطط المالك|owner_plan_|فراغ غير مسمى/.test(sheet),false,'the sheet carries no working note of the source project');
  console.log('PASS the showcase picture and plan are plain files of a size a phone can load');
 }
