@@ -431,6 +431,12 @@ class TheDesignerIsToldAndChecked(unittest.TestCase):
         self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "13. FAIL: plan"}]), [],
                          "the owner's-drawing criterion is not read as the zoning one")
 
+    def test_the_owner_reads_the_check_by_its_arabic_name(self):
+        import acs_plan_bridge as B
+        self.assertEqual(B.module_word("acs_dwelling_zoning"), "فحص تقسيم المسكن")
+        page = (ROOT / "public" / "app" / "ui" / "connected-workspace.mjs").read_text(encoding="utf-8")
+        self.assertIn("acs_dwelling_zoning:'فحص تقسيم المسكن'", page, "the page names it as the server does")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

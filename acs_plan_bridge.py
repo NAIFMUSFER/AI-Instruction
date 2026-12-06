@@ -72,6 +72,7 @@ MODULE_WORDS = {'acs_plot_rules': 'جدول اشتراطات الأرض', 'acs_v
                 'acs_fls': 'فحص السلامة من الحريق', 'acs_egress': 'فحص مخارج الطوارئ',
                 'acs_room_dimensions': 'حساب المقاسات الصافية', 'acs_stairs': 'قواعد الدرج',
                 'acs_apartment_quality': 'فحص جودة الشقق', 'acs_residential_access': 'فحص الوصول والحركة',
+                'acs_dwelling_zoning': 'فحص تقسيم المسكن',
                 'acs_site_features': 'عناصر الموقع', 'acs_programs': 'برامج المباني',
                 'acs_drafting_standards': 'معايير الرسم', 'acs_drawing_text': 'فحص النص في الرسومات',
                 'acs_report_facts': 'مطابقة التقرير للتصميم', 'acs_healthcare_program': 'برنامج المنشأة الصحية',
