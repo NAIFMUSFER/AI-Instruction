@@ -132,6 +132,7 @@ export async function openGuestSoftwareStudio() {
       const value=document.createElement('span');value.textContent=row.value;
       item.append(label,value);
       if(row.assumed){const tag=document.createElement('em');tag.className='guest-confirm-assumed';tag.textContent='افتراض';item.append(' ',tag);}
+      if(row.warn){item.dataset.warn='true';const tag=document.createElement('em');tag.className='guest-confirm-warn';tag.textContent='تنبيه';item.append(' ',tag);}
       if(row.note){const note=document.createElement('small');note.textContent=row.note;item.append(note);}
       return item;
     }));

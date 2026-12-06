@@ -1649,7 +1649,8 @@ function warehouseTemplate(W,D,opt){
   return {meta:{name:`مستودع تجارة إلكترونية ${Math.round(W)}×${Math.round(D)}`,
                 city:'الرياض',north:'-Z',type:'warehouse'},
           site:{w:W,d:D}, floor_height:H+1, wall_h:H, wall_t:0.25,
-          levels:[{index:0,name:'صالة التشغيل',template:'ops'}],
+          // The storey is «الدور الأرضي» on the plan, the tour and the chips alike (L3-20).
+          levels:[{index:0,name:'الأرضي',template:'ops'}],
           floors:{ops:{rooms:R}}};
 }
 /* النموذج التجريبي: نفس القالب داخل الأرض بساحة شاحنات شمالاً وجنوباً أمام
@@ -1738,6 +1739,9 @@ const ZONE_LIB=[
    re:/استراحة|رست|break ?room|مطعم|كافي|canteen|صلاة|مصلى/i, walls:'full'},
   {id:'lockers',         ar:'خزائن الملابس',        role:'staff',       band:2, adm:true,
    re:/خزائن|locker|ملابس|تبديل/i, walls:'full'},
+  // «حمامات للعمال» لم تُرسم ولم تُذكر (الجولة ٣ للإطلاق، L3-4).
+  {id:'staff_toilets',   ar:'دورات المياه',          role:'staff',       band:2, adm:true,
+   re:/حم\u0651?ام|دور(?:ة|ه|ات)\s*(?:ال)?مياه|مراحيض|مرحاض|toilets?|restrooms?|\bwc\b/i, walls:'full'},
   {id:'maintenance',     ar:'ورشة الصيانة',         role:'maintenance', band:2, adm:true,
    re:/صيانة|ورشة|maintenance|workshop|إصلاح/i, walls:'full'},
   {id:'returns',         ar:'المرتجعات',            role:'qc',          band:1,
@@ -1799,7 +1803,9 @@ const WH_DEF=Object.freeze({apron_m:12,dock_pitch_m:4.5,dock_min_pitch_m:4.2,doc
 const WH_EQUIP_AR={counterbalance:'رافعة شوكية عادية',reach:'رافعة ريتش ترك',vna:'رافعة ممرات ضيقة جداً (VNA)',manual:'رافعة بالتات يدوية'};
 const WH_IN_RE=/استلام|نستلم|يستلم|تستلم|نستقبل|استقبال|وارد|تفريغ|inbound|receiv|unload/i;
 const WH_OUT_RE=/شحن|نشحن|يشحن|صادر|تحميل|ارسال|إرسال|تسليم|outbound|dispatch|shipping|loading/i;
-const WH_DOCK_RE=/(?:ال)?(?:رصيفين|رصيفان|رصيف|أرصفة|ارصفة|أرصفه|ارصفه|docks?)(?![\u0621-\u064A\u0671-\u06D3a-z])/i;
+/* «4 أبواب تحميل» و«بوابتين تفريغ» و«loading doors» أرصفة أيضاً (الجولة ٣ للإطلاق، L3-4):
+   قُرئت رصيفاً واحداً «لأن العدد لم يُذكر». الباب وحده ليس رصيفاً: يلزمه دور التحميل بعده. */
+const WH_DOCK_RE=/(?:ال)?(?:رصيفين|رصيفان|رصيف|أرصفة|ارصفة|أرصفه|ارصفه|docks?)(?![\u0621-\u064A\u0671-\u06D3a-z])|(?:ال)?(?:أبواب|ابواب|بابين|بابان|باب|بوابات|بوابتين|بوابتان|بوابة|بوابه)(?=\s+(?:لل|ل|ال)?(?:تحميل|تفريغ|شحن|استلام)(?![\u0621-\u064A\u0671-\u06D3]))|(?:loading|dock)\s+doors?(?![a-z])/i;
 const WH_CITIES=[['الرياض','الرياض'],['جدة','جدة'],['جده','جدة'],['الدمام','الدمام'],['مكة','مكة المكرمة'],['مكه','مكة المكرمة'],
   ['المدينة المنورة','المدينة المنورة'],['الخبر','الخبر'],['الظهران','الظهران'],['الجبيل','الجبيل'],['الأحساء','الأحساء'],
   ['الاحساء','الأحساء'],['الهفوف','الهفوف'],['بريدة','بريدة'],['عنيزة','عنيزة'],['تبوك','تبوك'],['أبها','أبها'],['ابها','أبها'],
@@ -1857,13 +1863,13 @@ function whSides(c){
 function whNounCount(seg,re){
   const m=re.exec(seg); if(!m) return null;
   const word=m[0], before=seg.slice(0,m.index), after=seg.slice(m.index+word.length);
-  if(/(?:ين|ان)$/.test(word)&&/رصيف|مسار|خط|محط/.test(word)) return 2;
+  if(/(?:ين|ان)$/.test(word)&&/رصيف|مسار|خط|محط|باب|بوابت/.test(word)) return 2;
   let g=before.match(/(\d{1,3})\s*$/); if(g) return +g[1];
   g=before.match(/(?:^|\s)(?:و|ب|بـ|ل)?([؀-ۿ]+)\s*$/); if(g&&AR_NUM[g[1]]!=null) return AR_NUM[g[1]];
   const roleGap='(?:(?:لل|ل|ال)?(?:استلام|وارد|تفريغ|شحن|صادر|تحميل)\\s*)?';
   g=after.match(new RegExp('^\\s*'+roleGap+'(?:[:=])?\\s*(\\d{1,3})(?![\\d.])(?!\\s*(?:م|متر|m|%)(?!['+WH_L+'a-z]))','i')); if(g) return +g[1];
   g=after.match(new RegExp('^\\s*'+roleGap+'(['+WH_L+']+)')); if(g&&AR_NUM[g[1]]!=null) return AR_NUM[g[1]];
-  if(/^(?:ال)?رصيف$/.test(word)) return 1;
+  if(/^(?:ال)?(?:رصيف|باب|بوابة|بوابه)$/.test(word)) return 1;
   return null;
 }
 function whClauses(t){ return whSegments(t).map(x=>x.s); }
@@ -2200,6 +2206,17 @@ function warehouseFromText(txt, W, D, opt){
       +whQ(odd?needD:needW)+'×'+whQ(odd?needW:needD)+' م تقريباً، '+flowSpan+' باتجاه التدفق '+whQ(needD)+' م). كبّر الأرض أو قلّل المناطق أو اذكر عمق ساحة أصغر.');
   if(colZone){const need=(colZone.dockCount-1)*WH_DEF.dock_min_pitch_m+WH_DEF.dock_w_m+2;
     if(Dc<need) warehouseUnsupported('ضلع الشحن لا يتّسع لـ'+colZone.dockCount+' أرصفة.');}
+  // برنامجٌ أرصفته وحدها: لا يمتد شريط الأرصفة على الصالة كلها فيُسمّى بها (الجولة ٣
+  // للإطلاق، L3-4: «أرصفة الصادر» 50×28 م). يبقى للأرصفة عمقها، وما بقي صالة مفتوحة
+  // بين الاستلام والشحن لم يُذكر لها استخدام، ويُقال ذلك.
+  if(needs.length&&needs.every(B=>B.list.every(f=>f.kind==='dock'))&&Dc-needD>=4){
+    const open={id:'open_floor',ar:'صالة مفتوحة',role:'expansion',kind:'open',band:2};
+    const at=needs.findIndex(B=>B.list.some(f=>f.band>2));
+    needs.splice(at<0?needs.length:at,0,{list:[open],n:[{d:0,w:opsW,wt:1}],d:0,w:opsW,wt:1});
+    for(const B of needs) if(B.list[0]!==open) B.wt=0;
+    const [ow,od]=odd?[Dc-needD,opsW]:[opsW,Dc-needD];
+    notes.push('صالة مفتوحة '+whQ(ow)+'×'+whQ(od)+' م بجانب الأرصفة: لم تذكر لها استخداماً (تخزين أو تجهيز)، فتُركت مفتوحة.');
+  }
   const extra=Dc-needD, sumWt=needs.reduce((s,b)=>s+b.wt,0);
   let z0=0;
   const rackH=k=>({pallet:Math.max(2.4,Math.min(H-3,9)),shelf:2.6,bin:2.2,flow:2.4,cage:2.0}[k]||2.4);
@@ -2324,7 +2341,8 @@ function warehouseFromText(txt, W, D, opt){
   if(hasShip&&ship.sideAssumed){
     const opposite=WH_EDGES[(WH_EDGES.indexOf(hasRecv?recv.side:'N')+2)%4], same=hasRecv?recv.side:'S';
     try{ L=plan(opposite); }catch(e){ if(e.code!=='LOCAL_WAREHOUSE_UNSUPPORTED'||!hasRecv) throw e; L=plan(same); }
-    assume('افتراض: الشحن من الجهة '+WH_SIDE_AR[ship.side]+(ship.side===opposite?' المقابلة للاستلام':' نفسها مع الاستلام لأن الأرض لا تتّسع لساحتين')+' لأن جهة الشحن لم تُذكر — حدّدها في الوصف.');
+    // بلا استلام لا جهة «مقابلة للاستلام» (L3-4).
+    assume('افتراض: الشحن من الجهة '+WH_SIDE_AR[ship.side]+(!hasRecv?'':ship.side===opposite?' المقابلة للاستلام':' نفسها مع الاستلام لأن الأرض لا تتّسع لساحتين')+' لأن جهة الشحن لم تُذكر — حدّدها في الوصف.');
   }else L=plan(hasShip?ship.side:null);
   const {placed,entranceActual,turns,shipCanon,yard,bx0,bz0,Wb,Db,SW,SD}=L; L.notes.forEach(assume);
   // سطر صريح عن مقاس المبنى وسببه — لا يكفي أن يكون افتراضاً بين الافتراضات
@@ -2369,7 +2387,7 @@ function warehouseFromText(txt, W, D, opt){
       not_verified:['fire_protection','civil_defense_exits','structural','traffic','setbacks']}};
   if(facts.city) meta.city=facts.city;
   return {building:{meta, site:{w:whQ(SW),d:whQ(SD)}, floor_height:H+1, wall_h:H, wall_t:0.25,
-    levels:[{index:0,name:'صالة التشغيل',template:'ops'}], floors:{ops:{rooms:placed}}},
+    levels:[{index:0,name:'الأرضي',template:'ops'}], floors:{ops:{rooms:placed}}},
     coverage:cov, added:added, excluded:excluded, sizeNote};
 }
 

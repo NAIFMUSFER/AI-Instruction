@@ -46,6 +46,7 @@ body.acs-guest-software::after { display:none!important; }
 #guestSoftwareStudio .guest-confirm li { font-size:13px; line-height:1.55; overflow-wrap:anywhere; }
 #guestSoftwareStudio .guest-confirm li small { display:block; color:#4f585c; font-size:12px; }
 #guestSoftwareStudio .guest-confirm-assumed { font-style:normal; font-size:11px; padding:1px 7px; border-radius:8px; background:#fbe3b0; color:#5c3b00; }
+#guestSoftwareStudio .guest-confirm-warn { font-style:normal; font-size:11px; padding:1px 7px; border-radius:8px; background:#fdecea; color:#5c1a14; }
 #guestSoftwareStudio .guest-confirm-actions { display:flex; gap:8px; margin-top:12px; }
 #guestSoftwareStudio .guest-confirm-actions button { flex:1; min-height:44px; font-size:15px; font-weight:650; border-radius:8px; }
 #guestSoftwareStudio #guestConfirmDraw { background:#1f6f5c; color:#fff; border:0; }
