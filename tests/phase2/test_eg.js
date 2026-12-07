@@ -143,5 +143,21 @@ console.log('\n== PART 32 — inter-building not invented ==');
 chk('cross-building origin → NOT_SUPPORTED_INTER_BUILDING',
     findEgress(B('villa'),arel,'bld_1.g.x','bld_0').status==='NOT_SUPPORTED_INTER_BUILDING');
 
+console.log('\n== review 45 — an exit door in the origin room itself ==');
+(function(){
+  const one={levels:[{index:0,template:'g'}],floors:{g:{rooms:[{id:'room',name:'room',rect:[0,0,4,3],
+    doors:[{edge:'S',offset:1.5,width:1.0,exit:true}]}]}}};
+  const rr=buildRelationships(one,'bld_0');
+  const r=findEgress(one,rr,'bld_0.g.room','bld_0');
+  chk('a room whose only door is its exit reaches it (FOUND)', r.status==='FOUND', r.status+' '+r.reason);
+  chk('…in zero hops', r.route&&r.route.hops===0);
+  chk('…measured from the model to the exit door', r.distance_status==='COMPLETE'&&r.distance>0,
+      r.distance_status+' '+r.distance);
+  chk('…and the exit is not listed as unreachable', r.unreachable_exits.length===0);
+  chk('the same with the level named', findEgress(one,rr,'bld_0.g.room@0','bld_0').status==='FOUND');
+  chk('a level the room is not on is still NO_PATH',
+      findEgress(one,rr,'bld_0.g.room@1','bld_0').status==='NO_PATH');
+})();
+
 console.log(`\nEGRESS: ${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

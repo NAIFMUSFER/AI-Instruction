@@ -441,7 +441,14 @@ def audit(store, subject_ids=None):
     counts = {k: 0 for k in ("UNCLASSIFIED", "CANDIDATE", "NEEDS_INFORMATION",
                              "READY_FOR_VERIFICATION", "VERIFIED", "CONFLICT", "NOT_APPLICABLE")}
     for sid in ids:
-        counts[resolve_occupancy(sid, store)["status"]] += 1
+        r = resolve_occupancy(sid, store)
+        st = r["status"]
+        # الحلّ يقرأ "جاهز للتحقّق" مرشّحاً، فتبقى القواعد معلّقة حتى التحقّق؛ أما الجرد
+        # فيعدّه في خانته، وإلا بقيت خانة الجاهز للتحقّق صفراً أبداً (مراجعة 74)
+        if st == "CANDIDATE" and any(c.get("status") == "READY_FOR_VERIFICATION"
+                                     for c in r["candidates"]):
+            st = "READY_FOR_VERIFICATION"
+        counts[st] += 1
     return {"subjects_total": len(ids), "unclassified": counts["UNCLASSIFIED"],
             "candidate": counts["CANDIDATE"], "needs_information": counts["NEEDS_INFORMATION"],
             "ready_for_verification": counts["READY_FOR_VERIFICATION"],

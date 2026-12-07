@@ -801,7 +801,7 @@ def move_query(runtime_scene, runtime_state, start, end):
         return _ok(issues, allowed=False, blocked_by=None, reason="invalid point")
     s = [_num(v) for v in start]
     e = [_num(v) for v in end]
-    mode = (runtime_state or {}).get("navigation_mode") or DEFAULT_NAVIGATION_MODE
+    mode = _enum((runtime_state or {}).get("navigation_mode")) or DEFAULT_NAVIGATION_MODE
     contract = NAVIGATION_CONTRACTS.get(mode) or NAVIGATION_CONTRACTS[DEFAULT_NAVIGATION_MODE]
 
     sweep = _sweep_box(s, e, c)
@@ -903,6 +903,9 @@ def create_runtime_state(runtime_scene, navigation_mode=None, capsule=None, spaw
     if not nv["valid"]:
         issues.extend(nv["issues"])
         mode = DEFAULT_NAVIGATION_MODE
+    else:
+        # الوضع المُطبَّع (WALK لا walk)، كي يجد فحص الحركة عقده فلا يقع على الافتراضي
+        mode = nv["mode"]
     cv = validate_capsule(capsule if capsule is not None
                           else (runtime_scene.get("defaults") or {}).get("player_capsule"))
     if not cv["valid"]:
@@ -1179,8 +1182,13 @@ def effective_visibility(runtime_state, runtime_scene):
     hidden_rooms = set(vis.get("hidden_rooms") or [])
     hidden_levels = set(vis.get("hidden_levels") or [])
     hidden_disc = set(vis.get("hidden_disciplines") or [])
-    room_space = {r["runtime_room_id"]: r["space_id"] for r in runtime_scene["rooms"]}
-    hidden_spaces = {room_space[r] for r in hidden_rooms if r in room_space}
+    # غرفة مخفية تُخفي أجسام فضائها في طابقها هي: قالب يتكرّر على طوابق يعطي الفضاء
+    # نفسه على كل طابق، وعزل مطبخ الطابق الأول لا يُخفي باب مطبخه (مراجعة 72).
+    # مستوى غير معروف (None) على أحد الطرفين يطابق أي طابق، كما كان.
+    hidden_spaces = {}
+    for r in runtime_scene["rooms"]:
+        if r["runtime_room_id"] in hidden_rooms:
+            hidden_spaces.setdefault(r["space_id"], set()).add(r.get("level_index"))
     out = []
     for o in runtime_scene["objects"]:
         visible = True
@@ -1191,7 +1199,9 @@ def effective_visibility(runtime_state, runtime_scene):
         if o["level_index"] is not None and o["level_index"] in hidden_levels:
             visible = False
         if o["space_id"] and o["space_id"] in hidden_spaces:
-            visible = False
+            lv = hidden_spaces[o["space_id"]]
+            if o["level_index"] is None or None in lv or o["level_index"] in lv:
+                visible = False
         out.append({"runtime_object_id": o["runtime_object_id"], "visible": visible})
     out.sort(key=lambda x: str(x["runtime_object_id"]))
     return {"objects": out, "hidden_count": sum(1 for x in out if not x["visible"]),

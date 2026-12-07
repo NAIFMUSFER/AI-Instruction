@@ -3077,8 +3077,14 @@ function findPath(building,rels,frm,to,bid,includeUnresolved){
     res.status='NOT_SUPPORTED_INTER_BUILDING';
     res.reason='physical inter-building circulation is not implemented'; return res; }
   const nav=buildNavGraph(building,rels,bid,includeUnresolved), spaces=knownSpaces(building,bid);
-  const A=_navResolve(nav,frm,spaces); if(A[0]===null){ res.status=A[2]==='no_edges'?'NO_PATH':'INVALID_SOURCE'; res.reason=A[1]; return res; }
-  const B=_navResolve(nav,to,spaces);  if(B[0]===null){ res.status=B[2]==='no_edges'?'NO_PATH':'INVALID_TARGET'; res.reason=B[1]; return res; }
+  /* كل NO_PATH صارم يقول إن كان مسار عبر علاقات غير محسومة موجوداً، ومنه فراغ طرفه
+     بلا حافة مؤهَّلة — مراجعة 39 (acs_navigation.find_path) */
+  const noPath=reason=>{ res.status='NO_PATH'; res.reason=reason;
+    if(!includeUnresolved){ const alt=findPath(building,rels,frm,to,bid,true);
+      res.unresolved_alternative_exists=(alt.status==='FOUND'); }
+    return res; };
+  const A=_navResolve(nav,frm,spaces); if(A[0]===null){ if(A[2]==='no_edges') return noPath(A[1]); res.status='INVALID_SOURCE'; res.reason=A[1]; return res; }
+  const B=_navResolve(nav,to,spaces);  if(B[0]===null){ if(B[2]==='no_edges') return noPath(B[1]); res.status='INVALID_TARGET'; res.reason=B[1]; return res; }
   const a=A[0], b=B[0];
   if(a===b){ res.status='FOUND'; res.from=a; res.to=b; res.nodes=[a]; res.hops=0;
     res.resolution='confirmed';
@@ -3088,12 +3094,8 @@ function findPath(building,rels,frm,to,bid,includeUnresolved){
     (nav.adj[cur]||[]).slice().sort((x,y)=>(x.to<y.to?-1:x.to>y.to?1:
         (String(x.edge.rel_id)<String(y.edge.rel_id)?-1:1))).forEach(nb=>{
       if(seen.has(nb.to)) return; seen.add(nb.to); prev[nb.to]=[cur,nb.edge]; q.push(nb.to); }); }
-  if(prev[b]===undefined){
-    res.status='NO_PATH';
-    res.reason='no eligible edge chain (unresolved edges are never traversed)';
-    if(!includeUnresolved){ const alt=findPath(building,rels,frm,to,bid,true);
-      res.unresolved_alternative_exists=(alt.status==='FOUND'); }
-    return res; }
+  if(prev[b]===undefined)
+    return noPath('no eligible edge chain (unresolved edges are never traversed)');
   const chain=[]; let cur=b;
   while(prev[cur]!==null){ const pe=prev[cur]; chain.push([pe[0],pe[1],cur]); cur=pe[0]; }
   chain.reverse();
@@ -3235,9 +3237,23 @@ function findEgress(building,rels,origin,bid){
   if(probe.status==='INVALID_SOURCE'||probe.status==='INVALID_TARGET'){
     out.status=/ambiguous_level/.test(String(probe.reason))?'AMBIGUOUS_ORIGIN':'INVALID_ORIGIN';
     out.reason=probe.reason; return out; }
+  /* مخرج في غرفة المنشأ نفسها: مسار صفر انتقالات وإن لم تكن للغرفة حافة داخلية
+     مؤهَّلة — مراجعة 45 (acs_egress.find_egress) */
+  const oBase=String(origin).split('@')[0];
+  const oLevel=String(origin).indexOf('@')>=0?String(origin).slice(String(origin).indexOf('@')+1):null;
+  const ownLevels=Array.from(new Set(ok.filter(e=>e.space_id===oBase&&e.level!=null)
+    .map(e=>String(e.level)))).sort();
+  const inRoom=e=>{ if(e.space_id!==oBase||e.level==null) return null;
+    const lv=String(e.level);
+    if(!(oLevel===lv||(oLevel===null&&ownLevels.length===1&&ownLevels[0]===lv))) return null;
+    const node=navNodeId(e.space_id,e.level);
+    return {status:'FOUND',from:node,to:node,nodes:[node],edges:[],transitions:[],hops:0,
+      resolution:'confirmed',distance:null,distance_status:'NOT_MEASURED',
+      metrics:{horizontal_centroid_m:0,vertical_transitions:0,measured_segments:'0/0'},reason:null}; };
   const cands=[], unreach=[];
   ok.forEach(e=>{ const target=(e.level!=null)?navNodeId(e.space_id,e.level):e.space_id;
-    const r=findPath(building,rels,origin,target,bid);
+    let r=findPath(building,rels,origin,target,bid);
+    if(r.status==='NO_PATH') r=inRoom(e)||r;
     if(r.status==='FOUND') cands.push({exit:e,route:r,hops:r.hops});
     else unreach.push({exit_id:e.id,status:r.status,reason:r.reason}); });
   out.unreachable_exits=unreach;

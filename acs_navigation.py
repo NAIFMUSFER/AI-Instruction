@@ -158,13 +158,27 @@ def find_path(building, relationships, frm, to, building_id="bld_0", include_unr
 
     nav = build_nav_graph(building, relationships, building_id, include_unresolved)
     spaces = known_spaces(building, building_id)
+
+    def no_path(reason):
+        # كل NO_PATH صارم يقول إن كان مسار عبر علاقات غير محسومة موجوداً، ومنه فراغ
+        # طرفه بلا حافة مؤهَّلة (اتصاله الوحيد باب غير محسوم) — مراجعة 39
+        base.update(status="NO_PATH", reason=reason)
+        if not include_unresolved:
+            alt = find_path(building, relationships, frm, to, building_id, True)
+            base["unresolved_alternative_exists"] = (alt.get("status") == "FOUND")
+        return base
+
     a, ra, ka = _resolve(nav, frm, spaces)
     if a is None:
-        base.update(status="NO_PATH" if ka == "no_edges" else "INVALID_SOURCE", reason=ra)
+        if ka == "no_edges":
+            return no_path(ra)
+        base.update(status="INVALID_SOURCE", reason=ra)
         return base
     b, rb, kb = _resolve(nav, to, spaces)
     if b is None:
-        base.update(status="NO_PATH" if kb == "no_edges" else "INVALID_TARGET", reason=rb)
+        if kb == "no_edges":
+            return no_path(rb)
+        base.update(status="INVALID_TARGET", reason=rb)
         return base
     if a == b:
         base.update(status="FOUND", nodes=[a], edges=[], transitions=[], hops=0,
@@ -188,12 +202,7 @@ def find_path(building, relationships, frm, to, building_id="bld_0", include_unr
             q.append(nb["to"])
 
     if b not in prev:
-        base.update(status="NO_PATH",
-                    reason="no eligible edge chain (unresolved edges are never traversed)")
-        if not include_unresolved:
-            alt = find_path(building, relationships, frm, to, building_id, True)
-            base["unresolved_alternative_exists"] = (alt.get("status") == "FOUND")
-        return base
+        return no_path("no eligible edge chain (unresolved edges are never traversed)")
 
     chain, cur = [], b
     while prev[cur] is not None:

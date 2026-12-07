@@ -288,11 +288,14 @@ def flatten_tree(tree, expanded=None, discipline_filter=None, level_filter=None)
         level_ok = (level_filter is None or lvl is None or lvl == level_filter)
         show = visible and disc_ok and level_ok
         if show:
+            # طابق الصفّ: قالب يتكرّر على طوابق يعطي الفضاء والباب المعرّف نفسه على كلّ
+            # طابق، فيحمل الصفّ طابقه ليُختار هو وحده ويُفحص على طابقه (مراجعة 46)
             rows.append({"node_id": n["node_id"], "kind": n["kind"], "name": n["name"],
                          "depth": depth, "discipline": n["discipline"],
                          "has_children": bool(n["children"]),
                          "expanded": n["node_id"] in exp,
-                         "selectable": n["selectable"]})
+                         "selectable": n["selectable"],
+                         "level_index": lvl})
         child_visible = show and (n["node_id"] in exp or depth == 0)
         for c in n["children"]:
             walk(c, depth + 1, child_visible)
@@ -302,7 +305,7 @@ def flatten_tree(tree, expanded=None, discipline_filter=None, level_filter=None)
 
 # ---------------------------------------------------------- الفاحص -------
 def inspector_model(project, target_id, arch=None, visual_scene=None,
-                    coordination=None, lang="en"):
+                    coordination=None, lang="en", level=None):
     """نموذج الفاحص: هوية · هندسة · خواصّ · علاقات · ملاحظات · مصدر.
     يستعمل عقد القابلية للتحرير من المرحلة 5 حرفياً."""
     model = project["model"]
@@ -327,7 +330,7 @@ def inspector_model(project, target_id, arch=None, visual_scene=None,
 
     identity = {"id": target_id, "kind": p["kind"],
                 "discipline": _discipline_of(p["kind"]),
-                "level": _level_of(res, model),
+                "level": _level_of(res, model, level),
                 "locked": p["locked"], "lock_reason": p["lock_reason"]}
 
     relationships = _relationships(model, res, arch, bid)
@@ -371,12 +374,16 @@ def _discipline_of(kind):
     return None
 
 
-def _level_of(res, model):
+def _level_of(res, model, level=None):
+    """طابق العنصر: الطابق المطلوب إن كان يستعمل قالب العنصر، وإلا أوّل طابق يستعمله."""
     if res.get("kind") == "LEVEL":
         return res.get("level_index")
     tmpl = res.get("template")
     if tmpl is None:
         return None
+    if level is not None and any(lv.get("template") == tmpl and lv.get("index") == level
+                                 for lv in (model.get("levels") or [])):
+        return level
     for lv in (model.get("levels") or []):
         if lv.get("template") == tmpl:
             return lv.get("index")

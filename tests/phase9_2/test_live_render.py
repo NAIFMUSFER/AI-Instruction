@@ -351,6 +351,16 @@ chk('§13 · it reports every field the contract asks for',
                             'triangles:', 'bounds_valid:', 'camera_in_frustum:',
                             'clip_valid:', 'webgl_context_ok:', 'pixels_visible:',
                             'fallback_used:')))
+# Review 68: both asked for window.ACS.viewportPixels, which nothing defined, so every
+# frame read as visible and the black-frame recovery never ran (proved in Chromium by
+# tests/deploy/verify_page_boot.js, «BLACK VIEWPORT IS MEASURED AND RECOVERED»).
+chk('§13 · review 68 — the pixels the bridge reads are defined, and «visible» is '
+    'measured (NON_BLACK true, BLACK false, otherwise null), never assumed',
+    'window.ACS.viewportPixels=function' in PAGE
+    and "pixels_visible:(px&&px.status==='NON_BLACK')?true:(px&&px.status==='BLACK')?false:null" in PAGE
+    and "px.status!=='BLACK'" not in PAGE)
+chk('§14 · review 68 — the recovery counts a cycle as recovered only on a measured '
+    'NON_BLACK frame', "if(px&&px.status==='NON_BLACK'){" in PAGE)
 chk('§14 · the auto-recovery runs after two animation frames, once',
     'requestAnimationFrame(()=>requestAnimationFrame(' in PAGE
     and 'acsRecoverBlackViewport' in PAGE)

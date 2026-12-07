@@ -62,11 +62,20 @@ function loadLocalStudio(){
     await import('../ui/guest-projects.mjs');
     await import('../ui/guest-workspace.js');
   })().catch(async error=>{
-    if(window.ACS_AUTH?.guestProjectId){
-      await import('../trust/guest-draft-store.mjs');
+    // Review 13: the visitor at «/» whose browser cannot run the 3D still reaches the
+    // design this browser saved for them, in the simplified studio; with nothing saved,
+    // the plan sheet below, as before.
+    const project=window.ACS_AUTH?.guestProjectId;
+    let saved=null;
+    try{
+      const store=await import('../trust/guest-draft-store.mjs');
+      const scope=window.ACS_AUTH?.storageScope?.();
+      if(!project&&await store.guestDraftSaved(scope))saved=scope;
+    }catch(failure){if(project)throw failure;}
+    if(project||saved){
       await import('../render/guest-software-view.mjs');
       const software = await import('../ui/guest-software-studio.mjs');
-      return software.openGuestSoftwareStudio();
+      return software.openGuestSoftwareStudio(saved?{scope:saved}:{});
     }
     window.ACS?.guestBootFailure?.();
     const status=document.getElementById('status');if(status)status.textContent='تعذّر تشغيل المشهد المحلي. أعد المحاولة أو استخدم المخطط البديل.';

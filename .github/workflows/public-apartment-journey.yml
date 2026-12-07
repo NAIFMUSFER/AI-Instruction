@@ -22,6 +22,7 @@ on:
       - 'tests/remediation/test_guest_brief_variations.cjs'
       - 'tests/remediation/test_guest_confirm_card.cjs'
       - 'tests/remediation/test_guest_software_studio.cjs'
+      - 'tests/remediation/test_guest_default_scope_fallback.cjs'
       - 'requirements.txt'
       - 'tests/fixtures/briefs/**'
       - 'tests/remediation/test_local_apartment.mjs'
@@ -52,6 +53,7 @@ on:
       - 'tests/remediation/test_guest_brief_variations.cjs'
       - 'tests/remediation/test_guest_confirm_card.cjs'
       - 'tests/remediation/test_guest_software_studio.cjs'
+      - 'tests/remediation/test_guest_default_scope_fallback.cjs'
       - 'requirements.txt'
       - 'tests/fixtures/briefs/**'
       - 'tests/remediation/test_local_apartment.mjs'
@@ -137,6 +139,10 @@ jobs:
         if: ${{ !cancelled() && matrix.brief == 'riyadh-20x25' && (steps.variations.outcome == 'success' || steps.variations.outcome == 'failure') }}
         timeout-minutes: 5
         run: node tests/remediation/test_guest_software_studio.cjs
+      - name: Verify the home page reaches a design saved here when WebGL is unavailable
+        if: ${{ !cancelled() && matrix.brief == 'riyadh-20x25' && (steps.variations.outcome == 'success' || steps.variations.outcome == 'failure') }}
+        timeout-minutes: 5
+        run: node tests/remediation/test_guest_default_scope_fallback.cjs
       - name: Verify the selected brief through the public studio
         if: ${{ !cancelled() && steps.geometry.outcome == 'success' && (github.event_name != 'push' || steps.published.outcome == 'success') }}
         timeout-minutes: 19
