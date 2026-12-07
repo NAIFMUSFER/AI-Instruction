@@ -852,9 +852,12 @@ function a11yBuild(b){
   });
   schedules.push({name:'جدول الفراغات / Space schedule', rows:rows});
   const ground=levels.length?(floors[levels[0].template]||{}):{};
+  /* Review 43: a land size the model does not state stays unknown (null). It was
+     read as 30×25 m and the plan's description announced that size. */
+  const stated=v=>(typeof v==='number'&&isFinite(v)&&v>0)?v:null;
   return {empty:false, site:site, levels:levels, tree:tree, elements:elements,
           schedules:schedules,
-          plan:{w:site.w||30, d:site.d||25, rooms:(ground.rooms||[]).map(r=>({
+          plan:{w:stated(site.w), d:stated(site.d), rooms:(ground.rooms||[]).map(r=>({
             id:r.id, name:named(r), rect:r.rect||[0,0,0,0]}))},
           issues:a11yIssues(model, elements)};
 }
@@ -874,17 +877,34 @@ function a11yIssues(model, elements){
 }
 function a11yPlanSvg(plan, escFn){
   if(!plan) return '';
-  const W=plan.w||30, D=plan.d||25, S=16, pad=10;
+  /* Review 43: the drawing needs a frame, the description does not need a size. A land
+     side the model does not state is framed by the rooms (30×25 when there are none)
+     and described as not specified, never as the frame's size. */
+  const known=v=>typeof v==='number'&&isFinite(v)&&v>0;
+  const reach=(i,j)=>(plan.rooms||[]).reduce((m,r)=>{ const rc=r.rect||[];
+    const e=Number(rc[i])+Number(rc[j]); return isFinite(e)&&e>m?e:m; },0);
+  const W=known(plan.w)?plan.w:(reach(0,2)||30), D=known(plan.d)?plan.d:(reach(1,3)||25);
+  const S=16, pad=10;
   const w=Math.round(W*S)+pad*2, h=Math.round(D*S)+pad*2;
+  const site=(known(plan.w)&&known(plan.d))
+    ?{ar:'أرض '+plan.w+'×'+plan.d+' متر و', en:'Site '+plan.w+' by '+plan.d+' metres with '}
+    :(!known(plan.w)&&!known(plan.d))
+      ?{ar:'أرض غير محددة الأبعاد في النموذج، و',
+        en:'Site dimensions not specified in the model, with '}
+      :{ar:'أرض عرضها '+(known(plan.w)?plan.w+' متر':'غير محدد')
+          +' وعمقها '+(known(plan.d)?plan.d+' متر':'غير محدد')+'، و',
+        en:'Site width '+(known(plan.w)?plan.w+' metres':'not specified')
+          +', depth '+(known(plan.d)?plan.d+' metres':'not specified')+', with '};
   let s='<svg role="img" viewBox="0 0 '+w+' '+h+'" width="100%" '
     +'aria-labelledby="acsPlanTitle acsPlanDesc">'
     +'<title id="acsPlanTitle">مسقط أفقي للدور الأرضي / Ground floor plan</title>'
     +'<desc id="acsPlanDesc">رسم متجهي مولَّد من هندسة النموذج نفسها، لا من بكسلات '
-    +'العرض ثلاثي الأبعاد. أرض '+W+'×'+D+' متر و'+plan.rooms.length+' فراغاً. '
+    +'العرض ثلاثي الأبعاد. '+site.ar+plan.rooms.length+' فراغاً. '
     +'A vector drawing derived from the model geometry itself, not from 3D pixels. '
-    +'Site '+W+' by '+D+' metres with '+plan.rooms.length+' spaces.</desc>'
+    +site.en+plan.rooms.length+' spaces.</desc>'
     +'<rect x="'+pad+'" y="'+pad+'" width="'+Math.round(W*S)+'" height="'
-    +Math.round(D*S)+'" fill="#ffffff" stroke="#1f2937" stroke-width="2"/>';
+    +Math.round(D*S)+'" fill="#ffffff" stroke="#1f2937" stroke-width="2"'
+    +(known(plan.w)&&known(plan.d)?'':' stroke-dasharray="6 4"')+'/>';
   plan.rooms.forEach(r=>{
     const rc=r.rect||[0,0,0,0];
     s+='<g><rect x="'+(pad+rc[0]*S)+'" y="'+(pad+rc[1]*S)+'" width="'+(rc[2]*S)
