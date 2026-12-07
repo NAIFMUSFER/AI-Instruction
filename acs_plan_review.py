@@ -368,6 +368,14 @@ def _plot_footprint(model: dict) -> bool:
     return isinstance(rules, dict) and isinstance(rules.get("building_footprint"), list)
 
 
+def recorded_land(model: dict) -> dict:
+    """The land a plan whose site is its building records beside it ({"w", "d"} in
+    meta.acs_plot, written by the manifests and the generation), else {}."""
+    meta = model.get("meta")
+    land = meta.get("acs_plot") if isinstance(meta, dict) else None
+    return land if isinstance(land, dict) else {}
+
+
 def _room_extent(model: dict, axis: int):
     """Largest occupied-storey extent of the room rectangles along x (2) or z (3)."""
     out = None
@@ -461,12 +469,31 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
         minimum = False
         maximum = False
         if kind in ("site_width_m", "site_depth_m"):
+            axis = "w" if kind == "site_width_m" else "d"
             site = model.get("site") or {}
-            actual = site.get("w" if kind == "site_width_m" else "d") if isinstance(site, dict) else None
+            actual = site.get(axis) if isinstance(site, dict) else None
             valid_expected = _number(expected) and expected > 0
-            # With a confirmed building size the model's envelope is the building;
-            # the land then only has to contain it.
-            maximum = ("building_width_m" if kind == "site_width_m" else "building_depth_m") in building_axes
+            if ("building_width_m" if kind == "site_width_m" else "building_depth_m") in building_axes:
+                if _plot_footprint(model):
+                    # Plot rules make the site the land; the building stands inside it.
+                    maximum = True
+                else:
+                    # With a confirmed building size the model's site is the building.
+                    # Review 48: that the building fits is not the land measured. The
+                    # land is the one the plan records beside its building (meta.acs_plot),
+                    # which the building must stand on and which must be the land stated.
+                    land = recorded_land(model).get(axis)
+                    if _number(actual) and _number(land) and land > 0:
+                        if actual - EPS > land:
+                            # The building is wider (deeper) than the land it records.
+                            issue("REQUIREMENT_MISMATCH" if valid_expected else "INVALID_EXPECTATION", rid)
+                            continue
+                        actual = land
+                    else:
+                        # A revision saved before the land was recorded: the building
+                        # must still fit the land stated, as before. It is not blocked
+                        # for a land it had no place to record (the owner's saved designs).
+                        maximum = True
         elif kind in ("building_width_m", "building_depth_m"):
             site = model.get("site") or {}
             actual = site.get("w" if kind == "building_width_m" else "d") if isinstance(site, dict) else None

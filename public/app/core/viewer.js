@@ -1698,10 +1698,12 @@ const ZONE_LIB=[
    re:/فحص|جودة|تفتيش|inspect|quality|qc\b|رفض/i, kind:'inspect'},
   {id:'crossdock',       ar:'كروس دوك',             role:'crossdock',   band:1,
    re:/كروس|cross ?dock|عبور مباشر/i, kind:'cross'},
+  // «راكات» «رفوف» «رفوف تخزين» «أرفف» وحدها رفوف بالتات (قرار المالك، المراجعة ٠٢)؛
+  // الموصوفة بنوعٍ آخر («أرفف متوسطة»، «رفوف انسيابية»، «رفوف التقاط») لمنطقتها.
   {id:'pallet_storage',  ar:'تخزين بالتات',         role:'storage',     band:2,
-   re:/بالت|pallet|رفوف ثقيلة|تخزين ضخم|bulk|رفوف عالية/i, kind:'rack', rack:'pallet'},
+   re:/بالت|pallet|رفوف ثقيلة|تخزين ضخم|bulk|رفوف عالية|راكات|(?:أرفف|ارفف|رفوف)(?!\s*(?:ال|لل)?(?:انسياب|متوسط|التقاط|خفيف|صغير|كرتون|صناديق|عرض))/i, kind:'rack', rack:'pallet'},
   {id:'shelf_storage',   ar:'أرفف متوسطة',          role:'shelf',       band:2,
-   re:/أرفف|ارفف|shelf|shelving|متوسط/i, kind:'rack', rack:'shelf'},
+   re:/shelf|shelving|متوسط/i, kind:'rack', rack:'shelf'},
   {id:'bin_storage',     ar:'صناديق صغيرة',         role:'bin',         band:2,
    re:/صناديق|بن\b|bin |قطع صغيرة|كثافة عالية|high ?density/i, kind:'rack', rack:'bin'},
   {id:'flow_racks',      ar:'رفوف انسيابية',        role:'storage',     band:2,
@@ -1824,7 +1826,7 @@ const WH_BOTH_RE=/تحميل\s*(?:و|او|أو|\/)\s*(?:لل|ل|ال)?تفريغ
 const WH_BOTH='تحميل/تفريغ';
 /* «4 أبواب تحميل» و«بوابتين تفريغ» و«loading doors» أرصفة أيضاً (الجولة ٣ للإطلاق، L3-4):
    قُرئت رصيفاً واحداً «لأن العدد لم يُذكر». الباب وحده ليس رصيفاً: يلزمه دور التحميل بعده. */
-const WH_DOCK_RE=/(?:ال)?(?:رصيفين|رصيفان|رصيف|أرصفة|ارصفة|أرصفه|ارصفه|docks?)(?![\u0621-\u064A\u0671-\u06D3a-z])|(?:ال)?(?:أبواب|ابواب|بابين|بابان|باب|بوابات|بوابتين|بوابتان|بوابة|بوابه)(?=\s+(?:لل|ل|ال)?(?:تحميل|تفريغ|شحن|استلام)(?![\u0621-\u064A\u0671-\u06D3]))|(?:loading|dock)\s+doors?(?![a-z])/i;
+const WH_DOCK_RE=/(?:ال)?(?:رصيفين|رصيفان|رصيفا|رصيف|أرصفة|ارصفة|أرصفه|ارصفه|docks?)(?![\u0621-\u064A\u0671-\u06D3a-z])|(?:ال)?(?:أبواب|ابواب|بابين|بابان|بابا|باب|بوابات|بوابتين|بوابتان|بوابتا|بوابة|بوابه)(?=\s+(?:لل|ل|ال)?(?:تحميل|تفريغ|شحن|استلام)(?![\u0621-\u064A\u0671-\u06D3]))|(?:loading|dock)\s+doors?(?![a-z])/i;
 const WH_CITIES=[['الرياض','الرياض'],['جدة','جدة'],['جده','جدة'],['الدمام','الدمام'],['مكة','مكة المكرمة'],['مكه','مكة المكرمة'],
   ['المدينة المنورة','المدينة المنورة'],['الخبر','الخبر'],['الظهران','الظهران'],['الجبيل','الجبيل'],['الأحساء','الأحساء'],
   ['الاحساء','الأحساء'],['الهفوف','الهفوف'],['بريدة','بريدة'],['عنيزة','عنيزة'],['تبوك','تبوك'],['أبها','أبها'],['ابها','أبها'],
@@ -1883,6 +1885,9 @@ function whNounCount(seg,re){
   const m=re.exec(seg); if(!m) return null;
   const word=m[0], before=seg.slice(0,m.index), after=seg.slice(m.index+word.length);
   if(/(?:ين|ان)$/.test(word)&&/رصيف|مسار|خط|محط|باب|بوابت/.test(word)) return 2;
+  // «بابا شحن» «رصيفا تفريغ»: المثنى مضافاً إلى اسم الدور، اثنان؛ و«رصيفًا للشحن» واحد
+  // (المراجعة ٠٨؛ warehouse_planning.brief_docks يقرأ «رصيفا» كذلك).
+  if(/^(?:رصيفا|بابا|بوابتا)$/.test(word)) return /^\s+(?:ال)?(?:استلام|وارد|تفريغ|شحن|صادر|تحميل)/.test(after)?2:1;
   let g=before.match(/(\d{1,3})\s*$/); if(g) return +g[1];
   g=before.match(/(?:^|\s)(?:و|ب|بـ|ل)?([؀-ۿ]+)\s*$/); if(g&&AR_NUM[g[1]]!=null) return AR_NUM[g[1]];
   const roleGap='(?:(?:لل|ل|ال)?(?:استلام|وارد|تفريغ|شحن|صادر|تحميل)\\s*)?';
@@ -1891,13 +1896,31 @@ function whNounCount(seg,re){
   if(/^(?:ال)?(?:رصيف|باب|بوابة|بوابه)$/.test(word)) return 1;
   return null;
 }
+/* «٦ صفوف راكات»، «تخزين بالتات في ٦ صفوف رفوف»، «الراكات ٦ صفوف»: عدد صفوف رفوف
+   البالتات كما قاله العميل، أو null (المراجعة ٠٢). */
+function whRackRows(t,cmap){
+  const words=Object.keys(AR_NUM).sort((a,b)=>b.length-a.length).join('|'), N='(\\d{1,3}|'+words+')(?![\\d.'+WH_L+'])';
+  const rack='(?:ال)?(?:راكات|رفوف|أرفف|ارفف|بالتات|بالتة)(?!['+WH_L+'])';
+  const found=new Set();
+  for(const re of [new RegExp('(?<![\\d.'+WH_L+'])'+N+'\\s+صفوف\\s+(?:من\\s+)?'+rack,'g'),
+                   new RegExp(rack+'\\s+(?:(?:في|على)\\s+)?ب?'+N+'\\s+صفوف(?!['+WH_L+'])','g')])
+    for(const m of t.matchAll(re)) if(!negatedAt(cmap,m.index)) found.add(/^\d/.test(m[1])?+m[1]:AR_NUM[m[1]]);
+  if(found.size>1) warehouseUnsupported('ذكرت أعداداً مختلفة لصفوف الرفوف ('+[...found].join(' و')+'). حدّد عدداً واحداً.');
+  const n=found.size?[...found][0]:null;
+  if(n!=null&&(n<1||n>SCENE_LIMITS.max_rack_rows))
+    warehouseUnsupported('عدد صفوف الرفوف ('+n+') خارج المدى المدعوم 1–'+SCENE_LIMITS.max_rack_rows+'.');
+  return n;
+}
+function whRowsDepth(f,A){ const s=whRackSpec(f.rack,A); return f.rows*s.depth+(f.rows-1)*s.aisle; }
 function whClauses(t){ return whSegments(t).map(x=>x.s); }
 /* جملٌ صغيرة مع رقم جملتها الأصلية: «خمسة أرصفة للاستلام وثلاثة أرصفة للشحن» تصير
    «خمسة أرصفة للاستلام» و«وثلاثة أرصفة للشحن»، و«أرصفة استلام ٥ وشحن ٣» تصير
    «أرصفة استلام ٥» و«وشحن ٣» التي ترث اسم الأرصفة من الجملة نفسها. */
 function whSegments(t){
   const words=Object.keys(AR_NUM).sort((a,b)=>b.length-a.length).join('|');
-  const split=new RegExp('\\s(?=و\\s*(?:\\d|(?:'+words+')(?!['+WH_L+'])|(?:ال|لل|ل)?(?:شحن|استلام|تحميل|صادر|وارد|تفريغ|ارسال|إرسال|نستلم|نشحن)|(?:ال)?(?:أرصفة|ارصفة|أرصفه|ارصفه|رصيف)))');
+  // «٤ أبواب استلام شمالًا وبابا شحن جنوبًا»: «و» قبل باب بدوره يبدأ بنداً جديداً (المراجعة ٠٨).
+  const split=new RegExp('\\s(?=و\\s*(?:\\d|(?:'+words+')(?!['+WH_L+'])|(?:ال|لل|ل)?(?:شحن|استلام|تحميل|صادر|وارد|تفريغ|ارسال|إرسال|نستلم|نشحن)|(?:ال)?(?:أرصفة|ارصفة|أرصفه|ارصفه|رصيف)'
+    +'|(?:ال)?(?:أبواب|ابواب|باب|بواب)['+WH_L+']*\\s+(?:لل|ل|ال)?(?:تحميل|تفريغ|شحن|استلام)))');
   // «الاستلام والشحن من الجهة الجنوبية»: جزءٌ فيه دورٌ وحده بلا جهة ولا عدد ولا أرصفة
   // يشارك ما بعده جهته، فلا يُفصل عنه.
   const bare=x=>!/\d/.test(x)&&!WH_DOCK_RE.test(x)&&!whSides(x).size&&!new RegExp('(?:'+words+')(?!['+WH_L+'])').test(x);
@@ -1996,12 +2019,18 @@ function warehouseAsk(message,missing){
 /* الأرض أم المبنى؟ «الأرض 80×50» أرضٌ تُترك منها ساحة الشاحنات، و«المبنى 60×40» يُبنى
    بأبعاده نفسها، و«مستودع 60×40» بلا تحديد يُسأل عنه (نفس قرار السكني). الحقول
    تُستعمل حين يخلو الوصف، وأي اختلاف بينها وبين الوصف يُذكر صراحةً. */
-const WH_BLDG_TERM=/(?:ال)?مبنى|(?:ال)?بناء|مسطح|بصم[ةه]|building|footprint|(?:ال)?مستودع\s+(?:نفسه\s+)?(?:أبعاده|ابعاده|مقاسه|مقاساته)|(?:أبعاد|ابعاد|مقاس)\s+(?:ال)?مستودع/gi;
+const WH_BLDG_TERM=/(?:ال)?مبنى|مبناه|(?:ال)?بناء|مسطح|بصم[ةه]|building|footprint|(?:ال)?مستودع\s+(?:نفسه\s+)?(?:أبعاده|ابعاده|مقاسه|مقاساته|عرضه)|(?:أبعاد|ابعاد|مقاس|عرض)\s+(?:ال)?مستودع/gi;
 const WH_PLOT_TERM=/(?:ال)?(?:أرض|ارض)|قطع[ةه]|(?:ال)?صك|(?:ال)?موقع|plot|land|\bsite\b/gi;
+/* «عرضه ١٦٠ م وعمقه ١٠٠ م»، «عرض مبناه ١٦٠ م وعمقه ١٠٠ م»، «أرض عرضها ٢٠٠ م وعمقها ١٢٠ م»:
+   العرض ثم العمق بالكلمات يُقرأ كـ«١٦٠×١٠٠» في موضعه، ولمن هو بما قبله (المراجعة ٠٨). */
+const WH_WIDTH_DEPTH=new RegExp('(?<![\\u0621-\\u064A\\u0671-\\u06D3])(ب?عرض(?:ه|ها)?(?:\\s+(?:ال)?(?:مبنى|مبناه|مستودع|أرض|ارض|قطعة|قطعه|موقع))?)'
+  +'\\s*(\\d{1,4}(?:\\.\\d+)?)\\s*(?:م|متر|مترا|m)?\\s*[،,]?\\s*و\\s*ب?عمق(?:ه|ها)?\\s*(\\d{1,4}(?:\\.\\d+)?)(?![\\d.])','g');
 function warehouseDimensions(txt,form,W,D){
   const t=whText(txt), found={building:[],plot:[]}, unclear=[], out={building:null,plot:null,notes:[]};
-  for(const m of t.matchAll(/(\d{1,4}(?:\.\d+)?)\s*(?:م|متر|مترا|m)?\s*(?:[×xX*]|في)\s*(\d{1,4}(?:\.\d+)?)/g)){
-    const w=+m[1], d=+m[2], before=t.slice(Math.max(0,m.index-40),m.index).split(/[.\n؟?!؛;،,]/).pop();
+  const pairs=[...t.matchAll(/(\d{1,4}(?:\.\d+)?)\s*(?:م|متر|مترا|m)?\s*(?:[×xX*]|في)\s*(\d{1,4}(?:\.\d+)?)/g)].map(m=>({w:+m[1],d:+m[2],at:m.index,lead:''}))
+    .concat([...t.matchAll(WH_WIDTH_DEPTH)].map(m=>({w:+m[2],d:+m[3],at:m.index,lead:m[1]})));
+  for(const {w,d,at,lead} of pairs){
+    const before=(t.slice(Math.max(0,at-40),at)+lead).split(/[.\n؟?!؛;،,]/).pop();
     let owner=null,last=-1;
     for(const [re,role] of [[WH_BLDG_TERM,'building'],[WH_PLOT_TERM,'plot']]) for(const x of before.matchAll(re)) if(x.index>last){last=x.index;owner=role;}
     if(owner) found[owner].push({w,d}); else if(Math.min(w,d)>=15) unclear.push({w,d});
@@ -2120,7 +2149,9 @@ function whRackSpec(kind,A){
 }
 function whZoneNeed(f,C){
   if(f.kind==='dock') return {d:7,w:Math.max(6,(f.dockCount-1)*WH_DEF.dock_min_pitch_m+WH_DEF.dock_w_m+2),wt:1};
-  if(f.kind==='rack'){const s=whRackSpec(f.rack,C);return {d:2*s.depth+s.aisle+1.2,w:2*C+5.4,wt:f.rack==='pallet'?3:2};}
+  if(f.kind==='rack'){const s=whRackSpec(f.rack,C);
+    if(f.rows) return {d:whRowsDepth(f,C)+1.2,w:2*C+5.4,wt:1};    // الصفوف المطلوبة كلها، لا أقل
+    return {d:2*s.depth+s.aisle+1.2,w:2*C+5.4,wt:f.rack==='pallet'?3:2};}
   if(f.kind==='pick') return {d:5,w:2*C+5.4,wt:1.5};
   return {d:4,w:6,wt:1};
 }
@@ -2150,6 +2181,8 @@ function warehouseFromText(txt, W, D, opt){
   if(!found.length) return null;
   const cold=found.find(f=>f.id==='cold_storage'), pal=found.find(f=>f.id==='pallet_storage');
   if(cold&&pal&&/مستودع|warehouse/i.test(cold.clause)){ found.splice(found.indexOf(pal),1); cold.ar='تخزين بالتات مبرّد'; }
+  const rackRows=whRackRows(t,cmap), rowsZone=rackRows==null?null:found.find(f=>f.kind==='rack'&&f.rack==='pallet')||found.find(f=>f.kind==='rack');
+  if(rowsZone) rowsZone.rows=rackRows;
   const facts=warehouseBriefFacts(t), assumptions=[], cov=[], dims=warehouseDimensions(t,opt.form,W,D);
   const assume=s=>{if(!assumptions.includes(s)) assumptions.push(s);};
   const hasZone=id=>found.some(f=>f.id===id);
@@ -2247,9 +2280,10 @@ function warehouseFromText(txt, W, D, opt){
   }
   const needD=needs.reduce((s,b)=>s+b.d,0), needW=Math.max(...needs.map(b=>b.w))+admW+colW;
   const flowSpan=odd?'العرض':'العمق';
+  const rowsAsked=rowsZone&&ops.includes(rowsZone)?' — منها '+rowsZone.rows+' صفوف رفوف طلبتها تحتاج '+whQ(whRowsDepth(rowsZone,C)+1.2)+' م':'';
   if(Dc+1e-6<needD||Wc+1e-6<needW)
     warehouseUnsupported((dims.building?'المبنى المطلوب ':'المبنى المتبقي بعد ساحات الشاحنات ')+whQ(Wb)+'×'+whQ(Db)+' م أصغر من الحد الأدنى لهذا البرنامج ('
-      +whQ(odd?needD:needW)+'×'+whQ(odd?needW:needD)+' م تقريباً، '+flowSpan+' باتجاه التدفق '+whQ(needD)+' م). كبّر الأرض أو قلّل المناطق أو اذكر عمق ساحة أصغر.');
+      +whQ(odd?needD:needW)+'×'+whQ(odd?needW:needD)+' م تقريباً، '+flowSpan+' باتجاه التدفق '+whQ(needD)+' م'+rowsAsked+'). كبّر الأرض أو قلّل المناطق أو اذكر عمق ساحة أصغر'+(rowsAsked?' أو عدداً أقل من الصفوف':'')+'.');
   if(colZone){const need=(colZone.dockCount-1)*WH_DEF.dock_min_pitch_m+WH_DEF.dock_w_m+2;
     if(Dc<need) warehouseUnsupported('ضلع الشحن لا يتّسع لـ'+colZone.dockCount+' أرصفة.');}
   // برنامجٌ أرصفته وحدها: لا يمتد شريط الأرصفة على الصالة كلها فيُسمّى بها (الجولة ٣
@@ -2288,12 +2322,19 @@ function warehouseFromText(txt, W, D, opt){
       const s=whRackSpec(f.rack,A), lv=nounCount(/مستويات|مستوى|levels?/i);
       const levels=lv&&lv<=SCENE_LIMITS.max_rack_levels?lv:s.levels;
       const base={kind:f.rack,aisle:s.aisle,levels,h:rackH(f.rack)};
+      if(f.rows) base.rows=f.rows;
       const cross=f.rack==='pallet'?C:Math.max(s.aisle,1.5);
-      const b=whRackBlocks(w,Math.max(1,hz-1.2),cl0,cl1,cross,base,f.rack==='pallet'?laneK:'pedestrian',hz);
+      const rowsD=f.rows?whRowsDepth(f,A):null;
+      const b=whRackBlocks(w,rowsD!=null?rowsD:Math.max(1,hz-1.2),cl0,cl1,cross,base,f.rack==='pallet'?laneK:'pedestrian',hz);
       ex.racks=b.racks; ex.lanes=b.lanes;
       for(const [x0,ww] of [[0,cl0],[w-cl1,cl1]]) if(ww>=C-1e-6) ex.lanes.push({kind:laneK,x:whQ(x0),z:0,w:whQ(ww),d:whQ(hz),dir:'z',arrow:false});
       ex.points.push(P('sign',half[0],0.8,3.2));
-      cov.push({req:f.ar+' — '+levels+' مستويات'+(lv?'':' (افتراض)'),where:f.id,
+      if(f.rows){
+        const more=Math.floor((hz-1.2-rowsD)/(s.depth+s.aisle));
+        cov.push({req:f.ar+' — '+f.rows+' صفوف كما طلبت، '+levels+' مستويات'+(lv?'':' (افتراض)'),where:f.id,
+          how:f.rows+' صفوف رفوف '+f.rack+' بممر '+s.aisle+' م'+(b.racks.length>1?'، يقطعها '+(b.racks.length-1)+' ممرات عرضية '+whQ(cross)+' م إلى '+b.racks.length+' كتل':'')});
+        if(more>=1) notes.push('في «'+f.ar+'» '+f.rows+' صفوف رفوف كما طلبت، وبقي فيها عمق '+whQ(hz-1.2-rowsD)+' م بلا رفوف يتّسع '+(more===1?'لصفٍّ آخر':more===2?'لصفّين آخرين':'لـ'+more+' صفوف أخرى')+'؛ اذكر عدداً أكبر إن أردت.');
+      }else cov.push({req:f.ar+' — '+levels+' مستويات'+(lv?'':' (افتراض)'),where:f.id,
         how:b.racks.length+' كتلة رفوف '+f.rack+' بممر '+s.aisle+' م وممرات عرضية '+whQ(cross)+' م'});
     }else if(f.kind==='pick'){
       const b=whRackBlocks(w,Math.max(1,hz*0.55),cl0,cl1,1.5,{kind:f.rack||'shelf',aisle:1.5,levels:4,h:2.3},'pedestrian',hz*0.62);
@@ -2434,7 +2475,7 @@ function warehouseFromText(txt, W, D, opt){
       size_basis:dims.building?'building':'plot', building_source:dims.building?dims.building.source:'derived_from_plot',
       plot_source:dims.plot?dims.plot.source:'derived_from_building', size_note:sizeNote,
       equipment, equipment_source:facts.equipment?'brief':'assumption', rack_aisle_m:A, rack_aisle_source:facts.aisle?'brief':'assumption',
-      main_aisle_m:C, rack_block_max_m:WH_DEF.block_max_m, clear_height_m:H, clear_height_source:(+opt.clear||facts.clear)?'brief':'assumption',
+      main_aisle_m:C, rack_block_max_m:WH_DEF.block_max_m, rack_rows:rowsZone?{zone:rowsZone.id,count:rowsZone.rows,source:'brief'}:null, clear_height_m:H, clear_height_source:(+opt.clear||facts.clear)?'brief':'assumption',
       personnel_and_exit_doors:doorsInfo.doors.length, assumptions:assumptions.slice(),
       not_verified:['fire_protection','civil_defense_exits','structural','traffic','setbacks']}};
   if(facts.city) meta.city=facts.city;

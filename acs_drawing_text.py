@@ -413,10 +413,12 @@ def pdf_strings(source, max_pages=PDF_MAX_PAGES):
 def pdf_report(source):
     """What ACS needs to know of a PDF's Arabic: {"arabic_words", "problems":
     [{"page", "problem", "word"}], "missing": glyphs drawn as empty boxes,
-    "words": [every Arabic word as it reads]}."""
-    found, words, count, missing = [], [], 0, 0
+    "words": [every Arabic word as it reads], "labels": [[page, [its words]]
+    for each drawn string holding Arabic, in drawing order]}."""
+    found, words, labels, count, missing = [], [], [], 0, 0
     for page, text in pdf_strings(source):
         missing += text.count(MISSING)
+        label = []
         for run in runs(text):
             if sum(1 for c in run if _kind(c) in ("letter", "form")) == 0:
                 continue
@@ -424,9 +426,12 @@ def pdf_report(source):
             problem = run_problem(run)
             word = as_read(run, problem)
             words.append(word)
+            label.append(word)
             if problem:
                 found.append({"page": page, "problem": problem, "word": word[:60]})
-    return {"arabic_words": count, "problems": found, "missing": missing, "words": words}
+        if label:
+            labels.append([page, label])
+    return {"arabic_words": count, "problems": found, "missing": missing, "words": words, "labels": labels}
 
 
 # ── the designer's check (one entry of checks.json) ──────────────────────────
@@ -467,11 +472,51 @@ def _plain(text):
 
 
 def name_drawn(name, words):
-    """True when every Arabic word of ``name`` is among the words read from a
-    drawing (pdf.fonttype 3 drawings lose the spaces between words)."""
-    seen = {_plain(w) for w in words}
-    joined = "|".join(seen)
-    return all(_plain(w) in seen for w in runs(name)) or _plain(name) in joined
+    """True when ``name`` is drawn as written.
+
+    ``words`` is pdf_report's "labels": the name stands in one drawn string
+    (its words in a row, either way round, or with the spaces lost: pdf.fonttype
+    3), or makes up a run of strings on one page alone (a name wrapped onto
+    lines, or drawn word by word). Review 38: the words of two other labels
+    («غرفة كبيرة», «صالة نوم») no longer make «غرفة نوم». A flat word list
+    (pdf_report's "words") is read as before, each word anywhere in the file."""
+    target = [_plain(w) for w in runs(name)]
+    if not all(isinstance(w, (list, tuple)) for w in words):
+        seen = {_plain(w) for w in words}
+        joined = "|".join(seen)
+        return all(w in seen for w in target) or _plain(name) in joined
+    if not target:
+        return True
+    whole = "".join(target)
+    labels = [(entry[0], [_plain(w) for w in entry[1]]) for entry in words if len(entry) == 2]
+    for i, (page, label) in enumerate(labels):
+        if any(whole in w for w in label) or any(
+                seq[k:k + len(target)] == target for seq in (label, label[::-1])
+                for k in range(len(seq) - len(target) + 1)):
+            return True
+        run = [label]
+        for other_page, other in labels[i + 1:i + len(target)]:
+            if other_page != page:
+                break
+            run.append(other)
+            if _makes_up(whole, run) or _makes_up(whole, run[::-1]):
+                return True
+    return False
+
+
+def _makes_up(whole, strings):
+    """True when ``strings``, in this order, each read either way round, spell ``whole``."""
+    at = {0}
+    for words in strings:
+        ends = set()
+        for start in at:
+            for text in ("".join(words), "".join(reversed(words))):
+                if text and whole.startswith(text, start):
+                    ends.add(start + len(text))
+        at = ends
+        if not at:
+            return False
+    return len(whole) in at
 
 
 def example(word, names=()):
@@ -507,7 +552,7 @@ def check_outputs(outputs="/mnt/session/outputs"):
             if report["missing"]:
                 blocking.append("plans.pdf draws %d character(s) as empty boxes (a font without them); draw "
                                 "Arabic after acs_drawing_text.install()" % report["missing"])
-            missing = sorted({n for n in names if not name_drawn(n, report["words"])})
+            missing = sorted({n for n in names if not name_drawn(n, report["labels"])})
             if report["arabic_words"] and missing:
                 advisory.append("room names not found as written in plans.pdf: " + "، ".join(missing[:30]))
     renders = os.path.join(outputs, "renders")

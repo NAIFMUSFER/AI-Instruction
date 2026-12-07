@@ -297,6 +297,56 @@ section('L3-4 — loading doors, workers\' toilets and a dock band its own depth
   const plain=genWith('مستودع على أرض 60×40 م، تخزين بالتات وباب للموظفين ومكتب',60,40,{form:{plotWidth:60,plotDepth:40}});
   ok('L3-4: a personnel door is not a dock',!rooms(plain).some(x=>(x.docks||[]).length));
 });
+// Review 08: the owner's own sentence — receiving and shipping sides in one clause, the
+// dual «بابا شحن» and the size said as «عرض مبناه ١٦٠ م وعمقه ١٠٠ م» — is read as written.
+section('Review 08 — receiving and shipping in one sentence, the size in words',()=>{
+  const facts=text=>{ctx.__args=[text];return JSON.parse(JSON.stringify(run('warehouseBriefFacts(__args[0])')));};
+  for(const [phrase,recv,ship] of [['فيه ٤ أبواب استلام شمالًا وبابا شحن جنوبًا',4,2],['فيه ٤ أبواب استلام شمالًا وبابين شحن جنوبًا',4,2],
+    ['فيه ٤ أبواب استلام شمالًا وبابان للشحن جنوبًا',4,2],['٤ أرصفة استلام شمالًا ورصيفا شحن جنوبًا',4,2],
+    ['٣ أرصفة استلام شمالًا ورصيفًا للشحن جنوبًا',3,1]]){
+    const f=facts('مستودع المبنى 160×100 م، '+phrase);
+    ok('08: '+phrase,JSON.stringify([f.receiving.side,f.receiving.count,f.shipping.side,f.shipping.count,f.generic])===JSON.stringify(['N',recv,'S',ship,null]),
+      JSON.stringify([f.receiving,f.shipping,f.generic]));
+  }
+  const owner='مستودع عرض مبناه ١٦٠ م وعمقه ١٠٠ م (١٦٬٠٠٠ م²)، فيه ٤ أبواب استلام شمالًا وبابا شحن جنوبًا، فحص بعد الاستلام، ٦ صفوف راكات، ممر رئيسي عرضه ٤ م، منطقة تجهيز وشحن، وموقف لرافعتين';
+  const b=genWith(owner,100,60,{form:{width:'',depth:'',plotWidth:'',plotDepth:''}}), wh=b.meta.acs_warehouse;
+  ok('08: the size said in words is the building',wh.size_basis==='building'&&wh.building_source==='text'&&wh.building_rect[2]===160&&wh.building_rect[3]===100,JSON.stringify(wh.building_rect));
+  ok('08: four receiving docks north, two shipping south',JSON.stringify([wh.receiving.side,wh.receiving.count,wh.shipping.side,wh.shipping.count])==='["N",4,"S",2]',
+    JSON.stringify([wh.receiving,wh.shipping]));
+  for(const [text,basis,size] of [['مستودع عرضه ١٦٠ م وعمقه ١٠٠ م، فيه ٤ أرصفة استلام شمالًا','building',[160,100]],
+    ['مستودع على أرض عرضها ٢٠٠ م وعمقها ١٢٠ م، فيه ٤ أرصفة استلام شمالًا','plot',[200,120]]]){
+    const w=genWith(text,100,60,{form:{width:'',depth:'',plotWidth:'',plotDepth:''}}).meta.acs_warehouse;
+    ok('08: '+text,w.size_basis===basis&&(basis==='building'?w.building_rect.slice(2):[w.building_rect[2]+w.truck_yard_m.W+w.truck_yard_m.E,w.building_rect[3]+w.truck_yard_m.N+w.truck_yard_m.S]).join()===size.join(),
+      JSON.stringify(w));
+  }
+});
+// Review 02: «راكات», «رفوف», «رفوف تخزين» and «أرفف» are pallet racking (owner's decision)
+// and «N صفوف» beside them is N rack rows, in the model, the 3D and the sheets; rows the
+// building cannot hold are said, never drawn short.
+section('Review 02 — rack rows asked for',()=>{
+  const brief=rows=>'مستودع المبنى ١٦٠×١٠٠ م، فيه ٤ أبواب استلام شمالًا. وفيه ٢ باب شحن جنوبًا. فحص بعد الاستلام. '+rows+' ممر رئيسي عرضه ٤ م. منطقة تجهيز وشحن.';
+  for(const [phrase,n] of [['٦ صفوف راكات.',6],['٨ صفوف راكات.',8],['تخزين بالتات في ٦ صفوف رفوف.',6],['ستة صفوف رفوف تخزين.',6],['الأرفف ٨ صفوف.',8]]){
+    const b=genWith(brief(phrase),160,100,{form:{width:'',depth:'',plotWidth:'',plotDepth:''}});
+    const store=rooms(b).find(x=>x.id==='pallet_storage');
+    ok('02: «'+phrase+'» is pallet racking',!!store&&store.racks.every(R=>R.kind==='pallet'),JSON.stringify(rooms(b).map(x=>x.id)));
+    if(!store) continue;
+    ok('02: «'+phrase+'» is '+n+' rows in the model',store.racks.length>0&&store.racks.every(R=>R.rows===n),JSON.stringify(store.racks));
+    // buildRacks (3D) and staging-plan (sheets) draw R.rows rows while they fit the block.
+    ok('02: and the block holds all '+n+' rows, so 3D and the sheets draw them all',store.racks.every(R=>R.d+0.05>=n*1.1+(n-1)*R.aisle),
+      JSON.stringify(store.racks.map(R=>[R.d,R.aisle])));
+    ok('02: the record says the rows were asked',JSON.stringify(b.meta.acs_warehouse.rack_rows)===JSON.stringify({zone:'pallet_storage',count:n,source:'brief'})&&
+      b.meta.requirements.some(c=>c.where==='pallet_storage'&&c.req.includes(n+' صفوف كما طلبت')),JSON.stringify(b.meta.requirements.filter(c=>c.where==='pallet_storage')));
+  }
+  // Racking of another kind keeps its own zone; words for medium shelving stay shelving.
+  const parts=genWith('مستودع المبنى 60×40 م، فيه ٢ أرصفة استلام شمالًا، أرفف متوسطة للقطع.',60,40,{form:{width:'',depth:'',plotWidth:'',plotDepth:''}});
+  ok('02: «أرفف متوسطة» stays medium shelving',rooms(parts).some(x=>x.id==='shelf_storage')&&!rooms(parts).some(x=>x.id==='pallet_storage'));
+  // Not fitted: said, with the rows named; never fewer rows drawn.
+  const small='مستودع المبنى 60×40 م، فيه ٢ أرصفة استلام شمالًا. وفيه ٢ رصيف شحن جنوبًا. ';
+  const tooMany=genError(small+'٢٠ صفوف راكات.',60,40,{form:{width:'',depth:'',plotWidth:'',plotDepth:''}});
+  ok('02: rows the building cannot hold are said',!!tooMany&&tooMany.code==='LOCAL_WAREHOUSE_UNSUPPORTED'&&/منها 20 صفوف رفوف طلبتها/.test(tooMany.message),tooMany&&tooMany.message);
+  const twice=genError(small+'٦ صفوف راكات. والراكات ٨ صفوف.',60,40,{form:{width:'',depth:'',plotWidth:'',plotDepth:''}});
+  ok('02: two different row counts are asked about',!!twice&&/ذكرت أعداداً مختلفة لصفوف الرفوف \(6 و8\)/.test(twice.message),twice&&twice.message);
+});
 // The shipped sample keeps its site and stays a warehouse.
 section('The shipped sample keeps its site and stays a warehouse.',()=>{
 {
