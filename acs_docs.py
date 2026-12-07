@@ -1328,13 +1328,24 @@ def quantities(project, options=None, src=None):
 
     slab_known = []
     fa = 0.0
+    voided = False
     for s in arch["slabs"]:
         o = [_num(x) for x in (s.get("outline") or [])]
         if len(o) == 4 and all(x is not None for x in o):
-            fa += o[2] * o[3]
-            slab_known.append(s["id"])
+            if s.get("pieces") is None:
+                fa += o[2] * o[3]
+                slab_known.append(s["id"])
+                continue
+            # Review 88: a slab around a declared open-to-sky void is only its pieces,
+            # as the plan draws it; its outline is the extent, void included.
+            pieces = [[_num(x) for x in (p or [])] for p in s["pieces"]]
+            if all(len(p) == 4 and all(x is not None for x in p) for p in pieces):
+                fa += sum(p[2] * p[3] for p in pieces)
+                slab_known.append(s["id"])
+                voided = True
     add("FLOOR_AREA", fa, "m2", slab_known,
-        "sum of architectural slab outlines",
+        "sum of architectural slab outlines less their declared open-to-sky voids" if voided
+        else "sum of architectural slab outlines",
         C if len(slab_known) == len(arch["slabs"]) else "PARTIAL")
 
     def disc(qt, items, unit, basis, discipline_present):

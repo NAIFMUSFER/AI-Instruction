@@ -527,6 +527,28 @@ chk('the wall length equals the sum of compiled wall lengths',
 area_sum = sum(s['area_m2'] for s in SRC['arch']['spaces'])
 chk('the space area equals the sum of canonical space areas',
     abs(qm['SPACE_AREA']['quantity'] - area_sum) < 1e-6)
+chk('the floor area of slabs without declared voids is the sum of their outlines',
+    qm['FLOOR_AREA']['measurement_basis'] == 'sum of architectural slab outlines'
+    and abs(qm['FLOOR_AREA']['quantity'] - sum(sl['outline'][2] * sl['outline'][3]
+                                               for sl in SRC['arch']['slabs'])) < 1e-6)
+# Review 88: four rooms ring a declared 6 x 6 m courtyard open to the sky on two levels. The
+# plan draws each slab as its pieces (64 m2); the floor area is those pieces, not the outline.
+_ring = {"site": {"w": 20, "d": 20}, "wall_h": 3, "floor_height": 3.2, "wall_t": 0.2,
+         "levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "g"}],
+         "floors": {"g": {"rooms": [{"id": "n", "rect": [0, 0, 10, 2]}, {"id": "s", "rect": [0, 8, 10, 2]},
+                                    {"id": "w", "rect": [0, 2, 2, 6]}, {"id": "e", "rect": [8, 2, 2, 6]}]}},
+         "meta": {"type": "apartment", "acs_apartment": {"courtyard": {
+             "schema": "acs.courtyard/1", "open_to_sky": True, "rect_m": [2, 2, 6, 6],
+             "footprint_void_m": [2, 2, 6, 6]}}}}
+_rprj = AU.create_project(copy.deepcopy(_ring), 'bld_0', 'IMPORT', None)
+_rsrc = D.sources(_rprj)
+_rq = {x['quantity_type']: x for x in D.quantities(_rprj, {}, _rsrc)['report']['quantities']}
+_pieces = sum(p[2] * p[3] for sl in _rsrc['arch']['slabs'] for p in sl['pieces'])
+chk('a slab around a declared courtyard counts its pieces, not its outline with the courtyard',
+    _pieces == 128.0 and _rq['FLOOR_AREA']['quantity'] == _pieces
+    and _rq['FLOOR_AREA']['coverage_status'] == 'COMPLETE_FOR_REPRESENTED_MODEL'
+    and 'open-to-sky voids' in _rq['FLOOR_AREA']['measurement_basis'],
+    json.dumps(_rq['FLOOR_AREA']))
 chk('every quantity states its unit, basis and coverage',
     all(x['unit'] and x['measurement_basis']
         and x['coverage_status'] in D.SPEC['coverage_statuses']
