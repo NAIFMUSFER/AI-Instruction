@@ -481,21 +481,19 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                     # With a confirmed building size the model's site is the building.
                     # Review 48: that the building fits is not the land measured. The
                     # land is the one the plan records beside its building (meta.acs_plot),
-                    # which the building must stand on; a plan that records none leaves
-                    # the row unmeasured (REQUIREMENT_NOT_MEASURABLE), never passed.
+                    # which the building must stand on and which must be the land stated.
                     land = recorded_land(model).get(axis)
-                    if not _number(actual):
-                        actual = None
-                    elif _number(land) and land > 0:
+                    if _number(actual) and _number(land) and land > 0:
                         if actual - EPS > land:
                             # The building is wider (deeper) than the land it records.
                             issue("REQUIREMENT_MISMATCH" if valid_expected else "INVALID_EXPECTATION", rid)
                             continue
                         actual = land
-                    elif valid_expected and actual - EPS > expected:
-                        maximum = True      # wider than the land stated: a mismatch, as before
                     else:
-                        actual = None
+                        # A revision saved before the land was recorded: the building
+                        # must still fit the land stated, as before. It is not blocked
+                        # for a land it had no place to record (the owner's saved designs).
+                        maximum = True
         elif kind in ("building_width_m", "building_depth_m"):
             site = model.get("site") or {}
             actual = site.get("w" if kind == "building_width_m" else "d") if isinstance(site, dict) else None

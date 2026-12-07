@@ -1455,6 +1455,9 @@ def default_check(building, brief, requirements, transcription=False):
         return [], []
     site = building.get('site') if isinstance(building.get('site'), dict) else {}
     rows = [r for r in requirements or [] if isinstance(r, dict)]
+    # The owner stated the land (not only the site the model holds, which is the
+    # building itself when only a building size was confirmed).
+    land_stated = any(_confirmed(rows, m) is not None for m in ('site_width_m', 'site_depth_m'))
     for metric, value in (('site_width_m', site.get('w')), ('site_depth_m', site.get('d'))):
         if _confirmed(rows, metric) is None and _num(value) and value > 0:
             rows.append({'metric': metric, 'expected': value})
@@ -1479,9 +1482,10 @@ def default_check(building, brief, requirements, transcription=False):
     if rules is None:
         # Review 48: a land the defaults could not be measured on (a confirmed building
         # larger than what the default setbacks leave of it) was said nowhere. It is
-        # told with resolve()'s own words; a land never stated has nothing to tell.
+        # told with resolve()'s own words; a land never stated has nothing to tell
+        # (a site that is the confirmed building leaves no room for default setbacks).
         code = getattr(refused, 'code', None)
-        if isinstance(code, str) and code.startswith('PLOT_') and code != 'PLOT_SITE_REQUIRED':
+        if land_stated and isinstance(code, str) and code.startswith('PLOT_') and code != 'PLOT_SITE_REQUIRED':
             return [], [{'code': code, 'severity': 'advisory', 'message': DEFAULT_NOTE + str(refused)}]
         return [], []
     blocking, advisory = check(building, rules)

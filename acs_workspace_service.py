@@ -399,18 +399,7 @@ def _shown(metric, value):
 
 
 def mismatch_message(model, row, code):
-    """«طلبت X، وفي التصميم Y» for a stated plot or floor count the design misses,
-    and the land a design that holds only its building cannot be measured on (review 48)."""
-    if code == "REQUIREMENT_NOT_MEASURABLE" and isinstance(row, dict) \
-            and row.get("metric") in ("site_width_m", "site_depth_m") and type(row.get("expected")) in (int, float):
-        building = designed_value(model, row["metric"])
-        if building is None:
-            return None
-        who = "طلبتَ" if row.get("source") == "requested" else "المتطلب المؤكد"
-        return ("%s: %s %s، وهذا التصميم يحمل المبنى وحده (%s) ولا يحمل الأرض، فلم تُقَس الأرض ولم يُتحقق منها. "
-                "ابدأ مقترحًا جديدًا من طلبك ليحمل التصميم أرضه قبل الاعتماد.") % (
-            DESIGNED_METRICS[row["metric"]], who, _shown(row["metric"], row["expected"]),
-            _shown(row["metric"], building))
+    """«طلبت X، وفي التصميم Y» for a stated plot or floor count the design misses."""
     if code != "REQUIREMENT_MISMATCH" or not isinstance(row, dict) or row.get("metric") not in DESIGNED_METRICS:
         return None
     actual = designed_value(model, row["metric"])

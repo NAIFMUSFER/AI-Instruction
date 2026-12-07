@@ -567,12 +567,11 @@ class LandBesideTheBuilding(unittest.TestCase):
     def found(self, model, land_w, land_d):
         return [(i['code'], i['requirement_id']) for i in _program(model, *self.rows(land_w, land_d))]
 
-    def test_a_land_the_plan_does_not_hold_is_not_measured(self):
-        self.assertEqual(self.found(self.model(), 40, 45), [('REQUIREMENT_NOT_MEASURABLE', 'site_width_m'),
-                                                            ('REQUIREMENT_NOT_MEASURABLE', 'site_depth_m')])
-        # A building larger than the land stated is a mismatch, as before.
-        self.assertEqual(self.found(self.model(), 26, 45), [('REQUIREMENT_MISMATCH', 'site_width_m'),
-                                                            ('REQUIREMENT_NOT_MEASURABLE', 'site_depth_m')])
+    def test_a_saved_design_without_its_land_is_not_blocked(self):
+        # A revision saved before the land was recorded: the building must fit the land
+        # stated, as before, and the owner's saved design is not blocked for it.
+        self.assertEqual(self.found(self.model(), 40, 45), [])
+        self.assertEqual(self.found(self.model(), 26, 45), [('REQUIREMENT_MISMATCH', 'site_width_m')])
 
     def test_the_land_the_plan_records_is_measured_and_holds_the_building(self):
         self.assertEqual(self.found(self.model({'w': 40, 'd': 45}), 40, 45), [])
@@ -580,9 +579,6 @@ class LandBesideTheBuilding(unittest.TestCase):
         self.assertEqual(self.found(self.model({'w': 26, 'd': 45}), 26, 45), [('REQUIREMENT_MISMATCH', 'site_width_m')],
                          'the building is wider than the land it records')
         self.assertEqual(S.designed_value(self.model({'w': 40, 'd': 45}), 'site_depth_m'), 45)
-        message = S.mismatch_message(self.model(), self.rows(40, 45)[1][0], 'REQUIREMENT_NOT_MEASURABLE')
-        self.assertEqual(message, 'عرض الأرض: طلبتَ 40 م، وهذا التصميم يحمل المبنى وحده (26.5 م) ولا يحمل الأرض، '
-                                  'فلم تُقَس الأرض ولم يُتحقق منها. ابدأ مقترحًا جديدًا من طلبك ليحمل التصميم أرضه قبل الاعتماد.')
 
     def test_a_generation_that_draws_the_building_records_its_land(self):
         rows = [requirement('w', 'site_width_m', 100), requirement('d', 'site_depth_m', 80),
@@ -611,8 +607,10 @@ class LandBesideTheBuilding(unittest.TestCase):
         self.assertEqual([(s['code'], s['severity']) for s in soft], [('PLOT_BUILDING_EXCEEDS_ENVELOPE', 'advisory')])
         self.assertEqual(soft[0]['message'], P.DEFAULT_NOTE + 'أبعاد المبنى المؤكدة 26.5 × 31.2 م أكبر من المساحة القابلة '
                          'للبناء بعد الارتدادات 22.6 × 23.94 م. صغّر المبنى أو راجع الارتدادات.')
-        # No land stated: nothing to measure and nothing to tell.
+        # No land stated: nothing to measure and nothing to tell, neither with no site
+        # nor with the site that is the confirmed building itself.
         self.assertEqual(P.default_check({**self.model(), 'site': {}}, 'عمارة', rows[2:]), ([], []))
+        self.assertEqual(P.default_check(self.model(), 'عمارة سكنية، 4 أدوار، شقتين في كل دور', rows[2:]), ([], []))
 
 
 class BackYardDoor(unittest.TestCase):
