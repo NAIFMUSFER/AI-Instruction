@@ -9,6 +9,11 @@
  *   3) انتظر حتى تُطبع الجداول (يولّد نموذجين: فيلا، وفيلا بدون مصعد).
  *
  * لا يعدّل الكود ولا الهندسة — يقرأ الواجهة ويلتقط ملف JSON المُصدَّر فقط.
+ *
+ * الحكم ثلاثيّ: VERIFIED فقط إن كانت كل الفحوص PASS؛ PARTIAL إن بقي فحصٌ PARTIAL
+ * بلا FAIL؛ وإلّا FAILED. وكل توليد يُنتظر تقريره **الجديد**: يُمسح صندوق التقرير
+ * قبل النقر (كما يمسحه التطبيق نفسه)، فلا يُقرأ تقرير توليدٍ سابق على أنه نتيجة
+ * هذا التوليد. وجود canvas لا يُثبت أن المشهد يُرسَم، فلا يُدَّعى ذلك هنا.
  * ============================================================================= */
 (async () => {
   const VILLA = 'فيلا دورين، الدور الأرضي يحتوي على مجلس وصالة ومطبخ وغرفة ضيوف وحمامين، ' +
@@ -26,15 +31,18 @@
   const txt = () => ($('reportBox') ? $('reportBox').innerText : '');
 
   async function generate(prompt, useAI) {
+    // التقرير السابق ليس نتيجة هذا التوليد: يُمسح الصندوق ثم يُنتظر تقريرٌ جديد.
+    // مهلةٌ بلا تقرير جديد تعيد '' — لا نصّ التوليد السابق.
+    if ($('reportBox')) $('reportBox').innerHTML = '';
     $('descText').value = prompt;
     const btn = useAI ? $('genLLM') : $('genText');
     btn.click();
     // انتظر ظهور التقرير (حتى 90 ثانية لمسار الذكاء)
     for (let i = 0; i < (useAI ? 180 : 30); i++) {
       await wait(500);
-      if (txt().trim()) break;
+      if (txt().trim()) return txt();
     }
-    return txt();
+    return '';
   }
 
   // يلتقط ملف JSON المُصدَّر دون تنزيله فعلياً
@@ -107,6 +115,8 @@
   // 9) الاستبعاد
   console.log('%c▶ توليد الفيلا «بدون مصعد»…', 'font-weight:bold');
   const rep2 = await generate(VILLA_NO_LIFT, false);
+  if (!rep2.trim()) rec('Second report appeared (villa without lift)', 'FAIL',
+                        'لم يظهر تقرير جديد للتوليد الثاني');
   const excOk = /مُستبعَد/.test(rep2) && /مصعد/.test(rep2.slice(rep2.indexOf('مُستبعَد')));
   const notAdded = !/أضافه النظام تلقائياً[\s\S]*مصعد/.test(rep2);
   rec('Exclusion preserved (elevator EXCLUDED, not auto-added)',
@@ -114,15 +124,23 @@
 
   // 13) انحدار التشغيل
   rec('ACS.ready === true', (window.ACS && window.ACS.ready === true) ? 'PASS' : 'FAIL', String(window.ACS && window.ACS.ready));
-  rec('3D canvas present / renders', document.querySelector('canvas') ? 'PASS' : 'FAIL',
+  // canvas موجود لا يعني مشهداً مرسوماً — الرسم يُقاس في مجموعات المتصفّح لا هنا.
+  rec('3D canvas present (rendering not checked)', document.querySelector('canvas') ? 'PASS' : 'FAIL',
       document.querySelectorAll('canvas').length + ' canvas');
   rec('Engine warning hidden', ($('engineWarn') && getComputedStyle($('engineWarn')).display === 'none') ? 'PASS' : 'FAIL', '');
 
   console.table(R);
   const fails = R.filter(r => r.status === 'FAIL');
+  const partial = R.filter(r => r.status === 'PARTIAL');
+  // VERIFIED لا يُطبع وفي الجدول فحصٌ PARTIAL: ما لم يُتحقَّق منه ليس ناجحاً.
   console.log(fails.length
     ? '%c✗ FAILED CHECKS: ' + fails.map(f => f.check).join(' | ')
-    : '%c✓ PROVENANCE INTEGRITY = VERIFIED (all checks passed in production)',
-    'font-weight:bold;color:' + (fails.length ? '#ef4444' : '#22c55e'));
+      + (partial.length ? '  ·  PARTIAL: ' + partial.map(f => f.check).join(' | ') : '')
+    : partial.length
+      ? '%c◐ PROVENANCE INTEGRITY = PARTIAL — not verified: '
+        + partial.map(f => f.check).join(' | ')
+      : '%c✓ PROVENANCE INTEGRITY = VERIFIED (all checks passed in production)',
+    'font-weight:bold;color:' + (fails.length ? '#ef4444'
+      : partial.length ? '#f59e0b' : '#22c55e'));
   console.log('انسخ الجدول أعلاه وأرسله لإغلاق البوابة.');
 })();

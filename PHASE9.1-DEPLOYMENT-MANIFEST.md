@@ -1,3 +1,5 @@
+> **Historical — not current build guidance.** The current build is `tools/netlify-build.sh` (frontend) and the `Dockerfile` (engine).
+
 # Phase 9.1 — Deployment Manifest
 
 **Repository state:** end of Phase 9.1 — Professional Visual Quality & Real-Time PBR

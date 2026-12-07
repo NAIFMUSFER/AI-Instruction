@@ -385,6 +385,64 @@ chk('the vendor reason no longer counts es-module-shims among the vendored '
     bool(_vendor_files)
     or 'no longer vendored' in V['reason'], (V.get('reason') or '')[:120])
 
+# review 99: سطر «public/vendor is empty in this sandbox» كان ثابتاً في
+# not_measured_here، فبقي والتقرير نفسه يعدّ مئات الملفّات المقيسة في vendor.
+_vendor_lines = [x for x in R['not_measured_here'] if 'vendored library' in x]
+chk('not_measured_here lists vendored library sizes if and only if the vendor '
+    'section did not measure them',
+    bool(_vendor_lines) == (V.get('total_bytes') is None),
+    'vendor total=%r lines=%r' % (V.get('total_bytes'), _vendor_lines))
+chk('no line of the report calls public/vendor empty while files were measured',
+    V.get('total_bytes') is None
+    or not any('empty' in x for x in R['not_measured_here']),
+    R['not_measured_here'])
+import importlib.util as _ilu                                       # noqa: E402
+_spec = _ilu.spec_from_file_location('bundle_report_tool', TOOL)
+BR = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(BR)
+_measured = BR.not_measured_list({'present': True, 'empty': False,
+                                  'total_bytes': 10, 'files': []})
+_absent = BR.not_measured_list({'present': False, 'total_bytes': None})
+_empty = BR.not_measured_list({'present': True, 'empty': True,
+                               'total_bytes': None})
+chk('… for each vendor state: measured → no vendor line; absent → "not '
+    'populated"; empty → "empty"',
+    not any('vendored library' in x for x in _measured)
+    and any('not populated' in x for x in _absent if 'vendored library' in x)
+    and any('is empty' in x for x in _empty if 'vendored library' in x),
+    (_measured, _absent, _empty))
+
+print('\n  -- the connected workspace breakdown sums the labels its assets carry --')
+# review 84: lazy_javascript_bytes summed a 'lazy-module' label that no asset
+# carries — the signed-in 3D viewer modules are labelled 'viewer-route' — so it
+# was always 0.
+CW = R['connected_workspace']
+_cw_assets = CW['assets']
+_cw_labels = {'initial-module': 'initial_javascript_bytes',
+              'viewer-route': 'lazy_javascript_bytes',
+              'initial-css': 'additional_css_bytes'}
+chk('every connected-workspace asset carries a label one of the three sums '
+    'reads', all(a['loaded'] in _cw_labels for a in _cw_assets),
+    sorted({a['loaded'] for a in _cw_assets}))
+for _label, _key in sorted(_cw_labels.items()):
+    _want = sum(a['bytes'] for a in _cw_assets if a['loaded'] == _label)
+    chk('%s equals the bytes of the %r assets (%d) and is not zero'
+        % (_key, _label, _want), CW[_key] == _want > 0,
+        '%r vs %r' % (CW[_key], _want))
+chk('the three sums account for every asset byte',
+    CW['initial_javascript_bytes'] + CW['lazy_javascript_bytes']
+    + CW['additional_css_bytes'] == sum(a['bytes'] for a in _cw_assets))
+_loaded_by_path = {m['path']: m['loaded'] for m in J['modules']}
+chk("the 'viewer-route' assets are the 3D viewer route's own modules and the "
+    "'initial-module' assets are loaded eagerly, by the measured graph",
+    all(_loaded_by_path.get(a['path']) == 'viewer-route'
+        and a['path'] in J['viewer_route_modules']
+        for a in _cw_assets if a['loaded'] == 'viewer-route')
+    and all(_loaded_by_path.get(a['path']) == 'eager'
+            for a in _cw_assets if a['loaded'] == 'initial-module'),
+    [(a['path'], a['loaded'], _loaded_by_path.get(a['path']))
+     for a in _cw_assets])
+
 # ═══════════════════════════════════════ ج · الميزانية مُحقَّقة لا مُعلَنة ═══
 print('\n== ج · THE BUDGET IS DECLARED *AND* MET, BOTH COMPUTED ==')
 B = R['budget']

@@ -312,10 +312,12 @@ engineering authority of its own:
 - An external material name is not evidence of fire resistance, a structural
   grade, or compliance.
 
-`acs_compiler.py` is a separate offline tool: Building JSON → glTF 2.0, with a
-built-in glTF writer (numpy only) and layered node names
-(`LAYER|F<level>|<room>|<detail>`). It is deployed nowhere by design and is run
-from the command line.
+`acs_compiler.py` compiles Building JSON → glTF 2.0, with a built-in glTF writer
+(numpy only) and layered node names (`LAYER|F<level>|<room>|<detail>`). It runs
+from the command line, and it is also copied into the engine image (`Dockerfile`),
+where `tools/acs_plan_handoff.py` imports it on demand to derive the artifacts of
+an approved, frozen revision. The plan routes never import it at start-up; the
+`Dockerfile` asserts that.
 
 ---
 
@@ -466,9 +468,9 @@ python3 -m http.server 8080 --directory public
 ```
 
 Node is needed only for the JavaScript suites and the browser harnesses:
-`npm ci` installs `playwright`. The repository currently commits `node_modules`
-(playwright and playwright-core only) so browser runs work without network — see
-the note in `.gitignore`.
+`npm ci` installs `playwright` from `package-lock.json`. `node_modules` is not
+committed — `.gitignore` excludes it ("Never commit node_modules") — so a fresh
+checkout needs `npm ci`, with network, before any browser run.
 
 Without `public/vendor` the page loads, the login card works and the panel
 works, but the 3D viewport does not — the page shows its engine banner
@@ -848,8 +850,18 @@ contain no reference to `ANTHROPIC_API_KEY` or `ACS_REDIS_URL`; this is asserted
 statically by `tests/remediation/test_build_metadata.py`. `.gitignore` excludes
 `.env` and `.env.*` while allowing `.env.example`.
 
-Not part of the security model, stated plainly: **there is no user
-authentication and no authorization.** The login card is cosmetic and local.
+### Authentication and authorization
+
+Sign-in is real. The login card signs in through Supabase Auth (Google, email
+sign-in and sign-up); guest mode stays local to the browser. On the backend,
+`acs_auth.py` admits the cost-bearing routes (`/v1/understand`, `/v1/edit`,
+`/v1/understand/image`, `/v1/understand/pdf`) only with a verified access token
+and fails closed: production may not run with authentication off, and
+`render.yaml` sets `ACS_AUTH_MODE=oidc` with `ACS_AUTH_PROVIDER=supabase`, which
+verifies the token against the project's `/auth/v1/user`. Authorization lives in
+the database: every one of the 11 ACS tables created by `supabase/migrations/`
+(eight in `public`, three in `acs_private`) has row-level security enabled, and
+project access goes through `acs_project_members`.
 
 ---
 
@@ -998,8 +1010,9 @@ reads, and — statically, with `ast` — that `/version` and `/health` exist, t
 - **`public/vendor` is build-time only.** It is not committed. A bare checkout
   served statically shows the 3D-engine banner instead of a viewport, and every
   Three.js-dependent behaviour is unverifiable in such a checkout.
-- **No authentication and no server-side persistence.** The login card is local.
-  Any deployment is effectively public and is protected only by rate limiting.
+- **Guest mode has no account and no server-side persistence.** It works locally
+  in the browser. Signed-in work is stored in Supabase behind authentication and
+  row-level security (§16).
 - **`tests/remediation/run_all.sh` does not currently complete** in this checkout
   (see §14): one suite fails and several referenced suites do not exist yet.
 - **No regulatory or compliance claim is made anywhere in this system.** The
@@ -1010,12 +1023,11 @@ reads, and — statically, with `ast` — that `/version` and `/health` exist, t
 
 ## 20. Production verification procedure
 
-The intended entry point is `tests/production/run_all.sh`.
-
-**Status: that runner does not exist in this checkout** — `tests/production/` is
-absent; it is being written separately. Everything below describes the procedure
-it is meant to drive and the targets it must measure. None of it has been
-executed here. **NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED.**
+The entry point is `tests/production/run_all.sh`, which drives
+`tests/production/verify_live.py`, `tests/production/verify_live_browser.js` and
+`tests/production/validate_evidence.py`. It measures the live deployments, so it
+needs network egress; none of it has been executed from this sandbox.
+**NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED.**
 
 ### Targets
 

@@ -488,26 +488,50 @@ def main():
     print("\n== ي · المسار الموزّع على خادم Redis حقيقيّ ==")
     import subprocess
     import lib_resp_client as RC
-    port = 6399
     proc = None
+    redis_ran = False
     try:
-        proc = subprocess.Popen(
-            ["redis-server", "--port", str(port), "--save", "",
-             "--appendonly", "no", "--daemonize", "no"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        client = None
-        for _ in range(50):
-            try:
-                c = RC.RespClient(port=port)
-                c.ping()
-                client = c
-                break
-            except Exception:                                   # noqa: BLE001
-                time.sleep(0.1)
-        if client is None:
-            raise RuntimeError("redis-server did not come up")
+        # منفذٌ حرّ لا 6399 الثابت، ولا FLUSHDB قبل إثبات أنّ المجيب خادمنا.
+        proc, client, port = RC.start_private_server()
+        redis_ran = True
+        RC.assert_own_server(client, proc)
         client.flushdb()
         chk("خادم Redis حقيقيّ يستجيب", client.ping() == "PONG")
+        chk("وهو الخادم الذي شغّله الاختبار نفسه (pid مطابق، منفذ حرّ)",
+            client.server_pid() == proc.pid,
+            "pid %s / port %d" % (client.server_pid(), port))
+
+        # الشاهد على العطل القديم: خادم المطوّر يجيب على منفذ، وخادم
+        # الاختبار المطلوب على المنفذ نفسه يخرج لعجزه عن الربط. الحارس يرفض
+        # المسح، وبيانات المطوّر باقية.
+        dev_proc, dev_client, dev_port = RC.start_private_server()
+        try:
+            dev_client.command("SET", "developer:key", "keep-me")
+            clash = subprocess.Popen(
+                ["redis-server", "--port", str(dev_port), "--bind",
+                 "127.0.0.1", "--save", "", "--appendonly", "no",
+                 "--daemonize", "no"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                clash.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                clash.terminate()
+                clash.wait(timeout=10)
+            refused = []
+            for owner in (clash, proc):
+                try:
+                    RC.assert_own_server(dev_client, owner)
+                except RC.NotOurServer:
+                    refused.append(owner)
+            chk("خادمٌ آخر على المنفذ → الحارس يرفض المسح "
+                "(خادم اختبار خرج، أو pid لا يطابق)",
+                refused == [clash, proc], "%d of 2 refused" % len(refused))
+            chk("وبيانات ذلك الخادم باقية لم تُمسح",
+                dev_client.get("developer:key") == b"keep-me")
+        finally:
+            dev_client.close()
+            dev_proc.terminate()
+            dev_proc.wait(timeout=10)
         back = RL.RedisBackend(client, prefix="acs:test:")
         chk("والواجهة الخلفية تُعلن نفسها موزّعة", back.distributed is True)
         chk("وهي سليمة", bool(back.healthy()))
@@ -529,6 +553,7 @@ def main():
 
         # الذرّية تحت تزامن حقيقيّ من خيوط متعدّدة.
         import threading
+        RC.assert_own_server(client, proc)
         client.flushdb()
         pool = [RL.RateLimiter(backend=RL.RedisBackend(
             RC.RespClient(port=port), prefix="acs:test:"),
@@ -590,7 +615,9 @@ def main():
                 pass
 
     print("\n" + "─" * 62)
-    print("SCOPE: real asyncio loop · real shipped validators · real redis-server.")
+    print("SCOPE: real asyncio loop · real shipped validators · %s."
+          % ("real redis-server" if redis_ran
+             else "redis-server NOT VERIFIED (not installed)"))
     print("       FastAPI/uvicorn routing is NOT exercised by this probe.")
     print("EVENT LOOP AND RATE-LIMIT DECISION: %d passed, %d failed" % (p[0], f[0]))
     if f[0]:

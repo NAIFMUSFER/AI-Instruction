@@ -145,7 +145,7 @@ hostile query can never be turned into an unbounded cell enumeration, and the in
 speed-up it did not deliver.
 
 Measured on the benchmark fixtures, a local query on a 10,158-object model returns 34 candidates out
-of 8,140 indexed entries — a 99.8 % reduction, demonstrated by the benchmark rather than asserted
+of 8,140 indexed entries — a 99.6 % reduction, demonstrated by the benchmark rather than asserted
 in prose.
 
 ---

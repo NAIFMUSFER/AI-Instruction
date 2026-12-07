@@ -539,7 +539,7 @@ rediscover it.
   confirms each lazy module is the target of exactly one dynamic `import()`,
   that every specifier is a static string, and that `panels-entry.js` is the
   only module that fetches one.
-* `tests/remediation/test_bundle_report.py` — 94 assertions. An independent
+* `tests/remediation/test_bundle_report.py` — 103 assertions. An independent
   witness recomputes the static closure from `main.js`, reads
   `tools/frontend_lazy.txt` itself, and fails if the declared set and the
   measured set disagree in either direction. It also checks
@@ -2240,10 +2240,10 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **56,152 B** |
-| first-party JavaScript, all modules | **3,685,230 B in 76 modules** |
+| first-party JavaScript, all modules | **3,685,237 B in 76 modules** |
 | account/sign-in entry (static modules + boot) | **790,332 B** |
 |   of which core modules | **709,607 B in 23 modules** |
-| additional when the local guest studio is entered | **2,098,242 B in 36 modules** |
+| additional when the local guest studio is entered | **2,098,249 B in 36 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **456,457 B in 9 modules** |
 | optional panels, after local studio entry | **477,261 B in 6 modules** |
 | share of first-party JS deferred from account entry | **78.6 %** |

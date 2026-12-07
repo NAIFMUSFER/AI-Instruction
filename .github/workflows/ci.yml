@@ -211,7 +211,8 @@ jobs:
                    tests/remediation/test_bundle_extractor.js \
                    tests/remediation/test_transport_errors.js \
                    tests/remediation/test_opening_identity_parity.js \
-                   tests/remediation/test_guest_import_wait.cjs
+                   tests/remediation/test_guest_import_wait.cjs \
+                   tests/remediation/test_verify_provenance_script.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:

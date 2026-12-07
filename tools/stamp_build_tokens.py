@@ -12,7 +12,14 @@ window.ACS_BUILD_INFO انتقل مع بقيّة السكربتات الكلاس
 
     python3 tools/stamp_build_tokens.py                 # يستبدل في مكانه
     python3 tools/stamp_build_tokens.py --check         # يتحقّق فقط (بلا كتابة)
+    python3 tools/stamp_build_tokens.py --require-stamped
+                                                        # كـ--check، لكن بقاء رمز
+                                                        # نائب يُسقطه (exit 1)
     python3 tools/stamp_build_tokens.py --restore       # يعيد الرموز النائبة
+
+--check وحده يخرج 0 والرموز باقية: نسخةٌ محلّية بلا هوية تقول ذلك بصراحة،
+وهذا ليس عطلاً. أمّا البناء المنشور (tools/netlify-build.sh) فيستعمل
+--require-stamped: نشرٌ يخرج UNPROVENANCED إلى الإنتاج عطلُ بناء لا تحذير.
 
 مصدر القيم هو acs_build_info.build_info()، فالخادوم والواجهة يعلنان النسخة نفسها.
 حتمية: مع ضبط SOURCE_DATE_EPOCH يخرج الطابع الزمني نفسه في كل مرّة.
@@ -53,6 +60,8 @@ def main():
     # --target هو الاسم الصحيح؛ --page يبقى مرادفاً لأجل النداءات القديمة
     ap.add_argument("--target", "--page", dest="target", default=TARGET)
     ap.add_argument("--check", action="store_true")
+    # تحقّقٌ بلا كتابة كـ--check، غير أنّ الرمز النائب الباقي فشلٌ لا تحذير.
+    ap.add_argument("--require-stamped", action="store_true")
     ap.add_argument("--restore", action="store_true")
     args = ap.parse_args()
 
@@ -62,9 +71,15 @@ def main():
     text = read(args.target)
     vals = values()
 
-    if args.check:
+    if args.check or args.require_stamped:
         present = [t for t in TOKENS if t in text]
         if present:
+            if args.require_stamped:
+                print("✗ build tokens NOT substituted in %s: %s"
+                      % (TARGET_REL, ", ".join(present)))
+                print("  a published build must be stamped — this build would "
+                      "ship a frontend that declares itself UNPROVENANCED")
+                return 1
             print("build tokens NOT substituted in %s: %s"
                   % (TARGET_REL, ", ".join(present)))
             print("the frontend will declare itself UNPROVENANCED — this is "

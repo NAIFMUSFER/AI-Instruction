@@ -45,6 +45,35 @@ const ATTACK_KEYS = ['inline_script', 'eval', 'function_constructor',
   'javascript_url', 'external_script', 'inline_event_handler',
   'data_url_script', 'blob_script'];
 
+/* --------------------------------------------- الحكم النهائيّ ------------ */
+/* دالّة صرفة تُختبر وحدها (tests/remediation/test_csp_probe_verdict.js).
+   كان الحكم يطبع «all eight attack classes BLOCKED» ويخرج 0 حتى حين لم
+   يُقَس صنفٌ واحد (كلّها NOT VERIFIED). صنفٌ لم يُقَس ليس نجاحاً: سطر النجاح
+   لا يُطبع إلّا إن قيست الثمانية كلّها BLOCKED وكان الإقلاع بلا مخالفات. */
+function probeVerdict(attacks, unexpected) {
+  attacks = attacks || {};
+  const executed = ATTACK_KEYS.filter(function (k) { return attacks[k] === 'EXECUTED'; });
+  const unverified = ATTACK_KEYS.filter(function (k) {
+    return attacks[k] !== 'EXECUTED' && attacks[k] !== 'BLOCKED';
+  });
+  let headline, exitCode;
+  if (executed.length || unexpected > 0) {
+    exitCode = 1;
+    headline = 'CSP BROWSER PROBE: FAILED — the deployed policy does not hold.';
+  } else if (unverified.length) {
+    exitCode = 1;
+    headline = 'CSP BROWSER PROBE: FAILED — NOT VERIFIED: ' + unverified.length
+      + ' of ' + ATTACK_KEYS.length + ' attack classes were not measured ('
+      + unverified.join(', ') + '). Nothing is claimed blocked.';
+  } else {
+    exitCode = 0;
+    headline = 'CSP BROWSER PROBE: all eight attack classes BLOCKED, boot produced '
+      + '0 CSP violations.';
+  }
+  return { executed: executed, unverified: unverified, exitCode: exitCode,
+    ok: exitCode === 0, headline: headline };
+}
+
 /* --------------------------------------------- السياسة من ملفّ النشر ------ */
 function deployedCSP() {
   const nt = fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8');
@@ -642,9 +671,10 @@ async function main() {
     return f.url.indexOf(extOrigin) === 0;
   }).map(function (f) { return f.error; });
 
-  const executed = ATTACK_KEYS.filter(function (k) { return attacks[k] === 'EXECUTED'; });
-  const unverified = ATTACK_KEYS.filter(function (k) { return attacks[k] === 'NOT VERIFIED'; });
   const unexpected = bootViolations.length;
+  const verdict = probeVerdict(attacks, unexpected);
+  const executed = verdict.executed;
+  const unverified = verdict.unverified;
 
   const out = {
     status: 'MEASURED',
@@ -773,9 +803,7 @@ async function main() {
   console.log('  written: ' + path.relative(ROOT, OUTFILE));
 
   /* ── الحكم ─────────────────────────────────────────────────────────── */
-  let bad = false;
   if (executed.length) {
-    bad = true;
     executed.forEach(function (k) {
       console.log('\nKNOWN-WEAKNESS · CSP-' + k.toUpperCase().replace(/_/g, '-')
         + ' · the attack class `' + k + '` EXECUTED under the deployed policy '
@@ -784,7 +812,6 @@ async function main() {
     });
   }
   if (unexpected > 0) {
-    bad = true;
     console.log('\nKNOWN-WEAKNESS · CSP-BOOT-VIOLATION · a normal boot of the '
       + 'shipped page produced ' + unexpected + ' CSP violation(s). Either the '
       + 'page still needs something the policy forbids, or the policy is wrong. '
@@ -798,19 +825,19 @@ async function main() {
   }
   if (unverified.length) {
     console.log('\nNOT VERIFIED: ' + unverified.join(', ') + ' — the probe could '
-      + 'not obtain a measurement for these attack classes. They are neither '
-      + 'passed nor failed.');
+      + 'not obtain a measurement for these attack classes. An attack class '
+      + 'that was not measured is not a pass: the probe fails.');
   }
   console.log('');
-  if (bad) {
-    console.log('CSP BROWSER PROBE: FAILED — the deployed policy does not hold.');
-    process.exit(1);
-  }
-  console.log('CSP BROWSER PROBE: all eight attack classes BLOCKED, boot produced '
-    + '0 CSP violations.');
+  console.log(verdict.headline);
+  if (!verdict.ok) process.exit(verdict.exitCode);
 }
 
-main().catch(function (e) {
-  console.error('CSP BROWSER PROBE FAILED: ' + ((e && e.stack) || e));
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch(function (e) {
+    console.error('CSP BROWSER PROBE FAILED: ' + ((e && e.stack) || e));
+    process.exit(1);
+  });
+} else {
+  module.exports = { probeVerdict: probeVerdict, ATTACK_KEYS: ATTACK_KEYS };
+}
