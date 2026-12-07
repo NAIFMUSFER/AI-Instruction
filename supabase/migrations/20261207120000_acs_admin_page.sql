@@ -1,4 +1,4 @@
--- NOT APPLIED BY THIS BRANCH: the general manager applies it.
+-- Applied to production (Supabase) on 2026-12-07 by the general manager, before this branch merged.
 --
 -- ACS 2026-12-07: the owner's private admin page (public/admin/, acs_admin.py):
 -- what is left of the Anthropic balance, and the details behind it.
