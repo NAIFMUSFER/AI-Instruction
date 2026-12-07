@@ -179,6 +179,47 @@ class DeleteAccount(unittest.TestCase):
         self.assertEqual((status, body["error"]["code"]), (409, "PROJECT_BUSY"))
         self.assertNotIn("/rest/v1/rpc/acs_delete_my_account", up.paths())
 
+    def test_a_project_refused_after_another_was_deleted_says_what_went_and_what_is_left(self):
+        """Review 31: the second project was busy after the first was deleted, and the
+        owner read «لم يُحذف شيء»."""
+        up = Upstream(busy={Q})
+        status, body = call(up, {"action": "delete_account", "confirm": "delete-my-account"})
+        self.assertEqual([p["p_project"] for _, path, p in up.calls if path == "/rest/v1/rpc/acs_delete_project"], [P])
+        self.assertEqual((status, body["error"]["code"]), (409, "PROJECT_BUSY"), "the reason is kept")
+        self.assertEqual((body["account_deleted"], body["projects_deleted"], body["projects_left"]), (False, 1, 1))
+        message = body["error"]["message"]
+        self.assertNotIn("لم يُحذف شيء", message, "never that nothing was deleted")
+        self.assertIn("حُذف بعض مشاريعك (1 من 2)", message)
+        self.assertIn("لم يُحذف الباقي (1) ولا الحساب نفسه", message)
+        self.assertIn("تصميم أو توليد جارٍ", message)
+        self.assertIn("احذف الحساب مرة أخرى", message, "deleting the account again resumes")
+        # Any other refusal of a later project says the same of what went before it.
+        first_ok = Upstream()
+        first_ok.storage_calls = 0
+        original = first_ok.__call__
+
+        def storage_fails_second(method, path, payload=None, token=None, prefer=None):
+            if path == "/storage/v1/object/acs-plan-sources":
+                first_ok.storage_calls += 1
+                if first_ok.storage_calls > 1:
+                    first_ok.calls.append((method, path, payload))
+                    return 500, {"error": "x"}
+            return original(method, path, payload=payload, token=token, prefer=prefer)
+        with patch.object(G, "_request", storage_fails_second):
+            status, body = G._projects("session", {"action": "delete_account", "confirm": "delete-my-account"})
+        self.assertEqual((status, body["error"]["code"]), (503, "PROJECT_FILES_REMAIN"))
+        self.assertEqual((body["projects_deleted"], body["projects_left"]), (1, 1))
+        self.assertTrue(body["error"]["message"].endswith(G.ACCOUNT_PARTLY_RETRY), body["error"]["message"])
+        self.assertNotIn("لم يُحذف شيء", body["error"]["message"])
+
+    def test_the_first_project_refused_still_says_nothing_was_deleted(self):
+        up = Upstream(busy={P})
+        status, body = call(up, {"action": "delete_account", "confirm": "delete-my-account"})
+        self.assertEqual((status, body["error"]["code"]), (409, "PROJECT_BUSY"))
+        self.assertIn("لم يُحذف شيء", body["error"]["message"], "true: nothing was deleted")
+        self.assertNotIn("projects_deleted", body)
+        self.assertNotIn("/rest/v1/rpc/acs_delete_project", up.paths())
+
     def test_what_would_hold_the_account_is_asked_before_any_project_is_deleted(self):
         """Review 2026-11-30 (#14): a render in someone else's project failed the
         account's deletion (23503) after its own projects were already gone."""

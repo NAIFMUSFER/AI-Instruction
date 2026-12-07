@@ -323,6 +323,63 @@ class Fallback(unittest.TestCase):
         self.assertTrue(d["degraded"], "fail closed stays fail closed")
         self.assertEqual(len(store.calls), 1)
 
+    def test_a_request_the_shared_counters_refuse_spends_nothing_in_the_process(self):
+        """Review 60: the in-process hour, day and platform day were spent before
+        the shared counters refused, so a refused member used up the process's
+        day and a guest on the same process was refused for nothing served."""
+        class Refusing:
+            def check(self, store, identity, kind, limits):
+                return False, 3600, RL.SCOPE_GEN_DAY
+
+        limits = dict(RL.DEFAULT_LIMITS, global_day=2)
+        lim = RL.RateLimiter(backend=RL.MemoryBackend(), limits=limits, fail_policy=RL.FAIL_CLOSED,
+                             shared=Refusing())
+        member = "actor:" + ACTOR
+        for i in range(30):
+            d = lim.check(member, "gen", now=HOUR0 + i, store=MemberStore(Database(HOUR0)))
+            self.assertEqual((d["allowed"], d["scope"]), (False, RL.SCOPE_GEN_DAY))
+        for _ in range(3):
+            self.assertFalse(lim.check(member, "edit", now=HOUR0 + 40, store=MemberStore(Database(HOUR0)))["allowed"])
+        for scope, who in ((RL.SCOPE_GEN_HOUR, member), (RL.SCOPE_GEN_DAY, member),
+                           (RL.SCOPE_EDIT_HOUR, member), (RL.SCOPE_GLOBAL_DAY, "")):
+            self.assertEqual(lim.peek(scope, who, now=HOUR0 + 60), 0, scope + " spent by a refused request")
+        guest = [lim.check("203.0.113.9", "gen", now=HOUR0 + 60)["allowed"] for _ in range(3)]
+        self.assertEqual(guest, [True, True, False], "the platform's in-process day is whole for a guest")
+
+    def test_an_admitted_request_is_spent_once_in_each_place(self):
+        db = Database(HOUR0 + 30)
+        lim = limiter()
+        for _ in range(3):
+            self.assertTrue(lim.check("actor:" + ACTOR, "gen", now=db.now, store=MemberStore(db))["allowed"])
+        self.assertEqual((lim.peek(RL.SCOPE_GEN_HOUR, "actor:" + ACTOR, now=db.now),
+                          lim.peek(RL.SCOPE_GEN_DAY, "actor:" + ACTOR, now=db.now),
+                          lim.peek(RL.SCOPE_GLOBAL_DAY, now=db.now)), (3, 3, 3))
+        self.assertEqual((db.count("gen_hour", "actor:" + ACTOR), db.count("global_day", "ALL")), (3, 3))
+        # Refused in the process: spent there as it always was (the hour, not the
+        # day it stopped at), and the shared counters are not asked.
+        tight = limiter(dict(RL.DEFAULT_LIMITS, gen_day=1))
+        store = MemberStore(db)
+        tight.check("actor:" + OTHER, "gen", now=db.now, store=MemberStore(db, OTHER))
+        refused = tight.check("actor:" + OTHER, "gen", now=db.now, store=store)
+        self.assertEqual((refused["allowed"], refused["scope"]), (False, RL.SCOPE_GEN_DAY))
+        self.assertEqual(store.calls, [])
+        self.assertEqual((tight.peek(RL.SCOPE_GEN_HOUR, "actor:" + OTHER, now=db.now),
+                          tight.peek(RL.SCOPE_GEN_DAY, "actor:" + OTHER, now=db.now)), (2, 1))
+
+    def test_a_fail_open_backend_failure_is_counted_once(self):
+        class Down(RL.RateLimitBackend):
+            def hit(self, *a, **k):
+                raise RL.BackendOperationError("down")
+
+            def healthy(self):
+                return False
+        db = Database(HOUR0)
+        lim = RL.RateLimiter(backend=Down(), fail_policy=RL.FAIL_OPEN)
+        d = lim.check("actor:" + ACTOR, "gen", now=db.now, store=MemberStore(db))
+        self.assertTrue(d["allowed"] and d["degraded"])
+        self.assertEqual(lim.backend_errors()[0], 1)
+        self.assertEqual(db.count("gen_hour", "actor:" + ACTOR), 1, "the shared counters still decide")
+
     def test_without_a_store_nothing_changes(self):
         lim = limiter(dict(RL.DEFAULT_LIMITS, gen_hour=2))
         self.assertEqual([lim.check("198.51.100.7", "gen", now=HOUR0)["allowed"] for _ in range(3)],

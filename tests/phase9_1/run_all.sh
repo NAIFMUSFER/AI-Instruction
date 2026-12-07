@@ -92,6 +92,9 @@ sh "$ROOT/tests/phase9/run_all.sh" "$1"; guard $?
 step "9 · deterministic quality-layer benchmark (no FPS, no GPU, no WebGL)"
 python3 "$HERE/benchmark_pbr.py"
 
+step "9b · §25 capture verdict: an empty scene is never a verified pair (Node)"
+node "$HERE/test_capture_verdict.js"; guard $?
+
 step "10 · §25 reference captures (needs a networked machine with vendored Three.js)"
 node "$HERE/capture_reference.js" || {
   rc=$?

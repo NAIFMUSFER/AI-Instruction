@@ -213,7 +213,8 @@ jobs:
                    tests/remediation/test_transport_errors.js \
                    tests/remediation/test_opening_identity_parity.js \
                    tests/remediation/test_guest_import_wait.cjs \
-                   tests/remediation/test_verify_provenance_script.js
+                   tests/remediation/test_verify_provenance_script.js \
+                   tests/phase9_1/test_capture_verdict.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -285,6 +286,9 @@ jobs:
           # W0: أُضيف test_accessibility و csp_browser_probe — كانا خارج كل
           # الوظائف، وهذه الوظيفة الوحيدة التي تملك ما يقيسانه. والمِسبار هو
           # ما يكتب outputs/csp_probe.json الذي يمنح test_csp.js ~15 تأكيداً.
+          # Review 54: the §25 reference captures (phase 9.1) load a committed
+          # fixture per scene and fail on an empty scene; local server, no
+          # network and no paid call, about a minute here.
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "browser suites (direct)" --runner "node" \
                    tests/remediation/test_transport_browser.js \
@@ -298,7 +302,8 @@ jobs:
                    tests/remediation/test_apply_render_browser.js \
                    tests/remediation/test_scene_benchmark.js \
                    tests/remediation/test_accessibility.js \
-                   tests/remediation/csp_browser_probe.js || rc=1
+                   tests/remediation/csp_browser_probe.js \
+                   tests/phase9_1/capture_reference.js || rc=1
           bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "node-scope scene suites" \
                --runner "node tests/lib/run.js" \

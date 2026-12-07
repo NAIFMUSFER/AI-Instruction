@@ -199,16 +199,30 @@ def main():
             sql += policy("r", actor, obj, allowed, who + (" reads" if allowed else " cannot read") + " a stored designer file")
         sql += policy("r", VIEWER, Q + "/" + JOB_Q + "/manifest.json", False,
                       "a member of one project cannot read the designs of another")
+        # Review 65: the designer's names are stored only by the member who ran
+        # the job (EDITOR ran job ...0001 of P, OWNER ran ...0002); any member
+        # stored them before, the manifest of another member's design included.
+        mine, theirs = P + "/aaaaaaaa-aaaa-4aaa-8aaa-000000000002/", P + "/aaaaaaaa-aaaa-4aaa-8aaa-000000000001/"
         for actor, name, allowed, label in (
-                (OWNER, obj, True, "the owner stores a deliverable"),
-                (EDITOR, manifest, True, "an editor stores the manifest"),
-                (VIEWER, obj, False, "a viewer cannot store a designer file"),
-                (STRANGER, obj, False, "a stranger cannot store a designer file"),
-                (OWNER, M.MISSING + "/" + JOB + "/file_model00000001", False, "nobody stores under a project they are not in"),
-                (OWNER, P + "/" + JOB + "/model.glb", False, "a file name is not an object name"),
-                (OWNER, P + "/" + JOB + "/manifest.json.bak", False, "only manifest.json is named so"),
-                (OWNER, P + "/" + JOB + "/sub/file_model00000001", False, "no deeper folders"),
-                (OWNER, P + "/" + JOB + "/../x", False, "no path segments"),
+                (OWNER, mine + "file_model00000001", True, "the owner stores a deliverable of a job they ran"),
+                (EDITOR, theirs + "manifest.json", True, "an editor stores the manifest of a job they ran"),
+                (EDITOR, theirs + "file_model00000001", True, "and its deliverables"),
+                (OWNER, theirs + "manifest.json", False, "the owner cannot store the manifest of a job an editor ran"),
+                (OWNER, theirs + "file_model00000001", False, "nor one of its deliverables"),
+                (EDITOR, mine + "manifest.json", False, "an editor cannot store the manifest of a job the owner ran"),
+                (OWNER, manifest, False, "nobody stores a designer file for a job that is not in the project"),
+                (OWNER, Q + "/aaaaaaaa-aaaa-4aaa-8aaa-000000000002/file_model00000001", False,
+                 "the files of a job sit under its own project"),
+                (EDITOR, theirs + "capture", True, "the photoreal names stay as they were for an editor"),
+                (OWNER, theirs + "video.mp4", True, "and for the owner"),
+                (VIEWER, mine + "file_model00000001", False, "a viewer cannot store a designer file"),
+                (STRANGER, mine + "file_model00000001", False, "a stranger cannot store a designer file"),
+                (OWNER, M.MISSING + "/aaaaaaaa-aaaa-4aaa-8aaa-000000000002/file_model00000001", False,
+                 "nobody stores under a project they are not in"),
+                (OWNER, mine + "model.glb", False, "a file name is not an object name"),
+                (OWNER, mine + "manifest.json.bak", False, "only manifest.json is named so"),
+                (OWNER, mine + "sub/file_model00000001", False, "no deeper folders"),
+                (OWNER, mine + "../x", False, "no path segments"),
                 (OWNER, P + "/file_model00000001", False, "every object sits in the folder of its job")):
             sql += policy("a", actor, name, allowed, label)
         sql += policy("a", OWNER, obj, False, "designer file names are refused in the plan-source bucket",
