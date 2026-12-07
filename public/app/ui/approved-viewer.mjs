@@ -11,7 +11,7 @@ import {createStaging} from '../render/staging.mjs';
 // Launch round 4: the walks' one pace and one Esc (L4-5), the visitor's tap rule for a room's
 // card (room tap), and the clear size the card shows, as the visitor's card shows it.
 import {createTapTracker} from './tap-gesture.mjs';
-import {WALK_SPEED,walkEscape} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -537,6 +537,15 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   // support: the floor the feet stand on (found at every move); feet.y eases to it.
   let support=ground?ground(feet.x,feet.z,feet.y+.05):feet.y;feet.y=support;
   const standing=()=>({x:feet.x,y:support,z:feet.z});
+  // Launch round 5: the walk begins able to walk ahead (ui/walk-rules.mjs walkHeading): facing a
+  // wall or a wardrobe nearer than the eye's WALK_SIGHT, it turns the least it must to where its
+  // strides go on, each stride met as step() meets it (keepSight, collide, the floors).
+  const stride=(at,to,heading)=>{
+    const aim=sight?keepSight(at,to,heading,sight):{x:to.x,z:to.z,blocked:false};if(aim.blocked)return null;
+    const next=collide?collide(at,{x:aim.x,z:aim.z}):{x:aim.x,z:aim.z,blocked:false};if(next.blocked)return null;
+    return {x:next.x,z:next.z,y:ground?ground(next.x,next.z,at.y):at.y};
+  };
+  yaw=walkHeading(standing(),startYaw,stride);const turned=Math.atan2(Math.sin(yaw-startYaw),Math.cos(yaw-startYaw));
   const clamp=THREE.MathUtils.clamp;
   const pad=element('div',null,stage,'cw-walk-pad');pad.setAttribute('aria-hidden','true');
   pad.style.cssText='position:absolute;right:16px;bottom:16px;z-index:3;width:116px;height:116px;border-radius:50%;background:rgba(8,16,28,.38);border:2px solid rgba(255,255,255,.6);touch-action:none;user-select:none;-webkit-user-select:none';
@@ -657,7 +666,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   place();
   return {
     get moving(){return Boolean(frame);},wake,
-    inspect:()=>({feet:feet.toArray(),floor:support,eye,yaw,pitch,speed,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
+    inspect:()=>({feet:feet.toArray(),floor:support,eye,yaw,pitch,speed,turned,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
       hint:{shown:!hint.hidden,device:hint.dataset.device,text:walkAdvice(touch).join(' · ')}}),
     stop(){
       if(frame)cancelAnimationFrame(frame);frame=0;

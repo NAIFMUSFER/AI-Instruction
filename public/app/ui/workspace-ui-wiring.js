@@ -17,7 +17,7 @@ import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../c
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
-import { WALK_SPEED, walkEscape } from './walk-rules.mjs';
+import { WALK_SPEED, walkEscape, walkHeading } from './walk-rules.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
 import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, pmrem, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
 
@@ -1576,7 +1576,14 @@ function startWalk(){
   walkState.vx=walkState.vz=walkState.vy=0; walkState.landed=false;
   camera.clearViewOffset?.();
   camera.position.set(setup.start.x, setup.feet+walkState.eye, setup.start.z);
-  walkState.yaw=setup.start.yaw; walkState.pitch=0; applyWalkCamera();
+  // Launch round 5: it begins able to walk ahead, as the other two walks (ui/walk-rules.mjs
+  // walkHeading): facing a wall nearer than the eye's 60 cm, it turns the least it must, each
+  // stride met as walkMove meets it (guestKeepSight, guestWalkStep).
+  const boxes=setup.solid(setup.feet),sight=boxes.filter(b=>b.max.y>setup.feet+walkState.eye);
+  const stride=(at,to,yaw)=>{const aim=guestKeepSight(at,to,yaw,sight);if(aim.blocked)return null;const next=guestWalkStep(at,aim,boxes);return next.blocked?null:next;};
+  walkState.yaw=walkHeading({x:setup.start.x,y:setup.feet,z:setup.start.z},setup.start.yaw,stride);
+  walkState.turned=Math.atan2(Math.sin(walkState.yaw-setup.start.yaw),Math.cos(walkState.yaw-setup.start.yaw));
+  walkState.pitch=0; applyWalkCamera();
   camera.fov=+document.getElementById('optFov').value; camera.updateProjectionMatrix();
   updateVis();
   if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:true}}));
@@ -3359,7 +3366,7 @@ window.ACS.guestViewState=guestViewState;
 // «تجوّل في عمارة تجريبية» on the first-visit card starts the walk (launch test 2026-12-02).
 window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
 window.ACS.walking=()=>walkState.active;
-window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,door:walkState.door,
+window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,turned:walkState.turned||0,door:walkState.door,
   position:camera.position.toArray(),hint:document.getElementById('walkHint')?.textContent||''});
 window.ACS.quickColourControls=o=>(o?.isMesh&&o.userData?.tag?quickColourControls(o):[]);
 window.ACS.viewportBusy=()=>walkState.active||TOOL!=='none'||noteMode;
