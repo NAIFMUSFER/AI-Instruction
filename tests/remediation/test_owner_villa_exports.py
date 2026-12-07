@@ -305,7 +305,7 @@ class RoomLabels(OwnerVilla):
     def test_labels_give_the_clear_size_and_net_area(self):
         areas = svg_texts(self.svg, "A-AREA-IDEN")
         self.assertIn("5.55 × 5.30", areas, "the kitchen between its wall faces")
-        self.assertIn("S1 · 29.41 m2", areas, "its net area")
+        self.assertIn("S1 · 29.41 م²", areas, "its net area")
         self.assertNotIn("5.75 × 5.50", areas, "a centreline size is never written without «محوري»")
         self.assertFalse(any(t.startswith("محوري") for t in areas), "no label here is a centreline one")
         kitchen = next(t for t in self.ground["tags"] if t["label"] == "مطبخ")
@@ -318,6 +318,10 @@ class RoomLabels(OwnerVilla):
         texts = [e.dxf.text for e in ezdxf.readfile(str(self.out / "ground.dxf")).modelspace().query("TEXT")]
         self.assertIn("5.55 × 5.30", texts)
         self.assertNotIn("5.75 × 5.50", texts)
+        # Round 5: the DXF writes square metres «م²» as the SVG and PDF do (it read «m2»).
+        self.assertIn("S1 · 29.41 م²", texts, "the DXF's area label")
+        self.assertIn("الأبعاد بالمتر، والمساحات بالمتر المربع (م²)", texts, "the DXF's title block")
+        self.assertFalse([t for t in texts if re.search(r"\bm2\b", t)], "no «m2» left in the DXF")
 
     def test_the_label_is_the_one_clear_size_rule(self):
         import acs_room_dimensions as RD
@@ -330,12 +334,12 @@ class RoomLabels(OwnerVilla):
 
     def test_the_schedule_says_net_and_centreline_area(self):
         texts = svg_texts(self.svg, "A-ANNO-TEXT")
-        self.assertIn("المساحة الصافية والمساحة المحورية (m2)", texts)
+        self.assertIn("المساحة الصافية والمساحة المحورية (م²)", texts)
         self.assertIn("الصافية", texts)
         self.assertIn("المحورية", texts, "the centreline column says it is centreline")
         self.assertNotIn("التصميم", texts)
-        self.assertIn("29.41 m2", texts, "the kitchen's net area")
-        self.assertIn("31.62 m2", texts, "and its centreline area, in its own column")
+        self.assertIn("29.41 م²", texts, "the kitchen's net area")
+        self.assertIn("31.62 م²", texts, "and its centreline area, in its own column")
         self.assertIn("مقاسات الغرف صافية بين أوجه الجدران · المحورية: على محاور الجدران",
                       svg_texts(self.svg, "A-ANNO-NOTE"))
 

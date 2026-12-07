@@ -46,7 +46,12 @@ import acs_report_facts as RF  # noqa: E402  (beside this file: the sandbox moun
 VERSION = 1
 OUTPUTS = "/mnt/session/outputs"
 STAMP_AR = "تصميم مبدئي للدراسة - ليس للتنفيذ أو الترخيص؛ يلزم اعتماده من مكتب هندسي مرخّص"
+# The stamp's English line stays as the smaller line under the Arabic one: the designer's
+# prompt (acs_agent_designer.STAMP_EN) promises it on every sheet and DXF block.
 STAMP_EN = "CONCEPT DESIGN - NOT FOR CONSTRUCTION OR PERMIT"
+# The title strip's first line, in Arabic as on the approved sheets (round 5: it read
+# «ACS · AI Construction Studio»); only the brand keeps its letters.
+BRAND_AR = "ACS · استوديو البناء"
 EDGES = ("N", "S", "E", "W")
 TOL = 0.0025
 SCALES = (50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000, 10000)
@@ -826,7 +831,7 @@ class Sheet:
         self.line([(sx, y0), (sx, y1)], lw=0.35, z=9)
         rule = lambda at: self.line([(sx, at), (x1, at)], lw=0.18, z=9)  # noqa: E731
         y = y1 - 5.5
-        self.text(cx, y, "ACS · AI Construction Studio", cap=1.9, color=GREY)
+        self.text(cx, y, BRAND_AR, cap=1.9, color=GREY)
         y -= 6.5
         for line in wrap(d.name, 2.7, wide, True)[:3]:
             self.text(cx, y, line, cap=2.7, bold=True)

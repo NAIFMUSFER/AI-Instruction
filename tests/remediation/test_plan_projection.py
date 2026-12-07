@@ -79,8 +79,11 @@ class ProjectionTests(unittest.TestCase):
         text = C.to_svg(self.rev, 0)
         svg = ET.fromstring(text)
         self.assertEqual(svg.attrib['role'], 'img')
-        self.assertIn('4 × 4 m', text)
-        self.assertIn('Not construction documents', text)
+        self.assertIn('4 × 4 م', text)   # round 5: the room read aloud in Arabic
+        # Round 5: the description a screen reader reads is Arabic; it still says the
+        # sheet is not for construction.
+        self.assertIn('ليست للتنفيذ', svg.find('{*}desc').text)
+        self.assertNotIn('Not construction documents', text)
         self.assertEqual(len(svg.findall('{*}g')), 2)
 
     def test_svg_model_text_is_escaped_and_xml_controls_removed(self):

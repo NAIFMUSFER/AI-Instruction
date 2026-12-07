@@ -169,9 +169,10 @@ const viewer=APP.viewerOrder(),VIEWER=new Set(viewer),EAGER=new Set(order);
 const viewerImports=[...mods['ui/connected-workspace.mjs'].matchAll(/import\('(\.\.?\/.+?)'\)/g)]
   .map(match=>path.posix.normalize(path.posix.join('ui',match[1])));
 // Six since launch round 3 (L3-8): the staging joined the route, before the viewer that uses it;
-// eight since round 4: the tap rule and the walk rules, before the viewer too.
+// eight since round 4: the tap rule and the walk rules, before the viewer too; nine since round 5:
+// the sheets' north marker for the views from above (render/north-marker.mjs), before the viewer.
 chk('3D viewer route declaration matches the workspace import() calls in order',
-    viewer.length===8&&['render/staging.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
+    viewer.length===9&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
 const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
 chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
 const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>

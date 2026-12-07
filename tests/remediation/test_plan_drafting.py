@@ -496,7 +496,7 @@ class AnnotationTests(unittest.TestCase):
     def test_dimension_text_is_metres_to_the_centimetre(self):
         self.assertEqual(D.fmt_length(3.568), "3.57")
         self.assertEqual(D.fmt_length(4.0), "4.00")
-        self.assertEqual(D.fmt_area(27.8449), "27.84 m2")
+        self.assertEqual(D.fmt_area(27.8449), "27.84 م²")
 
     def test_gross_area_is_measured_to_outer_faces(self):
         _, _, d = drafting(home())
@@ -545,10 +545,10 @@ class SheetTests(unittest.TestCase):
         for layer in ("A-WALL", "A-WALL-PATT", "A-DOOR", "A-DOOR-SWNG", "A-GLAZ", "A-ANNO-DIMS", "A-AREA-BNDY"):
             self.assertIn(layer, classes)
         text = out["svg_text"]
-        self.assertIn("Not construction documents", text)
+        self.assertIn("ليست للتنفيذ.", text, "the description a screen reader reads, in Arabic (round 5)")
         self.assertIn("1:%d" % sheet["scale"], text)
-        self.assertIn("27.84 m2", text, "net room area in the tag")
-        self.assertIn("6 × 5 m", text, "canonical axis size stays in the room description")
+        self.assertIn("27.84 م²", text, "net room area in the tag")
+        self.assertIn("6 × 5 م", text, "canonical axis size stays in the room description")
         self.assertEqual(out["drafting"]["counts"]["doors"], 4)
 
     def test_drawing_is_deterministic_and_does_not_mutate_the_model(self):
@@ -561,8 +561,76 @@ class SheetTests(unittest.TestCase):
     def test_title_block_carries_scale_units_and_disclaimer(self):
         rev = draft_revision(home())
         text = to_svg(rev, 0)
-        for needle in ("المقياس", "الأبعاد بالمتر", "NOT FOR CONSTRUCTION", "جدول المساحات", "A-101"):
+        for needle in ("المقياس", "الأبعاد بالمتر", D.CONCEPT_STAMP_AR, "جدول المساحات", "A-101"):
             self.assertIn(needle, text)
+
+    def test_round5_every_title_block_line_is_arabic(self):
+        """Round 5: the sheet said «Level 0 floor plan · 1:100», «Level 0 floor plan», «A-101 · 1 / 1»,
+        «Scale 1:100 at A3 · 1 unit = 1 m», «Dimensions in metres; areas in m2», «Revision …»,
+        «Model … Provenance …», «Drafting …», «N» and «CONCEPT PLAN - NOT FOR CONSTRUCTION -
+        COMPLIANCE NOT VERIFIED» beside the Arabic lines. Every line is Arabic now: a line with a
+        Latin word (two letters or more) says it beside Arabic words; only the brand «ACS», the
+        sheet code, the paper, the ratio, «m2» and the working hashes keep Latin letters."""
+        import re
+        rev = draft_revision(stair_home())
+        model = rev.model
+        latin_word, arabic = re.compile(r"[A-Za-z]{2,}"), re.compile(r"[\u0600-\u06FF]")
+        for level in model["levels"]:
+            p = project(rev, level["index"])
+            d = D.level_drafting(model, level["index"], p["primitives"], p["source_map"])
+            sheet = D.sheet_for(model)
+            texts = [op["text"] for op in D.sheet_ops(d, sheet, D.Paper(sheet), model=model, page_number=1,
+                                                      page_count=2, revision_id=rev.id, model_hash="m" * 64,
+                                                      provenance_hash="p" * 64, schedule=True) if op["op"] == "text"]
+            english = [t for t in texts if latin_word.search(t) and not arabic.search(t)
+                       and t != (model["meta"].get("name") or "")]
+            self.assertEqual(english, [], "a title-block line in English")
+            self.assertIn("ش", texts, "north is «ش»")
+            self.assertNotIn("N", texts)
+            self.assertIn("المقياس 1:%d" % sheet["scale"], texts, "the scale under the drawing")
+            self.assertIn("لوحة 1 من 2 · A-101", texts)
+            self.assertTrue(any(re.fullmatch(r"\d+ م", t) for t in texts), "the scale bar in metres, «م»")
+        svg = to_svg(rev, 0)
+        title = ET.fromstring(svg).find(SVG + "title").text
+        self.assertEqual(title, "مخطط الدور الأرضي · النسخة %d · ACS" % rev.number, "the tab title")
+        for english in ("floor plan", "Scale ", "Dimensions in", "NOT FOR CONSTRUCTION", "Revision ", "Provenance",
+                        "Drafting ", "Arrow: plan north", "ACS plan", "Concept floor plan", ">N<"):
+            self.assertNotIn(english, svg)
+        print("PASS round 5: every line of the sheet's title block is Arabic")
+
+    def test_round5_square_metres_and_the_rooms_read_aloud_are_arabic(self):
+        """Round 5: the sheets wrote square metres «m2» («S1 · 27.84 m2», «(m2)») where the
+        designer's sheets write «م²», and a screen reader read each room as «S1 · axis
+        rectangle 6 × 5 m (30.00 m2) · clear 5.80 × 4.80 m · net area 27.84 m2». Every area
+        is «م²» now, in the labels, the schedule and its heading, and each room is read in
+        Arabic; only its number «S1» keeps its letter."""
+        import re
+        rev = draft_revision(home())
+        model = rev.model
+        p = project(rev, 0)
+        d = D.level_drafting(model, 0, p["primitives"], p["source_map"])
+        sheet = D.sheet_for(model)
+        paper = D.Paper(sheet)
+        ops = D.plan_ops(d, paper)
+        texts = [t["text"] for room in ops["rooms"] for t in room["texts"]] + [
+            op["text"] for op in D.sheet_ops(d, sheet, paper, model=model, page_number=1, page_count=1,
+                                             revision_id=rev.id, model_hash="m" * 64, provenance_hash="p" * 64,
+                                             schedule=True) if op["op"] == "text"]
+        self.assertFalse([t for t in texts if re.search(r"\bm2\b", t)], "no «m2» on the sheet")
+        self.assertIn("S1 · 27.84 م²", texts, "the room's label")
+        self.assertIn("27.84 م²", texts, "its net area in the schedule")
+        self.assertIn("30.00 م²", texts, "its centreline area in the schedule")
+        self.assertIn("الأبعاد بالمتر، والمساحات بالمتر المربع (م²)", texts)
+        self.assertIn("المساحة الصافية والمساحة المحورية (م²)", texts)
+        living = next(room for room in ops["rooms"] if room["number"] == "S1")
+        self.assertEqual(living["desc"], "S1 · مستطيل على محاور الجدران 6 × 5 م (30.00 م²) · المقاس الصافي 5.80 × 4.80 م"
+                                         " · المساحة الصافية 27.84 م²")
+        for room in ops["rooms"]:
+            self.assertEqual(re.findall(r"[A-Za-z]+", room["desc"]), ["S"], room["desc"])
+        root = ET.fromstring(to_svg(rev, 0))
+        read = [g.find(SVG + "desc").text for g in root.iter(SVG + "g") if g.get("data-room-number")]
+        self.assertIn(living["desc"], read, "the SVG reads the room in Arabic")
+        print("PASS round 5: square metres «م²» and every room read aloud in Arabic")
 
 
 class StandardsTableTests(unittest.TestCase):

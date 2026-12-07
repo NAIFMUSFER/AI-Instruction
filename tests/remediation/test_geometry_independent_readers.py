@@ -180,7 +180,7 @@ class IndependentGeometryReaders(unittest.TestCase):
             for actual,expected in zip((min(xs),max(xs),min(ys),max(ys)),(x,x+w,-z-d,-z)):
                 self.assertAlmostEqual(actual,expected,places=6)
         text='\n'.join(page.extract_text() or '' for page in PdfReader(out/'roof.pdf').pages)
-        self.assertIn('Roof deck, unoccupied - Level '+str(roof['index']),text)
+        self.assertIn('مخطط السطح',text);self.assertNotIn('Roof deck',text)   # round 5: the title is Arabic
         projection=project(rev.revision,roof['index']);self.assertEqual(projection['level_kind'],'roof');self.assertFalse(projection['level_auto'])
         gltf=json.loads((out/'roof.gltf').read_text());metadata=gltf['scenes'][0]['extras']['acs_levels']
         self.assertEqual([l['index'] for l in metadata if l['kind']=='roof'],[roof['index']])

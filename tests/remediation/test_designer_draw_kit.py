@@ -177,6 +177,18 @@ class TheVilla(Drawn):
         self.assertTrue(TEXT.name_drawn("تصميم مبدئي للدراسة", report["words"]), "the Arabic stamp is text")
         self.assertTrue(any("مقطع" in RF.plain(word) for word in report["words"]), "a sheet is named a section")
 
+    def test_round5_the_title_strip_names_the_studio_in_arabic(self):
+        # Round 5: the strip's head line read «ACS · AI Construction Studio» to an owner who
+        # reads Arabic. It names the studio in Arabic; only the brand keeps its letters. The
+        # small English stamp under the Arabic one stays: the designer's prompt promises it.
+        from pypdf import PdfReader
+        self.assertEqual(K.BRAND_AR, "ACS · استوديو البناء")
+        text = "".join(page.extract_text() for page in PdfReader(self.path("plans.pdf")).pages)
+        self.assertNotIn("AI Construction Studio", text)
+        self.assertNotIn("Construction Studio", text)
+        report = TEXT.pdf_report(self.path("plans.pdf"))
+        self.assertTrue(TEXT.name_drawn("استوديو البناء", report["words"]), "the studio's Arabic name is text")
+
     def test_the_pictures_have_the_sizes_the_page_shows(self):
         from PIL import Image
         for name in self.result["files"]:

@@ -2239,15 +2239,15 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **55,455 B** |
-| first-party JavaScript, all modules | **3,659,291 B in 75 modules** |
-| account/sign-in entry (static modules + boot) | **779,449 B** |
-|   of which core modules | **699,178 B in 23 modules** |
-| additional when the local guest studio is entered | **2,094,007 B in 36 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **449,364 B in 8 modules** |
+| index shell (`public/index.html`) | **55,462 B** |
+| first-party JavaScript, all modules | **3,677,752 B in 76 modules** |
+| account/sign-in entry (static modules + boot) | **788,539 B** |
+|   of which core modules | **708,268 B in 23 modules** |
+| additional when the local guest studio is entered | **2,096,285 B in 36 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **456,457 B in 9 modules** |
 | optional panels, after local studio entry | **473,533 B in 6 modules** |
-| share of first-party JS deferred from account entry | **78.7 %** |
-| largest single module | **277,609 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **78.6 %** |
+| largest single module | **278,592 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
@@ -2291,6 +2291,7 @@ Local guest studio modules, in load order:
 3D viewer route modules (tools/frontend_viewer.txt), in load order:
 
 * `public/app/render/frame-bounds.mjs`
+* `public/app/render/north-marker.mjs`
 * `public/app/render/realism.mjs`
 * `public/app/render/staging-plan.mjs`
 * `public/app/render/staging.mjs`

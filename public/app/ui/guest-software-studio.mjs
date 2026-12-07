@@ -4,6 +4,8 @@ import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
+// Round 5: the visitor's project file is named as every saved file is (not «acs-guest-model.json»).
+import { buildingFileName, exportFileName } from './file-names.mjs';
 import { compileArchitecture, projectArchitecturalLevel } from '../core/disciplines.js';
 import { drawGuestSoftwareView } from '../render/guest-software-view.mjs';
 
@@ -51,7 +53,7 @@ export async function openGuestSoftwareStudio() {
   const studio=document.createElement('main');
   studio.id='guestSoftwareStudio';studio.dir='rtl';studio.lang='ar';
   studio.innerHTML=`
-    <header><div><b>AI Construction Studio</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener">مشروع جديد ↗</a></header>
+    <header><div><b>ACS · استوديو البناء</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener">مشروع جديد ↗</a></header>
     <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><form id="guestSoftwareForm" novalidate>
       <label for="descText">وصف المبنى</label><div id="guestSoftwareInput"></div>
       <p id="guestSoftwareError" role="alert" hidden></p>
@@ -209,7 +211,8 @@ export async function openGuestSoftwareStudio() {
   $('guestPlan').onclick=()=>openGuestModelPlan(model,Number(level.value));
   $('guestExport').onclick=()=>{
     const url=URL.createObjectURL(new Blob([JSON.stringify(model,null,2)],{type:'application/json'}));
-    const link=document.createElement('a');link.href=url;link.download='acs-guest-model.json';link.click();
+    const link=document.createElement('a');link.href=url;
+    link.download=exportFileName({format:'json',project:buildingFileName(model?.meta),what:'project'});link.click();
     setTimeout(()=>URL.revokeObjectURL(url),2000);
   };
   new ResizeObserver(redraw).observe($('guestSoftwareViewport'));

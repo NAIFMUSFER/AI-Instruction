@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from acs_plan_review import PlanError
+from acs_geometry_contract import plan_north_deg
 from acs_plan_projection import project
 from acs_plan_scorecard import measure_plan
 
@@ -164,6 +165,10 @@ def build_review_packet(workspace, revision_id: str) -> dict:
                          for r in json.loads(rev.requirements_json)],
         'locks': {'rooms': [list(r) for r in rev.locked_rooms], 'semantic': selectors},
         'projections': projections,
+        # Round 5: the sheets' north arrow, degrees clockwise from the top of the plan
+        # (acs_geometry_contract.plan_north_deg; 0 when the owner stated none), for the
+        # marker the 3D views from above show beside the plan.
+        'plan_north_deg': plan_north_deg(rev.model) or 0,
     }
     facts = _storey_facts(rev.model, projections)
     if facts is not None:

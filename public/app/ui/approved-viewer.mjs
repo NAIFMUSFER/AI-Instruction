@@ -13,6 +13,10 @@ import {createStaging} from '../render/staging.mjs';
 import {createTapTracker} from './tap-gesture.mjs';
 import {WALK_SPEED,walkEscape,walkHeading} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
+// Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
+import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
+// Round 5: its picture is named as every saved file is (ui/file-names.mjs), not «acs-لقطة.png».
+import {exportFileName} from './file-names.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,createRefiner,TIER_ORDER,
@@ -1156,6 +1160,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Short room names anchored to the approved rooms. Names come from the review
   // packet when supplied, otherwise from the artifact's own room identifiers.
   const labelLayer=element('div',null,stage,'av-labels');labelLayer.setAttribute('aria-hidden','true');
+  // Round 5: from above («من الأعلى», a floor seen from above, an orbit over the plan) the
+  // sheets' north arrow with «ش», turned with the camera (render/north-marker.mjs). North is
+  // the sheets' own: the plan's top, turned as the owner stated (options.planNorthDeg).
+  const northMarker=createNorthMarker(stage,{northDeg:Number.isFinite(options.planNorthDeg)?options.planNorthDeg:0});
   const labels=[],projected=new THREE.Vector3();let labelsOn=!phone;
   for(const row of roomBounds.values()){
     if(labels.length>=400)break;if(isRoofRow(row))continue;
@@ -1245,6 +1253,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     // Water moves with time on every drawn frame; there is no idle loop for it.
     surfaces.tick(start);
     if(moving)preview.draw(renderer,scene,camera);else if(ao)ao.render();else renderer.render(scene,camera);
+    northMarker.update(camera);telemetry.presentation.north=northMarker.state();
     const ms=performance.now()-start;telemetry.renderCalls++;
     telemetry.lastFrame={mode:moving?'motion-preview':'settled',pixelRatio:ratio,width:canvas.width,height:canvas.height,drawCalls:renderer.info.render.calls,planting:dressed?landscape.group.visible:null};
     if(moving){telemetry.previewFrames++;return;}
@@ -1591,7 +1600,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   gridButton.addEventListener('click',()=>{
     gridOn=!gridOn;gridMinor.visible=gridMajorLines.visible=gridOn;gridButton.setAttribute('aria-pressed',String(gridOn));telemetry.presentation.realism.grid=gridOn;hintText();render();
   });
-  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere,fill],hide:()=>[landscape.blobs,...contactLayers],fileName:'acs-لقطة.png',
+  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere,fill],hide:()=>[landscape.blobs,...contactLayers],fileName:options.stillName||exportFileName({format:'png'}),
     onStart:()=>{refiner.pause();stopWalk(null);stopTour();stopMotion();motion.cancel();controls.enabled=false;labelLayer.hidden=true;telemetry.presentation.realism.still='rendering';},
     onEnd:state=>{controls.enabled=true;telemetry.presentation.realism.still=state;applySun(sunHour,false);renderer.shadowMap.needsUpdate=true;render();}});
   stillButton.addEventListener('click',()=>{if(!still.active)still.start(options.still);});
@@ -1935,6 +1944,9 @@ export async function showDesignerModel(container, bytes, options={}) {
   const shell=element('div',null,null,'cw-designer-viewer');
   const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px';
   const stage=element('div',null,shell,'cw-designer-viewer-stage');stage.style.cssText='position:relative;width:100%;height:min(70vh,640px);border-radius:12px;overflow:hidden';
+  // Round 5: «من أعلى» and the floors seen from above show the north of the designer's own
+  // sheets («ش», turned as building.json's plan north says), turned with the camera.
+  const northMarker=createNorthMarker(stage,{northDeg:planNorthDeg(options.building?.meta)});
   const canvas=renderer.domElement;canvas.style.cssText='width:100%;height:100%;display:block;touch-action:none';canvas.tabIndex=0;
   canvas.setAttribute('aria-label','مجسّم المصمم ثلاثي الأبعاد');stage.append(canvas);
   const controls=new OrbitControls(camera,canvas);controls.maxDistance=extent*8;controls.maxPolarAngle=Math.PI*.98;controls.enableDamping=false;
@@ -1974,6 +1986,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(moving){preview.draw(renderer,scene,camera);previewFrames++;}
     else if(ao&&settled&&!walk?.moving)ao.render();
     else{renderer.render(scene,camera);if(samples.length<12){samples.push(performance.now()-start);settledMs=samples.reduce((a,b)=>a+b,0)/samples.length;}}
+    northMarker.update(camera);
     lastFrame={mode:moving?'motion-preview':'settled',pixelRatio:ratio,width:renderer.domElement.width,height:renderer.domElement.height,planting:dressing.landscape.group.visible};
     if(live&&settled&&!walk?.moving)refiner.schedule();
   };
@@ -2202,7 +2215,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   const walkButton=button('تجوّل بالداخل',(event,from)=>{if(walk)stopWalk();else startWalk(from);},false);
   // «لقطة عالية الجودة»: the current view as a still with soft shadows and sky
   // occlusion, accumulated over several seconds, saved as a PNG (render/realism.mjs).
-  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere],hide:()=>[dressing.landscape.blobs],fileName:'acs-لقطة.png',
+  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere],hide:()=>[dressing.landscape.blobs],fileName:options.stillName||exportFileName({format:'png'}),
     onStart:()=>{refiner.pause();if(walk)stopWalk();controls.enabled=false;},onEnd:()=>{controls.enabled=true;fitShadow(sun,lightBounds,sunDir,tier.shadow);renderer.shadowMap.needsUpdate=true;render();}});
   const stillButton=button('لقطة عالية الجودة',()=>{if(!still.active)still.start(options.still);});
   stillButton.title='صورة ثابتة بظلال ناعمة وإضاءة أدقّ للمنظر الحالي، تُحفظ على جهازك';
@@ -2524,7 +2537,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     const path=[];for(let o=hit.object;o&&o!==gltf.scene&&o!==presentation;o=o.parent)path.unshift(o.name);return path.join('/');
   };
   container.acsDesignerViewer={sight,inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,roomCard:roomCard.shown?{...roomCard.shown}:null,walkFrom:walk?walkFrom:null,walkDoor:walk?walkDoor:null,
-    built:[built.min.toArray(),built.max.toArray()],plan:Boolean(plan),
+    built:[built.min.toArray(),built.max.toArray()],plan:Boolean(plan),north:northMarker.state(),
     staging:staging?{on:stagingOn,shown:staging.group.visible,items:staging.stats.items,meshes:staging.stats.meshes,triangles:staging.stats.triangles,builtMs:stagingMs,
       illustrative:Boolean(staging.illustrative),colliders:furniture.length,button:Boolean(furnitureButton),note:furnitureNote.hidden?null:furnitureNote.textContent,
       pieces:furniture.map(c=>({kind:c.kind,floor:c.floor,box:[c.minX,c.minY,c.minZ,c.maxX,c.maxY,c.maxZ].map(v=>Math.round(v*1000)/1000)}))}:null,
