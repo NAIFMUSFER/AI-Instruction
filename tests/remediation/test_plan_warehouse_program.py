@@ -154,6 +154,28 @@ class WarehouseProgramTests(unittest.TestCase):
         self.assertTrue(north["can_approve"])
         self.assertIn("REQUIREMENT_MISMATCH", self.codes(minimum))
 
+    def test_a_dock_without_an_edge_leaves_a_wall_count_unmeasured(self):
+        # Review 69: three docks with no edge against «no docks on the north» were
+        # counted as not north, the row passed and the plan could be approved.
+        model = warehouse_model()
+        receiving = model["floors"]["ground"]["rooms"][0]
+        receiving["docks"] = [{"offset": 2.0, "count": 3, "pitch": 4.0}, {"edge": "W", "offset": 4.0}]
+        none_north = review([requirement("dock-north", "docks", "dock_count", 0, edge="N")], model=model)
+        self.assertIn("REQUIREMENT_NOT_MEASURABLE", self.codes(none_north))
+        self.assertFalse(none_north["can_approve"])
+        at_least = review([requirement("dock-north", "docks", "min_dock_count", 2, edge="N")], model=model)
+        self.assertIn("REQUIREMENT_NOT_MEASURABLE", self.codes(at_least))
+        # A minimum the classified docks already meet stays measured.
+        west = review([requirement("dock-west", "docks", "min_dock_count", 1, edge="W")], model=model)
+        self.assertTrue(west["can_approve"], west["issues"])
+        # Once every dock has its wall the same rows are measured again.
+        receiving["docks"][0]["edge"] = "S"
+        self.assertTrue(review([requirement("dock-north", "docks", "dock_count", 0, edge="N")],
+                               model=model)["can_approve"])
+        receiving["docks"][0]["edge"] = "N"
+        self.assertIn("REQUIREMENT_MISMATCH", self.codes(
+            review([requirement("dock-north", "docks", "dock_count", 0, edge="N")], model=model)))
+
     def test_rack_station_and_lane_minimums_use_explicit_operational_geometry(self):
         rows = [
             requirement("racks", "racks", "min_rack_group_count", 2),
