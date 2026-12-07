@@ -921,8 +921,10 @@ def _basename(name):
 
 def review_deliverables(session_id, project_id, building, client):
     """{"report": {"present", "mismatches"} | None, "drawings": {...} | None,
-    "section": bool | None}; None where the file could not be read. Never raises:
-    a design is saved whatever its files hold."""
+    "section": bool | None}; None where the file could not be read. "section" is
+    None, with "pdf_unread": True, when no section image was delivered and the
+    plans.pdf that was could not be read (review 57): unknown, not absent. Never
+    raises: a design is saved whatever its files hold."""
     import acs_drawing_text as TEXT
     import acs_report_facts as FACTS
     out = {"report": None, "drawings": None, "section": None}
@@ -965,6 +967,8 @@ def review_deliverables(session_id, project_id, building, client):
             section = section or any("مقطع" in FACTS.plain(w) for w in text["words"])
     except Exception as exc:
         _log("designer_drawing_review_failed", exc, request_id=session_id)
+        out["pdf_unread"] = True
+        section = section or None     # the PDF may hold the section: not known, not absent
     out["section"] = section
     return out
 
@@ -1001,6 +1005,9 @@ def review_notes(review):
             notes.append("تعذّر على ACS قراءة الأسماء العربية في ملف المخططات PDF للتحقق من اتجاهها.")
     if isinstance(review, dict) and review.get("section") is False:
         notes.append("لا يوجد مقطع رأسي للمبنى بين ملفات هذا التصميم؛ سلّم المصمم المخططات والمجسّم فقط.")
+    elif isinstance(review, dict) and review.get("section") is None and review.get("pdf_unread"):
+        notes.append("تعذّر على ACS فحص ملف المخططات PDF، فلم يتحقق من وجود مقطع رأسي للمبنى فيه؛ "
+                     "افتح الملف للتأكد.")
     return notes
 
 
