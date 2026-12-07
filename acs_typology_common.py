@@ -770,7 +770,7 @@ def core_findings(building):
     """Every storey of a multi-storey building has stairs, and cores stack exactly."""
     out = []
     levels = storeys(building)
-    if len(levels) < 2:
+    if sum(n for _, _, n in levels) < 2:     # storeys, not templates: one may repeat (review 85)
         return out
     ground = None
     for template, index, _ in levels:

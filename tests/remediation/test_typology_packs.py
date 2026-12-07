@@ -633,6 +633,15 @@ class RemainingChecks(unittest.TestCase):
         b = no_doors(F.office())
         rooms(b, 'typical')['stairs_b']['core_id'] = 'core_x'
         self.assertIn('CORE_MISSING_ON_STOREY', codes(OFFICE, b, F.OPTIONS['office'])[0])
+        # Review 85: two storeys that reuse one template are two storeys.
+        b = no_doors(F.office())
+        b['levels'] = [dict(level, template='typical') for level in b['levels'] if level.get('kind') != 'roof']
+        self.assertEqual(len(b['levels']), 2)
+        self.assertNotIn('CORE_STAIRS_MISSING', codes(OFFICE, b, F.OPTIONS['office'])[0])
+        for rid in ('stairs_a', 'stairs_b'):
+            rooms(b, 'typical')[rid]['role'] = 'storage'
+        self.assertIn('CORE_STAIRS_MISSING', codes(OFFICE, b, F.OPTIONS['office'])[0])
+        self.assertEqual([f['storey'] for f in C.core_findings(b)], [0])
 
     def test_exits_too_close_without_sprinklers(self):
         b = no_doors(F.office())
