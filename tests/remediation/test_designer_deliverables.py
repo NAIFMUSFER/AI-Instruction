@@ -279,6 +279,18 @@ class ReportFacts(unittest.TestCase):
         self.assertIn("عدد الأدراج في التقرير 1، وفي التصميم المحفوظ 2.", blocking)
         self.assertTrue(any("lacks the facts section" in b for b in blocking))
 
+    def test_the_ministry_is_named_in_arabic(self):
+        """Live 2026-12-07: the owner's report cited «MOMAH 2024 §4-2-4 (6)»."""
+        import acs_agent_designer as D
+        self.assertIn("«اشتراطات المباني السكنية، وزارة البلديات والإسكان (2024)», never «MOMAH»", D.SYSTEM)
+        line = "\n- المطلوب 9 مواقف (1.5 موقف لكل شقة × 6 شقق، %s 2024 §4-2-4 (6)).\n"
+        for word, found in (("MOMAH", True), ("MoMAH", True), ("وزارة البلديات والإسكان", False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                blocking = R.check(self.outputs(tmp, R.facts_markdown(warehouse()) + line % word))["blocking"]
+            with self.subTest(word=word):
+                self.assertEqual(blocking, ["report.md names the ministry «MOMAH»: the owner reads Arabic, write "
+                                            "«وزارة البلديات والإسكان»"] if found else [])
+
     def test_the_facts_section_is_printed_as_the_sandbox_runs_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "building.json"
@@ -388,7 +400,7 @@ class TheDesignerIsHeldToThem(unittest.TestCase):
         self.assertIn("9. At least one building section is drawn from building.json", D.RUBRIC)
         self.assertIn("names no room building.json does not\n   have", D.RUBRIC)
         numbers = re.findall(r"^(\d+)\. ", D._rubric({"mode": "preserve"}), re.M)
-        self.assertEqual(numbers, [str(n) for n in range(1, 15)], "criteria numbered in order")
+        self.assertEqual(numbers, [str(n) for n in range(1, 16)], "criteria numbered in order")
 
     def test_the_environment_installs_the_pinned_packages(self):
         pins = dict(p.split("==") for p in D.ENV_PIP)

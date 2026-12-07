@@ -454,6 +454,35 @@ class Compatibility(unittest.TestCase):
         warehouse = dict(model, meta={'type': 'warehouse'})
         self.assertEqual(P.default_check(warehouse, 'مستودع', REVIEW_REQUIREMENTS), ([], []), 'residential rules only')
 
+    def test_a_parking_shortfall_is_told_in_plain_words_never_blocking(self):
+        """Live 2026-12-07 (three storeys, two flats a floor, no flat count stated): the
+        designer drew 6 stalls; its report said «المطلوب 9 مواقف … النقص 3 مواقف», and the
+        review said nothing about it."""
+        import acs_agent_designer as D
+        brief = ('عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، '
+                 'في كل دور شقتان، مع درج مركزي وحوش خلفي.')
+        source = json.loads((ROOT / 'tests/remediation/fixtures/designer/light_well_flats.building').read_text(encoding='utf-8'))
+        building = D.normalise_building(source)
+        rows = D.requirements_for(building, [], brief)
+        hard, soft = P.default_check(building, brief, rows)
+        self.assertEqual(hard, [])
+        self.assertEqual(soft, [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory', 'message': P.DEFAULT_NOTE
+                                 + 'تحتاج العمارة 9 مواقف للسيارات (موقف ونصف لكل شقة × 6 شقق، حسب اشتراطات المباني '
+                                 'السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط 6 مواقف، فينقص 3 مواقف. '
+                                 'لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}])
+        ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+        review = ws.review(ws.propose(building, brief=brief, requirements=rows, expected_head=None, note='V1').id)
+        self.assertIn('PLOT_PARKING_SHORTFALL', codes(review['advisories']))
+        self.assertNotIn('PLOT_PARKING_SHORTFALL', codes(review['issues']), 'told, never blocking')
+        # Nine stalls drawn: nothing to tell. A stated count of flats is the one counted.
+        nine = copy.deepcopy(building)
+        stalls = next(f for f in nine['site']['features'] if f['kind'] == 'parking')['stalls']
+        stalls.extend([[0.0, 6.0, 2.5, 5.5], [2.5, 6.0, 2.5, 5.5], [5.0, 6.0, 2.5, 5.5]])
+        self.assertEqual(P.default_check(nine, brief, rows), ([], []))
+        twelve = rows + [requirement('u', 'unit_count', 12)]
+        self.assertIn('تحتاج العمارة 18 موقفًا للسيارات (موقف ونصف لكل شقة × 12 شقة',
+                      P.default_check(building, brief, twelve)[1][0]['message'])
+
     def test_stamp_never_adds_meta_without_rules_and_removes_provider_blocks(self):
         bare = {'floors': {}}
         self.assertEqual(P.stamp(bare, None), {'floors': {}})

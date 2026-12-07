@@ -68,6 +68,7 @@ CHECK_FILES = (
     "acs_healthcare_program.py", "warehouse_planning.py",
     "acs_life_safety.py", "acs_plot_rules.py", "acs_dwelling_zoning.py",
     "acs_drawing_text.py", "acs_report_facts.py",
+    "acs_plan_integrity.py", "acs_geometry_contract.py", "acs_storey_names.py",
 )
 # What the sandbox installs before the agent starts (environment packages), so
 # drawings do not depend on what the agent remembers to install. Pinned like
@@ -291,6 +292,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | (shared) | acs_typology_common | geometry helpers the typology packs import | - |
 | Drawings | acs_drafting_standards | constants and helpers (door widths, stairs, corridors, line weights, text heights, sheets) | door_clear_width_ok, stair_ok, corridor_ok |
 | Every building (life safety) | acs_life_safety | module docstring (rules and sources) | check(b) -> findings; every blocking one is a defect; apartment_parking(flats) |
+| Every building (floor no room covers) | acs_plan_integrity | module docstring | interior_voids(b) -> findings: floor inside the building that no room covers, the check ACS's own review runs; every one is a defect (acs_geometry_contract and acs_storey_names are its helpers) |
 | Plot (setbacks, coverage, parking) | acs_plot_rules | DEFAULTS and the module docstring (MOMAH 2024) | use its values, never an assumed "common practice" |
 | Arabic text in drawings | acs_drawing_text | module docstring | install() before any figure; `python3 acs_drawing_text.py <outputs>` -> check_outputs |
 | report.md facts | acs_report_facts | module docstring | `python3 acs_report_facts.py --markdown <building.json>`; `python3 acs_report_facts.py <outputs>` -> check |
@@ -374,6 +376,14 @@ script that builds building.json, report.md, program.json, checks.json alike).
    "depth_m", "front_gap_m", "rear_gap_m", "basis": "stated", "buildable" or
    "programme", "reason"} and state it in report.md in one line starting
    «أبعاد المبنى:» with the width, the depth and the reason.
+   Leave no floor inside the building that no room covers. A court or light
+   well inside the footprint («فناء», «منور»), open to the sky, is a room of
+   building.json on every storey it passes through, named in Arabic («منور»,
+   «فناء داخلي») with "role": "courtyard", its rect, and empty doors and
+   windows lists unless a door opens onto it. ACS reads that role as open to
+   the sky: the windows of the rooms around it are on a facade, it needs no
+   door, and above the ground storey it has no floor. Floor that no room
+   covers blocks the owner's approval («فراغ داخل المبنى لا تغطيه أي غرفة»).
    Plan real circulation: entrance, corridors,
    stairs (and a lift for 3+ storeys or when asked), stacked cores on every
    floor, wet rooms near shafts, daylight to habitable rooms, every room
@@ -402,8 +412,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
    - A long corridor that only lines rooms up is a sign of poor zoning. Keep a
      flat's internal corridor short, and let the family living area distribute
      the private rooms where that works.
-5. Check: run acs_validate, acs_life_safety.check and every pack that applies
-   on building.json, and on every dwelling acs_dwelling_zoning.check(building,
+5. Check: run acs_validate, acs_life_safety.check,
+   acs_plan_integrity.interior_voids and every pack that applies on
+   building.json, and on every dwelling acs_dwelling_zoning.check(building,
    brief), brief being the owner's brief as your task gives it. Fix every
    blocking finding by changing the design, then run the checks again. Life
    safety is not optional: a residential storey above the third, or any other
@@ -468,7 +479,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
    for the owner, opening with the line «%(stamp_ar)s»: what you
    understood, every assumption, the design in a few lines per floor, the
    checks you ran and their final results, and what ACS does not do yet
-   (structure, MEP, municipal approval). Its facts come from building.json
+   (structure, MEP, municipal approval). Write it in Arabic words: a source is
+   «اشتراطات المباني السكنية، وزارة البلديات والإسكان (2024)», never «MOMAH».
+   Its facts come from building.json
    only: run `python3 %(checks)s/acs_report_facts.py --markdown %(out)s/building.json`
    and paste its output unchanged (room list and sizes per floor, stair and lift
    counts, the stair's risers and treads as ACS draws them, corridor widths);
@@ -557,8 +570,8 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    0.05 m, or as a centreline size only where the owner said so, or else
    listed in meta.room_sizes with the largest clear size that fits and the
    reason; the building inside the plot and its setbacks.
-4. checks.json shows acs_validate, acs_life_safety, acs_drawing_text,
-   acs_report_facts, acs_dwelling_zoning for a dwelling (each flat, villa or
+4. checks.json shows acs_validate, acs_life_safety, acs_plan_integrity,
+   acs_drawing_text, acs_report_facts, acs_dwelling_zoning for a dwelling (each flat, villa or
    house) and every ACS pack that applies to the building type were run on the
    final deliverables, with zero blocking findings. Re-running them gives the
    same result.
@@ -619,6 +632,10 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    the front setback line with the full width. program.json records
    "footprint" with its basis and reason, and report.md states it in a line
    starting «أبعاد المبنى:».
+14. No floor inside the building is left out of building.json: every court or
+   light well within the footprint, open to the sky, is a room on each storey it
+   passes through, named «منور» or «فناء» in Arabic with role "courtyard", and
+   acs_plan_integrity.interior_voids(building) returns no finding.
 """ % {"out": OUTPUTS_DIR, "stamp_ar": STAMP_AR, "stamp_en": STAMP_EN, "checks": CHECKS_DIR}
 
 
@@ -911,7 +928,7 @@ def _rubric(plan=None):
     if not plan:
         return RUBRIC
     dxf = any(f.get("media_type") == DXF_MEDIA for f in plan.get("floors") or [])
-    return RUBRIC + ("14. The owner uploaded a plan drawing (%s): %s/plan_reading.md exists, and building.json "
+    return RUBRIC + ("15. The owner uploaded a plan drawing (%s): %s/plan_reading.md exists, and building.json "
                      "and the plans match the drawing: the plot size, every drawn room with its name, position and "
                      "size within 0.3 m, the drawn doors and windows, and the drawn outdoor features (pool, "
                      "gardens, parking) in site.features. Every difference is listed in meta.assumptions as an "

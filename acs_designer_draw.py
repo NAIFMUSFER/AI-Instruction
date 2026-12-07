@@ -1098,6 +1098,22 @@ def stair_symbol(sheet, layout, word):
         sheet.text(tail[0], tail[1], word, cap=1.5, color=INK, back=True, z=6)
 
 
+def stair_words(design, level, floor):
+    """{id(room): (layout, word)}: each stair room of the storey with the flights the
+    plans draw in it, «صعود» where its stair climbs from this storey, else «نزول» where
+    the stair of the storey below arrives (the top storey). The PDF and the DXF draw
+    the same (live 2026-12-07: the DXF's top storey had no stair at all)."""
+    out = {id(room): (layout, "صعود") for room, layout in design.stairs(level)}
+    lower = [l for l in design.levels if l["index"] < level["index"]]
+    if lower:
+        under = max(lower, key=lambda l: l["index"])
+        for room, layout in design.stairs(under):
+            for r in floor.rooms:
+                if id(r) not in out and RF._role(r) in RF.STAIR_ROLES and _overlap(r["rect"], room["rect"]) > 0.5:
+                    out[id(r)] = (layout, "نزول")
+    return out
+
+
 def nested_items(sheet, floor):
     """Racks, lanes, stations, furniture and objects: light outlines under the labels."""
     for room in floor.rooms:
@@ -1215,20 +1231,11 @@ def plan_sheet(design, level, cuts, number):
     sheet.loops([[P(*p) for p in loop] for loop in Region(floor.wall_rects(low=False)).loops()], fill=POCHE, z=4)
     for o in floor.openings:
         opening_symbol(sheet, o)
-    climbing = {id(room): layout for room, layout in d.stairs(level)}
-    arriving = {}
-    if lower:
-        under = max(lower, key=lambda l: l["index"])
-        for room, layout in d.stairs(under):
-            for r in floor.rooms:
-                if RF._role(r) in RF.STAIR_ROLES and _overlap(r["rect"], room["rect"]) > 0.5:
-                    arriving[id(r)] = layout
+    marked = stair_words(d, level, floor)
     for r in floor.rooms:
         role = RF._role(r)
-        if id(r) in climbing:
-            stair_symbol(sheet, climbing[id(r)], "صعود")
-        elif id(r) in arriving:
-            stair_symbol(sheet, arriving[id(r)], "نزول")
+        if id(r) in marked:
+            stair_symbol(sheet, *marked[id(r)])
         elif role in RF.LIFT_ROLES:
             x, z, w, dd = r["rect"]
             a, b, c, e = P(x + t / 2, z + t / 2), P(x + w - t / 2, z + dd - t / 2), P(x + w - t / 2, z + t / 2), P(
@@ -1448,7 +1455,8 @@ def section_sheet(design, cut, number):
         upper = d.above(level)
         over = [(a - t / 2, b + t / 2) for a, b, _ in cut_rooms(d.floor(upper))] if upper else []
         marks.append((elev, level["name"]))
-        slabs = _merge([(a - t / 2, b + t / 2) for a, b, r in rooms if id(r) not in floor.open_air or level["index"] > 0])
+        slabs = _merge([(a - t / 2, b + t / 2) for a, b, r in rooms
+                        if id(r) not in floor.open_air or (level["index"] > 0 and not _court(r))])
         for a, b in slabs:
             sheet.box(a, elev - d.slab, b, elev, fill="#9a9a9a", edge=INK, lw=0.18, z=3)
         axis = "z" if along_x else "x"
@@ -1606,6 +1614,11 @@ def _leaf(model, node, o, elev, t):
         put(o["a"], o["a"] + 0.045, t / 2, t / 2 + min(o["w"], 1.2), elev, top)
 
 
+def _court(room):
+    """A court or light well open to the sky inside the building (role courtyard)."""
+    return str(room.get("role") or "").strip().lower() in ("courtyard", "light_well")
+
+
 def build_model(design, camera_rooms=()):
     """Every part of building.json as a box: slabs open over the stairs, walls
     at their rooms' heights with the openings cut, glass, door leaves, stairs,
@@ -1619,7 +1632,9 @@ def build_model(design, camera_rooms=()):
         for _, layout in (d.stairs(lower) if lower else []):
             u0, u1, v0, v1 = layout["room"]
             voids.append((v0, u0, v1, u1) if layout["along"] == "z" else (u0, v0, u1, v1))
-        floored = floor.rooms if level["index"] > 0 else floor.inside
+        # A terrace or balcony above the ground has a floor; a court or light well
+        # («منور») is open to the sky on every storey (acs_compiler._plated).
+        floored = [r for r in floor.rooms if not _court(r)] if level["index"] > 0 else floor.inside
         for x0, z0, x1, z1 in Region(floor.footprint(t / 2, floored), voids).boxes():
             model.box(node, "slab", x0, elev - d.slab, z0, x1, elev, z1)
         if level["index"] == 0 and elev - d.ground > 0.01:
@@ -2109,7 +2124,7 @@ def write_dxf(design, path):
             else:                                             # a roller or a sliding door: its line in the opening
                 p0, p1 = ((a, -f), (b, -f)) if along_x else ((f, -a), (f, -b))
                 block.add_line(p0, p1, dxfattribs={"layer": "A-DOOR", "linetype": "DASHED"})
-        for room, layout in d.stairs(level):
+        for layout, word in stair_words(d, level, floor).values():
             for flight in layout["flights"]:
                 for u0, u1, _ in flight["steps"]:
                     p, q = plan_point(layout, u0, flight["v0"]), plan_point(layout, u0, flight["v1"])
@@ -2121,7 +2136,7 @@ def write_dxf(design, path):
             u0, u1, v = layout["up"]
             p, q = plan_point(layout, u0, v), plan_point(layout, u1, v)
             block.add_line((p[0], -p[1]), (q[0], -q[1]), dxfattribs={"layer": "A-STAIR"})
-            text(block, "صعود", p[0], p[1], 0.22, "A-STAIR")
+            text(block, word, p[0], p[1], 0.22, "A-STAIR")
         for room in floor.rooms:
             x, z, w, dd = room["rect"]
             clear_w, clear_d = floor.clear[id(room)]

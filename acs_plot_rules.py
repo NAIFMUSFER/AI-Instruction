@@ -1298,6 +1298,37 @@ def _site_streets(site):
     return found[:2]
 
 
+def _flats_drawn(building):
+    """The flats a plan draws: its distinct flat ids, storey by storey."""
+    return sum(len({r['unit_id'].strip() for r in _rooms(building, level['template'])
+                    if isinstance(r.get('unit_id'), str) and r['unit_id'].strip()})
+               for level in _occupied(building))
+
+
+def _parking_note(building, rows):
+    """Live 2026-12-07 (three storeys, two flats a floor, no unit count stated): the
+    designer drew 6 stalls in the front setback and its report said «المطلوب 9 مواقف …
+    النقص 3 مواقف», while the review said nothing. An apartment building whose plan
+    draws fewer stalls than 1.5 per flat (stated, else drawn) is told so in plain words,
+    never blocking."""
+    units = _confirmed(rows, 'unit_count')
+    units = units if type(units) is int and units > 0 else _flats_drawn(building)
+    if units < 2:
+        return []
+    from acs_life_safety import apartment_parking
+    required, drawn = apartment_parking(units), _drawn_stalls(building)
+    if drawn >= required:
+        return []
+    def stalls(n):
+        return 'موقف واحد' if n == 1 else 'موقفان' if n == 2 else '%d مواقف' % n if n <= 10 else '%d موقفًا' % n
+    flats = '%d شقق' % units if units <= 10 else '%d شقة' % units
+    return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
+             'message': DEFAULT_NOTE + 'تحتاج العمارة ' + stalls(required) + ' للسيارات (موقف ونصف لكل شقة × '
+             + flats + '، حسب اشتراطات المباني السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط '
+             + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
+             + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
+
+
 def default_check(building, brief, requirements, transcription=False):
     """(blocking, advisory) for a revision without meta.acs_plot_rules."""
     meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
@@ -1319,18 +1350,21 @@ def default_check(building, brief, requirements, transcription=False):
         program = usable_program(program)
     streets = _site_streets(site)
     plot = {'streets': streets} if streets else {}
-    rules = None
+    rules, parking_set_aside = None, False
     for attempt in (plot, dict(plot, parking={'placement': 'none'})):
         try:
             rules = resolve(attempt, brief, rows, program=program)
             break
         except Exception:
+            parking_set_aside = True
             continue
     if rules is None:
         return [], []
     blocking, advisory = check(building, rules)
     soft = [dict(item, severity='advisory', message=DEFAULT_NOTE + str(item.get('message') or ''))
             for item in blocking + advisory if item.get('code') in DEFAULT_CODES]
+    if parking_set_aside and not any(str(item.get('code')).startswith('PLOT_PARKING') for item in soft):
+        soft.extend(_parking_note(building, rows))
     hard = []
     stated = [side for side in SIDES if rules['setback_sources'].get(side) == 'user']
     if stated and not transcription:

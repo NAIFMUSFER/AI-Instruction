@@ -251,6 +251,32 @@ class Reading(unittest.TestCase):
         per_flat = B.extract("أبغى شقتين في كل دور، لكل شقة 3 غرف نوم.")
         self.assertEqual([(r["metric"], r["expected"]) for r in per_flat], [("stated_units_per_level", 2)])
 
+    def test_a_basement_ruled_out_or_a_stated_total_keeps_the_floor_count(self):
+        """Live 2026-12-07: «… ٣ أدوار إجمالًا … بدون قبو» held no floor count, because «قبو»
+        was read inside «بدون قبو», and the design could have any number of storeys."""
+        owner = ("عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، "
+                 "في كل دور شقتان، مع درج مركزي وحوش خلفي.")
+        [row] = by_metric(B.extract(owner), "level_count")
+        self.assertEqual((row["expected"], row["evidence"], row["label"], row["shown"]), (3, "٣ أدوار", "عدد الأدوار", "3"))
+        held = {"عمارة ٣ أدوار بلا قبو": 3, "عمارة ٣ أدوار من غير بدروم": 3, "عمارة ٣ أدوار، ما فيه سرداب": 3,
+                "عمارة ٣ أدوار، لا قبو ولا ملحق": 3, "عمارة ٣ أدوار بدون قبو أو ملحق": 3, "عمارة ٣ أدوار، ما في ميزانين": 3,
+                "عمارة ٣ أدوار ولا يوجد قبو": 3, "إجمالي ٣ أدوار بما فيها القبو": 3, "٣ أدوار إجمالًا مع قبو": 3,
+                "عمارة من 4 طوابق بما فيها البدروم": 4, "إجمالي عدد الأدوار ٣ مع الملحق": 3,
+                "فيلا دورين، غرفة نوم رئيسية بحمام ملحق": 2,
+                # still not held: the annex or basement may be a storey the count leaves out
+                "ثلاثة أدوار وقبو": None, "فيلا دورين وملحق علوي": None, "عمارة ٣ أدوار. وفيها قبو للمواقف.": None,
+                "عمارة ٣ أدوار غير القبو": None, "عمارة ٣ أدوار لا تشمل القبو": None, "فيلا دورين بدون قبو وملحق علوي": None,
+                "فيلا دورين وملحق، تصميم شامل": None}
+        for brief, count in held.items():
+            with self.subTest(brief=brief):
+                rows = by_metric(B.extract(brief), "level_count")
+                self.assertEqual(rows[0]["expected"] if rows else None, count)
+        # the same words as the page's reader (brief-program.mjs statesExtraLevel)
+        for text, extra in (("no basement", False), ("3 storeys without a basement", False), ("3 floors and a basement", True),
+                            ("3 floors in total including the basement", False), ("فيلا مع ظروف خاصة", False)):
+            with self.subTest(text=text):
+                self.assertIs(B.extra_level(B.plain(text)), extra)
+
     def test_a_floor_header_scopes_its_counts(self):
         brief = "بيت من دورين.\nالدور الأرضي: مجلس وصالة.\nالدور الأول: أربع غرف نوم وصالة."
         rows = by_metric(B.extract(brief), "stated_room_count")

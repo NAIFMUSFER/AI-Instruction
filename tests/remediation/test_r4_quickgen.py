@@ -149,12 +149,78 @@ class InteriorVoids(unittest.TestCase):
             self.assertEqual(nothing.exception.code, 'PLAN_VOIDS_NOT_CLOSED')
             self.assertIn('لم يُغلَق أي فراغ', str(nothing.exception))
 
+    def test_a_void_a_door_opens_onto_is_never_made_a_store(self):
+        """Live 2026-12-07: a store over a void that a room's door opens onto would put the
+        door into a store of another room; it is named «منور» instead."""
+        saved = model()
+        bath = rooms(saved, GROUND)['residential_2_ground_apartment_1_bathroom_1']
+        bath['doors'].append({'id': 'd_bath1_well', 'edge': 'N', 'offset': 1.15, 'width': 0.8, 'height': 2.1})
+        out, notes = close_voids(saved, V1['requirements'], V1['brief'])
+        well = [r for r in out['floors'][GROUND]['rooms'] if r['rect'] == [5.7, 6.2, 1.5, 3.2]]
+        self.assertEqual([(r['name'], r['role']) for r in well], [('منور', 'courtyard')], 'named, never a store')
+        self.assertEqual(rooms(out, GROUND)['residential_2_ground_apartment_1_bathroom_1'], bath, 'its door kept')
+        self.assertIn('«منور» مفتوحًا للسماء، لأن أبواب «حمام 1 - شقة 1» تفتح عليه؛ فلم يُجعل مخزنًا حتى لا تُسد.',
+                      notes[0], 'a door is not closed by a join, so only the store is ruled out')
+        self.assertEqual(sum('مخزن المطبخ' in n for n in notes), 3, 'the voids no door or window opens onto still get stores')
+
     def test_the_action_reaches_the_server(self):
         import acs_plan_commands as C
         self.assertIn('close_voids', C._OPTIONAL_TYPOLOGY_COMPARISON_ACTIONS)
         http = (ROOT / 'acs_workspace_http.py').read_text(encoding='utf-8')
         self.assertIn('elif action == "close_voids":', http)
         self.assertIn('SERVICE.close_voids_version', http)
+
+
+class ALightWellStaysOpen(unittest.TestCase):
+    """Live 2026-12-07 (three storeys, two flats a floor): the designer's 2 x 3.8 m light
+    well, onto which both flats' kitchens and en-suites open their only windows, was not in
+    building.json. The free «حوّل الفراغات إلى مخازن» found nothing it could close and said
+    so wrongly; it must never make it a store, or join it to a room, which would close those
+    windows. It names it «منور», open to the sky, on every storey, and no room changes."""
+    FIXTURE = ROOT / 'tests/remediation/fixtures/designer/light_well_flats.building'
+    BRIEF = ('عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، '
+             'في كل دور شقتان، مع درج مركزي وحوش خلفي.')
+    WELL = [9.0, 11.7, 2.0, 3.8]
+
+    def test_the_one_free_step_names_the_light_well_and_keeps_its_windows(self):
+        import acs_agent_designer as D
+        import acs_designer_workspace as DW
+        building = D.normalise_building(json.loads(self.FIXTURE.read_text(encoding='utf-8')))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(U, 'call_llm', side_effect=no_provider):
+            db = SQLitePlanStore(Path(tmp) / 'plans.sqlite3')
+            db.create_project(PROJECT, owner_id=ACTOR)
+            store = SQLitePlanStoreAdapter(db)
+            # Admitted as the designer's V1 is (with its roof), not through a provider.
+            v1_id = DW.admit(store, PROJECT, ACTOR, {'id': '55555555-5555-4555-8555-555555555555',
+                                                     'expected_head': None, 'resume_command': {'brief': self.BRIEF}},
+                             building)
+            v1 = S.workspace(store, PROJECT, ACTOR).get(v1_id)
+            before = S.view(store, PROJECT, ACTOR)
+            self.assertEqual([f['code'] for f in before['review_findings'] if f.get('severity') != 'advisory'],
+                             ['PLAN_INTERIOR_VOID'] * 2)
+            result = S.close_voids_version(store, PROJECT, ACTOR, {'action': 'close_voids', 'expected_head': v1.id})
+            self.assertNotIn('edit_warnings', result)
+            self.assertEqual(result['edit_notes'], [
+                'سُمّي فراغ داخلي 2 × 3.8 م في ' + where + ' «منور» مفتوحًا للسماء، لأن نوافذ «المطبخ» '
+                'و«حمام الغرفة الرئيسية» تطل عليه؛ فلم يُجعل مخزنًا ولم يُضم إلى غرفة حتى لا تُسد. '
+                'لم يتغير مقاس أي غرفة.' for where in ('الدور الأرضي', 'الدور الأول والدور الثاني')])
+            after = S.view(store, PROJECT, ACTOR)
+            self.assertEqual([f for f in after['review_findings'] if f.get('severity') != 'advisory'], [],
+                             're-checked: nothing stops approval')
+            new = S.workspace(store, PROJECT, ACTOR).get(after['revision_id']).model
+            old = S.workspace(store, PROJECT, ACTOR).get(v1.id).model
+            for template in ('level_0', 'level_1'):
+                added = [r for r in new['floors'][template]['rooms']
+                         if r['id'] not in {o['id'] for o in old['floors'][template]['rooms']}]
+                self.assertEqual([(r['name'], r['role'], r['rect'], r['doors'], r['windows']) for r in added],
+                                 [('منور', 'courtyard', self.WELL, [], [])], template)
+                self.assertEqual([r for r in new['floors'][template]['rooms'] if r not in added],
+                                 old['floors'][template]['rooms'], 'every room, window and door kept')
+            roof = next(lv['template'] for lv in new['levels'] if lv.get('kind') == 'roof')
+            x, z, w, d = self.WELL
+            self.assertEqual([r['id'] for r in new['floors'][roof]['rooms'] if r['rect'][0] < x + w - 1e-6
+                              and r['rect'][0] + r['rect'][2] > x + 1e-6 and r['rect'][1] < z + d - 1e-6
+                              and r['rect'][1] + r['rect'][3] > z + 1e-6], [], 'no roof deck over it')
 
 
 class FlatNames(unittest.TestCase):

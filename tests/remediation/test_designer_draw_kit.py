@@ -230,14 +230,19 @@ class TheVilla(Drawn):
                 self.assertIn("%.2f × %.2f" % (clear_w, clear_d), sizes, room.get("id"))
                 self.assertLess(clear_w, room["rect"][2])
 
-    def test_a_stair_is_drawn_on_the_floors_it_climbs_from_and_not_on_the_last(self):
+    def test_a_stair_is_drawn_up_on_the_floors_it_climbs_from_and_down_on_the_last(self):
+        """Live 2026-12-07: the DXF's top storey had no stair lines and no «نزول», where the
+        PDF and the PNG draw the stair arriving from below (stair_words, one for both)."""
         doc = self.dxf()
         climbs = {level["node"]: bool(self.design.stairs(level)) for level in self.design.levels}
         self.assertEqual(climbs, {"L0": True, "L1": True, "L2": False})
+        lines = {}
         for node, climbing in climbs.items():
             block = list(doc.blocks["FLOOR_" + node])
-            self.assertEqual(kinds(block, "A-STAIR")["LINE"] > 3, climbing, node)
-            self.assertEqual("صعود" in texts(block, "A-STAIR"), climbing, node)
+            lines[node] = kinds(block, "A-STAIR")["LINE"]
+            self.assertGreater(lines[node], 3, node)
+            self.assertEqual(texts(block, "A-STAIR"), ["صعود" if climbing else "نزول"], node)
+        self.assertEqual(lines["L2"], lines["L1"], "the flights arriving from L1, as L1 draws them")
 
     def test_the_model_has_a_node_a_storey_the_roof_the_site_and_named_cameras(self):
         doc, binary = glb(self.path("model.glb"))
@@ -408,6 +413,49 @@ class WhatIsDrawn(unittest.TestCase):
         cuts = K.section_cuts(design, [("z", 12.5)])
         self.assertEqual((cuts[0]["line"], cuts[1]["line"]), ("z", "x"))
         self.assertLessEqual(abs(cuts[0]["at"] - 12.5), 0.9, "moved off a wall line at most")
+
+
+class TheLightWellStaysOpen(unittest.TestCase):
+    """Round 5 (2026-12-07): the designer now names its light well «منور» (role courtyard)
+    on every storey. Unnamed it was a hole in the kit's slabs; named it stays one, on the
+    model and on the sections, as in ACS's approved 3D (acs_compiler._plated)."""
+    WELL = (9.1, 11.8, 10.9, 15.4)      # inside the walls around it (wall_t 0.2)
+
+    def design(self):
+        building = fixture("light_well_flats.building")
+        for template, floor in building["floors"].items():
+            floor["rooms"].append({"id": template + "_light_well", "name": "منور", "role": "courtyard",
+                                   "rect": [9.0, 11.7, 2.0, 3.8], "doors": [], "windows": []})
+        return K.Design(building)
+
+    def test_no_slab_spans_the_light_well(self):
+        x0, z0, x1, z1 = self.WELL
+        model = K.build_model(self.design())
+        over = sorted({b[0] for b in model.boxes if b[1] == "slab" and b[2] < x1 - 1e-6 and b[5] > x0 + 1e-6
+                       and b[4] < z1 - 1e-6 and b[7] > z0 + 1e-6})
+        self.assertEqual(over, [])
+        self.assertTrue(any(b[1] == "slab" and b[0] == "L1" for b in model.boxes), "the storey's own floor stands")
+
+
+@drawn
+class TheTopStoreyStairInTheDXF(unittest.TestCase):
+    """Live 2026-12-07 (three storeys, two flats a floor): plans.dxf drew the stair of the
+    ground and first storeys and nothing in the second's stair room; plans.pdf and its
+    PNG draw its flights with «نزول»."""
+
+    def test_the_dxf_draws_what_the_pdf_draws_on_every_storey(self):
+        building = fixture("light_well_flats.building")
+        design = K.Design(building)
+        top = max(design.levels, key=lambda l: l["index"])
+        self.assertEqual(design.stairs(top), [], "no stair climbs from the top storey")
+        words = {level["node"]: sorted(w for _, w in K.stair_words(design, level, design.floor(level)).values())
+                 for level in design.levels}
+        self.assertEqual(words, {"L0": ["صعود"], "L1": ["صعود"], "L2": ["نزول"]})
+        for level in design.levels:
+            block = block_of(building, "FLOOR_" + level["node"])
+            with self.subTest(storey=level["node"]):
+                self.assertGreater(kinds(block, "A-STAIR")["LINE"], 10)
+                self.assertEqual(texts(block, "A-STAIR"), words[level["node"]])
 
 
 class TheStairIsCountedAsACSDrawsIt(unittest.TestCase):

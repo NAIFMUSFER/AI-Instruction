@@ -231,13 +231,57 @@ _LEVELS_SAID = (
 )
 
 
+# «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex, a roof room, a basement or a
+# mezzanine may be a storey of the design too, so the brief's floor count is not
+# held. Live 2026-12-07: «عمارة سكنية من ٣ أدوار إجمالًا … بدون قبو» held none,
+# because «قبو» was read inside «بدون قبو». One the brief rules out («بدون/بلا/لا/
+# من غير/ما فيه قبو», «ولا ملحق», «no basement») is no extra storey, nor is «حمام
+# ملحق» (an attached bathroom); and a total the brief states («٣ أدوار إجمالًا»,
+# «إجمالي ٣ أدوار», «٣ أدوار بما فيها القبو») is the count whatever it includes.
+# public/app/core/brief-program.mjs (statesExtraLevel) reads the same words the
+# same way, over the same normalised text.
+_EXTRA_LEVEL = re.compile(r"(?<!\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|ميزانين)"
+                          r"|\b(?:penthouse|annex|basement|mezzanine)")
+_EXTRA_NEGATED = re.compile(
+    r"(?:^|[^\w])[وف]?(?:بدون|بلا|من\s+غير|ما\s*(?:فيه|فيها|في|نبي|نبغي|نبغا|نريد|نحتاج|ابي|ابغي|ابغا|اريد|احتاج)"
+    r"|لا|ليس|ليست|without|no)(?:\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها"
+    r"|هناك|اي|any|a|an))*\s+$")
+_EXTRA_LISTED = re.compile(r"\s+(?:او|or|nor)\s+$")      # «بدون قبو أو ملحق»
+_ATTACHED = re.compile(r"(?:حمام|مياه|مطبخ|غرفه)\s+$")    # «حمام ملحق»: attached, not an annex
+_LEVEL_NOUN = r"(?:ادوار|طوابق|دورين|دوران|طابقين|طابقان|floors|storeys|stories|levels)"
+_LEVELS_TOTAL = re.compile(
+    r"(?<!\w)" + _LEVEL_NOUN + r"\s*[،,:]?\s*(?:اجمالا|اجمالي|بالاجمال|بالمجموع|في\s+المجموع|بما\s+(?:فيها|فيه|فيهم)"
+    r"|شامل(?:ه|ا|ين)?|in\s+total|total|altogether|overall|including)(?!\w)"
+    r"|(?<!\w)(?:اجمالي|اجمالا|مجموع|بمجموع|total\s+of|in\s+total)\s+(?:(?:عدد\s+)?(?:ال)?(?:ادوار|طوابق)\s*[:=]?\s*"
+    r"(?:\d{1,2}|" + _WORD + r")|(?:\d{1,2}|" + _WORD + r")\s+" + _LEVEL_NOUN + r"|دورين|طابقين)(?!\w)")
+
+
+def extra_level(low):
+    """True when the normalised brief (``normal(...)[0].lower()``) names an extra
+    storey it does not rule out and states no total floor count."""
+    if _LEVELS_TOTAL.search(low):
+        return False
+    ruled_out = None
+    for m in _EXTRA_LEVEL.finditer(low):
+        word = m.group(0)
+        if word.endswith("ملحق") and (low.startswith(("ه", "ات"), m.end())
+                                      or (word in ("ملحق", "الملحق") and _ATTACHED.search(low[max(0, m.start() - 12):m.start()]))):
+            continue      # «ملحقة», «ملحقات», «حمام ملحق»
+        before = low[max(0, m.start() - 40):m.start()]
+        if _EXTRA_NEGATED.search(before) or (ruled_out is not None and _EXTRA_LISTED.fullmatch(" " + low[ruled_out:m.start()])):
+            ruled_out = m.end()
+            continue
+        return True
+    return False
+
+
 def _levels(reader, stated):
     if "level_count" in stated:
         return
     start, end = _first_sentence(reader.low)
     sentence = reader.low[start:end]
-    if re.search(r"ملحق|بدروم|قبو|ميزانين|سرداب", sentence):
-        return            # «دورين وملحق»: whether the annex is a storey of the model is not said
+    if extra_level(reader.low):
+        return
     found = []
     for pattern, value in _LEVELS_SAID:
         for m in pattern.finditer(sentence):

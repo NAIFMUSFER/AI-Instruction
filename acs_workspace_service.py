@@ -1327,7 +1327,8 @@ def close_voids_version(store, project_id, actor_id, command):
     """«حوّل الفراغات إلى مخازن» (launch test round 4, L4-1): a new version of the
     head with each rectangular interior void no room covers joined to a neighbour
     whose size the owner did not state, or made a store («مخزن المطبخ» beside a
-    kitchen), as a new generation now does (acs_plan_voids). No provider call; no
+    kitchen), or, when a window or door opens onto it, named «منور» open to the sky,
+    as a new generation now does (acs_plan_voids). No provider call; no
     stated size and no locked room changes; the head and every stored version keep
     their geometry. The new version is reviewed like any other."""
     command = checked_command(command, {"expected_head"})
@@ -1343,7 +1344,8 @@ def close_voids_version(store, project_id, actor_id, command):
     if not notes:
         raise PlanError("PLAN_VOIDS_NOT_CLOSED",
                         "لم يُغلَق أي فراغ: لا يوجد في هذه النسخة فراغ داخلي مستطيل يمكن ضمّه أو جعله مخزنًا "
-                        "دون تغيير مقاس غرفة ذكرتَه أو غرفة مقفلة. عدّل الغرفة المجاورة له بالضغط عليها في المخطط.")
+                        "أو تسميته «منورًا» دون تغيير مقاس غرفة ذكرتَه أو غرفة مقفلة. عدّل الغرفة المجاورة له "
+                        "بالضغط عليها في المخطط.")
     candidate = carry_roof_for_admission(before.model, candidate)
     try:
         revision = ws.propose(candidate, brief=before.brief, requirements=requirements, expected_head=expected,

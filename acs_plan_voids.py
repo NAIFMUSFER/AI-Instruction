@@ -17,6 +17,12 @@ with no provider call:
    its flat in a storey of several flats), with one door from the kitchen, or from the
    corridor or hall, and no window. Its neighbours keep their sizes.
 
+A void that a neighbour's window or door opens onto (live 2026-12-07: the 2 x 3.8 m light
+well both flats' kitchens and en-suites took their only windows from) is never made a
+store, and is joined to a neighbour only when no window opens onto it: either would
+close those openings. It is named «منور» instead, a court open to the sky
+(role "courtyard", acs_validate.COURT_ROLES), and no room changes size.
+
 A change is kept only when the plan's review then has fewer voids and no other
 blocking note it did not have (the same review the owner reads). Storeys drawn from
 one layout (a stair variant of a typical floor) change together. Generation calls it
@@ -34,6 +40,8 @@ from acs_flat_names import flat_name, flat_numbers
 VOID_CODE = 'PLAN_INTERIOR_VOID'
 STORE_ROLE = 'storage'
 STORE_NAME = 'مخزن'
+COURT_ROLE = 'courtyard'
+COURT_NAME = 'منور'
 KITCHEN_STORE_NAME = 'مخزن المطبخ'
 DOOR_W = 0.8
 DOOR_H = 2.1
@@ -221,12 +229,12 @@ def _join(room, side, box):
     return grown
 
 
-def _taken(room, edge):
+def _taken(room, edge, keys=('doors', 'windows')):
     """(lo, hi) of the openings drawn on one edge of a room, in plan coordinates."""
     x, z, _, _ = _rect(room)
     origin = x if edge in ('N', 'S') else z
     out = []
-    for key in ('doors', 'windows'):
+    for key in keys:
         for op in room.get(key) or []:
             if isinstance(op, dict) and op.get('edge') == edge and _num(op.get('offset')):
                 width = op.get('width', op.get('w', 0.9))
@@ -321,21 +329,68 @@ def _remap(model, members):
     return True
 
 
-def _candidates(model, template, box, confirmed, locked):
-    """[(kind, room, side, lo, hi)] for one void: joins first, then stores, best first."""
-    near = []
+def _near(model, template, box):
+    """[(room, (side, lo, hi))] of the rooms that share a wall with the void."""
+    out = []
     for room in _rooms(model, template):
         rect = _rect(room)
         contact = _contact(rect, box) if rect else None
         if contact:
-            near.append((room, contact))
+            out.append((room, contact))
+    return out
+
+
+def _opening_onto(room, contact, key):
+    """True when one of the room's ``key`` ('doors' or 'windows') opens onto the void."""
+    side, lo, hi = contact
+    return any(a < hi - EPS and b > lo + EPS for a, b in _taken(room, OPPOSITE[side], (key,)))
+
+
+def opened_by(model, template, box):
+    """{'windows': [room], 'doors': [room]}: the neighbours whose windows or doors open
+    onto the void ``box`` of ``template``."""
+    near = _near(model, template, box)
+    return {key: [room for room, c in near if _opening_onto(room, c, key)] for key in ('windows', 'doors')}
+
+
+def _candidates(model, template, box, confirmed, locked):
+    """[(kind, room, side, lo, hi)] for one void: joins first, then stores, best first.
+    A void a window or door opens onto is never a store; one a window opens onto is
+    never joined (either would close the opening): it becomes a court («منور»)."""
+    near = _near(model, template, box)
+    opened = opened_by(model, template, box)
     joins = sorted(((room, c) for room, c in near if room.get('role') in JOIN_ROLES
                     and (template, room.get('id')) not in confirmed and (template, room.get('id')) not in locked),
                    key=lambda item: JOIN_ROLES.index(item[0].get('role')))
+    if opened['windows'] or opened['doors']:
+        court = [('court', (opened['windows'] or opened['doors'])[0], None, None, None)]
+        return ([] if opened['windows'] else [('join', room) + c for room, c in joins]) + court
     hosts = sorted(((room, c) for room, c in near if room.get('role') in HOST_ROLES
                     and (template, room.get('id')) not in locked),
                    key=lambda item: HOST_ROLES.index(item[0].get('role')))
     return [('join', room) + c for room, c in joins] + [('store', room) + c for room, c in hosts]
+
+
+def _apply_court(model, members, box, court_id):
+    """The void named «منور», open to the sky, on every storey drawn from its layout."""
+    for template in members:
+        rooms = _rooms(model, template)
+        if any(isinstance(r, dict) and r.get('id') == court_id for r in rooms):
+            return False
+        rooms.append({'id': court_id, 'name': COURT_NAME, 'role': COURT_ROLE,
+                      'rect': [round(v, 6) for v in box], 'doors': [], 'windows': []})
+    return True
+
+
+def _opened_names(model, template, box):
+    """«المطبخ» و«حمام الغرفة الرئيسية»: the rooms whose windows (else doors) open onto
+    the void, each name once."""
+    opened = opened_by(model, template, box)
+    names = []
+    for room in opened['windows'] or opened['doors']:
+        if _name(room) not in names:
+            names.append(_name(room))
+    return ' و'.join('«' + n + '»' for n in names[:4])
 
 
 def close_voids(model, requirements=None, brief='', *, locked=(), disclose=True):
@@ -366,10 +421,20 @@ def close_voids(model, requirements=None, brief='', *, locked=(), disclose=True)
         tried.add((template, tuple(round(v, 4) for v in box)))
         members = groups.get(template, [template])
         for kind, room, side, lo, hi in _candidates(current, template, box, confirmed, locked):
-            if any((t, room.get('id')) in locked for t in members):
+            if kind != 'court' and any((t, room.get('id')) in locked for t in members):
                 continue
             candidate = copy.deepcopy(current)
-            if kind == 'join':
+            if kind == 'court':
+                opened = opened_by(current, template, box)
+                taken = {r.get('id') for t in members for r in _rooms(candidate, t) if isinstance(r, dict)}
+                done = _apply_court(candidate, members, box, _unique(template + '_light_well', set(taken)))
+                note = ('سُمّي فراغ داخلي ' + _fmt(box[2]) + ' × ' + _fmt(box[3]) + ' م في '
+                        + _floors(candidate, members) + ' «' + COURT_NAME + '» مفتوحًا للسماء، لأن '
+                        + ('نوافذ ' if opened['windows'] else 'أبواب ') + _opened_names(current, template, box)
+                        + (' تطل عليه؛ فلم يُجعل مخزنًا ولم يُضم إلى غرفة حتى لا تُسد.' if opened['windows']
+                           else ' تفتح عليه؛ فلم يُجعل مخزنًا حتى لا تُسد.')
+                        + ' لم يتغير مقاس أي غرفة.')
+            elif kind == 'join':
                 done = _apply_join(candidate, members, room.get('id'), side, box)
                 grown = next((r for r in _rooms(candidate, template) if r.get('id') == room.get('id')), None)
                 note = ('ضُمّ فراغ داخلي ' + _fmt(box[2]) + ' × ' + _fmt(box[3]) + ' م لم تغطّه أي غرفة في '

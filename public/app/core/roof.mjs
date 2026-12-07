@@ -8,6 +8,10 @@ export const DEFAULT_PARAPET_H=.9;
 const EPS=1e-6;
 // Launch round 4 (L3-16): roof heights less than ROOF_JOIN_M apart are one roof storey (twin of acs_roof.py).
 export const ROOF_JOIN_M=.3;
+// Live 2026-12-07: a court or light well inside the building is open to the sky, so no roof
+// deck covers it; the decks around it carry the parapet over it (twin of acs_roof.py).
+export const COURT_ROLES=Object.freeze(['courtyard','light_well']);
+const court=room=>COURT_ROLES.includes(String(room?.role??'').toLowerCase());
 const dict=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const clone=value=>structuredClone(value);
@@ -92,7 +96,7 @@ export function addFlatRoofLevel(model,parapetH=DEFAULT_PARAPET_H){
     const order=elevation(a,floorHeight)-elevation(b,floorHeight)||levelIndex(a)-levelIndex(b)||compareText(str(a.template??''),str(b.template??''));return order>=0?a:b;
   });
   const roofIndex=Math.max(...levels.filter(dict).map(levelIndex))+1;
-  const topRooms=(floors[top.template].rooms||[]).map(room=>[room,rect(room)]).filter(([,r])=>r!==null);
+  const topRooms=(floors[top.template].rooms||[]).map(room=>[room,rect(room)]).filter(([room,r])=>r!==null&&!court(room));
   if(!topRooms.length)error('ROOF_TOP_LEVEL_HAS_NO_ROOMS');
   const topWall=Math.max(...topRooms.map(([room])=>positiveHeight(own(room,'wall_h')?room.wall_h:wallH)));
   const rise=floorHeight>=topWall+.15-EPS?floorHeight:topWall+.15,roofElevation=round(elevation(top,floorHeight)+rise);
@@ -131,7 +135,7 @@ function uncovered(occupied,floors,top,wallH,floorHeight){
     if(level===top||height>=topHeight-EPS)continue;
     const above=rows.filter(row=>row[1]>height+EPS).flatMap(row=>row[2].map(([,r])=>r)).filter(r=>r!==null);
     for(const [room,r]of rooms){
-      if(r===null||above.some(other=>overlaps(r,other)))continue;
+      if(r===null||court(room)||above.some(other=>overlaps(r,other)))continue;
       // On its own walls (its top plus the 0.15 m slab), and only above the top storey's floor.
       const roomTop=positiveHeight(own(room,'wall_h')?room.wall_h:wallH),at=round(height+roomTop+.15);
       if(at>topHeight+EPS){if(!out.has(at))out.set(at,[]);out.get(at).push([room,r]);}

@@ -53,9 +53,16 @@ const areaText=v=>typeof v==='number'&&Number.isFinite(v)?String(Math.round(v*10
 const EDGE_NAMES={N:'الواجهة الشمالية',S:'الواجهة الجنوبية',E:'الواجهة الشرقية',W:'الواجهة الغربية'};
 // QA 2026-11-29: «parking», «maid_room», «exam_room» reached a homeowner raw. A use
 // with no Arabic name reads «استخدامات أخرى» outside the engineer view, its numbers added.
+// Live 2026-12-07: «دورة المياه: 48.4» and «دورة مياه: 21.1» were one use under two
+// spellings (bathroom, toilet), and six flats' entrances read «مدخل المبنى: 51.8». The
+// owner's rows group a use by its role, under one name; a flat's own entrance is
+// «مدخل الشقة» (the packet keys it flat_entrance: tools/acs_plan_review_packet.py).
+const USE_GROUPS={toilet:'bathroom',toilets:'bathroom',wc:'bathroom',ensuite:'bathroom',powder_room:'bathroom',guest_wc:'bathroom',guest_toilet:'bathroom',half_bath:'bathroom',master_bathroom:'bathroom'};
+const useKey=k=>USE_GROUPS[String(k).trim().toLowerCase()]||k;
 function mapRows(map,roles){
   const rows=[],at=new Map();
-  for(const [k,n] of Object.entries(map)){
+  for(let [k,n] of Object.entries(map)){
+    if(roles&&!engineerIds())k=useKey(k);
     let label=metricNames[k]||EDGE_NAMES[k]||(engineerIds()?null:slotLabel(k))||roomLabel(k);
     if(roles&&!engineerIds()&&!hasArabic(String(label)))label='استخدامات أخرى';
     const i=at.get(label);
@@ -104,6 +111,8 @@ const metricValue = (key, v) => {
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
 // Centreline and placeholder rows the storey areas replace for the owner.
 const OWNER_REPLACED_METRICS=new Set(['space_rect_area_m2','space_area_by_role_m2','gross_floor_area_m2','net_floor_area_m2','efficiency']);
+// The storeys' own counts by use (flat entrances apart) replace the scorecard's, when the packet has them.
+const storeyCounts=storeys=>{const out={};let any=false;for(const s of storeys){const c=s.space_count_by_role;if(!c||typeof c!=='object'||Array.isArray(c))continue;any=true;for(const [role,n] of Object.entries(c))if(Number.isInteger(n))out[role]=(out[role]||0)+n;}return any?out:null;};
 function storeyAreaText(storeys,key){
   const rows=storeys.filter(s=>finite(s[key]));
   if(!rows.length)return null;
@@ -122,9 +131,10 @@ function metricRows(p){
   const byRole={};
   for(const s of storeys)for(const [role,area] of Object.entries(s.net_area_by_role_m2&&typeof s.net_area_by_role_m2==='object'?s.net_area_by_role_m2:{}))if(finite(area))byRole[role]=(byRole[role]||0)+area;
   if(Object.keys(byRole).length)rows.push(['المساحة الصافية حسب الاستخدام (م²)',ownerMetricValue('net_by_role_m2',byRole)]);
+  const counts=storeyCounts(storeys);
   for(const [k,v] of metrics){
     if(storeys.length&&(OWNER_REPLACED_METRICS.has(k)||(/^unclassified_/.test(k)&&v===0)))continue;
-    rows.push([metricNames[k]||k,ownerMetricValue(k,v)]);
+    rows.push([metricNames[k]||k,ownerMetricValue(k,k==='space_count_by_role'&&counts?counts:v)]);
   }
   return rows;
 }
@@ -154,7 +164,7 @@ function autoRoofFinding(issue){
   return /^roof(?:_\d+)?$/.test(ref[0])||ref[1].startsWith('roof_');
 }
 function roomLabel(label) {
-  const names={entrance:'مدخل المبنى',stairs:'الدرج',stair:'الدرج',elevator:'المصعد',living:'الصالة',kitchen:'المطبخ',bedroom:'غرفة النوم',bathroom:'دورة المياه',corridor:'الممر',majlis:'المجلس',lobby:'البهو',porch:'الرواق',balcony:'الشرفة',courtyard:'الفناء',dining:'غرفة الطعام',laundry:'الغسيل',office:'المكتب',storage:'التخزين',staging:'التجهيز',receiving:'الاستلام',shipping:'الشحن',expansion:'مساحة التوسع',roof_deck:'السطح',circulation:'الحركة',service:'الخدمات'};
+  const names={entrance:'مدخل المبنى',flat_entrance:'مدخل الشقة',stairs:'الدرج',stair:'الدرج',elevator:'المصعد',living:'الصالة',kitchen:'المطبخ',bedroom:'غرفة النوم',bathroom:'دورة المياه',corridor:'الممر',majlis:'المجلس',lobby:'البهو',porch:'الرواق',balcony:'الشرفة',courtyard:'الفناء',dining:'غرفة الطعام',laundry:'الغسيل',office:'المكتب',storage:'التخزين',staging:'التجهيز',receiving:'الاستلام',shipping:'الشحن',expansion:'مساحة التوسع',roof_deck:'السطح',circulation:'الحركة',service:'الخدمات'};
   return names[label] || roleName(label) || (/^flat_\d+$/.test(label) ? 'شقة '+label.slice(5) : label);
 }
 // Internal ids (room/element ids, Python reprs) appear only in the engineer view.
@@ -162,11 +172,15 @@ const engineerIds=()=>$('cwEngineerIds')?.checked===true;
 const roomName=(template,roomId)=>planRoomName(packet?.projections,template,roomId);
 // Nested lock targets (connected-semantic-locks.mjs writes the note in English).
 const LOCK_TARGETS={racks:'مجموعة رفوف',docks:'رصيف',lanes:'ممر',stations:'محطة عمل',doors:'باب',windows:'نافذة',objects:'عنصر',points:'نقطة',furniture:'قطعة أثاث'};
+// Live 2026-12-07: the owner read «V1 · مسودة · تصميم ACS Designer». The stored note keeps
+// the server's marker (DESIGN_NOTE finds the job by it); the owner reads it in Arabic.
+const DESIGNER_NAME='المصمّم الذكي';
 function revisionNote(note){
   // A chat edit's note ends «معرّف متابعة التعديل: task:<id>», a re-imported design's
   // «reimport:<id>»; neither is for the owner.
-  const raw=String(note||'').replace(/\s*[·،]?\s*(?:معرّف متابعة التعديل:\s*)?(?:task|reimport):[0-9a-f-]+$/,'').trim();
+  let raw=String(note||'').replace(/\s*[·،]?\s*(?:معرّف متابعة التعديل:\s*)?(?:task|reimport):[0-9a-f-]+$/,'').trim();
   if(engineerIds())return raw;
+  raw=raw.replace(/^تصميم ACS Designer(?= · |$)/,'تصميم '+DESIGNER_NAME);
   const lock=/^(UN)?LOCK \('([^']*)', '([^']*)'\)$/.exec(raw);
   if(lock)return (lock[1]?'إلغاء قفل ':'قفل ')+roomName(lock[2],lock[3]);
   const edit=/^تعديل أبعاد وموضع ([^\s\u0600-\u06FF]+)$/.exec(raw);
@@ -929,10 +943,12 @@ async function clearSizesVersion(){
 // Launch test round 4 (L4-1): each interior void no room covers joins a neighbour whose
 // size the owner did not state, or becomes a store («مخزن المطبخ» beside a kitchen), in a
 // new version that is checked again. No AI call, no credit; no stated size changes.
+// Live 2026-12-07: a void a window or door opens onto is named «منور», open to the sky,
+// never a store (acs_plan_voids), so those windows and doors stay open.
 export const CLOSE_VOIDS_LABEL='حوّل الفراغات إلى مخازن';
 async function closeVoidsVersion(){
   if(pendingJob||!headRevisionSelected())throw new Error('حوّل الفراغات على آخر نسخة، بعد انتهاء المهمة الحالية.');
-  if(!await confirmPaid('تُحفظ نسخة جديدة يُضم فيها كل فراغ داخلي لا تغطيه غرفة إلى غرفة مجاورة لم تذكر مقاسها، أو يصبح مخزنًا صغيرًا بباب («مخزن المطبخ» بجوار المطبخ). لا يتغير مقاس أي غرفة ذكرته، والنسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',CLOSE_VOIDS_LABEL,CLOSE_VOIDS_LABEL+'؟')){status('لم تُنشأ نسخة.');return;}
+  if(!await confirmPaid('تُحفظ نسخة جديدة يُضم فيها كل فراغ داخلي لا تغطيه غرفة إلى غرفة مجاورة لم تذكر مقاسها، أو يصبح مخزنًا صغيرًا بباب («مخزن المطبخ» بجوار المطبخ). الفراغ الذي تطل عليه نافذة أو يفتح عليه باب يُسمّى «منورًا» مفتوحًا للسماء ولا يُسد. لا يتغير مقاس أي غرفة ذكرته، والنسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',CLOSE_VOIDS_LABEL,CLOSE_VOIDS_LABEL+'؟')){status('لم تُنشأ نسخة.');return;}
   const data=await api({action:'close_voids',expected_head:state.head});
   await refresh(data.head,true);
   status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
@@ -1959,7 +1975,7 @@ const reportLead=findings=>{const fix=(Array.isArray(findings)?findings:[]).filt
 const REPORT_FILES={'building.json':'ملف المبنى','checks.json':'ملف الفحوص','program.json':'برنامج الطلب','plans.pdf':'المخططات (PDF)',
   'plans.dxf':'ملف AutoCAD','model.glb':'المجسّم','report.md':'هذا التقرير','plan_reading.md':'قراءة المخطط'};
 const REPORT_FILE_NAMED=/(ملف المبنى|ملف الفحوص|برنامج الطلب)((?:\s+(?:النهائي|المحفوظ|الأخير))?)\s*(?:\(\s*((?:building|checks|program)\.json)\s*\)|((?:building|checks|program)\.json)(?![A-Za-z0-9_]))/g;
-const REPORT_WORDS={renders:'الصور',default_check:'الفحص الافتراضي',check:'الفحص',clinic:'عيادة',hospital:'مستشفى',warehouse:'مستودع',
+const REPORT_WORDS={momah:'وزارة البلديات والإسكان',renders:'الصور',default_check:'الفحص الافتراضي',check:'الفحص',clinic:'عيادة',hospital:'مستشفى',warehouse:'مستودع',
   villa:'فيلا',apartment:'عمارة سكنية',residential:'سكني','dock shelter':'مظلة الرصيف','dock leveller':'معادل الرصيف','dock leveler':'معادل الرصيف'};
 const REPORT_WORD=new RegExp('(?<![A-Za-z0-9_])('+Object.keys(REPORT_WORDS).sort((a,b)=>b.length-a.length).join('|')+')(?![A-Za-z0-9_])(\\/)?','gi');
 const STOREY_WORDS=['الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الدور الخامس'];

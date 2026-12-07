@@ -301,6 +301,8 @@ await check('round 4 (L4-1): a draft with interior voids gets «حوّل الف�
   await ctx.go();
   ok(sent.length===0&&statuses.at(-1)[0]==='لم تُنشأ نسخة.','asked first; nothing saved when the owner holds back');
   ok(confirms[0][0].includes('لا يتغير مقاس أي غرفة ذكرته')&&confirms[0][0].includes('بلا تكلفة')&&confirms[0][1]==='حوّل الفراغات إلى مخازن',confirms[0][0]);
+  // Live 2026-12-07: a light well the kitchens' windows open onto is named, never stored.
+  ok(confirms[0][0].includes('الفراغ الذي تطل عليه نافذة أو يفتح عليه باب يُسمّى «منورًا» مفتوحًا للسماء ولا يُسد'),confirms[0][0]);
   await ctx.go();
   ok(JSON.stringify(sent)===JSON.stringify([{action:'close_voids',expected_head:'R1'}]),JSON.stringify(sent));
   ok(JSON.stringify(refreshed)===JSON.stringify([['R2',true]]),'the new version is opened and reviewed again');
@@ -328,6 +330,16 @@ await check('round 5: the facts heading names the building file once, and the st
   ok(shown[10]==='أرفقنا برنامج الطلب وملف المبنى وملف الفحوص.',shown[10]);
   ok(w.ownerText('المطلوب حسب acs_life_safety.apartment_parking(6) تسعة مواقف').includes('حسب حساب المواقف المطلوبة تسعة'),'in a sentence too');
   ok(/'acs_life_safety\.apartment_parking':'حساب المواقف المطلوبة'/.test(source),'the page names it as the server does');
+});
+
+await check('live 2026-12-07: the report names the ministry in Arabic, not «MOMAH»',async()=>{
+  const w=words();
+  // The بدون-قبو-1 report (2026-12-07), as the designer wrote it.
+  const line='- المطلوب **9 مواقف** (1.5 موقف لكل شقة × 6 شقق، MOMAH 2024 §4-2-4 (6))، ويتسع الارتداد الأمامي لـ **6 مواقف** فقط؛ **النقص 3 مواقف**.';
+  const shown=w.ownerReport(line);
+  ok(shown.includes('6 شقق، وزارة البلديات والإسكان 2024 §4-2-4 (6))')&&!/MOMAH/i.test(shown),shown);
+  ok(!/MoMAH|momah/.test(w.ownerReport('حسب اشتراطات MoMAH للمباني السكنية')),'any spelling');
+  ok(words({engineer:true}).ownerReport(line)===line,'the engineer view keeps the report as written');
 });
 
 if(failed.length){console.log('CHAT EDIT LAUNCH UI: '+failed.length+' failed: '+failed.join(' | '));process.exit(1);}

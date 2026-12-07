@@ -140,10 +140,12 @@ async function press({error,origin}){
   assert.equal(revisionNote('unlock properties edge,offset doors/d-1 from connected design review'),'إلغاء قفل باب في التصميم');
   assert.equal(revisionNote('إزالة العنصر plant-1 من ground/a'),'إزالة عنصر من المجلس – الدور الأرضي');
   assert.equal(revisionNote('Some English engine note'),'تعديل محفوظ');
-  assert.equal(revisionNote('تصميم ACS Designer · task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0'),'تصميم ACS Designer');
+  // Live 2026-12-07: «V1 · مسودة · تصميم ACS Designer» reads in Arabic; the stored marker is unchanged.
+  assert.equal(revisionNote('تصميم ACS Designer · task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0'),'تصميم المصمّم الذكي');
   assert.equal(revisionNote('تصميم ACS Designer · إعادة استيراد · reimport:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0'),
-    'تصميم ACS Designer · إعادة استيراد','a re-import says so, without its marker');
+    'تصميم المصمّم الذكي · إعادة استيراد','a re-import says so, without its marker');
   engineer=true;
+  assert.equal(revisionNote('تصميم ACS Designer · task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0'),'تصميم ACS Designer','the engineer reads the note as stored');
   assert.equal(ownerText(finding),finding,'the engineer view keeps the text as written');
   assert.equal(revisionNote('lock whole element docks/dock-1 from connected design review'),'lock whole element docks/dock-1 from connected design review');
   console.log('PASS: findings, suggestions and version names read as rooms and Arabic outside the engineer view');

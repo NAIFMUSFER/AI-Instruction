@@ -1441,6 +1441,20 @@ def build_site_access(bld, f, ground):
 # ---------------------------------------------------------------------------
 # بناء دور كامل (لوح أرضية + غرف)
 # ---------------------------------------------------------------------------
+COURT_ROLES = ("courtyard", "light_well")   # open to the sky inside the building (acs_validate)
+
+
+def _plated(rooms, level, defaults):
+    """The rooms the level's plate spans. A court or light well above the lowest
+    storey is open to the sky, not a floor (round 5, 2026-12-07: a light well the
+    designer had left unnamed was a hole in every slab; named «منور» it stays one).
+    Twin of plated() in public/app/core/viewer.js."""
+    lowest = defaults.get("lowest_level_index")
+    if lowest is None or level.get("index") == lowest:
+        return rooms
+    return [r for r in rooms if str(r.get("role") or "").lower() not in COURT_ROLES]
+
+
 def _plate_rects(rooms, defaults):
     """Room rectangles for the level plate. A local apartment's rooms sit on wall
     axes, so its plate grows by half a wall to reach the outer and courtyard wall
@@ -1695,7 +1709,7 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
     plate_holes = holes + [list(r["rect"]) for r, off in zip(rooms, offsets) if off < 0]
     site_rect = [0.0, 0.0, float(site.get("w") or 0.0),
                  float(site.get("d") or 0.0)]
-    pp = PBR.plate_rect(_plate_rects(rooms, defaults), site_rect)
+    pp = PBR.plate_rect(_plate_rects(_plated(rooms, level, defaults), defaults), site_rect)
     pr = pp["rect"] if (pp.get("valid") and pp.get("rect")) else site_rect
     strips = [s for rect in (pp.get("rectangles") or [pr])
               for s in PBR.slab_strips(*rect, plate_holes)]
@@ -1755,6 +1769,9 @@ def compile_building(data, out_path, gltf_layout=None):
         "wall_t": data.get("wall_t", 0.15),
         "industrial": _bt in ("warehouse", "industrial", "factory", "logistics"),
         "apartment_pair_schema": isinstance(apartment, dict) and apartment.get("schema") == "acs.local-apartment/1",
+        "lowest_level_index": min((l["index"] for l in data.get("levels", [])
+                                   if isinstance(l, dict) and type(l.get("index")) is int and l.get("kind") != "roof"),
+                                  default=None),
     }
     floors = data.get("floors", {})
     fh = data.get("floor_height", defaults["wall_h"] + 0.2)

@@ -825,6 +825,23 @@ const slabsOf = (R) => R.names.filter(n => n.indexOf('|slab|') >= 0).length;
   chk('درج بارتفاع 3.3 م: درجاته 20 (تقريب لأعلى) لا 19',
       at[3.3] - at[3.2] === 1 && at[3.4] === at[3.3], JSON.stringify(at));
 })();
+/* Round 5 (2026-12-07): a light well named «منور» (role courtyard) above the ground
+   storey is open to the sky, as the unnamed void it replaces was: no slab spans it on
+   the upper storeys (twin of acs_compiler._plated); the ground storey keeps its floor. */
+(() => {
+  const room = (id, rect, role) => ({ id, rect, role, doors: [], windows: [] });
+  const rooms = [room('a', [0, 0, 4, 6], 'kitchen'), room('well', [4, 0, 2, 6], 'courtyard'),
+                 room('b', [6, 0, 4, 6], 'kitchen'), room('hall', [0, 6, 10, 2], 'corridor')];
+  const m = { meta: { type: 'residential' }, site: { w: 14, d: 12 }, floor_height: 3.2, wall_h: 3.0, wall_t: 0.2,
+    levels: [0, 1, 2].map(i => ({ id: 'L' + i, index: i, template: i ? 'up' : 'g' })),
+    floors: { g: { rooms }, up: { rooms } } };
+  const R = build(m);
+  const over = f => R.err === null && boxes.some(b => String(b.name).startsWith('FLOOR|' + f + '|slab|')
+    && b.position.x - b.g.p[0] / 2 < 6 - 1e-6 && b.position.x + b.g.p[0] / 2 > 4 + 1e-6
+    && b.position.z - b.g.p[2] / 2 < 6 - 1e-6 && b.position.z + b.g.p[2] / 2 > 0 + 1e-6);
+  chk('منور مسمّى فوق الدور الأرضي مفتوح للسماء: لا بلاطة فوقه في الدورين الأول والثاني، وأرضيته في الأرضي',
+      over('F0') && !over('F1') && !over('F2'), JSON.stringify({ err: String(R.err), F0: over('F0'), F1: over('F1'), F2: over('F2') }));
+})();
 chk('وسجلّ العيوب واحد لا اثنان — لا آليّة موازية أُنشئت',
     typeof acsBuildDefectsReset === 'function'
     && typeof acsBuildDefect === 'function'

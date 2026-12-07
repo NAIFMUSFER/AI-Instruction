@@ -300,6 +300,9 @@ async function journey(page,width,actions){
  const view=await workspaceState(page);
  assert.equal(view.history.find(v=>v.revision_id===view.head)?.note,'تصميم ACS Designer · task:'+job.id,'the design is saved as a version marked with its job');
  assert.equal(await page.locator('#cwRevision').inputValue(),view.head);
+ // Live 2026-12-07: the version list read «V1 · مسودة · تصميم ACS Designer».
+ const versionName=await page.locator('#cwRevision option:checked').textContent();
+ assert.ok(versionName.includes('تصميم المصمّم الذكي')&&!/ACS Designer/.test(versionName),'the version reads in Arabic: '+versionName);
  assert.ok(await page.locator('#cwPlan g[role=button]').count()>0,'the 2D review draws the designer\'s rooms');
  // Owner 2026-11-29: an added pool was saved but not drawn. The ground floor shows
  // the site's features (the villa's pool, its deck and three gates).

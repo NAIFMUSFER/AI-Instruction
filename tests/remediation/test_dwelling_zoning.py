@@ -473,7 +473,7 @@ class TheDesignerIsToldAndChecked(unittest.TestCase):
                       "acs_dwelling_zoning for a dwelling"):
             self.assertIn(words, rubric)
         numbers = [int(n) for n in __import__("re").findall(r"^(\d+)\. ", D._rubric({"mode": "preserve"}), 8)]
-        self.assertEqual(numbers, list(range(1, 15)), "the owner's-drawing criterion follows the sizing one as 14")
+        self.assertEqual(numbers, list(range(1, 16)), "the owner's-drawing criterion follows the light-well one as 15")
 
     def test_the_module_goes_into_the_sandbox_and_the_image(self):
         self.assertIn("acs_dwelling_zoning.py", D.CHECK_FILES)
@@ -488,8 +488,8 @@ class TheDesignerIsToldAndChecked(unittest.TestCase):
         self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "12. FAIL: guest WC far"}]),
                          [DW.RUBRIC_AR[12]])
         self.assertIn("الضيوف", DW.RUBRIC_AR[12])
-        self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "14. FAIL: plan"}]),
-                         [DW.RUBRIC_AR[14]], "the owner's-drawing criterion is not read as the zoning one")
+        self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "15. FAIL: plan"}]),
+                         [DW.RUBRIC_AR[15]], "the owner's-drawing criterion is not read as the zoning one")
 
     def test_the_owner_reads_the_check_by_its_arabic_name(self):
         import acs_plan_bridge as B

@@ -317,6 +317,7 @@ RESIDENTIAL_ROLES={'bedroom','master_bedroom','majlis','maid_room','driver_room'
 # A window onto these (or onto a space with no wall) looks outdoors: a courtyard, a yard, a porch.
 OPEN_AIR_ROLES={'courtyard','yard','garden','patio','terrace','balcony','pool','deck','porch','parking',
                 'carport','roof_deck','light_well','open'}
+COURT_ROLES={'courtyard','light_well'}   # open to the sky inside the building (acs_validate.COURT_ROLES)
 ROOM_FINDINGS=('ROOM_NO_EXTERIOR_WINDOW','ROOM_TOO_NARROW')
 ACCEPT_AR={'ROOM_NO_EXTERIOR_WINDOW':'أقبل غرفة بلا نافذة','ROOM_TOO_NARROW':'أقبل غرفة ضيقة'}
 
@@ -669,8 +670,11 @@ def issues(building,doors=True,dwelling=None,every=False):
         for i,a in enumerate(rooms):
             for b in rooms[i+1:]:
                 if shared(a,b,doors):graph[a['id']].add(b['id']);graph[b['id']].add(a['id'])
-        # One dwelling owns every room; apartments share only unit-less rooms.
-        common=set(by_id) if single else {r['id'] for r in rooms if not r.get('unit_id')}
+        # One dwelling owns every room; apartments share only unit-less rooms. A court
+        # or light well open to the sky is walked to by no one (live 2026-12-07: the
+        # light well both flats' kitchens open onto was asked for a path to the stair).
+        common=({r['id'] for r in rooms} if single else {r['id'] for r in rooms if not r.get('unit_id')}) \
+            -{r['id'] for r in rooms if str(r.get('role') or '').lower() in COURT_ROLES}
         ground=min((l['index'] for l in occupied_levels),default=0)
         at_ground=any(l['index']==ground and l['template']==template for l in occupied_levels)
         declared={r['id'] for r in rooms if r['id'] in common and r.get('role') in ({'entrance','lobby'} if at_ground else {'stairs','stair'})}

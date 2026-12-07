@@ -791,6 +791,10 @@ def describe(item):
 DELIVERABLES = ("report.md", "plans.pdf", "plans.dxf", "model.glb")
 
 
+MINISTRY_AR = "وزارة البلديات والإسكان"
+MINISTRY_ABBREVIATION = re.compile(r"(?<![A-Za-z])MoMAH(?![A-Za-z])", re.IGNORECASE)
+
+
 def check(outputs="/mnt/session/outputs"):
     """{"module", "function", "blocking", "advisory"}: report.md against the
     final building.json, and every deliverable drawn after its last change."""
@@ -813,6 +817,10 @@ def check(outputs="/mnt/session/outputs"):
         if "حقائق التصميم" not in report:
             blocking.append("report.md lacks the facts section: paste the output of "
                             "`python3 acs_report_facts.py --markdown building.json` unchanged")
+        # Live 2026-12-07: the owner's report cited «MOMAH 2024 §4-2-4 (6)».
+        if MINISTRY_ABBREVIATION.search(report):
+            blocking.append("report.md names the ministry «MOMAH»: the owner reads Arabic, write "
+                            "«" + MINISTRY_AR + "»")
     changed = os.path.getmtime(building_path)
     renders = os.path.join(outputs, "renders")
     later = [n for n in DELIVERABLES if os.path.exists(os.path.join(outputs, n))]
