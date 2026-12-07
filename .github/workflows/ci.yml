@@ -105,6 +105,7 @@ jobs:
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_brief_requirements.py \
+                   tests/remediation/test_dock_count_by_use.py \
                    tests/remediation/test_review_plain_words.py \
                    tests/remediation/test_review_gates.py \
                    tests/remediation/test_launch_review_blockers.py \

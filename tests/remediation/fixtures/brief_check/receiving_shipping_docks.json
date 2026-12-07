@@ -1,0 +1,1682 @@
+{
+  "_source": "Owner's AI-designer warehouse, head revision plan_058ca09e88a4423c81c2daa5e860ec51 (2026-12-06): brief, stored requirement rows and model exactly as saved (model hash 43183d44..., content hash 151c5b79..., no locks). The brief asks for two receiving and two shipping docks; the model draws both groups (use receiving / shipping, two doors each); the stored dock row is the reading of that day (expected 2).",
+  "brief": "صمّم مستودعًا صناعيًا من دور واحد على أرض ٨٠ × ٦٠ متر. أبعاد مبنى المستودع ٥٥ × ٣٦ متر. مكتب استقبال أمامي بمدخل مشاة، ورصيفان للاستلام ورصيفان للشحن في الخلف، وراكات لتخزين البالتات. أظهر في المخطط والمجسّم ثلاث رافعات فقط: ريتش تراك واحدة ورافعتين شوكيتين متوازنتين. خصص منطقة للفحص ومنطقة للتغليف، بدون منطقة فرز مستقلة. وضّح مسار الاستلام ثم الفحص ثم الراكات ثم التغليف ثم الشحن. اذكر أي افتراض أو قيد لا يتحقق.",
+  "requirements": [
+    {
+      "id": "stated-level_count",
+      "metric": "level_count",
+      "source": "requested",
+      "evidence": "دور واحد",
+      "expected": 1,
+      "confirmed": true,
+      "source_id": "brief:text",
+      "source_span": {
+        "end": 33,
+        "start": 25
+      }
+    },
+    {
+      "id": "brief-plot-m",
+      "label": "أبعاد الأرض",
+      "shown": "80 × 60 م",
+      "sides": [
+        80.0,
+        60.0
+      ],
+      "metric": "stated_plot_m",
+      "source": "requested",
+      "evidence": "أرض ٨٠ × ٦٠",
+      "expected": 4800.0,
+      "confirmed": true,
+      "source_id": "brief:text",
+      "source_span": {
+        "end": 49,
+        "start": 38
+      }
+    },
+    {
+      "id": "brief-dock-count",
+      "label": "عدد أرصفة التحميل",
+      "shown": "2",
+      "metric": "stated_dock_count",
+      "source": "requested",
+      "evidence": "ورصيفان",
+      "expected": 2,
+      "confirmed": true,
+      "source_id": "brief:text",
+      "source_span": {
+        "end": 126,
+        "start": 119
+      }
+    }
+  ],
+  "model": {
+    "meta": {
+      "flow": [
+        "level_0_receiving",
+        "level_0_inspection",
+        "level_0_racks",
+        "level_0_packing",
+        "level_0_shipping"
+      ],
+      "name": "مستودع صناعي 55 × 36 م",
+      "type": "warehouse",
+      "acs_roof": {
+        "form": "flat",
+        "schema": "acs.roof/1",
+        "source": "system_default",
+        "occupied_floor": false,
+        "parapet_height_m": 0.9
+      },
+      "equipment": [
+        {
+          "id": "fl_reach",
+          "kind": "reach_truck",
+          "count": 1
+        },
+        {
+          "id": "fl_cb",
+          "kind": "counterbalance_forklift",
+          "count": 2
+        }
+      ],
+      "assumptions": [
+        "افتراض: الشارع في الشمال بعرض 20 م (غير مذكور في الوصف).",
+        "افتراض: الارتدادات الدنيا شمال 5 م وشرق وغرب وجنوب 3 م؛ قيم تخطيطية لا اشتراط بلدي، فحزمة ACS للاشتراطات سكنية فقط.",
+        "افتراض: أبعاد المبنى 55 × 36 م على الأوجه الخارجية، والضلع 55 م موازٍ للشارع.",
+        "افتراض: ارتفاع الجدار الصافي 10 م، والمكتب 4 م.",
+        "افتراض: أبواب الأرصفة 3.0 × 3.0 م بتباعد مراكز 4.0 م (warehouse_planning).",
+        "افتراض: الراكات انتقائية بارتفاع 8 م وخمسة مستويات وممرات 3.5 م.",
+        "قيد لا يتحقق: ساحة الشاحنات خلف المبنى بعمق 19 م، أقل من 35 م لمناورة شاحنة مفصلية 16.5 م.",
+        "لم يحدّد المصمم مادة 17 بابًا أو ارتفاعها، فاعتُبرت خشبية (والزجاجية زجاجًا) بارتفاع 2.1 م افتراضيًا.",
+        "لم يحدّد المصمم اسم 6 قطعة أثاث أو مادتها أو بعض أبعادها، فسُمّيت بنوعها (أو «قطعة أثاث») واعتُبرت مادتها مادة أثاث محايدة وأبعادها الناقصة مقاسات نوعها القياسية في مكتبة المجسّم افتراضيًا.",
+        "لم يحدّد المصمم بعض قيم 7 رفًّا، فاعتُبر ما نقص منها افتراضيًا: الاتجاه على طول الرف، والارتفاع والعمق وعرض الخلية والممر وعدد المستويات قيم نوعه القياسية في ACS (رف الطبليات: 8.0 م و1.1 م و2.7 م و3.4 م و4 مستويات)، وعدد الصفوف ما يسعه عرضه.",
+        "لم يحدّد المصمم اتجاه 10 ممرًّا أو ارتفاع سيره الناقل أو نوعه، فاعتُبر الاتجاه على طول الممر وارتفاع السير 0.85 م، والنوع من اسمه (وما لم يُعرف نوعه منطقة أرضية)، افتراضيًا.",
+        "لم يحدّد المصمم عدد 12 محطة عمل أو اتجاهها أو تباعدها أو ارتفاعها أو نوعها، فاعتُبرت محطة واحدة باتجاه x بالتباعد والارتفاع القياسيين لنوعها، ونوعها من اسمها، افتراضيًا."
+      ],
+      "acs_item_anchor": "centre",
+      "building_footprint_m": [
+        55.0,
+        36.0
+      ]
+    },
+    "site": {
+      "d": 60.0,
+      "w": 80.0,
+      "streets": [
+        "N"
+      ],
+      "features": [
+        {
+          "id": "truck_court",
+          "kind": "truck_lane",
+          "name": "ساحة الشاحنات (عمق 19 م)",
+          "rect": [
+            0.0,
+            41.0,
+            80.0,
+            19.0
+          ]
+        },
+        {
+          "id": "truck_road",
+          "kind": "truck_lane",
+          "name": "طريق الشاحنات",
+          "rect": [
+            12.0,
+            0.0,
+            10.0,
+            41.0
+          ]
+        },
+        {
+          "id": "car_park",
+          "kind": "parking",
+          "name": "مواقف السيارات",
+          "rect": [
+            0.5,
+            6.0,
+            5.5,
+            30.0
+          ],
+          "stall_rects": [
+            [
+              0.5,
+              6.0,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              8.5,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              11.0,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              13.5,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              16.0,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              18.5,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              21.0,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              23.5,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              26.0,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              28.5,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              31.0,
+              5.5,
+              2.5
+            ],
+            [
+              0.5,
+              33.5,
+              5.5,
+              2.5
+            ]
+          ]
+        },
+        {
+          "id": "car_aisle",
+          "kind": "parking_aisle",
+          "name": "ممر المواقف",
+          "rect": [
+            6.0,
+            0.0,
+            6.0,
+            41.0
+          ]
+        },
+        {
+          "id": "walk",
+          "kind": "walkway",
+          "rect": [
+            22.0,
+            0.0,
+            4.4,
+            5.0
+          ]
+        },
+        {
+          "id": "green_n",
+          "kind": "green",
+          "name": "تشجير",
+          "rect": [
+            26.4,
+            0.5,
+            50.6,
+            4.5
+          ]
+        },
+        {
+          "id": "service_e",
+          "kind": "walkway",
+          "name": "ممر خدمة",
+          "rect": [
+            77.0,
+            0.0,
+            3.0,
+            41.0
+          ]
+        },
+        {
+          "id": "assembly",
+          "kind": "assembly_point",
+          "name": "نقطة التجمع",
+          "rect": [
+            68.0,
+            1.0,
+            8.0,
+            3.5
+          ]
+        },
+        {
+          "id": "gate_veh",
+          "edge": "N",
+          "kind": "gate",
+          "name": "بوابة المركبات",
+          "span": [
+            6.0,
+            22.0
+          ]
+        },
+        {
+          "id": "gate_ped",
+          "edge": "N",
+          "kind": "gate",
+          "name": "بوابة المشاة",
+          "span": [
+            22.4,
+            25.4
+          ]
+        }
+      ],
+      "setbacks_m": {
+        "E": 3.0,
+        "N": 5.0,
+        "S": 3.0,
+        "W": 3.0
+      },
+      "street_width_m": 20.0,
+      "boundary_wall_h": 2.5
+    },
+    "floors": {
+      "roof": {
+        "rooms": [
+          {
+            "id": "roof_level_0_reception",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              22.1,
+              5.1,
+              6.0,
+              8.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "N",
+              "W"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_reception"
+            }
+          },
+          {
+            "id": "roof_level_0_supervisor",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              28.1,
+              5.1,
+              4.0,
+              4.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "N"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_supervisor"
+            }
+          },
+          {
+            "id": "roof_level_0_prayer",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              32.1,
+              5.1,
+              4.0,
+              4.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "N"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_prayer"
+            }
+          },
+          {
+            "id": "roof_level_0_corridor",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              28.1,
+              9.1,
+              8.0,
+              2.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_corridor"
+            }
+          },
+          {
+            "id": "roof_level_0_wc_1",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              28.1,
+              11.1,
+              4.0,
+              2.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_wc_1"
+            }
+          },
+          {
+            "id": "roof_level_0_wc_2",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              32.1,
+              11.1,
+              4.0,
+              2.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_wc_2"
+            }
+          },
+          {
+            "id": "roof_level_0_inspection",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              22.1,
+              13.1,
+              14.0,
+              11.8
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "W"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_inspection"
+            }
+          },
+          {
+            "id": "roof_level_0_receiving",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              22.1,
+              24.9,
+              14.0,
+              16.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "S",
+              "W"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_receiving"
+            }
+          },
+          {
+            "id": "roof_level_0_racks",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              36.1,
+              5.1,
+              26.8,
+              35.8
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "N",
+              "S"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_racks"
+            }
+          },
+          {
+            "id": "roof_level_0_charging",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              62.9,
+              5.1,
+              14.0,
+              6.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "N",
+              "E"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_charging"
+            }
+          },
+          {
+            "id": "roof_level_0_packing",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              62.9,
+              11.1,
+              14.0,
+              13.8
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "E"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_packing"
+            }
+          },
+          {
+            "id": "roof_level_0_shipping",
+            "auto": true,
+            "name": "سطح",
+            "rect": [
+              62.9,
+              24.9,
+              14.0,
+              16.0
+            ],
+            "role": "roof_deck",
+            "doors": [],
+            "walls": [
+              "S",
+              "E"
+            ],
+            "points": [],
+            "wall_h": 0.9,
+            "windows": [],
+            "roof_provenance": {
+              "source": "system_default",
+              "parapet_gaps": [],
+              "source_room_id": "level_0_shipping"
+            }
+          }
+        ]
+      },
+      "level_0": {
+        "rooms": [
+          {
+            "id": "level_0_reception",
+            "name": "مكتب الاستقبال",
+            "rect": [
+              22.1,
+              5.1,
+              6.0,
+              8.0
+            ],
+            "role": "reception",
+            "doors": [
+              {
+                "id": "d_entry",
+                "edge": "N",
+                "kind": "glass",
+                "main": true,
+                "name": "مدخل المشاة",
+                "width": 1.2,
+                "height": 2.4,
+                "offset": 2.0,
+                "material": "glass"
+              },
+              {
+                "id": "d_rec_corr",
+                "edge": "E",
+                "width": 1.0,
+                "height": 2.1,
+                "offset": 5.0,
+                "material": "wood"
+              }
+            ],
+            "walls": "full",
+            "points": [
+              {
+                "x": 3.0,
+                "z": 4.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "wall_h": 4.0,
+            "windows": [
+              {
+                "id": "w_n",
+                "edge": "N",
+                "sill": 0.9,
+                "width": 1.8,
+                "height": 1.6,
+                "offset": 4.4
+              },
+              {
+                "id": "w_w",
+                "edge": "W",
+                "sill": 0.9,
+                "width": 2.4,
+                "height": 1.6,
+                "offset": 4.0
+              }
+            ],
+            "furniture": [
+              {
+                "d": 0.8,
+                "h": 1.1,
+                "w": 2.4,
+                "x": 2.3,
+                "z": 4.9,
+                "id": "f_desk",
+                "mat": "furn",
+                "kind": "reception_desk",
+                "name": "reception_desk"
+              },
+              {
+                "d": 2.2,
+                "h": 0.8,
+                "w": 0.8,
+                "x": 0.7,
+                "z": 2.2,
+                "id": "f_wait",
+                "mat": "furn",
+                "kind": "sofa",
+                "name": "sofa"
+              }
+            ]
+          },
+          {
+            "id": "level_0_supervisor",
+            "name": "مكتب المشرف",
+            "rect": [
+              28.1,
+              5.1,
+              4.0,
+              4.0
+            ],
+            "role": "office",
+            "doors": [
+              {
+                "id": "d_sup_twin",
+                "edge": "S",
+                "width": 0.9,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              }
+            ],
+            "walls": "full",
+            "points": [
+              {
+                "x": 2.0,
+                "z": 2.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "wall_h": 4.0,
+            "windows": [
+              {
+                "id": "w_n",
+                "edge": "N",
+                "sill": 1.0,
+                "width": 1.6,
+                "height": 1.4,
+                "offset": 2.0
+              }
+            ],
+            "furniture": [
+              {
+                "d": 0.8,
+                "h": 0.75,
+                "w": 1.6,
+                "x": 1.7,
+                "z": 1.3,
+                "id": "f_desk",
+                "mat": "furn",
+                "kind": "desk",
+                "name": "desk"
+              }
+            ]
+          },
+          {
+            "id": "level_0_prayer",
+            "name": "مصلى",
+            "rect": [
+              32.1,
+              5.1,
+              4.0,
+              4.0
+            ],
+            "role": "prayer",
+            "doors": [
+              {
+                "id": "d_pray_twin",
+                "edge": "S",
+                "width": 0.9,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              }
+            ],
+            "walls": "full",
+            "points": [
+              {
+                "x": 2.0,
+                "z": 2.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "wall_h": 4.0,
+            "windows": [
+              {
+                "id": "w_n",
+                "edge": "N",
+                "sill": 1.0,
+                "width": 1.6,
+                "height": 1.4,
+                "offset": 2.0
+              }
+            ]
+          },
+          {
+            "id": "level_0_corridor",
+            "name": "ممر المكتب",
+            "rect": [
+              28.1,
+              9.1,
+              8.0,
+              2.0
+            ],
+            "role": "corridor",
+            "doors": [
+              {
+                "id": "d_sup",
+                "edge": "N",
+                "width": 0.9,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              },
+              {
+                "id": "d_pray",
+                "edge": "N",
+                "width": 0.9,
+                "height": 2.1,
+                "offset": 6.0,
+                "material": "wood"
+              },
+              {
+                "id": "d_wc1",
+                "edge": "S",
+                "width": 0.8,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              },
+              {
+                "id": "d_wc2",
+                "edge": "S",
+                "width": 0.8,
+                "height": 2.1,
+                "offset": 6.0,
+                "material": "wood"
+              },
+              {
+                "id": "d_wh",
+                "edge": "E",
+                "name": "باب المستودع",
+                "width": 1.0,
+                "height": 2.1,
+                "offset": 1.0,
+                "material": "wood"
+              },
+              {
+                "id": "d_rec_corr_twin",
+                "edge": "W",
+                "width": 1.0,
+                "height": 2.1,
+                "offset": 1.0,
+                "material": "wood"
+              }
+            ],
+            "walls": "full",
+            "points": [
+              {
+                "x": 4.0,
+                "z": 1.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "wall_h": 4.0,
+            "windows": []
+          },
+          {
+            "id": "level_0_wc_1",
+            "name": "دورة مياه 1",
+            "rect": [
+              28.1,
+              11.1,
+              4.0,
+              2.0
+            ],
+            "role": "toilet",
+            "doors": [
+              {
+                "id": "d_wc1_twin",
+                "edge": "N",
+                "width": 0.8,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              }
+            ],
+            "walls": "full",
+            "points": [
+              {
+                "x": 2.0,
+                "z": 1.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "wall_h": 4.0,
+            "windows": []
+          },
+          {
+            "id": "level_0_wc_2",
+            "name": "دورة مياه 2",
+            "rect": [
+              32.1,
+              11.1,
+              4.0,
+              2.0
+            ],
+            "role": "toilet",
+            "doors": [
+              {
+                "id": "d_wc2_twin",
+                "edge": "N",
+                "width": 0.8,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              }
+            ],
+            "walls": "full",
+            "points": [
+              {
+                "x": 2.0,
+                "z": 1.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "wall_h": 4.0,
+            "windows": []
+          },
+          {
+            "id": "level_0_inspection",
+            "name": "٢- الفحص",
+            "rect": [
+              22.1,
+              13.1,
+              14.0,
+              11.8
+            ],
+            "role": "inspection",
+            "doors": [],
+            "lanes": [
+              {
+                "d": 11.6,
+                "w": 3.5,
+                "x": 10.3,
+                "z": 0.1,
+                "id": "ln_flow_2",
+                "dir": "z",
+                "kind": "one_way",
+                "name": "مسار ٢ الفحص",
+                "direction": "N"
+              },
+              {
+                "d": 8.6,
+                "w": 5.4,
+                "x": 4.3,
+                "z": 1.5,
+                "id": "ln_hold",
+                "dir": "z",
+                "kind": "zone",
+                "name": "بالتات تحت الفحص"
+              }
+            ],
+            "walls": "none",
+            "points": [
+              {
+                "x": 7.0,
+                "z": 5.9,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "windows": [
+              {
+                "id": "w_hi",
+                "edge": "W",
+                "sill": 7.0,
+                "width": 6.0,
+                "height": 1.5,
+                "offset": 5.9
+              }
+            ],
+            "stations": [
+              {
+                "d": 1.2,
+                "h": 0.9,
+                "w": 2.4,
+                "x": 0.9,
+                "z": 1.5,
+                "id": "s_insp_0",
+                "dir": "x",
+                "kind": "inspect",
+                "count": 1,
+                "pitch": 2.4
+              },
+              {
+                "d": 1.2,
+                "h": 0.9,
+                "w": 2.4,
+                "x": 0.9,
+                "z": 4.5,
+                "id": "s_insp_1",
+                "dir": "x",
+                "kind": "inspect",
+                "count": 1,
+                "pitch": 2.4
+              },
+              {
+                "d": 1.2,
+                "h": 0.9,
+                "w": 2.4,
+                "x": 0.9,
+                "z": 7.5,
+                "id": "s_insp_2",
+                "dir": "x",
+                "kind": "inspect",
+                "count": 1,
+                "pitch": 2.4
+              }
+            ]
+          },
+          {
+            "id": "level_0_receiving",
+            "name": "١- الاستلام",
+            "rect": [
+              22.1,
+              24.9,
+              14.0,
+              16.0
+            ],
+            "role": "receiving",
+            "docks": [
+              {
+                "id": "dock-s",
+                "use": "receiving",
+                "edge": "S",
+                "rect": [
+                  24.6,
+                  38.4,
+                  7.0,
+                  2.4
+                ],
+                "count": 2,
+                "pitch": 4.0,
+                "width": 3.0,
+                "height": 3.0,
+                "offset": 4.0
+              }
+            ],
+            "doors": [
+              {
+                "id": "dk_r1",
+                "edge": "S",
+                "kind": "dock_door",
+                "type": "sectional overhead",
+                "width": 3.0,
+                "height": 3.0,
+                "offset": 4.0,
+                "material": "wood"
+              },
+              {
+                "id": "dk_r2",
+                "edge": "S",
+                "kind": "dock_door",
+                "type": "sectional overhead",
+                "width": 3.0,
+                "height": 3.0,
+                "offset": 8.0,
+                "material": "wood"
+              },
+              {
+                "id": "d_exit_w",
+                "edge": "W",
+                "name": "مخرج طوارئ",
+                "width": 1.0,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              }
+            ],
+            "lanes": [
+              {
+                "d": 15.8,
+                "w": 3.5,
+                "x": 10.3,
+                "z": 0.1,
+                "id": "ln_flow_1",
+                "dir": "z",
+                "kind": "one_way",
+                "name": "مسار ١ الاستلام",
+                "direction": "N"
+              },
+              {
+                "d": 10.8,
+                "w": 8.6,
+                "x": 1.3,
+                "z": 2.1,
+                "id": "ln_stage",
+                "dir": "z",
+                "kind": "zone",
+                "name": "تجميع الوارد"
+              }
+            ],
+            "walls": "none",
+            "points": [
+              {
+                "x": 7.0,
+                "z": 8.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "windows": [
+              {
+                "id": "w_hi",
+                "edge": "W",
+                "sill": 7.0,
+                "width": 6.0,
+                "height": 1.5,
+                "offset": 10.0
+              }
+            ],
+            "furniture": [
+              {
+                "d": 3.4,
+                "h": 2.2,
+                "w": 1.2,
+                "x": 12.05,
+                "z": 7.8,
+                "id": "fl_cb_1",
+                "mat": "furn",
+                "kind": "counterbalance_forklift",
+                "name": "رافعة شوكية متوازنة 1"
+              }
+            ]
+          },
+          {
+            "id": "level_0_racks",
+            "name": "٣- تخزين الراكات",
+            "rect": [
+              36.1,
+              5.1,
+              26.8,
+              35.8
+            ],
+            "role": "storage",
+            "doors": [
+              {
+                "id": "d_exit_n1",
+                "edge": "N",
+                "name": "مخرج طوارئ",
+                "width": 1.2,
+                "height": 2.1,
+                "offset": 1.9,
+                "material": "wood"
+              },
+              {
+                "id": "d_exit_n2",
+                "edge": "N",
+                "name": "مخرج طوارئ",
+                "width": 1.2,
+                "height": 2.1,
+                "offset": 24.9,
+                "material": "wood"
+              },
+              {
+                "id": "d_exit_s1",
+                "edge": "S",
+                "name": "مخرج طوارئ",
+                "width": 1.2,
+                "height": 2.1,
+                "offset": 1.9,
+                "material": "wood"
+              },
+              {
+                "id": "d_exit_s2",
+                "edge": "S",
+                "name": "مخرج طوارئ",
+                "width": 1.2,
+                "height": 2.1,
+                "offset": 24.9,
+                "material": "wood"
+              }
+            ],
+            "lanes": [
+              {
+                "d": 35.6,
+                "w": 3.6,
+                "x": 0.1,
+                "z": 0.1,
+                "id": "ln_flow_3a",
+                "dir": "z",
+                "kind": "one_way",
+                "name": "مسار ٣ إلى الراكات",
+                "direction": "E"
+              },
+              {
+                "d": 35.6,
+                "w": 3.6,
+                "x": 23.1,
+                "z": 0.1,
+                "id": "ln_flow_3b",
+                "dir": "z",
+                "kind": "one_way",
+                "name": "مسار ٣ من الراكات إلى التغليف",
+                "direction": "E"
+              }
+            ],
+            "racks": [
+              {
+                "d": 1.1,
+                "h": 8.0,
+                "w": 19.2,
+                "x": 3.8,
+                "z": 0.2,
+                "id": "rk_1",
+                "bay": 2.742857,
+                "dir": "x",
+                "bays": 7,
+                "deep": 1,
+                "kind": "pallet",
+                "rows": 1,
+                "aisle": 3.5,
+                "depth": 1.1,
+                "levels": 5
+              },
+              {
+                "d": 2.4,
+                "h": 8.0,
+                "w": 19.2,
+                "x": 3.8,
+                "z": 4.8,
+                "id": "rk_2",
+                "bay": 2.742857,
+                "dir": "x",
+                "bays": 7,
+                "deep": 2,
+                "kind": "pallet",
+                "rows": 1,
+                "aisle": 3.5,
+                "depth": 1.1,
+                "levels": 5
+              },
+              {
+                "d": 2.4,
+                "h": 8.0,
+                "w": 19.2,
+                "x": 3.8,
+                "z": 10.7,
+                "id": "rk_3",
+                "bay": 2.742857,
+                "dir": "x",
+                "bays": 7,
+                "deep": 2,
+                "kind": "pallet",
+                "rows": 1,
+                "aisle": 3.5,
+                "depth": 1.1,
+                "levels": 5
+              },
+              {
+                "d": 2.4,
+                "h": 8.0,
+                "w": 19.2,
+                "x": 3.8,
+                "z": 16.6,
+                "id": "rk_4",
+                "bay": 2.742857,
+                "dir": "x",
+                "bays": 7,
+                "deep": 2,
+                "kind": "pallet",
+                "rows": 1,
+                "aisle": 3.5,
+                "depth": 1.1,
+                "levels": 5
+              },
+              {
+                "d": 2.4,
+                "h": 8.0,
+                "w": 19.2,
+                "x": 3.8,
+                "z": 22.5,
+                "id": "rk_5",
+                "bay": 2.742857,
+                "dir": "x",
+                "bays": 7,
+                "deep": 2,
+                "kind": "pallet",
+                "rows": 1,
+                "aisle": 3.5,
+                "depth": 1.1,
+                "levels": 5
+              },
+              {
+                "d": 2.4,
+                "h": 8.0,
+                "w": 19.2,
+                "x": 3.8,
+                "z": 28.4,
+                "id": "rk_6",
+                "bay": 2.742857,
+                "dir": "x",
+                "bays": 7,
+                "deep": 2,
+                "kind": "pallet",
+                "rows": 1,
+                "aisle": 3.5,
+                "depth": 1.1,
+                "levels": 5
+              },
+              {
+                "d": 1.1,
+                "h": 8.0,
+                "w": 19.2,
+                "x": 3.8,
+                "z": 34.5,
+                "id": "rk_7",
+                "bay": 2.742857,
+                "dir": "x",
+                "bays": 7,
+                "deep": 1,
+                "kind": "pallet",
+                "rows": 1,
+                "aisle": 3.5,
+                "depth": 1.1,
+                "levels": 5
+              }
+            ],
+            "walls": "none",
+            "points": [
+              {
+                "x": 13.4,
+                "z": 17.9,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "windows": [],
+            "furniture": [
+              {
+                "d": 1.3,
+                "h": 3.0,
+                "w": 2.6,
+                "x": 13.2,
+                "z": 14.85,
+                "id": "fl_reach",
+                "mat": "furn",
+                "kind": "reach_truck",
+                "name": "ريتش تراك"
+              }
+            ]
+          },
+          {
+            "id": "level_0_charging",
+            "name": "شحن بطاريات الرافعات",
+            "rect": [
+              62.9,
+              5.1,
+              14.0,
+              6.0
+            ],
+            "role": "charging",
+            "doors": [],
+            "lanes": [
+              {
+                "d": 5.0,
+                "w": 4.8,
+                "x": 7.7,
+                "z": 0.5,
+                "id": "ln_bays",
+                "dir": "z",
+                "kind": "zone",
+                "name": "مواقف الرافعات"
+              }
+            ],
+            "walls": "none",
+            "points": [
+              {
+                "x": 7.0,
+                "z": 3.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "windows": [
+              {
+                "id": "w_vent",
+                "edge": "E",
+                "sill": 2.5,
+                "width": 3.0,
+                "height": 1.2,
+                "offset": 3.0
+              }
+            ],
+            "stations": [
+              {
+                "d": 0.6,
+                "h": 1.6,
+                "w": 0.8,
+                "x": 13.0,
+                "z": 0.9,
+                "id": "s_chg_0",
+                "dir": "x",
+                "kind": "charger",
+                "count": 1,
+                "pitch": 1.2
+              },
+              {
+                "d": 0.6,
+                "h": 1.6,
+                "w": 0.8,
+                "x": 13.0,
+                "z": 2.5,
+                "id": "s_chg_1",
+                "dir": "x",
+                "kind": "charger",
+                "count": 1,
+                "pitch": 1.2
+              },
+              {
+                "d": 0.6,
+                "h": 1.6,
+                "w": 0.8,
+                "x": 13.0,
+                "z": 4.1,
+                "id": "s_chg_2",
+                "dir": "x",
+                "kind": "charger",
+                "count": 1,
+                "pitch": 1.2
+              }
+            ]
+          },
+          {
+            "id": "level_0_packing",
+            "name": "٤- التغليف",
+            "rect": [
+              62.9,
+              11.1,
+              14.0,
+              13.8
+            ],
+            "role": "packing",
+            "doors": [
+              {
+                "id": "d_exit_e",
+                "edge": "E",
+                "name": "مخرج طوارئ",
+                "width": 1.0,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              }
+            ],
+            "lanes": [
+              {
+                "d": 13.6,
+                "w": 3.5,
+                "x": 0.1,
+                "z": 0.1,
+                "id": "ln_flow_4",
+                "dir": "z",
+                "kind": "one_way",
+                "name": "مسار ٤ التغليف",
+                "direction": "S"
+              }
+            ],
+            "walls": "none",
+            "points": [
+              {
+                "x": 7.0,
+                "z": 6.9,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "windows": [
+              {
+                "id": "w_hi",
+                "edge": "E",
+                "sill": 7.0,
+                "width": 6.0,
+                "height": 1.5,
+                "offset": 7.4
+              }
+            ],
+            "stations": [
+              {
+                "d": 1.2,
+                "h": 0.9,
+                "w": 2.2,
+                "x": 11.5,
+                "z": 2.8,
+                "id": "s_pack_0",
+                "dir": "x",
+                "kind": "pack",
+                "count": 1,
+                "pitch": 2.6
+              },
+              {
+                "d": 1.2,
+                "h": 0.9,
+                "w": 2.2,
+                "x": 11.5,
+                "z": 5.2,
+                "id": "s_pack_1",
+                "dir": "x",
+                "kind": "pack",
+                "count": 1,
+                "pitch": 2.6
+              },
+              {
+                "d": 1.2,
+                "h": 0.9,
+                "w": 2.2,
+                "x": 11.5,
+                "z": 7.6,
+                "id": "s_pack_2",
+                "dir": "x",
+                "kind": "pack",
+                "count": 1,
+                "pitch": 2.6
+              },
+              {
+                "d": 1.2,
+                "h": 0.9,
+                "w": 2.2,
+                "x": 11.5,
+                "z": 10.0,
+                "id": "s_pack_3",
+                "dir": "x",
+                "kind": "pack",
+                "count": 1,
+                "pitch": 2.6
+              },
+              {
+                "d": 2.6,
+                "h": 2.4,
+                "w": 2.6,
+                "x": 5.1,
+                "z": 8.9,
+                "id": "s_wrap",
+                "dir": "x",
+                "kind": "wrap",
+                "count": 1,
+                "pitch": 3.0
+              },
+              {
+                "d": 0.8,
+                "h": 1.0,
+                "w": 1.6,
+                "x": 5.5,
+                "z": 1.3,
+                "id": "s_label",
+                "dir": "x",
+                "kind": "label",
+                "count": 1,
+                "pitch": 1.8
+              }
+            ]
+          },
+          {
+            "id": "level_0_shipping",
+            "name": "٥- الشحن",
+            "rect": [
+              62.9,
+              24.9,
+              14.0,
+              16.0
+            ],
+            "role": "shipping",
+            "docks": [
+              {
+                "id": "dock-s",
+                "use": "shipping",
+                "edge": "S",
+                "rect": [
+                  67.4,
+                  38.4,
+                  7.0,
+                  2.4
+                ],
+                "count": 2,
+                "pitch": 4.0,
+                "width": 3.0,
+                "height": 3.0,
+                "offset": 6.0
+              }
+            ],
+            "doors": [
+              {
+                "id": "dk_s1",
+                "edge": "S",
+                "kind": "dock_door",
+                "type": "sectional overhead",
+                "width": 3.0,
+                "height": 3.0,
+                "offset": 6.0,
+                "material": "wood"
+              },
+              {
+                "id": "dk_s2",
+                "edge": "S",
+                "kind": "dock_door",
+                "type": "sectional overhead",
+                "width": 3.0,
+                "height": 3.0,
+                "offset": 10.0,
+                "material": "wood"
+              },
+              {
+                "id": "d_exit_e",
+                "edge": "E",
+                "name": "مخرج طوارئ",
+                "width": 1.0,
+                "height": 2.1,
+                "offset": 2.0,
+                "material": "wood"
+              }
+            ],
+            "lanes": [
+              {
+                "d": 15.8,
+                "w": 3.5,
+                "x": 0.1,
+                "z": 0.1,
+                "id": "ln_flow_5",
+                "dir": "z",
+                "kind": "one_way",
+                "name": "مسار ٥ الشحن",
+                "direction": "S"
+              },
+              {
+                "d": 10.8,
+                "w": 8.6,
+                "x": 4.1,
+                "z": 2.1,
+                "id": "ln_stage",
+                "dir": "z",
+                "kind": "zone",
+                "name": "تجميع الصادر"
+              }
+            ],
+            "walls": "none",
+            "points": [
+              {
+                "x": 7.0,
+                "z": 8.0,
+                "id": "pt_light",
+                "type": "light"
+              }
+            ],
+            "windows": [
+              {
+                "id": "w_hi",
+                "edge": "E",
+                "sill": 7.0,
+                "width": 6.0,
+                "height": 1.5,
+                "offset": 10.0
+              }
+            ],
+            "furniture": [
+              {
+                "d": 3.4,
+                "h": 2.2,
+                "w": 1.2,
+                "x": 0.85,
+                "z": 6.8,
+                "id": "fl_cb_2",
+                "mat": "furn",
+                "kind": "counterbalance_forklift",
+                "name": "رافعة شوكية متوازنة 2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "levels": [
+      {
+        "id": "L0",
+        "name": "الدور الأرضي",
+        "index": 0,
+        "template": "level_0"
+      },
+      {
+        "auto": true,
+        "kind": "roof",
+        "name": "السطح",
+        "index": 1,
+        "template": "roof",
+        "elevation": 10.5
+      }
+    ],
+    "wall_h": 10.0,
+    "wall_t": 0.2,
+    "floor_height": 10.5
+  }
+}
