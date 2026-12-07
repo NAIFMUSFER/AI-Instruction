@@ -17,7 +17,8 @@
 
 ما لا يُقاس لا يُقدَّر:
   • brotli يُبلَّغ عنه فقط إذا كانت الوحدة مستوردة، وإلّا null مع سبب.
-  • public/vendor فارغ في هذا الصندوق، فأحجام المكتبات null مع سبب.
+  • أحجام المكتبات الموردة تُقاس من public/vendor إن كان مملوءاً؛ وإن كان
+    غائباً أو فارغاً فهي null مع سبب، ويُدرَج ذلك في not_measured_here.
   • «الشيفرة المؤجَّلة» تُقاس من الرسم الفعلي لا من نيّة — مع تعداد نداءات import()
     الديناميكية التي وُجدت فعلاً وسببِ عدم احتسابها.
 
@@ -272,6 +273,9 @@ def build():
                   'gzip_bytes': gzip_bytes(read(path))}
                  for path, loaded in connected_assets]
 
+    vendor = vendor_report()
+    not_measured = not_measured_list(vendor)
+
     report = {
         "report": "acs.bundle/2",
         "status": (
@@ -385,7 +389,10 @@ def build():
         "connected_workspace": {
             "assets": connected,
             "initial_javascript_bytes": sum(a['bytes'] for a in connected if a['loaded'] == 'initial-module'),
-            "lazy_javascript_bytes": sum(a['bytes'] for a in connected if a['loaded'] == 'lazy-module'),
+            # The viewer modules are fetched when an account opens 3D; they carry
+            # the 'viewer-route' label. The sum used to read a 'lazy-module' label
+            # no asset carries, so it was always 0 (review 84).
+            "lazy_javascript_bytes": sum(a['bytes'] for a in connected if a['loaded'] == 'viewer-route'),
             "additional_css_bytes": sum(a['bytes'] for a in connected if a['loaded'] == 'initial-css'),
             "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again.",
         },
@@ -403,7 +410,7 @@ def build():
                      "stayed in the shell, where markup belongs."),
         },
 
-        "vendor": vendor_report(),
+        "vendor": vendor,
 
         "budget": {
             "target": (
@@ -439,18 +446,31 @@ def build():
             "tool's OVERSIZE_ALLOWLIST with a stated reason. The list is empty "
             "today."),
 
-        "not_measured_here": [
-            "whether the split application still boots and renders — that "
-            "needs a browser with public/vendor populated: NOT VERIFIED — "
-            "EXTERNAL ENVIRONMENT REQUIRED",
-            "the HTTP/2 request overhead of serving many files instead of one, "
-            "and the cache-hit benefit of doing so: NOT VERIFIED — EXTERNAL "
-            "ENVIRONMENT REQUIRED",
-            "production transfer size over brotli — no brotli module here",
-            "vendored library sizes — public/vendor is empty in this sandbox",
-        ],
+        "not_measured_here": not_measured,
     }
     return report
+
+
+def not_measured_list(vendor):
+    """ما لا يقيسه هذا التقرير — والسطر الخاصّ بالمكتبات الموردة يتبع القياس.
+
+    كان السطر «public/vendor is empty in this sandbox» مكتوباً ثابتاً، فبقي في
+    التقرير وقسم vendor نفسه يعدّ مئات الملفّات المقيسة (review 99).
+    """
+    out = [
+        "whether the split application still boots and renders — that "
+        "needs a browser with public/vendor populated: NOT VERIFIED — "
+        "EXTERNAL ENVIRONMENT REQUIRED",
+        "the HTTP/2 request overhead of serving many files instead of one, "
+        "and the cache-hit benefit of doing so: NOT VERIFIED — EXTERNAL "
+        "ENVIRONMENT REQUIRED",
+        "production transfer size over brotli — no brotli module here",
+    ]
+    if vendor.get("total_bytes") is None:
+        out.append("vendored library sizes — public/vendor is %s in this "
+                   "checkout" % ("empty" if vendor.get("present")
+                                 else "not populated"))
+    return out
 
 
 def main():

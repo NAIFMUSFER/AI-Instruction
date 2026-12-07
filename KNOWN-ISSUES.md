@@ -539,7 +539,7 @@ rediscover it.
   confirms each lazy module is the target of exactly one dynamic `import()`,
   that every specifier is a static string, and that `panels-entry.js` is the
   only module that fetches one.
-* `tests/remediation/test_bundle_report.py` — 94 assertions. An independent
+* `tests/remediation/test_bundle_report.py` — 103 assertions. An independent
   witness recomputes the static closure from `main.js`, reads
   `tools/frontend_lazy.txt` itself, and fails if the declared set and the
   measured set disagree in either direction. It also checks
