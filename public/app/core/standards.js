@@ -4773,7 +4773,12 @@ function auditOccupancy(store,subjectIds){
   else { const s={}; (store.classifications||[]).forEach(c=>{s[c.subject_id]=1;}); ids=Object.keys(s).sort(); }
   const counts={UNCLASSIFIED:0,CANDIDATE:0,NEEDS_INFORMATION:0,READY_FOR_VERIFICATION:0,
                 VERIFIED:0,CONFLICT:0,NOT_APPLICABLE:0};
-  ids.forEach(sid=>{counts[resolveOccupancy(sid,store).status]++;});
+  /* الحلّ يقرأ "جاهز للتحقّق" مرشّحاً فتبقى القواعد معلّقة؛ أما الجرد فيعدّه في خانته
+     (مراجعة 74، acs_occupancy.audit) */
+  ids.forEach(sid=>{ const r=resolveOccupancy(sid,store); let st=r.status;
+    if(st==='CANDIDATE'&&(r.candidates||[]).some(c=>c.status==='READY_FOR_VERIFICATION'))
+      st='READY_FOR_VERIFICATION';
+    counts[st]++; });
   return {subjects_total:ids.length,unclassified:counts.UNCLASSIFIED,candidate:counts.CANDIDATE,
     needs_information:counts.NEEDS_INFORMATION,ready_for_verification:counts.READY_FOR_VERIFICATION,
     verified:counts.VERIFIED,conflict:counts.CONFLICT,not_applicable:counts.NOT_APPLICABLE,

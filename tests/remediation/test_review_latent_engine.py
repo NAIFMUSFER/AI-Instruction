@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 import acs_distance as DIST  # noqa: E402
 import acs_egress as EG  # noqa: E402
 import acs_navigation as NAV  # noqa: E402
+import acs_occupancy as OCC  # noqa: E402
 import acs_relations as REL  # noqa: E402
 import acs_rules as RU  # noqa: E402
 import acs_runtime as RT  # noqa: E402
@@ -143,6 +144,19 @@ class ExitInTheOriginRoom(unittest.TestCase):
         self.assertEqual(r["unreachable_exits"], [])
         self.assertEqual(EG.find_egress(self.ONE, rels, "bld_0.g.room@0")["status"], "FOUND")
         self.assertEqual(EG.find_egress(self.ONE, rels, "bld_0.g.room@1")["status"], "NO_PATH")
+
+
+class OccupancyAuditReady(unittest.TestCase):
+    """Review 74 (JS twin: tests/phase2/test_occ.js)."""
+
+    def test_ready_for_verification_is_counted(self):
+        store = json.loads((ROOT / "acs_occupancy.json").read_text(encoding="utf-8"))
+        store["classifications"] = [{"id": "c1", "subject_id": "BUILDING:bld_0",
+                                     "subject_type": "BUILDING", "status": "READY_FOR_VERIFICATION",
+                                     "pack_id": "TEST_ONLY.OCCPACK", "group": "TEST_OCC_A"}]
+        a = OCC.audit(store)
+        self.assertEqual((a["ready_for_verification"], a["candidate"]), (1, 0))
+        self.assertEqual(OCC.resolve_occupancy("BUILDING:bld_0", store)["status"], "CANDIDATE")
 
 
 if __name__ == "__main__":
