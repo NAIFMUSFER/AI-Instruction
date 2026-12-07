@@ -184,10 +184,33 @@ def find_egress(building, relationships, origin, building_id="bld_0"):
         out.update(status=st, reason=probe.get("reason"))
         return out
 
+    # مخرج في غرفة المنشأ نفسها: لا انتقال، فالمسار صفر انتقالات (كما يعيده find_path
+    # لطرفين متطابقين) وإن لم تكن للغرفة حافة داخلية مؤهَّلة — مراجعة 45. الطابق هو
+    # طابق المنشأ المذكور، أو طابق مخارج الغرفة الوحيد حين لا يُذكر.
+    origin_base = str(origin).split("@")[0]
+    origin_level = str(origin).split("@", 1)[1] if "@" in str(origin) else None
+    own_levels = sorted({str(e["level"]) for e in ok
+                         if e["space_id"] == origin_base and e.get("level") is not None})
+
+    def in_room(e):
+        if e["space_id"] != origin_base or e.get("level") is None:
+            return None
+        lv = str(e["level"])
+        if not (origin_level == lv or (origin_level is None and own_levels == [lv])):
+            return None
+        node = NAV.node_id(e["space_id"], e["level"])
+        return {"status": "FOUND", "from": node, "to": node, "nodes": [node], "edges": [],
+                "transitions": [], "hops": 0, "resolution": "confirmed", "distance": None,
+                "distance_status": "NOT_MEASURED",
+                "metrics": {"horizontal_centroid_m": 0.0, "vertical_transitions": 0,
+                            "measured_segments": "0/0"}, "reason": None}
+
     cands, unreachable = [], []
     for e in ok:
         target = NAV.node_id(e["space_id"], e["level"]) if e.get("level") is not None else e["space_id"]
         r = NAV.find_path(building, relationships, origin, target, building_id)
+        if r["status"] == "NO_PATH":
+            r = in_room(e) or r
         if r["status"] == "FOUND":
             cands.append({"exit": e, "route": r, "hops": r["hops"]})
         else:

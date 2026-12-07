@@ -101,5 +101,49 @@ class RuntimeIsolatePerLevel(unittest.TestCase):
         self.assertFalse(vis["runtime:obj:nolevel"])
 
 
+class StrictNoPathSaysAlternative(unittest.TestCase):
+    """Review 39 (JS twin: tests/phase2/test_nav.js)."""
+
+    def setUp(self):
+        self.b = {"levels": [{"index": 0, "template": "g"}],
+                  "floors": {"g": {"rooms": [{"id": i, "rect": [k * 3, 0, 3, 3]}
+                                             for k, i in enumerate("abc")]}}}
+        self.rels = [
+            {"id": "rel1", "type": "DOOR_CONNECTS", "from": "bld_0.g.a", "to": "bld_0.g.b",
+             "via": "d1", "status": "confirmed", "meta": {"template": "g"}},
+            {"id": "rel2", "type": "DOOR_CONNECTS", "from": "bld_0.g.b", "to": "bld_0.g.c",
+             "via": "d2", "status": "unresolved", "meta": {"template": "g"}}]
+
+    def test_target_without_eligible_edges(self):
+        p = NAV.find_path(self.b, self.rels, "bld_0.g.a", "bld_0.g.c")
+        self.assertEqual(p["status"], "NO_PATH")
+        self.assertIs(p.get("unresolved_alternative_exists"), True)
+
+    def test_source_without_eligible_edges(self):
+        p = NAV.find_path(self.b, self.rels, "bld_0.g.c", "bld_0.g.a")
+        self.assertEqual(p["status"], "NO_PATH")
+        self.assertIs(p.get("unresolved_alternative_exists"), True)
+
+
+class ExitInTheOriginRoom(unittest.TestCase):
+    """Review 45 (JS twin: tests/phase2/test_eg.js)."""
+
+    ONE = {"levels": [{"index": 0, "template": "g"}],
+           "floors": {"g": {"rooms": [{"id": "room", "name": "room", "rect": [0, 0, 4, 3],
+                                       "doors": [{"edge": "S", "offset": 1.5, "width": 1.0,
+                                                  "exit": True}]}]}}}
+
+    def test_found_in_zero_hops_and_measured(self):
+        rels = REL.build_relationships(self.ONE, "bld_0")
+        r = EG.find_egress(self.ONE, rels, "bld_0.g.room")
+        self.assertEqual(r["status"], "FOUND", r["reason"])
+        self.assertEqual(r["route"]["hops"], 0)
+        self.assertEqual(r["distance_status"], "COMPLETE")
+        self.assertAlmostEqual(r["distance"], 1.581, places=3)
+        self.assertEqual(r["unreachable_exits"], [])
+        self.assertEqual(EG.find_egress(self.ONE, rels, "bld_0.g.room@0")["status"], "FOUND")
+        self.assertEqual(EG.find_egress(self.ONE, rels, "bld_0.g.room@1")["status"], "NO_PATH")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
