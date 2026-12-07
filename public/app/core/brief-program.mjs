@@ -241,7 +241,13 @@ const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.m
 const SIZE_COUNT_WORDS = {...bedroomWords, واحد:1, واحدة:1, واحده:1, اثنان:2, اثنين:2, اثنتان:2, اثنتين:2,
   ثلاثه:3, اربعه:4, خمسه:5, سته:6, سبعه:7, ثمانيه:8, تسعه:9, عشره:10};
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
-const SIZE_NEGATED = /(?:^|\s)(?:بدون|بلا|دون|لا|ليس|ليست|غير|ما\s+فيه|ما\s+نبي|مانبي|without|no)\s+(?:\S+\s+){0,1}$/iu;
+// Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
+// review 51. The same text as acs_brief_check.NEGATION and NOT_NEEDED (test_quickgen_brief.mjs
+// pins it), read over normal() text; local-apartment.mjs reads it here.
+export const NEGATION = String.raw`[وف]?(?:بدون|بلا|من\s+غير|من\s+دون|ما\s*(?:فيه|فيها|في|نبي|نبغ[يىا]|نريد|نحتاج|ابي|ابغ[يىا]|اريد|احتاج)`
+  + String.raw`|(?:مو|مب)\s+(?:لازم|ضروري|مطلوب)|لا|ليس|ليست|without|no)`;
+export const NOT_NEEDED = String.raw`(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?`;
+const SIZE_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)\s+(?:\S+\s+){0,1}$`, 'iu');
 const FLOOR_HEADER = /^\s*[-•*]?\s*(?:ال)?(?:دور|طابق)\s+(?:ال)?(ارضي|اول|ثاني|ثالث|رابع|خامس)\S*\s*:/u;
 const HEADER_LEVEL = {ارضي:0, اول:1, ثاني:2, ثالث:3, رابع:4, خامس:5};
 /** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
@@ -727,8 +733,7 @@ export const STATED_METRICS=Object.freeze(['site_width_m','site_depth_m','level_
 // way, over the same normalised text.
 const levelText=s=>normal(s).replace(/[\u064B-\u0652\u0670\u0640]/gu,'').replace(/ة/gu,'ه').replace(/ى/gu,'ي').replace(/ٱ/gu,'ا').toLowerCase();
 const EXTRA_LEVEL=/(?<![\p{L}\p{N}_])[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|ميزانين)|\b(?:penthouse|annex|basement|mezzanine)/gu;
-const EXTRA_NEGATED=new RegExp('(?:^|[^\\p{L}\\p{N}_])[وف]?(?:بدون|بلا|من\\s+غير|ما\\s*(?:فيه|فيها|في|نبي|نبغي|نبغا|نريد|نحتاج|ابي|ابغي|ابغا|اريد|احتاج)'
-  +'|لا|ليس|ليست|without|no)(?:\\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها'
+const EXTRA_NEGATED=new RegExp('(?:^|[^\\p{L}\\p{N}_])'+NEGATION+'(?:\\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها'
   +'|هناك|اي|any|a|an))*\\s+$','u');
 const EXTRA_LISTED=/^\s+(?:او|or|nor)\s+$/u;          // «بدون قبو أو ملحق»
 const ATTACHED=/(?:حمام|مياه|مطبخ|غرفه)\s+$/u;          // «حمام ملحق»: attached, not an annex

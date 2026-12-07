@@ -76,7 +76,18 @@ _B = r"(?<![\w.])"          # no letter, digit or decimal point before
 _E = r"(?![\w])"
 _BY = r"\s*(?:م(?:تر)?\s*)?[×xX*]\s*"
 _TAIL = r"[^\s،.؛:()]*"
-_NEGATED = re.compile(r"(?:^|\s)(?:بدون|بلا|دون|لا|ليس|ليست|غير|ما\s+فيه|ما\s+نبي|مانبي|without|no)\s+(?:\S+\s+){0,1}$")
+# Words that rule an item out, as the owner writes them, over plain() text: «بدون»,
+# «بلا», «لا», «من غير», and the Saudi forms «ما أبي/أبغى/نبي/نبغى/نحتاج/نريد»,
+# «مافي», «مو لازم/ضروري/مطلوب». Review 51: «ما أبي مصعد», «ما نحتاج مصعد» and «مو لازم
+# مصعد» were read as asking for a lift, then required. One pattern for every reader of a
+# ruled-out item (here, acs_apartment_quality.lift_ruled_out, acs_residential_manifest);
+# public/app/core/brief-program.mjs NEGATION mirrors it (and local-apartment.mjs reads it there).
+NEGATION = (r"[وف]?(?:بدون|بلا|من\s+غير|من\s+دون|ما\s*(?:فيه|فيها|في|نبي|نبغ[يىا]|نريد|نحتاج|ابي|ابغ[يىا]|اريد|احتاج)"
+            r"|(?:مو|مب)\s+(?:لازم|ضروري|مطلوب)|لا|ليس|ليست|without|no)")
+# «المصعد مو لازم», «غرفة الخادمة غير مطلوبة»: the item, then the words that rule it out.
+NOT_NEEDED = r"(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?"
+_NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|غير)\s+(?:\S+\s+){0,1}$")
+_NOT_NEEDED = re.compile(r"^\W{0,3}(?:\S+\s+){0,1}" + NOT_NEEDED + r"(?!\w)")
 _LATER = re.compile(r"^\W{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)")
 
 
@@ -195,7 +206,7 @@ class _Reader:
     def negated(self, start, end=None):
         before = self.low[max(0, start - 18):start]
         after = self.low[end:end + 30] if end is not None else ""
-        return bool(_NEGATED.search(before)) or bool(_LATER.match(after))
+        return bool(_NEGATED.search(before)) or bool(_LATER.match(after)) or bool(_NOT_NEEDED.match(after))
 
     def add(self, metric, start, end, label, shown, expected, **extra):
         if len(self.rows) >= MAX_ROWS:
@@ -243,8 +254,7 @@ _LEVELS_SAID = (
 _EXTRA_LEVEL = re.compile(r"(?<!\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|ميزانين)"
                           r"|\b(?:penthouse|annex|basement|mezzanine)")
 _EXTRA_NEGATED = re.compile(
-    r"(?:^|[^\w])[وف]?(?:بدون|بلا|من\s+غير|ما\s*(?:فيه|فيها|في|نبي|نبغي|نبغا|نريد|نحتاج|ابي|ابغي|ابغا|اريد|احتاج)"
-    r"|لا|ليس|ليست|without|no)(?:\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها"
+    r"(?:^|[^\w])" + NEGATION + r"(?:\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها"
     r"|هناك|اي|any|a|an))*\s+$")
 _EXTRA_LISTED = re.compile(r"\s+(?:او|or|nor)\s+$")      # «بدون قبو أو ملحق»
 _ATTACHED = re.compile(r"(?:حمام|مياه|مطبخ|غرفه)\s+$")    # «حمام ملحق»: attached, not an annex

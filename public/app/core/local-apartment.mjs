@@ -6,7 +6,7 @@ import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { preview as plotPreview } from './plot-rules.mjs';
-import { roomSizes } from './brief-program.mjs';
+import { NEGATION, NOT_NEEDED, roomSizes } from './brief-program.mjs';
 import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 export { apartmentDoorPairs };
 
@@ -712,7 +712,9 @@ function placeIn(scope,{rooms=false}={}) {
 }
 const coreNoun='(?<![ء-ي])(?:و|ب|ل|ف)?(?:ال)?(?:(بيت\\s+(?:ال)?(?:درج|سلم))|(درج|سلم|مصعد|نواه)(?:ين|ان)?)(?![ء-ي])';
 const clauseEnd=/[،,.؛;!؟?\n:]|\sو(?=[ء-ي])|\s(?:مع|ثم)\s/;
-const negatedBefore=before=>/(?:بدون|بلا|من\s+دون|دون|لا\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج)|مافي|ما\s+(?:ابي|نبي))\s*(?:اي\s+)?$/.test(before);
+// The words that rule an item out are brief-program's NEGATION, the Saudi forms too (review 51).
+const NEGATED_BEFORE=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج))\\s*(?:اي\\s+)?$','u');
+const negatedBefore=before=>NEGATED_BEFORE.test(before);
 function corePlaces(t) {
   const nouns=[...t.matchAll(new RegExp(coreNoun,'g'))].filter(m=>!negatedBefore(t.slice(Math.max(0,m.index-24),m.index)))
     // «درج المدخل» is the entrance's steps, not the building's stair.
@@ -1081,7 +1083,9 @@ function buildRequestedApartment(t,form,options) {
   if(/(?<![ء-ي])(?:و|ب)?(?:ال)?مسبح(?![ء-ي])/.test(positive))
     cannotDraw('pool','مسبح: لا يرسمه المخطط المحلي','لا يرسم المخطط المحلي مسبحاً.');
   // The local plan always reserves one elevator shaft beside the shared stair.
-  if(/(?:بدون|بلا|من\s+دون|دون|لا\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج))\s+(?:اي\s+)?(?:ال)?مصعد|مافي\s+مصعد|ما\s+(?:ابي|نبي)\s+مصعد/.test(t))
+  // «ما أبي مصعد», «مو لازم مصعد», «المصعد مو لازم» rule it out as «بدون مصعد» does (review 51).
+  if(new RegExp('(?<![\\p{L}\\p{N}_])(?:'+NEGATION+'|دون|لا\\s+(?:ابي|نبي|اريد|نريد|يوجد|نحتاج|احتاج))\\s+(?:اي\\s+)?(?:ال)?مصعد'
+    +'|(?<![ء-ي])(?:ال)?مصعد\\s+(?:\\S+\\s+)?'+NOT_NEEDED+'(?![ء-ي])','u').test(t))
     cannotDraw('no_elevator','بدون مصعد: يحجز المخطط المحلي حيّزاً لمصعد واحد بجانب الدرج','يحجز المخطط المحلي حيّزاً لمصعد واحد بجانب الدرج.');
   if(/(?<![ء-ي])(?:ال)?مصعد(?:ين|ان)(?![ء-ي])|(?:2|اثنين|اثنان)\s+مصاعد/.test(positive))
     cannotDraw('two_elevators','مصعدان: يرسم المخطط المحلي حيّزاً لمصعد واحد','يرسم المخطط المحلي حيّزاً لمصعد واحد.');
