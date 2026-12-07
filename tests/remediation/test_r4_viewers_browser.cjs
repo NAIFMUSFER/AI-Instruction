@@ -228,7 +228,11 @@ async function approved(browser,phone){
           window.dispose?.();const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');
           window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,options);
         },{bytes:gltf,revision:fixture.revision,options:{projections:fixture.projections,receipt:fixture.receipt,roomSizes:fixture.room_sizes.clear,quality:'low',planNorthDeg:90}});
-        await page.locator('[data-view="aerial"]').click();await page.waitForTimeout(1200);
+        // The viewer was just rebuilt: wait for the marker to be drawn from above (a slow CI
+        // runner once read it hidden after a fixed 1.2 s), then let the camera settle.
+        await page.locator('[data-view="aerial"]').click();
+        await page.waitForFunction(()=>{const m=document.querySelector('#cwViewer .acs-north-marker');return !!m&&!m.hidden&&Number.isFinite(Number(m.dataset.angle));},null,{timeout:30000}).catch(()=>{});
+        await page.waitForTimeout(600);
         const shown=await northShown(page),want=await northExpected(page,'acsViewer',90);
         check(shown&&sameTurn(shown.angle,want),'approved: a stated north on the right of the plan turns the arrow a quarter ('+shown?.angle+'°, the camera says '+want.toFixed(1)+'°)',{shown,want});
       }
