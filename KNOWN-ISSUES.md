@@ -52,7 +52,7 @@
 > with chunk size derived from the budget and **re-derived from measured
 > output**; a chunk that reaches its ceiling is halved rather than re-sent or
 > given a bigger ceiling, and no stage ceiling was raised. See **KI-24**, pinned
-> by tests/remediation/test_plan_chunking.py (72 assertions against a provider
+> by tests/remediation/test_plan_chunking.py (76 assertions against a provider
 > double that enforces `max_tokens`). `LIVE LARGE GENERATION: NOT VERIFIED —
 > EXTERNAL ENVIRONMENT REQUIRED`. **KI-14 remains OPEN and untouched.**
 
@@ -2240,9 +2240,9 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **56,152 B** |
-| first-party JavaScript, all modules | **3,685,087 B in 76 modules** |
-| account/sign-in entry (static modules + boot) | **790,189 B** |
-|   of which core modules | **709,464 B in 23 modules** |
+| first-party JavaScript, all modules | **3,685,230 B in 76 modules** |
+| account/sign-in entry (static modules + boot) | **790,332 B** |
+|   of which core modules | **709,607 B in 23 modules** |
 | additional when the local guest studio is entered | **2,098,242 B in 36 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **456,457 B in 9 modules** |
 | optional panels, after local studio entry | **477,261 B in 6 modules** |

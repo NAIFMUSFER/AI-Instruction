@@ -152,6 +152,44 @@ class ApprovedCadExportTests(unittest.TestCase):
             self.assertCode("APPROVAL_REQUIRED", lambda: X.export_approved_cad(
                 ws, draft.id, 0, Path(td) / "draft.svg"))
 
+    def test_review_04_an_older_approved_version_still_exports_after_a_newer_approval(self):
+        ws, first = workspace(residential_model())
+        changed = residential_model()
+        changed["floors"]["ground"]["rooms"][1]["rect"] = [6.0, 0.0, 5.0, 4.0]
+        second = ws.propose(changed, brief=BRIEF, requirements=program(),
+                            expected_head=ws.head, note="later approved version")
+        ws.approve(second.id, expected_head=second.id, actor_label="test-engineer",
+                   confirmed=True, acknowledge_concept_only=True)
+        self.assertEqual(ws.baseline, second.id)
+        with tempfile.TemporaryDirectory() as td:
+            texts = {}
+            for rev in (first, second):
+                for ext in ("svg", "dxf"):
+                    out = Path(td) / ("%s.%s" % (rev.id, ext))
+                    receipt = X.export_approved_cad(ws, rev.id, 0, out)
+                    self.assertEqual((receipt["revision_id"], receipt["model_hash"]), (rev.id, rev.model_hash))
+                    self.assertTrue(X.verify_cad_export(out)["ok"])
+                    texts[rev.id, ext] = out.read_text(encoding="utf-8")
+            meta = json.loads(ET.fromstring(texts[first.id, "svg"]).find("{*}metadata").text)
+            self.assertEqual((meta["revision_id"], meta["model_hash"]), (first.id, first.model_hash))
+            for ext in ("svg", "dxf"):
+                self.assertNotEqual(texts[first.id, ext], texts[second.id, ext], "each version draws its own plan")
+            # The version's own approval is still read again after the drawing: a
+            # receipt that changes during the export is refused, as before.
+            real = ws.handoff
+            calls = []
+
+            def handoff(revision_id):
+                result = real(revision_id)
+                calls.append(revision_id)
+                if len(calls) > 1:
+                    result = dict(result, baseline=dict(result["baseline"], content_hash="changed"))
+                return result
+
+            with patch.object(ws, "handoff", side_effect=handoff):
+                self.assertCode("BASELINE_CHANGED", lambda: X.export_approved_cad(
+                    ws, first.id, 0, Path(td) / "changed.svg"))
+
     def test_warehouse_rack_dock_provenance_and_locks_reach_cad_receipt(self):
         selectors = [
             {"kind": "element", "template": "ground", "room_id": "storage",

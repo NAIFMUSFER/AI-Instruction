@@ -917,9 +917,15 @@ def _upper_doors(building, blocking, advisory):
     levels = _occupied(building)
     if len(levels) < 2:
         return
+    def under(index):
+        # Only the storey directly below holds a terrace: a deck two storeys down
+        # leaves the door opening onto the air (review 87).
+        lower = [l for l in levels if type(l.get('index')) is int and l['index'] < index]
+        return [r['rect'] for r in _rooms(building, lower[-1]['template'])] if lower else []
+
     for template, indices in _groups(building, 'upper'):
         rooms = _rooms(building, template)
-        below = [r['rect'] for l in levels if l['index'] < min(indices) for r in _rooms(building, l['template'])]
+        below = {i: under(i) for i in indices}
         where = _where(indices)
         for room in rooms:
             if room.get('role') == 'entrance' and not room.get('unit_id'):
@@ -934,17 +940,21 @@ def _upper_doors(building, blocking, advisory):
                     continue
                 dx, dz = _OUT[door['edge']]
                 point = (c[0] + dx * 0.5, c[1] + dz * 0.5)
-                over = any(x - 1e-6 <= point[0] <= x + w + 1e-6 and z - 1e-6 <= point[1] <= z + d + 1e-6
-                           for x, z, w, d in below)
+                over = [i for i in indices
+                        if any(x - 1e-6 <= point[0] <= x + w + 1e-6 and z - 1e-6 <= point[1] <= z + d + 1e-6
+                               for x, z, w, d in below[i])]
+                void = [i for i in indices if i not in over]
                 item = {'room_ref': [template, room.get('id')]}
                 if over:
                     advisory.append(dict(item, code='PLOT_UPPER_TERRACE_DOOR', severity='advisory',
                                          message=_label(template, room) + 'باب خارجي في دور علوي يفتح على سطح الدور الأسفل؛ '
-                                         'يحتاج سطحًا مستخدمًا وحاجزًا وتصريف مياه قبل اعتماده.' + where))
-                else:
+                                         'يحتاج سطحًا مستخدمًا وحاجزًا وتصريف مياه قبل اعتماده.'
+                                         + (where if not void else _where(over))))
+                if void:
                     blocking.append(dict(item, code='PLOT_UPPER_EXTERIOR_DOOR', severity='error',
                                          message=_label(template, room) + 'باب خارجي في دور علوي يفتح على الفراغ (لا يوجد تحته بناء). '
-                                         'الأبواب الخارجية ومدخل العمارة في الدور الأرضي فقط.' + where))
+                                         'الأبواب الخارجية ومدخل العمارة في الدور الأرضي فقط.'
+                                         + (where if not over else _where(void))))
 
 
 def stalls(building, rules):

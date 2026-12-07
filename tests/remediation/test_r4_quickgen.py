@@ -163,6 +163,34 @@ class InteriorVoids(unittest.TestCase):
                       notes[0], 'a door is not closed by a join, so only the store is ruled out')
         self.assertEqual(sum('مخزن المطبخ' in n for n in notes), 3, 'the voids no door or window opens onto still get stores')
 
+    def test_review_64_a_join_that_moves_the_corner_keeps_the_contents_in_place(self):
+        """A room east (or south) of the void grows west (north): its corner moves back,
+        so what is placed from that corner moves forward as much and stays put."""
+        import acs_plan_voids as PV
+        world = lambda room, item: (room['rect'][0] + item['x'], room['rect'][1] + item['z'])
+        sofa = {'id': 'r', 'rect': [8, 4, 4, 4], 'furniture': [{'name': 'sofa', 'x': 2, 'z': 1, 'w': 1, 'd': 1}]}
+        grown = PV._join(sofa, 'E', (4, 4, 4, 4))
+        self.assertEqual(world(grown, grown['furniture'][0]), (10, 5), 'the sofa stays at x 10, never jumps to 6')
+        for side, room_rect, box in (('E', [8, 4, 4, 4], (4, 4, 4, 4)), ('S', [4, 8, 4, 4], (4, 4, 4, 4))):
+            with self.subTest(side=side):
+                room = {'id': 'r', 'rect': list(room_rect),
+                        'furniture': [{'name': 'sofa', 'x': 2, 'z': 1, 'w': 1, 'd': 1}],
+                        'objects': [{'kind': 'plant', 'x': 0.5, 'z': 3, 'count': 2, 'pitch': 1}],
+                        'points': [{'type': 'outlet', 'x': 3, 'z': 0.2}]}
+                grown = PV._join(room, side, box)
+                self.assertEqual(grown['rect'], [4, 4, 8, 4] if side == 'E' else [4, 4, 4, 8])
+                for key in PV.PLACED:
+                    self.assertEqual(world(grown, grown[key][0]), world(room, room[key][0]), key)
+        # An item centred by default, or a rack laid out from the room's box, cannot be
+        # kept in place by a shift: the join is refused and the room keeps its corner.
+        centred = {'id': 'r', 'rect': [8, 4, 4, 4], 'objects': [{'kind': 'plant', 'z': 1}]}
+        self.assertIsNone(PV._join(centred, 'E', (4, 4, 4, 4)))
+        racked = {'id': 'r', 'rect': [8, 4, 4, 4], 'racks': [{'kind': 'pallet'}]}
+        self.assertIsNone(PV._join(racked, 'E', (4, 4, 4, 4)))
+        # Growing away from the corner moves nothing.
+        west = {'id': 'r', 'rect': [0, 4, 4, 4], 'furniture': [{'name': 'sofa', 'x': 2, 'z': 1}]}
+        self.assertEqual(PV._join(west, 'W', (4, 4, 4, 4))['furniture'], west['furniture'])
+
     def test_the_action_reaches_the_server(self):
         import acs_plan_commands as C
         self.assertIn('close_voids', C._OPTIONAL_TYPOLOGY_COMPARISON_ACTIONS)
