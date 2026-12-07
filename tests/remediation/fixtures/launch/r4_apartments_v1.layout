@@ -1,0 +1,2806 @@
+{
+ "_source": "Live project «عمارة الرياض» (round-4 launch test 2026-12-05), V1 of the signed-in quick generation (card A, «البديل A»), read 2026-12-06 with SQL: the brief, the owner's rows (spans left out) and the model's rooms, rectangles, doors, windows and stairs. Points, the auto roof level, the stair disclosure and the plan's assumptions left out; no user ids. Six 1.5 × 3.2 m interior voids (4.8 m²), one beside each kitchen on every storey.",
+ "brief": "عمارة سكنية في الرياض على أرض 20 × 25 م، الشارع جنوب، ثلاثة أدوار، شقتان في كل دور، كل شقة 3 غرف نوم و3 دورات مياه وصالة 5 × 4 ومطبخ 3.5 × 3، مواقف في القبو\n\nنوع المشروع: سكني / عمارة / فيلا\nإجمالي الشقق: 6\nعدد الشقق في كل دور: 2\nإجمالي غرف النوم: 18\nغرف النوم في كل شقة: 3\nإجمالي الصالات: 6\nالصالات في كل شقة: 1\nإجمالي المطابخ: 6\nالمطابخ في كل شقة: 1\nإجمالي دورات المياه: 18\nدورات المياه في كل شقة: 3\nإجمالي المجالس: 0\nالمجالس في كل شقة: 0\nالخيار المختار: صالة أوسع؛ لكل شقة 3 غرف نوم وصالة ومطبخ و3 دورات مياه و0 مجلس مستقل.\nتوزيع الشقق من الأرضي إلى الأعلى: 2، 2، 2.\nالمدينة: الرياض؛ جهة الشارع: جنوب.",
+ "requirements": [
+  {
+   "id": "brief-0",
+   "metric": "site_width_m",
+   "expected": 20,
+   "source": "inferred",
+   "source_id": "brief:text",
+   "confirmed": true,
+   "evidence": "أرض 20 × 25 م"
+  },
+  {
+   "id": "brief-1",
+   "metric": "site_depth_m",
+   "expected": 25,
+   "source": "inferred",
+   "source_id": "brief:text",
+   "confirmed": true,
+   "evidence": "أرض 20 × 25 م"
+  },
+  {
+   "id": "brief-2",
+   "metric": "level_count",
+   "expected": 3,
+   "source": "requested",
+   "source_id": "brief:text",
+   "confirmed": true,
+   "evidence": "ثلاثة أدوار"
+  },
+  {
+   "id": "brief-3",
+   "metric": "stated_room_size_m",
+   "expected": 20,
+   "source": "requested",
+   "source_id": "brief:text",
+   "confirmed": true,
+   "role": "living",
+   "basis": "clear",
+   "count": 6,
+   "label": "مقاس الصالة",
+   "shown": "5 × 4 م صافٍ بين الوجوه الداخلية للجدران، في كل شقة",
+   "sides": [
+    5,
+    4
+   ],
+   "family": "living",
+   "evidence": "وصالة 5 × 4",
+   "per_unit": 1
+  },
+  {
+   "id": "brief-4",
+   "metric": "stated_room_size_m",
+   "expected": 10.5,
+   "source": "requested",
+   "source_id": "brief:text",
+   "confirmed": true,
+   "role": "kitchen",
+   "basis": "clear",
+   "count": 6,
+   "label": "مقاس المطبخ",
+   "shown": "3.5 × 3 م صافٍ بين الوجوه الداخلية للجدران، في كل شقة",
+   "sides": [
+    3.5,
+    3
+   ],
+   "family": "kitchen",
+   "evidence": "ومطبخ 3.5 × 3",
+   "per_unit": 1
+  },
+  {
+   "id": "option-A-unit_count-all",
+   "metric": "unit_count",
+   "expected": 6,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true
+  },
+  {
+   "id": "option-A-unit_count_per_level-all",
+   "metric": "unit_count_per_level",
+   "expected": 2,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true
+  },
+  {
+   "id": "option-A-room_count-bedroom",
+   "metric": "room_count",
+   "expected": 18,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "bedroom"
+  },
+  {
+   "id": "option-A-room_count_per_unit-bedroom",
+   "metric": "room_count_per_unit",
+   "expected": 3,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "bedroom"
+  },
+  {
+   "id": "option-A-room_count-living",
+   "metric": "room_count",
+   "expected": 6,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "living"
+  },
+  {
+   "id": "option-A-room_count_per_unit-living",
+   "metric": "room_count_per_unit",
+   "expected": 1,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "living"
+  },
+  {
+   "id": "option-A-room_count-kitchen",
+   "metric": "room_count",
+   "expected": 6,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "kitchen"
+  },
+  {
+   "id": "option-A-room_count_per_unit-kitchen",
+   "metric": "room_count_per_unit",
+   "expected": 1,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "kitchen"
+  },
+  {
+   "id": "option-A-room_count-bathroom",
+   "metric": "room_count",
+   "expected": 18,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "bathroom"
+  },
+  {
+   "id": "option-A-room_count_per_unit-bathroom",
+   "metric": "room_count_per_unit",
+   "expected": 3,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "bathroom"
+  },
+  {
+   "id": "option-A-room_count-majlis",
+   "metric": "room_count",
+   "expected": 0,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "majlis"
+  },
+  {
+   "id": "option-A-room_count_per_unit-majlis",
+   "metric": "room_count_per_unit",
+   "expected": 0,
+   "source": "inferred",
+   "source_id": "brief:selected-option",
+   "confirmed": true,
+   "role": "majlis"
+  }
+ ],
+ "model": {
+  "site": {
+   "w": 20,
+   "d": 25
+  },
+  "floor_height": 3.2,
+  "wall_h": 3,
+  "wall_t": 0.2,
+  "levels": [
+   {
+    "id": "L0",
+    "name": "L0",
+    "index": 0,
+    "template": "residential_2_ground"
+   },
+   {
+    "id": "L1",
+    "name": "L1",
+    "index": 1,
+    "template": "residential_2"
+   },
+   {
+    "id": "L2",
+    "name": "L2",
+    "index": 2,
+    "template": "residential_2__stairs_2",
+    "stair_source_template": "residential_2",
+    "stair_template_instance": {
+     "schema": "acs.stair-template-instance/1",
+     "template": "residential_2__stairs_2",
+     "level_index": 2,
+     "room_mapping": [
+      {
+       "id": "residential_2_apartment_1_living_1",
+       "role": "living"
+      },
+      {
+       "id": "residential_2_apartment_1_kitchen_1",
+       "role": "kitchen"
+      },
+      {
+       "id": "residential_2_apartment_1_bedroom_1",
+       "role": "bedroom"
+      },
+      {
+       "id": "residential_2_apartment_1_bedroom_2",
+       "role": "bedroom"
+      },
+      {
+       "id": "residential_2_apartment_1_bedroom_3",
+       "role": "bedroom"
+      },
+      {
+       "id": "residential_2_apartment_1_bathroom_1",
+       "role": "bathroom"
+      },
+      {
+       "id": "residential_2_apartment_1_bathroom_2",
+       "role": "bathroom"
+      },
+      {
+       "id": "residential_2_apartment_1_bathroom_3",
+       "role": "bathroom"
+      },
+      {
+       "id": "residential_2_apartment_1_corridor_1",
+       "role": "corridor"
+      },
+      {
+       "id": "residential_2_apartment_1_entrance",
+       "role": "entrance"
+      },
+      {
+       "id": "residential_2_apartment_2_living_1",
+       "role": "living"
+      },
+      {
+       "id": "residential_2_apartment_2_kitchen_1",
+       "role": "kitchen"
+      },
+      {
+       "id": "residential_2_apartment_2_bedroom_1",
+       "role": "bedroom"
+      },
+      {
+       "id": "residential_2_apartment_2_bedroom_2",
+       "role": "bedroom"
+      },
+      {
+       "id": "residential_2_apartment_2_bedroom_3",
+       "role": "bedroom"
+      },
+      {
+       "id": "residential_2_apartment_2_bathroom_1",
+       "role": "bathroom"
+      },
+      {
+       "id": "residential_2_apartment_2_bathroom_2",
+       "role": "bathroom"
+      },
+      {
+       "id": "residential_2_apartment_2_bathroom_3",
+       "role": "bathroom"
+      },
+      {
+       "id": "residential_2_apartment_2_corridor_1",
+       "role": "corridor"
+      },
+      {
+       "id": "residential_2_apartment_2_entrance",
+       "role": "entrance"
+      },
+      {
+       "id": "residential_2_landing",
+       "role": "lobby"
+      },
+      {
+       "id": "residential_2_stairs",
+       "role": "stairs"
+      }
+     ],
+     "source_template": "residential_2"
+    }
+   }
+  ],
+  "floors": {
+   "residential_2_ground": {
+    "rooms": [
+     {
+      "id": "residential_2_ground_lobby",
+      "name": "بهو المدخل",
+      "role": "entrance",
+      "rect": [
+       8.6,
+       18.5,
+       2.8,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_lobby_ext",
+        "edge": "S",
+        "width": 1.2,
+        "height": 2.1,
+        "offset": 1.4,
+        "material": "wood"
+       },
+       {
+        "id": "d_lobby_apt1",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       },
+       {
+        "id": "d_lobby_apt2",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       },
+       {
+        "id": "d_lobby_stairs",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.4,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_1_living_1",
+      "name": "صالة الشقة 1",
+      "role": "living",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       2,
+       5.2,
+       4.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_living1_corr",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_living1_kitchen",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.85,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_living1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 2.1
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_1_kitchen_1",
+      "name": "مطبخ الشقة 1",
+      "role": "kitchen",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       6.2,
+       3.7,
+       3.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_kitchen1_living",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.85,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_kitchen1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.6
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_1_bedroom_1",
+      "name": "غرفة نوم 1 - شقة 1",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       9.4,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed1_1_bath1",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed1_1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.515
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_1_bedroom_2",
+      "name": "غرفة نوم 2 - شقة 1",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       12.43,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed1_2_bath2",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed1_2",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.515
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_1_bedroom_3",
+      "name": "غرفة نوم 3 - شقة 1",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       15.46,
+       3.3,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed1_3_bath3",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed1_3",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.52
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_1_bathroom_1",
+      "name": "حمام 1 - شقة 1",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       9.4,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath1_1_bed1",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1_1_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_1_bathroom_2",
+      "name": "حمام 2 - شقة 1",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       12.43,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath1_2_bed2",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1_2_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_1_bathroom_3",
+      "name": "حمام 3 - شقة 1",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       15.46,
+       1.9,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath1_3_bed3",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1_3_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_1_corridor_1",
+      "name": "ممر الشقة 1",
+      "role": "corridor",
+      "unit_id": "apartment_1",
+      "rect": [
+       7.2,
+       2,
+       1.4,
+       16.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_corr1_ent",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr1_living",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr1_bath1",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 8.915,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr1_bath2",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 11.945,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr1_bath3",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_1_entrance",
+      "name": "مدخل الشقة 1",
+      "role": "entrance",
+      "unit_id": "apartment_1",
+      "rect": [
+       7.2,
+       18.5,
+       1.4,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_apt1ent_lobby",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       },
+       {
+        "id": "d_apt1ent_corr",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_2_living_1",
+      "name": "صالة الشقة 2",
+      "role": "living",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       2,
+       5.2,
+       4.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_living2_corr",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_living2_kitchen",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 3.35,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_living2",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 2.1
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_2_kitchen_1",
+      "name": "مطبخ الشقة 2",
+      "role": "kitchen",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.3,
+       6.2,
+       3.7,
+       3.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_kitchen2_living",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.85,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_kitchen2",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.6
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_2_bedroom_1",
+      "name": "غرفة نوم 1 - شقة 2",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       9.4,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed2_1_bath1",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed2_1",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.515
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_2_bedroom_2",
+      "name": "غرفة نوم 2 - شقة 2",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       12.43,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed2_2_bath2",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed2_2",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.515
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_2_bedroom_3",
+      "name": "غرفة نوم 3 - شقة 2",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       15.46,
+       3.3,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed2_3_bath3",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed2_3",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.52
+       }
+      ]
+     },
+     {
+      "id": "residential_2_ground_apartment_2_bathroom_1",
+      "name": "حمام 1 - شقة 2",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       9.4,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath2_1_bed1",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2_1_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_2_bathroom_2",
+      "name": "حمام 2 - شقة 2",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       12.43,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath2_2_bed2",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2_2_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_2_bathroom_3",
+      "name": "حمام 3 - شقة 2",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       15.46,
+       1.9,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath2_3_bed3",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2_3_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_2_corridor_1",
+      "name": "ممر الشقة 2",
+      "role": "corridor",
+      "unit_id": "apartment_2",
+      "rect": [
+       11.4,
+       2,
+       1.4,
+       16.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_corr2_ent",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr2_living",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr2_bath1",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 8.915,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr2_bath2",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 11.945,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr2_bath3",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_apartment_2_entrance",
+      "name": "مدخل الشقة 2",
+      "role": "entrance",
+      "unit_id": "apartment_2",
+      "rect": [
+       11.4,
+       18.5,
+       1.4,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_apt2ent_lobby",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       },
+       {
+        "id": "d_apt2ent_corr",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_ground_stairs",
+      "name": "درج العمارة",
+      "role": "stairs",
+      "rect": [
+       8.6,
+       14,
+       2.8,
+       4.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_stairs_lobby",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.4,
+        "material": "wood"
+       }
+      ],
+      "windows": [],
+      "core_id": "stairs_core",
+      "objects": [
+       {
+        "d": 3.796,
+        "h": 3.2,
+        "w": 1.928,
+        "x": 1.4,
+        "y": 0,
+        "z": 2.502,
+        "id": "stairs_stairs_core_0_1",
+        "dir": "x",
+        "rot": 180,
+        "form": "u_return",
+        "kind": "stairs",
+        "count": 1,
+        "pitch": 1,
+        "stair": {
+         "gap_m": 0.1,
+         "schema": "acs.stair/1",
+         "tread_m": 0.254,
+         "mid_landing_m": 0.914,
+         "flight_width_m": 0.914,
+         "entry_landing_m": 0.85,
+         "risers_per_flight": 9,
+         "source_elevation_m": 0.0,
+         "source_level_index": 0,
+         "target_elevation_m": 3.2,
+         "target_level_index": 1,
+         "landing_thickness_m": 0.15
+        },
+        "stair_provenance": {
+         "source": "system_default",
+         "core_id": "stairs_core",
+         "source_room_id": "residential_2_ground_stairs"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "residential_2": {
+    "rooms": [
+     {
+      "id": "residential_2_apartment_1_living_1",
+      "name": "صالة",
+      "role": "living",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       2,
+       5.2,
+       4.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_liv1_corr",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_liv1_kit",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_liv1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.5,
+        "height": 1.5,
+        "offset": 2.1
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_kitchen_1",
+      "name": "مطبخ",
+      "role": "kitchen",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       6.2,
+       3.7,
+       3.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_kit1_liv",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_kit1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.6
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_bedroom_1",
+      "name": "غرفة نوم 1",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       9.4,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed1_bath1",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.5
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_bedroom_2",
+      "name": "غرفة نوم 2",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       12.43,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed2_bath2",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed2",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.515
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_bedroom_3",
+      "name": "غرفة نوم 3",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       15.46,
+       3.3,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed3_bath3",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed3",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.52
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_bathroom_1",
+      "name": "دورة مياه 1",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       9.4,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath1_bed1",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_1_bathroom_2",
+      "name": "دورة مياه 2",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       12.43,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath2_bed2",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_1_bathroom_3",
+      "name": "دورة مياه 3",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       15.46,
+       1.9,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath3_bed3",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath3_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_1_corridor_1",
+      "name": "ممر الشقة",
+      "role": "corridor",
+      "unit_id": "apartment_1",
+      "rect": [
+       7.2,
+       2,
+       1.4,
+       16.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_corr1_liv",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr1_bath3",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr1_ent1",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1_corr_twin",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 8.9,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2_corr_twin",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 11.945,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath3_corr_twin",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_1_entrance",
+      "name": "مدخل الشقة",
+      "role": "entrance",
+      "unit_id": "apartment_1",
+      "rect": [
+       7.2,
+       18.5,
+       1.4,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_ent1_corr",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_ent1_landing",
+        "edge": "E",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.75,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_living_1",
+      "name": "صالة",
+      "role": "living",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       2,
+       5.2,
+       4.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_liv2_corr",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_liv2_kit",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 3.35,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_liv2",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.5,
+        "height": 1.5,
+        "offset": 2.1
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_kitchen_1",
+      "name": "مطبخ",
+      "role": "kitchen",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.3,
+       6.2,
+       3.7,
+       3.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_kit2_liv",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.85,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_kit2",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.6
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_bedroom_1",
+      "name": "غرفة نوم 1",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       9.4,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed1b_bath1b",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed1b",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.5
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_bedroom_2",
+      "name": "غرفة نوم 2",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       12.43,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed2b_bath2b",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed2b",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.515
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_bedroom_3",
+      "name": "غرفة نوم 3",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       15.46,
+       3.3,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed3b_bath3b",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed3b",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.52
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_bathroom_1",
+      "name": "دورة مياه 1",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       9.4,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath1b_bed1b",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1b_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_bathroom_2",
+      "name": "دورة مياه 2",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       12.43,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath2b_bed2b",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2b_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_bathroom_3",
+      "name": "دورة مياه 3",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       15.46,
+       1.9,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath3b_bed3b",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath3b_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_corridor_1",
+      "name": "ممر الشقة",
+      "role": "corridor",
+      "unit_id": "apartment_2",
+      "rect": [
+       11.4,
+       2,
+       1.4,
+       16.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_corr2_liv",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr2_bath3",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr2_ent2",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1b_corr_twin",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 8.9,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2b_corr_twin",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 11.945,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath3b_corr_twin",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_entrance",
+      "name": "مدخل الشقة",
+      "role": "entrance",
+      "unit_id": "apartment_2",
+      "rect": [
+       11.4,
+       18.5,
+       1.4,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_ent2_corr",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_ent2_landing",
+        "edge": "W",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.75,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_landing",
+      "name": "سطحة الدرج",
+      "role": "lobby",
+      "rect": [
+       8.6,
+       18.5,
+       2.8,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_landing_ent1",
+        "edge": "W",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.75,
+        "material": "wood"
+       },
+       {
+        "id": "d_landing_ent2",
+        "edge": "E",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.75,
+        "material": "wood"
+       },
+       {
+        "id": "d_landing_stairs",
+        "edge": "N",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.4,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_stairs",
+      "name": "الدرج",
+      "role": "stairs",
+      "rect": [
+       8.6,
+       14,
+       2.8,
+       4.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_stairs_landing",
+        "edge": "S",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.4,
+        "material": "wood"
+       }
+      ],
+      "windows": [],
+      "core_id": "stairs_core",
+      "objects": [
+       {
+        "d": 3.796,
+        "h": 3.2,
+        "w": 1.928,
+        "x": 1.4,
+        "y": 0,
+        "z": 2.502,
+        "id": "stairs_stairs_core_1_2",
+        "dir": "x",
+        "rot": 180,
+        "form": "u_return",
+        "kind": "stairs",
+        "count": 1,
+        "pitch": 1,
+        "stair": {
+         "gap_m": 0.1,
+         "schema": "acs.stair/1",
+         "tread_m": 0.254,
+         "mid_landing_m": 0.914,
+         "flight_width_m": 0.914,
+         "entry_landing_m": 0.85,
+         "risers_per_flight": 9,
+         "source_elevation_m": 3.2,
+         "source_level_index": 1,
+         "target_elevation_m": 6.4,
+         "target_level_index": 2,
+         "landing_thickness_m": 0.15
+        },
+        "stair_provenance": {
+         "source": "system_default",
+         "core_id": "stairs_core",
+         "source_room_id": "residential_2_stairs"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "residential_2__stairs_2": {
+    "rooms": [
+     {
+      "id": "residential_2_apartment_1_living_1",
+      "name": "صالة",
+      "role": "living",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       2,
+       5.2,
+       4.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_liv1_corr",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_liv1_kit",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_liv1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.5,
+        "height": 1.5,
+        "offset": 2.1
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_kitchen_1",
+      "name": "مطبخ",
+      "role": "kitchen",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       6.2,
+       3.7,
+       3.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_kit1_liv",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_kit1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.6
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_bedroom_1",
+      "name": "غرفة نوم 1",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       9.4,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed1_bath1",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed1",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.5
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_bedroom_2",
+      "name": "غرفة نوم 2",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       12.43,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed2_bath2",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed2",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.515
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_bedroom_3",
+      "name": "غرفة نوم 3",
+      "role": "bedroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       2,
+       15.46,
+       3.3,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed3_bath3",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed3",
+        "edge": "W",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.52
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_1_bathroom_1",
+      "name": "دورة مياه 1",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       9.4,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath1_bed1",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_1_bathroom_2",
+      "name": "دورة مياه 2",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       12.43,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath2_bed2",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_1_bathroom_3",
+      "name": "دورة مياه 3",
+      "role": "bathroom",
+      "unit_id": "apartment_1",
+      "rect": [
+       5.3,
+       15.46,
+       1.9,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath3_bed3",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath3_corr",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_1_corridor_1",
+      "name": "ممر الشقة",
+      "role": "corridor",
+      "unit_id": "apartment_1",
+      "rect": [
+       7.2,
+       2,
+       1.4,
+       16.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_corr1_liv",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr1_bath3",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr1_ent1",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1_corr_twin",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 8.9,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2_corr_twin",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 11.945,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath3_corr_twin",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_1_entrance",
+      "name": "مدخل الشقة",
+      "role": "entrance",
+      "unit_id": "apartment_1",
+      "rect": [
+       7.2,
+       18.5,
+       1.4,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_ent1_corr",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_ent1_landing",
+        "edge": "E",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.75,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_living_1",
+      "name": "صالة",
+      "role": "living",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       2,
+       5.2,
+       4.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_liv2_corr",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_liv2_kit",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 3.35,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_liv2",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.5,
+        "height": 1.5,
+        "offset": 2.1
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_kitchen_1",
+      "name": "مطبخ",
+      "role": "kitchen",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.3,
+       6.2,
+       3.7,
+       3.2
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_kit2_liv",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.85,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_kit2",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.6
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_bedroom_1",
+      "name": "غرفة نوم 1",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       9.4,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed1b_bath1b",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed1b",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.5
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_bedroom_2",
+      "name": "غرفة نوم 2",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       12.43,
+       3.3,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed2b_bath2b",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed2b",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.515
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_bedroom_3",
+      "name": "غرفة نوم 3",
+      "role": "bedroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       14.7,
+       15.46,
+       3.3,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bed3b_bath3b",
+        "edge": "W",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": [
+       {
+        "id": "w_bed3b",
+        "edge": "E",
+        "sill": 0.9,
+        "width": 1.2,
+        "height": 1.2,
+        "offset": 1.52
+       }
+      ]
+     },
+     {
+      "id": "residential_2_apartment_2_bathroom_1",
+      "name": "دورة مياه 1",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       9.4,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath1b_bed1b",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1b_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.5,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_bathroom_2",
+      "name": "دورة مياه 2",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       12.43,
+       1.9,
+       3.03
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath2b_bed2b",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2b_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.515,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_bathroom_3",
+      "name": "دورة مياه 3",
+      "role": "bathroom",
+      "unit_id": "apartment_2",
+      "rect": [
+       12.8,
+       15.46,
+       1.9,
+       3.04
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_bath3b_bed3b",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath3b_corr",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 1.52,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_corridor_1",
+      "name": "ممر الشقة",
+      "role": "corridor",
+      "unit_id": "apartment_2",
+      "rect": [
+       11.4,
+       2,
+       1.4,
+       16.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_corr2_liv",
+        "edge": "E",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 2,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr2_bath3",
+        "edge": "W",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       },
+       {
+        "id": "d_corr2_ent2",
+        "edge": "S",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath1b_corr_twin",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 8.9,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath2b_corr_twin",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 11.945,
+        "material": "wood"
+       },
+       {
+        "id": "d_bath3b_corr_twin",
+        "edge": "E",
+        "width": 0.8,
+        "height": 2.1,
+        "offset": 14.98,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_apartment_2_entrance",
+      "name": "مدخل الشقة",
+      "role": "entrance",
+      "unit_id": "apartment_2",
+      "rect": [
+       11.4,
+       18.5,
+       1.4,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_ent2_corr",
+        "edge": "N",
+        "width": 0.9,
+        "height": 2.1,
+        "offset": 0.7,
+        "material": "wood"
+       },
+       {
+        "id": "d_ent2_landing",
+        "edge": "W",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.75,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_landing",
+      "name": "سطحة الدرج",
+      "role": "lobby",
+      "rect": [
+       8.6,
+       18.5,
+       2.8,
+       3.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_landing_ent1",
+        "edge": "W",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.75,
+        "material": "wood"
+       },
+       {
+        "id": "d_landing_ent2",
+        "edge": "E",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.75,
+        "material": "wood"
+       },
+       {
+        "id": "d_landing_stairs",
+        "edge": "N",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.4,
+        "material": "wood"
+       }
+      ],
+      "windows": []
+     },
+     {
+      "id": "residential_2_stairs",
+      "name": "الدرج",
+      "role": "stairs",
+      "rect": [
+       8.6,
+       14,
+       2.8,
+       4.5
+      ],
+      "walls": "all",
+      "doors": [
+       {
+        "id": "d_stairs_landing",
+        "edge": "S",
+        "width": 1,
+        "height": 2.1,
+        "offset": 1.4,
+        "material": "wood"
+       }
+      ],
+      "windows": [],
+      "core_id": "stairs_core"
+     }
+    ]
+   }
+  },
+  "meta": {
+   "type": "apartment",
+   "acs_manifest_source": "confirmed_apartment_program",
+   "acs_plot_rules": {
+    "land": {
+     "d": 25,
+     "w": 20
+    },
+    "units": 6,
+    "levels": 3,
+    "schema": "acs.plot-rules/1",
+    "parking": {
+     "depth_m": 0,
+     "stall_m": [
+      2.5,
+      5.5
+     ],
+     "required": 0,
+     "placement": "none"
+    },
+    "streets": [
+     "S"
+    ],
+    "dwelling": "apartments",
+    "envelope": [
+     2,
+     2,
+     16,
+     20
+    ],
+    "setbacks_m": {
+     "E": 2,
+     "N": 2,
+     "S": 3,
+     "W": 2
+    },
+    "max_coverage": 0.65,
+    "window_min_m": 2,
+    "street_width_m": 15,
+    "landing_entries": false,
+    "unit_area_target_m2": 108,
+    "unit_area_tolerance": 0.25
+   }
+  }
+ }
+}

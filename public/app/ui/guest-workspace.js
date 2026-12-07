@@ -78,7 +78,7 @@ async function openGuestWorkspace() {
       </section>
     </dialog>
     <dialog id="guestRevisionDialog" dir="rtl" aria-labelledby="guestRevisionTitle">
-      <form id="guestRevisionForm">
+      <form id="guestRevisionForm" novalidate>
         <h2 id="guestRevisionTitle">تعديل التصميم</h2>
         <p id="guestRevisionFacts"></p>
         <label for="guestRevisionText">وش تبي تغيّر في العمارة؟</label>
@@ -358,6 +358,9 @@ async function openGuestWorkspace() {
   // The device draws apartment buildings, never a villa: the list names what it draws.
   const dwelling = document.querySelector('#bType option[value="residential"]');
   if (dwelling) dwelling.textContent = 'عمارة سكنية';
+  // The field is named for what the visitor describes, a building, whichever kind (round 4, D).
+  const descriptionLabel = document.querySelector('label[for="descText"]');
+  if (descriptionLabel) descriptionLabel.textContent = 'وصف المبنى';
   $('descText').placeholder = 'عمارة سكنية بعرض ٢٠ م وعمق ٢٥ م، أرضي وأول وثانٍ. شقتان في كل دور، وفي كل شقة ثلاث غرف نوم وصالة ومطبخ وحمام عائلي وحمام خاص ودورة مياه للضيوف.';
   // Building size is its own pair of fields, separate from the land (owner decision 3).
   // No field is prefilled: an empty field is a question, never a value (owner decision 1).
@@ -490,7 +493,9 @@ async function openGuestWorkspace() {
       link.id = 'guestConfirmDesigner'; link.href = '/?signin=1'; link.className = 'guest-invite';
       link.textContent = 'سجّل مجانًا وصمّم بوصفك';
       link.addEventListener('click', () => {
-        try { sessionStorage.setItem('acs_carry_brief', ($('descText')?.value || '').trim().slice(0, 8000)); } catch (e) {}
+        const carried = ($('descText')?.value || '').trim().slice(0, 8000);
+        try { sessionStorage.setItem('acs_carry_brief', carried); } catch (e) {}
+        try { localStorage.setItem('acs_carry_brief', JSON.stringify({ brief: carried, at: Date.now() })); } catch (e) {}
       });
       item.append(link);
       choices.append(item);
@@ -587,11 +592,12 @@ async function openGuestWorkspace() {
       sample(kind);
     });
   }
-  $('guestCreate').addEventListener('click', () => {
+  writeBrief = () => {
     closeStart();
     openPanel('acsTabMake');
     $('descText').focus();
-  });
+  };
+  $('guestCreate').addEventListener('click', writeBrief);
   const revisionDialog = $('guestRevisionDialog');
   const revisionText = $('guestRevisionText');
   const revisionError = $('guestRevisionError');
@@ -607,7 +613,13 @@ async function openGuestWorkspace() {
   $('guestCancelRevision').addEventListener('click', () => revisionDialog.close());
   $('guestRevisionForm').addEventListener('submit', event => {
     event.preventDefault();
-    if (!revisionText.value.trim()) { revisionText.focus(); return; }
+    // Said in the page's own words: the browser's English «Please fill out this field» never shows (round 4, F).
+    if (!revisionText.value.trim()) {
+      revisionError.textContent = 'اكتب التعديل الذي تريده أولاً.';
+      revisionError.hidden = false;
+      revisionText.focus();
+      return;
+    }
     const result = A.reviseGuestApartment(revisionText.value.trim());
     if (result.ok) revisionDialog.close();
     else {
@@ -622,7 +634,10 @@ async function openGuestWorkspace() {
   const OTHER_BUILDING = /فيلا|فلة|فله|بيت|منزل|دوبلكس|دبلكس|قصر|استراحة|شاليه|مكتب|مدرسة|عيادة|مستشفى|مسجد|فندق|مطعم|محل|معرض/;
   const designerInvite = brief => {
     feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
+    // The brief stays in this browser only: this tab, and for one day the tab a sign-up
+    // confirmation e-mail opens. The designer page reads it once and clears it.
     try { sessionStorage.setItem('acs_carry_brief', brief.slice(0, 8000)); } catch (e) {}
+    try { localStorage.setItem('acs_carry_brief', JSON.stringify({ brief: brief.slice(0, 8000), at: Date.now() })); } catch (e) {}
     const link = document.createElement('a');
     link.id = 'guestDesignerInvite'; link.href = '/?signin=1'; link.className = 'guest-invite';
     link.textContent = 'سجّل مجانًا وصمّم بوصفك';
@@ -843,6 +858,8 @@ const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_
 // The open card: {project()} turns «تجوّل في عمارة تجريبية» into «متابعة مشروعي» when the
 // visitor's own project is restored behind it.
 let intro = null;
+// Opens the description to write in (set up with the page's own panels).
+let writeBrief = null;
 function hasProject(yes) {
   // A draft of before the launch, opened from the list, says nothing about the launch's page.
   if (window.ACS_AUTH.savedBeforeLaunch) return;
@@ -874,6 +891,7 @@ function introCard() {
       <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · تصميم مبدئي للدراسة، يعتمده مكتب هندسي مرخّص قبل التنفيذ.</p>
       <div class="guest-intro-actions">
         <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1">ابدأ مجانًا</a>
+        <button id="guestIntroTry" type="button">جرّب بدون حساب</button>
         <button id="guestIntroSample" type="button">تجوّل في عمارة تجريبية</button>
       </div>
     </div>
@@ -912,6 +930,12 @@ function introCard() {
   second.addEventListener('click', () => { close(true); if (!own) walkTheExample(); });
   intro = { project() { own = true; second.textContent = 'متابعة مشروعي'; } };
   card.querySelector('#guestIntroStart').addEventListener('click', leave);
+  // Round 4, G: the way in without an account, beside «ابدأ مجانًا»: the card goes and
+  // the visitor's own description field takes the focus, as «اكتب وصف مبناك» does.
+  card.querySelector('#guestIntroTry').addEventListener('click', () => {
+    close();
+    if (writeBrief) writeBrief(); else $('descText')?.focus();
+  });
   card.addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
   // On a phone one figure fills the top of the page and the other is a small
   // picture in its corner; pressing it swaps the two.

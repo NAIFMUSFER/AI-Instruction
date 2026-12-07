@@ -66,7 +66,7 @@ CHECK_FILES = (
     "acs_typology_common.py", "acs_typology_office.py", "acs_typology_retail.py",
     "acs_typology_school.py", "acs_typology_mosque.py", "acs_typology_hotel.py",
     "acs_healthcare_program.py", "warehouse_planning.py",
-    "acs_life_safety.py", "acs_plot_rules.py",
+    "acs_life_safety.py", "acs_plot_rules.py", "acs_dwelling_zoning.py",
     "acs_drawing_text.py", "acs_report_facts.py",
 )
 # What the sandbox installs before the agent starts (environment packages), so
@@ -280,6 +280,7 @@ Add this folder to sys.path, then import the module that fits the building:
 |---|---|---|---|
 | Any | acs_validate | - | validate_building(b) -> issues; review_building(b) |
 | Homes, villas, apartments | acs_residential_access | - | issues_as_drawn(b) (every room reached through its doors: the check ACS's own review runs); issues(b) (doors, reach, yards); detail_issues(b) |
+| Every dwelling (each flat, villa, house) | acs_dwelling_zoning | module docstring (the zoning rules, how the guest WC is measured) | check(b, brief) -> (blocking, advisory): guest WC by the majlis, bedrooms out of the guest zone, en-suite, storeys the brief did not ask for |
 | Office | acs_typology_office | program_text(options) | check(b, options) -> (blocking, advisory) |
 | Retail, shops, malls | acs_typology_retail | program_text(options) | check(b, options) |
 | School | acs_typology_school | program_text(options) | check(b, options) |
@@ -335,6 +336,15 @@ script that builds building.json, report.md, program.json, checks.json alike).
    "centreline" with each stated size.
    Ask nothing: when a fact is missing, assume the usual Saudi choice for that
    building type and record it as assumed.
+   Draw exactly the storeys the brief states: «٣ أدوار» means the ground, first
+   and second floors unless the owner says otherwise. Never add a basement,
+   mezzanine, roof annex or extra storey the brief does not ask for. When a
+   rule (apartment parking, say) cannot be met on the plot without one, do not
+   add it: place what fits at grade (site parking within the setbacks and the
+   front), and record the shortfall in meta.assumptions and in report.md as a
+   decision for the owner starting «قرار للمالك:», naming the options (a
+   parking basement, a pilotis ground floor), what each changes and the stall
+   count each gives.
 3. Standards: load the instructions of the matching ACS pack (program_text /
    room_program_text) and the drafting standards, and follow them.
 4. Design: write %(out)s/building.json in the ACS building schema below. Work in
@@ -352,15 +362,43 @@ script that builds building.json, report.md, program.json, checks.json alike).
    stairs (and a lift for 3+ storeys or when asked), stacked cores on every
    floor, wet rooms near shafts, daylight to habitable rooms, every room
    reachable through doors, upper floors carried by the floor below.
+   Zone every dwelling (each flat of an apartment building, a villa, a house):
+   - The guest zone sits at the dwelling's door: the majlis opens off the entry
+     or a small guest lobby, within about 5 m of the dwelling's door.
+   - The guest WC opens off that same entry or guest lobby, next to the majlis.
+     A guest never walks past bedrooms or through the family living area to
+     reach it.
+   - The private zone (bedrooms and their bathrooms) is grouped together, away
+     from the guest zone, and reached through the family living area or a
+     private corridor that guests do not use. No bedroom door opens into the
+     majlis or the guest lobby. Avoid a bedroom sharing a wall with the majlis;
+     where it cannot be avoided, say why in meta.assumptions.
+   - The kitchen sits beside the family living or dining area, on an exterior
+     wall. It is not placed between the guest zone and the bedrooms as a
+     pass-through.
+   - The master bedroom has an en-suite bathroom. There is at least one more
+     bathroom for the other bedrooms.
+   - When the brief does not state the bedroom count, assume 3 bedrooms for a
+     Saudi family flat (4 for a villa, the villa form's default), recorded as
+     assumed in program.json.
+   - A long corridor that only lines rooms up is a sign of poor zoning. Keep a
+     flat's internal corridor short, and let the family living area distribute
+     the private rooms where that works.
 5. Check: run acs_validate, acs_life_safety.check and every pack that applies
-   on building.json. Fix every blocking finding by changing the design, then run
-   the checks again. Life safety is not optional: a residential storey above the
-   third, or any other storey or room with more than 49 people, needs two exits
-   (two separate stairs, or two doors out of the room) whose doors are at least a
-   third of the floor's diagonal apart; each stair room must hold its stair for
-   the floor height. Apartment parking is 1.5 stalls per flat (MOMAH 2024,
-   acs_life_safety.apartment_parking); take setbacks, coverage and parking from
-   acs_plot_rules, and never label an assumed value as municipal practice.
+   on building.json, and on every dwelling acs_dwelling_zoning.check(building,
+   brief), brief being the owner's brief as your task gives it. Fix every
+   blocking finding by changing the design, then run the checks again. Life
+   safety is not optional: a residential storey above the third, or any other
+   storey or room with more than 49 people, needs two exits (two separate
+   stairs, or two doors out of the room) whose doors are at least a third of
+   the floor's diagonal apart; each stair room must hold its stair for the
+   floor height. Each advisory finding of acs_dwelling_zoning is fixed in
+   the design or explained in meta.assumptions. Apartment parking is
+   1.5 stalls per flat (MOMAH 2024, acs_life_safety.apartment_parking): place
+   the stalls that fit at grade; when fewer fit, the shortfall is a decision
+   for the owner («قرار للمالك:», step 2), never a reason to add a storey.
+   Take setbacks, coverage and parking from acs_plot_rules, and
+   never label an assumed value as municipal practice.
    Write the final results to %(out)s/checks.json:
    {"checks": [{"module", "function", "blocking": [...], "advisory": [...]}]},
    including the two delivery checks of step 9.
@@ -489,17 +527,21 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
 2. program.json lists every space, count, size, floor count and plot dimension
    the brief states, each quoting the brief, and every other value is marked
    assumed with a reason.
-3. building.json matches program.json: the stated floor count; every stated
-   space present on its stated floor with its stated count; every stated room
-   size kept as a clear size between the finished inside faces of the walls
-   (rect less wall_t on each walled axis) within 0.05 m, or as a centreline
-   size only where the owner said so, or else listed in meta.room_sizes with
-   the largest clear size that fits and the reason; the building inside the
-   plot and its setbacks.
+3. building.json matches program.json: exactly the storeys the brief states
+   («٣ أدوار» is the ground, first and second floors), with no basement,
+   mezzanine, roof annex or extra storey the brief does not ask for (a
+   shortfall one would have met is a «قرار للمالك:» in meta.assumptions and
+   report.md); every stated space present on its stated floor with its stated
+   count; every stated room size kept as a clear size between the finished
+   inside faces of the walls (rect less wall_t on each walled axis) within
+   0.05 m, or as a centreline size only where the owner said so, or else
+   listed in meta.room_sizes with the largest clear size that fits and the
+   reason; the building inside the plot and its setbacks.
 4. checks.json shows acs_validate, acs_life_safety, acs_drawing_text,
-   acs_report_facts and every ACS pack that applies to the building type were
-   run on the final deliverables, with zero blocking findings. Re-running them
-   gives the same result.
+   acs_report_facts, acs_dwelling_zoning for a dwelling (each flat, villa or
+   house) and every ACS pack that applies to the building type were run on the
+   final deliverables, with zero blocking findings. Re-running them gives the
+   same result.
    In particular acs_life_safety.check(building) returns no blocking finding:
    enough exits per storey, stairs far enough apart, every stair fits its room,
    and every crowded room has two exits.
@@ -536,6 +578,18 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    widths. report.md and every drawing were written after the last change to
    building.json, and `python3 %(checks)s/acs_report_facts.py %(out)s` reports
    no blocking finding.
+12. Every dwelling is zoned (each flat of an apartment building, a villa, a
+   house; a building with none passes): the majlis opens off the dwelling's
+   entry or a guest lobby near its door, and the guest WC opens off that same
+   entry or lobby beside the majlis, so a guest passes no bedroom door and
+   crosses no family living area; the bedrooms and their bathrooms form a
+   private zone reached through the family living area or a private corridor,
+   and no bedroom door opens into the majlis or the guest lobby; a bedroom
+   sharing a wall with the majlis is explained in meta.assumptions; the kitchen
+   sits beside the family living or dining area on an exterior wall and is no
+   pass-through; the master bedroom has an en-suite and another bathroom serves
+   the other bedrooms. acs_dwelling_zoning.check(building, brief) returns no
+   blocking finding.
 """ % {"out": OUTPUTS_DIR, "stamp_ar": STAMP_AR, "stamp_en": STAMP_EN, "checks": CHECKS_DIR}
 
 
@@ -828,7 +882,7 @@ def _rubric(plan=None):
     if not plan:
         return RUBRIC
     dxf = any(f.get("media_type") == DXF_MEDIA for f in plan.get("floors") or [])
-    return RUBRIC + ("12. The owner uploaded a plan drawing (%s): %s/plan_reading.md exists, and building.json "
+    return RUBRIC + ("13. The owner uploaded a plan drawing (%s): %s/plan_reading.md exists, and building.json "
                      "and the plans match the drawing: the plot size, every drawn room with its name, position and "
                      "size within 0.3 m, the drawn doors and windows, and the drawn outdoor features (pool, "
                      "gardens, parking) in site.features. Every difference is listed in meta.assumptions as an "

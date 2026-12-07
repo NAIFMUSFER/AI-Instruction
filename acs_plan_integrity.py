@@ -104,10 +104,9 @@ def _occupied_templates(model):
 
 
 def _where(indices):
-    names = ['الأرضي' if i == 0 else str(i) for i in indices]
-    if not names:
-        return ''
-    return ' في الدور ' + names[0] if len(names) == 1 else ' في الأدوار ' + '، '.join(names)
+    """« في الدور الأول»: the storey list's own words (launch test round 4, L4-2: «الدور 1»)."""
+    from acs_storey_names import floors_text
+    return ' في ' + floors_text(indices) if indices else ''
 
 
 def _industrial(model):

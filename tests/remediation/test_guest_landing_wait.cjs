@@ -16,7 +16,10 @@ const ORIGIN='https://acs-guest-landing-wait.test';
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(G.ROOT,'netlify.toml'),'utf8'))[1];
 const MIME={'.jpg':'image/jpeg','.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
 const PHONE={viewport:{width:393,height:852},isMobile:true,hasTouch:true};
-const FALLBACK_WORDS=/غير متاحة في هذا العرض البديل|إعادة محاولة العرض|تعذّر/;
+// Round 4, E: the schematic's note no longer says generation is unavailable (a local draft
+// can still be drawn); its two ways on («مسودة مبسطة على جهازك — بدون حساب», «التصميم
+// بالذكاء الاصطناعي — بعد تسجيل مجاني») are the schematic's own words now.
+const FALLBACK_WORDS=/مسودة مبسطة على جهازك|بعد تسجيل مجاني|إعادة محاولة العرض|تعذّر/;
 
 async function landing(browser,{slowMs,noWebGL=false}){
  const context=await browser.newContext(PHONE);

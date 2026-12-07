@@ -552,7 +552,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     var controls=document.querySelectorAll('#left button,#left input,#left textarea,#left select,#camBar button');
     for(var i=0;i<controls.length;i++)if(!controls[i].disabled){controls[i].disabled=true;controls[i].setAttribute('data-guest-boot-disabled','1');}
     var panel=document.createElement('section');panel.id='acsGuestFallback';panel.setAttribute('aria-label','تجربة محلية ثنائية الأبعاد');panel.setAttribute('data-engine-state','waiting');
-    panel.innerHTML='<div class="guest-fallback-card"><div class="guest-fallback-controls"><h1>مخطط المبنى</h1>'
+    panel.innerHTML='<div class="guest-fallback-card"><div class="guest-fallback-controls"><h1 id="guestFallbackTitle">مخطط المبنى</h1>'
       +'<p id="acsGuestFallbackStatus" role="status">جارٍ تجهيز العرض ثلاثي الأبعاد. يمكنك استعراض المثال التوضيحي أدناه الآن.</p>'
       +'<div class="guest-fallback-actions" aria-label="أمثلة محلية"><button type="button" data-plan="apartment">عمارة 20 × 25 م</button><button type="button" data-plan="villa">فيلا</button><button type="button" data-plan="warehouse">مستودع</button><label for="guestFallbackFloor">الطابق</label><select id="guestFallbackFloor"></select></div></div>'
       +'<section id="guestApartmentSheet"><p>٣ أدوار · شقتان في كل دور</p>'
@@ -564,9 +564,12 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       +'<div id="guestFallbackRooms" class="guest-fallback-actions" aria-label="تفاصيل الفراغات"></div>'
       +'<p id="acsGuestFallbackRoom" role="status"></p>'
       +'<button id="guestPlanDownload" type="button">تنزيل مخطط هذا الطابق (SVG)</button></div>'
-      +'<div class="guest-fallback-actions guest-fallback-account"><a href="/?guest=1&amp;new=1">ابدأ تصميم مبناك</a><a id="guestFallbackSignin" href="/?signin=1">تسجيل الدخول إلى مشاريعي</a>'
+      // Round 4, E: the two ways to a design of one's own, each with what it needs. A local
+      // draft can still be drawn from here (a new project opens the simplified studio when this
+      // browser cannot run the 3D), so nothing here says that generation is unavailable.
+      +'<div class="guest-fallback-actions guest-fallback-account"><a id="guestFallbackLocal" href="/?guest=1&amp;new=1">مسودة مبسطة على جهازك — بدون حساب</a><a id="guestFallbackSignin" href="/?signin=1">التصميم بالذكاء الاصطناعي — بعد تسجيل مجاني</a>'
       +'<button id="guestFallbackReload" type="button">إعادة محاولة العرض</button></div>'
-      +'<p class="guest-fallback-note">التوليد والتعديل والاستيراد غير متاحة في هذا العرض البديل. لا تُرسل بيانات إلى الخادم.</p></div>';
+      +'<p class="guest-fallback-note">المسودة المبسطة: تكتب وصف عمارتك السكنية فتُرسم على جهازك، دون حساب ودون إرسال بيانات إلى الخادم. التصميم بالذكاء الاصطناعي: لأي مبنى، ويحتاج تسجيلًا مجانيًا، ومنه تفتح مشاريعك المحفوظة.</p></div>';
     document.body.appendChild(panel);
     var active = 'apartment';
     var floor = byId('guestFallbackFloor');
@@ -584,6 +587,8 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     });
     function renderPlan(){
       var apartment = active === 'apartment';
+      // A warehouse sample shows its zones only, and says so (round 4, H).
+      byId('guestFallbackTitle').textContent = active === 'warehouse' ? 'مخطط مناطق مبسّط' : 'مخطط المبنى';
       byId('guestApartmentSheet').hidden = !apartment;
       byId('guestReferenceSheet').hidden = apartment;
       if (apartment) {
@@ -606,7 +611,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       var z0 = Math.min.apply(null,rooms.map(function(r){return r.rect[1];}));
       var x1 = Math.max.apply(null,rooms.map(function(r){return r.rect[0]+r.rect[2];}));
       var z1 = Math.max.apply(null,rooms.map(function(r){return r.rect[1]+r.rect[3];}));
-      var name = active==='villa'?'فيلا سكنية':'مستودع';
+      var name = active==='villa'?'فيلا سكنية':'مستودع – مخطط مناطق مبسّط';
       svg.replaceChildren(); buttons.replaceChildren();
       svg.setAttribute('viewBox',[x0-1,z0-1,x1-x0+2,z1-z0+2].join(' '));
       svg.setAttribute('aria-label',name+' – حدود الفراغات بالمتر – '+floor.options[floor.selectedIndex].text);

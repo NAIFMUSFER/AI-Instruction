@@ -31,6 +31,9 @@ COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requir
 # acs_plan_integrity is the review's stdlib-only edit check (floor no room covers,
 # a narrowed vehicle door) and the room-size editor's preflight.
 COPY acs_plan_integrity.py ./
+# Launch test round 4 (stdlib only, no provider call): storeys named as the storey list
+# names them, each flat's rooms named by its flat, and interior voids closed for free.
+COPY acs_storey_names.py acs_flat_names.py acs_plan_voids.py ./
 # Room sizes are clear between wall faces unless the owner says centreline (owner 2026-12-01).
 COPY acs_room_dimensions.py ./
 COPY acs_plan_review.py acs_brief_check.py acs_plan_bridge.py acs_plan_commands.py acs_plan_persisted_commands.py acs_plan_projection.py acs_plan_drafting.py acs_drafting_standards.py acs_site_features.py acs_plan_scorecard.py acs_plan_options.py acs_plan_semantic_locks.py acs_plan_semantic_diff.py acs_plan_lock_binding.py acs_plan_store.py acs_plan_store_port.py acs_plan_store_reload.py acs_supabase_plan_store.py acs_plan_session.py acs_plan_http.py acs_plan_chat_job.py acs_plan_chat_orchestration.py ./
@@ -62,6 +65,8 @@ COPY acs_agent_designer.py acs_designer_workspace.py acs_typology_common.py acs_
 COPY acs_typology_school.py acs_typology_mosque.py acs_typology_hotel.py acs_healthcare_program.py ./
 # Life-safety checks: uploaded to the designer and run on every import (audit ENG-01).
 COPY acs_life_safety.py ./
+# Dwelling zoning (guest zone, private zone, storeys not asked for): uploaded to the designer.
+COPY acs_dwelling_zoning.py ./
 # The designer's Arabic drawing text and report facts: uploaded to its sandbox,
 # and read by ACS against every imported design's plans.pdf and report.md.
 COPY acs_drawing_text.py acs_report_facts.py ./

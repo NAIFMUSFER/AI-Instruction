@@ -55,3 +55,4 @@ body.acs-guest-software::after { display:none!important; }
 #guestSoftwareStudio .guest-confirm-unsupported[hidden] { display:none; }
 #guestSoftwareStudio .guest-confirm-unsupported p { font-size:13px; font-weight:650; margin:0 0 4px; }
 #guestSoftwareStudio .guest-confirm-unsupported ul { list-style:none; margin:0; padding:0; }
+#guestSoftwareStudio .guest-software-designer a { display:inline-flex; align-items:center; min-height:44px; font-weight:700; }

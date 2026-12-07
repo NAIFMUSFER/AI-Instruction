@@ -178,9 +178,12 @@ function noWallCrossed(samples,boxes,what){
     await page.getByRole('button',{name:'صالة التوزيع'}).click();await page.waitForTimeout(200);
     await page.getByRole('button',{name:'تجوّل بالداخل'}).click();await rest();
     let w=await walk();samples.push(w);near(w.floor,0,.05,'the walk starts on the ground floor, at the hall camera');near(w.camera[0],15.2,.05,'from «صالة التوزيع»');
-    await turnTo(page,'#cwViewer canvas',yaw,0);await hold(page,walk,'KeyW',s=>s.feet[2]<14.35,samples);await rest();
     const at=async()=>{await rest();return walk();};
-    await turnTo(page,'#cwViewer canvas',yaw,-Math.PI/2);await nudge(page,walk,at,0,16.6,.15,'KeyW','KeyS',samples);   // through the door, before the first flight (16.00 to 17.15)
+    // Round 4 (L3-9): the eye keeps 60 cm back from a wall straight ahead, so the walker no longer
+    // walks at the hall's wall to line up with the stair room's door: facing the door, it steps
+    // sideways to its middle, then walks through it.
+    await turnTo(page,'#cwViewer canvas',yaw,-Math.PI/2);await nudge(page,walk,at,2,14.25,.08,'KeyD','KeyA',samples);
+    await nudge(page,walk,at,0,16.6,.15,'KeyW','KeyS',samples);   // through the door, before the first flight (16.00 to 17.15)
     await turnTo(page,'#cwViewer canvas',yaw,Math.PI);
     w=await walk();assert.ok(w.feet[0]>stairRoom.x0&&w.feet[2]<14.7,'in the stair room, at the foot of the stair: '+w.feet);
     // Seen from the foot: every tread, no ceiling over the stairwell.

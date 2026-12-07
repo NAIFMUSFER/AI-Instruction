@@ -19,7 +19,9 @@ const conflict=(extra={})=>({id:JOB,state:'FAILED',error_code:'GENERATION_CONFLI
 
 function setup({versions=[]}={}){
   const nodes=new Map(),requests=[],statuses=[],refreshed=[],storage=new Map([['job','x']]),failures=[];
-  const node=id=>{if(!nodes.has(id))nodes.set(id,{id,hidden:id==='cwChoice'||id==='cwGeneratedVersions',dataset:{},children:[],textContent:'',
+  // The failure card is a stand-in here (renderLastFailure) and stays hidden: the status line
+  // then says it all (with the card on screen it points to it: test_chat_edit_launch_ui.mjs).
+  const node=id=>{if(!nodes.has(id))nodes.set(id,{id,hidden:id==='cwChoice'||id==='cwGeneratedVersions'||id==='cwLastFailure',dataset:{},children:[],textContent:'',
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},addEventListener(name,fn){this['on'+name]=fn;}});return nodes.get(id);};
   const context=vm.createContext({
     $:node,pendingJob:JOB,pollTimer:null,state:{head:'R2',revision_id:'R2'},progressState:null,
