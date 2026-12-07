@@ -198,6 +198,17 @@ ui['selected_id'] = 'g.majlis'
 ui['ui_mode'] = 'EDIT'
 out['__ui_boundary__'] = W.assert_ui_state_excluded(proj, ui)
 
+# Review 78: a duct through a declared opening is exempt only when its whole crossing
+# of the wall lies in the opening; the browser twin must agree case by case.
+_wall = {"kind": "ARCH_WALL", "element_id": "w1", "discipline": "ARCHITECTURE", "solid": True,
+         "host_of": ["o1"], "aabb": [-0.1, 0.0, -4.0, 0.1, 3.0, 4.0]}
+_door = {"kind": "ARCH_OPENING", "element_id": "o1", "discipline": "ARCHITECTURE", "solid": False,
+         "host_wall_id": "w1", "aabb": [-0.1, 0.0, -0.5, 0.1, 2.0, 0.5]}
+out['__clash_openings__'] = [
+    COORD._exempt({"kind": "MEP_SEGMENT", "element_id": "s1", "segment_id": "s1", "discipline": "MEP",
+                   "solid": True, "aabb": box}, _wall, [], {"o1": _door})
+    for box in ([-1.0, 1.0, -0.3, 1.0, 1.8, 0.3], [-1.0, 1.0, 0.15, 1.0, 2.0, 1.15],
+                [-1.0, 1.0, 0.49, 1.0, 2.0, 1.49], [-1.0, 3.5, -0.3, 1.0, 3.8, 0.3])]
 out['__spec__'] = {'schema': W.SCHEMA, 'version': W.SPEC['version']}
 
 with open(OUT, 'w', encoding='utf-8') as f:

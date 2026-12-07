@@ -140,7 +140,8 @@ def export_approved_svg(workspace: PlanLockWorkspace, revision_id: str, level_in
             or projected.get("scope") != SVG_SCOPE):
         raise PlanError("BASELINE_CHANGED", "SVG projection detached from Frozen Baseline")
 
-    rendered = render_svg(bound.revision, level_index)
+    # The baseline is this revision's approval: the sheet says «من النموذج المعتمد» (review 47).
+    rendered = render_svg(bound.revision, level_index, baseline)
     svg_bytes = rendered["svg_text"].encode("utf-8")
     metadata = _svg_metadata(svg_bytes)
     expected_metadata = {k: v for k, v in projected.items() if k != "primitives"}

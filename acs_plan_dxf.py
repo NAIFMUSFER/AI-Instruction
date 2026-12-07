@@ -306,9 +306,40 @@ def _union(boxes):
     return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
 
 
+SHEET_GAP_MIN = 0.005       # a band between parts is at least this share of the whole drawing
+
+
+def _cuts(order, axis, band, extent):
+    """[(index, width)]: the empty bands along ``axis`` between the items of
+    ``order`` (sorted by their start) that part the drawing. A band parts it
+    when it is wider than ``band`` of the whole, or of the wider of the two
+    parts it lies between: sheets laid side by side (ACS's own DXF of every
+    level, review 27) stand a few metres apart, a small share of a long row of
+    sheets but plain beside each sheet. A band narrower than SHEET_GAP_MIN of
+    the whole never parts it (scattered small items are not sheets)."""
+    gaps, reach = [], order[0][1][axis + 2]
+    for i in range(1, len(order)):
+        start = order[i][1][axis]
+        if start - reach > SHEET_GAP_MIN * extent:
+            gaps.append((i, start - reach, reach))
+        reach = max(reach, order[i][1][axis + 2])
+    end = reach
+    while gaps:
+        # Each part's extent: from its first item's start to the reach before the next band.
+        starts = [order[0][1][axis]] + [order[i][1][axis] for i, _, _ in gaps]
+        ends = [r for _, _, r in gaps] + [end]
+        kept = [g for k, g in enumerate(gaps)
+                if g[1] > band * extent or g[1] > band * max(ends[k] - starts[k], ends[k + 1] - starts[k + 1])]
+        if len(kept) == len(gaps):
+            break
+        gaps = kept
+    return [(i, g) for i, g, _ in gaps]
+
+
 def _split(items, depth=0):
-    """XY-cut: split at every empty band wider than 4 % of the group along the
-    axis with the widest band; recurse in each piece. At the top, a sheet
+    """XY-cut: split at every empty band wider than 4 % of the group (or of the
+    parts on each side of it, _cuts) along the axis with the widest band;
+    recurse in each piece. At the top, a sheet
     frame (it encloses everything) and a thin line across three quarters of
     the sheet (a grid line) do not close a band: they would join every floor.
     A floor's own outline is neither, so one floor is never cut apart."""
@@ -333,12 +364,7 @@ def _split(items, depth=0):
         # wide: floors on one sheet stand metres apart, a corridor inside one is narrow.
         band = 0.04 if len(pool) == len(items) else 0.08
         order = sorted(pool, key=lambda it: it[1][axis])
-        cuts, reach = [], order[0][1][axis + 2]
-        for i in range(1, len(order)):
-            start = order[i][1][axis]
-            if start - reach > band * extent:
-                cuts.append((i, start - reach))
-            reach = max(reach, order[i][1][axis + 2])
+        cuts = _cuts(order, axis, band, extent)
         if cuts and (best is None or max(g for _, g in cuts) / extent > best[0]):
             best = (max(g for _, g in cuts) / extent, order, [i for i, _ in cuts])
     if best is None:
@@ -657,10 +683,18 @@ UNIT_WORDS = re.compile(r"(?i)\b(?:m2|m²|sqm|sq\.?\s*m|mm|cm|m)\b|م²|م2|\bم
 ROOM_MIN_M = 0.5            # a room's shorter side; a smaller closed shape is a fixture or a symbol
 ROOM_TOL_M = 0.01           # drawn lines this close are the same line
 RAY_STEP_M = 0.25           # parallel rays, so a door opening on one does not hide the wall
+RAY_STEPS = 4               # on each side of the name: 1 m either way, wider than a door (review 27)
 EDGE_COVERED = 0.6          # share of each side of a room that the file draws as a line
 MAX_SEGMENTS = 60_000
 MAX_LABELS = 200
 ROOMS_SECONDS = 10.0        # a room left unfound keeps the read's estimate, and is said
+
+
+# A level written in a room («منسوب +1.20 م», «FFL +0.15», «EL. 3.20»): a note on
+# the floor, never the room's name (review 27). A signed or decimal number follows
+# the word, so «Level 2 Lobby» stays a name.
+LEVEL_NOTE = re.compile(r"(?i)^\s*(?:ال)?(?:منسوب|مستوى|level|lvl|elev(?:ation)?\.?|el\.?|f\.?f\.?l\.?|s\.?s\.?l\.?)"
+                        r"\s*[:=]?\s*(?:[±+\-−]\s*\d|\d+[.,٫]\d)")
 
 
 def room_name(text):
@@ -669,6 +703,11 @@ def room_name(text):
     text = _plain(text or "")
     letters = sum(1 for c in UNIT_WORDS.sub(" ", text) if c.isalpha())
     return text if letters >= 2 and len(text) <= 60 else None
+
+
+def level_note(name):
+    """True for a text that gives a floor level, not a room's name."""
+    return bool(LEVEL_NOTE.match(name or ""))
 
 
 def _hidden_layers(doc):
@@ -835,11 +874,15 @@ def _outline(doc, rect, tol, blocks=False):
 class _Walls:
     """Ray casts and coverage over the axis-parallel lines of one view."""
 
-    def __init__(self, h, v, tol):
+    def __init__(self, h, v, tol, openings=()):
         import numpy as np
         self.np, self.tol = np, tol
         self.h = np.asarray(h, dtype=float).reshape(-1, 3)
         self.v = np.asarray(v, dtype=float).reshape(-1, 3)
+        # The window (and sliding door) symbols in the walls (x0, y0, x1, y1): a side
+        # they lie on is drawn where they are (review 27: a door and a window on one
+        # side left under 60 % of it drawn, and the room grew to a line beyond it).
+        self.openings = np.asarray(openings, dtype=float).reshape(-1, 4)
 
     def _hits(self, lines, along, across):
         """Coordinates of the lines crossing the ray at ``across`` on both sides of ``along``."""
@@ -849,10 +892,15 @@ class _Walls:
         return (float(low.max()) if low.size else None), (float(high.min()) if high.size else None)
 
     def covered(self, lines, at, lo, hi):
-        """Share of the side at ``at`` from ``lo`` to ``hi`` that is drawn."""
+        """Share of the side at ``at`` from ``lo`` to ``hi`` that is drawn, by
+        lines or by the door and window symbols on it."""
         np, tol = self.np, self.tol
-        rows = lines[np.abs(lines[:, 0] - at) <= tol]
-        spans = sorted((max(a, lo), min(b, hi)) for a, b in rows[:, 1:].tolist() if min(b, hi) > max(a, lo))
+        rows = lines[np.abs(lines[:, 0] - at) <= tol][:, 1:].tolist()
+        across = 1 if lines is self.h else 0           # a side along x lies at a y, and the other way
+        boxes = self.openings
+        on = boxes[(boxes[:, across] - tol <= at) & (at <= boxes[:, across + 2] + tol)]
+        rows += on[:, [1 - across, 3 - across]].tolist()
+        spans = sorted((max(a, lo), min(b, hi)) for a, b in rows if min(b, hi) > max(a, lo))
         total, end = 0.0, lo
         for a, b in spans:
             if b > end:
@@ -876,7 +924,7 @@ class _Walls:
         for most of its length (a door opening may break it), with no wall
         across it; None when the point is not enclosed that way."""
         sides = {"left": [], "right": [], "bottom": [], "top": []}
-        for offset in (0.0, step, -step, 2 * step, -2 * step):
+        for offset in [0.0] + [sign * n * step for n in range(1, RAY_STEPS + 1) for sign in (1, -1)]:
             left, right = self._hits(self.v, x, y + offset)
             bottom, top = self._hits(self.h, y, x + offset)
             for key, value in (("left", left), ("right", right), ("bottom", bottom), ("top", top)):
@@ -907,14 +955,15 @@ def _overlap(a, b, tol):
     return min(a[2], b[2]) - max(a[0], b[0]) > tol and min(a[3], b[3]) - max(a[1], b[1]) > tol
 
 
-def _find_rooms(labels, h, v, closed, tol, least, deadline):
+def _find_rooms(labels, h, v, closed, tol, least, deadline, openings=()):
     """{rect: [labels]} of the rooms around the labels: the smallest closed
-    outline holding the label, else the walls around it. An outline that holds
+    outline holding the label, else the walls around it (``openings``: the
+    window symbols drawn in them). An outline that holds
     another room (the floor's own outline, a sheet frame) is not a room. Past
     ``deadline`` (time.monotonic) the labels left get no room: their sizes stay
     the read's estimates, and the read says so."""
     import numpy as np
-    walls = _Walls(h, v, tol)
+    walls = _Walls(h, v, tol, openings)
     step = RAY_STEP_M * least / ROOM_MIN_M
     sized = sorted({r for r in closed if r[2] - r[0] >= least and r[3] - r[1] >= least},
                    key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
@@ -963,6 +1012,7 @@ WINDOW_LAYERS = re.compile(r"wind|glaz|نافذ|نواف|شباك|شبابيك|f
 OPENING_KINDS = ("LINE", "ARC", "LWPOLYLINE", "POLYLINE", "INSERT", "CIRCLE", "ELLIPSE", "SPLINE")
 MAX_OPENING_PIECES = 2000
 OPENING_JOIN_M = 0.05       # pieces of one symbol (a leaf and its swing) touch
+OPENING_WALL_T_M = 0.35     # the lines of one window lie within a wall's thickness (acs_plan_sources.OPENING_THIN_M)
 
 
 def _opening_kind(entity):
@@ -977,8 +1027,22 @@ def _opening_kind(entity):
     return None
 
 
-def _join(boxes, gap):
-    """Boxes that touch (within ``gap``) joined: one symbol drawn in pieces."""
+def _in_one_wall(a, b, thin):
+    """Two thin pieces side by side along the same stretch, both within one wall's
+    thickness: the parallel lines of one window (review 27 read each as a window)."""
+    for along in (0, 1):
+        across = 1 - along
+        if max(a[across + 2], b[across + 2]) - min(a[across], b[across]) > thin:
+            continue
+        shared = min(a[along + 2], b[along + 2]) - max(a[along], b[along])
+        if shared >= 0.5 * min(a[along + 2] - a[along], b[along + 2] - b[along]) and shared > 0:
+            return True
+    return False
+
+
+def _join(boxes, gap, thin=0.0):
+    """Boxes that touch (within ``gap``) joined: one symbol drawn in pieces; so
+    are thin pieces side by side within ``thin`` of each other (_in_one_wall)."""
     boxes = [list(b) for b in boxes]
     merged = True
     while merged:
@@ -986,7 +1050,8 @@ def _join(boxes, gap):
         for i in range(len(boxes)):
             for j in range(i + 1, len(boxes)):
                 a, b = boxes[i], boxes[j]
-                if min(a[2], b[2]) + gap >= max(a[0], b[0]) and min(a[3], b[3]) + gap >= max(a[1], b[1]):
+                if (min(a[2], b[2]) + gap >= max(a[0], b[0]) and min(a[3], b[3]) + gap >= max(a[1], b[1])
+                        or thin > 0 and _in_one_wall(a, b, thin)):
                     boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
                     del boxes[j]
                     merged = True
@@ -996,10 +1061,11 @@ def _join(boxes, gap):
     return [tuple(b) for b in boxes]
 
 
-def _openings(doc, rect, gap):
+def _openings(doc, rect, gap, thin=0.0):
     """({"doors": [boxes], "windows": [boxes]} drawn inside ``rect``, {"doors": bool,
     "windows": bool}: whether the file draws that kind anywhere). Boxes in world
-    coordinates, each symbol's pieces joined."""
+    coordinates, each symbol's pieces joined (``thin``: a wall's thickness at most,
+    _join)."""
     from ezdxf import bbox
     hidden = _hidden_layers(doc)
     x0, y0, x1, y1 = rect
@@ -1023,7 +1089,7 @@ def _openings(doc, rect, gap):
         box = (float(ext.extmin.x), float(ext.extmin.y), float(ext.extmax.x), float(ext.extmax.y))
         if x0 <= (box[0] + box[2]) / 2 <= x1 and y0 <= (box[1] + box[3]) / 2 <= y1:
             found[kind].append(box)
-    return {k: _join(v[:400], gap) for k, v in found.items()}, drawn
+    return {k: _join(v[:400], gap, thin) for k, v in found.items()}, drawn
 
 
 def view_rooms(data, view, owner_unit=None):
@@ -1047,12 +1113,20 @@ def view_rooms(data, view, owner_unit=None):
     k = TO_M[code]
     tol, least = ROOM_TOL_M / k, ROOM_MIN_M / k
     labels = _labels(doc, (x0, y0, x1, y1))
+    try:
+        symbols, drawn = _openings(doc, (x0, y0, x1, y1), OPENING_JOIN_M / k, OPENING_WALL_T_M / k)
+    except Exception:
+        symbols, drawn = {"doors": [], "windows": []}, {"doors": False, "windows": False}
+    # The symbols drawn within a wall's thickness (a window, a sliding door) are that wall where they
+    # stand; a swing reaches into the room, and only the 60 % rule lets a side open for it.
+    in_walls = [b for b in symbols["doors"] + symbols["windows"]
+                if min(b[2] - b[0], b[3] - b[1]) <= OPENING_WALL_T_M / k]
     found, deadline = {}, time.monotonic() + ROOMS_SECONDS
     if labels:
         for blocks in (False, True):
             try:
                 h, v, closed = _outline(doc, (x0, y0, x1, y1), tol, blocks)
-                found = _find_rooms(labels, h, v, closed, tol, least, deadline)
+                found = _find_rooms(labels, h, v, closed, tol, least, deadline, in_walls)
             except Exception:
                 found = {}
             if found or time.monotonic() > deadline:
@@ -1063,19 +1137,22 @@ def view_rooms(data, view, owner_unit=None):
     rooms = []
     for (l, b, r, t), named in found.items():
         # The name: the tallest text in the room, then the highest (a number or an area is not a name).
+        # A level written in it is no name (review 27): a room found from its level alone is named by
+        # another text inside it, or not given.
+        named = [item for item in named if not level_note(item[2])] or [
+            item for item in labels if not level_note(item[2]) and _inside((l, b, r, t), item[0], item[1], tol)]
+        if not named:
+            continue
         name = max(named, key=lambda item: (item[3], item[1]))[2]
         left, right, top, bottom = metres(l - ix0), metres(r - ix0), metres(iy1 - t), metres(iy1 - b)
         rooms.append({"name": name, "rect": [left, top, round(right - left, 3), round(bottom - top, 3)]})
     rooms.sort(key=lambda room: (room["rect"][1], room["rect"][0]))
-    try:
-        symbols, drawn = _openings(doc, (x0, y0, x1, y1), OPENING_JOIN_M / k)
-    except Exception:
-        symbols, drawn = {"doors": [], "windows": []}, {"doors": False, "windows": False}
     openings = {kind: sorted(([metres(l - ix0), metres(iy1 - t), metres(r - l), metres(t - b)]
                               for l, b, r, t in boxes), key=lambda o: (o[1], o[0]))
                 for kind, boxes in symbols.items()}
     return {"unit": code, "frame": [metres(ix1 - ix0), metres(iy1 - iy0)], "rooms": rooms,
-            "names": sorted({name for _, _, name, _ in labels}), "openings": openings, "drawn": drawn}
+            "names": sorted({name for _, _, name, _ in labels if not level_note(name)}), "openings": openings,
+            "drawn": drawn}
 
 
 def view_text(data, view, owner_unit=None, limit=3000):

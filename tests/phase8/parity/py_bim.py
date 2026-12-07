@@ -121,6 +121,20 @@ out['__commit'] = {
     'base_untouched': base['model_hash'] == out['villa_glazed']['model_hash'],
 }
 
+# Review 53: elements are matched on their own level, also when the file ties none to a
+# level (matched by place) or raises one (matched by rank).
+loose = copy.deepcopy(staging_share['villa_glazed'])
+for e in loose['entities']:
+    e['level_source_id'] = None
+raised = copy.deepcopy(staging_share['villa_glazed'])
+for e in raised['entities']:
+    if e['canonical_kind'] == 'level' and e['geometry']['elevation'] > 0:
+        e['geometry']['elevation'] = round(e['geometry']['elevation'] + 0.3, 6)
+staging_share['__loose'], staging_share['__raised'] = loose, raised
+lv_base = AU.create_project(copy.deepcopy(ALL['villa_glazed']), 'bld_0', 'IMPORT', None)
+out['__levels'] = {k: B.import_diff(lv_base, staging_share[k], {})['diff']
+                   for k in ('__alt', '__loose', '__raised')}
+
 out['__spec'] = {
     'schema': B.SPEC['schema'], 'version': B.SPEC['version'],
     'invariant': {k: B.SPEC[k] for k in

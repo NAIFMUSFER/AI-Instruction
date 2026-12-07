@@ -142,7 +142,9 @@ def export_approved_cad(workspace: PlanLockWorkspace, revision_id: str, level_in
         raise PlanError("PROJECTION_CHANGED", "CAD projection is detached from the Frozen Baseline")
 
     if fmt == "SVG":
-        rendered = render_svg_set(bound.revision) if every else render_svg(bound.revision, level_index)
+        # The baseline is this revision's approval: the sheet says «من النموذج المعتمد» (review 47).
+        rendered = (render_svg_set(bound.revision, baseline) if every
+                    else render_svg(bound.revision, level_index, baseline))
         artifact_text, drafting = rendered["svg_text"], rendered["drafting"]
         try:
             root = ET.fromstring(artifact_text)
@@ -159,7 +161,7 @@ def export_approved_cad(workspace: PlanLockWorkspace, revision_id: str, level_in
                 raise PlanError("PROJECTION_CHANGED", "SVG metadata is detached from the approved projection")
         format_claims = {"native_dwg": False, "autocad_verified": False}
     else:
-        generated = to_dxf_set(bound.revision) if every else to_dxf(bound.revision, level_index)
+        generated = to_dxf_set(bound.revision, baseline) if every else to_dxf(bound.revision, level_index, baseline)
         if not isinstance(generated, dict) or not isinstance(generated.get("dxf_text"), str):
             raise PlanError("INVALID_CAD_ARTIFACT", "DXF exporter did not return text")
         manifest = generated.get("manifest")

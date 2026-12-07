@@ -156,6 +156,19 @@ class ApprovedSvgExportTests(unittest.TestCase):
                                  "brief:user:site-width")
             self.assertTrue(X.verify_svg_export(out)["ok"])
 
+    def test_review_47_an_approved_svg_says_it_is_drawn_from_the_approved_model(self):
+        """Review 47: a sheet says «من النموذج المعتمد» only with its revision's approval; the
+        approved export passes the baseline it checked, so it still says approved."""
+        ws, rev = approved_workspace(residential_model())
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "approved.svg"
+            X.export_approved_svg(ws, rev.id, 0, out)
+            root = ET.fromstring(out.read_bytes())
+            self.assertIn("من النموذج المعتمد", root.find("{*}desc").text)
+            texts = [t.text for t in root.iterfind(".//{*}text")]
+            self.assertIn("مخطط معماري مفاهيمي من النموذج المعتمد", texts)
+            self.assertFalse([t for t in texts + [root.find("{*}desc").text] if t and "مسودة" in t])
+
     def test_later_draft_cannot_be_exported_in_place_of_frozen_baseline(self):
         ws, approved = approved_workspace(residential_model())
         changed = residential_model()

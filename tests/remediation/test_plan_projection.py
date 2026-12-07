@@ -10,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from acs_plan_review import PlanError, PlanWorkspace
 import acs_plan_projection as C
-from test_plan_review import model, BRIEF, program
+from test_plan_review import model, BRIEF, program, verified
 import ezdxf  # mandatory for this dedicated suite; do not silently skip it
 
 
@@ -144,6 +144,64 @@ class ProjectionTests(unittest.TestCase):
         C.to_svg(self.rev, 0); C.to_dxf(self.rev, 0)
         self.assertEqual(self.rev.model_json, before)
         self.assertEqual(self.rev.model, model())
+
+    def test_review_47_a_draft_sheet_says_draft_and_only_its_own_approval_says_approved(self):
+        """Review 47: every sheet said it was drawn «من النموذج المعتمد» (the description a
+        screen reader reads and the title block), a draft's too: a Revision carries no
+        approval. A sheet says «المعتمد» only when it is given this revision's approval (the
+        workspace's Approval or its handoff baseline); without one, or with another
+        revision's, it says it is drawn from a draft not approved yet."""
+        approved_line = 'مخطط معماري مفاهيمي من النموذج المعتمد'
+        draft_line = 'مخطط معماري مفاهيمي من مسودة لم تُعتمد بعد'
+
+        def svg(text):
+            root = ET.fromstring(text)
+            return root.find('{*}desc').text, [t.text for t in root.iterfind('.//{*}text')]
+
+        def dxf(result):
+            return [e.dxf.text for e in ezdxf.read(io.StringIO(result['dxf_text'])).modelspace().query('TEXT')]
+
+        ws = PlanWorkspace(verified)
+        rev = ws.propose(model(), brief=BRIEF, requirements=program(), expected_head=None, note='draft')
+        levels = len(rev.model['levels'])
+
+        def says_draft(approval):
+            desc, texts = svg(C.to_svg(rev, 0, approval))
+            self.assertIn('من مسودة لم تُعتمد بعد', desc)
+            self.assertNotIn('المعتمد', desc)
+            self.assertEqual((texts.count(draft_line), texts.count(approved_line)), (1, 0))
+            desc, texts = svg(C.render_svg_set(rev, approval)['svg_text'])
+            self.assertIn('وهي مسودة لم تُعتمد بعد', desc)
+            self.assertNotIn('المعتمد', desc)
+            self.assertEqual((texts.count(draft_line), texts.count(approved_line)), (levels, 0))
+            texts = dxf(C.to_dxf(rev, 0, approval))
+            self.assertEqual((texts.count(draft_line), texts.count(approved_line)), (1, 0))
+            texts = dxf(C.to_dxf_set(rev, approval))
+            self.assertEqual((texts.count(draft_line), texts.count(approved_line)), (levels, 0))
+
+        says_draft(None)
+        approval = ws.approve(rev.id, expected_head=rev.id, actor_label='reviewer',
+                              confirmed=True, acknowledge_concept_only=True)
+        baseline = ws.handoff(rev.id)['baseline']
+        for receipt in (approval, baseline):
+            desc, texts = svg(C.to_svg(rev, 0, receipt))
+            self.assertIn('من النموذج المعتمد', desc)
+            self.assertNotIn('مسودة', desc)
+            self.assertEqual((texts.count(draft_line), texts.count(approved_line)), (0, 1))
+            desc, texts = svg(C.render_svg_set(rev, receipt)['svg_text'])
+            self.assertNotIn('مسودة', desc)
+            self.assertEqual((texts.count(draft_line), texts.count(approved_line)), (0, levels))
+            texts = dxf(C.to_dxf(rev, 0, receipt))
+            self.assertEqual((texts.count(draft_line), texts.count(approved_line)), (0, 1))
+            texts = dxf(C.to_dxf_set(rev, receipt))
+            self.assertEqual((texts.count(draft_line), texts.count(approved_line)), (0, levels))
+        # Another revision's approval, or a receipt whose content no longer matches, is no approval.
+        other = ws.propose(model(), brief=BRIEF + ' ', requirements=program(), expected_head=rev.id, note='later')
+        self.assertTrue(C.is_approved(rev, baseline))
+        self.assertFalse(C.is_approved(other, baseline))
+        self.assertFalse(C.is_approved(rev, dict(baseline, content_hash='0' * 64)))
+        self.assertFalse(C.is_approved(rev, {'revision_id': rev.id}))
+        says_draft(dict(baseline, revision_id=other.id))
 
 
 if __name__ == '__main__':

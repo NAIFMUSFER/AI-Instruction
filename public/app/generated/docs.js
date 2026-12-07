@@ -869,11 +869,18 @@ function dcQuantities(project,options,src){
   const known=areas.filter(a=>a[0]!==null);
   add('SPACE_AREA',known.reduce((s,a)=>s+a[0],0),'m2',known.map(a=>a[1]),
     'sum of canonical space areas',known.length===areas.length?C:'PARTIAL');
-  let fa=0; const slabKnown=[];
+  let fa=0, voided=false; const slabKnown=[];
   arch.slabs.forEach(s=>{
     const o=(s.outline||[]).map(_dcNum);
-    if(o.length===4&&!o.some(x=>x===null)){ fa+=o[2]*o[3]; slabKnown.push(s.id); } });
-  add('FLOOR_AREA',fa,'m2',slabKnown,'sum of architectural slab outlines',
+    if(o.length===4&&!o.some(x=>x===null)){
+      if(s.pieces===undefined||s.pieces===null){ fa+=o[2]*o[3]; slabKnown.push(s.id); return; }
+      /* Review 88: a slab around a declared open-to-sky void is only its pieces */
+      const pieces=s.pieces.map(p=>(p||[]).map(_dcNum));
+      if(pieces.every(p=>p.length===4&&!p.some(x=>x===null))){
+        fa+=pieces.reduce((t,p)=>t+p[2]*p[3],0); slabKnown.push(s.id); voided=true; } } });
+  add('FLOOR_AREA',fa,'m2',slabKnown,voided
+    ?'sum of architectural slab outlines less their declared open-to-sky voids'
+    :'sum of architectural slab outlines',
     slabKnown.length===arch.slabs.length?C:'PARTIAL');
   function disc(qt,items,unit,basis,present){
     const ids=items.map(x=>x.id);

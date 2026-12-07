@@ -193,6 +193,17 @@ out['__stated'] = [
      {'value': None, 'source': None}, None, 2.5,
      {'value': 'x', 'source': 'y'}])]
 
+# Review 88: a slab around a declared courtyard open to the sky is measured as its pieces.
+RING = {"site": {"w": 20, "d": 20}, "wall_h": 3, "floor_height": 3.2, "wall_t": 0.2,
+        "levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "g"}],
+        "floors": {"g": {"rooms": [{"id": "n", "rect": [0, 0, 10, 2]}, {"id": "s", "rect": [0, 8, 10, 2]},
+                                   {"id": "w", "rect": [0, 2, 2, 6]}, {"id": "e", "rect": [8, 2, 2, 6]}]}},
+        "meta": {"type": "apartment", "acs_apartment": {"courtyard": {
+            "schema": "acs.courtyard/1", "open_to_sky": True, "rect_m": [2, 2, 6, 6],
+            "footprint_void_m": [2, 2, 6, 6]}}}}
+_rprj = AU.create_project(copy.deepcopy(RING), 'bld_0', 'IMPORT', None)
+out['__courtyard'] = D.quantities(_rprj, {}, D.sources(_rprj))['report']['quantities']
+
 with open(OUT, 'w', encoding='utf-8') as f:
     json.dump(out, f, ensure_ascii=False, sort_keys=True)
 print('parity written: %d models' % len(KEYS))

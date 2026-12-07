@@ -626,6 +626,95 @@ class FileGeometry(unittest.TestCase):
         self.assertEqual([(r['name'], r['rect'][2:]) for r in found], [('مجلس الرجال', [10.0, 16.0])])
 
 
+DESIGNER = HERE / 'fixtures' / 'designer'
+
+
+def exported_set(name):
+    """ACS's own DXF of every level of a fixture building (one sheet per level, side by side)."""
+    from acs_plan_projection import to_dxf_set
+    from acs_plan_review import Revision, canonical
+    building = json.loads((DESIGNER / name).read_text(encoding='utf-8'))
+    revision = Revision(id='r1', number=1, parent_id=None, model_json=canonical(building), requirements_json='[]',
+                        brief='x', note='', locked_rooms=(), created_at='2026-12-02T00:00:00Z')
+    return building, to_dxf_set(revision)['dxf_text'].encode('utf-8')
+
+
+def walled_room(top, glazing=(), door=None, notes=()):
+    """A room 5.8 x 4.8 m (inner faces) drawn as wall lines in metres; ``top`` the
+    drawn stretches of its north wall (both faces), ``glazing`` a window's lines on
+    A-GLAZ as ACS draws them (both wall faces and a double line on the axis), ``door``
+    a leaf and swing on A-DOOR, and an area boundary on the wall's axis line."""
+    doc = ezdxf.new('R2018', setup=True, units=6)
+    msp = doc.modelspace()
+    for layer in ('A-WALL', 'A-GLAZ', 'A-DOOR', 'A-AREA-BNDY'):
+        doc.layers.add(layer)
+    wall = {'layer': 'A-WALL'}
+    for a, b in (((0, 0), (5.8, 0)), ((0, -0.2), (5.8, -0.2)), ((0, 0), (0, 4.8)), ((-0.2, -0.2), (-0.2, 5.0)),
+                 ((5.8, 0), (5.8, 4.8)), ((6.0, -0.2), (6.0, 5.0))):
+        msp.add_line(a, b, dxfattribs=wall)
+    for x0, x1 in top:
+        msp.add_line((x0, 4.8), (x1, 4.8), dxfattribs=wall)
+        msp.add_line((x0, 5.0), (x1, 5.0), dxfattribs=wall)
+    msp.add_line((-0.1, 4.9), (5.9, 4.9), dxfattribs={'layer': 'A-AREA-BNDY'})
+    for x0, x1 in glazing:
+        for y in (4.8, 5.0, 4.865, 4.935):
+            msp.add_line((x0, y), (x1, y), dxfattribs={'layer': 'A-GLAZ'})
+    if door:
+        hinge, width = door
+        msp.add_line((hinge, 4.8), (hinge, 4.8 - width), dxfattribs={'layer': 'A-DOOR'})
+        msp.add_arc((hinge, 4.8), width, 270, 360, dxfattribs={'layer': 'A-DOOR'})
+    for words, at in notes or (('الاستقبال', (2.9, 2.4)),):
+        msp.add_text(words, height=0.3).set_placement(at)
+    data = text(doc)
+    return X.view_rooms(data, X.inspect(data)['cad_view'])
+
+
+class ReimportedSheets(unittest.TestCase):
+    """Review 27: ACS's own DXF of a four-level warehouse came back as one part, a
+    room named by the level written in it («منسوب +1.20 م»), each window as four
+    windows, and a room with a door and a window on one side grown to the axis line."""
+
+    def test_every_level_of_an_exported_set_is_its_own_part(self):
+        building, data = exported_set('villa_pilot.building')
+        whole = X.inspect(data, 1)
+        levels = len(building['levels'])
+        self.assertEqual(whole['page_count'], 1 + levels, 'the whole drawing and one part per level')
+        self.assertEqual([v['label'] for v in whole['views']][1:],
+                         ['الجزء %d من %d' % (n, levels) for n in range(1, levels + 1)])
+        names = {}
+        for page in range(2, levels + 2):
+            names[page] = {r['name'] for r in X.view_rooms(data, X.inspect(data, page)['cad_view'])['rooms']}
+        self.assertIn('مجلس الرجال', names[2])
+        self.assertIn('غرفة النوم الرئيسية', names[3])
+        self.assertIn('غرفة متعددة الاستخدام', names[4])
+        self.assertNotIn('غرفة النوم الرئيسية', names[2], 'a part holds its own level only')
+        self.assertNotIn('مجلس الرجال', names[3])
+
+    def test_a_level_written_in_a_room_is_not_its_name(self):
+        for words in ('منسوب +1.20 م', 'المنسوب ±0.00', 'FFL +0.15', 'EL. 3.20', 'منسوب ١٫٢٠'):
+            self.assertTrue(X.level_note(words), words)
+        for words in ('منطقة الاستلام والشحن', 'مستودع تبريد', 'Level 2 Lobby', 'Elevator 1.20', 'مستوى الأرض'):
+            self.assertFalse(X.level_note(words), words)
+        found = walled_room([(0, 5.8)], notes=(('منطقة الاستلام والشحن', (1.0, 2.0)), ('منسوب +1.20 م', (1.0, 3.0))))
+        self.assertEqual([(r['name'], r['rect'][2:]) for r in found['rooms']], [('منطقة الاستلام والشحن', [5.8, 4.8])])
+        self.assertNotIn('منسوب +1.20 م', found['names'])
+        alone = walled_room([(0, 5.8)], notes=(('منسوب +1.20 م', (1.0, 3.0)),))
+        self.assertEqual(alone['rooms'], [], 'a room the file names only by its level is not named by it')
+
+    def test_a_windows_parallel_lines_are_one_window(self):
+        found = walled_room([(0, 0.5), (1.7, 5.8)], glazing=[(0.5, 1.7)])
+        self.assertEqual([w[2:] for w in found['openings']['windows']], [[1.2, 0.2]], 'one window, the wall thick')
+        self.assertEqual([r['rect'][2:] for r in found['rooms']], [[5.8, 4.8]])
+
+    def test_a_door_and_a_window_on_one_side_keep_the_room_to_its_wall(self):
+        # Drawn wall 3.4 of 5.8 m (under 60 %): the window's own lines close the side.
+        found = walled_room([(0, 0.5), (1.7, 3.0), (4.2, 5.8)], glazing=[(0.5, 1.7)], door=(3.0, 1.2))
+        self.assertEqual([(r['name'], r['rect'][2:]) for r in found['rooms']], [('الاستقبال', [5.8, 4.8])],
+                         'not 4.9 m to the area line on the wall axis')
+        self.assertEqual(len(found['openings']['doors']), 1)
+        self.assertEqual(len(found['openings']['windows']), 1)
+
+
 class Preview(unittest.TestCase):
     """Live QA 2026-11-30 (N-3): the preview drew «الدور الأرضي» as «يضرألا رودلا»."""
 

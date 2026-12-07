@@ -130,6 +130,11 @@ def _aabb_overlap(a, b):
             "volume_m3": _q((hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]))}
 
 
+def _box_holds(box, inner, tol=1e-6):
+    """True when the overlap ``inner`` ({"min", "max"}) lies within ``box`` [x0, y0, z0, x1, y1, z1]."""
+    return all(box[k] - tol <= inner["min"][k] and inner["max"][k] <= box[k + 3] + tol for k in range(3))
+
+
 def _obb_overlap(a, b):
     """فصل محاور لصندوقين مدارين حول Y فقط (نظرية المحور الفاصل، 2D + Y)."""
     if a["cy"] + a["hy"] <= b["cy"] - b["hy"] + _EPS or \
@@ -425,11 +430,15 @@ def _exempt(a, b, pens, openings):
         # فراغ معلن لا مادّة فيه: لا شيء يصطدم به، والزوج يُسجَّل بدل أن يُخفى
         if not y.get("solid") and x.get("solid"):
             return "ELEMENT_INSIDE_DECLARED_VOID_OR_CORE"
-        # مقطع يعبر الجدار داخل فتحة معلنة في الجدار نفسه — لا فتحة جديدة مطلوبة
+        # مقطع يعبر الجدار داخل فتحة معلنة في الجدار نفسه — لا فتحة جديدة مطلوبة.
+        # Review 78: the whole crossing must lie in the opening; a segment that only
+        # grazes it and goes on through solid wall still needs its own opening.
         if x["kind"] == "MEP_SEGMENT" and y["kind"] == "ARCH_WALL" and openings:
+            crossing = _aabb_overlap(x["aabb"], y["aabb"])
             for oid in (y.get("host_of") or []):
                 ov = openings.get(oid)
-                if ov is not None and _aabb_overlap(x["aabb"], ov["aabb"]):
+                if ov is not None and _aabb_overlap(x["aabb"], ov["aabb"]) and \
+                        (crossing is None or _box_holds(ov["aabb"], crossing)):
                     return "SEGMENT_THROUGH_EXISTING_OPENING"
     if not a.get("solid") and not b.get("solid"):
         return "ELEMENT_INSIDE_DECLARED_VOID_OR_CORE"
