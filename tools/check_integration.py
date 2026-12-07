@@ -10,8 +10,13 @@
 مواصفة JSON، وحدة بايثون، مرآة المتصفّح المولَّدة، جسر الوحدة، والصفحة
 المشحونة — ويُرفض أي اختلاف قبل البناء وقبل النشر وقبل التغليف.
 
-    python3 tools/check_integration.py            # يفحص شجرة العمل
-    python3 tools/check_integration.py <root>     # يفحص شجرة أخرى
+    python3 tools/check_integration.py            # يفحص الشجرة التي يُشغَّل منها
+    python3 tools/check_integration.py <root>     # <root> هي هذه الشجرة نفسها
+
+لا يفحص الحارس شجرةً أخرى: الوحدات تُقرأ عبر tools/app_source.py المربوط بالشجرة
+التي تعيش فيها هذه الأداة، فإن كان <root> (أو المجلّد الحاليّ) شجرةً غيرها رُفض
+الفحص صراحةً بعنوان REFUSED لا «نصف مدمجة». لفحص شجرة أخرى: شغّل نسختها هي من
+الأداة من داخلها (cd <tree> && python3 tools/check_integration.py).
 
 بعد F-09: «الصفحة المشحونة» لم تعد ملفّاً واحداً. كل رمز كان يُطلَب من نصّ
 public/index.html يُطلَب الآن من نصّ الوحدات (app_source.app_text)، وما هو علامة
@@ -89,6 +94,8 @@ def check(root):
     # أخرى لكان الحارس يفحص وحدات هذه الشجرة ويظنّها تلك — فشل صامت، فيُرفَض
     # صراحةً بدل أن يُخفى.
     if os.path.realpath(root) != os.path.realpath(A.ROOT):
+        facts['refused_root'] = os.path.realpath(root)
+        facts['bound_root'] = A.ROOT
         return (['this gate reads the application modules through '
                  'tools/app_source.py, which is bound to %s; it cannot verify '
                  'the unrelated tree %s' % (A.ROOT, os.path.realpath(root))],
@@ -244,6 +251,17 @@ def check(root):
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
     fails, facts = check(root)
+    if facts.get('refused_root'):
+        # رفضٌ لا حكم: لم يُفحَص شيء، فلا يُقال «نصف مدمجة» عن شجرةٍ لم تُقرأ.
+        print('INTEGRATION GATE REFUSED — run from the tree you want to check.')
+        for x in fails:
+            print('  ✗ %s' % x)
+        print('\nNothing was checked. This copy of the gate verifies only %s. '
+              'To check %s, run that tree\'s own copy from inside it: '
+              'cd %s && python3 tools/check_integration.py'
+              % (facts['bound_root'], facts['refused_root'],
+                 facts['refused_root']))
+        sys.exit(1)
     if fails:
         print('INTEGRATION GATE FAILED — this tree is only partially merged.')
         for x in fails:

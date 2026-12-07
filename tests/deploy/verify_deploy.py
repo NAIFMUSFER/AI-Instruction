@@ -1066,6 +1066,23 @@ chk('the python layer declares the same contract at runtime',
     _ifacts.get('python_contract') == _ifacts.get('contract'))
 chk('the netlify build refuses to publish a partially merged tree',
     'check_integration.py' in rd('tools/netlify-build.sh'))
+# review 76: لفحص شجرة أخرى كان الحارس يُعلن «partially merged» عن شجرةٍ لم
+# يقرأها، ووثيقته تقول إنه «يفحص شجرة أخرى». الرفض الآن عنوانٌ مستقلّ.
+with tempfile.TemporaryDirectory() as _other_tree:
+    _refused = subprocess.run(
+        [sys.executable, os.path.join(ROOT, 'tools', 'check_integration.py'),
+         _other_tree], cwd=ROOT, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True)
+chk('the integration gate asked to check another tree is REFUSED with its own '
+    'headline (exit 1), not reported as "partially merged"',
+    _refused.returncode == 1
+    and _refused.stdout.startswith('INTEGRATION GATE REFUSED — run from the '
+                                   'tree you want to check.')
+    and 'partially merged' not in _refused.stdout,
+    _refused.stdout[:200])
+chk('and its documentation no longer says it checks another tree',
+    'يفحص شجرة أخرى' not in rd('tools/check_integration.py')
+    and 'REFUSED' in (IG2.__doc__ or ''))
 chk('the black-viewport test refuses to run on a partial tree instead of '
     'raising AttributeError',
     'PARTIALLY MERGED TREE'
