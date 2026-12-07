@@ -321,6 +321,31 @@ console.log('\n== §26 — ISSUE TO MODEL NAVIGATION ==');
   chk('reading targets leaves the model hash unchanged', wsModelHashOf(p)===H);
 })();
 
+console.log('\n== review 46 — a template repeated on two floors ==');
+(function(){
+  const m={meta:{name:'twin'},site:{w:20,d:20},wall_h:3,wall_t:0.2,floor_height:3.2,
+    levels:[{index:0,name:'G',template:'g'},{index:1,name:'F1',template:'g'}],
+    floors:{g:{rooms:[{id:'majlis',name:'majlis',rect:[0,0,4,4],
+      doors:[{edge:'S',offset:1,width:0.9}]}]}}};
+  const p=auCreateProject(m,'bld_0','IMPORT',null);
+  const t=wsProjectTree(p,null,null,'en');
+  const flat=wsFlattenTree(t,['project','site','bld_0','bld_0.flr_0','bld_0.flr_0.spaces',
+    'bld_0.flr_1','bld_0.flr_1.spaces'],[],null);
+  const sp=flat.rows.filter(r=>r.kind==='SPACE');
+  chk('each floor lists the space once, with its own level',
+      sp.length===2&&sp[0].node_id===sp[1].node_id
+      &&JSON.stringify(sp.map(r=>r.level_index))==='[0,1]', JSON.stringify(sp));
+  chk('a row with no floor says so (level_index null)',
+      flat.rows.filter(r=>r.kind==='PROJECT')[0].level_index===null);
+  const id=sp[0].node_id;
+  chk('the inspector reports the floor it is asked for',
+      wsInspectorModel(p,id,null,null,null,'en',1).identity.level===1);
+  chk('without a floor it reports the first floor that uses the template',
+      wsInspectorModel(p,id,null,null,null,'en').identity.level===0);
+  chk('a floor that does not use the template is not reported',
+      wsInspectorModel(p,id,null,null,null,'en',7).identity.level===0);
+})();
+
 console.log('\n──────────────────────────────────────────────');
 console.log('WORKSPACE CONTRACT: '+pass+' passed, '+fail+' failed');
 if(fail) process.exit(1);

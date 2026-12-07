@@ -161,6 +161,33 @@ console.log('\n== §79 — TEST B: SELECT AND INSPECT ==');
   chk('selecting created no revision', WS.project().history.length===1);
 })();
 
+console.log('\n== review 46 — a repeated floor: the clicked row is the one selected and inspected ==');
+(function(){
+  const m={meta:{name:'twin'},site:{w:20,d:20},wall_h:3,wall_t:0.2,floor_height:3.2,
+    levels:[{index:0,name:'G',template:'g'},{index:1,name:'F1',template:'g'}],
+    floors:{g:{rooms:[{id:'majlis',name:'majlis',rect:[0,0,4,4],
+      doors:[{edge:'S',offset:1,width:0.9}]}]}}};
+  WS.attach(auCreateProject(m,'bld_0','IMPORT',null));
+  WS.ui().tree_expanded=['project','site','bld_0','bld_0.flr_0','bld_0.flr_0.spaces',
+    'bld_0.flr_1','bld_0.flr_1.spaces'];
+  WS.render();
+  const rows=qa('#wsTree [data-ws-kind="SPACE"]');
+  chk('the space is listed on both floors, each row with its floor',
+      rows.length===2&&rows.map(r=>r.getAttribute('data-ws-level')).join()==='0,1');
+  const row1=rows.filter(r=>r.getAttribute('data-ws-level')==='1')[0];
+  if(row1) row1.click();
+  const sel=qa('#wsTree .ws-row.sel');
+  chk('only the clicked row is marked selected',
+      sel.length===1&&sel[0].getAttribute('data-ws-level')==='1',
+      sel.map(r=>r.getAttribute('data-ws-level')).join());
+  const lv=qa('#wsInsp [data-ws-section="IDENTITY"] .ws-f')
+    .filter(el=>el.querySelector('.k').textContent==='level')[0];
+  chk('the inspector reports the clicked floor', !!lv&&lv.querySelector('.v').textContent.trim()==='1',
+      lv&&lv.querySelector('.v').textContent);
+  chk('there is still one selection identity in the UI state',
+      Object.keys(WS.ui()).filter(k=>/selected/i.test(k)).length===1);
+})();
+
 console.log('\n== §9/§10 — UNKNOWN AND DERIVED IN THE REAL DOM ==');
 (function(){
   const p=auCreateProject(C(FX.villa),'bld_0','IMPORT',null);

@@ -218,9 +218,11 @@ function wsFlattenTree(tree,expanded,disciplineFilter,levelFilter){
     const levelOk=(levelFilter===null||levelFilter===undefined
       ||lvl===null||lvl===undefined||lvl===levelFilter);
     const show=visible&&discOk&&levelOk;
+    /* طابق الصفّ: قالب يتكرّر على طوابق يعطي المعرّف نفسه على كلّ طابق (مراجعة 46) */
     if(show) rows.push({node_id:n.node_id,kind:n.kind,name:n.name,depth:depth,
       discipline:n.discipline,has_children:n.children.length>0,
-      expanded:exp.has(n.node_id),selectable:n.selectable});
+      expanded:exp.has(n.node_id),selectable:n.selectable,
+      level_index:(lvl===undefined?null:lvl)});
     const childVisible=show&&(exp.has(n.node_id)||depth===0);
     n.children.forEach(c=>walk(c,depth+1,childVisible)); };
   walk(tree.root,0,true);
@@ -231,10 +233,13 @@ function _wsDisciplineOf(kind){
   if(['SPACE','DOOR','WINDOW','OBJECT','LEVEL','WALL'].indexOf(kind)>=0) return 'ARCHITECTURE';
   if(['SITE','BUILDING'].indexOf(kind)>=0) return 'SITE';
   return null; }
-function _wsLevelOf(res,model){
+function _wsLevelOf(res,model,level){
   if(res.kind==='LEVEL') return res.level_index;
   const t=res.template;
   if(t===null||t===undefined) return null;
+  /* الطابق المطلوب إن كان يستعمل قالب العنصر، وإلا أوّل طابق يستعمله */
+  if(level!==null&&level!==undefined
+     &&(model.levels||[]).some(lv=>lv.template===t&&lv.index===level)) return level;
   let out=null;
   (model.levels||[]).forEach(lv=>{ if(lv.template===t&&out===null) out=lv.index; });
   return out; }
@@ -294,7 +299,7 @@ function wsAvailableOperations(kind,locked){
 
 const _WS_GEOM_KEYS=['rect','offset','edge','x','z','area_m2','width_m','height_m',
   'sill_m','position','rotation_deg','w','d','start','end','length_m','axis','elevation_m'];
-function wsInspectorModel(project,targetId,arch,visualScene,coordination,lang){
+function wsInspectorModel(project,targetId,arch,visualScene,coordination,lang,level){
   const model=project.model, bid=project.building_id||'bld_0';
   const props=auEditableProperties(model,targetId,bid);
   if(!props.valid||!props.properties)
@@ -309,7 +314,7 @@ function wsInspectorModel(project,targetId,arch,visualScene,coordination,lang){
       constraints:f.constraints,
       editable:f.editability==='EDITABLE'&&!p.locked}; });
   const identity={id:targetId,kind:p.kind,discipline:_wsDisciplineOf(p.kind),
-    level:_wsLevelOf(res,model),locked:p.locked,lock_reason:p.lock_reason};
+    level:_wsLevelOf(res,model,level),locked:p.locked,lock_reason:p.lock_reason};
   const isGeom=f=>_WS_GEOM_KEYS.indexOf(f.field.split('.').pop())>=0;
   return {valid:true,target_id:targetId,identity:identity,
     sections:{IDENTITY:identity,
@@ -541,7 +546,8 @@ const WS = (function(){
   const S = {project:null, ui:null, tree:null, issues:null, arch:null,
              coordination:null, runtimeScene:null, visualScene:null,
              presentation:null, preview:null, previewCommand:null,
-             exported:true, exportedHash:null, degraded:false, ready:false};
+             exported:true, exportedHash:null, degraded:false, ready:false,
+             selectedLevel:null};   /* طابق الصفّ المختار في الشجرة (مراجعة 46) */
   const $ = id => (typeof document!=='undefined')?document.getElementById(id):null;
   /* جدول النصوص مصدره المواصفة القانونية وحدها — لا جدول ثانٍ داخل الواجهة،
      كي لا ينحرف النصّ العربي عن الإنجليزي (§16/§88/§89) */
@@ -711,10 +717,13 @@ const WS = (function(){
       S.ui.level_filter);
     const parts=[];
     flat.rows.forEach(r=>{
-      const sel=(r.node_id===S.ui.selected_id)?' sel':'';
+      /* المعرّف نفسه قد يظهر على طوابق عدّة: يُبرَز الصفّ المختار على طابقه وحده */
+      const sel=(r.node_id===S.ui.selected_id&&(S.selectedLevel===null
+        ||r.level_index===null||r.level_index===S.selectedLevel))?' sel':'';
       const tw=r.has_children?(r.expanded?'▾':'▸'):'';
       parts.push('<div class="ws-row'+sel+'" role="treeitem" tabindex="-1"'+
         ' data-ws-node="'+esc(r.node_id)+'" data-ws-kind="'+esc(r.kind)+'"'+
+        (r.level_index===null?'':' data-ws-level="'+esc(String(r.level_index))+'"')+
         ' aria-selected="'+(sel?'true':'false')+'"'+
         ' data-acs-style="--ws-indent:'+(6+r.depth*13)+'px">'+
         '<span class="tw">'+tw+'</span>'+
@@ -726,8 +735,9 @@ const WS = (function(){
     if(typeof window!=='undefined'&&window.ACS_STYLE) window.ACS_STYLE.apply(host);
     Array.prototype.forEach.call(host.querySelectorAll('[data-ws-node]'),el=>{
       el.onclick=()=>{ const id=el.getAttribute('data-ws-node');
+        const lv=el.getAttribute('data-ws-level');
         if(el.querySelector('.tw').textContent) toggleNode(id);
-        select(id); }; });
+        select(id,lv===null?null:Number(lv)); }; });
     const ft=$('wsTreeFilters');
     if(ft&&!ft.getAttribute('data-built')){
       ft.setAttribute('data-built','1');
@@ -765,7 +775,7 @@ const WS = (function(){
     if(!S.project||!S.ui.selected_id){
       host.innerHTML='<div class="ws-empty">'+esc(t('empty'))+'</div>'; return; }
     const m=wsInspectorModel(S.project,S.ui.selected_id,S.arch,S.visualScene,
-      S.coordination,S.ui.language);
+      S.coordination,S.ui.language,S.selectedLevel);
     if(!m.valid){
       host.innerHTML='<div class="ws-empty">'+esc(t('empty'))+'</div>'; return; }
     const p=[];
@@ -841,8 +851,9 @@ const WS = (function(){
     if(badge) badge.classList.toggle('on',!!S.preview); }
 
   /* ---------------------------------------------------------- التحديد */
-  function select(id){
+  function select(id,level){
     S.ui.selected_id=id;                       /* UI_STATE — لا يمسّ النموذج */
+    S.selectedLevel=(level===undefined||level===null||!isFinite(level))?null:level;
     renderTree(); renderInspector(); renderStatus();
     if(typeof window!=='undefined'&&window.__ACS_ON_SELECT)
       try{ window.__ACS_ON_SELECT(id); }catch(e){}
@@ -1153,7 +1164,7 @@ const WS = (function(){
       const first=tg.targets[0];
       const res=auResolveTarget(S.project.model,first,S.project.building_id||'bld_0');
       if(res.kind!==null&&res.kind!==undefined) select(first);
-      else select(S.ui.selected_id);
+      else select(S.ui.selected_id,S.selectedLevel);
       if(typeof window!=='undefined'&&window.__ACS_ON_FOCUS)
         try{ window.__ACS_ON_FOCUS(tg.targets); }catch(e){} }
     return tg; }
@@ -1511,7 +1522,7 @@ if(typeof window!=='undefined'){
   window.ACS.workspace       = WS;
   window.ACS.projectTree     = (p,a,c,l)=>wsProjectTree(p,a,c,l);
   window.ACS.flattenTree     = (t,e,d,l)=>wsFlattenTree(t,e,d,l);
-  window.ACS.inspectorModel  = (p,id,a,v,c,l)=>wsInspectorModel(p,id,a,v,c,l);
+  window.ACS.inspectorModel  = (p,id,a,v,c,l,lv)=>wsInspectorModel(p,id,a,v,c,l,lv);
   window.ACS.issueCenter     = (p,a,c,r,rr,b)=>wsIssueCenter(p,a,c,r,rr,b);
   window.ACS.issueTargets    = (i)=>wsIssueTargets(i);
   window.ACS.requirementCoverage = (r,l)=>wsRequirementCoverage(r,l);

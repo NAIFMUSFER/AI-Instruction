@@ -24,6 +24,7 @@ import acs_relations as REL  # noqa: E402
 import acs_render as RD  # noqa: E402
 import acs_rules as RU  # noqa: E402
 import acs_runtime as RT  # noqa: E402
+import acs_workspace as WSP  # noqa: E402
 
 # The small office the phase-2 rule suite uses (tests/phase2/test_rules.js LONG).
 LONG = {"meta": {"type": "office"}, "site": {"w": 60, "d": 20}, "wall_h": 3, "wall_t": 0.2,
@@ -183,6 +184,29 @@ class RenderDriftComparesMasks(unittest.TestCase):
     def test_small_shift_and_same_place_pass(self):
         self.assertEqual(RD.detect_drift(self.feats(2, 30), self.feats(3, 30))["status"], "PASS")
         self.assertEqual(RD.detect_drift(self.feats(2), self.feats(2))["status"], "PASS")
+
+
+class WorkspaceTreeLevels(unittest.TestCase):
+    """Review 46 (JS twins: tests/phase6/test_workspace.js, test_dom.js)."""
+
+    MODEL = {"site": {"w": 20, "d": 20},
+             "levels": [{"index": 0, "name": "G", "template": "g"},
+                        {"index": 1, "name": "F1", "template": "g"}],
+             "floors": {"g": {"rooms": [{"id": "majlis", "name": "majlis", "rect": [0, 0, 4, 4],
+                                         "doors": [{"id": "door_a", "edge": "S", "offset": 1,
+                                                    "width": 0.9}]}]}}}
+
+    def test_rows_carry_their_level_and_the_inspector_follows_it(self):
+        proj = {"model": copy.deepcopy(self.MODEL), "building_id": "bld_0"}
+        tree = WSP.project_tree(proj)
+        flat = WSP.flatten_tree(tree, ["project", "site", "bld_0", "bld_0.flr_0",
+                                       "bld_0.flr_0.spaces", "bld_0.flr_1", "bld_0.flr_1.spaces"])
+        sp = [r for r in flat["rows"] if r["kind"] == "SPACE"]
+        self.assertEqual([r["level_index"] for r in sp], [0, 1])
+        self.assertEqual(WSP.inspector_model(proj, "door_a", level=1)["identity"]["level"], 1)
+        self.assertEqual(WSP.inspector_model(proj, "bld_0.g.majlis", level=1)["identity"]["level"], 1)
+        self.assertEqual(WSP.inspector_model(proj, "bld_0.g.majlis")["identity"]["level"], 0)
+        self.assertEqual(WSP.inspector_model(proj, "bld_0.g.majlis", level=7)["identity"]["level"], 0)
 
 
 if __name__ == "__main__":
