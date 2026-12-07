@@ -371,10 +371,14 @@ window.ACS.pbrCapture=function(opts){
 function _pqViewportLuminance(){
   try{
     const gl=renderer.getContext();
-    const w=Math.max(1,Math.min(renderer.domElement.width,320));
-    const h=Math.max(1,Math.min(renderer.domElement.height,180));
+    /* مراجعة 68: النافذة المقيسة في وسط الإطار حيث يضع ضبطُ الكاميرا النموذجَ،
+       لا ركنه السفلي الأيسر: ركنٌ من سماء الليل قد يُقرأ أسودَ والنموذج ظاهر. */
+    const W=renderer.domElement.width, H=renderer.domElement.height;
+    const w=Math.max(1,Math.min(W,320));
+    const h=Math.max(1,Math.min(H,180));
+    const x=Math.max(0,Math.floor((W-w)/2)), y=Math.max(0,Math.floor((H-h)/2));
     const px=new Uint8Array(w*h*4);
-    gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);
+    gl.readPixels(x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);
     let sum=0,sum2=0,dark=0;
     const buckets={};
     const n=w*h;
@@ -392,6 +396,18 @@ function _pqViewportLuminance(){
       status:(dark/n>0.985||(mean<3&&varr<4))?'BLACK':'NON_BLACK'};
   }catch(e){ return {sampled:0,status:'UNAVAILABLE',
     error:String(e&&e.message||e).slice(0,80)}; } }
+
+/* مراجعة 68: البكسلات التي يقرؤها جسر التحقّق (§13) ودورة الاسترداد (§14).
+   كانا يسألان window.ACS.viewportPixels ولم يعرّفه أحد، فقُرئ كل إطار «غير
+   أسود» ولم تعمل دورة الاسترداد قطّ. سياقٌ مفقود لا يُقاس: UNAVAILABLE. */
+window.ACS.viewportPixels=function(){
+  try{
+    const gl=renderer.getContext();
+    if(!gl||(typeof gl.isContextLost==='function'&&gl.isContextLost()))
+      return {sampled:0,status:'UNAVAILABLE',error:'CONTEXT_LOST'};
+  }catch(e){ return {sampled:0,status:'UNAVAILABLE',
+    error:String(e&&e.message||e).slice(0,80)}; }
+  return _pqViewportLuminance(); };
 
 /* التشخيص التفصيلي للعرض (العقد القديم، بكل مفاتيحه) — صار باسمه الصريح
    renderDiagnosticsDetail، لأن window.ACS.renderDiagnostics صار عقداً
@@ -811,7 +827,8 @@ window.ACS.verifyVisibleModel=function(){
       camera_near:__ACS_LATE.camera?__ACS_LATE.camera.near:null, camera_far:__ACS_LATE.camera?__ACS_LATE.camera.far:null,
       webgl_context_ok:!!d.webgl_context_ok,
       composer_active:!!((window.__ACS_PQ__||{}).composer),
-      pixels_visible:(px&&px.status)?px.status!=='BLACK':null,
+      /* مراجعة 68: «مرئي» يُقاس ولا يُفترض: NON_BLACK نعم، BLACK لا، وغيرهما مجهول. */
+      pixels_visible:(px&&px.status==='NON_BLACK')?true:(px&&px.status==='BLACK')?false:null,
       pixel_status:(px&&px.status)||'UNAVAILABLE',
       outliers:(rb.diagnostics||{}).outliers||[],
       fallback_used:window.__ACS_RR__.postprocess_fail_open
@@ -850,7 +867,7 @@ function acsRecoverBlackViewport(){
     }catch(e){ rec.error=String(e&&e.message||e).slice(0,120); }
     const px=(typeof window.ACS.viewportPixels==='function')
       ?window.ACS.viewportPixels():{status:'UNAVAILABLE'};
-    if(px&&px.status&&px.status!=='BLACK'){
+    if(px&&px.status==='NON_BLACK'){
       rec.applied_step=step; rec.recovered=true;
       rec.issues.push(pqIssue('RENDER_RECOVERED','INFO',null,
         'the viewport recovered after '+step+' — that layer is responsible'));
