@@ -6,6 +6,8 @@ import { withContextDetails } from './context-details.mjs';
 import { withDefaultRoof } from './roof.mjs';
 import { apartmentDoorPairs } from './apartment-door-pairs.mjs';
 import { preview as plotPreview } from './plot-rules.mjs';
+import { roomSizes } from './brief-program.mjs';
+import { CENTRELINE, clearRoomSize, fmt } from './room-dimensions.mjs';
 export { apartmentDoorPairs };
 
 const round = value => Math.round(value * 1000) / 1000;
@@ -451,6 +453,8 @@ const withoutStreetWidth=text=>text.replace(/(شوارع|شارعين|شارع)\
 function dimensions(text) {
   // Only the building introduction supplies exterior dimensions. Room goals
   // and numbered programme headings in subsequent paragraphs are unrelated.
+  // A room's own size («الصالة 5 × 5 م», review 26) is never the building's.
+  for(const size of roomSizes(text)) if(!notARoomSize.test(size.evidence)) text=text.replace(size.evidence,' '.repeat(size.evidence.length));
   text=text.replace(/(?:من\s+دون\s+|بدون\s+|بلا\s*|لا\s+(?:يوجد|توجد|اريد)\s+)(?:اي\s*)?(?:ال)?(?:فناء|حوش|باحه|courtyard|atrium)/g,'');
   text=withoutStreetWidth(text);
   const owner='(?:المبنى|العماره|البناء|البنايه)';
@@ -755,6 +759,37 @@ function roomPlacesIn(t,street) {
   }
   return found;
 }
+// Review 26 (owner's rule: a room size is clear between the finished faces of the walls,
+// on the centrelines only when he says so): «مطبخ 5.75 × 5.50 م» was read nowhere and the
+// kitchen was drawn 5.61 × 4.78 m clear without a word. The free draft keeps its rooms'
+// sizes, so a stated size is read as the signed-in page reads it (brief-program roomSizes)
+// and named in «فهمنا» beside the size that will be drawn, measured the way it was asked.
+const sizedRooms={kitchen:{ids:['kitchen'],label:'المطبخ',he:true},majlis:{ids:['majlis'],label:'المجلس',he:true},
+  living:{ids:['living'],label:'الصالة'},dining:{ids:['dining'],label:'صالة الطعام'},
+  master_bedroom:{ids:['master'],label:'غرفة النوم الرئيسية'},bedroom:{ids:['bed1','bed2'],label:'غرفة النوم'},
+  laundry:{ids:['laundry'],label:'غرفة الغسيل'},dressing:{ids:['wardrobe'],label:'غرفة الملابس'}};
+// A size said with the building, the land, a yard or the street is not a room's.
+const notARoomSize=/مبنى|مباني|عماره|بنايه|قطعه|فناء|افنيه|حوش|باحه|شارع|منور|(?<![ء-ي])(?:ال)?(?:ارض|صك|سور)(?![ء-ي])/;
+const sizeSaid=(w,d,basis)=>basis===CENTRELINE?'محوري '+fmt(w)+' × '+fmt(d)+' م':fmt(w)+' × '+fmt(d)+' م صافيًا';
+function statedRoomSizes(t) {
+  return roomSizes(t).filter(r=>sizedRooms[r.role]&&!notARoomSize.test(r.evidence)).map(r=>{
+    const room=sizedRooms[r.role], every=r.role==='bedroom'&&r.count>=3;
+    return {role:r.role,he:Boolean(room.he),ids:every?['bed1','bed2','master']:room.ids,
+      label:r.role==='bedroom'&&r.count>1?'غرف النوم':room.label,sides:r.sides,basis:r.basis,asked:sizeSaid(...r.sides,r.basis)};
+  });
+}
+// The sizes the model draws for those rooms in every flat and floor, the longer side first
+// when the visitor wrote it first.
+function drawnRoomSizes(model,size) {
+  const seen=new Set();
+  for(const floor of Object.values(model.floors)) for(const room of floor.rooms) {
+    if(!room.unit_id||!size.ids.some(id=>room.id===room.unit_id+'_'+id)) continue;
+    const [w,d]=size.basis===CENTRELINE?room.rect.slice(2):clearRoomSize(room,floor.rooms,model);
+    const [long,short]=[Math.max(w,d),Math.min(w,d)];
+    seen.add(size.sides[0]>=size.sides[1]?sizeSaid(long,short,size.basis):sizeSaid(short,long,size.basis));
+  }
+  return [...seen];
+}
 
 // Values the visitor typed in the form: a positive number, or nothing. Never a prefilled default.
 function formValues(form) {
@@ -1009,6 +1044,11 @@ function buildRequestedApartment(t,form,options) {
       (room.key==='bedrooms'?'لتحديد موقعها':'لتحديد موقعه')+' صمّم مع المصمم بالذكاء الاصطناعي',
       'تثبّت المسودة المجانية مواقع الغرف في كل شقة؛ وضع '+room.label+' حيث طلبت ('+room.asked+') يحتاج إلى المصمم بالذكاء الاصطناعي.');
   }
+  // A room size: named before drawing beside the size drawn (below, once the plan is laid out), refused in a revision.
+  const sizesAsked=statedRoomSizes(t);
+  const sizeRefusal='تثبّت المسودة المجانية مقاسات الغرف في كل شقة؛ تحديد مقاس '+sizesAsked.map(s=>s.label+' ('+s.asked+')').join(' و')+
+    ' يحتاج إلى المصمم بالذكاء الاصطناعي.';
+  if(sizesAsked.length&&!brief) unsupported(sizeRefusal);
   const otherBedrooms=bedroomCounts.find(n=>n!==3);
   if(otherBedrooms!==undefined)
     cannotDraw('bedrooms','غرف النوم: طلبت '+otherBedrooms+'، ويرسم المخطط المحلي 3 غرف نوم في كل شقة','يدعم هذا التوزيع ثلاث غرف نوم في كل شقة. يلزم توزيع آخر لعدد غرف النوم المطلوب.');
@@ -1116,6 +1156,15 @@ function buildRequestedApartment(t,form,options) {
     model.meta.acs_apartment.yards=yards.map(({kind,edges,depth_m,area_m2,placement})=>({kind,edges,depth_m,area_m2,placement}));
     for(const yard of yards) model.meta.acs_apartment.assumptions.push(yard.label+': '+yard.value+'. '+yard.note);
   }
+  const sizesDrawn=sizesAsked.map(size=>({...size,drawn:drawnRoomSizes(model,size)}));
+  const sizeKept=size=>size.drawn.length===1&&size.drawn[0]===size.asked;
+  for(const size of sizesDrawn.filter(sizeKept))
+    placesApplied.push({key:'size_'+size.role,label:'مقاس '+size.label,value:size.asked+'، كما طلبت'});
+  const sizesChanged=sizesDrawn.filter(size=>!sizeKept(size));
+  if(sizesChanged.length)
+    cannotDraw('room_sizes','مقاسات الغرف: '+sizesChanged.map(size=>'طلبت '+size.label+' '+size.asked+' و'+
+      (size.drawn.length?(size.he?'يُرسم ':'تُرسم ')+size.drawn.join(' و'):'لا ترسمها المسودة المجانية')).join('، و')+
+      '. تثبّت المسودة المجانية مقاسات الغرف في كل شقة؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي',sizeRefusal);
   if(notDrawn.length) model.meta.acs_apartment.assumptions.push('لم يُرسم لأنه غير مدعوم في المولّد المحلي بعد: '+notDrawn.map(item=>item.text).join('؛ ')+'.');
   // The building against what the land leaves after the default setbacks: said on «فهمنا»,
   // and kept with the drawing's assumptions when it does not fit them.
