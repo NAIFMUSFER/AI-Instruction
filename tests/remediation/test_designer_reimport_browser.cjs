@@ -157,11 +157,11 @@ async function reimport(page){
   await page.route('**/*',async route=>{
    try{
     const request=route.request(),url=new URL(request.url());
-    if(url.hostname==='acs-engine.onrender.com')return route.fulfill({response:await route.fetch({url:BACKEND+url.pathname+url.search})});
-    if(url.origin!==ORIGIN)return route.abort();
+    if(url.hostname==='acs-engine.onrender.com')return await route.fulfill({response:await route.fetch({url:BACKEND+url.pathname+url.search})});
+    if(url.origin!==ORIGIN)return await route.abort();
     const f=path.resolve(PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
-    if(!f.startsWith(PUB+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return route.fulfill({status:404,body:''});
-    return route.fulfill({status:200,headers:{'content-type':MIME[path.extname(f)]||'application/octet-stream','content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(f)});
+    if(!f.startsWith(PUB+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return await route.fulfill({status:404,body:''});
+    return await route.fulfill({status:200,headers:{'content-type':MIME[path.extname(f)]||'application/octet-stream','content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(f)});
    }catch(error){
     // A poll in flight when the context closes: teardown, not product behaviour.
     if(closing||page.isClosed())return;
