@@ -139,16 +139,26 @@ const plotArea=`(?:مساح[ةه]\\s+${site}|(?<![\\p{L}])${site}(?:\\s+[\\p{L}\
 // What a qualified sentence would have yielded: only these deserve a question.
 // A dock count names its side when a receiving or shipping word sits next to it
 // in its clause: «4 أرصفة استلام»، «الاستلام … فيه 4 أرصفة»، «و4 أرصفة صادر».
-// «تحميل/تفريغ» name any loading dock, not a side.
-const dockIn=/استلام|نستلم|استقبال|وارد|inbound|receiv/iu, dockOut=/شحن|صادر|outbound|shipping|dispatch/iu;
+// «تفريغ» is receiving. «تحميل وتفريغ» / «تحميل/تفريغ» said together name any
+// loading dock, not a side; so does «تحميل» alone ('load'), except where the brief
+// also gives a receiving count of its own and no shipping count («٣ أرصفة استلام
+// و٢ أرصفة تحميل»): there it is the shipping side. warehouse_planning.brief_docks
+// and viewer.js (warehouseBriefFacts) read these words the same way
+// (tests/remediation/fixtures/brief_check/dock_words.json).
+const dockIn=/استلام|نستلم|استقبال|وارد|تفريغ|inbound|receiv/iu, dockOut=/شحن|صادر|outbound|shipping|dispatch/iu,
+  dockLoad=/تحميل|(?<!un)loading/iu, dockBoth=/تحميل\s*(?:و|او|\/)\s*(?:لل|ل|ال)?تفريغ|تفريغ\s*(?:و|او|\/)\s*(?:لل|ل|ال)?تحميل/gu;
 function dockSide(text,match){
-  const kind=part=>dockIn.test(part)===dockOut.test(part)?null:dockIn.test(part)?'in':'out';
+  const kind=part=>{
+    const plain=part.replace(dockBoth,' '),i=dockIn.test(plain),o=dockOut.test(plain);
+    return i!==o?(i?'in':'out'):i?null:dockLoad.test(plain)?'load':plain!==part?'any':null;
+  };
   const after=text.slice(match.index+match[0].length).split(/[،,.؛;:]|[0-9]/u)[0];
-  if(kind(after))return kind(after);
-  const before=text.slice(0,match.index).split(/[،,.؛;:]/u).pop();
+  const here=kind(after);
+  if(here)return here==='any'?null:here;
+  const before=text.slice(0,match.index).split(/[،,.؛;:]/u).pop().replace(dockBoth,' ');
   const last=re=>Math.max(-1,...Array.from(before.matchAll(new RegExp(re.source,'giu')),m=>m.index));
   const i=last(dockIn),o=last(dockOut);
-  return i===o?null:i>o?'in':'out';
+  return i===o?(last(dockLoad)>=0?'load':null):i>o?'in':'out';
 }
 // A count of rooms or flats without its kind («في كل دور ٣ غرف») is never read, but
 // a held-back clause that has one is asked about.
@@ -511,6 +521,9 @@ export function analyzeBrief(brief) {
   // «4 أرصفة استلام … و4 أرصفة صادر» are two groups of one building: their sum is
   // the dock total, read as an inference to confirm. A count without a side keeps
   // its own reading (a repeated «عدد الأرصفة ٤؛ ٤ أرصفة» is one fact).
+  // «تحميل» alone is the shipping side beside a receiving count and no shipping one.
+  const loadSide=docks.some(d=>d.side==='in')&&!docks.some(d=>d.side==='out')?'out':null;
+  for(const d of docks)if(d.side==='load')d.side=loadSide;
   const sided=[...new Map(docks.filter(d=>d.side).map(d=>[d.side+':'+d.n,d])).values()];
   if(!docks.some(d=>!d.side)&&new Set(sided.map(d=>d.side)).size===2&&sided.every(d=>Number.isInteger(d.n))){
     const start=Math.min(...sided.map(d=>d.start)),end=Math.max(...sided.map(d=>d.end));

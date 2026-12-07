@@ -35,6 +35,7 @@ from acs_plan_store import SQLitePlanStore  # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter  # noqa: E402
 
 FIXTURE = HERE / "fixtures" / "brief_check" / "receiving_shipping_docks.json"
+WORDS = HERE / "fixtures" / "brief_check" / "dock_words.json"
 PROJECT = "11111111-1111-4111-8111-111111111111"
 ACTOR = "22222222-2222-4222-8222-222222222222"
 STORED_MODEL_HASH = "43183d4421e3ff6266f70125164655b789d5454bfdd1ab3db33b13e28541ec82"
@@ -132,6 +133,46 @@ class Reader(unittest.TestCase):
                 self.assertIsNone(W.brief_docks(brief))
         self.assertEqual(reading("بدون رصيف شحن، ورصيفان للاستلام"), (2, {"receiving": 2}))
         self.assertEqual(reading("لا نحتاج رصيف شحن، ورصيفان للاستلام"), (2, {"receiving": 2}))
+
+
+class DockWords(unittest.TestCase):
+    """Owner's decision (round 6), read alike by every reader of a brief's docks
+    (fixtures/brief_check/dock_words.json; test_dock_words.mjs reads the same cases
+    with brief-program.mjs and viewer.js): «تحميل وتفريغ» / «تحميل/تفريغ» together
+    are a count with no side, «تفريغ» alone is receiving, «تحميل» alone has no side
+    unless the brief also gives a receiving count of its own and no shipping count."""
+
+    def test_the_shared_cases(self):
+        for case in json.loads(WORDS.read_text(encoding="utf-8"))["cases"]:
+            with self.subTest(brief=case["brief"]):
+                uses = {use: case[use] for use in W.DOCK_USES if case[use] is not None}
+                self.assertEqual(reading(case["brief"]), (case["total"], uses))
+                row = dock_row(B.extract(case["brief"]))
+                self.assertEqual((row["expected"], row.get("by_use")), (case["total"], uses or None))
+
+    def test_a_receiving_count_inside_a_loading_total_is_part_of_it(self):
+        found = W.brief_docks("4 أرصفة تحميل منها 2 للاستلام")
+        self.assertEqual((found["total"], found["by_use"], found["agrees"]), (4, {"receiving": 2}, False))
+        self.assertEqual(reading("4 أرصفة تحميل منها 2 للاستلام و2 للشحن"), (4, {"receiving": 2, "shipping": 2}))
+
+    def test_loading_doors_beside_receiving_ones_are_the_shipping_side(self):
+        self.assertEqual(reading("3 أبواب تحميل"), (3, {}))
+        self.assertEqual(reading("رصيفان للاستلام و3 أبواب تحميل"), (5, {"receiving": 2, "shipping": 3}))
+        self.assertEqual(reading("3 receiving docks and 2 loading docks"), (5, {"receiving": 3, "shipping": 2}))
+
+    def test_a_design_room_named_for_loading_is_read_the_same_way(self):
+        """The design's dock groups (docks_by_use): a room named for loading alone is the
+        shipping side beside a receiving room, and any dock otherwise."""
+        def named(receiving_room, shipping_room):
+            model = warehouse(2, 2, own_use=False)
+            for room in model["floors"]["level_0"]["rooms"]:
+                if room.get("docks"):
+                    room["name"] = receiving_room if room.pop("role") == "receiving" else shipping_room
+            return B.docks_by_use(model)
+        self.assertEqual(named("أرصفة الاستلام", "أرصفة التحميل"), {"receiving": 2, "shipping": 2})
+        self.assertEqual(named("أرصفة التفريغ", "أرصفة التحميل"), {"receiving": 2, "shipping": 2})
+        self.assertIsNone(named("أرصفة التحميل والتفريغ", "أرصفة التحميل"))
+        self.assertIsNone(named("أرصفة التحميل", "أرصفة التحميل"))
 
 
 class BriefRow(unittest.TestCase):
@@ -289,6 +330,83 @@ class StoredRow(unittest.TestCase):
         stale = [{"id": ROW_ID, "metric": "stated_dock_count", "source": "requested", "source_id": "brief:text",
                   "confirmed": True, "evidence": "رصيف", "expected": 1, "source_span": {"start": 0, "end": 4}}]
         self.assertEqual(B.current_rows(stale, "رصيف المشاة بعرض 2 م"), [])
+
+
+class ReviewPacket(unittest.TestCase):
+    """The step-3 review file (tools/acs_plan_review_packet) lists the rows its own
+    review holds: the dock row as the brief reads now, not the stored «2»."""
+
+    def packet(self, model=None):
+        from tools.acs_plan_review_packet import build_review_packet
+        data = saved()
+        ws = PlanWorkspace(existing_geometry_verifier)
+        rev = ws.propose(model or data["model"], brief=data["brief"], requirements=data["requirements"],
+                         expected_head=None, note="saved")
+        return rev, json.loads(build_review_packet(ws, rev.id)["payload_json"])
+
+    def test_the_packet_lists_the_dock_row_as_read_now(self):
+        rev, p = self.packet()
+        brief = saved()["brief"]
+        row = dock_row(p["requirements"])
+        span = row["source_span"]
+        self.assertEqual((row["id"], row["expected"], row["by_use"], brief[span["start"]:span["end"]]),
+                         (ROW_ID, 4, {"receiving": 2, "shipping": 2}, OWNER_WORDS))
+        self.assertNotIn(ROW_ID, {i.get("requirement_id") for i in p["review"]["issues"]})
+        stored = {r["id"]: r for r in saved()["requirements"]}
+        for other in p["requirements"]:
+            if other["id"] != ROW_ID:
+                self.assertEqual(other["expected"], stored[other["id"]]["expected"])
+        self.assertEqual(json.loads(rev.requirements_json), saved()["requirements"])     # nothing stored changes
+
+    def test_a_room_linked_to_the_dock_row_points_at_the_words_read_now(self):
+        model = copy.deepcopy(saved()["model"])
+        room = next(r for r in model["floors"]["level_0"]["rooms"] if r.get("docks"))
+        room["requirement_ids"] = [ROW_ID]
+        _, p = self.packet(model)
+        row = dock_row(p["requirements"])
+        refs = [ref for plan in p["projections"] for item in plan["source_map"] + plan["primitives"]
+                for ref in item.get("requirement_refs") or [] if ref["requirement_id"] == ROW_ID]
+        self.assertTrue(refs)
+        # The browser holds every reference to its packet row (public/plan-review/packet.mjs, refs()).
+        for ref in refs:
+            self.assertEqual((ref["source"], ref["source_id"], ref["source_span"]),
+                             (row["source"], row["source_id"], row["source_span"]))
+
+
+class ItsOwnWords(unittest.TestCase):
+    """Round 6: a dock row of the brief whose number is not what its own words say
+    (2, quoting «رصيفان للاستلام ورصيفان للشحن») is held to its words, 4, in the
+    review, the view and the review file; nothing stored changes."""
+
+    def rows(self, expected):
+        brief = saved()["brief"]
+        start = brief.index(OWNER_WORDS)
+        row = {"id": "docks-said", "metric": "dock_count", "expected": expected, "source": "requested",
+               "source_id": "brief:text", "evidence": OWNER_WORDS, "confirmed": True,
+               "source_span": {"start": start, "end": start + len(OWNER_WORDS)}}
+        return saved()["requirements"] + [row]
+
+    def test_the_review_holds_the_row_to_its_words(self):
+        data = saved()
+        ws = PlanWorkspace(existing_geometry_verifier)
+        stored = self.rows(2)
+        rev = ws.propose(data["model"], brief=data["brief"], requirements=stored, expected_head=None, note="stored")
+        held = [r for r in B.current_rows(stored, data["brief"]) if r["id"] == "docks-said"]
+        self.assertEqual([(r["expected"], r["evidence"]) for r in held], [(4, OWNER_WORDS)])
+        self.assertNotIn("docks-said", {i.get("requirement_id") for i in ws.review(rev.id)["issues"]})
+        self.assertTrue(ws.review(rev.id)["can_approve"])
+        self.assertEqual(json.loads(rev.requirements_json), stored)
+
+    def test_a_row_its_words_agree_with_is_held_as_it_is(self):
+        data = saved()
+        ws = PlanWorkspace(existing_geometry_verifier)
+        rev = ws.propose(warehouse(1, 2), brief=data["brief"], requirements=self.rows(4), expected_head=None,
+                         note="short")
+        self.assertIn("docks-said", {i.get("requirement_id") for i in ws.review(rev.id)["issues"]})
+
+    def test_a_row_of_the_owners_decision_is_his_own_words(self):
+        stored = [dict(r, source_id="review:owner") if r["id"] == "docks-said" else r for r in self.rows(2)]
+        self.assertEqual(B.current_rows(stored, saved()["brief"])[-1]["expected"], 2)
 
 
 class WarehouseFinding(unittest.TestCase):

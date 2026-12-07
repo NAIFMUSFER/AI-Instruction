@@ -41,7 +41,49 @@ def _level_rows(projection):
     return dict(projection, source_map=[e for e in projection['source_map']
                                         if (e.get('source') or {}).get('level_index') == level])
 REQUIREMENT_FIELDS = ('id', 'source', 'source_id', 'source_span', 'metric',
-                      'expected', 'role', 'edge', 'kind', 'room', 'template', 'confirmed')
+                      'expected', 'by_use', 'role', 'edge', 'kind', 'room', 'template', 'confirmed')
+
+
+def _held_rows(rev):
+    """The revision's requirement rows as its review holds them: a row read from
+    the brief is the brief as read now (acs_brief_check.current_rows), as the
+    review's own findings and the workspace view (acs_workspace_service.view) hold
+    them. The owner's warehouse (2026-12-06) stored «طلبتَ 2» for «ورصيفان للاستلام
+    ورصيفان للشحن»; its review found four docks met, and this packet still listed 2.
+    Nothing stored changes."""
+    import acs_brief_check
+    return acs_brief_check.current_rows(json.loads(rev.requirements_json), rev.brief)
+
+
+def _refs_now(projections, rows):
+    """Projections whose requirement references carry the provenance of ``rows``
+    (the browser checks each reference against its packet row: plan-review-packet.mjs).
+    A row read again has new words of the brief; a reference to a row no longer
+    held is dropped."""
+    held = {r.get('id'): r for r in rows if isinstance(r, dict)}
+
+    def now(refs):
+        out = []
+        for ref in refs:
+            row = held.get(ref.get('requirement_id'))
+            if row is None:
+                continue
+            ref = {'requirement_id': ref['requirement_id'], 'source': row.get('source'),
+                   'source_id': row.get('source_id')}
+            if 'source_span' in row:
+                ref['source_span'] = dict(row['source_span'])
+            out.append(ref)
+        return out
+
+    out = []
+    for projection in projections:
+        changed = dict(projection)
+        changed['source_map'] = [dict(e, requirement_refs=now(e.get('requirement_refs') or []))
+                                 for e in projection['source_map']]
+        changed['primitives'] = [dict(p, requirement_refs=now(p.get('requirement_refs') or []))
+                                 if 'requirement_refs' in p else p for p in projection['primitives']]
+        out.append(changed)
+    return out
 
 
 def _json(value):
@@ -145,6 +187,9 @@ def build_review_packet(workspace, revision_id: str) -> dict:
             or report.get('content_hash') != rev.content_hash):
         raise PlanError('REVIEW_REVISION_CHANGED', 'Review does not match the selected revision')
     projections = [_level_rows(project(rev, level['index'])) for level in rev.model['levels']]
+    stored, rows = json.loads(rev.requirements_json), _held_rows(rev)
+    if rows != stored:
+        projections = _refs_now(projections, rows)
     if sum(len(p['primitives']) for p in projections) > MAX_PRIMITIVES:
         raise PlanError('REVIEW_VIEW_LIMIT', 'View packet exceeds its presentation budget')
     manifest = getattr(rev, 'semantic_lock_manifest', None)
@@ -161,8 +206,7 @@ def build_review_packet(workspace, revision_id: str) -> dict:
             # Deliberately no can_approve, approval state, or authority token.
         },
         'scorecard': measure_plan(rev.model),
-        'requirements': [{k: r[k] for k in REQUIREMENT_FIELDS if k in r}
-                         for r in json.loads(rev.requirements_json)],
+        'requirements': [{k: r[k] for k in REQUIREMENT_FIELDS if k in r} for r in rows],
         'locks': {'rooms': [list(r) for r in rev.locked_rooms], 'semantic': selectors},
         'projections': projections,
         # Round 5: the sheets' north arrow, degrees clockwise from the top of the plan

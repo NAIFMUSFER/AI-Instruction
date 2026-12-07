@@ -1813,8 +1813,15 @@ const WH_DEF=Object.freeze({apron_m:12,dock_pitch_m:4.5,dock_min_pitch_m:4.2,doc
   door_w_m:1.2,door_h_m:2.4,block_max_m:30,clear_h_m:12,
   aisle_m:Object.freeze({counterbalance:3.4,reach:2.9,vna:1.8,manual:2.4})});
 const WH_EQUIP_AR={counterbalance:'رافعة شوكية عادية',reach:'رافعة ريتش ترك',vna:'رافعة ممرات ضيقة جداً (VNA)',manual:'رافعة بالتات يدوية'};
+/* «تفريغ» استلام؛ «تحميل وتفريغ» و«تحميل/تفريغ» معاً أرصفةٌ بلا جهة؛ و«تحميل» وحده أرصفةٌ
+   بلا جهة أيضاً، إلا إذا ذكر الوصف عدداً للاستلام وحده ولم يذكر عدداً للشحن («٣ أرصفة
+   استلام و٢ أرصفة تحميل»)، فهو الشحن. نفس قراءة warehouse_planning.brief_docks وقراءة
+   brief-program.mjs (الحالات المشتركة: tests/remediation/fixtures/brief_check/dock_words.json). */
 const WH_IN_RE=/استلام|نستلم|يستلم|تستلم|نستقبل|استقبال|وارد|تفريغ|inbound|receiv|unload/i;
-const WH_OUT_RE=/شحن|نشحن|يشحن|صادر|تحميل|ارسال|إرسال|تسليم|outbound|dispatch|shipping|loading/i;
+const WH_OUT_RE=/شحن|نشحن|يشحن|صادر|ارسال|إرسال|تسليم|outbound|dispatch|shipping/i;
+const WH_LOAD_RE=/تحميل|(?<!un)loading/i;
+const WH_BOTH_RE=/تحميل\s*(?:و|او|أو|\/)\s*(?:لل|ل|ال)?تفريغ|تفريغ\s*(?:و|او|أو|\/)\s*(?:لل|ل|ال)?تحميل/g;
+const WH_BOTH='تحميل/تفريغ';
 /* «4 أبواب تحميل» و«بوابتين تفريغ» و«loading doors» أرصفة أيضاً (الجولة ٣ للإطلاق، L3-4):
    قُرئت رصيفاً واحداً «لأن العدد لم يُذكر». الباب وحده ليس رصيفاً: يلزمه دور التحميل بعده. */
 const WH_DOCK_RE=/(?:ال)?(?:رصيفين|رصيفان|رصيف|أرصفة|ارصفة|أرصفه|ارصفه|docks?)(?![\u0621-\u064A\u0671-\u06D3a-z])|(?:ال)?(?:أبواب|ابواب|بابين|بابان|باب|بوابات|بوابتين|بوابتان|بوابة|بوابه)(?=\s+(?:لل|ل|ال)?(?:تحميل|تفريغ|شحن|استلام)(?![\u0621-\u064A\u0671-\u06D3]))|(?:loading|dock)\s+doors?(?![a-z])/i;
@@ -1905,8 +1912,10 @@ function whSegments(t){
 function whDockRole(seg){
   const m=WH_DOCK_RE.exec(seg); if(!m) return null;
   const after=seg.slice(m.index+m[0].length);
+  if(after.trimStart().replace(/^(?:لل|ل|ال)/,'').startsWith(WH_BOTH)) return null;
   if(/^\s*(?:لل|ل|ال)?(?:استلام|وارد|تفريغ)/.test(after)) return 'receiving';
-  if(/^\s*(?:لل|ل|ال)?(?:شحن|صادر|تحميل)/.test(after)) return 'shipping';
+  if(/^\s*(?:لل|ل|ال)?(?:شحن|صادر)/.test(after)) return 'shipping';
+  if(/^\s*(?:لل|ل|ال)?تحميل/.test(after)) return 'load';
   return null;
 }
 function whRoleCount(seg){
@@ -1921,18 +1930,33 @@ function whClauseAt(t,idx){
 }
 /* حقائق الأرصفة والتشغيل من الوصف — كل حقل يحمل مصدره (العميل أو افتراض). */
 function warehouseBriefFacts(txt){
-  const t=whText(txt), cmap=clauseMap(t);
+  const t=whText(txt).replace(WH_BOTH_RE,WH_BOTH), first=whFacts(t,null);
+  // «تحميل» وحده هو الشحن إذا ذكر الوصف عدداً لأرصفة الاستلام وحدها ولم يذكر عدداً للشحن.
+  return first.loading&&first.receivingCounted&&first.shipping.count==null?whFacts(t,'shipping'):first;
+}
+function whFacts(t,loadRole){
+  const cmap=clauseMap(t);
   const role=()=>({side:null,count:null,mentioned:false,dockMentioned:false});
   const f={receiving:role(),shipping:role(),generic:null,clear:warehouseClearHeight(t),city:whCity(t),
-           equipment:whEquipment(t),aisle:whStatedAisle(t),apron:whStatedApron(t)};
+           equipment:whEquipment(t),aisle:whStatedAisle(t),apron:whStatedApron(t),loading:false};
   let dockGroup=-1; const leadSide={};
   for(const {s:c,g} of whSegments(t)){
     const at=t.indexOf(c);
     if(at>=0&&negatedAt(cmap,at)) continue;
-    const roles=[]; if(WH_IN_RE.test(c)) roles.push('receiving'); if(WH_OUT_RE.test(c)) roles.push('shipping');
+    const plain=c.split(WH_BOTH).join(' ');
+    const roles=[]; if(WH_IN_RE.test(plain)) roles.push('receiving'); if(WH_OUT_RE.test(plain)) roles.push('shipping');
+    if(!roles.length&&WH_LOAD_RE.test(plain)){ f.loading=true; if(loadRole) roles.push(loadRole); }
     const own=WH_DOCK_RE.test(c), inherited=!own&&dockGroup===g&&roles.length===1&&whRoleCount(c)!=null;
-    const sides=whSides(c), dock=own||inherited, count=own?whNounCount(c,WH_DOCK_RE):inherited?whRoleCount(c):null;
+    const sides=whSides(c), dock=own||inherited;
+    let count=own?whNounCount(c,WH_DOCK_RE):inherited?whRoleCount(c):null;
     if(own) dockGroup=g;
+    // «4 أرصفة تحميل منها 2 للاستلام»: العدد الملاصق لـ«تحميل» عددُ أرصفة التحميل نفسها.
+    let loadBound=false;
+    if(dock&&count!=null&&roles.length&&whDockRole(c)==='load'){
+      f.loading=true;
+      if(loadRole){ if(!roles.includes(loadRole)) roles.push(loadRole); loadBound=true; }
+      else { f.generic=count; count=null; }
+    }
     for(const r of roles) f[r].mentioned=true;
     // «…، كلها من الجهة الجنوبية» و«الأرصفة كلها في الجنوب»: جهةٌ واحدة لكل الأرصفة المذكورة
     if(!roles.length){
@@ -1943,12 +1967,12 @@ function warehouseBriefFacts(txt){
       }
       if(dock&&count!=null) f.generic=count; continue; }
     // جهةٌ تسبق الأدوار والأرصفة في جملتها («من الجهة الجنوبية خمسة أرصفة للاستلام وثلاثة للشحن») تعمّ الجملة
-    const sideAt=c.search(/شمال|جنوب|شرق|غرب|north|south|east|west/i), roleAt=Math.min(...[WH_IN_RE,WH_OUT_RE,WH_DOCK_RE].map(re=>{const i=c.search(re);return i<0?Infinity:i;}));
+    const sideAt=c.search(/شمال|جنوب|شرق|غرب|north|south|east|west/i), roleAt=Math.min(...[WH_IN_RE,WH_OUT_RE,WH_LOAD_RE,WH_DOCK_RE].map(re=>{const i=c.search(re);return i<0?Infinity:i;}));
     if(sides.size===1&&sideAt>=0&&sideAt<roleAt&&leadSide[g]===undefined) leadSide[g]=[...sides][0];
     if(!sides.size&&leadSide[g]) sides.add(leadSide[g]);
     if(sides.size>1) warehouseUnsupported('ذكرت أكثر من جهة في: «'+c.slice(0,120)+'». حدّد جهة واحدة لكل من الاستلام والشحن.');
     const side=sides.size?[...sides][0]:null;
-    const bound=dock&&count!=null&&roles.length>1?whDockRole(c):null;
+    const bound=loadBound?loadRole:dock&&count!=null&&roles.length>1?whDockRole(c):null;
     if(dock&&count!=null&&roles.length>1&&!bound) warehouseUnsupported('حدّد عدد أرصفة الاستلام وعدد أرصفة الشحن كلاً على حدة في: «'+c.slice(0,120)+'».');
     for(const r of roles){
       const label=r==='receiving'?'الاستلام':'الشحن';
@@ -1962,6 +1986,7 @@ function warehouseBriefFacts(txt){
     if(f[r].side&&f[r].side!==f.sharedSide) warehouseUnsupported('جهة '+label+' في وصفك تخالف الجهة المذكورة للأرصفة كلها. حدّد جهة واحدة.');
     f[r].side=f.sharedSide;
   }
+  f.receivingCounted=f.receiving.count!=null;
   if(f.generic!=null&&f.receiving.count==null&&!f.shipping.dockMentioned){ f.receiving.count=f.generic; f.receiving.mentioned=true; f.receiving.dockMentioned=true; }
   return f;
 }
@@ -2167,7 +2192,7 @@ function warehouseFromText(txt, W, D, opt){
   for(const m of t.matchAll(/(?:ال)?(?:مكاتب|مكتب|إدار[ةه]|ادار[ةه]|offices?)(?![\u0621-\u064A\u0671-\u06D3a-z])/gi)){
     if(negatedAt(cmap,m.index)) continue;
     const c=whClauseAt(t,m.index);
-    if(WH_IN_RE.test(c)||WH_OUT_RE.test(c)) continue;
+    if(WH_IN_RE.test(c)||WH_OUT_RE.test(c)||WH_LOAD_RE.test(c)) continue;
     const sides=whSides(c); if(sides.size===1){ officeSide=[...sides][0]; break; }
   }
   const P=(k,x,z,h)=>{const o={type:k,x:whQ(x),z:whQ(z)};if(h!=null)o.height=h;return o;};

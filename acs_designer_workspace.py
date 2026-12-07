@@ -309,30 +309,45 @@ STATED_METRICS = ("site_width_m", "site_depth_m", "level_count")
 STATED_LIMITS = {"site_width_m": 1000, "site_depth_m": 1000, "level_count": 60}
 
 
+def _stated_number(row):
+    value, metric = row.get("expected"), row["metric"]
+    return type(value) in (int, float) and value == value and 0 < value <= STATED_LIMITS[metric] \
+        and (metric != "level_count" or type(value) is int)
+
+
 def stated_requirements(rows, brief):
     """The client's stated plot and floor count, checked: requested rows of
-    STATED_METRICS only, each once, its evidence in the brief the designer gets."""
+    STATED_METRICS only, each once, its evidence in the brief the designer gets.
+    A row whose number is not what its own words say («عدد الأدوار 2» quoting
+    «٤ أدوار») is not his: it is read again from those words, or left out when
+    they state several numbers, and the brief is then read for it
+    (acs_brief_check.held_to_its_words; D.requirements_for reads the brief)."""
+    from acs_brief_check import held_to_its_words
     from acs_plan_projection import _requirements
     from acs_plan_review import canonical
     from types import SimpleNamespace
     bad = PlanError("INVALID_PROGRAM", "أرقام الأرض والأدوار المرسلة مع التصميم غير صالحة؛ راجعها ثم أعد المحاولة.")
     if not isinstance(rows, list) or len(rows) > len(STATED_METRICS):
         raise bad
-    seen = set()
+    seen, kept = set(), []
     for row in rows:
         if not isinstance(row, dict) or row.get("metric") not in STATED_METRICS or row["metric"] in seen \
                 or row.get("source") != "requested" or row.get("confirmed") is not True:
             raise bad
         seen.add(row["metric"])
-        value, metric = row.get("expected"), row["metric"]
-        number = type(value) in (int, float) and value == value and 0 < value <= STATED_LIMITS[metric]
-        if not number or (metric == "level_count" and type(value) is not int):
+        if not _stated_number(row):
             raise bad
         evidence = row.get("evidence")
         if not isinstance(evidence, str) or not evidence.strip() or evidence not in brief:
             raise PlanError("MISSING_SOURCE_EVIDENCE", "كل رقم ذكرته للأرض أو الأدوار يجب أن يكون في وصف التصميم.")
-    _requirements(SimpleNamespace(requirements_json=canonical(rows), brief=brief))
-    return rows
+        row = held_to_its_words(row)
+        if row is None:
+            continue
+        if not _stated_number(row):          # its own words state a number out of range
+            raise bad
+        kept.append(row)
+    _requirements(SimpleNamespace(requirements_json=canonical(kept), brief=brief))
+    return kept
 
 
 def plan_options(command):

@@ -10,6 +10,9 @@ on:
       - tests/remediation/test_warehouse_program_feasibility.py
       - tests/remediation/test_warehouse_building_target.mjs
       - tests/remediation/test_warehouse_brief_docks.mjs
+      - tests/remediation/test_dock_words.mjs
+      - tests/remediation/fixtures/brief_check/dock_words.json
+      - public/app/core/viewer.js
       - warehouse_planning.py
       - acs_warehouse_generation.py
       - tests/remediation/test_warehouse_planning.py
@@ -30,4 +33,5 @@ jobs:
       - run: PYTHONPATH=. python tests/remediation/test_warehouse_program_feasibility.py
       - run: node tests/remediation/test_warehouse_building_target.mjs
       - run: node tests/remediation/test_warehouse_brief_docks.mjs
+      - run: node tests/remediation/test_dock_words.mjs
       - run: PYTHONPATH=. python tests/remediation/test_warehouse_planning.py
