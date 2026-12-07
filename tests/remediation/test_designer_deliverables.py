@@ -117,6 +117,29 @@ class ArabicText(unittest.TestCase):
         self.assertEqual({p["word"] for p in joined["problems"] if p["problem"] == "reversed"},
                          {"غرفة", "مضخات", "الحريق", "الدرج", "مكتب", "المشرف"})
 
+    def test_a_room_name_is_read_within_its_own_label(self):
+        """Review 38: a room name was found when its words stood anywhere in the file,
+        so the labels «غرفة كبيرة» and «صالة نوم» drew «غرفة نوم»."""
+        labels = [[1, ["كبيرة", "غرفة"]], [1, ["نوم", "صالة"]]]
+        for name, drawn in (("غرفة نوم", False), ("صالة كبيرة", False), ("غرفة كبيرة", True), ("صالة نوم", True)):
+            self.assertEqual(T.name_drawn(name, labels), drawn, name)
+        # A name wrapped onto two lines, each drawn right to left, is drawn; split over pages it is not.
+        self.assertTrue(T.name_drawn(LIVE, [[1, ["مضخات", "غرفة"]], [1, ["الحريق"]], [1, ["م"]]]))
+        self.assertFalse(T.name_drawn(LIVE, [[1, ["مضخات", "غرفة"]], [2, ["الحريق"]]]))
+        self.assertFalse(T.name_drawn(LIVE, [[1, ["مضخات", "غرفة"]], [1, ["كبيرة"]], [1, ["الحريق"]]]))
+        shaped = T.pdf_report(FIXTURES / "shaped.pdf")
+        self.assertEqual(shaped["labels"][0], [1, ["الحريق", "مضخات", "غرفة"]])
+        for pdf in ("shaped.pdf", "raw_type3.pdf", "reshaped_only.pdf"):
+            labels = T.pdf_report(FIXTURES / pdf)["labels"]
+            for name in (LIVE, "الدرج (أ)", "مكتب المشرف", "مقطع أ-أ"):
+                self.assertTrue(T.name_drawn(name, labels), (pdf, name))
+            self.assertFalse(T.name_drawn("غرفة الحريق", labels), pdf)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = T.check_outputs(self.outputs(tmp, "shaped.pdf", {"plan_L0.png": "shaped.png",
+                                                                      "section_1.png": "shaped.png"},
+                                                  names=(LIVE, "مكتب المشرف", "غرفة الحريق")))
+        self.assertEqual(result["advisory"], ["room names not found as written in plans.pdf: غرفة الحريق"])
+
     def test_a_png_carries_the_stamp_only_when_drawn_after_install(self):
         self.assertEqual(T._png_stamp(FIXTURES / "shaped.png"), {"v": 1, "labels": 3, "problems": 0})
         self.assertIsNone(T._png_stamp(FIXTURES / "raw_type3.png"))
