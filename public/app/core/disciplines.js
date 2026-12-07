@@ -43,6 +43,13 @@ function projectArchitecturalLevel(arch,levelIndex){
   (arch.spaces||[]).slice().sort((a,b)=>_scmp(String(a.id),String(b.id))).forEach(s=>{
     if(s.level_index!==levelIndex) return;
     const r=s.rect;
+    /* Review 56: a space the model gives no rectangle has no place on the plan. Read as one,
+       it failed the whole level; it is left off the drawing and its two sizes are listed as
+       unknown, like an opening of unknown width. Twin: acs_visual.floor_plan. */
+    if(!(Array.isArray(r)&&r.length===4&&r.every(v=>typeof v==='number'&&Number.isFinite(v)))){
+      out.dimensions.push({subject:s.id,kind:'space_width',value_m:null,source:'unknown'});
+      out.dimensions.push({subject:s.id,kind:'space_depth',value_m:null,source:'unknown'});
+      return; }
     out.spaces.push({id:s.id,space_id:s.space_id,name:s.name,
       x:_aq(r[0]),z:_aq(r[1]),w:_aq(r[2]),d:_aq(r[3]),area_m2:_aq(s.area_m2),
       boundary_basis:s.boundary_basis,label_x:_aq(r[0]+r[2]/2),label_z:_aq(r[1]+r[3]/2)});
