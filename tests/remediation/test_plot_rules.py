@@ -543,6 +543,78 @@ class Compatibility(unittest.TestCase):
                 self.assertEqual(edited.model['meta'][P.META_KEY], rules)
 
 
+class LandBesideTheBuilding(unittest.TestCase):
+    """Review 48: a guest model held the 26.5 × 31.2 m building in its site and nothing of the
+    40 × 45 m land; the land rows passed because the building fits, and the default plot check
+    said nothing when the default setbacks left too little of the land for the building."""
+
+    @staticmethod
+    def model(land=None):
+        model = {'meta': {'type': 'residential'}, 'wall_t': 0.2, 'site': {'w': 26.5, 'd': 31.2},
+                 'levels': [{'index': 0, 'template': 'L0', 'elevation': 0, 'height': 3.2}],
+                 'floors': {'L0': {'rooms': [{'id': 'r1', 'name': 'Hall', 'role': 'living', 'rect': [0, 0, 26.5, 31.2]}]}}}
+        if land:
+            model['meta']['acs_plot'] = land
+        return model
+
+    @staticmethod
+    def rows(land_w, land_d):
+        brief = 'أرض %s × %s م، مبنى 26.5 × 31.2 م' % (land_w, land_d)
+        return brief, [{'id': m, 'metric': m, 'expected': v, 'source': 'requested', 'evidence': str(v)}
+                       for m, v in (('site_width_m', land_w), ('site_depth_m', land_d),
+                                    ('building_width_m', 26.5), ('building_depth_m', 31.2))]
+
+    def found(self, model, land_w, land_d):
+        return [(i['code'], i['requirement_id']) for i in _program(model, *self.rows(land_w, land_d))]
+
+    def test_a_land_the_plan_does_not_hold_is_not_measured(self):
+        self.assertEqual(self.found(self.model(), 40, 45), [('REQUIREMENT_NOT_MEASURABLE', 'site_width_m'),
+                                                            ('REQUIREMENT_NOT_MEASURABLE', 'site_depth_m')])
+        # A building larger than the land stated is a mismatch, as before.
+        self.assertEqual(self.found(self.model(), 26, 45), [('REQUIREMENT_MISMATCH', 'site_width_m'),
+                                                            ('REQUIREMENT_NOT_MEASURABLE', 'site_depth_m')])
+
+    def test_the_land_the_plan_records_is_measured_and_holds_the_building(self):
+        self.assertEqual(self.found(self.model({'w': 40, 'd': 45}), 40, 45), [])
+        self.assertEqual(self.found(self.model({'w': 40, 'd': 45}), 40, 50), [('REQUIREMENT_MISMATCH', 'site_depth_m')])
+        self.assertEqual(self.found(self.model({'w': 26, 'd': 45}), 26, 45), [('REQUIREMENT_MISMATCH', 'site_width_m')],
+                         'the building is wider than the land it records')
+        self.assertEqual(S.designed_value(self.model({'w': 40, 'd': 45}), 'site_depth_m'), 45)
+        message = S.mismatch_message(self.model(), self.rows(40, 45)[1][0], 'REQUIREMENT_NOT_MEASURABLE')
+        self.assertEqual(message, 'عرض الأرض: طلبتَ 40 م، وهذا التصميم يحمل المبنى وحده (26.5 م) ولا يحمل الأرض، '
+                                  'فلم تُقَس الأرض ولم يُتحقق منها. ابدأ مقترحًا جديدًا من طلبك ليحمل التصميم أرضه قبل الاعتماد.')
+
+    def test_a_generation_that_draws_the_building_records_its_land(self):
+        rows = [requirement('w', 'site_width_m', 100), requirement('d', 'site_depth_m', 80),
+                requirement('bw', 'building_width_m', 60), requirement('bd', 'building_depth_m', 40),
+                requirement('l', 'level_count', 1)]
+        layout = {'site': {'w': 60, 'd': 40}, 'floor_height': 10, 'wall_h': 10, 'wall_t': 0.2, 'meta': {'type': 'warehouse'},
+                  'levels': [{'index': 0, 'template': 'g'}],
+                  'floors': {'g': {'rooms': [{'id': 'store', 'name': 'التخزين', 'role': 'storage', 'rect': [0, 0, 40, 40],
+                                              'walls': 'none'},
+                                             {'id': 'ship', 'name': 'الشحن', 'role': 'shipping', 'rect': [40, 0, 20, 40],
+                                              'walls': 'none'}]}}}
+        with patch.object(U, 'call_llm') as call:
+            out = S.generate_plan_candidate('مستودع على أرض 100 × 80 م، المبنى 60 × 40 م', rows, 'A', 6,
+                                            {'kind': 'layout', 'building': layout})
+        call.assert_not_called()
+        self.assertEqual((out['building']['site'], out['building']['meta']['acs_plot']),
+                         ({'w': 60, 'd': 40}, {'w': 100, 'd': 80}))
+        self.assertEqual(_program(out['building'], 'مستودع', rows), [])
+
+    def test_a_land_the_defaults_cannot_measure_is_told(self):
+        rows = [{'metric': 'site_width_m', 'expected': 26.6}, {'metric': 'site_depth_m', 'expected': 31.3},
+                {'metric': 'building_width_m', 'expected': 26.5}, {'metric': 'building_depth_m', 'expected': 31.2},
+                {'metric': 'level_count', 'expected': 4}, {'metric': 'unit_count', 'expected': 8}]
+        hard, soft = P.default_check(self.model(), 'عمارة سكنية، 4 أدوار، شقتين في كل دور', rows)
+        self.assertEqual(hard, [])
+        self.assertEqual([(s['code'], s['severity']) for s in soft], [('PLOT_BUILDING_EXCEEDS_ENVELOPE', 'advisory')])
+        self.assertEqual(soft[0]['message'], P.DEFAULT_NOTE + 'أبعاد المبنى المؤكدة 26.5 × 31.2 م أكبر من المساحة القابلة '
+                         'للبناء بعد الارتدادات 22.6 × 23.94 م. صغّر المبنى أو راجع الارتدادات.')
+        # No land stated: nothing to measure and nothing to tell.
+        self.assertEqual(P.default_check({**self.model(), 'site': {}}, 'عمارة', rows[2:]), ([], []))
+
+
 class BackYardDoor(unittest.TestCase):
     """Round 6: the brief «… مع درج مركزي وحوش خلفي» got the back yard drawn behind the
     flats (light_well_flats.building, the yard 20 × 3 m at the back) and no ground-floor

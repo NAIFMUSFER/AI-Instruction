@@ -1468,15 +1468,21 @@ def default_check(building, brief, requirements, transcription=False):
         program = usable_program(program)
     streets = _site_streets(site)
     plot = {'streets': streets} if streets else {}
-    rules, parking_set_aside = None, False
+    rules, parking_set_aside, refused = None, False, None
     for attempt in (plot, dict(plot, parking={'placement': 'none'})):
         try:
             rules = resolve(attempt, brief, rows, program=program)
             break
-        except Exception:
-            parking_set_aside = True
+        except Exception as exc:
+            parking_set_aside, refused = True, exc
             continue
     if rules is None:
+        # Review 48: a land the defaults could not be measured on (a confirmed building
+        # larger than what the default setbacks leave of it) was said nowhere. It is
+        # told with resolve()'s own words; a land never stated has nothing to tell.
+        code = getattr(refused, 'code', None)
+        if isinstance(code, str) and code.startswith('PLOT_') and code != 'PLOT_SITE_REQUIRED':
+            return [], [{'code': code, 'severity': 'advisory', 'message': DEFAULT_NOTE + str(refused)}]
         return [], []
     blocking, advisory = check(building, rules)
     soft = [dict(item, severity='advisory', message=DEFAULT_NOTE + str(item.get('message') or ''))
