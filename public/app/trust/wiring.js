@@ -813,21 +813,21 @@ function wireAll(){
   window.addEventListener('pagehide',()=>{ if(bc) try{ bc.postMessage(
     {type:'BYE',tab_id:TAB_ID,project_id:'default',ts:Date.now()}); }catch(e){} });
 
-  let lastHash='';
-  const tick=()=>{
+  /* Review 40: what was saved is remembered only once the write succeeded, and covers
+     the notes and the request text too (T.persistence.autosaver). One write at a time;
+     a failed one is tried again after a growing pause. */
+  const autosave=P.autosaver(project=>pSave(project,'AUTOSAVE'), ()=>Date.now());
+  const tick=flush=>{
     if(!storageScope())return;
     if(window.ACS.guest && (window.ACS.guestRecoveryPending!==false || !window.ACS.guestAutosaveReady))return;
     let m=null;
     try{ m=(typeof lastBuilding!=='undefined')?lastBuilding:null; }catch(e){ m=null; }
     if(!m) return;
-    const h=T.hash(T.canonical(m));
-    if(h===lastHash) return;
-    lastHash=h;
-    pSave(pProject(),'AUTOSAVE');
+    autosave.tick(pProject(), {flush:flush===true});
   };
   setInterval(tick, 2500);
   document.addEventListener('visibilitychange',()=>{
-    if(document.visibilityState==='hidden') tick(); });
+    if(document.visibilityState==='hidden') tick(true); });
 
   function recoverCurrentProject(){
   // Guest boot owns recovery, so a late second restore cannot overwrite edits.

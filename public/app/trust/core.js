@@ -112,6 +112,50 @@ function statusLabel(key){
   return {key:s.key, tone:s.tone, ar:s.ar, en:s.en};
 }
 
+/* Review 40: the autosave decision, kept pure here. Everything a save writes that the
+   visitor can change (the model, the notes, the request text) is fingerprinted together;
+   the fingerprint is remembered only once a write has succeeded, so a failed write is
+   tried again; one write runs at a time; and each failure in a row waits longer before
+   the next try (capped), so a full store does not raise its panel on every tick.
+   save(project) → Promise<{ok}>; clock() → ms. tick(project,{flush}) reports what it did;
+   flush (the page being hidden) does not wait out the back-off. */
+const P_AUTOSAVE_BACKOFF_MS=[5000, 15000, 30000, 60000];
+function autosaveFingerprint(project){
+  const p=(project&&typeof project==='object')?project:{};
+  return _hash64(_canon({model:(p.model===undefined)?null:p.model,
+    notes:Array.isArray(p.notes)?p.notes:[],
+    request_text:(typeof p.request_text==='string')?p.request_text:''}));
+}
+function autosaver(save, clock){
+  const now=()=>{ const t=Number(clock&&clock()); return isFinite(t)?t:0; };
+  const st={saved:'', in_flight:false, failures:0, retry_at_ms:0};
+  function tick(project, opts){
+    if(!project||!project.model) return {started:false, reason:'NO_MODEL'};
+    if(st.in_flight) return {started:false, reason:'IN_FLIGHT'};
+    const fp=autosaveFingerprint(project);
+    if(fp===st.saved) return {started:false, reason:'UNCHANGED'};
+    if(!(opts&&opts.flush===true)&&now()<st.retry_at_ms)
+      return {started:false, reason:'BACKING_OFF'};
+    st.in_flight=true;
+    let run;
+    try{ run=Promise.resolve(save(project)); }
+    catch(e){ run=Promise.resolve({ok:false, code:'SAVE_THREW'}); }
+    const done=run.then(r=>r, ()=>({ok:false, code:'SAVE_THREW'})).then(r=>{
+      st.in_flight=false;
+      if(r&&r.ok===true){ st.saved=fp; st.failures=0; st.retry_at_ms=0; }
+      else{
+        st.failures++;
+        st.retry_at_ms=now()+P_AUTOSAVE_BACKOFF_MS[
+          Math.min(st.failures, P_AUTOSAVE_BACKOFF_MS.length)-1];
+      }
+      return r;
+    });
+    return {started:true, fingerprint:fp, done:done};
+  }
+  return {tick:tick, state:()=>({saved:st.saved, in_flight:st.in_flight,
+    failures:st.failures, retry_at_ms:st.retry_at_ms})};
+}
+
 function encode(project, opts){
   const o=opts||{};
   let payload=null;
@@ -374,6 +418,8 @@ const persistence={
   classifyStorageError:classifyStorageError,
   planWrite:planWrite, applyWriteResult:applyWriteResult,
   statusLabel:statusLabel, assertNoCloudClaim:assertNoCloudClaim,
+  AUTOSAVE_BACKOFF_MS:P_AUTOSAVE_BACKOFF_MS,
+  autosaveFingerprint:autosaveFingerprint, autosaver:autosaver,
   exportBackup:exportBackup, restoreBackup:restoreBackup,
   hash:_hash64, canonical:_canon
 };
