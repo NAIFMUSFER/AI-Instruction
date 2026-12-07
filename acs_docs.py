@@ -68,6 +68,11 @@ def _sha256_text(t):
     return hashlib.sha256(t.encode("utf-8")).hexdigest()
 
 
+def _sha256_bytes(data):
+    import hashlib
+    return hashlib.sha256(data).hexdigest()
+
+
 def _scmp(a, b):
     return (a > b) - (a < b)
 
@@ -2052,7 +2057,8 @@ def sheet_pdf(sheets, drawings, generated_at=None, producer=None):
             "media_boxes": [[_q(p["w_pt"]), _q(p["h_pt"])] for p in pages],
             "content_streams": [p["stream"] for p in pages],
             "sheet_ids": [p["sheet_id"] for p in pages],
-            "file_hash": _sha256_text(out),
+            # Review 89: the hash of the bytes written (latin-1), not of the text as utf-8.
+            "file_hash": _sha256_bytes(data),
             "semantic_hash": _sha16({"m": [[_q(p["w_pt"]), _q(p["h_pt"])]
                                            for p in pages],
                                      "s": [p["stream"] for p in pages]}),

@@ -837,6 +837,13 @@ chk('the PDF declares the specified version',
 chk('the PDF ends with the end-of-file marker',
     pdf['pdf'].rstrip().endswith(b'%%EOF'))
 chk('the PDF has one page per sheet', pdf['page_count'] == 1)
+# Review 89: the file is written latin-1 (its header comment carries bytes above 127), so its
+# hash is of those bytes, as anyone checking the downloaded file computes it.
+import hashlib  # noqa: E402
+chk('the PDF file hash is the SHA-256 of the bytes written',
+    pdf['file_hash'] == hashlib.sha256(pdf['pdf']).hexdigest()
+    and pdf['byte_length'] == len(pdf['pdf']),
+    '%s vs %s' % (pdf['file_hash'][:16], hashlib.sha256(pdf['pdf']).hexdigest()[:16]))
 chk('the PDF declares a real MediaBox in points',
     len(pdf['media_boxes']) == 1
     and abs(pdf['media_boxes'][0][0] - 420 * 72 / 25.4) < 0.01,
