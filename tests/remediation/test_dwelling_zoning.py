@@ -287,6 +287,66 @@ class AWellZonedFlat(unittest.TestCase):
         self.assertFalse(Z.is_bath({"name": "حمام السباحة", "role": "pool"}))
 
 
+def one_flat(*rooms):
+    """One flat on one floor, without unit_ids: the floor is read as one dwelling."""
+    return {"meta": {"type": "residential apartments"}, "wall_t": 0.2, "floor_height": 3.2,
+            "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "t"}],
+            "floors": {"t": {"rooms": list(rooms)}}}
+
+
+class TheLivingRoomAndTheMaster(unittest.TestCase):
+    """Round 5 (2026-12-07): a flat's «صالة» of 4.0 x 4.4 m clear (17.6 m2) beside a
+    master bedroom of 5.1 x 3.7 m clear (18.9 m2); nothing said it."""
+
+    BED2 = room("bed2", "غرفة نوم 2", "bedroom", [0, 4.6, 3.2, 3.9], [door("E", 1.0)])
+
+    def living(self, b):
+        return [f for f in Z.check(b)[1] if f["code"] == "LIVING_SMALLER_THAN_MASTER"]
+
+    def test_a_living_room_smaller_than_the_master_is_said(self):
+        b = one_flat(room("living", "صالة الشقة", "living", [0, 0, 4.2, 4.6], [door("S", 1.0)]),
+                     room("master", "غرفة النوم الرئيسية", "bedroom", [4.2, 0, 5.3, 3.9], [door("W", 1.0)]),
+                     self.BED2)
+        [found] = self.living(b)
+        self.assertIs(found["blocking"], False, "advice, never blocking")
+        self.assertEqual(found["rooms"], ["living", "master"])
+        self.assertEqual((found["living_m2"], found["master_m2"]), (17.6, 18.87), "clear of 0.2 m walls")
+        self.assertIn("صالة العائلة «صالة الشقة» صافيها نحو 17.6 م²", found["ar"])
+        self.assertIn("غرفة النوم الرئيسية «غرفة النوم الرئيسية» (نحو 18.9 م²)", found["ar"])
+        self.assertNotRegex(found["ar"], "[A-Za-z_]", "plain Arabic")
+        self.assertEqual(Z.check(b)[0], [])
+        # Larger than the master: nothing to say.
+        b["floors"]["t"]["rooms"][0]["rect"] = [0, 0, 4.8, 4.6]
+        self.assertEqual(self.living(b), [])
+
+    def test_the_master_is_the_largest_bedroom_when_none_is_named(self):
+        b = one_flat(room("living", "المعيشة", "room", [0, 0, 4.2, 4.6]),
+                     room("bed1", "غرفة نوم 1", "bedroom", [4.2, 0, 5.3, 3.9], [door("W", 1.0)]),
+                     self.BED2)
+        [found] = self.living(b)
+        self.assertEqual(found["rooms"], ["living", "bed1"], "a living room by its name alone")
+
+    def test_the_majlis_and_the_dining_room_are_not_the_living_room(self):
+        b = one_flat(room("majlis", "مجلس", "majlis", [0, 8.5, 6.2, 5.2]),
+                     room("dining", "صالة الطعام", "room", [6.2, 8.5, 5.2, 5.2]),
+                     room("living", "صالة العائلة", "family", [0, 0, 4.2, 4.6]),
+                     room("master", "غرفة النوم الرئيسية", "bedroom", [4.2, 0, 5.3, 3.9]), self.BED2)
+        [found] = self.living(b)
+        self.assertEqual(found["rooms"], ["living", "master"])
+        for r in ({"name": "صالة الطعام", "role": "room"}, {"name": "مجلس", "role": "majlis"},
+                  {"name": "صالة المدخل", "role": "hall"}, {"name": "صالة الاستقبال", "role": "room"}):
+            self.assertFalse(Z.is_living(r), r["name"])
+        self.assertTrue(Z.is_living({"name": "صالة", "role": "living"}))
+        # No living room at all: nothing to compare.
+        rooms = b["floors"]["t"]["rooms"]
+        del rooms[2]
+        self.assertEqual(self.living(b), [])
+
+    def test_the_designer_is_told(self):
+        system = flat(D.SYSTEM)
+        self.assertIn("The family living area is never smaller than the master bedroom", system)
+
+
 class TheDesignersEarlierVillas(unittest.TestCase):
     """The pilot and kit villas: a men's and a women's majlis, each with its own WC
     («دورة مياه الرجال», «دورة مياه النساء») off its own vestibule or the entrance."""
@@ -413,7 +473,7 @@ class TheDesignerIsToldAndChecked(unittest.TestCase):
                       "acs_dwelling_zoning for a dwelling"):
             self.assertIn(words, rubric)
         numbers = [int(n) for n in __import__("re").findall(r"^(\d+)\. ", D._rubric({"mode": "preserve"}), 8)]
-        self.assertEqual(numbers, list(range(1, 14)), "the owner's-drawing criterion follows as 13")
+        self.assertEqual(numbers, list(range(1, 15)), "the owner's-drawing criterion follows the sizing one as 14")
 
     def test_the_module_goes_into_the_sandbox_and_the_image(self):
         self.assertIn("acs_dwelling_zoning.py", D.CHECK_FILES)
@@ -428,8 +488,8 @@ class TheDesignerIsToldAndChecked(unittest.TestCase):
         self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "12. FAIL: guest WC far"}]),
                          [DW.RUBRIC_AR[12]])
         self.assertIn("الضيوف", DW.RUBRIC_AR[12])
-        self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "13. FAIL: plan"}]), [],
-                         "the owner's-drawing criterion is not read as the zoning one")
+        self.assertEqual(DW.grader_reasons([{"result": "failed", "explanation": "14. FAIL: plan"}]),
+                         [DW.RUBRIC_AR[14]], "the owner's-drawing criterion is not read as the zoning one")
 
     def test_the_owner_reads_the_check_by_its_arabic_name(self):
         import acs_plan_bridge as B

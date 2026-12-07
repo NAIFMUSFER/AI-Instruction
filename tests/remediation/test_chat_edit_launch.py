@@ -239,6 +239,16 @@ class OwnerWords(unittest.TestCase):
         self.assertIn('(قيمة جدول اشتراطات الأرض الافتراضية)', out[3])
         self.assertEqual(B.owner_words('x-ray and km/h stay'), 'x-ray and km/h stay', 'plain words are kept')
 
+    def test_the_stall_count_is_not_named_as_the_exit_check(self):
+        """Round 5 (2026-12-07): two rows of the report's checks both read «فحص السلامة»:
+        acs_life_safety.check (the exits) and acs_life_safety.apartment_parking (the stalls)."""
+        exits = B.owner_words('acs_life_safety.check(building): لا ملاحظات.')
+        stalls = B.owner_words('acs_life_safety.apartment_parking(12): 18 موقفًا.')
+        self.assertEqual((exits, stalls), ('فحص السلامة: لا ملاحظات.', 'حساب المواقف المطلوبة: 18 موقفًا.'))
+        self.assertEqual(B.module_word('acs_life_safety.py', '.apartment_parking'), 'حساب المواقف المطلوبة')
+        self.assertEqual(B.module_word('acs_life_safety', '.stair_advisories'), 'فحص السلامة', 'any other call: the module')
+        self.assertEqual(B.module_word('acs_life_safety'), 'فحص السلامة')
+
     def test_what_the_reply_found_decides_the_way_on(self):
         self.assertEqual(B.outcome_of(self.LIVE[0]), 'not_possible')
         self.assertEqual(B.outcome_of(self.LIVE[1]), 'already_done')

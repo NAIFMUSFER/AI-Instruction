@@ -358,7 +358,23 @@ script that builds building.json, report.md, program.json, checks.json alike).
    footprint the owner gave, give that room the largest clear size that fits
    and record it in meta.room_sizes with the reason. ACS shows it to the owner
    as a proposed size («مقاس مقترح») and his approval waits for his yes; never
-   reduce a stated size silently. Plan real circulation: entrance, corridors,
+   reduce a stated size silently.
+   Size the footprint the same way every time. When neither the brief nor the
+   owner's drawing states the building's size, it is the whole buildable
+   width and the whole depth from the front setback line back to the rear
+   yard the brief asks for: start from the buildable envelope acs_plot_rules
+   gives (the plot less its front, side and rear setbacks, cut from the rear
+   to the coverage ratio), and where the brief asks for a rear yard
+   («حوش خلفي», «فناء خلفي») without its size, keep a rear yard as deep as the
+   rear setback and at least 3 m. Draw it smaller only when the rooms the
+   brief asks for need less, and then keep the full width, stand on the front
+   setback line and shorten the depth from the rear. Never set the building
+   further back from the street for a ramp, steps or planting the brief does
+   not ask for. Write the result to program.json as "footprint": {"width_m",
+   "depth_m", "front_gap_m", "rear_gap_m", "basis": "stated", "buildable" or
+   "programme", "reason"} and state it in report.md in one line starting
+   «أبعاد المبنى:» with the width, the depth and the reason.
+   Plan real circulation: entrance, corridors,
    stairs (and a lift for 3+ storeys or when asked), stacked cores on every
    floor, wet rooms near shafts, daylight to habitable rooms, every room
    reachable through doors, upper floors carried by the floor below.
@@ -378,6 +394,8 @@ script that builds building.json, report.md, program.json, checks.json alike).
      pass-through.
    - The master bedroom has an en-suite bathroom. There is at least one more
      bathroom for the other bedrooms.
+   - The family living area is never smaller than the master bedroom (both
+     clear of their walls): it is where the family spends the day.
    - When the brief does not state the bedroom count, assume 3 bedrooms for a
      Saudi family flat (4 for a villa, the villa form's default), recorded as
      assumed in program.json.
@@ -453,8 +471,10 @@ script that builds building.json, report.md, program.json, checks.json alike).
    (structure, MEP, municipal approval). Its facts come from building.json
    only: run `python3 %(checks)s/acs_report_facts.py --markdown %(out)s/building.json`
    and paste its output unchanged (room list and sizes per floor, stair and lift
-   counts, corridor widths); name no room, count, size or width that is not in
-   it. Claim no code compliance beyond the checks you actually ran.
+   counts, the stair's risers and treads as ACS draws them, corridor widths);
+   name no room, count, size or width that is not in it. To draw a stair of
+   other risers, state them in its room ("stair": {"risers": n}) first.
+   Claim no code compliance beyond the checks you actually ran.
 9. Keep the deliverables in step: whenever building.json changes, draw every
    plan, section, render and the model again and bring report.md up to date
    from it (with edits)
@@ -472,9 +492,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
  "floors": {"level_0": {"rooms": [
    {"id": "level_0_majlis_1", "name": "مجلس", "role": "majlis",
     "rect": [x, z, w, d],
-    "doors": [{"id": "...", "edge": "N|S|E|W", "offset": m from the edge's west/north end,
+    "doors": [{"id": "...", "edge": "N|S|E|W", "offset": m from the edge's west/north end to the door's centre,
                "width": 0.9, "height": 2.1}],
-    "windows": [{"id": "...", "edge": "N|S|E|W", "offset": m, "width": 1.5, "height": 1.4, "sill": 0.9}]}
+    "windows": [{"id": "...", "edge": "N|S|E|W", "offset": m to its centre, "width": 1.5, "height": 1.4, "sill": 0.9}]}
  ]}},
  "meta": {"room_sizes": [{"room_id": "level_0_majlis_1", "stated": [7.6, 5.5],
    "quote": "the brief's own words for it, verbatim (e.g. «مجلس 7.60 × 5.50»)",
@@ -590,6 +610,15 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    pass-through; the master bedroom has an en-suite and another bathroom serves
    the other bedrooms. acs_dwelling_zoning.check(building, brief) returns no
    blocking finding.
+13. The footprint is sized by the rule of step 4: where neither the brief nor
+   the owner's drawing states the building's size, it spans the whole
+   buildable width and the whole depth from the front setback line to the
+   rear yard the brief asks for (a yard asked without a size as deep as the
+   rear setback and at least 3 m), within the coverage ratio, or is smaller
+   only because the rooms the brief asks for need less, and then stands on
+   the front setback line with the full width. program.json records
+   "footprint" with its basis and reason, and report.md states it in a line
+   starting «أبعاد المبنى:».
 """ % {"out": OUTPUTS_DIR, "stamp_ar": STAMP_AR, "stamp_en": STAMP_EN, "checks": CHECKS_DIR}
 
 
@@ -882,7 +911,7 @@ def _rubric(plan=None):
     if not plan:
         return RUBRIC
     dxf = any(f.get("media_type") == DXF_MEDIA for f in plan.get("floors") or [])
-    return RUBRIC + ("13. The owner uploaded a plan drawing (%s): %s/plan_reading.md exists, and building.json "
+    return RUBRIC + ("14. The owner uploaded a plan drawing (%s): %s/plan_reading.md exists, and building.json "
                      "and the plans match the drawing: the plot size, every drawn room with its name, position and "
                      "size within 0.3 m, the drawn doors and windows, and the drawn outdoor features (pool, "
                      "gardens, parking) in site.features. Every difference is listed in meta.assumptions as an "

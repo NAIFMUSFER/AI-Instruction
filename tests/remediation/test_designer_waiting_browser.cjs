@@ -116,6 +116,14 @@ const inView=(page,selector)=>page.locator(selector).evaluate(n=>{const r=n.getB
   await signIn(other);
   assert.equal(await other.locator('#cwProject option:checked').textContent(),'انتظار التصميم','sign-in opens the project used last, not the oldest');
   await other.locator('#cwJobProgress').waitFor({state:'visible'});
+  // Round 5 (2026-12-07): «إنشاء المشروع» stood greyed out with no word while the design ran.
+  await other.locator('#cwNewProject').click();
+  assert.equal(await other.locator('#cwNewProjectForm button[type=submit]').isDisabled(),true,'no new project while this one\'s design runs');
+  assert.equal(await other.locator('#cwNewProjectWhy').isVisible(),true,'and the reason stands beside the button');
+  const why=await other.locator('#cwNewProjectWhy').textContent();
+  assert.match(why,/^يتاح إنشاء مشروع جديد بعد انتهاء العمل الجاري في هذا المشروع\./,why);
+  assert.doesNotMatch(why,/[A-Za-z]/,'in plain Arabic: '+why);
+  await other.locator('#cwCancelProject').click();
   assert.equal(await other.locator('#cwBrief').inputValue(),BRIEF,'the description the design was given is in its box');
   const seconds=Number(await other.locator('#cwJobElapsed').getAttribute('data-seconds'));
   assert.ok(seconds>=4,'the clock counts from the job\'s start, not from this page: '+seconds);
@@ -136,6 +144,10 @@ const inView=(page,selector)=>page.locator(selector).evaluate(n=>{const r=n.getB
   await other.locator('#cwRecoverJob').click();
   await statusHas(other,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
   assert.equal(await other.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-job-running')),false);
+  await other.locator('#cwNewProject').click();
+  await other.waitForFunction(()=>!document.querySelector('#cwNewProjectForm button[type=submit]').disabled);
+  assert.equal(await other.locator('#cwNewProjectWhy').isVisible(),false,'the reason goes with the job');
+  await other.locator('#cwCancelProject').click();
   await other.locator('[data-step="2"]').click();
   assert.equal(await other.locator('#cwRunningNote').isVisible(),false,'the note goes with the job');
   assert.deepEqual([...phone.errors,...desk.errors],[]);

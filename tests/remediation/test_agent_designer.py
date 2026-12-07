@@ -531,6 +531,63 @@ class ConceptOnly(unittest.TestCase):
         self.assertIn("هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>", page)
 
 
+class TheFootprintIsSizedOneWay(unittest.TestCase):
+    """Round 5 (2026-12-07): one brief («عمارة سكنية من ٣ أدوار على أرض ٢٠×٢٥ متر، في كل
+    دور شقتان، مع درج مركزي وحوش خلفي») came back 16 x 19 m three metres from the
+    street, and 16 x 16 m six metres back. The designer is given one rule for the
+    footprint, the grader checks it, and the owner reads the failed criterion."""
+
+    @staticmethod
+    def flat(text):
+        return " ".join(text.split())
+
+    def test_the_prompt_sizes_the_footprint_from_the_plot_and_the_yard_asked(self):
+        for kit in (False, True):
+            prompt = self.flat(D.system_prompt(kit=kit))
+            for words in ("Size the footprint the same way every time.",
+                          "When neither the brief nor the owner's drawing states the building's size, it is the "
+                          "whole buildable width and the whole depth from the front setback line back to the rear "
+                          "yard the brief asks for",
+                          "the buildable envelope acs_plot_rules gives (the plot less its front, side and rear "
+                          "setbacks, cut from the rear to the coverage ratio)",
+                          "keep a rear yard as deep as the rear setback and at least 3 m",
+                          "Draw it smaller only when the rooms the brief asks for need less, and then keep the full "
+                          "width, stand on the front setback line and shorten the depth from the rear",
+                          "Never set the building further back from the street for a ramp",
+                          '"footprint": {"width_m", "depth_m", "front_gap_m", "rear_gap_m", "basis"',
+                          "«أبعاد المبنى:»"):
+                self.assertIn(words, prompt, (kit, words))
+            # The rules it sits beside are unchanged: a stated size is clear between the wall faces.
+            for words in ("A room size the owner states (in the brief or written on his drawing) is its CLEAR size, "
+                          "between the finished inside faces of the walls",
+                          "(5.75 x 5.50 clear with wall_t 0.2 is a 5.95 x 5.70 rect)",
+                          "Keep every stated size exactly (clear within 0.05 m)"):
+                self.assertIn(words, prompt, (kit, words))
+
+    def test_the_rubric_grades_it_as_criterion_13(self):
+        rubric = self.flat(D.RUBRIC)
+        self.assertIn("13. The footprint is sized by the rule of step 4:", rubric)
+        self.assertIn("program.json records \"footprint\" with its basis and reason, and report.md states it in "
+                      "a line starting «أبعاد المبنى:»", rubric)
+        numbers = [int(n) for n in __import__("re").findall(r"^(\d+)\. ", D.RUBRIC, 8)]
+        self.assertEqual(numbers, list(range(1, 14)))
+        self.assertIn("\n14. The owner uploaded a plan drawing", D._rubric({"mode": "preserve", "floors": []}))
+
+    def test_the_owner_reads_criteria_13_and_14_in_arabic(self):
+        import acs_designer_workspace as DW
+        self.assertEqual(sorted(DW.RUBRIC_AR), list(range(1, 15)), "a label for every criterion")
+        for number in (13, 14):
+            label = DW.RUBRIC_AR[number]
+            self.assertRegex(label, "[\u0600-\u06ff]")
+            self.assertNotRegex(label, "[A-Za-z]", "plain Arabic")
+        self.assertIn("أبعاد المبنى", DW.RUBRIC_AR[13])
+        self.assertIn("مخططك المرفوع", DW.RUBRIC_AR[14])
+        said = DW.grader_reasons([{"explanation": "Criterion 13: FAIL - footprint 16x16, set back 6 m\n"
+                                                  "14. not met: rooms differ from the drawing\n"
+                                                  "12) passes"}])
+        self.assertEqual(said, [DW.RUBRIC_AR[13], DW.RUBRIC_AR[14]])
+
+
 class Resume(unittest.TestCase):
     """Live 2026-11-28: the account's credit ran out and five pilot sessions
     stopped mid-work. A new outcome on the same session keeps its files."""

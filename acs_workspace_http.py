@@ -970,6 +970,14 @@ class WorkspaceMiddleware:
                 result = await self._start(scope, store, project_id, actor_id, command)
             elif action == "design":
                 result = await self._start_design(store, project_id, actor_id, command)
+            elif action == "design_rows":
+                # The rows the review will hold the design to, listed in the owner's
+                # confirmation before the start (round 5, 2026-12-07). No job, no provider request.
+                if not DESIGNER.enabled(actor_id):
+                    raise PlanError("DESIGNER_NOT_ENABLED", DESIGNER.message("DESIGNER_NOT_ENABLED"))
+                rows = DESIGNER.held_rows(command)
+                await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
+                result = {"ok": True, "rows": rows}
             elif action in {"designer_files", "designer_file"}:
                 SERVICE.checked_command(command, {"job_id", "file_id"} if action == "designer_file" else {"job_id"})
                 await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)

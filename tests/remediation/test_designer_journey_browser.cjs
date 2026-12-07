@@ -237,6 +237,13 @@ async function journey(page,width,actions){
  assert.doesNotMatch(dialogText,/[٠-٩]/,'one digit style in the confirmation: '+dialogText);
  assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
+ // Round 5 (2026-12-07): the confirmation names every row the review will hold the
+ // design to, as the server reads the brief (here the page itself read none and said
+ // nothing), and says the rest of the brief goes to the designer as written.
+ assert.equal(await page.locator('#cwPaidConfirmHeldLead').textContent(),'سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:');
+ assert.deepEqual(await page.locator('#cwPaidConfirmList li').allTextContents(),['أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود']);
+ assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
+ assert.doesNotMatch(await page.locator('#cwPaidConfirmHeld').textContent(),/[A-Za-z٠-٩]/,'plain Arabic, one digit style');
  await page.locator('#cwCancelGenerate').click();
  await statusHas(page,'لم يبدأ التصميم، ووصفك محفوظ كما هو.');
  assert.equal((await sessions()).length,before,'cancelling the confirmation opens no session');
@@ -306,8 +313,15 @@ async function journey(page,width,actions){
  await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=8);
  // QA 2026-11-29: «صورة view_1», «صورة plan_L0», «نموذج المبنى JSON». The renders are
  // named by what they show (plans first), and the JSON is for the engineer view.
- assert.deepEqual(await page.locator('#cwDesignFileList button').allTextContents(),
+ assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),
   ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع ١','منظور ١','بديل: مخطط الدور الأرضي (صورة)']);
+ // Round 5 (2026-12-07): the report names «ملف المبنى», «برنامج الطلب» and «ملف الفحوص»; the
+ // card offers the ones delivered under «ملفات للمهندس», by the same names, closed for the owner.
+ const data=page.locator('#cwDesignFileList details.cw-design-data');
+ assert.equal(await data.locator('summary').textContent(),'ملفات للمهندس');
+ assert.equal(await data.evaluate(d=>d.open),false,'closed in the owner view');
+ assert.deepEqual(await data.locator('button').allTextContents(),['ملف المبنى'],'the building file this design delivered');
+ assert.ok(!/[A-Za-z]/.test(await data.textContent()),'in plain Arabic: '+await data.textContent());
  // Launch test 2026-12-06 (L3-15): two sets of files (these, and the approved ones of step ٤) and
  // nothing said which is the reference. This one says the approved set is.
  assert.equal(await page.locator('#cwDesignFilesRef').textContent(),'المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة ٤، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.');
@@ -335,9 +349,12 @@ async function journey(page,width,actions){
  // The engineer view adds the JSON and the report as written.
  await page.evaluate(()=>{document.querySelector('#cwMore').open=true;});
  await page.locator('#cwEngineerIds').check();
- await page.waitForFunction(()=>[...document.querySelectorAll('#cwDesignFileList button')].some(b=>b.textContent==='نموذج المبنى JSON'));
+ await page.waitForFunction(()=>[...document.querySelectorAll('#cwDesignFileList details.cw-design-data[open] button')].some(b=>b.textContent==='ملف المبنى · building.json'));
  await page.locator('#cwEngineerIds').uncheck();
- await page.waitForFunction(()=>![...document.querySelectorAll('#cwDesignFileList button')].some(b=>/JSON/.test(b.textContent)));
+ await page.waitForFunction(()=>![...document.querySelectorAll('#cwDesignFileList button')].some(b=>/json/i.test(b.textContent)));
+ {const json=page.waitForEvent('download');await page.locator('#cwDesignFileList details.cw-design-data summary').click();
+  await page.locator('#cwDesignFileList details.cw-design-data button').filter({hasText:'ملف المبنى'}).click();
+  assert.match((await json).suggestedFilename(),/-designer-building\.json$/,'the building file downloads');}
  // The area table names each room use in Arabic (the villa has dressing rooms and a maid's room).
  const metrics=await page.locator('#cwMetrics').textContent();
  for(const word of ['غرفة ملابس','غرفة خادمة','غرفة النوم'])assert.ok(metrics.includes(word),'the area table says «'+word+'»');
@@ -525,7 +542,9 @@ async function failureReopened(page){
  // The paid files stay downloadable, kept in our own storage like a saved design's.
  // Named as in the design files list: the model's JSON is for the engineer view only (#262).
  await page.waitForFunction(()=>document.querySelectorAll('#cwLastFailureFiles button').length>=3,null,{timeout:30000});
- assert.deepEqual(await page.locator('#cwLastFailureFiles button').allTextContents(),['المخططات PDF','المجسم GLB','تقرير التصميم']);
+ assert.deepEqual(await page.locator('#cwLastFailureFiles > .cw-actions > button').allTextContents(),['المخططات PDF','المجسم GLB','تقرير التصميم']);
+ // Round 5 (2026-12-07): the data file the report names, in its own closed group, as in the design files list.
+ assert.deepEqual(await page.locator('#cwLastFailureFiles details.cw-design-data:not([open]) button').allTextContents(),['ملف المبنى']);
  assert.equal(await page.locator('#cwLastFailureFiles .cw-last-failure-files-title').textContent(),'ملفات المصمم من هذه المحاولة محفوظة ومتاحة للتنزيل:');
  const folder=(await page.evaluate(()=>window.ACS.projectId))+'/'+job.id+'/';
  const stored=(await storedDesign(folder)).objects.filter(o=>o.key.startsWith(folder));
@@ -675,6 +694,7 @@ im.save(sys.argv[1])`,plan]);
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'تصميم كامل من مخططك المرفوع؟');
  assert.ok((await page.locator('#cwPaidConfirmText').textContent()).includes('يفتح المصمم مخططك المرفوع نفسه'));
+ assert.equal(await page.locator('#cwPaidConfirmHeld').isVisible(),false,'a drawing without a description: no list');
  const answer=page.waitForResponse(response=>isWorkspace(response.request(),'design'));
  await page.locator('#cwConfirmGenerate').click();
  const started=await answer;

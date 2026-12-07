@@ -307,5 +307,28 @@ await check('round 4 (L4-1): a draft with interior voids gets «حوّل الف�
   ok(statuses.at(-1)[0].includes('«مخزن المطبخ - شقة 1»')&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
 });
 
+await check('round 5: the facts heading names the building file once, and the stall count is not «فحص السلامة» again',async()=>{
+  const w=words();
+  // The ثبات-1 report (2026-12-06), as the designer wrote it and as main showed it.
+  const report=['## حقائق التصميم (من ملف المبنى النهائي building.json)','',
+    'نُفّذت فحوص ACS على ملف المبنى النهائي building.json، ونتيجتها كاملة في checks.json.',
+    '4. **المواقف المطلوبة 9** = 1.5 موقف لكل شقة × 6 شقق (§4-2-4 (6)، acs_life_safety.apartment_parking).',
+    '| الفحص | النتيجة |','|---|---|',
+    '| acs_life_safety.check (عدد المخارج، اتساع غرفة الدرج لارتفاع الدور) | لا ملاحظات مانعة |',
+    '| acs_life_safety.apartment_parking | المطلوب 9 مواقف، والمرسوم في القبو 9 |',
+    '- acs_life_safety · apartment_parking: 9 مواقف.','- acs_life_safety · check: لا ملاحظات مانعة.',
+    'أرفقنا program.json وbuilding.json وchecks.json.'].join('\n');
+  const shown=w.ownerReport(report).split('\n');
+  ok(shown[0]==='## حقائق التصميم (من ملف المبنى النهائي)',shown[0]);
+  ok(shown[2]==='نُفّذت فحوص ACS على ملف المبنى النهائي، ونتيجتها كاملة في ملف الفحوص.',shown[2]);
+  ok(!shown.join('\n').includes('ملف المبنى النهائي ملف المبنى'),'never «ملف المبنى النهائي ملف المبنى»');
+  ok(shown[3].includes('(§4-2-4 (6)، حساب المواقف المطلوبة)'),shown[3]);
+  ok(shown[6].startsWith('| فحص السلامة')&&shown[7].startsWith('| حساب المواقف المطلوبة |'),shown[6]+' / '+shown[7]);
+  ok(shown[8]==='- حساب المواقف المطلوبة: 9 مواقف.'&&shown[9]==='- فحص السلامة: لا ملاحظات مانعة.',shown[8]+' / '+shown[9]);
+  ok(shown[10]==='أرفقنا برنامج الطلب وملف المبنى وملف الفحوص.',shown[10]);
+  ok(w.ownerText('المطلوب حسب acs_life_safety.apartment_parking(6) تسعة مواقف').includes('حسب حساب المواقف المطلوبة تسعة'),'in a sentence too');
+  ok(/'acs_life_safety\.apartment_parking':'حساب المواقف المطلوبة'/.test(source),'the page names it as the server does');
+});
+
 if(failed.length){console.log('CHAT EDIT LAUNCH UI: '+failed.length+' failed: '+failed.join(' | '));process.exit(1);}
 console.log('CHAT EDIT LAUNCH UI: '+passed+' passed; the edit asks first with its cost, failures and no-changes said as edits with their way on, «مقاس مقترح» taken free, the latest version reopened, no codes or English, the walk tip per device, the album from the street; round 4: a fresh failure said once in its card, the way on after an unclear reply or a failed geometry check, which flat asked before any request');
