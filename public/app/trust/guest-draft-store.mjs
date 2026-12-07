@@ -10,8 +10,35 @@ function request(operation) {
   });
 }
 
+// A visitor's own project lives under «acs_guest_draft_<id>» (a new project) or, for the
+// visitor at «/», under the default scope the WebGL studio saves to (engine-guard.js
+// storageScope: the project, or the 20 × 25 example, «v2» or the pre-launch «v1»).
+// Both are this visitor's design, in the same v2 database format (review 13).
+const DEFAULT_SCOPE = /^acs_guest_(?:project|apartment_20x25)_v[12]$/;
+export const isGuestScope = scope => typeof scope === 'string' &&
+  (scope.startsWith('acs_guest_draft_') || DEFAULT_SCOPE.test(scope));
+
+// Whether this browser holds a readable saved design under a scope. Never creates the
+// database: one that does not exist is left not existing (review 13).
+export async function guestDraftSaved(scope) {
+  if (!isGuestScope(scope)) return false;
+  try {
+    if (typeof indexedDB.databases === 'function' &&
+        !(await indexedDB.databases()).some(row => row.name === scope)) return false;
+    const opening = indexedDB.open(scope);
+    opening.onupgradeneeded = () => opening.transaction.abort();
+    const db = await request(opening);
+    try {
+      if (!db.objectStoreNames.contains('records')) return false;
+      const recovered = records.chooseRecovery(await request(db.transaction('records').objectStore('records').getAll()));
+      const decoded = recovered.chosen && records.decode(recovered.chosen);
+      return !!(decoded && decoded.ok && decoded.project?.model);
+    } finally { db.close(); }
+  } catch { return false; }
+}
+
 export async function openGuestDraft(scope) {
-  if (!scope.startsWith('acs_guest_draft_')) throw new Error('INVALID_GUEST_SCOPE');
+  if (!isGuestScope(scope)) throw new Error('INVALID_GUEST_SCOPE');
   const opening = indexedDB.open(scope, 2);
   opening.onupgradeneeded = () => {
     const db = opening.result;
