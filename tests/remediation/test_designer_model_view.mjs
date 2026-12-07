@@ -64,6 +64,39 @@ async function press({error,origin}){
   console.log('PASS: edited versions keep the approved 3D first and other errors are unchanged');
 }
 
+// Review 05: the designer's model shown for an edited version (its own 3D cannot be built
+// yet) said «from before your edits» only in the status line, which the next message
+// replaces. The model itself carries it, with the designer version's number, for as long
+// as it is on screen; the designer's own version needs no such line.
+{
+  const fStart=source.indexOf('function designerModelNote('),fEnd=source.indexOf("// The designer's building.json",fStart);
+  assert.ok(fStart>0&&fEnd>fStart,'showDesignerModel3D is found');
+  async function show(origin){
+    const kids=[],said=[];
+    const host={hidden:true,dataset:{},prepend(n){kids.unshift(n);},append(n){kids.push(n);},replaceChildren(){kids.length=0;}};
+    const nodes={cwViewer:host,cwShow3D:{hidden:false},cwShowApproved3D:{hidden:true}};
+    const ctx=vm.createContext({state:{revision_id:'R5',history:[{revision_id:'R5',state:'APPROVED',version:5}]},revisionEpoch:0,viewerDispose:null,
+      viewerRoute:async()=>{},designerBuilding:async()=>null,clearViewer:()=>host.replaceChildren(),$:id=>nodes[id]||null,
+      api:async body=>body.action==='designer_files'?{files:[{filename:'model.glb',file_id:'f1',size_bytes:10}]}:{data_base64:''},
+      designerFileName:()=>'still.png',fileWord:()=>'لقطة',fileProject:()=>'p',bytes64:()=>new Uint8Array(0),
+      showDesignerModel:async()=>()=>{},photoreal:()=>{},showViewerFallback:()=>{},status:text=>said.push(text),
+      el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||'',dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=v;}};if(parent)parent.append(n);return n;},
+      Promise,Math,Number,Array});
+    vm.runInContext(source.slice(fStart,fEnd)+';globalThis.show=showDesignerModel3D;',ctx);
+    await ctx.show('job-1',origin);
+    return {captions:kids.filter(n=>/\bcw-model-origin\b/.test(n.className)),said};
+  }
+  const earlier=await show({job:'job-1',direct:false,version:3});
+  assert.equal(earlier.captions.length,1,'the earlier model is captioned on the viewer');
+  assert.equal(earlier.captions[0].textContent,'مجسّم المصمم من النسخة V3، قبل تعديلاتك، فلا تعكسها.');
+  assert.deepEqual([earlier.captions[0].dataset.modelOrigin,earlier.captions[0].attrs.role],['designer','note']);
+  assert.ok(earlier.said.at(-1).includes('من النسخة V3'),'and the status line says it too');
+  const unnumbered=await show({job:'job-1',direct:false,version:null});
+  assert.equal(unnumbered.captions[0]?.textContent,'مجسّم المصمم من نسخة المصمم الأصلية، قبل تعديلاتك، فلا تعكسها.');
+  assert.equal((await show({job:'job-1',direct:true,version:5})).captions.length,0,'the designer version itself carries no such caption');
+  console.log('PASS: the designer model shown for an edited version is captioned on the viewer with its version');
+}
+
 // Audit 2026-11-29 (UXAD-01): any edit or restore of a designer version dropped
 // its paid files and model. The link follows parent_id to the nearest designer version.
 {

@@ -1664,6 +1664,11 @@ async function showDesignerModel3D(job,origin=null){
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
+  // Review 05: the designer's model from before the edits says so on the model itself,
+  // with its version, for as long as it is on screen (the status line gives way to the
+  // next message; the caption goes with the model when the viewer is cleared).
+  if(origin&&!origin.direct){const caption=el('p','مجسّم المصمم '+beforeEdits(origin),null,'cw-warning cw-model-origin');
+    caption.dataset.modelOrigin='designer';caption.setAttribute('role','note');host.prepend(caption);}
   const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
   status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
