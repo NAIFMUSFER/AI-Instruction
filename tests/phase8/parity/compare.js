@@ -70,6 +70,7 @@ const one=(label,key)=>{
   if(!same) console.log('✗ '+label.toUpperCase()+' DISAGREEMENT');
   console.log(label+': '+(same?1:0)+'/1'); };
 one('commit case',' __commit'.trim());
+one('level matching','__levels');
 one('specification view','__spec');
 one('safety verdicts','__safety');
 one('unit factors','__units');

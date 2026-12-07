@@ -2063,6 +2063,24 @@ def _wall_key(x, z, rot, length):
             round(float(rot or 0) % 180.0, 2), round(float(length or 0), 3))
 
 
+def _level_map(ex_levels, staged_levels):
+    """{staged level source id: exchange level index}: by elevation, else by rank
+    when the file has as many levels (an edited elevation is LEVEL_CHANGED; its
+    elements stay on their level). Review 53: elements are matched on their level,
+    so a room over another is not read as the one below."""
+    by_elev = {round(_q(l["elevation"]), 3): l["index"] for l in ex_levels}
+    ranked = [l["index"] for l in sorted(ex_levels, key=lambda l: _q(l["elevation"]))]
+    staged = sorted(staged_levels, key=lambda l: _q(l["geometry"]["elevation"]))
+    out = {}
+    for rank, lv in enumerate(staged):
+        e = round(_q(lv["geometry"]["elevation"]), 3)
+        if e in by_elev:
+            out[lv["source_entity_id"]] = by_elev[e]
+        elif len(staged) == len(ranked):
+            out[lv["source_entity_id"]] = ranked[rank]
+    return out
+
+
 def roundtrip_report(project, staging, options=None):
     """تقرير أمانة الذهاب والإياب. الفقد يُصنَّف ولا يُخفى، والحرج لا يمرّ."""
     built = build_exchange(project, options)
@@ -2260,10 +2278,11 @@ def import_diff(project, staging, options=None):
                       "mapping_basis": basis, "severity": severity,
                       "loss": loss})
 
+    level_of = _level_map(ex["levels"], _staged(staging, "level"))
     for group, kind in (("walls", "wall"), ("doors", "door"),
                         ("windows", "window"), ("spaces", "space"),
                         ("slabs", "slab")):
-        src = {}
+        src, by_place = {}, {}
         for it in ex[group]:
             if kind == "wall":
                 x1, z1 = it["start"]
@@ -2276,7 +2295,11 @@ def import_diff(project, staging, options=None):
                 key = (round(it["footprint"][0], 3), round(it["footprint"][1], 3))
             else:
                 key = (round(it["outline"][0], 3), round(it["outline"][1], 3))
+            key = (it.get("level_index"),) + key
             src[key] = it
+            places = by_place.setdefault(key[1:], [])
+            if key not in places:
+                places.append(key)
         used = set()
         for st in _staged(staging, kind):
             g = st.get("geometry") or {}
@@ -2286,6 +2309,13 @@ def import_diff(project, staging, options=None):
             else:
                 key = (round(float(g.get("x") or 0), 3),
                        round(float(g.get("z") or 0), 3))
+            level = level_of.get(st.get("level_source_id"))
+            if level is not None:
+                key = (level,) + key
+            else:
+                # No level the file ties it to: the place alone, first on a level not yet taken.
+                places = by_place.get(key) or [None]
+                key = next((k for k in places if k not in used), places[0])
             match = src.get(key)
             if match is None:
                 add("OBJECT_ADDED", None, st["source_entity_id"],

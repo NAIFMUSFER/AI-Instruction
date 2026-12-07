@@ -56,6 +56,7 @@ grab(/empty commits: (\d+)\/(\d+)/,'empty commit');
 grab(/deterministic guids: (\d+)\/(\d+)/,'deterministic identifier set');
 grab(/model hashes: (\d+)\/(\d+)/,'model hash');
 grab(/commit case: (\d+)\/(\d+)/,'commit case');
+grab(/level matching: (\d+)\/(\d+)/,'level matching case');
 grab(/specification view: (\d+)\/(\d+)/,'specification view');
 grab(/safety verdicts: (\d+)\/(\d+)/,'safety verdict set');
 grab(/unit factors: (\d+)\/(\d+)/,'unit factor table');

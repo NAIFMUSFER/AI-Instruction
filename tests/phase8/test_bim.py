@@ -462,6 +462,26 @@ if st:
         d['diff']['by_type']['OBJECT_ADDED'] == 0
         and d['diff']['by_type']['OBJECT_REMOVED'] == 0,
         json.dumps(d['diff']['by_type']))
+    # Review 53: the upper floor's rooms stand over the ground floor's; each is matched on
+    # its own level, so an unchanged file of two levels proposes nothing at all.
+    chk('an identical file of two levels proposes no change on either level',
+        d['diff']['count'] == 0, json.dumps({k: v for k, v in d['diff']['by_type'].items() if v}))
+    loose = copy.deepcopy(st)
+    for e in loose['entities']:
+        e['level_source_id'] = None
+    dl = B.import_diff(prj, loose, {})
+    chk('a file that ties no element to a level is still matched by place',
+        dl['diff']['by_type']['OBJECT_ADDED'] == 0 and dl['diff']['by_type']['OBJECT_REMOVED'] == 0,
+        json.dumps({k: v for k, v in dl['diff']['by_type'].items() if v}))
+    raised = copy.deepcopy(st)
+    for e in raised['entities']:
+        if e['canonical_kind'] == 'level' and e['geometry']['elevation'] > 0:
+            e['geometry']['elevation'] = round(e['geometry']['elevation'] + 0.3, 6)
+    dr = B.import_diff(prj, raised, {})
+    chk('a level raised in the file is a level change; its elements stay matched on it',
+        dr['diff']['by_type']['LEVEL_CHANGED'] == 1 and dr['diff']['by_type']['OBJECT_ADDED'] == 0
+        and dr['diff']['by_type']['OBJECT_REMOVED'] == 0 and dr['diff']['by_type']['PROPERTY_CHANGED'] == 0,
+        json.dumps({k: v for k, v in dr['diff']['by_type'].items() if v}))
     ps = B.import_proposals(d['diff'], st)
     chk('every proposal starts pending or blocked',
         all(p2['state'] in ('PENDING', 'BLOCKED') for p2 in ps['proposals']))
@@ -484,6 +504,10 @@ name_props = [x for x in B.import_proposals(d2['diff'], sta['staging'])['proposa
               if x['change_type'] == 'PROPERTY_CHANGED' and x['field'] == 'name']
 chk('a renamed space produces a name proposal', len(name_props) >= 1,
     json.dumps(d2['diff']['by_type']))
+chk('the rename is proposed for the renamed ground-floor room alone, not the room over it',
+    [(x['canonical_id'], x['old_value'], x['proposed_value']) for x in name_props]
+    == [('bld_0.flr_0.g.majlis', 'majlis', 'majlis_renamed')] and d2['diff']['count'] == 1,
+    json.dumps([(x['canonical_id'], x['proposed_value']) for x in name_props]))
 ps2 = B.import_proposals(d2['diff'], sta['staging'])
 if name_props:
     acc = B.set_proposal_state(ps2, name_props[0]['proposal_id'], 'ACCEPTED')
