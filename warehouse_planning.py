@@ -312,17 +312,21 @@ def layout_docks(building, requirements, intents):
     counts = {k: min(n, caps.get(k, 0)) for k, n in wanted.items()}
     planned = sum(wanted.values())
     if target is not None and (planned != target if exact else planned < target):
+        # The planner's counts are already held to each face's capacity: a count over
+        # the target can fall short of it once clamped (8 asked on an 8 m face holds
+        # 2), and the rest is then placed on the frontage left, never squeezed in.
+        have = sum(counts.values())
         if not wanted:
             counts = _allocate(target, slots)
-        elif planned < target:
-            rest = target - sum(counts.values())
+        elif have < target:
+            rest = target - have
             for key, cap, _ in sorted(slots, key=lambda s: (s[0] not in wanted, s[2], s[0])):
                 take = min(rest, cap - counts.get(key, 0))
                 if take > 0:
                     counts[key] = counts.get(key, 0) + take
                     rest -= take
-        else:
-            extra = sum(counts.values()) - target
+        elif have > target:
+            extra = have - target
             for key in sorted(counts, key=lambda k: (-counts[k], k)):
                 take = min(extra, counts[key])
                 counts[key] -= take
@@ -855,12 +859,50 @@ def vehicle_doors(model):
     return count
 
 
+def docks_not_fitting(model):
+    """Ground-floor dock walls whose doors overlap one another or run past the
+    wall's ends: [(room, edge, doors on that wall, wall length)]. Only dock groups
+    that state their offset and width (and pitch, for more than one door) are
+    measured; the compiler's defaults are not guessed here."""
+    template = ground_template(model)
+    out = []
+    for room in _rooms(model, template) if template else []:
+        spans = {}
+        for d in room.get('docks') if isinstance(room.get('docks'), list) else []:
+            if not (isinstance(d, dict) and d.get('edge') in EDGES and type(d.get('count')) is int
+                    and 1 <= d['count'] <= MAX_DOCKS_PER_GROUP and _num(d.get('offset'))
+                    and _num(d.get('width')) and d['width'] > 0):
+                continue
+            pitch = d.get('pitch')
+            if d['count'] > 1 and not (_num(pitch) and pitch > 0):
+                continue
+            for i in range(d['count']):
+                centre = d['offset'] + (pitch * i if i else 0.0)
+                spans.setdefault(d['edge'], []).append((centre - d['width'] / 2, centre + d['width'] / 2))
+        _, _, width, depth = _rect(room)
+        for edge in EDGES:
+            doors = sorted(spans.get(edge) or [])
+            length = width if edge in ('N', 'S') else depth
+            if doors and (doors[0][0] < -1e-6 or max(b for _, b in doors) > length + 1e-6
+                          or any(b[0] < a[1] - 1e-6 for a, b in zip(doors, doors[1:]))):
+                out.append((room, edge, len(doors), length))
+    return out
+
+
 def blocking_findings(model, brief=None, requirements=None, transcription=False):
-    """Review issues that block a warehouse's approval: no loading door at all, or
-    fewer dock doors than its brief states or the delivered design held. A plan
-    traced from the owner's own drawing that states no docks is only told."""
+    """Review issues that block a warehouse's approval: no loading door at all,
+    fewer dock doors than its brief states or the delivered design held, or dock
+    doors their wall cannot hold (overlapping, or past its ends: review G09). A
+    plan traced from the owner's own drawing that states no docks is only told."""
     if not isinstance(model, dict) or not is_warehouse(model) or ground_template(model) is None:
         return []
+    crowded = docks_not_fitting(model)
+    fit = [{'code': 'WAREHOUSE_DOCKS_DO_NOT_FIT', 'severity': 'error', 'topic': 'dock',
+            'message': '%s. لا يُعتمد مستودع بأبواب أرصفة متداخلة: قلّل عددها أو وسّع الواجهة قبل الاعتماد.'
+                       % '؛ '.join('أبواب أرصفة «%s» على الواجهة %s (عددها %d) لا يتسع لها جدار طوله %s م، '
+                                   'فتتداخل أو تخرج عن طرفيه' % (room.get('name') or room.get('id'), SIDE_AR[edge],
+                                                                  n, _fmt(length))
+                                   for room, edge, n, length in crowded[:8])}] if crowded else []
     doors = dock_doors(model)
     meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
     record = meta.get(DOCKS_IMPORT_KEY) if isinstance(meta.get(DOCKS_IMPORT_KEY), dict) else {}
@@ -889,6 +931,6 @@ def blocking_findings(model, brief=None, requirements=None, transcription=False)
     if expected and doors < expected and target is None:
         return [{'code': 'WAREHOUSE_DOCKS_FEWER_THAN_STATED', 'severity': 'error', 'topic': 'dock',
                  'message': 'في المخطط %d من أبواب التحميل، والمطلوب %d%s.%s أضف الأبواب الناقصة قبل الاعتماد.'
-                            % (doors, expected, ' كما في الوصف' if stated == expected else ' كما في التصميم المسلَّم', lost)}]
-    return []
+                            % (doors, expected, ' كما في الوصف' if stated == expected else ' كما في التصميم المسلَّم', lost)}] + fit
+    return fit
 
