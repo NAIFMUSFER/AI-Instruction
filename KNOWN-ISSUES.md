@@ -1916,7 +1916,7 @@ schema, repair, scene generation, rendering, engineering authority. All
 asserted, not claimed. Existing Anthropic deployments keep working on the old
 `ANTHROPIC_API_KEY` alone — and that key is **never** lent to DeepSeek.
 
-Pinned by `tests/remediation/test_multi_provider.py` (111 assertions).
+Pinned by `tests/remediation/test_multi_provider.py` (118 assertions).
 Red-team verified: re-introducing the silent `base_url` drop fails 12
 assertions, lending the legacy key fails 3, removing the billing branch fails
 3, widening the fallback allow-list fails 5, dropping the new telemetry fields

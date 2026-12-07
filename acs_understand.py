@@ -986,16 +986,25 @@ def _call_llm_impl(description, model=None, max_tokens=None, truncate=True,
             return kw
 
         def _call(kw):
-            """ينفّذ وسائط مبنيّة سلفاً. البثّ أوّلاً، وcreate لمكتبة بلا stream."""
+            """ينفّذ وسائط مبنيّة سلفاً بالناقل المضبوط (ACS_LLM_TRANSPORT):
+            البثّ افتراضاً، وcreate إذا ضُبط أو لمكتبة بلا stream.
+
+            Review 32: create المضبوط كان يُسجَّل بينما يُنفَّذ البثّ. يُسجَّل
+            الآن في tel["transport"] الناقلُ الذي نُفِّذ فعلاً."""
             import acs_provider_budget as REQUEST_BUDGET
-            try:
-                stream = client.messages.stream
-            except AttributeError:
-                # غياب الوسيلة وحده يجيز الرجوع؛ خطأ داخل بثّ بدأ فعلاً لا
-                # يجيز شراء ردّ جديد بصمت ولا إخفاء عطل القراءة.
+            stream = None
+            if cfg.transport != "create":
+                try:
+                    stream = client.messages.stream
+                except AttributeError:
+                    # غياب الوسيلة وحده يجيز الرجوع؛ خطأ داخل بثّ بدأ فعلاً لا
+                    # يجيز شراء ردّ جديد بصمت ولا إخفاء عطل القراءة.
+                    stream = None
+            if stream is None:
                 tel["transport"] = "create"
                 REQUEST_BUDGET.consume()
                 return client.messages.create(**kw)
+            tel["transport"] = "stream"
             REQUEST_BUDGET.consume()
             with stream(**kw) as s:
                 return s.get_final_message()
