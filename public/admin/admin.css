@@ -1,0 +1,119 @@
+/* public/admin/admin.css: the owner's admin page, in the studio's palette
+   (the --ui-* tokens of public/app/styles/app.css, light and dark). */
+:root {
+  color-scheme: light dark;
+  --ui-font: system-ui, -apple-system, "SF Arabic", "Segoe UI", "Noto Sans Arabic", "Noto Naskh Arabic", Tahoma, sans-serif;
+  --ui-bg: #f4f3ee; --ui-surface: #ffffff; --ui-surface-2: #efede6; --ui-field: #ffffff;
+  --ui-text: #1b2420; --ui-text-2: #57635d; --ui-border: #dbd7cd; --ui-border-strong: #aaa497;
+  --ui-primary: #1f5c4a; --ui-primary-hover: #174a3b; --ui-on-primary: #ffffff; --ui-primary-soft: #e2eee8;
+  --ui-link: #17654e; --ui-focus: #1a6fa3;
+  --ui-info-bg: #eaf2ee; --ui-info-text: #1f362d; --ui-info-border: #c8dcd2;
+  --ui-warn-bg: #fbf3e2; --ui-warn-text: #5c420e; --ui-warn-border: #e9d5a6;
+  --ui-ok: #17703f; --ui-danger: #a3372a; --ui-danger-bg: #fbecea;
+  --ui-shadow: 0 1px 2px rgb(20 30 25 / 6%), 0 10px 30px rgb(20 30 25 / 10%);
+  --ui-radius: 12px; --ui-radius-lg: 20px; --ui-tap: 48px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ui-bg: #0f1513; --ui-surface: #171e1b; --ui-surface-2: #1f2824; --ui-field: #121815;
+    --ui-text: #e8edea; --ui-text-2: #a3afa9; --ui-border: #2b3531; --ui-border-strong: #46534d;
+    --ui-primary: #62c5a3; --ui-primary-hover: #7ed3b6; --ui-on-primary: #05211a; --ui-primary-soft: #1b3029;
+    --ui-link: #7fd3b5; --ui-focus: #82c9f0;
+    --ui-info-bg: #18241f; --ui-info-text: #d5e5dd; --ui-info-border: #2b3d35;
+    --ui-warn-bg: #2a2315; --ui-warn-text: #f0d7a2; --ui-warn-border: #4b3d21;
+    --ui-ok: #72d9a0; --ui-danger: #f2a497; --ui-danger-bg: #2e1814;
+    --ui-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 12px 32px rgb(0 0 0 / 38%);
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--ui-bg); color: var(--ui-text);
+  font-family: var(--ui-font); font-size: 16px; line-height: 1.6;
+}
+a { color: var(--ui-link); }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--ui-focus); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+
+.top {
+  display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between;
+  max-width: 1040px; margin: 0 auto; padding: 24px 16px 8px;
+}
+.eyebrow { font-size: 12px; letter-spacing: .08em; color: var(--ui-text-2); }
+h1 { font-size: 28px; line-height: 1.25; }
+h2 { font-size: 20px; margin-bottom: 12px; }
+h3 { font-size: 16px; margin: 16px 0 8px; }
+.subtle { color: var(--ui-text-2); font-size: 14px; }
+.top-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+
+main { max-width: 1040px; margin: 0 auto; padding: 8px 16px 48px; display: grid; gap: 16px; }
+#report { display: grid; gap: 16px; }
+#report[hidden], [hidden] { display: none !important; }
+#status { color: var(--ui-text-2); }
+
+.card {
+  background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-lg);
+  box-shadow: var(--ui-shadow); padding: 20px 16px; min-width: 0;
+}
+.gate { display: grid; gap: 12px; }
+.gate code, .sql code { overflow-wrap: anywhere; }
+
+button {
+  min-height: var(--ui-tap); padding: 0 18px; border-radius: var(--ui-radius); border: 1px solid var(--ui-primary);
+  background: var(--ui-primary); color: var(--ui-on-primary); font: inherit; font-weight: 600; cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--ui-primary-hover); }
+button:disabled { opacity: .55; cursor: default; }
+
+.hero {
+  display: grid; gap: 4px; padding: 16px; margin-bottom: 12px; border-radius: var(--ui-radius);
+  background: var(--ui-primary-soft);
+}
+.hero-label { font-size: 14px; color: var(--ui-text-2); }
+.hero .num { font-size: 36px; font-weight: 700; line-height: 1.2; justify-self: start; }
+.hero-note { font-size: 14px; }
+
+.stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; margin: 0 0 8px;
+}
+.stat { background: var(--ui-surface-2); border-radius: var(--ui-radius); padding: 10px 12px; min-width: 0; }
+.stat dt { font-size: 13px; color: var(--ui-text-2); }
+.stat dd { margin: 2px 0 0; display: grid; gap: 2px; }
+.stat .num { font-size: 18px; font-weight: 650; justify-self: start; }
+.note { font-size: 12px; color: var(--ui-text-2); overflow-wrap: anywhere; }
+.num { font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
+
+.meter-row { margin: 0 0 12px; }
+meter { width: 100%; height: 14px; }
+
+.notice {
+  border-radius: var(--ui-radius); padding: 10px 12px; margin: 0 0 8px; font-size: 14px;
+  border: 1px solid var(--ui-warn-border); background: var(--ui-warn-bg); color: var(--ui-warn-text);
+}
+.notice.info { border-color: var(--ui-info-border); background: var(--ui-info-bg); color: var(--ui-info-text); }
+
+.sub { margin-top: 8px; }
+.table-wrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: start; padding: 8px 12px; border-bottom: 1px solid var(--ui-border); overflow-wrap: anywhere; }
+th { background: var(--ui-surface-2); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+
+.alerts { margin: 0 0 8px; padding-inline-start: 20px; font-size: 14px; }
+
+.sql {
+  margin: 0 0 8px; padding: 10px 12px; border-radius: var(--ui-radius); background: var(--ui-surface-2);
+  font-size: 13px; white-space: pre-wrap; text-align: left;
+}
+
+.balance-form { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--ui-border); display: grid; gap: 10px; }
+.balance-form h3 { margin: 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.fields label { display: grid; gap: 4px; font-size: 14px; color: var(--ui-text-2); }
+input {
+  min-height: var(--ui-tap); padding: 0 12px; border-radius: var(--ui-radius); border: 1px solid var(--ui-border-strong);
+  background: var(--ui-field); color: var(--ui-text); font: inherit; width: 100%;
+}
+.form-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+#balanceStatus { font-size: 14px; min-height: 1.6em; }

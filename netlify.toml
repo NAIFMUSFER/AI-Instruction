@@ -72,6 +72,21 @@
   [headers.values]
     X-Robots-Tag = "noindex, nofollow"
 
+# ── صفحة المالك الخاصة (public/admin/) ─────────────────────────────────────
+# لا تُفهرس ولا تُخبَّأ، ولا تشير إليها أي صفحة. الخادم يجيب 404 لكل من ليس
+# في ACS_ADMIN_USER_IDS؛ الصفحة نفسها لا تحمل أرقامًا.
+[[headers]]
+  for = '/admin'
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = '/admin/*'
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
 # ── الصفحات العامّة: الفهرسة مسموحة صراحةً ─────────────────────────────────
 # تصريح موجب حتى لا يُوسَّع حجب الاستوديو أعلاه سهواً ليشمل الصفحات العامّة.
 # /privacy.html هو بيان الخصوصية العامّ (عربي/إنجليزي) وهو الصفحة الوحيدة

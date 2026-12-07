@@ -1,0 +1,522 @@
+/* public/admin/admin.mjs: the owner's private admin page.
+
+   Reads the site's own Supabase session (the one public/app/boot/engine-guard.js
+   keeps in localStorage), renews it the same way when it is about to end, and
+   asks the engine (window.ACS_API.configured, the site's single API origin) for
+   /admin/overview. The engine answers 404 to anyone not listed in
+   ACS_ADMIN_USER_IDS; the page then shows only the account's own id. Every value
+   from the server is written as text, never as HTML. */
+
+const SESSION_KEY = "acs_supabase_session_v1";
+const TIMEOUT_MS = 45000;
+const $ = (id) => document.getElementById(id);
+
+let refreshFlight = null;
+let retryTimer = null;
+let loading = false;
+
+/* ── the session ─────────────────────────────────────────────────────────── */
+function validSession(s) {
+  return !!(s && typeof s.access_token === "string" && s.access_token && typeof s.refresh_token === "string"
+    && s.refresh_token && s.user && typeof s.user.id === "string" && s.user.id);
+}
+
+function loadSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    return validSession(s) ? s : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveSession(s) {
+  if (!validSession(s)) return null;
+  let expires = Number(s.expires_at || 0);
+  if (!expires && Number(s.expires_in) > 0) expires = Math.floor(Date.now() / 1000) + Number(s.expires_in);
+  const meta = s.user.user_metadata || {};
+  const slim = {
+    access_token: s.access_token, refresh_token: s.refresh_token, expires_at: Number.isFinite(expires) ? expires : 0,
+    user: { id: s.user.id, email: s.user.email || "", user_metadata: { name: meta.name || meta.full_name || "" } },
+  };
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(slim)); } catch (e) { /* the page still works this once */ }
+  return slim;
+}
+
+function apiBase() {
+  const a = window.ACS_API;
+  return a && typeof a.configured === "string" ? a.configured.replace(/\/+$/, "") : "";
+}
+
+async function call(path, { method = "GET", body, token } = {}) {
+  const base = apiBase();
+  if (!base) throw Object.assign(new Error("no api"), { status: 0 });
+  const headers = { accept: "application/json" };
+  if (token) headers.authorization = "Bearer " + token;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(base + path, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store", credentials: "omit", redirect: "error", signal: controller.signal,
+    });
+    let data = null;
+    try { data = JSON.parse(await res.text()); } catch (e) { data = null; }
+    return { status: res.status, data };
+  } catch (e) {
+    throw Object.assign(new Error("network"), { status: 0 });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* The same renewal as engine-guard's freshSession: a token with less than a
+   minute left is renewed; if another tab already renewed it, that one is used. */
+async function freshSession() {
+  const s = loadSession();
+  if (!s) return null;
+  if (Number(s.expires_at) > Math.floor(Date.now() / 1000) + 60) return s;
+  if (refreshFlight) return refreshFlight;
+  const token = s.refresh_token;
+  refreshFlight = (async () => {
+    try {
+      const { status, data } = await call("/v1/auth/refresh", { method: "POST", body: { refresh_token: token } });
+      const current = loadSession();
+      if (current && current.refresh_token !== token) return current;
+      if (status >= 200 && status < 300 && data && typeof data === "object") {
+        const saved = saveSession(data);
+        if (saved) return saved;
+      }
+      if (status === 400 || status === 401 || status === 403) return null;
+      throw Object.assign(new Error("refresh"), { status: status || 0 });
+    } finally {
+      refreshFlight = null;
+    }
+  })();
+  return refreshFlight;
+}
+
+/* ── formatting ──────────────────────────────────────────────────────────── */
+function usd(cents) {
+  if (typeof cents !== "number" || !Number.isFinite(cents)) return "—";
+  const v = cents / 100;
+  const text = Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (v < 0 ? "-$" : "$") + text;
+}
+
+function dollars(value) {
+  return typeof value === "number" || typeof value === "string" ? usd(Number(value) * 100) : "—";
+}
+
+function when(iso) {
+  if (typeof iso !== "string" || !iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("ar", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function whenUtc(iso) {
+  const d = new Date(typeof iso === "string" ? iso : NaN);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("ar", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
+}
+
+function count(n) {
+  return typeof n === "number" && Number.isFinite(n) ? n.toLocaleString("ar") : "—";
+}
+
+function ago(minutes) {
+  if (typeof minutes !== "number") return "";
+  if (minutes < 1) return "قبل أقل من دقيقة";
+  if (minutes < 60) return "منذ " + count(minutes) + " دقيقة";
+  if (minutes < 1440) return "منذ " + count(Math.floor(minutes / 60)) + " ساعة";
+  return "منذ " + count(Math.floor(minutes / 1440)) + " يوم";
+}
+
+const yes = (v) => (v ? "نعم" : "لا");
+
+/* ── building blocks (text only) ─────────────────────────────────────────── */
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function num(text) {
+  const span = el("span", "num", text);
+  span.dir = "ltr";
+  return span;
+}
+
+function stats(rows) {
+  const dl = el("dl", "stats");
+  for (const [label, value, note] of rows) {
+    const item = el("div", "stat");
+    item.append(el("dt", null, label));
+    const dd = el("dd");
+    dd.append(typeof value === "string" ? num(value) : value);
+    if (note) dd.append(el("span", "note", note));
+    item.append(dd);
+    dl.append(item);
+  }
+  return dl;
+}
+
+function meter(value, max, label) {
+  const wrap = el("div", "meter-row");
+  const m = document.createElement("meter");
+  m.min = 0;
+  m.max = max > 0 ? max : 1;
+  m.value = Math.max(0, Math.min(Number(value) || 0, m.max));
+  m.low = m.max * 0.7;
+  m.high = m.max * 0.9;
+  m.optimum = 0;
+  m.setAttribute("aria-label", label);
+  wrap.append(m);
+  return wrap;
+}
+
+function notice(text, kind = "warn") {
+  return el("p", "notice " + kind, text);
+}
+
+function table(headers, rows) {
+  const wrap = el("div", "table-wrap");
+  const t = el("table");
+  const head = el("tr");
+  for (const h of headers) head.append(el("th", null, h));
+  const thead = el("thead");
+  thead.append(head);
+  const tbody = el("tbody");
+  for (const row of rows) {
+    const tr = el("tr");
+    row.forEach((cell, i) => {
+      const td = el("td");
+      if (i === row.length - 1) td.append(num(cell)); else td.textContent = cell;
+      tr.append(td);
+    });
+    tbody.append(tr);
+  }
+  t.append(thead, tbody);
+  wrap.append(t);
+  return wrap;
+}
+
+function fill(id, ...nodes) {
+  const box = $(id);
+  box.replaceChildren(...nodes.filter(Boolean));
+}
+
+/* ── the sections ────────────────────────────────────────────────────────── */
+const MODEL_OTHER = "أخرى";
+
+function byModel(part, title) {
+  if (!part) return null;
+  const box = el("div", "sub");
+  box.append(el("h3", null, title));
+  box.append(stats([["الإجمالي", usd(part.total_cents), "منذ " + whenUtc(part.from)]]));
+  const rows = (part.by_model || []).map((r) => [r.model === "other" ? MODEL_OTHER : r.model, usd(r.cents)]);
+  box.append(rows.length ? table(["النموذج", "التكلفة"], rows) : el("p", "subtle", "لا تكلفة مسجّلة في هذه الفترة."));
+  return box;
+}
+
+function renderAnthropic(a) {
+  const nodes = [];
+  const refreshed = a.refreshed_at ? when(a.refreshed_at) : "لم تصل بيانات بعد";
+  const estimate = "تقديري — آخر تحديث من Anthropic: " + refreshed;
+  if (a.balance) {
+    const hero = el("div", "hero");
+    hero.append(el("span", "hero-label", "المتبقي"));
+    hero.append(num(a.remaining_cents === null ? "—" : usd(a.remaining_cents)));
+    hero.append(el("span", "hero-note", estimate));
+    nodes.push(hero);
+    const rows = [["الرصيد المُدخل", usd(a.balance.cents), "بتاريخ " + when(a.balance.as_of)]];
+    if (a.since) rows.push(["المصروف منذ ذلك التاريخ", usd(a.since.total_cents), "حتى آخر تحديث من Anthropic"]);
+    nodes.push(stats(rows));
+    if (a.since && a.since.pending) nodes.push(notice("لم تصل بعد تكاليف ما بعد تاريخ الرصيد: يتأخر تقرير Anthropic من ٤ إلى ٢٤ ساعة، فالمتبقي الآن أقل مما يظهر.", "info"));
+    if (a.since && a.since.clamped) nodes.push(notice("تاريخ الرصيد أقدم مما يغطيه تقرير التكلفة؛ حُسب الصرف من أول يوم متاح.", "info"));
+  } else {
+    nodes.push(notice("لم يُدخل رصيد بعد. أدخل الرصيد الذي تعرضه صفحة الفوترة ووقت قراءته، فيحسب المتبقي منه.", "info"));
+    nodes.push(el("p", "subtle", estimate));
+  }
+  for (const e of a.errors || []) {
+    const p = notice(e.message || "تعذّر قراءة تقرير التكلفة.");
+    if (e.code === "ADMIN_KEY_MISSING" || e.code === "ADMIN_KEY_REJECTED") {
+      const link = el("a", null, "إنشاء مفتاح Admin ↗");
+      link.href = typeof a.admin_keys_url === "string" && a.admin_keys_url.startsWith("https://") ? a.admin_keys_url : "#";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      p.append(" ", link);
+    }
+    nodes.push(p);
+  }
+  nodes.push(byModel(a.today, "اليوم حسب النموذج"));
+  nodes.push(byModel(a.month, "هذا الشهر حسب النموذج"));
+  nodes.push(el("p", "subtle", "المبالغ بعد الخصومات وقبل خصم الأرصدة الترويجية، وتصل متأخرة من ٤ إلى ٢٤ ساعة. لا تعرض Anthropic الرصيد المتبقي عبر واجهتها، فهو تقدير من الرصيد الذي أدخلته."));
+  fill("anthropic", ...nodes);
+  if (typeof a.billing_url === "string" && a.billing_url.startsWith("https://")) $("billingLink").href = a.billing_url;
+  return (a.errors || []).find((e) => e.code === "ADMIN_COST_THROTTLED");
+}
+
+function renderDesigner(d) {
+  const nodes = [];
+  if (d.error) nodes.push(notice(d.error.message));
+  if (typeof d.committed_24h_cents === "number") {
+    nodes.push(stats([["آخر ٢٤ ساعة على السقف اليومي", usd(d.committed_24h_cents) + " / " + usd(d.daily_cap_cents),
+      "الجلسات الجارية تُحسب بحدها الأعلى؛ تصاميم الحسابات المستثناة لا تُحسب"]]));
+    nodes.push(meter(d.committed_24h_cents, d.daily_cap_cents, "الصرف على السقف اليومي"));
+  }
+  const day = d.day, month = d.month;
+  if (day && month) {
+    nodes.push(stats([
+      ["تصاميم آخر ٢٤ ساعة", count(day.designs), "صرفت " + usd(day.spent_cents) + " لكل الحسابات"],
+      ["تصاميم هذا الشهر", count(month.designs), "صرفت " + usd(month.spent_cents)],
+      ["متوسط تكلفة التصميم", month.average_cents === null ? "—" : usd(month.average_cents), "للتصاميم المنتهية هذا الشهر"],
+      ["تعمل الآن", count(day.running)],
+      ["لم تكتمل", count(day.failed) + " / " + count(month.failed), "آخر ٢٤ ساعة / هذا الشهر"],
+    ]));
+  }
+  fill("designer", ...nodes);
+}
+
+function renderPhotoreal(p) {
+  const nodes = [];
+  const l = p.ledger;
+  if (l) {
+    nodes.push(stats([["آخر ٢٤ ساعة على السقف اليومي", dollars(l.counted_24h_usd) + " / " + dollars(p.daily_cap_usd),
+      "كما يحسبه السقف: الحسابات المستثناة لا تُحسب"]]));
+    nodes.push(meter(Number(l.counted_24h_usd), Number(p.daily_cap_usd), "الصرف على السقف اليومي"));
+    nodes.push(stats([
+      ["كل الصور المرسلة آخر ٢٤ ساعة", dollars(l.spend_24h_usd)],
+      ["اليوم (UTC)", dollars(l.spend_today_usd)],
+      ["هذا الشهر", dollars(l.spend_month_usd)],
+      ["صور هذا الشهر", count(l.images_month)],
+      ["ألبومات هذا الشهر", count(l.albums_month)],
+      ["فيديو هذا الشهر", count(l.videos_month)],
+    ]));
+  } else {
+    nodes.push(notice("سجلّ الصور في قاعدة البيانات غير متاح الآن (انظر قسم الاستخدام).", "info"));
+  }
+  nodes.push(stats([["أرسلها هذا الخادم آخر ٢٤ ساعة", dollars(p.process_24h_usd), "منذ آخر تشغيل للخادم"]]));
+  fill("photoreal", ...nodes);
+}
+
+const KINDS = {
+  design: "تصميم كامل", generate: "توليد سريع", read_plan: "قراءة مخطط", chat_edit: "تعديل بالمحادثة",
+  read_brief: "قراءة وصف", other: "أخرى",
+};
+
+function renderUsage(u, dbError) {
+  const nodes = [];
+  if (dbError) {
+    nodes.push(notice(dbError.message));
+    if (dbError.sql) {
+      nodes.push(el("p", "subtle", "شغّل هذا السطر في محرر SQL في Supabase ثم حدّث الصفحة:"));
+      const pre = el("pre", "sql");
+      pre.append(el("code", null, dbError.sql));
+      pre.dir = "ltr";
+      nodes.push(pre);
+    }
+  }
+  if (u) {
+    const a = u.accounts || {}, pr = u.projects || {}, d = u.designs || {}, q = u.quick || {};
+    nodes.push(stats([
+      ["الحسابات", count(a.total), "نشطة آخر ٧ أيام: " + count(a.active_7d)],
+      ["المشاريع", count(pr.total), "جديدة آخر ٧ أيام: " + count(pr.new_7d)],
+      ["تصاميم مكتملة", count(d.finished), "هذا الشهر " + count(d.finished_month) + " · اليوم " + count(d.finished_today)],
+      ["تصاميم تعمل الآن", count(d.running)],
+      ["توليد سريع مكتمل", count(q.finished), "هذا الشهر " + count(q.finished_month) + " · اليوم " + count(q.finished_today)],
+    ]));
+    const rows = (u.failures_7d || []).map((f) => [KINDS[f.kind] || f.kind, String(f.code), count(f.count)]);
+    nodes.push(el("h3", null, "الإخفاقات آخر ٧ أيام حسب الرمز"));
+    nodes.push(rows.length ? table(["النوع", "الرمز", "العدد"], rows) : el("p", "subtle", "لا إخفاقات في آخر ٧ أيام."));
+  }
+  fill("usage", ...nodes);
+}
+
+function renderSettings(s) {
+  const d = s.designer || {}, p = s.photoreal || {};
+  fill("settings",
+    el("h3", null, "المصمم الذكي"),
+    stats([
+      ["حد التصاميم لكل حساب يوميًا", count(d.per_account_daily)],
+      ["السقف اليومي (كل الحسابات)", usd(d.daily_cap_cents)],
+      ["ميزانية التصميم الواحد", usd(d.session_budget_cents)],
+      ["مفتوح لكل الحسابات («*»)", yes(d.open_to_all)],
+      ["حسابات مستثناة من الحدود", count(d.listed_accounts)],
+    ]),
+    el("h3", null, "الصور الواقعية"),
+    stats([
+      ["الخدمة مفعّلة", yes(p.configured)],
+      ["صور لكل حساب يوميًا", count(p.per_account_daily)],
+      ["ألبومات لكل حساب يوميًا", count(p.albums_per_account_daily)],
+      ["فيديو لكل حساب يوميًا", count(p.videos_per_account_daily)],
+      ["السقف اليومي", dollars(p.daily_cap_usd)],
+    ]),
+    el("h3", null, "هذه الصفحة"),
+    stats([
+      ["مفتاح Admin مضبوط", yes(s.admin_key_set)],
+      ["حسابات المالك في ACS_ADMIN_USER_IDS", count(s.admin_accounts)],
+    ]));
+}
+
+function renderAlerts(list) {
+  if (!list || !list.length) {
+    fill("alerts", el("p", "subtle", "لا تنبيه من المزوّدين منذ آخر تشغيل للخادم (آخر ٣٠ يومًا)."));
+    return;
+  }
+  const [last, ...rest] = list;
+  const nodes = [notice(last.label + " — " + ago(last.minutes_ago))];
+  if (rest.length) {
+    const ul = el("ul", "alerts");
+    for (const a of rest) ul.append(el("li", null, a.label + " — " + ago(a.minutes_ago)));
+    nodes.push(ul);
+  }
+  nodes.push(el("p", "subtle", "تُحفظ التنبيهات في ذاكرة الخادم، وتضيع عند إعادة تشغيله."));
+  fill("alerts", ...nodes);
+}
+
+/* ── the page ────────────────────────────────────────────────────────────── */
+function setStatus(text) {
+  $("status").textContent = text || "";
+  $("status").hidden = !text;
+}
+
+function gate({ text, id, link, retry }) {
+  $("report").hidden = true;
+  $("gate").hidden = false;
+  $("gateText").textContent = text || "";
+  $("gateIdRow").hidden = !id;
+  $("gateHint").hidden = !id;
+  $("gateId").textContent = id || "";
+  $("gateLinkRow").hidden = !link;
+  $("gateRetryRow").hidden = !retry;
+  $("refresh").disabled = !!id || !!link;
+  setStatus("");
+}
+
+function render(data) {
+  $("gate").hidden = true;
+  $("report").hidden = false;
+  const throttled = renderAnthropic(data.anthropic || {});
+  renderDesigner(data.designer || {});
+  renderPhotoreal(data.photoreal || {});
+  renderUsage(data.usage, data.database_error);
+  renderSettings(data.settings || {});
+  renderAlerts(data.alerts);
+  $("generated").textContent = "حُدّثت هذه الصفحة " + when(data.generated_at);
+  setStatus("");
+  clearTimeout(retryTimer);
+  if (throttled && throttled.retry_after_s) {
+    retryTimer = setTimeout(() => load(false), Math.min(120, throttled.retry_after_s + 2) * 1000);
+  }
+}
+
+async function session() {
+  try {
+    return await freshSession();
+  } catch (e) {
+    gate({ text: "تعذّر تجديد الجلسة: لا اتصال بالخادم.", retry: true });
+    return undefined;
+  }
+}
+
+async function load(fresh) {
+  if (loading) return;
+  loading = true;
+  $("refresh").disabled = true;
+  setStatus("جارٍ جلب الأرقام…");
+  try {
+    const s = await session();
+    if (s === undefined) return;
+    if (!s) {
+      gate({ text: "سجّل الدخول من الصفحة الرئيسية أولًا، ثم ارجع إلى هذه الصفحة.", link: true });
+      return;
+    }
+    let res;
+    try {
+      res = await call("/admin/overview" + (fresh ? "?fresh=1" : ""), { token: s.access_token });
+    } catch (e) {
+      gate({ text: "تعذّر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.", retry: true });
+      return;
+    }
+    if (res.status === 404) {
+      gate({ text: "هذه الصفحة لحساب المالك فقط.", id: s.user.id });
+      return;
+    }
+    if (res.status !== 200 || !res.data || typeof res.data !== "object") {
+      gate({ text: "لم يكتمل التقرير (" + res.status + "). أعد المحاولة بعد قليل.", retry: true });
+      return;
+    }
+    render(res.data);
+  } finally {
+    loading = false;
+    if ($("gate").hidden) $("refresh").disabled = false;
+  }
+}
+
+function localInputValue(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
+    + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
+async function saveBalance(event) {
+  event.preventDefault();
+  const out = $("balanceStatus");
+  const amount = $("balanceUsd").value.trim().replace(/[$,\s]/g, "");
+  const local = $("balanceAsOf").value;
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(amount)) {
+    out.textContent = "اكتب الرصيد بالدولار بأرقام لاتينية، مثل 125.40.";
+    return;
+  }
+  const at = new Date(local);
+  if (!local || Number.isNaN(at.getTime())) {
+    out.textContent = "اختر وقت قراءة الرصيد.";
+    return;
+  }
+  $("balanceSave").disabled = true;
+  out.textContent = "جارٍ الحفظ…";
+  try {
+    const s = await session();
+    if (!s) {
+      if (s === null) gate({ text: "انتهت الجلسة. سجّل الدخول من الصفحة الرئيسية ثم ارجع.", link: true });
+      return;
+    }
+    let res;
+    try {
+      res = await call("/admin/balance", { method: "POST", token: s.access_token,
+        body: { balance_usd: amount, as_of: at.toISOString() } });
+    } catch (e) {
+      out.textContent = "تعذّر الاتصال بالخادم؛ لم يُحفظ الرصيد.";
+      return;
+    }
+    if (res.status === 404) {
+      gate({ text: "هذه الصفحة لحساب المالك فقط.", id: s.user.id });
+      return;
+    }
+    if (res.status !== 200) {
+      const message = res.data && res.data.error && res.data.error.message;
+      out.textContent = (message || "لم يُحفظ الرصيد.") + (res.data && res.data.error && res.data.error.sql ? " " + res.data.error.sql : "");
+      return;
+    }
+    out.textContent = "حُفظ الرصيد.";
+    await load(false);
+  } finally {
+    $("balanceSave").disabled = false;
+  }
+}
+
+function start() {
+  const now = new Date();
+  $("balanceAsOf").value = localInputValue(now);
+  $("balanceAsOf").max = localInputValue(new Date(now.getTime() + 5 * 60000));
+  $("refresh").addEventListener("click", () => load(true));
+  $("gateRetry").addEventListener("click", () => load(false));
+  $("balanceForm").addEventListener("submit", saveBalance);
+  load(false);
+}
+
+start();
