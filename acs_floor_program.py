@@ -131,8 +131,12 @@ def level_ensuite(level):
 
 
 def signature(level):
-    """Everything that makes a floor program distinct; equal signatures share a template."""
-    units = [[(r['role'], r['name'], r['count'], r['width_m'], r['depth_m'], r['approx'], r['ensuite'])
+    """Everything that makes a floor program distinct; equal signatures share a template.
+
+    The size basis is part of it: the same numbers measured clear or on wall
+    centrelines plan different rectangles (review 80)."""
+    units = [[(r['role'], r['name'], r['count'], r['width_m'], r['depth_m'], r['approx'], r['ensuite'],
+               r.get('basis') or 'clear')
               for r in unit_rooms(u)] for u in level['units']]
     return json.dumps([level['use'], units], ensure_ascii=False, sort_keys=True)
 
