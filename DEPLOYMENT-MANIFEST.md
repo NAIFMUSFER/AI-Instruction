@@ -1,3 +1,5 @@
+> **Historical — not current build guidance.** The current build is `tools/netlify-build.sh` (frontend) and the `Dockerfile` (engine).
+
 # Deployment Manifest
 
 **Repository state:** end of Phase 8 — BIM Interoperability & Exchange Foundation.
