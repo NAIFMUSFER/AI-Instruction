@@ -40,6 +40,7 @@ LEVEL_RANGE_M = (-3.0, 3.0)        # a stated from / to level outside this is no
 POOL_DEPTH_DEFAULT_M = 1.5       # when the site gives no usable depth_m / depth
 POOL_DEPTH_RANGE_M = (0.3, 5.0)  # a stated depth outside this is not used
 GATE_WIDTH_DEFAULT_M = 1.0       # as the page draws a gate without a width
+SLOPE_TOLERANCE = 0.05           # a stated ramp slope within 5% of its drawn run per rise stands
 
 
 def _js_finite(v) -> bool:
@@ -188,7 +189,12 @@ _SLOPE = re.compile(r"^\s*1\s*:\s*(\d+(?:\.\d+)?)\s*$")
 def _access(entry, source, site):
     """The levels and way up of a ramp or steps: from_m (low end), to_m (high end),
     direction (N/S/E/W: the way it climbs, from ``from`` to ``to``), and for steps
-    the risers, for a ramp its slope as written («1:12»)."""
+    the risers, for a ramp its slope as written («1:12»).
+
+    A written slope its drawn run and rise do not give (beyond SLOPE_TOLERANCE)
+    is not printed over the geometry (review 52): the ramp carries the measured
+    slope, and ``slope_stated`` the words, for the sheets to say so and the review
+    to tell the owner (slope_notes)."""
     low = next((v for v in (_level(source.get(k)) for k in ("from", "from_m")) if v is not None), None)
     high = next((v for v in (_level(source.get(k)) for k in ("to", "to_m")) if v is not None), None)
     if low is None:
@@ -216,13 +222,35 @@ def _access(entry, source, site):
         run = None
         if direction is not None:
             run = entry["rect"][3] if direction in ("N", "S") else entry["rect"][2]
+        measured = run / rise if rise and rise > 0 and run else None
         if match and float(match.group(1)) > 0:
             entry["slope"] = "1:%s" % match.group(1)
+            stated = float(match.group(1))
+            if measured is not None and abs(measured - stated) > SLOPE_TOLERANCE * stated:
+                entry["slope_stated"] = entry["slope"]
+                entry["slope"] = "1:%g" % round(measured, 1)
         elif rise and rise > 0 and run:
             entry["slope"] = "1:%g" % round(run / rise, 1)
         else:
             entry["slope"] = None
     return entry
+
+
+def slope_notes(site) -> list:
+    """Review notes, one per ramp whose written slope its drawn run and rise do
+    not give (review 52): told, never blocking, as the back-yard note is."""
+    out = []
+    for f in survey(site)[0] if isinstance(site, dict) else []:
+        if f["kind"] != "ramp" or not f.get("slope_stated"):
+            continue
+        run = f["rect"][3] if f["direction"] in ("N", "S") else f["rect"][2]
+        out.append({"code": "SITE_RAMP_SLOPE_MISMATCH", "severity": "advisory",
+                    "message": "«%s»: الميل المكتوب %s لا يطابق أبعاده المرسومة (طوله %s م وارتفاعه %s م، أي ميل %s)، "
+                               "فكُتب في المخطط والمجسّم الميل المقاس. لا يمنع ذلك الاعتماد؛ عدّل طول المنحدر "
+                               "أو ارتفاعه إن كان الميل المكتوب هو المقصود."
+                               % (f["name"] or "منحدر", f["slope_stated"], "%g" % round(run, 2),
+                                  "%g" % round(f["to_m"] - f["from_m"], 2), f["slope"])})
+    return out
 
 
 def survey(site, ids=False):

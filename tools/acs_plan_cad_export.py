@@ -174,12 +174,16 @@ def export_approved_cad(workspace: PlanLockWorkspace, revision_id: str, level_in
         if format_claims["native_dwg"] or format_claims["autocad_verified"]:
             raise PlanError("UNVERIFIED_CAD_CLAIM", "Plan-first DXF may not claim native DWG or AutoCAD verification")
 
-    # Re-read the immutable bound revision after derivation; exports may not alter
-    # the approved authority object or silently advance to another revision.
+    # Re-read the immutable bound revision and its own approval after derivation;
+    # exports may not alter the approved authority object or silently advance to
+    # another revision. An older approved revision stays exportable after a newer
+    # one is approved, as its PDF, IFC and 3D are (review 04): the project's latest
+    # baseline is not this revision's authority.
     after = workspace.get(revision_id)
+    again = json.loads(canonical(workspace.handoff(revision_id).get("baseline")))
     if (after.bound_content_hash != bound.bound_content_hash
             or after.model_hash != bound.model_hash
-            or workspace.baseline != revision_id):
+            or again != baseline):
         raise PlanError("BASELINE_CHANGED", "Frozen Baseline changed during CAD export")
 
     source_map = json.loads(canonical(provenance["entries"]))

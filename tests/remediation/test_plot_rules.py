@@ -406,6 +406,37 @@ class PassingLayouts(unittest.TestCase):
         self.assertIn('PLOT_UPPER_TERRACE_DOOR', codes(advisory))
         self.assertEqual([f['code'] for f in blocking if f['code'].startswith('PLOT_UPPER')], ['PLOT_UPPER_EXTERIOR_DOOR'])
 
+    def test_review_87_only_the_storey_directly_below_makes_a_terrace(self):
+        # Ground reaches past the second floor's door, the first floor does not:
+        # the door opens onto the air two storeys up, not onto a terrace.
+        door = {'edge': 'E', 'offset': 2, 'width': .9}
+        room = lambda rid, w, doors=(): {'id': rid, 'role': 'living', 'rect': [0, 0, w, 6], 'doors': list(doors), 'windows': []}
+
+        def run(ground_w, first_w, second_same_as_first=False):
+            b = {'site': {'w': 30, 'd': 30},
+                 'levels': [{'index': 0, 'template': 'g'}, {'index': 1, 'template': 'f1'}, {'index': 2, 'template': 'f2'}],
+                 'floors': {'g': {'rooms': [room('g', ground_w)]}, 'f1': {'rooms': [room('f1', first_w)]},
+                            'f2': {'rooms': [room('f2', 8, [door])]}}}
+            if second_same_as_first:
+                b['floors']['f1'] = {'rooms': [room('f2', 8, [door])]}
+            blocking, advisory = [], []
+            P._upper_doors(b, blocking, advisory)
+            return blocking, advisory
+
+        blocking, advisory = run(12, 8)
+        self.assertEqual([f['code'] for f in blocking], ['PLOT_UPPER_EXTERIOR_DOOR'])
+        self.assertEqual(advisory, [])
+        blocking, advisory = run(8, 12)
+        self.assertEqual(blocking, [])
+        self.assertEqual([f['code'] for f in advisory], ['PLOT_UPPER_TERRACE_DOOR'])
+        # Floors 1 and 2 share one layout over a wide ground floor: the first floor's
+        # door is a terrace door, the second floor's opens onto the air.
+        blocking, advisory = run(12, 8, second_same_as_first=True)
+        self.assertEqual([f['code'] for f in blocking], ['PLOT_UPPER_EXTERIOR_DOOR'])
+        self.assertIn('(الدور الثاني)', blocking[0]['message'])
+        self.assertEqual([f['code'] for f in advisory], ['PLOT_UPPER_TERRACE_DOOR'])
+        self.assertIn('(الدور الأول)', advisory[0]['message'])
+
     def test_villa_majlis_with_its_own_street_door_counts_as_next_to_the_entry(self):
         rules = P.resolve({'streets': ['N'], 'parking': {'placement': 'none'}}, 'فيلا', program(levels=1, units=1), None)
         r = lambda rid, role, rect, doors: {'id': rid, 'role': role, 'rect': rect, 'doors': doors, 'windows': [],
