@@ -662,8 +662,10 @@ def mark_cut(room, before, rooms=()):
     shape.setdefault("read_rect", [round(float(v), 3) for v in before])
     kept = _rect(room)
     if kept is not None:
-        held = sum(_overlap(before[0], before[0] + before[2], r[0], r[0] + r[2])
-                   * _overlap(before[1], before[1] + before[3], r[1], r[1] + r[3])
+        # Each side's overlap is clamped at 0: a room clear of the box holds none
+        # of it, even where two negative spans would multiply to a positive area.
+        held = sum(max(0.0, _overlap(before[0], before[0] + before[2], r[0], r[0] + r[2]))
+                   * max(0.0, _overlap(before[1], before[1] + before[3], r[1], r[1] + r[3]))
                    for r in (_rect(o) for o in rooms if o is not room) if r is not None)
         lost = before[2] * before[3] - kept[2] * kept[3] - held
         if lost > 0.01:

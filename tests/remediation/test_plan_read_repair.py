@@ -520,6 +520,18 @@ class AnLShapedRoomWaitsForTheOwner(unittest.TestCase):
         self.assertEqual(maid['acs_read_shape']['reason'], 'CUT')
         self.assertIn(REPAIR.SHAPE_CODE, {f['code'] for f in REPAIR.shape_findings(result['building'])})
 
+    def test_review_81_a_room_clear_of_the_box_holds_none_of_it(self):
+        # The 7 × 4 box was cut to 7 × 2 (14 m² lost). A room beside the box, or
+        # past both of its corners, holds nothing of it: two negative spans must
+        # not multiply into a held area.
+        for other, lost in (([0, 2, 1, 2], 12.0), ([20, 20, 1, 1], 14.0), ([9, 6, 1, 1], 14.0),
+                            ([9, 1, 1, 1], 14.0), ([7, 0, 2, 4], 14.0)):
+            with self.subTest(other=other):
+                room = {'id': 'r', 'name': 'صالة', 'rect': [0, 0, 7, 2]}
+                REPAIR.mark_cut(room, [0, 0, 7, 4], [room, {'id': 'o', 'rect': other}])
+                self.assertEqual(room[REPAIR.SHAPE_KEY].get('lost_m2'), lost)
+                self.assertIn('ولم يُنقل الباقي (%s م²)' % ('%g' % lost), REPAIR.shape_note(room))
+
 
 class TheOwnersNorthReachesTheSheetsAndTheIfc(unittest.TestCase):
     """Review 2026-11-30 (#13): the owner answered «north is to the right of the
