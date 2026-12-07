@@ -85,11 +85,14 @@ echo "✓ vendoring complete — production serves three/pdf.js locally (no runt
 # نفسها UNPROVENANCED. الختم يجعل تحقّق الإنتاج قادراً على قول "أيّ نسخة قِستُ".
 # الهدف بعد F-09 هو public/app/boot/build-info.js لا public/index.html: هناك
 # يعيش window.ACS_BUILD_INFO الآن، والأداة ترفض أي هدف لا يحوي الرموز.
+# الختم إلزاميّ هنا: كان يُتابَع بـ`|| true` وتحذير، و--check يخرج 0 والرموز
+# باقية، فيُنشر بناءٌ UNPROVENANCED بنجاحٍ أخضر. Netlify يحقن COMMIT_REF (وGitHub
+# Actions يحقن GITHUB_SHA)، ومنه يقرأ write_build_info.py الـSHA ويكتب built_at؛
+# فإن غاب أحدهما سقط البناء هنا بدل أن يخرج بلا هوية.
 echo "▶ stamping build provenance into public/app/boot/build-info.js"
-python3 tools/write_build_info.py >/dev/null || true
-python3 tools/stamp_build_tokens.py || {
-  echo "⚠ build provenance not stamped — the frontend will declare UNPROVENANCED"; }
-python3 tools/stamp_build_tokens.py --check
+python3 tools/write_build_info.py >/dev/null
+python3 tools/stamp_build_tokens.py
+python3 tools/stamp_build_tokens.py --require-stamped
 
 echo "▶ verifying layer integration (one viewport contract everywhere)"
 [ -f tools/check_integration.py ] || { echo "✗ MISSING: tools/check_integration.py"; exit 1; }

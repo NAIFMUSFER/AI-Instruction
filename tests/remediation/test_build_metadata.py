@@ -526,6 +526,59 @@ with Env(ACS_BUILD_INFO_FILE=NOWHERE):
 chk('build_identifier says unknown rather than inventing an identifier',
     unknown_ident == "%s · unknown" % B.SERVICE_VERSION, repr(unknown_ident))
 
+# ═══════════════════════════ ز) ختم الواجهة إلزاميّ في البناء المنشور ═══════
+print('\n── ز · البناء المنشور لا يمرّ والرموز النائبة باقية ──')
+# كان tools/netlify-build.sh يختم بـ`|| true` وتحذير، ثمّ --check الذي يخرج 0
+# والرموز باقية، فيُنشر بناءٌ UNPROVENANCED بنجاحٍ أخضر.
+STAMP = os.path.join(ROOT, 'tools', 'stamp_build_tokens.py')
+_stamp_dir = tempfile.mkdtemp(prefix='acs_stamp_')
+_stamp_target = os.path.join(_stamp_dir, 'build-info.js')
+with open(_stamp_target, 'w', encoding='utf-8') as fh:
+    fh.write(rd('public/app/boot/build-info.js'))
+_placeholder_text = rd('public/app/boot/build-info.js')
+
+
+def stamp(*args, **env):
+    with Env(**env):
+        r = subprocess.run([sys.executable, STAMP, '--target', _stamp_target]
+                           + list(args), capture_output=True, text=True,
+                           cwd=ROOT)
+    return r.returncode, r.stdout + r.stderr
+
+
+chk('the committed build-info.js still carries the placeholder tokens '
+    '(precondition of this section)', '__ACS_GIT_SHA__' in _placeholder_text)
+rc, out = stamp('--check', ACS_BUILD_INFO_FILE=NOWHERE)
+chk('--check alone keeps its local meaning: placeholders → exit 0',
+    rc == 0 and 'NOT substituted' in out, '%d %s' % (rc, out))
+rc, out = stamp('--require-stamped', ACS_BUILD_INFO_FILE=NOWHERE)
+chk('--require-stamped: placeholders → exit 1', rc == 1, '%d %s' % (rc, out))
+with open(_stamp_target, encoding='utf-8') as fh:
+    chk('… and it writes nothing', fh.read() == _placeholder_text)
+rc, out = stamp(ACS_GIT_SHA=ENV_SHA, ACS_BUILT_AT=ENV_BUILT,
+                ACS_BUILD_INFO_FILE=NOWHERE)
+chk('stamping with known provenance succeeds', rc == 0, '%d %s' % (rc, out))
+rc, out = stamp('--require-stamped', ACS_BUILD_INFO_FILE=NOWHERE)
+chk('--require-stamped on the stamped file → exit 0', rc == 0,
+    '%d %s' % (rc, out))
+os.remove(_stamp_target)
+os.rmdir(_stamp_dir)
+
+nb = rd('tools/netlify-build.sh')
+_m = re.search(r'stamping build provenance.*?\n(.*?)\necho "▶ verifying layer',
+               nb, re.S)
+_block = [ln.strip() for ln in (_m.group(1) if _m else '').splitlines()
+          if ln.strip() and not ln.strip().startswith('#')]
+chk('netlify-build.sh has a stamping block', bool(_block))
+chk('netlify-build.sh runs set -e, so each stamping step is fatal',
+    'set -euo pipefail' in nb)
+chk('the stamping block ends with stamp_build_tokens.py --require-stamped',
+    bool(_block) and _block[-1]
+    == 'python3 tools/stamp_build_tokens.py --require-stamped', _block)
+chk('no stamping step is masked by `|| true` or a warn-and-continue fallback',
+    bool(_block) and not any('||' in ln or '⚠' in ln for ln in _block),
+    _block)
+
 for path in (FILE_PATH, BAD_FILE):
     try:
         os.remove(path)
