@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>ACS | لوحة المالك</title>
+<link rel="stylesheet" href="./admin.css">
+<script src="/app/boot/api-base.js"></script>
+<script type="module" src="./admin.mjs"></script>
+</head>
+<body>
+<header class="top">
+  <div>
+    <span class="eyebrow">AI CONSTRUCTION STUDIO</span>
+    <h1>لوحة المالك</h1>
+    <p class="subtle">صفحة خاصة بحساب المالك: الرصيد والصرف والاستخدام.</p>
+  </div>
+  <div class="top-actions">
+    <button id="refresh" type="button" disabled>تحديث الأرقام</button>
+    <a href="/">الاستوديو ←</a>
+  </div>
+</header>
+<main>
+  <p id="status" role="status" aria-live="polite">جارٍ التحقق من الجلسة…</p>
+
+  <section id="gate" class="card gate" hidden>
+    <p id="gateText"></p>
+    <p id="gateIdRow" hidden>رقم حسابك: <code id="gateId" dir="ltr"></code></p>
+    <p id="gateHint" hidden>أضف هذا الرقم إلى ACS_ADMIN_USER_IDS في Render</p>
+    <p id="gateLinkRow" hidden><a id="gateLink" href="/?signin=1">تسجيل الدخول</a></p>
+    <p id="gateRetryRow" hidden><button id="gateRetry" type="button">أعد المحاولة</button></p>
+  </section>
+
+  <div id="report" hidden>
+    <section class="card" aria-labelledby="hAnthropic">
+      <h2 id="hAnthropic">رصيد Anthropic</h2>
+      <div id="anthropic"></div>
+      <form id="balanceForm" class="balance-form" novalidate>
+        <h3>تحديث الرصيد</h3>
+        <p class="subtle">انسخ الرصيد كما تعرضه صفحة الفوترة في Claude Console، ووقت قراءتك له.</p>
+        <div class="fields">
+          <label for="balanceUsd">الرصيد بالدولار
+            <input id="balanceUsd" name="balance_usd" type="text" inputmode="decimal" autocomplete="off" dir="ltr" placeholder="0.00" required>
+          </label>
+          <label for="balanceAsOf">وقت قراءته
+            <input id="balanceAsOf" name="as_of" type="datetime-local" required>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button id="balanceSave" type="submit">حفظ الرصيد</button>
+          <a id="billingLink" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener noreferrer">صفحة الفوترة في Claude Console ↗</a>
+        </div>
+        <p id="balanceStatus" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="hDesigner">
+      <h2 id="hDesigner">صرف المصمم الذكي (من سجلّنا)</h2>
+      <div id="designer"></div>
+    </section>
+
+    <section class="card" aria-labelledby="hPhotoreal">
+      <h2 id="hPhotoreal">الصور الواقعية</h2>
+      <div id="photoreal"></div>
+    </section>
+
+    <section class="card" aria-labelledby="hUsage">
+      <h2 id="hUsage">الاستخدام</h2>
+      <div id="usage"></div>
+    </section>
+
+    <section class="card" aria-labelledby="hSettings">
+      <h2 id="hSettings">الإعدادات الحالية</h2>
+      <div id="settings"></div>
+    </section>
+
+    <section class="card" aria-labelledby="hAlerts">
+      <h2 id="hAlerts">آخر تنبيه من مزوّدي الخدمة</h2>
+      <div id="alerts"></div>
+    </section>
+
+    <p id="generated" class="subtle"></p>
+  </div>
+</main>
+</body>
+</html>

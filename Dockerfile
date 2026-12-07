@@ -74,6 +74,9 @@ COPY acs_drawing_text.py acs_report_facts.py ./
 COPY acs_designer_draw.py ./
 # AI photoreal stills of the 3D view (fal.ai queue; FAL_KEY in Render's environment).
 COPY acs_photoreal.py ./
+# The owner's private admin page (/admin/overview, /admin/balance): the Anthropic
+# balance estimate (ACS_ANTHROPIC_ADMIN_KEY in Render's environment) and usage.
+COPY acs_admin.py ./
 # One villa or house: its confirmed program and livability checks (review and layout repair).
 COPY acs_villa_program.py ./
 # A confirmed per-floor program: its manifest, per-floor checks and target sizes, and its fallback.

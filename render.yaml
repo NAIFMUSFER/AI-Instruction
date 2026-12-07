@@ -28,6 +28,18 @@ services:
       # API key. Unset = the button says «الخدمة غير مفعّلة بعد». Never sent to a browser.
       - key: FAL_KEY
         sync: false
+      # The owner's private admin page (public/admin/, acs_admin): comma-separated
+      # Supabase account ids that may open it. Ids only: «*» and anything else are
+      # ignored. Empty = nobody; every admin route answers 404. The database keeps its
+      # own list (acs_private.acs_admin_accounts) for the report it returns.
+      - key: ACS_ADMIN_USER_IDS
+        sync: false
+      # An Anthropic Admin key (Claude Console > Settings > Admin keys) for the
+      # Cost API: what was spent since the balance the owner entered. Read only by
+      # the server; never returned, logged or sent to a browser. Unset = the page
+      # says how to add it. Not the generation key.
+      - key: ACS_ANTHROPIC_ADMIN_KEY
+        sync: false
 
       # F-25: بلا هذا يبقى ACS_ENV = "development" على الخادم الحيّ، فتُطبَع
       # آثار الاستدعاء كاملةً في السجلّ عند كل عطل غير معالَج (acs_logging
