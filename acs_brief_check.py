@@ -460,23 +460,50 @@ def _parking(reader):
                 return
 
 
-_DOCKS = (
-    (re.compile(_B + r"[وب]?" + COUNT + r"\s+(?:ارصفه|رصيف|ابواب\s+تحميل)" + _E), None),
-    (re.compile(_B + r"[وب]?(?:لل|ال)ارصفه\s+(?:ال)(?P<n>" + _WORD + r")" + _E), None),
-    (re.compile(_B + r"[وب]?رصيف(?:ي|ين|ان)" + _E), 2),
-)
+# Docks are read by use with warehouse_planning's reader (one reader for the review
+# row and the warehouse's own blocking finding). Owner's AI-designer warehouse
+# 2026-12-06: «ورصيفان للاستلام ورصيفان للشحن» is four docks, two of each; the row
+# was 2 (its two numbers were alike, so one was kept) and blocked a design that
+# drew all four. The row's ``expected`` is the total and ``by_use`` the counts by
+# use when the brief gives them; a total the brief states that is not their sum is
+# the owner's own words disagreeing: the row is told, never blocking (_measure).
+DOCK_USE_AR = {"receiving": "للاستلام", "shipping": "للشحن"}
+_DOCK_USE_NAME = {"receiving": "أرصفة الاستلام", "shipping": "أرصفة الشحن"}
+
+
+def dock_uses(row):
+    """The counts by use («receiving», «shipping») a dock row holds, else {}."""
+    value = row.get("by_use") if isinstance(row, dict) else None
+    if not isinstance(value, dict):
+        return {}
+    from warehouse_planning import DOCK_USES
+    return {use: value[use] for use in DOCK_USES if type(value.get(use)) is int and value[use] >= 0}
+
+
+def _dock_split(uses):
+    return " و".join("%d %s" % (n, DOCK_USE_AR[use]) for use, n in uses.items())
+
+
+def dock_shown(total, uses):
+    """«4 (2 للاستلام و2 للشحن)»; a total that is not the sum of its uses says both."""
+    if not uses:
+        return str(total)
+    if sum(uses.values()) == total:
+        return "%s (%s)" % (total, _dock_split(uses))
+    return "%s (وفي وصفك أيضًا %s، ومجموعها %d)" % (total, _dock_split(uses), sum(uses.values()))
 
 
 def _docks(reader):
-    found = []
-    for pattern, value in _DOCKS:
-        for m in pattern.finditer(reader.low):
-            n = value or _count(m.group("n"))
-            if n:
-                found.append((m.start(), m.end(), n))
-    if found and len({n for _, _, n in found}) == 1:
-        s, e, n = min(found)
-        reader.add("stated_dock_count", s, e, "عدد أرصفة التحميل", str(n), n)
+    from bisect import bisect_left
+    from warehouse_planning import brief_docks
+    found = brief_docks(reader.brief)
+    if not found or not found["total"]:
+        return
+    a, b = found["span"]
+    start, end = bisect_left(reader.where, a), bisect_left(reader.where, b)
+    uses = found["by_use"]
+    reader.add("stated_dock_count", start, end, "عدد أرصفة التحميل", dock_shown(found["total"], uses), found["total"],
+               by_use=dict(uses) if uses else None)
 
 
 def _clear_height(reader):
@@ -777,14 +804,33 @@ def _pools(model):
     return [r for r in out if r]
 
 
-def _docks_of(model):
-    count = 0
+def _dock_groups(model):
+    """[(dock group, its room, its count)] of every occupied storey."""
+    out = []
     for _, room in _rooms(model):
         for dock in room.get("docks") or []:
             if isinstance(dock, dict):
                 n = dock.get("count", 1)
-                count += n if type(n) is int and n >= 0 else 1
-    return count
+                out.append((dock, room, n if type(n) is int and n >= 0 else 1))
+    return out
+
+
+def _docks_of(model):
+    return sum(n for _, _, n in _dock_groups(model))
+
+
+def docks_by_use(model):
+    """{use: count} of the design's docks when every dock group says its use (its
+    own ``use``, or its room's role or name: warehouse_planning.dock_use), else None."""
+    from warehouse_planning import DOCK_USES, dock_use
+    out = dict.fromkeys(DOCK_USES, 0)
+    groups = _dock_groups(model)
+    for dock, room, n in groups:
+        use = dock_use(dock, room)
+        if use is None:
+            return None
+        out[use] += n
+    return out if groups else None
 
 
 def _present(model, key):
@@ -992,10 +1038,21 @@ def _measure(model, row, used, brief):
         return "mismatch", "المسبح: طلبتَ %s، وفي التصميم %s." % (
             row.get("shown"), "، ".join(_pair(*p[2:]) for p in pools[:3])), None
     if metric == "stated_dock_count":
-        found = _docks_of(model)
-        if found == expected:
-            return "ok", "", found
-        return "mismatch", "أرصفة التحميل: طلبتَ %s، وفي التصميم %d." % (expected, found), found
+        found, uses = _docks_of(model), dock_uses(row)
+        if uses and sum(uses.values()) != expected:
+            # «4 أرصفة: رصيف للاستلام ورصيفين للشحن»: his own words disagree; told, not blocking.
+            return "note", ("أرصفة التحميل: عددها في وصفك %s، ومجموع ما ذكرته لكل استخدام %d (%s)، وفي التصميم %d. "
+                            "حدّد العدد الذي تريده؛ هذه ملاحظة لا تمنع الاعتماد." % (
+                                expected, sum(uses.values()), _dock_split(uses), found)), found
+        if found != expected:
+            return "mismatch", "أرصفة التحميل: طلبتَ %s، وفي التصميم %d." % (
+                dock_shown(expected, uses) if uses else expected, found), found
+        built = docks_by_use(model) if uses else None
+        wrong = [(use, n, built[use]) for use, n in uses.items() if built is not None and built[use] != n]
+        if wrong:
+            return "mismatch", " ".join("%s: طلبتَ %d، وفي التصميم %d." % (_DOCK_USE_NAME[use], n, have)
+                                        for use, n, have in wrong), found
+        return "ok", "", found
     if metric == "stated_clear_height_m":
         walls = [r.get("wall_h") for _, r in _rooms(model) if _num(r.get("wall_h"))] + \
                 ([model["wall_h"]] if _num(model.get("wall_h")) else [])
