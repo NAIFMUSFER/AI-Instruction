@@ -1355,7 +1355,9 @@ function structRenderItems(struct){
       topSrc='display_fallback'; }
     let cx=f.x, cz=f.z;
     if(f.outline){ const o=f.outline;
-      cx=o[0]+o[2]/2.0; cz=o[1]+o[3]/2.0; w=o[2]; d=o[3]; src='model'; }
+      cx=o[0]+o[2]/2.0; cz=o[1]+o[3]/2.0; w=o[2]; d=o[3];
+      /* the outline gives the plan size, not the thickness: none given, it is drawn (review 91) */
+      src=(f.thickness_m.value!==null)?'model':'display_fallback'; }
     items.push({name:'STRUCT|FOUNDATION|'+f.id, kind:'FOUNDATION', id:f.id,
       cx:cx, cy:top-t/2.0, cz:cz, ex:w, ey:t, ez:d,
       geometry_source:(topSrc==='model')?src:'display_fallback',

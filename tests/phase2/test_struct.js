@@ -160,6 +160,14 @@ console.log('\n== §6 — DISPLAY FALLBACK IS NEVER STRUCTURAL DATA ==');
         .every(i=>i.geometry_source==='model'));
   chk('a fallback never appears in the rule inputs',
       structRuleInputs(w)[w.columns[0].id]['structural.column.section_width']===null);
+  /* review 91: an outline gives a pad's plan, not its thickness */
+  { const pads=structRenderItems(S('pad_outline_struct')).filter(i=>i.kind==='FOUNDATION');
+    const po=pads.filter(i=>i.id==='bld_0.PO')[0], pt=pads.filter(i=>i.id==='bld_0.PT')[0];
+    chk('a pad drawn from its outline with no thickness is labelled display_fallback',
+        po.geometry_source==='display_fallback'&&po.ey===0.5&&po.ex===2&&po.ez===2,
+        JSON.stringify(po));
+    chk('a pad with its outline and its thickness is model geometry',
+        pt.geometry_source==='model'&&pt.ey===0.6, JSON.stringify(pt)); }
   chk('the spec states the fallback policy in writing',
       /DISPLAY GEOMETRY IS NOT STRUCTURAL DESIGN/.test(ACS_STRUCT_SPEC.display_fallback_note));
   chk('compiling does not write the fallback back into the model',

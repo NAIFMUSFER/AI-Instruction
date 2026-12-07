@@ -1032,7 +1032,9 @@ def render_items(struct):
             top_src = "display_fallback"
         if f["outline"]:
             o = f["outline"]
-            cx, cz, w, d, src = o[0] + o[2] / 2.0, o[1] + o[3] / 2.0, o[2], o[3], "model"
+            cx, cz, w, d = o[0] + o[2] / 2.0, o[1] + o[3] / 2.0, o[2], o[3]
+            # the outline gives the plan size, not the thickness: none given, it is drawn (review 91)
+            src = "model" if f["thickness_m"]["value"] is not None else "display_fallback"
         else:
             cx, cz = f["x"], f["z"]
         items.append({"name": "STRUCT|FOUNDATION|%s" % f["id"], "kind": "FOUNDATION", "id": f["id"],
