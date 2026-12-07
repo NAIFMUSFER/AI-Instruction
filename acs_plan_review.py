@@ -868,7 +868,11 @@ class PlanWorkspace:
         rev = self.get(revision_id)
         model = rev.model
         geometry_issues, metrics = _geometry(model)
-        program_issues = _program(model, rev.brief, json.loads(rev.requirements_json))
+        # The rows as the review holds them (acs_brief_check.current_rows): a brief row
+        # whose number is not what its own words say is held to its words. Shown and
+        # checked only; the stored rows, and so the version's hashes, do not change.
+        from acs_brief_check import current_rows
+        program_issues = _program(model, rev.brief, current_rows(json.loads(rev.requirements_json), rev.brief))
         # Every number the owner's brief states, against the plan (review
         # 2026-12-01 #1, acs_brief_check): a difference blocks, the rest are notes.
         brief_notes = []
@@ -954,11 +958,13 @@ class PlanWorkspace:
         # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
         # a plan read from the owner's file that no drawn door reaches, block.
         # #6: a stair room too small for its stair, or a flight drawn narrower, is told.
+        # Round 6: a back yard the brief asked for with no ground-floor door onto it is told.
         if not geometry_issues:
             from acs_residential_access import entry_findings
             from acs_life_safety import stair_advisories
+            from acs_plot_rules import back_yard_note
             issues.extend(entry_findings(model, transcription))
-            advisories = advisories + stair_advisories(model)
+            advisories = advisories + stair_advisories(model) + back_yard_note(model, rev.brief)
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.
         # Malformed geometry already blocks; the dwelling is then not read.

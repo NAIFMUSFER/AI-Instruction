@@ -692,6 +692,69 @@ class TheClientsStatedPlotAndFloors(unittest.TestCase):
         self.assertTrue(S.workspace(store, PROJECT, ACTOR).review(rid)["can_approve"])
 
 
+class AStatedNumberIsWhatItsWordsSay(unittest.TestCase):
+    """Round 6: a stated row was taken as sent, its words only looked for in the
+    brief, so a row of 2 storeys quoting «٤ أدوار» held the design to 2. A row
+    whose number is not one its own words state is read again from them, or, when
+    they state several, left out for the brief to be read (acs_brief_check.
+    held_to_its_words), whether the page sends it or a version stored it."""
+
+    BRIEF = "عمارة سكنية من ٤ أدوار على أرض ٢٠×٣٠ م."
+
+    def row(self, metric, words, expected, brief=None):
+        brief = brief or self.BRIEF
+        start = brief.index(words)
+        return {"id": "stated-" + metric, "metric": metric, "expected": expected, "source": "requested",
+                "source_id": "brief:text", "evidence": words,
+                "source_span": {"start": start, "end": start + len(words)}, "confirmed": True}
+
+    def command(self, rows, brief=None):
+        return {"action": "design", "job_id": JOB, "brief": brief or self.BRIEF, "expected_head": None,
+                "confirmed": True, "requirements": rows}
+
+    def test_a_storey_count_its_words_do_not_say_is_read_from_them(self):
+        out = DW.design_command(self.command([self.row("level_count", "٤ أدوار", 2)]))
+        self.assertEqual([(r["metric"], r["expected"], r["evidence"]) for r in out["requirements"]],
+                         [("level_count", 4, "٤ أدوار")])
+        held = DW.held_rows({"action": "design_rows", "brief": self.BRIEF,
+                             "requirements": [self.row("level_count", "٤ أدوار", 2)]})
+        self.assertIn({"label": "عدد الأدوار", "shown": "4"}, held)
+
+    def test_words_stating_several_numbers_leave_the_brief_to_be_read(self):
+        out = DW.design_command(self.command([self.row("site_width_m", "أرض ٢٠×٣٠ م", 25)]))
+        self.assertEqual(out["requirements"], [])
+        rows = D.requirements_for(None, out["requirements"], self.BRIEF)
+        self.assertEqual([(r["metric"], r.get("sides")) for r in rows if "plot" in r["metric"] or "site" in r["metric"]],
+                         [("stated_plot_m", [20.0, 30.0])])
+
+    def test_a_number_its_words_say_is_kept_as_sent(self):
+        for row in (self.row("level_count", "٤ أدوار", 4), self.row("site_width_m", "أرض ٢٠×٣٠ م", 20)):
+            with self.subTest(metric=row["metric"]):
+                self.assertEqual(DW.design_command(self.command([row]))["requirements"], [row])
+        brief = "مستودع.\nعرض الموقع (م): 2000 سم"
+        row = dict(self.row("site_width_m", "عرض الموقع (م): 2000 سم", 20, brief), source_id="brief:form")
+        self.assertEqual(DW.design_command(self.command([row], brief))["requirements"], [row])
+
+    def test_a_stored_row_is_held_to_its_own_words(self):
+        """A version that stored «عدد الأدوار 5» quoting «٣ أدوار» is reviewed against 3,
+        the villa's own storeys; nothing stored changes."""
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = SQLitePlanStore(Path(temp.name) / "p.sqlite3")
+        db.create_project(PROJECT, owner_id=ACTOR)
+        store = SQLitePlanStoreAdapter(db)
+        brief = "فيلا سكنية من ٣ أدوار."
+        stored = [self.row("level_count", "٣ أدوار", 5, brief)]
+        ws = S.workspace(store, PROJECT, ACTOR)
+        rev = ws.propose(D.normalise_building(json.loads(VILLA)), brief=brief, requirements=stored,
+                         expected_head=None, note="stored")
+        store.save_revision(PROJECT, actor_id=ACTOR, revision=rev, expected_head=None)
+        self.assertNotIn("stated-level_count", {i.get("requirement_id") for i in ws.review(rev.id)["issues"]})
+        view = S.view(store, PROJECT, ACTOR)
+        self.assertEqual([(r["id"], r["expected"]) for r in view["requirements"]], [("stated-level_count", 3)])
+        self.assertEqual(json.loads(S.workspace(store, PROJECT, ACTOR).get(rev.id).requirements_json), stored)
+
+
 class Http(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         D._UPLOADED.clear()

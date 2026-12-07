@@ -1,0 +1,15 @@
+{
+  "_source": "Owner's decision (round 6): «تحميل وتفريغ» / «تحميل/تفريغ» said together are a dock count with no side; «تفريغ» alone is receiving; «تحميل» alone is a dock count with no side, except where the brief also gives a receiving count of its own and no shipping count, where it is the shipping side. Every reader of a brief's docks reads these cases alike: warehouse_planning.brief_docks (the review row, tests/remediation/test_dock_count_by_use.py), public/app/core/brief-program.mjs and public/app/core/viewer.js (tests/remediation/test_dock_words.mjs). receiving / shipping are null for a count with no side.",
+  "cases": [
+    {"brief": "مستودع فيه ٤ أرصفة تحميل وتفريغ", "total": 4, "receiving": null, "shipping": null},
+    {"brief": "مستودع فيه ٤ أرصفة تحميل/تفريغ", "total": 4, "receiving": null, "shipping": null},
+    {"brief": "مستودع فيه ٤ أرصفة للتحميل والتفريغ", "total": 4, "receiving": null, "shipping": null},
+    {"brief": "مستودع فيه ٢ أرصفة تفريغ وتحميل", "total": 2, "receiving": null, "shipping": null},
+    {"brief": "مستودع فيه ٣ أرصفة تفريغ", "total": 3, "receiving": 3, "shipping": null},
+    {"brief": "مستودع فيه ٤ أرصفة تحميل", "total": 4, "receiving": null, "shipping": null},
+    {"brief": "مستودع فيه ٣ أرصفة استلام و٢ أرصفة تحميل", "total": 5, "receiving": 3, "shipping": 2},
+    {"brief": "مستودع فيه ٣ أرصفة تفريغ و٢ أرصفة تحميل", "total": 5, "receiving": 3, "shipping": 2},
+    {"brief": "مستودع فيه ٣ أرصفة استلام من الشمال و٢ أرصفة تحميل من الجنوب", "total": 5, "receiving": 3, "shipping": 2},
+    {"brief": "مستودع فيه ٢ أرصفة استلام و٢ أرصفة شحن", "total": 4, "receiving": 2, "shipping": 2}
+  ]
+}
