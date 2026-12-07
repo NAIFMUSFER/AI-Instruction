@@ -755,6 +755,42 @@ class AStatedNumberIsWhatItsWordsSay(unittest.TestCase):
         self.assertEqual(json.loads(S.workspace(store, PROJECT, ACTOR).get(rev.id).requirements_json), stored)
 
 
+class APlansPdfThatCannotBeRead(unittest.TestCase):
+    """Review 57: a plans.pdf ACS could not read told the owner no section was delivered."""
+    NO_SECTION = "لا يوجد مقطع رأسي للمبنى بين ملفات هذا التصميم؛ سلّم المصمم المخططات والمجسّم فقط."
+    UNCHECKED = "تعذّر على ACS فحص ملف المخططات PDF، فلم يتحقق من وجود مقطع رأسي للمبنى فيه؛ افتح الملف للتأكد."
+
+    def review(self, files, fail=False):
+        def download(session, file_id, client, **kw):
+            if fail and file_id == "pdf":
+                raise TimeoutError("download timed out")
+            return None, b"# report\n" if file_id == "rep" else b"%PDF-1.4\n%%EOF\n"
+        with patch.object(DW.D, "outputs", lambda *a, **k: files), patch.object(DW.D, "download", download), \
+                patch.object(DW, "_log", lambda *a, **k: None):
+            return DW.review_deliverables("s", "p", {"floors": {}, "levels": []}, None)
+
+    def test_an_unread_pdf_leaves_the_section_unknown_and_says_so(self):
+        report = {"filename": "outputs/report.md", "file_id": "rep", "size_bytes": 10}
+        over = {"filename": "outputs/plans.pdf", "file_id": "pdf", "size_bytes": DW.PDF_REVIEW_MAX_BYTES + 1}
+        timed_out = dict(over, size_bytes=1000)
+        for files, fail in (([report, over], False), ([report, timed_out], True)):
+            found = self.review(files, fail)
+            self.assertEqual((found["section"], found["drawings"], found.get("pdf_unread")), (None, None, True))
+            notes = DW.review_notes(found)
+            self.assertNotIn(self.NO_SECTION, notes)
+            self.assertEqual(notes[-1], self.UNCHECKED)
+        # A section image settles it whatever the PDF; no PDF and no image is no section.
+        image = {"filename": "outputs/renders/section_1.png", "file_id": "png", "size_bytes": 10}
+        found = self.review([report, over, image])
+        self.assertIs(found["section"], True)
+        self.assertFalse({self.NO_SECTION, self.UNCHECKED} & set(DW.review_notes(found)))
+        found = self.review([report])
+        self.assertIs(found["section"], False)
+        self.assertEqual(DW.review_notes(found)[-1], self.NO_SECTION)
+        # A review whose files could not be listed says nothing it does not know.
+        self.assertEqual(DW.review_notes({"report": None, "drawings": None, "section": None}), [])
+
+
 class Http(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         D._UPLOADED.clear()
@@ -1198,9 +1234,12 @@ class Http(unittest.IsolatedAsyncioTestCase):
         await self.design()
         self.api.finish(self.table.rows[JOB]["checkpoint"]["session_id"])
         status, body = await self.poll()
+        # The fake's plans.pdf («%PDF-1.7 plans») is no PDF ACS can read, and no section
+        # image was delivered: whether a section exists is unknown, not «none» (review 57).
+        # A design whose files hold no section says so: APlansPdfThatCannotBeRead.
         self.assertEqual(body["job"]["notices"], [
             "لم يسلّم المصمم تقرير التصميم.",
-            "لا يوجد مقطع رأسي للمبنى بين ملفات هذا التصميم؛ سلّم المصمم المخططات والمجسّم فقط."])
+            "تعذّر على ACS فحص ملف المخططات PDF، فلم يتحقق من وجود مقطع رأسي للمبنى فيه؛ افتح الملف للتأكد."])
 
     async def test_the_projects_running_design_is_in_its_state_for_any_device(self):
         with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):

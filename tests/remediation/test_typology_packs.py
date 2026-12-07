@@ -581,6 +581,25 @@ class HotelViolations(unittest.TestCase):
         F.connect(rooms(b, 'guest'), 'bath_s0', 'corridor', 0.8)
         self.assertIn('HOTEL_BATHROOM_SHARED', codes(HOTEL, b, self.OPT)[0])
 
+    def test_two_guest_rooms_sharing_one_bathroom(self):
+        # Review 73: two rooms of one unit_id with doors into one bathroom passed:
+        # the bathroom was each room's own and its area counted for both.
+        def shared(with_doors):
+            b = F.hotel()
+            u = rooms(b, 'guest')
+            u['room_n1']['unit_id'] = 'n0'
+            b['floors']['guest']['rooms'] = [r for r in b['floors']['guest']['rooms'] if r['id'] != 'bath_n1']
+            F.connect(rooms(b, 'guest'), 'bath_n0', 'room_n1', 0.8)
+            blocking = HOTEL.check(b if with_doors else no_doors(b), self.OPT)[0]
+            return ({tuple(f['room_ref']) for f in blocking if f['code'] == 'HOTEL_BATHROOM_SHARED'},
+                    {tuple(f['room_ref']) for f in blocking if f['code'] == 'HOTEL_ROOM_SMALL'})
+        for with_doors in (True, False):
+            baths, small = shared(with_doors)
+            self.assertEqual(baths, {('guest', 'bath_n0')}, with_doors)
+            self.assertEqual(small, {('guest', 'room_n0'), ('guest', 'room_n1')}, with_doors)
+        # Each room with its own bathroom is still whole (23.76 + 7.2 m2 >= 30 m2).
+        self.assertFalse({'HOTEL_BATHROOM_SHARED', 'HOTEL_ROOM_SMALL'} & codes(HOTEL, F.hotel(), self.OPT)[0])
+
     def test_room_below_its_class(self):
         self.assertIn('HOTEL_ROOM_SMALL', codes(HOTEL, F.hotel(), dict(self.OPT, room_min_m2=35))[0])
         self.assertEqual(HOTEL.room_min_m2({'stars': 3}), 22.0)
@@ -614,6 +633,15 @@ class RemainingChecks(unittest.TestCase):
         b = no_doors(F.office())
         rooms(b, 'typical')['stairs_b']['core_id'] = 'core_x'
         self.assertIn('CORE_MISSING_ON_STOREY', codes(OFFICE, b, F.OPTIONS['office'])[0])
+        # Review 85: two storeys that reuse one template are two storeys.
+        b = no_doors(F.office())
+        b['levels'] = [dict(level, template='typical') for level in b['levels'] if level.get('kind') != 'roof']
+        self.assertEqual(len(b['levels']), 2)
+        self.assertNotIn('CORE_STAIRS_MISSING', codes(OFFICE, b, F.OPTIONS['office'])[0])
+        for rid in ('stairs_a', 'stairs_b'):
+            rooms(b, 'typical')[rid]['role'] = 'storage'
+        self.assertIn('CORE_STAIRS_MISSING', codes(OFFICE, b, F.OPTIONS['office'])[0])
+        self.assertEqual([f['storey'] for f in C.core_findings(b)], [0])
 
     def test_exits_too_close_without_sprinklers(self):
         b = no_doors(F.office())

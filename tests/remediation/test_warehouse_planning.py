@@ -100,6 +100,50 @@ class DockLayout(unittest.TestCase):
         advice = WP.check(out, [req('dock_count', 30)])
         self.assertIn('WAREHOUSE_DOCK_FRONTAGE_SHORT', codes(advice))
 
+    def test_a_planner_count_over_a_short_face_is_held_to_its_capacity(self):
+        # Review 25 (G09): 8 docks planned on an 8 m face and 5 confirmed became 5
+        # doors 1.6 m apart, each overlapping the next by 1.4 m.
+        b = model(site=(40, 40), rooms=[('receiving', [0, 0, 8, 20]), ('shipping', [8, 20, 30, 20])])
+        intents = [{'template': 'ground', 'room': 'receiving', 'edge': 'N', 'count': 8}]
+        out, notes = WP.layout_docks(b, [req('dock_count', 5)], intents)
+        docks = [(rid, d) for rid, r in rooms(out).items() for d in r.get('docks', [])]
+        self.assertEqual(sum(d['count'] for _, d in docks), 5, 'the rest goes to the frontage left')
+        self.assertEqual([(rid, d['count']) for rid, d in docks], [('receiving', 2), ('shipping', 3)])
+        for rid, d in docks:
+            self.assertGreaterEqual(d['pitch'], WP.DOCK_PITCH_MIN)
+            self.assertGreaterEqual(d['offset'] - d['width'] / 2, 0)
+            self.assertLessEqual(d['offset'] + d['pitch'] * (d['count'] - 1) + d['width'] / 2, rooms(out)[rid]['rect'][2])
+        self.assertEqual(WP.docks_not_fitting(out), [])
+        # With no other frontage the face keeps what it holds and the shortfall is said.
+        alone = model(site=(40, 40), rooms=[('receiving', [0, 0, 8, 20]), ('storage', [8, 0, 30, 20])])
+        out, notes = WP.layout_docks(alone, [req('dock_count', 5)], intents)
+        self.assertEqual([(d['count'], d['pitch']) for d in rooms(out)['receiving']['docks']], [(2, 4.0)])
+        self.assertTrue(any(n.startswith('تنبيه:') and '5' in n for n in notes), notes)
+        ws = PlanWorkspace(verifier=S.existing_geometry_verifier)
+        rev = ws.propose(out, brief='synthetic', requirements=[req('dock_count', 5)], expected_head=None, note='t')
+        result = ws.review(rev.id)
+        self.assertFalse(result['can_approve'])
+        self.assertIn('REQUIREMENT_MISMATCH', codes(result['issues']))
+
+    def test_dock_doors_a_wall_cannot_hold_block_approval(self):
+        b = model(site=(40, 40), rooms=[('receiving', [0, 0, 8, 20]), ('storage', [8, 0, 30, 20])])
+        rooms(b)['receiving']['docks'] = [
+            {'id': 'dock-n', 'edge': 'N', 'offset': 0.8, 'width': 3.0, 'height': 3.0, 'count': 5, 'pitch': 1.6}]
+        found = WP.blocking_findings(b, None, [req('dock_count', 5)])
+        self.assertEqual([(f['code'], f['severity']) for f in found], [('WAREHOUSE_DOCKS_DO_NOT_FIT', 'error')])
+        self.assertIn('«receiving» على الواجهة الشمالية (عددها 5) لا يتسع لها جدار طوله 8 م', found[0]['message'])
+        ws = PlanWorkspace(verifier=S.existing_geometry_verifier)
+        rev = ws.propose(b, brief='synthetic', requirements=[req('dock_count', 5)], expected_head=None, note='t')
+        result = ws.review(rev.id)
+        self.assertFalse(result['can_approve'])
+        self.assertIn('WAREHOUSE_DOCKS_DO_NOT_FIT', codes(result['issues']))
+        # One door past the wall's end blocks too; doors that fit say nothing.
+        rooms(b)['receiving']['docks'] = [
+            {'id': 'dock-n', 'edge': 'N', 'offset': 2.0, 'width': 3.0, 'height': 3.0, 'count': 2, 'pitch': 5.0}]
+        self.assertEqual(codes(WP.blocking_findings(b, None, [req('dock_count', 2)])), ['WAREHOUSE_DOCKS_DO_NOT_FIT'])
+        rooms(b)['receiving']['docks'][0]['pitch'] = 4.0
+        self.assertEqual(WP.blocking_findings(b, None, [req('dock_count', 2)]), [])
+
     def test_a_template_shared_by_two_storeys_gets_no_docks(self):
         b = model()
         b['levels'].append({'id': 'L1', 'index': 1, 'template': 'ground'})

@@ -860,7 +860,8 @@ def _lifts(typology, templates, instances, rooms, out):
     storeys = sum(instances.values())
     for t in templates:
         present = {role_of(r.get('role')) for r in rooms[t]}
-        if typology == 'hospital' and len(templates) > 1 and 'bed_lift' not in present:
+        # Storeys, not templates: two storeys that reuse one template still need it (review 92).
+        if typology == 'hospital' and storeys > 1 and 'bed_lift' not in present:
             out.append(_finding('HC_BED_LIFT_MISSING', 'error', 'القالب ' + t + ' بلا مصعد أسرّة؛ المستشفى متعدد '
                                 'الأدوار يحتاجه في كل دور.', t))
         elif storeys > LIFT_ABOVE_STOREYS and not present & {'elevator', 'bed_lift'}:

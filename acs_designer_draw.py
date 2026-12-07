@@ -52,6 +52,9 @@ STAMP_EN = "CONCEPT DESIGN - NOT FOR CONSTRUCTION OR PERMIT"
 # The title strip's first line, in Arabic as on the approved sheets (round 5: it read
 # «ACS · AI Construction Studio»); only the brand keeps its letters.
 BRAND_AR = "ACS · استوديو البناء"
+# The two overall dimensions of a floor run from the outer face of its walls, on the
+# PDF sheet and in the DXF block alike (review 94: the DXF gave the wall lines).
+OUTER_DIMS_NOTE = "البعدان الخارجيان من الوجه الخارجي للجدران."
 EDGES = ("N", "S", "E", "W")
 TOL = 0.0025
 SCALES = (50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000, 10000)
@@ -1259,7 +1262,7 @@ def plan_sheet(design, level, cuts, number):
     chained = [dimension_chain(sheet, floor, side) for side in ("S", "W")]
     section_marks(sheet, cuts, box, reach=(14.5, 14.5, 8.0, 8.0))   # out beyond both dimension lines
     sheet.notes += ["الأبعاد بالمتر. مقاس كل فراغ صافٍ بين الأوجه الداخلية لجدرانه، ومساحته صافية.",
-                    "البعدان الخارجيان من الوجه الخارجي للجدران."]
+                    OUTER_DIMS_NOTE]
     if any(chained):
         sheet.notes.append("سلسلة الأبعاد بجانبهما: المقاس الصافي لكل فراغ على ذلك الوجه، وبين الفراغات "
                            "سماكة الجدار (%s م) بلا رقم." % _m(t))
@@ -2150,8 +2153,10 @@ def write_dxf(design, path):
             text(block, "%.1f م²" % (clear_w * clear_d), x + w / 2, z + dd / 2 + high * 0.7, high * 0.8, "A-AREA-IDEN")
             text(block, "%s × %s" % (_m(clear_w), _m(clear_d)), x + w / 2, z + dd / 2 + high * 2.1, high * 0.75, "A-ANNO-DIMS")
         bounds = floor.bounds()
-        dim(block, bounds[0], bounds[2], bounds[3] + 1.4, _m(bounds[2] - bounds[0]) + " م")
-        dim(block, bounds[1], bounds[3], bounds[0] - 1.4, _m(bounds[3] - bounds[1]) + " م", vertical=True)
+        outer = (bounds[0] - t / 2, bounds[1] - t / 2, bounds[2] + t / 2, bounds[3] + t / 2)   # as plan_sheet
+        dim(block, outer[0], outer[2], bounds[3] + 1.4, _m(outer[2] - outer[0]) + " م")
+        dim(block, outer[1], outer[3], bounds[0] - 1.4, _m(outer[3] - outer[1]) + " م", vertical=True)
+        text(block, OUTER_DIMS_NOTE, (outer[0] + outer[2]) / 2, bounds[3] + 1.75, 0.22, "A-ANNO-DIMS", "TOP_CENTER")
         stamp(block, bounds[0], bounds[3] + 2.6, level["name"] + " - " + d.name + " - منسوب " + level_text(level["elev"]))
         space.add_blockref(name, (cursor, 0.0))
         names.append(name)

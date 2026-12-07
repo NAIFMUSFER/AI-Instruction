@@ -394,6 +394,16 @@ class SeededLayoutViolations(unittest.TestCase):
             room(model, t, 'bed_lift')['rect'] = [16, 8.5, 1.6, 5]
         self.assertIn('HC_BED_LIFT_SMALL', self.blocking(model))
 
+    def test_two_storeys_on_one_template_still_need_the_bed_lift(self):
+        # Review 92: the check counted templates, so two storeys that reuse one
+        # template were taken for a single-storey hospital.
+        model = hospital()
+        room(model, 'ward', 'bed_lift')['role'] = 'elevator'
+        model['levels'] = [{'index': i, 'id': 'L%d' % i, 'template': 'ward'} for i in range(2)]
+        self.assertIn('HC_BED_LIFT_MISSING', self.blocking(model))
+        model['levels'] = model['levels'][:1]
+        self.assertNotIn('HC_BED_LIFT_MISSING', self.blocking(model))
+
     def test_a_clinic_over_two_storeys_needs_a_lift(self):
         model = clinic()
         model['levels'] = [{'index': i, 'id': 'L%d' % i, 'template': 'ground'} for i in range(3)]

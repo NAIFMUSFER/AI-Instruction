@@ -212,6 +212,9 @@ def check(building, options=None):
         for unit, members in units.items():
             beds = [k for k in members if C.role(rooms[k]) in GUEST_ROLES]
             baths = [k for k in members if C.role(rooms[k]) == 'bathroom']
+            # A bathroom two guest rooms of the unit reach is shared: it is neither
+            # room's own and its area counts for neither (review 73).
+            served = {b: [k for k in beds if b in links[k]] for b in baths}
             for k in beds:
                 r = rooms[k]
                 if unit is None:
@@ -224,7 +227,7 @@ def check(building, options=None):
                     out.append(C.finding('HOTEL_ROOM_NO_BATHROOM', 'error', C.label(t, r) + 'غرفة النزلاء بلا حمام خاص '
                         + ('يُدخل إليه منها.' if doors else 'يلاصقها.'), 'code', 'IPC2015_T403.1', template=t, room=r,
                         fix='add an en-suite bathroom with unit_id ' + str(unit)))
-                total = C.area(r) + sum(C.area(rooms[b]) for b in own)
+                total = C.area(r) + sum(C.area(rooms[b]) for b in own if len(served[b]) == 1)
                 need = SUITE_MIN_M2 if C.role(r) == 'suite' else minimum
                 if total < need - C.EPS:
                     out.append(C.finding('HOTEL_ROOM_SMALL', 'error', C.label(t, r) + 'مساحة الغرفة مع حمامها '
@@ -234,7 +237,7 @@ def check(building, options=None):
             for b in baths:
                 bad = [j for j in links[b] if C.role(rooms[j]) not in GUEST_ROLES
                        or rooms[j].get('unit_id') != rooms[b].get('unit_id')] if doors else []
-                if bad or (unit is None):
+                if bad or (unit is None) or len(served[b]) > 1:
                     out.append(C.finding('HOTEL_BATHROOM_SHARED', 'error', C.label(t, rooms[b]) + 'حمام الغرفة يجب أن '
                         'يُدخل إليه من غرفته وحدها وبنفس unit_id.', 'program', 'MT_HOTEL_CRITERIA', template=t,
                         room=rooms[b], fix='en-suite bathroom opens only into its own room'))

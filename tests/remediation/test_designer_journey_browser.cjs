@@ -614,9 +614,11 @@ async function creditMidRun(page){
 // Live QA 2026-11-29: the warehouse stopped at its budget before the grader
 // finished, its report described an earlier iteration (E-6) and no section was
 // delivered (E-12). The design is saved, and ACS says so plainly: when it is
-// saved, above its files, and at the top of the report.
+// saved, above its files, and at the top of the report. The fake's plans.pdf is
+// no PDF ACS can read, so whether it holds a section is told as unknown, not as
+// «no section» (review 57).
 const UNCONFIRMED_BUDGET='توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.';
-const SECTION_MISSING='لا يوجد مقطع رأسي للمبنى بين ملفات هذا التصميم؛ سلّم المصمم المخططات والمجسّم فقط.';
+const SECTION_MISSING='تعذّر على ACS فحص ملف المخططات PDF، فلم يتحقق من وجود مقطع رأسي للمبنى فيه؛ افتح الملف للتأكد.';
 async function filesDisagree(page){
  await newProject(page,'تقرير لا يطابق');
  await page.locator('#cwBrief').fill(BRIEF);

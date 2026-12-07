@@ -622,12 +622,12 @@
         "pct_of_first_party_js": 5.88
       },
       {
-        "bytes": 213439,
+        "bytes": 213593,
         "group": "core",
-        "gzip_bytes": 59389,
+        "gzip_bytes": 59449,
         "loaded": "local-route",
         "path": "public/app/core/disciplines.js",
-        "pct_of_first_party_js": 5.79
+        "pct_of_first_party_js": 5.8
       },
       {
         "bytes": 164478,

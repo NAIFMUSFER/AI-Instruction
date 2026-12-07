@@ -340,7 +340,34 @@ class WhatIsDrawn(unittest.TestCase):
         block = block_of(tiny(rooms))
         self.assertIn("5.75 × 5.50", texts(block, "A-ANNO-DIMS"))
         self.assertIn("31.6 م²", texts(block, "A-AREA-IDEN"))
-        self.assertIn("5.95 م", texts(block, "A-ANNO-DIMS"), "the overall dimension is the wall lines'")
+        # Review 94: the overall dimension runs from the outer faces, as on the PDF (5.95 + 0.20),
+        # no longer on the wall lines (5.95) as this test once expected.
+        self.assertIn("6.15 م", texts(block, "A-ANNO-DIMS"), "the overall dimension is the outer faces'")
+
+    def test_the_overall_dimensions_run_from_the_outer_faces_as_on_the_pdf(self):
+        # Review 94: plans.dxf gave a floor's overall size on its wall lines (8.00 × 6.00) where
+        # the PDF's plan of the same floor gives it from the outer faces (8.20 × 6.20) and says
+        # so. The DXF now gives the PDF's numbers, from face to face, under the same note.
+        from unittest.mock import patch
+        building = tiny([{"id": "room", "name": "غرفة", "role": "bedroom", "rect": [0, 0, 8, 6]}])
+        block = block_of(building)
+        dims = texts(block, "A-ANNO-DIMS")
+        self.assertIn(K.OUTER_DIMS_NOTE, dims)
+        overall = sorted(value for value in dims if value.endswith(" م"))
+        self.assertEqual(overall, ["6.20 م", "8.20 م"])
+        lines = sorted(round(abs(e.dxf.end.x - e.dxf.start.x) + abs(e.dxf.end.y - e.dxf.start.y), 3)
+                       for e in block if e.dxftype() == "LINE" and e.dxf.layer == "A-ANNO-DIMS")
+        self.assertEqual(lines, [0.3] * 4 + [6.2, 8.2], "two ticks a line, from outer face to outer face")
+        design, on_pdf, dimension = K.Design(building), [], K.Sheet.dimension
+
+        def record(sheet, p0, p1, offset, value, cap=2.0):
+            on_pdf.append(value + " م")
+            return dimension(sheet, p0, p1, offset, value, cap)
+
+        with patch.object(K.Sheet, "dimension", record):
+            sheet = K.plan_sheet(design, design.levels[0], [], "1")
+        self.assertEqual(sorted(on_pdf), overall, "the PDF's plan of the same floor")
+        self.assertIn(K.OUTER_DIMS_NOTE, sheet.notes)
 
     def test_a_door_has_a_leaf_and_its_swing(self):
         block = block_of(tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9}])))
