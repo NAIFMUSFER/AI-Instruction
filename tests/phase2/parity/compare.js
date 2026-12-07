@@ -11,7 +11,7 @@ const keys=Array.from(new Set(Object.keys(J).concat(Object.keys(P)))).sort();
 /* عدم الخواء: مقارنة بلا مجموعات ليست نجاحاً بل غياب فحص. لكل طبقة حدّ أدنى
    معلن هو العدد المُنتَج فعلاً اليوم — نقصانه يعني أن جانباً توقّف عن الكتابة
    أو أن ملفّاً قديماً في /tmp قُرئ، وكلاهما فشل لا مرور. */
-const MIN={arch:23,struct:13,mep:13,fls:15,ing:30,occ:27,rev:16,rules:28,
+const MIN={arch:23,struct:14,mep:13,fls:15,ing:30,occ:27,rev:16,rules:28,
   dist:26,coord:20};
 if(!layer||!(layer in MIN)){
   console.log('✗ unknown parity layer: '+layer+' — declare its minimum in MIN');

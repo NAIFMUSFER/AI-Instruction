@@ -5,6 +5,7 @@ all remaining written constraints still go through the normal proposal/review.
 """
 import re
 import acs_apartment_quality as Q
+from acs_brief_check import NEGATION
 import acs_plan_chunks as PC
 
 ROLES = ('bedroom', 'living', 'kitchen', 'bathroom', 'majlis')
@@ -122,9 +123,11 @@ def manifest(brief, requirements, plot=None):
     if any(metric == 'room_count' and role not in ROLES for metric,role in by_key):
         return None
     # A negated/conditional elevator request needs interpretation, not a guess.
-    negative = r'(?<!\w)(?:بدون|بلا|لا|ليس|اذا|ان|او|غير|اختياري|no|not|without|if|unless|optional)(?!\w)'
+    # The negation words are acs_brief_check's, in the dialect too (review 51: «ما أبي مصعد»
+    # and «مو لازم مصعد» planned a lift).
+    negative = r'(?<!\w)(?:' + NEGATION + r'|اذا|ان|او|غير|اختياري|not|if|unless|optional)(?!\w)'
     core = r'(?:مصعد|\belevator\b|\blift\b)'
-    if re.search(negative+r'.{0,20}'+core+'|'+core+r'.{0,20}'+negative, normalized, re.I):
+    if re.search(negative+r'.{0,20}'+core+'|'+core+r'.{0,20}'+negative, Q._norm(normalized), re.I):
         return None
     elevator = bool(re.search(r'مصعد|\belevator\b|\blift\b', normalized, re.I))
     # Four or more storeys get a lift unless the brief rules it out (a stated

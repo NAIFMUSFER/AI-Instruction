@@ -38,6 +38,8 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   for (const kind of ['input', 'change']) card.addEventListener(kind, e => e.stopPropagation());
 
   let program = null, confirmed = false, confirmedKey = null, source = null, readBrief = null, jobId = null, startedAt = 0, timer = null, ticker = null;
+  // Review 37: the brief the running read was sent; its card belongs to that text, not to the text when it returns.
+  let sentBrief = null;
   const value = id => $(id)?.value ?? '';
   const number = text => {const t = normalizeNumberText(text); return t === '' ? null : Number(t);};
   const save = () => {if (program) store.set(storageKey(), {program, confirmed, key:confirmedKey, source, brief:readBrief});};
@@ -292,7 +294,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     smart.disabled = on; smart.setAttribute('aria-busy', String(on));
     clearInterval(ticker); ticker = on ? setInterval(() => {if (jobId) say('جارٍ قراءة الوصف بالذكاء الاصطناعي… ' + elapsed() + ' — يمكنك متابعة الكتابة أو مغادرة الصفحة؛ نتابع الطلب نفسه.');}, 1000) : null;
   }
-  function finishJob() {clearTimeout(timer); timer = null; jobId = null; store.drop(jobKey()); reading(false);}
+  function finishJob() {clearTimeout(timer); timer = null; jobId = null; sentBrief = null; store.drop(jobKey()); reading(false);}
   function fallback(code, message) {
     finishJob();
     const reason = typeof message === 'string' && message.length <= 300 && /[؀-ۿ]/.test(message) ? message : READ_FAILURES[code] || 'تعذّرت القراءة الذكية الآن.';
@@ -303,9 +305,9 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     // An answer about no job or another job: keep following this one, never resend.
     if (!job || job.id !== jobId) {if (jobId) {clearTimeout(timer); timer = setTimeout(poll, POLL_MS);} return;}
     if (job.state === 'SUCCEEDED') {
-      const took = elapsed(); finishJob();
+      const took = elapsed(), sent = sentBrief; finishJob();
       if (!job.program || job.program.schema !== SCHEMA) return fallback('BRIEF_PROGRAM_INVALID');
-      program = clone(job.program); confirmed = false; confirmedKey = null; source = 'ai'; readBrief = value('cwBrief').trim();
+      program = clone(job.program); confirmed = false; confirmedKey = null; source = 'ai'; readBrief = sent ?? value('cwBrief').trim();
       save(); render();
       say('اكتملت القراءة الذكية في ' + took + '. راجع البطاقة ثم أكّدها لتعبئة الحقول.');
       card.scrollIntoView?.({block:'start'});
@@ -330,7 +332,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (brief.length < 20) throw new Error('اكتب وصفًا أطول (20 حرفًا على الأقل) قبل القراءة الذكية.');
     if (!await confirmPaid('سنرسل وصفك إلى الذكاء الاصطناعي في طلب واحد ليستخرج برنامج المشروع: الأرض والارتدادات والأدوار والغرف والمواقف والعناصر الخارجية. يستغرق عادةً من دقيقة إلى ثلاث دقائق، التكلفة: طلب واحد للذكاء الاصطناعي، مجانًا في الفترة التجريبية. لن تتغير حقولك قبل أن تراجع البطاقة وتؤكدها.',
       'ابدأ القراءة', 'قراءة الوصف بالذكاء الاصطناعي؟')) {say('لم تبدأ القراءة الذكية، ولم يُستخدم أي طلب للذكاء الاصطناعي.'); return;}
-    jobId = crypto.randomUUID(); startedAt = Date.now(); store.set(jobKey(), {jobId, startedAt});
+    jobId = crypto.randomUUID(); startedAt = Date.now(); sentBrief = brief; store.set(jobKey(), {jobId, startedAt, brief});
     reading(true); say('جارٍ إرسال الوصف…');
     try {handle((await api({action:'read_brief', job_id:jobId, brief, confirmed:true, max_provider_calls:1})).job);}
     catch (e) {
@@ -376,7 +378,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
 
   return {
     fill(data) {
-      clearTimeout(timer); reading(false); jobId = null; program = null; confirmed = false; confirmedKey = null; source = null; readBrief = null; say('');
+      clearTimeout(timer); reading(false); jobId = null; sentBrief = null; program = null; confirmed = false; confirmedKey = null; source = null; readBrief = null; say('');
       const local = hasLocal(), saved = store.get(storageKey());
       if (saved?.program?.schema === SCHEMA) {
         ({program, confirmed, key:confirmedKey, source, brief:readBrief} = saved); confirmed = !!confirmed;
@@ -388,7 +390,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       render();
       const pending = store.get(jobKey());
       if (typeof pending?.jobId === 'string' && pending.jobId) {
-        jobId = pending.jobId; startedAt = Number(pending.startedAt) || Date.now(); reading(true); poll();
+        jobId = pending.jobId; startedAt = Number(pending.startedAt) || Date.now(); sentBrief = typeof pending.brief === 'string' ? pending.brief : null; reading(true); poll();
       } else if (!program && !data?.head && !local) latestRead();
     },
     // {program} for a generation from the description; {} when no card is confirmed.

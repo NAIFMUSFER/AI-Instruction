@@ -43,6 +43,13 @@ function projectArchitecturalLevel(arch,levelIndex){
   (arch.spaces||[]).slice().sort((a,b)=>_scmp(String(a.id),String(b.id))).forEach(s=>{
     if(s.level_index!==levelIndex) return;
     const r=s.rect;
+    /* Review 56: a space the model gives no rectangle has no place on the plan. Read as one,
+       it failed the whole level; it is left off the drawing and its two sizes are listed as
+       unknown, like an opening of unknown width. Twin: acs_visual.floor_plan. */
+    if(!(Array.isArray(r)&&r.length===4&&r.every(v=>typeof v==='number'&&Number.isFinite(v)))){
+      out.dimensions.push({subject:s.id,kind:'space_width',value_m:null,source:'unknown'});
+      out.dimensions.push({subject:s.id,kind:'space_depth',value_m:null,source:'unknown'});
+      return; }
     out.spaces.push({id:s.id,space_id:s.space_id,name:s.name,
       x:_aq(r[0]),z:_aq(r[1]),w:_aq(r[2]),d:_aq(r[3]),area_m2:_aq(s.area_m2),
       boundary_basis:s.boundary_basis,label_x:_aq(r[0]+r[2]/2),label_z:_aq(r[1]+r[3]/2)});
@@ -1355,7 +1362,9 @@ function structRenderItems(struct){
       topSrc='display_fallback'; }
     let cx=f.x, cz=f.z;
     if(f.outline){ const o=f.outline;
-      cx=o[0]+o[2]/2.0; cz=o[1]+o[3]/2.0; w=o[2]; d=o[3]; src='model'; }
+      cx=o[0]+o[2]/2.0; cz=o[1]+o[3]/2.0; w=o[2]; d=o[3];
+      /* the outline gives the plan size, not the thickness: none given, it is drawn (review 91) */
+      src=(f.thickness_m.value!==null)?'model':'display_fallback'; }
     items.push({name:'STRUCT|FOUNDATION|'+f.id, kind:'FOUNDATION', id:f.id,
       cx:cx, cy:top-t/2.0, cz:cz, ex:w, ey:t, ez:d,
       geometry_source:(topSrc==='model')?src:'display_fallback',

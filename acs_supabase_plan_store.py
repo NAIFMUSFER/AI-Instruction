@@ -44,6 +44,9 @@ RATE_LIMIT_RPC = "acs_rate_limit_check"
 # (acs_workspace_http._release_dead). Until its migration is applied PostgREST
 # answers 404 (PGRST202) and the server keeps the 35-minute release alone.
 DEAD_JOB_RPC = "acs_release_dead_job"
+# The owner's admin page (acs_admin): until 20261207120000_acs_admin_page.sql is
+# applied PostgREST answers 404 (PGRST202) and the page says to apply it.
+ADMIN_RPCS = ("acs_admin_report", "acs_admin_set_balance")
 _ERROR_MAP = {
     "ACS_PROJECT_NOT_FOUND": ("PROJECT_NOT_FOUND", "Project does not exist or is not accessible"),
     "ACS_PROJECT_ACCESS_DENIED": ("PROJECT_ACCESS_DENIED", "Authenticated actor lacks the required project role"),
@@ -53,6 +56,8 @@ _ERROR_MAP = {
     "ACS_REVISION_NOT_FOUND": ("REVISION_NOT_FOUND", "Approval revision is not persisted"),
     "ACS_APPROVAL_RECEIPT_CHANGED": ("APPROVAL_RECEIPT_CHANGED", "Approval does not match persisted revision/lock receipt"),
     "ACS_APPROVAL_EXISTS": ("APPROVAL_EXISTS", "Approval receipt is immutable once persisted"),
+    "ACS_ADMIN_NOT_LISTED": ("ADMIN_NOT_LISTED", "The account is not on the database's admin list"),
+    "ACS_ADMIN_BALANCE_INVALID": ("ADMIN_BALANCE_INVALID", "The balance or its time is out of bounds"),
 }
 
 
@@ -176,6 +181,8 @@ class SupabasePlanStore:
                 marker = None
             if path == "/rest/v1/rpc/" + DEAD_JOB_RPC and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("DEAD_JOB_RELEASE_MISSING", "The dead-job release function is not installed")
+            if path in tuple("/rest/v1/rpc/" + name for name in ADMIN_RPCS) and (status == 404 or err_code == "PGRST202"):
+                raise PlanError("ADMIN_REPORT_MISSING", "The admin report functions are not installed")
             mapped = _ERROR_MAP.get(marker)
             if mapped:
                 raise PlanError(mapped[0], mapped[1])

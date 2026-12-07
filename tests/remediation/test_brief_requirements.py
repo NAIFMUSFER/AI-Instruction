@@ -277,6 +277,23 @@ class Reading(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIs(B.extra_level(B.plain(text)), extra)
 
+    def test_the_saudi_dialect_rules_an_item_out(self):
+        """Review 51: «ما أبي مصعد», «ما نحتاج مصعد» and «مو لازم مصعد» were read as a lift
+        asked for, and the design was then required to have one."""
+        brief = "عمارة سكنية ٤ أدوار، شقتين في كل دور، "
+        lift = lambda text: [r for r in by_metric(B.extract(text), "stated_space_present") if r.get("key") == "elevator"]
+        for said in ("ما أبي مصعد", "ما أبغى مصعد", "ما نبغى مصعد", "مانبي مصعد", "ما نحتاج مصعد", "مافي مصعد",
+                     "مو لازم مصعد", "المصعد مو لازم", "المصعد غير مطلوب", "بدون مصعد"):
+            self.assertEqual(lift(brief + said), [], said)
+        self.assertEqual(len(lift(brief + "مع مصعد")), 1, "a lift asked for is still read")
+        self.assertEqual(len(lift("فيلا مع مصعد")), 1, "«فيلا» does not end in a «لا» that rules the lift out")
+        sizes = by_metric(B.extract("فيلا: ما نحتاج مجلس ٥ × ٦ م، مو لازم صالة ٤ × ٥ م، وغرفة نوم ٤ × ٤ م"),
+                          "stated_room_size_m")
+        self.assertEqual([(r["family"], r["sides"]) for r in sizes], [("bedroom", [4.0, 4.0])])
+        for text in ("عمارة ٣ أدوار، مو لازم قبو", "عمارة ٣ أدوار، ما نبغى ملحق", "عمارة ٣ أدوار، ما نحتاج بدروم"):
+            self.assertIs(B.extra_level(B.plain(text)), False, text)
+            self.assertEqual([r["expected"] for r in by_metric(B.extract(text), "level_count")], [3], text)
+
     def test_a_floor_header_scopes_its_counts(self):
         brief = "بيت من دورين.\nالدور الأرضي: مجلس وصالة.\nالدور الأول: أربع غرف نوم وصالة."
         rows = by_metric(B.extract(brief), "stated_room_count")

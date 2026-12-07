@@ -80,9 +80,12 @@ class Measurements(unittest.TestCase):
             with self.subTest(unavailable=unavailable), tempfile.TemporaryDirectory() as tmp:
                 doc = Path(tmp, 'KNOWN-ISSUES.md')
                 doc.write_text('tests/suite.py (3 assertions)\n')
+                # --fix writes the exact span discover() returned, so the
+                # mocked claim carries the real offset of its number.
+                at = doc.read_text().index('3 assertions')
                 with mock.patch.object(claims, 'ROOT', tmp), \
                         mock.patch.object(claims, 'discover', return_value=[
-                            ('KNOWN-ISSUES.md', 'tests/suite.py', 3, (0, 1)),
+                            ('KNOWN-ISSUES.md', 'tests/suite.py', 3, (at, at + 1)),
                             ('KNOWN-ISSUES.md', 'tests/browser.js', 2, (1, 2))]), \
                         mock.patch.object(claims, 'check_state', return_value=(True, 'ok')), \
                         mock.patch.object(claims, 'measure', side_effect=[
@@ -90,6 +93,67 @@ class Measurements(unittest.TestCase):
                         contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(claims.main(['--fix']), 1)
                 self.assertIn('(4 assertions)', doc.read_text())
+
+
+class FixWritesOnlyDiscoveredSpans(unittest.TestCase):
+    """Review 82: --fix rewrote every match of a suite path, including the
+    historical claims discover() deliberately skips."""
+
+    DOC = ('# Demo\n'
+           'History: `tests/demo/test_x.py` had 9 assertions as of F-27.\n'
+           '\n'
+           'Current: `tests/demo/test_x.py` — 1 assertions.\n'
+           '\n'
+           'Again: `tests/demo/test_x.py` — 1 assertions, and more prose.\n')
+
+    def run_fix(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'tests/demo').mkdir(parents=True)
+            Path(tmp, 'tests/demo/test_x.py').write_text(
+                "print('2 passed, 0 failed')\n")
+            doc = Path(tmp, 'DOC.md')
+            doc.write_text(text, encoding='utf-8')
+            real_discover = claims.discover
+            found = real_discover(tmp)
+            out = io.StringIO()
+            with mock.patch.object(claims, 'ROOT', tmp), \
+                    mock.patch.object(claims, 'discover',
+                                      lambda: real_discover(tmp)), \
+                    mock.patch.object(claims, 'check_state',
+                                      return_value=(True, 'ok')), \
+                    contextlib.redirect_stdout(out):
+                code = claims.main(['--fix'])
+            return code, found, doc.read_text(encoding='utf-8'), out.getvalue()
+
+    def test_historical_claim_is_skipped_by_discover(self):
+        _code, found, _after, _out = self.run_fix(self.DOC)
+        self.assertEqual([(s, n) for _d, s, n, _sp in found],
+                         [('tests/demo/test_x.py', 1),
+                          ('tests/demo/test_x.py', 1)])
+
+    def test_fix_updates_current_claims_and_keeps_the_historical_one(self):
+        code, _found, after, out = self.run_fix(self.DOC)
+        self.assertEqual(code, 0, out)
+        self.assertIn('had 9 assertions as of F-27', after)
+        self.assertIn('Current: `tests/demo/test_x.py` — 2 assertions.', after)
+        self.assertIn('Again: `tests/demo/test_x.py` — 2 assertions, and more',
+                      after)
+        self.assertEqual(after.replace('— 2 assertions', '— 1 assertions'),
+                         self.DOC)
+
+    def test_fix_refuses_a_span_that_no_longer_holds_the_claimed_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp, 'KNOWN-ISSUES.md')
+            doc.write_text('tests/suite.py (3 assertions)\n')
+            with mock.patch.object(claims, 'ROOT', tmp), \
+                    mock.patch.object(claims, 'discover', return_value=[
+                        ('KNOWN-ISSUES.md', 'tests/suite.py', 3, (0, 1))]), \
+                    mock.patch.object(claims, 'check_state',
+                                      return_value=(True, 'ok')), \
+                    mock.patch.object(claims, 'measure', return_value=(4, None)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(claims.main(['--fix']), 1)
+            self.assertEqual(doc.read_text(), 'tests/suite.py (3 assertions)\n')
 
 
 class RunnerIntegration(unittest.TestCase):

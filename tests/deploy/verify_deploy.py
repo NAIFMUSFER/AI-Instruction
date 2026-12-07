@@ -398,6 +398,36 @@ for spec, var in SPEC_VARS:
     chk('%s in the shipped modules is byte-equal to the file on disk' % var,
         ok)
 
+
+# review 58: acs_runtime.json carried "spatial_index_note" twice. A JSON
+# parser keeps only the last, so the first note silently vanished from both
+# the engine and its browser mirror. Every canonical specification is read
+# here with a hook that sees each key, not only the survivors.
+def _duplicate_keys(text):
+    dups = []
+
+    def hook(pairs):
+        seen = set()
+        for k, _v in pairs:
+            if k in seen:
+                dups.append(k)
+            seen.add(k)
+        return dict(pairs)
+    json.loads(text, object_pairs_hook=hook)
+    return dups
+
+
+chk('the duplicate-key reader itself sees a repeated key',
+    _duplicate_keys('{"a": 1, "b": {"c": 1, "c": 2}}') == ['c'])
+for spec in sorted(x for x in os.listdir(ROOT)
+                   if re.match(r'^acs_.*\.json$', x)):
+    try:
+        _dups = _duplicate_keys(rd(spec))
+    except ValueError as e:
+        _dups = ['<unparseable: %s>' % e]
+    chk('%s declares every key once (a repeated key is silently lost)' % spec,
+        _dups == [], ', '.join(_dups))
+
 # ------------------------------------------------------ 6. تهيئة Netlify --
 print('\n== 6 · NETLIFY CONFIGURATION IS VALID AND MATCHES REALITY ==')
 nt = rd('netlify.toml')
@@ -1066,6 +1096,23 @@ chk('the python layer declares the same contract at runtime',
     _ifacts.get('python_contract') == _ifacts.get('contract'))
 chk('the netlify build refuses to publish a partially merged tree',
     'check_integration.py' in rd('tools/netlify-build.sh'))
+# review 76: لفحص شجرة أخرى كان الحارس يُعلن «partially merged» عن شجرةٍ لم
+# يقرأها، ووثيقته تقول إنه «يفحص شجرة أخرى». الرفض الآن عنوانٌ مستقلّ.
+with tempfile.TemporaryDirectory() as _other_tree:
+    _refused = subprocess.run(
+        [sys.executable, os.path.join(ROOT, 'tools', 'check_integration.py'),
+         _other_tree], cwd=ROOT, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True)
+chk('the integration gate asked to check another tree is REFUSED with its own '
+    'headline (exit 1), not reported as "partially merged"',
+    _refused.returncode == 1
+    and _refused.stdout.startswith('INTEGRATION GATE REFUSED — run from the '
+                                   'tree you want to check.')
+    and 'partially merged' not in _refused.stdout,
+    _refused.stdout[:200])
+chk('and its documentation no longer says it checks another tree',
+    'يفحص شجرة أخرى' not in rd('tools/check_integration.py')
+    and 'REFUSED' in (IG2.__doc__ or ''))
 chk('the black-viewport test refuses to run on a partial tree instead of '
     'raising AttributeError',
     'PARTIALLY MERGED TREE'

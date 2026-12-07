@@ -600,13 +600,22 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                 if edge is not None and (not _id(edge) or edge.upper() not in {"N", "S", "E", "W"}):
                     issue("INVALID_REQUIREMENT_SELECTOR", rid)
                     continue
+                valid_expected = type(expected) is int and expected >= 0
+                minimum = kind == "min_dock_count"
                 if edge is None:
                     actual = warehouse_metrics.get("dock_count")
                 else:
                     by_edge = warehouse_metrics.get("dock_count_by_edge")
+                    total = warehouse_metrics.get("dock_count")
                     actual = by_edge.get(edge.upper(), 0) if isinstance(by_edge, dict) else None
-                valid_expected = type(expected) is int and expected >= 0
-                minimum = kind == "min_dock_count"
+                    # A dock group with no edge may stand on any wall: the count on one
+                    # wall is then unknown, not the classified count (review 69). Only a
+                    # minimum the classified docks already meet is measured.
+                    unplaced = (total - sum(by_edge.values())
+                                if actual is not None and type(total) is int else None)
+                    if unplaced != 0 and not (minimum and valid_expected and actual is not None
+                                              and actual >= expected):
+                        actual = None
             elif kind in {"min_dock_count_by_zone_role", "max_dock_count_by_zone_role"}:
                 role = r.get("role")
                 if not _id(role):

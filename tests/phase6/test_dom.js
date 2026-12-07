@@ -501,6 +501,25 @@ console.log('\n== §73 — UNSAVED WORK WARNING ==');
   chk('nothing claims a cloud save',
       ACS_WORKSPACE_SPEC.persistence.cloud===false
       &&/never described as one/.test(ACS_WORKSPACE_SPEC.persistence.note));
+  /* مراجعة 83: التراجع بعد التصدير كان يُبقي الحالة «مُصدَّرة» فلا يُنبَّه قبل المغادرة. */
+  const undone=WS.undo();
+  chk('undoing past the exported revision is unsaved work again',
+      undone&&undone.valid===true&&WS.beforeUnload(null)===true,
+      undone&&undone.issues);
+  chk('the status bar says unsaved after that undo',
+      $('wsStSaved').textContent===CANON.ui_labels.unsaved[WS.ui().language]);
+  const redone=WS.redo();
+  chk('redoing back to the exported revision needs no warning',
+      redone&&redone.valid===true&&WS.beforeUnload(null)===false,
+      redone&&redone.issues);
+  WS.commit([{type:'RENAME_SPACE',target_id:'g.majlis',parameters:{name:'Z'}}],
+    null,true);
+  chk('a commit after the export warns', WS.beforeUnload(null)===true);
+  WS.undo();
+  chk('undoing that commit returns to the exported model: no warning',
+      WS.beforeUnload(null)===false);
+  WS.redo();
+  chk('redoing the unexported commit warns again', WS.beforeUnload(null)===true);
 })();
 
 console.log('\n== §92 — VISUAL REFERENCES THROUGH THE UI ==');

@@ -326,6 +326,22 @@ class LiftAndSizes(unittest.TestCase):
         self.assertEqual(sum(z['role'] == 'elevator' for z in plotted['zones']), 2, 'pilotis ground and the typical floor')
         self.assertIn(Q.LIFT_NOTE, plotted['envelope']['meta']['assumptions'])
 
+    def test_the_saudi_dialect_rules_the_lift_out(self):
+        """Review 51: «ما أبي مصعد» and «مو لازم مصعد» got a lift and the 4-storey lift note,
+        and «فيلا مع مصعد» was read as ruling the lift out (the «لا» ending «فيلا»)."""
+        brief = 'عمارة سكنية من ٤ أدوار، '
+        four = rows(levels=4, units=8, per_level=2)
+        rooms = [r('liv', 'living', [0, 0, 5, 5]), r('bed', 'bedroom', [5, 0, 4, 4]),
+                 r('st', 'stairs', [0, 5, 3, 5], unit=None, core_id='s')]
+        for said in ('ما أبي مصعد', 'ما أبغى مصعد', 'ما نبغى مصعد', 'مانبي مصعد', 'ما نحتاج مصعد', 'مو لازم مصعد',
+                     'المصعد مو لازم', 'المصعد غير ضروري', 'لا أبي مصعد', 'بدون مصعد'):
+            self.assertTrue(Q.lift_ruled_out(brief + said), said)
+            self.assertIsNone(manifest(brief + said, four), said)
+            self.assertEqual(codes(Q.check(plan(rooms, levels=4), brief + said, [])), [], said)
+        for said in ('فيلا مع مصعد', 'فيلا فيها مصعد داخلي', 'عمارة مع مصعد', 'عمارة'):
+            self.assertFalse(Q.lift_ruled_out(said), said)
+        self.assertEqual(codes(Q.check(plan(rooms, levels=4), brief + 'والفيلا مع مصعد', [])), ['APT_LIFT_MISSING'])
+
     def test_the_outline_path_is_told_and_the_plan_discloses_it(self):
         seen = []
 

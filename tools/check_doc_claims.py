@@ -306,7 +306,7 @@ def main(argv):
     for _doc, suite, _n, _span in claims:
         if suite not in measured:
             measured[suite] = measure(suite)
-    for doc, suite, claimed, _span in claims:
+    for doc, suite, claimed, span in claims:
         actual, err = measured[suite]
         if err and err.startswith('SKIP:'):
             skipped.append((suite, err[5:].strip()))
@@ -315,7 +315,7 @@ def main(argv):
             broken.append((doc, suite, claimed, err))
             print('  ?  %-50s %-6s %s' % (suite, claimed, err))
         elif actual != claimed:
-            stale.append((doc, suite, claimed, actual))
+            stale.append((doc, suite, claimed, actual, span))
             print('  ✗  %-50s موثَّق=%-5d فعلي=%d' % (suite, claimed, actual))
         else:
             ok += 1
@@ -326,29 +326,35 @@ def main(argv):
     # تاريخيّ («٢٩ توكيداً as of F-27») بالرقم الحالي، فمحا سجلّ جولةٍ مضت —
     # الخطأ الذي بُني هذا الحارس ليمنعه، بيد الحارس نفسه. العلامة 'as of'
     # أُضيفت أعلاه، والفلترة تجري في discover() قبل أن يرى --fix شيئاً.
+    #
+    # لكنّ الكتابة كانت تعيد تشغيل CLAIM.sub على الملفّ كلّه، فتعيد كتابة كلّ
+    # تطابقٍ لمسار الحزمة — ومنه الادّعاءات التاريخية التي تخطّاها discover()
+    # عمداً («29 assertions as of F-27» في KNOWN-ISSUES.md). الآن يُكتب **المدى
+    # الذي أعاده discover() وحده**، من آخر الملفّ إلى أوّله كي لا تنزاح مواضع
+    # ما قبله، وبعد التأكّد أنّ النصّ في ذلك المدى هو الرقم المدَّعى نفسه.
     if fix and stale:
         by_doc = {}
-        for doc, suite, _c, actual in stale:
-            by_doc.setdefault(doc, []).append((suite, actual))
+        for doc, suite, claimed, actual, span in stale:
+            by_doc.setdefault(doc, []).append((span, suite, claimed, actual))
         for doc, rows in by_doc.items():
             path = os.path.join(ROOT, doc)
             with open(path, encoding='utf-8') as fh:
                 text = fh.read()
-            for suite, actual in rows:
-                def _sub(m, _s=suite, _a=actual):
-                    # يُستبدَل **الرقم وحده** داخل النصّ المطابَق. صياغةٌ أولى
-                    # أعادت بناء السطر من مجموعات النمط، فمحت العلامات المائلة
-                    # حول مسار الحزمة — الأداة أفسدت التوثيق وهي تصحّحه.
-                    if m.group(1) != _s:
-                        return m.group(0)
-                    whole = m.group(0)
-                    lo = m.start(3) - m.start(0)
-                    hi = m.end(3) - m.start(0)
-                    return whole[:lo] + str(_a) + whole[hi:]
-                text = CLAIM.sub(_sub, text)
+            written = 0
+            for (lo, hi), suite, claimed, actual in sorted(rows, reverse=True):
+                if text[lo:hi] != str(claimed):
+                    broken.append((doc, suite, claimed,
+                                   'النصّ تغيّر منذ القراءة'))
+                    print('  ?  %-50s %s: الموضع %d لا يحمل %d — لم يُكتب'
+                          % (suite, doc, lo, claimed))
+                    continue
+                # يُستبدَل **الرقم وحده**. صياغةٌ أولى أعادت بناء السطر من
+                # مجموعات النمط، فمحت العلامات المائلة حول مسار الحزمة.
+                text = text[:lo] + str(actual) + text[hi:]
+                written += 1
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write(text)
-            print('كُتبت %d قيمة في %s' % (len(rows), doc))
+            print('كُتبت %d قيمة في %s' % (written, doc))
         if broken or skipped or not state_ok:
             print('DOC CLAIMS FAILED: valid counts were updated, but required '
                   'verification is incomplete.')

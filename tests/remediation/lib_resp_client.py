@@ -124,3 +124,91 @@ class RespClient(object):
 
     def flushdb(self):
         return self.command("FLUSHDB")
+
+    def server_pid(self):
+        """process_id كما يعلنه الخادم نفسه في INFO server."""
+        info = self.command("INFO", "server")
+        if isinstance(info, (bytes, bytearray)):
+            info = info.decode("utf-8", "replace")
+        for line in (info or "").splitlines():
+            if line.startswith("process_id:"):
+                return int(line.split(":", 1)[1].strip())
+        raise RespError("INFO server carried no process_id")
+
+
+# ---------------------------------------------------------------------------
+# خادمٌ خاصّ بالاختبار — لا يُمسّ خادم المطوّر أبداً.
+#
+# كان الاختبار يشغّل redis-server على منفذٍ ثابت (6399) ثم يقبل **أيّ** خادم
+# يردّ على PING هناك، ثم FLUSHDB. فإن كان للمطوّر خادمٌ على ذلك المنفذ فشل
+# خادم الاختبار في الربط وخرج بصمت، ومُسحت بيانات المطوّر. الآن: منفذٌ حرّ
+# يختاره النظام، ولا مسح قبل أن يثبت أنّ الخادم المجيب هو العملية التي
+# شغّلناها (حيّةً، وprocess_id في INFO يساوي pid الذي بين أيدينا).
+# ---------------------------------------------------------------------------
+class NotOurServer(RuntimeError):
+    """الخادم المجيب ليس الذي شغّله الاختبار — يُرفض المسح."""
+
+
+def free_port(host="127.0.0.1"):
+    """منفذٌ حرّ يختاره النظام (ربطٌ على المنفذ 0)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind((host, 0))
+        return s.getsockname()[1]
+    finally:
+        s.close()
+
+
+def assert_own_server(client, proc):
+    """يرفع NotOurServer ما لم يكن الخادم المجيب هو proc نفسه وهو حيّ."""
+    if proc is None or proc.poll() is not None:
+        raise NotOurServer("the redis-server this test started is not running")
+    pid = client.server_pid()
+    if pid != proc.pid:
+        raise NotOurServer("redis answering on port %d is pid %d, not the "
+                           "test's own pid %d — refusing to touch it"
+                           % (client.port, pid, proc.pid))
+    return pid
+
+
+def start_private_server(host="127.0.0.1", attempts=50, delay=0.1):
+    """يشغّل redis-server على منفذٍ حرّ ويعيد (proc, client, port).
+
+    FileNotFoundError يمرّ كما هو حين لا يوجد redis-server. وأيّ خادمٍ آخر
+    يجيب على المنفذ يرفع NotOurServer قبل أن يُرسَل إليه أيّ أمر يغيّر شيئاً.
+    """
+    import subprocess
+    import time
+    port = free_port(host)
+    proc = subprocess.Popen(
+        ["redis-server", "--port", str(port), "--bind", host, "--save", "",
+         "--appendonly", "no", "--daemonize", "no"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    client = None
+    try:
+        for _ in range(attempts):
+            if proc.poll() is not None:
+                raise RuntimeError("redis-server exited (code %s) before "
+                                   "answering on port %d"
+                                   % (proc.returncode, port))
+            try:
+                c = RespClient(host=host, port=port)
+                c.ping()
+                client = c
+                break
+            except Exception:                                   # noqa: BLE001
+                time.sleep(delay)
+        if client is None:
+            raise RuntimeError("redis-server did not come up on port %d" % port)
+        assert_own_server(client, proc)
+    except BaseException:
+        if client is not None:
+            client.close()
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except Exception:                                   # noqa: BLE001
+                proc.kill()
+        raise
+    return proc, client, port

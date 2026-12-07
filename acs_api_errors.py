@@ -439,6 +439,21 @@ _MAXTOK_RE = re.compile(
     r"max_tokens\s*:?\s*(\d+)\s*>\s*(\d+)", re.I)
 _LIMIT_RE = re.compile(r"maximum allowed number of output tokens[^0-9]{0,40}(\d+)",
                        re.I)
+# Free text a provider may echo back inside its message, in Latin letters that the
+# ASCII filter keeps (review 42): an email, a long run of digits (a phone or an ID
+# number; a token count stays), a quoted passage of words. A quoted single word
+# (a tag, a header value) and the provider's own wording stay for the operator.
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_DIGITS_RE = re.compile(r"\b\d{8,}\b", re.A)        # re.A: an Arabic letter beside it is no word
+_QUOTED_RE = re.compile(r"(?<!\w)(?:'[^'\n]*\s[^'\n]*'|\"[^\"\n]*\s[^\"\n]*\"|`[^`\n]*\s[^`\n]*`)(?!\w)",
+                        re.A)
+
+
+def _redact_echo(text):
+    """``text`` with the free text a provider echoed back replaced by fixed marks."""
+    text = _QUOTED_RE.sub("[QUOTED]", text)
+    text = _EMAIL_RE.sub("[EMAIL]", text)
+    return _DIGITS_RE.sub("[DIGITS]", text)
 
 
 def _provider_body(exc):
@@ -513,8 +528,9 @@ def safe_provider_detail(exc, max_chars=240):
         out["provider_request_id"] = rid
 
     # المصفاة: redact ثم إسقاط كل ما ليس ASCII مطبوعاً ثم قصّ. الوصف والتوجيه
-    # في هذا المشروع عربيّان، فإسقاط غير ASCII يمحوهما حتماً لو تسرّبا.
-    clean = _ASCII_SAFE.sub(" ", redact(msg))
+    # في هذا المشروع عربيّان، فإسقاط غير ASCII يمحوهما حتماً لو تسرّبا. وما أعاده
+    # المزوّد من نصّ لاتينيّ حرّ (بريد، أرقام طويلة، مقطع مقتبس) يُستبدَل قبلها.
+    clean = _ASCII_SAFE.sub(" ", _redact_echo(redact(msg)))
     clean = " ".join(clean.split())[:int(max_chars)]
     if clean:
         out["detail"] = clean

@@ -323,30 +323,35 @@ def proposed_size(before: dict, candidate: dict, outcome: dict) -> dict | None:
     one asked: larger than the room was, and not the size asked (that is done)."""
     import acs_room_dimensions as RD
     rid = outcome.get('room_id')
+    requested = outcome.get('requested')
 
-    def find(model):
+    def rooms(model):
         for template, floor in (model.get('floors') or {}).items():
             for room in (floor or {}).get('rooms') or [] if isinstance(floor, dict) else []:
                 if isinstance(room, dict) and room.get('id') == rid:
-                    return template, room
-        return None, None
-    template, room = find(candidate)
-    _, old = find(before)
-    if room is None or old is None:
-        return None
-    try:
-        now = [round(v, 2) for v in RD.clear_room_size(room, candidate)]
-        was = [round(v, 2) for v in RD.clear_room_size(old, before)]
-    except Exception:                                   # noqa: BLE001 - a proposal is optional
-        return None
-    requested = outcome.get('requested')
-    if requested and RD.matches(requested, now):
-        return None                                     # the size asked: an ordinary edit
-    if not (now[0] > was[0] + 0.04 or now[1] > was[1] + 0.04):
-        return None                                     # no larger: nothing to propose
-    name = room.get('name') if isinstance(room.get('name'), str) else None
-    return {'room_id': rid, 'template': template, 'room_name': name, 'proposed': now, 'before': was,
-            'requested': requested, 'reason': outcome.get('reason')}
+                    yield template, room
+    # Review 62: an id is a room's on its floor («kitchen» on the ground floor and on the
+    # first): the room is the one on the same floor in both versions, the one the reply grew.
+    olds = {}
+    for template, old in rooms(before):
+        olds.setdefault(template, old)
+    for template, room in rooms(candidate):
+        old = olds.get(template)
+        if old is None:
+            continue
+        try:
+            now = [round(v, 2) for v in RD.clear_room_size(room, candidate)]
+            was = [round(v, 2) for v in RD.clear_room_size(old, before)]
+        except Exception:                               # noqa: BLE001 - a proposal is optional
+            continue
+        if not (now[0] > was[0] + 0.04 or now[1] > was[1] + 0.04):
+            continue                                    # no larger: nothing to propose here
+        if requested and RD.matches(requested, now):
+            return None                                 # the size asked: an ordinary edit
+        name = room.get('name') if isinstance(room.get('name'), str) else None
+        return {'room_id': rid, 'template': template, 'room_name': name, 'proposed': now, 'before': was,
+                'requested': requested, 'reason': outcome.get('reason')}
+    return None
 
 
 class ChatEditProposedSize(PlanError):

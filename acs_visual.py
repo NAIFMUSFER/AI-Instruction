@@ -1121,7 +1121,18 @@ def floor_plan(arch, level_index=0, style="TECHNICAL", building_id="bld_0"):
     for s in sorted((arch.get("spaces") or []), key=lambda x: str(x["id"])):
         if s["level_index"] != level_index:
             continue
-        r = s["rect"]
+        r = s.get("rect")
+        # Review 56: a space the model gives no rectangle has no place on the plan. Read as
+        # one, it failed the whole level; it is left off the drawing and its two sizes are
+        # listed as unknown, like an opening of unknown width. Twin: disciplines.js.
+        if not (isinstance(r, (list, tuple)) and len(r) == 4
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                        and math.isfinite(v) for v in r)):
+            out["dimensions"].append({"subject": s["id"], "kind": "space_width",
+                                      "value_m": None, "source": "unknown"})
+            out["dimensions"].append({"subject": s["id"], "kind": "space_depth",
+                                      "value_m": None, "source": "unknown"})
+            continue
         out["spaces"].append({"id": s["id"], "space_id": s.get("space_id"),
                               "name": s.get("name"),
                               "x": _q(r[0]), "z": _q(r[1]), "w": _q(r[2]), "d": _q(r[3]),

@@ -86,10 +86,10 @@
 #acsGuestBanner .guest-warning { color: var(--ui-warn-text); font-size: 13px; }
 #acsGuestBanner .guest-invite { display: inline-flex; align-items: center; box-sizing: border-box; margin-top: 8px; padding: 10px 14px; border-radius: 10px; background: var(--ui-accent, #1f5f4a); color: #fff; font-weight: 700; text-decoration: none; min-height: 44px; }
 #acsGuestBanner #guestDownload { justify-self: start; background: var(--ui-warn-bg); border-color: var(--ui-warn-border); color: var(--ui-warn-text); }
-/* Shared light/dark dialog surface: start sheet, revision, projects. */
-:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog) { box-sizing:border-box; margin:auto; border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface); color:var(--ui-text); font:16px/1.55 var(--ui-font); box-shadow:var(--ui-shadow); }
-:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog)::backdrop { background:var(--ui-scrim); }
-:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog) :focus-visible { outline:3px solid var(--ui-focus); outline-offset:2px; }
+/* Shared light/dark dialog surface: start sheet, revision, projects, example over a design. */
+:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog,#guestReplaceDialog) { box-sizing:border-box; margin:auto; border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface); color:var(--ui-text); font:16px/1.55 var(--ui-font); box-shadow:var(--ui-shadow); }
+:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog,#guestReplaceDialog)::backdrop { background:var(--ui-scrim); }
+:is(#guestStartDialog,#guestRevisionDialog,#guestProjectsDialog,#guestReplaceDialog) :focus-visible { outline:3px solid var(--ui-focus); outline-offset:2px; }
 /* «مشروع جديد»: three ways to begin, then the visitor's projects. */
 #guestStartDialog { width:min(30rem, calc(100% - 24px)); max-height:90dvh; padding:20px; overflow-y:auto; }
 #guestStartDialog .guest-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -123,6 +123,12 @@
 #guestRevisionForm > div { display:flex; flex-wrap:wrap; gap:8px; }
 #acsGuestBanner #guestCancelRevision { border-color:var(--ui-border-strong); }
 #guestRevisionError { color:var(--ui-warn-text); }
+/* An example over the visitor's own design is asked first (review 12). */
+#guestReplaceDialog { width:min(27rem, calc(100% - 24px)); padding:20px; }
+#guestReplaceDialog h2 { margin:0 0 8px; padding:0; border:0; font-size:1.2rem; color:inherit; }
+#guestReplaceDialog p { margin:0 0 14px; }
+#guestReplaceDialog > div { display:flex; flex-wrap:wrap; gap:8px; }
+#acsGuestBanner #guestReplaceDialog button { min-height:44px; border-color:var(--ui-border-strong); }
 body.acs-guest #camBar { top: 88px; }
 body.acs-guest #genLLM:disabled,body.acs-guest #bNotesApply:disabled { opacity:.55; cursor:not-allowed; }
 body.acs-guest #left [hidden] { display: none!important; }

@@ -514,6 +514,10 @@ async function runGuestWorkspaceTests(){
     assert.notEqual(await second.evaluate(()=>window.ACS.tabs().self),await page.evaluate(()=>window.ACS.tabs().self));
     assert.equal(await second.evaluate(()=>window.ACS_AUTH.storageScope()),'acs_guest_project_v2');
     await chooseGuestOption(second, 'guestWarehouse');
+    // Review 12: the example would replace this tab's own recovered draft, so it is asked first.
+    await second.locator('#guestReplaceDialog').waitFor({state:'visible'});
+    assert.equal(await second.evaluate(()=>window.ACS.exportModel().site.w),24,'nothing is drawn before the answer');
+    await second.locator('#guestReplaceGo').click();
     await second.waitForFunction(()=>window.ACS.exportModel()?.site.w===120);
     assertDefaultRoof(await second.evaluate(()=>window.ACS.exportModel()),'second tab warehouse sample');
     assert.equal(await page.evaluate(()=>window.ACS.exportModel().site.w),24,'a sample selected in another guest tab must not replace this visible project');

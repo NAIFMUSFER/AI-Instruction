@@ -478,6 +478,11 @@ for(const [txt,keys] of [
   ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، بدون مواقف',[]]
 ]) assert.deepEqual(apartmentFromBrief(txt).meta.acs_apartment.understanding.not_drawn.map(item=>item.key),keys,txt);
 assert.match(apartmentConfirmation(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، ومواقف أمامية وارتداد ٣ م')).notDrawn[0],/لم يُطبَّق: مواقف السيارات، الارتدادات/);
+// Review 51: the Saudi forms rule the lift out as «بدون مصعد» does, so the card says one is drawn.
+for(const said of ['ما أبي مصعد','ما أبغى مصعد','ما نبغى مصعد','مانبي مصعد','ما نحتاج مصعد','مافي مصعد','مو لازم مصعد','المصعد مو لازم','المصعد غير مطلوب','لا مصعد'])
+  assert.deepEqual(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، '+said).meta.acs_apartment.understanding.not_drawn.map(item=>item.key),['no_elevator'],said);
+for(const said of ['مع مصعد','والفيلا مع مصعد'])
+  assert.deepEqual(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، '+said).meta.acs_apartment.understanding.not_drawn,[],said);
 assert.throws(()=>apartmentFromRevision('خل المدخل من الجنوب والمواقف قدام',apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار')),
   error=>error.message.includes('مواقف السيارات'),'a revision cannot drop an unmapped request');
 // Round 4 (Buraidah brief): roof rooms and structures are listed, and a land size in the text is shown.

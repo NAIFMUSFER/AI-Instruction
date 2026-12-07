@@ -1096,6 +1096,62 @@ def designer_file(request: Request, session_id: str, file_id: str, tag: str = "d
 
 
 # ---------------------------------------------------------------------------
+# The owner's admin page (public/admin/, acs_admin): what is left of the
+# Anthropic balance, and the details. Every route answers 404, to every method
+# but its own, unless the caller's verified Supabase account is listed in
+# ACS_ADMIN_USER_IDS (ids only: «*» opens nothing). Left out of the OpenAPI
+# schema. The Admin key (ACS_ANTHROPIC_ADMIN_KEY) never leaves the server.
+# ---------------------------------------------------------------------------
+import acs_admin as ADMIN
+
+_ADMIN_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+_NO_STORE = {"Cache-Control": "no-store"}
+_ADMIN_DB_STATUS = {"ADMIN_BALANCE_INVALID": 400, "ADMIN_NOT_LISTED": 403}
+
+
+async def _admin(request: Request, method: str):
+    if request.method != method:
+        raise HTTPException(status_code=404)
+    actor = await ADMIN.admin_actor(request.scope)
+    if actor is None:
+        raise HTTPException(status_code=404)
+    return actor
+
+
+@app.api_route("/admin/overview", methods=_ADMIN_METHODS, include_in_schema=False)
+async def admin_overview(request: Request):
+    actor = await _admin(request, "GET")
+    body = await asyncio.to_thread(ADMIN.overview, request.scope, actor,
+                                   fresh=request.query_params.get("fresh") == "1")
+    return JSONResponse(content=body, headers=_NO_STORE)
+
+
+@app.api_route("/admin/balance", methods=_ADMIN_METHODS, include_in_schema=False)
+async def admin_balance(request: Request):
+    """The balance the owner read in the Claude Console, and when."""
+    actor = await _admin(request, "POST")
+    try:
+        parsed = ADMIN.parse_balance(json.loads(await request.body() or b"null"))
+    except ValueError:
+        parsed = None
+    if parsed is None:
+        error = {"code": "ADMIN_BALANCE_INVALID", "message": ADMIN.DB_MESSAGES["ADMIN_BALANCE_INVALID"]}
+        return JSONResponse(status_code=400, content={"error": error}, headers=_NO_STORE)
+    try:
+        store = ADMIN._store(request.scope)
+    except Exception as exc:                       # the store is not configured here
+        saved, error = None, ADMIN._db_error(exc, actor)
+    else:
+        saved, error = await asyncio.to_thread(ADMIN.set_balance, store, actor, *parsed)
+    if error:
+        LOG.warn("admin_balance_refused", request_id=request_id_of(request), error_code=error["code"])
+        return JSONResponse(status_code=_ADMIN_DB_STATUS.get(error["code"], 503), content={"error": error},
+                            headers=_NO_STORE)
+    LOG.info("admin_balance_set", request_id=request_id_of(request))
+    return JSONResponse(content={"balance": saved}, headers=_NO_STORE)
+
+
+# ---------------------------------------------------------------------------
 # §14 تحقّق الإقلاع: يُعلن كفاية الضبط **بأسماء المتغيّرات وحدها**. لا تُطبع قيمة
 # سرّ ولا جزء منها ولا طولها. خادم ناقص الضبط يقلع ويردّ 503 مصنّفاً من /ready —
 # أوضح من خادم يقلع صامتاً ثم يفشل عند أول توليد بعد دقيقة انتظار.

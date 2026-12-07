@@ -410,6 +410,38 @@ class ProposedSize(unittest.TestCase):
         self.assertEqual(row['checkpoint']['kind'], 'proposed_size')
         self.assertEqual(row['checkpoint']['proposal']['proposed'], [9, 9])
 
+    def test_the_room_is_the_one_on_its_own_floor(self):
+        """Review 62: with «kitchen» on the ground floor and on the first, a reply that gave
+        the first floor's kitchen the nearest size was compared with the ground floor's,
+        found no larger, and saved as a new version without the «مقاس مقترح» card."""
+        from acs_plan_lock_binding import PlanLockWorkspace
+
+        def kitchen(name):
+            return {'id': 'kitchen', 'role': 'kitchen', 'name': name, 'walls': ['N', 'S', 'E', 'W'], 'rect': [2, 2, 4, 4],
+                    'doors': [{'id': 'd-' + name, 'edge': 'S', 'offset': 1, 'width': 1, 'height': 2.2, 'material': 'wood'}],
+                    'windows': []}
+        base = {'meta': {'type': 'residential', 'name': 'Synthetic'}, 'site': {'w': 20, 'd': 20},
+                'floor_height': 3.2, 'wall_h': 3.0, 'wall_t': .2,
+                'levels': [{'index': 0, 'template': 'ground'}, {'index': 1, 'template': 'upper'}],
+                'floors': {'ground': {'rooms': [kitchen('مطبخ الأرضي')]}, 'upper': {'rooms': [kitchen('مطبخ الأول')]}}}
+        outcome = {'kind': 'proposed_size', 'room_id': 'kitchen', 'requested': [6.0, 4.0], 'reason': 'المقاس المطلوب لا يتسع.'}
+        for floor, name in (('upper', 'مطبخ الأول'), ('ground', 'مطبخ الأرضي')):
+            reply = copy.deepcopy(base)
+            reply['floors'][floor]['rooms'][0]['rect'] = [2, 2, 5, 4]     # the nearest that fits, not 6 x 4
+            proposal = B.proposed_size(base, reply, dict(outcome))
+            self.assertEqual((proposal['template'], proposal['room_name'], proposal['proposed'], proposal['before']),
+                             (floor, name, [4.8, 3.8], [3.8, 3.8]), floor)
+        ws = PlanLockWorkspace(verifier=S.existing_geometry_verifier)
+        first = ws.propose(base, brief='b', requirements=[], expected_head=None, note='n')
+        reply['floors']['ground']['rooms'][0]['rect'] = [2, 2, 4, 4]
+        reply['floors']['upper']['rooms'][0]['rect'] = [2, 2, 5, 4]
+        reply['meta']['chat_outcome'] = dict(outcome)
+        with self.assertRaises(B.ChatEditProposedSize) as caught:
+            B.admit_bound_chat_edit_candidate(ws, [{'text': 'كبّر مطبخ الدور الأول إلى 6 × 4 م'}],
+                                              expected_head=first.id, candidate=reply)
+        self.assertTrue(str(caught.exception).startswith('مقاس مقترح لـ«مطبخ الأول»: 4.8 × 3.8 م'))
+        self.assertEqual(ws.head, first.id, 'nothing saved before the owner takes it')
+
     def test_a_reply_that_reached_the_size_asked_is_an_ordinary_edit(self):
         before = small_house()
         after = copy.deepcopy(before)
