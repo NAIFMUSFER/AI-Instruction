@@ -18,3 +18,47 @@ export function walkEscape(event, doc = globalThis.document) {
   if (event.target?.closest?.('input,select,textarea')) return false;
   return !doc?.querySelector?.(WALK_ESCAPE_HOLDERS);
 }
+
+/* Where a walk begins (launch round 5). The eye stays 60 cm back from what stands at eye height
+   straight ahead (keepSight in ui/approved-viewer.mjs, guestKeepSight in
+   render/guest-presentation.mjs), so a walk that began facing a wall, glazing or a wardrobe
+   nearer than that could not step forward until the walker turned, and nothing told the walker
+   so: a designer's camera a step from a wall, an interior view turned until it faced a wall. Each
+   of the three walks now begins able to walk ahead: where its heading has less than WALK_ROOM of
+   way to walk, it turns, the least it must (a sixteenth of a turn at a time, one way then the
+   other), to a heading that has; with none (a closet), to the most open one. It keeps its place,
+   and the 60 cm and the pace stay as they are.
+
+   walkReach(from, yaw, move): how far a walker at `from` ({x, y, z}, y its floor) walks straight
+   along yaw (forward is (-sin, -cos)), up to WALK_ROOM, in strides of WALK_STRIDE taken as its walk
+   takes them: move(at, to, yaw) is where the stride lands ({x, z} and y, the floor there), or null
+   where the walk stops it (a wall, a piece, the eye's 60 cm, a riser too high).
+   walkHeading(from, yaw, move): the heading the walk begins on. */
+export const WALK_ROOM = 0.5, WALK_STRIDE = 0.1, WALK_TURNS = 16;
+
+export function walkReach(from, yaw, move, { need = WALK_ROOM, stride = WALK_STRIDE } = {}) {
+  const dx = -Math.sin(yaw), dz = -Math.cos(yaw);
+  let at = { x: from.x, y: from.y, z: from.z }, reach = 0;
+  while (reach < need - 1e-9) {
+    const next = move(at, { x: at.x + dx * stride, z: at.z + dz * stride }, yaw);
+    const gone = next ? (next.x - from.x) * dx + (next.z - from.z) * dz : reach;
+    if (!(gone > reach + stride / 2)) break;
+    reach = gone;
+    at = { x: next.x, y: Number.isFinite(next.y) ? next.y : at.y, z: next.z };
+  }
+  return reach;
+}
+
+export function walkHeading(from, yaw, move, { need = WALK_ROOM, turns = WALK_TURNS, stride = WALK_STRIDE } = {}) {
+  const room = (heading) => walkReach(from, heading, move, { need, stride });
+  let best = yaw, most = room(yaw);
+  if (most >= need - 1e-9) return yaw;
+  for (let k = 1; k <= turns / 2; k++) {
+    for (const side of 2 * k === turns ? [1] : [1, -1]) {
+      const turned = yaw + side * k * 2 * Math.PI / turns, heading = Math.atan2(Math.sin(turned), Math.cos(turned)), reach = room(heading);
+      if (reach >= need - 1e-9) return heading;
+      if (reach > most + 1e-9) { most = reach; best = heading; }
+    }
+  }
+  return best;
+}

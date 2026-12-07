@@ -9,9 +9,11 @@
 التشغيل مرّتين يستبدل الكتل ولا يكرّرها. المواصفة تُنسخ حرفاً بحرف من
 acs_workspace.json.
 """
+import html
 import io
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -194,65 +196,65 @@ CSS = r""":root{
 .ws-row[data-ws-node]{padding-inline-start:var(--ws-indent, 6px)}
 """
 
-DOM = r"""<div id="acsWorkspace" role="application" aria-label="AI Construction Studio workspace">
-  <div class="ws-top" role="toolbar" aria-label="Workspace toolbar">
-    <span class="ws-brand">ACS</span>
+DOM = r"""<div id="acsWorkspace" role="application" lang="ar" dir="rtl" aria-label="ACS · استوديو البناء">
+  <div class="ws-top" role="toolbar" aria-label="@@toolbar@@">
+    <span class="ws-brand" lang="en">ACS</span>
     <span class="ws-proj" id="wsProjName" data-ws="project-name">—</span>
-    <span class="ws-rev" id="wsRev" data-ws="revision" title="Current revision">—</span>
+    <span class="ws-rev" id="wsRevBox" data-ws="revision" title="@@current_rev@@"><span id="wsRev" lang="en">—</span></span>
     <span class="ws-sp"></span>
-    <button class="ws-btn" id="wsBtnTree" aria-label="Toggle project tree" title="Project tree (B)">☰</button>
-    <button class="ws-btn" id="wsBtnMode" aria-label="Toggle edit mode" title="View / Edit mode (E)"
-      aria-pressed="false" data-ws="mode-toggle">👁 <span id="wsModeLbl">VIEW</span></button>
-    <button class="ws-btn" id="wsBtnUndo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>
-    <button class="ws-btn" id="wsBtnRedo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
-    <button class="ws-btn" id="wsBtnHistory" aria-label="Revision history" title="Revision history">⏱</button>
-    <button class="ws-btn" id="wsBtnIssues" aria-label="Issue center" title="Issue center">⚠ <span id="wsIssueN">0</span></button>
-    <button class="ws-btn" id="wsBtnAI" aria-label="Assistant" title="Assistant">✦</button>
-    <button class="ws-btn" id="wsBtnExport" aria-label="Export center" title="Export">⤓</button>
-    <button class="ws-btn" id="wsBtnLang" aria-label="Switch language" title="Language">ع/EN</button>
-    <button class="ws-btn" id="wsBtnInsp" aria-label="Toggle inspector" title="Inspector (I)">▤</button>
+    <button class="ws-btn" id="wsBtnTree" aria-label="@@tree_toggle@@" title="@@tree_toggle@@">☰</button>
+    <button class="ws-btn" id="wsBtnMode" aria-label="@@mode_toggle@@" title="@@mode_toggle@@"
+      aria-pressed="false" data-ws="mode-toggle">👁 <span id="wsModeLbl" lang="en">VIEW</span></button>
+    <button class="ws-btn" id="wsBtnUndo" aria-label="@@undo@@" title="@@undo@@" disabled>↶</button>
+    <button class="ws-btn" id="wsBtnRedo" aria-label="@@redo@@" title="@@redo@@" disabled>↷</button>
+    <button class="ws-btn" id="wsBtnHistory" aria-label="@@history@@" title="@@history@@">⏱</button>
+    <button class="ws-btn" id="wsBtnIssues" aria-label="@@issues@@" title="@@issues@@">⚠ <span id="wsIssueN">0</span></button>
+    <button class="ws-btn" id="wsBtnAI" aria-label="@@assistant@@" title="@@assistant@@">✦</button>
+    <button class="ws-btn" id="wsBtnExport" aria-label="@@exportc@@" title="@@exportc@@">⤓</button>
+    <button class="ws-btn" id="wsBtnLang" aria-label="@@language@@" title="@@language@@"><span><span lang="ar">ع</span>/<span lang="en">EN</span></span></button>
+    <button class="ws-btn" id="wsBtnInsp" aria-label="@@insp_toggle@@" title="@@insp_toggle@@">▤</button>
   </div>
 
   <div class="ws-main">
-    <aside class="ws-pane left" id="wsTreePane" aria-label="Project tree">
-      <h3 id="wsTreeTitle">Project</h3>
-      <div class="ws-filters" id="wsTreeFilters" role="group" aria-label="Discipline filters"></div>
-      <div class="ws-scroll" id="wsTree" role="tree" aria-label="Project structure" tabindex="0"></div>
+    <aside class="ws-pane left" id="wsTreePane" aria-label="@@tree_pane@@">
+      <h3 id="wsTreeTitle">@@project@@</h3>
+      <div class="ws-filters" id="wsTreeFilters" role="group" aria-label="@@filters@@"></div>
+      <div class="ws-scroll" id="wsTree" role="tree" aria-label="@@tree_structure@@" tabindex="0"></div>
     </aside>
 
-    <section class="ws-view" id="wsViewport" aria-label="3D viewport">
+    <section class="ws-view" id="wsViewport" aria-label="@@viewport@@">
       <div class="ws-view-host" id="wsViewHost"></div>
-      <div class="ws-preview-badge" id="wsPreviewBadge">PREVIEW</div>
-      <div class="ws-loading" id="wsLoading">…</div>
+      <div class="ws-preview-badge" id="wsPreviewBadge">@@preview@@</div>
+      <div class="ws-loading" id="wsLoading">@@loading@@</div>
       <div class="ws-degraded" id="wsDegraded">
-        <div><b id="wsDegradedTitle">3D engine unavailable</b><br>
-        <span id="wsDegradedBody">The project data, tree, inspector, issues and history stay usable.</span></div>
+        <div><b id="wsDegradedTitle">@@degraded@@</b><br>
+        <span id="wsDegradedBody">@@degraded_body@@</span></div>
       </div>
     </section>
 
-    <aside class="ws-pane right" id="wsInspPane" aria-label="Inspector">
+    <aside class="ws-pane right" id="wsInspPane" aria-label="@@inspector@@">
       <div class="ws-grab" aria-hidden="true"></div>
-      <h3 id="wsInspTitle">Inspector</h3>
+      <h3 id="wsInspTitle">@@inspector@@</h3>
       <div class="ws-scroll" id="wsInsp"></div>
     </aside>
   </div>
 
   <div class="ws-status" role="status" aria-live="polite">
-    <span data-ws="status-rev"><i id="wsLblRev">rev</i> <b id="wsStRev">—</b></span>
-    <span data-ws="status-level"><i id="wsLblLevel">level</i> <b id="wsStLevel">All</b></span>
-    <span data-ws="status-mode"><i id="wsLblMode">mode</i> <b id="wsStMode">VIEW</b></span>
-    <span data-ws="status-nav"><i id="wsLblNav">nav</i> <b id="wsStNav">ORBIT</b></span>
-    <span class="ws-pill" id="wsStSaved">unsaved</span>
-    <span class="ws-pill err" id="wsStErr">0 errors</span>
-    <span class="ws-pill warn" id="wsStWarn">0 warnings</span>
-    <span class="ws-pill info" id="wsStInfo">0 info</span>
-    <span class="ws-pill" id="wsStPreview">no preview</span>
+    <span data-ws="status-rev"><i id="wsLblRev">@@rev@@</i> <b id="wsStRev" lang="en">—</b></span>
+    <span data-ws="status-level"><i id="wsLblLevel">@@level@@</i> <b id="wsStLevel">@@all@@</b></span>
+    <span data-ws="status-mode"><i id="wsLblMode">@@mode@@</i> <b id="wsStMode" lang="en">VIEW</b></span>
+    <span data-ws="status-nav"><i id="wsLblNav">@@nav@@</i> <b id="wsStNav" lang="en">ORBIT</b></span>
+    <span class="ws-pill" id="wsStSaved">@@unsaved@@</span>
+    <span class="ws-pill err" id="wsStErr">0 @@errors@@</span>
+    <span class="ws-pill warn" id="wsStWarn">0 @@warnings@@</span>
+    <span class="ws-pill info" id="wsStInfo">0 @@info@@</span>
+    <span class="ws-pill" id="wsStPreview">@@no_preview@@</span>
     <span class="ws-sp"></span>
-    <span data-ws="compliance"><i id="wsLblCompliance">compliance</i> <b id="wsStCompliance">NOT_EVALUATED</b></span>
+    <span data-ws="compliance"><i id="wsLblCompliance">@@compliance@@</i> <b id="wsStCompliance" lang="en">NOT_EVALUATED</b></span>
   </div>
 </div>
 
-<div class="ws-modal" id="wsModal" role="dialog" aria-modal="true" aria-labelledby="wsModalTitle">
+<div class="ws-modal" id="wsModal" role="dialog" aria-modal="true" aria-labelledby="wsModalTitle" lang="ar" dir="rtl">
   <div class="ws-card">
     <h2 id="wsModalTitle">—</h2>
     <div class="sub" id="wsModalSub"></div>
@@ -260,7 +262,7 @@ DOM = r"""<div id="acsWorkspace" role="application" aria-label="AI Construction 
     <div class="ws-actions" id="wsModalActions"></div>
   </div>
 </div>
-<div class="ws-toasts" id="wsToasts" aria-live="polite" aria-atomic="false"></div>
+<div class="ws-toasts" id="wsToasts" aria-live="polite" aria-atomic="false" lang="ar" dir="rtl"></div>
 """
 
 BODY = r"""const ACS_WORKSPACE_SPEC = __SPEC__;
@@ -808,28 +810,52 @@ const WS = (function(){
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
     .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 
+  /* ------------------------------------------------------ لغة النصّ - */
+  /* الجولة الخامسة: مساحة العمل تُعلن لغة واجهتها (lang="ar" في العربية)، وكلّ
+     نصّ فيها بلغة غيرها يُعلن لغته بحرفه، فيقرؤه قارئ الشاشة بصوتها: الرموز
+     والمعرّفات والنثر الإنجليزي (VIEW، space.area_m2، rev:…، اسم لاتيني) بصوت
+     إنجليزي، وما فيه حرف عربي بصوت عربي — الصوت الإنجليزي لا يقرأ العربية أصلاً.
+     ما خلا من الحروف (أرقام، «—») يرث لغة ما حوله. */
+  const WS_ARABIC=/[\u0600-\u06FF]/, WS_LATIN=/[A-Za-z]/;
+  const wsTextLang = s => WS_ARABIC.test(String(s))?'ar'
+    :(WS_LATIN.test(String(s))?'en':null);
+  function wsSetLang(el){
+    if(!el) return el;
+    const lg=wsTextLang(el.textContent);
+    if(lg) el.setAttribute('lang',lg); else el.removeAttribute('lang');
+    return el; }
+  function wsMarkLang(host){
+    if(!host||!host.querySelectorAll) return host;
+    Array.prototype.forEach.call(host.querySelectorAll('*'),el=>{
+      if(el.hasAttribute('lang')) return;
+      let own='';
+      for(let n=el.firstChild;n;n=n.nextSibling) if(n.nodeType===3) own+=n.nodeValue;
+      const lg=wsTextLang(own||el.getAttribute('placeholder')||'');
+      if(lg) el.setAttribute('lang',lg); });
+    return host; }
+
   /* ------------------------------------------------------------ توست - */
   function toast(kind,msg){
     const host=$('wsToasts'); if(!host) return;
     const d=document.createElement('div');
     d.className='ws-toast'+(kind==='COMMAND_REJECTED'?' err':' ok');
-    d.textContent=msg; d.setAttribute('data-ws-toast',kind);
+    d.textContent=msg; wsSetLang(d); d.setAttribute('data-ws-toast',kind);
     host.appendChild(d);
     setTimeout(()=>{ if(d.parentNode) d.parentNode.removeChild(d); },4200); }
 
   /* --------------------------------------------------------- الحوارات */
   function modal(title,sub,bodyHtml,actions){
     const m=$('wsModal'); if(!m) return;
-    $('wsModalTitle').textContent=title;
-    $('wsModalSub').textContent=sub||'';
-    $('wsModalBody').innerHTML=bodyHtml||'';
+    $('wsModalTitle').textContent=title; wsSetLang($('wsModalTitle'));
+    $('wsModalSub').textContent=sub||''; wsSetLang($('wsModalSub'));
+    $('wsModalBody').innerHTML=bodyHtml||''; wsMarkLang($('wsModalBody'));
     if(typeof window!=='undefined'&&window.ACS_STYLE)
       window.ACS_STYLE.apply($('wsModalBody'));
     const a=$('wsModalActions'); a.innerHTML='';
     (actions||[]).forEach(act=>{
       const b=document.createElement('button');
       b.className='ws-btn'+(act.primary?' pri':'')+(act.danger?' danger':'');
-      b.textContent=act.label;
+      b.textContent=act.label; wsSetLang(b);
       if(act.id) b.id=act.id;
       b.setAttribute('data-ws-action',act.key||act.label);
       b.onclick=()=>{ try{ act.run&&act.run(); }catch(e){ toast('COMMAND_REJECTED',
@@ -893,12 +919,30 @@ const WS = (function(){
     attr('wsBtnExport','aria-label',t('exportc'));
     attr('wsBtnExport','title',t('exportc'));
     attr('wsBtnLang','aria-label',t('language'));
-    attr('wsBtnLang','title',t('language')); }
+    attr('wsBtnLang','title',t('language'));
+    /* الجولة الخامسة: لغة مساحة العمل واتجاهها هما لغة واجهتها. كانت
+       public/app/boot/a11y-baseline.js تَسِمها lang="en" فيُقرأ كلامها العربي
+       بصوت إنجليزي؛ والحوار والتنبيهات شقيقاها في العلامة فيتبعانها. وما بقي
+       إنجليزياً من أسماء المناطق وتلميحاتها صار بلغة الواجهة أيضاً. */
+    const lg=(S.ui&&S.ui.language)||ACS_WORKSPACE_SPEC.default_language;
+    ['acsWorkspace','wsModal','wsToasts'].forEach(id=>{
+      attr(id,'lang',lg); attr(id,'dir',ACS_WORKSPACE_SPEC.direction[lg]||'ltr'); });
+    attr('acsWorkspace','aria-label',t('studio'));
+    const bar=$('acsWorkspace')?$('acsWorkspace').querySelector('.ws-top'):null;
+    if(bar) bar.setAttribute('aria-label',t('toolbar'));
+    attr('wsRevBox','title',t('current_rev'));
+    attr('wsBtnMode','aria-label',t('mode_toggle'));
+    attr('wsBtnMode','title',t('mode_toggle'));
+    attr('wsTreePane','aria-label',t('tree_pane'));
+    attr('wsTreeFilters','aria-label',t('filters'));
+    attr('wsTree','aria-label',t('tree_structure'));
+    attr('wsViewport','aria-label',t('viewport'));
+    attr('wsInspPane','aria-label',t('inspector')); }
 
   function renderTop(){
     if(!$('wsProjName')) return;
-    const name=S.project?((S.project.model.meta||{}).name||'Project'):t('noproject');
-    $('wsProjName').textContent=name;
+    const name=S.project?((S.project.model.meta||{}).name||t('project')):t('noproject');
+    $('wsProjName').textContent=name; wsSetLang($('wsProjName'));
     $('wsRev').textContent=S.project?String(S.project.current_revision||'—'):'—';
     $('wsIssueN').textContent=S.issues?String(S.issues.total):'0';
     const mode=(S.ui&&S.ui.ui_mode)||'VIEW';
@@ -929,7 +973,7 @@ const WS = (function(){
         '<span class="tw">'+tw+'</span>'+
         '<span class="nm">'+esc(r.name)+'</span>'+
         '<span class="kd">'+esc(r.kind)+'</span></div>'); });
-    host.innerHTML=parts.join('');
+    host.innerHTML=parts.join(''); wsMarkLang(host);
     /* F-30 · KI-13: إزاحة عمق الشجرة تُطبَّق عبر CSSOM بعد الإدراج — سمة style
        يحجبها `style-src 'self'` حتى داخل innerHTML. */
     if(typeof window!=='undefined'&&window.ACS_STYLE) window.ACS_STYLE.apply(host);
@@ -942,7 +986,7 @@ const WS = (function(){
       ft.setAttribute('data-built','1');
       WS_TREE_DISCIPLINES.forEach(d=>{
         const b=document.createElement('button');
-        b.className='ws-chip'; b.textContent=d; b.setAttribute('data-ws-filter',d);
+        b.className='ws-chip'; b.textContent=d; wsSetLang(b); b.setAttribute('data-ws-filter',d);
         b.setAttribute('aria-pressed','false');
         b.onclick=()=>{ const i=S.ui.discipline_filter.indexOf(d);
           if(i>=0) S.ui.discipline_filter.splice(i,1);
@@ -1024,7 +1068,7 @@ const WS = (function(){
        ترجمتها قد تُزحزح معناها الهندسي. تُوسَم صراحةً كي لا تُحسب خلطاً لغوياً. */
     p.push('<div class="ws-sec"><div class="k ws-note-dim" data-ws-note="canonical"'+
       ' lang="en">'+esc(m.note)+'</div></div>');
-    host.innerHTML=p.join('');
+    host.innerHTML=p.join(''); wsMarkLang(host);
     Array.prototype.forEach.call(host.querySelectorAll('[data-ws-op]'),el=>{
       el.onclick=()=>startOperation(el.getAttribute('data-ws-op')); }); }
 
@@ -1033,6 +1077,7 @@ const WS = (function(){
     $('wsStRev').textContent=S.project?String(S.project.current_revision||'—'):'—';
     $('wsStLevel').textContent=(S.ui.level_filter===null||S.ui.level_filter===undefined)
       ?t('all'):String(S.ui.level_filter);
+    wsSetLang($('wsStLevel'));
     $('wsStMode').textContent=S.ui.ui_mode;
     $('wsStNav').textContent=(S.runtimeScene&&S.runtimeScene.defaults)
       ?S.runtimeScene.defaults.navigation_mode:'ORBIT';
@@ -1435,10 +1480,12 @@ const WS = (function(){
       if(out) out.innerHTML='<div class="ws-sec" data-ws-section="AMBIGUOUS">'+
         '<h4>'+esc(target.issues[0]?target.issues[0].code:'INVALID_TARGET')+'</h4>'+
         (cands||'<div class="k">—</div>')+'</div>';
+      wsMarkLang(out);
       if(out) Array.prototype.forEach.call(out.querySelectorAll('[data-ws-cand]'),el=>{
         el.onclick=()=>{ select(el.getAttribute('data-ws-cand'));
           if(out) out.innerHTML='<div class="k">selected '+
-            esc(el.getAttribute('data-ws-cand'))+'</div>'; }; });
+            esc(el.getAttribute('data-ws-cand'))+'</div>';
+          wsMarkLang(out); }; });
       return target; }
     const cmd={type:'RESIZE_SPACE',target_id:target.target,
       parameters:{w:6,d:4},source:'AI_PROPOSAL'};
@@ -1453,6 +1500,7 @@ const WS = (function(){
       esc(target.target)+'</span></span></div>'+
       '<button class="ws-btn pri ws-btn-wide" data-ws-apply="1">'+
       esc(t('preview'))+'</button></div>';
+    wsMarkLang(out);
     if(out) Array.prototype.forEach.call(out.querySelectorAll('[data-ws-apply]'),el=>{
       el.onclick=()=>{ closeModal(); beginPreview(p.proposal.command); }; });
     return p; }
@@ -1550,6 +1598,7 @@ const WS = (function(){
     const el=$('wsNpStage');
     if(el) el.innerHTML+='<div class="ws-f" data-ws-stage="'+esc(name)+
       '"><span class="k">'+esc(name)+'</span><span class="v"><span>done</span></span></div>';
+    wsMarkLang(el);
     return name; }
 
   function generate(input){
@@ -1773,6 +1822,23 @@ def _splice(path, begin, end, block):
     return action
 
 
+def _labelled(dom, spec):
+    """The markup with each ``@@key@@`` replaced by that label in the default language.
+
+    Round 5: the markup declares lang="ar" (the default language), so its labels
+    before the first render are the same Arabic labels ``renderChrome`` writes —
+    one source, the spec, and no English label read with an Arabic voice.
+    """
+    lang = spec["default_language"]
+
+    def label(m):
+        return html.escape(spec["ui_labels"][m.group(1)][lang], quote=True)
+
+    out = re.sub(r"@@([a-z_]+)@@", label, dom)
+    assert "@@" not in out, "an unfilled label is left in the workspace markup"
+    return out
+
+
 def build():
     with open(SPEC_PATH, "r", encoding="utf-8") as f:
         spec = json.load(f)
@@ -1780,7 +1846,7 @@ def build():
                                                separators=(",", ":")))
     js_block = JS_BEGIN + "\n" + body + "\n" + JS_END
     css_block = CSS_BEGIN + "\n" + CSS + "\n" + CSS_END
-    dom_block = DOM_BEGIN + "\n" + DOM + "\n" + DOM_END
+    dom_block = DOM_BEGIN + "\n" + _labelled(DOM, spec) + "\n" + DOM_END
 
     print("workspace ui:")
     _splice(CSS_TARGET, CSS_BEGIN, CSS_END, css_block)

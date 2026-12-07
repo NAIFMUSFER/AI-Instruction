@@ -1298,6 +1298,145 @@ def _site_streets(site):
     return found[:2]
 
 
+def _flats_drawn(building):
+    """The flats a plan draws: its distinct flat ids, storey by storey."""
+    return sum(len({r['unit_id'].strip() for r in _rooms(building, level['template'])
+                    if isinstance(r.get('unit_id'), str) and r['unit_id'].strip()})
+               for level in _occupied(building))
+
+
+def _parking_note(building, rows):
+    """Live 2026-12-07 (three storeys, two flats a floor, no unit count stated): the
+    designer drew 6 stalls in the front setback and its report said «المطلوب 9 مواقف …
+    النقص 3 مواقف», while the review said nothing. An apartment building whose plan
+    draws fewer stalls than 1.5 per flat (stated, else drawn) is told so in plain words,
+    never blocking."""
+    units = _confirmed(rows, 'unit_count')
+    units = units if type(units) is int and units > 0 else _flats_drawn(building)
+    if units < 2:
+        return []
+    from acs_life_safety import apartment_parking
+    required, drawn = apartment_parking(units), _drawn_stalls(building)
+    if drawn >= required:
+        return []
+    def stalls(n):
+        return 'موقف واحد' if n == 1 else 'موقفان' if n == 2 else '%d مواقف' % n if n <= 10 else '%d موقفًا' % n
+    flats = '%d شقق' % units if units <= 10 else '%d شقة' % units
+    return [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory',
+             'message': DEFAULT_NOTE + 'تحتاج العمارة ' + stalls(required) + ' للسيارات (موقف ونصف لكل شقة × '
+             + flats + '، حسب اشتراطات المباني السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط '
+             + (stalls(drawn) if drawn else 'لا شيء') + '، فينقص ' + stalls(required - drawn)
+             + '. لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}]
+
+
+# ── a requested back yard with no door from the building (round 6) ───────────
+# The brief «… مع درج مركزي وحوش خلفي» got a back yard drawn behind the flats
+# (fixtures/designer/light_well_flats.building) and no ground-floor door onto it,
+# and the review said nothing. Told in plain words, never blocking.
+_BACK_YARD = re.compile(r'(?:حوش|فناء)ا?\s+(?:ال)?خلفي'
+                        r'|(?:حوش|فناء)ا?\s+(?:في|من)\s+الخلف'
+                        r'|(?:حوش|فناء)ا?\s+خلف\s+(?:ال)?(?:مبنى|بيت|فيلا|فله|منزل|عماره|بنايه)'
+                        r'|\bback\s*-?\s*yards?\b|\brear\s+yards?\b', re.I)
+_NOT_WANTED = re.compile(r'(?:\bبدون|\bبلا|\bدون|\bغير|\bwithout|\bno)\s+$|(?:^|\s)و?لا\s+(?:\S+\s+)?$', re.I)
+YARD_KINDS = frozenset({'yard', 'backyard', 'back_yard', 'rear_yard'})
+
+
+def back_yard_requested(brief):
+    """True when the brief asks for a back yard (حوش خلفي، فناء خلفي، back yard),
+    not when it asks for none («بدون حوش خلفي»)."""
+    text = _normal(brief) if isinstance(brief, str) else ''
+    return any(not _NOT_WANTED.search(text[max(0, m.start() - 16):m.start()]) for m in _BACK_YARD.finditer(text))
+
+
+def _yard_like(item):
+    kind = str(item.get('kind') or item.get('role') or '').strip().lower()
+    return kind in YARD_KINDS or 'حوش' in str(item.get('name') or '')
+
+
+def _along(rect, edge):
+    """(near, far, low, high) of a rect seen from a wall facing ``edge``: the
+    distance range outwards and the range across the door's width."""
+    x, z, w, d = rect
+    if edge == 'S': return z, z + d, x, x + w
+    if edge == 'N': return -(z + d), -z, x, x + w
+    if edge == 'E': return x, x + w, z, z + d
+    return -(x + w), -x, z, z + d
+
+
+def _door_reaches(rooms, room, door, centre, target):
+    """The door's own width, carried outwards, meets ``target`` (a rect, or None
+    for the plot's edge) before any room of the floor stands in the way."""
+    edge, half = door['edge'], _door_width(door) / 2
+    line = centre[1] if edge in ('N', 'S') else centre[0]
+    line = -line if edge in ('N', 'W') else line
+    across = centre[0] if edge in ('N', 'S') else centre[1]
+    low, high = across - half, across + half
+    stop = math.inf
+    if target is not None:
+        near, far, t_low, t_high = _along(target, edge)
+        if far <= line + EPS or min(high, t_high) - max(low, t_low) <= EPS:
+            return False
+        stop = max(near, line)
+    for other in rooms:
+        if other is room or _outside(other):
+            continue
+        near, far, o_low, o_high = _along(other['rect'], edge)
+        if far > line + EPS and near < stop - EPS and min(high, o_high) - max(low, o_low) > EPS:
+            return False
+    return True
+
+
+def back_yard_note(building, brief):
+    """An advisory when the brief asks for a back yard and no ground-floor door
+    leads onto it: onto the drawn yard (a site feature or a floor space of kind
+    yard), else, with no yard drawn, out of the back wall (the side opposite the
+    one street). Nothing when the plan cannot tell where the back is."""
+    if not isinstance(building, dict) or not back_yard_requested(brief):
+        return []
+    levels = _occupied(building)
+    if not levels:
+        return []
+    ground = next((l for l in levels if l.get('index') == 0), levels[0])
+    floor = _rooms(building, ground['template'])
+    yard_rooms = [r for r in floor if _yard_like(r)]
+    rooms = [r for r in floor if not _yard_like(r)]
+    site = building.get('site') if isinstance(building.get('site'), dict) else {}
+    yards = [f['rect'] for f in site.get('features') or [] if isinstance(f, dict) and _yard_like(f)
+             and isinstance(f.get('rect'), list) and len(f['rect']) == 4 and all(_num(v) for v in f['rect'])]
+    yards += [r['rect'] for r in yard_rooms]
+    streets = _site_streets(site)
+    back = OPPOSITE[streets[0]] if len(streets) == 1 else None
+    if yards and back is not None and rooms:
+        # A yard drawn on the street side is not the back yard asked for.
+        def depth(rect):
+            near, far, _, _ = _along(rect, back)
+            return (near + far) / 2
+        middle = sum(depth(r['rect']) for r in rooms) / len(rooms)
+        yards = [y for y in yards if depth(y) > middle]
+    if not yards and back is None:
+        return []
+    for room in floor:
+        for door in room.get('doors') or []:
+            if not isinstance(door, dict) or door.get('edge') not in _OUT:
+                continue
+            other, centre = _across(rooms, room, door)
+            if centre is None:
+                continue
+            if room in yard_rooms:
+                if other is not None and not _outside(other):
+                    return []   # drawn on the yard's side of the shared wall
+                continue
+            if not _outside(other):
+                continue
+            if yards and any(_door_reaches(rooms, room, door, centre, y) for y in yards):
+                return []
+            if not yards and door['edge'] == back and _door_reaches(rooms, room, door, centre, None):
+                return []
+    return [{'code': 'PLOT_BACK_YARD_NO_DOOR', 'severity': 'advisory',
+             'message': 'طلبتَ حوشًا خلفيًا، ولا يوجد باب من المبنى إليه في الدور الأرضي. '
+                        'لا يمنع ذلك الاعتماد؛ أضف بابًا من الدور الأرضي إلى الحوش إن أردت الخروج إليه من الداخل.'}]
+
+
 def default_check(building, brief, requirements, transcription=False):
     """(blocking, advisory) for a revision without meta.acs_plot_rules."""
     meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
@@ -1319,18 +1458,21 @@ def default_check(building, brief, requirements, transcription=False):
         program = usable_program(program)
     streets = _site_streets(site)
     plot = {'streets': streets} if streets else {}
-    rules = None
+    rules, parking_set_aside = None, False
     for attempt in (plot, dict(plot, parking={'placement': 'none'})):
         try:
             rules = resolve(attempt, brief, rows, program=program)
             break
         except Exception:
+            parking_set_aside = True
             continue
     if rules is None:
         return [], []
     blocking, advisory = check(building, rules)
     soft = [dict(item, severity='advisory', message=DEFAULT_NOTE + str(item.get('message') or ''))
             for item in blocking + advisory if item.get('code') in DEFAULT_CODES]
+    if parking_set_aside and not any(item.get('code') == 'PLOT_PARKING_SHORTFALL' for item in soft):
+        soft.extend(_parking_note(building, rows))
     hard = []
     stated = [side for side in SIDES if rules['setback_sources'].get(side) == 'user']
     if stated and not transcription:

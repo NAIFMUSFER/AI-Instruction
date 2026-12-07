@@ -29,6 +29,14 @@ _EPS = 1e-6
 # (+7.15 m over its cold room's walls, +7.20 m over the office). Roof heights less than
 # ROOF_JOIN_M apart are one roof surface with a small step, so one roof storey.
 ROOF_JOIN_M = 0.3
+# Live 2026-12-07: a court or light well inside the building (acs_validate.COURT_ROLES) is
+# open to the sky, so no roof deck covers it; the decks around it carry the parapet on
+# their edges over it. Twin of roof.mjs COURT_ROLES.
+COURT_ROLES = ("courtyard", "light_well")
+
+
+def _court(room):
+    return str(room.get("role") or "").lower() in COURT_ROLES
 
 
 def is_roof_level(level):
@@ -166,7 +174,7 @@ def add_flat_roof_level(model, parapet_h=DEFAULT_PARAPET_H):
                                        _level_index(l), str(l.get("template", ""))))
     roof_index = max(_level_index(l) for l in levels if isinstance(l, dict)) + 1
     top_rooms = [(r, _rect(r)) for r in (floors[top["template"]].get("rooms") or [])]
-    top_rooms = [(r, rc) for r, rc in top_rooms if rc is not None]
+    top_rooms = [(r, rc) for r, rc in top_rooms if rc is not None and not _court(r)]
     if not top_rooms:
         raise ValueError("ROOF_TOP_LEVEL_HAS_NO_ROOMS")
 
@@ -262,7 +270,7 @@ def _uncovered(occupied, floors, top, wall_h, floor_height):
             continue
         above = [rc for other, e, others in rows if e > elevation + _EPS for _, rc in others if rc is not None]
         for room, rc in rooms:
-            if rc is None or any(_overlaps(rc, other) for other in above):
+            if rc is None or _court(room) or any(_overlaps(rc, other) for other in above):
                 continue
             # Directly on its own walls (its top plus the 0.15 m slab), and only above
             # the top storey's floor, where a roof level follows every storey.

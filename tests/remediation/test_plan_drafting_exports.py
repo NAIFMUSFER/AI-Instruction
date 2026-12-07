@@ -140,7 +140,8 @@ class DxfStandardsTests(unittest.TestCase):
         # Owner 2026-12-01: a room's label gives its clear size and net area (the 6 x 5 m
         # centreline living room is 5.80 × 4.80 between its 0.2 m walls), as the page
         # does; #285 had pinned the centreline size here.
-        self.assertIn("S1 · 27.84 m2", areas)
+        self.assertIn("S1 · 27.84 م²", areas)   # round 5: square metres «م²»; no direction mark in the DXF
+        self.assertFalse([t for t in areas if "\u200f" in t], "the DXF sets no direction: no mark in its text")
         self.assertIn("5.80 × 4.80", areas)
         self.assertNotIn("6.00 × 5.00", areas)
 
@@ -177,8 +178,12 @@ class PdfSheetTests(unittest.TestCase):
             self.assertEqual([s["number"] for s in spaces], ["S1", "S2", "S3"])
             self.assertTrue(all("net_area_m2" in s and "clear_size_m" in s for s in spaces))
             text = "\n".join(page.extract_text() for page in reader.pages)
-            for needle in ("1:%d" % sheet["scale"], "A-101", "A-102", "Level 1 floor plan", "NOT FOR CONSTRUCTION"):
+            for needle in ("1:%d" % sheet["scale"], "A-101", "A-102", "مخطط الدور الأول", "ليست للتنفيذ", "استوديو البناء"):
                 self.assertIn(needle, text)
+            # Round 5: the English lines beside the Arabic ones are gone from the PDF sheet.
+            for english in ("floor plan", "Scale ", "Dimensions in", "NOT FOR CONSTRUCTION", "Revision ",
+                            "Provenance", "Drafting ", "AI Construction Studio"):
+                self.assertNotIn(english, text)
             raw = out.read_bytes()
             self.assertIn(b"/FlateDecode", raw)
             content = reader.pages[0].get_contents().get_data()
@@ -187,6 +192,48 @@ class PdfSheetTests(unittest.TestCase):
             title = ("﻿" + "مخطط الدور الأرضي").encode("utf-16-be").hex().upper().encode()
             self.assertIn(title, content)
             self.assertTrue(verify_pdf_export(out)["ok"])
+
+    def test_round5_a_line_with_arabic_is_set_right_to_left(self):
+        """Round 5: with «م²» a room's label «S1 · 27.84 م²» begins with a Latin letter, so the
+        PDF set it left to right («S1 · 27.84 ²م»: the unit before the figure for a reader going
+        right to left). Every PDF line that holds Arabic is set right to left, as the SVG sets
+        it (direction="rtl"). The label's right-to-left mark before its figure keeps «27.84 م²»
+        together: on the page «²م 27.84 · S1», read right to left «S1 · 27.84 م²»; the mark is
+        not drawn."""
+        import re
+        from unittest import mock
+        import acs_pdf_text
+        shaped = []
+        real = acs_pdf_text.PdfUnicodeFont.shape
+
+        def spy(font, value, base_dir=None):
+            out = real(font, value, base_dir)
+            shaped.append((str(value), base_dir, out[1]))
+            return out
+        ws, rev = approved(home())
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(acs_pdf_text.PdfUnicodeFont, "shape", spy):
+            export_approved_pdf(ws, rev.id, Path(td) / "a.pdf")
+        arabic = re.compile(r"[\u0600-\u06FF]")
+        self.assertTrue(shaped)
+        self.assertEqual([t for t, base, _ in shaped if arabic.search(t) and base != "R"], [],
+                         "every line with Arabic is set right to left")
+        self.assertEqual([t for t, base, _ in shaped if not arabic.search(t) and base is not None], [])
+        label = next(visual for text, _, visual in shaped if text == "S1 · \u200f27.84 م²")
+        self.assertEqual(label, "²ﻡ 27.84 · S1", "the figure and its unit side by side")
+        self.assertFalse([t for t, _, _ in shaped if re.search(r"\bm2\b", t)], "no «m2» in the PDF")
+
+    def test_round5_a_room_label_lays_its_unit_beside_its_figure(self):
+        """Round 5: the laid-out order of a room's area label, with the shaping libraries the
+        PDF uses (test_plan_drafting.py pins the logical string on the standard library alone).
+        Without the right-to-left mark «م²» stood beside «S1»; with it, beside «7.54»."""
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        shape = arabic_reshaper.ArabicReshaper(configuration={"delete_harakat": False}).reshape
+        laid = lambda text: "".join(ch for ch in get_display(shape(text), base_dir="R") if ch not in D.BIDI_MARKS)
+        self.assertEqual(laid(D.room_area_label("S1", 7.54)), "²ﻡ 7.54 · S1", "left to right on the page: «م²» beside «7.54»")
+        self.assertEqual(laid("S1 · 7.54 م²"), "²ﻡ S1 · 7.54", "without the mark: «م²» beside «S1»")
+        self.assertEqual(laid(D.room_area_label("S1–S3", 110.56)), "²ﻡ 110.56 · S1–S3", "a roof deck's total")
+        self.assertEqual(laid(D.fmt_area(7.54)), "²ﻡ 7.54", "an area alone needs no mark")
 
     def test_cosmetic_project_name_never_blocks_the_drawing(self):
         model = home()

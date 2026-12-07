@@ -20,7 +20,7 @@ async function run(){
   let page;
   const browser=await PW.launch({args:['--disable-webgl']});
   try{
-    const context=await browser.newContext({viewport:{width,height:width<600?852:900},serviceWorkers:'block'});
+    const context=await browser.newContext({viewport:{width,height:width<600?852:900},serviceWorkers:'block',acceptDownloads:true});
     await serve(context,denied);
     page=await context.newPage();
     page.on('pageerror',error=>errors.push(error.name+': '+error.message));
@@ -30,6 +30,8 @@ async function run(){
     const loaded='#guestSoftwareStudio[data-recovery="complete"]';
     await page.locator(loaded).waitFor();
     const initialUrl=page.url();
+    // Round 5: the header said «AI Construction Studio» to a visitor reading Arabic.
+    assert.equal((await page.locator('#guestSoftwareStudio header b').textContent()).trim(),'ACS · استوديو البناء','the studio\'s name in the header');
     report.checkedBuild=await page.evaluate(()=>window.ACS_BUILD_INFO?.git_sha||null);
     assert.equal(report.checkedBuild,sourceSHA,'fallback runs against the exact candidate or published source SHA');
     assert.match(initialUrl,/project=[a-f0-9-]{36}/);
@@ -101,7 +103,16 @@ async function run(){
       assert.ok(control.left>=layout.bounds.left&&control.right<=layout.bounds.right+1&&control.top>=layout.bounds.top&&control.bottom<=layout.bounds.bottom+1,'plan control must remain within dialog: '+control.id);
     }
     fs.writeFileSync(path.join(out,'upper-plan.svg'),await svg.evaluate(el=>el.outerHTML));
+    // Round 5: the plan was saved «apartment-floor-1.svg» and the model «acs-guest-model.json»;
+    // both are named for the building, as the signed-in files are (ui/file-names.mjs): on this
+    // desktop Linux runner «ACS-amara-sknia-24-28-m-L1.svg», «ACS-amara-sknia-24-28-m-project.json».
+    const [plan]=await Promise.all([page.waitForEvent('download'),page.locator('#guestPlanDownload').click()]);
+    assert.match(plan.suggestedFilename(),/^ACS-amara-sknia(?:-[a-z0-9]+)*-L1\.svg$/,'the upper floor\'s plan, named for the building and floor: '+plan.suggestedFilename());
     await page.locator('#guestPlanClose').click();
+    const [project]=await Promise.all([page.waitForEvent('download'),page.locator('#guestExport').click()]);
+    assert.match(project.suggestedFilename(),/^ACS-amara-sknia(?:-[a-z0-9]+)*-project\.json$/,'the project file, named for the building: '+project.suggestedFilename());
+    assert.deepEqual(JSON.parse(fs.readFileSync(await project.path(),'utf8')),model,'the project file holds the model');
+    report.fileNames={plan:plan.suggestedFilename(),project:project.suggestedFilename()};
     assert.deepEqual(await page.evaluate(()=>window.ACS.exportModel()),model,'software plan view must not modify source');
     report.phase='reject_unsupported_revision';
     await page.locator('#guestRevise').click();

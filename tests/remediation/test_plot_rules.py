@@ -454,6 +454,35 @@ class Compatibility(unittest.TestCase):
         warehouse = dict(model, meta={'type': 'warehouse'})
         self.assertEqual(P.default_check(warehouse, 'مستودع', REVIEW_REQUIREMENTS), ([], []), 'residential rules only')
 
+    def test_a_parking_shortfall_is_told_in_plain_words_never_blocking(self):
+        """Live 2026-12-07 (three storeys, two flats a floor, no flat count stated): the
+        designer drew 6 stalls; its report said «المطلوب 9 مواقف … النقص 3 مواقف», and the
+        review said nothing about it."""
+        import acs_agent_designer as D
+        brief = ('عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، '
+                 'في كل دور شقتان، مع درج مركزي وحوش خلفي.')
+        source = json.loads((ROOT / 'tests/remediation/fixtures/designer/light_well_flats.building').read_text(encoding='utf-8'))
+        building = D.normalise_building(source)
+        rows = D.requirements_for(building, [], brief)
+        hard, soft = P.default_check(building, brief, rows)
+        self.assertEqual(hard, [])
+        self.assertEqual(soft, [{'code': 'PLOT_PARKING_SHORTFALL', 'severity': 'advisory', 'message': P.DEFAULT_NOTE
+                                 + 'تحتاج العمارة 9 مواقف للسيارات (موقف ونصف لكل شقة × 6 شقق، حسب اشتراطات المباني '
+                                 'السكنية لوزارة البلديات والإسكان)، والمرسوم في المخطط 6 مواقف، فينقص 3 مواقف. '
+                                 'لا يمنع ذلك الاعتماد؛ راجعه مع الأمانة قبل طلب الترخيص.'}])
+        ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+        review = ws.review(ws.propose(building, brief=brief, requirements=rows, expected_head=None, note='V1').id)
+        self.assertIn('PLOT_PARKING_SHORTFALL', codes(review['advisories']))
+        self.assertNotIn('PLOT_PARKING_SHORTFALL', codes(review['issues']), 'told, never blocking')
+        # Nine stalls drawn: nothing to tell. A stated count of flats is the one counted.
+        nine = copy.deepcopy(building)
+        stalls = next(f for f in nine['site']['features'] if f['kind'] == 'parking')['stalls']
+        stalls.extend([[0.0, 6.0, 2.5, 5.5], [2.5, 6.0, 2.5, 5.5], [5.0, 6.0, 2.5, 5.5]])
+        self.assertEqual(P.default_check(nine, brief, rows), ([], []))
+        twelve = rows + [requirement('u', 'unit_count', 12)]
+        self.assertIn('تحتاج العمارة 18 موقفًا للسيارات (موقف ونصف لكل شقة × 12 شقة',
+                      P.default_check(building, brief, twelve)[1][0]['message'])
+
     def test_stamp_never_adds_meta_without_rules_and_removes_provider_blocks(self):
         bare = {'floors': {}}
         self.assertEqual(P.stamp(bare, None), {'floors': {}})
@@ -481,6 +510,79 @@ class Compatibility(unittest.TestCase):
                 edited = admit_bound_chat_edit_candidate(ws, [{'text': 'غيّر اسم المجلس'}],
                                                          expected_head=ws.head, candidate=candidate)
                 self.assertEqual(edited.model['meta'][P.META_KEY], rules)
+
+
+class BackYardDoor(unittest.TestCase):
+    """Round 6: the brief «… مع درج مركزي وحوش خلفي» got the back yard drawn behind the
+    flats (light_well_flats.building, the yard 20 × 3 m at the back) and no ground-floor
+    door onto it; the review said nothing. It is now told, never blocking."""
+
+    BRIEF = ('عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، '
+             'في كل دور شقتان، مع درج مركزي وحوش خلفي.')
+    NOTE = {'code': 'PLOT_BACK_YARD_NO_DOOR', 'severity': 'advisory',
+            'message': 'طلبتَ حوشًا خلفيًا، ولا يوجد باب من المبنى إليه في الدور الأرضي. '
+                       'لا يمنع ذلك الاعتماد؛ أضف بابًا من الدور الأرضي إلى الحوش إن أردت الخروج إليه من الداخل.'}
+
+    @classmethod
+    def setUpClass(cls):
+        import acs_agent_designer as D
+        source = json.loads((ROOT / 'tests/remediation/fixtures/designer/light_well_flats.building').read_text(encoding='utf-8'))
+        cls.building = D.normalise_building(source)
+        cls.rows = D.requirements_for(cls.building, [], cls.BRIEF)
+
+    def with_door(self, room_id, edge, offset, building=None):
+        model = copy.deepcopy(building or self.building)
+        room = next(r for r in model['floors']['level_0']['rooms'] if r['id'] == room_id)
+        room['doors'].append({'id': 'added_' + edge, 'edge': edge, 'offset': offset, 'width': 0.9, 'height': 2.1})
+        return model
+
+    def review(self, model, brief=None):
+        ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+        return ws.review(ws.propose(model, brief=brief or self.BRIEF, requirements=self.rows,
+                                    expected_head=None, note='V1').id)
+
+    def test_the_review_tells_it_and_never_blocks(self):
+        self.assertEqual(P.back_yard_note(self.building, self.BRIEF), [self.NOTE])
+        review = self.review(self.building)
+        self.assertIn(self.NOTE, review['advisories'])
+        self.assertNotIn('PLOT_BACK_YARD_NO_DOOR', codes(review['issues']))
+        unasked = self.review(self.building, self.BRIEF.replace('وحوش خلفي', 'ومدخل من الشمال'))
+        self.assertNotIn('PLOT_BACK_YARD_NO_DOOR', codes(unasked['advisories']))
+        self.assertEqual(review['can_approve'], unasked['can_approve'], 'the note never changes approval')
+
+    def test_a_door_onto_the_drawn_yard_answers_it(self):
+        back = self.with_door('level_0_A_hall', 'S', 0.65)   # the corridor's back wall, onto the yard
+        self.assertEqual(P.back_yard_note(back, self.BRIEF), [])
+        self.assertNotIn('PLOT_BACK_YARD_NO_DOOR', codes(self.review(back)['advisories']))
+        side = self.with_door('level_0_A_bed2', 'W', 1.5)    # onto the side path, not the yard
+        self.assertEqual(P.back_yard_note(side, self.BRIEF), [self.NOTE])
+        front = self.with_door('level_0_A_majlis', 'N', 2.0)  # out to the street side
+        self.assertEqual(P.back_yard_note(front, self.BRIEF), [self.NOTE])
+
+    def test_with_no_yard_drawn_the_back_is_the_side_away_from_the_street(self):
+        bare = copy.deepcopy(self.building)
+        bare['site']['features'] = [f for f in bare['site']['features'] if f['kind'] != 'yard']
+        self.assertEqual(P.back_yard_note(bare, self.BRIEF), [self.NOTE])
+        self.assertEqual(P.back_yard_note(self.with_door('level_0_A_hall', 'S', 0.65, bare), self.BRIEF), [])
+        unknown = copy.deepcopy(bare)
+        unknown['site']['streets'] = []
+        self.assertEqual(P.back_yard_note(unknown, self.BRIEF), [], 'no yard and no street: the back is not known')
+
+    def test_a_yard_drawn_as_a_floor_space_counts(self):
+        model = copy.deepcopy(self.building)
+        model['site']['features'] = [f for f in model['site']['features'] if f['kind'] != 'yard']
+        model['floors']['level_0']['rooms'].append({'id': 'level_0_yard', 'name': 'الحوش الخلفي', 'role': 'yard',
+                                                    'rect': [2.0, 22.0, 16.0, 3.0], 'doors': [], 'windows': []})
+        self.assertEqual(P.back_yard_note(model, self.BRIEF), [self.NOTE])
+        self.assertEqual(P.back_yard_note(self.with_door('level_0_B_hall', 'S', 0.65, model), self.BRIEF), [])
+
+    def test_the_words_of_the_brief(self):
+        for brief in ('أريد حوشًا خلفيًا', 'الحوش الخلفي للعائلة', 'فناء خلفي', 'حوش في الخلف',
+                      'حوش خلف البيت', 'a house with a back yard', 'rear yard'):
+            self.assertTrue(P.back_yard_requested(brief), brief)
+        for brief in ('بدون حوش خلفي', 'لا نريد حوشًا خلفيًا', 'no backyard', 'حوش أمامي', 'عمارة', None):
+            self.assertFalse(P.back_yard_requested(brief), brief)
+            self.assertEqual(P.back_yard_note(self.building, brief), [])
 
 
 def command(**extra):

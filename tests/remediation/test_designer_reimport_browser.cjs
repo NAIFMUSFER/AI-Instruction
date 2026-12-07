@@ -118,7 +118,7 @@ async function reimport(page){
  await page.locator('#cwReviewContent').waitFor({state:'visible'});
  assert.equal(await page.locator('[data-step="3"]').getAttribute('aria-current'),'step','it opens in the review');
  assert.equal(await page.locator('#cwRevision').inputValue(),view.head);
- assert.ok((await page.locator('#cwRevision option:checked').textContent()).includes('تصميم ACS Designer · إعادة استيراد'),'the version list names it without its marker');
+ assert.ok((await page.locator('#cwRevision option:checked').textContent()).includes('تصميم المصمّم الذكي · إعادة استيراد'),'the version list names it in Arabic, without its marker');
  assert.ok((await page.locator('#cwAssumptions li').first().textContent()).startsWith('أُعيد استيراد التصميم من ملف المصمم المحفوظ، ولم تُنقل إليه تعديلاتك اللاحقة: V2 «'+TOILETS+'»'));
  const codes=(view.review_findings||[]).map(f=>f.code);
  assert.ok(!codes.includes('WAREHOUSE_NO_LOADING_DOORS')&&!codes.includes('WAREHOUSE_DOCKS_FEWER_THAN_STATED'),'its docks are there: '+codes);

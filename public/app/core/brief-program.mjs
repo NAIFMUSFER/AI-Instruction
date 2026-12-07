@@ -139,16 +139,26 @@ const plotArea=`(?:مساح[ةه]\\s+${site}|(?<![\\p{L}])${site}(?:\\s+[\\p{L}\
 // What a qualified sentence would have yielded: only these deserve a question.
 // A dock count names its side when a receiving or shipping word sits next to it
 // in its clause: «4 أرصفة استلام»، «الاستلام … فيه 4 أرصفة»، «و4 أرصفة صادر».
-// «تحميل/تفريغ» name any loading dock, not a side.
-const dockIn=/استلام|نستلم|استقبال|وارد|inbound|receiv/iu, dockOut=/شحن|صادر|outbound|shipping|dispatch/iu;
+// «تفريغ» is receiving. «تحميل وتفريغ» / «تحميل/تفريغ» said together name any
+// loading dock, not a side; so does «تحميل» alone ('load'), except where the brief
+// also gives a receiving count of its own and no shipping count («٣ أرصفة استلام
+// و٢ أرصفة تحميل»): there it is the shipping side. warehouse_planning.brief_docks
+// and viewer.js (warehouseBriefFacts) read these words the same way
+// (tests/remediation/fixtures/brief_check/dock_words.json).
+const dockIn=/استلام|نستلم|استقبال|وارد|تفريغ|inbound|receiv/iu, dockOut=/شحن|صادر|outbound|shipping|dispatch/iu,
+  dockLoad=/تحميل|(?<!un)loading/iu, dockBoth=/تحميل\s*(?:و|او|\/)\s*(?:لل|ل|ال)?تفريغ|تفريغ\s*(?:و|او|\/)\s*(?:لل|ل|ال)?تحميل/gu;
 function dockSide(text,match){
-  const kind=part=>dockIn.test(part)===dockOut.test(part)?null:dockIn.test(part)?'in':'out';
+  const kind=part=>{
+    const plain=part.replace(dockBoth,' '),i=dockIn.test(plain),o=dockOut.test(plain);
+    return i!==o?(i?'in':'out'):i?null:dockLoad.test(plain)?'load':plain!==part?'any':null;
+  };
   const after=text.slice(match.index+match[0].length).split(/[،,.؛;:]|[0-9]/u)[0];
-  if(kind(after))return kind(after);
-  const before=text.slice(0,match.index).split(/[،,.؛;:]/u).pop();
+  const here=kind(after);
+  if(here)return here==='any'?null:here;
+  const before=text.slice(0,match.index).split(/[،,.؛;:]/u).pop().replace(dockBoth,' ');
   const last=re=>Math.max(-1,...Array.from(before.matchAll(new RegExp(re.source,'giu')),m=>m.index));
   const i=last(dockIn),o=last(dockOut);
-  return i===o?null:i>o?'in':'out';
+  return i===o?(last(dockLoad)>=0?'load':null):i>o?'in':'out';
 }
 // A count of rooms or flats without its kind («في كل دور ٣ غرف») is never read, but
 // a held-back clause that has one is asked about.
@@ -511,6 +521,9 @@ export function analyzeBrief(brief) {
   // «4 أرصفة استلام … و4 أرصفة صادر» are two groups of one building: their sum is
   // the dock total, read as an inference to confirm. A count without a side keeps
   // its own reading (a repeated «عدد الأرصفة ٤؛ ٤ أرصفة» is one fact).
+  // «تحميل» alone is the shipping side beside a receiving count and no shipping one.
+  const loadSide=docks.some(d=>d.side==='in')&&!docks.some(d=>d.side==='out')?'out':null;
+  for(const d of docks)if(d.side==='load')d.side=loadSide;
   const sided=[...new Map(docks.filter(d=>d.side).map(d=>[d.side+':'+d.n,d])).values()];
   if(!docks.some(d=>!d.side)&&new Set(sided.map(d=>d.side)).size===2&&sided.every(d=>Number.isInteger(d.n))){
     const start=Math.min(...sided.map(d=>d.start)),end=Math.max(...sided.map(d=>d.end));
@@ -704,16 +717,51 @@ export function buildBriefProgram(input) {
 // the brief unchanged. A field that disagrees with the brief is refused before
 // any paid start.
 export const STATED_METRICS=Object.freeze(['site_width_m','site_depth_m','level_count']);
-const STATED_EXTRA_LEVEL=/ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|penthouse|annex|basement/iu;
+// «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex, a roof room, a basement or a mezzanine
+// may be a level of the design too, so the brief's floor count is not held (a typed field
+// still is). Live 2026-12-07: «عمارة سكنية من ٣ أدوار إجمالًا … بدون قبو» held none, because
+// «قبو» was read inside «بدون قبو». One the brief rules out («بدون/بلا/لا/من غير/ما فيه قبو»,
+// «ولا ملحق», «no basement») is no extra level, nor is «حمام ملحق» (an attached bathroom);
+// and a total it states («٣ أدوار إجمالًا», «إجمالي ٣ أدوار», «٣ أدوار بما فيها القبو») is
+// the count whatever it includes. acs_brief_check.extra_level reads the same words the same
+// way, over the same normalised text.
+const levelText=s=>normal(s).replace(/[\u064B-\u0652\u0670\u0640]/gu,'').replace(/ة/gu,'ه').replace(/ى/gu,'ي').replace(/ٱ/gu,'ا').toLowerCase();
+const EXTRA_LEVEL=/(?<![\p{L}\p{N}_])[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|ميزانين)|\b(?:penthouse|annex|basement|mezzanine)/gu;
+const EXTRA_NEGATED=new RegExp('(?:^|[^\\p{L}\\p{N}_])[وف]?(?:بدون|بلا|من\\s+غير|ما\\s*(?:فيه|فيها|في|نبي|نبغي|نبغا|نريد|نحتاج|ابي|ابغي|ابغا|اريد|احتاج)'
+  +'|لا|ليس|ليست|without|no)(?:\\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها'
+  +'|هناك|اي|any|a|an))*\\s+$','u');
+const EXTRA_LISTED=/^\s+(?:او|or|nor)\s+$/u;          // «بدون قبو أو ملحق»
+const ATTACHED=/(?:حمام|مياه|مطبخ|غرفه)\s+$/u;          // «حمام ملحق»: attached, not an annex
+const LEVEL_WORD='(?:اثنتان|اثنتين|ثمانيه|واحده|اثنان|اثنين|ثلاثه|اربعه|ثماني|واحد|ثلاث|اربع|خمسه|سبعه|ثمان|تسعه|عشره|خمس|سته|سبع|تسع|عشر|ست)';
+const LEVEL_NOUN='(?:ادوار|طوابق|دورين|دوران|طابقين|طابقان|floors|storeys|stories|levels)';
+const LEVELS_TOTAL=new RegExp('(?<![\\p{L}\\p{N}_])'+LEVEL_NOUN+'\\s*[،,:]?\\s*(?:اجمالا|اجمالي|بالاجمال|بالمجموع|في\\s+المجموع|بما\\s+(?:فيها|فيه|فيهم)'
+  +'|شامل(?:ه|ا|ين)?|in\\s+total|total|altogether|overall|including)(?![\\p{L}\\p{N}_])'
+  +'|(?<![\\p{L}\\p{N}_])(?:اجمالي|اجمالا|مجموع|بمجموع|total\\s+of|in\\s+total)\\s+(?:(?:عدد\\s+)?(?:ال)?(?:ادوار|طوابق)\\s*[:=]?\\s*'
+  +'(?:[0-9]{1,2}|'+LEVEL_WORD+')|(?:[0-9]{1,2}|'+LEVEL_WORD+')\\s+'+LEVEL_NOUN+'|دورين|طابقين)(?![\\p{L}\\p{N}_])','u');
+export function statesExtraLevel(brief){
+  const low=levelText(String(brief??''));
+  if(LEVELS_TOTAL.test(low))return false;
+  let ruledOut=null;
+  for(const m of low.matchAll(EXTRA_LEVEL)){
+    const word=m[0],start=m.index,end=start+word.length;
+    if(word.endsWith('ملحق')&&(low.startsWith('ه',end)||low.startsWith('ات',end)
+      ||((word==='ملحق'||word==='الملحق')&&ATTACHED.test(low.slice(Math.max(0,start-12),start)))))continue;
+    if(EXTRA_NEGATED.test(low.slice(Math.max(0,start-40),start))||(ruledOut!==null&&EXTRA_LISTED.test(' '+low.slice(ruledOut,start)))){
+      ruledOut=end;continue;
+    }
+    return true;
+  }
+  return false;
+}
 export function buildStatedProgram(input){
   const text=String(input?.brief??'').trim();
   if(cp(text)>58000)throw new Error('الوصف يتجاوز الحد المسموح.');
   const blank=value=>value===undefined||value===null||String(value).trim()==='';
   const analysis=text?analyzeBrief(text):{candidates:[]};
   const fields={site_width_m:input?.width,site_depth_m:input?.depth,level_count:input?.levels};
-  // «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex or a basement may be a level of the
-  // design too, so the brief's floor count is not held against it (a typed field still is).
-  const extraLevel=STATED_EXTRA_LEVEL.test(normal(text));
+  // An annex or a basement the brief does not rule out may be a level of the design too
+  // (statesExtraLevel): the brief's floor count is not held against it.
+  const extraLevel=statesExtraLevel(text);
   let brief=text;const requirements=[];
   for(const metric of STATED_METRICS){
     const label=requirementLabel({metric});

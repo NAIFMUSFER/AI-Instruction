@@ -268,6 +268,38 @@ def design_command(command):
     return out
 
 
+def held_rows(command):
+    """What the review will hold a design of this brief to, for the owner's
+    confirmation before he starts it: [{"label", "shown"}], the rows admit()
+    builds (D.requirements_for) from the same brief and stated rows design_command
+    takes. Round 5 (2026-12-07): the confirmation said «سنراجع التصميم على ما
+    ذكرته: عدد الأدوار 3», while the review also held the plot, the flats on each
+    floor and the lift ACS read in the brief. No job and no provider request."""
+    from acs_workspace_service import checked_command, DESIGNED_METRICS
+    out = checked_command(command, {"brief", "requirements", "source_id"})
+    brief = out.get("brief")
+    if out.get("source_id") is not None and isinstance(brief, str) and not brief.strip():
+        brief = PLAN_BRIEF
+    if not isinstance(brief, str) or not brief.strip():
+        raise PlanError("DESCRIPTION_REQUIRED", "اكتب وصف المشروع أولًا.")
+    if len(brief.strip()) > D.BRIEF_MAX_CHARS:
+        raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
+    stated = stated_requirements(out["requirements"], brief) if "requirements" in out else []
+    rows = []
+    for row in D.requirements_for(None, stated, brief):
+        metric = row.get("metric")
+        if metric == "stated_none":        # «لا يوجد ما يُقارن بالتصميم»: no row to hold
+            continue
+        if metric in STATED_METRICS:       # the owner's own rows carry no label
+            label = DESIGNED_METRICS[metric]
+            shown = "%g" % row["expected"] + ("" if metric == "level_count" else " م")
+        else:
+            label, shown = str(row.get("label") or "").strip(), str(row.get("shown") or "").strip()
+        if label and shown:
+            rows.append({"label": label[:120], "shown": shown[:120]})
+    return rows[:40]
+
+
 # Review 2026-11-30 (#1): the design was reviewed against the plot and floor count
 # the designer itself wrote, so «5 floors on 30 × 40» came back as 3 floors on
 # 20 × 30 and was approvable. The page now sends what the client stated (his
@@ -277,30 +309,45 @@ STATED_METRICS = ("site_width_m", "site_depth_m", "level_count")
 STATED_LIMITS = {"site_width_m": 1000, "site_depth_m": 1000, "level_count": 60}
 
 
+def _stated_number(row):
+    value, metric = row.get("expected"), row["metric"]
+    return type(value) in (int, float) and value == value and 0 < value <= STATED_LIMITS[metric] \
+        and (metric != "level_count" or type(value) is int)
+
+
 def stated_requirements(rows, brief):
     """The client's stated plot and floor count, checked: requested rows of
-    STATED_METRICS only, each once, its evidence in the brief the designer gets."""
+    STATED_METRICS only, each once, its evidence in the brief the designer gets.
+    A row whose number is not what its own words say («عدد الأدوار 2» quoting
+    «٤ أدوار») is not his: it is read again from those words, or left out when
+    they state several numbers, and the brief is then read for it
+    (acs_brief_check.held_to_its_words; D.requirements_for reads the brief)."""
+    from acs_brief_check import held_to_its_words
     from acs_plan_projection import _requirements
     from acs_plan_review import canonical
     from types import SimpleNamespace
     bad = PlanError("INVALID_PROGRAM", "أرقام الأرض والأدوار المرسلة مع التصميم غير صالحة؛ راجعها ثم أعد المحاولة.")
     if not isinstance(rows, list) or len(rows) > len(STATED_METRICS):
         raise bad
-    seen = set()
+    seen, kept = set(), []
     for row in rows:
         if not isinstance(row, dict) or row.get("metric") not in STATED_METRICS or row["metric"] in seen \
                 or row.get("source") != "requested" or row.get("confirmed") is not True:
             raise bad
         seen.add(row["metric"])
-        value, metric = row.get("expected"), row["metric"]
-        number = type(value) in (int, float) and value == value and 0 < value <= STATED_LIMITS[metric]
-        if not number or (metric == "level_count" and type(value) is not int):
+        if not _stated_number(row):
             raise bad
         evidence = row.get("evidence")
         if not isinstance(evidence, str) or not evidence.strip() or evidence not in brief:
             raise PlanError("MISSING_SOURCE_EVIDENCE", "كل رقم ذكرته للأرض أو الأدوار يجب أن يكون في وصف التصميم.")
-    _requirements(SimpleNamespace(requirements_json=canonical(rows), brief=brief))
-    return rows
+        row = held_to_its_words(row)
+        if row is None:
+            continue
+        if not _stated_number(row):          # its own words state a number out of range
+            raise bad
+        kept.append(row)
+    _requirements(SimpleNamespace(requirements_json=canonical(kept), brief=brief))
+    return kept
 
 
 def plan_options(command):
@@ -546,9 +593,13 @@ RUBRIC_AR = {1: "الملفات المسلّمة ناقصة أو لا تُفتح
              6: "غرفة سكن بلا نافذة على جدار خارجي", 7: "المخططات لا تطابق النموذج أو ينقصها عنصر",
              8: "النص العربي في المخططات مقلوب أو منفصل الحروف", 9: "لا يوجد مقطع رأسي من النموذج",
              10: "المجسّم لا يطابق النموذج", 11: "التقرير لا يطابق النموذج أو ينقصه بند",
-             12: "تقسيم المسكن: المجلس ودورة مياه الضيوف ليسا عند مدخله، أو غرفة نوم في طريق الضيوف"}
+             12: "تقسيم المسكن: المجلس ودورة مياه الضيوف ليسا عند مدخله، أو غرفة نوم في طريق الضيوف",
+             13: "أبعاد المبنى لم تُحسب بالطريقة الثابتة (العرض القابل للبناء كاملًا، والعمق من الارتداد "
+                 "الأمامي حتى الحوش المطلوب)، أو لم يذكر التقرير أبعاده وسببها",
+             14: "في المبنى مساحة لا تغطيها أي غرفة، أو فناء أو منور غير مسمّى في النموذج",
+             15: "التصميم لا يطابق مخططك المرفوع (الأرض أو الغرف أو مقاساتها أو الأبواب والنوافذ أو عناصر الموقع)"}
 _FAILED_LINE = re.compile(r"fail|not met|not satisfied|missing|does not|doesn't|❌|✗", re.I)
-_CRITERION = re.compile(r"(?:criteri(?:on|a)\s*#?\s*|#\s*|^[\s\-*•]*\(?)(1[0-2]|[1-9])\s*[.):\-–]", re.I)
+_CRITERION = re.compile(r"(?:criteri(?:on|a)\s*#?\s*|#\s*|^[\s\-*•]*\(?)(1[0-5]|[1-9])\s*[.):\-–]", re.I)
 
 
 def grader_reasons(outcomes):

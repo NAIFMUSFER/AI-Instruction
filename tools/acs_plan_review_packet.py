@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from acs_plan_review import PlanError
+from acs_geometry_contract import plan_north_deg
 from acs_plan_projection import project
 from acs_plan_scorecard import measure_plan
 
@@ -40,12 +41,73 @@ def _level_rows(projection):
     return dict(projection, source_map=[e for e in projection['source_map']
                                         if (e.get('source') or {}).get('level_index') == level])
 REQUIREMENT_FIELDS = ('id', 'source', 'source_id', 'source_span', 'metric',
-                      'expected', 'role', 'edge', 'kind', 'room', 'template', 'confirmed')
+                      'expected', 'by_use', 'role', 'edge', 'kind', 'room', 'template', 'confirmed')
+
+
+def _held_rows(rev):
+    """The revision's requirement rows as its review holds them: a row read from
+    the brief is the brief as read now (acs_brief_check.current_rows), as the
+    review's own findings and the workspace view (acs_workspace_service.view) hold
+    them. The owner's warehouse (2026-12-06) stored «طلبتَ 2» for «ورصيفان للاستلام
+    ورصيفان للشحن»; its review found four docks met, and this packet still listed 2.
+    Nothing stored changes."""
+    import acs_brief_check
+    return acs_brief_check.current_rows(json.loads(rev.requirements_json), rev.brief)
+
+
+def _refs_now(projections, rows):
+    """Projections whose requirement references carry the provenance of ``rows``
+    (the browser checks each reference against its packet row: plan-review-packet.mjs).
+    A row read again has new words of the brief; a reference to a row no longer
+    held is dropped."""
+    held = {r.get('id'): r for r in rows if isinstance(r, dict)}
+
+    def now(refs):
+        out = []
+        for ref in refs:
+            row = held.get(ref.get('requirement_id'))
+            if row is None:
+                continue
+            ref = {'requirement_id': ref['requirement_id'], 'source': row.get('source'),
+                   'source_id': row.get('source_id')}
+            if 'source_span' in row:
+                ref['source_span'] = dict(row['source_span'])
+            out.append(ref)
+        return out
+
+    out = []
+    for projection in projections:
+        changed = dict(projection)
+        changed['source_map'] = [dict(e, requirement_refs=now(e.get('requirement_refs') or []))
+                                 for e in projection['source_map']]
+        changed['primitives'] = [dict(p, requirement_refs=now(p.get('requirement_refs') or []))
+                                 if 'requirement_refs' in p else p for p in projection['primitives']]
+        out.append(changed)
+    return out
 
 
 def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True,
                       separators=(',', ':'), allow_nan=False)
+
+
+# Live 2026-12-07: the review listed the six flats' entrances as «مدخل المبنى: 51.8».
+# A flat's own entrance (role entrance or foyer, in a building of several flats) is
+# counted under its own use, which the owner reads as «مدخل الشقة».
+FLAT_ENTRANCE = 'flat_entrance'
+FLAT_ENTRANCE_ROLES = ('entrance', 'foyer')
+
+
+def _flat_rooms(model):
+    """{(template, room id)} of the rooms that belong to a flat, when the building has
+    several flats (a villa's rooms are its own, whatever they carry)."""
+    floors = model.get('floors') if isinstance(model.get('floors'), dict) else {}
+    rows = [(template, room) for template, floor in floors.items() if isinstance(floor, dict)
+            for room in floor.get('rooms') or [] if isinstance(room, dict)
+            and isinstance(room.get('unit_id'), str) and room['unit_id'].strip()]
+    if len({room['unit_id'].strip() for _, room in rows}) < 2:
+        return set()
+    return {(template, room.get('id')) for template, room in rows}
 
 
 def _storey_facts(model, projections):
@@ -63,18 +125,24 @@ def _storey_facts(model, projections):
     import acs_stairs
     storeys, links, seen = [], [], set()
     try:
+        flats = _flat_rooms(model)
         for projection in projections:
             sheet = acs_plan_drafting.level_drafting(
                 model, projection['level_index'], projection['primitives'], projection['source_map'])
-            by_role = {}
+            sources = {p.get('source_id'): p.get('source') or {} for p in projection['primitives']}
+            by_role, counts = {}, {}
             for tag in sheet['tags']:
                 role, area = tag.get('role'), tag.get('net_area_m2')
+                source = sources.get(tag.get('source_id')) or {}
+                if role in FLAT_ENTRANCE_ROLES and (source.get('template'), source.get('room_id')) in flats:
+                    role = FLAT_ENTRANCE
                 if role and isinstance(area, (int, float)):
                     by_role[role] = round(by_role.get(role, 0.0) + area, 3)
+                    counts[role] = counts.get(role, 0) + 1
             storeys.append({'level_index': projection['level_index'], 'level_kind': sheet.get('level_kind'),
                             'gross_area_outer_faces_m2': sheet['gross_area_outer_faces_m2'],
                             'net_area_total_m2': sheet['net_area_total_m2'],
-                            'net_area_by_role_m2': by_role})
+                            'net_area_by_role_m2': by_role, 'space_count_by_role': counts})
             for stair in sheet['stairs']:
                 above = (stair.get('connects') or {}).get('above')
                 key = (projection['level_index'], above, stair.get('room_id'))
@@ -119,6 +187,9 @@ def build_review_packet(workspace, revision_id: str) -> dict:
             or report.get('content_hash') != rev.content_hash):
         raise PlanError('REVIEW_REVISION_CHANGED', 'Review does not match the selected revision')
     projections = [_level_rows(project(rev, level['index'])) for level in rev.model['levels']]
+    stored, rows = json.loads(rev.requirements_json), _held_rows(rev)
+    if rows != stored:
+        projections = _refs_now(projections, rows)
     if sum(len(p['primitives']) for p in projections) > MAX_PRIMITIVES:
         raise PlanError('REVIEW_VIEW_LIMIT', 'View packet exceeds its presentation budget')
     manifest = getattr(rev, 'semantic_lock_manifest', None)
@@ -135,10 +206,13 @@ def build_review_packet(workspace, revision_id: str) -> dict:
             # Deliberately no can_approve, approval state, or authority token.
         },
         'scorecard': measure_plan(rev.model),
-        'requirements': [{k: r[k] for k in REQUIREMENT_FIELDS if k in r}
-                         for r in json.loads(rev.requirements_json)],
+        'requirements': [{k: r[k] for k in REQUIREMENT_FIELDS if k in r} for r in rows],
         'locks': {'rooms': [list(r) for r in rev.locked_rooms], 'semantic': selectors},
         'projections': projections,
+        # Round 5: the sheets' north arrow, degrees clockwise from the top of the plan
+        # (acs_geometry_contract.plan_north_deg; 0 when the owner stated none), for the
+        # marker the 3D views from above show beside the plan.
+        'plan_north_deg': plan_north_deg(rev.model) or 0,
     }
     facts = _storey_facts(rev.model, projections)
     if facts is not None:

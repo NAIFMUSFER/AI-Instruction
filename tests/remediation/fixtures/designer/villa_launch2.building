@@ -1,0 +1,1338 @@
+{
+ "site": {
+  "w": 18.0,
+  "d": 28.0,
+  "streets": [
+   "S"
+  ],
+  "street_width_m": 20.0,
+  "features": [
+   {
+    "id": "garden_back",
+    "kind": "green",
+    "name": "الحديقة الخلفية",
+    "rect": [
+     0.0,
+     0.0,
+     18.0,
+     9.6
+    ]
+   },
+   {
+    "id": "pool_1",
+    "kind": "pool",
+    "name": "المسبح",
+    "rect": [
+     9.5,
+     2.5,
+     6.0,
+     3.0
+    ],
+    "depth": 1.4,
+    "basis": "water clear"
+   },
+   {
+    "id": "pool_deck",
+    "kind": "deck",
+    "name": "سطح المسبح",
+    "rect": [
+     8.5,
+     1.5,
+     8.0,
+     5.0
+    ]
+   },
+   {
+    "id": "carport_1",
+    "kind": "paving",
+    "name": "موقف مظلل لسيارتين",
+    "rect": [
+     12.0,
+     22.5,
+     5.5,
+     5.5
+    ],
+    "canopy_h": 2.6,
+    "stalls": 2
+   },
+   {
+    "id": "front_yard",
+    "kind": "paving",
+    "name": "الفناء الأمامي",
+    "rect": [
+     0.0,
+     22.2,
+     18.0,
+     5.8
+    ]
+   },
+   {
+    "id": "gate_family",
+    "kind": "gate",
+    "name": "بوابة العائلة",
+    "edge": "S",
+    "x": 10.95,
+    "width": 1.5
+   },
+   {
+    "id": "gate_majlis",
+    "kind": "gate",
+    "name": "بوابة الرجال",
+    "edge": "S",
+    "x": 4.7,
+    "width": 1.5
+   },
+   {
+    "id": "gate_car",
+    "kind": "gate",
+    "name": "بوابة السيارات",
+    "edge": "S",
+    "x": 14.75,
+    "width": 5.0
+   }
+  ]
+ },
+ "floor_height": 3.2,
+ "wall_h": 3.0,
+ "wall_t": 0.2,
+ "levels": [
+  {
+   "id": "L0",
+   "index": 0,
+   "name": "الدور الأرضي",
+   "template": "level_0"
+  },
+  {
+   "id": "L1",
+   "index": 1,
+   "name": "الدور الأول",
+   "template": "level_1"
+  }
+ ],
+ "floors": {
+  "level_0": {
+   "rooms": [
+    {
+     "id": "level_0_living_1",
+     "name": "صالة المعيشة",
+     "role": "living",
+     "rect": [
+      1.6,
+      9.6,
+      5.7,
+      4.7
+     ],
+     "doors": [
+      {
+       "id": "d_garden",
+       "edge": "N",
+       "offset": 2.85,
+       "width": 2.4,
+       "height": 2.4,
+       "kind": "sliding",
+       "material": "glass"
+      },
+      {
+       "id": "d_hall",
+       "edge": "S",
+       "offset": 5.1,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "o_dining",
+       "edge": "E",
+       "offset": 2.6,
+       "width": 2.4,
+       "height": 2.4,
+       "kind": "opening"
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_w",
+       "edge": "W",
+       "offset": 2.35,
+       "width": 2.0,
+       "height": 1.4,
+       "sill": 0.9
+      },
+      {
+       "id": "w_n",
+       "edge": "N",
+       "offset": 4.85,
+       "width": 1.1,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    },
+    {
+     "id": "level_0_dining_1",
+     "name": "غرفة الطعام",
+     "role": "dining",
+     "rect": [
+      7.3,
+      10.1,
+      4.2,
+      4.2
+     ],
+     "doors": [
+      {
+       "id": "o_hall",
+       "edge": "S",
+       "offset": 2.1,
+       "width": 1.6,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "d_kitchen",
+       "edge": "E",
+       "offset": 3.2,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "o_dining_twin",
+       "edge": "W",
+       "offset": 2.1,
+       "width": 2.4,
+       "height": 2.4,
+       "kind": "opening"
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_n",
+       "edge": "N",
+       "offset": 2.1,
+       "width": 2.0,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    },
+    {
+     "id": "level_0_kitchen_1",
+     "name": "المطبخ",
+     "role": "kitchen",
+     "rect": [
+      11.5,
+      10.1,
+      3.7,
+      4.2
+     ],
+     "doors": [
+      {
+       "id": "d_garden",
+       "edge": "N",
+       "offset": 2.9,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_pantry",
+       "edge": "E",
+       "offset": 2.9,
+       "width": 0.8,
+       "height": 2.1
+      },
+      {
+       "id": "d_laundry",
+       "edge": "S",
+       "offset": 2.6,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_kitchen_twin",
+       "edge": "W",
+       "offset": 3.2,
+       "width": 0.9,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_n",
+       "edge": "N",
+       "offset": 1.3,
+       "width": 1.6,
+       "height": 1.2,
+       "sill": 1.1
+      }
+     ]
+    },
+    {
+     "id": "level_0_pantry_1",
+     "name": "مخزن المطبخ",
+     "role": "storage",
+     "rect": [
+      15.2,
+      10.1,
+      1.2,
+      4.2
+     ],
+     "doors": [
+      {
+       "id": "d_pantry_twin",
+       "edge": "W",
+       "offset": 2.9,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_e",
+       "edge": "E",
+       "offset": 1.2,
+       "width": 0.6,
+       "height": 0.6,
+       "sill": 1.6
+      }
+     ]
+    },
+    {
+     "id": "level_0_laundry_1",
+     "name": "غرفة الغسيل",
+     "role": "laundry",
+     "rect": [
+      12.3,
+      14.3,
+      4.1,
+      2.7
+     ],
+     "doors": [
+      {
+       "id": "d_hall",
+       "edge": "W",
+       "offset": 1.35,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_service",
+       "edge": "E",
+       "offset": 1.6,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_laundry_twin",
+       "edge": "N",
+       "offset": 1.8,
+       "width": 0.9,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_e",
+       "edge": "E",
+       "offset": 0.55,
+       "width": 0.6,
+       "height": 0.6,
+       "sill": 1.6
+      }
+     ]
+    },
+    {
+     "id": "level_0_stair_1",
+     "name": "الدرج",
+     "role": "stairs",
+     "rect": [
+      1.6,
+      14.3,
+      4.5,
+      2.7
+     ],
+     "doors": [
+      {
+       "id": "o_hall",
+       "edge": "E",
+       "offset": 1.45,
+       "width": 2.0,
+       "height": 2.4,
+       "kind": "opening"
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_w",
+       "edge": "W",
+       "offset": 1.35,
+       "width": 1.0,
+       "height": 1.2,
+       "sill": 1.2
+      }
+     ],
+     "core_id": "core_stair_1",
+     "stair": {
+      "type": "U",
+      "risers": 20,
+      "riser_m": 0.16,
+      "tread_m": 0.28,
+      "flight_w": 1.2,
+      "landing_m": 1.2,
+      "first_flight": "N",
+      "start": "W"
+     }
+    },
+    {
+     "id": "level_0_corridor_1",
+     "name": "ممر التوزيع",
+     "role": "corridor",
+     "rect": [
+      6.1,
+      14.3,
+      6.2,
+      2.7
+     ],
+     "doors": [
+      {
+       "id": "o_entrance",
+       "edge": "S",
+       "offset": 4.85,
+       "width": 1.6,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "d_hall_twin",
+       "edge": "N",
+       "offset": 0.6,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "o_hall_twin",
+       "edge": "N",
+       "offset": 3.3,
+       "width": 1.6,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "d_hall_twin",
+       "edge": "E",
+       "offset": 1.35,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "o_hall_twin",
+       "edge": "W",
+       "offset": 1.45,
+       "width": 2.0,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "d_hall_twin",
+       "edge": "S",
+       "offset": 0.85,
+       "width": 0.9,
+       "height": 2.1
+      }
+     ],
+     "windows": []
+    },
+    {
+     "id": "level_0_majlis_1",
+     "name": "مجلس الرجال",
+     "role": "majlis",
+     "rect": [
+      1.6,
+      17.0,
+      6.2,
+      5.2
+     ],
+     "doors": [
+      {
+       "id": "d_entry",
+       "edge": "S",
+       "offset": 3.1,
+       "width": 1.2,
+       "height": 2.4
+      },
+      {
+       "id": "d_hall",
+       "edge": "N",
+       "offset": 5.35,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_wash",
+       "edge": "E",
+       "offset": 1.2,
+       "width": 0.9,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_w",
+       "edge": "W",
+       "offset": 2.6,
+       "width": 2.0,
+       "height": 1.4,
+       "sill": 0.9
+      },
+      {
+       "id": "w_s1",
+       "edge": "S",
+       "offset": 1.4,
+       "width": 1.2,
+       "height": 1.4,
+       "sill": 0.9
+      },
+      {
+       "id": "w_s2",
+       "edge": "S",
+       "offset": 4.9,
+       "width": 1.2,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    },
+    {
+     "id": "level_0_wash_1",
+     "name": "مغاسل المجلس",
+     "role": "bathroom",
+     "rect": [
+      7.8,
+      17.0,
+      2.0,
+      2.4
+     ],
+     "doors": [
+      {
+       "id": "d_wc",
+       "edge": "S",
+       "offset": 1.0,
+       "width": 0.8,
+       "height": 2.1
+      },
+      {
+       "id": "d_wash_twin",
+       "edge": "W",
+       "offset": 1.2,
+       "width": 0.9,
+       "height": 2.1
+      }
+     ],
+     "windows": []
+    },
+    {
+     "id": "level_0_wc_majlis_1",
+     "name": "دورة مياه المجلس",
+     "role": "bathroom",
+     "rect": [
+      7.8,
+      19.4,
+      2.0,
+      2.8
+     ],
+     "doors": [
+      {
+       "id": "d_wc_twin",
+       "edge": "N",
+       "offset": 1.0,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_s",
+       "edge": "S",
+       "offset": 1.0,
+       "width": 0.6,
+       "height": 0.6,
+       "sill": 1.6
+      }
+     ]
+    },
+    {
+     "id": "level_0_entrance_1",
+     "name": "مدخل العائلة",
+     "role": "entrance",
+     "rect": [
+      9.8,
+      17.0,
+      2.3,
+      5.2
+     ],
+     "doors": [
+      {
+       "id": "d_entry",
+       "edge": "S",
+       "offset": 1.15,
+       "width": 1.2,
+       "height": 2.4
+      },
+      {
+       "id": "d_wc",
+       "edge": "E",
+       "offset": 1.1,
+       "width": 0.8,
+       "height": 2.1
+      },
+      {
+       "id": "o_entrance_twin",
+       "edge": "N",
+       "offset": 1.15,
+       "width": 1.6,
+       "height": 2.4,
+       "kind": "opening"
+      }
+     ],
+     "windows": []
+    },
+    {
+     "id": "level_0_wc_1",
+     "name": "دورة مياه",
+     "role": "bathroom",
+     "rect": [
+      12.1,
+      17.0,
+      2.0,
+      2.2
+     ],
+     "doors": [
+      {
+       "id": "d_wc_twin",
+       "edge": "W",
+       "offset": 1.1,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": []
+    },
+    {
+     "id": "level_0_wc_driver_1",
+     "name": "دورة مياه السائق",
+     "role": "bathroom",
+     "rect": [
+      14.1,
+      17.0,
+      2.3,
+      2.2
+     ],
+     "doors": [
+      {
+       "id": "d_wc_twin",
+       "edge": "S",
+       "offset": 1.15,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_e",
+       "edge": "E",
+       "offset": 1.1,
+       "width": 0.6,
+       "height": 0.6,
+       "sill": 1.6
+      }
+     ]
+    },
+    {
+     "id": "level_0_driver_entry_1",
+     "name": "مدخل السائق",
+     "role": "entrance",
+     "rect": [
+      12.1,
+      19.2,
+      1.2,
+      3.0
+     ],
+     "doors": [
+      {
+       "id": "d_entry",
+       "edge": "S",
+       "offset": 0.6,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_room",
+       "edge": "E",
+       "offset": 1.5,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": []
+    },
+    {
+     "id": "level_0_driver_1",
+     "name": "غرفة السائق",
+     "role": "driver_room",
+     "rect": [
+      13.3,
+      19.2,
+      3.1,
+      3.0
+     ],
+     "doors": [
+      {
+       "id": "d_wc",
+       "edge": "N",
+       "offset": 1.95,
+       "width": 0.8,
+       "height": 2.1
+      },
+      {
+       "id": "d_room_twin",
+       "edge": "W",
+       "offset": 1.5,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_e",
+       "edge": "E",
+       "offset": 1.5,
+       "width": 1.2,
+       "height": 1.4,
+       "sill": 0.9
+      },
+      {
+       "id": "w_s",
+       "edge": "S",
+       "offset": 1.55,
+       "width": 1.2,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    }
+   ]
+  },
+  "level_1": {
+   "rooms": [
+    {
+     "id": "level_1_master_1",
+     "name": "غرفة النوم الرئيسية",
+     "role": "bedroom",
+     "rect": [
+      1.6,
+      9.6,
+      5.7,
+      4.7
+     ],
+     "doors": [
+      {
+       "id": "d_lobby",
+       "edge": "S",
+       "offset": 5.1,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_dress",
+       "edge": "E",
+       "offset": 1.6,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_n",
+       "edge": "N",
+       "offset": 2.85,
+       "width": 2.0,
+       "height": 1.4,
+       "sill": 0.9
+      },
+      {
+       "id": "w_w",
+       "edge": "W",
+       "offset": 2.35,
+       "width": 1.6,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    },
+    {
+     "id": "level_1_dressing_1",
+     "name": "غرفة الملابس",
+     "role": "dressing",
+     "rect": [
+      7.3,
+      10.1,
+      2.2,
+      4.2
+     ],
+     "doors": [
+      {
+       "id": "d_bath",
+       "edge": "E",
+       "offset": 3.2,
+       "width": 0.8,
+       "height": 2.1
+      },
+      {
+       "id": "d_dress_twin",
+       "edge": "W",
+       "offset": 1.1,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_n",
+       "edge": "N",
+       "offset": 1.1,
+       "width": 1.0,
+       "height": 1.0,
+       "sill": 1.3
+      }
+     ]
+    },
+    {
+     "id": "level_1_bath_master_1",
+     "name": "دورة مياه الرئيسية",
+     "role": "bathroom",
+     "rect": [
+      9.5,
+      10.1,
+      3.0,
+      4.2
+     ],
+     "doors": [
+      {
+       "id": "d_bath_twin",
+       "edge": "W",
+       "offset": 3.2,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_n",
+       "edge": "N",
+       "offset": 1.5,
+       "width": 0.9,
+       "height": 0.8,
+       "sill": 1.5
+      }
+     ]
+    },
+    {
+     "id": "level_1_guest_1",
+     "name": "غرفة نوم الضيوف",
+     "role": "bedroom",
+     "rect": [
+      12.5,
+      10.1,
+      3.7,
+      4.2
+     ],
+     "doors": [
+      {
+       "id": "d_lobby",
+       "edge": "S",
+       "offset": 0.75,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_bath",
+       "edge": "S",
+       "offset": 2.6,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_n",
+       "edge": "N",
+       "offset": 1.85,
+       "width": 1.6,
+       "height": 1.4,
+       "sill": 0.9
+      },
+      {
+       "id": "w_e",
+       "edge": "E",
+       "offset": 2.1,
+       "width": 1.2,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    },
+    {
+     "id": "level_1_bath_guest_1",
+     "name": "دورة مياه الضيوف",
+     "role": "bathroom",
+     "rect": [
+      14.0,
+      14.3,
+      2.2,
+      2.7
+     ],
+     "doors": [
+      {
+       "id": "d_bath_twin",
+       "edge": "N",
+       "offset": 1.1,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_e",
+       "edge": "E",
+       "offset": 1.35,
+       "width": 0.6,
+       "height": 0.6,
+       "sill": 1.6
+      }
+     ]
+    },
+    {
+     "id": "level_1_stair_1",
+     "name": "الدرج",
+     "role": "stairs",
+     "rect": [
+      1.6,
+      14.3,
+      4.5,
+      2.7
+     ],
+     "doors": [
+      {
+       "id": "o_lobby",
+       "edge": "E",
+       "offset": 1.45,
+       "width": 2.0,
+       "height": 2.4,
+       "kind": "opening"
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_w",
+       "edge": "W",
+       "offset": 1.35,
+       "width": 1.0,
+       "height": 1.2,
+       "sill": 1.2
+      }
+     ],
+     "core_id": "core_stair_1",
+     "stair": {
+      "type": "U",
+      "risers": 20,
+      "riser_m": 0.16,
+      "tread_m": 0.28,
+      "flight_w": 1.2,
+      "landing_m": 1.2,
+      "first_flight": "N",
+      "start": "W"
+     }
+    },
+    {
+     "id": "level_1_lobby_1",
+     "name": "بهو الدرج",
+     "role": "lobby",
+     "rect": [
+      6.1,
+      14.3,
+      7.9,
+      2.7
+     ],
+     "doors": [
+      {
+       "id": "o_corridor",
+       "edge": "S",
+       "offset": 3.0,
+       "width": 3.0,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "o_hall",
+       "edge": "S",
+       "offset": 7.1,
+       "width": 1.2,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "d_lobby_twin",
+       "edge": "N",
+       "offset": 0.6,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_lobby_twin",
+       "edge": "N",
+       "offset": 7.15,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "o_lobby_twin",
+       "edge": "W",
+       "offset": 1.45,
+       "width": 2.0,
+       "height": 2.4,
+       "kind": "opening"
+      }
+     ],
+     "windows": []
+    },
+    {
+     "id": "level_1_corridor_1",
+     "name": "الممر",
+     "role": "corridor",
+     "rect": [
+      1.6,
+      17.0,
+      10.6,
+      1.4
+     ],
+     "doors": [
+      {
+       "id": "o_hall",
+       "edge": "E",
+       "offset": 0.7,
+       "width": 1.2,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "o_corridor_twin",
+       "edge": "N",
+       "offset": 7.5,
+       "width": 3.0,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "d_corridor_twin",
+       "edge": "S",
+       "offset": 3.3,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_corridor_twin",
+       "edge": "S",
+       "offset": 9.8,
+       "width": 0.9,
+       "height": 2.1
+      }
+     ],
+     "windows": []
+    },
+    {
+     "id": "level_1_bedroom_1",
+     "name": "غرفة نوم 1",
+     "role": "bedroom",
+     "rect": [
+      1.6,
+      18.4,
+      4.2,
+      4.0
+     ],
+     "doors": [
+      {
+       "id": "d_corridor",
+       "edge": "N",
+       "offset": 3.3,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_bath",
+       "edge": "E",
+       "offset": 0.8,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_s",
+       "edge": "S",
+       "offset": 2.1,
+       "width": 1.6,
+       "height": 1.4,
+       "sill": 0.9
+      },
+      {
+       "id": "w_w",
+       "edge": "W",
+       "offset": 2.0,
+       "width": 1.2,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    },
+    {
+     "id": "level_1_bath_shared_1",
+     "name": "دورة مياه مشتركة",
+     "role": "bathroom",
+     "rect": [
+      5.8,
+      18.4,
+      2.2,
+      4.0
+     ],
+     "doors": [
+      {
+       "id": "d_bath_twin",
+       "edge": "W",
+       "offset": 0.8,
+       "width": 0.8,
+       "height": 2.1
+      },
+      {
+       "id": "d_bath_twin",
+       "edge": "E",
+       "offset": 0.8,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_s",
+       "edge": "S",
+       "offset": 1.1,
+       "width": 0.6,
+       "height": 0.6,
+       "sill": 1.6
+      }
+     ]
+    },
+    {
+     "id": "level_1_bedroom_2",
+     "name": "غرفة نوم 2",
+     "role": "bedroom",
+     "rect": [
+      8.0,
+      18.4,
+      4.2,
+      4.0
+     ],
+     "doors": [
+      {
+       "id": "d_corridor",
+       "edge": "N",
+       "offset": 3.4,
+       "width": 0.9,
+       "height": 2.1
+      },
+      {
+       "id": "d_bath",
+       "edge": "W",
+       "offset": 0.8,
+       "width": 0.8,
+       "height": 2.1
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_s",
+       "edge": "S",
+       "offset": 2.1,
+       "width": 1.6,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    },
+    {
+     "id": "level_1_hall_1",
+     "name": "الصالة العلوية",
+     "role": "living",
+     "rect": [
+      12.2,
+      17.0,
+      4.2,
+      5.2
+     ],
+     "doors": [
+      {
+       "id": "o_hall_twin",
+       "edge": "N",
+       "offset": 1.0,
+       "width": 1.2,
+       "height": 2.4,
+       "kind": "opening"
+      },
+      {
+       "id": "o_hall_twin",
+       "edge": "W",
+       "offset": 0.7,
+       "width": 1.2,
+       "height": 2.4,
+       "kind": "opening"
+      }
+     ],
+     "windows": [
+      {
+       "id": "w_s",
+       "edge": "S",
+       "offset": 2.1,
+       "width": 2.0,
+       "height": 1.4,
+       "sill": 0.9
+      },
+      {
+       "id": "w_e",
+       "edge": "E",
+       "offset": 3.0,
+       "width": 1.6,
+       "height": 1.4,
+       "sill": 0.9
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "meta": {
+  "type": "villa",
+  "city": "جدة",
+  "units": 1,
+  "door_offset_basis": "centre of the opening from the edge's west/north end",
+  "room_sizes": [
+   {
+    "room_id": "level_0_majlis_1",
+    "stated": [
+     6.0,
+     5.0
+    ],
+    "quote": "مجلس رجال 6 × 5 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   },
+   {
+    "room_id": "level_0_living_1",
+    "stated": [
+     5.5,
+     4.5
+    ],
+    "quote": "صالة معيشة 5.5 × 4.5 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   },
+   {
+    "room_id": "level_0_dining_1",
+    "stated": [
+     4.0,
+     4.0
+    ],
+    "quote": "غرفة طعام 4 × 4 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   },
+   {
+    "room_id": "level_0_kitchen_1",
+    "stated": [
+     4.0,
+     3.5
+    ],
+    "quote": "مطبخ 4 × 3.5 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   },
+   {
+    "room_id": "level_1_master_1",
+    "stated": [
+     5.5,
+     4.5
+    ],
+    "quote": "غرفة نوم رئيسية 5.5 × 4.5 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   },
+   {
+    "room_id": "level_1_bedroom_1",
+    "stated": [
+     4.0,
+     3.8
+    ],
+    "quote": "غرفتا نوم 4 × 3.8 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   },
+   {
+    "room_id": "level_1_bedroom_2",
+    "stated": [
+     4.0,
+     3.8
+    ],
+    "quote": "غرفتا نوم 4 × 3.8 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   },
+   {
+    "room_id": "level_1_guest_1",
+    "stated": [
+     4.0,
+     3.5
+    ],
+    "quote": "غرفة نوم ضيوف 4 × 3.5 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   },
+   {
+    "room_id": "level_1_hall_1",
+    "stated": [
+     5.0,
+     4.0
+    ],
+    "quote": "صالة علوية 5 × 4 م",
+    "basis": "clear",
+    "proposed": null,
+    "reason": null
+   }
+  ],
+  "outdoor_sizes": [
+   {
+    "feature_id": "pool_1",
+    "stated": [
+     3.0,
+     6.0
+    ],
+    "quote": "مسبح 3 × 6 م",
+    "basis": "clear",
+    "proposed": null
+   }
+  ],
+  "assumptions": []
+ }
+}

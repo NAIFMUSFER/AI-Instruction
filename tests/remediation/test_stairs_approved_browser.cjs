@@ -4,7 +4,9 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'),PW=require('../../tools/pw_chromium.js');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
-const output=path.resolve(process.env.ACS_STAIRS_VISUAL_OUTPUT||path.join(os.tmpdir(),'acs-stairs-visuals'));
+// A fresh folder per run: a fixed one keeps the last run's 3D file, which the fixture
+// writer refuses to overwrite, and its old pictures beside the new ones.
+const output=process.env.ACS_STAIRS_VISUAL_OUTPUT?path.resolve(process.env.ACS_STAIRS_VISUAL_OUTPUT):fs.mkdtempSync(path.join(os.tmpdir(),'acs-stairs-visuals-'));
 fs.mkdirSync(output,{recursive:true});
 execFileSync(process.env.PYTHON||'python',['tests/remediation/stairs_delivery_fixture.py',output],{cwd:ROOT,stdio:'inherit'});
 const fixture=JSON.parse(fs.readFileSync(path.join(output,'stairs-fixture.json')));

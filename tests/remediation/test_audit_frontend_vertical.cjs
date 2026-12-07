@@ -92,7 +92,8 @@ for(const surface of surfaces){
   const mutations=[
     ['broad alignment label',"vertical_circulation:'"+alignment+"'","vertical_circulation:'الحركة بين الأدوار'",review(),rows=>assert.equal(rows.find(r=>r[0]===alignment)?.[1],surface.pass)],
     ['missing physical row',row,'',review(),physical],
-    ['false physical pass',"const traversal='غير متحقق — '","const traversal='اجتاز — '",review({geometry:'PRESENT',physical_traversal:'NOT_VERIFIED'}),physical],
+    // Round 5: a drawn stair's row leads with what was checked (STAIR_WALK_DRAWN); every other row keeps «غير متحقق — ».
+    ['false physical pass',":'غير متحقق — '+stairWalkReason(",":'اجتاز — '+stairWalkReason(",review({geometry:'PRESENT',physical_traversal:'NOT_VERIFIED'}),physical],
     ['missing geometry suppression',geometry,'false',review({geometry:'MISSING'}),rows=>assert.match(physical(rows),/غير مكتملة/)],
     ['false missing geometry',geometry,'true',review({geometry:'PRESENT'}),rows=>assert.doesNotMatch(physical(rows),/غير مكتملة/)],
     ['legacy fallback suppression',row,'if('+(surface.root==='cwChecks'?'packet':'active')+'.review.coverage?.vertical_circulation) '+row,review(),physical],

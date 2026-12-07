@@ -32,7 +32,7 @@ let passed=0;const pass=label=>{passed++;console.log('PASS '+label);};
   assert.match(viewer,/sight:eyeSight,exit:\(\)=>stopWalk\(\)/,'the designer\'s walk keeps its eye back (L3-9) and leaves on Esc');
   assert.ok(!/extent\/25,1\.6,4|Math\.max\(2,Math\.min\(8,extent\/60\)\)/.test(viewer),'no walk pace grows with the model');
   // The visitor's tour.
-  assert.match(visitor,/import \{ WALK_SPEED, walkEscape \} from '\.\/walk-rules\.mjs';/);
+  assert.match(visitor,/import \{ WALK_SPEED, walkEscape(?:, \w+)* \} from '\.\/walk-rules\.mjs';/);
   assert.match(visitor,/speed:WALK_SPEED/);
   assert.match(visitor,/if\(!walkState\.active\|\|!walkEscape\(e\)\)return;/);
   pass('L4-5: the three walks walk at 1.6 m/s and leave on Esc by one rule; a dialog or a room card takes Esc first');

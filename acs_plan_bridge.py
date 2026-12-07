@@ -76,7 +76,10 @@ MODULE_WORDS = {'acs_plot_rules': 'جدول اشتراطات الأرض', 'acs_v
                 'acs_site_features': 'عناصر الموقع', 'acs_programs': 'برامج المباني',
                 'acs_drafting_standards': 'معايير الرسم', 'acs_drawing_text': 'فحص النص في الرسومات',
                 'acs_report_facts': 'مطابقة التقرير للتصميم', 'acs_healthcare_program': 'برنامج المنشأة الصحية',
-                'warehouse_planning': 'فحص تخطيط المستودع'}
+                'warehouse_planning': 'فحص تخطيط المستودع',
+                # A function named apart from its module's check (round 5, 2026-12-07:
+                # the stall count read «فحص السلامة», as the exit check above it).
+                'acs_life_safety.apartment_parking': 'حساب المواقف المطلوبة'}
 # A module, any call on it and its arguments («acs_validate.review_building»,
 # «acs_plot_rules.check(resolve(...))» to one level): the check's name.
 _MODULE = re.compile(r'(?<![A-Za-z0-9_])(acs_[a-z0-9_]+|warehouse_planning)((?:\.[A-Za-z_+]+)*(?:\((?:[^()]|\([^()]*\))*\))?)')
@@ -87,10 +90,13 @@ _LATIN_WORD = re.compile(r'(?<![A-Za-z])(' + '|'.join(sorted(LATIN_WORDS, key=le
 _LATIN_GLOSS = re.compile(r'(?<=[\u0600-\u06FF»])\s*\(\s*[A-Za-z][A-Za-z ,./_-]*\)')
 
 
-def module_word(name: str) -> str:
-    """An ACS check or table named in a text (acs_plot_rules), as the owner reads it."""
+def module_word(name: str, call: str = '') -> str:
+    """An ACS check or table named in a text (acs_plot_rules), as the owner reads it;
+    ``call`` is what follows the name («.apartment_parking(12)»): a function named
+    apart from its module is said by its own name."""
     name = name[:-3] if name.endswith('.py') else name
-    return MODULE_WORDS.get(name, 'أدوات الفحص في ACS')
+    function = re.match(r'\.([A-Za-z_]+)', call or '')
+    return (function and MODULE_WORDS.get(name + '.' + function.group(1))) or MODULE_WORDS.get(name, 'أدوات الفحص في ACS')
 
 
 def _walls(match):
@@ -162,7 +168,7 @@ def owner_words(text: str, model: dict | None = None) -> str:
     def coord(match):
         said = '%s م %s' % (metres(match.group(2)), _AXIS_WORDS[match.group(1)])
         return said + (' (من أصل %s م)' % metres(match.group(3)) if match.group(3) else '')
-    out = _MODULE.sub(lambda m: module_word(m.group(1)), text)
+    out = _MODULE.sub(lambda m: module_word(m.group(1), m.group(2)), text)
     out = _CODE_PATH.sub(lambda m: PATH_WORDS.get(m.group(1), PATH_WORDS.get(m.group(1).split('.')[0], '')), out)
     out = _WALL_ASIDE.sub(_walls, out)
     out = _WALL_AFTER.sub(lambda m: m.group(1) + ' ' + WALL_WORDS[m.group(2)], out)

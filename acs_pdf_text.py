@@ -10,6 +10,8 @@ import math
 import unicodedata
 
 FONT = Path(__file__).resolve().parent / 'assets/fonts/DejaVuSans.ttf'
+# Direction marks, embeddings and isolates: they order a line, they draw nothing.
+_DIRECTION_MARKS = frozenset('\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069')
 
 
 class PdfTextError(ValueError):
@@ -32,13 +34,17 @@ class PdfUnicodeFont:
         self._reshaper = None
         self._shaped = {}  # logical text -> (visual, width); shaping is deterministic
 
-    def shape(self, value):
+    def shape(self, value, base_dir=None):
+        """(logical, visual, width in em) of ``value``. ``base_dir`` 'R' sets the line right to
+        left whatever its first letter (round 5: the plan sheets set every line that holds
+        Arabic so, as their SVG does); None takes the direction from the first strong letter."""
         import arabic_reshaper
         from bidi.algorithm import get_display
         text = str(value)
         if len(text) > 4096 or any(unicodedata.category(c) == 'Cc' for c in text):
             raise PdfTextError('PDF_TEXT_TOO_LONG_OR_CONTROL_CHARACTER')
-        cached = self._shaped.get(text)
+        key = text if base_dir is None else (text, base_dir)
+        cached = self._shaped.get(key)
         if cached is not None:
             return (text,) + cached
         # Retain vowel marks and correct their position before visual reordering.
@@ -47,16 +53,19 @@ class PdfUnicodeFont:
             self._reshaper = arabic_reshaper.ArabicReshaper(configuration={
                 'delete_harakat': False, 'shift_harakat_position': True})
         try:
-            visual = get_display(self._reshaper.reshape(text))
+            visual = get_display(self._reshaper.reshape(text), base_dir=base_dir)
         except (AssertionError, ValueError) as exc:
             raise PdfTextError('PDF_TEXT_DIRECTION_UNSUPPORTED') from exc
+        # A direction mark («S1 · \u200f7.54 م²», round 5) has done its work once the line
+        # is laid out: it is not drawn (the copied text keeps it).
+        visual = ''.join(ch for ch in visual if ch not in _DIRECTION_MARKS)
         if any(ord(ch) not in self.cmap for ch in visual):
             raise PdfTextError('PDF_FONT_CHARACTER_UNSUPPORTED')
         for ch in visual:
             if ch not in self.codes:
                 self.codes[ch] = len(self.codes) + 1
         width = sum(self.font['hmtx'][self.cmap[ord(ch)]][0] for ch in visual) / self.units
-        self._shaped[text] = (visual, width)
+        self._shaped[key] = (visual, width)
         return text, visual, width
 
     def command(self, value, x, y, size, *, center=False, max_width=None):

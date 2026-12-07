@@ -177,6 +177,18 @@ class TheVilla(Drawn):
         self.assertTrue(TEXT.name_drawn("تصميم مبدئي للدراسة", report["words"]), "the Arabic stamp is text")
         self.assertTrue(any("مقطع" in RF.plain(word) for word in report["words"]), "a sheet is named a section")
 
+    def test_round5_the_title_strip_names_the_studio_in_arabic(self):
+        # Round 5: the strip's head line read «ACS · AI Construction Studio» to an owner who
+        # reads Arabic. It names the studio in Arabic; only the brand keeps its letters. The
+        # small English stamp under the Arabic one stays: the designer's prompt promises it.
+        from pypdf import PdfReader
+        self.assertEqual(K.BRAND_AR, "ACS · استوديو البناء")
+        text = "".join(page.extract_text() for page in PdfReader(self.path("plans.pdf")).pages)
+        self.assertNotIn("AI Construction Studio", text)
+        self.assertNotIn("Construction Studio", text)
+        report = TEXT.pdf_report(self.path("plans.pdf"))
+        self.assertTrue(TEXT.name_drawn("استوديو البناء", report["words"]), "the studio's Arabic name is text")
+
     def test_the_pictures_have_the_sizes_the_page_shows(self):
         from PIL import Image
         for name in self.result["files"]:
@@ -230,14 +242,19 @@ class TheVilla(Drawn):
                 self.assertIn("%.2f × %.2f" % (clear_w, clear_d), sizes, room.get("id"))
                 self.assertLess(clear_w, room["rect"][2])
 
-    def test_a_stair_is_drawn_on_the_floors_it_climbs_from_and_not_on_the_last(self):
+    def test_a_stair_is_drawn_up_on_the_floors_it_climbs_from_and_down_on_the_last(self):
+        """Live 2026-12-07: the DXF's top storey had no stair lines and no «نزول», where the
+        PDF and the PNG draw the stair arriving from below (stair_words, one for both)."""
         doc = self.dxf()
         climbs = {level["node"]: bool(self.design.stairs(level)) for level in self.design.levels}
         self.assertEqual(climbs, {"L0": True, "L1": True, "L2": False})
+        lines = {}
         for node, climbing in climbs.items():
             block = list(doc.blocks["FLOOR_" + node])
-            self.assertEqual(kinds(block, "A-STAIR")["LINE"] > 3, climbing, node)
-            self.assertEqual("صعود" in texts(block, "A-STAIR"), climbing, node)
+            lines[node] = kinds(block, "A-STAIR")["LINE"]
+            self.assertGreater(lines[node], 3, node)
+            self.assertEqual(texts(block, "A-STAIR"), ["صعود" if climbing else "نزول"], node)
+        self.assertEqual(lines["L2"], lines["L1"], "the flights arriving from L1, as L1 draws them")
 
     def test_the_model_has_a_node_a_storey_the_roof_the_site_and_named_cameras(self):
         doc, binary = glb(self.path("model.glb"))
@@ -408,6 +425,105 @@ class WhatIsDrawn(unittest.TestCase):
         cuts = K.section_cuts(design, [("z", 12.5)])
         self.assertEqual((cuts[0]["line"], cuts[1]["line"]), ("z", "x"))
         self.assertLessEqual(abs(cuts[0]["at"] - 12.5), 0.9, "moved off a wall line at most")
+
+
+class TheLightWellStaysOpen(unittest.TestCase):
+    """Round 5 (2026-12-07): the designer now names its light well «منور» (role courtyard)
+    on every storey. Unnamed it was a hole in the kit's slabs; named it stays one, on the
+    model and on the sections, as in ACS's approved 3D (acs_compiler._plated)."""
+    WELL = (9.1, 11.8, 10.9, 15.4)      # inside the walls around it (wall_t 0.2)
+
+    def design(self):
+        building = fixture("light_well_flats.building")
+        for template, floor in building["floors"].items():
+            floor["rooms"].append({"id": template + "_light_well", "name": "منور", "role": "courtyard",
+                                   "rect": [9.0, 11.7, 2.0, 3.8], "doors": [], "windows": []})
+        return K.Design(building)
+
+    def test_no_slab_spans_the_light_well(self):
+        x0, z0, x1, z1 = self.WELL
+        model = K.build_model(self.design())
+        over = sorted({b[0] for b in model.boxes if b[1] == "slab" and b[2] < x1 - 1e-6 and b[5] > x0 + 1e-6
+                       and b[4] < z1 - 1e-6 and b[7] > z0 + 1e-6})
+        self.assertEqual(over, [])
+        self.assertTrue(any(b[1] == "slab" and b[0] == "L1" for b in model.boxes), "the storey's own floor stands")
+
+
+@drawn
+class TheTopStoreyStairInTheDXF(unittest.TestCase):
+    """Live 2026-12-07 (three storeys, two flats a floor): plans.dxf drew the stair of the
+    ground and first storeys and nothing in the second's stair room; plans.pdf and its
+    PNG draw its flights with «نزول»."""
+
+    def test_the_dxf_draws_what_the_pdf_draws_on_every_storey(self):
+        building = fixture("light_well_flats.building")
+        design = K.Design(building)
+        top = max(design.levels, key=lambda l: l["index"])
+        self.assertEqual(design.stairs(top), [], "no stair climbs from the top storey")
+        words = {level["node"]: sorted(w for _, w in K.stair_words(design, level, design.floor(level)).values())
+                 for level in design.levels}
+        self.assertEqual(words, {"L0": ["صعود"], "L1": ["صعود"], "L2": ["نزول"]})
+        for level in design.levels:
+            block = block_of(building, "FLOOR_" + level["node"])
+            with self.subTest(storey=level["node"]):
+                self.assertGreater(kinds(block, "A-STAIR")["LINE"], 10)
+                self.assertEqual(texts(block, "A-STAIR"), words[level["node"]])
+
+
+class TheStairIsCountedAsACSDrawsIt(unittest.TestCase):
+    """Round 5 (2026-12-07): the kit counted round(rise / 0.17) risers, while ACS's
+    sheets and the report's facts round up: a 3.3 m storey had 19 risers of 0.174 m
+    on the designer's drawings and 20 of 0.165 m on ACS's. A plain stair object
+    (the 3D's straight run) was rounded too, in the compiler and on the sheets."""
+
+    def test_the_kit_the_facts_and_the_sheets_count_the_same_risers(self):
+        import copy
+        import acs_plan_drafting as DR
+        from test_designer_deliverables import flats, warehouse
+        tall = warehouse()
+        tall["floor_height"] = 3.3
+        cases = {"3.3 m": flats(floor_height=3.3), "3.2 m": flats(), "2.8 m": flats(floor_height=2.8),
+                 "3.5 m": flats(floor_height=3.5), "tight": flats(stair_rect=(7.5, 16.6, 2.4, 3.6)),
+                 "stated": flats(stair={"risers": 18}), "warehouse 3.3 m": tall}
+        for name, building in cases.items():
+            with self.subTest(building=name):
+                model = D.normalise_building(copy.deepcopy(building))
+                design = K.Design(model)
+                kit = {(layout["risers"], round(layout["each"], 4))
+                       for level in design.levels for _, layout in design.stairs(level)}
+                facts = {(f["risers"], f["riser_m"]) for f in RF.stair_figures(model)}
+                sheets = {(s["risers_total"], round(s["riser_m"], 4))
+                          for level in model["levels"] if isinstance(level.get("index"), int)
+                          for s in DR.level_drafting(model, level["index"], [], [])["stairs"]
+                          if s.get("basis") == "STAIR_ROOM" and not s.get("arrival")}
+                self.assertTrue(kit, "the kit draws a stair")
+                self.assertEqual(kit, facts)
+                self.assertEqual(kit, sheets)
+        design = K.Design(D.normalise_building(flats(floor_height=3.3)))
+        layout = design.stairs(design.levels[0])[0][1]
+        self.assertEqual((layout["risers"], round(layout["each"], 4)), (20, 0.165), "no riser over 0.17 m")
+        self.assertEqual(K.stair_layout(design, design.stairs(design.levels[0])[0][0], 3.3)["risers"], 20,
+                         "counted the same without the floor's clear sizes")
+
+    def test_a_plain_stair_object_is_rounded_up_in_the_3d_and_on_the_sheets(self):
+        import acs_compiler as C
+        import acs_plan_drafting as DR
+
+        class Boxes:
+            def __init__(self):
+                self.parts = []
+
+            def add_box(self, *args, **kw):
+                self.parts.append(args)
+        for h, steps in ((3.2, 19), (3.3, 20), (3.4, 20), (2.8, 17)):
+            with self.subTest(h=h):
+                obj = {"id": "s", "kind": "stairs", "x": 2, "z": 2, "w": 1, "d": 4, "h": h}
+                bld = Boxes()
+                C.build_object(bld, obj, "stairs", 0.0, 0.0, 0.0, "g", "hall", 0)
+                self.assertEqual(len(bld.parts) - 2, steps, "the steps, beside the two handrails")
+                drawn = DR._object_stair({"id": "hall", "rect": [0, 0, 6, 6]}, obj, 0)
+                self.assertEqual((drawn["risers_per_flight"], drawn["box"]["n"]), (steps, steps))
+                self.assertLessEqual(h / steps, 0.17 + 1e-9)
 
 
 class Paper:

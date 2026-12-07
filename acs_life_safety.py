@@ -48,6 +48,12 @@ def _rect(room):
 
 
 def _door_points(room):
+    """The centre of each of the room's doors on its wall. A door's ``offset`` is
+    its centre, measured from the edge's west or north end: the schema's rule, as
+    the compiler (opening_u), the sheets (acs_plan_drafting._opening_u),
+    acs_validate (offset ± width/2 inside the wall), the typology packs' door spans
+    and the page's renderer read it. Round 5 (2026-12-07): this read it as the
+    door's start, half a door off."""
     rect = _rect(room)
     if rect is None:
         return []
@@ -56,7 +62,8 @@ def _door_points(room):
     for door in room.get("doors") or []:
         if not isinstance(door, dict):
             continue
-        c = float(door.get("offset", 0) or 0) + float(door.get("width", 0.9) or 0.9) / 2
+        c = door.get("offset")
+        c = float(c) if isinstance(c, (int, float)) and math.isfinite(c) else 0.0
         p = {"N": (x + c, z), "S": (x + c, z + d), "W": (x, z + c), "E": (x + w, z + c)}.get(door.get("edge"))
         if p:
             out.append(p)

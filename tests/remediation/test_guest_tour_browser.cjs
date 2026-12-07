@@ -20,11 +20,28 @@
 //  - «مسقط علوي» looks down into one storey cut under its ceiling, with the line to choose another
 //    (round 3, L3-10: it showed only the white roof);
 //  - «جولة تلقائية» turns round the whole building, every corner of it in the picture (round 3,
-//    L3-11: it flew along the roof parapet), and another view ends it.
+//    L3-11: it flew along the roof parapet), and another view ends it;
+//  - round 5: «مسقط علوي» shows the sheets' north, «ش» and its arrow, under the banner and clear
+//    of every control, pointing where the plan's top (-z) is on the screen and turning with the
+//    camera; the views across show none.
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
 const ORIGIN='https://acs-guest-tour.test';
+const SHOTS=process.env.ACS_R5_SHOTS||null;
+// Round 5: the north marker as drawn, and where the plan's north is on the screen by the camera.
+const northNow=page=>page.evaluate(async()=>{
+ const {camera,orbit}=await import('/app/ui/workspace-ui-wiring.js');const {Vector3}=await import('three');
+ camera.updateMatrixWorld();const a=orbit.target.clone().project(camera),b=orbit.target.clone().add(new Vector3(0,0,-1)).project(camera);
+ const m=document.querySelector('#app .acs-north-marker'),r=m&&!m.hidden?m.getBoundingClientRect():null,letter=m?.querySelector('text');
+ const banner=document.getElementById('acsGuestBanner').getBoundingClientRect(),canvas=document.querySelector('#app canvas');
+ return {state:window.ACS.guestNorth(),want:Math.atan2((b.x-a.x)*camera.aspect,b.y-a.y)*180/Math.PI,
+  box:r&&{left:Math.round(r.left),top:Math.round(r.top),width:Math.round(r.width),bannerBottom:Math.round(banner.bottom),
+   clear:[[.5,.5],[.15,.5],[.85,.5],[.5,.15],[.5,.85]].every(([fx,fy])=>document.elementFromPoint(r.left+r.width*fx,r.top+r.height*fy)===canvas),
+   letter:letter.textContent,letterPx:Math.round(letter.getBoundingClientRect().height)},
+  azimuth:Math.atan2(camera.position.x-orbit.target.x,camera.position.z-orbit.target.z)};
+});
+const sameTurn=(a,b)=>Math.abs(((a-b+540)%360)-180)<=2;
 // The mean brightness (0-255) of what the screen shows of an element.
 const meanLight=async(page,locator)=>page.evaluate(async bytes=>{
   const bitmap=await createImageBitmap(new Blob([new Uint8Array(bytes)],{type:'image/png'})),canvas=new OffscreenCanvas(bitmap.width,bitmap.height),g=canvas.getContext('2d');
@@ -255,6 +272,27 @@ async function run(browser,size){
  assert.equal(now.view.mode,'top');assert.equal(now.view.floorKey,'F1',`${size.name}: another storey from above`);
  assert.deepEqual(top.floors,['F1'],`${size.name}: that storey alone: ${top.floors}`);
 
+ // Round 5: from above, the sheets' north: «ش» and its arrow, in the top left corner under the
+ // banner, clear of every control, pointing where the plan's top is on the screen.
+ await page.waitForFunction(()=>window.ACS.guestNorth().shown,null,{timeout:10000});
+ let north=await northNow(page);
+ assert.ok(north.box&&north.box.letter==='ش'&&north.box.width===64,`${size.name}: «مسقط علوي» shows «ش» and its arrow: ${JSON.stringify(north)}`);
+ assert.ok(north.box.left<=12&&north.box.top>=north.box.bannerBottom,`${size.name}: in the top left corner, under the banner: ${JSON.stringify(north.box)}`);
+ assert.ok(north.box.clear,`${size.name}: no control covers it: ${JSON.stringify(north.box)}`);
+ assert.ok(north.box.letterPx>=11,`${size.name}: «ش» readable: ${north.box.letterPx} px`);
+ assert.ok(sameTurn(north.state.angle,north.want),`${size.name}: the arrow points where the plan's north is on the screen: ${north.state.angle} vs ${north.want.toFixed(1)}`);
+ if(SHOTS){require('node:fs').mkdirSync(SHOTS,{recursive:true});await page.screenshot({path:require('node:path').join(SHOTS,'visitor-top-'+size.name+'.png')});}
+ // An orbit over the plan turns it with the camera.
+ {
+  const W=size.viewport.width,H=size.viewport.height,y=Math.round(H*.55),x=Math.round(W*.45);
+  await G.gesture(page,size,[[x,y],[x+30,y],[x+60,y],[x+90,y],[x+120,y]]);await page.waitForTimeout(900);
+  const turned=await northNow(page);
+  const moved=Math.abs(Math.atan2(Math.sin(turned.azimuth-north.azimuth),Math.cos(turned.azimuth-north.azimuth)))>.05;
+  assert.ok(turned.state.shown&&sameTurn(turned.state.angle,turned.want)&&(!moved||Math.abs(turned.state.angle-north.state.angle)>2),
+   `${size.name}: the arrow turns with the camera: ${north.state.angle} -> ${turned.state.angle} (camera ${turned.want.toFixed(1)}, turned ${moved})`);
+  if(SHOTS)await page.screenshot({path:require('node:path').join(SHOTS,'visitor-top-orbit-'+size.name+'.png')});
+ }
+
  // «جولة تلقائية»: round the whole building, every corner of it in the picture all the way
  await cam('tour');
  const turns=[];
@@ -286,6 +324,8 @@ async function run(browser,size){
  assert.ok(turned(turns[0].azimuth,turns[2].azimuth)>.05,`${size.name}: it turns: ${turns.map(t=>t.azimuth.toFixed(3))}`);
  await page.evaluate(()=>window.ACS.guestView('exterior'));
  assert.equal(await page.evaluate(async()=>(await import('/app/ui/workspace-ui-wiring.js')).orbit.autoRotate),false,`${size.name}: another view ends the tour`);
+ await page.waitForFunction(()=>!window.ACS.guestNorth().shown,null,{timeout:10000});
+ assert.equal(await page.evaluate(()=>document.querySelector('#app .acs-north-marker')?.hidden),true,`${size.name}: looking across, no north marker`);
 
  // a warehouse's zones are entered, not only its first aisle
  await G.press(page,size,'#guestStart');

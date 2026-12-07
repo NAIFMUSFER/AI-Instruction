@@ -156,6 +156,11 @@ shown in the workspace list prefixed «ملاحظة استشارية لا تمن
 workspace state also returns `plot_rules` (envelope, setbacks, derived stalls)
 so the plan draws the dashed envelope and the parking row.
 
+Every revision, with plot rules or without, also gets `PLOT_BACK_YARD_NO_DOOR`
+(`acs_plot_rules.back_yard_note`, advisory) when the brief asks for a back yard
+(«حوش خلفي»، «فناء خلفي»، back yard) and no ground-floor door leads onto the drawn
+yard or, with none drawn, out of the wall opposite the one street.
+
 ## Out of scope
 
 Structure, fire code (escape distances, dead-end limits, stair widths), MEP,

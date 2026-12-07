@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {analyzeBrief, buildBriefProgram, buildStatedProgram, normalizeNumberText, statedText, warehouseRequirementsPreflight} from '../../public/app/core/brief-program.mjs';
+import {analyzeBrief, buildBriefProgram, buildStatedProgram, normalizeNumberText, statedText, statesExtraLevel, warehouseRequirementsPreflight} from '../../public/app/core/brief-program.mjs';
 
 const form = (brief, extra={}) => ({brief, type:'residential', width:'20', depth:'25', levels:'3', rows:[], ...extra});
 const evidence = program => {
@@ -266,6 +266,28 @@ const cases = [
     assert.throws(()=>buildStatedProgram({brief:'عدد الأدوار ٢',levels:'3'}),/تعارض بين الوصف والحقول في عدد الأدوار/);
     assert.throws(()=>buildStatedProgram({brief:'فيلا',levels:'2.5'}),/عددًا صحيحًا موجبًا/);
     assert.throws(()=>buildStatedProgram({brief:'فيلا',width:'-3'}),/قيمة موجبة بالمتر/);
+  }],
+  ['A basement the brief rules out, or a total it states, keeps its floor count (live 2026-12-07)', () => {
+    // «بدون قبو» was read as a basement, so the owner's three storeys were not held at all.
+    const owner='عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، في كل دور شقتان، مع درج مركزي وحوش خلفي.';
+    const p=buildStatedProgram({brief:owner});evidence(p);
+    assert.deepEqual(p.requirements.map(r=>[r.metric,r.expected,r.source_id]),[['level_count',3,'brief:text']]);
+    assert.equal(statedText(p.requirements),'عدد الأدوار 3');
+    const held={'عمارة ٣ أدوار بلا قبو':3,'عمارة ٣ أدوار من غير بدروم':3,'عمارة ٣ أدوار، ما فيه سرداب':3,'عمارة ٣ أدوار، لا قبو ولا ملحق':3,
+      'عمارة ٣ أدوار، ما في ميزانين':3,'عمارة ٣ أدوار، ولا يوجد قبو':3,'building of 3 floors, no basement':3,'3 storeys without a basement':3,
+      'إجمالي ٣ أدوار بما فيها القبو':3,'٣ أدوار إجمالًا مع قبو':3,'عمارة من 4 طوابق بما فيها البدروم':4,'فيلا دورين، غرفة نوم رئيسية بحمام ملحق':2,
+      // still not held: the annex or basement may be a storey the count leaves out
+      'ثلاثة أدوار وقبو':null,'فيلا دورين وملحق علوي':null,'عمارة ٣ أدوار. وفيها قبو للمواقف.':null,'عمارة ٣ أدوار غير القبو':null,
+      'عمارة ٣ أدوار لا تشمل القبو':null,'فيلا دورين بدون قبو وملحق علوي':null,'فيلا دورين وملحق، تصميم شامل':null};
+    for(const [brief,count] of Object.entries(held)){
+      const rows=buildStatedProgram({brief}).requirements.filter(r=>r.metric==='level_count');
+      assert.equal(rows.length?rows[0].expected:null,count,brief);
+    }
+    // the same words as the server's reader (acs_brief_check.extra_level)
+    for(const [text,extra] of [['no basement',false],['3 storeys without a basement',false],['3 floors and a basement',true],
+      ['3 floors in total including the basement',false],['فيلا مع ظروف خاصة',false],['عمارة ٣ أدوار بدون قبو أو ملحق',false],
+      ['عمارة ٣ أدوار ولا يوجد قبو',false]])
+      assert.equal(statesExtraLevel(text),extra,text);
   }],
   ['An approximate plot size in Arabic-Indic digits is read for the owner to confirm (journey 2026-11-30)', () => {
     // «اقرأ الأرقام من وصفي» read nothing from this sentence, not even a question.

@@ -54,6 +54,11 @@ Advisory:
   guest WC.
 - LONG_CORRIDOR: a flat's internal corridor (rooms of the flat open off it)
   longer than CORRIDOR_MAX_M clear. Villas and houses are not measured.
+- LIVING_SMALLER_THAN_MASTER: the dwelling's family living room (its largest
+  living, family or sitting room: «صالة», «معيشة», not the majlis, a dining
+  room or a passage) is smaller, clear of its walls, than its master bedroom.
+  Round 5 (2026-12-07): a flat's «صالة» of 17.6 m2 clear beside a master
+  bedroom of 18.9 m2.
 
 Every threshold is a planning assumption stated here, not a regulation, and
 nothing here claims code compliance.
@@ -87,6 +92,8 @@ BATH_ROLES = frozenset({'bathroom', 'bath', 'toilet', 'wc', 'guest_wc', 'guest_t
 GUEST_BATH_ROLES = frozenset({'guest_wc', 'guest_toilet', 'powder', 'powder_room'})
 BED_ROLES = frozenset({'bedroom', 'master_bedroom', 'master'})
 MASTER_ROLES = frozenset({'master_bedroom', 'master'})
+LIVING_ROLES = frozenset({'living', 'living_room', 'family', 'family_room', 'family_living', 'lounge', 'sitting',
+                          'sitting_room'})
 NOT_FAMILY_BED_ROLES = frozenset({'maid_room', 'maid', 'driver_room', 'driver', 'guest_bedroom', 'guest_room'})
 MAJLIS_ROLES = frozenset({'majlis', 'majlis_men', 'majlis_women', 'men_majlis', 'women_majlis', 'guest_majlis',
                           'diwaniya'})
@@ -171,6 +178,17 @@ def is_master(room):
 
 
 _PASSAGE_WORDS = ('مدخل', 'ردهه', 'ممر', 'موزع', 'بهو', 'دهليز')
+
+
+def is_living(room):
+    """The family's living room («صالة العائلة», «صالة الشقة», «المعيشة»): not the
+    majlis, a dining room, a reception or a passage («صالة المدخل»)."""
+    role, name = _role(room), _name(room)
+    if is_majlis(room) or is_bedroom(room) or is_bath(room) or _passage(room) or role in ('dining', 'kitchen'):
+        return False
+    if _has(name, _PASSAGE_WORDS + ('طعام', 'استقبال', 'ضيوف', 'رياض', 'dining', 'reception', 'guest')):
+        return False
+    return role in LIVING_ROLES or _has(name, ('صاله', 'معيشه', 'جلوس', 'living', 'family', 'lounge'))
 
 
 def is_majlis(room):
@@ -565,7 +583,14 @@ def _floor(rooms, own, place, wall_t, found):
                     'العائلة توزّع الغرف الخاصة.' % (_named(rooms[c]), _fmt(clear), _fmt(CORRIDOR_MAX_M)),
                     [rooms[c]], length_m=round(clear, 2), limit_m=CORRIDOR_MAX_M))
     return {'beds': [(rooms[b], _ensuite(b, mine, links, rooms), place) for b in beds],
+            'living': [(rooms[i], place) for i in own if is_living(rooms[i])],
             'baths': len(baths), 'guest_baths': len(named), 'place': place, 'zoned': bool(beds or majlis)}
+
+
+def _clear_area(room, wall_t):
+    """A room's floor clear of its walls: its rect runs on the wall centrelines."""
+    w, d = room['rect'][2], room['rect'][3]
+    return max(0.0, w - wall_t) * max(0.0, d - wall_t)
 
 
 def zoning_findings(building, brief=None):
@@ -602,6 +627,20 @@ def zoning_findings(building, brief=None):
                     'MASTER_NO_ENSUITE', False,
                     'غرفة النوم الرئيسية %s بلا حمام خاص يُدخل إليه منها. أضف لها حمامًا خاصًا، وحمامًا آخر لبقية '
                     'غرف النوم.' % _named(room), [room]))
+        living = [l for counts in floors for l in counts['living']]
+        if masters and living:
+            # The family's living room is the dwelling's largest room after the
+            # majlis: never smaller than the master bedroom (round 5, 2026-12-07).
+            master = max((b[0] for b in masters), key=lambda r: _clear_area(r, wall_t))
+            room, place = max(living, key=lambda l: _clear_area(l[0], wall_t))
+            area, master_area = _clear_area(room, wall_t), _clear_area(master, wall_t)
+            if area < master_area - 0.05:
+                found.append(place.finding(
+                    'LIVING_SMALLER_THAN_MASTER', False,
+                    'صالة العائلة %s صافيها نحو %s م²، وهي أصغر من غرفة النوم الرئيسية %s (نحو %s م²). اجعل '
+                    'الصالة أكبر من غرفة النوم الرئيسية، أو اذكر السبب في افتراضات التصميم.'
+                    % (_named(room), _fmt(area), _named(master), _fmt(master_area)),
+                    [room, master], living_m2=round(area, 2), master_m2=round(master_area, 2)))
         family = sum(c['baths'] - c['guest_baths'] for c in floors)
         if len(beds) >= MASTER_FROM_BEDROOMS and family <= 1:
             place = floors[0]['place'] if not single else _Place(None, [], None, True)

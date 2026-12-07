@@ -54,6 +54,8 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-design-notices p { margin:0 0 6px; font-weight:600; }
 #designWorkspace .cw-design-notices ul { margin:0; padding-inline-start:20px; }
 #designWorkspace .cw-design-reimport { margin-top:12px; padding-top:12px; border-top:1px solid var(--cw-line); }
+#designWorkspace .cw-design-data { flex-basis:100%; }
+#designWorkspace .cw-design-data .cw-muted { margin:8px 0 0; }
 #designWorkspace .cw-design-reimport p { margin:0 0 8px; }
 #designWorkspace .cw-source-axes { border:1px solid var(--cw-line); border-radius:9px; padding:4px 12px 12px; margin:12px 0; min-width:0; }
 #designWorkspace .cw-source-axes legend { color:var(--cw-text); padding:0 4px; }
@@ -127,6 +129,10 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-dialog { width:min(460px,calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto; margin:auto; padding:22px; border:1px solid var(--cw-line); border-radius:16px; background:var(--cw-surface); color:var(--cw-text); box-shadow:var(--cw-shadow); }
 #designWorkspace .cw-dialog::backdrop { background:var(--cw-scrim,rgb(16 24 21/55%)); }
 #designWorkspace .cw-dialog .cw-actions { margin-top:12px; }
+/* A full design's confirmation: what the review will hold it to, a line each (round 5). */
+#designWorkspace .cw-dialog .cw-held p { margin:8px 0; }
+#designWorkspace .cw-dialog .cw-held ul { margin:4px 0 8px; padding-inline-start:22px; }
+#designWorkspace .cw-dialog .cw-held li { margin:2px 0; }
 #designWorkspace .cw-advanced { margin:18px 0 0; }
 #designWorkspace .cw-advanced summary { font-weight:600; }
 /* Requirements: a card per row on a phone, so selects keep readable widths. */
@@ -172,6 +178,11 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .av-shell{display:grid;grid-template-rows:minmax(400px,58vh) auto auto auto;color:#162b3b}
 #designWorkspace .av-stage{position:relative;min-height:0;overflow:hidden}
 #designWorkspace .av-stage canvas{display:block;width:100%;height:100%;touch-action:none;outline-offset:-4px}
+/* Round 5: the sheets' north («ش» and its arrow) in the corner of every 3D view from above
+   (render/north-marker.mjs): the signed-in viewers' stages and the visitor's #app, as
+   index.html loads this sheet for every page. */
+.acs-north-marker{position:absolute;top:10px;left:10px;width:64px;height:64px;pointer-events:none;z-index:4}
+.acs-north-marker svg{display:block;overflow:visible}
 #designWorkspace .av-toolbar{display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:var(--cw-surface);color:var(--cw-text);border-top:1px solid var(--cw-line)}
 #designWorkspace .av-toolbar button{font-size:13px;min-height:44px;padding:7px 10px}
 #designWorkspace .av-toolbar button[aria-pressed=true]{background:var(--cw-accent-soft);color:var(--cw-text);border-color:var(--cw-accent)}

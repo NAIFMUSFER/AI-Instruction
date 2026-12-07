@@ -430,11 +430,12 @@ class RoofBoundaryRegressions(unittest.TestCase):
             self.assertEqual(result['parapet_gaps'],[])
 
     def test_pdf_titles_use_explicit_projection_kind_not_room_prefix(self):
-        from tools.acs_plan_pdf_export import _level_title
-        normal={'level_index':1,'level_kind':None,'primitives':[{'source':{'room_id':'roof_office'}}]}
-        roof={'level_index':2,'level_kind':'roof','primitives':[{'source':{'room_id':'deck'}}]}
-        self.assertEqual(_level_title(normal),'Level 1')
-        self.assertEqual(_level_title(roof),'Roof deck, unoccupied - Level 2')
+        # Round 5: the sheets' one title is Arabic (acs_plan_drafting.level_title_ar); the
+        # English «Roof deck, unoccupied - Level 2» is gone. The level's kind decides it.
+        from acs_plan_drafting import level_title_ar
+        levels=[{'index':0},{'index':1},{'index':2,'kind':'roof'}]
+        self.assertEqual(level_title_ar({'index':1,'template':'roof_office'},1,levels),'مخطط الدور الأول')
+        self.assertEqual(level_title_ar(levels[2],2,levels),'مخطط السطح')
 
     def test_compiler_carries_exact_level_kind_in_scene_metadata(self):
         import acs_compiler

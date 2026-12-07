@@ -593,7 +593,14 @@ _VEHICLE_DOOR_WORDS = ('roller', 'overhead', 'sectional', 'shutter', 'garage', '
 # شحن» was 3, not 5.
 #   receiving: استلام، وارد، تفريغ، inbound, receiving
 #   shipping:  شحن، صادر، إرسال، outbound, shipping, dispatch
-#   no use:    «تحميل» (a loading dock is any dock), loading, or no use word
+#   no use:    «تحميل وتفريغ» / «تحميل/تفريغ» said together, or no use word
+#   «تحميل» (loading) alone is any loading dock, except where the brief also gives a
+#   receiving count of its own and no shipping count («٣ أرصفة استلام و٢ أرصفة
+#   تحميل»): there it is the shipping side. A receiving count inside a loading total
+#   («٤ أرصفة تحميل منها ٢ للاستلام») is part of that total, not a count of its own.
+# public/app/core/brief-program.mjs (dockSide) and public/app/core/viewer.js
+# (warehouseBriefFacts) read these words the same way (tests/remediation/
+# fixtures/brief_check/dock_words.json holds the cases all three read).
 # Counts are read as digits, number words, the dual («رصيفان/رصيفين/رصيفَي»، and
 # «رصيفا تفريغ» before the noun it names; «رصيفًا للشحن» is one),
 # «رصيف … واحد», «رصيف استلام» (one), «X أرصفة للاستلام» and «للاستلام رصيفان».
@@ -614,11 +621,11 @@ _AR_WORD = '|'.join(sorted(_AR_NUMBERS, key=len, reverse=True))
 _NUMBER = r'(?P<n>\d{1,3}(?![\d.,])|(?:ال)?(?:%s)(?![\w]))' % _AR_WORD
 _USE_WORDS = (('receiving', r'استلام|وارد|تفريغ'),
               ('shipping', r'شحن(?:ات)?|صادر|ارسال'),
-              (None, r'تحميل'))
+              ('loading', r'تحميل'))           # read by brief_docks: shipping or no use
 _ANY_USE = '|'.join(p for _, p in _USE_WORDS)
 _USE = r'(?P<use>%s)(?![\w])' % _ANY_USE
 _EN_USES = {'receiving': 'receiving', 'inbound': 'receiving', 'shipping': 'shipping', 'outbound': 'shipping',
-            'dispatch': 'shipping', 'loading': None}
+            'dispatch': 'shipping', 'loading': 'loading'}
 _DOCK_NOUN = re.compile(r'(?<![\w.])(?P<pre>[وبف]?)(?P<al>ال|لل)?(?P<noun>ارصفه|رصيف(?:ان|ين|ي|ا)?|'
                         r'ابواب\s+(?:ال)?تحميل|باب\s+(?:ال)?تحميل)(?![\w])')
 _NOT_WALKWAY = re.compile(r'\s+(?:لل|ال|ل)?مشا')     # «رصيف المشاة» is a pavement, not a dock
@@ -668,9 +675,14 @@ def _use_of(word):
     return next((use for use, pattern in _USE_WORDS if re.fullmatch(pattern, word)), None)
 
 
+HEAD = 'head'                     # a mention that is a dock noun's own count
+
+
 def _dock_mentions(t):
-    """[(start, end, count, use)] in the folded text ``t``: one per dock noun with
-    a count, then the «و2 للشحن» or «منها 2 للاستلام» that follow it."""
+    """[(start, end, count, use, of)] in the folded text ``t``: one per dock noun
+    with a count (``of`` HEAD), then the «و2 للشحن» or «منها 2 للاستلام» that
+    follow it (``of`` the use of the count they follow). ``use`` is 'receiving',
+    'shipping', 'loading' («تحميل» alone) or None."""
     found, taken = [], []
 
     def free(a, b):
@@ -705,30 +717,41 @@ def _dock_mentions(t):
                 word, end = here.group('use'), here.end()
         if noun == 'رصيفي' and word is None:
             continue                  # «رصيفَي» is a dual only before the word it names
+        said = None
         if word is not None:
             use = _use_of(word)
-            both = _BOTH_USES.match(t, end)
-            if both and _use_of(both.group('use')) != use:
-                use, end = None, both.end()   # «للتحميل والتفريغ», «للاستلام والشحن»: either use
         else:
             said = None if joined else _USE_BEFORE.search(t, max(0, start - 24), start)
             use = _use_of(said.group('use')) if said else None
             if use is not None:
                 start = said.start('word')          # «للاستلام رصيفان»: the use is said first
+            elif 'تحميل' in noun:
+                use = 'loading'                     # «4 أبواب تحميل»
+        both = _BOTH_USES.match(t, end) if use is not None and said is None else None
+        if both and _use_of(both.group('use')) != use:
+            use, end = None, both.end()   # «للتحميل والتفريغ»، «تحميل/تفريغ»، «للاستلام والشحن»: either use
         if _NEGATED.search(t, max(0, start - 24), start):
             continue
         taken.append((start, end))
-        found.append((start, end, n, use))
+        found.append((start, end, n, use, HEAD))
         more = _MORE.match(t, end)
-        while more and _use_of(more.group('use')) is not None and _count(more.group('n')):
-            found.append((more.start('n'), more.end(), _count(more.group('n')), _use_of(more.group('use'))))
+        while more and _use_of(more.group('use')) in DOCK_USES and _count(more.group('n')):
+            found.append((more.start('n'), more.end(), _count(more.group('n')), _use_of(more.group('use')), use))
             taken.append((more.start('n'), more.end()))
             more = _MORE.match(t, more.end())
     for m in _EN_DOCKS.finditer(t):
         n = _count(m.group('n'))
         if n and 1 <= n <= 200 and free(m.start(), m.end()) and not _NEGATED.search(t, max(0, m.start() - 24), m.start()):
-            found.append((m.start(), m.end(), n, _EN_USES[m.group('use') or m.group('use2') or 'loading']))
-    return sorted(found)
+            found.append((m.start(), m.end(), n, _EN_USES[m.group('use') or m.group('use2') or 'loading'], HEAD))
+    return sorted(found, key=lambda f: f[:3])
+
+
+def _loading_use(mentions):
+    """What «تحميل» alone names in these mentions: 'shipping' where a receiving
+    count of its own is given and no shipping count, else None (any dock)."""
+    apart = any(use == 'receiving' and (of == HEAD or of in DOCK_USES) for _, _, _, use, of in mentions)
+    shipping = any(use == 'shipping' for _, _, _, use, _ in mentions)
+    return 'shipping' if apart and not shipping else None
 
 
 def brief_docks(brief):
@@ -745,8 +768,10 @@ def brief_docks(brief):
     mentions = _dock_mentions(t)
     if not mentions:
         return None
+    loading = _loading_use(mentions)
     by_use, said = {}, None
-    for _, _, n, use in mentions:
+    for _, _, n, use, _ in mentions:
+        use = loading if use == 'loading' else use
         if use is None:
             said = max(said or 0, n)
         else:
@@ -775,11 +800,15 @@ _RECEIVING_ROLES = _INBOUND | {'inbound_docks', 'unloading', 'fast_unload'}
 _SHIPPING_ROLES = _OUTBOUND | {'outbound_docks'}
 _ROOM_RECEIVING = re.compile(r'استلام|وارد|تفريغ|receiv|inbound')
 _ROOM_SHIPPING = re.compile(r'شحن(?!\s+(?:ال)?(?:بطاري|رافع))|صادر|ارسال|shipping|outbound|dispatch')
+_ROOM_LOADING = re.compile(r'تحميل|(?<!un)loading')
+_ROOM_BOTH = re.compile(r'تحميل\s*(?:و|او|/)\s*(?:لل|ل|ال)?تفريغ|تفريغ\s*(?:و|او|/)\s*(?:لل|ل|ال)?تحميل')
 
 
 def dock_use(group, room):
-    """'receiving', 'shipping' or None for one dock group: its own ``use``, else
-    its room's role, else its room's name when that names one use only."""
+    """'receiving', 'shipping', 'loading' or None for one dock group: its own
+    ``use``, else its room's role, else its room's name when that names one use
+    only. 'loading' is a room named for loading («أرصفة التحميل») and no other use:
+    docks_by_use reads it as the brief reader reads «تحميل» (brief_docks)."""
     own = str(group.get('use') or '').strip().lower() if isinstance(group, dict) else ''
     if own:
         return 'receiving' if own in _RECEIVING_ROLES else 'shipping' if own in _SHIPPING_ROLES else None
@@ -790,9 +819,11 @@ def dock_use(group, room):
         return 'shipping'
     if role in DOCK_ROLES:
         return None               # a shared dock zone: either use
-    name = _folded(str(room.get('name') or '') if isinstance(room, dict) else '')[0]
+    name = _ROOM_BOTH.sub(' ', _folded(str(room.get('name') or '') if isinstance(room, dict) else '')[0])
     receiving, shipping = bool(_ROOM_RECEIVING.search(name)), bool(_ROOM_SHIPPING.search(name))
-    return None if receiving == shipping else 'receiving' if receiving else 'shipping'
+    if receiving == shipping:
+        return 'loading' if not receiving and _ROOM_LOADING.search(name) else None
+    return 'receiving' if receiving else 'shipping'
 
 
 def dock_doors(model):

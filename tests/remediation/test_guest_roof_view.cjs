@@ -51,6 +51,10 @@ async function run(){
    const chunks=[];for await(const c of await download.createReadStream())chunks.push(c);
    const exported=JSON.parse(Buffer.concat(chunks).toString('utf8'));
    assert.match(JSON.stringify(exported),/"kind":"roof"/,size.name+': the downloaded model keeps the roof');
+   // Round 5: the visitor's project file is named for the building, as the signed-in files
+   // are (ui/file-names.mjs): the sample apartment's own name, in Latin letters on this
+   // desktop Linux runner, then «project».
+   assert.match(download.suggestedFilename(),/^ACS-amara(?:-[a-z0-9]+)+-project\.json$/,size.name+': the project file is named for the building: '+download.suggestedFilename());
 
    // Choosing the roof floor itself shows it; «الكل» hides it again.
    await page.locator('#floors').getByRole('button',{name:'السطح',exact:true}).click();

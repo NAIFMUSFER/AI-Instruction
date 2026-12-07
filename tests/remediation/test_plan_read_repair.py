@@ -574,7 +574,7 @@ class TheOwnersNorthReachesTheSheetsAndTheIfc(unittest.TestCase):
                                                                   'format': 'ifc'})['data_base64']).decode('utf-8', 'replace')
         context = re.search(r"IFCGEOMETRICREPRESENTATIONCONTEXT\(\$,'Model',3,1\.E-05,#\d+,#(\d+)\);", ifc)
         true_north = re.search(r"#%s=IFCDIRECTION\(\(([^)]*)\)\);" % context.group(1), ifc).group(1)
-        letter = re.search(r'<text x="([\d.]+)" y="([\d.]+)"[^>]*data-layer="A-ANNO-SYMB"[^>]*>N</text>', svg)
+        letter = re.search(r'<text x="([\d.]+)" y="([\d.]+)"[^>]*data-layer="A-ANNO-SYMB"[^>]*>ش</text>', svg)
         return svg, true_north, (float(letter.group(1)), float(letter.group(2)))
 
     def test_the_arrow_and_true_north_turn_with_the_owners_answer(self):
@@ -587,7 +587,7 @@ class TheOwnersNorthReachesTheSheetsAndTheIfc(unittest.TestCase):
                 svg, true_north, letter = self.exported(north)
                 self.assertEqual(true_north, expected)
                 self.assertIn(DR.PLAN_NORTH_NOTE_AR, svg)
-                self.assertIn(DR.PLAN_NORTH_NOTE_EN, svg)
+                self.assertNotIn('Arrow: plan north', svg, 'round 5: the note is Arabic only')
                 dx, dy = letter[0] - n_up[0], letter[1] - n_up[1]
                 if moved == 'right':
                     self.assertGreater(dx, 8)

@@ -17,7 +17,9 @@ import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../c
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
-import { WALK_SPEED, walkEscape } from './walk-rules.mjs';
+import { WALK_SPEED, walkEscape, walkHeading } from './walk-rules.mjs';
+import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
+import { buildingFileName, exportFileName } from './file-names.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
 import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, pmrem, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
 
@@ -1270,7 +1272,7 @@ document.getElementById('bNotesExport').onclick=()=>{
   const blob=new Blob([lines.join('\n')+'\n\n---\nJSON:\n'+JSON.stringify(notes,null,1)],
     {type:'text/plain;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-  a.download=exportBase('ACS-notes')+'.txt'; a.click();
+  a.download=exportName('notes'); a.click();
 };
 document.getElementById('bNotesApply').onclick=async()=>{
   if(!notes.length){statusEl.textContent='أضِف ملاحظة واحدة على الأقل.';return;}
@@ -1376,16 +1378,19 @@ function markView(m){
   document.querySelectorAll('#camBar button[data-view]').forEach(b=>
     b.classList.toggle('on', b.dataset.view===m));
 }
-/* The member's model tools name every file in ASCII with its version (ACS-V3-model.glb):
-   an Arabic name on a blob link was saved as «download», with no extension (live 2026-11-30). */
-function exportBase(fallback){
-  const member=window.ACS?.memberStudio;
-  if(member)return 'ACS-V'+member.version+'-'+{'ACS-model':'model','ACS-building':'model-data','ACS-view':'view','ACS-notes':'notes'}[fallback];
-  if(fallback==='ACS-view'||fallback==='ACS-notes')return fallback;
-  return ((lastBuilding&&lastBuilding.meta&&lastBuilding.meta.name)||fallback).replace(/[\\/:*?"<>|]/g,'-').slice(0,60);
+/* The member's model tools name every file with its version (ACS-V3-model.glb): an Arabic
+   name on a blob link was saved as «download», with no extension (live 2026-11-30).
+   Round 5: the visitor's files are named as the signed-in files are (ui/file-names.mjs):
+   «ACS-عمارة-تجريبية-المجسم.glb», «…-ملف-المشروع.json», «…-لقطة.png», «…-ملاحظات.txt» where
+   the browser keeps Arabic, else «ACS-amara-tjribia-model.glb»; the member's
+   «ACS-V3-المجسم.glb» or «ACS-V3-model.glb». */
+function exportName(kind){
+  const member=window.ACS?.memberStudio,format={model:'glb',building:'json',view:'png',notes:'txt'}[kind];
+  if(member)return exportFileName({format,version:member.version,what:{model:'model',building:'model-data',view:'view',notes:'notes'}[kind]});
+  return exportFileName({format,project:buildingFileName(lastBuilding&&lastBuilding.meta),what:{model:'model',building:'project',view:'snapshot',notes:'notes'}[kind]});
 }
 document.getElementById('bShot').onclick=()=>{renderer.render(scene,camera);
-  const a=document.createElement('a');a.download=exportBase('ACS-view')+'.png';a.href=renderer.domElement.toDataURL('image/png');a.click();
+  const a=document.createElement('a');a.download=exportName('view');a.href=renderer.domElement.toDataURL('image/png');a.click();
   statusEl.textContent='✓ حُفظت صورة العرض الحالي.';};
 
 /* تصدير GLB — الجسر إلى Unreal Engine وبقية برامج الـ3D */
@@ -1394,22 +1399,22 @@ function dl(blob,name){ const u=URL.createObjectURL(blob); const a=document.crea
 document.getElementById('bGlb').onclick=()=>{
   if(!model){statusEl.textContent='ولّد نموذجاً أولاً.';return;}
   statusEl.textContent='جارٍ تجهيز ملف GLB…';
-  const nm=exportBase('ACS-model');
+  const nm=exportName('model');
   // The file carries the generated patterns it always carried, not the visitor's photographed surfaces.
   surfaceTextures?.suspend();
   new GLTFExporter().parse(model, res=>{
       surfaceTextures?.resume();
-      dl(new Blob([res],{type:'model/gltf-binary'}), nm+'.glb');
+      dl(new Blob([res],{type:'model/gltf-binary'}), nm);
       let n=0; model.traverse(o=>{if(o.isMesh)n++;});
-      statusEl.textContent='✓ صُدِّر '+nm+'.glb — '+n+' عنصراً · جاهز لبرامج المجسّمات ثلاثية الأبعاد.';
+      statusEl.textContent='✓ صُدِّر '+nm+' — '+n+' عنصراً · جاهز لبرامج المجسّمات ثلاثية الأبعاد.';
     }, err=>{ surfaceTextures?.resume(); statusEl.textContent='تعذّر التصدير: '+err; console.error(err); },
     {binary:true, onlyVisible:false, truncateDrawRange:false});
 };
 document.getElementById('bJson').onclick=()=>{
   if(!lastBuilding){statusEl.textContent='ولّد نموذجاً أولاً.';return;}
-  const nm=exportBase('ACS-building');
+  const nm=exportName('building');
   const payload=projectEnvelope(lastBuilding);   // هرمية المشروع + حقول المرحلة 1 كما هي
-  dl(new Blob([JSON.stringify(payload,null,1)],{type:'application/json'}), nm+'.json');
+  dl(new Blob([JSON.stringify(payload,null,1)],{type:'application/json'}), nm);
   statusEl.textContent='✓ صُدِّرت بيانات المبنى JSON.';
 };
 
@@ -1576,7 +1581,14 @@ function startWalk(){
   walkState.vx=walkState.vz=walkState.vy=0; walkState.landed=false;
   camera.clearViewOffset?.();
   camera.position.set(setup.start.x, setup.feet+walkState.eye, setup.start.z);
-  walkState.yaw=setup.start.yaw; walkState.pitch=0; applyWalkCamera();
+  // Launch round 5: it begins able to walk ahead, as the other two walks (ui/walk-rules.mjs
+  // walkHeading): facing a wall nearer than the eye's 60 cm, it turns the least it must, each
+  // stride met as walkMove meets it (guestKeepSight, guestWalkStep).
+  const boxes=setup.solid(setup.feet),sight=boxes.filter(b=>b.max.y>setup.feet+walkState.eye);
+  const stride=(at,to,yaw)=>{const aim=guestKeepSight(at,to,yaw,sight);if(aim.blocked)return null;const next=guestWalkStep(at,aim,boxes);return next.blocked?null:next;};
+  walkState.yaw=walkHeading({x:setup.start.x,y:setup.feet,z:setup.start.z},setup.start.yaw,stride);
+  walkState.turned=Math.atan2(Math.sin(walkState.yaw-setup.start.yaw),Math.cos(walkState.yaw-setup.start.yaw));
+  walkState.pitch=0; applyWalkCamera();
   camera.fov=+document.getElementById('optFov').value; camera.updateProjectionMatrix();
   updateVis();
   if(window.ACS?.guest)window.dispatchEvent(new CustomEvent('acs:guest-walk',{detail:{active:true}}));
@@ -1940,6 +1952,9 @@ vrSetup();
 })();
 
 let last2=performance.now();
+/* Round 5: «مسقط علوي» (and any view that looks down on the plan) shows the sheets' north,
+   «ش» and its arrow, turned with the camera, under the visitor's banner (render/north-marker.mjs). */
+const guestNorth=createNorthMarker(renderer.domElement.parentElement||document.body,{place:()=>({top:guestViewport().top+10,left:10})});
 // A slow device walks as far for the same press (launch test 2026-12-02: rule 3): the
 // time held is walked (walkAdvance), in 1/30 s steps and 10 cm moves.
 function acsLegacyFrame(){
@@ -1959,6 +1974,7 @@ function acsLegacyFrame(){
     if(walkState.active) headLamp.position.copy(camera.position);
   }
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
+  if(!renderer.xr.isPresenting)guestNorth.update(camera,planNorthDeg(lastBuilding?.meta));
 }
 
 /* The local route owns this loop. CSS-hidden work and background tabs do not
@@ -3350,6 +3366,7 @@ window.ACS = window.ACS || {};
 window.ACS.showExample = showResidentialExample;
 window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
+window.ACS.guestNorth=()=>guestNorth.state();
 window.ACS.stagingState=stagingState;
 window.ACS.setStaging=on=>{stagingOn=!!on;stagingChanged();return stagingState();};
 window.ACS.setStagingNight=level=>{guestStaging?.setNight(level);stagingChanged();return stagingState();};
@@ -3359,7 +3376,7 @@ window.ACS.guestViewState=guestViewState;
 // «تجوّل في عمارة تجريبية» on the first-visit card starts the walk (launch test 2026-12-02).
 window.ACS.startWalk=()=>{if(!model)return false;setMode('walk');return true;};
 window.ACS.walking=()=>walkState.active;
-window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,door:walkState.door,
+window.ACS.walkState=()=>({active:walkState.active,feet:walkState.feet,eye:walkState.eye,yaw:walkState.yaw,turned:walkState.turned||0,door:walkState.door,
   position:camera.position.toArray(),hint:document.getElementById('walkHint')?.textContent||''});
 window.ACS.quickColourControls=o=>(o?.isMesh&&o.userData?.tag?quickColourControls(o):[]);
 window.ACS.viewportBusy=()=>walkState.active||TOOL!=='none'||noteMode;

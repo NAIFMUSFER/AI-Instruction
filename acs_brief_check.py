@@ -231,13 +231,57 @@ _LEVELS_SAID = (
 )
 
 
+# «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex, a roof room, a basement or a
+# mezzanine may be a storey of the design too, so the brief's floor count is not
+# held. Live 2026-12-07: «عمارة سكنية من ٣ أدوار إجمالًا … بدون قبو» held none,
+# because «قبو» was read inside «بدون قبو». One the brief rules out («بدون/بلا/لا/
+# من غير/ما فيه قبو», «ولا ملحق», «no basement») is no extra storey, nor is «حمام
+# ملحق» (an attached bathroom); and a total the brief states («٣ أدوار إجمالًا»,
+# «إجمالي ٣ أدوار», «٣ أدوار بما فيها القبو») is the count whatever it includes.
+# public/app/core/brief-program.mjs (statesExtraLevel) reads the same words the
+# same way, over the same normalised text.
+_EXTRA_LEVEL = re.compile(r"(?<!\w)[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|ميزانين)"
+                          r"|\b(?:penthouse|annex|basement|mezzanine)")
+_EXTRA_NEGATED = re.compile(
+    r"(?:^|[^\w])[وف]?(?:بدون|بلا|من\s+غير|ما\s*(?:فيه|فيها|في|نبي|نبغي|نبغا|نريد|نحتاج|ابي|ابغي|ابغا|اريد|احتاج)"
+    r"|لا|ليس|ليست|without|no)(?:\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها"
+    r"|هناك|اي|any|a|an))*\s+$")
+_EXTRA_LISTED = re.compile(r"\s+(?:او|or|nor)\s+$")      # «بدون قبو أو ملحق»
+_ATTACHED = re.compile(r"(?:حمام|مياه|مطبخ|غرفه)\s+$")    # «حمام ملحق»: attached, not an annex
+_LEVEL_NOUN = r"(?:ادوار|طوابق|دورين|دوران|طابقين|طابقان|floors|storeys|stories|levels)"
+_LEVELS_TOTAL = re.compile(
+    r"(?<!\w)" + _LEVEL_NOUN + r"\s*[،,:]?\s*(?:اجمالا|اجمالي|بالاجمال|بالمجموع|في\s+المجموع|بما\s+(?:فيها|فيه|فيهم)"
+    r"|شامل(?:ه|ا|ين)?|in\s+total|total|altogether|overall|including)(?!\w)"
+    r"|(?<!\w)(?:اجمالي|اجمالا|مجموع|بمجموع|total\s+of|in\s+total)\s+(?:(?:عدد\s+)?(?:ال)?(?:ادوار|طوابق)\s*[:=]?\s*"
+    r"(?:\d{1,2}|" + _WORD + r")|(?:\d{1,2}|" + _WORD + r")\s+" + _LEVEL_NOUN + r"|دورين|طابقين)(?!\w)")
+
+
+def extra_level(low):
+    """True when the normalised brief (``normal(...)[0].lower()``) names an extra
+    storey it does not rule out and states no total floor count."""
+    if _LEVELS_TOTAL.search(low):
+        return False
+    ruled_out = None
+    for m in _EXTRA_LEVEL.finditer(low):
+        word = m.group(0)
+        if word.endswith("ملحق") and (low.startswith(("ه", "ات"), m.end())
+                                      or (word in ("ملحق", "الملحق") and _ATTACHED.search(low[max(0, m.start() - 12):m.start()]))):
+            continue      # «ملحقة», «ملحقات», «حمام ملحق»
+        before = low[max(0, m.start() - 40):m.start()]
+        if _EXTRA_NEGATED.search(before) or (ruled_out is not None and _EXTRA_LISTED.fullmatch(" " + low[ruled_out:m.start()])):
+            ruled_out = m.end()
+            continue
+        return True
+    return False
+
+
 def _levels(reader, stated):
     if "level_count" in stated:
         return
     start, end = _first_sentence(reader.low)
     sentence = reader.low[start:end]
-    if re.search(r"ملحق|بدروم|قبو|ميزانين|سرداب", sentence):
-        return            # «دورين وملحق»: whether the annex is a storey of the model is not said
+    if extra_level(reader.low):
+        return
     found = []
     for pattern, value in _LEVELS_SAID:
         for m in pattern.finditer(sentence):
@@ -821,12 +865,18 @@ def _docks_of(model):
 
 def docks_by_use(model):
     """{use: count} of the design's docks when every dock group says its use (its
-    own ``use``, or its room's role or name: warehouse_planning.dock_use), else None."""
+    own ``use``, or its room's role or name: warehouse_planning.dock_use), else None.
+    A room named for loading alone («أرصفة التحميل») is the shipping side beside a
+    receiving group and no shipping one, as «تحميل» is in the brief
+    (warehouse_planning.brief_docks); otherwise its docks are any docks."""
     from warehouse_planning import DOCK_USES, dock_use
     out = dict.fromkeys(DOCK_USES, 0)
     groups = _dock_groups(model)
-    for dock, room, n in groups:
-        use = dock_use(dock, room)
+    uses = [(dock_use(dock, room), n) for dock, room, n in groups]
+    said = {use for use, _ in uses}
+    loading = "shipping" if "receiving" in said and "shipping" not in said else None
+    for use, n in uses:
+        use = loading if use == "loading" else use
         if use is None:
             return None
         out[use] += n
@@ -1115,6 +1165,78 @@ _ORDER = {"stated_room_size_m": 0}
 REREAD = {"stated_dock_count": _docks}
 _DECISION_LINE = re.compile(r"\n(?:طلبك في التعديل بالكتابة|قرار المالك في المراجعة)")
 
+# A row read from the brief carries the words its number was read from (evidence).
+# A row whose number is not what those words say («عدد الأدوار 2» quoting «٤ أدوار»,
+# «2 أرصفة» quoting «٤ أرصفة») is not the owner's request, whether the page sent it
+# at a design's start (acs_designer_workspace.stated_requirements) or a version
+# stored it: it is read again from its own words, and dropped when they state
+# several numbers and none is its own (the brief is then read for that metric).
+# The metrics whose number ACS can read from the words alone; a dock row of the
+# brief (stated_dock_count) is read again from the whole brief (REREAD).
+EVIDENCE_METRICS = ("level_count", "site_width_m", "site_depth_m", "dock_count")
+BRIEF_SOURCES = (SOURCE_ID, "brief:form")
+_ORDINALS = r"(?:اول|ثان|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر)\S*"
+_STOREY = r"(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?"
+_FLOOR_LIST = re.compile(r"(?<!\w)" + _STOREY + r"ارضي((?:\s*(?:[،,+]\s*)?و?\s*" + _STOREY + _ORDINALS + r")+)")
+_GROUND_AFTER = re.compile(_B + COUNT + r"\s+(?:ادوار|طوابق)\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+" + _STOREY + r"ارضي" + _E)
+_GROUND_BEFORE = re.compile(r"(?<!\w)(?:ال)?ارضي\s*(?:\+|و|زائد)\s*" + COUNT + r"(?:\s+(?:ادوار|طوابق))?" + _E)
+_UNIT = re.compile(r"(?<![\w.])(?P<n>\d+(?:\.\d+)?)\s*(?P<u>سم|سنتيمتر|cm|centimet\w*|مم|مليمتر|mm|millimet\w*"
+                   r"|م|متر|مترا|امتار|m|met(?:er|re)s?)?(?!\w)")
+_SCALE = {"سم": 0.01, "سنتيمتر": 0.01, "cm": 0.01, "مم": 0.001, "مليمتر": 0.001, "mm": 0.001}
+
+
+def _levels_said(low):
+    """The storeys the words ``low`` (plain()) state, as the page reads them
+    (brief-program.mjs: a list of floors, «أرضي + ٢», «٣ أدوار غير الأرضي»)."""
+    listed = _FLOOR_LIST.search(low)
+    if listed:
+        return {1 + len(re.findall(_ORDINALS, listed.group(1)))}
+    plus = _GROUND_AFTER.search(low) or _GROUND_BEFORE.search(low)
+    if plus and _count(plus.group("n")):
+        return {_count(plus.group("n")) + 1}
+    return {value if value is not None else _count(m.group("n"))
+            for pattern, value in _LEVELS_SAID for m in pattern.finditer(low)} - {None}
+
+
+def _numbers_said(low):
+    """The lengths the words ``low`` state, in metres."""
+    def scale(unit):
+        unit = unit or ""
+        return _SCALE.get(unit, 0.01 if unit.startswith("centimet") else 0.001 if unit.startswith("millimet") else 1)
+    return {round(float(m.group("n")) * scale(m.group("u")), 6) for m in _UNIT.finditer(low)}
+
+
+def evidence_values(row):
+    """The numbers a brief row's own words (``evidence``) state for its metric, or
+    None when ACS reads none from them alone."""
+    metric, evidence = row.get("metric"), row.get("evidence")
+    if metric not in EVIDENCE_METRICS or not isinstance(evidence, str):
+        return None
+    if metric == "dock_count":
+        from warehouse_planning import brief_docks
+        found = brief_docks(evidence)
+        said = {found["total"], sum(found["by_use"].values()) or found["total"]} if found else set()
+    elif metric == "level_count":
+        said = _levels_said(plain(evidence))
+    else:
+        said = _numbers_said(plain(evidence))
+    return said or None
+
+
+def held_to_its_words(row):
+    """``row``, or for a row read from the brief whose number is not one its own
+    words state, that row read again from them (None when they state several)."""
+    if not isinstance(row, dict) or row.get("source") != "requested" or row.get("source_id") not in BRIEF_SOURCES:
+        return row
+    said = evidence_values(row)
+    expected = row.get("expected")
+    if not said or (type(expected) in (int, float) and any(abs(expected - v) < 1e-6 for v in said)):
+        return row
+    if len(said) != 1:
+        return None
+    value = next(iter(said))
+    return dict(row, expected=int(value) if row.get("metric") in ("level_count", "dock_count") else float(value))
+
 
 def _own_words(brief):
     found = _DECISION_LINE.search(brief)
@@ -1122,8 +1244,12 @@ def _own_words(brief):
 
 
 def current_rows(requirements, brief):
-    """``requirements`` with each brief row of REREAD read again from ``brief``."""
+    """``requirements`` with each brief row of REREAD read again from ``brief``,
+    and each brief row whose number is not what its own words say read again from
+    them (held_to_its_words)."""
     rows = list(requirements) if isinstance(requirements, list) else []
+    if any(held_to_its_words(r) is not r for r in rows):
+        rows = [kept for kept in (held_to_its_words(r) for r in rows) if kept is not None]
     stale = {r.get("metric") for r in rows if isinstance(r, dict) and r.get("source_id") == SOURCE_ID
              and r.get("metric") in REREAD}
     if not stale:

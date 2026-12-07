@@ -369,7 +369,10 @@ chk('the site-wide plate is gone: emitted L-plan slab covers 12 m2 and leaves it
     abs(_plate_area - 12) < 1e-6 and not _courtyard_filled)
 chk('the plate extent is computed by the shared contract, not by a second '
     'extent calculator',
-    'pqPlateRect(plateRects(fdef.rooms||[]),[0,0,site.w,site.d])' in page
+    # Round 5: upper storeys leave a named court (light well) out of the plate
+    # (``plated``, twin of acs_compiler._plated); the extent is still the shared contract's.
+    'pqPlateRect(plateRects(plated(fdef.rooms||[],li)),[0,0,site.w,site.d])' in page
+    and 'const plated=(rooms,li)=>' in page
     and 'const plateRects=rooms=>rooms.map(r=>{' in page
     and 'const rc=r.rect;if(!plateOutset' in page
     and 'const plateOutset=apartmentPlate?Number(def.wall_t)/2:0;' in page

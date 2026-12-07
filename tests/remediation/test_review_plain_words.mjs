@@ -10,6 +10,19 @@ import * as labels from '../../public/app/core/plan-labels.mjs';
 import * as program from '../../public/app/core/brief-program.mjs';
 import * as dimensions from '../../public/app/core/room-dimensions.mjs';
 
+// Live 2026-12-07: the designer's three-storey building of two flats a floor (its building.json).
+const flats=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',`
+import json, sys
+sys.path[:0] = ['.', 'tools']
+import acs_agent_designer as D
+from acs_plan_bridge import existing_geometry_verifier
+from acs_plan_lock_binding import PlanLockWorkspace
+from acs_plan_review_packet import build_review_packet
+model = D.normalise_building(json.load(open('tests/remediation/fixtures/designer/light_well_flats.building', encoding='utf-8')))
+ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+rev = ws.propose(model, brief='عمارة', requirements=[], expected_head=None, note='V1')
+print(build_review_packet(ws, rev.id)['payload_json'])
+`],{encoding:'utf8',maxBuffer:64*1024*1024}));
 const villa=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',`
 import json, sys
 sys.path[:0] = ['.', 'tools']
@@ -85,7 +98,11 @@ await check('L3-7: the stair drawn on both floors is said, and walking on it sta
   const checks=w.rows('cwChecks'),row=label=>checks.find(r=>r[0]===label)?.[1];
   assert.equal(row('الدرج بين الأدوار'),'يصل الدور الأرضي بالدور الأول: 19 درجة، ارتفاع الدرجة 16.8 سم، عمقها 28.5 سم، عرض الدرج 1.45 م. قياساته من معايير الرسم لأن التصميم لم يحددها.');
   const walk=row('المشي/الانتقال الفعلي بين الأدوار');
-  assert.match(walk,/^غير متحقق — الدرج مرسوم في المخططات والمجسّم/,walk);
+  // Round 5: the row leads with what was checked, then says what was not (walking on it).
+  assert.equal(walk,labels.STAIR_WALK_DRAWN,walk);
+  assert.match(walk,/^ما فُحص: الدرج مرسوم في المخططات والمجسّم ويصل بين الأدوار/,walk);
+  assert.match(walk,/ما لم يُفحص: المشي الفعلي عليه \(ارتفاع السقف فوقه والدرابزين\)، ويراجعه المكتب الهندسي\.$/,walk);
+  assert.doesNotMatch(walk,/^غير متحقق/,'a drawn stair does not lead with «غير متحقق»');
   assert.doesNotMatch(walk,/غير مكتملة/,'a drawn stair is not incomplete geometry');
 });
 
@@ -98,7 +115,7 @@ await check('round 4: the standalone review page says the drawn stair in the in-
   assert.ok(row('الدرج بين الأدوار')?.startsWith('يصل الدور الأرضي بالدور الأول: 19 درجة'),row('الدرج بين الأدوار'));
   const walk=row('المشي/الانتقال الفعلي بين الأدوار');
   assert.equal(walk,app('المشي/الانتقال الفعلي بين الأدوار'),'the walk row says what the in-app review says');
-  assert.match(walk,/^غير متحقق — الدرج مرسوم في المخططات والمجسّم/,walk);
+  assert.match(walk,/^ما فُحص: الدرج مرسوم في المخططات والمجسّم/,walk);
   assert.doesNotMatch(walk,/غير مكتملة|لم يُنفّذ فحص/,'a drawn stair is neither incomplete nor unexamined');
   const {storeys,stair_links,...old}=packet;page.context.open(old);
   const before=page.rows().find(r=>r[0]==='المشي/الانتقال الفعلي بين الأدوار')[1];
@@ -133,6 +150,25 @@ await check('L3-13: review notes give the owner rooms, not coordinates',async()=
   assert.equal(w.context.ownerText(outside),'2 من الفراغات خارج المساحة القابلة للبناء — داخل الارتدادات.');
   w.engineer(true);
   assert.equal(w.context.ownerText(gap),gap,'the engineer keeps the coordinates');
+});
+
+await check('live 2026-12-07: a use is one row whatever its spelling, and a flat\'s entrance is «مدخل الشقة»',async()=>{
+  const w=workspace();w.engineer(false);await w.context.renderPacket({...flats,projections:[],locks:{rooms:[],semantic:[]},requirements:[]});
+  const metrics=w.rows('cwMetrics'),row=label=>metrics.find(r=>r[0]===label)?.[1]||'';
+  const uses=row('المساحة الصافية حسب الاستخدام (م²)'),counts=row('عدد الفراغات حسب الاستخدام');
+  // bathrooms 48.4 and guest toilets 21.1 (live: two rows), six flats' entrances 51.8
+  assert.match(uses,/^دورة المياه: 69\.5$/m,uses);
+  assert.match(uses,/^مدخل الشقة: 51\.8$/m,uses);
+  assert.match(counts,/^دورة المياه: 18$/m,counts);
+  assert.match(counts,/^مدخل الشقة: 6$/m,counts);
+  for(const text of [uses,counts]){
+    assert.doesNotMatch(text,/^دورة مياه:/m,'no second spelling: '+text);
+    assert.doesNotMatch(text,/مدخل المبنى/,'the flats\' entrances are not the building\'s: '+text);
+    assert.equal(text.split('\n').length,new Set(text.split('\n').map(line=>line.split(':')[0])).size,'one row a use: '+text);
+  }
+  assert.match(uses,/^البهو: 30\.2$/m,'the building\'s own entrance hall keeps its name: '+uses);
+  w.engineer(true);await w.context.renderPacket({...flats,projections:[],locks:{rooms:[],semantic:[]},requirements:[]});
+  assert.ok(w.rows('cwMetrics').some(r=>r[0]==='عدد الفراغات حسب الاستخدام'&&/toilet|دورة مياه/.test(r[1])),'the engineer keeps the scorecard as measured');
 });
 
 console.log(`REVIEW PLAIN WORDS: ${passed} passed, ${failed.length} failed`);

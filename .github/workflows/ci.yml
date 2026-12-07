@@ -324,6 +324,13 @@ jobs:
           ACS_WALK_R3_OUTPUT=logs/walk-r3 bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "walks at a wall, their pace, Esc and the first press" --runner "node" \
                    tests/remediation/test_walk_r3_browser.cjs || rc=1
+          # Launch round 5: a walk begins able to walk ahead. On «إطلاق2-فيلا» as the live page
+          # fetched it: the designer's «تجوّل بالداخل» from a camera facing a wall 30 cm off (W and
+          # the phone's pad) and the approved «تجوّل» from «داخل الفراغ» turned square to a wall
+          # walk on at the one pace, the eye still 60 cm back (about 2 to 3 minutes).
+          ACS_WALK_START_OUTPUT=logs/walk-start bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "walks that begin facing a wall" --runner "node" \
+                   tests/remediation/test_walk_start_browser.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
@@ -934,6 +941,7 @@ jobs:
             tests/remediation/test_context_local_integration.cjs \
             tests/remediation/test_warehouse_local_brief.cjs \
             tests/remediation/test_warehouse_brief_docks.mjs \
+            tests/remediation/test_dock_words.mjs \
             tests/remediation/test_brief_clauses.mjs \
             tests/remediation/test_context_object_controls.mjs \
             tests/remediation/test_guest_import_wait.cjs \
@@ -947,6 +955,7 @@ jobs:
             tests/remediation/test_photoreal_album_ui.mjs \
             tests/remediation/test_chat_edit_launch_ui.mjs \
             tests/remediation/test_download_names.mjs \
+            tests/remediation/test_north_marker.mjs \
             tests/remediation/test_project_list.mjs \
             tests/remediation/test_designer_progress_words.mjs \
             tests/remediation/test_realism.mjs \
@@ -956,6 +965,7 @@ jobs:
             tests/remediation/test_guest_views.mjs \
             tests/remediation/test_tap_gesture.mjs \
             tests/remediation/test_r4_viewers.mjs \
+            tests/remediation/test_walk_start.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
@@ -988,6 +998,7 @@ jobs:
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
+            tests/remediation/test_arabic_download_names_browser.cjs \
             tests/remediation/test_plan_upload_browser.cjs \
             tests/remediation/test_approved_viewer_browser.cjs \
             tests/remediation/test_designer_viewer_browser.cjs \

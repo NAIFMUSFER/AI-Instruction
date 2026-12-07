@@ -322,6 +322,12 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await page.waitForSelector('[data-acs-still-state="done"]',{timeout:180000});
     const text=await page.locator('.acs-still').textContent();
     assert.ok(text.includes('اللقطة عالية الجودة جاهزة')&&!text.includes('الصورة الواقعية'),'the still names itself: '+text);
+    // Round 5: the still was saved «acs-لقطة.png» (on this desktop Linux runner, «download»):
+    // it is named as every saved file is (ui/file-names.mjs); the workspace adds the project
+    // and version («ACS-<project>-V1-designer-snapshot.png»), here none is known.
+    const [still]=await Promise.all([page.waitForEvent('download'),page.locator('.acs-still button',{hasText:'حفظ الصورة'}).click()]);
+    assert.equal(still.suggestedFilename(),'ACS-snapshot.png','the still, named as every saved file is');
+    assert.equal(await still.failure(),null);
     await page.locator('.acs-still button',{hasText:'إغلاق'}).click();
     assert.deepEqual((await designer(page)).model,model);
     await page.evaluate(()=>window.dispose());assert.deepEqual(errors,[]);await context.close();
