@@ -33,7 +33,7 @@
       "source_module": "acs_layout.py",
       "class": "SAFE_NORMALIZATION",
       "changes_canonical_model": true,
-      "reason": "تدوير قيم المستطيل إلى منزلتين عشريتين بالترميز الرقمي القانوني نفسه المستعمل في البصمة. لا يغيّر المعنى الهندسي ولا يتجاوز نصف مليمتر.",
+      "reason": "تدوير قيم المستطيل إلى منزلتين عشريتين بالترميز الرقمي القانوني نفسه المستعمل في البصمة. لا يغيّر المعنى الهندسي ولا يتجاوز 5 مم (0.005 م).",
       "requires_user_confirmation": false,
       "provenance_required": true,
       "tolerance_m": 0.005,

@@ -327,6 +327,14 @@ chk('safe_rounding_is_bounded · a value beyond the tolerance is left alone',
     m_big["floors"]["g"]["rooms"][0]["rect"][2] == 4.4)
 chk('safe_rounding_is_bounded · the declared tolerance is half a centimetre',
     float(EA.classify('LAYOUT_ROUND_RECT')['tolerance_m']) <= 0.005)
+# review 59: the reason said the rounding never exceeds half a millimetre while
+# tolerance_m (and two-decimal rounding itself) allows 5 mm.
+_round_rule = EA.classify('LAYOUT_ROUND_RECT')
+chk('safe_rounding_is_bounded · the stated reason gives the declared '
+    'tolerance (5 mm = 0.005 m), not half a millimetre',
+    float(_round_rule['tolerance_m']) == 0.005
+    and '0.005' in _round_rule['reason'] and '5 مم' in _round_rule['reason']
+    and 'نصف مليمتر' not in _round_rule['reason'], _round_rule['reason'])
 
 # التخطيط لا يغيّر البصمة على نموذج مطبَّع أصلاً
 proj_v, plan_v = plan_of(VALID)
