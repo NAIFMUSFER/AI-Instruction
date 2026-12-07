@@ -52,9 +52,10 @@ export async function openGuestSoftwareStudio() {
   studio.id='guestSoftwareStudio';studio.dir='rtl';studio.lang='ar';
   studio.innerHTML=`
     <header><div><b>AI Construction Studio</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener">مشروع جديد ↗</a></header>
-    <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><form id="guestSoftwareForm">
-      <label for="descText">وصف العمارة السكنية</label><div id="guestSoftwareInput"></div>
+    <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><form id="guestSoftwareForm" novalidate>
+      <label for="descText">وصف المبنى</label><div id="guestSoftwareInput"></div>
       <p id="guestSoftwareError" role="alert" hidden></p>
+      <p id="guestSoftwareDesignerWay" class="guest-software-designer" hidden><a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a></p>
       <button id="guestSoftwareSubmit" type="submit" disabled>إنشاء التصميم</button>
     </form>
     <section id="guestConfirm" class="guest-confirm" dir="rtl" role="region" aria-labelledby="guestConfirmTitle" aria-live="polite" hidden>
@@ -63,8 +64,8 @@ export async function openGuestSoftwareStudio() {
       <div class="guest-confirm-actions"><button id="guestConfirmDraw" type="button">ارسم</button><button id="guestConfirmEdit" type="button">عدّل</button></div>
     </section></section>
     <section id="guestSoftwareResult" hidden>
-      <div class="gs-heading"><div><h1>العمارة السكنية</h1><p id="guestSoftwareFacts"></p></div><button id="guestRevise" type="button">تعديل التصميم</button></div>
-      <div id="guestSoftwareViewport"><canvas id="guestSoftwareCanvas" role="img" aria-label="مجسّم العمارة بحسب وصف المشروع"></canvas></div>
+      <div class="gs-heading"><div><h1 id="guestSoftwareTitle">العمارة السكنية</h1><p id="guestSoftwareFacts"></p></div><button id="guestRevise" type="button">تعديل التصميم</button></div>
+      <div id="guestSoftwareViewport"><canvas id="guestSoftwareCanvas" role="img" aria-label="مجسّم المبنى بحسب وصف المشروع"></canvas></div>
       <div class="gs-tools">
         <label>المشهد <select id="guestSoftwareView"><option value="exterior">الواجهة</option><option value="top">من أعلى</option><option value="cutaway">كشف الدور</option><option value="interior">من الداخل</option><option value="detail">تفاصيل المدخل</option></select></label>
         <label>الدور <select id="guestSoftwareLevel"></select></label>
@@ -73,7 +74,7 @@ export async function openGuestSoftwareStudio() {
       </div></section>
     <p id="guestSaveStatus" role="status">جارٍ فتح المسودة…</p>
     <dialog id="guestRevisionDialog" aria-labelledby="guestRevisionTitle">
-      <form id="guestRevisionForm"><h2 id="guestRevisionTitle">تعديل التصميم</h2><label for="guestRevisionText">وش تبي تغيّر في العمارة؟</label>
+      <form id="guestRevisionForm" novalidate><h2 id="guestRevisionTitle">تعديل التصميم</h2><label for="guestRevisionText">وش تبي تغيّر في العمارة؟</label>
       <textarea id="guestRevisionText" required rows="3" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
       <p id="guestRevisionError" role="alert" hidden></p>
       <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button> <button id="guestCancelRevision" type="button">الاحتفاظ بالتصميم الحالي</button></div></form>
@@ -103,6 +104,8 @@ export async function openGuestSoftwareStudio() {
   function present(next){
     model=next;
     const meta=model.meta?.acs_apartment;
+    // A restored project names what it is: a warehouse is not an apartment building.
+    $('guestSoftwareTitle').textContent=meta?'العمارة السكنية':model.meta?.type==='warehouse'?'المستودع':'المبنى';
     $('guestSoftwareFacts').textContent=meta ? `${meta.width_m} × ${meta.depth_m} م · ${meta.occupied_levels} أدوار · ${meta.units_total} شقق` : 'مشروع محلي محفوظ';
     $('guestRevise').hidden=!meta;
     $('guestSoftwarePrompt').hidden=true;
@@ -144,16 +147,28 @@ export async function openGuestSoftwareStudio() {
   }
   $('guestConfirmDraw').onclick=()=>{const draw=pendingDraw;pendingDraw=null;card.hidden=true;draw?.();};
   $('guestConfirmEdit').onclick=()=>{pendingDraw=null;card.hidden=true;description.focus();};
-  description.addEventListener('input',()=>{pendingDraw=null;card.hidden=true;});
+  description.addEventListener('input',()=>{pendingDraw=null;card.hidden=true;description.removeAttribute('aria-invalid');});
+  // The way on when this free draft cannot draw the request: the AI designer, after a free
+  // sign-up, with the visitor's own brief carried into its description (round 4, C). The
+  // brief stays in this browser: this tab's session storage, and local storage for one day
+  // for the confirmation e-mail that opens a new tab. The designer page reads it once.
+  const designerWay=$('guestSoftwareDesignerWay');
+  $('guestSoftwareDesigner').addEventListener('click',()=>{
+    const brief=description.value.trim().slice(0,8000);
+    try{sessionStorage.setItem('acs_carry_brief',brief);}catch(e){}
+    try{localStorage.setItem('acs_carry_brief',JSON.stringify({brief,at:Date.now()}));}catch(e){}
+  });
   function submit(text, editing) {
-    const field=$(editing?'guestRevisionError':'guestSoftwareError');
+    const field=$(editing?'guestRevisionError':'guestSoftwareError'), input=editing?$('guestRevisionText'):description;
     let result;
+    designerWay.hidden=true;input.removeAttribute('aria-invalid');
     try {
-      if(!text.trim()) throw new Error('اكتب الطلب أولاً.');
+      // Said in the page's own words: the browser's English «Please fill out this field» never shows (round 4, F).
+      if(!text.trim()) {input.setAttribute('aria-invalid','true');input.focus();throw new Error(editing?'اكتب التعديل الذي تريده أولاً.':'اكتب وصف مبناك أولاً.');}
       if(model?._authoring_locks && Object.keys(model._authoring_locks).length) throw new Error('لا يمكن تعديل التصميم مع وجود نطاق مقفول.');
-      const raw=editing?apartmentFromRevision(text,model):apartmentFromBrief(text);
+      const raw=editing?apartmentFromRevision(text,model):apartmentFromBrief(text,{},{fields:false});
       if(!editing){
-        if(!raw) throw new Error('يدعم العرض المبسّط حالياً العمائر السكنية ذات الشقتين في كل دور. حدّد أبعاد المبنى وعدد الأدوار والشقق.');
+        if(!raw){const error=new Error('يرسم العرض المبسّط على جهازك العمائر السكنية ذات الشقتين في كل دور. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته.');error.designer=true;throw error;}
         field.hidden=true;
         confirmBrief(raw,()=>draw(raw,false,field));
         return;
@@ -163,6 +178,7 @@ export async function openGuestSoftwareStudio() {
     } catch(error){
       card.hidden=true;pendingDraw=null;
       field.textContent=error.message;field.hidden=false;
+      if(!editing&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message))) designerWay.hidden=false;
       result={ok:false,message:error.message,question:error.question===true};
     }
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));

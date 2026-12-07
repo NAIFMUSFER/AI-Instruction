@@ -236,4 +236,38 @@ await check('round 3 (L3-14): a flat\'s clause whose every number is read is not
   assert.equal(analyzeBrief('في كل دور ٣ غرف نوم').questions.length, 1);
 });
 
+await check('round 4 (L4-6): the requirement list names each type plainly and offers what fits the building type', () => {
+  // files/d1-desktop-in.out: «stated_room_size_m · متطلب محفوظ» beside «مقاس غرفة صافٍ», and «عدد الأرصفة»,
+  // «أقل عدد أرصفة», «أقل عدد مجموعات رفوف», «تجهيز/استلام/شحن» in the apartment project «إطلاق4-شقق».
+  store.clear(); $('cwType').value = 'residential';
+  editor.fill({brief: TEXT, requirements: [
+    {id: 'brief-3', metric: 'stated_room_size_m', role: 'living', family: 'living', sides: [5, 4], basis: 'clear', count: 6, per_unit: 1,
+     expected: 20, source: 'requested', source_id: 'brief:text', evidence: 'وصالة 5 × 4', confirmed: true},
+    {id: 'brief-4', metric: 'stated_room_size_m', role: 'kitchen', family: 'kitchen', sides: [3.5, 3], basis: 'clear', count: 6, per_unit: 1,
+     expected: 10.5, source: 'requested', source_id: 'brief:text', evidence: 'ومطبخ 3.5 × 3', confirmed: true}]});
+  const rows = [...$('cwRequirements').children];
+  assert.equal(rows.length, 2);
+  const options = select => select.children.map(o => [o.value, o.textContent]);
+  for (const row of rows) {
+    const [metric, use] = [row.children[0].children[0], row.children[1].children[0]];
+    const listed = options(metric);
+    assert.equal(listed.filter(([value]) => value === 'stated_room_size_m').length, 1, JSON.stringify(listed));
+    assert.ok(listed.every(([value, text]) => /[\u0600-\u06FF]/.test(text) && !text.includes(value)), 'plain names only: ' + JSON.stringify(listed));
+    assert.ok(!listed.some(([value]) => ['dock_count', 'min_dock_count', 'min_rack_group_count'].includes(value)), 'no warehouse items: ' + JSON.stringify(listed));
+    assert.ok(listed.some(([value]) => value === 'unit_count_per_level'));
+    assert.ok(!options(use).some(([value]) => ['staging', 'receiving', 'shipping'].includes(value)), JSON.stringify(options(use)));
+    assert.equal(metric.value, 'stated_room_size_m');
+  }
+  assert.deepEqual(table(), [['stated_room_size_m', 'living', '5 × 4'], ['stated_room_size_m', 'kitchen', '3.5 × 3']]);
+  // A warehouse lists docks and racks, not flats; a row keeps its own saved value.
+  $('cwType').value = 'warehouse'; $('cwType').dispatchEvent(new Event('change', {bubbles: true}));
+  const [metric, use] = [rows[0].children[0].children[0], rows[0].children[1].children[0]];
+  assert.ok(options(metric).some(([value]) => value === 'min_rack_group_count'));
+  assert.ok(!options(metric).some(([value]) => ['unit_count', 'unit_count_per_level', 'room_count_per_unit'].includes(value)));
+  assert.ok(options(use).some(([value]) => value === 'staging'));
+  assert.deepEqual([metric.value, use.value], ['stated_room_size_m', 'living'], 'his saved row is kept');
+  $('cwType').value = 'residential'; $('cwType').dispatchEvent(new Event('change', {bubbles: true}));
+  assert.ok(!options(metric).some(([value]) => value === 'dock_count'));
+});
+
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

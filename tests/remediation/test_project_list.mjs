@@ -10,11 +10,11 @@ import vm from 'node:vm';
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 const start=source.indexOf('const PROJECT_STATE='),end=source.indexOf('function mount(){',start);
 assert.ok(start>0&&end>start,'the project list helpers are in the page');
-const options=[],select={replaceChildren(){options.length=0;},value:''};
+const options=[],select={replaceChildren(){options.length=0;},value:'',get options(){return options;}};
 const context=vm.createContext({
   $:id=>{assert.equal(id,'cwProject');return select;},
   el:(tag,text)=>{const o={tag,textContent:text,value:'',dataset:{},label:undefined};options.push(o);return o;},
-  projectId:'b',
+  projectId:'b',state:null,
   window:{ACS_AUTH:{freshSession:async()=>({access_token:'t'}),acsFetchJSON:async(url,body)=>{assert.equal(url,'/v1/auth/projects');assert.deepEqual({...body},{action:'list'});return {projects:rows};}}},
 });
 const rows=[
@@ -24,7 +24,7 @@ const rows=[
   {id:'d',name:'إطلاق3-شقق',state:'EMPTY',created_at:'2026-12-06T09:00:00Z',updated_at:'2026-12-06T09:00:00Z'},
   {id:'e',name:'مشروع قديم'},                                      // a gateway without the new fields
 ];
-vm.runInContext(source.slice(start,end)+';this.projectList=projectList;this.projectOptionLabel=projectOptionLabel;',context);
+vm.runInContext(source.slice(start,end)+';this.projectList=projectList;this.projectOptionLabel=projectOptionLabel;this.syncProjectOption=syncProjectOption;',context);
 await context.projectList();
 assert.deepEqual(options.map(o=>o.textContent),rows.map(r=>r.name),'the option text stays the project\'s name');
 assert.deepEqual(options.map(o=>o.dataset.name),rows.map(r=>r.name));
@@ -39,3 +39,21 @@ assert.ok(options[1].label.length>('QA عمارة الزاوية · مسودة �
 assert.equal(options[4].label,'مشروع قديم','no state or date known: the name alone');
 for(const o of options)assert.ok(!/[A-Za-z]/.test(o.label.replace(o.textContent,'')),'plain Arabic around the name: '+o.label);
 console.log('PASS: the project list gives each project its state and the day it last changed; twins by the time too');
+
+// Launch test round 4 (L4-8): «إطلاق3-شقق · بلا مخطط بعد» stayed in the picker after V1 was
+// saved, until a reload. The open project's entry follows its versions as they are saved.
+{
+  const today=day(new Date().toISOString());
+  context.projectId='d';await context.projectList();
+  const open=()=>options.find(o=>o.value==='d');
+  context.state={head:null,baseline:null};context.syncProjectOption();
+  assert.equal(open().label,'إطلاق3-شقق · بلا مخطط بعد · '+day('2026-12-06T09:00:00Z'),'opened as listed');
+  context.state={head:'plan_v1',baseline:null};context.syncProjectOption();
+  assert.equal(open().label,'إطلاق3-شقق · مسودة · '+today,'V1 saved: a draft, changed today: '+open().label);
+  assert.equal(open().textContent,'إطلاق3-شقق','the option text stays the name');
+  context.state={head:'plan_v1',baseline:'plan_v1'};context.syncProjectOption();
+  assert.ok(open().label.startsWith('إطلاق3-شقق · نسخة معتمدة · '),'approved: '+open().label);
+  context.projectId='a';context.state={head:'plan_a',baseline:'plan_a'};context.syncProjectOption();
+  assert.equal(options[0].label,'قياس-العدة-فيلا-3 · نسخة معتمدة · '+day('2026-12-06T09:30:00Z'),'a project opened as listed keeps its day');
+  console.log('PASS: round 4 (L4-8): the open project\'s entry says «مسودة» once V1 is saved, without a reload');
+}

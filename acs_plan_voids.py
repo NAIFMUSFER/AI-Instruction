@@ -1,0 +1,409 @@
+"""Floor a plan leaves inside the building, closed for free (launch test round 4, L4-1).
+
+V1 of the round-4 apartment building (tests/remediation/fixtures/launch/
+r4_apartments_v1.layout) was saved with six blocking notes «فراغ داخل المبنى مساحته 4.8 م²
+… لا تغطيه أي غرفة»: the free fit had grown each kitchen to the owner's 3.5 × 3 m and
+left a 1.5 × 3.2 m pocket between it, the flat's corridor and its first bathroom, on
+every storey. Nothing closed it, so the owner could not approve his draft.
+
+Each rectangular interior void (acs_plan_integrity.interior_voids) is now closed,
+with no provider call:
+
+1. joined to a neighbour whose size the owner did not state, when the two make one
+   rectangle: the flat's corridor or hall first, then its entrance, lobby, living or
+   dining room. A room whose size he stated (acs_room_dimensions.size_rows), a room of
+   a confirmed floor program other than its circulation, and a locked room never change;
+2. otherwise made a small store, «مخزن المطبخ» beside a kitchen and else «مخزن» (with
+   its flat in a storey of several flats), with one door from the kitchen, or from the
+   corridor or hall, and no window. Its neighbours keep their sizes.
+
+A change is kept only when the plan's review then has fewer voids and no other
+blocking note it did not have (the same review the owner reads). Storeys drawn from
+one layout (a stair variant of a typical floor) change together. Generation calls it
+before the plan is saved (acs_workspace_service.generate_plan_candidate); a saved
+draft gets it from the review's free «حوّل الفراغات إلى مخازن» (close_voids_version).
+"""
+from __future__ import annotations
+
+import copy
+import math
+from collections import Counter
+
+from acs_flat_names import flat_name, flat_numbers
+
+VOID_CODE = 'PLAN_INTERIOR_VOID'
+STORE_ROLE = 'storage'
+STORE_NAME = 'مخزن'
+KITCHEN_STORE_NAME = 'مخزن المطبخ'
+DOOR_W = 0.8
+DOOR_H = 2.1
+CORNER = 0.1          # wall kept between a new door and the end of its wall
+CLEAR = 0.1           # wall kept between a new door and another opening
+SNAP = 2e-3           # the finding's region is rounded to the millimetre
+EPS = 1e-6
+MAX_STEPS = 32
+OPPOSITE = {'N': 'S', 'S': 'N', 'W': 'E', 'E': 'W'}
+# Neighbours a void may join, best first (circulation, then the flat's day rooms).
+JOIN_ROLES = ('corridor', 'hall', 'entrance', 'foyer', 'lobby', 'living', 'family_living', 'dining')
+# Rooms a store may open from, best first.
+HOST_ROLES = ('kitchen', 'corridor', 'hall', 'entrance', 'foyer', 'lobby', 'living', 'family_living', 'dining')
+CIRCULATION = ('corridor', 'hall', 'entrance', 'foyer', 'lobby')
+
+
+def _num(v):
+    return type(v) in (int, float) and math.isfinite(v)
+
+
+def _rect(room):
+    r = room.get('rect') if isinstance(room, dict) else None
+    if isinstance(r, list) and len(r) == 4 and all(_num(v) for v in r) and r[2] > 0 and r[3] > 0:
+        return [float(v) for v in r]
+    return None
+
+
+def _fmt(v):
+    text = ('%.2f' % v).rstrip('0').rstrip('.')
+    return '0' if text in ('-0', '') else text
+
+
+def _name(room):
+    name = room.get('name')
+    return name.strip()[:60] if isinstance(name, str) and name.strip() else str(room.get('id'))
+
+
+def _rooms(model, template):
+    floor = (model.get('floors') or {}).get(template)
+    rooms = floor.get('rooms') if isinstance(floor, dict) else None
+    return rooms if isinstance(rooms, list) else []
+
+
+def _levels(model):
+    return [lv for lv in model.get('levels') or [] if isinstance(lv, dict)]
+
+
+def _groups(model):
+    """{template: [templates drawn from one layout]}: a stair variant changes with its source."""
+    group = {}
+    for level in _levels(model):
+        source, template = level.get('stair_source_template'), level.get('template')
+        if isinstance(source, str) and isinstance(template, str):
+            members = group.setdefault(source, [source])
+            if template not in members:
+                members.append(template)
+            group[template] = members
+    return group
+
+
+def _storeys(model, templates):
+    return sorted(lv['index'] for lv in _levels(model) if lv.get('template') in templates
+                  and lv.get('kind') != 'roof' and type(lv.get('index')) is int)
+
+
+def _confirmed(model, requirements, brief):
+    """(template, room id) of every room whose size the owner stated or a confirmed
+    floor program fixes: their rectangles never change here."""
+    import acs_brief_check as BC
+    import acs_room_dimensions as RD
+    out = set()
+    try:
+        rows = RD.size_rows(requirements, brief)
+        for _, rooms in RD.size_targets(model, rows):
+            out.update((t, r.get('id')) for t, r in rooms)
+    except Exception:
+        rows = []
+    program = isinstance(model.get('meta'), dict) and model['meta'].get('acs_brief_program') is not None
+    for template, floor in (model.get('floors') or {}).items():
+        for room in floor.get('rooms') or [] if isinstance(floor, dict) else []:
+            if not isinstance(room, dict):
+                continue
+            if program and room.get('role') not in CIRCULATION:
+                out.add((template, room.get('id')))
+            for row in rows:
+                family = row.get('family')
+                if BC.named_room(row) == room.get('id') or (
+                        family in BC.FAMILIES and BC.in_family(room, family, row.get('master') is True)):
+                    out.add((template, room.get('id')))
+    return out
+
+
+def _blocking(model, brief, requirements):
+    """The review's blocking notes by code (acs_plan_review, the owner's review), or None."""
+    from acs_plan_bridge import existing_geometry_verifier
+    from acs_plan_review import PlanWorkspace
+    try:
+        ws = PlanWorkspace(existing_geometry_verifier)
+        rev = ws.propose(model, brief=brief if isinstance(brief, str) and brief.strip() else 'مخطط',
+                         requirements=requirements if isinstance(requirements, list) else [],
+                         expected_head=None, note='فحص الفراغات')
+        review = ws.review(rev.id)
+    except Exception:
+        return None
+    return Counter(str(i.get('code')) for i in review.get('issues') or [] if isinstance(i, dict))
+
+
+def _better(before, after):
+    if after is None or after[VOID_CODE] >= before[VOID_CODE]:
+        return False
+    return all(n <= before[code] for code, n in after.items() if code != VOID_CODE)
+
+
+def _voids(model):
+    """[(template, box)] of rectangular interior voids, snapped to the rooms' edges."""
+    from acs_plan_integrity import interior_voids
+    out = []
+    for item in interior_voids(model):
+        ref, box = item.get('room_ref'), item.get('region_m')
+        if not (isinstance(ref, list) and ref and isinstance(box, list) and len(box) == 4):
+            continue
+        rects = [r for r in (_rect(room) for room in _rooms(model, ref[0])) if r]
+        xs = [v for r in rects for v in (r[0], r[0] + r[2])]
+        zs = [v for r in rects for v in (r[1], r[1] + r[3])]
+
+        def snap(value, values):
+            best = min(values, key=lambda v: abs(v - value), default=value)
+            return best if abs(best - value) <= SNAP else value
+        x0, x1 = snap(box[0], xs), snap(box[0] + box[2], xs)
+        z0, z1 = snap(box[1], zs), snap(box[1] + box[3], zs)
+        if x1 - x0 <= EPS or z1 - z0 <= EPS:
+            continue
+        if abs((x1 - x0) * (z1 - z0) - float(item.get('area_m2') or 0)) > 0.02:
+            continue        # not a rectangle: left to the owner
+        out.append((ref[0], (x0, z0, x1 - x0, z1 - z0)))
+    return out
+
+
+def _contact(rect, box):
+    """(side of the void the room is on, lo, hi of the wall they share) or None."""
+    x, z, w, d = rect
+    bx, bz, bw, bd = box
+    for side, line, other, axis in (('W', x + w, bx, 'z'), ('E', x, bx + bw, 'z'),
+                                    ('N', z + d, bz, 'x'), ('S', z, bz + bd, 'x')):
+        if abs(line - other) > EPS:
+            continue
+        lo, hi = (max(z, bz), min(z + d, bz + bd)) if axis == 'z' else (max(x, bx), min(x + w, bx + bw))
+        if hi - lo > EPS:
+            return side, lo, hi
+    return None
+
+
+def _join(room, side, box):
+    """``room`` grown over the void on its ``side``, or None when the two are not one rectangle."""
+    x, z, w, d = _rect(room)
+    bx, bz, bw, bd = box
+    if side in ('W', 'E') and (abs(z - bz) > EPS or abs(d - bd) > EPS):
+        return None
+    if side in ('N', 'S') and (abs(x - bx) > EPS or abs(w - bw) > EPS):
+        return None
+    shift = None
+    if side == 'W':                                 # the room is west of the void: it grows east
+        rect, drop = [x, z, w + bw, d], 'E'
+    elif side == 'E':
+        rect, drop, shift = [bx, z, w + bw, d], 'W', (('N', 'S'), bw)
+    elif side == 'N':
+        rect, drop = [x, z, w, d + bd], 'S'
+    else:
+        rect, drop, shift = [x, bz, w, d + bd], 'N', (('W', 'E'), bd)
+    if shift and (room.get('objects') or room.get('points')):
+        return None                                 # contents drawn from its corner would move
+    grown = copy.deepcopy(room)
+    grown['rect'] = [round(v, 6) for v in rect]
+    for key in ('doors', 'windows'):
+        if not isinstance(room.get(key), list):
+            continue
+        kept = []
+        for op in grown[key]:
+            if isinstance(op, dict) and op.get('edge') == drop:
+                continue                            # it opened onto the void, now inside the room
+            if isinstance(op, dict) and shift and op.get('edge') in shift[0] and _num(op.get('offset')):
+                op['offset'] = round(op['offset'] + shift[1], 6)
+            kept.append(op)
+        grown[key] = kept
+    return grown
+
+
+def _taken(room, edge):
+    """(lo, hi) of the openings drawn on one edge of a room, in plan coordinates."""
+    x, z, _, _ = _rect(room)
+    origin = x if edge in ('N', 'S') else z
+    out = []
+    for key in ('doors', 'windows'):
+        for op in room.get(key) or []:
+            if isinstance(op, dict) and op.get('edge') == edge and _num(op.get('offset')):
+                width = op.get('width', op.get('w', 0.9))
+                width = float(width) if _num(width) and width > 0 else 0.9
+                out.append((origin + op['offset'] - width / 2, origin + op['offset'] + width / 2))
+    return out
+
+
+def _centre(host, edge, lo, hi):
+    """A centre on the shared wall [lo, hi] for a new door clear of the host's openings there."""
+    first, last = lo + CORNER + DOOR_W / 2, hi - CORNER - DOOR_W / 2
+    if last < first - EPS:
+        return None
+    taken = _taken(host, edge)
+    mid = (lo + hi) / 2
+    tries = [mid] + [mid + sign * 0.05 * k for k in range(1, 200) for sign in (1, -1)]
+    for c in tries:
+        if first - EPS <= c <= last + EPS and all(
+                c + DOOR_W / 2 + CLEAR <= a + EPS or c - DOOR_W / 2 - CLEAR >= b - EPS for a, b in taken):
+            return round(c, 6)
+    return None
+
+
+def _ids(model):
+    return {op.get('id') for floor in (model.get('floors') or {}).values() if isinstance(floor, dict)
+            for room in floor.get('rooms') or [] if isinstance(room, dict)
+            for key in ('doors', 'windows') for op in room.get(key) or [] if isinstance(op, dict)}
+
+
+def _unique(base, used):
+    out, n = base, 2
+    while out in used:
+        out, n = base + '_' + str(n), n + 1
+    used.add(out)
+    return out
+
+
+def _door(door_id, edge, offset):
+    return {'id': door_id, 'edge': edge, 'width': DOOR_W, 'height': DOOR_H, 'offset': round(offset, 6),
+            'material': 'wood'}
+
+
+def _apply_join(model, members, room_id, side, box):
+    for template in members:
+        rooms = _rooms(model, template)
+        k = next((i for i, r in enumerate(rooms) if isinstance(r, dict) and r.get('id') == room_id), None)
+        grown = _join(rooms[k], side, box) if k is not None and _rect(rooms[k]) else None
+        if grown is None:
+            return False
+        rooms[k] = grown
+    return True
+
+
+def _apply_store(model, members, host_id, side, lo, hi, box, store_id, name):
+    used = _ids(model)
+    edge = OPPOSITE[side]                           # the host's wall toward the store
+    for template in members:
+        rooms = _rooms(model, template)
+        host = next((r for r in rooms if isinstance(r, dict) and r.get('id') == host_id), None)
+        if host is None or any(isinstance(r, dict) and r.get('id') == store_id for r in rooms):
+            return False
+        centre = _centre(host, edge, lo, hi)
+        if centre is None:
+            return False
+        hx, hz, _, _ = _rect(host)
+        bx, bz, _, _ = box
+        along_host, along_store = (hx, bx) if edge in ('N', 'S') else (hz, bz)
+        host.setdefault('doors', []).append(_door(_unique('d_' + host_id + '_to_store', used), edge,
+                                                  centre - along_host))
+        store = {'id': store_id, 'name': name, 'role': STORE_ROLE}
+        if isinstance(host.get('unit_id'), str) and host['unit_id'].strip():
+            store['unit_id'] = host['unit_id']
+        store.update({'rect': [round(v, 6) for v in box], 'walls': 'all',
+                      'doors': [_door(_unique('d_' + store_id, used), side, centre - along_store)], 'windows': []})
+        rooms.append(store)
+    return True
+
+
+def _remap(model, members):
+    """Stair variants keep their source's room list (acs_stairs.template_scope_aliases)."""
+    for level in _levels(model):
+        record = level.get('stair_template_instance')
+        if level.get('template') in members and isinstance(record, dict):
+            source = level.get('stair_source_template')
+            record['room_mapping'] = [{'id': r.get('id'), 'role': r.get('role')}
+                                      for r in _rooms(model, source) if isinstance(r, dict)]
+    from acs_stairs import template_scope_aliases
+    try:
+        template_scope_aliases(model)
+    except ValueError:
+        return False
+    return True
+
+
+def _candidates(model, template, box, confirmed, locked):
+    """[(kind, room, side, lo, hi)] for one void: joins first, then stores, best first."""
+    near = []
+    for room in _rooms(model, template):
+        rect = _rect(room)
+        contact = _contact(rect, box) if rect else None
+        if contact:
+            near.append((room, contact))
+    joins = sorted(((room, c) for room, c in near if room.get('role') in JOIN_ROLES
+                    and (template, room.get('id')) not in confirmed and (template, room.get('id')) not in locked),
+                   key=lambda item: JOIN_ROLES.index(item[0].get('role')))
+    hosts = sorted(((room, c) for room, c in near if room.get('role') in HOST_ROLES
+                    and (template, room.get('id')) not in locked),
+                   key=lambda item: HOST_ROLES.index(item[0].get('role')))
+    return [('join', room) + c for room, c in joins] + [('store', room) + c for room, c in hosts]
+
+
+def close_voids(model, requirements=None, brief='', *, locked=(), disclose=True):
+    """(model, notes): ``model`` with its rectangular interior voids joined to a
+    neighbour or made stores, and one owner note per change. The model given is
+    never changed; with nothing to close it is returned as it is, with no notes.
+    ``disclose`` writes the notes in meta.assumptions too (a new generation)."""
+    if not isinstance(model, dict) or not isinstance(model.get('floors'), dict):
+        return model, []
+    try:
+        if not _voids(model):
+            return model, []
+    except Exception:
+        return model, []
+    requirements = requirements if isinstance(requirements, list) else []
+    locked = {tuple(ref) for ref in locked or () if isinstance(ref, (list, tuple)) and len(ref) == 2}
+    base = _blocking(model, brief, requirements)
+    if base is None:
+        return model, []
+    confirmed = _confirmed(model, requirements, brief)
+    groups = _groups(model)
+    current, notes, tried = model, [], set()
+    for _ in range(MAX_STEPS):
+        pending = [(t, b) for t, b in _voids(current) if (t, tuple(round(v, 4) for v in b)) not in tried]
+        if not pending:
+            break
+        template, box = pending[0]
+        tried.add((template, tuple(round(v, 4) for v in box)))
+        members = groups.get(template, [template])
+        for kind, room, side, lo, hi in _candidates(current, template, box, confirmed, locked):
+            if any((t, room.get('id')) in locked for t in members):
+                continue
+            candidate = copy.deepcopy(current)
+            if kind == 'join':
+                done = _apply_join(candidate, members, room.get('id'), side, box)
+                grown = next((r for r in _rooms(candidate, template) if r.get('id') == room.get('id')), None)
+                note = ('ضُمّ فراغ داخلي ' + _fmt(box[2]) + ' × ' + _fmt(box[3]) + ' م لم تغطّه أي غرفة في '
+                        + _floors(candidate, members) + ' إلى «' + _name(room) + '»'
+                        + (' فصار ' + _fmt(_rect(grown)[2]) + ' × ' + _fmt(_rect(grown)[3]) + ' م' if grown else '')
+                        + '؛ لم يتغير مقاس غرفة ذكرتَ مقاسها.')
+            else:
+                rooms = _rooms(candidate, template)
+                taken = {r.get('id') for t in members for r in _rooms(candidate, t) if isinstance(r, dict)}
+                store_id = _unique(str(room.get('id')) + '_store', set(taken))
+                name = KITCHEN_STORE_NAME if room.get('role') == 'kitchen' else STORE_NAME
+                numbers = flat_numbers(rooms)
+                if room.get('unit_id') in numbers:
+                    name = flat_name(name, numbers[room['unit_id']])
+                done = _apply_store(candidate, members, room.get('id'), side, lo, hi, box, store_id, name)
+                note = ('أُضيف «' + name + '» ' + _fmt(box[2]) + ' × ' + _fmt(box[3]) + ' م في '
+                        + _floors(candidate, members) + ' مكان فراغ داخلي لم تغطّه أي غرفة، وبابه من «'
+                        + _name(room) + '»؛ لم يتغير مقاس أي غرفة.')
+            if not done or (len(members) > 1 and not _remap(candidate, members)):
+                continue
+            after = _blocking(candidate, brief, requirements)
+            if _better(base, after):
+                current, base = candidate, after
+                notes.append(note)
+                break
+    if not notes:
+        return model, []
+    if disclose:
+        meta = current.setdefault('meta', {})
+        if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+            meta['assumptions'].extend(notes)
+    return current, notes
+
+
+def _floors(model, members):
+    from acs_storey_names import floors_text
+    return floors_text(_storeys(model, members)) or 'المخطط'

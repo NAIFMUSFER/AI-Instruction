@@ -62,6 +62,15 @@ def assert_sound_translation(test):
         R.check_rooms(result)
 
 
+def generated(model):
+    """``typed(model)`` as a generation saves it: in a storey of two flats each flat's
+    room names its flat (launch test round 4, L4-2: acs_flat_names)."""
+    from acs_flat_names import name_flats
+    out = copy.deepcopy(typed(model))
+    name_flats(out)
+    return out
+
+
 def typed(model):
     """The plan as generated, with the typology the server records from the brief
     (detect_type; R-20: the revision comparison needs it)."""
@@ -191,7 +200,7 @@ class ResidentialRoles(unittest.TestCase):
             result = S.generate_plan_candidate('عمارة', requirements, 'A', 6,
                 resume={'kind': 'details', 'building': saved, 'done': ['residential_2:0']}, used_calls=3)
             paid.assert_not_called()
-        self.assertEqual(result['building'], typed(model))
+        self.assertEqual(result['building'], generated(model))
         self.assertEqual(result['provider_calls'], 3)
         self.assertEqual(saved, before)
 
@@ -215,7 +224,7 @@ class ResidentialRoles(unittest.TestCase):
                 resume={'kind': 'details', 'building': saved, 'done': ['residential_2:0']}, used_calls=3)
         self.assertEqual(stages, ['repair', 'detail'])
         self.assertEqual(result['provider_calls'], 5)
-        self.assertEqual(result['building'], typed(model))
+        self.assertEqual(result['building'], generated(model))
         self.assertEqual(saved, before)
 
     def test_mutant_skipping_resume_comparison_normalization_is_detected(self):

@@ -101,6 +101,7 @@ jobs:
                    tests/remediation/test_room_size_fit.py \
                    tests/remediation/test_quickgen_launch.py \
                    tests/remediation/test_r3_quickgen.py \
+                   tests/remediation/test_r4_quickgen.py \
                    tests/remediation/test_room_dimensions.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
@@ -128,6 +129,7 @@ jobs:
                    tests/remediation/test_photoreal_ledger.py \
                    tests/remediation/test_audit_batch1.py \
                    tests/remediation/test_life_safety.py \
+                   tests/remediation/test_dwelling_zoning.py \
                    tests/remediation/test_project_lock.py \
                    tests/remediation/test_job_token_lifetime.py \
                    tests/remediation/test_quick_limit.py \
@@ -889,6 +891,7 @@ jobs:
             tests/remediation/test_requirement_vocabulary.py \
             tests/remediation/test_roof_level.py \
             tests/remediation/test_guest_roof_parity.py \
+            tests/remediation/test_roof_join.py \
             tests/remediation/test_apartment_floor_line_and_courtyard.py \
             tests/remediation/test_site_features_3d.py \
             tests/remediation/test_launch_deliverables.py \
@@ -952,11 +955,13 @@ jobs:
             tests/remediation/test_staging.mjs \
             tests/remediation/test_guest_views.mjs \
             tests/remediation/test_tap_gesture.mjs \
+            tests/remediation/test_r4_viewers.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_launch_plan_view.mjs \
             tests/remediation/test_guest_invite.mjs \
+            tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
             tests/remediation/test_audit_frontend_brief.mjs \
@@ -976,6 +981,7 @@ jobs:
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
+            tests/remediation/test_free_draft_honesty_browser.cjs \
             tests/remediation/test_guest_walk.cjs \
             tests/remediation/test_guest_staging_browser.cjs \
             tests/remediation/test_guest_tour_browser.cjs \
@@ -999,7 +1005,8 @@ jobs:
           retention-days: 30
 
   # The 3D viewers' browser suites (the member's model tools, realism, photoreal, stairs,
-  # context objects, surface textures, the visitor's roof view and taps), run beside delivery-critical so neither reaches its
+  # context objects, surface textures, the visitor's roof view and taps, and launch round 4's
+  # signed-in viewers: room taps, interior views, the walks' pace, Esc and sight), run beside delivery-critical so neither reaches its
   # time limit. The same setup: they build approved models with the backend's Python.
   delivery-critical-viewers:
     name: Delivery critical journeys · 3D viewers
@@ -1059,7 +1066,8 @@ jobs:
             tests/remediation/test_context_objects_browser.cjs \
             tests/remediation/test_surface_textures_browser.cjs \
             tests/remediation/test_guest_roof_view.cjs \
-            tests/remediation/test_guest_tap_gesture.cjs
+            tests/remediation/test_guest_tap_gesture.cjs \
+            tests/remediation/test_r4_viewers_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

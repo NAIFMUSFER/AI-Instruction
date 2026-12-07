@@ -1733,7 +1733,7 @@ const ZONE_LIB=[
   {id:'outbound_docks',  ar:'أرصفة الصادر',         role:'shipping',    band:5,
    re:/صادر|outbound|(?:أرصفة|ارصفة|رصيف)\s+(?:ال)?شحن|shipping dock/i, kind:'dock', edge:'S'},
   {id:'inventory_office',ar:'مكتب المخزون',         role:'office',      band:2, adm:true,
-   re:/مكتب|office|مراقبة المخزون|إدارة/i, walls:'glass'},
+   re:/مكتب|مكاتب|office|مراقبة المخزون|إدارة/i, walls:'glass'},
   {id:'it_server_room',  ar:'غرفة السيرفرات',       role:'it',          band:2, adm:true,
    re:/سيرفر|server|wms|شبكة|it\b|داتا/i, walls:'full'},
   {id:'meeting_room',    ar:'غرفة اجتماعات',        role:'admin',       band:2, adm:true,
@@ -2153,6 +2153,15 @@ function warehouseFromText(txt, W, D, opt){
     assume('افتراض: ساحة شاحنات بعمق '+apron+' م أمام كل ضلع فيه أرصفة — يحددها مهندس المرور حسب نوع الشاحنة ومناورتها.');
   assume('الارتدادات النظامية غير مطبّقة: يحددها اشتراط البلدية للموقع.');
   // الاتجاه: يُحسب التخطيط والاستلام شمالاً ثم يُدار إلى جهته الفعلية.
+  // The side asked for the offices («والمكاتب في الجهة الشرقية»), read from their own clause
+  // (round 4, A: «المكاتب» was not read, and the side was dropped without a word).
+  let officeSide=null;
+  for(const m of t.matchAll(/(?:ال)?(?:مكاتب|مكتب|إدار[ةه]|ادار[ةه]|offices?)(?![\u0621-\u064A\u0671-\u06D3a-z])/gi)){
+    if(negatedAt(cmap,m.index)) continue;
+    const c=whClauseAt(t,m.index);
+    if(WH_IN_RE.test(c)||WH_OUT_RE.test(c)) continue;
+    const sides=whSides(c); if(sides.size===1){ officeSide=[...sides][0]; break; }
+  }
   const P=(k,x,z,h)=>{const o={type:k,x:whQ(x),z:whQ(z)};if(h!=null)o.height=h;return o;};
   const plan=shipSide=>{
   cov.length=0; const notes=[]; if(hasShip) ship.side=shipSide;
@@ -2348,6 +2357,13 @@ function warehouseFromText(txt, W, D, opt){
     assume('افتراض: الشحن من الجهة '+WH_SIDE_AR[ship.side]+(!hasRecv?'':ship.side===opposite?' المقابلة للاستلام':' نفسها مع الاستلام لأن الأرض لا تتّسع لساحتين')+' لأن جهة الشحن لم تُذكر — حدّدها في الوصف.');
   }else L=plan(hasShip?ship.side:null);
   const {placed,entranceActual,turns,shipCanon,yard,bx0,bz0,Wb,Db,SW,SD}=L; L.notes.forEach(assume);
+  // The offices stand in one column on the side free of docks: the side asked for is said,
+  // applied or not, and never dropped in silence (round 4, A).
+  if(officeSide&&entranceActual){
+    const drawn=entranceActual.edge;
+    assume(drawn===officeSide?'المكاتب في الجهة '+WH_SIDE_AR[drawn]+'، كما طلبت.'
+      :'موقع المكاتب: طلبت الجهة '+WH_SIDE_AR[officeSide]+'، وتضعها المسودة المجانية في الجهة '+WH_SIDE_AR[drawn]+' على الضلع الخالي من الأرصفة. لنقلها صمّم مع المصمم بالذكاء الاصطناعي.');
+  }
   // سطر صريح عن مقاس المبنى وسببه — لا يكفي أن يكون افتراضاً بين الافتراضات
   const dockSides=WH_EDGES.filter(e=>yard[e]>0).map(e=>WH_SIDE_AR[e]).join(' و'), q=whQ;
   let sizeNote=dims.building

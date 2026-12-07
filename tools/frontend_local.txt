@@ -19,6 +19,7 @@ render/staging-plan.mjs
 render/staging.mjs
 generated/pbr-bridge.js
 ui/tap-gesture.mjs
+ui/walk-rules.mjs
 ui/workspace-ui-wiring.js
 trust/core.js
 trust/wiring.js

@@ -1,7 +1,7 @@
 // The drawing consumes the existing architectural projection for a single physical
 // level. Colours, index labels and scale annotations belong only to the drawing.
 import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stairs.mjs';
-import { clearRoomSize } from '../core/room-dimensions.mjs';
+import { clearRoomSize, roomCardLines } from '../core/room-dimensions.mjs';
 import { spaceName } from '../core/plan-labels.mjs';
 
 const units = {
@@ -252,15 +252,13 @@ export function guestRoomFacts(acs, levelIndex, roomId) {
   // Owner 2026-12-01: the card gives the clear size between the wall faces, as the plan does.
   let clear=space&&Number.isFinite(space.clearW)?[space.clearW,space.clearD]:null;
   if(!clear&&rect){try{clear=clearRoomSize(room,model.floors[level.template].rooms,model);}catch{}}
-  const [cw,cd]=clear||[w,d];
-  const area=cw*cd;
   const roof=level.kind==='roof';
+  // The card's lines (area, size, basis) as the 3D viewers' room cards write them (roomCardLines).
   return {
     name:space?.displayName||String(room.name||room.id),
     unit:space&&info?.hasUnits&&space.unit!=='shared'?unitName(model,space.unit):null,
     floor:roof?'السطح':levelLabel(level),levelIndex,roomId:String(room.id),spaceId:space?.id||null,
-    area:`${fmt(area)} م²`,size:`${fmt(cw)} × ${fmt(cd)} م`,
-    basis:clear?`صافية بين أوجه الجدران؛ على محاور الجدران ${fmt(w)} × ${fmt(d)} م.`:'مقاسة على مستطيل الفراغ.',
+    ...roomCardLines(w,d,clear),
   };
 }
 function element(tag, text, id) {
@@ -280,7 +278,8 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   }
   const previous=document.activeElement,dialog=element('dialog',null,'guestPlanDialog');dialog.dir='rtl';
   dialog.setAttribute('aria-labelledby','guestPlanTitle');
-  const header=element('header'), heading=element('h2','مخطط الدور','guestPlanTitle');
+  // A warehouse is drawn as its zones, not as rooms: the title says so (round 4, H).
+  const header=element('header'), heading=element('h2',model?.meta?.type==='warehouse'?'مخطط مناطق مبسّط':'مخطط الدور','guestPlanTitle');
   const close=element('button','إغلاق','guestPlanClose');close.type='button';close.addEventListener('click',()=>dialog.close());
   header.append(heading,close);
   const controls=element('div');controls.className='guest-plan-fields';

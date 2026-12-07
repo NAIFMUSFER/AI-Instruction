@@ -403,7 +403,9 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-fields-2{grid-template-columns:repeat(2,minmax(0,1fr))}
 #designWorkspace .cw-spaces-box{margin:12px 0 0}
 #designWorkspace .cw-space-list{max-height:300px}
-#designWorkspace .cw-space-list button{min-height:44px;font-weight:500}
+/* Launch test round 4 (L4-7): in the scrolling list each card shrank to its 44 px minimum and its
+   second line («… م² صافية») ran over the border; a card keeps its height and wraps its text. */
+#designWorkspace .cw-space-list button{min-height:44px;font-weight:500;flex:none;overflow-wrap:anywhere}
 #designWorkspace .cw-findings-summary{margin:0 0 6px;font-weight:700}
 #designWorkspace #cwIssues{list-style:none;padding:0;margin:0}
 #designWorkspace #cwIssues li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 0;border-bottom:1px solid var(--cw-line)}
@@ -428,6 +430,10 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace #cwApprove{width:100%;min-height:52px;font-size:17px}
 #designWorkspace #cwApprovalFix{margin-bottom:6px}
 #designWorkspace .cw-chat-card textarea{min-height:96px}
+/* Launch test round 4 (L4-2): which room a written edit means, asked before it is sent. */
+#designWorkspace .cw-chat-ask{margin:8px 0;padding:10px 12px;border:1px solid var(--cw-line);border-radius:8px;background:var(--cw-surface-2)}
+#designWorkspace .cw-chat-ask p{margin:0 0 8px}
+#designWorkspace .cw-chat-ask button{min-height:44px;overflow-wrap:anywhere}
 #designWorkspace .cw-advanced-tools #cwMoreBody > *{margin-top:12px}
 #designWorkspace #cwCompareControls{width:100%}
 #designWorkspace .cw-semantic-locks{padding-top:6px;border-top:1px solid var(--cw-line)}

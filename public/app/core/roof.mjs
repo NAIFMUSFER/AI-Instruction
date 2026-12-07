@@ -6,6 +6,8 @@ export const EDGES=Object.freeze(['N','S','W','E']);
 export const ROOF_ROOM_PREFIX='roof_';
 export const DEFAULT_PARAPET_H=.9;
 const EPS=1e-6;
+// Launch round 4 (L3-16): roof heights less than ROOF_JOIN_M apart are one roof storey (twin of acs_roof.py).
+export const ROOF_JOIN_M=.3;
 const dict=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const clone=value=>structuredClone(value);
@@ -97,24 +99,26 @@ export function addFlatRoofLevel(model,parapetH=DEFAULT_PARAPET_H){
   let template='roof',n=2;while(own(floors,template))template='roof_'+n++;
   // Launch test 2026-12-02 (W-4): a room of a lower storey that no room above covers
   // and that rises past the top storey's floor gets its own deck on its own walls, one
-  // roof level per height, numbered in height order after every storey (twin of acs_roof.py).
+  // roof level per height, numbered in height order after every storey (twin of acs_roof.py);
+  // heights less than ROOF_JOIN_M apart are one roof level, at the highest (roofGroups).
   const lower=uncovered(occupied,floors,top,wallH,floorHeight);
-  const deckRooms=topRooms.concat(...[...lower.keys()].sort((a,b)=>a-b).filter(h=>Math.abs(h-roofElevation)<=EPS).map(h=>lower.get(h)));
+  const groups=roofGroups(roofElevation,lower),mainAt=groups.findIndex(group=>group[2]);
+  const roofElevationJoined=groups[mainAt][0];
+  const deckRooms=topRooms.concat(groups[mainAt][1]);
   const rects=deckRooms.map(([,r])=>r),used=new Set();
   let [roofRooms,gaps,parapetM]=decks(deckRooms,parapetH,used);
-  const heights=[roofElevation,...[...lower.keys()].filter(h=>Math.abs(h-roofElevation)>EPS)].sort((a,b)=>a-b);
-  const first=roofIndex,mainIndex=first+heights.indexOf(roofElevation);
+  const first=roofIndex,mainIndex=first+mainAt;
   floors[template]={rooms:roofRooms};
-  const roofLevels=[{index:mainIndex,template,kind:'roof',auto:true,name:'السطح',elevation:roofElevation}],extra=[];
-  heights.forEach((height,position)=>{
-    if(height===roofElevation)return;
-    let k=2;while(own(floors,'roof_'+k))k++;const name='roof_'+k,rows=lower.get(height),index=first+position;
+  const roofLevels=[{index:mainIndex,template,kind:'roof',auto:true,name:'السطح',elevation:roofElevationJoined}],extra=[];
+  groups.forEach(([height,rows,main],position)=>{
+    if(main)return;
+    let k=2;while(own(floors,'roof_'+k))k++;const name='roof_'+k,index=first+position;
     const [rooms,moreGaps,moreM]=decks(rows,parapetH,used);
     floors[name]={rooms};roofLevels.push({index,template:name,kind:'roof',auto:true,name:'السطح',elevation:height});gaps=gaps.concat(moreGaps);
     extra.push({level_index:index,template:name,elevation_m:height,deck_area_m2:round(rows.reduce((sum,[,r])=>sum+r[2]*r[3],0)),parapet_length_m:round(parapetH>0?moreM:0)});
   });
   levels.push(...roofLevels.sort((a,b)=>a.index-b.index));out.levels=levels;out.floors=floors;
-  const report={schema:'acs.roof/1',form:'flat',source:'system_default',level_index:mainIndex,template,elevation_m:roofElevation,parapet_height_m:parapetH,parapet_length_m:round(parapetH>0?parapetM:0),deck_area_m2:round(rects.reduce((sum,r)=>sum+r[2]*r[3],0)),parapet_gaps:gaps,occupied_floor:false,not_verified:caveats()};
+  const report={schema:'acs.roof/1',form:'flat',source:'system_default',level_index:mainIndex,template,elevation_m:roofElevationJoined,parapet_height_m:parapetH,parapet_length_m:round(parapetH>0?parapetM:0),deck_area_m2:round(rects.reduce((sum,r)=>sum+r[2]*r[3],0)),parapet_gaps:gaps,occupied_floor:false,not_verified:caveats()};
   if(extra.length)report.lower_roofs=extra;
   return [out,report];
 }
@@ -134,6 +138,17 @@ function uncovered(occupied,floors,top,wallH,floorHeight){
     }
   }
   return out;
+}
+// [[elevation, [[room, rect]], holds the main roof]] in height order: the main roof's height and
+// the lower rooms' deck heights, joined where two are less than ROOF_JOIN_M apart, each at the
+// highest of its heights (twin of acs_roof._roof_groups).
+function roofGroups(roofElevation,lower){
+  const groups=[];
+  for(const height of [...new Set([...lower.keys(),roofElevation])].sort((a,b)=>a-b)){
+    const last=groups.at(-1);
+    if(last&&height-last.at(-1)<ROOF_JOIN_M-EPS)last.push(height);else groups.push([height]);
+  }
+  return groups.map(group=>[round(Math.max(...group)),group.flatMap(height=>lower.get(height)||[]),group.includes(roofElevation)]);
 }
 function decks(rooms,parapetH,used){
   const rects=rooms.map(([,r])=>r),roofRooms=[],gaps=[];let parapetM=0;

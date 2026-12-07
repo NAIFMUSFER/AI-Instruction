@@ -337,6 +337,9 @@ body.acs-guest-fallback-active::after{display:none!important}
 #acsGuestFallback a{display:inline-flex;align-items:center;justify-content:center;background:var(--ui-primary);border:1px solid var(--ui-primary);color:var(--ui-on-primary);border-radius:12px}
 #acsGuestFallback :is(#guestFullSheet,#guestSheetDownload){background:var(--ui-surface);border-color:var(--ui-border-strong);color:var(--ui-text);font-weight:600}
 #acsGuestFallback #guestFallbackSignin{background:transparent;border-color:transparent;color:var(--ui-link);font-weight:600}
+/* The two ways on name what each needs, so they wrap on a phone instead of widening the page. */
+#acsGuestFallback .guest-fallback-account>a{flex:1 1 100%;white-space:normal;text-align:center}
+#acsGuestFallback #guestFallbackSignin{border-color:var(--ui-border-strong)}
 #acsGuestFallback [aria-pressed=true]{background:var(--ui-primary-soft);border-color:var(--ui-primary);color:var(--ui-text)}
 #acsGuestFallback :is(button,a,select):focus-visible,#guestInlinePlan:focus-visible{outline-color:var(--ui-focus)}
 

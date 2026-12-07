@@ -158,6 +158,10 @@ CHAT_FAILURES = {
     "GENERATION_WORKER_FAILED": "تعذّر إكمال التعديل بسبب خطأ داخلي في الخادم، فلم يُطبّق.",
     "GENERATION_FAILED": "تعذّر إكمال التعديل بسبب خطأ داخلي في الخادم، فلم يُطبّق.",
     "ACS_PROVIDER_BUDGET_EXHAUSTED": "بلغ التعديل حد طلبات الذكاء الاصطناعي (3) قبل أن يكتمل، فلم يُطبّق.",
+    # Launch test round 4 (L4-3): «لم يجتز المخطط فحص الهندسة. تفاصيل هذه المحاولة القديمة غير
+    # محفوظة» seconds after the edit, with no way on. What happened, plainly; the page adds the way on.
+    "INVALID_GEOMETRY": ("أعاد الذكاء الاصطناعي مخططًا لم يجتز فحص الهندسة (غرف متداخلة، أو خارج حدود "
+                         "الأرض، أو بمقاسات غير صالحة)، فلم يُطبّق التعديل."),
 }
 
 
@@ -215,7 +219,9 @@ def geometry_failure_message(code):
     if code == "ACS_PROVIDER_BUDGET_EXHAUSTED":
         return "بلغ المقترح حد الاستدعاءات الذي وافقت عليه قبل اكتمال المخطط. راجع نطاق الطلب وحد الاستدعاءات قبل بدء محاولة جديدة."
     if code == "INVALID_GEOMETRY":
-        return "لم يجتز المخطط فحص الهندسة. تفاصيل هذه المحاولة القديمة غير محفوظة."
+        # Launch test round 4 (L4-3): never «القديمة» (it was seconds old), and a way on.
+        return ("لم يجتز المخطط الناتج فحص الهندسة (غرف متداخلة، أو خارج حدود الأرض، أو بمقاسات غير صالحة)، "
+                "فلم يُحفظ ولم تتغير نسختك. أعد المحاولة بطلب أبسط: تغيير واحد في كل مرة.")
     if isinstance(code, str) and code.startswith("PLAN_GEOMETRY_"):
         return GEOMETRY_MESSAGES.get(code[len("PLAN_GEOMETRY_"):])
     from acs_floor_program import FLOOR_NOT_FITTED, floor_name
@@ -913,6 +919,18 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
     if rules is not None:
         import acs_plot_rules as P
         P.stamp(candidate, rules)
+    if residential:
+        # Launch test round 4 (free, no provider call). L4-2: in a storey of
+        # several flats each flat's room says its flat («مطبخ الشقة 1»), as the
+        # ground storey did, so «المطبخ في الدور الأول» can be told apart.
+        # L4-1: interior floor no room covers is joined to a neighbour whose
+        # size was not stated, or made a «مخزن المطبخ»/«مخزن» (acs_plan_voids);
+        # a draft is never saved with a void this closes. Both are disclosed.
+        if not villa:
+            from acs_flat_names import name_flats
+            name_flats(candidate)
+        from acs_plan_voids import close_voids
+        candidate, _ = close_voids(candidate, requirements, brief)
     _reject_provider_authority_changes({}, candidate)
     return {"building": candidate, "provider_calls": budget["used"], "stage": "PLAN_DRAFT"}
 
@@ -1316,6 +1334,44 @@ def complete_openings(store, project_id, actor_id, command):
     result = _view_result(ws, "complete_openings", revision.id, reference_revision_id=expected)
     result["completed_3d"] = counts
     result["completed_openings"] = {"door": counts["filled"]["doors"], "window": counts["filled"]["windows"]}
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
+def close_voids_version(store, project_id, actor_id, command):
+    """«حوّل الفراغات إلى مخازن» (launch test round 4, L4-1): a new version of the
+    head with each rectangular interior void no room covers joined to a neighbour
+    whose size the owner did not state, or made a store («مخزن المطبخ» beside a
+    kitchen), as a new generation now does (acs_plan_voids). No provider call; no
+    stated size and no locked room changes; the head and every stored version keep
+    their geometry. The new version is reviewed like any other."""
+    command = checked_command(command, {"expected_head"})
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التعديل.")
+    before = ws.get(expected)
+    requirements = json.loads(before.requirements_json)
+    from acs_plan_voids import close_voids
+    candidate, notes = close_voids(before.model, requirements, before.brief, locked=before.locked_rooms,
+                                   disclose=False)
+    if not notes:
+        raise PlanError("PLAN_VOIDS_NOT_CLOSED",
+                        "لم يُغلَق أي فراغ: لا يوجد في هذه النسخة فراغ داخلي مستطيل يمكن ضمّه أو جعله مخزنًا "
+                        "دون تغيير مقاس غرفة ذكرتَه أو غرفة مقفلة. عدّل الغرفة المجاورة له بالضغط عليها في المخطط.")
+    candidate = carry_roof_for_admission(before.model, candidate)
+    try:
+        revision = ws.propose(candidate, brief=before.brief, requirements=requirements, expected_head=expected,
+                              note=("تحويل الفراغات إلى مخازن: " + " ".join(notes))[:1000])
+    except PlanError as exc:
+        if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
+            raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: تحويل الفراغات يغيّر دورًا فيه فراغ مقفل.")
+        raise
+    result = _view_result(ws, "close_voids", revision.id, reference_revision_id=expected)
+    result["edit_notes"] = notes
+    warnings = added_findings(ws.review(expected), ws.review(revision.id))
+    if warnings:
+        result["edit_warnings"] = warnings
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return result
 

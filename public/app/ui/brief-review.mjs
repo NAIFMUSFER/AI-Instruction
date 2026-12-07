@@ -1,4 +1,19 @@
 import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SIZE_METRIC,SIZE_LABELS,sizeText} from '../core/brief-program.mjs';
+import {requirementMetrics} from '../generated/requirement-metrics.mjs';
+
+// What a requirement row may name, by building type (launch test round 4, L4-6).
+const USES={bedroom:'غرفة نوم',master_bedroom:'غرفة نوم رئيسية',living:'صالة',kitchen:'مطبخ',bathroom:'دورة مياه',majlis:'مجلس',dining:'غرفة طعام',corridor:'ممر',stairs:'درج',elevator:'مصعد',maid_room:'غرفة خادمة',driver_room:'غرفة سائق',laundry:'غرفة غسيل',dressing:'غرفة ملابس',office:'مكتب',storage:'تخزين',staging:'تجهيز',receiving:'استلام',shipping:'شحن'};
+const ONLY={
+  warehouse:{metrics:new Set(['dock_count','min_dock_count','min_rack_group_count']),uses:new Set(['staging','receiving','shipping'])},
+  residential:{metrics:new Set(['ensuite_bedroom_count','room_count_per_unit','unit_count','unit_count_per_level']),
+    uses:new Set(['bedroom','master_bedroom','living','majlis','dining','maid_room','driver_room','laundry','dressing'])}};
+export const fitsType=(metric,type)=>!Object.entries(ONLY).some(([kind,only])=>kind!==type&&only.metrics.has(metric));
+export const fitsUse=(use,type)=>!Object.entries(ONLY).some(([kind,only])=>kind!==type&&only.uses.has(use));
+// A saved row's metric by its plain name, never its id: «مقاس غرفة كما في الوصف».
+export function savedLabel(metric){
+  const label=metricLabels[metric]||requirementMetrics[metric]?.label_ar;
+  return typeof label==='string'&&/[\u0600-\u06FF]/.test(label)?label:'متطلب محفوظ';
+}
 import {readResidential,readCity} from '../core/residential-program.mjs';
 
 // «ابدأ بمثال وعدّله»: examples that show the range the AI designer takes (owner
@@ -224,21 +239,38 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     const row=el('tr',null,$('cwRequirements'));
     const cell=label=>{const td=el('td',null,row);td.dataset.label=label;return td;};
     const select=el('select',null,cell('المتطلب'));select.setAttribute('aria-label','نوع المتطلب');
-    for(const [key,label] of Object.entries(metricLabels)){if(fields[key])continue;const o=el('option',label,select);o.value=key;}
-    // A room's clear size, width × depth (owner launch test 2026-12-02, A-1): the table held only counts and areas.
-    {const o=el('option','مقاس غرفة صافٍ (العرض × العمق م)',select);o.value=SIZE_METRIC;}
-    if(data.metric&&!Object.hasOwn(metricLabels,data.metric)){const o=el('option',data.metric+' · متطلب محفوظ',select);o.value=data.metric;}
-    select.value=data.metric||'room_count';
     const role=el('select',null,cell('الاستخدام'));role.dataset.role='';role.setAttribute('aria-label','استخدام الفراغ');
-    const uses={bedroom:'غرفة نوم',master_bedroom:'غرفة نوم رئيسية',living:'صالة',kitchen:'مطبخ',bathroom:'دورة مياه',majlis:'مجلس',dining:'غرفة طعام',corridor:'ممر',stairs:'درج',elevator:'مصعد',maid_room:'غرفة خادمة',driver_room:'غرفة سائق',laundry:'غرفة غسيل',dressing:'غرفة ملابس',office:'مكتب',storage:'تخزين',staging:'تجهيز',receiving:'استلام',shipping:'شحن'};
-    if(data.role&&!Object.hasOwn(uses,data.role))uses[data.role]=data.role;
-    for(const [id,label] of Object.entries(uses)){const o=el('option',label,role);o.value=id;}role.value=data.role||'bedroom';
+    fitRow(select,role,data.metric||'room_count',data.role);
     const expected=el('input',null,cell('القيمة'));expected.dataset.value='';expected.type='text';expected.inputMode='decimal';expected.autocomplete='off';expected.setAttribute('aria-label','القيمة المطلوبة');expected.value=data.metric===SIZE_METRIC?sizeText(data):data.expected??'';
     const sized=()=>{expected.placeholder=select.value===SIZE_METRIC?'مثل 5 × 4':'';expected.inputMode=select.value===SIZE_METRIC?'text':'decimal';};sized();select.addEventListener('change',sized);
     const remove=el('button','حذف',cell(''));remove.type='button';remove.setAttribute('aria-label','حذف المتطلب');
     remove.addEventListener('click',()=>{row.remove();draft();showQuestions();});
     return row;
   }
+  // Launch test round 4 (L4-6): the list offered a raw «stated_room_size_m · متطلب محفوظ»
+  // beside «مقاس غرفة صافٍ», and docks and rack groups in an apartment project. Each row
+  // lists plain names only, and only what fits the building type chosen above; a row's
+  // own saved value stays listed (by its plain name) so nothing he saved is lost.
+  function fitRow(select,role,metric,use){
+    const type=$('cwType').value;use=use||(type==='warehouse'?'storage':'bedroom');
+    const metrics=Object.entries(metricLabels).filter(([key])=>!fields[key]&&fitsType(key,type));
+    // A room's clear size, width × depth (owner launch test 2026-12-02, A-1): the table held only counts and areas.
+    metrics.push([SIZE_METRIC,'مقاس غرفة صافٍ (العرض × العمق م)']);
+    if(metric&&!metrics.some(([key])=>key===metric))metrics.push([metric,savedLabel(metric)]);
+    select.replaceChildren();for(const [key,label] of metrics){const o=el('option',label,select);o.value=key;}
+    select.value=metric;
+    const uses=Object.entries(USES).filter(([id])=>fitsUse(id,type));
+    if(use&&!uses.some(([id])=>id===use))uses.push([use,USES[use]||'استخدام محفوظ']);
+    role.replaceChildren();for(const [id,label] of uses){const o=el('option',label,role);o.value=id;}
+    role.value=use;
+  }
+  function refitRows(){
+    for(const row of [...$('cwRequirements').children]){
+      const [select,role]=[row.children[0].children[0],row.children[1].children[0]];
+      fitRow(select,role,select.value,role.value);
+    }
+  }
+  $('cwType').addEventListener('change',refitRows);
   function showQuestions(){
     const items=[...(analysis?.questions||[])];
     const residential=$('cwType').value==='residential';
