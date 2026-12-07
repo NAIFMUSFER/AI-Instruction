@@ -582,40 +582,217 @@ def check(model, requirements=None):
 DOCKS_IMPORT_KEY = 'acs_import_docks'
 _VEHICLE_DOOR_WORDS = ('roller', 'overhead', 'sectional', 'shutter', 'garage', 'vehicle', 'loading', 'truck',
                        'dock', 'rolling')
+
+
+# ------------------------------------------ the docks a brief states ----
+# One reader of the docks a brief states, by use: the review's brief row
+# (acs_brief_check, stated_dock_count) and blocking_findings below both read
+# with it. The owner's AI-designer warehouse (2026-12-06) said «ورصيفان للاستلام
+# ورصيفان للشحن», four docks; the review read 2 (its numbers were alike, so one
+# was kept) and this module took the largest number, so «3 أرصفة استلام و2 أرصفة
+# شحن» was 3, not 5.
+#   receiving: استلام، وارد، تفريغ، inbound, receiving
+#   shipping:  شحن، صادر، إرسال، outbound, shipping, dispatch
+#   no use:    «تحميل» (a loading dock is any dock), loading, or no use word
+# Counts are read as digits, number words, the dual («رصيفان/رصيفين/رصيفَي»، and
+# «رصيفا تفريغ» before the noun it names; «رصيفًا للشحن» is one),
+# «رصيف … واحد», «رصيف استلام» (one), «X أرصفة للاستلام» and «للاستلام رصيفان».
+# Counts of different uses are summed; a use said twice is one statement (its
+# larger number). A count with no use beside counts by use is the owner's own
+# total: equal to their sum it is the same fact; otherwise his words disagree
+# (``agrees`` False), which the review tells him and does not block on.
+# «رصيف المشاة» is a pavement, and «بدون رصيف شحن» asks for nothing.
+# Standard library only: this module is uploaded to the designer's sandbox
+# (acs_agent_designer.CHECK_FILES).
+DOCK_USES = ('receiving', 'shipping')
 _AR_NUMBERS = {'واحد': 1, 'واحده': 1, 'اثنان': 2, 'اثنين': 2, 'اثنتان': 2, 'اثنتين': 2, 'ثلاث': 3, 'ثلاثه': 3,
                'اربع': 4, 'اربعه': 4, 'خمس': 5, 'خمسه': 5, 'ست': 6, 'سته': 6, 'سبع': 7, 'سبعه': 7, 'ثمان': 8,
                'ثماني': 8, 'ثمانيه': 8, 'تسع': 9, 'تسعه': 9, 'عشر': 10, 'عشره': 10}
-_NUMBER = r'(\d{1,2}|(?:ال)?(?:%s))' % '|'.join(sorted(_AR_NUMBERS, key=len, reverse=True))
-_DOCK_NOUN = r'(?:ارصفه|رصيف|ابواب\s+(?:ال)?تحميل|باب\s+(?:ال)?تحميل)'
-_NOT_WALKWAY = r'(?!\s+(?:لل|ال|ل)?مشا)'      # «رصيف المشاة» is a pavement, not a dock
-_BRIEF_DOCKS = (re.compile(_NUMBER + r'\s+(?:من\s+)?' + _DOCK_NOUN + _NOT_WALKWAY),
-                re.compile(r'(?:ال)?' + _DOCK_NOUN + r'\s+' + _NUMBER + r'(?![\w])'),
-                re.compile(r'(\d{1,2})\s+(?:truck\s+|loading\s+)?dock(?:s|\s+doors?)?\b', re.I))
-_BRIEF_DUAL = re.compile(r'(?:ال)?رصيف(?:ان|ين|ا|ي)\s+(?:ال)?تحميل|(?:ال)?رصيف(?:ان|ين)(?![\w])' + _NOT_WALKWAY)
+_EN_NUMBERS = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8,
+               'nine': 9, 'ten': 10, 'eleven': 11, 'twelve': 12}
+_AR_WORD = '|'.join(sorted(_AR_NUMBERS, key=len, reverse=True))
+_NUMBER = r'(?P<n>\d{1,3}(?![\d.,])|(?:ال)?(?:%s)(?![\w]))' % _AR_WORD
+_USE_WORDS = (('receiving', r'استلام|وارد|تفريغ'),
+              ('shipping', r'شحن(?:ات)?|صادر|ارسال'),
+              (None, r'تحميل'))
+_ANY_USE = '|'.join(p for _, p in _USE_WORDS)
+_USE = r'(?P<use>%s)(?![\w])' % _ANY_USE
+_EN_USES = {'receiving': 'receiving', 'inbound': 'receiving', 'shipping': 'shipping', 'outbound': 'shipping',
+            'dispatch': 'shipping', 'loading': None}
+_DOCK_NOUN = re.compile(r'(?<![\w.])(?P<pre>[وبف]?)(?P<al>ال|لل)?(?P<noun>ارصفه|رصيف(?:ان|ين|ي|ا)?|'
+                        r'ابواب\s+(?:ال)?تحميل|باب\s+(?:ال)?تحميل)(?![\w])')
+_NOT_WALKWAY = re.compile(r'\s+(?:لل|ال|ل)?مشا')     # «رصيف المشاة» is a pavement, not a dock
+_COUNT_BEFORE = re.compile(r'(?<![\w.])(?P<and>[وب]?)' + _NUMBER + r'\s+(?:من\s+)?$')
+_COUNT_AFTER = re.compile(r'(?:\s+(?:لل|ل|ال)?(?P<muse>%s)(?![\w]))?\s+' % _ANY_USE
+                          + r'(?P<n>(?:ال)?(?:%s)(?![\w])|\d{1,3}(?![\d.,])' % _AR_WORD
+                          + r'(?!\s*(?:م(?![\w])|متر|m(?![\w])|%|×|x(?![\w])|\*)))')
+_USE_AFTER = re.compile(r'\s+(?:لل|ل|ال)?' + _USE)
+_INDEFINITE_USE = re.compile(r'\s+(?:لل|ل)?' + _USE)
+_CONSTRUCT_USE = re.compile(r'\s+(?:ال)?' + _USE)
+_BOTH_USES = re.compile(r'\s*(?:و|او|/)\s*(?:لل|ل|ال)?' + _USE)
+_USE_BEFORE = re.compile(r'(?:^|[\s،,:(])و?(?P<word>(?:لل|ل|ال)?' + _USE + r')\s*[:：]?\s*$')
+_EACH = re.compile(r'(?:^|\s)(?:كل|لكل|اي)\s+$')
+_MORE = re.compile(r'(?:\s*[،,]?\s*(?:منها|منهم)\s+(?:و\s*)?|\s*[،,]?\s*و\s*)' + _NUMBER + r'\s+(?:لل|ل)' + _USE)
+_NEGATED = re.compile(r'(?:^|\s)(?:بدون|بلا|دون|لا|ليس|ليست|غير|ما\s+فيه|ما\s+نبي|مانبي|without|no)'
+                      r'\s+(?:\S+\s+){0,1}$')
+_EN_DOCKS = re.compile(r'(?<![\w.])(?P<n>\d{1,3}|%s)\s+(?:(?P<use>%s)\s+)?(?:truck\s+|loading\s+)?docks?(?:\s+doors?)?'
+                       r'(?:\s+for\s+(?P<use2>%s))?(?![\w])'
+                       % ('|'.join(_EN_NUMBERS), '|'.join(_EN_USES), '|'.join(_EN_USES)))
+_FOLD = {ord(c): str(i) for i, c in enumerate('٠١٢٣٤٥٦٧٨٩')}
+_FOLD.update({ord(c): str(i) for i, c in enumerate('۰۱۲۳۴۵۶۷۸۹')})
+_FOLD.update({ord('أ'): 'ا', ord('إ'): 'ا', ord('آ'): 'ا', ord('ٱ'): 'ا', ord('ة'): 'ه', ord('ى'): 'ي',
+              ord('٫'): '.', ord('٬'): ','})
+_MARK = re.compile('[ً-ْٰـ]')
 
 
-def _normal_ar(text):
-    text = text.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ة', 'ه').replace('ى', 'ي')
-    text = re.sub('[\u064b-\u0652\u0640]', '', text)
-    return text.translate(str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789'))
+def _folded(text):
+    """(text with plain Arabic letters, ASCII digits and lower case, the original index of each character)."""
+    out, where = [], []
+    for i, ch in enumerate(text):
+        if _MARK.match(ch):
+            continue
+        ch = ch.translate(_FOLD)
+        low = ch.lower()
+        out.append(low if len(low) == 1 else ch)
+        where.append(i)
+    return ''.join(out), where
 
 
 def _count(word):
+    word = word.strip()
     word = word[2:] if word.startswith('ال') and word[2:] in _AR_NUMBERS else word
-    return int(word) if word.isdigit() else _AR_NUMBERS.get(word)
+    return int(word) if word.isdigit() else _AR_NUMBERS.get(word, _EN_NUMBERS.get(word))
+
+
+def _use_of(word):
+    return next((use for use, pattern in _USE_WORDS if re.fullmatch(pattern, word)), None)
+
+
+def _dock_mentions(t):
+    """[(start, end, count, use)] in the folded text ``t``: one per dock noun with
+    a count, then the «و2 للشحن» or «منها 2 للاستلام» that follow it."""
+    found, taken = [], []
+
+    def free(a, b):
+        return all(b <= x or a >= y for x, y in taken)
+
+    for m in _DOCK_NOUN.finditer(t):
+        noun = re.sub(r'\s+', ' ', m.group('noun'))
+        start = m.start('al') if m.group('al') else m.start('noun')
+        end = m.end()
+        if _NOT_WALKWAY.match(t, end):
+            continue
+        joined = bool(m.group('pre'))          # «ورصيفان»: a new item of a list, not the end of a phrase
+        n = word = None
+        if noun in ('رصيفان', 'رصيفين', 'رصيفي') or (noun == 'رصيفا' and _CONSTRUCT_USE.match(t, end)):
+            n = 2                     # «رصيفا تفريغ»، «رصيفا الاستلام»: the dual before the noun it names
+        else:
+            before = None if joined else _COUNT_BEFORE.search(t, max(0, start - 24), start)
+            after = _COUNT_AFTER.match(t, end)
+            if before and free(before.start('n'), before.end('n')):
+                n, start, joined = _count(before.group('n')), before.start('n'), bool(before.group('and'))
+            elif after and free(after.start('n'), after.end('n')):
+                n, end, word = _count(after.group('n')), after.end('n'), after.group('muse')
+            elif noun in ('رصيف', 'رصيفا') and not m.group('al') and not _EACH.search(t, max(0, start - 8), start):
+                one = _INDEFINITE_USE.match(t, end)          # «رصيف استلام», «رصيفًا للشحن»: one
+                if one:
+                    n, word, end = 1, one.group('use'), one.end()
+        if n is None or not 1 <= n <= 200:
+            continue
+        if word is None:
+            here = _USE_AFTER.match(t, end)
+            if here:
+                word, end = here.group('use'), here.end()
+        if noun == 'رصيفي' and word is None:
+            continue                  # «رصيفَي» is a dual only before the word it names
+        if word is not None:
+            use = _use_of(word)
+            both = _BOTH_USES.match(t, end)
+            if both and _use_of(both.group('use')) != use:
+                use, end = None, both.end()   # «للتحميل والتفريغ», «للاستلام والشحن»: either use
+        else:
+            said = None if joined else _USE_BEFORE.search(t, max(0, start - 24), start)
+            use = _use_of(said.group('use')) if said else None
+            if use is not None:
+                start = said.start('word')          # «للاستلام رصيفان»: the use is said first
+        if _NEGATED.search(t, max(0, start - 24), start):
+            continue
+        taken.append((start, end))
+        found.append((start, end, n, use))
+        more = _MORE.match(t, end)
+        while more and _use_of(more.group('use')) is not None and _count(more.group('n')):
+            found.append((more.start('n'), more.end(), _count(more.group('n')), _use_of(more.group('use'))))
+            taken.append((more.start('n'), more.end()))
+            more = _MORE.match(t, more.end())
+    for m in _EN_DOCKS.finditer(t):
+        n = _count(m.group('n'))
+        if n and 1 <= n <= 200 and free(m.start(), m.end()) and not _NEGATED.search(t, max(0, m.start() - 24), m.start()):
+            found.append((m.start(), m.end(), n, _EN_USES[m.group('use') or m.group('use2') or 'loading']))
+    return sorted(found)
+
+
+def brief_docks(brief):
+    """The docks ``brief`` states, or None: {'total', 'by_use': {use: count},
+    'stated_total', 'agrees', 'least', 'span': (start, end)}.
+
+    ``total`` is the sum of the counts by use; with none by use, the count
+    stated without one. When that count and the sum disagree, ``total`` is the
+    count the owner stated as his total, ``agrees`` is False and ``least`` the
+    smaller of the two. ``span`` is where in ``brief`` the counts are said."""
+    if not isinstance(brief, str) or not brief.strip():
+        return None
+    t, where = _folded(brief)
+    mentions = _dock_mentions(t)
+    if not mentions:
+        return None
+    by_use, said = {}, None
+    for _, _, n, use in mentions:
+        if use is None:
+            said = max(said or 0, n)
+        else:
+            by_use[use] = max(by_use.get(use, 0), n)
+    by_use = {use: by_use[use] for use in DOCK_USES if use in by_use}
+    uses = sum(by_use.values())
+    agrees = not by_use or said is None or said == uses
+    total = uses if by_use and agrees else said
+    first, last = mentions[0], max(mentions, key=lambda m: m[1])
+    span = (where[first[0]], where[last[1] - 1] + 1)
+    if span[1] - span[0] > 200:
+        span = (where[first[0]], where[first[1] - 1] + 1)
+    return {'total': total, 'by_use': by_use, 'stated_total': said, 'agrees': agrees,
+            'least': total if agrees else min(said, uses), 'span': span}
 
 
 def brief_dock_count(brief):
     """The number of loading docks the brief states («أربعة أرصفة»، «رصيفَي تحميل»،
-    «4 loading docks»), or None. The largest number stated is taken."""
-    if not isinstance(brief, str) or not brief.strip():
-        return None
-    text = _normal_ar(brief)
-    found = [_count(m.group(1)) for p in _BRIEF_DOCKS for m in p.finditer(text)]
-    if _BRIEF_DUAL.search(text):
-        found.append(2)
-    found = [n for n in found if isinstance(n, int) and 1 <= n <= 200]
-    return max(found) if found else None
+    «4 loading docks»), or None. Counts by use are summed: «رصيفان للاستلام
+    ورصيفان للشحن» is 4 (brief_docks)."""
+    found = brief_docks(brief)
+    return found['total'] if found else None
+
+
+_RECEIVING_ROLES = _INBOUND | {'inbound_docks', 'unloading', 'fast_unload'}
+_SHIPPING_ROLES = _OUTBOUND | {'outbound_docks'}
+_ROOM_RECEIVING = re.compile(r'استلام|وارد|تفريغ|receiv|inbound')
+_ROOM_SHIPPING = re.compile(r'شحن(?!\s+(?:ال)?(?:بطاري|رافع))|صادر|ارسال|shipping|outbound|dispatch')
+
+
+def dock_use(group, room):
+    """'receiving', 'shipping' or None for one dock group: its own ``use``, else
+    its room's role, else its room's name when that names one use only."""
+    own = str(group.get('use') or '').strip().lower() if isinstance(group, dict) else ''
+    if own:
+        return 'receiving' if own in _RECEIVING_ROLES else 'shipping' if own in _SHIPPING_ROLES else None
+    role = _role(room) if isinstance(room, dict) else ''
+    if role in _RECEIVING_ROLES:
+        return 'receiving'
+    if role in _SHIPPING_ROLES:
+        return 'shipping'
+    if role in DOCK_ROLES:
+        return None               # a shared dock zone: either use
+    name = _folded(str(room.get('name') or '') if isinstance(room, dict) else '')[0]
+    receiving, shipping = bool(_ROOM_RECEIVING.search(name)), bool(_ROOM_SHIPPING.search(name))
+    return None if receiving == shipping else 'receiving' if receiving else 'shipping'
 
 
 def dock_doors(model):
@@ -661,7 +838,10 @@ def blocking_findings(model, brief=None, requirements=None, transcription=False)
     # Measured dock rows (acs_plan_review._program) speak for the brief when present.
     rows = any(isinstance(r, dict) and str(r.get('metric') or '').endswith(('dock_count', 'dock_count_by_zone_role'))
                for r in requirements or [])
-    stated = None if rows else brief_dock_count(brief)
+    # The brief's docks summed by use (brief_docks); where his total and his counts by use
+    # disagree, the smaller of the two: fewer doors than either is short of what he asked.
+    reading = None if rows else brief_docks(brief)
+    stated = reading['least'] if reading else None
     expected = max([n for n in (stated, delivered) if n] or [0]) or None
     target = 1 if rows else None
     lost = (' في التصميم المسلَّم أبواب تحميل لم يُحدَّد جدارها فلم تُرسم: %s.' % '، '.join(unplaced[:8])) if unplaced else ''

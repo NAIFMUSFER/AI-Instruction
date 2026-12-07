@@ -305,7 +305,12 @@ def view(store, project_id, actor_id, revision_id=None):
     assumptions = [v[:1000] for v in assumptions if isinstance(v,str)][:64] if isinstance(assumptions,list) else []
     openings = plan_openings(revision.model)
     report = ws.review(rid)
-    stated = {r.get("id"): r for r in json.loads(revision.requirements_json) if isinstance(r, dict)}
+    # The rows as the review holds them: a brief row read again from this version's
+    # brief stands for its stored reading (acs_brief_check.current_rows). Shown only;
+    # the stored rows, and so the version's hashes, do not change.
+    import acs_brief_check as BRIEF
+    rows = BRIEF.current_rows(json.loads(revision.requirements_json), revision.brief)
+    stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
     findings = [{"code": issue.get("code"),
                  "message": str(issue.get("message") or mismatch_message(revision.model, stated.get(
                      issue.get("requirement_id")), issue.get("code")) or "")[:1000],
@@ -335,7 +340,7 @@ def view(store, project_id, actor_id, revision_id=None):
     result.update({"schema": SCHEMA, "ok": True, "brief": revision.brief,
                    "openings":openings,
                    "planning_assumptions":assumptions,
-                   "requirements": json.loads(revision.requirements_json),
+                   "requirements": rows,
                    "review_findings": findings})
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
@@ -409,11 +414,13 @@ def accept_design_value(store, project_id, actor_id, command):
     if not expected or ws.head != expected:
         raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل تغيير طلبك.")
     before = ws.get(expected)
-    requirements = json.loads(before.requirements_json)
+    import acs_brief_check as BRIEF
+    # The rows as the review held them (a brief row read again from the brief): the
+    # new version keeps that reading, and his decision replaces the row he saw.
+    requirements = BRIEF.current_rows(json.loads(before.requirements_json), before.brief)
     index = next((i for i, r in enumerate(requirements)
                   if isinstance(r, dict) and r.get("id") == command.get("requirement_id")), None)
     row = requirements[index] if index is not None else None
-    import acs_brief_check as BRIEF
     stated_row = row is not None and row.get("metric") in BRIEF.ACCEPTABLE
     if row is None or (row.get("metric") not in DESIGNED_METRICS and not stated_row):
         raise PlanError("REQUIREMENT_NOT_FOUND", "هذا المتطلب ليس مما يمكن أخذه من التصميم.")
@@ -422,17 +429,25 @@ def accept_design_value(store, project_id, actor_id, command):
         raise PlanError("REQUIREMENT_NOT_MEASURABLE", "التصميم لا يحدد هذه القيمة.")
     if stated_row and not BRIEF.check(before.model, [row], before.brief)[0]:
         raise PlanError("REQUIREMENT_ALREADY_MET", "التصميم يطابق طلبك في هذه القيمة.")
-    if type(row.get("expected")) in (int, float) and not isinstance(value, list) and abs(row["expected"] - value) <= EPS:
+    # A stated row is met when its check passes (above): docks of the total he asked for,
+    # split otherwise between receiving and shipping, are still his to take.
+    if not stated_row and type(row.get("expected")) in (int, float) and not isinstance(value, list) \
+            and abs(row["expected"] - value) <= EPS:
         raise PlanError("REQUIREMENT_ALREADY_MET", "التصميم يطابق طلبك في هذه القيمة.")
+    # Docks he asked for by use: his decision takes the design's own split («4 (1 للاستلام و3 للشحن)»).
+    built = BRIEF.docks_by_use(before.model) if row["metric"] == "stated_dock_count" and BRIEF.dock_uses(row) else None
+    uses = {use: n for use, n in built.items() if n} if built else None
     label = row.get("label") if stated_row and isinstance(row.get("label"), str) else DESIGNED_METRICS.get(row["metric"])
-    shown = BRIEF.shown(row, value) if stated_row else _shown(row["metric"], value)
+    shown = (BRIEF.dock_shown(value, uses) if uses else BRIEF.shown(row, value)) if stated_row else _shown(row["metric"], value)
     evidence = "%s: %s" % (label, shown)
     line = "قرار المالك في المراجعة (بدل %s): %s" % (row.get("shown") if stated_row else _shown(row["metric"], row.get("expected")), evidence)
     brief = before.brief + "\n" + line
     start = len(brief) - len(evidence)
-    requirements[index] = {k: v for k, v in row.items() if k != "source_span"}
+    requirements[index] = {k: v for k, v in row.items() if k not in ("source_span", "by_use")}
     requirements[index].update(expected=value, source="requested", source_id="review:owner", confirmed=True,
                                evidence=evidence, source_span={"start": start, "end": len(brief)})
+    if uses:                            # his docks as the design splits them
+        requirements[index]["by_use"] = uses
     if stated_row:
         requirements[index]["shown"] = shown
     if isinstance(value, list):         # a room size (a «مقاس مقترح»): its two sides, his decision

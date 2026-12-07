@@ -460,23 +460,50 @@ def _parking(reader):
                 return
 
 
-_DOCKS = (
-    (re.compile(_B + r"[وب]?" + COUNT + r"\s+(?:ارصفه|رصيف|ابواب\s+تحميل)" + _E), None),
-    (re.compile(_B + r"[وب]?(?:لل|ال)ارصفه\s+(?:ال)(?P<n>" + _WORD + r")" + _E), None),
-    (re.compile(_B + r"[وب]?رصيف(?:ي|ين|ان)" + _E), 2),
-)
+# Docks are read by use with warehouse_planning's reader (one reader for the review
+# row and the warehouse's own blocking finding). Owner's AI-designer warehouse
+# 2026-12-06: «ورصيفان للاستلام ورصيفان للشحن» is four docks, two of each; the row
+# was 2 (its two numbers were alike, so one was kept) and blocked a design that
+# drew all four. The row's ``expected`` is the total and ``by_use`` the counts by
+# use when the brief gives them; a total the brief states that is not their sum is
+# the owner's own words disagreeing: the row is told, never blocking (_measure).
+DOCK_USE_AR = {"receiving": "للاستلام", "shipping": "للشحن"}
+_DOCK_USE_NAME = {"receiving": "أرصفة الاستلام", "shipping": "أرصفة الشحن"}
+
+
+def dock_uses(row):
+    """The counts by use («receiving», «shipping») a dock row holds, else {}."""
+    value = row.get("by_use") if isinstance(row, dict) else None
+    if not isinstance(value, dict):
+        return {}
+    from warehouse_planning import DOCK_USES
+    return {use: value[use] for use in DOCK_USES if type(value.get(use)) is int and value[use] >= 0}
+
+
+def _dock_split(uses):
+    return " و".join("%d %s" % (n, DOCK_USE_AR[use]) for use, n in uses.items())
+
+
+def dock_shown(total, uses):
+    """«4 (2 للاستلام و2 للشحن)»; a total that is not the sum of its uses says both."""
+    if not uses:
+        return str(total)
+    if sum(uses.values()) == total:
+        return "%s (%s)" % (total, _dock_split(uses))
+    return "%s (وفي وصفك أيضًا %s، ومجموعها %d)" % (total, _dock_split(uses), sum(uses.values()))
 
 
 def _docks(reader):
-    found = []
-    for pattern, value in _DOCKS:
-        for m in pattern.finditer(reader.low):
-            n = value or _count(m.group("n"))
-            if n:
-                found.append((m.start(), m.end(), n))
-    if found and len({n for _, _, n in found}) == 1:
-        s, e, n = min(found)
-        reader.add("stated_dock_count", s, e, "عدد أرصفة التحميل", str(n), n)
+    from bisect import bisect_left
+    from warehouse_planning import brief_docks
+    found = brief_docks(reader.brief)
+    if not found or not found["total"]:
+        return
+    a, b = found["span"]
+    start, end = bisect_left(reader.where, a), bisect_left(reader.where, b)
+    uses = found["by_use"]
+    reader.add("stated_dock_count", start, end, "عدد أرصفة التحميل", dock_shown(found["total"], uses), found["total"],
+               by_use=dict(uses) if uses else None)
 
 
 def _clear_height(reader):
@@ -777,14 +804,33 @@ def _pools(model):
     return [r for r in out if r]
 
 
-def _docks_of(model):
-    count = 0
+def _dock_groups(model):
+    """[(dock group, its room, its count)] of every occupied storey."""
+    out = []
     for _, room in _rooms(model):
         for dock in room.get("docks") or []:
             if isinstance(dock, dict):
                 n = dock.get("count", 1)
-                count += n if type(n) is int and n >= 0 else 1
-    return count
+                out.append((dock, room, n if type(n) is int and n >= 0 else 1))
+    return out
+
+
+def _docks_of(model):
+    return sum(n for _, _, n in _dock_groups(model))
+
+
+def docks_by_use(model):
+    """{use: count} of the design's docks when every dock group says its use (its
+    own ``use``, or its room's role or name: warehouse_planning.dock_use), else None."""
+    from warehouse_planning import DOCK_USES, dock_use
+    out = dict.fromkeys(DOCK_USES, 0)
+    groups = _dock_groups(model)
+    for dock, room, n in groups:
+        use = dock_use(dock, room)
+        if use is None:
+            return None
+        out[use] += n
+    return out if groups else None
 
 
 def _present(model, key):
@@ -992,10 +1038,21 @@ def _measure(model, row, used, brief):
         return "mismatch", "المسبح: طلبتَ %s، وفي التصميم %s." % (
             row.get("shown"), "، ".join(_pair(*p[2:]) for p in pools[:3])), None
     if metric == "stated_dock_count":
-        found = _docks_of(model)
-        if found == expected:
-            return "ok", "", found
-        return "mismatch", "أرصفة التحميل: طلبتَ %s، وفي التصميم %d." % (expected, found), found
+        found, uses = _docks_of(model), dock_uses(row)
+        if uses and sum(uses.values()) != expected:
+            # «4 أرصفة: رصيف للاستلام ورصيفين للشحن»: his own words disagree; told, not blocking.
+            return "note", ("أرصفة التحميل: عددها في وصفك %s، ومجموع ما ذكرته لكل استخدام %d (%s)، وفي التصميم %d. "
+                            "حدّد العدد الذي تريده؛ هذه ملاحظة لا تمنع الاعتماد." % (
+                                expected, sum(uses.values()), _dock_split(uses), found)), found
+        if found != expected:
+            return "mismatch", "أرصفة التحميل: طلبتَ %s، وفي التصميم %d." % (
+                dock_shown(expected, uses) if uses else expected, found), found
+        built = docks_by_use(model) if uses else None
+        wrong = [(use, n, built[use]) for use, n in uses.items() if built is not None and built[use] != n]
+        if wrong:
+            return "mismatch", " ".join("%s: طلبتَ %d، وفي التصميم %d." % (_DOCK_USE_NAME[use], n, have)
+                                        for use, n, have in wrong), found
+        return "ok", "", found
     if metric == "stated_clear_height_m":
         walls = [r.get("wall_h") for _, r in _rooms(model) if _num(r.get("wall_h"))] + \
                 ([model["wall_h"]] if _num(model.get("wall_h")) else [])
@@ -1042,11 +1099,61 @@ def _floor_name(level):
 _ORDER = {"stated_room_size_m": 0}
 
 
+# A row read from the brief («brief:text») is a reading of the revision's own
+# words, and reading them better changes it: a version saved before keeps the
+# reading of its day (the owner's warehouse 2026-12-06 kept «طلبتَ 2» for
+# «ورصيفان للاستلام ورصيفان للشحن» after the reader learned it is four). Where a
+# version's rows are held against its design, a stored row of these metrics
+# stands for what the current reader reads in that version's brief: it is read
+# again, and the current reading takes its place (the same id; dropped when the
+# brief now states none). Rows from anywhere else (the owner's decision in the
+# review, his chat request, a file) are his own words and stay. Nothing stored
+# changes: a version's hashes and its approval binding are its stored content.
+# Only the brief's own words are read: a line a later version added for a decision
+# (CHAT_LEAD, «قرار المالك في المراجعة») quotes the request that changed another
+# row, and is not what the brief asked.
+REREAD = {"stated_dock_count": _docks}
+_DECISION_LINE = re.compile(r"\n(?:طلبك في التعديل بالكتابة|قرار المالك في المراجعة)")
+
+
+def _own_words(brief):
+    found = _DECISION_LINE.search(brief)
+    return brief[:found.start()] if found else brief
+
+
+def current_rows(requirements, brief):
+    """``requirements`` with each brief row of REREAD read again from ``brief``."""
+    rows = list(requirements) if isinstance(requirements, list) else []
+    stale = {r.get("metric") for r in rows if isinstance(r, dict) and r.get("source_id") == SOURCE_ID
+             and r.get("metric") in REREAD}
+    if not stale:
+        return rows
+    fresh = {}
+    if isinstance(brief, str) and brief.strip():
+        for metric in stale:
+            reader = _Reader(_own_words(brief))
+            REREAD[metric](reader)
+            fresh[metric] = next((r for r in reader.rows if r["metric"] == metric), None)
+    out, done = [], set()
+    for row in rows:
+        metric = row.get("metric") if isinstance(row, dict) else None
+        if metric not in stale or row.get("source_id") != SOURCE_ID:
+            out.append(row)
+            continue
+        now = fresh.get(metric)
+        if now is None or metric in done:
+            continue
+        done.add(metric)
+        same = now.get("expected") == row.get("expected") and (now.get("by_use") or {}) == (row.get("by_use") or {})
+        out.append(row if same else dict(now, id=row.get("id")))
+    return out
+
+
 def rows_for(requirements, brief):
-    """The brief rows a revision is held to: its own, or for a design imported
-    before #1 (its rows copied from the design itself) the rows read now from
-    its brief."""
-    rows = [r for r in requirements if isinstance(r, dict) and r.get("metric") in METRICS]
+    """The brief rows a revision is held to: its own (each re-read row as the
+    brief reads now, current_rows), or for a design imported before #1 (its rows
+    copied from the design itself) the rows read now from its brief."""
+    rows = [r for r in current_rows(requirements, brief) if isinstance(r, dict) and r.get("metric") in METRICS]
     if not rows and any(isinstance(r, dict) and r.get("source_id") == DESIGNER_SOURCE for r in requirements):
         rows = extract(brief, requirements)
     return rows
@@ -1094,6 +1201,8 @@ _FOLLOW_ID = re.compile(r"معرّف متابعة التعديل:\s*task:\S*")
 _KEEP_ROWS = re.compile(r"(?:الحفاظ|المحافظه|حافظ)\s+علي\s+(?:ال)?متطلبات")
 _CHANGE = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|زد|زيد|زود|اضافه|زياده|اجعل|خل|خلي|حط|ضع|احذف|ازل|الغ|قلل|"
                      r"انقص|نقص|شيل|add|remove|delete|drop|make)(?![\w])")
+_ADD_REMOVE = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|زد|زيد|زود|اضافه|زياده|احذف|ازل|الغ|قلل|انقص|نقص|شيل|"
+                         r"add|remove|delete|drop)(?![\w])")
 _COUNT_SUBJECT = {"stated_dock_count": re.compile(r"رصيف|ارصفه|(?:باب|ابواب|بوابه|بوابات)\s+(?:ال)?تحميل|dock"),
                   "stated_parking_count": re.compile(r"موقف|مواقف|parking")}
 _TO_SIZE = re.compile(r"\s*(?:م(?:تر)?\s*)?(?:الي|الى|ليصبح|لتصبح|ليكون|لتكون|to)\s*(?P<a>" + NUM + r")" + _BY
@@ -1120,6 +1229,14 @@ def _subject(row):
 
 def _value_of(row):
     return tuple(sorted(row["sides"])) if row.get("metric") in _SIDED else row.get("expected")
+
+
+def _changes(new, row):
+    """Whether a request's row asks other than ``row``: its value, or for docks the
+    counts by use it states («اجعلها 3 للاستلام و1 للشحن» of four docks)."""
+    if _value_of(new) != _value_of(row):
+        return True
+    return row.get("metric") == "stated_dock_count" and bool(dock_uses(new)) and dock_uses(new) != dock_uses(row)
 
 
 def request_rows(text):
@@ -1160,24 +1277,30 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     now)] in plain Arabic. Nothing changes when the request asks to keep the
     requirements, states nothing a row is about, or is unclear (two values for
     one row, a size for one of several rooms of a kind)."""
-    rows = [dict(r) if isinstance(r, dict) else r for r in (requirements if isinstance(requirements, list) else [])]
+    # The version is held to its brief as read now (current_rows), so the request meets that row.
+    rows = [dict(r) if isinstance(r, dict) else r for r in current_rows(requirements, brief)]
     said = _FOLLOW_ID.sub(" ", text if isinstance(text, str) else "").strip()
     low = plain(said)
     if not said or _KEEP_ROWS.search(low):
         return brief, rows, []
-    asked = [r for r in request_rows(said) if r.get("metric") in _FOLLOWED]
     changing = bool(_CHANGE.search(low))
+    # «أضف رصيف استلام»، «أضف رصيفين»: docks added or removed, not a new total (the
+    # design's own count follows below); «اجعل الأرصفة 6» states the total.
+    adding = bool(_ADD_REMOVE.search(low))
+    asked = [r for r in request_rows(said) if r.get("metric") in _FOLLOWED
+             and not (adding and r.get("metric") == "stated_dock_count")]
     changes = []
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or row.get("metric") not in _FOLLOWED:
             continue
         same = [r for r in rows if isinstance(r, dict) and _subject(r) == _subject(row)]
         found = [r for r in asked if _subject(r) == _subject(row)]
-        value = shown_now = None
+        value = shown_now = uses = None
         if found and len(same) == 1 and len({_value_of(r) for r in found}) == 1:
             new = found[0]
-            if _value_of(new) != _value_of(row) and (row.get("metric") != "stated_room_size_m"
-                                                     or new.get("count", 1) == row.get("count", 1)):
+            uses = dock_uses(new) or None
+            if _changes(new, row) and (row.get("metric") != "stated_room_size_m"
+                                       or new.get("count", 1) == row.get("count", 1)):
                 value = list(new["sides"]) if row.get("metric") in _SIDED else new.get("expected")
                 shown_now = new.get("shown")
                 if row.get("metric") == "stated_room_size_m":
@@ -1189,6 +1312,11 @@ def follow_chat_request(before, candidate, brief, requirements, text):
                 was = now = None
             if type(was) is int and type(now) is int and was == row.get("expected") and now != was and now >= 0:
                 value, shown_now = now, str(now)
+                # Docks he asked for by use follow the design's own split, where it says it.
+                built = docks_by_use(candidate) if row.get("metric") == "stated_dock_count" and dock_uses(row) else None
+                uses = {use: n for use, n in built.items() if n} if built else None
+                if uses:
+                    shown_now = dock_shown(now, uses)
         if value is None or not shown_now:
             continue
         label = str(row.get("label") or "طلبك")
@@ -1197,9 +1325,11 @@ def follow_chat_request(before, candidate, brief, requirements, text):
         brief = brief + "\n" + "%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence)
         start = len(brief) - len(evidence)
         new_row = {k: v for k, v in row.items()
-                   if k not in ("source_span", "proposed", "proposed_reason", "proposed_also", "accepted")}
+                   if k not in ("source_span", "proposed", "proposed_reason", "proposed_also", "accepted", "by_use")}
         new_row.update(source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=evidence,
                        source_span={"start": start, "end": len(brief)}, shown=shown_now)
+        if uses:                              # «اجعلها 3 للاستلام و2 للشحن»: his new counts by use
+            new_row["by_use"] = uses
         if isinstance(value, list):
             new_row.update(sides=value, expected=round(value[0] * value[1], 2))
         else:
