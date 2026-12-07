@@ -785,7 +785,8 @@ function buildObject(g, o, kind, cx, cz, baseY, fkey, room, idx){
   }else if(shape==='stairs'){
     /* KI-26/F-46: عدد الدرجات مشتقّ من ارتفاعٍ يذكره النموذج وبلا حدّ —
        ‎h=1e9‎ كانت تعني ستّة مليارات درجة، أي تجميد اللسان قبل أي حارس. */
-    const n=Math.max(4,acsFit(Math.round(h/0.17),
+    /* Round 5 (2026-12-07): rounded up, as the compiler and every stair ACS draws. */
+    const n=Math.max(4,acsFit(Math.ceil(h/0.17-1e-9),
                               SCENE_LIMITS.max_object_parts,'stairs.steps'));
     const rise=h/n, run=d/n;
     for(let i=0;i<n;i++) B(0,rise*(i+0.5),-d/2+run*(i+0.5), w,rise,run,'concrete_m');

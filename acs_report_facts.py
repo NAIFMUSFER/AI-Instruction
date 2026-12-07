@@ -359,6 +359,26 @@ def _drawn_stair(room, size, rise, kind):
     return None if tread < STAIR_MIN_TREAD_M else (risers, tread)
 
 
+def drawn_risers(building, room, rise, size=None):
+    """The risers ACS's sheets draw in stair room ``room`` climbing ``rise`` m: the
+    room's stated count, else the comfortable count (rounded up, so no riser is
+    taller than 0.17 m in a dwelling, 0.178 m elsewhere), else the code count when
+    the comfortable flights do not fit. ``size`` is its clear (w, d); without it, the
+    room's own walls. A room too small for a U stair gets the comfortable count.
+    Round 5 (2026-12-07): acs_designer_draw counted round(rise / 0.17), so a 3.3 m
+    storey had 19 risers of 0.174 m there and 20 of 0.165 m on ACS's sheets."""
+    kind = _stair_kind(building) if isinstance(building, dict) else "dwelling"
+    if size is None and isinstance(building, dict):
+        size = clear_sizes(building, [room]).get(id(room))
+    drawn = _drawn_stair(room, size, rise, kind) if size else None
+    if drawn:
+        return drawn[0]
+    stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
+    if type(stair.get("risers")) is int and 2 <= stair["risers"] <= 80:
+        return stair["risers"]
+    return max(2, int(math.ceil(rise / STAIR_COMFORT_RISER_M[kind] - 1e-9)))
+
+
 def stair_figures(building):
     """[{"risers", "riser_m", "tread_m", "rise_m", "levels": [level names], "rooms": [ids]}]:
     each stair the sheets draw in a stair room, one entry per figure, lowest level first."""

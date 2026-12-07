@@ -504,7 +504,9 @@ class Design:
                 continue
             core = r.get("core_id")
             if any((core and o.get("core_id") == core) or _overlap(r["rect"], o["rect"]) > 0.5 for o in above):
-                out.append((r, stair_layout(self, r, self.rise(level))))
+                rise = self.rise(level)
+                risers = RF.drawn_risers(self.b, r, rise, self.floor(level).clear.get(id(r)))
+                out.append((r, stair_layout(self, r, rise, risers)))
         return out
 
     def main_entrance(self):
@@ -537,9 +539,10 @@ def _overlap(a, b):
     return max(0.0, w) * max(0.0, d) / (a[2] * a[3]) if w > 0 and d > 0 else 0.0
 
 
-def stair_layout(design, room, rise):
+def stair_layout(design, room, rise, risers=None):
     """A stair that fits its room's clear rectangle: two flights and a landing
-    where the room is wide enough for them, else one straight flight.
+    where the room is wide enough for them, else one straight flight, of the
+    risers ACS's sheets draw (acs_report_facts.drawn_risers, unless ``risers``).
 
     {"along": "x"|"z", "flights": [{"v0", "v1", "steps": [(u0, u1, top)]}],
      "landing": (u0, u1, top) or None, "risers", "up": (u from, u to, v)}
@@ -556,9 +559,10 @@ def stair_layout(design, room, rise):
         along = "z"
     (u0, u1), (v0, v1) = ((cz0, cz1), (cx0, cx1)) if along == "z" else ((cx0, cx1), (cz0, cz1))
     length, breadth = u1 - u0, v1 - v0
-    risers = int(_f(stated.get("risers"), _f(stated.get("risers_per_floor"), 0.0)) or 0)
-    if not 4 <= risers <= 80:
-        risers = max(4, int(round(rise / 0.17)))
+    # Round 5 (2026-12-07): counted round(rise / 0.17) here, so a 3.3 m storey had
+    # 19 risers of 0.174 m on these sheets and 20 of 0.165 m on ACS's.
+    if risers is None:
+        risers = RF.drawn_risers(design.b, room, rise)
     each = rise / risers
     # The flights start at the end the stair's door is on.
     start_low = True

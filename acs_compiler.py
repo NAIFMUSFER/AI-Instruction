@@ -883,7 +883,8 @@ def build_object(bld, o, kind, cx, cz, base_y, fkey, room, idx):
                         'target_level_index':o['stair']['target_level_index'],
                         'room_id':room,'object_id':o['id'],'component_id':part['id'],'role':part['role']}
         else:
-            n = max(4, round(h/0.17)); rise = h/n; run = d/n
+            # Rounded up (round 5, 2026-12-07), as every stair ACS draws: no step taller than 0.17 m.
+            n = max(4, math.ceil(h/0.17 - 1e-9)); rise = h/n; run = d/n
             for i in range(int(n)):
                 B(0, rise*(i+0.5), -d/2+run*(i+0.5), w, rise, run, "concrete_m")
             for sx in (-1, 1):

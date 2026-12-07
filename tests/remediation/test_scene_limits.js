@@ -815,6 +815,16 @@ const slabsOf = (R) => R.names.filter(n => n.indexOf('|slab|') >= 0).length;
       && R.summary.degraded === false,
       R.meshes + ' slabs=' + slabsOf(R) + ' degraded=' + (R.summary || {}).degraded);
 })();
+/* Round 5 (2026-12-07): a plain stair object's steps are counted rounded up, as
+   acs_compiler and acs_plan_drafting count them and as every stair ACS draws: a
+   3.3 m stair is 20 steps of 0.165 m, not 19 of 0.174 m (Math.round). */
+(() => {
+  const steps = h => { const m = repModel(), o = m.floors.ops.rooms[0].objects[0];
+    o.kind = 'stairs'; o.count = 1; o.h = h; return build(m).meshes; };
+  const at = { 3.2: steps(3.2), 3.3: steps(3.3), 3.4: steps(3.4) };
+  chk('درج بارتفاع 3.3 م: درجاته 20 (تقريب لأعلى) لا 19',
+      at[3.3] - at[3.2] === 1 && at[3.4] === at[3.3], JSON.stringify(at));
+})();
 chk('وسجلّ العيوب واحد لا اثنان — لا آليّة موازية أُنشئت',
     typeof acsBuildDefectsReset === 'function'
     && typeof acsBuildDefect === 'function'

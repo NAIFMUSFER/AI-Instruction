@@ -747,7 +747,7 @@ def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None) 
 # up/down arrows and labels. Figures the room states are used as stated; any
 # other comes from acs_drafting_standards and is disclosed as a drafting default.
 # A plain stair object (kind "stairs" without the U-stair contract) is the 3D's
-# straight-run stair: drawn as the compiler builds it (round(h/0.17) steps).
+# straight-run stair: drawn as the compiler builds it (h/0.17 steps rounded up).
 STAIR_ROLES = frozenset({"stairs", "stair"})
 STAIR_ROOM_GAP_M = 0.1       # the well between the flights when the room states none
 STAIR_ROOM_MIN_TREAD_M = 0.12
@@ -985,7 +985,7 @@ def _object_stair(room: dict, obj: dict, k: int) -> dict | None:
     def world(a, b):
         return [_q(cx + a * co - b * sn), _q(cz + a * sn + b * co)]
 
-    n = int(max(4, round(h / 0.17)))
+    n = int(max(4, math.ceil(h / 0.17 - 1e-9)))      # as the compiler (round 5: rounded up)
     rise, run = h / n, d / n
     cut = min(n - 1, max(1, int(math.ceil(STD.CUT_PLANE_HEIGHT_M / rise)))) if h > STD.CUT_PLANE_HEIGHT_M else n
     b_cut = -d / 2 + (cut + 0.5) * run

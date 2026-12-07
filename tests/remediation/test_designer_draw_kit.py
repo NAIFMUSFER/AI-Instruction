@@ -410,6 +410,62 @@ class WhatIsDrawn(unittest.TestCase):
         self.assertLessEqual(abs(cuts[0]["at"] - 12.5), 0.9, "moved off a wall line at most")
 
 
+class TheStairIsCountedAsACSDrawsIt(unittest.TestCase):
+    """Round 5 (2026-12-07): the kit counted round(rise / 0.17) risers, while ACS's
+    sheets and the report's facts round up: a 3.3 m storey had 19 risers of 0.174 m
+    on the designer's drawings and 20 of 0.165 m on ACS's. A plain stair object
+    (the 3D's straight run) was rounded too, in the compiler and on the sheets."""
+
+    def test_the_kit_the_facts_and_the_sheets_count_the_same_risers(self):
+        import copy
+        import acs_plan_drafting as DR
+        from test_designer_deliverables import flats, warehouse
+        tall = warehouse()
+        tall["floor_height"] = 3.3
+        cases = {"3.3 m": flats(floor_height=3.3), "3.2 m": flats(), "2.8 m": flats(floor_height=2.8),
+                 "3.5 m": flats(floor_height=3.5), "tight": flats(stair_rect=(7.5, 16.6, 2.4, 3.6)),
+                 "stated": flats(stair={"risers": 18}), "warehouse 3.3 m": tall}
+        for name, building in cases.items():
+            with self.subTest(building=name):
+                model = D.normalise_building(copy.deepcopy(building))
+                design = K.Design(model)
+                kit = {(layout["risers"], round(layout["each"], 4))
+                       for level in design.levels for _, layout in design.stairs(level)}
+                facts = {(f["risers"], f["riser_m"]) for f in RF.stair_figures(model)}
+                sheets = {(s["risers_total"], round(s["riser_m"], 4))
+                          for level in model["levels"] if isinstance(level.get("index"), int)
+                          for s in DR.level_drafting(model, level["index"], [], [])["stairs"]
+                          if s.get("basis") == "STAIR_ROOM" and not s.get("arrival")}
+                self.assertTrue(kit, "the kit draws a stair")
+                self.assertEqual(kit, facts)
+                self.assertEqual(kit, sheets)
+        design = K.Design(D.normalise_building(flats(floor_height=3.3)))
+        layout = design.stairs(design.levels[0])[0][1]
+        self.assertEqual((layout["risers"], round(layout["each"], 4)), (20, 0.165), "no riser over 0.17 m")
+        self.assertEqual(K.stair_layout(design, design.stairs(design.levels[0])[0][0], 3.3)["risers"], 20,
+                         "counted the same without the floor's clear sizes")
+
+    def test_a_plain_stair_object_is_rounded_up_in_the_3d_and_on_the_sheets(self):
+        import acs_compiler as C
+        import acs_plan_drafting as DR
+
+        class Boxes:
+            def __init__(self):
+                self.parts = []
+
+            def add_box(self, *args, **kw):
+                self.parts.append(args)
+        for h, steps in ((3.2, 19), (3.3, 20), (3.4, 20), (2.8, 17)):
+            with self.subTest(h=h):
+                obj = {"id": "s", "kind": "stairs", "x": 2, "z": 2, "w": 1, "d": 4, "h": h}
+                bld = Boxes()
+                C.build_object(bld, obj, "stairs", 0.0, 0.0, 0.0, "g", "hall", 0)
+                self.assertEqual(len(bld.parts) - 2, steps, "the steps, beside the two handrails")
+                drawn = DR._object_stair({"id": "hall", "rect": [0, 0, 6, 6]}, obj, 0)
+                self.assertEqual((drawn["risers_per_flight"], drawn["box"]["n"]), (steps, steps))
+                self.assertLessEqual(h / steps, 0.17 + 1e-9)
+
+
 class Paper:
     """A sheet without matplotlib, a millimetre a metre: what dimension_chain draws kept."""
     k = 1.0
