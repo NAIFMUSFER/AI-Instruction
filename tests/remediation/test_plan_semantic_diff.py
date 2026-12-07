@@ -191,6 +191,54 @@ class SemanticDiffTests(unittest.TestCase):
             ["req-dining-area", "req-elevator-position"],
         )
 
+    def test_a_field_set_to_null_is_not_a_field_left_out(self):
+        """Review 50: a field left out and the same field set to null hashed apart
+        and diffed as no change."""
+        def one(before, after):
+            result = diff_models(before, after)
+            self.assertNotEqual(result["before_model_hash"], result["after_model_hash"])
+            self.assertEqual(result["change_count"], 1)
+            return result["changes"][0]
+
+        before = residential()
+        del before["floors"]["ground"]["rooms"][1]["name"]
+        after = copy.deepcopy(before)
+        after["floors"]["ground"]["rooms"][1]["name"] = None
+        change = one(before, after)
+        self.assertEqual((change["kind"], change["room_id"], change["changed_fields"]), ("room", "elevator", ["name"]))
+        self.assertNotIn("before_values", change)
+        self.assertEqual(change["after_values"], {"name": None})
+        self.assertEqual(one(after, before)["changed_fields"], ["name"])
+
+        before = warehouse()
+        after = copy.deepcopy(before)
+        after["floors"]["warehouse"]["rooms"][0]["docks"][0]["door"] = None
+        change = one(before, after)
+        self.assertEqual((change["kind"], change["element_id"], change["changed_fields"]), ("element", "dock-1", ["door"]))
+
+        before = residential()
+        after = copy.deepcopy(before)
+        after["roof"] = None
+        self.assertEqual(one(before, after)["changed_fields"], ["roof"])
+
+        # A container's form alone (left out, null, empty): its items cannot show it.
+        for path, value in ((("floors",), None), (("floors", "ground", "rooms"), None),
+                            (("floors", "warehouse", "rooms", 1, "racks"), []),
+                            (("floors", "warehouse", "rooms", 1, "docks"), None)):
+            before = warehouse() if "warehouse" in path else residential()
+            if path == ("floors",):
+                before["floors"] = {}
+            elif path[-1] == "rooms":
+                before["floors"]["ground"]["rooms"] = []
+            after = copy.deepcopy(before)
+            holder = after
+            for key in path[:-1]:
+                holder = holder[key]
+            holder[path[-1]] = value
+            self.assertEqual(one(before, after)["changed_fields"], [path[-1]], path)
+        # The same value stays no change.
+        self.assertEqual(diff_models(warehouse(), warehouse())["change_count"], 0)
+
     def test_duplicate_room_identity_fails_closed(self):
         before = residential()
         after = copy.deepcopy(before)
