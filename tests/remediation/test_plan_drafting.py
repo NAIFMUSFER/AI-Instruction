@@ -637,16 +637,12 @@ class SheetTests(unittest.TestCase):
         A right-to-left mark before the figure («S1 · \u200f7.54 م²») ends the number's run, so
         the figure and its unit stand together and the label reads «S1 · 7.54 م²» right to left
         (Chromium's SVG and the PDF lay it out alike; checked by rendering both). The mark
-        takes no width, and the DXF, which sets no direction, is written without it."""
-        import arabic_reshaper
-        from bidi.algorithm import get_display
-        shape = arabic_reshaper.ArabicReshaper(configuration={"delete_harakat": False}).reshape
-        laid = lambda text: "".join(ch for ch in get_display(shape(text), base_dir="R") if ch not in D.BIDI_MARKS)
+        takes no width, and the DXF, which sets no direction, is written without it.
+        This suite runs on the standard library alone (``python -S``), so the laid-out order
+        itself is pinned with the shaping libraries in test_plan_drafting_exports.py."""
         self.assertEqual(D.room_area_label("S1", 7.5449), "S1 · \u200f7.54 م²")
-        self.assertEqual(laid(D.room_area_label("S1", 7.54)), "²ﻡ 7.54 · S1", "left to right on the page: «م²» beside «7.54»")
-        self.assertEqual(laid("S1 · 7.54 م²"), "²ﻡ S1 · 7.54", "without the mark: «م²» beside «S1»")
-        self.assertEqual(laid(D.room_area_label("S1–S3", 110.56)), "²ﻡ 110.56 · S1–S3", "a roof deck's total")
-        self.assertEqual(laid(D.fmt_area(7.54)), "²ﻡ 7.54", "an area alone needs no mark")
+        self.assertEqual(D.room_area_label("S1–S3", 110.56), "S1–S3 · \u200f110.56 م²")
+        self.assertNotIn("\u200f", D.fmt_area(7.54), "an area alone needs no mark")
         self.assertEqual(D.text_width_mm(D.room_area_label("S1", 7.54), 2.5), D.text_width_mm("S1 · 7.54 م²", 2.5))
         self.assertEqual(D.plain_text(D.room_area_label("S1", 7.54)), "S1 · 7.54 م²")
         rev = draft_revision(home())

@@ -222,6 +222,19 @@ class PdfSheetTests(unittest.TestCase):
         self.assertEqual(label, "²ﻡ 27.84 · S1", "the figure and its unit side by side")
         self.assertFalse([t for t, _, _ in shaped if re.search(r"\bm2\b", t)], "no «m2» in the PDF")
 
+    def test_round5_a_room_label_lays_its_unit_beside_its_figure(self):
+        """Round 5: the laid-out order of a room's area label, with the shaping libraries the
+        PDF uses (test_plan_drafting.py pins the logical string on the standard library alone).
+        Without the right-to-left mark «م²» stood beside «S1»; with it, beside «7.54»."""
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        shape = arabic_reshaper.ArabicReshaper(configuration={"delete_harakat": False}).reshape
+        laid = lambda text: "".join(ch for ch in get_display(shape(text), base_dir="R") if ch not in D.BIDI_MARKS)
+        self.assertEqual(laid(D.room_area_label("S1", 7.54)), "²ﻡ 7.54 · S1", "left to right on the page: «م²» beside «7.54»")
+        self.assertEqual(laid("S1 · 7.54 م²"), "²ﻡ S1 · 7.54", "without the mark: «م²» beside «S1»")
+        self.assertEqual(laid(D.room_area_label("S1–S3", 110.56)), "²ﻡ 110.56 · S1–S3", "a roof deck's total")
+        self.assertEqual(laid(D.fmt_area(7.54)), "²ﻡ 7.54", "an area alone needs no mark")
+
     def test_cosmetic_project_name_never_blocks_the_drawing(self):
         model = home()
         model["meta"]["name"] = "مشروع 🦄"
