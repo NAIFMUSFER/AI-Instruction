@@ -475,7 +475,7 @@
       "gzip_bytes": 89278,
       "loaded": "local-route",
       "path": "public/app/ui/workspace-ui-wiring.js",
-      "pct_of_first_party_js": 7.56
+      "pct_of_first_party_js": 7.55
     },
     "largest_module_pct_of_first_party_js": 7.56,
     "lazy_bytes": 2894905,
@@ -587,7 +587,7 @@
         "gzip_bytes": 89278,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
-        "pct_of_first_party_js": 7.56
+        "pct_of_first_party_js": 7.55
       },
       {
         "bytes": 273101,
@@ -595,7 +595,7 @@
         "gzip_bytes": 88034,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
-        "pct_of_first_party_js": 7.41
+        "pct_of_first_party_js": 7.4
       },
       {
         "bytes": 250692,
@@ -603,7 +603,7 @@
         "gzip_bytes": 82470,
         "loaded": "local-route",
         "path": "public/app/core/viewer.js",
-        "pct_of_first_party_js": 6.8
+        "pct_of_first_party_js": 6.79
       },
       {
         "bytes": 230376,
@@ -611,7 +611,7 @@
         "gzip_bytes": 49402,
         "loaded": "local-route",
         "path": "public/app/core/standards.js",
-        "pct_of_first_party_js": 6.25
+        "pct_of_first_party_js": 6.24
       },
       {
         "bytes": 216706,
@@ -619,7 +619,7 @@
         "gzip_bytes": 73588,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs",
-        "pct_of_first_party_js": 5.88
+        "pct_of_first_party_js": 5.87
       },
       {
         "bytes": 213593,
@@ -662,12 +662,12 @@
         "pct_of_first_party_js": 2.93
       },
       {
-        "bytes": 100008,
+        "bytes": 104476,
         "group": "core",
-        "gzip_bytes": 31223,
+        "gzip_bytes": 32894,
         "loaded": "local-route",
         "path": "public/app/core/local-apartment.mjs",
-        "pct_of_first_party_js": 2.71
+        "pct_of_first_party_js": 2.83
       },
       {
         "bytes": 99740,
@@ -675,7 +675,7 @@
         "gzip_bytes": 29046,
         "loaded": "lazy",
         "path": "public/app/generated/render-engine.js",
-        "pct_of_first_party_js": 2.71
+        "pct_of_first_party_js": 2.7
       },
       {
         "bytes": 83763,
@@ -699,7 +699,7 @@
         "gzip_bytes": 21300,
         "loaded": "local-route",
         "path": "public/app/generated/runtime.js",
-        "pct_of_first_party_js": 2.09
+        "pct_of_first_party_js": 2.08
       },
       {
         "bytes": 70950,
@@ -707,7 +707,7 @@
         "gzip_bytes": 20057,
         "loaded": "lazy",
         "path": "public/app/generated/arch-detail.js",
-        "pct_of_first_party_js": 1.93
+        "pct_of_first_party_js": 1.92
       },
       {
         "bytes": 70664,
@@ -715,15 +715,15 @@
         "gzip_bytes": 24191,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/staging-plan.mjs",
-        "pct_of_first_party_js": 1.92
+        "pct_of_first_party_js": 1.91
       },
       {
-        "bytes": 67960,
+        "bytes": 68464,
         "group": "core",
-        "gzip_bytes": 21606,
+        "gzip_bytes": 21839,
         "loaded": "eager",
         "path": "public/app/core/brief-program.mjs",
-        "pct_of_first_party_js": 1.84
+        "pct_of_first_party_js": 1.86
       },
       {
         "bytes": 63538,
@@ -771,7 +771,7 @@
         "gzip_bytes": 15074,
         "loaded": "local-route",
         "path": "public/app/generated/pbr-bridge.js",
-        "pct_of_first_party_js": 1.33
+        "pct_of_first_party_js": 1.32
       },
       {
         "bytes": 46018,
@@ -851,7 +851,7 @@
         "gzip_bytes": 9685,
         "loaded": "local-route",
         "path": "public/app/ui/guest-floor-plan.mjs",
-        "pct_of_first_party_js": 0.71
+        "pct_of_first_party_js": 0.7
       },
       {
         "bytes": 23140,
@@ -867,7 +867,7 @@
         "gzip_bytes": 7681,
         "loaded": "eager",
         "path": "public/app/core/plot-rules.mjs",
-        "pct_of_first_party_js": 0.55
+        "pct_of_first_party_js": 0.54
       },
       {
         "bytes": 18298,

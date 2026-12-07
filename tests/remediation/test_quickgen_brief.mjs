@@ -15,7 +15,7 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {analyzeBrief, buildBriefProgram, roomSizes} from '../../public/app/core/brief-program.mjs';
+import {NEGATION, NOT_NEEDED, analyzeBrief, buildBriefProgram, roomSizes, statesExtraLevel} from '../../public/app/core/brief-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -61,6 +61,26 @@ await check('the free reader and acs_brief_check read the same room sizes', () =
   assert.equal(python[2].length, 3, 'a negated size is not read');
   assert.deepEqual(python[2].map(r => r[4]), ['clear', 'clear', 'centreline']);
   assert.deepEqual(python[3].map(r => r[5]), [0, 1, 1], 'a floor heading sets the floor');
+});
+
+await check('review 51: one negation for both readers, the Saudi dialect too («ما أبي»، «ما نحتاج»، «مو لازم»)', () => {
+  const briefs = ['فيلا: ما نحتاج مجلس ٥ × ٦ م، مو لازم صالة ٤ × ٥ م، ما أبغى مطبخ ٣ × ٤ م، وغرفة نوم ٤ × ٤ م',
+    'عمارة ٣ أدوار، مو لازم قبو', 'عمارة ٣ أدوار، ما نبغى ملحق', 'عمارة ٣ أدوار، ما نحتاج بدروم', 'عمارة ٣ أدوار وقبو'];
+  const out = spawnSync('python3', ['-c', 'import sys,json;sys.path.insert(0,' + JSON.stringify(ROOT) + ');import acs_brief_check as B;'
+    + 'b=json.load(sys.stdin);print(json.dumps({"negation":B.NEGATION,"not_needed":B.NOT_NEEDED,'
+    + '"sizes":[[[r["family"],r["sides"],r["evidence"]] for r in B.extract(t) if r["metric"]=="stated_room_size_m"] for t in b],'
+    + '"extra":[B.extra_level(B.plain(t)) for t in b]},ensure_ascii=False))'],
+    {input: JSON.stringify(briefs), encoding: 'utf8', cwd: ROOT});
+  assert.equal(out.status, 0, out.stderr);
+  const python = JSON.parse(out.stdout);
+  assert.equal(NEGATION, python.negation, 'the same pattern text as acs_brief_check.NEGATION');
+  assert.equal(NOT_NEEDED, python.not_needed);
+  briefs.forEach((brief, i) => {
+    assert.deepEqual(roomSizes(brief).map(r => [r.family, r.sides, r.evidence]), python.sizes[i], brief);
+    assert.equal(statesExtraLevel(brief), python.extra[i], brief);
+  });
+  assert.deepEqual(python.sizes[0], [['bedroom', [4, 4], 'وغرفة نوم ٤ × ٤']], 'the three ruled-out sizes are not read');
+  assert.deepEqual(python.extra, [false, false, false, false, true]);
 });
 
 await check('a size typed in the table is a stated_room_size_m row with its sides; a wrong one is refused in Arabic', () => {
