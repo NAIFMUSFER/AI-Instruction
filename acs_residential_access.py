@@ -262,26 +262,55 @@ ROLE_AR={'bedroom':'غرفة نوم','maid_room':'غرفة خادمة','driver_r
          'dining':'غرفة طعام','office':'مكتب','kitchen':'مطبخ','bathroom':'حمام أو دورة مياه','corridor':'ممر',
          'entrance':'مدخل','lobby':'بهو'}
 
+def short_side(building,room):
+    """(metres, True): a room's shortest side clear between the finished inside faces
+    of its walls (acs_room_dimensions), the size MIN_SHORT_SIDE_M is a floor for;
+    (metres, False) on its wall centrelines when its walls cannot be read. Review
+    70: the rule compared the centreline rectangle, so a bedroom 2.29 m on its
+    centrelines, 2.09 m clear, passed a 2.1 m clear minimum."""
+    short=min(room['rect'][2],room['rect'][3])
+    try:
+        try:
+            import acs_room_dimensions as RD
+        except ImportError:
+            mine=min(_clear_in_sandbox(building,room))
+        else:
+            mine=min(RD.clear_room_size(room,building))
+        if not (math.isfinite(mine) and 0<mine<=short+EPS):raise ValueError('clear side')
+        return mine,True
+    except Exception:
+        return short,False
+
+
+def _clear_in_sandbox(building,room):
+    """The designer's sandbox has no acs_room_dimensions (it needs the drawing module):
+    there its standard-library copy (acs_report_facts.clear_sizes, held to it by a
+    parity test) measures the room, so the designer's own check agrees with the review."""
+    import acs_report_facts as RF
+    for floor in (building.get('floors') or {}).values():
+        rooms=floor.get('rooms') if isinstance(floor,dict) else None
+        if isinstance(rooms,list) and any(r is room for r in rooms):
+            return RF.clear_sizes(building,[r for r in rooms if isinstance(r,dict)])[id(room)]
+    raise LookupError(room.get('id'))
+
+
+def too_narrow(building,room,minimum):
+    """True when the room's short side (short_side) is below ``minimum``. Walls take
+    less than 2 m off a side, so a room 2 m wider than the floor is not measured."""
+    if min(room['rect'][2],room['rect'][3])>=minimum+2:return False
+    return short_side(building,room)[0]<minimum-EPS
+
+
 def narrow_text(building,room,minimum):
     """«أقصر أضلاعه الصافية 1.8 م، أقل من الحد الأدنى العملي 2.1 م»: a narrow room's
     short side as the owner reads it on the plan, between the finished inside
     faces of the walls (launch QA round 2, P-101: the note said «2 م», on wall
     centrelines and unlabelled, of a room the plan and its PDF show 1.80 clear;
     the owner's rule is clear sizes everywhere). MIN_SHORT_SIDE_M is a clear
-    floor too. Which rooms are noted is unchanged: the rule still compares the
-    centreline rectangle, so a room is noted only when its clear side is below
-    the floor as well. A room whose walls cannot be read is said on its
-    centrelines, labelled."""
-    w,d=room['rect'][2],room['rect'][3]
-    short=min(w,d)
-    try:
-        import acs_room_dimensions as RD
-        clear=RD.clear_room_size(room,building)
-        mine=clear[0] if w<=d else clear[1]
-        if not (math.isfinite(mine) and 0<mine<=short+EPS):raise ValueError('clear side')
-        said='أقصر أضلاعه الصافية '+('%g'%round(mine,2))
-    except Exception:
-        said='أقصر أضلاعه على محاور الجدران '+('%g'%round(short,2))
+    floor too, and the side compared with it is this one (short_side). A room
+    whose walls cannot be read is said on its centrelines, labelled."""
+    short,clear=short_side(building,room)
+    said=('أقصر أضلاعه الصافية ' if clear else 'أقصر أضلاعه على محاور الجدران ')+('%g'%round(short,2))
     return said+' م، أقل من الحد الأدنى العملي '+('%g'%minimum)+' م'
 
 
@@ -295,8 +324,7 @@ def narrow_rooms(building):
             role,rect=room.get('role'),room.get('rect')
             if role not in MIN_SHORT_SIDE_M or role in HABITABLE_WIDTH or not isinstance(rect,list) or len(rect)!=4 \
                     or not all(isinstance(v,(int,float)) and math.isfinite(v) for v in rect):continue
-            short=min(rect[2],rect[3])
-            if short<MIN_SHORT_SIDE_M[role]-EPS:
+            if too_narrow(building,room,MIN_SHORT_SIDE_M[role]):
                 name=room.get('name') if isinstance(room.get('name'),str) and room['name'].strip() else room.get('id')
                 out.append({'code':'ROOM_TOO_NARROW','room_ref':[template,room.get('id')],'severity':'advisory',
                             'message':'['+template+'/'+str(room.get('id'))+'] «'+str(name).strip()[:60]+'» '
@@ -412,8 +440,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
                         '؛ أضف نافذة.' if role in WINDOW_REQUIRED else ' (ملاحظة: المطبخ والطعام يُفضَّل لهما ضوء وتهوية طبيعيان).',
                         role in WINDOW_REQUIRED)
             if role in HABITABLE_WIDTH and role in MIN_SHORT_SIDE_M:
-                short=min(room['rect'][2],room['rect'][3])
-                if short<MIN_SHORT_SIDE_M[role]-EPS:
+                if too_narrow(building,room,MIN_SHORT_SIDE_M[role]):
                     put('ROOM_TOO_NARROW',narrow_text(building,room,MIN_SHORT_SIDE_M[role])+' لـ'+ROLE_AR[role],'؛ وسّعه.',True)
     return blocking[:64],advisory[:64]
 

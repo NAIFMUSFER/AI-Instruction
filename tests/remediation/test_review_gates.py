@@ -202,6 +202,47 @@ class Rooms(unittest.TestCase):
             text = next(i for i in A.room_quality(model)[0] if i["code"] == "ROOM_TOO_NARROW")["message"]
         self.assertIn("أقصر أضلاعه على محاور الجدران 1.95 م", text)
 
+    def test_the_width_compared_with_the_minimum_is_the_clear_one(self):
+        """Review 70: 2.1 m is a clear minimum, but the rule compared the centreline
+        rectangle; a bedroom 2.29 m on its centrelines, 2.09 m between its wall faces,
+        passed. The clear side is compared (the walls are 0.2 m: 0.2 m less)."""
+        def with_maid(width, role="maid_room"):
+            model = villa_two_bedrooms()
+            model["floors"]["g"]["rooms"].append({"id": "maid", "role": role, "name": "غرفة خادمة",
+                                                  "rect": [8, 4, 3.65, width], "walls": ["N", "S", "E", "W"],
+                                                  "doors": [], "windows": [{"edge": "E", "offset": 1, "width": 0.8}]})
+            return model
+        for width, narrow in ((2.29, True), (2.2, True), (2.31, False), (2.5, False)):
+            blocking, _ = A.room_quality(with_maid(width))
+            found = [i for i in blocking if i["code"] == "ROOM_TOO_NARROW"]
+            self.assertEqual(bool(found), narrow, width)
+            if narrow:
+                self.assertIn("أقصر أضلاعه الصافية %g م، أقل من الحد الأدنى العملي 2.1 م" % round(width - 0.2, 2),
+                              found[0]["message"])
+        # A service room's note (narrow_rooms) is measured the same way: a kitchen 1.75 m
+        # on its centrelines is 1.55 m clear, under its 1.6 m.
+        kitchen = with_maid(1.75, "kitchen")
+        notes = [i for i in A.narrow_rooms(kitchen) if i["room_ref"] == ["g", "maid"]]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("أقصر أضلاعه الصافية 1.55 م، أقل من الحد الأدنى العملي 1.6 م", notes[0]["message"])
+        self.assertEqual(A.narrow_rooms(with_maid(1.85, "kitchen")), [])
+        # Walls that cannot be read: the centreline side, as before.
+        with patch("acs_room_dimensions.clear_room_size", side_effect=ValueError("walls")):
+            self.assertFalse([i for i in A.room_quality(with_maid(2.29))[0] if i["code"] == "ROOM_TOO_NARROW"])
+        # The designer's sandbox has no acs_room_dimensions: its own check reads the same clear side.
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in D.check_bundle():
+                (Path(tmp) / name).write_bytes(data)
+            (Path(tmp) / "building.json").write_text(json.dumps(with_maid(2.29)), encoding="utf-8")
+            code = ("import json, acs_residential_access as A; b = json.load(open('building.json'));"
+                    "print(json.dumps([i['message'] for i in A.room_quality(b)[0] if i['code'] == 'ROOM_TOO_NARROW']))")
+            run = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, %r); " % tmp + code],
+                                 capture_output=True, text=True, cwd=tmp)
+            self.assertEqual(run.returncode, 0, run.stderr[-800:])
+            self.assertEqual(len(json.loads(run.stdout)), 1, run.stdout)
+            self.assertIn("أقصر أضلاعه الصافية 2.09 م", json.loads(run.stdout)[0])
+
     def test_the_owners_acceptance_and_his_own_drawing_are_notes(self):
         model = villa_two_bedrooms()
         model["floors"]["g"]["rooms"][2]["windows"] = []
