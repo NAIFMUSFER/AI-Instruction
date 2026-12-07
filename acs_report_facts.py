@@ -16,8 +16,10 @@ the grader saw the last one. This module keeps the two in step:
                              their height and the tread, by the arithmetic of
                              the sheets (acs_plan_drafting._room_stair).
   mismatches(report, building)  each statement of report.md that contradicts
-                             building.json: a room it names that does not exist,
-                             a stair or lift count, a room's size or area, a
+                             building.json: a room it names that does not exist
+                             (or not on the floor it is listed under), a stair
+                             or lift count, a room's size or area (that room's,
+                             on that floor), a
                              corridor width or a room depth that is not drawn,
                              or a stair's risers that ACS does not draw.
                              Conservative: a statement it cannot tie to the
@@ -530,15 +532,25 @@ def _cells(row):
     return [c.strip() for c in row.strip().strip("|").split("|")]
 
 
+_HEADING = re.compile(r"^\s*(#{1,6})\s+(.*?)[\s#]*$")
+_BOLD_LINE = re.compile(r"^\s*\*\*(.+?)\*\*\s*[:：]?\s*$")
+
+
 def _tables(text):
-    block = []
+    """(rows, headings) of each table: the headings open above it, nearest first
+    («### الأرضي», or a line in bold alone), so a row is read on its own floor."""
+    block, open_headings = [], []
     for line in text.splitlines() + [""]:
         if line.strip().startswith("|"):
             block.append(line.strip())
             continue
         if len(block) >= 2:
-            yield block
+            yield block, [title for _, title in reversed(open_headings)]
         block = []
+        heading, bold = _HEADING.match(line), _BOLD_LINE.match(line)
+        if heading or bold:
+            depth, title = (len(heading.group(1)), heading.group(2)) if heading else (7, bold.group(1))
+            open_headings = [(d, t) for d, t in open_headings if d < depth] + [(depth, title)]
 
 
 def _find(header, words):
@@ -558,11 +570,13 @@ def _first_number(cell):
 
 
 def _room_rows(report):
-    """(name, {"dims": (a, b) | None, "area": a | None}) of every row of a room table."""
-    for block in _tables(report):
+    """(name, {"dims": (a, b) | None, "area": a | None}, [floor texts]) of every row of
+    a room table; the floor texts are the row's floor cell, else the headings above."""
+    for block, headings in _tables(report):
         header = _cells(block[0])
         rows = block[2:] if re.fullmatch(r"[\s|:\-]+", block[1]) else block[1:]
         name_col = _find(header, ("فراغ", "غرفه", "غرف", "اسم", "بيان", "room", "space", "الاستخدام"))
+        floor_col = _find(header, ("دور", "طابق", "مستوي", "level", "floor"))
         area_col = _find(header, ("مساح", "area", "م2", "m2"))
         dims_col = _find(header, ("ابعاد", "مقاس", "dimension", "size"))
         width_col = _find(header, ("عرض", "width"))
@@ -588,7 +602,9 @@ def _room_rows(report):
                 w, d = _first_number(cells[width_col]), _first_number(cells[depth_col])
                 pair = (w, d) if w and d else None
             values["dims"] = pair
-            yield cells[name_col], values
+            floor = [cells[floor_col]] if floor_col not in (None, name_col) and floor_col < len(cells) \
+                and _name(cells[floor_col]) else headings
+            yield cells[name_col], values, floor
 
 
 _REQUIREMENT = ("ادني", "الحد", "لا يقل", "لا تقل", "يجب", "يلزم", "مطلوب", "يشترط", "اشتراط", "الكود",
@@ -654,6 +670,30 @@ def _near(values, stated):
     return min(values, key=lambda v: abs(v - stated)) if values else None
 
 
+# Words that only say a text is about a floor: «الدور الأرضي» and «الأرضي» name one level.
+_FLOOR_WORDS = frozenset({"دور", "طابق", "مستوي", "level", "floor"})
+
+
+def _floor_words(text):
+    return frozenset(w for w in (_bare(t) for t in _name(text).split()) if w not in _FLOOR_WORDS)
+
+
+def _levels_named(texts, levels):
+    """The levels named by the nearest of ``texts`` that names one, [] when none does.
+    A level is named by its own words («الأول» in «الدور الأول»); a level named by a
+    number alone only by that number alone («1», not «الشقة 1»)."""
+    for text in texts:
+        said, named = _floor_words(text), []
+        for level in levels:
+            words = _floor_words(level["name"])
+            if words and (words == said or (not all(w.isdigit() for w in words) and words <= said)):
+                named.append((len(words), level))
+        if named:
+            most = max(n for n, _ in named)
+            return [level for n, level in named if n == most]
+    return []
+
+
 def mismatches(report, building):
     """Each statement of ``report`` (report.md text) that building.json does not
     bear out: [{"kind", "stated", "actual", "room"}], at most MAX_MISMATCHES."""
@@ -661,6 +701,12 @@ def mismatches(report, building):
         return []
     found = facts(building)
     rooms = [r for level in found["levels"] for r in level["rooms"]]
+    level_of = {id(r): level["name"] for level in found["levels"] for r in level["rooms"]}
+
+    def called(room):
+        """A room as the owner finds it: with its floor when another floor has that name."""
+        floors = {level_of[id(r)] for r in rooms if _name(r["name"]) == _name(room["name"])}
+        return "%s (%s)" % (room["name"], level_of[id(room)]) if len(floors) > 1 else room["name"]
     known = [r["name"] for r in rooms] + [l["name"] for l in found["levels"]]
     site = building.get("site") if isinstance(building.get("site"), dict) else {}
     for feature in site.get("features") or []:
@@ -675,7 +721,7 @@ def mismatches(report, building):
             flagged.add(key)
             out.append(item)
 
-    for name, values in _room_rows(report):
+    for name, values, floor in _room_rows(report):
         norm, mine = _name(name), tokens(name)
         if not mine or {_bare(t) for t in norm.split()} & NOT_ROOMS:
             continue
@@ -686,6 +732,20 @@ def mismatches(report, building):
         same = [r for r in rooms if r["area"] is not None and _base(r["name"]) == _base(name)]
         if not same:
             continue
+        # Review 86: a row is its own floor's room, and «غرفة نوم 2» is not «غرفة نوم 1».
+        # The kitchens of two floors, or two numbered bedrooms, swapped in the report
+        # each matched the other's size and passed.
+        named = _levels_named(floor, found["levels"])
+        if named:
+            here = [r for level in named for r in level["rooms"] if any(r is s for s in same)]
+            if not here:
+                add({"kind": "room_floor", "stated": "، ".join(l["name"] for l in named),
+                     "actual": "، ".join(l["name"] for l in found["levels"]
+                                        if any(r is s for r in l["rooms"] for s in same)),
+                     "room": name.strip()})
+                continue
+            same = here
+        same = [r for r in same if _name(r["name"]) == norm] or same
         pair = values["dims"]
         # A size is clear, or a centreline one where the report says so: either is the building's.
         if pair and not any(abs(pair[0] - a) <= SIZE_TOLERANCE_M and abs(pair[1] - b) <= SIZE_TOLERANCE_M
@@ -694,13 +754,13 @@ def mismatches(report, building):
             near = min(same, key=lambda r: min(abs(pair[0] - r["w"]) + abs(pair[1] - r["d"]),
                                                abs(pair[0] - r["d"]) + abs(pair[1] - r["w"])))
             add({"kind": "room_size", "stated": "%s × %s" % (_m(pair[0]), _m(pair[1])),
-                 "actual": "%s × %s" % (_m(near["w"]), _m(near["d"])), "room": near["name"]})
+                 "actual": "%s × %s" % (_m(near["w"]), _m(near["d"])), "room": called(near)})
             continue
         area = values["area"]
         if area and not any(abs(area - a) <= max(AREA_TOLERANCE[0], AREA_TOLERANCE[1] * a)
                             for r in same for a in (r["area"], r["axis_area"])):
             near = min(same, key=lambda r: abs(area - r["area"]))
-            add({"kind": "room_area", "stated": _m(area), "actual": _m(near["area"]), "room": near["name"]})
+            add({"kind": "room_area", "stated": _m(area), "actual": _m(near["area"]), "room": called(near)})
 
     text = plain(report).replace("|", " ")
     for kind, actual, words in (
@@ -776,6 +836,8 @@ def describe(item):
         return "أبعاد «%s» في التقرير %s م، وفي التصميم المحفوظ %s م." % (room, stated, actual)
     if kind == "room_area":
         return "مساحة «%s» في التقرير %s م²، وفي التصميم المحفوظ %s م²." % (room, stated, actual)
+    if kind == "room_floor":
+        return "يذكر التقرير «%s» في «%s»، وهذا الفراغ في التصميم المحفوظ في «%s»." % (room, stated, actual)
     if kind == "corridor_width":
         return "عرض الممر في التقرير %s م، وعرض الممرات في التصميم المحفوظ %s م." % (stated, actual)
     if kind == "stair_risers":

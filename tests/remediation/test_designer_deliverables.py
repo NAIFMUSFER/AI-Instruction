@@ -257,6 +257,51 @@ class ReportFacts(unittest.TestCase):
 """
         self.assertEqual(R.mismatches(report, warehouse()), [])
 
+    def test_a_row_is_its_own_floors_room(self):
+        """Review 86: rows were matched by base name across the building, so the
+        kitchens of two floors, or two numbered bedrooms, swapped in the report passed."""
+        def room(name, role, x, w, d):
+            return {"id": "%s%d" % (role, x), "name": name, "role": role, "rect": [x, 0, w, d]}
+        building = {"levels": [{"index": 0, "template": "g", "name": "الأرضي"},
+                               {"index": 1, "template": "u", "name": "الأول"},
+                               {"index": 2, "template": "u", "name": "الثاني"}],
+                    "floors": {"g": {"rooms": [room("المطبخ", "kitchen", 0, 4, 4), room("صالة", "living", 4, 6, 6),
+                                               room("غرفة نوم 1", "bedroom", 10, 4, 4),
+                                               room("غرفة نوم 2", "bedroom", 14, 6, 5)]},
+                               "u": {"rooms": [room("المطبخ", "kitchen", 0, 6, 6), room("مجلس", "living", 6, 4, 4)]}}}
+        honest = R.facts_markdown(building)
+        self.assertEqual(R.mismatches(honest, building), [])
+        lines = honest.splitlines()
+        kitchens = [i for i, line in enumerate(lines) if line.startswith("| المطبخ")]
+        lines[kitchens[0]], lines[kitchens[1]] = lines[kitchens[1]], lines[kitchens[0]]
+        found = R.mismatches("\n".join(lines), building)
+        self.assertEqual([(m["kind"], m["stated"], m["actual"], m["room"]) for m in found],
+                         [("room_size", "5.85 × 5.85", "3.85 × 3.85", "المطبخ (الأرضي)"),
+                          ("room_size", "3.85 × 3.85", "5.85 × 5.85", "المطبخ (الأول)")])
+        self.assertEqual(R.describe(found[0]),
+                         "أبعاد «المطبخ (الأرضي)» في التقرير 5.85 × 5.85 م، وفي التصميم المحفوظ 3.85 × 3.85 م.")
+        # Two numbered bedrooms of one floor, their sizes swapped.
+        lines = honest.splitlines()
+        beds = [i for i, line in enumerate(lines) if line.startswith("| غرفة نوم")]
+        a, b = lines[beds[0]].split("|"), lines[beds[1]].split("|")
+        a[2:4], b[2:4] = b[2:4], a[2:4]
+        lines[beds[0]], lines[beds[1]] = "|".join(a), "|".join(b)
+        self.assertEqual([(m["kind"], m["room"]) for m in R.mismatches("\n".join(lines), building)],
+                         [("room_size", "غرفة نوم 1"), ("room_size", "غرفة نوم 2")])
+        # A room listed under a floor that does not have it, and the floor a table's own column names.
+        table = "| الفراغ | الأبعاد (م) |\n|---|---|\n| المطبخ | 5.85 × 5.85 |\n"
+        found = R.mismatches("## الدور الأرضي\n\n### المطبخ والمعيشة\n\n" + table.replace("المطبخ", "مجلس")
+                             .replace("5.85 × 5.85", "3.85 × 3.85"), building)
+        self.assertEqual([(m["kind"], m["stated"], m["actual"]) for m in found], [("room_floor", "الأرضي", "الأول، الثاني")])
+        self.assertEqual(R.describe(found[0]), "يذكر التقرير «مجلس» في «الأرضي»، وهذا الفراغ في التصميم المحفوظ في «الأول، الثاني».")
+        by_column = "| الدور | الفراغ | الأبعاد (م) |\n|---|---|---|\n| الدور %s | المطبخ | 5.85 × 5.85 |\n"
+        self.assertEqual(R.mismatches(by_column % "الثاني", building), [], "the second floor repeats the first")
+        self.assertEqual([m["kind"] for m in R.mismatches(by_column % "الأرضي", building)], ["room_size"])
+        # A table under no floor's heading is judged against the whole building, as before.
+        self.assertEqual(R.mismatches("## ملخص الفراغات\n\n" + table, building), [])
+        self.assertEqual(R.mismatches("## الأرضي\n\n## ملخص الفراغات\n\n" + table, building), [],
+                         "a heading of the same depth closes the floor's section")
+
     def outputs(self, tmp, report, building=None):
         out = Path(tmp)
         (out / "renders").mkdir()
