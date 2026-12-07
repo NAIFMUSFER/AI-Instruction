@@ -48,6 +48,25 @@ def _json(value):
                       separators=(',', ':'), allow_nan=False)
 
 
+# Live 2026-12-07: the review listed the six flats' entrances as «مدخل المبنى: 51.8».
+# A flat's own entrance (role entrance or foyer, in a building of several flats) is
+# counted under its own use, which the owner reads as «مدخل الشقة».
+FLAT_ENTRANCE = 'flat_entrance'
+FLAT_ENTRANCE_ROLES = ('entrance', 'foyer')
+
+
+def _flat_rooms(model):
+    """{(template, room id)} of the rooms that belong to a flat, when the building has
+    several flats (a villa's rooms are its own, whatever they carry)."""
+    floors = model.get('floors') if isinstance(model.get('floors'), dict) else {}
+    rows = [(template, room) for template, floor in floors.items() if isinstance(floor, dict)
+            for room in floor.get('rooms') or [] if isinstance(room, dict)
+            and isinstance(room.get('unit_id'), str) and room['unit_id'].strip()]
+    if len({room['unit_id'].strip() for _, room in rows}) < 2:
+        return set()
+    return {(template, room.get('id')) for template, room in rows}
+
+
 def _storey_facts(model, projections):
     """Each storey's areas and the stairs between storeys, from the drafting that
     draws the delivered sheets (acs_plan_drafting.level_drafting), so the review
@@ -63,18 +82,24 @@ def _storey_facts(model, projections):
     import acs_stairs
     storeys, links, seen = [], [], set()
     try:
+        flats = _flat_rooms(model)
         for projection in projections:
             sheet = acs_plan_drafting.level_drafting(
                 model, projection['level_index'], projection['primitives'], projection['source_map'])
-            by_role = {}
+            sources = {p.get('source_id'): p.get('source') or {} for p in projection['primitives']}
+            by_role, counts = {}, {}
             for tag in sheet['tags']:
                 role, area = tag.get('role'), tag.get('net_area_m2')
+                source = sources.get(tag.get('source_id')) or {}
+                if role in FLAT_ENTRANCE_ROLES and (source.get('template'), source.get('room_id')) in flats:
+                    role = FLAT_ENTRANCE
                 if role and isinstance(area, (int, float)):
                     by_role[role] = round(by_role.get(role, 0.0) + area, 3)
+                    counts[role] = counts.get(role, 0) + 1
             storeys.append({'level_index': projection['level_index'], 'level_kind': sheet.get('level_kind'),
                             'gross_area_outer_faces_m2': sheet['gross_area_outer_faces_m2'],
                             'net_area_total_m2': sheet['net_area_total_m2'],
-                            'net_area_by_role_m2': by_role})
+                            'net_area_by_role_m2': by_role, 'space_count_by_role': counts})
             for stair in sheet['stairs']:
                 above = (stair.get('connects') or {}).get('above')
                 key = (projection['level_index'], above, stair.get('room_id'))

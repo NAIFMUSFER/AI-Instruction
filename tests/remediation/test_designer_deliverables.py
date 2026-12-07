@@ -279,6 +279,18 @@ class ReportFacts(unittest.TestCase):
         self.assertIn("عدد الأدراج في التقرير 1، وفي التصميم المحفوظ 2.", blocking)
         self.assertTrue(any("lacks the facts section" in b for b in blocking))
 
+    def test_the_ministry_is_named_in_arabic(self):
+        """Live 2026-12-07: the owner's report cited «MOMAH 2024 §4-2-4 (6)»."""
+        import acs_agent_designer as D
+        self.assertIn("«اشتراطات المباني السكنية، وزارة البلديات والإسكان (2024)», never «MOMAH»", D.SYSTEM)
+        line = "\n- المطلوب 9 مواقف (1.5 موقف لكل شقة × 6 شقق، %s 2024 §4-2-4 (6)).\n"
+        for word, found in (("MOMAH", True), ("MoMAH", True), ("وزارة البلديات والإسكان", False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                blocking = R.check(self.outputs(tmp, R.facts_markdown(warehouse()) + line % word))["blocking"]
+            with self.subTest(word=word):
+                self.assertEqual(blocking, ["report.md names the ministry «MOMAH»: the owner reads Arabic, write "
+                                            "«وزارة البلديات والإسكان»"] if found else [])
+
     def test_the_facts_section_is_printed_as_the_sandbox_runs_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "building.json"
@@ -291,6 +303,82 @@ class ReportFacts(unittest.TestCase):
         self.assertIn("| %s | 4.92 × 4.83 | 23.76 |" % LIVE, run.stdout)
         self.assertIn("| الفراغ | الأبعاد الصافية (م) | المساحة الصافية (م²) |", run.stdout)
         self.assertIn("الأبعاد والمساحات صافية بين الأوجه الداخلية للجدران.", run.stdout)
+
+
+def flats(stair=None, floor_height=3.2, stair_rect=(7.5, 16.6, 2.6, 5.4)):
+    """Round 5's ثبات-1 core: three storeys of two flats, one stair room on each, 0.2 m walls."""
+    def floor(n):
+        room = {"id": "stair", "name": "الدرج", "role": "stairs", "rect": list(stair_rect), "core_id": "core_1",
+                "doors": [{"edge": "N", "offset": 1.3, "width": 1.0}]}
+        if stair:
+            room["stair"] = dict(stair)
+        return {"rooms": [room,
+                          {"id": "flat_%d" % n, "name": "صالة الشقة", "role": "living", "rect": [2, 3, 8.5, 13.6]},
+                          {"id": "lobby_%d" % n, "name": "بهو الدرج", "role": "lobby", "rect": [7.5, 15.1, 4.8, 1.5]}]}
+    return {"meta": {"type": "residential apartments"}, "site": {"w": 20, "d": 25}, "floor_height": floor_height,
+            "wall_h": 3.0, "wall_t": 0.2,
+            "levels": [{"id": "L%d" % i, "index": i, "name": name, "template": "level_%d" % i}
+                       for i, name in enumerate(("الدور الأرضي", "الدور الأول", "الدور الثاني"))],
+            "floors": {"level_%d" % i: floor(i) for i in range(3)}}
+
+
+# The ثبات-1 report's stair (2026-12-06), beside ACS's 19 risers of 0.168 m.
+STAIR_CLAIM = "| acs_drafting_standards | الدرج 18 قائمة بارتفاع 0.178 م ونائمة 0.28 م ضمن القيم العامة |"
+
+
+class TheStairAsACSDrawsIt(unittest.TestCase):
+    """Round 5 (2026-12-07): the designer's report said 18 risers of 17.8 cm; ACS's sheets
+    draw 19 of 16.8 cm from the same building.json, which states no risers."""
+
+    def test_the_facts_say_the_stair_the_sheets_draw(self):
+        [figure] = R.stair_figures(flats())
+        self.assertEqual({k: figure[k] for k in ("risers", "riser_m", "tread_m", "rise_m")},
+                         {"risers": 19, "riser_m": 0.1684, "tread_m": 0.285, "rise_m": 3.2})
+        self.assertEqual(figure["levels"], ["الدور الأرضي", "الدور الأول", "الدور الثاني"])
+        text = R.facts_markdown(flats())
+        self.assertIn("الدرج كما ترسمه ACS: 19 قائمة بارتفاع 16.8 سم ونائمة 28.5 سم لارتفاع 3.20 م.", text)
+        self.assertEqual(R.mismatches(text, flats()), [], "the facts agree with themselves")
+
+    def test_a_report_stating_other_risers_is_caught(self):
+        found = R.mismatches(STAIR_CLAIM, flats())
+        self.assertEqual([(m["kind"], m["stated"], m["actual"]) for m in found],
+                         [("stair_risers", 18, "19"), ("stair_riser", "17.8", "16.8")])
+        self.assertEqual([R.describe(m) for m in found],
+                         ["عدد قوائم الدرج في التقرير 18، وفي التصميم المحفوظ 19.",
+                          "ارتفاع قائمة الدرج في التقرير 17.8 سم، وفي التصميم المحفوظ 16.8 سم."])
+        for said in ("الدرج 19 قائمة بارتفاع 16.8 سم ونائمة 28.5 سم.", "ارتفاع القائمة 0.168 م.",
+                     "ارتفاع القائمة لا يزيد عن 19.6 سم، والحد الأدنى للنائمة 25.4 سم.",
+                     "قائمة الغرف في الجدول أدناه."):
+            self.assertEqual(R.mismatches(said, flats()), [], said)
+        # The designer who wants 18 risers states them, and ACS draws 18.
+        stated = flats(stair={"risers": 18})
+        [figure] = R.stair_figures(stated)
+        self.assertEqual((figure["risers"], figure["riser_m"]), (18, 0.1778))
+        self.assertEqual(R.mismatches(STAIR_CLAIM, stated), [])
+
+    def test_the_figures_are_the_sheets_own(self):
+        import acs_plan_drafting as DR
+        sys.path.insert(0, str(HERE))
+        import test_dwelling_zoning as Z
+        tight = flats(stair_rect=(7.5, 16.6, 2.4, 3.6))            # too short for 19 comfortable risers
+        buildings = {"flats": flats(), "stated": flats(stair={"risers": 18, "tread_m": 0.27}),
+                     "tight": tight, "storey 3.5": flats(floor_height=3.5), "warehouse": warehouse(),
+                     "villa": D.normalise_building(copy.deepcopy(VILLA)),
+                     "split levels": Z.owner_building()}
+        for name, building in buildings.items():
+            with self.subTest(building=name):
+                model = D.normalise_building(copy.deepcopy(building))
+                drawn = set()
+                for level in model["levels"]:
+                    if not isinstance(level.get("index"), int):
+                        continue
+                    for stair in DR.level_drafting(model, level["index"], [], [])["stairs"]:
+                        if stair.get("basis") == "STAIR_ROOM" and not stair.get("arrival"):
+                            drawn.add((stair["risers_total"], round(stair["riser_m"], 4), round(stair["tread_m"], 4)))
+                said = {(f["risers"], f["riser_m"], f["tread_m"]) for f in R.stair_figures(model)}
+                self.assertTrue(drawn, "the sheets draw a stair")
+                self.assertEqual(said, drawn)
+        self.assertNotEqual(R.stair_figures(tight)[0]["riser_m"], 0.1684, "the code risers where 19 do not fit")
 
 
 class TheDesignerIsHeldToThem(unittest.TestCase):
@@ -312,7 +400,7 @@ class TheDesignerIsHeldToThem(unittest.TestCase):
         self.assertIn("9. At least one building section is drawn from building.json", D.RUBRIC)
         self.assertIn("names no room building.json does not\n   have", D.RUBRIC)
         numbers = re.findall(r"^(\d+)\. ", D._rubric({"mode": "preserve"}), re.M)
-        self.assertEqual(numbers, [str(n) for n in range(1, 14)], "criteria numbered in order")
+        self.assertEqual(numbers, [str(n) for n in range(1, 16)], "criteria numbered in order")
 
     def test_the_environment_installs_the_pinned_packages(self):
         pins = dict(p.split("==") for p in D.ENV_PIP)

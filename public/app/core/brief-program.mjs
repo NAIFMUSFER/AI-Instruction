@@ -704,16 +704,51 @@ export function buildBriefProgram(input) {
 // the brief unchanged. A field that disagrees with the brief is refused before
 // any paid start.
 export const STATED_METRICS=Object.freeze(['site_width_m','site_depth_m','level_count']);
-const STATED_EXTRA_LEVEL=/ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|penthouse|annex|basement/iu;
+// «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex, a roof room, a basement or a mezzanine
+// may be a level of the design too, so the brief's floor count is not held (a typed field
+// still is). Live 2026-12-07: «عمارة سكنية من ٣ أدوار إجمالًا … بدون قبو» held none, because
+// «قبو» was read inside «بدون قبو». One the brief rules out («بدون/بلا/لا/من غير/ما فيه قبو»,
+// «ولا ملحق», «no basement») is no extra level, nor is «حمام ملحق» (an attached bathroom);
+// and a total it states («٣ أدوار إجمالًا», «إجمالي ٣ أدوار», «٣ أدوار بما فيها القبو») is
+// the count whatever it includes. acs_brief_check.extra_level reads the same words the same
+// way, over the same normalised text.
+const levelText=s=>normal(s).replace(/[\u064B-\u0652\u0670\u0640]/gu,'').replace(/ة/gu,'ه').replace(/ى/gu,'ي').replace(/ٱ/gu,'ا').toLowerCase();
+const EXTRA_LEVEL=/(?<![\p{L}\p{N}_])[وفبل]?(?:ال|لل)?(?:ملحق|ملاحق|روف|بنتهاوس|قبو|بدروم|سرداب|ميزانين)|\b(?:penthouse|annex|basement|mezzanine)/gu;
+const EXTRA_NEGATED=new RegExp('(?:^|[^\\p{L}\\p{N}_])[وف]?(?:بدون|بلا|من\\s+غير|ما\\s*(?:فيه|فيها|في|نبي|نبغي|نبغا|نريد|نحتاج|ابي|ابغي|ابغا|اريد|احتاج)'
+  +'|لا|ليس|ليست|without|no)(?:\\s+(?:يوجد|توجد|يكون|تكون|نريد|اريد|نحتاج|احتاج|يلزم|فيه|فيها|بها|به|له|لها'
+  +'|هناك|اي|any|a|an))*\\s+$','u');
+const EXTRA_LISTED=/^\s+(?:او|or|nor)\s+$/u;          // «بدون قبو أو ملحق»
+const ATTACHED=/(?:حمام|مياه|مطبخ|غرفه)\s+$/u;          // «حمام ملحق»: attached, not an annex
+const LEVEL_WORD='(?:اثنتان|اثنتين|ثمانيه|واحده|اثنان|اثنين|ثلاثه|اربعه|ثماني|واحد|ثلاث|اربع|خمسه|سبعه|ثمان|تسعه|عشره|خمس|سته|سبع|تسع|عشر|ست)';
+const LEVEL_NOUN='(?:ادوار|طوابق|دورين|دوران|طابقين|طابقان|floors|storeys|stories|levels)';
+const LEVELS_TOTAL=new RegExp('(?<![\\p{L}\\p{N}_])'+LEVEL_NOUN+'\\s*[،,:]?\\s*(?:اجمالا|اجمالي|بالاجمال|بالمجموع|في\\s+المجموع|بما\\s+(?:فيها|فيه|فيهم)'
+  +'|شامل(?:ه|ا|ين)?|in\\s+total|total|altogether|overall|including)(?![\\p{L}\\p{N}_])'
+  +'|(?<![\\p{L}\\p{N}_])(?:اجمالي|اجمالا|مجموع|بمجموع|total\\s+of|in\\s+total)\\s+(?:(?:عدد\\s+)?(?:ال)?(?:ادوار|طوابق)\\s*[:=]?\\s*'
+  +'(?:[0-9]{1,2}|'+LEVEL_WORD+')|(?:[0-9]{1,2}|'+LEVEL_WORD+')\\s+'+LEVEL_NOUN+'|دورين|طابقين)(?![\\p{L}\\p{N}_])','u');
+export function statesExtraLevel(brief){
+  const low=levelText(String(brief??''));
+  if(LEVELS_TOTAL.test(low))return false;
+  let ruledOut=null;
+  for(const m of low.matchAll(EXTRA_LEVEL)){
+    const word=m[0],start=m.index,end=start+word.length;
+    if(word.endsWith('ملحق')&&(low.startsWith('ه',end)||low.startsWith('ات',end)
+      ||((word==='ملحق'||word==='الملحق')&&ATTACHED.test(low.slice(Math.max(0,start-12),start)))))continue;
+    if(EXTRA_NEGATED.test(low.slice(Math.max(0,start-40),start))||(ruledOut!==null&&EXTRA_LISTED.test(' '+low.slice(ruledOut,start)))){
+      ruledOut=end;continue;
+    }
+    return true;
+  }
+  return false;
+}
 export function buildStatedProgram(input){
   const text=String(input?.brief??'').trim();
   if(cp(text)>58000)throw new Error('الوصف يتجاوز الحد المسموح.');
   const blank=value=>value===undefined||value===null||String(value).trim()==='';
   const analysis=text?analyzeBrief(text):{candidates:[]};
   const fields={site_width_m:input?.width,site_depth_m:input?.depth,level_count:input?.levels};
-  // «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex or a basement may be a level of the
-  // design too, so the brief's floor count is not held against it (a typed field still is).
-  const extraLevel=STATED_EXTRA_LEVEL.test(normal(text));
+  // An annex or a basement the brief does not rule out may be a level of the design too
+  // (statesExtraLevel): the brief's floor count is not held against it.
+  const extraLevel=statesExtraLevel(text);
   let brief=text;const requirements=[];
   for(const metric of STATED_METRICS){
     const label=requirementLabel({metric});

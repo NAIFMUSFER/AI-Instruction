@@ -34,6 +34,28 @@ def villa_packet():
     return rev, json.loads(build_review_packet(ws, rev.id)['payload_json'])
 
 
+class FlatsReviewNamesEachUseOnce(unittest.TestCase):
+    """Live 2026-12-07 (three storeys, two flats a floor): the check details listed the six
+    flats' entrances as «مدخل المبنى: 51.8». The packet keys a flat's own entrance apart
+    (flat_entrance) and counts each storey's spaces by the same keys."""
+
+    def test_a_flat_entrance_is_its_own_use_and_the_villa_entrance_is_not(self):
+        import acs_agent_designer as AD
+        source = (ROOT / 'tests/remediation/fixtures/designer/light_well_flats.building').read_text(encoding='utf-8')
+        model = AD.normalise_building(json.loads(source))
+        ws = PlanLockWorkspace(verifier=existing_geometry_verifier)
+        rev = ws.propose(model, brief='عمارة', requirements=[], expected_head=None, note='V1')
+        storeys = json.loads(build_review_packet(ws, rev.id)['payload_json'])['storeys']
+        for storey in storeys[:3]:
+            self.assertNotIn('entrance', storey['net_area_by_role_m2'])
+            self.assertAlmostEqual(storey['net_area_by_role_m2']['flat_entrance'], 17.28, places=2)
+            self.assertEqual(storey['space_count_by_role']['flat_entrance'], 2)
+            self.assertEqual(storey['space_count_by_role']['lobby'], 1, "the building's entrance hall")
+            self.assertEqual(set(storey['space_count_by_role']), set(storey['net_area_by_role_m2']))
+        _, villa = villa_packet()
+        self.assertNotIn('flat_entrance', villa['storeys'][0]['net_area_by_role_m2'], 'one dwelling: its entrance')
+
+
 class VillaReviewStatesTheSheetsNumbers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

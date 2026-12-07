@@ -785,7 +785,8 @@ function buildObject(g, o, kind, cx, cz, baseY, fkey, room, idx){
   }else if(shape==='stairs'){
     /* KI-26/F-46: عدد الدرجات مشتقّ من ارتفاعٍ يذكره النموذج وبلا حدّ —
        ‎h=1e9‎ كانت تعني ستّة مليارات درجة، أي تجميد اللسان قبل أي حارس. */
-    const n=Math.max(4,acsFit(Math.round(h/0.17),
+    /* Round 5 (2026-12-07): rounded up, as the compiler and every stair ACS draws. */
+    const n=Math.max(4,acsFit(Math.ceil(h/0.17-1e-9),
                               SCENE_LIMITS.max_object_parts,'stairs.steps'));
     const rise=h/n, run=d/n;
     for(let i=0;i<n;i++) B(0,rise*(i+0.5),-d/2+run*(i+0.5), w,rise,run,'concrete_m');
@@ -1244,6 +1245,13 @@ function compile(data){
   const plateRects=rooms=>rooms.map(r=>{
     const rc=r.rect;if(!plateOutset||!Array.isArray(rc)||rc.length!==4||rc.some(v=>!Number.isFinite(Number(v))))return rc;
     return [Number(rc[0])-plateOutset,Number(rc[1])-plateOutset,Number(rc[2])+2*plateOutset,Number(rc[3])+2*plateOutset];});
+  /* Round 5 (2026-12-07): a court or light well above the lowest storey is open to the
+     sky, not a floor; named «منور» it stays the hole it was unnamed. Twin of
+     acs_compiler._plated. */
+  const lowestLevel=Math.min(...(Array.isArray(data.levels)?data.levels:[])
+    .filter(l=>l&&Number.isInteger(l.index)&&l.kind!=='roof').map(l=>l.index));
+  const plated=(rooms,li)=>!Number.isFinite(lowestLevel)||li===lowestLevel?rooms
+    :rooms.filter(r=>!['courtyard','light_well'].includes(String(r?.role||'').toLowerCase()));
   /* البلاطة تُقرأ من المصرِّف المعماري: نفس مصدر الحقيقة الذي تقرأه العلاقات
      والمسافات، وفراغات النوى تُقصّ منها فعلاً. */
   let ARCH=null;
@@ -1293,7 +1301,7 @@ function compile(data){
        منفصلاً وبمقاس الموقع (ensureGround). التغيير عرضيّ بحت: لا مستطيل غرفة
        ولا مساحة ولا كمية ولا بصمة نموذج يتغيّر به. السياسة وسابقتها وسببها
        معلَنة في acs_pbr.PLATE_POLICY / PQ_PLATE_POLICY. */
-    const _pp=__ACS_LATE.pqPlateRect(plateRects(fdef.rooms||[]),[0,0,site.w,site.d]);
+    const _pp=__ACS_LATE.pqPlateRect(plateRects(plated(fdef.rooms||[],li)),[0,0,site.w,site.d]);
     const _pr=(_pp&&_pp.valid&&Array.isArray(_pp.rect))?_pp.rect:[0,0,site.w,site.d];
     (_pp.rectangles||[_pr]).flatMap(r=>slabStrips(r[0],r[1],r[2],r[3],holes)).forEach((s,k)=>
       addBox(grp,s[0]+s[2]/2,baseY-slabT/2,s[1]+s[3]/2,s[2],slabT,s[3],'floor',

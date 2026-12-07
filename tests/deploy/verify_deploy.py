@@ -1149,7 +1149,10 @@ chk('the shipped compiler derives its rack block from the contract',
 # ونصّ اللوح على مقاس الموقع مُزال من المصرِّف نصّاً لا اصطلاحاً.
 chk('the level plate is derived from the room footprint through the single '
     'shared extent contract, and the site-wide plate is gone from the compiler',
-    'pqPlateRect(plateRects(fdef.rooms||[]),[0,0,site.w,site.d])' in app
+    # Live 2026-12-07: a court or light well (role courtyard) is plated on the lowest
+    # storey only (plated, twin of acs_compiler._plated): open to the sky above it.
+    'pqPlateRect(plateRects(plated(fdef.rooms||[],li)),[0,0,site.w,site.d])' in app
+    and 'const plated=(rooms,li)=>' in app
     and 'const plateRects=rooms=>rooms.map(r=>{' in app
     and 'const rc=r.rect;if(!plateOutset' in app
     and 'const plateOutset=apartmentPlate?Number(def.wall_t)/2:0;' in app

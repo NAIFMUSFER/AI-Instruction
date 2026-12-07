@@ -531,6 +531,65 @@ class ConceptOnly(unittest.TestCase):
         self.assertIn("هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>", page)
 
 
+class TheFootprintIsSizedOneWay(unittest.TestCase):
+    """Round 5 (2026-12-07): one brief («عمارة سكنية من ٣ أدوار على أرض ٢٠×٢٥ متر، في كل
+    دور شقتان، مع درج مركزي وحوش خلفي») came back 16 x 19 m three metres from the
+    street, and 16 x 16 m six metres back. The designer is given one rule for the
+    footprint, the grader checks it, and the owner reads the failed criterion."""
+
+    @staticmethod
+    def flat(text):
+        return " ".join(text.split())
+
+    def test_the_prompt_sizes_the_footprint_from_the_plot_and_the_yard_asked(self):
+        for kit in (False, True):
+            prompt = self.flat(D.system_prompt(kit=kit))
+            for words in ("Size the footprint the same way every time.",
+                          "When neither the brief nor the owner's drawing states the building's size, it is the "
+                          "whole buildable width and the whole depth from the front setback line back to the rear "
+                          "yard the brief asks for",
+                          "the buildable envelope acs_plot_rules gives (the plot less its front, side and rear "
+                          "setbacks, cut from the rear to the coverage ratio)",
+                          "keep a rear yard as deep as the rear setback and at least 3 m",
+                          "Draw it smaller only when the rooms the brief asks for need less, and then keep the full "
+                          "width, stand on the front setback line and shorten the depth from the rear",
+                          "Never set the building further back from the street for a ramp",
+                          '"footprint": {"width_m", "depth_m", "front_gap_m", "rear_gap_m", "basis"',
+                          "«أبعاد المبنى:»"):
+                self.assertIn(words, prompt, (kit, words))
+            # The rules it sits beside are unchanged: a stated size is clear between the wall faces.
+            for words in ("A room size the owner states (in the brief or written on his drawing) is its CLEAR size, "
+                          "between the finished inside faces of the walls",
+                          "(5.75 x 5.50 clear with wall_t 0.2 is a 5.95 x 5.70 rect)",
+                          "Keep every stated size exactly (clear within 0.05 m)"):
+                self.assertIn(words, prompt, (kit, words))
+
+    def test_the_rubric_grades_it_as_criterion_13(self):
+        rubric = self.flat(D.RUBRIC)
+        self.assertIn("13. The footprint is sized by the rule of step 4:", rubric)
+        self.assertIn("program.json records \"footprint\" with its basis and reason, and report.md states it in "
+                      "a line starting «أبعاد المبنى:»", rubric)
+        numbers = [int(n) for n in __import__("re").findall(r"^(\d+)\. ", D.RUBRIC, 8)]
+        self.assertEqual(numbers, list(range(1, 15)))
+        self.assertIn("\n15. The owner uploaded a plan drawing", D._rubric({"mode": "preserve", "floors": []}))
+
+    def test_the_owner_reads_criteria_13_to_15_in_arabic(self):
+        import acs_designer_workspace as DW
+        self.assertEqual(sorted(DW.RUBRIC_AR), list(range(1, 16)), "a label for every criterion")
+        for number in (13, 14, 15):
+            label = DW.RUBRIC_AR[number]
+            self.assertRegex(label, "[\u0600-\u06ff]")
+            self.assertNotRegex(label, "[A-Za-z]", "plain Arabic")
+        self.assertIn("أبعاد المبنى", DW.RUBRIC_AR[13])
+        self.assertIn("منور", DW.RUBRIC_AR[14])
+        self.assertIn("مخططك المرفوع", DW.RUBRIC_AR[15])
+        said = DW.grader_reasons([{"explanation": "Criterion 13: FAIL - footprint 16x16, set back 6 m\n"
+                                                  "14. not met: the light well is not a room\n"
+                                                  "15. not met: rooms differ from the drawing\n"
+                                                  "12) passes"}])
+        self.assertEqual(said, [DW.RUBRIC_AR[13], DW.RUBRIC_AR[14], DW.RUBRIC_AR[15]])
+
+
 class Resume(unittest.TestCase):
     """Live 2026-11-28: the account's credit ran out and five pilot sessions
     stopped mid-work. A new outcome on the same session keeps its files."""
@@ -580,6 +639,97 @@ class Checks(unittest.TestCase):
                     "report.md", "renders/"):
             self.assertIn(out, D.SYSTEM)
             self.assertIn(out, D.RUBRIC)
+
+
+class TheLightWellIsARoom(unittest.TestCase):
+    """Live 2026-12-07 (three storeys, two flats a floor): the designer's 2 x 3.8 m light
+    well, onto which both flats' kitchens and en-suites open their only windows, was in
+    its model and its report but not in building.json, and the owner could not approve
+    the design for two «فراغ داخل المبنى لا تغطيه أي غرفة» findings."""
+    FIXTURE = ROOT / "tests" / "remediation" / "fixtures" / "designer" / "light_well_flats.building"
+    WELL = [9.0, 11.7, 2.0, 3.8]
+
+    def building(self, named):
+        building = json.loads(self.FIXTURE.read_text(encoding="utf-8"))
+        if named:
+            for template, floor in building["floors"].items():
+                floor["rooms"].append({"id": template + "_light_well", "name": "منور", "role": "courtyard",
+                                       "rect": list(self.WELL), "doors": [], "windows": []})
+        return building
+
+    def test_the_designer_is_told_to_name_it_and_checks_for_floor_no_room_covers(self):
+        for words in ("A court or light\n   well inside the footprint («فناء», «منور»)", '"role": "courtyard"',
+                      "acs_plan_integrity.interior_voids"):
+            self.assertIn(words, D.SYSTEM)
+        self.assertIn("14. No floor inside the building is left out of building.json", D.RUBRIC)
+        self.assertIn("acs_plan_integrity.interior_voids(building) returns no finding", D.RUBRIC)
+        self.assertIn("| acs_plan_integrity | module docstring | interior_voids(b)", D.CHECKS_README)
+        for name in ("acs_plan_integrity.py", "acs_geometry_contract.py", "acs_storey_names.py"):
+            self.assertIn(name, D.CHECK_FILES)
+
+    def test_the_sandbox_check_finds_the_unnamed_light_well_and_passes_the_named_one(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in D.check_bundle():
+                (Path(tmp) / name).write_bytes(data)
+            for named, count in ((False, 2), (True, 0)):
+                (Path(tmp) / "building.json").write_text(json.dumps(self.building(named), ensure_ascii=False),
+                                                         encoding="utf-8")
+                code = ("import json, sys; sys.path.insert(0, %r); import acs_plan_integrity as I; "
+                        "print(json.dumps(I.interior_voids(json.load(open(%r, encoding='utf-8')))))"
+                        % (tmp, str(Path(tmp) / "building.json")))
+                run = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, cwd=tmp)
+                self.assertEqual(run.returncode, 0, run.stderr[-800:])
+                found = json.loads(run.stdout)
+                with self.subTest(named=named):
+                    self.assertEqual(len(found), count, found)
+                    if count:
+                        self.assertIn("لا تغطيه أي غرفة", found[0]["message"])
+
+    def test_the_approved_3d_leaves_it_open_above_the_ground_storey(self):
+        """Unnamed, the light well was a hole in every slab; named «منور» it stays one
+        above the ground storey (acs_compiler._plated, twin of viewer.js plated) and in
+        the roof (acs_roof.COURT_ROLES, twin of roof.mjs: no deck covers it)."""
+        import tempfile
+        import acs_compiler as C
+        from acs_roof import with_default_roof
+        x0, z0, w, d = self.WELL
+        original = C.Builder.add_box
+
+        def slabs_over(building):
+            seen = set()
+
+            def spy(bld, cx, cy, cz, ex, ey, ez, mat, name, *a, **k):
+                if (name.startswith("FLOOR|") and "|slab|" in name and cx - ex / 2 < x0 + w - 1e-6
+                        and cx + ex / 2 > x0 + 1e-6 and cz - ez / 2 < z0 + d - 1e-6 and cz + ez / 2 > z0 + 1e-6):
+                    seen.add(name.split("|")[1])
+                return original(bld, cx, cy, cz, ex, ey, ez, mat, name, *a, **k)
+            model, _, error = with_default_roof(D.normalise_building(building))
+            self.assertIsNone(error)
+            self.assertEqual([lv["index"] for lv in model["levels"] if lv.get("kind") == "roof"], [3])
+            with patch.object(C.Builder, "add_box", spy), tempfile.TemporaryDirectory() as tmp:
+                C.compile_building(model, os.path.join(tmp, "m.gltf"))
+            return sorted(seen)
+        self.assertEqual(slabs_over(self.building(False)), [])
+        self.assertEqual(slabs_over(self.building(True)), ["F0"], "its ground-storey floor only, no roof over it")
+
+    def test_the_review_holds_a_named_light_well_as_open_to_the_sky(self):
+        from acs_plan_bridge import existing_geometry_verifier
+        from acs_plan_review import PlanWorkspace
+        brief = ("عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، "
+                 "في كل دور شقتان، مع درج مركزي وحوش خلفي.")
+        for named, codes in ((False, ["PLAN_INTERIOR_VOID"] * 2), (True, [])):
+            ws = PlanWorkspace(existing_geometry_verifier)
+            building = D.normalise_building(self.building(named))
+            revision = ws.propose(building, brief=brief, requirements=D.requirements_for(building, [], brief),
+                                  expected_head=None, note="V1")
+            issues = ws.review(revision.id).get("issues", [])
+            with self.subTest(named=named):
+                # no door asked of it, the kitchens' and en-suites' windows onto it on a facade,
+                # no path to it from the stair
+                self.assertEqual([i["code"] for i in issues if i.get("severity") != "advisory"], codes,
+                                 [i.get("message") for i in issues])
 
 
 class Routes(unittest.TestCase):

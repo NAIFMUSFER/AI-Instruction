@@ -171,6 +171,32 @@ class GuestRoofParity(unittest.TestCase):
         self.assertEqual(results[0]['value'][1]['parapet_length_m'],0)
         self.assertEqual(results[-1]['value']['gap_coverage'],'NOT_VERIFIED')
 
+    def test_a_court_inside_the_building_stays_open_to_the_sky(self):
+        """Live 2026-12-07: a light well named «منور» (role courtyard) inside two flats got a
+        roof deck, closing it; no deck covers a court or light well now, in either twin,
+        and the decks around it carry the parapet over it."""
+        def ring(role):
+            b=building();b['floors']['g']['rooms']=[
+                {'id':'west','rect':[0,0,2,6],'walls':'all','doors':[],'windows':[],'points':[]},
+                {'id':'east','rect':[4,0,2,6],'walls':'all','doors':[],'windows':[],'points':[]},
+                {'id':'north','rect':[2,0,2,2],'walls':'all','doors':[],'windows':[],'points':[]},
+                {'id':'south','rect':[2,4,2,2],'walls':'all','doors':[],'windows':[],'points':[]},
+                {'id':'well','name':'منور','role':role,'rect':[2,2,2,2],'doors':[],'windows':[]}]
+            return b
+        cases=[{'id':'court-'+role,'op':'add','args':[ring(role),.9]} for role in ('courtyard','light_well','Courtyard')]
+        cases.append({'id':'roofed-store','op':'add','args':[ring('storage'),.9]})
+        results=self.compare(cases)
+        for result in results[:3]:
+            decks=result['value'][0]['floors']['roof']['rooms']
+            self.assertEqual(sorted(d['roof_provenance']['source_room_id'] for d in decks),['east','north','south','west'])
+            self.assertEqual(result['value'][1]['deck_area_m2'],32)
+            walls={d['roof_provenance']['source_room_id']:d['walls'] for d in decks}
+            self.assertIn('S',walls['north']);self.assertIn('N',walls['south'])
+            spans={d['roof_provenance']['source_room_id']:d.get('parapet_spans') for d in decks}
+            self.assertEqual(spans['west'],[{'edge':'E','start_m':2,'end_m':4}])
+            self.assertEqual(spans['east'],[{'edge':'W','start_m':2,'end_m':4}])
+        self.assertEqual(results[3]['value'][1]['deck_area_m2'],36,'a store inside is still roofed')
+
     def test_defined_python_number_coercions_remain_distinct_from_unknowns(self):
         cases=[{'id':'parapet-coercion-'+str(i),'op':'add','args':[building(),value]}
                for i,value in enumerate((True,False,'0.9',' 0.9 '))]

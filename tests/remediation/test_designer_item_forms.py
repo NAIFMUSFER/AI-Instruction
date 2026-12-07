@@ -377,19 +377,23 @@ class TheApproved3dBuildsThemWhereTheyAreDrawn(unittest.TestCase):
     def test_the_steps_rise_from_015_to_120_eastwards_in_the_3d_and_on_the_sheet(self):
         x, z, w, d = drawn_rects(self.raw)[("l0_level_steps", "objects", "steps_1")]
         treads = [b for b in boxes(self.gltf, "OBJ|F0|l0_level_steps|") if 0.1 < b[2][1] - b[1][1] < 0.5]
-        self.assertEqual(len(treads), 6, "six risers, as the designer stated")
+        # 1.05 m in risers of at most 0.17 m, rounded up as every stair ACS draws
+        # (round 5, 2026-12-07): seven of 0.15 m. The object's own "risers" is not
+        # part of the steps form the designer is given, and rounding to the nearest
+        # (six of 0.175 m) only matched it by chance.
+        self.assertEqual(len(treads), 7, "seven risers of 0.15 m")
         treads.sort(key=lambda b: b[1][0])
         self.assertLess(abs(treads[0][1][0] - x), EPS, "the lowest step at the west end")
         self.assertLess(abs(treads[-1][2][0] - (x + w)), EPS, "the highest at the east end")
         self.assertLess(abs(treads[0][1][1] - 0.15), EPS)
         self.assertLess(abs(treads[-1][2][1] - 1.2), EPS, "up to the dock level")
-        self.assertEqual([b[1][1] < c[1][1] for b, c in zip(treads, treads[1:])], [True] * 5, "rising eastwards")
+        self.assertEqual([b[1][1] < c[1][1] for b, c in zip(treads, treads[1:])], [True] * 6, "rising eastwards")
         for _, lo, hi, _ in treads:
             self.assertTrue(z - EPS <= lo[2] and hi[2] <= z + d + EPS, "across the room")
         p = project(self.revision, 0)
         sheet = DR.level_drafting(self.revision.model, 0, p["primitives"], p["source_map"])
         [drawn] = [s for s in sheet["stairs"] if s["room_id"] == "l0_level_steps"]
-        self.assertEqual((drawn["basis"], drawn["risers_per_flight"], drawn["rise_m"]), ("STAIR_OBJECT", 6, 1.05))
+        self.assertEqual((drawn["basis"], drawn["risers_per_flight"], drawn["rise_m"]), ("STAIR_OBJECT", 7, 1.05))
         self.assertEqual(drawn["box"]["center"], [round(x + w / 2, 4), round(z + d / 2, 4)], "where the designer drew it")
 
 

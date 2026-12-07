@@ -12,10 +12,14 @@ the grader saw the last one. This module keeps the two in step:
                              building.json alone.
   facts_markdown(building)   the same as the Arabic section report.md carries,
                              generated from the final building.json.
+  stair_figures(building)    the stair ACS draws in each stair room: its risers,
+                             their height and the tread, by the arithmetic of
+                             the sheets (acs_plan_drafting._room_stair).
   mismatches(report, building)  each statement of report.md that contradicts
                              building.json: a room it names that does not exist,
                              a stair or lift count, a room's size or area, a
-                             corridor width or a room depth that is not drawn.
+                             corridor width or a room depth that is not drawn,
+                             or a stair's risers that ACS does not draw.
                              Conservative: a statement it cannot tie to the
                              building (a code minimum, a rack aisle, a group of
                              rooms) is not judged.
@@ -29,6 +33,7 @@ the top of the report and in the workspace. Standard library only.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sys
@@ -232,7 +237,189 @@ def facts(building):
     return {"levels": out_levels, "stairs": _core_count(building, STAIR_ROLES),
             "lifts": _core_count(building, LIFT_ROLES), "corridor_widths": sorted(corridors),
             "corridor_axis_widths": sorted(axis_corridors),
-            "dimensions": sorted(dimensions), "aisles": sorted(aisles)}
+            "dimensions": sorted(dimensions), "aisles": sorted(aisles),
+            "stair_figures": stair_figures(building)}
+
+
+# ── the stair ACS draws ──────────────────────────────────────────────────────
+# Round 5 (2026-12-07): a report said «الدرج 18 قائمة بارتفاع 0.178 م» where ACS's
+# sheets draw 19 risers of 0.168 m from the same building.json, which states no
+# risers. The facts carry the stair the sheets draw, by the same arithmetic as
+# acs_plan_drafting._room_stair (a U stair in the room's clear rectangle: the
+# room's stated risers and tread, else acs_drafting_standards.comfortable_stair,
+# else the code limits when the comfortable flight does not fit), for the rise
+# acs_plan_drafting.stair_room_links finds. A parity test holds the two together.
+DRAWN_STAIR_ROLES = frozenset({"stairs", "stair"})
+STAIR_COMFORT_RISER_M = {"dwelling": 0.17, "general": 0.178}      # STAIR_COMFORT riser_max_m
+STAIR_CODE_M = {"dwelling": (0.196, 0.254), "general": (0.178, 0.279)}   # STAIR riser_max_m, tread_min_m
+STAIR_TREAD_M = (0.28, 0.30)
+TWO_R_PLUS_T_M = 0.62
+STAIR_WELL_M = 0.1
+STAIR_MIN_TREAD_M = 0.12
+RESIDENTIAL_TYPE_WORDS = frozenset({
+    "residential", "residence", "residences", "villa", "villas", "apartment", "apartments", "flat", "flats",
+    "house", "houses", "townhouse", "townhouses", "home", "homes", "dwelling", "dwellings",
+    "سكني", "سكنية", "فيلا", "شقة", "شقق", "عمارة", "منزل", "بيت"})
+
+
+def _stair_kind(building):
+    meta = building.get("meta") if isinstance(building.get("meta"), dict) else {}
+    words = re.findall(r"[^\W\d_]+", str(meta.get("type", "residential") or "").lower())
+    return "dwelling" if any(word in RESIDENTIAL_TYPE_WORDS for word in words) else "general"
+
+
+def _floor_height(building):
+    fh = _number(building.get("floor_height"))
+    return float(fh) if fh is not None else 3.2
+
+
+def _elevations(building, fh):
+    out = []
+    for level in building.get("levels") or []:
+        if not isinstance(level, dict):
+            continue
+        value = level.get("elevation")
+        if value is None:
+            index = level.get("index")
+            value = index * fh if type(index) in (int, float) else None
+        if _number(value) is None:
+            continue
+        out.append((float(value), level))
+    return sorted(out, key=lambda row: (row[0], row[1].get("index", 0) if type(row[1].get("index")) in (int, float) else 0))
+
+
+def _floor_offset(room, elevation, fh):
+    """A room's stated finished floor (``floor_level``) above its level, as the sheets apply it."""
+    value = room.get("floor_level")
+    if "floor_level" not in room or _number(value) is None:
+        return 0.0
+    offset = round(float(value) - float(elevation), 6) + 0.0
+    return 0.0 if offset != 0.0 and abs(offset) >= fh - 1e-9 else offset
+
+
+def _same_core(room, other):
+    if not isinstance(other, dict) or str(other.get("role") or "").lower() not in DRAWN_STAIR_ROLES:
+        return False
+    if room.get("core_id") and other.get("core_id"):
+        return other.get("core_id") == room.get("core_id")
+    a, b = room.get("rect"), other.get("rect")
+    return (isinstance(b, list) and len(b) == 4 and all(_number(v) is not None for v in b)
+            and all(abs(float(p) - float(q)) <= 0.01 for p, q in zip(a, b)))
+
+
+def _stair_rise(building, level, room, rows, fh):
+    floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
+    rows = [(e, lv) for e, lv in rows if lv is level or lv.get("kind") != "roof"
+            or any(_same_core(room, r) for r in _rooms(floors.get(lv.get("template"))))]
+    position = next((i for i, (_, lv) in enumerate(rows) if lv is level), None)
+    if position is None:
+        return fh
+    here = rows[position][0] + _floor_offset(room, rows[position][0], fh)
+    for step in (1, -1):                        # the floor above, else the one below
+        k = position + step
+        if 0 <= k < len(rows):
+            elevation, other = rows[k]
+            mate = next((r for r in _rooms(floors.get(other.get("template"))) if _same_core(room, r)), None)
+            if mate is not None:
+                return round(abs(elevation + _floor_offset(mate, elevation, fh) - here), 6) or fh
+    return fh
+
+
+def _stated_value(stair, *keys):
+    for key in keys:
+        value = _number(stair.get(key))
+        if value is not None and value > 0:
+            return float(value)
+    return None
+
+
+def _drawn_stair(room, size, rise, kind):
+    """(risers, tread) of the U stair the sheets draw in a room of clear ``size``, or None."""
+    stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
+    length, span = max(size), min(size)
+    if span < 0.6 or length < 1.2:
+        return None
+    flight = _stated_value(stair, "flight_w", "flight_width_m", "flight_width")
+    flight = (span - STAIR_WELL_M) / 2 if flight is None else flight
+    flight = span / 2 if 2 * flight > span + TOL else flight
+    landing = length - min(flight, length * 0.4)
+    stated = stair.get("risers") if type(stair.get("risers")) is int and 2 <= stair["risers"] <= 80 else None
+    stated_tread = _stated_value(stair, "tread_m", "tread")
+    comfort = max(2, int(math.ceil(rise / STAIR_COMFORT_RISER_M[kind] - 1e-9)))
+    comfort_tread = math.floor((TWO_R_PLUS_T_M - 2 * rise / comfort) * 200 + 0.5) / 200
+    comfort_tread = max(min(STAIR_TREAD_M[1], max(STAIR_TREAD_M[0], comfort_tread)), STAIR_CODE_M[kind][1])
+    code = max(2, int(math.ceil(rise / STAIR_CODE_M[kind][0] - 1e-9)))
+    for risers, tread in ((comfort, comfort_tread), (code, STAIR_CODE_M[kind][1])):
+        risers, tread = stated or risers, stated_tread or tread
+        if (((risers + 1) // 2) - 1) * tread <= landing + TOL:
+            break
+    treads = (risers + 1) // 2 - 1
+    if treads * tread > landing + TOL and treads:
+        tread = landing / treads
+    return None if tread < STAIR_MIN_TREAD_M else (risers, tread)
+
+
+def drawn_risers(building, room, rise, size=None):
+    """The risers ACS's sheets draw in stair room ``room`` climbing ``rise`` m: the
+    room's stated count, else the comfortable count (rounded up, so no riser is
+    taller than 0.17 m in a dwelling, 0.178 m elsewhere), else the code count when
+    the comfortable flights do not fit. ``size`` is its clear (w, d); without it, the
+    room's own walls. A room too small for a U stair gets the comfortable count.
+    Round 5 (2026-12-07): acs_designer_draw counted round(rise / 0.17), so a 3.3 m
+    storey had 19 risers of 0.174 m there and 20 of 0.165 m on ACS's sheets."""
+    kind = _stair_kind(building) if isinstance(building, dict) else "dwelling"
+    if size is None and isinstance(building, dict):
+        size = clear_sizes(building, [room]).get(id(room))
+    drawn = _drawn_stair(room, size, rise, kind) if size else None
+    if drawn:
+        return drawn[0]
+    stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
+    if type(stair.get("risers")) is int and 2 <= stair["risers"] <= 80:
+        return stair["risers"]
+    return max(2, int(math.ceil(rise / STAIR_COMFORT_RISER_M[kind] - 1e-9)))
+
+
+def stair_figures(building):
+    """[{"risers", "riser_m", "tread_m", "rise_m", "levels": [level names], "rooms": [ids]}]:
+    each stair the sheets draw in a stair room, one entry per figure, lowest level first."""
+    if not isinstance(building, dict):
+        return []
+    floors = building.get("floors") if isinstance(building.get("floors"), dict) else {}
+    fh, kind = _floor_height(building), _stair_kind(building)
+    rows = _elevations(building, fh)
+    out = {}
+    for _, level in rows:
+        rooms = _rooms(floors.get(level.get("template")))
+        clear = clear_sizes(building, rooms)
+        for room in rooms:
+            if str(room.get("role") or "").lower() not in DRAWN_STAIR_ROLES or id(room) not in clear:
+                continue
+            if any(isinstance(o, dict) and str(o.get("kind") or "").lower() in ("stairs", "stair")
+                   for o in room.get("objects") or []):
+                continue          # a stair object of its own is drawn instead
+            rise = _stair_rise(building, level, room, rows, fh)
+            drawn = _drawn_stair(room, clear[id(room)], rise, kind)
+            if drawn is None:
+                continue
+            risers, tread = drawn
+            key = (risers, round(rise / risers, 4), round(tread, 4), round(rise, 3))
+            entry = out.setdefault(key, {"risers": risers, "riser_m": round(rise / risers, 4),
+                                         "tread_m": round(tread, 4), "rise_m": round(rise, 3),
+                                         "levels": [], "rooms": []})
+            name = str(level.get("name") or level.get("id") or level.get("template") or "")
+            if name not in entry["levels"]:
+                entry["levels"].append(name)
+            if room.get("id") not in entry["rooms"]:
+                entry["rooms"].append(room.get("id"))
+    return list(out.values())
+
+
+def _risers_ar(count):
+    return "%d %s" % (count, "قائمتان" if count == 2 else "قوائم" if 3 <= count <= 10 else "قائمة")
+
+
+def _cm(value):
+    return ("%.1f" % (value * 100)).rstrip("0").rstrip(".")
 
 
 def _m(value):
@@ -242,11 +429,19 @@ def _m(value):
 def facts_markdown(building):
     """The facts section of report.md, in Arabic, from the final building.json."""
     found = facts(building)
-    lines = ["## حقائق التصميم (من ملف المبنى النهائي building.json)", "",
+    # The heading names the file in words only (round 5, 2026-12-07): the page reads
+    # «building.json» as «ملف المبنى», and the heading read «من ملف المبنى النهائي ملف المبنى».
+    lines = ["## حقائق التصميم (من ملف المبنى النهائي)", "",
              "عدد الأدوار: %d · عدد الأدراج: %d · عدد المصاعد: %d"
              % (len(found["levels"]), found["stairs"], found["lifts"])]
     if found["corridor_widths"]:
         lines.append("عرض الممرات الصافي: " + "، ".join(_m(w) + " م" for w in found["corridor_widths"]))
+    figures = found["stair_figures"]
+    if figures:
+        lines.append("الدرج كما ترسمه ACS: " + "؛ و".join(
+            "%s بارتفاع %s سم ونائمة %s سم لارتفاع %s م%s"
+            % (_risers_ar(f["risers"]), _cm(f["riser_m"]), _cm(f["tread_m"]), _m(f["rise_m"]),
+               " (%s)" % " و".join(f["levels"]) if len(figures) > 1 else "") for f in figures) + ".")
     lines.append("الأبعاد والمساحات صافية بين الأوجه الداخلية للجدران.")
     drawn = {}
     for level in found["levels"]:
@@ -414,6 +609,11 @@ def _requirement(text, start, end):
     return any(w in _clause(text, start, end) for w in _REQUIREMENT)
 
 
+# A stair limit the report quotes («لا يزيد ارتفاع القائمة عن 19.6 سم») is not the stair drawn.
+_STAIR_LIMIT = ("لا يزيد", "لا تزيد", "لا يتجاوز", "لا تتجاوز", "اقصي", "حد اقصي", "يسمح", "مسموح")
+RISER_TOLERANCE_M = 0.0025              # a riser said to the millimetre or the centimetre
+
+
 _WORD_NUMBERS = {"واحد": 1, "وحيد": 1, "اثنان": 2, "اثنين": 2, "ثلاث": 3, "ثلاثه": 3, "اربع": 4, "اربعه": 4,
                  "خمس": 5, "خمسه": 5}
 
@@ -512,6 +712,30 @@ def mismatches(report, building):
             if value != actual:
                 add({"kind": kind, "stated": value, "actual": actual, "room": None})
                 break
+    figures = found["stair_figures"]
+    if figures:
+        # The stair's risers: their count and height as the sheets draw them (round 5);
+        # plain() reads «قائمة» as «قايمه».
+        for kind, pattern, actual in (
+                ("stair_risers", r"(?<![\d.])(\d{1,2})\s*(?:قايمه|قايمات|قوايم)(?![%s])" % _AR,
+                 sorted({f["risers"] for f in figures})),
+                ("stair_riser", r"(?:قايمه|قوايم|قايمات)[^\n.؛;|]{0,24}?(?:بارتفاع|ارتفاعها|ارتفاعه|ارتفاع)\s*[:=]?\s*"
+                 + _NUM + r"\s*(سم|م)(?![%s\d²])" % _AR, sorted({f["riser_m"] for f in figures})),
+                ("stair_riser", r"ارتفاع\s+(?:ال)?(?:قايمه|قوايم)(?:\s+(?:ال)?درج)?\s*[:=]?\s*" + _NUM
+                 + r"\s*(سم|م)(?![%s\d²])" % _AR, sorted({f["riser_m"] for f in figures}))):
+            for match in re.finditer(pattern, text):
+                if _requirement(text, match.start(), match.end()) or any(
+                        w in _clause(text, match.start(), match.end()) for w in _STAIR_LIMIT):
+                    continue
+                if kind == "stair_risers":
+                    stated = int(match.group(1))
+                    if stated not in actual:
+                        add({"kind": kind, "stated": stated, "actual": "، ".join(map(str, actual)), "room": None})
+                    continue
+                stated = float(match.group(1)) / (100 if match.group(2) == "سم" else 1)
+                if all(abs(stated - r) > RISER_TOLERANCE_M for r in actual):
+                    add({"kind": kind, "stated": _cm(stated), "actual": "، ".join(_cm(r) for r in actual),
+                         "room": None})
     if found["corridor_widths"]:
         allowed = found["corridor_widths"] + found["corridor_axis_widths"] + found["aisles"]
         for pattern in (r"(?:ال)?(?:ممرات|ممر)((?:\s+[^\s\d]+){0,3}?)\s+(?:بعرض|عرضه|عرضها|عرض)\s*[:=]?\s*" + _NUM
@@ -554,6 +778,10 @@ def describe(item):
         return "مساحة «%s» في التقرير %s م²، وفي التصميم المحفوظ %s م²." % (room, stated, actual)
     if kind == "corridor_width":
         return "عرض الممر في التقرير %s م، وعرض الممرات في التصميم المحفوظ %s م." % (stated, actual)
+    if kind == "stair_risers":
+        return "عدد قوائم الدرج في التقرير %s، وفي التصميم المحفوظ %s." % (stated, actual)
+    if kind == "stair_riser":
+        return "ارتفاع قائمة الدرج في التقرير %s سم، وفي التصميم المحفوظ %s سم." % (stated, actual)
     if kind == "depth":
         return "يذكر التقرير عمقًا قدره %s م لا يوجد في التصميم المحفوظ (أقرب بُعد مرسوم %s م)." % (stated, actual)
     return "في التقرير ما لا يطابق التصميم المحفوظ."
@@ -561,6 +789,10 @@ def describe(item):
 
 # ── the designer's check (one entry of checks.json) ──────────────────────────
 DELIVERABLES = ("report.md", "plans.pdf", "plans.dxf", "model.glb")
+
+
+MINISTRY_AR = "وزارة البلديات والإسكان"
+MINISTRY_ABBREVIATION = re.compile(r"(?<![A-Za-z])MoMAH(?![A-Za-z])", re.IGNORECASE)
 
 
 def check(outputs="/mnt/session/outputs"):
@@ -585,6 +817,10 @@ def check(outputs="/mnt/session/outputs"):
         if "حقائق التصميم" not in report:
             blocking.append("report.md lacks the facts section: paste the output of "
                             "`python3 acs_report_facts.py --markdown building.json` unchanged")
+        # Live 2026-12-07: the owner's report cited «MOMAH 2024 §4-2-4 (6)».
+        if MINISTRY_ABBREVIATION.search(report):
+            blocking.append("report.md names the ministry «MOMAH»: the owner reads Arabic, write "
+                            "«" + MINISTRY_AR + "»")
     changed = os.path.getmtime(building_path)
     renders = os.path.join(outputs, "renders")
     later = [n for n in DELIVERABLES if os.path.exists(os.path.join(outputs, n))]

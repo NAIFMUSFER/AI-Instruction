@@ -49,6 +49,19 @@ class Exits(unittest.TestCase):
         self.assertIn("ثلث قطر الدور", found[0]["ar"])
         self.assertEqual(L.check(building("residential", 5, wide + [STAIR, far])), [])
 
+    def test_a_doors_offset_is_its_centre_as_every_other_reader_takes_it(self):
+        """Round 5 (2026-12-07): _door_points added half the door's width to its
+        offset, so the stairs' doors were measured half a door from where the
+        compiler, the sheets and acs_validate put them."""
+        room = {"rect": [2, 3, 4, 5], "doors": [door("N", 1.5), door("S", 1.0), door("W", 2.0), door("E", 0.5)]}
+        self.assertEqual(L._door_points(room), [(3.5, 3), (3.0, 8), (2, 5.0), (6, 3.5)])
+        one = dict(STAIR, doors=[door("N", 1.4)])                          # its door's centre at (11.4, 10)
+        two = dict(STAIR, id="stair_2", rect=[10, 17, 2.8, 5.6], doors=[door("W", 1.0)])   # at (10, 18)
+        wide = FLATS + [{"id": "wing", "role": "living", "rect": [0, 20, 34, 10], "doors": [door("N")]}]
+        found = L.check(building("residential", 5, wide + [one, two]))
+        self.assertEqual({f["code"] for f in found}, {"EXIT_SEPARATION"})
+        self.assertIn("8.1 م بين بابيهما", found[0]["ar"], "hypot(1.4, 8.0), not hypot(1.9, 8.5)")
+
     def test_a_stair_room_must_hold_its_stair(self):
         small = dict(STAIR, rect=[10, 10, 2.6, 1.6])   # the probe that acs_validate let through
         found = L.check(building("residential", 2, FLATS + [small]))
