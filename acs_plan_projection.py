@@ -597,7 +597,10 @@ def _dxf_entities(space, ops, to_cad, scale, prefix=''):
             for a, b in zip(pts, pts[1:] + pts[:1]):
                 space.add_line(a, b, dxfattribs=attribs)
         elif kind == 'text':
-            text = space.add_text(op['text'].replace('\n', ' ').replace('\r', ' '), height=op['size'] * scale / 1000.0,
+            # The DXF sets no text direction: its text is written without the sheet's
+            # direction marks (round 5, acs_plan_drafting.room_area_label).
+            import acs_plan_drafting as D
+            text = space.add_text(D.plain_text(op['text']).replace('\n', ' ').replace('\r', ' '), height=op['size'] * scale / 1000.0,
                                   rotation=op.get('rotate') or 0.0, dxfattribs=dict(attribs, style='ACS-ARABIC'))
             text.set_placement(to_cad(op['at']), align=align[op['anchor']])
         for entity in made:

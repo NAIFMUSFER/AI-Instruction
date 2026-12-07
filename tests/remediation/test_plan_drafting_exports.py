@@ -140,7 +140,8 @@ class DxfStandardsTests(unittest.TestCase):
         # Owner 2026-12-01: a room's label gives its clear size and net area (the 6 x 5 m
         # centreline living room is 5.80 × 4.80 between its 0.2 m walls), as the page
         # does; #285 had pinned the centreline size here.
-        self.assertIn("S1 · 27.84 م²", areas)   # round 5: square metres «م²»
+        self.assertIn("S1 · 27.84 م²", areas)   # round 5: square metres «م²»; no direction mark in the DXF
+        self.assertFalse([t for t in areas if "\u200f" in t], "the DXF sets no direction: no mark in its text")
         self.assertIn("5.80 × 4.80", areas)
         self.assertNotIn("6.00 × 5.00", areas)
 
@@ -196,7 +197,9 @@ class PdfSheetTests(unittest.TestCase):
         """Round 5: with «م²» a room's label «S1 · 27.84 م²» begins with a Latin letter, so the
         PDF set it left to right («S1 · 27.84 ²م»: the unit before the figure for a reader going
         right to left). Every PDF line that holds Arabic is set right to left, as the SVG sets
-        it (direction="rtl"): the label reads «²م S1 · 27.84»."""
+        it (direction="rtl"). The label's right-to-left mark before its figure keeps «27.84 م²»
+        together: on the page «²م 27.84 · S1», read right to left «S1 · 27.84 م²»; the mark is
+        not drawn."""
         import re
         from unittest import mock
         import acs_pdf_text
@@ -215,9 +218,8 @@ class PdfSheetTests(unittest.TestCase):
         self.assertEqual([t for t, base, _ in shaped if arabic.search(t) and base != "R"], [],
                          "every line with Arabic is set right to left")
         self.assertEqual([t for t, base, _ in shaped if not arabic.search(t) and base is not None], [])
-        label = next(visual for text, _, visual in shaped if text == "S1 · 27.84 م²")
-        self.assertTrue(label.startswith("²"), label)
-        self.assertTrue(label.endswith("S1 · 27.84"), label)
+        label = next(visual for text, _, visual in shaped if text == "S1 · \u200f27.84 م²")
+        self.assertEqual(label, "²ﻡ 27.84 · S1", "the figure and its unit side by side")
         self.assertFalse([t for t, _, _ in shaped if re.search(r"\bm2\b", t)], "no «m2» in the PDF")
 
     def test_cosmetic_project_name_never_blocks_the_drawing(self):

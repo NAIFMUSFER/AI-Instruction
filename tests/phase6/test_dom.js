@@ -23,6 +23,20 @@ if(!HAS_DOM){
 const $=id=>document.getElementById(id);
 const q=s=>document.querySelector(s);
 const qa=s=>Array.prototype.slice.call(document.querySelectorAll(s));
+/* Round 5: every text and label is read in its own language — Arabic words with an
+   Arabic voice, codes and Latin names (VIEW, space.area_m2, rev:…) with an English
+   one. Returns what a screen reader would read in the wrong voice. */
+const misread=root=>{
+  const AR=/[\u0600-\u06FF]/, LAT=/[A-Za-z]/, bad=[];
+  const voice=el=>{ const e=el.closest('[lang]'); return e?e.getAttribute('lang'):null; };
+  const judge=(s,el,what)=>{ const v=voice(el);
+    if(AR.test(s)?v!=='ar':(LAT.test(s)&&v!=='en')) bad.push(what+' «'+s.slice(0,40)+'» read as '+v); };
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT); let n;
+  while((n=w.nextNode())) if(n.nodeValue.trim()) judge(n.nodeValue.trim(),n.parentElement,'text');
+  [root].concat(Array.prototype.slice.call(root.querySelectorAll('*'))).forEach(el=>
+    ['aria-label','title','placeholder'].forEach(a=>{ const s=el.getAttribute(a);
+      if(s) judge(s,el,(el.id||el.className)+' '+a); }));
+  return bad; };
 
 console.log('\n== §1/§3 — WORKSPACE SHELL EXISTS ==');
 chk('the workspace root is present', !!$('acsWorkspace'));
@@ -64,6 +78,25 @@ console.log('\n== §62 — ACCESSIBILITY OF THE PRODUCT UI ==');
   chk('the modal declares itself a modal dialog',
       $('wsModal').getAttribute('role')==='dialog'
       &&$('wsModal').getAttribute('aria-modal')==='true');
+  /* Round 5: the page marked the whole workspace lang="en" (a11y-baseline.js), so a
+     screen reader read its Arabic interface with an English voice. It now declares
+     its own language, and only its codes are marked English. */
+  chk('the workspace declares the language of its interface (Arabic) and its direction',
+      $('acsWorkspace').getAttribute('lang')==='ar'
+      &&$('acsWorkspace').getAttribute('dir')==='rtl',
+      $('acsWorkspace').getAttribute('lang'));
+  chk('its dialog and its announcements declare it too',
+      ['wsModal','wsToasts'].every(id=>$(id).getAttribute('lang')==='ar'
+        &&$(id).getAttribute('dir')==='rtl'));
+  chk('the codes it shows as they are (ACS, the revision, VIEW, ORBIT, NOT_EVALUATED) are marked English',
+      ['wsRev','wsModeLbl','wsStRev','wsStMode','wsStNav','wsStCompliance']
+        .every(id=>$(id).getAttribute('lang')==='en')
+      &&q('.ws-brand').getAttribute('lang')==='en');
+  chk('before it is first drawn, its labels are already the Arabic ones and nothing in it is read in the wrong voice',
+      misread($('acsWorkspace')).length===0
+      &&$('wsTreeTitle').textContent===CANON.ui_labels.project.ar
+      &&$('wsBtnUndo').getAttribute('aria-label')===CANON.ui_labels.undo.ar,
+      misread($('acsWorkspace')).slice(0,4).join(' | '));
   chk('the specification does not claim formal accessibility conformance',
       ACS_WORKSPACE_SPEC.accessibility.claims_formal_compliance===false);
   chk('a minimum touch target is declared',
@@ -371,7 +404,23 @@ console.log('\n== §63/§64 — LANGUAGE AND DIRECTION ==');
   const arUnknown=qa('#wsInsp [data-ws-unknown]');
   chk('unknown values render in Arabic',
       arUnknown.length===0||arUnknown.every(el=>el.textContent==='غير محدد'));
+  chk('Arabic: the workspace is lang="ar" dir="rtl", with its dialog and announcements',
+      ['acsWorkspace','wsModal','wsToasts'].every(id=>$(id).getAttribute('lang')==='ar'
+        &&$(id).getAttribute('dir')==='rtl'));
+  chk('Arabic: its spoken name is Arabic', $('acsWorkspace').getAttribute('aria-label')===
+      (CANON.ui_labels.studio||{}).ar);
+  chk('Arabic: nothing in the workspace is read in the wrong voice',
+      misread($('acsWorkspace')).length===0, misread($('acsWorkspace')).slice(0,4).join(' | '));
+  WS.history();
+  chk('Arabic: nothing in a dialog is read in the wrong voice',
+      misread($('wsModal')).length===0, misread($('wsModal')).slice(0,4).join(' | '));
+  WS.closeModal();
   const en=WS.setLanguage('en');
+  chk('English: the workspace is lang="en" dir="ltr", with its dialog and announcements',
+      ['acsWorkspace','wsModal','wsToasts'].every(id=>$(id).getAttribute('lang')==='en'
+        &&$(id).getAttribute('dir')==='ltr'));
+  chk('English: nothing in the workspace is read in the wrong voice',
+      misread($('acsWorkspace')).length===0, misread($('acsWorkspace')).slice(0,4).join(' | '));
   chk('English sets the document direction to ltr',
       document.documentElement.getAttribute('dir')==='ltr');
   chk('switching back preserves the selection', en.selection_preserved===true);

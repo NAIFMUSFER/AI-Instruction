@@ -462,7 +462,7 @@ class AnnotationTests(unittest.TestCase):
         total = sum(t["net_area_m2"] for t in d["tags"])
         # Owner 2026-12-01: the label gives the deck's net area (clear between the wall
         # faces), as the page does; #285 had pinned the centreline area here.
-        self.assertIn(["سطح", "S1–S4 · %s" % D.fmt_area(total)], lettered)
+        self.assertIn(["سطح", D.room_area_label("S1–S4", total)], lettered)
         rows = D.schedule_tags(d)
         self.assertEqual([(r["number"], r["label"]) for r in rows], [("S1–S4", "سطح")])
         self.assertAlmostEqual(rows[0]["net_area_m2"], total, places=2)
@@ -617,7 +617,7 @@ class SheetTests(unittest.TestCase):
                                              revision_id=rev.id, model_hash="m" * 64, provenance_hash="p" * 64,
                                              schedule=True) if op["op"] == "text"]
         self.assertFalse([t for t in texts if re.search(r"\bm2\b", t)], "no «m2» on the sheet")
-        self.assertIn("S1 · 27.84 م²", texts, "the room's label")
+        self.assertIn("S1 · \u200f27.84 م²", texts, "the room's label (a right-to-left mark before its figure)")
         self.assertIn("27.84 م²", texts, "its net area in the schedule")
         self.assertIn("30.00 م²", texts, "its centreline area in the schedule")
         self.assertIn("الأبعاد بالمتر، والمساحات بالمتر المربع (م²)", texts)
@@ -630,6 +630,34 @@ class SheetTests(unittest.TestCase):
         root = ET.fromstring(to_svg(rev, 0))
         read = [g.find(SVG + "desc").text for g in root.iter(SVG + "g") if g.get("data-room-number")]
         self.assertIn(living["desc"], read, "the SVG reads the room in Arabic")
+
+    def test_round5_a_room_area_stands_beside_its_figure(self):
+        """Round 5 (coordinator, from the rendered sheet): set right to left, «S1 · 7.54 م²» was
+        one left-to-right run «S1 · 7.54» with «م²» beside «S1»: the label showed «م² S1 · 7.54».
+        A right-to-left mark before the figure («S1 · \u200f7.54 م²») ends the number's run, so
+        the figure and its unit stand together and the label reads «S1 · 7.54 م²» right to left
+        (Chromium's SVG and the PDF lay it out alike; checked by rendering both). The mark
+        takes no width, and the DXF, which sets no direction, is written without it."""
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        shape = arabic_reshaper.ArabicReshaper(configuration={"delete_harakat": False}).reshape
+        laid = lambda text: "".join(ch for ch in get_display(shape(text), base_dir="R") if ch not in D.BIDI_MARKS)
+        self.assertEqual(D.room_area_label("S1", 7.5449), "S1 · \u200f7.54 م²")
+        self.assertEqual(laid(D.room_area_label("S1", 7.54)), "²ﻡ 7.54 · S1", "left to right on the page: «م²» beside «7.54»")
+        self.assertEqual(laid("S1 · 7.54 م²"), "²ﻡ S1 · 7.54", "without the mark: «م²» beside «S1»")
+        self.assertEqual(laid(D.room_area_label("S1–S3", 110.56)), "²ﻡ 110.56 · S1–S3", "a roof deck's total")
+        self.assertEqual(laid(D.fmt_area(7.54)), "²ﻡ 7.54", "an area alone needs no mark")
+        self.assertEqual(D.text_width_mm(D.room_area_label("S1", 7.54), 2.5), D.text_width_mm("S1 · 7.54 م²", 2.5))
+        self.assertEqual(D.plain_text(D.room_area_label("S1", 7.54)), "S1 · 7.54 م²")
+        rev = draft_revision(home())
+        p = project(rev, 0)
+        d = D.level_drafting(rev.model, 0, p["primitives"], p["source_map"])
+        areas = [t["text"] for room in D.plan_ops(d, D.Paper(D.sheet_for(rev.model)))["rooms"] for t in room["texts"]
+                 if "م²" in t["text"]]
+        self.assertTrue(areas)
+        for text in areas:
+            self.assertRegex(text, r"^(S[\d–S]+ · \u200f)?\d+\.\d\d م²$", "every area label in the drawing: " + repr(text))
+
         print("PASS round 5: square metres «م²» and every room read aloud in Arabic")
 
 

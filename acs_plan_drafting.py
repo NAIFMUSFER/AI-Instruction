@@ -75,6 +75,24 @@ def fmt_area(square_metres: float) -> str:
     return "%.2f %s" % (square_metres + 0.0, AREA_UNIT)
 
 
+# Round 5: on the sheet a room's area line is set right to left (SVG direction="rtl", the
+# PDF likewise), and «S1 · 7.54 م²» was laid out as one left-to-right run «S1 · 7.54» with
+# «م²» beside «S1» (it showed «م² S1 · 7.54»). A right-to-left mark before the figure ends
+# the room number's run, so the figure and its unit stand together: «S1 · 7.54 م²».
+RLM = "\u200f"
+BIDI_MARKS = ("\u200e", "\u200f", "\u061c")
+
+
+def room_area_label(number: str, square_metres: float) -> str:
+    """A room's number and net area as the sheet draws them: «S1 · \u200f7.54 م²»."""
+    return "%s · %s%s" % (number, RLM, fmt_area(square_metres))
+
+
+def plain_text(text: str) -> str:
+    """``text`` without the direction marks, for a reader that sets no direction (the DXF)."""
+    return "".join(ch for ch in str(text) if ch not in BIDI_MARKS)
+
+
 def _hash(value) -> str:
     text = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -91,6 +109,8 @@ def text_width_mm(text: str, size_mm: float) -> float:
             total += 0.32
         elif ch.isspace():
             total += 0.32
+        elif ch in BIDI_MARKS:
+            continue  # a direction mark takes no advance
         elif 0x064B <= code <= 0x065F or code == 0x0670:
             continue  # Arabic combining marks take no advance
         elif 0x0600 <= code <= 0x06FF or 0xFB50 <= code <= 0xFEFF:
@@ -1715,11 +1735,11 @@ def _tag_ops(tag: dict, paper: Paper) -> list:
     room_w, room_h = _tag_room(tag, paper)
     names, name_size, by_number = tag_name_fit(tag, paper)
     lines = [(name, name_size, "A-FLOR-IDEN", "name") for name in names]
-    area = fmt_area(tag["net_area_m2"]) if by_number else "%s · %s" % (tag["number"], fmt_area(tag["net_area_m2"]))
+    area = fmt_area(tag["net_area_m2"]) if by_number else room_area_label(tag["number"], tag["net_area_m2"])
     extra = [(area, sizes["room_area"], "A-AREA-IDEN", "area"),
              (RD.size_label(tag["clear_w_m"], tag["clear_d_m"]), sizes["note"], "A-AREA-IDEN", "size")]
     if tag.get("merged"):              # the whole roof deck: its total area, not one piece's size
-        extra = [("%s · %s" % (schedule_tags({"tags": [tag]})[0]["number"], fmt_area(tag["merged"]["net_area_m2"])),
+        extra = [(room_area_label(schedule_tags({"tags": [tag]})[0]["number"], tag["merged"]["net_area_m2"]),
                   sizes["room_area"], "A-AREA-IDEN", "area")]
     if "floor_level_m" in tag:  # a split-level room: its own finished floor
         extra.insert(1, ("منسوب %+.2f م" % (tag["floor_level_m"] + 0.0), sizes["note"], "A-AREA-IDEN", "level"))

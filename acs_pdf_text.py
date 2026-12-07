@@ -10,6 +10,8 @@ import math
 import unicodedata
 
 FONT = Path(__file__).resolve().parent / 'assets/fonts/DejaVuSans.ttf'
+# Direction marks, embeddings and isolates: they order a line, they draw nothing.
+_DIRECTION_MARKS = frozenset('\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069')
 
 
 class PdfTextError(ValueError):
@@ -54,6 +56,9 @@ class PdfUnicodeFont:
             visual = get_display(self._reshaper.reshape(text), base_dir=base_dir)
         except (AssertionError, ValueError) as exc:
             raise PdfTextError('PDF_TEXT_DIRECTION_UNSUPPORTED') from exc
+        # A direction mark («S1 · \u200f7.54 م²», round 5) has done its work once the line
+        # is laid out: it is not drawn (the copied text keeps it).
+        visual = ''.join(ch for ch in visual if ch not in _DIRECTION_MARKS)
         if any(ord(ch) not in self.cmap for ch in visual):
             raise PdfTextError('PDF_FONT_CHARACTER_UNSUPPORTED')
         for ch in visual:

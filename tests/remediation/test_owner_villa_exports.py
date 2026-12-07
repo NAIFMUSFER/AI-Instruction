@@ -305,7 +305,7 @@ class RoomLabels(OwnerVilla):
     def test_labels_give_the_clear_size_and_net_area(self):
         areas = svg_texts(self.svg, "A-AREA-IDEN")
         self.assertIn("5.55 × 5.30", areas, "the kitchen between its wall faces")
-        self.assertIn("S1 · 29.41 م²", areas, "its net area")
+        self.assertIn("S1 · \u200f29.41 م²", areas, "its net area (a right-to-left mark before the figure)")
         self.assertNotIn("5.75 × 5.50", areas, "a centreline size is never written without «محوري»")
         self.assertFalse(any(t.startswith("محوري") for t in areas), "no label here is a centreline one")
         kitchen = next(t for t in self.ground["tags"] if t["label"] == "مطبخ")
@@ -319,7 +319,7 @@ class RoomLabels(OwnerVilla):
         self.assertIn("5.55 × 5.30", texts)
         self.assertNotIn("5.75 × 5.50", texts)
         # Round 5: the DXF writes square metres «م²» as the SVG and PDF do (it read «m2»).
-        self.assertIn("S1 · 29.41 م²", texts, "the DXF's area label")
+        self.assertIn("S1 · 29.41 م²", texts, "the DXF's area label, without the SVG's direction mark")
         self.assertIn("الأبعاد بالمتر، والمساحات بالمتر المربع (م²)", texts, "the DXF's title block")
         self.assertFalse([t for t in texts if re.search(r"\bm2\b", t)], "no «m2» left in the DXF")
 

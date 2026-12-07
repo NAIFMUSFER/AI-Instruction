@@ -543,65 +543,65 @@
 
 <script type="module" src="/app/main.js"></script>
 <!-- ===== ACS WORKSPACE DOM (generated) ===== -->
-<div id="acsWorkspace" role="application" aria-label="ACS · استوديو البناء">
-  <div class="ws-top" role="toolbar" aria-label="Workspace toolbar">
-    <span class="ws-brand">ACS</span>
+<div id="acsWorkspace" role="application" lang="ar" dir="rtl" aria-label="ACS · استوديو البناء">
+  <div class="ws-top" role="toolbar" aria-label="شريط أدوات مساحة العمل">
+    <span class="ws-brand" lang="en">ACS</span>
     <span class="ws-proj" id="wsProjName" data-ws="project-name">—</span>
-    <span class="ws-rev" id="wsRev" data-ws="revision" title="Current revision">—</span>
+    <span class="ws-rev" id="wsRevBox" data-ws="revision" title="المراجعة الحالية"><span id="wsRev" lang="en">—</span></span>
     <span class="ws-sp"></span>
-    <button class="ws-btn" id="wsBtnTree" aria-label="Toggle project tree" title="Project tree (B)">☰</button>
-    <button class="ws-btn" id="wsBtnMode" aria-label="Toggle edit mode" title="View / Edit mode (E)"
-      aria-pressed="false" data-ws="mode-toggle">👁 <span id="wsModeLbl">VIEW</span></button>
-    <button class="ws-btn" id="wsBtnUndo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>
-    <button class="ws-btn" id="wsBtnRedo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
-    <button class="ws-btn" id="wsBtnHistory" aria-label="Revision history" title="Revision history">⏱</button>
-    <button class="ws-btn" id="wsBtnIssues" aria-label="Issue center" title="Issue center">⚠ <span id="wsIssueN">0</span></button>
-    <button class="ws-btn" id="wsBtnAI" aria-label="Assistant" title="Assistant">✦</button>
-    <button class="ws-btn" id="wsBtnExport" aria-label="Export center" title="Export">⤓</button>
-    <button class="ws-btn" id="wsBtnLang" aria-label="Switch language" title="Language">ع/EN</button>
-    <button class="ws-btn" id="wsBtnInsp" aria-label="Toggle inspector" title="Inspector (I)">▤</button>
+    <button class="ws-btn" id="wsBtnTree" aria-label="إظهار/إخفاء الشجرة" title="إظهار/إخفاء الشجرة">☰</button>
+    <button class="ws-btn" id="wsBtnMode" aria-label="التبديل بين العرض والتحرير" title="التبديل بين العرض والتحرير"
+      aria-pressed="false" data-ws="mode-toggle">👁 <span id="wsModeLbl" lang="en">VIEW</span></button>
+    <button class="ws-btn" id="wsBtnUndo" aria-label="تراجع" title="تراجع" disabled>↶</button>
+    <button class="ws-btn" id="wsBtnRedo" aria-label="إعادة" title="إعادة" disabled>↷</button>
+    <button class="ws-btn" id="wsBtnHistory" aria-label="المراجعات" title="المراجعات">⏱</button>
+    <button class="ws-btn" id="wsBtnIssues" aria-label="الملاحظات" title="الملاحظات">⚠ <span id="wsIssueN">0</span></button>
+    <button class="ws-btn" id="wsBtnAI" aria-label="المساعد" title="المساعد">✦</button>
+    <button class="ws-btn" id="wsBtnExport" aria-label="التصدير" title="التصدير">⤓</button>
+    <button class="ws-btn" id="wsBtnLang" aria-label="اللغة" title="اللغة"><span><span lang="ar">ع</span>/<span lang="en">EN</span></span></button>
+    <button class="ws-btn" id="wsBtnInsp" aria-label="إظهار/إخفاء الفاحص" title="إظهار/إخفاء الفاحص">▤</button>
   </div>
 
   <div class="ws-main">
-    <aside class="ws-pane left" id="wsTreePane" aria-label="Project tree">
-      <h3 id="wsTreeTitle">Project</h3>
-      <div class="ws-filters" id="wsTreeFilters" role="group" aria-label="Discipline filters"></div>
-      <div class="ws-scroll" id="wsTree" role="tree" aria-label="Project structure" tabindex="0"></div>
+    <aside class="ws-pane left" id="wsTreePane" aria-label="شجرة المشروع">
+      <h3 id="wsTreeTitle">المشروع</h3>
+      <div class="ws-filters" id="wsTreeFilters" role="group" aria-label="تصفية حسب التخصّص"></div>
+      <div class="ws-scroll" id="wsTree" role="tree" aria-label="بنية المشروع" tabindex="0"></div>
     </aside>
 
-    <section class="ws-view" id="wsViewport" aria-label="3D viewport">
+    <section class="ws-view" id="wsViewport" aria-label="العرض ثلاثي الأبعاد">
       <div class="ws-view-host" id="wsViewHost"></div>
-      <div class="ws-preview-badge" id="wsPreviewBadge">PREVIEW</div>
-      <div class="ws-loading" id="wsLoading">…</div>
+      <div class="ws-preview-badge" id="wsPreviewBadge">معاينة</div>
+      <div class="ws-loading" id="wsLoading">جارٍ التحميل…</div>
       <div class="ws-degraded" id="wsDegraded">
-        <div><b id="wsDegradedTitle">3D engine unavailable</b><br>
-        <span id="wsDegradedBody">The project data, tree, inspector, issues and history stay usable.</span></div>
+        <div><b id="wsDegradedTitle">محرّك العرض غير متاح</b><br>
+        <span id="wsDegradedBody">بيانات المشروع والشجرة والفاحص والملاحظات والمراجعات تبقى صالحة للاستعمال.</span></div>
       </div>
     </section>
 
-    <aside class="ws-pane right" id="wsInspPane" aria-label="Inspector">
+    <aside class="ws-pane right" id="wsInspPane" aria-label="الفاحص">
       <div class="ws-grab" aria-hidden="true"></div>
-      <h3 id="wsInspTitle">Inspector</h3>
+      <h3 id="wsInspTitle">الفاحص</h3>
       <div class="ws-scroll" id="wsInsp"></div>
     </aside>
   </div>
 
   <div class="ws-status" role="status" aria-live="polite">
-    <span data-ws="status-rev"><i id="wsLblRev">rev</i> <b id="wsStRev">—</b></span>
-    <span data-ws="status-level"><i id="wsLblLevel">level</i> <b id="wsStLevel">All</b></span>
-    <span data-ws="status-mode"><i id="wsLblMode">mode</i> <b id="wsStMode">VIEW</b></span>
-    <span data-ws="status-nav"><i id="wsLblNav">nav</i> <b id="wsStNav">ORBIT</b></span>
-    <span class="ws-pill" id="wsStSaved">unsaved</span>
-    <span class="ws-pill err" id="wsStErr">0 errors</span>
-    <span class="ws-pill warn" id="wsStWarn">0 warnings</span>
-    <span class="ws-pill info" id="wsStInfo">0 info</span>
-    <span class="ws-pill" id="wsStPreview">no preview</span>
+    <span data-ws="status-rev"><i id="wsLblRev">مراجعة</i> <b id="wsStRev" lang="en">—</b></span>
+    <span data-ws="status-level"><i id="wsLblLevel">الدور</i> <b id="wsStLevel">الكل</b></span>
+    <span data-ws="status-mode"><i id="wsLblMode">الوضع</i> <b id="wsStMode" lang="en">VIEW</b></span>
+    <span data-ws="status-nav"><i id="wsLblNav">التنقّل</i> <b id="wsStNav" lang="en">ORBIT</b></span>
+    <span class="ws-pill" id="wsStSaved">غير مُصدَّر</span>
+    <span class="ws-pill err" id="wsStErr">0 أخطاء</span>
+    <span class="ws-pill warn" id="wsStWarn">0 تحذيرات</span>
+    <span class="ws-pill info" id="wsStInfo">0 معلومات</span>
+    <span class="ws-pill" id="wsStPreview">لا معاينة</span>
     <span class="ws-sp"></span>
-    <span data-ws="compliance"><i id="wsLblCompliance">compliance</i> <b id="wsStCompliance">NOT_EVALUATED</b></span>
+    <span data-ws="compliance"><i id="wsLblCompliance">المطابقة</i> <b id="wsStCompliance" lang="en">NOT_EVALUATED</b></span>
   </div>
 </div>
 
-<div class="ws-modal" id="wsModal" role="dialog" aria-modal="true" aria-labelledby="wsModalTitle">
+<div class="ws-modal" id="wsModal" role="dialog" aria-modal="true" aria-labelledby="wsModalTitle" lang="ar" dir="rtl">
   <div class="ws-card">
     <h2 id="wsModalTitle">—</h2>
     <div class="sub" id="wsModalSub"></div>
@@ -609,7 +609,7 @@
     <div class="ws-actions" id="wsModalActions"></div>
   </div>
 </div>
-<div class="ws-toasts" id="wsToasts" aria-live="polite" aria-atomic="false"></div>
+<div class="ws-toasts" id="wsToasts" aria-live="polite" aria-atomic="false" lang="ar" dir="rtl"></div>
 
 <!-- ===== END ACS WORKSPACE DOM ===== -->
 <!-- ===== ACS RENDER DOM (generated) ===== -->
