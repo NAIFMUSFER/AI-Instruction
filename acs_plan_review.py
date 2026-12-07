@@ -959,12 +959,15 @@ class PlanWorkspace:
         # a plan read from the owner's file that no drawn door reaches, block.
         # #6: a stair room too small for its stair, or a flight drawn narrower, is told.
         # Round 6: a back yard the brief asked for with no ground-floor door onto it is told.
+        # Review 52: a ramp whose written slope its drawn run and rise do not give is told.
         if not geometry_issues:
             from acs_residential_access import entry_findings
             from acs_life_safety import stair_advisories
             from acs_plot_rules import back_yard_note
+            from acs_site_features import slope_notes
             issues.extend(entry_findings(model, transcription))
-            advisories = advisories + stair_advisories(model) + back_yard_note(model, rev.brief)
+            advisories = (advisories + stair_advisories(model) + back_yard_note(model, rev.brief)
+                          + slope_notes(model.get("site")))
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.
         # Malformed geometry already blocks; the dwelling is then not read.
