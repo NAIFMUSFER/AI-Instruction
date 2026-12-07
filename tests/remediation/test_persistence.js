@@ -376,6 +376,40 @@ console.log('\n== §14 — الصفحة المشحونة تُعلن الحفظ �
       && page.indexOf('cannot be undone')>=0);
 })();
 
+console.log('\n== §13c — مراجعة 12: سطر الحفظ يسمّي ما حُفظ، المثال أو مسودة الزائر ==');
+(function(){
+  const ex=P.statusLabel('SAVED','example'), dr=P.statusLabel('SAVED','draft');
+  chk('the saved example is named as the example',
+      ex.ar.indexOf('المثال')>=0 && ex.ar.indexOf('محفوظ محلياً على هذا الجهاز')>=0, ex.ar);
+  chk("the visitor's own saved work is named as his draft",
+      dr.ar.indexOf('مسودتك')>=0 && dr.ar.indexOf('محفوظ محلياً على هذا الجهاز')>=0, dr.ar);
+  chk('a named saved line still opens with the plain saved words',
+      [ex,dr].every(L=>L.ar.indexOf(P.statusLabel('SAVED').ar)===0
+        && L.en.indexOf(P.statusLabel('SAVED').en)===0));
+  chk('the example and the draft read differently', ex.ar!==dr.ar && ex.en!==dr.en);
+  chk('saving is named too, and still differs from saved',
+      P.statusLabel('SAVING','draft').ar.indexOf('مسودتك')>=0
+      && P.statusLabel('SAVING','draft').ar!==dr.ar
+      && P.statusLabel('SAVING','example').ar.indexOf('المثال')>=0);
+  chk('a named label keeps its state and tone',
+      dr.key==='SAVED' && dr.tone===P.statusLabel('SAVED').tone);
+  chk('failures and other states keep their plain words',
+      ['IDLE','FAILED','RECOVERED','QUOTA'].every(k=>
+        P.statusLabel(k,'draft').ar===P.statusLabel(k).ar
+        && P.statusLabel(k,'example').ar===P.statusLabel(k).ar));
+  chk('no subject, or an unknown one, keeps the plain label',
+      P.statusLabel('SAVED',null).ar===P.statusLabel('SAVED').ar
+      && P.statusLabel('SAVED','toString').ar===P.statusLabel('SAVED').ar);
+  ['example','draft'].forEach(s=>['SAVING','SAVED'].forEach(k=>{
+    const L=P.statusLabel(k,s);
+    chk(k+' for the '+s+' claims nothing about a cloud or a server',
+        P.assertNoCloudClaim(L.ar+' '+L.en).ok===true);
+  }));
+  chk("the visitor's bar asks the guest page what it saves",
+      LOAD.wiringBlock().indexOf('guestWorkspace?.savedSubject?.()')>=0
+      && LOAD.wiringBlock().indexOf('P.statusLabel(key, subject)')>=0);
+})();
+
 /* §15 — مراجعة 40: كان الحفظ التلقائي يحفظ بصمة النموذج قبل أن تنجح الكتابة، فلا يُعاد
    حفظ ما فشل حتى يتغيّر النموذج، ولا تُحفظ الملاحظات ولا نص الطلب وحدهما. */
 async function autosaveChecks(){

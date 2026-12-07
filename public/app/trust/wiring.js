@@ -151,7 +151,10 @@ function pSetStatus(key){
   const L=P.statusLabel(key);
   const guestLabel=$('guestSaveStatus');
   if(guestLabel && !window.ACS.guestRecoveryPending && window.ACS.guestRecoveryReadable){
-    guestLabel.textContent=L.ar;
+    // Review 12: the visitor's bar says what is saved, the example or his own draft.
+    let subject=null;
+    try{ subject=window.ACS.guestWorkspace?.savedSubject?.()||null; }catch(e){ subject=null; }
+    guestLabel.textContent=P.statusLabel(key, subject).ar;
     const download=$('guestDownload');
     if(download) download.hidden=key!=='FAILED' && key!=='QUOTA';
   }

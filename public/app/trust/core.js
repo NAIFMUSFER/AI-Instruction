@@ -107,9 +107,26 @@ const P_STATUS={
           ar:'مساحة التخزين المحلية ممتلئة — لم يُكتب سجلّ جديد، والسجلّ السليم الأخير لم يُمَس',
           en:'Local storage is full — no new record was written and the last good record was not touched'}
 };
-function statusLabel(key){
+/* Review 12: the visitor's bar names what is being saved. In the visitor's own scope the
+   example and the visitor's design share one draft, so a bare «محفوظ محلياً» beside a
+   refused description read as the visitor's own work saved. subject: 'example' (the
+   example as it was drawn) or 'draft' (anything of the visitor's own); otherwise the
+   plain label. */
+const P_SUBJECT_STATUS={
+  example:{SAVING:{ar:'جارٍ حفظ المثال التجريبي محلياً على هذا الجهاز…',
+                   en:'Saving the example locally on this device…'},
+           SAVED: {ar:'محفوظ محلياً على هذا الجهاز · المثال التجريبي',
+                   en:'saved locally on this device · the example'}},
+  draft:  {SAVING:{ar:'جارٍ حفظ مسودتك محلياً على هذا الجهاز…',
+                   en:'Saving your draft locally on this device…'},
+           SAVED: {ar:'محفوظ محلياً على هذا الجهاز · مسودتك',
+                   en:'saved locally on this device · your draft'}}
+};
+function statusLabel(key, subject){
   const s=P_STATUS[key]||P_STATUS.IDLE;
-  return {key:s.key, tone:s.tone, ar:s.ar, en:s.en};
+  const named=(Object.prototype.hasOwnProperty.call(P_SUBJECT_STATUS,subject)
+    &&P_SUBJECT_STATUS[subject][s.key])||null;
+  return {key:s.key, tone:s.tone, ar:named?named.ar:s.ar, en:named?named.en:s.en};
 }
 
 /* Review 40: the autosave decision, kept pure here. Everything a save writes that the
