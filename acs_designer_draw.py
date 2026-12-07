@@ -138,6 +138,51 @@ def _cut(a, b, holes):
     return RF._subtract(a, b, [(max(a, h0), min(b, h1)) for h0, h1 in holes if h1 > a + TOL and h0 < b - TOL])
 
 
+def _sharing(spans):
+    """For each span (u0, u1) along a wall, the indexes of the spans it shares a
+    stretch with, itself among them, directly or through another (in order)."""
+    parent = list(range(len(spans)))
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for i, (a, b) in enumerate(spans):
+        for j in range(i):
+            if min(b, spans[j][1]) - max(a, spans[j][0]) > TOL:
+                parent[root(i)] = root(j)
+    groups = {}
+    for i in range(len(spans)):
+        groups.setdefault(root(i), []).append(i)
+    return [groups[root(i)] for i in range(len(spans))]
+
+
+def _stacked_pieces(group, height):
+    """The wall pieces (u0, u1, y0, y1) around openings ((u0, u1), (sill, head))
+    that share a stretch of wall (a window over another, a fanlight over a door):
+    under, between and over each one's own sill and head, never across another
+    (review 90). acs_compiler.wall_solids cuts the exported model alike."""
+    eps = 1e-6
+    stops = sorted({v for (u0, u1), _ in group for v in (u0, u1)})
+    runs = []
+    for p, q in zip(stops, stops[1:]):
+        if q - p <= eps:
+            continue
+        pieces, y = [], 0.0
+        for lo, hi in sorted(h for (u0, u1), h in group if u0 <= p + eps and u1 >= q - eps):
+            if lo > y:
+                pieces.append((y, lo))
+            y = max(y, hi)
+        if y < height:
+            pieces.append((y, height))
+        if runs and runs[-1][2] == pieces and abs(runs[-1][1] - p) <= eps:
+            runs[-1][1] = q
+        else:
+            runs.append([p, q, pieces])
+    return [(p, q, y0, y1) for p, q, pieces in runs for y0, y1 in pieces]
+
+
 def _text(value, limit=60):
     return " ".join(str(value or "").split())[:limit]
 
@@ -1667,11 +1712,20 @@ def build_model(design, camera_rooms=()):
 
             for u0, u1 in _cut(a, b, [(o["a"], o["b"]) for o in holes]):
                 put(u0, u1, elev, elev + height)
-            for o in holes:
-                u0, u1 = max(a, o["a"]), min(b, o["b"])
+            spans = [(max(a, o["a"]), min(b, o["b"])) for o in holes]
+            sharing, done = _sharing(spans), set()
+            for k, o in enumerate(holes):
+                u0, u1 = spans[k]
                 sill, head = min(o["sill"], height), min(o["head"], height)
-                put(u0, u1, elev, elev + sill)
-                put(u0, u1, elev + head, elev + height)
+                if len(sharing[k]) == 1:
+                    put(u0, u1, elev, elev + sill)
+                    put(u0, u1, elev + head, elev + height)
+                elif sharing[k][0] not in done:   # one over another: cut together, each by its own sill and head
+                    done.add(sharing[k][0])
+                    group = [(spans[j], (min(holes[j]["sill"], height), min(holes[j]["head"], height)))
+                             for j in sharing[k]]
+                    for p, q, y0, y1 in _stacked_pieces(group, height):
+                        put(p, q, elev + y0, elev + y1)
                 if o["kind"] == "window":
                     put(u0, u1, elev + sill, elev + head, "glass", 0.04)
                 elif o["kind"] == "door" and o["a"] >= w["a"] - TOL and o["a"] < w["b"]:

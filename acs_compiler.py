@@ -584,30 +584,79 @@ class Builder:
 # ---------------------------------------------------------------------------
 # بناء الجدران مع فتحات الأبواب/النوافذ
 # ---------------------------------------------------------------------------
+_STACK_EPS = 1e-6
+
+
+def wall_solids(u0, u1, H, openings):
+    """The solid pieces (a, b, bottom, top) of a wall from u0 to u1, H high, around
+    its openings (u centre, width, bottom, top), heights above the wall's foot.
+
+    Each opening is cut by its own sill and head. Openings that share a stretch of
+    the wall (a window over another, a fanlight over a door: review 90) are cut
+    together, so the piece under one never fills the other. Apart, each opening
+    gives exactly its own sill and head pieces, as before. Twin of wallOpenings
+    in public/app/core/viewer.js."""
+    segs = []
+    for uc, w, bottom, top in openings:
+        if w > 0:
+            segs.append((max(u0, uc - w / 2.0), min(u1, uc + w / 2.0), bottom, top))
+    segs.sort(key=lambda s: s[0])
+    groups = []                                   # openings that overlap along the wall
+    reach = u0
+    for s in segs:
+        if groups and s[0] < reach - _STACK_EPS:
+            groups[-1].append(s)
+        else:
+            groups.append([s])
+        reach = max(reach, s[1])
+    cursor, solids = u0, []
+    for group in groups:
+        if len(group) == 1:
+            a, b, bottom, top = group[0]
+            if a > cursor:
+                solids.append((cursor, a, 0.0, H))
+            if bottom > 0:                        # أسفل الفتحة (جلسة نافذة)
+                solids.append((a, b, 0.0, bottom))
+            if top < H:                           # أعلى الفتحة (عتب)
+                solids.append((a, b, top, H))
+            cursor = max(cursor, b)
+            continue
+        start, end = group[0][0], max(s[1] for s in group)
+        if start > cursor:
+            solids.append((cursor, start, 0.0, H))
+        stops = sorted({min(max(v, start), end) for s in group for v in s[:2]})
+        runs = []                                 # [p, q, pieces]: one stretch cut alike
+        for p, q in zip(stops, stops[1:]):
+            if q - p <= _STACK_EPS:
+                continue
+            spans = sorted((min(H, max(0.0, s[2])), min(H, s[3])) for s in group
+                           if s[0] <= p + _STACK_EPS and s[1] >= q - _STACK_EPS)
+            pieces, y = [], 0.0
+            for lo, hi in spans:
+                if lo > y:
+                    pieces.append((y, lo))
+                y = max(y, hi)
+            if y < H:
+                pieces.append((y, H))
+            if runs and runs[-1][2] == pieces and abs(runs[-1][1] - p) <= _STACK_EPS:
+                runs[-1][1] = q
+            else:
+                runs.append([p, q, pieces])
+        for p, q, pieces in runs:
+            solids.extend((p, q, lo, hi) for lo, hi in pieces)
+        cursor = max(cursor, end)
+    if cursor < u1:
+        solids.append((cursor, u1, 0.0, H))
+    return solids
+
+
 def wall_with_openings(bld, axis, fixed, u0, u1, y0, H, t, openings, layer, fkey, room, tag,
                        wall_mat="wall"):
     """
     axis='x' جدار يمتد على X عند z=fixed ؛ axis='z' عند x=fixed.
     openings: قائمة (u_center, width, bottom, top)  (u على طول الجدار)
     """
-    L = u1 - u0
-    segs = sorted([o for o in openings if o[1] > 0], key=lambda o: o[0])
-    cursor = u0
-    solids = []  # (a, b) فراغات ممتلئة بكامل الارتفاع
-    for (uc, w, bottom, top) in segs:
-        a = max(u0, uc - w/2.0); b = min(u1, uc + w/2.0)
-        if a > cursor:
-            solids.append((cursor, a, y0, y0+H))
-        # أسفل الفتحة (جلسة نافذة)
-        if bottom > 0:
-            solids.append((a, b, y0, y0+bottom))
-        # أعلى الفتحة (عتب)
-        if (y0+top) < (y0+H):
-            solids.append((a, b, y0+top, y0+H))
-        cursor = max(cursor, b)
-    if cursor < u1:
-        solids.append((cursor, u1, y0, y0+H))
-
+    solids = [(a, b, y0 + yb, y0 + yt) for a, b, yb, yt in wall_solids(u0, u1, H, openings)]
     for k, (a, b, yb, yt) in enumerate(solids):
         w = b - a; h = yt - yb
         if w <= 0.001 or h <= 0.001:
@@ -1548,7 +1597,10 @@ def _room_offsets(rooms, base_y, defaults):
 
 
 def _overlaps(opening, others):
-    return any(abs(opening[0] - o[0]) < (opening[1] + o[1]) / 2.0 - LINE_TOL for o in others)
+    """True when one of others already cuts this opening: they overlap along the
+    wall and in height. One above another (review 90) is two openings."""
+    return any(abs(opening[0] - o[0]) < (opening[1] + o[1]) / 2.0 - LINE_TOL
+               and min(opening[3], o[3]) - max(opening[2], o[2]) > LINE_TOL for o in others)
 
 
 def _line_openings(rooms, offsets):

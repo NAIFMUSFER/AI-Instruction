@@ -527,17 +527,52 @@ function edgeGeom(edge, rect){const[x,z,w,d]=rect; edge=normEdge(edge);
 function openU(edge,rect,off){const[x,z]=rect; edge=normEdge(edge);
   return (edge==='N'||edge==='S')?x+off:z+off;}
 
-function wallOpenings(group,axis,fixed,u0,u1,y0,H,t,openings,fkey,room,tag,tint,glass){
-  const segs=openings.filter(o=>o[1]>0).sort((a,b)=>a[0]-b[0]);
-  const solids=[]; let cur=u0;
-  for(const[uc,w,bottom,top]of segs){
-    const a=Math.max(u0,uc-w/2), b=Math.min(u1,uc+w/2);
-    if(a>cur) solids.push([cur,a,y0,y0+H]);
-    if(bottom>0) solids.push([a,b,y0,y0+bottom]);
-    if(y0+top<y0+H) solids.push([a,b,y0+top,y0+H]);
-    cur=Math.max(cur,b);
+/* The solid pieces [a,b,bottom,top] of a wall around its openings, each cut by its
+   own sill and head. Openings sharing a stretch of the wall (a window over another,
+   a fanlight over a door: review 90) are cut together, so the piece under one never
+   fills the other; apart, each gives its own sill and head pieces as before.
+   Twin of acs_compiler.wall_solids. */
+function wallSolids(u0,u1,H,openings){
+  const EPS=1e-6;
+  const segs=openings.filter(o=>o[1]>0).map(([uc,w,bottom,top])=>
+    [Math.max(u0,uc-w/2),Math.min(u1,uc+w/2),bottom,top]).sort((p,q)=>p[0]-q[0]);
+  const groups=[]; let reach=u0;
+  for(const s of segs){
+    if(groups.length&&s[0]<reach-EPS) groups[groups.length-1].push(s); else groups.push([s]);
+    reach=Math.max(reach,s[1]);
   }
-  if(cur<u1) solids.push([cur,u1,y0,y0+H]);
+  const solids=[]; let cur=u0;
+  for(const g of groups){
+    if(g.length===1){
+      const[a,b,bottom,top]=g[0];
+      if(a>cur) solids.push([cur,a,0,H]);
+      if(bottom>0) solids.push([a,b,0,bottom]);
+      if(top<H) solids.push([a,b,top,H]);
+      cur=Math.max(cur,b); continue;
+    }
+    const start=g[0][0], end=Math.max(...g.map(s=>s[1]));
+    if(start>cur) solids.push([cur,start,0,H]);
+    const stops=[...new Set(g.flatMap(s=>[s[0],s[1]]).map(v=>Math.min(Math.max(v,start),end)))].sort((p,q)=>p-q);
+    const runs=[];
+    for(let i=0;i+1<stops.length;i++){
+      const p=stops[i],q=stops[i+1]; if(q-p<=EPS) continue;
+      const spans=g.filter(s=>s[0]<=p+EPS&&s[1]>=q-EPS)
+        .map(s=>[Math.min(H,Math.max(0,s[2])),Math.min(H,s[3])]).sort((m,n)=>m[0]-n[0]||m[1]-n[1]);
+      const pieces=[]; let y=0;
+      for(const[lo,hi]of spans){ if(lo>y) pieces.push([y,lo]); y=Math.max(y,hi); }
+      if(y<H) pieces.push([y,H]);
+      const last=runs[runs.length-1];
+      if(last&&Math.abs(last[1]-p)<=EPS&&JSON.stringify(last[2])===JSON.stringify(pieces)) last[1]=q;
+      else runs.push([p,q,pieces]);
+    }
+    for(const[p,q,pieces]of runs) for(const[lo,hi]of pieces) solids.push([p,q,lo,hi]);
+    cur=Math.max(cur,end);
+  }
+  if(cur<u1) solids.push([cur,u1,0,H]);
+  return solids;
+}
+function wallOpenings(group,axis,fixed,u0,u1,y0,H,t,openings,fkey,room,tag,tint,glass){
+  const solids=wallSolids(u0,u1,H,openings).map(([a,b,yb,yt])=>[a,b,y0+yb,y0+yt]);
   solids.forEach(([a,b,yb,yt],k)=>{
     const w=b-a,h=yt-yb; if(w<=0.002||h<=0.002)return;
     const cu=(a+b)/2,cy=(yb+yt)/2;
