@@ -602,6 +602,42 @@ if (!fs.existsSync(PROBE)) {
   }
 }
 
+console.log('\n== §10b — THE PROBE NEVER CLAIMS "BLOCKED" FOR WHAT IT DID NOT '
+  + 'MEASURE ==');
+/* كان حكم المِسبار يطبع «all eight attack classes BLOCKED» ويخرج 0 والصنوف
+   الثمانية كلّها NOT VERIFIED. الحكم الآن دالّة صرفة تُختبر هنا بلا متصفّح. */
+{
+  const PV = require(_np.join(HERE, 'csp_browser_probe.js'));
+  const all = v => PV.ATTACK_KEYS.reduce((o, k) => { o[k] = v; return o; }, {});
+  const none = PV.probeVerdict(all('NOT VERIFIED'), 0);
+  chk('every attack NOT VERIFIED → the probe fails (non-zero exit)',
+      !none.ok && none.exitCode !== 0, JSON.stringify(none));
+  chk('… and says NOT VERIFIED, never "BLOCKED"',
+      /NOT VERIFIED/.test(none.headline) && !/BLOCKED/.test(none.headline),
+      none.headline);
+  const one = all('BLOCKED'); one.blob_script = 'NOT VERIFIED';
+  const v1 = PV.probeVerdict(one, 0);
+  chk('one attack NOT VERIFIED, seven BLOCKED → still a failure naming it',
+      !v1.ok && v1.exitCode !== 0 && /blob_script/.test(v1.headline),
+      v1.headline);
+  const missing = all('BLOCKED'); delete missing.eval;
+  chk('an attack with no recorded result counts as NOT VERIFIED',
+      PV.probeVerdict(missing, 0).unverified.join() === 'eval');
+  const okv = PV.probeVerdict(all('BLOCKED'), 0);
+  chk('all eight measured BLOCKED and a clean boot → exit 0 and the success line',
+      okv.ok && okv.exitCode === 0 && /all eight attack classes BLOCKED/
+        .test(okv.headline), JSON.stringify(okv));
+  const ex = all('BLOCKED'); ex.eval = 'EXECUTED';
+  const vx = PV.probeVerdict(ex, 0);
+  chk('an EXECUTED attack keeps its existing FAILED verdict',
+      !vx.ok && vx.exitCode === 1 && /policy does not hold/.test(vx.headline)
+        && vx.executed.join() === 'eval', vx.headline);
+  const vb = PV.probeVerdict(all('BLOCKED'), 2);
+  chk('boot violations keep their existing FAILED verdict',
+      !vb.ok && vb.exitCode === 1 && /policy does not hold/.test(vb.headline),
+      vb.headline);
+}
+
 console.log('\n== §11 — THE GATE IS NOT VACUOUS (mutation testing on the real '
   + 'policy) ==');
 /* حارس لا يسقط أبداً ليس حارساً. كل طفرة أدناه مشتقّة من السياسة الحقيقية
