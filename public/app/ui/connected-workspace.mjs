@@ -750,10 +750,20 @@ function approvalBlocker(){
 }
 // Owner journey J3-2: an approved version offered «اعتماد المخطط» again with an
 // unticked box. The version on screen that is approved says so, with its date.
-function approvedNote(row){
+// Review 24: an approved version that is not the latest one says so, and that it is read
+// only, with the newer version's number; the latest keeps its line as before.
+function approvedNote(row,head=true){
   const at=row?.approved_at?new Date(row.approved_at):null;let date='';
   if(at&&!Number.isNaN(at.getTime()))try{date=at.toLocaleDateString('ar',{day:'numeric',month:'long',year:'numeric'});}catch(e){date=at.toISOString().slice(0,10);}
-  return 'هذه النسخة معتمدة'+(date?' بتاريخ '+date:'')+'، اعتمادًا تخطيطيًا فقط. أي تعديل عليها يُنشئ مسودة جديدة تُعتمد وحدها.';
+  const approved='هذه النسخة معتمدة'+(date?' بتاريخ '+date:'');
+  if(head)return approved+'، اعتمادًا تخطيطيًا فقط. أي تعديل عليها يُنشئ مسودة جديدة تُعتمد وحدها.';
+  const history=Array.isArray(state?.history)?state.history:[],index=history.indexOf(row);
+  const later=r=>Number.isInteger(r.version)&&Number.isInteger(row.version)?r.version>row.version:history.indexOf(r)>index;
+  const named=r=>Number.isInteger(r?.version)?' (V'+r.version+')':'';
+  const newer=history.filter(r=>r!==row&&r.state==='APPROVED'&&later(r)).pop();
+  return approved+(newer?'، لكنها ليست أحدث نسخة معتمدة'+(named(newer)?' (أحدثها V'+newer.version+')':'')
+    :'، وبعدها مسودة أحدث'+named(history.find(r=>r.revision_id===state?.head))+' لم تُعتمد')
+    +'. هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.';
 }
 function graderVerdict(){
   const g=state?.authority?.grader;
@@ -764,9 +774,9 @@ function syncApproval() {
   if(!root)return;
   const loaded=loadedRevisionSelected(),head=headRevisionSelected();
   const approvedRow=loaded?state?.history?.find(v=>v.revision_id===state.revision_id&&v.state==='APPROVED'):null;
-  const blocker=approvedRow?{text:approvedNote(approvedRow)}:approvalBlocker();
+  const blocker=approvedRow?{text:approvedNote(approvedRow,head)}:approvalBlocker();
   $('cwApprovalNote').textContent=blocker.text;
-  $('cwApproveTitle').textContent=approvedRow?'النسخة المعتمدة':'اعتماد المخطط';
+  $('cwApproveTitle').textContent=approvedRow?(head?'النسخة المعتمدة':'نسخة معتمدة سابقة'):'اعتماد المخطط';
   $('cwApproveConfirmRow').hidden=$('cwApprove').hidden=!!approvedRow;
   const approveText=$('cwApproveConfirm').nextSibling;if(approveText)approveText.textContent=state?.authority?.source_transcription===true?TRANSCRIPTION.confirm:TRANSCRIPTION.concept;
   const roofFix=$('cwApprovalFix');
