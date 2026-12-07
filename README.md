@@ -743,6 +743,28 @@ instead of calling the backend. Guest mode works there unchanged.
 **NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED:** no deploy was performed or
 observed from this sandbox. There is no network egress here.
 
+### Database — Supabase migrations
+
+`supabase/migrations/` holds the schema, its policies and functions. CI applies
+every file, in file-name order, to a disposable local PostgreSQL only
+(`.github/workflows/production-supabase-plan-store.yml`). No workflow migrates
+production; each migration is applied there separately, by hand.
+
+Production's migration history (`supabase_migrations.schema_migrations`) records
+each migration under the version stamped when it was applied there, not under
+the timestamp prefix of its file here. The names are the same and the schema
+matches (review 16, 2026-12-07: no drift), but most versions differ:
+`20260912_acs_plan_store_v2.sql` is recorded as `20261126101937`, and a few were
+applied in a different order than their files sort. Therefore:
+
+- To tell whether a migration is applied, look for its **name** (the file name
+  after the prefix) in that history. A version missing from the history does
+  not mean the migration is missing.
+- Never re-apply a migration because its stamp is not there, and do not rewrite
+  the history's versions to match these files.
+- A new migration still takes a prefix later than the newest file here;
+  production records it under its own apply time.
+
 ---
 
 ## 16. Security model
