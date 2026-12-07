@@ -1,3 +1,4 @@
+-- Applied to production (Supabase) on 2026-12-07 by the general manager, before this branch merged.
 -- Review 65 (2026-12-07): any owner or editor of a project could store any
 -- object under <project>/<job>/ in acs-design-files, the manifest.json of a
 -- design included. A copy finds a manifest there complete and the reads trust
