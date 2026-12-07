@@ -1368,11 +1368,28 @@ def _value_of(row):
 
 
 def _changes(new, row):
-    """Whether a request's row asks other than ``row``: its value, or for docks the
-    counts by use it states («اجعلها 3 للاستلام و1 للشحن» of four docks)."""
+    """Whether a request's row asks other than ``row``: its value, for a room size the
+    basis it says (review 30: «اجعل المطبخ 5.75 × 5.50 م على محاور الجدران» of a clear
+    5.75 × 5.50 changed nothing, the numbers being equal), or for docks the counts by
+    use it states («اجعلها 3 للاستلام و1 للشحن» of four docks)."""
     if _value_of(new) != _value_of(row):
         return True
+    if row.get("metric") == "stated_room_size_m" and new.get("basis_said"):
+        return new.get("basis", "clear") != (row.get("basis") if row.get("basis") in BASIS_AR else "clear")
     return row.get("metric") == "stated_dock_count" and bool(dock_uses(new)) and dock_uses(new) != dock_uses(row)
+
+
+# A size the request says is clear in words («صافي بين التشطيبات»، «صافيًا»), over plain()
+# text: with the same numbers, a centreline row then becomes clear. A size said without
+# a basis keeps the row's basis when its numbers do not change.
+_CLEAR_SAID = re.compile(r"(?<!\w)(?:ال)?صاف(?:ي|يا|يه|ين)?(?!\w)|بين\s+(?:ال)?(?:تشطيبات|وجوه|اوجه)|\bclear\b")
+_NOT_A_CLEAR_SIZE = re.compile(r"(?:ليس|ليست|غير|لا|not|ارتفاع\S*(?:\s+داخلي)?)\s*$")     # «بارتفاع صافي 3 م»
+
+
+def _clear_said(low, start, end):
+    clause = re.split(r"[،؛\n]|\.(?!\d)", low[end:], maxsplit=1)[0]
+    text = low[start:end] + clause
+    return any(not _NOT_A_CLEAR_SIZE.search(text[max(0, m.start() - 16):m.start()]) for m in _CLEAR_SAID.finditer(text))
 
 
 def request_rows(text):
@@ -1386,6 +1403,9 @@ def request_rows(text):
             continue
         span = row.get("source_span") or {}
         end = len(normal(reader_text[:span.get("end", 0)])[0])
+        if row.get("metric") == "stated_room_size_m":
+            row["basis_said"] = row.get("basis") == "centreline" or _clear_said(
+                low, len(normal(reader_text[:span.get("start", 0)])[0]), end)
         to = _TO_SIZE.match(low, end)
         if to:
             a, b = float(to.group("a")), float(to.group("b"))

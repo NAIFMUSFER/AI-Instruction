@@ -97,6 +97,28 @@ class Convention(unittest.TestCase):
         self.assertEqual({r["basis"] for r in centre}, {"centreline"})
         self.assertEqual(len(sizes), len(centre))
 
+    def test_a_chat_edit_that_changes_only_the_basis_is_followed(self):
+        """Review 30: «اجعل المطبخ 5.75 × 5.50 م على محاور الجدران» of his clear 5.75 × 5.50
+        kitchen kept the clear row and listed no change, the numbers being equal."""
+        model, kitchen = villa(), "brief-room-size-m-4"
+        row = lambda rs: next(r for r in rs if r["id"] == kitchen)
+        mismatch = lambda rs, brief: [f["message"] for f in BC.check(model, rs, brief)[0] if f.get("requirement_id") == kitchen]
+        self.assertEqual(row(rows())["basis"], "clear")
+        self.assertTrue(mismatch(rows(), BRIEF), "drawn on the centrelines: 5.55 × 5.30 clear")
+        brief, after, changes = BC.follow_chat_request(model, model, BRIEF, rows(), "اجعل المطبخ ٥٫٧٥ × ٥٫٥٠ م على محاور الجدران")
+        self.assertEqual(changes, [("مقاس المطبخ", "5.75 × 5.5 م صافٍ بين الوجوه الداخلية للجدران", "5.75 × 5.5 م على محاور الجدران")])
+        self.assertEqual((row(after)["sides"], row(after)["basis"], row(after)["source_id"]), ([5.75, 5.5], "centreline", "chat:edit"))
+        self.assertEqual(mismatch(after, brief), [], "his centreline size is what is drawn")
+        # Back to clear, in words: the same numbers, the basis follows.
+        again, clear, changes = BC.follow_chat_request(model, model, brief, after, "اجعل المطبخ 5.75 × 5.50 م صافي بين التشطيبات")
+        self.assertEqual(changes, [("مقاس المطبخ", "5.75 × 5.5 م على محاور الجدران", "5.75 × 5.5 م صافٍ بين الوجوه الداخلية للجدران")])
+        self.assertEqual(row(clear)["basis"], "clear")
+        self.assertTrue(mismatch(clear, again))
+        # The same numbers with no basis said, or the basis it has, change nothing.
+        for request in ("اجعل المطبخ 5.75 × 5.50 م", "اجعل المطبخ 5.75 × 5.50 م بارتفاع صافي 3 م"):
+            self.assertEqual(BC.follow_chat_request(model, model, brief, after, request)[2], [], request)
+        self.assertEqual(BC.follow_chat_request(model, model, BRIEF, rows(), "اجعل المطبخ 5.75 × 5.50 م صافيًا")[2], [])
+
     def test_labels(self):
         self.assertEqual(RD.size_label(5.75, 5.5), "5.75 × 5.50")
         self.assertEqual(RD.size_label(5.75, 5.5, RD.CENTRELINE), "محوري 5.75 × 5.50")
