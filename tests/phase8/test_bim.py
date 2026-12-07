@@ -223,6 +223,33 @@ chk('a foot-based file resolves its conversion factor',
     stf['staging']['units']['length'] is not None
     and abs(stf['staging']['units']['length']['to_metre'] - 0.3048) < 1e-9,
     json.dumps(stf['staging']['units']['length']))
+# Review 61: the value of a converted unit is in its UnitComponent's unit, which may
+# not be the metre: an inch given as 25.4 millimetres is 0.0254 m, not 25.4 m.
+def _units_of(length_lines, unit_ref):
+    txt = LIB.wrap("#1=IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0);\n" + length_lines
+                   + "#5=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);\n"
+                   + "#6=IFCUNITASSIGNMENT((%s,#5));\n" % unit_ref)
+    return B.stage_import(txt, 'in.ifc', {}, None, AT)
+inch_mm = _units_of("#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n"
+                    "#3=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(25.4),#2);\n"
+                    "#4=IFCCONVERSIONBASEDUNIT(#1,.LENGTHUNIT.,'INCH',#3);\n", '#4')
+chk('an inch given in millimetres is 0.0254 m, not 25.4 m',
+    inch_mm['valid'] and abs(inch_mm['staging']['units']['length']['to_metre'] - 0.0254) < 1e-9,
+    json.dumps(inch_mm['staging']['units']['length'] if inch_mm.get('staging') else inch_mm['issues'][:2]))
+foot_in = _units_of("#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n"
+                    "#3=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(25.4),#2);\n"
+                    "#4=IFCCONVERSIONBASEDUNIT(#1,.LENGTHUNIT.,'INCH',#3);\n"
+                    "#7=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(12.),#4);\n"
+                    "#8=IFCCONVERSIONBASEDUNIT(#1,.LENGTHUNIT.,'FOOT',#7);\n", '#8')
+chk('a foot given in inches given in millimetres is 0.3048 m',
+    foot_in['valid'] and abs(foot_in['staging']['units']['length']['to_metre'] - 0.3048) < 1e-9,
+    json.dumps(foot_in['staging']['units']['length'] if foot_in.get('staging') else foot_in['issues'][:2]))
+odd = _units_of("#2=IFCSIUNIT(*,.LENGTHUNIT.,$,.GRAM.);\n"
+                "#3=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(25.4),#2);\n"
+                "#4=IFCCONVERSIONBASEDUNIT(#1,.LENGTHUNIT.,'INCH',#3);\n", '#4')
+chk('a converted unit whose value is in a unit that cannot be sized is refused, never guessed',
+    odd['valid'] is False and any(i['code'] == 'BIM_UNIT_INVALID' for i in odd['issues']),
+    json.dumps([i['code'] for i in odd['issues']][:3]))
 nounit = LIB.wrap("#1=IFCCARTESIANPOINT((0.,0.,0.));\n")
 stn = B.stage_import(nounit, 'n.ifc', {}, None, AT)
 chk('a file with no declared unit is refused, never defaulted',

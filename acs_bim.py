@@ -1285,6 +1285,36 @@ def _deref(step, v):
     return None
 
 
+SI_PREFIXES = {"MILLI": 0.001, "CENTI": 0.01, "DECI": 0.1, "KILO": 1000.0, None: 1.0}
+
+
+def _unit_factor(step, u, depth=0):
+    """The size of unit ``u`` in metres (a length) or radians (an angle): an SI
+    unit by its prefix, a converted unit by its value times the size of the unit
+    that value is in (review 61: an inch given as 25.4 MILLIMETRE is 0.0254 m, not
+    25.4 m). None when the unit cannot be sized."""
+    if not u or depth > 8:
+        return None
+    if u["type"] == "IFCSIUNIT":
+        if _enum(_arg(u, 3)) not in ("METRE", "RADIAN"):
+            return None
+        return SI_PREFIXES.get(_enum(_arg(u, 2)))
+    if u["type"] != "IFCCONVERSIONBASEDUNIT":
+        return None
+    mw = _deref(step, _arg(u, 3))
+    if not mw or mw["type"] != "IFCMEASUREWITHUNIT":
+        return None
+    val = _arg(mw, 0)
+    value = _num(val.value) if isinstance(val, _Typed) else _num(val)
+    if value is None:
+        return None
+    component = _arg(mw, 1)
+    if component is None:
+        return value           # no unit stated for the value: as read before
+    of = _unit_factor(step, _deref(step, component), depth + 1)
+    return None if of is None else value * of
+
+
 def resolve_units(step):
     """يستخرج الوحدات المُعلَنة. غياب الوحدة خلل مُصنَّف لا افتراض صامت."""
     issues = []
@@ -1304,8 +1334,7 @@ def resolve_units(step):
                 prefix = _enum(_arg(u, 2))
                 name = _enum(_arg(u, 3))
                 if kind == "LENGTHUNIT" and name == "METRE":
-                    factor = {"MILLI": 0.001, "CENTI": 0.01, "DECI": 0.1,
-                              "KILO": 1000.0, None: 1.0}.get(prefix)
+                    factor = SI_PREFIXES.get(prefix)
                     if factor is None:
                         issues.append(issue("BIM_UNIT_INVALID", "ERROR", "#%d" % u["id"],
                                             "unsupported length prefix %s" % prefix))
@@ -1317,14 +1346,7 @@ def resolve_units(step):
             elif u["type"] == "IFCCONVERSIONBASEDUNIT":
                 kind = _enum(_arg(u, 1))
                 nm = _arg(u, 2)
-                mw = _deref(step, _arg(u, 3))
-                factor = None
-                if mw and mw["type"] == "IFCMEASUREWITHUNIT":
-                    val = _arg(mw, 0)
-                    if isinstance(val, _Typed):
-                        factor = _num(val.value)
-                    else:
-                        factor = _num(val)
+                factor = _unit_factor(step, u)
                 nmu = str(nm).strip().upper() if isinstance(nm, str) else None
                 if kind == "LENGTHUNIT":
                     if factor is None or factor <= 0:
