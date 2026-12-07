@@ -597,8 +597,27 @@ _DELETE_REFUSALS = {
 # Once the projects are gone the account itself may still fail: said as it is
 # (review 2026-11-30, #14: the owner read that nothing was deleted).
 ACCOUNT_LEFT_MESSAGE = "حُذفت مشاريعك (%d)، وتعذّر حذف الحساب نفسه الآن. حاول حذف الحساب مرة أخرى بعد قليل."
+# Review 31: a project refused after others were already deleted said «لم يُحذف
+# شيء». It now says how many went, how many are left, that the account stays,
+# and why; deleting the account again resumes from the projects left.
+ACCOUNT_PARTLY_MESSAGE = "حُذف بعض مشاريعك (%d من %d)، ولم يُحذف الباقي (%d) ولا الحساب نفسه. %s"
+ACCOUNT_PARTLY_REASONS = {
+    "PROJECT_BUSY": "يوجد تصميم أو توليد جارٍ في أحد المشاريع الباقية. انتظر حتى ينتهي ثم احذف الحساب مرة أخرى.",
+    "AUTH_REQUIRED": "انتهت جلسة الدخول. سجّل الدخول مجددًا ثم احذف الحساب مرة أخرى.",
+}
+ACCOUNT_PARTLY_RETRY = "حاول حذف الحساب مرة أخرى بعد قليل."
 DEFAULT_PROJECT_NAME = "مشروعي"
 ACCOUNT_DELETE_CONFIRM = "delete-my-account"
+
+
+def _account_partly_deleted(refused: tuple[int, dict], deleted: int, owned: int) -> tuple[int, dict]:
+    """The refusal of one project, said with what the account's deletion already did."""
+    status, body = refused
+    error = dict(body.get("error") or {}) if isinstance(body, dict) else {}
+    error["message"] = ACCOUNT_PARTLY_MESSAGE % (deleted, owned, owned - deleted,
+                                                 ACCOUNT_PARTLY_REASONS.get(error.get("code"), ACCOUNT_PARTLY_RETRY))
+    return status, {"ok": False, "error": error, "account_deleted": False,
+                    "projects_deleted": deleted, "projects_left": owned - deleted}
 
 
 def _delete_refusal(status: int, payload: Any) -> tuple[int, dict]:
@@ -763,10 +782,10 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
             return _delete_refusal(503 if status < 400 else status, blockers)
         if blockers:
             return _delete_refusal(409, {"message": "ACS_ACCOUNT_HAS_DEPENDENCIES"})
-        for project_id in owned:
+        for deleted, project_id in enumerate(owned):
             refused = _delete_project_rows(token, project_id)
             if refused:
-                return refused
+                return _account_partly_deleted(refused, deleted, len(owned)) if deleted else refused
         status, done = _request("POST", "/rest/v1/rpc/acs_delete_my_account", payload={}, token=token)
         if status >= 400:
             code_status, refusal = _delete_refusal(status, done)
