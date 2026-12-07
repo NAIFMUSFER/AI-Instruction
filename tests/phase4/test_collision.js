@@ -82,7 +82,18 @@ if(plainWall){
   chk('the player cannot walk through a wall',
       r.allowed===false&&r.blocked_kind==='WALL');
   chk('the blocking obstacle is named', r.blocked_by===plainWall.obstacle_id);
-  chk('the query reports its candidate count', typeof r.candidate_count==='number'); }
+  chk('the query reports its candidate count', typeof r.candidate_count==='number');
+  /* review 44: a mode accepted in lower case is stored and checked as the declared
+     mode, so walking keeps its collision contract */
+  const lw=createRuntimeState(villa,'walk');
+  chk('a mode given as "walk" is stored as WALK', lw.navigation_mode==='WALK', lw.navigation_mode);
+  const r2=runtimeMoveQuery(villa,lw,pts[0],pts[1]);
+  chk('walking created as "walk" still cannot pass through a wall',
+      r2.allowed===false&&r2.blocked_kind==='WALL', r2.reason);
+  const raw=walkState(villa); raw.navigation_mode='walk';
+  const r3=runtimeMoveQuery(villa,raw,pts[0],pts[1]);
+  chk('a state holding "walk" is checked against the WALK contract',
+      r3.allowed===false&&r3.blocked_kind==='WALL', r3.reason); }
 
 console.log('\n== COLLISION: STRUCTURE BLOCKS ==');
 const col=clash.walkability.obstacles.filter(o=>o.kind==='COLUMN')[0];

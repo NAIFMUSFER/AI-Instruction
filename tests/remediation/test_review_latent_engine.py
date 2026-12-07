@@ -21,6 +21,7 @@ import acs_egress as EG  # noqa: E402
 import acs_navigation as NAV  # noqa: E402
 import acs_relations as REL  # noqa: E402
 import acs_rules as RU  # noqa: E402
+import acs_runtime as RT  # noqa: E402
 
 # The small office the phase-2 rule suite uses (tests/phase2/test_rules.js LONG).
 LONG = {"meta": {"type": "office"}, "site": {"w": 60, "d": 20}, "wall_h": 3, "wall_t": 0.2,
@@ -58,6 +59,46 @@ class RuleInputUnit(unittest.TestCase):
         rs, rule = RU.rule_by_id("TEST_ONLY.NUMERIC_MIN_001", None)
         res = RU.evaluate_rule(rule, self._door(0.85), {"evaluated_at": "T0"}, rs, None)
         self.assertEqual(res["status"], "FAIL")
+
+
+class RuntimeModeCase(unittest.TestCase):
+    """Review 44 (JS twin: tests/phase4/test_collision.js)."""
+
+    def test_lower_case_mode_is_stored_normalised(self):
+        st = RT.create_runtime_state({"defaults": {}}, "walk", None, [0, 0, 0])
+        self.assertEqual(st["navigation_mode"], "WALK")
+        self.assertEqual(st["issues"], [])
+
+    def test_move_check_uses_the_walk_contract(self):
+        # an empty scene: WALK needs a walkable surface and refuses; a mode that
+        # fell back to the default contract (collision off) would allow it
+        scene = {"defaults": {}, "spatial_index": None,
+                 "walkability": {"obstacles": [], "surfaces": [], "portals": []}}
+        st = RT.create_runtime_state(scene, "WALK", None, [0, 0, 0])
+        st["navigation_mode"] = "walk"
+        res = RT.move_query(scene, st, [0, 0, 0], [1, 0, 0])
+        self.assertFalse(res["allowed"])
+        self.assertNotEqual(res.get("reason"), "collision disabled by contract")
+
+
+class RuntimeIsolatePerLevel(unittest.TestCase):
+    """Review 72 (JS twin: tests/phase4/test_visibility.js)."""
+
+    def test_isolating_a_room_on_one_floor(self):
+        sp = "bld_0.typical.kitchen"
+        scene = {"defaults": {},
+                 "rooms": [{"runtime_room_id": "runtime:room:%s@%d" % (sp, i), "space_id": sp,
+                            "space_instance_id": "%s@%d" % (sp, i), "level_index": i} for i in (0, 1)],
+                 "objects": [{"runtime_object_id": "runtime:obj:door@%d" % i, "space_id": sp,
+                              "level_index": i, "discipline": "ARCHITECTURE"} for i in (0, 1)]
+                 + [{"runtime_object_id": "runtime:obj:nolevel", "space_id": sp,
+                     "level_index": None, "discipline": "ARCHITECTURE"}]}
+        st = RT.create_runtime_state(scene, None, None, [0, 0, 0])
+        RT.set_visibility(st, scene, "ISOLATE_ROOM", "runtime:room:%s@1" % sp)
+        vis = {o["runtime_object_id"]: o["visible"] for o in RT.effective_visibility(st, scene)["objects"]}
+        self.assertTrue(vis["runtime:obj:door@1"])
+        self.assertFalse(vis["runtime:obj:door@0"])
+        self.assertFalse(vis["runtime:obj:nolevel"])
 
 
 if __name__ == "__main__":
