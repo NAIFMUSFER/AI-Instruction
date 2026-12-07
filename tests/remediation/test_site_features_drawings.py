@@ -405,5 +405,53 @@ class SiteInTheIfcReceipt(unittest.TestCase):
         print("PASS: site.features counts the same way; a plot with nothing on it adds no site loss")
 
 
+class RampSlopeAgainstItsGeometry(unittest.TestCase):
+    """Review 52: «ميل 1:12» was printed on a ramp drawn 1.5 m long for a 0.6 m rise (1:2.5),
+    and the 3D and the IFC carried the same words over that geometry."""
+
+    @staticmethod
+    def site(run, slope="1:12", direction="E"):
+        return {"w": 20, "d": 25, "ground_level_m": -0.6, "features": [
+            {"id": "ramp_entry", "kind": "ramp", "name": "منحدر المدخل", "rect": [1, 1, run, 1.2],
+             "direction": direction, "from": -0.6, "to": 0.0, "slope": slope}]}
+
+    def test_the_measured_slope_is_printed_and_the_owner_is_told(self):
+        import acs_site_features as SITE
+        [ramp] = SITE.site_plan(self.site(1.5))
+        self.assertEqual((ramp["slope"], ramp["slope_stated"]), ("1:2.5", "1:12"))
+        [note] = SITE.slope_notes(self.site(1.5))
+        self.assertEqual((note["code"], note["severity"]), ("SITE_RAMP_SLOPE_MISMATCH", "advisory"))
+        for words in ("«منحدر المدخل»", "الميل المكتوب 1:12", "طوله 1.5 م وارتفاعه 0.6 م", "أي ميل 1:2.5",
+                      "لا يمنع ذلك الاعتماد"):
+            self.assertIn(words, note["message"])
+        draft = draft_of(villa(self.site(1.5)))
+        [entry] = [f for f in draft["site"]["features"] if f["kind"] == "ramp"]
+        self.assertEqual((entry["slope"], entry["label"]), ("1:2.5", "منحدر المدخل، ميل مقاس 1:2.5"))
+        ws = PlanLockWorkspace(verified)
+        rev = ws.propose(villa(self.site(1.5)), brief="ramp", requirements=[], expected_head=None, note="ramp slope")
+        review = ws.review(rev.id)
+        self.assertIn("SITE_RAMP_SLOPE_MISMATCH", [a["code"] for a in review.get("advisories", [])])
+        self.assertNotIn("SITE_RAMP_SLOPE_MISMATCH", [i["code"] for i in review["issues"]], "told, never blocking")
+
+    def test_a_ramp_drawn_at_its_written_slope_keeps_its_words(self):
+        import acs_site_features as SITE
+        # 7.2 m for 0.6 m is 1:12; 7 m (1:11.7) is within the tolerance; with no
+        # direction the run is unknown and the words stand.
+        for run, direction in ((7.2, "E"), (7.0, "E"), (1.5, None)):
+            with self.subTest(run=run, direction=direction):
+                site = self.site(run, direction=direction)
+                [ramp] = SITE.site_plan(site)
+                self.assertEqual(ramp["slope"], "1:12")
+                self.assertNotIn("slope_stated", ramp)
+                self.assertEqual(SITE.slope_notes(site), [])
+        [entry] = [f for f in draft_of(villa(self.site(7.2)))["site"]["features"] if f["kind"] == "ramp"]
+        self.assertEqual(entry["label"], "منحدر المدخل، ميل 1:12")
+        # No written slope: the measured one, as before.
+        site = self.site(1.5)
+        site["features"][0].pop("slope")
+        self.assertEqual(SITE.site_plan(site)[0]["slope"], "1:2.5")
+        self.assertEqual(SITE.slope_notes(site), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

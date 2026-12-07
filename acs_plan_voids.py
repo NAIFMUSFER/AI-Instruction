@@ -56,6 +56,10 @@ JOIN_ROLES = ('corridor', 'hall', 'entrance', 'foyer', 'lobby', 'living', 'famil
 # Rooms a store may open from, best first.
 HOST_ROLES = ('kitchen', 'corridor', 'hall', 'entrance', 'foyer', 'lobby', 'living', 'family_living', 'dining')
 CIRCULATION = ('corridor', 'hall', 'entrance', 'foyer', 'lobby')
+# A room's contents placed at x, z from its north-west corner (acs_compiler.build_room).
+PLACED = ('furniture', 'objects', 'points')
+# Contents sized or laid out from the room's own box or edges: a room holding them is not moved.
+LAID_OUT = ('racks', 'lanes', 'stations', 'docks')
 
 
 def _num(v):
@@ -194,6 +198,20 @@ def _contact(rect, box):
     return None
 
 
+def _movable(room, axis):
+    """Every item placed from the room's corner (acs_compiler.build_room) has its
+    own ``axis`` coordinate, and nothing is laid out from the room's own box."""
+    if any(room.get(key) for key in LAID_OUT):
+        return False
+    for key in PLACED:
+        items = room.get(key)
+        if items is None:
+            continue
+        if not isinstance(items, list) or not all(isinstance(i, dict) and _num(i.get(axis)) for i in items):
+            return False                            # an item centred by default would move
+    return True
+
+
 def _join(room, side, box):
     """``room`` grown over the void on its ``side``, or None when the two are not one rectangle."""
     x, z, w, d = _rect(room)
@@ -211,10 +229,17 @@ def _join(room, side, box):
         rect, drop = [x, z, w, d + bd], 'S'
     else:
         rect, drop, shift = [x, bz, w, d + bd], 'N', (('W', 'E'), bd)
-    if shift and (room.get('objects') or room.get('points')):
+    axis = 'x' if side == 'E' else 'z'
+    if shift and not _movable(room, axis):
         return None                                 # contents drawn from its corner would move
     grown = copy.deepcopy(room)
     grown['rect'] = [round(v, 6) for v in rect]
+    if shift:
+        # The corner moves back by the void's size: what is placed from it moves
+        # forward as much, so it stays where it was drawn (review 64).
+        for key in PLACED:
+            for item in grown.get(key) or []:
+                item[axis] = round(item[axis] + shift[1], 6)
     for key in ('doors', 'windows'):
         if not isinstance(room.get(key), list):
             continue

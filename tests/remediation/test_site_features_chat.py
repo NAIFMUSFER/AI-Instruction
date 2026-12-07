@@ -321,6 +321,43 @@ class Rules(unittest.TestCase):
                                                    candidate=building)
         self.assertEqual(revision.model['site']['garden'], out['site']['garden'])
 
+    def test_review_67_a_basement_pool_stays_indoors(self):
+        # The lowest level is a basement (kind, negative index or below grade): its
+        # gym's pool is an indoor pool, never moved to the garden.
+        def villa(levels):
+            return {'meta': {'type': 'villa'}, 'site': {'w': 30, 'd': 30}, 'levels': levels,
+                    'floors': {'ground': {'rooms': [{'id': 'living', 'name': 'صالة', 'role': 'living',
+                                                     'rect': [0, 0, 10, 10]}]},
+                               'basement': {'rooms': [{'id': 'gym', 'name': 'نادي رياضي', 'role': 'gym',
+                                                       'rect': [0, 1, 10, 8], 'objects': [
+                                                           {'id': 'private_pool', 'kind': 'pool', 'x': 3, 'z': 3,
+                                                            'w': 4, 'd': 2, 'depth_m': 1.2}]}]}}}
+        ground = {'index': 0, 'template': 'ground', 'elevation': 0}
+        for label, levels in (
+                ('kind and negative index', [ground, {'index': -1, 'template': 'basement', 'kind': 'basement',
+                                                      'elevation': -3.2}]),
+                ('index 0 below a ground at index 1', [{'index': 0, 'template': 'basement', 'kind': 'basement',
+                                                        'elevation': -3.2}, dict(ground, index=1)]),
+                ('elevation alone', [dict(ground, index=1), {'index': 0, 'template': 'basement', 'elevation': -3.2}])):
+            with self.subTest(label):
+                building = villa(levels)
+                self.assertEqual(A.ground_template(building), 'ground')
+                self.assertIs(A.lift_outdoor(building), building)
+        # Only basements: no floor holds the garden.
+        self.assertIsNone(A.ground_template(villa([{'index': -1, 'template': 'basement', 'kind': 'basement'}])))
+        # The basement test is the zoning check's, restated (server modules do not import it).
+        from acs_dwelling_zoning import level_kind
+        building = villa([ground])
+        for level in (ground, dict(ground, index=1), {'index': -1, 'template': 'ground'},
+                      {'index': 0, 'template': 'ground', 'elevation': -1.0},
+                      {'index': 0, 'template': 'ground', 'elevation': -0.9}, {'index': 0, 'template': 'ground', 'id': 'B1'},
+                      {'index': 0, 'template': 'ground', 'id': 'lb1'}, {'index': 0, 'template': 'ground', 'name': 'القبو'},
+                      {'index': 0, 'template': 'ground', 'name': 'تحت مستوى الأرض'},
+                      {'index': 0, 'template': 'ground', 'name': 'Cellar'}, {'index': 0, 'template': 'ground', 'kind': 'Basement'},
+                      {'index': 0, 'template': 'ground', 'name': 'الدور الأرضي'}):
+            with self.subTest(level=level):
+                self.assertEqual(A._basement(level), level_kind(building, level) == 'basement')
+
     def test_a_walk_asked_around_a_pool_in_a_large_garden_is_a_disclosed_ring(self):
         building = model()
         garden = {'id': 'back', 'name': 'حديقة مع ممشى حول المسبح', 'role': 'garden', 'walls': 'none',

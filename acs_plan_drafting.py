@@ -1477,8 +1477,13 @@ SITE_WORDS = {"pool": "مسبح", "green": "حديقة", "deck": "سطح خار�
 
 
 def _access_label(f) -> str:
-    """A ramp's or steps' name as drawn: «منحدر ذوي الإعاقة، ميل 1:12», «درجات المدخل، 3 قوائم»."""
+    """A ramp's or steps' name as drawn: «منحدر ذوي الإعاقة، ميل 1:12», «درجات المدخل، 3 قوائم».
+
+    A written slope the ramp's drawn run and rise do not give is not printed: the
+    measured one is, said to be measured (review 52, acs_site_features._access)."""
     name = f["name"] or SITE_WORDS[f["kind"]]
+    if f["kind"] == "ramp" and f.get("slope") and f.get("slope_stated"):
+        return "%s، ميل مقاس %s" % (name, f["slope"])
     if f["kind"] == "ramp" and f.get("slope"):
         return "%s، ميل %s" % (name, f["slope"])
     if f["kind"] == "steps" and f.get("risers"):

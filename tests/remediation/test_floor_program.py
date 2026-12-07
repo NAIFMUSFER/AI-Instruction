@@ -159,6 +159,34 @@ class Manifest(unittest.TestCase):
         self.assertIsNone(F.manifest(program(), BRIEF, [r for r in rows() if r['metric'] != 'level_count'], rules()),
                           'no confirmed floor count: the outline stage plans it')
 
+    def test_review_80_the_same_numbers_on_another_basis_get_their_own_template(self):
+        # The second floor repeats the first floor's numbers, but the brief said
+        # wall centrelines for its sized rooms: its rectangles differ, so it must
+        # not share the first floor's clear-size template.
+        prog = program()
+        prog['levels'][2] = copy.deepcopy(prog['levels'][1])
+        sized = [r for u in prog['levels'][2]['units'] for r in u['rooms'] if r['width_m'] is not None]
+        self.assertTrue(sized)
+        for r in sized:
+            r['basis'] = 'centreline'
+        self.assertNotEqual(F.signature(prog['levels'][1]), F.signature(prog['levels'][2]))
+        m = F.manifest(prog, BRIEF, base_rows() + F.requirement_rows(prog), rules(prog))
+        self.assertEqual([l['template'] for l in m['envelope']['levels']], ['level_0', 'level_1', 'level_2'])
+        target = lambda template, name: next(z['target_m'] for z in m['zones']
+                                             if z['template'] == template and z.get('name') == name)
+        first = next(r for r in prog['levels'][1]['units'][0]['rooms'] if r['width_m'] is not None)
+        self.assertEqual(target('level_1', first['name']), F.rect_target(first['width_m'], first['depth_m']))
+        self.assertEqual(target('level_2', first['name']),
+                         F.rect_target(first['width_m'], first['depth_m'], 'centreline'))
+        # A basis left out reads as clear: the same floor still shares its template.
+        same = program()
+        same['levels'][2] = copy.deepcopy(same['levels'][1])
+        for u in same['levels'][2]['units']:
+            for r in u['rooms']:
+                if r['width_m'] is not None:
+                    r['basis'] = 'clear'
+        self.assertEqual(F.signature(same['levels'][1]), F.signature(same['levels'][2]))
+
 
 # ── offline generation: the model is stubbed ────────────────────────────────
 class Provider:
