@@ -152,6 +152,40 @@ def main():
         (E.classify_upstream(BadRequestError(
             "x", etype="wormhole_error")).upstream or {}).get("error_type")
         == "other")
+    # review 42: نصّ لاتينيّ حرّ أعاده المزوّد ينجو من مصفاة ASCII — بريد وأرقام
+    # طويلة ومقطع مقتبس. يُستبدَل بعلامات ثابتة، وتبقى صياغة المزوّد للمشغّل.
+    echo = BadRequestError(
+        "messages.0.content: text echoed back: 'فيلا لعائلة محمد في Echo Street "
+        "unit 7, call 0551234567 or owner@example.com' is not valid; also "
+        "sent by owner2@example.org from +966551234567 or رقم0551234568")
+    up3 = (E.classify_upstream(echo).upstream or {})
+    d3 = up3.get("detail") or ""
+    chk("ولا بريد ولا أرقام طويلة ولا مقطع مقتبس في التفاصيل",
+        not any(x in d3 for x in ("Echo Street", "example.com", "example.org",
+                                  "owner", "0551234567", "966551234567",
+                                  "0551234568")), d3)
+    chk("بل علامات ثابتة، والوسيط محفوظ",
+        all(x in d3 for x in ("[QUOTED]", "[EMAIL]", "[DIGITS]"))
+        and d3.startswith("messages.0.content: text echoed back: [QUOTED] is not valid")
+        and up3.get("param") == "messages", d3)
+    tags = ("messages.0.content.0.type: Input tag 'foo' found using 'type' does "
+            "not match any of the expected tags: 'text', 'image'")
+    chk("والكلمة المقتبسة الواحدة (وسم أو قيمة) تبقى كما قالها المزوّد",
+        (E.safe_provider_detail(BadRequestError(tags)).get("detail")) == tags)
+    count = "prompt is too long: 1050000 tokens > 1000000 maximum"
+    chk("وعدد الرموز يبقى",
+        E.safe_provider_detail(BadRequestError(count)).get("detail") == count)
+    billing = E.safe_provider_detail(BadRequestError(
+        "Your credit balance is too low to access the API. Please go to Plans "
+        "& Billing to upgrade or purchase credits. Contact billing@example.com"))
+    usage = E.safe_provider_detail(BadRequestError(
+        "You have reached your specified API usage limits. You will regain "
+        "access on 2026-12-01 at 00:00 UTC."))
+    chk("وشواهد الرصيد وحدّ الاستخدام تُقرأ بعد الاستبدال",
+        E.is_billing_evidence(billing) and E.is_usage_limit_evidence(usage)
+        and "example.com" not in billing.get("detail", "")
+        and "2026-12-01 at 00:00 UTC" in usage.get("detail", ""),
+        json.dumps([billing, usage], ensure_ascii=False)[:300])
 
     # ═══ ج · لا انحدار في التصنيفات القائمة ════════════════════════════════
     print("\n== ج · التصنيفات القائمة لم تتغيّر ==")
