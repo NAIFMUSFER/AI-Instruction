@@ -295,6 +295,24 @@ const roles=await page.evaluate(()=>({
     ?document.getElementById('engineWarn').getAttribute('role'):null,
   wsLang:document.getElementById('acsWorkspace')
     ?document.getElementById('acsWorkspace').getAttribute('lang'):null,
+  wsDir:document.getElementById('acsWorkspace')
+    ?document.getElementById('acsWorkspace').getAttribute('dir'):null,
+  wsParts:['wsModal','wsToasts'].map(id=>document.getElementById(id)
+    ?document.getElementById(id).getAttribute('lang'):null),
+  wsCodes:Array.prototype.map.call(document.querySelectorAll(
+    '#acsWorkspace .ws-brand,#wsRev,#wsModeLbl,#wsStRev,#wsStMode,#wsStNav,#wsStCompliance'),
+    n=>n.getAttribute('lang')),
+  /* what a screen reader would read in the wrong voice: Arabic under lang="en",
+     Latin-only text under anything else */
+  wsMisread:(()=>{ const root=document.getElementById('acsWorkspace'); if(!root) return ['no workspace'];
+    const AR=new RegExp('['+String.fromCharCode(0x600)+'-'+String.fromCharCode(0x6FF)+']'), LAT=/[A-Za-z]/, bad=[];
+    const judge=(s,el)=>{ const e=el.closest('[lang]'), v=e?e.getAttribute('lang'):null;
+      if(AR.test(s)?v!=='ar':(LAT.test(s)&&v!=='en')) bad.push(s.slice(0,40)+' as '+v); };
+    const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT); let n;
+    while((n=w.nextNode())) if(n.nodeValue.trim()) judge(n.nodeValue.trim(),n.parentElement);
+    [root].concat(Array.prototype.slice.call(root.querySelectorAll('*'))).forEach(el=>
+      ['aria-label','title'].forEach(a=>{ const s=el.getAttribute(a); if(s) judge(s,el); }));
+    return bad; })(),
   htmlLang:document.documentElement.getAttribute('lang'),
   skips:document.querySelectorAll('a.acs-skip').length
 }));
@@ -313,8 +331,17 @@ chk('there is a dedicated global aria-live region', roles.live.some(l=>l.id==='a
 chk('the save-state, tab-state and restore-state widgets announce politely',
     ['acsSaveState','acsTabState','acsRestoreState'].every(
       id=>roles.live.some(l=>l.id===id&&l.v==='polite')), roles.live);
-chk('the document is Arabic and the English-labelled workspace declares lang="en"',
-    roles.htmlLang==='ar' && roles.wsLang==='en', roles);
+/* Round 5: the workspace's interface is Arabic. a11y-baseline.js used to mark it
+   lang="en", so a screen reader read its Arabic labels with an English voice; it now
+   declares lang="ar" itself, and only its codes (ACS, the revision, VIEW, ORBIT,
+   NOT_EVALUATED) are marked English. */
+chk('the document is Arabic and the Arabic workspace declares lang="ar" dir="rtl", with its dialog and announcements',
+    roles.htmlLang==='ar' && roles.wsLang==='ar' && roles.wsDir==='rtl'
+    && roles.wsParts.every(l=>l==='ar'), roles);
+chk('only the workspace\'s codes are marked English',
+    roles.wsCodes.length===7 && roles.wsCodes.every(l=>l==='en'), roles.wsCodes);
+chk('nothing in the workspace is read in the wrong voice',
+    roles.wsMisread.length===0, roles.wsMisread.slice(0,4));
 chk('skip links are present as the first tab stops', roles.skips>=2, roles.skips);
 
 console.log('\n== §4 — ارتباط التسميات بالحقول ==');

@@ -422,6 +422,38 @@
       "ar": "جارٍ التحميل…",
       "en": "Loading…"
     },
+    "studio": {
+      "ar": "ACS · استوديو البناء",
+      "en": "ACS · Building studio"
+    },
+    "toolbar": {
+      "ar": "شريط أدوات مساحة العمل",
+      "en": "Workspace toolbar"
+    },
+    "current_rev": {
+      "ar": "المراجعة الحالية",
+      "en": "Current revision"
+    },
+    "mode_toggle": {
+      "ar": "التبديل بين العرض والتحرير",
+      "en": "Toggle edit mode"
+    },
+    "tree_pane": {
+      "ar": "شجرة المشروع",
+      "en": "Project tree"
+    },
+    "filters": {
+      "ar": "تصفية حسب التخصّص",
+      "en": "Discipline filters"
+    },
+    "tree_structure": {
+      "ar": "بنية المشروع",
+      "en": "Project structure"
+    },
+    "viewport": {
+      "ar": "العرض ثلاثي الأبعاد",
+      "en": "3D viewport"
+    },
     "t_site": {
       "ar": "الموقع",
       "en": "Site"

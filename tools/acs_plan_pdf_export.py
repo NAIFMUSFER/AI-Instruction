@@ -201,6 +201,8 @@ class _PdfSheet:
         from acs_pdf_text import PdfTextError  # noqa: F401  (raised by shape)
         # A line that holds Arabic is set right to left, as the sheet's SVG sets it (round 5:
         # «S1 · 14.82 م²» put the unit before the figure for a reader going right to left).
+        # A room's area line carries a right-to-left mark before its figure
+        # (acs_plan_drafting.room_area_label), which orders it and is not drawn.
         logical, visual, width_em = self.font.shape(text, base_dir="R" if _ARABIC.search(text) else None)
         size_mm = self.std.font_size_mm(size_mm)  # lettering (cap) height -> em size
         width = width_em * size_mm

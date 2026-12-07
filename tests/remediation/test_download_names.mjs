@@ -240,10 +240,11 @@ const BRAND='ACS · استوديو البناء';
 assert.ok(studio.includes('<b>'+BRAND+'</b>'),'the visitor studio\'s header');
 assert.ok(!studio.includes('AI Construction Studio'),'no English name in the visitor studio');
 const index=fs.readFileSync('public/index.html','utf8');
-assert.ok(index.includes('<div id="acsWorkspace" role="application" aria-label="'+BRAND+'">'),'the workspace, as a screen reader reads it');
+assert.ok(index.includes('<div id="acsWorkspace" role="application" lang="ar" dir="rtl" aria-label="'+BRAND+'">'),'the workspace, as a screen reader reads it (in Arabic)');
 assert.ok(index.includes('<meta property="og:site_name" content="'+BRAND+'" />'),'the site name a shared link shows');
 assert.ok(!index.includes('AI Construction Studio'),'no English name left on the page');
 assert.ok(fs.readFileSync('tools/build_workspace_ui.py','utf8').includes('aria-label="'+BRAND+'">'),'the page\'s generator says it too');
+assert.equal(JSON.parse(fs.readFileSync('acs_workspace.json','utf8')).ui_labels.studio.ar,BRAND,'and the workspace says it again once drawn in Arabic');
 console.log('PASS: the visitor studio, the workspace\'s spoken name and the site name say «'+BRAND+'»');
 
 // Any name, where Arabic is kept: as written, safe on Windows, macOS, iOS and Android.
