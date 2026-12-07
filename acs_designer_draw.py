@@ -402,17 +402,20 @@ class Floor:
                         continue
                     axis, fixed, a0, _ = RF._line(o["edge"], r["rect"])
                     centre, window = a0 + offset, key == "windows"
+                    sill = max(0.0, _f(o.get("sill"), 0.9)) if window else 0.0
+                    height = _f(o.get("height"))
+                    head = sill + (height if height and height > 0 else (1.4 if window else 2.1))
+                    # Listed on both rooms: one opening. One above another on the same wall
+                    # (a high window over a low one, their heights apart) is two (review 93).
                     if any(p["axis"] == axis and abs(p["fixed"] - fixed) < 0.01 and abs(p["c"] - centre) < 0.11
-                           and (p["kind"] == "window") == window for p in out):
-                        continue                      # listed on both rooms: one opening
+                           and (p["kind"] == "window") == window
+                           and min(p["head"], head) - max(p["sill"], sill) > TOL for p in out):
+                        continue
                     a, b = centre - width / 2, centre + width / 2
                     if not self.on_wall(axis, fixed, a, b):
                         self.skipped.append((_text(r.get("id")), _text(o.get("id")), "no wall under its whole width"))
                         continue                      # no wall stands there: nothing to cut
                     kind = "window" if window else ("opening" if open_passage(o, d.industrial) else "door")
-                    sill = max(0.0, _f(o.get("sill"), 0.9)) if window else 0.0
-                    height = _f(o.get("height"))
-                    head = sill + (height if height and height > 0 else (1.4 if window else 2.1))
                     out.append({"axis": axis, "fixed": round(fixed, 3), "a": a, "b": b, "c": centre, "w": width,
                                 "kind": kind, "sill": sill, "head": head, "room": r, "edge": o["edge"], "item": o,
                                 "style": door_style(o, width, d.industrial) if kind == "door" else kind})

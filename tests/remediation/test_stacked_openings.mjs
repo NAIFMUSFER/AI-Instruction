@@ -118,17 +118,19 @@ assert.ok(result.gltf_walls.some(([,lo,hi])=>inside(2,1.3,0,[lo,hi])),'the glTF 
 console.log('PASS the exported glTF leaves every stacked opening open');
 
 // The designer kit's model: a fanlight over a door, and (review 93) a window over another.
+// The kit keeps both windows (review 93: it once kept the low one as if listed twice).
+assert.deepEqual(result.kit_openings,['d','ab','low','high','fan','over_ab']);
 const kitOpen={
+  'the low window':[2,0.85,0],'the high window':[2,1.75,0],
   'the door':[4,1.0,6],'the fanlight over the door':[4,2.55,6],
   'the door to the hall':[8,1.0,3],'the fanlight the hall lists over that door':[8,2.55,3],
 };
-if(result.kit_openings.includes('high'))
-  Object.assign(kitOpen,{'the low window':[2,0.85,0],'the high window':[2,1.75,0]});
 for(const[what,[x,y,z]]of Object.entries(kitOpen)){
   const walls=result.kit.filter(b=>b[0]!=='glass'&&inside(x,y,z,[b.slice(1,4),b.slice(4,7)]));
   assert.deepEqual(walls,[],`the kit's model walls up ${what}`);
   if(what.includes('window')||what.includes('fanlight'))
-    assert.ok(result.kit.some(b=>b[0]==='glass'&&Math.abs(b[2]+b[5]-2*y)<2&&b[2]<y&&y<b[5]&&b[1]<x+0.1&&x-0.1<b[4]&&b[3]<z+0.1&&z-0.1<b[6]),
+    assert.ok(result.kit.some(b=>b[0]==='glass'&&b[2]<y&&y<b[5]&&b[1]<x+0.1&&x-0.1<b[4]&&b[3]<z+0.1&&z-0.1<b[6]),
       `the kit glazes ${what}`);
 }
+assert.ok(result.kit.some(b=>b[0]!=='glass'&&inside(2,1.3,0,[b.slice(1,4),b.slice(4,7)])),'the kit\'s wall stands between the two windows');
 console.log(`PASS the designer kit's model leaves ${Object.keys(kitOpen).length} stacked openings open`);
