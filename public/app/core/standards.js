@@ -1765,11 +1765,13 @@ function evaluateRule(rule,subject,context,ruleset,extra){
   res.applicability='APPLICABLE';
   /* الترتيب مقصود: "الجودة غير كافية" تفسّر غياب القيمة، فهي أصدق من "قيمة مفقودة" */
   const vals={};
+  /* الوحدة هي وحدة القيمة المحلولة متى عُرفت؛ وحدة المدخل المعلنة افتراضٌ فقط،
+     فلا تُقرأ قيمة بوحدة غير وحدتها (acs_rules._input_unit) */
+  const inputUnit=(spec,got)=>got.unit?got.unit:((spec&&spec.unit)?spec.unit:null);
   for(const spec of (rule.inputs||[])){
     const key=spec.key, got=resolveInput(key,subject);
     vals[key]=got;
-    res.inputs[key]={present:got.present,value:got.value,
-      unit:(spec.unit===undefined||spec.unit===null)?(got.unit===undefined?null:got.unit):spec.unit};
+    res.inputs[key]={present:got.present,value:got.value,unit:inputUnit(spec,got)};
     if(got.provenance) res.input_provenance[key]=got.provenance;
     (got.evidence||[]).forEach(e=>{ if(!res.evidence.some(x=>JSON.stringify(x)===JSON.stringify(e))) res.evidence.push(e); }); }
   for(const spec of (rule.inputs||[])){
@@ -1810,7 +1812,7 @@ function evaluateRule(rule,subject,context,ruleset,extra){
     for(const c of (expected.clauses||[])){
       const spec=(rule.inputs||[]).find(s=>s.key===c.input)||null;
       const got=vals[c.input]||{};
-      const unit=(spec&&spec.unit!==undefined&&spec.unit!==null)?spec.unit:(got.unit===undefined?null:got.unit);
+      const unit=inputUnit(spec,got);
       const pr=_evalPrimitive(c.operator,got.value,unit,c.expected||{});
       if(pr[0]===null){ res.status='UNSUPPORTED';
         res.reason='UNSUPPORTED_CLAUSE: '+c.operator+'/'+c.input; return res; }
@@ -1822,7 +1824,7 @@ function evaluateRule(rule,subject,context,ruleset,extra){
     res.status=satisfied?'PASS':'FAIL';
   } else {
     const spec=(rule.inputs||[])[0], got=vals[spec.key]||{};
-    const unit=(spec.unit===undefined||spec.unit===null)?(got.unit===undefined?null:got.unit):spec.unit;
+    const unit=inputUnit(spec,got);
     const pr=_evalPrimitive(op,got.value,unit,expected);
     if(pr[0]===null){ res.status='UNSUPPORTED'; res.reason='UNSUPPORTED_OPERATOR_FOR_INPUT: '+op; return res; }
     const du=RULE_OPERATORS[op].needs_unit?expected.unit:null;

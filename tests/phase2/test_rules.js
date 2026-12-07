@@ -166,6 +166,15 @@ chk('mm and m are never compared without conversion',
     unitDim('mm')===unitDim('m')&&toBase(900,'mm')===0.9);
 chk('cross-dimension comparison is refused (UNSUPPORTED)',
     _evalPrimitive('numeric_min',5,'m2',{value:1,unit:'m'})[0]===null);
+/* review 55: a unit the input declares must not relabel the resolved value
+   (0.95 m read as 0.95 mm would FAIL). The value's own unit is used. */
+const RMM=C(ruleById('TEST_ONLY.NUMERIC_MIN_001',[])[1]); RMM.inputs[0].unit='mm';
+const rmm=evaluateRule(RMM,S(UW,'DOOR:bld_0.g.r1.door_0'),CTX,null,[]);
+chk('declared input unit mm does not relabel a value in m (still PASS, 950 mm)',
+    rmm.status==='PASS'&&rmm.actual.display_value===950&&rmm.actual.display_unit==='mm',
+    rmm.status+' '+JSON.stringify(rmm.actual));
+chk('the input record keeps the value\'s own unit (m)', rmm.inputs['door.clear_width'].unit==='m',
+    JSON.stringify(rmm.inputs['door.clear_width']));
 
 console.log('\n== §31 — PROVENANCE ==');
 chk('geometry-inferred input is disclosed as such',

@@ -129,6 +129,7 @@ jobs:
                    tests/remediation/test_photoreal_ledger.py \
                    tests/remediation/test_admin_page.py \
                    tests/remediation/test_audit_batch1.py \
+                   tests/remediation/test_review_latent_engine.py \
                    tests/remediation/test_life_safety.py \
                    tests/remediation/test_dwelling_zoning.py \
                    tests/remediation/test_project_lock.py \

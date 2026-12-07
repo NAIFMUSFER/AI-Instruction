@@ -516,6 +516,15 @@ def _cmp_numeric(op, actual_base, expected):
     return None
 
 
+def _input_unit(spec, got):
+    """The unit the resolved value is in. A unit the input declares is only the
+    default: when the resolver knows the value's own unit, that one is used, so a
+    declared unit never reads a value as if it were in another unit."""
+    if got.get("unit"):
+        return got.get("unit")
+    return (spec or {}).get("unit")
+
+
 def _eval_primitive(op, value, unit, expected):
     """يعيد (satisfied, actual_base, required_base) أو (None, ...) عند عدم الدعم."""
     if op in ("numeric_max", "numeric_min", "numeric_range"):
@@ -665,7 +674,7 @@ def evaluate_rule(rule, subject, context=None, ruleset=None, extra_rulesets=None
         got = resolve_input(key, subject)
         vals[key] = got
         res["inputs"][key] = {"present": got.get("present"), "value": got.get("value"),
-                              "unit": spec.get("unit") or got.get("unit")}
+                              "unit": _input_unit(spec, got)}
         if got.get("provenance"):
             res["input_provenance"][key] = got["provenance"]
         for e in (got.get("evidence") or []):
@@ -726,7 +735,7 @@ def evaluate_rule(rule, subject, context=None, ruleset=None, extra_rulesets=None
         for c in expected.get("clauses") or []:
             spec = next((s for s in (rule.get("inputs") or []) if s.get("key") == c.get("input")), None)
             got = vals.get(c.get("input")) or {}
-            unit = (spec or {}).get("unit") or got.get("unit")
+            unit = _input_unit(spec, got)
             sat, ab, rb = _eval_primitive(c.get("operator"), got.get("value"), unit,
                                           c.get("expected") or {})
             if sat is None:
@@ -745,7 +754,7 @@ def evaluate_rule(rule, subject, context=None, ruleset=None, extra_rulesets=None
     else:
         spec = (rule.get("inputs") or [])[0]
         got = vals.get(spec.get("key")) or {}
-        unit = spec.get("unit") or got.get("unit")
+        unit = _input_unit(spec, got)
         sat, ab, rb = _eval_primitive(op, got.get("value"), unit, expected)
         if sat is None:
             res.update(status="UNSUPPORTED", reason="UNSUPPORTED_OPERATOR_FOR_INPUT: %s" % op)
