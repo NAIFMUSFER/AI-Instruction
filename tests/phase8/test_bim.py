@@ -116,6 +116,12 @@ for k in TARGETS + GLAZED:
         types.get('IFCWINDOW', 0) == m['window_count'])
     chk('%s: every space is a real IfcSpace' % k,
         types.get('IFCSPACE', 0) == m['space_count'])
+    # Review 18: IFC4 IfcDoor and IfcWindow each have 13 attributes; a record one short
+    # reads in lenient tools and is refused by strict ones.
+    chk('%s: every door and window carries all 13 of its IFC4 attributes' % k,
+        all(len(e['args']) == 13 for e in ents.values() if e['type'] in ('IFCDOOR', 'IFCWINDOW')),
+        json.dumps(sorted({(e['type'], len(e['args'])) for e in ents.values()
+                           if e['type'] in ('IFCDOOR', 'IFCWINDOW')})))
     chk('%s: no object is invented beyond the declared mapping' % k,
         all(t.upper() in [x['entity'].upper() for x in B.SPEC['entity_support']]
             or t.startswith('IFCREL') or t in (
