@@ -228,6 +228,26 @@ chk('no exemption is granted on element kind alone',
     _coExempt({kind:'MEP_SEGMENT',solid:true,discipline:'MEP',element_id:'s',segment_id:'s'},
               {kind:'STRUCT_BEAM',solid:true,discipline:'STRUCTURE',element_id:'b'},[],null)===null);
 
+/* Review 78: a duct through a declared opening is exempt only when its whole crossing of
+   the wall lies in the opening; one that grazes the opening and goes on through solid wall
+   still needs an opening of its own. */
+{
+  const wall={kind:'ARCH_WALL',element_id:'w1',discipline:'ARCHITECTURE',solid:true,
+    host_of:['o1'],aabb:[-0.1,0,-4,0.1,3,4]};
+  const door={kind:'ARCH_OPENING',element_id:'o1',discipline:'ARCHITECTURE',solid:false,
+    host_wall_id:'w1',aabb:[-0.1,0,-0.5,0.1,2,0.5]};
+  const duct=box=>({kind:'MEP_SEGMENT',element_id:'s1',segment_id:'s1',discipline:'MEP',
+    solid:true,aabb:box});
+  chk('a duct wholly inside a declared opening of its wall is exempt',
+      _coExempt(duct([-1,1,-0.3,1,1.8,0.3]),wall,[],{o1:door})==='SEGMENT_THROUGH_EXISTING_OPENING');
+  chk('a duct partly in the opening and partly through solid wall is NOT exempt',
+      _coExempt(duct([-1,1,0.15,1,2,1.15]),wall,[],{o1:door})===null);
+  chk('a duct that grazes the opening by a centimetre is NOT exempt',
+      _coExempt(duct([-1,1,0.49,1,2,1.49]),wall,[],{o1:door})===null);
+  chk('an opening of another wall exempts nothing',
+      _coExempt(duct([-1,1,-0.3,1,1.8,0.3]),Object.assign({},wall,{host_of:[]}),[],{o1:door})===null);
+}
+
 console.log('\n== §10 — CLEARANCE ONLY WHERE STATED ==');
 const Y=K('Y_clearance');
 chk('a stated clearance produces a CLEARANCE_CLASH', has(Y,'CLEARANCE_CLASH'));
