@@ -346,20 +346,28 @@ def normalise_outline(outline):
     elif isinstance(outline, list):
         raw_zones = outline
     zones = []
-    seen = {}
+    entries = []
     for i, z in enumerate(raw_zones):
         if isinstance(z, str):
             z = {"id": z, "role": ""}
-        if not isinstance(z, dict):
-            continue
-        zid = _norm_id(z.get("id") or z.get("name"), i)
-        if zid in seen:
-            seen[zid] += 1
+        if isinstance(z, dict):
+            entries.append((_norm_id(z.get("id") or z.get("name"), i), z))
+    # كل معرّف ورد في البيان محجوز لصاحبه قبل فضّ المكرّر: لاحقةٌ تُعطى
+    # لمكرّرٍ لا تأخذ معرّفاً يحمله غيره (‎bedroom، bedroom، bedroom__2‎).
+    reserved = {zid for zid, _ in entries}
+    seen, used = {}, set()
+    for zid, z in entries:
+        if zid in used:
+            n = seen[zid] + 1
+            while "%s__%d" % (zid, n) in reserved or "%s__%d" % (zid, n) in used:
+                n += 1
+            seen[zid] = n
             issues.append({"code": "PLAN_CHUNK_DUPLICATE_ID", "id": zid,
-                           "resolved_as": "%s__%d" % (zid, seen[zid])})
-            zid = "%s__%d" % (zid, seen[zid])
+                           "resolved_as": "%s__%d" % (zid, n)})
+            zid = "%s__%d" % (zid, n)
         else:
             seen[zid] = 1
+        used.add(zid)
         zones.append({"id": zid,
                       "role": str(z.get("role") or z.get("kind") or "")[:40],
                       "template": str(z.get("template") or "t")[:40],

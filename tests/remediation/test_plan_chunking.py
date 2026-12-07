@@ -570,6 +570,18 @@ def main():
         {"zones": _over[:PC.MAX_BUILDING_ZONES]})
     chk("وتحت السعة لا يُعلَن شيء",
         not any(i.get("code") == "PLAN_OUTLINE_TOO_LARGE" for i in _oi2))
+    # مراجعة 66: لاحقة المكرّر لا تأخذ معرّفاً ورد في البيان نفسه.
+    for _ids, _want in ((["bedroom", "bedroom", "bedroom__2"], ["bedroom", "bedroom__3", "bedroom__2"]),
+                        (["bedroom__2", "bedroom", "bedroom"], ["bedroom__2", "bedroom", "bedroom__3"]),
+                        (["a", "a", "a", "a__2"], ["a", "a__3", "a__4", "a__2"]),
+                        (["a", "a", "a"], ["a", "a__2", "a__3"])):
+        _dz, _di = PC.normalise_outline(
+            {"zones": [{"id": i, "role": "bedroom", "template": "L0"} for i in _ids]})
+        chk("مراجعة 66: المعرّفات المكرّرة تُفضّ بلا تصادم %s" % _ids,
+            [z["id"] for z in _dz] == _want
+            and [i["resolved_as"] for i in _di if i["code"] == "PLAN_CHUNK_DUPLICATE_ID"]
+            == [w for w, r in zip(_want, _ids) if w != r],
+            json.dumps([z["id"] for z in _dz]))
 
     # ═══════════════ م · عقد المستويات (KI-25 · F-41) ═══════════════════════
     # العارض يشتقّ ارتفاع الدور ومفتاح طبقته من `index`. مستوىً بلا index
