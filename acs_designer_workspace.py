@@ -1363,8 +1363,13 @@ def stored_manifest(store, project_id, job_id):
 
 
 def _copy(store, project_id, job_id, listed, client):
-    """One deliverable into the bucket, unless an earlier copy stored it; its
-    manifest entry."""
+    """One deliverable into the bucket; its manifest entry, from the provider's
+    own bytes.
+
+    Review 65: an object an earlier, partial copy left was trusted as it was,
+    and the manifest took its hash. Each file is now downloaded from the
+    provider again; the stored object is kept only when it is those bytes, and
+    another one is deleted and stored again."""
     file_id, filename = listed.get("file_id"), listed.get("filename")
     if not (isinstance(file_id, str) and D.FILE_ID.fullmatch(file_id)) or \
             not isinstance(filename, str) or not 0 < len(filename) <= 255:
@@ -1373,15 +1378,17 @@ def _copy(store, project_id, job_id, listed, client):
     if type(hinted) is int and hinted > FILE_MAX_BYTES:
         raise _Incomplete("ARTIFACT_TOO_LARGE")              # refused before it is downloaded
     name, media = object_name(project_id, job_id, file_id), media_type(filename)
+    # The file was listed for this session just above (outputs), as download() checks.
+    data = client.call("GET", "/v1/files/" + file_id + "/content", beta=False, raw=True)
+    if len(data) > FILE_MAX_BYTES:
+        raise _Incomplete("ARTIFACT_TOO_LARGE")
     try:
-        data = object_request(store, "GET", name)            # stored by an earlier, partial copy
-        if type(hinted) is int and len(data) != hinted:
-            raise _Incomplete("DESIGNER_FILE_MISMATCH")
+        kept = object_request(store, "GET", name)            # left by an earlier, partial copy
     except StoredMissing:
-        # The file was listed for this session just above (outputs), as download() checks.
-        data = client.call("GET", "/v1/files/" + file_id + "/content", beta=False, raw=True)
-        if len(data) > FILE_MAX_BYTES:
-            raise _Incomplete("ARTIFACT_TOO_LARGE")
+        kept = None
+    if kept != data:
+        if kept is not None:
+            object_request(store, "DELETE", name)            # not the provider's bytes
         object_request(store, "POST", name, data, media)
     return {"file_id": file_id, "filename": filename, "size": len(data),
             "sha256": hashlib.sha256(data).hexdigest(), "media_type": media}
@@ -1392,8 +1399,9 @@ def mirror(store, project_id, row, client=None):
     manifest is stored.
 
     Safe to repeat: a design whose manifest exists is left as it is, and a file
-    an earlier copy stored is not downloaded again. The manifest is written
-    last, so a partial copy never has one. Errors are logged, never raised."""
+    an earlier copy stored is not stored again when it is the provider's bytes
+    (each is downloaded again to check). The manifest is written last, so a
+    partial copy never has one. Errors are logged, never raised."""
     job_id = row.get("id") if isinstance(row, dict) else None
     try:
         if not _kept(row):
