@@ -1098,6 +1098,23 @@ def geometry_features(buffers):
                       "w": maxx - minx + 1, "h": maxy - miny + 1, "px": size})
     comps.sort(key=lambda c: (c["cx"], c["cy"]))
 
+    wall = SEMANTIC_CLASSES.index("WALL")
+
+    def _runs(pred):
+        # قناع بترميز الأشواط [بداية، طول] على الفهرس المسطّح: يقارن الانحراف
+        # موضع البكسلات لا عددها وحده (مراجعة 79)
+        out, start = [], -1
+        for i in range(w * h):
+            if pred(i):
+                if start < 0:
+                    start = i
+            elif start >= 0:
+                out.append([start, i - start])
+                start = -1
+        if start >= 0:
+            out.append([start, w * h - start])
+        return out
+
     feats = {
         "schema": SCHEMA, "width": w, "height": h,
         "model_hash": buffers.get("model_hash"),
@@ -1111,6 +1128,8 @@ def geometry_features(buffers):
         "openings": comps, "opening_count": len(comps),
         "wall_px": sum(1 for i in range(w * h)
                        if sem[i] == SEMANTIC_CLASSES.index("WALL")),
+        "footprint_runs": _runs(lambda i: silhouette[i] == 1),
+        "wall_runs": _runs(lambda i: sem[i] == wall),
         "semantic_object_ids": sorted(set(
             buffers["object_names"][o] for o in obj
             if o and buffers["object_names"][o])),
@@ -1128,6 +1147,39 @@ def _iou(a, b):
     if hi <= 0:
         return 0.0
     return lo / float(hi)
+
+
+def _mask_iou(a, b):
+    """تقاطع على اتحاد لقناعين بترميز الأشواط [بداية، طول] مرتّبين غير متداخلين."""
+    na = sum(int(r[1]) for r in a)
+    nb = sum(int(r[1]) for r in b)
+    if na <= 0 and nb <= 0:
+        return 1.0
+    inter, i, j = 0, 0, 0
+    while i < len(a) and j < len(b):
+        s1, e1 = int(a[i][0]), int(a[i][0]) + int(a[i][1])
+        s2, e2 = int(b[j][0]), int(b[j][0]) + int(b[j][1])
+        lo, hi = max(s1, s2), min(e1, e2)
+        if hi > lo:
+            inter += hi - lo
+        if e1 < e2:
+            i += 1
+        else:
+            j += 1
+    union = na + nb - inter
+    return inter / float(union) if union > 0 else 1.0
+
+
+def _overlap(reference, candidate, count, count_ref, runs_key):
+    """نسبة العدد، ومعها تقاطع القناعين حين يحملهما الطرفان بالدقّة نفسها: كتلة
+    جدار نُقلت 26 بكسلاً بالعدد نفسه تُرى انحرافاً (مراجعة 79)."""
+    v = _iou(count_ref, count)
+    ra, ca = reference.get(runs_key), candidate.get(runs_key)
+    if isinstance(ra, list) and isinstance(ca, list) \
+            and reference.get("width") == candidate.get("width") \
+            and reference.get("height") == candidate.get("height"):
+        v = min(v, _mask_iou(ra, ca))
+    return v
 
 
 def detect_drift(reference, candidate, required_semantic_ids=None):
@@ -1178,13 +1230,15 @@ def detect_drift(reference, candidate, required_semantic_ids=None):
                     % (dx, dy, tol))
                 break
 
-    fi = _iou(int((reference.get("footprint") or {}).get("area_px") or 0),
-              int((candidate.get("footprint") or {}).get("area_px") or 0))
+    fi = _overlap(reference, candidate,
+                  int((candidate.get("footprint") or {}).get("area_px") or 0),
+                  int((reference.get("footprint") or {}).get("area_px") or 0), "footprint_runs")
     if fi < float(THRESH["footprint_iou_min"]):
         add("FOOTPRINT_DRIFT", "footprint overlap %.3f is below the declared minimum %.3f"
             % (fi, float(THRESH["footprint_iou_min"])))
 
-    wi = _iou(int(reference.get("wall_px") or 0), int(candidate.get("wall_px") or 0))
+    wi = _overlap(reference, candidate, int(candidate.get("wall_px") or 0),
+                  int(reference.get("wall_px") or 0), "wall_runs")
     if wi < float(THRESH["wall_layout_iou_min"]):
         add("WALL_LAYOUT_DRIFT", "wall coverage overlap %.3f is below the declared "
                                  "minimum %.3f" % (wi, float(THRESH["wall_layout_iou_min"])))

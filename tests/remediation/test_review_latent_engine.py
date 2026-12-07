@@ -21,6 +21,7 @@ import acs_egress as EG  # noqa: E402
 import acs_navigation as NAV  # noqa: E402
 import acs_occupancy as OCC  # noqa: E402
 import acs_relations as REL  # noqa: E402
+import acs_render as RD  # noqa: E402
 import acs_rules as RU  # noqa: E402
 import acs_runtime as RT  # noqa: E402
 
@@ -157,6 +158,31 @@ class OccupancyAuditReady(unittest.TestCase):
         a = OCC.audit(store)
         self.assertEqual((a["ready_for_verification"], a["candidate"]), (1, 0))
         self.assertEqual(OCC.resolve_occupancy("BUILDING:bld_0", store)["status"], "CANDIDATE")
+
+
+class RenderDriftComparesMasks(unittest.TestCase):
+    """Review 79 (JS twin: tests/phase7/test_render.js)."""
+
+    @staticmethod
+    def feats(x0, bw=10):
+        w, h = 40, 20
+        wall, bg = RD.SEMANTIC_CLASSES.index("WALL"), RD.SEMANTIC_CLASSES.index("BACKGROUND")
+        sem, obj = [bg] * (w * h), [0] * (w * h)
+        for y in range(5, 15):
+            for x in range(x0, x0 + bw):
+                sem[y * w + x], obj[y * w + x] = wall, 1
+        return RD.geometry_features({"width": w, "height": h, "model_hash": "m", "camera_id": "c",
+                                     "object_names": {1: "wall_1"},
+                                     "buffers": {"SEMANTIC_MASK": sem, "OBJECT_ID": obj}})["features"]
+
+    def test_moved_block_is_drift(self):
+        d = RD.detect_drift(self.feats(2), self.feats(28))
+        self.assertEqual(d["status"], "REJECTED")
+        self.assertEqual({x["type"] for x in d["drifts"]}, {"FOOTPRINT_DRIFT", "WALL_LAYOUT_DRIFT"})
+
+    def test_small_shift_and_same_place_pass(self):
+        self.assertEqual(RD.detect_drift(self.feats(2, 30), self.feats(3, 30))["status"], "PASS")
+        self.assertEqual(RD.detect_drift(self.feats(2), self.feats(2))["status"], "PASS")
 
 
 if __name__ == "__main__":

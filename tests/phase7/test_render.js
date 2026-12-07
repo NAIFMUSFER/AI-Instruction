@@ -507,6 +507,26 @@ console.log('\n== §39-§41 — GEOMETRY DRIFT IS DETECTED, CLASSIFIED AND REFUS
     chk('a rejected candidate may be regenerated', r.may_regenerate===true);
     chk('classifying '+cs[0]+' writes nothing to the model',
         r.writes_to_model===false); });
+  /* review 79: a wall block moved with the same pixel count is drift; the masks,
+     not only the counts, are compared */
+  (function(){
+    const Wc=RD_SEMANTIC_CLASSES.indexOf('WALL'), BGc=RD_SEMANTIC_CLASSES.indexOf('BACKGROUND');
+    const mk=(x0,bw)=>{ const w=40,h=20, sem=new Array(w*h).fill(BGc), obj=new Array(w*h).fill(0);
+      for(let y=5;y<15;y++) for(let x=x0;x<x0+(bw||10);x++){ sem[y*w+x]=Wc; obj[y*w+x]=1; }
+      return rdGeometryFeatures({width:w,height:h,model_hash:'m',camera_id:'c',
+        object_names:{1:'wall_1'},buffers:{SEMANTIC_MASK:sem,OBJECT_ID:obj}}).features; };
+    const a=mk(2), moved=mk(28);
+    chk('features carry the footprint and wall masks',
+        Array.isArray(a.footprint_runs)&&Array.isArray(a.wall_runs)&&a.wall_runs.length===10);
+    const d=rdDetectDrift(a,moved);
+    chk('a wall block moved 26 px with the same count is footprint and wall drift',
+        d.status==='REJECTED'&&d.drifts.some(x=>x.type==='FOOTPRINT_DRIFT')
+        &&d.drifts.some(x=>x.type==='WALL_LAYOUT_DRIFT'), JSON.stringify(d.drifts.map(x=>x.type)));
+    const n=rdDetectDrift(mk(2,30),mk(3,30));
+    chk('a 1 px shift of a 30 px wide block (overlap 0.935) is not drift', n.status==='PASS',
+        JSON.stringify(n.drifts));
+    chk('the same block in the same place passes', rdDetectDrift(a,mk(2)).status==='PASS');
+  })();
   chk('a missing semantic object is flagged rather than ignored',
       rdDetectDrift(ref,C(ref),['bld_0.requested.car_1']).status==='WARNING');
   chk('a candidate from another camera is refused',
