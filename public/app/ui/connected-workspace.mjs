@@ -5,7 +5,7 @@ import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
-import {designerFileName,exportFileName,projectName,savedFileName} from './file-names.mjs';
+import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
@@ -1605,7 +1605,9 @@ async function showDesignerModel3D(job,origin=null){
   const [d,building]=await Promise.all([api({action:'designer_file',job_id:job,file_id:glb.file_id}),designerBuilding(job,files)]);
   if(!current())return;
   clearViewer();const host=$('cwViewer');host.hidden=false;
-  const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,building,
+  // Round 5: its picture saved as «ACS-<project>-V1-المصمم-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
+  const stillName=designerFileName({name:fileWord('snapshot')+'.png',version:origin?.version??null,project:fileProject()});
+  const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,building,stillName,
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
@@ -2241,8 +2243,10 @@ async function exportFile(format, display=false, allLevels=false){
   const {data,bytes}=file;
   if(display){
     const host=$('cwViewer');host.hidden=false;
-    // planNorthDeg: the sheets' north (round 5), for the marker in the views from above.
-    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,receipt:file.data.receipt,assumptions:state?.planning_assumptions,roomSizes:state?.room_sizes?.clear,
+    // planNorthDeg: the sheets' north (round 5), for the marker in the views from above;
+    // stillName: its picture «ACS-<project>-V7-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
+    const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});
+    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,roomSizes:state?.room_sizes?.clear,
       onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
       onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
     try{
@@ -2271,13 +2275,15 @@ async function exportFile(format, display=false, allLevels=false){
     // saved as «download», no extension; ui/file-names.mjs). The receipt manifest is
     // an engineer file (engineer view on).
     const ext=(String(data.filename||'').match(/\.[A-Za-z0-9]{1,8}$/)||['.'+format])[0];
-    const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,project:fileProject()});
+    // Round 5: Arabic words where the name is Arabic («…-V7-مخطط-الدور-الأرضي.svg»); a roof deck's sheet is «مخطط-السطح».
+    const roof=levelIndex!=='all'&&packet.projections.some(p=>p.level_index===levelIndex&&isRoofProjection(p));
+    const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,roof,project:fileProject()});
     download(bytes,name,data.mime);
     // Owner 2026-11-29: the receipt was downloaded right after the file, so a phone
     // showed this JSON instead of the PDF, its Arabic garbled. It is now asked for
     // on its own, from «ملفات للمهندس», in UTF-8.
     const receipt=$('cwReceiptDownload');
-    if(receipt){receipt.hidden=!data.receipt;receipt.onclick=()=>download(JSON.stringify(data.receipt,null,2),name.slice(0,-ext.length)+'-manifest.json','application/json;charset=utf-8');}
+    if(receipt){receipt.hidden=!data.receipt;receipt.onclick=()=>download(JSON.stringify(data.receipt,null,2),name.slice(0,-ext.length)+'-'+fileWord('manifest')+'.json','application/json;charset=utf-8');}
     // Review #11: what the IFC does not carry of the site, in the receipt's Arabic lines.
     const left=format==='ifc'&&Array.isArray(data.receipt?.losses)?data.receipt.losses.map(l=>l?.message_ar).filter(t=>typeof t==='string'&&t.length<=300).slice(0,6):[];
     status('تم تنزيل الملف: '+name+(left.length?' — '+left.join(' '):''));

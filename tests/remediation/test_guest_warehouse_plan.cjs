@@ -42,6 +42,14 @@ async function run(browser,size){
  // size says what it measures, in plain words.
  assert.ok(read.drawing.includes('القياس العام: طول المساحات المرسومة وعرضها من حافة إلى حافة'),size.name+': the overall size in plain words: '+read.drawing.filter(t=>t.includes('القياس')).join(' / '));
  assert.ok(!read.drawing.some(t=>t.includes('شبكة')),size.name+': no «شبكة الفراغات» on the plan');
+ // Round 5: the visitor's plan was saved «apartment-floor-0.svg», a warehouse's too. It is
+ // named for the warehouse and its floor, as the signed-in sheets are (ui/file-names.mjs):
+ // on this desktop Linux runner the Latin name «ACS-mstuda-…-L0.svg»; where the browser
+ // keeps Arabic, «ACS-مستودع-…-مخطط-الدور-الأرضي.svg» (test_arabic_download_names_browser.cjs).
+ const [plan]=await Promise.all([page.waitForEvent('download'),G.press(page,size,'#guestPlanDownload')]);
+ assert.match(plan.suggestedFilename(),/^ACS-mstuda(?:-[a-z0-9]+)*-L0\.svg$/,size.name+': the warehouse plan is named for the warehouse and its floor: '+plan.suggestedFilename());
+ assert.doesNotMatch(plan.suggestedFilename(),/apartment/i,size.name+': a warehouse plan never says «apartment»');
+ assert.equal(await plan.failure(),null);
  if(process.env.ACS_R5_SHOTS)await page.locator('#guestPlanDialog').screenshot({path:require('node:path').join(process.env.ACS_R5_SHOTS,'warehouse-plan-'+size.name+'.png')});
  await page.locator('#guestPlanRoom').selectOption({index:3});
  const chosen=await page.locator('#guestPlanDetails').textContent();

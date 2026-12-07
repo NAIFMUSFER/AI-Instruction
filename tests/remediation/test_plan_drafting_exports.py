@@ -140,7 +140,7 @@ class DxfStandardsTests(unittest.TestCase):
         # Owner 2026-12-01: a room's label gives its clear size and net area (the 6 x 5 m
         # centreline living room is 5.80 × 4.80 between its 0.2 m walls), as the page
         # does; #285 had pinned the centreline size here.
-        self.assertIn("S1 · 27.84 m2", areas)
+        self.assertIn("S1 · 27.84 م²", areas)   # round 5: square metres «م²»
         self.assertIn("5.80 × 4.80", areas)
         self.assertNotIn("6.00 × 5.00", areas)
 
@@ -191,6 +191,34 @@ class PdfSheetTests(unittest.TestCase):
             title = ("﻿" + "مخطط الدور الأرضي").encode("utf-16-be").hex().upper().encode()
             self.assertIn(title, content)
             self.assertTrue(verify_pdf_export(out)["ok"])
+
+    def test_round5_a_line_with_arabic_is_set_right_to_left(self):
+        """Round 5: with «م²» a room's label «S1 · 27.84 م²» begins with a Latin letter, so the
+        PDF set it left to right («S1 · 27.84 ²م»: the unit before the figure for a reader going
+        right to left). Every PDF line that holds Arabic is set right to left, as the SVG sets
+        it (direction="rtl"): the label reads «²م S1 · 27.84»."""
+        import re
+        from unittest import mock
+        import acs_pdf_text
+        shaped = []
+        real = acs_pdf_text.PdfUnicodeFont.shape
+
+        def spy(font, value, base_dir=None):
+            out = real(font, value, base_dir)
+            shaped.append((str(value), base_dir, out[1]))
+            return out
+        ws, rev = approved(home())
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(acs_pdf_text.PdfUnicodeFont, "shape", spy):
+            export_approved_pdf(ws, rev.id, Path(td) / "a.pdf")
+        arabic = re.compile(r"[\u0600-\u06FF]")
+        self.assertTrue(shaped)
+        self.assertEqual([t for t, base, _ in shaped if arabic.search(t) and base != "R"], [],
+                         "every line with Arabic is set right to left")
+        self.assertEqual([t for t, base, _ in shaped if not arabic.search(t) and base is not None], [])
+        label = next(visual for text, _, visual in shaped if text == "S1 · 27.84 م²")
+        self.assertTrue(label.startswith("²"), label)
+        self.assertTrue(label.endswith("S1 · 27.84"), label)
+        self.assertFalse([t for t, _, _ in shaped if re.search(r"\bm2\b", t)], "no «m2» in the PDF")
 
     def test_cosmetic_project_name_never_blocks_the_drawing(self):
         model = home()

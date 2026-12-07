@@ -67,8 +67,12 @@ def fmt_length(metres: float) -> str:
     return "%.*f" % (STD.DIMENSION["decimals"], metres + 0.0)
 
 
+# Round 5: the sheets write square metres «م²», as the designer's sheets do (they read «m2»).
+AREA_UNIT = "م²"
+
+
 def fmt_area(square_metres: float) -> str:
-    return "%.2f m2" % (square_metres + 0.0)
+    return "%.2f %s" % (square_metres + 0.0, AREA_UNIT)
 
 
 def _hash(value) -> str:
@@ -1838,7 +1842,7 @@ def _site_ops(site, paper: Paper, ops: dict, room_texts: tuple = ()) -> None:
                 text = _text("A-SITE-IDEN", f["label"], paper.to_model((cx, cy + size / 2)), round(size, 3),
                              halo=True, role="site_" + f["kind"])
                 # Live 2026-12-05 (a courtyard villa): «مسبح 9 × 5.7 م» was written over the
-                # courtyard's «S24 · 110.56 m2», both at the same centre.
+                # courtyard's «S24 · 110.56 m2» (now «م²»), both at the same centre.
                 if any(_overlaps(_text_box(text, paper), box) for box in room_texts):
                     x, z, w, d = f["rect"]
                     (ax, ay), (bx, by) = paper.to_paper((x, z)), paper.to_paper((x + w, z + d))
@@ -2042,6 +2046,16 @@ def _parking_labels(draft: dict, paper: Paper, ops: dict, taken: list) -> None:
         boxes.append(_text_box(text, paper))
 
 
+def room_description(tag: dict) -> str:
+    """What a screen reader reads for one room of the sheet (the SVG's <desc>), in Arabic
+    (round 5: it read «S1 · axis rectangle 4 × 4 m (16.00 m2) · clear 3.85 × 3.85 m · net
+    area 14.82 m2»): its number, its rectangle on the wall axes and that area, its clear size
+    between the wall faces and its net area."""
+    return "%s · مستطيل على محاور الجدران %s × %s م (%s) · المقاس الصافي %s × %s م · المساحة الصافية %s" % (
+        tag["number"], "%g" % tag["rect"][2], "%g" % tag["rect"][3], fmt_area(tag["axis_area_m2"]),
+        fmt_length(tag["clear_w_m"]), fmt_length(tag["clear_d_m"]), fmt_area(tag["net_area_m2"]))
+
+
 def plan_ops(draft: dict, paper: Paper) -> dict:
     """Ordered draw ops for one level. Phases keep fills under lines and text on top.
 
@@ -2052,10 +2066,7 @@ def plan_ops(draft: dict, paper: Paper) -> dict:
            "site": [], "site_texts": []}
     room_ops = [{"op": "room", "layer": "A-AREA", "space": "model", "source_id": tag["source_id"],
                  "label": tag["label"], "rect": tag["rect"], "number": tag["number"],
-                 "desc": "%s · axis rectangle %s × %s m (%s) · clear %s × %s m · net area %s" % (
-                     tag["number"], "%g" % tag["rect"][2], "%g" % tag["rect"][3],
-                     fmt_area(tag["axis_area_m2"]), fmt_length(tag["clear_w_m"]),
-                     fmt_length(tag["clear_d_m"]), fmt_area(tag["net_area_m2"])),
+                 "desc": room_description(tag),
                  "texts": _tag_ops(tag, paper)} for tag in draft["tags"]]
     taken = [_text_box(t, paper) for op in room_ops for t in op["texts"]] + _stair_obstacles(draft, paper)
     _site_ops(draft.get("site"), paper, ops, tuple(_text_box(t, paper) for op in room_ops for t in op["texts"]))
@@ -2245,8 +2256,8 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     Every line of it is Arabic (round 5: the owner read «Level 0 floor plan», «Scale 1:100 at
     A2 · 1 unit = 1 m» and «CONCEPT PLAN - NOT FOR CONSTRUCTION…» under the Arabic lines that
     say the same). Only the brand «ACS», the sheet's code «A-101», the paper size, the scale
-    ratio, the unit «m2» and the working hashes keep Latin letters. ``title_en`` is accepted
-    from older callers and not drawn."""
+    ratio and the working hashes keep Latin letters; square metres are «م²». ``title_en`` is
+    accepted from older callers and not drawn."""
     pw, ph = sheet["paper_mm"]
     frame = STD.SHEET_FRAME_MM
     fx0, fy0, fx1, fy1 = frame["left"], frame["top"], pw - frame["right"], ph - frame["bottom"]
@@ -2321,13 +2332,13 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         row(PLAN_NORTH_NOTE_AR, T["note"])
     rule()
     row("المقياس %s على ورق %s" % (scale_text, sheet["paper"]), T["subtitle"])
-    row("الأبعاد بالمتر، والمساحات بالمتر المربع (m2)", T["note"])
+    row("الأبعاد بالمتر، والمساحات بالمتر المربع (%s)" % AREA_UNIT, T["note"])
     rule()
     if schedule:
         row("جدول المساحات", T["subtitle"])
         # The room labels give the clear size and net area; the schedule says which area is which
         # (owner 2026-12-01: a centreline figure is always named as such).
-        row("المساحة الصافية والمساحة المحورية (m2)", T["note"])
+        row("المساحة الصافية والمساحة المحورية (%s)" % AREA_UNIT, T["note"])
         cols = (rx, rx - 9.0, lx + 34.0, lx + 15.0)
         header_y = y + T["note"]
         for text, x in (("رقم", cols[0]), ("الفراغ", cols[1]), ("الصافية", cols[2]), ("المحورية", cols[3])):
@@ -2367,7 +2378,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
                              (rx, y), size, anchor="end", space="paper"))
         y += 1.5
         ops.append(_line("A-ANNO-TTLB", (lx, y), (rx, y), space="paper"))
-        # Arabic label right, figure left: two runs so bidi never reorders "446.31 m2".
+        # Arabic label right, figure left: two runs so bidi never reorders «446.31 م²».
         totals = [("مجموع المساحات الصافية", draft["net_area_total_m2"])]
         if draft["gross_area_outer_faces_m2"] is not None:
             totals.append(("مساحة المسقط حتى الوجه الخارجي للجدران", draft["gross_area_outer_faces_m2"]))

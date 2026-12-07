@@ -86,7 +86,9 @@ class ArabicPdf(unittest.TestCase):
             logical = '\n'.join(get_display(line) for line in extracted.splitlines())
             self.assertIn('مجلس الضيوف A-12', logical)
             self.assertIn('غرفة نوم ٢', logical)
-            self.assertIn('35.00 m2', extracted)
+            # Round 5: square metres «م²», the line set right to left; read back logically.
+            self.assertIn('35.00 م²', logical)
+            self.assertNotIn(' m2', extracted)
 
     def test_same_approved_revision_produces_identical_pdf(self):
         ws, rev = approved_workspace(residential_model())

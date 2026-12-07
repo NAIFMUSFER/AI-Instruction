@@ -15,6 +15,8 @@ import {WALK_SPEED,walkEscape} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
+// Round 5: its picture is named as every saved file is (ui/file-names.mjs), not «acs-لقطة.png».
+import {exportFileName} from './file-names.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,createRefiner,TIER_ORDER,
@@ -1589,7 +1591,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   gridButton.addEventListener('click',()=>{
     gridOn=!gridOn;gridMinor.visible=gridMajorLines.visible=gridOn;gridButton.setAttribute('aria-pressed',String(gridOn));telemetry.presentation.realism.grid=gridOn;hintText();render();
   });
-  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere,fill],hide:()=>[landscape.blobs,...contactLayers],fileName:'acs-لقطة.png',
+  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere,fill],hide:()=>[landscape.blobs,...contactLayers],fileName:options.stillName||exportFileName({format:'png'}),
     onStart:()=>{refiner.pause();stopWalk(null);stopTour();stopMotion();motion.cancel();controls.enabled=false;labelLayer.hidden=true;telemetry.presentation.realism.still='rendering';},
     onEnd:state=>{controls.enabled=true;telemetry.presentation.realism.still=state;applySun(sunHour,false);renderer.shadowMap.needsUpdate=true;render();}});
   stillButton.addEventListener('click',()=>{if(!still.active)still.start(options.still);});
@@ -2204,7 +2206,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   const walkButton=button('تجوّل بالداخل',(event,from)=>{if(walk)stopWalk();else startWalk(from);},false);
   // «لقطة عالية الجودة»: the current view as a still with soft shadows and sky
   // occlusion, accumulated over several seconds, saved as a PNG (render/realism.mjs).
-  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere],hide:()=>[dressing.landscape.blobs],fileName:'acs-لقطة.png',
+  still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere],hide:()=>[dressing.landscape.blobs],fileName:options.stillName||exportFileName({format:'png'}),
     onStart:()=>{refiner.pause();if(walk)stopWalk();controls.enabled=false;},onEnd:()=>{controls.enabled=true;fitShadow(sun,lightBounds,sunDir,tier.shadow);renderer.shadowMap.needsUpdate=true;render();}});
   const stillButton=button('لقطة عالية الجودة',()=>{if(!still.active)still.start(options.still);});
   stillButton.title='صورة ثابتة بظلال ناعمة وإضاءة أدقّ للمنظر الحالي، تُحفظ على جهازك';

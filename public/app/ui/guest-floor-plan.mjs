@@ -3,6 +3,7 @@
 import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stairs.mjs';
 import { clearRoomSize, roomCardLines } from '../core/room-dimensions.mjs';
 import { spaceName } from '../core/plan-labels.mjs';
+import { buildingFileName, exportFileName, keepsArabicNames } from './file-names.mjs';
 
 const units = {
   east: { name: 'الشقة الشرقية', fill: '#e5efeb' },
@@ -269,6 +270,15 @@ function element(tag, text, id) {
   if(id)node.id=id;
   return node;
 }
+// The saved plan of one floor, named as the signed-in sheets are (round 5: every visitor's
+// plan was «apartment-floor-N.svg», a warehouse's and a villa's too): the building's name, or
+// what it is, and the floor: «ACS-مستودع-مخطط-الدور-الأرضي.svg», «ACS-عمارة-تجريبية-مخطط-السطح.svg»
+// where the browser keeps Arabic, else «ACS-warehouse-L0.svg» (ui/file-names.mjs).
+export function guestPlanFileName(model,levelIndex,arabic=keepsArabicNames()){
+  const roof=(model?.levels||[]).some(level=>level?.index===levelIndex&&level.kind==='roof');
+  return exportFileName({format:'svg',level:levelIndex,roof,project:buildingFileName(model?.meta,arabic),arabic});
+}
+
 export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   const existing=document.getElementById('guestPlanDialog');
   if(existing?.open)return existing;
@@ -339,7 +349,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   download.addEventListener('click',()=>{
     if (!sameModel()) return;
     const url=URL.createObjectURL(new Blob([renderGuestFloorSVG(packet,model)],{type:'image/svg+xml;charset=utf-8'}));
-    const a=element('a');a.href=url;a.download=`apartment-floor-${packet.level_index}.svg`;dialog.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const a=element('a');a.href=url;a.download=guestPlanFileName(model,packet.level_index);dialog.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
   dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});
   changeFloor();

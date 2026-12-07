@@ -27,6 +27,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import tempfile
 from typing import Any
 
@@ -109,6 +110,8 @@ def _num(value: float) -> str:
 
 
 MM = 72.0 / 25.4  # PDF points per millimetre
+# Arabic letters (and their presentation forms): a line holding one is set right to left.
+_ARABIC = re.compile("[\u0590-\u08FF\uFB1D-\uFEFC]")
 
 
 def _hex_rgb(value: str) -> tuple[float, float, float]:
@@ -196,7 +199,9 @@ class _PdfSheet:
     def text(self, text: str, at, size_mm: float, anchor: str = "start", rotate: float = 0.0,
              halo: bool = False) -> None:
         from acs_pdf_text import PdfTextError  # noqa: F401  (raised by shape)
-        logical, visual, width_em = self.font.shape(text)
+        # A line that holds Arabic is set right to left, as the sheet's SVG sets it (round 5:
+        # «S1 · 14.82 م²» put the unit before the figure for a reader going right to left).
+        logical, visual, width_em = self.font.shape(text, base_dir="R" if _ARABIC.search(text) else None)
         size_mm = self.std.font_size_mm(size_mm)  # lettering (cap) height -> em size
         width = width_em * size_mm
         theta = math.radians(rotate or 0.0)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {asciiFileName,designerFileName,exportFileName,keepsArabicNames,projectName,projectSlug,savedFileName} from '../../public/app/ui/file-names.mjs';
+import {asciiFileName,buildingFileName,designerFileName,designerWhat,exportFileName,fileWord,floorWords,keepsArabicNames,projectName,projectSlug,savedFileName} from '../../public/app/ui/file-names.mjs';
+import {guestPlanFileName} from '../../public/app/ui/guest-floor-plan.mjs';
 
 // Live 2026-11-30 (builds 2e48218 and f89d903): every approved export, the review
 // file, each album image and the video were saved as «download», with no
@@ -13,6 +14,9 @@ import {asciiFileName,designerFileName,exportFileName,keepsArabicNames,projectNa
 // (each export button), test_photoreal_browser.cjs and
 // test_photoreal_album_video_browser.cjs (the images; the video tour was
 // withdrawn on 2026-12-01).
+
+// What no saved name may hold: what Windows refuses, control characters, hidden marks.
+const BAD_MARKS=/[\\/:*?"<>|\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
 
 // ── the approved exports: «ACS-V1-plan-all-floors.pdf» and the rest ─────────
 const exported=[['pdf',0,'.pdf'],['svg',0,'.svg'],['svg','all','.svg'],['dxf',0,'.dxf'],['dxf','all','.dxf'],['ifc',0,'.ifc'],['gltf',0,'.gltf'],['review',0,'.json']]
@@ -114,20 +118,136 @@ assert.equal(projectName('!!!','8640ad7d-c889-4f14',true),'8640ad7d','a name wit
 assert.ok([...projectName('مشروع '.repeat(20),'',true)].length<=40,'at most 40 characters, cut between words');
 assert.equal(projectName('فيلا العدة 3','',false),'fila-alada-3','where Arabic may be dropped: Latin letters');
 const arabicVilla=projectName('فيلا العدة 3','',true);
-assert.equal(exportFileName({format:'pdf',version:1,level:'all',ext:'.pdf',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-plan-all-floors.pdf');
-assert.equal(exportFileName({format:'svg',version:1,level:0,ext:'.svg',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-L0.svg');
-assert.equal(exportFileName({format:'dxf',version:2,level:'all',ext:'.dxf',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V2-all-floors.dxf');
+// (The words after the name are Arabic too: the next section.)
+assert.equal(exportFileName({format:'pdf',version:1,level:'all',ext:'.pdf',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-مخطط-كل-الأدوار.pdf');
+assert.equal(exportFileName({format:'svg',version:1,level:0,ext:'.svg',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-مخطط-الدور-الأرضي.svg');
+assert.equal(exportFileName({format:'dxf',version:2,level:'all',ext:'.dxf',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V2-مخطط-كل-الأدوار.dxf');
 assert.equal(exportFileName({format:'ifc',version:2,level:0,ext:'.ifc',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V2.ifc');
-assert.equal(exportFileName({format:'review',version:2,level:0,ext:'.json',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V2-review.json');
-assert.equal(designerFileName({name:'plans.pdf',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-designer-plans.pdf');
-assert.equal(designerFileName({name:'report.txt',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-designer-report.txt');
-assert.equal(designerFileName({name:'مخطط.pdf',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-designer-مخطط.pdf','an Arabic file name, kept');
+assert.equal(exportFileName({format:'review',version:2,level:0,ext:'.json',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V2-ملف-المراجعة.json');
+assert.equal(designerFileName({name:'plans.pdf',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-المصمم-المخططات.pdf');
+assert.equal(designerFileName({name:'report.txt',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-المصمم-التقرير.txt');
+assert.equal(designerFileName({name:'مخطط.pdf',project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-المصمم-مخطط.pdf','an Arabic file name, kept');
 assert.notEqual(exportFileName({format:'pdf',version:1,ext:'.pdf',project:projectName('إطلاق2-مستودع','',true),arabic:true}),
   exportFileName({format:'pdf',version:1,ext:'.pdf',project:arabicVilla,arabic:true}),'two projects never share a name');
-console.log('PASS: where the browser keeps Arabic, a saved file carries the project\'s own Arabic name («ACS-فيلا-العدة-3-V1-plan-all-floors.pdf»)');
+console.log('PASS: where the browser keeps Arabic, a saved file carries the project\'s own Arabic name («ACS-فيلا-العدة-3-V1-مخطط-كل-الأدوار.pdf»)');
+
+// ── round 5: the words after an Arabic name are Arabic too ────────────────
+// «ACS-فيلا-العدة-3-V1-plan-all-floors.pdf» mixed the owner's Arabic with English words;
+// where the name is Arabic, the file says what it is in Arabic. Where the browser may drop
+// Arabic (desktop Linux), the Latin name keeps its English words, as above.
+const LATIN=/[A-Za-z]/;
+const arabicNames={
+ 'plan-all-floors pdf':exportFileName({format:'pdf',version:1,ext:'.pdf',project:arabicVilla,arabic:true}),
+ 'ground floor svg':exportFileName({format:'svg',version:1,level:0,ext:'.svg',project:arabicVilla,arabic:true}),
+ 'first floor dxf':exportFileName({format:'dxf',version:1,level:1,ext:'.dxf',project:arabicVilla,arabic:true}),
+ 'basement svg':exportFileName({format:'svg',version:1,level:-1,ext:'.svg',project:arabicVilla,arabic:true}),
+ 'roof deck svg':exportFileName({format:'svg',version:1,level:3,ext:'.svg',roof:true,project:arabicVilla,arabic:true}),
+ 'model gltf':exportFileName({format:'gltf',version:1,level:0,ext:'.gltf',project:arabicVilla,arabic:true}),
+ 'model glb':exportFileName({format:'glb',version:1,project:arabicVilla,arabic:true}),
+ 'still png':exportFileName({format:'png',version:1,project:arabicVilla,arabic:true}),
+ 'review json':exportFileName({format:'review',version:1,ext:'.json',project:arabicVilla,arabic:true}),
+ 'designer plans':designerFileName({name:'plans.pdf',version:1,project:arabicVilla,arabic:true}),
+ 'designer model':designerFileName({name:'model.glb',version:1,project:arabicVilla,arabic:true}),
+ 'designer floor':designerFileName({name:'plan_L1.png',version:1,project:arabicVilla,arabic:true}),
+ 'designer view':designerFileName({name:'view_2.png',version:1,project:arabicVilla,arabic:true}),
+ 'designer still':designerFileName({name:fileWord('snapshot',true)+'.png',version:1,project:arabicVilla,arabic:true}),
+};
+assert.deepEqual(arabicNames,{
+ 'plan-all-floors pdf':'ACS-فيلا-العدة-3-V1-مخطط-كل-الأدوار.pdf',
+ 'ground floor svg':'ACS-فيلا-العدة-3-V1-مخطط-الدور-الأرضي.svg',
+ 'first floor dxf':'ACS-فيلا-العدة-3-V1-مخطط-الدور-الأول.dxf',
+ 'basement svg':'ACS-فيلا-العدة-3-V1-مخطط-القبو.svg',
+ 'roof deck svg':'ACS-فيلا-العدة-3-V1-مخطط-السطح.svg',
+ 'model gltf':'ACS-فيلا-العدة-3-V1-المجسم.gltf',
+ 'model glb':'ACS-فيلا-العدة-3-V1-المجسم.glb',
+ 'still png':'ACS-فيلا-العدة-3-V1-لقطة.png',
+ 'review json':'ACS-فيلا-العدة-3-V1-ملف-المراجعة.json',
+ 'designer plans':'ACS-فيلا-العدة-3-V1-المصمم-المخططات.pdf',
+ 'designer model':'ACS-فيلا-العدة-3-V1-المصمم-المجسم.glb',
+ 'designer floor':'ACS-فيلا-العدة-3-V1-المصمم-مخطط-الدور-الأول.png',
+ 'designer view':'ACS-فيلا-العدة-3-V1-المصمم-منظور-2.png',
+ 'designer still':'ACS-فيلا-العدة-3-V1-المصمم-لقطة.png',
+});
+for(const [what,name] of Object.entries(arabicNames)){
+  const stem=name.slice(0,name.lastIndexOf('.'));
+  assert.doesNotMatch(stem.replace(/^ACS-/,'').replace(/-V\d+/,''),LATIN,what+': no English word after an Arabic name: '+name);
+  assert.doesNotMatch(name,BAD_MARKS,what+': safe on every system: '+name);
+}
+assert.equal(new Set(Object.values(arabicNames)).size,Object.keys(arabicNames).length,'one name per file');
+assert.equal(designerFileName({name:'variant_b.png',version:1,project:arabicVilla,arabic:true}),'ACS-فيلا-العدة-3-V1-المصمم-variant_b.png','a file the designer named otherwise keeps its own name');
+for(const [stem,want] of [['plans','المخططات'],['model','المجسم'],['report','التقرير'],['program','برنامج-المشروع'],['building','نموذج-المبنى'],
+  ['site_plan','مخطط-الموقع'],['plan_L0','مخطط-الدور-الأرضي'],['plan_L2','مخطط-الدور-الثاني'],['section_a','مقطع-a'],['view_1','منظور-1'],['notes','']])
+  assert.equal(designerWhat(stem),want,stem);
+assert.equal(fileWord('manifest',true),'إيصال-الملف');assert.equal(fileWord('manifest',false),'manifest');
+assert.equal(floorWords('all',{arabic:true}),'مخطط-كل-الأدوار');assert.equal(floorWords(2,{arabic:false}),'L2');
+assert.equal(floorWords(4,{roof:true,arabic:false}),'L4','the Latin name of a roof deck: its level, as before');
+// The Latin names are what they were.
+assert.deepEqual([
+  exportFileName({format:'pdf',version:1,ext:'.pdf',project:'fila-alada-3',arabic:false}),
+  exportFileName({format:'svg',version:1,level:3,ext:'.svg',roof:true,project:'fila-alada-3',arabic:false}),
+  exportFileName({format:'glb',version:1,project:'fila-alada-3',arabic:false}),
+  exportFileName({format:'png',version:1,project:'fila-alada-3',arabic:false}),
+  designerFileName({name:'plans.pdf',version:1,project:'fila-alada-3',arabic:false}),
+  designerFileName({name:'snapshot.png',version:1,project:'fila-alada-3',arabic:false}),
+],['ACS-fila-alada-3-V1-plan-all-floors.pdf','ACS-fila-alada-3-V1-L3.svg','ACS-fila-alada-3-V1-model.glb','ACS-fila-alada-3-V1-snapshot.png',
+  'ACS-fila-alada-3-V1-designer-plans.pdf','ACS-fila-alada-3-V1-designer-snapshot.png']);
+assert.equal(exportFileName({format:'png'}),'ACS-snapshot.png','a still with nothing known: still named «ACS»');
+console.log('PASS: where the name is Arabic, the words after it are Arabic («…-V1-مخطط-كل-الأدوار.pdf», «…-المجسم.glb», «…-المصمم-المخططات.pdf»); the Latin names keep their English words');
+
+// ── round 5: the visitor's files are named as the signed-in files are ─────
+// Every visitor's plan was saved «apartment-floor-N.svg», a warehouse's and a villa's too;
+// the still was «acs-لقطة.png» and the project «acs-guest-model.json». Each is now named by
+// the building (its name, or what it is) and, for a plan, its floor.
+assert.equal(buildingFileName({type:'warehouse'},true),'مستودع');
+assert.equal(buildingFileName({type:'warehouse'},false),'warehouse');
+assert.equal(buildingFileName({type:'villa'},true),'فيلا');
+assert.equal(buildingFileName({type:'residential'},false),'residential-building');
+assert.equal(buildingFileName({},true),'مبنى','a building of no known type');
+assert.equal(buildingFileName({name:'مستودع تجريبي',type:'warehouse'},true),'مستودع-تجريبي','its own name first');
+assert.equal(buildingFileName({name:'مستودع تجريبي',type:'warehouse'},false),'mstuda-tjribi');
+const warehouse={meta:{type:'warehouse'},levels:[{index:0,kind:'occupied'}]};
+const guestVilla={meta:{name:'فيلا تجريبية',type:'villa'},levels:[{index:0},{index:1},{index:2,kind:'roof'}]};
+assert.equal(guestPlanFileName(warehouse,0,true),'ACS-مستودع-مخطط-الدور-الأرضي.svg');
+assert.equal(guestPlanFileName(warehouse,0,false),'ACS-warehouse-L0.svg');
+assert.equal(guestPlanFileName(guestVilla,1,true),'ACS-فيلا-تجريبية-مخطط-الدور-الأول.svg');
+assert.equal(guestPlanFileName(guestVilla,2,true),'ACS-فيلا-تجريبية-مخطط-السطح.svg','the roof deck');
+assert.equal(guestPlanFileName(guestVilla,1,false),'ACS-fila-tjribia-L1.svg');
+for(const model of [warehouse,guestVilla])for(const arabic of [true,false])
+  assert.doesNotMatch(guestPlanFileName(model,0,arabic),/apartment/i,'a '+model.meta.type+' plan never says «apartment»');
+assert.equal(guestPlanFileName(warehouse,0),'ACS-warehouse-L0.svg','no browser known: the Latin name');
+const guestPlan=fs.readFileSync('public/app/ui/guest-floor-plan.mjs','utf8');
+assert.ok(guestPlan.includes('a.download=guestPlanFileName(model,packet.level_index);'),'the visitor\'s plan download');
+assert.ok(!/download\s*=\s*[`'"]apartment/.test(guestPlan),'no «apartment-floor-N.svg» left');
+const wiring=fs.readFileSync('public/app/ui/workspace-ui-wiring.js','utf8');
+assert.ok(wiring.includes("import { buildingFileName, exportFileName } from './file-names.mjs';"),'the model tools name their files with the same helper');
+for(const kind of ['notes','view','model','building'])assert.ok(wiring.includes("exportName('"+kind+"')"),'the '+kind+' download');
+assert.ok(!/exportBase\(|'ACS-(?:view|notes|model|building)'/.test(wiring),'no file named apart from the helper');
+assert.ok(wiring.includes("return exportFileName({format,project:buildingFileName(lastBuilding&&lastBuilding.meta),what:{model:'model',building:'project',view:'snapshot',notes:'notes'}[kind]});"),'the visitor\'s files carry the building');
+const studio=fs.readFileSync('public/app/ui/guest-software-studio.mjs','utf8');
+assert.ok(studio.includes("link.download=exportFileName({format:'json',project:buildingFileName(model?.meta),what:'project'});"),'the visitor studio\'s project file');
+assert.ok(!studio.includes("download='acs-guest-model.json'"),'no «acs-guest-model.json»');
+for(const source of ['public/app/ui/approved-viewer.mjs','public/app/ui/connected-workspace.mjs'])
+  assert.ok(!fs.readFileSync(source,'utf8').includes("fileName:'acs-لقطة.png'"),source+': no «acs-لقطة.png»');
+const viewer=fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
+assert.equal(viewer.split("fileName:options.stillName||exportFileName({format:'png'})").length-1,2,'both viewers name their still with the helper');
+console.log('PASS: the visitor\'s plan, still, model and project files are named by the building and floor («ACS-مستودع-مخطط-الدور-الأرضي.svg», «ACS-warehouse-L0.svg»), never «apartment»');
+
+// ── round 5: «AI Construction Studio» where a visitor reads or hears it ─────
+// The visitor studio's header and the workspace a screen reader announces said
+// «AI Construction Studio»; they now say «ACS · استوديو البناء» (the AI prompts and the
+// IFC's own metadata keep the English name).
+const BRAND='ACS · استوديو البناء';
+assert.ok(studio.includes('<b>'+BRAND+'</b>'),'the visitor studio\'s header');
+assert.ok(!studio.includes('AI Construction Studio'),'no English name in the visitor studio');
+const index=fs.readFileSync('public/index.html','utf8');
+assert.ok(index.includes('<div id="acsWorkspace" role="application" aria-label="'+BRAND+'">'),'the workspace, as a screen reader reads it');
+assert.ok(index.includes('<meta property="og:site_name" content="'+BRAND+'" />'),'the site name a shared link shows');
+assert.ok(!index.includes('AI Construction Studio'),'no English name left on the page');
+assert.ok(fs.readFileSync('tools/build_workspace_ui.py','utf8').includes('aria-label="'+BRAND+'">'),'the page\'s generator says it too');
+console.log('PASS: the visitor studio, the workspace\'s spoken name and the site name say «'+BRAND+'»');
 
 // Any name, where Arabic is kept: as written, safe on Windows, macOS, iOS and Android.
-const BAD=/[\\/:*?"<>|\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
+const BAD=BAD_MARKS;
 for(const [name,fallback,want] of [
   ['مخطط الفيلا.pdf','ACS-plan-source','مخطط الفيلا.pdf'],                  // the owner's upload, as the owner named it
   ['مخطط 2.PDF','ACS-plan-source','مخطط 2.pdf'],
@@ -151,7 +271,11 @@ console.log('PASS: an Arabic name is saved as written, without what Windows refu
 // ── every download of the connected workspace goes through these names ────
 const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
 assert.ok(/function download\(bytes,name,type\)\{[^\n]*a\.download=savedFileName\(name\);/.test(workspace),'the workspace\'s one download() names the file as the browser can keep it');
-assert.ok(workspace.includes('const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,project:fileProject()});'),'the approved exports');
+assert.ok(workspace.includes('const name=exportFileName({format,version:packet.revision.version,level:levelIndex,ext,roof,project:fileProject()});'),'the approved exports');
+assert.ok(workspace.includes("const roof=levelIndex!=='all'&&packet.projections.some(p=>p.level_index===levelIndex&&isRoofProjection(p));"),'a roof deck\'s sheet says so');
+assert.ok(workspace.includes("name.slice(0,-ext.length)+'-'+fileWord('manifest')+'.json'"),'the receipt, beside its file');
+assert.ok(workspace.includes("const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});"),'the approved model\'s still');
+assert.ok(workspace.includes("const stillName=designerFileName({name:fileWord('snapshot')+'.png',version:origin?.version??null,project:fileProject()});"),'the designer model\'s still');
 assert.ok(workspace.includes("function fileProject(){const o=$('cwProject')?.selectedOptions?.[0];return projectName(o?.dataset?.name??o?.textContent??'',projectId);}"),'the open project, by its own name');
 assert.ok(!/projectSlug|asciiFileName/.test(workspace),'no Latin spelling forced on the workspace\'s names');
 assert.ok(workspace.includes('const name=designerFileName({name:d.name,version:origin?.version??null,project:fileProject()});download(bytes64(d.data_base64),name,type);'),'the designer\'s files');
