@@ -217,6 +217,38 @@ chk('F · and is routed to staged generation without anyone asking',
 chk('F · the old input-length rule would have sent BOTH down the single path — '
     'that is the defect this replaces',
     len(PROD_PROMPT) < 2200 and len(BIG_PROMPT) < 2200)
+
+# Review 49: a model ceiling below the general budget. The single call runs
+# under that ceiling (stage_budget clamps it), so routing compares with it.
+MID_PROMPT = ('مستودع 60×60 م مع مكاتب إدارية ومنطقة تحميل وأرصفة ورفوف تخزين '
+              'وغرفة حارس ودورات مياه ومصلى')
+_saved_cap = os.environ.pop('ACS_LLM_MODEL_MAX_OUTPUT', None)
+_saved_provider = os.environ.pop('ACS_LLM_PROVIDER', None)
+try:
+    free = G.plan_strategy(MID_PROMPT, 'warehouse', 60, 60)
+    os.environ['ACS_LLM_MODEL_MAX_OUTPUT'] = '8000'
+    capped = G.plan_strategy(MID_PROMPT, 'warehouse', 60, 60)
+    os.environ['ACS_LLM_MODEL_MAX_OUTPUT'] = '64000'
+    above = G.plan_strategy(MID_PROMPT, 'warehouse', 60, 60)
+finally:
+    os.environ.pop('ACS_LLM_MODEL_MAX_OUTPUT', None)
+    if _saved_cap is not None:
+        os.environ['ACS_LLM_MODEL_MAX_OUTPUT'] = _saved_cap
+    if _saved_provider is not None:
+        os.environ['ACS_LLM_PROVIDER'] = _saved_provider
+chk('L · with no model ceiling a 60×60 m warehouse fits one call',
+    free['strategy'] == G.STRATEGY_SINGLE, '%s est=%d threshold=%d' % (
+        free['strategy'], free['estimated_output_tokens'], free['single_stage_threshold_tokens']))
+chk('L · under an 8000-token model ceiling it is staged: the threshold is '
+    'taken from the ceiling the single call runs under, not the general budget',
+    capped['strategy'] == G.STRATEGY_STAGED
+    and capped['max_output_tokens'] == 8000
+    and capped['single_stage_threshold_tokens'] == int(8000 * G.SINGLE_STAGE_SAFETY),
+    '%s threshold=%d budget=%d' % (capped['strategy'], capped['single_stage_threshold_tokens'],
+                                   capped['max_output_tokens']))
+chk('L · a ceiling at or above the budget changes nothing',
+    {k: v for k, v in above.items() if k != 'stage_budgets'}
+    == {k: v for k, v in free.items() if k != 'stage_budgets'})
 _us = io.open(os.path.join(ROOT, 'acs_understand.py'), encoding='utf-8').read()
 chk('the deprecated input-length heuristic is neither defined nor called '
     '(its name survives only in the comment explaining why it went)',

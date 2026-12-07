@@ -114,10 +114,13 @@ def _industrial(model):
     return is_warehouse(model)
 
 
-def _declared_open(model):
-    """Rectangles the model declares as open on purpose: an open-to-sky courtyard
-    (meta.acs_apartment.courtyard, as acs_arch reads it) and site features
-    (gardens, pools, paths) drawn in plot coordinates."""
+def _declared_open(model, template=None):
+    """Rectangles the model declares as open on purpose on ``template``'s floor: an
+    open-to-sky courtyard (meta.acs_apartment.courtyard, as acs_arch reads it), open
+    through every storey, and site features (gardens, pools, paths) drawn in plot
+    coordinates. Those lie on the ground: a storey above looks onto one only where
+    no room of a storey between covers it, and a basement never does (review 63: a
+    garden under a roofed ground floor hid a hole upstairs)."""
     out = []
     meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
     apartment = meta.get('acs_apartment') if isinstance(meta.get('acs_apartment'), dict) else {}
@@ -127,12 +130,48 @@ def _declared_open(model):
         if isinstance(r, (list, tuple)) and _rect(list(r)):
             out.append(_rect(list(r)))
     site = model.get('site') if isinstance(model.get('site'), dict) else {}
+    ground = []
     for key in ('garden', 'paths', 'features'):
         items = site.get(key)
         for item in items if isinstance(items, list) else []:
             if isinstance(item, dict) and _rect(item.get('rect')):
-                out.append(_rect(item['rect']))
-    return out
+                ground.append(_rect(item['rect']))
+    return out + (_open_from(model, template, ground) if ground and template is not None else ground)
+
+
+def _open_from(model, template, ground):
+    """The parts of the ground's open surfaces ``template``'s storeys look down onto."""
+    storeys = _occupied_templates(model)
+    mine = storeys.get(template)
+    above = [i for indices in storeys.values() for i in indices if i >= 0]
+    if not mine or not above:
+        return ground
+    bottom, top = min(above), max(mine)
+    if top < bottom:
+        return []
+    cover = []
+    for other, indices in storeys.items():
+        if other != template and any(bottom <= i < top for i in indices):
+            rooms = _rooms(model, other)
+            airy = _airy_rooms(rooms)
+            cover += [_rect(r['rect']) for k, r in enumerate(rooms) if k not in airy]
+    for cut in cover:
+        ground = [piece for r in ground for piece in _minus(r, cut)]
+        if len(ground) > 256:
+            return []
+    return ground
+
+
+def _minus(r, cut):
+    """``r`` less ``cut``: up to four rectangles."""
+    x0, z0, x1, z1 = r[0], r[1], r[0] + r[2], r[1] + r[3]
+    cx0, cz0 = max(x0, cut[0]), max(z0, cut[1])
+    cx1, cz1 = min(x1, cut[0] + cut[2]), min(z1, cut[1] + cut[3])
+    if cx1 - cx0 <= EPS or cz1 - cz0 <= EPS:
+        return [r]
+    pieces = [(x0, z0, cx0 - x0, z1 - z0), (cx1, z0, x1 - cx1, z1 - z0),
+              (cx0, z0, cx1 - cx0, cz0 - z0), (cx0, cz1, cx1 - cx0, z1 - cz1)]
+    return [p for p in pieces if p[2] > EPS and p[3] > EPS]
 
 
 # ── the cell grid ───────────────────────────────────────────────────────────
@@ -257,8 +296,9 @@ def _touches_open_air(grid, cells, open_, owner, airy):
     inside = set(cells)
     for a, b in cells:
         for p, q in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+            # An open surface under a room of this storey is no way out (review 63).
             if 0 <= p < grid.nx and 0 <= q < grid.nz and (p, q) not in inside \
-                    and (open_[p][q] == -2 or owner[p][q] in airy):
+                    and ((open_[p][q] == -2 and owner[p][q] == -1) or owner[p][q] in airy):
                 return True
     return False
 
@@ -296,13 +336,13 @@ def interior_voids(model):
     """Floor enclosed by rooms that nothing covers, per occupied template."""
     if not isinstance(model, dict) or _industrial(model):
         return []
-    declared = _declared_open(model)
     out = []
     for template, indices in _occupied_templates(model).items():
         rooms = _rooms(model, template)
         rects = [_rect(r['rect']) for r in rooms]
         if len(rects) < 3:
             continue
+        declared = _declared_open(model, template)
         grid = _Grid(_box(rects), rects + declared)
         if not grid.ok:
             continue
@@ -468,13 +508,13 @@ def edit_findings(parent, model):
     building and warehouse vehicle doors narrowed below the minimum."""
     if not isinstance(parent, dict) or not isinstance(model, dict):
         return []
-    declared = _declared_open(model)
     industrial = _industrial(model)
     out = []
     for template, indices in _occupied_templates(model).items():
         parent_rooms, rooms = _rooms(parent, template), _rooms(model, template)
         if not _lineage(parent_rooms, rooms):
             continue
+        declared = _declared_open(model, template)
         for info, cells, grid, owner, given in _gaps(parent_rooms, rooms, declared):
             names = [_name(rooms[k]) for k in grid.neighbours(cells, owner)]
             gave = '، '.join('«' + _name(r) + '»' for r in given[:3])
@@ -588,7 +628,7 @@ def _gap_after(model, template, room, rect):
     """(region, neighbour names) of the floor the new size would leave empty, or None."""
     rooms = _rooms(model, template)
     child = [dict(r, rect=list(rect)) if r is room else r for r in rooms]
-    found = _gaps(rooms, child, _declared_open(model))
+    found = _gaps(rooms, child, _declared_open(model, template))
     if not found:
         return None
     info, cells, grid, owner, _ = found[0]

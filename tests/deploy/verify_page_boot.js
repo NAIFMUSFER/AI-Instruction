@@ -656,6 +656,89 @@ function localStudioReady(requiredPaths) {
       + d.canvas_height + ' px=' + JSON.stringify(px.reasons));
   }
 
+  /* §13/§14 — مراجعة 68: كان الجسر يسأل window.ACS.viewportPixels ولم يعرّفه
+     أحد، فكان «يُرى» صحيحاً دائماً، ولم تعمل دورة استرداد الشاشة السوداء قطّ.
+     هنا تُقاس الثلاث في إطار حقيقي: إطار سليم يُرى، وإطار أسود (مؤلِّف لا يرسم
+     إلا السواد) لا يُرى، ويُطلق تطبيقُ النموذج عبر المسار المشحون دورةَ استرداد
+     واحدة تعيد البكسلات بتعطيل المؤلِّف. وسياق مفقود لا يُقاس: null لا true. */
+  console.log('\n== BLACK VIEWPORT IS MEASURED AND RECOVERED (§13/§14, review 68) ==');
+  const healthy = await pg.evaluate(() => {
+    const px = window.ACS.viewportPixels ? window.ACS.viewportPixels() : null;
+    const v = window.ACS.verifyVisibleModel();
+    return { status: px && px.status, pixel_status: v.pixel_status,
+      pixels_visible: v.pixels_visible };
+  });
+  visual('a healthy frame is measured NON_BLACK and reported visible',
+    healthy.status === 'NON_BLACK' && healthy.pixel_status === 'NON_BLACK'
+    && healthy.pixels_visible === true, JSON.stringify(healthy));
+  const black = await pg.evaluate(() => {
+    const canvas = document.querySelector('#app > canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    const composer = { acsBlackProbe: true, render() {
+      const keep = gl.getParameter(gl.COLOR_CLEAR_VALUE);
+      gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.clearColor(keep[0], keep[1], keep[2], keep[3]); } };
+    window.__ACS_PQ__.composer = composer; composer.render();
+    const v = window.ACS.verifyVisibleModel();
+    window.__ACS_RR__.recovery = null;
+    return { pixel_status: v.pixel_status, pixels_visible: v.pixels_visible,
+      composer_active: v.composer_active };
+  });
+  visual('a black frame is measured BLACK and reported NOT visible',
+    black.pixel_status === 'BLACK' && black.pixels_visible === false
+    && black.composer_active === true, JSON.stringify(black));
+  const lastName = FIX[FIX.length - 1][0];
+  await pg.evaluate(m => { window.ACS.setModel(m); }, FIX[FIX.length - 1][1]);
+  let recovery = null;
+  try {
+    await pg.waitForFunction(() => !!(window.__ACS_RR__ || {}).recovery,
+      null, { timeout: 20000 });
+    recovery = await pg.evaluate(() => {
+      const r = window.ACS.renderRecoveryReport().recovery;
+      const v = window.ACS.verifyVisibleModel();
+      return { needed: !!(r.plan && r.plan.needed), attempted: r.attempted,
+        applied_step: r.applied_step, recovered: r.recovered,
+        composer_left: !!(window.__ACS_PQ__ || {}).composer,
+        failure: (window.ACS.lastFailure() || {}).class || null,
+        after: { pixel_status: v.pixel_status, pixels_visible: v.pixels_visible } };
+    });
+  } catch (e) { recovery = { error: String(e && e.message).slice(0, 120) }; }
+  visual(lastName + ' applied over a black frame: one recovery cycle ran, '
+    + 'disabling the composer restored visible pixels and named that layer',
+    !!recovery && recovery.needed === true && recovery.recovered === true
+    && recovery.applied_step === 'DISABLE_COMPOSER'
+    && recovery.composer_left === false
+    && recovery.failure === 'RENDER_POSTPROCESS_ERROR'
+    && recovery.after.pixel_status === 'NON_BLACK'
+    && recovery.after.pixels_visible === true, JSON.stringify(recovery));
+  if (recovery && recovery.composer_left)
+    await pg.evaluate(() => { window.__ACS_PQ__.composer = null; });
+  const lost = await pg.evaluate(async () => {
+    const canvas = document.querySelector('#app > canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_lose_context');
+    if (!ext) return { skipped: true };
+    const event = name => new Promise(r => canvas.addEventListener(name,
+      () => r(true), { once: true }));
+    const within = (promise, ms) => Promise.race([promise,
+      new Promise(r => setTimeout(() => r(false), ms))]);
+    const lostEvent = event('webglcontextlost'), restored = event('webglcontextrestored');
+    ext.loseContext();
+    const px = window.ACS.viewportPixels ? window.ACS.viewportPixels() : {};
+    const v = window.ACS.verifyVisibleModel();
+    // A context is restored only after its loss was announced (and kept). The
+    // restore is the run's tidying, reported but not judged: it comes last.
+    const announced = await within(lostEvent, 3000);
+    try { ext.restoreContext(); } catch (e) {}
+    return { status: px.status, pixel_status: v.pixel_status,
+      pixels_visible: v.pixels_visible, announced,
+      restored: await within(restored, 3000) };
+  });
+  if (lost.skipped) console.log('  · context loss: WEBGL_lose_context unavailable — NOT VERIFIED here');
+  else visual('a lost context is not measured: UNAVAILABLE, visibility unknown (null), never true',
+    lost.status === 'UNAVAILABLE' && lost.pixel_status === 'UNAVAILABLE'
+    && lost.pixels_visible === null, JSON.stringify(lost));
+
   boot('no page errors after the full run', errs.length === 0,
     errs.slice(0, 3).join(' | '));
   const cspEnd = await pg.evaluate('(window.__CSPV || []).slice(0, 10)');

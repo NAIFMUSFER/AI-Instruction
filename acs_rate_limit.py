@@ -1044,21 +1044,47 @@ class RateLimiter(object):
 
         `store`: مخزن العضو المسجَّل (acs_supabase_plan_store). حين يُمرَّر،
         يُعدّ الطلب الذي قبله الفحص داخل العملية مرّة ثانية في العدّادات
-        المشتركة (§6b)، ويُرفض إن رفضته. إن لم تُجب، يبقى قرار العملية كما هو."""
-        decision = self._check_local(identity, kind, now)
-        if store is None or self.shared is None or not decision["allowed"]:
-            return decision
+        المشتركة (§6b)، ويُرفض إن رفضته. إن لم تُجب، يبقى قرار العملية كما هو.
+
+        Review 60: the in-process windows were spent before the
+        shared counters answered, so a request they refused still used the
+        member's in-process hour and day and the platform's in-process day —
+        a guest on the same process was then refused for a request nobody
+        served. The in-process limits are now read first without spending
+        them, the shared counters decide, and only then is the in-process
+        allowance spent: a request the shared counters refuse spends nothing
+        here. (Two members racing between the read and the spend can still be
+        refused here after the shared counters counted them: a count of one
+        more there, never one less.)"""
+        if store is None or self.shared is None:
+            return self._check_local(identity, kind, now)
+        if now is None:
+            now = time.time()
+        probe = self._check_local(identity, kind, now, consume=False)
+        if probe.get("degraded"):
+            # The in-process backend did not answer: its decision stands, made
+            # once (fail closed refuses; fail open asks the shared counters).
+            if not probe["allowed"]:
+                return probe
+        elif not probe["allowed"]:
+            # Refused here: the same check, spending as it always has.
+            return self._check_local(identity, kind, now)
         try:
             allowed, wait, scope = self.shared.check(
                 store, identity or UNKNOWN_IDENTITY, kind, self.limits)
         except SharedStoreUnavailable:
-            return decision        # the in-process limits stand, as before
-        if allowed:
-            return decision
-        return self._decision(False, ACS_RATE_LIMITED, wait, scope,
-                              self._message(scope, wait))
+            allowed = True         # the in-process limits stand, as before
+        if not allowed:
+            return self._decision(False, ACS_RATE_LIMITED, wait, scope,
+                                  self._message(scope, wait))
+        if probe.get("degraded"):
+            return probe
+        return self._check_local(identity, kind, now)
 
-    def _check_local(self, identity, kind, now):
+    def _check_local(self, identity, kind, now, consume=True):
+        """The in-process decision. ``consume=False`` reads every window
+        without spending any (the member's path reads before the shared
+        counters answer, review 60)."""
         if now is None:
             now = time.time()
         identity = identity or UNKNOWN_IDENTITY
@@ -1076,14 +1102,14 @@ class RateLimiter(object):
             if kind == KIND_GEN:
                 lim = self.limits["gen_hour"]
                 ok, wait, _ = self._hit(SCOPE_GEN_HOUR, identity, lim,
-                                        WINDOW_HOUR, now, consume=True)
+                                        WINDOW_HOUR, now, consume=consume)
                 if not ok:
                     return self._refusal(
                         SCOPE_GEN_HOUR, identity, wait,
                         self._message(SCOPE_GEN_HOUR, wait), now)
                 lim = self.limits["gen_day"]
                 ok, wait, _ = self._hit(SCOPE_GEN_DAY, identity, lim,
-                                        WINDOW_DAY, now, consume=True)
+                                        WINDOW_DAY, now, consume=consume)
                 if not ok:
                     return self._refusal(
                         SCOPE_GEN_DAY, identity, wait,
@@ -1091,7 +1117,7 @@ class RateLimiter(object):
             else:
                 lim = self.limits["edit_hour"]
                 ok, wait, _ = self._hit(SCOPE_EDIT_HOUR, identity, lim,
-                                        WINDOW_HOUR, now, consume=True)
+                                        WINDOW_HOUR, now, consume=consume)
                 if not ok:
                     return self._refusal(
                         SCOPE_EDIT_HOUR, identity, wait,
@@ -1099,7 +1125,7 @@ class RateLimiter(object):
 
             # 3) السقف العام يُستهلك أخيراً، بعد اجتياز كل فحوص الزائر.
             ok, wait, _ = self._hit(SCOPE_GLOBAL_DAY, "", gl, WINDOW_DAY,
-                                    now, consume=True)
+                                    now, consume=consume)
             if not ok:
                 return self._decision(False, ACS_RATE_LIMITED, wait,
                                       SCOPE_GLOBAL_DAY, MSG_GLOBAL)

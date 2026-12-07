@@ -1916,7 +1916,7 @@ schema, repair, scene generation, rendering, engineering authority. All
 asserted, not claimed. Existing Anthropic deployments keep working on the old
 `ANTHROPIC_API_KEY` alone — and that key is **never** lent to DeepSeek.
 
-Pinned by `tests/remediation/test_multi_provider.py` (111 assertions).
+Pinned by `tests/remediation/test_multi_provider.py` (118 assertions).
 Red-team verified: re-introducing the silent `base_url` drop fails 12
 assertions, lending the legacy key fails 3, removing the billing branch fails
 3, widening the fallback allow-list fails 5, dropping the new telemetry fields
@@ -2240,13 +2240,13 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **56,152 B** |
-| first-party JavaScript, all modules | **3,701,443 B in 76 modules** |
-| account/sign-in entry (static modules + boot) | **792,194 B** |
-|   of which core modules | **711,469 B in 23 modules** |
-| additional when the local guest studio is entered | **2,112,004 B in 36 modules** |
+| first-party JavaScript, all modules | **3,723,434 B in 76 modules** |
+| account/sign-in entry (static modules + boot) | **794,267 B** |
+|   of which core modules | **713,542 B in 23 modules** |
+| additional when the local guest studio is entered | **2,127,333 B in 36 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **456,457 B in 9 modules** |
-| optional panels, after local studio entry | **477,850 B in 6 modules** |
-| share of first-party JS deferred from account entry | **78.6 %** |
+| optional panels, after local studio entry | **482,439 B in 6 modules** |
+| share of first-party JS deferred from account entry | **78.7 %** |
 | largest single module | **278,592 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:

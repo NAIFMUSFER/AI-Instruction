@@ -317,6 +317,25 @@ chk('defaults_never_overwrite · a user-stated value is never replaced',
 chk('defaults_never_overwrite · nothing is recorded when nothing was filled',
     "acs_provenance" not in (m_stated.get("meta") or {}))
 
+# Review 41: a model with no meta came back with an empty one, and its hash
+# changed with nothing applied and nothing in the diff.
+m_bare = mk([{"id": "a", "rect": [0.0, 0.0, 4.0, 4.0]}])
+m_bare.pop("meta")
+_bare_before, _bare_hash = canon(m_bare), EA.model_hash(m_bare)
+chk('nothing_applied_nothing_added · no meta is added where there was none',
+    EA.apply_safe_normalisations(m_bare) == [] and "meta" not in m_bare
+    and canon(m_bare) == _bare_before and EA.model_hash(m_bare) == _bare_hash)
+m_bare_defaults = copy.deepcopy(m_bare)
+m_bare_defaults.pop("wall_t")
+chk('nothing_applied_nothing_added · a filled default still records its provenance',
+    EA.apply_safe_normalisations(m_bare_defaults)[0]["field"] == "wall_t"
+    and m_bare_defaults["meta"]["acs_provenance"]["system_defaults"]["wall_t"]["value"] == 0.15)
+m_empty_meta = mk([{"id": "a", "rect": [0.0, 0.0, 4.0, 4.0]}])
+m_empty_meta["meta"] = {}
+EA.apply_safe_normalisations(m_empty_meta)
+chk('nothing_applied_nothing_added · an empty meta that was there stays',
+    m_empty_meta.get("meta") == {})
+
 m_round = mk([{"id": "a", "rect": [0.0, 0.0, 4.001, 4.0]}])
 EA.apply_safe_normalisations(m_round)
 chk('safe_rounding_is_bounded · a sub-tolerance value is canonicalised',

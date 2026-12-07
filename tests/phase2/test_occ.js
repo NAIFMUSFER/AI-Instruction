@@ -158,6 +158,16 @@ const aud=auditOccupancy(mstore,spaces.concat(['BUILDING:bld_0']));
 chk('audit counts verified and unclassified separately',
     aud.verified===4&&aud.unclassified===1&&aud.subjects_total===5, JSON.stringify(aud));
 chk('audit makes no compliance statement', /not a compliance statement/.test(aud.note));
+/* review 74: a classification ready for verification is counted as such in the
+   audit, while resolving it still reads CANDIDATE so rules stay suspended */
+const rstore=occupancyFixtureStore();
+rstore.classifications=[{id:'c1',subject_id:'BUILDING:bld_0',subject_type:'BUILDING',
+  status:'READY_FOR_VERIFICATION',pack_id:'TEST_ONLY.OCCPACK',group:'TEST_OCC_A'}];
+const raud=auditOccupancy(rstore);
+chk('audit counts a subject ready for verification in its own column',
+    raud.ready_for_verification===1&&raud.candidate===0, JSON.stringify(raud));
+chk('…and resolving it still reads CANDIDATE (not usable by rules)',
+    resolveOccupancy('BUILDING:bld_0',rstore).status==='CANDIDATE');
 
 console.log('\n== TEST E (§26) — CONFLICT ==');
 let cstore=occupancyFixtureStore(), cproj=ctx();

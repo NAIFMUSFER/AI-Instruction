@@ -139,5 +139,17 @@ out.__stated=[
   {value:null,source:null},null,2.5,{value:'x',source:'y'}]
   .map((t,i)=>['case_'+i,dcStated(t)]);
 
+/* Review 88: a slab around a declared courtyard open to the sky is measured as its pieces */
+{
+  const RING={site:{w:20,d:20},wall_h:3,floor_height:3.2,wall_t:0.2,
+    levels:[{index:0,template:'g'},{index:1,template:'g'}],
+    floors:{g:{rooms:[{id:'n',rect:[0,0,10,2]},{id:'s',rect:[0,8,10,2]},
+                      {id:'w',rect:[0,2,2,6]},{id:'e',rect:[8,2,2,6]}]}},
+    meta:{type:'apartment',acs_apartment:{courtyard:{schema:'acs.courtyard/1',open_to_sky:true,
+      rect_m:[2,2,6,6],footprint_void_m:[2,2,6,6]}}}};
+  const rprj=auCreateProject(C(RING),'bld_0','IMPORT',null);
+  out.__courtyard=dcQuantities(rprj,{},dcSources(rprj)).report.quantities;
+}
+
 fs.writeFileSync(OUT,JSON.stringify(out),'utf8');
 console.log('parity written: '+KEYS.length+' models');

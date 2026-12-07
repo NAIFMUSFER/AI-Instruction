@@ -41,7 +41,7 @@ const metricNames = {site_area_m2:'مساحة الموقع (م²)',level_count:'
 const ROOM_SIZE_ACCEPT={proposed:'أوافق على المقاس المقترح',short:'أوافق على المقاس المنفّذ'};
 // Owner 2026-12-01: a room's size is clear between the wall faces (the server measures it, acs_room_dimensions).
 const clearOf=item=>state?.room_sizes?.clear?.[item.source.template+'/'+item.source.room_id]||null;
-const issueNames = {ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'رقم من وصفك لم يُقارن بالتصميم',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى'};
+const issueNames = {ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'رقم من وصفك لم يُقارن بالتصميم',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_MEASURABLE:'متطلب مؤكد لم يُقس في التصميم',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى'};
 Object.assign(metricNames,{building_target_area_m2:'مساحة المبنى المستهدفة (م²)',efficiency:'كفاءة المساحة',gross_floor_area_m2:'إجمالي مساحة الأرضيات (م²)',net_floor_area_m2:'صافي مساحة الأرضيات (م²)',unclassified_space_area_m2:'مساحة الفراغات غير المصنفة (م²)',unclassified_space_count:'عدد الفراغات غير المصنفة'});
 // A mapping keyed by room use (the area tables): Arabic uses, as the room list names them.
 const ROLE_METRIC=/_by_role(?:_m2)?$/;
@@ -750,10 +750,20 @@ function approvalBlocker(){
 }
 // Owner journey J3-2: an approved version offered «اعتماد المخطط» again with an
 // unticked box. The version on screen that is approved says so, with its date.
-function approvedNote(row){
+// Review 24: an approved version that is not the latest one says so, and that it is read
+// only, with the newer version's number; the latest keeps its line as before.
+function approvedNote(row,head=true){
   const at=row?.approved_at?new Date(row.approved_at):null;let date='';
   if(at&&!Number.isNaN(at.getTime()))try{date=at.toLocaleDateString('ar',{day:'numeric',month:'long',year:'numeric'});}catch(e){date=at.toISOString().slice(0,10);}
-  return 'هذه النسخة معتمدة'+(date?' بتاريخ '+date:'')+'، اعتمادًا تخطيطيًا فقط. أي تعديل عليها يُنشئ مسودة جديدة تُعتمد وحدها.';
+  const approved='هذه النسخة معتمدة'+(date?' بتاريخ '+date:'');
+  if(head)return approved+'، اعتمادًا تخطيطيًا فقط. أي تعديل عليها يُنشئ مسودة جديدة تُعتمد وحدها.';
+  const history=Array.isArray(state?.history)?state.history:[],index=history.indexOf(row);
+  const later=r=>Number.isInteger(r.version)&&Number.isInteger(row.version)?r.version>row.version:history.indexOf(r)>index;
+  const named=r=>Number.isInteger(r?.version)?' (V'+r.version+')':'';
+  const newer=history.filter(r=>r!==row&&r.state==='APPROVED'&&later(r)).pop();
+  return approved+(newer?'، لكنها ليست أحدث نسخة معتمدة'+(named(newer)?' (أحدثها V'+newer.version+')':'')
+    :'، وبعدها مسودة أحدث'+named(history.find(r=>r.revision_id===state?.head))+' لم تُعتمد')
+    +'. هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.';
 }
 function graderVerdict(){
   const g=state?.authority?.grader;
@@ -764,9 +774,9 @@ function syncApproval() {
   if(!root)return;
   const loaded=loadedRevisionSelected(),head=headRevisionSelected();
   const approvedRow=loaded?state?.history?.find(v=>v.revision_id===state.revision_id&&v.state==='APPROVED'):null;
-  const blocker=approvedRow?{text:approvedNote(approvedRow)}:approvalBlocker();
+  const blocker=approvedRow?{text:approvedNote(approvedRow,head)}:approvalBlocker();
   $('cwApprovalNote').textContent=blocker.text;
-  $('cwApproveTitle').textContent=approvedRow?'النسخة المعتمدة':'اعتماد المخطط';
+  $('cwApproveTitle').textContent=approvedRow?(head?'النسخة المعتمدة':'نسخة معتمدة سابقة'):'اعتماد المخطط';
   $('cwApproveConfirmRow').hidden=$('cwApprove').hidden=!!approvedRow;
   const approveText=$('cwApproveConfirm').nextSibling;if(approveText)approveText.textContent=state?.authority?.source_transcription===true?TRANSCRIPTION.confirm:TRANSCRIPTION.concept;
   const roofFix=$('cwApprovalFix');
@@ -1664,6 +1674,11 @@ async function showDesignerModel3D(job,origin=null){
     onFailure:message=>{if(current()){status(message,true);showViewerFallback(host,message);}}});
   if(!current()){dispose?.();return;}
   viewerDispose=dispose;host.dataset.revision=revisionId||'';$('cwShow3D').hidden=true;photoreal(host,'designer',revisionId);
+  // Review 05: the designer's model from before the edits says so on the model itself,
+  // with its version, for as long as it is on screen (the status line gives way to the
+  // next message; the caption goes with the model when the viewer is cleared).
+  if(origin&&!origin.direct){const caption=el('p','مجسّم المصمم '+beforeEdits(origin),null,'cw-warning cw-model-origin');
+    caption.dataset.modelOrigin='designer';caption.setAttribute('role','note');host.prepend(caption);}
   const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
   status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }

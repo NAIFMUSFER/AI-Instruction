@@ -604,6 +604,37 @@ def main():
         "import anthropic" not in src_provider
         and "requests" not in src_provider)
 
+    # ═══ ي · الناقل المضبوط هو المنفَّذ والمسجَّل (Review 32) ══════════════
+    print("\n── ي · J: ACS_LLM_TRANSPORT يُنفَّذ كما ضُبط، ويُسجَّل ما نُفِّذ ──")
+    for configured, expected in (("create", "create"), ("stream", "stream"), (None, "stream")):
+        clear_env()
+        os.environ["ANTHROPIC_API_KEY"] = FAKE_ANTHROPIC
+        if configured:
+            os.environ["ACS_LLM_TRANSPORT"] = configured
+        log = install(lambda ctor: _Msg('{"ok":1}'))
+        U = fresh_understand()
+        tel = {}
+        U._call_llm_impl("مستودع صغير", max_tokens=1000, stage="single", telemetry=tel)
+        chk("transport %s: the SDK is called with %s" % (configured or "unset", expected),
+            [c["method"] for c in log] == [expected], log)
+        chk("transport %s: the log says %s" % (configured or "unset", expected),
+            tel.get("transport") == expected, tel.get("transport"))
+    clear_env()
+    os.environ["ANTHROPIC_API_KEY"] = FAKE_ANTHROPIC
+    log = install(lambda ctor: _Msg('{"ok":1}'))
+    kept = _Messages.stream
+    del _Messages.stream
+    try:
+        U = fresh_understand()
+        tel = {}
+        U._call_llm_impl("مستودع صغير", max_tokens=1000, stage="single", telemetry=tel)
+    finally:
+        _Messages.stream = kept
+    chk("a library without stream still falls back to create, and says so",
+        [c["method"] for c in log] == ["create"] and tel.get("transport") == "create",
+        (log, tel.get("transport")))
+    clear_env()
+
     print("\n" + "=" * 62)
     print("MULTI-PROVIDER: %d passed, %d failed" % (p[0], f[0]))
     print("LIVE DEEPSEEK CALL: NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED "

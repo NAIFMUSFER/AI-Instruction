@@ -368,6 +368,18 @@ function _bxWallKey(x,z,rot,len){
     _pyRound(((Number(rot||0))%180+180)%180,2),_pyRound(Number(len||0),3)].join('|'); }
 function _bxStaged(staging,kind){
   return (staging.entities||[]).filter(e=>e.canonical_kind===kind); }
+/* Review 53: each staged level to its exchange level (by elevation, else by rank
+   when the file has as many levels), so elements are matched on their own level. */
+function _bxLevelMap(exLevels,stagedLevels){
+  const byElev={}, out={};
+  exLevels.forEach(l=>{ byElev[_pyRound(_bxQ(l.elevation),3)]=l.index; });
+  const ranked=exLevels.slice().sort((a,b)=>_bxQ(a.elevation)-_bxQ(b.elevation)).map(l=>l.index);
+  const staged=stagedLevels.slice().sort((a,b)=>_bxQ(a.geometry.elevation)-_bxQ(b.geometry.elevation));
+  staged.forEach((lv,rank)=>{
+    const e=_pyRound(_bxQ(lv.geometry.elevation),3);
+    if(e in byElev) out[lv.source_entity_id]=byElev[e];
+    else if(staged.length===ranked.length) out[lv.source_entity_id]=ranked[rank]; });
+  return out; }
 
 function bxImportDiff(project,staging,options){
   const before=project.model_hash;
@@ -383,9 +395,10 @@ function bxImportDiff(project,staging,options){
       proposed_value:(newV===undefined)?null:newV,
       mapping_basis:basis||'UNMATCHED',severity:severity||'INFO',
       loss:(loss===undefined)?null:loss}); };
+  const levelOf=_bxLevelMap(ex.levels,_bxStaged(staging,'level'));
   [['walls','wall'],['doors','door'],['windows','window'],['spaces','space'],
    ['slabs','slab']].forEach(pair=>{
-    const group=pair[0], kind=pair[1], src={};
+    const group=pair[0], kind=pair[1], src={}, byPlace={};
     ex[group].forEach(it=>{
       let key;
       if(kind==='wall'){
@@ -397,14 +410,25 @@ function bxImportDiff(project,staging,options){
       else if(kind==='space')
         key=[_pyRound(it.footprint[0],3),_pyRound(it.footprint[1],3)].join('|');
       else key=[_pyRound(it.outline[0],3),_pyRound(it.outline[1],3)].join('|');
-      src[key]=it; });
+      const place=key;
+      key=String(it.level_index)+'@'+place;
+      src[key]=it;
+      const places=byPlace[place]||(byPlace[place]=[]);
+      if(places.indexOf(key)<0) places.push(key); });
     const used={};
     _bxStaged(staging,kind).forEach(st=>{
       const g=st.geometry||{};
       let key;
       if(kind==='wall') key=_bxWallKey(g.x,g.z,g.rot_deg,g.length);
       else key=[_pyRound(Number(g.x||0),3),_pyRound(Number(g.z||0),3)].join('|');
-      const match=src[key];
+      const level=levelOf[st.level_source_id];
+      if(level!==undefined&&level!==null) key=String(level)+'@'+key;
+      else {
+        // No level the file ties it to: the place alone, first on a level not yet taken.
+        const places=byPlace[key]||[null];
+        key=places.find(k=>!used[k]);
+        if(key===undefined) key=places[0]; }
+      const match=(key===null)?undefined:src[key];
       if(match===undefined){ add('OBJECT_ADDED',null,st.source_entity_id,null,null,null,
         'UNMATCHED','WARNING'); return; }
       used[key]=true;

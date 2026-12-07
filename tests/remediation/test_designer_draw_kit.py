@@ -397,6 +397,23 @@ class WhatIsDrawn(unittest.TestCase):
                                    other=[{"id": "d2", "edge": "W", "offset": 2.0, "width": 0.9}])))
         self.assertEqual(kinds(block, "A-DOOR")["ARC"], 1)
 
+    def test_a_window_over_another_on_the_same_wall_is_two_windows(self):
+        # Review 93: a high window over a low one, at the same place on the same wall, was
+        # dropped as if the one window were listed twice. Their heights apart, both are drawn.
+        low = {"id": "low", "edge": "N", "offset": 2.0, "width": 1.0, "sill": 0.5, "height": 0.7}
+        high = {"id": "high", "edge": "N", "offset": 2.0, "width": 1.0, "sill": 1.4, "height": 0.7}
+        _, floor = only_floor(tiny(pair(windows=[low, high])))
+        self.assertEqual([(o["item"]["id"], o["sill"], round(o["head"], 3)) for o in floor.openings],
+                         [("low", 0.5, 1.2), ("high", 1.4, 2.1)])
+        self.assertEqual(floor.skipped, [])
+        self.assertEqual(kinds(block_of(tiny(pair(windows=[low, high]))), "A-GLAZ")["LINE"], 6)
+
+    def test_a_door_listed_on_both_rooms_at_two_heights_is_still_one_door(self):
+        # Its two listings overlap in height: the one door, told twice (review 93 keeps this).
+        block = block_of(tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2.0, "width": 0.9, "height": 2.2}],
+                                   other=[{"id": "d2", "edge": "W", "offset": 2.0, "width": 0.9}])))
+        self.assertEqual(kinds(block, "A-DOOR")["ARC"], 1)
+
     def test_a_window_is_three_lines_across_the_wall(self):
         block = block_of(tiny(pair(windows=[{"id": "w", "edge": "N", "offset": 2.0, "width": 1.5}])))
         lines = [e for e in block if e.dxf.layer == "A-GLAZ"]

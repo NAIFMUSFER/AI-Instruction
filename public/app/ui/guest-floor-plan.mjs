@@ -134,6 +134,45 @@ function stairDrawing(model, packet, spaces, x, y, scale) {
   return drawing.join('');
 }
 
+// Loading docks (review 03): the architectural projection carries doors and windows
+// only, so a warehouse's dock doors were missing from the visitor's plan while the
+// signed-in plan and the 3D view show them. Each dock is placed as the 3D view places
+// it (viewer.js dockOpenings: the count held to 1..24, width 3 m, pitch width + 1.8 m,
+// offset 3 m by default) and drawn on the plan wall that carries it, as the signed-in
+// plan draws it (acs_plan_drafting: a gap with a dashed line on each wall face).
+const DOCK_LIMIT = 24, DOCK_TOL = 0.015;
+const edgeOf = e => { const c=String(e==null?'N':e).trim().toUpperCase()[0]; return 'NSEW'.includes(c)&&c?c:'N'; };
+function dockCount(value) {
+  if (value===undefined || value===null || value==='') return 1;
+  const raw=Number(value);
+  if (!(raw===raw) || raw===-Infinity) return 1;
+  if (raw>DOCK_LIMIT) return DOCK_LIMIT;
+  const n=Math.floor(raw);
+  return n<1 ? 1 : n;
+}
+function dockOpenings(rooms, walls) {
+  const out=[];
+  for (const room of rooms) {
+    if (!validRect(room?.rect) || !Array.isArray(room.docks)) continue;
+    const [rx,rz,rw,rd]=room.rect;
+    room.docks.forEach((dock,di) => {
+      if (!dock || typeof dock!=='object') return;
+      const n=dockCount(dock.count), width=+dock.width||3.0, pitch=+dock.pitch||(width+1.8), edge=edgeOf(dock.edge);
+      const axis=edge==='N'||edge==='S'?'x':'z';
+      const fixed={N:rz,S:rz+rd,W:rx,E:rx+rw}[edge];
+      for (let i=0;i<n;i++) {
+        const centre=(axis==='x'?rx:rz)+(+dock.offset||3)+pitch*i, a=centre-width/2, b=centre+width/2;
+        const host=walls.find(w => axis==='x'
+          ? Math.abs(w.z1-fixed)<=DOCK_TOL && Math.abs(w.z2-fixed)<=DOCK_TOL && Math.min(w.x1,w.x2)<=a+DOCK_TOL && Math.max(w.x1,w.x2)>=b-DOCK_TOL
+          : Math.abs(w.x1-fixed)<=DOCK_TOL && Math.abs(w.x2-fixed)<=DOCK_TOL && Math.min(w.z1,w.z2)<=a+DOCK_TOL && Math.max(w.z1,w.z2)>=b-DOCK_TOL);
+        if (!host) continue;
+        out.push({id:`${dock.id||`${room.id}_dock${di}`}_${i}`, axis, fixed, a, b, width, host});
+      }
+    });
+  }
+  return out;
+}
+
 export function renderGuestFloorSVG(packet, model, {schedule = true, landscape = false, selected = ''} = {}) {
   const {level,spaces,hasUnits,courtyards} = floorData(packet,model);
   if (!spaces.length) throw new Error('لا توجد فراغات مستطيلة قابلة للرسم في هذا الطابق.');
@@ -176,6 +215,13 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     const x1=x(o.x1), y1=y(o.z1), x2=x(o.x2), y2=y(o.z2);
     const glazed=o.type==='WINDOW';
     openingLines.push(`<g data-opening-id="${esc(o.id)}" data-opening-type="${esc(o.type)}"><title>${glazed?'نافذة':'باب'} · ${esc(fmt(o.width_m))} م</title>${line(x1,y1,x2,y2,'#fffdf8',wallWidth(w)+1)}${line(x1,y1,x2,y2,glazed?'#357887':'#93611c',glazed?2.4:1.4,glazed?'':'stroke-dasharray="3 3"')}</g>`);
+  }
+  const docks = dockOpenings(model.floors?.[level?.template]?.rooms || [], walls);
+  for (const dock of docks) {
+    const t = Number.isFinite(dock.host.thickness_m) && dock.host.thickness_m > 0 ? dock.host.thickness_m : 0;
+    const seg = v => dock.axis==='x' ? [x(dock.a),y(dock.fixed+v),x(dock.b),y(dock.fixed+v)] : [x(dock.fixed+v),y(dock.a),x(dock.fixed+v),y(dock.b)];
+    const faces = (t ? [-t/2, t/2] : [0]).map(v => line(...seg(v),'#93611c',1.4,'stroke-dasharray="6 3"')).join('');
+    openingLines.push(`<g data-opening-id="${esc(dock.id)}" data-opening-type="DOCK"><title>باب رصيف تحميل · ${esc(fmt(dock.width))} م</title>${line(...seg(0),'#fffdf8',wallWidth(dock.host)+1)}${faces}</g>`);
   }
   const stairs=stairDrawing(model,packet,spaces,x,y,scale);
   const dim='#637373';
@@ -226,7 +272,7 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
       end+=22;index+=label(360,end,`${court.name || 'فناء مفتوح للسماء'} · ${fmt(w)} × ${fmt(d)} م ${court.clearDimensions?'بين وجوه الجدران':'على محاور الجدران'}`,14);
     }
     end+=22;index+=label(360,end,clearRooms?'أبعاد الغرف ومساحاتها صافية بين أوجه الجدران، بعد خصم سماكاتها.':onWallAxes?'أبعاد الغرف ومساحاتها محسوبة على محاور الجدران، قبل خصم سماكاتها.':'أبعاد الفراغات ومساحاتها محسوبة من حدودها في النموذج.',14);
-    end+=20;index+=label(360,end,'الخط المتقطع باب، والخط الأزرق نافذة.',14);end+=22;
+    end+=20;index+=label(360,end,docks.length?'الخط المتقطع باب، والخط الأزرق نافذة، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل.':'الخط المتقطع باب، والخط الأزرق نافذة.',14);end+=22;
   }
   const spread = landscape && schedule;
   const sheetWidth = spread ? 1410 : 720;
@@ -326,7 +372,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     key.hidden=!unnamed.size;
     const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' بحسب حدودها المرسومة';
     details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}`
-      :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب.';
+      :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب'+(viewport.querySelector('[data-opening-type="DOCK"]')?'، والخطان المتقطعان على وجهي الجدار باب رصيف تحميل.':'.');
   }
   function changeFloor(){
     if (!sameModel()) return;

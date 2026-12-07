@@ -32,6 +32,12 @@ SCHEMA = "acs.plan-store/1.0"
 # One revision row (its document, at most MAX_STORE_BYTES, with its approval) is
 # the largest answer the workspace reads; history pages carry metadata only.
 _MAX_RESPONSE_BYTES = MAX_STORE_BYTES + 1_000_000
+# Review 28: the workspace read its revisions one request each. They now come
+# several to a request, sized from the bytes per revision of the read before so
+# an answer stays near this size; an answer past the ceiling is asked again in
+# halves, and only one revision too large alone fails as before.
+_REVISION_BATCH = 25
+_REVISION_BATCH_BYTES = 1_000_000
 
 RUNNING_JOB_INDEX = "acs_workspace_jobs_one_running"
 # One AI photoreal render running per project (acs_photoreal).
@@ -73,6 +79,10 @@ def _uuid(value: Any, label: str) -> str:
     return value
 
 
+class _ResponseTooLarge(PlanError):
+    """The answer passed the store's ceiling: the same code and words as before."""
+
+
 def _bounded_text(value: Any, label: str, *, limit: int = 200) -> str:
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
         raise PlanError("INVALID_STORED_VALUE", f"{label} must be non-empty and bounded")
@@ -108,6 +118,7 @@ class SupabasePlanStore:
         self._actor_id = _uuid(actor_id, "actor_id")
         self._timeout_s = min(20.0, max(1.0, float(timeout_s)))
         self._transport = transport or self._urllib_transport
+        self._last_response_bytes = 0
 
     @property
     def actor_id(self) -> str:
@@ -163,7 +174,8 @@ class SupabasePlanStore:
             timeout=self._timeout_s,
         )
         if len(raw) > _MAX_RESPONSE_BYTES:
-            raise PlanError("STORE_UNAVAILABLE", "Supabase response exceeded the bounded store contract")
+            raise _ResponseTooLarge("STORE_UNAVAILABLE", "Supabase response exceeded the bounded store contract")
+        self._last_response_bytes = len(raw)
         if status in (401, 403):
             raise PlanError("PROJECT_ACCESS_DENIED", "Authenticated actor lacks project access")
         if status == 413:
@@ -298,37 +310,32 @@ class SupabasePlanStore:
         if state["role"] not in {"editor", "owner"}:
             raise PlanError("PROJECT_ACCESS_DENIED", "Writable recovery requires editor membership")
         revisions, approvals = [], []
-        for item in state["revisions"]:
-            query = urllib.parse.urlencode({
-                "select": "project_id,revision_json,approval:acs_plan_approvals(approval_json)",
-                "project_id": "eq." + project_id, "revision_number": "eq." + str(item["number"]),
-                "limit": "1",
-            })
-            rows = self._request("GET", "/rest/v1/acs_plan_revisions?" + query)
-            if rows == []:
-                raise PlanError("PROJECT_ACCESS_DENIED", "Revision is no longer available to this actor")
-            if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
-                    or rows[0].get("project_id") != project_id or "approval" not in rows[0]):
+        items, position, size = state["revisions"], 0, 1
+        while position < len(items):
+            batch = items[position:position + size]
+            try:
+                rows = self._revision_rows(project_id, [item["number"] for item in batch])
+            except _ResponseTooLarge as exc:
+                if len(batch) == 1:
+                    raise PlanError(exc.code, str(exc)) from None
+                size = (len(batch) + 1) // 2
+                continue
+            if not isinstance(rows, list) or len(rows) > len(batch):
                 raise PlanError("STORED_PROJECT_TAMPERED", "Invalid revision response")
-            doc = rows[0].get("revision_json")
-            _validate_revision_document(doc)
-            for key in ("revision_id", "number", "parent_id", "content_hash", "bound_content_hash"):
-                if doc[key] != item.get(key):
-                    raise PlanError("STORED_REVISION_TAMPERED", "Revision differs from its metadata")
-            revisions.append(doc)
-            # PostgREST represents a unique foreign key as a to-one relationship.
-            # Also accept a zero/one-item list on servers using to-many inference.
-            approval = rows[0]["approval"]
-            if isinstance(approval, list) and len(approval) <= 1:
-                approval = approval[0] if approval else None
-            if approval is not None:
-                if not isinstance(approval, dict):
-                    raise PlanError("STORED_APPROVAL_TAMPERED", "Invalid approval response")
-                receipt = approval.get("approval_json")
-                _validate_approval_shape(receipt)
-                if receipt["revision_id"] != doc["revision_id"]:
-                    raise PlanError("STORED_APPROVAL_TAMPERED", "Approval revision identity changed")
-                approvals.append(receipt)
+            asked, found = {item["number"] for item in batch}, {}
+            for row in rows:
+                number = row.get("revision_number") if isinstance(row, dict) else None
+                if type(number) is not int or number not in asked:
+                    raise PlanError("STORED_PROJECT_TAMPERED", "Invalid revision response")
+                found.setdefault(number, []).append(row)
+            for item in batch:
+                doc, approval = self._revision_row(project_id, found.get(item["number"], []), item)
+                revisions.append(doc)
+                if approval is not None:
+                    approvals.append(approval)
+            position += len(batch)
+            per_revision = max(1, self._last_response_bytes // max(1, len(rows)))
+            size = max(1, min(_REVISION_BATCH, _REVISION_BATCH_BYTES // per_revision))
         if revisions:
             final = self._project_read(project_id)
             if final["memberships"][0]["role"] not in {"editor", "owner"}:
@@ -338,6 +345,43 @@ class SupabasePlanStore:
         return {"schema": SNAPSHOT_SCHEMA, "project_id": project_id, "revisions": revisions,
                 "approvals": approvals, "head_revision_id": state["head_revision_id"],
                 "baseline_revision_id": state["baseline_revision_id"]}
+
+    def _revision_rows(self, project_id: str, numbers: list[int]) -> Any:
+        query = urllib.parse.urlencode({
+            "select": "project_id,revision_number,revision_json,approval:acs_plan_approvals(approval_json)",
+            "project_id": "eq." + project_id,
+            "revision_number": "in.(" + ",".join(str(number) for number in numbers) + ")",
+            "order": "revision_number.asc", "limit": str(len(numbers)),
+        })
+        return self._request("GET", "/rest/v1/acs_plan_revisions?" + query)
+
+    @staticmethod
+    def _revision_row(project_id: str, rows: list, item: dict) -> tuple[dict, dict | None]:
+        """One revision's row checked as when it was read alone."""
+        if rows == []:
+            raise PlanError("PROJECT_ACCESS_DENIED", "Revision is no longer available to this actor")
+        if (len(rows) != 1 or not isinstance(rows[0], dict)
+                or rows[0].get("project_id") != project_id or "approval" not in rows[0]):
+            raise PlanError("STORED_PROJECT_TAMPERED", "Invalid revision response")
+        doc = rows[0].get("revision_json")
+        _validate_revision_document(doc)
+        for key in ("revision_id", "number", "parent_id", "content_hash", "bound_content_hash"):
+            if doc[key] != item.get(key):
+                raise PlanError("STORED_REVISION_TAMPERED", "Revision differs from its metadata")
+        # PostgREST represents a unique foreign key as a to-one relationship.
+        # Also accept a zero/one-item list on servers using to-many inference.
+        approval = rows[0]["approval"]
+        if isinstance(approval, list) and len(approval) <= 1:
+            approval = approval[0] if approval else None
+        if approval is None:
+            return doc, None
+        if not isinstance(approval, dict):
+            raise PlanError("STORED_APPROVAL_TAMPERED", "Invalid approval response")
+        receipt = approval.get("approval_json")
+        _validate_approval_shape(receipt)
+        if receipt["revision_id"] != doc["revision_id"]:
+            raise PlanError("STORED_APPROVAL_TAMPERED", "Approval revision identity changed")
+        return doc, receipt
 
     def save_revision(self, project_id: str, *, actor_id: str,
                       revision: Any, expected_head: str | None) -> dict:

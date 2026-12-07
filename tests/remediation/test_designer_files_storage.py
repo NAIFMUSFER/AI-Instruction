@@ -148,10 +148,39 @@ class Mirror(Base):
         self.assertTrue(stored_before, "the files before the failure are kept")
         self.bucket.fail_upload.clear()
         self.api.sent.clear()
+        self.bucket.calls.clear()
         self.assertTrue(DW.mirror(object(), PROJECT, saved(), self.client))
         missing = sorted(fid for fid in EXPECTED if PREFIX + fid not in stored_before)
-        self.assertEqual(sorted(content_reads(self.api)), missing, "only what was not stored is downloaded again")
+        # Review 65: every file is read from the provider again, so the manifest
+        # records the provider's bytes, never what the bucket held; only what is
+        # missing is stored.
+        self.assertEqual(sorted(content_reads(self.api)), sorted(EXPECTED), "each file is checked against the provider")
+        self.assertEqual(sorted(self.bucket.posted()), sorted([PREFIX + fid for fid in missing] + [PREFIX + "manifest.json"]),
+                         "only what was not stored is stored again")
         self.assertEqual(len(self.bucket.manifest()), len(EXPECTED))
+
+    def test_a_stored_file_that_is_not_the_providers_is_replaced_on_resume(self):
+        """Review 65: a resumed copy took an object left in the bucket as it was,
+        of the right size but other bytes, and the manifest recorded its hash."""
+        for planted in (b"glTF" + b"\x01" * 2048, b"short"):
+            with self.subTest(size=len(planted)):
+                self.bucket.objects.clear()
+                self.bucket.calls.clear()
+                self.bucket.objects[PREFIX + "file_glb0000001"] = (planted, "model/gltf-binary")
+                self.assertTrue(DW.mirror(object(), PROJECT, saved(), self.client))
+                self.assertEqual(self.bucket.objects[PREFIX + "file_glb0000001"], (MODEL, "model/gltf-binary"),
+                                 "the provider's bytes are stored in its place")
+                self.assertIn(("DELETE", PREFIX + "file_glb0000001"), self.bucket.calls)
+                entry = next(e for e in self.bucket.manifest() if e["file_id"] == "file_glb0000001")
+                self.assertEqual((entry["size"], entry["sha256"]), (len(MODEL), hashlib.sha256(MODEL).hexdigest()))
+                self.assertEqual(DW.file(PROJECT, saved(), "file_glb0000001", self.client, object()),
+                                 ("model.glb", MODEL))
+
+    def test_a_stored_file_that_is_the_providers_is_kept_on_resume(self):
+        self.bucket.objects[PREFIX + "file_glb0000001"] = (MODEL, "model/gltf-binary")
+        self.assertTrue(DW.mirror(object(), PROJECT, saved(), self.client))
+        self.assertNotIn(PREFIX + "file_glb0000001", self.bucket.posted(), "the same bytes are not stored again")
+        self.assertNotIn("DELETE", [method for method, _ in self.bucket.calls])
 
     def test_a_file_over_the_limit_is_refused_and_leaves_no_manifest(self):
         limit = max(len(data) for _, data, _ in EXPECTED.values()) + 100     # every other deliverable fits

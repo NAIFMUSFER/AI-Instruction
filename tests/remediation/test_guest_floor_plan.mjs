@@ -81,6 +81,33 @@ console.log('PASS guest physical floor instance, footprint, source names, apertu
   console.log('PASS the plan without measured walls says what its overall size measures, in plain words');
 }
 
+// Review 03: a warehouse's loading docks are drawn on the visitor's plan, on the wall
+// that carries them, as the signed-in plan draws them (a gap, dashed on both wall faces),
+// placed as the 3D view places them; a dock with no wall under it is not drawn in the air.
+{
+  const model={levels:[{index:0,template:'g',name:'الأرضي'}],meta:{type:'warehouse'},floors:{g:{rooms:[
+    {id:'hall',name:'صالة',rect:[0,0,40,20],docks:[
+      {id:'in',edge:'N',offset:5,width:3.6,count:3,pitch:4.5},
+      {id:'side',edge:'E',count:2},
+      {id:'gone',edge:'S',count:1}]}]}}};
+  const wall=(id,x1,z1,x2,z2)=>({id,x1,z1,x2,z2,thickness_m:.25});
+  const plan={level_index:0,openings:[],
+    walls:[wall('n',0,0,40,0),wall('e',40,0,40,20),wall('w',0,0,0,20)],
+    spaces:[{id:'hall@0',name:'hall',x:0,z:0,w:40,d:20,area_m2:800,boundary_basis:'rectangle_edges'}]};
+  const sheet=renderGuestFloorSVG(plan,model);
+  const docks=[...sheet.matchAll(/<g data-opening-id="([^"]+)" data-opening-type="DOCK">(.*?)<\/g>/g)];
+  assert.deepEqual(docks.map(m=>m[1]),['in_0','in_1','in_2','side_0','side_1'],'every dock leaf on a wall, none in the air');
+  for(const [,id,body] of docks){
+    assert.equal((body.match(/stroke-dasharray="6 3"/g)||[]).length,2,`${id}: dashed on both wall faces`);
+    assert.ok(body.includes('باب رصيف تحميل'),`${id}: named`);
+  }
+  assert.ok(docks[0][2].includes('3.6 م') && docks[3][2].includes('3 م'),'the dock width, stated or by default');
+  assert.ok(sheet.includes('والخطان المتقطعان على وجهي الجدار باب رصيف تحميل.'),'the legend names the dock lines');
+  const plain=renderGuestFloorSVG(plan,{...model,floors:{g:{rooms:[{...model.floors.g.rooms[0],docks:undefined}]}}});
+  assert.ok(plain.includes('>الخط المتقطع باب، والخط الأزرق نافذة.<') && !plain.includes('رصيف'),'no dock, the legend as before');
+  console.log('PASS a warehouse\'s loading docks are drawn on their walls, as the signed-in plan and the 3D view show them');
+}
+
 // Check real downloadable sheets against independently authored physical instances.
 const apartment = apartmentSample();
 for(const floor of apartment.levels) {

@@ -43,10 +43,26 @@ def _detached(value: Any) -> Any:
     return json.loads(canonical(value))
 
 
-def _changed_fields(before: dict, after: dict, *, exclude=()) -> list[str]:
+_ABSENT = object()
+
+
+def _empty(value: Any) -> bool:
+    return value is _ABSENT or value is None or value == [] or value == {}
+
+
+def _changed_fields(before: dict, after: dict, *, exclude=(), containers=()) -> list[str]:
+    """Fields whose stored value differs; a field left out differs from one set to
+    null (review 50). A container diffed item by item (``containers``, among the
+    excluded) is named only when its form alone changed: absent, null or empty
+    on both sides, which its items cannot show."""
     excluded = set(exclude)
     keys = (set(before) | set(after)) - excluded
-    return sorted(key for key in keys if before.get(key) != after.get(key))
+    changed = {key for key in keys if before.get(key, _ABSENT) != after.get(key, _ABSENT)}
+    for key in containers:
+        old, new = before.get(key, _ABSENT), after.get(key, _ABSENT)
+        if old != new and _empty(old) and _empty(new):
+            changed.add(key)
+    return sorted(changed)
 
 
 def _visible_values(source: dict, fields: list[str]) -> dict:
@@ -212,7 +228,7 @@ def diff_models(before_model: dict, after_model: dict) -> dict:
     after = _detached(after_model)
     changes: list[dict] = []
 
-    global_fields = _changed_fields(before, after, exclude={"floors"})
+    global_fields = _changed_fields(before, after, exclude={"floors"}, containers=("floors",))
     if global_fields:
         _append(changes, _record(
             kind="global", change="modified", before=before, after=after,
@@ -244,7 +260,7 @@ def diff_models(before_model: dict, after_model: dict) -> dict:
         if not isinstance(before_floor, dict) or not isinstance(after_floor, dict):
             raise PlanError("INVALID_DIFF_IDENTITY", "Floor template must be an object")
 
-        floor_fields = _changed_fields(before_floor, after_floor, exclude={"rooms"})
+        floor_fields = _changed_fields(before_floor, after_floor, exclude={"rooms"}, containers=("rooms",))
         if floor_fields:
             _append(changes, _record(
                 kind="template", change="modified", before=before_floor, after=after_floor,
@@ -266,6 +282,7 @@ def diff_models(before_model: dict, after_model: dict) -> dict:
 
             room_fields = _changed_fields(
                 before_room, after_room, exclude={"id", *_ELEMENT_COLLECTIONS},
+                containers=sorted(_ELEMENT_COLLECTIONS),
             )
             if room_fields:
                 _append(changes, _record(

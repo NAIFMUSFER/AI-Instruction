@@ -116,6 +116,12 @@ for k in TARGETS + GLAZED:
         types.get('IFCWINDOW', 0) == m['window_count'])
     chk('%s: every space is a real IfcSpace' % k,
         types.get('IFCSPACE', 0) == m['space_count'])
+    # Review 18: IFC4 IfcDoor and IfcWindow each have 13 attributes; a record one short
+    # reads in lenient tools and is refused by strict ones.
+    chk('%s: every door and window carries all 13 of its IFC4 attributes' % k,
+        all(len(e['args']) == 13 for e in ents.values() if e['type'] in ('IFCDOOR', 'IFCWINDOW')),
+        json.dumps(sorted({(e['type'], len(e['args'])) for e in ents.values()
+                           if e['type'] in ('IFCDOOR', 'IFCWINDOW')})))
     chk('%s: no object is invented beyond the declared mapping' % k,
         all(t.upper() in [x['entity'].upper() for x in B.SPEC['entity_support']]
             or t.startswith('IFCREL') or t in (
@@ -223,6 +229,33 @@ chk('a foot-based file resolves its conversion factor',
     stf['staging']['units']['length'] is not None
     and abs(stf['staging']['units']['length']['to_metre'] - 0.3048) < 1e-9,
     json.dumps(stf['staging']['units']['length']))
+# Review 61: the value of a converted unit is in its UnitComponent's unit, which may
+# not be the metre: an inch given as 25.4 millimetres is 0.0254 m, not 25.4 m.
+def _units_of(length_lines, unit_ref):
+    txt = LIB.wrap("#1=IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0);\n" + length_lines
+                   + "#5=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);\n"
+                   + "#6=IFCUNITASSIGNMENT((%s,#5));\n" % unit_ref)
+    return B.stage_import(txt, 'in.ifc', {}, None, AT)
+inch_mm = _units_of("#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n"
+                    "#3=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(25.4),#2);\n"
+                    "#4=IFCCONVERSIONBASEDUNIT(#1,.LENGTHUNIT.,'INCH',#3);\n", '#4')
+chk('an inch given in millimetres is 0.0254 m, not 25.4 m',
+    inch_mm['valid'] and abs(inch_mm['staging']['units']['length']['to_metre'] - 0.0254) < 1e-9,
+    json.dumps(inch_mm['staging']['units']['length'] if inch_mm.get('staging') else inch_mm['issues'][:2]))
+foot_in = _units_of("#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n"
+                    "#3=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(25.4),#2);\n"
+                    "#4=IFCCONVERSIONBASEDUNIT(#1,.LENGTHUNIT.,'INCH',#3);\n"
+                    "#7=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(12.),#4);\n"
+                    "#8=IFCCONVERSIONBASEDUNIT(#1,.LENGTHUNIT.,'FOOT',#7);\n", '#8')
+chk('a foot given in inches given in millimetres is 0.3048 m',
+    foot_in['valid'] and abs(foot_in['staging']['units']['length']['to_metre'] - 0.3048) < 1e-9,
+    json.dumps(foot_in['staging']['units']['length'] if foot_in.get('staging') else foot_in['issues'][:2]))
+odd = _units_of("#2=IFCSIUNIT(*,.LENGTHUNIT.,$,.GRAM.);\n"
+                "#3=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(25.4),#2);\n"
+                "#4=IFCCONVERSIONBASEDUNIT(#1,.LENGTHUNIT.,'INCH',#3);\n", '#4')
+chk('a converted unit whose value is in a unit that cannot be sized is refused, never guessed',
+    odd['valid'] is False and any(i['code'] == 'BIM_UNIT_INVALID' for i in odd['issues']),
+    json.dumps([i['code'] for i in odd['issues']][:3]))
 nounit = LIB.wrap("#1=IFCCARTESIANPOINT((0.,0.,0.));\n")
 stn = B.stage_import(nounit, 'n.ifc', {}, None, AT)
 chk('a file with no declared unit is refused, never defaulted',
@@ -462,6 +495,26 @@ if st:
         d['diff']['by_type']['OBJECT_ADDED'] == 0
         and d['diff']['by_type']['OBJECT_REMOVED'] == 0,
         json.dumps(d['diff']['by_type']))
+    # Review 53: the upper floor's rooms stand over the ground floor's; each is matched on
+    # its own level, so an unchanged file of two levels proposes nothing at all.
+    chk('an identical file of two levels proposes no change on either level',
+        d['diff']['count'] == 0, json.dumps({k: v for k, v in d['diff']['by_type'].items() if v}))
+    loose = copy.deepcopy(st)
+    for e in loose['entities']:
+        e['level_source_id'] = None
+    dl = B.import_diff(prj, loose, {})
+    chk('a file that ties no element to a level is still matched by place',
+        dl['diff']['by_type']['OBJECT_ADDED'] == 0 and dl['diff']['by_type']['OBJECT_REMOVED'] == 0,
+        json.dumps({k: v for k, v in dl['diff']['by_type'].items() if v}))
+    raised = copy.deepcopy(st)
+    for e in raised['entities']:
+        if e['canonical_kind'] == 'level' and e['geometry']['elevation'] > 0:
+            e['geometry']['elevation'] = round(e['geometry']['elevation'] + 0.3, 6)
+    dr = B.import_diff(prj, raised, {})
+    chk('a level raised in the file is a level change; its elements stay matched on it',
+        dr['diff']['by_type']['LEVEL_CHANGED'] == 1 and dr['diff']['by_type']['OBJECT_ADDED'] == 0
+        and dr['diff']['by_type']['OBJECT_REMOVED'] == 0 and dr['diff']['by_type']['PROPERTY_CHANGED'] == 0,
+        json.dumps({k: v for k, v in dr['diff']['by_type'].items() if v}))
     ps = B.import_proposals(d['diff'], st)
     chk('every proposal starts pending or blocked',
         all(p2['state'] in ('PENDING', 'BLOCKED') for p2 in ps['proposals']))
@@ -484,6 +537,10 @@ name_props = [x for x in B.import_proposals(d2['diff'], sta['staging'])['proposa
               if x['change_type'] == 'PROPERTY_CHANGED' and x['field'] == 'name']
 chk('a renamed space produces a name proposal', len(name_props) >= 1,
     json.dumps(d2['diff']['by_type']))
+chk('the rename is proposed for the renamed ground-floor room alone, not the room over it',
+    [(x['canonical_id'], x['old_value'], x['proposed_value']) for x in name_props]
+    == [('bld_0.flr_0.g.majlis', 'majlis', 'majlis_renamed')] and d2['diff']['count'] == 1,
+    json.dumps([(x['canonical_id'], x['proposed_value']) for x in name_props]))
 ps2 = B.import_proposals(d2['diff'], sta['staging'])
 if name_props:
     acc = B.set_proposal_state(ps2, name_props[0]['proposal_id'], 'ACCEPTED')

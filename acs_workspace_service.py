@@ -376,9 +376,17 @@ def designed_value(model, metric, row=None, brief=""):
     if isinstance(row, dict) and metric in BRIEF.ACCEPTABLE:
         return BRIEF.design_value(model, row, brief)
     if metric in ("site_width_m", "site_depth_m"):
+        axis = "w" if metric == "site_width_m" else "d"
         site = model.get("site") if isinstance(model.get("site"), dict) else {}
-        value = site.get("w" if metric == "site_width_m" else "d")
-        return value if type(value) in (int, float) and math.isfinite(value) and value > 0 else None
+        value = site.get(axis)
+        value = value if type(value) in (int, float) and math.isfinite(value) and value > 0 else None
+        # A plan whose site is its building holds its land beside it (review 48):
+        # the land, or the building where it is larger than its land.
+        from acs_plan_review import recorded_land
+        land = recorded_land(model).get(axis)
+        if value is not None and type(land) in (int, float) and math.isfinite(land) and land > value:
+            return land
+        return value
     if metric == "level_count":
         count = sum(1 for lv in model.get("levels") or [] if isinstance(lv, dict) and lv.get("kind") != "roof")
         return count or None
@@ -906,6 +914,15 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 WP.disclose(result['building'], notes + moved)
         emit("REVIEW",provider_calls=budget["used"])
     candidate = result["building"]
+    land = [confirmed.get(k) for k in ("site_width_m", "site_depth_m")]
+    if (rules is None and all(type(confirmed.get(k)) in (int, float) and confirmed[k] > 0
+                              for k in ("building_width_m", "building_depth_m", "site_width_m", "site_depth_m"))):
+        # Review 48: the site is the confirmed building (the prompt above), and the
+        # land is recorded beside it, as the manifests do, so the review measures
+        # the land the plan was made for instead of taking «the building fits» for it.
+        if not isinstance(candidate.get('meta'), dict):
+            candidate['meta'] = {}
+        candidate['meta']['acs_plot'] = {'w': land[0], 'd': land[1]}
     if residential:
         # Server-derived like the warehouse type above (detect_type of the brief),
         # never left to the provider. Without it a residential revision had no

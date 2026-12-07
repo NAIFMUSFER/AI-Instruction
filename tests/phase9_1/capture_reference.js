@@ -25,15 +25,21 @@ const PW=require(path.join(ROOT,'tools','pw_chromium.js'));
 /* المشاهد الثمانية: كل مشهد = إعداد كاميرا معلَن + إضاءة معلَنة + جودة معلَنة.
    كلها من acs_pbr.json — لا مشهد مخترَع خارج المواصفة. */
 const SCENES=[
-  {id:'exterior_hero',     camera:'EXTERIOR_HERO',      lighting:'CLEAR_NOON',       profile:'HIGH'},
-  {id:'exterior_golden',   camera:'EXTERIOR_CORNER',    lighting:'GOLDEN_HOUR',      profile:'HIGH'},
-  {id:'eye_level',         camera:'EYE_LEVEL',          lighting:'STUDIO_DAY',       profile:'HIGH'},
-  {id:'aerial_overcast',   camera:'AERIAL',             lighting:'OVERCAST',         profile:'BALANCED'},
-  {id:'interior_day',      camera:'INTERIOR_WIDE',      lighting:'INTERIOR_DAY',     profile:'HIGH'},
-  {id:'interior_night',    camera:'INTERIOR_EYE_LEVEL', lighting:'INTERIOR_NIGHT',   profile:'HIGH'},
-  {id:'warehouse',         camera:'WAREHOUSE_OVERVIEW', lighting:'WAREHOUSE',        profile:'BALANCED'},
-  {id:'dollhouse',         camera:'DOLLHOUSE',          lighting:'PRESENTATION_SOFT',profile:'HIGH'},
+  {id:'exterior_hero',     camera:'EXTERIOR_HERO',      lighting:'CLEAR_NOON',       profile:'HIGH',     model:'villa'},
+  {id:'exterior_golden',   camera:'EXTERIOR_CORNER',    lighting:'GOLDEN_HOUR',      profile:'HIGH',     model:'villa'},
+  {id:'eye_level',         camera:'EYE_LEVEL',          lighting:'STUDIO_DAY',       profile:'HIGH',     model:'villa'},
+  {id:'aerial_overcast',   camera:'AERIAL',             lighting:'OVERCAST',         profile:'BALANCED', model:'villa'},
+  {id:'interior_day',      camera:'INTERIOR_WIDE',      lighting:'INTERIOR_DAY',     profile:'HIGH',     model:'villa'},
+  {id:'interior_night',    camera:'INTERIOR_EYE_LEVEL', lighting:'INTERIOR_NIGHT',   profile:'HIGH',     model:'villa'},
+  {id:'warehouse',         camera:'WAREHOUSE_OVERVIEW', lighting:'WAREHOUSE',        profile:'BALANCED', model:'warehouse'},
+  {id:'dollhouse',         camera:'DOLLHOUSE',          lighting:'PRESENTATION_SOFT',profile:'HIGH',     model:'villa'},
 ];
+/* Review 54: the harness captured the empty page — no model was loaded, the
+   bounds were null before and after, and null === null passed all eight.
+   Each scene now loads a committed fixture and is verified only when the
+   canonical bounds exist (members > 0) and are equal around the pair. */
+const FIXTURES=JSON.parse(fs.readFileSync(
+  path.join(ROOT,'tests','phase3','fixtures','base_fixtures.json'),'utf8'));
 
 /* ------------------------------------------------------------ preflight -- */
 function preflight(){
@@ -48,6 +54,7 @@ function preflight(){
   try{ require.resolve('playwright'); }
   catch(e){ missing.push('playwright (npm i playwright)'); }
   for(const s of SCENES){
+    if(!FIXTURES[s.model]) missing.push('fixture '+s.model+' absent from base_fixtures.json');
     if(!(s.camera in CANON.camera_presets))
       missing.push('camera preset '+s.camera+' absent from acs_pbr.json');
     if(!(s.lighting in CANON.lighting_presets))
@@ -74,8 +81,21 @@ function serve(){
   });
 }
 
+/* What one before/after pair proves: the canonical bounds exist (members > 0)
+   on both sides, the presentation config was applied, and the bounds did not
+   move. Anything else verifies nothing and fails the run (review 54). */
+function verdict(b0,b1,r){
+  const present=raw=>{ let v=null; try{ v=JSON.parse(raw); }catch(e){} return !!(v&&v.member_count>0); };
+  if(!present(b0)||!present(b1)) return {ok:false,why:'no model geometry in the scene (bounds '
+    +b0+' / '+b1+') — nothing was verified'};
+  if(!r||!r.applied) return {ok:false,why:'the presentation config was not applied '
+    +JSON.stringify((r&&r.issues)||null)};
+  if(b0!==b1) return {ok:false,why:'canonical scene bounds moved — IMMUTABILITY VIOLATION'};
+  return {ok:true,why:'before/after captured, canonical bounds unchanged'};
+}
+
 /* ----------------------------------------------------------------- main -- */
-(async()=>{
+async function main(){
   const missing=preflight();
   if(missing.length){
     console.log('§25 REFERENCE CAPTURE: NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED');
@@ -94,8 +114,20 @@ function serve(){
   const errs=[]; pg.on('pageerror',e=>errs.push(e.message));
   await pg.goto(base+'/index.html',{waitUntil:'load'});
   await pg.waitForFunction(
-    '!!(window.ACS&&window.ACS.pbrApply&&window.ACS.pbrCameraPreset)',
+    '!!(window.ACS&&window.ACS.pbrApply&&window.ACS.pbrCameraPreset&&window.ACS.setModel)',
     null,{timeout:60000});
+  /* The studio renders a model only once entered: the loopback guest entry,
+     as tests/deploy/verify_page_boot.js does. No entry, no capture. */
+  if(!await pg.evaluate(()=>document.body.classList.contains('acs-entered'))){
+    const go=pg.locator('#lgGo');
+    if(!await go.count()||!await go.isVisible()){
+      console.log('  ✗ the studio could not be entered (#lgGo absent) — nothing was captured');
+      await b.close(); srv.close(); process.exit(1);
+    }
+    await go.click();
+    await pg.waitForFunction(()=>document.body.classList.contains('acs-entered'),null,{timeout:30000});
+  }
+  await pg.waitForFunction(()=>window.ACS.guestRecoveryPending!==true,null,{timeout:30000});
   /* استقرار حتمي: انتظار إطارين بعد كل تغيير بدل مهلة زمنية اعتباطية */
   const settle=()=>pg.evaluate(()=>new Promise(r=>
     requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -112,7 +144,18 @@ function serve(){
      لم تحرّك ولم تُغيّر حجم أي عنصر هندسي */
   const bounds=()=>pg.evaluate(
     'JSON.stringify(window.ACS.pbrBounds?window.ACS.pbrBounds():null)');
+  let loaded=null, verified=0;
   for(const s of SCENES){
+    if(loaded!==s.model){
+      await pg.evaluate(m=>{ window.ACS.pbrRestore&&window.ACS.pbrRestore();
+                             window.ACS.setModel(m); },FIXTURES[s.model]);
+      try{
+        await pg.waitForFunction(()=>{ const v=window.ACS.pbrBounds&&window.ACS.pbrBounds();
+                                       return !!(v&&v.member_count>0); },null,{timeout:30000});
+      }catch(e){ /* reported below: no geometry is a failure, not a pass */ }
+      await settle();
+      loaded=s.model;
+    }
     const b0=await bounds();
     /* قبل: المظهر الهندسي الافتراضي بكاميرا المشهد نفسها — فرق الصورة يعود
        للطبقة العرضية وحدها لا لاختلاف زاوية النظر */
@@ -133,22 +176,25 @@ function serve(){
     await settle();
     await pg.screenshot({path:path.join(OUT,s.id+'_after.png')});
     const b1=await bounds();
-    meta.scenes.push({scene:s.id,camera:s.camera,lighting:s.lighting,
+    meta.scenes.push({scene:s.id,model:s.model,camera:s.camera,lighting:s.lighting,
       profile:s.profile,applied:r.applied,
       presentation_config_hash:r.hash||null,
       canonical_bounds_before:JSON.parse(b0),
       canonical_bounds_after:JSON.parse(b1),
       canonical_bounds_unchanged:(b0===b1)});
-    if(b0!==b1){
-      console.log('  ✗ '+s.id+': canonical scene bounds moved — '
-        +'IMMUTABILITY VIOLATION');
-      process.exitCode=1;
-    } else console.log('  ✓ '+s.id+' before/after captured, canonical bounds unchanged');
+    const v=verdict(b0,b1,r);
+    if(v.ok) verified++;
+    else process.exitCode=1;
+    console.log('  '+(v.ok?'✓ ':'✗ ')+s.id+' ('+s.model+'): '+v.why);
   }
+  meta.verified_pairs=verified;
   fs.writeFileSync(path.join(OUT,'reference_metadata.json'),
                    JSON.stringify(meta,null,1));
-  console.log('\n8 scene pairs in tests/phase9_1/outputs/reference/'
+  console.log('\n'+verified+' of '+SCENES.length+' scene pairs verified in tests/phase9_1/outputs/reference/'
     +(errs.length?'  page errors: '+errs.join(' | '):''));
   await b.close(); srv.close();
-  if(errs.length) process.exitCode=1;
-})();
+  if(errs.length||verified!==SCENES.length) process.exitCode=1;
+}
+
+if(require.main===module) main();
+module.exports={SCENES,FIXTURES,verdict,preflight};

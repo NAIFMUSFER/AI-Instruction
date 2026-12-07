@@ -65,6 +65,23 @@ function setup(){
   console.log('PASS: history stays readable and restorable only for the loaded selection');
 }
 {
+  // Review 24: an older approved version on screen read «هذه النسخة معتمدة … أي تعديل عليها
+  // يُنشئ مسودة جديدة», as the latest one does. It says it is not the latest, names the
+  // newer version, and that it is read only; the latest approved keeps its line.
+  const test=setup(),history=test.context.state.history;history[0].version=1;history[1].version=2;
+  test.$('cwRevision').value='R1';test.context.state.revision_id='R1';test.context.setBusy(false);
+  assert.equal(test.$('cwApproveTitle').textContent,'نسخة معتمدة سابقة');
+  assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، وبعدها مسودة أحدث (V2) لم تُعتمد. هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.');
+  history.push({revision_id:'R3',state:'APPROVED',version:3});test.context.state.head='R3';test.context.setBusy(false);
+  assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، لكنها ليست أحدث نسخة معتمدة (أحدثها V3). هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.');
+  for(const row of history)delete row.version;test.context.setBusy(false);
+  assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، لكنها ليست أحدث نسخة معتمدة. هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.','without numbers, by place in the history');
+  test.$('cwRevision').value='R3';test.context.state.revision_id='R3';test.context.setBusy(false);
+  assert.equal(test.$('cwApproveTitle').textContent,'النسخة المعتمدة');
+  assert.equal(test.$('cwApprovalNote').textContent,'هذه النسخة معتمدة، اعتمادًا تخطيطيًا فقط. أي تعديل عليها يُنشئ مسودة جديدة تُعتمد وحدها.');
+  console.log('PASS: an older approved version says it is not the latest and is read only; the latest keeps its line');
+}
+{
   const test=setup();test.$('cwRoof').dataset.userAuthored='true';test.context.setBusy(false);assert.equal(test.$('cwRoof').disabled,true);
   test.$('cwRoof').dataset.userAuthored='false';test.context.pendingJob='job';test.context.setBusy(false);assert.equal(test.$('cwRoof').disabled,true);
   console.log('PASS: authored roofs and pending jobs keep existing mutation restrictions');

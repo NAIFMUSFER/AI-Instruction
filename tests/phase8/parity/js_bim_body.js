@@ -87,6 +87,12 @@ out.__commit={diff:d2.diff,proposals:ps2,name_proposal_count:nameProps.length,
   commit:com?comOut:null,
   base_untouched:base.model_hash===out['villa_glazed'].model_hash};
 
+/* Review 53: matched on their own level, by place when the file ties none, by rank when one is raised */
+const lvBase=auCreateProject(C(ALL['villa_glazed']),'bld_0','IMPORT',null);
+const lvDiffs={};
+['__alt','__loose','__raised'].forEach(k=>{ lvDiffs[k]=bxImportDiff(lvBase,SHARED[k],{}).diff; });
+out.__levels=lvDiffs;
+
 out.__spec={schema:ACS_BIM_SPEC.schema,version:ACS_BIM_SPEC.version,
   invariant:{external_bim_is_model_truth:ACS_BIM_SPEC.external_bim_is_model_truth,
     direct_import_write_allowed:ACS_BIM_SPEC.direct_import_write_allowed,

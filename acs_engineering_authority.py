@@ -384,6 +384,7 @@ def apply_safe_normalisations(building, building_id="bld_0"):
     لا شيء هنا يغيّر معنى هندسياً: تدوير قيمة موجودة إلى منزلتين، وملء ثابت
     بنيوي غائب أصلاً بقيمة معلنة."""
     applied = []
+    had_meta = "meta" in building
     prov = building.setdefault("meta", {}).setdefault("acs_provenance", {})
     defaults = prov.setdefault("system_defaults", {})
 
@@ -427,6 +428,10 @@ def apply_safe_normalisations(building, building_id="bld_0"):
         prov.pop("system_defaults", None)
     if not prov:
         building["meta"].pop("acs_provenance", None)
+    if not had_meta and not building["meta"]:
+        # Review 41: a model with no meta kept an empty one, and its hash changed
+        # with nothing applied. The input stays as it was.
+        building.pop("meta")
     return applied
 
 

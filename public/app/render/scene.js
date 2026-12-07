@@ -2147,6 +2147,10 @@ function _coAabbOverlap(a,b){
   return {min:[_coQ(lo[0]),_coQ(lo[1]),_coQ(lo[2])],
           max:[_coQ(hi[0]),_coQ(hi[1]),_coQ(hi[2])],
           volume_m3:_coQ((hi[0]-lo[0])*(hi[1]-lo[1])*(hi[2]-lo[2]))}; }
+function _coBoxHolds(box,inner){
+  for(let k=0;k<3;k++)
+    if(!(box[k]-1e-6<=inner.min[k]&&inner.max[k]<=box[k+3]+1e-6)) return false;
+  return true; }
 function _coProj(o,ax,az){
   const c=Math.cos(o.yaw), s=Math.sin(o.yaw);
   return Math.abs(c*ax+s*az)*o.hx+Math.abs(-s*ax+c*az)*o.hz; }
@@ -2350,11 +2354,14 @@ function _coExempt(a,b,pens,openings){
        (x.connected||[]).indexOf(y.element_id)>=0) return 'BEAM_MEETS_COLUMN_AT_NODE';
     /* فراغ معلن لا مادّة فيه: لا شيء يصطدم به، والزوج يُسجَّل بدل أن يُخفى */
     if(!y.solid&&x.solid) return 'ELEMENT_INSIDE_DECLARED_VOID_OR_CORE';
-    /* مقطع يعبر الجدار داخل فتحة معلنة في الجدار نفسه — لا فتحة جديدة مطلوبة */
+    /* مقطع يعبر الجدار داخل فتحة معلنة في الجدار نفسه — لا فتحة جديدة مطلوبة.
+       Review 78: the whole crossing must lie in the opening (_coBoxHolds). */
     if(x.kind==='MEP_SEGMENT'&&y.kind==='ARCH_WALL'&&openings){
+      const crossing=_coAabbOverlap(x.aabb,y.aabb);
       const hs=y.host_of||[];
       for(let k=0;k<hs.length;k++){ const ov=openings[hs[k]];
-        if(ov!==null&&ov!==undefined&&_coAabbOverlap(x.aabb,ov.aabb))
+        if(ov!==null&&ov!==undefined&&_coAabbOverlap(x.aabb,ov.aabb)
+           &&(crossing===null||_coBoxHolds(ov.aabb,crossing)))
           return 'SEGMENT_THROUGH_EXISTING_OPENING'; } } }
   if(!a.solid&&!b.solid) return 'ELEMENT_INSIDE_DECLARED_VOID_OR_CORE';
   return null; }

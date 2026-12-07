@@ -165,6 +165,17 @@ ui.selected_id='g.majlis';
 ui.ui_mode='EDIT';
 out.__ui_boundary__=wsAssertUiStateExcluded(proj,ui);
 
+/* Review 78: a duct through a declared opening is exempt only when its whole crossing lies in it */
+{
+  const wall={kind:'ARCH_WALL',element_id:'w1',discipline:'ARCHITECTURE',solid:true,
+    host_of:['o1'],aabb:[-0.1,0.0,-4.0,0.1,3.0,4.0]};
+  const door={kind:'ARCH_OPENING',element_id:'o1',discipline:'ARCHITECTURE',solid:false,
+    host_wall_id:'w1',aabb:[-0.1,0.0,-0.5,0.1,2.0,0.5]};
+  out.__clash_openings__=[[-1.0,1.0,-0.3,1.0,1.8,0.3],[-1.0,1.0,0.15,1.0,2.0,1.15],
+    [-1.0,1.0,0.49,1.0,2.0,1.49],[-1.0,3.5,-0.3,1.0,3.8,0.3]].map(box=>_coExempt(
+      {kind:'MEP_SEGMENT',element_id:'s1',segment_id:'s1',discipline:'MEP',solid:true,aabb:box},
+      wall,[],{o1:door}));
+}
 out.__spec__={schema:WS_SCHEMA,version:ACS_WORKSPACE_SPEC.version};
 
 fs.writeFileSync(OUT,JSON.stringify(out),'utf8');

@@ -332,6 +332,53 @@ class InteriorVoid(unittest.TestCase):
         garden['site']['d'] = 10
         self.assertEqual(codes(I.interior_voids(garden)), [I.VOID_CODE], 'a garden elsewhere does not open a hole')
 
+    def test_a_ground_garden_does_not_hide_a_hole_upstairs(self):
+        """Review 63: a site garden lies on the ground. A storey above sees it only
+        where no room of the storeys between covers it; a courtyard declared open to
+        the sky stays open on every storey."""
+        full = ['N', 'S', 'E', 'W']
+        ground = [room('g%d' % k, 'غرفة %d' % k, 'bedroom', rect, walls=full)
+                  for k, rect in enumerate(([0, 0, 6, 6], [6, 0, 6, 6], [0, 6, 6, 6], [6, 6, 6, 6]))]
+        upper = [room('n', 'شمال', 'living', [0, 0, 12, 4], walls=full), room('s', 'جنوب', 'bedroom', [0, 8, 12, 4], walls=full),
+                 room('w', 'غرب', 'kitchen', [0, 4, 4, 4], walls=full), room('e', 'شرق', 'majlis', [8, 4, 4, 4], walls=full)]
+        model = {'meta': {'type': 'villa'}, 'site': {'w': 30, 'd': 30}, 'wall_t': 0.2,
+                 'levels': [{'index': 0, 'template': 'ground'}, {'index': 1, 'template': 'upper', 'elevation': 3.2}],
+                 'floors': {'ground': {'rooms': ground}, 'upper': {'rooms': upper}}}
+        self.assertEqual([f['room_ref'][0] for f in I.interior_voids(model)], ['upper'])
+        for garden in ([4, 4, 4, 4], [8, 4, 2, 2]):
+            gardened = copy.deepcopy(model)
+            gardened['site']['garden'] = [{'name': 'حديقة', 'rect': garden}]
+            found = I.interior_voids(gardened)
+            self.assertEqual([(f['room_ref'][0], f['area_m2']) for f in found], [('upper', 16.0)],
+                             'a garden under the roofed ground floor (%s) is no way out of the hole above' % garden)
+            self.assertIn('في الدور الأول', found[0]['message'])
+        # The ground floor narrower than the upper one: the garden lies open under the
+        # east room's cantilever, and that room still closes the hole upstairs.
+        cantilever = copy.deepcopy(model)
+        cantilever['floors']['ground']['rooms'] = [room('g0', 'غرفة 0', 'bedroom', [0, 0, 8, 6], walls=full),
+                                                   room('g1', 'غرفة 1', 'bedroom', [0, 6, 8, 6], walls=full),
+                                                   room('g2', 'غرفة 2', 'bedroom', [8, 0, 4, 4], walls=full)]
+        cantilever['site']['garden'] = [{'name': 'حديقة', 'rect': [8, 4, 4, 8]}]
+        self.assertEqual([f['area_m2'] for f in I.interior_voids(cantilever)], [16.0])
+        # Open below it, the hole looks down onto the garden: not a hole in the building.
+        well = copy.deepcopy(model)
+        well['floors']['ground']['rooms'] = [room('g0', 'غرفة 0', 'bedroom', [0, 0, 12, 4], walls=full),
+                                             room('g1', 'غرفة 1', 'bedroom', [0, 8, 12, 4], walls=full),
+                                             room('g2', 'غرفة 2', 'bedroom', [0, 4, 4, 4], walls=full),
+                                             room('g3', 'غرفة 3', 'bedroom', [8, 4, 4, 4], walls=full)]
+        well['site']['garden'] = [{'name': 'حديقة', 'rect': [4, 4, 4, 4]}]
+        self.assertEqual(I.interior_voids(well), [])
+        # A light well declared open to the sky stays open upstairs, the ground roofed or not.
+        declared = copy.deepcopy(model)
+        declared['meta']['acs_apartment'] = {'courtyard': {'schema': 'acs.courtyard/1', 'open_to_sky': True,
+                                                           'rect_m': [4, 4, 4, 4], 'footprint_void_m': [4, 4, 4, 4]}}
+        self.assertEqual(I.interior_voids(declared), [])
+        # A basement never looks onto the garden.
+        basement = copy.deepcopy(model)
+        basement['levels'] = [{'index': -1, 'template': 'upper', 'elevation': -3.2}, {'index': 0, 'template': 'ground'}]
+        basement['site']['garden'] = [{'name': 'حديقة', 'rect': [4, 4, 4, 4]}]
+        self.assertEqual([f['room_ref'][0] for f in I.interior_voids(basement)], ['upper'])
+
     def test_small_slack_and_wall_thick_strips_are_tolerated(self):
         full = ['N', 'S', 'E', 'W']
         rooms = [room('n', 'شمال', 'living', [0, 0, 9, 3], walls=full), room('s', 'جنوب', 'bedroom', [0, 3.8, 9, 3], walls=full),

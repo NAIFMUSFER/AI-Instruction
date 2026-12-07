@@ -626,7 +626,7 @@ function runtimeMoveQuery(runtimeScene,runtimeState,start,end){
       issues.push(_rtIssue('SPAWN_INVALID',pair[0],'point must be three finite numbers')); });
   if(issues.length) return _rtOk(issues,{allowed:false,blocked_by:null,reason:'invalid point'});
   const s=start.map(_rtNum), e=end.map(_rtNum);
-  const mode=(runtimeState||{}).navigation_mode||RT_DEFAULT_NAV;
+  const mode=_rtEnum((runtimeState||{}).navigation_mode)||RT_DEFAULT_NAV;
   const contract=RT_NAVIGATION_CONTRACTS[mode]||RT_NAVIGATION_CONTRACTS[RT_DEFAULT_NAV];
   const sweep=_rtSweepBox(s,e,c), sweepAabb=_rtAabbOf(sweep);
   const q=queryRuntimeSpatialIndex(runtimeScene,sweepAabb);
@@ -677,6 +677,7 @@ function createRuntimeState(runtimeScene,navigationMode,capsule,spawn){
     ?(((runtimeScene.defaults||{}).navigation_mode)||RT_DEFAULT_NAV):navigationMode;
   const nv=validateRuntimeNavigation(mode,null,null);
   if(!nv.valid){ issues.push.apply(issues,nv.issues); mode=RT_DEFAULT_NAV; }
+  else mode=nv.mode; /* الوضع المُطبَّع (WALK لا walk)، كي يجد فحص الحركة عقده */
   const cv=validateRuntimeCapsule((capsule===null||capsule===undefined)
     ?((runtimeScene.defaults||{}).player_capsule):capsule);
   let cap;
@@ -875,16 +876,20 @@ function effectiveRuntimeVisibility(runtimeState,runtimeScene){
   (vis.hidden_rooms||[]).forEach(x=>{hr[x]=true;});
   (vis.hidden_levels||[]).forEach(x=>{hl[x]=true;});
   (vis.hidden_disciplines||[]).forEach(x=>{hd[x]=true;});
-  const roomSpace={};
-  runtimeScene.rooms.forEach(r=>{roomSpace[r.runtime_room_id]=r.space_id;});
+  /* غرفة مخفية تُخفي أجسام فضائها في طابقها هي (مراجعة 72)؛ مستوى غير معروف
+     على أحد الطرفين يطابق أي طابق، كما كان. */
+  const lvOf=x=>(x===null||x===undefined)?null:x;
   const hiddenSpaces={};
-  Object.keys(hr).forEach(r=>{ if(roomSpace[r]) hiddenSpaces[roomSpace[r]]=true; });
+  runtimeScene.rooms.forEach(r=>{ if(hr[r.runtime_room_id]&&r.space_id){
+    (hiddenSpaces[r.space_id]=hiddenSpaces[r.space_id]||[]).push(lvOf(r.level_index)); } });
   const out=runtimeScene.objects.map(o=>{
     let visible=true;
     if(ho[o.runtime_object_id]) visible=false;
     if(hd[o.discipline]) visible=false;
     if(o.level_index!==null&&o.level_index!==undefined&&hl[o.level_index]) visible=false;
-    if(o.space_id&&hiddenSpaces[o.space_id]) visible=false;
+    if(o.space_id&&Object.prototype.hasOwnProperty.call(hiddenSpaces,o.space_id)){
+      const ol=lvOf(o.level_index);
+      if(ol===null||hiddenSpaces[o.space_id].some(l=>l===null||l===ol)) visible=false; }
     return {runtime_object_id:o.runtime_object_id,visible:visible}; });
   out.sort((a,b)=>_scmp(String(a.runtime_object_id),String(b.runtime_object_id)));
   return {objects:out,hidden_count:out.filter(x=>!x.visible).length,runtime_only:true}; }

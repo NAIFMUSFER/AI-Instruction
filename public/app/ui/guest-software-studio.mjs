@@ -38,8 +38,10 @@ function generated(raw, previous) {
   return model;
 }
 
-export async function openGuestSoftwareStudio() {
-  if ($('guestSoftwareStudio') || !window.ACS_AUTH.guestProjectId) return;
+// `scope`: a saved design to open when this page has no project of its own (the visitor
+// at «/», whose design this browser saved under the default scope; review 13).
+export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
+  if ($('guestSoftwareStudio') || !(window.ACS_AUTH.guestProjectId || savedScope)) return;
   const css = document.createElement('link');
   css.rel='stylesheet'; css.href='/app/styles/guest-software-studio.css';
   document.head.append(css);
@@ -218,7 +220,7 @@ export async function openGuestSoftwareStudio() {
   new ResizeObserver(redraw).observe($('guestSoftwareViewport'));
   window.ACS.exportModel=()=>model;
   try {
-    storage=await openGuestDraft(scope());
+    storage=await openGuestDraft(savedScope||scope());
     if(storage.model) present(storage.model);
     saveStatus.textContent=storage.model?'استُعيد المشروع من هذا الجهاز':'مسودة محلية جديدة';
   } catch{saveStatus.textContent='تعذّرت قراءة التخزين المحلي. يمكنك التصميم وتنزيل النتيجة.';}

@@ -98,5 +98,20 @@ console.log('\n== PART 25 — no code/safety claims anywhere ==');
 const all=[pathSummary(P('villa','bld_0.g.majlis','bld_0.f.bed1').res), JSON.stringify(P('villa','bld_0.g.majlis','bld_0.f.bed1').res)].join(' ');
 chk('no compliance vocabulary in output', !/compliant|evacuation|accessible|safe route|مطابق|إخلاء|آمن/i.test(all));
 
+console.log('\n== review 39 — a strict NO_PATH always says whether an unresolved route exists ==');
+(function(){
+  const b3={levels:[{index:0,template:'g'}],floors:{g:{rooms:['a','b','c'].map((id,k)=>({id,rect:[k*3,0,3,3]}))}}};
+  const r3=[{id:'rel1',type:'DOOR_CONNECTS',from:'bld_0.g.a',to:'bld_0.g.b',via:'d1',status:'confirmed',meta:{template:'g'}},
+            {id:'rel2',type:'DOOR_CONNECTS',from:'bld_0.g.b',to:'bld_0.g.c',via:'d2',status:'unresolved',meta:{template:'g'}}];
+  const p=findPath(b3,r3,'bld_0.g.a','bld_0.g.c');
+  chk('target whose only door is unresolved: NO_PATH', p.status==='NO_PATH', p.status);
+  chk('…and it says an unresolved route exists', p.unresolved_alternative_exists===true,
+      JSON.stringify(p.unresolved_alternative_exists));
+  const q=findPath(b3,r3,'bld_0.g.c','bld_0.g.a');
+  chk('the same from the source side', q.status==='NO_PATH'&&q.unresolved_alternative_exists===true,
+      JSON.stringify(q.unresolved_alternative_exists));
+  chk('a permissive search follows it', findPath(b3,r3,'bld_0.g.a','bld_0.g.c','bld_0',true).status==='FOUND');
+})();
+
 console.log(`\nNAVIGATION: ${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

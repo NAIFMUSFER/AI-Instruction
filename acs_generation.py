@@ -318,7 +318,11 @@ def plan_strategy(description, btype=None, site_w=None, site_d=None,
     `forced` يعكس ACS_DEEP / وسيط الطلب: True يفرض المراحل، False يفرض النداء
     الواحد، None يترك القرار للتقدير.
     """
-    budget = max_output_tokens()
+    # Review 49: the single call runs under the model's ceiling when one is
+    # declared below the general budget (stage_budget clamps it), so routing
+    # and its threshold use that ceiling too. Unchanged with no ceiling, or
+    # one at or above the budget.
+    budget = clamp_to_model(max_output_tokens())[0]
     est, zones = estimate_output_tokens(description, btype, site_w, site_d, floors)
     # W2-C: التصنيف على الطلب **المحاسَب** لا على تقدير المحتوى وحده. مع
     # مضاعِف 1.0 (anthropic والافتراضي) `accounted == est` والقرار لا يتغيّر.

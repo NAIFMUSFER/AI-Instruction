@@ -752,6 +752,15 @@ function rdGeometryFeatures(buffers){
     if(o&&buffers.object_names[o]&&ids.indexOf(buffers.object_names[o])<0)
       ids.push(buffers.object_names[o]); }
   ids.sort(_scmp);
+  /* قناع بترميز الأشواط [بداية، طول] على الفهرس المسطّح: يقارن الانحراف موضع
+     البكسلات لا عددها وحده (مراجعة 79، acs_render.geometry_features) */
+  const wallCls=RD_SEMANTIC_CLASSES.indexOf('WALL');
+  const runsOf=pred=>{ const out=[]; let st=-1;
+    for(let i=0;i<w*h;i++){
+      if(pred(i)){ if(st<0) st=i; }
+      else if(st>=0){ out.push([st,i-st]); st=-1; } }
+    if(st>=0) out.push([st,w*h-st]);
+    return out; };
   const feats={schema:RD_SCHEMA,width:w,height:h,
     model_hash:buffers.model_hash===undefined?null:buffers.model_hash,
     camera_id:buffers.camera_id===undefined?null:buffers.camera_id,
@@ -759,6 +768,7 @@ function rdGeometryFeatures(buffers){
     footprint:footprint,roof_line:roofLine,roof_px:roofPx,
     floor_bands:bands,floor_band_count:bands.length,floor_band_basis:bandBasis,
     openings:comps,opening_count:comps.length,wall_px:wallPx,
+    footprint_runs:runsOf(i=>sil[i]===1),wall_runs:runsOf(i=>sem[i]===wallCls),
     semantic_object_ids:ids};
   feats.feature_id=_rdSha16({silhouette_px:feats.silhouette_px,
     footprint:feats.footprint,floor_band_count:feats.floor_band_count,
@@ -771,6 +781,26 @@ function _rdIou(a,b){
   return lo/hi; }
 function rdDetectDrift(reference,candidate,requiredSemanticIds){
   const issues=[],drifts=[];
+  /* تقاطع على اتحاد لقناعين بترميز الأشواط، ونسبة العدد معه حين يحملهما الطرفان
+     بالدقّة نفسها (مراجعة 79، acs_render._mask_iou/_overlap) */
+  const maskIou=(a,b)=>{
+    let na=0,nb=0; a.forEach(r=>{na+=Math.trunc(r[1]);}); b.forEach(r=>{nb+=Math.trunc(r[1]);});
+    if(na<=0&&nb<=0) return 1;
+    let inter=0,i=0,j=0;
+    while(i<a.length&&j<b.length){
+      const s1=Math.trunc(a[i][0]),e1=s1+Math.trunc(a[i][1]);
+      const s2=Math.trunc(b[j][0]),e2=s2+Math.trunc(b[j][1]);
+      const lo=Math.max(s1,s2),hi=Math.min(e1,e2);
+      if(hi>lo) inter+=hi-lo;
+      if(e1<e2) i++; else j++; }
+    const union=na+nb-inter;
+    return union>0?inter/union:1; };
+  const overlap=(count,countRef,key)=>{
+    let v=_rdIou(countRef,count);
+    const ra=reference[key], ca=candidate[key];
+    if(Array.isArray(ra)&&Array.isArray(ca)&&reference.width===candidate.width
+       &&reference.height===candidate.height) v=Math.min(v,maskIou(ra,ca));
+    return v; };
   if(!reference||typeof reference!=='object'||!candidate||typeof candidate!=='object')
     return {valid:false,status:'REJECTED',drifts:[],
       issues:[_rdIssue('BUFFER_MISSING','features','a feature set is missing')],
@@ -806,12 +836,12 @@ function rdDetectDrift(reference,candidate,requiredSemanticIds){
         add('DOOR_MOVED','an opening centre moved '+dx+','+dy+
           ' px (tolerance '+tol+')');
         break; } } }
-  const fi=_rdIou(Math.trunc((reference.footprint||{}).area_px||0),
-                  Math.trunc((candidate.footprint||{}).area_px||0));
+  const fi=overlap(Math.trunc((candidate.footprint||{}).area_px||0),
+                   Math.trunc((reference.footprint||{}).area_px||0),'footprint_runs');
   if(fi<Number(RD_THRESH.footprint_iou_min))
     add('FOOTPRINT_DRIFT','footprint overlap '+_rdFix3(fi)+
       ' is below the declared minimum '+_rdFix3(RD_THRESH.footprint_iou_min));
-  const wi=_rdIou(Math.trunc(reference.wall_px||0),Math.trunc(candidate.wall_px||0));
+  const wi=overlap(Math.trunc(candidate.wall_px||0),Math.trunc(reference.wall_px||0),'wall_runs');
   if(wi<Number(RD_THRESH.wall_layout_iou_min))
     add('WALL_LAYOUT_DRIFT','wall coverage overlap '+_rdFix3(wi)+
       ' is below the declared minimum '+_rdFix3(RD_THRESH.wall_layout_iou_min));

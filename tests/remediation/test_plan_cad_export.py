@@ -140,6 +140,29 @@ class ApprovedCadExportTests(unittest.TestCase):
             self.assertCode("APPROVAL_REQUIRED", lambda: X.export_approved_cad(
                 ws, rev.id, 0, Path(td) / "draft.dxf"))
 
+    def test_review_47_an_approved_export_says_it_is_drawn_from_the_approved_model(self):
+        """Review 47: a sheet says «من النموذج المعتمد» only with its revision's approval. The
+        approved export passes the baseline it checked, so its SVG (one level and every
+        level) and its DXF still say approved, and never draft."""
+        import ezdxf
+
+        approved_line = "مخطط معماري مفاهيمي من النموذج المعتمد"
+        ws, rev = workspace(residential_model())
+        with tempfile.TemporaryDirectory() as td:
+            for level, name in ((0, "one.svg"), (X.ALL_LEVELS, "all.svg")):
+                X.export_approved_cad(ws, rev.id, level, Path(td) / name)
+                root = ET.fromstring((Path(td) / name).read_text(encoding="utf-8"))
+                # One sheet's description says «من النموذج المعتمد»; the set's, «بسماكتها المعتمدة».
+                self.assertIn("المعتمد", root.find("{*}desc").text)
+                texts = [t.text for t in root.iterfind(".//{*}text")]
+                self.assertIn(approved_line, texts)
+                self.assertFalse([t for t in texts + [root.find("{*}desc").text] if t and "مسودة" in t])
+            X.export_approved_cad(ws, rev.id, 0, Path(td) / "one.dxf")
+            doc = ezdxf.read(io.StringIO((Path(td) / "one.dxf").read_text(encoding="utf-8")))
+            texts = [e.dxf.text for e in doc.modelspace().query("TEXT")]
+            self.assertIn(approved_line, texts)
+            self.assertFalse([t for t in texts if "مسودة" in t])
+
     def test_new_draft_cannot_replace_exportable_frozen_baseline(self):
         ws, approved = workspace(residential_model())
         changed = residential_model()

@@ -359,6 +359,24 @@ console.log('\n── multiple models ──');
       &&effectiveRuntimeVisibility(st,s).hidden_count===0);
 })();
 
+console.log('\n== review 72: a room hidden on one floor hides its objects on that floor only ==');
+(function(){
+  /* a template repeated on two floors gives the same space id on both */
+  const sp='bld_0.typical.kitchen';
+  const s={defaults:{},rooms:[0,1].map(i=>({runtime_room_id:'runtime:room:'+sp+'@'+i,
+    space_id:sp,space_instance_id:sp+'@'+i,level_index:i})),
+    objects:[0,1].map(i=>({runtime_object_id:'runtime:obj:door@'+i,space_id:sp,level_index:i,
+      discipline:'ARCHITECTURE'})).concat([{runtime_object_id:'runtime:obj:nolevel',space_id:sp,
+      level_index:null,discipline:'ARCHITECTURE'}])};
+  const st=createRuntimeState(s,null,null,[0,0,0]);
+  setRuntimeVisibility(st,s,'ISOLATE_ROOM','runtime:room:'+sp+'@1');
+  const ev=effectiveRuntimeVisibility(st,s).objects;
+  const v=id=>ev.filter(x=>x.runtime_object_id===id)[0].visible;
+  chk('isolating the kitchen on floor 1 keeps its own door visible', v('runtime:obj:door@1')===true);
+  chk('the same kitchen\'s door on floor 0 is hidden', v('runtime:obj:door@0')===false);
+  chk('an object with no level still follows the hidden room', v('runtime:obj:nolevel')===false);
+})();
+
 console.log('\n──────────────────────────────────────────────');
 console.log('VISIBILITY: '+pass+' passed, '+fail+' failed');
 if(fail) process.exit(1);

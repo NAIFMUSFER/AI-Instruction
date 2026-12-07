@@ -89,7 +89,7 @@ function instrumentGuestSource(file,body){
    ["  if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}","  window.__ACS_GUEST_DIAG__?.mark('render:start');\n  if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}\n  window.__ACS_GUEST_DIAG__?.mark('render:end');"]
   ],
   'app/generated/pbr-bridge.js':[
-   ['gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);',"window.__ACS_GUEST_DIAG__?.mark('pixels:start');gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);window.__ACS_GUEST_DIAG__?.mark('pixels:end');"]
+   ['gl.readPixels(x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);',"window.__ACS_GUEST_DIAG__?.mark('pixels:start');gl.readPixels(x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);window.__ACS_GUEST_DIAG__?.mark('pixels:end');"]
   ]
  };
  if(!probes[relative])return body;
