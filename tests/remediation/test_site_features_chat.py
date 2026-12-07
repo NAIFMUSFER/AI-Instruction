@@ -345,6 +345,18 @@ class Rules(unittest.TestCase):
                 self.assertIs(A.lift_outdoor(building), building)
         # Only basements: no floor holds the garden.
         self.assertIsNone(A.ground_template(villa([{'index': -1, 'template': 'basement', 'kind': 'basement'}])))
+        # The basement test is the zoning check's, restated (server modules do not import it).
+        from acs_dwelling_zoning import level_kind
+        building = villa([ground])
+        for level in (ground, dict(ground, index=1), {'index': -1, 'template': 'ground'},
+                      {'index': 0, 'template': 'ground', 'elevation': -1.0},
+                      {'index': 0, 'template': 'ground', 'elevation': -0.9}, {'index': 0, 'template': 'ground', 'id': 'B1'},
+                      {'index': 0, 'template': 'ground', 'id': 'lb1'}, {'index': 0, 'template': 'ground', 'name': 'القبو'},
+                      {'index': 0, 'template': 'ground', 'name': 'تحت مستوى الأرض'},
+                      {'index': 0, 'template': 'ground', 'name': 'Cellar'}, {'index': 0, 'template': 'ground', 'kind': 'Basement'},
+                      {'index': 0, 'template': 'ground', 'name': 'الدور الأرضي'}):
+            with self.subTest(level=level):
+                self.assertEqual(A._basement(level), level_kind(building, level) == 'basement')
 
     def test_a_walk_asked_around_a_pool_in_a_large_garden_is_a_disclosed_ring(self):
         building = model()
