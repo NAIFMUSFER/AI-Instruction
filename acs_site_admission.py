@@ -255,13 +255,18 @@ def _residential(building) -> bool:
 
 
 def ground_template(building):
-    """The lowest non-roof level's template, when no other level shares it."""
+    """The lowest non-roof level's template above grade, when no other level shares it.
+
+    A basement is never the garden floor: a pool in its gym stays indoors
+    (review 67). The basement test is the zoning check's own."""
+    from acs_dwelling_zoning import level_kind
     levels = building.get("levels")
     floors = building.get("floors")
     if not isinstance(levels, list) or not isinstance(floors, dict):
         return None
     storeys = [(i, level) for i, level in enumerate(levels) if isinstance(level, dict)
-               and level.get("kind") != "roof" and isinstance(level.get("template"), str)]
+               and level.get("kind") != "roof" and isinstance(level.get("template"), str)
+               and level_kind(building, level) != "basement"]
     if not storeys:
         return None
 
