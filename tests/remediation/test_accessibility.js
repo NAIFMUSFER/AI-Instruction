@@ -560,6 +560,29 @@ const CORE=require(path.join(HERE,'_trust_core.js')).load().T;
   chk('the builder is pure — it does not mutate the model handed to it',
       (function(){ const before=JSON.stringify(M); A11Y.buildModel(M);
         return JSON.stringify(M)===before; })());
+  /* مراجعة 43: أرض لا يذكر النموذج مقاسها كانت تُوصف «أرض 30×25 متر». */
+  const descOf=s=>(/<desc id="acsPlanDesc">([^<]*)<\/desc>/.exec(s)||[])[1]||'';
+  chk('the described land size is the size the model states',
+      descOf(svg).indexOf('أرض 22×16 متر')>=0 && /Site 22 by 16 metres/.test(descOf(svg)),
+      descOf(svg));
+  const R={levels:[{index:0,name:'الأرضي',template:'g'}],
+    floors:{g:{rooms:[{id:'majlis',rect:[1,1,4,4.5]}]}}};
+  [undefined,{},{w:null,d:0}].forEach(site=>{
+    const m=JSON.parse(JSON.stringify(R)); if(site!==undefined) m.site=site;
+    const b=A11Y.buildModel(m), s=A11Y.planSvg(b.plan), t=descOf(s);
+    chk('an unstated land size stays unknown, never 30×25 ('+JSON.stringify(site)+')',
+        b.plan.w===null && b.plan.d===null && !/30\s*×\s*25|30 by 25/.test(t)
+        && t.indexOf('غير محددة الأبعاد')>=0 && /not specified/i.test(t), t);
+    chk('the unknown land is still drawn around its rooms ('+JSON.stringify(site)+')',
+        s.indexOf('<svg')===0 && (s.match(/<rect/g)||[]).length===2
+        && s.indexOf('>majlis<')>=0);
+  });
+  (function(){
+    const m=JSON.parse(JSON.stringify(R)); m.site={w:18};
+    const t=descOf(A11Y.planSvg(A11Y.buildModel(m).plan));
+    chk('one stated side is said, the other is said to be unknown',
+        t.indexOf('18 متر')>=0 && t.indexOf('غير محدد')>=0 && !/25/.test(t), t);
+  })();
 })();
 
 console.log('\n== §7 — إدارة تركيز الحوارات (Escape يغلق ويعيد التركيز) ==');

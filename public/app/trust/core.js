@@ -107,9 +107,70 @@ const P_STATUS={
           ar:'مساحة التخزين المحلية ممتلئة — لم يُكتب سجلّ جديد، والسجلّ السليم الأخير لم يُمَس',
           en:'Local storage is full — no new record was written and the last good record was not touched'}
 };
-function statusLabel(key){
+/* Review 12: the visitor's bar names what is being saved. In the visitor's own scope the
+   example and the visitor's design share one draft, so a bare «محفوظ محلياً» beside a
+   refused description read as the visitor's own work saved. subject: 'example' (the
+   example as it was drawn) or 'draft' (anything of the visitor's own); otherwise the
+   plain label. */
+const P_SUBJECT_STATUS={
+  example:{SAVING:{ar:'جارٍ حفظ المثال التجريبي محلياً على هذا الجهاز…',
+                   en:'Saving the example locally on this device…'},
+           SAVED: {ar:'محفوظ محلياً على هذا الجهاز · المثال التجريبي',
+                   en:'saved locally on this device · the example'}},
+  draft:  {SAVING:{ar:'جارٍ حفظ مسودتك محلياً على هذا الجهاز…',
+                   en:'Saving your draft locally on this device…'},
+           SAVED: {ar:'محفوظ محلياً على هذا الجهاز · مسودتك',
+                   en:'saved locally on this device · your draft'}}
+};
+function statusLabel(key, subject){
   const s=P_STATUS[key]||P_STATUS.IDLE;
-  return {key:s.key, tone:s.tone, ar:s.ar, en:s.en};
+  const named=(Object.prototype.hasOwnProperty.call(P_SUBJECT_STATUS,subject)
+    &&P_SUBJECT_STATUS[subject][s.key])||null;
+  return {key:s.key, tone:s.tone, ar:named?named.ar:s.ar, en:named?named.en:s.en};
+}
+
+/* Review 40: the autosave decision, kept pure here. Everything a save writes that the
+   visitor can change (the model, the notes, the request text) is fingerprinted together;
+   the fingerprint is remembered only once a write has succeeded, so a failed write is
+   tried again; one write runs at a time; and each failure in a row waits longer before
+   the next try (capped), so a full store does not raise its panel on every tick.
+   save(project) → Promise<{ok}>; clock() → ms. tick(project,{flush}) reports what it did;
+   flush (the page being hidden) does not wait out the back-off. */
+const P_AUTOSAVE_BACKOFF_MS=[5000, 15000, 30000, 60000];
+function autosaveFingerprint(project){
+  const p=(project&&typeof project==='object')?project:{};
+  return _hash64(_canon({model:(p.model===undefined)?null:p.model,
+    notes:Array.isArray(p.notes)?p.notes:[],
+    request_text:(typeof p.request_text==='string')?p.request_text:''}));
+}
+function autosaver(save, clock){
+  const now=()=>{ const t=Number(clock&&clock()); return isFinite(t)?t:0; };
+  const st={saved:'', in_flight:false, failures:0, retry_at_ms:0};
+  function tick(project, opts){
+    if(!project||!project.model) return {started:false, reason:'NO_MODEL'};
+    if(st.in_flight) return {started:false, reason:'IN_FLIGHT'};
+    const fp=autosaveFingerprint(project);
+    if(fp===st.saved) return {started:false, reason:'UNCHANGED'};
+    if(!(opts&&opts.flush===true)&&now()<st.retry_at_ms)
+      return {started:false, reason:'BACKING_OFF'};
+    st.in_flight=true;
+    let run;
+    try{ run=Promise.resolve(save(project)); }
+    catch(e){ run=Promise.resolve({ok:false, code:'SAVE_THREW'}); }
+    const done=run.then(r=>r, ()=>({ok:false, code:'SAVE_THREW'})).then(r=>{
+      st.in_flight=false;
+      if(r&&r.ok===true){ st.saved=fp; st.failures=0; st.retry_at_ms=0; }
+      else{
+        st.failures++;
+        st.retry_at_ms=now()+P_AUTOSAVE_BACKOFF_MS[
+          Math.min(st.failures, P_AUTOSAVE_BACKOFF_MS.length)-1];
+      }
+      return r;
+    });
+    return {started:true, fingerprint:fp, done:done};
+  }
+  return {tick:tick, state:()=>({saved:st.saved, in_flight:st.in_flight,
+    failures:st.failures, retry_at_ms:st.retry_at_ms})};
 }
 
 function encode(project, opts){
@@ -374,6 +435,8 @@ const persistence={
   classifyStorageError:classifyStorageError,
   planWrite:planWrite, applyWriteResult:applyWriteResult,
   statusLabel:statusLabel, assertNoCloudClaim:assertNoCloudClaim,
+  AUTOSAVE_BACKOFF_MS:P_AUTOSAVE_BACKOFF_MS,
+  autosaveFingerprint:autosaveFingerprint, autosaver:autosaver,
   exportBackup:exportBackup, restoreBackup:restoreBackup,
   hash:_hash64, canonical:_canon
 };
@@ -852,9 +915,12 @@ function a11yBuild(b){
   });
   schedules.push({name:'جدول الفراغات / Space schedule', rows:rows});
   const ground=levels.length?(floors[levels[0].template]||{}):{};
+  /* Review 43: a land size the model does not state stays unknown (null). It was
+     read as 30×25 m and the plan's description announced that size. */
+  const stated=v=>(typeof v==='number'&&isFinite(v)&&v>0)?v:null;
   return {empty:false, site:site, levels:levels, tree:tree, elements:elements,
           schedules:schedules,
-          plan:{w:site.w||30, d:site.d||25, rooms:(ground.rooms||[]).map(r=>({
+          plan:{w:stated(site.w), d:stated(site.d), rooms:(ground.rooms||[]).map(r=>({
             id:r.id, name:named(r), rect:r.rect||[0,0,0,0]}))},
           issues:a11yIssues(model, elements)};
 }
@@ -874,17 +940,34 @@ function a11yIssues(model, elements){
 }
 function a11yPlanSvg(plan, escFn){
   if(!plan) return '';
-  const W=plan.w||30, D=plan.d||25, S=16, pad=10;
+  /* Review 43: the drawing needs a frame, the description does not need a size. A land
+     side the model does not state is framed by the rooms (30×25 when there are none)
+     and described as not specified, never as the frame's size. */
+  const known=v=>typeof v==='number'&&isFinite(v)&&v>0;
+  const reach=(i,j)=>(plan.rooms||[]).reduce((m,r)=>{ const rc=r.rect||[];
+    const e=Number(rc[i])+Number(rc[j]); return isFinite(e)&&e>m?e:m; },0);
+  const W=known(plan.w)?plan.w:(reach(0,2)||30), D=known(plan.d)?plan.d:(reach(1,3)||25);
+  const S=16, pad=10;
   const w=Math.round(W*S)+pad*2, h=Math.round(D*S)+pad*2;
+  const site=(known(plan.w)&&known(plan.d))
+    ?{ar:'أرض '+plan.w+'×'+plan.d+' متر و', en:'Site '+plan.w+' by '+plan.d+' metres with '}
+    :(!known(plan.w)&&!known(plan.d))
+      ?{ar:'أرض غير محددة الأبعاد في النموذج، و',
+        en:'Site dimensions not specified in the model, with '}
+      :{ar:'أرض عرضها '+(known(plan.w)?plan.w+' متر':'غير محدد')
+          +' وعمقها '+(known(plan.d)?plan.d+' متر':'غير محدد')+'، و',
+        en:'Site width '+(known(plan.w)?plan.w+' metres':'not specified')
+          +', depth '+(known(plan.d)?plan.d+' metres':'not specified')+', with '};
   let s='<svg role="img" viewBox="0 0 '+w+' '+h+'" width="100%" '
     +'aria-labelledby="acsPlanTitle acsPlanDesc">'
     +'<title id="acsPlanTitle">مسقط أفقي للدور الأرضي / Ground floor plan</title>'
     +'<desc id="acsPlanDesc">رسم متجهي مولَّد من هندسة النموذج نفسها، لا من بكسلات '
-    +'العرض ثلاثي الأبعاد. أرض '+W+'×'+D+' متر و'+plan.rooms.length+' فراغاً. '
+    +'العرض ثلاثي الأبعاد. '+site.ar+plan.rooms.length+' فراغاً. '
     +'A vector drawing derived from the model geometry itself, not from 3D pixels. '
-    +'Site '+W+' by '+D+' metres with '+plan.rooms.length+' spaces.</desc>'
+    +site.en+plan.rooms.length+' spaces.</desc>'
     +'<rect x="'+pad+'" y="'+pad+'" width="'+Math.round(W*S)+'" height="'
-    +Math.round(D*S)+'" fill="#ffffff" stroke="#1f2937" stroke-width="2"/>';
+    +Math.round(D*S)+'" fill="#ffffff" stroke="#1f2937" stroke-width="2"'
+    +(known(plan.w)&&known(plan.d)?'':' stroke-dasharray="6 4"')+'/>';
   plan.rooms.forEach(r=>{
     const rc=r.rect||[0,0,0,0];
     s+='<g><rect x="'+(pad+rc[0]*S)+'" y="'+(pad+rc[1]*S)+'" width="'+(rc[2]*S)

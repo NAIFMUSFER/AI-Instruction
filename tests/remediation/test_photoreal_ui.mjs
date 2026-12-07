@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {CAPTION,LIGHTING,LONG_SIDE,MAX_BYTES,bytesToBase64,leftToday,ownerError,stillSize} from '../../public/app/ui/photoreal.mjs';
+import {CAPTION,LIGHTING,LONG_SIDE,MAX_BYTES,bytesToBase64,leftToday,ownerError,showAlbum,showRender,stillSize} from '../../public/app/ui/photoreal.mjs';
 
 // «صورة واقعية بالذكاء الاصطناعي» (owner 2026-11-30): the 3D view as the owner
 // placed it becomes a photoreal image through fal.ai (acs_photoreal.py). This file
@@ -89,3 +89,64 @@ console.log('PASS: the button on the approved and the designer model, «صور �
 const privacy=fs.readFileSync('public/privacy.html','utf8');
 assert.ok(privacy.includes('<strong>fal.ai</strong>، وهي خدمة خارجية')&&privacy.includes('an external image-processing service'));
 console.log('PASS: the privacy page names fal.ai and what is sent to it');
+
+// Review 36: when the band could not be drawn, the three downloads saved the bare picture,
+// which then travelled without «صورة تخيلية للعرض». Now nothing is saved, the dialog says
+// so in Arabic, and the button stays for another try. A minimal DOM, no browser.
+{
+  class FakeNode{
+    constructor(tag){Object.assign(this,{tagName:tag.toUpperCase(),children:[],listeners:{},attrs:{},textContent:'',disabled:false,hidden:false,className:'',dataset:{}});}
+    append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);}}
+    remove(){} replaceWith(){} focus(){} scrollIntoView(){} showModal(){this.open=true;}
+    close(){for(const f of this.listeners.close||[])f();}
+    setAttribute(k,v){this.attrs[k]=String(v);}
+    addEventListener(t,f){(this.listeners[t]??=[]).push(f);}
+    getBoundingClientRect(){return {left:0,right:0};}
+    click(){if(this.tagName==='A')downloads.push({name:this.download,blob:objects.get(this.href)});}
+    async press(){for(const f of this.listeners.click||[])await f();}
+    find(cls){for(const c of this.children){if(c.className.split(' ').includes(cls))return c;const deep=c.find(cls);if(deep)return deep;}return null;}
+    getContext(){return new Proxy({},{get:(t,k)=>k in t?t[k]:()=>{},set:(t,k,v)=>{t[k]=v;return true;}});}
+    toBlob(done){done(new Blob(['CAPTIONED']));}
+  }
+  const downloads=[],objects=new Map();
+  let refuse=new Set();
+  globalThis.document={createElement:tag=>new FakeNode(tag),getElementById:()=>null,body:new FakeNode('body')};
+  URL.createObjectURL=blob=>{const url='blob:'+objects.size;objects.set(url,blob);return url;};
+  URL.revokeObjectURL=()=>{};
+  globalThis.createImageBitmap=async blob=>{if(refuse.has(await blob.text()))throw new Error('decode');return {width:40,height:30,close(){}};};
+  const request=async ask=>({media_type:'image/png',data_base64:Buffer.from('RAW-'+ask.render_id).toString('base64')});
+  const saved=async()=>Promise.all(downloads.map(d=>d.blob.text()));
+
+  refuse=new Set(['RAW-one']);
+  const single=await showRender(request,{id:'one',lighting:'day',created_at:'2026-12-01T10:00:00Z'},{project:'abc'});
+  const save=single.find('cw-actions').children[0],line=single.find('pr-save-error');
+  await save.press();
+  assert.deepEqual(downloads,[],'a picture without its band is not saved');
+  assert.equal(line.hidden,false);
+  assert.match(line.textContent,/تعذّر وضع عبارة «صورة تخيلية للعرض» على الصورة، فلم تُنزَّل/);
+  assert.equal(line.attrs.role,'alert');
+  assert.equal(save.disabled,false,'the button stays for another try');
+  refuse=new Set();
+  await save.press();
+  assert.deepEqual(await saved(),['CAPTIONED'],'the next try saves the picture with its band');
+  assert.equal(line.hidden,true,'and the line goes');
+
+  downloads.length=0;
+  refuse=new Set(['RAW-b']);
+  const items=[{id:'a',state:'SUCCEEDED',kind:'album_item',album_index:0,view_name:'front',lighting:'day'},
+    {id:'b',state:'SUCCEEDED',kind:'album_item',album_index:1,view_name:'rear',lighting:'day'}];
+  const album=await showAlbum(request,{items},{project:'abc'});
+  const albumLine=album.find('pr-save-error'),slides=album.find('pr-strip').children;
+  await slides[1].find('pr-save').press();
+  assert.deepEqual(downloads,[],'an album picture without its band is not saved');
+  assert.match(albumLine.textContent,/فلم تُنزَّل/);
+  await album.find('pr-save-all').press();
+  assert.deepEqual(await saved(),['CAPTIONED'],'«تنزيل الكل» saves only the pictures with their band');
+  assert.equal(albumLine.textContent,'لم تُنزَّل ١ من الصور: تعذّر وضع عبارة «صورة تخيلية للعرض» عليها. حاول مرة أخرى.');
+  assert.equal(album.find('pr-save-all').disabled,false);
+  refuse=new Set();downloads.length=0;
+  await album.find('pr-save-all').press();
+  assert.equal((await saved()).join(),'CAPTIONED,CAPTIONED');
+  assert.equal(albumLine.hidden,true);
+  console.log('PASS: a picture is never downloaded without «صورة تخيلية للعرض»; a failed band is said in Arabic and can be tried again');
+}

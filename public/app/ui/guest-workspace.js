@@ -87,6 +87,13 @@ async function openGuestWorkspace() {
         <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button>
         <button id="guestCancelRevision" type="button">الاحتفاظ بالتصميم الحالي</button></div>
       </form>
+    </dialog>
+    <dialog id="guestReplaceDialog" dir="rtl" aria-labelledby="guestReplaceTitle" aria-describedby="guestReplaceText">
+      <h2 id="guestReplaceTitle">فتح المثال مكان تصميمك؟</h2>
+      <p id="guestReplaceText">يُحفظ المثال في مسودتك نفسها على هذا الجهاز، فيحلّ محلّ تصميمك ولا يبقى تصميمك محفوظًا هنا. نزّل ملف تصميمك أولًا إن أردت الاحتفاظ به.</p>
+      <div><button id="guestReplaceKeep" type="button">الاحتفاظ بتصميمي</button>
+      <button id="guestReplaceDownload" type="button">تنزيل ملف تصميمي</button>
+      <button id="guestReplaceGo" type="button">فتح المثال مكانه</button></div>
     </dialog>`;
   document.body.append(banner);
   showIntro();
@@ -199,6 +206,33 @@ async function openGuestWorkspace() {
     return Boolean(referenceSample && model?.meta?.acs_apartment?.source === 'synthetic_sample'
       && JSON.stringify(model) === referenceSample);
   }
+  // Review 12: an example and the visitor's own design share this page's one draft, so an
+  // example drawn over the design replaced it there for good, unasked. The examples drawn
+  // in this tab are known by their exact copy; anything else shown is the visitor's design.
+  const exampleCopies = new Set();
+  let replacing = false;
+  const rememberExample = () => {
+    const model = A.exportModel?.();
+    if (model?.meta?.acs_apartment?.source === 'synthetic_sample' || model?.meta?.acs_warehouse?.sample === true) exampleCopies.add(JSON.stringify(model));
+  };
+  function ownDesignShown() {
+    const model = A.exportModel?.();
+    if (!model) return false;
+    const json = JSON.stringify(model);
+    return json !== referenceSample && !exampleCopies.has(json);
+  }
+  const replaceDialog = $('guestReplaceDialog');
+  function askReplace() {
+    return new Promise(resolve => {
+      replaceDialog.returnValue = '';
+      replaceDialog.addEventListener('close', () => resolve(replaceDialog.returnValue === 'go'), { once: true });
+      replaceDialog.showModal();
+      $('guestReplaceKeep').focus();
+    });
+  }
+  $('guestReplaceGo').addEventListener('click', () => replaceDialog.close('go'));
+  $('guestReplaceKeep').addEventListener('click', () => replaceDialog.close('keep'));
+  $('guestReplaceDownload').addEventListener('click', () => $('bJson').click());
   nativeSample.addEventListener('click', event => {
     if (!matchesNativeSample()) {
       event.preventDefault();
@@ -578,8 +612,11 @@ async function openGuestWorkspace() {
   function sample(kind, initial = false) {
     hideConfirm();
     if (!initial) modelChanged();
-    if (kind === 'warehouse') $('loadWarehouse').click();
-    else A.showExample();
+    if (kind === 'warehouse') {
+      replacing = true;
+      try { $('loadWarehouse').click(); } finally { replacing = false; }
+    } else A.showExample();
+    rememberExample();
     if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
     const text = kind === 'warehouse' ? 'مستودع تجريبي' : 'عمارة تجريبية';
     notice(text); facts(); syncViewButton();
@@ -587,8 +624,9 @@ async function openGuestWorkspace() {
     if (A.residentialQuality) A.residentialQuality.apply(A.exportModel()).catch(() => {});
   }
   for (const [id, kind] of [['guestExample','residential'],['guestWarehouse','warehouse']]) {
-    $(id).addEventListener('click', () => {
+    $(id).addEventListener('click', async () => {
       closeStart();
+      if (ownDesignShown() && !await askReplace()) { $('guestStart').focus(); return; }
       sample(kind);
     });
   }
@@ -629,8 +667,21 @@ async function openGuestWorkspace() {
     }
   });
   for (const [id, label] of [['loadExample','عمارة تجريبية'],['loadWarehouse','مستودع تجريبي']]) {
-    $(id).addEventListener('click', () => { notice(label); $('status').textContent = label; facts(); });
+    $(id).addEventListener('click', () => { rememberExample(); notice(label); $('status').textContent = label; facts(); });
   }
+  // The panel's example cards draw over the same draft: asked the same way. A named
+  // project and the member's studio are left as they were.
+  document.addEventListener('click', event => {
+    const card = event.target?.closest?.('#loadExample,#loadWarehouse');
+    if (!card || replacing || namedDraft || member || !ownDesignShown()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    askReplace().then(go => {
+      if (!go) { card.focus(); return; }
+      replacing = true;
+      try { card.click(); } finally { replacing = false; }
+    });
+  }, true);
   const OTHER_BUILDING = /فيلا|فلة|فله|بيت|منزل|دوبلكس|دبلكس|قصر|استراحة|شاليه|مكتب|مدرسة|عيادة|مستشفى|مسجد|فندق|مطعم|محل|معرض/;
   const designerInvite = brief => {
     feedbackMessage('يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط. لتصميم هذا المبنى سجّل مجانًا، ويقرأ المصمم بالذكاء الاصطناعي وصفك كما كتبته ويرسم المخططات والمجسّم.');
@@ -680,7 +731,9 @@ async function openGuestWorkspace() {
   window.addEventListener('acs:local-import', event => {
     if (event.detail?.assumed && A.guestRecoveryReadable) feedbackMessage(event.detail.assumed);
   });
-  A.guestWorkspace = { contract: 'acs-local-guest/1', localOnly: true, storageScope: A_AUTH_SCOPE(), sample, modelChanged };
+  // What the local save holds, named in the bar's save line (trust/wiring.js).
+  const savedSubject = () => (ownDesignShown() ? 'draft' : 'example');
+  A.guestWorkspace = { contract: 'acs-local-guest/1', localOnly: true, storageScope: A_AUTH_SCOPE(), sample, modelChanged, savedSubject };
   if (member) {
     // No draft is read and none is ever written: recovery stays pending for good, which
     // refuses every local save (trust/wiring.js), and this page has no storage scope.

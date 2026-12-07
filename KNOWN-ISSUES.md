@@ -2245,7 +2245,7 @@ and is not expected to track the present.
 |   of which core modules | **709,607 B in 23 modules** |
 | additional when the local guest studio is entered | **2,098,249 B in 36 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **456,457 B in 9 modules** |
-| optional panels, after local studio entry | **477,261 B in 6 modules** |
+| optional panels, after local studio entry | **477,850 B in 6 modules** |
 | share of first-party JS deferred from account entry | **78.6 %** |
 | largest single module | **278,592 B of a 307,200 B cap** |
 

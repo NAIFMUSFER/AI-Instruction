@@ -164,6 +164,12 @@ export async function captioned(blob){
   if(!out)throw new Error('caption');
   return out;
 }
+// Review 36: a picture is never saved without its band. When the band cannot be drawn,
+// nothing is saved and the dialog says so; the button stays for another try.
+const CAPTION_FAILED='تعذّر وضع عبارة «صورة تخيلية للعرض» على الصورة، فلم تُنزَّل. حاول مرة أخرى.';
+async function withCaption(blob){try{return await captioned(blob);}catch(e){return null;}}
+function saveError(dialog){const line=el('p',null,dialog,'pr-save-error');line.setAttribute('role','alert');line.hidden=true;return line;}
+function notSaved(line,text){line.textContent=text||'';line.hidden=!text;}
 // Inside the open dialog: the page behind a modal dialog is inert, and a link
 // there loses its file name. The name is ASCII (ui/file-names.mjs).
 function saveBlob(blob,name,parent){
@@ -202,11 +208,12 @@ export async function showRender(request,render,{project=''}={}){
   const img=el('img',null,figure);img.src=url;img.alt='صورة تخيلية واقعية للمبنى من زاوية العرض المختارة، '+(LIGHT_NAMES[render.lighting]||'');
   el('figcaption',CAPTION,figure,'pr-caption');
   el('p',NOTE,dialog,'cw-muted pr-note');
+  const failure=saveError(dialog);
   const actions=el('div',null,dialog,'cw-actions');
   const save=el('button','تنزيل الصورة',actions,'cw-primary');save.type='button';
   const close=el('button','إغلاق',actions);close.type='button';
   const name=renderFileName(render,project);
-  save.addEventListener('click',async()=>{save.disabled=true;try{saveBlob(await captioned(blob),name,dialog);}catch(e){saveBlob(blob,name,dialog);}finally{save.disabled=false;}});
+  save.addEventListener('click',async()=>{save.disabled=true;try{const file=await withCaption(blob);notSaved(failure,file?'':CAPTION_FAILED);if(file)saveBlob(file,name,dialog);}finally{save.disabled=false;}});
   close.addEventListener('click',()=>dialog.close());
   return openModal(dialog,close,()=>URL.revokeObjectURL(url));
 }
@@ -221,6 +228,7 @@ export async function showAlbum(request,album,{project='',pool=null}={}){
   const strip=el('div',null,dialog,'pr-strip');strip.tabIndex=0;strip.setAttribute('role','group');
   strip.setAttribute('aria-roledescription','معرض');strip.setAttribute('aria-label','صور الألبوم؛ اسحب للتنقل بينها');
   const total=items.length;
+  let failure=null;   // the line that says a picture was not saved (below the note)
   const slides=items.map((item,index)=>{
     const figure=el('figure',null,strip,'pr-figure pr-slide');figure.dataset.index=String(index);figure.dataset.view=item.view_name||'';
     figure.setAttribute('role','group');figure.setAttribute('aria-roledescription','صورة');
@@ -232,7 +240,7 @@ export async function showAlbum(request,album,{project='',pool=null}={}){
     el('span',viewLabel(item.view_name,pool)+' · '+arabicNumber(index+1)+' من '+arabicNumber(total),foot,'pr-slide-name');
     const save=el('button','تنزيل هذه الصورة',foot,'pr-save');save.type='button';save.disabled=true;
     const slide={item,figure,frame,wait,save,blob:null,url:null,name:renderFileName(item,project,pool)};
-    save.addEventListener('click',async()=>{if(!slide.blob)return;save.disabled=true;try{saveBlob(await captioned(slide.blob),slide.name,dialog);}catch(e){saveBlob(slide.blob,slide.name,dialog);}finally{save.disabled=false;}});
+    save.addEventListener('click',async()=>{if(!slide.blob)return;save.disabled=true;try{const file=await withCaption(slide.blob);notSaved(failure,file?'':CAPTION_FAILED);if(file)saveBlob(file,slide.name,dialog);}finally{save.disabled=false;}});
     return slide;
   });
   const nav=el('div',null,dialog,'pr-nav');
@@ -240,6 +248,7 @@ export async function showAlbum(request,album,{project='',pool=null}={}){
   const count=el('span','',nav,'pr-count');count.setAttribute('aria-live','polite');
   const next=el('button','التالي',nav,'pr-next');next.type='button';
   el('p',NOTE,dialog,'cw-muted pr-note');
+  failure=saveError(dialog);
   const actions=el('div',null,dialog,'cw-actions');
   const all=el('button','تنزيل الكل',actions,'cw-primary pr-save-all');all.type='button';all.disabled=true;
   const close=el('button','إغلاق',actions);close.type='button';
@@ -254,8 +263,12 @@ export async function showAlbum(request,album,{project='',pool=null}={}){
   strip.addEventListener('keydown',event=>{const step={ArrowLeft:1,ArrowRight:-1}[event.key];if(!step)return;event.preventDefault();go(current+step);});   // right to left
   all.addEventListener('click',async()=>{
     all.disabled=true;
-    try{for(const slide of slides.filter(s=>s.blob)){let file;try{file=await captioned(slide.blob);}catch(e){file=slide.blob;}saveBlob(file,slide.name,dialog);await sleep(450);}}
-    finally{all.disabled=!slides.some(s=>s.blob);}
+    let failed=0;
+    try{for(const slide of slides.filter(s=>s.blob)){const file=await withCaption(slide.blob);if(!file){failed++;continue;}saveBlob(file,slide.name,dialog);await sleep(450);}}
+    finally{
+      all.disabled=!slides.some(s=>s.blob);
+      notSaved(failure,failed?'لم تُنزَّل '+arabicNumber(failed)+' من الصور: تعذّر وضع عبارة «صورة تخيلية للعرض» عليها. حاول مرة أخرى.':'');
+    }
   });
   close.addEventListener('click',()=>dialog.close());
   let closed=false;

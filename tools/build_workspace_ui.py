@@ -794,7 +794,7 @@ const WS = (function(){
   const S = {project:null, ui:null, tree:null, issues:null, arch:null,
              coordination:null, runtimeScene:null, visualScene:null,
              presentation:null, preview:null, previewCommand:null,
-             exported:true, degraded:false, ready:false};
+             exported:true, exportedHash:null, degraded:false, ready:false};
   const $ = id => (typeof document!=='undefined')?document.getElementById(id):null;
   /* جدول النصوص مصدره المواصفة القانونية وحدها — لا جدول ثانٍ داخل الواجهة،
      كي لا ينحرف النصّ العربي عن الإنجليزي (§16/§88/§89) */
@@ -1308,17 +1308,21 @@ const WS = (function(){
     return r; }
 
   /* -------------------------------------------------- §20 تراجع/إعادة */
+  /* مراجعة 83: التراجع والإعادة يغيّران النموذج، فالملف المصدَّر يبقى «محفوظاً» فقط
+     إن عاد النموذج إلى ما صُدِّر بالضبط (بصمته عند التصدير). */
+  function matchesExport(){
+    return S.exportedHash!==null&&wsModelHashOf(S.project)===S.exportedHash; }
   function undo(){
     if(!S.project) return null;
     const r=auUndo(S.project,undefined,null,S.project.building_id||'bld_0');
     if(!r.valid){ showRejection(r.issues); return r; }
-    S.project=r.project; rederive(); renderAll();
+    S.project=r.project; S.exported=matchesExport(); rederive(); renderAll();
     toast('REVISION_COMMITTED',r.revision); return r; }
   function redo(){
     if(!S.project) return null;
     const r=auRedo(S.project,undefined,null,S.project.building_id||'bld_0');
     if(!r.valid){ showRejection(r.issues); return r; }
-    S.project=r.project; rederive(); renderAll();
+    S.project=r.project; S.exported=matchesExport(); rederive(); renderAll();
     toast('REVISION_COMMITTED',r.revision); return r; }
 
   /* --------------------------------------------- §21/§22 المراجعات -- */
@@ -1412,7 +1416,7 @@ const WS = (function(){
     if(!S.project) return null;
     const d=wsExportDescriptor(S.project,'PROJECT_JSON','COMMITTED',null,null);
     const blob=auSerialiseProject(S.project,true,true);
-    S.exported=true; renderStatus();
+    S.exported=true; S.exportedHash=wsModelHashOf(S.project); renderStatus();
     toast('PROJECT_EXPORTED',d.descriptor.filename);
     return {descriptor:d.descriptor,payload:blob}; }
 
@@ -1422,7 +1426,7 @@ const WS = (function(){
     S.project=r.project;
     S.ui=S.ui||wsUiStateDefault();
     S.ui.selected_id=null;
-    S.preview=null; S.exported=true;
+    S.preview=null; S.exported=true; S.exportedHash=wsModelHashOf(S.project);
     rederive(); renderAll();
     toast('PROJECT_LOADED',S.project.current_revision);
     return r; }
@@ -1449,7 +1453,7 @@ const WS = (function(){
     if(!S.project) return null;
     const d=wsExportDescriptor(S.project,kind,source||'COMMITTED',null,null);
     if(!d.valid){ showRejection(d.issues); return d; }
-    if(kind==='PROJECT_JSON') S.exported=true;
+    if(kind==='PROJECT_JSON'){ S.exported=true; S.exportedHash=wsModelHashOf(S.project); }
     renderStatus();
     toast('PROJECT_EXPORTED',d.descriptor.filename);
     return d; }
@@ -1618,7 +1622,7 @@ const WS = (function(){
     S.project=project;
     S.ui=S.ui||wsUiStateDefault();
     S.presentation=wsPresentationContext(project);
-    S.exported=false;
+    S.exported=false; S.exportedHash=null;
     rederive();
     stage(stages[3]);
     closeModal(); open(); renderAll();

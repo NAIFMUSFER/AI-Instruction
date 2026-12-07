@@ -376,9 +376,129 @@ console.log('\n== §14 — الصفحة المشحونة تُعلن الحفظ �
       && page.indexOf('cannot be undone')>=0);
 })();
 
+console.log('\n== §13c — مراجعة 12: سطر الحفظ يسمّي ما حُفظ، المثال أو مسودة الزائر ==');
+(function(){
+  const ex=P.statusLabel('SAVED','example'), dr=P.statusLabel('SAVED','draft');
+  chk('the saved example is named as the example',
+      ex.ar.indexOf('المثال')>=0 && ex.ar.indexOf('محفوظ محلياً على هذا الجهاز')>=0, ex.ar);
+  chk("the visitor's own saved work is named as his draft",
+      dr.ar.indexOf('مسودتك')>=0 && dr.ar.indexOf('محفوظ محلياً على هذا الجهاز')>=0, dr.ar);
+  chk('a named saved line still opens with the plain saved words',
+      [ex,dr].every(L=>L.ar.indexOf(P.statusLabel('SAVED').ar)===0
+        && L.en.indexOf(P.statusLabel('SAVED').en)===0));
+  chk('the example and the draft read differently', ex.ar!==dr.ar && ex.en!==dr.en);
+  chk('saving is named too, and still differs from saved',
+      P.statusLabel('SAVING','draft').ar.indexOf('مسودتك')>=0
+      && P.statusLabel('SAVING','draft').ar!==dr.ar
+      && P.statusLabel('SAVING','example').ar.indexOf('المثال')>=0);
+  chk('a named label keeps its state and tone',
+      dr.key==='SAVED' && dr.tone===P.statusLabel('SAVED').tone);
+  chk('failures and other states keep their plain words',
+      ['IDLE','FAILED','RECOVERED','QUOTA'].every(k=>
+        P.statusLabel(k,'draft').ar===P.statusLabel(k).ar
+        && P.statusLabel(k,'example').ar===P.statusLabel(k).ar));
+  chk('no subject, or an unknown one, keeps the plain label',
+      P.statusLabel('SAVED',null).ar===P.statusLabel('SAVED').ar
+      && P.statusLabel('SAVED','toString').ar===P.statusLabel('SAVED').ar);
+  ['example','draft'].forEach(s=>['SAVING','SAVED'].forEach(k=>{
+    const L=P.statusLabel(k,s);
+    chk(k+' for the '+s+' claims nothing about a cloud or a server',
+        P.assertNoCloudClaim(L.ar+' '+L.en).ok===true);
+  }));
+  chk("the visitor's bar asks the guest page what it saves",
+      LOAD.wiringBlock().indexOf('guestWorkspace?.savedSubject?.()')>=0
+      && LOAD.wiringBlock().indexOf('P.statusLabel(key, subject)')>=0);
+})();
+
+/* §15 — مراجعة 40: كان الحفظ التلقائي يحفظ بصمة النموذج قبل أن تنجح الكتابة، فلا يُعاد
+   حفظ ما فشل حتى يتغيّر النموذج، ولا تُحفظ الملاحظات ولا نص الطلب وحدهما. */
+async function autosaveChecks(){
+  console.log('\n== §15 — مراجعة 40: الحفظ التلقائي يتذكّر ما حُفظ فعلاً فقط ==');
+  let now=1000;
+  const results=[], saved=[];
+  const saver=P.autosaver(project=>{ saved.push(C(project));
+    const r=results.shift(); return r instanceof Promise?r:Promise.resolve(r||{ok:true}); },
+    ()=>now);
+  const proj=C(PROJ);
+  chk('nothing is saved without a model',
+      P.autosaver(()=>Promise.resolve({ok:true}),()=>0).tick({notes:[]}).reason==='NO_MODEL');
+
+  results.push({ok:false, code:'WRITE_FAILED'});
+  let t=saver.tick(proj);
+  chk('a changed project starts a save', t.started===true && saved.length===1);
+  await t.done;
+  chk('a failed save is not remembered as saved', saver.state().saved==='' );
+  chk('a failed save waits before the next try', saver.state().failures===1
+      && saver.state().retry_at_ms===now+P.AUTOSAVE_BACKOFF_MS[0]);
+  now+=1000;
+  t=saver.tick(proj);
+  chk('the same project is not written again during the pause', t.started===false
+      && t.reason==='BACKING_OFF' && saved.length===1);
+  now+=P.AUTOSAVE_BACKOFF_MS[0];
+  t=saver.tick(proj);
+  chk('after the pause the same project is written again', t.started===true && saved.length===2);
+  await t.done;
+  chk('a successful save is remembered and clears the pause',
+      saver.state().saved===t.fingerprint && saver.state().failures===0
+      && saver.state().retry_at_ms===0);
+  chk('an unchanged project is not written again', saver.tick(proj).reason==='UNCHANGED'
+      && saved.length===2);
+
+  const noted=C(proj); noted.notes=[{id:'n1', text:'نافذة أكبر هنا'}];
+  t=saver.tick(noted);
+  chk('a note added alone is saved', t.started===true && saved.length===3
+      && saved[2].notes.length===1);
+  await t.done;
+  const asked=C(noted); asked.request_text='عمارة سكنية بثلاثة أدوار';
+  t=saver.tick(asked);
+  chk('a changed request text alone is saved', t.started===true && saved.length===4);
+  await t.done;
+  chk('the fingerprint covers the model, the notes and the request text',
+      P.autosaveFingerprint(proj)!==P.autosaveFingerprint(noted)
+      && P.autosaveFingerprint(noted)!==P.autosaveFingerprint(asked)
+      && P.autosaveFingerprint(asked)===P.autosaveFingerprint(C(asked)));
+
+  let release;
+  results.push(new Promise(r=>{ release=r; }));
+  const moved=C(asked); moved.model.site.w=25;
+  t=saver.tick(moved);
+  const moved2=C(moved); moved2.model.site.w=26;
+  chk('one save at a time: a second change waits for the running save',
+      saver.tick(moved2).reason==='IN_FLIGHT' && saved.length===5);
+  release({ok:true}); await t.done;
+  t=saver.tick(moved2);
+  chk('the waiting change is saved once the running save is done', t.started===true
+      && saved.length===6); await t.done;
+
+  let n=0; const fails=P.autosaver(()=>{ n++; return Promise.resolve({ok:false, code:'QUOTA'}); },
+    ()=>now);
+  const waits=[];
+  for(let i=0;i<6;i++){
+    const r=fails.tick(proj, {flush:true}); await r.done;
+    waits.push(fails.state().retry_at_ms-now);
+  }
+  chk('each failure in a row waits longer, up to a cap',
+      JSON.stringify(waits)===JSON.stringify([5000,15000,30000,60000,60000,60000]), waits);
+  chk('leaving the page (flush) does not wait out the pause', n===6);
+
+  const throws=P.autosaver(()=>{ throw new Error('boom'); }, ()=>now);
+  t=throws.tick(proj);
+  const r=await t.done;
+  chk('a save that throws counts as a failure and does not stay running',
+      r.ok===false && throws.state().in_flight===false && throws.state().failures===1);
+
+  const wire=LOAD.wiringBlock();
+  chk('the page autosaves through the autosaver, not a hash set before the write',
+      wire.indexOf("P.autosaver(project=>pSave(project,'AUTOSAVE')")>=0
+      && wire.indexOf('lastHash=h')<0);
+}
+
+function finish(){
 console.log('\n──────────────────────────────────────────────');
 console.log('F-15 LOCAL PERSISTENCE: '+pass+' passed, '+fail+' failed');
 console.log('NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED: real IndexedDB durability '
   +'across a genuine browser reload (and a real device quota wall) needs a browser '
   +'with storage; this suite proves the pure logic the IndexedDB wrapper depends on.');
 if(fail) process.exit(1);
+}
+autosaveChecks().then(finish, e=>{ console.error(e); process.exit(1); });

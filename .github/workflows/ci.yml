@@ -934,6 +934,7 @@ jobs:
             tests/remediation/test_gltf_compact_layout.py \
             tests/remediation/test_geometry_independent_readers.py \
             tests/remediation/test_courtyard_slab_pieces.py \
+            tests/remediation/test_plan_rectless_room.py \
             tests/remediation/test_guest_apartment_approval.py \
             tests/remediation/test_requirement_vocabulary.py \
             tests/remediation/test_roof_level.py \
@@ -986,6 +987,7 @@ jobs:
             tests/remediation/test_context_object_controls.mjs \
             tests/remediation/test_guest_import_wait.cjs \
             tests/remediation/test_guest_recovery_writes.cjs \
+            tests/remediation/test_guest_example_guard.cjs \
             tests/remediation/test_residential_presentation.js \
             tests/remediation/test_approved_viewer_framing.mjs \
             tests/remediation/test_open_passage_viewer.mjs \

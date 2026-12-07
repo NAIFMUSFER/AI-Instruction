@@ -15,7 +15,7 @@
     "target": "The deployed index.html is an index SHELL — markup, <link rel=stylesheet>, classic boot scripts and <script type=module src=/app/main.js> — and every line of application logic lives in cacheable files under public/app/."
   },
   "connected_workspace": {
-    "additional_css_bytes": 55738,
+    "additional_css_bytes": 55860,
     "assets": [
       {
         "bytes": 273101,
@@ -42,8 +42,8 @@
         "path": "public/app/render/realism.mjs"
       },
       {
-        "bytes": 55738,
-        "gzip_bytes": 12432,
+        "bytes": 55860,
+        "gzip_bytes": 12449,
         "loaded": "initial-css",
         "path": "public/app/styles/connected-workspace.css"
       }
@@ -635,7 +635,7 @@
         "gzip_bytes": 50023,
         "loaded": "local-route",
         "path": "public/app/render/scene.js",
-        "pct_of_first_party_js": 4.46
+        "pct_of_first_party_js": 4.45
       },
       {
         "bytes": 122705,
@@ -643,7 +643,7 @@
         "gzip_bytes": 30357,
         "loaded": "local-route",
         "path": "public/app/generated/authoring.js",
-        "pct_of_first_party_js": 3.33
+        "pct_of_first_party_js": 3.32
       },
       {
         "bytes": 116628,
@@ -654,12 +654,12 @@
         "pct_of_first_party_js": 3.16
       },
       {
-        "bytes": 108107,
+        "bytes": 108696,
         "group": "generated",
-        "gzip_bytes": 31906,
+        "gzip_bytes": 32076,
         "loaded": "lazy",
         "path": "public/app/generated/workspace-ui.js",
-        "pct_of_first_party_js": 2.93
+        "pct_of_first_party_js": 2.94
       },
       {
         "bytes": 104476,
@@ -691,7 +691,7 @@
         "gzip_bytes": 25311,
         "loaded": "local-route",
         "path": "public/app/generated/pbr.js",
-        "pct_of_first_party_js": 2.2
+        "pct_of_first_party_js": 2.19
       },
       {
         "bytes": 76877,
@@ -734,20 +734,28 @@
         "pct_of_first_party_js": 1.72
       },
       {
+        "bytes": 59484,
+        "group": "ui",
+        "gzip_bytes": 17664,
+        "loaded": "local-route",
+        "path": "public/app/ui/guest-workspace.js",
+        "pct_of_first_party_js": 1.61
+      },
+      {
         "bytes": 58576,
         "group": "render",
         "gzip_bytes": 18848,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/staging.mjs",
-        "pct_of_first_party_js": 1.59
+        "pct_of_first_party_js": 1.58
       },
       {
-        "bytes": 56387,
-        "group": "ui",
-        "gzip_bytes": 16908,
+        "bytes": 57437,
+        "group": "trust",
+        "gzip_bytes": 18723,
         "loaded": "local-route",
-        "path": "public/app/ui/guest-workspace.js",
-        "pct_of_first_party_js": 1.53
+        "path": "public/app/trust/core.js",
+        "pct_of_first_party_js": 1.55
       },
       {
         "bytes": 56371,
@@ -756,14 +764,6 @@
         "loaded": "boot-classic",
         "path": "public/app/boot/engine-guard.js",
         "pct_of_first_party_js": 1.53
-      },
-      {
-        "bytes": 52437,
-        "group": "trust",
-        "gzip_bytes": 17057,
-        "loaded": "local-route",
-        "path": "public/app/trust/core.js",
-        "pct_of_first_party_js": 1.42
       },
       {
         "bytes": 48840,
@@ -782,20 +782,20 @@
         "pct_of_first_party_js": 1.25
       },
       {
-        "bytes": 43969,
-        "group": "trust",
-        "gzip_bytes": 14383,
-        "loaded": "local-route",
-        "path": "public/app/trust/wiring.js",
-        "pct_of_first_party_js": 1.19
-      },
-      {
-        "bytes": 43880,
+        "bytes": 44939,
         "group": "ui",
-        "gzip_bytes": 14266,
+        "gzip_bytes": 14607,
         "loaded": "eager",
         "path": "public/app/ui/photoreal.mjs",
-        "pct_of_first_party_js": 1.19
+        "pct_of_first_party_js": 1.22
+      },
+      {
+        "bytes": 44440,
+        "group": "trust",
+        "gzip_bytes": 14604,
+        "loaded": "local-route",
+        "path": "public/app/trust/wiring.js",
+        "pct_of_first_party_js": 1.2
       },
       {
         "bytes": 36955,
@@ -814,12 +814,12 @@
         "pct_of_first_party_js": 0.85
       },
       {
-        "bytes": 30644,
+        "bytes": 30943,
         "group": "ui",
-        "gzip_bytes": 9733,
+        "gzip_bytes": 9837,
         "loaded": "eager",
         "path": "public/app/ui/brief-reader.mjs",
-        "pct_of_first_party_js": 0.83
+        "pct_of_first_party_js": 0.84
       },
       {
         "bytes": 28292,
@@ -939,7 +939,7 @@
         "gzip_bytes": 4818,
         "loaded": "local-route",
         "path": "public/app/render/surface-textures.mjs",
-        "pct_of_first_party_js": 0.37
+        "pct_of_first_party_js": 0.36
       },
       {
         "bytes": 13117,
@@ -947,7 +947,7 @@
         "gzip_bytes": 4392,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-viewport-selection.js",
-        "pct_of_first_party_js": 0.36
+        "pct_of_first_party_js": 0.35
       },
       {
         "bytes": 12827,

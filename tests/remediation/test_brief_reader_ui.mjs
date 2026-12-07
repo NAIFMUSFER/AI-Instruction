@@ -316,4 +316,36 @@ await check('a failed or refused read falls back to the free reader with an Arab
   assert.equal(storage.has('job:read'), false, 'a refusal leaves no job to follow');
 });
 
+// Review 37: the card was tied to the brief as it read when the answer came, not to the
+// brief that was sent, so an edit made while the read ran hid the stale-card warning.
+await check('a brief edited while the read runs: the card belongs to the text that was sent', async () => {
+  const NEW = 'أبغى عمارة عرض أرضها ٣٤ م وعمقها ٣٠ م وأربعة أدوار، في كل دور شقتان.';
+  const realTimeout = globalThis.setTimeout;
+  for (const reload of [false, true]) {
+    reset(); storage.delete('draft:program'); reader.fill(null); calls.length = 0;
+    try {
+      // The read runs (its first answer names no job) while the owner keeps typing.
+      globalThis.setTimeout = fn => realTimeout(fn, reload ? 1000 : 0);
+      answers = [{job: null}];
+      $('cwSmartRead').click(); await settle();
+      const sent = calls[0];
+      assert.equal(sent.brief, BRIEF.trim());
+      assert.equal(JSON.parse(storage.get('job:read')).brief, BRIEF.trim(), 'the job keeps the text it sent');
+      $('cwBrief').value = NEW; $('cwBrief').dispatchEvent(new Event('input', {bubbles: true}));
+      globalThis.setTimeout = fn => realTimeout(fn, 0);
+      answers = [{job: {id: sent.job_id, state: 'SUCCEEDED', program: PROGRAM}}];
+      if (reload) reader.fill(null);   // a reload follows the same job from this device's record
+      for (let i = 0; i < 40 && card.hidden; i++) await new Promise(r => realTimeout(r, 5));
+    } finally { globalThis.setTimeout = realTimeout; }
+    assert.equal(card.hidden, false, 'the read finished' + (reload ? ' after a reload' : ''));
+    assert.equal(JSON.parse(storage.get('draft:program')).brief, BRIEF.trim(), 'the program is kept with the brief that was read');
+    assert.match(card.querySelector('.cw-program-warning')?.textContent || '', /تغيّر وصفك بعد هذه القراءة/,
+      'the card says the brief changed after the read' + (reload ? ' (after a reload)' : ''));
+    $('cwBrief').value = BRIEF; $('cwBrief').dispatchEvent(new Event('input', {bubbles: true}));
+    reader.fill(null);
+    assert.equal(card.querySelector('.cw-program-warning'), null, 'the sent text again: no warning');
+    $('cwProgramDismiss').click();
+  }
+});
+
 console.log('BRIEF READER UI: ' + passed + ' passed, 0 failed');
