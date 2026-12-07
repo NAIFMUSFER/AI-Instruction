@@ -86,5 +86,33 @@ class TrimSliverOverlap(unittest.TestCase):
         self.assertEqual(G._geometry(G._canonical_room_roles(trimmed))[0], [])
 
 
+class TrimHoldsTheClearMinimum(unittest.TestCase):
+    """Review 70: a bedroom's 2.1 m minimum is clear, between the inside faces of
+    its walls. The free trim held the centreline side to it, so it could leave a
+    bedroom 2.2 m on its centrelines, 2.05 m clear, that the review then blocks."""
+
+    @staticmethod
+    def pair(width):
+        return {'floors': {'level_0': {'rooms': [
+            {'id': 'bed_a', 'role': 'bedroom', 'rect': [0, 0, width, 4]},
+            {'id': 'bed_b', 'role': 'bedroom', 'rect': [width - 0.3, 0, width, 4]}]}},
+            'levels': [{'index': 0, 'template': 'level_0'}]}
+
+    def test_a_trim_that_would_leave_a_bedroom_under_2_1_m_clear_is_left_to_the_repair(self):
+        building = self.pair(2.5)
+        self.assertIsNone(G._trim_overlaps(building, [('level_0', 'bed_a', 'bed_b')]),
+                          '2.5 - 0.3 = 2.2 m on centrelines is 2.05 m clear: neither bedroom may give it')
+
+    def test_a_trim_that_keeps_2_1_m_clear_still_runs_for_free(self):
+        building = self.pair(2.6)
+        trimmed = G._trim_overlaps(building, [('level_0', 'bed_a', 'bed_b')])
+        self.assertIsNotNone(trimmed)
+        kept = room(trimmed, 'level_0', 'bed_a')
+        self.assertEqual(kept['rect'], [0, 0, 2.3, 4])
+        import acs_residential_access as A
+        self.assertFalse(A.too_narrow(trimmed, kept, A.MIN_SHORT_SIDE_M['bedroom']),
+                         'the trimmed bedroom passes the clear minimum the review holds it to')
+
+
 if __name__ == '__main__':
     unittest.main()

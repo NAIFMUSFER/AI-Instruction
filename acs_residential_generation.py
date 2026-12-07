@@ -693,6 +693,21 @@ TRIM_MIN_SIDE_M = 1.2      # no room is left narrower than this
 CORE_ROLES = {'stairs', 'elevator', 'lift'}
 
 
+WALLS_TAKE_MAX_M = 0.6     # more than this off one side is a misread, not a wall
+
+
+def _walls_take(building, room, axis):
+    """Metres the room's walls take off its side on ``axis`` (0: width, 1: depth):
+    its centreline size less its clear size between the finished inside faces
+    (acs_room_dimensions). 0 where the walls cannot be read, as before review 70."""
+    try:
+        import acs_room_dimensions as RD
+        cut = room['rect'][2 + axis] - RD.clear_room_size(room, building)[axis]
+    except Exception:
+        return 0.0
+    return cut if math.isfinite(cut) and 0.0 <= cut <= WALLS_TAKE_MAX_M else 0.0
+
+
 def _trim_overlaps(building, pairs):
     """A copy with each (level, a, b) overlap trimmed off one room, or None.
 
@@ -720,7 +735,12 @@ def _trim_overlaps(building, pairs):
             if room.get('role') in CORE_ROLES or room.get('core_id'):
                 continue
             size = room['rect'][2 + axis]
-            if size - depth < max(TRIM_MIN_SIDE_M, MIN_SHORT_SIDE_M.get(room.get('role'), 0)) - 1e-6:
+            if size - depth < TRIM_MIN_SIDE_M - 1e-6:
+                continue
+            need = MIN_SHORT_SIDE_M.get(room.get('role'))
+            # The minimum is a clear size (review 70): the walls' share of this side
+            # comes off too, or the trim would leave a room the review then blocks.
+            if need is not None and size - depth - _walls_take(value, room, axis) < need - 1e-6:
                 continue
             options.append((depth / size, room, other))
         if not options:
