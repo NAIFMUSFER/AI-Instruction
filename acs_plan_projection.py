@@ -241,6 +241,17 @@ def project(revision: Revision, level_index: int) -> dict:
 SVG_FONT = "'Noto Naskh Arabic','Noto Sans Arabic','DejaVu Sans','Segoe UI',Tahoma,Arial,sans-serif"
 
 
+def is_approved(revision: Revision, approval) -> bool:
+    """True only for an approval of this very revision: the workspace's ``Approval`` or the
+    ``baseline`` its handoff returns (review 47). A Revision carries no approval of its own,
+    so a sheet drawn without one, or with another revision's, is a draft and says so."""
+    if approval is None:
+        return False
+    field = approval.get if isinstance(approval, dict) else (lambda name: getattr(approval, name, None))
+    return (field('revision_id') == revision.id and field('content_hash') == revision.content_hash
+            and field('model_hash') == revision.model_hash)
+
+
 def _drafting(revision: Revision, level_index: int, p: dict):
     import acs_plan_drafting as D
     model = revision.model
@@ -329,8 +340,12 @@ def _svg_style(site: bool = False) -> str:
     return '\n'.join(rules)
 
 
-def render_svg(revision: Revision, level_index: int) -> dict:
-    """Plan sheet SVG (1 user unit = 1 mm on paper) plus its drafting summary."""
+def render_svg(revision: Revision, level_index: int, approval=None) -> dict:
+    """Plan sheet SVG (1 user unit = 1 mm on paper) plus its drafting summary.
+
+    The sheet says it is drawn from the approved model only when ``approval`` is this
+    revision's approval (see :func:`is_approved`); any other sheet says it is a draft."""
+    approved = is_approved(revision, approval)
     p = project(revision, level_index)
     D, sheet, paper, draft, title, page = _drafting(revision, level_index, p)
     pw, ph = sheet['paper_mm']
@@ -341,24 +356,27 @@ def render_svg(revision: Revision, level_index: int) -> dict:
         'data-acs-scale': '1:%d' % sheet['scale'], 'data-acs-paper': sheet['paper']})
     # The tab title and the description a screen reader reads, in Arabic (round 5).
     ET.SubElement(root, 'title', {'id': 'plan-title'}).text = '%s · النسخة %d · ACS' % (title, revision.number)
-    ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = _sheet_description(sheet, bool(draft.get('site')))
+    ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = _sheet_description(sheet, bool(draft.get('site')), approved)
     ET.SubElement(root, 'metadata').text = json.dumps({k2: v for k2, v in p.items() if k2 != 'primitives'}, ensure_ascii=False)
     ET.SubElement(root, 'style').text = _svg_style(site=bool(draft.get('site')))
-    _svg_sheet(root, revision, p, D, sheet, paper, draft, page)
+    _svg_sheet(root, revision, p, D, sheet, paper, draft, page, approved)
     return {'svg_text': ET.tostring(root, encoding='unicode'), 'drafting': D.summary(draft, sheet)}
 
 
-def _sheet_description(sheet: dict, site: bool) -> str:
-    return ('لوحة مخطط معماري مفاهيمي بمقياس 1:%d على ورق %s من النموذج المعتمد (وحدة SVG = 1 مم على الورق): '
-            'الجدران بسماكتها المعتمدة والأبواب والنوافذ والدرج وسلاسل الأبعاد بالمتر ومساحة كل غرفة بالمتر المربع. '
+def _sheet_description(sheet: dict, site: bool, approved: bool) -> str:
+    # A draft's sheet says it is a draft: «من النموذج المعتمد» only for an approved revision (review 47).
+    source, walls, ground = (('من النموذج المعتمد', 'بسماكتها المعتمدة', 'من الموقع المعتمد') if approved else
+                             ('من مسودة لم تُعتمد بعد', 'بسماكتها في المسودة', 'من موقع المسودة'))
+    return ('لوحة مخطط معماري مفاهيمي بمقياس 1:%d على ورق %s %s (وحدة SVG = 1 مم على الورق): '
+            'الجدران %s والأبواب والنوافذ والدرج وسلاسل الأبعاد بالمتر ومساحة كل غرفة بالمتر المربع. '
             'اتجاه فتح الأبواب وجهة المفصلات افتراض رسم، ولا تُرسم شبكة المحاور الإنشائية ولا الأعمدة ولا التمديدات.'
-            % (sheet['scale'], sheet['paper'])
-            + (' والموقع حول المبنى (المسابح والحدائق والأسطح الخارجية والأرضيات المرصوفة والبوابات) مرسوم من الموقع المعتمد.'
+            % (sheet['scale'], sheet['paper'], source, walls)
+            + (' والموقع حول المبنى (المسابح والحدائق والأسطح الخارجية والأرضيات المرصوفة والبوابات) مرسوم %s.' % ground
                if site else '')
             + ' ليست للتنفيذ.')
 
 
-def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, page) -> None:
+def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, page, approved: bool) -> None:
     """One plan sheet (paper mm) drawn into ``root``: an <svg> or a set's <g>."""
     pw, ph = sheet['paper_mm']
     k = paper.k
@@ -425,7 +443,7 @@ def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: 
             _svg_text(g, text, place_model)
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             revision_id=revision.id, model_hash=revision.model_hash,
-                            provenance_hash=p['provenance_hash'], schedule=True)
+                            provenance_hash=p['provenance_hash'], schedule=True, approved=approved)
     pen = _SvgPen(root, place_paper)
     for op in sheet_ops:
         if op['op'] == 'line':
@@ -466,8 +484,9 @@ def set_manifest(revision: Revision) -> tuple[list, dict]:
     return projections, manifest
 
 
-def render_svg_set(revision: Revision) -> dict:
-    """Every level's plan sheet in one SVG, one sheet under another."""
+def render_svg_set(revision: Revision, approval=None) -> dict:
+    """Every level's plan sheet in one SVG, one sheet under another (``approval`` as render_svg's)."""
+    approved = is_approved(revision, approval)
     projections, manifest = set_manifest(revision)
     sheets = []
     for p in projections:
@@ -483,10 +502,11 @@ def render_svg_set(revision: Revision) -> dict:
         'data-acs-scale': '1:%d' % sheet['scale'], 'data-acs-paper': sheet['paper']})
     ET.SubElement(root, 'title', {'id': 'plan-title'}).text = 'مخططات كل الأدوار · النسخة %d · ACS' % revision.number
     ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = (
-        'لوحات المخططات المعمارية المفاهيمية لهذه النسخة، وعددها %d، بمقياس 1:%d على ورق %s، لوحة تحت أخرى '
+        'لوحات المخططات المعمارية المفاهيمية لهذه النسخة%s، وعددها %d، بمقياس 1:%d على ورق %s، لوحة تحت أخرى '
         '(وحدة SVG = 1 مم على الورق). كل لوحة هي لوحة دورها في ملفه المنفرد وصفحتها في ملف PDF: الجدران '
-        'بسماكتها المعتمدة والأبواب والنوافذ والدرج والأبعاد بالمتر ومساحات الغرف بالمتر المربع. ليست للتنفيذ.'
-        % (len(sheets), sheet['scale'], sheet['paper']))
+        '%s والأبواب والنوافذ والدرج والأبعاد بالمتر ومساحات الغرف بالمتر المربع. ليست للتنفيذ.'
+        % ('' if approved else '، وهي مسودة لم تُعتمد بعد', len(sheets), sheet['scale'], sheet['paper'],
+           'بسماكتها المعتمدة' if approved else 'بسماكتها في المسودة'))
     ET.SubElement(root, 'metadata').text = json.dumps(dict(manifest, levels=[
         {k2: v for k2, v in level.items() if k2 != 'primitives'} for level in manifest['levels']]), ensure_ascii=False)
     ET.SubElement(root, 'style').text = _svg_style(site=any(s[4].get('site') for s in sheets))
@@ -496,7 +516,7 @@ def render_svg_set(revision: Revision) -> dict:
                                           'data-acs-drafting-hash': draft['drafting_hash'],
                                           'transform': 'translate(0 %s)' % _mm(n * (ph + SET_GAP_MM))})
         ET.SubElement(group, 'title').text = title
-        _svg_sheet(group, revision, p, D, sheet, paper, draft, page)
+        _svg_sheet(group, revision, p, D, sheet, paper, draft, page, approved)
         summaries.append(dict(D.summary(draft, sheet), level_index=p['level_index']))
     return {'svg_text': ET.tostring(root, encoding='unicode'), 'manifest': manifest,
             'drafting': {'schema': D.SCHEMA, 'levels': summaries}}
@@ -515,8 +535,8 @@ def _svg_shapes(root, ops, place, k):
                                             'style': 'fill:#111' if op.get('fill') else 'fill:#fff' if op['layer'] == 'A-ANNO-SYMB' else 'fill:none'})
 
 
-def to_svg(revision: Revision, level_index: int) -> str:
-    return render_svg(revision, level_index)['svg_text']
+def to_svg(revision: Revision, level_index: int, approval=None) -> str:
+    return render_svg(revision, level_index, approval)['svg_text']
 
 
 def _dxf_setup(doc, sheet, site=False, prefixes=('',)):
@@ -609,7 +629,7 @@ def _dxf_entities(space, ops, to_cad, scale, prefix=''):
                 entity.set_xdata('ACS_PLAN', [(1000, source_id) for source_id in ids[:8]])
 
 
-def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, page,
+def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, page, approved: bool,
                dx: float = 0.0, prefix: str = '') -> tuple:
     """One level's sheet into the model space, shifted ``dx`` metres east, on ``prefix`` layers."""
     scale = sheet['scale']
@@ -650,7 +670,7 @@ def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft:
                              dxfattribs={'layer': prefix + 'A-ANNO-DIMS'}).render()
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
                             revision_id=revision.id, model_hash=revision.model_hash,
-                            provenance_hash=p['provenance_hash'], schedule=False)
+                            provenance_hash=p['provenance_hash'], schedule=False, approved=approved)
     for op in sheet_ops:
         if op['op'] == 'circle':
             op = dict(op, _k=1.0 / paper.k)
@@ -674,7 +694,10 @@ def _ezdxf():
     return ezdxf
 
 
-def to_dxf(revision: Revision, level_index: int) -> dict:
+def to_dxf(revision: Revision, level_index: int, approval=None) -> dict:
+    """One level's sheet as DXF; its title block says draft unless ``approval`` is this
+    revision's (see :func:`is_approved`)."""
+    approved = is_approved(revision, approval)
     p = project(revision, level_index)
     ezdxf = _ezdxf()
     D, sheet, paper, draft, _title, page = _drafting(revision, level_index, p)
@@ -682,7 +705,7 @@ def to_dxf(revision: Revision, level_index: int) -> dict:
     _dxf_setup(doc, sheet, site=bool(draft.get('site')))
     doc.appids.new('ACS_PLAN')
     space = doc.modelspace()
-    low, high = _dxf_sheet(space, revision, p, D, sheet, paper, draft, page)
+    low, high = _dxf_sheet(space, revision, p, D, sheet, paper, draft, page, approved)
     from ezdxf import zoom
     # Open on the whole sheet (CAD viewers start from the active viewport).
     zoom.window(space, low, high)
@@ -690,8 +713,10 @@ def to_dxf(revision: Revision, level_index: int) -> dict:
             'native_dwg': False, 'autocad_verified': False}
 
 
-def to_dxf_set(revision: Revision) -> dict:
-    """Every level's sheet in one DXF: side by side, each on its own L0-/L1-/B1- layers."""
+def to_dxf_set(revision: Revision, approval=None) -> dict:
+    """Every level's sheet in one DXF: side by side, each on its own L0-/L1-/B1- layers
+    (``approval`` as to_dxf's)."""
+    approved = is_approved(revision, approval)
     projections, manifest = set_manifest(revision)
     ezdxf = _ezdxf()
     sheets = []
@@ -707,7 +732,7 @@ def to_dxf_set(revision: Revision) -> dict:
     corners = []
     summaries = []
     for n, (p, D, sheet, paper, draft, _title, page) in enumerate(sheets):
-        corners += _dxf_sheet(space, revision, p, D, sheet, paper, draft, page,
+        corners += _dxf_sheet(space, revision, p, D, sheet, paper, draft, page, approved,
                               dx=n * step, prefix=level_code(p['level_index']) + '-')
         summaries.append(dict(D.summary(draft, sheet), level_index=p['level_index'],
                               layer_prefix=level_code(p['level_index']) + '-'))

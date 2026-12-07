@@ -2274,15 +2274,24 @@ def title_lines(text: str, room_mm: float, top: float, least: float) -> tuple[li
     return lines, least
 
 
+# The title block's second line on a sheet of a draft (review 47).
+DRAFT_SHEET_AR = "مخطط معماري مفاهيمي من مسودة لم تُعتمد بعد"
+
+
 def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_number: int, page_count: int,
-              revision_id: str, model_hash: str, provenance_hash: str, schedule: bool, title_en: str = "") -> list:
+              revision_id: str, model_hash: str, provenance_hash: str, schedule: bool, title_en: str = "",
+              approved: bool = True) -> list:
     """Border, drawing title, north arrow, scale bar and the right-hand title block (paper mm).
 
     Every line of it is Arabic (round 5: the owner read «Level 0 floor plan», «Scale 1:100 at
     A2 · 1 unit = 1 m» and «CONCEPT PLAN - NOT FOR CONSTRUCTION…» under the Arabic lines that
     say the same). Only the brand «ACS», the sheet's code «A-101», the paper size, the scale
     ratio and the working hashes keep Latin letters; square metres are «م²». ``title_en`` is
-    accepted from older callers and not drawn."""
+    accepted from older callers and not drawn.
+
+    ``approved`` says whether the sheet is drawn from an approved revision. The approved PDF
+    leaves it True; a sheet of a draft passes False and says it is drawn from a draft that is
+    not approved yet, never «من النموذج المعتمد» (review 47)."""
     pw, ph = sheet["paper_mm"]
     frame = STD.SHEET_FRAME_MM
     fx0, fy0, fx1, fy1 = frame["left"], frame["top"], pw - frame["right"], ph - frame["bottom"]
@@ -2328,7 +2337,7 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
         y += 1.6
 
     row("ACS · استوديو البناء", T["title"])
-    row("مخطط معماري مفاهيمي من النموذج المعتمد", T["note"])
+    row("مخطط معماري مفاهيمي من النموذج المعتمد" if approved else DRAFT_SHEET_AR, T["note"])
     rule()
     project_name = str((model.get("meta") or {}).get("name") or "").strip()
     if project_name:
