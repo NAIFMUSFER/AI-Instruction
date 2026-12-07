@@ -248,11 +248,11 @@ def _drafting(revision: Revision, level_index: int, p: dict):
     paper = D.Paper(sheet)
     draft = D.level_drafting(model, level_index, p['primitives'], p['source_map'])
     level = next(v for v in model['levels'] if v['index'] == level_index)
-    title_en = ('Roof deck, unoccupied - Level %d' % level_index if level.get('kind') == 'roof'
-                else 'Level %d floor plan' % level_index)
+    # The sheet's Arabic title (round 5: the files' titles said «Level 0 floor plan»).
+    title = D.level_title_ar(level, level_index, model['levels'])
     # Same sheet number as this level's page in the PDF set (A-101, A-102, ...).
     page = ([v['index'] for v in model['levels']].index(level_index) + 1, len(model['levels']))
-    return D, sheet, paper, draft, title_en, page
+    return D, sheet, paper, draft, title, page
 
 
 def _is_rtl(text: str) -> bool:
@@ -332,28 +332,33 @@ def _svg_style(site: bool = False) -> str:
 def render_svg(revision: Revision, level_index: int) -> dict:
     """Plan sheet SVG (1 user unit = 1 mm on paper) plus its drafting summary."""
     p = project(revision, level_index)
-    D, sheet, paper, draft, title_en, page = _drafting(revision, level_index, p)
+    D, sheet, paper, draft, title, page = _drafting(revision, level_index, p)
     pw, ph = sheet['paper_mm']
     root = ET.Element('svg', {'xmlns': 'http://www.w3.org/2000/svg',
         'width': '%smm' % _mm(pw), 'height': '%smm' % _mm(ph), 'viewBox': '0 0 %s %s' % (_mm(pw), _mm(ph)),
         'role': 'img', 'aria-labelledby': 'plan-title plan-description',
         'data-acs-drafting': D.SCHEMA, 'data-acs-drafting-hash': draft['drafting_hash'],
         'data-acs-scale': '1:%d' % sheet['scale'], 'data-acs-paper': sheet['paper']})
-    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = f'ACS plan V{revision.number} — level {level_index}'
-    ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = (
-        'Concept floor plan at 1:%d on %s (1 SVG unit = 1 mm on paper). Walls at the canonical thickness, '
-        'doors, windows, stairs, dimension chains in metres and room areas in m2 are drawn from the '
-        'canonical model; door swing side and hinge side are drafting defaults. Not construction documents. '
-        'Structural grid, columns and MEP are not drawn.' % (sheet['scale'], sheet['paper'])
-        + (' The site outside the building (pools, gardens, decks, paving and gates) is drawn from the '
-           'canonical site.' if draft.get('site') else ''))
+    # The tab title and the description a screen reader reads, in Arabic (round 5).
+    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = '%s · النسخة %d · ACS' % (title, revision.number)
+    ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = _sheet_description(sheet, bool(draft.get('site')))
     ET.SubElement(root, 'metadata').text = json.dumps({k2: v for k2, v in p.items() if k2 != 'primitives'}, ensure_ascii=False)
     ET.SubElement(root, 'style').text = _svg_style(site=bool(draft.get('site')))
-    _svg_sheet(root, revision, p, D, sheet, paper, draft, title_en, page)
+    _svg_sheet(root, revision, p, D, sheet, paper, draft, page)
     return {'svg_text': ET.tostring(root, encoding='unicode'), 'drafting': D.summary(draft, sheet)}
 
 
-def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, title_en: str, page) -> None:
+def _sheet_description(sheet: dict, site: bool) -> str:
+    return ('لوحة مخطط معماري مفاهيمي بمقياس 1:%d على ورق %s من النموذج المعتمد (وحدة SVG = 1 مم على الورق): '
+            'الجدران بسماكتها المعتمدة والأبواب والنوافذ والدرج وسلاسل الأبعاد بالمتر ومساحة كل غرفة بالمتر المربع. '
+            'اتجاه فتح الأبواب وجهة المفصلات افتراض رسم، ولا تُرسم شبكة المحاور الإنشائية ولا الأعمدة ولا التمديدات.'
+            % (sheet['scale'], sheet['paper'])
+            + (' والموقع حول المبنى (المسابح والحدائق والأسطح الخارجية والأرضيات المرصوفة والبوابات) مرسوم من الموقع المعتمد.'
+               if site else '')
+            + ' ليست للتنفيذ.')
+
+
+def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, page) -> None:
     """One plan sheet (paper mm) drawn into ``root``: an <svg> or a set's <g>."""
     pw, ph = sheet['paper_mm']
     k = paper.k
@@ -419,7 +424,7 @@ def _svg_sheet(root, revision: Revision, p: dict, D, sheet: dict, paper, draft: 
         for text in op['texts']:
             _svg_text(g, text, place_model)
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
-                            title_en=title_en, revision_id=revision.id, model_hash=revision.model_hash,
+                            revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=True)
     pen = _SvgPen(root, place_paper)
     for op in sheet_ops:
@@ -466,8 +471,8 @@ def render_svg_set(revision: Revision) -> dict:
     projections, manifest = set_manifest(revision)
     sheets = []
     for p in projections:
-        D, sheet, paper, draft, title_en, page = _drafting(revision, p['level_index'], p)
-        sheets.append((p, D, sheet, paper, draft, title_en, page))
+        D, sheet, paper, draft, title, page = _drafting(revision, p['level_index'], p)
+        sheets.append((p, D, sheet, paper, draft, title, page))
     D, sheet = sheets[0][1], sheets[0][2]
     pw, ph = sheet['paper_mm']
     total = len(sheets) * ph + (len(sheets) - 1) * SET_GAP_MM
@@ -476,22 +481,22 @@ def render_svg_set(revision: Revision) -> dict:
         'role': 'img', 'aria-labelledby': 'plan-title plan-description',
         'data-acs-drafting': D.SCHEMA, 'data-acs-levels': ' '.join(str(i) for i in manifest['level_indices']),
         'data-acs-scale': '1:%d' % sheet['scale'], 'data-acs-paper': sheet['paper']})
-    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = f'ACS plan V{revision.number} — all levels'
+    ET.SubElement(root, 'title', {'id': 'plan-title'}).text = 'مخططات كل الأدوار · النسخة %d · ACS' % revision.number
     ET.SubElement(root, 'desc', {'id': 'plan-description'}).text = (
-        'All %d concept floor plans of this version at 1:%d on %s, one sheet under another (1 SVG unit = 1 mm '
-        'on paper). Each sheet is the same as its single-floor file and its PDF page: walls at the canonical '
-        'thickness, doors, windows, stairs, dimensions in metres and room areas in m2. Not construction '
-        'documents.' % (len(sheets), sheet['scale'], sheet['paper']))
+        'لوحات المخططات المعمارية المفاهيمية لهذه النسخة، وعددها %d، بمقياس 1:%d على ورق %s، لوحة تحت أخرى '
+        '(وحدة SVG = 1 مم على الورق). كل لوحة هي لوحة دورها في ملفه المنفرد وصفحتها في ملف PDF: الجدران '
+        'بسماكتها المعتمدة والأبواب والنوافذ والدرج والأبعاد بالمتر ومساحات الغرف بالمتر المربع. ليست للتنفيذ.'
+        % (len(sheets), sheet['scale'], sheet['paper']))
     ET.SubElement(root, 'metadata').text = json.dumps(dict(manifest, levels=[
         {k2: v for k2, v in level.items() if k2 != 'primitives'} for level in manifest['levels']]), ensure_ascii=False)
     ET.SubElement(root, 'style').text = _svg_style(site=any(s[4].get('site') for s in sheets))
     summaries = []
-    for n, (p, D, sheet, paper, draft, title_en, page) in enumerate(sheets):
+    for n, (p, D, sheet, paper, draft, title, page) in enumerate(sheets):
         group = ET.SubElement(root, 'g', {'class': 'acs-sheet', 'data-level-index': str(p['level_index']),
                                           'data-acs-drafting-hash': draft['drafting_hash'],
                                           'transform': 'translate(0 %s)' % _mm(n * (ph + SET_GAP_MM))})
-        ET.SubElement(group, 'title').text = title_en
-        _svg_sheet(group, revision, p, D, sheet, paper, draft, title_en, page)
+        ET.SubElement(group, 'title').text = title
+        _svg_sheet(group, revision, p, D, sheet, paper, draft, page)
         summaries.append(dict(D.summary(draft, sheet), level_index=p['level_index']))
     return {'svg_text': ET.tostring(root, encoding='unicode'), 'manifest': manifest,
             'drafting': {'schema': D.SCHEMA, 'levels': summaries}}
@@ -601,7 +606,7 @@ def _dxf_entities(space, ops, to_cad, scale, prefix=''):
                 entity.set_xdata('ACS_PLAN', [(1000, source_id) for source_id in ids[:8]])
 
 
-def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, title_en: str, page,
+def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft: dict, page,
                dx: float = 0.0, prefix: str = '') -> tuple:
     """One level's sheet into the model space, shifted ``dx`` metres east, on ``prefix`` layers."""
     scale = sheet['scale']
@@ -641,7 +646,7 @@ def _dxf_sheet(space, revision: Revision, p: dict, D, sheet: dict, paper, draft:
         space.add_linear_dim(base=base, p1=p1, p2=p2, angle=angle, dimstyle='ACS-ARCH',
                              dxfattribs={'layer': prefix + 'A-ANNO-DIMS'}).render()
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=revision.model, page_number=page[0], page_count=page[1],
-                            title_en=title_en, revision_id=revision.id, model_hash=revision.model_hash,
+                            revision_id=revision.id, model_hash=revision.model_hash,
                             provenance_hash=p['provenance_hash'], schedule=False)
     for op in sheet_ops:
         if op['op'] == 'circle':
@@ -669,12 +674,12 @@ def _ezdxf():
 def to_dxf(revision: Revision, level_index: int) -> dict:
     p = project(revision, level_index)
     ezdxf = _ezdxf()
-    D, sheet, paper, draft, title_en, page = _drafting(revision, level_index, p)
+    D, sheet, paper, draft, _title, page = _drafting(revision, level_index, p)
     doc = ezdxf.new('R2010', units=6)
     _dxf_setup(doc, sheet, site=bool(draft.get('site')))
     doc.appids.new('ACS_PLAN')
     space = doc.modelspace()
-    low, high = _dxf_sheet(space, revision, p, D, sheet, paper, draft, title_en, page)
+    low, high = _dxf_sheet(space, revision, p, D, sheet, paper, draft, page)
     from ezdxf import zoom
     # Open on the whole sheet (CAD viewers start from the active viewport).
     zoom.window(space, low, high)
@@ -698,8 +703,8 @@ def to_dxf_set(revision: Revision) -> dict:
     step = (sheet['paper_mm'][0] + SET_GAP_MM) / paper.k   # one sheet width plus a gap, in model metres
     corners = []
     summaries = []
-    for n, (p, D, sheet, paper, draft, title_en, page) in enumerate(sheets):
-        corners += _dxf_sheet(space, revision, p, D, sheet, paper, draft, title_en, page,
+    for n, (p, D, sheet, paper, draft, _title, page) in enumerate(sheets):
+        corners += _dxf_sheet(space, revision, p, D, sheet, paper, draft, page,
                               dx=n * step, prefix=level_code(p['level_index']) + '-')
         summaries.append(dict(D.summary(draft, sheet), level_index=p['level_index'],
                               layer_prefix=level_code(p['level_index']) + '-'))

@@ -85,7 +85,11 @@ await check('L3-7: the stair drawn on both floors is said, and walking on it sta
   const checks=w.rows('cwChecks'),row=label=>checks.find(r=>r[0]===label)?.[1];
   assert.equal(row('الدرج بين الأدوار'),'يصل الدور الأرضي بالدور الأول: 19 درجة، ارتفاع الدرجة 16.8 سم، عمقها 28.5 سم، عرض الدرج 1.45 م. قياساته من معايير الرسم لأن التصميم لم يحددها.');
   const walk=row('المشي/الانتقال الفعلي بين الأدوار');
-  assert.match(walk,/^غير متحقق — الدرج مرسوم في المخططات والمجسّم/,walk);
+  // Round 5: the row leads with what was checked, then says what was not (walking on it).
+  assert.equal(walk,labels.STAIR_WALK_DRAWN,walk);
+  assert.match(walk,/^ما فُحص: الدرج مرسوم في المخططات والمجسّم ويصل بين الأدوار/,walk);
+  assert.match(walk,/ما لم يُفحص: المشي الفعلي عليه \(ارتفاع السقف فوقه والدرابزين\)، ويراجعه المكتب الهندسي\.$/,walk);
+  assert.doesNotMatch(walk,/^غير متحقق/,'a drawn stair does not lead with «غير متحقق»');
   assert.doesNotMatch(walk,/غير مكتملة/,'a drawn stair is not incomplete geometry');
 });
 
@@ -98,7 +102,7 @@ await check('round 4: the standalone review page says the drawn stair in the in-
   assert.ok(row('الدرج بين الأدوار')?.startsWith('يصل الدور الأرضي بالدور الأول: 19 درجة'),row('الدرج بين الأدوار'));
   const walk=row('المشي/الانتقال الفعلي بين الأدوار');
   assert.equal(walk,app('المشي/الانتقال الفعلي بين الأدوار'),'the walk row says what the in-app review says');
-  assert.match(walk,/^غير متحقق — الدرج مرسوم في المخططات والمجسّم/,walk);
+  assert.match(walk,/^ما فُحص: الدرج مرسوم في المخططات والمجسّم/,walk);
   assert.doesNotMatch(walk,/غير مكتملة|لم يُنفّذ فحص/,'a drawn stair is neither incomplete nor unexamined');
   const {storeys,stair_links,...old}=packet;page.context.open(old);
   const before=page.rows().find(r=>r[0]==='المشي/الانتقال الفعلي بين الأدوار')[1];

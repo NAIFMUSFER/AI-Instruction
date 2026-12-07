@@ -190,11 +190,16 @@ export function stairText(l) {
     + (l.from_drafting_standards === true ? ' قياساته من معايير الرسم لأن التصميم لم يحددها.' : '')
     + (l.fitted === true ? ' عُدّل عرضه أو عمق درجاته ليتّسع في غرفته.' : '');
 }
-// Why walking between the storeys is not verified (the row keeps «غير متحقق — »):
-// a stair drawn on both floors is drawn, not incomplete.
-export function stairWalkReason(geometryMissing, drawn) {
-  if (geometryMissing && !drawn) return 'هندسة الدرج أو المصعد بين الأدوار غير مكتملة في النموذج.';
-  if (drawn) return 'الدرج مرسوم في المخططات والمجسّم، ولم يُفحص هنا المشي الفعلي عليه (ارتفاع السقف فوقه والدرابزين)؛ يراجعه المكتب الهندسي.';
+// The walk row of a stair drawn between every pair of storeys (round 5): it said
+// «غير متحقق — الدرج مرسوم…», which read as if nothing had been checked. It says first what
+// was checked (the stair drawn on the plans and the 3D model, joining the storeys, with the
+// sizes in the stair row above it), then what was not (walking on it: the headroom above it
+// and the handrail), which stays the engineering office's.
+export const STAIR_WALK_DRAWN = 'ما فُحص: الدرج مرسوم في المخططات والمجسّم ويصل بين الأدوار بالقياسات المذكورة أعلاه. ما لم يُفحص: المشي الفعلي عليه (ارتفاع السقف فوقه والدرابزين)، ويراجعه المكتب الهندسي.';
+// Why walking between the storeys is not verified when no stair is drawn between them
+// (the row then reads «غير متحقق — » and this).
+export function stairWalkReason(geometryMissing) {
+  if (geometryMissing) return 'هندسة الدرج أو المصعد بين الأدوار غير مكتملة في النموذج.';
   return 'لم يُنفّذ فحص يثبت الانتقال الفعلي عبر الدرج أو المصعد بين الأدوار.';
 }
 

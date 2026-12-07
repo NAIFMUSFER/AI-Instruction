@@ -31,6 +31,7 @@ assert.deepEqual(JSON.parse(JSON.stringify(result.N)),[[15,3,0,4]],'only a dock 
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {fitGuestCamera,keepGuestAboveGrade,visibleInGuestCut,apartmentJoinery,disposeGuestJoinery} from '../../public/app/render/guest-presentation.mjs';
+import {createNorthMarker,planNorthDeg} from '../../public/app/render/north-marker.mjs';
 const samples=[
   {name:'apartment',bounds:[-.1,-.15,-.1,20.1,11.2,25.1]},
   {name:'warehouse',bounds:[-1.75,-.15,-1.75,121.75,13.2,81.75]},
@@ -223,10 +224,13 @@ function orbitIdleFixture(width,pointerType,frameMs,oldDamping=false){
   camera.position.set(46.1662,36.4746,-52.0825);
   const orbit=new OrbitControls(camera,element);orbit.enableDamping=true;orbit.dampingFactor=.17;
   orbit.target.set(10,5.475,12.5);orbit.update();
-  const state={orbit,camera,guestFrameScheduler,keepGuestAboveGrade,
+  // Round 5: the frame also turns the north marker of the view from above (render/north-marker.mjs);
+  // this camera looks across, so it is never made here.
+  const state={orbit,camera,guestFrameScheduler,keepGuestAboveGrade,createNorthMarker,planNorthDeg,lastBuilding:null,
+    guestViewport:()=>({top:0,height}),
     performance:{now:()=>clock},window:{ACS:{guest:true}},
     document:{hidden:false,querySelector:()=>null,body:{classList:{contains:name=>classes.has(name)}}},
-    renderer:{xr:{isPresenting:false},info:{render:{frame:0}},setAnimationLoop(fn){this.loop=fn;},
+    renderer:{xr:{isPresenting:false},info:{render:{frame:0}},domElement:element,setAnimationLoop(fn){this.loop=fn;},
       render(){rendered++;this.info.render.frame++;}},
     scene:{},ground:{position:{y:-.1}},headLamp:{position:new THREE.Vector3()},
     walkState:{active:false},fly:{on:false},mode:'orbit',flyStep:()=>false,

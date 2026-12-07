@@ -177,8 +177,12 @@ class PdfSheetTests(unittest.TestCase):
             self.assertEqual([s["number"] for s in spaces], ["S1", "S2", "S3"])
             self.assertTrue(all("net_area_m2" in s and "clear_size_m" in s for s in spaces))
             text = "\n".join(page.extract_text() for page in reader.pages)
-            for needle in ("1:%d" % sheet["scale"], "A-101", "A-102", "Level 1 floor plan", "NOT FOR CONSTRUCTION"):
+            for needle in ("1:%d" % sheet["scale"], "A-101", "A-102", "مخطط الدور الأول", "ليست للتنفيذ", "استوديو البناء"):
                 self.assertIn(needle, text)
+            # Round 5: the English lines beside the Arabic ones are gone from the PDF sheet.
+            for english in ("floor plan", "Scale ", "Dimensions in", "NOT FOR CONSTRUCTION", "Revision ",
+                            "Provenance", "Drafting ", "AI Construction Studio"):
+                self.assertNotIn(english, text)
             raw = out.read_bytes()
             self.assertIn(b"/FlateDecode", raw)
             content = reader.pages[0].get_contents().get_data()

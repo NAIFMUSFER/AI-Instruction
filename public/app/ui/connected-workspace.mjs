@@ -5,8 +5,8 @@ import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
-import {asciiFileName,designerFileName,exportFileName,projectSlug} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {designerFileName,exportFileName,projectName,savedFileName} from './file-names.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
@@ -20,7 +20,7 @@ import {ambiguousTarget} from '../core/chat-target.mjs';
 export const VIEWER_UNAVAILABLE='تعذّر تحميل العرض ثلاثي الأبعاد الآن. تحقق من الاتصال ثم اضغط عرض 3D مرة أخرى؛ المراجعة ثنائية الأبعاد والاعتماد وتنزيل الملفات تعمل كما هي.';
 let viewerModule=null;
 async function viewerRoute(){
-  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/staging.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
+  viewerModule=viewerModule||(async()=>{await import('../render/frame-bounds.mjs');await import('../render/north-marker.mjs');await import('../render/realism.mjs');await import('../render/staging-plan.mjs');await import('../render/staging.mjs');await import('./tap-gesture.mjs');await import('./walk-rules.mjs');await import('./album-views.mjs');return import('./approved-viewer.mjs');})();
   try{return await viewerModule;}
   catch(error){
     viewerModule=null;   // a later press tries again
@@ -129,7 +129,7 @@ function metricRows(p){
   return rows;
 }
 // The stairs the sheets and the model draw between storeys (stairsDrawn, stairText,
-// stairWalkReason): core/plan-labels.mjs, one source with the standalone review page.
+// STAIR_WALK_DRAWN, stairWalkReason): core/plan-labels.mjs, one source with the standalone review page.
 // Canonical level kind is explicit; room names never determine roof authority.
 const isRoofProjection = p => p?.level_kind === 'roof';
 // A building roofed at two heights (launch test W-4: the office's roof and the taller
@@ -841,7 +841,7 @@ async function renderState(data, {keepStep=false}={}) {
     const checks=Object.entries(packet.review.scopes).map(([k,v])=>[scopeNames[k]||k,{PASS:'اجتاز ضمن نطاق الفحص',FAIL:'يحتاج معالجة',NOT_VERIFIED:'غير متحقق',NOT_APPLICABLE:'لا ينطبق على هذا المشروع'}[v]||v]);
     // محاذاة النوى ووجود عناصر درج أو مصعد لا يثبتان الانتقال الفعلي، حتى في ملف قديم بلا تغطية معلنة.
     const drawn=stairsDrawn(packet);if(drawn)checks.push([STAIR_ROW,stairLinks(packet).map(stairText).join('\n')]);
-    const traversal='غير متحقق — '+stairWalkReason(packet.review.coverage?.vertical_circulation?.geometry==='MISSING',drawn);
+    const traversal=drawn?STAIR_WALK_DRAWN:'غير متحقق — '+stairWalkReason(packet.review.coverage?.vertical_circulation?.geometry==='MISSING');
     checks.push(['المشي/الانتقال الفعلي بين الأدوار',traversal]);
     table($('cwChecks'),checks);
     const findings=data.review_findings||packet.review.issues;
@@ -2202,8 +2202,9 @@ function clearOfBanner(node){
 }
 // Live 2026-11-30: an Arabic name came out as «download», no extension (ui/file-names.mjs).
 // The project's name in every saved file (L3-15): «ACS-qyas-alada-fila-3-V1-…».
-function fileProject(){const o=$('cwProject')?.selectedOptions?.[0];return projectSlug(o?.dataset?.name??o?.textContent??'',projectId);}
-function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=asciiFileName(name);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+// Round 5: the project's own Arabic name where the browser keeps it, else in Latin letters (ui/file-names.mjs).
+function fileProject(){const o=$('cwProject')?.selectedOptions?.[0];return projectName(o?.dataset?.name??o?.textContent??'',projectId);}
+function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=savedFileName(name);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 // Audit 2026-11-29 (PERF-01): the native decoder where the browser has one, else a
 // plain loop over the binary string (approved-viewer.mjs decodes embedded buffers the same way).
 function bytes64(str){
@@ -2240,7 +2241,8 @@ async function exportFile(format, display=false, allLevels=false){
   const {data,bytes}=file;
   if(display){
     const host=$('cwViewer');host.hidden=false;
-    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,receipt:file.data.receipt,assumptions:state?.planning_assumptions,roomSizes:state?.room_sizes?.clear,
+    // planNorthDeg: the sheets' north (round 5), for the marker in the views from above.
+    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,receipt:file.data.receipt,assumptions:state?.planning_assumptions,roomSizes:state?.room_sizes?.clear,
       onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
       onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
     try{

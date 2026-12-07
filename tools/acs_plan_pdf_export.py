@@ -103,16 +103,9 @@ def _num(value: float) -> str:
     return f"{value:.4f}".rstrip("0").rstrip(".") or "0"
 
 
-def _level_title(projection: dict) -> str:
-    """Title follows the explicit canonical level kind in this bound projection."""
-    index = _pdf_escape(projection.get("level_index"))
-    if projection.get("level_kind") == "roof":
-        return f"Roof deck, unoccupied - Level {index}"
-    return f"Level {index}"
-
-
-# The page's Arabic title is drawn by acs_plan_drafting.sheet_ops (level_title_ar), one
-# source for the PDF, SVG and DXF sheets.
+# The page's title is drawn by acs_plan_drafting.sheet_ops (level_title_ar), in Arabic, one
+# source for the PDF, SVG and DXF sheets (round 5: the English «Level 0 floor plan» under it
+# is gone).
 
 
 MM = 72.0 / 25.4  # PDF points per millimetre
@@ -271,7 +264,6 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
     paper = D.Paper(sheet)
     draft = D.level_drafting(model, level_index, primitives, projection.get("source_map") or [])
     ops = D.plan_ops(draft, paper)
-    title_en = _level_title(projection) if projection.get("level_kind") == "roof" else _level_title(projection) + " floor plan"
     pdf = _PdfSheet(sheet["paper_mm"][1], unicode_font)
     to_paper = paper.to_paper
 
@@ -325,7 +317,7 @@ def _page_stream(projection: dict, page_number: int, total_pages: int,
     for op in ops["site_texts"]:
         _draw_text(pdf, op, to_paper(op["at"]))
     sheet_ops = D.sheet_ops(draft, sheet, paper, model=model, page_number=page_number, page_count=total_pages,
-                            title_en=title_en, revision_id=revision_id, model_hash=model_hash,
+                            revision_id=revision_id, model_hash=model_hash,
                             provenance_hash=provenance_hash, schedule=True)
     pdf.lines("A-ANNO-TTLB", [(op["a"], op["b"]) for op in sheet_ops if op["op"] == "line" and op["layer"] == "A-ANNO-TTLB"])
     pdf.lines("A-ANNO-TEXT", [(op["a"], op["b"]) for op in sheet_ops if op["op"] == "line" and op["layer"] == "A-ANNO-TEXT"])

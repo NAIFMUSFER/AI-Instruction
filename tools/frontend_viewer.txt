@@ -11,7 +11,11 @@
 # Launch round 4: the visitor's tap rule (ui/tap-gesture.mjs) and the walks' shared pace and Esc
 # (ui/walk-rules.mjs) are carried the same way, so a tap opens a room's card and a walk keeps one
 # pace in all three 3D views. Both routes declare them; no account module imports them.
+# Round 5: the sheets' north marker (render/north-marker.mjs) for the views from above. Like
+# frame-bounds, the visitor's route imports it statically (ui/workspace-ui-wiring.js); it is
+# declared here only.
 render/frame-bounds.mjs
+render/north-marker.mjs
 render/realism.mjs
 render/staging-plan.mjs
 render/staging.mjs

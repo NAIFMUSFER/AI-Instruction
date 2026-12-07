@@ -191,7 +191,9 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const bar=(barLimit/barPower>=5?5:barLimit/barPower>=2?2:1)*barPower;
   const scaleY=bottom+29;
   measures+=line(left,scaleY,left+bar*scale,scaleY,'#294449',3)+line(left,scaleY-5,left,scaleY+3,'#294449',2)+line(left+bar*scale,scaleY-5,left+bar*scale,scaleY+3,'#294449',2)+label(left+bar*scale/2,scaleY+19,`${fmt(bar)} م`,13);
-  const dimensionNote = hasExteriorDimensions ? 'القياس العام بين الوجوه الخارجية للجدران' : 'القياس العام بين حدود شبكة الفراغات';
+  // Round 5: the warehouse's note spoke of the spaces' «grid», which said nothing to an owner.
+  // The overall size there is the drawn spaces' own extent, edge to edge, and the note says so.
+  const dimensionNote = hasExteriorDimensions ? 'القياس العام بين الوجوه الخارجية للجدران' : 'القياس العام: طول المساحات المرسومة وعرضها من حافة إلى حافة';
   const clearRooms = spaces.some(room => Number.isFinite(room.clearW));
   if (clearRooms) {
     measures+=label(660,scaleY+6,dimensionNote,13,{anchor:'start',color:dim});
@@ -312,7 +314,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
     keyText.textContent=info.spaces.map((space,i)=>unnamed.has(space.id)?`${i+1} ${space.displayName}`:null).filter(Boolean).join(' · ');
     keySummary.textContent=`أسماء الفراغات المرقّمة (${unnamed.size}) ▾`;
     key.hidden=!unnamed.size;
-    const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' على شبكة الفراغات';
+    const gridLabel=Number.isFinite(r?.clearW)?' صافية بين أوجه الجدران':' بحسب حدودها المرسومة';
     details.textContent=r?`${info.hasUnits?unitName(model,r.unit)+' · ':''}${r.displayName} · ${roomMeasure(r)} · ${fmt(roomArea(r))} م²${gridLabel}`
       :'اختر فراغًا لعرض أبعاده ومساحته. الخط الأزرق نافذة والمتقطع باب.';
   }

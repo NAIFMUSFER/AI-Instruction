@@ -172,6 +172,11 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .av-shell{display:grid;grid-template-rows:minmax(400px,58vh) auto auto auto;color:#162b3b}
 #designWorkspace .av-stage{position:relative;min-height:0;overflow:hidden}
 #designWorkspace .av-stage canvas{display:block;width:100%;height:100%;touch-action:none;outline-offset:-4px}
+/* Round 5: the sheets' north («ش» and its arrow) in the corner of every 3D view from above
+   (render/north-marker.mjs): the signed-in viewers' stages and the visitor's #app, as
+   index.html loads this sheet for every page. */
+.acs-north-marker{position:absolute;top:10px;left:10px;width:64px;height:64px;pointer-events:none;z-index:4}
+.acs-north-marker svg{display:block;overflow:visible}
 #designWorkspace .av-toolbar{display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:var(--cw-surface);color:var(--cw-text);border-top:1px solid var(--cw-line)}
 #designWorkspace .av-toolbar button{font-size:13px;min-height:44px;padding:7px 10px}
 #designWorkspace .av-toolbar button[aria-pressed=true]{background:var(--cw-accent-soft);color:var(--cw-text);border-color:var(--cw-accent)}

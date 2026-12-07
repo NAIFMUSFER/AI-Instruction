@@ -61,6 +61,26 @@ assert.ok(outside.includes('data-dimension-basis="outer_wall_faces"'));
 assert.ok(outside.includes('محاور الجدران'));
 console.log('PASS guest physical floor instance, footprint, source names, apertures, unit labels, safe SVG and source preservation');
 
+// Round 5 (owner's words): the visitor's warehouse plan said «القياس العام بين حدود شبكة
+// الفراغات», which an owner cannot read. A plan without measured walls says in plain words
+// what its overall size is: the drawn spaces' own length and width, edge to edge.
+{
+  const hall={levels:[{index:0,template:'g',name:'الأرضي'}],meta:{},floors:{g:{rooms:[
+    {id:'hall',name:'صالة المستودع'},{id:'dock',name:'أرصفة الاستلام'},{id:'store',name:'تخزين البالتات'}]}}};
+  const plan={level_index:0,walls:[],openings:[],spaces:[
+    {id:'hall@0',name:'hall',x:0,z:0,w:60,d:40,area_m2:2400,boundary_basis:'rectangle_edges'},
+    {id:'dock@0',name:'dock',x:0,z:30,w:20,d:10,area_m2:200,boundary_basis:'rectangle_edges'},
+    {id:'store@0',name:'store',x:20,z:0,w:40,d:30,area_m2:1200,boundary_basis:'rectangle_edges'}]};
+  const sheet=renderGuestFloorSVG(plan,hall);
+  assert.ok(sheet.includes('data-dimension-basis="room_grid"'),'a plan without measured walls');
+  assert.ok(sheet.includes('>القياس العام: طول المساحات المرسومة وعرضها من حافة إلى حافة<'),'the overall size, in plain words');
+  assert.ok(!sheet.includes('شبكة'),'no «شبكة الفراغات» on the visitor\'s plan');
+  const source=readFileSync(new URL('../../public/app/ui/guest-floor-plan.mjs',import.meta.url),'utf8');
+  assert.ok(!source.includes('شبكة الفراغات'),'nor in a chosen zone\'s line under the plan');
+  assert.ok(source.includes("' بحسب حدودها المرسومة'"),'a zone\'s size and area are «بحسب حدودها المرسومة»');
+  console.log('PASS the plan without measured walls says what its overall size measures, in plain words');
+}
+
 // Check real downloadable sheets against independently authored physical instances.
 const apartment = apartmentSample();
 for(const floor of apartment.levels) {

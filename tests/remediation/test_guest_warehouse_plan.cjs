@@ -38,8 +38,15 @@ async function run(browser,size){
  // The hall holds every zone: it comes last and is not named over them.
  assert.match(read.rooms.at(-1),/صالة المستودع/,size.name+': the hall around the zones is listed last');
  assert.ok(!read.drawing.includes('صالة المستودع'),size.name+': the hall is not named over the zones');
+ // Round 5: «القياس العام بين حدود شبكة الفراغات» meant nothing to an owner; the overall
+ // size says what it measures, in plain words.
+ assert.ok(read.drawing.includes('القياس العام: طول المساحات المرسومة وعرضها من حافة إلى حافة'),size.name+': the overall size in plain words: '+read.drawing.filter(t=>t.includes('القياس')).join(' / '));
+ assert.ok(!read.drawing.some(t=>t.includes('شبكة')),size.name+': no «شبكة الفراغات» on the plan');
+ if(process.env.ACS_R5_SHOTS)await page.locator('#guestPlanDialog').screenshot({path:require('node:path').join(process.env.ACS_R5_SHOTS,'warehouse-plan-'+size.name+'.png')});
  await page.locator('#guestPlanRoom').selectOption({index:3});
- assert.doesNotMatch(await page.locator('#guestPlanDetails').textContent(),latin,size.name+': a chosen zone is named in Arabic');
+ const chosen=await page.locator('#guestPlanDetails').textContent();
+ assert.doesNotMatch(chosen,latin,size.name+': a chosen zone is named in Arabic');
+ assert.doesNotMatch(chosen,/شبكة/,size.name+': a chosen zone\'s size is said in plain words: '+chosen);
  assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
  await context.close();
  console.log('PASS '+size.name+': the example warehouse plan names every zone in Arabic');

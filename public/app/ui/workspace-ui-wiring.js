@@ -18,6 +18,7 @@ import { listContextDetails, withContextDetails } from '../core/context-details.
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
 import { WALK_SPEED, walkEscape } from './walk-rules.mjs';
+import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
 import { VIS_CAMERA_PRESETS, VIS_MATERIALS, VIS_MODES, VIS_STATE, VIS_THEMES, applyVisualMode, checkCoordSnapshot, clearVisualMode, compileCoordination, compileVisualScene, coordClashById, coordDebugView, coordExportSnapshot, coordFilterClashes, coordReconcile, coordRuleInputs, coordSetStatus, detectTypeJS, isIndustrialProgram, pmrem, renderer, scene, sky, statusEl, su, sun, visAiEnhancementRequest, visAssetLibrary, visCheckConsistency, visCheckRenderCurrency, visControlBuffers, visElevation, visExportScene, visFloorPlan, visFrameCamera, visGeometrySignature, visInstancingPlan, visLodPlan, visMaterial, visObjectById, visObjectsByLayer, visPresentationBlock, visRenderMetadata, visRuleInputs, visSection, visSetLayerVisible, visSnapshotRequest, visValidateAsset, visValidateScene } from '../render/scene.js';
 
@@ -1940,6 +1941,9 @@ vrSetup();
 })();
 
 let last2=performance.now();
+/* Round 5: «مسقط علوي» (and any view that looks down on the plan) shows the sheets' north,
+   «ش» and its arrow, turned with the camera, under the visitor's banner (render/north-marker.mjs). */
+const guestNorth=createNorthMarker(renderer.domElement.parentElement||document.body,{place:()=>({top:guestViewport().top+10,left:10})});
 // A slow device walks as far for the same press (launch test 2026-12-02: rule 3): the
 // time held is walked (walkAdvance), in 1/30 s steps and 10 cm moves.
 function acsLegacyFrame(){
@@ -1959,6 +1963,7 @@ function acsLegacyFrame(){
     if(walkState.active) headLamp.position.copy(camera.position);
   }
   if(window.__ACS_PQ__&&window.__ACS_PQ__.composer&&!renderer.xr.isPresenting){window.__ACS_PQ__.composer.render();}else{renderer.render(scene,camera);}
+  if(!renderer.xr.isPresenting)guestNorth.update(camera,planNorthDeg(lastBuilding?.meta));
 }
 
 /* The local route owns this loop. CSS-hidden work and background tabs do not
@@ -3350,6 +3355,7 @@ window.ACS = window.ACS || {};
 window.ACS.showExample = showResidentialExample;
 window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
+window.ACS.guestNorth=()=>guestNorth.state();
 window.ACS.stagingState=stagingState;
 window.ACS.setStaging=on=>{stagingOn=!!on;stagingChanged();return stagingState();};
 window.ACS.setStagingNight=level=>{guestStaging?.setNight(level);stagingChanged();return stagingState();};

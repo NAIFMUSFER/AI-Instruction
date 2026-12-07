@@ -11,6 +11,9 @@
 //   L4-4  an interior view stood where the designer's camera stood: «الصالة», 15 cm from a
 //         wall and facing it, was one flat colour. It now stands in its room, clear of the
 //         walls and the pieces, with the room ahead, on the lens of eye height.
+//   Round 5 (north): seen from above, both viewers show the sheets' north, «ش» and its arrow,
+//         in the corner, pointing where the plan's top (-z) is on the screen and turning with
+//         an orbit, readable on a 393 px phone; looking across, none.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'),PW=require('../../tools/pw_chromium.js');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
@@ -60,6 +63,45 @@ const spread=async page=>page.evaluate(async bytes=>{
   for(let i=0;i<d.length;i+=16){const v=(d[i]+d[i+1]+d[i+2])/3;s+=v;s2+=v*v;n++;}const m=s/n;return Math.sqrt(Math.max(0,s2/n-m*m));
 },[...await page.locator('#cwViewer canvas').screenshot()]);
 const cardShown=page=>page.evaluate(()=>{const card=document.querySelector('#cwViewer .cw-room-card');return card&&!card.hidden?card.textContent:null;});
+// Round 5: the north marker as drawn, and where the plan's north (-z, turned by `turn` degrees
+// clockwise) is on the screen, from the view's own camera.
+const northShown=page=>page.evaluate(()=>{
+  const m=document.querySelector('#cwViewer .acs-north-marker');if(!m||m.hidden)return null;
+  const r=m.getBoundingClientRect(),s=m.parentElement.getBoundingClientRect(),letter=m.querySelector('text'),l=letter.getBoundingClientRect(),c=m.querySelector('circle').getBoundingClientRect();
+  return {left:Math.round(r.left-s.left),top:Math.round(r.top-s.top),width:Math.round(r.width),height:Math.round(r.height),inside:r.left>=s.left&&r.right<=s.right&&r.top>=s.top&&r.bottom<=s.bottom,
+    letter:letter.textContent,letterPx:Math.round(l.height),letterOutside:Math.hypot(l.x+l.width/2-(c.x+c.width/2),l.y+l.height/2-(c.y+c.height/2))>c.width/2-1,
+    angle:Number(m.dataset.angle),label:m.getAttribute('aria-label')};
+});
+const northExpected=(page,key,turn=0)=>page.evaluate(async([key,turn])=>{
+  const THREE=await import('three'),s=document.getElementById('cwViewer')[key].inspect(),camera=new THREE.PerspectiveCamera(s.fov,s.aspect,.05,5000);
+  camera.position.fromArray(s.camera);camera.lookAt(new THREE.Vector3(...s.target));camera.updateMatrixWorld(true);
+  const t=turn*Math.PI/180,at=new THREE.Vector3(...s.target),a=at.clone().project(camera),b=at.clone().add(new THREE.Vector3(Math.sin(t),0,-Math.cos(t))).project(camera);
+  return Math.atan2((b.x-a.x)*s.aspect,b.y-a.y)*180/Math.PI;
+},[key,turn]);
+const sameTurn=(a,b)=>Math.abs(((a-b+540)%360)-180)<=2;
+const orbitDrag=async page=>{const box=await page.locator('#cwViewer canvas').boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  await page.mouse.move(x,y);await page.mouse.down();for(let i=1;i<=8;i++)await page.mouse.move(x+i*15,y);await page.mouse.up();await page.waitForTimeout(700);};
+const SHOTS=process.env.ACS_R5_SHOTS||null;
+const shot=async(page,name)=>{if(!SHOTS)return;fs.mkdirSync(SHOTS,{recursive:true});await page.screenshot({path:path.join(SHOTS,name)});};
+async function northFromAbove(page,phone,key,who,fromAbove,across){
+  const device=phone?'phone':'desktop';
+  if(phone)await page.setViewportSize({width:393,height:852});
+  await fromAbove();await page.waitForTimeout(600);
+  let shown=await northShown(page),want=await northExpected(page,key);
+  check(shown&&shown.letter==='ش'&&/^الشمال \(ش\)/.test(shown.label),who+' '+device+': from above, the sheets\' north «ش» is shown',shown);
+  check(shown.inside&&shown.width===64&&shown.left<=12&&shown.top<=12,who+' '+device+': in the stage\'s top left corner, 64 px',shown);
+  check(shown.letterPx>=11&&shown.letterOutside,who+' '+device+': «ش» readable ('+shown.letterPx+' px) beyond the arrow\'s disc',shown);
+  check(sameTurn(shown.angle,want),who+' '+device+': the arrow points where the plan\'s north is on the screen ('+shown.angle+'°, the camera says '+want.toFixed(1)+'°)',{shown:shown.angle,want});
+  const state=await page.evaluate(key=>document.getElementById('cwViewer')[key].inspect(),key);
+  await shot(page,who+'-top-'+device+'.png');
+  await orbitDrag(page);
+  const turned=await northShown(page);want=await northExpected(page,key);
+  check(turned&&Math.abs(turned.angle-shown.angle)>5&&sameTurn(turned.angle,want),who+' '+device+': an orbit turns it with the camera ('+shown.angle+'° → '+turned?.angle+'°)',{before:shown.angle,after:turned?.angle,want});
+  await shot(page,who+'-top-orbit-'+device+'.png');
+  await across();await page.waitForTimeout(600);
+  check(await northShown(page)===null,who+' '+device+': looking across, no north marker');
+  return state;
+}
 
 async function designer(browser,phone){
   const {context,page,errors}=await open(browser,phone);page.setDefaultTimeout(10000);
@@ -127,6 +169,14 @@ async function designer(browser,phone){
         check(state.walking===false,'designer: Esc leaves the walk on a computer',{walking:state.walking});
       });
     }
+    await section('designer '+device+': round 5 north from above',async()=>{
+      await northFromAbove(page,phone,'acsDesignerViewer','designer',()=>press('الأرضي'),()=>press('المنظر العام'));
+      check((await inspect()).north?.shown===false,'designer '+device+': inspect() says it is hidden',(await inspect()).north);
+      if(await page.getByRole('button',{name:'من أعلى',exact:true}).count()){
+        await press('من أعلى');await page.waitForTimeout(500);const top=await northShown(page),want=await northExpected(page,'acsDesignerViewer');
+        check(top&&sameTurn(top.angle,want),'designer '+device+': «من أعلى» shows it too',{top,want});await press('المنظر العام');
+      }
+    });
     await section('designer '+device+': no page errors',async()=>check(errors.length===0,'designer '+device+': no page errors',errors));
   }finally{await context.close();}
 }
@@ -166,6 +216,22 @@ async function approved(browser,phone){
       check(Math.abs(state.walk.speed-1.6)<1e-9,'approved: the walk walks at 1.6 m/s',{speed:state.walk.speed});
       await page.keyboard.press('Escape');await page.waitForTimeout(300);
       check((await inspect()).walk.active===false,'approved: Esc leaves the walk');
+    });
+    await section('approved '+device+': round 5 north from above',async()=>{
+      await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption('all');await page.waitForTimeout(300);
+      await northFromAbove(page,phone,'acsViewer','approved',()=>page.locator('[data-view="aerial"]').click(),()=>page.locator('[data-view="exterior"]').click());
+      const north=(await inspect()).presentation?.north;
+      check(north&&north.shown===false&&north.northDeg===0,'approved '+device+': its telemetry says hidden, the plan\'s top as north',north);
+      if(!phone){
+        // A north the owner stated for his drawing (the review packet's plan_north_deg): «right».
+        await page.evaluate(async({bytes,revision,options})=>{
+          window.dispose?.();const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');
+          window.dispose=await showApprovedGLTF(document.getElementById('cwViewer'),new Uint8Array(bytes),revision,options);
+        },{bytes:gltf,revision:fixture.revision,options:{projections:fixture.projections,receipt:fixture.receipt,roomSizes:fixture.room_sizes.clear,quality:'low',planNorthDeg:90}});
+        await page.locator('[data-view="aerial"]').click();await page.waitForTimeout(1200);
+        const shown=await northShown(page),want=await northExpected(page,'acsViewer',90);
+        check(shown&&sameTurn(shown.angle,want),'approved: a stated north on the right of the plan turns the arrow a quarter ('+shown?.angle+'°, the camera says '+want.toFixed(1)+'°)',{shown,want});
+      }
     });
     await section('approved '+device+': no page errors',async()=>check(errors.length===0,'approved '+device+': no page errors',errors));
   }finally{await context.close();}

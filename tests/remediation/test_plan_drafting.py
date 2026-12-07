@@ -545,7 +545,7 @@ class SheetTests(unittest.TestCase):
         for layer in ("A-WALL", "A-WALL-PATT", "A-DOOR", "A-DOOR-SWNG", "A-GLAZ", "A-ANNO-DIMS", "A-AREA-BNDY"):
             self.assertIn(layer, classes)
         text = out["svg_text"]
-        self.assertIn("Not construction documents", text)
+        self.assertIn("ليست للتنفيذ.", text, "the description a screen reader reads, in Arabic (round 5)")
         self.assertIn("1:%d" % sheet["scale"], text)
         self.assertIn("27.84 m2", text, "net room area in the tag")
         self.assertIn("6 × 5 m", text, "canonical axis size stays in the room description")
@@ -561,8 +561,42 @@ class SheetTests(unittest.TestCase):
     def test_title_block_carries_scale_units_and_disclaimer(self):
         rev = draft_revision(home())
         text = to_svg(rev, 0)
-        for needle in ("المقياس", "الأبعاد بالمتر", "NOT FOR CONSTRUCTION", "جدول المساحات", "A-101"):
+        for needle in ("المقياس", "الأبعاد بالمتر", D.CONCEPT_STAMP_AR, "جدول المساحات", "A-101"):
             self.assertIn(needle, text)
+
+    def test_round5_every_title_block_line_is_arabic(self):
+        """Round 5: the sheet said «Level 0 floor plan · 1:100», «Level 0 floor plan», «A-101 · 1 / 1»,
+        «Scale 1:100 at A3 · 1 unit = 1 m», «Dimensions in metres; areas in m2», «Revision …»,
+        «Model … Provenance …», «Drafting …», «N» and «CONCEPT PLAN - NOT FOR CONSTRUCTION -
+        COMPLIANCE NOT VERIFIED» beside the Arabic lines. Every line is Arabic now: a line with a
+        Latin word (two letters or more) says it beside Arabic words; only the brand «ACS», the
+        sheet code, the paper, the ratio, «m2» and the working hashes keep Latin letters."""
+        import re
+        rev = draft_revision(stair_home())
+        model = rev.model
+        latin_word, arabic = re.compile(r"[A-Za-z]{2,}"), re.compile(r"[\u0600-\u06FF]")
+        for level in model["levels"]:
+            p = project(rev, level["index"])
+            d = D.level_drafting(model, level["index"], p["primitives"], p["source_map"])
+            sheet = D.sheet_for(model)
+            texts = [op["text"] for op in D.sheet_ops(d, sheet, D.Paper(sheet), model=model, page_number=1,
+                                                      page_count=2, revision_id=rev.id, model_hash="m" * 64,
+                                                      provenance_hash="p" * 64, schedule=True) if op["op"] == "text"]
+            english = [t for t in texts if latin_word.search(t) and not arabic.search(t)
+                       and t != (model["meta"].get("name") or "")]
+            self.assertEqual(english, [], "a title-block line in English")
+            self.assertIn("ش", texts, "north is «ش»")
+            self.assertNotIn("N", texts)
+            self.assertIn("المقياس 1:%d" % sheet["scale"], texts, "the scale under the drawing")
+            self.assertIn("لوحة 1 من 2 · A-101", texts)
+            self.assertTrue(any(re.fullmatch(r"\d+ م", t) for t in texts), "the scale bar in metres, «م»")
+        svg = to_svg(rev, 0)
+        title = ET.fromstring(svg).find(SVG + "title").text
+        self.assertEqual(title, "مخطط الدور الأرضي · النسخة %d · ACS" % rev.number, "the tab title")
+        for english in ("floor plan", "Scale ", "Dimensions in", "NOT FOR CONSTRUCTION", "Revision ", "Provenance",
+                        "Drafting ", "Arrow: plan north", "ACS plan", "Concept floor plan", ">N<"):
+            self.assertNotIn(english, svg)
+        print("PASS round 5: every line of the sheet's title block is Arabic")
 
 
 class StandardsTableTests(unittest.TestCase):
