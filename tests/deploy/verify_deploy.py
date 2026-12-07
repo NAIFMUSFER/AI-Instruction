@@ -398,6 +398,36 @@ for spec, var in SPEC_VARS:
     chk('%s in the shipped modules is byte-equal to the file on disk' % var,
         ok)
 
+
+# review 58: acs_runtime.json carried "spatial_index_note" twice. A JSON
+# parser keeps only the last, so the first note silently vanished from both
+# the engine and its browser mirror. Every canonical specification is read
+# here with a hook that sees each key, not only the survivors.
+def _duplicate_keys(text):
+    dups = []
+
+    def hook(pairs):
+        seen = set()
+        for k, _v in pairs:
+            if k in seen:
+                dups.append(k)
+            seen.add(k)
+        return dict(pairs)
+    json.loads(text, object_pairs_hook=hook)
+    return dups
+
+
+chk('the duplicate-key reader itself sees a repeated key',
+    _duplicate_keys('{"a": 1, "b": {"c": 1, "c": 2}}') == ['c'])
+for spec in sorted(x for x in os.listdir(ROOT)
+                   if re.match(r'^acs_.*\.json$', x)):
+    try:
+        _dups = _duplicate_keys(rd(spec))
+    except ValueError as e:
+        _dups = ['<unparseable: %s>' % e]
+    chk('%s declares every key once (a repeated key is silently lost)' % spec,
+        _dups == [], ', '.join(_dups))
+
 # ------------------------------------------------------ 6. تهيئة Netlify --
 print('\n== 6 · NETLIFY CONFIGURATION IS VALID AND MATCHES REALITY ==')
 nt = rd('netlify.toml')

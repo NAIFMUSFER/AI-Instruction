@@ -123,7 +123,7 @@ const ACS_RUNTIME_SPEC = {
  "measurement_axes": ["WIDTH", "DEPTH", "HEIGHT"],
 
  "spatial_index": {"cell_size_m": 4.0, "max_cells_per_entry": 4096, "max_abs_coordinate_m": 1000000.0},
- "spatial_index_note": "max_abs_coordinate_m bounds what may be indexed at all. A coordinate beyond it is not a building coordinate; it is refused for indexing rather than expanded into cells, so a hostile box can never be turned into an unbounded cell enumeration.",
+ "spatial_index_bounds_note": "max_abs_coordinate_m bounds what may be indexed at all. A coordinate beyond it is not a building coordinate; it is refused for indexing rather than expanded into cells, so a hostile box can never be turned into an unbounded cell enumeration.",
  "spatial_index_note": "a uniform spatial hash over the runtime obstacles and walkable surfaces. A movement, spawn or pick query resolves candidates from the cells it touches rather than scanning every runtime object; an entry spanning more than the declared cell budget is placed in an oversized list compared against everything, so no candidate is ever lost and the count is reported rather than hidden.",
 
  "validation_codes": [
