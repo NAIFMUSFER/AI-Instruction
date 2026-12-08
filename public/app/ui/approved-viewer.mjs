@@ -11,7 +11,7 @@ import {createStaging} from '../render/staging.mjs';
 // Launch round 4: the walks' one pace and one Esc (L4-5), the visitor's tap rule for a room's
 // card (room tap), and the clear size the card shows, as the visitor's card shows it.
 import {createTapTracker} from './tap-gesture.mjs';
-import {WALK_SPEED,walkEscape,walkHeading} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading,viewLight} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
@@ -888,6 +888,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       rects.forEach(([x0,z0,x1,z1],i)=>layer.setMatrixAt(i,new THREE.Matrix4().compose(new THREE.Vector3((x0+x1)/2,top-.025,(z0+z1)/2),new THREE.Quaternion(),new THREE.Vector3(x1-x0,.03,z1-z0))));
       layer.instanceMatrix.needsUpdate=true;layer.castShadow=layer.receiveShadow=true;layer.frustumCulled=false;layer.visible=false;
       layer.userData.presentationOnly=true;layer.userData.acsCeiling=true;layer.userData.level=level;scene.add(layer);ceilingLayers.push(layer);
+      // Where an eye is inside this storey (indoors below): over its floors, its stairwell
+      // too, between its floor and its ceiling (a little beyond each, so a walker on the
+      // stair is never between two storeys).
+      layer.userData.indoors={y0:floorTop-.3,y1:top+.3,rects:[...boxes.map(box=>[box.min.x,box.min.z,box.max.x,box.max.z]),...arriving.map(v=>v.slice(0,4))]};
     }
   }
   // While walking the doors stand open (presentation only, never exported): each flat
@@ -962,7 +966,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     sunHour=THREE.MathUtils.clamp(Number(hour)||15.5,6,18);
     const direction=sunDirection(solarPosition({hour:sunHour}),north);
     sunLight(sun,direction);fitShadow(sun,lightBounds,direction,quality.shadow);
-    if(skyToo){sky.update(direction);scene.environment=sky.environment;}
+    if(skyToo){sky.update(direction);light();}
   }
   sun.castShadow=true;scene.add(sun,sun.target);applySun(sunHour,false);
   const fill=new THREE.DirectionalLight(0xcfe2ff,.2);fill.position.copy(center).addScaledVector(front,-extent).addScaledVector(side,-extent).addScaledVector(up,extent*.4);scene.add(fill);
@@ -1205,10 +1209,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     objectGroups:[...groups.entries()].filter(([key])=>key.startsWith('source|')).slice(0,256).map(([,items])=>{const box=new THREE.Box3();for(const mesh of items)box.union(new THREE.Box3().setFromObject(mesh));return {...items[0].userData.acsApprovedObjectSource,meshCount:items.length,center:box.getCenter(new THREE.Vector3()).toArray()};}),
     rackGroups:[...groups.entries()].filter(([key,items])=>/^FURN\|F-?\d+\|[^|]+\|rack\d+r\d+$/.test(key)&&items.length>1).map(([name,items])=>{const box=new THREE.Box3();for(const mesh of items)box.union(new THREE.Box3().setFromObject(mesh));return{name,meshCount:items.length,center:box.getCenter(new THREE.Vector3()).toArray()};}),
     presentation:{wallFinish:wallMode.value,eligibleWalls:walls.count,floorFinishShown:false,detailInstances,roofPieces,assumedRoofShown:false,roofSource:roofLevels.size?'artifact':roofPieces?'assumed':'none',roofShown:roofLevels.size>0,figures:figures.children.length/2,sunHour,tour:false,edgeSegments,edgeLayers:edgeLines.size,roomLabels:labels.length,labelLevel:null,labelsShown:0,labelsDecluttered:0,gridCellM:gridCell,clippingPlanes:1,animatedTransitions:true,roofInArtifact:kinds.has('ROOF')||roofLevels.size>0,entranceSide:frontKey,entranceDetected:facadeKey[1]>0,
-      realism:{tier:tier.name,reason:tier.reason,materials:true,kinds:{...surfaces.kinds},sky:true,shadowMap:sun.shadow.mapSize.x,ao:false,grid:false,still:'idle'}}};
+      realism:{tier:tier.name,reason:tier.reason,materials:true,kinds:{...surfaces.kinds},sky:true,light:'sky',shadowMap:sun.shadow.mapSize.x,ao:false,grid:false,still:'idle'}}};
   container.acsViewer=telemetry;container.dataset.revision=revisionId;
   // One still of the view as the owner placed it (ui/photoreal.mjs): drawn at `ratio`, handed to `read` in the same task, then drawn as it was.
-  container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
+  container.acsStill=(ratio,read)=>{if(disposed||lost)return null;refiner?.pause();const before=renderer.getPixelRatio();try{renderer.setPixelRatio(ratio);light();renderer.render(scene,camera);return read(canvas);}finally{renderer.setPixelRatio(before);render();}};
   // «ألبوم صور واقعية» (ui/album-views.mjs): six views set and drawn once each; the owner's camera, floor, grid and lamp put back.
   // Its front is the street side the site states, when it states one (live QA 2026-12-02:
   // «الواجهة الأمامية» showed the rear), and its entrance a door on that side.
@@ -1242,9 +1246,18 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const unbindRefine=refineAround(shell,refiner);
   const motion=cameraFrameQueue(canDraw,()=>software||slowDevice||measuredMs>45,paint);
   function render(){motion.cancel();paint(false);}
+  // The image light a view is drawn in, chosen for every frame drawn (ui/walk-rules.mjs
+  // viewLight): inside a storey, under a ceiling the walk or the interior view draws over
+  // the eye, the room's own light (render/realism.mjs createSky indoor); anywhere else the
+  // open sky's. The sky stays the background through the windows and the view from
+  // outside is lit as it was.
+  function light(){
+    const chosen=viewLight(camera.position,ceilingLayers.map(layer=>({...layer.userData.indoors,shown:layer.visible})));
+    scene.environment=chosen==='room'?sky.indoor():sky.environment;telemetry.presentation.realism.light=chosen;
+  }
   function paint(moving){
     if(!canDraw())return;
-    refiner.invalidate();
+    refiner.invalidate();light();
     const fullRatio=Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio);
     const ratio=moving?Math.min(fullRatio,.65,Math.sqrt(60000/(stage.clientWidth*stage.clientHeight))):fullRatio;
     if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
@@ -1601,7 +1614,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     gridOn=!gridOn;gridMinor.visible=gridMajorLines.visible=gridOn;gridButton.setAttribute('aria-pressed',String(gridOn));telemetry.presentation.realism.grid=gridOn;hintText();render();
   });
   still=createStill({renderer,scene,camera,host:stage,sun,bounds:lightBounds,tier,lights:[hemisphere,fill],hide:()=>[landscape.blobs,...contactLayers],fileName:options.stillName||exportFileName({format:'png'}),
-    onStart:()=>{refiner.pause();stopWalk(null);stopTour();stopMotion();motion.cancel();controls.enabled=false;labelLayer.hidden=true;telemetry.presentation.realism.still='rendering';},
+    onStart:()=>{refiner.pause();stopWalk(null);stopTour();stopMotion();motion.cancel();controls.enabled=false;labelLayer.hidden=true;light();telemetry.presentation.realism.still='rendering';},
     onEnd:state=>{controls.enabled=true;telemetry.presentation.realism.still=state;applySun(sunHour,false);renderer.shadowMap.needsUpdate=true;render();}});
   stillButton.addEventListener('click',()=>{if(!still.active)still.start(options.still);});
   labelButton.addEventListener('click',()=>{labelsOn=!labelsOn;labelButton.setAttribute('aria-pressed',String(labelsOn));render();});

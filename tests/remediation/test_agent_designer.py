@@ -632,6 +632,29 @@ class Checks(unittest.TestCase):
             run = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, cwd=tmp)
             self.assertEqual(run.returncode, 0, run.stderr[-800:])
 
+    def test_the_sandbox_counts_the_stalls_a_plan_draws_as_the_server_does(self):
+        """Live re-test 2026-12-08 («بدون-قبو-2»): acs_plot_rules counted no drawn stall in
+        the sandbox, because acs_brief_check was not mounted, and the designer reported a
+        shortfall of 9 stalls for a plan that draws 6, with a note on the missing module."""
+        import subprocess
+        import tempfile
+        import acs_plot_rules
+        model = {"levels": [{"index": 0, "template": "level_0"}], "floors": {"level_0": {"rooms": [
+            {"id": "level_0_parking", "name": "مواقف السيارات", "role": "parking", "rect": [0, 0, 10, 5.5]}]}},
+            "site": {"features": [{"kind": "parking", "name": "مواقف خارجية", "rect": [12, 0, 6, 5.5],
+                                   "stalls": [[12, 0, 3, 5.5], [15, 0, 3, 5.5]]}]}}
+        server = acs_plot_rules._drawn_stalls(model)
+        self.assertGreaterEqual(server, 5)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in D.check_bundle():
+                (Path(tmp) / name).write_bytes(data)
+            code = ("import sys, json; sys.path.insert(0, %r); import acs_plot_rules; "
+                    "print(acs_plot_rules._drawn_stalls(json.loads(sys.argv[1])))" % tmp)
+            run = subprocess.run([sys.executable, "-I", "-c", code, json.dumps(model)],
+                                 capture_output=True, text=True, cwd=tmp)
+            self.assertEqual(run.returncode, 0, run.stderr[-800:])
+            self.assertEqual(int(run.stdout.strip()), server)
+
     def test_the_readme_names_every_module_and_the_prompt_every_output(self):
         for name in D.CHECK_FILES:
             self.assertIn(name[:-3], D.CHECKS_README)

@@ -62,3 +62,18 @@ export function walkHeading(from, yaw, move, { need = WALK_ROOM, turns = WALK_TU
   }
   return best;
 }
+
+/* The light a view inside the approved model is drawn in (owner's walk, 2026-12-08). The open
+   sky's image light lit the rooms as well: walking into a villa's living room, its polished
+   floor mirrored the sky's blue and its walls took a blue grey. Inside a storey the room's own
+   light does instead (render/realism.mjs roomRadiance, createSky indoor): 'room'. Inside: under
+   a ceiling the view draws (the walk's or the interior view's: shown), between that storey's
+   floor and ceiling (y0 < y < y1), over its floors (rects, [x0, z0, x1, z1] in plan, edges
+   included: a storey's slab comes in pieces, and the walk starts on the centre line of the
+   entrance, where two of them meet; an open courtyard is none of them). Anywhere else, and
+   every view from outside: 'sky'. */
+export function viewLight(at, storeys) {
+  const inside = (storeys || []).some((s) => s && s.shown && at.y > s.y0 && at.y < s.y1
+    && (s.rects || []).some(([x0, z0, x1, z1]) => at.x >= x0 && at.x <= x1 && at.z >= z0 && at.z <= z1));
+  return inside ? 'room' : 'sky';
+}

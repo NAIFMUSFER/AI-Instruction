@@ -146,12 +146,26 @@ export function skyPixels(width,height,sun,{clouds=true,data=new Uint16Array(wid
   }
   return data;
 }
+// The room's own light: inside a storey the open sky is not what lights a room. Its
+// ceiling, walls and floor pass about the daylight that comes in, near white and even,
+// most from the ceiling, least from the floor. The sky's image light lit every
+// surface indoors too: walking into a villa's living room (owner, 2026-12-08) its
+// polished floor mirrored the sky's blue and the walls took a blue grey, darker still
+// once refined. Neutral and not brighter than a room by day, so nothing indoors washes
+// out white (V-105). The sun still comes in through the openings (and, refined, the
+// sky's samples through them); the background through a window stays the sky.
+export const ROOM_LIGHT={ceiling:[.64,.64,.64],wall:[.48,.48,.48],floor:[.32,.32,.32]};
+export function roomRadiance(dir,out=[0,0,0]){
+  const up=smooth(.1,.8,dir.y),down=smooth(-.1,-.8,dir.y);
+  for(let i=0;i<3;i++)out[i]=ROOM_LIGHT.wall[i]*(1-up-down)+ROOM_LIGHT.ceiling[i]*up+ROOM_LIGHT.floor[i]*down;
+  return out;
+}
 export function createSky(renderer,{sun,size=512,clouds=true}={}){
   const width=size,height=size/2,data=new Uint16Array(width*height*4),color=[0,0,0],dir=new THREE.Vector3();
   const texture=new THREE.DataTexture(data,width,height,THREE.RGBAFormat,THREE.HalfFloatType);
   texture.mapping=THREE.EquirectangularReflectionMapping;texture.colorSpace=THREE.LinearSRGBColorSpace;
   texture.magFilter=THREE.LinearFilter;texture.minFilter=THREE.LinearFilter;texture.generateMipmaps=false;texture.wrapS=THREE.RepeatWrapping;
-  const pmrem=new THREE.PMREMGenerator(renderer);let target=null;
+  const pmrem=new THREE.PMREMGenerator(renderer);let target=null,room=null;
   const sky={texture,environment:null,fog:new THREE.Color(),sun:new THREE.Vector3(0,1,0),
     update(direction){
       sky.sun.copy(direction).normalize();skyPixels(width,height,sky.sun,{clouds,data});
@@ -160,7 +174,26 @@ export function createSky(renderer,{sun,size=512,clouds=true}={}){
       dir.set(1,.02,0);skyRadiance(dir,new THREE.Vector3(-1,0,0),color);sky.fog.setRGB(color[0]*.95,color[1]*.95,color[2]*.95,THREE.LinearSRGBColorSpace);
       return sky;
     },
-    dispose(){target?.dispose();target=null;pmrem.dispose();texture.dispose();}};
+    // The room light (roomRadiance) as image light, made the first time a view is inside.
+    // The sky's size, so a material swaps one for the other without a new shader.
+    // acsSkyKeep 1: the refined frame keeps all of it (createAccumulator), as it stands
+    // for the room's light, which the sky's samples do not bring.
+    indoor(){
+      if(!room){
+        const pixels=new Uint16Array(width*height*4),image=new THREE.DataTexture(pixels,width,height,THREE.RGBAFormat,THREE.HalfFloatType);
+        for(let j=0;j<height;j++){
+          dir.set(0,Math.cos((1-(j+.5)/height)*Math.PI),0);roomRadiance(dir,color);
+          const r=THREE.DataUtils.toHalfFloat(color[0]),g=THREE.DataUtils.toHalfFloat(color[1]),b=THREE.DataUtils.toHalfFloat(color[2]);
+          for(let i=0;i<width;i++){const o=(j*width+i)*4;pixels[o]=r;pixels[o+1]=g;pixels[o+2]=b;pixels[o+3]=15360;}
+        }
+        image.mapping=THREE.EquirectangularReflectionMapping;image.colorSpace=THREE.LinearSRGBColorSpace;
+        image.magFilter=THREE.LinearFilter;image.minFilter=THREE.LinearFilter;image.generateMipmaps=false;image.needsUpdate=true;
+        room=pmrem.fromEquirectangular(image);image.dispose();
+        room.texture.userData.acsRoomLight=true;room.texture.userData.acsSkyKeep=1;
+      }
+      return room.texture;
+    },
+    dispose(){target?.dispose();target=null;room?.dispose();room=null;pmrem.dispose();texture.dispose();}};
   return sky.update(sun||new THREE.Vector3(0,1,0));
 }
 
@@ -875,7 +908,10 @@ export function createAccumulator({renderer,scene,camera,sun,bounds,lights=[]}){
         autoUpdate:renderer.shadowMap.autoUpdate,lights:lights.map(light=>[light,light.intensity]),env:new Map(),hidden:hide.filter(object=>object?.visible)};
       scene.traverse(object=>{for(const material of object.material?(Array.isArray(object.material)?object.material:[object.material]):[])if(material.envMapIntensity!==undefined&&!saved.env.has(material))saved.env.set(material,material.envMapIntensity);});
       // Leaves pass light on (they are lit through): they keep more of the open sky's light.
-      for(const [material,value] of saved.env)material.envMapIntensity=value*(material.userData.acsSkyKeep??SKY_KEEP);
+      // Inside, the room light (createSky indoor) is kept whole: the sky's samples, through
+      // the openings, do not bring the light a room's surfaces pass about it.
+      const kept=scene.environment?.userData?.acsSkyKeep;
+      for(const [material,value] of saved.env)material.envMapIntensity=value*(kept??material.userData.acsSkyKeep??SKY_KEEP);
       for(const light of lights)light.intensity*=SKY_KEEP;
       for(const object of saved.hidden)object.visible=false;
       if(sunMap&&sunMap!==sun.shadow.mapSize.x){sun.shadow.mapSize.set(sunMap,sunMap);sun.shadow.map?.dispose();sun.shadow.map=null;}
