@@ -95,7 +95,8 @@ await check('program checks match the server for the same programs', () => {
 await check('confirmed program maps onto the existing step-01 fields', () => {
   const f = programFields(PROGRAM);
   assert.deepEqual({...f, notes: f.notes.length}, {
-    width: 20, depth: 25, levels: 3, buildingWidth: 13, buildingDepth: 16, street: 'N', street2: null, streetWidth: null,
+    // street2 became streets + streetWidths when a land could front up to four streets (2026-12-08).
+    width: 20, depth: 25, levels: 3, buildingWidth: 13, buildingDepth: 16, street: 'N', streets: ['N'], streetWidth: null, streetWidths: {},
     setbacks: {N: 5.5, E: 5.5, S: 3.5, W: 1.5}, units: {units: 1, scope: 'per_level'}, bedrooms: null, bathrooms: null,
     guests: 'suggest', city: 'الرياض', parking: {placement: 'front_setback', count: 2}, landing: true,
     rows: [{metric: 'room_count', role: 'bedroom', expected: 9}, {metric: 'room_count', role: 'bathroom', expected: 9}], notes: 1, villa: null});
@@ -158,12 +159,14 @@ const storage = new Map();
 globalThis.localStorage = {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k)};
 const root = new El('section'), form = new El('form'); form.id = 'cwBriefForm'; root.append(form);
 const ids = ['cwType', 'cwBrief', 'cwReadBrief', 'cwBriefReview', 'cwWidth', 'cwDepth', 'cwLevels', 'cwBldWidth', 'cwBldDepth', 'cwUnits', 'cwUnitsScope',
-  'cwBedrooms', 'cwBathrooms', 'cwGuests', 'cwCity', 'cwStreet', 'cwPlotStreet2', 'cwPlotStreetWidth', 'cwPlotSetbackN', 'cwPlotSetbackE',
+  // One «شارع» toggle and width a side and the entrance street (cwPlotStreet2/cwPlotStreetWidth before 2026-12-08).
+  'cwBedrooms', 'cwBathrooms', 'cwGuests', 'cwCity', 'cwStreet', ...['N', 'E', 'S', 'W'].flatMap(s => ['cwPlotStreet' + s, 'cwPlotStreetWidth' + s]),
+  'cwPlotFront', 'cwPlotSetbackN', 'cwPlotSetbackE',
   'cwPlotSetbackS', 'cwPlotSetbackW', 'cwPlotParking', 'cwPlotParkingCount', 'cwPlotLanding',
   'cwVillaBedrooms', 'cwVillaMaster', 'cwVillaBathrooms', 'cwVillaMaid', 'cwVillaDriver'];
 for (const id of ids) { const n = new El(id === 'cwReadBrief' ? 'button' : 'input'); n.id = id; form.append(n); }
 const $ = id => root.querySelector('#' + id);
-const reset = () => { for (const id of ids) $(id).value = ''; $('cwType').value = 'residential'; $('cwStreet').value = 'unknown'; $('cwPlotLanding').checked = false; $('cwBrief').value = BRIEF;
+const reset = () => { for (const id of ids) $(id).value = ''; for (const s of ['N', 'E', 'S', 'W']) $('cwPlotStreet' + s).checked = false; $('cwType').value = 'residential'; $('cwStreet').value = 'unknown'; $('cwPlotLanding').checked = false; $('cwBrief').value = BRIEF;
   for (const id of ['cwVillaMaster']) $(id).value = 'yes'; for (const id of ['cwVillaMaid', 'cwVillaDriver']) $(id).value = 'no'; };
 reset();
 const formEvents = [];
@@ -291,6 +294,13 @@ await check('a saved program and a cloud program are restored; dismissing sends 
     plot_input: {streets: ['S'], setbacks_m: {N: 2}, parking: {placement: 'pilotis', count: 6}, landing_entries: true}});
   assert.deepEqual(['cwStreet', 'cwPlotSetbackN', 'cwPlotParking', 'cwPlotParkingCount', 'cwUnits', 'cwUnitsScope', 'cwBedrooms', 'cwCity'].map(id => $(id).value),
     ['S', '2', 'pilotis', '6', '2', 'per_level', '3', 'جدة'], 'older revisions still restore plot and flat inputs');
+  // A land on three streets, each with its own width, comes back street by street (2026-12-08).
+  reset();
+  reader.fill({head: 'plan_3', brief: 'عمارة', brief_program: null, requirements: [],
+    plot_input: {streets: ['E', 'N', 'S'], street_width_m: 30, street_widths_m: {N: 12}, setbacks_m: {}, parking: {placement: 'none'}, landing_entries: false}});
+  assert.deepEqual(['N', 'E', 'S', 'W'].map(s => $('cwPlotStreet' + s).checked), [true, true, true, false]);
+  assert.deepEqual(['N', 'E', 'S', 'W'].map(s => $('cwPlotStreetWidth' + s).value), ['12', '30', '', '']);
+  assert.deepEqual([$('cwStreet').value, $('cwPlotFront').value], ['E', 'E'], 'the first street is the entrance');
   assert.equal(card.hidden, true);
 });
 

@@ -48,6 +48,36 @@ check('command block from form text', () => {
   assert.throws(() => plotCommand({coverage: 'كثير'}), /نسبة البناء/);
 });
 
+check('a land on up to four streets: each its own width, the entrance first', () => {
+  // Owner 2026-12-08: «إذا أرض العميل على شارع أو شارعين أو أكثر».
+  const four = plotCommand({streets: ['N', 'E', 'S', 'W'], streetWidths: {N: '١٢', E: '٣٠', S: '', W: '٢٠'}, placement: 'none'});
+  assert.deepEqual(four, {streets: ['E', 'N', 'S', 'W'], street_width_m: 30, street_widths_m: {N: 12, W: 20},
+    setbacks_m: {}, parking: {placement: 'none'}, landing_entries: false}, 'the widest stated street is the entrance');
+  const chosen = plotCommand({streets: ['N', 'E', 'S', 'W'], streetWidths: {N: '١٢', E: '٣٠'}, front: 'S', placement: 'none'});
+  assert.deepEqual([chosen.streets, chosen.street_width_m, chosen.street_widths_m], [['S', 'N', 'E', 'W'], undefined, {N: 12, E: 30}]);
+  // No width stated: the first listed; a front not on a street is not the entrance.
+  assert.deepEqual(plotCommand({streets: ['W', 'N'], front: 'E'}).streets, ['W', 'N']);
+  assert.deepEqual(plotCommand({streets: ['N', 'E'], streetWidths: {N: '10', E: '10'}}).streets, ['N', 'E'], 'a tie keeps the order');
+  assert.throws(() => plotCommand({streets: ['N', 'E', 'S', 'W', 'N']}), /جهة مختلفة/);
+  assert.throws(() => plotCommand({streets: ['N', 'up']}), /جهة الشارع/);
+  assert.throws(() => plotCommand({streets: ['N', 'E'], streetWidths: {E: '٣'}}), /عرض شارع الشرق: أدخل رقمًا بين 4 و120/);
+  assert.throws(() => plotCommand({streets: ['N', 'E'], streetWidths: {E: '121'}}), /عرض شارع الشرق/);
+  // The server reads the block the page sends exactly as the page previews it.
+  const server = python(`
+import acs_plot_rules as P
+c=json.load(sys.stdin)
+rows=[{'id':m,'metric':m,'expected':v,'confirmed':True,'source':'inferred'} for m,v in
+      (('site_width_m',40),('site_depth_m',40),('level_count',3),('unit_count',6))]
+r=P.resolve(c,'عمارة',rows,None)
+print(json.dumps({'setbacks':r['setbacks_m'],'envelope':r['envelope'],'widths':r['street_widths_m'],'streets':r['streets']}))`, four);
+  const p = preview({levels: 3, units: 6, width: 40, depth: 40, streets: four.streets, streetWidth: four.street_width_m,
+    streetWidths: four.street_widths_m, placement: 'none'});
+  assert.deepEqual(p.setbacks, server.setbacks);
+  assert.deepEqual(p.envelope, server.envelope);
+  assert.deepEqual(server.streets, ['E', 'N', 'S', 'W']);
+  assert.deepEqual(server.widths, {E: 30, N: 12, S: 15, W: 20});
+});
+
 check('preview matches the server resolution for the same inputs', () => {
   const cases = [
     {plot: {streets: ['N'], parking: {placement: 'none'}}, width: 20, depth: 25, levels: 3, units: 6},
@@ -161,7 +191,7 @@ globalThis.localStorage = {getItem: k => store.get(k) ?? null, setItem: (k, v) =
 globalThis.document = {createElement(tag) {
   const node = new Node(tag);
   Object.defineProperty(node, 'innerHTML', {set(html) {
-    for (const m of html.matchAll(/<(input|select|a|p)\b([^>]*)>/g)) {
+    for (const m of html.matchAll(/<(input|select|a|p|label)\b([^>]*)>/g)) {   // a street's width box is a label
       const id = /id="([^"]+)"/.exec(m[2])?.[1];
       if (!id) continue;
       const first = m[1] === 'select' ? /<option value="([^"]*)"/.exec(html.slice(m.index))?.[1] ?? '' : '';
@@ -234,7 +264,9 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   plot.fill();
   assert.equal($('cwPlotParking').value, 'auto');
   $('cwPlotParking').fire('change');
-  assert.equal(JSON.parse(store.get('draft:plot')).v, 2);
+  // Drafts are v 3 since a land can front up to four streets (2026-12-08; v 2 before):
+  // a v 2 draft's parking choice is still the owner's.
+  assert.equal(JSON.parse(store.get('draft:plot')).v, 3);
   store.set('draft:plot', JSON.stringify({cwPlotParking: 'front_setback', v: 2}));
   plot.fill();
   assert.equal($('cwPlotParking').value, 'front_setback', 'a choice saved since then is the owner\'s');
@@ -243,14 +275,49 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   assert.equal($('cwConfirmed').checked, false);
   $('cwPlotParking').value = 'none'; $('cwPlotParking').fire('change');
   assert.deepEqual(plot.command(), {plot: {streets: ['S'], setbacks_m: {W: 0}, parking: {placement: 'none'}, landing_entries: false}});
-  $('cwPlotStreet2').value = 'S'; $('cwPlotStreet2').fire('change');
-  assert.throws(() => plot.command(), /جهة مختلفة/);
-  assert.match($('cwPlotSummary').textContent, /جهة مختلفة/);
-  $('cwPlotStreet2').value = 'E'; $('cwPlotStreet2').fire('change');
+  // The second street was a «شارع ثانٍ» select (a repeated side was refused); since 2026-12-08 each
+  // side has its own «شارع» toggle and width, so a side cannot be given twice (core test above).
+  assert.equal($('cwPlotStreetS').checked, true, 'the residential street side is a street here too');
+  assert.equal($('cwPlotStreetWidthBoxS').hidden, false);
+  assert.equal($('cwPlotStreetWidthBoxE').hidden, true, 'no width asked for a side without a street');
+  $('cwPlotStreetE').checked = true; $('cwPlotStreetE').fire('change');
+  assert.equal($('cwPlotStreetWidthBoxE').hidden, false);
+  $('cwPlotStreetWidthE').value = 'عريض'; $('cwPlotStreetWidthE').fire('input');
+  assert.throws(() => plot.command(), /عرض شارع الشرق/);
+  assert.match($('cwPlotSummary').textContent, /عرض شارع الشرق/);
+  $('cwPlotStreetWidthE').value = '٣٠'; $('cwPlotStreetWidthE').fire('input');
+  // «جهة الشارع: جنوب» is the entrance the owner chose: the wider east street stays a side street.
+  assert.deepEqual(plot.command().plot.streets, ['S', 'E']);
+  assert.deepEqual(plot.command().plot.street_widths_m, {E: 30});
+  assert.equal($('cwPlotFront').value, 'S', 'the older draft read above carried «جهة الشارع» over as the entrance');
+  assert.match($('cwPlotSummary').textContent, /المدخل على شارع الجنوب\./);
   const saved = JSON.parse(store.get('draft:plot'));
   assert.equal(saved.cwPlotSetbackW, '٠');
   $('cwPlotSetbackW').value = ''; plot.fill();
   assert.equal($('cwPlotSetbackW').value, '٠');
+  // The entrance chosen here is the residential «جهة الشارع», and the other way round.
+  $('cwPlotFront').value = 'E'; $('cwPlotFront').fire('change');
+  assert.equal($('cwStreet').value, 'E');
+  assert.deepEqual(plot.command().plot, {streets: ['E', 'S'], street_width_m: 30, setbacks_m: {W: 0}, parking: {placement: 'none'},
+    landing_entries: false});
+  $('cwStreet').value = 'W'; $('cwStreet').fire('change');
+  assert.equal($('cwPlotFront').value, 'W');
+  assert.equal($('cwPlotStreetW').checked, true);
+  assert.deepEqual(plot.command().plot.streets, ['W', 'E', 'S']);
+  // A street switched off is no longer the entrance; with none chosen the widest stated one is.
+  $('cwPlotStreetW').checked = false; $('cwPlotStreetW').fire('change');
+  assert.equal($('cwStreet').value, 'unknown');
+  assert.equal($('cwPlotFront').value, '');
+  assert.deepEqual(plot.command().plot.streets, ['E', 'S']);
+  assert.match($('cwPlotSummary').textContent, /المدخل على شارع الشرق \(الأعرض\)\./);
+  // A v 2 draft (one street select, «شارع ثانٍ», one width) comes back as toggles and widths.
+  $('cwStreet').value = 'N';
+  store.set('draft:plot', JSON.stringify({cwPlotStreet2: 'W', cwPlotStreetWidth: '٢٠', cwPlotParking: 'none', v: 2}));
+  for (const side of ['N', 'E', 'S', 'W']) { $('cwPlotStreet' + side).checked = false; $('cwPlotStreetWidth' + side).value = ''; }
+  plot.fill();
+  assert.deepEqual(plot.command().plot, {streets: ['N', 'W'], street_width_m: 20, setbacks_m: {W: 0}, parking: {placement: 'none'},
+    landing_entries: false});
+  assert.equal($('cwPlotFront').value, 'N');
   $('cwType').value = 'warehouse'; $('cwType').fire('change');
   assert.equal(registry.get('cwPlotSummary').parent.hidden, true);
   assert.deepEqual(plot.command(), {});

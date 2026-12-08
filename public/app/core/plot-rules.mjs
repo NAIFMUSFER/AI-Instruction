@@ -11,6 +11,8 @@ const DEFAULTS = {
   apartments:{frontMin:3,streetMin:2,neighbor:2,neighborTall:3,coverage:.65},
   villa:{frontMin:3,frontWide:6,streetMin:2,neighbor:1.5,neighborTall:1.5,coverage:.75},
 };
+// A plot fronts one to four streets (owner 2026-12-08), the entrance street first.
+export const MAX_STREETS = 4;
 export const ASSUMED_STREET_WIDTH = 15, STALL_W = 2.5, STALL_D = 5.5, PATH_W = 1.5, PILOTIS_M2_PER_STALL = 25, PILOTIS_CORE_M2 = 30;
 export const PLACEMENTS = {front_setback:'في الارتداد الأمامي على الشارع',pilotis:'تحت المبنى في الدور الأرضي (بيلوتي)',none:'في قبو أو حل لاحق (لا تُرسم في هذا المقترح)'};
 // The page's default: the front setback when the stalls fit there, else pilotis
@@ -61,7 +63,8 @@ export function briefSays(text) {
 
 // stall: [width, depth] (a confirmed program may state its own); building: the
 // confirmed building [width, depth], whose ground floor holds pilotis parking.
-export function preview({villa=false, levels=1, units=null, width, depth, streets=[], streetWidth=null,
+// streetWidths: {side: width} of the side streets (the front's is streetWidth).
+export function preview({villa=false, levels=1, units=null, width, depth, streets=[], streetWidth=null, streetWidths={},
                          setbacks={}, coverage=null, placement='front_setback', count=null, stall=[STALL_W, STALL_D], building=null}) {
   const d = villa ? DEFAULTS.villa : DEFAULTS.apartments, warnings = [];
   const W = Number(width), D = Number(depth);
@@ -73,7 +76,7 @@ export function preview({villa=false, levels=1, units=null, width, depth, street
   for (const side of SIDES) {
     if (setbacks[side] != null) { out[side] = setbacks[side]; sources[side] = 'user'; continue; }
     out[side] = round2(side === primary ? (villa && sw >= 30 ? d.frontWide : Math.max(d.frontMin, sw / 5))
-      : street.includes(side) ? Math.max(d.streetMin, ASSUMED_STREET_WIDTH / 5) : neighbor);
+      : street.includes(side) ? Math.max(d.streetMin, (streetWidths[side] ?? ASSUMED_STREET_WIDTH) / 5) : neighbor);
     sources[side] = 'default';
   }
   const cov = coverage ?? d.coverage;
@@ -141,7 +144,15 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
   const units = Number.isInteger(count) && count > 0 ? count : (villa ? 1 : null);
   const card = program && typeof program === 'object' ? program : null;
   const site = card?.site || {}, parking = card?.parking || {};
-  const streets = plot.streets?.length ? plot.streets : (site.street_sides || []).filter(s => SIDES.includes(s)).slice(0, 2);
+  const streets = plot.streets?.length ? plot.streets : (site.street_sides || []).filter(s => SIDES.includes(s)).slice(0, MAX_STREETS);
+  // Each side street's width: the plot block's, else the confirmed program's (acs_plot_rules._from_program).
+  const streetWidths = {};
+  for (const side of streets.slice(1)) {
+    const given = plot.street_widths_m?.[side], stated = site.street_widths_m?.[side];
+    if (num(given)) streetWidths[side] = given; else if (num(stated)) streetWidths[side] = stated;
+  }
+  const frontWidth = num(plot.street_width_m) ? plot.street_width_m : num(plot.street_widths_m?.[streets[0]]) ? plot.street_widths_m[streets[0]]
+    : num(site.street_width_m) ? site.street_width_m : num(site.street_widths_m?.[streets[0]]) ? site.street_widths_m[streets[0]] : null;
   const setbacks = {};
   for (const side of SIDES) {
     const given = plot.setbacks_m?.[side], stated = site.setbacks_m?.[side];
@@ -156,8 +167,7 @@ export function plotPreflight({brief='', requirements=[], plot={}, program=null}
   if (!(num(bw) && num(bd)) && num(site.footprint?.width_m) && num(site.footprint?.depth_m)) [bw, bd] = [site.footprint.width_m, site.footprint.depth_m];
   const building = num(bw) && num(bd) ? [bw, bd] : null;
   const count0 = Number.isInteger(plot.parking?.count) ? plot.parking.count : Number.isInteger(parking.count) ? parking.count : null;
-  const p = preview({villa, levels, units, width:W, depth:D, streets,
-    streetWidth:num(plot.street_width_m) ? plot.street_width_m : num(site.street_width_m) ? site.street_width_m : null,
+  const p = preview({villa, levels, units, width:W, depth:D, streets, streetWidth:frontWidth, streetWidths,
     setbacks, coverage:num(plot.max_coverage) ? plot.max_coverage : null, placement, count:count0, stall, building});
   // ``reason`` alone is what step ١ shows before the option cards; ``message`` adds
   // what a refusal at the paid step also has to say.
@@ -186,19 +196,39 @@ export function summaryText(p, placement) {
   return [text, ...p.warnings].join(' ');
 }
 
+// The entrance (front) street of a plot on several streets: the one chosen, else the
+// widest stated, else the first listed. {front, why}: why is 'chosen', 'widest' or 'first'.
+export function frontStreet(sides, widths = {}, chosen = '') {
+  if (sides.includes(chosen)) return {front:chosen, why:'chosen'};
+  let front = '', best = -1;
+  for (const side of sides) if (widths[side] != null && widths[side] > best) { front = side; best = widths[side]; }
+  return front ? {front, why:'widest'} : {front:sides[0] || '', why:'first'};
+}
+
 // The `plot` command block. Throws Arabic errors for unreadable input.
-export function plotCommand({streets=[], streetWidth='', setbacks={}, coverage='', placement='front_setback', count='', landing=false}) {
+// streets: the sides with a street; streetWidths: {side: text} each street's own width;
+// front: the entrance street chosen ('' = the widest stated, else the first listed);
+// streetWidth: the front street's width (the field before a plot could have several).
+export function plotCommand({streets=[], streetWidth='', streetWidths={}, front='', setbacks={}, coverage='', placement='front_setback', count='', landing=false}) {
   const number = (text, label, lo, hi) => {
     const v = parseNumber(text);
     if (v == null) return null;
     if (!Number.isFinite(v) || v < lo || v > hi) throw new Error('راجع '+label+': أدخل رقمًا بين '+lo+' و'+hi+'.');
     return v;
   };
-  const sides = streets.filter(Boolean);
-  if (new Set(sides).size !== sides.length) throw new Error('الشارع الثاني يجب أن يكون على جهة مختلفة عن الشارع الرئيسي.');
+  const given = streets.filter(Boolean);
+  if (given.some(s => !SIDES.includes(s))) throw new Error('اختر جهة الشارع: الشمال أو الشرق أو الجنوب أو الغرب.');
+  if (new Set(given).size !== given.length) throw new Error('كل شارع يجب أن يكون على جهة مختلفة.');
+  if (given.length > MAX_STREETS) throw new Error('اختر من شارع واحد إلى أربعة شوارع.');
+  const widths = {};
+  for (const side of given) { const v = number(streetWidths[side], 'عرض شارع '+SIDE_AR[side], 4, 120); if (v != null) widths[side] = v; }
+  const {front:first} = frontStreet(given, widths, front);
+  const sides = first ? [first, ...given.filter(s => s !== first)] : [];
   const plot = {streets:sides, setbacks_m:{}, parking:{placement}, landing_entries:!!landing};
-  const width = number(streetWidth, 'عرض الشارع', 4, 120);
+  const width = widths[first] ?? number(streetWidth, 'عرض الشارع', 4, 120);
   if (width != null) plot.street_width_m = width;
+  const others = Object.fromEntries(sides.slice(1).filter(s => widths[s] != null).map(s => [s, widths[s]]));
+  if (Object.keys(others).length) plot.street_widths_m = others;
   for (const side of SIDES) { const v = number(setbacks[side], 'ارتداد '+SIDE_AR[side], 0, 30); if (v != null) plot.setbacks_m[side] = v; }
   const cov = number(coverage, 'نسبة البناء', 20, 100);
   if (cov != null) plot.max_coverage = round2(cov / 100);

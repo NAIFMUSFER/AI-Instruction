@@ -81,8 +81,17 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     field(grid, 'عرض الأرض (م)', site.width_m, v => {site.width_m = v;}, {id:'cwProgramWidth'});
     field(grid, 'عمق الأرض (م)', site.depth_m, v => {site.depth_m = v;}, {id:'cwProgramDepth'});
     const sides = [['', 'غير محددة'], ...Object.entries(SIDE_AR).map(([k, v]) => [k, v.replace('ال', '')])];
-    choice(grid, 'جهة الشارع', site.street_sides[0] || '', sides, v => {site.street_sides = [v, site.street_sides[1]].filter(Boolean);}, 'cwProgramStreet');
-    choice(grid, 'شارع ثانٍ', site.street_sides[1] || '', [['', 'لا يوجد'], ...sides.slice(1)], v => {site.street_sides = [site.street_sides[0], v].filter(Boolean);});
+    // A land may front up to four streets (owner 2026-12-08): the two first are edited here and a
+    // third or fourth street read from the brief is kept; a width only stays on a street that is kept.
+    const streets = (at, v) => {
+      const next = [...site.street_sides]; next[at] = v || '';
+      site.street_sides = next.filter((s, i) => s && next.indexOf(s) === i);
+      if (site.street_widths_m) for (const s of Object.keys(site.street_widths_m)) if (!site.street_sides.slice(1).includes(s)) delete site.street_widths_m[s];
+      if (site.street_widths_m && !Object.keys(site.street_widths_m).length) delete site.street_widths_m;
+    };
+    choice(grid, 'جهة الشارع (المدخل)', site.street_sides[0] || '', sides, v => streets(0, v), 'cwProgramStreet');
+    choice(grid, 'شارع ثانٍ', site.street_sides[1] || '', [['', 'لا يوجد'], ...sides.slice(1)], v => streets(1, v));
+    if (site.street_sides.length > 2) el('p', 'وشارع ' + site.street_sides.slice(2).map(s => SIDE_AR[s]).join(' وشارع ') + ' كما في وصفك.', group, 'cw-muted');
     if (site.area_m2 != null) {
       const ok = site.width_m != null && site.depth_m != null && Math.abs(site.width_m * site.depth_m - site.area_m2) <= Math.max(0.5, site.area_m2 * 0.01);
       el('p', 'مساحة الأرض في الوصف ' + site.area_m2 + ' م²' + (ok ? ' — تطابق العرض × العمق.' : '.'), group, 'cw-muted');
@@ -291,9 +300,15 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (setField('cwBathrooms', f.bathrooms)) filled.push('دورات المياه');
     if (f.guests) setField('cwGuests', f.guests, 'change');
     if (setField('cwCity', f.city)) filled.push('المدينة');
+    // Every street side with its own width, then the entrance street (owner 2026-12-08).
+    for (const side of f.streets || []) {
+      const toggle = $('cwPlotStreet' + side);
+      if (toggle && !toggle.checked) {toggle.checked = true; toggle.dispatchEvent(new Event('change', {bubbles:true}));}
+    }
+    for (const [side, width] of Object.entries(f.streetWidths || {})) setField('cwPlotStreetWidth' + side, width);
     if (f.street && setField('cwStreet', f.street, 'change')) filled.push('جهة الشارع');
-    if (f.street2) setField('cwPlotStreet2', f.street2, 'change');
-    setField('cwPlotStreetWidth', f.streetWidth);
+    if (f.street) setField('cwPlotFront', f.street, 'change');
+    if ((f.streets || []).length > 1) filled.push('الشوارع (' + f.streets.map(s => SIDE_AR[s]).join('، ') + ')');
     const setbacks = ['N', 'E', 'S', 'W'].filter(s => setField('cwPlotSetback' + s, f.setbacks[s]));
     if (setbacks.length) filled.push('الارتدادات (' + setbacks.map(s => SIDE_AR[s]).join('، ') + ')');
     if (f.parking.placement) setField('cwPlotParking', f.parking.placement, 'change');
@@ -381,8 +396,9 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     // Older revisions carry no program: their plot inputs and flat counts still come back.
     const plot = data?.plot_input, f = {setbacks:{}, parking:{}, rows:[], notes:[]};
     if (plot) {
-      [f.street, f.street2] = plot.streets || [];
+      f.streets = plot.streets || []; f.street = f.streets[0];
       f.setbacks = plot.setbacks_m || {}; f.streetWidth = plot.street_width_m;
+      f.streetWidths = {...plot.street_widths_m, ...(f.street && plot.street_width_m != null ? {[f.street]:plot.street_width_m} : {})};
       f.parking = {placement:plot.parking?.placement, count:plot.parking?.count}; f.landing = plot.landing_entries === true;
     }
     const req = metric => (data?.requirements || []).find(r => r?.metric === metric && !r.role)?.expected;

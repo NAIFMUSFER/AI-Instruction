@@ -138,7 +138,9 @@ function base(program) {
   const site = program.site, fp = site.footprint;
   return {width:site.width_m, depth:site.depth_m, levels:program.levels.length,
     buildingWidth:fp.width_m, buildingDepth:fp.depth_m,
-    street:site.street_sides[0] || null, street2:site.street_sides[1] || null, streetWidth:site.street_width_m,
+    // Every street (one to four, the entrance street first) and each one's stated width.
+    street:site.street_sides[0] || null, streets:[...site.street_sides], streetWidth:site.street_width_m,
+    streetWidths:Object.fromEntries(site.street_sides.map((s, i) => [s, i ? site.street_widths_m?.[s] : site.street_width_m]).filter(([, w]) => w != null)),
     setbacks:{...site.setbacks_m}, city:program.city || null,
     parking:{placement:placementOf[program.parking.placement] || null, count:program.parking.count},
     landing:program.core.landing_entries === true};
