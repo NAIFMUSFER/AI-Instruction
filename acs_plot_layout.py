@@ -36,10 +36,11 @@ def _local_to_land(rect, front, env):
     return [ex + z, ez + ed - x - w, d, w]  # W
 
 
-def _floor(template, zones, rules, kind):
-    """kind: 'ground' (entrance lobby + flats), 'pilotis' (lobby + parking) or 'typical'."""
+def _floor(template, zones, rules, kind, front=None):
+    """kind: 'ground' (entrance lobby + flats), 'pilotis' (lobby + parking) or 'typical'.
+    ``front``: the street the lobby faces (the first street when None)."""
     import acs_plot_rules as P
-    front = rules['streets'][0]
+    front = front or rules['streets'][0]
     env = rules['envelope']
     width, depth = (env[3], env[2]) if front in ('E', 'W') else (env[2], env[3])
     has_lift = any(z['role'] == 'elevator' for z in zones)
@@ -171,12 +172,24 @@ def propose(brief, requirements, rules):
     if re.search(r'(?:غرف[ةه]|مجلس|مطبخ|صال[ةه]|حمام|درج|مصعد|ممر|مدخل)[^\n]{0,25}\d\s*[×x*]\s*\d', brief, re.I):
         return None
     allowed = {'site_width_m', 'site_depth_m', 'building_width_m', 'building_depth_m', 'level_count', 'unit_count',
-               'unit_count_per_level', 'room_count', 'room_count_per_unit'}
+               'unit_count_per_level', 'room_count', 'room_count_per_unit', 'stated_entrance_side'}
     if any(r.get('metric') not in allowed for r in requirements):
         return None
     cp = manifest(brief, requirements, rules)
     if not cp:
         return None
+    # On a corner plot the street the owner states for the entrance (GM decision 07) is the
+    # front; where the floors do not fit facing it, they face the first street as before.
+    from acs_brief_check import stated_side
+    want = stated_side(requirements, brief)
+    if want in rules['streets'] and want != rules['streets'][0]:
+        b = _laid(brief, copy.deepcopy(requirements), rules, copy.deepcopy(cp), want)
+        if b is not None:
+            return b
+    return _laid(brief, requirements, rules, cp, None)
+
+
+def _laid(brief, requirements, rules, cp, front):
     b = copy.deepcopy(cp['envelope'])
     pilotis = rules['parking']['placement'] == 'pilotis'
     floors = {}
@@ -190,7 +203,7 @@ def propose(brief, requirements, rules):
         kind = 'pilotis' if pilotis and level['index'] == 0 else 'ground' if level['index'] == 0 else 'typical'
         if (kind == 'pilotis') != (not units) or (units and len(units) != 2):
             return None
-        rooms = _floor(template, zones, rules, kind)
+        rooms = _floor(template, zones, rules, kind, front)
         if rooms is None:
             return None
         floors[template] = {'rooms': rooms}
