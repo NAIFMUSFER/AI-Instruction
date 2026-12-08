@@ -527,6 +527,7 @@ jobs:
                    tests/remediation/test_provider_integration.py \
                    tests/remediation/test_thinking_wire.py \
                    tests/remediation/test_plan_chunking.py \
+                   tests/remediation/test_outline_storey_binding.py \
                    tests/remediation/test_generation_spatial_context.py \
                    tests/remediation/test_event_loop.py \
                    tests/remediation/test_provider_reject.py \
@@ -1001,6 +1002,7 @@ jobs:
             tests/remediation/test_residential_presentation.js \
             tests/remediation/test_approved_viewer_framing.mjs \
             tests/remediation/test_open_passage_viewer.mjs \
+            tests/remediation/test_role_tint_viewer.mjs \
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_designer_entrance.mjs \

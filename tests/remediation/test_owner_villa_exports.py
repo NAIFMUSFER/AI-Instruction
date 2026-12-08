@@ -292,6 +292,34 @@ class WallMaterials(OwnerVilla):
         warehouse["floors"]["g"]["rooms"][0]["walls"] = "full"
         self.assertIn("wall@#2563eb", materials(warehouse), "a warehouse keeps its zone code")
 
+    def test_an_open_porch_takes_no_zone_band_colour(self):
+        """Owner, project k V3 (2026-12-08): the porch and the covered walk to the annex
+        (walls "none") were drawn with the warehouse's blue zone bands. Outside industrial
+        buildings the band takes a requested colour, else the floor's own finish."""
+        def bands(model):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "m.gltf"
+                C.compile_building(model, path)
+                g = json.loads(path.read_text())
+            out = {}
+            for n in g["nodes"]:
+                bits = n["name"].split("|")
+                if "mesh" in n and bits[0] == "FLOOR" and bits[3].startswith(("zone", "label")):
+                    out.setdefault(bits[2], set()).add(
+                        g["materials"][g["meshes"][n["mesh"]]["primitives"][0]["material"]]["name"])
+            return out
+        rooms = [{"id": "porch", "role": "porch", "walls": "none", "rect": [1, 1, 8, 2.5]},
+                 {"id": "walk", "role": "storage", "walls": "none", "rect": [1, 5, 8, 2]},
+                 {"id": "shade", "role": "porch", "walls": "none", "rect": [1, 8, 4, 2], "wall_color": "#c0a080"}]
+        home = {"meta": {"type": "villa"}, "site": {"w": 12, "d": 12}, "wall_h": 3, "wall_t": 0.2,
+                "levels": [{"index": 0, "template": "g"}],
+                "floors": {"g": {"rooms": [dict(r, doors=[], windows=[]) for r in rooms]}}}
+        self.assertEqual(bands(home), {"porch": {"floor"}, "walk": {"floor"}, "shade": {"paint_zone@#c0a080"}})
+        warehouse = copy.deepcopy(home)
+        warehouse["meta"]["type"] = "warehouse"
+        self.assertEqual(bands(warehouse), {"porch": {"paint_zone@#2563eb"}, "walk": {"paint_zone@#2563eb"},
+                                            "shade": {"paint_zone@#c0a080"}}, "a warehouse keeps its zone code")
+
 
 class RoomLabels(OwnerVilla):
     """A label gives the room's clear size and net area; the schedule names both areas.

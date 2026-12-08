@@ -1157,17 +1157,22 @@ def build_room(bld, room, fkey, base_y, defaults):
     hW = WH.get(walls_mode, H)
 
     if walls_mode in ("none", "line"):
-        zc = zone_col or "#2563eb"
+        # The same rule for an open room's floor band (owner, project k V3, 2026-12-08):
+        # a villa's porch or covered walk (walls "none") was painted the zone blue.
+        # Outside industrial buildings the band takes only a requested colour, else
+        # the floor's own finish. Twin of viewer.js buildRoom.
+        zc = (zone_col or "#2563eb") if _ind else room.get("wall_color")
+        band = tinted("paint_zone", zc) if (_ind or hex_rgb(zc)) else "floor"
         for e in wall_edges:
             axis, fixed, u0, u1 = edge_geom(e, rect)
             if axis == 'x':
                 bld.add_box((u0 + u1) / 2, base_y + 0.006, fixed, u1 - u0, 0.012, 0.15,
-                            tinted("paint_zone", zc), "FLOOR|%s|%s|zone%s" % (fkey, name, e))
+                            band, "FLOOR|%s|%s|zone%s" % (fkey, name, e))
             else:
                 bld.add_box(fixed, base_y + 0.006, (u0 + u1) / 2, 0.15, 0.012, u1 - u0,
-                            tinted("paint_zone", zc), "FLOOR|%s|%s|zone%s" % (fkey, name, e))
+                            band, "FLOOR|%s|%s|zone%s" % (fkey, name, e))
         bld.add_box(x + w / 2, base_y + 0.01, z + d / 2, min(w * 0.5, 6), 0.014, min(d * 0.22, 2.2),
-                    tinted("paint_zone", zc), "FLOOR|%s|%s|label" % (fkey, name))
+                    band, "FLOOR|%s|%s|label" % (fkey, name))
     else:
         finish_hints = getattr(bld, '_presentation_wall_finishes', None)
         wall_start = len(bld.parts) if finish_hints is not None else None

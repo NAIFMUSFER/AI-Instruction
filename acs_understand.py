@@ -1622,8 +1622,14 @@ OUTLINE_MSG = (
     # validate() فلا يعود يعتمد على طاعة النموذج للتوجيه.
     '  "levels":[{"index":0,"id":"L0","name":"","template":""}],  '
     '// index عدد صحيح يبدأ من صفر للأسفل، ويزيد واحداً لكل دور فوقه\n'
-    '  "zones":[ {"id":"معرّف قصير بالإنجليزية","role":"دور الحيّز",'
-    '"template":"اسم قالب الدور"} ] }\n\n'
+    '  "zones":[ {"id":"معرّف قصير بالإنجليزية","role":"وظيفة الحيّز",'
+    '"template":"قالب الطابق من levels"} ] }\n\n'
+    # G-quickgen (live job 44a7bc7f): «اسم قالب الدور» بعد «دور الحيّز» قُرئ
+    # «قالب الوظيفة»، فعادت كل منطقة بنوع غرفتها (majlis، kitchen، bedroom…)
+    # بدل طابقها. القالب يجمع شرائح الخطّة ويضع كل غرفة في طابقها، فصار لكل
+    # نوع غرفة نداءٌ وطابقٌ لا يعرضه مستوى.
+    "template في كل منطقة هو قالب **الطابق** الذي تقع فيه: إحدى قيم template "
+    "في levels بالضبط، لا نوع الغرفة ولا وظيفتها. الطوابق المتطابقة تتشارك قالباً واحداً.\n"
     "**شرط القبول**: راجع الطلب بنداً بنداً. لكل حيّز طلبه العميل سطرٌ واحد في "
     "zones — إن طلب ثلاثة فثلاثة، وإن طلب أربعين فأربعون. لا تدمج حيّزين ولا "
     "تحذف واحداً ولا تضف من قالب جاهز. السطر لا يتجاوز بضع كلمات: التفاصيل "
@@ -1650,18 +1656,30 @@ PLAN_CHUNK_MSG = (
     % PC.BRIEF_MAX_CHARS)
 
 
+OUTLINE_STOREY_RETRY = (
+    "تنبيه: في ردّك السابق لم يكن template في كل منطقة قالبَ طابقٍ من levels. "
+    "أعِد البيان كاملاً، وtemplate في كل منطقة أحد قوالب الطوابق في levels "
+    "(في ردّك السابق: %s)، لا نوع الغرفة ولا وظيفتها.\n")
+
+
 def _outline(description, model=None, btype="residential", telemetry=None,
-             request_id=None):
+             request_id=None, storeys=None):
     """المرحلة الصغرى: بيان المناطق وحده (F-35).
 
     مخرجها ≈ ٢٤ رمزاً للمنطقة مقيسةً، وسقفها مشتقّ من السعة المعلنة
     (MAX_BUILDING_ZONES) لأنها المرحلة الوحيدة التي لا يمكن شطرها: قبلها لا
     يعرف الخادم شيئاً يُقسَم عليه. هذا البيان هو مرساة الحتمية: بعده يعرف
     الخادم عدد المناطق وترتيبها وأسماءها، فيصير التقطيع محسوباً لا مخمَّناً.
+
+    ``storeys``: قوالب الطوابق التي أعلنها بيانٌ سابق لم يربط مناطقه بها؛
+    يُعاد الطلب مرّةً واحدة مع تنبيهٍ يسمّيها (G-quickgen).
     """
     mt = PC.outline_budget()
+    ask = OUTLINE_MSG
+    if storeys:
+        ask = OUTLINE_MSG + OUTLINE_STOREY_RETRY % json.dumps(list(storeys), ensure_ascii=False)
     raw = extract_json(call_llm(description, model=model, max_tokens=mt,
-                                btype=btype, user_msg=OUTLINE_MSG,
+                                btype=btype, user_msg=ask,
                                 stage=PC.STAGE_OUTLINE, telemetry=telemetry,
                                 request_id=request_id,
                                 strategy=G.STRATEGY_STAGED))
@@ -1877,6 +1895,14 @@ def _plan_bounded(description, model=None, btype="residential", stages=None,
             emit("UNDERSTANDING")
             zones, envelope, issues = _outline(description, model=model, btype=btype,
                                                telemetry=otel, request_id=request_id)
+            if PC.bind_zone_templates(zones, envelope)[2]:
+                # G-quickgen: zones not bound to a storey. One corrective
+                # outline (a small call) instead of one plan call per room kind.
+                stages.append(_safe_stage(otel, len(zones), PC.STAGE_OUTLINE))
+                storeys, otel = PC.level_templates(envelope), {}
+                zones, envelope, issues = _outline(description, model=model, btype=btype,
+                                                   telemetry=otel, request_id=request_id,
+                                                   storeys=storeys)
         stages.append(_safe_stage(otel, len(zones), PC.STAGE_OUTLINE))
     except E.AcsApiError as err:
         stages.append(_safe_stage(otel, 0, PC.STAGE_OUTLINE, 0, err.code))
@@ -1886,6 +1912,15 @@ def _plan_bounded(description, model=None, btype="residential", stages=None,
                             "لم يُعِد النموذج أي منطقة في مرحلة البيان.",
                             upstream={"provider": "anthropic",
                                       "kind": "empty_outline"})
+    zones, bound, unbound = PC.bind_zone_templates(zones, envelope)
+    if unbound:
+        # Planning on would buy a call per room kind and merge into floors no
+        # level shows (UNREFERENCED_TEMPLATE): stop before the first plan call.
+        raise E.AcsApiError(E.ACS_UPSTREAM_INVALID_JSON,
+                            "لم يحدد الذكاء الاصطناعي الدور الذي تقع فيه كل غرفة، فتوقف التوليد قبل رسم الغرف حتى لا تُصرف طلبات بلا فائدة.",
+                            upstream={"provider": "anthropic",
+                                      "kind": "outline_storey_unbound"})
+    issues = list(issues) + bound
 
     chunking = PC.plan_chunks(zones)
     zones_by_id = {z["id"]: z for z in zones}
@@ -1896,6 +1931,8 @@ def _plan_bounded(description, model=None, btype="residential", stages=None,
 
     results = checkpoint["results"] if reusable else []
     pending = checkpoint["pending"] if reusable else PC.group_by_template(zones)
+    if reusable and bound:
+        pending = [zones_by_id.get(p.get("id"), p) for p in pending]   # the rebound storey
     rate = checkpoint["rate"] if reusable else None
     index = checkpoint["index"] if reusable else 0
     capped = 0
