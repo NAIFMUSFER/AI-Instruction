@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import copy
 
-import acs_dwelling_zoning as Z
 import acs_villa_program as V
 from acs_plan_voids import (DOOR_H, EPS, _blocking, _confirmed, _floors, _fmt, _groups, _ids, _movable,
                             _name, _num, _rect, _rooms, _taken, _unique)
@@ -43,6 +42,44 @@ CLEAR_M = 0.1           # wall kept between a moved door and another opening
 MAX_STEPS = 4
 MISMATCH = 'REQUIREMENT_MISMATCH'
 PLACED = ('furniture', 'objects', 'points')
+# Room kinds read the way the server reads them (acs_villa_program). acs_dwelling_zoning
+# words them the same, but it is the designer's sandbox check, and no server module
+# imports it (test_typology_packs).
+NOT_FAMILY_WORDS = ('خادم', 'عامل', 'سائق', 'ضيوف', 'ضيف', 'maid', 'driver', 'guest')
+GUEST_BATH_ROLES = frozenset({'guest_wc', 'guest_toilet', 'powder', 'powder_room'})
+GUEST_BATH_WORDS = ('ضيوف', 'ضيف', 'guest', 'مجلس', 'رجال', 'نساء', 'majlis')
+CORRIDOR_ROLES = frozenset({'corridor', 'hallway', 'passage'})
+NOT_CORRIDOR_ROLES = frozenset({'stairs', 'stair', 'elevator', 'lift', 'service_elevator', 'shaft', 'duct'})
+
+
+def _said(room):
+    name = room.get('name')
+    return V._norm(name) if isinstance(name, str) else ''
+
+
+def _family_bed(room):
+    """A family bedroom: not a maid's, driver's or guest bedroom."""
+    return V.role(room) in V.BED_ROLES and not any(w in _said(room) for w in NOT_FAMILY_WORDS)
+
+
+def _master(room):
+    return _family_bed(room) and V.master(room)
+
+
+def _corridor(room):
+    """A corridor by its role, or a passage named «ممر» that is not a bathroom, bedroom,
+    stair, lift or majlis."""
+    role = V.role(room)
+    if role in CORRIDOR_ROLES:
+        return True
+    if role in V.BATH_ROLES or role in V.BED_ROLES or role in NOT_CORRIDOR_ROLES or role.startswith('majlis'):
+        return False
+    return 'ممر' in _said(room)
+
+
+def _guest_named(bath):
+    """A WC named for guests, or for the majlis it serves («دورة مياه المجلس»)."""
+    return V.role(bath) in GUEST_BATH_ROLES or any(w in _said(bath) for w in GUEST_BATH_WORDS)
 
 
 def _wanted(model, requirements):
@@ -95,7 +132,7 @@ def _master_waits(model):
     for template in model.get('floors') or {}:
         rooms = [r for r in _rooms(model, template) if isinstance(r, dict) and _rect(r)]
         private = _private(rooms)
-        if any(V.role(r) in V.BED_ROLES and Z.is_master(r) and id(r) not in private for r in rooms):
+        if any(_master(r) and id(r) not in private for r in rooms):
             return True
     return False
 
@@ -105,15 +142,15 @@ def _candidates(rooms, masters_only=False):
     a corridor along its ``side`` and a bathroom on the corridor's far side whose
     whole wall [lo, hi] faces the bedroom at one end of the corridor."""
     private = _private(rooms)
-    beds = [r for r in rooms if _rect(r) and V.role(r) in V.BED_ROLES and Z.is_bedroom(r) and id(r) not in private
-            and (Z.is_master(r) or not masters_only)]
-    beds.sort(key=lambda b: (not Z.is_master(b), -(_rect(b)[2] * _rect(b)[3])))
+    beds = [r for r in rooms if _rect(r) and _family_bed(r) and id(r) not in private
+            and (_master(r) or not masters_only)]
+    beds.sort(key=lambda b: (not _master(b), -(_rect(b)[2] * _rect(b)[3])))
     for bed in beds:
         for side in ('N', 'S', 'W', 'E'):
             opp = OPPOSITE[side]
             bline, blo, bhi = edge(bed, side)
             for cor in rooms:
-                if cor is bed or not _rect(cor) or not Z.is_corridor(cor) or cor.get('unit_id') != bed.get('unit_id'):
+                if cor is bed or not _rect(cor) or not _corridor(cor) or cor.get('unit_id') != bed.get('unit_id'):
                     continue
                 cline, clo, chi = edge(cor, opp)
                 if abs(cline - bline) > EPS or not _cuts(blo, bhi, clo, chi):
@@ -121,7 +158,7 @@ def _candidates(rooms, masters_only=False):
                 far, _, _ = edge(cor, side)
                 for bath in rooms:
                     if (bath is bed or bath is cor or not _rect(bath) or V.role(bath) not in V.BATH_ROLES
-                            or Z.is_guest_named(bath) or bath.get('unit_id') != bed.get('unit_id')
+                            or _guest_named(bath) or bath.get('unit_id') != bed.get('unit_id')
                             or V.private_bedroom(bath, rooms) is not None):
                         continue
                     aline, alo, ahi = edge(bath, opp)
