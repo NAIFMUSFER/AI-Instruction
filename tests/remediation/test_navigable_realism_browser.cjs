@@ -19,6 +19,10 @@
 // the active tier does; a ceiling light is a white fitting flush under the ceiling.
 // The designer's walk previews its moving frames on a slow device, planting kept,
 // and its top camera frames the whole site.
+// Inside a storey (a walk, the interior view) the view is lit by the room's own light,
+// the hall's floor and wall a neutral indoor tone live and refined, not the open sky's
+// blue (owner's walk, 2026-12-08); outside, in the open courtyard and out of the walk,
+// by the sky as before.
 // Screenshots and measurements: ACS_NAVREAL_VISUAL_OUTPUT (default: a temporary folder).
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');const PW=require('../../tools/pw_chromium.js');
@@ -116,6 +120,23 @@ const topStrip=page=>page.evaluate(()=>document.getElementById('cwViewer').acsSt
   const d=g.getImageData(Math.floor(copy.width*.25),Math.floor(copy.height*.02),Math.floor(copy.width*.5),Math.max(1,Math.floor(copy.height*.08))).data;
   let r=0,b=0,n=0;for(let i=0;i<d.length;i+=4){r+=d[i];b+=d[i+2];n++;}return {r:Math.round(r/n),b:Math.round(b/n)};}));
 async function seesCeiling(page,where){const c=await topStrip(page);assert.ok(c.b-c.r<20,where+': a ceiling above, not the sky '+JSON.stringify(c));}
+// The mean colour (0-255) of a 7x7 block about where a world point falls in the frame:
+// the live frame through the viewer's still hook, or (shown) the canvas as it is shown,
+// a refined frame at rest.
+async function toneAt(page,point,{shown=false}={}){
+  const state=await approved(page),[[px,py,pz]]=await ndc(page,state,[point]);
+  assert.ok(Math.abs(px)<.9&&Math.abs(py)<.9&&pz<1,'the point '+point+' is in the view: '+[px,py]);
+  const bytes=shown?[...await page.locator('#cwViewer canvas').screenshot()]:null;
+  return page.evaluate(async({px,py,bytes})=>{
+    const block=source=>{const copy=document.createElement('canvas');copy.width=source.width;copy.height=source.height;const g=copy.getContext('2d');g.drawImage(source,0,0);
+      const x=Math.round((px+1)/2*copy.width),y=Math.round((1-py)/2*copy.height),d=g.getImageData(x-3,y-3,7,7).data,c=[0,0,0];
+      for(let i=0;i<d.length;i+=4)for(let k=0;k<3;k++)c[k]+=d[i+k];return c.map(v=>Math.round(v/49));};
+    return bytes?block(await createImageBitmap(new Blob([new Uint8Array(bytes)],{type:'image/png'}))):document.getElementById('cwViewer').acsStill(1,block);},{px,py,bytes});
+}
+// A floor or wall in the room's own light (owner's walk, 2026-12-08: in the open sky's
+// image light the living-room floor was blue and glossy, 111,137,172, and once refined
+// dark and bluer, 59,78,108): not blue, not washed out white (V-105), not dark.
+function indoorTone(c,where){assert.ok(c[2]-c[0]<=12&&Math.max(...c)<=228&&Math.min(...c)>=110,where+': a neutral indoor tone, not the sky\'s blue, not white, not dark '+JSON.stringify(c));}
 const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwViewer').acsViewer.inspect().walk;return w.active&&!w.moving;},null,{timeout:30000});
 (async()=>{let browser;try{
   browser=await PW.launch({headless:true,args:['--no-sandbox','--enable-unsafe-swiftshader']});
@@ -166,11 +187,16 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     const [fx,fy,fz]=walk.feet;assert.ok(fx>0&&fx<25&&fz>0&&fz<6,'the walk starts on the plot, before the entrance: '+walk.feet);
     let shown=await approved(page);assert.match(shown.presentation.walkDoor,/^DOOR\|F0\|hall\|/,'before the entrance hall\'s own outside door');assert.ok(Math.abs(Math.cos(walk.yaw)+1)<.01,'facing it (south, into the house): '+walk.yaw);
     assert.ok(shown.presentation.doorsOpen>0,'walking, the doors stand open');
+    assert.equal(shown.presentation.realism.light,'sky','before the entrance, outside: the open sky\'s light');
     assert.ok(Math.abs((await approved(page)).camera[1]-(fy+1.6))<1e-6,'eye level 1.6 m');
     assert.ok(await holdUntil(page,'KeyW',state=>state.walk.feet[2]>7.5),'W walks in through the entrance door');
     await rest(page);walk=(await approved(page)).walk;assert.ok(Math.abs(walk.feet[1])<.02,'on the hall floor: '+walk.feet);
     const roofed=await approved(page);assert.ok(roofed.presentation.visibleRoofMeshCount>0&&roofed.presentation.ceilingShown,'inside, the approved roof and a ceiling are over the walker');
     await seesCeiling(page,'walking in the hall');
+    // Inside, the room's own light: the hall floor ahead of the walker (low in the view).
+    assert.equal((await approved(page)).presentation.realism.light,'room','inside the house: the room\'s own light');
+    {const state=await approved(page),ahead=Math.min(13.4-walk.feet[2],1.6/(.6*Math.tan(state.fov*Math.PI/360)));
+      const floor=await toneAt(page,[walk.feet[0],walk.feet[1]+.005,walk.feet[2]+ahead]);indoorTone(floor,'the hall floor, live');evidence.measurements.push({hall_floor_live:floor});}
     await page.keyboard.down('KeyD');await page.waitForTimeout(3000);await page.keyboard.up('KeyD');await rest(page);
     walk=(await approved(page)).walk;assert.ok(walk.feet[0]>=10.625+.28-.01,'the hall\'s west wall stops a step: '+JSON.stringify(walk));
     await page.keyboard.down('KeyA');await page.waitForTimeout(4000);await page.keyboard.up('KeyA');await rest(page);
@@ -179,9 +205,12 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     walk=(await approved(page)).walk;assert.ok(walk.feet[2]<=14-.125-.28+.01,'the south wall beside the courtyard door stops it: '+walk.feet);
     sameModel(await approved(page));
     await refineState(page,['converged']);await page.locator('#cwViewer').screenshot({path:path.join(output,'approved-1440-walk-converged.png')});
+    // Refined at rest, the wall ahead keeps the room's light (the open sky's was kept in part, dark and blue).
+    {walk=(await approved(page)).walk;const wall=await toneAt(page,[walk.feet[0],walk.feet[1]+1.6,14-.125],{shown:true});indoorTone(wall,'the hall\'s south wall, refined');evidence.measurements.push({hall_wall_refined:wall});}
     const calls=(await approved(page)).renderCalls;await page.waitForTimeout(500);assert.equal((await approved(page)).renderCalls,calls,'a walker at rest draws nothing');
     await page.getByRole('button',{name:'إنهاء التجول',exact:true}).click();
     assert.equal((await approved(page)).walk.active,false);assert.equal(await page.locator('.cw-walk-pad').count(),0,'leaving the walk removes the pad');
+    await settle(page);assert.equal((await approved(page)).presentation.realism.light,'sky','out of the walk, no ceiling drawn: the sky\'s light again');
     assert.equal((await approved(page)).presentation.doorsOpen,0,'and the doors are as the file has them again');assert.equal(await page.locator('.cw-walk-hint').count(),0);
     // The planting and wall can be hidden; the model never changes.
     await page.locator('.av-more summary').click();await page.getByRole('button',{name:'نباتات وسور (للعرض)',exact:true}).click();
@@ -204,6 +233,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     assert.ok(cardText.startsWith('كاميرا داخل')&&!cardText.includes('اتصال الدرج'),'one line on a phone');
     assert.ok(cardBox&&cardBox.height<stageBox.height*.12,'a compact card: '+JSON.stringify(cardBox));
     await settle(page);await seesCeiling(page,'the interior view on a phone');
+    assert.equal((await approved(page)).presentation.realism.light,'room','the interior view: the room\'s own light');
     await page.waitForFunction(()=>document.querySelector('.av-inspector').hidden,null,{timeout:8000});
     await page.locator('[data-view="exterior"]').click();await settle(page);
     // Input stops a refinement at once. Measured in the page as it happens: on a software
@@ -262,6 +292,7 @@ const rest=page=>page.waitForFunction(()=>{const w=document.getElementById('cwVi
     await page.getByRole('button',{name:'إنهاء التجول',exact:true}).click();await page.getByRole('button',{name:'تجوّل',exact:true}).click();
     await holdUntil(page,'KeyW',state=>state.walk.feet[2]>15.5,40000);await page.keyboard.down('KeyW');await page.waitForTimeout(2500);await page.keyboard.up('KeyW');await rest(page);
     walk=(await approved(page)).walk;assert.ok(walk.feet[2]>=15.5&&walk.feet[2]<=16.2,'the walker reaches the courtyard and stops on the pool\'s edge, not in the water: '+walk.feet);
+    assert.equal((await approved(page)).presentation.realism.light,'sky','in the open courtyard: the sky\'s light');
     sameModel(await approved(page));
     evidence.measurements.push({viewport,tier:'medium',first_view_ms:Math.round(firstMs)});
     assert.equal(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth>innerWidth),false,'nothing overflows the phone');

@@ -358,4 +358,39 @@ let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
   ok(at.x===.1&&!at.blocked,'but walks sideways along it '+JSON.stringify(at));
 }
 
-console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking, a tap stopping short of a wall, the walk advice per device, the eye a step back from a wall.');
+// 16. The room's own light (owner's walk, 2026-12-08: a blue, glossy living-room floor, its
+//     walls blue grey). Inside a storey a view is lit by it, not by the open sky's image
+//     light (which viewLight in ui/walk-rules.mjs decides, test_room_light.mjs): neutral where
+//     the sky is blue, most from the ceiling and least from the floor, never brighter than
+//     the sky's horizon (nothing indoors washes out white, V-105), and kept whole in a
+//     refined frame, where the open sky's image light is kept in part.
+{
+  const at=y=>new THREE.Vector3(Math.sqrt(Math.max(0,1-y*y)),y,0);
+  const up=R.roomRadiance(at(1)),side=R.roomRadiance(at(0)),down=R.roomRadiance(at(-1));
+  ok([up,side,down].every(c=>c.every(Number.isFinite)&&c[0]===c[1]&&c[1]===c[2]),'the room light is neutral: '+JSON.stringify([up,side,down]));
+  ok(up[0]>side[0]&&side[0]>down[0]&&down[0]>0,'most from the ceiling, least from the floor');
+  let last=Infinity,steady=true;for(let y=1;y>=-1.0001;y-=.05){const v=R.roomRadiance(at(Math.max(-1,y)))[0];if(v>last+1e-12)steady=false;last=v;}
+  ok(steady,'and evenly between, without a band');
+  const sun=R.sunDirection(R.solarPosition()),zenith=R.skyRadiance(at(1),sun),horizon=R.skyRadiance(new THREE.Vector3(1,.01,0).normalize(),sun);
+  ok(zenith[2]>zenith[0]*2&&Math.max(...up)<=Math.min(...horizon),'where the sky above is blue; never brighter than the sky at the horizon: '+JSON.stringify({up,horizon}));
+  // Refined: the room light kept whole, the open sky's in part (leaves keep more), both put back exactly.
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(60,.5,.05,500);camera.position.set(5,1.6,15);camera.lookAt(4,1,21);camera.updateMatrixWorld();
+  const wall=new THREE.Mesh(new THREE.BoxGeometry(6,3,.2),new THREE.MeshStandardMaterial({envMapIntensity:.9})),leaf=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({envMapIntensity:.8}));
+  leaf.material.userData.acsSkyKeep=.85;scene.add(wall,leaf);
+  const sunLight=new THREE.DirectionalLight(0xffffff,3);sunLight.castShadow=true;scene.add(sunLight,sunLight.target);
+  const bounds=new THREE.Box3().setFromObject(wall);R.fitShadow(sunLight,bounds,sun,1024);
+  const renderer={extensions:{has:()=>true},capabilities:{maxTextureSize:4096,maxSamples:4},toneMappingExposure:.85,shadowMap:{autoUpdate:false,needsUpdate:false},
+    getDrawingBufferSize:v=>v.set(64,48),setRenderTarget(){},render(){}};
+  const acc=R.createAccumulator({renderer,scene,camera,sun:sunLight,bounds,lights:[]});
+  scene.environment=new THREE.Texture();
+  acc.begin();
+  ok(Math.abs(wall.material.envMapIntensity-.9*R.SKY_KEEP)<1e-12&&Math.abs(leaf.material.envMapIntensity-.8*.85)<1e-12,'outside, a refined frame keeps the open sky\'s image light in part');
+  acc.end();ok(wall.material.envMapIntensity===.9&&leaf.material.envMapIntensity===.8,'and puts it back');
+  const room=new THREE.Texture();room.userData.acsRoomLight=true;room.userData.acsSkyKeep=1;scene.environment=room;
+  acc.begin();
+  ok(wall.material.envMapIntensity===.9&&leaf.material.envMapIntensity===.8,'inside, it keeps the room light whole (it would go dark and blue otherwise)');
+  acc.end();ok(wall.material.envMapIntensity===.9&&leaf.material.envMapIntensity===.8&&scene.environment===room,'and puts the scene back as it was');
+  acc.dispose();
+}
+
+console.log('NAVIGABLE REALISM: '+checks+' passed; refinement budgets and life cycle, planting, plot wall, landscape meshes, sand, trees and roof, Fresnel glass, walking, a tap stopping short of a wall, the walk advice per device, the eye a step back from a wall, the room\'s own light inside.');
