@@ -415,6 +415,21 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.equal(await page.locator('#cwApproveConfirm').isChecked(),false);
    assert.equal(await page.locator('#cwApproveTitle').textContent(),'اعتماد المخطط');
    assert.equal((await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation,roofProviderBefore,'roof removal must not invoke the controlled provider');
+   // Final audit FA-6/FV-3: step ٤ on the new draft locked everything behind «اعتمد المخطط
+   // أولًا» while the approved version sat in step ٣'s select. It names that version and
+   // opens it in one press, on a 393 px phone too; the draft stays the latest version.
+   await page.locator('[data-step="4"]').click();
+   const openApproved=page.locator('#cwOpenApproved'),approvedVersion=approvedRoof.history.find(row=>row.revision_id===approvedRoof.head).version;
+   assert.equal(await openApproved.textContent(),'افتح النسخة المعتمدة V'+approvedVersion);
+   assert.match(await page.locator('#cwExportNote').textContent(),new RegExp('مسودة لم تُعتمد بعد.*النسخة المعتمدة V'+approvedVersion+' محفوظة'));
+   const offerBox=await openApproved.boundingBox();
+   assert.ok(offerBox&&offerBox.x>=0&&offerBox.x+offerBox.width<=width,'the approved-version button fits the '+width+'px screen: '+JSON.stringify(offerBox));
+   await openApproved.click();
+   await page.waitForFunction(id=>document.querySelector('#cwRevision').value===id&&!document.querySelector('#cwShow3D').disabled,approvedRoof.head);
+   assert.equal(await page.locator('[data-step-panel="4"]').isVisible(),true,'the approved version opens on step ٤');
+   assert.equal(await openApproved.isVisible(),false);
+   assert.match(await page.locator('#cwExportNote').textContent(),/بعدها مسودة أحدث V\d+ لم تُعتمد بعد/);
+   assert.equal((await workspaceState(page)).head,removedRoof.head,'opening the approved version leaves the draft as the latest version');
    await page.reload();await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
    assert.equal((await workspaceState(page)).head,removedRoof.head);assert.equal(await page.locator('#cwRoof').textContent(),'إضافة سطح افتراضي');
    await page.locator('[data-step="1"]').click();await page.locator('#cwStartMode').selectOption('describe');await page.locator('#cwConfirmed').check();await page.locator('#cwBriefForm button[type=submit]').click();await page.locator('[data-option="A"]').click();await confirmPaidGeneration(page);

@@ -25,7 +25,8 @@ const PORT=Number(process.env.ACS_DESIGNER_UI_PORT||8895),BACKEND='http://127.0.
 const SHOTS=process.env.ACS_DESIGNER_UI_SHOTS||'';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
-const SAVED_AS_IS=' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.';
+// Final audit FV-4: before a design starts the description is kept in this browser only.
+const SAVED_AS_IS=' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';
 
 // The stand-in's sessions, and the moves this test makes them take.
 async function designer(op,extra={}){
@@ -245,7 +246,7 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
  assert.doesNotMatch(await page.locator('#cwPaidConfirmHeld').textContent(),/[A-Za-z٠-٩]/,'plain Arabic, one digit style');
  await page.locator('#cwCancelGenerate').click();
- await statusHas(page,'لم يبدأ التصميم، ووصفك محفوظ كما هو.');
+ await statusHas(page,'لم يبدأ التصميم. وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
  assert.equal((await sessions()).length,before,'cancelling the confirmation opens no session');
  assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
  await page.evaluate(()=>{

@@ -194,9 +194,14 @@ export function levelSummary(level, index, program) {
   const parts = spans.some(Boolean) ? [spans.map((label, u) => label || level.units[u].name || 'شقة').join('، ')]
     : level.units.length === 1 ? ['شقة واحدة'] : [level.units.length === 2 ? 'شقتان' : level.units.length + ' شقق'];
   const beds = level.units.reduce((n, u) => n + bedroomsOf(u), 0), baths = level.units.reduce((n, u) => n + bathroomsOf(u), 0);
-  parts.push(beds + ' غرف نوم', baths + ' حمامات', level.units.reduce((n, u) => n + u.rooms.length, 0) + ' بندًا');
+  parts.push(countWords(beds, BEDROOMS), countWords(baths, BATHROOMS), countWords(level.units.reduce((n, u) => n + u.rooms.length, 0), ITEMS));
   return parts.join(' · ');
 }
+// Final audit FA-17: the card read «8 بندًا» and «1 غرف نوم». Arabic counts: one and two
+// have their own words, 3 to 10 (and none) the plural, 11 and above the singular.
+const BEDROOMS = ['غرفة نوم واحدة', 'غرفتا نوم', 'غرف نوم', 'غرفة نوم'], BATHROOMS = ['حمام واحد', 'حمامان', 'حمامات', 'حمامًا'],
+  ITEMS = ['بند واحد', 'بندان', 'بنود', 'بندًا'];
+const countWords = (n, [one, two, few, many]) => n === 1 ? one : n === 2 ? two : n <= 10 ? n + ' ' + few : n + ' ' + many;
 
 /** Values the program fixed in the confirmed fields, to notice later edits. */
 export function programKey(program) {

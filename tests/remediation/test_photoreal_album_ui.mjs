@@ -71,13 +71,25 @@ const apart=(a,b,size=built.getSize(v()).length())=>{
   assert.ok(look(a).angleTo(look(b))>THREE.MathUtils.degToRad(10),'looking differently: '+THREE.MathUtils.radToDeg(look(a).angleTo(look(b))).toFixed(1)+'°');
 };
 apart(byName.front,byName.entrance);
-assert.ok(Math.abs(look(byName.entrance).y)<.08,'the entrance looks straight ahead, at eye level');
-assert.ok(byName.entrance.target.distanceTo(door.getCenter(v()).setY(1.65))<1e-6,'aimed at the door');
+// Final audit FA-8: the entrance looked straight ahead from eye height at the door, which
+// cut the roof of a taller building and left about half the frame ground (this test pinned
+// that level look). It stands at eye height and looks up at the door's part of the facade,
+// from the ground to the roof, filling the frame.
+const slab=box([8-3.2*393/400,0,11.5],[8+3.2*393/400,7,12.5]);
+for(const aspect of [393/400,1142/576]){
+  const cam=albumCameras(scene,aspect)[5],f=framed(cam,aspect,aspect<1?slab:box([4.8,0,11.5],[11.2,7,12.5])),d=framed(cam,aspect,door);
+  assert.ok(Math.abs(cam.position.y-1.65)<1e-6&&look(cam).y>.05,'from eye height, looking up at '+aspect.toFixed(2)+': '+look(cam).y.toFixed(3));
+  assert.ok(f.inside,'the door\'s part of the facade, roof included, in the entrance view at '+aspect.toFixed(2)+': '+JSON.stringify(f));
+  assert.ok(f.below<=.12,'little ground under it at '+aspect.toFixed(2)+': '+JSON.stringify(f));
+  assert.ok(d.inside&&Math.abs(cam.target.x-8)<1e-6&&Math.abs(cam.target.z-12)<1e-6,'aimed at the door\'s part of the facade: '+cam.target.toArray());
+}
+// The level look it replaces: half the frame under the building was ground.
+{const old={...frameBounds(slab,v(.3,0,1).normalize(),43,393/400,1.15,v(8,1.65,12)),fov:43};assert.ok(framed(old,393/400,slab).below>.3,'the old entrance: '+JSON.stringify(framed(old,393/400,slab)));}
 // No door known: the gate; neither: the middle of the entrance side, closer than the front, at eye level.
 {
   const gate=box([12,0,22],[15,2,22.3]);
   const viaGate=albumCameras({...scene,door:null,gate},1).find(c=>c.name==='entrance');
-  assert.ok(viaGate.target.distanceTo(gate.getCenter(v()).setY(1.65))<1e-6&&Math.abs(viaGate.position.y-1.65)<1e-6,'the gate when no door is known');
+  assert.ok(Math.abs(viaGate.target.x-13.5)<1e-6&&Math.abs(viaGate.target.z-22.15)<1e-6&&Math.abs(viaGate.position.y-1.65)<1e-6,'the gate when no door is known');
   const none=albumCameras({...scene,door:null},1),f=none[0],e=none[5];
   apart(f,e);
   assert.ok(Math.abs(e.position.y-1.65)<1e-6&&e.target.z>=12-1e-6&&Math.abs(e.target.x-8)<1e-6,'the middle of the entrance side at eye level: '+e.target.toArray());
@@ -93,7 +105,7 @@ const bare=albumCameras({built,front,ground:0,pools:[],rooms:[]},1).find(c=>c.na
 assert.ok(built.containsPoint(bare.position),'across the ground floor when nothing else is known');
 assert.equal(livingRoom(rooms).name,'majlis مجلس','a room named for living on the lowest storey, before a larger bedroom');
 assert.equal(livingRoom(rooms.filter(r=>!/majlis/.test(r.name))).name,'bedroom_1 غرفة نوم','else the largest room there');
-console.log('PASS: the six views: the front three-quarters and raised, filling the frame, the entrance close at eye level on the door (else the gate, else the entrance side), the rear, over the pool, from above, inside the majlis; fallbacks');
+console.log('PASS: the six views: the front three-quarters and raised, filling the frame, the entrance close from eye level on the door up to the roof (else the gate, else the entrance side), the rear, over the pool, from above, inside the majlis; fallbacks');
 
 // ── the hook puts the owner's camera back ──────────────────────────────────
 {

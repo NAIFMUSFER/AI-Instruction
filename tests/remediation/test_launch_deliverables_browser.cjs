@@ -32,14 +32,14 @@ async function open(browser,viewport){
  await page.goto('https://launch.test/');
  return {context,page,errors};
 }
-async function showApproved(page,fixture,{streets=true,assumptions=true}={}){
+async function showApproved(page,fixture,{streets=true,assumptions=true,plotStreets=null}={}){
  const bytes=[...fs.readFileSync(path.join(output,fixture.gltf))];
  const projections=fixture.projections.map(p=>streets?p:{...p,site:Object.fromEntries(Object.entries(p.site).filter(([key])=>key!=='streets'))});
- await page.evaluate(async({bytes,revision,projections,assumptions})=>{
+ await page.evaluate(async({bytes,revision,projections,assumptions,plotStreets})=>{
   const host=document.getElementById('cwViewer');window.fixtureDispose?.();host.replaceChildren();
   const {showApprovedGLTF}=await import('/app/ui/approved-viewer.mjs');
-  window.fixtureDispose=await showApprovedGLTF(host,new Uint8Array(bytes),revision,{projections,assumptions,onFailure:message=>{window.failure=message;}});
- },{bytes,revision:fixture.revision,projections,assumptions:assumptions?fixture.assumptions:[]});
+  window.fixtureDispose=await showApprovedGLTF(host,new Uint8Array(bytes),revision,{projections,assumptions,streets:plotStreets,onFailure:message=>{window.failure=message;}});
+ },{bytes,revision:fixture.revision,projections,assumptions:Array.isArray(assumptions)?assumptions:assumptions?fixture.assumptions:[],plotStreets});
  await page.locator('#cwViewer canvas').waitFor({state:'visible'});
 }
 const inspect=page=>page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect());
@@ -71,6 +71,29 @@ const inViewport=(box,size)=>box&&box.y>=-1&&box.y+box.height<=size.height+1&&bo
    await page.locator('#cwViewer button',{hasText:'إنهاء التجول'}).click();
   }
   console.log('PASS W-2: the warehouse\'s approved 3D faces its south street (site.streets or the assumption); the street and exterior views look from it and the walk starts at the lobby\'s street door');
+  // Final audit FA-8 (an apartment on streets S then E; here the warehouse with those streets): the site carried no streets and the first
+  // street assumption was «الشارع الثاني (الشرق)», so «مستوى الشارع» and the album faced a side
+  // with no door; and the street view's level look at eye height cut the roof or left half the
+  // frame ground. Now it stands at eye height and looks up at the whole building, framed to its margin.
+  const second='افتراض: ارتداد على الشارع الثاني (الشرق) 3 م بافتراض عرضه 15 م — §4-2-4 (4): الشوارع الخلفية والجانبية خمس عرض الشارع ولا يقل عن 2 م.';
+  for(const [label,options] of [['the front setback',{streets:false,assumptions:[second,'افتراض: ارتداد أمامي (الجنوب) 4 م — §4-2-4 (4): خمس عرض الشارع ولا يقل عن 3 م.']}],
+    ['the plot rules\' streets',{streets:false,assumptions:[second],plotStreets:['S']}]]){
+   await showApproved(page,warehouse,options);
+   let state=await inspect(page);
+   assert.equal(state.presentation.entranceSide,'pz','not the second street, from '+label+': '+state.presentation.entranceSide);
+   state=await view(page,'street');
+   const box=state.framedBounds;
+   assert.ok(state.camera[2]>box.max[2]&&Math.abs(state.camera[1]-(box.min[1]+1.65))<.01,'«مستوى الشارع» stands at eye height on the south street ('+label+'): '+state.camera);
+   assert.ok(state.target[1]>state.camera[1]+.5,'and looks up at the facade, not level: '+state.target+' from '+state.camera);
+   const shown=await page.evaluate(async()=>{const stats=document.querySelector('#cwViewer').acsViewer.inspect(),THREE=await import('three');
+    const camera=new THREE.PerspectiveCamera(stats.fov,stats.aspect,.001,1e4);camera.position.fromArray(stats.camera);camera.lookAt(new THREE.Vector3().fromArray(stats.target));camera.updateMatrixWorld();
+    const [min,max]=[stats.framedBounds.min,stats.framedBounds.max];let low=1,high=-1,left=1,right=-1;
+    for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]]){const p=new THREE.Vector3(x,y,z).project(camera);low=Math.min(low,p.y);high=Math.max(high,p.y);left=Math.min(left,p.x);right=Math.max(right,p.x);}
+    return {low,high,left,right};});
+   assert.ok(shown.high<=1.001&&shown.low>=-1.001&&shown.left>=-1.001&&shown.right<=1.001,'the whole facade, roof included: '+JSON.stringify(shown));
+   assert.ok(Math.max(-shown.low,shown.high,-shown.left,shown.right)>.85,'and the building reaches the frame\'s margin, not a small view: '+JSON.stringify(shown));
+  }
+  console.log('PASS FA-8: without site.streets the 3D faces the plot rules\' street or the front setback\'s, not the corner\'s second street; «مستوى الشارع» looks up at the whole facade from eye height');
 
   // C-2: the clinic's ramp and steps are themselves, nothing is planted on them, and the floor stands on a plinth.
   const clinic=fixtures.clinic_v1;await showApproved(page,clinic);

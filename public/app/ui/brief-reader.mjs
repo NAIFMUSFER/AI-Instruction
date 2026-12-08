@@ -379,14 +379,19 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
 
   // ── restore: this device, then the revision, then another device's read ──
   const hasLocal = () => localDraftKeys().some(key => {try {return localStorage.getItem(key) !== null;} catch (e) {return false;}});
-  function restoreRevision(data) {
-    // Older revisions carry no program: their plot inputs and flat counts still come back.
+  // The plot block the version was made with (streets, street width, setbacks, parking).
+  function plotFields(data) {
     const plot = data?.plot_input, f = {setbacks:{}, parking:{}, rows:[], notes:[]};
     if (plot) {
       [f.street, f.street2] = plot.streets || [];
       f.setbacks = plot.setbacks_m || {}; f.streetWidth = plot.street_width_m;
       f.parking = {placement:plot.parking?.placement, count:plot.parking?.count}; f.landing = plot.landing_entries === true;
     }
+    return f;
+  }
+  function restoreRevision(data) {
+    // Older revisions carry no program: their plot inputs and flat counts still come back.
+    const f = plotFields(data);
     const req = metric => (data?.requirements || []).find(r => r?.metric === metric && !r.role)?.expected;
     const perUnit = role => (data?.requirements || []).find(r => r?.metric === 'room_count_per_unit' && r.role === role)?.expected;
     if (req('unit_count_per_level') != null) f.units = {units:req('unit_count_per_level'), scope:'per_level'};
@@ -415,7 +420,10 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
         ({program, confirmed, key:confirmedKey, source, brief:readBrief} = saved); confirmed = !!confirmed;
       } else if (data?.brief_program?.schema === SCHEMA) {
         program = clone(data.brief_program); confirmed = true; confirmedKey = programKey(program); source = 'cloud'; readBrief = null;
-        if (!local) fillFields(programFields(program), {requirements:false});
+        // Final audit FA-5: in a new browser the card came back but the plot block the owner
+        // confirmed (street width 20, a second street, 6 stalls) read empty: the card holds
+        // what was read, the version's plot input what was sent. The sent values win.
+        if (!local) {fillFields(programFields(program), {requirements:false}); fillFields(plotFields(data), {requirements:false});}
         save();
       } else if (data && !local && value('cwType') === 'residential') restoreRevision(data);
       render();
