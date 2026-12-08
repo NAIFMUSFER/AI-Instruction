@@ -175,6 +175,10 @@ const floorNamed=new RegExp(`(?<![\\p{L}])(?:و)?(?:ال)?(?:دور|طابق)\\s
 const namedFloor=new RegExp(`(?<![\\p{L}])(?:و)?(?:ال)?(?:دور|طابق)\\s+(?:ال)?(?<o>${ordinals.join('|')})(?:ي|[\\u064B-\\u0652])*(?![\\p{L}])`,'gu');
 const groundPlus=/(?<![\p{L}])(?:ال)?ارضي\s*(?:\+|زائد)\s*(?<n>[0-9]+)(?![0-9]|\.[0-9]|\s*(?:ادوار|طوابق|دور|طابق))/gu;
 const listGuard=/(?:^|\s)و?(?:لا|ليس|بدون|اذا|او)(?:\s|$)|تقريب|حوالي|(?:في|على|عن|الى)\s*$/u;
+// Review 95: «شقة على دورين», «يمتد على دورين»، «يمتد على الدورين الأرضي والأول»: the floors one
+// dwelling spans (a duplex), not the building's floor count (acs_brief_check._SPANS reads them alike).
+const SPANS='(?:شق[ةه]|يمتد|تمتد)\\s+(?:من|عل[ىي])\\s+(?:ال)?';
+const spansWord=new RegExp(SPANS+'(?:دورين|دوران|طابقين|طابقان)$','u'),spansList=new RegExp(SPANS+'(?:(?:دورين|طابقين)\\s+)?$','u');
 // Sentences inside one line: a full stop that is not a decimal point.
 const sentences=chunk=>Array.from(chunk[0].matchAll(/(?:[^.]|\.(?=[0-9٠-٩۰-۹]))+\.?/gu),m=>({0:m[0],index:chunk.index+m.index}));
 const scopeWords=/(?:\b(?:per|each)\b|كل\s+(?:دور|طابق|شقه|شقة)|لكل|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)|(?:هذا|ذلك)\s+(?:الدور|الطابق))/iu;
@@ -351,7 +355,8 @@ export function analyzeBrief(brief) {
   // («أرضي وأول وثانٍ، وفي كل دور شقة»); a negation, condition or «أو» near it does not.
   const floorLists=(text,chunk)=>{
     const near=match=>listGuard.test(text.slice(Math.max(0,match.index-25),match.index))
-      ||listGuard.test(text.slice(match.index,match.index+match[0].length+25).replace(/\s*$/,' '));
+      ||listGuard.test(text.slice(match.index,match.index+match[0].length+25).replace(/\s*$/,' '))
+      ||spansList.test(text.slice(Math.max(0,match.index-30),match.index));
     for(const match of text.matchAll(floorList)){
       const named=Array.from(match[0].matchAll(new RegExp(ordinals.join('|'),'gu')),m=>m[0]);
       if(near(match)||!named.every((name,i)=>name===ordinals[i]))continue;
@@ -502,7 +507,8 @@ export function analyzeBrief(brief) {
         add('site_width_m',match.groups.n,match.groups.u,match,chunk.index,'inferred');
         add('site_depth_m',match.groups.d,match.groups.du,match,chunk.index,'inferred');
       }
-      for(const match of text.matchAll(/(?<![\p{L}])(?:دورين|دوران|طابقين|طابقان)(?![\p{L}])/gu))levelCount(2,match);
+      for(const match of text.matchAll(/(?<![\p{L}])(?:دورين|دوران|طابقين|طابقان)(?![\p{L}])/gu))
+        if(!spansWord.test(text.slice(Math.max(0,match.index-30),match.index+match[0].length)))levelCount(2,match);
     }
     for(const match of text.matchAll(new RegExp(sitePair,'giu'))){
       add('site_width_m',match.groups.n,match.groups.u,match,chunk.index,'inferred');

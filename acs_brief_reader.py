@@ -95,9 +95,15 @@ location or adjacency. List each bathroom, toilet and guest washroom as role
 still belongs to the unit of its floor. unit.bedrooms and unit.bathrooms are the
 totals the brief states for that unit (null when not stated). Repeat a program
 on every level it applies to; give each level its own program when the brief
-differs per floor. For a villa or house (one dwelling), set building_type to
-"villa" and give each floor one unit named «الفيلا» holding that floor's rooms;
-a maid's room is role "maid_room" and a driver's room role "driver_room".
+differs per floor. A dwelling that spans floors («دوبلكس», «يمتد على دورين»,
+«يمتد على الدورين», «شقة على دورين», «فيلا دوبلكس») is one dwelling: give it
+one unit with the same name on each floor it occupies, holding that floor's
+rooms, and set "continues_below": true on each of those units above its lowest
+floor (its bedrooms and bathrooms there count that floor's part only). Leave
+continues_below out of every other unit. For a villa or house (one dwelling),
+set building_type to "villa" and give each floor one unit named «الفيلا» holding
+that floor's rooms; a maid's room is role "maid_room" and a driver's room role
+"driver_room".
 
 Pools, gardens, yards, outdoor seating, outdoor dining and walkways go in
 "outdoor", never in rooms. other_requests holds short requests that fit no
@@ -119,6 +125,7 @@ outdoor_dining, equipment, other.
    "footprint":{"width_m":number|null,"depth_m":number|null,"position":position|null}},
  "levels":[{"name":string,"use":"residential"|"parking"|"services"|"other",
    "units":[{"name":string|null,"bedrooms":integer|null,"bathrooms":integer|null,
+     "continues_below":true (only on an upper floor of a dwelling that spans floors),
      "rooms":[{"role":role,"name":string,"count":integer,"width_m":number|null,
        "depth_m":number|null,"approx":boolean,"ensuite":boolean,"note":string|null,
        "basis":"centreline" (only when the brief says so)}]}],
@@ -281,11 +288,16 @@ def validate_program(raw):
                "units": [], "note": _text(level.get("note"), 160, path + ".note")}
         for j, unit in enumerate(units):
             upath = path + ".units[" + str(j + 1) + "]"
-            unit = _obj(unit, ("name", "bedrooms", "bathrooms", "rooms"), upath, required=True)
+            unit = _obj(unit, ("name", "bedrooms", "bathrooms", "rooms", "continues_below"), upath, required=True)
             rooms = _list(unit.get("rooms"), 40, upath + ".rooms")
             kept = {"name": _text(unit.get("name"), 40, upath + ".name"),
                     "bedrooms": _int(unit.get("bedrooms"), 0, 20, upath + ".bedrooms"),
                     "bathrooms": _int(unit.get("bathrooms"), 0, 20, upath + ".bathrooms"), "rooms": []}
+            # Review 95: the upper part of the dwelling of the same name on the floor
+            # below (a duplex). Kept only when true; acs_floor_program.continuations
+            # honours it only when that floor has a unit of exactly this name.
+            if _bool(unit.get("continues_below"), upath + ".continues_below"):
+                kept["continues_below"] = True
             for k, room in enumerate(rooms):
                 rpath = upath + ".rooms[" + str(k + 1) + "]"
                 room = _obj(room, ("role", "name", "count", "width_m", "depth_m", "approx", "ensuite", "note",
@@ -600,10 +612,12 @@ def normalize_reply(raw):
         for unit in level.get("units") if isinstance(level.get("units"), list) else []:
             if not isinstance(unit, dict):
                 continue
-            unit = _keep(unit, ("name", "bedrooms", "bathrooms", "rooms"))
+            unit = _keep(unit, ("name", "bedrooms", "bathrooms", "rooms", "continues_below"))
             for key in ("bedrooms", "bathrooms"):
                 if not (type(unit.get(key)) is int and 0 <= unit[key] <= 20):
                     unit[key] = None
+            if unit.get("continues_below") is not True:
+                unit.pop("continues_below", None)
             rooms = []
             for room in unit.get("rooms") if isinstance(unit.get("rooms"), list) else []:
                 if not isinstance(room, dict):

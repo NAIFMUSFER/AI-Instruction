@@ -285,6 +285,12 @@ def extra_level(low):
     return False
 
 
+# Review 95: «شقة على دورين», «يمتد على دورين»: the floors one dwelling spans (a duplex),
+# not the building's floor count (over normal() text, so «على» reads «علي»).
+# brief-program.mjs (spansWord) reads them alike.
+_SPANS = re.compile(r"(?:شقه|يمتد|تمتد)\s+(?:من|علي)\s+(?:ال)?(?:دورين|دوران|طابقين|طابقان)$")
+
+
 def _levels(reader, stated):
     if "level_count" in stated:
         return
@@ -295,6 +301,8 @@ def _levels(reader, stated):
     found = []
     for pattern, value in _LEVELS_SAID:
         for m in pattern.finditer(sentence):
+            if _SPANS.search(sentence[max(0, m.start() - 30):m.end()]):
+                continue
             n = value if value is not None else _count(m.group("n"))
             if n:
                 found.append((m.start(), m.end(), n))

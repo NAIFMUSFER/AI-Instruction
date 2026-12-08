@@ -3,8 +3,9 @@
 // owner confirms the card. When the read fails or is unavailable, the free
 // local reader («اقرأ الأرقام من وصفي») runs instead with a clear message.
 // All program text is shown with textContent/value only.
-import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,checkProgram,programFields,levelSummary,programKey,clone} from '../core/brief-reader.mjs';
+import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
 import {normalizeNumberText} from '../core/brief-program.mjs';
+import {dwellings} from '../core/floor-program.mjs';
 
 const POLL_MS = 3000;
 // Owner-facing reasons when the service answers without Arabic text.
@@ -126,10 +127,27 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     program.levels.forEach((level, i) => {
       const details = el('details', null, group, 'cw-program-level'); details.open = i === 0;
       const summary = el('summary', null, details); summary.dataset.level = String(i);
-      el('strong', level.name, summary); el('span', ' · ' + levelSummary(level), summary);
+      el('strong', level.name, summary); el('span', ' · ' + levelSummary(level, i, program), summary);
       if (level.note) el('p', level.note, details, 'cw-muted');
       level.units.forEach((unit, u) => {
-        if (level.units.length > 1 || unit.name) el('h5', unit.name || 'الشقة ' + (u + 1), details);
+        const label = () => dwellingLabel(program, i, u) || unit.name || 'الشقة ' + (u + 1);
+        if (level.units.length > 1 || unit.name) headings.push([el('h5', label(), details), label]);
+        // Review 95: the upper part of the unit of the same name on the floor below
+        // (a duplex) is one flat with it; the owner can say so or undo it here.
+        // A villa is one dwelling already (programFields), so it is not asked.
+        const below = i > 0 && unit.name && program.levels[i - 1].units.some(v => v.name === unit.name);
+        if (program.building_type !== 'villa' && (below || unit.continues_below === true)) {
+          const wrap = el('label', null, details, 'cw-check cw-program-check');
+          const joined = el('input', null, wrap); joined.type = 'checkbox'; joined.checked = unit.continues_below === true;
+          joined.dataset.continues = i + ':' + u;
+          joined.addEventListener('change', () => {
+            if (joined.checked) unit.continues_below = true; else delete unit.continues_below;
+            for (const [node, text] of headings) node.textContent = text();
+            refreshSummaries(); renderSummary(null);
+          });
+          wrap.append(' ' + (below ? 'يكمل «' + unit.name + '» في ' + program.levels[i - 1].name + ': شقة واحدة على أكثر من دور'
+            : 'يكمل شقة في الدور الأسفل، ولا شقة فيه بالاسم نفسه؛ فيُحسب شقة مستقلة'));
+        }
         if (unit.bedrooms != null || unit.bathrooms != null)
           el('p', 'المذكور في الوصف: ' + [unit.bedrooms != null ? unit.bedrooms + ' غرف نوم' : null, unit.bathrooms != null ? unit.bathrooms + ' حمامات' : null].filter(Boolean).join('، ') + '.', details, 'cw-muted');
         const list = el('ul', null, details, 'cw-program-rooms');
@@ -177,7 +195,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     }
   }
 
-  let checksBox = null, summaries = [];
+  let checksBox = null, summaries = [], headings = [];
   function refreshChecks() {
     if (!checksBox) return;
     checksBox.replaceChildren();
@@ -193,7 +211,7 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
   function refreshSummaries() {
     for (const summary of root.querySelectorAll('#cwProgramCard summary[data-level]')) {
       const level = program.levels[Number(summary.dataset.level)];
-      if (level) summary.lastChild.textContent = ' · ' + levelSummary(level);
+      if (level) summary.lastChild.textContent = ' · ' + levelSummary(level, Number(summary.dataset.level), program);
     }
   }
 
@@ -202,15 +220,21 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     const site = program.site, rows = [];
     if (site.width_m != null && site.depth_m != null) rows.push('الأرض ' + site.width_m + ' × ' + site.depth_m + ' م' + (site.street_sides.length ? '، الشارع من ' + site.street_sides.map(s => SIDE_AR[s]).join(' و') : ''));
     if (site.footprint.width_m != null && site.footprint.depth_m != null) rows.push('المبنى ' + site.footprint.width_m + ' × ' + site.footprint.depth_m + ' م');
-    for (const level of program.levels) rows.push(level.name + ': ' + levelSummary(level));
+    program.levels.forEach((level, i) => rows.push(level.name + ': ' + levelSummary(level, i, program)));
+    // Review 95: a dwelling over several floors is one flat in the total.
+    const homes = dwellings(program);
+    if (homes.some(parts => parts.length > 1)) rows.push('إجمالي الشقق: ' + homes.length);
     if (program.parking.count != null) rows.push('المواقف: ' + program.parking.count);
     if (!rows.length) return;
-    const list = el('ul', null, box, 'cw-program-summary'); list.id = 'cwProgramSummary';
+    // Without a box: the card's summary again, after the owner changed which flats are one.
+    const list = box ? el('ul', null, box, 'cw-program-summary') : card.querySelector('#cwProgramSummary');
+    if (!list) return;
+    list.id = 'cwProgramSummary'; list.replaceChildren();
     for (const text of rows) el('li', text, list);
   }
 
   function render() {
-    card.replaceChildren(); sync();
+    card.replaceChildren(); sync(); headings = [];
     if (!program) return;
     const head = el('div', null, card, 'cw-program-head');
     el('h3', 'فهمنا من وصفك:', head).id = 'cwProgramTitle';
