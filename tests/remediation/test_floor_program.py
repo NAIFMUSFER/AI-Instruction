@@ -66,6 +66,29 @@ def rows():
     return base_rows() + F.requirement_rows(program())
 
 
+# Owner 2026-12-08 («If I specify a kitchen as 5.75 × 5.50 m, I expect those exact
+# dimensions»): an exact stated size is kept only with both sides within ±0.05 m
+# (acs_brief_check.LENGTH_TOL). The hand-drawn owner model keeps each size's AREA within
+# the program tolerance but draws five of them with other sides (the majlis 4.2 × 4.3 m
+# clear for 4 × 4.5 m, the kitchen 2.9 × 4.4 m for 3.4 × 4 m, …), so a saved plan offers
+# each as «مقاس مقترح» and approval waits for the owner's decision.
+DRAWN_OFF = ['program-size-l0-bedroom', 'program-size-l0-dining', 'program-size-l0-kitchen',
+             'program-size-l0-majlis', 'program-size-l1-bedroom']
+
+
+def kept_program():
+    """The owner's program with each stated size as the owner model draws it (clear), so
+    that model keeps every stated size exactly."""
+    prog = program()
+    for row in F.size_proposals(owner_model(), prog, rows()):
+        level = prog['levels'][row['level']]
+        for unit in level['units']:
+            for r in unit['rooms']:
+                if r['role'] == row['family'] and [r['width_m'], r['depth_m']] == row['sides']:
+                    r['width_m'], r['depth_m'] = row['proposed']
+    return B.validate_program(prog)
+
+
 def rules(prog=None, plot=None):
     return P.resolve(plot or PLOT, BRIEF, rows(), 'A', program=prog or program())
 
@@ -333,9 +356,14 @@ class Generation(unittest.TestCase):
         self.assertEqual(view['brief_program'], program())
         self.assertEqual([c[0] for c in provider.calls], ['plan_chunk'] * 3 + ['repair'] + ['detail'] * 3)
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
-        self.assertEqual({f['code'] for f in blocking}, {'ROOM_NO_EXTERIOR_WINDOW'})
-        self.assertTrue({tuple(f['room_ref']) for f in blocking} <= INNER_ROOMS, blocking)
-        self.assertTrue(all(f['accept_room'] == 'أقبل غرفة بلا نافذة' for f in blocking))
+        windows = [f for f in blocking if f['code'] == 'ROOM_NO_EXTERIOR_WINDOW']
+        sizes = [f for f in blocking if f['code'] != 'ROOM_NO_EXTERIOR_WINDOW']
+        # The sizes the plan does not keep exactly (DRAWN_OFF) wait for the owner as «مقاس مقترح».
+        self.assertEqual(sorted(f['requirement_id'] for f in sizes), DRAWN_OFF)
+        self.assertEqual({(f['code'], f['room_size'], f['accept_design_value']) for f in sizes},
+                         {('REQUIREMENT_MISMATCH', 'proposed', True)})
+        self.assertTrue(windows and {tuple(f['room_ref']) for f in windows} <= INNER_ROOMS, windows)
+        self.assertTrue(all(f['accept_room'] == 'أقبل غرفة بلا نافذة' for f in windows))
 
 
 class FreeSizeFit(unittest.TestCase):
@@ -881,19 +909,35 @@ class ProposedSizes(unittest.TestCase):
     def test_the_rows_name_each_size_and_the_program_check_leaves_them_to_the_rows(self):
         model = owner_variant(undersized)
         rows_ = F.size_proposals(model, program(), rows())
+        self.assertEqual(sorted(r['id'] for r in rows_), sorted(DRAWN_OFF + ['program-size-l0-living']))
+        mine = [r for r in rows_ if r['id'] in ('program-size-l0-majlis', 'program-size-l0-living')]
         self.assertEqual([(r['id'], r['label'], r['sides'], r['basis'], r['proposed'], r['level'], r['count'])
-                          for r in rows_],
+                          for r in mine],
                          [('program-size-l0-majlis', 'مقاس «مجلس الضيوف»', [4, 4.5], 'clear', [3.0, 4.2], 0, 1),
                           ('program-size-l0-living', 'مقاس «الصالة العائلية»', [4.2, 4.8], 'clear', [4.2, 6.1], 0, 1)])
-        self.assertEqual([r['proposed_reason'] for r in rows_], [F.SMALLER, F.LARGER])
+        self.assertEqual([r['proposed_reason'] for r in mine], [F.SMALLER, F.LARGER])
         self.assertTrue(all(r['metric'] == 'stated_room_size_m' and r['source_id'] == F.SOURCE_ID for r in rows_))
-        self.assertEqual(F.size_proposals(owner_model(), program(), rows()), [], 'every size kept: nothing proposed')
+        self.assertEqual(F.size_proposals(owner_model(), kept_program(), rows()), [], 'every size kept: nothing proposed')
         blocking, _ = F.check(model, program(), rows())
         self.assertEqual(sorted(i['room_ref'][1] for i in blocking if i['code'] == 'PROGRAM_ROOM_SIZE_OFF'),
                          ['level_0_living', 'level_0_majlis'])
         blocking, _ = F.check(model, program(), rows() + rows_)
         self.assertFalse([i for i in blocking if i['code'].startswith('PROGRAM_ROOM_SIZE')], 'the rows hold them now')
         self.assertEqual(F.size_proposals(model, program(), rows() + rows_), [], 'never proposed twice')
+
+    def test_an_exact_size_is_kept_only_within_five_centimetres_a_side(self):
+        """Owner 2026-12-08: «If I specify a kitchen as 5.75 × 5.50 m, I expect those exact
+        dimensions between the finished inside faces of the walls.» A kitchen drawn 5.55 × 5.30 m
+        clear is 7 % smaller (inside the old area tolerance, so it passed without a word); it is
+        now proposed. «نحو 5.75 × 5.50» keeps the area tolerance."""
+        kitchen = {'role': 'kitchen', 'name': 'مطبخ', 'w': 5.75, 'd': 5.5, 'approx': False, 'basis': 'clear'}
+        off = lambda w, d: (w * d - 5.75 * 5.5) / (5.75 * 5.5)
+        for built, kept in (((5.75, 5.5), True), ((5.5, 5.75), True), ((5.79, 5.46), True),
+                            ((5.55, 5.3), False), ((5.75, 5.4), False), ((6.4, 4.94), False)):
+            self.assertEqual(F._kept(kitchen, off(*built), built), kept, built)
+        about = dict(kitchen, approx=True)
+        self.assertTrue(F._kept(about, off(5.55, 5.3), (5.55, 5.3)), '«نحو»: within the area tolerance')
+        self.assertFalse(F._kept(about, off(4.5, 4.5), (4.5, 4.5)), '«نحو»: beyond it')
 
     def test_rooms_of_one_stated_size_drawn_at_two_sizes_are_proposed_together(self):
         """Launch test round 2 (A-102): the two «غرفة نوم للأبناء» (3.2 × 3.5 each) drawn 3.3 × 2.2
@@ -902,7 +946,7 @@ class ProposedSizes(unittest.TestCase):
         model = owner_model()
         kids = {r['id']: r for r in model['floors']['level_0']['rooms'] if r['id'].startswith('level_0_kid')}
         kids['level_0_kid_1']['rect'][2:], kids['level_0_kid_2']['rect'][2:] = [3.5, 2.4], [3.3, 2.4]
-        row = next(r for r in F.size_proposals(model, program(), rows()) if r['id'] == 'program-size-l0-bedroom')
+        row = next(r for r in F.size_proposals(model, program(), rows()) if r['sides'] == [3.2, 3.5])
         self.assertEqual((row['sides'], row['count'], row['proposed'], row['proposed_also'], row['proposed_reason']),
                          ([3.2, 3.5], 2, [3.1, 2.2], [[3.3, 2.2]], F.SMALLER))
         import acs_brief_check as BC
@@ -932,21 +976,22 @@ class ProposedSizes(unittest.TestCase):
             # The same paid calls as a plan that keeps its sizes: one repair carried the two sizes.
             self.assertEqual([c[0] for c in provider.calls], ['plan_chunk'] * 3 + ['repair'] + ['detail'] * 3)
             proposed = {r['id']: r for r in view['requirements'] if r.get('metric') == 'stated_room_size_m'}
-            self.assertEqual(sorted(proposed), ['program-size-l0-living', 'program-size-l0-majlis'])
+            self.assertEqual(sorted(proposed), sorted(DRAWN_OFF + ['program-size-l0-living']))
             sized = [f for f in view['review_findings'] if f['requirement_id'] in proposed]
             self.assertEqual([(f['code'], f['room_size'], f['accept_design_value']) for f in sized],
-                             [('REQUIREMENT_MISMATCH', 'proposed', True)] * 2)
+                             [('REQUIREMENT_MISMATCH', 'proposed', True)] * len(proposed))
             majlis = next(f['message'] for f in sized if f['requirement_id'] == 'program-size-l0-majlis')
             self.assertIn('مقاس مقترح — مقاس «مجلس الضيوف»: طلبتَ 4 × 4.5 م صافٍ بين الوجوه الداخلية للجدران في الدور '
                           'الأرضي، وفي التصميم «مجلس الضيوف» 4.2 × 3 م صافيًا (4.4 × 3.2 م على المحاور).', majlis)
             self.assertIn('المقترح 3 × 4.2 م صافٍ بين الوجوه الداخلية للجدران. السبب: ' + F.SMALLER, majlis)
             self.assertFalse([f for f in view['review_findings'] if f['code'].startswith('PROGRAM_ROOM_SIZE')])
-            for rid in ('program-size-l0-majlis', 'program-size-l0-living'):
+            for rid in sorted(proposed):
                 S.accept_design_value(store, PROJECT, ACTOR, {'action': 'accept_design_value', 'confirmed': True,
                                                              'expected_head': S.view(store, PROJECT, ACTOR)['revision_id'],
                                                              'requirement_id': rid})
             after = S.view(store, PROJECT, ACTOR)
-        accepted = {r['id']: r for r in after['requirements'] if r.get('metric') == 'stated_room_size_m'}
+        accepted = {r['id']: r for r in after['requirements'] if r.get('metric') == 'stated_room_size_m'
+                    and r['id'] in ('program-size-l0-majlis', 'program-size-l0-living')}
         self.assertEqual({k: (r['sides'], 'proposed' in r, r['source_id']) for k, r in accepted.items()},
                          {'program-size-l0-majlis': ([3.0, 4.2], False, 'review:owner'),
                           'program-size-l0-living': ([4.2, 6.1], False, 'review:owner')})
@@ -973,8 +1018,11 @@ class FallbackProposes(unittest.TestCase):
         requirements += F.requirement_rows(prog)
         building = propose(prog, BRIEF, requirements, P.resolve(PLOT, BRIEF, requirements, 'A', program=prog))
         proposed = F.size_proposals(building, prog, requirements)
+        # The 6 x 6 m bedrooms are laid out 7.7 x 3.77 m and 9.5 x 3.25 m clear: within the area
+        # tolerance, not the size he gave (owner 2026-12-08), so they are proposed too.
         self.assertEqual([(r['label'], r['sides'], r['proposed_reason']) for r in proposed],
-                         [('مقاس «صالة»', [8, 9], F.SMALLER)])
+                         [('مقاس «صالة»', [8, 9], F.SMALLER), ('مقاس «جناح»', [6, 6], F.SMALLER),
+                          ('مقاس «غرفة نوم»', [6, 6], F.SMALLER)])
         living = next(r for r in building['floors']['level_1']['rooms'] if r['role'] == 'living')
         clear = (living['rect'][2] - 0.2) * (living['rect'][3] - 0.2)
         self.assertLess(clear, 72 * 0.8, 'reduced beyond the tolerance, so it waits for the owner')
