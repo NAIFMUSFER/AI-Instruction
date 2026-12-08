@@ -204,8 +204,9 @@ const cases = [
       [['level_count',3,'أرضي وأول وثانٍ'],['site_width_m',20,'عرض الواجهة الشمالية ٢٠ م'],['site_depth_m',25,'عمق الأرض ٢٥ م']]);
     // Its room sizes are read too, each with its own words (owner launch test 2026-12-02, A-1),
     // as acs_brief_check reads them (test_stated_room_sizes.mjs holds the two readers equal).
-    assert.deepEqual(a.candidates.filter(r=>r.metric==='stated_room_size_m').map(r=>r.evidence).slice(0,4),
-      ['مجلس الضيوف ٤ × ٤٫٥','الصالة العائلية ٤٫٢ × ٤٫٨','المطبخ الرئيسي ٣٫٤ × ٤','غرفة النوم الرئيسية ٣٫٨ × ٤']);
+    // «السفرة ٣ × ٣٫٤» is the owner's dining room (owner 2026-12-08, Saudi words), read since #380.
+    assert.deepEqual(a.candidates.filter(r=>r.metric==='stated_room_size_m').map(r=>r.evidence).slice(0,5),
+      ['مجلس الضيوف ٤ × ٤٫٥','الصالة العائلية ٤٫٢ × ٤٫٨','السفرة ٣ × ٣٫٤','المطبخ الرئيسي ٣٫٤ × ٤','غرفة النوم الرئيسية ٣٫٨ × ٤']);
     assert.equal(a.site_area_m2.value,500);assert.equal(a.site_area_m2.matches,true);
     assert.equal(a.questions.length,2,'only the approximate building block and a per-floor count are questioned');
     evidence(buildBriefProgram(form(owner)));
