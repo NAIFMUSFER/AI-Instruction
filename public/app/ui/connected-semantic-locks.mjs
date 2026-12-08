@@ -353,9 +353,9 @@ function render() {
   const count = lockedSelectors().length;
   if (!selectedPacket) message.textContent = 'لا توجد نسخة مخطط قابلة لقراءة الأقفال.';
   else if (!targets.length) message.textContent = 'لا توجد عناصر داخلية محددة يمكن قفلها في هذه النسخة.';
-  else if (!onHead) message.textContent = `هذه نسخة تاريخية للقراءة فقط. الأقفال الدقيقة المحفوظة فيها: ${count}. استعدها كمسودة جديدة قبل التعديل.`;
+  else if (!onHead) message.textContent = `هذه نسخة سابقة للقراءة فقط. الأقفال المحفوظة فيها: ${count}. استعدها كمسودة جديدة قبل التعديل.`;
   else if (wholeLocked && scope?.properties && !isLocked) message.textContent = 'العنصر مقفل بالكامل. حفظ النطاق المحدد سيستبدل القفل الكامل بقفل أضيق على الخصائص المختارة.';
-  else message.textContent = `الأقفال الدقيقة المحفوظة في النسخة الحالية: ${count}. اختر قفل العنصر كاملًا أو نطاقًا محددًا؛ الخادم يفرض القفل على النموذج القانوني.`;
+  else message.textContent = `الأقفال المحفوظة في النسخة الحالية: ${count}. القفل يُحفظ في التصميم نفسه، فيبقى مع كل مسودة جديدة ولا يتجاوزه أي تعديل.`;
 }
 
 function ensurePanel() {
@@ -366,10 +366,10 @@ function ensurePanel() {
   panel.id = 'cwSemanticLocks';
   panel.className = 'cw-semantic-locks';
   const title = document.createElement('h3');
-  title.textContent = 'أقفال العناصر الدقيقة';
+  title.textContent = 'قفل عنصر حتى لا يتغيّر';
   const help = document.createElement('p');
   help.className = 'cw-muted';
-  help.textContent = 'اختر عنصرًا محفوظًا في المخطط ثم حدّد ما تريد تثبيته: العنصر كاملًا، موضعه، أبعاده، اتجاهه أو نوعه عندما يدعم العنصر ذلك.';
+  help.textContent = 'اختر بابًا أو نافذة أو عنصرًا آخر في المخطط، ثم حدّد ما تريد تثبيته منه: كله، أو موضعه، أو أبعاده، أو اتجاهه، أو نوعه حين يقبل العنصر ذلك. أي تعديل لاحق، بالكتابة أو بالذكاء الاصطناعي أو يدويًا، يغيّر ما قفلته يُرفض، ويبقى العنصر كما هو.';
   const label = document.createElement('label');
   label.htmlFor = 'cwSemanticLockTarget';
   label.textContent = 'العنصر في المخطط';
