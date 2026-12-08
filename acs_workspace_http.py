@@ -1145,6 +1145,8 @@ class WorkspaceMiddleware:
                 result = await asyncio.to_thread(SERVICE.clear_sizes_version, store, project_id, actor_id, command)
             elif action == "close_voids":
                 result = await asyncio.to_thread(SERVICE.close_voids_version, store, project_id, actor_id, command)
+            elif action == "ensuite_version":
+                result = await asyncio.to_thread(SERVICE.ensuite_version, store, project_id, actor_id, command)
             elif action == "artifact":
                 result = await asyncio.to_thread(SERVICE.isolated_artifact, store, project_id, actor_id, command)
                 if command.get("layout") == "legacy":

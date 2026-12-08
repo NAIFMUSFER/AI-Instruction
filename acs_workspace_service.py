@@ -980,6 +980,10 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
             name_flats(candidate)
         from acs_plan_voids import close_voids
         candidate, _ = close_voids(candidate, requirements, brief)
+        # Owner 2026-12-08: a bedroom facing a bathroom across a corridor's end gets it
+        # as its own while the confirmed en-suite count is short (acs_ensuite_repair).
+        from acs_ensuite_repair import pull_ensuite
+        candidate, _ = pull_ensuite(candidate, requirements, brief)
     _reject_provider_authority_changes({}, candidate)
     return {"building": candidate, "provider_calls": budget["used"], "stage": "PLAN_DRAFT"}
 
@@ -1419,6 +1423,44 @@ def close_voids_version(store, project_id, actor_id, command):
             raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: تحويل الفراغات يغيّر دورًا فيه فراغ مقفل.")
         raise
     result = _view_result(ws, "close_voids", revision.id, reference_revision_id=expected)
+    result["edit_notes"] = notes
+    warnings = added_findings(ws.review(expected), ws.review(revision.id))
+    if warnings:
+        result["edit_warnings"] = warnings
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
+def ensuite_version(store, project_id, actor_id, command):
+    """«اجعل للغرفة حمامًا خاصًّا» (owner, 2026-12-08): a new version of the head in
+    which a bedroom with no private bathroom gets the bathroom it faces across the
+    end of a corridor as its own, as a new generation now does (acs_ensuite_repair).
+    No provider call; no stated size and no locked room changes; the head and every
+    stored version keep their geometry. The new version is reviewed like any other."""
+    command = checked_command(command, {"expected_head"})
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التعديل.")
+    before = ws.get(expected)
+    requirements = json.loads(before.requirements_json)
+    from acs_ensuite_repair import pull_ensuite
+    candidate, notes = pull_ensuite(before.model, requirements, before.brief, locked=before.locked_rooms,
+                                    disclose=False)
+    if not notes:
+        raise PlanError("PLAN_ENSUITE_NOT_FOUND",
+                        "لم يتغير شيء: لا يوجد في هذه النسخة حمام يقابل غرفة نوم عبر نهاية ممر يمكن جعله خاصًّا "
+                        "بها دون تغيير مقاس ذكرته أو غرفة مقفلة أو إضافة ملاحظة جديدة. اكتب طلبك في المحادثة، "
+                        "مثل: «اجعل باب حمام الغرفة الرئيسية من داخل الغرفة».")
+    candidate = carry_roof_for_admission(before.model, candidate)
+    try:
+        revision = ws.propose(candidate, brief=before.brief, requirements=requirements, expected_head=expected,
+                              note=("حمام خاص للغرفة: " + " ".join(notes))[:1000])
+    except PlanError as exc:
+        if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
+            raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
+        raise
+    result = _view_result(ws, "ensuite_version", revision.id, reference_revision_id=expected)
     result["edit_notes"] = notes
     warnings = added_findings(ws.review(expected), ws.review(revision.id))
     if warnings:
