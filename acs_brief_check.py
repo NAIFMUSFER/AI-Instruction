@@ -75,7 +75,8 @@ _WORD = "|".join(sorted(_WORDS, key=len, reverse=True))
 COUNT = r"(?P<n>\d{1,3}|" + _WORD + r")"
 _B = r"(?<![\w.])"          # no letter, digit or decimal point before
 _E = r"(?![\w])"
-_BY = r"\s*(?:م(?:تر)?\s*)?[×xX*]\s*"
+# «5 × 6»، «5x6 م»، and the spoken «5 في 6» (review of the intent research, 2026-12-08).
+_BY = r"(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s*|\s+(?:م(?:تر)?\s+)?في\s+)"
 _TAIL = r"[^\s،.؛:()]*"
 # Words that rule an item out, as the owner writes them, over plain() text: «بدون»,
 # «بلا», «لا», «من غير», and the Saudi forms «ما أبي/أبغى/نبي/نبغى/نحتاج/نريد»,
@@ -107,12 +108,14 @@ def _pair(a, b):
 
 
 # ── the vocabulary of rooms ─────────────────────────────────────────────────
+_DINING = r"طعام|مقلط|(?<![^\sو])(?:ال)?سفره"
 # family: (roles, Arabic name words in a room's own name, label)
 FAMILIES = {
     "bedroom": ({"bedroom", "master_bedroom", "guest_bedroom", "master"}, r"غرف\S*\s+(?:ال)?نوم|(?:^|\s)(?:ال)?نوم(?:\s|$)", "غرف النوم"),
     "majlis": ({"majlis"}, r"مجلس|مجالس", "المجلس"),
-    "dining": ({"dining"}, r"طعام", "غرفة الطعام"),
-    "living": ({"living", "family", "family_living", "living_room"}, r"صال[هت](?!\s+(?:ال)?طعام)|معيش", "الصالة"),
+    # «المقلط» (the guests' dining room beside the majlis) and «السفرة» are the Saudi words.
+    "dining": ({"dining"}, _DINING, "غرفة الطعام"),
+    "living": ({"living", "family", "family_living", "living_room"}, r"صال[هت](?!\s+(?:ال)?(?:طعام|سفره))|معيش", "الصالة"),
     "kitchen": ({"kitchen"}, r"مطبخ|مطابخ", "المطبخ"),
     "maid_room": ({"maid_room"}, r"خادم", "غرفة الخادمة"),
     "driver_room": ({"driver_room"}, r"سائق", "غرفة السائق"),
@@ -131,7 +134,7 @@ _SIZE_NAMES = (
     ("maid_room", r"غرفه\s+(?:ال)?خادمه", False),
     ("driver_room", r"غرفه\s+(?:ال)?سائق", False),
     ("majlis", r"(?:ال)?مجلس(?:\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?", False),
-    ("dining", r"(?:غرفه\s+|صاله\s+)?(?:ال)?طعام", False),
+    ("dining", r"(?:غرفه\s+|صاله\s+)?(?:ال)?(?:طعام|سفره)|(?:ال)?مقلط(?:\s+(?:ال)?(?:رجال|نساء|ضيوف))?", False),
     ("living", r"(?:ال)?صاله(?:\s+(?:ال)?(?:عائليه|معيشه))?|(?:ال)?معيشه", False),
     ("kitchen", r"(?:ال)?مطبخ", False),
     ("laundry", r"(?:غرفه\s+)?(?:ال)?غسيل", False),
@@ -770,7 +773,7 @@ def in_family(room, family, master=False):
     # A room's own role decides; its name only when it has no role of its own
     # («ممر النوم» is a corridor, not a bedroom).
     member = role in roles or (role in _UNNAMED_ROLES and bool(re.search(words, name)))
-    if family == "living" and re.search(r"طعام", name) and role != "living":
+    if family == "living" and re.search(_DINING, name) and role != "living":
         member = False
     if member and master:
         return role in ("master_bedroom", "master") or bool(re.search(_MASTER, name))

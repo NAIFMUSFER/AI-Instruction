@@ -228,6 +228,7 @@ function qualifiedQuestion(text,quote){
 
 // ── stated room sizes (A-1) ─────────────────────────────────────────────────
 // The room names of acs_brief_check._SIZE_NAMES, most specific first: (role, pattern).
+// «المقلط» and «السفرة» are dining rooms; «5 في 6» is a size (acs_brief_check._BY).
 const TA = '[ةه]';
 const SIZE_NAMES = [
   ['master_bedroom', `غرف\\S*\\s+(?:ال)?نوم\\s+(?:ال)?(?:ماستر|رئيسي\\S*)|(?:ال)?ماستر|(?:ال)?جناح\\s+(?:ال)?رئيسي\\S*`],
@@ -235,14 +236,14 @@ const SIZE_NAMES = [
   ['maid_room', `غرف${TA}\\s+(?:ال)?خادم${TA}`],
   ['driver_room', `غرف${TA}\\s+(?:ال)?سائق`],
   ['majlis', `(?:ال)?مجلس(?:\\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?`],
-  ['dining', `(?:غرف${TA}\\s+|صال${TA}\\s+)?(?:ال)?طعام`],
+  ['dining', `(?:غرف${TA}\\s+|صال${TA}\\s+)?(?:ال)?(?:طعام|سفر${TA})|(?:ال)?مقلط(?:\\s+(?:ال)?(?:رجال|نساء|ضيوف))?`],
   ['living', `(?:ال)?صال${TA}(?:\\s+(?:ال)?(?:عائلي${TA}|معيش${TA}))?|(?:ال)?معيش${TA}`],
   ['kitchen', `(?:ال)?مطبخ`],
   ['laundry', `(?:غرف${TA}\\s+)?(?:ال)?غسيل`],
   ['dressing', `(?:غرف${TA}\\s+)?(?:ال)?ملابس`],
 ];
 const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})`
-  + `(?<gap>[^0-9\\n.،؛:]{0,24}?)(?<a>${N})\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*(?<b>${N})(?![0-9.])`, 'gu');
+  + `(?<gap>[^0-9\\n.،؛:]{0,24}?)(?<a>${N})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${N})(?![0-9.])`, 'gu');
 const SIZE_COUNT_WORDS = {...bedroomWords, واحد:1, واحدة:1, واحده:1, اثنان:2, اثنين:2, اثنتان:2, اثنتين:2,
   ثلاثه:3, اربعه:4, خمسه:5, سته:6, سبعه:7, ثمانيه:8, تسعه:9, عشره:10};
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');

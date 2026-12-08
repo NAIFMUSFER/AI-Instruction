@@ -489,5 +489,45 @@ class Workspace(_Service):
         self.assertEqual(len([f for f in kept["review_findings"] if f.get("room_size") == "proposed"]), 6)
 
 
+class SaudiWords(unittest.TestCase):
+    """Research on reading the owner without guessing (2026-12-08): «المقلط» (the guests'
+    dining room beside the majlis) and «السفرة» are dining rooms, and «5 في 6» is a size.
+    Before, «مقلط 4×5 م» and «مقلط رجال 4 في 5» read no size, so the review never held
+    the design to them."""
+
+    def sizes(self, text):
+        return [(r["family"], r["sides"], r["evidence"]) for r in BC.extract(text)
+                if r["metric"] == "stated_room_size_m"]
+
+    def test_the_dining_words_are_read(self):
+        self.assertEqual(self.sizes("فيلا دورين فيها مجلس 5×6 م ومقلط 4×5 م ومطبخ 4×4 م"),
+                         [("majlis", [5.0, 6.0], "مجلس 5×6"), ("dining", [4.0, 5.0], "ومقلط 4×5"),
+                          ("kitchen", [4.0, 4.0], "ومطبخ 4×4")])
+        self.assertEqual(self.sizes("سفرة 4×5 م"), [("dining", [4.0, 5.0], "سفرة 4×5")])
+        self.assertEqual(self.sizes("مقلط الرجال ٤ × ٥ م"), [("dining", [4.0, 5.0], "مقلط الرجال ٤ × ٥")])
+
+    def test_a_size_said_with_fi(self):
+        self.assertEqual(self.sizes("مقلط رجال 4 في 5"), [("dining", [4.0, 5.0], "مقلط رجال 4 في 5")])
+        self.assertEqual(self.sizes("المجلس ٥ في ٦ والسفرة ٤ م في ٤"),
+                         [("majlis", [5.0, 6.0], "المجلس ٥ في ٦"), ("dining", [4.0, 4.0], "والسفرة ٤ م في ٤")])
+        # «في» before a place is not a size.
+        self.assertEqual(self.sizes("غرف النوم 3 في الدور الأول"), [])
+
+    def test_a_dining_room_named_so_is_not_the_living_room(self):
+        self.assertTrue(BC.in_family({"role": "", "name": "المقلط"}, "dining"))
+        self.assertTrue(BC.in_family({"role": "", "name": "السفرة"}, "dining"))
+        self.assertFalse(BC.in_family({"role": "", "name": "صالة السفرة"}, "living"))
+        self.assertTrue(BC.in_family({"role": "", "name": "صالة السفرة"}, "dining"))
+        self.assertFalse(BC.in_family({"role": "", "name": "مسفرة"}, "dining"), "a word that only holds the letters")
+
+    def test_a_chat_edit_said_with_fi_follows_the_size(self):
+        brief = "فيلا: مجلس 5 × 6 م"
+        reqs = [r for r in BC.extract(brief) if r["metric"] == "stated_room_size_m"]
+        model = {"floors": {"level_0": {"rooms": []}}, "levels": [{"template": "level_0"}]}
+        _, now, changes = BC.follow_chat_request(model, model, brief, reqs, "كبّر المجلس الى 6 في 7")
+        self.assertEqual([r["sides"] for r in now if r["metric"] == "stated_room_size_m"], [[6.0, 7.0]])
+        self.assertTrue(changes)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
