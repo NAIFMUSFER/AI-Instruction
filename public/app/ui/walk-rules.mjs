@@ -77,3 +77,14 @@ export function viewLight(at, storeys) {
     && (s.rects || []).some(([x0, z0, x1, z1]) => at.x >= x0 && at.x <= x1 && at.z >= z0 && at.z <= z1));
   return inside ? 'room' : 'sky';
 }
+
+/* The top of the room the interior view frames (live, 2026-12-08, the owner's warehouse). A room
+   is as tall as what is drawn in it, so an open zone with nothing in it (no walls, no racks) was
+   only its floor slab, and the eye stood 0.25 m above it, with the lamp on the floor. A room
+   lower than a person takes its storey's top instead, when the storey stands a person's height
+   above it: the eye 1.6 m up and the lamp under the storey's top, as in every walled room. */
+export const PERSON_HEIGHT = 1.8;
+export function interiorTop(minY, maxY, storeyTop) {
+  return maxY - minY < PERSON_HEIGHT && Number.isFinite(storeyTop) && storeyTop - maxY >= PERSON_HEIGHT
+    ? storeyTop : maxY;
+}
