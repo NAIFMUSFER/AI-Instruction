@@ -11,7 +11,7 @@ import {createStaging} from '../render/staging.mjs';
 // Launch round 4: the walks' one pace and one Esc (L4-5), the visitor's tap rule for a room's
 // card (room tap), and the clear size the card shows, as the visitor's card shows it.
 import {createTapTracker} from './tap-gesture.mjs';
-import {WALK_SPEED,walkEscape,walkHeading,viewLight} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading,viewLight,interiorTop} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
@@ -1453,7 +1453,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     }
     if(name==='interior'){
       const room=chosenRoom();if(!room){showInfo('لم يُحدّد الملف فراغًا صالحًا لكاميرا داخلية.','اختر عنصرًا أو استخدم القص.');return;}
-      framedBounds=null;const r=room.box,rs=r.getSize(new THREE.Vector3());target=r.getCenter(new THREE.Vector3());target.y=r.min.y+Math.min(1.45,Math.max(.2,rs.y*.5));
+      framedBounds=null;const r=room.box.clone();r.max.y=interiorTop(r.min.y,r.max.y,levels.get(room.identity.level)?.max.y);const rs=r.getSize(new THREE.Vector3());target=r.getCenter(new THREE.Vector3());target.y=r.min.y+Math.min(1.45,Math.max(.2,rs.y*.5));
       const eye=r.min.y+Math.min(1.6,Math.max(.25,rs.y*.6)),inside=obstacles.filter(row=>row.level===room.identity.level&&row.box.intersectsBox(r));
       let best=null;
       for(const [fx,fz]of [[.16,.16],[.84,.16],[.16,.84],[.84,.84],[.5,.16],[.5,.84],[.16,.5],[.84,.5]]){
