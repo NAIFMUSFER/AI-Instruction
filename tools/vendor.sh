@@ -69,10 +69,12 @@ must=(
   "$VEN/three@$THREE/examples/jsm/shaders/GTAOShader.js"
   "$VEN/three@$THREE/examples/jsm/shaders/PoissonDenoiseShader.js"
   "$VEN/three@$THREE/examples/jsm/math/SimplexNoise.js"
+  "$VEN/three@$THREE/examples/jsm/loaders/GLTFLoader.js"
+  "$VEN/three@$THREE/examples/jsm/utils/BufferGeometryUtils.js"
   "$VEN/pdfjs@$PDFJS/pdf.min.mjs"
   "$VEN/pdfjs@$PDFJS/pdf.worker.min.mjs"
 )
-EXPECTED_VENDORED=21
+EXPECTED_VENDORED=23  # +2 (2026-12-08): the glTF reader of the real furniture pieces
 [ "${#must[@]}" -eq "$EXPECTED_VENDORED" ] || {
   echo "✗ vendored-file list has ${#must[@]} entries, expected $EXPECTED_VENDORED"
   echo "  حدّث EXPECTED_VENDORED عمداً — القائمة المتقلّصة هي كيف يصير أصلٌ ناقصٌ"

@@ -107,6 +107,7 @@ jobs:
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_brief_requirements.py \
+                   tests/remediation/test_brief_reader.py \
                    tests/remediation/test_dock_count_by_use.py \
                    tests/remediation/test_room_count_chat.py \
                    tests/remediation/test_review_plain_words.py \
@@ -970,6 +971,7 @@ jobs:
           python tools/build_runtime_browser.py
           python tools/build_pbr_browser.py
           python tools/build_surface_textures.py --check
+          python tools/build_furniture_models.py --check
           python tools/build_docs_browser.py
           git diff --exit-code -- public/app/generated/requirement-metrics.mjs public/app/generated/bim.js public/app/generated/runtime.js public/app/generated/pbr.js public/app/generated/pbr-bridge.js public/app/generated/docs.js public/app/styles/app.css public/index.html
       - name: Revision races and Arabic frontend contracts
@@ -997,6 +999,7 @@ jobs:
             tests/remediation/test_warehouse_brief_docks.mjs \
             tests/remediation/test_dock_words.mjs \
             tests/remediation/test_brief_clauses.mjs \
+            tests/remediation/test_brief_reader_ui.mjs \
             tests/remediation/test_context_object_controls.mjs \
             tests/remediation/test_guest_import_wait.cjs \
             tests/remediation/test_guest_recovery_writes.cjs \
@@ -1020,6 +1023,7 @@ jobs:
             tests/remediation/test_room_light.mjs \
             tests/remediation/test_walk_stairs.mjs \
             tests/remediation/test_staging.mjs \
+            tests/remediation/test_furniture_models.mjs \
             tests/remediation/test_guest_views.mjs \
             tests/remediation/test_tap_gesture.mjs \
             tests/remediation/test_r4_viewers.mjs \
@@ -1050,6 +1054,7 @@ jobs:
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
+            tests/remediation/test_pwa_install.cjs \
             tests/remediation/test_free_draft_honesty_browser.cjs \
             tests/remediation/test_guest_walk.cjs \
             tests/remediation/test_guest_staging_browser.cjs \

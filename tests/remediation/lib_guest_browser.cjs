@@ -5,7 +5,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
 const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8'))[1];
-const MIME={'.jpg':'image/jpeg','.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.usdz':'model/vnd.usdz+zip'};
+const MIME={'.jpg':'image/jpeg','.svg':'image/svg+xml','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.usdz':'model/vnd.usdz+zip','.glb':'model/gltf-binary'};
 const SIZES=[
  {name:'phone',viewport:{width:393,height:852},isMobile:true,hasTouch:true},
  {name:'desktop',viewport:{width:1440,height:900}},

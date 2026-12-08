@@ -68,7 +68,9 @@ async function settled(page){
 function surfaces(page){
  return page.evaluate(async()=>{
   const {scene}=await import('/app/render/scene.js'),rows=[],seen=new Set();
-  const address=image=>image instanceof HTMLImageElement?new URL(image.src).pathname:null;
+  // A furniture piece's own picture comes from inside its .glb as a blob: image (render/furniture-models.mjs);
+  // it is no surface of the building and this feature never swaps it, so it is not counted here.
+  const address=image=>image instanceof HTMLImageElement&&!image.src.startsWith('blob:')?new URL(image.src).pathname:null;
   scene.traverse(node=>{
    if(!node.isMesh)return;
    for(const material of Array.isArray(node.material)?node.material:[node.material]){
