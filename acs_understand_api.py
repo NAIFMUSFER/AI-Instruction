@@ -26,7 +26,7 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 import acs_understand as U
@@ -1093,6 +1093,20 @@ def designer_file(request: Request, session_id: str, file_id: str, tag: str = "d
         return Response(content=data, media_type=kind,
                         headers={"Content-Disposition": 'attachment; filename="%s"' % safe})
     return _designer(request, work)
+
+
+# ---------------------------------------------------------------------------
+# First-party journey events (review finding 22, acs_journey): the five steps
+# from a brief to a saved design, in our own database. Always 204, whatever the
+# body: the page never shows an error from here. Left out of the OpenAPI schema.
+# ---------------------------------------------------------------------------
+import acs_journey as JOURNEY
+
+
+@app.post("/v1/events", include_in_schema=False)
+async def journey_events(request: Request):
+    await JOURNEY.handle(request.scope, request.receive, allowed_origins=_origins)
+    return Response(status_code=204)
 
 
 # ---------------------------------------------------------------------------

@@ -153,6 +153,10 @@ function inspectApartment(model,spec=CASES[0]){
 }
 
 async function serve(context, denied){
+  // The journey steps (public/app/core/journey.mjs) leave only from the official origin,
+  // which the live run is: this browser sends Global Privacy Control, so the page sends
+  // none, every API request stays denied, and a test run is never counted as a visitor.
+  await context.addInitScript(()=>Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:()=>true,configurable:true}));
   const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.jpg':'image/jpeg','.woff2':'font/woff2'};
   await context.route('**/*',async route=>{
     const u=new URL(route.request().url());

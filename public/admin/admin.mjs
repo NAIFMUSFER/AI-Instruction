@@ -336,6 +336,61 @@ function renderUsage(u, dbError) {
   fill("usage", ...nodes);
 }
 
+/* «رحلة المستخدم» (review finding 22, acs_journey): how many anonymous ids reached each
+   step, per surface, and the share of those at the step before who reached it too. */
+const JOURNEY_STEPS = {
+  brief_started: "بدء الوصف", preview_shown: "رؤية المعاينة", plan_drawn: "رسم المخطط", saved: "الحفظ أو الاعتماد",
+};
+const JOURNEY_SIDES = { visitor: "الزوار دون حساب", workspace: "مساحة العمل بحساب" };
+
+function percent(value) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value.toLocaleString("ar", { maximumFractionDigits: 1 }) + "٪" : "—";
+}
+
+function sqlBlock(sql) {
+  const pre = el("pre", "sql");
+  pre.append(el("code", null, sql));
+  pre.dir = "ltr";
+  return pre;
+}
+
+function renderJourney(j, dbError) {
+  const nodes = [];
+  const w = (j && j.writer) || {};
+  if (w.message) nodes.push(notice(w.message, w.state === "active" ? "info" : "warn"));
+  if (w.sql) {
+    nodes.push(el("p", "subtle", "شغّل هذا السطر في محرر SQL في Supabase ثم حدّث الصفحة (فيه بصمة المفتاح لا المفتاح):"));
+    nodes.push(sqlBlock(w.sql));
+  }
+  if (w.key_set && (w.stored || w.dropped)) {
+    nodes.push(el("p", "subtle", "منذ آخر تشغيل للخادم: حُفظت " + count(w.stored) + " خطوة، ولم تُحفظ " + count(w.dropped) + "."));
+  }
+  if (dbError) {
+    nodes.push(notice("قاعدة البيانات غير متاحة الآن (انظر قسم الاستخدام).", "info"));
+  } else if (j && j.error) {
+    nodes.push(notice(j.error.message));
+    if (j.error.sql) nodes.push(sqlBlock(j.error.sql));
+  }
+  for (const win of (j && j.windows) || []) {
+    nodes.push(el("h3", null, "آخر " + count(win.days) + (win.days > 10 ? " يومًا" : " أيام")));
+    for (const side of Object.keys(JOURNEY_SIDES)) {
+      const s = win.surfaces && win.surfaces[side];
+      if (!s) continue;
+      nodes.push(el("h4", null, JOURNEY_SIDES[side] + " · " + count(s.ids) + " معرّفًا مجهولًا"));
+      if (!s.ids) { nodes.push(el("p", "subtle", "لا خطوات في هذه المدة.")); continue; }
+      nodes.push(table(["الخطوة", "من الخطوة السابقة", "معرّفات وصلت"],
+        (s.steps || []).map((st) => [JOURNEY_STEPS[st.step] || String(st.step), percent(st.from_previous_pct), count(st.ids)])));
+      const failures = (s.failures || []).map((f) => [String(f.code), count(f.events), count(f.ids)]);
+      nodes.push(failures.length
+        ? table(["رمز الإخفاق", "المرات", "معرّفات"], failures)
+        : el("p", "subtle", "لا إخفاقات في هذه المدة."));
+    }
+  }
+  nodes.push(el("p", "subtle", "معرّفات عشوائية يحفظها المتصفح ٣٠ يومًا، لا أسماء ولا أوصاف؛ تُحذف الخطوات بعد ١٨٠ يومًا، ولا تُرسل من متصفح يطلب عدم التتبع."));
+  fill("journey", ...nodes);
+}
+
 function renderSettings(s) {
   const d = s.designer || {}, p = s.photoreal || {};
   fill("settings",
@@ -404,6 +459,7 @@ function render(data) {
   renderDesigner(data.designer || {});
   renderPhotoreal(data.photoreal || {});
   renderUsage(data.usage, data.database_error);
+  renderJourney(data.journey, data.database_error);
   renderSettings(data.settings || {});
   renderAlerts(data.alerts);
   $("generated").textContent = "حُدّثت هذه الصفحة " + when(data.generated_at);

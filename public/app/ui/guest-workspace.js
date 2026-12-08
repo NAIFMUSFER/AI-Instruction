@@ -1,5 +1,8 @@
-/* Public, local-only workspace. No auth identity, provider call or cloud upload. */
+/* Public, local-only workspace. No auth identity, provider call or cloud upload.
+   The design stays on this device; only the anonymous journey steps leave
+   (core/journey.mjs, review finding 22), and none under Do Not Track / GPC. */
 import { openGuestFloorPlan } from './guest-floor-plan.mjs';
+import { journey } from '../core/journey.mjs';
 import { apartmentConfirmation } from '../core/local-apartment.mjs';
 import { installGuestRoomCard } from './guest-room-card.mjs';
 import { installGuestTour } from './guest-tour.mjs';
@@ -342,6 +345,10 @@ async function openGuestWorkspace() {
   });
   download.addEventListener('click', () => $('bJson').click());
   const markUnsaved = () => { saveStatus.textContent = 'غير محفوظ على هذا الجهاز'; };
+  // Review finding 22: the first time this load shows the visitor's own design (a
+  // drawing, an opened file, an edit); an example is not his. Asked once the example
+  // that is being drawn is known (sample() names it right after it is drawn).
+  const previewShown = () => { if (!member && ownDesignShown()) journey('preview_shown', { surface: 'visitor' }); };
   function modelChanged() {
     // Recovery can replace the temporary sample while its floor sheet is open.
     const plan = $('guestPlanDialog');
@@ -350,6 +357,7 @@ async function openGuestWorkspace() {
     facts();
     A.guestTour?.sync();
     if (restoring) return;
+    setTimeout(previewShown, 0);
     interactionEpoch++;
     changedModel = true;
     notice('مسودة محلية');
@@ -598,7 +606,10 @@ async function openGuestWorkspace() {
   // A summary of an earlier description is never drawn after the visitor changes it.
   for (const id of ['descText','bldW','bldD','siteW','siteD','nFloors','bType'])
     $(id)?.addEventListener('input', () => { A.guestFieldPreference = {}; if (!confirmCard.hidden) hideConfirm(); });
+  // Review finding 22: the first character the visitor types in the brief, or a file he opens.
+  $('descText')?.addEventListener('input', event => { if (event.isTrusted && event.target.value.trim()) journey('brief_started', { surface: 'visitor' }); });
   const upload = $('impFile');
+  upload.addEventListener('change', () => { if (upload.files?.length) journey('brief_started', { surface: 'visitor' }); });
   upload.accept = '.json,.dxf,application/json';
   const uploadLabel = document.querySelector('label[for="impFile"]');
   if (uploadLabel?.firstChild) uploadLabel.firstChild.textContent = '📎 أو افتح ملف مشروع (JSON أو DXF) ';
@@ -709,6 +720,9 @@ async function openGuestWorkspace() {
       // apartment buildings and warehouses; any other building goes to the AI
       // designer, free with an account, carrying the brief the visitor wrote.
       const brief = (document.getElementById('descText')?.value || '').trim();
+      // Review finding 22: the failure's own code (an empty brief is a prompt, not one).
+      if (!result?.empty) journey('failed', { surface: 'visitor', code: result?.code
+        || (result?.unsupported || result?.designer || OTHER_BUILDING.test(brief) ? 'LOCAL_PROGRAM_UNSUPPORTED' : 'LOCAL_GENERATION_FAILED') });
       // A brief the device has no plan for (a list of rooms, an office block) is invited the
       // same way: it is never drawn as a row of boxes, and never ends in an engine message.
       if (result?.unsupported || OTHER_BUILDING.test(brief)) { designerInvite(brief); return; }
@@ -718,6 +732,7 @@ async function openGuestWorkspace() {
       return;
     }
     hideConfirm();
+    journey('plan_drawn', { surface: 'visitor', kind: 'quick' });
     if (A.guestRecoveryReadable) feedbackMessage('');
     notice('تصميم محلي أولي');
     facts(); syncViewButton();
@@ -790,6 +805,7 @@ async function openGuestWorkspace() {
       const example = matchesNativeSample();
       notice(example ? 'عمارة تجريبية' : window.ACS_AUTH.savedBeforeLaunch ? 'مسودة من نسخة سابقة للموقع' : 'استُعيد المشروع المحلي'); facts(); syncViewButton();
       hasProject(!example);
+      if (!example) previewShown();
       if (A.setProjectPanelOpen && innerWidth <= 820) A.setProjectPanelOpen(false);
     } else {
       markUnsaved();

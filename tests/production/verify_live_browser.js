@@ -475,6 +475,10 @@ function reportCSP(cspViolations) {
   }
 
   const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  /* The journey steps (public/app/core/journey.mjs): this check sends Global Privacy
+     Control, so the live page records none of its clicks as a visitor's. */
+  await pg.addInitScript(() => Object.defineProperty(Navigator.prototype, 'globalPrivacyControl',
+    { get: () => true, configurable: true }));
   pg.setDefaultTimeout(NAV_TIMEOUT);
   pg.setDefaultNavigationTimeout(NAV_TIMEOUT);
   const pageErrors = [], badResponses = [], failedRequests = [], cspViolations = [];

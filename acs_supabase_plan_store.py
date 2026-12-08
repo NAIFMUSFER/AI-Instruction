@@ -53,6 +53,7 @@ DEAD_JOB_RPC = "acs_release_dead_job"
 # The owner's admin page (acs_admin): until 20261207120000_acs_admin_page.sql is
 # applied PostgREST answers 404 (PGRST202) and the page says to apply it.
 ADMIN_RPCS = ("acs_admin_report", "acs_admin_set_balance")
+JOURNEY_ADMIN_RPC = "acs_admin_journey"   # 20261208120000_acs_journey_events.sql
 _ERROR_MAP = {
     "ACS_PROJECT_NOT_FOUND": ("PROJECT_NOT_FOUND", "Project does not exist or is not accessible"),
     "ACS_PROJECT_ACCESS_DENIED": ("PROJECT_ACCESS_DENIED", "Authenticated actor lacks the required project role"),
@@ -195,6 +196,8 @@ class SupabasePlanStore:
                 raise PlanError("DEAD_JOB_RELEASE_MISSING", "The dead-job release function is not installed")
             if path in tuple("/rest/v1/rpc/" + name for name in ADMIN_RPCS) and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("ADMIN_REPORT_MISSING", "The admin report functions are not installed")
+            if path == "/rest/v1/rpc/" + JOURNEY_ADMIN_RPC and (status == 404 or err_code == "PGRST202"):
+                raise PlanError("ADMIN_JOURNEY_MISSING", "The journey report function is not installed")
             mapped = _ERROR_MAP.get(marker)
             if mapped:
                 raise PlanError(mapped[0], mapped[1])

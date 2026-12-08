@@ -16,6 +16,7 @@ on:
       - 'tests/remediation/test_photoreal_ledger_postgres.py'
       - 'tests/remediation/test_rate_limit_postgres.py'
       - 'tests/remediation/test_admin_report_postgres.py'
+      - 'tests/remediation/test_journey_events_postgres.py'
       - 'acs_rate_limit.py'
       - '.github/workflows/production-supabase-plan-store.yml'
 
@@ -58,5 +59,6 @@ jobs:
           python tests/remediation/test_photoreal_ledger_postgres.py
           python tests/remediation/test_rate_limit_postgres.py
           python tests/remediation/test_admin_report_postgres.py
+          python tests/remediation/test_journey_events_postgres.py
       - name: No generated diff
         run: git diff --exit-code

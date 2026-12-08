@@ -8,6 +8,7 @@ import { openGuestFloorPlan } from './guest-floor-plan.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { compileArchitecture, projectArchitecturalLevel } from '../core/disciplines.js';
 import { drawGuestSoftwareView } from '../render/guest-software-view.mjs';
+import { journey } from '../core/journey.mjs';
 
 const $ = id => document.getElementById(id);
 const scope = () => window.ACS_AUTH.storageScope();
@@ -123,8 +124,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   async function save(next){
     if(!storage){saveStatus.textContent='تعذّر الحفظ على الجهاز. نزّل النموذج للاحتفاظ به.';return;}
     saveStatus.textContent='جارٍ الحفظ على هذا الجهاز…';
-    try{await storage.save(next);if(model===next)saveStatus.textContent='محفوظ على هذا الجهاز';}
-    catch(error){saveStatus.textContent=error.message==='DRAFT_CHANGED'?'تغيّرت المسودة في علامة تبويب أخرى. نزّل نموذجك قبل فتح النسخة الأخرى.':'تعذّر الحفظ على الجهاز. نزّل النموذج للاحتفاظ به.';}
+    try{await storage.save(next);if(model===next)saveStatus.textContent='محفوظ على هذا الجهاز';journey('saved',{surface:'visitor',kind:'save'});}
+    catch(error){journey('failed',{surface:'visitor',code:error?.message});saveStatus.textContent=error.message==='DRAFT_CHANGED'?'تغيّرت المسودة في علامة تبويب أخرى. نزّل نموذجك قبل فتح النسخة الأخرى.':'تعذّر الحفظ على الجهاز. نزّل النموذج للاحتفاظ به.';}
   }
   // «فهمنا: …» before a new brief is drawn; «ارسم» draws exactly this model (owner decision 2).
   const card=$('guestConfirm');
@@ -152,6 +153,8 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   $('guestConfirmDraw').onclick=()=>{const draw=pendingDraw;pendingDraw=null;card.hidden=true;draw?.();};
   $('guestConfirmEdit').onclick=()=>{pendingDraw=null;card.hidden=true;description.focus();};
   description.addEventListener('input',()=>{pendingDraw=null;card.hidden=true;description.removeAttribute('aria-invalid');});
+  // Review finding 22 (core/journey.mjs): the first character the visitor types in the brief.
+  description.addEventListener('input',event=>{if(event.isTrusted&&description.value.trim())journey('brief_started',{surface:'visitor'});});
   // The way on when this free draft cannot draw the request: the AI designer, after a free
   // sign-up, with the visitor's own brief carried into its description (round 4, C). The
   // brief stays in this browser: this tab's session storage, and local storage for one day
@@ -182,7 +185,10 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     } catch(error){
       card.hidden=true;pendingDraw=null;
       field.textContent=error.message;field.hidden=false;
-      if(!editing&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message))) designerWay.hidden=false;
+      const designer=!editing&&(error.designer===true||/المصمم بالذكاء الاصطناعي/.test(error.message));
+      if(designer) designerWay.hidden=false;
+      // An empty field is a prompt, not a failure.
+      if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});
       result={ok:false,message:error.message,question:error.question===true};
     }
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
@@ -192,11 +198,13 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     try {
       const next=generated(raw,model);
       present(next); field.hidden=true;
+      journey('plan_drawn',{surface:'visitor',kind:'quick'});journey('preview_shown',{surface:'visitor'});
       if(editing) revision.close();
       saveQueue=saveQueue.then(()=>save(next));
       result={ok:true,building:next};
     } catch(error){
       field.textContent=error.message;field.hidden=false;
+      journey('failed',{surface:'visitor',code:'LOCAL_GENERATION_FAILED'});
       result={ok:false,message:error.message};
     }
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
@@ -221,7 +229,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   window.ACS.exportModel=()=>model;
   try {
     storage=await openGuestDraft(savedScope||scope());
-    if(storage.model) present(storage.model);
+    if(storage.model){present(storage.model);journey('preview_shown',{surface:'visitor'});}
     saveStatus.textContent=storage.model?'استُعيد المشروع من هذا الجهاز':'مسودة محلية جديدة';
   } catch{saveStatus.textContent='تعذّرت قراءة التخزين المحلي. يمكنك التصميم وتنزيل النتيجة.';}
   $('guestSoftwareSubmit').disabled=false;

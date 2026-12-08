@@ -36,7 +36,7 @@ function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}
   const node=new Map(),$=id=>{if(!node.has(id))node.set(id,{id,hidden:false,dataset:{},options:[],value:'',textContent:'',closest:()=>null,scrollIntoView(){toasts.push('scroll:'+id);}});return node.get(id);};
   $('cwLastFailure').hidden=!card;
   const context=vm.createContext({$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
-    stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},
+    stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},journey(){return false;},projectId:null,
     hideToast:()=>toasts.push('hidden'),FAILED_WHAT:{chat_edit:'لم يكتمل التعديل بالكتابة',design:'لم يكتمل التصميم',generate:'لم يكتمل التوليد السريع'},
     UNCHANGED_TITLE:'لم يتغيّر المخطط بطلبك الأخير',PROPOSED_TITLE:'مقاس مقترح بانتظار موافقتك',matchMedia:()=>({matches:true}),GEOMETRY_NEXT:'الخطوة التالية: اطلب تغييرًا واحدًا في كل مرة.',
     renderLastFailure:job=>failures.push(job),jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
