@@ -29,18 +29,21 @@ const body=source.slice(start+"$('cwShow3D').addEventListener('click',()=>run(as
 // away. An edited designer version keeps the approved 3D first, and falls back to
 // the designer's model marked as from before the edits.
 async function press({error,origin}){
-  const shown=[],exported=[],said=[],complete={hidden:true};
+  const shown=[],exported=[],said=[],complete={hidden:true},focused=[];
   const context=vm.createContext({state:{revision_id:'R1'},
     exportFile:async()=>{exported.push(1);if(error)throw error;},designOrigin:()=>origin,
     showDesignerModel3D:async(id,o)=>{shown.push([id,o?.direct??null]);},
+    // Final a11y audit FX-08: once the model shows, the focus goes on to it.
+    focusViewer:button=>focused.push(button),
     $:id=>id==='cwCompleteOpenings'?complete:null,status:text=>said.push(text)});
   const handler=vm.runInContext('(async()=>{'+body+'})',context);
   let thrown=null;try{await handler();}catch(e){thrown=e;}
-  return {shown,thrown,exported:exported.length,said,complete:!complete.hidden};
+  return {shown,thrown,exported:exported.length,said,complete:!complete.hidden,focused:focused.length};
 }
 {
   const direct=await press({error:null,origin:{job:'job-1',direct:true,version:3}});
   assert.deepEqual([direct.shown,direct.exported,direct.thrown],[[['job-1',true]],0,null],'a designer version opens the designer model first');
+  assert.equal(direct.focused,1,'the focus goes on to the model once it shows (FX-08)');
   console.log('PASS: a designer version opens the designer model (walk, AR/VR) first');
 }
 {

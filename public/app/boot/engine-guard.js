@@ -98,6 +98,13 @@
     if(login)login.classList.toggle("auth-outage",!!unavailable);
     if(googleLabel)googleLabel.textContent=retryGoogle?"إعادة المحاولة باستخدام Google":"المتابعة باستخدام Google";
   }
+  // Final UI/UX audit FU-17: a field the message is about is marked invalid and takes the focus;
+  // every other field is marked valid again. The message itself stays in #acsAuthStatus.
+  var AUTH_FIELDS=["lgName","lgEmail","lgPassword","lgPasswordConfirm","lgProject"];
+  function markInvalid(id){
+    AUTH_FIELDS.forEach(function(f){var e=byId(f);if(e)e.setAttribute("aria-invalid",String(f===id));});
+    var bad=id&&byId(id);if(bad&&bad.focus)bad.focus();
+  }
   function showAuthError(failure,fallback,retryGoogle){
     var unavailable=failure.code==="AUTH_UPSTREAM_UNAVAILABLE"||failure.code==="AUTH_NETWORK"||failure.code==="AUTH_NOT_CONFIGURED";
     var message=unavailable?"خدمة الحسابات غير متاحة مؤقتًا. حاول مجددًا بعد قليل.":failure.message||fallback;
@@ -323,8 +330,9 @@
   }
   async function accountAction(v){
     if(mode==="update"){
-      if(v.password.length<8||v.password!==byId("lgPasswordConfirm").value){setStatus("اكتب كلمة مرور من 8 أحرف على الأقل، واجعل حقل التأكيد مطابقًا لها.",true);return;}
-    }else if(!v.email||!byId("lgEmail").validity.valid){setStatus("أدخل البريد الإلكتروني الذي أنشأت به الحساب.",true);return;}
+      if(v.password.length<8||v.password!==byId("lgPasswordConfirm").value){setStatus("اكتب كلمة مرور من 8 أحرف على الأقل، واجعل حقل التأكيد مطابقًا لها.",true);markInvalid(v.password.length<8?"lgPassword":"lgPasswordConfirm");return;}
+    }else if(!v.email||!byId("lgEmail").validity.valid){setStatus("أدخل البريد الإلكتروني الذي أنشأت به الحساب.",true);markInvalid("lgEmail");return;}
+    markInvalid(null);
     setBusy(true);setStatus("جارٍ إكمال الطلب…",false);
     try{
       if(mode==="update"){
@@ -360,13 +368,15 @@
     if(mode==="recover"||mode==="confirm"||mode==="update"){await accountAction(v);return;}
     if(localHost()&&mode!=="signup"&&!v.email&&!v.password){onEntry({mode:"local",name:v.name||"عميل",project:{name:v.project||"Local test project"}});return;}
     if(mode==="project"){
-      if(!v.project){setStatus("اكتب اسم مشروعك.",true);byId("lgProject").focus();return;}
+      if(!v.project){setStatus("اكتب اسم مشروعك.",true);markInvalid("lgProject");return;}
+      markInvalid(null);
       setBusy(true);setStatus("جارٍ فتح المشروع…",false);
       try{var current=await freshSession();if(!current){setMode("signin");throw error("انتهت الجلسة. سجّل الدخول مجددًا.","AUTH_REQUIRED",401);}await finishSession(current,v.project);}
       catch(e){showAuthError(e,"تعذّر إكمال الطلب.");}finally{setBusy(false);}return;
     }
-    if(!v.email||!byId("lgEmail").validity.valid||!v.password){setStatus("أدخل بريدًا إلكترونيًا صحيحًا وكلمة المرور.",true);return;}
-    if(mode==="signup"&&v.password.length<8){setStatus("كلمة المرور يجب أن تكون 8 أحرف على الأقل.",true);return;}
+    if(!v.email||!byId("lgEmail").validity.valid||!v.password){setStatus("أدخل بريدًا إلكترونيًا صحيحًا وكلمة المرور.",true);markInvalid(!v.email||!byId("lgEmail").validity.valid?"lgEmail":"lgPassword");return;}
+    if(mode==="signup"&&v.password.length<8){setStatus("كلمة المرور يجب أن تكون 8 أحرف على الأقل.",true);markInvalid("lgPassword");return;}
+    markInvalid(null);
     setBusy(true);setStatus(mode==="signup"?"جارٍ إنشاء الحساب…":"جارٍ تسجيل الدخول…",false);
     var epoch=++sessionEpoch;
     try{
@@ -404,7 +414,8 @@
     await restore();
   }
   async function restore(){
-    if(!loadSession()){setMode("signin");return false;}
+    // «ابدأ مجانًا» opens the new-account card (final UI/UX audit FU-03); every other way in opens sign-in.
+    if(!loadSession()){setMode(entryQuery.get("signup")==="1"?"signup":"signin");return false;}
     setBusy(true);setStatus("جارٍ استعادة جلستك…",false);
     try{
       var session=await freshSession();

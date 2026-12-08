@@ -52,7 +52,9 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
   }
   const document = {
     readyState: 'loading',
-    body: { classList: { add() {} }, append(banner) { nodes.set(banner.id, banner); } },
+    body: { classList: { add() {} }, append(banner) { nodes.set(banner.id, banner); }, prepend(banner) { nodes.set(banner.id, banner); } },
+    // No skip links in this page: the bar goes first in the body (guest-workspace.js, FX-06).
+    querySelectorAll: () => [],
     createElement: () => element('created-' + nodes.size),
     getElementById: id => id === 'acsGuestBanner' ? nodes.get(id) : element(id),
     querySelector: () => null,

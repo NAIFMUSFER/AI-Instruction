@@ -17,12 +17,16 @@
 # Real furniture (render/furniture-models.mjs: the Poly Haven pieces that stand in for some of the
 # staging's drawn shapes) is part of the staging: staging.mjs imports it, so both routes carry it,
 # before the staging. It imports three's glTF reader only when the pieces are asked for.
+# 2026-12-08: the street beside the plot (render/street-band.mjs), presentation only, drawn on
+# the sides the design states. Both routes declare it, like the staging: the visitor's tour and
+# the approved viewer show the same street; no account module imports it.
 render/frame-bounds.mjs
 render/north-marker.mjs
 render/realism.mjs
 render/staging-plan.mjs
 render/furniture-models.mjs
 render/staging.mjs
+render/street-band.mjs
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
 ui/album-views.mjs

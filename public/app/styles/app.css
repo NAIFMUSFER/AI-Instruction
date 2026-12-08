@@ -13,7 +13,7 @@
     color-scheme:light dark;
     --ui-font:system-ui,-apple-system,"SF Arabic","Segoe UI","Noto Sans Arabic","Noto Naskh Arabic",Tahoma,sans-serif;
     --ui-bg:#f4f3ee;--ui-surface:#ffffff;--ui-surface-2:#efede6;--ui-field:#ffffff;
-    --ui-text:#1b2420;--ui-text-2:#57635d;--ui-border:#dbd7cd;--ui-border-strong:#aaa497;
+    --ui-text:#1b2420;--ui-text-2:#57635d;--ui-border:#dbd7cd;--ui-border-strong:#857f73;   /* FX-07: a field's edge at 3:1 or more (was #aaa497, 2.5:1) */
     --ui-primary:#1f5c4a;--ui-primary-hover:#174a3b;--ui-on-primary:#ffffff;--ui-primary-soft:#e2eee8;
     --ui-link:#17654e;--ui-focus:#1a6fa3;
     --ui-info-bg:#eaf2ee;--ui-info-text:#1f362d;--ui-info-border:#c8dcd2;
@@ -28,7 +28,7 @@
   @media (prefers-color-scheme:dark){
     :root{
       --ui-bg:#0f1513;--ui-surface:#171e1b;--ui-surface-2:#1f2824;--ui-field:#121815;
-      --ui-text:#e8edea;--ui-text-2:#a3afa9;--ui-border:#2b3531;--ui-border-strong:#46534d;
+      --ui-text:#e8edea;--ui-text-2:#a3afa9;--ui-border:#2b3531;--ui-border-strong:#6b7973;   /* FX-07 (was #46534d, 2.2:1) */
       --ui-primary:#62c5a3;--ui-primary-hover:#7ed3b6;--ui-on-primary:#05211a;--ui-primary-soft:#1b3029;
       --ui-link:#7fd3b5;--ui-focus:#82c9f0;
       --ui-info-bg:#18241f;--ui-info-text:#d5e5dd;--ui-info-border:#2b3d35;
@@ -249,7 +249,9 @@
     border-radius:12px;padding:9px 11px;pointer-events:auto;display:flex;flex-direction:column;gap:5px;
     font-size:11.5px;max-width:240px}
   #walkOpts label{display:flex;align-items:center;gap:7px;justify-content:space-between}
-  #walkOpts input[type=range]{width:110px;accent-color:var(--acc)}
+  /* Final a11y audit FX-17: the walk sliders were 16 px tall, under a finger's reach. */
+  #walkOpts input[type=range]{width:110px;min-height:24px;accent-color:var(--acc)}
+  @media (pointer: coarse){#walkOpts input[type=range]{min-height:32px}}
   #walkHint{opacity:.88;font-size:11.5px;line-height:1.5}
   /* A phone or tablet walks with the pad: no keyboard advice (live QA 2026-12-02). */
   @media (pointer: coarse), (any-pointer: coarse) and (hover: none){#walkHint .walk-keys{display:none}}
@@ -356,14 +358,17 @@
    كتلة مكتوبة يدوياً — لا يولّدها مولّد. */
 
 /* — تركيز مرئي على كامل الواجهة المكتوبة يدوياً (كانت بلا أي مؤشّر تركيز) — */
+/* Final a11y audit FX-03: the sky-blue ring measured 1.4–1.7:1 on the light studio. The ring is the
+   signed-in workspace's own --ui-focus (5.5:1 on white), with a white band inside it so it also
+   reads on the dark walk pads and viewer bars. */
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,
 textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{
-  outline:3px solid #7dd3fc;outline-offset:2px;border-radius:6px}
-a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:#7dd3fc}
+  outline:3px solid var(--ui-focus,#1a6fa3);outline-offset:2px;border-radius:6px;box-shadow:0 0 0 2px #fff}
+a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(--ui-focus,#1a6fa3)}
 /* المتصفّحات التي لا تدعم :focus-visible لا تُترك بلا مؤشّر */
 @supports not selector(:focus-visible){
   a:focus,button:focus,input:focus,select:focus,textarea:focus{
-    outline:3px solid #7dd3fc;outline-offset:2px} }
+    outline:3px solid var(--ui-focus,#1a6fa3);outline-offset:2px;box-shadow:0 0 0 2px #fff} }
 
 /* — روابط التخطّي: أوّل ما يبلغه Tab — */
 .acs-skip{position:fixed;inset-block-start:-100px;inset-inline-start:8px;z-index:200;
@@ -559,6 +564,9 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:#7dd3
     overflow-y:auto;overscroll-behavior:contain;border-radius:18px;background:#111c31;
   }
   #camBar.mobile-open{display:grid}
+  /* Final UI/UX audit FU-01, FU-04: the open «أدوات العرض» sheet sits above the walk pad and the room card,
+     which drew over its tiles; both come back as the sheet closes. */
+  body:has(#camBar.mobile-open) :is(#walkHUD,#guestRoomCard){display:none!important}
   #camBar .cam-heading{display:block;grid-column:1/-1;font-size:14px;font-weight:700;padding:2px 4px 8px}
   #camBar .sep{display:none}
   #camBar button{display:flex;flex-direction:column;justify-content:center;align-items:center;

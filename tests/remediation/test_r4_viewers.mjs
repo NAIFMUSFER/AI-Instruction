@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {WALK_SPEED,walkEscape} from '../../public/app/ui/walk-rules.mjs';
 import {roomCardLines,clearRoomSize} from '../../public/app/core/room-dimensions.mjs';
-import {roomAtTap,roomViewpoint,VIEW_CLEAR,keepSight,WALK_SIGHT} from '../../public/app/ui/approved-viewer.mjs';
+import {roomAtTap,roomViewpoint,VIEW_CLEAR,SIDE_SPREAD,SIDE_OPEN,keepSight,WALK_SIGHT} from '../../public/app/ui/approved-viewer.mjs';
 
 const source=path=>readFileSync(new URL('../../public/app/'+path,import.meta.url),'utf8');
 let passed=0;const pass=label=>{passed++;console.log('PASS '+label);};
@@ -101,6 +101,17 @@ let passed=0;const pass=label=>{passed++;console.log('PASS '+label);};
   const bath={x:0,z:0,w:2,d:1.8};
   view=roomViewpoint(bath,{x:-.1,y:1.6,z:.9},{x:-1,y:0,z:0},{ahead:(x,z,dx,dz,far)=>far,floor:0});
   assert.ok(view.eye.x>0&&view.eye.x<2&&view.eye.z>0&&view.eye.z<1.8,'inside the bathroom: '+JSON.stringify(view.eye));
+  // Final UI/UX audit FU-02: open straight ahead, but a wall end runs beside the eye (x = 11.9,
+  // from the north wall to z = 12.6), 0.3 m to its side: half the lens was that wall. Moved.
+  const fin=(x,z,dx,dz)=>{if(x<=11.9||dx>=0)return Infinity;const t=(11.9-x)/dx,hz=z+dz*t;return hz>=room.z&&hz<=12.6?t:Infinity;};
+  const finAhead=(x,z,dx,dz,far)=>Math.min(far,walls(x,z,dx,dz),fin(x,z,dx,dz));
+  view=roomViewpoint(room,{x:12.2,y:4.8,z:12.3},{x:0,y:0,z:-1},{ahead:finAhead,floor});
+  assert.equal(view.moved,true,'a wall end beside the eye moves the view');
+  const f3=Math.hypot(view.look.x,view.look.z),d3={x:view.look.x/f3,z:view.look.z/f3};
+  for(const t of [0,SIDE_SPREAD,-SIDE_SPREAD]){const c=Math.cos(t),n=Math.sin(t);
+    assert.ok(finAhead(view.eye.x,view.eye.z,d3.x*c-d3.z*n,d3.x*n+d3.z*c,9)>=SIDE_OPEN,'open across the lens at '+t+': '+JSON.stringify(view));}
+  // The same camera with nothing beside it is kept.
+  assert.equal(roomViewpoint(room,{x:12.2,y:4.8,z:12.3},{x:0,y:0,z:-1},{ahead:ahead([]),floor}).moved,false);
   pass('L4-4: an interior view in a wall, a piece or facing one stands in its room, clear of walls and pieces, the room ahead; a good one is kept');
 }
 console.log('R4 VIEWER RULES: '+passed+' passed, 0 failed');

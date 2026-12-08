@@ -32,6 +32,7 @@ MAX_TOKENS = 16000          # one streamed reply: compact JSON plus adaptive thi
 MAX_PROGRAM_BYTES = 24_000  # fits beside a long brief in one 128 KB generation body
 
 SIDES = ("N", "E", "S", "W")
+MAX_STREETS = 4   # a plot fronts one to four streets (acs_plot_rules.MAX_STREETS)
 POSITIONS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW", "center")
 BUILDING_TYPES = ("apartments", "villa", "other")
 LEVEL_USES = ("residential", "parking", "services", "other")
@@ -75,6 +76,11 @@ west-east extent and site.depth_m its north-south extent: a street frontage on
 the north or south side is the width; on the east or west side it is the depth.
 Sides are "N", "E", "S", "W". Positions are "N", "NE", "E", "SE", "S", "SW",
 "W", "NW", "center".
+
+site.street_sides lists every side the plot has a street on (one to four), the
+entrance street first. site.street_width_m is that first street's width;
+site.street_widths_m holds a stated width for any street by its side
+({"N": 20, "E": 12}), and {} when none is stated.
 
 site.setbacks_m holds the open strip the brief keeps between each plot edge and
 the building (a front yard 5.5 m deep on the north is "N": 5.5; a 1.5 m side
@@ -120,7 +126,7 @@ outdoor_dining, equipment, other.
  "building_type":"apartments"|"villa"|"other",
  "city":string|null,
  "site":{"width_m":number|null,"depth_m":number|null,"area_m2":number|null,
-   "street_sides":[side],"street_width_m":number|null,
+   "street_sides":[side],"street_width_m":number|null,"street_widths_m":{side:number},
    "setbacks_m":{"N":number|null,"E":number|null,"S":number|null,"W":number|null},
    "footprint":{"width_m":number|null,"depth_m":number|null,"position":position|null}},
  "levels":[{"name":string,"use":"residential"|"parking"|"services"|"other",
@@ -256,11 +262,13 @@ def validate_program(raw):
            "building_type": _enum(top.get("building_type", "other") or "other", BUILDING_TYPES, "building_type"),
            "city": _text(top.get("city"), 40, "city")}
 
-    s = _obj(top.get("site"), ("width_m", "depth_m", "area_m2", "street_sides", "street_width_m", "setbacks_m",
-                               "footprint"), "site", required=True)
-    streets = _list(s.get("street_sides"), 2, "site.street_sides")
+    s = _obj(top.get("site"), ("width_m", "depth_m", "area_m2", "street_sides", "street_width_m", "street_widths_m",
+                               "setbacks_m", "footprint"), "site", required=True)
+    # One to four streets (owner 2026-12-08), the entrance street first.
+    streets = _list(s.get("street_sides"), MAX_STREETS, "site.street_sides")
     if len(set(streets)) != len(streets) or any(side not in SIDES for side in streets):
         raise _bad("site.street_sides")
+    widths = _obj(s.get("street_widths_m"), streets, "site.street_widths_m")
     setbacks = _obj(s.get("setbacks_m"), SIDES, "site.setbacks_m")
     footprint = _obj(s.get("footprint"), ("width_m", "depth_m", "position"), "site.footprint")
     fw, fd = _pair(footprint, 2, 200, "site.footprint")
@@ -272,6 +280,20 @@ def validate_program(raw):
             "setbacks_m": {side: _num(setbacks.get(side), 0, 30, "site.setbacks_m." + side) for side in SIDES},
             "footprint": {"width_m": fw, "depth_m": fd,
                           "position": _enum(footprint.get("position"), POSITIONS, "site.footprint.position")}}
+    # Per-street widths, the front's folded into street_width_m (given either way;
+    # twice, it must agree). Kept only when a side street states one, so a program
+    # on one street, or with no side width, keeps the shape it always had.
+    side_widths = {side: _num(widths[side], 4, 120, "site.street_widths_m." + side)
+                   for side in streets if widths.get(side) is not None}
+    front = streets[0] if streets else None
+    if front in side_widths:
+        if site["street_width_m"] is None:
+            site["street_width_m"] = side_widths[front]
+        elif site["street_width_m"] != side_widths[front]:
+            raise _bad("site.street_widths_m." + front)
+        del side_widths[front]
+    if side_widths:
+        site["street_widths_m"] = side_widths
     out["site"] = site
 
     levels = _list(top.get("levels"), 30, "levels")
@@ -617,17 +639,26 @@ def normalize_reply(raw):
         top["city"] = None
 
     site = _keep(top.get("site"), ("width_m", "depth_m", "area_m2", "street_sides", "street_width_m",
-                                   "setbacks_m", "footprint"))
+                                   "street_widths_m", "setbacks_m", "footprint"))
     for key, lo, hi in (("width_m", 2, 200), ("depth_m", 2, 200), ("area_m2", 4, 40000), ("street_width_m", 4, 120)):
         value = _num_or_none(site.get(key), lo, hi)
         if value is None and site.get(key) is not None:
             changes.append("site." + key)
         site[key] = value
     sides = site.get("street_sides") if isinstance(site.get("street_sides"), list) else []
-    kept_sides = [v for i, v in enumerate(sides) if v in SIDES and v not in sides[:i]][:2]
+    kept_sides = [v for i, v in enumerate(sides) if v in SIDES and v not in sides[:i]][:MAX_STREETS]
     if kept_sides != sides:
         changes.append("site.street_sides")
     site["street_sides"] = kept_sides
+    widths = site.get("street_widths_m") if isinstance(site.get("street_widths_m"), dict) else {}
+    kept_widths = {side: widths[side] for side in kept_sides if _num_or_none(widths.get(side), 4, 120) is not None}
+    if kept_sides and kept_widths.get(kept_sides[0]) is not None and site["street_width_m"] not in (None, kept_widths[kept_sides[0]]):
+        del kept_widths[kept_sides[0]]
+    if kept_widths != widths and site.get("street_widths_m") is not None:
+        changes.append("site.street_widths_m")
+    site.pop("street_widths_m", None)
+    if kept_widths:
+        site["street_widths_m"] = kept_widths
     setbacks = site.get("setbacks_m") if isinstance(site.get("setbacks_m"), dict) else {}
     site["setbacks_m"] = {side: _num_or_none(setbacks.get(side), 0, 30) for side in SIDES}
     footprint = _keep(site.get("footprint"), ("width_m", "depth_m", "position"))
@@ -820,6 +851,9 @@ def prompt_summary(program):
     site = program["site"]
     data = {"site": {k: v for k, v in (("width_m", site["width_m"]), ("depth_m", site["depth_m"]),
                                        ("street_sides", site["street_sides"]),
+                                       ("street_widths_m", site.get("street_widths_m") and dict(
+                                           site["street_widths_m"], **({site["street_sides"][0]: site["street_width_m"]}
+                                                                       if site["street_width_m"] is not None else {}))),
                                        ("setbacks_m", {s: v for s, v in site["setbacks_m"].items() if v is not None}),
                                        ("footprint_m", [site["footprint"]["width_m"], site["footprint"]["depth_m"]]
                                         if site["footprint"]["width_m"] is not None else None),
@@ -871,7 +905,7 @@ def plot_input(rules):
     sources = rules.get("setback_sources") if isinstance(rules.get("setback_sources"), dict) else {}
     setbacks = rules.get("setbacks_m") if isinstance(rules.get("setbacks_m"), dict) else {}
     parking = rules.get("parking") if isinstance(rules.get("parking"), dict) else {}
-    out = {"streets": [s for s in rules.get("streets") or [] if s in SIDES][:2] if rules.get("street_source") == "user" else [],
+    out = {"streets": [s for s in rules.get("streets") or [] if s in SIDES][:MAX_STREETS] if rules.get("street_source") == "user" else [],
            "setbacks_m": {s: setbacks[s] for s in SIDES if sources.get(s) == "user" and type(setbacks.get(s)) in (int, float)},
            "parking": {"placement": parking.get("placement") if parking.get("placement") in ("front_setback", "pilotis", "none")
                        else "front_setback"},
@@ -880,6 +914,12 @@ def plot_input(rules):
         out["parking"]["count"] = parking["required"]
     if rules.get("street_width_source") == "user" and type(rules.get("street_width_m")) in (int, float):
         out["street_width_m"] = rules["street_width_m"]
+    widths = rules.get("street_widths_m") if isinstance(rules.get("street_widths_m"), dict) else {}
+    width_sources = rules.get("street_width_sources") if isinstance(rules.get("street_width_sources"), dict) else {}
+    side_widths = {s: widths[s] for s in out["streets"][1:]
+                   if width_sources.get(s) == "user" and type(widths.get(s)) in (int, float)}
+    if side_widths:
+        out["street_widths_m"] = side_widths
     if rules.get("coverage_source") == "user" and type(rules.get("max_coverage")) in (int, float):
         out["max_coverage"] = rules["max_coverage"]
     return out

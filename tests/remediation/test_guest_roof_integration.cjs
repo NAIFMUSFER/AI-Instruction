@@ -75,7 +75,7 @@ const previous={site:{w:10,d:10},levels:[{index:0,template:'g'}]},replacement={s
 const view={lastBuilding:previous,model:null,floorSel:'F9',matCache:{},registry:{},floorsFound:new Set(),doorMeshes:[],
   isProjectModel:()=>false,compile:()=>({traverse(){}}),scene:{add(){},remove(){}},bounds:{c:{set(){}},r:1},
   acsReconcileCamera:()=>({applied:true,bounds:{cx:0,cy:1,cz:0,radius:1}}),
-  sun:{shadow:{camera:{updateProjectionMatrix(){}}},target:{position:{copy(){}}}},ensureGround(){},buildFloors(){},buildLayers(){},updateVis(){},
+  sun:{shadow:{camera:{updateProjectionMatrix(){}}},target:{position:{copy(){}}}},ensureGround(){},buildFloors(){},buildLayers(){},updateVis(){},disposeGuestStreet(){},
   localModelCounts:()=>({occupied_rooms:1,occupied_levels:1,roof_levels:0}),acsCompileSummary:()=>({degraded:false}),statusEl:{},
   document:{getElementById:()=>null,querySelectorAll:()=>[]},window:{ACS:{}},showTab(){}};
 vm.createContext(view);vm.runInContext(fn('setModel')+';globalThis.applyActual=setModel;',view);

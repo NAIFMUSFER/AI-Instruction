@@ -1,9 +1,15 @@
 // Step ١ plot inputs: street side(s), setbacks, coverage and parking. Empty
 // fields use labelled default assumptions that the server resolves and writes
 // into the review; nothing here is a regulatory ruling.
-import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief} from '../core/plot-rules.mjs';
+import {AUTO_PLACEMENT,PLACEMENT_CHOICES,PLOT_ISSUE_NAMES,PLOT_SCOPE_NAMES,SIDES,SIDE_AR,SOURCE_TITLE,SOURCE_URL,frontStreet,overlay,parseNumber,plotCommand,plotPreflight,preview,summaryText,villaBrief} from '../core/plot-rules.mjs';
 
 const sideOptions = first => first+SIDES.map(s => '<option value="'+s+'">'+SIDE_AR[s].replace('ال','')+'</option>').join('');
+// A land on one, two or more streets (owner 2026-12-08: «إذا أرض العميل على شارع أو شارعين أو
+// أكثر»): one row a side, its «شارع» toggle and that street's own width; then the entrance street.
+const streetRows = () => '<div class="cw-streets" id="cwPlotStreets">'+SIDES.map(s => '<div class="cw-street">'
+  +'<label class="cw-check"><input id="cwPlotStreet'+s+'" type="checkbox"> شارع '+SIDE_AR[s]+'</label>'
+  +'<label class="cw-street-width" id="cwPlotStreetWidthBox'+s+'" hidden>العرض (م)<input id="cwPlotStreetWidth'+s+'" inputmode="decimal" autocomplete="off" aria-label="عرض شارع '+SIDE_AR[s]+' بالمتر"></label>'
+  +'</div>').join('')+'</div>';
 
 // issueNames/scopeNames: the review's label tables; the plot codes are added to them.
 export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
@@ -12,13 +18,13 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   const $ = id => root.querySelector('#'+id);
   const section = document.createElement('section');
   section.className = 'cw-brief-review'; section.id = 'cwPlot';
-  const own = !$('cwStreet');   // reuse the residential street select when it exists
+  // The residential card's «جهة الشارع» (cwStreet) is the entrance street: kept in step with
+  // «المدخل على شارع» here, both ways. Without it this section stands alone.
+  const own = !$('cwStreet');
   section.innerHTML = '<h3>الأرض والارتدادات والمواقف</h3>'
     + '<p class="cw-muted">اترك الحقل فارغًا ونفترض قيمة من <a id="cwPlotSource" target="_blank" rel="noopener"></a>، وتظهر في المراجعة لتعدّلها.</p>'
-    + '<div class="cw-fields">'
-    + (own ? '<label>جهة الشارع<select id="cwPlotStreet">'+sideOptions('<option value="">لا أعرف الآن (نفترض الشمال)</option>')+'</select></label>' : '')
-    + '<label>شارع ثانٍ (أرض على زاويتين)<select id="cwPlotStreet2">'+sideOptions('<option value="">لا يوجد</option>')+'</select></label>'
-    + '<label>عرض الشارع (م)<input id="cwPlotStreetWidth" inputmode="decimal" autocomplete="off" placeholder="غير معروف"></label></div>'
+    + '<p class="cw-muted">الشوارع حول الأرض: علّم كل جهة عليها شارع واكتب عرضه.</p>' + streetRows()
+    + '<div class="cw-fields"><label>المدخل على شارع<select id="cwPlotFront">'+sideOptions('<option value="">تلقائي: الشارع الأعرض</option>')+'</select></label></div>'
     + '<div class="cw-fields">'+SIDES.map(s => '<label>ارتداد '+SIDE_AR[s]+' (م)<input id="cwPlotSetback'+s+'" inputmode="decimal" autocomplete="off"></label>').join('')+'</div>'
     + '<div class="cw-fields"><label>نسبة البناء القصوى (٪)<input id="cwPlotCoverage" inputmode="decimal" autocomplete="off"></label>'
     + '<label>مكان المواقف<select id="cwPlotParking">'+Object.entries(PLACEMENT_CHOICES).map(([k, v]) => '<option value="'+k+'">'+v+'</option>').join('')+'</select></label>'
@@ -52,14 +58,25 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
   };
   const underButton = choice('cwParkingAskPilotis', 'pilotis'), basementButton = choice('cwParkingAskBasement', 'none');
   $('cwConfirmed')?.closest?.('label')?.before?.(ask);
-  const fields = ['cwPlotStreet','cwPlotStreet2','cwPlotStreetWidth',...SIDES.map(s => 'cwPlotSetback'+s),'cwPlotCoverage','cwPlotParking','cwPlotParkingCount','cwPlotLanding'];
+  const fields = [...SIDES.flatMap(s => ['cwPlotStreet'+s, 'cwPlotStreetWidth'+s]),'cwPlotFront',...SIDES.map(s => 'cwPlotSetback'+s),'cwPlotCoverage','cwPlotParking','cwPlotParkingCount','cwPlotLanding'];
   const value = id => { const n = $(id); return !n ? '' : n.type === 'checkbox' ? n.checked : n.value; };
-  const primary = () => { const v = own ? value('cwPlotStreet') : value('cwStreet'); return SIDES.includes(v) ? v : ''; };
+  // The entrance street the owner chose here or in the residential card, or ''.
+  const picked = () => [value('cwPlotFront'), own ? '' : value('cwStreet')].find(v => SIDES.includes(v)) || '';
+  // Every side with a street: the toggled ones and the entrance street chosen.
+  const sides = () => SIDES.filter(s => value('cwPlotStreet'+s) === true || s === picked());
+  const primary = () => { try { return plotCommand(inputs('none')).streets[0] || ''; } catch (e) { return picked() || sides()[0] || ''; } };
   const chosen = () => value('cwPlotParking') || AUTO_PLACEMENT;
   function inputs(placement) {
-    return {streets:[primary(), value('cwPlotStreet2')].filter(Boolean), streetWidth:value('cwPlotStreetWidth'),
+    return {streets:sides(), streetWidths:Object.fromEntries(sides().map(s => [s, value('cwPlotStreetWidth'+s)])), front:picked(),
       setbacks:Object.fromEntries(SIDES.map(s => [s, value('cwPlotSetback'+s)])), coverage:value('cwPlotCoverage'),
       placement, count:value('cwPlotParkingCount'), landing:value('cwPlotLanding')};
+  }
+  // One line on the entrance when the land has more than one street.
+  function entranceNote(parsed) {
+    if (parsed.streets.length < 2) return '';
+    const widths = {[parsed.streets[0]]:parsed.street_width_m, ...parsed.street_widths_m};
+    const {why} = frontStreet(parsed.streets, widths, picked());
+    return ' المدخل على شارع '+SIDE_AR[parsed.streets[0]]+(why === 'widest' ? ' (الأعرض)' : why === 'first' ? ' (اختر «المدخل على شارع» إن كان غيره)' : '')+'.';
   }
   function program(pilotis) {
     const levels = parseNumber(value('cwLevels')) || 1, units = parseNumber(value('cwUnits')) || null;
@@ -71,7 +88,7 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     const parsed = plotCommand(inputs(placement)), at = parsed.parking.placement, {levels, units, villa} = program(at === 'pilotis');
     const bw = parseNumber(value('cwBldWidth')), bd = parseNumber(value('cwBldDepth'));
     const p = preview({villa, levels, units, width:parseNumber(value('cwWidth')), depth:parseNumber(value('cwDepth')),
-      streets:parsed.streets, streetWidth:parsed.street_width_m ?? null, setbacks:parsed.setbacks_m,
+      streets:parsed.streets, streetWidth:parsed.street_width_m ?? null, streetWidths:parsed.street_widths_m || {}, setbacks:parsed.setbacks_m,
       coverage:parsed.max_coverage ?? null, placement:at, count:parsed.parking.count ?? null,
       building:bw > 0 && bd > 0 ? [bw, bd] : null});
     return {p, parsed};
@@ -129,7 +146,7 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
         basementButton.textContent = 'المواقف في قبو ('+flats(r.asked)+')';
       }
       $('cwPlotSummary').textContent = (r.ask ? askQuestion(r) : summaryText(p, r.placement) + (stated ? ' '+stated : ''))
-        + (primary() ? '' : ' جهة الشارع غير محددة فنفترض الشمال.');
+        + (primary() ? entranceNote(now.parsed) : ' جهة الشارع غير محددة فنفترض الشمال.');
       const short = !r.ask && p.ready && p.capacity != null && p.required != null && p.capacity < p.required;
       if ($('cwPlotSummary').dataset) $('cwPlotSummary').dataset.parking = short ? 'short' : 'ok';
       alert.textContent = short ? p.warnings.find(w => w.includes('لا يتسع')) : '';
@@ -139,15 +156,48 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     note.hidden = section.hidden || !note.textContent;
     for (const s of SIDES) $('cwPlotSetback'+s).placeholder = p?.setbacks ? 'افتراضي '+p.setbacks[s] : 'افتراضي';
     $('cwPlotCoverage').placeholder = p?.coverage ? 'افتراضي '+Math.round(p.coverage * 100) : 'افتراضي';
-    $('cwPlotStreetWidth').placeholder = 'غير معروف — نفترض 15';
+    for (const s of SIDES) {
+      const on = sides().includes(s), box = $('cwPlotStreetWidthBox'+s), toggle = $('cwPlotStreet'+s);
+      if (toggle && on && !toggle.checked) toggle.checked = true;   // the entrance street is a street
+      if (box) box.hidden = !on;
+      $('cwPlotStreetWidth'+s).placeholder = 'غير معروف — نفترض 15';
+    }
     $('cwPlotParkingCount').placeholder = p?.regulatory ? 'افتراضي '+p.regulatory : 'حسب عدد الشقق';
   }
   function save() {
-    try { localStorage.setItem(storageKey(), JSON.stringify({...Object.fromEntries(fields.filter($).map(id => [id, value(id)])), v:2})); } catch (e) {}
+    try { localStorage.setItem(storageKey(), JSON.stringify({...Object.fromEntries(fields.filter($).map(id => [id, value(id)])), v:3})); } catch (e) {}
     const confirmed = $('cwConfirmed'); if (confirmed) confirmed.checked = false;   // re-confirm, like the residential card
     refresh();
   }
-  section.addEventListener('input', save); section.addEventListener('change', save);
+  // «المدخل على شارع» and the residential «جهة الشارع» are one choice, kept equal both ways.
+  let syncing = false;
+  function setStreet(side) {
+    const street = $('cwStreet'), next = side || 'unknown';
+    if (own || !street || street.value === next) return;
+    syncing = true;
+    try { street.value = next; street.dispatchEvent?.(new Event('change', {bubbles:true})); } finally { syncing = false; }
+  }
+  function streetsChanged(e) {
+    const id = e?.target?.id || '', side = id.slice('cwPlotStreet'.length);
+    if (id === 'cwPlotFront') {
+      const front = value('cwPlotFront');
+      if (SIDES.includes(front)) $('cwPlotStreet'+front).checked = true;
+      setStreet(front);
+    } else if (SIDES.includes(side) && id === 'cwPlotStreet'+side && !value(id)) {
+      // A street switched off is not the entrance any more.
+      if (value('cwPlotFront') === side) $('cwPlotFront').value = '';
+      if (!own && value('cwStreet') === side) setStreet('');
+    }
+  }
+  section.addEventListener('input', save);
+  section.addEventListener('change', e => { streetsChanged(e); save(); });
+  $('cwStreet')?.addEventListener('change', () => {
+    if (syncing) return;
+    const side = value('cwStreet');
+    $('cwPlotFront').value = SIDES.includes(side) ? side : '';
+    if (SIDES.includes(side)) $('cwPlotStreet'+side).checked = true;
+    try { localStorage.setItem(storageKey(), JSON.stringify({...Object.fromEntries(fields.filter($).map(id => [id, value(id)])), v:3})); } catch (e) {}
+  });
   for (const id of ['cwWidth','cwDepth','cwLevels','cwBldWidth','cwBldDepth','cwUnits','cwUnitsScope','cwType','cwStreet','cwBrief','cwStartMode'])
     for (const kind of ['input','change']) $(id)?.addEventListener(kind, refresh);
   refresh();
@@ -157,7 +207,14 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
         // A draft saved before «تلقائي» stored the old default «في الارتداد الأمامي»
         // whether or not the owner chose it: it reads as «تلقائي», which keeps the
         // front setback whenever the stalls fit there.
-        if (data && data.v !== 2 && data.cwPlotParking === 'front_setback') data.cwPlotParking = AUTO_PLACEMENT;
+        if (data && !(data.v >= 2) && data.cwPlotParking === 'front_setback') data.cwPlotParking = AUTO_PLACEMENT;
+        // A draft from before a land could front up to four streets (v < 3): its main street
+        // (own select or the residential card), its second street and the main street's width.
+        if (data && !(data.v >= 3)) {
+          const first = [data.cwPlotStreet, own ? '' : value('cwStreet')].find(v => SIDES.includes(v));
+          if (first) { data['cwPlotStreet'+first] = true; data.cwPlotFront = first; if (data.cwPlotStreetWidth) data['cwPlotStreetWidth'+first] = data.cwPlotStreetWidth; }
+          if (SIDES.includes(data.cwPlotStreet2)) data['cwPlotStreet'+data.cwPlotStreet2] = true;
+        }
         if (data) for (const id of fields) { const n = $(id); if (!n || !(id in data)) continue; if (n.type === 'checkbox') n.checked = data[id] === true; else if (typeof data[id] === 'string') n.value = data[id]; }
       } catch (e) {}
       refresh();

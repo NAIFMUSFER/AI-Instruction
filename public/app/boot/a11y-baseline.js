@@ -19,9 +19,12 @@
     /* حالة aria تتبع أصناف CSS التي تبدّلها المعالِجات القديمة. */
     var sync=function(){
       var t=document.querySelectorAll('.tabs button[role=tab]'),j;
-      for(j=0;j<t.length;j++)
-        t[j].setAttribute('aria-selected',
-          t[j].className.indexOf('active')>=0?'true':'false');
+      for(j=0;j<t.length;j++){
+        var on=t[j].className.indexOf('active')>=0;
+        t[j].setAttribute('aria-selected',on?'true':'false');
+        /* Final a11y audit FX-14: one Tab stop for the row, the selected tab. */
+        t[j].tabIndex=on?0:-1;
+      }
       var c=document.querySelectorAll('#camBar button[aria-pressed]');
       for(j=0;j<c.length;j++)
         c[j].setAttribute('aria-pressed',
@@ -31,6 +34,24 @@
         (' '+l.className+' ').indexOf(' open ')>=0?'true':'false');
     };
     sync();
+    /* Final a11y audit FX-14: a screen reader says «tab», so the arrows move between
+       the tabs (left is the next one on this right-to-left page), Home and End to the
+       ends; the tab reached opens, as a click does. */
+    var list=document.querySelector('.tabs[role=tablist]');
+    if(list) list.addEventListener('keydown',function(e){
+      var tabs=Array.prototype.slice.call(list.querySelectorAll('button[role=tab]')).filter(function(t){return !t.hidden&&t.getClientRects().length>0;});
+      var at=tabs.indexOf(document.activeElement),to=-1;
+      if(at<0) return;
+      var rtl=(getComputedStyle(list).direction||'rtl')==='rtl';
+      if(e.key==='ArrowLeft') to=rtl?at+1:at-1;
+      else if(e.key==='ArrowRight') to=rtl?at-1:at+1;
+      else if(e.key==='Home') to=0;
+      else if(e.key==='End') to=tabs.length-1;
+      else return;
+      e.preventDefault();
+      to=(to+tabs.length)%tabs.length;
+      tabs[to].focus(); tabs[to].click();
+    });
     if(typeof MutationObserver!=='undefined'){
       var mo=new MutationObserver(sync), k;
       var w=document.querySelectorAll('.tabs button[role=tab],#camBar button[aria-pressed]');
@@ -93,6 +114,10 @@
     dialog(alt, altClose);
     var ob=document.getElementById('acsA11yOpen');
     if(ob) ob.addEventListener('click', altOpen);
+    // Final a11y audit FX-01: the opener sits in the «العرض» tab, hidden by default, so following
+    // the skip link to it found nothing. The skip link opens the description itself.
+    var skip=document.querySelector('a.acs-skip[href="#acsA11yOpen"]');
+    if(skip&&ob) skip.addEventListener('click', function(e){ e.preventDefault(); ob.click(); });
     var cb=document.getElementById('acsA11yClose');
     if(cb) cb.addEventListener('click', altClose);
     window.ACS=window.ACS||{};

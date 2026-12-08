@@ -432,6 +432,25 @@ await page.keyboard.press('Shift+Tab');
 const back=await page.evaluate(()=>document.activeElement.id
   ||document.activeElement.className||document.activeElement.tagName);
 chk('Shift+Tab moves focus backwards', fwd!==back, {fwd:fwd, back:back});
+/* Final a11y audit FX-14: the panel's tabs are one Tab stop, and the arrows move
+   between them (left is the next tab on this right-to-left page), Home to the first. */
+const tabKeys=await (async()=>{
+  const rove=await page.evaluate(()=>Array.prototype.map.call(
+    document.querySelectorAll('.tabs button[role=tab]'),b=>b.getAttribute('aria-selected')+':'+b.tabIndex));
+  await page.locator('#acsTabMake').click();await page.locator('#acsTabMake').focus();
+  await page.keyboard.press('ArrowLeft');
+  const left=await page.evaluate(()=>({id:document.activeElement.id,
+    sel:document.getElementById('acsTabModel').getAttribute('aria-selected')}));
+  await page.keyboard.press('Home');
+  const home=await page.evaluate(()=>({id:document.activeElement.id,
+    sel:document.getElementById('acsTabMake').getAttribute('aria-selected')}));
+  return {rove,left,home};
+})();
+chk('the panel tabs: only the selected one is a Tab stop, the arrows and Home move between them (FX-14)',
+    tabKeys.rove.filter(r=>r.endsWith(':0')).length===1
+    && tabKeys.rove.filter(r=>r==='true:0').length===1
+    && tabKeys.left.id==='acsTabModel' && tabKeys.left.sel==='true'
+    && tabKeys.home.id==='acsTabMake' && tabKeys.home.sel==='true', tabKeys);
 
 console.log('\n== §6 — البديل النصّي للعرض ثلاثي الأبعاد ==');
 const alt=await page.evaluate(()=>{

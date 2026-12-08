@@ -85,6 +85,15 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     plain.init();await settle();
     assert.equal(plain.entered[0].mode,'guest');assert.equal(plain.auth.storageScope(),'acs_guest_project_v2');
   });
+  await test('«ابدأ مجانًا» opens the new-account card; every other sign-in link opens sign-in',async()=>{
+    // Final UI/UX audit FU-03: the free start sent new visitors to «تسجيل الدخول».
+    for(const [search,title,go]of[['?signin=1&signup=1','حساب جديد','إنشاء الحساب'],['?signin=1','تسجيل الدخول','تسجيل الدخول']]){
+      const h=harness(()=>{throw new Error('no stored session, so no auth request');},null,'acs.example.test','',{search});
+      h.init();await settle();
+      assert.equal(h.el('acsAuthTitle').textContent,title,search);assert.equal(h.el('lgGo').textContent,go,search);
+      assert.equal(h.calls.length,0,search);
+    }
+  });
   await test('explicit guest leaves stored account credentials untouched and unread',async()=>{
     const h=harness(()=>{throw new Error('guest must not fetch');},session(),'acs.example.test','',{search:'?guest=1',recovery:'private-user'});
     const before=h.map.get(KEY);let reads=0;h.ctx.localStorage.getItem=()=>{reads++;throw new Error('credential read');};
@@ -235,6 +244,18 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     h.el('lgPasswordConfirm').value='replacement-fixture';h.el('acsAuthForm').emit('submit');await settle();
     assert.equal(h.calls[1].url,'https://api.example.test/v1/auth/update-password');assert.equal(h.calls[1].opts.headers.authorization,'Bearer access-a');
     assert.equal(h.auth.loadSession(),null);assert.equal(h.el('lgPassword').value,'');assert.equal(h.el('lgPasswordConfirm').value,'');assert.equal(h.entered.length,0);
+  });
+  await test('a sign-in error marks its own field invalid and moves the focus there (FU-17)',async()=>{
+    const h=harness(()=>response(session()));h.init();let focused=null;
+    for(const id of ['lgEmail','lgPassword'])h.el(id).focus=()=>{focused=id;};
+    h.el('acsAuthForm').emit('submit');await settle();
+    assert.deepEqual([h.el('lgEmail').getAttribute('aria-invalid'),h.el('lgPassword').getAttribute('aria-invalid'),focused],['true','false','lgEmail']);
+    h.el('lgEmail').value='a@example.test';h.el('acsAuthForm').emit('submit');await settle();
+    assert.deepEqual([h.el('lgEmail').getAttribute('aria-invalid'),h.el('lgPassword').getAttribute('aria-invalid'),focused],['false','true','lgPassword']);
+    assert.equal(h.calls.length,0,'nothing is sent while a field is wrong');
+    h.el('lgPassword').value='fixture-password';h.el('acsAuthForm').emit('submit');await settle();
+    assert.deepEqual([h.el('lgEmail').getAttribute('aria-invalid'),h.el('lgPassword').getAttribute('aria-invalid')],['false','false']);
+    assert.equal(h.calls.length>0,true,'a complete form is sent');
   });
   await test('invalid email link cannot retain a previously signed-in account',async()=>{
     const h=harness(()=>{throw Error('no network');},session(),'acs.example.test','#error=access_denied&error_description=private');h.init();await settle();

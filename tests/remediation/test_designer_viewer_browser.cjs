@@ -37,13 +37,13 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   });
   const inspect=()=>page.evaluate(()=>document.getElementById('host').acsDesignerViewer.inspect());
   let state=await inspect();
-  assert.deepEqual(state.buttons,['المنظر العام','إخفاء السقف','داخل الممر','من أعلى','تجوّل بالداخل','لقطة عالية الجودة'],'orbit, roof, the two cameras named in Arabic, walking and the still');
+  assert.deepEqual(state.buttons,['المنظر العام','إخفاء السطح','داخل الممر','من أعلى','تجوّل بالداخل','لقطة عالية الجودة'],'orbit, roof, the two cameras named in Arabic, walking and the still');
   assert.equal(state.cameras,2);assert.equal(state.roofs,1);assert.equal(state.roofShown,true);
   console.log('PASS: the designer model shows with its cameras named in Arabic, the roof control and walking');
 
-  await page.click('text=إخفاء السقف');state=await inspect();
+  await page.click('text=إخفاء السطح');state=await inspect();
   assert.equal(state.roofShown,false,'the roof is hidden to see inside');
-  await page.click('text=إظهار السقف');assert.equal((await inspect()).roofShown,true);
+  await page.click('text=إظهار السطح');assert.equal((await inspect()).roofShown,true);
   console.log('PASS: the roof is hidden and shown');
 
   await page.click('text=تجوّل بالداخل');await page.waitForTimeout(300);state=await inspect();
@@ -94,7 +94,7 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   console.log('PASS: leaving the walk restores the orbit view, and disposal leaves nothing behind');
 
   // A villa as the pilot drew it (2026-11-28): storeys L0, L1, L2, no separate roof
-  // and no cameras. The owner found only two buttons and «إخفاء السقف» doing nothing.
+  // and no cameras. The owner found only two buttons and «إخفاء السطح» doing nothing.
   await page.evaluate(async()=>{
     const THREE=await import('three');const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
     const scene=new THREE.Scene(),material=new THREE.MeshStandardMaterial({color:0xddd5c8});
@@ -108,14 +108,14 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
     window.dispose=await showDesignerModel(document.getElementById('host'),new Uint8Array(glb),{onFailure:message=>{window.failure=message;}});
   });
   state=await inspect();
-  assert.deepEqual(state.buttons.filter(b=>!['الأرضي','الأول','الثاني'].includes(b)),['المنظر العام','إخفاء السقف','من أعلى','الجهة الأخرى','تجوّل بالداخل','لقطة عالية الجودة'],
+  assert.deepEqual(state.buttons.filter(b=>!['الأرضي','الأول','الثاني'].includes(b)),['المنظر العام','إخفاء السطح','من أعلى','الجهة الأخرى','تجوّل بالداخل','لقطة عالية الجودة'],
     'a model without cameras gets a view from above and from the other side, and the roof button');
   assert.deepEqual(state.floors.map(f=>f.label),['الأرضي','الأول','الثاني']);
   assert.deepEqual(await page.locator('.cw-designer-viewer-floors button').allTextContents(),['الأرضي','الأول','الثاني']);
   const top=state.floors[2].floor;
-  await page.click('text=إخفاء السقف');state=await inspect();
+  await page.click('text=إخفاء السطح');state=await inspect();
   assert.ok(Math.abs(state.cut-(top+1.4))<1e-6,'without a separate roof, the top floor is cut at plan height: '+state.cut);
-  await page.click('text=إظهار السقف');assert.equal((await inspect()).cut,null,'and shown whole again');
+  await page.click('text=إظهار السطح');assert.equal((await inspect()).cut,null,'and shown whole again');
   await page.click('.cw-designer-viewer-floors >> text=الأول');state=await inspect();
   assert.ok(Math.abs(state.cut-(state.floors[1].floor+1.4))<1e-6,'a floor is cut at plan height: '+state.cut);
   assert.equal(await page.locator('.cw-designer-viewer-floors button[aria-pressed=true]').textContent(),'الأول');

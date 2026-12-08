@@ -18,6 +18,7 @@ render/surface-textures.mjs
 render/staging-plan.mjs
 render/furniture-models.mjs
 render/staging.mjs
+render/street-band.mjs
 generated/pbr-bridge.js
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
