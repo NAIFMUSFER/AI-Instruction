@@ -89,6 +89,13 @@ NEGATION = (r"[وف]?(?:بدون|بلا|من\s+غير|من\s+دون|ما\s*(?:ف
 # «المصعد مو لازم», «غرفة الخادمة غير مطلوبة»: the item, then the words that rule it out.
 NOT_NEEDED = r"(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?"
 _NEGATED = re.compile(r"(?:^|\s)(?:" + NEGATION + r"|دون|غير)\s+(?:\S+\s+){0,1}$")
+# «غيّر مقاس المطبخ إلى 4 × 3.5» (phone QA FA-2): the verb «غيّر» (change) is written
+# «غير» once its shadda is dropped. It is that verb, not «other than», when the shadda is
+# there, when a measure word follows it («غير مقاس/أبعاد المطبخ»), or when the size is
+# said as the room's new one («غير المطبخ إلى 4 × 3.5»).
+_BARE_GHAYR = re.compile(r"(?:^|\s)غير\s+(?P<what>\S+\s+)?$")
+_MEASURE_WORD = re.compile(r"(?:ال)?(?:مقاس|ابعاد|حجم|مساح)\S*\s+")
+_TO_NEW = re.compile(r"\s*(?:ال[يى]|ل)\s")
 _NOT_NEEDED = re.compile(r"^\W{0,3}(?:\S+\s+){0,1}" + NOT_NEEDED + r"(?!\w)")
 _LATER = re.compile(r"^\W{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)")
 
@@ -207,10 +214,18 @@ class _Reader:
                 return level
         return None
 
-    def negated(self, start, end=None):
+    def negated(self, start, end=None, to_new=False):
+        """Whether the item at ``start`` is ruled out; ``to_new``: a size follows it as
+        its new one («إلى 4 × 3.5»), so a bare «غير» before it is the verb «غيّر»."""
         before = self.low[max(0, start - 18):start]
         after = self.low[end:end + 30] if end is not None else ""
-        return bool(_NEGATED.search(before)) or bool(_LATER.match(after)) or bool(_NOT_NEEDED.match(after))
+        said = _NEGATED.search(before)
+        verb = _BARE_GHAYR.search(before)
+        if said and verb and verb.start() == said.start():
+            at = max(0, start - 18) + before.index("غير", verb.start())
+            if "\u0651" in self.original(at, at + 3) or to_new or _MEASURE_WORD.fullmatch(verb.group("what") or ""):
+                said = None
+        return bool(said) or bool(_LATER.match(after)) or bool(_NOT_NEEDED.match(after))
 
     def add(self, metric, start, end, label, shown, expected, **extra):
         if len(self.rows) >= MAX_ROWS:
@@ -361,7 +376,7 @@ def _sizes(reader):
     for m in _SIZE.finditer(reader.low):
         name = m.group("name").strip()
         family, master = next(((f, mst) for f, p, mst in _SIZE_NAMES if re.fullmatch(p, name)), (None, False))
-        if family is None or reader.negated(m.start()):
+        if family is None or reader.negated(m.start(), to_new=bool(_TO_NEW.match(m.group("gap")))):
             continue
         a, b = float(m.group("a")), float(m.group("b"))
         if not (0.5 <= a <= 60 and 0.5 <= b <= 60):
@@ -391,7 +406,10 @@ def _sizes(reader):
 
 
 def _counted(reader):
+    _totals(reader)
     for family, plural, dual in _COUNTED:
+        if family in ("bedroom", "bathroom"):
+            continue      # the building's bedrooms and bathrooms are added up whole (_totals)
         patterns = ((re.compile(_B + r"[وف]?" + COUNT + r"[ \t]+(?P<noun>" + plural + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False),
                     (re.compile(_B + r"[وف]?(?P<noun>" + dual + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), True))
         for pattern, is_dual in patterns:
@@ -426,6 +444,279 @@ def _counted(reader):
                     words = []    # «غرف نوم للأبناء»: the family is counted whole
                 reader.add("stated_room_count", m.start(), m.end(), _PLURAL[family], str(n), n, family=family,
                            level=reader.level_at(m.start()))
+
+
+# ── the bedrooms and bathrooms a brief asks for, added up (FV-1, 2026-12-08) ──
+# Phone audit: «الأرضي: … ودورة مياه للضيوف وغرفة سائق بحمام. الأول: غرفة نوم رئيسية
+# بحمامها، وثلاث غرف نوم، وحمامين.» was read as 3 bedrooms and 2 bathrooms, and a design
+# of the 4 bedrooms and 5 bathrooms the owner means was refused. A count is every room of
+# its kind the brief names, each once:
+# - bedrooms: a numbered group («ثلاث غرف نوم»، «غرفتا نوم») and each bedroom named beside
+#   it: «غرفة نوم رئيسية … وثلاث غرف نوم» is 4, and «ماستر + ٣ غرف» and «غرفة نوم رئيسية
+#   وغرفتين» read the bare «غرف» after the master as bedrooms. One named inside the group
+#   («منها رئيسية»، «إحداها ماستر»، «بما فيها»، «:») is one of them. A staff room («غرفة
+#   سائق»، «غرفة خادمة»، «غرفة نوم للعاملة») is never a family bedroom.
+# - bathrooms, as the review counts them (FAMILIES["bathroom"]: WCs and en-suites too):
+#   every bathroom and WC the brief names, «حمامين» 2, «٣ حمامات» 3, «بحمام»/«بحمامها»/
+#   «حمام خاص» 1, «دورة مياه للضيوف» 1, a staff room's own bath too. As before, there is a
+#   row only where an unqualified number is said («حمامين»، «٣ حمامات»).
+# A count said as a minimum («على الأقل ٤ غرف نوم»), or one whose words leave the total open
+# (a master named in a sentence before the count may be one of the group; «حمامات»
+# unnumbered; «كل غرفة بحمام»), is a lower bound (bound "min"): more rooms keep it, fewer do not. An
+# approximate one («حوالي ٤ غرف نوم») is "about": a difference is noted, never blocking.
+# Two different numbers for the same rooms are still neither read (_settle_counts).
+# public/app/core/brief-program.mjs (roomTotals) reads the same words alike.
+STAFF_WORDS = (r"سائق|سواق|خادم|(?<![\w])(?:ال|لل)?خدم(?![\w])|(?<![مت])عامل|شغال|حارس|ناطور|مربي"
+               r"|\b(?:maid|driver|guard|nanny|staff|servant)")
+_STAFF = re.compile(STAFF_WORDS)
+_SENTENCE = re.compile(r"(?<!\d)\.|\.(?!\d)|[\n؛؟!]")
+_TOTAL_SAID = re.compile(r"(?:مجموع|اجمالي|الاجمالي|بالمجموع|بالاجمال|total)\S*(?:\s+(?:عدد\s+)?(?:ال)?(?:حمامات|دورات\s+(?:ال)?مياه))?"
+                         r"\s*[:=]?\s*(?:عدد\s+)?$")
+_AT_LEAST_BEFORE = re.compile(r"(?:علي\s+(?:ال)?اقل|لا\s+(?:يقل|تقل)\s+(?:عن\s+)?|(?:ك)?(?:ال)?حد\s+(?:ال)?ادني"
+                              r"|at\s+least|minimum(?:\s+of)?)\s*[:=]?\s*$")
+_AT_LEAST_AFTER = re.compile(r"^\s*(?:علي\s+(?:ال)?اقل|كحد\s+(?:ال)?ادني|(?:ف|او\s+|و)(?:ما\s+)?(?:اكثر|فوق)(?![\w])"
+                             r"|at\s+least|or\s+more|minimum)")
+_ABOUT_BEFORE = re.compile(r"(?:حوالي|تقريبا|نحو|قرابه|تقارب|approximately|about|around)\s*$")
+_ABOUT_AFTER = re.compile(r"^\s*(?:تقريبا|approximately)")
+_INSIDE_AFTER = re.compile(r"(?<![\w])(?:منها|منهم|احداها|احدها|احداهما|احدهما|ضمنها|بينها|بما\s+في(?:ها|هم|ه)?|شامل\S*|تشمل|يشمل|including)(?![\w])"
+                           r"|^[^\S\n]*(?:[^\s:(،,.]+[^\S\n]*){0,2}[:(]")    # «٣ حمامات: …»، «ثلاث غرف نوم كالتالي:»
+_INSIDE_BEFORE = re.compile(r"(?:من\s+ضمن|ضمن|من\s+بين|(?<![\w])من|(?<![\w])احدي|(?<![\w])احد)\s*$")
+_JOINED = re.compile(r"(?:\+|[،,]|(?<![\w])[وف]|(?<![\w])مع|(?<![\w])زائد|اضافه\s+(?:الي|ل)|(?<![\w])and)\s*$")
+_OTHER_QUAL = re.compile(r"^\s*(?:[^\sو]\S*\s+)?(?:ال)?(?:اخر|اخري|اخريات|اخريان|اخريين|اخرتان|اخرتين|اضافي\S*)(?![\w])")
+_PER_FLAT = re.compile(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)")
+# «كل شقة: غرفة نوم رئيسية بحمامها وثلاث غرف نوم وحمامين»: a flat's part of the brief runs
+# from «كل شقة» to the end of its sentence, or to a floor scope before that (brief-program.mjs
+# flatSpans); its counts are the flat's, however far from «كل شقة» they are said.
+_FLAT_FLOOR = re.compile(r"(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)")
+_EACH_ROOM = re.compile(r"(?<![\w])(?:ل?كل|جميع)\s+(?:ال)?غرف|كل\s+(?:واحده|منها|منهم)")
+_BED_GROUP = re.compile(_B + r"(?P<p>[وف])?" + COUNT + r"[ \t]+غرف(?:ه)?\s+(?:ال)?نوم" + _E)
+_BED_PAIR = re.compile(_B + r"(?P<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\s+(?:ال)?نوم" + _E)
+# «ماستر + ٣ غرف», «غرفة نوم رئيسية وغرفتين»: rooms counted right after a bedroom named.
+_BED_BARE = re.compile(_B + r"(?P<p>[وف])?(?:" + COUNT + r"[ \t]+غرف|(?P<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\s+(?:ال)?نوم)" + _E)
+_BARE_AFTER = re.compile(r"(?:\s*بحمام\S*(?:\s+(?:خاص|ملحق|داخلي)\S*)?)?(?:\s*(?:\+|،|,|و|مع|زائد))*\s*")
+_BARE_TAIL = re.compile(r"(?:\s*$|\s*[.،,؛:)+]|\s+و|\s+ب|\s+(?:لل|ال)?(?:اولاد|ابناء|بنات|اطفال|ضيوف|عاديه|ثانويه"
+                        r"|اخري|اضافيه|نوم)(?![\w]))")
+_BED_ONE = re.compile(
+    r"(?<![\w])(?P<p>[وب])?(?P<w>(?:ال)?غرفه\s+(?:ال)?نوم(?:\s+(?:ال)?(?:ماستر|رئيسي\S*))?"
+    r"|(?:ال)?غرفه\s+(?:ال)?(?:ماستر|رئيسي\S*)|(?:ال)?جناح\s+(?:ال)?(?:رئيسي\S*|ماستر|نوم\S*)"
+    r"|(?:ال)?ماستر(?:\s+(?:بيد\s*)?روم)?|master(?:\s+(?:bed)?room)?)(?![\w])")
+_BED_PLURAL = re.compile(r"(?<![\w])[وب]?غرف\s+نوم(?![\w])")
+_NOT_A_BEDROOM_BEFORE = re.compile(r"(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$")
+_BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"[ \t]+(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
+_BATH_PAIR = re.compile(_B + r"(?P<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\s+(?:ال)?مياه)" + _E)
+_BATH_ONE = re.compile(r"(?<![\w])(?P<p>[وب]|لل)?(?P<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\s+(?:ال)?مياه"
+                       r"|(?:ال)?تواليت|wc|toilet)(?![\w])")
+_BATH_PLURAL = re.compile(r"(?<![\w])[وب]?(?:حمامات|دورات\s+(?:ال)?مياه)(?![\w])")
+_NOT_A_BATHROOM_AFTER = re.compile(r"^\s+(?:ال)?(?:سباحه|بخار|مغربي|تركي)")
+_QUALIFIED_BATH = re.compile(r"مشترك|خاص|ضيوف|ماستر|رئيسي")
+
+
+def _sentence_of(low, pos):
+    start = max((m.end() for m in _SENTENCE.finditer(low, 0, pos)), default=0)
+    end = _SENTENCE.search(low, pos)
+    return start, end.start() if end else len(low)
+
+
+def _qual(low, end):
+    """The words after a count up to its next item («و…», _QUAL_STOP)."""
+    qual = []
+    for word in re.match(r"(?:[ \t]+[^\s\d،.؛:()]+){0,3}", low[end:]).group(0).split():
+        if word in _QUAL_STOP or word.startswith("و"):
+            break
+        qual.append(word)
+    return " ".join(qual)
+
+
+def _bound(low, start, end):
+    """"min" for a count said as a minimum, "about" for an approximate one, else None."""
+    before, after = low[max(0, start - 28):start], low[end:end + 24]
+    if _AT_LEAST_BEFORE.search(before) or _AT_LEAST_AFTER.match(after):
+        return "min"
+    if _ABOUT_BEFORE.search(before) or _ABOUT_AFTER.match(after):
+        return "about"
+    return None
+
+
+def _not_the_buildings(reader, start, end, sized=True):
+    """A count of one flat, a ruled-out one, or (``sized``) the count of a stated size
+    (its size row holds it): none is a count of the building."""
+    low = reader.low
+    return reader.negated(start) or _in_a_flat(low, start, end) or (
+        sized and bool(re.match(r"[^\d\n.،؛]{0,26}" + NUM + _BY + NUM, low[end:end + 60])))
+
+
+def _in_a_flat(low, start, end):
+    if _PER_FLAT.search(low[max(0, start - 30):end + 30]):
+        return True
+    said = low[_sentence_of(low, start)[0]:start]
+    flat = list(_PER_FLAT.finditer(said))
+    return bool(flat) and not _FLAT_FLOOR.search(said, flat[-1].end())
+
+
+class _Group:
+    def __init__(self, start, end, n, joined, qual):
+        self.start, self.end, self.n, self.joined, self.qual = start, end, n, joined, qual
+
+
+class _One:
+    def __init__(self, m, definite):
+        self.start, self.end, self.definite, self.joined = m.start(), m.end(), definite, m.group("p") in ("و", "ب")
+        self.word = m.group("w")
+
+
+def _bedroom_named(reader, m):
+    """True when ``m`` (_BED_ONE) names one family bedroom, not a staff room, a ruled-out
+    room, a flat's own room, or the bathroom or dressing of a bedroom («حمام الماستر»)."""
+    low = reader.low
+    return not (_STAFF.search(re.split(r"[،,.\n]", low[m.end():m.end() + 16])[0])
+                or _NOT_A_BEDROOM_BEFORE.search(low[max(0, m.start() - 12):m.start()])
+                or _not_the_buildings(reader, m.start(), m.end(), sized=False))
+
+
+def _definite(word):
+    return word.startswith("ال") or word.startswith("غرفه ال")
+
+
+def _groups(reader, family):
+    """The numbered groups of ``family`` in the brief, in order."""
+    low, out = reader.low, []
+    patterns = ((_BED_GROUP, None), (_BED_PAIR, 2)) if family == "bedroom" else ((_BATH_GROUP, None), (_BATH_PAIR, 2))
+    for pattern, two in patterns:
+        for m in pattern.finditer(low):
+            n = two or _count(m.group("n"))
+            if n and not _not_the_buildings(reader, m.start(), m.end()):
+                out.append(_Group(m.start(), m.end(), n, m.group("p") == "و", _qual(low, m.end())))
+    if family == "bedroom":
+        named = [m for m in _BED_ONE.finditer(low) if _bedroom_named(reader, m)]
+        for m in _BED_BARE.finditer(low):
+            n = 2 if m.group("two") else _count(m.group("n"))
+            last = next((o for o in reversed(named) if o.end() <= m.start()), None)
+            if n and last is not None and _BARE_AFTER.fullmatch(low[last.end():m.start()] + ("و" if m.group("p") else "")) \
+                    and _BARE_TAIL.match(low[m.end():m.end() + 14]) and not _not_the_buildings(reader, m.start(), m.end()):
+                out.append(_Group(m.start(), m.end(), n, True, _qual(low, m.end())))
+    return sorted(out, key=lambda g: g.start)
+
+
+def _relation(low, group, one, family):
+    """How a room named once stands to a numbered group: "added" (one more beside it),
+    "inside" (one of the group) or "open" (either)."""
+    if _sentence_of(low, one.start) != _sentence_of(low, group.start):
+        if one.definite:
+            return "inside"              # «غرفة النوم الرئيسية …» elsewhere: one already counted
+        if family == "bathroom":
+            return "added"               # a bath goes with its room («غرفة سائق بحمام»): one more
+        # «أربع غرف نوم. غرفة نوم رئيسية 5 × 5»: one of the four described; named before
+        # the count in another sentence, it may be one of them or one more.
+        return "inside" if one.start > group.start else "open"
+    if one.end <= group.start:           # named before the group
+        if _INSIDE_BEFORE.search(low[one.end:group.start]):
+            return "inside"              # «غرفة ماستر من ضمن ٤ غرف نوم»
+        return "added" if group.joined or _JOINED.search(low[one.end:group.start]) else "open"
+    gap = low[group.end:one.start]
+    if _INSIDE_AFTER.search(gap):
+        return "inside"                  # «ثلاث غرف نوم منها رئيسية»، «٣ حمامات: …»
+    if one.definite:
+        return "open"                    # «ثلاث غرف نوم، والرئيسية بحمام»
+    return "added" if one.joined or _JOINED.search(gap) else "open"
+
+
+def _totals(reader):
+    """One requested row per floor (by the brief's floor headers) for the bedrooms and
+    one for the bathrooms the brief asks for (see above)."""
+    for family, read in (("bedroom", _bedrooms), ("bathroom", _bathrooms)):
+        by_level = {}
+        for g in _groups(reader, family):
+            by_level.setdefault(reader.level_at(g.start), []).append(g)
+        for level, groups in by_level.items():
+            found = read(reader, level, groups)
+            if found is None:
+                continue
+            n, bound, start, end = found
+            shown = "نحو %d" % n if bound == "about" else "%d على الأقل" % n if bound == "min" else str(n)
+            reader.add("stated_room_count", start, end, _PLURAL[family], shown, n, family=family, level=level,
+                       bound=bound)
+
+
+def _named(reader, level, pattern, keep):
+    return [m for m in pattern.finditer(reader.low) if reader.level_at(m.start()) == level and keep(m)]
+
+
+def _bedrooms(reader, level, groups):
+    low = reader.low
+    more = [g for g in groups if _OTHER_QUAL.match(low[g.end:g.end + 30])]          # «… أخرى»
+    counts = [g for g in groups if g not in more]
+    ones = [_One(m, _definite(m.group("w"))) for m in _named(
+        reader, level, _BED_ONE, lambda m: _bedroom_named(reader, m)
+        and not any(g.start < m.end() and m.start() < g.end for g in groups))]
+    if counts:
+        if len({g.n for g in counts}) > 1:
+            return None                  # two numbers for the same rooms: neither is read
+        group = counts[0]
+        relations = [(one, _relation(low, group, one, "bedroom")) for one in ones]
+    elif more:
+        group = more[0]
+        relations = [(one, "added" if one.end <= group.start and not one.definite else "inside") for one in ones]
+        if not any(how == "added" for _, how in relations):
+            return None                  # «ثلاث غرف نوم أخرى» beside no bedroom named: not a total
+    else:
+        return None
+    total, start, end, bound = group.n, group.start, group.end, _bound(low, group.start, group.end)
+    open_ = False
+    for g in more:
+        if g is not group:
+            total, start, end = total + g.n, min(start, g.start), max(end, g.end)
+    for one, how in relations:
+        if how == "added":
+            total, start, end = total + 1, min(start, one.start), max(end, one.end)
+        open_ = open_ or how == "open"
+    # «وغرف نوم للضيوف» with no number beside the count: some more, how many unsaid.
+    open_ = open_ or bool(_named(reader, level, _BED_PLURAL, lambda m: not any(
+        g.start <= m.start() < g.end for g in groups) and not re.search(r"(?:\d|" + _WORD + r")\s*$", low[max(0, m.start() - 12):m.start()])
+        and not _STAFF.search(low[m.end():m.end() + 16]) and not _not_the_buildings(reader, m.start(), m.end())))
+    return total, bound or ("min" if open_ else None), start, end
+
+
+def _bathrooms(reader, level, groups):
+    low = reader.low
+    counts = [g for g in groups if not (_QUALIFIED_BATH.search(g.qual) or _OTHER_QUAL.match(low[g.end:g.end + 30]))]
+    if not counts:
+        return None                      # «حمامين للضيوف» alone: not the building's total
+    said_total = [g for g in counts if _TOTAL_SAID.search(low[max(0, g.start - 24):g.start])]
+    if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»
+        if len({g.n for g in said_total}) > 1:
+            return None
+        g = said_total[0]
+        return g.n, _bound(low, g.start, g.end), g.start, g.end
+    # «حمامين … وثلاث حمامات»: the same count said twice, or the counts of two floors. The
+    # larger is the least the brief asks for.
+    open_ = len(counts) > 1
+    group = max(counts, key=lambda g: g.n)
+    bound = next((b for b in (_bound(low, g.start, g.end) for g in counts) if b), None)
+    # A count followed in its sentence by «منها …»، «بما فيها …»، «: …» holds what is named after it.
+    inside = []
+    for g in groups:
+        tail_end = _sentence_of(low, g.start)[1]
+        hit = _INSIDE_AFTER.search(low[g.end:tail_end])
+        if hit:
+            inside.append((g.end + hit.start(), tail_end))
+    held = lambda pos: any(a <= pos < b for a, b in inside)
+    total, start, end = group.n, group.start, group.end
+    for g in groups:
+        if g is not group and g not in counts and not held(g.start):
+            total, start, end = total + g.n, min(start, g.start), max(end, g.end)
+    for m in _named(reader, level, _BATH_ONE, lambda m: not any(g.start <= m.start() < g.end for g in groups)
+                    and not _NOT_A_BATHROOM_AFTER.match(low[m.end():m.end() + 12])
+                    and not _not_the_buildings(reader, m.start(), m.end(), sized=False) and not held(m.start())):
+        if _EACH_ROOM.search(low[max(_sentence_of(low, m.start())[0], m.start() - 28):m.start()]):
+            open_ = True                 # «كل غرفة بحمام»: as many as the rooms
+            continue
+        how = _relation(low, group, _One(m, _definite(m.group("w"))), "bathroom")
+        if how == "added":
+            total, start, end = total + 1, min(start, m.start()), max(end, m.end())
+        open_ = open_ or how == "open"
+    open_ = open_ or bool(_named(reader, level, _BATH_PLURAL, lambda m: not any(
+        g.start <= m.start() < g.end for g in groups) and not held(m.start()) and not reader.negated(m.start())))
+    return total, bound or ("min" if open_ else None), start, end
 
 
 _AREA = re.compile(r"(?P<n>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²|متر(?:ا)?\s+مربع(?:ا)?|m2|m²)(?![\w])")
@@ -767,6 +1058,31 @@ def _role(room):
     return str(room.get("role") or "").strip().lower()
 
 
+_STAFF_ROLES = (("driver_room", r"سائق|سواق|\bdriver"), ("maid_room", r"خادم|(?<![مت])عامل|شغال|مربي|\b(?:maid|nanny)"),
+                ("staff_room", STAFF_WORDS))
+
+
+def staff_role(room):
+    """The staff room a room drawn as a bedroom is by its name («غرفة السائق»، «غرفة نوم
+    العاملة»): "driver_room", "maid_room" or "staff_room"; None for any other room. The
+    review counts it so, never as a family bedroom (FV-1: a design with a driver's room
+    drawn as a bedroom is not one bedroom too many)."""
+    role = _role(room)
+    if role not in FAMILIES["bedroom"][0] and role not in _UNNAMED_ROLES:
+        return None
+    name = plain(_name(room))
+    if role in _UNNAMED_ROLES and not re.search(r"غرف|room", name):
+        return None
+    return next((staff for staff, words in _STAFF_ROLES if re.search(words, name)), None)
+
+
+def counted_role(room):
+    """The role a room is counted under: its own, or for a staff room drawn as a bedroom
+    the staff room it is (staff_role). acs_plan_review and acs_floor_program count by it."""
+    role = room.get("role") if isinstance(room, dict) else None
+    return (staff_role(room) or role) if isinstance(role, str) and _role(room) in FAMILIES["bedroom"][0] else role
+
+
 def in_family(room, family, master=False):
     roles, words, _ = FAMILIES[family]
     role, name = _role(room), plain(_name(room))
@@ -775,6 +1091,11 @@ def in_family(room, family, master=False):
     member = role in roles or (role in _UNNAMED_ROLES and bool(re.search(words, name)))
     if family == "living" and re.search(_DINING, name) and role != "living":
         member = False
+    staff = staff_role(room)
+    if family == "bedroom" and staff:
+        member = False                    # «غرفة السائق» drawn as a bedroom: a staff room
+    elif family in ("maid_room", "driver_room") and staff == family:
+        member = True
     if member and master:
         return role in ("master_bedroom", "master") or bool(re.search(_MASTER, name))
     return member
@@ -1159,12 +1480,18 @@ def _measure(model, row, used, brief):
             rooms = [r for _, r in _rooms(model, level) if words and _token_match(words, _tokens(_name(r)))]
             strong = False
         where = " في " + _floor_name(level) if level is not None else ""
-        if len(rooms) == expected:
+        # FV-1: a count said as a minimum, or whose words leave the total open, is kept by
+        # more rooms; an approximate one is noted, never blocking (_totals).
+        bound = row.get("bound") if row.get("bound") in ("min", "about") else None
+        want = row.get("shown") if bound and row.get("shown") else expected
+        if len(rooms) == expected or (bound == "min" and len(rooms) > expected):
             return "ok", "", len(rooms)
         if not rooms and (not strong or not _lived_in(model)):
             return "note", "%s: طلبتَ %s%s، ولم يجد ACS في التصميم فراغات بهذا الاسم ليعدّها؛ راجعها بنفسك." % (
-                row.get("label"), expected, where), None
-        return "mismatch", "%s: طلبتَ %s%s، وفي التصميم %d." % (row.get("label"), expected, where, len(rooms)), len(rooms)
+                row.get("label"), want, where), None
+        if bound == "about":
+            return "note", "%s: طلبتَ %s%s، وفي التصميم %d؛ راجعها بنفسك." % (row.get("label"), want, where, len(rooms)), len(rooms)
+        return "mismatch", "%s: طلبتَ %s%s، وفي التصميم %d." % (row.get("label"), want, where, len(rooms)), len(rooms)
     if metric == "stated_room_area_m2":
         words = row.get("words") if isinstance(row.get("words"), list) else []
         rooms = [r for _, r in _rooms(model, level) if words and _token_match(words, _tokens(_name(r)))]
@@ -1688,10 +2015,10 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             continue
         same = [r for r in rows if isinstance(r, dict) and _subject(r) == _subject(row)]
         found = [r for r in asked if _subject(r) == _subject(row)]
-        value = shown_now = uses = None
+        value = shown_now = uses = bound = None
         if found and len(same) == 1 and len({_value_of(r) for r in found}) == 1:
             new = found[0]
-            uses = dock_uses(new) or None
+            uses, bound = dock_uses(new) or None, new.get("bound")
             if _changes(new, row) and (row.get("metric") != "stated_room_size_m"
                                        or new.get("count", 1) == row.get("count", 1)):
                 value = list(new["sides"]) if row.get("metric") in _SIDED else new.get("expected")
@@ -1727,11 +2054,13 @@ def follow_chat_request(before, candidate, brief, requirements, text):
         brief = brief + "\n" + "%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence)
         start = len(brief) - len(evidence)
         new_row = {k: v for k, v in row.items()
-                   if k not in ("source_span", "proposed", "proposed_reason", "proposed_also", "accepted", "by_use")}
+                   if k not in ("source_span", "proposed", "proposed_reason", "proposed_also", "accepted", "by_use", "bound")}
         new_row.update(source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=evidence,
                        source_span={"start": start, "end": len(brief)}, shown=shown_now)
         if uses:                              # «اجعلها 3 للاستلام و2 للشحن»: his new counts by use
             new_row["by_use"] = uses
+        if bound:                             # «على الأقل 5 غرف نوم»: a minimum still
+            new_row["bound"] = bound
         if isinstance(value, list):
             new_row.update(sides=value, expected=round(value[0] * value[1], 2))
         else:

@@ -63,7 +63,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   // Launch test round 3 (L3-5): «مواقف في القبو» sets «مكان المواقف» «في قبو»; a placement he chose stays.
   const parking=readResidential(text).parking,parkingField=$('cwPlotParking');
   if(parking&&parkingField&&(!parkingField.value||parkingField.value==='auto')){parkingField.value=parking;parkingField.dispatchEvent(new Event('change',{bubbles:true}));}
-  if(villa()){const found=readVilla(text);if(found.bedrooms)$('cwVillaBedrooms').value=found.bedrooms;if(found.maid)$('cwVillaMaid').value=found.maid;if(found.driver)$('cwVillaDriver').value=found.driver;save();return;}
+  if(villa()){const found=readVilla(text);if(found.bedrooms)$('cwVillaBedrooms').value=found.bedrooms;if(found.bathrooms)$('cwVillaBathrooms').value=found.bathrooms;if(found.maid)$('cwVillaMaid').value=found.maid;if(found.driver)$('cwVillaDriver').value=found.driver;save();return;}
   const found=readResidential(text);if(found.units){$('cwUnits').value=found.units;$('cwUnitsScope').value=found.scope;}if(found.bedrooms)$('cwBedrooms').value=found.bedrooms;if(found.guests)$('cwGuests').value=found.guests;save();});
  async function sources(){
   const epoch=++researchEpoch;note.textContent='جارٍ جلب المراجع الرسمية…';links.replaceChildren();

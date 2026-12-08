@@ -591,7 +591,11 @@ def level_role_count(model, level, role):
     levels = _model_levels(model)
     if not 0 <= level < len(levels):
         return None
-    return sum(1 for r in _rooms(model, levels[level]['template']) if _role(r) == role)
+    from acs_brief_check import FAMILIES, staff_role
+    # A staff room drawn as a bedroom counts as the staff room it is (FV-1, staff_role).
+    beds = FAMILIES['bedroom'][0]
+    return sum(1 for r in _rooms(model, levels[level]['template'])
+               if ((_role(r) in beds and staff_role(r)) or _role(r)) == role)
 
 
 def level_ensuite_count(model, level):
