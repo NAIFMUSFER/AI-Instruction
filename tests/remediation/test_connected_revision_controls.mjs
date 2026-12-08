@@ -91,7 +91,7 @@ function setup(){
   // (site_width_m, source_id …) with the engineer view off, and the room list «20.384 م²».
   const {requirementLabel}=await import('../../public/app/core/brief-program.mjs');
   let engineer=false;
-  const owner=vm.createContext({engineerIds:()=>engineer,hasArabic:text=>/[؀-ۿ]/.test(text),requirementLabel,mapRows:()=>[]});
+  const owner=vm.createContext({engineerIds:()=>engineer,hasArabic:text=>/[؀-ۿ]/.test(text),requirementLabel,mapRows:()=>[],packet:null});
   vm.runInContext(between('const value = ','const EDGE_NAMES')+between('function requirementsText(','function table('),owner);
   const rows=[{id:'brief-0',metric:'site_width_m',expected:20,source:'requested',source_id:'brief:form',evidence:'عرض الأرض ٢٠ متر',source_span:{start:0,end:4},confirmed:true},
     {id:'brief-1',metric:'level_count',expected:3,source:'inferred',source_id:'brief:form',evidence:'عدد الأدوار ٣',confirmed:false},
@@ -102,6 +102,18 @@ function setup(){
   const diff={schema:'x',change_count:3,changes:[{kind:'room',change:'added'},{kind:'room',change:'modified'},{kind:'door',change:'removed'}]};
   assert.ok(owner.diffText(diff).startsWith('تغييرات عن النسخة المرجعية: 3\nغرف أضيفت: 1\nغرف حُذفت: 0\nغرف عُدّلت أبعادها أو بياناتها: 1\nتغييرات في الأبواب والنوافذ والعناصر الأخرى: 1'));
   assert.equal(owner.diffText({changes:[]}),'لا فرق في الغرف والعناصر بين النسختين.');
+  // QA 2026-12-08 (FE-12): two resizes and a lock read «غرف عُدّلت: 5», the automatic
+  // roof's decks counted with the rooms they follow.
+  const resized={changes:[{kind:'room',change:'modified',template:'ground',room_id:'hall'},{kind:'room',change:'modified',template:'ground',room_id:'office'},
+    {kind:'room',change:'modified',template:'ground',room_id:'cold'},{kind:'room',change:'modified',template:'roof',room_id:'roof_hall'},{kind:'room',change:'modified',template:'roof_2',room_id:'roof_office'}]};
+  const said=owner.diffText(resized);
+  assert.ok(said.startsWith('تغييرات عن النسخة المرجعية: 3\nغرف أضيفت: 0\nغرف حُذفت: 0\nغرف عُدّلت أبعادها أو بياناتها: 3\n'),said);
+  assert.ok(said.includes('السطح الافتراضي أُعيد رسمه تبعًا لذلك'),'the roof is said once, apart from the rooms: '+said);
+  assert.equal(owner.diffText({changes:[{kind:'template',change:'added',template:'roof'}]}),'لا فرق في الغرف والعناصر بين النسختين. تغيّر السطح الافتراضي فقط.');
+  // A roof the owner drew (not automatic) is his, and counted: the loaded packet says which.
+  owner.packet={projections:[{level_kind:'roof',level_auto:false,primitives:[{source:{template:'roof'}}]},{level_kind:'roof',level_auto:true,primitives:[{source:{template:'roof_2'}}]}]};
+  assert.ok(owner.diffText(resized).includes('غرف عُدّلت أبعادها أو بياناتها: 4\n'),'a drawn roof deck is counted as a change');
+  owner.packet=null;
   engineer=true;
   assert.deepEqual(JSON.parse(owner.requirementsText(rows)),rows,'the engineer view keeps the rows as stored');
   assert.deepEqual(JSON.parse(owner.diffText(diff)),diff);

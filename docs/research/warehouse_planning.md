@@ -13,6 +13,7 @@ new deterministic module `warehouse_planning.py`.
 - أضيفت ملاحظات مراجعة استشارية موثّقة المصدر لا تمنع الاعتماد: عمق التجهيز (16 م)، ساحة الشاحنات (35 م)، تباعد الأرصفة، طول واجهة الأرصفة، الارتفاع الصافي (6 م)، حد أدنى لمسافة الهروب (76 م)، عرض ممرات البالتات (2.4 م)، والخلوص تحت الرشاشات (0.46 م).
 - صُححت قيم خاطئة في التعليمات القديمة: باب الرصيف 3.5–3.7 × 4.0–4.5 م (مقاس باب دخول أرضي)، ومساحة مناورة 12 م (الصحيح نحو 35 م)، و«4 مخارج» و«6 كاميرات» أعداد مخترعة.
 - قراءة الوصف: «و4 أرصفة» لم تكن تُقرأ، و«6 أرصفة استلام و8 أرصفة شحن» كانت تُقرأ 6 بدل 14.
+- فحص 2026-12-08 (القسم 11): عمق الساحة يتبع الشاحنة التي يذكرها الوصف (35 م للتريلا، 26 م للوري)، وتُحترم الارتدادات المذكورة في الوصف، ويُزاح المبنى لأعمق ساحة تسمح بها الأرض. الساحة الأقصر من طول شاحنة واحدة تمنع الاعتماد على أرض مذكورة الضلعين، بعربية واضحة وبمرجع اشتراطات وزارة البلديات والإسكان، والساحة بين طول شاحنة والعمق الكامل ملاحظة بلا مرجع أجنبي. ويضع التوليد أبواب الغرف ومخرجين للأفراد ونوافذ، والغرفة المغلقة بلا باب تمنع الاعتماد.
 
 ## 1. Method and limits
 
@@ -128,7 +129,10 @@ NOT_EVALUATED.
 | `DOCK_PITCH` / `DOCK_PITCH_MIN` | 4.0 m / 3.66 m | prompt, dock layout, spacing and frontage notes | 12-14 ft centres |
 | `VEHICLE_DOOR_MIN_W` | 2.7 m | edit review (`acs_plan_integrity`): a forklift door an edit narrows below it blocks approval | low end of the 2.7-3.0 m dock opening the planner is given |
 | `STAGING_DEPTH_MIN` | 16 m (prompt: 16-20 m) | prompt, staging note | 53-57 ft floor drop; 60 ft speed bay |
-| `TRUCK_COURT_MIN` | 35 m | prompt, court placement, court note | 2 x 16.5 m + 1.5 m |
+| `TRUCK_COURT_MIN` | 35 m | planner policy, default court | 2 x 16.5 m + 2 m |
+| `ARTICULATED_TRUCK_M`, `RIGID_TRUCK_M`, `COURT_MARGIN_M` | 16.5 m, 12 m, 2 m | `trucks(brief)`: court 35 m or 26 m in the prompt, the placement and the court findings | GCC/EU articulated limit; EU rigid limit; the apron rule's margin |
+| `ROOM_DOOR_W` x `ROOM_DOOR_H` | 0.9 x 2.1 m | `place_openings`: room doors | the residential generation's room door |
+| `EXIT_DOOR_W` | 1.0 m | `place_openings`: personnel exits (two where the hall's walls allow) | a 1.0 m leaf leaves >= 0.81 m clear; count and widths stay the civil-defence study's |
 | `CLEAR_HEIGHT_MIN` | 6 m (prompt default 10-12 m) | clear-height note | 28-40 ft practice |
 | `EGRESS_TRAVEL_M` | 76 m (122 m conditional) | egress lower-bound note | IBC Table 1017.2, 1017.2.2 |
 | `SPRINKLER_CLEARANCE` | 0.46 m (ESFR 0.91 m) | rack note | NFPA 13 |
@@ -205,3 +209,43 @@ contradicts the connected no-envelope contract; `acs_validate.IND_AISLE` is unus
   invented exit or camera counts, no "mandatory" wording (9,345 -> 9,501 characters).
 - Brief reader: «و» before a dock count, and receiving + shipping groups summed into
   one inferred `dock_count` for the owner to confirm.
+
+## 11. QA 2026-12-08: setbacks, the truck court and doors (FE-3, FE-4)
+
+An engineer's audit of a quick-generated warehouse (40 x 60 m plot, street on the
+west, 1,500 m2 hall, four docks, office, prayer room, two WCs, guard room) found:
+the building on the plot line on every side (82 % coverage), the four dock doors on
+the street line with no truck court, a court note that was advisory, partly English
+and cited a US rule, and no door at all but the docks.
+
+- **Trucks.** `trucks(brief)` reads the design truck from the brief: an articulated
+  truck (16.5 m, court 35 m) unless the brief names only rigid lorries (دينا، لوري،
+  شاحنات صغيرة: 12 m, court 26 m). The court goes to the planner as a prompt line
+  with the street side and the stated setbacks.
+- **Placement.** `place_for_truck_court(building, requirements, setbacks, court)`
+  keeps the setbacks the brief states (`acs_brief_check` rows, front/back/sides read
+  from the street side) where the building fits between them, gives each dock wall
+  the full court when one shift can, and otherwise the deepest court the plot allows
+  (both dock walls of an axis equally). ACS still invents no setback: a building on
+  its plot line whose brief states none is told so (`WAREHOUSE_SETBACKS_NOT_STATED`).
+- **Review.** A court shorter than one truck means the truck stands outside the plot
+  at the dock: `WAREHOUSE_TRUCKS_OUTSIDE_PLOT`, in plain Arabic, citing the MOMAH
+  warehouses requirement (section 3, «Saudi practice»). It blocks approval when both
+  sides of the land are stated rows (the model's site is then the owner's land), and
+  is told otherwise and on a transcription. A court between one truck and the full
+  depth is the advisory `WAREHOUSE_TRUCK_COURT_SHALLOW`, now with no citation: the
+  2 x truck + margin depth is a planning value, not a Saudi rule.
+- **Openings.** `place_openings` (generation, free and deterministic): each room
+  walled on every side gets a 0.9 x 2.1 m door into the open floor or a passage it
+  touches, else to the outside (a guard room opens to the outside first); the office
+  block one outside entrance; the largest open zone two 1.0 m personnel exits on its
+  outside walls, away from the dock walls; walled rooms a window on an outside wall
+  (a high 0.6 m one for a WC, none for storage, plant or IT rooms); every room lists
+  its doors and windows, so the review traces access (`issues_as_drawn`) and the
+  topology is no longer NOT_VERIFIED. All are disclosed in `meta.assumptions`.
+- **Review of doors.** `WAREHOUSE_ROOM_NO_DOOR` blocks a room walled on every side
+  with no door while the review cannot trace access (it said nothing before);
+  `WAREHOUSE_NO_PERSONNEL_EXIT` (no door a person leaves by: dock and truck doors do
+  not count) and `WAREHOUSE_HALL_NO_EXIT` (the hall is left only through another
+  room) are told, not blocking. Exit counts, widths and travel stay NOT_EVALUATED
+  beyond the 76 m lower bound (section 7).

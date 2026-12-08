@@ -1080,12 +1080,13 @@ class PlanWorkspace:
                 advisories = advisories + advice
                 scopes["brief_program"] = "FAIL" if blocking else "PASS"
         # Warehouse planning dimensions (dock frontage and spacing, staging, truck
-        # court, clear height, an egress-travel lower bound, rack aisles): cited
-        # review notes measured from the plan. They never block approval.
+        # court for the brief's trucks, clear height, an egress-travel lower bound,
+        # rack aisles, a building on its plot line with no stated setback): review
+        # notes measured from the plan. They never block approval.
         warehouse_notes = []
         if not geometry_issues:
             from warehouse_planning import check as warehouse_check
-            warehouse_notes = warehouse_check(model, json.loads(rev.requirements_json))
+            warehouse_notes = warehouse_check(model, json.loads(rev.requirements_json), rev.brief)
             # Review 2026-12-01 #3: a warehouse without its loading doors blocks.
             from warehouse_planning import blocking_findings as warehouse_blocking
             found = warehouse_blocking(model, rev.brief, json.loads(rev.requirements_json), transcription)
