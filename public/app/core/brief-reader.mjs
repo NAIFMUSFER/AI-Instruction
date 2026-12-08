@@ -3,6 +3,7 @@
 // owner-side preflight and the mapping onto the step-01 fields. The server
 // validates the same program again before any generation uses it.
 import {dwellings, dwellingFloors} from './floor-program.mjs';
+import {roomSizes} from './brief-program.mjs';
 export const SCHEMA = 'acs.brief-program/1';
 export const SIDE_AR = {N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
 export const POSITION_AR = {N:'الشمال',NE:'الشمال الشرقي',E:'الشرق',SE:'الجنوب الشرقي',S:'الجنوب',SW:'الجنوب الغربي',W:'الغرب',NW:'الشمال الغربي',center:'الوسط'};
@@ -50,6 +51,37 @@ export function programChecks(program) {
         notes.push({code:'UNIT_' + role.toUpperCase() + 'S', message:'في '+level.name+': عدد '+label+' في الوصف '+stated+'، والمدرج في البرنامج '+counted(unit, role)+'.'});
   }
   return notes.slice(0, 24);
+}
+
+// The reading held to the brief's own words (acs_brief_reader.text_checks, a parity
+// test): each room size the text states needs a room of its kind carrying it
+// (±0.05 m a side, either order), and each size on the card must be written in the
+// brief as a pair («4 × 5»، «4 في 5»). Research on reading the owner without guessing, 2026-12-08.
+const PAIR = /(?<![0-9.])([0-9]+(?:\.[0-9]+)?)(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s*|\s+(?:م(?:تر)?\s+)?في\s+)([0-9]+(?:\.[0-9]+)?)(?![0-9.])/gu;
+const plainDigits = text => String(text ?? '').replace(/[\u064B-\u0652\u0670\u0640]/gu, '')
+  .replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, c => String(c.charCodeAt(0) - 0x6F0))
+  .replace(/\u066B/g, '.').replace(/\u066C/g, ',').toLowerCase();
+const pairMatch = (have, want) => {
+  const [a, b] = [...have].sort((x, y) => x - y), [x, y] = [...want].sort((p, q) => p - q);
+  return Math.abs(a - x) <= 0.05 + 1e-9 && Math.abs(b - y) <= 0.05 + 1e-9;
+};
+export function programTextChecks(program, brief) {
+  if (typeof brief !== 'string' || !brief.trim()) return [];
+  const levels = program.levels, notes = [], rooms = [];
+  levels.forEach((level, i) => level.units.forEach(u => u.rooms.forEach(r => {if (num(r.width_m) && num(r.depth_m)) rooms.push([i, r]);})));
+  for (const row of roomSizes(brief)) {
+    const on = Number.isInteger(row.level) && row.level >= 0 && row.level < levels.length ? row.level : null;
+    if (!rooms.some(([i, r]) => (r.role === row.family || r.role === 'other') && (on === null || on === i) && pairMatch([r.width_m, r.depth_m], row.sides)))
+      notes.push({code:'BRIEF_SIZE_MISSING', message:'يذكر وصفك «' + row.evidence.trim() + '»، ولا تحمل البطاقة هذا المقاس لغرفة من نوعها. صحّحه قبل التأكيد.'});
+  }
+  const pairs = Array.from(plainDigits(brief).matchAll(PAIR), m => [Number(m[1]), Number(m[2])]), seen = new Set();
+  for (const [, r] of rooms) {
+    const key = JSON.stringify([r.name, r.width_m, r.depth_m]);
+    if (seen.has(key) || pairs.some(p => pairMatch([r.width_m, r.depth_m], p))) continue;
+    seen.add(key);
+    notes.push({code:'SIZE_NOT_IN_BRIEF', message:'في البطاقة مقاس ' + fmt(r.width_m) + ' × ' + fmt(r.depth_m) + ' م لـ«' + r.name + '» لا يرد في وصفك. تأكد منه أو احذفه.'});
+  }
+  return notes;
 }
 
 /** Owner-side preflight in Arabic; the server repeats it (acs_brief_reader.validate_program). */
