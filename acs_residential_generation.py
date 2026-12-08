@@ -2447,6 +2447,99 @@ def _ease_bedroom_doors(building, plot, dwelling):
     return moved
 
 
+def _stair_landing_doors(building, plot, dwelling):
+    """Slide a stair room's doorway along its wall onto the floor landing, for free.
+
+    FE-1 (2026-12-08): the review blocks a stair room's door that opens onto the
+    flights ACS draws in the room (acs_life_safety.stair_review). The live owner
+    plan of test_floor_program had its upper storeys' stair door 0.85-1.75 m along
+    the stair's 4.8 m side, 0.38 m past the top riser of the flight going down
+    (1.37 m), while the same shared wall had room nearer the landing. Both halves
+    of the doorway (the stair's door and the matching door of the room across)
+    move together, in 5 cm steps, to the nearest position clear of the finding and
+    of the walls' other openings. A move is kept only if no other access, opening,
+    zoning or stair finding is new. Mutates ``building``; returns the moves kept."""
+    import acs_life_safety as LS
+    from acs_residential_access import EPS, OPPOSITE, edge, detail_issues
+
+    def held():
+        try:
+            return LS.stair_review(building)[0]
+        except Exception:
+            return []
+
+    def onto(key):
+        return any(i.get('code') == 'STAIR_DOOR_ON_FLIGHT' and tuple(i.get('room_ref') or ()) == key
+                   for i in held())
+
+    def others(key):
+        found = {i.get('message') or i.get('code') for i in detail_issues(building, dwelling)}
+        found |= {i.get('message') for i in held() if tuple(i.get('room_ref') or ()) != key}
+        if plot is not None:
+            import acs_plot_rules as P
+            hard, soft = [], []
+            P._zoning(building, plot, hard, soft)
+            found |= {i.get('message') for i in P.opening_findings(building, plot) + hard + soft}
+        return found
+
+    moved = []
+    for finding in [i for i in held() if i.get('code') == 'STAIR_DOOR_ON_FLIGHT' and i.get('room_ref')]:
+        template, rid = finding['room_ref']
+        floor = building['floors'].get(template) if isinstance(building.get('floors'), dict) else None
+        rooms = [r for r in (floor or {}).get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+        stair = next((r for r in rooms if r.get('id') == rid), None)
+        key = (template, rid)
+        if stair is None or not onto(key):
+            continue
+        before = others(key)
+        done = False
+        for door in [d for d in stair.get('doors') or [] if isinstance(d, dict)]:
+            side = door.get('edge')
+            width = door.get('width', 0.9)
+            if side not in OPPOSITE or not isinstance(door.get('offset'), (int, float)) \
+                    or not isinstance(width, (int, float)) or width <= 0:
+                continue
+            line, lo, hi = edge(stair, side)
+            centre, half = lo + door['offset'], width / 2
+            for other in rooms:
+                if other is stair:
+                    continue
+                line2, lo2, hi2 = edge(other, OPPOSITE[side])
+                low, high = max(lo, lo2), min(hi, hi2)
+                if abs(line - line2) > EPS or high - low < 2 * half - EPS:
+                    continue
+                mate = next((d for d in other.get('doors') or [] if isinstance(d, dict)
+                             and d.get('edge') == OPPOSITE[side] and isinstance(d.get('offset'), (int, float))
+                             and abs(lo2 + d['offset'] - centre) <= EPS + 1e-3), None)
+                if mate is None:
+                    continue
+                taken = (_door_spans(stair, side, skip=door, kinds=('doors', 'windows'))
+                         + _door_spans(other, OPPOSITE[side], skip=mate, kinds=('doors', 'windows')))
+                old = (door['offset'], mate['offset'])
+                steps = int(round((high - low - 2 * half) / 0.05))
+                spots = sorted({round(low + half + k * 0.05, 3) for k in range(steps + 1)} | {round(high - half, 3)},
+                               key=lambda c: abs(c - centre))
+                for c in spots:
+                    if abs(c - centre) <= EPS or any(min(q, c + half) - max(p, c - half) > EPS for p, q in taken):
+                        continue
+                    door['offset'], mate['offset'] = round(c - lo, 3), round(c - lo2, 3)
+                    if not onto(key) and others(key) <= before:
+                        moved.append('«' + str(stair.get('name') or rid).strip()[:40] + '»')
+                        done = True
+                        break
+                    door['offset'], mate['offset'] = old
+                if done:
+                    break
+            if done:
+                break
+    if moved:
+        meta = building.setdefault('meta', {})
+        if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+            meta['assumptions'].append('حُرّك باب ' + '، و'.join(dict.fromkeys(moved))
+                                       + ' على جداره نفسه ليفتح على بسطة الدور لا على درجات القلبة؛ راجع موقعه.')
+    return len(moved)
+
+
 # Wall-less upper spaces that get a door from the room beside them when the
 # openings left them closed: covered porches (column lines) and open terraces
 # or balconies (live job 6cd7137f: the flat's terrace touched only its majlis,
@@ -2670,6 +2763,10 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # its own wall when the wall has room for it.
     if _ease_bedroom_doors(building, plot, dwelling):
         checkpoint()
+    # Free (FE-1): a stair room's door that opens onto the flights drawn in it
+    # slides along its own wall onto the floor landing.
+    if _stair_landing_doors(building, plot, dwelling):
+        checkpoint()
     # One bounded corrective pass. Completed geometry and unaffected groups
     # remain available if the provider fails or the original budget runs out.
     from acs_residential_access import scoped, detail_issues
@@ -2713,7 +2810,8 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
                                     | bool(_single_doors(building)) | bool(_twin_doors(building, dwelling))
                                     | _reach_doors(building, plot, dwelling)
                                     | bool(_void_doors(building, plot, dwelling))
-                                    | bool(_ease_bedroom_doors(building, plot, dwelling))):
+                                    | bool(_ease_bedroom_doors(building, plot, dwelling))
+                                    | bool(_stair_landing_doors(building, plot, dwelling))):
             checkpoint()
         if _guest_doors(building, brief, plot, dwelling):
             checkpoint()

@@ -1022,15 +1022,21 @@ class PlanWorkspace:
         # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
         # a plan read from the owner's file that no drawn door reaches, block.
         # #6: a stair room too small for its stair, or a flight drawn narrower, is told.
+        # FE-1 (2026-12-08): the stair drawn in a stair room below the code minimum,
+        # without a floor landing at its foot, or with a door onto its flights blocks,
+        # as an opening collision or a missing way in does (acs_life_safety.stair_review);
+        # on the owner's own drawing it is told.
         # Round 6: a back yard the brief asked for with no ground-floor door onto it is told.
         # Review 52: a ramp whose written slope its drawn run and rise do not give is told.
         if not geometry_issues:
             from acs_residential_access import entry_findings
-            from acs_life_safety import stair_advisories
+            from acs_life_safety import stair_review
             from acs_plot_rules import back_yard_note
             from acs_site_features import slope_notes
             issues.extend(entry_findings(model, transcription))
-            advisories = (advisories + stair_advisories(model) + back_yard_note(model, rev.brief)
+            stair_blocking, stair_notes = stair_review(model, transcription)
+            issues.extend(stair_blocking)
+            advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
                           + slope_notes(model.get("site")))
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.

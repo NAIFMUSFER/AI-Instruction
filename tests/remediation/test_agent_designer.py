@@ -742,7 +742,11 @@ class TheLightWellIsARoom(unittest.TestCase):
         from acs_plan_review import PlanWorkspace
         brief = ("عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، "
                  "في كل دور شقتان، مع درج مركزي وحوش خلفي.")
-        for named, codes in ((False, ["PLAN_INTERIOR_VOID"] * 2), (True, [])):
+        # FE-1 (2026-12-08): the stair room's door (east side, 0.4-1.4 m from its south
+        # wall) reaches 0.38 m past the first riser ACS draws at 1.02 m: on the ground
+        # and first floors that holds the fixture too, named well or not.
+        stair = ["STAIR_DOOR_ON_FLIGHT"] * 2
+        for named, codes in ((False, ["PLAN_INTERIOR_VOID"] * 2 + stair), (True, stair)):
             ws = PlanWorkspace(existing_geometry_verifier)
             building = D.normalise_building(self.building(named))
             revision = ws.propose(building, brief=brief, requirements=D.requirements_for(building, [], brief),

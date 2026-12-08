@@ -45,6 +45,10 @@ NOTE = ('صار «حمام الغرفة الرئيسية» خاصًّا بـ«غ
         'الممر، وانتقل باب الغرفة إلى ما بقي من الممر. لم يتغير مقاس غرفة أخرى.')
 
 
+# FE-1 (2026-12-08): what the draft's stair room holds against approval, before and after the step.
+STAIR = [('STAIR_ROOM_SHORT', None), ('STAIR_DOOR_ON_FLIGHT', None)]
+
+
 def model():
     return copy.deepcopy(DRAFT['model'])
 
@@ -83,23 +87,26 @@ class TheOwnersDraft(unittest.TestCase):
 
     def test_the_draft_was_held_by_its_en_suite_count_alone(self):
         self.assertFalse(self.before['can_approve'])
+        # FE-1 (2026-12-08): the draft's 3.6 m storey has no legal U stair with a floor
+        # landing in its 2.8 × 3.8 m clear stair room (it needs 4.05 m), and the stair
+        # drawn there runs under the upper stair room's door; both now block as well.
         self.assertEqual([(i['code'], i.get('requirement_id')) for i in self.before['issues']],
-                         [('REQUIREMENT_MISMATCH', 'villa-ensuite_bedroom_count-all')])
+                         [('REQUIREMENT_MISMATCH', 'villa-ensuite_bedroom_count-all')] + STAIR)
         self.assertEqual(V.ensuite_bedroom_count(model()), 0)
-        print('PASS: draft 3 was held by one note: no bedroom with a private bathroom')
+        print('PASS: draft 3 was held by one programme note (no bedroom with a private bathroom) and its stair')
 
     def test_the_bathroom_becomes_the_master_bedrooms_own(self):
         self.assertEqual(self.notes, [NOTE])
         self.assertEqual(V.ensuite_bedroom_count(self.out), 1)
-        self.assertTrue(self.after['can_approve'], self.after['issues'])
-        self.assertEqual(self.after['issues'], [], 'the review has nothing left to say')
+        self.assertEqual([(i['code'], i.get('requirement_id')) for i in self.after['issues']], STAIR,
+                         'the review has nothing left to say but the stair room (FE-1), which the step does not touch')
         before, after = rooms(model()), rooms(self.out)
         self.assertEqual(after['master_bath']['rect'], [15.5, 9.5, 3.0, 4.5], 'grown across the corridor to the wall')
         self.assertEqual(after['corridor_upper_a']['rect'], [7.0, 9.5, 8.5, 1.5], 'shorter at its east end only')
         changed = {rid for rid in before if before[rid]['rect'] != after[rid]['rect']}
         self.assertEqual(changed, {'master_bath', 'corridor_upper_a'}, 'no other room moves or changes size')
         self.assertEqual(rooms(model(), 'ground'), rooms(self.out, 'ground'), 'the ground storey is untouched')
-        print('PASS: the master bathroom takes the corridor end and the review is clear')
+        print('PASS: the master bathroom takes the corridor end; only the stair room is left to the review')
 
     def test_the_doors_follow(self):
         after = rooms(self.out)
@@ -211,7 +218,7 @@ class TheFreeStep(unittest.TestCase):
             store.save_revision(PROJECT, actor_id=ACTOR, revision=v3, expected_head=None)
             before = S.view(store, PROJECT, ACTOR)
             self.assertEqual([f['code'] for f in before['review_findings'] if f.get('severity') != 'advisory'],
-                             ['REQUIREMENT_MISMATCH'])
+                             ['REQUIREMENT_MISMATCH'] + [code for code, _ in STAIR])
             with self.assertRaises(PlanError) as stale:
                 S.ensuite_version(store, PROJECT, ACTOR, {'action': 'ensuite_version', 'expected_head': 'plan_other'})
             self.assertEqual(stale.exception.code, 'STALE_REVISION')
@@ -220,8 +227,8 @@ class TheFreeStep(unittest.TestCase):
             self.assertEqual(result['edit_notes'], [NOTE])
             self.assertNotIn('edit_warnings', result)
             after = S.view(store, PROJECT, ACTOR)
-            self.assertEqual([f for f in after['review_findings'] if f.get('severity') != 'advisory'], [],
-                             're-checked: nothing stops approval')
+            self.assertEqual([f['code'] for f in after['review_findings'] if f.get('severity') != 'advisory'],
+                             [code for code, _ in STAIR], 're-checked: only the stair room (FE-1) stops approval')
             kept = S.workspace(store, PROJECT, ACTOR).get(v3.id).model
             self.assertEqual(rooms(kept)['master_bath']['rect'], [15.5, 11, 3, 3], 'V3 is kept as it was')
             new = S.workspace(store, PROJECT, ACTOR).get(after['revision_id']).model
@@ -232,7 +239,7 @@ class TheFreeStep(unittest.TestCase):
                                                           'expected_head': after['revision_id']})
             self.assertEqual(nothing.exception.code, 'PLAN_ENSUITE_NOT_FOUND')
             self.assertIn('لم يتغير شيء', str(nothing.exception))
-        print('PASS: «اجعل للغرفة حمامًا خاصًّا» saves a new version with a clear review, free')
+        print('PASS: «اجعل للغرفة حمامًا خاصًّا» saves a new version free; only the stair room is left')
 
     def test_the_action_reaches_the_server_and_a_new_generation(self):
         import acs_plan_commands as C

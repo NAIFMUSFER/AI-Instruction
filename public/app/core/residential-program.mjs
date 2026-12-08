@@ -73,6 +73,9 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   // Review 2026-12-01 #6 (acs_life_safety.stair_advisories): stair notes of any dwelling.
   STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
   STAIR_FLIGHT_FITTED: 'قلبة درج رُسمت أضيق لتتسع في غرفتها',
+  // FE-1 2026-12-08 (acs_life_safety.stair_review): blocking stair findings of any building.
+  STAIR_ROOM_SHORT: 'غرفة الدرج لا تتسع لدرج نظامي وبسطة دور',
+  STAIR_DOOR_ON_FLIGHT: 'باب غرفة الدرج يفتح على القلبة',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────
