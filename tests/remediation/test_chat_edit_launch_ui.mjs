@@ -237,6 +237,26 @@ await check('round 4 (L4-2, L4-3): the card says what to do after an unclear rep
   ok(geometry.includes('تغييرًا واحدًا')&&geometry.includes('اضغطها في المخطط')&&!geometry.includes('راجع طلب التعديل وأرسله مرة أخرى'),geometry);
   ok(!c.node('cwLastFailureReason').textContent.includes('القديمة'),'never «المحاولة القديمة»');
 });
+await check('phone QA 2026-12-08 (FV-2, FA-2): a size past the building line, and a room an edit skipped, are said',async()=>{
+  // FV-2: the reply reached the kitchen's size only past the building line; nothing was
+  // saved, and the way on is a smaller size or a neighbour, never «أرسله مرة أخرى».
+  const message='لا يتسع ما طلبته داخل خط البناء (الارتداد): «المطبخ» بمقاس 4.5 × 3.5 م، وأكبر ما يتسع لها في مكانها مقاسها الحالي 4 × 3.2 م. كان رد الذكاء الاصطناعي سيُخرج الغرفة عنه، فلم تُحفظ نسخة جديدة ولم تتغير نسختك.';
+  const t=jobSetup();
+  await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'CHAT_EDIT_OUTSIDE_FOOTPRINT',outcome:'no_space',provider_calls:1,choice:null,error_message:message});
+  const text=t.statuses.at(-1)[1];
+  ok(text.startsWith(message)&&text.includes('اطلب مقاسًا أصغر قليلًا')&&!text.includes('أرسل الطلب مرة أخرى'),text);
+  const c=card();
+  c.renderLastFailure({id:'J7',kind:'chat_edit',error_code:'CHAT_EDIT_OUTSIDE_FOOTPRINT',outcome:'no_space',error_message:message});
+  ok(c.node('cwLastFailureNext').textContent.startsWith('الخطوة التالية: المكان لا يتسع لما طلبته'),c.node('cwLastFailureNext').textContent);
+  // FA-2: a saved edit that left a room of the request as it was says so, not only «تم الحفظ».
+  const line='لم يُنفَّذ كل طلبك: مقاس «المطبخ» بقي 4 × 3.2 م كما كان، لا 4.5 × 3.5 م التي طلبتها؛ لم يغيّره الرد.';
+  for(const [notes,start] of [[[line,'افتراض آخر'],'تم حفظ المخطط سحابيًا، لكن '+line],[['افتراض آخر'],'تم حفظ المخطط سحابيًا. راجعه']]){
+    const done=jobSetup();
+    done.context.refresh=async rid=>{done.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    await done.context.handleJob({id:'J1',kind:'chat_edit',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
+    ok(done.statuses.at(-1)[1].startsWith(start),done.statuses.at(-1)[1]);
+  }
+});
 await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before any request is spent',async()=>{
   const {ambiguousTarget}=await import('../../public/app/core/chat-target.mjs');
   // V1's own rooms (fixtures/launch/r4_apartments_v1.layout): the first floor's two kitchens are both «مطبخ».

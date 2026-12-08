@@ -365,6 +365,396 @@ class ChatEditProposedSize(PlanError):
         return {'kind': 'proposed_size', 'building': self.building, 'proposal': self.proposal}
 
 
+# ── a resize keeps the building line (phone QA 2026-12-08, FV-2 and FA-2) ─────
+# «كبّر المطبخ إلى ٤٫٥ × ٣٫٥» gave a villa's kitchen its exact clear size by
+# pushing its outer wall 0.5 m past the building line (its window 1 m from the
+# neighbour, against 1.5 m), and an apartment edit pushed its hall outside the
+# building; both were saved. The product rule: «If the requested clear size
+# cannot fit within the building footprint, show the proposed size and ask for
+# approval before reducing it.» A reply to a request that resizes rooms may
+# grow them into their neighbours or shift partitions inside the building's
+# footprint (the rooms of its storeys) and its building line (the plot's
+# buildable envelope, else the plot less the setbacks its site records:
+# acs_room_dimensions._envelope, the extent the deterministic enlargement keeps).
+# A room it takes outside them is cut back inside and offered as «مقاس مقترح»,
+# saved only on the owner's yes; when it cannot be cut back to a size larger
+# than it had, nothing is saved and he reads the largest size that fits. Only
+# «للخارج» (build outward) lets a room leave the footprint, never the line.
+FOOTPRINT_CODE = 'CHAT_EDIT_OUTSIDE_FOOTPRINT'
+_RESIZE = re.compile(r'كبر|وسع|صغر|ضيق|قلص|مدد|زد\s+(?:مساح|عرض|طول|عمق)|(?:غير|عدل)\s+(?:مقاس|ابعاد|مساح)')
+_OUTWARD = re.compile(r'(?:لل|ال[يى]\s+ال|نحو\s+ال)خارج|خارج\s+(?:ال)?(?:مبن[يى]|بيت|فيلا|فله|منزل)')
+_FIT_EPS = 0.01        # metres: the drawing tolerance of the plot rules (acs_plot_rules.EPS)
+_FIT_AREA = 0.05       # m²: what lies outside by less than this is drawing noise
+_FIT_MIN_SIDE = 0.5    # metres: a room cut back narrower than this is no proposal
+_PLACED = ('furniture', 'objects', 'points')
+_FOOTPRINT_MAX_CHARS = 500
+
+
+def requested_sizes(text: str) -> list[dict]:
+    """The room sizes an edit request states (acs_brief_check reads them as the brief's)."""
+    import acs_brief_check as BC
+    try:
+        rows = BC.request_rows(text)
+    except Exception:                                   # noqa: BLE001 - an unread request states no size
+        return []
+    return [r for r in rows if isinstance(r, dict) and r.get('metric') == 'stated_room_size_m'
+            and isinstance(r.get('sides'), list) and len(r['sides']) == 2
+            and all(_number(v) and v > 0 for v in r['sides'])]
+
+
+def resize_request(text: str) -> bool:
+    """True when an edit request resizes rooms: it states a room's size, or asks to
+    enlarge, widen, shrink or resize one («كبّر»، «وسّع»، «صغّر»، «غيّر مقاس»)."""
+    if requested_sizes(text):
+        return True
+    import acs_brief_check as BC
+    return bool(_RESIZE.search(BC.plain(text or '')))
+
+
+def _storeys(model: dict) -> dict:
+    """{storey index: template} of the occupied storeys (the roof is rebuilt, not edited)."""
+    out = {}
+    levels = model.get('levels') if isinstance(model.get('levels'), list) else []
+    for level in levels:
+        if (isinstance(level, dict) and level.get('kind') != 'roof' and type(level.get('index')) is int
+                and isinstance(level.get('template'), str)):
+            out.setdefault(level['index'], level['template'])
+    return out
+
+
+def _floor_rects(model: dict, template: str) -> list:
+    floors = model.get('floors') if isinstance(model.get('floors'), dict) else {}
+    floor = floors.get(template)
+    rooms = floor.get('rooms') if isinstance(floor, dict) else None
+    out = []
+    for room in rooms if isinstance(rooms, list) else []:
+        rect = room.get('rect') if isinstance(room, dict) else None
+        if (isinstance(rect, list) and len(rect) == 4 and all(_number(v) for v in rect)
+                and rect[2] > 0 and rect[3] > 0):
+            out.append((room, [float(v) for v in rect]))
+    return out
+
+
+def _box(rect):
+    return (rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3])
+
+
+def _uncovered(rect, cover) -> float:
+    """Area of ``rect`` (x, z, w, d) that no box of ``cover`` (x0, z0, x1, z1) holds."""
+    x0, z0, x1, z1 = _box(rect)
+    boxes = [(max(a - _FIT_EPS, x0), max(b - _FIT_EPS, z0), min(c + _FIT_EPS, x1), min(d + _FIT_EPS, z1))
+             for a, b, c, d in cover]
+    boxes = [b for b in boxes if b[2] > b[0] and b[3] > b[1]]     # only the boxes it overlaps
+    if any(b[0] <= x0 and b[1] <= z0 and b[2] >= x1 and b[3] >= z1 for b in boxes):
+        return 0.0
+    xs = sorted({x0, x1, *(b[0] for b in boxes), *(b[2] for b in boxes)})
+    zs = sorted({z0, z1, *(b[1] for b in boxes), *(b[3] for b in boxes)})
+    area = 0.0
+    for i in range(len(xs) - 1):
+        for j in range(len(zs) - 1):
+            cx, cz = (xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2
+            if not any(b[0] <= cx <= b[2] and b[1] <= cz <= b[3] for b in boxes):
+                area += (xs[i + 1] - xs[i]) * (zs[j + 1] - zs[j])
+    return area
+
+
+def _cut_room(room: dict, rect: list) -> bool:
+    """Cut ``room`` back to ``rect`` (inside its own): its openings keep their place
+    on the walls that stay, a window on a shorter wall slides along it, and what is
+    laid out inside stays inside. False, and nothing changed, when a door would move
+    or a window no longer fits its wall."""
+    old = [float(v) for v in room['rect']]
+    dx, dz = rect[0] - old[0], rect[1] - old[1]
+    moved = {}
+    for kind in ('doors', 'windows'):
+        for index, op in enumerate(room.get(kind) or []):
+            if not isinstance(op, dict) or not _number(op.get('offset')) or op.get('edge') not in ('N', 'S', 'E', 'W'):
+                continue
+            along, length = (dx, rect[2]) if op['edge'] in ('N', 'S') else (dz, rect[3])
+            width = op.get('width') if _number(op.get('width')) and op['width'] > 0 else 0.9
+            offset = op['offset'] - along
+            fitted = min(max(offset, width / 2), length - width / 2)
+            if width > length or (abs(fitted - offset) > 1e-6 and kind == 'doors'):
+                return False
+            if abs(fitted - offset) > 1e-6 or abs(along) > 1e-9:
+                moved[(kind, index)] = round(fitted, 4)
+    for (kind, index), offset in moved.items():
+        room[kind][index]['offset'] = offset
+    for key in _PLACED:
+        for item in room.get(key) or []:
+            if not isinstance(item, dict):
+                continue
+            for axis, shift, size in (('x', dx, rect[2]), ('z', dz, rect[3])):
+                if _number(item.get(axis)):
+                    item[axis] = round(min(max(item[axis] - shift, 0.0), size), 4)
+    room['rect'] = [round(v, 4) for v in rect]
+    return True
+
+
+def _clear(room: dict, model: dict):
+    import acs_room_dimensions as RD
+    try:
+        return [round(v, 2) for v in RD.clear_room_size(room, model)]
+    except Exception:                                   # noqa: BLE001 - an unmeasured room has no size to say
+        return None
+
+
+def _room_name(room: dict) -> str:
+    name = room.get('name') if isinstance(room.get('name'), str) and room['name'].strip() else None
+    return (name or 'الغرفة').strip()[:60]
+
+
+def _named_rooms(model: dict, rows: list) -> dict:
+    """{(template, room id): requested sides} for the rooms the request's sizes name."""
+    import acs_room_dimensions as RD
+    try:
+        pairs = RD.size_targets(model, rows)
+    except Exception:                                   # noqa: BLE001 - no room named: nothing said of one
+        return {}
+    return {(template, room.get('id')): row for row, rooms in pairs for template, room in rooms}
+
+
+def _allowed(before: dict, text: str, line_only: bool = False):
+    """(boxes, envelope): where a resized room may lie. The building's footprint
+    (the rooms of its occupied storeys) inside the buildable envelope when the
+    version has one; the envelope alone when he asked to build outward
+    («للخارج») or the reply already offers its size for his yes (``line_only``);
+    no boxes when nothing bounds the request."""
+    import acs_brief_check as BC
+    import acs_room_dimensions as RD
+    env = RD._envelope(before)
+    env = tuple(float(v) for v in env) if env is not None else None
+    if line_only or _OUTWARD.search(BC.plain(text or '')):
+        return ([env] if env is not None else None), env
+    boxes = [_box(rect) for template in dict.fromkeys(_storeys(before).values())
+             for _, rect in _floor_rects(before, template)]
+    if env is not None:
+        boxes = [(max(b[0], env[0]), max(b[1], env[1]), min(b[2], env[2]), min(b[3], env[3])) for b in boxes]
+        boxes = [b for b in boxes if b[2] - b[0] > _FIT_EPS and b[3] - b[1] > _FIT_EPS]
+    return (boxes or None), env
+
+
+def _hull(boxes):
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def _meet(rect, box):
+    """``rect`` (x, z, w, d) cut to ``box`` (x0, z0, x1, z1); None when nothing is left."""
+    x0, z0 = max(rect[0], box[0]), max(rect[1], box[1])
+    x1, z1 = min(rect[0] + rect[2], box[2]), min(rect[1] + rect[3], box[3])
+    return [x0, z0, x1 - x0, z1 - z0] if x1 - x0 > _FIT_EPS and z1 - z0 > _FIT_EPS else None
+
+
+def _fit_rect(rect, cover):
+    """The largest part of ``rect`` that ``cover`` holds, cut back along its own
+    sides (to the whole cover's extent, to that of the boxes it overlaps, or to
+    one of them); None when none is held."""
+    near = [b for b in cover if _meet(rect, b) is not None]
+    best = None
+    for box in [_hull(cover)] + ([_hull(near)] + near if near else []):
+        part = _meet(rect, box)
+        if part is not None and _uncovered(part, cover) <= _FIT_AREA and (
+                best is None or part[2] * part[3] > best[2] * best[3] + 1e-9):
+            best = part
+    return best
+
+
+def outside_footprint(before: dict, candidate: dict, text: str, line_only: bool = False) -> list:
+    """[(template, room, boxes it may occupy, past the setback line)] of the rooms
+    a resize reply takes outside the building (see above); [] for any other
+    request. A room keeps what it already had past the line."""
+    if not resize_request(text):
+        return []
+    cover, env = _allowed(before, text, line_only)
+    if not cover:
+        return []
+    parent = _storeys(before)
+    out, seen = [], set()
+    for index, template in _storeys(candidate).items():
+        base = parent.get(index)
+        if base is None or template in seen:
+            continue                                    # a storey the reply added is not a resize
+        seen.add(template)
+        olds = {}
+        for old, rect in _floor_rects(before, base):
+            olds.setdefault(old.get('id'), _box(rect))
+        for room, rect in _floor_rects(candidate, template):
+            if room.get('id') not in olds:
+                continue                                # a room the reply added is not one resized
+            was = [olds[room.get('id')]]
+            if _uncovered(rect, cover + was) <= _FIT_AREA:
+                continue
+            past = env is not None and _uncovered(rect, [env] + was) > _FIT_AREA
+            out.append((template, room, cover + was, past))
+    return out
+
+
+class ChatEditOutsideFootprint(ChatEditUnchanged):
+    """A resize whose rooms cannot be cut back inside the building to a size
+    larger than they had: no version; the owner reads which rooms, the size he
+    asked and the largest that fits there. Kept like an unchanged edit's reason
+    (the job's receipt), with «no_space» as its way on."""
+
+    def __init__(self, message: str):
+        PlanError.__init__(self, FOOTPRINT_CODE, message)
+        self.reason = message
+        self.outcome = 'no_space'
+
+    def checkpoint(self) -> dict:
+        return {'kind': 'chat_unchanged', 'outcome': 'no_space', 'reason': self.reason}
+
+
+def footprint_proposal(before: dict, candidate: dict, text: str, line_only: bool = False):
+    """(building, proposal) for a resize reply that took rooms outside the building:
+    the reply with those rooms cut back inside it, offered for the room he asked
+    to resize; None when every room stays inside. Raises ChatEditOutsideFootprint
+    when a room cannot be cut back, or the room he asked for would be no larger
+    than it was. ``line_only``: only the building line bounds the rooms (the
+    reply already offers its size for his yes, and says where it reaches)."""
+    import copy
+    import acs_room_dimensions as RD
+    outside = outside_footprint(before, candidate, text, line_only)
+    if not outside:
+        return None
+    named = _named_rooms(candidate, requested_sizes(text))
+    fitted = copy.deepcopy(candidate)
+    cut, failed = [], []
+    for template, room, cover, past in outside:
+        mine = next((r for r in fitted['floors'][template]['rooms'] if isinstance(r, dict)
+                     and r.get('id') == room.get('id') and r.get('rect') == room.get('rect')), None)
+        wanted = _clear(mine, fitted) if mine is not None else None
+        part = _fit_rect([float(v) for v in mine['rect']], cover) if mine is not None else None
+        if mine is None:
+            failed.append((template, room, wanted, past))
+        elif part is None or part[2] < _FIT_MIN_SIDE or part[3] < _FIT_MIN_SIDE or not _cut_room(mine, part):
+            failed.append((template, mine, wanted, past))
+        else:
+            cut.append((template, mine, wanted, past))
+    parent = _storeys(before)
+    base_of = {template: parent.get(index) for index, template in _storeys(candidate).items()}
+
+    def was_of(template, room):
+        base = base_of.get(template)
+        old = next((o for o, _ in _floor_rects(before, base) if o.get('id') == room.get('id')), None) if base else None
+        return _clear(old, before) if old is not None else None
+
+    def asked_of(template, room, wanted):
+        row = named.get((template, room.get('id')))
+        return [float(v) for v in row['sides']] if row else wanted
+
+    line = 'خط البناء (الارتداد)' if any(item[3] for item in cut + failed) else 'حدود المبنى'
+    main = next((item for item in cut if (item[0], item[1].get('id')) in named), cut[0] if cut else None)
+    proposed = _clear(main[1], fitted) if main else None
+    was = was_of(main[0], main[1]) if main else None
+    larger = proposed is not None and (was is None or proposed[0] * proposed[1] > was[0] * was[1] + 0.01)
+    if failed or not larger:
+        parts = []
+        for template, room, _, _ in failed + cut:
+            asked, have = asked_of(template, room, None), was_of(template, room)
+            part = '«' + _room_name(room) + '»' + (' بمقاس ' + _size_text(*asked) if asked else '')
+            if have:
+                part += '، وأكبر ما يتسع لها في مكانها مقاسها الحالي ' + _size_text(*(RD.oriented(asked, have) if asked else have))
+            parts.append(part)
+        # The other rooms the request sized that the reply did not do (FA-2).
+        rest = unmet_parts(before, candidate, text, {(t, r.get('id')) for t, r, _, _ in failed + cut})
+        tries = [(n, m) for n in range(min(len(parts), 4), 0, -1) for m in range(len(rest), -1, -1)]
+        for count, more in tries:                       # the page shows up to 600 characters
+            message = ('لا يتسع ما طلبته داخل ' + line + ': ' + '؛ '.join(parts[:count]) + '. كان رد الذكاء الاصطناعي'
+                       ' سيُخرج الغرفة عنه، فلم تُحفظ نسخة جديدة ولم تتغير نسختك.'
+                       + (' وفي الرد كذلك: ' + '؛ '.join(rest[:more]) + '.' if more else '')
+                       + ' اطلب مقاسًا أصغر، أو أن تأخذ الغرفة من غرفة مجاورة تسمّيها.')
+            if len(message) <= _FOOTPRINT_MAX_CHARS:
+                break
+        raise ChatEditOutsideFootprint(message[:_FOOTPRINT_MAX_CHARS])
+    requested = asked_of(main[0], main[1], main[2])
+    reason = 'كان رد الذكاء الاصطناعي سيُخرجها عن ' + line + ' ليبلغ المقاس المطلوب'
+    others = [r for _, r, _, _ in cut if r is not main[1]]
+    if others:
+        reason += '، وقُصّت معها ' + '، '.join('«%s» إلى %s' % (_room_name(r), _size_text(*(_clear(r, fitted) or r['rect'][2:])))
+                                            for r in others[:4]) + ' لتبقى داخله'
+    shown = (lambda size: [round(v, 2) for v in (RD.oriented(requested, size) if requested else size)])
+    return fitted, {'room_id': main[1].get('id'), 'template': main[0], 'room_name': _room_name(main[1]),
+                    'proposed': shown(proposed), 'before': shown(was) if was else None,
+                    'requested': requested, 'reason': reason}
+
+
+# ── what a request named and the reply did not do (FA-2) ──────────────────────
+# An edit that asked to resize the kitchen and the hall skipped the kitchen and
+# said nothing of it. Each room size the request names is measured on the reply:
+# one left as it was, or given another size, is said in the version's notes (and
+# in the owner's message), with the reply's own reason when it gave one.
+CHAT_PARTIAL_LEAD = 'لم يُنفَّذ كل طلبك: '
+_ADOPTED = 'مقاس مقترح وافق عليه المالك'
+
+
+def unmet_parts(before: dict, candidate: dict, text: str, skip=()) -> list:
+    """What the reply did not do of the room sizes the request states, one phrase
+    a room (the rooms of ``skip``, (template, id), left out); [] when it did all."""
+    rows = requested_sizes(text)
+    if not rows or _ADOPTED in (text or ''):
+        return []
+    import acs_brief_check as BC
+    import acs_room_dimensions as RD
+    try:
+        pairs = RD.size_targets(candidate, rows)
+    except Exception:                                   # noqa: BLE001 - a plan the sizes cannot be read on
+        return []
+    olds = {}
+    for template, floor in (before.get('floors') or {}).items():
+        for room in (floor or {}).get('rooms') or [] if isinstance(floor, dict) else []:
+            if isinstance(room, dict):
+                olds.setdefault((template, room.get('id')), room)
+    parts = []
+    for row, rooms in pairs:
+        asked = _size_text(*row['sides'])
+        basis = row.get('basis') if row.get('basis') in RD.BASES else RD.CLEAR
+        if not rooms:
+            label = str(row.get('label') or '').replace('مقاس ', '', 1).strip() or 'الغرفة'
+            parts.append('لم نجد «%s» في المخطط (طلبت لها %s)' % (label, asked))
+            continue
+        for template, room in rooms:
+            if (template, room.get('id')) in skip:
+                continue
+            try:
+                now = BC._size(room, candidate, basis)
+            except Exception:                           # noqa: BLE001
+                continue
+            if BC.keeps(now, row):
+                continue
+            old = olds.get((template, room.get('id')))
+            try:
+                was = BC._size(old, before, basis) if old is not None else None
+            except Exception:                           # noqa: BLE001
+                was = None
+            now_text = _size_text(*RD.oriented(row['sides'], now))
+            if was is not None and BC._pair_match(now, was):
+                parts.append('مقاس «%s» بقي %s كما كان، لا %s التي طلبتها؛ لم يغيّره الرد' % (_room_name(room), now_text, asked))
+            else:
+                parts.append('مقاس «%s» صار %s، لا %s التي طلبتها' % (_room_name(room), now_text, asked))
+    return parts[:8]
+
+
+def unmet_sizes(before: dict, candidate: dict, text: str, reason: str | None = None, skip=()) -> str | None:
+    """The sentence that says which requested room sizes the reply skipped or did
+    in part, and why (the reply's own reason when it gave one); None when it did
+    every one, or the request named none."""
+    parts = unmet_parts(before, candidate, text, skip)
+    if not parts:
+        return None
+    text_out = CHAT_PARTIAL_LEAD + '؛ '.join(parts) + '.'
+    said = owner_words(plain_reason(reason), candidate) if reason else ''
+    if said:
+        text_out += ' وذكر الرد: «' + said[:_REASON_MAX_CHARS] + '».'
+    return text_out
+
+
+def _tell_unmet(proposal: dict, parts: list) -> None:
+    """The other rooms of the request the reply did not do, said with a proposal (FA-2)."""
+    if parts:
+        proposal['reason'] = ((proposal.get('reason') or '').rstrip('.') + '. '
+                              + CHAT_PARTIAL_LEAD + '؛ '.join(parts)).lstrip('. ')
+
+
 def _plan_body(model: dict) -> dict:
     """The plan without what an edit reply restates: meta (assumptions, issue
     counts, carried server blocks) and opening identity bookkeeping."""
@@ -567,12 +957,39 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     # success: the owner is told nothing changed (and the model's reason).
     outcome = chat_outcome(detached_candidate)
     reject_unchanged_chat_candidate(before.model, detached_candidate, outcome)
+    said = '\n'.join(n['text'] for n in parsed_notes)
+    reason = (outcome or {}).get('reason') or _new_assumptions(before.model, detached_candidate)
+    # A resize that took rooms past the building line or outside the building
+    # (FV-2, FA-2): cut back and offered for the owner's yes («مقاس مقترح»), or
+    # refused; never saved as the reply drew it. A size the reply itself offers
+    # for his yes, or one he took, is seen by him: only the line bounds it here.
+    offered = bool(outcome and outcome.get('kind') == 'proposed_size') or _ADOPTED in said
+    fitted = footprint_proposal(before.model, detached_candidate, said, line_only=offered)
+    if fitted is not None:
+        building, proposal = fitted
+        _tell_unmet(proposal, unmet_parts(before.model, building, said,
+                                          {(proposal['template'], proposal['room_id'])}))
+        raise ChatEditProposedSize(building, proposal)
     # A room given the nearest size that fits, not the one asked: kept for the
     # owner to take («مقاس مقترح»), never saved before he does.
     if outcome and outcome.get('kind') == 'proposed_size':
         proposal = proposed_size(before.model, detached_candidate, outcome)
         if proposal is not None:
+            if any(t == proposal.get('template') and r.get('id') == proposal.get('room_id')
+                   for t, r, _, _ in outside_footprint(before.model, detached_candidate, said)):
+                # Inside the building line but past the building's walls: said with the size.
+                proposal['reason'] = ((proposal.get('reason') or '').rstrip('.') + '. '
+                                      + 'يمتد هذا المقاس بالغرفة خارج حدود المبنى الحالية').lstrip('. ')
+            _tell_unmet(proposal, unmet_parts(before.model, detached_candidate, said,
+                                              {(proposal['template'], proposal['room_id'])}))
             raise ChatEditProposedSize(detached_candidate, proposal)
+    # The rooms the request sized that the reply skipped or did in part: said
+    # first in the version's notes, with the reply's reason (FA-2).
+    unmet = unmet_sizes(before.model, detached_candidate, said, reason)
+    meta = detached_candidate.get('meta')
+    if isinstance(meta, dict) and isinstance(meta.get('assumptions'), list):
+        meta['assumptions'] = [a for a in meta['assumptions']
+                               if not (isinstance(a, str) and a.startswith(CHAT_PARTIAL_LEAD))]
     # Launch QA 2026-12-02 (W-3/V-3): a request that changes what the owner asked
     # for («أضف باب تحميل خامس», «كبّر المطبخ إلى 5 × 4 م») is his newer word: the
     # rows it names follow it, so the version is not blocked against his own request.
@@ -588,6 +1005,12 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         prior = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
         meta['assumptions'] = [CHAT_FOLLOWED_LEAD + said + '. تُراجع هذه النسخة على طلبك الجديد.'] + [
             a for a in prior if not (isinstance(a, str) and a.startswith(CHAT_FOLLOWED_LEAD))]
+    if unmet:
+        meta = detached_candidate.get('meta')
+        if not isinstance(meta, dict):
+            meta = detached_candidate['meta'] = {}
+        prior = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
+        meta['assumptions'] = [unmet] + prior
     return workspace.propose(
         detached_candidate,
         brief=brief,

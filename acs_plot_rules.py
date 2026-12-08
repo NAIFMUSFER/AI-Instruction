@@ -569,8 +569,16 @@ def stamp(building, rules):
 
 
 def carry(before, candidate):
-    """A chat edit keeps the revision's plot rules; the provider cannot change them."""
-    rules = (before.get('meta') or {}).get(META_KEY) if isinstance(before, dict) else None
+    """A chat edit keeps the revision's plot rules; the provider cannot change them.
+
+    The plot a version records beside them is kept too (FV-2): the setbacks its
+    site states (site.setbacks_m / site.setbacks, the lines its review holds it to
+    when it has no stamped rules) and the land recorded beside a building that is
+    its site (meta.acs_plot). A reply that dropped or rewrote them gets them back
+    as they were; one that added them where the version had none loses them."""
+    before_meta = (before.get('meta') or {}) if isinstance(before, dict) else {}
+    before_meta = before_meta if isinstance(before_meta, dict) else {}
+    rules = before_meta.get(META_KEY)
     meta = candidate.get('meta')
     if isinstance(meta, dict):
         meta.pop(META_KEY, None)
@@ -578,6 +586,20 @@ def carry(before, candidate):
         candidate.setdefault('meta', {})
         if isinstance(candidate['meta'], dict):
             candidate['meta'][META_KEY] = rules
+    meta = candidate.get('meta')
+    if isinstance(meta, dict):
+        if 'acs_plot' in before_meta:
+            meta['acs_plot'] = before_meta['acs_plot']
+        else:
+            meta.pop('acs_plot', None)
+    before_site = before.get('site') if isinstance(before, dict) else None
+    site = candidate.get('site')
+    if isinstance(before_site, dict) and isinstance(site, dict):
+        for key in ('setbacks_m', 'setbacks'):
+            if key in before_site:
+                site[key] = before_site[key]
+            else:
+                site.pop(key, None)
     return candidate
 
 
@@ -928,8 +950,9 @@ def opening_findings(building, rules):
     return blocking
 
 
-def _openings(building, rules, blocking, advisory):
-    """Façade openings against the plot lines, one finding per storey group and side."""
+def _openings(building, rules, blocking, advisory, only=None):
+    """Façade openings against the plot lines, one finding per storey group and side
+    (``only``: the sides to measure, every side when None)."""
     streets = set(rules['streets'])
     minimum = rules['window_min_m']
     for template, indices in _groups(building):
@@ -939,7 +962,7 @@ def _openings(building, rules, blocking, advisory):
             for kind in ('windows', 'doors'):
                 for o in room.get(kind) or []:
                     side = o.get('edge') if isinstance(o, dict) else None
-                    if side not in _OUT or side in streets:
+                    if side not in _OUT or side in streets or (only is not None and side not in only):
                         continue
                     other, c = _across(rooms, room, o)
                     if c is None or other is not None:
@@ -1356,6 +1379,14 @@ def check(building, rules):
 # rests on defaults is told, never blocking; a plot line the owner stated (his
 # confirmed brief program) blocks where a room crosses it, unless the plan is
 # his own drawing read from a file, which is read as drawn.
+#
+# Phone QA 2026-12-08 (FV-2): a villa from the ACS Designer records its setbacks
+# in site.setbacks_m (1.5 m to the neighbours, listed in its assumptions) and has
+# no stamped rules. A chat edit pushed its kitchen 0.5 m past the east line, its
+# window 1 m from the neighbour, and the review told it as «للعلم» under the note
+# that no plot rules were set for this version. The setbacks a version records
+# are its stated plot lines too: a room or a window that crosses one keeps its
+# severity, and the note is said only of what truly rests on defaults.
 DEFAULT_NOTE = 'تنبيه بقيم افتراضية (لم تُحدَّد اشتراطات الأرض لهذه النسخة): '
 # What the plot itself decides: setbacks, coverage, openings on a neighbour's
 # line, parking. The layout notes of check() (zoning, landings, corridors, unit
@@ -1372,6 +1403,17 @@ def _site_streets(site):
             if isinstance(side, str) and side.strip().upper() in SIDES and side.strip().upper() not in found:
                 found.append(side.strip().upper())
     return found[:MAX_STREETS]
+
+
+def site_setbacks(site):
+    """{side: metres} of the setbacks a model's site records (site.setbacks_m, as the
+    ACS Designer writes it; site.setbacks as its drawing reads it), each 0 to 30 m."""
+    value = site.get('setbacks_m') if isinstance(site, dict) else None
+    if not isinstance(value, dict) and isinstance(site, dict):
+        value = site.get('setbacks')
+    if not isinstance(value, dict):
+        return {}
+    return {side: float(value[side]) for side in SIDES if _num(value.get(side)) and 0 <= value[side] <= 30}
 
 
 def _site_street_widths(site, streets):
@@ -1552,14 +1594,25 @@ def default_check(building, brief, requirements, transcription=False):
     plot = {'streets': streets} if streets else {}
     if _site_street_widths(site, streets):
         plot['street_widths_m'] = _site_street_widths(site, streets)
+    # The owner's confirmed program says its setbacks first (resolve reads them as his);
+    # the setbacks the version records fill the sides it leaves (FV-2).
+    given = ((program or {}).get('site') or {}).get('setbacks_m') if isinstance(program, dict) else None
+    in_brief = {side for side in SIDES if isinstance(given, dict) and _num(given.get(side))}
+    recorded = {side: value for side, value in site_setbacks(site).items() if side not in in_brief}
     rules, parking_set_aside, refused = None, False, None
-    for attempt in (plot, dict(plot, parking={'placement': 'none'})):
-        try:
-            rules = resolve(attempt, brief, rows, program=program)
+    # Setbacks the defaults cannot measure with (none left to build on) are set aside,
+    # and the version is measured as before against the defaults.
+    for base in ([dict(plot, setbacks_m=recorded)] if recorded else []) + [plot]:
+        for attempt in (base, dict(base, parking={'placement': 'none'})):
+            try:
+                rules = resolve(attempt, brief, rows, program=program)
+                parking_set_aside = attempt is not base
+                break
+            except Exception as exc:
+                refused = exc
+                continue
+        if rules is not None:
             break
-        except Exception as exc:
-            parking_set_aside, refused = True, exc
-            continue
     if rules is None:
         # Review 48: a land the defaults could not be measured on (a confirmed building
         # larger than what the default setbacks leave of it) was said nowhere. It is
@@ -1570,25 +1623,49 @@ def default_check(building, brief, requirements, transcription=False):
             return [], [{'code': code, 'severity': 'advisory', 'message': DEFAULT_NOTE + str(refused)}]
         return [], []
     blocking, advisory = check(building, rules)
-    soft = [dict(item, severity='advisory', message=DEFAULT_NOTE + str(item.get('message') or ''))
-            for item in blocking + advisory if item.get('code') in DEFAULT_CODES]
-    if parking_set_aside and not any(item.get('code') == 'PLOT_PARKING_SHORTFALL' for item in soft):
-        soft.extend(_parking_note(building, rows))
-    hard = []
     stated = [side for side in SIDES if rules['setback_sources'].get(side) == 'user']
+    # Openings on a stated side are measured against the stated line: told with
+    # their own severity, never under the note of default values.
+    on_stated = []
+    if stated:
+        _openings(building, rules, on_stated, on_stated, only=set(stated))
+    keys = {(item['code'], tuple(item.get('room_ref') or ()), item['message']) for item in on_stated}
+
+    def of_stated(item):
+        return (item.get('code'), tuple(item.get('room_ref') or ()), item.get('message')) in keys
+    hard, crossing = [], {}
     if stated and not transcription:
         for template, indices in _groups(building):
             for side in stated:
                 inside = [r for r in _rooms(building, template)
                           if _plot_distance(rules, r, side) < rules['setbacks_m'][side] - EPS]
                 if inside:
+                    crossing.setdefault(template, set()).update(id(r) for r in inside)
                     gap = min(_plot_distance(rules, r, side) for r in inside)
+                    where = 'في وصفك' if side in in_brief else 'في بيانات الأرض لهذه النسخة'
                     hard.append({'code': 'PLOT_SETBACK_VIOLATED', 'room_ref': [template, inside[0].get('id')],
                                  'severity': 'error', 'message': _label(template, inside[0]) + 'الارتداد من جهة '
-                                 + SIDE_AR[side] + ' ' + _fmt(max(gap, 0.0)) + ' م، والمذكور في وصفك '
+                                 + SIDE_AR[side] + ' ' + _fmt(max(gap, 0.0)) + ' م، والمذكور ' + where + ' '
                                  + _fmt(rules['setbacks_m'][side]) + ' م، في: '
                                  + '، '.join(str(r.get('name') or r.get('id')) for r in inside[:6])
                                  + ('…' if len(inside) > 6 else '') + '.' + _where(indices)})
+        hard.extend(item for item in blocking if of_stated(item))
+
+    def told_as_stated(item):
+        # A room outside the envelope only where it crosses a stated line is that
+        # crossing, said above; the envelope's other lines rest on defaults.
+        if item.get('code') != 'PLOT_OUTSIDE_ENVELOPE' or not crossing:
+            return False
+        template = (item.get('room_ref') or [None])[0]
+        out = [r for r in _rooms(building, template) if not _inside(r['rect'], rules['envelope'])]
+        return bool(out) and all(id(r) in crossing.get(template, ()) for r in out)
+    soft = [dict(item, severity='advisory') if of_stated(item) else
+            dict(item, severity='advisory', message=DEFAULT_NOTE + str(item.get('message') or ''))
+            for item in blocking + advisory if item.get('code') in DEFAULT_CODES
+            and not (of_stated(item) and item.get('severity') == 'error' and not transcription)
+            and not told_as_stated(item)]
+    if parking_set_aside and not any(item.get('code') == 'PLOT_PARKING_SHORTFALL' for item in soft):
+        soft.extend(_parking_note(building, rows))
     return hard[:64], soft[:128]
 
 
