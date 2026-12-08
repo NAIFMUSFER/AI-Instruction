@@ -36,6 +36,36 @@ export function levelCounts(level) {
 }
 export const levelEnsuite = level => level.units.reduce((n, u) => n + u.rooms.filter(r => r.role === 'bedroom' && r.ensuite).reduce((m, r) => m + r.count, 0), 0);
 
+// ── a dwelling over several floors (review 95, acs_floor_program.continuations) ──
+/** Map 'level:unit' → [level - 1, unit]: each part of a dwelling that continues the
+ *  unit of the same name on the floor directly below (a duplex). The flag is honoured
+ *  only when that floor has a unit of exactly that name (each continued once, in
+ *  order); otherwise the unit is a dwelling of its own, never an error. */
+export function continuations(program) {
+  const out = new Map(), levels = program.levels;
+  for (let i = 1; i < levels.length; i++) {
+    const below = new Map();
+    levels[i - 1].units.forEach((unit, v) => { if (unit.name) below.set(unit.name, [...(below.get(unit.name) || []), v]); });
+    levels[i].units.forEach((unit, u) => {
+      if (unit.continues_below === true && below.get(unit.name)?.length) out.set(i + ':' + u, [i - 1, below.get(unit.name).shift()]);
+    });
+  }
+  return out;
+}
+/** Every dwelling as its parts [[level, unit], ...], lowest floor first (acs_floor_program.dwellings). */
+export function dwellings(program) {
+  const links = continuations(program), home = new Map(), out = [];
+  program.levels.forEach((level, i) => level.units.forEach((_, u) => {
+    const link = links.get(i + ':' + u);
+    if (link) { home.set(i + ':' + u, home.get(link.join(':'))); out[home.get(i + ':' + u)].push([i, u]); }
+    else { home.set(i + ':' + u, out.length); out.push([[i, u]]); }
+  }));
+  return out;
+}
+const SHORT_FLOORS = ['الأرضي', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع'];
+/** «الأرضي والأول»: the floors one dwelling occupies, for the owner. */
+export const dwellingFloors = parts => [...new Set(parts.map(([i]) => SHORT_FLOORS[i] ?? String(i)))].join(' و');
+
 /** A program planned floor by floor: an apartment building with flats on at least one floor. */
 export const floorProgram = program => !!program && program.building_type !== 'villa' && program.levels.some(l => l.units.length);
 
@@ -55,7 +85,9 @@ export function programRows(program) {
 
 /** Rows a confirmed program contradicts, in Arabic (acs_floor_program.contradictions). */
 export function programConflicts(program, rows) {
-  const out = [], levels = program.levels, units = levels.map(l => l.units.length), totals = {};
+  // A dwelling over several floors (a duplex, review 95) is one flat in the total
+  // and per flat; per floor it is every unit on that floor.
+  const out = [], levels = program.levels, units = levels.map(l => l.units.length), homes = dwellings(program), totals = {};
   for (const level of levels) for (const [role, n] of Object.entries(levelCounts(level))) totals[role] = (totals[role] || 0) + n;
   const expected = new Map(programRows(program).map(r => [r.metric + '|' + r.level + '|' + (r.role || ''), r.expected]));
   for (const r of rows) {
@@ -64,14 +96,15 @@ export function programConflicts(program, rows) {
       const want = expected.get(r.metric + '|' + r.level + '|' + (r.role || '')) ?? 0;
       if (!Number.isInteger(r.level) || r.level < 0 || r.level >= levels.length) out.push('متطلب لدور غير موجود في البرنامج المؤكد.');
       else if (r.expected !== want) out.push((r.metric === ENSUITE_METRIC ? ENSUITE_LABEL : ROLE_LABEL[r.role] || r.role) + ' في ' + floorName(r.level) + ': المتطلب ' + r.expected + ' والبرنامج المؤكد ' + want + '.');
-    } else if (r.metric === 'unit_count' && r.expected !== units.reduce((a, b) => a + b, 0)) {
-      out.push('إجمالي الشقق في المتطلبات ' + r.expected + ' والبرنامج المؤكد ' + units.reduce((a, b) => a + b, 0) + '.');
+    } else if (r.metric === 'unit_count' && r.expected !== homes.length) {
+      out.push('إجمالي الشقق في المتطلبات ' + r.expected + ' والبرنامج المؤكد ' + homes.length + '.');
     } else if (r.metric === 'unit_count_per_level' && (new Set(units).size !== 1 || r.expected !== units[0])) {
       out.push('عدد الشقق في كل دور لا يطابق البرنامج المؤكد.');
     } else if (r.metric === 'room_count' && r.template == null && COUNTED_ROLES.includes(r.role) && r.expected !== (totals[r.role] || 0)) {
       out.push('إجمالي ' + ROLE_LABEL[r.role] + ' في المتطلبات ' + r.expected + ' والبرنامج المؤكد ' + (totals[r.role] || 0) + '.');
     } else if (r.metric === 'room_count_per_unit' && COUNTED_ROLES.includes(r.role)) {
-      const perUnit = new Set(levels.flatMap(l => l.units.map(u => unitRooms(u).filter(m => m.role === r.role).reduce((n, m) => n + m.count, 0))));
+      const perUnit = new Set(homes.map(parts => parts.reduce((n, [i, u]) =>
+        n + unitRooms(levels[i].units[u]).filter(m => m.role === r.role).reduce((k, m) => k + m.count, 0), 0)));
       if (perUnit.size !== 1 || !perUnit.has(r.expected)) out.push(ROLE_LABEL[r.role] + ' «في كل شقة» = ' + r.expected + ' يخالف البرنامج المؤكد، وبرنامج كل دور مختلف.');
     }
   }

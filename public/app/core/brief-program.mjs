@@ -62,6 +62,7 @@ const floorNames = ['الدور الأرضي','الدور الأول','الدو�
 const floorName = i => floorNames[i] ?? 'الدور ' + i;
 const floorLabel = r => r.metric === 'ensuite_bedroom_count_by_level' ? 'غرف النوم بحمام خاص' : (floorRoles[r.role] || roles[r.role] || r.role);
 export const requirementLabel = r => (r.metric===SIZE_METRIC ? 'مقاس '+(SIZE_LABELS[r.role]||SIZE_LABELS[r.family]||'غرفة')
+  : r.metric==='stated_entrance_side' ? r.label||(r.role==='guest'?'مدخل الضيوف':'المدخل الرئيسي')
   : r.metric==='room_count_per_unit' ? (roles[r.role]||r.role)+' في كل شقة'
   : ['room_count_by_level','ensuite_bedroom_count_by_level'].includes(r.metric) && Number.isInteger(r.level) ? floorLabel(r)+' في '+floorName(r.level)
   : r.metric==='room_count' && roles[r.role]) || metricLabels[r.metric] || r.metric;
@@ -175,6 +176,10 @@ const floorNamed=new RegExp(`(?<![\\p{L}])(?:و)?(?:ال)?(?:دور|طابق)\\s
 const namedFloor=new RegExp(`(?<![\\p{L}])(?:و)?(?:ال)?(?:دور|طابق)\\s+(?:ال)?(?<o>${ordinals.join('|')})(?:ي|[\\u064B-\\u0652])*(?![\\p{L}])`,'gu');
 const groundPlus=/(?<![\p{L}])(?:ال)?ارضي\s*(?:\+|زائد)\s*(?<n>[0-9]+)(?![0-9]|\.[0-9]|\s*(?:ادوار|طوابق|دور|طابق))/gu;
 const listGuard=/(?:^|\s)و?(?:لا|ليس|بدون|اذا|او)(?:\s|$)|تقريب|حوالي|(?:في|على|عن|الى)\s*$/u;
+// Review 95: «شقة على دورين», «يمتد على دورين»، «يمتد على الدورين الأرضي والأول»: the floors one
+// dwelling spans (a duplex), not the building's floor count (acs_brief_check._SPANS reads them alike).
+const SPANS='(?:شق[ةه]|يمتد|تمتد)\\s+(?:من|عل[ىي])\\s+(?:ال)?';
+const spansWord=new RegExp(SPANS+'(?:دورين|دوران|طابقين|طابقان)$','u'),spansList=new RegExp(SPANS+'(?:(?:دورين|طابقين)\\s+)?$','u');
 // Sentences inside one line: a full stop that is not a decimal point.
 const sentences=chunk=>Array.from(chunk[0].matchAll(/(?:[^.]|\.(?=[0-9٠-٩۰-۹]))+\.?/gu),m=>({0:m[0],index:chunk.index+m.index}));
 const scopeWords=/(?:\b(?:per|each)\b|كل\s+(?:دور|طابق|شقه|شقة)|لكل|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)|(?:هذا|ذلك)\s+(?:الدور|الطابق))/iu;
@@ -279,6 +284,88 @@ export function roomSizes(brief) {
   return out;
 }
 
+// ── the entrance side the owner states (GM decision 07) ─────────────────────
+// «المدخل من الشمال»، «مدخل العائلة من الشمال»، «المدخل الرئيسي على الشارع الشرقي»، «باب
+// البيت جهة الجنوب»: the side of the main (family) entrance, a row (stated_entrance_side,
+// role main) the review holds the plan's ground entrance door to. «يدخل ضيف المجلس من
+// الشرق»: the guests' (role guest), as acs_plot_rules.guest_entrance_side reads it. The
+// same words as acs_brief_check._entrances, over the same plain() text (a parity test).
+export const ENTRANCE_METRIC = 'stated_entrance_side';
+export const ENTRANCE_LABEL = Object.freeze({main: 'المدخل الرئيسي', guest: 'مدخل الضيوف'});
+export const SIDE_NAME = Object.freeze({N: 'الشمال', E: 'الشرق', S: 'الجنوب', W: 'الغرب'});
+const SIDE_KEY = {شمال: 'N', شرق: 'E', جنوب: 'S', غرب: 'W'};
+const WORD = '[\\p{L}\\p{N}_]';
+const TO_PLACE = '(?:(?:جهه|واجهه|ناحيه|طرف|شارع|اتجاه|جانب)\\s+(?:ال)?)?';
+const SIDE_WORD = `(?<side>شمال|شرق|جنوب|غرب)(?:ي|يه)?(?!${WORD})(?!\\s+(?:ال)?(?:شرق|غرب)(?:ي|يه)?(?!${WORD}))`;
+const AT_SIDE = '\\s+(?:(?:من|علي|في|الي|نحو|باتجاه|ناحيه|جهه)\\s+(?:ال)?|لل|بال|ب|ل)' + TO_PLACE + SIDE_WORD;
+const MAIN_ENTRANCE = new RegExp(`(?<!${WORD})[وف]?(?<entry>`
+  + '(?:ال)?مدخل(?:\\s+(?:ال)?رئيسي(?:ه)?)?'
+  + '(?:\\s+(?:لل|ل)?(?:ال)?(?:عائله|اسره|اهل|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار))?(?:\\s+(?:ال)?رئيسي(?:ه)?)?'
+  + '|(?:ال)?باب\\s+(?:ال)?(?:رئيسي|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار)(?:\\s+(?:ال)?رئيسي)?'
+  + '|[تي]دخل\\s+(?:ال)?(?:عائله|اسره|اهل)'
+  + ')(?:\\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?' + AT_SIDE, 'gud');
+const GUEST_WORD = /ضيف|ضيوف|مجلس/gu;
+const GUEST_SIDE_ROW = /(?:ضيف|ضيوف|مجلس)(?<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?<side>شمال|شرق|جنوب|غرب)/uy;
+const GUEST_GAP = new RegExp(`[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|(?<!${WORD})و?(?:ال)?(?:مدخل|باب)(?!${WORD})`, 'u');
+const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)\s+(?:\S+\s+){0,1}$`, 'u');
+const ENTRY_NOT_NEEDED = new RegExp(String.raw`^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,1}` + NOT_NEEDED + `(?!${WORD})`, 'u');
+const ENTRY_LATER = /^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)/u;
+// acs_plot_rules._normal and its guest words: guests get a door of their own, from a side.
+const plotNormal = s => s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ـً-ْ]/g, '');
+const GUEST_ENTRY = [/(?:يدخل|مدخل|باب|بوابه)\s+(?:خاص\s+)?(?:لل|ال)?(?:ضيف|ضيوف|مجلس)/u,
+  /(?:ال)?(?:ضيف|ضيوف)\s+(?:ال)?مجلس\s+(?:من|عبر)/u];
+const GUEST_SIDE = /(?:ضيف|ضيوف|مجلس)[^\n.]{0,25}?من\s+(?:ال)?(شمال|شرق|جنوب|غرب)/u;
+/** The side guests come in from («يدخل ضيف المجلس من الشرق» -> 'E'), as acs_plot_rules.guest_entrance_side. */
+export function guestEntranceSide(brief) {
+  const text = plotNormal(String(brief ?? ''));
+  const found = GUEST_ENTRY.some(p => p.test(text)) ? GUEST_SIDE.exec(text) : null;
+  return found ? SIDE_KEY[found[1]] : null;
+}
+// acs_brief_check.normal()+lower(): digits in ASCII, plain letters, no marks or tatweel;
+// ``where`` is each UTF-16 unit's code point index in the brief.
+function plainMap(brief) {
+  let out = '';const where = [];let i = 0;
+  for (const ch of brief) {
+    let c = ch;
+    if (/[ً-ْٰـ]/u.test(c)) { i++; continue; }
+    const n = c.codePointAt(0);
+    if (n >= 0x660 && n <= 0x669) c = String(n - 0x660);
+    else if (n >= 0x6F0 && n <= 0x6F9) c = String(n - 0x6F0);
+    else c = {'٫': '.', '٬': ',', 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ة': 'ه', 'ى': 'ي'}[c] ?? c;
+    out += c;for (let k = 0; k < c.length; k++) where.push(i);
+    i++;
+  }
+  return {low: out.toLowerCase(), where};
+}
+/** Rows for the sides the brief states for the main and guests' entrance (metric
+ *  stated_entrance_side), as acs_brief_check.extract makes them: none where its words name
+ *  two sides for one, or rule it out. */
+export function entranceSides(brief) {
+  const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
+  const negated = (start, end) => ENTRY_NEGATED.test(low.slice(Math.max(0, start - 18), start))
+    || ENTRY_LATER.test(low.slice(end, end + 30)) || ENTRY_NOT_NEEDED.test(low.slice(end, end + 30));
+  const add = (role, start, end, side) => {
+    const a = where[start], b = where[end - 1] + 1, evidence = chars.slice(a, b).join('');
+    if (!evidence.trim()) return;
+    out.push({id: 'brief-entrance-side' + (out.length ? '-' + (out.length + 1) : ''), metric: ENTRANCE_METRIC,
+      source: 'requested', source_id: 'brief:text', confirmed: true, evidence, source_span: {start: a, end: b},
+      expected: side, label: ENTRANCE_LABEL[role], shown: SIDE_NAME[side], role});
+  };
+  const main = [...low.matchAll(MAIN_ENTRANCE)].filter(m => !negated(m.indices.groups.entry[0], m.index + m[0].length));
+  if (main.length && new Set(main.map(m => m.groups.side)).size === 1)
+    add('main', main[0].indices.groups.entry[0], main[0].index + main[0][0].length, SIDE_KEY[main[0].groups.side]);
+  // From the first guest word whose reading runs over no other clause (acs_brief_check._entrances).
+  const side = guestEntranceSide(text);
+  if (side) for (const word of low.matchAll(GUEST_WORD)) {
+    GUEST_SIDE_ROW.lastIndex = word.index;
+    const m = GUEST_SIDE_ROW.exec(low);
+    if (!m || GUEST_GAP.test(m.groups.gap) || negated(m.index, m.index + m[0].length)) continue;
+    if (SIDE_KEY[m.groups.side] === side) add('guest', m.index, m.index + m[0].length, side);
+    break;
+  }
+  return out;
+}
+
 // ── a flat's own counts (A-8) ──────────────────────────────────────────────
 // «كل شقة: … ثلاث غرف نوم منها رئيسية … بدورة مياه، دورتا مياه أخريان»: the counts after
 // «كل شقة» are the flat's, not the building's. Its bedrooms are read; its bathrooms are
@@ -351,7 +438,8 @@ export function analyzeBrief(brief) {
   // («أرضي وأول وثانٍ، وفي كل دور شقة»); a negation, condition or «أو» near it does not.
   const floorLists=(text,chunk)=>{
     const near=match=>listGuard.test(text.slice(Math.max(0,match.index-25),match.index))
-      ||listGuard.test(text.slice(match.index,match.index+match[0].length+25).replace(/\s*$/,' '));
+      ||listGuard.test(text.slice(match.index,match.index+match[0].length+25).replace(/\s*$/,' '))
+      ||spansList.test(text.slice(Math.max(0,match.index-30),match.index));
     for(const match of text.matchAll(floorList)){
       const named=Array.from(match[0].matchAll(new RegExp(ordinals.join('|'),'gu')),m=>m[0]);
       if(near(match)||!named.every((name,i)=>name===ordinals[i]))continue;
@@ -502,7 +590,8 @@ export function analyzeBrief(brief) {
         add('site_width_m',match.groups.n,match.groups.u,match,chunk.index,'inferred');
         add('site_depth_m',match.groups.d,match.groups.du,match,chunk.index,'inferred');
       }
-      for(const match of text.matchAll(/(?<![\p{L}])(?:دورين|دوران|طابقين|طابقان)(?![\p{L}])/gu))levelCount(2,match);
+      for(const match of text.matchAll(/(?<![\p{L}])(?:دورين|دوران|طابقين|طابقان)(?![\p{L}])/gu))
+        if(!spansWord.test(text.slice(Math.max(0,match.index-30),match.index+match[0].length)))levelCount(2,match);
     }
     for(const match of text.matchAll(new RegExp(sitePair,'giu'))){
       add('site_width_m',match.groups.n,match.groups.u,match,chunk.index,'inferred');
@@ -709,6 +798,12 @@ export function buildBriefProgram(input) {
       ...(r.metric===SIZE_METRIC?{family:r.family,...(r.master?{master:true}:{}),sides:r.sides,basis:r.basis,count:r.count,
         ...(Number.isInteger(r.level)?{level:r.level}:{}),label:requirementLabel(r),shown:sizeShown(r.sides,r.basis,r.count)}:{}),
       source:source.source,source_id:source.source_id,evidence:source.evidence,source_span:{...source.source_span},confirmed:true});
+  }
+  // The entrance side the brief states (GM decision 07) is the owner's row as he wrote it;
+  // the server reads the same row (acs_workspace_service.stated_rows) and keeps this one.
+  if(input.type==='residential')for(const row of entranceSides(text)){
+    let id=row.id;while(usedIds.has(id))id='read-'+id;
+    usedIds.add(id);requirements.push({...row,id});
   }
   if(cp(brief)>60000)throw new Error('الوصف مع المتطلبات يتجاوز الحد المسموح.');
   return {brief,requirements};

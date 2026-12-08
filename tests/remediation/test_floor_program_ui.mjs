@@ -223,4 +223,38 @@ print(json.dumps({'templates':[l['template'] for l in m['envelope']['levels']], 
   assert.deepEqual(out, {templates: ['level_0', 'level_1', 'level_2'], stall: [2.7, 5.2], footprint: [1.5, 5.5, 13, 16]});
 });
 
+await check('a duplex is one dwelling: the same conflicts as the server, two flats on the card and in the command (review 95)', () => {
+  // The owner's corner brief: «الدوبلكس» on the ground and first floors, «الشقة العلوية» above.
+  const corner = JSON.parse(readFileSync(path.join(ROOT, 'tests/remediation/fixtures/floor_program/corner_duplex_live5.program'), 'utf8'));
+  const raw = (({checks, cannot_do, ...p}) => p)(corner.program);
+  const validate = 'import acs_brief_reader as B\nprint(json.dumps(B.validate_program(json.load(sys.stdin)), ensure_ascii=False))';
+  const plain = python(validate, raw);
+  raw.levels[1].units[0].continues_below = true;
+  const duplex = python(validate, raw);
+  assert.equal(duplex.levels[1].units[0].continues_below, true);
+  const rows = n => [{metric: 'unit_count', expected: n}, {metric: 'unit_count_per_level', expected: 1},
+    {metric: 'room_count_per_unit', role: 'majlis', expected: 1}];
+  const server = (p, r) => python('import acs_floor_program as F\nc=json.load(sys.stdin)\nprint(json.dumps(F.contradictions(c["p"], c["r"]), ensure_ascii=False))', {p, r});
+  for (const [p, n, expected] of [[duplex, 2, []], [duplex, 3, ['إجمالي الشقق في المتطلبات 3 والبرنامج المؤكد 2.']],
+    [plain, 3, ['المجالس «في كل شقة» = 1 يخالف البرنامج المؤكد، وبرنامج كل دور مختلف.']]]) {
+    const js = programConflicts(p, rows(n));
+    assert.deepEqual(js, server(p, rows(n)));
+    assert.deepEqual(js, expected, JSON.stringify(js));
+  }
+  assert.deepEqual(programRows(duplex), programRows(plain), 'every floor keeps its own rows');
+  assert.deepEqual(programFields(plain).units, {units: 1, scope: 'per_level'}, 'without the flag: as before');
+  const f = programFields(duplex);
+  assert.deepEqual(f.units, {units: 2, scope: 'total'});
+  assert.deepEqual(programConflicts(duplex, f.rows), [], 'what the card fills never contradicts the program');
+  card = {program: structuredClone(duplex), confirmed: true, source: 'ai'};
+  const base = {brief: BRIEF, requirements: [...siteRows(), ...f.rows.map((r, i) => ({...r, id: 'card-' + i, source: 'inferred',
+    source_id: 'brief:form', evidence: r.role + ': ' + r.expected, confirmed: true}))]};
+  options.prepare(base);
+  const sent = options.program(base, 'A');
+  const total = sent.requirements.find(r => r.id === 'program-unit_count');
+  assert.deepEqual([total.expected, total.evidence], [2, 'إجمالي الشقق: 2']);
+  assert.deepEqual(programConflicts(duplex, sent.requirements), []);
+  assert.equal(server(duplex, sent.requirements.map(({source_span, ...r}) => r)).length, 0);
+});
+
 console.log('FLOOR PROGRAM UI: ' + passed + ' passed, 0 failed');

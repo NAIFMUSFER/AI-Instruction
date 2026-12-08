@@ -347,6 +347,101 @@ section('Review 02 — rack rows asked for',()=>{
   const twice=genError(small+'٦ صفوف راكات. والراكات ٨ صفوف.',60,40,{form:{width:'',depth:'',plotWidth:'',plotDepth:''}});
   ok('02: two different row counts are asked about',!!twice&&/ذكرت أعداداً مختلفة لصفوف الرفوف \(6 و8\)/.test(twice.message),twice&&twice.message);
 });
+// Review 06 (owner's decision): every forklift lane, dock lanes included, takes the brief's stated
+// aisle as its clear width (3.4 m when none is stated); the handling zones are reached by one
+// connected forklift route, measured on the produced plan; storage and the forklifts' parking
+// are zones; «تجهيز» named with shipping is dispatch, only «تجهيز الوارد/الاستلام» is inbound.
+section('Review 06 — one handling route, as wide as asked',()=>{
+  const FORM={form:{width:'',depth:'',plotWidth:'',plotDepth:''}};
+  const sample='مستودع المبنى ١٦٠×١٠٠ م، فيه ٤ أبواب استلام شمالًا. وفيه ٢ باب شحن جنوبًا. فحص بعد الاستلام. ٦ صفوف راكات. ممر رئيسي عرضه ٤ م. منطقة تجهيز وشحن. وموقف لرافعتين';
+  const route=(rs,lane)=>{ctx.__args=[rs,lane];return JSON.parse(JSON.stringify(run('whHandlingRoute(__args[0],{lane_m:__args[1],wall_t:0.25})')));};
+  const abs=(r,o)=>[r.rect[0]+(+o.x||0),r.rect[1]+(+o.z||0),+o.w,+o.d];
+  const over=(a,b)=>Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0])>0.02&&Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1])>0.02;
+  const shared=(a,b)=>{const ox=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]),oz=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);
+    return (Math.abs(a[0]+a[2]-b[0])<0.02||Math.abs(b[0]+b[2]-a[0])<0.02)?Math.max(0,oz):(Math.abs(a[1]+a[3]-b[1])<0.02||Math.abs(b[1]+b[3]-a[1])<0.02)?Math.max(0,ox):0;};
+  const forklift=b=>rooms(b).flatMap(r=>(r.lanes||[]).filter(l=>l.kind==='forklift').map(l=>({room:r,lane:l,rect:abs(r,l)})));
+  const b=genWith(sample,160,100,FORM), wh=b.meta.acs_warehouse, ids=rooms(b).map(r=>r.id), byId=id=>rooms(b).find(r=>r.id===id);
+  // 1 — lane width follows the brief.
+  ok('06: the stated 4 m aisle is the forklift lane',wh.forklift_lane_m===4&&wh.forklift_lane_source==='brief',JSON.stringify([wh.forklift_lane_m,wh.forklift_lane_source]));
+  for(const id of ['inbound_docks','outbound_docks']){
+    const l=(byId(id).lanes||[]).find(x=>x.kind==='forklift');
+    ok('06: the dock lane of '+id+' is 4 m wide',!!l&&l.d===4,JSON.stringify(l));
+  }
+  const W=wh.handling_route;
+  ok('06: every forklift lane is 4 m clear between finished faces',W.min_clear_m===4&&forklift(b).every(f=>(f.lane.dir==='x'?f.lane.d:f.lane.w)===4),JSON.stringify(W));
+  const store=byId('pallet_storage'), env=envelope(b).rect;
+  ok('06: a rack end lane against the hall wall starts at the wall\'s finished face',(store.lanes||[]).some(l=>l.kind==='forklift'&&Math.abs(store.rect[0]+l.x-env[0]-0.125)<1e-6),
+    JSON.stringify(store.lanes));
+  ok('06: the brief\'s aisle is a requirement row',b.meta.requirements.some(c=>c.req==='ممر الرافعات 4 م'&&/متصل/.test(c.how)));
+  // 2 — one continuous route, with no zero contact.
+  ok('06: the chain is inbound → inspection → storage → dispatch → outbound',
+    JSON.stringify(W.stages)===JSON.stringify([['inbound_docks'],['qc_inspection'],['pallet_storage'],['dispatch'],['outbound_docks']]),JSON.stringify(W.stages));
+  ok('06: the route is connected and every link is at least the lane wide',W.connected&&!W.breaks.length&&!W.unreached.length&&W.links.every(k=>k&&k.width_m>=4),JSON.stringify(W.links));
+  ok('06: no warning of a broken or narrow route',!b.meta.added.some(a=>/مسار الرافعات/.test(a)));
+  // 3 — storage and forklift parking are zones; parking sits beside the route, in no lane.
+  ok('06: the storage zone is kept',ids.includes('pallet_storage'));
+  const park=byId('forklift_parking');
+  ok('06: «موقف لرافعتين» is a parking zone for two',!!park&&JSON.stringify(wh.forklift_parking)==='{"zone":"forklift_parking","count":2,"count_source":"brief"}'
+    &&(park.lanes||[]).filter(l=>l.kind==='zone').length===2,JSON.stringify(wh.forklift_parking));
+  if(park){
+    ok('06: the parking zone is in no forklift lane',forklift(b).every(f=>!over(f.rect,park.rect)));
+    ok('06: and beside the route: it shares an edge of the lane width with a route zone',
+      W.stages.flat().some(id=>shared(park.rect,byId(id).rect)>=4),JSON.stringify(park.rect));
+    ctx.__args=[sample];
+    const objs=JSON.parse(JSON.stringify(run('objectsFromText(__args[0]).objects')));
+    const scene=JSON.parse(JSON.stringify(b)); ctx.__args=[scene,objs];
+    const placed=JSON.parse(JSON.stringify(run('(attachObjects(__args[0],__args[1]),__args[0])')));
+    const fl=rooms(placed).flatMap(r=>(r.objects||[]).filter(o=>o.kind==='forklift').map(o=>({room:r.id,n:o.count||1})));
+    ok('06: the two forklifts stand in their parking bays',fl.length===2&&fl.every(f=>f.room==='forklift_parking'),JSON.stringify(fl));
+  }
+  // 4 — «تجهيز» beside «شحن» is outbound preparation.
+  ok('06: «منطقة تجهيز وشحن» is dispatch, no inbound staging',ids.includes('dispatch')&&!ids.includes('inbound_staging'),ids.join());
+  ok('06: dock counts and sides unchanged',JSON.stringify([wh.receiving.side,wh.receiving.count,wh.shipping.side,wh.shipping.count])==='["N",4,"S",2]');
+  const base='مستودع على أرض 100×70 م، الاستلام من الشمال بثلاثة أرصفة، ';
+  const zonesOf=text=>rooms(gen(text,100,70)).map(r=>r.id);
+  for(const [phrase,want,not] of [['تجهيز الوارد، تخزين بالتات، تجهيز الشحن، أرصفة صادر من الجنوب برصيفين.',['inbound_staging','dispatch'],[]],
+    ['تجهيز الاستلام، تخزين بالتات، أرصفة صادر من الجنوب برصيفين.',['inbound_staging'],[]],
+    ['تخزين بالتات، تجهيز الطلبات، أرصفة صادر من الجنوب برصيفين.',['dispatch'],['inbound_staging']],
+    ['تخزين بالتات، تجهيز الشحنات، أرصفة صادر من الجنوب برصيفين.',['dispatch'],['inbound_staging']]]){
+    const z=zonesOf(base+phrase);
+    ok('06: «'+phrase.split('،').find(s=>/تجهيز/.test(s)).trim()+'» reads '+want.join('+'),want.every(x=>z.includes(x))&&not.every(x=>!z.includes(x)),z.join());
+  }
+  // «شحن الرافعات» charges forklifts: a parking zone, no shipping zone or docks of its own.
+  const charge=gen(base+'تخزين بالتات، ومنطقة شحن الرافعات.',100,70), cz=rooms(charge).map(r=>r.id);
+  ok('06: «شحن الرافعات» is forklift charging, not shipping',cz.includes('forklift_parking')&&!cz.includes('dispatch')&&!cz.includes('outbound_docks')
+    &&charge.meta.acs_warehouse.shipping===null&&rooms(charge).find(r=>r.id==='forklift_parking').name==='مواقف الرافعات وشحنها',cz.join());
+  ok('06: an unstated number of forklifts is a declared assumption',charge.meta.acs_warehouse.forklift_parking.count_source==='assumption'
+    &&charge.meta.added.some(a=>/موقفان للرافعات لأن عددها لم يُذكر/.test(a)));
+  const four=gen(base+'تخزين بالتات، أرصفة صادر من الجنوب برصيفين، ومواقف ٤ رافعات.',100,70).meta.acs_warehouse.forklift_parking;
+  ok('06: «مواقف ٤ رافعات» parks four',!!four&&four.count===4&&four.count_source==='brief',JSON.stringify(four));
+  const none=genWith(base+'تخزين بالتات، أرصفة صادر من الجنوب برصيفين، بدون مواقف للرافعات.',100,70,{});
+  ok('06: parking refused is excluded, never drawn',!rooms(none).some(r=>r.id==='forklift_parking')&&none.meta.excluded.includes('مواقف الرافعات'));
+  // A brief stating no aisle keeps 3.4 m lanes and no new rows.
+  const plain=gen(distribution('الشمالية'),80,50), pw=plain.meta.acs_warehouse;
+  ok('06: no stated aisle: lanes stay 3.4 m',pw.forklift_lane_m===3.4&&pw.forklift_lane_source==='assumption'&&docks(plain,'receiving').every(x=>(x.room.lanes||[]).filter(l=>l.kind==='forklift').every(l=>l.d===3.4))
+    &&!plain.meta.requirements.some(c=>/^ممر الرافعات/.test(c.req))&&pw.forklift_parking===null);
+  // Every layout is one connected route; where zones in a row do not touch, a cross lane links them.
+  for(const [label,text,w,d] of [['distribution N',distribution('الشمالية'),80,50],['distribution W',distribution('الغربية'),80,50],
+    ['spare parts W',spareParts('الغربية'),50,35],['dammam W',dammam('الغربية'),60,40],['dammam E',dammam('الشرقية'),60,40],['reach',reach,80,50],
+    ['one wall','مستودع توزيع في الرياض على أرض 80×45 م، الاستلام والشحن من الجهة الجنوبية، فيها خمسة أرصفة استلام وثلاثة أرصفة شحن، وتخزين بالتات وتغليف ومكتب.',80,45]]){
+    const g=gen(text,w,d), r=g.meta.acs_warehouse.handling_route;
+    ok('06: '+label+': one connected route',r.connected&&!g.meta.added.some(a=>/مسار الرافعات/.test(a)),JSON.stringify(r.breaks.concat(r.unreached)));
+  }
+  ok('06: the reach truck\'s 3 m aisle is its dock lanes too',docks(gen(reach,80,50),'receiving').every(x=>x.room.lanes.filter(l=>l.kind==='forklift').every(l=>l.d===3)));
+  // The check measures the plan it is given: a deliberately broken layout is reported.
+  const cut=JSON.parse(JSON.stringify(rooms(b))); cut.find(r=>r.id==='qc_inspection').rect[3]-=7;
+  const broken=route(cut,4);
+  ok('06: a gap between inspection and storage is a break',!broken.connected&&JSON.stringify(broken.breaks)==='[{"from":["qc_inspection"],"to":["pallet_storage"]}]',JSON.stringify(broken.breaks));
+  const dm=gen(dammam('الغربية'),60,40), dr=dm.meta.acs_warehouse.handling_route;
+  const spine=JSON.parse(JSON.stringify(rooms(dm)));
+  for(const r of spine) if(!(r.docks||[]).length&&!(r.racks||[]).length) r.lanes=(r.lanes||[]).filter(l=>l.kind!=='forklift');
+  const noSpine=route(spine,3.4);
+  ok('06: dammam W is linked through a cross lane, and without it the route breaks',dr.links.some(k=>k&&k.via==='lane')&&!noSpine.connected&&noSpine.breaks.length>0,
+    JSON.stringify([dr.links,noSpine.breaks]));
+  const narrowed=JSON.parse(JSON.stringify(rooms(b))), dl=narrowed.find(r=>r.id==='inbound_docks');
+  dl.racks=[{kind:'pallet',x:40,z:dl.lanes.find(l=>l.kind==='forklift').z,w:6,d:1.1,dir:'x'}];
+  ok('06: a rack standing in a lane narrows the route',route(narrowed,4).min_clear_m<4);
+});
 // The shipped sample keeps its site and stays a warehouse.
 section('The shipped sample keeps its site and stays a warehouse.',()=>{
 {

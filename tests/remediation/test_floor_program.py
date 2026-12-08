@@ -573,6 +573,113 @@ class Contradictions(unittest.TestCase):
         self.assertIn('غرف النوم في الدور الأول: المتطلب 3 والبرنامج المؤكد 4', str(caught.exception))
 
 
+# ── a dwelling over two floors (review 95) ───────────────────────────────────
+CORNER = json.loads((ROOT / 'tests' / 'remediation' / 'fixtures' / 'floor_program' / 'corner_duplex_live5.program')
+                    .read_text(encoding='utf-8'))
+
+
+def corner(flag=True):
+    """The owner's corner brief: «الدوبلكس» on the ground and first floors, «الشقة العلوية»
+    on the second. The stored program predates the flag; the reader now sets it."""
+    raw = {k: v for k, v in copy.deepcopy(CORNER['program']).items() if k not in ('checks', 'cannot_do')}
+    if flag:
+        raw['levels'][1]['units'][0]['continues_below'] = True
+    return B.validate_program(raw)
+
+
+def corner_row(rid, metric, expected, **extra):
+    return dict({'id': rid, 'metric': metric, 'expected': expected, 'source': 'inferred', 'source_id': 'brief:program',
+                 'evidence': metric + ': ' + str(expected), 'confirmed': True}, **extra)
+
+
+class Duplex(unittest.TestCase):
+    """Review 95: a duplex is one dwelling, not two. «الدوبلكس» over the ground and first
+    floors and the flat above made 3 flats, so the owner's «وحدتان» contradicted the
+    program and the plan; it is 2 now, and every floor still counts each flat on it."""
+
+    def test_two_dwellings_agree_and_three_contradict(self):
+        prog = corner()
+        self.assertEqual(F.dwellings(prog), [[(0, 0), (1, 0)], [(2, 0)]])
+        self.assertEqual(F.contradictions(prog, [corner_row('u', 'unit_count', 2)]), [])
+        self.assertEqual(F.contradictions(prog, [corner_row('u', 'unit_count', 3)]),
+                         ['إجمالي الشقق في المتطلبات 3 والبرنامج المؤكد 2.'])
+        # every floor still has its one flat; the floors' own rooms are unchanged
+        self.assertEqual(F.contradictions(prog, [corner_row('p', 'unit_count_per_level', 1)]), [])
+        self.assertEqual(F.contradictions(prog, F.requirement_rows(prog)), [])
+        self.assertEqual(F.requirement_rows(prog), F.requirement_rows(corner(flag=False)))
+        # per dwelling, its parts on both floors are one flat: a majlis each
+        majlis = [corner_row('m', 'room_count_per_unit', 1, role='majlis')]
+        self.assertEqual(F.contradictions(prog, majlis), [])
+        self.assertEqual(len(F.contradictions(corner(flag=False), majlis)), 1, 'three flats: 1, 0 and 1 majlis')
+
+    def test_without_the_flag_or_with_a_dangling_one_every_flat_counts_as_before(self):
+        self.assertEqual(F.contradictions(corner(flag=False), [corner_row('u', 'unit_count', 3)]), [])
+        dangling = corner(flag=False)
+        dangling['levels'][2]['units'][0]['continues_below'] = True     # no «الشقة العلوية» below
+        dangling['levels'][0]['units'][0]['continues_below'] = True     # nothing below the ground floor
+        self.assertEqual(len(F.dwellings(dangling)), 3)
+        self.assertEqual(F.contradictions(dangling, [corner_row('u', 'unit_count', 3)]), [])
+        renamed = corner()
+        renamed['levels'][1]['units'][0]['name'] = 'الدوبلكس العلوي'      # not exactly the name below
+        self.assertEqual(len(F.dwellings(renamed)), 3)
+
+    def test_the_reader_keeps_the_flag_only_when_true(self):
+        self.assertIs(corner()['levels'][1]['units'][0]['continues_below'], True)
+        raw = {k: v for k, v in copy.deepcopy(CORNER['program']).items() if k not in ('checks', 'cannot_do')}
+        raw['levels'][1]['units'][0]['continues_below'] = False
+        self.assertNotIn('continues_below', B.validate_program(copy.deepcopy(raw))['levels'][1]['units'][0])
+        self.assertEqual(B.validate_program(copy.deepcopy(raw)), corner(flag=False), 'false: the program as before')
+        raw['levels'][1]['units'][0]['continues_below'] = 'yes'
+        with self.assertRaises(PlanError) as caught:
+            B.validate_program(raw)
+        self.assertEqual(caught.exception.code, 'BRIEF_PROGRAM_INVALID')
+        reply = {k: v for k, v in copy.deepcopy(CORNER['program']).items() if k not in ('checks', 'cannot_do')}
+        reply['levels'][1]['units'][0]['continues_below'] = True
+        reply['levels'][2]['units'][0]['continues_below'] = 'true'
+        out, _ = B.normalize_reply(reply)
+        self.assertIs(out['levels'][1]['units'][0]['continues_below'], True)
+        self.assertNotIn('continues_below', out['levels'][2]['units'][0])
+        self.assertNotIn('continues_below', out['levels'][0]['units'][0])
+        for words in ('"continues_below":true', 'دوبلكس', 'يمتد على دورين', 'شقة على دورين', 'فيلا دوبلكس'):
+            self.assertIn(words, B.SYSTEM)
+
+    def test_a_plan_of_the_program_passes_the_unit_count(self):
+        from acs_plan_review import PlanWorkspace
+        from test_room_size_fit import layout
+        def review_of(prog, n):
+            model = layout()
+            if prog is not None:
+                B.stamp(model, prog)
+            ws = PlanWorkspace(existing_geometry_verifier)
+            rev = ws.propose(model, brief=CORNER['brief'], expected_head=None, note='duplex',
+                             requirements=[corner_row('u', 'unit_count', n), corner_row('p', 'unit_count_per_level', 1),
+                                           corner_row('m', 'room_count_per_unit', 1, role='majlis')])
+            return sorted((i['requirement_id'], i['code']) for i in ws.review(rev.id)['issues']
+                          if i.get('requirement_id') in ('u', 'p', 'm'))
+        self.assertEqual(review_of(corner(), 2), [])
+        self.assertEqual(review_of(corner(), 3), [('u', 'REQUIREMENT_MISMATCH')])
+        # without the program's continuation a plan cannot tell a duplex from two flats: as before
+        for prog in (None, corner(flag=False)):
+            self.assertEqual(review_of(prog, 3), [('m', 'REQUIREMENT_NOT_MEASURABLE')])
+            self.assertEqual(review_of(prog, 2), [('m', 'REQUIREMENT_NOT_MEASURABLE'), ('u', 'REQUIREMENT_MISMATCH')])
+        # the parking advice counts the flats the same way
+        model = layout()
+        self.assertEqual(P._flats_drawn(model), 3)
+        B.stamp(model, corner())
+        self.assertEqual(P._flats_drawn(model), 2)
+
+    def test_a_confirmed_duplex_with_two_dwellings_is_admitted_and_three_refused(self):
+        cmd = {'action': 'generate', 'job_id': '77777777-7777-4777-8777-777777777777', 'brief': CORNER['brief'],
+               'expected_head': None, 'option': 'A', 'confirmed': True, 'max_provider_calls': 12, 'plot': PLOT,
+               'program': {k: v for k, v in corner().items() if k not in ('checks', 'cannot_do')}}
+        rows = [r for r in CORNER['requirements'] if r['metric'] != 'unit_count']
+        S.generation_command(dict(cmd, requirements=rows + [corner_row('program-unit_count', 'unit_count', 2)]))
+        with self.assertRaises(PlanError) as caught:
+            S.generation_command(dict(cmd, requirements=rows + [corner_row('program-unit_count', 'unit_count', 3)]))
+        self.assertEqual(caught.exception.code, 'BRIEF_PROGRAM_CONFLICT')
+        self.assertIn('إجمالي الشقق في المتطلبات 3 والبرنامج المؤكد 2', str(caught.exception))
+
+
 # ── plot rules from the program ──────────────────────────────────────────────
 class PlotRules(unittest.TestCase):
     def test_stall_size_from_the_program_and_the_default_without_it(self):

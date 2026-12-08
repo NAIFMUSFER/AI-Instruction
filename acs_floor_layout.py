@@ -415,15 +415,18 @@ def _finish(rooms, links, rules, ground, front):
             break
 
 
-def _frame_inputs(program, requirements, rules):
+def _frame_inputs(program, requirements, rules, want=None):
+    """(envelope, front, site). ``want``: the side the owner states for the main entrance
+    (GM decision 07), the front when it is a street side or no street is known."""
     if rules is not None:
-        return list(rules['envelope']), rules['streets'][0], {'w': rules['land']['w'], 'd': rules['land']['d']}
+        front = want if want in rules['streets'] else rules['streets'][0]
+        return list(rules['envelope']), front, {'w': rules['land']['w'], 'd': rules['land']['d']}
     found = F._envelope(program, requirements, None)
     if found is None:
         return None
     site, envelope, _ = found
     streets = program['site']['street_sides']
-    return envelope, streets[0] if streets else 'N', site
+    return envelope, (want if want in streets else streets[0]) if streets else (want or 'N'), site
 
 
 def _fail(index, why):
@@ -436,8 +439,21 @@ def propose(program, brief, requirements, rules=None):
 
     Raises PlanError FLOOR_NOT_FITTED + index naming the first floor that
     could not be fitted or that fails a check; never returns identical floors
-    for different programs."""
+    for different programs. A side the owner states for the main entrance (GM
+    decision 07) is the front where the floors fit facing it; where they do not,
+    they face the street as before and the review says so."""
+    from acs_brief_check import stated_side
     inputs = _frame_inputs(program, requirements, rules)
+    turned = _frame_inputs(program, requirements, rules, stated_side(requirements, brief))
+    if inputs is not None and turned is not None and turned[1] != inputs[1]:
+        try:
+            return _laid(copy.deepcopy(program), brief, copy.deepcopy(requirements), rules, turned)
+        except PlanError:
+            pass
+    return _laid(program, brief, requirements, rules, inputs)
+
+
+def _laid(program, brief, requirements, rules, inputs):
     levels = program['levels']
     if inputs is None:
         raise _fail(0, 'أبعاد الأرض أو المبنى غير معروفة.')

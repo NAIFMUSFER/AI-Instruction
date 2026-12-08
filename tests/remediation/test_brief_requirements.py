@@ -277,6 +277,19 @@ class Reading(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIs(B.extra_level(B.plain(text)), extra)
 
+    def test_a_dwelling_over_two_floors_is_not_the_building_floor_count(self):
+        """Review 95: «شقة على دورين» and «يمتد على الدورين الأرضي والأول» name the floors one
+        dwelling (a duplex) spans, not how many floors the building has."""
+        for brief, count in (("عمارة سكنية فيها شقة على دورين وشقة مستقلة فوقها.", None),
+                             ("عمارة سكنية فيها شقة من دورين وشقة فوقها.", None),
+                             ("عمارة من ثلاثة أدوار: دوبلكس يمتد على الدورين الأرضي والأول وشقة مستقلة في الثاني.", 3),
+                             # the building's own floors are still read
+                             ("عمارة سكنية من دورين وفي كل دور شقتان.", 2), ("فيلا من دورين على أرض ٢٠ × ٣٠.", 2),
+                             ("فيلا دوبلكس من دورين.", 2)):
+            with self.subTest(brief=brief):
+                rows = by_metric(B.extract(brief), "level_count")
+                self.assertEqual(rows[0]["expected"] if rows else None, count)
+
     def test_the_saudi_dialect_rules_an_item_out(self):
         """Review 51: «ما أبي مصعد», «ما نحتاج مصعد» and «مو لازم مصعد» were read as a lift
         asked for, and the design was then required to have one."""

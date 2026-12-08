@@ -90,7 +90,7 @@ export const ZONE_NAMES = {
   dispatch: 'تجهيز الشحن', dispatch_dhl: 'تجهيز شحن دي إتش إل', dispatch_aramex: 'تجهيز شحن أرامكس', dispatch_smsa: 'تجهيز شحن سمسا',
   lastmile: 'الميل الأخير', lastmile_lanes: 'مسارات الميل الأخير', wrapping: 'لفّ البالتات', pallet_wrapping: 'لفّ البالتات',
   outbound_docks: 'أرصفة الصادر', returns: 'المرتجعات', hazmat: 'المواد الخطرة', value_added: 'خدمات مضافة', expansion: 'مساحة التوسع',
-  staff_toilets: 'دورات المياه', open_floor: 'صالة مفتوحة',
+  staff_toilets: 'دورات المياه', open_floor: 'صالة مفتوحة', forklift_parking: 'مواقف الرافعات',
 };
 // A space's name for the owner: its own when it is a name, never an id
 // («bulk_pallet_A»); else its zone's or its use's Arabic name; else «فراغ».

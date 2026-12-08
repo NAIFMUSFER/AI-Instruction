@@ -289,6 +289,19 @@ const cases = [
       ['عمارة ٣ أدوار ولا يوجد قبو',false]])
       assert.equal(statesExtraLevel(text),extra,text);
   }],
+  ['A dwelling over two floors is not the building floor count (review 95)', () => {
+    // «شقة على دورين», «يمتد على الدورين الأرضي والأول»: the floors one dwelling (a duplex) spans.
+    // Before, the second brief read 2 and 3 and buildStatedProgram threw «تعارض في الوصف».
+    for(const [brief,count] of [['عمارة سكنية فيها شقة على دورين وشقة مستقلة فوقها.',null],
+      ['عمارة سكنية فيها شقة من دورين وشقة فوقها.',null],
+      ['عمارة من ثلاثة أدوار: دوبلكس يمتد على الدورين الأرضي والأول وشقة مستقلة في الثاني.',3],
+      // the building's own floors are still read (acs_brief_check reads the same)
+      ['عمارة سكنية من دورين وفي كل دور شقتان.',2],['فيلا من دورين على أرض ٢٠ × ٣٠.',2],['فيلا دوبلكس من دورين.',2]]){
+      const rows=buildStatedProgram({brief}).requirements.filter(r=>r.metric==='level_count');
+      assert.equal(rows.length?rows[0].expected:null,count,brief);
+      assert.deepEqual(analyzeBrief(brief).candidates.filter(r=>r.metric==='level_count').map(r=>r.expected),count===null?[]:[count],brief);
+    }
+  }],
   ['An approximate plot size in Arabic-Indic digits is read for the owner to confirm (journey 2026-11-30)', () => {
     // «اقرأ الأرقام من وصفي» read nothing from this sentence, not even a question.
     const brief='فيلا دور واحد (دور أرضي فقط) على أرض تقريبًا ٣٠٫١٠ × ٢٨٫٤٨ م، والمدخل الرئيسي والمواقف من جهة أسفل المخطط.';

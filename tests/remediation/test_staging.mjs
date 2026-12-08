@@ -162,6 +162,17 @@ for(const r of depot.rooms)for(const i of r.items){
     assert.equal(cross(b,[16-4.5,u-2.1,16,u+2.1]),false,`${i.kind} leaves dock ${k+1}'s approach clear`);}
 }
 assert.ok(depotBy.dispatch.items.filter(i=>i.kind==='pallet_load').length>=4,'pallets wait behind the dock doors');
+// review 06: a charging zone is shown charging forklifts; one the design laid out as painted
+// parking bays, each with its charge point and its forklift, keeps exactly what it drew
+const CHARGE=bays=>stageBuilding({meta:{name:'مستودع',type:'warehouse'},floor_height:11,wall_h:10.5,wall_t:.3,levels:[{index:0,template:'G'}],
+  floors:{G:{rooms:[room('forklift_parking','مواقف الرافعات','charging',[0,0,7.2,20],[],[],{walls:'none',
+    lanes:bays?[{kind:'zone',x:.6,z:.6,w:2.6,d:4.6,dir:'z',arrow:false},{kind:'zone',x:3.6,z:.6,w:2.6,d:4.6,dir:'z',arrow:false}]:[],
+    objects:bays?[{kind:'forklift',count:1,x:1.9,z:2.9},{kind:'forklift',count:1,x:4.9,z:2.9}]:[]})]}}}).rooms[0];
+const charging=CHARGE(false),parked=CHARGE(true);
+assert.equal(charging.kind,'hall_charge');
+assert.ok(charging.items.some(i=>i.kind==='charger')&&charging.items.some(i=>i.kind==='forklift'),'a charging zone is shown with chargers and forklifts');
+assert.equal(parked.kind,'hall_charge');
+assert.ok(!parked.items.some(i=>i.kind==='charger'||i.kind==='forklift'),'painted parking bays are not doubled by staged chargers or forklifts');
 console.log(`PASS staging plan: ${plan.rooms.length} rooms dressed, ${solids} solid pieces; cold store ${coldIds.join('+')}; depot ${Object.keys(depotBy).sort().join('+')}`);
 
 // other kinds of building: each room is told by its role or its name and dressed for its use
