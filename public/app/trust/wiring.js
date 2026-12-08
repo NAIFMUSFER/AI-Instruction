@@ -620,7 +620,7 @@ function a11yRender(){
      +'example, then return here.</p>';
     host.innerHTML=h; return d;
   }
-  h+='<h3 id="acsA11yTreeH" lang="ar">شجرة المشروع <span lang="en" dir="ltr">· Project tree</span></h3>'
+  h+='<h3 id="acsA11yTreeH" lang="ar">الأدوار والغرف <span lang="en" dir="ltr">· Project tree</span></h3>'
     +'<ul role="tree" aria-labelledby="acsA11yTreeH" class="acs-a11y-tree">';
   d.tree.forEach(l=>{
     h+='<li role="treeitem" aria-expanded="true"><span>'+escT(l.name)+'</span><ul role="group">'
@@ -628,22 +628,26 @@ function a11yRender(){
       +'</ul></li>';
   });
   h+='</ul>';
-  h+='<h3 id="acsA11yElH" lang="ar">قائمة العناصر وخصائصها '
+  /* Owner's phone 2026-12-08: the table ran off the screen and «نقاط» meant nothing.
+     Each table scrolls inside its own frame; the points column is named and explained. */
+  h+='<h3 id="acsA11yElH" lang="ar">الغرف ومقاساتها '
     +'<span lang="en" dir="ltr">· Element list and properties</span></h3>'
-    +'<table class="acs-a11y-tbl"><caption>كل قيمة غير معروفة تُعرض «غير محدد» '
-    +'ولا تُستبدل بصفر أو تقدير <span lang="en" dir="ltr">/ Any unknown value is shown as Not specified, '
+    +'<div class="acs-a11y-scroll" tabindex="0" role="region" aria-labelledby="acsA11yElH">'
+    +'<table class="acs-a11y-tbl"><caption>نقاط الخدمات: الإنارة والفيش والمفاتيح والتكييف وما يشبهها في الغرفة. '
+    +'وما لم يُحدَّد بعدُ يُكتب «غير محدد». على الجوال اسحب الجدول جانبيًا لترى بقية الأعمدة. '
+    +'<span lang="en" dir="ltr">/ Any unknown value is shown as Not specified, '
     +'never as zero or an estimate.</span></caption><thead><tr>'
     +'<th scope="col">الدور</th><th scope="col">الفراغ</th>'
     +'<th scope="col">العرض (م)</th><th scope="col">العمق (م)</th>'
     +'<th scope="col">المساحة (م²)</th><th scope="col">أبواب</th>'
-    +'<th scope="col">نوافذ</th><th scope="col">نقاط</th></tr></thead><tbody>';
+    +'<th scope="col">نوافذ</th><th scope="col">نقاط الخدمات</th></tr></thead><tbody>';
   d.elements.forEach(e=>{
     h+='<tr><td>'+escT(e.level)+'</td><th scope="row">'+escT(e.name||e.id)+'</th>'
       +'<td>'+num(e.w)+'</td><td>'+num(e.d)+'</td><td>'+num(e.area)+'</td>'
       +'<td>'+escT(String(e.doors))+'</td><td>'+escT(String(e.windows))+'</td>'
       +'<td>'+escT(String(e.points))+'</td></tr>';
   });
-  h+='</tbody></table>';
+  h+='</tbody></table></div>';
   h+='<h3 lang="ar">المسقط الأفقي <span lang="en" dir="ltr">· Floor plan</span></h3>'
     +'<div class="acs-a11y-plan">'+a11yPlanSvg(d.plan)+'</div>';
   h+='<h3 id="acsA11yIsH" lang="ar">الملاحظات <span lang="en" dir="ltr">· Issues</span></h3>'
@@ -657,6 +661,7 @@ function a11yRender(){
     const title=String(s.name).split(' / ');
     h+='<h3 id="acsA11ySch'+si+'">'+escT(title[0])
       +(title[1]?' <span lang="en" dir="ltr">· '+escT(title.slice(1).join(' / '))+'</span>':'')+'</h3>'
+      +'<div class="acs-a11y-scroll" tabindex="0" role="region" aria-labelledby="acsA11ySch'+si+'">'
       +'<table class="acs-a11y-tbl" aria-labelledby="acsA11ySch'+si+'"><thead><tr>'
       +'<th scope="col">الدور</th><th scope="col">الفراغ</th>'
       +'<th scope="col">العرض</th><th scope="col">العمق</th>'
@@ -666,7 +671,7 @@ function a11yRender(){
         +'</th><td>'+num(r.w)+'</td><td>'+num(r.d)+'</td><td>'+num(r.area)
         +'</td><td>'+escT(String(r.doors))+'</td><td>'+escT(String(r.windows))
         +'</td></tr>').join('')
-      +'</tbody></table>';
+      +'</tbody></table></div>';
   });
   host.innerHTML=h;
   return d;

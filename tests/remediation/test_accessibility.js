@@ -451,7 +451,7 @@ chk('the accessible alternative ships as a labelled dialog', !!alt
 chk('the alternative STATES that a screen reader cannot read WebGL pixels',
     !!alt && alt.limitText.indexOf('قارئ الشاشة')>=0
     && alt.limitText.indexOf('لا يستطيع')>=0
-    && alt.limitText.indexOf('تفسير بكسلاتها')>=0
+    && alt.limitText.indexOf('لا يستطيع قراءة المجسّم')>=0
     && /screen reader/i.test(alt.limitText)
     && /cannot/i.test(alt.limitText) && /webgl/i.test(alt.limitText),
     (alt||{}).limitText.replace(/\s+/g,' ').slice(0,200));

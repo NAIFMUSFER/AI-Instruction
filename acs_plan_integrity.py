@@ -17,6 +17,8 @@ stayed PASS. This module finds those defects:
                        opening to the outside is narrower than half its depth),
                        and a warehouse vehicle door an edit narrowed below
                        ``warehouse_planning.VEHICLE_DOOR_MIN_W``;
+* ``door_gaps``        a door that opens onto a strip between two rooms too
+                       narrow to be floor (owner's phone 2026-12-08);
 * ``room_edit``        the room-size editor's preflight: an opening the new
                        size would leave outside its wall (a window slides back
                        inside when the wall still holds it, stated in the
@@ -47,6 +49,8 @@ VOID_CODE = 'PLAN_INTERIOR_VOID'
 GAP_CODE = 'EDIT_LEFT_GAP'
 DOOR_CODE = 'EDIT_VEHICLE_DOOR_NARROWED'
 REFUSED_CODE = 'ROOM_EDIT_REFUSED'
+DOOR_GAP_CODE = 'DOOR_OPENS_ONTO_GAP'
+DOOR_GAP_MIN_M = 0.1      # nearer than this, the door reaches the room beyond (drawing slack)
 
 # Warehouse spaces forklifts and pallet trucks drive through. A door that was a
 # vehicle door by its width counts whatever its rooms are called.
@@ -531,6 +535,89 @@ def edit_findings(parent, model):
     return out[:16]
 
 
+def _door_gap(rooms, room, door, declared):
+    """(room beyond, gap in metres) when ``door`` opens onto a strip too narrow to
+    be floor (``DOOR_GAP_MIN_M`` to ``VOID_MIN_WIDTH_M``) between its room and
+    another, else None. A door that reaches a room, a site surface or nothing
+    within that width (the outside) is not this."""
+    r = _rect(room['rect'])
+    off = door.get('offset')
+    if r is None or not _num(off) or door.get('edge') not in _OUT or _across(rooms, room, door) is not None:
+        return None
+    x, z, w, d = r
+    px, pz = {'N': (x + off, z), 'S': (x + off, z + d), 'W': (x, z + off), 'E': (x + w, z + off)}[door['edge']]
+    dx, dz = _OUT[door['edge']]
+    if any(o[0] - EPS <= px + dx * 0.05 <= o[0] + o[2] + EPS and o[1] - EPS <= pz + dz * 0.05 <= o[1] + o[3] + EPS
+           for o in declared):
+        return None
+    best = None
+    for other in rooms:
+        o = _rect(other['rect']) if other is not room else None
+        if o is None:
+            continue
+        if dz:      # a door in a north or south wall looks along z
+            if not o[0] + EPS < px < o[0] + o[2] - EPS:
+                continue
+            gap = o[1] - pz if dz > 0 else pz - (o[1] + o[3])
+        else:
+            if not o[1] + EPS < pz < o[1] + o[3] - EPS:
+                continue
+            gap = o[0] - px if dx > 0 else px - (o[0] + o[2])
+        if DOOR_GAP_MIN_M - EPS <= gap < VOID_MIN_WIDTH_M - EPS and (best is None or gap < best[1]):
+            best = (other, gap)
+    return best
+
+
+_PASSAGE_ROLES = frozenset({'corridor', 'hall', 'hallway', 'lobby', 'entrance', 'entry', 'foyer', 'landing',
+                            'stair', 'stairs', 'circulation', 'passage'})
+
+
+def door_gaps(model):
+    """Doors that open onto a strip between two rooms too narrow to be floor.
+
+    Owner's phone 2026-12-08 («k»): a chat edit shrank the master bedroom 0.30 m
+    short of the corridor; both halves of their door stayed on the old line, so
+    the bedroom opened onto a 0.30 m gap and no path reached it. The access
+    review said only that the room was cut off. A void narrower than
+    ``VOID_MIN_WIDTH_M`` is drawing slack, but not where a door opens onto it."""
+    if not isinstance(model, dict) or _industrial(model):
+        return []
+    out = []
+    for template, indices in _occupied_templates(model).items():
+        rooms = _rooms(model, template)
+        declared = _declared_open(model, template)
+        airy = _airy_rooms(rooms)
+        seen = set()
+        # The room behind the door is named first, the passage it should open onto second.
+        order = sorted(range(len(rooms)), key=lambda k: _role(rooms[k]) in _PASSAGE_ROLES)
+        for k in order:
+            room = rooms[k]
+            if k in airy:
+                continue
+            for door in room.get('doors') or []:
+                if not isinstance(door, dict):
+                    continue
+                found = _door_gap(rooms, room, door, declared)
+                if found is None or any(r is found[0] for i, r in enumerate(rooms) if i in airy):
+                    continue
+                other, gap = found
+                x, z, w, d = _rect(room['rect'])
+                along = x + door['offset'] if door['edge'] in ('N', 'S') else z + door['offset']
+                key = (tuple(sorted([id(room), id(other)])), door['edge'] in ('N', 'S'), round(along, 1))
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append({'code': DOOR_GAP_CODE, 'severity': 'error', 'room_ref': [template, room.get('id')],
+                            'message': '[' + template + '/' + str(room.get('id')) + '] باب «' + _name(room)
+                            + '» في جداره ' + _SIDE_AR[door['edge']] + ' يفتح على فجوة عرضها ' + _fmt(gap)
+                            + ' م بينها وبين «' + _name(other) + '»' + _where(indices) + '، فلا يُدخل منه إلى «'
+                            + _name(other) + '». ألصق الغرفتين بجدار واحد، أو انقل الباب إلى جدار يلاصق غرفة '
+                            'أو الخارج.', 'gap_m': round(gap, 3)})
+                if len(out) >= 16:
+                    return out
+    return out
+
+
 @lru_cache(maxsize=64)
 def _review(model_json, parent_json):
     model = json.loads(model_json)
@@ -539,7 +626,7 @@ def _review(model_json, parent_json):
     # A hole the edit itself left is reported once, as the edit's gap.
     gaps = {tuple(f['region_m']) for f in found if f['code'] == GAP_CODE}
     voids = [v for v in interior_voids(model) if tuple(v['region_m']) not in gaps]
-    return json.dumps(voids + found, ensure_ascii=False)
+    return json.dumps(voids + found + door_gaps(model), ensure_ascii=False)
 
 
 def review_findings(model_json, parent_json=None):

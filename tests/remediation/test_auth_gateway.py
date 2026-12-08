@@ -187,7 +187,7 @@ class AuthGatewayTests(unittest.TestCase):
         path = request.call_args_list[1].args[1]
         self.assertTrue(path.startswith('/rest/v1/acs_projects?select='), path)
         selected = path.split('select=')[1].split('&')[0].split(',')
-        self.assertEqual(selected, ['id', 'name', 'created_at', 'updated_at', 'head_revision_id', 'baseline_revision_id'])
+        self.assertEqual(selected, ['id', 'name', 'owner_id', 'created_at', 'updated_at', 'head_revision_id', 'baseline_revision_id'])
         self.assertIn('order=created_at.desc', path)
         self.assertEqual([(p['id'], p['state']) for p in result['projects']],
                          [('a', 'APPROVED'), ('b', 'DRAFT'), ('c', 'EMPTY'), ('d', 'DRAFT')])
@@ -201,6 +201,78 @@ class AuthGatewayTests(unittest.TestCase):
             status, result = G._projects('session', {'action': 'delete', 'project_id': '11111111-1111-4111-8111-111111111111'})
         self.assertEqual((status, result['projects'][0]['state']), (200, 'APPROVED'))
         self.assertEqual(request.call_args_list[1].args[1], path)
+
+    def test_a_project_shared_to_view_is_not_offered_and_one_shared_to_edit_says_so(self):
+        # Owner's phone 2026-12-08: his list showed «رحلة مخطط المالك 30-11», a project the QA
+        # account owns and shared with him to view only. It opened on nothing (the workspace
+        # is for its owner and editors) and its delete answered «يحذف المشروعَ مالكُه فقط».
+        ME, OTHER = '7da932e6-6f52-42f6-b114-fdebf0dc58a1', '94a3265c-88e7-46a2-976a-fb4995f220ed'
+        MINE, VIEW, EDIT = ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
+                            '33333333-3333-4333-8333-333333333333')
+        rows = [{'id': MINE, 'name': 'k', 'owner_id': ME, 'head_revision_id': None},
+                {'id': VIEW, 'name': 'رحلة مخطط المالك 30-11', 'owner_id': OTHER, 'head_revision_id': None},
+                {'id': EDIT, 'name': 'مشترك', 'owner_id': OTHER, 'head_revision_id': None}]
+        calls = []
+        def fake(method, path, **kwargs):
+            calls.append(path)
+            if path == '/auth/v1/user':
+                return 200, {'id': ME}
+            if path.startswith('/rest/v1/acs_projects?'):
+                return 200, rows
+            if path.startswith('/rest/v1/acs_project_members?'):
+                return 200, [{'project_id': VIEW, 'role': 'viewer'}, {'project_id': EDIT, 'role': 'editor'}]
+            raise AssertionError(path)
+        with patch.object(G, '_request', side_effect=fake):
+            status, result = G._projects('session', {'action': 'list'})
+        self.assertEqual(status, 200)
+        self.assertEqual([(p['id'], p.get('shared')) for p in result['projects']], [(MINE, None), (EDIT, True)])
+        self.assertTrue(all('owner_id' not in p for p in result['projects']), 'owner ids stay on the server')
+        members = [c for c in calls if c.startswith('/rest/v1/acs_project_members?')]
+        self.assertEqual(len(members), 1)
+        self.assertIn('user_id=eq.' + ME, members[0])
+        self.assertIn('project_id=in.(' + VIEW + ',' + EDIT + ')', members[0])
+        # A list of the account's own projects reads no membership.
+        calls.clear()
+        with patch.object(G, '_request', side_effect=lambda m, p, **k: (200, {'id': ME}) if p == '/auth/v1/user'
+                          else (200, rows[:1])):
+            self.assertEqual([p['id'] for p in G._projects('session', {'action': 'list'})[1]['projects']], [MINE])
+        # A membership that cannot be read keeps the project, marked shared: the database decides.
+        with patch.object(G, '_request', side_effect=lambda m, p, **k: (200, {'id': ME}) if p == '/auth/v1/user'
+                          else (503, {}) if p.startswith('/rest/v1/acs_project_members?') else (200, rows)):
+            self.assertEqual(len(G._projects('session', {'action': 'list'})[1]['projects']), 3)
+
+    def test_a_project_shared_to_view_is_never_opened_on_sign_in(self):
+        ME, OTHER = '7da932e6-6f52-42f6-b114-fdebf0dc58a1', '94a3265c-88e7-46a2-976a-fb4995f220ed'
+        VIEW = '22222222-2222-4222-8222-222222222222'
+        # Remembered on this device: refused like a missing project, so the page forgets it.
+        def remembered(role):
+            def fake(method, path, **kwargs):
+                if path == '/auth/v1/user':
+                    return 200, {'id': ME}
+                if path.startswith('/rest/v1/acs_projects?'):
+                    return 200, [{'id': VIEW, 'name': 'shared', 'owner_id': OTHER}]
+                if path.startswith('/rest/v1/acs_project_members?'):
+                    return 200, [{'project_id': VIEW, 'role': role}]
+                raise AssertionError(path)
+            with patch.object(G, '_request', side_effect=fake):
+                return G._bootstrap_project('t', {'project_id': VIEW})
+        status, payload = remembered('viewer')
+        self.assertEqual((status, payload['error']['code']), (404, 'PROJECT_NOT_AVAILABLE'))
+        self.assertEqual(remembered('editor')[1]['project']['id'], VIEW)
+        # With nothing remembered, the newest of the account's own projects opens.
+        paths = []
+        def fake(method, path, **kwargs):
+            paths.append(path)
+            if path == '/auth/v1/user':
+                return 200, {'id': ME}
+            if path.startswith('/rest/v1/acs_projects?'):
+                return 200, [{'id': '11111111-1111-4111-8111-111111111111', 'owner_id': ME}]
+            if path.startswith('/rest/v1/acs_workspace_jobs?'):
+                return 200, [{'project_id': VIEW, 'created_at': '2099-01-01T00:00:00+00:00'}]
+            raise AssertionError(path)
+        with patch.object(G, '_request', side_effect=fake):
+            G._bootstrap_project('t', {})
+        self.assertTrue(all('owner_id=eq.' + ME in p for p in paths if p.startswith('/rest/v1/acs_projects?')), paths)
 
     def test_only_declared_auth_routes_are_intercepted(self):
         self.assertTrue(G.matches('/v1/auth/signup'))

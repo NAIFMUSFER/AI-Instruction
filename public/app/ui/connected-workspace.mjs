@@ -42,7 +42,7 @@ const metricNames = {site_area_m2:'مساحة الموقع (م²)',level_count:'
 const ROOM_SIZE_ACCEPT={proposed:'أوافق على المقاس المقترح',short:'أوافق على المقاس المنفّذ'};
 // Owner 2026-12-01: a room's size is clear between the wall faces (the server measures it, acs_room_dimensions).
 const clearOf=item=>state?.room_sizes?.clear?.[item.source.template+'/'+item.source.room_id]||null;
-const issueNames = {ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'رقم من وصفك لم يُقارن بالتصميم',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_MEASURABLE:'متطلب مؤكد لم يُقس في التصميم',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى'};
+const issueNames = {ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'رقم من وصفك لم يُقارن بالتصميم',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_MEASURABLE:'متطلب مؤكد لم يُقس في التصميم',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى',DOOR_OPENS_ONTO_GAP:'باب يفتح على فجوة بين غرفتين'};
 Object.assign(metricNames,{building_target_area_m2:'مساحة المبنى المستهدفة (م²)',efficiency:'كفاءة المساحة',gross_floor_area_m2:'إجمالي مساحة الأرضيات (م²)',net_floor_area_m2:'صافي مساحة الأرضيات (م²)',unclassified_space_area_m2:'مساحة الفراغات غير المصنفة (م²)',unclassified_space_count:'عدد الفراغات غير المصنفة'});
 // A mapping keyed by room use (the area tables): Arabic uses, as the room list names them.
 const ROLE_METRIC=/_by_role(?:_m2)?$/;
@@ -2480,6 +2480,7 @@ function showViewerFallback(host,message){
 const PROJECT_STATE={APPROVED:'نسخة معتمدة',DRAFT:'مسودة',EMPTY:'بلا مخطط بعد'};
 function projectOptionLabel(p,twin=false){
   const parts=[String(p?.name??'')],word=PROJECT_STATE[p?.state];if(word)parts.push(word);
+  if(p?.shared)parts.push('مشارك معك');   // owner's phone 2026-12-08: another account's project
   const at=new Date(typeof p?.updated_at==='string'?p.updated_at:typeof p?.created_at==='string'?p.created_at:NaN);
   if(!Number.isNaN(at.getTime()))try{parts.push(at.toLocaleString('ar',twin?{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'long'}));}catch(e){}
   return parts.join(' · ');
@@ -2494,7 +2495,7 @@ function syncProjectOption(){
   if(o.dataset.state===now&&o.dataset.head===head)return;
   const changed=o.dataset.head!==head;o.dataset.head=head;
   o.dataset.state=now;if(changed)o.dataset.updatedAt=new Date().toISOString();
-  o.label=projectOptionLabel({name:o.dataset.name,state:now,updated_at:o.dataset.updatedAt},o.dataset.twin==='true');
+  o.label=projectOptionLabel({name:o.dataset.name,state:now,updated_at:o.dataset.updatedAt,shared:o.dataset.shared==='true'},o.dataset.twin==='true');
 }
 async function projectList(){
   const s=await window.ACS_AUTH.freshSession();if(!s)return;
@@ -2502,7 +2503,7 @@ async function projectList(){
   const named=new Map();for(const p of data.projects)named.set(p.name,(named.get(p.name)||0)+1);
   $('cwProject').replaceChildren();
   for(const p of data.projects){const o=el('option',p.name,$('cwProject'));o.value=p.id;o.dataset.name=p.name;o.label=projectOptionLabel(p,named.get(p.name)>1);
-    o.dataset.state=String(p.state||'');o.dataset.twin=String(named.get(p.name)>1);if(typeof p.updated_at==='string')o.dataset.updatedAt=p.updated_at;}
+    o.dataset.state=String(p.state||'');o.dataset.twin=String(named.get(p.name)>1);o.dataset.shared=String(p.shared===true);if(typeof p.updated_at==='string')o.dataset.updatedAt=p.updated_at;}
   $('cwProject').value=projectId;syncProjectOption();
 }
 function mount(){
@@ -2514,7 +2515,8 @@ function mount(){
   <p id="cwLoading" class="cw-loading-note" role="status">جارٍ فتح مشروعك ونسخه المحفوظة…</p>
   <form id="cwNewProjectForm" hidden class="cw-card"><label for="cwProjectName">اسم المشروع الجديد</label><input id="cwProjectName" maxlength="200" required><div class="cw-actions"><button type="submit" data-mutate class="cw-primary" aria-describedby="cwNewProjectWhy">إنشاء المشروع</button><button id="cwCancelProject" type="button">إلغاء</button></div><p id="cwNewProjectWhy" class="cw-muted" role="status" hidden></p></form>
   <section id="cwSettings" hidden class="cw-card cw-settings" aria-labelledby="cwSettingsTitle"><h2 id="cwSettingsTitle">إعدادات المشروع والحساب</h2>
-  <div class="cw-danger-zone"><h3>حذف هذا المشروع</h3><p class="cw-muted">يُحذف المشروع <strong id="cwDeleteProjectName"></strong> بكل نسخه واعتماداته وملفاته المرفوعة نهائيًا، ولا يمكن استرجاعه.</p>
+  <p id="cwSharedProject" class="cw-muted" hidden>هذا المشروع شاركه معك مالكه، فلا يحذفه إلا هو.</p>
+  <div class="cw-danger-zone" id="cwDeleteProjectZone"><h3>حذف هذا المشروع</h3><p class="cw-muted">يُحذف المشروع <strong id="cwDeleteProjectName"></strong> بكل نسخه واعتماداته وملفاته المرفوعة نهائيًا، ولا يمكن استرجاعه.</p>
   <label class="cw-check"><input type="checkbox" id="cwDeleteProjectConfirm"> أفهم أن حذف المشروع نهائي</label><button id="cwDeleteProject" type="button" class="cw-danger" disabled>احذف المشروع نهائيًا</button></div>
   <div class="cw-danger-zone"><h3>حذف حسابي</h3><p class="cw-muted">يُحذف حسابك وكل مشاريعك وملفاتها نهائيًا، ولن تستطيع الدخول به مجددًا.</p>
   <label for="cwDeleteAccountWord">للتأكيد اكتب كلمة: حذف</label><input id="cwDeleteAccountWord" autocomplete="off" maxlength="10"><button id="cwDeleteAccount" type="button" class="cw-danger" disabled>احذف حسابي وكل مشاريعي</button></div>
@@ -2726,6 +2728,8 @@ function mount(){
   // The server deletes the stored plan files first and refuses while a job runs.
   const openSettings=on=>{$('cwSettings').hidden=!on;$('cwSettingsToggle').setAttribute('aria-expanded',String(on));
     if(!on)return;$('cwDeleteProjectName').textContent='«'+($('cwProject').selectedOptions[0]?.textContent||'')+'»';
+    // Owner's phone 2026-12-08: a project shared with this account is deleted by its owner alone.
+    const shared=$('cwProject').selectedOptions[0]?.dataset?.shared==='true';$('cwDeleteProjectZone').hidden=shared;$('cwSharedProject').hidden=!shared;
     $('cwDeleteProjectConfirm').checked=false;$('cwDeleteProject').disabled=true;$('cwDeleteAccountWord').value='';$('cwDeleteAccount').disabled=true;
     $('cwSettings').scrollIntoView?.({block:'nearest'});};
   $('cwSettingsToggle').addEventListener('click',()=>openSettings($('cwSettings').hidden));
