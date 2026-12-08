@@ -330,8 +330,10 @@ await check('a saved program and a cloud program are restored; dismissing sends 
   reader.fill({head: 'plan_1', brief: BRIEF, requirements: [], brief_program: PROGRAM,
     plot_input: {streets: ['S', 'E'], setbacks_m: {W: 2}, parking: {placement: 'front_setback', count: 6}, landing_entries: false, street_width_m: 20}});
   assert.equal(reader.current().source, 'cloud');
-  assert.deepEqual(['cwStreet', 'cwPlotStreet2', 'cwPlotStreetWidth', 'cwPlotSetbackW', 'cwPlotSetbackN', 'cwPlotParking', 'cwPlotParkingCount', 'cwUnits'].map(id => $(id).value),
-    ['S', 'E', '20', '2', '5.5', 'front_setback', '6', '1'], 'the plot input as sent, over the card; the card fills what it left empty');
+  // The street toggles and widths a side since 2026-12-08 (cwPlotStreet2/cwPlotStreetWidth before).
+  assert.deepEqual(['N', 'E', 'S', 'W'].map(s => $('cwPlotStreet' + s).checked), [false, true, true, false], 'both streets of the version');
+  assert.deepEqual(['cwStreet', 'cwPlotFront', 'cwPlotStreetWidthS', 'cwPlotSetbackW', 'cwPlotSetbackN', 'cwPlotParking', 'cwPlotParkingCount', 'cwUnits'].map(id => $(id).value),
+    ['S', 'S', '20', '2', '5.5', 'front_setback', '6', '1'], 'the plot input as sent, over the card; the card fills what it left empty');
   storage.delete('draft:program'); reset();
   reader.fill({head: 'plan_2', brief: 'عمارة\nالمدينة: جدة؛ جهة الشارع: شمال.', brief_program: null,
     requirements: [{metric: 'unit_count_per_level', expected: 2}, {metric: 'room_count_per_unit', role: 'bedroom', expected: 3}],

@@ -303,9 +303,11 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (f.guests) setField('cwGuests', f.guests, 'change');
     if (setField('cwCity', f.city)) filled.push('المدينة');
     // Every street side with its own width, then the entrance street (owner 2026-12-08).
-    for (const side of f.streets || []) {
-      const toggle = $('cwPlotStreet' + side);
-      if (toggle && !toggle.checked) {toggle.checked = true; toggle.dispatchEvent(new Event('change', {bubbles:true}));}
+    // The streets stated are the land's streets: a side left from an earlier fill is cleared
+    // (final audit FA-5: the version's plot input wins over the card it was made from).
+    if ((f.streets || []).length) for (const side of ['N', 'E', 'S', 'W']) {
+      const toggle = $('cwPlotStreet' + side), on = f.streets.includes(side);
+      if (toggle && toggle.checked !== on) {toggle.checked = on; toggle.dispatchEvent(new Event('change', {bubbles:true}));}
     }
     for (const [side, width] of Object.entries(f.streetWidths || {})) setField('cwPlotStreetWidth' + side, width);
     if (f.street && setField('cwStreet', f.street, 'change')) filled.push('جهة الشارع');
