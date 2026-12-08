@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ثبّت ACS على جوالك</title>
+<meta name="description" content="ثبّت ACS على شاشتك الرئيسية: يفتح بنافذة كاملة مثل التطبيق، بحسابك ومشاريعك نفسها، ويتحدّث تلقائيًا.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1f5c4a">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ACS">
+<link rel="stylesheet" href="/install/install.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <img class="app-icon" src="/icons/icon-192.png" width="96" height="96" alt="أيقونة تطبيق ACS">
+    <h1>ثبّت ACS على جوالك</h1>
+    <p class="lead">يفتح من شاشتك الرئيسية بنافذة كاملة مثل أي تطبيق، بحسابك ومشاريعك نفسها، ويتحدّث تلقائيًا بلا تنزيل من متجر.</p>
+  </header>
+
+  <section id="installed" class="card ok" role="status" hidden>
+    <h2>التطبيق مثبّت</h2>
+    <p>افتحه من أيقونة <strong>ACS</strong> على شاشتك الرئيسية.</p>
+  </section>
+
+  <section id="oneTap" class="card primary-card" hidden>
+    <h2>تثبيت بضغطة واحدة</h2>
+    <p>جهازك يدعم التثبيت المباشر.</p>
+    <button id="installBtn" class="primary" type="button">تثبيت التطبيق</button>
+  </section>
+
+  <section class="card os-ios" aria-labelledby="iosTitle">
+    <h2 id="iosTitle">آيفون وآيباد <span class="mine">جهازك</span></h2>
+    <ol>
+      <li>افتح هذه الصفحة في متصفح <strong>Safari</strong>.</li>
+      <li>اضغط زر <strong>المشاركة</strong> (مربع يخرج منه سهم للأعلى) أسفل الشاشة أو أعلاها.</li>
+      <li>اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong>، ثم اضغط <strong>«إضافة»</strong>.</li>
+    </ol>
+  </section>
+
+  <section class="card os-android" aria-labelledby="androidTitle">
+    <h2 id="androidTitle">أندرويد <span class="mine">جهازك</span></h2>
+    <ol>
+      <li>افتح هذه الصفحة في متصفح <strong>Chrome</strong>.</li>
+      <li>اضغط زر <strong>«تثبيت التطبيق»</strong> أعلاه إن ظهر، أو افتح القائمة <strong>⋮</strong>.</li>
+      <li>اختر <strong>«تثبيت التطبيق»</strong> أو <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
+    </ol>
+  </section>
+
+  <section class="card os-desktop" aria-labelledby="desktopTitle">
+    <h2 id="desktopTitle">الكمبيوتر <span class="mine">جهازك</span></h2>
+    <p>في Chrome أو Edge: اضغط أيقونة التثبيت في شريط العنوان، أو من القائمة اختر «تثبيت ACS».</p>
+  </section>
+
+  <p class="go"><a class="secondary" href="/">أو تابع في المتصفح</a></p>
+  <p class="fine">التطبيق هو موقع ACS نفسه: لا يطلب صلاحيات إضافية، ولا يحفظ شيئًا على جهازك غير ما يحفظه الموقع. <a href="/privacy.html">الخصوصية وحفظ البيانات</a></p>
+</main>
+<script src="/install/install.js"></script>
+</body>
+</html>

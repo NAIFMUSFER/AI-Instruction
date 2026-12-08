@@ -963,6 +963,7 @@ function introCard() {
         <button id="guestIntroTry" type="button">جرّب بدون حساب</button>
         <button id="guestIntroSample" type="button">تجوّل في عمارة تجريبية</button>
       </div>
+      <p class="guest-intro-install"><a id="guestIntroInstall" href="/install/">ثبّت ACS على جوالك كتطبيق</a></p>
     </div>
     <div class="guest-intro-gallery" data-main="picture">
       <figure class="guest-intro-shot guest-intro-picture">

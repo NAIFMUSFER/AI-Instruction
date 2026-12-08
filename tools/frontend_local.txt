@@ -16,6 +16,7 @@ render/warehouse-canonical-identity.js
 render/guest-presentation.mjs
 render/surface-textures.mjs
 render/staging-plan.mjs
+render/furniture-models.mjs
 render/staging.mjs
 render/street-band.mjs
 generated/pbr-bridge.js

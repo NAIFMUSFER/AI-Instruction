@@ -469,6 +469,45 @@ def checks(program):
     return notes[:24]
 
 
+
+# Research on reading the owner without guessing (2026-12-08, G2): the reading is
+# held to the brief's own words before the owner confirms it. Each room size
+# acs_brief_check reads from the text needs a room of its kind carrying it (±0.05 m
+# a side, either order), and each size in the program must be written in the brief
+# as a pair («4 × 5»، «4 في 5»): the reader is told never to invent one. The card
+# shows the same notes live as the owner edits (brief-reader.mjs programTextChecks).
+_PAIR = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:م(?:تر)?\s*)?[×xX*]\s*|\s+(?:م(?:تر)?\s+)?في\s+)(\d+(?:\.\d+)?)(?![\d.])")
+
+
+def text_checks(program, brief):
+    """Arabic notes where the program and the brief's own sizes differ (non-blocking)."""
+    import acs_brief_check as BC
+    if not isinstance(brief, str) or not brief.strip():
+        return []
+    levels = program["levels"]
+    rooms = [(i, r) for i, level in enumerate(levels) for unit in level["units"] for r in unit["rooms"]
+             if r["width_m"] is not None and r["depth_m"] is not None]
+    notes = []
+    for row in BC.extract(brief):
+        if row.get("metric") != "stated_room_size_m":
+            continue
+        level = row.get("level")
+        on = level if isinstance(level, int) and 0 <= level < len(levels) else None
+        if not any(r["role"] in (row["family"], "other") and on in (None, i)
+                   and BC._pair_match((r["width_m"], r["depth_m"]), row["sides"]) for i, r in rooms):
+            notes.append({"code": "BRIEF_SIZE_MISSING", "message": "يذكر وصفك «" + row["evidence"].strip()
+                          + "»، ولا تحمل البطاقة هذا المقاس لغرفة من نوعها. صحّحه قبل التأكيد."})
+    pairs = [(float(a), float(b)) for a, b in _PAIR.findall(BC.plain(brief))]
+    seen = set()
+    for _, r in rooms:
+        key = (r["name"], r["width_m"], r["depth_m"])
+        if key in seen or any(BC._pair_match((r["width_m"], r["depth_m"]), pair) for pair in pairs):
+            continue
+        seen.add(key)
+        notes.append({"code": "SIZE_NOT_IN_BRIEF", "message": "في البطاقة مقاس " + _fmt(r["width_m"]) + " × " + _fmt(r["depth_m"])
+                      + " م لـ«" + r["name"] + "» لا يرد في وصفك. تأكد منه أو احذفه."})
+    return notes
+
 def cannot_do(program):
     """What ACS does not do yet for this program, in plain Arabic (server-derived, never model text)."""
     out = []
@@ -752,8 +791,8 @@ def read_and_check(command, *, runner=None, on_progress=None):
         from acs_logging import LOG
         LOG.info("brief_read_refused", request_id=command["job_id"], code=exc.code, path=str(exc)[:200])
         raise
-    if changes:
-        program["checks"] = (program["checks"] + [{"code": "READ_ADJUSTED", "message": ADJUSTED_CHECK}])[:24]
+    added = [{"code": "READ_ADJUSTED", "message": ADJUSTED_CHECK}] if changes else []
+    program["checks"] = (program["checks"] + added + text_checks(program, command["brief"]))[:24]
     return program, calls if type(calls) is int and 0 <= calls <= 1 else 1
 
 

@@ -119,7 +119,7 @@ console.log('PASS: the furniture holds the designer\'s walk as it holds the tour
 // Presentation only: the furniture goes in `presentation`, beside the model, never in it; the
 // AR file is the model's own scene; the box and triangles measured are the model's (the
 // browser test compares them with the unfurnished model).
-const furnish=source.slice(source.indexOf('  function buildStaging(){'),source.indexOf('  // Launch round 3 (L3-2): «تجوّل بالداخل» from the overview'));
+const furnish=source.slice(source.indexOf('  function buildStaging('),source.indexOf('  // Launch round 3 (L3-2): «تجوّل بالداخل» from the overview'));
 assert.ok(furnish.length>500&&/presentation\.add\(staging\.group\)/.test(furnish)&&!/gltf\.scene\.add|parts\.push|modelMeshes/.test(furnish),'the furniture is presentation, never part of the model');
 assert.ok(/designerStaging\(options\.building,/.test(furnish)&&/if\(plan\)requestAnimationFrame/.test(designer),'built only from a building.json that lies over the model');
 assert.ok(/gltf\.scene\.clone\(true\)/.test(source.slice(source.indexOf('async function designerUSDZ'),source.indexOf('async function designerUSDZ')+600)),'the AR file is the model alone');

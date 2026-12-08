@@ -287,6 +287,58 @@ class TolerantReply(unittest.TestCase):
             B.validate_program(p)
 
 
+class TextChecks(unittest.TestCase):
+    """Research on reading the owner without guessing (2026-12-08, G2): the reading is held
+    to the brief's own sizes both ways before he confirms it, at no provider cost."""
+
+    def program(self):
+        return B.validate_program(owner_program())
+
+    def codes(self, program, brief=BRIEF):
+        return [(n['code'], n['message']) for n in B.text_checks(program, brief)]
+
+    def test_a_faithful_reading_raises_nothing(self):
+        self.assertEqual(self.codes(self.program()), [])
+        self.assertEqual(B.text_checks(self.program(), ''), [], 'no brief, nothing to hold it to')
+
+    def test_a_size_changed_from_the_brief_is_named_both_ways(self):
+        p = self.program()
+        majlis = p['levels'][0]['units'][0]['rooms'][0]
+        self.assertEqual(majlis['name'], 'مجلس الضيوف')
+        majlis['width_m'] = 5
+        self.assertEqual(self.codes(p), [
+            ('BRIEF_SIZE_MISSING', 'يذكر وصفك «مجلس الضيوف ٤ × ٤٫٥»، ولا تحمل البطاقة هذا المقاس لغرفة من نوعها. صحّحه قبل التأكيد.'),
+            ('SIZE_NOT_IN_BRIEF', 'في البطاقة مقاس 5 × 4.5 م لـ«مجلس الضيوف» لا يرد في وصفك. تأكد منه أو احذفه.')])
+        majlis['width_m'], majlis['depth_m'] = 4.53, 4.02    # swapped and within 5 cm a side: his size
+        self.assertEqual(self.codes(p), [])
+
+    def test_an_invented_size_is_named(self):
+        p = self.program()
+        p['levels'][2]['units'][0]['rooms'].append({'role': 'storage', 'name': 'مخزن', 'count': 1, 'width_m': 2.5, 'depth_m': 2.5,
+                                                     'approx': False, 'ensuite': False, 'note': None})
+        self.assertEqual([c for c, _ in self.codes(p)], ['SIZE_NOT_IN_BRIEF'])
+
+    def test_a_size_of_the_wrong_kind_or_floor(self):
+        brief = 'فيلا\nالدور الأرضي: مجلس 5 في 6 م\nالدور الأول: غرفة نوم 4 × 4 م'
+        p = self.program()
+        room = lambda role, name, w, d: {'role': role, 'name': name, 'count': 1, 'width_m': w, 'depth_m': d,
+                                         'approx': False, 'ensuite': False, 'note': None}
+        p['levels'] = p['levels'][:2]
+        p['levels'][0]['units'][0]['rooms'] = [room('majlis', 'مجلس', 6, 5), room('bedroom', 'غرفة نوم', 4, 4)]
+        p['levels'][1]['units'][0]['rooms'] = [room('living', 'صالة', 4, 4)]
+        self.assertEqual([c for c, _ in self.codes(p, brief)], ['BRIEF_SIZE_MISSING'],
+                         '«5 في 6» is his majlis; his upper-floor bedroom is not a ground-floor one nor a living room')
+
+    def test_read_and_check_adds_them_to_the_card(self):
+        class Worker:
+            def __init__(self, result): self.result = result
+            def run(self, target, kwargs, **controls): return self.result
+        reply = owner_program(); reply['levels'][0]['units'][0]['rooms'][0]['width_m'] = 5
+        program, _ = B.read_and_check(read_command(), runner=Worker({'program': reply, 'provider_calls': 1}))
+        codes = [c['code'] for c in program['checks']]
+        self.assertEqual((codes.count('BRIEF_SIZE_MISSING'), codes.count('SIZE_NOT_IN_BRIEF')), (1, 1))
+
+
 class JobStore:
     def __init__(self):
         self.jobs = {}

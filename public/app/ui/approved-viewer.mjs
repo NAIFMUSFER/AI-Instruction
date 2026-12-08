@@ -8,12 +8,13 @@ import {streetFront} from './album-views.mjs';
 // since launch round 3 (L3-8) for the designer's model; the approved model's viewer draws none.
 import {seedOf,stageBuilding} from '../render/staging-plan.mjs';
 import {createStaging} from '../render/staging.mjs';
+import {furnitureFor} from '../render/furniture-models.mjs';
 // 2026-12-08: the street beside the plot, on the sides the design states (presentation only).
 import {createStreetBand,sidewalkEye,statedStreets,streetBandLayout,streetNote} from '../render/street-band.mjs';
 // Launch round 4: the walks' one pace and one Esc (L4-5), the visitor's tap rule for a room's
 // card (room tap), and the clear size the card shows, as the visitor's card shows it.
 import {createTapTracker} from './tap-gesture.mjs';
-import {WALK_SPEED,walkEscape,walkHeading,viewLight} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading,viewLight,interiorTop} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
@@ -1466,7 +1467,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     }
     if(name==='interior'){
       const room=chosenRoom();if(!room){showInfo('لم يُحدّد الملف فراغًا صالحًا لكاميرا داخلية.','اختر عنصرًا أو استخدم القص.');return;}
-      framedBounds=null;const r=room.box,rs=r.getSize(new THREE.Vector3());target=r.getCenter(new THREE.Vector3());target.y=r.min.y+Math.min(1.45,Math.max(.2,rs.y*.5));
+      framedBounds=null;const r=room.box.clone();r.max.y=interiorTop(r.min.y,r.max.y,levels.get(room.identity.level)?.max.y);const rs=r.getSize(new THREE.Vector3());target=r.getCenter(new THREE.Vector3());target.y=r.min.y+Math.min(1.45,Math.max(.2,rs.y*.5));
       const eye=r.min.y+Math.min(1.6,Math.max(.25,rs.y*.6)),inside=obstacles.filter(row=>row.level===room.identity.level&&row.box.intersectsBox(r));
       let best=null;
       for(const [fx,fz]of [[.16,.16],[.84,.16],[.16,.84],[.84,.84],[.5,.16],[.5,.84],[.16,.5],[.84,.5]]){
@@ -2331,30 +2332,39 @@ export async function showDesignerModel(container, bytes, options={}) {
   // as the tour furnishes them (designerStaging), presentation only: in `presentation`,
   // beside the model and never in it, so never in the AR file, a download or a measure.
   // Built after the first frames, as on the tour; a fault leaves the rooms as they were.
-  function buildStaging(){
-    if(!plan||staging||disposed)return;
+  function buildStaging(models=null){
+    if(!(models instanceof Map))models=null;   // only furnitureFor's pieces replace the drawn set
+    if(!plan||(staging&&!models)||disposed)return;
     const began=performance.now();
-    let made=null;
+    let made=null,set=null,detail=1;
     try{
       const lift=new THREE.Raycaster(),from=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
       const ceilingAt=(x,z,y)=>{lift.set(from.set(x,y+1.5,z),up);lift.far=30;const hit=lift.intersectObjects([...parts,...ceilings],false)[0];return hit?hit.point.y:null;};
-      const set=designerStaging(options.building,{floorAt:(x,z,y)=>floorBelow(x,z,y+1.5),ceilingAt});
+      set=designerStaging(options.building,{floorAt:(x,z,y)=>floorBelow(x,z,y+1.5),ceilingAt});
       if(!set.rooms.length)return;
       // A house-sized set is built in full on every device, as on the tour; a larger one lighter.
-      const count=set.rooms.reduce((n,r)=>n+r.items.length,0);
-      made=createStaging(set,{seed:seedOf(options.building?.meta?.name||''),detail:count<=320?1:.5,clippingPlanes:[cut],name:'PQ_DESIGNER_STAGING'});
+      const count=set.rooms.reduce((n,r)=>n+r.items.length,0);detail=count<=320?1:.5;
+      made=createStaging(set,{seed:seedOf(options.building?.meta?.name||''),detail,clippingPlanes:[cut],name:'PQ_DESIGNER_STAGING',models});
       made.illustrative=set.illustrative;
+      if(models&&!made.stats.pieces){made.dispose();return;}
     }catch(error){made?.dispose();console.warn('ACS staging skipped:',error?.message||error);return;}
     const show=()=>{
-      if(disposed){made.dispose();return;}
-      staging=made;stagingMs=Math.round(performance.now()-began);
-      staging.group.visible=stagingOn;presentation.add(staging.group);
+      if(disposed||(models&&!staging)){made.dispose();return;}
+      // the real pieces take the drawn set's place: the same items, the same colliders
+      const before=staging,night=before?.night()||0;
+      if(before){before.dispose();stagingCeilings.length=0;}
+      staging=made;if(!before)stagingMs=Math.round(performance.now()-began);
+      staging.group.visible=stagingOn;presentation.add(staging.group);if(night)staging.setNight(night);
       staging.group.traverse(object=>{if(object.isMesh&&object.userData.ceiling)stagingCeilings.push(object);});
+      for(const mesh of stagingCeilings)mesh.visible=cutAt==null&&roofShown;
       furniture=staging.colliders.filter(c=>c.maxY-c.minY>.25);
+      if(before){renderer.shadowMap.needsUpdate=true;render();return;}
       furnitureNote.textContent=staging.illustrative?'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته، ولا تمثل سعة تخزين.'
         :'الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.';
       furnitureButton=button('أثاث (للعرض)',toggleFurniture,stagingOn);furnitureNote.hidden=!stagingOn;
       renderer.shadowMap.needsUpdate=true;render();
+      // then the real pieces, as on the tour: fetched after the first frames, built in place
+      furnitureFor(set,{detail}).then(found=>{if(found.size&&!disposed)buildStaging(found);},()=>{});
     };
     // Its shaders are prepared before the frame that first draws it, as on the tour.
     let ready=null;
@@ -2551,7 +2561,8 @@ export async function showDesignerModel(container, bytes, options={}) {
   // The furniture after the model's first frames, when the browser is idle, as on the tour.
   if(plan)requestAnimationFrame(()=>requestAnimationFrame(()=>{
     if(disposed)return;
-    if(typeof globalThis.requestIdleCallback==='function')globalThis.requestIdleCallback(buildStaging,{timeout:1200});else setTimeout(buildStaging,160);
+    // Called with no argument: an idle callback is handed an IdleDeadline, which is not a set of pieces.
+    if(typeof globalThis.requestIdleCallback==='function')globalThis.requestIdleCallback(()=>buildStaging(),{timeout:1200});else setTimeout(()=>buildStaging(),160);
   }));
   // Read-only state for tests and support; it changes nothing.
   // sight(from,to): what an eye at `from` sees first on its way to `to` ([x,y,z]): the
@@ -2564,7 +2575,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   };
   container.acsDesignerViewer={sight,inspect:()=>({walking:!!walk,walk:walk?walk.inspect():null,roomCard:roomCard.shown?{...roomCard.shown}:null,walkFrom:walk?walkFrom:null,walkDoor:walk?walkDoor:null,
     built:[built.min.toArray(),built.max.toArray()],plan:Boolean(plan),north:northMarker.state(),
-    staging:staging?{on:stagingOn,shown:staging.group.visible,items:staging.stats.items,meshes:staging.stats.meshes,triangles:staging.stats.triangles,builtMs:stagingMs,
+    staging:staging?{on:stagingOn,shown:staging.group.visible,items:staging.stats.items,pieces:staging.stats.pieces||0,meshes:staging.stats.meshes,triangles:staging.stats.triangles,builtMs:stagingMs,
       illustrative:Boolean(staging.illustrative),colliders:furniture.length,button:Boolean(furnitureButton),note:furnitureNote.hidden?null:furnitureNote.textContent,
       pieces:furniture.map(c=>({kind:c.kind,floor:c.floor,box:[c.minX,c.minY,c.minZ,c.maxX,c.maxY,c.maxZ].map(v=>Math.round(v*1000)/1000)}))}:null,
     refine:refiner.inspect(),ceiling:ceilings.some(ceiling=>ceiling.visible),ceilings:ceilings.length,camera:camera.position.toArray(),floor:walk?walk.inspect().floor:floor,storeyFloor:floor,eyeHeight,

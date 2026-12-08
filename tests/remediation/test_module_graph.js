@@ -151,9 +151,11 @@ const firstParty = edges.filter(e => e[0] !== ENTRY);
 // an account module still may not (below: nothing eager reaches the viewer route).
 // Launch round 4 (deliberate): the visitor's tap rule and the walks' shared pace and Esc
 // join them, so the signed-in viewers open a room's card on a tap and walk as the tour does.
+// Real furniture (render/furniture-models.mjs, Poly Haven pieces for some drawn shapes) is part
+// of the staging: staging.mjs imports it, so both routes carry it, before the staging.
 // 2026-12-08 (deliberate): the street beside the plot (render/street-band.mjs, presentation only)
 // joins them, so the visitor's tour and the approved viewer draw the same street.
-const SHARED_STAGING=['render/staging-plan.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'];
+const SHARED_STAGING=['render/staging-plan.mjs','render/furniture-models.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'];
 const viewerDeclared=new Set(APP.viewerOrder());
 chk('the local and 3D viewer routes share the staging, the street band, the tap rule and the walk rules, and nothing else',
     JSON.stringify(local.filter(f=>viewerDeclared.has(f)))===JSON.stringify(SHARED_STAGING),
@@ -173,9 +175,10 @@ const viewerImports=[...mods['ui/connected-workspace.mjs'].matchAll(/import\('(\
 // Six since launch round 3 (L3-8): the staging joined the route, before the viewer that uses it;
 // eight since round 4: the tap rule and the walk rules, before the viewer too; nine since round 5:
 // the sheets' north marker for the views from above (render/north-marker.mjs), before the viewer;
-// ten since 2026-12-08: the street beside the plot (render/street-band.mjs), before the viewer.
+// eleven since 2026-12-08: the real furniture the staging imports (render/furniture-models.mjs),
+// before the staging, and the street beside the plot (render/street-band.mjs), before the viewer.
 chk('3D viewer route declaration matches the workspace import() calls in order',
-    viewer.length===10&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
+    viewer.length===11&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
 const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
 chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
 const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>

@@ -157,6 +157,8 @@ body.acs-member-studio :is(#acsTabMake,#acsPanelMake,.acs-member-off) { display:
 .guest-intro h1 { margin: 0 0 10px; font-size: 28px; line-height: 1.35; text-wrap: balance; }
 .guest-intro p { margin: 0 0 10px; }
 .guest-intro .guest-intro-note { color: var(--ui-text-2); font-size: 13px; }
+.guest-intro .guest-intro-install { margin: 10px 0 0; font-size: 14px; }
+.guest-intro .guest-intro-install a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ui-link); text-underline-offset: 3px; }
 .guest-intro-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .guest-intro-actions > * {
   display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 8px 20px;

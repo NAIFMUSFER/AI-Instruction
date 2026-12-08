@@ -3,7 +3,7 @@
 // owner confirms the card. When the read fails or is unavailable, the free
 // local reader («اقرأ الأرقام من وصفي») runs instead with a clear message.
 // All program text is shown with textContent/value only.
-import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
+import {SCHEMA,SIDE_AR,POSITION_AR,ROLE_AR,OUTDOOR_AR,STAIR_AR,OUTPUT_AR,OUTPUT_READY,programChecks,programTextChecks,checkProgram,programFields,levelSummary,dwellingLabel,programKey,clone} from '../core/brief-reader.mjs';
 import {normalizeNumberText} from '../core/brief-program.mjs';
 import {dwellings} from '../core/floor-program.mjs';
 
@@ -215,6 +215,8 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     checksBox.replaceChildren();
     let notes;
     try {notes = programChecks(program);} catch (e) {notes = [];}
+    // The card held to the words of the brief it was read from (not a program opened from the cloud).
+    try {if (readBrief) notes = [...notes, ...programTextChecks(program, readBrief)].slice(0, 24);} catch (e) {/* the plain checks stay */}
     // The server's note that it fitted odd values of the read (READ_ADJUSTED) stays until the card is confirmed.
     const adjusted = (Array.isArray(program?.checks) ? program.checks : []).find(c => c?.code === 'READ_ADJUSTED' && typeof c.message === 'string');
     if (adjusted && !confirmed) notes = [adjusted, ...notes];

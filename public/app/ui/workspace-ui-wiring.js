@@ -13,6 +13,7 @@ import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsB
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging } from '../render/staging.mjs';
 import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
+import { furnitureFor } from '../render/furniture-models.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
@@ -130,7 +131,7 @@ let guestBounce=null,guestJoinery=null,guestCameraMode='exterior',guestFocusTarg
    plain boxes are hidden for as long as it is shown; hiding it brings them back. */
 let guestStaging=null,stagingOn=true,stagingHidden=new Set(),stagingLights=new Set(),stagingJob=0,stagingPending=false,stagingIllustrative=false;
 function stagingState(){
-  return {on:stagingOn,ready:!!guestStaging,pending:stagingPending,items:guestStaging?.stats.items||0,triangles:guestStaging?.stats.triangles||0,
+  return {on:stagingOn,ready:!!guestStaging,pending:stagingPending,items:guestStaging?.stats.items||0,pieces:guestStaging?.stats.pieces||0,triangles:guestStaging?.stats.triangles||0,
     meshes:guestStaging?.stats.meshes||0,illustrative:!!guestStaging&&stagingIllustrative,hidden:stagingHidden.size,lights:stagingLights.size,floors:guestStaging?.floors()||[],scheme:guestStaging?.scheme||null,night:guestStaging?.night()||0};
 }
 function stagingChanged(){updateVis();renderer.shadowMap.needsUpdate=true;window.dispatchEvent(new CustomEvent('acs:guest-staging',{detail:stagingState()}));}
@@ -174,7 +175,7 @@ function setGuestNight(on){
 }
 function disposeStaging(){stagingJob++;stagingPending=false;if(guestStaging){guestStaging.dispose();guestStaging=null;}stagingHidden=new Set();stagingLights=new Set();stagingIllustrative=false;}
 const STAGING_FULL_ITEMS=320;
-function buildStaging(building){
+function buildStaging(building,models=null){
   const plan=stageBuilding(building),hidden=new Set(),given=new Set(plan.rooms.filter(r=>r.given).map(r=>r.room.level+'|'+r.room.roomId));
   (building.levels||[]).forEach((level,i)=>{
     if(level?.kind==='roof')return;
@@ -195,7 +196,8 @@ function buildStaging(building){
   const lights=new Set();
   for(const r of plan.rooms)for(const l of r.lights||[])lights.add(`LIGHT|F${r.room.level}|${r.room.roomId||'room'}|${l.type}${l.index}`);
   // racks drawn where a store has none of its own: the page says they are no measure of capacity
-  return {hidden,lights,illustrative:!!plan.illustrative,staging:createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail:count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1,name:'PQ_GUEST_STAGING'})};
+  const detail=count<=STAGING_FULL_ITEMS?1:__ACS_SHARED.DETAIL??1;
+  return {plan,detail,hidden,lights,illustrative:!!plan.illustrative,staging:createStaging(plan,{seed:seedOf(building?.meta?.name||''),detail,name:'PQ_GUEST_STAGING',models})};
 }
 function scheduleStaging(){
   disposeStaging();const job=stagingJob;stagingPending=true;
@@ -204,6 +206,7 @@ function scheduleStaging(){
     stagingPending=false;guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;stagingIllustrative=built.illustrative;scene.add(guestStaging.group);
     if(guestNight)guestStaging.setNight(1);
     stagingChanged();
+    furnish(job,built.plan,built.detail);
   };
   const run=()=>{
     if(job!==stagingJob)return;
@@ -250,6 +253,31 @@ function streetState(){
   if(!guestStreet)return {shown:false,sides:[],widths:{},sources:{},junctions:[],lamps:0,triangles:0};
   return {shown:guestStreet.group.visible&&!!guestStreet.group.parent,...guestStreet.group.userData.acs_street_band,
     bands:guestStreet.layout.bands.map(b=>({side:b.side,rect:b.rect,total:b.total})),plot:guestStreet.layout.plot};
+}
+// The real pieces (render/furniture-models.mjs): fetched once the drawn set is on screen, then
+// the set is built again with them and put in its place. Nothing fetched (an old browser, a slow
+// or data-saving link, a missing file) leaves the drawn set as it is.
+function furnish(job,plan,detail){
+  if(!plan)return;
+  furnitureFor(plan,{detail}).then(models=>{
+    if(job!==stagingJob||!guestStaging||!models.size)return;
+    let built;
+    try{built=buildStaging(lastBuilding,models);}catch(error){console.warn('ACS furniture skipped:',error?.message||error);return;}
+    if(!built.staging.stats.pieces){built.staging.dispose();return;}
+    const swap=()=>{
+      if(job!==stagingJob||!guestStaging){built.staging.dispose();return;}
+      const night=guestStaging.night(),old=guestStaging;
+      guestStaging=built.staging;stagingHidden=built.hidden;stagingLights=built.lights;stagingIllustrative=built.illustrative;
+      scene.add(guestStaging.group);old.dispose();guestStaging.setNight(night);
+      stagingChanged();window.ACS?.requestGuestRender?.();
+    };
+    let ready=null;
+    try{
+      if(typeof renderer.compileAsync==='function'&&renderer.extensions?.has?.('KHR_parallel_shader_compile'))ready=renderer.compileAsync(built.staging.group,camera,scene);
+      else if(typeof renderer.compile==='function')renderer.compile(built.staging.group,camera,scene);
+    }catch{ready=null;}
+    if(ready&&typeof ready.then==='function')ready.then(swap,swap);else swap();
+  },()=>{});
 }
 let lastBuilding=null;
 function guestIsWarehouse(){return String(lastBuilding?.meta?.type).toLowerCase()==='warehouse';}

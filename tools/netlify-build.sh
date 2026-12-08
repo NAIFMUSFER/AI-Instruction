@@ -38,6 +38,8 @@ python3 tools/build_guest_apartment_usdz.py --install
 # طبقة الواقعية) + ملفّا pdf.js. كانت 17 قبل طبقة الواقعية، و18 قبل حذف
 # es-module-shims. العدد مكتوب صراحةً ويُفحَص أدناه حتى لا يمرّ حذفٌ صامت لسطر
 # من القائمة على أنه «تحقّقٌ ناجح».
+# 23 since 2026-12-08: three's glTF reader (loaders/GLTFLoader.js and the
+# utils/BufferGeometryUtils.js it imports) reads the real furniture pieces.
 echo "▶ verifying vendored files"
 must=(
   "$VEN/three@$THREE/build/three.module.js"
@@ -59,10 +61,12 @@ must=(
   "$VEN/three@$THREE/examples/jsm/shaders/GTAOShader.js"
   "$VEN/three@$THREE/examples/jsm/shaders/PoissonDenoiseShader.js"
   "$VEN/three@$THREE/examples/jsm/math/SimplexNoise.js"
+  "$VEN/three@$THREE/examples/jsm/loaders/GLTFLoader.js"
+  "$VEN/three@$THREE/examples/jsm/utils/BufferGeometryUtils.js"
   "$VEN/pdfjs@$PDFJS/pdf.min.mjs"
   "$VEN/pdfjs@$PDFJS/pdf.worker.min.mjs"
 )
-EXPECTED_VENDORED=21
+EXPECTED_VENDORED=23  # +2 (2026-12-08): the glTF reader of the real furniture pieces
 [ "${#must[@]}" -eq "$EXPECTED_VENDORED" ] || {
   echo "✗ vendored-file list has ${#must[@]} entries, expected $EXPECTED_VENDORED"
   echo "  update EXPECTED_VENDORED deliberately — a shrinking list is how a"

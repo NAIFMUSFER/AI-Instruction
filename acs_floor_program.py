@@ -27,7 +27,8 @@ size. Beyond the advisory tolerance the review notes it; beyond the blocking
 tolerance it blocks approval. A size the brief gives as approximate («نحو»،
 «تقريبًا») has a wider stated tolerance. Every threshold is a planning
 assumption, not a regulation. A stated size the generated plan does not keep
-within the blocking tolerance is never reduced silently: ``size_proposals``
+is never reduced silently (an exact size: both sides within ±0.05 m, as the
+brief's own size rows; «نحو»: its area within the blocking tolerance): ``size_proposals``
 puts the size the plan has on the owner's stated room-size row (acs_brief_check)
 as «مقاس مقترح», and approval waits for his decision. Revisions without a
 confirmed program are not read here.
@@ -918,11 +919,24 @@ SIZE_ROLES = ('bedroom', 'majlis', 'dining', 'living', 'kitchen', 'maid_room', '
               'laundry', 'dressing')
 SMALLER = 'لم يتسع الدور لهذا المقاس الصافي دون تصغير غرف أخرى؛ هذا أكبر ما اتسع له في المخطط المولّد'
 LARGER = 'رُسمت الغرفة أكبر من مقاسك ولم يتسع تصغيرها دون تغيير غرف أخرى'
+SHAPE = 'رُسمت الغرفة بطول وعرض غير مقاسك ولم يتسع تعديلهما دون تغيير غرف أخرى'
+
+
+def _kept(target, deviation, built):
+    """Whether a drawn room keeps its stated size. An exact size (owner 2026-12-08: «If I
+    specify a kitchen as 5.75 × 5.50 m, I expect those exact dimensions») keeps both sides
+    within acs_brief_check.LENGTH_TOL (±0.05 m, either order), as the brief's own size rows
+    are held; a size given as «نحو/تقريبًا» keeps its area within the blocking tolerance."""
+    import acs_brief_check as BC
+    if target['approx']:
+        return abs(deviation) <= TOLERANCE[True][1] + 1e-9
+    return BC._pair_match(built, (target['w'], target['d']))
 
 
 def size_proposals(model, program, requirements):
-    """Owner 2026-12-01: a stated size the generated plan does not keep within the
-    blocking tolerance is not reduced silently. Each such size of a floor becomes
+    """Owner 2026-12-01: a stated size the generated plan does not keep (``_kept``: an
+    exact size within ±0.05 m a side, owner 2026-12-08; «نحو» within the blocking area
+    tolerance) is not reduced silently. Each such size of a floor becomes
     the owner's stated room-size row (metric stated_room_size_m, the row
     acs_brief_check holds a design to, the one #290/#292 use) carrying the size
     the plan has as «مقاس مقترح» and why; the review blocks approval until he
@@ -950,8 +964,7 @@ def size_proposals(model, program, requirements):
             count = sum(1 for t in targets(lp) if _key(i, t) == key)
             built = [_measured(t, r, sizes.get((template, r.get('id'))), wall) for t, r in pairs]
             off = [(_deviation(t, r, b), b) for (t, r), b in zip(pairs, built)]
-            hard = TOLERANCE[bool(target['approx'])][1]
-            if not any(abs(dev) > hard + 1e-9 for dev, _ in off):
+            if all(_kept(target, dev, b) for dev, b in off):
                 continue
             # The one size its rooms share (±0.05 m). Rooms that differ: each size they have, smallest
             # first (he accepts them together), with the reason of the room furthest from the stated size.
@@ -962,6 +975,7 @@ def size_proposals(model, program, requirements):
             each = [] if same else distinct_sizes(built, sides)
             if 1 < len(each) <= 6:
                 proposed, also = each[0], each[1:]
+            reason = SHAPE if abs(dev) <= BC.AREA_TOL + 1e-9 else SMALLER if dev < 0 else LARGER
             rid, n = 'program-size-l%d-%s' % (i, target['role']), 1
             while rid in ids:
                 n += 1
@@ -975,7 +989,7 @@ def size_proposals(model, program, requirements):
                         'label': 'مقاس «' + target['name'] + '»', 'shown': shown,
                         'expected': round(sides[0] * sides[1], 2), 'family': target['role'],
                         **({'master': True} if master else {}), 'sides': sides, 'count': count, 'level': i,
-                        'basis': basis, 'proposed': proposed, 'proposed_reason': SMALLER if dev < 0 else LARGER,
+                        'basis': basis, 'proposed': proposed, 'proposed_reason': reason,
                         **({'proposed_also': also} if also else {}),
                         'program_room': {'level': i, 'role': target['role'], 'master': master, 'sides': sides,
                                          'basis': basis}})

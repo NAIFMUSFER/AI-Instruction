@@ -667,6 +667,10 @@ async function runGuestWorkspaceTests(){
    await page.evaluate(()=>{localStorage.removeItem('acs_supabase_session_v1');localStorage.removeItem('acs_project_v1');localStorage.removeItem('acs_password_recovery_v1');});
    await chooseGuestOption(page, 'guestSignin');await page.locator('#acsAuthGoogle').waitFor({state:'visible'});
    assert.equal(new URL(page.url()).searchParams.get('signin'),'1');
+   // The sign-in button is in the page's own HTML, so it can show before
+   // engine-guard.js has run; style-bridge.js has already set window.ACS to {}
+   // by then. Wait for engine-guard to state the mode, then it must be «not guest».
+   await page.waitForFunction(()=>typeof window.ACS?.guest==='boolean');
    assert.equal(await page.evaluate(()=>window.ACS.guest),false);
    assert.equal(await page.locator('#acsGuestBanner').count(),0);
    diagnostic.phase('journey-passed');

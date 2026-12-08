@@ -836,13 +836,14 @@ chk('and every declared eager/local/panel import exists — no missing import',
 # route reaches it first: one copy of its state. Launch round 4: the visitor's tap rule
 # (ui/tap-gesture.mjs) and the walks' shared pace and Esc (ui/walk-rules.mjs) are carried
 # the same way, so a tap opens a room's card and every walk keeps one pace in both routes.
+# Real furniture (render/furniture-models.mjs) is part of the staging, which imports it.
 # 2026-12-08: the street beside the plot (render/street-band.mjs, presentation only) joins
 # them, so the visitor's tour and the approved viewer draw the same street.
 # Any other module declared twice, or one of these declared twice in one route, is still refused.
-_SHARED_ROUTE = ['render/staging-plan.mjs', 'render/staging.mjs', 'render/street-band.mjs', 'ui/tap-gesture.mjs', 'ui/walk-rules.mjs']
+_SHARED_ROUTE = ['render/staging-plan.mjs', 'render/furniture-models.mjs', 'render/staging.mjs', 'render/street-band.mjs', 'ui/tap-gesture.mjs', 'ui/walk-rules.mjs']
 _twice = sorted(x for x in set(_IMPORTED) if _IMPORTED.count(x) > 1)
 chk('the import list has no duplicate: a module evaluated twice is a second '
-    'copy of its state (only the staging, the street band, the tap rule and the walk rules are declared by both the guest and the 3D viewer routes)',
+    'copy of its state (only the staging with its real furniture, the street band, the tap rule and the walk rules are declared by both the guest and the 3D viewer routes)',
     set(_twice) <= set(_SHARED_ROUTE)
     and all(_IMPORTED.count(x) == 2 and x in AS.local_order() and x in AS.viewer_order()
             and AS.local_order().count(x) == 1 and AS.viewer_order().count(x) == 1
@@ -1051,6 +1052,22 @@ chk('the local texture root holds exactly the listed files and documents their s
 chk('no remote texture or environment host is referenced by the quality layer',
     _pq['remote_environment_allowed'] is False
     and _pq['texture_policy']['allowed_schemes'] == [])
+# Since 2026-12-08 the furnished show may draw real pieces (Poly Haven, CC0) for some of its
+# drawn shapes: exactly the files manifest.json lists, each with its recorded bytes and SHA-256,
+# each credited in the folder's README, fetched from this origin only.
+_furn = json.loads(rd('public/assets/furniture/manifest.json'))
+_furn_listed = {row['path']: row for row in _furn['pieces']}
+_furn_on_disk = {'assets/furniture/' + n for n in os.listdir(os.path.join(ROOT, 'public/assets/furniture'))
+                 if n.lower().endswith('.glb')}
+chk('the furniture folder holds exactly the listed pieces, CC0 and credited, read from this origin',
+    exists('public/assets/furniture/README.txt')
+    and all(row['source']['asset'] in rd('public/assets/furniture/README.txt') for row in _furn['pieces'])
+    and _furn_on_disk == set(_furn_listed)
+    and all(hashlib.sha256(open(os.path.join(ROOT, 'public', p), 'rb').read()).hexdigest() == r['sha256']
+            for p, r in _furn_listed.items())
+    and all(r['source']['license'] == 'CC0-1.0' for r in _furn['pieces'])
+    and "FURNITURE_MANIFEST='/assets/furniture/manifest.json'" in rd('public/app/render/furniture-models.mjs')
+    and 'http' not in rd('public/app/render/furniture-models.mjs'))
 
 print('\n== 11d · THE ARCHITECTURAL DETAIL LAYER (PHASE 9.2) ==')
 # طبقة التفصيل المعماري تمتد فوق 9.1 بلا محرّك ثانٍ ولا سجلّ مكرّر.
