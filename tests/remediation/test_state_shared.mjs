@@ -73,3 +73,39 @@ function page(){
     '«تحديث» reads the newest copy: another device may have changed the project within the 3 s');
   console.log('PASS: a lock sent by the locks panel, or «تحديث», drops the shared read');
 }
+{
+  // QA 2026-12-08 (FE-7): after a resize or a lock the plan was redrawn from the
+  // command's answer, which carries no doors, dock lines or clear sizes, so the
+  // rooms showed axis sizes and the dock doors left until a reload. The answer is
+  // filled from the state read of the same version before the plan is drawn.
+  const begin=source.indexOf('const VIEW_KEYS=');
+  const stop=source.indexOf('async function renderState(');
+  assert.ok(begin>0&&stop>begin,'the command answer filler is found');
+  const calls=[];let answer=null,fail=false;
+  const context=vm.createContext({Object,
+    api:async body=>{calls.push(body);if(fail)throw new Error('offline');return answer;}});
+  vm.runInContext(source.slice(begin,stop)+';globalThis.withView=withView;',context);
+  const command={revision_id:'R2',head:'R2',review_packet:{},semantic_diff:{changes:1},edit_notes:['n']};
+  answer={revision_id:'R2',head:'R2',review_packet:{},semantic_diff:null,openings:[{kind:'dock'}],
+    room_sizes:{clear:{'g/hall':[39.6,57.6]}},review_findings:[{code:'X'}],planning_assumptions:['a'],
+    brief:'مستودع',requirements:[],last_failed_job:{id:'J'}};
+  const filled=await context.withView(command);
+  assert.equal(JSON.stringify(calls),JSON.stringify([{action:'state',revision_id:'R2'}]),'the same version is read, by its id');
+  assert.deepEqual(filled.openings,[{kind:'dock'}],'the dock doors come back');
+  assert.deepEqual(filled.room_sizes,{clear:{'g/hall':[39.6,57.6]}},'the clear sizes come back');
+  assert.equal(filled.review_findings.length,1);assert.deepEqual(filled.planning_assumptions,['a']);
+  assert.deepEqual(filled.semantic_diff,{changes:1},'what the command answered stays');
+  assert.deepEqual(filled.edit_notes,['n']);
+  assert.ok(!Object.hasOwn(filled,'last_failed_job'),'a past failure is not brought back by the fill');
+  calls.length=0;
+  assert.equal(await context.withView(answer),answer,'a state read is drawn as it is');
+  assert.equal(calls.length,0,'and is not read twice');
+  answer={revision_id:'R1',openings:[]};
+  assert.equal(await context.withView(command),command,'a read of another version is not mixed in');
+  fail=true;
+  assert.equal(await context.withView(command),command,'an unanswered read leaves the answer as it was');
+  const render=source.slice(stop,source.indexOf('async function refresh('));
+  assert.ok(/data=await withView\(data\);\s*if\(epoch!==revisionEpoch\)return;\s*const parsed=/.test(render),
+    'every redraw is filled before the plan is parsed and drawn');
+  console.log('PASS: a resize, a lock or an approval redraws the plan as the first draw did (doors, docks, clear sizes)');
+}

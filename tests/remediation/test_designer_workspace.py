@@ -470,14 +470,20 @@ class Normalise(unittest.TestCase):
         model = {"meta": {"type": "warehouse"}, "site": {"w": 40, "d": 40}, "levels": [{"index": 0, "template": "g"}],
                  "floors": {"g": {"rooms": [{"id": "rec", "role": "receiving", "rect": [0, 0, 20, 20]},
                                             {"id": "st", "role": "storage", "rect": [20, 0, 20, 20]}]}}}
-        self.assertEqual([f["code"] for f in W.blocking_findings(model, "مستودع")], ["WAREHOUSE_NO_LOADING_DOORS"])
-        self.assertEqual(W.blocking_findings(model, "مستودع", transcription=True)[0]["severity"], "advisory",
+        # QA 2026-12-08 (FE-4): the list also tells a plan with no personnel exit
+        # (topic «egress»); the loading-door findings are the «dock» ones.
+        def docks(found):
+            return [f for f in found if f["topic"] == "dock"]
+        self.assertEqual([f["code"] for f in docks(W.blocking_findings(model, "مستودع"))], ["WAREHOUSE_NO_LOADING_DOORS"])
+        self.assertEqual(docks(W.blocking_findings(model, "مستودع", transcription=True))[0]["severity"], "advisory",
                          "the owner's own drawing that states no docks is told")
         model["floors"]["g"]["rooms"][0]["doors"] = [{"edge": "N", "offset": 5, "width": 3.2, "kind": "roller"}]
-        self.assertEqual(W.blocking_findings(model, "مستودع"), [], "a truck door is a loading door")
+        self.assertEqual(docks(W.blocking_findings(model, "مستودع")), [], "a truck door is a loading door")
+        self.assertEqual([(f["code"], f["severity"]) for f in W.blocking_findings(model, "مستودع")],
+                         [("WAREHOUSE_NO_PERSONNEL_EXIT", "advisory")], "but not a personnel exit")
         model["floors"]["g"]["rooms"][0]["role"] = "storage"
         model["floors"]["g"]["rooms"][0]["doors"] = []
-        self.assertEqual(W.blocking_findings(model, "مستودع")[0]["severity"], "advisory", "no dock zone, nothing stated")
+        self.assertEqual(docks(W.blocking_findings(model, "مستودع"))[0]["severity"], "advisory", "no dock zone, nothing stated")
         self.assertEqual((W.brief_dock_count("رصيفَي تحميل"), W.brief_dock_count("الأرصفة الأربعة"),
                           W.brief_dock_count("رصيف المشاة بعرض 2 م"), W.brief_dock_count("10 أوجه تحميل"),
                           W.brief_dock_count("6 loading docks")), (2, 4, None, None, 6))

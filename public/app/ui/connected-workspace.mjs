@@ -866,6 +866,22 @@ function syncApproval() {
   syncObjectSelection();
   planUpload?.sync();
 }
+// QA 2026-12-08 (FE-7): a command's answer (a resize, a lock, an approval, a restore)
+// carries the version and its review packet but not what the state read adds to
+// it (acs_workspace_service.view): the doors and dock lines, the clear room sizes,
+// the findings and assumptions. The plan was redrawn on axis sizes and without its
+// dock doors until a reload. The state of that same version fills what the answer
+// leaves out; what the answer carries (its comparison, its edit notes) stays.
+const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program'];
+async function withView(data){
+  if(!data?.revision_id||!data.review_packet||Object.hasOwn(data,'openings'))return data;
+  let view;
+  try{view=await api({action:'state',revision_id:data.revision_id});}catch(e){return data;}
+  if(!view||view.revision_id!==data.revision_id)return data;
+  const out={...data};
+  for(const key of VIEW_KEYS)if(!Object.hasOwn(out,key)&&Object.hasOwn(view,key))out[key]=view[key];
+  return out;
+}
 async function renderState(data, {keepStep=false}={}) {
   if($('cwCompleteOpenings'))$('cwCompleteOpenings').hidden=true;
   const epoch=++revisionEpoch;
@@ -873,6 +889,8 @@ async function renderState(data, {keepStep=false}={}) {
   // floor on screen stays on screen when the new version has it.
   const keptLevel=packet?.projections?.[Number($('cwLevel')?.value)||0]?.level_index;
   clearViewer(); // Never show geometry belonging to the previous selection.
+  data=await withView(data);
+  if(epoch!==revisionEpoch)return;
   const parsed=data.review_packet?await parseReviewFile(JSON.stringify(data.review_packet)):null;
   if(epoch!==revisionEpoch)return;
   // A command's answer (approve, lock, a resize) carries no account flags: they stay
@@ -1099,14 +1117,26 @@ function evidenceText(id,text){
   const box=$(id);box.textContent=text;
   const plain=!engineerIds();box.classList.toggle('cw-owner-text',plain);box.dir=plain?'rtl':'ltr';
 }
+// QA 2026-12-08 (FE-12): a resize also redraws the system's automatic roof over the
+// storey (acs_roof.carry_auto_roof), so «غرف عُدّلت» counted its roof decks as rooms
+// («5» after two resizes and a lock). A change on the automatic roof's template is
+// said once, apart from the rooms. The loaded packet decides when it knows the
+// template; otherwise the roof's reserved template name (roof, roof_N) does.
+function autoRoofTemplate(template){
+  if(typeof template!=='string')return false;
+  const owner=(packet?.projections||[]).find(p=>p.primitives?.some(r=>r.source?.template===template));
+  if(owner)return owner.level_kind==='roof'&&owner.level_auto===true;
+  return /^roof(?:_\d+)?$/.test(template);
+}
 function diffText(diff){
   if(engineerIds())return JSON.stringify(diff,null,2);
-  const changes=Array.isArray(diff?.changes)?diff.changes:[];
-  if(!changes.length)return 'لا فرق في الغرف والعناصر بين النسختين.';
+  const all=Array.isArray(diff?.changes)?diff.changes:[];
+  const changes=all.filter(c=>!autoRoofTemplate(c?.template)),roof=all.length>changes.length?'\nالسطح الافتراضي أُعيد رسمه تبعًا لذلك، ولا يُعدّ ضمن الغرف.':'';
+  if(!changes.length)return 'لا فرق في الغرف والعناصر بين النسختين.'+(roof?' تغيّر السطح الافتراضي فقط.':'');
   const rooms=kind=>changes.filter(c=>c.kind==='room'&&c.change===kind).length,other=changes.filter(c=>c.kind!=='room').length;
   return ['تغييرات عن النسخة المرجعية: '+changes.length,'غرف أضيفت: '+rooms('added'),'غرف حُذفت: '+rooms('removed'),
     'غرف عُدّلت أبعادها أو بياناتها: '+rooms('modified'),'تغييرات في الأبواب والنوافذ والعناصر الأخرى: '+other].join('\n')
-    +'\nالتفاصيل الكاملة في عرض المهندس («إظهار المعرّفات الهندسية»).';
+    +roof+'\nالتفاصيل الكاملة في عرض المهندس («إظهار المعرّفات الهندسية»).';
 }
 function table(parent,rows) { parent.replaceChildren();for(const row of rows){const tr=el('tr',null,parent);row.forEach((v,i)=>el(i?'td':'th',value(v),tr));} }
 function showComparison(data) {

@@ -845,6 +845,24 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                        "اجعل مجموع مساحات مستطيلات الفراغات في جميع الأدوار المشغولة مساويًا للمساحة المستهدفة. احسب كل دور متكرر واستبعد السطح غير المشغول. "
                        "ساحات الشاحنات والمواقف والدوران الخارجي والتوسع المستقبلي عناصر موقع خارجية وليست غرفًا داخلية. "
                        "لا تخترع setbacks أو أبعاد حريق أو اشتراطات غير معطاة.")
+        # QA 2026-12-08 (FE-3): the court the brief's trucks need, its street side and
+        # the setbacks it states reach the planner; place_for_truck_court keeps them.
+        import warehouse_planning as WP
+        truck = WP.trucks(brief)
+        street = WP.street_side(brief)
+        setback_rows = [r for r in requirements if isinstance(r, dict) and r.get('metric') == 'stated_setback_m']
+        if not setback_rows:
+            import acs_brief_check as BRIEF_CHECK
+            setback_rows = [r for r in BRIEF_CHECK.extract(brief) if r.get('metric') == 'stated_setback_m']
+        setbacks = WP.side_setbacks(setback_rows, street)
+        prompt += ("\nساحة الشاحنات: الشاحنة التصميمية " + truck['name'] + "؛ اترك أمام كل واجهة أرصفة ساحة داخل الأرض "
+                   "بعمق " + WP._fmt(truck['court']) + " م، ولا تضع الأرصفة على حد الأرض أو على خط الشارع.")
+        if street:
+            prompt += " الشارع من الجهة " + WP.SIDE_AR[street] + "."
+        if setbacks:
+            prompt += (" الارتدادات المذكورة: " + "، ".join("من الجهة " + WP.SIDE_AR[e] + " " + WP._fmt(v) + " م"
+                                                          for e, v in sorted(setbacks.items(), key=lambda i: WP.EDGES.index(i[0])))
+                       + "؛ لا تضع غرفًا داخلها.")
     # One villa or house: the livable-villa rules and the confirmed villa program
     # (step 01 villa fields) join the prompt and the planning policy. Apartment
     # buildings keep exactly their prompt and policy.
@@ -954,8 +972,11 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # Free, deterministic and disclosed: exact dock doors on the dock
                 # zones' exterior walls, then one shift that keeps a truck court.
                 result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents)
-                result['building'], moved = WP.place_for_truck_court(result['building'], requirements)
-                WP.disclose(result['building'], notes + moved)
+                result['building'], moved = WP.place_for_truck_court(result['building'], requirements,
+                                                                     setbacks, truck['court'])
+                # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
+                result['building'], opened = WP.place_openings(result['building'])
+                WP.disclose(result['building'], notes + moved + opened)
         emit("REVIEW",provider_calls=budget["used"])
     candidate = result["building"]
     land = [confirmed.get(k) for k in ("site_width_m", "site_depth_m")]
