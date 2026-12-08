@@ -14,10 +14,14 @@
 # Round 5: the sheets' north marker (render/north-marker.mjs) for the views from above. Like
 # frame-bounds, the visitor's route imports it statically (ui/workspace-ui-wiring.js); it is
 # declared here only.
+# Real furniture (render/furniture-models.mjs: the Poly Haven pieces that stand in for some of the
+# staging's drawn shapes) is part of the staging: staging.mjs imports it, so both routes carry it,
+# before the staging. It imports three's glTF reader only when the pieces are asked for.
 render/frame-bounds.mjs
 render/north-marker.mjs
 render/realism.mjs
 render/staging-plan.mjs
+render/furniture-models.mjs
 render/staging.mjs
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
