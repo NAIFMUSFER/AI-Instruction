@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {arabicOrdinal, floorLabel, planRoomName, roomNameFromId} from '../../public/app/core/plan-labels.mjs';
+import {arabicOrdinal, floorLabel, planRoomName, roomNameFromId, spaceName} from '../../public/app/core/plan-labels.mjs';
 
 // Owner-facing names for saved rooms and floors (UX audit M5/m6): no internal ids,
 // ordinal Arabic floors.
@@ -126,3 +126,7 @@ console.log('PASS room names from the review packet, roof decks and generated id
   assert.equal(roofName(level(5, [], 'roof'), all), null);
   console.log('PASS a building roofed at several heights names each roof by what it covers');
 }
+
+// Review 06: the local warehouse's forklift parking zone, read by its id, has its Arabic name.
+assert.equal(spaceName('', 'forklift_parking', 'charging'), 'مواقف الرافعات');
+console.log('PASS the forklift parking zone is named in Arabic');
