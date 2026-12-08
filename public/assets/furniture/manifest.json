@@ -1,0 +1,198 @@
+{
+ "version": "acs-furniture/1",
+ "note": "Presentation only. Poly Haven models, CC0-1.0 (https://polyhaven.com/license); prepared by tools/build_furniture_models.py. Not part of any design or its files.",
+ "pieces": [
+  {
+   "name": "armchair",
+   "path": "assets/furniture/armchair.glb",
+   "bytes": 126048,
+   "sha256": "cec5265620699b57401c7335b142b3fdf19ad6a50183afd70d6b28f6a3d4c7d4",
+   "triangles": 4458,
+   "stands_for": "armchair (and a sofa under 1.3 m)",
+   "source": {
+    "site": "Poly Haven",
+    "asset": "modern_arm_chair_01",
+    "url": "https://polyhaven.com/a/modern_arm_chair_01",
+    "authors": [
+     "Vibrant Nordic"
+    ],
+    "license": "CC0-1.0",
+    "taken": "1k glTF"
+   },
+   "recipe": {
+    "ratio": 0.5,
+    "error": 0.01,
+    "texture": 256,
+    "normal": true
+   }
+  },
+  {
+   "name": "dining_chair",
+   "path": "assets/furniture/dining_chair.glb",
+   "bytes": 107856,
+   "sha256": "f59a2b2f37edf74bde69662d33538944e58abc2844014cb2556ac64097f5df0b",
+   "triangles": 4401,
+   "stands_for": "chair",
+   "source": {
+    "site": "Poly Haven",
+    "asset": "dining_chair_02",
+    "url": "https://polyhaven.com/a/dining_chair_02",
+    "authors": [
+     "James Ray Cock"
+    ],
+    "license": "CC0-1.0",
+    "taken": "1k glTF"
+   },
+   "recipe": {
+    "ratio": 0.2,
+    "error": 0.01,
+    "texture": 256,
+    "normal": true
+   }
+  },
+  {
+   "name": "coffee_long",
+   "path": "assets/furniture/coffee_long.glb",
+   "bytes": 144020,
+   "sha256": "b5a23f823ebb6ee90027d50570b7bc61cba22b9cdff40f701b1b774053b5a67f",
+   "triangles": 4504,
+   "stands_for": "coffee table, oblong",
+   "source": {
+    "site": "Poly Haven",
+    "asset": "modern_coffee_table_01",
+    "url": "https://polyhaven.com/a/modern_coffee_table_01",
+    "authors": [
+     "Amin"
+    ],
+    "license": "CC0-1.0",
+    "taken": "1k glTF"
+   },
+   "recipe": {
+    "ratio": 1,
+    "error": 0.01,
+    "texture": 512,
+    "normal": true
+   }
+  },
+  {
+   "name": "coffee_round",
+   "path": "assets/furniture/coffee_round.glb",
+   "bytes": 137200,
+   "sha256": "1b96b04cfeb3d0743e97430965f2e926b9048e3652cae10c5e04d9f7bba960e1",
+   "triangles": 3235,
+   "stands_for": "coffee table, near square",
+   "source": {
+    "site": "Poly Haven",
+    "asset": "coffee_table_round_01",
+    "url": "https://polyhaven.com/a/coffee_table_round_01",
+    "authors": [
+     "Ulan Cabanilla"
+    ],
+    "license": "CC0-1.0",
+    "taken": "1k glTF"
+   },
+   "recipe": {
+    "ratio": 0.8,
+    "error": 0.01,
+    "texture": 512,
+    "normal": true
+   }
+  },
+  {
+   "name": "side_table",
+   "path": "assets/furniture/side_table.glb",
+   "bytes": 97616,
+   "sha256": "f89b61f1e8b776e38233d64b4d4528e7522815573d1e7a79c61b1746e6a03788",
+   "triangles": 2756,
+   "stands_for": "nightstand",
+   "source": {
+    "site": "Poly Haven",
+    "asset": "side_table_01",
+    "url": "https://polyhaven.com/a/side_table_01",
+    "authors": [
+     "James Ray Cock"
+    ],
+    "license": "CC0-1.0",
+    "taken": "1k glTF"
+   },
+   "recipe": {
+    "ratio": 1,
+    "error": 0.01,
+    "texture": 256,
+    "normal": false
+   }
+  },
+  {
+   "name": "pendant",
+   "path": "assets/furniture/pendant.glb",
+   "bytes": 66408,
+   "sha256": "81a2e8c6c2e1174fbfd3d0db83a70eb3fff40976e5cde7a95b623b6440c32737",
+   "triangles": 2929,
+   "stands_for": "pendant over a dining table",
+   "source": {
+    "site": "Poly Haven",
+    "asset": "modern_ceiling_lamp_01",
+    "url": "https://polyhaven.com/a/modern_ceiling_lamp_01",
+    "authors": [
+     "James Ray Cock"
+    ],
+    "license": "CC0-1.0",
+    "taken": "1k glTF"
+   },
+   "recipe": {
+    "ratio": 0.5,
+    "error": 0.01,
+    "texture": 256,
+    "normal": false
+   }
+  },
+  {
+   "name": "plant_tall",
+   "path": "assets/furniture/plant_tall.glb",
+   "bytes": 296084,
+   "sha256": "6a4e2766ceebf91d687e955c8e529f5e5084931a672a6758d29b8d5ea22ab0b0",
+   "triangles": 8375,
+   "stands_for": "plant, floor standing",
+   "source": {
+    "site": "Poly Haven",
+    "asset": "potted_plant_02",
+    "url": "https://polyhaven.com/a/potted_plant_02",
+    "authors": [
+     "Rico Cilliers"
+    ],
+    "license": "CC0-1.0",
+    "taken": "1k glTF"
+   },
+   "recipe": {
+    "ratio": 0.12,
+    "error": 0.02,
+    "texture": 512,
+    "normal": false
+   }
+  },
+  {
+   "name": "plant_small",
+   "path": "assets/furniture/plant_small.glb",
+   "bytes": 95272,
+   "sha256": "6a16335dff56190f9797026ccd11911f77b8aad0f9ff0fa3448bdcc80c446cd4",
+   "triangles": 3568,
+   "stands_for": "plant, small",
+   "source": {
+    "site": "Poly Haven",
+    "asset": "potted_plant_04",
+    "url": "https://polyhaven.com/a/potted_plant_04",
+    "authors": [
+     "James Ray Cock"
+    ],
+    "license": "CC0-1.0",
+    "taken": "1k glTF"
+   },
+   "recipe": {
+    "ratio": 0.4,
+    "error": 0.01,
+    "texture": 256,
+    "normal": false
+   }
+  }
+ ]
+}

@@ -6,8 +6,11 @@
 //
 // Cost: all the pieces of one storey that share a surface are ONE mesh (vertex colours carry
 // the tones), so a furnished storey adds about a dozen draw calls whatever its room count.
-// The module imports three.js alone and draws every shape itself.
+// The module imports three.js alone and draws every shape itself; where the page has fetched
+// real pieces (render/furniture-models.mjs) and passes them as `models`, a piece stands in for
+// the drawn shape of some items, in the same place and box (one instanced mesh per piece part).
 import * as THREE from 'three';
+import {modelFor,fitScale,plantScale,piecesFor,pendantGlobes} from './furniture-models.mjs';
 
 export const STAGING_VERSION='acs-staging/1';
 
@@ -770,22 +773,69 @@ function makeMaterials(clippingPlanes){
   return m;
 }
 
+// ------------------------------------------------------------------ pieces ----
+// Pieces whose long side may be turned to lie along their item's (a table has no front).
+const TURNABLE=new Set(['coffee_long','coffee_round','side_table']);
+const PENDANT_LOW=1.55;   // the bottom of a hung shade over a table, as the drawn one (1.62) less its rim
+let _pm,_ps,_pt;   // made with the first piece placed, as the pen's scratch values are
+// Places `piece` for `item` with pen P; returns the piece's height there, or null (nothing placed).
+function placePiece(P,item,C,piece,record){
+  if(!_pm){_pm=new THREE.Matrix4();_ps=new THREE.Matrix4();_pt=new THREE.Matrix4();}
+  const name=piece.name;
+  if(name==='pendant'){
+    const top=item.y,n=pendantGlobes(item),h=piece.size[1];
+    if(!(top>PENDANT_LOW+h))return null;
+    for(let k=0;k<n;k++){
+      const x=(k-(n-1)/2)*(item.w/2.2);
+      record(_pm.copy(P.base).multiply(_pt.makeTranslation(x,PENDANT_LOW,0)));
+      P.cyl('metal',C.black,x,PENDANT_LOW+h,0,.004,.004,top-PENDANT_LOW-h,4);
+    }
+    P.cyl('metal',C.black,0,top-.02,0,.06,.06,.02,8);P.glow(0,0,1.5,[.6,.46,.27],.8);
+    return h;
+  }
+  let size=piece.size,turn=false;
+  if(TURNABLE.has(name)&&(size[2]>size[0])!==(item.d>item.w)){size=[size[2],size[1],size[0]];turn=true;}
+  const s=name.startsWith('plant')?plantScale(size,item.w,item.d,item.h):fitScale(size,item.w,item.d,{h:item.h});
+  if(!s.every(v=>v>0&&Number.isFinite(v)))return null;
+  _pm.copy(P.base);
+  if(turn)_pm.multiply(_pt.makeRotationY(Math.PI/2)).multiply(_ps.makeScale(s[2],s[1],s[0]));
+  else _pm.multiply(_ps.makeScale(s[0],s[1],s[2]));
+  record(_pm);
+  const h=size[1]*s[1];
+  if(item.kind==='nightstand'&&item.lamp)tableLamp(P,C,0,h,-.02);
+  return h;
+}
+
 // ------------------------------------------------------------------ build ----
 // plan: the result of stageBuilding() — {rooms:[{room:{id,level,x,y,z,w,d,h},items}], site}.
 // Returns the group to add to a scene (never to the model), one child group per storey:
 //   group.children[n].userData.floor === 'F<level index>'  (the site's is 'SITE')
 //   meshes with userData.ceiling hang from the ceiling (hide them when the ceiling is cut away)
-export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ_STAGING',scheme:schemeName='warm'}={}){
+// models: optional Map of real pieces (furniture-models.mjs furnitureFor); the kinds drawn are those
+// within the set's triangle budget at its detail (piecesFor), whatever the Map holds.
+export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ_STAGING',scheme:schemeName='warm',models=null}={}){
   const mark=o=>{o.userData.presentationOnly=true;o.userData.presentation_context=true;o.userData.staging=true;return o;};
   const materials=makeMaterials(clippingPlanes),group=mark(new THREE.Group());group.name=name;
   const scheme=SCHEMES.find(s=>s.name===schemeName)||SCHEMES[0],colliders=[],levels=new Map();
-  const stats={items:0,triangles:0,meshes:0,skipped:{}};
+  const stats={items:0,triangles:0,meshes:0,skipped:{},pieces:0};
+  const chosen=models&&models.size?piecesFor(plan,Object.fromEntries([...models].map(([n,p])=>[n,p.triangles])),detail):new Set();
+  const usePieces=chosen.size>0,placed=new Map(),pieceMaterials=new Map(),glowing=[];
   const colours=rng=>{const C=palette(scheme,rng);C.shade=mul(C.paint,.42);C.office=rgb('#3a3d42');return C;};
   const levelGroup=(key,elevation)=>{
     let l=levels.get(key);
     if(!l){const g=mark(new THREE.Group());g.name=`${name}|${key}`;g.userData.floor=key;g.userData.elevation=elevation;l={group:g,floor:new Batch(),ceiling:new Batch()};
       l.pf=new Pen(l.floor,detail);l.pc=new Pen(l.ceiling,detail);levels.set(key,l);}
     return l;
+  };
+  // a real piece in an item's place where one was given for its kind; else its drawn shape
+  const piece=(P,item,C,key)=>{
+    if(!usePieces)return false;
+    const want=modelFor(item),found=want&&chosen.has(want)&&models.get(want);
+    if(!found)return false;
+    const at=`${key}|${item.ceiling?1:0}|${found.name}`;
+    const h=placePiece(P,item,C,found,m=>{let e=placed.get(at);if(!e){e={key,ceiling:!!item.ceiling,piece:found,matrices:[]};placed.set(at,e);}e.matrices.push(m.clone());});
+    if(h===null)return false;
+    stats.items++;stats.pieces++;return true;
   };
   const draw=(P,item,C,rng)=>{
     const fn=BUILD[item.kind];
@@ -798,7 +848,7 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
     l.pf.clip=l.pc.clip=[room.x,room.z,room.w,room.d].every(Number.isFinite)?[room.x,room.z,room.x+room.w,room.z+room.d]:null;
     for(const item of entry.items){
       const P=item.ceiling?l.pc:l.pf;P.at(room.x+item.x,room.y,room.z+item.z,item.rot||0);
-      if(!draw(P,item,C,rng))continue;
+      if(!piece(P,item,C,'F'+room.level)&&!draw(P,item,C,rng))continue;
       if(!item.soft&&!item.wall&&!item.ceiling&&item.w&&item.d){
         const quarter=Math.abs(Math.sin(item.rot||0))>.7,hx=(quarter?item.d:item.w)/2,hz=(quarter?item.w:item.d)/2,x=room.x+item.x,z=room.z+item.z;
         colliders.push({floor:'F'+room.level,kind:item.kind,rot:item.rot||0,minX:x-hx,maxX:x+hx,minZ:z-hz,maxZ:z+hz,minY:room.y,maxY:room.y+(item.h||1)});
@@ -812,8 +862,33 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
   for(const[key,l]of levels){
     for(const mesh of l.floor.meshes(materials,`${name}|${key}`,mark))l.group.add(mesh);
     for(const mesh of l.ceiling.meshes(materials,`${name}|${key}|CEILING`,mark)){mesh.userData.ceiling=true;l.group.add(mesh);}
+    for(const e of placed.values()){
+      if(e.key!==key)continue;
+      for(const [k,part] of e.piece.parts.entries()){
+        const mesh=new THREE.InstancedMesh(part.geometry,pieceMaterial(part.material,e.piece.name),e.matrices.length);
+        e.matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.instanceMatrix.needsUpdate=true;
+        mesh.computeBoundingBox();mesh.computeBoundingSphere();
+        mesh.name=`${name}|${key}|PIECE|${e.piece.name}|${k}`;mesh.castShadow=mesh.receiveShadow=true;
+        mark(mesh);mesh.userData.surface='piece';mesh.userData.piece=e.piece.name;if(e.ceiling)mesh.userData.ceiling=true;
+        mesh.userData.triangles=e.matrices.length*(part.geometry.index?part.geometry.index.count:part.geometry.attributes.position.count)/3;
+        l.group.add(mesh);
+      }
+    }
     for(const mesh of l.group.children){stats.triangles+=mesh.userData.triangles;stats.meshes++;}
     group.add(l.group);l.floor=l.ceiling=l.pf=l.pc=null;
+  }
+  // each staging has its own copies of a piece's materials (its clipping planes, its night);
+  // the textures and the geometry belong to the loaded piece and are never disposed here
+  function pieceMaterial(source,pieceName){
+    if(Array.isArray(source))return source.map(m=>pieceMaterial(m,pieceName));
+    let m=pieceMaterials.get(source);
+    if(!m){
+      m=source.clone();if(clippingPlanes){m.clippingPlanes=clippingPlanes;m.clipShadows=true;}
+      m.name='PQ_STAGING_PIECE_'+pieceName;m.userData.presentationOnly=true;
+      if(pieceName==='pendant'&&m.isMeshStandardMaterial){m.emissive=new THREE.Color(1,.86,.62);m.emissiveMap=m.map||null;m.emissiveIntensity=0;glowing.push(m);}
+      pieceMaterials.set(source,m);
+    }
+    return m;
   }
   const lightOff=rgb(COMMON.lightOff),lightOn=rgb(COMMON.light);
   let night=0,pools=false;
@@ -826,12 +901,14 @@ export function createStaging(plan,{seed=1,detail=1,clippingPlanes=null,name='PQ
       // glow colours are stored "off"; the material's own colour lifts them to "on"
       const k=1+night*(lightOn[0]/lightOff[0]-1)*1.2;materials.glow.color.setRGB(k,k*(1-night*.04),k*(1-night*.14));
       materials.pool.opacity=night;pools=night>.02;materials.wash.opacity=.6+.4*night;
+      for(const m of glowing)m.emissiveIntensity=night*.9;
       group.traverse(o=>{if(o.isMesh&&o.userData.surface==='pool')o.visible=pools&&o.userData.shown!==false;});
       return night;
     },
     night:()=>night,
     dispose(){
-      group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});for(const mat of Object.values(materials))mat.dispose();
+      group.traverse(o=>{if(!o.isMesh)return;if(o.isInstancedMesh)o.dispose();if(!o.geometry.userData.sharedFurniture)o.geometry.dispose();});
+      for(const mat of Object.values(materials))mat.dispose();for(const mat of pieceMaterials.values())mat.dispose();pieceMaterials.clear();
       group.removeFromParent();group.clear();levels.clear();colliders.length=0;
     },
   };

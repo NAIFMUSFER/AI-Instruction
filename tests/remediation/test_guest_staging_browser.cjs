@@ -6,7 +6,9 @@
 //  - the pieces the design itself holds are drawn once (their plain boxes step aside);
 //  - «إخفاء الأثاث» takes all of it away and brings the model's own pieces back, and the note
 //    says the furniture is not part of the design;
-//  - a ceiling is drawn only under a whole building: an opened storey shows its rooms.
+//  - a ceiling is drawn only under a whole building: an opened storey shows its rooms;
+//  - the real pieces (Poly Haven, CC0) come after the drawn set, under the page's own CSP, and
+//    take the place of some drawn shapes: the same items, nothing else changed.
 const assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const G=require('./lib_guest_browser.cjs');
@@ -36,6 +38,15 @@ async function view(page){
  });
 }
 const ready=page=>page.waitForFunction(()=>{const s=window.ACS.stagingState?.();return s&&s.ready&&!s.pending;},null,{timeout:60000});
+const pieces=page=>page.waitForFunction(()=>window.ACS.stagingState?.().pieces>0,null,{timeout:60000});
+async function pieceMeshes(page){
+ return page.evaluate(async()=>{
+  const W=await import('/app/ui/workspace-ui-wiring.js');
+  let scene=Object.values(W.registry).flatMap(r=>r.meshes)[0];while(scene.parent)scene=scene.parent;
+  const out=[];scene.getObjectByName('PQ_GUEST_STAGING')?.traverse(o=>{if(o.isInstancedMesh)out.push({piece:o.userData.piece,count:o.count,textured:!!o.material.map,marked:!!o.userData.presentationOnly});});
+  return out;
+ });
+}
 
 (async()=>{
  const browser=await PW.launch();
@@ -46,8 +57,12 @@ const ready=page=>page.waitForFunction(()=>{const s=window.ACS.stagingState?.();
    const {page,errors}=await G.openGuest(context,ORIGIN,'?guest=1');
    await G.leaveLanding(page);
    await ready(page);
+   const before=await state(page);
+   await pieces(page);
    await page.evaluate(()=>window.ACS.guestView('interior'));   // inside the whole building, its roof on
-   const first=await state(page),drawn=await view(page);
+   const first=await state(page),drawn=await view(page),real=await pieceMeshes(page);
+   assert.equal(first.items,before.items,`${size.name}: the real pieces stand in for drawn shapes: the same ${before.items} items`);
+   assert.ok(first.pieces>=4&&real.length>=4&&real.every(m=>m.marked&&m.count>0)&&real.some(m=>m.textured),`${size.name}: real pieces are drawn, textured and marked: ${JSON.stringify(real)}`);
    assert.ok(first.on&&first.items>100&&first.triangles>10000,`${size.name}: the example building is furnished: ${JSON.stringify(first)}`);
    assert.ok(first.meshes<=90,`${size.name}: furniture is batched into few meshes: ${first.meshes}`);
    assert.equal(first.scheme,'warm');
@@ -85,10 +100,12 @@ const ready=page=>page.waitForFunction(()=>{const s=window.ACS.stagingState?.();
     return {state:window.ACS.stagingState(),inScene:!!scene.getObjectByName('PQ_GUEST_STAGING')};
    });
    assert.ok(pending.state.pending&&!pending.state.ready&&!pending.inScene,`${size.name}: furniture is built after the model's first frames: ${JSON.stringify(pending)}`);
-   await ready(page);
-   assert.equal((await state(page)).items,first.items,`${size.name}: the same model is furnished the same way`);
+   await ready(page);await pieces(page);
+   const again=await state(page);
+   assert.equal(again.items,first.items,`${size.name}: the same model is furnished the same way`);
+   assert.equal(again.pieces,first.pieces,`${size.name}: with the same real pieces`);
    assert.deepEqual(errors,[],`${size.name}: no page errors: ${errors.join(' | ')}`);
-   console.log(`PASS ${size.name}: boxes ${drawn.objShown}->${hidden.objShown}/${hidden.objAll}; ${first.items} items, ${first.triangles} triangles in ${first.meshes} meshes; hide, show, cutaway and reload hold`);
+   console.log(`PASS ${size.name}: boxes ${drawn.objShown}->${hidden.objShown}/${hidden.objAll}; ${first.items} items (${first.pieces} real pieces), ${first.triangles} triangles in ${first.meshes} meshes; hide, show, cutaway and reload hold`);
    await context.close();
   }
  }finally{await browser.close();}
