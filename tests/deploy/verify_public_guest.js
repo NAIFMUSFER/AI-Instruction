@@ -83,6 +83,10 @@ async function run(target,{expectSha=process.env.ACS_VERIFY_EXPECT_SHA||""}={}){
    const begin=stage=>progress.begin(stage,width);
    begin('fresh_context');const context=await browser.newContext({viewport:{width,height:width===393?852:900},acceptDownloads:true});
    context.setDefaultTimeout(30000);
+   // The journey steps (public/app/core/journey.mjs): this monitor sends Global Privacy
+   // Control on every page of its context, so the live site records none of its clicks as
+   // a visitor's, and a guest still makes no /v1/ request at all (forbidden stays empty).
+   await context.addInitScript(()=>Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:()=>true,configurable:true}));
    const page=await context.newPage(),forbidden=[],errors=[];let guest=true,signinChosen=false;
    page.on('pageerror',e=>errors.push(e.name));
    const origin=new URL(target).origin;

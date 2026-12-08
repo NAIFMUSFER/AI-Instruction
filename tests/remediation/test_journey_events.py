@@ -567,6 +567,22 @@ class Privacy(unittest.TestCase):
         sql = (ROOT / J.MIGRATION).read_text(encoding="utf-8")
         self.assertIn("interval '180 days'", sql, "the page's 180 days is the database's")
 
+    def test_live_monitors_send_global_privacy_control(self):
+        # Every browser check that opens the live site sends GPC, so it is never counted
+        # as a visitor; the public guest monitor sets it on its whole context, before any
+        # page, because it also forbids a guest every /v1/ request.
+        gpc = "Object.defineProperty(Navigator.prototype"
+        for rel in ("tests/production/verify_live_browser.js", "tests/deploy/verify_page_boot.js",
+                    "tests/deploy/verify_public_guest.js"):
+            source = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("'globalPrivacyControl'", source, rel)
+            self.assertIn(gpc, source, rel)
+        guest = (ROOT / "tests/deploy/verify_public_guest.js").read_text(encoding="utf-8")
+        self.assertLess(guest.index("context.addInitScript(()=>Object.defineProperty(Navigator.prototype,'globalPrivacyControl'"),
+                        guest.index("await context.newPage()"), "set before the first page opens")
+        journey = (ROOT / "public/app/core/journey.mjs").read_text(encoding="utf-8")
+        self.assertIn("n.globalPrivacyControl===true", journey, "the client reads the same signal")
+
 
 if __name__ == "__main__":
     unittest.main()
