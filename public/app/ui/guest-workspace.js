@@ -98,7 +98,12 @@ async function openGuestWorkspace() {
       <button id="guestReplaceDownload" type="button">تنزيل ملف تصميمي</button>
       <button id="guestReplaceGo" type="button">فتح المثال مكانه</button></div>
     </dialog>`;
-  document.body.append(banner);
+  // Final a11y audit FX-06: appended last, the bar seen first was reached after 36 to 41
+  // Tab presses. It is fixed in place, so where it sits in the page sets only the order:
+  // right after the skip links (the welcome card, when shown, goes before it).
+  const skipLinks = document.querySelectorAll('body > a.acs-skip');
+  if (skipLinks.length) skipLinks[skipLinks.length - 1].after(banner);
+  else document.body.prepend(banner);
   showIntro();
   fitBar(banner);
   // Mesh selection opens the canonical inspector on top of the guest scene.
@@ -959,7 +964,7 @@ function introCard() {
       <p>مصمّم ACS الذكي يرسم مخطط كل دور، ومجسّمًا ثلاثي الأبعاد تتجوّل فيه، وصورًا وملفات للتنزيل، من وصف عربي بسيط.</p>
       <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · تصميم مبدئي للدراسة، يعتمده مكتب هندسي مرخّص قبل التنفيذ.</p>
       <div class="guest-intro-actions">
-        <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1">ابدأ مجانًا</a>
+        <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1&amp;signup=1">ابدأ مجانًا</a>
         <button id="guestIntroTry" type="button">جرّب بدون حساب</button>
         <button id="guestIntroSample" type="button">تجوّل في عمارة تجريبية</button>
       </div>

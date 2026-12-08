@@ -327,13 +327,19 @@ export function roomAtTap(rooms,point,toward){
 // stand at eye height; ahead(x,z,dx,dz,far): the open distance along (dx,dz) at eye height;
 // floor: the floor under the room. Returns {eye, look, moved}.
 export const VIEW_CLEAR=.6,VIEW_OPEN=2;
+// Final UI/UX audit FU-02: «الصالة» of «إطلاق2-فيلا» still showed a flat brown over half the desktop
+// frame. The line of sight was open; a wall end beside the eye filled one side of the lens. A view
+// is open across the lens too: SIDE_SPREAD (rad) either side of its heading, SIDE_OPEN deep.
+export const SIDE_SPREAD=.45,SIDE_OPEN=1;
 export function roomViewpoint(room,eye,look,{pieces=[],ahead=()=>Infinity,floor=0,height=WALK_EYE}={}){
   const inset=Math.max(.05,Math.min(VIEW_CLEAR,room.w/2-.05,room.d/2-.05));
   const x0=room.x+inset,x1=room.x+room.w-inset,z0=room.z+inset,z1=room.z+room.d-inset;
   const need=Math.min(VIEW_OPEN,Math.hypot(room.w,room.d)/2),apart=Math.min(VIEW_CLEAR,inset);
   const gap=(x,z)=>pieces.reduce((n,c)=>Math.min(n,Math.hypot(Math.max(c.minX-x,0,x-c.maxX),Math.max(c.minZ-z,0,z-c.maxZ))),Infinity);
   const inRoom=(x,z)=>x>=x0-1e-9&&x<=x1+1e-9&&z>=z0-1e-9&&z<=z1+1e-9;
-  const open=(x,z,d)=>ahead(x,z,d.x,d.z,need)>=need-1e-9;
+  const side=Math.min(SIDE_OPEN,need);
+  const open=(x,z,d)=>ahead(x,z,d.x,d.z,need)>=need-1e-9
+    &&[SIDE_SPREAD,-SIDE_SPREAD].every(t=>{const c=Math.cos(t),n=Math.sin(t);return ahead(x,z,d.x*c-d.z*n,d.x*n+d.z*c,side)>=side-1e-9;});
   const flat=Math.hypot(look.x,look.z),heading=flat>.2?{x:look.x/flat,z:look.z/flat}:null;
   if(heading&&inRoom(eye.x,eye.z)&&gap(eye.x,eye.z)>=apart-1e-9&&open(eye.x,eye.z,heading))return {eye:{x:eye.x,y:eye.y,z:eye.z},look:{x:look.x,y:look.y,z:look.z},moved:false};
   const y=floor+height,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -1969,13 +1975,13 @@ export async function showDesignerModel(container, bytes, options={}) {
   fitShadow(sun,lightBounds,sunDir,tier.shadow);
   const camera=new THREE.PerspectiveCamera(45,1,Math.max(.05,extent/4000),extent*30);
   const shell=element('div',null,null,'cw-designer-viewer');
-  const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px';
+  const bar=element('div',null,shell,'cw-designer-viewer-bar');bar.style.cssText='display:flex;gap:6px;margin:0 0 8px';   // wrap or scroll: connected-workspace.css (FU-05)
   const stage=element('div',null,shell,'cw-designer-viewer-stage');stage.style.cssText='position:relative;width:100%;height:min(70vh,640px);border-radius:12px;overflow:hidden';
   // Round 5: «من أعلى» and the floors seen from above show the north of the designer's own
   // sheets («ش», turned as building.json's plan north says), turned with the camera.
   const northMarker=createNorthMarker(stage,{northDeg:planNorthDeg(options.building?.meta)});
   const canvas=renderer.domElement;canvas.style.cssText='width:100%;height:100%;display:block;touch-action:none';canvas.tabIndex=0;
-  canvas.setAttribute('aria-label','مجسّم المصمم ثلاثي الأبعاد');stage.append(canvas);
+  canvas.setAttribute('aria-label','مجسّم المصمم ثلاثي الأبعاد. الأسهم لتدوير العرض، زائد وناقص للتقريب، Home للمنظر العام.');stage.append(canvas);
   const controls=new OrbitControls(camera,canvas);controls.maxDistance=extent*8;controls.maxPolarAngle=Math.PI*.98;controls.enableDamping=false;
   let disposed=false,ao=null,settleTimer=0,water=null,lastInput=performance.now(),visible=true,degraded=false,still=null,walk=null;
   // The rooms' furniture (designerStaging, built after the first frames, below): shown or
@@ -2105,17 +2111,17 @@ export async function showDesignerModel(container, bytes, options={}) {
   const setRoof=shown=>{roofShown=shown;for(const roof of roofs)roof.visible=shown;};
   const floorButtons=[];
   const markFloor=active=>floorButtons.forEach(([b,key])=>b.setAttribute('aria-pressed',String(key===active)));
-  const resetLabels=()=>{if(roofButton){roofButton.textContent='إخفاء السقف';roofButton.setAttribute('aria-pressed','false');}};
+  const resetLabels=()=>{if(roofButton){roofButton.textContent='إخفاء السطح';roofButton.setAttribute('aria-pressed','false');}};
   const lookDown=box=>fit(box,new THREE.Vector3(.3,1,.6));
   button('المنظر العام',()=>{setCut(null);setRoof(true);markFloor(null);resetLabels();home();});
-  // «إخفاء السقف» always shows the inside: a separate roof is hidden; without one,
+  // «إخفاء السطح» always shows the inside: a separate roof is hidden; without one,
   // the top floor is cut at plan height.
   if(roofs.length||levels.length){
-    roofButton=button('إخفاء السقف',()=>{
+    roofButton=button('إخفاء السطح',()=>{
       const hide=roofShown&&cutAt==null;
       if(!hide){setCut(null);setRoof(true);markFloor(null);resetLabels();render();return;}
       if(roofs.length)setRoof(false);else setCut(levels[levels.length-1].floor+cutHeight);
-      roofButton.textContent='إظهار السقف';roofButton.setAttribute('aria-pressed','true');render();
+      roofButton.textContent='إظهار السطح';roofButton.setAttribute('aria-pressed','true');render();
     },false);
   }
   // The designer's own cameras (top, a forklift driver in an aisle, a dock...);
@@ -2146,7 +2152,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   // from above. Shown for buildings of two floors or more.
   let floorsRow=null;
   if(levels.length>=2){
-    const floors=floorsRow=element('div',null,shell,'cw-designer-viewer-floors');floors.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px';
+    const floors=floorsRow=element('div',null,shell,'cw-designer-viewer-floors');floors.style.cssText='display:flex;align-items:center;gap:6px;margin:0 0 8px';
     floors.setAttribute('role','group');floors.setAttribute('aria-label','الأدوار');stage.before(floors);
     element('span','الأدوار:',floors).style.cssText='font-weight:700';
     for(const level of levels){
@@ -2156,6 +2162,19 @@ export async function showDesignerModel(container, bytes, options={}) {
   }
   const resize=()=>{if(disposed||renderer.xr.isPresenting)return;const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();};
   const observer=new ResizeObserver(resize);controls.addEventListener('change',render);
+  // Final a11y audit FX-04: the canvas takes the focus but only a mouse or a finger moved it.
+  // As the approved viewer's: arrows orbit, + and - zoom, Home frames the whole; not while walking.
+  const keydown=event=>{
+    if(walk)return;
+    if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','Home'].includes(event.key))return;event.preventDefault();viewFrom=null;
+    if(event.key==='Home'){setCut(null);setRoof(true);markFloor(null);resetLabels();home();return;}
+    const offset=camera.position.clone().sub(controls.target),spherical=new THREE.Spherical().setFromVector3(offset);
+    if(event.key==='ArrowLeft')spherical.theta+=.12;if(event.key==='ArrowRight')spherical.theta-=.12;
+    if(event.key==='ArrowUp')spherical.phi=Math.max(.03,spherical.phi-.1);if(event.key==='ArrowDown')spherical.phi=Math.min(controls.maxPolarAngle,spherical.phi+.1);
+    if(event.key==='+'||event.key==='=')spherical.radius=Math.max(.05,spherical.radius*.85);if(event.key==='-')spherical.radius=Math.min(extent*8,spherical.radius/.85);
+    camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));controls.update();render();
+  };
+  canvas.addEventListener('keydown',keydown);
   // Launch round 4 (room tap): a tap on a room opened nothing here. Where the designer's
   // building.json lies over the model (plan), the first tap on a room opens its card, as on
   // the visitor's tour (createRoomCard): its name, storey, area and clear size (the visitor's
@@ -2543,7 +2562,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     if(disposed)return;still?.dispose();disposed=true;stopWalk();taps.destroy();roomCard.dispose();unmarkRoom();refiner.dispose();unbindRefine();dressing.landscape.dispose();staging?.dispose();preview.dispose();renderer.xr.getSession?.()?.end?.().catch?.(()=>{});
     if(water)cancelAnimationFrame(water);water=null;clearTimeout(settleTimer);seen?.disconnect();ao?.dispose();ao=null;
     if(usdzUrl)URL.revokeObjectURL(usdzUrl);delete container.acsDesignerViewer;delete container.acsStill;
-    observer.disconnect();controls.removeEventListener('change',render);controls.dispose();
+    observer.disconnect();controls.removeEventListener('change',render);controls.dispose();canvas.removeEventListener('keydown',keydown);
     canvas.removeEventListener('webglcontextlost',contextLost);
     surfaces.dispose();releaseObject(scene);sky.dispose();scene.environment=null;scene.background=null;renderer.renderLists.dispose();renderer.dispose();
     if(container.contains(shell))shell.remove();

@@ -273,7 +273,8 @@ async function run(browser,size){
  const text=await intro.textContent();
  for(const words of ['مخطط كل دور','ثلاثي الأبعاد','مجاني خلال الإطلاق التجريبي','مكتب هندسي مرخّص'])
   assert.ok(text.includes(words),size.name+': the card says '+words);
- assert.equal(await page.locator('#guestIntroStart').getAttribute('href'),'/?signin=1');
+ // Final UI/UX audit FU-03: «ابدأ مجانًا» asks for the new-account card, not sign-in.
+ assert.equal(await page.locator('#guestIntroStart').getAttribute('href'),'/?signin=1&signup=1');
  // «دخول» is in the bar wherever the labels still fit beside it (always on a
  // desktop); otherwise it stays in «•••». It never cuts a label.
  if(!size.isMobile)assert.equal(await page.locator('#guestSigninTop').isVisible(),true,size.name+': «دخول» is visible without opening «•••»');

@@ -85,14 +85,14 @@
       <div id="acsAuthEmailBox" class="auth-email" hidden>
         <div id="acsAuthNameField" hidden><label for="lgName">الاسم</label><input id="lgName" autocomplete="name" maxlength="160" placeholder="اسمك" /></div>
         <div id="acsAuthCredentials">
-          <div id="acsAuthEmailField"><label for="lgEmail">البريد الإلكتروني</label><input id="lgEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="320" dir="ltr" placeholder="you@example.com" /></div>
+          <div id="acsAuthEmailField"><label for="lgEmail">البريد الإلكتروني</label><input aria-describedby="acsAuthStatus" id="lgEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="320" dir="ltr" placeholder="you@example.com" /></div>
           <div id="acsAuthPasswordField">
           <label for="lgPassword">كلمة المرور</label>
           <div class="auth-password"><input id="lgPassword" type="password" autocomplete="current-password" maxlength="256" aria-describedby="acsAuthStatus" placeholder="كلمة المرور" /><button id="acsPasswordToggle" class="auth-text-button" type="button" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></div>
           </div>
-          <div id="acsAuthConfirmField" hidden><label for="lgPasswordConfirm">تأكيد كلمة المرور الجديدة</label><input id="lgPasswordConfirm" type="password" autocomplete="new-password" maxlength="256" /></div>
+          <div id="acsAuthConfirmField" hidden><label for="lgPasswordConfirm">تأكيد كلمة المرور الجديدة</label><input aria-describedby="acsAuthStatus" id="lgPasswordConfirm" type="password" autocomplete="new-password" maxlength="256" /></div>
         </div>
-        <div id="acsAuthProjectField" hidden><label for="lgProject">اسم المشروع</label><input id="lgProject" maxlength="200" placeholder="مثال: بيتي في الرياض" /></div>
+        <div id="acsAuthProjectField" hidden><label for="lgProject">اسم المشروع</label><input aria-describedby="acsAuthStatus" id="lgProject" maxlength="200" placeholder="مثال: بيتي في الرياض" /></div>
         <button id="lgGo" type="submit">تسجيل الدخول</button>
         <div class="auth-help"><button id="acsAuthRecover" class="auth-text-button" type="button">نسيت كلمة المرور؟</button><button id="acsAuthResend" class="auth-text-button" type="button">إعادة إرسال رسالة التأكيد</button></div>
         <button id="lgSignup" class="auth-switch" type="button">إنشاء حساب جديد</button>

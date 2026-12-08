@@ -443,7 +443,8 @@ export function attachPhotoreal(host,{projectId,revisionId=null,source='approved
   let preferred=switchSource&&MODEL_NAMES[switchSource.preferred]?switchSource.preferred:source;
   const sourceButton=switchSource?el('button','',bar,'pr-source'):null;
   const showSource=()=>{if(!sourceButton)return;sourceButton.textContent='الالتقاط من: '+MODEL_NAMES[preferred];
-    sourceButton.setAttribute('aria-label','الصور الواقعية تُلتقط من '+MODEL_NAMES[preferred]+'؛ اضغط للالتقاط من '+MODEL_NAMES[preferred==='approved'?'designer':'approved']);};
+    // Final a11y audit FX-19: the name a voice user says is the one on the button, so it starts with it.
+    sourceButton.setAttribute('aria-label','الالتقاط من: '+MODEL_NAMES[preferred]+'. اضغط للالتقاط من '+MODEL_NAMES[preferred==='approved'?'designer':'approved']);};
   if(sourceButton){sourceButton.type='button';showSource();
     sourceButton.addEventListener('click',()=>{preferred=preferred==='approved'?'designer':'approved';switchSource.choose?.(preferred);showSource();});}
   const note=el('p','',bar,'pr-note');note.setAttribute('role','status');note.setAttribute('aria-live','polite');

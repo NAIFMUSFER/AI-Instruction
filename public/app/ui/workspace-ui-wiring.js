@@ -486,13 +486,15 @@ function setModel(data){
   }
   let n=0; model.traverse(o=>{if(o.isMesh)n++});
   const localCounts=localModelCounts(data),nz=localCounts.occupied_rooms;
+  // Final UI/UX audit FU-20: a count agrees with its noun (٢ dual, ٣–١٠ plural, otherwise singular).
+  const arCount=(k,one,two,few)=>{const r=k%100;return k+' '+(k===2?two:r>=3&&r<=10?few:one);};
   const roofCountLabel=localCounts.roof_levels?` · ${localCounts.roof_levels} سطح غير مشغول`:'';
   /* KI-26/F-46 · «تم التوليد ✓» كانت تُكتب مهما سقط من النموذج. setModel هو
      المسار المشترك (خادم · مثال · مستودع محلي · استيراد)، فالصدق يبدأ هنا. */
   let _sum=null; try{ _sum=acsCompileSummary(); }catch(e){ _sum=null; }
   const _deg=!!(_sum&&_sum.degraded);
   statusEl.textContent=(_deg?'⚠ بُني ناقصاً  ':window.ACS?.memberStudio?'مجسّم نسختك ✓  ':'تم التوليد ✓  ')
-    +`${n} عنصر · ${nz} منطقة/غرفة · ${Object.keys(registry).length} طبقة · ${localCounts.occupied_levels} دور مشغول`+roofCountLabel
+    +`${arCount(n,'عنصر','عنصران','عناصر')} · ${arCount(nz,'منطقة/غرفة','منطقتان/غرفتان','مناطق/غرف')} · ${arCount(Object.keys(registry).length,'طبقة','طبقتان','طبقات')} · ${arCount(localCounts.occupied_levels,'دور مشغول','دوران مشغولان','أدوار مشغولة')}`+roofCountLabel
     +(_deg?(' — سقط: '+(_sum.degradation_reasons||[]).join(' · ')):'');
   const statEl=document.getElementById('statCount');
   if(statEl) statEl.innerHTML=`<b>${n}</b> عنصر ثلاثي الأبعاد مبنيّ من <b>${nz}</b> منطقة مشغولة في الأدوار.`+roofCountLabel
@@ -962,6 +964,7 @@ function quickColourControls(o){
   });
   const cst=document.createElement('input'); cst.type='color'; cst.value='#22c55e';
   cst.className='acs-swatch-btn';
+  cst.setAttribute('aria-label','لون آخر'); cst.title='لون آخر';   // final UI/UX audit FU-15
   cst.oninput=()=>{ statusEl.textContent=applyFinish(tag,surf,cst.value,o); };
   bar.appendChild(cst);
   return [wrap,bar];

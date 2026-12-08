@@ -131,7 +131,7 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   assert.equal(t.node('cwToDesigner').hidden,false,'the full designer is offered');
   assert.equal(t.context.failedJob,null,'no job id is kept for a resume');assert.equal(t.context.failedCalls,8);
   const shown=t.statuses.at(-1)[1];
-  assert.ok(shown.includes('تصميم كامل بالذكاء')&&shown.includes('لم تُحفظ نسخة جديدة'),shown);
+  assert.ok(shown.includes('«صمّم المشروع بالكامل»')&&shown.includes('لم تُحفظ نسخة جديدة'),shown);
   assert.equal(shown.split('لم تُحفظ نسخة جديدة').length,2,'the outcome is said once');
   assert.ok(!rawCode.test(shown),'no raw code: '+shown);
   assert.deepEqual(paid(t.requests),[],'nothing is requested');
@@ -139,7 +139,7 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   u.context.state={head:null,designer_enabled:false};
   await u.context.handleJob(beyond);
   assert.equal(u.node('cwToDesigner').hidden,true,'an account without the designer is not offered it');
-  assert.ok(!u.statuses.at(-1)[1].includes('تصميم كامل بالذكاء'));
+  assert.ok(!u.statuses.at(-1)[1].includes('«صمّم المشروع بالكامل»'));
   console.log('PASS: a project beyond the quick generator offers the full designer, not a dead-end resume');
 }
 {

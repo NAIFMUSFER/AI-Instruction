@@ -511,12 +511,18 @@ if(bc) bc.onmessage=ev=>{
   if(ev&&ev.data&&ev.data.type==='HELLO') tabSend('HEARTBEAT');
   paintTabs(); };
 function tabOwnership(){ return T.concurrency.tabOwner(tState,'default',Date.now()); }
+const tabsPainted=new WeakMap();
 function paintTabs(){
   const el=$('acsTabState'); if(!el) return;
   const o=tabOwnership();
-  el.setAttribute('data-acs-tabs', o.code);
-  el.innerHTML='<span class="ar" lang="ar">'+escT(o.ar)+'</span>'
+  // Final a11y audit FX-05: rewritten on every heartbeat, the status was read out again every
+  // 5 s. It is written only when what it says changes.
+  const html='<span class="ar" lang="ar">'+escT(o.ar)+'</span>'
     +'<span class="en" lang="en" dir="ltr">'+escT(o.en)+'</span>';
+  el.setAttribute('data-acs-tabs', o.code);
+  if(tabsPainted.get(el)===html) return;
+  tabsPainted.set(el,html);
+  el.innerHTML=html;
 }
 window.ACS.tabs=()=>({self:TAB_ID, owner:tabOwnership(),
   channel:bc?'BroadcastChannel':'UNAVAILABLE',
