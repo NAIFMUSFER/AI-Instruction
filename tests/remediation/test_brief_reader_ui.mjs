@@ -47,7 +47,8 @@ await check('free reader: the owner brief now yields plot, depth and floors with
   // Its room sizes are read as well (owner launch test 2026-12-02, A-1); the plot and floors as before.
   assert.deepEqual(a.candidates.filter(c => c.metric !== 'stated_room_size_m').map(c => [c.metric, c.expected, c.evidence]),
     [['level_count', 3, 'أرضي وأول وثانٍ'], ['site_width_m', 20, 'عرض الواجهة الشمالية ٢٠ م'], ['site_depth_m', 25, 'عمق الأرض ٢٥ م']]);
-  assert.equal(a.candidates.filter(c => c.metric === 'stated_room_size_m').length, 12);
+  // «السفرة ٣ × ٣٫٤» is a dining room's own size since the Saudi dining words (launch batch, 2026-12-08): 13.
+  assert.equal(a.candidates.filter(c => c.metric === 'stated_room_size_m').length, 13);
   for (const c of a.candidates) assert.equal(Array.from(BRIEF).slice(c.source_span.start, c.source_span.end).join(''), c.evidence);
   assert.deepEqual(a.site_area_m2, {value: 500, evidence: 'أرض مستطيلة مساحتها ٥٠٠ م²', matches: true});
   // Two specific questions instead of six generic ones: the approximate block and a per-floor count.
