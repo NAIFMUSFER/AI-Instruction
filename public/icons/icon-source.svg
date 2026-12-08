@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect id="bg" width="512" height="512" rx="0" fill="#1f5c4a"/>
+  <g fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M118 222 L256 114 L394 222"/>
+    <path d="M158 202 V344 H354 V202"/>
+  </g>
+  <rect x="230" y="262" width="52" height="82" rx="6" fill="#ffffff"/>
+  <rect x="184" y="236" width="34" height="34" rx="4" fill="#a7dcc6"/>
+  <rect x="294" y="236" width="34" height="34" rx="4" fill="#a7dcc6"/>
+  <text x="256" y="424" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="700" font-size="70" letter-spacing="8" fill="#ffffff">ACS</text>
+</svg>

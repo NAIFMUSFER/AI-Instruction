@@ -1050,6 +1050,7 @@ jobs:
             tests/remediation/test_guest_workspace.cjs \
             tests/remediation/test_guest_dxf_import.cjs \
             tests/remediation/test_guest_intro.cjs \
+            tests/remediation/test_pwa_install.cjs \
             tests/remediation/test_free_draft_honesty_browser.cjs \
             tests/remediation/test_guest_walk.cjs \
             tests/remediation/test_guest_staging_browser.cjs \

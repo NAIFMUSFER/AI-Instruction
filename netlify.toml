@@ -102,3 +102,11 @@
     Content-Type = "model/vnd.usdz+zip"
     Content-Disposition = "inline"
     Cache-Control = "public, max-age=0, must-revalidate"
+
+# تثبيت الموقع على الشاشة الرئيسية (PWA، 2026-12-08): نوع ملف manifest كما تطلبه
+# المتصفحات، ويُعاد التحقّق منه كل مرة فيصل أي تعديل للأيقونة أو الاسم مباشرة.
+[[headers]]
+  for = '/manifest.webmanifest'
+  [headers.values]
+    Content-Type = "application/manifest+json; charset=utf-8"
+    Cache-Control = "public, max-age=0, must-revalidate"

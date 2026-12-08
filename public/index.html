@@ -17,9 +17,17 @@
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="مجسّم عمارة سكنية من ثلاثة أدوار صمّمه ACS، وبجانبه: صِف مبناك بكلماتك، ونصمّمه لك" />
 <meta name="twitter:card" content="summary_large_image" />
-<!-- أيقونة مضمّنة (data:) — تمنع طلب /favicon.ico التلقائي الذي يعيد 404 في الكونسول.
-     بلا ملف إضافي وبلا طلب شبكة؛ img-src في CSP يسمح بـ data: أصلاً. -->
-<link rel="icon" href="data:," />
+<!-- أيقونة الموقع وتثبيته على الشاشة الرئيسية (PWA، 2026-12-08): ملف manifest
+     وأيقونات حقيقية تحت /icons/ (manifest-src 'self' في CSP). لا عامل خدمة: Chrome
+     لا يشترطه للتثبيت منذ 108 على الجوال، والموقع يبقى يُحدَّث مع كل نشر.
+     صفحة الخطوات للمستخدم: /install/. -->
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<meta name="theme-color" content="#1f5c4a" />
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="ACS" />
 
 <!-- ══════════════════════════════════════════════════════════════════════
      ACS API BASE — المصدر الوحيد لعنوان الخادم في هذه الصفحة كلها.
@@ -92,7 +100,7 @@
     </form>
     <div class="auth-or" aria-hidden="true">أو</div>
     <p class="auth-guest-option"><a id="acsAuthGuestLink" href="/?guest=1">متابعة بدون حساب</a></p>
-    <p class="auth-privacy"><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a></p>
+    <p class="auth-privacy"><a href="/privacy.html" target="_blank" rel="noopener">الخصوصية وحفظ البيانات</a> · <a href="/install/">ثبّت التطبيق على جوالك</a></p>
     <noscript><p role="alert">فعّل JavaScript لاستخدام تسجيل الدخول والاستوديو.</p></noscript>
   </div>
 </div>
