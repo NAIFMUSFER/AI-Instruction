@@ -557,7 +557,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwComparison').waitFor({state:'visible'});
    const firstRevision=await page.locator('#cwRevision option').first().getAttribute('value');
    await page.locator('#cwRevision').selectOption(firstRevision);
-   await page.waitForFunction(()=>document.querySelector('#cwSemanticLockStatus')?.textContent.includes('تاريخية'));
+   await page.waitForFunction(()=>document.querySelector('#cwSemanticLockStatus')?.textContent.includes('نسخة سابقة للقراءة فقط'));
    assert.equal(await page.locator('#cwSemanticLockToggle').isDisabled(),true,'a historical revision must stay read only');
    assert.equal(await page.locator('#cwRoof').isDisabled(),true,'a historical revision cannot change the current roof');
    await page.waitForFunction(()=>document.querySelector('#designWorkspace').getAttribute('aria-busy')==='false');
