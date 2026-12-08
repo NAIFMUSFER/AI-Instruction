@@ -8,6 +8,8 @@ import {streetFront} from './album-views.mjs';
 // since launch round 3 (L3-8) for the designer's model; the approved model's viewer draws none.
 import {seedOf,stageBuilding} from '../render/staging-plan.mjs';
 import {createStaging} from '../render/staging.mjs';
+// 2026-12-08: the street beside the plot, on the sides the design states (presentation only).
+import {createStreetBand,sidewalkEye,statedStreets,streetBandLayout,streetNote} from '../render/street-band.mjs';
 // Launch round 4: the walks' one pace and one Esc (L4-5), the visitor's tap rule for a room's
 // card (room tap), and the clear size the card shows, as the visitor's card shows it.
 import {createTapTracker} from './tap-gesture.mjs';
@@ -1062,6 +1064,13 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const landscape=createLandscape({plants,wall:plotWall,wallBase:siteTop,wallHeight:PLOT_WALL_M,overlays,look:surfaces,group:'site',clippingPlanes:clipPlanes});
   scene.add(landscape.group);landscape.group.updateMatrixWorld(true);
   if(landscape.group.children.length)lightBounds.union(new THREE.Box3().setFromObject(landscape.group));
+  // The street beside the plot (render/street-band.mjs, owner 2026-12-08), presentation only like
+  // the planting: on the sides the design states (its plot rules, options.plotRules, else its
+  // site's streets), never on an assumed side; at the plot's level, down to the sand around it.
+  // Not in `meshes`: never selectable, counted, hashed, compared or exported.
+  const streetRows=plot?statedStreets({site:streetSite,rules:options.plotRules}):[];
+  const street=streetRows.length?createStreetBand(streetBandLayout(plot,streetRows),{level:siteTop,bottom:ground.position.y,look:surfaces,group:'site',clippingPlanes:clipPlanes}):null;
+  if(street)scene.add(street.group);
   // The first view is the building; the planting follows once its shader programs are
   // compiled in the background (where the browser compiles in parallel), so it does
   // not delay the first view.
@@ -1151,6 +1160,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   element('p','الأبعاد من الملف المعتمد. الخامات والإضاءة والسماء وأسماء الغرف وشخصا المقياس للعرض فقط ولا تدخل في التصدير. الملف لا يحدد الشمال، فالظلال ليست دراسة شمسية.',disclosure);
   element('p','«خامات واقعية» مظهر تقريبي للجص والبلاط والزجاج والماء والعشب والأرض حول المبنى، يُرسم في جهازك ولا يغيّر شكل المبنى ولا أبعاده.',disclosure);
   if(dressed)element('p','النخيل والأشجار (بالعدد الذي يذكره الموقع لكل حوض) والشجيرات والغطاء النباتي في الحدائق، وحواف الأحواض وبلاط الممرات وخطوط مواقف السيارات'+(plotWall.length?'، والسور المنخفض على حد الأرض (مفتوح عند البوابات المذكورة، وارتفاعه '+PLOT_WALL_M.toLocaleString('ar-SA')+' م)':'')+' للعرض فقط: تنسيق تقريبي يُرسم في جهازك ولا يدخل في النسخة المعتمدة ولا في التصدير ولا في الحسابات.',disclosure).dataset.acsLandscapeNote='1';
+  if(street)element('p',streetNote(street.layout.streets),disclosure).dataset.acsStreetNote='1';
   // What happens when the view rests depends on the active tier: the economy tier has no refinement.
   const refineNote=element('p','',disclosure);refineNote.dataset.acsRefineNote='1';
   const refineText=()=>{refineNote.textContent=(tier.refine?'عند توقف الحركة تتحسّن الصورة تدريجيًا في مكانها (ظلال ناعمة وإضاءة سماء أدق) على جهازك دون أي تكلفة، وتعود للعرض السريع فور الحركة.'
@@ -1242,6 +1252,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     canRun:()=>canDraw()&&!walker?.moving&&!transition,base:()=>ao?{texture:ao.render(true),linear:false}:null,
     hide:()=>[landscape.blobs,...contactLayers],onChange:()=>{telemetry.presentation.realism.refine=refiner.inspect();}});
   telemetry.presentation.realism.refine=refiner.inspect();
+  telemetry.presentation.streets=street?{...street.group.userData.acs_street_band}:{sides:[],widths:{},sources:{},junctions:[],lamps:0,triangles:0};
   telemetry.presentation.landscape={version:LANDSCAPE_VERSION,...landscape.counts,gardens:gardens.length,plot:Boolean(plot),gates:gates.length,contactShadows:contactLayers.reduce((n,layer)=>n+layer.count,0),shown:dressed};
   const unbindRefine=refineAround(shell,refiner);
   const motion=cameraFrameQueue(canDraw,()=>software||slowDevice||measuredMs>45,paint);
@@ -1450,6 +1461,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       // Fit the actual envelope from standing eye height on the entrance side.
       target=box.getCenter(new THREE.Vector3());target.y=box.min.y+1.65;
       ({position,target}=frameBounds(box,along(1,.42,0),camera.fov,camera.aspect,1.12,target));
+      // On the far sidewalk of the street it looks from, when the building is still whole from there.
+      const eye=street?sidewalkEye(street.layout,position,target,siteTop):null;if(eye)position=eye;
     }
     if(name==='interior'){
       const room=chosenRoom();if(!room){showInfo('لم يُحدّد الملف فراغًا صالحًا لكاميرا داخلية.','اختر عنصرًا أو استخدم القص.');return;}
@@ -1619,7 +1632,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   stillButton.addEventListener('click',()=>{if(!still.active)still.start(options.still);});
   labelButton.addEventListener('click',()=>{labelsOn=!labelsOn;labelButton.setAttribute('aria-pressed',String(labelsOn));render();});
   function dispose(){
-    if(disposed)return;disposed=true;clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
+    if(disposed)return;disposed=true;clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();street?.dispose();contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
     if(current())options.onSelectObject?.(null);
     canvas.removeEventListener('pointerdown',pointerDown);taps.destroy();roomCard.dispose();canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}

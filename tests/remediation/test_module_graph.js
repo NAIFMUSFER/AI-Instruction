@@ -151,9 +151,11 @@ const firstParty = edges.filter(e => e[0] !== ENTRY);
 // an account module still may not (below: nothing eager reaches the viewer route).
 // Launch round 4 (deliberate): the visitor's tap rule and the walks' shared pace and Esc
 // join them, so the signed-in viewers open a room's card on a tap and walk as the tour does.
-const SHARED_STAGING=['render/staging-plan.mjs','render/staging.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'];
+// 2026-12-08 (deliberate): the street beside the plot (render/street-band.mjs, presentation only)
+// joins them, so the visitor's tour and the approved viewer draw the same street.
+const SHARED_STAGING=['render/staging-plan.mjs','render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'];
 const viewerDeclared=new Set(APP.viewerOrder());
-chk('the local and 3D viewer routes share the staging, the tap rule and the walk rules, and nothing else',
+chk('the local and 3D viewer routes share the staging, the street band, the tap rule and the walk rules, and nothing else',
     JSON.stringify(local.filter(f=>viewerDeclared.has(f)))===JSON.stringify(SHARED_STAGING),
     JSON.stringify(local.filter(f=>viewerDeclared.has(f))));
 const localLeaks=edges.filter(([a,b])=>LOCAL.has(b)&&!LOCAL.has(a)&&!LAZY.has(a)&&!(viewerDeclared.has(a)&&viewerDeclared.has(b)));
@@ -170,9 +172,10 @@ const viewerImports=[...mods['ui/connected-workspace.mjs'].matchAll(/import\('(\
   .map(match=>path.posix.normalize(path.posix.join('ui',match[1])));
 // Six since launch round 3 (L3-8): the staging joined the route, before the viewer that uses it;
 // eight since round 4: the tap rule and the walk rules, before the viewer too; nine since round 5:
-// the sheets' north marker for the views from above (render/north-marker.mjs), before the viewer.
+// the sheets' north marker for the views from above (render/north-marker.mjs), before the viewer;
+// ten since 2026-12-08: the street beside the plot (render/street-band.mjs), before the viewer.
 chk('3D viewer route declaration matches the workspace import() calls in order',
-    viewer.length===9&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
+    viewer.length===10&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
 const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
 chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
 const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>

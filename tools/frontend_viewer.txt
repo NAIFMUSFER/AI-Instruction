@@ -14,11 +14,15 @@
 # Round 5: the sheets' north marker (render/north-marker.mjs) for the views from above. Like
 # frame-bounds, the visitor's route imports it statically (ui/workspace-ui-wiring.js); it is
 # declared here only.
+# 2026-12-08: the street beside the plot (render/street-band.mjs), presentation only, drawn on
+# the sides the design states. Both routes declare it, like the staging: the visitor's tour and
+# the approved viewer show the same street; no account module imports it.
 render/frame-bounds.mjs
 render/north-marker.mjs
 render/realism.mjs
 render/staging-plan.mjs
 render/staging.mjs
+render/street-band.mjs
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
 ui/album-views.mjs

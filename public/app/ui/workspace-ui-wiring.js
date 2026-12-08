@@ -12,6 +12,7 @@ import { activeOccupancyPacks, addOccupancyClassification, aggregateRuleResults,
 import { ACS_PROJECT_CODE_CONTEXT, RoomEnvironment, ARButton, SCENE_LIMITS, acsBuildDefect, acsBuildDefects, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, acsRenderLevel, GLTFExporter, LAYER_NAMES, LAYER_ORDER, OrbitControls, THREE, VRButton, activeBuilding, addBox, attachObjects, auditEgress, buildNavGraph, buildRelationships, classifyReport, compile, detectMeta, distanceSummary, egressSummary, extractExits, findEgress, findPath, getMat, isProjectModel, knownSpaces, matCache, measurePath, navIssues, normDigits, normHex, objCoverage, objectsFromText, parseDescription, pathSummary, projectEnvelope, relationshipSummary, stampMeta, stripBidi, toProject, validateExits, validateMeasurement, validateRelationships, warehouseClearHeight, warehouseFromText, warehouseModel } from '../core/viewer.js';
 import { givenKind, seedOf, stageBuilding } from '../render/staging-plan.mjs';
 import { createStaging } from '../render/staging.mjs';
+import { createStreetBand, sidewalkEye, statedStreets, streetBandLayout } from '../render/street-band.mjs';
 import { hasUStairs, stairConnections, validateStairReport, withDefaultStairs } from '../core/stairs.mjs';
 import { apartmentFromBrief, apartmentFromRevision, apartmentSample } from '../core/local-apartment.mjs';
 import { listContextDetails, withContextDetails } from '../core/context-details.mjs';
@@ -230,6 +231,26 @@ function scheduleStaging(){
   };
   requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(idle,0)));
 }
+/* The street beside the plot (render/street-band.mjs), presentation only (owner 2026-12-08): drawn
+   on the sides the design states (its plot rules, its site's streets, or the entrance side the
+   visitor's own words named), never on an assumed one. It stands in the scene beside the model,
+   never in it: never selected, counted or exported. */
+let guestStreet=null;
+function disposeGuestStreet(){guestStreet?.dispose();guestStreet=null;}
+function buildGuestStreet(data){
+  disposeGuestStreet();
+  const w=Number(data?.site?.w)||0,d=Number(data?.site?.d)||0;
+  const streets=statedStreets({site:data?.site,rules:data?.meta?.acs_plot_rules,apartment:data?.meta?.acs_apartment});
+  if(!streets.length||!(w>0&&d>0))return;
+  // a street must never cost the visitor the model: a fault leaves the view without it
+  try{guestStreet=createStreetBand(streetBandLayout([0,0,w,d],streets),{level:ground?.position.y??0});scene.add(guestStreet.group);}
+  catch(error){console.warn('ACS street skipped:',error?.message||error);disposeGuestStreet();}
+}
+function streetState(){
+  if(!guestStreet)return {shown:false,sides:[],widths:{},sources:{},junctions:[],lamps:0,triangles:0};
+  return {shown:guestStreet.group.visible&&!!guestStreet.group.parent,...guestStreet.group.userData.acs_street_band,
+    bands:guestStreet.layout.bands.map(b=>({side:b.side,rect:b.rect,total:b.total})),plot:guestStreet.layout.plot};
+}
 let lastBuilding=null;
 function guestIsWarehouse(){return String(lastBuilding?.meta?.type).toLowerCase()==='warehouse';}
 function guestViewState(){
@@ -264,9 +285,16 @@ function guestFrame(){
   }
   if(box.isEmpty())return;
   // «جولة تلقائية» turns round the whole building (guestTour below)
-  fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,lastBuilding?.meta?.acs_apartment?.street_edge);
+  // The front is the drawn street's entrance side where one is drawn (the same side), else as before.
+  fitGuestCamera(guestFocusTarget?.box||box,orbit.autoRotate?'tour':guestCameraMode,camera,orbit,guestViewport(),ground?.position.y??0,
+    guestStreet?.layout.streets[0]?.side||lastBuilding?.meta?.acs_apartment?.street_edge);
   if(guestFocusTarget?.position){
     camera.position.copy(guestFocusTarget.position);orbit.target.copy(guestFocusTarget.target);orbit.update();
+  }else if(guestStreet&&guestCameraMode==='street'&&!orbit.autoRotate){
+    // «مستوى الشارع» stands on the far sidewalk of the street it looks from, when the building
+    // is still whole in the picture from there (else it stays as far back as it was framed)
+    const eye=sidewalkEye(guestStreet.layout,camera.position,orbit.target,ground?.position.y??0);
+    if(eye){camera.position.copy(eye);orbit.update();}
   }
 }
 // guestView('interior','F1','<room id>') stands inside one named room of that storey.
@@ -408,6 +436,7 @@ function setModel(data){
   ensureGround(bounds.c.x,bounds.c.z,groundSize,
     [0,0,Number((data.site||{}).w)||0,Number((data.site||{}).d)||0]);
   buildFloors(); buildLayers(); updateVis();
+  if(!window.ACS?.guest)disposeGuestStreet();
   if(window.ACS?.guest){
     // another building opens by day: the check for a black screen after it is built stays true
     if(guestNight)setGuestNight(false);
@@ -419,6 +448,7 @@ function setModel(data){
     }
     disposeGuestJoinery(guestJoinery);
     guestJoinery=guestIsWarehouse()?warehouseDockFinish(model,data):doorCasings(model,data,apartmentJoinery(model,data));scene.add(guestJoinery);
+    buildGuestStreet(data);
     scheduleStaging();
     guestView(guestIsWarehouse()?'cutaway':'exterior');
     // After this build's first frame: photographs in place of the generated surface patterns.
@@ -3374,6 +3404,7 @@ window.ACS.setModel = setModel;
 window.ACS.guestView=guestView;
 window.ACS.guestNorth=()=>guestNorth.state();
 window.ACS.stagingState=stagingState;
+window.ACS.streetState=streetState;
 window.ACS.setStaging=on=>{stagingOn=!!on;stagingChanged();return stagingState();};
 window.ACS.setStagingNight=level=>{guestStaging?.setNight(level);stagingChanged();return stagingState();};
 window.ACS.setGuestNight=setGuestNight;

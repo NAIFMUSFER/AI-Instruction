@@ -6,6 +6,7 @@ import '../core/disciplines.js';
 import '../generated/pbr.js';
 import {__ACS_SHARED} from '../shared-state.js';
 import {apartmentJoinery,disposeGuestJoinery,fitGuestCamera,guestFocus,visibleInGuestCut} from './guest-presentation.mjs';
+import {sidewalkEye,statedStreets,streetBandLayout,streetBandTops} from './street-band.mjs';
 
 const cache=new WeakMap();
 const corners=[
@@ -112,7 +113,7 @@ function clipNear(vertices){
 
 // The shadow pass uses the same surfaces as the camera, including the opening through
 // the entire roof. Reconstruct each visible point from its stored depth for soft shadows.
-function drawSolids(solids,vp,frame,ground){
+function drawSolids(solids,vp,frame,ground,street=[]){
   const {width,height}=frame;
   const project=p=>new THREE.Vector4(p.x,p.y,p.z,1).applyMatrix4(vp);
   const pixel=p=>({x:(p.x/p.w+1)*width/2,y:(1-p.y/p.w)*height/2,z:p.z/p.w});
@@ -124,6 +125,8 @@ function drawSolids(solids,vp,frame,ground){
     const {w,d}=ground,p=(x,z)=>project({x,y:-.1,z});
     polygon([p(-1.6,-1.6),p(-1.6,d+1.6),p(w+1.6,d+1.6),p(w+1.6,-1.6)],0xc5bba7);
   }
+  // the street beside the plot (render/street-band.mjs), its tops drawn flat, as the 3D draws it
+  for(const top of street)polygon(top.points.map(project),top.color);
   for(const solid of solids){
     const projected=solid.vertices.map(project);
     for(let i=0;i<faces.length;i++)polygon(faces[i].map(k=>projected[k]),solid.faceColors[i]);
@@ -192,13 +195,19 @@ export function drawGuestSoftwareView(canvas,building,{view='exterior',levelInde
   const camera=new THREE.PerspectiveCamera(41,width/height,.03,1000);
   const orbit={target:new THREE.Vector3(),update(){camera.lookAt(this.target);camera.updateMatrixWorld();}};
   const anchor=focus[view];
-  fitGuestCamera(anchor?.box||box,view,camera,orbit,{width,height,right:0,top:0,bottom:0},-.1,building.meta?.acs_apartment?.street_edge);
+  // The street beside the plot, on the sides the design states (none in the cut view).
+  const w=Number(building.site?.w)||0,d=Number(building.site?.d)||0;
+  const street=cut||!(w>0&&d>0)?null:streetBandLayout([0,0,w,d],statedStreets({site:building.site,rules:building.meta?.acs_plot_rules,apartment:building.meta?.acs_apartment}));
+  fitGuestCamera(anchor?.box||box,view,camera,orbit,{width,height,right:0,top:0,bottom:0},-.1,street?.streets[0]?.side||building.meta?.acs_apartment?.street_edge);
   if(anchor?.position){
     camera.position.copy(anchor.position);orbit.target.copy(anchor.target);orbit.update();
+  }else if(street&&view==='street'){
+    const eye=sidewalkEye(street,camera.position,orbit.target,-.1);
+    if(eye){camera.position.copy(eye);orbit.update();}
   }
   const vp=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-  drawSolids(visible,vp,frame,cut?null:building.site);
+  drawSolids(visible,vp,frame,cut?null:building.site,street?streetBandTops(street,-.1):[]);
   applyShadows(frame,vp,shadowMap(visible,box));
   context.putImageData(image,0,0);
-  return {meshCount:visible.length,levelIndex:cut?levelIndex:null,view};
+  return {meshCount:visible.length,levelIndex:cut?levelIndex:null,view,streets:street?street.streets.map(s=>s.side):[]};
 }

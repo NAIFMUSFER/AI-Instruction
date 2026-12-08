@@ -17,6 +17,7 @@ render/guest-presentation.mjs
 render/surface-textures.mjs
 render/staging-plan.mjs
 render/staging.mjs
+render/street-band.mjs
 generated/pbr-bridge.js
 ui/tap-gesture.mjs
 ui/walk-rules.mjs
