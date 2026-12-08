@@ -1475,6 +1475,11 @@ def check(model, requirements, brief):
 # names change: a number it states for that row («إلى 5 × 4»), or, for a count,
 # the design's own count when the request adds or removes one of those things
 # (a dock, a parking stall) and the version before held the count he asked for.
+# Rooms counted by kind do the same (2026-12-08: «أضف غرفة نوم» and «زد غرف النوم
+# إلى ٤» built the fourth bedroom and the version was blocked against «3 غرف نوم»):
+# a total said after the kind («غرف النوم إلى 4») is the new count, a step he says
+# («أضف غرفتي نوم») is added to the count before, and a step he does not say
+# follows the design when it moved the way he asked.
 # A request to fix the design while keeping the requirements changes no row.
 CHAT_LEAD = "طلبك في التعديل بالكتابة"
 CHAT_SOURCE = "chat:edit"
@@ -1484,6 +1489,9 @@ _CHANGE = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|زد|زيد|زود|�
                      r"انقص|نقص|شيل|add|remove|delete|drop|make)(?![\w])")
 _ADD_REMOVE = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|زد|زيد|زود|اضافه|زياده|احذف|ازل|الغ|قلل|انقص|نقص|شيل|"
                          r"add|remove|delete|drop)(?![\w])")
+_ADDS = re.compile(r"(?:^|[\s،.؛])[وف]?(?:اضف|ضف|زد|زيد|زود|اضافه|زياده|add)(?![\w])")
+_REMOVES = re.compile(r"(?:^|[\s،.؛])[وف]?(?:احذف|ازل|الغ|قلل|انقص|نقص|شيل|remove|delete|drop)(?![\w])")
+_EACH = re.compile(r"(?:^|\s)[وف]?ل?كل(?![\w])|\beach\b|\bper\b")      # «حمامين لكل غرفة»: no total step
 _COUNT_SUBJECT = {"stated_dock_count": re.compile(r"رصيف|ارصفه|(?:باب|ابواب|بوابه|بوابات)\s+(?:ال)?تحميل|dock"),
                   "stated_parking_count": re.compile(r"موقف|مواقف|parking")}
 _TO_SIZE = re.compile(r"\s*(?:م(?:تر)?\s*)?(?:الي|الى|ليصبح|لتصبح|ليكون|لتكون|to)\s*(?P<a>" + NUM + r")" + _BY
@@ -1558,12 +1566,46 @@ def _entrance_requests(text, rows):
             row["shown"] = SIDE_NAME[row["expected"]]
 
 
+# «زد غرف النوم إلى 4»، «اجعل الحمامات 5»، «عدد المجالس: 2»: an edit request often names
+# the kind first and its new total after it (a brief says «4 غرف نوم», which _counted
+# reads). That total is his whole new count, even after «زد» or «أضف» (row "total"); a
+# size is none («غرف النوم 4 × 4»، «عرض غرف النوم 4 م»).
+_TOTAL_KINDS = (("bedroom", r"غرف\s+(?:ال)?نوم"), ("bathroom", r"(?:ال)?حمامات|دورات\s+(?:ال)?مياه"),
+                ("majlis", r"(?:ال)?مجالس"), ("kitchen", r"(?:ال)?مطابخ"), ("living", r"(?:ال)?صالات"))
+_TOTAL = re.compile(
+    _B + r"[وف]?(?:عدد\s+)?(?P<noun>" + "|".join("(?:%s)" % p for _, p in _TOTAL_KINDS) + r")"
+    + r"(?:\s+(?:الي|الى|ليصبح|لتصبح|ليكون|لتكون|يصير|تصير|يكون|تكون|سيكون|ستكون|يصبح|تصبح|سيصبح|ستصبح|to))?"
+    + r"\s*[:=]?\s*" + COUNT + r"(?![\w])(?!\.\d)"
+    + r"(?!\s*(?:[×xX*%]|م(?:تر)?(?:\s*(?:2|²))?(?![\w])|m(?![\w])))")
+_DIMENSION_BEFORE = re.compile(r"(?:عرض|طول|مساح\S*|ارتفاع|مقاس\S*|حجم|ابعاد)\s+$")
+
+
+def _count_totals(text, rows):
+    """Adds an edit request's totals said after the kind («غرف النوم إلى 4») to ``rows``;
+    a kind's other count rows give way to its total."""
+    reader = _Reader(text)
+    for m in _TOTAL.finditer(reader.low):
+        noun = m.group("noun")
+        family = next((f for f, p in _TOTAL_KINDS if re.fullmatch(p, noun)), None)
+        n = _count(m.group("n"))
+        if family is None or not n or reader.negated(m.start()) \
+                or _DIMENSION_BEFORE.search(reader.low[max(0, m.start() - 16):m.start()]):
+            continue
+        reader.add("stated_room_count", m.start(), m.end(), _PLURAL[family], str(n), n, family=family,
+                   level=reader.level_at(m.start()), total=True)
+    kinds = {r["family"] for r in reader.rows}
+    rows[:] = [r for r in rows if not (r.get("metric") == "stated_room_count" and r.get("family") in kinds)]
+    rows += reader.rows
+
+
 def request_rows(text):
     """The numbers an edit request states, read as the brief's are (extract); a
-    size said with its old value first («من 4.5 × 4 إلى 5 × 4») is the new one."""
+    size said with its old value first («من 4.5 × 4 إلى 5 × 4») is the new one,
+    and a count said after its kind («غرف النوم إلى 4») a total (_count_totals)."""
     reader_text = text if isinstance(text, str) else ""
     rows = extract(reader_text)
     low = plain(reader_text)
+    _count_totals(reader_text, rows)
     _entrance_requests(reader_text, rows)
     for row in rows:
         if row.get("metric") not in _SIDED:
@@ -1581,6 +1623,28 @@ def request_rows(text):
                 tail = row["shown"].split(" م", 1)[1] if " م" in row["shown"] else ""
                 row["shown"] = _pair(a, b) + tail
     return rows
+
+
+def _count_named(row, low, adding):
+    """Whether an edit request names the things ``row`` counts: docks and parking
+    for any change, a kind of room («غرفة نوم»، «حمام») only when it adds or removes."""
+    metric = row.get("metric")
+    if metric in _COUNT_SUBJECT:
+        return bool(_COUNT_SUBJECT[metric].search(low))
+    family = row.get("family")
+    return adding and metric == "stated_room_count" and family in FAMILIES and bool(re.search(FAMILIES[family][1], low))
+
+
+def _step_of(name, low):
+    """+1 when the request adds the rooms ``name`` matches, -1 when it removes them, by
+    the verb said last before each mention («احذف حمامًا وأضف غرفة نوم»); 0 when unclear."""
+    signs = set()
+    for m in re.finditer(name, low):
+        added = [v.end() for v in _ADDS.finditer(low, 0, m.start())]
+        removed = [v.end() for v in _REMOVES.finditer(low, 0, m.start())]
+        if added or removed:
+            signs.add(1 if max(added or [-1]) > max(removed or [-1]) else -1)
+    return signs.pop() if len(signs) == 1 else 0
 
 
 def _design_count(model, row):
@@ -1610,8 +1674,17 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     # «أضف رصيف استلام»، «أضف رصيفين»: docks added or removed, not a new total (the
     # design's own count follows below); «اجعل الأرصفة 6» states the total.
     adding = bool(_ADD_REMOVE.search(low))
-    asked = [r for r in request_rows(said) if r.get("metric") in _FOLLOWED
-             and not (adding and r.get("metric") == "stated_dock_count")]
+    # «أضف غرفتي نوم»: two bedrooms more, not two in all; a total said after the kind
+    # («زد غرف النوم إلى 4») stays his whole count.
+    stepped = {}
+    asked = []
+    for r in request_rows(said):
+        if r.get("metric") not in _FOLLOWED or adding and r.get("metric") == "stated_dock_count":
+            continue
+        if adding and r.get("metric") == "stated_room_count" and not r.get("total"):
+            stepped.setdefault(r.get("family"), set()).add(r.get("expected"))
+            continue
+        asked.append(r)
     changes = []
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or row.get("metric") not in _FOLLOWED:
@@ -1628,11 +1701,20 @@ def follow_chat_request(before, candidate, brief, requirements, text):
                 shown_now = new.get("shown")
                 if row.get("metric") == "stated_room_size_m":
                     row = dict(row, basis=new.get("basis", "clear"))
-        elif not found and changing and row.get("metric") in _COUNT_SUBJECT and _COUNT_SUBJECT[row["metric"]].search(low):
+        elif not found and changing and _count_named(row, low, adding):
             try:
                 was, now = _design_count(before, row), _design_count(candidate, row)
             except (KeyError, TypeError, ValueError, IndexError):
                 was = now = None
+            if type(was) is int and type(now) is int and row.get("metric") == "stated_room_count":
+                step = _step_of(FAMILIES[row["family"]][1], low)
+                if step and (now - was) * step < 0:
+                    now = was                 # the design went the other way: his count stays, the review says so
+                kin = [r for r in rows if isinstance(r, dict) and r.get("metric") == "stated_room_count"
+                       and r.get("family") == row.get("family")]
+                said_step = stepped.get(row.get("family")) or set()
+                if now != was and step and len(said_step) == 1 and len(kin) == 1 and not _EACH.search(low):
+                    now = max(0, was + step * next(iter(said_step)))      # the step he said, whatever was built
             if type(was) is int and type(now) is int and was == row.get("expected") and now != was and now >= 0:
                 value, shown_now = now, str(now)
                 # Docks he asked for by use follow the design's own split, where it says it.
