@@ -259,6 +259,88 @@ class ACSOwnStairDoors(unittest.TestCase):
         self.assertEqual([i["code"] for i in L.stair_review(model)[0]], ["STAIR_DOOR_ON_FLIGHT"])
 
 
+def blocking_codes(model, brief="مخطط", requirements=()):
+    ws = PlanWorkspace(existing_geometry_verifier)
+    rev = ws.propose(model, brief=brief, requirements=list(requirements), expected_head=None, note="t")
+    return [(i["code"], i.get("room_ref")) for i in ws.review(rev.id)["issues"] if i.get("severity") != "advisory"]
+
+
+class TheFreeDoorStep(unittest.TestCase):
+    """FE-1 follow-up: «انقل باب الدرج إلى البسطة» on any saved version
+    (acs_residential_generation.land_stair_doors, the version action's step)."""
+    LIVE = json.loads((ROOT / "tests/remediation/fixtures/floor_program/owner_v1_live.json").read_text(encoding="utf-8"))
+    DRAFT3 = json.loads((ROOT / "tests/remediation/fixtures/launch/owner_villa_draft3.layout").read_text(encoding="utf-8"))
+
+    def test_the_owners_live_villa_is_cleared_with_nothing_new(self):
+        from acs_residential_generation import land_stair_doors
+        live = self.LIVE
+        model = copy.deepcopy(live["model"])
+        held = [c for c in blocking_codes(model, live["brief"], live["requirements"]) if c[0] != "STAIR_DOOR_ON_FLIGHT"]
+        self.assertEqual([c for c in blocking_codes(model, live["brief"], live["requirements"])
+                          if c[0] == "STAIR_DOOR_ON_FLIGHT"],
+                         [("STAIR_DOOR_ON_FLIGHT", [t, t + "_stairs"]) for t in ("level_1", "level_2")])
+        out, notes = land_stair_doors(model, live["requirements"], live["brief"], disclose=False)
+        self.assertEqual(model, live["model"], "the version given is never changed")
+        self.assertEqual(notes, ["انتقل باب «الدرج» في " + floor + " 0.5 م على جداره نفسه، ومعه باب «بسطة الدرج» "
+                                 "المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة."
+                                 for floor in ("الدور الأول", "الدور الثاني")])
+        self.assertEqual(blocking_codes(out, live["brief"], live["requirements"]), held,
+                         "both door findings gone, the rest as it was")
+        for template in ("level_1", "level_2"):
+            new = {r["id"]: r for r in out["floors"][template]["rooms"]}
+            old = {r["id"]: r for r in model["floors"][template]["rooms"]}
+            self.assertEqual({k: v["rect"] for k, v in new.items()}, {k: v["rect"] for k, v in old.items()},
+                             "no room moves or changes size")
+            self.assertEqual(sorted(k for k in new if new[k] != old[k]), [template + "_landing", template + "_stairs"],
+                             "the stair and the landing across, nothing else")
+        self.assertNotIn(notes[0], (out.get("meta") or {}).get("assumptions") or [], "disclose=False writes nothing")
+        print("PASS: the owner's live villa: both stair doors slide onto their landing, free, nothing new")
+
+    def test_draft3s_door_has_no_landing_to_slide_to_and_its_size_finding_stays(self):
+        """The 2.8 x 3.8 m clear stair room leaves a 0.16 m floor landing (it needs
+        4.05 m to hold 0.85 m): the upper door, on the 1 m of wall the room shares with
+        the corridor, opens onto the flight wherever it goes. The step says nothing
+        changed; the size finding names the remedy for both."""
+        from acs_residential_generation import land_stair_doors
+        draft = self.DRAFT3
+        model = copy.deepcopy(draft["model"])
+        out, notes = land_stair_doors(model, draft["requirements"], draft["brief"], disclose=False)
+        self.assertIs(out, model)
+        self.assertEqual(notes, [])
+        stairs = [c for c in blocking_codes(model, draft["brief"], draft["requirements"]) if c[0].startswith("STAIR_")]
+        self.assertEqual(stairs, [("STAIR_ROOM_SHORT", ["ground", "stairs_ground"]),
+                                  ("STAIR_DOOR_ON_FLIGHT", ["upper", "stairs_upper"])])
+        print("PASS: draft 3: no position on its wall clears the door; nothing changes, the size finding stays")
+
+    def test_a_locked_stair_room_and_the_owners_own_drawing_are_never_changed(self):
+        from acs_residential_generation import land_stair_doors
+        model = core_pair(stair_door=1.4)
+        self.assertEqual(land_stair_doors(model, locked=[["level_1", "stairs"]], disclose=False), (model, []))
+        self.assertEqual(land_stair_doors(model, locked=[["level_1", "hub"]], disclose=False), (model, []))
+        out, notes = land_stair_doors(model, disclose=True)
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(out["meta"]["assumptions"], notes)
+        self.assertEqual(L.stair_review(out)[0], [])
+        drawn = copy.deepcopy(model)
+        drawn["meta"]["acs_plan_source"] = {"mode": "preserve"}
+        self.assertEqual(land_stair_doors(drawn, disclose=False), (drawn, []),
+                         "read from the owner's file: his doors, and the finding is a note there")
+        print("PASS: a locked room and a plan read from the owner's file keep their doors")
+
+    def test_the_action_reaches_the_server(self):
+        import acs_plan_commands as C
+        self.assertIn("stair_door_version", C._OPTIONAL_TYPOLOGY_COMPARISON_ACTIONS)
+        http = (ROOT / "acs_workspace_http.py").read_text(encoding="utf-8")
+        self.assertIn('elif action == "stair_door_version":', http)
+        self.assertIn("SERVICE.stair_door_version", http)
+        # A new generation runs the same step before its one paid corrective call.
+        gen = (ROOT / "acs_residential_generation.py").read_text(encoding="utf-8")
+        body = gen[gen.index("def detail(building, brief, budget"):]
+        self.assertLess(body.index("if _stair_landing_doors(building, plot, dwelling):"),
+                        body.index("ask(template, offset, rooms, findings+extra)"))
+        print("PASS: the action reaches the server; a new generation moves the door before any paid call")
+
+
 class OneMinimum(unittest.TestCase):
     def test_the_floor_landing_is_acs_own_code_minimum_everywhere(self):
         self.assertEqual(L.FLOOR_LANDING_MIN_M, acs_stairs.CODE_MIN_ENTRY_M)

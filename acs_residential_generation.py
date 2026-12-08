@@ -2447,8 +2447,8 @@ def _ease_bedroom_doors(building, plot, dwelling):
     return moved
 
 
-def _stair_landing_doors(building, plot, dwelling):
-    """Slide a stair room's doorway along its wall onto the floor landing, for free.
+def _stair_landing_moves(building, plot, dwelling, locked=(), accept=None):
+    """Slide a stair room's doorway along its wall onto the floor landing.
 
     FE-1 (2026-12-08): the review blocks a stair room's door that opens onto the
     flights ACS draws in the room (acs_life_safety.stair_review). The live owner
@@ -2458,9 +2458,13 @@ def _stair_landing_doors(building, plot, dwelling):
     of the doorway (the stair's door and the matching door of the room across)
     move together, in 5 cm steps, to the nearest position clear of the finding and
     of the walls' other openings. A move is kept only if no other access, opening,
-    zoning or stair finding is new. Mutates ``building``; returns the moves kept."""
+    zoning or stair finding is new, and ``accept()`` (when given) agrees; a stair
+    room or a room across in ``locked`` ((template, id) pairs) is never touched.
+    Mutates ``building``; returns one {"template", "stair", "mate", "shift_m"}
+    per move kept."""
     import acs_life_safety as LS
     from acs_residential_access import EPS, OPPOSITE, edge, detail_issues
+    locked = {tuple(ref) for ref in locked or () if isinstance(ref, (list, tuple)) and len(ref) == 2}
 
     def held():
         try:
@@ -2482,6 +2486,9 @@ def _stair_landing_doors(building, plot, dwelling):
             found |= {i.get('message') for i in P.opening_findings(building, plot) + hard + soft}
         return found
 
+    def named(room):
+        return str(room.get('name') or room.get('id')).strip()[:40]
+
     moved = []
     for finding in [i for i in held() if i.get('code') == 'STAIR_DOOR_ON_FLIGHT' and i.get('room_ref')]:
         template, rid = finding['room_ref']
@@ -2489,7 +2496,7 @@ def _stair_landing_doors(building, plot, dwelling):
         rooms = [r for r in (floor or {}).get('rooms') or [] if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
         stair = next((r for r in rooms if r.get('id') == rid), None)
         key = (template, rid)
-        if stair is None or not onto(key):
+        if stair is None or key in locked or not onto(key):
             continue
         before = others(key)
         done = False
@@ -2502,7 +2509,7 @@ def _stair_landing_doors(building, plot, dwelling):
             line, lo, hi = edge(stair, side)
             centre, half = lo + door['offset'], width / 2
             for other in rooms:
-                if other is stair:
+                if other is stair or (template, other.get('id')) in locked:
                     continue
                 line2, lo2, hi2 = edge(other, OPPOSITE[side])
                 low, high = max(lo, lo2), min(hi, hi2)
@@ -2523,8 +2530,9 @@ def _stair_landing_doors(building, plot, dwelling):
                     if abs(c - centre) <= EPS or any(min(q, c + half) - max(p, c - half) > EPS for p, q in taken):
                         continue
                     door['offset'], mate['offset'] = round(c - lo, 3), round(c - lo2, 3)
-                    if not onto(key) and others(key) <= before:
-                        moved.append('«' + str(stair.get('name') or rid).strip()[:40] + '»')
+                    if not onto(key) and others(key) <= before and (accept is None or accept()):
+                        moved.append({'template': template, 'stair': named(stair), 'mate': named(other),
+                                      'shift_m': round(abs(c - centre), 2)})
                         done = True
                         break
                     door['offset'], mate['offset'] = old
@@ -2532,12 +2540,74 @@ def _stair_landing_doors(building, plot, dwelling):
                     break
             if done:
                 break
+    return moved
+
+
+def _stair_landing_doors(building, plot, dwelling):
+    """A new generation's free step (FE-1): every stair door onto the flights slid
+    onto its floor landing (_stair_landing_moves), disclosed in meta.assumptions.
+    Mutates ``building``; returns the moves kept."""
+    moved = _stair_landing_moves(building, plot, dwelling)
     if moved:
         meta = building.setdefault('meta', {})
         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-            meta['assumptions'].append('حُرّك باب ' + '، و'.join(dict.fromkeys(moved))
+            meta['assumptions'].append('حُرّك باب ' + '، و'.join(dict.fromkeys('«' + m['stair'] + '»' for m in moved))
                                        + ' على جداره نفسه ليفتح على بسطة الدور لا على درجات القلبة؛ راجع موقعه.')
     return len(moved)
+
+
+def land_stair_doors(model, requirements=None, brief='', *, locked=(), disclose=True):
+    """(model, notes): ``model`` with every stair door that opens onto the flights
+    ACS draws slid along its own wall onto the floor landing, with the door of the
+    room across, and one owner note per move (FE-1, «انقل باب الدرج إلى البسطة»).
+    A move is kept only when the whole review (acs_plan_review) has one door
+    finding fewer and nothing new. The model given is never changed; with nothing
+    to change it is returned as it is, with no notes. A plan read from the owner's
+    own file is his drawing (its door finding is a note there): never changed.
+    ``disclose`` writes the notes in meta.assumptions too. No provider call."""
+    if not isinstance(model, dict) or not isinstance(model.get('floors'), dict):
+        return model, []
+    import acs_life_safety as LS
+    from acs_validate import transcribed
+    from acs_plan_voids import _blocking, _floors, _fmt
+    from acs_residential_access import dwelling_kind
+    try:
+        if transcribed(model) or not any(i.get('code') == 'STAIR_DOOR_ON_FLIGHT' for i in LS.stair_review(model)[0]):
+            return model, []
+    except Exception:
+        return model, []
+    requirements = requirements if isinstance(requirements, list) else []
+    base = _blocking(model, brief, requirements)
+    if base is None:
+        return model, []
+    candidate = copy.deepcopy(model)
+    state = {'base': base}
+
+    def accept():
+        after = _blocking(candidate, brief, requirements)
+        if after is None or after['STAIR_DOOR_ON_FLIGHT'] >= state['base']['STAIR_DOOR_ON_FLIGHT'] or any(
+                n > state['base'][code] for code, n in after.items()):
+            return False
+        state['base'] = after
+        return True
+    meta = candidate.get('meta') if isinstance(candidate.get('meta'), dict) else {}
+    import acs_plot_rules as P
+    plot = P.usable(meta.get(P.META_KEY))
+    try:
+        dwelling = dwelling_kind(candidate, brief, requirements)
+        moved = _stair_landing_moves(candidate, plot, dwelling, locked=locked, accept=accept)
+    except Exception:
+        return model, []
+    if not moved:
+        return model, []
+    notes = ['انتقل باب «' + m['stair'] + '» في ' + _floors(candidate, [m['template']])
+             + ' ' + _fmt(m['shift_m']) + ' م على جداره نفسه، ومعه باب «' + m['mate']
+             + '» المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.' for m in moved]
+    if disclose:
+        meta = candidate.setdefault('meta', {})
+        if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
+            meta['assumptions'].extend(notes)
+    return candidate, notes
 
 
 # Wall-less upper spaces that get a door from the room beside them when the

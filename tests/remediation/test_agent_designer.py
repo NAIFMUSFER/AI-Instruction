@@ -758,6 +758,26 @@ class TheLightWellIsARoom(unittest.TestCase):
                 self.assertEqual([i["code"] for i in issues if i.get("severity") != "advisory"], codes,
                                  [i.get("message") for i in issues])
 
+    def test_the_free_door_step_leaves_the_named_design_nothing_to_block(self):
+        """FE-1 follow-up: the designer's own loop never sees the stair door rule (its
+        sandbox runs acs_life_safety.check, the grader its rubric), so it spends no paid
+        turn on it; the review's free «انقل باب الدرج إلى البسطة» clears it after import."""
+        from acs_plan_bridge import existing_geometry_verifier
+        from acs_plan_review import PlanWorkspace
+        from acs_residential_generation import land_stair_doors
+        self.assertNotIn("stair_review", D.SYSTEM + D.RUBRIC)
+        brief = ("عمارة سكنية من ٣ أدوار إجمالًا: الأرضي والأول والثاني، بدون قبو، على أرض ٢٠×٢٥ متر، "
+                 "في كل دور شقتان، مع درج مركزي وحوش خلفي.")
+        building = D.normalise_building(self.building(True))
+        requirements = D.requirements_for(building, [], brief)
+        moved, notes = land_stair_doors(building, requirements, brief, disclose=False)
+        self.assertEqual(len(notes), 2, notes)
+        ws = PlanWorkspace(existing_geometry_verifier)
+        revision = ws.propose(moved, brief=brief, requirements=requirements, expected_head=None, note="V2")
+        issues = ws.review(revision.id).get("issues", [])
+        self.assertEqual([i["code"] for i in issues if i.get("severity") != "advisory"], [],
+                         [i.get("message") for i in issues])
+
 
 class Routes(unittest.TestCase):
     def setUp(self):

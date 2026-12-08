@@ -239,6 +239,15 @@ class TheFreeStep(unittest.TestCase):
                                                           'expected_head': after['revision_id']})
             self.assertEqual(nothing.exception.code, 'PLAN_ENSUITE_NOT_FOUND')
             self.assertIn('لم يتغير شيء', str(nothing.exception))
+            # FE-1: the free door step has nowhere to slide the upper stair door (the 1 m of
+            # wall it shares with the corridor lies beside a 0.16 m floor landing): it says
+            # so and saves nothing; the size finding names the remedy (test_stair_review).
+            with self.assertRaises(PlanError) as door:
+                S.stair_door_version(store, PROJECT, ACTOR, {'action': 'stair_door_version',
+                                                             'expected_head': after['revision_id']})
+            self.assertEqual(door.exception.code, 'PLAN_STAIR_DOOR_NOT_MOVED')
+            self.assertIn('لم يتغير شيء', str(door.exception))
+            self.assertEqual(S.view(store, PROJECT, ACTOR)['revision_id'], after['revision_id'], 'nothing saved')
         print('PASS: «اجعل للغرفة حمامًا خاصًّا» saves a new version free; only the stair room is left')
 
     def test_the_action_reaches_the_server_and_a_new_generation(self):
