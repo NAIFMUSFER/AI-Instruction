@@ -118,6 +118,7 @@ jobs:
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
+                   tests/remediation/test_openings_reply_read.py \
                    tests/remediation/test_privacy_statements.py \
                    tests/remediation/test_designer_item_forms.py \
                    tests/remediation/test_designer_files_storage.py \

@@ -922,6 +922,55 @@ def detail_groups(rooms):
     return [(offset, rooms[offset:offset + size]) for offset in range(0, count, size)]
 
 
+DETAIL_DOOR_MATERIAL = 'wood'   # OPENINGS_SYSTEM's own door
+DETAIL_SILL_M = 0.9              # OPENINGS_SYSTEM: sill 0.9 (bath 1.6)
+DETAIL_WET_SILL_M = 1.6
+# An openings reply with no room in it to read (one cut at its cap is halved instead).
+UNREAD_OPENINGS = UNREAD_REPLY - E.CEILING_CODES
+
+
+def _read_openings(row, room):
+    """One room's row of an openings reply, read as far as the stage's own rules go:
+    {'doors', 'windows', 'points'}, or None when an opening in it cannot be placed.
+
+    Live (job b0ee235d, 2026-12-08): the reply for a villa's upper storey, 13 rooms,
+    ended normally and was refused whole for what it lacked, so the paid plan stopped at
+    the openings with two of its eight requests unspent. What a rule supplies is now
+    supplied for free: a list the reply left out is empty, a key the stage does not read
+    is left alone, a door without a material is wood, a window without a sill sits at
+    0.9 m (1.6 m in a bathroom), and a light point without a position is not drawn. An
+    opening without a wall, a size or a position cannot be placed by a rule: its room is
+    asked for again (detail)."""
+    from acs_plan_review import _number
+    read = {}
+    for kind in ('doors', 'windows', 'points'):
+        value = row.get(kind)
+        if value is None:
+            value = []
+        if not isinstance(value, list):
+            return None
+        read[kind] = value
+    wet = str(room.get('role') or '').lower() == 'bathroom'
+    for kind in ('doors', 'windows'):
+        kept = []
+        for opening in read[kind]:
+            if (not isinstance(opening, dict) or opening.get('edge') not in ('N', 'S', 'E', 'W')
+                    or any(not _number(opening.get(k)) for k in ('offset', 'width', 'height'))
+                    or opening['width'] <= 0 or opening['height'] <= 0 or opening['offset'] < 0):
+                return None
+            opening = dict(opening)
+            if kind == 'doors' and (not isinstance(opening.get('material'), str)
+                                    or not opening['material'].strip()):
+                opening['material'] = DETAIL_DOOR_MATERIAL
+            if kind == 'windows' and (not _number(opening.get('sill')) or opening['sill'] < 0):
+                opening['sill'] = DETAIL_WET_SILL_M if wet else DETAIL_SILL_M
+            kept.append(opening)
+        read[kind] = kept
+    read['points'] = [p for p in read['points']
+                      if isinstance(p, dict) and all(_number(p.get(k)) for k in ('x', 'z'))]
+    return read
+
+
 def _detail_calls(building):
     """Provider calls the openings stage needs at least (one per room group)."""
     return sum(len(detail_groups(f['rooms'])) for f in building['floors'].values())
@@ -2523,8 +2572,10 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     def checkpoint():
         emit('ROOM_DETAILS',{'kind':'details','building':building,'done':sorted(done)},
              completed=len(done),total=len(groups),provider_calls=budget['used'])
-    def propose(template, offset, rooms, findings=None, part=False):
-        key=template+':'+str(offset)
+    def propose(template, offset, rooms, findings=None):
+        """Asks for ``rooms``' openings and draws those the reply gives; returns the rooms it
+        left without them (_read_openings). A reply with no room to read raises
+        PLAN_DETAIL_INCOMPLETE, and a corrective reply (``findings``) is drawn whole or not at all."""
         context={'site':building['site'],'target_template':template,
                  'all_rooms':building['floors'][template]['rooms'],
                  'requested_ids':[r['id'] for r in rooms], 'brief':brief}
@@ -2536,50 +2587,59 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
             context['findings_to_correct']=findings
         raw=U.call_llm(canonical(context),btype='residential',user_msg='',
                       system_override=system,max_tokens=DETAIL_MAX_TOKENS,stage='detail')
-        value=U.extract_json(raw)
+        try:
+            value=U.extract_json(raw)
+        except E.AcsApiError as err:
+            if err.code not in UNREAD_OPENINGS:
+                raise
+            value=None
         items=value.get('rooms') if isinstance(value,dict) else None
-        if not isinstance(items,list) or len(items)!=len(rooms) or any(not isinstance(r,dict) for r in items):
-            raise PlanError('PLAN_DETAIL_INCOMPLETE','لم تصل فتحات كل الغرف المطلوبة.')
-        by_id={r.get('id'):r for r in items}
-        if len(by_id)!=len(rooms) or set(by_id)!={r['id'] for r in rooms}:
-            raise PlanError('PLAN_DETAIL_INCOMPLETE','لم تصل فتحات كل الغرف المطلوبة.')
+        wanted={r['id'] for r in rooms}
+        rows={}
+        for row in items if isinstance(items,list) else []:
+            if isinstance(row,dict) and row.get('id') in wanted:
+                rows.setdefault(row['id'],row)
+        read={}
         for room in rooms:
-            row=by_id[room['id']]
-            if set(row)-{'id','doors','windows','points'} or any(not isinstance(row.get(k),list) for k in ('doors','windows','points')):
-                raise PlanError('PLAN_DETAIL_INCOMPLETE','أعاد تفصيل الغرف بيانات غير مكتملة.')
-            from acs_plan_review import _number
-            for kind in ('doors','windows'):
-                for opening in row[kind]:
-                    if (not isinstance(opening,dict) or opening.get('edge') not in ('N','S','E','W')
-                            or any(not _number(opening.get(k)) for k in ('offset','width','height'))
-                            or opening['width'] <= 0 or opening['height'] <= 0
-                            or opening['offset'] < 0
-                            or (kind=='doors' and (not isinstance(opening.get('material'),str) or not opening['material'].strip()))
-                            or (kind=='windows' and (not _number(opening.get('sill')) or opening['sill'] < 0))):
-                        raise PlanError('PLAN_DETAIL_INCOMPLETE','أعد الفتحات بأبعاد ومواقع صريحة.')
-            if any(not isinstance(p,dict) or any(not _number(p.get(k)) for k in ('x','z')) for p in row['points']):
-                raise PlanError('PLAN_DETAIL_INCOMPLETE','أعد نقاط الإنارة بمواقع صريحة.')
-        for room in rooms:
-            room.update({k:by_id[room['id']][k] for k in ('doors','windows','points')})
+            if room['id'] in rows:
+                found=_read_openings(rows[room['id']],room)
+                if found is not None:
+                    read[room['id']]=found
+        left=[r for r in rooms if r['id'] not in read]
+        if not read or (findings and left):
+            raise PlanError('PLAN_DETAIL_INCOMPLETE','لم تصل فتحات كل الغرف المطلوبة.')
+        drawn=[r for r in rooms if r['id'] in read]
+        for room in drawn:
+            room.update(read[room['id']])
         # Free: a reply that read two opposite sides the other way is read as it meant.
-        _reread_sides(rooms, building['floors'][template]['rooms'])
-        if part:
-            return
-        done.add(key)
-        checkpoint()
+        _reread_sides(drawn, building['floors'][template]['rooms'])
+        return left
     def ask(template, offset, rooms, findings=None):
+        def part(chunk):
+            try:
+                return propose(template, offset, chunk, findings)
+            except PlanError as err:
+                # A first reply with no room to read is one more request's worth, as below.
+                if findings or err.code != 'PLAN_DETAIL_INCOMPLETE':
+                    raise
+                return list(chunk)
         # A reply that spends its whole cap before the answer (live job 9e851198: the first
         # openings request, 23 rooms, 16,000 tokens of thinking and no text) failed the job,
         # and the same request again can end the same way. Half the rooms a request is a
         # different, smaller request; both come out of the same request budget.
         try:
-            return propose(template, offset, rooms, findings)
+            left=part(rooms)
         except E.AcsApiError as err:
             if err.code not in E.CEILING_CODES or len(rooms) < 2:
                 raise
-        half=(len(rooms)+1)//2
-        propose(template, offset, rooms[:half], findings, part=True)
-        propose(template, offset, rooms[half:], findings, part=True)
+            half=(len(rooms)+1)//2
+            left=part(rooms[:half])+part(rooms[half:])
+        # Live job b0ee235d: rooms a reply left without openings it could place are asked for
+        # once more, alone and with the rest of the storey drawn, while the budget has a request.
+        if left and budget['used'] < budget['limit']:
+            left=part(left)
+        if left:
+            raise PlanError('PLAN_DETAIL_INCOMPLETE','لم تصل فتحات كل الغرف المطلوبة.')
         done.add(template+':'+str(offset))
         checkpoint()
     checkpoint()
