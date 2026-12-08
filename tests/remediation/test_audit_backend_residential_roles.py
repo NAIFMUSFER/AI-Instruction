@@ -118,7 +118,9 @@ class ResidentialRoles(unittest.TestCase):
             with self.assertRaises(PlanError):
                 R.prepare_layout(model, 'عمارة', requirements, {'used': 2, 'limit': 6})
         findings = json.loads(paid.call_args.args[0])['findings']
-        self.assertEqual(findings, [{'code': 'REQUIREMENT_MISMATCH', 'requirement_id': 'beds', 'severity': 'error'}])
+        # FE-2: a mismatch carries its words, so the repair sees the eight instances too.
+        self.assertEqual(findings, [{'code': 'REQUIREMENT_MISMATCH', 'requirement_id': 'beds', 'severity': 'error',
+                                     'message': 'عدد غرف النوم: المتطلب المؤكد 4، وفي التصميم 8.'}])
 
     def test_a_missing_or_misaligned_core_stays_rejected(self):
         for kind in ('missing', 'misaligned'):

@@ -126,6 +126,11 @@ FAMILIES = {
     "dressing": ({"dressing", "closet"}, r"ملابس", "غرفة الملابس"),
 }
 _UNNAMED_ROLES = {"", "room", "other", "space", "none", "unknown", "generic"}
+# FE-2 (2026-12-08): the industrial room vocabulary has no WC role (acs_understand.
+# SCHEMA_INDUSTRIAL), so a generated warehouse WC comes as role 'staff' named
+# «دورة مياه», as a clinic's staff WC does (acs_healthcare_program). Such a room is
+# one of the WCs; a 'staff' room of any other name is not a bathroom.
+_STAFF_WC_ROLES = {"staff"}
 _MASTER = r"ماستر|رئيسي|(?:^|\s)(?:ال)?جناح"
 # Room names in a brief, most specific first: (family, pattern, master?, count)
 _SIZE_NAMES = (
@@ -772,7 +777,8 @@ def in_family(room, family, master=False):
     role, name = _role(room), plain(_name(room))
     # A room's own role decides; its name only when it has no role of its own
     # («ممر النوم» is a corridor, not a bedroom).
-    member = role in roles or (role in _UNNAMED_ROLES and bool(re.search(words, name)))
+    unnamed = role in _UNNAMED_ROLES or (family == "bathroom" and role in _STAFF_WC_ROLES)
+    member = role in roles or (unnamed and bool(re.search(words, name)))
     if family == "living" and re.search(_DINING, name) and role != "living":
         member = False
     if member and master:

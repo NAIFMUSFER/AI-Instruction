@@ -311,9 +311,11 @@ def view(store, project_id, actor_id, revision_id=None):
     import acs_brief_check as BRIEF
     rows = BRIEF.current_rows(json.loads(revision.requirements_json), revision.brief)
     stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
+    # A stated plot size or floor count the design misses is said with its remedy
+    # (mismatch_message); every other mismatch carries its own words (FE-2).
     findings = [{"code": issue.get("code"),
-                 "message": str(issue.get("message") or mismatch_message(revision.model, stated.get(
-                     issue.get("requirement_id")), issue.get("code")) or "")[:1000],
+                 "message": str(mismatch_message(revision.model, stated.get(
+                     issue.get("requirement_id")), issue.get("code")) or issue.get("message") or "")[:1000],
                  "requirement_id": issue.get("requirement_id"),
                  "room_ref": issue.get("room_ref") or issue.get("room")}
                 for issue in report.get("issues", [])[:512]]
