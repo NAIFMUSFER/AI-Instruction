@@ -2320,6 +2320,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   // beside the model and never in it, so never in the AR file, a download or a measure.
   // Built after the first frames, as on the tour; a fault leaves the rooms as they were.
   function buildStaging(models=null){
+    if(!(models instanceof Map))models=null;   // only furnitureFor's pieces replace the drawn set
     if(!plan||(staging&&!models)||disposed)return;
     const began=performance.now();
     let made=null,set=null,detail=1;
@@ -2547,7 +2548,8 @@ export async function showDesignerModel(container, bytes, options={}) {
   // The furniture after the model's first frames, when the browser is idle, as on the tour.
   if(plan)requestAnimationFrame(()=>requestAnimationFrame(()=>{
     if(disposed)return;
-    if(typeof globalThis.requestIdleCallback==='function')globalThis.requestIdleCallback(buildStaging,{timeout:1200});else setTimeout(buildStaging,160);
+    // Called with no argument: an idle callback is handed an IdleDeadline, which is not a set of pieces.
+    if(typeof globalThis.requestIdleCallback==='function')globalThis.requestIdleCallback(()=>buildStaging(),{timeout:1200});else setTimeout(()=>buildStaging(),160);
   }));
   // Read-only state for tests and support; it changes nothing.
   // sight(from,to): what an eye at `from` sees first on its way to `to` ([x,y,z]): the
