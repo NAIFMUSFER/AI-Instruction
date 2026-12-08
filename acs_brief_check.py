@@ -133,6 +133,11 @@ FAMILIES = {
     "dressing": ({"dressing", "closet"}, r"ملابس", "غرفة الملابس"),
 }
 _UNNAMED_ROLES = {"", "room", "other", "space", "none", "unknown", "generic"}
+# FE-2 (2026-12-08): the industrial room vocabulary has no WC role (acs_understand.
+# SCHEMA_INDUSTRIAL), so a generated warehouse WC comes as role 'staff' named
+# «دورة مياه», as a clinic's staff WC does (acs_healthcare_program). Such a room is
+# one of the WCs; a 'staff' room of any other name is not a bathroom.
+_STAFF_WC_ROLES = {"staff"}
 _MASTER = r"ماستر|رئيسي|(?:^|\s)(?:ال)?جناح"
 # Room names in a brief, most specific first: (family, pattern, master?, count)
 _SIZE_NAMES = (
@@ -772,8 +777,12 @@ def _areas(reader):
                    words=words, level=reader.level_at(m.start()), basis=basis)
 
 
-_SIDE_WORDS = (("امام", "front"), ("واجهه", "front"), ("خلف", "back"), ("جانب", "sides"), ("جوانب", "sides"),
-               ("شمال", "N"), ("جنوب", "S"), ("شرق", "E"), ("غرب", "W"))
+# «من الشارع / من جهة الشارع / على الشارع» is the front: the setback on the street
+# side (measured against the street, as «من الأمام»). Unread, «الارتداد ٦ م من
+# الشارع» was taken as 6 m on every side, and with «و٣ م من الجوانب» after it the
+# front was lost (launch 2026-12-08; ACS's own example briefs say it so).
+_SIDE_WORDS = (("امام", "front"), ("واجهه", "front"), ("شارع", "front"), ("خلف", "back"), ("جانب", "sides"),
+               ("جوانب", "sides"), ("شمال", "N"), ("جنوب", "S"), ("شرق", "E"), ("غرب", "W"))
 SIDE_AR = {"front": "الأمامي", "back": "الخلفي", "sides": "الجانبي", "N": "الشمالي", "S": "الجنوبي",
            "E": "الشرقي", "W": "الغربي", "all": "من كل الجهات"}
 
@@ -781,7 +790,7 @@ SIDE_AR = {"front": "الأمامي", "back": "الخلفي", "sides": "الجا
 def _setbacks(reader):
     for sentence in re.finditer(r"[^.\n]*ارتداد[^.\n]*", reader.low):
         text, base, found = sentence.group(0), sentence.start(), False
-        for m in re.finditer(r"(?P<n>" + NUM + r")\s*م(?:تر)?\s+(?:من|في|عند|جهه|لل|ل)\s*(?P<sides>(?:(?:ال|و|وال|و\s*ال|من\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه)\S*\s*(?:،|و)?\s*)+)", text):
+        for m in re.finditer(r"(?P<n>" + NUM + r")\s*م(?:تر)?\s+(?:من\s+جهه|علي|من|في|عند|جهه|لل|ل)\s*(?P<sides>(?:(?:ال|و|وال|و\s*ال|من\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه|شارع)\S*\s*(?:،|و)?\s*)+)", text):
             sides = []
             for word, key in _SIDE_WORDS:
                 if word in m.group("sides") and key not in sides:
@@ -793,7 +802,7 @@ def _setbacks(reader):
                 found = True
         if not found:
             m = re.search(r"ارتداد\S*\s*[:：]?\s*(?:\S+\s+){0,1}?(?P<n>" + NUM + r")\s*م(?:تر)?(?![\w²2])", text)
-            if m and not re.search(r"امام|خلف|جانب|شمال|جنوب|شرق|غرب", text[m.end():m.end() + 30]):
+            if m and not re.search(r"امام|خلف|جانب|شمال|جنوب|شرق|غرب|شارع", text[m.end():m.end() + 30]):
                 value = float(m.group("n"))
                 reader.add("stated_setback_m", base + m.start(), base + m.end(), "الارتداد من كل الجهات",
                            _f(value) + " م على الأقل", value, side="all")
@@ -1088,7 +1097,8 @@ def in_family(room, family, master=False):
     role, name = _role(room), plain(_name(room))
     # A room's own role decides; its name only when it has no role of its own
     # («ممر النوم» is a corridor, not a bedroom).
-    member = role in roles or (role in _UNNAMED_ROLES and bool(re.search(words, name)))
+    unnamed = role in _UNNAMED_ROLES or (family == "bathroom" and role in _STAFF_WC_ROLES)
+    member = role in roles or (unnamed and bool(re.search(words, name)))
     if family == "living" and re.search(_DINING, name) and role != "living":
         member = False
     staff = staff_role(room)

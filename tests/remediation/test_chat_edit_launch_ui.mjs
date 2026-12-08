@@ -354,6 +354,29 @@ await check('owner 2026-12-08: a draft short of its en-suite gets «اجعل ل�
   ok(statuses.at(-1)[0].includes(note)&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
 });
 
+await check('FE-1: a stair door onto the flights gets «انقل باب الدرج إلى البسطة», free, on every such note',async()=>{
+  const loop=slice("let fixCount=0,infoCount=0,offered=false","if(!findings.length)el('li'");
+  const at=loop.indexOf("if(issue.code==='STAIR_DOOR_ON_FLIGHT'&&issue.severity!=='advisory'){");
+  ok(at>0&&loop.indexOf('stairDoorVersion()',at)>0&&loop.indexOf("dataset.stairDoor='true'",at)>0,'the blocking door note offers it');
+  ok(!/stairDoorOffered/.test(loop),'on every blocking door note, not only the first');
+  ok(/export const STAIR_DOOR_LABEL='انقل باب الدرج إلى البسطة';/.test(source),'its words');
+  ok(/const SAVE_ACTIONS=new Set\([^)]*'stair_door_version'/.test(source),'a saving action: the page waits for the new version');
+  const confirms=[],sent=[],refreshed=[],statuses=[];
+  const note='انتقل باب «الدرج» في الدور الأرضي 0.35 م على جداره نفسه، ومعه باب «مدخل العمارة» المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.';
+  const ctx=vm.createContext({pendingJob:null,headRevisionSelected:()=>true,state:{head:'R5'},STAIR_DOOR_LABEL:'انقل باب الدرج إلى البسطة',
+    confirmPaid:async(text,go)=>{confirms.push([text,go]);return confirms.length>1;},
+    api:async body=>{sent.push(body);return {head:'R6',edit_notes:[note]};},
+    refresh:async(head,keep)=>refreshed.push([head,keep]),status:(text,bad)=>statuses.push([text,!!bad]),findingMessage:t=>t});
+  vm.runInContext(slice('async function stairDoorVersion(','// Owner 2026-12-08: a bedroom facing')+';globalThis.go=stairDoorVersion;',ctx);
+  await ctx.go();
+  ok(sent.length===0&&statuses.at(-1)[0]==='لم تُنشأ نسخة.','asked first; nothing saved when the owner holds back');
+  ok(confirms[0][0].includes('ينتقل فيها باب الدرج الذي يفتح على درجات القلبة على جداره نفسه إلى بسطة الدور')&&confirms[0][0].includes('لا يتغير مقاس أي غرفة ولا غرفة مقفلة')&&confirms[0][0].includes('بلا تكلفة')&&confirms[0][1]==='انقل باب الدرج إلى البسطة',confirms[0][0]);
+  await ctx.go();
+  ok(JSON.stringify(sent)===JSON.stringify([{action:'stair_door_version',expected_head:'R5'}]),JSON.stringify(sent));
+  ok(JSON.stringify(refreshed)===JSON.stringify([['R6',true]]),'the new version is opened and reviewed again');
+  ok(statuses.at(-1)[0].includes(note)&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
+});
+
 await check('round 5: the facts heading names the building file once, and the stall count is not «فحص السلامة» again',async()=>{
   const w=words();
   // The ثبات-1 report (2026-12-06), as the designer wrote it and as main showed it.

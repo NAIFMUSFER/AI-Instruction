@@ -323,9 +323,11 @@ def view(store, project_id, actor_id, revision_id=None):
     import acs_brief_check as BRIEF
     rows = BRIEF.current_rows(json.loads(revision.requirements_json), revision.brief)
     stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
+    # A stated plot size or floor count the design misses is said with its remedy
+    # (mismatch_message); every other mismatch carries its own words (FE-2).
     findings = [{"code": issue.get("code"),
-                 "message": str(issue.get("message") or mismatch_message(revision.model, stated.get(
-                     issue.get("requirement_id")), issue.get("code")) or "")[:1000],
+                 "message": str(mismatch_message(revision.model, stated.get(
+                     issue.get("requirement_id")), issue.get("code")) or issue.get("message") or "")[:1000],
                  "requirement_id": issue.get("requirement_id"),
                  "room_ref": issue.get("room_ref") or issue.get("room")}
                 for issue in report.get("issues", [])[:512]]
@@ -1494,6 +1496,47 @@ def ensuite_version(store, project_id, actor_id, command):
             raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
         raise
     result = _view_result(ws, "ensuite_version", revision.id, reference_revision_id=expected)
+    result["edit_notes"] = notes
+    warnings = added_findings(ws.review(expected), ws.review(revision.id))
+    if warnings:
+        result["edit_warnings"] = warnings
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
+def stair_door_version(store, project_id, actor_id, command):
+    """«انقل باب الدرج إلى البسطة» (FE-1, 2026-12-08): a new version of the head in
+    which each stair door that opens onto the flights ACS draws slides along its own
+    wall onto the floor landing, with the door of the room across, as a new
+    generation's free step does (acs_residential_generation.land_stair_doors). A move
+    is kept only when the review has nothing new. No provider call; no room changes
+    size and no locked room changes; the head and every stored version keep their
+    geometry. The new version is reviewed like any other."""
+    command = checked_command(command, {"expected_head"})
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التعديل.")
+    before = ws.get(expected)
+    requirements = json.loads(before.requirements_json)
+    from acs_residential_generation import land_stair_doors
+    candidate, notes = land_stair_doors(before.model, requirements, before.brief, locked=before.locked_rooms,
+                                        disclose=False)
+    if not notes:
+        raise PlanError("PLAN_STAIR_DOOR_NOT_MOVED",
+                        "لم يتغير شيء: لا يوجد في هذه النسخة باب درج يمكن نقله على جداره نفسه إلى بسطة الدور "
+                        "دون تغيير غرفة مقفلة أو إضافة ملاحظة جديدة؛ قد يكون الجدار المشترك أقصر من أن يتسع "
+                        "للباب، أو تكون بسطة الدور نفسها أقصر من حدها. اكتب طلبك في المحادثة، مثل: "
+                        "«انقل باب الدرج إلى جهة بسطة الدور» أو «وسّع غرفة الدرج».")
+    candidate = carry_roof_for_admission(before.model, candidate)
+    try:
+        revision = ws.propose(candidate, brief=before.brief, requirements=requirements, expected_head=expected,
+                              note=("باب الدرج إلى البسطة: " + " ".join(notes))[:1000])
+    except PlanError as exc:
+        if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
+            raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
+        raise
+    result = _view_result(ws, "stair_door_version", revision.id, reference_revision_id=expected)
     result["edit_notes"] = notes
     warnings = added_findings(ws.review(expected), ws.review(revision.id))
     if warnings:

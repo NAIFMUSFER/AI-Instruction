@@ -360,6 +360,9 @@ def _best_flip(program, envelope, front, lift, stairs):
     return best[1]
 
 
+STAIR_DOOR_JAMB_M = 0.1   # the stair door's jamb off the stair room's end wall
+
+
 def _doors(a, b, outside=None):
     from acs_residential_access import OPPOSITE, edge
     for side, other in OPPOSITE.items():
@@ -368,6 +371,18 @@ def _doors(a, b, outside=None):
         low, high = max(lo, lo2), min(hi, hi2)
         if abs(line - line2) < 1e-4 and high - low >= 1.1:
             centre = (low + high) / 2
+            stair = (lo, hi) if a.get('role') == 'stairs' else (lo2, hi2) if b.get('role') == 'stairs' else None
+            if stair is not None:
+                # FE-1 (2026-12-08): the door of the stair room opens onto the floor
+                # landing at one end of the room, not mid-way along its long side,
+                # where the drawn U stair has its flights (acs_plan_drafting._room_stair;
+                # the review blocks a door onto them, acs_life_safety.stair_review).
+                # The 2.6 x 5 m stair room's comfortable stair leaves a 1.08 m landing.
+                reach = F.WALL_T / 2 + STAIR_DOOR_JAMB_M + 0.45
+                if low - stair[0] <= stair[1] - high:
+                    centre = max(low + 0.45, stair[0] + reach)
+                else:
+                    centre = min(high - 0.45, stair[1] - reach)
             a['doors'].append({'id': a['id'] + '_door_' + str(len(a['doors'])), 'edge': side,
                                'offset': round(centre - lo, 4), 'width': 0.9, 'height': 2.1, 'material': 'wood'})
             if b.get('walls') != 'none':

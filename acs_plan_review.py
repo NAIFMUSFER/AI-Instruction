@@ -411,10 +411,66 @@ def _room_extent(model: dict, axis: int):
     return out
 
 
+# FE-2 (2026-12-08): a confirmed requirement the plan misses was shown with no
+# words at all. Every REQUIREMENT_MISMATCH now says what was asked and what the
+# plan holds, in the owner's language.
+def _shown_value(value, unit):
+    if unit == "count" and float(value).is_integer():
+        return "%d" % value
+    if unit == "ratio":
+        return ("%.1f" % (value * 100)).rstrip("0").rstrip(".") + "٪"
+    text = ("%.2f" % value).rstrip("0").rstrip(".")
+    return text + {"m": " م", "m2": " م²"}.get(unit, "")
+
+
+def _mismatch_message(model, r, actual, minimum=False, maximum=False):
+    """«عدد الحمامات ودورات المياه: المتطلب المؤكد 2، وفي التصميم 0.», in the words
+    acs_workspace_service.mismatch_message and acs_brief_check use."""
+    from acs_brief_check import _PLURAL, FAMILIES
+    from acs_residential_access import ROLE_AR
+    metric = r.get("metric")
+    spec = METRICS.get(metric) if isinstance(METRICS.get(metric), dict) else {}
+    label = spec.get("label_ar") if isinstance(spec.get("label_ar"), str) else ""
+    if not label or label == metric:
+        label = "متطلب مؤكد"
+    for unit_words in (" (م²)", " (م)"):
+        label = label.removesuffix(unit_words)
+    role = r.get("role")
+    if _id(role):
+        if metric in ("room_count", "room_count_by_level") and role in _PLURAL:
+            label = _PLURAL[role]
+        else:
+            # The kind's Arabic name, else the plan's own name for a room of it;
+            # never the role's id («crossdock»), which is not the owner's word.
+            words = FAMILIES[role][2] if role in FAMILIES else ROLE_AR.get(role)
+            if words is None:
+                import re
+                named = [re.sub(r"\s*[0-9\u0660-\u0669]+$", "", str(room.get("name") or "").strip())
+                         for floor in (model.get("floors") or {}).values() if isinstance(floor, dict)
+                         for room in floor.get("rooms") or []
+                         if isinstance(room, dict) and room.get("role") == role]
+                words = next((n for n in named if n and not re.fullmatch(r"[A-Za-z0-9_.#:@ -]+", n)), None)
+            label += (" «%s»" % words[:60]) if words else " من النوع المطلوب"
+    level = r.get("level")
+    if type(level) is int and level >= 0:
+        label += " في الدور الأرضي" if level == 0 else " في الدور %d فوق الأرضي" % level
+    template = r.get("template")
+    floor = (model.get("floors") or {}).get(template) if _id(template) else None
+    if isinstance(floor, dict) and isinstance(floor.get("name"), str) and floor["name"].strip():
+        label += " في «%s»" % floor["name"].strip()[:60]
+    unit = spec.get("unit")
+    who = "طلبتَ" if r.get("source") == "requested" else "المتطلب المؤكد"
+    want = _shown_value(r.get("expected"), unit) + (" على الأقل" if minimum else " على الأكثر" if maximum else "")
+    return "%s: %s %s، وفي التصميم %s." % (label, who, want, _shown_value(actual, unit))
+
+
 def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
     issues = []
-    def issue(code, rid):
-        issues.append({"code": code, "requirement_id": rid, "severity": "error"})
+    def issue(code, rid, message=None):
+        item = {"code": code, "requirement_id": rid, "severity": "error"}
+        if message:
+            item["message"] = message[:1000]
+        issues.append(item)
     if not requirements:
         issue("PROGRAM_NOT_CONFIRMED", None)
         return issues
@@ -432,6 +488,9 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
     warehouse_metrics = scorecard["metrics"] if scorecard["typology"] == "warehouse" else None
     # One pass per template/role, not requirements × levels × all room objects.
     counts = Counter()
+    from acs_brief_check import FAMILIES as _FAMILIES, in_family as _in_family
+    from acs_brief_check import _STAFF_WC_ROLES, _UNNAMED_ROLES
+    _NAMELESS_ROLES = _UNNAMED_ROLES | _STAFF_WC_ROLES
     from acs_stairs import template_scope_aliases
     try:
         aliases=template_scope_aliases(model)
@@ -451,6 +510,17 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             counts[(None, role)] += n
             for selector in {template}|aliases.get(template,set()):
                 counts[(selector, role)] += n
+        # FE-2: a room whose role names no kind of its own counts as the kind its
+        # own name says, as the brief check counts it (acs_brief_check.in_family): a
+        # generated warehouse WC is role 'staff' named «دورة مياه». A name that says
+        # two kinds counts as neither.
+        own = str(room.get("role") or "").strip().lower()
+        if own in _NAMELESS_ROLES:
+            kinds = [family for family in _FAMILIES if family != own and _in_family(room, family)]
+            if len(kinds) == 1:
+                counts[(None, kinds[0])] += n
+                for selector in {template}|aliases.get(template,set()):
+                    counts[(selector, kinds[0])] += n
     building_axes = {r.get("metric") for r in requirements if isinstance(r, dict)} & {"building_width_m", "building_depth_m"}
     for r in requirements:
         rid = r.get("id") if isinstance(r, dict) else None
@@ -510,7 +580,10 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                     if _number(actual) and _number(land) and land > 0:
                         if actual - EPS > land:
                             # The building is wider (deeper) than the land it records.
-                            issue("REQUIREMENT_MISMATCH" if valid_expected else "INVALID_EXPECTATION", rid)
+                            issue("REQUIREMENT_MISMATCH" if valid_expected else "INVALID_EXPECTATION", rid,
+                                  "%s: المبنى في المخطط %s وهو أكبر من الأرض المسجلة %s." % (
+                                      "عرض الموقع" if axis == "w" else "عمق الموقع",
+                                      _shown_value(actual, "m"), _shown_value(land, "m")) if valid_expected else None)
                             continue
                         actual = land
                     else:
@@ -775,11 +848,11 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
         elif actual is _MISSING or actual is None or not _number(actual):
             issue("REQUIREMENT_NOT_MEASURABLE", rid)
         elif minimum and actual + EPS < expected:
-            issue("REQUIREMENT_MISMATCH", rid)
+            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual, minimum=True))
         elif maximum and actual - EPS > expected:
-            issue("REQUIREMENT_MISMATCH", rid)
+            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual, maximum=True))
         elif not minimum and not maximum and abs(actual - expected) > EPS:
-            issue("REQUIREMENT_MISMATCH", rid)
+            issue("REQUIREMENT_MISMATCH", rid, _mismatch_message(model, r, actual))
     return issues
 
 
@@ -1026,15 +1099,21 @@ class PlanWorkspace:
         # Review 2026-12-01 #9: a ground floor with no exterior door, and a room of
         # a plan read from the owner's file that no drawn door reaches, block.
         # #6: a stair room too small for its stair, or a flight drawn narrower, is told.
+        # FE-1 (2026-12-08): the stair drawn in a stair room below the code minimum,
+        # without a floor landing at its foot, or with a door onto its flights blocks,
+        # as an opening collision or a missing way in does (acs_life_safety.stair_review);
+        # on the owner's own drawing it is told.
         # Round 6: a back yard the brief asked for with no ground-floor door onto it is told.
         # Review 52: a ramp whose written slope its drawn run and rise do not give is told.
         if not geometry_issues:
             from acs_residential_access import entry_findings
-            from acs_life_safety import stair_advisories
+            from acs_life_safety import stair_review
             from acs_plot_rules import back_yard_note
             from acs_site_features import slope_notes
             issues.extend(entry_findings(model, transcription))
-            advisories = (advisories + stair_advisories(model) + back_yard_note(model, rev.brief)
+            stair_blocking, stair_notes = stair_review(model, transcription)
+            issues.extend(stair_blocking)
+            advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
                           + slope_notes(model.get("site")))
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.

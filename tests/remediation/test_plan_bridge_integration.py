@@ -16,6 +16,10 @@ def fixture():
         for room in floor['rooms']:
             if room['id'] == 'stair_1':
                 room.update(role='stair', core_id='stairs-1')
+                # FE-1 (2026-12-08): the stair door at the north end, on the floor
+                # landing of the stair drawn in the 3 x 4 m room. Mid-wall (offset 2)
+                # it opened onto the flight going down from the first floor (blocking).
+                room['doors'][0]['offset'] = 0.6
             for kind in ('doors', 'windows'):
                 for opening in room.setdefault(kind, []):
                     opening.update(w=.9 if kind == 'doors' else 1.2,

@@ -55,13 +55,15 @@ def verified(_model):
 
 def villa(site):
     """A two-storey villa (the delivery fixture's) set 4 m in and 6 m back on the owner's 20 x 25 m plot."""
-    def door(i, edge):
-        return {"id": i, "edge": edge, "offset": 4, "width": 1.2, "height": 2.2, "material": "wood"}
+    def door(i, edge, offset=4):
+        return {"id": i, "edge": edge, "offset": offset, "width": 1.2, "height": 2.2, "material": "wood"}
+    # FE-1 (2026-12-08): the doorway to the stair room on its floor landing, as in the
+    # delivery fixture; mid-wall it opened onto the rising flight (a blocking finding).
     rooms = [{"id": "living", "name": "مجلس العائلة", "role": "living", "rect": [4, 6, 8, 8], "walls": ["N", "S", "W", "E"],
-              "doors": [door("entry", "N"), door("core_access", "E")],
+              "doors": [door("entry", "N"), door("core_access", "E", 1.5)],
               "windows": [{"id": "west_window", "edge": "W", "offset": 4, "width": 2, "height": 1.5, "sill": 0.9}]},
              {"id": "stairs", "name": "نواة درج", "role": "stairs", "core_id": "stair_core", "rect": [12, 6, 4, 8],
-              "walls": ["N", "S", "W", "E"], "doors": [door("living_access", "W")], "windows": []}]
+              "walls": ["N", "S", "W", "E"], "doors": [door("living_access", "W", 1.5)], "windows": []}]
     return {"meta": {"type": "residential", "name": "Owner site villa"}, "site": copy.deepcopy(site),
             "wall_h": 4.05, "wall_t": 0.2, "floor_height": 3.2,
             "levels": [{"index": 0, "template": "home", "elevation": 0}, {"index": 1, "template": "home", "elevation": 4.2}],

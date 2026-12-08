@@ -606,7 +606,8 @@ async function api(body, commands=false) {
 // Journey events (core/journey.mjs): a version saved by a command, a version approved,
 // and a save or a job start the server refused, by its error code; nothing of the body.
 const SAVE_ACTIONS=new Set(['accept_design_value','accept_room_finding','adopt_generated','adopt_proposed_size','clear_sizes_version',
-  'close_voids','complete_openings','edit_geometry','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design']);
+  'close_voids','complete_openings','edit_geometry','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design',
+  'stair_door_version']);
 function journeyOf(body,error){
   const action=body?.action;
   const saves=SAVE_ACTIONS.has(action)&&(action!=='reimport_design'||body.confirmed===true);
@@ -992,6 +993,13 @@ async function renderState(data, {keepStep=false}={}) {
         ensuiteOffered=true;const own=el('button',OWN_BATH_LABEL,more);own.type='button';own.dataset.ensuite='true';
         own.addEventListener('click',()=>run(()=>ensuiteVersion()));
       }
+      // FE-1 (2026-12-08): a stair door that opens onto the flights ACS draws gets the free
+      // step a new generation applies (acs_residential_generation.land_stair_doors), on every
+      // such note; one version moves every door it can.
+      if(issue.code==='STAIR_DOOR_ON_FLIGHT'&&issue.severity!=='advisory'){
+        const land=el('button',STAIR_DOOR_LABEL,more);land.type='button';land.dataset.stairDoor='true';
+        land.addEventListener('click',()=>run(()=>stairDoorVersion()));
+      }
       // Review 2026-12-01 (#7): a room without an exterior window, or too narrow, waits for the owner's own decision.
       // Launch test round 4: a void note has a room_ref and no decision; it drew an empty button.
       if(issue.accept_room&&ROOM_ACCEPT[issue.code]===issue.accept_room&&Array.isArray(issue.room_ref)){
@@ -1053,6 +1061,17 @@ async function acceptRoomFinding(issue){
   const data=await api({action:'accept_room_finding',expected_head:state.head,room_ref:issue.room_ref,code:issue.code,confirmed:true});
   await refresh(data.head,true);
   status('حُفظ قرارك «'+issue.accept_room+'» في نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
+}
+// FE-1 (2026-12-08): a stair door that opens onto the flights slides along its own wall onto
+// the floor landing, with the door of the room across, in a new version that is checked
+// again; a move that would add a note is not made. No AI call, no credit.
+export const STAIR_DOOR_LABEL='انقل باب الدرج إلى البسطة';
+async function stairDoorVersion(){
+  if(pendingJob||!headRevisionSelected())throw new Error('عدّل آخر نسخة، بعد انتهاء المهمة الحالية.');
+  if(!await confirmPaid('تُحفظ نسخة جديدة ينتقل فيها باب الدرج الذي يفتح على درجات القلبة على جداره نفسه إلى بسطة الدور، ومعه باب الغرفة المقابلة له. لا يتغير مقاس أي غرفة ولا غرفة مقفلة، والنسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',STAIR_DOOR_LABEL,STAIR_DOOR_LABEL+'؟')){status('لم تُنشأ نسخة.');return;}
+  const data=await api({action:'stair_door_version',expected_head:state.head});
+  await refresh(data.head,true);
+  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
 }
 // Owner 2026-12-08: a bedroom facing a bathroom across the end of a corridor gets it as
 // its own in a new version that is checked again: the bathroom grows over the corridor's

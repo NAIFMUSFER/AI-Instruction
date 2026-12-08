@@ -99,7 +99,10 @@ class LiveVilla(unittest.TestCase):
                 result = review(self.case['model'], brief, rows)
                 self.assertFalse(result['can_approve'])
                 self.assertEqual(result['scopes']['dwelling_program'], 'FAIL')
-                self.assertEqual(codes(result['issues']), ['VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
+                # FE-1 (2026-12-08): the stair room's door, in the middle of its long side,
+                # opens onto the rising flight ACS draws there; that blocks too.
+                self.assertEqual(codes(result['issues']), ['STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM',
+                                                           'VILLA_NO_BATHROOM'])
                 merged = next(i for i in result['issues'] if i['code'] == 'VILLA_AGGREGATE_ROOM')
                 self.assertEqual(merged['room_ref'], ['upper', 'bedrooms'])
                 self.assertIn('«غرف النوم»', merged['message'])
@@ -142,7 +145,7 @@ class LiveVilla(unittest.TestCase):
             view = S.view(store, PROJECT, ACTOR)
         self.assertFalse(view['authority']['can_approve_concept'])
         blocking = [f for f in view['review_findings'] if f.get('severity') != 'advisory']
-        self.assertEqual(codes(blocking), ['VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
+        self.assertEqual(codes(blocking), ['STAIR_DOOR_ON_FLIGHT', 'VILLA_AGGREGATE_ROOM', 'VILLA_NO_BATHROOM'])
         self.assertTrue(all(any('؀' <= c <= 'ۿ' for c in f['message']) for f in blocking))
 
 

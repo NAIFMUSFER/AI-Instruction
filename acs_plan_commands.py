@@ -27,6 +27,7 @@ _OPTIONAL_TYPOLOGY_COMPARISON_ACTIONS = frozenset({
     "remove_object", "set_room_lock", "replace_semantic_locks", "restore",
     "chat_edit", "edit_geometry", "set_roof", "complete_openings", "accept_design_value",
     "accept_room_finding", "clear_sizes_version", "close_voids", "ensuite_version",
+    "stair_door_version",
 })
 
 
