@@ -77,7 +77,12 @@ LANDING_HALL_RATIO = 2.0        # assumption: a landing hall is at most twice as
 DEAD_END_MAX_M = 6.0            # unverified advisory threshold
 MIN_ENVELOPE_M = 3.0
 HABITABLE = {'bedroom', 'living', 'majlis', 'kitchen', 'dining', 'office', 'family'}
-_ALLOWED = {'streets', 'street_width_m', 'setbacks_m', 'max_coverage', 'parking', 'landing_entries'}
+_ALLOWED = {'streets', 'street_width_m', 'street_widths_m', 'setbacks_m', 'max_coverage', 'parking', 'landing_entries'}
+# A plot fronts one to four streets (owner 2026-12-08: «أرض على شارع أو شارعين أو أكثر»).
+# streets[0] is the front: the entrance, the parking row and the front setback face it.
+# Each street may state its own width (street_widths_m); street_width_m stays the front's.
+MAX_STREETS = 4
+ORDINAL_AR = {1: 'الثاني', 2: 'الثالث', 3: 'الرابع'}
 
 
 class _Error(ValueError):
@@ -106,12 +111,25 @@ def validate_input(plot):
     if not isinstance(plot, dict) or set(plot) - _ALLOWED:
         raise bad()
     streets = plot.get('streets', [])
-    if (not isinstance(streets, list) or len(streets) > 2 or len(set(streets)) != len(streets)
+    if (not isinstance(streets, list) or len(streets) > MAX_STREETS or len(set(streets)) != len(streets)
             or any(s not in SIDES for s in streets)):
-        raise bad('اختر شارعًا واحدًا أو شارعين على جهات مختلفة.')
+        raise bad('اختر من شارع واحد إلى أربعة شوارع، كل شارع على جهة مختلفة.')
     width = plot.get('street_width_m')
     if width is not None and (not _num(width) or not 4 <= width <= 120):
         raise bad('عرض الشارع يجب أن يكون بين 4 و120 م.')
+    given = plot.get('street_widths_m', {})
+    if not isinstance(given, dict) or set(given) - set(streets):
+        raise bad('عرض كل شارع يُذكر لجهة فيها شارع.')
+    for value in given.values():
+        if value is not None and (not _num(value) or not 4 <= value <= 120):
+            raise bad('عرض الشارع يجب أن يكون بين 4 و120 م.')
+    if streets and given.get(streets[0]) is not None:
+        if width is not None and given[streets[0]] != width:
+            raise bad('عرض الشارع الأمامي مذكور بقيمتين مختلفتين.')
+        width = given[streets[0]]
+    widths = {s: given.get(s) for s in streets}
+    if streets:
+        widths[streets[0]] = width
     setbacks = plot.get('setbacks_m', {})
     if not isinstance(setbacks, dict) or set(setbacks) - set(SIDES):
         raise bad()
@@ -131,7 +149,7 @@ def validate_input(plot):
     landing = plot.get('landing_entries', False)
     if type(landing) is not bool:
         raise bad()
-    return {'streets': list(streets), 'street_width_m': width,
+    return {'streets': list(streets), 'street_width_m': width, 'street_widths_m': widths,
             'setbacks_m': {s: setbacks.get(s) for s in SIDES},
             'max_coverage': coverage, 'parking': {'placement': placement, 'count': count},
             'landing_entries': landing}
@@ -251,11 +269,21 @@ def _from_program(p, program):
     if not isinstance(program, dict):
         return p
     site, parking = program.get('site') or {}, program.get('parking') or {}
-    out = dict(p, setbacks_m=dict(p['setbacks_m']), parking=dict(p['parking']))
+    out = dict(p, setbacks_m=dict(p['setbacks_m']), parking=dict(p['parking']),
+               street_widths_m=dict(p.get('street_widths_m') or {}))
     if not out['streets'] and site.get('street_sides'):
-        out['streets'] = [s for s in site['street_sides'] if s in SIDES][:2]
+        out['streets'] = [s for s in site['street_sides'] if s in SIDES][:MAX_STREETS]
+    stated = site.get('street_widths_m') if isinstance(site.get('street_widths_m'), dict) else {}
+    front = out['streets'][0] if out['streets'] else None
     if out['street_width_m'] is None and _num(site.get('street_width_m')):
         out['street_width_m'] = site['street_width_m']
+    elif out['street_width_m'] is None and front is not None and _num(stated.get(front)):
+        out['street_width_m'] = stated[front]
+    for side in out['streets']:
+        if out['street_widths_m'].get(side) is None and side != front and _num(stated.get(side)):
+            out['street_widths_m'][side] = stated[side]
+    if front is not None:
+        out['street_widths_m'][front] = out['street_width_m']
     for side in SIDES:
         given = (site.get('setbacks_m') or {}).get(side)
         if out['setbacks_m'][side] is None and _num(given):
@@ -320,6 +348,12 @@ def resolve(plot, brief, requirements, option=None, program=None):
     if street_width is None:
         street_width, width_source = ASSUMED_STREET_WIDTH_M, 'assumed'
         assume('عرض الشارع ' + _fmt(street_width) + ' م لأنه غير محدد (قيمة تقديرية غير متحقق منها)؛ الارتداد الأمامي يتبع عرض الشارع.')
+    # Each street its own width: the front's as before, every other one stated or the
+    # same assumed width (no new sentence: its setback says it, as it always did).
+    widths, width_sources = {primary: street_width}, {primary: width_source}
+    for side in streets[1:]:
+        own = (p.get('street_widths_m') or {}).get(side)
+        widths[side], width_sources[side] = (own, 'user') if _num(own) else (ASSUMED_STREET_WIDTH_M, 'assumed')
     neighbor = d['neighbor_tall_m'] if levels > 5 else d['neighbor_m']
     setbacks, sources = {}, {}
     for side in SIDES:
@@ -333,9 +367,11 @@ def resolve(plot, brief, requirements, option=None, program=None):
             assume('ارتداد أمامي (' + SIDE_AR[side] + ') ' + _fmt(value) + ' م — ' + d['front_ref']
                    + '؛ عدّله حسب اشتراطات أمانة منطقتك.')
         elif side in streets:
-            value = max(d['street_min_m'], ASSUMED_STREET_WIDTH_M / 5)
-            assume('ارتداد على الشارع الثاني (' + SIDE_AR[side] + ') ' + _fmt(value) + ' م بافتراض عرضه '
-                   + _fmt(ASSUMED_STREET_WIDTH_M) + ' م — ' + d['street_ref'] + '؛ عدّله حسب اشتراطات أمانة منطقتك.')
+            value = max(d['street_min_m'], widths[side] / 5)
+            assume('ارتداد على الشارع ' + ORDINAL_AR[streets.index(side)] + ' (' + SIDE_AR[side] + ') ' + _fmt(value)
+                   + (' م لعرضه ' + _fmt(widths[side]) + ' م' if width_sources[side] == 'user'
+                      else ' م بافتراض عرضه ' + _fmt(ASSUMED_STREET_WIDTH_M) + ' م')
+                   + ' — ' + d['street_ref'] + '؛ عدّله حسب اشتراطات أمانة منطقتك.')
         else:
             value = neighbor
             assume('ارتداد جانبي (' + SIDE_AR[side] + ') ' + _fmt(value) + ' م — ' + d['neighbor_ref']
@@ -484,6 +520,7 @@ def resolve(plot, brief, requirements, option=None, program=None):
         'schema': SCHEMA, 'dwelling': kind, 'land': {'w': W, 'd': D}, 'levels': levels,
         'units': units, 'streets': streets, 'street_source': street_source,
         'street_width_m': street_width, 'street_width_source': width_source,
+        'street_widths_m': widths, 'street_width_sources': width_sources,
         'setbacks_m': setbacks, 'setback_sources': sources, 'window_min_m': neighbor,
         'max_coverage': coverage, 'coverage_source': coverage_source,
         'envelope': envelope, 'building_footprint': footprint,
@@ -559,6 +596,13 @@ def prompt_text(rules, ground_template=None, typical_template=None):
              '- المساحة القابلة للبناء: x من ' + _fmt(x) + ' إلى ' + _fmt(x + w) + ' وz من ' + _fmt(z) + ' إلى '
              + _fmt(z + d) + ' (' + _fmt(w) + ' × ' + _fmt(d) + ' م). ضع كل غرف كل الأدوار داخلها، ولا تضع أي غرفة في الارتدادات. '
              'إن زادت عن حاجة البرنامج فلا تكبّر الشقق لملئها؛ اترك الباقي فراغًا خارجيًا لا تعلوه غرفة في دور أعلى.']
+    stated = [side for side in rules['streets'][1:] if (rules.get('street_width_sources') or {}).get(side) == 'user']
+    if stated:
+        # Only a width the user gave for a side street is told (a front width never was:
+        # its setback says it); a plot on one street, or with no side width, reads as before.
+        lines.append('- المدخل على شارع ' + SIDE_AR[rules['streets'][0]] + '. عرض '
+                     + '، '.join('شارع ' + SIDE_AR[side] + ' ' + _fmt(rules['street_widths_m'][side]) + ' م'
+                                 for side in stated) + '.')
     if park['placement'] == 'front_setback' and park['required']:
         lines.append('- المواقف: ' + str(park['required']) + ' مواقف في الارتداد الأمامي على شارع '
                      + SIDE_AR[rules['streets'][0]] + ' تحسبها المنصة؛ لا ترسمها غرفًا واترك واجهة المدخل مطلة عليها.')
@@ -1327,7 +1371,16 @@ def _site_streets(site):
         for side in (value if isinstance(value, list) else [value]):
             if isinstance(side, str) and side.strip().upper() in SIDES and side.strip().upper() not in found:
                 found.append(side.strip().upper())
-    return found[:2]
+    return found[:MAX_STREETS]
+
+
+def _site_street_widths(site, streets):
+    """Per-side widths a model's site states for its side streets (site.street_widths_m)."""
+    given = site.get('street_widths_m') if isinstance(site, dict) else None
+    if not isinstance(given, dict):
+        return {}
+    return {side: given[side] for side in streets[1:]
+            if _num(given.get(side)) and 4 <= given[side] <= 120}
 
 
 def _flats_drawn(building):
@@ -1497,6 +1550,8 @@ def default_check(building, brief, requirements, transcription=False):
         program = usable_program(program)
     streets = _site_streets(site)
     plot = {'streets': streets} if streets else {}
+    if _site_street_widths(site, streets):
+        plot['street_widths_m'] = _site_street_widths(site, streets)
     rules, parking_set_aside, refused = None, False, None
     for attempt in (plot, dict(plot, parking={'placement': 'none'})):
         try:
@@ -1545,7 +1600,10 @@ def summary(building, rules):
     park = rules['parking']
     # The drawing shows the requested stalls; the capacity stays a number.
     capacity = parking_capacity(building, rules) if park.get('placement') in ('front_setback', 'pilotis') else None
+    widths = rules.get('street_widths_m') or {rules['streets'][0]: rules.get('street_width_m')}
+    sources = rules.get('street_width_sources') or {rules['streets'][0]: rules.get('street_width_source')}
     return {'land': rules['land'], 'streets': rules['streets'], 'setbacks_m': rules['setbacks_m'],
+            'street_source': rules.get('street_source'), 'street_widths_m': widths, 'street_width_sources': sources,
             'envelope': rules['envelope'], 'max_coverage': rules['max_coverage'],
             'parking': {'placement': park.get('placement'), 'required': park.get('required'),
                         'stall_m': list(_stall(rules)), 'capacity': capacity,

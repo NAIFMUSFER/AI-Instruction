@@ -157,7 +157,9 @@ class Envelope(unittest.TestCase):
         self.assertEqual(rules['envelope'], [5.0, 5.0, 12.0, 15.0])
 
     def test_client_plot_blocks_are_strict(self):
-        for bad in [{'colour': 'red'}, {'streets': ['N', 'E', 'S']}, {'streets': ['N', 'N']}, {'streets': ['up']},
+        # Three streets were refused here until a plot could front up to four (owner,
+        # 2026-12-08); a fifth street, a repeated side and a bad side still are.
+        for bad in [{'colour': 'red'}, {'streets': ['N', 'E', 'S', 'W', 'N']}, {'streets': ['N', 'N']}, {'streets': ['up']},
                     {'setbacks_m': {'N': -1}}, {'setbacks_m': {'X': 1}}, {'max_coverage': 1.5},
                     {'parking': {'placement': 'roof'}}, {'parking': {'count': -1}}, {'parking': {'count': 2.5}},
                     {'street_width_m': 'wide'}, {'landing_entries': 'yes'}, []]:
@@ -169,6 +171,94 @@ class Envelope(unittest.TestCase):
         self.assertEqual(P.unit_area_estimate('C', REVIEW_REQUIREMENTS, REVIEW_BRIEF), 102)
         self.assertIsNone(P.unit_area_estimate('C', REVIEW_REQUIREMENTS, 'بلا خيار'))
         self.assertEqual(P.unit_area_estimate('A', program(beds=3, baths=3, majlis=0), 'الخيار المختار'), 108)
+
+
+class SeveralStreets(unittest.TestCase):
+    """A plot on one, two, three or four streets, each with its own width (owner, 2026-12-08)."""
+
+    def test_old_plot_blocks_resolve_exactly_as_before(self):
+        legacy = json.loads((FIXTURES / 'legacy_street_payloads.json').read_text(encoding='utf-8'))
+        self.assertEqual(len(legacy['cases']), 7)
+        for case in legacy['cases']:
+            with self.subTest(plot=case['plot']):
+                rules = P.resolve(case['plot'], case['brief'], program(**case['kw']), 'C')
+                # Every key the block had then is unchanged; the per-side widths are new keys.
+                self.assertEqual({k: rules[k] for k in case['rules']}, case['rules'])
+                self.assertEqual(set(rules) - set(case['rules']), {'street_widths_m', 'street_width_sources'})
+                self.assertEqual(P.prompt_text(rules), case['prompt'])
+                self.assertEqual(rules['street_widths_m'][rules['streets'][0]], rules['street_width_m'])
+
+    def test_four_streets_each_set_back_by_its_own_width(self):
+        rules = P.resolve({'streets': ['S', 'E', 'N', 'W'], 'street_width_m': 20,
+                           'street_widths_m': {'E': 30, 'N': 8}, 'parking': {'placement': 'none'}},
+                          'عمارة', program(width=40, depth=40), 'C')
+        self.assertEqual(rules['streets'], ['S', 'E', 'N', 'W'])
+        self.assertEqual(rules['street_widths_m'], {'S': 20, 'E': 30, 'N': 8, 'W': 15.0})
+        self.assertEqual(rules['street_width_sources'], {'S': 'user', 'E': 'user', 'N': 'user', 'W': 'assumed'})
+        self.assertEqual((rules['street_width_m'], rules['street_width_source']), (20, 'user'))
+        # Front unchanged (max(front min, 20/5)); each other street a fifth of its own width, at least 2 m.
+        self.assertEqual(rules['setbacks_m'], {'N': 2.0, 'E': 6.0, 'S': 4.0, 'W': 3.0})
+        self.assertEqual(set(rules['setback_sources'].values()), {'default'})
+        text = ' '.join(rules['assumptions'])
+        self.assertIn('ارتداد على الشارع الثاني (الشرق) 6 م لعرضه 30 م', text)
+        self.assertIn('ارتداد على الشارع الثالث (الشمال) 2 م لعرضه 8 م', text)
+        self.assertIn('ارتداد على الشارع الرابع (الغرب) 3 م بافتراض عرضه 15 م', text)
+        self.assertNotIn('افتراض: عرض الشارع 15', ' '.join(rules['assumptions']))
+        prompt = P.prompt_text(rules)
+        self.assertIn('- الشارع: الجنوب والشرق والشمال والغرب.', prompt)
+        self.assertIn('- المدخل على شارع الجنوب. عرض شارع الشرق 30 م، شارع الشمال 8 م.', prompt)
+        told = P.summary({}, rules)   # what the studio is sent (state.plot_rules)
+        self.assertEqual((told['street_widths_m'], told['street_source']), (rules['street_widths_m'], 'user'))
+
+    def test_a_stated_side_width_moves_only_its_own_setback(self):
+        base = {'streets': ['N', 'E'], 'parking': {'placement': 'none'}}
+        assumed = P.resolve(base, 'عمارة', program(), 'C')
+        wide = P.resolve(dict(base, street_widths_m={'E': 40}), 'عمارة', program(), 'C')
+        self.assertEqual(assumed['setbacks_m']['E'], 3.0)
+        self.assertEqual(wide['setbacks_m']['E'], 8.0)
+        self.assertEqual({s: wide['setbacks_m'][s] for s in 'NSW'}, {s: assumed['setbacks_m'][s] for s in 'NSW'})
+        self.assertEqual(wide['street_width_source'], 'assumed')   # the front's width is still not known
+        # A user setback on that side still wins over the width.
+        own = P.resolve(dict(base, street_widths_m={'E': 40}, setbacks_m={'E': 1}), 'عمارة', program(), 'C')
+        self.assertEqual((own['setbacks_m']['E'], own['setback_sources']['E']), (1.0, 'user'))
+
+    def test_the_front_width_may_come_from_either_field(self):
+        one = P.resolve({'streets': ['W'], 'street_width_m': 25, 'parking': {'placement': 'none'}}, 'عمارة', program(), 'C')
+        two = P.resolve({'streets': ['W'], 'street_widths_m': {'W': 25}, 'parking': {'placement': 'none'}},
+                        'عمارة', program(), 'C')
+        self.assertEqual(one, two)
+        same = P.validate_input({'streets': ['W'], 'street_width_m': 25, 'street_widths_m': {'W': 25}})
+        self.assertEqual((same['street_width_m'], same['street_widths_m']), (25, {'W': 25}))
+
+    def test_per_side_widths_are_strict(self):
+        for bad in [{'streets': ['N'], 'street_widths_m': {'E': 12}},          # no street on that side
+                    {'street_widths_m': {'N': 12}},                            # no streets at all
+                    {'streets': ['N', 'E'], 'street_widths_m': {'E': 3}},      # under 4 m
+                    {'streets': ['N', 'E'], 'street_widths_m': {'E': 121}},    # over 120 m
+                    {'streets': ['N', 'E'], 'street_widths_m': {'E': 'wide'}},
+                    {'streets': ['N', 'E'], 'street_widths_m': {'E': True}},
+                    {'streets': ['N', 'E'], 'street_widths_m': [12, 20]},
+                    {'streets': ['N'], 'street_width_m': 20, 'street_widths_m': {'N': 30}},   # two front widths
+                    {'streets': ['N', 'E', 'S', 'W', 'E']}, {'streets': 'N'}]:
+            with self.subTest(bad=bad), self.assertRaises(PlanError) as caught:
+                P.validate_input(bad)
+            self.assertEqual(caught.exception.code, 'INVALID_PLOT_RULES')
+        ok = P.validate_input({'streets': ['N', 'E', 'S'], 'street_widths_m': {'E': 12, 'S': None}})
+        self.assertEqual(ok['street_widths_m'], {'N': None, 'E': 12, 'S': None})
+
+    def test_a_confirmed_program_carries_every_street_and_its_width(self):
+        prog = {'site': {'street_sides': ['E', 'N', 'S'], 'street_width_m': 20, 'street_widths_m': {'N': 12}}}
+        out = P._from_program({'streets': [], 'street_width_m': None, 'street_widths_m': {},
+                               'setbacks_m': {s: None for s in P.SIDES}, 'max_coverage': None,
+                               'parking': {'placement': 'auto', 'count': None}, 'landing_entries': None}, prog)
+        self.assertEqual(out['streets'], ['E', 'N', 'S'])
+        self.assertEqual(out['street_widths_m'], {'E': 20, 'N': 12})
+        self.assertEqual(out['street_width_m'], 20)
+
+    def test_a_saved_model_with_side_streets_is_measured_on_all_of_them(self):
+        self.assertEqual(P._site_streets({'streets': ['N', 'E', 'S', 'W']}), ['N', 'E', 'S', 'W'])
+        self.assertEqual(P._site_street_widths({'street_widths_m': {'N': 30, 'E': 20, 'S': 2}}, ['N', 'E', 'S']),
+                         {'E': 20})
 
 
 class FailingReviewFixture(unittest.TestCase):

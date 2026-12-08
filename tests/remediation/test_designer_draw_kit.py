@@ -493,6 +493,35 @@ class TheLightWellStaysOpen(unittest.TestCase):
         self.assertTrue(any(b[1] == "slab" and b[0] == "L1" for b in model.boxes), "the storey's own floor stands")
 
 
+class EachStreetItsOwnWidth(unittest.TestCase):
+    """Owner 2026-12-08: a land on two streets or more, each with its own width. The site
+    sheet labels «شارع عرض W م» per street and the model's asphalt band is that wide; a
+    site without street_widths_m keeps one street_width_m for every street, as before."""
+    ROOM = [{"id": "a", "name": "غرفة", "role": "bedroom", "rect": [6, 6, 4, 4]}]
+
+    def bands(self, design):
+        plot = design.plot
+        out = {}
+        for b in K.build_model(design).boxes:
+            if b[0] == "SITE" and b[1] == "asphalt":
+                side = "N" if b[7] <= plot[1] else "S" if b[4] >= plot[3] else "W" if b[5] <= plot[0] else "E"
+                out[side] = round(b[7] - b[4] if side in "NS" else b[5] - b[2], 3)
+        return out
+
+    def test_each_street_is_its_own_width(self):
+        design = K.Design(tiny(self.ROOM, site={"w": 20, "d": 20, "streets": ["S", "E", "N"], "street_width_m": 20,
+                                                "street_widths_m": {"E": 12}}))
+        self.assertEqual([design.street_width(e) for e in "SENW"], [20.0, 12.0, None, None])
+        self.assertEqual(self.bands(design), {"S": 20.0, "E": 12.0, "N": 10.0})
+
+    def test_an_old_site_keeps_one_width_for_every_street(self):
+        design = K.Design(tiny(self.ROOM, site={"w": 20, "d": 20, "streets": ["N", "E"], "street_width_m": 16}))
+        self.assertEqual([design.street_width(e) for e in "NE"], [16.0, 16.0])
+        self.assertEqual(self.bands(design), {"N": 16.0, "E": 16.0})
+        listed = K.Design(tiny(self.ROOM, site={"w": 20, "d": 20, "streets": [{"side": "W", "width": 8}, "S"]}))
+        self.assertEqual([listed.street_width(e) for e in "WS"], [8.0, None])
+
+
 @drawn
 class TheTopStoreyStairInTheDXF(unittest.TestCase):
     """Live 2026-12-07 (three storeys, two flats a floor): plans.dxf drew the stair of the

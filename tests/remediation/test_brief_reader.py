@@ -85,6 +85,35 @@ class Validator(unittest.TestCase):
         with self.assertRaises(PlanError):
             B.validate_program(p)
 
+    def test_a_plot_on_up_to_four_streets_with_their_own_widths(self):
+        # Owner 2026-12-08: a land may front one, two or more streets, each its own width.
+        p = owner_program()
+        p['site'].update(street_sides=['W', 'N', 'E', 'S'], street_width_m=None,
+                         street_widths_m={'W': 20, 'E': 12})
+        site = B.validate_program(p)['site']
+        self.assertEqual(site['street_sides'], ['W', 'N', 'E', 'S'])
+        self.assertEqual((site['street_width_m'], site['street_widths_m']), (20, {'E': 12}))
+        self.assertEqual(B.validate_program(B.validate_program(p)), B.validate_program(p), 'still a fixed point')
+        # No side width: the site keeps the shape it always had (no new key).
+        self.assertNotIn('street_widths_m', B.validate_program(owner_program())['site'])
+        for bad in ({'street_sides': ['N', 'E', 'S', 'W', 'N']}, {'street_sides': ['N', 'E', 'S', 'W', 'W']},
+                    {'street_sides': ['N'], 'street_widths_m': {'E': 12}},
+                    {'street_sides': ['N', 'E'], 'street_widths_m': {'E': 2}},
+                    {'street_sides': ['N', 'E'], 'street_widths_m': {'E': 'wide'}},
+                    {'street_sides': ['N'], 'street_width_m': 20, 'street_widths_m': {'N': 30}}):
+            with self.subTest(bad=bad):
+                p = owner_program(); p['site'].update(bad)
+                with self.assertRaises(PlanError) as caught:
+                    B.validate_program(p)
+                self.assertEqual(caught.exception.code, 'BRIEF_PROGRAM_INVALID')
+        # A provider reply is fitted, not refused: a fifth street and an odd width are dropped.
+        raw = owner_program()
+        raw['site'].update(street_sides=['N', 'E', 'S', 'W', 'N', 'X'], street_widths_m={'E': 14, 'S': 1, 'X': 9})
+        fitted, changes = B.normalize_reply(raw)
+        self.assertEqual((fitted['site']['street_sides'], fitted['site']['street_widths_m']), (['N', 'E', 'S', 'W'], {'E': 14}))
+        self.assertTrue({'site.street_sides', 'site.street_widths_m'} <= set(changes))
+        self.assertEqual(B.validate_program(fitted)['site']['street_widths_m'], {'E': 14})
+
     def test_impossible_geometry_is_inconsistent(self):
         def broken(change):
             p = owner_program(); change(p)
@@ -471,6 +500,13 @@ class GenerationHandOff(unittest.TestCase):
         assumed = P.resolve({'parking': {'placement': 'none'}}, 'عمارة', rows)
         self.assertEqual(B.plot_input(assumed), {'streets': [], 'setbacks_m': {}, 'parking': {'placement': 'none'},
                                                  'landing_entries': False})
+        # Four streets: every stated one and each side width the owner gave (assumed ones stay out).
+        corner = P.resolve({'streets': ['S', 'E', 'N', 'W'], 'street_width_m': 20, 'street_widths_m': {'N': 10},
+                            'parking': {'placement': 'none'}}, 'عمارة', rows)
+        back = B.plot_input(corner)
+        self.assertEqual((back['streets'], back['street_width_m'], back['street_widths_m']),
+                         (['S', 'E', 'N', 'W'], 20, {'N': 10}))
+        self.assertEqual(P.resolve(back, 'عمارة', rows), corner, 'the recovered inputs resolve to the same rules')
 
 
 if __name__ == '__main__':

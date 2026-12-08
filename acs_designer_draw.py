@@ -544,6 +544,24 @@ class Design:
                     found.append(side.strip().upper()[:1])
         return found
 
+    def street_width(self, edge):
+        """The stated width of the street on one side, or None.
+
+        site.street_widths_m names each street's own width; site.street_width_m is
+        then the front (first) street's. A site without street_widths_m keeps the
+        old meaning: one street_width_m for every street it lists."""
+        own = self.site.get("street_widths_m")
+        if isinstance(own, dict) and _f(own.get(edge)):
+            return _f(own.get(edge))
+        for value in (self.site.get("streets"), self.site.get("street")):
+            for item in value if isinstance(value, list) else [value]:
+                if (isinstance(item, dict) and str(item.get("side") or "").strip().upper()[:1] == edge
+                        and _f(item.get("width_m"), _f(item.get("width")))):
+                    return _f(item.get("width_m"), _f(item.get("width")))
+        if isinstance(own, dict) and self.streets()[:1] != [edge]:
+            return None
+        return _f(self.site.get("street_width_m"), _f(self.site.get("street_width")))
+
     def setbacks(self):
         value = self.site.get("setbacks_m") if isinstance(self.site.get("setbacks_m"), dict) else self.site.get("setbacks")
         return {e: _f(value.get(e)) for e in EDGES if _f(value.get(e))} if isinstance(value, dict) else {}
@@ -1369,7 +1387,7 @@ def site_sheet(design, number):
                           "W": (plot[0] - band, plot[1], plot[0], plot[3]), "E": (plot[2], plot[1], plot[2] + band, plot[3])}[edge]
         sheet.box(x0, z0, x1, z1, fill="#e3e3e3", edge="none", z=1)
         centre = P((x0 + x1) / 2, (z0 + z1) / 2)
-        width = _f(d.site.get("street_width_m"), _f(d.site.get("street_width")))
+        width = d.street_width(edge)   # each street its own width (owner 2026-12-08)
         sheet.text(centre[0], centre[1], "شارع" + (" عرض %g م" % width if width else ""), cap=2.3, color=GREY,
                    rot=90 if edge in ("W", "E") else 0)
     if d.plot:
@@ -1801,9 +1819,8 @@ def _site_model(d, model):
     plot = d.plot or (d.box[0] - 4.0, d.box[1] - 4.0, d.box[2] + 4.0, d.box[3] + 4.0)
     y = d.ground
     model.box("SITE", "ground", plot[0], y - 0.3, plot[1], plot[2], y, plot[3])
-    width = _f(d.site.get("street_width_m"), _f(d.site.get("street_width"))) or 10.0
-    band = max(4.0, min(width, 30.0))
     for edge in d.streets():
+        band = max(4.0, min(d.street_width(edge) or 10.0, 30.0))
         x0, z0, x1, z1 = {"N": (plot[0] - band, plot[1] - band, plot[2] + band, plot[1]),
                           "S": (plot[0] - band, plot[3], plot[2] + band, plot[3] + band),
                           "W": (plot[0] - band, plot[1], plot[0], plot[3]),
