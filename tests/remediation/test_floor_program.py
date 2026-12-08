@@ -668,6 +668,38 @@ class Duplex(unittest.TestCase):
         B.stamp(model, corner())
         self.assertEqual(P._flats_drawn(model), 2)
 
+    def test_a_duplex_without_its_own_stair_is_told_never_blocked(self):
+        from test_room_size_fit import layout
+        def notes(prog, model):
+            blocking, advice = F.check(model, prog, [])
+            self.assertNotIn('PROGRAM_DUPLEX_NO_STAIR', [b['code'] for b in blocking])
+            return [a for a in advice if a['code'] == 'PROGRAM_DUPLEX_NO_STAIR']
+        # The owner's corner plan: each part entered from the building's landing, no stair between them.
+        found = notes(corner(), layout())
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]['severity'], 'advisory')
+        self.assertEqual(found[0]['room_ref'], ['level_1', 'level_1_entrance'])
+        self.assertEqual(found[0]['message'],
+                         'الدور الأول: «الدوبلكس» تكمل «الدوبلكس» في الدور الأرضي (دوبلكس)، ولا يربط جزأيها درج داخلي '
+                         'في هذه النسخة؛ يُدخل كل جزء من بسطة درج العمارة.')
+        # Without the continuation the two parts are two flats: nothing to tell.
+        self.assertEqual(notes(corner(flag=False), layout()), [])
+        # A stair of the dwelling's own, drawn stacked in both parts, joins them.
+        joined = layout()
+        for template in ('level_0', 'level_1'):
+            joined['floors'][template]['rooms'].append({'id': template + '_inner_stair', 'name': 'درج داخلي',
+                                                        'role': 'stairs', 'unit_id': 'apartment_1',
+                                                        'rect': [14.0, 13.0, 2.4, 3.0], 'walls': ['N', 'S', 'E', 'W']})
+        self.assertEqual(notes(corner(), joined), [])
+        # One drawn elsewhere on the floor above is not one flight.
+        apart = copy.deepcopy(joined)
+        next(r for r in apart['floors']['level_1']['rooms'] if r['id'] == 'level_1_inner_stair')['rect'] = [3.0, 13.0, 2.4, 3.0]
+        self.assertEqual(len(notes(corner(), apart)), 1)
+        # The building's own stair (no unit id) is not the dwelling's stair.
+        common = layout()
+        self.assertTrue(any(r['role'] == 'stairs' and not r.get('unit_id') for r in common['floors']['level_1']['rooms']))
+        self.assertEqual(len(notes(corner(), common)), 1)
+
     def test_a_confirmed_duplex_with_two_dwellings_is_admitted_and_three_refused(self):
         cmd = {'action': 'generate', 'job_id': '77777777-7777-4777-8777-777777777777', 'brief': CORNER['brief'],
                'expected_head': None, 'option': 'A', 'confirmed': True, 'max_provider_calls': 12, 'plot': PLOT,
