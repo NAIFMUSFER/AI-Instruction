@@ -68,7 +68,7 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   // Owner journey 2026-11-30: the maid room's narrowness note read «ملاحظة تحتاج المراجعة»
   // (acs_residential_access codes had no title).
   ROOM_TOO_NARROW: 'غرفة أضيق من الحد العملي لاستخدامها',
-  RESIDENTIAL_ACCESS_DISCONNECTED: 'فراغ لا يُوصل إليه من المدخل',
+  RESIDENTIAL_ACCESS_DISCONNECTED: 'فراغ لا يُوصل إليه من المدخل أو الدرج',
   RESIDENTIAL_OPENING_COLLISION: 'فتحتان متداخلتان في جدار واحد',
   // Review 2026-12-01 #6 (acs_life_safety.stair_advisories): stair notes of any dwelling.
   STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',

@@ -119,6 +119,8 @@ ISSUE_CODES = (
     "PLAN_CHUNK_FAILED",
     "PLAN_CHUNK_SPLIT",
     "PLAN_ZONE_UNRESOLVED",
+    "PLAN_SINGLE_LEVEL_TEMPLATE_REBOUND",
+    "PLAN_ZONE_TEMPLATE_UNBOUND",
     # KI-25/F-41 · عقد المستويات
     "PLAN_LEVELS_EMPTY",
     "PLAN_LEVEL_INDEX_DERIVED",
@@ -322,6 +324,45 @@ def group_by_template(zones):
     for t in order:
         out.extend(groups[t])
     return out
+
+
+def level_templates(envelope):
+    """قوالب الطوابق المعلنة في levels، بترتيبها، بلا تكرار."""
+    levels = envelope.get("levels") if isinstance(envelope, dict) else None
+    out = []
+    for level in levels if isinstance(levels, list) else []:
+        t = level.get("template") if isinstance(level, dict) else None
+        if isinstance(t, str) and t.strip() and t not in out:
+            out.append(t)
+    return out
+
+
+def bind_zone_templates(zones, envelope):
+    """قالب كل منطقة يجب أن يكون طابقاً معلناً قبل أي شريحة (G-quickgen).
+
+    القالب حدّ الشريحة (next_chunk لا يعبره) ومفتاح طابق الغرفة في الدمج.
+    بيانٌ يضع فيه نوع الغرفة (الحيّ 44a7bc7f: majlis، kitchen، bedroom… فوق
+    الطابقين ground_entry وtypical_upper) يطلب نداء خطّة لكل نوع غرفة — ١٠
+    نداءات لفيلا من ١٦ منطقة بدل نداءين — ثم يدمجها في طوابق لا يعرضها مستوى
+    (UNREFERENCED_TEMPLATE)، فلا يكتمل مهما اتّسع الحدّ.
+
+    طابقٌ واحد معلن يملك كل المناطق، كما يربطها merge_plan عند الدمج، فتُربط
+    هنا قبل التقطيع بلا نداء. وفوق طابقين لا يُشتقّ طابق المنطقة من نوعها،
+    فتُعاد معرّفاتها ليقرّر المستدعي. levels غائبة ⇒ لا شيء يُقارَن به.
+
+    يعيد (المناطق، المسائل، المعرّفات غير المربوطة). حتميّ ولا يرفع.
+    """
+    declared = level_templates(envelope)
+    unbound = [z["id"] for z in zones if z.get("template") not in declared]
+    if not declared or not unbound:
+        return zones, [], []
+    if len(declared) == 1:
+        sole = declared[0]
+        moved = sorted({z.get("template") or "t" for z in zones if z.get("template") != sole})
+        return ([dict(z, template=sole) for z in zones],
+                [{"code": "PLAN_SINGLE_LEVEL_TEMPLATE_REBOUND", "from": moved, "to": sole}], [])
+    return zones, [{"code": "PLAN_ZONE_TEMPLATE_UNBOUND", "count": len(unbound),
+                    "ids": unbound[:32], "levels": declared}], unbound
 
 
 # ── ٣ · التقطيع الحتميّ ─────────────────────────────────────────────────────

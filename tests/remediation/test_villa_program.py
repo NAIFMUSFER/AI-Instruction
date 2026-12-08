@@ -173,6 +173,7 @@ class LivableVilla(unittest.TestCase):
         self.assertIn('REQUIREMENT_MISMATCH', codes(result['issues']), 'three bedrooms, not four')
         self.assertFalse(result['can_approve'])
 
+    @patch.object(VP, 'MASTER_BEDROOM_MAX_M2', 30.0)   # these measure a master as one bedroom was measured before 2026-12-08
     def test_an_oversized_bedroom_blocks_with_the_program_and_advises_without_it(self):
         model = copy.deepcopy(self.case['model'])
         room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 5.0, 6.5]   # 32.5 m²
@@ -185,6 +186,7 @@ class LivableVilla(unittest.TestCase):
             room(model, 'upper', 'master_bedroom')['rect'] = [5.5, 1.5, 7.0, 7.0]   # 49 m²: several rooms
             self.assertIn('VILLA_BEDROOM_OVERSIZED', codes(VP.check(model, 'villa', [])[0]))
 
+    @patch.object(VP, 'MASTER_BEDROOM_MAX_M2', 30.0)   # these measure a master as one bedroom was measured before 2026-12-08
     def test_the_oversized_bedroom_advice_names_only_what_is_not_a_room_of_its_own(self):
         """Owner journey 2026-11-30: a master bedroom with its bath and dressing already their own
         rooms beside it was told «واجعل الحمام الخاص وغرفة الملابس فراغين منفصلين»."""
@@ -203,11 +205,13 @@ class LivableVilla(unittest.TestCase):
                                                     'rect': [5.5, 8.0, 2.0, 1.5], 'doors': [], 'windows': []})
         text = advice(dressed)
         self.assertNotIn('واجعل', text, 'both are already rooms of their own: nothing to separate')
-        self.assertTrue(text.rstrip().endswith(')') and 'قسّمها إلى غرف أو صغّرها.' in text, text)
+        self.assertTrue(text.rstrip().endswith(')') and 'المعتادة لغرفة النوم الرئيسية. صغّرها.' in text, text)
+        self.assertNotIn('قسّمها', text, 'a master bedroom is never told to become several rooms')
         alone = copy.deepcopy(model)
         room(alone, 'upper', 'master_bath')['role'] = 'storage'
         self.assertIn('واجعل الحمام الخاص وغرفة الملابس فراغين منفصلين', advice(alone))
 
+    @patch.object(VP, 'MASTER_BEDROOM_MAX_M2', 30.0)   # these measure a master as one bedroom was measured before 2026-12-08
     def test_a_bedroom_the_owner_sized_is_not_called_oversized(self):
         """Review 2026-12-01 #13 (9a8c6ede): VILLA_BEDROOM_OVERSIZED on the master the owner sized
         4.12 x 7.50 himself. A size the brief writes (rect or clear size, within 0.05 m) is his."""
@@ -227,6 +231,7 @@ class LivableVilla(unittest.TestCase):
             self.assertIn('VILLA_BEDROOM_OVERSIZED', repair(None), 'the layout repair is told without the brief')
             self.assertNotIn('VILLA_BEDROOM_OVERSIZED', repair('ماستر 4.52 × 7.90'), 'and not with it')
 
+    @patch.object(VP, 'MASTER_BEDROOM_MAX_M2', 30.0)   # these measure a master as one bedroom was measured before 2026-12-08
     def test_a_bedroom_is_measured_between_its_walls(self):
         """Launch QA round 2 (P-101, «إطلاق2-مخطط»): «غرفة نوم ماستر مساحتها 30.96 م²، أكبر من 30 م²» of a
         master the plan and its PDF show 4.10 x 7.00 = 28.70 m² clear. The owner reads and states
@@ -241,6 +246,31 @@ class LivableVilla(unittest.TestCase):
         text = next(f['message'] for f in sum(VP.check(model, 'villa', []), []) if f['code'] == 'VILLA_BEDROOM_OVERSIZED')
         self.assertIn('مساحتها الصافية 30.8 م²', text)
         self.assertNotIn('33.12', text, 'never the centreline area, unlabelled')
+
+    def test_a_master_bedroom_is_measured_against_a_master_not_one_bedroom(self):
+        """Owner's phone 2026-12-08 («k»): «غرفة نوم أكبر من المعتاد… 31.2 م² أكبر من 30 م²… قسّمها إلى
+        غرف أو صغّرها» of «غرفة النوم الرئيسية (ماستر)» 6.0 x 5.2 clear. Shrinking it as told left its
+        door on a 0.30 m gap. A master is commonly 30-40 m² clear, and is never told to split."""
+        model = copy.deepcopy(self.case['model'])
+        master_room = room(model, 'upper', 'master_bedroom')
+        master_room['rect'] = [5.5, 1.5, 6.2, 5.4]                                 # 6.0 x 5.2 clear: 31.2 m²
+        room(model, 'upper', 'master_bath')['rect'] = [11.7, 1.5, 2.5, 5.5]
+        found = lambda: [f for f in sum(VP.check(model, 'villa', []), []) if f['code'] == 'VILLA_BEDROOM_OVERSIZED']
+        for name, role_ in (('غرفة النوم الرئيسية (ماستر)', 'bedroom'), ('Master bedroom', 'bedroom'),
+                            ('غرفة نوم', 'master_bedroom')):
+            master_room['name'], master_room['role'] = name, role_
+            master_room['id'] = 'suite' if role_ == 'master_bedroom' or name != 'غرفة نوم' else master_room['id']
+            self.assertEqual(found(), [], name)
+        master_room.update(id='bed_big', name='غرفة نوم 2', role='bedroom')        # the same size, not a master
+        self.assertEqual(len(found()), 1)
+        self.assertIn('قسّمها إلى غرف أو صغّرها', found()[0]['message'])
+        master_room.update(id='master_bedroom', name='غرفة النوم الرئيسية', rect=[5.5, 1.5, 7.2, 6.2])  # 7.0 x 6.0: 42 m²
+        room(model, 'upper', 'master_bath')['rect'] = [12.7, 1.5, 2.5, 5.5]
+        text = found()[0]['message']
+        self.assertIn('مساحتها الصافية 42 م²، أكبر من 40 م² المعتادة لغرفة النوم الرئيسية. صغّرها', text)
+        self.assertNotIn('قسّمها', text)
+        self.assertEqual(VP.bed_max({'name': 'غرفة نوم ماستر', 'role': 'bedroom'}), 40.0)
+        self.assertEqual(VP.bed_max({'name': 'غرفة نوم 3', 'role': 'bedroom'}), VP.BEDROOM_MAX_M2)
 
     def test_an_upper_floor_without_a_bathroom(self):
         model = copy.deepcopy(self.case['model'])
