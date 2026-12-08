@@ -157,6 +157,10 @@ function localStudioReady(requiredPaths) {
   }
   const pg = await b.newPage({ viewport: { width: RESOLUTIONS[0][0],
     height: RESOLUTIONS[0][1] } });
+  /* The journey steps (public/app/core/journey.mjs): this monitor runs against the live
+     site every day, so it sends Global Privacy Control and is never counted as a visitor. */
+  await pg.addInitScript(() => Object.defineProperty(Navigator.prototype, 'globalPrivacyControl',
+    { get: () => true, configurable: true }));
   const errs = [], bad = [], served = new Set();
   pg.on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
   pg.on('response', r => {
