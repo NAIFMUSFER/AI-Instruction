@@ -13,7 +13,16 @@ export {metricLabels};
 // This reader and acs_brief_check._sizes read the same briefs alike (a parity test).
 export const SIZE_METRIC = 'stated_room_size_m';
 export const SIZE_LABELS = Object.freeze({bedroom:'غرفة النوم', master_bedroom:'غرفة النوم الرئيسية', living:'الصالة', kitchen:'المطبخ',
-  majlis:'المجلس', dining:'غرفة الطعام', maid_room:'غرفة الخادمة', driver_room:'غرفة السائق', laundry:'غرفة الغسيل', dressing:'غرفة الملابس'});
+  majlis:'المجلس', dining:'غرفة الطعام', maid_room:'غرفة الخادمة', driver_room:'غرفة السائق', laundry:'غرفة الغسيل', dressing:'غرفة الملابس',
+  office:'المكتب', bathroom:'دورة المياه'});
+// FE-5 (2026-12-08): a warehouse's office typed as «6 × 5» stopped «التالي» with
+// «اختر نوع الغرفة لمقاسها (غرفة نوم، صالة، مطبخ…)»: only a dwelling's rooms could
+// carry a size. A size row names the rooms its building type has; every kind here is
+// one acs_brief_check.FAMILIES holds the design to (acs_workspace_service._size_row_valid).
+const SIZE_KINDS = Object.freeze({warehouse: Object.freeze(['office', 'bathroom', 'kitchen'])});
+const SIZE_HINT = Object.freeze({warehouse: 'مكتب، دورة مياه، مطبخ', residential: 'غرفة نوم، صالة، مطبخ…'});
+/** The room kinds a stated size may name in a building of ``type``. */
+export const sizeKinds = type => SIZE_KINDS[type] || Object.keys(SIZE_LABELS);
 export const SIZE_BASIS_AR = Object.freeze({clear:'صافٍ بين الوجوه الداخلية للجدران', centreline:'على محاور الجدران'});
 const sideText = v => String(Math.round(Number(v) * 100) / 100);
 /** «5 × 4 م صافٍ بين الوجوه الداخلية للجدران»، «…، لكل غرفة من 2»: a size as acs_brief_check says it. */
@@ -660,9 +669,9 @@ export function analyzeBrief(brief) {
 
 // One stated room size typed in the table or read from the brief: its kind, its two
 // sides (the brief's own basis when they are the brief's size), count and area.
-function sizeRow(r, analysis) {
+function sizeRow(r, analysis, type) {
   const role = String(r.role || '').trim();
-  if (!Object.hasOwn(SIZE_LABELS, role)) throw new Error('اختر نوع الغرفة لمقاسها (غرفة نوم، صالة، مطبخ…).');
+  if (!Object.hasOwn(SIZE_LABELS, role)) throw new Error('اختر نوع الغرفة لمقاسها (' + (SIZE_HINT[type] || SIZE_HINT.residential) + ').');
   const typed = Array.isArray(r.sides) && r.sides.length === 2 ? {sides: r.sides.map(Number), basis: r.basis === 'centreline' ? 'centreline' : 'clear'}
     : parseSize(r.expected);
   if (!typed) throw new Error('اكتب مقاس ' + SIZE_LABELS[role] + ' بالعرض × العمق بالمتر، مثل 5 × 4.');
@@ -698,7 +707,7 @@ export function buildBriefProgram(input) {
   if(values.length>100)throw new Error('عدد المتطلبات يتجاوز الحد المسموح.');
   const known=new Map();
   for(const r of values){
-    if(r.metric===SIZE_METRIC){sizeRow(r,analysis);const key=requirementKey(r);
+    if(r.metric===SIZE_METRIC){sizeRow(r,analysis,input.type);const key=requirementKey(r);
       if(known.has(key))throw new Error('تكرار في '+requirementLabel(r)+' '+sizeText(r)+'. احذف أحد السطرين.');
       known.set(key,r);continue;}
     if(!Object.hasOwn(metricLabels,r.metric))throw new Error('نوع المتطلب غير مدعوم.');

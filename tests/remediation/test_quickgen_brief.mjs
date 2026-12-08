@@ -288,10 +288,58 @@ await check('round 4 (L4-6): the requirement list names each type plainly and of
   const [metric, use] = [rows[0].children[0].children[0], rows[0].children[1].children[0]];
   assert.ok(options(metric).some(([value]) => value === 'min_rack_group_count'));
   assert.ok(!options(metric).some(([value]) => ['unit_count', 'unit_count_per_level', 'room_count_per_unit'].includes(value)));
-  assert.ok(options(use).some(([value]) => value === 'staging'));
+  // FE-5 (2026-12-08): a size row names a room a warehouse has; its zones stay on a count row.
+  // Before, this size row offered «تجهيز/استلام/شحن…», which no size can name.
+  assert.deepEqual(options(use).map(([value]) => value), ['office', 'bathroom', 'kitchen', 'living']);
   assert.deepEqual([metric.value, use.value], ['stated_room_size_m', 'living'], 'his saved row is kept');
+  metric.value = 'room_count'; metric.dispatchEvent(new Event('change', {bubbles: true}));
+  assert.ok(options(use).some(([value]) => value === 'staging'));
+  metric.value = 'stated_room_size_m'; metric.dispatchEvent(new Event('change', {bubbles: true}));
+  assert.deepEqual([metric.value, use.value], ['stated_room_size_m', 'living'], 'still his saved row');
   $('cwType').value = 'residential'; $('cwType').dispatchEvent(new Event('change', {bubbles: true}));
   assert.ok(!options(metric).some(([value]) => value === 'dock_count'));
+});
+
+await check('FE-5: a warehouse office typed as «6 × 5» is a size row; «التالي» is not stopped by a house\'s words', () => {
+  // Engineer review 2026-12-08: «6 × 5» for the warehouse office stopped «التالي» with
+  // «اختر نوع الغرفة لمقاسها (غرفة نوم، صالة، مطبخ…)».
+  const options = select => select.children.map(o => [o.value, o.textContent]);
+  store.clear(); editor.fill(null);
+  $('cwType').value = 'warehouse'; $('cwType').dispatchEvent(new Event('change', {bubbles: true}));
+  $('cwRequirements').replaceChildren();
+  $('cwBrief').value = 'مستودع تخزين على أرض 60 × 70 م، دور واحد، فيه مكتب ودورتا مياه';
+  $('cwWidth').value = '60'; $('cwDepth').value = '70'; $('cwLevels').value = '1';
+  $('cwAddRequirement').click();
+  const row = $('cwRequirements').children[0];
+  const [metric, use, value] = [row.children[0].children[0], row.children[1].children[0], row.querySelector('[data-value]')];
+  assert.equal(use.value, 'storage', 'a new warehouse row counts its storage');
+  metric.value = 'stated_room_size_m'; metric.dispatchEvent(new Event('change', {bubbles: true}));
+  assert.deepEqual(options(use), [['office', 'مكتب'], ['bathroom', 'دورة مياه'], ['kitchen', 'مطبخ']]);
+  assert.equal(use.value, 'office', 'the warehouse\'s own room first');
+  value.value = '6 × 5';
+  const sized = editor.program().requirements.filter(r => r.metric === 'stated_room_size_m');
+  assert.deepEqual(sized.map(r => [r.role, r.family, r.sides, r.basis]), [['office', 'office', [6, 5], 'clear']]);
+  assert.match(sized[0].evidence, /^مقاس المكتب/);
+  // A WC's size too; a kind the type has no size for is refused in the type's own words.
+  const form = rows => ({brief: $('cwBrief').value, type: 'warehouse', width: '60', depth: '70', levels: '1', rows});
+  assert.equal(buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'bathroom', expected: '2 × 3'}]))
+    .requirements.find(r => r.metric === 'stated_room_size_m').family, 'bathroom');
+  assert.throws(() => buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'storage', expected: '6 × 5'}])),
+    /^Error: اختر نوع الغرفة لمقاسها \(مكتب، دورة مياه، مطبخ\)\.$/);
+  assert.throws(() => buildBriefProgram({...form([{metric: 'stated_room_size_m', role: 'stairs', expected: '5 × 4'}]), type: 'residential'}),
+    /\(غرفة نوم، صالة، مطبخ…\)/);
+  // The server admits the row and holds the design to it (acs_brief_check: the office family).
+  const out = spawnSync('python3', ['-c', 'import sys,json;sys.path.insert(0,' + JSON.stringify(ROOT) + ');import acs_workspace_service as S;'
+    + 'import acs_brief_check as B;r=json.load(sys.stdin);'
+    + 'm={"site":{"w":60,"d":70},"wall_t":0.2,"levels":[{"id":"L0","index":0,"template":"g","elevation":0}],'
+    + '"floors":{"g":{"rooms":[{"id":"o","role":"office","name":"مكتب","rect":[0,0,6.2,5.2]}]}}};'
+    + 'print(json.dumps([S._size_row_valid(r),B._measure(m,dict(r,family="office"),set(),"")[0]]))'],
+    {input: JSON.stringify(sized[0]), encoding: 'utf8', cwd: ROOT});
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), [true, 'ok']);
+  $('cwRequirements').replaceChildren();
+  $('cwType').value = 'residential'; $('cwType').dispatchEvent(new Event('change', {bubbles: true}));
+  assert.deepEqual(errors, []);
 });
 
 console.log('QUICKGEN BRIEF: ' + passed + ' passed');

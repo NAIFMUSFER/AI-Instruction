@@ -1,4 +1,4 @@
-import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SIZE_METRIC,SIZE_LABELS,sizeText} from '../core/brief-program.mjs';
+import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SIZE_METRIC,SIZE_LABELS,sizeKinds,sizeText} from '../core/brief-program.mjs';
 import {requirementMetrics} from '../generated/requirement-metrics.mjs';
 
 // What a requirement row may name, by building type (launch test round 4, L4-6).
@@ -9,6 +9,15 @@ const ONLY={
     uses:new Set(['bedroom','master_bedroom','living','majlis','dining','maid_room','driver_room','laundry','dressing'])}};
 export const fitsType=(metric,type)=>!Object.entries(ONLY).some(([kind,only])=>kind!==type&&only.metrics.has(metric));
 export const fitsUse=(use,type)=>!Object.entries(ONLY).some(([kind,only])=>kind!==type&&only.uses.has(use));
+// The uses a row offers: a room size names only a room the type has (FE-5: a warehouse's
+// office, WCs and kitchen), with the type's own room first when the use given is none of them.
+export function rowUses(metric,type,use){
+  const sized=metric===SIZE_METRIC;
+  const uses=sized?sizeKinds(type).filter(id=>Object.hasOwn(USES,id)&&fitsUse(id,type)).map(id=>[id,USES[id]])
+    :Object.entries(USES).filter(([id])=>fitsUse(id,type));
+  const first=sized&&!uses.some(([id])=>id===use)&&!Object.hasOwn(SIZE_LABELS,use)?uses[0]?.[0]:null;
+  return {uses,use:first||use};
+}
 // A saved row's metric by its plain name, never its id: «مقاس غرفة كما في الوصف».
 export function savedLabel(metric){
   const label=metricLabels[metric]||requirementMetrics[metric]?.label_ar;
@@ -243,6 +252,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     fitRow(select,role,data.metric||'room_count',data.role);
     const expected=el('input',null,cell('القيمة'));expected.dataset.value='';expected.type='text';expected.inputMode='decimal';expected.autocomplete='off';expected.setAttribute('aria-label','القيمة المطلوبة');expected.value=data.metric===SIZE_METRIC?sizeText(data):data.expected??'';
     const sized=()=>{expected.placeholder=select.value===SIZE_METRIC?'مثل 5 × 4':'';expected.inputMode=select.value===SIZE_METRIC?'text':'decimal';};sized();select.addEventListener('change',sized);
+    select.addEventListener('change',()=>fitUses(role,select.value,role.value));
     const remove=el('button','حذف',cell(''));remove.type='button';remove.setAttribute('aria-label','حذف المتطلب');
     remove.addEventListener('click',()=>{row.remove();draft();showQuestions();});
     return row;
@@ -259,7 +269,10 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     if(metric&&!metrics.some(([key])=>key===metric))metrics.push([metric,savedLabel(metric)]);
     select.replaceChildren();for(const [key,label] of metrics){const o=el('option',label,select);o.value=key;}
     select.value=metric;
-    const uses=Object.entries(USES).filter(([id])=>fitsUse(id,type));
+    fitUses(role,metric,use);
+  }
+  function fitUses(role,metric,use){
+    const type=$('cwType').value,fit=rowUses(metric,type,use),uses=fit.uses;use=fit.use;
     if(use&&!uses.some(([id])=>id===use))uses.push([use,USES[use]||'استخدام محفوظ']);
     role.replaceChildren();for(const [id,label] of uses){const o=el('option',label,role);o.value=id;}
     role.value=use;
