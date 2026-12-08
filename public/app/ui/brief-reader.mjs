@@ -8,6 +8,8 @@ import {normalizeNumberText} from '../core/brief-program.mjs';
 import {dwellings} from '../core/floor-program.mjs';
 
 const POLL_MS = 3000;
+// Review 95: the words that say one dwelling spans floors (a duplex), as the reader's instructions list them.
+const DUPLEX_WORDS = /دوبلكس|دوبليكس|دبلكس|duplex|(?:شق[ةه]|يمتد|تمتد|ممتد[ةه]?)\s+(?:من|عل[ىي])\s+(?:ال)?(?:دورين|الدورين|طابقين)/iu;
 // Owner-facing reasons when the service answers without Arabic text.
 export const READ_FAILURES = {
   BRIEF_READ_INVALID_JSON:'لم يرجع الذكاء الاصطناعي برنامجًا مقروءًا بالصيغة المطلوبة.',
@@ -135,8 +137,11 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
         // Review 95: the upper part of the unit of the same name on the floor below
         // (a duplex) is one flat with it; the owner can say so or undo it here.
         // A villa is one dwelling already (programFields), so it is not asked.
+        // Asked only when the brief speaks of one (or the flag is set): floors of a
+        // building whose flats share their names («شقة 1» on every floor) are not asked.
         const below = i > 0 && unit.name && program.levels[i - 1].units.some(v => v.name === unit.name);
-        if (program.building_type !== 'villa' && (below || unit.continues_below === true)) {
+        const asked = unit.continues_below === true || (below && DUPLEX_WORDS.test(readBrief || value('cwBrief')));
+        if (program.building_type !== 'villa' && asked) {
           const wrap = el('label', null, details, 'cw-check cw-program-check');
           const joined = el('input', null, wrap); joined.type = 'checkbox'; joined.checked = unit.continues_below === true;
           joined.dataset.continues = i + ':' + u;

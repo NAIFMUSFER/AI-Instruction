@@ -306,7 +306,13 @@ await check('a duplex is one dwelling on the card: named with its floors, two fl
   assert.equal(levelSummary(flagged.levels[2], 2, flagged), 'شقة واحدة · 3 غرف نوم · 3 حمامات · 12 بندًا');
   assert.equal(levelSummary(CORNER.levels[0], 0, CORNER), levelSummary(CORNER.levels[0]), 'without the flag: as before');
   reset(); used.length = 0;
-  storage.set('draft:program', JSON.stringify({program: CORNER, confirmed: false, key: null, source: 'ai', brief: null}));
+  storage.set('draft:program', JSON.stringify({program: CORNER, confirmed: false, key: null, source: 'ai', brief: 'عمارة من ثلاثة أدوار'}));
+  reader.fill(null);
+  assert.ok([...card.walk()].some(n => n.tagName === 'H5' && n.textContent === 'الدوبلكس'), 'the card is drawn');
+  assert.equal(card.querySelectorAll('input[data-continues]').length, 0,
+    'flats that share a name with the floor below are not asked when the brief speaks of no duplex');
+  reset(); used.length = 0;
+  storage.set('draft:program', JSON.stringify({program: CORNER, confirmed: false, key: null, source: 'ai', brief: corner.brief}));
   reader.fill(null);
   assert.doesNotMatch($('cwProgramSummary').textContent, /إجمالي الشقق|الدوبلكس \(/, 'the stored program predates the flag');
   const joined = card.querySelectorAll('input[data-continues]');
