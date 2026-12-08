@@ -640,12 +640,10 @@ _MAIN_ENTRANCE = re.compile(
     r"|(?:ال)?باب\s+(?:ال)?(?:رئيسي|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار)(?:\s+(?:ال)?رئيسي)?"
     r"|[تي]دخل\s+(?:ال)?(?:عائله|اسره|اهل)"
     r")(?:\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?" + _AT_SIDE)
-# The guests' words as acs_plot_rules._GUEST_SIDE reads them, from the first guest word whose
-# reading runs over no other clause or the family's entrance («بمجلس رجال، يدخل ضيف المجلس من
-# الشرق» is read from «ضيف»); a first such reading that differs from the guest door's is no row.
-_GUEST_WORD = re.compile(r"ضيف|ضيوف|مجلس")
-_GUEST_SIDE = re.compile(r"(?:ضيف|ضيوف|مجلس)(?P<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?P<side>شمال|شرق|جنوب|غرب)")
-_GUEST_GAP = re.compile(r"[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|(?<![\w])و?(?:ال)?(?:مدخل|باب)(?![\w])")
+# The guests' side is read as the guest door's is (acs_plot_rules.guest_side_reading, here over
+# plain() text): from the guests' entry words first, then the first guest word, over its own
+# clause («بمجلس رجال، يدخل ضيف المجلس من الشرق» is read from «ضيف»; «مجلس يطل من الشمال،
+# وباب خاص للضيوف من الشرق» is the east); a reading that differs from the guest door's is no row.
 # A chat request for the guests' door («انقل مدخل الضيوف إلى الشرق»).
 _GUEST_REQUEST = re.compile(r"(?<![\w])[وف]?(?P<entry>(?:ال)?(?:مدخل|باب))\s+(?:خاص\s+)?(?:لل|ال)?(?:ضيف|ضيوف|مجلس)" + _AT_SIDE)
 # «من الشمال إلى الشرق»: in an edit request the side after «إلى» is the new one.
@@ -665,13 +663,9 @@ def _entrances(reader):
         _entrance_row(reader, "main", found[0][0].start("entry"), found[0][0].end(), found[0][1])
     import acs_plot_rules as P
     side = P.guest_entrance_side(reader.brief)
-    for word in _GUEST_WORD.finditer(reader.low) if side else ():
-        m = _GUEST_SIDE.match(reader.low, word.start())
-        if m is None or _GUEST_GAP.search(m.group("gap")) or reader.negated(m.start(), m.end()):
-            continue
-        if _SIDE_KEY[m.group("side")] == side:
-            _entrance_row(reader, "guest", m.start(), m.end(), side)
-        break
+    found = P.guest_side_reading(reader.low) if side else None
+    if found and found[2] == side and not reader.negated(found[0], found[1]):
+        _entrance_row(reader, "guest", found[0], found[1], side)
 
 
 def stated_side(requirements, brief=None, role="main"):

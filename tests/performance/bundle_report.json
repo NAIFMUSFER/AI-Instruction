@@ -100,7 +100,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 737765,
+    "core_initial_bytes": 738220,
     "core_initial_module_count": 24,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 64,
@@ -428,7 +428,7 @@
     ],
     "first_party_dynamic_import_count": 51,
     "first_party_module_count": 77,
-    "first_party_total_bytes": 3771149,
+    "first_party_total_bytes": 3771604,
     "guest_route_additional_bytes": 2150825,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -468,7 +468,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 818490,
+    "initial_javascript_bytes": 818945,
     "largest_module": {
       "bytes": 279012,
       "group": "ui",
@@ -702,12 +702,12 @@
         "pct_of_first_party_js": 2.05
       },
       {
-        "bytes": 75833,
+        "bytes": 76288,
         "group": "core",
-        "gzip_bytes": 24290,
+        "gzip_bytes": 24463,
         "loaded": "eager",
         "path": "public/app/core/brief-program.mjs",
-        "pct_of_first_party_js": 2.01
+        "pct_of_first_party_js": 2.02
       },
       {
         "bytes": 70950,
@@ -1304,7 +1304,7 @@
     "sha256": "568c8764c77eb3dfc74b8ffbe9fa8fdf5a0ab3fdd1fdb5889c4541a0f0042cb3",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 56152 byte shell and the application JavaScript (3771149 bytes) lives in 77 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 56152 byte shell and the application JavaScript (3771604 bytes) lives in 77 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

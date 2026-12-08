@@ -66,6 +66,19 @@ NOT_STATED = [
 ]
 GUEST = ("فيلا بمجلس رجال، يدخل ضيف المجلس من الشرق، بينما تدخل الأسرة من الشمال",
          [("main", "N", "تدخل الأسرة من الشمال"), ("guest", "E", "ضيف المجلس من الشرق")])
+# 2026-12-08: the guests' side was read from the first guest word over any words, so «مجلس
+# كبير يطل من الشمال …، وباب خاص للضيوف من الشرق» put the guest door north, and a comma or
+# the family's entrance did not stop it. (brief, the guest door's side, the rows)
+GUEST_CLAUSES = [
+    ("مجلس كبير يطل من الشمال على الحديقة، وباب خاص للضيوف من الشرق", "E", [("guest", "E", "ضيوف من الشرق")]),
+    ("مجلس كبير يطل من الشمال على الحديقة، وباب خاص للضيوف", None, []),
+    ("فيلا فيها مجلس رجال كبير، والمدخل من الشمال، وباب خاص للمجلس", None, [("main", "N", "المدخل من الشمال")]),
+    ("باب خاص للضيوف، وغرفة نوم من الشرق", None, []),
+    ("فيلا مع مجلس وباب خاص للمجلس من الجنوب، والمدخل الرئيسي من الشمال", "S",
+     [("main", "N", "المدخل الرئيسي من الشمال"), ("guest", "S", "مجلس من الجنوب")]),
+    ("فيلا بمجلس رجال من الغرب وباب خاص للضيوف", "W", [("guest", "W", "مجلس رجال من الغرب")]),
+    ("ضيوف المجلس من الشرق، والعائلة من الشمال", "E", [("guest", "E", "ضيوف المجلس من الشرق")]),
+]
 
 
 def entrance_rows(rows):
@@ -170,6 +183,20 @@ class TheOwnerStatesASide(unittest.TestCase):
                          [("main", "N", "تدخل الأسرة من الشمال"), ("guest", "E", "ضيف المجلس من الشرق")])
         print("PASS: «يدخل ضيف المجلس من الشرق» is the guests' row beside the family's")
 
+    def test_the_guests_side_is_read_from_their_own_words(self):
+        for brief, side, expected in GUEST_CLAUSES:
+            with self.subTest(brief=brief):
+                self.assertEqual(P.guest_entrance_side(brief), side, "the side the guest door is placed on")
+                rows = rows_of(brief)
+                self.assertEqual([(r["role"], r["expected"], r["evidence"]) for r in rows], expected)
+                for row in rows:
+                    self.assertEqual(brief[row["source_span"]["start"]:row["source_span"]["end"]], row["evidence"])
+        page = node("import fs from 'node:fs';import {guestEntranceSide} from './public/app/core/brief-program.mjs';"
+                    "process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(guestEntranceSide)));",
+                    [b for b, _, _ in GUEST_CLAUSES] + [GUEST[0]])
+        self.assertEqual(page, [s for _, s, _ in GUEST_CLAUSES] + ["E"], "the page's twin reads the same side")
+        print("PASS: the guests' door is read from their own words, never across a clause or from a view")
+
     def test_no_side_stated_no_row(self):
         for brief in NOT_STATED:
             with self.subTest(brief=brief):
@@ -180,6 +207,7 @@ class TheOwnerStatesASide(unittest.TestCase):
     def test_the_page_reads_the_same_rows(self):
         briefs = [b for b, _, _ in STATED] + NOT_STATED + [GUEST[0], "فيلا، باب خاص للضيوف من الجنوب",
                                                            "مجلس الضيوف بمدخل خاص من الغرب، ومدخل للعائلة"]
+        briefs += [b for b, _, _ in GUEST_CLAUSES]
         form = {"brief": "فيلا سكنية على أرض 20 × 25 م. المدخل من الشمال، ويدخل ضيف المجلس من الشرق.",
                 "type": "residential", "width": "20", "depth": "25", "levels": "2", "rows": []}
         page = node(PAGE, {"briefs": briefs, "form": form})
