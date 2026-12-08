@@ -100,7 +100,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 742254,
+    "core_initial_bytes": 744748,
     "core_initial_module_count": 24,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 64,
@@ -428,7 +428,7 @@
     ],
     "first_party_dynamic_import_count": 51,
     "first_party_module_count": 77,
-    "first_party_total_bytes": 3782219,
+    "first_party_total_bytes": 3784713,
     "guest_route_additional_bytes": 2153676,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -468,7 +468,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 822979,
+    "initial_javascript_bytes": 825473,
     "largest_module": {
       "bytes": 279984,
       "group": "ui",
@@ -603,7 +603,7 @@
         "gzip_bytes": 89481,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
-        "pct_of_first_party_js": 7.38
+        "pct_of_first_party_js": 7.37
       },
       {
         "bytes": 230828,
@@ -635,7 +635,7 @@
         "gzip_bytes": 50159,
         "loaded": "local-route",
         "path": "public/app/render/scene.js",
-        "pct_of_first_party_js": 4.36
+        "pct_of_first_party_js": 4.35
       },
       {
         "bytes": 122705,
@@ -651,7 +651,7 @@
         "gzip_bytes": 33622,
         "loaded": "lazy",
         "path": "public/app/generated/docs.js",
-        "pct_of_first_party_js": 3.1
+        "pct_of_first_party_js": 3.09
       },
       {
         "bytes": 109790,
@@ -699,12 +699,12 @@
         "gzip_bytes": 21528,
         "loaded": "local-route",
         "path": "public/app/generated/runtime.js",
-        "pct_of_first_party_js": 2.05
+        "pct_of_first_party_js": 2.04
       },
       {
-        "bytes": 76512,
+        "bytes": 76288,
         "group": "core",
-        "gzip_bytes": 24546,
+        "gzip_bytes": 24463,
         "loaded": "eager",
         "path": "public/app/core/brief-program.mjs",
         "pct_of_first_party_js": 2.02
@@ -715,7 +715,7 @@
         "gzip_bytes": 20057,
         "loaded": "lazy",
         "path": "public/app/generated/arch-detail.js",
-        "pct_of_first_party_js": 1.88
+        "pct_of_first_party_js": 1.87
       },
       {
         "bytes": 70918,
@@ -723,7 +723,7 @@
         "gzip_bytes": 24303,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/staging-plan.mjs",
-        "pct_of_first_party_js": 1.88
+        "pct_of_first_party_js": 1.87
       },
       {
         "bytes": 64915,
@@ -779,7 +779,7 @@
         "gzip_bytes": 16108,
         "loaded": "eager",
         "path": "public/app/ui/plan-upload.mjs",
-        "pct_of_first_party_js": 1.23
+        "pct_of_first_party_js": 1.22
       },
       {
         "bytes": 45557,
@@ -806,9 +806,9 @@
         "pct_of_first_party_js": 0.98
       },
       {
-        "bytes": 33474,
+        "bytes": 33735,
         "group": "ui",
-        "gzip_bytes": 10710,
+        "gzip_bytes": 10800,
         "loaded": "eager",
         "path": "public/app/ui/brief-reader.mjs",
         "pct_of_first_party_js": 0.89
@@ -894,6 +894,14 @@
         "pct_of_first_party_js": 0.47
       },
       {
+        "bytes": 16818,
+        "group": "core",
+        "gzip_bytes": 6260,
+        "loaded": "eager",
+        "path": "public/app/core/brief-reader.mjs",
+        "pct_of_first_party_js": 0.44
+      },
+      {
         "bytes": 16313,
         "group": "ui",
         "gzip_bytes": 5787,
@@ -923,14 +931,6 @@
         "gzip_bytes": 5165,
         "loaded": "local-route",
         "path": "public/app/core/context-details.mjs",
-        "pct_of_first_party_js": 0.38
-      },
-      {
-        "bytes": 14361,
-        "group": "core",
-        "gzip_bytes": 5275,
-        "loaded": "eager",
-        "path": "public/app/core/brief-reader.mjs",
         "pct_of_first_party_js": 0.38
       },
       {
@@ -1305,7 +1305,7 @@
     "sha256": "0118cb8bfdf95ebfcd316f70711c8fec9e82fcda39b33d05a3aed413d5e4c7a1",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55999 byte shell and the application JavaScript (3782219 bytes) lives in 77 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 55999 byte shell and the application JavaScript (3784713 bytes) lives in 77 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,
