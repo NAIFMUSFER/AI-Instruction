@@ -2240,14 +2240,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **55,999 B** |
-| first-party JavaScript, all modules | **3,779,005 B in 77 modules** |
-| account/sign-in entry (static modules + boot) | **820,566 B** |
-|   of which core modules | **739,841 B in 24 modules** |
-| additional when the local guest studio is entered | **2,152,977 B in 36 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **461,400 B in 9 modules** |
+| first-party JavaScript, all modules | **3,796,659 B in 78 modules** |
+| account/sign-in entry (static modules + boot) | **820,698 B** |
+|   of which core modules | **739,973 B in 24 modules** |
+| additional when the local guest studio is entered | **2,169,688 B in 37 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **477,242 B in 10 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
-| share of first-party JS deferred from account entry | **78.3 %** |
-| largest single module | **279,170 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **78.4 %** |
+| largest single module | **280,692 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
@@ -2267,6 +2267,7 @@ Local guest studio modules, in load order:
 * `public/app/render/guest-presentation.mjs`
 * `public/app/render/surface-textures.mjs`
 * `public/app/render/staging-plan.mjs`
+* `public/app/render/furniture-models.mjs`
 * `public/app/render/staging.mjs`
 * `public/app/generated/pbr-bridge.js`
 * `public/app/ui/tap-gesture.mjs`
@@ -2294,6 +2295,7 @@ Local guest studio modules, in load order:
 * `public/app/render/north-marker.mjs`
 * `public/app/render/realism.mjs`
 * `public/app/render/staging-plan.mjs`
+* `public/app/render/furniture-models.mjs`
 * `public/app/render/staging.mjs`
 * `public/app/ui/tap-gesture.mjs`
 * `public/app/ui/walk-rules.mjs`
