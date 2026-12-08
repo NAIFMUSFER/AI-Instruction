@@ -25,7 +25,9 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2') {
   }
   const document = {
     readyState: 'loading',
-    body: { classList: { add() {} }, append(banner) { nodes.set(banner.id, banner); } },
+    body: { classList: { add() {} }, append(banner) { nodes.set(banner.id, banner); }, prepend(banner) { nodes.set(banner.id, banner); } },
+    // No skip links in this page: the bar goes first in the body (guest-workspace.js, FX-06).
+    querySelectorAll: () => [],
     // Each created element is its own node (the guest card and building fields are created too).
     createElement: () => element('created-' + nodes.size),
     getElementById: id => id === 'acsGuestBanner' ? nodes.get(id) : element(id),
