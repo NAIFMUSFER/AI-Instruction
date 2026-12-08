@@ -12,7 +12,7 @@
 // test_navigable_realism.mjs (three) and the walk in test_navigable_realism_browser.cjs.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { viewLight } from '../../public/app/ui/walk-rules.mjs';
+import { viewLight, interiorTop, PERSON_HEIGHT } from '../../public/app/ui/walk-rules.mjs';
 
 let checks = 0;
 const ok = (value, message) => { assert.ok(value, message); checks++; };
@@ -77,6 +77,28 @@ const eq = (actual, expected, message) => { assert.equal(actual, expected, messa
   ok(/room\?\.dispose\(\)/.test(sky), 'and disposed with the sky');
   ok(/const kept=scene\.environment\?\.userData\?\.acsSkyKeep;\s*\n\s*for\(const \[material,value\] of saved\.env\)material\.envMapIntensity=value\*\(kept\?\?material\.userData\.acsSkyKeep\?\?SKY_KEEP\);/.test(realism),
     'a refined frame keeps the room light whole, and the open sky\'s in part as before');
+}
+
+// 4. Where the interior view stands (live, 2026-12-08, the owner's warehouse): an open zone with
+//    nothing drawn in it is only its floor slab, so the eye stood 0.25 m above it, the lamp on the
+//    floor. A room lower than a person takes its storey's top: the eye 1.6 m up, as in a walled room.
+{
+  eq(PERSON_HEIGHT, 1.8, 'a person\'s height');
+  const slab = { min: -0.2, max: 0 };                       // the open zone: its slab alone
+  const top = interiorTop(slab.min, slab.max, 10);           // a 10 m warehouse storey
+  eq(top, 10, 'an empty open zone is as tall as its storey');
+  const eye = (min, max) => min + Math.min(1.6, Math.max(.25, (max - min) * .6));   // the viewer's own rule
+  ok(Math.abs(eye(slab.min, top) - 1.4) < 1e-9, 'the eye 1.6 m above the slab\'s underside, 1.4 m over its top (was 0.05)');
+  eq(interiorTop(-0.2, 3, 3.2), 3, 'a walled room keeps its own height');
+  eq(interiorTop(-0.2, 1.2, 10), 10, 'a zone with only low things in it (1.2 m) takes its storey too');
+  eq(interiorTop(-0.2, 0, 1), 0, 'a storey shorter than a person above the floor (a roof slab) changes nothing');
+  eq(interiorTop(-0.2, 0, undefined), 0, 'no storey known: as before');
+  eq(interiorTop(-0.2, 0, NaN), 0, 'no storey height: as before');
+  const viewer = readFileSync(new URL('../../public/app/ui/approved-viewer.mjs', import.meta.url), 'utf8');
+  ok(/import \{[^}]*\binteriorTop\b[^}]*\} from '\.\/walk-rules\.mjs';/.test(viewer), 'the viewer takes interiorTop from the walks\' shared rules');
+  ok(viewer.includes("const r=room.box.clone();r.max.y=interiorTop(r.min.y,r.max.y,levels.get(room.identity.level)?.max.y);const rs=r.getSize(new THREE.Vector3());"),
+    'the interior view frames the room up to that top, on a copy (the room\'s own box is kept for selection and the walk)');
+  ok(/const eye=r\.min\.y\+Math\.min\(1\.6,Math\.max\(\.25,rs\.y\*\.6\)\)/.test(viewer), 'the eye rule the check above mirrors');
 }
 
 console.log('room light: ' + checks + ' checks passed');
