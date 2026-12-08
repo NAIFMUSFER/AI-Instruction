@@ -48,6 +48,19 @@ const rects=(model,template)=>model.floors[template].rooms.map(room=>room.rect);
   assert.deepEqual(streetSides({},['افتراض: الشارع من جهة الشمال بعرض 15 م (غير محدد في الوصف).']),['N']);
   assert.deepEqual(streetSides({streets:['n','E','x']},[]),['N','E'],'a corner plot keeps both streets');
   assert.deepEqual(streetSides({},['لا ذكر للطريق هنا.']),[]);
+  // Final audit FA-8 (apartment p6, streets S then E): the site carried no streets and the
+  // first street assumption was the second street's, so the 3D faced the doorless east side.
+  const corner=['افتراض: ارتداد جانبي (الشمال) 2 م — §4-2-4 (4): المجاورون 2 م حتى خمسة أدوار و3 م لما زاد؛ عدّله حسب اشتراطات أمانة منطقتك.',
+    'افتراض: ارتداد على الشارع الثاني (الشرق) 3 م بافتراض عرضه 15 م — §4-2-4 (4): الشوارع الخلفية والجانبية خمس عرض الشارع ولا يقل عن 2 م؛ عدّله حسب اشتراطات أمانة منطقتك.',
+    'افتراض: ارتداد أمامي (الجنوب) 4 م — §4-2-4 (4): خمس عرض الشارع ولا يقل عن 3 م؛ عدّله حسب اشتراطات أمانة منطقتك.',
+    'افتراض: المواقف في الارتداد الأمامي على شارع الجنوب بصف عمودي عمقه 5.5 م.'];
+  assert.deepEqual(streetSides({},corner),['S'],'the front setback names the street, not «الشارع الثاني»');
+  assert.deepEqual(streetSides({},[corner[1],corner[3]]),['S'],'a street assumption that is not the second street');
+  assert.deepEqual(streetSides({},[corner[1]]),[],'the second street alone is not the front');
+  assert.deepEqual(streetSides({},corner,['s','E']),['S','E'],'the plot rules\' streets (workspace state) before any assumption');
+  assert.deepEqual(streetSides({streets:['N']},corner,['S','E']),['N'],'the projection\'s own streets first');
+  const workspace=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
+  assert.ok(workspace.includes('assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,'),'the workspace hands the viewer its plot rules\' streets');
   assert.deepEqual([STREET_FRONT.N,STREET_FRONT.S,STREET_FRONT.E,STREET_FRONT.W],['nz','pz','px','nx'],'plan north is −z');
   console.log('PASS W-2: the street side comes from site.streets, else from the design\'s street assumption');
 }

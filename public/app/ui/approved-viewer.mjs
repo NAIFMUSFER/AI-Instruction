@@ -3,7 +3,7 @@ import {frameBounds} from '../render/frame-bounds.mjs';
 import {arabicDigits,floorLabel as storeyName,roofName,roomNameFromId} from '../core/plan-labels.mjs';
 export {frameBounds};
 import {attachAlbumViews} from './album-views.mjs';
-import {streetFront} from './album-views.mjs';
+import {eyeLevelFrame,streetFront} from './album-views.mjs';
 // The visitor's staging (furniture shown for presentation), carried by the 3D viewer route
 // since launch round 3 (L3-8) for the designer's model; the approved model's viewer draws none.
 import {seedOf,stageBuilding} from '../render/staging-plan.mjs';
@@ -77,14 +77,23 @@ export function siteFeatureTitle(feature){
 // Plan sides as the model states them: N is -z, S +z, W -x, E +x.
 const SIDE_OF_WORD={'الشمال':'N','شمال':'N','الجنوب':'S','جنوب':'S','الشرق':'E','شرق':'E','الغرب':'W','غرب':'W'};
 export const STREET_FRONT={N:'nz',S:'pz',W:'nx',E:'px'};
-export function streetSides(site,assumptions){
-  const stated=[...new Set((Array.isArray(site?.streets)?site.streets:[]).map(s=>String(s).trim().toUpperCase()).filter(s=>Object.hasOwn(STREET_FRONT,s)))];
+// Final audit FA-8 (apartment, streets S then E): the projection's site carried no streets
+// and the first street assumption read was «ارتداد على الشارع الثاني (الشرق)», so the
+// street view and the album faced the east side, which has no door. The plot rules' streets
+// (workspace state plot_rules.streets, `streets`) come next, then the front setback's side,
+// then a street assumption that is not a corner plot's other street.
+export function streetSides(site,assumptions,streets=null){
+  const sides=list=>[...new Set((Array.isArray(list)?list:[]).map(s=>String(s).trim().toUpperCase()).filter(s=>Object.hasOwn(STREET_FRONT,s)))];
+  const stated=sides(site?.streets);
   if(stated.length)return stated;
-  for(const text of Array.isArray(assumptions)?assumptions:[]){
-    if(typeof text!=='string')continue;
+  const plot=sides(streets);
+  if(plot.length)return plot;
+  const texts=(Array.isArray(assumptions)?assumptions:[]).filter(text=>typeof text==='string');
+  for(const text of texts){const front=/ارتداد\s+أمامي\s*\((الشمال|الجنوب|الشرق|الغرب)\)/.exec(text);if(front)return [SIDE_OF_WORD[front[1]]];}
+  for(const text of texts){
     for(const sentence of text.split(/[.؛\n]/)){
-      const found=/(?:ال)?شارع[^،,؛]{0,24}?(?:من\s+)?(?:جهة|ناحية|جانب)?\s*(الشمال|الجنوب|الشرق|الغرب|شمال|جنوب|شرق|غرب)/.exec(sentence);
-      if(found)return [SIDE_OF_WORD[found[1]]];
+      for(const found of sentence.matchAll(/(?:ال)?شارع[^،,؛]{0,24}?(?:من\s+)?(?:جهة|ناحية|جانب)?\s*(الشمال|الجنوب|الشرق|الغرب|شمال|جنوب|شرق|غرب)/g))
+        if(!/الثاني|ثانٍ|الخلفي|الجانبي/.test(found[0]))return [SIDE_OF_WORD[found[1]]];
     }
   }
   return [];
@@ -790,7 +799,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // The street the design states (site.streets, else its street assumption) is the front;
   // on a corner plot the street side with the most door area. Else the doors decide.
   const streetSite=(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash)?.site||null;
-  const streetKeys=streetSides(streetSite,options.assumptions).map(s=>STREET_FRONT[s]).sort((a,b)=>facade[b]-facade[a]);
+  const streetKeys=streetSides(streetSite,options.assumptions,options.streets).map(s=>STREET_FRONT[s]).sort((a,b)=>facade[b]-facade[a]);
   const frontKey=streetKeys[0]||(facadeKey[1]>0?facadeKey[0]:'pz');
   const front=new THREE.Vector3(frontKey==='px'?1:frontKey==='nx'?-1:0,0,frontKey==='pz'?1:frontKey==='nz'?-1:0),side=new THREE.Vector3(front.z,0,-front.x),up=new THREE.Vector3(0,1,0);
   // Edge articulation derived from the exact approved meshes (one draw per level).
@@ -1233,9 +1242,17 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // «ألبوم صور واقعية» (ui/album-views.mjs): six views set and drawn once each; the owner's camera, floor, grid and lamp put back.
   // Its front is the street side the site states, when it states one (live QA 2026-12-02:
   // «الواجهة الأمامية» showed the rear), and its entrance a door on that side.
-  const albumFront=streetFront({streets:(options.projections||[]).find(p=>p?.revision_id===revisionId&&p?.model_hash===marker.model_hash)?.site?.streets})||front;
+  // Final audit FA-8: the viewer's own front (the stated street, the plot rules' streets or
+  // the front setback; on a corner plot the street side with the entrance), and its entrance
+  // the walk's way in when it faces that side, else the lowest door on it (not any door,
+  // an upper balcony's included).
+  const albumFront=front;
+  const albumDoor=()=>{
+    const way=entranceDoor();if(way&&way.n.dot(albumFront)>.5)return way.mesh;
+    return meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onSide(mesh,albumFront)).sort((a,b)=>new THREE.Box3().setFromObject(a).min.y-new THREE.Box3().setFromObject(b).min.y)[0]||null;
+  };
   attachAlbumViews(container,{camera,render,scene:()=>({built,front:albumFront,ground:built.min.y,fov:43,obstacles,
-    door:(entrance=>entrance?new THREE.Box3().setFromObject(entrance):null)(meshes.find(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onSide(mesh,albumFront))),
+    door:(entrance=>entrance?new THREE.Box3().setFromObject(entrance):null)(albumDoor()),
     gate:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='gate').map(mesh=>new THREE.Box3().setFromObject(mesh)).sort((a,b)=>b.getCenter(new THREE.Vector3()).dot(front)-a.getCenter(new THREE.Vector3()).dot(front))[0]||null,
     pools:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='pool').map(mesh=>new THREE.Box3().setFromObject(mesh)),
     rooms:[...roomBounds.values()].filter(row=>!isRoofRow(row)).map(row=>({box:row.box,level:row.identity.level,name:row.identity.room+' '+roomTitle(row.identity.level,row.identity.room)}))}),
@@ -1465,9 +1482,10 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(name==='aerial')({position,target}=frameBounds(box,along(.03,0,1),camera.fov,camera.aspect));
     if(name==='cutaway')({position,target}=frameBounds(box,along(.62,.45,1),camera.fov,camera.aspect));
     if(name==='street'){
-      // Fit the actual envelope from standing eye height on the entrance side.
-      target=box.getCenter(new THREE.Vector3());target.y=box.min.y+1.65;
-      ({position,target}=frameBounds(box,along(1,.42,0),camera.fov,camera.aspect,1.12,target));
+      // Fit the actual envelope from standing eye height on the entrance side. Final audit
+      // FA-8: a level look at eye height left half the frame ground; the camera stays at
+      // eye height and looks up enough to hold the whole facade, roof included.
+      ({position,target}=eyeLevelFrame(box,along(1,.42,0),camera.fov,camera.aspect,box.min.y+1.65,1.12));
       // On the far sidewalk of the street it looks from, when the building is still whole from there.
       const eye=street?sidewalkEye(street.layout,position,target,siteTop):null;if(eye)position=eye;
     }

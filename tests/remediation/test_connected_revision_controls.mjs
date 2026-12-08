@@ -82,6 +82,43 @@ function setup(){
   console.log('PASS: an older approved version says it is not the latest and is read only; the latest keeps its line');
 }
 {
+  // Final audit FA-6/FV-3 (desktop V2 approved under a V3 draft; phone V3 under V4): step ٤
+  // on the draft said only «اعتمد المخطط أولًا…», every button locked, with nothing naming
+  // the approved version. It names it and offers it in one button; that version, once open,
+  // says a newer draft exists.
+  const test=setup(),history=test.context.state.history,offer=test.$('cwOpenApproved');history[0].version=1;history[1].version=2;
+  test.context.state.baseline='R1';test.context.setBusy(false);
+  assert.equal(offer.hidden,false,'a draft with an approved version offers it');
+  assert.equal(offer.textContent,'افتح النسخة المعتمدة V1');
+  assert.equal(offer.dataset.revision,'R1');
+  assert.equal(offer.disabled,false);
+  assert.equal(test.$('cwExportNote').textContent,'النسخة المعروضة V2 مسودة لم تُعتمد بعد، فمجسّمها وملفاتها مقفلة. النسخة المعتمدة V1 محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها، أو اعتمد المسودة أولًا.');
+  assert.equal(test.$('cwShow3D').disabled,true,'the draft itself stays locked');
+  test.context.setBusy(true);assert.equal(offer.disabled,true,'not while work runs');
+  // Several approved versions: the latest approved (the workspace baseline) is offered.
+  history.splice(1,0,{revision_id:'R1b',state:'APPROVED',version:2});history[2].version=3;test.context.state.baseline='R1b';test.context.setBusy(false);
+  assert.equal(offer.textContent,'افتح النسخة المعتمدة V2');assert.equal(offer.dataset.revision,'R1b');
+  // The approved version on screen: no offer, and it says the newer draft exists.
+  test.$('cwRevision').value='R1b';test.context.state.revision_id='R1b';test.context.setBusy(false);
+  assert.equal(offer.hidden,true);
+  assert.equal(test.$('cwExportNote').textContent,'النسخة V2 معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها. بعدها مسودة أحدث V3 لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.');
+  assert.equal(test.$('cwShow3D').disabled,false);
+  // An older draft on screen offers the approved version but not «اعتمد المسودة».
+  history.splice(0,0,{revision_id:'R0',state:'DRAFT',version:0});
+  test.$('cwRevision').value='R0';test.context.state.revision_id='R0';test.context.setBusy(false);
+  assert.equal(offer.hidden,false);assert.ok(test.$('cwExportNote').textContent.endsWith('افتحها لعرض مجسّمها وتنزيل ملفاتها.'));
+  // A selection not yet loaded, and a project with no approved version, keep the lines they had.
+  test.$('cwRevision').value='R2';test.context.setBusy(false);
+  assert.equal(offer.hidden,true);assert.equal(test.$('cwExportNote').textContent,'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.');
+  const bare=setup();bare.context.state.history[0].state='DRAFT';bare.context.setBusy(false);
+  assert.equal(bare.$('cwOpenApproved').hidden,true);assert.equal(bare.$('cwExportNote').textContent,'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.');
+  bare.context.state.history[1].state='APPROVED';bare.context.setBusy(false);
+  assert.equal(bare.$('cwExportNote').textContent,'النسخة معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.','the approved head keeps its line');
+  const click=between("openApproved.addEventListener('click'","resumeReview.addEventListener");
+  assert.ok(click.includes('await refresh(id,true);step(4);'),'the button loads that version and stays on step ٤');
+  console.log('PASS: step ٤ on a draft names the approved version and opens it in one press; the approved one says a newer draft exists');
+}
+{
   const test=setup();test.$('cwRoof').dataset.userAuthored='true';test.context.setBusy(false);assert.equal(test.$('cwRoof').disabled,true);
   test.$('cwRoof').dataset.userAuthored='false';test.context.pendingJob='job';test.context.setBusy(false);assert.equal(test.$('cwRoof').disabled,true);
   console.log('PASS: authored roofs and pending jobs keep existing mutation restrictions');

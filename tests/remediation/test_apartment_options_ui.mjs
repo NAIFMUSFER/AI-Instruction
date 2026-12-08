@@ -243,15 +243,21 @@ const upfront = slice("const UPFRONT_CODES=", '// Step ٢\'s note on the call ce
 await check('an owner\'s own front-setback choice that cannot hold the stalls is said in step ١, before the cards', () => {
   const submit = slice("$('cwBriefForm').addEventListener('submit'", '\n  const designer=');
   assert.ok(submit.indexOf('upfrontRefusal(') > 0 && submit.indexOf('upfrontRefusal(') < submit.indexOf('step(2'), 'checked before step ٢');
-  assert.match(submit, /if\(refused\)\{backToPlot\(\);status\(refused,true\);return;\}/);
+  assert.match(submit, /if\(refused\)\{backToPlot\(\);status\(refusalLine\(refused\),true\);return;\}/);
   const context = vm.createContext({$, root, plotRules: plot, residentialOptions: options, briefReader: {command: () => ({})}});
   vm.runInContext(upfront, context);
   assert.equal(context.upfrontRefusal(base()), '', '«تلقائي» holds the stalls: nothing to say');
   $('cwPlotParking').value = 'front_setback'; $('cwPlotParking').fire('change');
   options.prepare(base());
   assert.equal($('cwResidentialSummary').textContent, 'شقتان في كل دور؛ الإجمالي 6 شقق.', 'flats on every floor: 3 × 2');
-  assert.equal(context.upfrontRefusal(base()), 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  assert.equal(context.upfrontRefusal(base()), 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. قلّل «عدد المواقف» إلى 6، أو اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
   assert.equal($('cwPlotAlert').textContent, context.upfrontRefusal(base()), 'the same words above the confirmation');
+  // Final audit FA-4: «التالي» does not repeat what the alert says; it says where the ways out are.
+  assert.equal($('cwPlotAlert').hidden, false);
+  assert.equal(context.refusalLine(context.upfrontRefusal(base())), 'لم ننتقل إلى التصاميم لأن المواقف لا تتسع. غيّر «عدد المواقف» أو «مكان المواقف» كما في التنبيه فوق مربع التأكيد.');
+  assert.ok(!$('cwPlotSummary').textContent.includes('ولا يتسع'), 'nor does the plot summary: '+$('cwPlotSummary').textContent);
+  assert.match($('cwPlotSummary').textContent, /المواقف المطلوبة 9 \(افتراض نظامي: 1\.5 موقف لكل شقة × 6 شقق مقربة للأعلى\)؛ السعة التقديرية 6 في الارتداد الأمامي، أقل من المطلوب\./);
+  assert.equal(context.refusalLine('المواقف تحت المبنى تحتاج دورين على الأقل.'), 'المواقف تحت المبنى تحتاج دورين على الأقل.', 'a refusal the alert does not show is said in full');
   $('cwPlotParking').value = 'none'; $('cwPlotParking').fire('change');
   options.prepare(base());
   assert.equal(context.upfrontRefusal(base()), '', 'a basement: nothing short');

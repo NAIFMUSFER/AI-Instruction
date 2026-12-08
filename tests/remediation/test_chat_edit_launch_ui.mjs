@@ -204,7 +204,10 @@ await check('the album follows the street side',async()=>{
   ok(dir(at('front')).angleTo(dir(at('aerial')))>Math.PI/3,'the aerial from the other corner: '+dir(at('front')).angleTo(dir(at('aerial'))).toFixed(2));
   const viewer=fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
   ok(viewer.includes("streetFront({street:nodeBox(streetNode),built})")&&viewer.includes("siteNode('street'),gateNode=siteNode('gate')"),'the designer model\'s album faces its SITE_street');
-  ok(viewer.includes('const albumFront=streetFront({streets:')&&viewer.includes('onSide(mesh,albumFront)'),'the approved model\'s album faces the stated street');
+  // Final audit FA-8: the album takes the viewer's own front (the stated street, else the plot
+  // rules' streets, else the front setback), and the entrance door on it.
+  ok(viewer.includes('const albumFront=front;')&&viewer.includes('streetSides(streetSite,options.assumptions,options.streets)')
+    &&viewer.includes('onSide(mesh,albumFront)')&&viewer.includes('way.n.dot(albumFront)>.5'),'the approved model\'s album faces the stated street');
 });
 
 // ── Launch test round 4 (2026-12-06) ─────────────────────────────────────

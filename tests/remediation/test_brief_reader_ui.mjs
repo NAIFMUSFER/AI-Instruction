@@ -124,6 +124,14 @@ await check('confirmed program maps onto the existing step-01 fields', () => {
   assert.deepEqual(v.villa, {bedrooms: 5, master: 'yes', bathrooms: 6, maid: 'yes', driver: 'yes'});
   assert.deepEqual([v.width, v.depth, v.levels, v.street], [18, 28, 2, 'W']);
   assert.equal(levelSummary(PROGRAM.levels[0]), 'شقة واحدة · 3 غرف نوم · 4 حمامات · 13 بندًا');
+  // Final audit FA-17 (apartment p4): a floor of eight items read «8 بندًا»; one bedroom «1 غرف نوم».
+  const room = role => ({name: 'x', role, count: 1});
+  const floor = (beds, baths, items) => ({units: [{name: 'شقة', rooms: [...Array(beds)].map(() => room('bedroom')).concat([...Array(baths)].map(() => room('bathroom')),
+    [...Array(Math.max(0, items - beds - baths))].map(() => room('kitchen')))}]});
+  assert.equal(levelSummary(floor(3, 2, 8)), 'شقة واحدة · 3 غرف نوم · حمامان · 8 بنود');
+  assert.equal(levelSummary(floor(1, 1, 2)), 'شقة واحدة · غرفة نوم واحدة · حمام واحد · بندان');
+  assert.equal(levelSummary(floor(2, 11, 13)), 'شقة واحدة · غرفتا نوم · 11 حمامًا · 13 بندًا');
+  assert.equal(levelSummary(floor(0, 0, 1)), 'شقة واحدة · 0 غرف نوم · 0 حمامات · بند واحد');
   const bad = copy(PROGRAM); bad.levels[0].units[0].rooms[0].count = 0;
   assert.throws(() => checkProgram(bad), /العدد من 1 إلى 12/);
   const wide = copy(PROGRAM); wide.site.footprint.width_m = 25;
@@ -315,6 +323,15 @@ await check('a saved program and a cloud program are restored; dismissing sends 
   assert.equal($('cwPlotSetbackW').value, '1.5', 'another device restores plot inputs from the revision');
   assert.equal($('cwUnits').value, '1');
   assert.equal($('cwWidth').value, '', 'width/depth/levels come back through the requirements, not twice');
+  // Final audit FA-5 (apartment, p6 state): in a new browser the card came back, but the plot
+  // block the version was made with (a second street, street width 20, 6 stalls) read empty:
+  // only the card's own values were filled. The version's plot input is filled over them.
+  storage.delete('draft:program'); reset();
+  reader.fill({head: 'plan_1', brief: BRIEF, requirements: [], brief_program: PROGRAM,
+    plot_input: {streets: ['S', 'E'], setbacks_m: {W: 2}, parking: {placement: 'front_setback', count: 6}, landing_entries: false, street_width_m: 20}});
+  assert.equal(reader.current().source, 'cloud');
+  assert.deepEqual(['cwStreet', 'cwPlotStreet2', 'cwPlotStreetWidth', 'cwPlotSetbackW', 'cwPlotSetbackN', 'cwPlotParking', 'cwPlotParkingCount', 'cwUnits'].map(id => $(id).value),
+    ['S', 'E', '20', '2', '5.5', 'front_setback', '6', '1'], 'the plot input as sent, over the card; the card fills what it left empty');
   storage.delete('draft:program'); reset();
   reader.fill({head: 'plan_2', brief: 'عمارة\nالمدينة: جدة؛ جهة الشارع: شمال.', brief_program: null,
     requirements: [{metric: 'unit_count_per_level', expected: 2}, {metric: 'room_count_per_unit', role: 'bedroom', expected: 3}],
@@ -337,7 +354,7 @@ await check('a duplex is one dwelling on the card: named with its floors, two fl
   const corner = JSON.parse(readFileSync(path.join(ROOT, 'tests/remediation/fixtures/floor_program/corner_duplex_live5.program'), 'utf8'));
   const CORNER = python('import acs_brief_reader as B;print(json.dumps(B.validate_program(json.load(sys.stdin)),ensure_ascii=False))', corner.program);
   const flagged = copy(CORNER); flagged.levels[1].units[0].continues_below = true;
-  assert.equal(levelSummary(flagged.levels[0], 0, flagged), 'الدوبلكس (الأرضي والأول) · 1 غرف نوم · 4 حمامات · 14 بندًا');
+  assert.equal(levelSummary(flagged.levels[0], 0, flagged), 'الدوبلكس (الأرضي والأول) · غرفة نوم واحدة · 4 حمامات · 14 بندًا');
   assert.equal(dwellingLabel(flagged, 1, 0), 'تكملة الدوبلكس');
   assert.equal(dwellingLabel(flagged, 2, 0), null, 'a flat on one floor keeps its usual line');
   assert.equal(levelSummary(flagged.levels[2], 2, flagged), 'شقة واحدة · 3 غرف نوم · 3 حمامات · 12 بندًا');

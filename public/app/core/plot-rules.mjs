@@ -107,14 +107,19 @@ export function preview({villa=false, levels=1, units=null, width, depth, street
     : 'افتراض نظامي: 1.5 موقف لكل شقة × '+units+' شقق مقربة للأعلى';
   if (required == null && placement !== 'none') warnings.push('حدّد عدد الشقق أو عدد المواقف حتى تُحجز المواقف.');
   // A shortfall in two plain sentences (owner QA 2026-11-29, R-3): what is short,
-  // then the one choice to make. The regulatory count itself is never offered lower.
+  // then the ways out. Final audit FA-4: the regulatory default offered no lower count,
+  // though it is an assumption the owner can lower (the server then notes it is below
+  // the default); every way out is offered: fewer stalls, under the building, a basement.
+  // The stalls are counted on the primary street's frontage alone (acs_plot_rules does the
+  // same, and draws them there); a corner plot is told so rather than counted twice.
   if (capacity != null && required != null && capacity < required) {
-    const fit = Math.max(capacity, 0), under = placement === 'pilotis';
+    const fit = Math.max(capacity, 0), under = placement === 'pilotis', flats = under && requiredSource !== 'user';
     const head = (requiredSource === 'user' ? 'عدد المواقف الذي أدخلته '+required
       : 'المواقف المطلوبة '+required+' ('+(villa ? 'لفيلا على أرض '+fmt(W * D)+' م²' : '1.5 لكل شقة × '+units+' شقق')+')')
       +' ولا يتسع '+(under ? 'الدور الأرضي تحت المبنى' : 'الارتداد الأمامي')+' إلا لـ'+fit+'.';
-    warnings.push(head+(requiredSource === 'user' ? ' قلّل «عدد المواقف» إلى '+fit+'، أو اختر في «مكان المواقف» «'+(under ? 'في قبو' : 'تحت المبنى')+'».'
-      : under ? ' قلّل عدد الشقق، أو اختر في «مكان المواقف» «في قبو».' : ' اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».'));
+    const lower = fit > 0 ? 'قلّل «عدد المواقف» إلى '+fit+(flats ? ' أو عدد الشقق' : '')+'، أو ' : flats ? 'قلّل عدد الشقق، أو ' : '';
+    warnings.push(head+' '+lower+'اختر في «مكان المواقف» '+(under ? '«في قبو»' : '«تحت المبنى» أو «في قبو»')+'.'
+      +(!under && street.length > 1 ? ' تُحسب المواقف على واجهة الشارع الرئيسي وحدها.' : ''));
   }
   if (placement === 'pilotis' && levels < 2) warnings.push('المواقف تحت المبنى تحتاج دورين على الأقل.');
   if (placement === 'none' && regulatory) warnings.push('اخترت عدم تخصيص مواقف؛ الاشتراط الافتراضي '+regulatory+' مواقف وستظهر ملاحظة في المراجعة.');
@@ -190,10 +195,13 @@ export function summaryText(p, placement) {
   let text = 'المساحة القابلة للبناء ≈ '+fmt(w)+' × '+fmt(d)+' م = '+fmt(p.area)+' م² ('+Math.round(p.share*100)+'٪ من الأرض) بعد الارتدادات'
     +(p.sources && Object.values(p.sources).includes('default') ? ' (بعضها افتراضي)' : '')+' ونسبة بناء '+Math.round(p.coverage*100)+'٪.';
   if (placement === 'pilotis') text += ' الدور الأرضي للمواقف والمدخل، والشقق في الأدوار فوقه.';
-  // The parking requirement against the capacity, before any paid request.
-  if (p.required && !p.warnings.some(w => w.includes('المواقف المطلوبة'))) text += ' المواقف المطلوبة '+p.required+(p.basis ? ' ('+p.basis+')' : '')
-    +(p.capacity != null ? '؛ السعة التقديرية '+p.capacity+(placement === 'pilotis' ? ' في الدور الأرضي' : ' في الارتداد الأمامي') : '')+'.';
-  return [text, ...p.warnings].join(' ');
+  // The parking requirement against the capacity, before any paid request. Final audit
+  // FA-4: a shortfall's sentence is said once, in the alert above the confirmation
+  // (ui/plot-rules.mjs); the summary keeps the numbers.
+  const short = p.capacity != null && p.required != null && p.capacity < p.required;
+  if (p.required) text += ' المواقف المطلوبة '+p.required+(p.basis ? ' ('+p.basis+')' : '')
+    +(p.capacity != null ? '؛ السعة التقديرية '+p.capacity+(placement === 'pilotis' ? ' في الدور الأرضي' : ' في الارتداد الأمامي')+(short ? '، أقل من المطلوب' : '') : '')+'.';
+  return [text, ...p.warnings.filter(w => !(short && w.includes('لا يتسع')))].join(' ');
 }
 
 // The entrance (front) street of a plot on several streets: the one chosen, else the

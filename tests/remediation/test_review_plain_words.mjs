@@ -148,8 +148,14 @@ await check('L3-13: review notes give the owner rooms, not coordinates',async()=
   assert.equal(w.context.ownerText(gap),'فراغ داخل المبنى مساحته 3.6 م² (نحو 0.6 × 6 م) لا تغطيه أي غرفة بين «المطبخ» و«الصالة»');
   assert.equal(w.context.ownerText(envelope),'المساحة القابلة للبناء: 14 × 17 م = 238 م²، 59.5٪ من الأرض.');
   assert.equal(w.context.ownerText(outside),'2 من الفراغات خارج المساحة القابلة للبناء — داخل الارتدادات.');
+  // Final audit FA-17: a window past its wall read «على الحافة E … (offset=0.90 عرض=2.40, الطول=4.20)».
+  const opening='[ground/hall] نافذة على الحافة E خارج حدود الجدار (offset=0.90 عرض=2.40, الطول=4.20).';
+  const said=w.context.ownerText(opening);
+  assert.ok(said.endsWith('نافذة في الجدار الشرقي خارج حدود الجدار (عرض الفتحة 2.4 م ومركزها على 0.9 م من طرف الجدار، وطول الجدار 4.2 م).'),said);
+  assert.doesNotMatch(said,/offset|الحافة|[NSEW]\b|=/,said);
   w.engineer(true);
   assert.equal(w.context.ownerText(gap),gap,'the engineer keeps the coordinates');
+  assert.equal(w.context.ownerText(opening),opening,'and the validator\'s numbers');
 });
 
 await check('live 2026-12-07: a use is one row whatever its spelling, and a flat\'s entrance is «مدخل الشقة»',async()=>{
