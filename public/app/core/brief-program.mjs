@@ -304,22 +304,34 @@ const MAIN_ENTRANCE = new RegExp(`(?<!${WORD})[وف]?(?<entry>`
   + '|(?:ال)?باب\\s+(?:ال)?(?:رئيسي|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار)(?:\\s+(?:ال)?رئيسي)?'
   + '|[تي]دخل\\s+(?:ال)?(?:عائله|اسره|اهل)'
   + ')(?:\\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?' + AT_SIDE, 'gud');
+// acs_plot_rules.guest_side_reading: a guest word, then its side over words of its own clause.
 const GUEST_WORD = /ضيف|ضيوف|مجلس/gu;
 const GUEST_SIDE_ROW = /(?:ضيف|ضيوف|مجلس)(?<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?<side>شمال|شرق|جنوب|غرب)/uy;
-const GUEST_GAP = new RegExp(`[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|(?<!${WORD})و?(?:ال)?(?:مدخل|باب)(?!${WORD})`, 'u');
+const GUEST_GAP = new RegExp(`[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|[يت]طل|مطل|[يت]شرف|(?<!${WORD})و?(?:ال)?(?:مدخل|باب)(?!${WORD})`, 'u');
 const ENTRY_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)\s+(?:\S+\s+){0,1}$`, 'u');
 const ENTRY_NOT_NEEDED = new RegExp(String.raw`^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,1}` + NOT_NEEDED + `(?!${WORD})`, 'u');
 const ENTRY_LATER = /^[^\p{L}\p{N}_]{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)/u;
 // acs_plot_rules._normal and its guest words: guests get a door of their own, from a side.
 const plotNormal = s => s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ـً-ْ]/g, '');
-const GUEST_ENTRY = [/(?:يدخل|مدخل|باب|بوابه)\s+(?:خاص\s+)?(?:لل|ال)?(?:ضيف|ضيوف|مجلس)/u,
-  /(?:ال)?(?:ضيف|ضيوف)\s+(?:ال)?مجلس\s+(?:من|عبر)/u];
-const GUEST_SIDE = /(?:ضيف|ضيوف|مجلس)[^\n.]{0,25}?من\s+(?:ال)?(شمال|شرق|جنوب|غرب)/u;
+const GUEST_ENTRY = [/(?:يدخل|مدخل|باب|بوابه)\s+(?:خاص\s+)?(?:لل|ال)?(?:ضيف|ضيوف|مجلس)/gu,
+  /(?:ال)?(?:ضيف|ضيوف)\s+(?:ال)?مجلس\s+(?:من|عبر)/gu];
+/** [start, end, side] of the guests' side in normalised ``text``, or null: from the guests'
+ *  entry words first, then from the first guest word (acs_plot_rules.guest_side_reading). */
+export function guestSideReading(text) {
+  const entries = GUEST_ENTRY.flatMap(p => [...text.matchAll(p)]);
+  if (!entries.length) return null;
+  const at = [...new Set(entries.map(m => m.index + m[0].search(/ضيف|ضيوف|مجلس/u)))].sort((a, b) => a - b);
+  for (const start of at.concat([...text.matchAll(GUEST_WORD)].map(w => w.index))) {
+    GUEST_SIDE_ROW.lastIndex = start;
+    const m = GUEST_SIDE_ROW.exec(text);
+    if (m && !GUEST_GAP.test(m.groups.gap)) return [m.index, m.index + m[0].length, SIDE_KEY[m.groups.side]];
+  }
+  return null;
+}
 /** The side guests come in from («يدخل ضيف المجلس من الشرق» -> 'E'), as acs_plot_rules.guest_entrance_side. */
 export function guestEntranceSide(brief) {
-  const text = plotNormal(String(brief ?? ''));
-  const found = GUEST_ENTRY.some(p => p.test(text)) ? GUEST_SIDE.exec(text) : null;
-  return found ? SIDE_KEY[found[1]] : null;
+  const found = guestSideReading(plotNormal(String(brief ?? '')));
+  return found ? found[2] : null;
 }
 // acs_brief_check.normal()+lower(): digits in ASCII, plain letters, no marks or tatweel;
 // ``where`` is each UTF-16 unit's code point index in the brief.
@@ -354,15 +366,9 @@ export function entranceSides(brief) {
   const main = [...low.matchAll(MAIN_ENTRANCE)].filter(m => !negated(m.indices.groups.entry[0], m.index + m[0].length));
   if (main.length && new Set(main.map(m => m.groups.side)).size === 1)
     add('main', main[0].indices.groups.entry[0], main[0].index + main[0][0].length, SIDE_KEY[main[0].groups.side]);
-  // From the first guest word whose reading runs over no other clause (acs_brief_check._entrances).
-  const side = guestEntranceSide(text);
-  if (side) for (const word of low.matchAll(GUEST_WORD)) {
-    GUEST_SIDE_ROW.lastIndex = word.index;
-    const m = GUEST_SIDE_ROW.exec(low);
-    if (!m || GUEST_GAP.test(m.groups.gap) || negated(m.index, m.index + m[0].length)) continue;
-    if (SIDE_KEY[m.groups.side] === side) add('guest', m.index, m.index + m[0].length, side);
-    break;
-  }
+  // Read as the guest door's side is (acs_brief_check._entrances).
+  const side = guestEntranceSide(text), found = side ? guestSideReading(low) : null;
+  if (found && found[2] === side && !negated(found[0], found[1])) add('guest', found[0], found[1], side);
   return out;
 }
 

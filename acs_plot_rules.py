@@ -170,7 +170,15 @@ _GUEST_ENTRY = (re.compile(r'(?:يدخل|مدخل|باب|بوابه)\s+(?:خاص
                 re.compile(r'(?:ال)?(?:ضيف|ضيوف)\s+(?:ال)?مجلس\s+(?:من|عبر)'))
 
 
-_GUEST_SIDE = re.compile(r'(?:ضيف|ضيوف|مجلس)[^\n.]{0,25}?من\s+(?:ال)?(شمال|شرق|جنوب|غرب)')
+# The side is read from a guest word (ضيف، ضيوف، مجلس) over words of its own clause: no
+# comma, no family or main entrance, no other door between, and «يطل من الشمال» is a view,
+# not a way in. The guests' own entry words are read first: «مجلس كبير يطل من الشمال،
+# وباب خاص للضيوف من الشرق» is the east, «مجلس رجال، والمدخل من الشمال، وباب خاص للمجلس»
+# none. acs_brief_check reads the guests' row the same way (guest_side_reading over its
+# own plain text), and brief-program.mjs (guestSideReading) is its twin.
+_GUEST_WORD = re.compile(r'ضيف|ضيوف|مجلس')
+_GUEST_SIDE = re.compile(r'(?:ضيف|ضيوف|مجلس)(?P<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?P<side>شمال|شرق|جنوب|غرب)')
+_GUEST_GAP = re.compile(r'[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|[يت]طل|مطل|[يت]شرف|(?<![\w])و?(?:ال)?(?:مدخل|باب)(?![\w])')
 _SIDE_WORD = {'شمال': 'N', 'شرق': 'E', 'جنوب': 'S', 'غرب': 'W'}
 
 
@@ -179,10 +187,24 @@ def guest_entrance_requested(brief):
     return any(p.search(text) for p in _GUEST_ENTRY)
 
 
+def guest_side_reading(text):
+    """(start, end, side) of the guests' side in normalised ``text``, or None: from the
+    guests' entry words first, then from the first guest word, over its own clause."""
+    if not isinstance(text, str) or not any(p.search(text) for p in _GUEST_ENTRY):
+        return None
+    entries = sorted({_GUEST_WORD.search(text, m.start(), m.end()).start() for p in _GUEST_ENTRY
+                      for m in p.finditer(text)})
+    for start in entries + [w.start() for w in _GUEST_WORD.finditer(text)]:
+        m = _GUEST_SIDE.match(text, start)
+        if m and not _GUEST_GAP.search(m.group('gap')):
+            return m.start(), m.end(), _SIDE_WORD[m.group('side')]
+    return None
+
+
 def guest_entrance_side(brief):
     """The side guests come in from («يدخل ضيف المجلس من الشرق» -> 'E'), or None."""
-    found = _GUEST_SIDE.search(_normal(brief)) if guest_entrance_requested(brief) else None
-    return _SIDE_WORD[found.group(1)] if found else None
+    found = guest_side_reading(_normal(brief)) if isinstance(brief, str) else None
+    return found[2] if found else None
 
 
 # The form appends «نوع المشروع: سكني / عمارة / فيلا» to every residential
