@@ -251,6 +251,23 @@ class Reading(unittest.TestCase):
         per_flat = B.extract("أبغى شقتين في كل دور، لكل شقة 3 غرف نوم.")
         self.assertEqual([(r["metric"], r["expected"]) for r in per_flat], [("stated_units_per_level", 2)])
 
+    def test_the_street_side_is_the_front_setback(self):
+        """«الارتداد ٦ م من الشارع» (ACS's own example briefs) was read as 6 m on every
+        side, and beside «و٣ م من الجوانب» the front was dropped: «الشارع», «جهة الشارع»
+        and «على الشارع» name the front, measured against the street side."""
+        def setbacks(text):
+            return [(r["side"], r["expected"]) for r in by_metric(B.extract(text), "stated_setback_m")]
+        self.assertEqual(setbacks("مستودع على أرض ٣٠ × ٤٠ م، الارتداد ٦ م من الشارع و٣ م من الجوانب والخلف."),
+                         [("front", 6.0), ("back", 3.0), ("sides", 3.0)])
+        self.assertEqual(setbacks("فيلا على أرض ٢٠ × ٢٥ م، ارتداد ٢ م من جهة الشارع."), [("front", 2.0)])
+        self.assertEqual(setbacks("فيلا على أرض ٢٠ × ٢٥ م، ارتداد ٣ م على الشارع و٢ م من الخلف."),
+                         [("front", 3.0), ("back", 2.0)])
+        [row] = by_metric(B.extract("عيادات، الارتداد ٦ م من الشارع للمواقف."), "stated_setback_m")
+        self.assertEqual((row["side"], row["label"], row["evidence"]), ("front", "الارتداد الأمامي", "٦ م من الشارع "))
+        # Unchanged: no side said is every side; the front said in other words stays the front.
+        self.assertEqual(setbacks("فيلا، الارتداد ٢ م."), [("all", 2.0)])
+        self.assertEqual(setbacks("فيلا، ارتداد ٦ م من الأمام و٣ م من الخلف."), [("front", 6.0), ("back", 3.0)])
+
     def test_a_basement_ruled_out_or_a_stated_total_keeps_the_floor_count(self):
         """Live 2026-12-07: «… ٣ أدوار إجمالًا … بدون قبو» held no floor count, because «قبو»
         was read inside «بدون قبو», and the design could have any number of storeys."""
