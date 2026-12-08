@@ -309,6 +309,28 @@ await check('round 4 (L4-1): a draft with interior voids gets «حوّل الف�
   ok(statuses.at(-1)[0].includes('«مخزن المطبخ - شقة 1»')&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
 });
 
+await check('owner 2026-12-08: a draft short of its en-suite gets «اجعل للغرفة حمامًا خاصًّا», free, once',async()=>{
+  const loop=slice("let fixCount=0,infoCount=0,offered=false","if(!findings.length)el('li'");
+  const offer=loop.indexOf("issue.code==='REQUIREMENT_MISMATCH'&&requirement?.metric==='ensuite_bedroom_count'&&issue.severity!=='advisory'&&!ensuiteOffered");
+  ok(offer>0&&loop.indexOf('ensuiteOffered=true',offer)>0&&loop.indexOf('ensuiteVersion()',offer)>0,'the blocking en-suite note offers it, once');
+  ok(/export const OWN_BATH_LABEL='اجعل للغرفة حمامًا خاصًّا';/.test(source),'its words');
+  ok(/const SAVE_ACTIONS=new Set\([^)]*'ensuite_version'/.test(source),'a saving action: the page waits for the new version');
+  const confirms=[],sent=[],refreshed=[],statuses=[];
+  const note='صار «حمام الغرفة الرئيسية» خاصًّا بـ«غرفة النوم الرئيسية» في الدور الأول: امتدّ الحمام فوق آخر 3 م من «ممر الدور العلوي أ» حتى جدار الغرفة فصار مقاسه الصافي 2.8 × 4.3 م، وبابه الآن من الغرفة لا من الممر، وانتقل باب الغرفة إلى ما بقي من الممر. لم يتغير مقاس غرفة أخرى.';
+  const ctx=vm.createContext({pendingJob:null,headRevisionSelected:()=>true,state:{head:'R3'},OWN_BATH_LABEL:'اجعل للغرفة حمامًا خاصًّا',
+    confirmPaid:async(text,go)=>{confirms.push([text,go]);return confirms.length>1;},
+    api:async body=>{sent.push(body);return {head:'R4',edit_notes:[note]};},
+    refresh:async(head,keep)=>refreshed.push([head,keep]),status:(text,bad)=>statuses.push([text,!!bad]),findingMessage:t=>t});
+  vm.runInContext(slice('async function ensuiteVersion(','function syncAssumptions(')+';globalThis.go=ensuiteVersion;',ctx);
+  await ctx.go();
+  ok(sent.length===0&&statuses.at(-1)[0]==='لم تُنشأ نسخة.','asked first; nothing saved when the owner holds back');
+  ok(confirms[0][0].includes('يمتد الحمام فوق نهاية الممر حتى جدار الغرفة ويُفتح بابه من الغرفة')&&confirms[0][0].includes('لا يتغير مقاس غرفة ذكرته ولا غرفة مقفلة')&&confirms[0][0].includes('بلا تكلفة')&&confirms[0][1]==='اجعل للغرفة حمامًا خاصًّا',confirms[0][0]);
+  await ctx.go();
+  ok(JSON.stringify(sent)===JSON.stringify([{action:'ensuite_version',expected_head:'R3'}]),JSON.stringify(sent));
+  ok(JSON.stringify(refreshed)===JSON.stringify([['R4',true]]),'the new version is opened and reviewed again');
+  ok(statuses.at(-1)[0].includes(note)&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
+});
+
 await check('round 5: the facts heading names the building file once, and the stall count is not «فحص السلامة» again',async()=>{
   const w=words();
   // The ثبات-1 report (2026-12-06), as the designer wrote it and as main showed it.
