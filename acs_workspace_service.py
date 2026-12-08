@@ -101,7 +101,9 @@ def unchanged_chat_message(row):
 
 def unchanged_outcome(row):
     """already_done / no_space / not_possible / unclear for a chat job that changed nothing."""
-    from acs_plan_bridge import CHAT_UNCHANGED_CODE, outcome_of
+    from acs_plan_bridge import CHAT_UNCHANGED_CODE, FOOTPRINT_CODE, outcome_of
+    if isinstance(row, dict) and row.get("error_code") == FOOTPRINT_CODE:
+        return "no_space"                                       # rooms that do not fit the building
     if not isinstance(row, dict) or row.get("error_code") != CHAT_UNCHANGED_CODE:
         return None
     kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
@@ -162,6 +164,11 @@ CHAT_FAILURES = {
     # محفوظة» seconds after the edit, with no way on. What happened, plainly; the page adds the way on.
     "INVALID_GEOMETRY": ("أعاد الذكاء الاصطناعي مخططًا لم يجتز فحص الهندسة (غرف متداخلة، أو خارج حدود "
                          "الأرض، أو بمقاسات غير صالحة)، فلم يُطبّق التعديل."),
+    # Phone QA 2026-12-08 (FV-2, FA-2): a resize the reply did by pushing rooms past
+    # the building line or outside the building. The receipt's own words name the
+    # rooms and the largest size that fits (acs_plan_bridge.footprint_proposal).
+    "CHAT_EDIT_OUTSIDE_FOOTPRINT": ("لا يتسع ما طلبته داخل حدود المبنى وخط البناء: كان رد الذكاء الاصطناعي "
+                                    "سيُخرج غرفة عنها، فلم يُطبّق التعديل."),
 }
 
 
@@ -170,6 +177,11 @@ def chat_failure_message(row):
     if not isinstance(row, dict):
         return None
     text = CHAT_FAILURES.get(row.get("error_code"))
+    from acs_plan_bridge import FOOTPRINT_CODE
+    kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
+    said = kept.get("reason") if kept.get("kind") == "chat_unchanged" else None
+    if row.get("error_code") == FOOTPRINT_CODE and isinstance(said, str) and 0 < len(said) <= 520:
+        return said + spent_text(row.get("provider_calls"))     # it says that nothing was saved
     if row.get("error_code") == "ACS_TIMEOUT":
         from acs_generation_job import DEFAULT_TIMEOUT_S
         text = ("لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (" + str(max(1, round(DEFAULT_TIMEOUT_S / 60)))

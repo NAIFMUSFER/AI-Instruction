@@ -1942,6 +1942,9 @@ function failureNext(job){
   if(job.beyond_quick)return 'الخطوة التالية: اضغط «صمّم المشروع بالكامل» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (استدعاء مدفوع)، أو راجع طلبك وحاول مرة أخرى.';
   if(unchangedEdit(job))return UNCHANGED_NEXT_BY[job.outcome]||UNCHANGED_NEXT;
+  // Phone QA 2026-12-08 (FV-2): a size the reply reached only past the building line
+  // or outside the building was not saved; the way on is a smaller size or a neighbour.
+  if(job.kind==='chat_edit'&&job.error_code==='CHAT_EDIT_OUTSIDE_FOOTPRINT')return UNCHANGED_NEXT_BY.no_space;
   if(proposedEdit(job))return 'الخطوة التالية: اعتمد المقاس المقترح لنحفظه نسخة جديدة دون طلب جديد للذكاء الاصطناعي، أو اكتب تعديلًا آخر.';
   // Launch test round 4 (L4-3): a reply that failed the geometry check says what to
   // do next, not only that it failed.
@@ -2205,6 +2208,10 @@ async function handleJob(job) {
     // A plan read kept as a draft to correct (live 2026-11-30): said, not only in the assumptions.
     const draft=job.kind!=='design'&&(state?.planning_assumptions||[]).some(t=>typeof t==='string'&&t.includes('مسودة تحتاج تصحيحك'));
     if(draft){status('حُفظت قراءة مخططك كمسودة تحتاج تصحيحك: بعض الغرف قُصّت حيث تداخلت قراءتها، وأسماؤها في «افتراضات التصميم». صحّحها من محرر الغرف مقابل الأصل قبل الاعتماد.'+used);setBusy(false);return;}
+    // Phone QA 2026-12-08 (FA-2): an edit that did only part of what was asked says
+    // which rooms it left, and why (the version's first note, written by the server).
+    const partial=job.kind==='chat_edit'?(state?.planning_assumptions||[]).find(t=>typeof t==='string'&&t.startsWith('لم يُنفَّذ كل طلبك: ')):null;
+    if(partial){status('تم حفظ المخطط سحابيًا، لكن '+partial+' راجعه قبل الاعتماد.'+used);setBusy(false);return;}
     status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'):(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
@@ -2240,8 +2247,10 @@ async function handleJob(job) {
     // with the way on that fits what the reply found (live QA 2026-12-02, C-4/V-1:
     // «اذكر الغرفة والمقاس» to an owner who had written both).
     const unchanged=job.error_code==='CHAT_EDIT_NO_CHANGE',proposed=job.error_code==='CHAT_EDIT_PROPOSED_SIZE'&&!!job.proposal;
+    const outside=kind==='chat_edit'&&job.error_code==='CHAT_EDIT_OUTSIDE_FOOTPRINT';
     const next=toDesigner?' اضغط «صمّم المشروع بالكامل» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.'
       :unchanged?' '+(EDIT_UNCHANGED_HINTS[job.outcome]||'جرّب صياغة أوضح: اذكر الغرفة والدور والمقاس أو الموضع المطلوب.')
+      :outside?' '+EDIT_UNCHANGED_HINTS.no_space
       :proposed?' اعتمد المقاس المقترح من البطاقة أدناه، أو اكتب تعديلًا آخر.':kind==='chat_edit'&&job.error_code==='INVALID_GEOMETRY'?' '+GEOMETRY_NEXT.replace('الخطوة التالية: ','')
       :kind==='chat_edit'?' '+EDIT_RETRY_HINT:'';
     // Said once (live QA 2026-11-30: «لم تُحفظ نسخة جديدة» twice in one line).
