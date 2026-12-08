@@ -600,7 +600,7 @@ async function api(body, commands=false) {
 // Journey events (core/journey.mjs): a version saved by a command, a version approved,
 // and a save or a job start the server refused, by its error code; nothing of the body.
 const SAVE_ACTIONS=new Set(['accept_design_value','accept_room_finding','adopt_generated','adopt_proposed_size','clear_sizes_version',
-  'close_voids','complete_openings','edit_geometry','remove_object','restore','set_roof','set_room_lock','reimport_design']);
+  'close_voids','complete_openings','edit_geometry','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design']);
 function journeyOf(body,error){
   const action=body?.action;
   const saves=SAVE_ACTIONS.has(action)&&(action!=='reimport_design'||body.confirmed===true);
@@ -894,7 +894,7 @@ async function renderState(data, {keepStep=false}={}) {
     table($('cwChecks'),checks);
     const findings=data.review_findings||packet.review.issues;
     // A short list: severity, a plain title, and the details folded under it.
-    let fixCount=0,infoCount=0,offered=false,storesOffered=false;
+    let fixCount=0,infoCount=0,offered=false,storesOffered=false,ensuiteOffered=false;
     $('cwIssues').replaceChildren();for(const issue of findings){
       const requirement=data.requirements?.find(r=>r.id===issue.requirement_id);
       const title=issueNames[issue.code]||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
@@ -927,6 +927,12 @@ async function renderState(data, {keepStep=false}={}) {
       if(issue.code==='PLAN_INTERIOR_VOID'&&issue.severity!=='advisory'&&!storesOffered){
         storesOffered=true;const close=el('button',CLOSE_VOIDS_LABEL,more);close.type='button';close.dataset.closeVoids='true';
         close.addEventListener('click',()=>run(()=>closeVoidsVersion()));
+      }
+      // Owner 2026-12-08: an en-suite count the draft misses gets the free fix a new
+      // generation applies (acs_ensuite_repair), once.
+      if(issue.code==='REQUIREMENT_MISMATCH'&&requirement?.metric==='ensuite_bedroom_count'&&issue.severity!=='advisory'&&!ensuiteOffered){
+        ensuiteOffered=true;const own=el('button',OWN_BATH_LABEL,more);own.type='button';own.dataset.ensuite='true';
+        own.addEventListener('click',()=>run(()=>ensuiteVersion()));
       }
       // Review 2026-12-01 (#7): a room without an exterior window, or too narrow, waits for the owner's own decision.
       // Launch test round 4: a void note has a room_ref and no decision; it drew an empty button.
@@ -987,6 +993,17 @@ async function acceptRoomFinding(issue){
   const data=await api({action:'accept_room_finding',expected_head:state.head,room_ref:issue.room_ref,code:issue.code,confirmed:true});
   await refresh(data.head,true);
   status('حُفظ قرارك «'+issue.accept_room+'» في نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
+}
+// Owner 2026-12-08: a bedroom facing a bathroom across the end of a corridor gets it as
+// its own in a new version that is checked again: the bathroom grows over the corridor's
+// end to the bedroom's wall and opens from the bedroom. No AI call, no credit.
+export const OWN_BATH_LABEL='اجعل للغرفة حمامًا خاصًّا';
+async function ensuiteVersion(){
+  if(pendingJob||!headRevisionSelected())throw new Error('عدّل آخر نسخة، بعد انتهاء المهمة الحالية.');
+  if(!await confirmPaid('تُحفظ نسخة جديدة يصبح فيها الحمام المقابل لغرفة النوم عبر نهاية الممر خاصًّا بها: يمتد الحمام فوق نهاية الممر حتى جدار الغرفة ويُفتح بابه من الغرفة، وينتقل باب الغرفة إلى ما بقي من الممر. لا يتغير مقاس غرفة ذكرته ولا غرفة مقفلة، والنسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',OWN_BATH_LABEL,OWN_BATH_LABEL+'؟')){status('لم تُنشأ نسخة.');return;}
+  const data=await api({action:'ensuite_version',expected_head:state.head});
+  await refresh(data.head,true);
+  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
 }
 function syncAssumptions(){
   const card=$('cwAssumptionsCard'),more=$('cwAssumptionsMore'),count=$('cwAssumptions').children.length;
