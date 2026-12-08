@@ -69,6 +69,11 @@ CHECK_FILES = (
     "acs_life_safety.py", "acs_plot_rules.py", "acs_dwelling_zoning.py",
     "acs_drawing_text.py", "acs_report_facts.py",
     "acs_plan_integrity.py", "acs_geometry_contract.py", "acs_storey_names.py",
+    # acs_plot_rules counts the stalls a plan draws through acs_brief_check, which
+    # reads the site's parking surfaces through acs_site_features. Without them the
+    # sandbox counted none: live re-test 2026-12-08 («بدون-قبو-2») reported a shortfall
+    # of 9 stalls for a plan that draws 6, with a note on the missing module.
+    "acs_brief_check.py", "acs_site_features.py",
 )
 # What the sandbox installs before the agent starts (environment packages), so
 # drawings do not depend on what the agent remembers to install. Pinned like
@@ -293,7 +298,7 @@ Add this folder to sys.path, then import the module that fits the building:
 | Drawings | acs_drafting_standards | constants and helpers (door widths, stairs, corridors, line weights, text heights, sheets) | door_clear_width_ok, stair_ok, corridor_ok |
 | Every building (life safety) | acs_life_safety | module docstring (rules and sources) | check(b) -> findings; every blocking one is a defect; apartment_parking(flats) |
 | Every building (floor no room covers) | acs_plan_integrity | module docstring | interior_voids(b) -> findings: floor inside the building that no room covers, the check ACS's own review runs; every one is a defect (acs_geometry_contract and acs_storey_names are its helpers) |
-| Plot (setbacks, coverage, parking) | acs_plot_rules | DEFAULTS and the module docstring (MOMAH 2024) | use its values, never an assumed "common practice" |
+| Plot (setbacks, coverage, parking) | acs_plot_rules | DEFAULTS and the module docstring (MOMAH 2024) | use its values, never an assumed "common practice"; it counts the stalls the plan draws (parking rooms and the site's parking surfaces) through its helpers acs_brief_check and acs_site_features |
 | Arabic text in drawings | acs_drawing_text | module docstring | install() before any figure; `python3 acs_drawing_text.py <outputs>` -> check_outputs |
 | report.md facts | acs_report_facts | module docstring | `python3 acs_report_facts.py --markdown <building.json>`; `python3 acs_report_facts.py <outputs>` -> check |
 
