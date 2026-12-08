@@ -306,6 +306,14 @@
       "checked_by": "acs_brief_check",
       "tolerance": "0.05 m per length, 3 % of an area, counts exact"
     },
+    "stated_entrance_side": {
+      "unit": "side",
+      "operator": "equal",
+      "label_ar": "جهة المدخل كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "tolerance": "0.05 m per length, 3 % of an area, counts exact"
+    },
     "stated_none": {
       "unit": "count",
       "operator": "equal",

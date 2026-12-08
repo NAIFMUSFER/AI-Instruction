@@ -617,6 +617,38 @@ def stated_size_rows(command):
     return requirements + added
 
 
+ENTRANCE_METRIC = "stated_entrance_side"
+
+
+def stated_rows(command):
+    """stated_size_rows, and the side the brief states for the main or guests' entrance
+    as the owner's requested row (GM decision 07: «المدخل من الشمال»، «يدخل ضيف المجلس من
+    الشرق»), the review holding the plan to it and the generators turning to it. The page
+    sends it (brief-program.mjs entranceSides); a row it already sends for an entrance is
+    kept as it is. A confirmed floor program places its rooms but states no entrance, so
+    it gets the row too; a plan read from a file is drawn as it is. Deterministic."""
+    requirements = stated_size_rows(command)
+    brief = command.get("brief")
+    if command.get("source_id") or not isinstance(brief, str):
+        return requirements
+    import acs_understand as U
+    if not U._is_residential(U.detect_type(brief)):
+        return requirements
+    import acs_brief_check as BC
+    have = {r.get("role") or "main" for r in requirements if isinstance(r, dict) and r.get("metric") == ENTRANCE_METRIC}
+    ids = {r.get("id") for r in requirements if isinstance(r, dict)}
+    added = []
+    for row in BC.extract(brief, requirements):
+        if row.get("metric") != ENTRANCE_METRIC or row.get("role") in have:
+            continue
+        rid = row["id"]
+        while rid in ids:
+            rid = "read-" + rid
+        ids.add(rid)
+        added.append(dict(row, id=rid))
+    return requirements + added
+
+
 def generation_command(command):
     out = checked_command(command, {"job_id", "brief", "requirements", "expected_head", "option", "confirmed", "max_provider_calls", "source_id", "source_mode", "source_read", "resume_job_id", "plot", "program", "reread"})
     if "reread" in out and (out["reread"] is not True or "source_id" not in out):
@@ -990,7 +1022,7 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
     kwargs = {
         k: command[k] for k in ("brief", "requirements", "option", "max_provider_calls")
     }
-    kwargs["requirements"] = stated_size_rows(command)
+    kwargs["requirements"] = stated_rows(command)
     if "plot" in command:
         kwargs["plot"] = command["plot"]
     if "program" in command:
@@ -1122,7 +1154,7 @@ def _admit_generated(store, project_id, actor_id, command, building, ws, *, sour
         result["building"], _, detail_reason = with_context_details(result["building"])
         if detail_reason in {"CONTEXT_DETAILS_RESOURCE_LIMIT", "CONTEXT_DETAILS_PROVENANCE_INVALID"}:
             raise PlanError(detail_reason, geometry_failure_message(detail_reason))
-    requirements = stated_size_rows(command)
+    requirements = stated_rows(command)
     if command.get("program") is not None:
         # Owner 2026-12-01: a stated clear size the quick plan does not keep is his
         # stated row with the plan's size as «مقاس مقترح»; approval waits for him.

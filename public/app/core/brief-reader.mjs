@@ -2,6 +2,7 @@
 // Arabic labels, the live checks shown while the owner edits the card, the
 // owner-side preflight and the mapping onto the step-01 fields. The server
 // validates the same program again before any generation uses it.
+import {dwellings, dwellingFloors} from './floor-program.mjs';
 export const SCHEMA = 'acs.brief-program/1';
 export const SIDE_AR = {N:'الشمال',E:'الشرق',S:'الجنوب',W:'الغرب'};
 export const POSITION_AR = {N:'الشمال',NE:'الشمال الشرقي',E:'الشرق',SE:'الجنوب الشرقي',S:'الجنوب',SW:'الجنوب الغربي',W:'الغرب',NW:'الشمال الغربي',center:'الوسط'};
@@ -101,24 +102,29 @@ export function programFields(program) {
       villa:{bedrooms:total('bedroom') || null, master:rooms.some(r => r.role === 'bedroom' && r.ensuite) ? 'yes' : null,
         bathrooms:bathrooms || null, maid:total('maid_room') ? 'yes' : null, driver:total('driver_room') ? 'yes' : null}};
   }
+  // Review 95: a dwelling over several floors (a duplex) is one flat; its parts'
+  // rooms add up to that flat's rooms. Without one, every unit is a flat as before.
+  const homes = dwellings(program).map(parts => parts.map(([i, u]) => levels[i].units[u]));
   if (all.length) {
-    if (perLevel.length === 1 && (occupied.length === levels.length || (pilotisGround && occupied.length === levels.length - 1)))
+    if (homes.length < all.length) units = {units:homes.length, scope:'total'};
+    else if (perLevel.length === 1 && (occupied.length === levels.length || (pilotisGround && occupied.length === levels.length - 1)))
       units = {units:perLevel[0], scope:'per_level'};
     else units = {units:all.length, scope:'total'};
   }
   const same = values => values.length && values.every(v => v === values[0]) ? values[0] : null;
-  const beds = all.map(bedroomsOf), baths = all.map(u => u.bathrooms ?? bathroomsOf(u));
+  const sum = (parts, f) => parts.reduce((n, u) => n + f(u), 0);
+  const beds = homes.map(parts => sum(parts, bedroomsOf)), baths = homes.map(parts => sum(parts, u => u.bathrooms ?? bathroomsOf(u)));
   const bedrooms = same(beds), bathrooms = same(baths);
   // A uniform per-flat count goes to the flat fields; an uneven program keeps its
   // building total as a requirement when it divides evenly across the flats.
   for (const [role, list, uniform, label] of [['bedroom', beds, bedrooms, 'غرف النوم'], ['bathroom', baths, bathrooms, 'الحمامات']]) {
     if (uniform != null || !list.length) continue;
     const total = list.reduce((n, v) => n + v, 0);
-    if (total % all.length === 0) rows.push({metric:'room_count', role, expected:total});
-    else notes.push('مجموع '+label+' ('+total+') لا يتوزع بالتساوي على '+all.length+' شقق؛ أدخل العدد المطلوب يدويًا.');
+    if (total % homes.length === 0) rows.push({metric:'room_count', role, expected:total});
+    else notes.push('مجموع '+label+' ('+total+') لا يتوزع بالتساوي على '+homes.length+' شقق؛ أدخل العدد المطلوب يدويًا.');
   }
   if (bedrooms == null && beds.length) notes.push('برنامج كل دور مختلف: يُرسم كل دور ببرنامجه، وتُفحص أعداد غرفه ومقاساتها الصافية المستهدفة بعد التوليد.');
-  const majlis = all.map(u => counted(u, 'majlis') > 0);
+  const majlis = homes.map(parts => parts.some(u => counted(u, 'majlis') > 0));
   return {
     ...base(program), units,
     bedrooms:bedrooms != null && bedrooms >= 1 && bedrooms <= 8 ? bedrooms : null,
@@ -138,10 +144,23 @@ function base(program) {
     landing:program.core.landing_entries === true};
 }
 
-/** A short summary line per level for the card. */
-export function levelSummary(level) {
+/** Review 95: the card's name for unit ``u`` of level ``i`` when it is a part of a
+ *  dwelling over several floors: «الدوبلكس (الأرضي والأول)» at its lowest floor,
+ *  «تكملة الدوبلكس» above it; null for a unit that is a dwelling on its own. */
+export function dwellingLabel(program, i, u) {
+  const parts = dwellings(program).find(p => p.some(([l, v]) => l === i && v === u));
+  if (!parts || parts.length < 2) return null;
+  const name = program.levels[i].units[u].name;
+  return parts[0][0] === i && parts[0][1] === u ? name + ' (' + dwellingFloors(parts) + ')' : 'تكملة ' + name;
+}
+
+/** A short summary line per level for the card. With the program and the level's
+ *  index, the parts of a dwelling over several floors are named (dwellingLabel). */
+export function levelSummary(level, index, program) {
   if (!level.units.length) return 'بلا شقق';
-  const parts = level.units.length === 1 ? ['شقة واحدة'] : [level.units.length === 2 ? 'شقتان' : level.units.length + ' شقق'];
+  const spans = program && Number.isInteger(index) ? level.units.map((_, u) => dwellingLabel(program, index, u)) : [];
+  const parts = spans.some(Boolean) ? [spans.map((label, u) => label || level.units[u].name || 'شقة').join('، ')]
+    : level.units.length === 1 ? ['شقة واحدة'] : [level.units.length === 2 ? 'شقتان' : level.units.length + ' شقق'];
   const beds = level.units.reduce((n, u) => n + bedroomsOf(u), 0), baths = level.units.reduce((n, u) => n + bathroomsOf(u), 0);
   parts.push(beds + ' غرف نوم', baths + ' حمامات', level.units.reduce((n, u) => n + u.rooms.length, 0) + ' بندًا');
   return parts.join(' · ');

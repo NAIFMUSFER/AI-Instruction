@@ -1303,10 +1303,19 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         """The building's entrance on a street side, for free (G-102): the whole layout
         mirrored, kept only if it adds no finding of any kind. A confirmed floor program
         keeps each room where its owner placed it, and so does a brief that names a side
-        for anything but the street."""
-        if found[0] or floors is not None or _brief_places_a_side(brief):
+        for anything but the street. A side the owner states for the main entrance
+        («المدخل من الشمال», GM decision 07) is where it is turned to instead, when no
+        other side he names lies on the axis the mirror turns."""
+        if found[0] or floors is not None:
             return value, found
-        turned = _street_mirror(value, plot, dwelling_kind(value, brief, requirements))
+        import acs_brief_check as BC
+        want = BC.stated_side(requirements, brief)
+        if want is None and _brief_places_a_side(brief):
+            return value, found
+        if want is not None and _brief_places_a_side(brief, _AXIS_WORDS[want], skip_entrance=True):
+            return value, found
+        kind = dwelling_kind(value, brief, requirements)
+        turned = _street_mirror(value, plot, kind) if want is None else _street_mirror(value, plot, kind, want=want)
         if turned is None:
             return value, found
         try:
@@ -1318,8 +1327,10 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         import acs_plot_rules as P
         meta = turned[0].setdefault('meta', {})
         meta.setdefault('assumptions', []).append(
-            'عُكس توزيع المبنى كله دون طلب إضافي ليطل مدخل العمارة على الشارع (%s) بدل الجهة المقابلة؛ المقاسات '
-            'والجدران المشتركة كما هي. راجعه.' % P.SIDE_AR[turned[1]])
+            ('عُكس توزيع المبنى كله دون طلب إضافي ليطل مدخل العمارة على الشارع (%s) بدل الجهة المقابلة؛ المقاسات '
+             'والجدران المشتركة كما هي. راجعه.' % P.SIDE_AR[turned[1]]) if want is None else
+            ('عُكس توزيع المبنى كله دون طلب إضافي ليكون المدخل الرئيسي من %s كما في وصفك بدل الجهة المقابلة؛ '
+             'المقاسات والجدران المشتركة كما هي. راجعه.' % BC.SIDE_NAME[want]))
         return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
@@ -1542,21 +1553,35 @@ _STREET_PHRASE = re.compile(r'(?:شارع|شوارع|شارعين|واجهه|و�
 _SIDE_NAMED = re.compile(r'شمال|جنوب|شرق|غرب|خلف')
 
 
-def _brief_places_a_side(brief):
+# The words of the sides a mirror turning the main entrance to N/S (E/W) moves.
+_AXIS_WORDS = {'N': re.compile(r'شمال|جنوب|خلف'), 'S': re.compile(r'شمال|جنوب|خلف'),
+               'E': re.compile(r'شرق|غرب|خلف'), 'W': re.compile(r'شرق|غرب|خلف')}
+
+
+def _brief_places_a_side(brief, named=_SIDE_NAMED, skip_entrance=False):
     """The brief names a side of the plot for something other than its streets («غرف النوم
-    على الجهة الشمالية», «المدخل من الخلف»): the customer placed it, so nothing is mirrored."""
+    على الجهة الشمالية», «المدخل من الخلف»): the customer placed it, so nothing is mirrored.
+    ``named``: the side words that count; ``skip_entrance``: the main entrance's own side
+    (acs_brief_check, a row of its own) is not one."""
     if not isinstance(brief, str):
         return False
     import acs_plot_rules as P
-    return bool(_SIDE_NAMED.search(_STREET_PHRASE.sub(' ', P._normal(brief))))
+    text = P._normal(brief)
+    if skip_entrance:
+        import acs_brief_check as BC
+        text = BC._MAIN_ENTRANCE.sub(' ', BC.plain(brief))
+    return bool(named.search(_STREET_PHRASE.sub(' ', text)))
 
 
 _MIRROR_ROOM_KEYS = {'id', 'name', 'role', 'unit_id', 'core_id', 'rect', 'walls', 'covered', 'doors', 'windows', 'points'}
 
 
-def _street_mirror(building, plot, dwelling):
+def _street_mirror(building, plot, dwelling, want=None):
     """(the layout mirrored, the street side) when the building's entrance has its free
     exterior wall on the side opposite a street and none on a street side, else None.
+    ``want``: the side the owner states for the main entrance (GM decision 07): the layout
+    is turned when the entrance's free wall is on the opposite side and none is on that
+    one, for a house too and without plot rules, (the layout mirrored, ``want``).
 
     Live (job 43d8751b, G-102): the planner drew the lobby at the back of an apartment
     building, the street on the other side. The openings stage is told to put the entrance
@@ -1568,18 +1593,23 @@ def _street_mirror(building, plot, dwelling):
     come to face the neighbour may still have windows there."""
     import acs_plot_rules as P
     from acs_residential_access import ENTRANCE_RUN_M, OPPOSITE, SINGLE_DWELLING, enclosed, wall
-    if not isinstance(plot, dict) or dwelling == SINGLE_DWELLING:
+    if want is None and (not isinstance(plot, dict) or dwelling == SINGLE_DWELLING):
         return None
-    streets = [s for s in plot.get('streets') or [] if s in OPPOSITE]
+    if want is not None and plot is not None and not isinstance(plot, dict):
+        return None
+    streets = [s for s in (plot or {}).get('streets') or [] if s in OPPOSITE]
     ground, rooms, declared = _entrance_rooms(building, dwelling)
-    if not streets or not declared:
+    if (not streets and want is None) or not declared:
         return None
     def faces(rooms, declared):
         return {side for room in declared if enclosed(room) for side in OPPOSITE if wall(room, side)
                 and any(hi - lo >= ENTRANCE_RUN_M - 1e-6 for lo, hi in _exterior_runs(room, rooms, side))}
     have = faces(rooms, declared)
-    street = next((s for s in streets if OPPOSITE[s] in have), None)
-    if street is None or have & set(streets):
+    if want is not None:
+        street = want if want in OPPOSITE and OPPOSITE[want] in have and want not in have else None
+    else:
+        street = next((s for s in streets if OPPOSITE[s] in have), None)
+    if street is None or (want is None and have & set(streets)):
         return None
     floors = [f for f in building.get('floors', {}).values() if isinstance(f, dict)]
     every = [r for f in floors for r in f.get('rooms') or []]
@@ -1589,20 +1619,27 @@ def _street_mirror(building, plot, dwelling):
     # Nothing drawn on the site (a yard, a pool, parking) and no room out in a setback: those
     # belong to a side of the plot, not to the building.
     site = building.get('site') if isinstance(building.get('site'), dict) else {}
-    envelope = plot.get('envelope')
-    if set(site) - {'w', 'd'} or not _numeric_rect(envelope) or not all(P._inside(r['rect'], envelope) for r in every):
+    if set(site) - {'w', 'd'}:
         return None
+    if plot is not None:
+        envelope = plot.get('envelope')
+        if not _numeric_rect(envelope) or not all(P._inside(r['rect'], envelope) for r in every):
+            return None
     if any(str(r.get('role') or '').lower() in ('parking', 'carport', 'garage') for r in every):
         return None                             # cars come in from the street: parking stays on its side
     axis = 1 if street in ('N', 'S') else 0
     lo = min(r['rect'][axis] for r in every)
     hi = max(r['rect'][axis] + r['rect'][axis + 2] for r in every)
-    # The rooms on the street front come to face the neighbour behind: their windows need its distance.
-    land = (plot.get('land') or {}).get('d' if axis else 'w')
-    back = lo if street in ('S', 'E') else (land - hi if type(land) in (int, float) else None)
-    least = plot.get('window_min_m')
-    if back is None or (type(least) in (int, float) and back < least - 1e-6):
-        return None
+    if plot is not None:
+        # The rooms on the street front come to face the neighbour behind: their windows need its distance.
+        # Turned to a side the owner states, the rooms of either side may come to face a neighbour.
+        land = (plot.get('land') or {}).get('d' if axis else 'w')
+        far = land - hi if type(land) in (int, float) else None
+        gaps = {'N': lo, 'W': lo, 'S': far, 'E': far}
+        least = plot.get('window_min_m')
+        for side in ([OPPOSITE[street]] if want is None else [s for s in (street, OPPOSITE[street]) if s not in streets]):
+            if gaps[side] is None or (type(least) in (int, float) and gaps[side] < least - 1e-6):
+                return None
     mirrored = json.loads(canonical(building))
     for floor in mirrored['floors'].values():
         for room in floor.get('rooms') or [] if isinstance(floor, dict) else []:
@@ -1615,9 +1652,14 @@ def _street_mirror(building, plot, dwelling):
 
 
 ENTRANCE_DOOR_W = 1.1      # OPENINGS_SYSTEM: entrance 1.0-1.2
+# Added to OPENINGS_SYSTEM only when the owner states the main entrance's side (GM decision 07).
+ENTRANCE_SIDE_OPENINGS = '''
+The owner states the building's main entrance on side %s: put the external entrance
+door of the ground entrance or lobby on its exterior wall on that side where the
+geometry permits it, in place of the street frontage.'''
 
 
-def _entrance_door(building, plot, dwelling):
+def _entrance_door(building, plot, dwelling, want=None):
     """Put the building's entrance door on a wall that faces outside, for free.
 
     Live (job 43d8751b, quick generation, two flats a storey): the openings drew the
@@ -1629,13 +1671,26 @@ def _entrance_door(building, plot, dwelling):
     room: its own side first, then the longest run; with plot rules never on a
     neighbour's line and street sides first. A room without such a door gets one. The
     door is kept only if the room then opens outside and no access, opening or zoning
-    finding is added. Mutates ``building``; True when a door was moved or added."""
+    finding is added. ``want``: the side the owner states for the main entrance (GM
+    decision 07): that side first; and where the entrance opens outside on another side
+    only, its outside door moves to a free run of that side, under the same conditions.
+    Mutates ``building``; True when a door was moved or added."""
     import acs_plot_rules as P
     from acs_residential_access import ENTRANCE_RUN_M, EPS, OPPOSITE, detail_issues, edge, enclosed, opens_outside, wall
     ground, rooms, declared = _entrance_rooms(building, dwelling)
     declared = [r for r in declared if enclosed(r)]
-    if not declared or any(opens_outside(r, rooms) for r in declared):
+    if not declared:
         return False
+
+    def on_want(room):
+        return any(isinstance(d, dict) and d.get('edge') == want and P._outside(P._across(rooms, room, d)[0])
+                   and P._across(rooms, room, d)[1] is not None for d in room.get('doors') or [])
+
+    turn = False
+    if any(opens_outside(r, rooms) for r in declared):
+        if want is None or any(on_want(r) for r in declared):
+            return False
+        turn = True                             # outside, but not on the side the owner states
     streets = set((plot or {}).get('streets') or [])
 
     def others():
@@ -1698,9 +1753,10 @@ def _entrance_door(building, plot, dwelling):
                         if side == own_side:        # as near as the wall allows to where it was drawn
                             at = min(max(centre, cursor + width / 2), end - width / 2)
                         gap = P._plot_distance(plot, room, side) if plot is not None else 0.0
-                        out.append((side != own_side, side not in streets, -gap, -(end - cursor), side, round(at - origin, 3)))
+                        out.append(((side != want,) if want is not None else ())
+                                   + (side != own_side, side not in streets, -gap, -(end - cursor), side, round(at - origin, 3)))
                     cursor = max(cursor, b)
-        return [(side, offset) for *_, side, offset in sorted(out)]
+        return [(side, offset) for *_, side, offset in sorted(out) if not turn or side == want]
 
     before = others()
     new_in = declared[0].get('role')        # a new door only in an entrance, or a lobby where there is none
@@ -1709,7 +1765,10 @@ def _entrance_door(building, plot, dwelling):
         if doors is None:
             continue
         candidates = [d for d in doors if stray(room, d)]
-        if not candidates and room.get('role') == new_in:
+        if turn:                                # only its outside door moves; none is added
+            candidates = [d for d in candidates if P._across(rooms, room, d)[1] is not None
+                          and P._outside(P._across(rooms, room, d)[0])]
+        elif not candidates and room.get('role') == new_in:
             candidates = [None]
         for door in candidates:
             widths = [door['width']] if door is not None else [ENTRANCE_DOOR_W]
@@ -1727,9 +1786,14 @@ def _entrance_door(building, plot, dwelling):
                         name = '«' + str(room.get('name') or room['id']).strip()[:40] + '»'
                         meta = building.setdefault('meta', {})
                         if isinstance(meta, dict) and isinstance(meta.setdefault('assumptions', []), list):
-                            meta['assumptions'].append(
-                                ('أُضيف باب الدخول الرئيسي على جدار خارجي لـ%s لأن المبنى لم يكن له باب على الخارج؛ راجع موقعه.' if door is None
-                                 else 'نُقل باب الدخول الرئيسي في %s إلى جدار خارجي لأن موضعه المرسوم لم يكن على الخارج؛ راجع موقعه.') % name)
+                            if turn:
+                                import acs_brief_check as BC
+                                meta['assumptions'].append('نُقل باب الدخول الرئيسي في %s إلى جداره من جهة %s كما في '
+                                                           'وصفك؛ راجع موقعه.' % (name, BC.SIDE_NAME[want]))
+                            else:
+                                meta['assumptions'].append(
+                                    ('أُضيف باب الدخول الرئيسي على جدار خارجي لـ%s لأن المبنى لم يكن له باب على الخارج؛ راجع موقعه.' if door is None
+                                     else 'نُقل باب الدخول الرئيسي في %s إلى جدار خارجي لأن موضعه المرسوم لم يكن على الخارج؛ راجع موقعه.') % name)
                         return True
                     if door is None:
                         doors.remove(placed)
@@ -2428,6 +2492,11 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     system = OPENINGS_SYSTEM + (SINGLE_DWELLING_OPENINGS if dwelling == SINGLE_DWELLING else '')
     if plot is not None:
         system += P.OPENINGS_ADDENDUM
+    # The side the owner states for the main entrance (GM decision 07): the door goes there.
+    import acs_brief_check as BC
+    want = BC.stated_side(requirements, brief)
+    if want is not None:
+        system += ENTRANCE_SIDE_OPENINGS % want
     floors = None
     if program is not None:
         import acs_floor_program as F
@@ -2527,7 +2596,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         checkpoint()
     # Free and before any corrective call: the building's entrance door on a
     # wall that faces outside (live job 43d8751b).
-    if _entrance_door(building, plot, dwelling):
+    if _entrance_door(building, plot, dwelling, want):
         checkpoint()
     # Free and before any corrective call (live job 1a4ee46b): one of two doors a room
     # was given at the same place goes; a doorway drawn in one of its two rooms only is
@@ -2580,7 +2649,7 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         # steps added before it can be gone again (live job 1b0eb00e: the
         # upper lounge lost its door onto the balcony). They run once more.
         if (findings or extra) and (_match_doors(building) | bool(_support_doors(building, plot, dwelling))
-                                    | bool(_entrance_door(building, plot, dwelling))
+                                    | bool(_entrance_door(building, plot, dwelling, want))
                                     | bool(_single_doors(building)) | bool(_twin_doors(building, dwelling))
                                     | _reach_doors(building, plot, dwelling)
                                     | bool(_void_doors(building, plot, dwelling))

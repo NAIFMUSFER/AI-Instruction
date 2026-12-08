@@ -1727,8 +1727,10 @@ const ZONE_LIB=[
    re:/استلام|نستلم|يستلم|تستلم|استقبال|وارد|تفريغ|inbound|receiv/i, kind:'dock'},
   {id:'unloading',       ar:'التفريغ السريع',       role:'receiving',   band:0,
    re:/تفريغ سريع|unload|رافعة يدوية|pallet ?jack/i, kind:'unload'},
+  // «تجهيز الوارد/الاستلام» وحده تجهيز الوارد؛ أي «تجهيز» آخر («تجهيز الطلبات/الشحنات»،
+  // «منطقة تجهيز وشحن») تجهيزٌ للصادر يُقرأ في warehouseFromText (المراجعة ٠٦).
   {id:'inbound_staging', ar:'تجهيز الوارد',         role:'receiving',   band:1,
-   re:/تجهيز|staging|انتظار الوارد|فرز أولي|مرقّم|مرقم/i, kind:'staging'},
+   re:/(?:تجهيز|staging)\s*(?:لل|ال|ل)?(?:وارد|استلام|مستلم)|(?:inbound|receiving)\s+staging|انتظار الوارد|فرز أولي|مرقّم|مرقم/i, kind:'staging'},
   {id:'qc_inspection',   ar:'فحص الجودة',           role:'qc',          band:1,
    re:/فحص|جودة|تفتيش|inspect|quality|qc\b|رفض/i, kind:'inspect'},
   {id:'crossdock',       ar:'كروس دوك',             role:'crossdock',   band:1,
@@ -2170,7 +2172,7 @@ function whShellDoors(env,rooms,entrance){
     for(const target of [s0+3,s1-3]){
       for(let k=0;k<=40;k++){
         const u=target+(target<(s0+s1)/2?1:-1)*k*0.5, room=inside(e,u);
-        if(!free(e,u,WH_DEF.door_w_m)||!room||(room.walls&&room.walls!=='none')) continue;
+        if(!free(e,u,WH_DEF.door_w_m)||!room||(room.walls&&room.walls!=='none')||room.id==='forklift_parking') continue;
         add('exit_'+e+'_'+(doors.length+1),e,u,doors.length?'مخرج طوارئ':'مدخل الموظفين'); break;
       }
     }
@@ -2182,8 +2184,8 @@ function whRackSpec(kind,A){
   const K={pallet:[1.1,A,4],shelf:[0.6,1.6,5],bin:[0.45,1.2,6],flow:[1.2,1.8,4],cage:[1.0,1.2,2]}[kind]||[0.6,1.6,4];
   return {depth:K[0],aisle:K[1],levels:K[2]};
 }
-function whZoneNeed(f,C){
-  if(f.kind==='dock') return {d:7,w:Math.max(6,(f.dockCount-1)*WH_DEF.dock_min_pitch_m+WH_DEF.dock_w_m+2),wt:1};
+function whZoneNeed(f,C,LW){
+  if(f.kind==='dock') return {d:Math.max(7,(LW||3.4)+3.6),w:Math.max(6,(f.dockCount-1)*WH_DEF.dock_min_pitch_m+WH_DEF.dock_w_m+2),wt:1};
   if(f.kind==='rack'){const s=whRackSpec(f.rack,C);
     if(f.rows) return {d:whRowsDepth(f,C)+1.2,w:2*C+5.4,wt:1};    // الصفوف المطلوبة كلها، لا أقل
     return {d:2*s.depth+s.aisle+1.2,w:2*C+5.4,wt:f.rack==='pallet'?3:2};}
@@ -2200,27 +2202,179 @@ function whRackBlocks(w,depthAvail,cl0,cl1,cross,base,laneKind,laneDepth){
   for(let i=1;i<n;i++) lanes.push({kind:laneKind,x:whQ(cl0+i*bl+(i-1)*cross),z:0,w:whQ(cross),d:whQ(laneDepth),dir:'z',arrow:false});
   return {racks,lanes};
 }
+/* المراجعة ٠٦: «تجهيز» قرب «شحن» تجهيزٌ للصادر، و«تجهيز الوارد/الاستلام» وحده تجهيز الوارد.
+   و«شحن الرافعات/البطاريات» شحنُ بطارياتها لا شحنُ البضاعة: يُخفى «شحن» فيها عن قراءة الشحن
+   والأرصفة، وتصير مواقفَ للرافعات. ومواقف الرافعات منطقةٌ صغيرة بجانب المسار لا داخل ممر. */
+const WH_IN_PREP_RE=/(?:تجهيز|staging)\s*(?:لل|ال|ل)?(?:وارد|استلام|مستلم)|(?:inbound|receiving)\s+staging/iy;
+const WH_CHARGE_RE=/(?:شحن|شواحن|شاحن)(?=\s*(?:لل|ل|ال)?(?:رافع|بطاري|فورك))/g;
+// «مواقف الرافعات»، «موقف لرافعتين»، «مواقف ٤ رافعات»، «شحن الرافعات/البطاريات»، «forklift parking/charging»
+const WH_PARK_RE=new RegExp('(?:مواقف|موقف|ركن)\\s*(?:(?:\\d{1,2}|'+Object.keys(AR_NUM).sort((a,b)=>b.length-a.length).join('|')+')\\s+)?(?:لل|ل|ال)?(?:رافع|فورك)'
+  +'|(?:شحن|شواحن|شاحن)\\s*(?:لل|ل|ال)?(?:رافع|بطاري|فورك)|forklifts?\\s+(?:parking|charging)|(?:parking|charging)\\s+(?:for\\s+)?(?:the\\s+)?forklifts?|battery\\s+charging','i');
+function whMaskCharging(t){ return t.replace(WH_CHARGE_RE,m=>' '.repeat(m.length)); }
+/* مواقف الرافعات إن طُلبت: عددها الملاصق لها («موقف لرافعتين»، «مواقف ٣ رافعات») أو عدد
+   الرافعات المذكور في الوصف، وإلا اثنان افتراضاً معلناً. */
+function whParking(t,cmap){
+  const re=new RegExp(WH_PARK_RE.source,'ig'); let m, sawNeg=false, at=-1;
+  while((m=re.exec(t))!==null){ if(negatedAt(cmap,m.index)) sawNeg=true; else { at=m.index; break; } }
+  if(at<0) return sawNeg?{excluded:true}:null;
+  const clause=whClauseAt(t,at), charging=/شحن|شواحن|شاحن|بطاري|charg/i.test(clause);
+  const words=Object.keys(AR_NUM).sort((a,b)=>b.length-a.length).join('|');
+  const count=c=>{
+    if(/(?:رافعت|موقف)(?:ين|ان)(?![ء-يٱ-ۓ])/.test(c)) return 2;
+    const g=c.match(new RegExp('(?:^|[^\\d.])(\\d{1,2})\\s*(?:مواقف|موقف|رافعات|رافعة|رافعه|forklifts?)|(?:^|\\s)(?:و|ب|ل)?('+words+')\\s+(?:مواقف|رافعات)','i'));
+    if(g) return g[1]!=null?+g[1]:AR_NUM[g[2]];
+    return null;};
+  let n=count(clause), source='brief';
+  if(n==null) for(const s of whClauses(t)){ if(!/رافع|forklift/i.test(s)||negatedAt(cmap,t.indexOf(s))) continue; n=count(s); if(n!=null) break; }
+  if(n==null||n<1){ n=2; source='assumption'; }
+  return {count:Math.min(n,20), count_source:source, charging, clause};
+}
+/* مسار المناولة (المراجعة ٠٦): أرصفة الاستلام ← الفحص ← التخزين ← الالتقاط وتجهيز الشحن ←
+   أرصفة الصادر، ما في المخطط منها بهذا الترتيب. مرحلتان متتاليتان متصلتان إذا تشاركت منطقتان
+   منهما حافةً مفتوحة لا تقل عن عرض الممر، أو وصل بينهما ممر رافعات؛ وكل منطقة مناولة على هذا
+   المسار الواحد. وأضيق عرض صافٍ يُقاس بين ما يحدّ كل ممر رافعات: الجدران (نصف سماكتها)
+   والرفوف والمحطات والسيور. توأمه warehouse_planning.handling_route. */
+const WH_ROUTE_EPS=0.02;
+function whRouteStage(r){
+  const role=String(r.role||'').trim().toLowerCase(), docked=Array.isArray(r.docks)&&r.docks.length>0;
+  if(docked) return role==='receiving'||role==='inbound'?0:role==='shipping'||role==='dispatch'||role==='outbound'?4:-1;
+  if(role==='qc') return r.id==='returns'?-1:1;
+  if(role==='storage'||role==='shelf'||role==='bin') return 2;
+  if(role==='picking'||role==='wave'||role==='zone_pick'||role==='dispatch') return 3;
+  return -1;
+}
+// ضلعٌ مفتوح كما يرسمه العارض (buildRoom): بلا جدران محدّدة تُفتح منطقة المستودع وتُغلق الغرف الإدارية
+function whOpenEdge(r,e){ const w=r.walls==null?(r.role&&!ADMIN_ROLES[r.role]?'none':'full'):r.walls;
+  return w==='none'||w==='line'||(Array.isArray(w)&&!w.includes(e)); }
+// طول الحدّ المشترك بين مستطيلين متلاصقين، مع ضلع كلٍّ منهما عليه
+function whContact(a,b){
+  const e=WH_ROUTE_EPS, ox=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]), oz=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);
+  if(Math.abs(a[0]+a[2]-b[0])<e&&oz>e) return [oz,'E','W'];
+  if(Math.abs(b[0]+b[2]-a[0])<e&&oz>e) return [oz,'W','E'];
+  if(Math.abs(a[1]+a[3]-b[1])<e&&ox>e) return [ox,'S','N'];
+  if(Math.abs(b[1]+b[3]-a[1])<e&&ox>e) return [ox,'N','S'];
+  return [0,null,null];
+}
+function whOverlaps(a,b){
+  return Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0])>WH_ROUTE_EPS&&Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1])>WH_ROUTE_EPS;
+}
+function whHandlingRoute(rooms,opt){
+  opt=opt||{}; const L=+opt.lane_m||3.4, t=+opt.wall_t||0, e=WH_ROUTE_EPS;
+  const list=(Array.isArray(rooms)?rooms:[]).filter(r=>r&&Array.isArray(r.rect)&&r.rect.length===4&&r.rect.every(Number.isFinite));
+  const items=(r,k)=>Array.isArray(r[k])?r[k].filter(o=>o&&typeof o==='object'):[];
+  // المواضع كما يرسمها العارض (buildLanes/buildStations): ممرٌّ بلا نوع ممرُّ رافعات
+  const at=(r,o,w,d,o0)=>[r.rect[0]+(+o.x||o0||0),r.rect[1]+(+o.z||o0||0),w,d];
+  const lanes=[], blocks=[];
+  for(const r of list){
+    for(const o of items(r,'lanes')){
+      const k=o.kind||'forklift', rect=at(r,o,+o.w||2.5,+o.d||2.5);
+      if(k==='forklift') lanes.push({room:r.id,rect,dir:o.dir==='z'?'z':'x'});
+      else if(k==='conveyor') blocks.push({rect});
+    }
+    for(const o of items(r,'racks')) blocks.push({rect:at(r,o,+o.w||0,+o.d||0)});
+    for(const S of items(r,'stations')){
+      const K=STA_DEF[S.kind]||STA_DEF.pack, w=+S.w||K.w, d=+S.d||K.d, p=+S.pitch||K.pitch,
+            n=Math.max(1,Math.min(SCENE_LIMITS.max_stations_per_room,Math.floor(+S.count||1)));
+      blocks.push({rect:S.dir==='z'?at(r,S,w,p*(n-1)+d,0.6):at(r,S,p*(n-1)+w,d,0.6)});
+    }
+    // جدارٌ موازٍ لممر يضيّقه بنصف سماكته؛ والجدار عند طرف الممر نهايته لا تضييق له
+    if(t>0) for(const E of WH_EDGES) if(!whOpenEdge(r,E)){
+      const [x,z,w,d]=r.rect;
+      blocks.push({wall:E==='N'||E==='S'?'x':'z',rect:E==='N'?[x,z-t/2,w,t]:E==='S'?[x,z+d-t/2,w,t]:E==='W'?[x-t/2,z,t,d]:[x+w-t/2,z,t,d]});
+    }
+  }
+  // العرض الصافي لممر: أعرض فسحة عبره بعد طرح ما يدخل فيه
+  const clear=ln=>{
+    const [x,z,w,d]=ln.rect, acrossZ=ln.dir==='x';
+    let segs=[acrossZ?[z,z+d]:[x,x+w]];
+    for(const {rect:b,wall} of blocks){
+      if((wall&&wall!==ln.dir)||!whOverlaps(ln.rect,b)) continue;
+      const c0=acrossZ?b[1]:b[0], c1=acrossZ?b[1]+b[3]:b[0]+b[2];
+      segs=segs.flatMap(([s0,s1])=>{
+        if(c1<=s0||c0>=s1) return [[s0,s1]];
+        const out=[]; if(c0>s0) out.push([s0,c0]); if(c1<s1) out.push([c1,s1]); return out;});
+    }
+    return segs.reduce((m,[s0,s1])=>Math.max(m,s1-s0),0);
+  };
+  const side=r=>Math.min(r[2],r[3]);
+  const zones=list.filter(r=>whRouteStage(r)>=0);
+  const reach=(ln,z)=>{ if(whOverlaps(ln.rect,z.rect)) return true;
+    const [c,,ez]=whContact(ln.rect,z.rect); return c>=side(ln.rect)-e&&whOpenEdge(z,ez); };
+  // ممرات الرافعات المتلامسة مكوّنٌ واحد
+  const comp=lanes.map((_,i)=>i), find=i=>comp[i]===i?i:(comp[i]=find(comp[i]));
+  for(let i=0;i<lanes.length;i++) for(let j=i+1;j<lanes.length;j++){
+    const a=lanes[i].rect, b=lanes[j].rect;
+    if(whOverlaps(a,b)||whContact(a,b)[0]>=Math.min(side(a),side(b))-e) comp[find(i)]=find(j);
+  }
+  const widths=lanes.map(clear);
+  const groups=new Map();
+  lanes.forEach((ln,i)=>{const g=find(i); if(!groups.has(g)) groups.set(g,{lanes:[],zones:new Set()}); groups.get(g).lanes.push(i);
+    for(const z of zones) if(reach(ln,z)) groups.get(g).zones.add(z.id);});
+  const link=(a,b)=>{
+    let best=null;
+    const [c,ea,eb]=whContact(a.rect,b.rect);
+    if(c>=L-e&&whOpenEdge(a,ea)&&whOpenEdge(b,eb)) best={from:a.id,to:b.id,via:'edge',width_m:whQ(c)};
+    if(!best) for(const g of groups.values()) if(g.zones.has(a.id)&&g.zones.has(b.id)){
+      const w=whQ(Math.min(...g.lanes.map(i=>widths[i])));
+      if(!best||w>best.width_m) best={from:a.id,to:b.id,via:'lane',width_m:w,lanes:g.lanes};
+    }
+    return best;
+  };
+  const stages=[0,1,2,3,4].map(s=>zones.filter(z=>whRouteStage(z)===s)).filter(s=>s.length);
+  const links=[], breaks=[], used=new Set();
+  for(let i=0;i+1<stages.length;i++){
+    let best=null;
+    for(const a of stages[i]) for(const b of stages[i+1]){ const k=link(a,b); if(k&&(!best||k.width_m>best.width_m)) best=k; }
+    if(best){ (best.lanes||[]).forEach(j=>used.add(j)); delete best.lanes; links.push(best); }
+    else { links.push(null); breaks.push({from:stages[i].map(z=>z.id),to:stages[i+1].map(z=>z.id)}); }
+  }
+  // كل منطقة مناولة على المسار نفسه
+  const zc=zones.map((_,i)=>i), zf=i=>zc[i]===i?i:(zc[i]=zf(zc[i]));
+  for(let i=0;i<zones.length;i++) for(let j=i+1;j<zones.length;j++){
+    if(link(zones[i],zones[j])) zc[zf(i)]=zf(j);
+  }
+  const root=zones.length?zf(zones.indexOf(stages[0][0])):-1;
+  const unreached=zones.filter((z,i)=>zf(i)!==root).map(z=>z.id);
+  const inZone=new Set(zones.map(z=>z.id));
+  const ws=links.filter(Boolean).map(k=>k.width_m).concat(lanes.map((ln,i)=>inZone.has(ln.room)||used.has(i)?widths[i]:Infinity));
+  const narrow=ws.length?Math.min(...ws):Infinity;
+  return {connected:!breaks.length&&!unreached.length,lane_m:whQ(L),
+    min_clear_m:Number.isFinite(narrow)?whQ(narrow):null,
+    stages:stages.map(s=>s.map(z=>z.id)),links,breaks,unreached};
+}
 function warehouseFromText(txt, W, D, opt){
   opt=opt||{}; const t=whText(txt);
   W=acsSpan(W,100,20,'text.site_w'); D=acsSpan(D,60,15,'text.site_d');
   const found=[], excluded=[], cmap=clauseMap(t);
+  // «شحن الرافعات» شحن بطارياتها: لا يُقرأ تجهيزاً للشحن ولا جهةً أو أرصفةً للشحن (المراجعة ٠٦)
+  const tz=whMaskCharging(t);
   for(const Zd of ZONE_LIB){
     const re=new RegExp(Zd.re.source,'ig');
     let m, positive=null, sawNeg=false;
-    while((m=re.exec(t))!==null){
+    while((m=re.exec(tz))!==null){
       if(negatedAt(cmap,m.index)) sawNeg=true; else { positive=m.index; break; }
     }
     if(positive===null){ if(sawNeg) excluded.push(Zd.ar); continue; }
     found.push(Object.assign({}, Zd, {clause:whClauseAt(t,positive)}));
+  }
+  // «تجهيز» غير الموصوف بالوارد («تجهيز الطلبات»، «منطقة تجهيز وشحن») تجهيزٌ للصادر. بلا كلمة
+  // شحن في الوصف لا يُخترع له رصيف صادر (prepOnly).
+  if(!found.some(f=>f.id==='dispatch')) for(const m of tz.matchAll(/تجهيز|staging/gi)){
+    WH_IN_PREP_RE.lastIndex=m.index;
+    if(negatedAt(cmap,m.index)||WH_IN_PREP_RE.test(tz)) continue;
+    const Zd=ZONE_LIB.find(z=>z.id==='dispatch'), order=z=>ZONE_LIB.findIndex(x=>x.id===z.id);
+    const at=found.findIndex(f=>order(f)>order(Zd));
+    found.splice(at<0?found.length:at,0,Object.assign({},Zd,{clause:whClauseAt(t,m.index),prepOnly:true}));
+    break;
   }
   if(!found.length) return null;
   const cold=found.find(f=>f.id==='cold_storage'), pal=found.find(f=>f.id==='pallet_storage');
   if(cold&&pal&&/مستودع|warehouse/i.test(cold.clause)){ found.splice(found.indexOf(pal),1); cold.ar='تخزين بالتات مبرّد'; }
   const rackRows=whRackRows(t,cmap), rowsZone=rackRows==null?null:found.find(f=>f.kind==='rack'&&f.rack==='pallet')||found.find(f=>f.kind==='rack');
   if(rowsZone) rowsZone.rows=rackRows;
-  const facts=warehouseBriefFacts(t), assumptions=[], cov=[], dims=warehouseDimensions(t,opt.form,W,D);
+  const facts=warehouseBriefFacts(tz), assumptions=[], cov=[], dims=warehouseDimensions(t,opt.form,W,D);
   const assume=s=>{if(!assumptions.includes(s)) assumptions.push(s);};
-  const hasZone=id=>found.some(f=>f.id===id);
+  const hasZone=id=>found.some(f=>f.id===id&&!f.prepOnly);
   const hasRecv=hasZone('inbound_docks')||facts.receiving.dockMentioned||facts.receiving.side!=null;
   const hasShip=hasZone('outbound_docks')||hasZone('dispatch')||hasZone('lastmile')||hasZone('wrapping')||facts.shipping.mentioned;
   if(hasRecv&&!hasZone('inbound_docks')) found.push(Object.assign({},ZONE_LIB.find(z=>z.id==='inbound_docks'),{clause:''}));
@@ -2246,6 +2400,14 @@ function warehouseFromText(txt, W, D, opt){
   if(!facts.aisle) assume('افتراض: ممر رفوف البالتات '+A+' م لـ'+WH_EQUIP_AR[equipment]+' — يؤكَّد من بيانات مصنّع الرافعة.');
   else if(A<WH_DEF.aisle_m[equipment]) assume('تنبيه: الممر المطلوب '+A+' م أضيق من الافتراض المعتاد لـ'+WH_EQUIP_AR[equipment]+' ('+WH_DEF.aisle_m[equipment]+' م) — تأكد من المصنّع.');
   const C=A;
+  // ممرات الرافعات كلها (ممرات الأرصفة منها) بعرض الممر المذكور صافياً، وإلا 3.4 م كما كانت
+  // (المراجعة ٠٦). والعرض الصافي بين الوجوه المشطّبة: عند جدار يُزاد نصف سماكته (0.25 م).
+  const LW=facts.aisle||3.4, face=facts.aisle?0.125:0;
+  const parking=whParking(t,cmap);
+  if(parking&&parking.excluded) excluded.push('مواقف الرافعات');
+  const park=parking&&!parking.excluded?{id:'forklift_parking',ar:parking.charging?'مواقف الرافعات وشحنها':'مواقف الرافعات',
+    role:'charging',kind:'park',color:'#84cc16',count:parking.count,clause:parking.clause}:null;
+  if(park&&parking.count_source==='assumption') assume('افتراض: موقفان للرافعات لأن عددها لم يُذكر — اذكر عدد الرافعات.');
   let H=+opt.clear||facts.clear||null;
   if(!H){ H=WH_DEF.clear_h_m; assume('افتراض: ارتفاع صافٍ '+H+' م لأنه لم يُذكر.'); }
   if(H<4||H>18){ assume('تنبيه: الارتفاع الصافي '+H+' م خارج المدى المدعوم 4–18 م وقُصّ إليه.'); H=Math.max(4,Math.min(H,18)); }
@@ -2259,7 +2421,7 @@ function warehouseFromText(txt, W, D, opt){
   let officeSide=null;
   for(const m of t.matchAll(/(?:ال)?(?:مكاتب|مكتب|إدار[ةه]|ادار[ةه]|offices?)(?![\u0621-\u064A\u0671-\u06D3a-z])/gi)){
     if(negatedAt(cmap,m.index)) continue;
-    const c=whClauseAt(t,m.index);
+    const c=whClauseAt(tz,m.index);
     if(WH_IN_RE.test(c)||WH_OUT_RE.test(c)||WH_LOAD_RE.test(c)) continue;
     const sides=whSides(c); if(sides.size===1){ officeSide=[...sides][0]; break; }
   }
@@ -2296,7 +2458,7 @@ function warehouseFromText(txt, W, D, opt){
   }
   const colZone=ops.find(f=>f.band===-1); ops=ops.filter(f=>f.band!==-1);
   const bands=[...new Set(ops.map(f=>f.band))].sort((a,b)=>a-b);
-  const mk=list=>{const n=list.map(f=>whZoneNeed(f,C));
+  const mk=list=>{const n=list.map(f=>whZoneNeed(f,C,LW));
     return {list,n,d:Math.max(...n.map(x=>x.d)),w:n.reduce((s,x)=>s+x.w,0),wt:Math.max(...n.map(x=>x.wt))};};
   let needs=[];
   // شريط أعرض من صالة التشغيل يُقسم إلى شريطين بالترتيب نفسه
@@ -2332,11 +2494,25 @@ function warehouseFromText(txt, W, D, opt){
     const [ow,od]=odd?[Dc-needD,opsW]:[opsW,Dc-needD];
     notes.push('صالة مفتوحة '+whQ(ow)+'×'+whQ(od)+' م بجانب الأرصفة: لم تذكر لها استخداماً (تخزين أو تجهيز)، فتُركت مفتوحة.');
   }
+  // مواقف الرافعات منطقةٌ صغيرة في أول شريط يتّسع لها، عند طرفه البعيد عن المكاتب: بجانب
+  // المسار ولا يمرّ فيها ممر (المراجعة ٠٦).
+  const parkEnd=admSide==='E'?0:1;
+  if(park){
+    const pw=whQ(park.count*3+1.2), r=needs.findIndex(B=>B.w+pw<=opsW+1e-6);
+    if(r<0) warehouseUnsupported('لا يتّسع المبنى لمواقف '+park.count+' رافعات ('+pw+' م) بجانب مسار الرافعات. كبّر المبنى أو قلّل المناطق أو عدد الرافعات.');
+    const B=needs[r], k=parkEnd?B.list.length:0;
+    B.list.splice(k,0,park); B.n.splice(k,0,{d:5.8,w:pw,wt:0,fixed:true}); B.w+=pw;
+  }
   const extra=Dc-needD, sumWt=needs.reduce((s,b)=>s+b.wt,0);
-  let z0=0;
+  // طرفا صالة التشغيل: جدار المبنى أو المكاتب، إلا عمود أرصفة الشحن المفتوح
+  const F0=sideCol==='W'?0:face, F1=sideCol==='E'?0:face;
   const rackH=k=>({pallet:Math.max(2.4,Math.min(H-3,9)),shelf:2.6,bin:2.2,flow:2.4,cage:2.0}[k]||2.4);
-  const zoneRoom=(f,rect,cl0,cl1)=>{
+  const zoneRoom=(f,rect,cl0,cl1,side)=>{
     const [,,w,hz]=rect, ex={points:[]}, half=[w/2,hz/2], laneK=C>=2.4?'forklift':'pedestrian';
+    // ممر رافعات عرضي (عمود فقري) عند طرف الصالة يصل منطقتين من المسار لا تتلاصقان
+    const sp=side&&side.sp||[false,false], f0=side?side.f0:0, f1=side?side.f1:0;
+    if(sp[0]) cl0=Math.max(cl0,f0+LW); if(sp[1]) cl1=Math.max(cl1,f1+LW);
+    const x0=sp[0]?cl0:0, xw=(sp[1]?w-cl1:w)-x0;
     if(f.color) ex.wall_color=f.color;
     const nounCount=re=>f.clause?whNounCount(f.clause,re):null;
     if(f.kind==='dock'){
@@ -2346,8 +2522,8 @@ function warehouseFromText(txt, W, D, opt){
       if((n-1)*pitch+WH_DEF.dock_w_m+2>len+1e-6)
         warehouseUnsupported('جهة '+(f.id==='inbound_docks'?'الاستلام':'الشحن')+' بطول '+whQ(len)+' م لا تتّسع لـ'+n+' أرصفة بعرض '+WH_DEF.dock_w_m+' م.');
       ex.docks=[{id:f.id+'_group',edge:e,offset:whQ((len-(n-1)*pitch)/2),width:WH_DEF.dock_w_m,height:WH_DEF.dock_h_m,count:n,pitch:whQ(pitch)}];
-      ex.lanes=(e==='N'||e==='S')?[{kind:'forklift',x:0.5,z:e==='N'?whQ(Math.max(0.3,hz-3.9)):0.5,w:whQ(Math.max(3,w-1)),d:3.4,dir:'x'}]
-                                 :[{kind:'forklift',x:e==='W'?whQ(Math.max(0.3,w-3.9)):0.5,z:0.5,w:3.4,d:whQ(Math.max(3,hz-1)),dir:'z'}];
+      ex.lanes=(e==='N'||e==='S')?[{kind:'forklift',x:0.5,z:e==='N'?whQ(Math.max(0.3,hz-LW-0.5)):0.5,w:whQ(Math.max(3,w-1)),d:LW,dir:'x'}]
+                                 :[{kind:'forklift',x:e==='W'?whQ(Math.max(0.3,w-LW-0.5)):0.5,z:0.5,w:LW,d:whQ(Math.max(3,hz-1)),dir:'z'}];
       for(let i=0;i<Math.min(n,10);i++){const c=(len-(n-1)*pitch)/2+pitch*i;
         ex.points.push(e==='N'?P('scanner',c,1.2):e==='S'?P('scanner',c,hz-1.2):e==='E'?P('scanner',w-1.2,c):P('scanner',1.2,c));}
       const r=f.id==='inbound_docks'?recv:ship;
@@ -2362,7 +2538,7 @@ function warehouseFromText(txt, W, D, opt){
       const rowsD=f.rows?whRowsDepth(f,A):null;
       const b=whRackBlocks(w,rowsD!=null?rowsD:Math.max(1,hz-1.2),cl0,cl1,cross,base,f.rack==='pallet'?laneK:'pedestrian',hz);
       ex.racks=b.racks; ex.lanes=b.lanes;
-      for(const [x0,ww] of [[0,cl0],[w-cl1,cl1]]) if(ww>=C-1e-6) ex.lanes.push({kind:laneK,x:whQ(x0),z:0,w:whQ(ww),d:whQ(hz),dir:'z',arrow:false});
+      for(const [lx,ww] of [[f0,cl0-f0],[w-cl1,cl1-f1]]) if(ww>=C-1e-6) ex.lanes.push({kind:laneK,x:whQ(lx),z:0,w:whQ(ww),d:whQ(hz),dir:'z',arrow:false});
       ex.points.push(P('sign',half[0],0.8,3.2));
       if(f.rows){
         const more=Math.floor((hz-1.2-rowsD)/(s.depth+s.aisle));
@@ -2373,13 +2549,13 @@ function warehouseFromText(txt, W, D, opt){
         how:b.racks.length+' كتلة رفوف '+f.rack+' بممر '+s.aisle+' م وممرات عرضية '+whQ(cross)+' م'});
     }else if(f.kind==='pick'){
       const b=whRackBlocks(w,Math.max(1,hz*0.55),cl0,cl1,1.5,{kind:f.rack||'shelf',aisle:1.5,levels:4,h:2.3},'pedestrian',hz*0.62);
-      ex.racks=b.racks; ex.lanes=b.lanes.concat([{kind:'pedestrian',x:0.4,z:whQ(hz*0.68),w:whQ(Math.max(2,w-0.8)),d:whQ(Math.max(1.2,hz*0.16)),dir:'x'}]);
+      ex.racks=b.racks; ex.lanes=b.lanes.concat([{kind:'pedestrian',x:whQ(x0+0.4),z:whQ(hz*0.68),w:whQ(Math.max(2,xw-0.8)),d:whQ(Math.max(1.2,hz*0.16)),dir:'x'}]);
       if(f.ptl) for(let i=0;i<Math.min(Math.floor((w-cl0-cl1)/1.6),24);i++) ex.points.push(P('ptl',cl0+1.6*i+1,1.2));
       ex.points.push(P('sign',half[0],0.6,3));
       cov.push({req:f.ar,where:f.id,how:'رفوف التقاط مقسومة بممرات عرضية + ممر مشاة'+(f.ptl?' + pick-to-light':'')});
     }else if(f.kind==='amr'){
       const c=nounCount(/مسارات|مسار|روبوتات|روبوت|robots?/i), n=Math.max(2,Math.min(c||3,6));
-      ex.lanes=[]; for(let i=0;i<n;i++) ex.lanes.push({kind:'amr',x:0.5,z:whQ(hz*(i+0.5)/(n+0.6)),w:whQ(Math.max(2,w-1)),d:1.4,dir:'x',reverse:i%2===1});
+      ex.lanes=[]; for(let i=0;i<n;i++) ex.lanes.push({kind:'amr',x:whQ(x0+0.5),z:whQ(hz*(i+0.5)/(n+0.6)),w:whQ(Math.max(2,xw-1)),d:1.4,dir:'x',reverse:i%2===1});
       ex.stations=[{kind:'charger',x:whQ(cl0),z:whQ(hz-1.2),count:Math.max(2,Math.floor((w-cl0-cl1)/2)),pitch:2,dir:'x'}];
       ex.points.push(P('robot',w*0.3,hz*0.3),P('estop',Math.max(0.6,w-0.6),hz/2));
       cov.push({req:f.ar+(c?(' — '+c+' مسارات'):''),where:f.id,how:n+' مسارات AMR + محطات شحن'});
@@ -2387,7 +2563,7 @@ function warehouseFromText(txt, W, D, opt){
       const c=nounCount(/مخارج|مخرج|منزلقات|منزلق|chutes?/i), cw=Math.max(2,w-cl0-cl1);
       ex.lanes=[{kind:'conveyor',x:whQ(cl0),z:whQ(hz*0.2),w:whQ(cw),d:1,dir:'x',h:0.95},
                 {kind:'conveyor',x:whQ(cl0),z:whQ(hz*0.55),w:whQ(cw),d:1,dir:'x',h:0.85},
-                {kind:'pedestrian',x:0.5,z:whQ(hz*0.85),w:whQ(Math.max(2,w-1)),d:1.4,dir:'x'}];
+                {kind:'pedestrian',x:whQ(x0+0.5),z:whQ(hz*0.85),w:whQ(Math.max(2,xw-1)),d:1.4,dir:'x'}];
       const nd=Math.max(2,Math.min(c||Math.floor(cw/3),16));
       for(let i=0;i<nd;i++){ ex.points.push(P('diverter',Math.min(cl0+2+3*i,w-cl1),hz*0.35)); ex.points.push(P('chute',Math.min(cl0+2+3*i,w-cl1),hz*0.72)); }
       cov.push({req:f.ar+(c?(' — '+c+' مخارج'):''),where:f.id,how:'سيور آلية بحواجز وإيقاف طوارئ + محوّلات ومنزلقات'});
@@ -2400,11 +2576,11 @@ function warehouseFromText(txt, W, D, opt){
       ex.points.push(P('sign',half[0],0.5,3));
       cov.push({req:f.ar+(c?(' — '+c+' محطة'):''),where:f.id,how:n+' محطة '+f.sta+(c&&n<c?' (لم يتّسع غير '+n+')':'')});
     }else if(f.kind==='aisle'){
-      ex.lanes=[{kind:'one_way',x:0.4,z:whQ(Math.max(0.4,hz*0.25)),w:whQ(Math.max(3,w-0.8)),d:whQ(Math.max(3.2,hz*0.5)),dir:'x'}];
+      ex.lanes=[{kind:'one_way',x:whQ(x0+0.4),z:whQ(Math.max(0.4,hz*0.25)),w:whQ(Math.max(3,xw-0.8)),d:whQ(Math.max(3.2,hz*0.5)),dir:'x'}];
       cov.push({req:f.ar,where:f.id,how:'ممر باتجاه واحد بأسهم أرضية'});
     }else if(f.kind==='staging'){
-      const c=nounCount(/مسارات|مسار|lanes?/i), n=Math.min(c||Math.max(3,Math.floor(w/5)),20);
-      ex.lanes=[]; for(let i=0;i<n;i++) ex.lanes.push({kind:'zone',x:whQ((w/n)*i+0.3),z:0.3,w:whQ(Math.max(1,w/n-0.6)),d:whQ(Math.max(1,hz-0.6)),dir:'z',arrow:false});
+      const c=nounCount(/مسارات|مسار|lanes?/i), n=Math.min(c||Math.max(3,Math.floor(xw/5)),20);
+      ex.lanes=[]; for(let i=0;i<n;i++) ex.lanes.push({kind:'zone',x:whQ(x0+(xw/n)*i+0.3),z:0.3,w:whQ(Math.max(1,xw/n-0.6)),d:whQ(Math.max(1,hz-0.6)),dir:'z',arrow:false});
       ex.points.push(P('sign',half[0],0.5,2.8));
       cov.push({req:f.ar+(c?(' — '+c+' مسار'):''),where:f.id,how:'مسارات مرقّمة بدهان أرضي'});
     }else if(f.kind==='inspect'||f.kind==='unload'){
@@ -2413,23 +2589,75 @@ function warehouseFromText(txt, W, D, opt){
       cov.push({req:f.ar,where:f.id,how:'محطات فحص بموازين وماسحات'});
     }else if(f.kind==='cross'){
       ex.lanes=[{kind:'conveyor',x:whQ(cl0),z:whQ(hz*0.45),w:whQ(Math.max(2,w-cl0-cl1)),d:0.9,dir:'x',h:0.9},
-                {kind:'forklift',x:0.5,z:whQ(Math.max(0.3,hz-3.9)),w:whQ(Math.max(3,w-1)),d:3.4,dir:'x'}];
+                {kind:'forklift',x:0.5,z:whQ(Math.max(0.3,hz-LW-0.5)),w:whQ(Math.max(3,w-1)),d:LW,dir:'x'}];
       cov.push({req:f.ar,where:f.id,how:'سير عبور مباشر + ممر رافعات'});
+    }else if(f.kind==='park'){
+      // مواقف مدهونة على ضلع الشريط الخارجي، لكل رافعة نقطة شحن؛ يدخلها السائق من المسار المجاور
+      const n=f.count, bd=whQ(Math.max(2,Math.min(4.6,hz-1.2)));
+      ex.lanes=[]; for(let i=0;i<n;i++){ ex.lanes.push({kind:'zone',x:whQ(0.6+3*i),z:0.6,w:2.6,d:bd,dir:'z',arrow:false}); ex.points.push(P('ev',0.6+3*i+1.3,0.3)); }
+      ex.points.push(P('sign',half[0],0.5,2.8));
+      cov.push({req:f.ar+' ('+n+')',where:f.id,how:n+' موقف مدهون بنقطة شحن لكل رافعة، منطقة مستقلة بجانب ممر الرافعات لا داخله'});
+    }
+    if(f.kind!=='rack'){
+      if(sp[0]) (ex.lanes=ex.lanes||[]).push({kind:'forklift',x:whQ(f0),z:0,w:whQ(LW),d:whQ(hz),dir:'z',arrow:false});
+      if(sp[1]) (ex.lanes=ex.lanes||[]).push({kind:'forklift',x:whQ(w-f1-LW),z:0,w:whQ(LW),d:whQ(hz),dir:'z',arrow:false});
     }
     return Object.assign({id:f.id,name:f.ar,rect:rect.map(whQ),role:f.role,walls:'none'},ex);
   };
-  needs.forEach((B,bi)=>{
-    const hz=B.d+extra*B.wt/sumWt;
-    const ws=B.n.map(x=>x.w), share=(opsW-ws.reduce((s,v)=>s+v,0))/B.list.length;
-    let x=opsX0;
-    B.list.forEach((f,fi)=>{
-      const w=ws[fi]+share, rect=[x,z0,w,hz];
-      const cl0=Math.abs(x-opsX0)<1e-6?C:0.6, cl1=Math.abs(x+w-opsX1)<1e-6?C:0.6;
-      R.push(zoneRoom(f,rect,cl0,cl1)); x+=w;
+  const spines=new Map(), covAt=cov.length, notesAt=notes.length;
+  const rows=()=>{
+    cov.length=covAt; notes.length=notesAt; const out=[]; let z0=0;
+    needs.forEach(B=>{
+      const hz=B.d+extra*B.wt/sumWt;
+      const ws=B.n.map(x=>x.w), share=(opsW-ws.reduce((s,v)=>s+v,0))/(B.n.filter(x=>!x.fixed).length||1);
+      let x=opsX0;
+      B.list.forEach((f,fi)=>{
+        const w=ws[fi]+(B.n[fi].fixed?0:share), rect=[x,z0,w,hz];
+        const front=Math.abs(x-opsX0)<1e-6, back=Math.abs(x+w-opsX1)<1e-6;
+        const cl0=front?C+F0:0.6, cl1=back?C+F1:0.6;
+        out.push(zoneRoom(f,rect,cl0,cl1,{f0:front?F0:0,f1:back?F1:0,sp:spines.get(f)})); x+=w;
+      });
+      z0+=hz;
     });
-    z0+=hz;
-  });
-  if(colZone) R.push(zoneRoom(colZone,[sideCol==='E'?Wc-colW:0,0,colW,Dc],0.6,0.6));
+    if(colZone) out.push(zoneRoom(colZone,[sideCol==='E'?Wc-colW:0,0,colW,Dc],0.6,0.6));
+    return out;
+  };
+  // المسار متصل في المخطط نفسه لا في التقرير وحده: ما انقطع يُصلح بنقل منطقة إلى جوار سابقتها
+  // في شريطها أو إلى طرف الشريط، وبممر رافعات عرضي عند طرف الصالة عبر الأشرطة بينهما.
+  const locate=id=>{ for(let i=0;i<needs.length;i++){ const k=needs[i].list.findIndex(f=>f.id===id); if(k>=0) return {i,k}; } return null; };
+  const place=(i,k,to)=>{ const B=needs[i]; if(k===to) return false;
+    const [f]=B.list.splice(k,1), [n]=B.n.splice(k,1); B.list.splice(to,0,f); B.n.splice(to,0,n); return true; };
+  const endAt=(i,e)=>{ const B=needs[i], p=B.list.indexOf(park); return e?(p>=0&&parkEnd===1?B.list.length-2:B.list.length-1):(p>=0&&parkEnd===0?1:0); };
+  const toEnd=(p,e)=>place(p.i,p.k,endAt(p.i,e));
+  const mend=route=>{
+    const pairs=route.breaks.map(b=>[b.from,b.to]);
+    if(!pairs.length&&route.unreached.length){ const u=route.unreached[0], s=route.stages.findIndex(g=>g.includes(u));
+      const other=route.stages[s>0?s-1:s+1]; if(other) pairs.push([[u],other]); }
+    let changed=false;
+    for(const [A,Z] of pairs){
+      let best=null;
+      for(const a of A) for(const b of Z){
+        const ca=colZone&&colZone.id===a, cb=colZone&&colZone.id===b, pa=locate(a), pb=locate(b);
+        if(!(pa||ca)||!(pb||cb)) continue;
+        const gap=ca||cb?0:Math.abs(pa.i-pb.i);
+        if(!best||gap<best.gap) best={pa,pb,ca,cb,gap};
+      }
+      if(!best) continue;
+      const {pa,pb,ca,cb}=best;
+      if(ca||cb){ changed=toEnd(ca?pb:pa,sideCol==='E'?1:0)||changed; continue; }
+      if(pa.i===pb.i){ if(Math.abs(pa.k-pb.k)>1) changed=place(pa.i,pb.k,pb.k<pa.k?pa.k-1:pa.k+1)||changed; continue; }
+      const [top,bot]=pa.i<pb.i?[pa,pb]:[pb,pa];
+      const cost=e=>(endAt(top.i,e)===top.k?0:1)+(endAt(bot.i,e)===bot.k?0:1);
+      const e=park&&bot.i-top.i>1?1-parkEnd:cost(1)<cost(0)?1:0;
+      changed=toEnd(top,e)||changed; changed=toEnd(bot,e)||changed;
+      for(let i=top.i+1;i<bot.i;i++){ const f=needs[i].list[endAt(i,e)], sp=(spines.get(f)||[false,false]).slice();
+        if(!sp[e]){ sp[e]=true; spines.set(f,sp); changed=true; } }
+    }
+    return changed;
+  };
+  let ops0=rows(), route0=whHandlingRoute(ops0,{lane_m:LW});
+  for(let pass=0;pass<8&&!route0.connected&&mend(route0);pass++){ ops0=rows(); route0=whHandlingRoute(ops0,{lane_m:LW}); }
+  R.push(...ops0);
   // العمود الإداري: على الضلع الخالي من الأرصفة، وجداره الخارجي هو جدار المبنى
   let entrance=null;
   if(adm.length){
@@ -2498,6 +2726,18 @@ function warehouseFromText(txt, W, D, opt){
       doorsInfo.doors.length+' باب أفراد ومخرج طوارئ في الجدار الخارجي (مواقع وعدد افتراضيان يحددهما مختص الدفاع المدني)',
       'طفايات وحنفيات وكاميرات محيطية (إعداد افتراضي للنظام)');
   }
+  // مسار المناولة يُقاس على المخطط المنتَج؛ انقطاعه أو ضيقه عن الممر المطلوب تنبيهٌ ظاهر (المراجعة ٠٦)
+  const route=whHandlingRoute(placed,{lane_m:LW,wall_t:0.25});
+  const zname=id=>{const r=placed.find(x=>x.id===id); return r&&r.name||id;}, names=ids=>ids.map(zname).join('» أو «');
+  for(const b of route.breaks) assume('تنبيه: مسار الرافعات منقطع بين «'+names(b.from)+'» و«'+names(b.to)+'»: لا حافة مشتركة بعرض الممر ('+LW
+    +' م) ولا ممر رافعات يصل بينهما. راجع ترتيب المناطق.');
+  if(!route.breaks.length&&route.unreached.length) assume('تنبيه: «'+names(route.unreached)+'» خارج مسار الرافعات المتصل من الاستلام إلى الشحن. راجع ترتيب المناطق.');
+  if(facts.aisle){
+    const narrow=route.min_clear_m!=null&&route.min_clear_m<LW-1e-3;
+    if(narrow) assume('تنبيه: أضيق عرض صافٍ في مسار الرافعات '+route.min_clear_m+' م، أقل من الممر المطلوب '+LW+' م.');
+    cov.push({req:'ممر الرافعات '+LW+' م',where:'',how:'كل ممرات الرافعات، ممرات الأرصفة منها، بعرض صافٍ '+LW+' م بين الوجوه المشطّبة'
+      +(route.connected?'، والمسار من الاستلام إلى الشحن متصل':'، والمسار منقطع (انظر التنبيه)')});
+  }
   added.unshift(sizeNote);
   for(const a of assumptions) added.push(a);
   const meta={name:'منشأة حسب وصف العميل', north:'-Z', type:'warehouse',
@@ -2510,7 +2750,8 @@ function warehouseFromText(txt, W, D, opt){
       size_basis:dims.building?'building':'plot', building_source:dims.building?dims.building.source:'derived_from_plot',
       plot_source:dims.plot?dims.plot.source:'derived_from_building', size_note:sizeNote,
       equipment, equipment_source:facts.equipment?'brief':'assumption', rack_aisle_m:A, rack_aisle_source:facts.aisle?'brief':'assumption',
-      main_aisle_m:C, rack_block_max_m:WH_DEF.block_max_m, rack_rows:rowsZone?{zone:rowsZone.id,count:rowsZone.rows,source:'brief'}:null, clear_height_m:H, clear_height_source:(+opt.clear||facts.clear)?'brief':'assumption',
+      main_aisle_m:C, forklift_lane_m:LW, forklift_lane_source:facts.aisle?'brief':'assumption', handling_route:route,
+      forklift_parking:park?{zone:park.id,count:park.count,count_source:parking.count_source}:null, rack_block_max_m:WH_DEF.block_max_m, rack_rows:rowsZone?{zone:rowsZone.id,count:rowsZone.rows,source:'brief'}:null, clear_height_m:H, clear_height_source:(+opt.clear||facts.clear)?'brief':'assumption',
       personnel_and_exit_doors:doorsInfo.doors.length, assumptions:assumptions.slice(),
       not_verified:['fire_protection','civil_defense_exits','structural','traffic','setbacks']}};
   if(facts.city) meta.city=facts.city;
@@ -2726,6 +2967,27 @@ function attachObjects(building, objects){
   }
   if(!host){ return; }
   host.objects = host.objects || [];
+  // مراجعة 06: إن طلب الوصف مواقف للرافعات فالرافعات تقف في مواقفها المدهونة، لا داخل ممرّ
+  let park=null;
+  for(const lv of (building.levels||[])){
+    park=((floors[lv.template]||{}).rooms||[]).find(r=>r&&r.id==='forklift_parking'&&r.rect)||null;
+    if(park) break;
+  }
+  const bays=park?(park.lanes||[]).filter(l=>l&&l.kind==='zone'):[];
+  if(bays.length){
+    park.objects=park.objects||[];
+    const rest=[];
+    objects.forEach(o=>{
+      const kind=objKind(o);
+      if(kind!=='forklift'&&kind!=='reachtruck'){ rest.push(o); return; }
+      let n=Math.max(1,Math.round(+o.count||1));
+      while(n>0&&bays.length){ const b=bays.shift(), along=b.d>=b.w;
+        park.objects.push(Object.assign({}, o, {count:1, x:+(b.x+b.w/2).toFixed(2), z:+(b.z+b.d/2).toFixed(2), rot:along?0:90}));
+        n--; }
+      if(n>0) rest.push(Object.assign({}, o, {count:n}));
+    });
+    objects=rest;
+  }
   const rd = host.rect[3]; let z = Math.min(2, rd*0.2);
   objects.forEach(o=>{
     host.objects.push(Object.assign({}, o, {x:1.5, z:+Math.min(z, Math.max(1,rd-1)).toFixed(2)}));
@@ -3655,4 +3917,4 @@ function distanceSummary(m){
    ================================================================== */
 
 
-export { acsRenderLevel, ACS_PROJECT_CODE_CONTEXT, ACS_PROJECT_SCHEMA, ADMIN_ROLES, SCENE_LIMITS, DEGRADING_KINDS, acsCount, acsFit, acsCapList, acsSpan, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, ARButton, AR_NUM, CLAIM_RE, CLAUSE_SEP, CONNECT_RE, CORRIDOR_ASPECT, DIST_BASES, DIST_STATUSES, DQ, EG_DESTINATIONS, EG_MARGIN, EG_PEOPLE, EG_PROBE, EG_SOURCES, EG_STATUSES, EG_USABLE, FLOOR_NAMES, FLS_LAYER_COLOR, GLTFExporter, LANE_MAT, LAYER_NAMES, LAYER_ORDER, MAT, MEP_DISC_COLOR, NAV_TRAVERSABLE, NEG_RE, OBJ_AR, OBJ_KIND_AR, OBJ_LIB, OBJ_MAT, OBJ_PARENT, OBJ_SYN_EXTRA, OBJ_UNKNOWN, OrbitControls, POINT_KINDS, PROV, RACK_DEF, REL_ADJ_TOL, REL_CORE_TOL, REL_DOOR_PROBE, REL_SOURCES, REL_STATUSES, REL_TOUCH_EPS, REL_TYPES, ROLE_COLOR, ROOM_KW, RoomEnvironment, STA_DEF, STRUCT_KIND_COLOR, Sky, TEXMAP, TEX_GEN, THREE, VRButton, ZONE_LIB, _AL, _AR_KEYS, _EN_KEYS, _OBJ_ALL_KEYS, _dsCentroid, _dsDist, _dsFindObject, _dsIsRect, _dsRect, _dsRooms, _dualCount, _egChars, _egFootprint, _egPeople, _egProbe, _egRect, _egSid, _fx2, _inSpaceLength, _levelElevation, _navCentroids, _navLevelsForTemplate, _navResolve, _objPoint, _pyRound, _r3, _relContains, _relGapOverlap, _relKind, _relLevelId, _relLevelsFor, _relRect, _relSpaceId, _stairGeometry, _viaDoor, _wordIn, activeBuilding, addBox, architectureOf, attachObjects, auditEgress, buildConveyor, buildDocks, buildLanes, buildNavGraph, buildObject, buildObjects, buildProjectRelationships, buildRacks, buildRelationships, buildRoom, buildStations, classifyReport, clauseMap, cleanName, compile, countNear, detectMeta, distanceSummary, dockOpenings, doorAnchor, edgeGeom, egressSummary, ensureElementIds, extractExits, findEgress, findPath, getMat, getTex, grain, hasRoomKW, hasRuleEvidence, isBuildingModel, isProjectModel, knownSpaces, acsBuildDefect, acsBuildDefects, acsBuildDefectsReset, acsList, acsRoomRect, matCache, measurePath, navIssues, navNodeId, negatedAt, noiseCanvas, normDigits, normEdge, normHex, numNear, objCoverage, objKind, objectsFromText, openU, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, rnd, scaleBoxUV, slabStrips, stampMeta, statedNumbers, stripBidi, texCache, toProject, truthify, usableExits, validateExits, validateMeasurement, validatePath, validateRelationships, wallOpenings, warehouseClearHeight, warehouseFromText, warehouseModel, warehouseBriefFacts };
+export { acsRenderLevel, ACS_PROJECT_CODE_CONTEXT, ACS_PROJECT_SCHEMA, ADMIN_ROLES, SCENE_LIMITS, DEGRADING_KINDS, acsCount, acsFit, acsCapList, acsSpan, acsCompileSummary, acsFloorIndex, acsFloorName, acsFloorOrder, ARButton, AR_NUM, CLAIM_RE, CLAUSE_SEP, CONNECT_RE, CORRIDOR_ASPECT, DIST_BASES, DIST_STATUSES, DQ, EG_DESTINATIONS, EG_MARGIN, EG_PEOPLE, EG_PROBE, EG_SOURCES, EG_STATUSES, EG_USABLE, FLOOR_NAMES, FLS_LAYER_COLOR, GLTFExporter, LANE_MAT, LAYER_NAMES, LAYER_ORDER, MAT, MEP_DISC_COLOR, NAV_TRAVERSABLE, NEG_RE, OBJ_AR, OBJ_KIND_AR, OBJ_LIB, OBJ_MAT, OBJ_PARENT, OBJ_SYN_EXTRA, OBJ_UNKNOWN, OrbitControls, POINT_KINDS, PROV, RACK_DEF, REL_ADJ_TOL, REL_CORE_TOL, REL_DOOR_PROBE, REL_SOURCES, REL_STATUSES, REL_TOUCH_EPS, REL_TYPES, ROLE_COLOR, ROOM_KW, RoomEnvironment, STA_DEF, STRUCT_KIND_COLOR, Sky, TEXMAP, TEX_GEN, THREE, VRButton, ZONE_LIB, _AL, _AR_KEYS, _EN_KEYS, _OBJ_ALL_KEYS, _dsCentroid, _dsDist, _dsFindObject, _dsIsRect, _dsRect, _dsRooms, _dualCount, _egChars, _egFootprint, _egPeople, _egProbe, _egRect, _egSid, _fx2, _inSpaceLength, _levelElevation, _navCentroids, _navLevelsForTemplate, _navResolve, _objPoint, _pyRound, _r3, _relContains, _relGapOverlap, _relKind, _relLevelId, _relLevelsFor, _relRect, _relSpaceId, _stairGeometry, _viaDoor, _wordIn, activeBuilding, addBox, architectureOf, attachObjects, auditEgress, buildConveyor, buildDocks, buildLanes, buildNavGraph, buildObject, buildObjects, buildProjectRelationships, buildRacks, buildRelationships, buildRoom, buildStations, classifyReport, clauseMap, cleanName, compile, countNear, detectMeta, distanceSummary, dockOpenings, doorAnchor, edgeGeom, egressSummary, ensureElementIds, extractExits, findEgress, findPath, getMat, getTex, grain, hasRoomKW, hasRuleEvidence, isBuildingModel, isProjectModel, knownSpaces, acsBuildDefect, acsBuildDefects, acsBuildDefectsReset, acsList, acsRoomRect, matCache, measurePath, navIssues, navNodeId, negatedAt, noiseCanvas, normDigits, normEdge, normHex, numNear, objCoverage, objKind, objectsFromText, openU, parseDescription, pathSummary, projectEnvelope, relationshipSummary, requestedFloorsFromText, rnd, scaleBoxUV, slabStrips, stampMeta, statedNumbers, stripBidi, texCache, toProject, truthify, usableExits, validateExits, validateMeasurement, validatePath, validateRelationships, wallOpenings, warehouseClearHeight, warehouseFromText, warehouseModel, warehouseBriefFacts, whHandlingRoute };

@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {analyzeBrief,buildBriefProgram} from '../../public/app/core/brief-program.mjs';
 import {readResidential} from '../../public/app/core/residential-program.mjs';
-import {programChecks,programFields,checkProgram,levelSummary} from '../../public/app/core/brief-reader.mjs';
+import {programChecks,programFields,checkProgram,levelSummary,dwellingLabel} from '../../public/app/core/brief-reader.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FIX = path.join(ROOT, 'tests/remediation/fixtures/brief_reader');
@@ -262,6 +262,7 @@ await check('a single-dwelling program fills the villa fields, not a flat count'
   reader.fill({head: 'plan_villa', brief: 'فيلا', requirements: [], brief_program: null, plot_input: null});
   storage.set('draft:program', JSON.stringify({program: VILLA, confirmed: false, key: null, source: 'ai', brief: null}));
   reader.fill(null);
+  assert.equal(card.querySelectorAll('input[data-continues]').length, 0, 'a villa is one dwelling already: not asked (review 95)');
   $('cwProgramConfirm').click();
   assert.deepEqual(['cwVillaBedrooms', 'cwVillaMaster', 'cwVillaBathrooms', 'cwVillaMaid', 'cwVillaDriver', 'cwUnits', 'cwWidth', 'cwStreet', 'cwCity'].map(id => $(id).value),
     ['5', 'yes', '6', 'yes', 'yes', '', '18', 'W', 'جدة']);
@@ -291,6 +292,45 @@ await check('a saved program and a cloud program are restored; dismissing sends 
   assert.deepEqual(['cwStreet', 'cwPlotSetbackN', 'cwPlotParking', 'cwPlotParkingCount', 'cwUnits', 'cwUnitsScope', 'cwBedrooms', 'cwCity'].map(id => $(id).value),
     ['S', '2', 'pilotis', '6', '2', 'per_level', '3', 'جدة'], 'older revisions still restore plot and flat inputs');
   assert.equal(card.hidden, true);
+});
+
+// Review 95: «الدوبلكس» on the ground and first floors and «الشقة العلوية» above are two
+// dwellings, not three; the card names the duplex once with its floors.
+await check('a duplex is one dwelling on the card: named with its floors, two flats in the total', async () => {
+  const corner = JSON.parse(readFileSync(path.join(ROOT, 'tests/remediation/fixtures/floor_program/corner_duplex_live5.program'), 'utf8'));
+  const CORNER = python('import acs_brief_reader as B;print(json.dumps(B.validate_program(json.load(sys.stdin)),ensure_ascii=False))', corner.program);
+  const flagged = copy(CORNER); flagged.levels[1].units[0].continues_below = true;
+  assert.equal(levelSummary(flagged.levels[0], 0, flagged), 'الدوبلكس (الأرضي والأول) · 1 غرف نوم · 4 حمامات · 14 بندًا');
+  assert.equal(dwellingLabel(flagged, 1, 0), 'تكملة الدوبلكس');
+  assert.equal(dwellingLabel(flagged, 2, 0), null, 'a flat on one floor keeps its usual line');
+  assert.equal(levelSummary(flagged.levels[2], 2, flagged), 'شقة واحدة · 3 غرف نوم · 3 حمامات · 12 بندًا');
+  assert.equal(levelSummary(CORNER.levels[0], 0, CORNER), levelSummary(CORNER.levels[0]), 'without the flag: as before');
+  reset(); used.length = 0;
+  storage.set('draft:program', JSON.stringify({program: CORNER, confirmed: false, key: null, source: 'ai', brief: 'عمارة من ثلاثة أدوار'}));
+  reader.fill(null);
+  assert.ok([...card.walk()].some(n => n.tagName === 'H5' && n.textContent === 'الدوبلكس'), 'the card is drawn');
+  assert.equal(card.querySelectorAll('input[data-continues]').length, 0,
+    'flats that share a name with the floor below are not asked when the brief speaks of no duplex');
+  reset(); used.length = 0;
+  storage.set('draft:program', JSON.stringify({program: CORNER, confirmed: false, key: null, source: 'ai', brief: corner.brief}));
+  reader.fill(null);
+  assert.doesNotMatch($('cwProgramSummary').textContent, /إجمالي الشقق|الدوبلكس \(/, 'the stored program predates the flag');
+  const joined = card.querySelectorAll('input[data-continues]');
+  assert.deepEqual(joined.map(n => [n.dataset.continues, n.checked]), [['1:0', false]], 'only «الدوبلكس» has a namesake below');
+  assert.match(joined[0].parent.textContent, /يكمل «الدوبلكس» في .*: شقة واحدة على أكثر من دور/);
+  joined[0].checked = true; joined[0].dispatchEvent(new Event('change'));
+  const summary = $('cwProgramSummary').textContent;
+  assert.match(summary, /الدوبلكس \(الأرضي والأول\) · /);
+  assert.match(summary, /تكملة الدوبلكس · /);
+  assert.match(summary, /إجمالي الشقق: 2/);
+  assert.deepEqual([...card.walk()].filter(n => n.tagName === 'H5').map(n => n.textContent), ['الدوبلكس (الأرضي والأول)', 'تكملة الدوبلكس', 'الشقة العلوية']);
+  joined[0].checked = false; joined[0].dispatchEvent(new Event('change'));
+  assert.doesNotMatch($('cwProgramSummary').textContent, /إجمالي الشقق/, 'undone: three flats again');
+  joined[0].checked = true; joined[0].dispatchEvent(new Event('change'));
+  $('cwProgramConfirm').click();
+  assert.deepEqual(['cwUnits', 'cwUnitsScope'].map(id => $(id).value), ['2', 'total']);
+  assert.equal(reader.command().program.levels[1].units[0].continues_below, true, 'the flag reaches the generation command');
+  $('cwProgramDismiss').click(); reset();
 });
 
 await check('a failed or refused read falls back to the free reader with an Arabic reason', async () => {

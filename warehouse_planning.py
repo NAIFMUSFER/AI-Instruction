@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import math
 import re
+from decimal import ROUND_HALF_UP, Decimal
 
 # Dock doors and their spacing (metres).
 DOCK_DOOR_W = 3.0           # 9-10 ft wide openings (2.74-3.05 m)        [dock]
@@ -480,6 +481,282 @@ def farthest_from_exterior(rooms):
     return best
 
 
+# ----------------------------------------------- the handling route ----
+# Review 06: the handling zones in order (inbound docks, inspection, storage,
+# picking and dispatch, outbound docks; those the plan has) must be reached by
+# one forklift route: two consecutive stages share an open edge at least the
+# lane width long, or a forklift lane reaches both. The narrowest clear width is
+# measured between what bounds each forklift lane: half a wall, racks, stations,
+# conveyors. Twin of whHandlingRoute in public/app/core/viewer.js; measured only
+# on the local layout (meta.acs_warehouse), whose zones carry their lanes.
+LOCAL_WAREHOUSE_SCHEMA = 'acs.local-warehouse/2'
+FORKLIFT_LANE_DEFAULT = 3.4    # the local layout's forklift lane when the brief states no aisle [aisle]
+_ROUTE_EPS = 0.02
+_ADMIN_ROLES = frozenset({'office', 'admin', 'it', 'staff', 'maintenance', 'meeting'})
+# Station footprints (w, d, pitch) of acs_compiler.STA_DEF / viewer.js STA_DEF.
+_STATION_DIMS = {'pack': (1.8, 0.9, 2.6), 'inspect': (1.6, 0.9, 2.4), 'label': (1.2, 0.8, 1.8),
+                 'qa': (1.4, 0.9, 2.2), 'sort': (2.2, 1.0, 3.0), 'void': (1.2, 1.0, 2.0),
+                 'desk': (1.5, 0.75, 2.0), 'charger': (0.7, 0.5, 1.2), 'locker': (0.9, 0.5, 0.95),
+                 'wrap': (1.6, 1.6, 3.0)}
+_MAX_STATIONS = 60
+
+
+def _q(v):
+    """JS ``+(+v).toFixed(3)`` (viewer.js whQ): the exact binary value, ties away from zero."""
+    return float(Decimal(v).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP))
+
+
+def _fmt3(v):
+    return ('%.3f' % v).rstrip('0').rstrip('.')
+
+
+def _or(v, default):
+    """JS ``+v||default`` for the numbers a model holds."""
+    return float(v) if _num(v) and v != 0 else default
+
+
+def route_stage(room):
+    """Place of a zone on the handling route (0 to 4), or -1 when it is not on it."""
+    role = str(room.get('role') or '').strip().lower()
+    docks = room.get('docks')
+    if isinstance(docks, list) and docks:
+        return 0 if role in ('receiving', 'inbound') else 4 if role in ('shipping', 'dispatch', 'outbound') else -1
+    if role == 'qc':
+        return -1 if room.get('id') == 'returns' else 1
+    if role in ('storage', 'shelf', 'bin'):
+        return 2
+    if role in ('picking', 'wave', 'zone_pick', 'dispatch'):
+        return 3
+    return -1
+
+
+def _open_edge(room, edge):
+    walls = room.get('walls')
+    if walls is None:
+        role = room.get('role')
+        walls = 'none' if role and not (isinstance(role, str) and role in _ADMIN_ROLES) else 'full'
+    return walls in ('none', 'line') or (isinstance(walls, list) and edge not in walls)
+
+
+def _contact(a, b):
+    e = _ROUTE_EPS
+    ox = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    oz = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    if abs(a[0] + a[2] - b[0]) < e and oz > e:
+        return oz, 'E', 'W'
+    if abs(b[0] + b[2] - a[0]) < e and oz > e:
+        return oz, 'W', 'E'
+    if abs(a[1] + a[3] - b[1]) < e and ox > e:
+        return ox, 'S', 'N'
+    if abs(b[1] + b[3] - a[1]) < e and ox > e:
+        return ox, 'N', 'S'
+    return 0, None, None
+
+
+def _overlaps(a, b):
+    return (min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > _ROUTE_EPS
+            and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > _ROUTE_EPS)
+
+
+def handling_route(rooms, lane_m=None, wall_t=None):
+    """The forklift route through one floor's rooms: connected, narrowest clear width, breaks."""
+    L = _or(lane_m, FORKLIFT_LANE_DEFAULT)
+    t = _or(wall_t, 0.0)
+    e = _ROUTE_EPS
+    rooms = [r for r in rooms if isinstance(r, dict) and isinstance(r.get('rect'), list) and len(r['rect']) == 4
+             and all(_num(v) for v in r['rect'])] if isinstance(rooms, list) else []
+
+    def items(room, key):
+        value = room.get(key)
+        return [o for o in value if isinstance(o, dict)] if isinstance(value, list) else []
+
+    def at(room, o, w, d, o0=0.0):
+        return [room['rect'][0] + _or(o.get('x'), o0), room['rect'][1] + _or(o.get('z'), o0), w, d]
+
+    lanes, blocks = [], []
+    for r in rooms:
+        for o in items(r, 'lanes'):
+            kind = o.get('kind') or 'forklift'
+            rect = at(r, o, _or(o.get('w'), 2.5), _or(o.get('d'), 2.5))
+            if kind == 'forklift':
+                lanes.append({'room': r.get('id'), 'rect': rect, 'dir': 'z' if o.get('dir') == 'z' else 'x'})
+            elif kind == 'conveyor':
+                blocks.append({'rect': rect})
+        for o in items(r, 'racks'):
+            blocks.append({'rect': at(r, o, _or(o.get('w'), 0.0), _or(o.get('d'), 0.0))})
+        for s in items(r, 'stations'):
+            kind = s.get('kind')
+            kw, kd, kp = _STATION_DIMS.get(kind if isinstance(kind, str) else '') or _STATION_DIMS['pack']
+            w, d, p = _or(s.get('w'), kw), _or(s.get('d'), kd), _or(s.get('pitch'), kp)
+            n = max(1, min(_MAX_STATIONS, math.floor(_or(s.get('count'), 1))))
+            blocks.append({'rect': at(r, s, w, p * (n - 1) + d, 0.6) if s.get('dir') == 'z'
+                           else at(r, s, p * (n - 1) + w, d, 0.6)})
+        # A wall along a lane narrows it by half its thickness; a wall across its end is its end.
+        if t > 0:
+            x, z, w, d = r['rect']
+            for edge in EDGES:
+                if _open_edge(r, edge):
+                    continue
+                band = {'N': [x, z - t / 2, w, t], 'S': [x, z + d - t / 2, w, t],
+                        'W': [x - t / 2, z, t, d], 'E': [x + w - t / 2, z, t, d]}[edge]
+                blocks.append({'wall': 'x' if edge in ('N', 'S') else 'z', 'rect': band})
+
+    def clear(lane):
+        x, z, w, d = lane['rect']
+        across_z = lane['dir'] == 'x'
+        segs = [[z, z + d] if across_z else [x, x + w]]
+        for block in blocks:
+            b, wall = block['rect'], block.get('wall')
+            if (wall and wall != lane['dir']) or not _overlaps(lane['rect'], b):
+                continue
+            c0, c1 = (b[1], b[1] + b[3]) if across_z else (b[0], b[0] + b[2])
+            out = []
+            for s0, s1 in segs:
+                if c1 <= s0 or c0 >= s1:
+                    out.append([s0, s1])
+                    continue
+                if c0 > s0:
+                    out.append([s0, c0])
+                if c1 < s1:
+                    out.append([c1, s1])
+            segs = out
+        return max([s1 - s0 for s0, s1 in segs] + [0])
+
+    def side(rect):
+        return min(rect[2], rect[3])
+
+    zones = [r for r in rooms if route_stage(r) >= 0]
+
+    def reach(lane, zone):
+        if _overlaps(lane['rect'], zone['rect']):
+            return True
+        c, _, ez = _contact(lane['rect'], zone['rect'])
+        return c >= side(lane['rect']) - e and _open_edge(zone, ez)
+
+    comp = list(range(len(lanes)))
+
+    def find(i):
+        while comp[i] != i:
+            comp[i] = comp[comp[i]]
+            i = comp[i]
+        return i
+    for i in range(len(lanes)):
+        for j in range(i + 1, len(lanes)):
+            a, b = lanes[i]['rect'], lanes[j]['rect']
+            if _overlaps(a, b) or _contact(a, b)[0] >= min(side(a), side(b)) - e:
+                comp[find(i)] = find(j)
+    widths = [clear(lane) for lane in lanes]
+    groups = {}
+    for i, lane in enumerate(lanes):
+        g = groups.setdefault(find(i), {'lanes': [], 'zones': set()})
+        g['lanes'].append(i)
+        for z in zones:
+            if reach(lane, z):
+                g['zones'].add(z.get('id'))
+
+    def link(a, b):
+        best = None
+        c, ea, eb = _contact(a['rect'], b['rect'])
+        if c >= L - e and _open_edge(a, ea) and _open_edge(b, eb):
+            best = {'from': a.get('id'), 'to': b.get('id'), 'via': 'edge', 'width_m': _q(c)}
+        if best is None:
+            for g in groups.values():
+                if a.get('id') in g['zones'] and b.get('id') in g['zones']:
+                    w = _q(min(widths[i] for i in g['lanes']))
+                    if best is None or w > best['width_m']:
+                        best = {'from': a.get('id'), 'to': b.get('id'), 'via': 'lane', 'width_m': w, 'lanes': g['lanes']}
+        return best
+
+    stages = [s for s in ([z for z in zones if route_stage(z) == k] for k in range(5)) if s]
+    links, breaks, used = [], [], set()
+    for i in range(len(stages) - 1):
+        best = None
+        for a in stages[i]:
+            for b in stages[i + 1]:
+                k = link(a, b)
+                if k and (best is None or k['width_m'] > best['width_m']):
+                    best = k
+        if best:
+            used.update(best.pop('lanes', []))
+            links.append(best)
+        else:
+            links.append(None)
+            breaks.append({'from': [z.get('id') for z in stages[i]], 'to': [z.get('id') for z in stages[i + 1]]})
+    zc = list(range(len(zones)))
+
+    def zf(i):
+        while zc[i] != i:
+            zc[i] = zc[zc[i]]
+            i = zc[i]
+        return i
+    for i in range(len(zones)):
+        for j in range(i + 1, len(zones)):
+            if link(zones[i], zones[j]):
+                zc[zf(i)] = zf(j)
+    root = zf(next(i for i, z in enumerate(zones) if z is stages[0][0])) if zones else -1
+    unreached = [z.get('id') for i, z in enumerate(zones) if zf(i) != root]
+    in_zone = {z.get('id') for z in zones}
+    ws = [k['width_m'] for k in links if k] + [widths[i] if lane['room'] in in_zone or i in used else math.inf
+                                              for i, lane in enumerate(lanes)]
+    narrow = min(ws) if ws else math.inf
+    return {'connected': not breaks and not unreached, 'lane_m': _q(L),
+            'min_clear_m': _q(narrow) if math.isfinite(narrow) else None,
+            'stages': [[z.get('id') for z in s] for s in stages], 'links': links, 'breaks': breaks,
+            'unreached': unreached}
+
+
+def local_layout(model):
+    """meta.acs_warehouse of a layout made from the brief by the local generator, or None.
+
+    The example warehouse (``sample``) is a fixed demonstration, not a layout of a brief.
+    """
+    meta = model.get('meta') if isinstance(model, dict) else None
+    local = meta.get('acs_warehouse') if isinstance(meta, dict) else None
+    if isinstance(local, dict) and local.get('schema') == LOCAL_WAREHOUSE_SCHEMA and not local.get('sample'):
+        return local
+    return None
+
+
+def forklift_lane(local):
+    """(width, stated) of the layout's forklift lanes: the brief's aisle, else 3.4 m."""
+    if _num(local.get('forklift_lane_m')) and local['forklift_lane_m'] > 0:
+        return float(local['forklift_lane_m']), local.get('forklift_lane_source') == 'brief'
+    if local.get('rack_aisle_source') == 'brief' and _num(local.get('rack_aisle_m')) and local['rack_aisle_m'] > 0:
+        return float(local['rack_aisle_m']), True
+    return FORKLIFT_LANE_DEFAULT, False
+
+
+def route_notes(model):
+    """Review notes on the handling route of a local layout: a break, a zone off the
+    route, and a route narrower than the aisle the brief states."""
+    local = local_layout(model)
+    template = ground_template(model) if local else None
+    if template is None:
+        return []
+    floor = (model.get('floors') or {}).get(template)
+    rooms = floor.get('rooms') if isinstance(floor, dict) else None
+    lane, stated = forklift_lane(local)
+    route = handling_route(rooms, lane, model.get('wall_t'))
+    named = {r.get('id'): r.get('name') or r.get('id') for r in rooms or [] if isinstance(r, dict)}
+
+    def names(ids):
+        return '» أو «'.join(str(named.get(i) or i) for i in ids)
+    notes = []
+    for b in route['breaks']:
+        notes.append(_note('WAREHOUSE_HANDLING_ROUTE_BROKEN',
+                           'مسار الرافعات منقطع بين «%s» و«%s»: لا حافة مشتركة بعرض الممر (%s م) ولا ممر رافعات يصل بينهما.'
+                           % (names(b['from']), names(b['to']), _fmt3(lane)), 'aisle', [template, b['to'][0]]))
+    if not route['breaks'] and route['unreached']:
+        notes.append(_note('WAREHOUSE_HANDLING_ROUTE_BROKEN',
+                           '«%s» خارج مسار الرافعات المتصل من الاستلام إلى الشحن.' % names(route['unreached']),
+                           'aisle', [template, route['unreached'][0]]))
+    if stated and route['min_clear_m'] is not None and route['min_clear_m'] < lane - 1e-3:
+        notes.append(_note('WAREHOUSE_HANDLING_ROUTE_NARROW',
+                           'أضيق عرض صافٍ في مسار الرافعات %s م، أقل من الممر المطلوب %s م.'
+                           % (_fmt3(route['min_clear_m']), _fmt3(lane)), 'aisle'))
+    return notes
+
+
 def _note(code, message, source, room_ref=None):
     item = {'code': code, 'severity': 'advisory', 'message': message + ' المرجع: ' + SOURCES[source] + '.',
             'source': source}
@@ -492,8 +769,9 @@ def check(model, requirements=None):
     """Cited, non-blocking warehouse planning notes for one revision.
 
     Measures only canonical geometry: dock frontage and spacing, staging depth,
-    truck court, clear height, a lower bound of egress travel, rack aisles and
-    sprinkler clearance. It never claims compliance and never blocks approval.
+    truck court, clear height, a lower bound of egress travel, rack aisles,
+    sprinkler clearance and, on a local layout, the handling route. It never
+    claims compliance and never blocks approval.
     """
     if not isinstance(model, dict) or not is_warehouse(model):
         return []
@@ -573,7 +851,10 @@ def check(model, requirements=None):
                     notes.append(_note('WAREHOUSE_RACK_SPRINKLER_CLEARANCE',
                                        'قمة رفوف «%s» (%s م) تترك أقل من 0.46 م تحت سقف ارتفاعه %s م؛ رشاشات ESFR تحتاج 0.91 م.'
                                        % (name, _fmt(rack['h']), _fmt(own_h)), 'sprinkler', [t, room.get('id')]))
-    return notes[:MAX_ADVISORIES]
+    # Review 06: a broken or narrowed handling route is told, never left silent; it keeps
+    # its place when the other notes fill the list.
+    route = route_notes(model)[:MAX_ADVISORIES]
+    return notes[:MAX_ADVISORIES - len(route)] + route
 
 
 # --------------------------------------------- docks the plan must have ----

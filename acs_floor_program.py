@@ -130,6 +130,68 @@ def level_ensuite(level):
     return sum(r['count'] for u in level['units'] for r in u['rooms'] if r['role'] == 'bedroom' and r['ensuite'])
 
 
+# ── a dwelling over several floors (review 95) ────────────────────────────────
+def continuations(program):
+    """{(level, unit): (level - 1, unit)}: each part of a dwelling that continues
+    the unit of the same name on the floor directly below (a duplex).
+
+    A unit's ``continues_below`` is honoured only when the level directly below
+    has a unit with exactly that name (each unit below continued once, in
+    order); otherwise the unit is a dwelling of its own, never an error."""
+    out, levels = {}, program['levels']
+    for i in range(1, len(levels)):
+        below = {}
+        for v, unit in enumerate(levels[i - 1]['units']):
+            if unit.get('name'):
+                below.setdefault(unit['name'], []).append(v)
+        for u, unit in enumerate(levels[i]['units']):
+            if unit.get('continues_below') is True and below.get(unit.get('name')):
+                out[(i, u)] = (i - 1, below[unit['name']].pop(0))
+    return out
+
+
+def dwellings(program):
+    """Every dwelling as its parts [(level, unit), ...], lowest floor first.
+
+    A unit without an honoured ``continues_below`` is a dwelling; a continued
+    one is the next floor of the dwelling below it."""
+    links, home, out = continuations(program), {}, []
+    for i, level in enumerate(program['levels']):
+        for u in range(len(level['units'])):
+            if (i, u) in links:
+                home[(i, u)] = home[links[(i, u)]]
+                out[home[(i, u)]].append((i, u))
+            else:
+                home[(i, u)] = len(out)
+                out.append([(i, u)])
+    return out
+
+
+def plan_links(program, per_level_ids):
+    """{(level, unit_id): (level - 1, unit_id)} for the drawn parts of a dwelling that
+    continues to the floor above.
+
+    A plan tells flats apart by their unit ids on each floor; ACS gives the flats of
+    a program floor the ids ``apartment_<n>`` in their program order (``manifest``,
+    the floor fallback). A part is the dwelling below it when the program continues
+    it and the plan draws both ids; anything else counts as before."""
+    out = {}
+    for (i, u), (j, v) in continuations(program).items():
+        here, there = 'apartment_' + str(u + 1), 'apartment_' + str(v + 1)
+        if i < len(per_level_ids) and here in per_level_ids[i] and there in per_level_ids[j]:
+            out[(i, here)] = (j, there)
+    return out
+
+
+def stamped_program(model):
+    """The validated confirmed program a revision carries (meta.acs_brief_program), or None."""
+    meta = model.get('meta') if isinstance(model, dict) else None
+    if not isinstance(meta, dict) or meta.get('acs_brief_program') is None:
+        return None
+    from acs_brief_reader import usable
+    return usable(meta['acs_brief_program'])
+
+
 def signature(level):
     """Everything that makes a floor program distinct; equal signatures share a template.
 
@@ -201,10 +263,13 @@ def contradictions(program, requirements):
     """Arabic reasons why confirmed rows disagree with the program (empty when they agree).
 
     Per-floor rows must equal the program; whole-building and per-flat rows
-    must not contradict an uneven program (a uniform option card would)."""
+    must not contradict an uneven program (a uniform option card would).
+    A dwelling over several floors (a duplex, review 95) is one flat in the total
+    and per flat; per floor it is every unit on that floor."""
     levels = program['levels']
     out = []
     units = [len(lv['units']) for lv in levels]
+    homes = dwellings(program)
     totals = Counter()
     for lv in levels:
         totals.update(level_counts(lv))
@@ -221,8 +286,8 @@ def contradictions(program, requirements):
                 label = ENSUITE_LABEL if metric == ENSUITE_METRIC else ROLE_LABEL.get(role, str(role))
                 out.append(label + ' في ' + floor_name(level) + ': المتطلب ' + str(r['expected']) + ' والبرنامج المؤكد '
                            + str(expected.get((metric, level, role), 0)) + '.')
-        elif metric == 'unit_count' and r['expected'] != sum(units):
-            out.append('إجمالي الشقق في المتطلبات ' + str(r['expected']) + ' والبرنامج المؤكد ' + str(sum(units)) + '.')
+        elif metric == 'unit_count' and r['expected'] != len(homes):
+            out.append('إجمالي الشقق في المتطلبات ' + str(r['expected']) + ' والبرنامج المؤكد ' + str(len(homes)) + '.')
         elif metric == 'unit_count_per_level' and (len(set(units)) != 1 or r['expected'] != units[0]):
             out.append('عدد الشقق في كل دور لا يطابق البرنامج المؤكد.')
         elif metric == 'room_count' and r.get('template') is None and role in COUNTED_ROLES \
@@ -230,7 +295,8 @@ def contradictions(program, requirements):
             out.append('إجمالي ' + ROLE_LABEL[role] + ' في المتطلبات ' + str(r['expected']) + ' والبرنامج المؤكد '
                        + str(totals.get(role, 0)) + '.')
         elif metric == 'room_count_per_unit' and role in COUNTED_ROLES:
-            per_unit = {sum(rm['count'] for rm in unit_rooms(u) if rm['role'] == role) for lv in levels for u in lv['units']}
+            per_unit = {sum(rm['count'] for i, u in parts for rm in unit_rooms(levels[i]['units'][u]) if rm['role'] == role)
+                        for parts in homes}
             if per_unit != {r['expected']}:
                 out.append(ROLE_LABEL[role] + ' «في كل شقة» = ' + str(r['expected'])
                            + ' يخالف البرنامج المؤكد، وبرنامج كل دور مختلف.')

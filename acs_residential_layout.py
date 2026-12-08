@@ -15,20 +15,30 @@ NAMES={'bedroom':'غرفة نوم','living':'صالة','majlis':'مجلس','kitc
 WEIGHTS={'bedroom':1,'living':1.3,'majlis':1.1,'kitchen':1.7,'bathroom':.7,'entrance':.5}
 
 def propose(brief, requirements):
+    # The entrance side the owner states (GM decision 07) is where the lobby goes; where the
+    # floor does not fit facing it, the lobby faces the street as before and the review says so.
+    from acs_brief_check import stated_side
+    want=stated_side(requirements,brief) if isinstance(requirements,list) else None
+    if want is not None:
+        b=_laid(brief,copy.deepcopy(requirements),want)
+        if b is not None:return b
+    return _laid(brief,requirements,None)
+
+def _laid(brief, requirements, want):
     # Do not replace special dimensions, arrangements or extra requested spaces
     # with a generic subdivision. Those briefs retain the proposal/review path.
     if re.search(r'ارتداد|منور|فناء|حوش|ماستر|حمام داخلي|جناح|دوبلكس|مفتوح|شمالي[ةه]?|جنوبي[ةه]?|master|ensuite|en-suite|setback|courtyard|duplex',brief,re.I):
         return None
     if re.search(r'(?:غرف[ةه]|مجلس|مطبخ|صال[ةه]|حمام|درج|مصعد|ممر|مدخل)[^\n]{0,25}\d\s*[×x*]\s*\d',brief,re.I):
         return None
-    allowed={'site_width_m','site_depth_m','building_width_m','building_depth_m','level_count','unit_count','unit_count_per_level','room_count','room_count_per_unit'}
+    allowed={'site_width_m','site_depth_m','building_width_m','building_depth_m','level_count','unit_count','unit_count_per_level','room_count','room_count_per_unit','stated_entrance_side'}
     if any(r.get('metric') not in allowed for r in requirements):return None
     cp=manifest(brief,requirements)
     if not cp or {l['template'] for l in cp['envelope']['levels']}!={'residential_2'}:return None
     b=copy.deepcopy(cp['envelope']);template='residential_2'
     W,D=b['site']['w'],b['site']['d']
     match=re.search(r'جهة الشارع:\s*(شمال|جنوب|شرق|غرب)',brief)
-    front={'شمال':'N','جنوب':'S','شرق':'E','غرب':'W'}.get(match.group(1) if match else '', 'N')
+    front=want or {'شمال':'N','جنوب':'S','شرق':'E','غرب':'W'}.get(match.group(1) if match else '', 'N')
     width,depth=(D,W) if front in {'E','W'} else (W,D)
     core_depth=4.;common_width=2.;private_width=1.4
     unit_width=(width-common_width)/2;unit_depth=depth-core_depth
@@ -120,7 +130,7 @@ def propose(brief, requirements):
         'لا يتضمن هذا التوزيع إثبات الارتدادات أو المواقف أو الإنشاء أو الإخلاء أو كفاية الإضاءة والتهوية.',
     ]
     if unlit:b['meta']['assumptions'].append('بعض المطابخ أو الحمامات داخلية بلا نافذة خارجية؛ يلزم حل تهوية ومراجعة الإضاءة قبل الاعتماد الهندسي.')
-    if not match:b['meta']['assumptions'].append('وُضع المدخل شمالًا كافتراض لأن جهة الشارع غير محددة.')
+    if not match and not want:b['meta']['assumptions'].append('وُضع المدخل شمالًا كافتراض لأن جهة الشارع غير محددة.')
     b['meta']['added']=['مدخل مستقل لكل شقة لتجنب المرور بغرفة نوم أو بشقة أخرى.']
     b['meta']['acs_layout_method']='bounded_rectangular_fallback_v1'
     from acs_residential_generation import check_rooms

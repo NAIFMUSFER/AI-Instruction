@@ -1309,10 +1309,14 @@ def _site_streets(site):
 
 
 def _flats_drawn(building):
-    """The flats a plan draws: its distinct flat ids, storey by storey."""
-    return sum(len({r['unit_id'].strip() for r in _rooms(building, level['template'])
-                    if isinstance(r.get('unit_id'), str) and r['unit_id'].strip()})
-               for level in _occupied(building))
+    """The flats a plan draws: its distinct flat ids, storey by storey, a dwelling
+    over two floors of the confirmed program (a duplex, review 95) counted once."""
+    ids = [{r['unit_id'].strip() for r in _rooms(building, level['template'])
+            if isinstance(r.get('unit_id'), str) and r['unit_id'].strip()}
+           for level in _occupied(building)]
+    from acs_floor_program import plan_links, stamped_program
+    program = stamped_program(building)
+    return sum(len(i) for i in ids) - (len(plan_links(program, ids)) if program is not None else 0)
 
 
 def _parking_note(building, rows):

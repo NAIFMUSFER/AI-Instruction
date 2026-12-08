@@ -362,6 +362,26 @@ def _pilotis_parking(model: dict) -> bool:
     return isinstance(parking, dict) and parking.get("placement") == "pilotis"
 
 
+def _level_unit_ids(model: dict, levels: list) -> list[set]:
+    """The flat ids drawn on each occupied storey, in storey order."""
+    return [{room.get("unit_id") for room in model["floors"][level["template"]]["rooms"] if _id(room.get("unit_id"))}
+            for level in levels]
+
+
+def _dwelling_links(model: dict, levels: list) -> dict:
+    """Review 95: {(storey, unit_id): (storey - 1, unit_id)} for each drawn upper part of a
+    dwelling over several floors (a duplex) of the revision's confirmed program. Plans
+    tell flats apart by their ids on each floor only, so the program's continuation
+    says which drawn flats are one dwelling (acs_floor_program.plan_links). Empty
+    without a confirmed program or a duplex in it: every flat counts as before."""
+    meta = model.get("meta")
+    if not isinstance(meta, dict) or meta.get("acs_brief_program") is None:
+        return {}
+    from acs_floor_program import plan_links, stamped_program
+    program = stamped_program(model)
+    return plan_links(program, _level_unit_ids(model, levels)) if program is not None else {}
+
+
 def _plot_footprint(model: dict) -> bool:
     meta = model.get("meta")
     rules = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
@@ -512,21 +532,29 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
             actual = len(levels)
             valid_expected = type(expected) is int and expected > 0
         elif kind in {"unit_count", "unit_count_per_level"}:
-            per_level = [len({room.get("unit_id") for room in model["floors"][level["template"]]["rooms"]
-                              if _id(room.get("unit_id"))}) for level in levels]
+            per_level = [len(ids) for ids in _level_unit_ids(model, levels)]
             if kind == "unit_count_per_level" and _pilotis_parking(model) and per_level and per_level[0] == 0:
                 # The plot rules put parking under the building: the ground
                 # storey holds no flats and "per level" means the floors above.
                 per_level = per_level[1:]
-            actual = sum(per_level) if kind == "unit_count" else (per_level[0] if per_level and len(set(per_level)) == 1 else None)
+            # Review 95: a dwelling drawn over two floors (a duplex of the confirmed
+            # program) is one flat in the total; per floor it is every flat there.
+            actual = (sum(per_level) - len(_dwelling_links(model, levels)) if kind == "unit_count"
+                      else (per_level[0] if per_level and len(set(per_level)) == 1 else None))
             valid_expected = type(expected) is int and expected > 0
         elif kind == "room_count_per_unit":
             role = r.get("role")
-            unit_counts = []
-            for level in levels:
+            per_dwelling = Counter()
+            links = _dwelling_links(model, levels)
+            for i, (level, units) in enumerate(zip(levels, _level_unit_ids(model, levels))):
                 level_rooms = model["floors"][level["template"]]["rooms"]
-                units = {room.get("unit_id") for room in level_rooms if _id(room.get("unit_id"))}
-                unit_counts.extend(sum(room.get("unit_id") == unit and room.get("role") == role for room in level_rooms) for unit in units)
+                for unit in units:
+                    # Every part of one dwelling adds to the dwelling's own count.
+                    home = (i, unit)
+                    while home in links:
+                        home = links[home]
+                    per_dwelling[home] += sum(room.get("unit_id") == unit and room.get("role") == role for room in level_rooms)
+            unit_counts = list(per_dwelling.values())
             actual = unit_counts[0] if unit_counts and len(set(unit_counts)) == 1 else None
             valid_expected = type(expected) is int and expected >= 0 and _id(role)
         elif kind == "ensuite_bedroom_count":
