@@ -460,7 +460,10 @@ class Routes(unittest.TestCase):
     def test_the_owner_reads_the_overview_and_no_secret_leaves_the_server(self):
         store = Store(report=REPORT)
         api = CostAPI(rows=[("model-a", "1500.000000")], page_size=5)
-        designer = sessions_api([session("sesn_b00000001", OTHER, "2026-12-07T10:00:00Z", "idle", 300)])
+        # The route reads the real clock, so the design is an hour old whatever the
+        # day the suite runs on (a fixed date fell out of the 24-hour window a day later).
+        an_hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        designer = sessions_api([session("sesn_b00000001", OTHER, an_hour_ago, "idle", 300)])
         real = A.overview
 
         def overview(scope, actor, *, fresh=False):
