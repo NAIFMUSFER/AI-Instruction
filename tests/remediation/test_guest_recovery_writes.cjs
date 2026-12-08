@@ -41,7 +41,7 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2') {
     setModel(value) { model = value; this.guestWorkspace?.modelChanged(); },
     persistence: { recover: () => new Promise(resolve => { release = resolve; }) },
   };
-  vm.runInNewContext(source, { document, window: { addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, innerWidth: 1440, setTimeout, clearTimeout });
+  vm.runInNewContext(source, { document, window: { addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false });
   const ready = boot();
   if (interact) ACS.guestWorkspace.sample('warehouse');
   release(recovery);

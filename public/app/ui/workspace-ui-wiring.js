@@ -532,6 +532,12 @@ function changeLocalRoof(action){
   setModel(next);
   return next;
 }
+/* The failure's own code (LOCAL_PROGRAM_UNSUPPORTED, ROOF_LEVEL_LIMIT_EXCEEDED…), never
+   its words: the journey's «failed» step carries it (core/journey.mjs, review finding 22). */
+function localFailureCode(error){
+  const code=typeof error?.code==='string'?error.code:String(error?.message||'');
+  return /^[A-Z][A-Z0-9_]{1,63}$/.test(code)?code:null;
+}
 function localGenerationError(error){
   if(error.code==='LOCAL_APARTMENT_UNSUPPORTED'||error.code==='LOCAL_WAREHOUSE_UNSUPPORTED'||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;
   if(error.message==='ROOF_LEVEL_LIMIT_EXCEEDED')return 'تعذّر التوليد: الحد المدعوم 64 مستوى شاملاً السطح؛ قلّل عدد الأدوار. بقي النموذج السابق كما هو.';
@@ -2155,7 +2161,7 @@ document.getElementById('genText').onclick=()=>{
   statusEl.textContent='جارٍ التحليل والتوليد…';
   const failed=error=>{
     statusEl.textContent=localGenerationError(error);
-    window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,message:statusEl.textContent,
+    window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:{ok:false,message:statusEl.textContent,code:localFailureCode(error),
       question:error.question===true,missing:error.missing||[],conflicts:error.conflicts||[],
       unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED',proposal:error.proposal||null,designer:error.designer===true}}));
   };
@@ -2184,7 +2190,7 @@ if(window.ACS.guest)window.ACS.reviseGuestApartment=text=>{
     result={ok:true,building};
   }catch(error){
     statusEl.textContent=localGenerationError(error);
-    result={ok:false,message:statusEl.textContent};
+    result={ok:false,message:statusEl.textContent,code:localFailureCode(error)};
   }
   window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
   return result;

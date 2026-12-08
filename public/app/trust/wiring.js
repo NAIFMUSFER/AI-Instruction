@@ -9,6 +9,7 @@ import { ACS_AUTHORING_SPEC } from '../generated/authoring.js';
 import { statusEl } from '../render/scene.js';
 import { ACS_TRUST } from './core.js';
 import { acsGenerateFromServer, lastBuilding, notes, setModel } from '../ui/workspace-ui-wiring.js';
+import { journey } from '../core/journey.mjs';
 
 /* ===== ACS PRODUCTION TRUST WIRING (hand-written · DOM · IndexedDB · network) =====
    الطبقة الوحيدة التي تلمس المتصفّح. كل منطقٍ قابلٍ للاختبار يعيش في النواة
@@ -143,6 +144,14 @@ async function pSave(project, origin){
 function pApply(r){
   pState=r.state; pLastCode=r.code;
   pSetStatus(r.status==='SAVED'?'SAVED':(r.code==='STORAGE_QUOTA'?'QUOTA':'FAILED'));
+  /* Review finding 22 (core/journey.mjs): the visitor's own draft saved on this
+     device, or its save failed with its code. The example is not the visitor's. */
+  if(window.ACS.guest && window.ACS.guestRecoveryReadable){
+    let own=false;
+    try{ own=window.ACS.guestWorkspace?.savedSubject?.()==='draft'; }catch(e){ own=false; }
+    if(own && r.status==='SAVED') journey('saved',{surface:'visitor',kind:'save'});
+    else if(own) journey('failed',{surface:'visitor',code:r.code});
+  }
   if(r.code==='STORAGE_QUOTA') showErrorState({class:'STORAGE_QUOTA',
     operation:'LOCAL_SAVE', request_id:''});
 }

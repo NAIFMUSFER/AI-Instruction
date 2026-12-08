@@ -73,7 +73,8 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
   element('loadExample').onclick = () => ACS.showExample();
   element('loadWarehouse').onclick = () => { drawn.push('warehouse'); ACS.setModel(WAREHOUSE()); };
   element('bJson').onclick = () => { downloads++; };
-  vm.runInNewContext(source, { document, window: { addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout });
+  vm.runInNewContext(source, { document, window: { addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
+    journey: () => false });   // core/journey.mjs, an import of the module
   const ready = boot();
   release(recovery);
   await ready;

@@ -22,6 +22,12 @@ The Cost API needs an Admin key (sk-ant-admin..., ACS_ANTHROPIC_ADMIN_KEY), not
 the generation key. It is never returned, logged or put in an error: a refusal
 leaves this module as a fixed code.
 
+The journey («رحلة المستخدم», review finding 22): for the last 7 and 30 days,
+per surface, the distinct anonymous ids that reached each step of the way
+(acs_journey), the conversion from the step before, and the most frequent
+failure codes, read through public.acs_admin_journey (the same admin list), and
+whether this process can write the steps (its write key, never shown).
+
 Transport: raw HTTPS through httpx, as acs_agent_designer. The production SDK is
 pinned at anthropic==0.40.0 with hashes and has no Admin or Cost API; upgrading
 it would touch every generation call for a read-only report.
@@ -37,6 +43,7 @@ from decimal import Decimal, InvalidOperation
 
 import acs_agent_designer as D
 import acs_designer_workspace as W
+import acs_journey as JOURNEY
 import acs_photoreal as P
 from acs_plan_review import PlanError
 
@@ -454,6 +461,7 @@ BALANCE_MAX_CENTS = 100_000_000          # USD 1,000,000; the table holds the sa
 
 DB_MESSAGES = {
     "ADMIN_REPORT_MISSING": "دالة تقرير المالك غير مثبّتة في قاعدة البيانات: طبّق " + MIGRATION + ".",
+    "ADMIN_JOURNEY_MISSING": "دالة رحلة المستخدم غير مثبّتة في قاعدة البيانات: طبّق " + JOURNEY.MIGRATION + ".",
     "ADMIN_NOT_LISTED": "حسابك غير مسجّل مديرًا في قاعدة البيانات.",
     "ADMIN_BALANCE_INVALID": "الرصيد أو تاريخه غير صالح.",
 }
@@ -515,6 +523,99 @@ def set_balance(store, actor_id, amount, as_of):
     return data, None
 
 
+# ── the journey (review finding 22) ─────────────────────────────────────────
+JOURNEY_RPC = "acs_admin_journey"
+JOURNEY_STEPS = ("brief_started", "preview_shown", "plan_drawn", "saved")
+JOURNEY_SURFACES = ("visitor", "workspace")
+JOURNEY_FAILURES = 10
+_JOURNEY_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
+WRITER_MESSAGES = {
+    "no_key": "لم يُضبط مفتاح كتابة الرحلة (" + JOURNEY.KEY_ENV + ") في Render، فلا تُحفظ الخطوات. "
+              "أضف قيمة عشوائية من ٣٢ حرفًا أو أكثر.",
+    "idle": "لم تصل خطوات منذ بدء تشغيل الخادم. إن لم يُسجَّل المفتاح في قاعدة البيانات بعد فشغّل السطر أدناه في Supabase.",
+    "active": "تُحفظ الخطوات في قاعدة البيانات.",
+    "JOURNEY_OFF": "قاعدة البيانات غير مضبوطة على الخادم، فلا تُحفظ الخطوات.",
+    "JOURNEY_MISSING": "دالة حفظ الرحلة غير مثبّتة في قاعدة البيانات: طبّق " + JOURNEY.MIGRATION + ".",
+    "JOURNEY_REFUSED": "رفضت قاعدة البيانات مفتاح الكتابة: شغّل السطر أدناه في Supabase ليُسجَّل المفتاح المضبوط في Render.",
+    "JOURNEY_UNAVAILABLE": "تعذّر حفظ خطوات الرحلة في قاعدة البيانات مؤخرًا.",
+}
+
+
+def _count(value):
+    return value if type(value) is int and value >= 0 else 0
+
+
+def journey_writer():
+    """Whether this process writes the steps, and the SQL that registers its key
+    (the key's SHA-256: the key itself never leaves the server)."""
+    st = JOURNEY.status()
+    digest = JOURNEY.key_sha256()
+    state = st["state"] if digest else "no_key"
+    out = {"key_set": digest is not None, "state": state, "minutes": st["minutes"],
+           "stored": st["stored"], "dropped": st["dropped"],
+           "message": WRITER_MESSAGES.get(state, WRITER_MESSAGES["JOURNEY_UNAVAILABLE"])}
+    if digest and state in ("idle", "JOURNEY_REFUSED"):
+        out["sql"] = ("insert into acs_private.acs_journey_writer(id, key_sha256) values (true, '%s') "
+                      "on conflict (id) do update set key_sha256 = excluded.key_sha256, updated_at = now();" % digest)
+    return out
+
+
+def shape_journey(data):
+    """acs_admin_journey's counts as the page shows them: per window and surface,
+    each step's distinct ids, the share of those who reached the step before and
+    reached this one too, and the failure codes. None when the answer is not one."""
+    if not isinstance(data, dict) or not isinstance(data.get("windows"), list):
+        return None
+    windows = []
+    for window in data["windows"][:2]:
+        if not isinstance(window, dict):
+            return None
+        sides = window.get("surfaces") if isinstance(window.get("surfaces"), dict) else {}
+        surfaces = {}
+        for side in JOURNEY_SURFACES:
+            raw = sides.get(side) if isinstance(sides.get(side), dict) else {}
+            reached = raw.get("reached") if isinstance(raw.get("reached"), dict) else {}
+            both = raw.get("both") if isinstance(raw.get("both"), dict) else {}
+            steps = []
+            for i, step in enumerate(JOURNEY_STEPS):
+                pct = None
+                if i:
+                    before = _count(reached.get(JOURNEY_STEPS[i - 1]))
+                    pair = min(_count(both.get(JOURNEY_STEPS[i - 1] + ">" + step)), before)
+                    pct = round(pair * 100.0 / before, 1) if before else None
+                steps.append({"step": step, "ids": _count(reached.get(step)), "from_previous_pct": pct})
+            failures = []
+            for row in (raw.get("failures") if isinstance(raw.get("failures"), list) else [])[:JOURNEY_FAILURES]:
+                if isinstance(row, dict):
+                    code = row.get("code")
+                    failures.append({"code": code if isinstance(code, str) and _JOURNEY_CODE.match(code) else "UNKNOWN",
+                                     "events": _count(row.get("events")), "ids": _count(row.get("ids"))})
+            surfaces[side] = {"ids": _count(raw.get("ids")), "steps": steps,
+                              "failed_ids": _count(reached.get("failed")), "failures": failures}
+        windows.append({"days": _count(window.get("days")), "surfaces": surfaces})
+    return windows
+
+
+def journey_section(store, actor_id, db_error=None):
+    """The journey for the page; read-only, through the same admin-only path."""
+    out = {"writer": journey_writer(), "windows": None, "error": None}
+    if store is None or db_error is not None:
+        out["error"] = db_error or {"code": "STORE_UNAVAILABLE", "message": "تعذّر قراءة قاعدة البيانات. حاول لاحقًا."}
+        return out
+    try:
+        data = store._rpc(JOURNEY_RPC, {})
+    except PlanError as exc:
+        out["error"] = _db_error(exc, actor_id)
+        return out
+    except Exception:                              # never breaks the rest of the page
+        out["error"] = _db_error(None, actor_id)
+        return out
+    out["windows"] = shape_journey(data)
+    if out["windows"] is None:
+        out["error"] = _db_error(None, actor_id)
+    return out
+
+
 # ── settings and alerts ─────────────────────────────────────────────────────
 ALERT_LABELS = {
     "DESIGNER_PROVIDER_CREDIT": "المصمم الذكي: نفد رصيد Anthropic",
@@ -573,6 +674,7 @@ def overview(scope, actor_id, *, fresh=False, now=None, store=None, cost_transpo
     else:
         db, db_error = db_report(store, actor_id)
     db = db if isinstance(db, dict) else None
+    journey = journey_section(None if db_error else store, actor_id, db_error)
     return {
         "generated_at": _iso(now),
         "anthropic": anthropic_section((db or {}).get("balance"), now, fresh=fresh, transport=cost_transport),
@@ -580,6 +682,7 @@ def overview(scope, actor_id, *, fresh=False, now=None, store=None, cost_transpo
         "photoreal": photoreal_section(db),
         "usage": {k: db.get(k) for k in ("accounts", "projects", "designs", "quick", "failures_7d")} if db else None,
         "database_error": db_error,
+        "journey": journey,
         "settings": settings_section(),
         "alerts": alerts_section(),
     }

@@ -28,6 +28,7 @@ function setup({versions=[]}={}){
     // QA 2026-11-30: a failure is also kept on the page as a card (renderLastFailure).
     renderLastFailure:info=>failures.push(info),
     stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},safeError(e){statuses.push(['error',e.message]);},
+    journey(){return false;},projectId:null,   // core/journey.mjs, an import of the module
     jobKey:()=>'job',localStorage:{removeItem:key=>storage.delete(key),setItem:(key,value)=>storage.set(key,value)},
     status:(text,error)=>statuses.push([error?'error':'info',text]),
     refresh:async rid=>{refreshed.push(rid??'head');},

@@ -2,6 +2,7 @@
 // A plan read from the owner's file is approved as a transcription of it.
 // The owner's file is saved under an ASCII name (live 2026-11-30, ui/file-names.mjs).
 import {savedFileName} from './file-names.mjs';
+import {journey} from '../core/journey.mjs';
 export const TRANSCRIPTION={
   concept:'راجعت هذه النسخة وأعتمدها تخطيطيًا فقط. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
   confirm:'أعتمد هذه النسخة كمخطط مقروء من ملفي (نقل مبدئي): الأبواب والنوافذ المرئية فقط مرسومة، ولم يُتحقق من الإنارة أو مسارات الوصول. هذا لا يُعد اعتمادًا إنشائيًا أو تصريحًا للتنفيذ.',
@@ -288,7 +289,10 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   $('cwSourceNorth').addEventListener('change',persist);
   $('cwDxfUnit').addEventListener('change',()=>{unitPicked=true;showCad();persist();});
   async function prepare(fn){opening=true;sync();try{await fn();}catch(e){ready=false;releasePreview();notice(e.message);onError(e);}finally{opening=false;sync();}}
-  $('cwPlanFile').addEventListener('change',()=>prepare(chooseFile));
+  $('cwPlanFile').addEventListener('change',()=>{
+    if($('cwPlanFile').files?.length)journey('brief_started',{surface:'workspace',project:window.ACS?.projectId});   // a file attached to the brief
+    prepare(chooseFile);
+  });
   $('cwPdfPage').addEventListener('change',()=>{selectSource(null);persist();prepare(renderPage);});
   $('cwSavedSource').addEventListener('change',()=>{ready=false;releasePreview();selectSource($('cwSavedSource').value);persist();sync();const row=rows.find(r=>r.id===selected);notice(row?'سيستخدم الطلب '+(row.media_type===DXF?label_(row):row.name+' · الصفحة '+row.page)+'. يمكنك تنزيل الأصل للمراجعة.':'اختر مخططًا محفوظًا أو ارفع ملفًا جديدًا.');});
   // Floors (U4): one saved source per floor, ground first; one read per floor.
@@ -332,7 +336,9 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     const body=cad&&dxfData?{action:'upload',source_id:uploadId,name:file.name,media_type:DXF,data_base64:dxfData,page:Number($('cwPdfPage').value)||1}
       :{action:'upload',source_id:uploadId,name:file.name,media_type:pdf?'application/pdf':$('cwSourcePreview').dataset.media,data_base64:base64(new Uint8Array(await file.arrayBuffer())),page:pdf?Number($('cwPdfPage').value):1};
     if(pdf)body.preview_base64=preview64;
-    const result=await api(body);rows=[result.source,...rows.filter(r=>r.id!==result.source.id)];selected=result.source.id;renderRows();mapFloor(selected);persist();
+    let result;
+    try{result=await api(body);}catch(e){journey('failed',{surface:'workspace',code:e?.code,project:window.ACS?.projectId});throw e;}
+    rows=[result.source,...rows.filter(r=>r.id!==result.source.id)];selected=result.source.id;renderRows();mapFloor(selected);persist();
     return result.source;
   }
   // The pages of a PDF, or the parts of a DXF (page 1 is its whole drawing), in order.

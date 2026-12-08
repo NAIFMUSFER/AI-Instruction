@@ -10,6 +10,7 @@ import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clear
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
+import {journey} from '../core/journey.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -591,7 +592,22 @@ function sharedState(body){
 async function api(body, commands=false) {
   if(!commands&&body?.action==='state'&&Object.keys(body).every(k=>k==='action'||k==='revision_id'))return sharedState(body);
   dropSharedState();
-  return fetchApi(body,commands);
+  let data;
+  try{data=await fetchApi(body,commands);}catch(e){journeyOf(body,e);throw e;}
+  journeyOf(body,null);
+  return data;
+}
+// Journey events (core/journey.mjs): a version saved by a command, a version approved,
+// and a save or a job start the server refused, by its error code; nothing of the body.
+const SAVE_ACTIONS=new Set(['accept_design_value','accept_room_finding','adopt_generated','adopt_proposed_size','clear_sizes_version',
+  'close_voids','complete_openings','edit_geometry','remove_object','restore','set_roof','set_room_lock','reimport_design']);
+function journeyOf(body,error){
+  const action=body?.action;
+  const saves=SAVE_ACTIONS.has(action)&&(action!=='reimport_design'||body.confirmed===true);
+  if(!saves&&action!=='approve'&&!JOB_STARTS.has(action))return;
+  if(error)journey('failed',{surface:'workspace',code:error?.code,project:projectId});
+  else if(action!=='approve'&&!saves)return;
+  else journey('saved',{surface:'workspace',kind:action==='approve'?'approve':'save',project:projectId});
 }
 function dropSharedState(){stateReads.clear();stateGeneration++;}
 // The locks panel reads the same shared state instead of its own request, and
@@ -1130,6 +1146,7 @@ function draw({keep=false}={}) {
     +(legend?' '+legend:'')
     +(hiddenNames?' كبّر المخطط لقراءة أسماء الغرف الصغيرة.':'')
     +' الموقع '+lengthText(p.site.w)+' × '+lengthText(p.site.d)+' م · '+(isRoofProjection(p)?'السطح':floorLabel(p.level_index));
+  journey('preview_shown',{surface:'workspace',project:projectId});   // the first drawing of this load
   if(!keep){$('cwSelection').hidden=true;return;}
   const chosen=selected?.source_id;
   if(chosen)$('cwPlan').querySelectorAll('[data-room]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.room===chosen)));
@@ -2090,7 +2107,10 @@ async function handleJob(job) {
     // without it the server refuses it (R-20: a 400 after every job), so it is not asked.
     const referenceType=state?.revision_id===referenceRevision?packet?.scorecard?.typology:null;
     clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
-    $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;await refresh(job.revision_id);
+    $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
+    if(job.kind==='generate'||job.kind==='design')journey('plan_drawn',{surface:'workspace',kind:job.kind==='design'?'designer':'quick',project:projectId});
+    else if(job.kind==='chat_edit')journey('saved',{surface:'workspace',kind:'save',project:projectId});
+    await refresh(job.revision_id);
     // Live QA 2026-12-02 (P-7): this browser kept the id of a job that ended long
     // ago; on reopening it followed that job and opened its version (V2), not the
     // project's latest, and the written edit stayed locked («اختر آخر نسخة»). A
@@ -2132,6 +2152,7 @@ async function handleJob(job) {
     // The job's own kind first (live QA 2026-12-02, A-3: an edit followed from
     // another device ended as «لم يكتمل التوليد السريع» with «راجع وصفك»).
     const kind=['design','generate','read_plan','chat_edit'].includes(job.kind)?job.kind:progressState?.kind||'generate';
+    journey('failed',{surface:'workspace',code:job.error_code||job.state,project:projectId});
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     if(job.state==='FAILED')renderLastFailure({id:job.id,kind,error_code:job.error_code,error_message:job.error_message,finished_at:new Date().toISOString(),
       can_resume:job.can_resume===true,beyond_quick:job.beyond_quick===true,files:job.files===true,brief:null,
@@ -2639,6 +2660,7 @@ function mount(){
   $('cwLastFailureAdopt').addEventListener('click',()=>run(adoptProposedSize));
   $('cwLastFailureBrief').addEventListener('click',()=>{if(restoreFailureBrief()){step(1,{record:true});$('cwBrief').focus();status('وضعنا وصف المحاولة الأخيرة في خانة الوصف. راجعه قبل أي تصميم جديد.');}});
   $('cwBrief').addEventListener('input',syncFailureBrief);
+  $('cwBrief').addEventListener('input',e=>{if(e.isTrusted&&$('cwBrief').value.trim())journey('brief_started',{surface:'workspace',project:projectId});});
   $('cwKeepEdit').addEventListener('click',()=>run(keepEdit));
   $('cwUseGenerated').addEventListener('click',()=>run(()=>useGenerated($('cwChoice').dataset.job)));
   $('cwDismissJob').addEventListener('click',()=>{stopProgress();pendingJob=null;failedJob=null;$('cwResumeJob').hidden=true;clearTimeout(pollTimer);try{localStorage.removeItem(jobKey());}catch(e){}$('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;setBusy(false);status('انتهت المتابعة. تحقق من آخر نسخة قبل بدء مقترح جديد.');});

@@ -331,13 +331,16 @@ class Designer(unittest.TestCase):
 class Store:
     """A Supabase store stand-in recording the RPCs asked."""
 
-    def __init__(self, report=None, error=None):
+    def __init__(self, report=None, error=None, journey=None):
         self.calls, self.report, self.error = [], report, error
+        self.journey = journey if journey is not None else {"windows": []}
 
     def _rpc(self, name, payload):
         self.calls.append((name, payload))
         if self.error:
             raise self.error
+        if name == A.JOURNEY_RPC:
+            return self.journey
         return self.report if name == A.REPORT_RPC else {"cents": payload["p_cents"], "as_of": payload["p_as_of"]}
 
 
@@ -476,6 +479,9 @@ class Routes(unittest.TestCase):
         self.assertEqual(body["settings"]["admin_key_set"], True)
         self.assertEqual(body["designer"]["day"]["designs"], 1)
         self.assertEqual(store.calls[0], (A.REPORT_RPC, {"p_images": 5, "p_albums": 2, "p_videos": 2}))
+        self.assertEqual(store.calls[1], (A.JOURNEY_RPC, {}), "the journey through the same admin-only path")
+        self.assertEqual(body["journey"]["windows"], [])
+        self.assertIsNone(body["journey"]["error"])
         self.assertNotIn(ADMIN_KEY, res.text)
         self.assertNotIn(GEN_KEY, res.text)
         self.assertNotRegex(res.text, r"sk-ant-")
@@ -508,6 +514,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(body["database_error"]["code"], "ADMIN_NOT_LISTED")
         self.assertIn(OWNER, body["database_error"]["sql"], "the owner is told the line to run")
         self.assertIsNone(body["usage"])
+        self.assertEqual(body["journey"]["error"]["code"], "ADMIN_NOT_LISTED", "not asked again after the report's refusal")
         for secret in (ADMIN_KEY, GEN_KEY):
             self.assertNotIn(secret, res.text)
 

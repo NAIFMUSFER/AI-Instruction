@@ -40,6 +40,12 @@ services:
       # says how to add it. Not the generation key.
       - key: ACS_ANTHROPIC_ADMIN_KEY
         sync: false
+      # First-party journey events (acs_journey, POST /v1/events): a random write key
+      # of 32-256 characters (openssl rand -hex 32). The database stores the steps
+      # only when its SHA-256 is registered (the admin page shows the line to run).
+      # Unset = the steps are dropped and the admin page says so. Never sent to a browser.
+      - key: ACS_JOURNEY_WRITE_KEY
+        sync: false
 
       # F-25: بلا هذا يبقى ACS_ENV = "development" على الخادم الحيّ، فتُطبَع
       # آثار الاستدعاء كاملةً في السجلّ عند كل عطل غير معالَج (acs_logging
