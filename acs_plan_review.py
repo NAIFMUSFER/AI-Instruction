@@ -438,15 +438,19 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
     except ValueError as exc:
         issue(str(exc),None)
         return issues
+    # A staff room drawn as a bedroom («غرفة السائق») is counted as the staff room it is,
+    # never as one of the family's bedrooms (FV-1, acs_brief_check.counted_role).
+    from acs_brief_check import counted_role
     for (template, _), room in rooms.items():
         n = instances[template]
         counts[(None, None)] += n
         for selector in {template}|aliases.get(template,set()):
             counts[(selector, None)] += n
         if _id(room.get("role")):
-            counts[(None, room["role"])] += n
+            role = counted_role(room)
+            counts[(None, role)] += n
             for selector in {template}|aliases.get(template,set()):
-                counts[(selector, room['role'])] += n
+                counts[(selector, role)] += n
     building_axes = {r.get("metric") for r in requirements if isinstance(r, dict)} & {"building_width_m", "building_depth_m"}
     for r in requirements:
         rid = r.get("id") if isinstance(r, dict) else None
@@ -553,7 +557,7 @@ def _program(model: dict, text: str, requirements: list[dict]) -> list[dict]:
                     home = (i, unit)
                     while home in links:
                         home = links[home]
-                    per_dwelling[home] += sum(room.get("unit_id") == unit and room.get("role") == role for room in level_rooms)
+                    per_dwelling[home] += sum(room.get("unit_id") == unit and counted_role(room) == role for room in level_rooms)
             unit_counts = list(per_dwelling.values())
             actual = unit_counts[0] if unit_counts and len(set(unit_counts)) == 1 else None
             valid_expected = type(expected) is int and expected >= 0 and _id(role)

@@ -1,0 +1,279 @@
+"""The bedrooms and bathrooms a brief asks for, read whole (phone audit FV-1), and a
+chat edit that resizes two rooms in one sentence (phone audit FA-2).
+
+FV-1, 2026-12-08: the villa brief «فيلا دورين. الأرضي: مجلس رجال 5.75 × 5.50 ومطبخ 4 × 3.5
+ودورة مياه للضيوف وغرفة سائق بحمام. الأول: غرفة نوم رئيسية بحمامها، وثلاث غرف نوم،
+وحمامين.» was read as 3 bedrooms (only «ثلاث غرف نوم») and 2 bathrooms (only «حمامين»).
+It asks for 4 family bedrooms (the master and three more); the driver's room is a staff
+room, not a bedroom; its bathrooms and WCs are 5 (the master's, the driver's, two, the
+guests' WC), counted as the review counts them (acs_brief_check FAMILIES["bathroom"]: a
+WC and an en-suite are bathrooms, as the villa program's own total is).
+- The server reader (acs_brief_check._totals) and the page's (brief-program.mjs
+  roomTotals) read the same rows; a minimum («على الأقل») or a total the words leave open
+  is a bound ("min", "about"), never an exact count that blocks approval.
+- A staff room drawn as a bedroom («غرفة السائق», role bedroom) is counted as the staff
+  room it is, in the review, the plan check and the floor program.
+- The villa fields: readVilla and the AI reading's programFields fill the totals.
+
+FA-2: «غيّر مقاس المطبخ إلى 4 × 3.5 والصالة إلى 6 × 5» changed the living room only. The
+verb «غيّر» without its shadda is «غير» (other than), so the kitchen was read as ruled out.
+
+Offline: no network, no paid calls. Node runs the page's own reader.
+Run: python3 tests/remediation/test_brief_counts.py
+"""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import unittest
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT))
+
+import acs_brief_check as BC  # noqa: E402
+from acs_floor_program import level_role_count  # noqa: E402
+from acs_plan_review import _program  # noqa: E402
+
+VILLA = ("فيلا دورين. الأرضي: مجلس رجال 5.75 × 5.50 ومطبخ 4 × 3.5 ودورة مياه للضيوف وغرفة سائق بحمام. "
+         "الأول: غرفة نوم رئيسية بحمامها، وثلاث غرف نوم، وحمامين.")
+
+# brief → {family: (expected, bound)} of its building-wide rows
+READINGS = {
+    VILLA: {"bedroom": (4, None), "bathroom": (5, None)},
+    "فيلا: ماستر + ٣ غرف، و٣ حمامات": {"bedroom": (4, None), "bathroom": (3, None)},
+    "فيلا: ماستر + 3 غرف، و3 حمامات": {"bedroom": (4, None), "bathroom": (3, None)},
+    "شقة: غرفة نوم رئيسية وغرفتين، وحمامين": {"bedroom": (3, None), "bathroom": (2, None)},
+    "غرفة نوم رئيسية بحمامها، و3 غرف نوم، و2 حمامات": {"bedroom": (4, None), "bathroom": (3, None)},
+    "غرفة نوم رئيسية بحمامها، و٣ غرف نوم، وحمامين ودورة مياه للضيوف": {"bedroom": (4, None), "bathroom": (4, None)},
+    "فيلا على الأقل ٤ غرف نوم و٣ حمامات": {"bedroom": (4, "min"), "bathroom": (3, None)},
+    "فيلا حوالي ٤ غرف نوم": {"bedroom": (4, "about")},
+    "ثلاث غرف نوم فأكثر": {"bedroom": (3, "min")},
+    "أربع غرف نوم بما فيها الماستر": {"bedroom": (4, None)},
+    "٤ غرف نوم (منها ماستر)": {"bedroom": (4, None)},
+    "غرفة ماستر من ضمن ٤ غرف نوم": {"bedroom": (4, None)},
+    "غرفة نوم ماستر وثلاث غرف نوم أخرى": {"bedroom": (4, None)},
+    "غرفة خادمة وغرفة سائق وثلاث غرف نوم وحمامين": {"bedroom": (3, None), "bathroom": (2, None)},
+    "ثلاث غرف نوم، غرفة نوم للخادمة، وحمامين": {"bedroom": (3, None), "bathroom": (2, None)},
+    "فيلا 5 غرف نوم منها جناح الوالدين، و6 دورات مياه بما فيها دورة مياه الضيوف": {"bedroom": (5, None), "bathroom": (6, None)},
+    "حمام سباحة و3 حمامات": {"bathroom": (3, None)},
+    "ثلاث غرف نوم كل غرفة بحمام، وحمامين للضيوف، و3 حمامات": {"bedroom": (3, None), "bathroom": (5, "min")},
+    # A flat's own counts are not the building's, and two different totals are not read.
+    "أبغى شقتين في كل دور، لكل شقة 3 غرف نوم.": {},
+    "عمارة ثلاثة أدوار، شقتين في كل دور، كل شقة: غرفة نوم رئيسية بحمامها وثلاث غرف نوم وحمامين": {},
+    "كل شقة فيها 3 غرف نوم، وفي الدور الأرضي مجلس و٣ دورات مياه": {"bathroom": (3, None)},
+    "أربع غرف نوم؛ ٣ غرف نوم": {},
+}
+
+
+def totals(brief):
+    return {r["family"]: (r["expected"], r.get("bound")) for r in BC.extract(brief)
+            if r["metric"] == "stated_room_count" and r.get("family") in ("bedroom", "bathroom") and r.get("level") is None}
+
+
+def node(script, payload):
+    path = shutil.which("node")
+    assert path is not None, "node runs the page's own reader"
+    out = subprocess.run([path, "--input-type=module", "-e", script], input=json.dumps(payload).encode(),
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT, timeout=120)
+    assert out.returncode == 0, out.stderr.decode()
+    return json.loads(out.stdout)
+
+
+def room(i, role, name, x=0):
+    return {"id": "r%d" % i, "role": role, "name": name, "unit_id": "villa", "rect": [x, 0, 3, 3]}
+
+
+def villa(ground_extra=(), first_drop=0):
+    ground = [room(1, "majlis", "مجلس رجال"), room(2, "kitchen", "مطبخ", 3), room(3, "wc", "دورة مياه الضيوف", 6),
+              room(4, "bedroom", "غرفة السائق", 9), room(5, "bathroom", "حمام السائق", 12), *ground_extra]
+    first = [room(6, "master_bedroom", "غرفة النوم الرئيسية"), room(7, "ensuite", "حمام الماستر", 3),
+             room(8, "bedroom", "غرفة نوم 1", 6), room(9, "bedroom", "غرفة نوم 2", 9), room(10, "bedroom", "غرفة نوم 3", 12),
+             room(11, "bathroom", "حمام 1", 15), room(12, "bathroom", "حمام 2", 18)]
+    first = first[:len(first) - first_drop]
+    return {"site": {"w": 30, "d": 30}, "levels": [{"index": 0, "template": "g"}, {"index": 1, "template": "f"}],
+            "floors": {"g": {"rooms": ground}, "f": {"rooms": first}}}
+
+
+def review(model, brief):
+    return {r["family"]: BC._measure(model, r, set(), brief)[:2] for r in BC.extract(brief)
+            if r["metric"] == "stated_room_count" and r.get("family") in ("bedroom", "bathroom")}
+
+
+class Reading(unittest.TestCase):
+    def test_the_villa_brief_is_four_bedrooms_and_five_bathrooms(self):
+        rows = {r["family"]: r for r in BC.extract(VILLA) if r["metric"] == "stated_room_count"}
+        self.assertEqual(rows["bedroom"]["expected"], 4)
+        self.assertEqual(rows["bedroom"]["evidence"], "غرفة نوم رئيسية بحمامها، وثلاث غرف نوم")
+        self.assertEqual(rows["bathroom"]["expected"], 5)
+        self.assertNotIn("bound", rows["bedroom"])
+        for row in rows.values():
+            span = row["source_span"]
+            self.assertEqual(VILLA[span["start"]:span["end"]], row["evidence"])
+
+    def test_variants(self):
+        for brief, want in READINGS.items():
+            self.assertEqual(totals(brief), want, brief)
+
+    def test_the_page_reads_the_same_rows(self):
+        keys = ("family", "expected", "bound", "level", "evidence", "source_span", "shown")
+        briefs = list(READINGS) + ["بيت من دورين.\nالدور الأرضي: مجلس وصالة ودورة مياه.\n"
+                                   "الدور الأول: غرفة نوم ماستر بحمامها وأربع غرف نوم وحمامين."]
+        server = [[{k: r.get(k) for k in keys} for r in BC.extract(b)
+                   if r["metric"] == "stated_room_count" and r.get("family") in ("bedroom", "bathroom")] for b in briefs]
+        page = node("import fs from 'node:fs';import {roomTotals} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>roomTotals(x)"
+                    ".map(r=>({family:r.family,expected:r.expected,bound:r.bound??null,level:r.level,evidence:r.evidence,"
+                    "source_span:r.source_span,shown:r.shown})))));", briefs)
+        for brief, s, p in zip(briefs, server, page):
+            self.assertEqual(p, s, brief)
+
+    def test_the_page_offers_the_totals_and_fills_the_villa_fields(self):
+        out = node("import fs from 'node:fs';import {analyzeBrief} from './public/app/core/brief-program.mjs';"
+                   "import {readVilla} from './public/app/core/residential-program.mjs';"
+                   "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>{"
+                   "const a=analyzeBrief(x);return {rooms:a.candidates.filter(c=>c.metric==='room_count')"
+                   ".map(c=>[c.role,c.expected,c.evidence]),questions:a.questions.length,villa:readVilla(x)};})));",
+                   [VILLA, "فيلا: ماستر + ٣ غرف و ٣ حمامات", "فيلا فيها غرفة نوم رئيسية وغرفتين",
+                    "فيلا على الأقل ٤ غرف نوم", "فيلا حوالي ٤ غرف نوم", "فيلا فيها ٥ غرف نوم وغرفة خادمة وغرفة سائق"])
+        self.assertEqual(out[0]["rooms"], [["bedroom", 4, "غرفة نوم رئيسية بحمامها، وثلاث غرف نوم"],
+                                           ["bathroom", 5, "ودورة مياه للضيوف وغرفة سائق بحمام. الأول: غرفة نوم رئيسية "
+                                                           "بحمامها، وثلاث غرف نوم، وحمامين"]])
+        self.assertEqual(out[0]["villa"], {"bedrooms": 4, "bathrooms": 5, "driver": "yes"})
+        self.assertEqual(out[1]["rooms"], [["bedroom", 4, "ماستر + ٣ غرف"], ["bathroom", 3, "٣ حمامات"]])
+        self.assertEqual(out[2]["rooms"], [["bedroom", 3, "غرفة نوم رئيسية وغرفتين"]])
+        # A minimum or a rough count is never offered as an exact total; a stated minimum fills its least.
+        self.assertEqual((out[3]["rooms"], out[3]["villa"]), ([], {"bedrooms": 4}))
+        self.assertEqual((out[4]["rooms"], out[4]["villa"]), ([], {}))
+        self.assertEqual(out[5]["villa"], {"bedrooms": 5, "maid": "yes", "driver": "yes"})
+
+    def test_a_flats_counts_are_added_up_the_same_way(self):
+        flat = "عمارة ثلاثة أدوار، شقتين في كل دور، كل شقة: غرفة نوم رئيسية بحمامها وثلاث غرف نوم وحمامين"
+        out = node("import fs from 'node:fs';import {analyzeBrief} from './public/app/core/brief-program.mjs';"
+                   "import {readResidential} from './public/app/core/residential-program.mjs';"
+                   "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>({"
+                   "rooms:analyzeBrief(x).candidates.filter(c=>/^room_count/.test(c.metric)).map(c=>[c.metric,c.role,c.expected,c.source]),"
+                   "bedrooms:readResidential(x).bedrooms??null}))));",
+                   [flat, "عمارة، كل شقة 3 غرف نوم و3 دورات مياه",
+                    "عمارة، كل شقة: ثلاث غرف نوم منها رئيسية بدورة مياه، دورتا مياه أخريان", "عمارة، كل شقة حوالي 3 غرف نوم"])
+        self.assertEqual(out[0], {"rooms": [["room_count_per_unit", "bedroom", 4, "requested"],
+                                            ["room_count_per_unit", "bathroom", 3, "inferred"]], "bedrooms": 4})
+        self.assertEqual(out[1]["rooms"], [["room_count_per_unit", "bedroom", 3, "requested"],
+                                           ["room_count_per_unit", "bathroom", 3, "inferred"]])
+        self.assertEqual(out[2]["rooms"], [["room_count_per_unit", "bedroom", 3, "requested"],
+                                           ["room_count_per_unit", "bathroom", 3, "inferred"]])
+        self.assertEqual(out[3]["rooms"], [], "a rough count of a flat is not offered as its count")
+
+    def test_the_ai_reading_fills_each_floor_with_what_it_states_or_lists(self):
+        def unit(bedrooms, bathrooms, rooms):
+            return {"name": "الفيلا", "bedrooms": bedrooms, "bathrooms": bathrooms, "continues_below": False,
+                    "rooms": [{"role": r, "name": n, "count": c, "width_m": None, "depth_m": None, "approx": False,
+                               "ensuite": e, "note": None} for r, n, c, e in rooms]}
+        ground = unit(None, 1, [("majlis", "مجلس رجال", 1, False), ("bathroom", "دورة مياه الضيوف", 1, False),
+                                ("driver_room", "غرفة سائق", 1, False), ("bathroom", "حمام السائق", 1, False)])
+        first = unit(4, 2, [("bedroom", "غرفة نوم رئيسية", 1, True), ("bathroom", "حمام الرئيسية", 1, False),
+                            ("bedroom", "غرف نوم", 3, False), ("bathroom", "حمامين", 2, False)])
+        sparse = unit(4, 3, [("bedroom", "غرفة نوم رئيسية", 1, True)])
+        program = {"building_type": "villa", "levels": [{"name": "الأرضي", "use": "residential", "units": [ground]},
+                                                        {"name": "الأول", "use": "residential", "units": [first]}],
+                   "site": {"width_m": 20, "depth_m": 25, "street_sides": ["N"], "street_width_m": None,
+                            "setbacks_m": {}, "footprint": {"width_m": None, "depth_m": None}},
+                   "parking": {"placement": None, "count": None}, "core": {}, "city": None}
+        out = node("import fs from 'node:fs';import {programFields} from './public/app/core/brief-reader.mjs';"
+                   "const ps=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(ps.map(p=>programFields(p).villa)));",
+                   [program, dict(program, levels=[program["levels"][0], dict(program["levels"][1], units=[sparse])])])
+        # Stated «1» on the ground floor beside two listed: 2; the first floor lists 3.
+        self.assertEqual(out[0], {"bedrooms": 4, "master": "yes", "bathrooms": 5, "maid": None, "driver": "yes"})
+        # A floor that states more than it lists counts what it states.
+        self.assertEqual((out[1]["bedrooms"], out[1]["bathrooms"]), (4, 5))
+
+
+class Review(unittest.TestCase):
+    def test_a_drivers_room_drawn_as_a_bedroom_is_not_a_family_bedroom(self):
+        self.assertEqual(review(villa(), VILLA), {"bedroom": ("ok", ""), "bathroom": ("ok", "")})
+        self.assertEqual(BC.staff_role({"role": "bedroom", "name": "غرفة السائق"}), "driver_room")
+        self.assertEqual(BC.staff_role({"role": "bedroom", "name": "غرفة نوم العاملة"}), "maid_room")
+        self.assertIsNone(BC.staff_role({"role": "bedroom", "name": "غرفة نوم 1"}))
+        self.assertIsNone(BC.staff_role({"role": "bathroom", "name": "حمام السائق"}))
+        self.assertTrue(BC.in_family({"role": "bedroom", "name": "غرفة السائق"}, "driver_room"))
+        self.assertFalse(BC.in_family({"role": "bedroom", "name": "غرفة السائق"}, "bedroom"))
+
+    def test_an_exact_count_holds_both_ways(self):
+        status, message = review(villa(first_drop=1), VILLA)["bathroom"]
+        self.assertEqual((status, message), ("mismatch", "عدد الحمامات ودورات المياه: طلبتَ 5، وفي التصميم 4."))
+        status, _ = review(villa(ground_extra=[room(13, "bedroom", "غرفة الضيوف", 15)]), VILLA)["bedroom"]
+        self.assertEqual(status, "mismatch")
+
+    def test_a_minimum_blocks_only_fewer_and_a_rough_count_never(self):
+        brief = "فيلا على الأقل ٤ غرف نوم"
+        self.assertEqual(review(villa(ground_extra=[room(13, "bedroom", "غرفة الضيوف", 15)]), brief)["bedroom"], ("ok", ""))
+        self.assertEqual(review(villa(), brief)["bedroom"], ("ok", ""))
+        status, message = review(villa(first_drop=4), brief)["bedroom"]
+        self.assertEqual(status, "mismatch")
+        self.assertIn("4 على الأقل", message)
+        status, message = review(villa(first_drop=4), "فيلا حوالي ٤ غرف نوم")["bedroom"]
+        self.assertEqual(status, "note")
+        self.assertIn("نحو 4", message)
+
+    def test_the_plan_check_and_the_floor_program_count_the_staff_room_as_one(self):
+        model = {"site": {"w": 30, "d": 25}, "floor_height": 3.2, "wall_h": 3, "wall_t": .2,
+                 "levels": [{"index": 0, "template": "g"}],
+                 "floors": {"g": {"rooms": [room(1, "entrance", "المدخل"), room(2, "corridor", "الممر", 3),
+                                            room(3, "bedroom", "غرفة نوم 1", 6), room(4, "bedroom", "غرفة نوم 2", 9),
+                                            room(5, "bedroom", "غرفة السائق", 12)]}}}
+
+        def issues(role, expected):
+            return _program(model, "فيلا", [{"id": "n", "metric": "room_count", "role": role, "expected": expected,
+                                             "source": "inferred", "confirmed": True}])
+        self.assertEqual(issues("bedroom", 2), [])
+        self.assertEqual(issues("driver_room", 1), [])
+        self.assertEqual([i["code"] for i in issues("bedroom", 3)], ["REQUIREMENT_MISMATCH"])
+        self.assertEqual((level_role_count(model, 0, "bedroom"), level_role_count(model, 0, "driver_room")), (2, 1))
+
+
+class ChatEditSizes(unittest.TestCase):
+    """FA-2: every room a resize request names is read, whatever the verb."""
+    REQUESTS = {
+        "غيّر مقاس المطبخ إلى 4 × 3.5 والصالة إلى 6 × 5": [("kitchen", [4.0, 3.5]), ("living", [6.0, 5.0])],
+        "غير مقاس المطبخ إلى 4 × 3.5 والصالة إلى 6 × 5": [("kitchen", [4.0, 3.5]), ("living", [6.0, 5.0])],
+        "لو سمحت غير المطبخ إلى 4 × 3.5": [("kitchen", [4.0, 3.5])],
+        "كبّر المطبخ إلى ٤٫٥ × ٣٫٥": [("kitchen", [4.5, 3.5])],
+        "خلّ المطبخ 4.5 في 3.5 والمجلس 6 في 5": [("kitchen", [4.5, 3.5]), ("majlis", [6.0, 5.0])],
+        "المطبخ يصير ٤ × ٣٫٥ والصالة ٥ × ٤": [("kitchen", [4.0, 3.5]), ("living", [5.0, 4.0])],
+        "غير أبعاد الصالة إلى ٦ × ٥": [("living", [6.0, 5.0])],
+        # «من غير», «بدون» and «غير» (other than) before a room still rule it out.
+        "كل الغرف غير المطبخ 4 × 4": [],
+        "من غير المطبخ إلى 4 × 3.5": [],
+        "بدون مطبخ 4 × 3.5": [],
+    }
+
+    def test_the_request_reader_reads_every_room(self):
+        for text, want in self.REQUESTS.items():
+            got = [(r["family"], r["sides"]) for r in BC.request_rows(text) if r["metric"] == "stated_room_size_m"]
+            self.assertEqual(got, want, text)
+
+    def test_the_page_reads_the_same_sizes(self):
+        texts = list(self.REQUESTS)
+        page = node("import fs from 'node:fs';import {roomSizes} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>roomSizes(x)"
+                    ".map(r=>r.evidence))));", texts)
+        for text, evidence in zip(texts, page):
+            self.assertEqual(evidence, [r["evidence"] for r in BC.extract(text) if r["metric"] == "stated_room_size_m"], text)
+
+    def test_the_edit_follows_both_rooms(self):
+        brief = "فيلا دور واحد: مطبخ 3 × 3 وصالة 5 × 5 ومجلس 5 × 4.5"
+        rows = [r for r in BC.extract(brief) if r["metric"] == "stated_room_size_m"]
+        model = {"floors": {"level_0": {"rooms": []}}, "levels": [{"template": "level_0"}]}
+        for text, want in self.REQUESTS.items():
+            if not want:
+                continue
+            _, after, changes = BC.follow_chat_request(model, model, brief, rows, text)
+            self.assertEqual([c[0] for c in changes], ["مقاس " + BC.FAMILIES[f][2] for f, _ in want], text)
+            sides = {r["family"]: r["sides"] for r in after if r["metric"] == "stated_room_size_m"}
+            for family, new in want:
+                self.assertEqual(sides[family], new, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

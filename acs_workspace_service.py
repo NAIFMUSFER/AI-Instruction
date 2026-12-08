@@ -463,7 +463,7 @@ def accept_design_value(store, project_id, actor_id, command):
     line = "قرار المالك في المراجعة (بدل %s): %s" % (row.get("shown") if stated_row else _shown(row["metric"], row.get("expected")), evidence)
     brief = before.brief + "\n" + line
     start = len(brief) - len(evidence)
-    requirements[index] = {k: v for k, v in row.items() if k not in ("source_span", "by_use")}
+    requirements[index] = {k: v for k, v in row.items() if k not in ("source_span", "by_use", "bound")}
     requirements[index].update(expected=value, source="requested", source_id="review:owner", confirmed=True,
                                evidence=evidence, source_span={"start": start, "end": len(brief)})
     if uses:                            # his docks as the design splits them
