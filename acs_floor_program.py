@@ -809,6 +809,7 @@ def check(model, program, requirements):
                                  + ' م (' + stated + ')؛ الفراغ ضيق لاستخدامه.'})
     _identical(levels, plan, rooms, blocking)
     _wet_stack(levels, rooms, advisory)
+    _duplex_stair(program, levels, rooms, advisory)
     return blocking[:128], advisory[:128]
 
 
@@ -844,6 +845,35 @@ def _wet_stack(levels, rooms, advisory):
                              'message': floor_name(i) + ': ' + names + ' لا تقع فوق حمام أو مطبخ في '
                              + floor_name(i - 1) + '؛ اجمعها فوق مجاري الخدمات الرأسية قدر الإمكان.'})
 
+
+
+DUPLEX_STAIR_MIN_M2 = 1.0   # a stair drawn in both parts of a duplex is one flight when they stack this much
+
+
+def _duplex_stair(program, levels, rooms, advisory):
+    """A duplex of the confirmed program whose two drawn parts no stair of their own
+    joins (review 95): the generator plans each part as a flat entered from the
+    building's stair landing, so the owner is told plainly that the internal stair
+    between them is not drawn in this version. Never blocking."""
+    ids = [{r.get('unit_id') for r in level_rooms if isinstance(r.get('unit_id'), str)} for level_rooms in rooms]
+    links = plan_links(program, ids)
+    for (i, u), (j, v) in sorted(continuations(program).items()):
+        here, there = 'apartment_' + str(u + 1), 'apartment_' + str(v + 1)
+        if links.get((i, here)) != (j, there):
+            continue
+        up = [r['rect'] for r in rooms[i] if r.get('unit_id') == here and _role(r) in ('stairs', 'stair')]
+        down = [r['rect'] for r in rooms[j] if r.get('unit_id') == there and _role(r) in ('stairs', 'stair')]
+        if any(_overlap(a, b) >= DUPLEX_STAIR_MIN_M2 for a in up for b in down):
+            continue
+        part = [r for r in rooms[i] if r.get('unit_id') == here]
+        first = next((r for r in part if _role(r) == 'entrance'), part[0])
+        name = str(program['levels'][i]['units'][u].get('name') or '').strip()[:40]
+        below = str(program['levels'][j]['units'][v].get('name') or '').strip()[:40]
+        advisory.append({'code': 'PROGRAM_DUPLEX_NO_STAIR', 'severity': 'advisory',
+                         'room_ref': [levels[i]['template'], first.get('id')],
+                         'message': floor_name(i) + ': ' + ('«' + name + '» ' if name else 'هذه الشقة ')
+                         + 'تكمل ' + ('«' + below + '» ' if below else 'شقة ') + 'في ' + floor_name(j)
+                         + ' (دوبلكس)، ولا يربط جزأيها درج داخلي في هذه النسخة؛ يُدخل كل جزء من بسطة درج العمارة.'})
 
 # ── layout repair ────────────────────────────────────────────────────────────
 def layout_findings(model, program, requirements):

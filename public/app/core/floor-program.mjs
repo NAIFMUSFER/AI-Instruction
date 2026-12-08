@@ -158,6 +158,7 @@ export const PROGRAM_ISSUE_NAMES = Object.freeze({
   PROGRAM_ROOM_PROPORTION:'غرفة أضيق من المقاس المطلوب',
   PROGRAM_IDENTICAL_FLOORS:'أدوار مرسومة بتوزيع واحد وبرامجها مختلفة',
   PROGRAM_WET_STACK:'حمامات أو مطابخ لا تقع فوق مجاري الدور الأسفل',
+  PROGRAM_DUPLEX_NO_STAIR:'دوبلكس لا يربط دوريه درج داخلي',
   PROGRAM_FLOOR_COUNT:'عدد الأدوار يخالف البرنامج المؤكد',
   BRIEF_PROGRAM_INVALID:'برنامج الأدوار المحفوظ غير صالح',
 });
