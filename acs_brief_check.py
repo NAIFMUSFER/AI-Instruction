@@ -33,12 +33,13 @@ NONE_STATED = "stated_none"
 # them "checked_by": "acs_brief_check"; acs_plan_review._program skips them).
 METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
            "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
-           "stated_clear_height_m", "stated_units_per_level", "stated_space_present", NONE_STATED)
+           "stated_clear_height_m", "stated_units_per_level", "stated_space_present", "stated_entrance_side",
+           NONE_STATED)
 # A mismatch on these may be settled by the owner taking the design's value. A
 # room size he stated and the design does not keep is a «مقاس مقترح» he approves
 # that way, or the room is edited (owner 2026-12-01, acs_room_dimensions).
 ACCEPTABLE = ("stated_room_count", "stated_room_area_m2", "stated_setback_m", "stated_dock_count",
-              "stated_units_per_level", "stated_space_present", "stated_room_size_m")
+              "stated_units_per_level", "stated_space_present", "stated_room_size_m", "stated_entrance_side")
 
 # ── text ─────────────────────────────────────────────────────────────────────
 _DIGITS = {ord(c): str(i) for i, c in enumerate("٠١٢٣٤٥٦٧٨٩")}
@@ -615,6 +616,76 @@ def _presence(reader):
             break
 
 
+# ── the entrance side the owner states (GM decision 07, 2026-12-08) ──────────
+# «المدخل من الشمال»، «مدخل العائلة من الشمال»، «المدخل الرئيسي على الشارع الشرقي»، «باب
+# البيت جهة الجنوب» name the side of the building's main (family) entrance, for a
+# building of flats its lobby's: a row (role "main") held against the plan's ground
+# entrance door. «يدخل ضيف المجلس من الشرق» names the guests' entrance (role "guest"),
+# read as acs_plot_rules.guest_entrance_side reads it for the guest door. The side
+# follows the words at once: «المدخل على الشارع» (no side), «مدخل السيارات من الشمال»,
+# «مدخل الشقة من البسطة» make no row. Over plain() text; brief-program.mjs
+# (entranceSides) reads the same words alike (test_entrance_side).
+SIDE_NAME = {"N": "الشمال", "E": "الشرق", "S": "الجنوب", "W": "الغرب"}
+_SIDE_KEY = {"شمال": "N", "شرق": "E", "جنوب": "S", "غرب": "W"}
+ENTRANCE_ROLES = ("main", "guest")
+ENTRANCE_LABEL = {"main": "المدخل الرئيسي", "guest": "مدخل الضيوف"}
+_TO_PLACE = r"(?:(?:جهه|واجهه|ناحيه|طرف|شارع|اتجاه|جانب)\s+(?:ال)?)?"
+_SIDE_WORD = (r"(?P<side>شمال|شرق|جنوب|غرب)(?:ي|يه)?(?![\w])"
+              r"(?!\s+(?:ال)?(?:شرق|غرب)(?:ي|يه)?(?![\w]))")          # «الشمال الشرقي»: a corner, not a side
+_AT_SIDE = (r"\s+(?:(?:من|علي|في|الي|نحو|باتجاه|ناحيه|جهه)\s+(?:ال)?|لل|بال|ب|ل)" + _TO_PLACE + _SIDE_WORD)
+_MAIN_ENTRANCE = re.compile(
+    r"(?<![\w])[وف]?(?P<entry>"
+    r"(?:ال)?مدخل(?:\s+(?:ال)?رئيسي(?:ه)?)?"
+    r"(?:\s+(?:لل|ل)?(?:ال)?(?:عائله|اسره|اهل|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار))?(?:\s+(?:ال)?رئيسي(?:ه)?)?"
+    r"|(?:ال)?باب\s+(?:ال)?(?:رئيسي|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار)(?:\s+(?:ال)?رئيسي)?"
+    r"|[تي]دخل\s+(?:ال)?(?:عائله|اسره|اهل)"
+    r")(?:\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?" + _AT_SIDE)
+# The guests' words as acs_plot_rules._GUEST_SIDE reads them, from the first guest word whose
+# reading runs over no other clause or the family's entrance («بمجلس رجال، يدخل ضيف المجلس من
+# الشرق» is read from «ضيف»); a first such reading that differs from the guest door's is no row.
+_GUEST_WORD = re.compile(r"ضيف|ضيوف|مجلس")
+_GUEST_SIDE = re.compile(r"(?:ضيف|ضيوف|مجلس)(?P<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?P<side>شمال|شرق|جنوب|غرب)")
+_GUEST_GAP = re.compile(r"[،,؛;]|عائل|اسر|اهل|رئيسي|تدخل|(?<![\w])و?(?:ال)?(?:مدخل|باب)(?![\w])")
+# A chat request for the guests' door («انقل مدخل الضيوف إلى الشرق»).
+_GUEST_REQUEST = re.compile(r"(?<![\w])[وف]?(?P<entry>(?:ال)?(?:مدخل|باب))\s+(?:خاص\s+)?(?:لل|ال)?(?:ضيف|ضيوف|مجلس)" + _AT_SIDE)
+# «من الشمال إلى الشرق»: in an edit request the side after «إلى» is the new one.
+_TO_SIDE = re.compile(r"\s*(?:(?:الي|نحو|باتجاه)\s+(?:ال)?|لل)" + _TO_PLACE + _SIDE_WORD)
+
+
+def _entrance_row(reader, role, start, end, side):
+    reader.add("stated_entrance_side", start, end, ENTRANCE_LABEL[role], SIDE_NAME[side], side, role=role)
+
+
+def _entrances(reader):
+    """One row for the main entrance's side, one for the guests', when the brief states it
+    in words; none where its words name two sides (unclear) or rule it out."""
+    found = [(m, _SIDE_KEY[m.group("side")]) for m in _MAIN_ENTRANCE.finditer(reader.low)
+             if not reader.negated(m.start("entry"), m.end())]
+    if found and len({side for _, side in found}) == 1:
+        _entrance_row(reader, "main", found[0][0].start("entry"), found[0][0].end(), found[0][1])
+    import acs_plot_rules as P
+    side = P.guest_entrance_side(reader.brief)
+    for word in _GUEST_WORD.finditer(reader.low) if side else ():
+        m = _GUEST_SIDE.match(reader.low, word.start())
+        if m is None or _GUEST_GAP.search(m.group("gap")) or reader.negated(m.start(), m.end()):
+            continue
+        if _SIDE_KEY[m.group("side")] == side:
+            _entrance_row(reader, "guest", m.start(), m.end(), side)
+        break
+
+
+def stated_side(requirements, brief=None, role="main"):
+    """The side (N/E/S/W) the owner states for the main or guests' entrance: his row among
+    ``requirements`` (as a chat edit or his review decision left it), else the words of
+    ``brief`` when given; None when he states none or two."""
+    rows = [r for r in requirements or [] if isinstance(r, dict) and r.get("metric") == "stated_entrance_side"
+            and (r.get("role") or "main") == role and r.get("expected") in SIDE_NAME]
+    if not rows and isinstance(brief, str):
+        rows = [r for r in extract(brief) if r["metric"] == "stated_entrance_side" and r.get("role") == role]
+    sides = {r["expected"] for r in rows}
+    return sides.pop() if len(sides) == 1 else None
+
+
 def extract(brief, stated=()):
     """Requested rows for every number of ``brief`` this reader measures.
 
@@ -637,6 +708,7 @@ def extract(brief, stated=()):
     _clear_height(reader)
     _units(reader)
     _presence(reader)
+    _entrances(reader)
     return reader.rows
 
 
@@ -785,6 +857,54 @@ def _street(model, brief):
 
 _OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 _AROUND = {"N": ("E", "W"), "S": ("E", "W"), "E": ("N", "S"), "W": ("N", "S")}
+_BEARING = {"N": 0, "E": 90, "S": 180, "W": 270}
+_GUEST_ROOM = re.compile(r"ضيف|ضيوف|مجلس")
+
+
+def _compass(model, edge):
+    """The side of the world a wall on ``edge`` of the plan faces: the plan's top is north,
+    or the north the owner stated for the drawing his plan was read from."""
+    from acs_geometry_contract import plan_north_deg
+    turn = plan_north_deg(model) or 0
+    return {0: "N", 90: "E", 180: "S", 270: "W"}.get((_BEARING[edge] - turn) % 360)
+
+
+def entrance_sides(model, role, brief=""):
+    """The sides (N/E/S/W) the plan's main or guest entrance doors face, or None when the
+    plan has no such door. Main: the ground storey's exterior doors marked the main entrance
+    (``main`` or ``entrance``), else those of its entrance rooms (the building's, or a
+    dwelling's own that opens outside: a duplex's family entrance beside the upper flat's
+    lobby), else of its lobby (for a building of flats, the common one, not a flat's); a
+    side any of them faces is the side asked for. Guest: the exterior doors of the ground
+    storey's majlis or guest entrance. A door opens outside when no room is across it, or a
+    wall-less porch is (acs_plot_rules._entries reads them so)."""
+    from acs_plot_rules import _OUT, _across, _outside
+    from acs_residential_access import SINGLE_DWELLING, dwelling_kind
+    rooms = [r for _, r in _rooms(model, 0)]
+
+    def outward(room):
+        return [d for d in room.get("doors") or [] if isinstance(d, dict) and d.get("edge") in _OUT
+                and _across(rooms, room, d)[1] is not None and _outside(_across(rooms, room, d)[0])]
+
+    def sides(doors):
+        return {_compass(model, d["edge"]) for d in doors} - {None} or None
+
+    def guests(room):
+        return _role(room) in ("majlis", "guest_lobby") or (
+            _role(room) in ("entrance", "lobby") + tuple(_UNNAMED_ROLES) and bool(_GUEST_ROOM.search(plain(_name(room)))))
+
+    if role == "guest":
+        return sides([d for r in rooms if guests(r) for d in outward(r)])
+    marked = [d for r in rooms if not guests(r) for d in outward(r) if d.get("main") is True or d.get("entrance") is True]
+    if marked:
+        return sides(marked)
+    single = dwelling_kind(model, brief if isinstance(brief, str) else None) == SINGLE_DWELLING
+    for kind in ("entrance", "lobby"):
+        doors = [d for r in rooms if _role(r) == kind and (single or kind == "entrance" or not r.get("unit_id"))
+                 and not guests(r) for d in outward(r)]
+        if doors:
+            return sides(doors)
+    return None
 
 
 def setbacks(model):
@@ -969,6 +1089,8 @@ def shown(row, value):
         return _f(value) + " م على الأقل"
     if metric == "stated_space_present":
         return "موجود" if value else "لا أحتاجه"
+    if metric == "stated_entrance_side":
+        return SIDE_NAME.get(value, str(value))
     return str(value)
 
 
@@ -1151,6 +1273,21 @@ def _measure(model, row, used, brief):
         if expected == 0 or here:
             return "ok", "", 1 if here else 0
         return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم." % row.get("label"), 0
+    if metric == "stated_entrance_side":
+        role = row.get("role") if row.get("role") in ENTRANCE_ROLES else "main"
+        label = row.get("label") or ENTRANCE_LABEL[role]
+        if expected not in SIDE_NAME:
+            return "note", "تعذّر على ACS قراءة الجهة في %s." % _quote(row), None
+        found = entrance_sides(model, role, brief)
+        if not found:
+            where = "باب خارجي للمجلس أو لمدخل الضيوف" if role == "guest" else "باب مدخل خارجي في الدور الأرضي"
+            return "note", "%s: طلبتَ %s، ولم يجد ACS في التصميم %s ليقارن جهته؛ تحقّق منه." % (
+                label, SIDE_NAME[expected], where), None
+        value = next(iter(found)) if len(found) == 1 else None
+        if expected in found:
+            return "ok", "", value
+        return "mismatch", "%s: طلبتَ %s، وفي التصميم %s." % (
+            label, SIDE_NAME[expected], " و".join(SIDE_NAME[s] for s in "NESW" if s in found)), value
     return "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row), None
 
 
@@ -1353,7 +1490,7 @@ _TO_SIZE = re.compile(r"\s*(?:م(?:تر)?\s*)?(?:الي|الى|ليصبح|لتص
                       + r"(?P<b>" + NUM + r")(?![\d.])")
 _FOLLOWED = ("stated_room_size_m", "stated_room_count", "stated_room_area_m2", "stated_setback_m",
              "stated_parking_count", "stated_pool_size_m", "stated_dock_count", "stated_clear_height_m",
-             "stated_units_per_level", "stated_plot_m")
+             "stated_units_per_level", "stated_plot_m", "stated_entrance_side")
 _SIDED = ("stated_room_size_m", "stated_pool_size_m", "stated_plot_m")
 
 
@@ -1368,6 +1505,8 @@ def _subject(row):
         return metric, tuple(row.get("words") or ())
     if metric == "stated_setback_m":
         return metric, row.get("side")
+    if metric == "stated_entrance_side":
+        return metric, row.get("role") if row.get("role") in ENTRANCE_ROLES else "main"
     return (metric,)
 
 
@@ -1400,12 +1539,32 @@ def _clear_said(low, start, end):
     return any(not _NOT_A_CLEAR_SIZE.search(text[max(0, m.start() - 16):m.start()]) for m in _CLEAR_SAID.finditer(text))
 
 
+def _entrance_requests(text, rows):
+    """An edit request's entrance rows: «انقل المدخل من الشمال إلى الشرق» moves it to the
+    east (the side after «إلى»), and «انقل مدخل الضيوف إلى الشرق» names the guests' door."""
+    reader = _Reader(text)
+    if not any(r.get("metric") == "stated_entrance_side" and r.get("role") == "guest" for r in rows):
+        found = [m for m in _GUEST_REQUEST.finditer(reader.low) if not reader.negated(m.start("entry"), m.end())]
+        if found and len({m.group("side") for m in found}) == 1:
+            _entrance_row(reader, "guest", found[0].start("entry"), found[0].end(), _SIDE_KEY[found[0].group("side")])
+            rows += reader.rows
+    for row in rows:
+        if row.get("metric") != "stated_entrance_side":
+            continue
+        end = len(normal(text[:(row.get("source_span") or {}).get("end", 0)])[0])
+        to = _TO_SIDE.match(reader.low, end)
+        if to:
+            row["expected"] = _SIDE_KEY[to.group("side")]
+            row["shown"] = SIDE_NAME[row["expected"]]
+
+
 def request_rows(text):
     """The numbers an edit request states, read as the brief's are (extract); a
     size said with its old value first («من 4.5 × 4 إلى 5 × 4») is the new one."""
     reader_text = text if isinstance(text, str) else ""
     rows = extract(reader_text)
     low = plain(reader_text)
+    _entrance_requests(reader_text, rows)
     for row in rows:
         if row.get("metric") not in _SIDED:
             continue
