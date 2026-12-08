@@ -49,7 +49,9 @@ await check('the launch brief: floors in words, the plot, the flats, three room 
 await check('the free reader and acs_brief_check read the same room sizes', () => {
   const briefs = [TEXT, readFileSync(path.join(ROOT, 'tests/remediation/fixtures/brief_reader/owner_brief.txt'), 'utf8'),
     'فيلا: مجلس الرجال ٥ × ٦ م، وغرفتا نوم ٤ × ٤ م، بدون صالة ٤ × ٥ م\nالمطبخ محوري ٣ × ٤ م',
-    'الدور الأرضي: صالة 4.2 × 5 م\nالدور الأول: غرفة النوم الرئيسية 4 × 5 م وجناح رئيسي 4.5 × 5.5 م'];
+    'الدور الأرضي: صالة 4.2 × 5 م\nالدور الأول: غرفة النوم الرئيسية 4 × 5 م وجناح رئيسي 4.5 × 5.5 م',
+    // «المقلط» and «السفرة» are dining rooms, «5 في 6» a size (research on reading the owner, 2026-12-08).
+    'فيلا دورين فيها مجلس 5×6 م ومقلط 4×5 م ومطبخ 4×4 م\nمقلط رجال 4 في 5، والسفرة ٤ م في ٤، وصالة طعام 4 في 6\nغرف النوم 3 في الدور الأول'];
   const out = spawnSync('python3', ['-c', 'import sys,json;sys.path.insert(0,' + JSON.stringify(ROOT) + ');import acs_brief_check as B;'
     + 'print(json.dumps([[[r["family"],bool(r.get("master")),r["sides"],r["count"],r["basis"],r.get("level"),r["evidence"]] '
     + 'for r in B.extract(b) if r["metric"]=="stated_room_size_m"] for b in json.load(sys.stdin)],ensure_ascii=False))'],
@@ -61,6 +63,8 @@ await check('the free reader and acs_brief_check read the same room sizes', () =
   assert.equal(python[2].length, 3, 'a negated size is not read');
   assert.deepEqual(python[2].map(r => r[4]), ['clear', 'clear', 'centreline']);
   assert.deepEqual(python[3].map(r => r[5]), [0, 1, 1], 'a floor heading sets the floor');
+  assert.deepEqual(python[4].map(r => [r[0], r[2]]), [['majlis', [5, 6]], ['dining', [4, 5]], ['kitchen', [4, 4]], ['dining', [4, 5]],
+    ['dining', [4, 4]], ['dining', [4, 6]]], '«مقلط»، «السفرة» and «4 في 5»; «3 في الدور» is no size');
 });
 
 await check('review 51: one negation for both readers, the Saudi dialect too («ما أبي»، «ما نحتاج»، «مو لازم»)', () => {
