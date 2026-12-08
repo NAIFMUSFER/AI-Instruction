@@ -113,8 +113,10 @@ class Recovery(unittest.TestCase):
             result=detail(b,'مبنى',{'used':2},['ground:0'])
         provider.assert_not_called();self.assertEqual(result,before)
         with patch.object(U,'call_llm',return_value=json.dumps({'rooms':[{'id':'a','rect':[0,0,1,1],'doors':[],'windows':[],'points':[]},{'id':'b','doors':[],'windows':[],'points':[]}]})):
-            with self.assertRaises(PlanError):detail(b,'مبنى',{'used':1})
-        self.assertEqual(b,before)
+            result=detail(b,'مبنى',{'used':1})
+        # A key the openings stage does not read (here a rectangle) is left alone, not drawn.
+        rects=lambda m:{r['id']:r['rect'] for r in m['floors']['ground']['rooms']}
+        self.assertEqual(rects(result),rects(before))
 
     def test_domain_category_crosses_worker_boundary_without_private_text(self):
         payload=_classified_payload(PlanError('PLAN_DETAIL_INCOMPLETE','private user content'))

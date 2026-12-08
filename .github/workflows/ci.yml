@@ -102,6 +102,7 @@ jobs:
                    tests/remediation/test_quickgen_launch.py \
                    tests/remediation/test_r3_quickgen.py \
                    tests/remediation/test_r4_quickgen.py \
+                   tests/remediation/test_ensuite_repair.py \
                    tests/remediation/test_room_dimensions.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
@@ -118,6 +119,7 @@ jobs:
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
+                   tests/remediation/test_openings_reply_read.py \
                    tests/remediation/test_privacy_statements.py \
                    tests/remediation/test_designer_item_forms.py \
                    tests/remediation/test_designer_files_storage.py \
