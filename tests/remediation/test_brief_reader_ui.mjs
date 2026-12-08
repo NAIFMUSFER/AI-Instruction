@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {analyzeBrief,buildBriefProgram} from '../../public/app/core/brief-program.mjs';
 import {readResidential} from '../../public/app/core/residential-program.mjs';
-import {programChecks,programFields,checkProgram,levelSummary,dwellingLabel} from '../../public/app/core/brief-reader.mjs';
+import {programChecks,programTextChecks,programFields,checkProgram,levelSummary,dwellingLabel} from '../../public/app/core/brief-reader.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FIX = path.join(ROOT, 'tests/remediation/fixtures/brief_reader');
@@ -90,6 +90,20 @@ await check('program checks match the server for the same programs', () => {
   variants.forEach((v, i) => assert.deepEqual(programChecks(v), server[i], 'variant ' + i));
   assert.equal(server[0].length, 1);
   assert.ok(server[2].some(n => n.code === 'LEVEL_AREA'));
+});
+
+await check('the reading is held to the brief\'s own sizes as the server holds it (G2)', () => {
+  const room = (role, name, w, d) => ({role, name, count: 1, width_m: w, depth_m: d, approx: false, ensuite: false, note: null});
+  const changed = copy(PROGRAM); changed.levels[0].units[0].rooms[0].width_m = 5;
+  const invented = copy(PROGRAM); invented.levels[2].units[0].rooms.push(room('storage', 'مخزن', 2.5, 2.5));
+  const floors = copy(PROGRAM); floors.levels = floors.levels.slice(0, 2);
+  floors.levels[0].units[0].rooms = [room('majlis', 'مجلس', 6, 5), room('bedroom', 'غرفة نوم', 4, 4)];
+  floors.levels[1].units[0].rooms = [room('living', 'صالة', 4, 4)];
+  const FLOORS = 'فيلا\nالدور الأرضي: مجلس 5 في 6 م\nالدور الأول: غرفة نوم 4 × 4 م';
+  const cases = [[copy(PROGRAM), BRIEF], [changed, BRIEF], [invented, BRIEF], [floors, FLOORS], [copy(PROGRAM), '']];
+  const server = python('import acs_brief_reader as B\nprint(json.dumps([B.text_checks(p, b) for p, b in json.load(sys.stdin)],ensure_ascii=False))', cases);
+  cases.forEach(([p, b], i) => assert.deepEqual(programTextChecks(p, b), server[i], 'case ' + i));
+  assert.deepEqual(server.map(n => n.map(c => c.code)), [[], ['BRIEF_SIZE_MISSING', 'SIZE_NOT_IN_BRIEF'], ['SIZE_NOT_IN_BRIEF'], ['BRIEF_SIZE_MISSING'], []]);
 });
 
 await check('confirmed program maps onto the existing step-01 fields', () => {
@@ -234,6 +248,18 @@ await check('editing the card stays in the card until confirmation', async () =>
   assert.match(card.textContent, /افتراض: يحسبه ACS من الاشتراطات/);
   $('cwProgramSetbackS').value = '3.5'; $('cwProgramSetbackS').dispatchEvent(new Event('input', {bubbles: true}));
   assert.equal($('cwWidth').value, '');
+});
+
+await check('a size edited away from the brief is named on the card, and the note goes when it is put back (G2)', async () => {
+  const first = card.querySelector('li.cw-program-room');
+  const [, width] = first.querySelectorAll('input').filter(n => n.parent?.tagName === 'LABEL');
+  assert.equal(first.querySelector('input').value, 'مجلس الضيوف');
+  assert.doesNotMatch($('cwProgramChecks').textContent, /يذكر وصفك/);
+  width.value = '5'; width.dispatchEvent(new Event('input', {bubbles: true}));
+  assert.match($('cwProgramChecks').textContent, /يذكر وصفك «مجلس الضيوف ٤ × ٤٫٥»/);
+  assert.match($('cwProgramChecks').textContent, /في البطاقة مقاس 5 × 4\.5 م لـ«مجلس الضيوف» لا يرد في وصفك/);
+  width.value = '٤'; width.dispatchEvent(new Event('input', {bubbles: true}));
+  assert.doesNotMatch($('cwProgramChecks').textContent, /يذكر وصفك|لا يرد في وصفك/);
 });
 
 await check('confirm fills the existing step-01 fields and requirement rows', async () => {
