@@ -410,6 +410,93 @@ class InteriorVoid(unittest.TestCase):
         self.assertEqual(flagged, ['arch_scen.json::models.court'])
 
 
+class DoorOntoGap(unittest.TestCase):
+    """Owner's phone 2026-12-08 («k» V3, upper floor): a chat edit shrank the
+    master bedroom to end 0.30 m short of the corridor. Its door and the
+    corridor's twin stayed on the old line, so the bedroom opened onto the gap;
+    the review said only that the room was cut off."""
+
+    def k_upper(self):
+        def d(*ds):
+            return [door(i, e, o, 0.9) for i, e, o in ds]
+        rooms = [
+            room('bed_3', 'غرفة نوم 3', 'bedroom', [8.7, 15, 5.4, 4.8], d(('d_cor', 'N', 1.2), ('d_room_twin', 'W', 3.4))),
+            room('master', 'غرفة النوم الرئيسية (ماستر)', 'bedroom', [1.5, 8, 6.2, 5.1],
+                 d(('d_cor', 'S', 4.8), ('d_dress', 'E', 4.2))),
+            room('mbath', 'حمام الماستر', 'bathroom', [7.7, 8, 3, 3], d(('d_dress', 'S', 1.5))),
+            room('dress', 'غرفة ملابس الماستر', 'dressing', [7.7, 11, 3, 2.4],
+                 d(('d_dress_twin', 'W', 1.2), ('d_dress_twin_', 'N', 1.5), ('d_dress_cor', 'S', 2))),
+            room('living', 'الصالة العلوية', 'living', [10.7, 8, 6.2, 5.4], d(('o_cor', 'S', 3), ('d_pantry', 'E', 1.7))),
+            room('pantry', 'مطبخ تحضيري', 'kitchen', [16.9, 8, 6.6, 3.4], d(('d_big', 'S', 4.6), ('d_pantry_twin', 'W', 1.7))),
+            room('kitchen', 'المطبخ الكبير', 'kitchen', [16.9, 11.4, 6.6, 5.2],
+                 d(('d_cor', 'W', 2.8), ('d_store', 'S', 4.6), ('d_big_twin', 'N', 4.6))),
+            room('store', 'المستودع', 'storage', [16.9, 16.6, 6.6, 2.6], d(('d_store_twin', 'N', 4.6))),
+            room('corridor', 'الممر العلوي', 'corridor', [1.5, 13.4, 15.4, 1.6],
+                 d(('d_cor_twin', 'N', 4.8), ('o_cor_twin', 'N', 12.2), ('d_cor_twin_', 'E', 0.8),
+                   ('d_cor_twin__', 'S', 14), ('d_cor_twin___', 'S', 3.6), ('d_cor_twin____', 'S', 8.4))),
+            room('stair_1', 'الدرج', 'stairs', [14.1, 15, 2.8, 6.4], d(('d_cor', 'N', 1.4))),
+            room('bed_2', 'غرفة نوم 2', 'bedroom', [1.5, 15, 4.8, 4.8], d(('d_cor', 'N', 3.6), ('d_room_twin', 'E', 1.4))),
+            room('bath_2', 'حمام غرفة نوم 2', 'bathroom', [6.3, 15, 2.4, 2.4], d(('d_room', 'W', 1.4))),
+            room('bath_3', 'حمام غرفة نوم 3', 'bathroom', [6.3, 17.4, 2.4, 2.4], d(('d_room', 'E', 1))),
+        ]
+        return {'meta': {}, 'levels': [{'index': 1, 'template': 'level_1'}], 'floors': {'level_1': {'rooms': rooms}}}
+
+    def test_the_masters_door_onto_the_gap_is_found_once_and_named(self):
+        model = self.k_upper()
+        found = I.door_gaps(model)
+        self.assertEqual(len(found), 1, 'the bedroom door and its corridor twin are one opening')
+        f = found[0]
+        self.assertEqual((f['code'], f['severity'], f['room_ref'], f['gap_m']),
+                         ('DOOR_OPENS_ONTO_GAP', 'error', ['level_1', 'master'], 0.3))
+        for words in ('باب «غرفة النوم الرئيسية (ماستر)» في جداره الجنوبي يفتح على فجوة عرضها 0.3 م',
+                      'بينها وبين «الممر العلوي» في الدور الأول', 'ألصق الغرفتين بجدار واحد'):
+            self.assertIn(words, f['message'])
+        self.assertIn('DOOR_OPENS_ONTO_GAP', [x['code'] for x in I.review_findings(json.dumps(model))])
+
+    def test_rooms_that_meet_a_door_onto_the_outside_or_a_wide_gap_say_nothing(self):
+        model = self.k_upper()
+        rooms = model['floors']['level_1']['rooms']
+        master = next(r for r in rooms if r['id'] == 'master')
+        master['rect'] = [1.5, 8, 6.2, 5.4]                    # back on the corridor's line
+        self.assertEqual(I.door_gaps(model), [])
+        # Slack under 0.1 m reaches the corridor; 0.5 m and more is a strip the void check measures.
+        for depth, gaps in ((5.35, []), (5.32, []), (5.25, [0.15]), (4.95, [0.45]), (4.85, [])):
+            master['rect'] = [1.5, 8, 6.2, depth]
+            self.assertEqual([f['gap_m'] for f in I.door_gaps(model)], gaps, depth)
+        master['rect'] = [1.5, 8, 6.2, 5.1]
+        master['doors'] = [door('d_dress', 'E', 4.2, 0.9), door('d_out', 'W', 2.0, 0.9)]   # an outside wall
+        corridor = next(r for r in rooms if r['id'] == 'corridor')
+        corridor['doors'] = [x for x in corridor['doors'] if x['id'] != 'd_cor_twin']
+        self.assertEqual(I.door_gaps(model), [])
+
+    def test_a_door_onto_a_site_path_or_a_terrace_across_a_strip_is_outside(self):
+        model = self.k_upper()
+        rooms = model['floors']['level_1']['rooms']
+        next(r for r in rooms if r['id'] == 'corridor')['role'] = 'terrace'
+        self.assertEqual(I.door_gaps(model), [], 'a strip beside an open-air room is outdoors')
+        model = self.k_upper()
+        model['site'] = {'paths': [{'id': 'p', 'rect': [1.5, 13.1, 6.2, 0.3]}]}
+        model['levels'] = [{'index': 0, 'template': 'level_1'}]
+        self.assertEqual(I.door_gaps(model), [], 'the strip is a drawn path on the ground floor')
+
+    def test_the_real_model_corpus_has_no_door_onto_a_gap(self):
+        from test_validate_against_real_models import _walk
+        import os
+        flagged = []
+        for dirpath, _dirs, files in os.walk(ROOT / 'tests'):
+            for fn in sorted(files):
+                if not fn.endswith('.json'):
+                    continue
+                try:
+                    data = json.loads((Path(dirpath) / fn).read_text(encoding='utf-8'))
+                except Exception:
+                    continue
+                for path, model in _walk(data):
+                    if I.door_gaps(model):
+                        flagged.append(fn + '::' + path)
+        self.assertEqual(flagged, [])
+
+
 class R1LandingEntries(unittest.TestCase):
     def rules(self, setback):
         from test_plot_rules import REVIEW_BRIEF, REVIEW_REQUIREMENTS

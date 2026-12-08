@@ -26,6 +26,11 @@ from acs_residential_access import OPPOSITE, edge, enclosed, shared
 VILLA_PROGRAM_SOURCE = 'brief:villa-program'
 BEDROOM_MAX_M2 = 30.0          # assumption: one bedroom; its bath and closet are separate rooms
 BEDROOM_UNAMBIGUOUS_M2 = 45.0  # no single bedroom is this large: several rooms drawn as one
+# Owner's phone 2026-12-08: «غرفة نوم أكبر من المعتاد… قسّمها إلى غرف» of his 31.2 m² master
+# bedroom; shrinking it as told left its door on a gap. A Saudi villa's master bedroom is
+# commonly 30-40 m² clear (GM decision): a master is told only above this, and never to split.
+MASTER_BEDROOM_MAX_M2 = 40.0
+_MASTER = re.compile(r'ماستر|رئيسي|master|principal')
 WINDOW_RUN_M = 0.9             # assumption: exterior wall run long enough for a window
 EPS = 1e-4
 BATH_ROLES = {'bathroom', 'wc', 'toilet', 'guest_wc', 'ensuite', 'en_suite', 'powder_room', 'restroom', 'bath'}
@@ -89,6 +94,18 @@ def _wall_t(building):
 def _norm(text):
     text = _TASHKEEL.sub('', text).replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
     return text.replace('ة', 'ه').replace('ى', 'ي').lower()
+
+
+def master(room):
+    """The master bedroom: its role says so, or its name or id does («غرفة النوم الرئيسية (ماستر)»)."""
+    if role(room) == 'master_bedroom':
+        return True
+    return any(isinstance(t, str) and _MASTER.search(_norm(t)) for t in (room.get('name'), room.get('id')))
+
+
+def bed_max(room):
+    """The clear area above which a bedroom is said to be oversized."""
+    return MASTER_BEDROOM_MAX_M2 if master(room) else BEDROOM_MAX_M2
 
 
 def _words(text):
@@ -292,15 +309,15 @@ def check(building, brief, requirements, plot=None):
     sizes, wall_t = stated_sizes(brief), _wall_t(building)
     for t in templates:
         for room in rooms[t]:
-            if id(room) in merged or role(room) not in BED_ROLES or _area(room) <= BEDROOM_MAX_M2 + EPS \
+            if id(room) in merged or role(room) not in BED_ROLES or _area(room) <= bed_max(room) + EPS \
                     or owner_sized(room, sizes, wall_t):
                 continue
             # Launch QA round 2 (P-101): the note said «مساحتها 30.96 م²» of a master
             # bedroom the plan and its PDF show 4.10 x 7.00 = 28.70 m² clear, under the
             # 30 m² it is compared with. The owner reads and states clear sizes, so the
             # bedroom's clear area is what is compared and said.
-            area = _clear_area(building, room)
-            if area <= BEDROOM_MAX_M2 + EPS:
+            area, limit, main = _clear_area(building, room), bed_max(room), master(room)
+            if area <= limit + EPS:
                 continue
             hard = program is not None or area >= BEDROOM_UNAMBIGUOUS_M2 - EPS
             # Owner journey 2026-11-30: a master bedroom whose bath and dressing are already
@@ -310,7 +327,8 @@ def check(building, brief, requirements, plot=None):
             separate = ('، واجعل ' + ' و'.join(missing) + (' فراغين منفصلين' if len(missing) == 2 else ' فراغًا منفصلًا')
                         ) if missing else ''
             add(hard, _finding('VILLA_BEDROOM_OVERSIZED', '', _label(t, room) + 'غرفة نوم مساحتها الصافية ' + _fmt(area)
-                + ' م²، أكبر من ' + _fmt(BEDROOM_MAX_M2) + ' م² المفترضة لغرفة نوم واحدة. قسّمها إلى غرف أو صغّرها'
+                + ' م²، أكبر من ' + _fmt(limit) + (' م² المعتادة لغرفة النوم الرئيسية. صغّرها' if main else
+                ' م² المفترضة لغرفة نوم واحدة. قسّمها إلى غرف أو صغّرها')
                 + separate + '. (' + _floor_name(first[t]) + ')', t, room))
     baths = {t: [r for r in rooms[t] if role(r) in BATH_ROLES] for t in templates}
     beds = {t: [r for r in rooms[t] if role(r) in BED_ROLES] for t in templates}
@@ -370,9 +388,9 @@ def layout_findings(building, requirements, brief=None):
                 out.append({'code': 'VILLA_AGGREGATE_ROOM', 'room_ref': [t, room.get('id')], 'area_m2': area,
                             'fix': 'split into separate rooms: one bedroom or one bathroom each, singular names'})
             elif role(room) in BED_ROLES and not owner_sized(room, sizes, wall_t) and (
-                    area >= BEDROOM_UNAMBIGUOUS_M2 - EPS or (program is not None and area > BEDROOM_MAX_M2 + EPS)):
+                    area >= BEDROOM_UNAMBIGUOUS_M2 - EPS or (program is not None and area > bed_max(room) + EPS)):
                 out.append({'code': 'VILLA_BEDROOM_OVERSIZED', 'room_ref': [t, room.get('id')], 'area_m2': area,
-                            'max_m2': BEDROOM_MAX_M2})
+                            'max_m2': bed_max(room)})
     baths = {t: [r for r in rooms[t] if role(r) in BATH_ROLES] for t in templates}
     beds = {t: [r for r in rooms[t] if role(r) in BED_ROLES] for t in templates}
     if templates and not any(baths.values()):

@@ -514,7 +514,49 @@ def _when(value: Any) -> float | None:
         return None
 
 
-def _last_used(token: str, newest: dict) -> dict:
+# Owner's phone 2026-12-08: his list showed a project another account had shared with
+# him to view only. It opened on nothing (the workspace is for its owner and editors),
+# and its delete was refused. A project is offered when this account owns it or edits it.
+OPENABLE_ROLES = frozenset({"owner", "editor"})
+
+
+def _uuid_text(value: Any) -> str | None:
+    try:
+        return value if isinstance(value, str) and str(uuid.UUID(value)) == value else None
+    except ValueError:
+        return None
+
+
+def _owned_filter(uid: str) -> str:
+    """The PostgREST filter for this account's own projects ('' when uid is not an id)."""
+    return "&owner_id=eq." + uid if _uuid_text(uid) else ""
+
+
+def _shared_roles(token: str, uid: str, rows: list) -> dict | None:
+    """This account's role in each listed project another account owns: one read, and
+    only when the list has such a project. None when it cannot be read."""
+    others = [r["id"] for r in rows if isinstance(r, dict) and _uuid_text(r.get("id"))
+              and r.get("owner_id") not in (None, uid)]
+    if not others:
+        return {}
+    if not _uuid_text(uid):
+        return None
+    status, members = _request("GET", "/rest/v1/acs_project_members?select=project_id,role&user_id=eq." + uid
+                               + "&project_id=in.(" + ",".join(others) + ")", token=token)
+    if status >= 400 or not isinstance(members, list):
+        return None
+    return {m.get("project_id"): m.get("role") for m in members if isinstance(m, dict)}
+
+
+def _can_open(row: dict, uid: str, roles: dict | None) -> bool:
+    """Owned (or no owner in the row), or shared to edit. A role that could not be read
+    keeps the project: the database decides what it may do."""
+    if row.get("owner_id") in (None, uid):
+        return True
+    return roles is None or roles.get(row.get("id")) in OPENABLE_ROLES
+
+
+def _last_used(token: str, newest: dict, uid: str = "") -> dict:
     """``newest`` (the latest saved project), or the project of the account's
     latest job when that job started after it. A job or project that cannot be
     read changes nothing: the sign-in still opens ``newest``."""
@@ -530,7 +572,8 @@ def _last_used(token: str, newest: dict) -> dict:
             return newest
     except ValueError:
         return newest
-    status, rows = _request("GET", "/rest/v1/acs_projects?select=" + PROJECT_FIELDS + "&id=eq." + pid + "&limit=1", token=token)
+    status, rows = _request("GET", "/rest/v1/acs_projects?select=" + PROJECT_FIELDS + "&id=eq." + pid + _owned_filter(uid)
+                            + "&limit=1", token=token)
     row = rows[0] if status < 400 and isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
     return row if row and isinstance(row.get("id"), str) and row["id"] == pid else newest
 
@@ -550,13 +593,22 @@ def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
         if not isinstance(selected, str) or str(uuid.UUID(selected)) != selected:
             raise ValueError("invalid project selection")
         q += "&id=eq." + selected
+    else:
+        # Owner's phone 2026-12-08: a sign-in opens one of the account's own projects,
+        # never one another account shared with it (a viewer cannot open a workspace).
+        q += _owned_filter(uid)
     p_status, projects = _request("GET", q, token=token)
     if p_status >= 400:
         return _safe_project_error(p_status)
     if not isinstance(projects, list):
         return _safe_auth_error(502, {"error": "AUTH_UPSTREAM_INVALID_RESPONSE"})
+    if projects and selected is not None and isinstance(projects[0], dict) \
+            and not _can_open(projects[0], uid, _shared_roles(token, uid, projects[:1])):
+        # Shared with this account to view only: the workspace would refuse it, and so
+        # would a delete. The page forgets it and opens one of the account's own.
+        projects = []
     if isinstance(projects, list) and projects:
-        project = projects[0] if selected is not None or not isinstance(projects[0], dict) else _last_used(token, projects[0])
+        project = projects[0] if selected is not None or not isinstance(projects[0], dict) else _last_used(token, projects[0], uid)
         return 200, {"ok": True, "project": project, "created": False, "user": {"id": uid, "email": user.get("email")}}
     if selected is not None:
         return 404, {"ok": False, "error": {"code": "PROJECT_NOT_AVAILABLE", "message": "المشروع المحدد غير متاح لهذا الحساب."}}
@@ -726,17 +778,21 @@ def _owned_project_ids(token: str, uid: str) -> list[str] | None:
 # the state of its latest version, from the project row itself: its head is the latest
 # version and its baseline the approved one (the plan store moves both), so no
 # revision is read.
-PROJECT_LIST = ("/rest/v1/acs_projects?select=id,name,created_at,updated_at,head_revision_id,baseline_revision_id"
+PROJECT_LIST = ("/rest/v1/acs_projects?select=id,name,owner_id,created_at,updated_at,head_revision_id,baseline_revision_id"
                 "&order=created_at.desc&limit=200")
 
 
-def _listed(row: dict) -> dict:
+def _listed(row: dict, uid: str = "") -> dict:
     """One project of the list: id, name, created_at, updated_at and ``state`` —
-    EMPTY (no version yet), DRAFT (the latest version is not approved) or APPROVED."""
+    EMPTY (no version yet), DRAFT (the latest version is not approved) or APPROVED.
+    ``shared`` marks a project another account owns and shared with this one to edit
+    (its owner alone deletes it). The owner's id stays on the server."""
     head = row.get("head_revision_id")
     state = "EMPTY" if not head else "APPROVED" if head == row.get("baseline_revision_id") else "DRAFT"
     out = {key: row.get(key) for key in ("id", "name", "created_at", "updated_at")}
     out["state"] = state
+    if row.get("owner_id") not in (None, uid):
+        out["shared"] = True
     return out
 
 
@@ -765,8 +821,10 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         if refused:
             return refused
         status, rows = _request("GET", PROJECT_LIST, token=token)
-        if status < 400 and rows == []:
-            # Signing in opens a project: the last one deleted is replaced by an empty one.
+        if status < 400 and isinstance(rows, list) and not any(
+                isinstance(r, dict) and r.get("owner_id") in (None, user["id"]) for r in rows):
+            # Signing in opens a project: the last one deleted is replaced by an empty one
+            # (projects others shared with this account are not its own to open first).
             status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
                                     payload={"owner_id": user["id"], "name": DEFAULT_PROJECT_NAME}, prefer="return=representation")
     elif action == "delete_account":
@@ -803,7 +861,8 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
     if action == "create" and len(rows) != 1:
         return _safe_auth_error(502, {})
     if action in ("list", "delete"):
-        rows = [_listed(row) for row in rows]
+        roles = _shared_roles(token, user["id"], rows)
+        rows = [_listed(row, user["id"]) for row in rows if _can_open(row, user["id"], roles)]
     return 200, {"ok": True, "projects": rows}
 
 

@@ -61,7 +61,10 @@ class ContextReader(unittest.TestCase):
         # 2026-12-05: those tables are the file's legacy layout (acs_compiler.GLTF_LAYOUTS),
         # still written byte for byte; that the default compact layout holds the same
         # parts is tests/remediation/test_gltf_compact_layout.py's to say.
-        baseline_geometry_hash='1ad84b5cbdef189cf55c84989d0245a1e65a0a54ed5e52f0b51c1fcddfe57aa9'
+        # 2026-12-08 (owner, project k V3): the courtyard's floor band (walls "none") is no
+        # longer the warehouse zone blue in a home; it takes the floor's material. Buffers,
+        # views and accessors are unchanged; only the material table and indices moved.
+        baseline_geometry_hash='1bd1e399db8d4da9fb6aacafffa1759c23de87ee9432df741cf931754db90b46'
         with tempfile.TemporaryDirectory() as temp:
             model=context_fixture();before=copy.deepcopy(model)
             path=Path(temp)/'current.gltf';compile_building(model,path,gltf_layout='legacy');doc=json.loads(path.read_text())

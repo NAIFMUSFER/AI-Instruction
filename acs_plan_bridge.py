@@ -667,14 +667,18 @@ def existing_geometry_verifier(building: dict) -> dict:
         return all(explicit(o) for o in room['doors'] + room['windows'])
     topology_known = all(openings_explicit(r) for r in rooms)
     from acs_residential_access import issues_as_drawn, opening_collisions
+    # Owner's phone 2026-12-08: a room no door reaches was titled «ملاحظة في الأبعاد أو
+    # الفتحات تحتاج المراجعة», the name of every validator message. Access and opening
+    # findings keep their own codes (and rooms), so the review names what is wrong.
+    coded = []
     if topology_known:
         # Every building's access, through its doors as drawn (#10, 2026-12-01).
         access = issues_as_drawn(building)
         if transcription:
             notes += [dict(item, code='PATH_NOT_VISIBLE') for item in access]
         else:
-            findings += [item['message'] for item in access]
-        findings += [item['message'] for item in opening_collisions(building)]
+            coded += access
+        coded += opening_collisions(building)
     # Vertical circulation is verified between occupied storeys. An explicit roof
     # level is an unoccupied deck: it needs no stair core to be a valid concept,
     # and nothing here claims that the roof is accessible.
@@ -695,7 +699,10 @@ def existing_geometry_verifier(building: dict) -> dict:
         vertical_known = bool(stacks)
         core_issue = vertical_known and any(s != stacks[0] for s in stacks[1:])
     issues = [{'code': 'ACS_GEOMETRY_FINDING', 'message': str(x), 'severity': 'error'}
-              for x in findings] + room_blocking
+              for x in findings] + [
+        {key: item[key] for key in ('code', 'message', 'room_ref') if key in item} | {'severity': 'error'}
+        for item in coded] + room_blocking
+    findings = findings + [item['message'] for item in coded]
     if core_issue:
         issues.append({'code': 'VERTICAL_CORE_MISMATCH', 'severity': 'error'})
     vertical_state = ('FAIL' if core_issue or findings else 'PASS') if vertical_known else 'NOT_VERIFIED'
