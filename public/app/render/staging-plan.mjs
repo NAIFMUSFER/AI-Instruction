@@ -914,7 +914,10 @@ const HALLS={
     if(!list(o.room?.stations).length)grid(p,'packing_table',[1.6,.9],{foot:[1.6,2],px:3,pz:3.2,inset:1.4,max:6,extra:{h:.9,inspect:true}});
     along(p,p.walls(x=>p.len(x)-(p.hasDoor(x)?2:0)).slice(0,1),'roll_cage',.8,.7,{max:4,gap:.2,opt:{windows:'avoid',front:.8},extra:{h:1.7}});
   },
-  hall_charge(p){
+  hall_charge(p,o){
+    // the design's own painted bays, each with its charge point (the local warehouse's forklift
+    // parking, review 06), are its layout: no other charger or forklift is added beside them
+    if(list(o.room?.lanes).some(L=>L?.kind==='zone'))return;
     let n=0;
     for(const e of p.walls(x=>p.len(x)-(p.hasDoor(x)?3:0))){
       for(const[a,b]of p.intervals(e,3.1,{windows:'avoid'}))for(let u=a+1;u+1<=b+EPS&&n<4;u+=2.2){

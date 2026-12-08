@@ -7,6 +7,7 @@ import copy
 import json
 from pathlib import Path
 import shlex
+import subprocess
 import sys
 import types
 import unittest
@@ -306,6 +307,143 @@ def run_worker(replies, requirements):
     with provider(Messages):
         result = S.generate_plan_candidate(BRIEF, requirements, 'A', 6)
     return result, requests
+
+
+# Review 06: the local (visitor) layout's handling route, measured on the produced plan.
+FORM = {'form': {'width': '', 'depth': '', 'plotWidth': '', 'plotDepth': ''}}
+SAMPLE = ('مستودع المبنى ١٦٠×١٠٠ م، فيه ٤ أبواب استلام شمالًا. وفيه ٢ باب شحن جنوبًا. فحص بعد الاستلام. '
+          '٦ صفوف راكات. ممر رئيسي عرضه ٤ م. منطقة تجهيز وشحن. وموقف لرافعتين')
+ROUTE_BRIEFS = [
+    ('sample', SAMPLE, 160, 100, FORM),
+    ('distribution', BRIEF, 80, 120, {}),
+    ('dammam_w', 'نبي مستودع مبرد للخضار في الدمام على أرض ٦٠×٤٠ م بارتفاع صافي ١٠ م، الاستلام من الجهة الغربية برصيفين، '
+                 'وتخزين بالتات على رفوف، ومنطقة فرز، وشحن من الجهة الشمالية بثلاث أرصفة، ومكتب صغير.', 60, 40, {}),
+    ('reach', 'أبغى مستودع توزيع في الرياض، الأرض 80×50 متر والارتفاع الصافي 11 متر. نشتغل برافعات ريتش ترك وعرض الممر '
+              'بين الرفوف 3 متر. الاستلام من الجهة الشمالية فيه 4 أرصفة، ثم تخزين بالتات، ومنطقة تجهيز الشحن، '
+              'و4 أرصفة صادر من الجهة الجنوبية.', 80, 50, {}),
+    ('one_wall', 'مستودع توزيع في الرياض على أرض 80×45 م، الاستلام والشحن من الجهة الجنوبية، فيها خمسة أرصفة استلام '
+                 'وثلاثة أرصفة شحن، وتخزين بالتات وتغليف ومكتب.', 80, 45, {}),
+    ('l_flow', 'مستودع على أرض 100×70 م، الاستلام من الشمال بثلاثة أرصفة، والشحن من الشرق برصيفين، فحص الجودة، '
+               'تخزين بالتات، تجهيز الشحن، ومكتب.', 100, 70, {}),
+    ('returns', 'مستودع على أرض 120×80 م، الاستلام من الشمال بأربعة أرصفة، مرتجعات، فحص الجودة، تخزين بالتات '
+                'وأرفف متوسطة، التقاط، تغليف، فرز آلي، تجهيز الشحن، أرصفة صادر من الجنوب بثلاثة أرصفة، مكتب وصيانة.', 120, 80, {}),
+    ('ecommerce', 'مستودع تجارة إلكترونية على أرض 150×100 م، الاستلام من الشمال بستة أرصفة، تفريغ سريع، فحص الجودة، '
+                  'تخزين بالتات وأرفف متوسطة وصناديق، التقاط بالدفعات وروبوت، تغليف وملصقات، فرز آلي، تجميع الطلبات، '
+                  'تجهيز الشحن لأرامكس، لف البالتات، الميل الأخير، أرصفة صادر من الجنوب بأربعة أرصفة، مكتب واستراحة.', 150, 100, {}),
+    ('charging', 'مستودع على أرض 100×70 م، الاستلام من الشمال بثلاثة أرصفة، تخزين بالتات، أرصفة صادر من الجنوب برصيفين، '
+                 'ومنطقة شحن الرافعات.', 100, 70, {}),
+    ('aisle_4_5', 'مستودع على أرض 100×70 م، الاستلام من الشمال بثلاثة أرصفة، تخزين بالتات، ممر الرافعات عرضه 4.5 م، '
+                  'تجهيز الشحن، أرصفة صادر من الجنوب برصيفين.', 100, 70, {}),
+]
+
+
+def shipped_routes(cases):
+    """The shipped viewer.js: a brief's building with its measured route, or a layout's route."""
+    result = subprocess.run(['node', 'tests/remediation/warehouse_route_parity.cjs'], cwd=ROOT,
+                            input=json.dumps({'cases': cases}, ensure_ascii=False, allow_nan=False),
+                            text=True, capture_output=True, timeout=300)
+    if result.returncode:
+        raise AssertionError('Shipped JS route worker failed:\n' + result.stderr[-6000:])
+    return {row['id']: row for row in json.loads(result.stdout)}
+
+
+def py_route(building):
+    lane, _ = WP.forklift_lane(building['meta']['acs_warehouse'])
+    return WP.handling_route(building['floors']['ops']['rooms'], lane, building.get('wall_t'))
+
+
+class HandlingRoute(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.js = shipped_routes([{'id': i, 'brief': [t, w, d, o]} for i, t, w, d, o in ROUTE_BRIEFS])
+        sample = copy.deepcopy(cls.js['sample']['building'])
+        named = {r['id']: r for r in sample['floors']['ops']['rooms']}
+        # Deliberately broken: inspection pulled back from storage, a 7 m gap no lane crosses.
+        broken = copy.deepcopy(sample)
+        qc = next(r for r in broken['floors']['ops']['rooms'] if r['id'] == 'qc_inspection')
+        qc['rect'][3] = round(qc['rect'][3] - 7, 3)
+        # Narrowed: a rack block standing in the receiving docks' forklift lane.
+        narrow = copy.deepcopy(sample)
+        docks = next(r for r in narrow['floors']['ops']['rooms'] if r['id'] == 'inbound_docks')
+        lane = next(l for l in docks['lanes'] if l['kind'] == 'forklift')
+        docks.setdefault('racks', []).append({'kind': 'pallet', 'x': 40, 'z': lane['z'], 'w': 6, 'd': 1.1, 'dir': 'x'})
+        # Off the route: a shelf zone in the truck yard, touching nothing.
+        island = copy.deepcopy(sample)
+        island['floors']['ops']['rooms'].append({'id': 'island', 'name': 'أرفف معزولة', 'role': 'shelf',
+                                                 'rect': [0, 0, 10, 5], 'walls': 'none'})
+        cls.layouts = {'broken': broken, 'narrow': narrow, 'island': island}
+        lane_m = named['inbound_docks']['lanes'][0]['d']
+        cls.js_layouts = shipped_routes([{'id': k, 'rooms': b['floors']['ops']['rooms'], 'lane_m': lane_m,
+                                          'wall_t': b['wall_t']} for k, b in cls.layouts.items()])
+
+    def test_python_measures_the_route_the_shipped_generator_measured(self):
+        for cid, *_ in ROUTE_BRIEFS:
+            building = self.js[cid]['building']
+            self.assertEqual(py_route(building), self.js[cid]['route'], cid)
+        for key, building in self.layouts.items():
+            self.assertEqual(py_route(building), self.js_layouts[key]['route'], key)
+
+    def test_every_generated_route_is_connected_and_as_wide_as_stated(self):
+        for cid, *_ in ROUTE_BRIEFS:
+            building = self.js[cid]['building']
+            route, wh = self.js[cid]['route'], building['meta']['acs_warehouse']
+            self.assertTrue(route['connected'], (cid, route))
+            if wh['forklift_lane_source'] == 'brief':
+                self.assertGreaterEqual(route['min_clear_m'], wh['forklift_lane_m'], cid)
+            self.assertNotIn('WAREHOUSE_HANDLING_ROUTE_BROKEN', codes(WP.check(building)), cid)
+            self.assertNotIn('WAREHOUSE_HANDLING_ROUTE_NARROW', codes(WP.check(building)), cid)
+        sample = self.js['sample']['building']['meta']['acs_warehouse']
+        self.assertEqual((sample['forklift_lane_m'], sample['forklift_lane_source']), (4, 'brief'))
+        self.assertEqual(sample['forklift_parking'], {'zone': 'forklift_parking', 'count': 2, 'count_source': 'brief'})
+        self.assertEqual(self.js['sample']['route']['stages'],
+                         [['inbound_docks'], ['qc_inspection'], ['pallet_storage'], ['dispatch'], ['outbound_docks']])
+
+    def test_a_broken_route_is_a_review_finding(self):
+        route = py_route(self.layouts['broken'])
+        self.assertFalse(route['connected'])
+        self.assertEqual(route['breaks'], [{'from': ['qc_inspection'], 'to': ['pallet_storage']}])
+        notes = [n for n in WP.check(self.layouts['broken']) if n['code'] == 'WAREHOUSE_HANDLING_ROUTE_BROKEN']
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(notes[0]['severity'], 'advisory')
+        self.assertIn('مسار الرافعات منقطع بين «فحص الجودة» و«تخزين بالتات»', notes[0]['message'])
+        self.assertIn('بعرض الممر (4 م)', notes[0]['message'])
+        self.assertEqual(notes[0]['room_ref'], ['ops', 'pallet_storage'])
+        island = [n for n in WP.check(self.layouts['island']) if n['code'] == 'WAREHOUSE_HANDLING_ROUTE_BROKEN']
+        self.assertEqual(len(island), 1)
+        self.assertIn('«أرفف معزولة» خارج مسار الرافعات', island[0]['message'])
+
+    def test_a_route_narrower_than_the_stated_aisle_is_told(self):
+        route = py_route(self.layouts['narrow'])
+        self.assertTrue(route['connected'])
+        self.assertLess(route['min_clear_m'], 4)
+        notes = [n for n in WP.check(self.layouts['narrow']) if n['code'] == 'WAREHOUSE_HANDLING_ROUTE_NARROW']
+        self.assertEqual(len(notes), 1)
+        self.assertIn('أقل من الممر المطلوب 4 م', notes[0]['message'])
+        # With no stated aisle the 3.4 m lanes are an assumption: a narrower stretch is not told.
+        unstated = copy.deepcopy(self.layouts['narrow'])
+        unstated['meta']['acs_warehouse'].update(forklift_lane_source='assumption', rack_aisle_source='assumption')
+        self.assertNotIn('WAREHOUSE_HANDLING_ROUTE_NARROW', codes(WP.check(unstated)))
+
+    def test_a_route_finding_survives_a_full_list_of_notes(self):
+        broken = copy.deepcopy(self.layouts['broken'])
+        broken['wall_h'] = 4.0          # a low hall: notes on clear height and every rack block
+        self.assertGreater(len(WP.check(broken)), 3)
+        with patch.object(WP, 'MAX_ADVISORIES', 2):
+            notes = WP.check(broken)
+        self.assertEqual(codes(notes), ['WAREHOUSE_TRUCK_COURT_SHALLOW', 'WAREHOUSE_HANDLING_ROUTE_BROKEN'])
+
+    def test_only_a_layout_made_from_a_brief_is_measured(self):
+        broken = copy.deepcopy(self.layouts['broken'])
+        broken['meta'].pop('acs_warehouse')
+        self.assertNotIn('WAREHOUSE_HANDLING_ROUTE_BROKEN', codes(WP.check(broken)))
+        broken = copy.deepcopy(self.layouts['broken'])
+        broken['meta']['acs_warehouse']['sample'] = True
+        self.assertNotIn('WAREHOUSE_HANDLING_ROUTE_BROKEN', codes(WP.check(broken)))
+        self.assertEqual([n for n in WP.check(model()) if n['code'].startswith('WAREHOUSE_HANDLING')], [])
+
+    def test_station_footprints_follow_the_compiler(self):
+        import acs_compiler as C
+        self.assertEqual(WP._STATION_DIMS, {k: (v[0], v[1], v[3]) for k, v in C.STA_DEF.items()})
 
 
 class Pipeline(unittest.TestCase):
