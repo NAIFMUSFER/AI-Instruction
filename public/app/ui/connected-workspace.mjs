@@ -12,6 +12,7 @@ import {sizeLabel} from '../core/room-dimensions.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
+import {metricNames,unavailableReasons} from './review-words.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -43,12 +44,10 @@ export const BRIEF_TO_PROVIDER='يُرسل وصفك إلى Anthropic (مزوّد
 
 const $ = id => document.getElementById(id);
 const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',program:'المتطلبات المقاسة',topology:'الترابط والفتحات',vertical_circulation:'محاذاة النوى بين الأدوار',warehouse_expansion_reserve:'حماية مساحة التوسّع المعلنة',regulatory_compliance:'الامتثال التنظيمي',structural_safety:'السلامة الإنشائية'};
-const metricNames = {site_area_m2:'مساحة الموقع (م²)',level_count:'الأدوار',space_instance_count:'الفراغات',space_rect_area_m2:'مساحة حدود الفراغات (م²)',space_count_by_role:'عدد الفراغات حسب الاستخدام',space_area_by_role_m2:'المساحة حسب الاستخدام (م²)',zone_area_by_role_m2:'مساحات التشغيل (م²)',zone_area_ratio_by_role:'نسب توزيع مناطق التشغيل',unclassified_zone_area_m2:'مساحة مناطق التشغيل غير المصنفة (م²)',dock_count:'الأرصفة',dock_count_by_edge:'الأرصفة حسب الواجهة',dock_count_by_zone_role:'الأرصفة حسب منطقة التشغيل',dock_site_x_by_slot_m:'مواضع الأرصفة من الحد الغربي للأرض (م)',dock_site_z_by_slot_m:'مواضع الأرصفة من الحد الشمالي للأرض (م)',rack_group_count:'مجموعات الرفوف',rack_declared_level_sum:'مجموع مستويات الرفوف المعلنة',rack_declared_height_max_m:'أقصى ارتفاع رف معلن (م)',rack_geometric_bay_count:'عدد خلايا الرفوف الهندسية',rack_geometric_bay_level_positions:'المواضع الهندسية للرفوف عبر المستويات',rack_declared_footprint_area_m2:'مساحة بصمة الرفوف المعلنة (م²)',rack_overlap_area_m2:'مساحة تداخل الرفوف (م²)',rack_lane_overlap_area_by_lane_kind_m2:'تداخل الرفوف مع الممرات حسب النوع (م²)',station_count:'محطات العمل',lane_area_by_kind_m2:'مساحات الممرات حسب النوع (م²)',lane_centerline_length_by_kind_m:'أطوال محاور الممرات حسب النوع (م)',lane_overlap_area_by_kind_pair_m2:'تداخل أنواع الممرات (م²)',configured_route_length_by_id_m:'أطوال المسارات المعلنة حسب المعرّف (م)',configured_route_length_by_flow_m:'أطوال المسارات المعلنة حسب التدفق (م)',expansion_reserve_area_m2:'مساحة التوسع المحجوزة (م²)',expansion_reserve_zone_overlap_area_m2:'تداخل مناطق التشغيل مع مساحة التوسع (م²)',expansion_reserve_rack_overlap_area_m2:'تداخل الرفوف مع مساحة التوسع (م²)',expansion_reserve_lane_overlap_area_by_kind_m2:'تداخل الممرات مع مساحة التوسع حسب النوع (م²)',storage_capacity_positions:'السعة التخزينية التشغيلية المتحققة (مواضع)',travel_distance_m:'مسافة الحركة المجمعة (م)',throughput_per_hour:'معدل التشغيل في الساعة',pedestrian_vehicle_separation_compliance:'التحقق من فصل المشاة والمركبات',fire_life_safety_compliance:'التحقق من الحريق وسلامة الأرواح'};
 const ROOM_SIZE_ACCEPT={proposed:'أوافق على المقاس المقترح',short:'أوافق على المقاس المنفّذ'};
 // Owner 2026-12-01: a room's size is clear between the wall faces (the server measures it, acs_room_dimensions).
 const clearOf=item=>state?.room_sizes?.clear?.[item.source.template+'/'+item.source.room_id]||null;
 const issueNames = {ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'رقم من وصفك لم يُقارن بالتصميم',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_MEASURABLE:'متطلب مؤكد لم يُقس في التصميم',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى',DOOR_OPENS_ONTO_GAP:'باب يفتح على فجوة بين غرفتين'};
-Object.assign(metricNames,{building_target_area_m2:'مساحة المبنى المستهدفة (م²)',efficiency:'كفاءة المساحة',gross_floor_area_m2:'إجمالي مساحة الأرضيات (م²)',net_floor_area_m2:'صافي مساحة الأرضيات (م²)',unclassified_space_area_m2:'مساحة الفراغات غير المصنفة (م²)',unclassified_space_count:'عدد الفراغات غير المصنفة'});
 // A mapping keyed by room use (the area tables): Arabic uses, as the room list names them.
 const ROLE_METRIC=/_by_role(?:_m2)?$/;
 const value = (v, roles=false) => v == null ? 'غير متحقق' : typeof v === 'object'
@@ -77,31 +76,6 @@ function mapRows(map,roles){
   }
   return rows;
 }
-const unavailableReasons={
-  gross_floor_area_m2:'لا توجد طريقة معتمدة لحساب إجمالي مساحة الأرضيات من غلاف المبنى.',
-  net_floor_area_m2:'لا يوجد تصنيف معتمد لصافي المساحة.',
-  efficiency:'لا تُحسب كفاءة المساحة لأن إجمالي وصافي مساحة الأرضيات غير محسوبين.',
-  storage_capacity_positions:'عدد خلايا ومستويات الرفوف الهندسية ليس سعة تخزين قابلة للاستخدام أو محسوبة الأحمال؛ لا توجد بيانات وحدة التحميل والخلوص وتصنيف الأحمال.',
-  throughput_per_hour:'لا يوجد في النموذج نموذج مقاس للتدفق والزمن.',
-  travel_distance_m:'لا يوجد نموذج حركة واحد محدد؛ أطوال المسارات المعلنة معروضة منفصلة.',
-  pedestrian_vehicle_separation_compliance:'قياس تداخل الممرات وحده لا يثبت الامتثال لاشتراطات السلامة.',
-  fire_life_safety_compliance:'لا يُجرى هنا تقييم معتمد لاشتراطات الجهة المختصة.',
-  rack_declared_height_max_m:'يحتاج أقصى ارتفاع للرفوف إلى ارتفاع صريح لكل مجموعة رفوف معلنة.',
-  expansion_reserve_area_m2:'تحتاج مساحة التوسع المعلنة إلى حدود غرف صريحة قابلة للقياس.',
-  expansion_reserve_zone_overlap_area_m2:'يحتاج قياس تداخل مناطق التشغيل مع مساحة التوسع إلى حدود غرف صريحة.',
-  expansion_reserve_rack_overlap_area_m2:'يحتاج قياس تداخل الرفوف مع مساحة التوسع إلى أبعاد ومواضع صريحة للرفوف.',
-  expansion_reserve_lane_overlap_area_by_kind_m2:'يحتاج قياس تداخل الممرات مع مساحة التوسع إلى أبعاد ومواضع صريحة للممرات.',
-  configured_route_length_by_id_m:'تعذّر قياس المسارات المعلنة؛ راجع تعريف المسارات في النموذج.',
-  configured_route_length_by_flow_m:'تعذّر قياس المسارات المعلنة؛ راجع تعريف المسارات في النموذج.',
-  dock_count_by_zone_role:'يحتاج توزيع الأرصفة على المناطق إلى أعداد صريحة ومنطقة مالكة لكل رصيف.',
-  dock_site_x_by_slot_m:'تحتاج مواضع الأرصفة إلى حافة وإزاحة وتباعد وعدد صريح لكل مجموعة أرصفة.',
-  dock_site_z_by_slot_m:'تحتاج مواضع الأرصفة إلى حافة وإزاحة وتباعد وعدد صريح لكل مجموعة أرصفة.',
-  zone_area_ratio_by_role:'تحتاج نسب مناطق التشغيل إلى مساحات غرف مقاسة كاملة.',
-  rack_geometric_bay_count:'تحتاج خلايا الرفوف إلى أبعاد واتجاه وعدد صفوف ومستويات صريح لكل مجموعة رفوف.',
-  rack_geometric_bay_level_positions:'تحتاج خلايا الرفوف إلى أبعاد واتجاه وعدد صفوف ومستويات صريح لكل مجموعة رفوف.',
-  rack_overlap_area_m2:'يحتاج قياس تداخل الرفوف إلى أبعاد ومواضع صريحة لكل مجموعة رفوف.',
-  rack_lane_overlap_area_by_lane_kind_m2:'يحتاج قياس تداخل الرفوف والممرات إلى أبعاد صريحة للرفوف والممرات.',
-};
 const metricValue = (key, v) => {
   if(v != null)return value(v,ROLE_METRIC.test(key));
   const reason=packet?.scorecard?.unavailable?.[key];
@@ -1911,7 +1885,7 @@ async function renderDesignFiles(data){
   $('cwDesignFilesWhat').textContent=earlier?'ما سلّمه المصمم '+(from?'للنسخة '+from:'لنسخته الأصلية')+' كما هو، قبل تعديلاتك':'ما سلّمه المصمم لهذه النسخة كما هو';
   if(earlier)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
   const again=$('cwDesignReimport');again.replaceChildren();again.hidden=true;
-  let files=[],notes=[],reimport=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);reimport=d.reimport===true;}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. حاول لاحقًا.',list,'cw-muted');return;}
+  let files=[],notes=[],reimport=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);reimport=d.reimport===true;}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. ملفاتك محفوظة؛ اضغط «إعادة المحاولة».',list,'cw-muted');const again=el('button','إعادة المحاولة',list,'cw-secondary');again.type='button';again.dataset.retry='design-files';again.onclick=()=>{again.disabled=true;renderDesignFiles(data).catch(()=>{});};return;}
   if(host.dataset.job!==job)return;
   if(reimport){again.replaceChildren();reimportButton(again,job);}
   // Live QA 2026-11-29 (E-6/E-7/E-12): what ACS found in these files, above them, never only in the assumptions.
@@ -2042,9 +2016,18 @@ function failureReason(job){
   const text=typeof job?.error_message==='string'&&job.error_message.length<=600&&hasArabic(job.error_message)?job.error_message:'';
   return text||(job?.kind==='design'?'لم يكتمل التصميم.':job?.kind==='chat_edit'?'تعذّر إكمال التعديل.':'تعذّر إكمال التوليد.');
 }
+// Audit UXD-09: whether a failed design used one of the account's designs, as the server
+// counts it (counted: a session opened and the provider did not stop it). The limit is the
+// whole trial's unless designer_limit_scope says 'day'. A use is told to the accounts it holds.
+function designCount(job){
+  if(job?.kind!=='design')return '';
+  const words=state?.designer_limit_scope==='day'?'تصاميمك اليومية':'تصاميم الفترة التجريبية';
+  if(providerStop(job)||job.counted===false)return ' هذه المحاولة لا تُحسب من '+words+'.';
+  return job.counted===true&&dailyLimit()?' حُسبت هذه المحاولة من '+words+'.':'';
+}
 function failureNext(job){
   if(tooLarge(job))return 'الخطوة التالية: اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
-  if(providerStop(job))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.'+(job.kind==='design'?' هذه المحاولة لا تُحسب من تصاميمك اليومية.':'');
+  if(providerStop(job))return 'الخطوة التالية: حاول مرة أخرى بعد قليل بالوصف نفسه؛ لا يلزمك تغيير شيء.';
   if(job.kind==='read_plan')return PLAN_READ_NEXT[job.error_code]||'الخطوة التالية: أعد قراءة المخطط المحفوظ؛ الملف الأصلي محفوظ ولا يلزمك تغيير وصفك.';
   if(job.beyond_quick)return 'الخطوة التالية: اضغط «صمّم المشروع بالكامل» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (طلبات جديدة للذكاء الاصطناعي)، أو راجع طلبك وحاول مرة أخرى.';
@@ -2077,7 +2060,7 @@ function renderLastFailure(job){
   if($('cwLastFailureAdopt'))$('cwLastFailureAdopt').hidden=!proposedEdit(lastFailure);
   $('cwLastFailureReason').textContent=failureReason(lastFailure);
   $('cwLastFailureKept').textContent=state?.head?'لم تُحفظ نسخة جديدة، ونسخك السابقة كما هي.':'لم تُحفظ نسخة، ولم يتغير شيء في مشروعك.';
-  $('cwLastFailureNext').textContent=failureNext(lastFailure);
+  $('cwLastFailureNext').textContent=failureNext(lastFailure)+designCount(lastFailure);
   $('cwLastFailureRetry').textContent=proposedEdit(lastFailure)?'اكتب تعديلًا آخر':lastFailure.kind==='chat_edit'?'العودة إلى التعديل':tooLarge(lastFailure)?'اكتب وصف المرحلة الأولى':lastFailure.kind==='design'&&!providerStop(lastFailure)?'صمّم مرة أخرى':'العودة إلى الوصف';
   syncFailureBrief();
   if(lastFailure.kind==='design'&&lastFailure.files===true)failureFiles(lastFailure.id).catch(()=>{});

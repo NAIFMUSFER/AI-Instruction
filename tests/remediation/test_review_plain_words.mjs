@@ -9,6 +9,7 @@ import vm from 'node:vm';
 import * as labels from '../../public/app/core/plan-labels.mjs';
 import * as program from '../../public/app/core/brief-program.mjs';
 import * as dimensions from '../../public/app/core/room-dimensions.mjs';
+import * as words from '../../public/app/ui/review-words.mjs';
 
 // Live 2026-12-07: the designer's three-storey building of two flats a floor (its building.json).
 const flats=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',`
@@ -51,7 +52,7 @@ class Element {
 function workspace(){
   const elements=new Map();
   const document={body:new Element(),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},createElement:()=>new Element(),addEventListener(){},querySelectorAll:()=>[]};
-  const context={document,window:{addEventListener(){}},console,parseReviewFile:async raw=>JSON.parse(raw),...labels,...program,...dimensions};
+  const context={document,window:{addEventListener(){}},console,parseReviewFile:async raw=>JSON.parse(raw),...labels,...program,...dimensions,...words};
   vm.createContext(context);
   const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
   vm.runInContext(source.replace(/^import .*;\s*$/gm,'').replace(/^export /gm,'')+`
