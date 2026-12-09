@@ -239,7 +239,9 @@ export function attachVoiceInput(box, { env = globalThis, lang = VOICE_LANG, aft
       failed = event?.error || 'unknown';
       if (failed === 'no-speech') stop(); else finish(r, true);
     };
-    r.onend = () => { if (recognition === r) finish(r); };
+    // asked to stop (the owner, Esc or a quiet spell): the words already seen in the box stay,
+    // even when the engine ends without finishing the phrase being said
+    r.onend = () => { if (recognition === r) finish(r, Boolean(stopping)); };
     try { r.start(); }
     catch { idle(); say(VOICE_WORDS.failed); return; }
     if (recognition !== r) return; // the engine ended at once
