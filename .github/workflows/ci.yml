@@ -1035,6 +1035,7 @@ jobs:
             tests/remediation/test_tap_gesture.mjs \
             tests/remediation/test_r4_viewers.mjs \
             tests/remediation/test_walk_start.mjs \
+            tests/remediation/test_voice_input.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \

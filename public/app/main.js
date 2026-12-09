@@ -31,6 +31,7 @@ import './ui/brief-reader.mjs';
 import './ui/file-names.mjs';
 import './ui/plan-upload.mjs';
 import './ui/photoreal.mjs';
+import './ui/voice-input.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */

@@ -20,6 +20,7 @@ import { listContextDetails, withContextDetails } from '../core/context-details.
 import { autoRoofLevels, carryAutoRoof, isRoofLevel, removeAutoRoof, restoreDefaultRoof, roofDisclosure, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { createTapTracker } from './tap-gesture.mjs';
 import { WALK_SPEED, walkEscape, walkHeading } from './walk-rules.mjs';
+import { attachVoiceInput } from './voice-input.mjs';
 import { createNorthMarker, planNorthDeg } from '../render/north-marker.mjs';
 import { buildingFileName, exportFileName } from './file-names.mjs';
 import { acsReconcileCamera, acsRecoverBlackViewport } from '../generated/pbr-bridge.js';
@@ -3709,6 +3710,9 @@ async function offerTracer(fileOrImg, info, why){
   };
 }
 document.getElementById('impFile').onchange=e=>{ if(e.target.files[0]) handleImport(e.target.files[0]); };
+// Launch goal «الكلام» (2026-12-09): the visitor speaks the description instead of typing it.
+// The browser writes the words into the box; nothing is read until «ابنِ» is pressed.
+attachVoiceInput(document.getElementById('descText'));
 
 /* ---- محرّر رسم الغرف فوق المخطط ---- */
 let trImg=null, trRooms=[], trStart=null, trView=1;

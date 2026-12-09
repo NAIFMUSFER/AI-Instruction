@@ -28,6 +28,8 @@
 //    hands focus on to the project bar (review 2026-11-30 #28);
 //  - «جرّب بدون حساب» stands beside «ابدأ مجانًا», the next Tab stop: it closes the
 //    card and puts the visitor in his own description field (round 4, G);
+//  - that description has «تكلّم بدل الكتابة» under it: what is said is written in the box,
+//    and nothing is sent anywhere (launch goal «الكلام», 2026-12-09);
 //  - the page carries a description and a share image, and the showcase files
 //    are plain pictures of a size a phone can load.
 const assert=require('node:assert/strict');
@@ -246,8 +248,34 @@ async function beforeTheLaunch(browser,size){
 
 // Round 4, G: a way in without an account, beside «ابدأ مجانًا». It closes the card and
 // opens the visitor's own description, with the focus in it, as «اكتب وصف مبناك» does.
+// Launch goal «الكلام» (2026-12-09): a stand-in for the browser's speech recognition, so the
+// visitor's microphone button can be pressed and words «heard» (window.__acsVoice.say / end).
+function fakeRecognition(){
+ class FakeRecognition{constructor(){window.__acsVoice.last=this;}start(){this.started=true;}stop(){this.onend?.();}}
+ window.__acsVoice={last:null,
+  say(text,final){const result=[{transcript:text}];result.isFinal=final;this.last?.onresult?.({results:[result]});},
+  end(){this.last?.onend?.();}};
+ window.SpeechRecognition=FakeRecognition;window.webkitSpeechRecognition=FakeRecognition;
+}
+async function speakTheDescription(page,size){
+ const box=page.locator('#descText'),voice=page.locator('#descTextVoice'),note=page.locator('#descTextVoiceNote');
+ assert.equal(await voice.textContent(),'🎤تكلّم بدل الكتابة',size.name+': the description has a microphone button');
+ // both read at once: the panel may still be scrolling the description into view
+ const [b,v]=await page.evaluate(()=>['descText','descTextVoice'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return {y:r.y,bottom:r.bottom,height:r.height};}));
+ assert.ok(v.y>=b.bottom-1&&v.height>=44,size.name+': it sits under the description, 44 px or more '+JSON.stringify([b,v]));
+ await G.press(page,size,'#descTextVoice');
+ assert.equal(await voice.getAttribute('aria-pressed'),'true');
+ assert.equal(await page.evaluate(()=>window.__acsVoice.last.lang),'ar-SA');
+ await page.evaluate(()=>{window.__acsVoice.say('فيلا من دورين على أرض ٢٠ في ٣٠',true);window.__acsVoice.end();});
+ assert.equal(await box.inputValue(),'فيلا من دورين على أرض ٢٠ في ٣٠',size.name+': what was said is written in the description');
+ assert.equal(await note.textContent(),'أُضيف كلامك إلى النص. راجعه قبل الإرسال.');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,size.name+': the page does not scroll sideways');
+ await box.fill('');
+}
+
 async function tryWithoutAccount(browser,size){
  const {context,backend}=await G.guestContext(browser,size,ORIGIN);
+ await context.addInitScript(fakeRecognition);
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  await page.locator('#guestIntro').waitFor({state:'visible'});
  const start=page.locator('#guestIntroStart'),tryIt=page.locator('#guestIntroTry');
@@ -259,9 +287,10 @@ async function tryWithoutAccount(browser,size){
  await page.waitForFunction(()=>document.activeElement?.id==='descText');
  assert.equal(await page.locator('#descText').isVisible(),true,size.name+': the description is open to write in');
  assert.equal(page.url(),ORIGIN+'/','no account page: the visitor stays on his own draft page');
+ await speakTheDescription(page,size);
  assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
  await context.close();
- console.log('PASS '+size.name+': «جرّب بدون حساب» closes the card and opens the visitor\'s description');
+ console.log('PASS '+size.name+': «جرّب بدون حساب» closes the card and opens the visitor\'s description, which can be spoken');
 }
 
 async function run(browser,size){

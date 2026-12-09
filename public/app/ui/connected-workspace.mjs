@@ -11,6 +11,7 @@ import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
+import {attachVoiceInput} from './voice-input.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -2844,6 +2845,9 @@ function mount(){
       ...(acked?{[grader.verdict==='rejected'?'acknowledge_grader_rejected':'acknowledge_grader_unfinished']:true}:{})},true);await renderState(data);step(4,{record:true});status(transcribed?TRANSCRIPTION.approved:'اعتُمد المخطط. اعرض المجسّم أو نزّل ملفاته.');}));
   $('cwLock').addEventListener('click',()=>run(async()=>{const data=await api({action:'set_room_lock',expected_head:state.head,room_ref:[selected.source.template,selected.source.room_id],locked:$('cwLock').dataset.locked!=='true'},true);await renderState(data);status('حُفظ القفل في نسخة جديدة.');}));
   $('cwChat').addEventListener('input',()=>{chatAskSkip=false;hideChatAsk();});
+  // Launch goal «الكلام» (2026-12-09): speak instead of typing, in the description and in the
+  // written edit. The browser writes the words into the box; nothing is sent until the owner presses send.
+  attachVoiceInput($('cwBrief'));attachVoiceInput($('cwChat'));
   $('cwChatForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
     if(pendingJob)throw new Error('تابع المهمة الحالية أولًا.');
     if(!state?.head||state.revision_id!==state.head)throw new Error('اختر آخر نسخة قبل التعديل.');

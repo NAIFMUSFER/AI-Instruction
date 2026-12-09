@@ -608,6 +608,16 @@ a:focus,button:focus,input:focus,select:focus,textarea:focus{outline-color:var(-
 #left #floors button.active{background:var(--ui-primary);color:var(--ui-on-primary);border-color:var(--ui-primary)}
 #left .filebtn{border-color:var(--ui-border-strong);color:var(--ui-link);font-size:14px}
 #left .filebtn:hover{border-color:var(--ui-primary);background:var(--ui-primary-soft)}
+/* Launch goal «الكلام» (2026-12-09): the microphone button under the description (ui/voice-input.mjs). */
+#left .acs-voice-row{display:flex;justify-content:flex-start;margin:8px 0 0}
+#left .acs-voice-button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border:1px solid var(--ui-border-strong);border-radius:999px;background:var(--ui-surface);color:var(--ui-text);font:inherit;font-size:15px;cursor:pointer}
+#left .acs-voice-button:hover{border-color:var(--ui-primary);background:var(--ui-primary-soft)}
+#left .acs-voice-button:focus-visible{outline:3px solid var(--ui-focus);outline-offset:2px}
+#left .acs-voice-button.is-listening{background:var(--ui-primary);border-color:var(--ui-primary);color:var(--ui-on-primary)}
+#left .acs-voice-icon{font-size:18px;line-height:1}
+#left .acs-voice-note{margin:6px 0 0;font-size:13px;line-height:1.6;color:var(--ui-text-2)}
+@media(prefers-reduced-motion:no-preference){#left .acs-voice-button.is-listening .acs-voice-icon{animation:acs-voice-pulse 1.2s ease-in-out infinite}}
+@keyframes acs-voice-pulse{50%{opacity:.45}}
 #left .cards .card{background:var(--ui-surface-2);border-color:var(--ui-border);color:var(--ui-text)}
 #left .cards .card:hover{border-color:var(--ui-primary);background:var(--ui-primary-soft)}
 #left .card b{color:var(--ui-text)}

@@ -41,12 +41,45 @@ async function newProject(page,name){
  assert.equal(await page.locator('#cwProject option:checked').textContent(),name);
 }
 
+// Launch goal «الكلام» (2026-12-09): a stand-in for the browser's speech recognition, so the
+// microphone button can be pressed and words «heard» (window.__acsVoice.say / end).
+function fakeRecognition(){
+ class FakeRecognition{constructor(){window.__acsVoice.last=this;window.__acsVoice.made++;}start(){this.started=true;}stop(){this.onend?.();}}
+ window.__acsVoice={made:0,last:null,
+  say(text,final){const result=[{transcript:text}];result.isFinal=final;this.last?.onresult?.({results:[result]});},
+  fail(code){this.last?.onerror?.({error:code});},end(){this.last?.onend?.();}};
+ // Chromium has its own (prefixed and, lately, plain): both names are the stand-in here
+ window.SpeechRecognition=FakeRecognition;window.webkitSpeechRecognition=FakeRecognition;
+}
+async function verifyDictation(page){
+ const brief=page.locator('#cwBrief'),voice=page.locator('#cwBriefVoice'),note=page.locator('#cwBriefVoiceNote');
+ assert.equal(await page.locator('#cwChatVoice').count(),1,'the written edit has its microphone too');
+ assert.equal(await voice.textContent(),'🎤تكلّم بدل الكتابة');
+ await voice.click();
+ assert.equal(await voice.getAttribute('aria-pressed'),'true');
+ assert.match(await note.textContent(),/أستمع/);
+ assert.equal(await page.evaluate(()=>window.__acsVoice.last.lang),'ar-SA');
+ await page.evaluate(()=>window.__acsVoice.say('فيلا من دورين',false));
+ assert.equal(await brief.inputValue(),'فيلا من دورين','what is being heard shows as it is said');
+ await page.evaluate(()=>{window.__acsVoice.say('فيلا من دورين على أرض ٢٠ في ٣٠',true);window.__acsVoice.end();});
+ assert.equal(await brief.inputValue(),'فيلا من دورين على أرض ٢٠ في ٣٠');
+ assert.equal(await voice.getAttribute('aria-pressed'),'false');
+ assert.equal(await note.textContent(),'أُضيف كلامك إلى النص. راجعه قبل الإرسال.');
+ // a refused microphone is said plainly, and the text already there stays
+ await voice.click();
+ await page.evaluate(()=>{window.__acsVoice.fail('not-allowed');window.__acsVoice.end();});
+ assert.equal(await brief.inputValue(),'فيلا من دورين على أرض ٢٠ في ٣٠');
+ assert.match(await note.textContent(),/لم يُسمح باستعمال الميكروفون/);
+ await brief.fill('');
+}
+
 async function verifyPromptStarters(page,port,width){
  await newProject(page,'تجربة وصف قابل للتعديل '+width);
  const brief=page.locator('#cwBrief'),start=id=>page.locator('[data-brief-starter="'+id+'"]');
  const generationCount=async()=>(await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation;
  const initialCount=await generationCount();
  assert.equal(await brief.inputValue(),'','a new account project starts without another project’s draft');
+ await verifyDictation(page);
  // Without the AI designer only the examples the quick generator makes are offered,
  // six at a time; «المزيد من الأمثلة» opens the rest in place (owner 2026-11-30).
  const offered=()=>page.locator('#cwBriefStarters [data-brief-starter]').evaluateAll(b=>b.filter(n=>!n.hidden).map(n=>n.dataset.briefStarter));
@@ -186,6 +219,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    let watchModel=false,unreadable=0,refuseLegacy=0;const modelRequests=[],gltfLayouts=[];
    const workspaceActions=[];
    const errors=[];page.on('pageerror',e=>{errors.push(e.message);pageErrors.push(e.message.slice(0,1000));if(pageErrors.length>12)pageErrors.shift();});
+   if(!limited)await page.addInitScript(fakeRecognition);
    if(noWebGL)await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return /webgl/i.test(type)?null:original.call(this,type,...args);};});
    // A poll still in flight when the case closes its context gets
    // 'Fetch response has been disposed' from route.fetch/fulfill. That is

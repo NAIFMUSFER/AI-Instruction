@@ -19,7 +19,7 @@
     # حماية من التأطير (clickjacking)
     X-Frame-Options = "DENY"
     # صلاحيات المتصفح: يُسمح بالكاميرا وتتبّع WebXR للواجهة نفسها فقط، والبقية معطّلة
-    Permissions-Policy = "camera=(self), xr-spatial-tracking=(self), fullscreen=(self), microphone=(), geolocation=(), payment=(), usb=()"
+    Permissions-Policy = "camera=(self), xr-spatial-tracking=(self), fullscreen=(self), microphone=(self), geolocation=(), payment=(), usb=()"
     # ── سياسة محتوى صارمة (F-11 · مُغلَق) ─────────────────────────────────
     # صارت ممكنة بعد F-09: لم يبقَ في public/index.html سطر جافاسكربت قابل
     # للتنفيذ ولا كتلة <style> ولا سمة style="…" واحدة. التطبيق كلّه ملفّات

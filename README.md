@@ -796,8 +796,9 @@ cross-origin canvas textures).
 Alongside it: `Cross-Origin-Opener-Policy: same-origin`,
 `Referrer-Policy: strict-origin-when-cross-origin`,
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and a
-`Permissions-Policy` allowing only camera, XR spatial tracking and fullscreen to
-`self` while disabling microphone, geolocation, payment and USB.
+`Permissions-Policy` allowing only camera, XR spatial tracking, fullscreen and the
+microphone (for dictation into the description and edit boxes, ui/voice-input.mjs) to
+`self` while disabling geolocation, payment and USB.
 
 ### Search-engine exposure
 
