@@ -37,6 +37,9 @@ async function showDesignerModel(...args){return (await viewerRoute()).showDesig
 // 2026-11-30, #3): acs_designer_workspace.read_plan cuts a PDF to the chosen page, and
 // purge_now deletes the files when the run ends; public/privacy.html says the same.
 export const PLAN_TO_PROVIDER='تُرسل الصفحة المختارة لكل دور إلى Anthropic (مزوّد الذكاء الاصطناعي) للتصميم: من ملف PDF الصفحة المختارة وحدها لا الملف كله، والصورة كما هي، وملف DXF كاملًا مع صورة الجزء المختار؛ وتُحذف من Anthropic بعد انتهاء التصميم.';
+// Audit PDPL-05: a design from the description alone said nothing of where it goes.
+// public/privacy.html (section 2) says the same: the session stays at the provider.
+export const BRIEF_TO_PROVIDER='يُرسل وصفك إلى Anthropic (مزوّد الذكاء الاصطناعي) ليصمّم منه، وتبقى جلسة التصميم (وصفك وما يكتبه المصمم) عند Anthropic.';
 
 const $ = id => document.getElementById(id);
 const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',program:'المتطلبات المقاسة',topology:'الترابط والفتحات',vertical_circulation:'محاذاة النوى بين الأدوار',warehouse_expansion_reserve:'حماية مساحة التوسّع المعلنة',regulatory_compliance:'الامتثال التنظيمي',structural_safety:'السلامة الإنشائية'};
@@ -1674,8 +1677,8 @@ async function designFull(){
   const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown),sent=stated.requirements.length?stated.brief:brief;
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length?await designHeld(sent,stated.requirements,source):null;
-  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' يستغرق عادةً من 15 إلى 30 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك، و'+BRIEF_KEPT_HERE);return;}
-  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من 15 إلى 30 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
+  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 15 إلى 30 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك، و'+BRIEF_KEPT_HERE);return;}
+  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 15 إلى 30 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(stated.requirements.length?{requirements:stated.requirements}:{})};
   beginJob(body.job_id,null,false,true);
@@ -1937,6 +1940,14 @@ async function reimportDesign(job){
 // they show, the data files (JSON) under «ملفات للمهندس». With ``origin`` (a saved design
 // version) its model opens in the viewer here and its report in the reader beside
 // the list; for a failed design (the failure card) every file downloads.
+// Audit SLC-03: the designer's files are a concept for study. The first download of
+// a design's files in this tab asks the member to say so, as approval does.
+const conceptSaid=new Set();
+const CONCEPT_FILES='ملفات هذا التصميم مبدئية للدراسة، وليست مخططات تنفيذ ولا ترخيص. قبل البناء أو التقديم لأي جهة يراجعها مهندس مرخّص ويعتمدها.';
+async function conceptFiles(job){
+  if(!conceptSaid.has(job)&&await confirmPaid(CONCEPT_FILES,'أفهم، نزّل الملف','ملفات تصميم مبدئي'))conceptSaid.add(job);
+  return conceptSaid.has(job);
+}
 function fileButtons(list,job,files,origin=null){
   const engineer=engineerIds();
   const named=files.filter(f=>DESIGN_FILES[f.filename]&&(engineer||!isEngineerFile(f.filename))).sort((a,b)=>Object.keys(DESIGN_FILES).indexOf(a.filename)-Object.keys(DESIGN_FILES).indexOf(b.filename));
@@ -1945,7 +1956,7 @@ function fileButtons(list,job,files,origin=null){
   const fetchFile=async f=>api({action:'designer_file',job_id:job,file_id:f.file_id});
   // Saved as «ACS-<project>-V1-designer-plans.pdf» (L3-15): the project, the designer's
   // version, and «designer», apart from the approved set of step ٤.
-  const save=async f=>{const d=await fetchFile(f);const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':/\.json$/i.test(d.name)?'application/json':'application/octet-stream';
+  const save=async f=>{if(!await conceptFiles(job)){status('لم يُنزَّل الملف.');return;}const d=await fetchFile(f);const type=/\.pdf$/i.test(d.name)?'application/pdf':/\.png$/i.test(d.name)?'image/png':/\.json$/i.test(d.name)?'application/json':'application/octet-stream';
     const name=designerFileName({name:d.name,version:origin?.version??null,project:fileProject()});download(bytes64(d.data_base64),name,type);status('نُزّل الملف '+name+'.');};
   for(const f of [...named,...images]){
     const image=/\.png$/i.test(f.filename||'');
@@ -2707,10 +2718,10 @@ function mount(){
   if(root)return;
   root=el('section',null,document.body);root.id='designWorkspace';root.setAttribute('aria-label','مساحة تصميم المشروع');
   root.innerHTML=`
-  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو البناء</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="حذف المشروع أو الحساب" title="حذف المشروع أو الحساب">⋯</button></div></header>
+  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو البناء</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="بياناتك: نسخة منها أو حذفها" title="بياناتك: نسخة منها أو حذفها">⋯</button></div></header>
   <p id="cwLoading" class="cw-loading-note" role="status">جارٍ فتح مشروعك ونسخه المحفوظة…</p>
   <form id="cwNewProjectForm" hidden class="cw-card"><label for="cwProjectName">اسم المشروع الجديد</label><input id="cwProjectName" maxlength="200" required><div class="cw-actions"><button type="submit" data-mutate class="cw-primary" aria-describedby="cwNewProjectWhy">إنشاء المشروع</button><button id="cwCancelProject" type="button">إلغاء</button></div><p id="cwNewProjectWhy" class="cw-muted" role="status" hidden></p></form>
-  <section id="cwSettings" hidden class="cw-card cw-settings" aria-labelledby="cwSettingsTitle"><h2 id="cwSettingsTitle">حذف المشروع أو الحساب</h2><p class="cw-muted">لا شيء يُحذف إلا بعد تأكيدك في الخانة الخاصة به.</p>
+  <section id="cwSettings" hidden class="cw-card cw-settings" aria-labelledby="cwSettingsTitle"><h2 id="cwSettingsTitle">بياناتك: نسخة منها أو حذفها</h2><div><h3>نسخة من بياناتك</h3><p class="cw-muted">ملف واحد بحسابك ومشاريعك ونسخها واعتماداتها. الملفات المرفوعة والرسومات والصور تُنزَّل من صفحة كل مشروع.</p><button id="cwExportData" type="button">نزّل نسخة من بياناتي</button></div><p class="cw-muted">لا شيء يُحذف إلا بعد تأكيدك في الخانة الخاصة به.</p>
   <p id="cwSharedProject" class="cw-muted" hidden>هذا المشروع شاركه معك مالكه، فلا يحذفه إلا هو.</p>
   <div class="cw-danger-zone" id="cwDeleteProjectZone"><h3>حذف هذا المشروع</h3><p class="cw-muted">يُحذف المشروع <strong id="cwDeleteProjectName"></strong> بكل نسخه واعتماداته وملفاته المرفوعة نهائيًا، ولا يمكن استرجاعه.</p>
   <label class="cw-check"><input type="checkbox" id="cwDeleteProjectConfirm"> أفهم أن حذف المشروع نهائي</label><button id="cwDeleteProject" type="button" class="cw-danger" disabled>احذف المشروع نهائيًا</button></div>
@@ -2976,6 +2987,21 @@ function mount(){
     await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'delete_account',confirm:'delete-my-account'},s.access_token);
     leaveWorkspace();window.ACS_AUTH.clearSession?.();
     location.replace('/?signin=1&account_deleted=1');}));
+  // Audit PDPL-04: a copy of the member's data, the account and then each owned
+  // project a few versions at a time (acs_auth_gateway._export_project), in one file.
+  $('cwExportData').addEventListener('click',()=>run(async()=>{
+    const ask=async body=>{const s=await window.ACS_AUTH.freshSession();if(!s)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة.');
+      return window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'export',...body},s.access_token,60000);};
+    status('جارٍ تجهيز نسخة بياناتك…');
+    const copy=await ask({});delete copy.ok;copy.exported_at=new Date().toISOString();
+    for(const [i,p] of copy.projects.entries()){
+      status('جارٍ تجهيز نسخة بياناتك: المشروع '+(i+1)+' من '+copy.projects.length+'…');p.versions=[];
+      for(let offset=0;offset!=null;){const part=await ask({project_id:p.id,offset});
+        if(!offset)for(const k of ['project','approvals','uploads','jobs','pictures','members'])p[k==='project'?'details':k]=part[k];
+        p.versions.push(...part.versions);offset=part.next_offset;}
+    }
+    download(JSON.stringify(copy,null,1),'ACS-نسخة-بياناتي-'+copy.exported_at.slice(0,10)+'.json','application/json');
+    status('نُزّلت نسخة بياناتك: '+copy.projects.length+' مشروع.');}));
   $('cwProject').addEventListener('change',()=>{revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;try{localStorage.setItem('acs_project_v1',JSON.stringify({id:$('cwProject').value}));}catch(e){}location.reload();});
   $('cwNewProjectForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const s=await window.ACS_AUTH.freshSession();const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:$('cwProjectName').value},s.access_token);localStorage.setItem('acs_project_v1',JSON.stringify(data.projects[0]));location.reload();});});
 }
