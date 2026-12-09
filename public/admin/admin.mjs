@@ -253,7 +253,7 @@ function renderAnthropic(a) {
   }
   for (const e of a.errors || []) {
     const p = notice(e.message || "تعذّر قراءة تقرير التكلفة.");
-    if (e.code === "ADMIN_KEY_MISSING" || e.code === "ADMIN_KEY_REJECTED") p.append(" ", outLink("إنشاء مفتاح Admin ↗", a.admin_keys_url));
+    if (e.code === "ADMIN_KEY_MISSING" || e.code === "ADMIN_KEY_REJECTED" || e.code === "ADMIN_COST_UNAVAILABLE") p.append(" ", outLink("إنشاء مفتاح Admin ↗", a.admin_keys_url));
     if (e.code === "ADMIN_COST_UNAVAILABLE") p.append(" ", outLink("إعدادات المنظمة ↗", a.org_settings_url));
     nodes.push(p);
   }

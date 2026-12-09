@@ -124,9 +124,9 @@ _ANALYTICS = {"missing_until": None}
 COST_MESSAGES = {
     "ADMIN_KEY_MISSING": "مفتاح المدير غير مضبوط: أنشئ مفتاح Admin في Claude Console ثم أضفه في Render باسم ACS_ANTHROPIC_ADMIN_KEY.",
     "ADMIN_KEY_REJECTED": "رفضت Anthropic مفتاح المدير. أنشئ مفتاح Admin جديدًا في Claude Console وضعه في Render.",
-    "ADMIN_COST_UNAVAILABLE": ("ردّت Anthropic بأن تقريري التكلفة (الجديد واليومي القديم) غير موجودين لهذا المفتاح. "
-                               "تأكد أن المفتاح لمنظمة في Claude Console (نطاقه المنظمة لا مساحة عمل)، "
-                               "وإن كان حسابك فرديًا فأنشئ منظمة من إعدادات المنظمة."),
+    "ADMIN_COST_UNAVAILABLE": ("ردّت Anthropic بأن تقريري التكلفة (الجديد واليومي القديم) غير متاحين لهذا المفتاح. "
+                               "الأضمن مفتاح Admin تنشئه من صفحة Admin keys في Claude Console (يبدأ بـ sk-ant-admin01-) "
+                               "وتضعه في Render باسم ACS_ANTHROPIC_ADMIN_KEY، وإن كان حسابك فرديًا فأنشئ منظمة من إعدادات المنظمة أولًا."),
     "ADMIN_COST_BUSY": "خدمة التقارير في Anthropic مشغولة الآن. حاول بعد دقيقة.",
     "ADMIN_COST_UPSTREAM": "تعذّر قراءة تقرير التكلفة من Anthropic. حاول لاحقًا.",
     "ADMIN_COST_UNREACHABLE": "تعذّر الوصول إلى Anthropic. حاول لاحقًا.",
