@@ -548,9 +548,12 @@ function syncRunning(){
   $('cwReviewRunningTitle').textContent=design?'التصميم الكامل جارٍ':'جارٍ إعداد المخطط';
   $('cwReviewRunningText').textContent=design?'تظهر هنا مراجعة التصميم عند اكتماله؛ يستغرق عادةً من 15 إلى 30 دقيقة.':'تظهر هنا مراجعة المخطط عند اكتمال المهمة.';
 }
+// Audit BE-03: the reference the server logged a refusal or failure under is shown
+// with it, so a member can quote it and the operator finds that exact line.
+const withReference=(text,e)=>typeof e?.requestId==='string'&&/^[A-Za-z0-9_-]{4,64}$/.test(e.requestId)?text+' (رقم المرجع: '+e.requestId+')':text;
 function safeError(e) {
   const friendly={APPROVAL_REQUIRED:'اعتمد النسخة المختارة قبل التحويل والتصدير.',DOWNSTREAM_GEOMETRY_NOT_SPECIFIED:'تنقص بعض عناصر هذه النسخة قيمٌ يحتاجها المجسّم (مادة الباب، جلسة النافذة، اسم قطعة الأثاث ومادتها، أو موضع العنصر وأبعاده). اضغط «إكمال قيم المجسّم» لنحفظ نسخة جديدة تُكمَل فيها القيم الناقصة للأبواب والنوافذ والأثاث والعناصر بقيم افتراضية معلنة، وتُزال العناصر الناقصة التي لا أبعاد لها، ثم اعتمدها واعرض المجسّم.',DOWNSTREAM_PROVENANCE_NOT_SPECIFIED:'بعض عناصر هذه النسخة بلا معرّف ثابت، فلا يُبنى منها المجسّم. اطلب تصميمًا جديدًا أو تواصل مع الدعم لإصلاح النسخة.',DOWNSTREAM_GEOMETRY_INVALID:'توجد أبعاد غير صالحة للتحويل إلى 3D. راجع العناصر وعدّلها في نسخة جديدة.',STALE_REVISION:'وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد العملية.',LOCK_VIOLATION:'هذا التعديل يمس عنصرًا مقفلًا. عدّل الطلب أو ألغِ قفله أولًا.'};
-  status(friendly[e?.code]||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),true);
+  status(withReference(friendly[e?.code]||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true);
   // Owner 2026-11-29: the way out of that refusal is one press, not a chat request.
   if(e?.code==='DOWNSTREAM_GEOMETRY_NOT_SPECIFIED'&&$('cwCompleteOpenings'))$('cwCompleteOpenings').hidden=false;
 }
@@ -1571,11 +1574,24 @@ function chatConfirmText(){
 // checks the request before it saves one), so nothing is pending. A network loss,
 // a timeout (408 included) or a 5xx may have left a job, which the owner follows instead.
 const refusedByServer=e=>Number.isInteger(e?.status)&&e.status>=400&&e.status<500&&e.status!==408&&typeof e?.code==='string'&&!!e.code;
-function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ '+what+'، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.'){
+// Audit UXD-02: a start refused because this project already runs a job (begun in
+// another tab or on another device) follows that job here instead of only saying so.
+const RUNNING_REFUSALS=new Set(['GENERATION_IN_PROGRESS','DESIGNER_IN_PROGRESS']);
+async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ '+what+'، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.'){
   stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(err){}
   $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
+  if(RUNNING_REFUSALS.has(e.code)){
+    try{
+      dropSharedState();await refresh(null,true);
+      if(followRunning()){
+        status((state?.running_job?.design===true?'يجري الآن تصميم كامل لهذا المشروع':'تجري الآن مهمة لهذا المشروع')
+          +' بدأت من صفحة أو جهاز آخر، فلم يُرسل طلبك ولم يُحتسب عليك شيء. نتابعها هنا الآن، وتظهر نتيجتها في هذه الصفحة.');
+        schedulePoll(0);return;
+      }
+    }catch(err){}
+  }
   if(e.code.startsWith('PLOT_'))backToPlot();
-  status(ownerMessage(e.code,e.message,'رفض الخادم الطلب.')+outcome,true);
+  status(withReference(ownerMessage(e.code,e.message,'رفض الخادم الطلب.')+outcome,e),true);
 }
 async function generation(option) {
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
@@ -1598,7 +1614,7 @@ async function generation(option) {
   setBusy(true);$('cwRecoverJob').hidden=false;status(read?read.sent:'جارٍ إرسال البديل '+option+' وحفظ رقم المهمة…');
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){refusedGeneration(e);return;}throw e;}
+    try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e);return;}throw e;}
     await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
@@ -1666,7 +1682,7 @@ async function designFull(){
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');revealProgress();
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، و'+BRIEF_KEPT_HERE);return;}throw e;}
+    try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، و'+BRIEF_KEPT_HERE);return;}throw e;}
     await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
@@ -2907,7 +2923,7 @@ function mount(){
     const body={action:'chat_edit',job_id:crypto.randomUUID(),expected_head:state.head,notes:[{text}],confirmed:true,max_provider_calls:CHAT_CALLS};
     beginJob(body.job_id,null,false,false,'chat_edit');
     $('cwRecoverJob').hidden=false;setBusy(true);status('جارٍ إرسال طلب التعديل…');
-    try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
+    try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){await refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
     catch(err){progressPhase('UNKNOWN');status('لم يصل تأكيد طلب التعديل. تابع المهمة قبل إرسال طلب آخر. '+ownerMessage(err?.code,err?.message,''),true);}
   });});
   $('cwSelection').addEventListener('submit',e=>{e.preventDefault();run(async()=>{if(!$('cwEditApprovalNotice').hidden&&!$('cwEditApprovalConfirm').checked)throw new Error('أكد إنشاء مسودة جديدة قبل تعديل النسخة المعتمدة.');const data=await api({action:'edit_geometry',expected_head:state.head,room_ref:[selected.source.template,selected.source.room_id],rect:editedRect()});await renderState(data);
@@ -3045,6 +3061,18 @@ async function start(){
   listGenerated();
   await openPendingExample();
 }
+// Audit UXD-02: another tab of this browser started this project's job (its key is
+// this account and project); this tab follows it, so its edits wait too. When that
+// tab clears the key at the end, this one asks for the outcome at once.
+window.addEventListener('storage',event=>{
+  if(!root||root.hidden||!state||starting||event.key!==jobKey())return;
+  let saved=null;try{saved=JSON.parse(event.newValue||'null');}catch(error){}
+  if(typeof saved?.jobId==='string'&&saved.jobId){
+    if(pendingJob)return;
+    beginJob(saved.jobId,saved);$('cwRecoverJob').hidden=false;setBusy(false);
+    status('بدأت مهمة لهذا المشروع من صفحة أخرى؛ نتابعها هنا أيضًا.');schedulePoll(0);
+  }else if(pendingJob)pollNow();
+});
 window.addEventListener('storage',event=>{
   if(event.key!=='acs_supabase_session_v1'||!root)return;
   let nextUser=null;try{nextUser=JSON.parse(event.newValue||'null')?.user?.id;}catch(error){}

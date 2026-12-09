@@ -29,6 +29,13 @@ import acs_plan_session as SESSION
 from acs_plan_review import PlanError, canonical
 
 
+def _plan_log():
+    """acs_logging.LOG, imported when a line is written: the image checks this module's
+    imports before acs_logging is copied in (Dockerfile, import-boundary RUN)."""
+    from acs_logging import LOG
+    return LOG
+
+
 MAX_BODY_BYTES = 128 * 1024
 _ROUTE_PREFIX = "/v1/projects/"
 _ROUTE_SUFFIX = "/plan/commands"
@@ -122,6 +129,17 @@ async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError) -> None:
         },
     )
 
+
+
+def _log_command_refusal(scope: dict[str, Any], project_id: Any, action: Any, code: Any, status: int) -> None:
+    """One line per refused or failed plan command (approve, restore, review, locks).
+    Audit BE-03: these refusals left only the access line, so a failed approval
+    could not be traced from the reference the page shows. Same levels as the
+    workspace's own refusal line (acs_workspace_http._log_refusal)."""
+    level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
+    getattr(_plan_log(), level)("plan_command_refused", request_id=_request_id(scope),
+                        action=action[:40] if isinstance(action, str) else None,
+                        project=str(project_id or "")[:8] or None, error_code=str(code)[:80], status=status)
 
 def _project_from_path(path: Any) -> tuple[bool, str | None]:
     if not isinstance(path, str):
@@ -257,13 +275,20 @@ class PlanCommandMiddleware:
                     verifier=BRIDGE.existing_geometry_verifier,
                 )
         except E.AcsApiError as exc:
+            _log_command_refusal(scope, project_id, locals().get("action"), exc.code, exc.status)
             return await _send_json(scope, send, exc.status, exc.envelope(_request_id(scope)))
         except PlanError as exc:
+            code = str(getattr(exc, "code", "INVALID_PLAN_COMMAND") or "INVALID_PLAN_COMMAND")
+            _log_command_refusal(scope, project_id, locals().get("action"), code, _error_status(code))
             return await _send_plan_error(scope, send, exc)
-        except Exception:
+        except Exception as exc:
             # Do not reflect transport/provider/database exception details or
-            # credentials. The host log/envelope layer may record only its own
-            # request identifier around this opaque internal failure.
+            # credentials. The log line carries only the exception class and
+            # where it was raised (acs_logging), under the request id the page shows.
+            act = locals().get("action")
+            _plan_log().exception("plan_command_failed", exc, request_id=_request_id(scope),
+                          action=act[:40] if isinstance(act, str) else None,
+                          project=str(project_id or "")[:8] or None)
             return await _send_json(
                 scope,
                 send,

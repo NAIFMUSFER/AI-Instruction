@@ -480,9 +480,14 @@ async function refusals(page){
  const refused=async(stage,code,message)=>{
   const count=(await sessions()).length;
   const response=await confirmDesign(page);
-  assert.equal((await response.json()).error?.code,code,stage);
+  const answer=await response.json();
+  assert.equal(answer.error?.code,code,stage);
   await statusHas(page,message);
-  assert.equal(await page.locator('#cwStatus').textContent(),message+SAVED_AS_IS,stage);
+  // Audit BE-03: the refusal ends with the reference the server logged it under.
+  const said=await page.locator('#cwStatus').textContent();
+  const reference=answer.error?.request_id||response.headers()['x-request-id'];
+  assert.match(reference||'',/^[A-Za-z0-9_-]{4,64}$/,stage+': the server names its reference');
+  assert.equal(said,message+SAVED_AS_IS+' (رقم المرجع: '+reference+')',stage);
   assert.equal((await sessions()).length,count,stage+': no session is opened');
   await kept(stage);
  };

@@ -154,5 +154,82 @@ class RefusalsAreLogged(unittest.TestCase):
         self.assertEqual(source.count("_log_legacy_layout("), 2, "written for the legacy request alone")
 
 
+class PlanCommandRefusalsAreLogged(unittest.TestCase):
+    """Audit BE-03: approve, restore, review and the lock commands go through the
+    plan-command route, whose refusals and failures wrote no line of their own."""
+
+    PROJECT = "11111111-1111-4111-8111-111111111111"
+
+    def _run(self, failure):
+        import acs_plan_http as HTTP
+        from acs_plan_review import PlanError  # noqa: F401  (raised by the cases)
+
+        async def authorize(sc, send):
+            sc.setdefault("state", {})["authenticated_user_id"] = "22222222-2222-4222-8222-222222222222"
+            return True
+
+        def execute(*args, **kwargs):
+            raise failure
+
+        body = json.dumps({"action": "approve", "revision_id": "r1"}).encode("utf-8")
+
+        async def receive():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        sent = []
+
+        async def send(message):
+            sent.append(message)
+
+        async def fallback(sc, rc, sd):
+            raise AssertionError("not reached")
+
+        sc = {"type": "http", "method": "POST", "path": "/v1/projects/" + self.PROJECT + "/plan/commands",
+              "headers": [(b"authorization", b"Bearer t")], "query_string": b"", "state": {}}
+        stream = io.StringIO()
+        with patch.object(HTTP.AUTH, "authorize_asgi", authorize), \
+             patch.object(HTTP.SESSION, "authenticated_supabase_plan_store", lambda sc: object()), \
+             patch.object(HTTP.PERSIST, "execute_persisted_plan_command", execute), \
+             patch.object(LOGGING.LOG, "_stream", stream):
+            asyncio.run(HTTP.PlanCommandMiddleware(fallback)(sc, receive, send))
+        status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+        payload = json.loads(b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body"))
+        return status, payload, [json.loads(x) for x in stream.getvalue().splitlines()]
+
+    def test_a_refusal_writes_one_line_under_the_reference_the_page_shows(self):
+        from acs_plan_review import PlanError
+        for code, level, status in (("STALE_REVISION", "info", 409), ("APPROVAL_REQUIRED", "info", None),
+                                    ("STORE_UNAVAILABLE", "error", None)):
+            got, payload, lines = self._run(PlanError(code, "x"))
+            if status:
+                self.assertEqual(got, status)
+            self.assertEqual(len(lines), 1, code)
+            line = lines[0]
+            self.assertEqual((line["event"], line["error_code"], line["action"], line["project"], line["status"]),
+                             ("plan_command_refused", code, "approve", self.PROJECT[:8], got))
+            self.assertEqual(line["level"], "error" if got >= 500 else "warn" if got in (401, 403, 409, 429) else "info")
+            self.assertEqual(line["request_id"], payload["error"]["request_id"], "the line carries the page's reference")
+            self.assertTrue(payload["error"]["request_id"].startswith("req_"))
+
+    def test_an_unexpected_failure_is_logged_with_its_class_and_never_its_text(self):
+        status, payload, lines = self._run(RuntimeError("postgres://user:hunter2@db/x"))
+        self.assertEqual(status, 500)
+        self.assertEqual(payload["error"]["code"], "PLAN_COMMAND_INTERNAL")
+        self.assertEqual(len(lines), 1)
+        line = lines[0]
+        self.assertEqual((line["level"], line["event"], line["action"], line["project"]),
+                         ("error", "plan_command_failed", "approve", self.PROJECT[:8]))
+        self.assertEqual(line["request_id"], payload["error"]["request_id"])
+        self.assertNotIn("hunter2", json.dumps(lines) + json.dumps(payload))
+
+    def test_the_workspace_failure_answer_carries_its_reference_too(self):
+        source = (ROOT / "acs_workspace_http.py").read_text(encoding="utf-8")
+        self.assertIn('"code": "WORKSPACE_UNAVAILABLE"', source)
+        start = source.index('"code": "WORKSPACE_UNAVAILABLE"')
+        self.assertIn('"request_id": HTTP._request_id(scope)', source[start:start + 300])
+        guard = (ROOT / "public" / "app" / "boot" / "engine-guard.js").read_text(encoding="utf-8")
+        self.assertIn('if(typeof rid==="string"&&/^[A-Za-z0-9_-]{4,64}$/.test(rid))failed.requestId=rid;', guard)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

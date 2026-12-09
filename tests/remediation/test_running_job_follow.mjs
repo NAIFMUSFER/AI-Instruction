@@ -69,3 +69,36 @@ const JOB='3cd9ccbe-2bd5-4d8c-9749-042099a2eeb1';
   assert.equal(later.begun[0].saved.design,false);
   console.log('PASS: nothing is followed without a running job, and a bad start time falls back to now');
 }
+{
+  // Audit UXD-02: a design started in another tab of this browser stores its job
+  // under this account and project's key; this tab follows it at once (its edits
+  // wait too), and asks for the outcome as soon as that tab clears the key.
+  const lStart=source.indexOf("window.addEventListener('storage',event=>{\n  if(!root||root.hidden||!state||starting||event.key!==jobKey())return;");
+  const lEnd=source.indexOf('\n});\n',lStart)+5;
+  assert.ok(lStart>0&&lEnd>lStart,'the job-key listener is found');
+  const tab=({pending=null,shown=true,known=true}={})=>{
+    const t={begun:[],polls:[],now:0,statuses:[],busy:[]},listeners=[];
+    const context=vm.createContext({JSON,jobKey:()=>'acs_plan_job:u1:p1',root:{hidden:!shown},state:known?{head:'R1'}:null,starting:false,pendingJob:pending,
+      window:{addEventListener:(type,fn)=>listeners.push([type,fn])},
+      beginJob(id,saved){t.begun.push([id,saved.design]);context.pendingJob=id;},
+      $:()=>({hidden:true}),setBusy:on=>t.busy.push(on),status:text=>t.statuses.push(text),
+      schedulePoll:delay=>t.polls.push(delay),pollNow:()=>{t.now++;}});
+    vm.runInContext(source.slice(lStart,lEnd),context);
+    assert.equal(listeners.length,1);assert.equal(listeners[0][0],'storage');
+    return {t,fire:(key,value)=>listeners[0][1]({key,newValue:value==null?null:JSON.stringify(value)}),context};
+  };
+  const saved={jobId:JOB,startedAt:1765300000000,fromSubmission:true,read:false,design:true,kind:'design'};
+  const a=tab();a.fire('acs_plan_job:u1:p1',saved);
+  assert.deepEqual(a.t.begun,[[JOB,true]],'the other tab\'s design is followed here');
+  assert.deepEqual(a.t.polls,[0],'its state is asked at once');
+  assert.ok(a.t.statuses[0].includes('من صفحة أخرى'));
+  a.fire('acs_plan_job:u1:p1',null);
+  assert.equal(a.t.now,1,'the other tab cleared the key: the outcome is asked at once');
+  const other=tab();other.fire('acs_plan_job:u1:p2',saved);other.fire('acs_supabase_session_v1',saved);
+  assert.deepEqual(other.t.begun,[],'another project\'s job, or another key, is not followed');
+  const busy=tab({pending:'mine'});busy.fire('acs_plan_job:u1:p1',saved);
+  assert.deepEqual(busy.t.begun,[],'a tab already following a job keeps it');
+  for(const quiet of [tab({shown:false}),tab({known:false})]){quiet.fire('acs_plan_job:u1:p1',saved);assert.deepEqual(quiet.t.begun,[]);}
+  const idle=tab();idle.fire('acs_plan_job:u1:p1',null);assert.equal(idle.t.now,0,'nothing to ask when nothing is followed');
+  console.log('PASS: a job started in another tab of this browser is followed here, and its end is asked at once');
+}

@@ -16,7 +16,7 @@ async function check(name,body){try{await body();console.log('PASS: '+name);}cat
 // ── Rule 5: «إرسال التعديل» asks first, with the edit's cost ──────────────────
 await check('Rule 5: the written edit asks first, with its cost',async()=>{
   const ctx=vm.createContext({});
-  vm.runInContext(slice('const requestsText=','function refusedGeneration(')+';globalThis.t={chatConfirmText,FREE_TRIAL,CHAT_CALLS};',ctx);
+  vm.runInContext(slice('const requestsText=','const RUNNING_REFUSALS=')+';globalThis.t={chatConfirmText,FREE_TRIAL,CHAT_CALLS};',ctx);
   const text=ctx.t.chatConfirmText();
   ok(text.includes('التكلفة: حتى 3 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية')&&!text.includes('رصيد'),text);
   ok(text.includes('نسخة جديدة (مسودة)')&&text.includes('مقاس مقترح'),'what it does and what happens when a size does not fit: '+text);

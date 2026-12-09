@@ -104,6 +104,32 @@ class PublishedWorkflowTests(unittest.TestCase):
         self.assertNotIn("workflow_dispatch", self.workflow)
         self.assertNotIn("continue-on-error", self.workflow)
 
+    def test_a_failed_check_after_ci_on_main_reaches_the_owner(self):
+        """Audit TC-02: the post-merge check failed silently. Its failure opens one
+        acs-deploy-check issue (or comments on the open one); a later pass closes it.
+        Read as text: the published lane's Python has no YAML package."""
+        jobs = self.workflow[self.workflow.index("\njobs:\n"):]
+        start = jobs.index("\n  report-published-check:\n")
+        check, report = jobs[:start], jobs[start:]
+        self.assertNotRegex(report[1:], r"\n  [a-z][a-z-]*:\n", "the reporting job is the last one")
+        self.assertIn("\n    needs: published-public-journey\n", report)
+        condition = report.split("\n    if: >-\n", 1)[1].split("\n    runs-on:", 1)[0]
+        for needle in ("always()", "github.event_name == 'workflow_run'",
+                       "needs.published-public-journey.result == 'failure'",
+                       "needs.published-public-journey.result == 'success'"):
+            self.assertIn(needle, condition)
+        self.assertNotIn("cancelled", condition, "a run cancelled by a newer merge alerts nobody")
+        self.assertIn("\n    permissions:\n      contents: read\n      issues: write\n    env:", report)
+        self.assertRegex(self.workflow, r"\npermissions:\n  contents: read\n\n",
+                         "only the reporting job may write issues")
+        self.assertNotIn("issues: write", self.workflow.replace(report, ""))
+        self.assertNotIn("\n    permissions:", check)
+        self.assertNotIn("uses:", report, "no third-party action holds the token")
+        for needle in ("--label acs-deploy-check", 'gh issue comment "$open"', 'gh issue close "$open"',
+                       'if [ "$RESULT" = "failure" ]'):
+            self.assertIn(needle, report)
+        self.assertNotIn("acs-alert", report, "the uptime check closes acs-alert issues on its own")
+
 class PublishedRevisionTests(unittest.TestCase):
     def test_stamped_identity_and_verified_backend_required(self):
         source = (ROOT / "public/app/boot/build-info.js").read_text()
