@@ -30,6 +30,13 @@ BEDROOM_UNAMBIGUOUS_M2 = 45.0  # no single bedroom is this large: several rooms 
 # bedroom; shrinking it as told left its door on a gap. A Saudi villa's master bedroom is
 # commonly 30-40 m² clear (GM decision): a master is told only above this, and never to split.
 MASTER_BEDROOM_MAX_M2 = 40.0
+# Live re-verify 2026-12-09 (N11): a quick generation drew the master bedroom 3.30 x 2.80 m
+# (9.2 m² clear) beside bedrooms of 14 m² and a fourth bedroom of 2.80 x 2.80 m (7.8 m²),
+# and the review said «لا توجد ملاحظات». Both are advisory notes, never a block: the
+# smallest bedroom a bed, a wardrobe and the way round them fit in, and a master bedroom
+# smaller than another bedroom by more than MASTER_SMALLER_TOL_M2.
+BEDROOM_MIN_M2 = 9.0           # assumption, not a regulation
+MASTER_SMALLER_TOL_M2 = 0.5
 _MASTER = re.compile(r'ماستر|رئيسي|master|principal')
 WINDOW_RUN_M = 0.9             # assumption: exterior wall run long enough for a window
 EPS = 1e-4
@@ -361,6 +368,37 @@ def _fmt(value):
     return P._fmt(value)
 
 
+def _small_bedrooms(building, templates, first, rooms, merged, sizes, wall_t):
+    """Advisory findings: a bedroom under BEDROOM_MIN_M2 clear, and a master bedroom
+    smaller than another bedroom of the dwelling (N11). A size the owner stated is never
+    called small, nor compared."""
+    out, sized = [], []
+    for t in templates:
+        for room in rooms[t]:
+            if id(room) in merged or role(room) not in BED_ROLES:
+                continue
+            mine = owner_sized(room, sizes, wall_t)
+            area = _clear_area(building, room)
+            sized.append((t, room, area, mine))
+            if not mine and area < BEDROOM_MIN_M2 - EPS:
+                out.append(_finding('VILLA_BEDROOM_SMALL', '', _label(t, room) + 'غرفة نوم مساحتها الصافية '
+                    + _fmt(area) + ' م²، أصغر من ' + _fmt(BEDROOM_MIN_M2) + ' م² المفترضة حدًّا أدنى لغرفة نوم '
+                    '(سرير وخزانة وممر حولهما). كبّرها على حساب الممر أو غرفة مجاورة. (' + _floor_name(first[t]) + ')',
+                    t, room))
+    masters = [x for x in sized if master(x[1])]
+    others = [x for x in sized if not master(x[1])]
+    if len(masters) == 1 and others and not masters[0][3]:
+        t, room, area, _ = masters[0]
+        t2, big, big_area, big_sized = max(others, key=lambda x: x[2])
+        if not big_sized and big_area > area + MASTER_SMALLER_TOL_M2:
+            where = '' if first[t2] == first[t] else ' في ' + _floor_name(first[t2])
+            out.append(_finding('VILLA_MASTER_SMALLER', '', _label(t, room) + 'مساحتها الصافية ' + _fmt(area)
+                + ' م²، أصغر من «' + _name(big) + '» (' + _fmt(big_area) + ' م²' + where + '). '
+                'المعتاد أن تكون غرفة النوم الرئيسية أكبر غرف النوم: كبّرها، أو اجعل الغرفة الأكبر هي الرئيسية '
+                'وانقل إليها حمامها الخاص. (' + _floor_name(first[t]) + ')', t, room))
+    return out
+
+
 # ── review ───────────────────────────────────────────────────────────────────
 def check(building, brief, requirements, plot=None):
     """(blocking, advisory) livability findings for one villa or house.
@@ -410,6 +448,8 @@ def check(building, brief, requirements, plot=None):
                 + ' م²، أكبر من ' + _fmt(limit) + (' م² المعتادة لغرفة النوم الرئيسية. صغّرها' if main else
                 ' م² المفترضة لغرفة نوم واحدة. قسّمها إلى غرف أو صغّرها')
                 + separate + '. (' + _floor_name(first[t]) + ')', t, room))
+    for item in _small_bedrooms(building, templates, first, rooms, merged, sizes, wall_t):
+        add(False, item)
     baths = {t: [r for r in rooms[t] if role(r) in BATH_ROLES] for t in templates}
     beds = {t: [r for r in rooms[t] if role(r) in BED_ROLES] for t in templates}
     if not any(baths.values()):
