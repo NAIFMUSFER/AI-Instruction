@@ -1083,11 +1083,67 @@ def _size_candidates(rect, target_m2, target_m=None):
     return rects
 
 
+REACH_CORRIDOR_ROLES = ('corridor', 'landing', 'lobby', 'entrance')
+REACH_RUN_M = 1.2      # the shared run a 0.9 m door and its frame need (OPENINGS_SYSTEM)
+
+
+def _corridor_reaches(building, template, rid):
+    """Re-verify 2026-12-09 (N2, live job cb1d63bc): the villa's second bedroom on the
+    upper storey sat 2.2 m east of the end of the upper corridor, on the corridor's own
+    line, and two paid repairs left it there; the first quick generation failed. A
+    circulation room of the same storey drawn as a strip (a corridor, landing, lobby or
+    entrance) is lengthened along its own axis until it shares REACH_RUN_M of edge with
+    the cut-off room, or meets its end. Yields (corridor id, rect), nearest first; the
+    caller checks that the strip is free and that every finding it changes is better."""
+    rooms = [r for r in ((building.get('floors') or {}).get(template) or {}).get('rooms') or []
+             if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+    target = next((r for r in rooms if r.get('id') == rid), None)
+    if target is None:
+        return []
+    tx, tz, tw, td = target['rect']
+    out = []
+    for room in rooms:
+        if room.get('id') == rid or str(room.get('role') or '').lower() not in REACH_CORRIDOR_ROLES:
+            continue
+        if room.get('unit_id') != target.get('unit_id'):
+            continue                              # a flat's corridor serves its own rooms only
+        x, z, w, d = room['rect']
+        # Both axes: (start, length) along the strip and (start, depth) across it.
+        for along, across, flip in (((x, w), (z, d), False), ((z, d), (x, w), True)):
+            a0, a1 = along[0], along[0] + along[1]
+            c0, c1 = across[0], across[0] + across[1]
+            t_a0, t_a1 = (tz, tz + td) if flip else (tx, tx + tw)
+            t_c0, t_c1 = (tx, tx + tw) if flip else (tz, tz + td)
+            if along[1] < across[1]:
+                continue                          # lengthened along its long side only
+            spans = []
+            if abs(t_c1 - c0) <= 1e-6 or abs(t_c0 - c1) <= 1e-6:
+                # Beside the strip's line: run on under (or over) the room by REACH_RUN_M.
+                run = min(REACH_RUN_M, t_a1 - t_a0)
+                if t_a0 >= a1 - 1e-6:
+                    spans.append((a0, t_a0 + run))
+                elif t_a1 <= a0 + 1e-6:
+                    spans.append((t_a1 - run, a1))
+            elif min(c1, t_c1) - max(c0, t_c0) >= REACH_RUN_M - 1e-6:
+                # Across the strip's end: run on until it meets the room's wall.
+                if t_a0 >= a1 - 1e-6:
+                    spans.append((a0, t_a0))
+                elif t_a1 <= a0 + 1e-6:
+                    spans.append((t_a1, a1))
+            for s0, s1 in spans:
+                if s1 - s0 <= along[1] + 1e-6:
+                    continue
+                rect = [c0, s0, across[1], s1 - s0] if flip else [s0, c0, s1 - s0, across[1]]
+                out.append((s1 - s0 - along[1], room['id'], [round(v, 3) for v in rect]))
+    return [(cid, rect) for _, cid, rect in sorted(out, key=lambda item: (item[0], item[1]))]
+
+
 def prepare_layout(building, brief, requirements, budget, plot=None, program=None):
     """Bounded correction before openings; every result is checked again.
 
-    A single dwelling may first align its stairs deterministically. One repair
-    call follows; a second one only when the first strictly reduces the
+    A single dwelling may first align its stairs deterministically, and a room
+    cut off on a corridor's line is reached by lengthening that corridor
+    (_corridor_reaches), both for free. One repair call follows; a second one only when the first strictly reduces the
     findings and the remaining budget still covers it and the openings stage.
 
     Findings are hard or soft. Hard ones (geometry, access, cores, plot
@@ -1238,6 +1294,47 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             meta = value.setdefault('meta', {})
             meta.setdefault('assumptions', []).append(
                 'نُقل فراغ مشترك رُسم فوق الدرج أو المصعد دون طلب إضافي: ' + '، و'.join(notes) + '؛ راجع موضعه ومقاسه.')
+        return value, found
+    def reach(value, found):
+        """A room cut off from its storey's stair or entrance is reached by lengthening a
+        corridor of that storey to it, for free (N2, _corridor_reaches). Kept only if the
+        lengthened strip overlaps no room, that room's finding goes, fewer hard findings
+        remain, the plot's coverage holds, and nothing is added but the strip itself over
+        open ground (the covered porch below, support(), then carries it)."""
+        cut = [i['room_ref'] for i in found[0] if i.get('code') == 'RESIDENTIAL_ACCESS_DISCONNECTED'
+               and not i.get('no_way_in') and isinstance(i.get('room_ref'), list) and len(i['room_ref']) == 2]
+        notes = []
+        for template, rid in cut:
+            if not any(i.get('room_ref') == [template, rid] for i in found[0]):
+                continue                      # reached by an earlier lengthening
+            for cid, rect in _corridor_reaches(value, template, rid):
+                rooms = value['floors'][template]['rooms']
+                if any(r.get('id') != cid and _numeric_rect(r.get('rect')) and _overlaps(rect, r['rect'])
+                       for r in rooms if isinstance(r, dict)):
+                    continue
+                candidate = json.loads(canonical(value))
+                moved = next(r for r in candidate['floors'][template]['rooms'] if r.get('id') == cid)
+                moved['rect'] = rect
+                try:
+                    after = findings(candidate)
+                except PlanError:
+                    continue
+                if (len(after[0]) >= len(found[0]) or not coverage_ok(candidate)
+                        or any(i.get('room_ref') == [template, rid] for i in after[0])
+                        or any(not (i.get('code') == 'UNSUPPORTED_UPPER_ROOM' and i.get('room_ref') == [template, cid])
+                               for i in added(found, after))):
+                    continue
+                target = next(r for r in rooms if r.get('id') == rid)
+                notes.append('مُدّ «%s» حتى «%s» فصار %s صافيًا' % (
+                    str(moved.get('name') or cid)[:40], str(target.get('name') or rid)[:40],
+                    _clear_text(moved, candidate, True)))
+                value, found = candidate, after
+                break
+        if notes:
+            meta = value.setdefault('meta', {})
+            meta.setdefault('assumptions', []).append(
+                'وُصلت غرفة لم يكن يوصل إليها من الدرج أو المدخل دون طلب إضافي: ' + '، و'.join(notes)
+                + '؛ راجع طول الممر وموضع الباب.')
         return value, found
     def floating_of(found):
         return [i for i in found[1] if i.get('code') == 'UNSUPPORTED_UPPER_ROOM']
@@ -1393,7 +1490,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = face_street(*livable(*fit(*stack(*support(*trim(*uncover(value, found)))))))
+        value, found = face_street(*livable(*fit(*stack(*support(*reach(*trim(*uncover(value, found))))))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:

@@ -1,0 +1,395 @@
+{
+ "_source": "live quick generation, job cb1d63bc (QA account, villa FV-1), layout checkpoint after the repair",
+ "building": {
+  "site": {
+   "d": 30.0,
+   "w": 20.0
+  },
+  "floors": {
+   "upper": {
+    "rooms": [
+     {
+      "id": "master_bedroom",
+      "name": "غرفة النوم الرئيسية",
+      "rect": [
+       1.5,
+       5.5,
+       5.0,
+       3.5
+      ],
+      "role": "bedroom",
+      "brief": "غرفة نوم رئيسية مع حمام خاص ملاصق",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "master_bathroom",
+      "name": "حمام الغرفة الرئيسية",
+      "rect": [
+       6.5,
+       5.5,
+       2.5,
+       2.5
+      ],
+      "role": "bathroom",
+      "brief": "حمام خاص يُدخل إليه من غرفة النوم الرئيسية فقط",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "bedroom2",
+      "name": "غرفة نوم ٢",
+      "rect": [
+       13.4,
+       5.5,
+       4.0,
+       3.5
+      ],
+      "role": "bedroom",
+      "brief": "غرفة نوم مستقلة بمساحة نحو 14 م٢",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "bedroom3",
+      "name": "غرفة نوم ٣",
+      "rect": [
+       5.0,
+       10.5,
+       3.0,
+       5.4
+      ],
+      "role": "bedroom",
+      "brief": "غرفة نوم مستقلة ضمن برنامج أربع غرف نوم",
+      "walls": "normal",
+      "wall_h": 3.0,
+      "unit_id": "villa1"
+     },
+     {
+      "id": "bedroom4",
+      "name": "غرفة نوم ٤",
+      "rect": [
+       8.0,
+       10.5,
+       3.2,
+       5.4
+      ],
+      "role": "bedroom",
+      "brief": "غرفة نوم مستقلة ضمن برنامج أربع غرف نوم",
+      "walls": "normal",
+      "wall_h": 3.0,
+      "unit_id": "villa1"
+     },
+     {
+      "id": "upper_corridor",
+      "name": "ممر الدور العلوي",
+      "rect": [
+       5.0,
+       9.0,
+       6.2,
+       1.5
+      ],
+      "role": "corridor",
+      "brief": "ممر يصل الدرج بغرفتي النوم ٣ و٤",
+      "walls": "normal",
+      "wall_h": 3.0,
+      "unit_id": "villa1"
+     },
+     {
+      "id": "stairs_u",
+      "name": "درج",
+      "rect": [
+       1.5,
+       9.0,
+       3.5,
+       4.6
+      ],
+      "role": "stairs",
+      "brief": "درج الدور العلوي، يطابق موضع درج الأرضي",
+      "walls": "normal",
+      "wall_h": 3.0,
+      "core_id": "core1",
+      "unit_id": "villa1"
+     }
+    ]
+   },
+   "ground": {
+    "rooms": [
+     {
+      "id": "entrance_lobby",
+      "name": "بهو المدخل",
+      "rect": [
+       1.5,
+       5.5,
+       3.5,
+       3.5
+      ],
+      "role": "lobby",
+      "brief": "بهو دخول المسكن وبابه الخارجي على واجهة الشارع الشمالية",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "majlis",
+      "name": "المجلس",
+      "rect": [
+       5.0,
+       5.5,
+       6.2,
+       5.2
+      ],
+      "role": "majlis",
+      "brief": "مجلس الضيوف ملاصق للمدخل على الواجهة الشمالية لنافذة",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "guest_wc",
+      "name": "دورة مياه الضيوف",
+      "rect": [
+       11.2,
+       5.5,
+       2.0,
+       2.0
+      ],
+      "role": "bathroom",
+      "brief": "دورة مياه ضيوف قرب المجلس وبهو المدخل",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "living",
+      "name": "الصالة",
+      "rect": [
+       5.0,
+       10.7,
+       6.2,
+       5.2
+      ],
+      "role": "living",
+      "brief": "صالة المسكن 6×5 م صافٍ جنوب المجلس",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "kitchen",
+      "name": "المطبخ",
+      "rect": [
+       13.2,
+       5.5,
+       4.2,
+       3.7
+      ],
+      "role": "kitchen",
+      "brief": "مطبخ 4×3.5 م صافٍ على جدار خارجي للتهوية والنافذة",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "driver_room",
+      "name": "غرفة السائق",
+      "rect": [
+       13.2,
+       9.2,
+       4.2,
+       4.5
+      ],
+      "role": "driver_room",
+      "brief": "غرفة سائق واحدة مع دورة مياه خاصة ملاصقة",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "driver_bathroom",
+      "name": "دورة مياه السائق",
+      "rect": [
+       13.2,
+       13.7,
+       2.0,
+       2.0
+      ],
+      "role": "bathroom",
+      "brief": "دورة مياه ملاصقة لغرفة السائق",
+      "walls": "normal",
+      "unit_id": "villa1"
+     },
+     {
+      "id": "stairs_g",
+      "name": "درج الدور الأرضي",
+      "rect": [
+       1.5,
+       9.0,
+       3.5,
+       4.6
+      ],
+      "role": "stairs",
+      "brief": "درج يصل بين الدورين، ملاصق لبهو المدخل",
+      "walls": "normal",
+      "core_id": "core1",
+      "unit_id": "villa1"
+     }
+    ]
+   }
+  },
+  "levels": [
+   {
+    "id": "L0",
+    "name": "الدور الأرضي",
+    "index": 0,
+    "template": "ground"
+   },
+   {
+    "id": "L1",
+    "name": "الدور العلوي",
+    "index": 1,
+    "template": "upper"
+   }
+  ],
+  "wall_h": 3.0,
+  "wall_t": 0.2,
+  "floor_height": 3.5
+ },
+ "brief": "فيلا دورين على أرض 20 × 30 م، غرفة نوم ماستر بحمامها وثلاث غرف نوم، وحمامين، وغرفة سائق، ومطبخ 4 × 3.5 م، وصالة 6 × 5 م.\n\nنوع المشروع: سكني / عمارة / فيلا\nبرنامج الفيلا: 4 غرف نوم، منها غرفة نوم رئيسية بحمام خاص؛ 3 حمامات ودورات مياه منها دورة مياه للضيوف والحمام الخاص ودورة مياه لكل غرفة خدمة؛ بدون غرفة خادمة؛ غرفة سائق.\nغرف نوم بحمام خاص: 1\nغرفة السائق: 1\nتصور الفيلا المختار: بيت عائلي مدمج — أقل مساحة مبنية لنفس عدد الغرف، فتبقى مساحة أكبر للحديقة والمواقف.\nالمدينة: غير محددة؛ جهة الشارع: لا أعرف الآن.",
+ "requirements": [
+  {
+   "id": "brief-0",
+   "metric": "site_width_m",
+   "source": "inferred",
+   "evidence": "أرض 20 × 30 م",
+   "expected": 20,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 28,
+    "start": 15
+   }
+  },
+  {
+   "id": "brief-1",
+   "metric": "site_depth_m",
+   "source": "inferred",
+   "evidence": "أرض 20 × 30 م",
+   "expected": 30,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 28,
+    "start": 15
+   }
+  },
+  {
+   "id": "brief-2",
+   "metric": "level_count",
+   "source": "requested",
+   "evidence": "دورين",
+   "expected": 2,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 10,
+    "start": 5
+   }
+  },
+  {
+   "id": "brief-3",
+   "role": "kitchen",
+   "basis": "clear",
+   "count": 1,
+   "label": "مقاس المطبخ",
+   "shown": "4 × 3.5 م صافٍ بين الوجوه الداخلية للجدران",
+   "sides": [
+    4,
+    3.5
+   ],
+   "family": "kitchen",
+   "metric": "stated_room_size_m",
+   "source": "requested",
+   "evidence": "ومطبخ 4 × 3.5",
+   "expected": 14,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 102,
+    "start": 89
+   }
+  },
+  {
+   "id": "brief-4",
+   "role": "living",
+   "basis": "clear",
+   "count": 1,
+   "label": "مقاس الصالة",
+   "shown": "6 × 5 م صافٍ بين الوجوه الداخلية للجدران",
+   "sides": [
+    6,
+    5
+   ],
+   "family": "living",
+   "metric": "stated_room_size_m",
+   "source": "requested",
+   "evidence": "وصالة 6 × 5",
+   "expected": 30,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 117,
+    "start": 106
+   }
+  },
+  {
+   "id": "brief-5",
+   "role": "bedroom",
+   "metric": "room_count",
+   "source": "requested",
+   "evidence": "غرفة نوم ماستر بحمامها وثلاث غرف نوم",
+   "expected": 4,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 66,
+    "start": 30
+   }
+  },
+  {
+   "id": "brief-6",
+   "role": "bathroom",
+   "metric": "room_count",
+   "source": "requested",
+   "evidence": "بحمامها وثلاث غرف نوم، وحمامين",
+   "expected": 3,
+   "confirmed": true,
+   "source_id": "brief:text",
+   "source_span": {
+    "end": 75,
+    "start": 45
+   }
+  },
+  {
+   "id": "villa-ensuite_bedroom_count-all",
+   "metric": "ensuite_bedroom_count",
+   "source": "inferred",
+   "evidence": "غرف نوم بحمام خاص: 1",
+   "expected": 1,
+   "confirmed": true,
+   "source_id": "brief:villa-program",
+   "source_span": {
+    "end": 344,
+    "start": 324
+   }
+  },
+  {
+   "id": "villa-room_count-driver_room",
+   "role": "driver_room",
+   "metric": "room_count",
+   "source": "inferred",
+   "evidence": "غرفة السائق: 1",
+   "expected": 1,
+   "confirmed": true,
+   "source_id": "brief:villa-program",
+   "source_span": {
+    "end": 359,
+    "start": 345
+   }
+  }
+ ]
+}
