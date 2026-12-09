@@ -895,8 +895,28 @@ def parsed_building(raw):
     if not isinstance(building, dict) or not isinstance(building.get("floors"), dict):
         raise _refuse("DESIGNER_OUTPUT_INVALID")
     building = D.normalise_building(building)
+    _without_authority(building)
     if compact_bytes(building) > _max_bytes():
         raise _refuse(TOO_LARGE)            # what the review would refuse, said before it runs
+    return building
+
+
+def _without_authority(building):
+    """Audit DP-02, «same checks for every path»: no design states its own review,
+    approval or plan-file receipt; ACS sets those itself. The quick generator's
+    reply that carries one is refused (acs_plan_bridge._reject_provider_authority_changes);
+    a designer run is paid work told to leave them out, so a stray key is dropped,
+    logged, and the design is reviewed like any other."""
+    from acs_plan_bridge import _SERVER_DERIVED_BUILDING_FIELDS
+    dropped = sorted(key for key in _SERVER_DERIVED_BUILDING_FIELDS if key in building)
+    for key in dropped:
+        del building[key]
+    meta = building.get("meta")
+    if isinstance(meta, dict) and "acs_plan_source" in meta:
+        del meta["acs_plan_source"]
+        dropped.append("meta.acs_plan_source")
+    if dropped:
+        _warn("designer_authority_dropped", error_code=",".join(dropped)[:80])
     return building
 
 
@@ -1151,6 +1171,15 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
         unsaved = dict(extra, **{RUN_END: why or CONFIRMED_END})
         try:
             building = _building(session_id, project_id, client)
+        except D.DesignerError as exc:
+            # Audit V-01: the run ended but its files could not be listed or read
+            # now (a 5xx, a page that did not finish). A later poll reads them again;
+            # past the stale age the job fails with its files kept, never «جارٍ» for good.
+            _warn("designer_output_unread", request_id=job_id, error_code=str(exc.code)[:80])
+            age = _age_s(row)
+            if age is None or age <= STALE_RUN_S:
+                return row
+            return _fail_finished(store, project_id, row, provider or "DESIGNER_FAILED", client, unsaved)
         except PlanError as exc:
             code = str(exc.code)[:80]
             if provider and code in ("DESIGNER_OUTPUT_MISSING", "DESIGNER_OUTPUT_INVALID"):

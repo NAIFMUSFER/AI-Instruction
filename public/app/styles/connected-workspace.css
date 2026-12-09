@@ -71,6 +71,8 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace label { display:block; color:var(--cw-text); margin:12px 0 5px; }
 #designWorkspace input:not([type=checkbox]),#designWorkspace select,#designWorkspace textarea { display:block; width:100%; padding:11px 12px; min-height:46px; background:var(--cw-field); border:1px solid var(--cw-field-line); border-radius:9px; color:var(--cw-text); }
 #designWorkspace textarea { resize:vertical; }
+/* Audit A11Y-06: placeholders in the muted text colour, at full opacity (not the browser's faint grey). */
+#designWorkspace input::placeholder,#designWorkspace textarea::placeholder { color:var(--cw-muted); opacity:1; }
 #designWorkspace input[type=checkbox] { width:20px; height:20px; accent-color:var(--cw-accent); vertical-align:middle; margin-inline-end:8px; }
 #designWorkspace .cw-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 #designWorkspace .cw-check { padding:14px 0; }

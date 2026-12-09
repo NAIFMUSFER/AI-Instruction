@@ -256,6 +256,19 @@ async function journey(page,width,actions){
  await bannerShows(page,'اكتب وصف مشروعك أولًا.','#cwDesignFull');
  await page.locator('#cwToastClose').click();
  assert.equal(await page.locator('#cwToast').isVisible(),false,'the banner closes');
+ // Audit UXAD-03/FA-04: an option pressed in step ٢ before any design named a confirmation
+ // box hidden behind «متقدم»; it now opens that box in step ١, focused, and says where it is.
+ if(width===393){
+  await page.locator('[data-step="2"]').click();
+  await page.locator('[data-option="A"]').click();
+  await bannerShows(page,'علّم «راجعت الوصف والأرقام» في خطوة الوصف');
+  assert.equal(await page.locator('[data-step-panel="1"]').isVisible(),true,'back in step ١');
+  assert.equal(await page.locator('#cwConfirmed').isVisible(),true,'its confirmation box is shown');
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwConfirmed','and focused');
+  await page.locator('#cwToastClose').click();
+  await page.locator('#cwQuickToggle').click();
+  assert.equal(await page.locator('#cwConfirmed').isVisible(),false,'folded again for the rest of the journey');
+ }
  await page.locator('#cwBrief').fill(BRIEF);
  // The confirmation says what the run does, how long it takes and that it is free;
  // cancelling it opens no session.

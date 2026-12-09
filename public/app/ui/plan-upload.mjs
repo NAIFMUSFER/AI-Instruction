@@ -106,7 +106,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   <label for="cwPlanFile">ملف المخطط</label><input id="cwPlanFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.dxf,.dwg,application/pdf,image/png,image/jpeg,image/webp,image/vnd.dxf,application/dxf,image/vnd.dwg" data-mutate>
   <div id="cwPdfPagePanel" hidden><label id="cwPdfPageLabel" for="cwPdfPage">الصفحة المطلوب استخدامها</label><select id="cwPdfPage" data-mutate></select></div>
   <img id="cwSourcePreview" alt="معاينة صفحة المخطط المختارة" hidden><p id="cwDxfUnits" class="cw-muted" hidden></p>
-  <div id="cwDxfUnitPick" hidden><label for="cwDxfUnit">وحدة الرسم في ملف DXF</label><select id="cwDxfUnit" data-mutate><option value="mm">مليمتر</option><option value="cm">سنتيمتر</option><option value="m">متر</option><option value="in">بوصة</option><option value="ft">قدم</option></select></div><div id="cwNotPlan" class="cw-warning" role="alert" hidden><p>لا يبدو هذا الملف مخططًا: ألوانه كثيرة وخطوطه قليلة الاستقامة. قراءة المخطط مدفوعة، فتأكد أنه مخطط قبل المتابعة.</p><label class="cw-check"><input id="cwNotPlanConfirm" type="checkbox" data-mutate>تأكدت أن الملف مخطط وأريد حفظه وقراءته</label></div><p id="cwSourceStatus" role="status" aria-live="polite"></p>
+  <div id="cwDxfUnitPick" hidden><label for="cwDxfUnit">وحدة الرسم في ملف DXF</label><select id="cwDxfUnit" data-mutate><option value="mm">مليمتر</option><option value="cm">سنتيمتر</option><option value="m">متر</option><option value="in">بوصة</option><option value="ft">قدم</option></select></div><div id="cwNotPlan" class="cw-warning" role="alert" hidden><p>لا يبدو هذا الملف مخططًا: ألوانه كثيرة وخطوطه قليلة الاستقامة. قراءة المخطط تستخدم طلبات للذكاء الاصطناعي، فتأكد أنه مخطط قبل المتابعة.</p><label class="cw-check"><input id="cwNotPlanConfirm" type="checkbox" data-mutate>تأكدت أن الملف مخطط وأريد حفظه وقراءته</label></div><p id="cwSourceStatus" role="status" aria-live="polite"></p>
   <button id="cwSaveSource" type="button" class="cw-primary" data-mutate disabled>حفظ المخطط في المشروع</button>
   <label for="cwSavedSource">مخطط محفوظ في هذا المشروع</label><select id="cwSavedSource" data-mutate><option value="">اختر مخططًا</option></select><button id="cwDownloadSource" type="button" disabled>تنزيل الملف الأصلي</button><button id="cwDeleteSource" type="button" data-mutate disabled>حذف الملف من المشروع</button>
   <div id="cwFloorMap" class="cw-floor-map" hidden><h3>أي مخطط لكل دور؟</h3><p class="cw-muted">أكدت أكثر من دور: اختر لكل دور صفحة أو صورة أو جزءًا محفوظًا من رسم DXF، بدءًا من الدور الأرضي. يُقرأ كل دور مرة واحدة ضمن الطلب نفسه.</p><div id="cwFloorRows"></div><button id="cwSaveAllPages" type="button" data-mutate hidden>حفظ صفحات الملف وربطها بالأدوار بالترتيب</button></div>
@@ -115,7 +115,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   <div id="cwScaleKnown" hidden><label for="cwScaleLabel">ما العنصر؟</label><input id="cwScaleLabel" maxlength="80" autocomplete="off" placeholder="مثال: عرض المجلس" data-mutate><label for="cwScaleMeters">طوله بالمتر</label><input id="cwScaleMeters" inputmode="decimal" autocomplete="off" placeholder="مثال: 5" data-mutate></div>
   <label for="cwSourceNorth">أين الشمال في الرسم؟</label><select id="cwSourceNorth" data-mutate><option value="">اختر الاتجاه</option><option value="up">أعلى الصفحة</option><option value="down">أسفل الصفحة</option><option value="left">يسار الصفحة</option><option value="right">يمين الصفحة</option><option value="arrow">اقرأ سهم الشمال من الرسم</option></select></fieldset>
   <label for="cwSourceMode">ماذا نفعل بالمخطط؟</label><select id="cwSourceMode" data-mutate><option value="preserve">قراءة التوزيع الحالي للمراجعة</option><option value="revise">اقتراح تعديلات حسب وصفي</option><option value="complete">قراءة المخطط ثم إكمال الأبواب (تصميم كامل)</option></select>
-  <label class="cw-check"><input id="cwPlanReread" type="checkbox" data-mutate>اقرأ الملف من جديد حتى لو قُرئ من قبل (قراءة جديدة مدفوعة)</label>
+  <label class="cw-check"><input id="cwPlanReread" type="checkbox" data-mutate>اقرأ الملف من جديد حتى لو قُرئ من قبل (قراءة جديدة بالذكاء الاصطناعي)</label>
   <p class="cw-muted">القراءة لا تضمن دقة كل العناصر؛ ستراجع المسودة بجانب الأصل قبل اعتمادها. الملف الذي قُرئ من قبل بالطلب نفسه تُستعمل قراءته السابقة مجانًا، فتبقى مقاساته كما هي.</p></div>`;
   $('cwBriefForm').querySelector('h2').after(section);
   function notice(text){$('cwSourceStatus').textContent=text;}
@@ -358,7 +358,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     }catch(e){
       // A refused file stays refused: say why and that it cannot be used, not "retry".
       const refused=e?.status>=400&&e?.status<500&&['INVALID_PLAN_SOURCE','INPUT_LIMIT'].includes(e?.code);
-      ready=!refused;notice(refused?(/[\u0600-\u06FF]/.test(e.message||'')&&e.message.startsWith(UNUSABLE)?e.message:UNUSABLE+(e.message||'')):'لم يتأكد حفظ الملف. أعد المحاولة؛ الرفع لا يبدأ توليدًا مدفوعًا.');
+      ready=!refused;notice(refused?(/[\u0600-\u06FF]/.test(e.message||'')&&e.message.startsWith(UNUSABLE)?e.message:UNUSABLE+(e.message||'')):'لم يتأكد حفظ الملف. أعد المحاولة؛ الرفع لا يبدأ أي طلب للذكاء الاصطناعي.');
       if(!refused)onError(e);
     }
     finally{uploading=false;sync();}
@@ -374,7 +374,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     if(!selected)return;try{const data=await api({action:'download',source_id:selected});const bin=atob(data.data_base64),raw=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);const url=URL.createObjectURL(new Blob([raw],{type:data.media_type}));const a=node('a',null,document.body);a.href=url;a.download=savedFileName(data.name,'ACS-plan-source');a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){onError(e);}
   });
   // U13: upload-specific wording for step 2, the paid confirmation, and the review.
-  const STEP2={title:'قراءة مخططك',lead:'سنقرأ مخططك المحفوظ ونحوّله إلى مسودة تراجعها مقابل الأصل. لا يُختار هنا برنامج أو بديل.',note:'القراءة مدفوعة وتبدأ بعد تأكيدك: قراءة واحدة لكل دور، من نصف دقيقة إلى دقيقتين عادةً لكل قراءة، وقد تبلغ نحو خمس دقائق للدور إن أُعيدت قراءته.'};
+  const STEP2={title:'قراءة مخططك',lead:'سنقرأ مخططك المحفوظ ونحوّله إلى مسودة تراجعها مقابل الأصل. لا يُختار هنا برنامج أو بديل.',note:'القراءة بالذكاء الاصطناعي، مجانًا في الفترة التجريبية، وتبدأ بعد تأكيدك: قراءة واحدة لكل دور، من نصف دقيقة إلى دقيقتين عادةً لكل قراءة، وقد تبلغ نحو خمس دقائق للدور إن أُعيدت قراءته.'};
   let step2Saved=null;
   function step2(uploaded){
     const card=root.querySelector('[data-step-panel="2"] .cw-step-intro')||root.querySelector('[data-step-panel="2"] .cw-card');if(!card)return;

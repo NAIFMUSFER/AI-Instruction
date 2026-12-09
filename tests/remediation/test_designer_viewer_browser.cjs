@@ -119,6 +119,13 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   await page.click('.cw-designer-viewer-floors >> text=الأول');state=await inspect();
   assert.ok(Math.abs(state.cut-(state.floors[1].floor+1.4))<1e-6,'a floor is cut at plan height: '+state.cut);
   assert.equal(await page.locator('.cw-designer-viewer-floors button[aria-pressed=true]').textContent(),'الأول');
+  // Audit UX3D-05: «إخفاء السطح» on a floor view kept the whole building's roof state and
+  // brought the whole building back; now the floor stays cut, and so after «إظهار السطح».
+  const floorCut=state.cut;
+  await page.click('text=إخفاء السطح');state=await inspect();
+  assert.equal(state.cut,floorCut,'the roof button on a floor view keeps that floor: '+state.cut);
+  assert.equal(await page.locator('.cw-designer-viewer-floors button[aria-pressed=true]').textContent(),'الأول');
+  await page.click('text=إظهار السطح');assert.equal((await inspect()).cut,floorCut,'and showing the roof again keeps it too');
   await page.click('text=المنظر العام');assert.equal((await inspect()).cut,null);
   await page.click('text=تجوّل بالداخل');state=await inspect();
   // Launch test C-7: the eye is 1.6 m above the floor's top face (the slab top, 0.00),

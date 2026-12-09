@@ -137,6 +137,13 @@ async function test(name, fn) {await fn(); passed++; console.log('PASS ' + name)
   });
   await test('sign-out on this page still ends its own session at once', async () => {
     const p = page(session(50), accepted);
+    // Audit UXAD-10/PDPL-07: this account's drafts and job numbers on this device go too;
+    // another account's and the visitor's stay.
+    const uid = JSON.parse(p.map.get(KEY)).user.id, mine = 'acs_local_project:' + uid + ':' + PROJECT;
+    for (const k of ['acs_brief_draft:' + mine, 'acs_brief_draft:' + mine + ':plot', 'acs_plan_job:' + mine, 'acs_brief_read_job:' + mine, 'acs_plan_source:' + mine])
+      p.map.set(k, 'x');
+    p.map.set('acs_brief_draft:acs_local_project:someone-else:' + PROJECT, 'y');
+    p.map.set('acs_guest_project_v2', 'visitor');
     p.auth.addLogout();
     const button = p.header.children[0];
     assert.equal(button.textContent, 'خروج');
@@ -147,6 +154,9 @@ async function test(name, fn) {await fn(); passed++; console.log('PASS ' + name)
     assert.ok(out, 'the server is asked to end it');
     assert.equal(out.token, 'access-a', 'with this device\'s own token');
     assert.deepEqual(p.replaced, ['/?signin=1&signed_out=1']);
+    assert.deepEqual(Array.from(p.map.keys()).filter(k => k.includes(mine)), [], 'none of this account\'s keys is left');
+    assert.equal(p.map.get('acs_brief_draft:acs_local_project:someone-else:' + PROJECT), 'y', 'another account\'s draft stays');
+    assert.equal(p.map.get('acs_guest_project_v2'), 'visitor', 'and the visitor\'s project');
   });
   console.log('JOB START TOKEN: ' + passed + ' passed, 0 failed');
 })().catch(e => {console.error(e); process.exitCode = 1;});

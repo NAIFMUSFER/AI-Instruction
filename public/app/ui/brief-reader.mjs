@@ -29,8 +29,8 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     set(key, value) {try {localStorage.setItem(key, JSON.stringify(value));} catch (e) {}},
     drop(key) {try {localStorage.removeItem(key);} catch (e) {}},
   };
-  const smart = el('button', 'قراءة ذكية (مدفوعة)', null, 'cw-smart-read'); smart.type = 'button'; smart.id = 'cwSmartRead';
-  const note = el('p', 'طلب واحد مدفوع، من دقيقة إلى ثلاث دقائق. تراجع النتيجة قبل أن نعبّئ الحقول.', null, 'cw-muted cw-smart-note'); note.id = 'cwSmartReadNote';
+  const smart = el('button', 'قراءة ذكية بالذكاء الاصطناعي', null, 'cw-smart-read'); smart.type = 'button'; smart.id = 'cwSmartRead';
+  const note = el('p', 'طلب واحد للذكاء الاصطناعي، مجانًا في الفترة التجريبية، من دقيقة إلى ثلاث دقائق. تراجع النتيجة قبل أن نعبّئ الحقول.', null, 'cw-muted cw-smart-note'); note.id = 'cwSmartReadNote';
   const progress = el('p', null, null, 'cw-program-status'); progress.id = 'cwProgramStatus';
   progress.setAttribute('role', 'status'); progress.setAttribute('aria-live', 'polite'); progress.hidden = true;
   $('cwReadBrief').after(smart, note, progress);
