@@ -317,11 +317,23 @@ await check('FE-5: a warehouse office typed as «6 × 5» is a size row; «ال�
   assert.deepEqual(options(use), [['office', 'مكتب'], ['bathroom', 'دورة مياه'], ['kitchen', 'مطبخ']]);
   assert.equal(use.value, 'office', 'the warehouse\'s own room first');
   value.value = '6 × 5';
+  // FV-1: «دورتا مياه» are two WCs the brief states. «التالي» names them, not a house's rooms;
+  // once the owner adds their row, the office's size is a size row.
+  assert.throws(() => editor.program(), /^Error: ورد متطلب دورات المياه في الوصف\. أضفه إلى البرنامج قبل التأكيد\.$/);
+  $('cwAddRequirement').click();
+  const wc = $('cwRequirements').children[1];
+  const [wcMetric, wcUse, wcValue] = [wc.children[0].children[0], wc.children[1].children[0], wc.querySelector('[data-value]')];
+  wcMetric.value = 'room_count'; wcMetric.dispatchEvent(new Event('change', {bubbles: true}));
+  assert.ok(options(wcUse).some(([role]) => role === 'bathroom'), 'a warehouse counts its WCs');
+  wcUse.value = 'bathroom'; wcUse.dispatchEvent(new Event('change', {bubbles: true}));
+  wcValue.value = '2';
+  assert.deepEqual(editor.program().requirements.filter(r => r.metric === 'room_count').map(r => [r.role, r.expected]), [['bathroom', 2]]);
   const sized = editor.program().requirements.filter(r => r.metric === 'stated_room_size_m');
   assert.deepEqual(sized.map(r => [r.role, r.family, r.sides, r.basis]), [['office', 'office', [6, 5], 'clear']]);
   assert.match(sized[0].evidence, /^مقاس المكتب/);
   // A WC's size too; a kind the type has no size for is refused in the type's own words.
-  const form = rows => ({brief: $('cwBrief').value, type: 'warehouse', width: '60', depth: '70', levels: '1', rows});
+  const wcs = {metric: 'room_count', role: 'bathroom', expected: '2'};
+  const form = rows => ({brief: $('cwBrief').value, type: 'warehouse', width: '60', depth: '70', levels: '1', rows: [wcs, ...rows]});
   assert.equal(buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'bathroom', expected: '2 × 3'}]))
     .requirements.find(r => r.metric === 'stated_room_size_m').family, 'bathroom');
   assert.throws(() => buildBriefProgram(form([{metric: 'stated_room_size_m', role: 'storage', expected: '6 × 5'}])),
