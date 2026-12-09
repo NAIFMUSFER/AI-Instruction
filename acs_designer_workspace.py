@@ -129,9 +129,8 @@ PER_ACCOUNT = 2             # owner 2026-11-29 (a day), 2026-12-09 (the whole tr
 def per_account_limit():
     """The designs one account may open in its window (limit_window_start):
     ACS_DESIGNER_PER_ACCOUNT, or the earlier name ACS_DESIGNER_PER_ACCOUNT_DAILY."""
-    raw = os.environ.get("ACS_DESIGNER_PER_ACCOUNT")
-    if raw is None:
-        raw = os.environ.get("ACS_DESIGNER_PER_ACCOUNT_DAILY", PER_ACCOUNT)
+    raw = os.environ.get("ACS_DESIGNER_PER_ACCOUNT", "").strip() or \
+        os.environ.get("ACS_DESIGNER_PER_ACCOUNT_DAILY", PER_ACCOUNT)
     try:
         return max(0, int(raw))
     except ValueError:
@@ -150,7 +149,7 @@ ROLLING_DAY = "24h"
 
 def _since_setting():
     """The trial's start as a UTC datetime, or None for the rolling day."""
-    raw = (os.environ.get("ACS_DESIGNER_LIMIT_SINCE") or "").strip()
+    raw = os.environ.get("ACS_DESIGNER_LIMIT_SINCE", "").strip()
     if raw.lower() == ROLLING_DAY:
         return None
     for value in (raw, TRIAL_SINCE):
