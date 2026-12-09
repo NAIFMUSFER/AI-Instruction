@@ -95,7 +95,7 @@ async function verifyPromptStarters(page,port,width){
  // Without the AI designer only the examples the quick generator makes are offered,
  // six at a time; «المزيد من الأمثلة» opens the rest in place (owner 2026-11-30).
  const offered=()=>page.locator('#cwBriefStarters [data-brief-starter]').evaluateAll(b=>b.filter(n=>!n.hidden).map(n=>n.dataset.briefStarter));
- assert.deepEqual(await offered(),['apartments','poolvilla','docks','villa','courtyard','coldstore','custom']);
+ assert.deepEqual(await offered(),['apartments','poolvilla','foodstore','villa','courtyard','coldstore','custom']);
  assert.equal(await page.locator('#cwMoreStarters').textContent(),'المزيد من الأمثلة (٢)');
  for(const id of ['clinic','offices','showroom','istiraha','workshop'])assert.equal(await start(id).count(),0,id+' is the designer\'s alone');
  await start('apartments').click();
