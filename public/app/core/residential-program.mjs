@@ -100,26 +100,44 @@ const yes = v => v === true || v === 'yes';
 /** Resolve the villa fields (text as typed, Arabic-Indic digits accepted) with
  *  their defaults: 4 bedrooms, a master suite, bathrooms = bedrooms + 1 (the
  *  guest WC) plus one WC per service room, no maid's or driver's room. */
-export function villaProgram({bedrooms = '', master = 'yes', bathrooms = '', maid = 'no', driver = 'no'} = {}) {
+export function villaProgram({bedrooms = '', master = 'yes', bathrooms = '', maid = 'no', driver = 'no', levels = ''} = {}) {
   const beds = whole(bedrooms, 'غرف النوم', 1, VILLA_LIMITS.bedrooms) ?? VILLA_DEFAULTS.bedrooms;
   const suite = yes(master), hasMaid = yes(maid), hasDriver = yes(driver);
   const auto = beds + 1 + (hasMaid ? 1 : 0) + (hasDriver ? 1 : 0);
   const typed = whole(bathrooms, 'الحمامات ودورات المياه', 1, VILLA_LIMITS.bathrooms);
   const baths = typed ?? Math.min(auto, VILLA_LIMITS.bathrooms);
-  const least = (suite ? 2 : 1) + (hasMaid ? 1 : 0) + (hasDriver ? 1 : 0);
+  // Live re-verify 2026-12-09 (N8): «ماستر بحمامها وثلاث غرف نوم، وحمامين، وغرفة سائق» on two
+  // storeys was read as 3 bathrooms; 3 passed as the least (en-suite, guest WC, driver's WC),
+  // so bedrooms 2-4 upstairs had no bathroom and the review refused the paid draft. Over
+  // several storeys the guest WC on the ground floor serves no bedroom floor, so bedrooms
+  // without their own bath need a shared bathroom of their own (acs_villa_program.bathroom_least).
+  const floors = Number(normalize(String(levels ?? '')).replace(/[\s\u200e\u200f]/g, '')) || 1;
+  const shared = floors > 1 && beds > (suite ? 1 : 0) ? 1 : 0;
+  const least = (suite ? 2 : 1) + shared + (hasMaid ? 1 : 0) + (hasDriver ? 1 : 0);
   if (baths < least) throw new Error('الحمامات ودورات المياه (' + baths + ') أقل من الحد الأدنى لهذا البرنامج (' + least + '): '
-    + (suite ? 'حمام خاص لغرفة النوم الرئيسية و' : '') + 'دورة مياه للضيوف' + (hasMaid || hasDriver ? ' ودورة مياه لكل غرفة خدمة' : '') + '.');
+    + (suite ? 'حمام خاص لغرفة النوم الرئيسية و' : '') + 'دورة مياه للضيوف'
+    + (shared ? ' وحمام مشترك يُدخل إليه من الممر لغرف النوم الأخرى' : '')
+    + (hasMaid || hasDriver ? ' ودورة مياه لكل غرفة خدمة' : '') + '. اجعل العدد ' + least + ' أو أكثر.');
   return {bedrooms: beds, master: suite, bathrooms: baths, autoBathrooms: typed == null, maid: hasMaid, driver: hasDriver};
 }
 // Arabic counting: 1 مفرد، 2 مثنى، 3–10 جمع، 11+ مفرد.
 const counted = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? n + ' ' + few : n + ' ' + many;
 export const bedroomsText = n => counted(n, 'غرفة نوم واحدة', 'غرفتا نوم', 'غرف نوم', 'غرفة نوم');
 export const bathroomsText = n => counted(n, 'حمام واحد', 'حمامان', 'حمامات ودورات مياه', 'حمامًا ودورة مياه');
+// What the count leaves for the bedrooms without their own bath (N8), said so the owner
+// sees who uses which. None left passes only on one storey, where the guest WC serves them.
+function sharedText(p) {
+  const family = p.bedrooms - (p.master ? 1 : 0);
+  if (family < 1) return '';
+  const rest = p.bathrooms - 1 - (p.master ? 1 : 0) - (p.maid ? 1 : 0) - (p.driver ? 1 : 0);
+  return rest < 1 ? '، وتستخدم غرف النوم الأخرى دورة مياه الضيوف'
+    : ' و' + counted(rest, 'حمام مشترك', 'حمامان مشتركان', 'حمامات مشتركة', 'حمامًا مشتركًا') + ' لغرف النوم الأخرى';
+}
 /** One line for the owner: what the program asks for, defaults included. */
 export function villaSummary(p) {
   return bedroomsText(p.bedrooms) + (p.master ? '، منها غرفة نوم رئيسية بحمام خاص' : '') + '؛ '
     + bathroomsText(p.bathrooms) + ' منها دورة مياه للضيوف' + (p.master ? ' والحمام الخاص' : '')
-    + (p.maid || p.driver ? ' ودورة مياه لكل غرفة خدمة' : '') + (p.autoBathrooms ? ' (تلقائي)' : '') + '؛ '
+    + (p.maid || p.driver ? ' ودورة مياه لكل غرفة خدمة' : '') + sharedText(p) + (p.autoBathrooms ? ' (تلقائي)' : '') + '؛ '
     + (p.maid ? 'غرفة خادمة' : 'بدون غرفة خادمة') + '؛ ' + (p.driver ? 'غرفة سائق' : 'بدون غرفة سائق') + '.';
 }
 /** Confirmed requirement rows for the program: [{metric, role?, expected, label}]. */

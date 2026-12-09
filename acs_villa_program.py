@@ -154,6 +154,40 @@ def confirmed_program(requirements):
     return out if out['bedroom'] is not None and out['bathroom'] is not None else None
 
 
+def bathroom_least(program, levels):
+    """(least, shared): the fewest bathrooms ``program`` can be drawn with on ``levels``
+    storeys, and whether that includes a shared bathroom for the bedrooms without
+    their own.
+
+    Live re-verify 2026-12-09 (N8): «ماستر بحمامها وثلاث غرف نوم، وحمامين، وغرفة سائق» on
+    two storeys was confirmed as 3 bathrooms, the en-suite, the guest WC and the driver's
+    WC; bedrooms 2-4 upstairs had none and VILLA_FLOOR_WITHOUT_SHARED_BATHROOM refused the
+    paid draft. On one storey the guest WC is reachable from the bedrooms (shared_baths);
+    over several it serves no bedroom floor. residential-program.mjs (villaProgram) asks
+    the same least of the villa form."""
+    own = program.get('ensuite') or 0
+    shared = 1 if type(levels) is int and levels > 1 and program['bedroom'] > own else 0
+    return own + 1 + shared + (program.get('maid_room') or 0) + (program.get('driver_room') or 0), shared
+
+
+def bathroom_shortfall(requirements, levels):
+    """The owner's Arabic message when the confirmed villa program has fewer bathrooms
+    than ``bathroom_least``; None when it has enough or there is no program."""
+    program = confirmed_program(requirements)
+    if program is None:
+        return None
+    least, shared = bathroom_least(program, levels)
+    if program['bathroom'] >= least:
+        return None
+    own = program.get('ensuite') or 0
+    return ('الحمامات ودورات المياه (' + str(program['bathroom']) + ') أقل من الحد الأدنى لهذا البرنامج ('
+            + str(least) + '): ' + ('حمام خاص لغرفة النوم الرئيسية و' if own == 1 else
+                                    'حمام خاص لكل غرفة من ' + str(own) + ' غرف نوم بحمام خاص و' if own else '')
+            + 'دورة مياه للضيوف' + (' وحمام مشترك يُدخل إليه من الممر لغرف النوم الأخرى' if shared else '')
+            + (' ودورة مياه لكل غرفة خدمة' if program.get('maid_room') or program.get('driver_room') else '')
+            + '. اجعل العدد ' + str(least) + ' أو أكثر.')
+
+
 def guest_wc_requested(brief):
     return isinstance(brief, str) and bool(_GUEST_WC.search(_norm(brief)))
 

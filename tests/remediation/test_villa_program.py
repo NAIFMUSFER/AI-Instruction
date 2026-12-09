@@ -393,6 +393,54 @@ class LivableVilla(unittest.TestCase):
         self.assertTrue(VP.aggregate({'name': 'x', 'role': 'غرف نوم'}))
 
 
+class BathroomLeast(unittest.TestCase):
+    """Live re-verify 2026-12-09 (N8): «ماستر بحمامها وثلاث غرف نوم، وحمامين، وغرفة سائق» on two
+    storeys was confirmed as 3 bathrooms, the en-suite, the guest WC and the driver's WC. The
+    paid draft (8 requests) left bedrooms 2-4 upstairs without a bathroom and the review refused
+    it. The program is now refused before any paid call, as the villa form refuses it."""
+
+    def rows(self, bathrooms, levels=2):
+        rows = [r for r in starter_rows() if r['metric'] != 'level_count']
+        rows.append(dict(starter_rows()[2], expected=levels))
+        brief, rows = with_program(STARTER, rows, bedrooms=4, bathrooms=bathrooms)
+        rows.append({'id': 'villa-room_count-driver_room', 'metric': 'room_count', 'role': 'driver_room', 'expected': 1,
+                     'source': 'inferred', 'source_id': VP.VILLA_PROGRAM_SOURCE, 'evidence': 'غرفة السائق: 1',
+                     'confirmed': True})
+        return brief, rows
+
+    def command(self, brief, rows):
+        return {'action': 'generate', 'job_id': '77777777-7777-4777-8777-777777777777', 'brief': brief,
+                'requirements': rows, 'expected_head': None, 'option': 'A', 'confirmed': True,
+                'max_provider_calls': 3}
+
+    def test_least_counts_a_shared_bathroom_over_two_storeys(self):
+        program = {'bedroom': 4, 'bathroom': 3, 'maid_room': 0, 'driver_room': 1, 'ensuite': 1}
+        self.assertEqual(VP.bathroom_least(program, 2), (4, 1))
+        self.assertEqual(VP.bathroom_least(program, 1), (3, 0), 'one storey: the guest WC serves them')
+        self.assertEqual(VP.bathroom_least(dict(program, bedroom=1), 2), (3, 0), 'only the master')
+
+    def test_the_live_program_is_refused_before_any_paid_call(self):
+        brief, rows = self.rows(3)
+        message = VP.bathroom_shortfall(rows, 2)
+        self.assertIn('(3) أقل من الحد الأدنى لهذا البرنامج (4)', message)
+        self.assertIn('وحمام مشترك يُدخل إليه من الممر لغرف النوم الأخرى', message)
+        with patch('acs_plan_bridge.generate_candidate', side_effect=AssertionError('no paid call')):
+            with self.assertRaises(S.PlanError) as caught:
+                S.generation_command(self.command(brief, rows))
+        self.assertEqual(caught.exception.code, 'VILLA_BATHROOMS_TOO_FEW')
+        self.assertIn('عدّل عدد الحمامات في جدول المتطلبات', str(caught.exception))
+
+    def test_enough_bathrooms_pass_and_the_prompt_says_the_shared_ones(self):
+        from acs_residential_generation import villa_program_text
+        brief, rows = self.rows(5)
+        self.assertIsNone(VP.bathroom_shortfall(rows, 2))
+        S.generation_command(self.command(brief, rows))
+        self.assertIn('والباقي 2 حمام مشترك role=bathroom لغرف النوم التي بلا حمام خاص', villa_program_text(rows))
+        brief, rows = self.rows(3, levels=1)
+        S.generation_command(self.command(brief, rows))  # one storey: the guest WC serves them
+        self.assertNotIn('والباقي', villa_program_text(rows))
+
+
 class Compatibility(unittest.TestCase):
     def test_apartment_revisions_review_as_before(self):
         case = json.loads((Path(__file__).resolve().parent / 'fixtures' / 'notes_job' / 'job_1b21c5d2.json')

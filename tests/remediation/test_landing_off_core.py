@@ -42,6 +42,11 @@ MASTER = {"id": "brief-5", "metric": "stated_room_size_m", "expected": 18.0, "co
           "family": "bedroom", "master": True, "sides": [4.5, 4], "basis": "clear", "count": 6, "per_unit": 1,
           "label": "مقاس غرفة النوم الرئيسية", "shown": ""}
 LOBBY_STRIP = [2.0, 19.0, 16.0, 3.0]
+# The live layout's stair room is 2.80 x 1.80 m clear, and the review blocks it. Since N9
+# (2026-12-09) the layout stage finds it too, as a soft finding. The building fills its
+# 16 x 20 m envelope, so the stair room cannot grow for free, and the finding rides on
+# the repair with the stated sizes.
+STAIR_SHORT = "STAIR_ROOM_SHORT"
 
 
 def layout():
@@ -109,7 +114,7 @@ class TheLandingIsNotTheLift(unittest.TestCase):
         out, sent = prepare(layout(), used=4, provider=provider, requirements=[MASTER])
         self.assertEqual([stage for _, stage in asked], ["repair"], "one request, for what the free fixes left")
         context = asked[0][0]
-        self.assertEqual({f.get("code") for f in context["findings"]}, {"PROGRAM_ROOM_SIZE_OFF"},
+        self.assertEqual({f.get("code") for f in context["findings"]}, {"PROGRAM_ROOM_SIZE_OFF", STAIR_SHORT},
                          "the stated sizes still off ride on that one request; the overlap is not among them")
         sent_landing = next(r for r in context["building"]["floors"][UPPER]["rooms"] if r["id"] == LANDING)
         self.assertEqual(sent_landing["rect"], LOBBY_STRIP)
@@ -190,7 +195,7 @@ class TheLayoutInHandOutlivesAnUnreadRepair(unittest.TestCase):
             out, _ = prepare(layout(), used=4, provider=self.unread(E.ACS_UPSTREAM_NO_VISIBLE_OUTPUT, asked),
                              requirements=[MASTER])
         self.assertEqual([stage for _, stage in asked], ["repair"], "one request, not repeated")
-        self.assertEqual({f.get("code") for f in asked[0][0]["findings"]}, {"PROGRAM_ROOM_SIZE_OFF"},
+        self.assertEqual({f.get("code") for f in asked[0][0]["findings"]}, {"PROGRAM_ROOM_SIZE_OFF", STAIR_SHORT},
                          "only soft findings were asked about")
         self.assertEqual(room(out, LANDING)["rect"], LOBBY_STRIP, "the free move is kept")
         self.assertEqual(overlaps(out), [])

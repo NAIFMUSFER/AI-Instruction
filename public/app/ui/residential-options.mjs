@@ -32,7 +32,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   const units=Number(normalizeNumberText($('cwUnits').value))||null,levels=Number(normalizeNumberText($('cwLevels').value))||1;
   return villaBrief($('cwBrief').value,units&&$('cwUnitsScope').value==='per_level'?units*levels:units);
  }
- function villaInputs(){return {bedrooms:$('cwVillaBedrooms').value,master:$('cwVillaMaster').value,bathrooms:$('cwVillaBathrooms').value,maid:$('cwVillaMaid').value,driver:$('cwVillaDriver').value};}
+ function villaInputs(){return {bedrooms:$('cwVillaBedrooms').value,master:$('cwVillaMaster').value,bathrooms:$('cwVillaBathrooms').value,maid:$('cwVillaMaid').value,driver:$('cwVillaDriver').value,levels:$('cwLevels').value};}
  function save(){try{localStorage.setItem(storageKey(),JSON.stringify(snapshot()));}catch(e){}$('cwConfirmed').checked=false;summary();}
  function summary(){
   // An uploaded plan is read as drawn: the flats and family fields do not apply to it (QA 2026-11-29).
@@ -81,7 +81,9 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
    if(typed!==''&&Number(typed)!==confirmed)throw new Error(label+' في برنامج الفيلا ('+typed+') يختلف عن المتطلب المؤكد ('+confirmed+'). وحّد القيمتين قبل المتابعة.');
    input[key]=String(confirmed);
   }
-  return villaProgram(input);
+  // N8: a confirmed bathroom count below the program's least is changed in the table it came from.
+  try{return villaProgram(input);}
+  catch(e){throw fixed('bathroom')!=null&&/أقل من الحد الأدنى/.test(e.message)?new Error(e.message+' عدّل عدد الحمامات في جدول المتطلبات ثم أكّده.'):e;}
  }
  function showVilla(base){
   const program=villaFromBase(base),levels=Number(normalizeNumberText($('cwLevels').value))||1;

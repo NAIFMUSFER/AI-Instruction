@@ -358,9 +358,30 @@ def _short_finding(ref, words, length, span, need_len, need_span, short):
         needs.append("عرضها %s بدل %s (%s أخرى)" % (_m(need_span), _m(span), _m(need_span - span)))
     advice = ("تحتاج الغرفة صافيًا " + "، و".join(needs) + "؛ وسّع غرفة الدرج أو غيّر مقاسات الدرج في حدود النظام."
               if needs else "غيّر مقاسات الدرج في حدود النظام.")
+    # clear_m and need_m: the layout stage lengthens the room by their difference for free
+    # (acs_residential_generation, N9).
     return {"code": "STAIR_ROOM_SHORT", "severity": "error", "room_ref": ref,
+            "clear_m": [round(length, 3), round(span, 3)], "need_m": [round(need_len, 3), round(need_span, 3)],
             "message": "%s (صافيها %.2f×%.2f م) لا تتسع لدرج نظامي بقلبتين وبسطة دور: %s. %s"
                        % (words, length, span, "، و".join(short), advice)}
+
+
+def stair_room_text(heights=(3.2, 3.6, 4.0)):
+    """One prompt line: the clear size a two-flight stair room needs (N9, live 2026-12-09:
+    a villa's 3.80 m stair room left a 0.16 m floor landing at a 3.6 m storey height and
+    the review refused the paid draft). The sizes stair_review asks, for a dwelling."""
+    import acs_drafting_standards as STD
+    code = STD.STAIR["dwelling"]
+    rmax, tmin = code["riser_max_m"]["value"], code["tread_min_m"]["value"]
+    wmin = code.get("width_min_small_m", code["width_min_m"])["value"]
+    wdraw = code["width_min_m"]["value"]
+    lengths = [(h, _needed({}, set(), None, h, 0.0, rmax, tmin, wmin, wdraw)) for h in heights]
+    width = lengths[0][1][1]
+    return ("Stair room (role stairs, two flights and a half landing): clear width at least %.2f m and "
+            "clear length at least %s (a 0.85 m floor landing at the door, %.3f m treads, risers up to %.3f m); "
+            "add the wall thickness to the rectangle." % (
+                width, ", ".join("%.2f m for a %.1f m storey height" % (need[0], h) for h, need in lengths),
+                tmin, rmax))
 
 
 def _door_onto(side, u0, u1, role, frame):

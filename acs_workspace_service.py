@@ -701,6 +701,8 @@ def generation_command(command):
     from acs_plan_projection import _requirements
     from types import SimpleNamespace
     _requirements(SimpleNamespace(requirements_json=canonical(requirements), brief=brief))
+    if "source_id" not in out:  # an uploaded plan is read as drawn
+        _villa_bathrooms_preflight(brief, requirements)
     if "plot" in out:
         plot_rules(out)  # preflight: an impossible plot fails before any paid call
     if "program" in out:
@@ -709,6 +711,20 @@ def generation_command(command):
         from acs_brief_reader import confirmed_program
         out["program"] = confirmed_program(out["program"], requirements, brief)
     return out
+
+
+def _villa_bathrooms_preflight(brief, requirements):
+    """A villa whose confirmed bathroom count cannot serve its bedrooms is refused before
+    any paid call (N8: the review refused such a draft after 8 paid requests)."""
+    from acs_plot_rules import VILLA, dwelling
+    if dwelling(brief, requirements) != VILLA:
+        return
+    from acs_villa_program import bathroom_shortfall
+    levels = next((r.get("expected") for r in requirements if isinstance(r, dict) and r.get("confirmed") is True
+                   and r.get("metric") == "level_count" and r.get("template") is None), None)
+    message = bathroom_shortfall(requirements, levels)
+    if message:
+        raise PlanError("VILLA_BATHROOMS_TOO_FEW", message + " عدّل عدد الحمامات في جدول المتطلبات ثم أكّده.")
 
 
 def plot_rules(command):
@@ -875,6 +891,11 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                                                 detail, _canonical_room_roles, VILLA_ROOM_PROGRAM,
                                                 SINGLE_DWELLING_PLANNING, villa_program_text)
         prompt += "\n" + (ROOM_PROGRAM if rules is None else ROOM_PROGRAM_PLOT)
+        if confirmed.get('level_count') != 1:
+            # The stair room's clear size the review asks (N9, live 2026-12-09: a villa's
+            # 3.80 m stair room at a 3.6 m storey height could not be approved).
+            from acs_life_safety import stair_room_text
+            prompt += "\n" + stair_room_text()
         # Four or more storeys and no lift written: ACS's disclosed lift
         # assumption (acs_apartment_quality), in the prompt and the zones.
         import acs_apartment_quality as Q
