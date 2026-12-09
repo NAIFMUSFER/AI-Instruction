@@ -287,5 +287,121 @@ class StatedSetbacksKeepTheirSeverity(unittest.TestCase):
         self.assertNotIn('acs_plot', out['meta'])
 
 
+PLOT_LINE = 'المساحة القابلة للبناء: x من 1.5 إلى 18.5 م وz من 3 إلى 28.5 م (17 × 25.5 م = 433.5 م²).'
+
+
+class UnchangedResizeGetsASizeInOurWords(unittest.TestCase):
+    """Live re-verify 2026-12-09 (N4): «كبّر المطبخ إلى ٩ × ٧» came back unchanged and the
+    owner read «وذكر في رده: «المساحة القابلة للبناء: x من 1.5 إلى 18.5 م وz من … ।؛ لا يمكن
+    تكبير المطبخ … وحا…»»: the plot rules' own note written back with «।», cut mid-word, and
+    no size. Now ACS offers the size the building line allows, or says in its own words why
+    none fits."""
+
+    def unchanged(self, model, line='لا يمكن تكبير المطبخ لأن الغرف المجاورة تحيط به من جهتين.'):
+        reply = copy.deepcopy(model)
+        meta = reply['meta']
+        meta['assumptions'] = [a + '।' if a == PLOT_LINE else a for a in meta.get('assumptions') or []] + [line]
+        meta['chat_outcome'] = {'kind': 'proposed_size', 'reason': line}
+        return reply
+
+    def villa_with_plot_line(self, **site):
+        model = villa()
+        model['meta']['assumptions'].append(PLOT_LINE)
+        model['site'].update(site)
+        ws = PlanLockWorkspace(verifier=B.existing_geometry_verifier)
+        return ws, ws.propose(model, brief=BRIEF, requirements=[], expected_head=None, note='V1')
+
+    def test_a_size_the_reply_would_not_do_is_offered_as_far_as_the_line_allows(self):
+        ws, head = self.villa_with_plot_line()
+        with self.assertRaises(B.ChatEditProposedSize) as caught:
+            edit(ws, head, 'كبّر المطبخ إلى ٩ × ٧', self.unchanged(head.model))
+        self.assertEqual(ws.head, head.id, 'nothing saved before the owner says yes')
+        kept = caught.exception.checkpoint()
+        proposal = kept['proposal']
+        # The east wall is on the building line: the width stays; the depth grows southward.
+        self.assertEqual((proposal['room_id'], proposal['proposed'], proposal['before'], proposal['requested']),
+                         ('kitchen', [4.0, 7.0], [4.0, 3.2], [9.0, 7.0]))
+        message = str(caught.exception)
+        self.assertTrue(message.startswith('مقاس مقترح لـ«المطبخ»: 4 × 7 م صافية بين الجدران، بدل 9 × 7 م'), message)
+        for part in ('لم يغيّر رد الذكاء الاصطناعي المخطط', 'هذا أكبر ما يتسع له', 'خط البناء', 'دون أن تصغر'):
+            self.assertIn(part, message)
+        for raw in ('x من', '।', 'وذكر في رده'):
+            self.assertNotIn(raw, message)
+        building = kept['building']
+        self.assertEqual(B._clear(rooms_of(building)['kitchen'], building), [4.0, 7.0])
+        for rid, was in rooms_of(head.model).items():           # no room shrinks
+            now = rooms_of(building)[rid]['rect']
+            self.assertGreaterEqual(now[2] * now[3], was['rect'][2] * was['rect'][3] - 1e-6, rid)
+        self.assertTrue(any('بمدّ المبنى نحو الخارج' in a for a in building['meta']['assumptions']))
+        # Taken: saved as offered, without a new AI request, inside the building line.
+        notes = [{'text': 'كبّر المطبخ إلى ٩ × ٧\nمقاس مقترح وافق عليه المالك · job'}]
+        saved = B.admit_bound_chat_edit_candidate(ws, notes, expected_head=head.id, candidate=building)
+        self.assertEqual(B._clear(rooms_of(saved.model)['kitchen'], saved.model), [4.0, 7.0])
+        review = ws.review(saved.id)
+        self.assertFalse(codes(review['issues'] + review['advisories'])
+                         & {'PLOT_SETBACK_VIOLATED', 'PLOT_WINDOW_TOO_CLOSE', 'PLOT_OUTSIDE_ENVELOPE', 'ROOM_OVERLAP'})
+
+    def test_the_size_asked_when_it_fits_by_building_outward(self):
+        ws, head = self.villa_with_plot_line()
+        with self.assertRaises(B.ChatEditProposedSize) as caught:
+            edit(ws, head, 'اجعل المطبخ ٤ × ٥ م', self.unchanged(head.model))
+        self.assertEqual(caught.exception.checkpoint()['proposal']['proposed'], [4.0, 5.0])
+        message = str(caught.exception)
+        self.assertTrue(message.startswith('مقاس مقترح لـ«المطبخ»: 4 × 5 م صافية بين الجدران.'), message)
+        self.assertNotIn('بدل', message)
+        self.assertIn('يتسع بالمقاس الذي طلبته إذا امتد المبنى نحو الخارج', message)
+
+    def test_nothing_that_fits_is_said_in_our_words_with_the_size_it_keeps(self):
+        # The building fills its building line: N 6 m and S 1.5 m on a 13.5 m deep plot.
+        ws, head = self.villa_with_plot_line(d=13.5, setbacks_m=dict(SETBACKS, N=6))
+        with self.assertRaises(B.ChatEditOutsideFootprint) as caught:
+            edit(ws, head, 'كبّر المطبخ إلى ٩ × ٧', self.unchanged(head.model))
+        self.assertEqual(ws.head, head.id)
+        message = str(caught.exception)
+        for part in ('«المطبخ» بمقاس 9 × 7 م', 'مقاسها الحالي 4 × 3.2 م', 'لم يغيّر رد الذكاء الاصطناعي المخطط',
+                     'فلم تُحفظ نسخة جديدة', 'اطلب مقاسًا أصغر'):
+            self.assertIn(part, message)
+        for raw in ('x من', '।', 'وذكر في رده'):
+            self.assertNotIn(raw, message)
+        self.assertEqual(caught.exception.checkpoint()['outcome'], 'no_space')
+
+    def test_a_size_already_kept_is_an_ordinary_unchanged_reply(self):
+        ws, head = self.villa_with_plot_line()
+        reply = self.unchanged(head.model, 'المطبخ بالمقاس المطلوب بالفعل.')
+        reply['meta']['chat_outcome'] = {'kind': 'already_done', 'reason': 'المطبخ بالمقاس المطلوب بالفعل.'}
+        with self.assertRaises(B.ChatEditUnchanged) as caught:
+            edit(ws, head, 'اجعل المطبخ ٤ × ٣٫٢ م', reply)
+        self.assertEqual(caught.exception.code, B.CHAT_UNCHANGED_CODE)
+        self.assertEqual(caught.exception.outcome, 'already_done')
+
+    def test_a_plot_note_written_back_is_not_the_replys_reason(self):
+        ws, head = self.villa_with_plot_line()
+        with self.assertRaises(B.ChatEditUnchanged) as caught:
+            edit(ws, head, 'كبّر المطبخ قليلًا', self.unchanged(head.model))
+        message = str(caught.exception)
+        self.assertIn('وذكر في رده: «لا يمكن تكبير المطبخ لأن الغرف المجاورة تحيط به من جهتين»', message)
+        for raw in ('x من', '।', 'المساحة القابلة للبناء'):
+            self.assertNotIn(raw, message)
+
+    def test_a_receipt_kept_before_the_fix_reads_cleanly(self):
+        kept = ('المساحة القابلة للبناء: x من 1.5 إلى 18.5 م وz من 5.5 إلى 28.5 م (17 × 23 م = 391 م²، 65.17٪ من '
+                'الأرض)।؛ لا يمكن تكبير المطبخ إلى المقاس المطلوب لأن الغرف المجاورة له من الجهتين الشرقية والجنوبية وحا…')
+        self.assertEqual(len(kept), 200)
+        row = {'id': JOB, 'error_code': B.CHAT_UNCHANGED_CODE, 'provider_calls': 1,
+               'checkpoint': {'kind': 'chat_unchanged', 'outcome': 'no_space', 'reason': kept}}
+        message = S.unchanged_chat_message(row)
+        self.assertIn('«لا يمكن تكبير المطبخ إلى المقاس المطلوب لأن الغرف المجاورة له من الجهتين الشرقية '
+                      'والجنوبية…»', message)
+        for raw in ('x من', '।', 'وحا'):
+            self.assertNotIn(raw, message)
+
+    def test_a_long_reason_is_cut_on_a_word(self):
+        text = 'لا يتسع المطبخ ' + 'لأن الغرف المجاورة تحيط به ' * 12
+        cut = B.clip_reason(text)
+        self.assertLessEqual(len(cut), 200)
+        self.assertTrue(cut.endswith('…'))
+        self.assertTrue(text.startswith(cut[:-1]) and text[len(cut) - 1] == ' ', cut)
+
+
 if __name__ == '__main__':
     unittest.main()

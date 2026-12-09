@@ -199,7 +199,7 @@ def plain_reason(text) -> str:
     something of its own; a line that is only an object gives its "reason" words."""
     if not isinstance(text, str):
         return ''
-    out = text
+    out = text.replace('\u0964', '.').replace('\u0965', '.')     # «।» «॥»: a Devanagari stop (N4)
     for _ in range(8):
         found = _JSON_OPEN.search(out)
         if not found:
@@ -223,11 +223,25 @@ def plain_reason(text) -> str:
     return re.sub(r'\s{2,}', ' ', out).strip()
 
 
+# A part of a reply's reason that states the plot's raw bounds («x من 1.5 إلى 18.5 م وz من …»).
+_AXIS_PART = re.compile(r'(?<![A-Za-z])[xyz]\s*(?:من|=|:)\s*-?\d')
+
+
+def quotable(reason: str) -> str:
+    """A kept reason as the owner reads it: no part stating raw x/z bounds, and a reason
+    kept before clip_reason (cut at its 200th character, inside a word) ends on a whole word (N4)."""
+    parts = [plain_reason(p) for p in reason.split('؛')]
+    text = '؛ '.join(p for p in parts if p and not _AXIS_PART.search(p))
+    if text.endswith('…') and len(reason) >= _REASON_MAX_CHARS:
+        text = re.sub(r'(?:^|\s)[^\s…]*…$', '…', text).rstrip(' ،؛:…') + '…'
+    return text.strip(' ؛').rstrip('.') if text.strip(' ؛…') else ''
+
+
 def chat_unchanged_message(reason: str | None = None) -> str:
     """Owner text for a chat edit whose reply left the plan as it was."""
     text = ('لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب '
             'أو النوافذ، فلم نحسب طلبك منفّذًا.')
-    reason = owner_words(plain_reason(reason)) if reason else None
+    reason = owner_words(quotable(reason)) if reason else None
     if reason:
         text += ' وذكر في رده: «' + reason + '».'
     return text
@@ -309,8 +323,11 @@ def proposed_size_message(proposal: dict) -> str:
     """Owner text for a kept «مقاس مقترح»."""
     name = proposal.get('room_name') or 'الغرفة'
     text = ('مقاس مقترح لـ«' + name + '»: ' + _size_text(*proposal['proposed']) + ' صافية بين الجدران')
-    if proposal.get('requested'):
-        text += '، بدل ' + _size_text(*proposal['requested']) + ' التي طلبتها، لأنها لا تتسع في مكانها'
+    asked = proposal.get('requested')
+    same = isinstance(asked, list) and len(asked) == 2 and all(
+        abs(a - b) <= 0.05 for a, b in zip(sorted(asked), sorted(proposal['proposed'])))
+    if asked and not same:
+        text += '، بدل ' + _size_text(*asked) + ' التي طلبتها، لأنها لا تتسع في مكانها'
     text += '.'
     reason = owner_words(proposal['reason']) if isinstance(proposal.get('reason'), str) else ''
     if reason:
@@ -771,22 +788,45 @@ def _plan_body(model: dict) -> dict:
     return body
 
 
+def _line_key(text: str) -> str:
+    """A note as compared with the version's own: without its closing marks and spacing.
+    Live re-verify 2026-12-09 (N4): the reply wrote the plot rules' «المساحة القابلة للبناء:
+    x من 1.5 إلى 18.5 م …» back with «।» added, and it was quoted as the reply's reason."""
+    return re.sub(r'\s+', ' ', re.sub(r'[\s.।॥؛،:!؟?]+$', '', text)).strip()
+
+
+def clip_reason(text: str, limit: int = _REASON_MAX_CHARS) -> str:
+    """``text`` cut to ``limit`` characters at a sentence's or a word's end, never inside
+    a word (N4: «… من الجهتين الشرقية والجنوبية وحا…»)."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1]
+    end = max(cut.rfind(mark) for mark in ('.', '؛', '!', '؟'))
+    if end >= limit // 2:
+        return cut[:end + 1].strip()
+    space = cut.rfind(' ')
+    return (cut[:space] if space > 0 else cut).rstrip(' ،؛:') + '…'
+
+
 def _new_assumptions(before: dict, candidate: dict) -> str | None:
     """Lines the reply added to meta.assumptions: the model's own explanation."""
     def lines(model):
         meta = model.get('meta') if isinstance(model.get('meta'), dict) else {}
         values = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
         return [v.strip() for v in values if isinstance(v, str) and v.strip()]
-    known = set(lines(before))
-    added = [plain_reason(v) for v in lines(candidate) if v not in known]
+    known = {_line_key(v) for v in lines(before)}
+    added = [plain_reason(v) for v in lines(candidate) if _line_key(v) not in known]
     text = owner_words('؛ '.join(dict.fromkeys(v for v in added if v)), before)
     if not text:
         return None
-    return text if len(text) <= _REASON_MAX_CHARS else text[:_REASON_MAX_CHARS - 1].rstrip() + '…'
+    return clip_reason(text)
 
 
-def reject_unchanged_chat_candidate(before: dict, candidate: dict, outcome: dict | None = None) -> None:
-    """Raise ChatEditUnchanged when the admitted candidate is the base plan."""
+def reject_unchanged_chat_candidate(before: dict, candidate: dict, outcome: dict | None = None,
+                                    request: str | None = None) -> None:
+    """Raise ChatEditUnchanged when the admitted candidate is the base plan; for a
+    request that states a room size the plan does not have, the size ACS can give it
+    (unchanged_resize) instead of the reply's own words."""
     a, b = _plan_body(before), _plan_body(candidate)
     # acs_understand.validate() fills these when the base lacked them.
     for key, default in (('floor_height', 3.2), ('wall_h', 3.0), ('wall_t', 0.15)):
@@ -795,10 +835,102 @@ def reject_unchanged_chat_candidate(before: dict, candidate: dict, outcome: dict
     if canonical(a) == canonical(b):
         reason = _new_assumptions(before, candidate)
         if not reason and outcome and outcome.get('reason'):
-            text = owner_words(plain_reason(outcome['reason']), before)
-            reason = text if len(text) <= _REASON_MAX_CHARS else text[:_REASON_MAX_CHARS - 1].rstrip() + '…'
+            reason = clip_reason(owner_words(plain_reason(outcome['reason']), before))
         said = outcome.get('kind') if outcome else None
+        if request and said not in ('unclear', 'already_done') and outcome_of(reason, said) != 'already_done':
+            unchanged_resize(before, request)
         raise ChatEditUnchanged(reason, 'no_space' if said == 'proposed_size' else said)
+
+
+# ── a resize the reply would not do (live re-verify 2026-12-09, N4) ───────────
+# «كبّر المطبخ إلى ٩ × ٧» on a villa came back unchanged, and the owner read the
+# reply's own words (the plot's x/z bounds, a «।», cut mid-word) with no size. The
+# product rule: «If the requested clear size cannot fit within the building
+# footprint, show the proposed size and ask for approval before reducing it.» ACS
+# grows the building to the size where its building line allows
+# (acs_room_dimensions.enlarge: other rooms move with it and none shrinks) and
+# offers that for his yes («مقاس مقترح»); where nothing grows, he reads in ACS's
+# words the size the room has, the largest that fits, and what he can ask instead.
+_UNCHANGED_LEAD = 'لم يغيّر رد الذكاء الاصطناعي المخطط'
+
+
+def unchanged_resize(before: dict, text: str) -> None:
+    """For a reply that left the plan as it was: raise ChatEditProposedSize with the
+    building grown to the room sizes ``text`` states where they fit, or
+    ChatEditOutsideFootprint naming the rooms and the size they keep. Returns
+    (nothing to say) when the request states no size, or every size is kept."""
+    import acs_brief_check as BC
+    import acs_room_dimensions as RD
+    from acs_plan_review import _geometry
+    rows = requested_sizes(text)
+    if not rows or _ADOPTED in (text or ''):
+        return
+    try:
+        pairs = RD.size_targets(before, rows)
+    except Exception:                                   # noqa: BLE001 - a plan the sizes cannot be read on
+        return
+    short = []
+    for row, rooms in pairs:
+        basis = row.get('basis') if row.get('basis') in RD.BASES else RD.CLEAR
+        for template, room in rooms:
+            if not BC.keeps(BC._size(room, before, basis), row):
+                short.append((row, template, room))
+    if not short:
+        return
+    try:
+        grown, _, _ = RD.enlarge(before, [row for row, _, _ in short], '')
+        broken = bool(_geometry(grown)[0])
+    except Exception:                                   # noqa: BLE001 - nothing ACS can grow: said as such
+        grown, broken = None, True
+    rooms_after = {}
+    if grown is not None and not broken:
+        for template, floor in (grown.get('floors') or {}).items():
+            for item in (floor or {}).get('rooms') or [] if isinstance(floor, dict) else []:
+                if isinstance(item, dict):
+                    rooms_after[(template, item.get('id'))] = item
+
+    def sizes(row, template, room):
+        asked = [float(v) for v in row['sides']]
+        was = _clear(room, before)
+        after = rooms_after.get((template, room.get('id')))
+        now = _clear(after, grown) if after is not None else None
+        return asked, was, now
+
+    row, template, room = short[0]
+    asked, was, now = sizes(row, template, room)
+    larger = was is not None and now is not None and now[0] >= was[0] - 0.01 and now[1] >= was[1] - 0.01 \
+        and now[0] * now[1] > was[0] * was[1] + 0.05
+    if larger:
+        shown = [round(v, 2) for v in RD.oriented(asked, now)]
+        exact = RD.matches(asked, shown)
+        reason = ('يتسع بالمقاس الذي طلبته' if exact else 'هذا أكبر ما يتسع له') + \
+            ' إذا امتد المبنى نحو الخارج داخل خط البناء (الارتداد)، وتتحرك الغرف الأخرى معه دون أن تصغر أي غرفة'
+        others = []
+        for other_row, other_template, other in short[1:4]:
+            _, other_was, other_now = sizes(other_row, other_template, other)
+            if other_now and other_was and other_now != other_was:
+                others.append('«%s» %s' % (_room_name(other), _size_text(*RD.oriented(other_row['sides'], other_now))))
+        if others:
+            reason += '، وتكبر معه ' + '، '.join(others)
+        meta = grown.setdefault('meta', {})
+        meta['assumptions'] = [a for a in meta.get('assumptions') or [] if isinstance(a, str)] + [
+            'كُبّرت «%s» إلى %s صافية بمدّ المبنى نحو الخارج داخل خط البناء؛ تحركت الغرف الأخرى معها دون أن تصغر.'
+            % (_room_name(room), _size_text(*shown))]
+        raise ChatEditProposedSize(grown, {
+            'room_id': room.get('id'), 'template': template, 'room_name': _room_name(room), 'proposed': shown,
+            'before': [round(v, 2) for v in RD.oriented(asked, was)], 'requested': asked,
+            'reason': _UNCHANGED_LEAD + '؛ ' + reason})
+    parts = []
+    for row, template, item in short[:4]:
+        asked, have, _ = sizes(row, template, item)
+        part = '«' + _room_name(item) + '» بمقاس ' + _size_text(*asked)
+        if have:
+            part += '، وأكبر ما يتسع لها في مكانها مقاسها الحالي ' + _size_text(*RD.oriented(asked, have))
+        parts.append(part)
+    raise ChatEditOutsideFootprint(clip_reason(
+        'لا يتسع ما طلبته داخل حدود المبنى وخط البناء دون تصغير غرف أخرى: ' + '؛ '.join(parts) + '. '
+        + _UNCHANGED_LEAD + '، فلم تُحفظ نسخة جديدة ولم تتغير نسختك.'
+        + ' اطلب مقاسًا أصغر، أو أن تأخذ الغرفة من غرفة مجاورة تسمّيها.', _FOOTPRINT_MAX_CHARS))
 
 
 def carry_roof_for_admission(before: dict, candidate: dict) -> dict:
@@ -956,8 +1088,8 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     # A reply that leaves the plan as it was is not a new version and not a
     # success: the owner is told nothing changed (and the model's reason).
     outcome = chat_outcome(detached_candidate)
-    reject_unchanged_chat_candidate(before.model, detached_candidate, outcome)
     said = '\n'.join(n['text'] for n in parsed_notes)
+    reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
     reason = (outcome or {}).get('reason') or _new_assumptions(before.model, detached_candidate)
     # A resize that took rooms past the building line or outside the building
     # (FV-2, FA-2): cut back and offered for the owner's yes («مقاس مقترح»), or
