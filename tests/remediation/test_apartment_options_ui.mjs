@@ -398,7 +398,7 @@ await check('the examples show the range, set their type, and route the others t
   const chip = id => buttons().find(b => b.dataset.briefStarter === id);
 
   // Every example is one building the designer can deliver, on a stated plot with its floors.
-  const required = ['مستودع بأرصفة تحميل ورفوف', 'مستودع تبريد صغير', 'مجمع عيادات صغير', 'مبنى مكاتب', 'فيلا بمسبح وحديقة',
+  const required = ['مستودع أغذية بأرصفة تحميل', 'مستودع تبريد صغير', 'مجمع عيادات صغير', 'مبنى مكاتب', 'فيلا بمسبح وحديقة',
     'استراحة بمسبح وجلسات', 'معرض مع مستودع خلفي', 'ورشة صيانة سيارات', 'عمارة بشقتين في كل دور', 'فيلا عائلية', 'عمارة بفناء داخلي'];
   for (const name of required) assert.ok(briefStarters.some(s => s.label === name), name);
   assert.equal(new Set(briefStarters.map(s => s.id)).size, briefStarters.length, 'one id each');
@@ -408,7 +408,9 @@ await check('the examples show the range, set their type, and route the others t
     const asked = analyzeBrief(s.text).candidates.filter(c => c.source === 'requested');
     const one = metric => { const found = asked.filter(c => c.metric === metric); assert.equal(found.length, 1, s.id + ' states ' + metric + ' once'); return found[0].expected; };
     const [width, depth, levels] = ['site_width_m', 'site_depth_m', 'level_count'].map(one);
-    assert.ok(width * depth >= 300 && width * depth <= 5000, s.id + ': a realistic plot, ' + width * depth + ' m²');
+    // A warehouse's plot also holds its truck yard: the ready food warehouse (2026-12-09)
+    // was delivered in one design on 73 × 80 m.
+    assert.ok(width * depth >= 300 && width * depth <= (s.type === 'warehouse' ? 6000 : 5000), s.id + ': a realistic plot, ' + width * depth + ' m²');
     assert.ok(levels <= 4, s.id + ': one design, at most four floors');
     if (s.type === null) assert.ok(/الارتداد/.test(s.text), s.id + ': its setbacks are stated');
     // The quick generator's program reads (a counted dock is confirmed from «اقرأ الأرقام من وصفي»).
@@ -426,7 +428,7 @@ await check('the examples show the range, set their type, and route the others t
   assert.equal(SHOWN_STARTERS, 6);
   // With the designer (the workspace's state): the range, the designer-only ones among the first six.
   editor.setDesigner(true);
-  assert.deepEqual(shown(), ['apartments', 'poolvilla', 'docks', 'clinic', 'offices', 'showroom', 'cwMoreStarters', 'custom']);
+  assert.deepEqual(shown(), ['apartments', 'poolvilla', 'foodstore', 'clinic', 'offices', 'showroom', 'cwMoreStarters', 'custom']);
   const more = ids.get('cwMoreStarters');
   assert.deepEqual([more.textContent, more.getAttribute('aria-expanded')], ['المزيد من الأمثلة (٧)', 'false']);
   more.click();
@@ -435,10 +437,10 @@ await check('the examples show the range, set their type, and route the others t
   more.click(); more.click();
 
   // A warehouse example sets the type as «نوع المبنى» would, and fills the land and floors.
-  chip('docks').click();
-  assert.equal(ids.get('cwBrief').value, briefStarters.find(s => s.id === 'docks').text);
+  chip('foodstore').click();
+  assert.equal(ids.get('cwBrief').value, briefStarters.find(s => s.id === 'foodstore').text);
   assert.deepEqual(typeChanges, ['warehouse']);
-  assert.deepEqual(['cwType', 'cwWidth', 'cwDepth', 'cwLevels'].map(id => String(ids.get(id).value)), ['warehouse', '50', '70', '1']);
+  assert.deepEqual(['cwType', 'cwWidth', 'cwDepth', 'cwLevels'].map(id => String(ids.get(id).value)), ['warehouse', '73', '80', '2']);
   assert.equal(ids.get('cwStarterRoute').hidden, true);
   assert.equal(editor.designerExample(), null);
   // A clinic is not the quick generator's: the type stays, the note says where it goes.

@@ -125,7 +125,7 @@ async function examples(page,width){
   return {page:document.querySelector('#designWorkspace').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth,
    inside:chips.every(r=>r.left>=group.left-1&&r.right<=group.right+1),tappable:chips.every(r=>r.height>=44),
    rows:new Set(chips.map(r=>Math.round(r.top))).size,height:Math.round(group.height)};});
- assert.deepEqual(await shown(),['عمارة بشقتين في كل دور','فيلا بمسبح وحديقة','مستودع بأرصفة تحميل ورفوف','مجمع عيادات صغير','مبنى مكاتب','معرض مع مستودع خلفي','المزيد من الأمثلة (٧)','اكتب وصفك بنفسك']);
+ assert.deepEqual(await shown(),['عمارة بشقتين في كل دور','فيلا بمسبح وحديقة','مستودع أغذية بأرصفة تحميل','مجمع عيادات صغير','مبنى مكاتب','معرض مع مستودع خلفي','المزيد من الأمثلة (٧)','اكتب وصفك بنفسك']);
  assert.equal(await more.getAttribute('aria-expanded'),'false');
  const folded=await layout();
  assert.deepEqual([folded.page,folded.inside,folded.tappable],[true,true,true],'the examples fit '+width+' px with 44 px targets: '+JSON.stringify(folded));
@@ -152,9 +152,9 @@ async function examples(page,width){
  assert.deepEqual([open.page,open.inside,open.tappable],[true,true,true],'all examples fit '+width+' px: '+JSON.stringify(open));
  if(width===393&&SHOTS)await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'examples-393-more.png')});
  // A warehouse fills the description, the land and the floors, and sets the quick generator's type.
- await chip('docks').click();
- assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('أبغى مستودع توزيع في الرياض بالمدينة الصناعية الثانية.'));
- assert.deepEqual(await Promise.all(['cwType','cwWidth','cwDepth','cwLevels'].map(id=>page.locator('#'+id).inputValue())),['warehouse','50','70','1']);
+ await chip('foodstore').click();
+ assert.ok((await page.locator('#cwBrief').inputValue()).startsWith('مستودع مواد غذائية 50 × 36 م بارتفاع صافي 9 م،'));
+ assert.deepEqual(await Promise.all(['cwType','cwWidth','cwDepth','cwLevels'].map(id=>page.locator('#'+id).inputValue())),['warehouse','73','80','2']);
  assert.equal(await note.isVisible(),false);
  // A clinic chosen with the quick generator open: it folds, and the note says where the clinic goes.
  await page.locator('#cwQuickToggle').click();
