@@ -899,7 +899,7 @@ async function renderState(data, {keepStep=false}={}) {
   // as the last state read said, so the designer card does not leave and come back.
   for(const key of ['designer_enabled','designer_unlimited'])if(typeof data[key]!=='boolean'&&typeof state?.[key]==='boolean')data[key]=state[key];
   for(const key of ['designer_daily_limit','designer_limit_scope','designer_brief_max_chars'])if(!Object.hasOwn(data,key)&&state&&Object.hasOwn(state,key))data[key]=state[key];
-  state=data;packet=parsed;selected=null;syncProjectOption();
+  state=data;packet=parsed;selected=null;syncProjectOption();syncReadyExamples();
   // The workspace state carries the last failed job; any other answer that moved
   // the head (an edit, an approval) is a newer revision, so the failure is past.
   if(Object.hasOwn(data,'last_failed_job'))renderLastFailure(data.last_failed_job);
@@ -2782,6 +2782,7 @@ function mount(){
     // A designer-only example (a clinic, offices…): the quick generator folds away,
     // so «صمّم المشروع بالكامل» under the description is the way on.
     onDesignerExample:()=>{if(root.classList.contains('cw-quick-open'))quickOpen(false);},
+    onReadyExample:starter=>openReadyExample(starter),
     // The designer's limit while it is the way on; the quick generator's otherwise.
     briefLimit:()=>root.classList.contains('cw-designer-first')&&!root.classList.contains('cw-quick-open')?designerBriefMax():QUICK_BRIEF_MAX});
   residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,issueNames,scopeNames,
@@ -2948,6 +2949,50 @@ function mount(){
   $('cwProject').addEventListener('change',()=>{revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;try{localStorage.setItem('acs_project_v1',JSON.stringify({id:$('cwProject').value}));}catch(e){}location.reload();});
   $('cwNewProjectForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{const s=await window.ACS_AUTH.freshSession();const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:$('cwProjectName').value},s.access_token);localStorage.setItem('acs_project_v1',JSON.stringify(data.projects[0]));location.reload();});});
 }
+// Owner 2026-12-09: «ابدأ بمثال» examples with a ready design (acs_ready_examples) open it
+// free: no AI request, no job, not counted in the trial's designs. An empty project takes
+// it here; a project with a design opens a new project named for the example, which takes
+// it once it has loaded (READY_KEY, this tab only).
+const READY_KEY='acs_open_example',READY_NOTE='مثال جاهز من ACS';
+let readyIds=[];
+// The labels of the examples already saved in this project (their versions' notes,
+// acs_ready_examples.NOTE): their note is not offered again here.
+function examplesOpenedHere(){
+  return (state?.history||[]).map(h=>String(h?.note||'')).filter(n=>n.startsWith(READY_NOTE))
+    .map(n=>(n.match(/«([^«»]+)»\s*$/u)||[])[1]).filter(Boolean);
+}
+function syncReadyExamples(){briefEditor?.setReadyExamples(readyIds,{opened:examplesOpenedHere(),hasDesign:!!state?.head});}
+async function readyExamples(){
+  // Read beside the shared state, not through api(): the state read once stays shared.
+  try{const data=await fetchApi({action:'ready_examples'});readyIds=(Array.isArray(data.examples)?data.examples:[]).map(e=>e?.id).filter(id=>typeof id==='string');}
+  catch(e){readyIds=[];}
+  syncReadyExamples();
+}
+async function openExampleHere(id,label){
+  status('جارٍ فتح التصميم الجاهز «'+label+'»…');
+  const data=await api({action:'open_example',example_id:id});
+  try{localStorage.removeItem(draftKey());}catch(e){}
+  await refresh(data.head);fillBrief(state);
+  status('فُتح التصميم الجاهز «'+label+'» نسخةً أولى لمشروعك؛ راجعه وعدّله كما تريد. لم يُستدعَ الذكاء الاصطناعي، ولم يُحسب من تصاميمك.');
+}
+function openReadyExample(starter){
+  run(async()=>{
+    if(!state?.head&&!pendingJob){await openExampleHere(starter.id,starter.label);return;}
+    status('جارٍ إنشاء مشروع جديد للمثال «'+starter.label+'»؛ مشروعك الحالي لا يتغيّر…');
+    const s=await window.ACS_AUTH.freshSession();
+    const data=await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'create',name:('مثال: '+starter.label).slice(0,200)},s.access_token);
+    localStorage.setItem('acs_project_v1',JSON.stringify(data.projects[0]));
+    try{sessionStorage.setItem(READY_KEY,JSON.stringify({id:starter.id,label:starter.label,project:data.projects[0]?.id}));}catch(e){}
+    location.reload();
+  });
+}
+// The example chosen in the project left behind, taken by the new project it opened.
+async function openPendingExample(){
+  let pending=null;try{pending=JSON.parse(sessionStorage.getItem(READY_KEY)||'null');sessionStorage.removeItem(READY_KEY);}catch(e){}
+  if(!pending||typeof pending.id!=='string'||pending.project!==projectId||state?.head||pendingJob)return false;
+  await run(async()=>{await openExampleHere(pending.id,String(pending.label||'').slice(0,120));});
+  return true;
+}
 async function start(){
   if(starting||!window.ACS?.projectId||!window.ACS?.authSession)return;
   starting=true;projectId=window.ACS.projectId;mount();root.classList.add('cw-loading');root.hidden=false;document.body.classList.add('acs-connected');
@@ -2960,6 +3005,7 @@ async function start(){
     if(lastFailure&&!$('cwBrief').value.trim())restoreFailureBrief();
     syncFailureBrief();offerFailureActions();
     await projectList();
+    await readyExamples();
     // QA 2026-11-29: after a deletion the next project opened with no word of it.
     // The banner names the project deleted and the one now open.
     let deleted=null;try{deleted=sessionStorage.getItem('acs_project_deleted');sessionStorage.removeItem('acs_project_deleted');}catch(e){}
@@ -2983,6 +3029,7 @@ async function start(){
   followRunning();
   if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);autoPoll();}
   listGenerated();
+  await openPendingExample();
 }
 window.addEventListener('storage',event=>{
   if(event.key!=='acs_supabase_session_v1'||!root)return;

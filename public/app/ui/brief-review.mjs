@@ -73,7 +73,9 @@ export function ownerText(brief) {
 // (the workspace folds the quick generator so «صمّم المشروع بالكامل» is the way on).
 // briefLimit(): the characters the description may have for the way on shown (the
 // designer's or the quick generator's), for the counter under it.
-export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,onDesignerExample=()=>{},briefLimit=()=>null}) {
+// onReadyExample(starter): «افتح التصميم الجاهز» was pressed for an example whose
+// ready design ACS keeps (setReadyExamples); the workspace opens it free.
+export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>false,onDesignerExample=()=>{},briefLimit=()=>null,onReadyExample=()=>{}}) {
   const $=id=>root.querySelector('#'+id);
   // The land (site) and the building are separate sizes (owner decision 3).
   const fields={site_width_m:'cwWidth',site_depth_m:'cwDepth',level_count:'cwLevels',building_width_m:'cwBldWidth',building_depth_m:'cwBldDepth'};
@@ -100,6 +102,13 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // Said while the description is a designer-only example, under the chips.
   const routeNote=el('p','',starterGroup,'cw-muted cw-starter-route');
   routeNote.id='cwStarterRoute';routeNote.setAttribute('role','status');routeNote.hidden=true;
+  // Owner 2026-12-09: an example with a ready design opens it free, made once by ACS,
+  // checked and approved; shown while the description is that example's own text.
+  const readyNote=el('div',null,starterGroup,'cw-starter-ready');
+  readyNote.id='cwStarterReady';readyNote.hidden=true;
+  const readyText=el('p','',readyNote,'cw-muted');readyText.id='cwStarterReadyText';readyText.setAttribute('role','status');
+  const openReady=el('button','افتح التصميم الجاهز',readyNote,'cw-primary');
+  openReady.type='button';openReady.id='cwOpenReady';
   const replacement=el('div',null,starterGroup,'cw-starter-preview');
   replacement.hidden=true;
   const previewText=el('p',null,replacement);
@@ -115,7 +124,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // designer: this account has the AI designer (the workspace says so from its state).
   // routed: the designer-only example the description came from, until another
   // example, «اكتب وصفك بنفسك» or an emptied description.
-  let designer=false, expanded=false, routed=null;
+  let designer=false, expanded=false, routed=null, ready=new Set(), readyOpened=new Set(), readyElsewhere=false;
   function closeStarterPreview(){
     replacement.hidden=true;pendingStarter=null;
   }
@@ -123,6 +132,17 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     const on=!!routed&&designer;routeNote.hidden=!on;
     routeNote.textContent=on?'«'+routed.label+'» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط. عدّل الوصف كما تريد، ثم اضغط «صمّم المشروع بالكامل».':'';
   }
+  // The ready example the description is, word for word (an edit makes it the owner's own).
+  // Not offered again in the project it was opened in.
+  function readyStarter(){return briefStarters.find(starter=>ready.has(starter.id)&&!readyOpened.has(starter.label)&&brief.value===starter.text)||null;}
+  function syncReady(){
+    const starter=readyStarter();readyNote.hidden=!starter;
+    readyText.textContent=!starter?'':'لـ«'+starter.label+'» تصميم جاهز صمّمته ACS وراجعته: يُفتح مجانًا دون استدعاء الذكاء الاصطناعي، ولا يُحسب من تصاميمك'
+      +(readyElsewhere?'. يُفتح في مشروع جديد باسم «مثال: '+starter.label+'»، ومشروعك الحالي لا يتغيّر.':'.')+' أو عدّل الوصف ثم صمّمه من جديد.';
+    openReady.textContent=readyElsewhere?'افتح التصميم الجاهز في مشروع جديد':'افتح التصميم الجاهز';
+  }
+  openReady.addEventListener('click',()=>{const starter=readyStarter();if(starter)onReadyExample(starter);});
+  brief.addEventListener('input',syncReady);
   function applyStarter(starter,replace=false){
     closeStarterPreview();
     // The quick generator's type follows the example, as if chosen in «نوع المبنى»;
@@ -163,6 +183,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
     offered.forEach((starter,index)=>{
       const button=el('button',starter.label,starterButtons);
       button.type='button';button.dataset.briefStarter=starter.id;
+      if(ready.has(starter.id)){button.dataset.ready='';button.title='له تصميم جاهز يُفتح مجانًا';}
       if(index>=SHOWN_STARTERS){button.dataset.more='';button.hidden=!expanded;extra.push(button);}
       button.addEventListener('click',()=>{
         if(!brief.value.trim()||brief.value===starter.text){applyStarter(starter);return;}
@@ -414,7 +435,19 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         if(typology==='warehouse')$('cwType').value='warehouse';
       }
       // Restoring a local draft or cloud revision is not a fresh confirmation.
-      showStarters();syncRoute();syncCount();$('cwConfirmed').checked=false;showQuestions();
+      showStarters();syncRoute();syncReady();syncCount();$('cwConfirmed').checked=false;showQuestions();
+    },
+    // The examples ACS keeps a ready design for (ids, from the workspace's ``ready_examples``);
+    // ``opened``: the labels of those already saved in this project; ``hasDesign``: this
+    // project has a version, so an example opens in a new project.
+    setReadyExamples(ids,{opened=[],hasDesign=false}={}){
+      ready=new Set(Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[]);
+      readyOpened=new Set(opened);readyElsewhere=!!hasDesign;
+      for(const button of starterButtons.querySelectorAll('[data-brief-starter]')){
+        const on=ready.has(button.dataset.briefStarter);button.toggleAttribute('data-ready',on);
+        if(on)button.title='له تصميم جاهز يُفتح مجانًا';else button.removeAttribute('title');
+      }
+      syncReady();
     },
     // The way on changed (the designer, or the quick generator opened): its limit.
     syncCount,

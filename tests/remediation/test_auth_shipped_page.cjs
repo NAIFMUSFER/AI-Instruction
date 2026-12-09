@@ -91,10 +91,14 @@ async function runAuthShippedPage(){
           else if(url.pathname==='/v1/projects/fixture-project/workspace'){
             assert.equal(req.headers().authorization,'Bearer fixture-access');
             // Sign-in may only read the workspace: its state, the list of saved
-            // generated versions (kept when a paid result lost to a manual edit)
-            // and the latest brief read of an empty project.
+            // generated versions (kept when a paid result lost to a manual edit),
+            // the latest brief read of an empty project and the list of ACS's
+            // ready examples (2026-12-09: which starters open a ready design).
             const input=req.postDataJSON();
-            if(input?.action==='generated_versions'){
+            if(input?.action==='ready_examples'){
+              assert.deepEqual(input,{action:'ready_examples'},'sign-in must only read the ready examples list');
+              body={ok:true,examples:[]};
+            }else if(input?.action==='generated_versions'){
               assert.deepEqual(input,{action:'generated_versions'},'sign-in must only read saved generated versions');
               body={ok:true,versions:[]};
             }else if(input?.action==='brief_read_latest'){
