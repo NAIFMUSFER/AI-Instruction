@@ -320,6 +320,9 @@ def designer_stand_in():
                 elif op=='per_account':
                     if command.get('value') is None:os.environ.pop('ACS_DESIGNER_PER_ACCOUNT_DAILY',None)
                     else:os.environ['ACS_DESIGNER_PER_ACCOUNT_DAILY']=str(int(command['value']))
+                elif op=='limit_since':
+                    if command.get('value') is None:os.environ.pop('ACS_DESIGNER_LIMIT_SINCE',None)
+                    else:os.environ['ACS_DESIGNER_LIMIT_SINCE']=str(command['value'])
                 else:
                     raise AssertionError(op)
             return self.summary()
@@ -354,7 +357,8 @@ def install_designer():
     D._UPLOADED.clear()
     DW.POLL_EVERY_S=0          # every poll of the page asks the session; the test sets its pace
     os.environ['ACS_DESIGNER_USER_IDS']=ACTOR
-    for name in ('ACS_DESIGNER_DAILY_CAP_CENTS','ACS_DESIGNER_PER_ACCOUNT_DAILY'):
+    for name in ('ACS_DESIGNER_DAILY_CAP_CENTS','ACS_DESIGNER_PER_ACCOUNT_DAILY','ACS_DESIGNER_PER_ACCOUNT',
+                 'ACS_DESIGNER_LIMIT_SINCE'):
         os.environ.pop(name,None)
     return api
 

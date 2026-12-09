@@ -898,7 +898,7 @@ async function renderState(data, {keepStep=false}={}) {
   // A command's answer (approve, lock, a resize) carries no account flags: they stay
   // as the last state read said, so the designer card does not leave and come back.
   for(const key of ['designer_enabled','designer_unlimited'])if(typeof data[key]!=='boolean'&&typeof state?.[key]==='boolean')data[key]=state[key];
-  for(const key of ['designer_daily_limit','designer_brief_max_chars'])if(!Object.hasOwn(data,key)&&state&&Object.hasOwn(state,key))data[key]=state[key];
+  for(const key of ['designer_daily_limit','designer_limit_scope','designer_brief_max_chars'])if(!Object.hasOwn(data,key)&&state&&Object.hasOwn(state,key))data[key]=state[key];
   state=data;packet=parsed;selected=null;syncProjectOption();
   // The workspace state carries the last failed job; any other answer that moved
   // the head (an edit, an approval) is a newer revision, so the failure is past.
@@ -1742,18 +1742,20 @@ function callsHint(){
 // «هذه البدائل توزّع الغرف…» speaks of the alternatives, which an uploaded plan does not have.
 function syncDesignerHint(){const hint=$('cwDesignerHint');if(hint)hint.hidden=state?.designer_enabled!==true||$('cwStartMode')?.value==='upload';}
 // The free-trial limit is told only to the accounts it holds, with the server's own
-// number (designer_daily_limit): the owner and QA have none, and a limit of 100 a day
-// or more holds nobody in practice (owner 2026-11-30: the site opened to everyone).
+// number (designer_daily_limit): the owner and QA have none, and a limit of 100 or
+// more holds nobody in practice (owner 2026-11-30: the site opened to everyone). The
+// number is the whole trial's (owner 2026-12-09) unless designer_limit_scope says 'day'.
 const dailyLimit=()=>state?.designer_unlimited!==true&&Number.isInteger(state?.designer_daily_limit)&&state.designer_daily_limit>0?state.designer_daily_limit:null;
 // Owner 2026-12-09: free during the trial, then every design is paid at a price
 // announced before the trial ends. Told to the accounts the trial holds, not to
 // the owner and QA (designer_unlimited).
 const AFTER_TRIAL='بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.';
 const afterTrial=()=>state?.designer_unlimited===true?'':' '+AFTER_TRIAL;
-const freeTrial=()=>{const n=dailyLimit();return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+' لكل حساب يوميًا).':'وهو مجاني في الفترة التجريبية.')+afterTrial();};
+const perAccount=()=>state?.designer_limit_scope==='day'?' لكل حساب يوميًا':' لكل حساب';
+const freeTrial=()=>{const n=dailyLimit();return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount()+').':'وهو مجاني في الفترة التجريبية.')+afterTrial();};
 function designerLimit(){
   const note=root?.querySelector('.cw-designer-time');if(!note)return;const n=dailyLimit();
-  note.textContent=(n?'مجاني في الفترة التجريبية: '+designsText(n)+' لكل حساب يوميًا.':'مجاني في الفترة التجريبية.')+afterTrial()+' يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.';
+  note.textContent=(n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount()+'.':'مجاني في الفترة التجريبية.')+afterTrial()+' يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.';
 }
 // The designer run behind a version: its own, or that of the nearest designer
 // version it was edited or restored from (audit UXAD-01: any edit or restore

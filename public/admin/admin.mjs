@@ -402,7 +402,9 @@ function renderSettings(s) {
   fill("settings",
     el("h3", null, "المصمم الذكي"),
     stats([
-      ["حد التصاميم لكل حساب يوميًا", count(d.per_account_daily)],
+      [d.limit_scope === "day" ? "حد التصاميم لكل حساب يوميًا" : "حد التصاميم لكل حساب في الفترة التجريبية",
+       count(d.per_account ?? d.per_account_daily)],
+      ["يُحسب الحد منذ", d.limit_since ? String(d.limit_since).slice(0, 10) : "آخر ٢٤ ساعة"],
       ["السقف اليومي (كل الحسابات)", usd(d.daily_cap_cents)],
       ["ميزانية التصميم الواحد", usd(d.session_budget_cents)],
       ["مفتوح لكل الحسابات («*»)", yes(d.open_to_all)],

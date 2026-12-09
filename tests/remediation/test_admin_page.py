@@ -728,7 +728,12 @@ class Settings(unittest.TestCase):
         self.assertEqual(s["admin_key_set"], True)
         self.assertEqual(s["admin_accounts"], 2)
         self.assertEqual(s["designer"]["open_to_all"], False)
-        self.assertEqual(s["designer"]["per_account_daily"], 3)
+        self.assertEqual(s["designer"]["per_account"], 3)
+        self.assertEqual((s["designer"]["limit_scope"], s["designer"]["limit_since"]),
+                         ("trial", "2026-12-09T00:00:00+00:00"), "owner 2026-12-09: counted over the whole trial")
+        with patch.dict(os.environ, dict(env, ACS_DESIGNER_LIMIT_SINCE="24h")):
+            s = A.settings_section()
+        self.assertEqual((s["designer"]["limit_scope"], s["designer"]["limit_since"]), ("day", None))
         self.assertEqual(s["designer"]["session_budget_cents"], 1500)
         self.assertEqual(s["designer"]["listed_accounts"], 1)
         self.assertNotIn(ADMIN_KEY, json.dumps(s))

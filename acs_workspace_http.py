@@ -788,10 +788,11 @@ class WorkspaceMiddleware:
                                                  options, job_id, fingerprint)
                 if reused is not None:
                     return _job_view(reused)
-            # Free for users while payments are off (owner 2026-11-29): one design a
-            # day per account, so one account cannot spend the day's cap for all.
+            # Free for users while payments are off (owner 2026-11-29): a few designs
+            # per account, over the whole trial (owner 2026-12-09), so one account
+            # cannot spend the day's cap for all.
             if not DESIGNER.unlimited(actor_id) and \
-                    await asyncio.to_thread(DESIGNER.designs_today, store, actor_id) >= DESIGNER.per_account_daily():
+                    await asyncio.to_thread(DESIGNER.designs_counted, store, actor_id) >= DESIGNER.per_account_limit():
                 raise PlanError("DESIGNER_ACCOUNT_DAILY_LIMIT", DESIGNER.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
             # Upload mode: the owner's saved drawing goes to the designer with the
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
@@ -815,7 +816,7 @@ class WorkspaceMiddleware:
             try:
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
-                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_daily(), plan,
+                    None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_limit(), plan,
                     command.get("draw_kit") is True)
             except PlanError as exc:
                 failed = {"state": "FAILED", "error_code": str(exc.code)[:80],
@@ -1043,9 +1044,12 @@ class WorkspaceMiddleware:
                 # The listed accounts (the owner, QA) have no daily limit; the page
                 # tells the limit only to the accounts it holds (QA 2026-11-29).
                 result["designer_unlimited"] = DESIGNER.unlimited(actor_id)
-                # The designs a day this account is told, or None: listed, or a limit
-                # of 100 or more (owner 2026-11-30: open to everyone, 1000 a day).
-                result["designer_daily_limit"] = DESIGNER.account_daily_limit(actor_id)
+                # The designs this account is told it has, or None: listed, or a limit
+                # of 100 or more (owner 2026-11-30: open to everyone, 1000 a day). The
+                # key keeps its first name; designer_limit_scope says whether they are
+                # the trial's (owner 2026-12-09) or a day's.
+                result["designer_daily_limit"] = DESIGNER.account_limit(actor_id)
+                result["designer_limit_scope"] = DESIGNER.limit_scope()
                 # The description's limit for a design, for the counter under it.
                 result["designer_brief_max_chars"] = DESIGNER.D.BRIEF_MAX_CHARS
                 result["running_job"], result["last_failed_job"] = await asyncio.gather(

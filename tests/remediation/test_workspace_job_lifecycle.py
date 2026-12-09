@@ -50,7 +50,7 @@ class JobsTable:
                 if "created_by=eq." in path:   # an account's designs in the last 24 h
                     actor = path.split("created_by=eq.", 1)[1].split("&", 1)[0]
                     since = datetime.fromisoformat(path.split("created_at=gte.", 1)[1].split("&", 1)[0].replace("Z", "+00:00"))
-                    # The columns acs_designer_workspace.designs_today selects.
+                    # The columns acs_designer_workspace.designs_counted selects.
                     return [{"id": r["id"], "error_code": r.get("error_code"),
                              "provider_failure": (r.get("checkpoint") or {}).get("provider_failure")}
                             for r in self.rows.values() if r.get("created_by") == actor

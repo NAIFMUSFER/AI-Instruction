@@ -754,7 +754,9 @@ def alerts_section(now=None):
 def settings_section():
     listed = W._listed()
     return {
-        "designer": {"per_account_daily": W.per_account_daily(), "daily_cap_cents": W.daily_cap_cents(),
+        "designer": {"per_account": W.per_account_limit(), "limit_scope": W.limit_scope(),
+                     "limit_since": W.limit_window_start().isoformat() if W.limit_scope() == "trial" else None,
+                     "daily_cap_cents": W.daily_cap_cents(),
                      "session_budget_cents": W.session_budget_cents(), "open_to_all": "*" in listed,
                      "listed_accounts": len(listed - {"*"})},
         "photoreal": {"configured": P.configured(), "per_account_daily": P.per_account_daily(),
