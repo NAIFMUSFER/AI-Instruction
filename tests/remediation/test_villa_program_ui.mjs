@@ -228,6 +228,26 @@ await check('a confirmed count in the requirements table is used, a different fi
   $('cwVillaBedrooms').value = '';
 });
 
+// Live re-verify 2026-12-09 (N8): «ماستر بحمامها وثلاث غرف نوم، وحمامين، وغرفة سائق» on two storeys
+// was confirmed as 3 bathrooms (en-suite, guest WC, driver's WC), and the review refused the paid
+// draft: bedrooms 2-4 upstairs had no bathroom. acs_villa_program.bathroom_least asks the same.
+await check('two storeys: the least bathroom count has a shared one for the other bedrooms (N8)', () => {
+  const fv1 = {bedrooms: '4', bathrooms: '3', driver: 'yes'};
+  assert.throws(() => villaProgram({...fv1, levels: '٢'}),
+    /\(3\) أقل من الحد الأدنى لهذا البرنامج \(4\): .*وحمام مشترك يُدخل إليه من الممر لغرف النوم الأخرى.*اجعل العدد 4 أو أكثر/);
+  assert.match(villaSummary(villaProgram({...fv1, levels: '1'})), /وتستخدم غرف النوم الأخرى دورة مياه الضيوف/,
+    'one storey: the guest WC serves them, as the review accepts');
+  assert.match(villaSummary(villaProgram({...fv1, bathrooms: '5', levels: '2'})), /وحمامان مشتركان لغرف النوم الأخرى/);
+  assert.equal(villaProgram({bedrooms: '1', bathrooms: '2', levels: '2'}).bathrooms, 2, 'only the master: no shared bath needed');
+  const rows = siteRows();
+  rows.push({id: 'brief-9', metric: 'room_count', role: 'bathroom', expected: 3, source: 'requested', source_id: 'brief:text',
+    evidence: 'الحمامات: 3', source_span: {start: 0, end: 1}, confirmed: true});
+  $('cwVillaDriver').value = 'yes';
+  assert.throws(() => options.prepare({brief: STARTER, requirements: rows}),
+    /أقل من الحد الأدنى لهذا البرنامج \(4\).*عدّل عدد الحمامات في جدول المتطلبات ثم أكّده/);
+  $('cwVillaDriver').value = 'no';
+});
+
 await check('an apartment brief keeps the apartment fields and cards', () => {
   $('cwBrief').value = 'أبغى عمارة سكنية في الرياض.'; $('cwBrief').fire('input');
   assert.equal($('cwVillaFields').hidden, true);

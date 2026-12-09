@@ -123,5 +123,79 @@ class VillaGeneration(unittest.TestCase):
         self.assertEqual([c[0] for c in provider.calls], ['detail', 'detail'])
 
 
+class StairRoomLength(unittest.TestCase):
+    """Live re-verify 2026-12-09 (N9): the villa's stair room was 3.80 m clear at a 3.6 m
+    storey height, so the drafted stair left a 0.16 m floor landing and the review refused
+    the paid draft. The planning prompt states the clear size, and the layout stage
+    lengthens a short stair room for free."""
+    def setUp(self):
+        self.livable = fixture('villa_livable')
+        self.brief, self.rows = self.livable['brief'], self.livable['requirements']
+
+    def short(self):
+        # The livable villa with a 1 m strip taken out across its stair room: 4.0 m deep, 3.80 m clear.
+        building = R._slice_rooms(building_of(self.livable['model']), 1, 13.0, -1.0, 1)
+        building['floor_height'] = 3.6
+        return building
+
+    def test_a_short_stair_room_is_lengthened_for_free(self):
+        import acs_life_safety as LS
+        building = self.short()
+        short = [i for i in LS.stair_review(building)[0] if i['code'] == 'STAIR_ROOM_SHORT']
+        self.assertEqual([(i['clear_m'], i['need_m']) for i in short], [([3.8, 2.8], [4.05, 2.8])])
+        with patch.object(U, 'call_llm', side_effect=AssertionError('no paid call')):
+            out = R.prepare_layout(building, self.brief, self.rows, {'limit': 0, 'used': 0})
+        self.assertEqual([i for i in LS.stair_review(out)[0] if i['code'] == 'STAIR_ROOM_SHORT'], [])
+        rects = {t: {r['id']: r['rect'] for r in out['floors'][t]['rooms']} for t in ('ground', 'upper')}
+        self.assertEqual(rects['ground']['stairs_g'], [10.5, 8.5, 3.0, 4.25])
+        self.assertEqual(rects['upper']['stairs_u'], [10.5, 8.5, 3.0, 4.25])
+        # The rooms beyond move on by the same 0.25 m; the rooms beside it grow with it.
+        self.assertEqual(rects['ground']['family_living'], [5.5, 12.75, 11.0, 6.5])
+        self.assertEqual(rects['upper']['upper_living'], [10.5, 12.75, 6.0, 5.5])
+        self.assertEqual(rects['ground']['dining'], [13.5, 7.0, 3.0, 5.75])
+        self.assertEqual(rects['ground']['majlis'], [5.5, 1.5, 6.0, 5.5])
+        note = ' '.join(out['meta']['assumptions'])
+        self.assertIn('وُسّعت غرفة الدرج دون طلب إضافي', note)
+        self.assertIn('0.25 م أخرى', note)
+        self.assertIn('4.05', note)
+
+    def test_a_stair_room_short_both_ways_grows_both_ways(self):
+        import acs_life_safety as LS
+        building = R._slice_rooms(self.short(), 0, 12.0, -1.0, 1)     # also 2.0 m wide: 1.80 m clear
+        short = [i for i in LS.stair_review(building)[0] if i['code'] == 'STAIR_ROOM_SHORT']
+        self.assertEqual([(i['clear_m'], i['need_m']) for i in short], [([3.8, 1.8], [4.05, 1.928])])
+        with patch.object(U, 'call_llm', side_effect=AssertionError('no paid call')):
+            out = R.prepare_layout(building, self.brief, self.rows, {'limit': 0, 'used': 0})
+        self.assertEqual([i for i in LS.stair_review(out)[0] if i['code'] == 'STAIR_ROOM_SHORT'], [])
+        for template, rid in (('ground', 'stairs_g'), ('upper', 'stairs_u')):
+            self.assertEqual({r['id']: r['rect'] for r in out['floors'][template]['rooms']}[rid], [10.5, 8.5, 2.15, 4.25])
+        self.assertIn('0.25 م أخرى في طولها و0.15 م أخرى في عرضها فصار صافيها 1.95 × 4.05 م',
+                      ' '.join(out['meta']['assumptions']))
+
+    def test_a_stair_room_that_fits_is_left_alone(self):
+        building = building_of(self.livable['model'])
+        with patch.object(U, 'call_llm', side_effect=AssertionError('no paid call')):
+            out = R.prepare_layout(json.loads(json.dumps(building)), self.brief, self.rows, {'limit': 0, 'used': 0})
+        self.assertEqual({r['id']: r['rect'] for r in out['floors']['ground']['rooms']}['stairs_g'], [10.5, 8.5, 3.0, 5.0])
+        self.assertNotIn('غرفة الدرج', ' '.join((out.get('meta') or {}).get('assumptions') or []))
+
+    def test_the_planning_prompt_states_the_stair_room_size(self):
+        import acs_life_safety as LS
+        text = LS.stair_room_text()
+        for words in ('clear width at least 1.93 m', '3.80 m for a 3.2 m storey height',
+                      '4.05 m for a 3.6 m storey height', '4.30 m for a 4.0 m storey height', '0.85 m floor landing'):
+            self.assertIn(words, text)
+        provider = Provider(self.livable['model'])
+        with patch.object(U, 'call_llm', side_effect=provider), self.assertRaises(Stop):
+            S.generate_plan_candidate(self.brief, self.rows, 'B', 8, plot=PLOT)
+        self.assertIn(text, provider.calls[0][1])
+        # One storey: no stair room to size.
+        rows = [dict(r, expected=1) if r.get('metric') == 'level_count' else r for r in self.rows]
+        provider = Provider(self.livable['model'])
+        with patch.object(U, 'call_llm', side_effect=provider), self.assertRaises(Stop):
+            S.generate_plan_candidate(self.brief, rows, 'B', 8, plot=PLOT)
+        self.assertNotIn('Stair room', provider.calls[0][1])
+
+
 if __name__ == '__main__':
     unittest.main()

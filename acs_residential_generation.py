@@ -147,6 +147,13 @@ def villa_program_text(requirements):
                      'تشمل' + (' الحمام الخاص بغرفة النوم الرئيسية و' if program['ensuite'] else ' ')
                      + 'دورة مياه الضيوف في الدور الأرضي'
                      + (' ودورة مياه لكل غرفة خدمة' if program['maid_room'] or program['driver_room'] else '') + '.')
+        # N8: what is left is said, so the bedrooms without an en-suite get their bathroom
+        # entered from their own floor's corridor, never the guest WC or a service room's.
+        rest = (program['bathroom'] - (program['ensuite'] or 0) - 1 - (program['maid_room'] or 0)
+                - (program['driver_room'] or 0))
+        if program['bedroom'] > (program['ensuite'] or 0) and rest > 0:
+            lines.append('- والباقي ' + str(rest) + ' حمام مشترك role=bathroom لغرف النوم التي بلا حمام خاص، '
+                         'في دورها نفسه ويُدخل إليه من ممره أو صالته.')
     for key, label in (('maid_room', 'غرفة خادمة'), ('driver_room', 'غرفة سائق')):
         lines.append('- ' + label + ': ' + (str(program[key]) + ' role=' + key + '.' if program[key] else 'لا.'))
     return '\n'.join(lines)
@@ -399,6 +406,49 @@ def _unsupported_findings(building):
     return [{'code': 'UNSUPPORTED_UPPER_ROOM', 'room_ref': [upper, rid],
              'supported_share': round(ratio, 2), 'storey_below': lower}
             for upper, rid, ratio, lower in unsupported_rooms(building)]
+
+
+def _stair_short_findings(building):
+    """The stair rooms the review would block as too short or too narrow for a code stair
+    with its floor landing (acs_life_safety.stair_review, STAIR_ROOM_SHORT), measured at
+    the layout stage. Live re-verify 2026-12-09 (N9): a villa's 3.80 m stair room at a
+    3.6 m storey height left a 0.16 m floor landing; nothing before the review measured
+    it, and the paid draft could not be approved."""
+    try:
+        import acs_life_safety as LS
+        return [i for i in LS.stair_review(building)[0] if i.get('code') == 'STAIR_ROOM_SHORT']
+    except Exception:
+        return []
+
+
+STAIR_GROW_STEP_M = 0.05   # a stair room is lengthened in whole 5 cm steps
+
+
+def _slice_rooms(building, axis, line, delta, sign):
+    """A copy with a strip ``delta`` deep opened across every storey at ``line`` on
+    ``axis`` (0 x, 1 z): with sign +1 each room starting at or past the line moves on by
+    delta and each room the line crosses grows by delta; with sign -1 the same toward
+    the low side. Rooms keep their neighbours and every storey moves alike, so a stair
+    core stays one rectangle (N9)."""
+    value = json.loads(canonical(building))
+    for floor in (value.get('floors') or {}).values():
+        for room in (floor or {}).get('rooms') or []:
+            rect = room.get('rect') if isinstance(room, dict) else None
+            if not _numeric_rect(rect):
+                continue
+            lo, hi = rect[axis], rect[axis] + rect[2 + axis]
+            if sign > 0:
+                if lo >= line - 1e-9:
+                    rect[axis] = round(lo + delta, 3)
+                elif lo < line < hi:
+                    rect[2 + axis] = round(rect[2 + axis] + delta, 3)
+            else:
+                if hi <= line + 1e-9:
+                    rect[axis] = round(lo - delta, 3)
+                elif lo < line < hi:
+                    rect[axis] = round(lo - delta, 3)
+                    rect[2 + axis] = round(rect[2 + axis] + delta, 3)
+    return value
 
 
 def _finding_key(item):
@@ -1221,6 +1271,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         if geometry_ok:
             # The entrance door needs an exterior wall (live job 43d8751b): soft, like the above.
             soft += _entrance_wall_findings(value, kind)
+            # A stair room too short for its floor landing (N9): soft, the review blocks it.
+            soft += _stair_short_findings(value)
             soft += _majlis_far_findings(value, plot)
             if not single:
                 # Livable flats (acs_apartment_quality): soft, like the villa rules.
@@ -1335,6 +1387,67 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             meta.setdefault('assumptions', []).append(
                 'وُصلت غرفة لم يكن يوصل إليها من الدرج أو المدخل دون طلب إضافي: ' + '، و'.join(notes)
                 + '؛ راجع طول الممر وموضع الباب.')
+        return value, found
+    def stair(value, found):
+        """A stair room too short or too narrow for a code stair and its floor landing
+        (STAIR_ROOM_SHORT) is enlarged by what it lacks, for free (N9): a strip that deep
+        is opened through every storey at the stair room's far or near end, so the rooms
+        beyond move on and the rooms it crosses grow with it; its length first, then its
+        width. Kept only if that room's finding goes, no other finding is added, no more
+        hard ones remain and the plot's coverage holds (its setbacks are findings)."""
+        def mine(found, ref):
+            return [i for i in found[1] if i.get('code') == 'STAIR_ROOM_SHORT' and i.get('room_ref') == ref]
+        notes = []
+        for item in [i for i in found[1] if i.get('code') == 'STAIR_ROOM_SHORT']:
+            ref = item.get('room_ref')
+            if not (isinstance(ref, list) and len(ref) == 2 and all(
+                    isinstance(item.get(k), list) and len(item[k]) == 2 for k in ('clear_m', 'need_m'))):
+                continue
+            template, rid = ref
+            work, work_found, grown = value, found, []
+            for which in (0, 1):                       # its length, then its width
+                now = mine(work_found, ref)
+                if not now:
+                    break
+                lack = now[0]['need_m'][which] - now[0]['clear_m'][which]
+                if lack <= 1e-3:
+                    continue
+                room = next((r for r in ((work.get('floors') or {}).get(template) or {}).get('rooms') or []
+                             if isinstance(r, dict) and r.get('id') == rid and _numeric_rect(r.get('rect'))), None)
+                if room is None:
+                    break
+                along_x = room['rect'][2] >= room['rect'][3]
+                axis = (0 if along_x else 1) if which == 0 else (1 if along_x else 0)
+                lo, hi = room['rect'][axis], room['rect'][axis] + room['rect'][2 + axis]
+                delta = round(math.ceil(lack / STAIR_GROW_STEP_M - 1e-6) * STAIR_GROW_STEP_M, 3)
+                for line, sign in ((hi - 0.01, 1), (lo + 0.01, -1), ((lo + hi) / 2, 1), ((lo + hi) / 2, -1)):
+                    candidate = _slice_rooms(work, axis, line, delta, sign)
+                    try:
+                        after = findings(candidate)
+                    except PlanError:
+                        continue
+                    left = mine(after, ref)
+                    if any(i['need_m'][which] - i['clear_m'][which] > 1e-3 for i in left):
+                        continue
+                    others = (after[0], [i for i in after[1] if i not in left])
+                    if (added(work_found, others) or len(after[0]) > len(work_found[0])
+                            or not coverage_ok(candidate)):
+                        continue
+                    grown.append('%.2f م أخرى في %s' % (delta, 'طولها' if which == 0 else 'عرضها'))
+                    work, work_found = candidate, after
+                    break
+                else:
+                    break                              # this side cannot grow: the room stays as it was
+            if grown and not mine(work_found, ref):
+                moved = next(r for r in work['floors'][template]['rooms'] if r.get('id') == rid)
+                notes.append('«%s» %s فصار صافيها %s' % (
+                    str(moved.get('name') or rid)[:40], ' و'.join(grown), _clear_text(moved, work, True)))
+                value, found = work, work_found
+        if notes:
+            meta = value.setdefault('meta', {})
+            meta.setdefault('assumptions', []).append(
+                'وُسّعت غرفة الدرج دون طلب إضافي لتتسع لدرج نظامي ببسطة دور 0.85 م: ' + '، و'.join(notes)
+                + '، وزُحزحت الغرف خلفها بالمقدار نفسه في كل الأدوار؛ راجع المقاسات.')
         return value, found
     def floating_of(found):
         return [i for i in found[1] if i.get('code') == 'UNSUPPORTED_UPPER_ROOM']
@@ -1490,7 +1603,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = face_street(*livable(*fit(*stack(*support(*reach(*trim(*uncover(value, found))))))))
+        value, found = face_street(*livable(*fit(*stack(*support(*stair(*reach(*trim(*uncover(value, found)))))))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:
