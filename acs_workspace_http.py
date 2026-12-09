@@ -20,6 +20,7 @@ import acs_brief_reader as BRIEF
 import acs_plan_sources as SOURCES
 import acs_designer_workspace as DESIGNER
 import acs_photoreal as PHOTOREAL
+import acs_ready_examples as READY
 from acs_logging import LOG
 from acs_workspace_progress import PHASES
 from acs_plan_review import PlanError, digest
@@ -1000,6 +1001,20 @@ class WorkspaceMiddleware:
                 # current importer (owner 2026-12-01): no provider call and no quota.
                 SERVICE.checked_command(command, {"job_id", "expected_head", "preview", "confirmed", "later_edits"})
                 result = await asyncio.to_thread(DESIGNER.reimport, store, project_id, actor_id, command)
+            elif action == "ready_examples":
+                # Which «ابدأ بمثال» examples have a ready design (owner 2026-12-09).
+                # A read of ACS's own table; no provider request.
+                SERVICE.checked_command(command, set())
+                result = {"ok": True, "examples": await asyncio.to_thread(READY.listed, store)}
+            elif action == "open_example":
+                # An example's ready design saved as V1 of this empty project: no
+                # provider request, no job and no trial quota (acs_ready_examples).
+                SERVICE.checked_command(command, {"example_id"})
+                if ACTIVE_PROJECTS.get(project_id) or await asyncio.to_thread(_running_job, store, project_id):
+                    raise PlanError("GENERATION_IN_PROGRESS", IN_PROGRESS_MESSAGE)
+                rid = await asyncio.to_thread(READY.open_example, store, project_id, actor_id,
+                                              command.get("example_id"))
+                result = await asyncio.to_thread(SERVICE.view, store, project_id, actor_id, rid)
             elif action == "brief_read_latest":
                 # The newest validated read of this project by this account, for
                 # another device before any revision exists. No provider request.

@@ -35,6 +35,7 @@ import acs_plan_http as P
 import acs_workspace_http as H
 import acs_workspace_service as S
 import acs_plan_sources as SOURCES
+import acs_ready_examples as READY
 import acs_plan_session as SESSION
 import acs_generation_job as JOBS
 from acs_plan_store import SQLitePlanStore
@@ -108,6 +109,10 @@ def fixture_building(brief, requirements, plot=None, option='A'):
 
 
 PLAN_READS=[]
+# Owner 2026-12-09: two «ابدأ بمثال» examples have a ready design here, read as the
+# member reads public.acs_ready_examples (synthetic buildings, no provider involved).
+READY_ROWS={key:{'id':key,'label':label,'brief':'مثال جاهز للاختبار: '+label+'.','requirements':[],'model':model('residential')}
+            for key,label in (('villa','فيلا عائلية'),('courtyard','عمارة بفناء داخلي'))}
 
 
 def plan_read_inputs(source):
@@ -398,6 +403,12 @@ def application(database,designer=False):
                 return [{'id':pid} for pid in [p['id'] for p in projects] if 'id=eq.'+pid in path][:1]
             if path.startswith('/rest/v1/acs_photoreal_renders'):
                 return []
+            if path.startswith(READY.TABLE):
+                query=urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+                if 'id' in query:
+                    wanted=query['id'][0].removeprefix('eq.')
+                    return [copy.deepcopy(READY_ROWS[wanted])] if wanted in READY_ROWS else []
+                return [{'id':r['id'],'label':r['label']} for r in READY_ROWS.values()]
             with sqlite3.connect(database) as con:
                 if path.startswith(SOURCES.TABLE):
                     if method=='POST':

@@ -378,6 +378,13 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
  #designWorkspace .cw-starter-buttons button{min-width:0;padding:8px 10px;border-radius:22px;text-align:center;overflow-wrap:anywhere}
 }
 #designWorkspace .cw-starter-route{margin:10px 0 0;font-size:14px}
+/* Owner 2026-12-09: an example with a ready design carries a small green mark (placed over
+   its corner, so the chips keep their size and rows) and, while it is the description,
+   the note that opens it free. */
+#designWorkspace .cw-starter-buttons button[data-ready]{position:relative}
+#designWorkspace .cw-starter-buttons button[data-ready]::after{content:"";position:absolute;top:5px;inset-inline-end:7px;width:8px;height:8px;border-radius:50%;background:var(--cw-ok)}
+#designWorkspace .cw-starter-ready{margin-top:10px;padding:12px;border-inline-start:3px solid var(--cw-ok);background:var(--cw-ok-bg)}
+#designWorkspace .cw-starter-ready p{margin:0 0 8px;font-size:14px;color:inherit}
 /* The description's length and its limit, red from 90% of it (owner 2026-11-30). */
 #designWorkspace .cw-brief-count{margin:4px 0 0;font-size:13px;text-align:end}
 #designWorkspace .cw-brief-count.cw-near,#designWorkspace .cw-brief-count.cw-over{color:var(--cw-bad)}

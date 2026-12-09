@@ -11,6 +11,7 @@ const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.jo
 const ORIGIN=/OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PUB,'app','boot','api-base.js'),'utf8'))[1];
 const MIME={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'};
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const SHOTS=process.env.ACS_WORKSPACE_UI_SHOTS||'';
 // Read the actual authorized workspace state, independently of visible button labels.
 async function workspaceState(page){return page.evaluate(async()=>{const session=await window.ACS_AUTH.freshSession();return window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',{action:'state'},session.access_token);});}
 const roofRows=view=>JSON.parse(view.review_packet.payload_json).projections.filter(p=>p.level_kind==='roof');
@@ -152,6 +153,62 @@ async function verifyPromptStarters(page,port,width){
  assert.equal((await workspaceState(page)).brief,submitted,'the real workspace route must save the exact admitted brief');
  assert.equal(await generationCount(),initialCount+1,'explicit generation invokes the controlled provider once');
  console.log('PASS signed-in editable prompt choices at '+width+'px: edited text saved by the workspace, one controlled provider call');
+}
+
+// Owner 2026-12-09: «المشاريع الأمثلة تأخذ تصميم جديد واستخدام الذكاء برصيد، والمفروض تكون جاهزة».
+// An example with a ready design (the CI server keeps «فيلا عائلية» and «عمارة بفناء داخلي»)
+// opens it as V1: no provider call. In a project with a design it opens in a new project.
+async function verifyReadyExamples(page,port,width){
+ await newProject(page,'أمثلة جاهزة '+width);
+ const brief=page.locator('#cwBrief'),chip=id=>page.locator('[data-brief-starter="'+id+'"]');
+ const note=page.locator('#cwStarterReady'),open=page.locator('#cwOpenReady');
+ const generationCount=async()=>(await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation;
+ const before=await generationCount();
+ await page.waitForFunction(()=>document.querySelector('[data-brief-starter="villa"]')?.hasAttribute('data-ready'));
+ assert.deepEqual(await page.locator('#cwBriefStarters [data-ready]').evaluateAll(b=>b.map(n=>n.dataset.briefStarter)),['villa','courtyard']);
+ assert.equal(await note.isVisible(),false,'no note before an example is chosen');
+ await chip('villa').click();
+ await note.waitFor({state:'visible'});
+ assert.match(await note.textContent(),/«فيلا عائلية» تصميم جاهز صمّمته ACS وراجعته: يُفتح مجانًا دون استدعاء الذكاء الاصطناعي، ولا يُحسب من تصاميمك\./);
+ assert.equal(await open.textContent(),'افتح التصميم الجاهز');
+ // An edit makes the description the owner's own: it is designed from his words.
+ await brief.fill((await brief.inputValue())+'\nأبغى ملحقًا خارجيًا.');
+ assert.equal(await note.isVisible(),false,'an edited example is not the ready design');
+ await chip('villa').click();await page.locator('#cwReplaceBrief').click();
+ await note.waitFor({state:'visible'});
+ if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwBriefStarters').screenshot({path:path.join(SHOTS,'ready-example-393.png')});}
+ const chips=await page.locator('#cwBriefStarters .cw-starter-buttons button').evaluateAll(b=>b.filter(n=>n.getBoundingClientRect().height>0).map(n=>Math.round(n.getBoundingClientRect().height)));
+ assert.ok(chips.every(h=>h>=44),'the mark keeps every chip tappable: '+chips);
+ await open.click();
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('فُتح التصميم الجاهز «فيلا عائلية» نسخةً أولى لمشروعك'));
+ const view=await workspaceState(page);
+ assert.equal(view.history.length,1,'the ready design is V1');
+ assert.ok(view.history[0].note.endsWith('«فيلا عائلية»'));
+ assert.equal(view.brief,'مثال جاهز للاختبار: فيلا عائلية.','the review checks it against the example\'s own words');
+ assert.equal(await brief.inputValue(),view.brief,'the description is the example\'s own');
+ assert.equal(await page.locator('#cwRevision option').count(),1);
+ assert.equal(await generationCount(),before,'a ready example calls no provider');
+ // In the project it was opened in, it is not offered again.
+ await page.locator('[data-step="1"]').click();
+ await chip('villa').click();await page.locator('#cwReplaceBrief').click();
+ assert.equal(await note.isVisible(),false,'the example open here is not offered again');
+ // Another ready example, with this project's design kept: it opens in a new project.
+ await chip('courtyard').click();await page.locator('#cwReplaceBrief').click();
+ await note.waitFor({state:'visible'});
+ assert.match(await note.textContent(),/يُفتح في مشروع جديد باسم «مثال: عمارة بفناء داخلي»، ومشروعك الحالي لا يتغيّر\./);
+ assert.equal(await open.textContent(),'افتح التصميم الجاهز في مشروع جديد');
+ const left=await page.evaluate(()=>window.ACS.projectId);
+ await Promise.all([page.waitForEvent('framenavigated',frame=>frame===page.mainFrame()),open.click()]);
+ await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('فُتح التصميم الجاهز «عمارة بفناء داخلي» نسخةً أولى لمشروعك'),null,{timeout:30000});
+ assert.equal(await page.locator('#cwProject option:checked').textContent(),'مثال: عمارة بفناء داخلي');
+ assert.notEqual(await page.evaluate(()=>window.ACS.projectId),left);
+ const opened=await workspaceState(page);
+ assert.equal(opened.history.length,1);
+ assert.equal(await generationCount(),before,'neither example called a provider');
+ // A reload does not open it twice (the request is taken once, in this tab).
+ await page.reload();await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
+ assert.equal((await workspaceState(page)).history.length,1);
+ console.log('PASS ready examples at '+width+'px: V1 in an empty project, a new project otherwise, no provider call');
 }
 
 // Owner decision 3: the building's size is reviewed separately from the land, and a
@@ -296,7 +353,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.equal(await page.locator('#app canvas').count(),0,'public sign-in allocates no hidden legacy renderer');
    await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();
    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
-   if(!limited){await verifyBuildingSeparateFromLand(page,width);await verifyPromptStarters(page,port,width);}
+   if(!limited){await verifyBuildingSeparateFromLand(page,width);await verifyPromptStarters(page,port,width);await verifyReadyExamples(page,port,width);}
    await newProject(page,'مشروع قبول '+width);
    await page.locator('#cwBrief').waitFor({state:'visible'});
    await page.locator('#cwType').selectOption(width===393?'warehouse':'residential');
