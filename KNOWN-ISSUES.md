@@ -1644,6 +1644,37 @@ Measured in `tests/remediation/test_job_token_lifetime.py`,
 `tests/remediation/test_job_start_token.js`, `tests/remediation/test_auth_gateway.py`
 and on PostgreSQL in `tests/remediation/test_release_dead_job_postgres.py`.
 
+## A deploy left its running jobs holding their projects (audit RO-05, **CLOSED**)
+
+Each process has its own random `WORKER_ID`, and a dead job is freed at once only
+by the process that ran it. A deploy ends the old process while its jobs run, so
+their rows stayed `RUNNING` under a `WORKER_ID` no process held, and the member's
+project was locked until the 35-minute stale release.
+
+* **At shutdown the process frees what it cannot finish.** On `lifespan.shutdown`
+  `WorkspaceMiddleware` gives its jobs `SHUTDOWN_GRACE_S` (20 s; Render waits 30 s
+  before it stops the process) to end on their own. Each job still running is then
+  marked `FAILED` / `PROVIDER_OUTCOME_UNKNOWN`, the same outcome
+  `acs_release_dead_job` writes, with that member's own store and only while its row
+  is still `RUNNING` (`acs_workspace_http.release_on_shutdown`). The page says the
+  outcome cannot be confirmed and the request can be sent again.
+* **A job that ends within the grace keeps its own receipt.**
+* **Still open:** a process killed without a shutdown (out of memory, a crash) is
+  freed by the 35-minute release, as before.
+
+Measured in `tests/remediation/test_audit_shutdown_release.py`.
+
+## Accessibility (wheelchair) use is not checked (audit ENG-07, **OPEN**, a stated limit)
+
+No rule in the designer's instructions, its rubric, the life-safety check
+(`acs_life_safety.py`) or the plot rules (`acs_plot_rules.py`) tests a design for
+accessible use: ramps and their slopes, clear door widths, turning circles,
+accessible toilets or a step-free entrance. Only `acs_healthcare_program.py`
+names accessibility, for its own programme. A design ACS saves says nothing about
+accessibility either way, and the README lists this under what ACS does not do.
+Adding such a check needs the rules the owner wants applied; ACS does not invent
+them.
+
 ## Scene complexity, compiler visibility and floor scalability (F-48)
 
 * **`SCENE_LIMITS`** — one frozen, exported, tested contract
@@ -2240,8 +2271,8 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **60,991 B** |
-| first-party JavaScript, all modules | **3,951,399 B in 81 modules** |
-| account/sign-in entry (static modules + boot) | **922,891 B** |
+| first-party JavaScript, all modules | **3,951,657 B in 81 modules** |
+| account/sign-in entry (static modules + boot) | **923,149 B** |
 |   of which core modules | **830,519 B in 25 modules** |
 | additional when the local guest studio is entered | **2,202,602 B in 38 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **515,946 B in 11 modules** |

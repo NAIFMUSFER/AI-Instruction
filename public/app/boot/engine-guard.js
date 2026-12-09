@@ -160,13 +160,15 @@
     if(guestEntry)throw error("سجّل الدخول لاستخدام الذكاء والحفظ السحابي. التجربة الحالية محلية على جهازك.","GUEST_SIGNIN_REQUIRED",401);
     // The backend refuses this origin; fail here, without a request, and say where sign-in works.
     if(officialSignin)throw error("تسجيل الدخول متاح على الموقع الرسمي فقط.","AUTH_OFFICIAL_SITE_REQUIRED",421);
-    var url=api(path);if(!url)throw error("تعذّر الاتصال بخدمة الدخول.","AUTH_NOT_CONFIGURED",503);
+    // A workspace request is not a sign-in: name the service the member was using (audit FA-08).
+    var signin=/^\/v1\/auth\//.test(String(path)), service=signin?"خدمة الدخول":"الخادم";
+    var url=api(path);if(!url)throw error(signin?"تعذّر الاتصال بخدمة الدخول.":"تعذّر الاتصال بالخادم.","AUTH_NOT_CONFIGURED",503);
     var headers={"content-type":"application/json","accept":"application/json"};
     if(token)headers.authorization="Bearer "+token;
     var controller=new AbortController(), timer=setTimeout(function(){controller.abort();},Math.min(120000,Math.max(1000,Number(timeoutMs)||15000)));
     try{
       var res=await fetch(url,{method:"POST",headers:headers,body:JSON.stringify(body||{}),cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
-      var data;try{data=JSON.parse(await res.text());}catch(e){throw error("استجابة خدمة الدخول غير مكتملة. حاول مجددًا.","AUTH_INVALID_RESPONSE",502);}
+      var data;try{data=JSON.parse(await res.text());}catch(e){throw error("استجابة "+service+" غير مكتملة. حاول مجددًا.","AUTH_INVALID_RESPONSE",502);}
       if(!res.ok){
         var detail=data&&data.error;
         var failed=error(detail&&detail.message||"تعذّر إكمال العملية. حاول مجددًا.",detail&&detail.code||"AUTH_FAILED",res.status);
@@ -177,7 +179,7 @@
         if(typeof rid==="string"&&/^[A-Za-z0-9_-]{4,64}$/.test(rid))failed.requestId=rid;
         throw failed;
       }
-      if(!data||typeof data!=="object"||Array.isArray(data))throw error("استجابة خدمة الدخول غير صالحة.","AUTH_INVALID_RESPONSE",502);
+      if(!data||typeof data!=="object"||Array.isArray(data))throw error("استجابة "+service+" غير صالحة. حاول مجددًا.","AUTH_INVALID_RESPONSE",502);
       return data;
     }catch(e){
       if(e&&typeof e.code==="string"&&typeof e.status==="number")throw e;

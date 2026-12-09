@@ -471,5 +471,15 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     h.init();await h.el('acsAuthGoogle').emit('click');
     assert.equal(h.calls.length,1);assert.equal(h.el('acsAuthOfficialLink').getAttribute('href'),undefined);
   });
+  await test('a workspace reply that cannot be read names the server, a sign-in reply names sign-in (audit FA-08)',async()=>{
+    const h=harness(()=>({ok:true,status:200,text:async()=>'<html>'}),null);
+    await assert.rejects(h.auth.acsFetchJSON('/v1/projects/p1/workspace',{action:'state'},'t'),
+      e=>e.code==='AUTH_INVALID_RESPONSE'&&e.message==='استجابة الخادم غير مكتملة. حاول مجددًا.'&&!e.message.includes('الدخول'));
+    await assert.rejects(h.auth.acsFetchJSON('/v1/auth/refresh',{refresh_token:'r'}),
+      e=>e.code==='AUTH_INVALID_RESPONSE'&&e.message==='استجابة خدمة الدخول غير مكتملة. حاول مجددًا.');
+    const list=harness(()=>response([1,2]),null);
+    await assert.rejects(list.auth.acsFetchJSON('/v1/projects/p1/workspace/photoreal',{},'t'),
+      e=>e.message==='استجابة الخادم غير صالحة. حاول مجددًا.');
+  });
   console.log('AUTH SESSION: '+passed+' passed, 0 failed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

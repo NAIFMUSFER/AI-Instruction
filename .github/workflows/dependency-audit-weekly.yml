@@ -1,0 +1,88 @@
+# =============================================================================
+# Weekly dependency audit (audit SSC-03).
+#
+# pip-audit and npm audit already block every pull request and every push
+# (ci.yml, job dependency-audit, «CVE scan»). A week with no merge ran no audit,
+# so an advisory published after the last merge reached nobody. This job runs
+# the same two commands every Monday. When either finds a known vulnerability,
+# or cannot reach its advisory service, it opens ONE issue labelled
+# acs-dependency (GitHub mails the owner) and the run fails. A later clean run
+# closes that issue. Free: no live service and no paid request is called.
+# =============================================================================
+name: Weekly dependency audit
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dependency-audit-weekly
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit the Python and npm dependencies (the same commands as ci.yml)
+        id: audit
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p logs
+          python -m pip install --upgrade pip pip-audit >/dev/null
+          pip-audit -r requirements.txt 2>&1 | tee logs/dependency-audit.log
+          rc_pip=${PIPESTATUS[0]}
+          npm audit --package-lock-only 2>&1 | tee -a logs/dependency-audit.log
+          rc_npm=${PIPESTATUS[0]}
+          echo "pip-audit exit=$rc_pip, npm audit exit=$rc_npm"
+          if [ "$rc_pip" -ne 0 ] || [ "$rc_npm" -ne 0 ]; then
+            echo "failed=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=0" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-dependency-audit-weekly
+          path: logs/
+          if-no-files-found: warn
+      - name: Open or close the dependency issue
+        if: always()
+        env:
+          FAILED: ${{ steps.audit.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -u
+          gh label create acs-dependency --color D93F0B --description "Weekly dependency audit found a problem" >/dev/null 2>&1 || true
+          open=$(gh issue list --label acs-dependency --state open --json number --jq '.[0].number' || true)
+          now=$(date -u +'%Y-%m-%d %H:%M UTC')
+          if [ "${FAILED:-1}" != "0" ]; then
+            body="وجد الفحص الأسبوعي ثغرة معروفة في مكتبة يستخدمها ACS، أو تعذّر عليه الوصول إلى قاعدة الثغرات. السجل في: $RUN_URL
+          الخطوة التالية: حدّث المكتبة المذكورة في requirements.txt أو package-lock.json في طلب دمج يمر بالفحص كله."
+            if [ -z "$open" ]; then
+              gh issue create --label acs-dependency --title "فحص المكتبات الأسبوعي: $now" --body "$body"
+            else
+              gh issue comment "$open" --body "ما زالت المشكلة قائمة في فحص $now. $RUN_URL"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "فحص $now نظيف: لا ثغرة معروفة في المكتبات. $RUN_URL"
+          fi
+      - name: Fail the run when the audit did not pass
+        if: steps.audit.outputs.failed != '0'
+        run: exit 1
