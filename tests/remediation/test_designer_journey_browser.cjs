@@ -237,6 +237,7 @@ async function journey(page,width,actions){
  // QA 2026-11-29: the owner and QA (listed, no limit) were told «تصميمان كاملان لكل حساب يوميًا».
  const card=await page.locator('#cwDesigner').textContent();
  assert.ok(!card.includes('تصميمان كاملان'),'a listed account is not told a limit it does not have: '+card);
+ assert.ok(!card.includes('يصبح كل تصميم مدفوعًا'),'nor that the trial ends in paid designs: '+card);
  // An empty description is refused where the owner is looking (the banner), not only at the top.
  await page.locator('#cwDesignFull').click();
  await page.waitForFunction(()=>!document.querySelector('#cwToast').hidden);
@@ -485,30 +486,37 @@ async function refusals(page){
   assert.equal((await sessions()).length,count,stage+': no session is opened');
   await kept(stage);
  };
- // Open to every account: two designs a day each, and this account had more today.
+ // Open to every account: two designs each in the trial (owner 2026-12-09; two a
+ // day before it), and this account had more.
  await designer('access',{value:'everyone'});
  // An account held to the limit is told it, on the card.
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.ok((await page.locator('#cwDesigner .cw-designer-time').textContent()).includes('تصميمان كاملان لكل حساب يوميًا'),'a limited account is told its limit');
- await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.');
+ assert.ok((await page.locator('#cwDesigner .cw-designer-time').textContent()).includes('مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.'),'a limited account is told its two designs in the trial and that designs are paid after it (owner 2026-12-09)');
+ await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان مجانًا في الفترة التجريبية، واستخدمتهما. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.');
  // Owner 2026-11-30: the site opened to everyone at 1000 designs a day. A limit of
  // 100 or more holds nobody in practice, so neither the card nor the confirmation
  // states a number; any other limit is said with its own number, refusal included.
  const time=()=>page.locator('#cwDesigner .cw-designer-time').textContent();
  await designer('per_account',{value:1000});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.equal(await time(),'مجاني في الفترة التجريبية. يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number');
+ assert.equal(await time(),'مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number; paid after the trial (owner 2026-12-09)');
  await page.locator('#cwDesignFull').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  const open=await page.locator('#cwPaidConfirmText').textContent();
- assert.ok(open.includes('وهو مجاني في الفترة التجريبية. ')&&!open.includes('لكل حساب'),'nor in the confirmation: '+open);
+ assert.ok(open.includes('وهو مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا')&&!open.includes('لكل حساب'),'nor in the confirmation, which says the design is paid after the trial: '+open);
  await page.locator('#cwCancelGenerate').click();await statusHas(page,'لم يبدأ التصميم');
  await designer('per_account',{value:1});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
+ assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: تصميم كامل واحد لكل حساب.'),'one is told as one: '+await time());
+ await refused('one in the trial','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميم كامل واحد مجانًا في الفترة التجريبية، واستخدمته. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.');
+ // ACS_DESIGNER_LIMIT_SINCE=24h restores the rolling day, and the page and the refusal say «يوميًا».
+ await designer('limit_since',{value:'24h'});
+ await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
  assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: تصميم كامل واحد لكل حساب يوميًا.'),'one a day is told as one: '+await time());
  await refused('one a day','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من تصميمك.');
+ await designer('limit_since',{value:null});
  await designer('per_account',{value:5});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: ٥ تصاميم كاملة لكل حساب يوميًا.'),await time());
+ assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: ٥ تصاميم كاملة لكل حساب.'),await time());
  // Another account's spend fills the day's cap for every account but the owner's
  // and QA's (listed accounts are neither held to it nor counted in it).
  await designer('per_account',{value:99});
@@ -522,7 +530,7 @@ async function refusals(page){
  await refused('provider credit','DESIGNER_PROVIDER_CREDIT','التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.');
  await designer('refuse_start',{value:null});
  assert.equal(await fits(page),true,'refusals fit at phone width');
- console.log('PASS designer refusals at 393px: budget, two designs a day per account, the day\'s cap and the provider\'s credit each say so in Arabic and keep the brief');
+ console.log('PASS designer refusals at 393px: budget, two designs per account in the trial (or a day), the day\'s cap and the provider\'s credit each say so in Arabic and keep the brief');
 }
 
 // Live 2026-11-29: a paid hospital design ran 35-40 minutes and failed at save, too

@@ -1154,15 +1154,16 @@ def _rfc3339(since):
     return since if re.search(r"(Z|[+-]\d\d:\d\d)$", since) else since + "Z"
 
 
-def pilot_sessions(client, tag=PILOT_TAG, since=None):
+def pilot_sessions(client, tag=PILOT_TAG, since=None, pages=None):
     """Sessions carrying ``tag``; with ``since`` (ISO-8601 UTC), only those
     created at or after it, read newest first until the window ends. Raises
     DesignerError (DESIGNER_LIST_INCOMPLETE) when the list could not be read to
-    its end: a count or a cap is never taken from part of it."""
+    its end: a count or a cap is never taken from part of it. ``pages`` bounds
+    the reading of a window (20 pages unless given; a whole trial asks more)."""
     params = {"order": "desc", "include_archived": "true"}
     if since is not None:
         params["created_at[gte]"] = _rfc3339(since)
-    found = client.pages("/v1/sessions", params) if since is not None else \
+    found = client.pages("/v1/sessions", params, pages or 20) if since is not None else \
         client.pages("/v1/sessions", params, ALL_TIME_PAGES)
     return [s for s in found
             if (s.get("metadata") or {}).get("acs") == tag

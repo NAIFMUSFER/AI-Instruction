@@ -1340,7 +1340,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         def start(*args, **kwargs):
             seen.update(kwargs)
             return {"session_id": "sesn_x0000000000"}
-        with patch.object(DW.D, "start", start), patch.object(DW, "sessions_today", lambda *a: 0), \
+        with patch.object(DW.D, "start", start), patch.object(DW, "sessions_counted", lambda *a: 0), \
                 patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
             DW.begin(PROJECT, JOB, "فيلا", client=object(), actor_id=ACTOR, per_account=None)
             self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}), "the owner is not capped")
@@ -1348,10 +1348,11 @@ class Http(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((seen["capped"], seen["exclude_actors"]), (True, {ACTOR}),
                              "another account is capped, without the owner's designs counted")
 
-    async def test_open_to_every_account_free_with_two_designs_a_day_each(self):
+    async def test_open_to_every_account_free_with_two_designs_each_in_the_trial(self):
         """Owner 2026-11-29: the designer is open to users, free, until payments are
-        switched on. «*» opens it; each account gets two designs a day so no single
-        account spends the day's cap; the accounts named in the list are exempt."""
+        switched on. «*» opens it; each account gets two designs (a day then, the
+        whole trial since 2026-12-09) so no single account spends the day's cap; the
+        accounts named in the list are exempt."""
         other, third = "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}):
             with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
@@ -1359,6 +1360,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["designer_enabled"], True, "any signed-in account sees the designer")
             self.assertEqual(body["designer_unlimited"], False, "«*» opens the designer, with its daily limit")
             self.assertEqual(body["designer_daily_limit"], 2, "the page is told the number it holds the account to")
+            self.assertEqual(body["designer_limit_scope"], "trial", "and that it is the trial's, not a day's")
             status, body = await self.design()
             self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
             self.table.rows[JOB]["state"] = "SUCCEEDED"
@@ -1367,7 +1369,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
             self.table.rows[other]["state"] = "SUCCEEDED"
             status, body = await self.design(job_id=third)
             self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
-            self.assertIn("تصميمان كاملان يوميًا", body["error"]["message"])
+            self.assertIn("تصميمان كاملان مجانًا في الفترة التجريبية، واستخدمتهما.", body["error"]["message"])
             self.assertEqual(len(self.api.posted("/v1/sessions")), 2, "no third session is opened")
             self.assertNotIn(third, self.table.rows, "nothing is written for a refused start")
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
@@ -1390,9 +1392,77 @@ class Http(unittest.IsolatedAsyncioTestCase):
             self.table.rows[JOB]["state"] = "SUCCEEDED"
             status, body = await self.design(job_id=other)
         self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
-        self.assertEqual(body["error"]["message"], "لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. "
-                                                   "يمكنك التصميم من جديد بعد ٢٤ ساعة من تصميمك.")
+        self.assertEqual(body["error"]["message"], "لكل حساب تصميم كامل واحد مجانًا في الفترة التجريبية، واستخدمته. "
+                                                   "بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.")
         self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session is opened")
+
+    async def test_the_trials_designs_are_counted_from_its_start_not_by_the_day(self):
+        """Owner 2026-12-09: in the trial each account has two designs in all, not two
+        a day, until payments are switched on. They are counted from that day, so a
+        design tried before it is not held against anyone; ACS_DESIGNER_LIMIT_SINCE
+        moves the start, «24h» restores the rolling day, and a value that cannot be
+        read keeps the trial's start (the stricter window)."""
+        start = datetime(2026, 12, 9, tzinfo=timezone.utc)
+        now = datetime(2027, 1, 20, 12, tzinfo=timezone.utc)
+        self.assertEqual((DW.limit_scope(), DW.limit_window_start(now)), ("trial", start), "a month on, still from its start")
+        for value, scope, begins in (("24h", "day", now - timedelta(hours=24)), (" 24H ", "day", now - timedelta(hours=24)),
+                                     ("2027-01-01T00:00:00Z", "trial", datetime(2027, 1, 1, tzinfo=timezone.utc)),
+                                     ("2027-01-01", "trial", datetime(2027, 1, 1, tzinfo=timezone.utc)),
+                                     ("2027-01-01T03:00:00+03:00", "trial", datetime(2027, 1, 1, tzinfo=timezone.utc)),
+                                     ("soon", "trial", start), ("", "trial", start)):
+            with patch.dict("os.environ", {"ACS_DESIGNER_LIMIT_SINCE": value}):
+                self.assertEqual((DW.limit_scope(), DW.limit_window_start(now)), (scope, begins), value)
+
+        class Rows:
+            def __init__(self):
+                self.paths = []
+
+            def _request(self, method, path):
+                self.paths.append(path)
+                return [{"id": "a"}, {"id": "b", "error_code": "DESIGNER_PROVIDER_CREDIT"}]
+        rows = Rows()
+        self.assertEqual(DW.designs_counted(rows, ACTOR, now), 1, "a run the provider stopped is not counted")
+        self.assertIn("&created_at=gte.2026-12-09T00:00:00Z&", rows.paths[-1], "the jobs table is read from the trial's start")
+        with patch.dict("os.environ", {"ACS_DESIGNER_LIMIT_SINCE": "24h"}):
+            DW.designs_counted(rows, ACTOR, now)
+        self.assertIn("&created_at=gte.2027-01-19T12:00:00Z&", rows.paths[-1], "or from a day before")
+
+        seen = []
+        with patch.object(DW, "sessions_counted", lambda client, actor, since: seen.append(since) or 2):
+            with self.assertRaises(PlanError) as refused:
+                DW.begin(PROJECT, "job", "فيلا", client=object(), actor_id=ACTOR, per_account=2)
+        self.assertEqual(refused.exception.code, "DESIGNER_ACCOUNT_DAILY_LIMIT")
+        self.assertEqual(seen, ["2026-12-09T00:00:00"], "the provider's sessions are counted from the trial's start")
+
+        other, third = "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"
+        # The day's cap is not what this counts: two running sessions reserve USD 40.
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_DAILY_CAP_CENTS": "100000"}):
+            for job in (JOB, other):
+                status, body = await self.design(job_id=job)
+                self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
+                self.table.rows[job]["state"] = "SUCCEEDED"
+            status, body = await self.design(job_id=third)
+            self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
+            later = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+            with patch.dict("os.environ", {"ACS_DESIGNER_LIMIT_SINCE": later}):
+                status, body = await self.design(job_id=third)
+            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"),
+                             "designs opened before the window's start are not counted, in the table or by the provider")
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_LIMIT_SINCE": "24h"}), \
+                patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
+            status, body = await call(self.middleware, {"action": "state"})
+        self.assertEqual((body["designer_daily_limit"], body["designer_limit_scope"]), (2, "day"))
+
+    def test_the_new_setting_name_comes_before_the_earlier_one(self):
+        """ACS_DESIGNER_PER_ACCOUNT names the trial's number; the earlier name
+        ACS_DESIGNER_PER_ACCOUNT_DAILY (set in Render) is read when it is absent."""
+        self.assertEqual(DW.per_account_limit(), 2)
+        with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT_DAILY": "3"}):
+            self.assertEqual(DW.per_account_limit(), 3)
+            with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT": "4"}):
+                self.assertEqual(DW.per_account_limit(), 4)
+            with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT": "x"}):
+                self.assertEqual(DW.per_account_limit(), 2, "a value that cannot be read is the default")
 
     async def test_a_long_description_is_taken_and_one_over_the_limit_is_told_its_numbers(self):
         """Owner 2026-11-30: his long villa description was refused with «اكتب وصف المشروع
@@ -1429,12 +1499,17 @@ class Http(unittest.IsolatedAsyncioTestCase):
                          ["تصميم كامل واحد", "تصميمان كاملان", "٣ تصاميم كاملة", "١٠ تصاميم كاملة",
                           "١١ تصميمًا كاملًا", "٩٩ تصميمًا كاملًا", "١٠٠ تصميم كامل", "١٠٢ تصميم كامل",
                           "١٠٥ تصاميم كاملة", "١٠٠٠ تصميم كامل"])
-        self.assertEqual(DW.account_limit_message(2), "لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. "
-                                                      "يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.")
-        self.assertIn("لكل حساب ٥ تصاميم كاملة يوميًا", DW.account_limit_message(5))
-        self.assertIn("من أقدم تصاميمك.", DW.account_limit_message(5))
+        self.assertEqual(DW.account_limit_message(2), "لكل حساب تصميمان كاملان مجانًا في الفترة التجريبية، واستخدمتهما. "
+                                                      "بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.")
+        self.assertIn("لكل حساب ٥ تصاميم كاملة مجانًا في الفترة التجريبية، واستخدمتها.", DW.account_limit_message(5))
+        self.assertEqual(DW.account_limit_message(2, "day"), "لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. "
+                                                             "يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.")
+        self.assertIn("لكل حساب ٥ تصاميم كاملة يوميًا", DW.account_limit_message(5, "day"))
+        self.assertIn("من أقدم تصاميمك.", DW.account_limit_message(5, "day"))
+        with patch.dict("os.environ", {"ACS_DESIGNER_LIMIT_SINCE": "24h"}):
+            self.assertIn("لكل حساب تصميمان كاملان يوميًا", DW.account_limit_message(2), "the rolling day says «يوميًا»")
         with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT_DAILY": "1000"}):
-            self.assertIn("لكل حساب ١٠٠٠ تصميم كامل يوميًا", DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"),
+            self.assertIn("لكل حساب ١٠٠٠ تصميم كامل مجانًا", DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"),
                           "a refusal at the configured number says that number")
             self.assertEqual(DW.failure_message("DESIGNER_ACCOUNT_DAILY_LIMIT"), DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
             self.assertEqual(str(DW._refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")), DW.message("DESIGNER_ACCOUNT_DAILY_LIMIT"))
@@ -1655,7 +1730,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         the account in their metadata."""
         other = "66666666-6666-4666-8666-666666666666"
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": "1"}), \
-                patch.object(DW, "designs_today", lambda *a, **k: 0):   # the table says none
+                patch.object(DW, "designs_counted", lambda *a, **k: 0):   # the table says none
             status, body = await self.design()
             self.assertEqual(body["job"]["state"], "RUNNING")
             [session] = self.api.posted("/v1/sessions")

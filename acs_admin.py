@@ -18,9 +18,15 @@ estimate and the page says so with the time of the report's last refresh: the
 report lands 4-24 hours late (data_refreshed_at), and its amounts are after
 discounts and before credits.
 
-The Cost API needs an Admin key (sk-ant-admin..., ACS_ANTHROPIC_ADMIN_KEY), not
-the generation key. It is never returned, logged or put in an error: a refusal
-leaves this module as a fixed code.
+The Cost API needs an Admin key (sk-ant-admin..., ACS_ANTHROPIC_ADMIN_KEY) or a
+key scoped to the organization, not the generation key. It is never returned,
+logged or put in an error: a refusal leaves this module as a fixed code.
+
+Where the Usage and Cost Analytics API is not available to the organization
+(it answers 404), the legacy cost report (/v1/organizations/cost_report, daily
+buckets only) is read instead, as Anthropic's docs advise. That report has no
+today until the UTC day ends, and "since the balance" starts at the start of
+the day the balance was read, so the page says the report is daily.
 
 The journey («رحلة المستخدم», review finding 22): for the last 7 and 30 days,
 per surface, the distinct anonymous ids that reached each step of the way
@@ -51,6 +57,7 @@ ADMIN_ENV = "ACS_ADMIN_USER_IDS"
 KEY_ENV = "ACS_ANTHROPIC_ADMIN_KEY"
 BILLING_URL = "https://platform.claude.com/settings/billing"
 ADMIN_KEYS_URL = "https://platform.claude.com/keys/admin-keys"
+ORG_SETTINGS_URL = "https://platform.claude.com/settings/organization"
 MIGRATION = "supabase/migrations/20261207120000_acs_admin_page.sql"
 
 # ── who ─────────────────────────────────────────────────────────────────────
@@ -104,10 +111,22 @@ FAILURE_CACHE_S = 60
 MIN_INTERVAL_S = 60      # the Cost API is asked at most about once a minute
 MAX_CENTS = Decimal(10) ** 15   # no row is larger: anything past it is not a real amount
 
+# The legacy cost report: GET /v1/organizations/cost_report, no beta header,
+# daily buckets only (each UTC day once it has ended, empty days included), at
+# most 31 buckets a page, rows {amount, currency, model, ...} grouped by
+# description. Read when the analytics endpoint answers 404, and for six hours
+# after that without asking the analytics endpoint again.
+LEGACY_COST_PATH = "/v1/organizations/cost_report"
+LEGACY_PAGE_LIMIT = 7
+ANALYTICS_MISSING_S = 6 * 3600
+_ANALYTICS = {"missing_until": None}
+
 COST_MESSAGES = {
     "ADMIN_KEY_MISSING": "مفتاح المدير غير مضبوط: أنشئ مفتاح Admin في Claude Console ثم أضفه في Render باسم ACS_ANTHROPIC_ADMIN_KEY.",
     "ADMIN_KEY_REJECTED": "رفضت Anthropic مفتاح المدير. أنشئ مفتاح Admin جديدًا في Claude Console وضعه في Render.",
-    "ADMIN_COST_UNAVAILABLE": "تقرير التكلفة غير متاح لهذا الحساب أو لهذا المفتاح.",
+    "ADMIN_COST_UNAVAILABLE": ("ردّت Anthropic بأن تقريري التكلفة (الجديد واليومي القديم) غير متاحين لهذا المفتاح. "
+                               "الأضمن مفتاح Admin تنشئه من صفحة Admin keys في Claude Console (يبدأ بـ sk-ant-admin01-) "
+                               "وتضعه في Render باسم ACS_ANTHROPIC_ADMIN_KEY، وإن كان حسابك فرديًا فأنشئ منظمة من إعدادات المنظمة أولًا."),
     "ADMIN_COST_BUSY": "خدمة التقارير في Anthropic مشغولة الآن. حاول بعد دقيقة.",
     "ADMIN_COST_UPSTREAM": "تعذّر قراءة تقرير التكلفة من Anthropic. حاول لاحقًا.",
     "ADMIN_COST_UNREACHABLE": "تعذّر الوصول إلى Anthropic. حاول لاحقًا.",
@@ -202,10 +221,12 @@ class CostClient:
         self._error = httpx.HTTPError
         self._http = httpx.Client(base_url=D.API, timeout=TIMEOUT_S, transport=transport,
                                   headers={"x-api-key": key, "anthropic-version": D.API_VERSION})
+        self.daily = False             # True once this client reads the legacy daily report
 
-    def _get(self, params):
+    def _get(self, params, path=COST_PATH):
+        headers = {"anthropic-beta": COST_BETA} if path == COST_PATH else {}
         try:
-            r = self._http.get(COST_PATH, params=params, headers={"anthropic-beta": COST_BETA})
+            r = self._http.get(path, params=params, headers=headers)
         except self._error:
             raise CostError("ADMIN_COST_UNREACHABLE") from None
         status = r.status_code
@@ -257,17 +278,99 @@ class CostClient:
                 continue                       # the cursor expired: from the first page again
         raise CostError("ADMIN_COST_PAGING")
 
-    def cost(self, start, end, now=None):
-        """{"by_model", "total", "refreshed_at"} of [start, end), split into the
-        API's 31-day ranges."""
+    def day_window(self, start, end):
+        """({model: cents}, end of the last day reported) of whole UTC days
+        [start, end), at most 31, from the legacy daily cost report."""
+        for _ in range(MAX_RESTARTS + 1):
+            by_model, refreshed, cursor = {}, None, None
+            try:
+                for _page in range(MAX_PAGES):
+                    params = [("starting_at", _iso(start)), ("ending_at", _iso(end)), ("bucket_width", "1d"),
+                              ("group_by[]", "description"), ("limit", str(LEGACY_PAGE_LIMIT))]
+                    if cursor:
+                        params.append(("page", cursor))
+                    body = self._get(params, LEGACY_COST_PATH)
+                    for bucket in body.get("data") or []:
+                        if not isinstance(bucket, dict) or not isinstance(bucket.get("results") or [], list):
+                            raise CostError("ADMIN_COST_UPSTREAM")
+                        for row in bucket.get("results") or []:
+                            if not isinstance(row, dict) or row.get("currency") not in (None, "USD"):
+                                raise CostError("ADMIN_COST_UPSTREAM")
+                            name = _model({"group": row})
+                            by_model[name] = by_model.get(name, Decimal(0)) + cents(row.get("amount"))
+                        ended = _parse_time(bucket.get("ending_at"))
+                        if ended is not None and ended <= end and (refreshed is None or ended > refreshed):
+                            refreshed = ended
+                    if not body.get("has_more"):
+                        return by_model, refreshed
+                    cursor = body.get("next_page")
+                    if not isinstance(cursor, str) or not cursor:
+                        raise CostError("ADMIN_COST_UPSTREAM")
+                raise CostError("ADMIN_COST_PAGING")
+            except _CursorExpired:
+                continue
+        raise CostError("ADMIN_COST_PAGING")
+
+    def _total(self, parts, first):
         by_model, refreshed = {}, None
-        for a, b in spans(start, end, now):
-            part, at = self.window(a, b)
+        for part, at in parts:
             for name, amount in part.items():
                 by_model[name] = by_model.get(name, Decimal(0)) + amount
             if at is not None and (refreshed is None or at > refreshed):
                 refreshed = at
-        return {"by_model": by_model, "total": sum(by_model.values(), Decimal(0)), "refreshed_at": refreshed}
+        return {"by_model": by_model, "total": sum(by_model.values(), Decimal(0)), "refreshed_at": refreshed,
+                "daily": self.daily, "from": first}
+
+    def cost(self, start, end, now=None):
+        """{"by_model", "total", "refreshed_at", "daily", "from"} of [start, end):
+        the analytics endpoint by hour in its 31-day ranges, or, where it is not
+        available to the organization, the legacy report by whole UTC days."""
+        now = now or datetime.now(timezone.utc)
+        if not self.daily and analytics_missing():
+            self.daily = True
+        if not self.daily:
+            try:
+                first = max(_floor_hour(start), earliest_start(now))
+                return self._total([self.window(a, b) for a, b in spans(start, end, now)], first)
+            except CostError as exc:
+                if exc.code != "ADMIN_COST_UNAVAILABLE":
+                    raise
+                mark_analytics_missing()
+                self.daily = True
+        first = max(_floor_day(start), _ceil_day(earliest_start(now)))
+        return self._total([self.day_window(a, b) for a, b in day_spans(start, end, now)], first)
+
+
+def _floor_day(at):
+    return _floor_hour(at).replace(hour=0)
+
+
+def _ceil_day(at):
+    day = _floor_day(at)
+    return day if day == at else day + timedelta(days=1)
+
+
+def day_spans(start, end, now=None):
+    """[start, end) as whole UTC days in ranges of at most 31 days, the start
+    held at earliest_start; empty when no whole day is left."""
+    now = now or datetime.now(timezone.utc)
+    start = max(_floor_day(start), _ceil_day(earliest_start(now)))
+    end = _floor_day(end)
+    out = []
+    while start < end:
+        stop = min(start + COST_SPAN, end)
+        out.append((start, stop))
+        start = stop
+    return out
+
+
+def analytics_missing():
+    until = _ANALYTICS["missing_until"]
+    return until is not None and time.monotonic() < until
+
+
+def mark_analytics_missing():
+    _ANALYTICS["missing_until"] = time.monotonic() + ANALYTICS_MISSING_S
 
 
 # One cache for the ranges asked (key: start and end hours), one upstream read at a time.
@@ -295,6 +398,7 @@ def clear_cache():
     with _COST_LOCK:
         _COST_CACHE.clear()
         _LAST_FETCH["at"] = None
+        _ANALYTICS["missing_until"] = None
     with _DESIGNER_LOCK:
         _DESIGNER_CACHE.clear()
 
@@ -325,8 +429,8 @@ def anthropic_section(balance, now, *, fresh=False, transport=None):
     """The balance the owner entered, the cost since then and today and this
     month by model (UTC, up to the report's refresh), and the estimate."""
     out = {"key_set": admin_key() is not None, "billing_url": BILLING_URL, "admin_keys_url": ADMIN_KEYS_URL,
-           "balance": None, "today": None, "month": None, "since": None, "remaining_cents": None,
-           "refreshed_at": None, "errors": []}
+           "org_settings_url": ORG_SETTINGS_URL, "balance": None, "today": None, "month": None, "since": None,
+           "remaining_cents": None, "refreshed_at": None, "daily": False, "errors": []}
     as_of = None
     if isinstance(balance, dict) and isinstance(balance.get("cents"), int):
         as_of = _parse_time(balance.get("as_of"))
@@ -382,7 +486,11 @@ def anthropic_section(balance, now, *, fresh=False, transport=None):
                 error["part"] = name
                 out["errors"].append(error)
                 continue
-            out[name] = {"from": _iso(max(_floor_hour(start), earliest_start(now))),
+            if value.get("daily"):
+                out["daily"] = True
+                if name == "today":
+                    continue                 # the daily report has no today until the UTC day ends
+            out[name] = {"from": _iso(value["from"]),
                          "total_cents": _money(value["total"]), "by_model": _models(value["by_model"])}
             at = value["refreshed_at"]
             if at is not None and (refreshed is None or at > refreshed):
@@ -394,6 +502,8 @@ def anthropic_section(balance, now, *, fresh=False, transport=None):
         # The balance was read after the report's last complete hour: nothing since it is in yet.
         out["since"]["pending"] = refreshed is None or refreshed <= as_of
         out["since"]["clamped"] = _floor_hour(as_of) < earliest_start(now)
+        # The daily report counts the whole day the balance was read: the estimate is on the low side.
+        out["since"]["day_start"] = bool(out["daily"]) and _floor_day(as_of) < as_of
     return out
 
 
@@ -644,7 +754,9 @@ def alerts_section(now=None):
 def settings_section():
     listed = W._listed()
     return {
-        "designer": {"per_account_daily": W.per_account_daily(), "daily_cap_cents": W.daily_cap_cents(),
+        "designer": {"per_account": W.per_account_limit(), "limit_scope": W.limit_scope(),
+                     "limit_since": W.limit_window_start().isoformat() if W.limit_scope() == "trial" else None,
+                     "daily_cap_cents": W.daily_cap_cents(),
                      "session_budget_cents": W.session_budget_cents(), "open_to_all": "*" in listed,
                      "listed_accounts": len(listed - {"*"})},
         "photoreal": {"configured": P.configured(), "per_account_daily": P.per_account_daily(),
