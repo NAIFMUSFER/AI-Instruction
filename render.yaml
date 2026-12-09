@@ -129,6 +129,8 @@ services:
         value: "25"
       - key: ACS_RL_EDIT_HOUR     # تعديلات المهندس لكل زائر في الساعة
         value: "30"
+      - key: ACS_RL_EDIT_DAY      # تعديلات بالكتابة وقراءات وصف لكل حساب في ٢٤ ساعة (المالك وQA بلا حد)
+        value: "60"
       - key: ACS_RL_GLOBAL_DAY    # سقف يومي للخادم كله — أهم صمّام أمان
         value: "400"
       - key: ACS_MAX_TEXT         # أقصى طول وصف بالحروف

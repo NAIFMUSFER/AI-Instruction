@@ -488,6 +488,17 @@ def _signout(token: str) -> tuple[int, dict]:
     return 200, {"ok": True}
 
 
+PROJECT_DAILY_MESSAGE = "أنشأت 30 مشروعًا خلال 24 ساعة، وهو حد اليوم. افتح أحد مشاريعك أو احذف ما لا تحتاجه، أو أنشئ مشروعًا جديدًا غدًا."
+
+
+def _project_cap_refusal(status, rows):
+    """Audit SEC-02: the database refuses a 31st project in 24 h
+    (20261209200000_acs_daily_caps.sql); the member is told so in Arabic."""
+    if status >= 400 and isinstance(rows, dict) and rows.get("message") == "ACS_PROJECT_DAILY_LIMIT":
+        return 429, {"ok": False, "error": {"code": "PROJECT_DAILY_LIMIT", "message": PROJECT_DAILY_MESSAGE}}
+    return None
+
+
 def _safe_project_error(status: int) -> tuple[int, dict]:
     if status == 401:
         return 401, {"ok": False, "error": {"code": "AUTH_REQUIRED", "message": "انتهت جلسة الدخول. سجّل الدخول مجددًا."}}
@@ -816,6 +827,9 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
             raise ValueError("project name required")
         status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
                                 payload={"owner_id": user["id"], "name": name.strip()}, prefer="return=representation")
+        refused = _project_cap_refusal(status, rows)
+        if refused:
+            return refused
     elif action == "delete":
         project_id = body.get("project_id")
         if not isinstance(project_id, str) or str(uuid.UUID(project_id)) != project_id:

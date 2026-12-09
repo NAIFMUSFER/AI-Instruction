@@ -137,6 +137,7 @@ app.add_middleware(
     CORSMiddleware, allow_origins=_origins, allow_methods=["*"], allow_headers=["*"],
     expose_headers=[REQUEST_ID_HEADER, "Retry-After"],
 )
+app.add_middleware(LOGGING.RequestLine)   # outermost: one line per request (audit PDPL-09)
 
 
 # ── معالجات الاستثناءات: لا مسار فشل واحد يخرج بغير JSON ────────────────────

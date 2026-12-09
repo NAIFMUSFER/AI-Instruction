@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import threading
+import re
 import time
 import traceback as _tb
 
@@ -222,6 +223,43 @@ def health_status():
     return {"level": MIN_LEVEL, "env": ENV, "stack_traces": STACK_TRACES,
             "structured": True, "redacted_fields": len(FORBIDDEN_FIELDS)}
 
+
+
+_ID_SEGMENT = re.compile(r"^(?:[0-9A-Fa-f-]{16,}|\d+|[A-Za-z0-9_-]{24,})$")
+
+
+def masked_path(path):
+    """A request path with its ids masked: the line names the service asked and no
+    project, job or file id."""
+    parts = str(path or "/").split("/")[:12]
+    return "/".join(":id" if _ID_SEGMENT.match(p) else p[:40] for p in parts)[:200]
+
+
+class RequestLine(object):
+    """Audit PDPL-09: uvicorn's access line wrote the client's address and the full
+    path, with its project and job ids, while the privacy page says only numbers and
+    classifications are logged. The server runs with --no-access-log, and this line
+    keeps what the page names: the method, the path with its ids masked, the status
+    and the duration."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        start, seen = time.monotonic(), {}
+
+        async def watch(message):
+            if message.get("type") == "http.response.start":
+                seen["status"] = message.get("status")
+            await send(message)
+        try:
+            await self.app(scope, receive, watch)
+        finally:
+            LOG.info("http_request", method=str(scope.get("method") or "")[:10],
+                     endpoint=masked_path(scope.get("path")), status=seen.get("status"),
+                     duration_ms=int((time.monotonic() - start) * 1000))
 
 LOG = StructuredLogger()
 
