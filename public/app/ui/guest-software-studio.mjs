@@ -95,6 +95,11 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   $('acsGuestFallback')?.remove();
   document.body.classList.remove('acs-guest-fallback-active');
   document.body.classList.add('acs-guest-software');
+  // FM-5: the landing index.html draws on a first visit gives way to the visitor's own
+  // design here, as before it was drawn with the page (this studio never showed it).
+  window.ACS_LANDING?.adopt?.();
+  $('guestIntro')?.remove();
+  document.documentElement.classList.remove('acs-landing');
   // Avoid re-showing the classic boot fallback after software recovery.
   window.ACS.guestWorkspaceReady=true;
   window.ACS.guestBootFailure=()=>{};

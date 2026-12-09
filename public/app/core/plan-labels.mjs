@@ -133,6 +133,27 @@ export function planRoomName(projections, template, roomId) {
   return roomNameFromId(roomId);
 }
 
+// Final QA 2026-12-08 (FM-7): the approved version listed eight «للعلم» notes under three
+// titles, «غرفة بلا نافذة خارجية» three times, and no room. Where a finding is: its room
+// («غرفة نوم ١ - الشقة ١ – الدور الأول», from room_ref or the message's [template/room]),
+// else the storey and what it counts that the message opens with («[F1] الدور الأول: غرف
+// النوم في المخطط …»). Display only: the finding's message is not changed.
+export function findingPlace(issue, roomName = (template, roomId) => roomNameFromId(roomId)) {
+  const message = typeof issue?.message === 'string' ? issue.message : '';
+  const ref = Array.isArray(issue?.room_ref) && issue.room_ref.length === 2 && issue.room_ref.every(v => typeof v === 'string')
+    ? issue.room_ref : /\[([^/\]]+)\/([^\]]+)\]/.exec(message)?.slice(1);
+  if (ref) return String(roomName(ref[0], ref[1]) || '').trim();
+  const storey = /^\[[^\]]+\]\s*([^:[\]]{2,40}):\s*(?:(\S.{0,40}?) في المخطط)?/.exec(message);
+  if (storey && hasArabic(storey[1])) return [storey[1], storey[2]].filter(Boolean).map(text => text.trim()).join(' · ');
+  return '';
+}
+// A title several findings share names each one's place; a title used once stays as it is.
+export function placedTitles(rows) {
+  const uses = new Map();
+  for (const row of rows) uses.set(row.title, (uses.get(row.title) || 0) + 1);
+  return rows.map(row => uses.get(row.title) > 1 && row.place ? row.title + ' · ' + row.place : row.title);
+}
+
 // Launch test 2026-12-06 (L3-16): a building roofed at several heights (acs_roof: a
 // roof level per height) listed «السطح ١ / ٢ / ٣», read as three roof storeys. A roof
 // level is named by what it covers, from its deck pieces (each one the rectangle of

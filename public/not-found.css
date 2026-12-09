@@ -1,0 +1,31 @@
+/* صفحة «لم نجد هذه الصفحة» (public/404.html). ألوان الموقع نفسها (app.css --ui-*، install.css). */
+:root{
+  --bg:#f4f3ee;--surface:#ffffff;--text:#1b2420;--text-2:#57635d;--border:#dbd7cd;
+  --primary:#1f5c4a;--primary-hover:#174a3b;--on-primary:#ffffff;--focus:#1a6fa3;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f1513;--surface:#171e1b;--text:#e8edea;--text-2:#a3afa9;--border:#2b3531;
+  --primary:#62c5a3;--primary-hover:#7ed3b6;--on-primary:#05211a;--focus:#82c9f0;
+  color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:16px/1.7 system-ui,-apple-system,"SF Arabic","Segoe UI","Noto Sans Arabic","Noto Naskh Arabic",Tahoma,sans-serif}
+.wrap{max-width:520px;margin:0 auto;text-align:center;
+  padding-block:max(48px,env(safe-area-inset-top)) 40px;
+  padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+.app-icon{width:88px;height:88px;border-radius:20px;box-shadow:0 8px 24px rgb(20 30 25/18%)}
+.brand{margin:12px 0 0;color:var(--text-2);font-weight:700}
+h1{font-size:26px;line-height:1.35;margin:18px 0 8px}
+.lead{color:var(--text-2);margin:0 0 22px}
+.actions{display:flex;flex-direction:column;gap:10px;margin:0}
+.actions a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;
+  border-radius:12px;font-weight:700;text-decoration:none}
+a.primary{background:var(--primary);color:var(--on-primary)}
+a.primary:hover{background:var(--primary-hover)}
+a.secondary{border:1px solid var(--border);color:var(--text);background:var(--surface)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.fine{margin-top:24px;font-size:13px;color:var(--text-2)}
+.fine a{color:inherit}

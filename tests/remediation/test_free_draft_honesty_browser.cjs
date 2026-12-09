@@ -130,6 +130,9 @@ async function fallback(browser,size){
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(ORIGIN+'/');
  await page.waitForFunction(()=>document.getElementById('acsGuestFallback')?.dataset.engineState==='unavailable');
+ // FM-5: a first visit draws the landing before anything else, in a browser without the
+ // 3D too; the visitor leaves it by its ✕ and finds the schematic under it.
+ assert.equal(await G.leaveLanding(page),true,size.name+': the landing is shown on a first visit here too');
  const local=page.locator('#guestFallbackLocal'),signin=page.locator('#guestFallbackSignin');
  assert.deepEqual([await local.textContent(),await local.getAttribute('href')],['مسودة مبسطة على جهازك — بدون حساب','/?guest=1&new=1'],'E: the local way, and that it needs no account');
  assert.deepEqual([await signin.textContent(),await signin.getAttribute('href')],['التصميم بالذكاء الاصطناعي — بعد تسجيل مجاني','/?signin=1'],'E: the AI way, and that it needs a free sign-up');

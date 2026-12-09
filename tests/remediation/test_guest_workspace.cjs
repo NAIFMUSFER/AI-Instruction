@@ -336,6 +336,8 @@ async function runGuestWorkspaceTests(){
    assert.equal(await page.locator('#guestDesignerInvite').count(),0,'the invitation leaves once a design is drawn');
    const generatedLocal=await page.evaluate(()=>window.ACS.exportModel());
    assertDefaultRoof(generatedLocal,'local description generation');await assertOccupiedCounts(page,generatedLocal);
+   // FM-17: the status says what was built, in the owner's words, with Arabic number agreement.
+   assert.equal((await page.locator('#status').textContent()).trim(),'جاهز: دوران و4 شقق','status names the storeys and apartments');
    const saved=await page.evaluate(()=>window.ACS.persistence.save('GUEST_TEST'));
    assert.equal(saved.ok,true);
    await page.reload();await page.waitForFunction(()=>window.ACS?.guestWorkspace&&document.getElementById('acsGuestBanner').dataset.recovery==='complete'&&window.ACS.exportModel()?.site.w===24);
@@ -709,6 +711,11 @@ async function runGuestWorkspaceTests(){
   });
   await fallback.goto(fallbackOrigin+'/');
   await fallback.locator('#acsGuestFallback').waitFor({state:'visible'});
+  // FM-5: a first visit draws the landing before anything else, in a browser without
+  // the 3D too. It sits over the schematic until the visitor closes it.
+  await fallback.locator('#guestIntro').waitFor({state:'visible'});
+  await fallback.locator('#guestIntroClose').click();
+  await fallback.locator('#guestIntro').waitFor({state:'detached'});
   assert.equal(await fallback.evaluate(()=>window.ACS_AUTH.isLocalTestHost()),false,'fallback must preserve the production auth boundary');
   await fallback.waitForFunction(()=>document.getElementById('acsGuestFallback')?.dataset.engineState==='unavailable');
   assert.deepEqual(await fallback.locator('#guestFallbackFloor option').allTextContents(),['الأرضي','الأول','الثاني']);

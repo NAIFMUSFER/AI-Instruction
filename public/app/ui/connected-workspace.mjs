@@ -6,7 +6,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,findingPlace,floorLabel,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
@@ -954,15 +954,18 @@ async function renderState(data, {keepStep=false}={}) {
     const findings=data.review_findings||packet.review.issues;
     // A short list: severity, a plain title, and the details folded under it.
     let fixCount=0,infoCount=0,offered=false,storesOffered=false,ensuiteOffered=false;
-    $('cwIssues').replaceChildren();for(const issue of findings){
+    // FM-7: a title several findings share names each one's room or storey (display only).
+    const titleOf=issue=>issueNames[issue.code]||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
+    const placed=placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)})));
+    $('cwIssues').replaceChildren();for(const [at,issue] of findings.entries()){
       const requirement=data.requirements?.find(r=>r.id===issue.requirement_id);
-      const title=issueNames[issue.code]||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
+      const title=titleOf(issue);
       const evidence=issue.requirement_id?(requirement?.evidence||(engineerIds()?issue.requirement_id:'')):'';
       const detail=[evidence,issue.message?findingMessage(issue.message):''].filter(Boolean).join(' — ');
       const text=title+(evidence?' · '+evidence:'')+(issue.message?' — '+findingMessage(issue.message):'');
       const info=issue.severity==='advisory';if(info)infoCount++;else fixCount++;
       const li=el('li',null,$('cwIssues'));li.dataset.severity=info?'info':'fix';
-      el('span',info?'للعلم':'يحتاج إصلاحًا',li,'cw-sev');el('strong',title,li,'cw-issue-title');
+      el('span',info?'للعلم':'يحتاج إصلاحًا',li,'cw-sev');el('strong',placed[at],li,'cw-issue-title');
       // The automatic roof is rebuilt from the top storey after every edit, so
       // an AI request cannot act on it. Its deterministic fix is offered once,
       // in the approval line below.
@@ -2646,7 +2649,7 @@ function mount(){
   if(root)return;
   root=el('section',null,document.body);root.id='designWorkspace';root.setAttribute('aria-label','مساحة تصميم المشروع');
   root.innerHTML=`
-  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو التصميم</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="حذف المشروع أو الحساب" title="حذف المشروع أو الحساب">⋯</button></div></header>
+  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو البناء</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="حذف المشروع أو الحساب" title="حذف المشروع أو الحساب">⋯</button></div></header>
   <p id="cwLoading" class="cw-loading-note" role="status">جارٍ فتح مشروعك ونسخه المحفوظة…</p>
   <form id="cwNewProjectForm" hidden class="cw-card"><label for="cwProjectName">اسم المشروع الجديد</label><input id="cwProjectName" maxlength="200" required><div class="cw-actions"><button type="submit" data-mutate class="cw-primary" aria-describedby="cwNewProjectWhy">إنشاء المشروع</button><button id="cwCancelProject" type="button">إلغاء</button></div><p id="cwNewProjectWhy" class="cw-muted" role="status" hidden></p></form>
   <section id="cwSettings" hidden class="cw-card cw-settings" aria-labelledby="cwSettingsTitle"><h2 id="cwSettingsTitle">حذف المشروع أو الحساب</h2><p class="cw-muted">لا شيء يُحذف إلا بعد تأكيدك في الخانة الخاصة به.</p>

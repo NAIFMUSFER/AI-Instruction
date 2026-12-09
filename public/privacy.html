@@ -3,10 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>الخصوصية واستخدام البيانات · ACS</title>
+<title>الخصوصية واستخدام البيانات · ACS · استوديو البناء</title>
 <meta name="description" content="ما يُرسل إلى مزوّد الذكاء الاصطناعي، وما يُخزَّن، وما لا يُخزَّن في منصّة ACS — بيان صريح بالعربية والإنجليزية. Privacy and data-use statement for the ACS platform.">
 <meta name="robots" content="index,follow">
 <meta name="color-scheme" content="dark light">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/privacy.css">
 </head>
 <body>
@@ -14,14 +16,14 @@
 
 <header class="top">
   <h1>الخصوصية واستخدام البيانات</h1>
-  <p class="sub">Privacy &amp; Data Use — ACS · هذه الصفحة تصف ما يحدث لبياناتك فعلاً،
+  <p class="sub"><span lang="en" dir="ltr">ACS</span> · استوديو البناء — هذه الصفحة تصف ما يحدث لبياناتك فعلًا،
      بلا وعود لا نملك إثباتها.</p>
 </header>
 
 <section class="card">
   <h2>١ · ما يُرسل إلى مزوّد الذكاء الاصطناعي</h2>
   <p>هذه المنصّة تحوّل وصفاً بلغة طبيعية إلى نموذج مبنى. لإتمام ذلك يُرسل ما يلي
-     إلى مزوّد النموذج اللغوي الذي يضبطه <strong>مشغّل هذه النسخة</strong>:</p>
+     إلى <strong>مزوّد الذكاء الاصطناعي الذي تختاره ACS</strong> لقراءة الوصف وتصميم المبنى:</p>
   <ul>
     <li><strong>نصّ الوصف</strong> الذي تكتبه، وأي ملاحظات تعديل ترسلها لاحقاً.</li>
     <li><strong>الصور والمخططات وملفّات PDF</strong> التي ترفعها (تُرسل محتوياتها
@@ -77,20 +79,19 @@
 <section class="card">
   <h2>٤ · ما لا يُخزَّن على الخادم</h2>
   <ul>
-    <li>لا يُسجَّل نصّ وصفك في سجلّ الخادم — اسم الحقل نفسه محجوب في السجلّ المنظَّم.</li>
-    <li>لا يُسجَّل مفتاح المزوّد ولا أي ترويسة تفويض ولا كعكة جلسة.</li>
-    <li>لا يُسجَّل الرد الخام للنموذج ولا نموذج المبنى الناتج.</li>
+    <li>لا يُسجَّل نصّ وصفك في سجلّ الخادم.</li>
+    <li>لا تُسجَّل مفاتيح الخدمات ولا بيانات جلسة دخولك.</li>
+    <li>لا يُسجَّل ردّ الذكاء الاصطناعي كما وصل ولا نموذج المبنى الناتج.</li>
     <li>لا ملفّات تعريف إعلانية، ولا تتبّع بين المواقع، ولا تحليلات طرف ثالث،
         ولا أي مورد خارجي تُحمّله هذه الصفحة.</li>
   </ul>
   <h3>ما الذي يُسجَّل إذن؟</h3>
-  <p>أرقام وتصنيفات فقط: معرّف الطلب، ونقطة النهاية، وزمن التنفيذ، وعدد الرموز،
-     وسبب توقّف النموذج، ورمز الخطأ إن وقع. ويُحفظ عدّاد قصير الأجل لكل عنوان IP
+  <p>أرقام وتصنيفات فقط: رقم الطلب، والخدمة المطلوبة، ومدّة التنفيذ، وحجم ما عالجه
+     الذكاء الاصطناعي، وسبب توقّفه، ورمز الخطأ إن وقع. ويُحفظ عدّاد قصير الأجل لكل عنوان IP
      لغرض واحد: منع استنزاف الخدمة بالطلبات المتكرّرة.</p>
-  <p>يملك المشغّل خياراً تشخيصياً لحفظ ردّ النموذج الخام على قرص الخادم عند تعذّر
-     تحليله. هذا الخيار <strong>مطفأ افتراضياً</strong> (<code>ACS_RAW_DUMP_ENABLED</code>)،
-     ولا يعمل إلا بتفعيل صريح من المشغّل؛ وعند تفعيله يُحفظ عدد محدود من الملفّات
-     في مجلّد مقصور الصلاحيات ثم تُحذف الأقدم.</p>
+  <p>إذا تعذّرت قراءة ردّ الذكاء الاصطناعي، يمكن تشغيل خيار لفحص الخطأ يحفظ ذلك الردّ
+     على الخادم. هذا الخيار <strong>مطفأ</strong> ما لم يُشغَّل عمدًا؛ وعند تشغيله
+     يُحفظ عدد محدود من الملفّات في مجلّد محميّ على الخادم، وتُحذف الأقدم أولًا.</p>
   <h3>خطوات الاستخدام المجهولة</h3>
   <p>لتحسين المنتج تسجّل ACS في قاعدة بياناتها الخاصة، لا عند أي طرف ثالث، خطوات
      استخدام مجهولة: بدء الوصف، ورؤية المعاينة، ورسم المخطط، والحفظ، والإخفاق برمزه
@@ -101,25 +102,21 @@
 </section>
 
 <section class="card">
-  <h2>٥ · المزوّد يضبطه المشغّل — والاحتفاظ عنده ليس وعدنا</h2>
-  <p>مزوّد النموذج اللغوي وعنوان الخدمة ومفتاحها يضبطها مشغّل هذه النسخة، لا هذه
-     الصفحة. لذلك:</p>
+  <h2>٥ · ما يحتفظ به مزوّد الذكاء الاصطناعي ليس وعدنا</h2>
   <ul>
-    <li>ما يفعله المزوّد ببياناتك بعد وصولها إليه، ومدّة احتفاظه بها، يحكمه
-        <strong>عقد المشغّل مع ذلك المزوّد</strong> وسياسة المزوّد نفسه.</li>
-    <li>لا نُصرّح هنا بمدّة احتفاظ ولا بحذف تلقائي عند المزوّد: لا نملك إثبات ذلك،
-        وأي رقم نكتبه سيكون ادّعاءً لا حقيقة.</li>
-    <li>إن كنت بحاجة إلى معرفة سياسة الاحتفاظ الفعلية، اسأل مشغّل هذه النسخة عن
-        المزوّد المضبوط وعن شروط عقده.</li>
+    <li>ما يفعله المزوّد ببياناتك بعد وصولها إليه، ومدّة احتفاظه بها، تحكمه
+        <strong>سياسة المزوّد نفسه وشروطه مع ACS</strong>.</li>
+    <li>غير ما تحذفه ACS بنفسها (القسم ٣)، لا نُصرّح هنا بمدّة احتفاظ ولا بحذف تلقائي
+        عند المزوّد: لا نملك إثبات ذلك، وأي رقم نكتبه سيكون ادّعاءً لا حقيقة.</li>
   </ul>
 </section>
 
 <section class="card">
   <h2>٦ · حدود ما تعنيه المخرجات</h2>
   <p>هذه المنصّة تُنتج نموذجاً هندسياً للمراجعة. المخرج ليس مطابقةً لأي كود بناء
-     ولا اعتماداً نظامياً، وحالة المطابقة تبقى <code>NOT_EVALUATED</code> ما لم
-     تُحمَّل حزمة أنظمة موثّقة ويُجرَ تقييم صريح. راجعْ دائماً مهندساً مسؤولاً قبل
-     أي استعمال تنفيذي.</p>
+     ولا اعتماداً نظامياً، ومطابقته للأنظمة <strong>لم تُقيَّم</strong>: لا يُفحص المبنى
+     مقابل كود البناء ما لم تُحمَّل أنظمة موثّقة ويُجرَ فحص صريح. راجعْ دائماً مهندساً
+     مسؤولاً قبل أي استعمال تنفيذي.</p>
 </section>
 
 <hr class="sep">
@@ -132,8 +129,8 @@
   <h3>What is sent to the AI provider</h3>
   <p>Your description text, any edit notes, any plan images or PDF files you upload,
      and — when you request an edit — the current building model. Nothing is sent
-     until you press generate or edit. The AI provider is chosen and configured by
-     the <strong>operator of this deployment</strong>, not by this page.</p>
+     until you press generate or edit. ACS chooses the <strong>AI provider</strong>
+     that reads your description and designs the building.</p>
   <p>When you press “AI photoreal image” (صورة واقعية بالذكاء الاصطناعي) in the 3D
      view, a still of that view (the model as your camera shows it, without your
      description or drawings) is stored in the project’s private storage and a
@@ -172,19 +169,18 @@
 
   <h3>What is NOT stored</h3>
   <ul>
-    <li>Your description text is never written to the server log — that field name
-        is on the logger's block list.</li>
-    <li>No provider API key, authorization header or session cookie is logged.</li>
-    <li>No raw model reply and no resulting building model is logged.</li>
+    <li>Your description text is never written to the server log.</li>
+    <li>No service key and none of your sign-in session data is logged.</li>
+    <li>Neither the AI's reply as received nor the resulting building model is logged.</li>
     <li>No advertising cookies, no cross-site tracking, no third-party analytics,
         and no external resource is loaded by this page.</li>
   </ul>
-  <p>What is logged: numbers and classifications only — request id, endpoint,
-     duration, token counts, model stop reason and error code — plus a short-lived
-     per-IP counter used solely for rate limiting. The operator may explicitly
-     enable a raw-response diagnostic dump (<code>ACS_RAW_DUMP_ENABLED</code>); it is
-     <strong>disabled by default</strong>, and when enabled it keeps only a small,
-     rotated set of files in a permission-restricted directory.</p>
+  <p>What is logged: numbers and classifications only — request number, the service
+     asked, duration, how much the AI processed, why it stopped and the error code —
+     plus a short-lived per-IP counter used solely for rate limiting. When an AI reply
+     cannot be read, an option to examine the error can keep that reply on the server;
+     it is <strong>off</strong> unless deliberately switched on, and then keeps
+     only a small set of files in a protected folder, oldest deleted first.</p>
   <p>Anonymous usage steps: to improve the product, ACS records in its own database,
      with no third party, the steps start of a brief, preview, drawing, save and failure
      (its code only). No brief text, project name, file or IP address is kept with them,
@@ -194,27 +190,24 @@
 
   <h3>Retention at the provider</h3>
   <p>What the provider does with the data it receives, and for how long it keeps it,
-     is governed by the operator's contract with that provider and by the provider's
-     own policy. We deliberately make <strong>no retention or auto-deletion claim</strong>
+     is governed by the provider's own policy and its terms with ACS. Beyond what ACS
+     deletes itself (above), we deliberately make <strong>no retention or auto-deletion claim</strong>
      here: we cannot verify it, and an unverifiable number would be a claim rather
-     than a fact. Ask the operator of this deployment which provider is configured
-     and under what terms.</p>
+     than a fact.</p>
 
   <h3>Limits of the output</h3>
   <p>The platform produces an engineering model for review. It is not a code
-     compliance statement and not a regulatory approval; compliance status stays
-     <code>NOT_EVALUATED</code> unless a verified rule pack is loaded and an explicit
-     evaluation is run. Have a responsible engineer review any output before use.</p>
+     compliance statement and not a regulatory approval; its compliance is
+     <strong>not evaluated</strong>: the building is not checked against a building code
+     unless verified rules are loaded and an explicit check is run. Have a responsible
+     engineer review any output before use.</p>
 </section>
 
 <footer>
-  <p>هذه الصفحة جزء من المستودع نفسه وتُنشر معه؛ أي تغيير في السلوك يجب أن يُغيّرها
-     معه. للأسئلة المتعلّقة بالمزوّد المضبوط أو بسياسة الاحتفاظ، راجع مشغّل هذه
-     النسخة.<br>
-     <span class="en" lang="en" dir="ltr">This page ships with the repository; behaviour
-     changes must change it too. For questions about the configured provider or its
-     retention terms, contact the operator of this deployment.</span></p>
-  <p><a href="./index.html">← العودة إلى التطبيق / Back to the application</a></p>
+  <p>نحدّث هذه الصفحة مع كل تغيير فيما يحدث لبياناتك.<br>
+     <span class="en" lang="en" dir="ltr">This page changes whenever what happens to your
+     data changes.</span></p>
+  <p><a href="/">← العودة إلى الصفحة الرئيسية</a></p>
 </footer>
 
 </div>

@@ -97,6 +97,9 @@ function watch(page){
    const link=page.locator('#guestIntroInstall');
    assert.ok(await link.isVisible(),'the landing shows «ثبّت ACS على جوالك كتطبيق»');
    assert.equal(await link.getAttribute('href'),'/install/');
+   // FM-5: the landing is drawn before the studio. The skip links point into the
+   // studio, so they join the Tab order once it is there, ahead of the card.
+   await page.waitForFunction(()=>document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:60000});
    const stops=[];
    for(let i=0;i<5;i++){await page.keyboard.press('Tab');stops.push(await page.evaluate(()=>document.activeElement.id||document.activeElement.className));}
    assert.deepEqual(stops,['acs-skip','acs-skip','guestIntroClose','guestIntroStart','guestIntroTry'],'the landing keeps its first Tab stops');

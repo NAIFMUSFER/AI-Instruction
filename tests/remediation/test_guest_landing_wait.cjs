@@ -77,8 +77,9 @@ async function landing(browser,{slowMs,noWebGL=false}){
    assert.deepEqual(errors,[]);
    console.log('PASS a load still not done after the delay shows the schematic, and the 3D replaces it');
   }
-  // Launch test 2026-12-02: the sign-in page was branded «استوديو البناء»; the
-  // landing, the workspace and the files say ACS.
+  // Launch test 2026-12-02: the sign-in page was branded «استوديو البناء» alone; the
+  // landing, the workspace and the files said ACS. Review 2026-12-08 (FM-14): one name
+  // everywhere, «ACS · استوديو البناء».
   {
    const context=await browser.newContext(PHONE);
    await context.route('**/*',async route=>{
@@ -91,10 +92,10 @@ async function landing(browser,{slowMs,noWebGL=false}){
    const page=await context.newPage();
    await page.goto(ORIGIN+'/?signin=1');
    await page.locator('#login .auth-brand').waitFor({state:'visible'});
-   assert.equal((await page.locator('#login .auth-brand').innerText()).trim(),'ACS','the sign-in page says ACS');
-   assert.doesNotMatch(await page.locator('#login').innerText(),/استوديو البناء/);
+   assert.equal((await page.locator('#login .auth-brand').innerText()).trim(),'ACS · استوديو البناء','the sign-in page says the product\'s one name');
+   assert.doesNotMatch(await page.locator('#login').innerText(),/استوديو التصميم/);
    await context.close();
-   console.log('PASS the sign-in page is branded ACS');
+   console.log('PASS the sign-in page is branded «ACS · استوديو البناء»');
   }
   // No WebGL: the schematic at once, saying the 3D cannot run here.
   {

@@ -64,7 +64,14 @@ assert.match(local,/error\.code='LOCAL_PROGRAM_UNSUPPORTED';\s*throw error;\s*}\
 assert.match(local,/يرسم المولّد على جهازك العمائر السكنية والمستودعات فقط/);
 assert.ok(wiring.includes("||error.code==='LOCAL_PROGRAM_UNSUPPORTED')return error.message;"),'the refusal is shown in its own words');
 assert.ok(wiring.includes("unsupported:error.code==='LOCAL_PROGRAM_UNSUPPORTED'"),'and the page is told which refusal it was');
-assert.ok(guest.includes('if (result?.unsupported || OTHER_BUILDING.test(brief)) { designerInvite(brief); return; }'),'the invitation answers it');
+assert.ok(guest.includes('if (result?.unsupported || OTHER_BUILDING.test(brief)) { refusal(() => designerInvite(brief)); return; }'),'the invitation answers it');
+// Review 2026-12-08 (FM-6): said once (the status line under the form points to the bar
+// instead of repeating it), and gone when the next request starts.
+const once=guest.slice(guest.indexOf('  const refusal = show => {'),guest.indexOf("  window.addEventListener('acs:local-generation'"));
+assert.ok(once.includes("$('status').textContent = 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';"),'the status line points to the bar');
+assert.ok(once.includes("if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); }")&&once.includes('}, true);'),
+  'a new request clears it before the generator answers (capture phase)');
+assert.ok(guest.includes('refusal(() => { designerInvite(brief); feedback.textContent = result.message; });'),'a size this layout cannot draw, the same way');
 for(const brief of ['مجلس 5×4، غرفة نوم 4×4، مطبخ 3×4، حمام 2×3','مبنى مكاتب أربعة أدوار'])
   assert.ok(!OTHER_BUILDING.test(brief),'invited by the refusal, not by its name: '+brief);
 console.log('PASS: a list of rooms is refused by name and invited, never drawn as a row of boxes');

@@ -661,6 +661,20 @@ chk('setModel يقرأ الخلاصة قبل كتابة سطر الحالة',
     && /_deg\?'⚠ بُني ناقصاً/.test(WIRING_SRC));
 chk('و«تم التوليد ✓» لم تعد تُكتب بلا شرط',
     !/statusEl\.textContent=`تم التوليد ✓/.test(WIRING_SRC));
+// Review 2026-12-08 (FM-17): the line counted meshes and layers («2326 عنصر · 7 طبقة») with
+// nouns that did not agree; it now says what was built: «جاهز: 4 أدوار و8 شقق».
+chk('وسطر الحالة يقول ما بُني بكلمات المبنى، لا عدد العناصر والطبقات',
+    WIRING_SRC.includes("'جاهز: ')+builtWhat") && !/arCount\(n,'عنصر'/.test(WIRING_SRC)
+    && !WIRING_SRC.includes("'منطقة/غرفة'"));
+{
+  const def = WIRING_SRC.match(/const arCount=\(k,\[one,two,few,many,manyAcc=many\]\)=>\{[\s\S]*?\};/);
+  const arCount = def ? new Function(def[0] + ';return arCount;')() : null;
+  const LV = ['دور واحد','دوران','أدوار','دور','دورًا'], UN = ['شقة واحدة','شقتان','شقق','شقة'];
+  const got = arCount ? [1,2,3,4,10,11,12,100].map(k => arCount(k, LV) + '/' + arCount(k, UN)) : [];
+  chk('والعدد يوافق معدوده: دور واحد، دوران، ٣–١٠ جمع، ١١–٩٩ مفرد منصوب، ١٠٠ مفرد',
+    JSON.stringify(got) === JSON.stringify(['دور واحد/شقة واحدة','دوران/شقتان','3 أدوار/3 شقق','4 أدوار/4 شقق',
+      '10 أدوار/10 شقق','11 دورًا/11 شقة','12 دورًا/12 شقة','100 دور/100 شقة']), got.join(' · '));
+}
 chk('و«✓ بُني من وصفك» مسبوقةٌ بحارس التدهور',
     WIRING_SRC.indexOf('if(fr.degraded){')
       < WIRING_SRC.indexOf("statusEl.textContent='✓ بُني من وصفك"),

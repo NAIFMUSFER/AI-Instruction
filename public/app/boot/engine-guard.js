@@ -73,6 +73,14 @@
   var guestEntry=!!memberStudio||entryQuery.get("guest")==="1"
     ||(!googleCallback&&!callbackHash&&entryQuery.get("signin")!=="1"
       &&!localHost()&&!hasStoredKey(SESSION_KEY)&&!hasStoredKey(RECOVERY_KEY));
+  // FM-5: boot/landing.js (in <head>) told a visitor's page apart by the same rule, so that
+  // no sign-in card is drawn for a visitor. This is the decision: a wrong guess is put right
+  // here, and a customer's page drops the visitor's landing written in index.html.
+  try{
+    var root=document.documentElement;
+    if(guestEntry)root.classList.add("acs-guest-boot");
+    else{root.classList.remove("acs-guest-boot","acs-landing");var landing=document.getElementById("guestIntro");if(landing)landing.remove();}
+  }catch(e){}
   // «saved=v1» is the link «مشاريعي على هذا الجهاز» gives to what this browser saved
   // before the launch. Nothing else opens it.
   var savedBeforeLaunch=!memberStudio&&entryQuery.get("guest")==="1"&&entryQuery.get("saved")==="v1";
@@ -517,6 +525,16 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   // loading, the guest sees a short loading card; the schematic and its retry come
   // when the 3D has failed, or is still not open after GUEST_FALLBACK_DELAY_MS.
   var GUEST_FALLBACK_DELAY_MS=8000;
+  // Where Apple's AR Quick Look opens a rel="ar" link (an iPhone or iPad, which says so
+  // itself; an iPad asking for the desktop site reports a Mac with a touch screen). The
+  // studio's own link (guest-workspace.js appleQuickLook) is decided the same way.
+  function appleQuickLook(){
+    try{
+      var ios=/iPad|iPhone|iPod/.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+      var probe=document.createElement('a');
+      return ios&&!!(probe.relList&&probe.relList.supports&&probe.relList.supports('ar'));
+    }catch(e){return false;}
+  }
   function webglFailure(e){return /WebGL|creating.*context/i.test((e&&e.message)||'');}
   function guestFallback(){
     if(!window.ACS.guest||window.ACS.guestWorkspaceReady||byId('acsGuestFallback'))return;
@@ -568,7 +586,8 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       +'<div class="guest-fallback-actions" aria-label="أمثلة محلية"><button type="button" data-plan="apartment">عمارة 20 × 25 م</button><button type="button" data-plan="villa">فيلا</button><button type="button" data-plan="warehouse">مستودع</button><label for="guestFallbackFloor">الطابق</label><select id="guestFallbackFloor"></select></div></div>'
       +'<section id="guestApartmentSheet"><p>٣ أدوار · شقتان في كل دور</p>'
       +'<div id="guestInlinePlan" tabindex="0" role="region" aria-label="معاينة مخطط الدور"><img id="guestApartmentDrawing" decoding="async" alt=""></div>'
-      +'<a id="guestFallbackNative" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون"><img src="/guest-plans/apartment-20x25-preview.jpg" width="62" height="44" alt=""></a>'
+      // Review 2026-12-08 (FM-16): Apple's AR Quick Look only, so only on an iPhone or iPad.
+      +(appleQuickLook()?'<a id="guestFallbackNative" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون"><img src="/guest-plans/apartment-20x25-preview.jpg" width="62" height="44" alt=""></a>':'')
       +'<div class="guest-fallback-actions"><button type="button" id="guestSheetZoom" aria-pressed="false" aria-controls="guestInlinePlan">تكبير المخطط</button><a id="guestFullSheet" target="_blank" rel="noopener" aria-label="فتح المخطط الكامل وجدول الغرف في علامة تبويب جديدة">المخطط وجدول الغرف</a><a id="guestSheetDownload" download>تنزيل المخطط</a></div></section>'
       +'<div id="guestReferenceSheet">'
       +'<svg id="acsGuestFallbackPlan" xmlns="http://www.w3.org/2000/svg" role="img"></svg>'

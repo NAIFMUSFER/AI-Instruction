@@ -68,7 +68,8 @@ const near=(a,b)=>Math.abs(a-b)<1e-6;
     assert.deepEqual(metric.model.site,{w:6,d:12},'a lot nobody typed is the plan and a metre around it');
     assert.match(metric.info,/دور واحد كما في الملف/);assert.match(metric.info,/الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط/);
     assert.equal(await page.locator('#guestFeedback').innerText(),'رُسم المخطط دورًا واحدًا كما في الملف. الأبواب مفترضة لأن الملف يرسم حدود الغرف فقط.','what was assumed is said beside the drawing');
-    assert.match(await page.locator('#status').innerText(),/1 دور مشغول/);
+    // Review 2026-12-08 (FM-17): what was built, in words that agree with their numbers.
+    assert.equal(await page.locator('#status').innerText(),'جاهز: دور واحد وغرفتان');
     const [a,b]=metric.model.floors.ground.rooms;
     assert.deepEqual([a.rect[2],a.rect[3]],[4,4],'declared metres keep the north room size');
     assert.deepEqual([b.rect[2],b.rect[3]],[4,6],'declared metres keep the south room size');

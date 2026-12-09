@@ -66,6 +66,22 @@ class QuickLook(unittest.TestCase):
             fragment = re.search(r'<a id="' + link + r'".*?</a>', source).group()
             self.check_launch(fragment)
 
+    def test_shown_only_where_quick_look_opens(self):
+        # Review 2026-12-08 (FM-16): Android showed «فتح مجسّم المثال على الآيفون», which
+        # downloaded a .usdz nothing there opens. Both links ask the browser (rel="ar") and iOS.
+        studio = (PUBLIC / "app/ui/guest-workspace.js").read_text()
+        guard = (PUBLIC / "app/boot/engine-guard.js").read_text()
+        self.assertIn("nativeSample.hidden = !quickLook || !matchesNativeSample();", studio)
+        shows = [line.strip() for line in studio.splitlines()
+                 if "nativeSample.hidden = " in line and "nativeSample.hidden = true;" not in line]
+        self.assertEqual(shows, ["nativeSample.hidden = !quickLook || !matchesNativeSample();"],
+                         "no other place shows the link")
+        for source, probe in [(studio, "document.createElement('a').relList?.supports?.('ar')"),
+                              (guard, "probe.relList.supports('ar')")]:
+            self.assertIn(probe, source)
+            self.assertIn("/iPad|iPhone|iPod/.test(", source)
+        self.assertIn("+(appleQuickLook()?'<a id=\"guestFallbackNative\"", guard)
+
     def test_usdz_served_inline(self):
         with (ROOT / "netlify.toml").open("rb") as stream:
             rules = tomllib.load(stream)["headers"]

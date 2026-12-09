@@ -339,6 +339,8 @@ function guestView(name,floorKey,roomId){
   // the storey being seen before this view: one cut open, or the one a room or a door is on
   const seen=floorSel!=='all'?floorSel:/(?:^|\|)(F-?\d+)\|/.exec(guestFocusTarget?.source||'')?.[1]||null;
   guestFocusTarget=focus;
+  // A preset view moves the camera off the room a card names (FM-18): the card closes with it.
+  window.ACS?.guestRoomCard?.close?.();
   if(walkState.active)stopWalk();
   fly.on=false; mode='orbit'; markView('orbit'); orbit.autoRotate=false;
   if(name==='cutaway'||name==='top'){
@@ -486,15 +488,23 @@ function setModel(data){
   }
   let n=0; model.traverse(o=>{if(o.isMesh)n++});
   const localCounts=localModelCounts(data),nz=localCounts.occupied_rooms;
-  // Final UI/UX audit FU-20: a count agrees with its noun (٢ dual, ٣–١٠ plural, otherwise singular).
-  const arCount=(k,one,two,few)=>{const r=k%100;return k+' '+(k===2?two:r>=3&&r<=10?few:one);};
   const roofCountLabel=localCounts.roof_levels?` · ${localCounts.roof_levels} سطح غير مشغول`:'';
   /* KI-26/F-46 · «تم التوليد ✓» كانت تُكتب مهما سقط من النموذج. setModel هو
      المسار المشترك (خادم · مثال · مستودع محلي · استيراد)، فالصدق يبدأ هنا. */
   let _sum=null; try{ _sum=acsCompileSummary(); }catch(e){ _sum=null; }
   const _deg=!!(_sum&&_sum.degraded);
-  statusEl.textContent=(_deg?'⚠ بُني ناقصاً  ':window.ACS?.memberStudio?'مجسّم نسختك ✓  ':'تم التوليد ✓  ')
-    +`${arCount(n,'عنصر','عنصران','عناصر')} · ${arCount(nz,'منطقة/غرفة','منطقتان/غرفتان','مناطق/غرف')} · ${arCount(Object.keys(registry).length,'طبقة','طبقتان','طبقات')} · ${arCount(localCounts.occupied_levels,'دور مشغول','دوران مشغولان','أدوار مشغولة')}`+roofCountLabel
+  // Review 2026-12-08 (FM-17): the line read «تم التوليد ✓ 2326 عنصر · 139 منطقة/غرفة · 7 طبقة ·
+  // 4 دور مشغول · 1 سطح غير مشغول»: counts of meshes and layers nobody building a home has a
+  // use for, with nouns that did not agree with their numbers. It says what was built, in the
+  // building's own words: «جاهز: 4 أدوار و8 شقق». Agreement: one and two have their own forms
+  // (دور واحد، دوران), 3–10 the plural, 11–99 the singular (دورًا), 100 and more the singular.
+  const arCount=(k,[one,two,few,many,manyAcc=many])=>{const r=k%100;
+    return k===1?one:k===2?two:r>=3&&r<=10?k+' '+few:r>=11?k+' '+manyAcc:k+' '+many;};
+  const apartmentMeta=data?.meta?.acs_apartment,warehouseMeta=String(data?.meta?.type||'').toLowerCase()==='warehouse';
+  const builtWhat=arCount(localCounts.occupied_levels,['دور واحد','دوران','أدوار','دور','دورًا'])+' و'
+    +(apartmentMeta?.units_total>0?arCount(apartmentMeta.units_total,['شقة واحدة','شقتان','شقق','شقة'])
+      :arCount(nz,warehouseMeta?['منطقة واحدة','منطقتان','مناطق','منطقة']:['غرفة واحدة','غرفتان','غرف','غرفة']));
+  statusEl.textContent=(_deg?'⚠ بُني ناقصاً: ':window.ACS?.memberStudio?'مجسّم نسختك ✓ ':'جاهز: ')+builtWhat
     +(_deg?(' — سقط: '+(_sum.degradation_reasons||[]).join(' · ')):'');
   const statEl=document.getElementById('statCount');
   if(statEl) statEl.innerHTML=`<b>${n}</b> عنصر ثلاثي الأبعاد مبنيّ من <b>${nz}</b> منطقة مشغولة في الأدوار.`+roofCountLabel
@@ -1632,6 +1642,8 @@ function walkHintText(){
 }
 function startWalk(){
   globalThis.window?.ACS?.requestGuestRender?.();
+  // A walk leaves the room a card names (FM-18): the card closes, as Esc would.
+  globalThis.window?.ACS?.guestRoomCard?.close?.();
   walkRest();headLamp.decay=0;
   walkState.active=true; walkHUD.classList.add('on'); placeWalkHUD();
   document.getElementById('walkHint').textContent=walkHintText();

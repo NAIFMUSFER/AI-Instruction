@@ -243,6 +243,36 @@ chk("the canvas-ownership detector fires on the exact constructor that let "
     re.search(r"\bcanvas\b",
               re.search(r"\{([^}]*)\}", _ctor_old).group(1)) is None)
 
+print("\n== هـ · رسوم SVG المخدومة لا تحمل تنسيقاً في العلامة ==")
+# الملفّ المفتوح وحده في المتصفّح (رابط «افتح اللوحة كاملة») وثيقةٌ مستقلّة
+# تحكمها سياسة style-src 'self' نفسها: كتلة <style> داخله وسمة style= تُحجبان،
+# فتُرسم اللوحة سوداء (قِيس في Chromium: ١٠ خروقات، والصورة كلها داكنة). سمات
+# العرض (fill= و stroke= …) ليست تنسيقاً في العلامة فلا تحجبها السياسة.
+PUBLIC = os.path.join(ROOT, "public")
+STYLED_SVG = re.compile(r"<style\b|\sstyle\s*=", re.I)
+
+
+def served_svgs():
+    out = []
+    for base, dirs, files in os.walk(PUBLIC):
+        dirs[:] = [d for d in dirs if d != "vendor"]
+        out += [os.path.join(base, f) for f in files if f.lower().endswith(".svg")]
+    return sorted(out)
+
+
+svgs = served_svgs()
+chk("there are served SVG drawings to check (the villa sheet among them)",
+    any(p.endswith(os.path.join("showcase", "villa-plan.svg")) for p in svgs),
+    [os.path.relpath(p, ROOT) for p in svgs][:5])
+styled = [os.path.relpath(p, ROOT) for p in svgs if STYLED_SVG.search(rd(p))]
+chk("NO served SVG under public/ carries a <style> block or a style= attribute "
+    "— the CSP blocks both when the file is opened on its own", not styled, styled)
+chk("the SVG detector fires on the exact markup that rendered the sheet black",
+    bool(STYLED_SVG.search("<svg><style>text{font-family:x}</style></svg>"))
+    and bool(STYLED_SVG.search('<rect style="fill:#fff"/>')))
+chk("and it lets presentation attributes through",
+    not STYLED_SVG.search('<rect fill="#fff" stroke="#111" font-family="x"/>'))
+
 print("\n" + "─" * 62)
 print("INLINE STYLE SOURCES: %d passed, %d failed" % (_p, _f))
 sys.exit(1 if _f else 0)
