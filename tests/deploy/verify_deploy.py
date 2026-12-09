@@ -803,7 +803,9 @@ chk('the module entry point the shell names is public/app/main.js',
 # فيصير الحارس أخضر والصفحة ناقصة. يُحدَّث عمداً عند إضافة سكربت أو حذفه.
 #   5 → 6 مع F-30 (KI-13): boot/style-bridge.js يطبّق الهندسة الديناميكية
 #   عبر CSSOM لأن `style-src 'self'` يحجب سمة style حتى داخل innerHTML.
-EXPECTED_BOOT_SCRIPTS = 6
+#   6 → 7 مع FM-5: boot/landing.js في <head> يرسم صفحة الزائر الأولى مع أول رسم
+#   للصفحة (لا بطاقة دخول ولا شاشة فارغة على جوال بطيء).
+EXPECTED_BOOT_SCRIPTS = 7
 chk('every classic boot script the shell names exists under public/app/boot/',
     all(os.path.isfile(os.path.join(ROOT, 'public', 'app', 'boot', b))
         for b in boot_scripts)

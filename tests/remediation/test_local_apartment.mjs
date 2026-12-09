@@ -558,6 +558,18 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   assert.ok(row&&row.warn===true&&row.value.includes('يغطي الأرض كلها')&&row.note.includes('16 × 20 م'),'a building equal to the plot is flagged on «فهمنا»');
   assert.equal(apartmentConfirmation(whole).warned,1);
   assert.ok(whole.meta.acs_apartment.assumptions.some(line=>line.startsWith('الارتدادات: ')),'and kept with the drawing');
+  // Review 2026-12-08 (FM-6): a 20 × 30 m plot was refused with no way on that fits. The
+  // refusal says what the land leaves, what this layout needs and what is short, then the
+  // nearest ways on: the smallest larger land, smaller setbacks, the AI designer (a villa too).
+  const plot2030='عمارة سكنية على قطعة ٢٠×٣٠، ثلاث أدوار، شقتين في كل دور';
+  assert.throws(()=>apartmentFromBrief(plot2030),error=>error.question===true&&error.designer===true&&!error.proposal&&
+    error.message.includes('مساحة بناء نحو 16 × 24.37 م')&&error.message.includes('لا يقل مقاسها عن 18 × 22 م، فينقص العرض 2 م.')&&
+    error.message.includes('أقرب الحلول: أرض 22 × 30 م أو أكبر؛')&&error.message.includes('ارتدادات أصغر إن سمحت بها البلدية')&&
+    error.message.includes('أو فيلا على هذه الأرض')&&!latin.test(error.message),'the 20 × 30 refusal says what is short and the nearest ways on');
+  assert.throws(()=>apartmentFromBrief(plot2030.replace('٢٠×٣٠','٢٢×٣٠')),error=>error.question===true&&!error.designer&&error.proposal?.width===18,
+    'and the land it names is one this layout draws on');
+  assert.throws(()=>apartmentFromBrief(plot2030.replace('٢٠×٣٠','٢١.٥×٣٠')),error=>error.designer===true,'the land it names is the smallest');
+  assert.throws(()=>apartmentFromBrief(brief),error=>error.message.includes('فينقص العرض 2 م والعمق 2 م.')&&error.message.includes('أرض 22 × 28 م أو أكبر'));
   // A plot that leaves room: a size to approve in one tap, inside the setbacks and coverage.
   const land='عمارة سكنية على أرض ٢٥×٣٠ م، ثلاث أدوار';
   let proposal;

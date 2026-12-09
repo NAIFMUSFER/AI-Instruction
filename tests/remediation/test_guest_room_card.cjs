@@ -69,6 +69,28 @@ async function run(){
    await page.keyboard.press('Escape');await card.waitFor({state:'hidden'});
    await L.tapAt(page,size,point.x,point.y);await card.waitFor({state:'visible'});
    assert.ok(await page.locator('#guestRoomColours input[type=color]').count()===1,size.name+': colour actions live on the card');
+   // FM-18: a preset view or a walk takes the camera off the room, and the card goes with it.
+   // On a phone the views are in the «أدوات العرض» sheet, which only hid the card while open.
+   const viewSheet=async()=>{if(size.hasTouch){await page.locator('#mobileToolsToggle').tap();await page.locator('#camBar.mobile-open').waitFor();}};
+   await viewSheet();
+   await L.press(page,size,'#camBar button[data-view="bird"]');
+   await page.waitForFunction(()=>window.ACS.guestViewState().mode==='aerial');
+   assert.equal(await card.isVisible(),false,size.name+': a preset view closes the room card');
+   await L.press(page,size,'#guestViewToggle');
+   await page.waitForFunction(()=>window.ACS.guestViewState().mode==='cutaway');
+   const again=await L.roomPoint(page);assert.ok(again,size.name+': a room is under the pointer again');
+   await L.tapAt(page,size,again.x,again.y);await card.waitFor({state:'visible'});
+   await viewSheet();
+   await L.press(page,size,'#camBar button[data-view="walk"]');
+   await page.waitForFunction(()=>document.getElementById('walkHUD').classList.contains('on'));
+   assert.equal(await card.isVisible(),false,size.name+': a walk closes the room card');
+   assert.equal(await page.locator('#guestRoomColours').evaluate(el=>el.childElementCount),0,size.name+': its colour handlers go too');
+   await L.press(page,size,'#wExit');
+   await page.waitForFunction(()=>!document.getElementById('walkHUD').classList.contains('on'));
+   await L.press(page,size,'#guestViewToggle');
+   await page.waitForFunction(()=>window.ACS.guestViewState().mode==='cutaway');
+   const last=await L.roomPoint(page);assert.ok(last,size.name+': a room is under the pointer after the walk');
+   await L.tapAt(page,size,last.x,last.y);await card.waitFor({state:'visible'});
    await page.evaluate(()=>window.ACS.guestWorkspace.sample('warehouse'));
    await page.waitForFunction(()=>window.ACS.exportModel().site.w===120);
    assert.equal(await card.isVisible(),false,size.name+': a new model retires the card');

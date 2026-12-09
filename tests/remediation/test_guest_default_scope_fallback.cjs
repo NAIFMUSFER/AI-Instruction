@@ -57,6 +57,7 @@ async function run(){
     assert.equal((await home.locator('#guestSaveStatus').textContent()).trim(),'استُعيد المشروع من هذا الجهاز');
     assert.deepEqual(await home.evaluate(()=>window.ACS.exportModel()),model,'the saved design, exactly');
     assert.equal(await home.locator('#acsGuestFallback').count(),0,'the plan sheet gives way to the visitor\'s design');
+    assert.equal(await home.locator('#guestIntro').count(),0,'FM-5: so does the landing drawn with the page');
     assert.ok(await home.locator('#guestSoftwareResult').isVisible());
     const [file]=await Promise.all([home.waitForEvent('download'),home.locator('#guestExport').click()]);
     assert.deepEqual(JSON.parse(require('node:fs').readFileSync(await file.path(),'utf8')),model,'and downloadable');

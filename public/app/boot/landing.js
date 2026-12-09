@@ -1,0 +1,104 @@
+/* ============================================================
+   public/app/boot/landing.js — what a visitor's phone draws first (FM-5).
+   Final QA 2026-12-08: on a slow phone the page drew the sign-in card (~2 s),
+   then nothing for 4–5 s, then a loading card; the landing (the villa, what ACS
+   does, «جرّب بدون حساب») came only with the 3D studio, 18–20 s in.
+   This classic script runs in <head>, before the body is drawn, and decides from
+   the address and the names of the keys in storage only:
+     html.acs-guest-boot — the page opens as a visitor's (the rule of
+       engine-guard.js guestEntry, which corrects the class when it runs): the
+       sign-in card is not drawn for a visitor;
+     html.acs-landing    — a visitor's first visit to «/» (the rule of
+       guest-workspace.js introCard): the landing written in index.html
+       (#guestIntro) is drawn at once by app.css, and its picture is fetched first.
+   Until the studio takes the landing over (guest-workspace.js introCard calls
+   ACS_LANDING.adopt()), its buttons work from here: the card closes, and what was
+   asked («جرّب بدون حساب», «تجوّل في عمارة تجريبية») is done when the studio opens.
+   ============================================================ */
+(function(){
+  "use strict";
+  var html=document.documentElement;
+  // The same key names as engine-guard.js and guest-workspace.js (test_landing_boot.mjs).
+  var SESSION_KEY="acs_supabase_session_v1",RECOVERY_KEY="acs_password_recovery_v1";
+  var INTRO_KEY="acs_intro_seen_v3",INTRO_LEFT="acs_intro_left_v2",PROJECT_HINT="acs_guest_has_project_v2";
+  function hasKey(key){try{for(var i=0;i<localStorage.length;i++)if(localStorage.key(i)===key)return true;}catch(e){}return false;}
+  function stored(key){try{return localStorage.getItem(key);}catch(e){return null;}}
+  function leftThisVisit(){try{return sessionStorage.getItem(INTRO_LEFT)==="1";}catch(e){return false;}}
+  function leave(){try{localStorage.setItem(INTRO_KEY,"1");}catch(e){}try{sessionStorage.setItem(INTRO_LEFT,"1");}catch(e){}}
+  var query,hash;
+  try{query=new URLSearchParams(location.search||"");hash=new URLSearchParams((location.hash||"").slice(1));}catch(e){return;}
+  var local=["127.0.0.1","localhost","::1","[::1]"].indexOf(location.hostname)>=0;
+  var callback=query.has("code")||query.has("error")||hash.has("refresh_token")||hash.has("error");
+  // A signed-in customer's model tools (?studio=1) are left to engine-guard.js.
+  var guest=query.get("guest")==="1"||(!callback&&query.get("signin")!=="1"&&query.get("studio")!=="1"
+    &&!local&&!hasKey(SESSION_KEY)&&!hasKey(RECOVERY_KEY));
+  var keys=0;query.forEach(function(){keys++;});
+  var preview=query.get("intro")==="1";
+  var landing=guest&&(preview||(!keys&&!leftThisVisit()&&!(stored(INTRO_KEY)&&stored(PROJECT_HINT)!=="0")));
+  if(guest)html.classList.add("acs-guest-boot");
+  var state=window.ACS_LANDING={pending:null,adopt:function(){}};
+  // A picture that does not arrive leaves the words and the actions, not a hole (before
+  // the studio opens too: an error event is not kept for a listener added later).
+  document.addEventListener("error",function(e){
+    var t=e.target,gallery=t&&t.tagName==="IMG"&&t.closest?t.closest("#guestIntro .guest-intro-gallery"):null;
+    if(gallery)gallery.hidden=true;
+  },true);
+  if(!landing){
+    // Not this visit: the card index.html writes is not left, hidden, in the page (the
+    // studio, when it opens, finds none; a member's model tools never look for it).
+    document.addEventListener("readystatechange",function drop(){
+      if(document.readyState==="loading")return;
+      document.removeEventListener("readystatechange",drop);
+      var c=card();if(c&&c.parentNode&&!html.classList.contains("acs-landing"))c.parentNode.removeChild(c);
+    });
+    return;
+  }
+  html.classList.add("acs-landing");
+  // The landing's picture before the studio's modules and three.js, which share the same
+  // slow link. Asked for here only: no one downloads a picture he is not shown (the
+  // pictures in index.html load lazily, so a hidden landing fetches nothing).
+  try{
+    var picture=document.createElement("link");
+    picture.rel="preload";picture.as="image";picture.href="/showcase/villa-aerial-640.jpg";
+    picture.setAttribute("imagesrcset","/showcase/villa-aerial-640.jpg 640w, /showcase/villa-aerial-1080.jpg 1080w");
+    picture.setAttribute("imagesizes","(max-width: 820px) 100vw, 330px");
+    picture.setAttribute("fetchpriority","high");
+    document.head.appendChild(picture);
+  }catch(e){}
+  function card(){return document.getElementById("guestIntro");}
+  function dismiss(action){
+    var c=card();
+    state.pending=action;leave();
+    if(c&&c.parentNode)c.parentNode.removeChild(c);
+    html.classList.remove("acs-landing");
+    detach();
+  }
+  function swap(c,button){
+    var gallery=c.querySelector(".guest-intro-gallery");if(!gallery)return;
+    var plan=gallery.getAttribute("data-main")!=="plan";
+    gallery.setAttribute("data-main",plan?"plan":"picture");
+    button.textContent=plan?"الصورة":"المخطط";
+    button.setAttribute("aria-label",plan?"عرض الصورة بدل المخطط":"عرض المخطط بدل الصورة");
+  }
+  function onClick(e){
+    var c=card(),t=e.target&&e.target.closest?e.target.closest("a,button"):null;
+    if(!c||!t||!c.contains(t))return;
+    if(t.id==="guestIntroClose")dismiss("close");
+    else if(t.id==="guestIntroTry")dismiss("try");
+    else if(t.id==="guestIntroSample")dismiss("sample");
+    else if(t.id==="guestIntroSwap")swap(c,t);
+    else if(t.id==="guestIntroStart")leave();   // the link goes on to sign-up
+  }
+  // Touching anything outside the card means the visitor has begun, as in the studio.
+  function onPointer(e){var c=card();if(c&&!c.contains(e.target))dismiss("close");}
+  function onKey(e){var c=card();if(c&&e.key==="Escape"&&c.contains(e.target))dismiss("close");}
+  function detach(){
+    document.removeEventListener("click",onClick);
+    document.removeEventListener("pointerdown",onPointer,true);
+    document.removeEventListener("keydown",onKey);
+  }
+  document.addEventListener("click",onClick);
+  document.addEventListener("pointerdown",onPointer,true);
+  document.addEventListener("keydown",onKey);
+  state.adopt=detach;
+})();

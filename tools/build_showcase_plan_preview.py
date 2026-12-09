@@ -97,8 +97,77 @@ def _room_description(match):
             % (clear_w, clear_d, net, axis_w, axis_d, axis_area))
 
 
+def _rules(css):
+    """The sheet's own stylesheet as [(specificity, order, (tag, classes), declarations)]. Only
+    what the product's sheet code writes is read: a type selector («text»), one class or several
+    joined («.A-SITE-PAVE.site-area»); anything else stops the tool rather than be dropped."""
+    rules = []
+    for order, (selector, body) in enumerate(re.findall(r"([^{}]+)\{([^{}]*)\}", css)):
+        selector = selector.strip()
+        match = re.fullmatch(r"([a-z]+)?((?:\.[A-Za-z0-9_-]+)*)", selector)
+        if not match or not selector:
+            raise SystemExit("The showcase sheet has a style rule this tool cannot write as attributes: " + selector)
+        tag, classes = match.group(1), [c for c in match.group(2).split(".") if c]
+        declarations = [tuple(part.strip() for part in item.split(":", 1)) for item in body.split(";") if item.strip()]
+        rules.append(((len(classes), 1 if tag else 0), order, (tag, set(classes)), declarations))
+    return sorted(rules, key=lambda rule: (rule[0], rule[1]))
+
+
+def _attribute_value(value):
+    # One CSS pixel is one user unit: «0.6px» is the attribute «0.6».
+    return re.sub(r"^(%s)px$" % NUM, r"\1", value.strip())
+
+
+def presentation_attributes(svg):
+    """The sheet styled by attributes alone. The site's policy (style-src 'self') refuses the
+    sheet's own <style> and every style="…" when the sheet is opened on the site, so «فتح اللوحة
+    كاملة» showed every fill black (manager audit, FM-4). Each element gets, as presentation
+    attributes, what its stylesheet rules and its style="…" gave it, in the cascade's order
+    (specificity, then order; style="…" last), in place of an attribute of the same name: a rule
+    outranks a presentation attribute, so the drawing is the same. Running it on its own output
+    changes nothing."""
+    block = re.search(r"<style\b[^>]*>(.*?)</style>", svg, re.S)
+    rules = _rules(block.group(1)) if block else []
+    if block:
+        svg = svg[:block.start()] + svg[block.end():]
+    # The one font of every text is said once, on the sheet itself, which the texts inherit
+    # (nothing between sets another): written on each of 246 texts it made the landing's
+    # picture 40 KB larger for a phone to load.
+    fonts = {value for _, _, (tag, classes), declarations in rules for name, value in declarations if name == "font-family"}
+    font_rules_on_text = all(tag == "text" and not classes for _, _, (tag, classes), declarations in rules
+                             if any(name == "font-family" for name, _ in declarations))
+    hoist = next(iter(fonts)) if len(fonts) == 1 and font_rules_on_text and "font-family" not in svg else None
+
+    def element(match):
+        tag, attrs, close = match.group(1), match.group(2) or "", match.group(3)
+        classes = set((re.search(r'\bclass="([^"]*)"', attrs) or [None, ""])[1].split())
+        values = {}
+        for _, _, (rule_tag, rule_classes), declarations in rules:
+            if (rule_tag is None or rule_tag == tag) and rule_classes <= classes:
+                values.update(declarations)
+        inline = re.search(r'\sstyle="([^"]*)"', attrs)
+        if inline:
+            values.update(tuple(part.strip() for part in item.split(":", 1)) for item in inline.group(1).split(";") if item.strip())
+            attrs = attrs[:inline.start()] + attrs[inline.end():]
+        if hoist:
+            values.pop("font-family", None)
+            if tag == "svg":
+                values["font-family"] = hoist
+        if not values:
+            return match.group(0) if not inline else "<%s%s%s>" % (tag, attrs, close)
+        for name, value in values.items():
+            attrs = re.sub(r'\s%s="[^"]*"' % re.escape(name), "", attrs)
+        trail = re.search(r"\s*$", attrs).group(0)
+        attrs = attrs[:len(attrs) - len(trail)] + "".join(' %s="%s"' % (n, _attribute_value(v)) for n, v in values.items()) + trail
+        return "<%s%s%s>" % (tag, attrs, close)
+
+    return re.sub(r"<([a-z][A-Za-z0-9:-]*)(\s[^<>]*?)?(/?)>", element, svg)
+
+
 def arabic_sheet(svg):
-    """The full sheet with every word of it in Arabic (see the top of this file)."""
+    """The full sheet with every word of it in Arabic (see the top of this file), styled by
+    attributes alone (presentation_attributes)."""
+    svg = presentation_attributes(svg)
     svg = re.sub(r'(<title id="plan-title">)[^<]*(</title>)', r"\g<1>%s\g<2>" % TITLE, svg, count=1)
     svg = re.sub(r'(<desc id="plan-description">)[^<]*(</desc>)', r"\g<1>%s\g<2>" % SHEET_DESCRIPTION, svg, count=1)
     svg = re.sub(r"<desc>S\d+ · axis rectangle (?P<aw>{n}) × (?P<ad>{n}) m \((?P<aa>{n}) m2\) · clear (?P<cw>{n}) × "

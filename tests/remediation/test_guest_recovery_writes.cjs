@@ -7,7 +7,10 @@ const vm = require('node:vm');
 const { stripModuleSyntax } = require('../lib/app_source.js');
 const source = stripModuleSyntax(fs.readFileSync('public/app/ui/guest-workspace.js', 'utf8'), 'guest-workspace');
 
-async function guest(recovery, interact, scope = 'acs_guest_project_v2') {
+const IPHONE = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', platform: 'iPhone', maxTouchPoints: 5, ar: true };
+const ANDROID = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', platform: 'Linux armv8l', maxTouchPoints: 5, ar: false };
+
+async function guest(recovery, interact, scope = 'acs_guest_project_v2', device = IPHONE) {
   const nodes = new Map(), events = new Map();
   let boot, release;
   function element(id) {
@@ -15,6 +18,8 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2') {
     const listeners = {};
     const node = {
       dataset: {}, classList: { add() {}, remove() {} },
+      // Safari on an iPhone or iPad says it opens rel="ar" links (Apple's AR Quick Look).
+      relList: { supports: rel => device.ar && rel === 'ar' },
       setAttribute() {}, closest() { return null; }, before() {}, after() {}, focus() {},
       addEventListener(name, fn) { listeners[name] = fn; },
       dispatch(name, event) { listeners[name]?.(event); },
@@ -25,11 +30,13 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2') {
   }
   const document = {
     readyState: 'loading',
-    body: { classList: { add() {} }, append(banner) { nodes.set(banner.id, banner); } },
+    // The bar goes after the skip links, or first in the body when there are none.
+    body: { classList: { add() {} }, append(banner) { nodes.set(banner.id, banner); }, prepend(banner) { nodes.set(banner.id, banner); } },
     // Each created element is its own node (the guest card and building fields are created too).
     createElement: () => element('created-' + nodes.size),
     getElementById: id => id === 'acsGuestBanner' ? nodes.get(id) : element(id),
     querySelector: () => null,
+    querySelectorAll: () => [],
     addEventListener(name, fn) { if (name === 'DOMContentLoaded') boot = fn; },
     removeEventListener() {},
   };
@@ -41,7 +48,7 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2') {
     setModel(value) { model = value; this.guestWorkspace?.modelChanged(); },
     persistence: { recover: () => new Promise(resolve => { release = resolve; }) },
   };
-  vm.runInNewContext(source, { document, window: { addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false });
+  vm.runInNewContext(source, { document, window: { addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false });
   const ready = boot();
   if (interact) ACS.guestWorkspace.sample('warehouse');
   release(recovery);
@@ -102,6 +109,14 @@ function verifyWarehouseSelection() {
   const altered = structuredClone(studio.ACS.exportModel());
   altered.site.d = 28;
   studio.ACS.setModel(altered); options.dispatch('toggle'); assert.equal(preview.hidden, true);
+  // Review 2026-12-08 (FM-16): Quick Look is Apple's. On Android (or a computer) the link
+  // would download a .usdz nothing there opens, so the untouched example does not show it.
+  {
+    const android = await guest({ ok: false, code: 'NO_RECORDS' }, false, 'acs_guest_apartment_20x25_v2', ANDROID);
+    const menu = android.element('guestOptions'), link = android.element('guestNativeSample');
+    menu.open = true; menu.dispatch('toggle');
+    assert.equal(link.hidden, true, 'no iPhone-only link on Android');
+  }
   studio.ACS.guestWorkspace.sample('residential');
   studio.element('genText').click();
   studio.emit('acs:local-generation', { ok: false, message: 'لم يكتمل الوصف' });

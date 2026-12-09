@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {arabicOrdinal, floorLabel, planRoomName, roomNameFromId, spaceName} from '../../public/app/core/plan-labels.mjs';
+import {arabicOrdinal, findingPlace, floorLabel, placedTitles, planRoomName, roomNameFromId, spaceName} from '../../public/app/core/plan-labels.mjs';
+import {readFileSync} from 'node:fs';
 
 // Owner-facing names for saved rooms and floors (UX audit M5/m6): no internal ids,
 // ordinal Arabic floors.
@@ -130,3 +131,36 @@ console.log('PASS room names from the review packet, roof decks and generated id
 // Review 06: the local warehouse's forklift parking zone, read by its id, has its Arabic name.
 assert.equal(spaceName('', 'forklift_parking', 'charging'), 'مواقف الرافعات');
 console.log('PASS the forklift parking zone is named in Arabic');
+
+// Final QA 2026-12-08 (FM-7): the approved version listed «غرفة بلا نافذة خارجية» three times,
+// «غرفة درج لا تتسع…» twice and «عدد غرف دور يخالف برنامجه المؤكد» three times, with no room.
+{
+  const name = (template, roomId) => planRoomName(projections, template, roomId);
+  const findings = [
+    {code: 'ROOM_NO_EXTERIOR_WINDOW', room_ref: ['residential_2', 'residential_2_apartment_1_bedroom_1'], message: 'غرفة بلا نافذة'},
+    {code: 'ROOM_NO_EXTERIOR_WINDOW', message: '[residential_2__stairs_1/residential_2_apartment_1_bedroom_1] غرفة بلا نافذة'},
+    {code: 'STAIR_FIT', room_ref: ['residential_2', 'residential_2_apartment_2_bathroom_1'], message: 'تنبيه درج: …'},
+    {code: 'PROGRAM_LEVEL_ROOMS', message: '[F1] الدور الأول: غرف النوم في المخطط 2 والبرنامج المؤكد 3. أضف الناقص بأسمائه من البرنامج.'},
+    {code: 'PROGRAM_LEVEL_ROOMS', message: '[F1] الدور الأول: الحمامات ودورات المياه في المخطط 3 والبرنامج المؤكد 2. احذف الزائد أو أكّد برنامجًا جديدًا.'},
+    {code: 'BRIEF_NOT_COMPARED', message: 'رقم لم يُقارن'},
+  ];
+  assert.deepEqual(findings.map(issue => findingPlace(issue, name)), [
+    'غرفة نوم ١ - الشقة ١ – الدور الأرضي', 'غرفة نوم ١ - الشقة ١ – الدور الأول', 'دورة مياه ١ – الشقة ٢',
+    'الدور الأول · غرف النوم', 'الدور الأول · الحمامات ودورات المياه', '']);
+  const titles = {ROOM_NO_EXTERIOR_WINDOW: 'غرفة بلا نافذة خارجية', STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
+    PROGRAM_LEVEL_ROOMS: 'عدد غرف دور يخالف برنامجه المؤكد', BRIEF_NOT_COMPARED: 'رقم من وصفك لم يُقارن بالتصميم'};
+  const shown = placedTitles(findings.map(issue => ({title: titles[issue.code], place: findingPlace(issue, name)})));
+  assert.deepEqual(shown, [
+    'غرفة بلا نافذة خارجية · غرفة نوم ١ - الشقة ١ – الدور الأرضي',
+    'غرفة بلا نافذة خارجية · غرفة نوم ١ - الشقة ١ – الدور الأول',
+    'غرفة درج لا تتسع لدرج بالحدود الدنيا',
+    'عدد غرف دور يخالف برنامجه المؤكد · الدور الأول · غرف النوم',
+    'عدد غرف دور يخالف برنامجه المؤكد · الدور الأول · الحمامات ودورات المياه',
+    'رقم من وصفك لم يُقارن بالتصميم']);
+  assert.equal(new Set(shown).size, shown.length, 'no two titles in the list read the same');
+  // The review list shows these titles; each finding's message is left as it is.
+  const workspace = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs', import.meta.url), 'utf8');
+  assert.ok(workspace.includes("placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)})))"));
+  assert.ok(workspace.includes("el('strong',placed[at],li,'cw-issue-title')"));
+  console.log('PASS a review title several findings share names each one\'s room or storey');
+}
