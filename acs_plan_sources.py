@@ -8,6 +8,7 @@ import json
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from acs_plan_review import PlanError
 
@@ -326,9 +327,28 @@ def source(store, project_id, source_id):
     return row
 
 
+UPLOAD_DAY = 100     # per account in 24 h; the database trigger holds the same number
+
+
+def _upload_day_reached(store, actor_id):
+    """Audit SEC-02: the database refuses the 101st row of a day
+    (20261209200000_acs_daily_caps.sql), but only after the file's bytes are stored.
+    Counted first, so a refused upload leaves nothing in Storage. When the count
+    cannot be read, the database trigger still holds."""
+    since = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        rows = store._request("GET", TABLE + "?created_by=eq." + identity(actor_id) + "&created_at=gte." + since
+                              + "&select=id&limit=" + str(UPLOAD_DAY))
+    except Exception:  # noqa: BLE001 — the trigger is the authority
+        return False
+    return isinstance(rows, list) and len(rows) >= UPLOAD_DAY
+
+
 def save_source(store, project_id, actor_id, checked):
     if "error" in checked:
         raise PlanError(checked["error"]["code"], checked["error"]["message"])
+    if _upload_day_reached(store, actor_id):
+        raise PlanError("PLAN_SOURCE_DAILY_LIMIT", "بلغت حد اليوم لرفع المخططات (100 ملف في 24 ساعة). يمكنك الرفع مجددًا غدًا.")
     row = dict(checked["row"], project_id=identity(project_id), created_by=identity(actor_id))
     # One stored copy per identical file in a project (every page of a PDF, a
     # file saved twice); each page keeps its own preview.

@@ -152,4 +152,6 @@ ENV ACS_ENV=production
 RUN useradd --create-home --uid 10001 acs && chown -R acs:acs /app
 USER acs
 EXPOSE 8000
-CMD ["sh","-c","uvicorn acs_understand_api:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# --no-access-log: acs_logging.RequestLine writes the request line without the
+# client address or ids (audit PDPL-09, privacy page).
+CMD ["sh","-c","uvicorn acs_understand_api:app --host 0.0.0.0 --port ${PORT:-8000} --no-access-log"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 import time
 import uuid
@@ -672,6 +672,49 @@ def _log_refusal(scope, names, code, status):
                         project=str(names.get("project_id") or "")[:8] or None, error_code=str(code)[:80], status=status)
 
 
+EDIT_ACTIONS = ("chat_edit", "read_brief")
+EDIT_DAY = 60
+
+
+def edit_day_limit():
+    """Chat edits and brief reads one account may start in 24 h (ACS_RL_EDIT_DAY)."""
+    return RL.env_int("ACS_RL_EDIT_DAY", EDIT_DAY, minimum=1)
+
+
+def _edit_day_wait(store, actor_id, now=None):
+    """Audit SC-04: edits had only an hourly limit, so one account could spend the
+    server's whole daily cap on them. Counted from the account's own job rows (its
+    RLS), as the designer's daily count is. Returns the seconds to wait, or None.
+    When the rows cannot be read, the hourly and server limits stand alone, as they
+    do when the shared counters do not answer."""
+    if DESIGNER.unlimited(actor_id):
+        return None
+    limit, now = edit_day_limit(), now or datetime.now(timezone.utc)
+    since = (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
+                              + "&resume_command->>action=in.(" + ",".join(EDIT_ACTIONS) + ")&created_at=gte." + since
+                              + "&select=created_at&order=created_at.asc&limit=" + str(limit))
+    except Exception as exc:  # noqa: BLE001 — the other limits still hold
+        rows = exc
+    if not isinstance(rows, list):
+        LOG.warn("workspace_edit_day_unchecked", error_class=type(rows).__name__[:60])
+        return None
+    if len(rows) < limit:
+        return None
+    try:
+        oldest = datetime.fromisoformat(str(rows[0].get("created_at")).replace("Z", "+00:00"))
+        return max(60, min(86400, int((oldest + timedelta(days=1) - now).total_seconds())))
+    except (AttributeError, TypeError, ValueError):
+        return 3600
+
+
+def edit_day_message(wait):
+    hours = max(1, math.ceil(wait / 3600))
+    return ("بلغت حد اليوم للتعديل بالكتابة وقراءة الوصف (%d في ٢٤ ساعة). يمكنك المتابعة بعد نحو %s."
+            % (edit_day_limit(), "ساعة" if hours == 1 else "ساعتين" if hours == 2 else "%d ساعات" % hours if hours <= 10 else "%d ساعة" % hours))
+
+
 class WorkspaceMiddleware:
     def __init__(self, app):
         self.app = app
@@ -893,9 +936,12 @@ class WorkspaceMiddleware:
         # consumes no generation quota and never creates another provider request.
         # The member's store carries the count to the counters every instance
         # shares and a restart keeps (acs_rate_limit.SharedWindows).
+        edit = command["action"] in EDIT_ACTIONS
+        wait = await asyncio.to_thread(_edit_day_wait, store, actor_id) if edit else None
+        if wait:
+            raise E.AcsApiError(E.ACS_RATE_LIMITED, edit_day_message(wait), retryable=True, retry_after=wait)
         decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id,
-                                           "edit" if command["action"] in {"chat_edit", "read_brief"} else "gen",
-                                           store=store)
+                                           "edit" if edit else "gen", store=store)
         if decision.get("degraded"):
             raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
         if not decision.get("allowed"):
