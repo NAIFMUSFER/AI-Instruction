@@ -60,17 +60,23 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     const start=source.lastIndexOf('    setTimeout(function(){');
     const end=source.indexOf('    }, 12000);',start);
     assert.ok(start>=0&&end>start);
-    for(const {guest,local,ready,warn,failure} of [
+    // Final audit FM (2026-12-08): a guest's 3D still loading at 12 s on a slow phone is said
+    // to be loading (guestBootSlow), not to have failed; a boot error still says it failed.
+    for(const {guest,local,ready,warn,failure,slow=false,errors=[],slowed=0} of [
       {guest:false,local:false,ready:false,warn:0,failure:0},
       {guest:false,local:true,ready:false,warn:1,failure:0},
       {guest:false,local:true,ready:true,warn:0,failure:0},
-      {guest:true,local:false,ready:false,warn:0,failure:1}
+      {guest:true,local:false,ready:false,warn:0,failure:1},
+      {guest:true,local:false,ready:false,warn:0,failure:0,slow:true,slowed:1},
+      {guest:true,local:false,ready:false,warn:0,failure:1,slow:true,errors:['module failed']},
+      {guest:true,local:false,ready:true,warn:0,failure:0,slow:true}
     ]){
-      let warned=0,failed=0;
-      const ctx={window:{ACS:{guest,ready,guestBootFailure(){failed++;}},ACS_AUTH:{isLocalTestHost:()=>local}},
+      let warned=0,failed=0,slowCalls=0;
+      const ACS={guest,ready,guestBootFailure(){failed++;}};if(slow)ACS.guestBootSlow=()=>{slowCalls++;};
+      const ctx={window:{ACS,ACS_AUTH:{isLocalTestHost:()=>local},ACS_BOOT_ERRORS:errors},
         byId:()=>({classList:{remove(){warned++;}},style:{}}),setTimeout:fn=>fn()};
       vm.runInNewContext(source.slice(start,end+'    }, 12000);'.length),ctx);
-      assert.equal(warned,warn);assert.equal(failed,failure);
+      assert.equal(warned,warn);assert.equal(failed,failure);assert.equal(slowCalls,slowed);
     }
   });
   await test('fresh public entry is a guest with no auth network or identity',async()=>{

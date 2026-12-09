@@ -154,8 +154,15 @@ _SIZE_NAMES = (
     ("pool", r"(?:ال)?مسبح", False),
 )
 _DUAL = re.compile(r"^(?:غرفتا|غرفتي|غرفتان|غرفتين)\s")
+# The size after «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4» is the three bedrooms', not the
+# master's: a gap that joins another room with «و» hands the size to that room (final audit
+# FV-1 follow-up, 2026-12-09).
+_GAP_JOINS_ROOM = r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر)"
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
-                   + r"(?P<gap>[^\d\n.،؛:]{0,24}?)(?P<a>" + NUM + r")" + _BY + r"(?P<b>" + NUM + r")(?![\d.])")
+                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")[^\d\n.،؛:]){0,24}?)(?P<a>" + NUM + r")" + _BY
+                   + r"(?P<b>" + NUM + r")(?![\d.])")
+# «غرفة نوم غير الماستر 4 × 4» is a bedroom other than the master.
+_NOT_MASTER = re.compile(r"(?:غير|عدا|سوي|بخلاف|باستثنا\S*|ليست?)\s+(?:ال)?(?:ماستر|رئيسي|جناح)")
 # Counted rooms: (family, plural words, dual words); clinics are named, not a family.
 _COUNTED = (
     ("bedroom", r"غرف\s+(?:ال)?نوم", r"غرفتا\s+نوم|غرفتي\s+نوم|غرفتان\s+نوم|غرفتين\s+نوم"),
@@ -388,7 +395,8 @@ def _sizes(reader):
             continue
         # Owner launch test 2026-12-02 (A-1): «ثلاث غرف نوم منها رئيسية 4.5 × 4 م» is the master
         # bedroom's size, one room, not three bedrooms of that size.
-        if family == "bedroom" and not master and re.search(_MASTER, m.group("gap")):
+        if family == "bedroom" and not master and re.search(_MASTER, m.group("gap")) \
+                and not _NOT_MASTER.search(m.group("gap")):
             master = True
         count = 2 if _DUAL.match(name + " ") else 1
         before = reader.low[max(0, m.start() - 12):m.start()]
