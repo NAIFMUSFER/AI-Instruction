@@ -228,17 +228,27 @@ def plan_error_message(code: str, message: Any) -> str:
 
 
 def _log_plan_error_detail(scope: dict[str, Any], code: str, message: str) -> None:
-    """The engine's own English detail stays for the operator, never for the page."""
+    """The engine's own English detail stays for the operator, never for the page:
+    the one line of a refusal that no command refusal line records."""
     try:
         _plan_log().info("plan_error_detail", request_id=_request_id(scope), code=code, detail=message[:300])
     except Exception:  # noqa: BLE001 - a log line never changes the reply
         pass
 
 
-async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError) -> None:
+def _english_detail(exc: Any) -> str | None:
+    """The engine's English text of a refusal, for the server log only (audit BE-07)."""
+    text = str(exc or "")
+    return None if not text or _has_arabic(text) else text[:300]
+
+
+async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError, *, logged: bool = False) -> None:
+    """``logged``: the caller's own refusal line already carries the detail, so
+    a refusal stays one line under the page's reference (audit BE-03)."""
     code = str(getattr(exc, "code", "INVALID_PLAN_COMMAND") or "INVALID_PLAN_COMMAND")
-    if not _has_arabic(str(exc)):
-        _log_plan_error_detail(scope, code, str(exc))
+    detail = _english_detail(exc)
+    if detail is not None and not logged:
+        _log_plan_error_detail(scope, code, detail)
     await _send_json(
         scope,
         send,
@@ -258,15 +268,19 @@ async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError) -> None:
 
 
 
-def _log_command_refusal(scope: dict[str, Any], project_id: Any, action: Any, code: Any, status: int) -> None:
+def _log_command_refusal(scope: dict[str, Any], project_id: Any, action: Any, code: Any, status: int,
+                         detail: str | None = None) -> None:
     """One line per refused or failed plan command (approve, restore, review, locks).
     Audit BE-03: these refusals left only the access line, so a failed approval
     could not be traced from the reference the page shows. Same levels as the
-    workspace's own refusal line (acs_workspace_http._log_refusal)."""
+    workspace's own refusal line (acs_workspace_http._log_refusal). ``detail``:
+    the engine's English text, which the page is not shown (audit BE-07)."""
     level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
+    extra = {"detail": detail} if detail else {}
     getattr(_plan_log(), level)("plan_command_refused", request_id=_request_id(scope),
                         action=action[:40] if isinstance(action, str) else None,
-                        project=str(project_id or "")[:8] or None, error_code=str(code)[:80], status=status)
+                        project=str(project_id or "")[:8] or None, error_code=str(code)[:80], status=status,
+                        **extra)
 
 def _project_from_path(path: Any) -> tuple[bool, str | None]:
     if not isinstance(path, str):
@@ -406,8 +420,9 @@ class PlanCommandMiddleware:
             return await _send_json(scope, send, exc.status, exc.envelope(_request_id(scope)))
         except PlanError as exc:
             code = str(getattr(exc, "code", "INVALID_PLAN_COMMAND") or "INVALID_PLAN_COMMAND")
-            _log_command_refusal(scope, project_id, locals().get("action"), code, _error_status(code))
-            return await _send_plan_error(scope, send, exc)
+            _log_command_refusal(scope, project_id, locals().get("action"), code, _error_status(code),
+                                 _english_detail(exc))
+            return await _send_plan_error(scope, send, exc, logged=True)
         except Exception as exc:
             # Do not reflect transport/provider/database exception details or
             # credentials. The log line carries only the exception class and
