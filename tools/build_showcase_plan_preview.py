@@ -168,6 +168,10 @@ def arabic_sheet(svg):
     """The full sheet with every word of it in Arabic (see the top of this file), styled by
     attributes alone (presentation_attributes)."""
     svg = presentation_attributes(svg)
+    # Re-verify 2026-12-09 (N7): the landing opens this file on its own, and at 841 × 594 mm a
+    # phone showed a third of it. It now fits the window (its viewBox is still the A1 sheet in
+    # millimetres, and its title block still says A1 at 1:100); a phone zooms in to read it.
+    svg = re.sub(r'^(<svg\b[^>]*?) width="[^"]*" height="[^"]*"', r'\g<1> width="100%" height="100%"', svg, count=1)
     svg = re.sub(r'(<title id="plan-title">)[^<]*(</title>)', r"\g<1>%s\g<2>" % TITLE, svg, count=1)
     svg = re.sub(r'(<desc id="plan-description">)[^<]*(</desc>)', r"\g<1>%s\g<2>" % SHEET_DESCRIPTION, svg, count=1)
     svg = re.sub(r"<desc>S\d+ · axis rectangle (?P<aw>{n}) × (?P<ad>{n}) m \((?P<aa>{n}) m2\) · clear (?P<cw>{n}) × "

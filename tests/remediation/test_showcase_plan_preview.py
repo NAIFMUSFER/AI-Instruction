@@ -80,7 +80,10 @@ class LandingPlanPicture(unittest.TestCase):
     def test_the_full_sheet_is_a_drawing_that_sets_arabic_right_to_left(self):
         root = ET.fromstring(self.sheet)
         self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
-        self.assertEqual((root.get("width"), root.get("height"), root.get("viewBox")), ("841mm", "594mm", "0 0 841 594"))
+        # The A1 sheet in millimetres, fitted to the window it is opened in (re-verify 2026-12-09,
+        # N7: at 841 × 594 mm a phone showed a third of it).
+        self.assertEqual((root.get("width"), root.get("height"), root.get("viewBox")), ("100%", "100%", "0 0 841 594"))
+        self.assertEqual((root.get("data-acs-paper"), root.get("data-acs-scale")), ("A1", "1:100"))
         # The page's CSP (style-src 'self') blocks a <style> block and style= attributes when the
         # sheet is opened on its own, so its look is carried by presentation attributes only.
         self.assertEqual(list(root.iter("{http://www.w3.org/2000/svg}style")), [], "no <style> block")
