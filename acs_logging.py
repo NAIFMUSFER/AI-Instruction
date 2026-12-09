@@ -229,16 +229,24 @@ LOG = StructuredLogger()
 # ── تنبيهات المشغّل ─────────────────────────────────────────────────────────
 # Refusals only the operator can fix (AI credit, a bad key). Audit 2026-11-29:
 # the 'ACS team was told' message was a log line nobody reads. The codes and
-# their time are kept in memory; /health reports those of the last hour, and the
-# scheduled uptime workflow opens a GitHub issue for them (the owner gets mail).
+# their time are kept in memory; /health reports those of the last 24 hours, and
+# the scheduled uptime workflow opens a GitHub issue for them (the owner gets
+# mail). GitHub runs that schedule about twice a day (2026-12-09), so the window
+# is a day, not an hour, and acs_alert_notify opens the issue at once when the
+# owner set its token.
 _ALERTS = {}
 _ALERTS_LOCK = threading.Lock()
-ALERT_WINDOW_S = 3600
+ALERT_WINDOW_S = 24 * 3600
 
 
 def alert(code, now=None):
     with _ALERTS_LOCK:
         _ALERTS[str(code)[:80]] = time.time() if now is None else now
+    try:
+        import acs_alert_notify
+        acs_alert_notify.notify(str(code)[:80])
+    except Exception:                                           # noqa: BLE001
+        pass                                                    # the alert itself is kept either way
 
 
 def recent_alerts(now=None, window_s=ALERT_WINDOW_S):

@@ -150,6 +150,24 @@ chk('an engine that ends by itself is followed as before',()=>{
  const b=page();b.ui.button.click();b.made[0].onerror({error:'audio-capture'});
  assert.equal(b.note(),VOICE_WORDS.busy);assert.equal(b.state(),'idle');
 });
+chk('stopped by the owner, an engine that ends without finishing its phrase keeps the words seen',()=>{
+ // live check of #392 on desktop Edge: the half-heard words shown in the box went when the engine ended
+ const p=page();p.ui.button.click();const r=p.made[0];
+ r.hear('فيلا من دورين',true);r.hear('على أرض ٢٠ في ٣٠',false);
+ assert.equal(p.box.value,'فيلا من دورين على أرض ٢٠ في ٣٠');
+ p.ui.button.click();assert.equal(p.state(),'stopping');
+ r.end(); // the engine ends at once, with no final result for the last words
+ assert.equal(p.state(),'idle');
+ assert.equal(p.box.value,'فيلا من دورين على أرض ٢٠ في ٣٠','the words seen in the box stay');
+ assert.equal(p.note(),VOICE_WORDS.added);
+ // the same with Esc, and with only half-heard words
+ const e=page();e.ui.button.click();e.made[0].hear('مجلس',false);
+ e.ui.button.dispatchEvent({type:'keydown',key:'Escape',preventDefault(){}});e.made[0].end();
+ assert.equal(e.box.value,'مجلس');assert.equal(e.note(),VOICE_WORDS.added);
+ // not asked to stop: an engine that ends by itself is followed (its unfinished words go)
+ const q=page();q.ui.button.click();q.made[0].hear('غرفة',true);q.made[0].hear('نوم',false);q.made[0].end();
+ assert.equal(q.box.value,'غرفة');
+});
 chk('a silent, stuck engine is closed after a quiet spell, and any listening after a minute',()=>{
  const p=page();p.ui.button.click();
  p.clock.tick(QUIET_MS+STOP_GRACE_MS);
