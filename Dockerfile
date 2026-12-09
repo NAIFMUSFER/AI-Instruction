@@ -82,6 +82,8 @@ COPY acs_admin.py ./
 # First-party journey events (POST /v1/events): the five steps, in our own database
 # (ACS_JOURNEY_WRITE_KEY in Render's environment); the admin page reads them.
 COPY acs_journey.py ./
+# Operator alerts sent to the owner at once (ACS_ALERT_GITHUB_TOKEN in Render's environment).
+COPY acs_alert_notify.py ./
 # One villa or house: its confirmed program and livability checks (review and layout repair).
 COPY acs_villa_program.py ./
 # A confirmed per-floor program: its manifest, per-floor checks and target sizes, and its fallback.

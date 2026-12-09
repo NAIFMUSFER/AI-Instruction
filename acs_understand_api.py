@@ -1117,6 +1117,7 @@ async def journey_events(request: Request):
 # schema. The Admin key (ACS_ANTHROPIC_ADMIN_KEY) never leaves the server.
 # ---------------------------------------------------------------------------
 import acs_admin as ADMIN
+import acs_alert_notify as NOTIFY
 
 _ADMIN_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -1163,6 +1164,27 @@ async def admin_balance(request: Request):
                             headers=_NO_STORE)
     LOG.info("admin_balance_set", request_id=request_id_of(request))
     return JSONResponse(content={"balance": saved}, headers=_NO_STORE)
+
+
+_ALERT_TEST_STATUS = {"ALERT_NOTICE_OFF": 409}
+_ALERT_TEST_WORDS = {"ALERT_NOTICE_OFF": "التنبيه الفوري غير مفعّل: ضع ACS_ALERT_GITHUB_TOKEN في Render.",
+                     "GITHUB_401": "رفض GitHub المفتاح: تأكد أنه صالح ولم تنتهِ مدته.",
+                     "GITHUB_403": "المفتاح لا يملك صلاحية Issues: Read and write على هذا المستودع.",
+                     "GITHUB_404": "لم يجد GitHub المستودع بهذا المفتاح: اختر هذا المستودع عند إنشائه."}
+
+
+@app.api_route("/admin/alert-test", methods=_ADMIN_METHODS, include_in_schema=False)
+async def admin_alert_test(request: Request):
+    """«أرسل تنبيه تجربة»: the owner checks the alert reaches him (acs_alert_notify)."""
+    actor = await _admin(request, "POST")
+    link, error = await asyncio.to_thread(NOTIFY.send_test)
+    if error:
+        LOG.warn("admin_alert_test_failed", request_id=request_id_of(request), error_code=error)
+        words = _ALERT_TEST_WORDS.get(error, "لم يُرسل التنبيه: تعذّر الوصول إلى GitHub.")
+        return JSONResponse(status_code=_ALERT_TEST_STATUS.get(error, 502),
+                            content={"error": {"code": error, "message": words}}, headers=_NO_STORE)
+    LOG.info("admin_alert_test_sent", request_id=request_id_of(request))
+    return JSONResponse(content={"sent": True, "link": link}, headers=_NO_STORE)
 
 
 # ---------------------------------------------------------------------------

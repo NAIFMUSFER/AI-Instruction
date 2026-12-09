@@ -427,7 +427,7 @@ function renderSettings(s) {
 
 function renderAlerts(list) {
   if (!list || !list.length) {
-    fill("alerts", el("p", "subtle", "لا تنبيه من المزوّدين منذ آخر تشغيل للخادم (آخر ٣٠ يومًا)."));
+    fill("alerts", el("p", "subtle", "لا تنبيه منذ آخر تشغيل للخادم (آخر ٣٠ يومًا)."));
     return;
   }
   const [last, ...rest] = list;
@@ -439,6 +439,63 @@ function renderAlerts(list) {
   }
   nodes.push(el("p", "subtle", "تُحفظ التنبيهات في ذاكرة الخادم، وتضيع عند إعادة تشغيله."));
   fill("alerts", ...nodes);
+}
+
+// The owner hears of an alert at once only with the token set (acs_alert_notify).
+function renderNotice(n) {
+  n = n || {};
+  const rows = [["التنبيه الفوري بالإيميل (GitHub)", n.configured ? "مفعّل" : "غير مفعّل"]];
+  if (n.state === "sent") rows.push(["آخر تنبيه أُرسل", when(n.at)]);
+  if (n.state === "failed") rows.push(["آخر محاولة لم تصل", when(n.at), n.error || ""]);
+  const nodes = [stats(rows)];
+  if (!n.configured) {
+    nodes.push(el("p", "subtle", "لتفعيله: أنشئ في GitHub مفتاحًا من نوع Fine-grained token لهذا المستودع فقط بصلاحية Issues: Read and write، وضعه بنفسك في Render باسم ACS_ALERT_GITHUB_TOKEN. بدونه يصل التنبيه عبر الفحص الآلي، وقد يتأخر حتى ١٢ ساعة."));
+  } else {
+    nodes.push(el("p", "subtle", "يفتح الخادم بلاغًا في GitHub فور نفاد رصيد أو بلوغ السقف اليومي، فيصلك إيميل وإشعار في تطبيق GitHub."));
+  }
+  fill("alertNotice", ...nodes);
+  $("alertTest").disabled = !n.configured;
+}
+
+async function sendTestAlert() {
+  const out = $("alertTestStatus");
+  $("alertTest").disabled = true;
+  out.replaceChildren(document.createTextNode("جارٍ الإرسال…"));
+  try {
+    const s = await session();
+    if (!s) {
+      if (s === null) gate({ text: "انتهت الجلسة. سجّل الدخول من الصفحة الرئيسية ثم ارجع.", link: true });
+      return;
+    }
+    let res;
+    try {
+      res = await call("/admin/alert-test", { method: "POST", token: s.access_token, body: {} });
+    } catch (e) {
+      out.textContent = "تعذّر الاتصال بالخادم؛ لم يُرسل التنبيه.";
+      return;
+    }
+    if (res.status === 404) {
+      gate({ text: "هذه الصفحة لحساب المالك فقط.", id: s.user.id });
+      return;
+    }
+    if (res.status !== 200) {
+      const error = (res.data && res.data.error) || {};
+      out.textContent = (error.message || "لم يُرسل التنبيه.") + (error.code ? " (" + error.code + ")" : "");
+      return;
+    }
+    const link = res.data && typeof res.data.link === "string" && res.data.link.startsWith("https://github.com/") ? res.data.link : null;
+    out.replaceChildren(document.createTextNode("أُرسل. انظر بريدك أو تطبيق GitHub. "));
+    if (link) {
+      const a = el("a", null, "افتح البلاغ");
+      a.href = link;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      out.append(a);
+    }
+    await load(false);
+  } finally {
+    $("alertTest").disabled = false;
+  }
 }
 
 /* ── the page ────────────────────────────────────────────────────────────── */
@@ -470,6 +527,7 @@ function render(data) {
   renderJourney(data.journey, data.database_error);
   renderSettings(data.settings || {});
   renderAlerts(data.alerts);
+  renderNotice(data.alert_notice);
   $("generated").textContent = "حُدّثت هذه الصفحة " + when(data.generated_at);
   setStatus("");
   clearTimeout(retryTimer);
@@ -580,6 +638,7 @@ function start() {
   $("refresh").addEventListener("click", () => load(true));
   $("gateRetry").addEventListener("click", () => load(false));
   $("balanceForm").addEventListener("submit", saveBalance);
+  $("alertTest").addEventListener("click", sendTestAlert);
   load(false);
 }
 

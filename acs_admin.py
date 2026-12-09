@@ -48,6 +48,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 import acs_agent_designer as D
+import acs_alert_notify as NOTIFY
 import acs_designer_workspace as W
 import acs_journey as JOURNEY
 import acs_photoreal as P
@@ -738,6 +739,8 @@ ALERT_LABELS = {
     "PHOTOREAL_PROVIDER_BUSY": "الصور الواقعية: خدمة fal مشغولة",
     "PHOTOREAL_TIMEOUT": "الصور الواقعية: انتهت المهلة",
     "PHOTOREAL_UPSTREAM_REJECTED": "الصور الواقعية: رفضت fal الطلب",
+    "DESIGNER_DAILY_CAP_REACHED": "المصمم الذكي: بلغ الإنفاق السقف اليومي، والتصاميم الجديدة متوقفة",
+    "DESIGNER_LIST_INCOMPLETE": "المصمم الذكي: تعذّرت قراءة إنفاق اليوم، فتوقفت التصاميم الجديدة احتياطًا",
 }
 ALERT_WINDOW_S = 30 * 86400
 
@@ -797,4 +800,5 @@ def overview(scope, actor_id, *, fresh=False, now=None, store=None, cost_transpo
         "journey": journey,
         "settings": settings_section(),
         "alerts": alerts_section(),
+        "alert_notice": NOTIFY.status(),
     }

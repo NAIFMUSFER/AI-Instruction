@@ -104,7 +104,7 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 815710,
+    "core_initial_bytes": 815898,
     "core_initial_module_count": 25,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
     "dynamic_import_count": 69,
@@ -457,7 +457,7 @@
     ],
     "first_party_dynamic_import_count": 55,
     "first_party_module_count": 81,
-    "first_party_total_bytes": 3930444,
+    "first_party_total_bytes": 3930632,
     "guest_route_additional_bytes": 2197981,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -499,16 +499,16 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 907275,
+    "initial_javascript_bytes": 907463,
     "largest_module": {
       "bytes": 294991,
       "group": "ui",
       "gzip_bytes": 94401,
       "loaded": "eager",
       "path": "public/app/ui/connected-workspace.mjs",
-      "pct_of_first_party_js": 7.51
+      "pct_of_first_party_js": 7.5
     },
-    "largest_module_pct_of_first_party_js": 7.51,
+    "largest_module_pct_of_first_party_js": 7.5,
     "lazy_bytes": 3023169,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
@@ -622,7 +622,7 @@
         "gzip_bytes": 94401,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
-        "pct_of_first_party_js": 7.51
+        "pct_of_first_party_js": 7.5
       },
       {
         "bytes": 284660,
@@ -854,7 +854,7 @@
         "gzip_bytes": 11621,
         "loaded": "local-route",
         "path": "public/app/render/guest-presentation.mjs",
-        "pct_of_first_party_js": 0.8
+        "pct_of_first_party_js": 0.79
       },
       {
         "bytes": 30264,
@@ -969,9 +969,9 @@
         "pct_of_first_party_js": 0.4
       },
       {
-        "bytes": 14895,
+        "bytes": 15083,
         "group": "ui",
-        "gzip_bytes": 5380,
+        "gzip_bytes": 5450,
         "loaded": "eager",
         "path": "public/app/ui/voice-input.mjs",
         "pct_of_first_party_js": 0.38
@@ -1382,7 +1382,7 @@
     "sha256": "c51e553865be571619a8918b6c069f29ef1434b04929e0d9ea4d2023b1155099",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 60991 byte shell and the application JavaScript (3930444 bytes) lives in 81 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 60991 byte shell and the application JavaScript (3930632 bytes) lives in 81 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,

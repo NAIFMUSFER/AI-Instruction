@@ -151,6 +151,18 @@ def _alert(code, status, method):
         pass
 
 
+def _cap_alert(code):
+    """The workspace's daily cap closed new designs (or its count is unknown):
+    an alert the owner hears of (acs_alert_notify), at warning level, not a
+    provider fault."""
+    try:
+        import acs_logging
+        acs_logging.LOG.warn("ACS_ALERT designer_daily_cap", error_code=code)
+        acs_logging.alert(code)
+    except Exception:   # logging never breaks the refusal itself
+        pass
+
+
 # ── a run the provider stopped mid-way ───────────────────────────────────────
 # Live 2026-11-30 (job b6ae01a0, session sesn_01YNyH5k…): the run worked 915 s,
 # spent USD 3.24, then the account's credit ran out. The job ended DESIGNER_FAILED,
@@ -1231,8 +1243,12 @@ def start(brief, title=None, budget_cents=SESSION_BUDGET_CENTS, client=None, *,
         except DesignerError as exc:
             if exc.code != "DESIGNER_LIST_INCOMPLETE":
                 raise
+            if tag != PILOT_TAG:
+                _cap_alert("DESIGNER_LIST_INCOMPLETE")   # every new design waits: the owner hears of it
             raise DesignerError(refused, 409) from None      # what is committed is unknown: closed
         if committed + budget_cents > cap:
+            if tag != PILOT_TAG:
+                _cap_alert("DESIGNER_DAILY_CAP_REACHED")  # owner 2026-12-09: told when the day's cap is met
             raise DesignerError(refused, 409)
     meta = {"acs": tag}
     meta.update({k: str(v)[:64] for k, v in (metadata or {}).items() if k != "acs"})
