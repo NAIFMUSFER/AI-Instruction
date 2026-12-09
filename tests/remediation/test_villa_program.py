@@ -393,6 +393,91 @@ class LivableVilla(unittest.TestCase):
         self.assertTrue(VP.aggregate({'name': 'x', 'role': 'غرف نوم'}))
 
 
+def live_v1():
+    """The rooms of the live quick generation of 2026-12-09 07:08Z (N11): its V1 draft on
+    7c3c411, read from the saved revision (ids, roles, names and rects; doors left out)."""
+    rooms = lambda *rows: [dict(zip(('id', 'role', 'name', 'rect'), r), doors=[], windows=[]) for r in rows]
+    ground = rooms(('entrance_lobby', 'lobby', 'بهو المدخل', [1.5, 5.5, 3, 3]),
+                   ('majlis', 'majlis', 'المجلس', [4.5, 5.5, 5, 4.25]),
+                   ('guest_wc', 'bathroom', 'دورة مياه الضيوف', [1.5, 8.5, 1.8, 2.05]),
+                   ('kitchen', 'kitchen', 'المطبخ', [14.3, 5.5, 4.2, 3.7]),
+                   ('living', 'living', 'الصالة', [4.5, 9.75, 6.2, 5.2]),
+                   ('driver_room', 'driver_room', 'غرفة السائق', [14.3, 9.2, 3, 3.25]),
+                   ('driver_wc', 'bathroom', 'دورة مياه السائق', [14.3, 12.45, 1.8, 1.8]),
+                   ('stairs_ground', 'stairs', 'الدرج', [9.5, 5.5, 2.3, 4.25]),
+                   ('corridor_ground_1', 'corridor', 'ممر الدور الأرضي ١', [10.7, 9.75, 1.1, 5.2]),
+                   ('corridor_ground_2', 'corridor', 'ممر الدور الأرضي ٢', [11.8, 5.5, 2.5, 9.45]))
+    upper = rooms(('master_bedroom', 'bedroom', 'غرفة النوم الرئيسية', [4.5, 5.5, 3.5, 3]),
+                  ('master_bathroom', 'bathroom', 'حمام الغرفة الرئيسية', [8, 5.5, 1.5, 3]),
+                  ('bedroom2', 'bedroom', 'غرفة نوم ٢', [1.5, 9.75, 3, 5.2]),
+                  ('bedroom3', 'bedroom', 'غرفة نوم ٣', [4.5, 9.75, 3, 5.2]),
+                  ('bedroom4', 'bedroom', 'غرفة نوم ٤', [1.5, 5.5, 3, 3]),
+                  ('shared_bathroom', 'bathroom', 'الحمام المشترك', [7.5, 9.75, 2, 5.2]),
+                  ('corridor_upper', 'corridor', 'ممر الدور العلوي', [1.5, 8.5, 8, 1.25]),
+                  ('stairs_upper', 'stairs', 'درج الدور العلوي', [9.5, 5.5, 2.3, 4.25]))
+    return {'site': {'w': 20, 'd': 30}, 'wall_t': 0.2, 'floor_height': 3.6,
+            'levels': [{'id': 'L0', 'index': 0, 'template': 'ground'}, {'id': 'L1', 'index': 1, 'template': 'upper'}],
+            'floors': {'ground': {'rooms': ground}, 'upper': {'rooms': upper}}}
+
+
+class SmallBedrooms(unittest.TestCase):
+    """Live re-verify 2026-12-09 (N11): the master bedroom 3.30 x 2.80 m (9.24 m² clear) beside
+    bedrooms of 2.80 x 5.00 m (14 m²), and bedroom 4 of 2.80 x 2.80 m (7.84 m²): the review said
+    «لا توجد ملاحظات». Both are now advisory notes, naming the storey; neither blocks approval."""
+
+    def found(self, model=None, brief='villa', rows=()):
+        blocking, advisory = VP.check(model or live_v1(), brief, list(rows))
+        return blocking, {f['code']: f for f in advisory}
+
+    def test_the_live_v1_gets_two_advisory_notes(self):
+        blocking, notes = self.found()
+        self.assertEqual(sorted(notes), ['VILLA_BEDROOM_SMALL', 'VILLA_MASTER_SMALLER'])
+        self.assertEqual(notes['VILLA_BEDROOM_SMALL']['message'],
+                         '[upper/bedroom4] «غرفة نوم ٤» غرفة نوم مساحتها الصافية 7.84 م²، أصغر من 9 م² المفترضة '
+                         'حدًّا أدنى لغرفة نوم (سرير وخزانة وممر حولهما). كبّرها على حساب الممر أو غرفة مجاورة. (الدور الأول)')
+        self.assertEqual(notes['VILLA_MASTER_SMALLER']['message'],
+                         '[upper/master_bedroom] «غرفة النوم الرئيسية» مساحتها الصافية 9.24 م²، أصغر من «غرفة نوم ٢» '
+                         '(14 م²). المعتاد أن تكون غرفة النوم الرئيسية أكبر غرف النوم: كبّرها، أو اجعل '
+                         'الغرفة الأكبر هي الرئيسية وانقل إليها حمامها الخاص. (الدور الأول)')
+        self.assertEqual(notes['VILLA_MASTER_SMALLER']['room_ref'], ['upper', 'master_bedroom'])
+        self.assertTrue(all(f['severity'] == 'advisory' for f in notes.values()))
+        self.assertFalse({'VILLA_BEDROOM_SMALL', 'VILLA_MASTER_SMALLER'} & set(codes(blocking)))
+
+    def test_never_a_block_even_with_the_confirmed_program(self):
+        brief, rows = with_program('فيلا دورين', [], bedrooms=4, bathrooms=4, ensuite=1)
+        blocking, notes = self.found(brief=brief, rows=rows)
+        self.assertIn('VILLA_MASTER_SMALLER', notes)
+        self.assertFalse({'VILLA_BEDROOM_SMALL', 'VILLA_MASTER_SMALLER'} & set(codes(blocking)))
+        self.assertNotIn('VILLA_MASTER_SMALLER', codes(VP.layout_findings(live_v1(), rows, brief)),
+                         'never a soft layout finding: it buys no paid repair call')
+
+    def test_a_size_the_owner_stated_is_neither_small_nor_compared(self):
+        _, notes = self.found(brief='فيلا، ماستر 3.30 × 2.80')
+        self.assertNotIn('VILLA_MASTER_SMALLER', notes)
+        self.assertIn('VILLA_BEDROOM_SMALL', notes)
+        _, notes = self.found(brief='فيلا، غرفة نوم ٤ ٢٫٨٠ × ٢٫٨٠، وغرفتان ٢٫٨ × ٥')
+        self.assertEqual(sorted(notes), [], 'bedroom 4 and the larger bedrooms are the owner\'s sizes')
+
+    def test_a_master_that_is_the_largest_or_within_half_a_metre(self):
+        model = live_v1()
+        room(model, 'upper', 'master_bedroom')['rect'] = [1.5, 9.75, 3, 5.2]
+        room(model, 'upper', 'bedroom2')['rect'] = [4.5, 5.5, 3.5, 3]
+        self.assertNotIn('VILLA_MASTER_SMALLER', self.found(model)[1])
+        model = live_v1()
+        room(model, 'upper', 'master_bedroom')['rect'] = [4.5, 5.5, 3.0, 5.1]       # 2.8 x 4.9 = 13.72 m²
+        self.assertNotIn('VILLA_MASTER_SMALLER', self.found(model)[1], '0.28 m² less: within the tolerance')
+        room(model, 'upper', 'master_bedroom')['rect'] = [4.5, 5.5, 3.0, 4.9]       # 2.8 x 4.7 = 13.16 m²
+        self.assertIn('VILLA_MASTER_SMALLER', self.found(model)[1])
+
+    def test_the_larger_bedroom_on_another_storey_is_named_with_its_storey(self):
+        model = live_v1()
+        model['floors']['ground']['rooms'].append({'id': 'guest_bedroom', 'role': 'bedroom', 'name': 'غرفة نوم الضيوف',
+                                                   'rect': [14.3, 14.25, 4.2, 5], 'doors': [], 'windows': []})
+        text = self.found(model)[1]['VILLA_MASTER_SMALLER']['message']
+        self.assertIn('أصغر من «غرفة نوم الضيوف» (19.2 م² في الدور الأرضي)', text)
+        self.assertTrue(text.endswith('(الدور الأول)'), text)
+
+
 class BathroomLeast(unittest.TestCase):
     """Live re-verify 2026-12-09 (N8): «ماستر بحمامها وثلاث غرف نوم، وحمامين، وغرفة سائق» on two
     storeys was confirmed as 3 bathrooms, the en-suite, the guest WC and the driver's WC. The

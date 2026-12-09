@@ -228,6 +228,8 @@ export function villaOptions(program, {levels = 1, buildable = null, guests = 's
 export const VILLA_ISSUE_NAMES = Object.freeze({
   VILLA_AGGREGATE_ROOM: 'فراغ واحد يجمع عدة غرف',
   VILLA_BEDROOM_OVERSIZED: 'غرفة نوم أكبر من المعتاد',
+  VILLA_BEDROOM_SMALL: 'غرفة نوم أصغر من المعتاد',
+  VILLA_MASTER_SMALLER: 'غرفة النوم الرئيسية أصغر من غرفة نوم أخرى',
   VILLA_NO_BATHROOM: 'المسكن بلا حمام',
   VILLA_FLOOR_WITHOUT_BATHROOM: 'دور فيه غرف نوم بلا حمام',
   VILLA_FLOOR_WITHOUT_SHARED_BATHROOM: 'غرف نوم بلا حمام مشترك تصل إليه',

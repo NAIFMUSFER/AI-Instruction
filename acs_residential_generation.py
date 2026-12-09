@@ -104,7 +104,8 @@ entrance 1.5, laundry/dressing/pantry/store 1.2.
 # (acs_villa_program), so a plan that ignores them is not approvable.
 VILLA_ROOM_PROGRAM = '''
 للفيلا أو البيت (مسكن عائلي واحد): كل غرفة نوم غرفةٌ مستقلة role=bedroom باسم مفرد مرقّم
-(غرفة نوم ١، غرفة نوم ٢…) ومساحة نحو 12 إلى 20 م²، وغرفة النوم الرئيسية حتى 30 م².
+(غرفة نوم ١، غرفة نوم ٢…) ومساحة نحو 12 إلى 20 م² ولا تقل عن 9 م² صافية، وغرفة النوم الرئيسية
+أكبر غرف النوم، حتى 30 م².
 لا تجمع عدة غرف في مستطيل واحد، ولا تستخدم اسمًا جمعيًا أو اسم منطقة مثل «غرف النوم» أو
 «الحمامات» أو «دورات المياه» أو «منطقة النوم». لغرفة النوم الرئيسية حمام خاص role=bathroom
 يلاصقها ويُدخل إليه منها فقط. في كل دور فيه غرف نوم حمام واحد على الأقل، ويُدخل إليه من الممر
@@ -118,8 +119,9 @@ VILLA_ROOM_PROGRAM = '''
 SINGLE_DWELLING_PLANNING = '''
 This building is ONE single-family dwelling (a villa or house), not an apartment
 building: give all its rooms one unit_id and plan no common corridor between
-apartments. Every bedroom is its own room (role bedroom, about 12-20 m2; the
-master bedroom at most 30 m2) with a singular Arabic name. Never draw or name one
+apartments. Every bedroom is its own room (role bedroom, about 12-20 m2 and never
+under 9 m2 clear; the master bedroom is the largest bedroom, at most 30 m2) with a
+singular Arabic name. Never draw or name one
 rectangle for several rooms («غرف النوم», «الحمامات», «دورات المياه», a sleeping
 zone). The master bedroom has an en-suite bathroom (role bathroom) sharing its
 wall. Every storey with bedrooms has at least one bathroom. Bedrooms without an
@@ -289,8 +291,8 @@ supplied unit_id values and never split the house into several apartments.
 Connect every ground-floor room to the entrance, and every upper-floor room to
 that floor's stairs, through the dwelling's own rooms and corridors.
 Correct every VILLA_* finding as well: split an aggregate room into separate
-bedrooms and bathrooms with singular names, keep each bedroom near 12-20 m2 (the
-master at most 30 m2), give every storey with bedrooms a bathroom entered from
+bedrooms and bathrooms with singular names, keep each bedroom near 12-20 m2 and
+never under 9 m2 clear (the master the largest bedroom, at most 30 m2), give every storey with bedrooms a bathroom entered from
 its corridor or hall, move a room touching the house only at a bathroom or WC
 onto a corridor, hall or living room, put a guest WC
 (role bathroom) on the ground storey beside the majlis or entrance, place a
