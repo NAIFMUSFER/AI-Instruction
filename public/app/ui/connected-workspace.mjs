@@ -1745,10 +1745,15 @@ function syncDesignerHint(){const hint=$('cwDesignerHint');if(hint)hint.hidden=s
 // number (designer_daily_limit): the owner and QA have none, and a limit of 100 a day
 // or more holds nobody in practice (owner 2026-11-30: the site opened to everyone).
 const dailyLimit=()=>state?.designer_unlimited!==true&&Number.isInteger(state?.designer_daily_limit)&&state.designer_daily_limit>0?state.designer_daily_limit:null;
-const freeTrial=()=>{const n=dailyLimit();return n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+' لكل حساب يوميًا).':'وهو مجاني في الفترة التجريبية.';};
+// Owner 2026-12-09: free during the trial, then every design is paid at a price
+// announced before the trial ends. Told to the accounts the trial holds, not to
+// the owner and QA (designer_unlimited).
+const AFTER_TRIAL='بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.';
+const afterTrial=()=>state?.designer_unlimited===true?'':' '+AFTER_TRIAL;
+const freeTrial=()=>{const n=dailyLimit();return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+' لكل حساب يوميًا).':'وهو مجاني في الفترة التجريبية.')+afterTrial();};
 function designerLimit(){
   const note=root?.querySelector('.cw-designer-time');if(!note)return;const n=dailyLimit();
-  note.textContent=(n?'مجاني في الفترة التجريبية: '+designsText(n)+' لكل حساب يوميًا.':'مجاني في الفترة التجريبية.')+' يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.';
+  note.textContent=(n?'مجاني في الفترة التجريبية: '+designsText(n)+' لكل حساب يوميًا.':'مجاني في الفترة التجريبية.')+afterTrial()+' يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.';
 }
 // The designer run behind a version: its own, or that of the nearest designer
 // version it was edited or restored from (audit UXAD-01: any edit or restore

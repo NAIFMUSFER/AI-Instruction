@@ -237,6 +237,7 @@ async function journey(page,width,actions){
  // QA 2026-11-29: the owner and QA (listed, no limit) were told «تصميمان كاملان لكل حساب يوميًا».
  const card=await page.locator('#cwDesigner').textContent();
  assert.ok(!card.includes('تصميمان كاملان'),'a listed account is not told a limit it does not have: '+card);
+ assert.ok(!card.includes('يصبح كل تصميم مدفوعًا'),'nor that the trial ends in paid designs: '+card);
  // An empty description is refused where the owner is looking (the banner), not only at the top.
  await page.locator('#cwDesignFull').click();
  await page.waitForFunction(()=>!document.querySelector('#cwToast').hidden);
@@ -489,7 +490,7 @@ async function refusals(page){
  await designer('access',{value:'everyone'});
  // An account held to the limit is told it, on the card.
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.ok((await page.locator('#cwDesigner .cw-designer-time').textContent()).includes('تصميمان كاملان لكل حساب يوميًا'),'a limited account is told its limit');
+ assert.ok((await page.locator('#cwDesigner .cw-designer-time').textContent()).includes('تصميمان كاملان لكل حساب يوميًا. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.'),'a limited account is told its limit and that designs are paid after the trial (owner 2026-12-09)');
  await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من أقدم تصميميك.');
  // Owner 2026-11-30: the site opened to everyone at 1000 designs a day. A limit of
  // 100 or more holds nobody in practice, so neither the card nor the confirmation
@@ -497,10 +498,10 @@ async function refusals(page){
  const time=()=>page.locator('#cwDesigner .cw-designer-time').textContent();
  await designer('per_account',{value:1000});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.equal(await time(),'مجاني في الفترة التجريبية. يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number');
+ assert.equal(await time(),'مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number; paid after the trial (owner 2026-12-09)');
  await page.locator('#cwDesignFull').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  const open=await page.locator('#cwPaidConfirmText').textContent();
- assert.ok(open.includes('وهو مجاني في الفترة التجريبية. ')&&!open.includes('لكل حساب'),'nor in the confirmation: '+open);
+ assert.ok(open.includes('وهو مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا')&&!open.includes('لكل حساب'),'nor in the confirmation, which says the design is paid after the trial: '+open);
  await page.locator('#cwCancelGenerate').click();await statusHas(page,'لم يبدأ التصميم');
  await designer('per_account',{value:1});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
