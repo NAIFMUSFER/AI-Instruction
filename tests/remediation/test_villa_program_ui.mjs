@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {villaProgram,villaSummary,villaRows,villaOptions,readVilla,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,VILLA_SOURCE} from '../../public/app/core/residential-program.mjs';
+import {villaProgram,villaSummary,villaRows,villaOptions,readVilla,bathroomsHint,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,VILLA_SOURCE} from '../../public/app/core/residential-program.mjs';
 import {briefSays,villaBrief} from '../../public/app/core/plot-rules.mjs';
 import {requirementLabel} from '../../public/app/core/brief-program.mjs';
 
@@ -132,6 +132,8 @@ const store = new Map();
 globalThis.localStorage = {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v))};
 globalThis.document = {createElement: tag => { const n = new Node(tag); return n; }};
 const root = {
+  listeners: {},
+  addEventListener(kind, fn) { (this.listeners[kind] ||= []).push(fn); },
   querySelector(sel) {
     if (sel.startsWith('#')) return registry.get(sel.slice(1)) || null;
     if (sel === '[data-step-panel="2"]') return panel;
@@ -246,6 +248,44 @@ await check('two storeys: the least bathroom count has a shared one for the othe
   assert.throws(() => options.prepare({brief: STARTER, requirements: rows}),
     /أقل من الحد الأدنى لهذا البرنامج \(4\).*عدّل عدد الحمامات في جدول المتطلبات ثم أكّده/);
   $('cwVillaDriver').value = 'no';
+});
+
+// Live re-verify 2026-12-09 (N10): the same brief was refused with 3 bathrooms as N8 asks; the owner set 4
+// in the table as the message said, and «تعارض بين الوصف والحقول في دورات المياه» stopped him: the brief
+// still said «وحمامين». A count the brief states is changed in the brief. And «استخدام كل القيم» set the
+// storeys after the villa fields, so the program line kept the one-storey reading until «التالي».
+await check('a bathroom count the brief states is changed in the brief; the program line follows the storeys (N10)', () => {
+  const FV1 = 'فيلا دورين على أرض 20 × 30 م، غرفة نوم ماستر بحمامها وثلاث غرف نوم، وحمامين، وغرفة سائق، ومطبخ 4 × 3.5 م، وصالة 6 × 5 م.';
+  let error = null;
+  try { villaProgram({bedrooms: '4', bathrooms: '3', driver: 'yes', levels: '2'}); } catch (e) { error = e; }
+  assert.deepEqual([error?.code, error?.count, error?.least], ['VILLA_BATHROOMS_TOO_FEW', 3, 4]);
+  const HINT = ' هذا العدد مقروء من وصفك («بحمامها وثلاث غرف نوم، وحمامين»)، فأضف في الوصف حمامًا واحدًا على ما ذكرته، ثم اضغط «اقرأ الأرقام من وصفي» ثم «استخدام كل القيم».';
+  assert.equal(bathroomsHint(error, FV1), HINT);
+  for (const more of ['وحمامين وحمام مشترك', 'وثلاث حمامات', 'و3 حمامات'])
+    assert.equal(readVilla(FV1.replace('وحمامين', more)).bathrooms, 4, 'one bathroom more, as the hint says: ' + more);
+  assert.equal(bathroomsHint(error, STARTER), null, 'no count in the brief: the table or the field holds it');
+  assert.equal(bathroomsHint(error, FV1.replace('وحمامين', 'وثلاث حمامات')), null, 'the brief says another count');
+  assert.equal(bathroomsHint(new Error('x'), FV1), null);
+  const before = Object.fromEntries(['cwBrief', 'cwLevels', 'cwVillaBedrooms', 'cwVillaBathrooms', 'cwVillaDriver'].map(id => [id, $(id).value]));
+  // The brief read into the villa fields while the storeys were still one: the guest WC serves the bedrooms.
+  Object.assign($('cwBrief'), {value: FV1}); $('cwLevels').value = '1';
+  $('cwVillaBedrooms').value = '4'; $('cwVillaDriver').value = 'yes'; $('cwVillaBathrooms').value = '3'; $('cwVillaBathrooms').fire('input');
+  assert.match($('cwVillaSummary').textContent, /وتستخدم غرف النوم الأخرى دورة مياه الضيوف/);
+  $('cwLevels').value = '2';   // «استخدام كل القيم» sets it without an event
+  const useAll = {closest: sel => sel.split(',').includes('#cwUseAllBrief') ? useAll : null};
+  for (const fn of root.listeners.click || []) fn({target: useAll});
+  assert.equal($('cwVillaSummary').textContent, error.message + HINT);
+  assert.throws(() => options.validate(), e => e.message === error.message + HINT);
+  // A confirmed row the brief gave: the brief is changed, not the table alone.
+  const rows = siteRows();
+  rows.push({id: 'brief-9', metric: 'room_count', role: 'bathroom', expected: 3, source: 'requested', source_id: 'brief:text',
+    evidence: 'بحمامها وثلاث غرف نوم، وحمامين', source_span: {start: 0, end: 1}, confirmed: true});
+  $('cwVillaBathrooms').value = '';
+  assert.throws(() => options.prepare({brief: FV1, requirements: rows}), e => e.message === error.message + HINT);
+  $('cwVillaBathrooms').value = '4'; $('cwVillaBathrooms').fire('input');
+  assert.match($('cwVillaSummary').textContent, /4 حمامات ودورات مياه .*وحمام مشترك لغرف النوم الأخرى/);
+  for (const [id, value] of Object.entries(before)) $(id).value = value;
+  $('cwVillaBathrooms').fire('input');
 });
 
 await check('an apartment brief keeps the apartment fields and cards', () => {

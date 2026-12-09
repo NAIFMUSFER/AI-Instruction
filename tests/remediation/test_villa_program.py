@@ -428,7 +428,7 @@ class BathroomLeast(unittest.TestCase):
             with self.assertRaises(S.PlanError) as caught:
                 S.generation_command(self.command(brief, rows))
         self.assertEqual(caught.exception.code, 'VILLA_BATHROOMS_TOO_FEW')
-        self.assertIn('عدّل عدد الحمامات في جدول المتطلبات', str(caught.exception))
+        self.assertIn('عدّل عدد الحمامات في جدول المتطلبات (وفي الوصف إن ذكرته فيه) ثم أكّده', str(caught.exception))
 
     def test_enough_bathrooms_pass_and_the_prompt_says_the_shared_ones(self):
         from acs_residential_generation import villa_program_text

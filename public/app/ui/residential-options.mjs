@@ -1,4 +1,4 @@
-import {readResidential,readCity,residentialOptions,readVilla,villaProgram,villaSummary,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,APARTMENT_ISSUE_NAMES} from '../core/residential-program.mjs';
+import {readResidential,readCity,residentialOptions,readVilla,villaProgram,villaSummary,bathroomsHint,villaRows,villaOptions,VILLA_DEFAULTS,VILLA_SOURCE,VILLA_ISSUE_NAMES,VILLA_SCOPE_NAMES,APARTMENT_ISSUE_NAMES} from '../core/residential-program.mjs';
 import {PROGRAM_LIMITS,normalizeNumberText} from '../core/brief-program.mjs';
 import {villaBrief} from '../core/plot-rules.mjs';
 import {floorProgram,programOptions,programRows,programConflicts,dwellings,MAX_REQUIREMENTS,PROGRAM_ISSUE_NAMES,PROGRAM_SCOPE_NAMES} from '../core/floor-program.mjs';
@@ -41,7 +41,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   $('cwApartmentFields').hidden=$('cwFlatFields').hidden=isVilla;$('cwVillaFields').hidden=$('cwVillaSummary').hidden=!isVilla;
   if(isVilla){
    try{const p=villaProgram(villaInputs());$('cwVillaSummary').textContent='البرنامج: '+villaSummary(p);$('cwVillaBathrooms').placeholder=p.autoBathrooms?'تلقائي: '+p.bathrooms:'';}
-   catch(e){$('cwVillaSummary').textContent=e.message;}
+   catch(e){$('cwVillaSummary').textContent=e.message+(bathroomsHint(e,$('cwBrief').value)||'');}
    $('cwResidentialSummary').textContent='فيلا لأسرة واحدة: تُرسم كل غرفة نوم وكل حمام فراغًا مستقلًا، ويُفحص المخطط على هذه الأعداد. اترك الحقل فارغًا لاستخدام القيمة الافتراضية.';
    return;
   }
@@ -55,6 +55,10 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
  for(const kind of ['input','change'])root.addEventListener?.(kind,event=>{if(/^cw(Plot|Width|Depth|Bld|Levels)/.test(event.target?.id||''))summary();});
  // «كيف تبدأ؟» is created after this section (plan-upload.mjs); its change, dispatched or not, is caught on the way down.
  root.addEventListener?.('change',event=>{if(event.target?.id==='cwStartMode')summary();},true);$('cwType').addEventListener('change',summary);$('cwBrief').addEventListener('input',summary);
+ // Live re-verify 2026-12-09 (N10): «استخدام كل القيم» set the storeys after the villa fields without an
+ // event, so the program line still read one storey («وتستخدم غرف النوم الأخرى دورة مياه الضيوف») while
+ // «التالي» refused 3 bathrooms for two. A value used from the brief refreshes it (the click bubbles here last).
+ root.addEventListener?.('click',event=>{if(event.target?.closest?.('#cwUseAllBrief,[data-brief-metric]'))summary();});
  $('cwReadBrief').addEventListener('click',()=>{const text=$('cwBrief').value;
   // The street side helps a villa and a building alike (plot rules, entrance).
   const street=readResidential(text).street;if(street&&$('cwStreet').value==='unknown'){$('cwStreet').value=street;$('cwStreet').dispatchEvent(new Event('change',{bubbles:true}));}
@@ -83,7 +87,8 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   }
   // N8: a confirmed bathroom count below the program's least is changed in the table it came from.
   try{return villaProgram(input);}
-  catch(e){throw fixed('bathroom')!=null&&/أقل من الحد الأدنى/.test(e.message)?new Error(e.message+' عدّل عدد الحمامات في جدول المتطلبات ثم أكّده.'):e;}
+  // N10: a count the brief states is changed in the brief (the brief and the table must agree).
+  catch(e){const hint=bathroomsHint(e,base?.brief??$('cwBrief').value);throw hint?new Error(e.message+hint):fixed('bathroom')!=null&&e.code==='VILLA_BATHROOMS_TOO_FEW'?new Error(e.message+' عدّل عدد الحمامات في جدول المتطلبات ثم أكّده.'):e;}
  }
  function showVilla(base){
   const program=villaFromBase(base),levels=Number(normalizeNumberText($('cwLevels').value))||1;
@@ -144,7 +149,7 @@ export function createResidentialOptions(root,{storageKey,api,onError,buildable=
   // Arabic validation in the status line instead of the browser's English bubble.
   validate(){
    if($('cwType').value!=='residential')return;
-   if(villa()){villaProgram(villaInputs());return;}
+   if(villa()){try{villaProgram(villaInputs());}catch(e){const hint=bathroomsHint(e,$('cwBrief').value);throw hint?new Error(e.message+hint):e;}return;}
    const limits=PROGRAM_LIMITS.residential;
    const whole=(id,label,max)=>{const text=normalizeNumberText($(id).value);if(text==='')return null;const n=Number(text);
     if(!/^[0-9]+$/.test(text)||n<1||n>max)throw new Error(label+': أدخل عددًا صحيحًا من 1 إلى '+max+'.');return n;};

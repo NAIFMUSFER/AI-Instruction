@@ -724,7 +724,9 @@ def _villa_bathrooms_preflight(brief, requirements):
                    and r.get("metric") == "level_count" and r.get("template") is None), None)
     message = bathroom_shortfall(requirements, levels)
     if message:
-        raise PlanError("VILLA_BATHROOMS_TOO_FEW", message + " عدّل عدد الحمامات في جدول المتطلبات ثم أكّده.")
+        # N10: the brief and the table must agree, so a count the brief states changes there too.
+        raise PlanError("VILLA_BATHROOMS_TOO_FEW",
+                        message + " عدّل عدد الحمامات في جدول المتطلبات (وفي الوصف إن ذكرته فيه) ثم أكّده.")
 
 
 def plot_rules(command):
