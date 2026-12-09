@@ -483,5 +483,41 @@ class StorageRequest(unittest.TestCase):
                 DW.object_name(project, job, part)
 
 
+
+class DesignerFileSlotTests(unittest.TestCase):
+    """Audit SC-03/V-01: a designer file is sent as base64 inside JSON, three to four times
+    its size in memory, on one 512 MB process. At most two are read and encoded at once."""
+
+    def test_a_third_file_waits_then_is_told_to_retry(self):
+        import acs_workspace_http as H
+
+        async def go():
+            first, second = H._designer_file_slot(), H._designer_file_slot()
+            await first.__aenter__()
+            await second.__aenter__()
+            with patch.object(H, "DESIGNER_FILE_WAIT_S", 0.05), self.assertRaises(PlanError) as refused:
+                async with H._designer_file_slot():
+                    pass
+            self.assertEqual(refused.exception.code, "STORE_UNAVAILABLE")
+            self.assertIn("حاول بعد دقيقة", str(refused.exception))
+            # A slot that comes free is taken by the one waiting.
+            waiting = asyncio.ensure_future(H._designer_file_slot().__aenter__())
+            await asyncio.sleep(0.01)
+            self.assertFalse(waiting.done())
+            await first.__aexit__(None, None, None)
+            third = await asyncio.wait_for(waiting, 1)
+            await third.__aexit__(None, None, None)
+            await second.__aexit__(None, None, None)
+
+        asyncio.run(go())
+        asyncio.run(go())  # a new event loop gets its own gate
+
+    def test_the_file_is_encoded_inside_the_slot(self):
+        import acs_workspace_http as H
+        with patch.object(H.DESIGNER, "file", return_value=("model.glb", b"\x00glTF")) as read:
+            self.assertEqual(H._designer_file_base64("p", {"id": "j"}, "f1", "store"),
+                             ("model.glb", base64.b64encode(b"\x00glTF").decode("ascii")))
+        read.assert_called_once_with("p", {"id": "j"}, "f1", None, "store")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
