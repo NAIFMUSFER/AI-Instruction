@@ -1594,7 +1594,9 @@ async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ
     }catch(err){}
   }
   if(e.code.startsWith('PLOT_'))backToPlot();
-  status(withReference(ownerMessage(e.code,e.message,'رفض الخادم الطلب.')+outcome,e),true);
+  // Audit AR-03: a server message that already says nothing was sent is not told twice.
+  const said=ownerMessage(e.code,e.message,'رفض الخادم الطلب.');
+  status(withReference(/لم يُرسل|لم يبدأ/.test(said)?said:said+outcome,e),true);
 }
 async function generation(option) {
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
@@ -2280,6 +2282,7 @@ function plainMarkdown(text){
 async function handleJob(job) {
   if(!job||job.id!==pendingJob)throw new Error('لم تصل حالة المهمة المطلوبة.');
   if(job.state==='SUCCEEDED'){
+    tabNotice('✓ اكتملت المهمة');
     const used=Number.isInteger(job.provider_calls)&&job.provider_calls>0?(progressState?.read?' القراءات المستخدمة: ':' طلبات الذكاء الاصطناعي المستخدمة: ')+job.provider_calls+'.':'';
     stopProgress();
     const referenceRevision=typeof job.reference_revision_id==='string'&&job.reference_revision_id?job.reference_revision_id:null;
@@ -2336,7 +2339,7 @@ async function handleJob(job) {
     // The job's own kind first (live QA 2026-12-02, A-3: an edit followed from
     // another device ended as «لم يكتمل التوليد السريع» with «راجع وصفك»).
     const kind=['design','generate','read_plan','chat_edit'].includes(job.kind)?job.kind:progressState?.kind||'generate';
-    journey('failed',{surface:'workspace',code:job.error_code||job.state,project:projectId});
+    journey('failed',{surface:'workspace',code:job.error_code||job.state,project:projectId});tabNotice('! لم تكتمل المهمة');
     stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(e){}
     if(job.state==='FAILED')renderLastFailure({id:job.id,kind,error_code:job.error_code,error_message:job.error_message,finished_at:new Date().toISOString(),
       can_resume:job.can_resume===true,beyond_quick:job.beyond_quick===true,files:job.files===true,brief:null,
@@ -2391,6 +2394,14 @@ async function handleJob(job) {
   }
   progressPhase(job.phase||job.state,true);status('جارٍ إعداد المخطط. يمكنك مغادرة الصفحة والعودة لمتابعة المهمة نفسها.',false,{toast:false});
   schedulePoll(4000);
+}
+// Audit UXD-07: a job that ends while this tab is in the background says so in the
+// tab's title until the page is seen again (a design takes minutes; people switch tabs).
+let tabTitle=null;
+function tabNotice(text){
+  const doc=globalThis.document;if(!doc?.hidden)return;
+  if(tabTitle===null){tabTitle=doc.title;doc.addEventListener('visibilitychange',function seen(){if(doc.hidden)return;doc.title=tabTitle;tabTitle=null;doc.removeEventListener('visibilitychange',seen);});}
+  doc.title=text+' — '+tabTitle;
 }
 // The status line's way on after a written edit that changed nothing, by what the
 // reply found (the card below says it in full: failureNext).
@@ -2733,7 +2744,7 @@ function mount(){
   <div class="cw-actions"><button id="cwCloseSettings" type="button">إغلاق</button></div></section>
   <h1 class="cw-sr">خطوات مشروعك</h1>
   <nav class="cw-steps" aria-label="خطوات المشروع"><ol><li><button type="button" data-step="1" aria-current="step"><span class="cw-step-n" aria-hidden="true">١</span><span class="cw-step-t">الوصف</span></button></li><li><button type="button" data-step="2"><span class="cw-step-n" aria-hidden="true">٢</span><span class="cw-step-t">التصميم</span></button></li><li><button type="button" data-step="3"><span class="cw-step-n" aria-hidden="true">٣</span><span class="cw-step-t">المراجعة</span></button></li><li><button type="button" data-step="4"><span class="cw-step-n" aria-hidden="true">٤</span><span class="cw-step-t">ثلاثي الأبعاد</span></button></li></ol><span id="cwVersionBadge" class="cw-badge">جارٍ فتح المشروع</span></nav>
-  <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
+  <div class="cw-statusbar"><div id="cwStatus" class="cw-status" role="status" aria-live="polite"></div><div class="cw-status-actions"><button id="cwRetryOpen" type="button" hidden>أعد فتح المشروع</button><button id="cwRecoverJob" type="button" hidden>متابعة المهمة</button><button id="cwDismissJob" type="button" hidden>إنهاء المتابعة والسماح بطلب جديد</button><button id="cwReload" type="button" class="cw-quiet" title="تحديث المشروع" aria-label="تحديث المشروع"><span aria-hidden="true">↻</span> تحديث</button></div></div>
   <section id="cwLastFailure" class="cw-card cw-last-failure" role="group" aria-labelledby="cwLastFailureTitle" hidden><h2 id="cwLastFailureTitle"></h2><p id="cwLastFailureReason"></p><p id="cwLastFailureKept"></p><p id="cwLastFailureNext" class="cw-last-failure-next"></p><div id="cwLastFailureFiles" hidden></div><div class="cw-actions"><button id="cwLastFailureAdopt" type="button" class="cw-primary" hidden>اعتمد المقاس المقترح</button><button id="cwLastFailureRetry" type="button" class="cw-primary">العودة إلى الوصف</button><button id="cwLastFailureBrief" type="button" hidden>ضع وصف المحاولة في خانة الوصف</button></div></section>
   <div id="cwToast" class="cw-toast" hidden><p id="cwToastText"></p><button id="cwToastClose" type="button" aria-label="إغلاق التنبيه" title="إغلاق"><span aria-hidden="true">×</span></button></div>
   <section id="cwChoice" class="cw-card" role="group" aria-labelledby="cwChoiceTitle" hidden><h2 id="cwChoiceTitle">أي نسخة تريد اعتمادها؟</h2><p class="cw-muted">تعديلك هو النسخة الحالية. النسخة المولّدة محفوظة منفصلة ولن يُحسب توليدها مرة ثانية. ما لا تختاره يبقى محفوظًا.</p><div class="cw-actions"><button id="cwKeepEdit" type="button">الإبقاء على تعديلي</button><button id="cwUseGenerated" type="button" class="cw-primary">استخدام النسخة المولّدة</button></div></section>
@@ -3052,6 +3063,12 @@ async function openPendingExample(){
   await run(async()=>{await openExampleHere(pending.id,String(pending.label||'').slice(0,120));});
   return true;
 }
+// Audit V-03: a first read of the project that fails leaves a way to try again, and says
+// the saved versions are safe, instead of a page that only says why.
+function openFailed(){
+  const again=$('cwRetryOpen');again.hidden=false;again.onclick=()=>{again.hidden=true;start();};
+  status('تعذّر فتح مشروعك الآن، ونسخك المحفوظة كما هي. '+$('cwStatus').textContent+' اضغط «أعد فتح المشروع».',true);
+}
 async function start(){
   if(starting||!window.ACS?.projectId||!window.ACS?.authSession)return;
   starting=true;projectId=window.ACS.projectId;mount();root.classList.add('cw-loading');root.hidden=false;document.body.classList.add('acs-connected');
@@ -3078,7 +3095,7 @@ async function start(){
     // on a phone said the same failure three times. The card says it; the line points to it.
     else if(lastFailure){hideToast(false);status('فتحنا مشروعك. '+FAILED_WHAT[lastFailure.kind]+' في آخر محاولة؛ السبب والخطوة التالية في البطاقة أدناه.',true,{toast:false});}
     else status('مشروعك جاهز.');}
-  catch(e){safeError(e);fillBrief(null);}
+  catch(e){safeError(e);fillBrief(null);openFailed();}
   finally{root.classList.remove('cw-loading');starting=false;try{history.replaceState({...(history.state||{}),acsStep:activeStep},'');}catch(e){}}
   try{await planUpload.restore();}catch(e){safeError(e);}
   stopProgress();pendingJob=null;

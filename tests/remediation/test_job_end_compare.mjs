@@ -80,3 +80,21 @@ const compares=t=>t.requests.filter(r=>r.body.action==='compare');
   assert.equal(t.context.pendingJob,null,'the finished job no longer blocks new work');
   console.log('PASS: an unchanged chat edit says nothing changed, why, and what it used (R-1)');
 }
+{
+  // Audit UXD-07: a job that ends while the tab is in the background says so in the
+  // tab's title, and the title comes back when the page is seen again.
+  const t=setup({before:typed('unknown'),after:typed('unknown')});
+  const listeners=new Map();
+  t.context.document={hidden:true,title:'ACS — مشروعي',
+    addEventListener:(type,fn)=>listeners.set(type,fn),removeEventListener:type=>listeners.delete(type)};
+  await t.context.handleJob(done);
+  assert.equal(t.context.document.title,'✓ اكتملت المهمة — ACS — مشروعي','the background tab says the job is done');
+  t.context.document.hidden=false;listeners.get('visibilitychange')();
+  assert.equal(t.context.document.title,'ACS — مشروعي','its own title is back once the page is seen');
+  assert.equal(listeners.size,0,'and nothing is left listening');
+  const shown=setup({before:typed('unknown'),after:typed('unknown')});
+  shown.context.document={hidden:false,title:'ACS',addEventListener(){throw new Error('not needed');}};
+  await shown.context.handleJob(done);
+  assert.equal(shown.context.document.title,'ACS','a tab in view keeps its title');
+  console.log('PASS: a job that ends in a background tab is told in the tab title until the page is seen (UXD-07)');
+}

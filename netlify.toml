@@ -103,6 +103,20 @@
     Content-Disposition = "inline"
     Cache-Control = "public, max-age=0, must-revalidate"
 
+# مكتبات three.js و PDF.js في مجلدات باسم إصدارها بالضبط، فلا يتغيّر ملف فيها أبدًا:
+# يحفظها المتصفح سنة ولا يعيد طلبها (تدقيق PERF-03). manifest.json بجانبها بلا إصدار
+# فيبقى على الافتراضي. الإصداران هنا هما THREE و PDFJS في tools/netlify-build.sh،
+# ويتحقق tests/deploy/verify_deploy.py من تطابقهما.
+[[headers]]
+  for = '/vendor/three@0.160.0/*'
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = '/vendor/pdfjs@4.10.38/*'
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
 # تثبيت الموقع على الشاشة الرئيسية (PWA، 2026-12-08): نوع ملف manifest كما تطلبه
 # المتصفحات، ويُعاد التحقّق منه كل مرة فيصل أي تعديل للأيقونة أو الاسم مباشرة.
 [[headers]]

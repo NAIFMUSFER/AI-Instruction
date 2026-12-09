@@ -746,8 +746,11 @@ observed from this sandbox. There is no network egress here.
 ### Database — Supabase migrations
 
 `supabase/migrations/` holds the schema, its policies and functions. CI applies
-every file, in file-name order, to a disposable local PostgreSQL only
-(`.github/workflows/production-supabase-plan-store.yml`). No workflow migrates
+every file, in file-name order, to a disposable local PostgreSQL only, on every
+pull request and every push to main: the «Database schema on real PostgreSQL»
+job in `.github/workflows/ci.yml` runs every `test_*_postgres.py` suite, and the
+CI required check waits for it. (`.github/workflows/production-supabase-plan-store.yml`
+still runs the same suites when a migration changes.) No workflow migrates
 production; each migration is applied there separately, by hand.
 
 Production's migration history (`supabase_migrations.schema_migrations`) records

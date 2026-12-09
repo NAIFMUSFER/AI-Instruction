@@ -566,6 +566,19 @@ chk('the CSP pins connect-src rather than allowing anything',
     bool(csp) and 'connect-src' in csp.group(1)
     and '*' not in csp.group(1).split('connect-src')[1].split(';')[0])
 chk('framing is denied', 'X-Frame-Options' in nt and "frame-ancestors 'none'" in nt)
+# Audit PERF-03: the vendored libraries live in folders named by their exact version,
+# so the browser may keep them for a year. Each folder the build fills has that rule,
+# and nothing without a version in its path is marked immutable.
+_build_sh = rd('tools/netlify-build.sh')
+_versions = dict(re.findall(r'^(THREE|PDFJS)=(\S+)$', _build_sh, re.M))
+_immutable = sorted(r.get('for', '') for r in (_nt.get('headers') or [])
+                    if 'immutable' in str((r.get('values') or {}).get('Cache-Control', '')))
+chk('the build names the three.js and PDF.js versions it vendors',
+    sorted(_versions) == ['PDFJS', 'THREE'], str(_versions))
+chk('each vendored library folder is cached for a year as immutable (PERF-03)',
+    sorted(_versions) == ['PDFJS', 'THREE'] and _immutable == sorted(
+        ['/vendor/three@%s/*' % _versions['THREE'], '/vendor/pdfjs@%s/*' % _versions['PDFJS']]),
+    str(_immutable))
 
 # ── 6b · السياسة الصارمة: لا استثناء مضمّن ولا تقييم نصّ (F-11) ──────────
 print('\n== 6b · THE CONTENT SECURITY POLICY IS STRICT, AND THE PAGE EARNS IT ==')

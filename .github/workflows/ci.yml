@@ -23,9 +23,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer push to a pull request cancels its older run. A push to main never
+# cancels the run of the merge before it (audit V-03): main's every merge keeps
+# its full result, and the deploy that follows it is judged on a finished run.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -843,6 +846,7 @@ jobs:
       - docker-build
       - delivery-critical
       - delivery-critical-viewers
+      - postgres-schema
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -1170,6 +1174,47 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
+  # ---------------------------------------------------------------------------
+  # Every migration, applied to a disposable PostgreSQL, and the suites that check
+  # its policies, locks and functions (audit TC-04). They ran only in a workflow
+  # filtered by paths, so a change elsewhere that broke them merged unseen. Missing
+  # PostgreSQL is a failure, never a skip. Never touches a configured database.
+  postgres-schema:
+    name: Database schema on real PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: .
+      PG_BINDIR: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install the pinned backend dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Owner-scoped schema contract and every Postgres suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          if [ ! -x "$PG_BINDIR/postgres" ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-16
+          fi
+          # test_audit_*_postgres.py run in delivery-critical with the other audit suites.
+          suites=$(ls tests/remediation/test_*_postgres.py | grep -v '/test_audit_')
+          bash tools/ci_run.sh --log logs/postgres-schema.log --label "database schema" --runner "python" \
+            tests/remediation/test_supabase_plan_store_schema.py $suites
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-postgres-schema
+          path: logs/
+          retention-days: 14
+
   ci-required:
     name: CI required (mark THIS one as the required status check)
     runs-on: ubuntu-latest
@@ -1187,6 +1232,7 @@ jobs:
       - docker-build
       - delivery-critical
       - delivery-critical-viewers
+      - postgres-schema
     steps:
       - name: Fail unless every mandatory job succeeded
         shell: bash

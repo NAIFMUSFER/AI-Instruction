@@ -134,6 +134,48 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   assert.ok(Math.abs(state.floor)<1e-6&&Math.abs(state.camera[1]-state.eyeHeight)<1e-6&&Math.abs(state.camera[0])<1e-6&&Math.abs(state.camera[2])<1e-6,
     'with no camera inside, the walk starts in the middle of the ground floor, the eye 1.6 m above its floor: '+state.camera+' on '+state.floor);
   await page.click('text=إنهاء التجول');await page.evaluate(()=>window.dispose());
+
+  // Audit FA-03: a designer model that carries its own pictures (textures inside the .glb).
+  // three reads them from blob: addresses with fetch() where the browser has
+  // createImageBitmap, and the site's connect-src does not allow blob:. The page is now
+  // served under the site's own Content-Security-Policy; the pictures must still load.
+  const toml=fs.readFileSync(path.join(ROOT,'netlify.toml'),'utf8');
+  const csp=toml.match(/Content-Security-Policy = "([^"]+)"/)[1].replace(/script-src [^;]+/,"script-src 'self' 'unsafe-inline'");
+  assert.match(csp,/connect-src 'self' https:\/\/acs-engine\.onrender\.com;/,'the site CSP as deployed');
+  const strict=await context.newPage(),blocked=[],textureErrors=[];
+  strict.on('console',m=>{if(/Couldn't load texture|Refused to connect/i.test(m.text()))textureErrors.push(m.text());});
+  strict.on('pageerror',error=>errors.push(error.message));
+  await strict.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.hostname!=='designer.test')return route.abort();
+    if(url.pathname==='/')return route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':csp},body:html});
+    let file=path.resolve(PUB,'.'+url.pathname);
+    if(url.pathname.startsWith('/vendor/three@0.160.0/'))file=path.join(ROOT,'node_modules','three',url.pathname.slice('/vendor/three@0.160.0/'.length));
+    if(!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
+    return route.fulfill({contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file)});
+  });
+  await strict.goto('https://designer.test/');
+  await strict.evaluate(()=>document.addEventListener('securitypolicyviolation',e=>{(window.violations=window.violations||[]).push(e.violatedDirective+' '+e.blockedURI);}));
+  const pictures=await strict.evaluate(async()=>{
+    const THREE=await import('three');const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=16;
+    const g=canvas.getContext('2d');g.fillStyle='#b5651d';g.fillRect(0,0,16,16);g.fillStyle='#fff';g.fillRect(0,0,8,8);
+    const map=new THREE.CanvasTexture(canvas),scene=new THREE.Scene();
+    const crate=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshStandardMaterial({map}));crate.name='CRATE';scene.add(crate);
+    const glb=await new GLTFExporter().parseAsync(scene,{binary:true});
+    const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+    const images=JSON.parse(new TextDecoder().decode(new Uint8Array(glb,20,new DataView(glb).getUint32(12,true)))).images||[];
+    const {showDesignerModel}=await import('/app/ui/approved-viewer.mjs');
+    window.dispose=await showDesignerModel(document.getElementById('host'),new Uint8Array(glb),{onFailure:message=>{window.failure=message;}});
+    await new Promise(r=>setTimeout(r,800));
+    return {images:images.length,violations:window.violations||[],failure:window.failure||null};
+  });
+  assert.equal(pictures.images,1,'the model carries one picture inside the file');
+  assert.deepEqual(pictures.violations,[],'no request blocked by the site CSP');
+  assert.deepEqual(textureErrors,[],'every picture inside the model loads');
+  assert.equal(pictures.failure,null);
+  await strict.evaluate(()=>window.dispose());await strict.close();
+  console.log('PASS: a designer model with its own pictures loads under the site CSP (audit FA-03)');
   assert.deepEqual(errors,[],'no page errors');
   console.log('PASS: a villa without roof or cameras gets views, floors cut at plan height, a working roof button, and a ground-floor walk');
 }catch(error){console.error(error);process.exitCode=1;}finally{await browser?.close();}})();

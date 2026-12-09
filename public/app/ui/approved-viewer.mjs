@@ -21,6 +21,10 @@ import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
 // Round 5: its picture is named as every saved file is (ui/file-names.mjs), not «acs-لقطة.png».
 import {exportFileName} from './file-names.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+// Pictures inside a .glb come as blob: addresses; three reads them with fetch() where the browser
+// has createImageBitmap, and the site's connect-src does not allow blob: (audit FA-03). An <img>
+// may (img-src blob:), so every browser takes three's image-element path, as furniture does.
+const glbReader=()=>{const r=new GLTFLoader();r.register(p=>{p.textureLoader=new THREE.TextureLoader(p.options.manager);return {name:'ACS_image_element_textures'};});return r;};
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {realismTier,solarPosition,sunDirection,northFacing,sunLight,fitShadow,createSky,createLook,classifyDesignerPart,classifyApprovedPart,createAmbientOcclusion,createStill,createRefiner,TIER_ORDER,
   plantSite,boundaryWall,gateOnPlot,createLandscape,contactShadows,sandGeometry,LANDSCAPE_VERSION,PLANTING_LIMITS} from '../render/realism.mjs';
@@ -739,7 +743,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // the legacy file layout (acs_compiler GLTF_LAYOUTS). Nothing is generated again.
   // The loader is the same on every device, so the message names the file, not the device.
   let gltf;
-  try{gltf=await new GLTFLoader().parseAsync(buffer,'');}
+  try{gltf=await glbReader().parseAsync(buffer,'');}
   catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف 3D لهذه النسخة.'),{code:'MODEL_UNREADABLE',cause});}
   if(!current()){releaseObject(gltf.scene);return()=>{};}
   const scene=new THREE.Scene();scene.background=new THREE.Color('#dce5e9');scene.add(gltf.scene);
@@ -2099,7 +2103,7 @@ export function designerCameraLabel(name,index){
 export async function showDesignerModel(container, bytes, options={}) {
   const current=options.isCurrent||(()=>true);
   const data=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-  const gltf=await new GLTFLoader().parseAsync(data,'');
+  const gltf=await glbReader().parseAsync(data,'');
   if(!current()){releaseObject(gltf.scene);return()=>{};}
   // The holder lets AR and VR scale and place the model without touching it.
   const scene=new THREE.Scene(),holder=new THREE.Group();holder.add(gltf.scene);scene.add(holder);gltf.scene.updateMatrixWorld(true);
