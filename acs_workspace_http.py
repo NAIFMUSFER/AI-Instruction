@@ -52,6 +52,42 @@ BEYOND_QUICK_MESSAGE = "هذا المشروع أكبر مما يرسمه الت�
 RUNNING_KINDS = {"design": "design", "generate": "generate", "resume": "generate", "chat_edit": "chat_edit"}
 
 
+# Audit SC-03/V-01: a designer file (up to 40 MB) is held, then base64-encoded inside JSON:
+# three to four times its size for each request, on one 512 MB process. A few members
+# opening the warehouse model at once could run it out of memory. At most two files are
+# read and encoded at a time; a third waits up to 20 s for a slot, then is told to retry.
+DESIGNER_FILE_SLOTS = 2
+DESIGNER_FILE_WAIT_S = 20.0
+DESIGNER_FILE_BUSY = "تُنزَّل ملفات تصميم كثيرة الآن. حاول بعد دقيقة."
+_designer_file_gates = {}
+
+
+class _designer_file_slot:
+    """One gate per event loop (the server runs one; tests run several)."""
+
+    async def __aenter__(self):
+        loop = asyncio.get_running_loop()
+        self.gate = _designer_file_gates.get(loop)
+        if self.gate is None:
+            _designer_file_gates.clear()
+            self.gate = _designer_file_gates[loop] = asyncio.Semaphore(DESIGNER_FILE_SLOTS)
+        try:
+            await asyncio.wait_for(self.gate.acquire(), DESIGNER_FILE_WAIT_S)
+        except asyncio.TimeoutError:
+            raise PlanError("STORE_UNAVAILABLE", DESIGNER_FILE_BUSY) from None
+        return self
+
+    async def __aexit__(self, *exc):
+        self.gate.release()
+        return False
+
+
+def _designer_file_base64(project_id, row, file_id, store):
+    import base64
+    name, data = DESIGNER.file(project_id, row, file_id, None, store)
+    return name, base64.b64encode(data).decode("ascii")
+
+
 def _running_job(store, project_id):
     """The project's one RUNNING job (the database allows one), so any device
     the owner opens follows it; None when there is none or the read fails.
@@ -993,10 +1029,10 @@ class WorkspaceMiddleware:
                               # «أعد استيراد التصميم» is offered for a saved design whose building.json we keep.
                               "reimport": await asyncio.to_thread(DESIGNER.reimport_ready, store, project_id, row)}
                 else:
-                    import base64
-                    name, data = await asyncio.to_thread(DESIGNER.file, project_id, row, command.get("file_id"),
-                                                         None, store)
-                    result = {"ok": True, "name": name, "data_base64": base64.b64encode(data).decode("ascii")}
+                    async with _designer_file_slot():
+                        name, encoded = await asyncio.to_thread(_designer_file_base64, project_id, row,
+                                                                command.get("file_id"), store)
+                    result = {"ok": True, "name": name, "data_base64": encoded}
             elif action == "reimport_design":
                 # A saved design imported again from its stored building.json with the
                 # current importer (owner 2026-12-01): no provider call and no quota.

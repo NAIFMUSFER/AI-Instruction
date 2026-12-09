@@ -866,6 +866,89 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
     return 200, {"ok": True, "projects": rows}
 
 
+SIGNIN_THROTTLED = "محاولات دخول كثيرة من هذا الجهاز. انتظر دقيقة ثم حاول مجددًا."
+SIGNIN_LOCKED = ("محاولات دخول خاطئة كثيرة لهذا البريد. انتظر ١٥ دقيقة ثم حاول مجددًا، "
+                 "أو استعد كلمة المرور من «نسيت كلمة المرور».")
+
+
+class SigninGuard:
+    """Sign-in attempts per visitor and wrong passwords per email (audit SEC-01).
+
+    Supabase limits /auth/v1/token by the caller's address, and every sign-in and token
+    refresh reaches it from this server's address: one shared bucket for all members
+    (about 1,800 an hour, bursts of 30). The admission gate allowed one visitor 120
+    requests a minute, enough to drain that bucket and lock everyone out, and nothing
+    slowed password guessing on one account. Here one visitor (the address the trusted
+    proxy saw) may try to sign in 10 times a minute; one email may fail 8 times in 15
+    minutes from one visitor, and 30 times from all of them (so a stranger cannot lock
+    the owner of an email out by failing on purpose from one place). A success clears
+    that visitor's failures for the email. Memory is bounded; the oldest entries go first.
+    """
+
+    def __init__(self, *, per_minute=10, email_failures=8, email_failures_all=30,
+                 window=900, max_entries=8192, clock=time.monotonic):
+        self.per_minute, self.email_failures = per_minute, email_failures
+        self.email_failures_all, self.window = email_failures_all, window
+        self.max_entries, self.clock, self.lock = max_entries, clock, threading.Lock()
+        self.attempts, self.failures = {}, {}
+
+    @staticmethod
+    def email_key(body):
+        email = body.get("email") if isinstance(body, dict) else None
+        if not isinstance(email, str) or not email.strip():
+            return None
+        return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()[:32]
+
+    def _count(self, table, key, span, now):
+        entry = table.get(key)
+        return entry[1] if entry and now - entry[0] < span else 0
+
+    def _bump(self, table, key, span, now):
+        entry = table.get(key)
+        start, count = (entry if entry and now - entry[0] < span else (now, 0))
+        table.pop(key, None)
+        table[key] = (start, count + 1)
+        while len(table) > self.max_entries:
+            table.pop(next(iter(table)))
+
+    def admit(self, visitor, email):
+        """None when the attempt may go on, else the refusal to send."""
+        with self.lock:
+            now = self.clock()
+            if email and (self._count(self.failures, (email, visitor), self.window, now) >= self.email_failures
+                          or self._count(self.failures, (email, None), self.window, now) >= self.email_failures_all):
+                return 429, {"ok": False, "error": {"code": "ACS_SIGNIN_LOCKED", "message": SIGNIN_LOCKED}}
+            if self._count(self.attempts, visitor, 60, now) >= self.per_minute:
+                return 429, {"ok": False, "error": {"code": "ACS_SIGNIN_THROTTLED", "message": SIGNIN_THROTTLED}}
+            self._bump(self.attempts, visitor, 60, now)
+            return None
+
+    def outcome(self, visitor, email, status, payload):
+        if not email:
+            return
+        code = (payload.get("error") or {}).get("code") if isinstance(payload, dict) else None
+        with self.lock:
+            now = self.clock()
+            if status < 400:
+                self.failures.pop((email, visitor), None)
+            elif code == "invalid_credentials":
+                self._bump(self.failures, (email, visitor), self.window, now)
+                self._bump(self.failures, (email, None), self.window, now)
+
+
+SIGNIN_GUARD = SigninGuard()
+
+
+async def _guarded_signin(scope, body):
+    visitor, email = ADMISSION.identity(scope), SIGNIN_GUARD.email_key(body)
+    refusal = SIGNIN_GUARD.admit(visitor, email)
+    if refusal:
+        return refusal
+    status, payload = await ADMISSION.run(scope, _signin, body)
+    SIGNIN_GUARD.outcome(visitor, email, status, payload)
+    return status, payload
+
+
 async def maybe_handle(scope, receive, send) -> bool:
     """Handle one ACS auth route and return True; otherwise return False."""
     if scope.get("type") != "http" or not matches(scope.get("path")):
@@ -880,7 +963,7 @@ async def maybe_handle(scope, receive, send) -> bool:
         if path == "/v1/auth/signup":
             status, payload = await ADMISSION.run(scope, _signup, body)
         elif path == "/v1/auth/signin":
-            status, payload = await ADMISSION.run(scope, _signin, body)
+            status, payload = await _guarded_signin(scope, body)
         elif path == "/v1/auth/refresh":
             status, payload = await ADMISSION.run(scope, _refresh, body)
         elif path == "/v1/auth/signout":

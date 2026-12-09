@@ -55,7 +55,8 @@ async function studio(){
   await page.locator('#guestSoftwareSubmit').click();
   await page.waitForFunction(()=>/المصمم بالذكاء الاصطناعي/.test(document.getElementById('guestSoftwareError').textContent));
   const said=await error.textContent();
-  assert.match(said,/اكتب عرض المبنى وعمقه في الوصف\./,'C: '+said);
+  // Review 2026-12-09: the smaller-setbacks way on names the smallest size to write.
+  assert.match(said,/اكتب في الوصف «عرض المبنى 18 م وعمقه 22 م»، أصغر ما يرسمه المولّد على جهازك بما طلبت، أو مقاساً آخر\./,'C: '+said);
   assert.doesNotMatch(said,/الحقول|الحقل/,'C: the studio never mentions fields it does not show');
   const designer=page.locator('#guestSoftwareDesigner');
   assert.equal(await designer.isVisible(),true,'C: the way to the designer is on the page');

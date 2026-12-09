@@ -453,6 +453,86 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertNotIn(b'private detail', messages[1]['body'])
 
 
+
+class SigninGuardTests(unittest.TestCase):
+    """Audit SEC-01: one visitor could drain Supabase's shared sign-in bucket, and
+    nothing slowed password guessing on one email."""
+
+    def _route(self, guard, attempts, client='203.0.113.7', email='Owner@Example.test', reply=None):
+        reply = reply or (400, {'error_code': 'invalid_credentials', 'msg': 'private detail'})
+        results = []
+        async def go():
+            for _ in range(attempts):
+                messages = []
+                async def receive():
+                    return {'type': 'http.request', 'body': json.dumps({'email': email, 'password': 'wrong-pass'}).encode()}
+                async def send(message):
+                    messages.append(message)
+                await G.maybe_handle({'type': 'http', 'method': 'POST', 'path': '/v1/auth/signin',
+                                      'headers': [], 'client': (client, 4000)}, receive, send)
+                results.append((messages[0]['status'], json.loads(messages[1]['body'])))
+        with patch.object(G, 'SIGNIN_GUARD', guard), patch.object(G, '_request', return_value=reply) as upstream:
+            asyncio.run(go())
+        return results, upstream.call_count
+
+    def test_wrong_passwords_lock_that_email_for_that_visitor_only(self):
+        clock = _Clock()
+        guard = G.SigninGuard(clock=clock)
+        results, sent = self._route(guard, 9)
+        self.assertEqual([status for status, _ in results], [400] * 8 + [429])
+        self.assertEqual(sent, 8, 'the ninth guess never reaches Supabase')
+        self.assertEqual(results[-1][1]['error']['code'], 'ACS_SIGNIN_LOCKED')
+        self.assertIn('١٥ دقيقة', results[-1][1]['error']['message'])
+        self.assertNotIn('private', json.dumps(results, ensure_ascii=False))
+        # The same email in other letters is the same account.
+        clock.now += 61
+        self.assertEqual(self._route(guard, 1, email=' owner@example.TEST ')[0][0][0], 429)
+        # Another visitor is not locked out by these failures, nor is another email.
+        self.assertEqual(self._route(guard, 1, client='198.51.100.9')[0][0][0], 400)
+        self.assertEqual(self._route(guard, 1, email='other@example.test')[0][0][0], 400)
+        # Fifteen minutes later the email may be tried again.
+        clock.now += 900
+        self.assertEqual(self._route(guard, 1)[0][0][0], 400)
+
+    def test_many_visitors_failing_on_one_email_lock_it_for_all(self):
+        clock = _Clock()
+        guard = G.SigninGuard(clock=clock)
+        for index in range(4):
+            self._route(guard, 8, client='192.0.2.%d' % index)
+            clock.now += 61
+        self.assertEqual(self._route(guard, 1, client='192.0.2.99')[0][0][1]['error']['code'], 'ACS_SIGNIN_LOCKED')
+
+    def test_a_visitor_is_held_to_ten_attempts_a_minute(self):
+        clock = _Clock()
+        guard = G.SigninGuard(clock=clock)
+        emails = ['user%d@example.test' % index for index in range(11)]
+        statuses = [self._route(guard, 1, email=email)[0][0] for email in emails]
+        self.assertEqual([status for status, _ in statuses], [400] * 10 + [429])
+        self.assertEqual(statuses[-1][1]['error']['code'], 'ACS_SIGNIN_THROTTLED')
+        self.assertIn('انتظر دقيقة', statuses[-1][1]['error']['message'])
+        clock.now += 60
+        self.assertEqual(self._route(guard, 1, email='late@example.test')[0][0][0], 400)
+
+    def test_a_success_clears_the_visitors_failures(self):
+        clock = _Clock()
+        guard = G.SigninGuard(clock=clock)
+        self._route(guard, 7)
+        clock.now += 61
+        self.assertEqual(self._route(guard, 1, reply=(200, {'access_token': 't'}))[0][0][0], 200)
+        clock.now += 61
+        results, sent = self._route(guard, 8)
+        self.assertEqual(([status for status, _ in results], sent), ([400] * 8, 8))
+
+    def test_memory_is_bounded(self):
+        clock = _Clock()
+        guard = G.SigninGuard(clock=clock, max_entries=5, per_minute=1000)
+        for index in range(40):
+            guard.outcome('v%d' % index, 'e%d' % index, 400, {'error': {'code': 'invalid_credentials'}})
+            guard.admit('v%d' % index, 'e%d' % index)
+        self.assertLessEqual(len(guard.failures), 5)
+        self.assertLessEqual(len(guard.attempts), 5)
+
+
 FIXTURE_URL = 'https://fixture-auth-project.supabase.co'
 FIXTURE_KEY = 'sb_publishable_fixture_key_value'
 CONFIGURED = {'ACS_AUTH_SUPABASE_URL': FIXTURE_URL,

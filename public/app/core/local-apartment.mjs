@@ -845,6 +845,23 @@ function proposedBuilding(a,levels,height,options) {
   catch { return null; }
   return {width,depth,largest:width<half(a.envelope.w)||depth<half(a.envelope.d)};
 }
+// The smallest building, in half metres from `from`, that this layout draws with what was
+// asked (a courtyard needs more room), no larger than `max` or the supported range; null
+// when none. The width and depth limits are separate, so each is found on its own.
+function smallestBuilding(levels,height,options,from,max) {
+  const half=value=>Math.ceil(value*2-1e-9)/2;
+  const draws=(w,d)=>{
+    try { design(w,d,levels??2,height,'local_brief',{entrance:options.entrance??'N',courtyard:options.courtyard||null}); return true; }
+    catch { return false; }
+  };
+  const top={w:Math.min(max.w,SIZE_RANGE.width[1]),d:Math.min(max.d,SIZE_RANGE.depth[1])};
+  let width=Math.max(half(from.w),SIZE_RANGE.width[0]);
+  while(width<=top.w+1e-9&&!draws(width,top.d)) width+=0.5;
+  if(width>top.w+1e-9) return null;
+  let depth=Math.max(half(from.d),SIZE_RANGE.depth[0]);
+  while(depth<=top.d+1e-9&&!draws(width,depth)) depth+=0.5;
+  return depth>top.d+1e-9?null:{width,depth};
+}
 // Only the land was given: say what it leaves, then propose a size to approve, or say
 // plainly that this free layout cannot draw it and where it can be designed.
 function askFromPlot(plot,a,levels,height,options) {
@@ -872,11 +889,20 @@ function askFromPlot(plot,a,levels,height,options) {
   const short=[left.w<SIZE_RANGE.width[0]?'العرض '+metresAr(SIZE_RANGE.width[0]-left.w)+' م':'',
     left.d<SIZE_RANGE.depth[0]?'العمق '+metresAr(SIZE_RANGE.depth[0]-left.d)+' م':''].filter(Boolean);
   const land=a.envelope?landThatFits(plot,a.streetAssumed?undefined:a.street,levels):null;
+  // Review 2026-12-09: the way on through smaller setbacks had no size to approve. The
+  // smallest building this layout draws, when the land itself holds it, is offered in one
+  // tap; «فهمنا» then says it is larger than the default setbacks leave, before drawing.
+  const tight=smallestBuilding(levels,height,options,{w:SIZE_RANGE.width[0],d:SIZE_RANGE.depth[0]},{w:plot.w,d:plot.d});
+  const smaller=tight?'ارتدادات أصغر إن سمحت بها البلدية: '+(options.fields===false?
+      'اكتب في الوصف «عرض المبنى '+metresAr(tight.width)+' م وعمقه '+metresAr(tight.depth)+' م»، أصغر ما يرسمه المولّد على جهازك بما طلبت، أو مقاساً آخر.':
+      'اعتمد مبنى '+sizeAr(tight.width,tight.depth)+'، أصغر ما يرسمه المولّد على جهازك بما طلبت، ونبيّن لك قبل الرسم أنه أكبر مما تتركه الارتدادات الافتراضية؛ أو اكتب مقاساً آخر'+where+'.')+
+      (floors?' وكم عدد أدواره شاملة الأرضي؟':''):
+    'ارتدادات أصغر إن سمحت بها البلدية:'+size;
   ask(head+' والعمارة التي يرسمها المولّد على جهازك (شقتان في كل دور) لا يقل مقاسها عن '+
       sizeAr(SIZE_RANGE.width[0],SIZE_RANGE.depth[0])+(short.length?'، فينقص '+short.join(' و'):'')+'.'+
-      ' أقرب الحلول: '+(land?'أرض '+sizeAr(land.w,land.d)+' أو أكبر؛ أو ':'')+
-      'ارتدادات أصغر إن سمحت بها البلدية:'+size+' أو '+designer,
-    ['width','depth',...(floors?['levels']:[])],{designer:true});
+      ' أقرب الحلول: '+(land?'أرض '+sizeAr(land.w,land.d)+' أو أكبر؛ أو ':'')+smaller+' أو '+designer,
+    ['width','depth',...(floors?['levels']:[])],
+    {designer:true,...(tight?{proposal:{width:tight.width,depth:tight.depth,smaller_setbacks:true}}:{})});
 }
 // The smallest land, from the one given, in half metres, whose default setbacks and
 // coverage leave room for this layout's smallest building; null within 20 m more each way.
@@ -1189,7 +1215,29 @@ function buildRequestedApartment(t,form,options) {
     else cannotDraw('yard_'+kind,yardLabel[kind]+': ترسم المسودة المبنى وحده؛ يبقى الحوش في أرضك '+yardWhere[kind],
       yardLabel[kind]+': ترسم المسودة المبنى وحده، ويبقى الحوش في أرضك '+yardWhere[kind]+'.');
   }
-  const model=design(width,depth,levels,height,'local_brief',options);
+  let model;
+  try { model=design(width,depth,levels,height,'local_brief',options); }
+  catch(error) {
+    // Review 2026-12-09: a courtyard that does not fit the building asked for was refused on
+    // the status line with «زِد عرض المبنى أو عمقه», no size, and nothing said about the rest
+    // of the brief (a stair asked on the east). In a brief it is a question: the smallest
+    // building that holds the courtyard inside the land, to approve in one tap, or the
+    // building as asked without the courtyard; what the draft cannot apply is named too.
+    if(!brief||!options.courtyard||!/للفناء/.test(error.message)) throw error;
+    const court=options.courtyard;
+    const room=plot?.w>0&&plot?.d>0?{w:plot.w,d:plot.d}:{w:Infinity,d:Infinity};
+    const fit=smallestBuilding(levels,height,options,{w:width,d:depth},room);
+    const write=options.fields===false;
+    const head='الفناء المفتوح للسماء '+sizeAr(court.width,court.depth)+(court.sized?'':' (مقاس افتراضي لأنك لم تحدده)')+
+      ' وممره المشترك لا يتسعان مع غرف الشقتين في مبنى '+sizeAr(width,depth)+'.';
+    const way=fit?' أصغر مبنى يتسع له في المسودة المجانية '+sizeAr(fit.width,fit.depth)+(Number.isFinite(room.w)?'، وهو داخل أرضك':'')+': '+
+        (write?'اكتب في الوصف «عرض المبنى '+metresAr(fit.width)+' م وعمقه '+metresAr(fit.depth)+' م»':'اعتمده')+
+        '، أو احذف الفناء من الوصف لنرسم '+sizeAr(width,depth)+' بلا فناء.':
+      ' ولا يتسع له مبنى '+(Number.isFinite(room.w)?'داخل أرضك':'تدعمه المسودة المجانية (حتى 32 × 36 م)')+
+        '. احذف الفناء من الوصف لنرسم '+sizeAr(width,depth)+' بلا فناء، أو '+DESIGNER_WAY;
+    const also=notDrawn.length?' ولن تطبّق المسودة المجانية أيضاً: '+notDrawn.map(item=>item.text).join('؛ ')+'.':'';
+    ask(head+way+also,['width','depth'],fit?{proposal:{width:fit.width,depth:fit.depth}}:{designer:true});
+  }
   if(yards.length) {
     model.meta.acs_apartment.yards=yards.map(({kind,edges,depth_m,area_m2,placement})=>({kind,edges,depth_m,area_m2,placement}));
     for(const yard of yards) model.meta.acs_apartment.assumptions.push(yard.label+': '+yard.value+'. '+yard.note);

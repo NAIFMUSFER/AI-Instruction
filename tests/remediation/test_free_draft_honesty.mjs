@@ -86,7 +86,8 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   const studio=caught(()=>local.apartmentFromBrief(brief,{},{fields:false}));
   assert.equal(studio.designer,true);
   assert.doesNotMatch(studio.message,/الحقول|الحقل/,studio.message);
-  assert.match(studio.message,/اكتب عرض المبنى وعمقه في الوصف\./);
+  // Review 2026-12-09: the smaller-setbacks way on names the smallest size to write.
+  assert.match(studio.message,/اكتب في الوصف «عرض المبنى 18 م وعمقه 22 م»، أصغر ما يرسمه المولّد على جهازك بما طلبت، أو مقاساً آخر\./);
   const source=fs.readFileSync('public/app/ui/guest-software-studio.mjs','utf8');
   assert.ok(source.includes('apartmentFromBrief(text,{},{fields:false})'),'the studio asks without fields');
   assert.ok(source.includes('<a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a>'));

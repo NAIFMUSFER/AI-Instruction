@@ -531,10 +531,13 @@ async function openGuestWorkspace() {
       const button = document.createElement('button');
       button.type = 'button';
       button.id = 'guestConfirmProposal';
-      button.textContent = 'اعتمد مبنى ' + proposal.width + ' × ' + proposal.depth + ' م';
+      button.textContent = 'اعتمد مبنى ' + proposal.width + ' × ' + proposal.depth + ' م' + (proposal.smaller_setbacks ? ' بارتدادات أصغر' : '');
       button.addEventListener('click', () => {
         $('bldW').value = proposal.width;
         $('bldD').value = proposal.depth;
+        // Review 2026-12-09: the size approved here wins over one written in the description
+        // (a courtyard that needs a larger building), instead of asking which one is meant.
+        A.guestFieldPreference = { ...A.guestFieldPreference, width: 'form', depth: 'form' };
         hideConfirm();
         $('genText').click();
       });
