@@ -68,3 +68,9 @@ supabase/.temp/
 
 # Browser-test failure outputs (never committed)
 /logs/
+
+# ── Claude Code ──────────────────────────────────────────────────────────
+# CLAUDE.md و.claude/settings.json و.claude/hooks/ متتبَّعة؛ الإعداد الشخصي
+# ومساحات العمل المؤقتة لا تُرفع.
+.claude/settings.local.json
+.claude/worktrees/
