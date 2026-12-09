@@ -122,7 +122,10 @@ apartments. Every bedroom is its own room (role bedroom, about 12-20 m2; the
 master bedroom at most 30 m2) with a singular Arabic name. Never draw or name one
 rectangle for several rooms («غرف النوم», «الحمامات», «دورات المياه», a sleeping
 zone). The master bedroom has an en-suite bathroom (role bathroom) sharing its
-wall. Every storey with bedrooms has at least one bathroom. The ground storey has
+wall. Every storey with bedrooms has at least one bathroom. Bedrooms without an
+en-suite share a bathroom entered from that storey's corridor or hall, never only
+the master's en-suite. Every room touches a corridor, hall, living room or lobby
+of the house itself, never only a bathroom or WC (a bathroom is no passage). The ground storey has
 a guest WC (role bathroom) next to the majlis or the entrance lobby, and the
 majlis is next to the entrance. The kitchen lies on an exterior wall. Use role
 maid_room and driver_room only for confirmed service rooms. Match every confirmed
@@ -280,7 +283,9 @@ Connect every ground-floor room to the entrance, and every upper-floor room to
 that floor's stairs, through the dwelling's own rooms and corridors.
 Correct every VILLA_* finding as well: split an aggregate room into separate
 bedrooms and bathrooms with singular names, keep each bedroom near 12-20 m2 (the
-master at most 30 m2), give every storey with bedrooms a bathroom, put a guest WC
+master at most 30 m2), give every storey with bedrooms a bathroom entered from
+its corridor or hall, move a room touching the house only at a bathroom or WC
+onto a corridor, hall or living room, put a guest WC
 (role bathroom) on the ground storey beside the majlis or entrance, place a
 bathroom against the master bedroom as its en-suite and the kitchen on an
 exterior wall. Service rooms use role maid_room or driver_room.'''
@@ -291,8 +296,10 @@ external entrance into the house, every ground-floor room to the entrance and
 every upper-floor room to that floor's stairs, through the dwelling's own rooms
 and corridors. The master bedroom's en-suite bathroom opens only into the master
 bedroom (matching doors on their shared wall), never into a corridor. The guest
-WC opens to the majlis, the entrance lobby or a guest corridor. Give the kitchen
-a window on its exterior wall.'''
+WC opens to the majlis, the entrance lobby or a guest corridor. No room's only
+door is into a bathroom, a WC or a service room: the kitchen opens onto a
+corridor, hall, dining or living room. Give the kitchen a window on its exterior
+wall, and every bedroom, living room and majlis a window on an exterior wall.'''
 
 
 def _numeric_rect(rect):
@@ -1076,11 +1083,67 @@ def _size_candidates(rect, target_m2, target_m=None):
     return rects
 
 
+REACH_CORRIDOR_ROLES = ('corridor', 'landing', 'lobby', 'entrance')
+REACH_RUN_M = 1.2      # the shared run a 0.9 m door and its frame need (OPENINGS_SYSTEM)
+
+
+def _corridor_reaches(building, template, rid):
+    """Re-verify 2026-12-09 (N2, live job cb1d63bc): the villa's second bedroom on the
+    upper storey sat 2.2 m east of the end of the upper corridor, on the corridor's own
+    line, and two paid repairs left it there; the first quick generation failed. A
+    circulation room of the same storey drawn as a strip (a corridor, landing, lobby or
+    entrance) is lengthened along its own axis until it shares REACH_RUN_M of edge with
+    the cut-off room, or meets its end. Yields (corridor id, rect), nearest first; the
+    caller checks that the strip is free and that every finding it changes is better."""
+    rooms = [r for r in ((building.get('floors') or {}).get(template) or {}).get('rooms') or []
+             if isinstance(r, dict) and _numeric_rect(r.get('rect'))]
+    target = next((r for r in rooms if r.get('id') == rid), None)
+    if target is None:
+        return []
+    tx, tz, tw, td = target['rect']
+    out = []
+    for room in rooms:
+        if room.get('id') == rid or str(room.get('role') or '').lower() not in REACH_CORRIDOR_ROLES:
+            continue
+        if room.get('unit_id') != target.get('unit_id'):
+            continue                              # a flat's corridor serves its own rooms only
+        x, z, w, d = room['rect']
+        # Both axes: (start, length) along the strip and (start, depth) across it.
+        for along, across, flip in (((x, w), (z, d), False), ((z, d), (x, w), True)):
+            a0, a1 = along[0], along[0] + along[1]
+            c0, c1 = across[0], across[0] + across[1]
+            t_a0, t_a1 = (tz, tz + td) if flip else (tx, tx + tw)
+            t_c0, t_c1 = (tx, tx + tw) if flip else (tz, tz + td)
+            if along[1] < across[1]:
+                continue                          # lengthened along its long side only
+            spans = []
+            if abs(t_c1 - c0) <= 1e-6 or abs(t_c0 - c1) <= 1e-6:
+                # Beside the strip's line: run on under (or over) the room by REACH_RUN_M.
+                run = min(REACH_RUN_M, t_a1 - t_a0)
+                if t_a0 >= a1 - 1e-6:
+                    spans.append((a0, t_a0 + run))
+                elif t_a1 <= a0 + 1e-6:
+                    spans.append((t_a1 - run, a1))
+            elif min(c1, t_c1) - max(c0, t_c0) >= REACH_RUN_M - 1e-6:
+                # Across the strip's end: run on until it meets the room's wall.
+                if t_a0 >= a1 - 1e-6:
+                    spans.append((a0, t_a0))
+                elif t_a1 <= a0 + 1e-6:
+                    spans.append((t_a1, a1))
+            for s0, s1 in spans:
+                if s1 - s0 <= along[1] + 1e-6:
+                    continue
+                rect = [c0, s0, across[1], s1 - s0] if flip else [s0, c0, s1 - s0, across[1]]
+                out.append((s1 - s0 - along[1], room['id'], [round(v, 3) for v in rect]))
+    return [(cid, rect) for _, cid, rect in sorted(out, key=lambda item: (item[0], item[1]))]
+
+
 def prepare_layout(building, brief, requirements, budget, plot=None, program=None):
     """Bounded correction before openings; every result is checked again.
 
-    A single dwelling may first align its stairs deterministically. One repair
-    call follows; a second one only when the first strictly reduces the
+    A single dwelling may first align its stairs deterministically, and a room
+    cut off on a corridor's line is reached by lengthening that corridor
+    (_corridor_reaches), both for free. One repair call follows; a second one only when the first strictly reduces the
     findings and the remaining budget still covers it and the openings stage.
 
     Findings are hard or soft. Hard ones (geometry, access, cores, plot
@@ -1100,7 +1163,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
     call then also receives each floor template's own program.
     """
     import acs_understand as U
-    from acs_residential_access import SINGLE_DWELLING, dwelling_kind, issues as access_issues
+    from acs_residential_access import SINGLE_DWELLING, dwelling_kind, issues as access_issues, review_only
     from acs_villa_program import PROGRAM_ROLES, layout_findings
     from acs_floor_program import layout_findings as floor_findings
     import acs_apartment_quality as Q
@@ -1126,8 +1189,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             # A stair reached only through the lift (A-104) blocks approval in the review but is
             # never a failed job: a brief with stated sizes has no computed fallback, so the
             # paid plan is kept and the review says what to move. It rides on the repair.
-            behind_lift = [i for i in access if i.get('via_lift')]
-            issues += [i for i in access if not i.get('via_lift')]
+            behind_lift = [i for i in access if review_only(i)]
+            issues += [i for i in access if not review_only(i)]
         try:
             check_rooms(value)
         except PlanError as exc:
@@ -1140,7 +1203,9 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         program = _program(measured, brief, counts) if counts else []
         soft = list(behind_lift)
         if single:
-            soft = [i for i in program if i.get('requirement_id') in villa_rows]
+            # Added to, never replacing, what rides on the repair (N3: a villa's kitchen
+            # behind the guest WC was dropped here and never reached the repair).
+            soft += [i for i in program if i.get('requirement_id') in villa_rows]
             program = [i for i in program if i.get('requirement_id') not in villa_rows]
             if geometry_ok:
                 soft += layout_findings(value, requirements, brief)
@@ -1160,7 +1225,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             if not single:
                 # Livable flats (acs_apartment_quality): soft, like the villa rules.
                 soft += Q.layout_findings(value, brief, requirements)
-            if floors is None and Q.chosen_option(brief) is not None and Q.applies(value, brief, requirements):
+            if floors is None and (single or Q.chosen_option(brief) is not None
+                                   and Q.applies(value, brief, requirements)):
                 # A flat's bedrooms and living room on an exterior wall (A-5): the review blocks
                 # a windowless one, and only the layout can still move it. Flats from a per-flat
                 # card (quick generation); a confirmed floor program plans each floor's rooms
@@ -1228,6 +1294,47 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             meta = value.setdefault('meta', {})
             meta.setdefault('assumptions', []).append(
                 'نُقل فراغ مشترك رُسم فوق الدرج أو المصعد دون طلب إضافي: ' + '، و'.join(notes) + '؛ راجع موضعه ومقاسه.')
+        return value, found
+    def reach(value, found):
+        """A room cut off from its storey's stair or entrance is reached by lengthening a
+        corridor of that storey to it, for free (N2, _corridor_reaches). Kept only if the
+        lengthened strip overlaps no room, that room's finding goes, fewer hard findings
+        remain, the plot's coverage holds, and nothing is added but the strip itself over
+        open ground (the covered porch below, support(), then carries it)."""
+        cut = [i['room_ref'] for i in found[0] if i.get('code') == 'RESIDENTIAL_ACCESS_DISCONNECTED'
+               and not i.get('no_way_in') and isinstance(i.get('room_ref'), list) and len(i['room_ref']) == 2]
+        notes = []
+        for template, rid in cut:
+            if not any(i.get('room_ref') == [template, rid] for i in found[0]):
+                continue                      # reached by an earlier lengthening
+            for cid, rect in _corridor_reaches(value, template, rid):
+                rooms = value['floors'][template]['rooms']
+                if any(r.get('id') != cid and _numeric_rect(r.get('rect')) and _overlaps(rect, r['rect'])
+                       for r in rooms if isinstance(r, dict)):
+                    continue
+                candidate = json.loads(canonical(value))
+                moved = next(r for r in candidate['floors'][template]['rooms'] if r.get('id') == cid)
+                moved['rect'] = rect
+                try:
+                    after = findings(candidate)
+                except PlanError:
+                    continue
+                if (len(after[0]) >= len(found[0]) or not coverage_ok(candidate)
+                        or any(i.get('room_ref') == [template, rid] for i in after[0])
+                        or any(not (i.get('code') == 'UNSUPPORTED_UPPER_ROOM' and i.get('room_ref') == [template, cid])
+                               for i in added(found, after))):
+                    continue
+                target = next(r for r in rooms if r.get('id') == rid)
+                notes.append('مُدّ «%s» حتى «%s» فصار %s صافيًا' % (
+                    str(moved.get('name') or cid)[:40], str(target.get('name') or rid)[:40],
+                    _clear_text(moved, candidate, True)))
+                value, found = candidate, after
+                break
+        if notes:
+            meta = value.setdefault('meta', {})
+            meta.setdefault('assumptions', []).append(
+                'وُصلت غرفة لم يكن يوصل إليها من الدرج أو المدخل دون طلب إضافي: ' + '، و'.join(notes)
+                + '؛ راجع طول الممر وموضع الباب.')
         return value, found
     def floating_of(found):
         return [i for i in found[1] if i.get('code') == 'UNSUPPORTED_UPPER_ROOM']
@@ -1383,7 +1490,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         return turned[0], after
     def settle(value, found):
         """Try the deterministic fixes; keep each only if it adds no finding."""
-        value, found = face_street(*livable(*fit(*stack(*support(*trim(*uncover(value, found)))))))
+        value, found = face_street(*livable(*fit(*stack(*support(*reach(*trim(*uncover(value, found))))))))
         issues, soft = found
         core = next((i for i in issues if i.get('code') == 'RESIDENTIAL_CORE_MISSING'), None)
         if core is None or not core.get('misaligned') or dwelling_kind(value, brief, requirements) != SINGLE_DWELLING:
@@ -2070,7 +2177,7 @@ def _cut_off(building, dwelling):
     """(template, room id) of every room the doors as drawn do not reach."""
     from acs_residential_access import issues
     return {tuple(i['room_ref']) for i in issues(building, dwelling=dwelling)
-            if i.get('room_ref') and not i.get('via_lift') and not i.get('no_way_in')}
+            if i.get('room_ref') and not i.get('via_lift') and not i.get('via_wet') and not i.get('no_way_in')}
 
 
 def _door_spans(room, side, skip=None, kinds=('doors',)):
@@ -2841,19 +2948,19 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # remain available if the provider fails or the original budget runs out.
     from acs_residential_access import scoped, detail_issues
     if scoped(building):
-        from acs_residential_access import issues as access_issues
+        from acs_residential_access import issues as access_issues, review_only
         # A stair whose only door is into the lift (A-104) gets the corrective call when a
         # door can cure it (the rooms touch by their edges); a layout that puts the stair
         # behind the lift cannot be cured here. Neither fails the job: the review blocks it.
-        by_edges={tuple(i['room_ref']) for i in access_issues(building,doors=False,dwelling=dwelling) if i.get('via_lift')}
+        by_edges={tuple(i['room_ref']) for i in access_issues(building,doors=False,dwelling=dwelling) if review_only(i)}
         def hard(found):
-            return [i for i in found if not i.get('via_lift')]
+            return [i for i in found if not review_only(i)]
         every=detail_issues(building,dwelling)
         findings=hard(every)
         # Plot opening findings (a window on a neighbour's line, an upper
         # external door) get the same corrective call but never fail the
         # job: whatever remains is a blocking finding in the review.
-        extra=[i for i in every if i.get('via_lift') and tuple(i['room_ref']) not in by_edges]
+        extra=[i for i in every if review_only(i) and tuple(i['room_ref']) not in by_edges]
         extra+=P.opening_findings(building,plot) if plot is not None else []
         affected={i['room_ref'][0] for i in findings+extra if i.get('room_ref')}
         if any(not i.get('room_ref') for i in findings):
@@ -2886,10 +2993,12 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         if _guest_doors(building, brief, plot, dwelling):
             checkpoint()
         # Free: a flat's bedroom or living room the openings left windowless beside an
-        # exterior wall gets its window (A-5; quick generation's per-flat cards).
+        # exterior wall gets its window (A-5; quick generation's per-flat cards), and so does
+        # a villa's (live re-verify 2026-12-09, N3: «غرفة نوم ٢-٤» on the upper floor, each
+        # with its south wall outside, were left without one).
         import acs_apartment_quality as Q
-        if Q.chosen_option(brief) is not None and Q.applies(building, brief, requirements) \
-                and _free_windows(building, plot):
+        if (dwelling == SINGLE_DWELLING or Q.chosen_option(brief) is not None
+                and Q.applies(building, brief, requirements)) and _free_windows(building, plot):
             checkpoint()
         # keep_unresolved: every room already has its openings, so the paid plan
         # is kept as a draft; what remains is a blocking finding in the review.

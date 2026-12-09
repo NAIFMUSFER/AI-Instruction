@@ -163,4 +163,10 @@ console.log('PASS the forklift parking zone is named in Arabic');
   assert.ok(workspace.includes("placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)})))"));
   assert.ok(workspace.includes("el('strong',placed[at],li,'cw-issue-title')"));
   console.log('PASS a review title several findings share names each one\'s room or storey');
+  // Re-verify 2026-12-09 (N5): an advisory carries the server's lead before its storey.
+  const advisory = findings.slice(3, 5).map(issue => ({...issue, severity: 'advisory',
+    message: 'ملاحظة استشارية لا تمنع الاعتماد: ' + issue.message}));
+  assert.deepEqual(advisory.map(issue => findingPlace(issue, name)),
+    ['الدور الأول · غرف النوم', 'الدور الأول · الحمامات ودورات المياه']);
+  console.log('PASS an advisory note names its storey too');
 }

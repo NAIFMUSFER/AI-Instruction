@@ -280,7 +280,13 @@ class Recovery(unittest.TestCase):
             return json.dumps({'floors':good['floors']})
         with limited(6) as budget,patch.object(U,'call_llm',side_effect=provider) as call:
             result=prepare_layout(bad,'عمارة',rows,budget)
-        self.assertEqual(issues(result,False),[]);self.assertEqual(call.call_count,1)
+        # Re-verify N2: the 0.2 m gap the narrower stair leaves lies across the end of the
+        # storey's lobby, so the lobby is lengthened to meet it for free, before any paid
+        # repair (a gap no strip can close still goes to one: test_audit_backend_residential_roles).
+        self.assertEqual(issues(result,False),[]);self.assertEqual(call.call_count,0)
+        lobby=next(r for r in result['floors']['residential_2']['rooms'] if r['id']=='residential_2_lobby')
+        self.assertEqual(lobby['rect'],[3.8,0,12.2,4])
+        self.assertTrue(any('مُدّ «' in a for a in result['meta']['assumptions']),'the review is told')
         self.assertEqual(bad,before);self.assertEqual(result['site'],before['site'])
         self.assertEqual(result['levels'],before['levels'])
 

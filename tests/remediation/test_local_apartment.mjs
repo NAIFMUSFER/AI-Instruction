@@ -236,6 +236,15 @@ for(const [txt,reason] of [
   ['عمارة سكنية ٢٠×٢٥ م، عرض المبنى ٢٤ وعمقه ٢٨','متعارضة']
 ]) assert.throws(()=>apartmentFromBrief(txt),
   error=>error.code==='LOCAL_APARTMENT_UNSUPPORTED'&&error.message.includes(reason),txt);
+// Re-verify 2026-12-09 (N6): one flat on every floor is the same count on each floor; the
+// refusal names the count asked and the way to a design that has it (never «when it differs»).
+for(const [txt,asked] of [
+  ['عمارة سكنية على أرض 25 × 30 متر، دوران، في كل دور شقة واحدة، فيها 3 غرف نوم','ذكرت شقة واحدة في الدور'],
+  ['عمارة سكنية 3 شقق في كل دور','ذكرت 3 شقق في الدور'],
+  ['عمارة سكنية من ثلاثة أدوار، في الأرضي شقة واحدة وفي الأول ثلاث شقق','ذكرت أعداداً مختلفة من الشقق بين الأدوار']
+]) assert.throws(()=>apartmentFromBrief(txt),error=>error.code==='LOCAL_APARTMENT_UNSUPPORTED'&&error.designer===true
+  &&error.message.startsWith(asked+'، ويرسم المولّد على جهازك شقتين في كل دور بما فيه الأرضي.')
+  &&error.message.includes('المصمم بالذكاء الاصطناعي')&&!error.message.includes('اختلاف'),txt);
 for(const txt of [
   'عمارة سكنية على أرض ٢٠×٢٥ م','عمارة سكنية 10×16','عمارة سكنية ثمانية أدوار','عمارة سكنية 3 شقق في كل دور',
   'عمارة سكنية لها قبو','عمارة سكنية لكل شقة أربع غرف نوم','عمارة سكنية ٣ أدوار بإجمالي ١٠ شقق',

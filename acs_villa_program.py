@@ -213,6 +213,47 @@ def private_bedroom(bath, rooms):
     return bed if role(bed) in BED_ROLES and shared(bath, bed, True) else None
 
 
+SERVICE_ROLES = {'maid_room', 'driver_room'}
+
+
+def _only_room(bath, rooms):
+    """The one room every door of ``bath`` opens into; None for none, several or the outside."""
+    doors = _doors(bath)
+    if not doors:
+        return None
+    across = set()
+    for door in doors:
+        other, _ = P._across(rooms, bath, door)
+        if other is None:
+            return None
+        across.add(id(other))
+    return next((r for r in rooms if id(r) in across), None) if len(across) == 1 else None
+
+
+def shared_baths(baths, rooms):
+    """The bathrooms of a storey anyone on it can reach: not entered only from one
+    bedroom (an en-suite) or from a maid's or driver's room (their own WC)."""
+    out = []
+    for bath in baths:
+        inner = _only_room(bath, rooms)
+        if inner is None or role(inner) not in BED_ROLES | SERVICE_ROLES:
+            out.append(bath)
+    return out
+
+
+def unserved_bedrooms(beds, baths, rooms):
+    """The bedrooms of a storey with no private bathroom of their own and no shared one.
+
+    Live re-verify 2026-12-09 (N1): a villa's upper floor had the master bedroom and
+    its en-suite, and bedrooms 2-4 with no bathroom they could reach; the review
+    passed «برنامج الفيلا وصلاحية السكن» because the floor had a bathroom."""
+    if shared_baths(baths, rooms):
+        return []
+    served = {id(b) for b in (private_bedroom(x, rooms) for x in baths) if b is not None}
+    served |= {id(r) for r in (_only_room(x, rooms) for x in baths) if r is not None and role(r) in BED_ROLES}
+    return [b for b in beds if id(b) not in served]
+
+
 def ensuite_bedroom_count(model):
     """Bedrooms with a private bathroom, over every occupied storey instance.
 
@@ -270,6 +311,11 @@ def _finding(code, severity, message, template=None, room=None):
     if template is not None and room is not None:
         out['room_ref'] = [template, room.get('id')]
     return out
+
+
+def _name(room):
+    name = room.get('name') if isinstance(room.get('name'), str) and room['name'].strip() else room.get('id')
+    return str(name).strip()[:60]
 
 
 def _label(template, room):
@@ -343,6 +389,16 @@ def check(building, brief, requirements, plot=None):
                 add(program is not None, _finding('VILLA_FLOOR_WITHOUT_BATHROOM', '', _label(t, beds[t][0])
                     + _floor_name(first[t]) + ' فيه ' + str(len(beds[t])) + ' من غرف النوم بلا أي حمام. أضف حمامًا '
                     'مشتركًا في هذا الدور أو حمامًا خاصًا لغرفة النوم الرئيسية.', t, beds[t][0]))
+                continue
+            left = unserved_bedrooms(beds[t], baths[t], rooms[t])
+            if left:
+                owners = list(dict.fromkeys(_name(r) for r in (_only_room(x, rooms[t]) for x in baths[t]) if r is not None))
+                add(program is not None, _finding('VILLA_FLOOR_WITHOUT_SHARED_BATHROOM', '', _label(t, left[0])
+                    + ''.join('و«' + _name(b) + '» ' for b in left[1:4]) + ('وغيرها ' if len(left) > 4 else '')
+                    + 'في ' + _floor_name(first[t]) + ' بلا حمام تصل إليه: '
+                    + ('حمام هذا الدور لا يُدخل إليه إلا من ' + ' أو '.join('«' + n + '»' for n in owners[:3])
+                       if owners else 'لا حمام في هذا الدور يُدخل إليه من الممر')
+                    + '. أضف حمامًا مشتركًا يُدخل إليه من الممر أو الصالة.', t, left[0]))
         guest = [b for b in baths[ground] if private_bedroom(b, rooms[ground]) is None]
         if not guest:
             # The confirmed bathroom count includes the guest WC (villa form).
@@ -399,6 +455,11 @@ def layout_findings(building, requirements, brief=None):
         for t in templates:
             if beds[t] and not baths[t]:
                 out.append({'code': 'VILLA_FLOOR_WITHOUT_BATHROOM', 'room_ref': [t, beds[t][0].get('id')]})
+            elif beds[t] and unserved_bedrooms(beds[t], baths[t], rooms[t]):
+                left = unserved_bedrooms(beds[t], baths[t], rooms[t])
+                out.append({'code': 'VILLA_FLOOR_WITHOUT_SHARED_BATHROOM', 'room_ref': [t, left[0].get('id')],
+                            'fix': 'a shared bathroom (role bathroom) entered from the corridor or hall of this '
+                                   'storey, for the bedrooms without their own'})
         if templates and not baths[templates[0]]:
             out.append({'code': 'VILLA_GUEST_WC_MISSING', 'template': templates[0],
                         'fix': 'guest WC (role bathroom) on the ground storey beside the majlis or the entrance'})

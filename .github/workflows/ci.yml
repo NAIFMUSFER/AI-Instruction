@@ -116,6 +116,8 @@ jobs:
                    tests/remediation/test_review_gates.py \
                    tests/remediation/test_launch_review_blockers.py \
                    tests/remediation/test_stair_behind_lift.py \
+                   tests/remediation/test_room_behind_a_wc.py \
+                   tests/remediation/test_corridor_reach.py \
                    tests/remediation/test_entrance_door.py \
                    tests/remediation/test_entrance_faces_street.py \
                    tests/remediation/test_entrance_side.py \

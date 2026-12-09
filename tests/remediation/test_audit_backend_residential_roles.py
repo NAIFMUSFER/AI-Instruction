@@ -29,13 +29,17 @@ def arabic(model, bedroom='غرفة نوم'):
     return model
 
 
-def simple(connected=True, translated=False):
+def simple(connected=True, translated=False, on_line=False):
+    """``connected=False`` puts the bedroom off the corridor's line (re-verify N2: a room
+    on it, across the corridor's end, is reached for free by lengthening the corridor,
+    test_corridor_reach), so the paid repair is what these tests exercise; ``on_line``
+    puts it 3 m past the corridor's end instead."""
     model = {'site': {'w': 20, 'd': 25}, 'floor_height': 3.2, 'wall_h': 3, 'wall_t': .2,
              'levels': [{'index': 0, 'template': 'g'}], 'floors': {'g': {'rooms': [
                  {'id': 'entry', 'role': 'entrance', 'name': 'المدخل', 'rect': [0, 0, 2, 2]},
                  {'id': 'hall', 'role': 'corridor', 'name': 'الممر', 'unit_id': 'one', 'rect': [2, 0, 2, 2]},
                  {'id': 'bed', 'role': 'bedroom', 'name': 'غرفة النوم', 'unit_id': 'one',
-                  'rect': [4 if connected else 7, 0, 2, 2]}]}}}
+                  'rect': [4, 0, 2, 2] if connected else [7, 0, 2, 2] if on_line else [7, 3, 2, 2]}]}}}
     return arabic(model) if translated else model
 
 
@@ -90,6 +94,29 @@ class ResidentialRoles(unittest.TestCase):
         self.assertEqual(raised.exception.code, 'PLAN_LAYOUT_INCOMPLETE')
         findings = json.loads(paid.call_args.args[0])['findings']
         self.assertIn('RESIDENTIAL_ACCESS_DISCONNECTED', [i['code'] for i in findings])
+        self.assertEqual(model, before)
+
+    def test_arabic_corridor_is_lengthened_to_a_bedroom_on_its_line_for_free(self):
+        # Re-verify N2: the free lengthening reads the corridor through its Arabic role too.
+        model = simple(connected=False, translated=True, on_line=True)
+        before = copy.deepcopy(model)
+        self.assertTrue(A.issues(R._canonical_room_roles(copy.deepcopy(model)), doors=False))
+        sent = []
+
+        def provider(text, **kw):
+            # The tiny bedroom's soft livability findings still buy their one repair; the
+            # access finding never rides on it.
+            sent.append(json.loads(text))
+            return json.dumps({'floors': sent[-1]['building']['floors']})
+
+        with patch.object(U, 'call_llm', side_effect=provider):
+            result = R.prepare_layout(model, 'فيلا', [], {'used': 2, 'limit': 6})
+        for request in sent:
+            self.assertNotIn('RESIDENTIAL_ACCESS_DISCONNECTED', [i['code'] for i in request['findings']])
+        rooms = {r['id']: r for r in result['floors']['g']['rooms']}
+        self.assertEqual(rooms['hall']['rect'], [2, 0, 5, 2])
+        self.assertEqual(rooms['bed']['rect'], [7, 0, 2, 2])
+        self.assertEqual(A.issues(result, doors=False), [])
         self.assertEqual(model, before)
 
     def test_arabic_repair_response_is_normalized_before_program_and_access(self):
