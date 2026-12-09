@@ -14,7 +14,7 @@ import {createStreetBand,sidewalkEye,statedStreets,streetBandLayout,streetNote} 
 // Launch round 4: the walks' one pace and one Esc (L4-5), the visitor's tap rule for a room's
 // card (room tap), and the clear size the card shows, as the visitor's card shows it.
 import {createTapTracker} from './tap-gesture.mjs';
-import {WALK_SPEED,walkEscape,walkHeading,viewLight,interiorTop} from './walk-rules.mjs';
+import {WALK_SPEED,walkEscape,walkHeading,walkEndHeading,WALK_END_VIEW,viewLight,interiorTop} from './walk-rules.mjs';
 import {clearRoomSize,roomCardLines} from '../core/room-dimensions.mjs';
 // Round 5: the sheets' north («ش» and its arrow) in the corner of every view from above.
 import {createNorthMarker,planNorthDeg} from '../render/north-marker.mjs';
@@ -556,6 +556,8 @@ export function walkAdvice(touch){
 function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,speed=WALK_SPEED,collide=null,ground=null,pick=null,ahead=null,sight=null,exit=null,onFrame,onRest}){
   const feet=start.clone(),keys=new Set(),stick={x:0,y:0,on:false},presses=new Map();
   let yaw=startYaw,pitch=0,vx=0,vz=0,turn=0,frame=0,last=0,drag=null,target=null,stuck=0,steps=0,frames=0,longest=0;
+  // face: the heading a tap-walk ends on, turned to smoothly (endTapWalk); ended: how the last one ended.
+  let face=null,ended=null;
   // support: the floor the feet stand on (found at every move); feet.y eases to it.
   let support=ground?ground(feet.x,feet.z,feet.y+.05):feet.y;feet.y=support;
   const standing=()=>({x:feet.x,y:support,z:feet.z});
@@ -590,19 +592,19 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     stick.x=dx*k;stick.y=dy*k;knob.style.left=(36+stick.x*36)+'px';knob.style.top=(36+stick.y*36)+'px';wake();
   };
   const stickEnd=event=>{catchUp(event,'pad');stick.x=stick.y=0;stick.on=false;knob.style.left=knob.style.top='36px';wake();};
-  const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);press('pad',event);stick.on=true;target=null;stickAt(event);armHint();};
+  const padDown=event=>{event.preventDefault();event.stopPropagation();pad.setPointerCapture?.(event.pointerId);press('pad',event);stick.on=true;target=null;face=null;stickAt(event);armHint();};
   const padMove=event=>{if(stick.on)stickAt(event);};
   pad.addEventListener('pointerdown',padDown);pad.addEventListener('pointermove',padMove);pad.addEventListener('pointerup',stickEnd);pad.addEventListener('pointercancel',stickEnd);
   const down=event=>{if(event.target!==canvas)return;drag={x:event.clientX,y:event.clientY,x0:event.clientX,y0:event.clientY,t:performance.now(),id:event.pointerId};canvas.setPointerCapture?.(event.pointerId);};
   const move=event=>{
     if(!drag||event.pointerId!==drag.id)return;
     yaw-=(event.clientX-drag.x)*.0055;pitch=clamp(pitch-(event.clientY-drag.y)*.0045,-1.2,1.2);drag.x=event.clientX;drag.y=event.clientY;
-    if(Math.hypot(drag.x-drag.x0,drag.y-drag.y0)>6){target=null;armHint();}wake();
+    if(Math.hypot(drag.x-drag.x0,drag.y-drag.y0)>6){target=null;face=null;armHint();}wake();
   };
   const up=event=>{
     if(!drag||event.pointerId!==drag.id)return;
     const tap=Math.hypot(event.clientX-drag.x0,event.clientY-drag.y0)<7&&performance.now()-drag.t<450;drag=null;
-    if(tap&&pick){const point=pick(event.clientX,event.clientY);if(point){target=aim(point);armHint();}}
+    if(tap&&pick){const point=pick(event.clientX,event.clientY);if(point){target=aim(point);face=null;armHint();}}
     wake();
   };
   const field=event=>event.target?.closest?.('input,select,textarea');
@@ -612,7 +614,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     // takes Esc first.
     if(exit&&walkEscape(event)){event.preventDefault();exit();return;}
     if(field(event)||!/^(Arrow(Up|Down|Left|Right)|Key[WASDQE]|Shift(Left|Right))$/.test(event.code))return;
-    if(!/^Shift/.test(event.code))event.preventDefault();if(!keys.has(event.code))press(event.code,event);keys.add(event.code);target=null;armHint();wake();
+    if(!/^Shift/.test(event.code))event.preventDefault();if(!keys.has(event.code))press(event.code,event);keys.add(event.code);target=null;face=null;armHint();wake();
   };
   const keyUp=event=>{if(keys.has(event.code))catchUp(event,event.code);keys.delete(event.code);wake();};
   const blur=()=>{keys.clear();stickEnd();};
@@ -624,6 +626,20 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     return ahead&&dist>1e-6?stopShort(feet,point,ahead(standing(),dx/dist,dz/dist,dist+WALL_GAP)):{x:point.x,z:point.z};
   }
   function place(){camera.position.set(feet.x,feet.y+eye,feet.z);camera.rotation.set(pitch,yaw,0,'YXZ');camera.updateMatrixWorld();}
+  // Audit FM-20 / FV-8: a tap-walk ends (at its point, or held up on the way) able to see. With
+  // less than WALK_END_CLEAR open straight ahead of the eye (a wall, glazing, a wardrobe: what
+  // `sight` sees, else `ahead`), it turns to the most open way (ui/walk-rules.mjs walkEndHeading),
+  // smoothly, at the pace a tap-walk turns (at once where the device asks for reduced motion).
+  function endTapWalk(){
+    target=null;stuck=0;
+    const look=sight||ahead;if(!look)return;
+    const at=standing(),open=heading=>look(at,-Math.sin(heading),-Math.cos(heading),WALK_END_VIEW);
+    const to=walkEndHeading(yaw,open),turned=Math.atan2(Math.sin(to-yaw),Math.cos(to-yaw));
+    ended={ahead:Math.round(Math.min(WALK_END_VIEW,open(yaw))*1000)/1000,from:yaw,to,turned};
+    if(to===yaw)return;
+    if(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches){yaw=to;turn=0;return;}
+    face=to;
+  }
   // A release is walked to its own time: a slow frame holds the page a second or more and
   // the event waits behind it. A press starts the walk when the page sees it (task #86): one
   // that went down while the page was busy started at its own time, and the first frame also
@@ -653,7 +669,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   function tick(now){
     frame=0;frames++;const settling=advance(now);
     place();onFrame();
-    if(keys.size||stick.on||drag||target||vx||vz||turn||settling)frame=requestAnimationFrame(tick);
+    if(keys.size||stick.on||drag||target||face!==null||vx||vz||turn||settling)frame=requestAnimationFrame(tick);
     else onRest();
   }
   function step(dt){
@@ -664,8 +680,12 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
     if(has('ArrowLeft')||has('KeyQ'))spin+=1;if(has('ArrowRight')||has('KeyE'))spin-=1;
     if(target){
       const dx=target.x-feet.x,dz=target.z-feet.z,dist=Math.hypot(dx,dz);
-      if(dist<.3)target=null;
+      if(dist<.3)endTapWalk();
       else{const delta=((Math.atan2(-dx,-dz)-yaw+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;spin=delta*2.4;forward=Math.min(1,dist/1.2)*Math.max(0,Math.cos(delta));}
+    }
+    if(!target&&face!==null){
+      const delta=Math.atan2(Math.sin(face-yaw),Math.cos(face-yaw));
+      if(Math.abs(delta)<.01){yaw=face;face=null;turn=0;spin=0;}else spin=delta*2.4;
     }
     forward=clamp(forward,-1,1);side=clamp(side,-1,1);spin=clamp(spin,-1,1);
     const run=has('ShiftLeft')||has('ShiftRight')?2.2:1,sin=Math.sin(yaw),cos=Math.cos(yaw);
@@ -677,7 +697,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
       const free={x:feet.x+vx*dt,z:feet.z+vz*dt},aim=sight?keepSight(standing(),free,yaw,sight):free;
       const to={x:aim.x,z:aim.z},next=collide?collide(standing(),to):{x:to.x,z:to.z,blocked:false};
       if(aim.blocked)next.blocked=true;
-      if(target&&next.blocked&&Math.hypot(next.x-feet.x,next.z-feet.z)<speed*dt*.25){if(++stuck>10)target=null;}else stuck=0;
+      if(target&&next.blocked&&Math.hypot(next.x-feet.x,next.z-feet.z)<speed*dt*.25){if(++stuck>10)endTapWalk();}else stuck=0;
       if(next.x!==feet.x||next.z!==feet.z){steps++;feet.x=next.x;feet.z=next.z;if(ground)support=ground(feet.x,feet.z,support);}
     }
     // The eye follows the floor smoothly (a riser is not a jolt) and rests 1.6 m above it.
@@ -688,7 +708,7 @@ function createWalker({camera,stage,canvas,start,yaw:startYaw=0,eye=WALK_EYE,spe
   place();
   return {
     get moving(){return Boolean(frame);},wake,
-    inspect:()=>({feet:feet.toArray(),floor:support,eye,yaw,pitch,speed,turned,moving:Boolean(frame),target:target?[target.x,target.z]:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
+    inspect:()=>({feet:feet.toArray(),floor:support,eye,yaw,pitch,speed,turned,moving:Boolean(frame),target:target?[target.x,target.z]:null,face,ended:ended?{...ended}:null,steps,frames,longestFrameS:Math.round(longest*1000)/1000,
       hint:{shown:!hint.hidden,device:hint.dataset.device,text:walkAdvice(touch).join(' · ')}}),
     stop(){
       if(frame)cancelAnimationFrame(frame);frame=0;
@@ -968,6 +988,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Device tier (render/realism.mjs): resolution, shadow map, AO and water motion.
   const tierFor=name=>realismTier({software,override:name,maxTextureSize:renderer.capabilities.maxTextureSize,webgl2:renderer.capabilities.isWebGL2});
   let tier=tierFor(options.quality),quality=qualityOf(tier),disposed=false,lost=false,frame=0,transition=null,selected=null,currentPreset='exterior',ao=null,still=null,realOn=true,walker=null,cardTimer=0,cardShown=0;
+  // The rooms' furniture (approvedStaging, furnishRooms after the first frames, below): shown or not
+  // («أثاث (للعرض)»), its pieces that stop a walker (as boxes), what hangs from a ceiling.
+  let staging=null,stagingOn=true,stagingSet=null,stagingPieces=[],stagingBoxes=[],stagingRows=[],stagingCeilings=[],stagingMs=null;
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality.pixelRatio));
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.85;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.localClippingEnabled=true;
@@ -1143,6 +1166,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   finishButton.type='button';finishButton.hidden=!finish.available;finishButton.setAttribute('aria-pressed','false');
   const gridButton=element('button','شبكة القياس',moreBody);gridButton.type='button';gridButton.setAttribute('aria-pressed','false');
   const landscapeButton=element('button',plotWall.length?'نباتات وسور (للعرض)':'نباتات (للعرض)',moreBody);landscapeButton.type='button';landscapeButton.setAttribute('aria-pressed','true');landscapeButton.hidden=!dressed;
+  // «أثاث (للعرض)», as «نباتات (للعرض)» beside it and on the designer's model: offered once the
+  // rooms are furnished (furnishRooms), the furniture shown or hidden.
+  const furnitureButton=element('button','أثاث (للعرض)',moreBody);furnitureButton.type='button';furnitureButton.setAttribute('aria-pressed','true');furnitureButton.hidden=true;
   const qualityButton=element('button','الجودة: '+quality.name,moreBody);qualityButton.type='button';
   // On a phone the room names pile over the model, so they start hidden there.
   const phone=globalThis.matchMedia?.('(max-width: 600px)')?.matches===true;
@@ -1171,6 +1197,8 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(detail)element('span',detail,inspector);inspector.hidden=false;return inspector;
   }
   const hint=element('p','',shell,'av-help');
+  // What the furniture is, under the view while it is shown (as on the designer's model).
+  const furnitureNote=element('p','',shell,'av-furniture-note');furnitureNote.style.cssText='margin:0;padding:6px 12px;font-size:12px;opacity:.85';furnitureNote.hidden=true;
   const hintText=()=>{hint.textContent=walker?walkAdvice(touchFirst()).join(' · '):'اسحب للتدوير · إصبعان للتقريب والتحريك'+(gridOn?' · مربع الشبكة = '+gridCell+' م':'');};hintText();
   const disclosure=element('details',null,shell,'av-evidence');element('summary','حدود العرض',disclosure);
   element('p','الأبعاد من الملف المعتمد. الخامات والإضاءة والسماء وأسماء الغرف وشخصا المقياس للعرض فقط ولا تدخل في التصدير. الملف لا يحدد الشمال، فالظلال ليست دراسة شمسية.',disclosure);
@@ -1181,7 +1209,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const refineNote=element('p','',disclosure);refineNote.dataset.acsRefineNote='1';
   const refineText=()=>{refineNote.textContent=(tier.refine?'عند توقف الحركة تتحسّن الصورة تدريجيًا في مكانها (ظلال ناعمة وإضاءة سماء أدق) على جهازك دون أي تكلفة، وتعود للعرض السريع فور الحركة.'
     :'بالجودة الاقتصادية تبقى الصورة كما رُسمت عند توقف الحركة، دون تحسين تدريجي للظلال والإضاءة، وقد تُرسم أثناء الحركة بدقة أقل وبلا ظلال. لصورة أنعم اختر جودة أعلى من «خيارات العرض» إن احتمل جهازك.')
-    +' «تجوّل» يمنع المرور عبر الجدران والنوافذ والأثاث المعتمد فقط (والنباتات والسور حين تظهر)؛ الأبواب تُعرض مفتوحة أثناء التجوّل للعرض فقط، واتصال الدرج غير متحقق. وفي المنظر الداخلي والتجوّل يظهر فوق كل غرفة سقفٌ محايد للعرض فقط، ونقاط الإنارة ألواحٌ بيضاء مضيئة ملاصقة له.';};
+    +' «تجوّل» يمنع المرور عبر الجدران والنوافذ والأثاث المعتمد فقط (والنباتات والسور والأثاث المعروض حين تظهر)؛ الأبواب تُعرض مفتوحة أثناء التجوّل للعرض فقط، واتصال الدرج غير متحقق. وفي المنظر الداخلي والتجوّل يظهر فوق كل غرفة سقفٌ محايد للعرض فقط، ونقاط الإنارة ألواحٌ بيضاء مضيئة ملاصقة له.';};
   refineText();
   if(walls.available)element('p','«تشطيب معماري افتراضي» يُطبَّق على الجدران التي لم تُحدَّد خامتها؛ اختر «ألوان الملف المصدر» لرؤية الألوان الأصلية.',disclosure);
   if(roofLevels.size)element('p','السطح جزء من النسخة المعتمدة وغير مشغول؛ الحواجز الظاهرة هي الموجودة في الملف فقط.',disclosure);
@@ -1251,7 +1279,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     const way=entranceDoor();if(way&&way.n.dot(albumFront)>.5)return way.mesh;
     return meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='DOOR'&&onSide(mesh,albumFront)).sort((a,b)=>new THREE.Box3().setFromObject(a).min.y-new THREE.Box3().setFromObject(b).min.y)[0]||null;
   };
-  attachAlbumViews(container,{camera,render,scene:()=>({built,front:albumFront,ground:built.min.y,fov:43,obstacles,
+  attachAlbumViews(container,{camera,render,scene:()=>({built,front:albumFront,ground:built.min.y,fov:43,obstacles:obstacles.concat(stagedObstacles()),
     door:(entrance=>entrance?new THREE.Box3().setFromObject(entrance):null)(albumDoor()),
     gate:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='gate').map(mesh=>new THREE.Box3().setFromObject(mesh)).sort((a,b)=>b.getCenter(new THREE.Vector3()).dot(front)-a.getCenter(new THREE.Vector3()).dot(front))[0]||null,
     pools:meshes.filter(mesh=>mesh.userData.acsSiteFeature?.kind==='pool').map(mesh=>new THREE.Box3().setFromObject(mesh)),
@@ -1338,14 +1366,14 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(selected){const identity=selected.userData.acsViewerIdentity;const match=roomBounds.get(identity.level+'|'+identity.room);if(match)return match;}
     return [...roomBounds.values()].filter(row=>floors.value==='all'?!isRoofRow(row):row.identity.level===Number(floors.value)).sort((a,b)=>{const x=a.box.getSize(new THREE.Vector3()),y=b.box.getSize(new THREE.Vector3());return y.x*y.z-x.x*x.z;})[0];
   }
-  // The view's dressing, after setVisibility: the planting's switch and, while
-  // walking, no scale figures and the roof over the rooms (the assumed one too:
-  // inside, a room keeps its ceiling).
+  // The view's dressing, after setVisibility: the planting's switch, the furniture
+  // (stageShown) and, while walking, no scale figures and the roof over the rooms (the
+  // assumed one too: inside, a room keeps its ceiling).
   function dress(){
     landscape.group.visible=landscapeOn&&landscapeReady;telemetry.presentation.landscape.shown=landscapeOn&&dressed&&landscapeReady;
     const inside=Boolean(walker)||currentPreset==='interior',storey=floors.value==='all'?null:Number(floors.value);
     for(const layer of ceilingLayers)layer.visible=inside&&(storey===null||layer.userData.level===storey);
-    telemetry.presentation.ceilingShown=ceilingLayers.some(layer=>layer.visible);renderer.shadowMap.needsUpdate=true;
+    telemetry.presentation.ceilingShown=ceilingLayers.some(layer=>layer.visible);renderer.shadowMap.needsUpdate=true;stageShown();
     // Walking, the doors stand open: their leaves turned, the handle, rail and outline drawn on the closed leaf gone.
     const open=Boolean(walker)&&currentPreset==='walk';swingDoors(open);telemetry.presentation.doorsOpen=open?leaves.length:0;
     if(open){for(const item of detailObjects)if(item.group==='leaf')item.object.visible=false;for(const line of edgeLines.values())if(line.userData.leaf)line.visible=false;}
@@ -1360,7 +1388,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     p.visibleRoofMeshCount=meshes.filter(mesh=>mesh.visible&&roofLevels.has(mesh.userData.acsViewerIdentity.level)).length;
     p.roofShown=p.assumedRoofShown||p.visibleRoofMeshCount>0;
     if(!roofNote.hidden)roofNote.textContent=p.assumedRoofShown?'سقف افتراضي للعرض فقط':'السقف غير موجود في الملف المعتمد';
-    renderer.shadowMap.needsUpdate=true;
+    stageShown();renderer.shadowMap.needsUpdate=true;
   }
   // The way in (wayIn above): of the entrance storey's door meshes, the outside door
   // of the entrance room (المدخل) on the street side, else the one most to the front.
@@ -1394,7 +1422,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       .concat(stairFloors.map(mesh=>({box:mesh.userData.acsBox,water:false})));
     const fallback=ground.position.y,reach=extent*2.5,groundAt=(x,z,feet)=>groundUnder(x,z,feet,under,fallback);
     const floorAt=(x,z,feet)=>footing((px,pz,f)=>groundAt(px,pz,f).y,x,z,feet);
-    const body=feet=>(landscapeOn&&landscapeReady?fixed.concat(planting):fixed).filter(b=>b.max.y>feet+.3&&b.min.y<feet+1.75);
+    // The furniture shown stops a walker too (as on the designer's model and the tour): its
+    // pieces taller than 25 cm, as boxes (stagingBoxes), read at each step (it may come mid-walk).
+    const body=feet=>(landscapeOn&&landscapeReady?fixed.concat(planting):fixed).concat(staging&&stagingOn?stagingBoxes:[]).filter(b=>b.max.y>feet+.3&&b.min.y<feet+1.75);
     const away=(x,z,feet)=>groundAt(x,z,feet).water||Math.hypot(x-center.x,z-center.z)>reach;
     // Inside the plot when there is one (the walk starts on the owner's land).
     const clearAt=(x,z,feet)=>(!plot||x>plot[0]+.5&&x<plot[2]-.5&&z>plot[1]+.5&&z<plot[3]-.5)&&!away(x,z,feet)&&!body(feet).some(b=>x+.28>b.min.x&&x-.28<b.max.x&&z+.28>b.min.z&&z-.28<b.max.z);
@@ -1424,7 +1454,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
       sight:(feet,dx,dz,far)=>boxAhead(feet.x,feet.z,dx,dz,body(feet.y).filter(b=>b.max.y>feet.y+WALK_EYE),far),exit:()=>stopWalk(),
       onFrame:()=>paint(software||slowDevice||measuredMs>45),onRest:()=>render()});
     walkButton.textContent='إنهاء التجول';walkButton.setAttribute('aria-pressed','true');hintText();dress();
-    telemetry.presentation.walkColliders=fixed.length+plotWall.length;telemetry.presentation.walkStairParts=stairFloors.length;telemetry.presentation.walkDoor=door?door.mesh.userData.acsViewerIdentity.name:null;render();
+    telemetry.presentation.walkColliders=fixed.length+plotWall.length;telemetry.presentation.walkStaged=Boolean(staging&&stagingOn)?stagingBoxes.length:0;telemetry.presentation.walkStairParts=stairFloors.length;telemetry.presentation.walkDoor=door?door.mesh.userData.acsViewerIdentity.name:null;render();
   }
   function stopWalk(next='exterior'){
     if(!walker)return;walker.stop();walker=null;
@@ -1439,6 +1469,15 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   function pickGround(clientX,clientY){
     const rect=canvas.getBoundingClientRect();pointer.set((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);
     const hit=ray.intersectObjects([ground,...meshes.filter(mesh=>mesh.visible&&!['LIGHT','DOOR'].includes(mesh.userData.acsViewerIdentity.kind))],false)[0];
+    // A staged piece in front of it is no floor (a bed, a table top: the tap walks nowhere);
+    // a rug lies on one, and the floor under it is walked to.
+    const staged=stagedHit(ray);
+    if(staged&&(!hit||staged.distance<hit.distance)){
+      const standing=walker?walker.inspect().floor:camera.position.y-WALK_EYE;
+      if(staged.point.y>standing+.1)return null;
+      const up=staged.face?.normal?.clone().transformDirection(staged.object.matrixWorld);
+      return up&&up.y>=.6?staged.point:null;
+    }
     if(!hit)return null;
     // A stair's tread or landing is a floor: a tap on one walks up (or down) to it.
     const kind=hit.object===ground?'SITE':hit.object.userData.acsViewerIdentity.kind;
@@ -1451,9 +1490,87 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   telemetry.sight=(from,to)=>{
     const a=new THREE.Vector3(...from),d=new THREE.Vector3(...to).sub(a),far=d.length();
     const caster=new THREE.Raycaster(a,d.normalize(),0,far+.002);
-    const hit=caster.intersectObjects([...meshes.filter(mesh=>mesh.visible&&mesh.userData.acsViewerIdentity.kind!=='LIGHT'),...ceilingLayers.filter(layer=>layer.visible)],false)[0];
-    return hit?(hit.object.userData.acsCeiling?'ceiling':hit.object.userData.acsViewerIdentity.name):null;
+    const model=caster.intersectObjects([...meshes.filter(mesh=>mesh.visible&&mesh.userData.acsViewerIdentity.kind!=='LIGHT'),...ceilingLayers.filter(layer=>layer.visible)],false)[0];
+    const staged=stagedHit(caster),hit=staged&&(!model||staged.distance<model.distance)?staged:model;
+    return hit?(hit===staged?hit.object.name:hit.object.userData.acsCeiling?'ceiling':hit.object.userData.acsViewerIdentity.name):null;
   };
+  // Launch audit (the approved model furnished): its rooms were empty while the designer's model
+  // and the visitor's tour are furnished. The version's own model (building JSON), which the page
+  // hands over only when asked (options.loadBuilding, after the first frames: the model never
+  // waits on it), furnishes them as the designer's model is furnished (approvedStaging), each room
+  // on the file's own floor and under its own ceiling. Presentation only: in the scene beside the
+  // approved meshes, never in `meshes` (never tapped, selected, counted, hashed, compared or
+  // exported), never in a download or a measure. A fault, or another version chosen meanwhile,
+  // leaves the rooms as the file draws them.
+  function furnishRooms(building,models=null){
+    if(!(models instanceof Map))models=null;   // only furnitureFor's pieces replace the drawn set
+    if(disposed||lost||!current()||(staging&&!models)||(models&&!stagingSet))return;
+    const began=performance.now();
+    let made=null,set=stagingSet,detail=1;
+    try{
+      if(!set){
+        const probe=new THREE.Raycaster(),from=new THREE.Vector3(),down=new THREE.Vector3(0,-1,0),normal=new THREE.Vector3();
+        const slabs=meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='FLOOR'),over=[...slabs,...meshes.filter(mesh=>mesh.userData.acsViewerIdentity.kind==='ROOF'),...ceilingLayers];
+        // The file's floor under a room (its top face), and the first ceiling, slab or roof over it.
+        const floorAt=(x,z,y)=>{probe.set(from.set(x,y+1.5,z),down);probe.far=6;for(const hit of probe.intersectObjects(slabs,false))if(hit.face&&normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y>.5)return hit.point.y;return null;};
+        const ceilingAt=(x,z,y)=>{probe.set(from.set(x,y+1.5,z),up);probe.far=30;const hit=probe.intersectObjects(over,false)[0];return hit?hit.point.y:null;};
+        set=approvedStaging(building,{floorAt,ceilingAt,built:[built.min.x,built.min.z,built.max.x,built.max.z]});
+        if(!set.rooms.length)return;
+      }
+      // A house-sized set is built in full on every device, as on the tour; a larger one lighter.
+      const count=set.rooms.reduce((n,r)=>n+r.items.length,0);detail=count<=320?1:.5;
+      made=createStaging(set,{seed:seedOf(building?.meta?.name||''),detail,clippingPlanes:clipPlanes,name:'PQ_APPROVED_STAGING',models});
+      made.illustrative=set.illustrative;
+      if(models&&!made.stats.pieces){made.dispose();return;}
+    }catch(error){made?.dispose();console.warn('ACS staging skipped:',error?.message||error);return;}
+    const show=()=>{
+      if(disposed||lost||!current()||(models&&!staging)){made.dispose();return;}
+      // the real pieces take the drawn set's place: the same items, the same colliders
+      const before=staging;before?.dispose();
+      staging=made;stagingSet=set;if(!before)stagingMs=Math.round(performance.now()-began);
+      scene.add(staging.group);
+      stagingCeilings=[];staging.group.traverse(object=>{if(object.isMesh&&object.userData.ceiling)stagingCeilings.push(object);});
+      // What stops a walker and what the interior view keeps clear of: pieces taller than 25 cm.
+      stagingPieces=staging.colliders.filter(c=>c.maxY-c.minY>.25);
+      stagingRows=stagingPieces.map(c=>({level:Number(String(c.floor).slice(1)),kind:c.kind,box:new THREE.Box3(new THREE.Vector3(c.minX,c.minY,c.minZ),new THREE.Vector3(c.maxX,c.maxY,c.maxZ))}));
+      stagingBoxes=stagingRows.map(row=>row.box);
+      if(!before){
+        furnitureNote.textContent=staging.illustrative?'الأثاث والمعدات والرفوف المعروضة للتوضيح فقط: ليست من النسخة المعتمدة ولا تدخل في ملفاتها ولا في التصدير، ولا تمثل سعة تخزين.'
+          :'الأثاث المعروض للتوضيح فقط: ليس من النسخة المعتمدة ولا يدخل في ملفاتها ولا في التصدير.';
+        furnitureButton.hidden=false;
+      }
+      stageShown();render();
+      // then the real pieces, as on the tour: fetched after the first frames, built in place
+      if(!before)furnitureFor(set,{detail}).then(found=>{if(found.size&&!disposed&&current())furnishRooms(building,found);},()=>{});
+    };
+    // Its shaders are prepared before the frame that first draws it, as on the designer's model.
+    let ready=null;
+    try{
+      if(typeof renderer.compileAsync==='function'&&renderer.extensions?.has?.('KHR_parallel_shader_compile'))ready=renderer.compileAsync(made.group,camera,scene);
+      else if(typeof renderer.compile==='function')renderer.compile(made.group,camera,scene);
+    }catch{ready=null;}
+    if(ready&&typeof ready.then==='function')ready.then(show,show);else show();
+  }
+  // The furniture with the storeys it stands on (the floor chosen, or all), and what hangs from a
+  // ceiling only under a ceiling drawn: the viewer's own (inside), a storey above it, or the roof.
+  function stageShown(){
+    if(!staging)return;
+    const floor=floors.value==='all'?null:Number(floors.value),top=storeyLevels.length?Math.max(...storeyLevels):null;
+    staging.group.visible=stagingOn;furnitureNote.hidden=!stagingOn;
+    for(const storey of staging.group.children)storey.visible=floor===null||storey.userData.floor==='F'+floor;
+    for(const mesh of stagingCeilings){
+      const level=Number(String(mesh.parent?.userData.floor||'').slice(1));
+      mesh.visible=ceilingLayers.some(layer=>layer.visible&&layer.userData.level===level)||(floor===null&&(level<top||telemetry.presentation.roofShown===true));
+    }
+    renderer.shadowMap.needsUpdate=true;
+  }
+  // The furniture shown, as the interior view and the album keep clear of it ({level,box}).
+  function stagedObstacles(){return staging&&stagingOn?stagingRows:[];}
+  // The first staged part shown along a ray (a hidden storey, a pool of light off, are not).
+  function stagedHit(caster){
+    if(!staging||!staging.group.visible)return null;
+    return caster.intersectObject(staging.group,true).find(row=>{for(let o=row.object;o;o=o.parent)if(o.visible===false)return false;return true;})||null;
+  }
   function setVisibility(){
     const floor=floors.value==='all'?null:Number(floors.value);
     const roofVisible=roofOn&&!['aerial','cutaway'].includes(currentPreset);
@@ -1492,7 +1609,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     if(name==='interior'){
       const room=chosenRoom();if(!room){showInfo('لم يُحدّد الملف فراغًا صالحًا لكاميرا داخلية.','اختر عنصرًا أو استخدم القص.');return;}
       framedBounds=null;const r=room.box.clone();r.max.y=interiorTop(r.min.y,r.max.y,levels.get(room.identity.level)?.max.y);const rs=r.getSize(new THREE.Vector3());target=r.getCenter(new THREE.Vector3());target.y=r.min.y+Math.min(1.45,Math.max(.2,rs.y*.5));
-      const eye=r.min.y+Math.min(1.6,Math.max(.25,rs.y*.6)),inside=obstacles.filter(row=>row.level===room.identity.level&&row.box.intersectsBox(r));
+      const eye=r.min.y+Math.min(1.6,Math.max(.25,rs.y*.6)),inside=obstacles.concat(stagedObstacles()).filter(row=>row.level===room.identity.level&&row.box.intersectsBox(r));
       let best=null;
       for(const [fx,fz]of [[.16,.16],[.84,.16],[.16,.84],[.84,.84],[.5,.16],[.5,.84],[.16,.5],[.84,.5]]){
         const spot=new THREE.Vector3(r.min.x+rs.x*fx,eye,r.min.z+rs.z*fz),clear=inside.reduce((nearest,row)=>Math.min(nearest,row.box.distanceToPoint(spot)),Infinity);
@@ -1656,8 +1773,9 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     onEnd:state=>{controls.enabled=true;telemetry.presentation.realism.still=state;applySun(sunHour,false);renderer.shadowMap.needsUpdate=true;render();}});
   stillButton.addEventListener('click',()=>{if(!still.active)still.start(options.still);});
   labelButton.addEventListener('click',()=>{labelsOn=!labelsOn;labelButton.setAttribute('aria-pressed',String(labelsOn));render();});
+  furnitureButton.addEventListener('click',()=>{stagingOn=!stagingOn;furnitureButton.setAttribute('aria-pressed',String(stagingOn));stageShown();render();});
   function dispose(){
-    if(disposed)return;disposed=true;clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();street?.dispose();contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
+    if(disposed)return;disposed=true;clearTimeout(cardTimer);stopWalk(null);stopTour();stopMotion();motion.cancel();refiner.dispose();unbindRefine();landscape.dispose();street?.dispose();staging?.dispose();staging=null;contactLayers.forEach(layer=>layer.userData.dispose());ceilingLayers[0]?.material.dispose();preview.dispose();observer.disconnect();controls.dispose();document.removeEventListener('visibilitychange',visibility);
     if(current())options.onSelectObject?.(null);
     canvas.removeEventListener('pointerdown',pointerDown);taps.destroy();roomCard.dispose();canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
@@ -1670,9 +1788,23 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     landscape.group.visible=true;const compiled=renderer.compileAsync?renderer.compileAsync(landscape.group,camera,scene):Promise.resolve();landscape.group.visible=false;
     compiled.catch(()=>{}).then(()=>requestAnimationFrame(()=>{if(disposed||lost)return;landscapeReady=true;dress();renderer.shadowMap.needsUpdate=true;render();}));
   }
+  // The rooms' furniture after the model's first frames, when the browser is idle: the version's
+  // own model is asked for only now (options.loadBuilding); none, or a fault, and no furniture.
+  if(typeof options.loadBuilding==='function')requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(disposed||lost||!current())return;
+    Promise.resolve().then(()=>options.loadBuilding()).then(building=>{
+      if(!building||typeof building!=='object'||disposed||lost||!current())return;
+      // Called with the model only: an idle callback is handed an IdleDeadline, which is not a set of pieces.
+      if(typeof globalThis.requestIdleCallback==='function')globalThis.requestIdleCallback(()=>furnishRooms(building),{timeout:1200});else setTimeout(()=>furnishRooms(building),160);
+    },()=>{});
+  }));
   // This is telemetry, not an FPS/GPU-completion benchmark. First software frames
   // can be slow; the user can choose economy without dropping canonical meshes.
   telemetry.inspect=()=>({...telemetry,inspect:undefined,roomCard:roomCard.shown?{...roomCard.shown}:null,
+    staging:staging?{on:stagingOn,shown:staging.group.visible,items:staging.stats.items,pieces:staging.stats.pieces||0,meshes:staging.stats.meshes,triangles:staging.stats.triangles,builtMs:stagingMs,
+      illustrative:Boolean(staging.illustrative),rooms:stagingSet?.rooms.length||0,colliders:stagingPieces.length,button:!furnitureButton.hidden,pressed:furnitureButton.getAttribute('aria-pressed')==='true',note:furnitureNote.hidden?null:furnitureNote.textContent,
+      storeys:staging.group.children.map(storey=>({floor:storey.userData.floor,shown:storey.visible})),ceilingItems:stagingCeilings.length,ceilingShown:stagingCeilings.filter(mesh=>mesh.visible).length,
+      boxes:stagingPieces.map(c=>({kind:c.kind,floor:c.floor,box:[c.minX,c.minY,c.minZ,c.maxX,c.maxY,c.maxZ].map(v=>Math.round(v*1000)/1000)}))}:null,
     lightFixture:lights.length?(material=>({count:lights.length,color:'#'+material.color.getHexString(),emissive:'#'+(material.emissive?.getHexString()||'000000'),glow:material.emissiveIntensity??0,realism:material.userData.acsRealism||null,
       box:(box=>[box.min.toArray(),box.max.toArray()])(new THREE.Box3().setFromObject(lights[0])),level:lights[0].userData.acsViewerIdentity.level}))(lights[0].material):null,walk:walker?{active:true,...walker.inspect()}:{active:false},refine:refiner.inspect(),plants:{palms:plants.palms.map(p=>[p.x,p.z]),trees:plants.trees.map(p=>[p.x,p.z]),shrubs:plants.shrubs.map(p=>[p.x,p.z,p.size])},camera:camera.position.toArray(),target:controls.target.toArray(),visibleMeshCount:meshes.filter(mesh=>mesh.visible).length,view:currentPreset,framedBounds:framedBounds?{min:framedBounds.min.toArray(),max:framedBounds.max.toArray()}:null,aspect:camera.aspect,fov:camera.fov});
   return dispose;
@@ -1889,6 +2021,26 @@ export function designerStaging(building,{floorAt=null,ceilingAt=null}={}){
     if(items.length)rooms.push({...entry,room:{...room,y,h},items});
   }
   return {...plan,rooms,illustrative:rooms.some(r=>r.items.some(i=>i.illustrative)),site:[]};
+}
+// The approved model's rooms furnished as the designer's model's are (designerStaging: the
+// tour's rules, each room on the model's floor and under its ceiling), from the version's own
+// model (building JSON), less what the approved file already draws or the viewer already shows:
+//  - the design's own light points (the file has a fitting at each: «given» lights), and a
+//    room with its own pieces (objects, furniture, racks, stations) is left as the file draws it;
+//  - no laid floor (the file's floors and «تشطيب أرضية افتراضي» stay what is seen) and no
+//    ceiling (the viewer has its own over every room);
+//  - only rooms that lie on the model (built: [x0,z0,x1,z1] in plan, the file's x and z are the
+//    plan's), so another version's model never furnishes this one.
+// Presentation only: nothing here is the approved version.
+export function approvedStaging(building,{floorAt=null,ceilingAt=null,built=null}={}){
+  const set=designerStaging(building,{floorAt,ceilingAt}),rooms=[];
+  const over=room=>!built||room.x>=built[0]-.5&&room.z>=built[1]-.5&&room.x+room.w<=built[2]+.5&&room.z+room.d<=built[3]+.5;
+  for(const entry of set.rooms){
+    if(!over(entry.room))continue;
+    const items=entry.items.filter(item=>!item.given&&!item.finish);
+    if(items.length)rooms.push({...entry,items});
+  }
+  return {...set,rooms,illustrative:rooms.some(r=>r.items.some(i=>i.illustrative))};
 }
 function isIn(object,root){for(let o=object;o;o=o.parent)if(o===root)return true;return false;}
 // Whether a walker whose feet are at `feet` may step from `from` to (x,z) past the staged

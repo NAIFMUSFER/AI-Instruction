@@ -636,3 +636,13 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-street .cw-street-width{margin:0;font-size:13px;font-weight:500;min-width:0}
 #designWorkspace .cw-street .cw-street-width input{margin-top:4px;min-height:48px}
 @media(max-width:820px){#designWorkspace .cw-streets{grid-template-columns:minmax(0,1fr)}}
+/* Launch goal «الكلام» (2026-12-09): the microphone button under a text box (ui/voice-input.mjs). */
+#designWorkspace .acs-voice-row{display:flex;justify-content:flex-start;margin:6px 0 0}
+#designWorkspace .acs-voice-button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border:1px solid var(--cw-line-strong);border-radius:999px;background:var(--cw-surface);color:var(--cw-text);font:inherit;font-size:15px;cursor:pointer}
+#designWorkspace .acs-voice-button:hover{border-color:var(--cw-accent)}
+#designWorkspace .acs-voice-button:focus-visible{outline:3px solid var(--cw-focus);outline-offset:2px}
+#designWorkspace .acs-voice-button.is-listening{background:var(--cw-accent);border-color:var(--cw-accent);color:var(--cw-accent-ink)}
+#designWorkspace .acs-voice-icon{font-size:18px;line-height:1}
+#designWorkspace .acs-voice-note{margin:6px 0 0;font-size:14px;color:var(--cw-muted)}
+@media(prefers-reduced-motion:no-preference){#designWorkspace .acs-voice-button.is-listening .acs-voice-icon{animation:acs-voice-pulse 1.2s ease-in-out infinite}}
+@keyframes acs-voice-pulse{50%{opacity:.45}}

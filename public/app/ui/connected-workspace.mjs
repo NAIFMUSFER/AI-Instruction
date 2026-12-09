@@ -11,6 +11,7 @@ import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
+import {attachVoiceInput} from './voice-input.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -1675,7 +1676,8 @@ function designerFirst(on){
   const card=$('cwDesigner'),quick=$('cwQuickToggle'),brief=$('cwBrief');
   if(!card||!quick||!brief||!root?.classList)return;   // not mounted (yet)
   root.classList.toggle('cw-designer-first',on);
-  const under=$('cwBriefCount')||brief;   // the card under the description and its length
+  // the card under the description, its length and its microphone (when the browser offers one)
+  const under=$('cwBriefVoiceNote')||$('cwBriefCount')||brief;
   if(on&&card.previousElementSibling!==under){under.after(card);card.after(quick);}
   if(!on&&card.parentElement===brief.parentElement){$('cwBriefForm').after(card);card.after(quick);root.classList.remove('cw-quick-open');}
   quick.hidden=!on;quickOpen(root.classList.contains('cw-quick-open'));
@@ -2448,6 +2450,22 @@ function bytes64(str){
   for(let i=0;i<binary.length;i++)out[i]=binary.charCodeAt(i);
   return out;
 }
+// Launch audit (the approved model furnished): the approved version's own model (building JSON,
+// the «model» file: the version's canonical model, checked against its receipt as every file is),
+// which the 3D viewer furnishes its rooms from. Asked for by the viewer only after its first
+// frames (options.loadBuilding), so the model never waits on it; null when it does not come, is
+// not this version's, cannot be read, or the member has moved on meanwhile: no furniture then.
+async function approvedBuilding(revisionId,revision,current){
+  try{
+    const data=await api({action:'artifact',format:'model',revision_id:revisionId});
+    if(!current())return null;
+    const bytes=bytes64(data.data_base64);
+    await verifyArtifactDelivery(data,bytes,'model',revision,null);
+    if(!current())return null;
+    const building=JSON.parse(new TextDecoder().decode(bytes));
+    return building&&typeof building==='object'&&Array.isArray(building.levels)&&building.floors&&typeof building.floors==='object'?building:null;
+  }catch(error){return null;}
+}
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
 // («كل الأدوار»): the SVG stacks the sheets, the DXF puts each floor on its own
 // L0-/L1- layers. The single-floor file of the floor on screen stays as it was.
@@ -2482,9 +2500,12 @@ async function exportFile(format, display=false, allLevels=false){
     // planNorthDeg: the sheets' north (round 5), for the marker in the views from above;
     // stillName: its picture «ACS-<project>-V7-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
     const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});
+    const revision=packet.revision;
     const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,
       // the plot rules of this revision (current() holds it): the street is drawn only where they state one
       plotRules:state?.plot_rules,
+      // the version's own model, for its rooms' furniture (presentation only), when the viewer asks
+      loadBuilding:()=>approvedBuilding(revisionId,revision,current),
       onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
       onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
     try{
@@ -2843,6 +2864,10 @@ function mount(){
     const data=await api({action:'approve',expected_head:state.head,confirmed:true,acknowledge_concept_only:true,...(transcribed?{acknowledge_transcription:true}:{}),
       ...(acked?{[grader.verdict==='rejected'?'acknowledge_grader_rejected':'acknowledge_grader_unfinished']:true}:{})},true);await renderState(data);step(4,{record:true});status(transcribed?TRANSCRIPTION.approved:'اعتُمد المخطط. اعرض المجسّم أو نزّل ملفاته.');}));
   $('cwLock').addEventListener('click',()=>run(async()=>{const data=await api({action:'set_room_lock',expected_head:state.head,room_ref:[selected.source.template,selected.source.room_id],locked:$('cwLock').dataset.locked!=='true'},true);await renderState(data);status('حُفظ القفل في نسخة جديدة.');}));
+  // Launch goal «الكلام» (2026-12-09): speak instead of typing, in the description (under its
+  // length) and in the written edit. The browser writes the words into the box; nothing is sent
+  // until the owner presses send.
+  attachVoiceInput($('cwBrief'),{after:$('cwBriefCount')});attachVoiceInput($('cwChat'));
   $('cwChat').addEventListener('input',()=>{chatAskSkip=false;hideChatAsk();});
   $('cwChatForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
     if(pendingJob)throw new Error('تابع المهمة الحالية أولًا.');

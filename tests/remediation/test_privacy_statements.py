@@ -133,5 +133,36 @@ class DesignerAccounts(unittest.TestCase):
             self.assertFalse(DW.enabled("anyone"), "empty: nobody")
 
 
+class SpeakingInsteadOfTyping(unittest.TestCase):
+    """Launch goal «الكلام» (2026-12-09): the page names the button the workspace draws,
+    says the browser's service turns the voice into text, and the module sends nothing."""
+
+    VOICE = (ROOT / "public/app/ui/voice-input.mjs").read_text(encoding="utf-8")
+    NETLIFY = (ROOT / "netlify.toml").read_text(encoding="utf-8")
+
+    def words(self, key):
+        found = re.search(key + r": '([^']+)'", self.VOICE)
+        self.assertIsNotNone(found, key)
+        return found.group(1)
+
+    def test_the_page_names_the_buttons_the_module_draws(self):
+        start, stop = self.words("start"), self.words("stop")
+        self.assertIn("عند ضغطك «%s»" % start, plain(ARABIC))
+        self.assertIn("حين تضغط «%s»" % stop, plain(ARABIC))
+        self.assertIn("When you press “%s”" % start, plain(ENGLISH))
+        self.assertIn("when you press “%s”" % stop, plain(ENGLISH))
+
+    def test_the_voice_never_reaches_acs(self):
+        self.assertIn("لا يصل صوتك إلى ACS", plain(ARABIC))
+        self.assertIn("Your voice never reaches ACS", plain(ENGLISH))
+        for call in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket"):
+            self.assertNotIn(call, self.VOICE)
+
+    def test_the_microphone_is_allowed_to_this_site_only(self):
+        policy = re.search(r'Permissions-Policy\s*=\s*"([^"]+)"', self.NETLIFY).group(1)
+        self.assertIn("microphone=(self)", policy)
+        self.assertIn("attachVoiceInput($('cwBrief'),{after:$('cwBriefCount')});attachVoiceInput($('cwChat'));", WORKSPACE_UI)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

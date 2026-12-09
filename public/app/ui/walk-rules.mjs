@@ -63,6 +63,36 @@ export function walkHeading(from, yaw, move, { need = WALK_ROOM, turns = WALK_TU
   return best;
 }
 
+/* Where a tap-walk ends (audit FM-20 / FV-8). A tap on the floor walks there, stopped WALL_GAP
+   short of a wall just beyond the point (stopShort in ui/approved-viewer.mjs), but a walk held up
+   on its way (a door jamb, a piece, the eye's 60 cm) or tapped at a wall's foot ended where it
+   stood, and on a phone the view was then a wall a few centimetres off. A tap-walk of the approved
+   model and of the designer's (createWalker) now ends able to see: where less than WALK_END_CLEAR
+   stands open straight ahead of the eye, it turns, smoothly, to the most open way: of the sixteen
+   headings, the one whose view is open farthest across the lens (straight ahead and
+   WALK_END_SPREAD either side, the nearest of the three, each counted up to WALK_END_VIEW), the
+   least turn of equals (its own heading where none sees more). A walk that begins already has as much
+   ahead of it (walkHeading: half a metre to walk past the eye's 60 cm). The place, the pace and
+   what stops a walker stay as they are.
+
+   walkEndHeading(yaw, open): open(heading) is how far the eye sees along it (forward is
+   (-sin, -cos)), Infinity where nothing stands in the way. */
+export const WALK_END_CLEAR = 1, WALK_END_VIEW = 3, WALK_END_SPREAD = .45;
+
+export function walkEndHeading(yaw, open, { clear = WALK_END_CLEAR, view = WALK_END_VIEW, spread = WALK_END_SPREAD, turns = WALK_TURNS } = {}) {
+  const far = heading => { const d = Number(open(heading)); return Number.isNaN(d) ? 0 : Math.min(view, Math.max(0, d)); };
+  if (far(yaw) >= clear - 1e-9) return yaw;
+  const lens = heading => Math.min(far(heading), far(heading - spread), far(heading + spread));
+  let best = yaw, most = lens(yaw);
+  for (let k = 1; k <= turns / 2; k++) {
+    for (const side of 2 * k === turns ? [1] : [1, -1]) {
+      const turned = yaw + side * k * 2 * Math.PI / turns, heading = Math.atan2(Math.sin(turned), Math.cos(turned)), seen = lens(heading);
+      if (seen > most + 1e-9) { most = seen; best = heading; }
+    }
+  }
+  return best;
+}
+
 /* The light a view inside the approved model is drawn in (owner's walk, 2026-12-08). The open
    sky's image light lit the rooms as well: walking into a villa's living room, its polished
    floor mirrored the sky's blue and its walls took a blue grey. Inside a storey the room's own
