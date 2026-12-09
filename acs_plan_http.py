@@ -27,7 +27,13 @@ import acs_plan_chat_orchestration as CHAT
 import acs_plan_persisted_commands as PERSIST
 import acs_plan_session as SESSION
 from acs_plan_review import PlanError, canonical
-from acs_logging import LOG
+
+
+def _plan_log():
+    """acs_logging.LOG, imported when a line is written: the image checks this module's
+    imports before acs_logging is copied in (Dockerfile, import-boundary RUN)."""
+    from acs_logging import LOG
+    return LOG
 
 
 MAX_BODY_BYTES = 128 * 1024
@@ -131,7 +137,7 @@ def _log_command_refusal(scope: dict[str, Any], project_id: Any, action: Any, co
     could not be traced from the reference the page shows. Same levels as the
     workspace's own refusal line (acs_workspace_http._log_refusal)."""
     level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
-    getattr(LOG, level)("plan_command_refused", request_id=_request_id(scope),
+    getattr(_plan_log(), level)("plan_command_refused", request_id=_request_id(scope),
                         action=action[:40] if isinstance(action, str) else None,
                         project=str(project_id or "")[:8] or None, error_code=str(code)[:80], status=status)
 
@@ -280,7 +286,7 @@ class PlanCommandMiddleware:
             # credentials. The log line carries only the exception class and
             # where it was raised (acs_logging), under the request id the page shows.
             act = locals().get("action")
-            LOG.exception("plan_command_failed", exc, request_id=_request_id(scope),
+            _plan_log().exception("plan_command_failed", exc, request_id=_request_id(scope),
                           action=act[:40] if isinstance(act, str) else None,
                           project=str(project_id or "")[:8] or None)
             return await _send_json(
