@@ -588,6 +588,8 @@ def unconfirmed(row):
 # ── polling ──────────────────────────────────────────────────────────────────
 _LOCKS: dict = {}
 _LAST: dict = {}
+_MISSING: dict = {}           # job id -> status reads in a row that found no session
+MISSING_POLLS = 4             # about a minute of polls (audit DP-05)
 _GUARD = threading.Lock()
 
 
@@ -1117,13 +1119,21 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             status = D.status(session_id, client, tag=D.PRODUCT_TAG, project_id=project_id)
         except D.DesignerError as exc:
             if exc.status == 404:
-                return _fail(store, project_id, row, "DESIGNER_FAILED", client=client)
+                # Audit DP-05: one answer that found no session failed a paid run at
+                # once. It must hold for MISSING_POLLS reads in a row.
+                missing = _MISSING[job_id] = _MISSING.get(job_id, 0) + 1
+                _warn("designer_session_missing", request_id=job_id, error_code="404x%d" % missing)
+                if missing >= MISSING_POLLS:
+                    _MISSING.pop(job_id, None)
+                    return _fail(store, project_id, row, "DESIGNER_FAILED", client=client)
+                return row
             age = _age_s(row)
             if age is not None and age > STALE_RUN_S:
                 # Unreadable for 3 hours (a rotated key, a lost account): close it
                 # instead of answering «جارٍ» for good (audit DP-01).
                 return _fail(store, project_id, row, "DESIGNER_FAILED", client=client)
             return row                               # transient: the next poll asks again
+        _MISSING.pop(job_id, None)
         verdict = _finished(status)
         if verdict is None:
             phase = _phase(status)

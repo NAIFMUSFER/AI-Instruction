@@ -65,6 +65,8 @@ _ERROR_MAP = {
     "ACS_APPROVAL_EXISTS": ("APPROVAL_EXISTS", "Approval receipt is immutable once persisted"),
     "ACS_ADMIN_NOT_LISTED": ("ADMIN_NOT_LISTED", "The account is not on the database's admin list"),
     "ACS_ADMIN_BALANCE_INVALID": ("ADMIN_BALANCE_INVALID", "The balance or its time is out of bounds"),
+    # Audit SEC-02 (20261209200000_acs_daily_caps.sql); said to the member as is.
+    "ACS_UPLOAD_DAILY_LIMIT": ("PLAN_SOURCE_DAILY_LIMIT", "بلغت حد اليوم لرفع المخططات (100 ملف في 24 ساعة). يمكنك الرفع مجددًا غدًا."),
 }
 
 
