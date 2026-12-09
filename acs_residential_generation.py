@@ -122,7 +122,10 @@ apartments. Every bedroom is its own room (role bedroom, about 12-20 m2; the
 master bedroom at most 30 m2) with a singular Arabic name. Never draw or name one
 rectangle for several rooms («غرف النوم», «الحمامات», «دورات المياه», a sleeping
 zone). The master bedroom has an en-suite bathroom (role bathroom) sharing its
-wall. Every storey with bedrooms has at least one bathroom. The ground storey has
+wall. Every storey with bedrooms has at least one bathroom. Bedrooms without an
+en-suite share a bathroom entered from that storey's corridor or hall, never only
+the master's en-suite. Every room touches a corridor, hall, living room or lobby
+of the house itself, never only a bathroom or WC (a bathroom is no passage). The ground storey has
 a guest WC (role bathroom) next to the majlis or the entrance lobby, and the
 majlis is next to the entrance. The kitchen lies on an exterior wall. Use role
 maid_room and driver_room only for confirmed service rooms. Match every confirmed
@@ -280,7 +283,9 @@ Connect every ground-floor room to the entrance, and every upper-floor room to
 that floor's stairs, through the dwelling's own rooms and corridors.
 Correct every VILLA_* finding as well: split an aggregate room into separate
 bedrooms and bathrooms with singular names, keep each bedroom near 12-20 m2 (the
-master at most 30 m2), give every storey with bedrooms a bathroom, put a guest WC
+master at most 30 m2), give every storey with bedrooms a bathroom entered from
+its corridor or hall, move a room touching the house only at a bathroom or WC
+onto a corridor, hall or living room, put a guest WC
 (role bathroom) on the ground storey beside the majlis or entrance, place a
 bathroom against the master bedroom as its en-suite and the kitchen on an
 exterior wall. Service rooms use role maid_room or driver_room.'''
@@ -291,8 +296,10 @@ external entrance into the house, every ground-floor room to the entrance and
 every upper-floor room to that floor's stairs, through the dwelling's own rooms
 and corridors. The master bedroom's en-suite bathroom opens only into the master
 bedroom (matching doors on their shared wall), never into a corridor. The guest
-WC opens to the majlis, the entrance lobby or a guest corridor. Give the kitchen
-a window on its exterior wall.'''
+WC opens to the majlis, the entrance lobby or a guest corridor. No room's only
+door is into a bathroom, a WC or a service room: the kitchen opens onto a
+corridor, hall, dining or living room. Give the kitchen a window on its exterior
+wall, and every bedroom, living room and majlis a window on an exterior wall.'''
 
 
 def _numeric_rect(rect):
@@ -1100,7 +1107,7 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
     call then also receives each floor template's own program.
     """
     import acs_understand as U
-    from acs_residential_access import SINGLE_DWELLING, dwelling_kind, issues as access_issues
+    from acs_residential_access import SINGLE_DWELLING, dwelling_kind, issues as access_issues, review_only
     from acs_villa_program import PROGRAM_ROLES, layout_findings
     from acs_floor_program import layout_findings as floor_findings
     import acs_apartment_quality as Q
@@ -1126,8 +1133,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             # A stair reached only through the lift (A-104) blocks approval in the review but is
             # never a failed job: a brief with stated sizes has no computed fallback, so the
             # paid plan is kept and the review says what to move. It rides on the repair.
-            behind_lift = [i for i in access if i.get('via_lift')]
-            issues += [i for i in access if not i.get('via_lift')]
+            behind_lift = [i for i in access if review_only(i)]
+            issues += [i for i in access if not review_only(i)]
         try:
             check_rooms(value)
         except PlanError as exc:
@@ -1140,7 +1147,9 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
         program = _program(measured, brief, counts) if counts else []
         soft = list(behind_lift)
         if single:
-            soft = [i for i in program if i.get('requirement_id') in villa_rows]
+            # Added to, never replacing, what rides on the repair (N3: a villa's kitchen
+            # behind the guest WC was dropped here and never reached the repair).
+            soft += [i for i in program if i.get('requirement_id') in villa_rows]
             program = [i for i in program if i.get('requirement_id') not in villa_rows]
             if geometry_ok:
                 soft += layout_findings(value, requirements, brief)
@@ -1160,7 +1169,8 @@ def prepare_layout(building, brief, requirements, budget, plot=None, program=Non
             if not single:
                 # Livable flats (acs_apartment_quality): soft, like the villa rules.
                 soft += Q.layout_findings(value, brief, requirements)
-            if floors is None and Q.chosen_option(brief) is not None and Q.applies(value, brief, requirements):
+            if floors is None and (single or Q.chosen_option(brief) is not None
+                                   and Q.applies(value, brief, requirements)):
                 # A flat's bedrooms and living room on an exterior wall (A-5): the review blocks
                 # a windowless one, and only the layout can still move it. Flats from a per-flat
                 # card (quick generation); a confirmed floor program plans each floor's rooms
@@ -2070,7 +2080,7 @@ def _cut_off(building, dwelling):
     """(template, room id) of every room the doors as drawn do not reach."""
     from acs_residential_access import issues
     return {tuple(i['room_ref']) for i in issues(building, dwelling=dwelling)
-            if i.get('room_ref') and not i.get('via_lift') and not i.get('no_way_in')}
+            if i.get('room_ref') and not i.get('via_lift') and not i.get('via_wet') and not i.get('no_way_in')}
 
 
 def _door_spans(room, side, skip=None, kinds=('doors',)):
@@ -2841,19 +2851,19 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
     # remain available if the provider fails or the original budget runs out.
     from acs_residential_access import scoped, detail_issues
     if scoped(building):
-        from acs_residential_access import issues as access_issues
+        from acs_residential_access import issues as access_issues, review_only
         # A stair whose only door is into the lift (A-104) gets the corrective call when a
         # door can cure it (the rooms touch by their edges); a layout that puts the stair
         # behind the lift cannot be cured here. Neither fails the job: the review blocks it.
-        by_edges={tuple(i['room_ref']) for i in access_issues(building,doors=False,dwelling=dwelling) if i.get('via_lift')}
+        by_edges={tuple(i['room_ref']) for i in access_issues(building,doors=False,dwelling=dwelling) if review_only(i)}
         def hard(found):
-            return [i for i in found if not i.get('via_lift')]
+            return [i for i in found if not review_only(i)]
         every=detail_issues(building,dwelling)
         findings=hard(every)
         # Plot opening findings (a window on a neighbour's line, an upper
         # external door) get the same corrective call but never fail the
         # job: whatever remains is a blocking finding in the review.
-        extra=[i for i in every if i.get('via_lift') and tuple(i['room_ref']) not in by_edges]
+        extra=[i for i in every if review_only(i) and tuple(i['room_ref']) not in by_edges]
         extra+=P.opening_findings(building,plot) if plot is not None else []
         affected={i['room_ref'][0] for i in findings+extra if i.get('room_ref')}
         if any(not i.get('room_ref') for i in findings):
@@ -2886,10 +2896,12 @@ def detail(building, brief, budget, done=None, requirements=None, plot=None, pro
         if _guest_doors(building, brief, plot, dwelling):
             checkpoint()
         # Free: a flat's bedroom or living room the openings left windowless beside an
-        # exterior wall gets its window (A-5; quick generation's per-flat cards).
+        # exterior wall gets its window (A-5; quick generation's per-flat cards), and so does
+        # a villa's (live re-verify 2026-12-09, N3: «غرفة نوم ٢-٤» on the upper floor, each
+        # with its south wall outside, were left without one).
         import acs_apartment_quality as Q
-        if Q.chosen_option(brief) is not None and Q.applies(building, brief, requirements) \
-                and _free_windows(building, plot):
+        if (dwelling == SINGLE_DWELLING or Q.chosen_option(brief) is not None
+                and Q.applies(building, brief, requirements)) and _free_windows(building, plot):
             checkpoint()
         # keep_unresolved: every room already has its openings, so the paid plan
         # is kept as a draft; what remains is a blocking finding in the review.

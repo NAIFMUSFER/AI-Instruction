@@ -617,6 +617,15 @@ def issues_as_drawn(building,dwelling=None):
 
 STAIR_ROLES={'stairs','stair','staircase','elevator','lift'}
 LIFT_ROLES={'elevator','lift'}
+# Entered, never walked through (live re-verify 2026-12-09, N3): a house's room reached
+# only through one of these is not reached on foot.
+WET_PASS_ROLES={'bathroom','bath','wc','toilet','guest_wc','guest_toilet','powder','powder_room',
+                'ensuite','shower','ablution'}
+# Rooms that need their own way in. A suite's closet, dressing room or store entered
+# through its bathroom is a sound plan (the pilot villa's «خزانة الجناح»), so only these
+# are flagged behind a WC.
+OWN_ENTRY_ROLES=WINDOW_REQUIRED|WINDOW_ADVISED|HABITABLE_WIDTH|{
+    'guest','guest_room','study','sitting','sitting_room','family_room','lounge','prayer','prayer_room'}
 TWIN_SLACK_M=0.10   # two doors of one opening drawn up to 10 cm apart still pass (2ae75592: 5 cm)
 PASSAGE_MIN_M=0.6
 
@@ -667,6 +676,11 @@ def _unreached(building):
 
 def _metres(value):
     return ('%.2f'%value).rstrip('0').rstrip('.')
+
+def review_only(item):
+    """A finding the generator keeps for the review (never a failed job): a room reached
+    only through the lift (A-104) or only through a bathroom (N3)."""
+    return bool(item.get('via_lift') or item.get('via_wet'))
 
 def reachable(roots,allowed,graph):
     seen=set(roots)&allowed;pending=list(seen)
@@ -743,6 +757,26 @@ def issues(building,doors=True,dwelling=None,every=False):
                 if outside(rid):continue
                 issue(rid,('اربط هذا الفراغ بمدخل المسكن' if at_ground else 'اربط هذا الفراغ بدرج المسكن في هذا الدور')
                 +' عبر فراغات المسكن وممراته، دون ممر مشترك بين شقق'+(' وبأبواب متقابلة متطابقة.' if doors else ' وبحواف متلامسة.'))
+            # A bathroom is entered, never walked through (live re-verify 2026-12-09, N3: the
+            # villa's kitchen touched the house only at the guest WC, so the layout passed, and
+            # the openings gave it its one door into the driver's room). Said once, at the first
+            # room behind the bathroom; the rooms beyond it are not listed again.
+            wet={rid for rid in common if str(by_id[rid].get('role') or '').lower() in WET_PASS_ROLES}
+            if wet and roots:
+                dry=reachable(roots,common-wet,graph)
+                entered=dry|{rid for rid in wet if graph[rid]&dry}
+                for rid in sorted(access-entered-wet):
+                    if str(by_id[rid].get('role') or '').lower() not in OWN_ENTRY_ROLES:continue
+                    via=sorted(graph[rid]&wet&entered)
+                    if not via or outside(rid):continue
+                    touching=any(shared(by_id[rid],by_id[other],False) for other in dry)
+                    what='«'+str(by_id[rid].get('name') or rid)[:40]+'»'
+                    issue(rid,what+' لا يُوصل إليه من '+('المدخل' if at_ground else 'الدرج')+' إلا عبر «'
+                          +str(by_id[via[0]].get('name') or via[0])[:40]+'»، ودورة المياه ليست ممرًا: '
+                          +('اجعله يلامس ممرًا أو صالة أو بهوًا بحافة متلامسة.' if not doors
+                            else 'افتح بابه على الممر أو الصالة التي يلامسها، بباب على الجدار المشترك بينهما.' if touching
+                            else 'لا يلامس ممرًا أو صالة، فانقله حتى يلامس أحدها ثم افتحه عليه بباب.'))
+                    out[-1]['via_wet']=True   # kept for the review like via_lift (never a failed job)
             continue
         for rid in sorted(common-access):
             if outside(rid):continue
