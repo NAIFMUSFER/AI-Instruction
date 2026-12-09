@@ -95,10 +95,11 @@ class OperatorAlerts(unittest.TestCase):
         LOGGING._ALERTS.clear()
 
     def test_recent_alerts_are_reported_and_old_ones_drop(self):
-        LOGGING.alert("DESIGNER_PROVIDER_CREDIT", now=100.0)   # 67 minutes before: dropped
-        LOGGING.alert("ACS_UPSTREAM_BILLING", now=4000.0)
-        self.assertEqual(LOGGING.recent_alerts(now=4120.0),
-                         [{"code": "ACS_UPSTREAM_BILLING", "minutes_ago": 2}])
+        # a day, not an hour, since 2026-12-09: GitHub runs the workflow about twice a day
+        LOGGING.alert("DESIGNER_PROVIDER_CREDIT", now=100.0)   # 25 hours before: dropped
+        LOGGING.alert("ACS_UPSTREAM_BILLING", now=86500.0)
+        self.assertEqual(LOGGING.recent_alerts(now=100.0 + 25 * 3600),
+                         [{"code": "ACS_UPSTREAM_BILLING", "minutes_ago": 60}])
 
     def test_the_designer_credit_refusal_raises_an_alert(self):
         import httpx
