@@ -108,11 +108,14 @@ const source = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs
 const start = source.indexOf('function generationCalls(program,requirements){');
 const handler = source.slice(start, source.indexOf('async function handleJob(', start));
 assert.ok(start > 0 && handler.includes('async function generation('), 'generate handler found');
+// The shipped reference helper (audit BE-03) runs in the same sandbox.
+const reference = source.match(/^const withReference=.*$/m);
+assert.ok(reference, 'the reference helper is found');
 assert.match(source, /if\(!session\)throw Object\.assign\(new Error\('انتهت جلسة الدخول[^']*'\),\{code:'AUTH_REQUIRED',status:401\}\)/,
   'a missing session fails before sending, as a refusal');
 
-function setup({request = LIVE, answer, budget = '8', reading = {}} = {}) {
-  const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: []};
+function setup({request = LIVE, answer, budget = '8', reading = {}, running = null} = {}) {
+  const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: [], refreshed: 0, polls: []};
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
   const context = vm.createContext({
     $, root: {querySelector: () => null}, state: {head: 'R1'}, pendingJob: null, pollTimer: null,
@@ -129,7 +132,13 @@ function setup({request = LIVE, answer, budget = '8', reading = {}} = {}) {
     ownerMessage: (code, message, fallback) => typeof message === 'string' && /[؀-ۿ]/.test(message) ? message : fallback,
     api: async body => { t.requests.push(body); if (answer instanceof Error) throw answer; return answer; },
     handleJob: async job => { t.handled.push(job); },
+    // Audit UXD-02: a start refused for a running job reads the project again and
+    // follows that job when the state names one (``running``), as «تحديث» does.
+    dropSharedState() {}, refresh: async () => { t.refreshed++; if (running) context.state = {head: 'R1', running_job: running}; },
+    followRunning: () => { if (!context.state?.running_job) return false; context.pendingJob = context.state.running_job.id; storage.set('job', context.pendingJob); return true; },
+    schedulePoll: delay => t.polls.push(delay),
   });
+  vm.runInContext(reference[0], context);
   vm.runInContext(handler, context);
   return {t, context, storage, $};
 }
@@ -165,10 +174,10 @@ await check('a server refusal (4xx with its code) shows its Arabic reason, keeps
 });
 
 await check('a refused chat edit is released the same way', async () => {
-  assert.ok(source.includes("catch(err){if(refusedByServer(err)){refusedGeneration(err,'التعديل');return;}throw err;}"), 'the chat edit tells a refusal from a loss');
+  assert.ok(source.includes("catch(err){if(refusedByServer(err)){await refusedGeneration(err,'التعديل');return;}throw err;}"), 'the chat edit tells a refusal from a loss');
   const {t, context, storage} = setup();
   context.pendingJob = 'J2'; storage.set('job', 'J2');
-  context.refusedGeneration(failure(409, 'STALE_REVISION', 'افتح آخر نسخة قبل التوليد.'), 'التعديل');
+  await context.refusedGeneration(failure(409, 'STALE_REVISION', 'افتح آخر نسخة قبل التوليد.'), 'التعديل');
   assert.equal(context.pendingJob, null); assert.equal(storage.has('job'), false);
   assert.equal(t.statuses.at(-1)[1], 'افتح آخر نسخة قبل التوليد. لم يبدأ التعديل، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.');
 });
@@ -185,8 +194,45 @@ await check('a refused designer start says nothing ran and nothing was counted',
   assert.ok(!/وصفك محفوظ كما هو|ووصفك محفوظان كما هما/.test(source), 'no line claims the description is saved as is');
   const {t, context} = setup();
   const message = 'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.';
-  context.refusedGeneration(failure(400, 'DESIGNER_PROVIDER_CREDIT', message), 'التصميم', ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
+  await context.refusedGeneration(failure(400, 'DESIGNER_PROVIDER_CREDIT', message), 'التصميم', ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
   assert.equal(t.statuses.at(-1)[1], message + ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
+  assert.equal(t.refreshed, 0, 'a refusal for another reason reads nothing again');
+});
+
+await check('a start refused because the project already runs a job follows that job here (audit UXD-02)', async () => {
+  assert.ok(source.includes("if(refusedByServer(e)){await refusedGeneration(e);return;}"), 'the generation awaits its refusal');
+  assert.ok(source.includes("if(refusedByServer(e)){await refusedGeneration(e,'التصميم',"), 'the design start awaits its refusal');
+  for (const [code, running, words] of [
+    ['DESIGNER_IN_PROGRESS', {id: 'D9', design: true}, 'يجري الآن تصميم كامل لهذا المشروع'],
+    ['GENERATION_IN_PROGRESS', {id: 'G9', design: false}, 'تجري الآن مهمة لهذا المشروع']]) {
+    const {t, context, storage, $} = setup({request: FITS, answer: failure(409, code, 'يوجد تصميم جارٍ لهذا المشروع. تابعه حتى ينتهي.'), running});
+    await context.generation('A');
+    assert.equal(t.requests.length, 1, 'sent once, never resent');
+    const [bad, text] = t.statuses.at(-1);
+    assert.ok(!bad && text.startsWith(words) && text.includes('بدأت من صفحة أو جهاز آخر') && text.includes('فلم يُرسل طلبك ولم يُحتسب عليك شيء') && text.includes('نتابعها هنا الآن'), text);
+    assert.equal(t.refreshed, 1, 'the project is read again');
+    assert.equal(context.pendingJob, running.id, 'the running job is followed, not the refused one');
+    assert.equal(storage.get('job'), running.id);
+    assert.deepEqual(t.polls, [0], 'its state is asked at once');
+  }
+  // No running job in the newest state (it ended meanwhile): the refusal is said as before.
+  const {t, context} = setup({request: FITS, answer: failure(409, 'GENERATION_IN_PROGRESS', 'توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.')});
+  await context.generation('A');
+  assert.equal(t.refreshed, 1); assert.equal(context.pendingJob, null); assert.deepEqual(t.polls, []);
+  assert.ok(t.statuses.at(-1)[0] && t.statuses.at(-1)[1].startsWith('توجد مهمة جارية لهذا المشروع.'), t.statuses.at(-1)[1]);
+});
+
+await check('a refusal carries the reference the server logged it under (audit BE-03)', async () => {
+  const answer = Object.assign(failure(429, 'ACS_RATE_LIMITED', 'تجاوزت حد التوليد. حاول لاحقًا.'), {requestId: 'req_0123456789abcdef'});
+  const {t, context} = setup({request: FITS, answer});
+  await context.generation('A');
+  assert.ok(t.statuses.at(-1)[1].endsWith(' (رقم المرجع: req_0123456789abcdef)'), t.statuses.at(-1)[1]);
+  for (const odd of [undefined, '', 'req 1<b>', 'x'.repeat(65)]) {
+    const other = setup({request: FITS, answer: Object.assign(failure(429, 'ACS_RATE_LIMITED', 'تجاوزت حد التوليد. حاول لاحقًا.'), {requestId: odd})});
+    await other.context.generation('A');
+    assert.ok(!other.t.statuses.at(-1)[1].includes('رقم المرجع'), 'no reference for ' + JSON.stringify(odd));
+  }
+  assert.ok(source.includes("status(withReference(friendly[e?.code]||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true);"), 'every other error the page shows carries it too');
 });
 
 await check('a loss after sending (no answer, or a 5xx) keeps the recovery flow on the same job', async () => {

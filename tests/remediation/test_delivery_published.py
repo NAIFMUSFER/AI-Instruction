@@ -104,6 +104,30 @@ class PublishedWorkflowTests(unittest.TestCase):
         self.assertNotIn("workflow_dispatch", self.workflow)
         self.assertNotIn("continue-on-error", self.workflow)
 
+    def test_a_failed_check_after_ci_on_main_reaches_the_owner(self):
+        """Audit TC-02: the post-merge check failed silently. Its failure opens one
+        acs-deploy-check issue (or comments on the open one); a later pass closes it."""
+        import yaml
+        jobs = yaml.safe_load(self.workflow)["jobs"]
+        report = jobs["report-published-check"]
+        self.assertEqual(report["needs"], "published-public-journey")
+        for needle in ("always()", "github.event_name == 'workflow_run'",
+                       "needs.published-public-journey.result == 'failure'",
+                       "needs.published-public-journey.result == 'success'"):
+            self.assertIn(needle, report["if"])
+        self.assertNotIn("cancelled", report["if"], "a run cancelled by a newer merge alerts nobody")
+        self.assertEqual(report["permissions"], {"contents": "read", "issues": "write"})
+        self.assertEqual(yaml.safe_load(self.workflow)["permissions"], {"contents": "read"},
+                         "only the reporting job may write issues")
+        self.assertNotIn("permissions", jobs["published-public-journey"])
+        self.assertTrue(all("uses" not in step for step in report["steps"]), "no third-party action holds the token")
+        script = report["steps"][0]["run"]
+        for needle in ("--label acs-deploy-check", 'gh issue comment "$open"', 'gh issue close "$open"',
+                       'if [ "$RESULT" = "failure" ]'):
+            self.assertIn(needle, script)
+        self.assertNotIn("acs-alert", script, "the uptime check closes acs-alert issues on its own")
+
+
 class PublishedRevisionTests(unittest.TestCase):
     def test_stamped_identity_and_verified_backend_required(self):
         source = (ROOT / "public/app/boot/build-info.js").read_text()

@@ -1183,5 +1183,6 @@ class WorkspaceMiddleware:
         except Exception as exc:
             LOG.exception("workspace_failed", exc, request_id=HTTP._request_id(scope),
                           action=_action_of(locals()), project=str(locals().get("project_id") or "")[:8] or None)
-            return await HTTP._send_json(scope, send, 503, {"ok": False, "error": {"code": "WORKSPACE_UNAVAILABLE", "message": "تعذّر فتح مساحة المشروع. حاول مجددًا؛ نسخك المحفوظة لم تُحذف."}})
+            return await HTTP._send_json(scope, send, 503, {"ok": False, "error": {"code": "WORKSPACE_UNAVAILABLE", "message": "تعذّر فتح مساحة المشروع. حاول مجددًا؛ نسخك المحفوظة لم تُحذف.",
+                                                                     "request_id": HTTP._request_id(scope)}})
         return await HTTP._send_json(scope, send, 202 if action in {"generate", "chat_edit", "resume", "read_brief", "design"} else 200, result)

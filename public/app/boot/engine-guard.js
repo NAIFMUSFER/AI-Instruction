@@ -169,7 +169,13 @@
       var data;try{data=JSON.parse(await res.text());}catch(e){throw error("استجابة خدمة الدخول غير مكتملة. حاول مجددًا.","AUTH_INVALID_RESPONSE",502);}
       if(!res.ok){
         var detail=data&&data.error;
-        throw error(detail&&detail.message||"تعذّر إكمال العملية. حاول مجددًا.",detail&&detail.code||"AUTH_FAILED",res.status);
+        var failed=error(detail&&detail.message||"تعذّر إكمال العملية. حاول مجددًا.",detail&&detail.code||"AUTH_FAILED",res.status);
+        // The reference the server logged this refusal under (audit BE-03): the page
+        // shows it, so a member can quote it and the operator can find the line.
+        var rid=detail&&detail.request_id;
+        if(typeof rid!=="string"||!rid){try{rid=res.headers.get("x-request-id");}catch(e){rid=null;}}
+        if(typeof rid==="string"&&/^[A-Za-z0-9_-]{4,64}$/.test(rid))failed.requestId=rid;
+        throw failed;
       }
       if(!data||typeof data!=="object"||Array.isArray(data))throw error("استجابة خدمة الدخول غير صالحة.","AUTH_INVALID_RESPONSE",502);
       return data;

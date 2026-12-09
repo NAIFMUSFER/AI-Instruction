@@ -165,3 +165,46 @@ jobs:
             tests/production/outputs/
           if-no-files-found: error
           retention-days: 30
+
+  # Audit TC-02: a failed check of the published site after a merge reached nobody.
+  # After CI on main only (not a pull request, not a cancelled run), a failure opens
+  # ONE issue labelled acs-deploy-check (GitHub mails the owner) or comments on the
+  # open one; the next passing check closes it. Its own label: the uptime check
+  # closes acs-alert issues when /health is fine, which says nothing about this one.
+  report-published-check:
+    needs: published-public-journey
+    if: >-
+      always() && github.event_name == 'workflow_run' &&
+      (needs.published-public-journey.result == 'failure' || needs.published-public-journey.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.published-public-journey.result }}
+      CHECKED_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open, update or close the published-check issue
+        run: |
+          set -u
+          gh label create acs-deploy-check --color B60205 --description "The published site failed its post-merge check" >/dev/null 2>&1 || true
+          open=$(gh issue list --label acs-deploy-check --state open --json number --jq '.[0].number' || true)
+          now=$(date -u +'%Y-%m-%d %H:%M UTC')
+          short=${CHECKED_SHA:0:7}
+          if [ "$RESULT" = "failure" ]; then
+            body="فشل فحص الموقع المنشور بعد الدمج على النسخة $short عند $now: رحلة الزائر على الهاتف والحاسوب، أو فحوص الخادم المجانية، أو لم تصل النسخة الجديدة إلى Render أو Netlify خلال عشر دقائق. التفاصيل والصور: $RUN_URL"
+            if [ -z "$open" ]; then
+              gh issue create --label acs-deploy-check --title "فحص الموقع المنشور فشل: $short" \
+                --body "$body
+
+          يُغلق هذا التنبيه تلقائيًا عند نجاح الفحص التالي بعد الدمج (delivery-published.yml)."
+            else
+              gh issue comment "$open" --body "$body"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "نجح فحص الموقع المنشور على النسخة $short عند $now."
+          fi
