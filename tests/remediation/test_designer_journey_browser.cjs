@@ -221,6 +221,13 @@ async function journey(page,width,actions){
  const mic=await page.locator('#cwBriefVoice').count()===1,above=mic?['cwBriefVoiceNote','cwBriefVoiceRow','cwBriefCount','cwBrief']:['cwBriefCount','cwBrief'];
  assert.deepEqual(await page.locator('#cwDesigner').evaluate((n,k)=>{const ids=[];for(let p=n.previousElementSibling;p&&ids.length<k;p=p.previousElementSibling)ids.push(p.id);return ids;},above.length),above,
   'the designer card sits right under the brief, its length and its microphone');
+ // Live check 2026-12-09 (37058bd): the designer-first layout hid every other part of the brief
+ // form, the microphone with them; it is shown, 44 px tall, under the brief.
+ if(mic){
+  assert.equal(await page.locator('#cwBriefVoice').isVisible(),true,'the brief\'s microphone is shown in the designer-first layout');
+  const [b,v]=await page.evaluate(()=>['cwBrief','cwBriefVoice'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return {bottom:r.bottom,y:r.y,height:r.height};}));
+  assert.ok(v.y>=b.bottom-1&&v.height>=44,'it sits under the brief, 44 px or more '+JSON.stringify([b,v]));
+ }
  assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع بالكامل');
  // Live QA 2026-11-29 (E-12): the card promises what the rubric requires, at least one section.
  assert.ok((await page.locator('#cwDesigner').textContent()).includes('يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد'),'the start card promises the section the designer must draw');
