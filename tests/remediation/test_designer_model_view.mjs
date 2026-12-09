@@ -75,19 +75,32 @@ async function press({error,origin}){
   const fStart=source.indexOf('function designerModelNote('),fEnd=source.indexOf("// The designer's building.json",fStart);
   assert.ok(fStart>0&&fEnd>fStart,'showDesignerModel3D is found');
   async function show(origin){
-    const kids=[],said=[];
-    const host={hidden:true,dataset:{},prepend(n){kids.unshift(n);},append(n){kids.push(n);},replaceChildren(){kids.length=0;}};
+    const kids=[],said=[],synced=[],scrolled=[];
+    const host={hidden:true,dataset:{},prepend(n){kids.unshift(n);},append(n){kids.push(n);},replaceChildren(){kids.length=0;},
+      scrollIntoView(options){scrolled.push(options);}};
     const nodes={cwViewer:host,cwShow3D:{hidden:false},cwShowApproved3D:{hidden:true}};
     const ctx=vm.createContext({state:{revision_id:'R5',history:[{revision_id:'R5',state:'APPROVED',version:5}]},revisionEpoch:0,viewerDispose:null,
       viewerRoute:async()=>{},designerBuilding:async()=>null,clearViewer:()=>host.replaceChildren(),$:id=>nodes[id]||null,
       api:async body=>body.action==='designer_files'?{files:[{filename:'model.glb',file_id:'f1',size_bytes:10}]}:{data_base64:''},
       designerFileName:()=>'still.png',fileWord:()=>'لقطة',fileProject:()=>'p',bytes64:()=>new Uint8Array(0),
       showDesignerModel:async()=>()=>{},photoreal:()=>{},showViewerFallback:()=>{},status:text=>said.push(text),
+      syncApproval:()=>synced.push(host.dataset.designerModel),
       el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||'',dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=v;}};if(parent)parent.append(n);return n;},
       Promise,Math,Number,Array});
     vm.runInContext(source.slice(fStart,fEnd)+';globalThis.show=showDesignerModel3D;',ctx);
     await ctx.show('job-1',origin);
-    return {captions:kids.filter(n=>/\bcw-model-origin\b/.test(n.className)),said};
+    return {captions:kids.filter(n=>/\bcw-model-origin\b/.test(n.className)),said,synced,scrolled,host};
+  }
+  // Review 2026-12-09: «عرض المجسّم هنا» on a draft left the page at step 4's lock note with
+  // the model below the fold. The model is marked shown, step 4's note is refreshed, and the
+  // model is brought into view.
+  {
+    const shown=await show({job:'job-1',direct:true,version:5});
+    assert.equal(shown.host.dataset.designerModel,'shown','the viewer records that the designer model is on it');
+    assert.deepEqual(shown.synced,['shown'],'step 4 is refreshed once the model shows');
+    assert.equal(shown.scrolled.length,1,'the model is brought into view');
+    assert.equal(shown.scrolled[0].block,'start');
+    console.log('PASS: the designer model is brought into view and step 4 is refreshed');
   }
   const earlier=await show({job:'job-1',direct:false,version:3});
   assert.equal(earlier.captions.length,1,'the earlier model is captioned on the viewer');
@@ -98,6 +111,61 @@ async function press({error,origin}){
   assert.equal(unnumbered.captions[0]?.textContent,'مجسّم المصمم من نسخة المصمم الأصلية، قبل تعديلاتك، فلا تعكسها.');
   assert.equal((await show({job:'job-1',direct:true,version:5})).captions.length,0,'the designer version itself carries no such caption');
   console.log('PASS: the designer model shown for an edited version is captioned on the viewer with its version');
+}
+
+// Review 2026-12-09: with the designer's model on screen for a draft, step 4 said
+// «مجسّمها وملفاتها مقفلة», which read as if the model shown were blocked. It now says the
+// designer's model is shown below and that ACS's model and files follow approval.
+{
+  const fStart=source.indexOf('function approvedOffer(){'),fEnd=source.indexOf('\nfunction graderVerdict(',fStart);
+  assert.ok(fStart>0&&fEnd>fStart,'approvedOffer is found');
+  const offer=({viewer,history,revision='R2',head='R2',baseline})=>{
+    const ctx=vm.createContext({state:{revision_id:revision,head,baseline,history},packet:{},
+      loadedRevisionSelected:()=>true,$:id=>id==='cwViewer'?viewer:null,Array,Number});
+    return JSON.parse(JSON.stringify(vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx)()));
+  };
+  const both=[{revision_id:'R1',version:1,state:'APPROVED'},{revision_id:'R2',version:2,state:'DRAFT'}];
+  const shown=offer({viewer:{dataset:{designerModel:'shown',revision:'R2'}},history:both});
+  assert.ok(shown.note.startsWith('مجسّم المصمم معروض أدناه'),shown.note);
+  assert.ok(shown.note.includes('V2')&&shown.note.includes('النسخة المعتمدة V1 جاهزة'),shown.note);
+  assert.ok(!shown.note.includes('مقفلة'),'the note does not call the model on screen locked');
+  assert.equal(shown.button,'افتح النسخة المعتمدة V1');
+  const alone=offer({viewer:{dataset:{designerModel:'shown',revision:'R2'}},history:[both[1]]});
+  assert.ok(alone.note.endsWith('يُتاحان بعد اعتمادها.')&&!alone.button,alone.note);
+  const other=offer({viewer:{dataset:{designerModel:'shown',revision:'R9'}},history:both});
+  assert.ok(other.note.includes('مقفلة'),'a model of another version does not change the draft note');
+  const none=offer({viewer:{dataset:{}},history:both});
+  assert.ok(none.note.includes('مقفلة'),'with no designer model on screen the note is as before');
+  console.log('PASS: step 4 says the designer model is shown below, not locked, while it is on screen');
+}
+
+// Review 2026-12-09: on V2 (V1's pool edited) the files card said «ما سلّمه المصمم لهذه
+// النسخة» above V1's files. The heading and its first line name the version they came from.
+{
+  const fStart=source.indexOf('async function renderDesignFiles('),fEnd=source.indexOf('\n// Owner 2026-12-01',fStart);
+  assert.ok(fStart>0&&fEnd>fStart,'renderDesignFiles is found');
+  async function card(origin){
+    const node=()=>({hidden:false,dataset:{},textContent:'',kids:[],replaceChildren(){this.kids.length=0;},append(n){this.kids.push(n);},querySelector:()=>null});
+    const nodes={cwDesignFiles:node(),cwDesignFileList:node(),cwDesignFilesTitle:node(),cwDesignFilesWhat:node(),cwDesignReimport:node()};
+    const ctx=vm.createContext({$:id=>nodes[id]||null,designOrigin:()=>origin,closeReport:()=>{},
+      api:async()=>({files:[]}),designNotices:()=>[],fileButtons:()=>{},reimportButton:()=>{},
+      beforeEdits:o=>'من النسخة V'+o.version+'، قبل تعديلاتك.',
+      el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||''};parent?.append(n);return n;}});
+    await vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx)({});
+    return {title:nodes.cwDesignFilesTitle.textContent,what:nodes.cwDesignFilesWhat.textContent,
+      origin:nodes.cwDesignFileList.kids.filter(n=>/cw-design-files-origin/.test(n.className)).map(n=>n.textContent)};
+  }
+  const own=await card({job:'job-1',direct:true,version:1});
+  assert.deepEqual(own,{title:'ملفات التصميم',what:'ما سلّمه المصمم لهذه النسخة كما هو',origin:[]});
+  const edited=await card({job:'job-1',direct:false,version:1});
+  assert.equal(edited.title,'مخرجات المصمم السابقة · V1');
+  assert.equal(edited.what,'ما سلّمه المصمم للنسخة V1 كما هو، قبل تعديلاتك');
+  assert.deepEqual(edited.origin,['هذه ملفات المصمم من النسخة V1، قبل تعديلاتك.']);
+  assert.ok(!edited.what.includes('لهذه النسخة'),'an edited version is not told the files are its own');
+  const unnumbered=await card({job:'job-1',direct:false,version:null});
+  assert.equal(unnumbered.what,'ما سلّمه المصمم لنسخته الأصلية كما هو، قبل تعديلاتك');
+  assert.equal(unnumbered.title,'مخرجات المصمم السابقة');
+  console.log('PASS: an edited version\'s files card names the designer version the files came from');
 }
 
 // Audit 2026-11-29 (UXAD-01): any edit or restore of a designer version dropped
