@@ -77,6 +77,17 @@ async function landing(browser,{slowMs,noWebGL=false}){
    assert.deepEqual(errors,[]);
    console.log('PASS a load still not done after the delay shows the schematic, and the 3D replaces it');
   }
+  // Final audit FM (2026-12-08): past the 12 s watchdog, as on a slow phone (the studio opened
+  // at about 18 s), the 3D is still said to be coming, never to have failed, and then opens.
+  {
+   const {seen,errors}=await landing(browser,{slowMs:15000});
+   assert.ok(seen.some(s=>s.at>=13000&&s.state==='waiting'),'still waiting past 12 s: '+JSON.stringify(seen.at(-1)));
+   const said=seen.find(s=>s.state==='unavailable'||/تعذّر/.test(s.text));
+   assert.equal(said,undefined,'a slow 3D is not said to have failed: '+JSON.stringify(said));
+   assert.equal(seen.at(-1).ready,true,'the 3D opens');
+   assert.deepEqual(errors,[]);
+   console.log('PASS a 3D still loading past the 12 s watchdog is said to be coming, not to have failed, and opens');
+  }
   // Launch test 2026-12-02: the sign-in page was branded «استوديو البناء» alone; the
   // landing, the workspace and the files said ACS. Review 2026-12-08 (FM-14): one name
   // everywhere, «ACS · استوديو البناء».

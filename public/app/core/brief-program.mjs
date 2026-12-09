@@ -251,11 +251,15 @@ const SIZE_NAMES = [
   ['laundry', `(?:غرف${TA}\\s+)?(?:ال)?غسيل`],
   ['dressing', `(?:غرف${TA}\\s+)?(?:ال)?ملابس`],
 ];
+// «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4»: a gap that joins another room with «و» hands the
+// size to that room (acs_brief_check._GAP_JOINS_ROOM); «غير الماستر» is not the master (_NOT_MASTER).
+const GAP_JOINS_ROOM = '\\sو\\s*(?:[^\\s0-9]+\\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر)';
+const NOT_MASTER = /(?:غير|عدا|سو[يى]|بخلاف|باستثنا\S*|ليست?)\s+(?:ال)?(?:ماستر|رئيسي|جناح)/u;
 const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})`
-  + `(?<gap>[^0-9\\n.،؛:]{0,24}?)(?<a>${N})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${N})(?![0-9.])`, 'gu');
+  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})[^0-9\\n.،؛:]){0,24}?)(?<a>${N})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${N})(?![0-9.])`, 'gu');
 const SIZE_COUNT_WORDS = {...bedroomWords, واحد:1, واحدة:1, واحده:1, اثنان:2, اثنين:2, اثنتان:2, اثنتين:2,
   ثلاثه:3, اربعه:4, خمسه:5, سته:6, سبعه:7, ثمانيه:8, تسعه:9, عشره:10};
-const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
+const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
 // review 51. The same text as acs_brief_check.NEGATION and NOT_NEEDED (test_quickgen_brief.mjs
 // pins it), read over normal() text; local-apartment.mjs reads it here.
@@ -286,7 +290,7 @@ export function roomSizes(brief) {
     const sides = [Number(m.groups.a), Number(m.groups.b)];
     if (!sides.every(v => v >= 0.5 && v <= 60)) continue;
     // «ثلاث غرف نوم منها رئيسية 4.5 × 4 م»: the size is the master bedroom's, one room.
-    const master = role === 'master_bedroom' || (role === 'bedroom' && /رئيسي|ماستر/u.test(m.groups.gap));
+    const master = role === 'master_bedroom' || (role === 'bedroom' && /رئيسي|ماستر/u.test(m.groups.gap) && !NOT_MASTER.test(m.groups.gap));
     if (master) role = 'master_bedroom';
     let count = /^(?:غرفتا|غرفتي|غرفتان|غرفتين)\s/u.test(name + ' ') ? 2 : 1;
     const said = SIZE_COUNT_BEFORE.exec(text.slice(Math.max(0, start - 12), start));

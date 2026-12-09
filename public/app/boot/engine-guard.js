@@ -525,6 +525,14 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   // loading, the guest sees a short loading card; the schematic and its retry come
   // when the 3D has failed, or is still not open after GUEST_FALLBACK_DELAY_MS.
   var GUEST_FALLBACK_DELAY_MS=8000;
+  // Slow is not broken (final audit FM, 2026-12-08): on a slow phone (CPU 4x, 1.6 Mbps) the
+  // studio opens at about 18 s, and the 12 s watchdog said «تعذّر تشغيل العرض ثلاثي الأبعاد»
+  // first. With no boot error, a 3D still loading at 12 s is said to be loading; it is said
+  // to have failed only past GUEST_BOOT_GIVE_UP_MS (a WebGL error says so at once).
+  var GUEST_BOOT_GIVE_UP_MS=45000;
+  function guestGiveUp(){
+    setTimeout(function(){if(!window.ACS.ready&&!window.ACS.guestWorkspaceReady&&window.ACS.guestBootFailure)window.ACS.guestBootFailure();},GUEST_BOOT_GIVE_UP_MS-12000);
+  }
   // Where Apple's AR Quick Look opens a rel="ar" link (an iPhone or iPad, which says so
   // itself; an iPad asking for the desktop site reports a Mac with a touch screen). The
   // studio's own link (guest-workspace.js appleQuickLook) is decided the same way.
@@ -547,6 +555,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       document.body.appendChild(opening);
       byId('guestFallbackReload').onclick=function(){location.reload();};
       window.ACS.guestBootFailure=function(){var line=byId('acsGuestFallbackStatus');if(line){line.textContent='تعذّر تشغيل أدوات المجسّم في هذا المتصفح. عد إلى مشروعك: مجسّم نسختك المعتمدة وملفاتها هناك كما هي.';line.setAttribute('role','alert');}};
+      window.ACS.guestBootSlow=guestGiveUp;
       if((window.ACS_BOOT_ERRORS||[]).length)window.ACS.guestBootFailure();
       return;
     }
@@ -558,6 +567,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     document.body.appendChild(loading);
     var timer=setTimeout(function(){guestSchematic(false);},GUEST_FALLBACK_DELAY_MS);
     window.ACS.guestBootFailure=function(){clearTimeout(timer);guestSchematic(true);};
+    window.ACS.guestBootSlow=function(){clearTimeout(timer);guestSchematic(false);guestGiveUp();};
     var own3d=own?(window.ACS_BOOT_ERRORS||[]).length>0:(window.ACS_BOOT_ERRORS||[]).some(webglFailure);
     if(own3d){window.ACS.guestBootFailure();return;}
     window.addEventListener('error',function(e){if(webglFailure(e)&&byId('acsGuestFallback'))window.ACS.guestBootFailure();});
@@ -812,7 +822,11 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
       // WebGL engine. Its readiness watchdog belongs only to local studio routes.
       var localEngine=window.ACS.guest||(window.ACS_AUTH&&window.ACS_AUTH.isLocalTestHost());
       if(localEngine&&!window.ACS.ready){
-        if(window.ACS.guest&&window.ACS.guestBootFailure){window.ACS.guestBootFailure();return;}
+        if(window.ACS.guest&&window.ACS.guestBootFailure){
+          if(window.ACS.guestBootSlow&&!(window.ACS_BOOT_ERRORS||[]).length)window.ACS.guestBootSlow();
+          else window.ACS.guestBootFailure();
+          return;
+        }
         var w=byId('engineWarn');
         if(w){ w.classList.remove('acs-hidden'); }
       }

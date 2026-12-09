@@ -275,5 +275,39 @@ class ChatEditSizes(unittest.TestCase):
                 self.assertEqual(sides[family], new, text)
 
 
+
+class MasterOrTheOthers(unittest.TestCase):
+    """Final audit FV-1 follow-up (2026-12-09): a size after «غير الماستر» or after «… وثلاث غرف
+    نوم أخرى» is the other bedrooms', never the master's (clear sizes are the owner's rule)."""
+    BRIEFS = {
+        "فيلا دورين، غرفة نوم ماستر 5 × 4.5 وغرفة نوم غير الماستر 4 × 4":
+            [("bedroom", True, [5.0, 4.5], 1), ("bedroom", None, [4.0, 4.0], 1)],
+        "فيلا دورين، غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4": [("bedroom", None, [4.0, 4.0], 3)],
+        # Still the master's: its own words, its dressing room, «منها رئيسية».
+        "غرفة نوم رئيسية بغرفة ملابس 5 × 4": [("bedroom", True, [5.0, 4.0], 1)],
+        "ثلاث غرف نوم منها رئيسية 4.5 × 4 م": [("bedroom", True, [4.5, 4.0], 1)],
+        "غرفة النوم الرئيسية 5 × 4 وغرفتين نوم 4 × 4": [("bedroom", True, [5.0, 4.0], 1), ("bedroom", None, [4.0, 4.0], 2)],
+    }
+
+    def test_the_size_goes_to_the_rooms_it_names(self):
+        for text, want in self.BRIEFS.items():
+            got = [(r["family"], r.get("master"), r["sides"], r["count"])
+                   for r in BC.extract(text) if r["metric"] == "stated_room_size_m"]
+            self.assertEqual(got, want, text)
+            self.assertEqual([r["label"] for r in BC.extract(text) if r["metric"] == "stated_room_size_m"],
+                             ["مقاس غرفة النوم الرئيسية" if m else "مقاس غرفة النوم" for _, m, _, _ in want], text)
+
+    def test_the_page_reads_the_same(self):
+        texts = list(self.BRIEFS)
+        page = node("import fs from 'node:fs';import {roomSizes} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>roomSizes(x)"
+                    ".map(r=>[r.family,r.master??null,r.sides,r.count,r.evidence]))));", texts)
+        for text, rows in zip(texts, page):
+            want = [[f, m, s, c] for f, m, s, c in self.BRIEFS[text]]
+            self.assertEqual([r[:4] for r in rows], want, text)
+            self.assertEqual([r[4] for r in rows],
+                             [r["evidence"] for r in BC.extract(text) if r["metric"] == "stated_room_size_m"], text)
+
+
 if __name__ == "__main__":
     unittest.main()
