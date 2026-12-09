@@ -147,7 +147,7 @@ const paid=requests=>requests.filter(r=>['generate','chat_edit','resume'].includ
   await t.context.handleJob({id:JOB,state:'FAILED',error_code:'PLAN_DETAIL_INCOMPLETE',can_resume:true,choice:null});
   assert.equal(t.context.pendingJob,null);assert.equal(t.context.failedJob,JOB,'a resumable failure keeps its id for the paid resume');
   assert.equal(t.node('cwResumeJob').hidden,false);assert.equal(t.node('cwDismissJob').hidden,true);
-  assert.ok(t.statuses.at(-1)[1].includes('استدعاء مدفوع'),'resume is named as a paid action');
+  assert.ok(t.statuses.at(-1)[1].includes('(طلبات جديدة للذكاء الاصطناعي)'),'resume is named as new AI requests (audit AR-01: not «مدفوع» in the free trial)');
   assert.ok(!rawCode.test(t.statuses.at(-1)[1]),'a missing message never falls back to a raw code');
   console.log('PASS: a resumable failure offers one paid resume action and nothing else');
 }

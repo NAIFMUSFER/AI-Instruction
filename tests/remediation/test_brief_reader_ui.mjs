@@ -206,8 +206,9 @@ const settle = () => new Promise(r => setTimeout(r, 0));
 const card = $('cwProgramCard');
 
 await check('the paid read starts only after an explicit confirmation', async () => {
-  assert.equal($('cwSmartRead').textContent, 'قراءة ذكية (مدفوعة)', 'the button itself says the read is paid');
-  assert.match($('cwSmartReadNote').textContent, /طلب واحد مدفوع.*من دقيقة إلى ثلاث دقائق/);
+  // Audit AR-01/UXF-05: an AI request, free in the trial, never «مدفوع» while nothing is charged.
+  assert.equal($('cwSmartRead').textContent, 'قراءة ذكية بالذكاء الاصطناعي', 'the button says the read is an AI request');
+  assert.match($('cwSmartReadNote').textContent, /طلب واحد للذكاء الاصطناعي، مجانًا في الفترة التجريبية، من دقيقة إلى ثلاث دقائق/);
   approve = false; $('cwSmartRead').click(); await settle();
   assert.equal(confirms[0].title, 'قراءة الوصف بالذكاء الاصطناعي؟');
   assert.match(confirms[0].text, /طلب واحد/);

@@ -2276,21 +2276,22 @@ export async function showDesignerModel(container, bytes, options={}) {
   const insideStorey=source=>{const at=source.getWorldPosition(new THREE.Vector3());return levels.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&at.z<box.max.z&&at.y>box.min.y&&at.y<box.min.y+3.2);};
   controls.addEventListener('start',()=>{viewFrom=null;});
   const cutHeight=1.4;     // a plan cut: walls, doors and furniture below it, nothing above
-  let cutAt=null,roofShown=true,roofButton=null;
+  let cutAt=null,roofShown=true,roofButton=null,roofCut=false;
   const setCut=height=>{cutAt=height;cut.constant=height==null?1e9:height;};
   const setRoof=shown=>{roofShown=shown;for(const roof of roofs)roof.visible=shown;};
   const floorButtons=[];
   const markFloor=active=>floorButtons.forEach(([b,key])=>b.setAttribute('aria-pressed',String(key===active)));
-  const resetLabels=()=>{if(roofButton){roofButton.textContent='إخفاء السطح';roofButton.setAttribute('aria-pressed','false');}};
+  const resetLabels=()=>{roofCut=false;if(roofButton){roofButton.textContent='إخفاء السطح';roofButton.setAttribute('aria-pressed','false');}};
   const lookDown=box=>fit(box,new THREE.Vector3(.3,1,.6));
   button('المنظر العام',()=>{setCut(null);setRoof(true);markFloor(null);resetLabels();home();});
   // «إخفاء السطح» always shows the inside: a separate roof is hidden; without one,
   // the top floor is cut at plan height.
   if(roofs.length||levels.length){
+    // Audit UX3D-05: on a floor view it hides or shows the roof alone and the floor stays;
+    // only the cut it made itself (no separate roof) is undone when the roof is shown again.
     roofButton=button('إخفاء السطح',()=>{
-      const hide=roofShown&&cutAt==null;
-      if(!hide){setCut(null);setRoof(true);markFloor(null);resetLabels();render();return;}
-      if(roofs.length)setRoof(false);else setCut(levels[levels.length-1].floor+cutHeight);
+      if(roofButton.getAttribute('aria-pressed')==='true'){setRoof(true);if(roofCut){setCut(null);markFloor(null);}resetLabels();render();return;}
+      if(roofs.length)setRoof(false);else if(cutAt==null){setCut(levels[levels.length-1].floor+cutHeight);roofCut=true;}
       roofButton.textContent='إظهار السطح';roofButton.setAttribute('aria-pressed','true');render();
     },false);
   }

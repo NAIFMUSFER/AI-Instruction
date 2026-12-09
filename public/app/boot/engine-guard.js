@@ -448,6 +448,9 @@
     b.addEventListener("click",async function(){
       if(b.disabled)return;b.disabled=true;
       var s=loadSession();clearSession();
+      // Audit UXAD-10/PDPL-07: signing out leaves none of this account's drafts, job
+      // numbers or plan choices on a shared device (keys scoped acs_local_project:<id>:).
+      try{var mark=s?"acs_local_project:"+s.user.id+":":null;for(var i=localStorage.length-1;mark&&i>=0;i--){var k=localStorage.key(i);if(k&&k.indexOf(mark)>=0)localStorage.removeItem(k);}}catch(e){}
       // Hide the current project immediately, even when the network is offline.
       document.body.classList.remove("acs-entered");
       byId("login").classList.remove("acs-hidden");
