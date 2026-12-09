@@ -1,5 +1,9 @@
 # AI Construction Studio — External Verification Runbook (Phase 1 Gate)
 
+> **Historical record.** This is the Phase-1 gate checklist (last changed 2026-11-23).
+> It does not describe the current production setup. For incidents, rollback and
+> restore, see [`docs/RUNBOOK.md`](docs/RUNBOOK.md) (audit RO-08).
+
 **Purpose:** execute the runtime tests that the build sandbox could not (blocked network,
 no browser 3D, no backend). Run these on (A) a networked developer machine and (B) against
 production. Record every result as **PASS / FAIL / NOT VERIFIED** — no assumed PASS.

@@ -110,8 +110,145 @@ async def _send_json(scope: dict[str, Any], send, status: int, payload: dict) ->
     await send({"type": "http.response.body", "body": body, "more_body": False})
 
 
-async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError) -> None:
+# Audit BE-07: every refusal a person can see is in plain Arabic. A PlanError whose own
+# message is already Arabic is sent as it is; an English one (an engine or store check)
+# is replaced by its code's sentence here, or by the plain sentence at the end. The
+# English text stays in the server log with the code (_log_plan_error_detail).
+_KEPT = " نسختك المحفوظة كما هي."
+_STORE_CHECK = "تعذّر قراءة النسخة المحفوظة كما حُفظت، فأوقفنا العملية حفاظًا عليها." + _KEPT + " إن تكرر ذلك فأرسل رقم المرجع للدعم."
+_STORE_DOWN = "مخزن المشاريع غير متاح الآن. نسخك المحفوظة لم تُحذف؛ حاول بعد قليل."
+_REQUEST_REFUSED = "رفض الخادم الطلب لأن فيه حقولًا لا تُرسل من الصفحة. حدّث الصفحة ثم أعد المحاولة."
+_LINKS = "تعذّر ربط الفراغات بمتطلباتك في هذه النسخة، فلم تكتمل العملية." + _KEPT
+_LOCKS_CHANGED = "تغيّرت الأقفال منذ فتحت الصفحة. افتح آخر نسخة ثم أعد المحاولة."
+_BAD_PLAN = "بيانات المخطط غير صالحة، فلم يُحفظ شيء." + _KEPT
+_SIGN_IN = "انتهت جلسة الدخول. سجّل الدخول مجددًا ثم أعد المحاولة."
+PLAN_ERROR_ARABIC: dict[str, str] = {
+    "AMBIGUOUS_PROVENANCE_TARGET": "عنصر داخل أحد الفراغات بلا معرّف ثابت، فتعذّر ربطه بمتطلباتك." + _KEPT,
+    "AMBIGUOUS_ROOM_ID": "في هذه النسخة فراغ بلا معرّف أو بمعرّف مكرّر، فتعذّر إكمال العملية." + _KEPT,
+    "APPROVAL_EXISTS": "هذه النسخة معتمدة من قبل، ولا يتغيّر اعتمادها.",
+    "APPROVAL_RECEIPT_CHANGED": "لم يكتمل الاعتماد لأن إيصاله لم يُحفظ. حدّث الصفحة ثم أعد المحاولة.",
+    "APPROVAL_REQUIRED": "اعتمد النسخة المختارة قبل التحويل والتصدير.",
+    "AUTHENTICATED_ACTOR_REQUIRED": _SIGN_IN,
+    "AUTH_REQUIRED": _SIGN_IN,
+    "BASELINE_CHANGED": "محتوى النسخة المعتمدة لا يطابق إيصال اعتمادها، فأوقفنا العملية حفاظًا على المخطط. أرسل رقم المرجع للدعم.",
+    "CAD_DEPENDENCY_UNAVAILABLE": "ملف DXF غير متاح الآن على الخادم. نزّل المخطط بصيغة أخرى، أو حاول لاحقًا.",
+    "CAD_EXPORT_INVALID": "لم يجتز ملف DXF الفحص فلم نرسله. نزّل المخطط بصيغة أخرى، أو أرسل رقم المرجع للدعم.",
+    "CLIENT_AUTHORITY_FIELD": _REQUEST_REFUSED,
+    "CLIENT_PROJECT_AUTHORITY": _REQUEST_REFUSED,
+    "DESCRIPTION_REQUIRED": "اكتب وصفًا أو ملاحظة لهذا الطلب ثم أعد المحاولة.",
+    "DIFF_TOO_LARGE": "الفرق بين النسختين أكبر من أن يُعرض كاملًا. قارن نسختين أقرب.",
+    "DUPLICATE_LOCK": "هذا القفل مضاف من قبل.",
+    "DUPLICATE_OPTION": "اخترت النسخة نفسها مرتين للمقارنة. اختر نسخًا مختلفة.",
+    "DURABLE_STORE_REQUIRED": _STORE_DOWN,
+    "EXPLICIT_APPROVAL_REQUIRED": "اعتماد المخطط يحتاج تأكيدك الصريح في نافذة الاعتماد.",
+    "HISTORY_LIMIT": "بلغ هذا المشروع الحد الأعلى للنسخ (100 نسخة)، فلا تُضاف إليه نسخة جديدة. أنشئ مشروعًا جديدًا لمتابعة التعديل؛ نسخ هذا المشروع تبقى كما هي.",
+    "INPUT_LIMIT": "الطلب أكبر من الحد المسموح، فلم يُحفظ. اختصره ثم أعد المحاولة.",
+    "INVALID_APPROVAL_RECEIPT": _STORE_CHECK,
+    "INVALID_DIFF_IDENTITY": "تعذّرت مقارنة النسختين لأن إحداهما بلا قائمة فراغات.",
+    "INVALID_DIFF_PROVENANCE": "تعذّرت مقارنة النسختين لأن ربط الفراغات بمتطلباتك غير مكتمل.",
+    "INVALID_EDIT": "اكتب التعديل المطلوب بوضوح ثم أعد المحاولة.",
+    "INVALID_GEOMETRY": "لم يُحفظ التعديل: الأبعاد الجديدة تُحدث تداخلًا أو خللًا يمنع رسم المخطط. نسختك كما هي؛ جرّب أبعادًا أخرى.",
+    "INVALID_IDENTITY": "معرّف الطلب غير صالح. حدّث الصفحة ثم أعد المحاولة.",
+    "INVALID_JSON_KEY": _BAD_PLAN,
+    "INVALID_JSON_VALUE": _BAD_PLAN,
+    "INVALID_LEVEL": "الدور المطلوب غير موجود في هذه النسخة. اختر دورًا من القائمة.",
+    "INVALID_LOCK_MANIFEST": _LOCKS_CHANGED,
+    "INVALID_LOCK_SELECTOR": _LOCKS_CHANGED,
+    "INVALID_MODEL": _BAD_PLAN,
+    "INVALID_OPTION": "إحدى النسخ المختارة للمقارنة غير صالحة. اختر نسخًا من القائمة.",
+    "INVALID_PLAN": _BAD_PLAN,
+    "INVALID_PLAN_COMMAND": "الطلب غير مكتمل أو غير صالح، فلم يُنفّذ. حدّث الصفحة ثم أعد المحاولة.",
+    "INVALID_PROGRAM": "جدول المتطلبات غير صالح، فلم يُحفظ. راجع المتطلبات ثم أعد المحاولة.",
+    "INVALID_PROGRAM_RECEIPT": "تعذّرت المقارنة لأن جدول المتطلبات المحفوظ لهذه النسخ غير صالح.",
+    "INVALID_PROJECT_ROLE": "يمكن منح الأعضاء دور محرّر أو مشاهد فقط.",
+    "INVALID_PROVENANCE": _LINKS,
+    "INVALID_PROVENANCE_LINK": _LINKS,
+    "INVALID_PROVENANCE_SOURCE_ID": _LINKS,
+    "INVALID_REVISION_CHAIN": "لم يُحفظ تعديل المحادثة نسخةً جديدة. نسختك السابقة كما هي؛ أعد المحاولة.",
+    "INVALID_REVISION_RECEIPT": _STORE_CHECK,
+    "INVALID_STORE": _STORE_DOWN,
+    "INVALID_STORED_APPROVAL": _STORE_CHECK,
+    "INVALID_STORED_REVISION": _STORE_CHECK,
+    "INVALID_STORED_VALUE": _STORE_CHECK,
+    "INVALID_STORE_SNAPSHOT": _STORE_CHECK,
+    "INVALID_VERIFICATION": "فحص هذه النسخة غير مكتمل، فلا تُعتمد بعد. افتح المراجعة ثم أعد المحاولة.",
+    "INVALID_WORKSPACE": _STORE_DOWN,
+    "LEVEL_NOT_FOUND": "الدور المطلوب غير موجود في هذه النسخة. اختر دورًا من القائمة.",
+    "LOCK_COLLECTION_UNSUPPORTED": "لا يمكن قفل هذا النوع من العناصر.",
+    "LOCK_CONTEXT_CHANGED": "هذا التعديل يغيّر سياق فراغ مقفل. فكّ القفل أولًا ثم أعد المحاولة.",
+    "LOCK_MANIFEST_TAMPERED": _LOCKS_CHANGED,
+    "LOCK_RECEIPT_CHANGED": _LOCKS_CHANGED,
+    "LOCK_SOURCE_CHANGED": "هذه الأقفال من نسخة أخرى. افتح آخر نسخة ثم أعد اختيار الأقفال.",
+    "LOCK_TARGET_NOT_FOUND": "العنصر المراد قفله غير موجود في هذه النسخة. افتح آخر نسخة ثم أعد الاختيار.",
+    "LOCK_VIOLATION": "هذا التعديل يمس عنصرًا مقفلًا. عدّل الطلب أو ألغِ قفله أولًا.",
+    "MUTATING_VERIFIER": _STORE_CHECK,
+    "NON_FINITE": "في المخطط بُعد غير صالح (ليس رقمًا محدودًا)، فلم يُحفظ." + _KEPT,
+    "OPTION_COUNT": "اختر من نسختين إلى ثماني نسخ للمقارنة.",
+    "OPTION_TYPOLOGY_MISMATCH": "لا يمكن مقارنة نسختين لنوعي مبنى مختلفين.",
+    "OPTION_TYPOLOGY_UNKNOWN": "مقارنة مؤشرات النسخ غير متاحة لهذا المشروع لأن نوع المبنى غير مسجّل في نسخه المحفوظة.",
+    "PLAN_COMMAND_BODY_TOO_LARGE": "الطلب أكبر من الحد المسموح، فلم يُرسل. اختصره ثم أعد المحاولة.",
+    "PLAN_COMMAND_METHOD_NOT_ALLOWED": "طريقة الطلب غير مقبولة. حدّث الصفحة ثم أعد المحاولة.",
+    "PLAN_COMMAND_NOT_SUPPORTED": "هذا الأمر غير متاح من الصفحة.",
+    "PLAN_GEOMETRY_AREA_EXCEEDS_SITE": "مجموع مساحات الفراغات أكبر من مساحة الأرض، فلا تتسع لها. قلّل عدد الفراغات أو مساحاتها، أو زد مساحة الأرض.",
+    "PLAN_NOT_READY": "عالج ملاحظات المراجعة التي لم تُحل بعد، ثم اعتمد النسخة.",
+    "PLAN_PROJECT_ROUTE_NOT_FOUND": "المشروع غير موجود أو لا تملك صلاحية فتحه.",
+    "PROJECT_ACCESS_DENIED": "لا تملك صلاحية هذا الإجراء في هذا المشروع.",
+    "PROJECT_EXISTS": "يوجد مشروع بهذا المعرّف من قبل.",
+    "PROJECT_NOT_FOUND": "المشروع غير موجود أو لا تملك صلاحية فتحه.",
+    "PROVENANCE_MISMATCH": _LINKS,
+    "PROVIDER_AUTHORITY_FIELD": "غيّر رد الذكاء الاصطناعي حقولًا لا يحق له تغييرها، فلم نحفظه." + _KEPT,
+    "READ_ONLY": _STORE_DOWN,
+    "RESTORE_NOT_NEEDED": "النسخة المختارة هي النسخة الحالية أصلًا.",
+    "REVISION_EXISTS": "هذه النسخة محفوظة من قبل. افتح آخر نسخة ثم أعد المحاولة.",
+    "REVISION_NOT_FOUND": "النسخة المطلوبة غير موجودة في هذا المشروع. افتح آخر نسخة ثم أعد الاختيار.",
+    "ROOM_NOT_FOUND": "الفراغ المحدد غير موجود في هذه النسخة. افتح آخر نسخة ثم أعد الاختيار.",
+    "STALE_REVISION": "وصل تعديل أحدث لهذا المشروع. افتح آخر نسخة ثم أعد العملية.",
+    "STORED_APPROVAL_TAMPERED": _STORE_CHECK,
+    "STORED_LOCK_RECEIPT_TAMPERED": _STORE_CHECK,
+    "STORED_MODEL_TAMPERED": _STORE_CHECK,
+    "STORED_PROJECT_TAMPERED": _STORE_CHECK,
+    "STORED_REVISION_TAMPERED": _STORE_CHECK,
+    "STORE_DIR_MISSING": _STORE_DOWN,
+    "STORE_INPUT_LIMIT": "حجم هذه النسخة أكبر من حد الحفظ، فلم تُحفظ." + _KEPT,
+    "STORE_UNAVAILABLE": _STORE_DOWN,
+}
+PLAN_ERROR_FALLBACK = "تعذّر إكمال العملية." + _KEPT + " حاول مجددًا، وإن تكرر ذلك فأرسل رقم المرجع للدعم."
+
+
+def _has_arabic(text: str) -> bool:
+    return any("\u0600" <= ch <= "\u06ff" for ch in text)
+
+
+def plan_error_message(code: str, message: Any) -> str:
+    """The sentence a person sees for a refused plan command (audit BE-07)."""
+    text = str(message or "").strip()
+    if text and _has_arabic(text):
+        return text
+    return PLAN_ERROR_ARABIC.get(str(code or ""), PLAN_ERROR_FALLBACK)
+
+
+def _log_plan_error_detail(scope: dict[str, Any], code: str, message: str) -> None:
+    """The engine's own English detail stays for the operator, never for the page:
+    the one line of a refusal that no command refusal line records."""
+    try:
+        _plan_log().info("plan_error_detail", request_id=_request_id(scope), code=code, detail=message[:300])
+    except Exception:  # noqa: BLE001 - a log line never changes the reply
+        pass
+
+
+def _english_detail(exc: Any) -> str | None:
+    """The engine's English text of a refusal, for the server log only (audit BE-07)."""
+    text = str(exc or "")
+    return None if not text or _has_arabic(text) else text[:300]
+
+
+async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError, *, logged: bool = False) -> None:
+    """``logged``: the caller's own refusal line already carries the detail, so
+    a refusal stays one line under the page's reference (audit BE-03)."""
     code = str(getattr(exc, "code", "INVALID_PLAN_COMMAND") or "INVALID_PLAN_COMMAND")
+    detail = _english_detail(exc)
+    if detail is not None and not logged:
+        _log_plan_error_detail(scope, code, detail)
     await _send_json(
         scope,
         send,
@@ -120,7 +257,7 @@ async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError) -> None:
             "ok": False,
             "error": {
                 "code": code,
-                "message": str(exc),
+                "message": plan_error_message(code, exc),
                 "request_id": _request_id(scope),
                 "retryable": False,
                 "upstream": None,
@@ -131,15 +268,19 @@ async def _send_plan_error(scope: dict[str, Any], send, exc: PlanError) -> None:
 
 
 
-def _log_command_refusal(scope: dict[str, Any], project_id: Any, action: Any, code: Any, status: int) -> None:
+def _log_command_refusal(scope: dict[str, Any], project_id: Any, action: Any, code: Any, status: int,
+                         detail: str | None = None) -> None:
     """One line per refused or failed plan command (approve, restore, review, locks).
     Audit BE-03: these refusals left only the access line, so a failed approval
     could not be traced from the reference the page shows. Same levels as the
-    workspace's own refusal line (acs_workspace_http._log_refusal)."""
+    workspace's own refusal line (acs_workspace_http._log_refusal). ``detail``:
+    the engine's English text, which the page is not shown (audit BE-07)."""
     level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
+    extra = {"detail": detail} if detail else {}
     getattr(_plan_log(), level)("plan_command_refused", request_id=_request_id(scope),
                         action=action[:40] if isinstance(action, str) else None,
-                        project=str(project_id or "")[:8] or None, error_code=str(code)[:80], status=status)
+                        project=str(project_id or "")[:8] or None, error_code=str(code)[:80], status=status,
+                        **extra)
 
 def _project_from_path(path: Any) -> tuple[bool, str | None]:
     if not isinstance(path, str):
@@ -225,7 +366,7 @@ class PlanCommandMiddleware:
                     "ok": False,
                     "error": {
                         "code": "PLAN_COMMAND_METHOD_NOT_ALLOWED",
-                        "message": "Plan-first command route accepts POST only",
+                        "message": PLAN_ERROR_ARABIC["PLAN_COMMAND_METHOD_NOT_ALLOWED"],
                         "request_id": _request_id(scope),
                         "retryable": False,
                         "upstream": None,
@@ -279,8 +420,9 @@ class PlanCommandMiddleware:
             return await _send_json(scope, send, exc.status, exc.envelope(_request_id(scope)))
         except PlanError as exc:
             code = str(getattr(exc, "code", "INVALID_PLAN_COMMAND") or "INVALID_PLAN_COMMAND")
-            _log_command_refusal(scope, project_id, locals().get("action"), code, _error_status(code))
-            return await _send_plan_error(scope, send, exc)
+            _log_command_refusal(scope, project_id, locals().get("action"), code, _error_status(code),
+                                 _english_detail(exc))
+            return await _send_plan_error(scope, send, exc, logged=True)
         except Exception as exc:
             # Do not reflect transport/provider/database exception details or
             # credentials. The log line carries only the exception class and

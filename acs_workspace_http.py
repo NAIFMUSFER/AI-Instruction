@@ -448,6 +448,41 @@ def _deliver_lost(store, project_id, row):
     return dict(row, **lost["payload"])
 
 
+# Audit RO-05: a deploy ends this process while its jobs run. Their rows stayed RUNNING
+# under this WORKER_ID, which the next process cannot release (it has its own), so the
+# project stayed locked until the 35-minute stale release. At shutdown each job gets
+# SHUTDOWN_GRACE_S to end on its own (Render waits 30 s before it stops the process);
+# each one still running is then marked FAILED with PROVIDER_OUTCOME_UNKNOWN, what
+# acs_release_dead_job would write, with its own member's token and only while its row
+# is still RUNNING. The page then says the server stopped and the request can be sent again.
+SHUTDOWN_GRACE_S = 20.0
+RUNNING_RECEIPTS = {}  # job_id -> (store, project_id) while its task runs
+
+
+async def release_on_shutdown(tasks, grace=None):
+    """Free the projects of the jobs this process cannot finish; returns how many."""
+    pending = [task for task in list(tasks) if not task.done()]
+    if pending:
+        await asyncio.wait(pending, timeout=SHUTDOWN_GRACE_S if grace is None else grace)
+    released = 0
+    for job_id, (store, project_id) in list(RUNNING_RECEIPTS.items()):
+        payload = {"state": "FAILED", "error_code": "PROVIDER_OUTCOME_UNKNOWN",
+                   "finished_at": datetime.now(timezone.utc).isoformat()}
+        try:
+            written = await asyncio.to_thread(
+                store._request, "PATCH", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id
+                + "&select=id,state&state=eq.RUNNING&id=eq." + job_id, payload, prefer="return=representation")
+        except Exception as exc:  # noqa: BLE001 - one job's store never stops the others
+            LOG.warn("workspace_shutdown_release_failed", request_id=job_id,
+                     cause=str(getattr(exc, "code", type(exc).__name__))[:80])
+            continue
+        if isinstance(written, list) and written:
+            released += 1
+            UNDELIVERED.pop(job_id, None)
+            LOG.info("workspace_job_released_at_shutdown", request_id=job_id)
+    return released
+
+
 def _release_unknown(store, project_id, row):
     """A dead job (_dead) whose outcome this process does not hold, marked FAILED
     with PROVIDER_OUTCOME_UNKNOWN by acs_release_dead_job. None when nothing was
@@ -966,6 +1001,8 @@ class WorkspaceMiddleware:
         task = asyncio.create_task(self._finish(store, project_id, actor_id, command))
         self.tasks.add(task)
         ACTIVE_JOBS.add(job_id)
+        RUNNING_RECEIPTS[job_id] = (store, project_id)
+        task.add_done_callback(lambda _: RUNNING_RECEIPTS.pop(job_id, None))
         ACTIVE_PROJECTS.setdefault(project_id, job_id)
         task.add_done_callback(self.tasks.discard)
         task.add_done_callback(lambda _: ACTIVE_JOBS.discard(job_id))
@@ -974,6 +1011,13 @@ class WorkspaceMiddleware:
         return _job_view(row)
 
     async def __call__(self, scope, receive, send):
+        if scope.get("type") == "lifespan":
+            async def shutdown_receive():
+                message = await receive()
+                if message.get("type") == "lifespan.shutdown":
+                    await release_on_shutdown(self.tasks)
+                return message
+            return await self.app(scope, shutdown_receive, send)
         if scope.get("type") != "http":
             return await self.app(scope, receive, send)
         path = scope.get("path", "")

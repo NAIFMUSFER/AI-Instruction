@@ -36,8 +36,9 @@ The product is **bilingual Arabic/English**, weighted towards Arabic:
   English and ASCII.
 - Descriptions submitted for generation may be Arabic or English.
 
-What ACS explicitly does **not** do — this is enforced by the code and asserted
-by the test suites, not merely a statement of intent:
+What ACS does **not** do. No module in this repository performs these tasks,
+and the product says so to the user. This is a statement of scope: the test
+suites check parts of the wording and of the code paths, not every case.
 
 - No structural design, no load calculation, no sizing.
 - No MEP design or system calculation.
@@ -46,6 +47,33 @@ by the test suites, not merely a statement of intent:
   is a rules *engine* with no regulatory content; `acs_occupancy.py` carries
   synthetic classifications only. Nothing in this repository claims that any
   produced model is compliant, approved, safe or permit-ready.
+- No accessibility (wheelchair) check. The review does not test ramps, door
+  widths or turning circles for accessible use (`KNOWN-ISSUES.md`, ENG-07).
+
+### How a signed-in design is made
+
+A signed-in member's design comes from one of two paths. Both are saved through
+the same step, `acs_workspace_service._admit_generated`: the same plot rules,
+the same geometry review and the same requirement rows apply before a version
+is saved.
+
+- **The AI designer** (main path): `acs_agent_designer.py` runs a managed agent
+  session that returns plans, sections, a 3D model and a Building JSON;
+  `acs_designer_workspace.py` admits the result into the workspace. Its limits
+  live in code and in `render.yaml`:
+  - designs per account in the free trial (`PER_ACCOUNT` in
+    `acs_designer_workspace.py`, counted from `TRIAL_SINCE`);
+  - one spending cap for all accounts together over 24 hours
+    (`ACS_DESIGNER_DAILY_CAP_CENTS`; the code default is USD 40, and the live
+    service sets its own value);
+  - the owner and QA accounts listed in `ACS_DESIGNER_USER_IDS` are not counted.
+- **The quick generator** (advanced section): `acs_workspace_service.py` asks a
+  language model for a layout, openings and repairs, with the hourly and daily
+  limits of `acs_rate_limit.py` (`ACS_RL_*` in `render.yaml`).
+
+Ready examples (apartments, pool villa, food store) open without a paid call
+and are not counted. Incidents, rollback and restore are in
+[`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
 ---
 
