@@ -161,7 +161,7 @@ class SpeakingInsteadOfTyping(unittest.TestCase):
     def test_the_microphone_is_allowed_to_this_site_only(self):
         policy = re.search(r'Permissions-Policy\s*=\s*"([^"]+)"', self.NETLIFY).group(1)
         self.assertIn("microphone=(self)", policy)
-        self.assertIn("attachVoiceInput($('cwBrief'));attachVoiceInput($('cwChat'));", WORKSPACE_UI)
+        self.assertIn("attachVoiceInput($('cwBrief'),{after:$('cwBriefCount')});attachVoiceInput($('cwChat'));", WORKSPACE_UI)
 
 
 if __name__ == "__main__":

@@ -216,8 +216,11 @@ async function journey(page,width,actions){
  // 1. Step 1 is the brief and one action; the quick generator waits behind «متقدم».
  await page.locator('#cwDesigner').waitFor({state:'visible'});
  assert.equal(await page.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-designer-first')),true,'designer-first layout for a designer account');
- assert.deepEqual(await page.locator('#cwDesigner').evaluate(n=>[n.previousElementSibling?.id,n.previousElementSibling?.previousElementSibling?.id]),['cwBriefCount','cwBrief'],
-  'the designer card sits right under the brief and its length');
+ // Launch goal «الكلام» (2026-12-09): with a microphone in the browser, its button and note sit
+ // under the length, and the card under them.
+ const mic=await page.locator('#cwBriefVoice').count()===1,above=mic?['cwBriefVoiceNote','cwBriefVoiceRow','cwBriefCount','cwBrief']:['cwBriefCount','cwBrief'];
+ assert.deepEqual(await page.locator('#cwDesigner').evaluate((n,k)=>{const ids=[];for(let p=n.previousElementSibling;p&&ids.length<k;p=p.previousElementSibling)ids.push(p.id);return ids;},above.length),above,
+  'the designer card sits right under the brief, its length and its microphone');
  assert.equal(await page.locator('#cwDesignFull').textContent(),'صمّم المشروع بالكامل');
  // Live QA 2026-11-29 (E-12): the card promises what the rubric requires, at least one section.
  assert.ok((await page.locator('#cwDesigner').textContent()).includes('يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد'),'the start card promises the section the designer must draw');

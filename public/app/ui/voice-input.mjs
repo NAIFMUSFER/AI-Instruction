@@ -46,8 +46,10 @@ export function voiceError(code) {
 const touchDevice = env => !!(env?.matchMedia?.('(pointer: coarse)')?.matches);
 
 // Attach dictation to a <textarea>. Returns {button, note, stop, supported} or null when the
-// box is missing. `limit`: the box's maxlength is kept (the words past it are not added).
-export function attachVoiceInput(box, { env = globalThis, lang = VOICE_LANG } = {}) {
+// box is missing. The box's maxlength is kept (the words past it are not added). `after`: the
+// element the button and its note follow (the box itself unless it has a line under it, such
+// as the description's length, which stays right under the box).
+export function attachVoiceInput(box, { env = globalThis, lang = VOICE_LANG, after = null } = {}) {
   const doc = box?.ownerDocument;
   if (!doc || box.dataset.voice === 'on') return null;
   box.dataset.voice = 'on';
@@ -58,11 +60,12 @@ export function attachVoiceInput(box, { env = globalThis, lang = VOICE_LANG } = 
   note.setAttribute('aria-live', 'polite');
   note.hidden = true;
   if (!Recognition) {
-    if (touchDevice(env)) { note.textContent = VOICE_WORDS.keyboard; note.hidden = false; box.after(note); }
+    if (touchDevice(env)) { note.textContent = VOICE_WORDS.keyboard; note.hidden = false; (after || box).after(note); }
     return { button: null, note, stop() {}, supported: false };
   }
   const row = doc.createElement('div');
   row.className = 'acs-voice-row';
+  row.id = (box.id || 'acsVoice') + 'VoiceRow';
   const button = doc.createElement('button');
   button.type = 'button';
   button.className = 'acs-voice-button';
@@ -78,7 +81,7 @@ export function attachVoiceInput(box, { env = globalThis, lang = VOICE_LANG } = 
   label.textContent = VOICE_WORDS.start;
   button.append(icon, label);
   row.append(button);
-  box.after(row);
+  (after || box).after(row);
   row.after(note);
 
   let recognition = null, heard = '', base = '', failed = null;

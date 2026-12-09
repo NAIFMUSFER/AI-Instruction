@@ -48,6 +48,6 @@ chk('the site allows the microphone to itself only',()=>{
 chk('the workspace offers it in the description and in the written edit',()=>{
   const ws=fs.readFileSync(path.join(ROOT,'public/app/ui/connected-workspace.mjs'),'utf8');
   assert.match(ws,/import \{attachVoiceInput\} from '\.\/voice-input\.mjs';/);
-  assert.ok(ws.includes("attachVoiceInput($('cwBrief'));attachVoiceInput($('cwChat'));"));
+  assert.ok(ws.includes("attachVoiceInput($('cwBrief'),{after:$('cwBriefCount')});attachVoiceInput($('cwChat'));"));
 });
 console.log('test_voice_input: '+checks+' checks passed');
