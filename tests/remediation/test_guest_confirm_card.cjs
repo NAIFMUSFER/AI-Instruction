@@ -206,6 +206,33 @@ async function run(browser, width) {
     const status = await page.locator('#status').textContent();
     assert.ok(!status.includes('ذكرت الأرض فقط') && status.includes('البطاقة'), 'the question is shown once, the status points to it: ' + status);
     await page.screenshot({ path: path.join(out, width + '-plot-setbacks.png') });
+    // Review 2026-12-09 (D): the way on was only words. One tap now takes the smallest building
+    // this draft draws, and «فهمنا» says before drawing that it needs smaller setbacks.
+    assert.equal((await page.locator('#guestConfirmProposal').textContent()).trim(), 'اعتمد مبنى 18 × 22 م بارتدادات أصغر');
+    await onScreen(page, '#guestConfirmProposal', viewport);
+    await page.locator('#guestConfirmProposal').click();
+    summary = await card(page, 'confirm');
+    assert.match(summary.rows.building.text, /عرض 18 م × عمق 22 م/);
+    assert.match(summary.rows.setbacks.text, /أكبر مما تتركه الارتدادات/);
+    assert.equal(await page.locator('#guestConfirmRows li[data-key="setbacks"] .guest-confirm-warn').textContent(), 'تنبيه');
+    assert.equal(await page.evaluate(() => window.ACS.exportModel()), null, 'nothing is drawn before «ارسم»');
+    await page.screenshot({ path: path.join(out, width + '-smaller-setbacks.png') });
+    // Review 2026-12-09 (C): a courtyard too big for the building asked for was refused on the
+    // status line. It is a question with the smallest building that holds it inside the land,
+    // one tap away, and the stair side the draft cannot move is named.
+    await open(page);
+    await generate(page, 'عمارة سكنية ثلاثة أدوار، شقتين بكل دور، حوش في الوسط، والدرج في جهة الشرق', { bldW: 18, bldD: 22, siteW: 22, siteD: 28, nFloors: 3 });
+    const court = await card(page, 'question');
+    assert.match(court.question, /لا يتسعان مع غرف الشقتين في مبنى 18 × 22 م/);
+    assert.match(court.question, /موقع الدرج: طلبت الجهة الشرقية/);
+    assert.equal((await page.locator('#guestConfirmProposal').textContent()).trim(), 'اعتمد مبنى 18 × 23.5 م');
+    await onScreen(page, '#guestConfirmProposal', viewport);
+    await page.locator('#guestConfirmProposal').click();
+    summary = await card(page, 'confirm');
+    assert.match(summary.rows.building.text, /عرض 18 م × عمق 23\.5 م/);
+    assert.ok(summary.rows.courtyard, 'the courtyard is on «فهمنا»');
+    await page.screenshot({ path: path.join(out, width + '-courtyard-size.png') });
+    await open(page);
     // The size the setbacks leave, which this layout cannot draw: said plainly, with the invitation.
     await generate(page, plotBrief, { bldW: 16, bldD: 20 });
     await page.locator('#guestDesignerInvite').waitFor();

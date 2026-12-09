@@ -656,7 +656,7 @@ function clearViewer() {
   viewerEpoch++;
   selectApprovedObject(null);
   if(viewerDispose){viewerDispose();viewerDispose=null;}
-  const host=$('cwViewer');if(host){host.replaceChildren();host.hidden=true;delete host.dataset.revision;}
+  const host=$('cwViewer');if(host){host.replaceChildren();host.hidden=true;delete host.dataset.revision;delete host.dataset.designerModel;}
   if($('cwShow3D'))$('cwShow3D').hidden=false;
   if($('cwShowApproved3D'))$('cwShowApproved3D').hidden=true;
 }
@@ -818,6 +818,9 @@ function approvedOffer(){
     const newer=head&&head!==loaded&&head.state!=='APPROVED'?' بعدها مسودة أحدث'+name(head)+' لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.':'';
     return {note:'النسخة'+name(loaded)+' معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.'+newer};
   }
+  const shown=$('cwViewer')?.dataset.designerModel==='shown'&&$('cwViewer').dataset.revision===state?.revision_id;
+  if(shown)return {row:latest,note:'مجسّم المصمم معروض أدناه للعرض والتجوّل. مجسّم ACS لهذه المسودة'+name(loaded)+' وملفاتها يُتاحان بعد اعتمادها'+
+    (latest?'، والنسخة المعتمدة'+name(latest)+' جاهزة بمجسّمها وملفاتها.':'.'),button:latest?'افتح النسخة المعتمدة'+name(latest):''};
   if(!latest)return {note:'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.'};
   return {row:latest,note:'النسخة المعروضة'+name(loaded)+' مسودة لم تُعتمد بعد، فمجسّمها وملفاتها مقفلة. النسخة المعتمدة'+name(latest)+' محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها'+(loaded.revision_id===state.head?'، أو اعتمد المسودة أولًا.':'.'),
     button:'افتح النسخة المعتمدة'+name(latest)};
@@ -1830,6 +1833,11 @@ async function showDesignerModel3D(job,origin=null){
   if(origin&&!origin.direct){const caption=el('p','مجسّم المصمم '+beforeEdits(origin),null,'cw-warning cw-model-origin');
     caption.dataset.modelOrigin='designer';caption.setAttribute('role','note');host.prepend(caption);}
   const approved=$('cwShowApproved3D');if(approved)approved.hidden=false;
+  // Review 2026-12-09: «عرض المجسّم هنا» opened step 4 at the draft's lock note («مجسّمها
+  // وملفاتها مقفلة») with the model below the fold, so it read as a blocked view. The model is
+  // brought into view, and the note says it is the designer's model shown below (syncApproval).
+  host.dataset.designerModel='shown';syncApproval();
+  host.scrollIntoView?.({block:'start',behavior:globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth'});
   status(designerModelNote(state,revisionId)+(origin&&!origin.direct?' المجسّم '+beforeEdits(origin):''));
 }
 // The designer's building.json (the last one it delivered), read; null when there is none or it cannot be read.
@@ -1871,7 +1879,13 @@ async function renderDesignFiles(data){
   host.hidden=!job;host.dataset.job=job||'';
   const list=$('cwDesignFileList');list.replaceChildren();
   if(!job)return;
-  if(!origin.direct)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
+  // Review 2026-12-09: on an edited version (V2 with its pool changed) the card said «ما سلّمه
+  // المصمم لهذه النسخة» above V1's files. The heading and the first line name the version they
+  // came from; the note under them says they do not show the edits.
+  const earlier=!origin.direct,from=origin.version?'V'+origin.version:'';
+  $('cwDesignFilesTitle').textContent=earlier?'مخرجات المصمم السابقة'+(from?' · '+from:''):'ملفات التصميم';
+  $('cwDesignFilesWhat').textContent=earlier?'ما سلّمه المصمم '+(from?'للنسخة '+from:'لنسخته الأصلية')+' كما هو، قبل تعديلاتك':'ما سلّمه المصمم لهذه النسخة كما هو';
+  if(earlier)el('p','هذه ملفات المصمم '+beforeEdits(origin),list,'cw-muted cw-design-files-origin');
   const again=$('cwDesignReimport');again.replaceChildren();again.hidden=true;
   let files=[],notes=[],reimport=false;try{const d=await api({action:'designer_files',job_id:job});files=d.files||[];notes=designNotices(d.notices);reimport=d.reimport===true;}catch(e){el('p','تعذّر جلب ملفات التصميم الآن. حاول لاحقًا.',list,'cw-muted');return;}
   if(host.dataset.job!==job)return;
@@ -2837,7 +2851,7 @@ function mount(){
   quick.addEventListener('click',()=>quickOpen(!root.classList.contains('cw-quick-open')));
   designer.after(quick);
   const designFiles=el('section',null,null,'cw-card');designFiles.id='cwDesignFiles';designFiles.hidden=true;designFiles.setAttribute('aria-labelledby','cwDesignFilesTitle');
-  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted">ما سلّمه المصمم لهذه النسخة كما هو: المخططات وملف AutoCAD والمجسم والتقرير والصور. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة ٤، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> وملفات المصمم هذه هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
+  designFiles.innerHTML='<h2 id="cwDesignFilesTitle">ملفات التصميم</h2><p class="cw-muted"><span id="cwDesignFilesWhat">ما سلّمه المصمم لهذه النسخة كما هو</span>: المخططات وملف AutoCAD والمجسم والتقرير والصور. <strong id="cwDesignFilesRef">المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة ٤، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.</strong> وملفات المصمم هذه هي تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p><div id="cwDesignFileList" class="cw-actions" role="group" aria-label="ملفات التصميم"></div><div id="cwDesignReimport" class="cw-design-reimport" hidden></div><section id="cwReportViewer" class="cw-report" hidden aria-labelledby="cwReportTitle"></section>';
   $('cwReviewContent').prepend(designFiles);
   $('cwReload').addEventListener('click',()=>run(async()=>{dropSharedState();await refresh();   // «تحديث» asks for the newest copy, never the shared one
   if(followRunning()){status('فتحنا آخر نسخة محفوظة، ونتابع التصميم الجاري.');schedulePoll(0);}else status('فتحنا آخر نسخة محفوظة.');}));

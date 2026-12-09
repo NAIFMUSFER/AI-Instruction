@@ -554,7 +554,11 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
 {
   const brief='أبغى عمارة سكنية في الرياض على أرض 20 في 25 متر، ثلاثة أدوار، في كل دور شقتين، كل شقة فيها 3 غرف نوم وصالة ومطبخ و3 حمامات، والشارع من الجنوب';
   const latin=/[A-Za-z]/;
-  assert.throws(()=>apartmentFromBrief(brief),error=>error.question===true&&error.designer===true&&!error.proposal&&
+  // Review 2026-12-09: the smaller-setbacks way on carries the smallest size this layout
+  // draws inside the land, to approve in one tap; «فهمنا» then flags the setbacks.
+  assert.throws(()=>apartmentFromBrief(brief),error=>error.question===true&&error.designer===true&&
+    JSON.stringify(error.proposal)===JSON.stringify({width:18,depth:22,smaller_setbacks:true})&&
+    error.message.includes('اعتمد مبنى 18 × 22 م، أصغر ما يرسمه المولّد على جهازك بما طلبت')&&
     JSON.stringify(error.missing)===JSON.stringify(['width','depth'])&&
     !/٢٠ م وعمقه ٢٥ م|20 م وعمقه 25 م/.test(error.message)&&error.message.includes('16 × 20 م')&&
     error.message.includes('3 م من جهة الشارع')&&error.message.includes('المصمم بالذكاء الاصطناعي')&&!latin.test(error.message),
@@ -571,7 +575,7 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
   // refusal says what the land leaves, what this layout needs and what is short, then the
   // nearest ways on: the smallest larger land, smaller setbacks, the AI designer (a villa too).
   const plot2030='عمارة سكنية على قطعة ٢٠×٣٠، ثلاث أدوار، شقتين في كل دور';
-  assert.throws(()=>apartmentFromBrief(plot2030),error=>error.question===true&&error.designer===true&&!error.proposal&&
+  assert.throws(()=>apartmentFromBrief(plot2030),error=>error.question===true&&error.designer===true&&error.proposal?.smaller_setbacks===true&&
     error.message.includes('مساحة بناء نحو 16 × 24.37 م')&&error.message.includes('لا يقل مقاسها عن 18 × 22 م، فينقص العرض 2 م.')&&
     error.message.includes('أقرب الحلول: أرض 22 × 30 م أو أكبر؛')&&error.message.includes('ارتدادات أصغر إن سمحت بها البلدية')&&
     error.message.includes('أو فيلا على هذه الأرض')&&!latin.test(error.message),'the 20 × 30 refusal says what is short and the nearest ways on');
@@ -579,6 +583,37 @@ for(const request of ['خل المدخل من الجنوب وزيد دور','خ�
     'and the land it names is one this layout draws on');
   assert.throws(()=>apartmentFromBrief(plot2030.replace('٢٠×٣٠','٢١.٥×٣٠')),error=>error.designer===true,'the land it names is the smallest');
   assert.throws(()=>apartmentFromBrief(brief),error=>error.message.includes('فينقص العرض 2 م والعمق 2 م.')&&error.message.includes('أرض 22 × 28 م أو أكبر'));
+  // The approved smaller-setbacks size is drawn and flagged on «فهمنا» before drawing.
+  const tapped=apartmentConfirmation(apartmentFromBrief(brief,{width:18,depth:22})).rows.find(item=>item.key==='setbacks');
+  assert.ok(tapped.warn&&tapped.value.includes('أكبر مما تتركه الارتدادات'),'the smaller setbacks are said before drawing');
+  // A land too small even for the smallest building has no size to approve.
+  assert.throws(()=>apartmentFromBrief('عمارة سكنية على أرض ١٦×٢٠ م، ثلاث أدوار'),error=>error.question===true&&error.designer===true&&!error.proposal);
+  // Review 2026-12-09: a courtyard that does not fit the building asked for was refused on the
+  // status line with no size and nothing about the rest. It is a question with the smallest
+  // building that holds it inside the land, and what the draft cannot apply (the stair) is named.
+  {
+    const courtBrief='عمارة سكنية ثلاثة أدوار، شقتين بكل دور، حوش في الوسط، والدرج في جهة الشرق';
+    const form={width:18,depth:22,levels:3,plotWidth:22,plotDepth:28};
+    let asked;
+    assert.throws(()=>apartmentFromBrief(courtBrief,form),error=>{asked=error;return error.question===true&&!error.designer&&
+      error.message.includes('لا يتسعان مع غرف الشقتين في مبنى 18 × 22 م')&&error.message.includes('(مقاس افتراضي لأنك لم تحدده)')&&
+      error.message.includes('وهو داخل أرضك: اعتمده، أو احذف الفناء من الوصف لنرسم 18 × 22 م بلا فناء.')&&
+      error.message.includes('موقع الدرج: طلبت الجهة الشرقية')&&!latin.test(error.message);});
+    assert.deepEqual(asked.proposal,{width:18,depth:23.5});
+    const drawn=apartmentFromBrief(courtBrief,{...form,...asked.proposal});validate(drawn,18,23.5,3);
+    assert.ok(drawn.meta.acs_apartment.courtyard,'the approved size draws the courtyard');
+    assert.equal(apartmentConfirmation(drawn).notDrawn.length,1,'and still lists the stair it cannot move');
+    // Too large for the land: the way on is the building without it, or the AI designer.
+    assert.throws(()=>apartmentFromBrief(courtBrief,{...form,plotWidth:18,plotDepth:22}),error=>error.question===true&&error.designer===true&&
+      !error.proposal&&error.message.includes('ولا يتسع له مبنى داخل أرضك'));
+    // A size written in the description: the approved size in the fields wins without a second question.
+    const textCourt='عمارة سكنية ١٨×٢٢ م ثلاثة أدوار، شقتين بكل دور، فناء في الوسط ٥×٦ م';
+    assert.throws(()=>apartmentFromBrief(textCourt),error=>JSON.stringify(error.proposal)===JSON.stringify({width:19,depth:24.5})&&
+      error.message.startsWith('الفناء المفتوح للسماء 5 × 6 م وممره'));
+    validate(apartmentFromBrief(textCourt,{width:19,depth:24.5,prefer:{width:'form',depth:'form'}}),19,24.5,3);
+    // The description-only studio is told what to write, never pointed to a field.
+    assert.throws(()=>apartmentFromBrief(textCourt,{},{fields:false}),error=>error.message.includes('اكتب في الوصف «عرض المبنى 19 م وعمقه 24.5 م»'));
+  }
   // A plot that leaves room: a size to approve in one tap, inside the setbacks and coverage.
   const land='عمارة سكنية على أرض ٢٥×٣٠ م، ثلاث أدوار';
   let proposal;
