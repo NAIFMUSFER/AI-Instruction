@@ -286,6 +286,49 @@ class LivableVilla(unittest.TestCase):
         self.assertIn('VILLA_FLOOR_WITHOUT_BATHROOM', codes(VP.check(model, 'villa', [])[1]))
         self.assertEqual(VP.ensuite_bedroom_count(model), 0)
 
+    def test_bedrooms_whose_floor_has_only_the_masters_ensuite(self):
+        """Live re-verify 2026-12-09 (N1): the upper floor had the master bedroom and its
+        en-suite, and bedrooms 2-4 with no bathroom they could reach; the review passed
+        «برنامج الفيلا وصلاحية السكن» because the floor had a bathroom."""
+        model = copy.deepcopy(self.case['model'])
+        for rid in ('bath_1', 'bath_2'):
+            room(model, 'upper', rid)['role'] = 'storage'
+        blocking, _ = VP.check(model, self.case['brief'], self.case['requirements'])
+        found = next(i for i in blocking if i['code'] == 'VILLA_FLOOR_WITHOUT_SHARED_BATHROOM')
+        self.assertEqual(found['room_ref'], ['upper', 'bedroom_2'])
+        for part in ('و«', 'في الدور الأول بلا حمام تصل إليه',
+                     'لا يُدخل إليه إلا من «غرفة النوم الرئيسية»', 'أضف حمامًا مشتركًا يُدخل إليه من الممر'):
+            self.assertIn(part, found['message'])
+        self.assertNotIn('VILLA_FLOOR_WITHOUT_BATHROOM', codes(blocking))
+        result = self.check(model)
+        self.assertFalse(result['can_approve'])
+        self.assertEqual(result['scopes']['dwelling_program'], 'FAIL')
+        # Without the confirmed program it is told, not blocking; the layout repair is told too.
+        _, advisory = VP.check(model, 'villa', [])
+        self.assertIn('VILLA_FLOOR_WITHOUT_SHARED_BATHROOM', codes(advisory))
+        self.assertIn('VILLA_FLOOR_WITHOUT_SHARED_BATHROOM',
+                      [f['code'] for f in VP.layout_findings(model, self.case['requirements'])])
+        # One bathroom off the corridor serves them all again.
+        room(model, 'upper', 'bath_2')['role'] = 'bathroom'
+        self.assertNotIn('VILLA_FLOOR_WITHOUT_SHARED_BATHROOM', codes(sum(VP.check(model, 'villa', []), [])))
+
+    def test_a_service_rooms_own_wc_is_not_the_bedrooms_bathroom(self):
+        model = copy.deepcopy(self.case['model'])
+        for rid in ('bath_1', 'bath_2'):
+            room(model, 'upper', rid)['role'] = 'storage'
+        # The linen store becomes a driver's room whose WC (bath_1) opens only into it.
+        store, bath = room(model, 'upper', 'linen_store'), room(model, 'upper', 'bath_1')
+        store.update(role='driver_room', name='غرفة السائق')
+        store['doors'].append({'id': 'drv_wc', 'edge': 'N', 'offset': 1.5, 'width': .8, 'height': 2.1})
+        bath.update(role='bathroom', name='دورة مياه السائق')
+        bath['doors'] = [{'id': 'wc_drv', 'edge': 'S', 'offset': 1.5, 'width': .8, 'height': 2.1}]
+        upper = P._rooms(model, 'upper')
+        self.assertEqual(VP._only_room(bath, upper)['id'], 'linen_store')
+        self.assertEqual(VP.shared_baths([bath], upper), [])
+        blocking, _ = VP.check(model, self.case['brief'], self.case['requirements'])
+        found = next(i for i in blocking if i['code'] == 'VILLA_FLOOR_WITHOUT_SHARED_BATHROOM')
+        self.assertIn('«غرفة السائق»', found['message'])
+
     def test_a_house_without_any_bathroom_always_blocks(self):
         model = copy.deepcopy(self.case['model'])
         for floor in model['floors'].values():

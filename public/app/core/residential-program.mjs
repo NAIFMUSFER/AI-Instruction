@@ -192,6 +192,7 @@ export const VILLA_ISSUE_NAMES = Object.freeze({
   VILLA_BEDROOM_OVERSIZED: 'غرفة نوم أكبر من المعتاد',
   VILLA_NO_BATHROOM: 'المسكن بلا حمام',
   VILLA_FLOOR_WITHOUT_BATHROOM: 'دور فيه غرف نوم بلا حمام',
+  VILLA_FLOOR_WITHOUT_SHARED_BATHROOM: 'غرف نوم بلا حمام مشترك تصل إليه',
   VILLA_GUEST_WC_MISSING: 'لا دورة مياه للضيوف في الدور الأرضي',
   VILLA_MAJLIS_FAR: 'المجلس بعيد عن المدخل',
   VILLA_KITCHEN_INTERIOR: 'المطبخ بلا جدار خارجي',

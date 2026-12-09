@@ -379,7 +379,8 @@ class UnchangedResizeGetsASizeInOurWords(unittest.TestCase):
         with self.assertRaises(B.ChatEditUnchanged) as caught:
             edit(ws, head, 'كبّر المطبخ قليلًا', self.unchanged(head.model))
         message = str(caught.exception)
-        self.assertIn('وذكر في رده: «لا يمكن تكبير المطبخ لأن الغرف المجاورة تحيط به من جهتين»', message)
+        self.assertIn('وذكر في رده: «لا يمكن تكبير المطبخ لأن الغرف المجاورة تحيط به من جهتين.».', message)
+        self.assertNotIn('..', message)
         for raw in ('x من', '।', 'المساحة القابلة للبناء'):
             self.assertNotIn(raw, message)
 

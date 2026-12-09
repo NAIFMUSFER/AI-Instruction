@@ -231,10 +231,10 @@ def quotable(reason: str) -> str:
     """A kept reason as the owner reads it: no part stating raw x/z bounds, and a reason
     kept before clip_reason (cut at its 200th character, inside a word) ends on a whole word (N4)."""
     parts = [plain_reason(p) for p in reason.split('؛')]
-    text = '؛ '.join(p for p in parts if p and not _AXIS_PART.search(p))
+    text = re.sub(r'\.(?=؛)', '', '؛ '.join(p for p in parts if p and not _AXIS_PART.search(p)))
     if text.endswith('…') and len(reason) >= _REASON_MAX_CHARS:
         text = re.sub(r'(?:^|\s)[^\s…]*…$', '…', text).rstrip(' ،؛:…') + '…'
-    return text.strip(' ؛').rstrip('.') if text.strip(' ؛…') else ''
+    return re.sub(r'\.{2,}$', '.', text.strip(' ؛')) if text.strip(' ؛…') else ''
 
 
 def chat_unchanged_message(reason: str | None = None) -> str:
