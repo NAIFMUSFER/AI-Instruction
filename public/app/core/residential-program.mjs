@@ -114,10 +114,14 @@ export function villaProgram({bedrooms = '', master = 'yes', bathrooms = '', mai
   const floors = Number(normalize(String(levels ?? '')).replace(/[\s\u200e\u200f]/g, '')) || 1;
   const shared = floors > 1 && beds > (suite ? 1 : 0) ? 1 : 0;
   const least = (suite ? 2 : 1) + shared + (hasMaid ? 1 : 0) + (hasDriver ? 1 : 0);
-  if (baths < least) throw new Error('الحمامات ودورات المياه (' + baths + ') أقل من الحد الأدنى لهذا البرنامج (' + least + '): '
-    + (suite ? 'حمام خاص لغرفة النوم الرئيسية و' : '') + 'دورة مياه للضيوف'
-    + (shared ? ' وحمام مشترك يُدخل إليه من الممر لغرف النوم الأخرى' : '')
-    + (hasMaid || hasDriver ? ' ودورة مياه لكل غرفة خدمة' : '') + '. اجعل العدد ' + least + ' أو أكثر.');
+  if (baths < least) {
+    const error = new Error('الحمامات ودورات المياه (' + baths + ') أقل من الحد الأدنى لهذا البرنامج (' + least + '): '
+      + (suite ? 'حمام خاص لغرفة النوم الرئيسية و' : '') + 'دورة مياه للضيوف'
+      + (shared ? ' وحمام مشترك يُدخل إليه من الممر لغرف النوم الأخرى' : '')
+      + (hasMaid || hasDriver ? ' ودورة مياه لكل غرفة خدمة' : '') + '. اجعل العدد ' + least + ' أو أكثر.');
+    Object.assign(error, {code: 'VILLA_BATHROOMS_TOO_FEW', count: baths, least});
+    throw error;
+  }
   return {bedrooms: beds, master: suite, bathrooms: baths, autoBathrooms: typed == null, maid: hasMaid, driver: hasDriver};
 }
 // Arabic counting: 1 مفرد، 2 مثنى، 3–10 جمع، 11+ مفرد.
@@ -163,6 +167,22 @@ export function readVilla(text) {
   if (/غرف[هة]?\s*(?:ال)?(?:خادم|عامل|شغال)/.test(s)) out.maid = 'yes';
   if (/غرف[هة]?\s*(?:ال)?سائق/.test(s)) out.driver = 'yes';
   return out;
+}
+
+/** Where to change a villa's bathroom count that is below its least (N10), or null.
+ *  Live re-verify 2026-12-09: «… وحمامين» was read as 3 and refused, the owner set 4 in
+ *  the table as told, and «تعارض بين الوصف والحقول» stopped him: the brief and the table
+ *  must agree, so a count the brief states is changed in the brief. «وحمامين وحمام»،
+ *  «وثلاث حمامات» and «و3 حمامات» all read as 4 there. */
+export function bathroomsHint(error, brief) {
+  if (error?.code !== 'VILLA_BATHROOMS_TOO_FEW') return null;
+  let said = null;
+  for (const t of roomTotals(String(brief || '')))
+    if (t.family === 'bathroom' && t.level === null && !(t.bound && !(t.bound === 'min' && t.said))) said = t;
+  if (!said || said.expected !== error.count) return null;
+  return ' هذا العدد مقروء من وصفك («' + said.evidence + '»)، فأضف في الوصف '
+    + counted(error.least - error.count, 'حمامًا واحدًا', 'حمامين', 'حمامات', 'حمامًا')
+    + ' على ما ذكرته، ثم اضغط «اقرأ الأرقام من وصفي» ثم «استخدام كل القيم».';
 }
 // Three villa concepts that differ in what they give space to. Areas are
 // planning assumptions (m²), not a design: each card's estimate is the sum of
