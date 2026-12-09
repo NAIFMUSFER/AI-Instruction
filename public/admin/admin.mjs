@@ -222,8 +222,17 @@ function byModel(part, title) {
   return box;
 }
 
+function outLink(text, url) {
+  const link = el("a", null, text);
+  link.href = typeof url === "string" && url.startsWith("https://") ? url : "#";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
 function renderAnthropic(a) {
   const nodes = [];
+  const LATE = a.daily ? "يصل تقرير Anthropic اليومي بعد نهاية اليوم بتوقيت UTC" : "يتأخر تقرير Anthropic من ٤ إلى ٢٤ ساعة";
   const refreshed = a.refreshed_at ? when(a.refreshed_at) : "لم تصل بيانات بعد";
   const estimate = "تقديري — آخر تحديث من Anthropic: " + refreshed;
   if (a.balance) {
@@ -235,7 +244,8 @@ function renderAnthropic(a) {
     const rows = [["الرصيد المُدخل", usd(a.balance.cents), "بتاريخ " + when(a.balance.as_of)]];
     if (a.since) rows.push(["المصروف منذ ذلك التاريخ", usd(a.since.total_cents), "حتى آخر تحديث من Anthropic"]);
     nodes.push(stats(rows));
-    if (a.since && a.since.pending) nodes.push(notice("لم تصل بعد تكاليف ما بعد تاريخ الرصيد: يتأخر تقرير Anthropic من ٤ إلى ٢٤ ساعة، فالمتبقي الآن أقل مما يظهر.", "info"));
+    if (a.since && a.since.pending) nodes.push(notice("لم تصل بعد تكاليف ما بعد تاريخ الرصيد: " + LATE + "، فالمتبقي الآن أقل مما يظهر.", "info"));
+    if (a.since && a.since.day_start) nodes.push(notice("التقرير يومي، فحُسب الصرف من بداية يوم قراءة الرصيد بتوقيت UTC؛ قد يكون المتبقي الفعلي أعلى قليلًا.", "info"));
     if (a.since && a.since.clamped) nodes.push(notice("تاريخ الرصيد أقدم مما يغطيه تقرير التكلفة؛ حُسب الصرف من أول يوم متاح.", "info"));
   } else {
     nodes.push(notice("لم يُدخل رصيد بعد. أدخل الرصيد الذي تعرضه صفحة الفوترة ووقت قراءته، فيحسب المتبقي منه.", "info"));
@@ -243,18 +253,14 @@ function renderAnthropic(a) {
   }
   for (const e of a.errors || []) {
     const p = notice(e.message || "تعذّر قراءة تقرير التكلفة.");
-    if (e.code === "ADMIN_KEY_MISSING" || e.code === "ADMIN_KEY_REJECTED") {
-      const link = el("a", null, "إنشاء مفتاح Admin ↗");
-      link.href = typeof a.admin_keys_url === "string" && a.admin_keys_url.startsWith("https://") ? a.admin_keys_url : "#";
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      p.append(" ", link);
-    }
+    if (e.code === "ADMIN_KEY_MISSING" || e.code === "ADMIN_KEY_REJECTED") p.append(" ", outLink("إنشاء مفتاح Admin ↗", a.admin_keys_url));
+    if (e.code === "ADMIN_COST_UNAVAILABLE") p.append(" ", outLink("إعدادات المنظمة ↗", a.org_settings_url));
     nodes.push(p);
   }
+  if (a.daily) nodes.push(notice("تقرير التكلفة المتاح لمنظمتك يومي: تظهر تكلفة كل يوم بعد نهايته بتوقيت UTC (الثالثة فجرًا بتوقيت السعودية)، فلا تظهر تكلفة اليوم قبل ذلك.", "info"));
   nodes.push(byModel(a.today, "اليوم حسب النموذج"));
   nodes.push(byModel(a.month, "هذا الشهر حسب النموذج"));
-  nodes.push(el("p", "subtle", "المبالغ بعد الخصومات وقبل خصم الأرصدة الترويجية، وتصل متأخرة من ٤ إلى ٢٤ ساعة. لا تعرض Anthropic الرصيد المتبقي عبر واجهتها، فهو تقدير من الرصيد الذي أدخلته."));
+  nodes.push(el("p", "subtle", "المبالغ بعد الخصومات وقبل خصم الأرصدة الترويجية، و" + LATE + ". لا تعرض Anthropic الرصيد المتبقي عبر واجهتها، فهو تقدير من الرصيد الذي أدخلته."));
   fill("anthropic", ...nodes);
   if (typeof a.billing_url === "string" && a.billing_url.startsWith("https://")) $("billingLink").href = a.billing_url;
   return (a.errors || []).find((e) => e.code === "ADMIN_COST_THROTTLED");

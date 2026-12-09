@@ -72,7 +72,58 @@ def client(api):
     return A.CostClient(key=ADMIN_KEY, transport=httpx.MockTransport(api))
 
 
+class LegacyCostAPI:
+    """The analytics endpoint answers 404 (not available to the organization);
+    the legacy report answers one bucket per whole UTC day asked, paged by its
+    limit, as its reference documents."""
+
+    def __init__(self, days=None, legacy_status=None):
+        self.days = days or {}
+        self.legacy_status = legacy_status
+        self.sent = []
+
+    def legacy(self):
+        return [r for r in self.sent if r.url.path == A.LEGACY_COST_PATH]
+
+    def __call__(self, request):
+        self.sent.append(request)
+        if request.url.path == A.COST_PATH:
+            return httpx.Response(404, json={"type": "error", "error": {"type": "not_found_error", "message": "Not found"}})
+        assert request.url.path == A.LEGACY_COST_PATH, request.url.path
+        assert "anthropic-beta" not in request.headers, "the legacy report takes no beta header"
+        if self.legacy_status is not None:
+            return httpx.Response(self.legacy_status, json={"error": {"message": "echo " + request.headers.get("x-api-key", "")}})
+        q = request.url.params
+        start, end, limit = at(q["starting_at"]), at(q["ending_at"]), int(q["limit"])
+        assert (q["bucket_width"], q.get_list("group_by[]")) == ("1d", ["description"])
+        assert start.hour == end.hour == start.minute == end.minute == 0, "whole UTC days"
+        assert 1 <= limit <= 31
+        buckets, day = [], start
+        while day < end:
+            rows = [{"amount": amount, "currency": "USD", "model": model,
+                     "cost_type": "tokens" if model else "web_search",
+                     "description": "usage" if model else "Web Search", "workspace_id": None}
+                    for model, amount in self.days.get(day.strftime("%Y-%m-%d"), [])]
+            buckets.append({"starting_at": A._iso(day), "ending_at": A._iso(day + timedelta(days=1)), "results": rows})
+            day += timedelta(days=1)
+        page = int(q.get("page", "page_0").split("_")[1])
+        chunk = buckets[page * limit:(page + 1) * limit]
+        more = (page + 1) * limit < len(buckets)
+        return httpx.Response(200, json={"data": chunk, "has_more": more,
+                                         "next_page": "page_%d" % (page + 1) if more else None})
+
+
+DAYS = {"2026-11-22": [("model-a", "700.0")],
+        "2026-12-01": [("model-a", "1000.0")],
+        "2026-12-05": [("model-a", "200.0"), (None, "50.0")],
+        "2026-12-06": [("model-b", "25.5")]}
+
+
 class CostClient(unittest.TestCase):
+    def setUp(self):
+        A.clear_cache()
+        self.addCleanup(A.clear_cache)
+
     def test_pages_are_followed_and_summed_by_model(self):
         api = CostAPI(rows=[("model-a", "100.250000"), ("model-b", "50.000000"), ("model-a", "0.750000")])
         out = client(api).cost(at("2026-12-01T00:00:00Z"), NOW, NOW)
@@ -170,6 +221,71 @@ class CostClient(unittest.TestCase):
         self.assertIsNone(raised.exception.__cause__)
         self.assertTrue(raised.exception.__suppress_context__, "the transport's text is not chained")
 
+    def test_without_the_analytics_endpoint_the_legacy_daily_report_is_read(self):
+        api = LegacyCostAPI(DAYS)
+        out = client(api).cost(at("2026-11-20T10:00:00Z"), NOW, NOW)
+        self.assertEqual(api.sent[0].url.path, A.COST_PATH, "the analytics endpoint is asked first")
+        self.assertEqual(len(api.legacy()), 3, "17 whole days in pages of %d" % A.LEGACY_PAGE_LIMIT)
+        first = api.legacy()[0].url.params
+        self.assertEqual((first["starting_at"], first["ending_at"]), ("2026-11-20T00:00:00Z", "2026-12-07T00:00:00Z"),
+                         "the day the range starts in, to the last whole UTC day")
+        self.assertEqual(out["by_model"], {"model-a": Decimal("1900.0"), "other": Decimal("50.0"),
+                                           "model-b": Decimal("25.5")})
+        self.assertEqual(out["total"], Decimal("1975.5"))
+        self.assertTrue(out["daily"])
+        self.assertEqual(out["from"], at("2026-11-20T00:00:00Z"))
+        self.assertEqual(out["refreshed_at"], at("2026-12-07T00:00:00Z"), "the end of the last day reported")
+        self.assertEqual(api.sent[0].headers["anthropic-beta"], A.COST_BETA)
+        for r in api.sent:
+            self.assertEqual(r.headers["anthropic-version"], D.API_VERSION)
+            self.assertEqual(r.headers["x-api-key"], ADMIN_KEY)
+
+    def test_the_analytics_endpoint_is_not_asked_again_for_six_hours(self):
+        clock = [5000.0]
+        with patch.object(A.time, "monotonic", lambda: clock[0]):
+            api = LegacyCostAPI(DAYS)
+            client(api).cost(at("2026-12-01T00:00:00Z"), NOW, NOW)
+            client(api).cost(at("2026-12-01T00:00:00Z"), NOW, NOW)
+            self.assertEqual([r.url.path for r in api.sent].count(A.COST_PATH), 1)
+            clock[0] += A.ANALYTICS_MISSING_S + 1
+            client(api).cost(at("2026-12-01T00:00:00Z"), NOW, NOW)
+            self.assertEqual([r.url.path for r in api.sent].count(A.COST_PATH), 2, "asked again after six hours")
+
+    def test_no_whole_day_yet_asks_nothing_of_the_legacy_report(self):
+        api = LegacyCostAPI(DAYS)
+        out = client(api).cost(at("2026-12-07T00:00:00Z"), NOW, NOW)
+        self.assertEqual(api.legacy(), [], "today is not in the daily report until the UTC day ends")
+        self.assertEqual((out["total"], out["refreshed_at"], out["daily"]), (Decimal(0), None, True))
+
+    def test_both_reports_missing_or_refusing_are_fixed_codes(self):
+        cases = {404: "ADMIN_COST_UNAVAILABLE", 401: "ADMIN_KEY_REJECTED", 429: "ADMIN_COST_BUSY", 500: "ADMIN_COST_UPSTREAM"}
+        for status, code in cases.items():
+            A.clear_cache()
+            api = LegacyCostAPI(DAYS, legacy_status=status)
+            with self.subTest(status=status), self.assertRaises(A.CostError) as raised:
+                client(api).cost(at("2026-12-01T00:00:00Z"), NOW, NOW)
+            self.assertEqual(raised.exception.code, code)
+            self.assertNotIn(ADMIN_KEY, repr(raised.exception) + str(raised.exception.args))
+        self.assertIn("منظمة", A.COST_MESSAGES["ADMIN_COST_UNAVAILABLE"])
+
+    def test_a_legacy_row_that_is_not_dollars_or_not_an_amount_is_refused(self):
+        for bad in ({"2026-12-02": [("model-a", "12x")]}, {"2026-12-02": [("model-a", "-1")]}):
+            A.clear_cache()
+            with self.subTest(bad=bad), self.assertRaises(A.CostError) as raised:
+                client(LegacyCostAPI(bad)).cost(at("2026-12-01T00:00:00Z"), NOW, NOW)
+            self.assertEqual(raised.exception.code, "ADMIN_COST_UPSTREAM")
+
+        def euros(request):
+            if request.url.path == A.COST_PATH:
+                return httpx.Response(404, json={})
+            return httpx.Response(200, json={"data": [{"starting_at": "2026-12-01T00:00:00Z", "ending_at": "2026-12-02T00:00:00Z",
+                                                       "results": [{"amount": "1.0", "currency": "EUR", "model": "m"}]}],
+                                             "has_more": False, "next_page": None})
+        A.clear_cache()
+        with self.assertRaises(A.CostError) as raised:
+            client(euros).cost(at("2026-12-01T00:00:00Z"), NOW, NOW)
+        self.assertEqual(raised.exception.code, "ADMIN_COST_UPSTREAM")
+
     def test_a_missing_key_never_calls_out(self):
         with patch.dict(os.environ, {A.KEY_ENV: ""}):
             with self.assertRaises(A.CostError) as raised:
@@ -212,6 +328,45 @@ class Anthropic(unittest.TestCase):
         starts = sorted({r.url.params["starting_at"] for r in api.sent})
         self.assertEqual(starts, ["2026-12-01T00:00:00Z", "2026-12-05T08:00:00Z", "2026-12-07T00:00:00Z"],
                          "this month, today, and since the balance was read")
+
+    def test_the_daily_report_has_no_today_and_counts_the_balance_day_whole(self):
+        api = LegacyCostAPI(DAYS)
+        out = self.section(api, {"cents": 20000, "as_of": "2026-12-05T08:00:00+00:00"})
+        self.assertEqual(out["errors"], [])
+        self.assertTrue(out["daily"])
+        self.assertIsNone(out["today"], "no today until the UTC day ends")
+        self.assertEqual(out["month"]["from"], "2026-12-01T00:00:00Z")
+        self.assertEqual(out["month"]["total_cents"], 1275.5)
+        self.assertEqual(out["month"]["by_model"], [{"model": "model-a", "cents": 1200.0},
+                                                    {"model": "other", "cents": 50.0},
+                                                    {"model": "model-b", "cents": 25.5}])
+        self.assertEqual(out["since"]["from"], "2026-12-05T00:00:00Z", "the whole day the balance was read")
+        self.assertEqual(out["since"]["total_cents"], 275.5)
+        self.assertEqual(out["remaining_cents"], 19724.5)
+        self.assertTrue(out["since"]["day_start"])
+        self.assertFalse(out["since"]["pending"])
+        self.assertEqual(out["refreshed_at"], "2026-12-07T00:00:00Z")
+        self.assertEqual(out["org_settings_url"], A.ORG_SETTINGS_URL)
+        self.assertEqual(len(api.sent), 3, "the analytics endpoint once, then the month and since the balance")
+        # A balance read today: nothing since it is in the daily report yet.
+        A.clear_cache()
+        today = self.section(LegacyCostAPI(DAYS), {"cents": 5000, "as_of": "2026-12-07T09:00:00+00:00"})
+        self.assertTrue(today["since"]["pending"])
+        self.assertEqual(today["remaining_cents"], 5000.0)
+
+    def test_both_reports_missing_stop_the_other_ranges_and_link_the_organization(self):
+        api = LegacyCostAPI(DAYS, legacy_status=404)
+        out = self.section(api, {"cents": 100, "as_of": "2026-12-06T00:00:00+00:00"})
+        self.assertEqual([e["code"] for e in out["errors"]], ["ADMIN_COST_UNAVAILABLE"])
+        self.assertEqual(len(api.sent), 2, "the analytics endpoint and the legacy report, once each")
+        self.assertFalse(out["daily"])
+        self.assertIsNone(out["remaining_cents"])
+
+    def test_the_hourly_report_marks_nothing_daily(self):
+        out = self.section(CostAPI(rows=[("model-a", "10.0")], page_size=5), {"cents": 100, "as_of": "2026-12-06T10:00:00+00:00"})
+        self.assertFalse(out["daily"])
+        self.assertFalse(out["since"]["day_start"])
+        self.assertIsNotNone(out["today"])
 
     def test_a_balance_read_after_the_last_refresh_is_pending(self):
         out = self.section(CostAPI(rows=[], refreshed="2026-12-07T09:00:00Z"),
@@ -610,6 +765,11 @@ class Page(unittest.TestCase):
         self.assertNotIn("onrender.com", module, "the API origin is read from api-base.js only")
         self.assertIn("أضف هذا الرقم إلى ACS_ADMIN_USER_IDS في Render", html)
         self.assertIn("تقديري — آخر تحديث من Anthropic: ", module)
+        render = module[module.index("function renderAnthropic"):module.index("function renderDesigner")]
+        self.assertIn("a.daily", render, "the page says when the report is daily")
+        self.assertIn("a.since.day_start", render)
+        self.assertIn('e.code === "ADMIN_COST_UNAVAILABLE"', render)
+        self.assertIn("a.org_settings_url", render)
         toml = (ROOT / "netlify.toml").read_text(encoding="utf-8")
         for path in ("'/admin'", "'/admin/*'"):
             block = toml.split("for = " + path, 1)[1].split("[[headers]]", 1)[0]
