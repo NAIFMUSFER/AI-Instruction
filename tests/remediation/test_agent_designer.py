@@ -277,7 +277,7 @@ class SessionList(unittest.TestCase):
         import acs_designer_workspace as DW
         from acs_plan_review import PlanError
         with self.assertRaises(PlanError) as refused:
-            DW.sessions_today(self.listing(pages=21), "a", "2026-11-29T10:00:00")
+            DW.sessions_counted(self.listing(pages=DW.ACCOUNT_PAGES + 1), "a", "2026-11-29T10:00:00")
         self.assertEqual(refused.exception.code, "DESIGNER_DAILY_CAP_REACHED")
         self.assertIn("حاول غدًا", str(refused.exception), "the existing message of the day's cap")
 

@@ -123,14 +123,55 @@ def unlimited(actor_id):
     return isinstance(actor_id, str) and actor_id in _listed()
 
 
-PER_ACCOUNT_DAILY = 2       # owner 2026-11-29: two designs a day per account
+PER_ACCOUNT = 2             # owner 2026-11-29 (a day), 2026-12-09 (the whole trial)
 
 
-def per_account_daily():
+def per_account_limit():
+    """The designs one account may open in its window (limit_window_start):
+    ACS_DESIGNER_PER_ACCOUNT, or the earlier name ACS_DESIGNER_PER_ACCOUNT_DAILY."""
+    raw = os.environ.get("ACS_DESIGNER_PER_ACCOUNT", "").strip() or \
+        os.environ.get("ACS_DESIGNER_PER_ACCOUNT_DAILY", PER_ACCOUNT)
     try:
-        return max(0, int(os.environ.get("ACS_DESIGNER_PER_ACCOUNT_DAILY", PER_ACCOUNT_DAILY)))
+        return max(0, int(raw))
     except ValueError:
-        return PER_ACCOUNT_DAILY
+        return PER_ACCOUNT
+
+
+# Owner 2026-12-09: in the free trial each account has two designs in all, not
+# two a day, until payments are switched on; then every design is paid. They are
+# counted from TRIAL_SINCE, the day of that decision, so a design tried before it
+# is not held against anyone. ACS_DESIGNER_LIMIT_SINCE moves the start (an
+# ISO-8601 time, UTC when it names no zone) or, as «24h», restores the rolling
+# day. A value that cannot be read counts from TRIAL_SINCE: the stricter window.
+TRIAL_SINCE = "2026-12-09T00:00:00+00:00"
+ROLLING_DAY = "24h"
+
+
+def _since_setting():
+    """The trial's start as a UTC datetime, or None for the rolling day."""
+    raw = os.environ.get("ACS_DESIGNER_LIMIT_SINCE", "").strip()
+    if raw.lower() == ROLLING_DAY:
+        return None
+    for value in (raw, TRIAL_SINCE):
+        if not value:
+            continue
+        try:
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    raise AssertionError("TRIAL_SINCE is not a date")
+
+
+def limit_scope():
+    """«trial»: the designs are counted over the whole trial; «day»: over the last 24 h."""
+    return "day" if _since_setting() is None else "trial"
+
+
+def limit_window_start(now=None):
+    """Where the account's count starts: the trial's start, or 24 h before ``now``."""
+    since = _since_setting()
+    return since if since is not None else (now or datetime.now(timezone.utc)) - timedelta(hours=24)
 
 
 # A per-account limit this high holds nobody in practice (owner 2026-11-30: the
@@ -139,12 +180,13 @@ def per_account_daily():
 NO_PRACTICAL_LIMIT = 100
 
 
-def account_daily_limit(actor_id):
-    """The designs a day the page tells this account, or None when it is held to
-    none: a listed account, or a configured limit of NO_PRACTICAL_LIMIT or more."""
+def account_limit(actor_id):
+    """The designs the page tells this account it has (in the trial, or a day, as
+    limit_scope says), or None when it is held to none: a listed account, or a
+    configured limit of NO_PRACTICAL_LIMIT or more."""
     if unlimited(actor_id):
         return None
-    limit = per_account_daily()
+    limit = per_account_limit()
     return limit if limit < NO_PRACTICAL_LIMIT else None
 
 
@@ -170,11 +212,16 @@ def designs_text(n):
     return arabic_count(n, "تصميم كامل واحد", "تصميمان كاملان", "تصاميم كاملة", "تصميمًا كاملًا")
 
 
-def account_limit_message(limit=None):
-    """The refusal of a design past the account's day, with the configured number."""
-    limit = per_account_daily() if limit is None else limit
+def account_limit_message(limit=None, scope=None):
+    """The refusal of a design past the account's designs, with the configured
+    number: in the trial (owner 2026-12-09) or in the rolling day."""
+    limit = per_account_limit() if limit is None else limit
     if limit < 1:
         return "التصميم الكامل غير متاح لحسابك حاليًا في الفترة التجريبية المجانية؛ وصفك محفوظ."
+    if (scope or limit_scope()) == "trial":
+        used = "واستخدمته" if limit == 1 else "واستخدمتهما" if limit == 2 else "واستخدمتها"
+        return ("لكل حساب " + designs_text(limit) + " مجانًا في الفترة التجريبية، " + used + ". "
+                "بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.")
     oldest = "تصميمك" if limit == 1 else "أقدم تصميميك" if limit == 2 else "أقدم تصاميمك"
     return ("لكل حساب " + designs_text(limit) + " يوميًا في الفترة التجريبية المجانية. "
             "يمكنك التصميم من جديد بعد ٢٤ ساعة من " + oldest + ".")
@@ -191,11 +238,12 @@ def _provider_stopped(row):
     return row.get("error_code") in D.PROVIDER_FAILURES or stopped in D.PROVIDER_FAILURES
 
 
-def designs_today(store, actor_id, now=None):
-    """Designs this account opened in the last 24 h (a start the provider refused
-    opened no session and is not counted, nor a run the provider stopped on its
-    side: live 2026-11-30, credit ran out after 915 s). Read through the owner's own RLS."""
-    since = ((now or datetime.now(timezone.utc)) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+def designs_counted(store, actor_id, now=None):
+    """Designs this account opened in its window (limit_window_start: the trial,
+    or the last 24 h). A start the provider refused opened no session and is not
+    counted, nor a run the provider stopped on its side (live 2026-11-30, credit
+    ran out after 915 s). Read through the owner's own RLS."""
+    since = limit_window_start(now).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = store._request("GET", "/rest/v1/acs_workspace_jobs?created_by=eq." + actor_id
                           + "&checkpoint->>kind=eq." + KIND + "&checkpoint->>session_id=not.is.null"
                           + "&created_at=gte." + since
@@ -420,18 +468,22 @@ def _ended_unconfirmed(session):
     return not results or results[-1] not in (CONFIRMED, OUT_OF_ITERATIONS)
 
 
-def sessions_today(client, actor_id, since):
+# The trial's window lists more sessions than a day's: read up to this many pages.
+ACCOUNT_PAGES = D.ALL_TIME_PAGES
+
+
+def sessions_counted(client, actor_id, since):
     """The account's designs in the window, as the provider holds them: each
     session carries its account in its metadata, which the user cannot edit. A
     session the provider stopped on its side (its own error events say so) is
     not counted: the owner did not use a design (live 2026-11-30)."""
     count = 0
     try:
-        sessions = D.pilot_sessions(client, D.PRODUCT_TAG, since)
+        sessions = D.pilot_sessions(client, D.PRODUCT_TAG, since, pages=ACCOUNT_PAGES)
     except D.DesignerError as exc:
         if exc.code != "DESIGNER_LIST_INCOMPLETE":
             raise
-        raise _refuse("DESIGNER_DAILY_CAP_REACHED") from None   # the day's count is unknown: closed (#20)
+        raise _refuse("DESIGNER_DAILY_CAP_REACHED") from None   # the count is unknown: closed (#20)
     for s in sessions:
         if (s.get("metadata") or {}).get("actor") != actor_id:
             continue
@@ -455,12 +507,13 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
     jobs table, which two parallel starts both pass and which a user's own role
     can write (audit 2026-11-29, BR-02)."""
     began = datetime.now(timezone.utc)
-    since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")
+    since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")     # the day's cap
+    window = limit_window_start(began).strftime("%Y-%m-%dT%H:%M:%S")         # the account's designs
     try:
         with _START:
             client = client or D.Client()
             if per_account is not None and isinstance(actor_id, str) and \
-                    sessions_today(client, actor_id, since) >= per_account:
+                    sessions_counted(client, actor_id, window) >= per_account:
                 raise _refuse("DESIGNER_ACCOUNT_DAILY_LIMIT")
             meta = {"project": project_id, "job": job_id}
             if isinstance(actor_id, str) and actor_id:
