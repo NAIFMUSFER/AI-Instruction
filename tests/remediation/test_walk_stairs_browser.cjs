@@ -26,6 +26,9 @@ const parts=decoded.meshes.map(mesh=>({name:mesh.name,min:[0,1,2].map(k=>Math.mi
 const part=name=>{const found=parts.find(p=>p.name===name);assert.ok(found,'the approved villa has '+name);return found;};
 const topOf=p=>[(p.min[0]+p.max[0])/2,p.max[1],(p.min[2]+p.max[2])/2];
 const STAIR='OBJ|F0|stair_1_l0|stair_room|',stairParts=parts.filter(p=>p.name.startsWith(STAIR));
+// The second flight's top tread, by name: the stair drawn is the comfortable one only when it
+// leaves the 0.85 m floor landing, else the code stair, so the tread count is the model's (FE-1).
+const lastTreadB=stairParts.map(p=>p.name).filter(n=>/\|flight_b_\d+$/.test(n)).sort().at(-1);
 const landingTop=part(STAIR+'half_landing').max[1],upperFloor=part('FLOOR|F1|slab|4').max[1];
 const walls=parts.filter(p=>p.name.startsWith('WALL|'));
 const tops=[0,upperFloor,...stairParts.map(p=>p.max[1])];
@@ -127,7 +130,7 @@ function noWallCrossed(samples,boxes,what){
     await turnTo(page,'#cwViewer canvas',yaw,0);
     const at=async()=>{await rest();return walk();};
     await nudge(page,walk,at,0,10.75,.15,'KeyD','KeyA',samples);   // on to the second flight (10.15 to 11.30)
-    await hold(page,walk,'KeyW',s=>s.floor>upperFloor-.2&&s.feet[2]<part(STAIR+'flight_b_08').min[2]-.2,samples);await rest();
+    await hold(page,walk,'KeyW',s=>s.floor>upperFloor-.2&&s.feet[2]<part(lastTreadB).min[2]-.2,samples);await rest();
     w=await walk();samples.push(w);near(w.feet[1],upperFloor,.05,'the feet arrive on the upper floor');near(w.camera[1]-w.feet[1],1.6,.01,'the eye 1.6 m above it');
     // The floor above is walked on: out through its stair room's door.
     await nudge(page,walk,at,0,10.1,.12,'KeyD','KeyA',samples);   // before the door (9.5 to 10.7)

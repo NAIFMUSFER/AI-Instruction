@@ -118,6 +118,15 @@ def _door(a, b):
         low, high = max(lo, lo2), min(hi, hi2)
         if abs(line - line2) < 1e-6 and high - low >= 1.1 - 1e-6:
             c = (low + high) / 2
+            # FE-1 (2026-12-08): the stair room's door opens onto its floor landing at
+            # the end of the room, as acs_floor_layout._doors now draws it; centred on
+            # the 2.8 m wall it shares with the landing, it reached 0.38 m past the top
+            # riser of the flight going down on the upper floors (a blocking finding).
+            stair = (lo, hi) if a['role'] == 'stairs' else (lo2, hi2) if b['role'] == 'stairs' else None
+            if stair is not None:
+                reach = 0.1 + 0.1 + 0.45      # half the 0.2 m wall, a 0.1 m jamb, half the door
+                c = (max(low + 0.45, stair[0] + reach) if low - stair[0] <= stair[1] - high
+                     else min(high - 0.45, stair[1] - reach))
             if a.get('walls') != 'none':
                 a['doors'].append({'id': a['id'] + '_d' + str(len(a['doors'])), 'edge': side, 'offset': round(c - lo, 4),
                                    'width': 0.9, 'height': 2.1, 'material': 'wood'})

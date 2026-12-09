@@ -775,6 +775,10 @@ def _stairs(model: dict, level: dict, rooms: list, generic: list | None = None) 
 STAIR_ROLES = frozenset({"stairs", "stair"})
 STAIR_ROOM_GAP_M = 0.1       # the well between the flights when the room states none
 STAIR_ROOM_MIN_TREAD_M = 0.12
+# The floor landing kept at the foot of the stair (acs_stairs.CODE_MIN_ENTRY_M, the
+# entry strip of ACS's own code-minimum stair): the comfortable stair is drawn only
+# when it leaves this much floor, else the code stair (FE-1, 2026-12-08).
+STAIR_ROOM_FLOOR_LANDING_M = 0.85
 
 
 def _plain_stair_object(obj) -> bool:
@@ -874,6 +878,14 @@ def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict)
     stair = room.get("stair") if isinstance(room.get("stair"), dict) else {}
     x0, z0, x1, z1 = clear
     along_x = (x1 - x0) >= (z1 - z0)
+    if abs((x1 - x0) - (z1 - z0)) <= TOL:
+        # A square room runs its flights away from its door (or the floor landing it
+        # states), so the door opens onto the floor landing, not onto the treads (FE-1).
+        end = stair.get("floor_landing_end")
+        if end not in EDGES:
+            end = next((door["edge"] for door in room.get("doors") or [] if isinstance(door, dict)
+                        and door.get("edge") in EDGES and _num(door.get("offset"))), None)
+        along_x = end not in ("N", "S")
     length, span = (x1 - x0, z1 - z0) if along_x else (z1 - z0, x1 - x0)
     if span < 0.6 or length < 1.2:
         return None, "STAIR_ROOM_TOO_SMALL"
@@ -895,17 +907,36 @@ def _room_stair(model: dict, level: dict, room: dict, clear: tuple, links: dict)
     mid = min(fw, length * 0.4)
     landing = length - mid
     # Unstated risers and tread: a comfortable stair (STD.comfortable_stair) when
-    # it fits the room, else the code limits; only then is the tread fitted.
+    # it fits the room with its floor landing, else the code limits; only then is
+    # the tread fitted.
     stated_risers = stair.get("risers") if type(stair.get("risers")) is int and 2 <= stair["risers"] <= 80 else None
     stated_tread = _stated(stair, "tread_m", "tread")
     comfort_risers, _, comfort_tread = STD.comfortable_stair(rise, kind)
     code_risers = max(2, int(math.ceil(rise / STD.STAIR[kind]["riser_max_m"]["value"] - 1e-9)))
     code_tread = STD.STAIR[kind]["tread_min_m"]["value"]
-    for risers, tread in ((comfort_risers, comfort_tread), (code_risers, code_tread)):
-        risers = stated_risers or risers
-        tread = stated_tread or tread
-        if (((risers + 1) // 2) - 1) * tread <= landing + TOL:
-            break
+    # The comfortable stair when it leaves the floor landing at its foot, else the
+    # code stair, the shorter run (FE-1: a comfortable stair that only just fitted
+    # left 0.28 m of floor where the code stair left 0.82 m). When neither does and
+    # the room states no flight, the flights, and so the half landing, are drawn
+    # narrower, never below the code width: ACS's own code-minimum stair
+    # (acs_stairs._default_profiles) fits a 4 x 4 m core that way.
+    comfort = (stated_risers or comfort_risers, stated_tread or comfort_tread)
+    code = (stated_risers or code_risers, stated_tread or code_tread)
+
+    def run(profile):
+        return (((profile[0] + 1) // 2) - 1) * profile[1]
+
+    if run(comfort) <= landing - STAIR_ROOM_FLOOR_LANDING_M + TOL:
+        risers, tread = comfort
+    else:
+        risers, tread = code
+        narrow = min(fw, length - STAIR_ROOM_FLOOR_LANDING_M - run(code), length * 0.4)
+        if ("flight_width_m" in defaults and run(code) > landing - STAIR_ROOM_FLOOR_LANDING_M + TOL
+                and narrow >= STD.STAIR[kind]["width_min_m"]["value"] - TOL):
+            fw = narrow
+            gap = max(0.0, span - 2 * fw)
+            mid = min(fw, length * 0.4)
+            landing = length - mid
     if stated_risers is None:
         defaults.append("risers")
     if stated_tread is None:
@@ -1068,6 +1099,56 @@ def _more_stairs(model: dict, level: dict, rooms: list, generic: list, clear_of,
         else:
             items.append(item)
     return items, skipped
+
+
+def drawn_room_stairs(model: dict) -> list:
+    """The U stair the sheets draw in each stair room (``_more_stairs``), storey by
+    storey: (level, room, item or None, reason). The same clear rectangle (half a
+    wall off each walled edge), floor links and fitting as ``level_drafting``, so
+    the review checks the stair the owner is shown (FE-1, 2026-12-08: a stair
+    room whose flights left no floor landing, and whose door opened onto the
+    treads, reviewed as PASS). Roof levels are left out: a roof deck's stair head
+    is the storey below's stair."""
+    out = []
+    t = float(model["wall_t"]) if _num(model.get("wall_t")) and model["wall_t"] > 0 else 0.15
+    half = t / 2
+    from acs_geometry_contract import level_elevation, room_floor_offset
+    fh = model.get("floor_height") if _num(model.get("floor_height")) else 3.2
+    for level in model.get("levels") or []:
+        if not isinstance(level, dict) or level.get("kind") == "roof":
+            continue
+        floor = model["floors"].get(level.get("template")) or {}
+        rooms = [r for r in floor.get("rooms") or [] if isinstance(r, dict)]
+        if not any(str(r.get("role") or "").lower() in STAIR_ROLES for r in rooms):
+            continue
+        snap = _Snap()
+        try:
+            elevation = level_elevation(level, fh)
+        except (KeyError, TypeError, ValueError):
+            elevation = 0.0
+        offsets = {}
+        for room in rooms:
+            offset, _ = room_floor_offset(room, elevation, fh)
+            if offset:
+                offsets[id(room)] = offset
+        pieces = _wall_pieces(model, rooms, snap, offsets)
+        runs = _merge_runs(pieces + _envelope_pieces(model, level, rooms, pieces, snap, offsets))
+
+        def clear_of(room, runs=runs, snap=snap):
+            x, z, w, d = room["rect"]
+            present = {}
+            for edge in EDGES:
+                axis, fixed, u0, u1 = _edge_line(edge, room["rect"])
+                present[edge] = _coverage_fraction(runs, axis, snap(_fixed_dim(axis), fixed), u0, u1) >= 0.5
+            return (x + half * present["W"], z + half * present["N"],
+                    x + w - half * present["E"], z + d - half * present["S"])
+
+        contract, _ = _stairs(model, level, rooms, [])
+        more, skipped = _more_stairs(model, level, rooms, [], clear_of, contract)
+        by_id = {r.get("id"): r for r in rooms}
+        out += [(level, by_id.get(item["room_id"]), item, None) for item in more]
+        out += [(level, by_id.get(s["room_id"]), None, s["reason"]) for s in skipped if s.get("object_id") is None]
+    return out
 
 
 # Owner journey 2026-11-30 (J3-8): the villa's two stairs rise to the roof (their

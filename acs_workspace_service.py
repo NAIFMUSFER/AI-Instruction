@@ -101,7 +101,9 @@ def unchanged_chat_message(row):
 
 def unchanged_outcome(row):
     """already_done / no_space / not_possible / unclear for a chat job that changed nothing."""
-    from acs_plan_bridge import CHAT_UNCHANGED_CODE, outcome_of
+    from acs_plan_bridge import CHAT_UNCHANGED_CODE, FOOTPRINT_CODE, outcome_of
+    if isinstance(row, dict) and row.get("error_code") == FOOTPRINT_CODE:
+        return "no_space"                                       # rooms that do not fit the building
     if not isinstance(row, dict) or row.get("error_code") != CHAT_UNCHANGED_CODE:
         return None
     kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
@@ -162,6 +164,11 @@ CHAT_FAILURES = {
     # محفوظة» seconds after the edit, with no way on. What happened, plainly; the page adds the way on.
     "INVALID_GEOMETRY": ("أعاد الذكاء الاصطناعي مخططًا لم يجتز فحص الهندسة (غرف متداخلة، أو خارج حدود "
                          "الأرض، أو بمقاسات غير صالحة)، فلم يُطبّق التعديل."),
+    # Phone QA 2026-12-08 (FV-2, FA-2): a resize the reply did by pushing rooms past
+    # the building line or outside the building. The receipt's own words name the
+    # rooms and the largest size that fits (acs_plan_bridge.footprint_proposal).
+    "CHAT_EDIT_OUTSIDE_FOOTPRINT": ("لا يتسع ما طلبته داخل حدود المبنى وخط البناء: كان رد الذكاء الاصطناعي "
+                                    "سيُخرج غرفة عنها، فلم يُطبّق التعديل."),
 }
 
 
@@ -170,6 +177,11 @@ def chat_failure_message(row):
     if not isinstance(row, dict):
         return None
     text = CHAT_FAILURES.get(row.get("error_code"))
+    from acs_plan_bridge import FOOTPRINT_CODE
+    kept = row.get("checkpoint") if isinstance(row.get("checkpoint"), dict) else {}
+    said = kept.get("reason") if kept.get("kind") == "chat_unchanged" else None
+    if row.get("error_code") == FOOTPRINT_CODE and isinstance(said, str) and 0 < len(said) <= 520:
+        return said + spent_text(row.get("provider_calls"))     # it says that nothing was saved
     if row.get("error_code") == "ACS_TIMEOUT":
         from acs_generation_job import DEFAULT_TIMEOUT_S
         text = ("لم يُنهِ الذكاء الاصطناعي التعديل خلال مهلته (" + str(max(1, round(DEFAULT_TIMEOUT_S / 60)))
@@ -311,9 +323,11 @@ def view(store, project_id, actor_id, revision_id=None):
     import acs_brief_check as BRIEF
     rows = BRIEF.current_rows(json.loads(revision.requirements_json), revision.brief)
     stated = {r.get("id"): r for r in rows if isinstance(r, dict)}
+    # A stated plot size or floor count the design misses is said with its remedy
+    # (mismatch_message); every other mismatch carries its own words (FE-2).
     findings = [{"code": issue.get("code"),
-                 "message": str(issue.get("message") or mismatch_message(revision.model, stated.get(
-                     issue.get("requirement_id")), issue.get("code")) or "")[:1000],
+                 "message": str(mismatch_message(revision.model, stated.get(
+                     issue.get("requirement_id")), issue.get("code")) or issue.get("message") or "")[:1000],
                  "requirement_id": issue.get("requirement_id"),
                  "room_ref": issue.get("room_ref") or issue.get("room")}
                 for issue in report.get("issues", [])[:512]]
@@ -451,7 +465,7 @@ def accept_design_value(store, project_id, actor_id, command):
     line = "قرار المالك في المراجعة (بدل %s): %s" % (row.get("shown") if stated_row else _shown(row["metric"], row.get("expected")), evidence)
     brief = before.brief + "\n" + line
     start = len(brief) - len(evidence)
-    requirements[index] = {k: v for k, v in row.items() if k not in ("source_span", "by_use")}
+    requirements[index] = {k: v for k, v in row.items() if k not in ("source_span", "by_use", "bound")}
     requirements[index].update(expected=value, source="requested", source_id="review:owner", confirmed=True,
                                evidence=evidence, source_span={"start": start, "end": len(brief)})
     if uses:                            # his docks as the design splits them
@@ -833,6 +847,24 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                        "اجعل مجموع مساحات مستطيلات الفراغات في جميع الأدوار المشغولة مساويًا للمساحة المستهدفة. احسب كل دور متكرر واستبعد السطح غير المشغول. "
                        "ساحات الشاحنات والمواقف والدوران الخارجي والتوسع المستقبلي عناصر موقع خارجية وليست غرفًا داخلية. "
                        "لا تخترع setbacks أو أبعاد حريق أو اشتراطات غير معطاة.")
+        # QA 2026-12-08 (FE-3): the court the brief's trucks need, its street side and
+        # the setbacks it states reach the planner; place_for_truck_court keeps them.
+        import warehouse_planning as WP
+        truck = WP.trucks(brief)
+        street = WP.street_side(brief)
+        setback_rows = [r for r in requirements if isinstance(r, dict) and r.get('metric') == 'stated_setback_m']
+        if not setback_rows:
+            import acs_brief_check as BRIEF_CHECK
+            setback_rows = [r for r in BRIEF_CHECK.extract(brief) if r.get('metric') == 'stated_setback_m']
+        setbacks = WP.side_setbacks(setback_rows, street)
+        prompt += ("\nساحة الشاحنات: الشاحنة التصميمية " + truck['name'] + "؛ اترك أمام كل واجهة أرصفة ساحة داخل الأرض "
+                   "بعمق " + WP._fmt(truck['court']) + " م، ولا تضع الأرصفة على حد الأرض أو على خط الشارع.")
+        if street:
+            prompt += " الشارع من الجهة " + WP.SIDE_AR[street] + "."
+        if setbacks:
+            prompt += (" الارتدادات المذكورة: " + "، ".join("من الجهة " + WP.SIDE_AR[e] + " " + WP._fmt(v) + " م"
+                                                          for e, v in sorted(setbacks.items(), key=lambda i: WP.EDGES.index(i[0])))
+                       + "؛ لا تضع غرفًا داخلها.")
     # One villa or house: the livable-villa rules and the confirmed villa program
     # (step 01 villa fields) join the prompt and the planning policy. Apartment
     # buildings keep exactly their prompt and policy.
@@ -942,8 +974,11 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
                 # Free, deterministic and disclosed: exact dock doors on the dock
                 # zones' exterior walls, then one shift that keeps a truck court.
                 result['building'], notes = WP.layout_docks(result['building'], requirements, dock_intents)
-                result['building'], moved = WP.place_for_truck_court(result['building'], requirements)
-                WP.disclose(result['building'], notes + moved)
+                result['building'], moved = WP.place_for_truck_court(result['building'], requirements,
+                                                                     setbacks, truck['court'])
+                # QA 2026-12-08 (FE-4): personnel exits, room doors and windows.
+                result['building'], opened = WP.place_openings(result['building'])
+                WP.disclose(result['building'], notes + moved + opened)
         emit("REVIEW",provider_calls=budget["used"])
     candidate = result["building"]
     land = [confirmed.get(k) for k in ("site_width_m", "site_depth_m")]
@@ -1461,6 +1496,47 @@ def ensuite_version(store, project_id, actor_id, command):
             raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
         raise
     result = _view_result(ws, "ensuite_version", revision.id, reference_revision_id=expected)
+    result["edit_notes"] = notes
+    warnings = added_findings(ws.review(expected), ws.review(revision.id))
+    if warnings:
+        result["edit_warnings"] = warnings
+    store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
+    return result
+
+
+def stair_door_version(store, project_id, actor_id, command):
+    """«انقل باب الدرج إلى البسطة» (FE-1, 2026-12-08): a new version of the head in
+    which each stair door that opens onto the flights ACS draws slides along its own
+    wall onto the floor landing, with the door of the room across, as a new
+    generation's free step does (acs_residential_generation.land_stair_doors). A move
+    is kept only when the review has nothing new. No provider call; no room changes
+    size and no locked room changes; the head and every stored version keep their
+    geometry. The new version is reviewed like any other."""
+    command = checked_command(command, {"expected_head"})
+    ws = workspace(store, project_id, actor_id)
+    expected = command.get("expected_head")
+    if not expected or ws.head != expected:
+        raise PlanError("STALE_REVISION", "افتح آخر نسخة قبل التعديل.")
+    before = ws.get(expected)
+    requirements = json.loads(before.requirements_json)
+    from acs_residential_generation import land_stair_doors
+    candidate, notes = land_stair_doors(before.model, requirements, before.brief, locked=before.locked_rooms,
+                                        disclose=False)
+    if not notes:
+        raise PlanError("PLAN_STAIR_DOOR_NOT_MOVED",
+                        "لم يتغير شيء: لا يوجد في هذه النسخة باب درج يمكن نقله على جداره نفسه إلى بسطة الدور "
+                        "دون تغيير غرفة مقفلة أو إضافة ملاحظة جديدة؛ قد يكون الجدار المشترك أقصر من أن يتسع "
+                        "للباب، أو تكون بسطة الدور نفسها أقصر من حدها. اكتب طلبك في المحادثة، مثل: "
+                        "«انقل باب الدرج إلى جهة بسطة الدور» أو «وسّع غرفة الدرج».")
+    candidate = carry_roof_for_admission(before.model, candidate)
+    try:
+        revision = ws.propose(candidate, brief=before.brief, requirements=requirements, expected_head=expected,
+                              note=("باب الدرج إلى البسطة: " + " ".join(notes))[:1000])
+    except PlanError as exc:
+        if exc.code in ("LOCK_CONTEXT_CHANGED", "LOCK_VIOLATION"):
+            raise PlanError("LOCK_CONTEXT_CHANGED", "فكّ أقفال الفراغات أولًا: هذا التعديل يغيّر دورًا فيه فراغ مقفل.")
+        raise
+    result = _view_result(ws, "stair_door_version", revision.id, reference_revision_id=expected)
     result["edit_notes"] = notes
     warnings = added_findings(ws.review(expected), ws.review(revision.id))
     if warnings:

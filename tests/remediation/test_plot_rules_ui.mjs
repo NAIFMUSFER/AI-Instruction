@@ -109,7 +109,10 @@ print(json.dumps(out))`, cases);
   });
   const tight = preview({levels: 3, units: 6, width: 20, depth: 25, streets: ['N'], placement: 'front_setback'});
   assert.equal(tight.ok, false);
-  assert.match(summaryText(tight, 'front_setback'), /لا يتسع الارتداد الأمامي/);
+  // Final audit FA-4: the shortfall's sentence is the alert's; the summary keeps the numbers.
+  assert.match(summaryText(tight, 'front_setback'), /السعة التقديرية 6 في الارتداد الأمامي، أقل من المطلوب\./);
+  assert.ok(!summaryText(tight, 'front_setback').includes('لا يتسع'));
+  assert.match(tight.warnings.join(' '), /لا يتسع الارتداد الأمامي إلا لـ6\. قلّل «عدد المواقف» إلى 6،/);
 });
 
 check('option estimate on the card equals the server target', () => {
@@ -257,7 +260,8 @@ check('step-01 module wiring: placement, defaults shown, Arabic digits, re-confi
   $('cwPlotParking').value = 'front_setback'; $('cwPlotParking').fire('change');
   assert.equal(plot.placement(), 'front_setback');
   assert.equal($('cwParkingNote').hidden, true);
-  assert.equal($('cwPlotAlert').textContent, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  assert.equal($('cwPlotAlert').textContent, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. قلّل «عدد المواقف» إلى 6، أو اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  assert.equal($('cwPlotSummary').textContent.split('ولا يتسع').length, 1, 'said once, in the alert: '+$('cwPlotSummary').textContent);
   assert.equal($('cwPlotAlert').hidden, false);
   // A draft saved before «تلقائي» existed held the old default; it reads as «تلقائي».
   store.set('draft:plot', JSON.stringify({cwPlotParking: 'front_setback', cwPlotSetbackW: ''}));

@@ -10,8 +10,8 @@
 //   pool      over the pool towards the building; without a pool the side court
 //   aerial    a three-quarter view from above, the roof shown
 //   living    inside the main living space (صالة / مجلس), as the viewer's interior view
-//   entrance  closer, at eye level, aimed at the entrance door (else the gate, else
-//             the middle of the entrance side), as the viewer's street view
+//   entrance  closer, from eye level, on the entrance door (else the gate, else the
+//             middle of the entrance side) up to the roof, as the viewer's street view
 //
 // A viewer exposes them on its container with attachAlbumViews():
 //   container.acsViews.list()                  the six {name,label}
@@ -60,6 +60,21 @@ export function fillFrame(box,direction,fov,aspect,margin=1.06){
   const back=Math.max((A+B)/(2*kh),(C+D)/(2*kv)),low=C-kv*back,high=kv*back-D;
   const position=new THREE.Vector3().addScaledVector(r,(A-B)/2).addScaledVector(u,low+.8*(high-low)).addScaledVector(f,back);
   return {position,target:position.clone().addScaledVector(f,box.getCenter(new THREE.Vector3()).dot(f)-back)};
+}
+
+// A standing view (final audit FA-8): a level look at eye height keeps its target in the
+// middle of the frame, so a building three storeys tall had its roof cut or half the frame
+// was ground. The camera stays at eye height, on the side `toward` names, and looks up at
+// the middle of the box just enough for the whole box to fill the frame (within 1/margin):
+// the upward tilt is solved for the eye height by halving.
+export function eyeLevelFrame(box,toward,fov,aspect,eye,margin=1.12){
+  const level=toward.clone().setY(0).normalize(),target=box.getCenter(new THREE.Vector3()),up=new THREE.Vector3(0,1,0);
+  let low=-1,high=4,view=frameBounds(box,level,fov,aspect,margin,target);
+  for(let step=0;step<48;step++){
+    const tilt=(low+high)/2;view=frameBounds(box,level.clone().addScaledVector(up,-tilt).normalize(),fov,aspect,margin,target);
+    if(view.position.y>eye)low=tilt;else high=tilt;
+  }
+  return view;
 }
 
 // The camera of each view. scene: {built (Box3, the building), front (horizontal
@@ -114,20 +129,23 @@ export function albumCameras(scene,aspect){
   // The entrance from the street at eye level (the viewer's street view), close on
   // the entrance door, else the plot's gate, else the middle of the entrance side.
   // A tall frame (a phone) takes less of the width, so the door stays large.
+  // Final audit FA-8: from the ground to the top of the building (the roof was cut at
+  // 2 m above the door), looking up from eye height (half the frame was ground).
   const entry=[scene.door,scene.gate].find(b=>b&&!b.isEmpty()),narrow=Math.min(1,Math.max(.6,aspect));
+  const top=Math.max(built.max.y,ground+4);
   if(entry){
-    // The door (or gate) with 3.2 m either side of it, from the ground to 2 m above it.
+    // The door (or gate) with 3.2 m either side of it, from the ground to the top.
     const c=entry.getCenter(new THREE.Vector3()),box=new THREE.Box3();
-    for(const across of [-3.2*narrow,3.2*narrow])for(const depth of [-.5,.5])for(const y of [ground,Math.max(entry.max.y+2,ground+4)])
+    for(const across of [-3.2*narrow,3.2*narrow])for(const depth of [-.5,.5])for(const y of [ground,Math.max(entry.max.y+2,top)])
       box.expandByPoint(new THREE.Vector3(c.x,y,c.z).addScaledVector(side,across).addScaledVector(front,depth));
-    add('entrance',ALBUM_VIEWS[5][1],frameBounds(box,along(1,.3,0),fov,aspect,1.15,c.clone().setY(ground+EYE)));
+    add('entrance',ALBUM_VIEWS[5][1],eyeLevelFrame(box,along(1,.3,0),fov,aspect,ground+EYE,1.15));
   }else{
-    // At most 12 m of the entrance side around its middle, up to 7 m high.
+    // At most 12 m of the entrance side around its middle, from the ground to the top.
     const size=built.getSize(new THREE.Vector3()),reach=(v,u)=>Math.abs(v.x*u.x)+Math.abs(v.z*u.z);
     const face=center.clone().addScaledVector(front,reach(size,front)/2),half=Math.min(6*narrow,reach(size,side)/2),box=new THREE.Box3();
-    for(const across of [-half,half])for(const depth of [-.5,.5])for(const y of [ground,Math.min(built.max.y,ground+7)])
+    for(const across of [-half,half])for(const depth of [-.5,.5])for(const y of [ground,top])
       box.expandByPoint(face.clone().setY(y).addScaledVector(side,across).addScaledVector(front,depth));
-    add('entrance',ALBUM_VIEWS[5][1],frameBounds(box,along(1,.3,0),fov,aspect,1.12,face.clone().setY(ground+EYE)));
+    add('entrance',ALBUM_VIEWS[5][1],eyeLevelFrame(box,along(1,.3,0),fov,aspect,ground+EYE,1.12));
   }
   return out;
 }

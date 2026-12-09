@@ -13,7 +13,16 @@ export {metricLabels};
 // This reader and acs_brief_check._sizes read the same briefs alike (a parity test).
 export const SIZE_METRIC = 'stated_room_size_m';
 export const SIZE_LABELS = Object.freeze({bedroom:'غرفة النوم', master_bedroom:'غرفة النوم الرئيسية', living:'الصالة', kitchen:'المطبخ',
-  majlis:'المجلس', dining:'غرفة الطعام', maid_room:'غرفة الخادمة', driver_room:'غرفة السائق', laundry:'غرفة الغسيل', dressing:'غرفة الملابس'});
+  majlis:'المجلس', dining:'غرفة الطعام', maid_room:'غرفة الخادمة', driver_room:'غرفة السائق', laundry:'غرفة الغسيل', dressing:'غرفة الملابس',
+  office:'المكتب', bathroom:'دورة المياه'});
+// FE-5 (2026-12-08): a warehouse's office typed as «6 × 5» stopped «التالي» with
+// «اختر نوع الغرفة لمقاسها (غرفة نوم، صالة، مطبخ…)»: only a dwelling's rooms could
+// carry a size. A size row names the rooms its building type has; every kind here is
+// one acs_brief_check.FAMILIES holds the design to (acs_workspace_service._size_row_valid).
+const SIZE_KINDS = Object.freeze({warehouse: Object.freeze(['office', 'bathroom', 'kitchen'])});
+const SIZE_HINT = Object.freeze({warehouse: 'مكتب، دورة مياه، مطبخ', residential: 'غرفة نوم، صالة، مطبخ…'});
+/** The room kinds a stated size may name in a building of ``type``. */
+export const sizeKinds = type => SIZE_KINDS[type] || Object.keys(SIZE_LABELS);
 export const SIZE_BASIS_AR = Object.freeze({clear:'صافٍ بين الوجوه الداخلية للجدران', centreline:'على محاور الجدران'});
 const sideText = v => String(Math.round(Number(v) * 100) / 100);
 /** «5 × 4 م صافٍ بين الوجوه الداخلية للجدران»، «…، لكل غرفة من 2»: a size as acs_brief_check says it. */
@@ -254,6 +263,15 @@ export const NEGATION = String.raw`[وف]?(?:بدون|بلا|من\s+غير|من\
   + String.raw`|(?:مو|مب)\s+(?:لازم|ضروري|مطلوب)|لا|ليس|ليست|without|no)`;
 export const NOT_NEEDED = String.raw`(?:غير|مو|مب|ليس|ليست)\s+(?:مطلوب|ضروري|لازم)(?:ه|ين)?`;
 const SIZE_NEGATED = new RegExp(String.raw`(?:^|\s)(?:` + NEGATION + String.raw`|دون|غير)\s+(?:\S+\s+){0,1}$`, 'iu');
+// «غير مقاس المطبخ إلى 4 × 3.5» (phone QA FA-2): «غيّر» (change) without its shadda. A bare
+// «غير» is that verb when a measure word follows it or the size is the room's new one
+// («إلى 4 × 3.5»); written with the shadda it never reads «غير» (acs_brief_check._BARE_GHAYR).
+const BARE_GHAYR = /(?:^|\s)غير\s+(?<what>\S+\s+)?$/u, MEASURE_WORD = /^(?:ال)?(?:مقاس|ابعاد|حجم|مساح)\S*\s+$/u;
+const TO_NEW = /^\s*(?:ال[يى]|ل)\s/u;
+const sizeNegated = (before, toNew) => {
+  const said = SIZE_NEGATED.exec(before), verb = said && BARE_GHAYR.exec(before);
+  return !!said && !(verb && verb.index === said.index && (toNew || MEASURE_WORD.test(verb.groups.what || '')));
+};
 const FLOOR_HEADER = /^\s*[-•*]?\s*(?:ال)?(?:دور|طابق)\s+(?:ال)?(ارضي|اول|ثاني|ثالث|رابع|خامس)\S*\s*:/u;
 const HEADER_LEVEL = {ارضي:0, اول:1, ثاني:2, ثالث:3, رابع:4, خامس:5};
 /** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
@@ -264,7 +282,7 @@ export function roomSizes(brief) {
   for (const m of text.matchAll(ROOM_SIZE)) {
     const name = m.groups.name.trim(), start = m.index, end = start + m[0].length;
     let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
-    if (!role || SIZE_NEGATED.test(text.slice(Math.max(0, start - 18), start))) continue;
+    if (!role || sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap))) continue;
     const sides = [Number(m.groups.a), Number(m.groups.b)];
     if (!sides.every(v => v >= 0.5 && v <= 60)) continue;
     // «ثلاث غرف نوم منها رئيسية 4.5 × 4 م»: the size is the master bedroom's, one room.
@@ -373,6 +391,264 @@ export function entranceSides(brief) {
   return out;
 }
 
+// ── the bedrooms and bathrooms a brief asks for, added up (FV-1) ──────────────
+// Phone audit 2026-12-08: «الأرضي: … ودورة مياه للضيوف وغرفة سائق بحمام. الأول: غرفة نوم
+// رئيسية بحمامها، وثلاث غرف نوم، وحمامين.» was read as 3 bedrooms (and no bathrooms); the
+// owner means 4 bedrooms and 5 bathrooms and WCs. The same reading as
+// acs_brief_check._totals, over the same plain() text (test_brief_counts.py holds them
+// equal): a numbered group and the bedrooms named beside it («ماستر + ٣ غرف» is 4), staff
+// rooms never bedrooms, and every bathroom and WC named (an en-suite, a guest WC, a staff
+// room's bath) where an unqualified number of them is said. A minimum («على الأقل»), an
+// approximate count, or words that leave the total open give a bound ("min" or "about").
+const W = '[\\p{L}\\p{N}_]';
+const TB = `(?<![\\p{L}\\p{N}_.])`, TE = `(?!${W})`;
+// The words for 1–10 the room sizes read (over plain text, so the «ة» forms never match).
+const COUNT_WORD = Object.keys(SIZE_COUNT_WORDS).sort((a, b) => b.length - a.length).join('|');
+const TCOUNT = `(?<n>[0-9]{1,3}|${COUNT_WORD})`;
+const countOf = v => /^[0-9]+$/.test(v) ? Number(v) : SIZE_COUNT_WORDS[v];
+const TNUM = '[0-9]+(?:\\.[0-9]+)?', TBY = '(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)';
+const re = (s, f = 'u') => new RegExp(s, f);
+export const STAFF_WORDS = `سائق|سواق|خادم|(?<!${W})(?:ال|لل)?خدم(?!${W})|(?<![مت])عامل|شغال|حارس|ناطور|مربي|\\b(?:maid|driver|guard|nanny|staff|servant)`;
+const STAFF = re(STAFF_WORDS);
+const SENTENCE = /(?<![0-9])\.|\.(?![0-9])|[\n؛؟!]/gu;
+const TOTAL_SAID = re(`(?:مجموع|اجمالي|الاجمالي|بالمجموع|بالاجمال|total)\\S*(?:\\s+(?:عدد\\s+)?(?:ال)?(?:حمامات|دورات\\s+(?:ال)?مياه))?\\s*[:=]?\\s*(?:عدد\\s+)?$`);
+const AT_LEAST_BEFORE = re(`(?:علي\\s+(?:ال)?اقل|لا\\s+(?:يقل|تقل)\\s+(?:عن\\s+)?|(?:ك)?(?:ال)?حد\\s+(?:ال)?ادني|at\\s+least|minimum(?:\\s+of)?)\\s*[:=]?\\s*$`);
+const AT_LEAST_AFTER = re(`^\\s*(?:علي\\s+(?:ال)?اقل|كحد\\s+(?:ال)?ادني|(?:ف|او\\s+|و)(?:ما\\s+)?(?:اكثر|فوق)(?!${W})|at\\s+least|or\\s+more|minimum)`);
+const ABOUT_BEFORE = /(?:حوالي|تقريبا|نحو|قرابه|تقارب|approximately|about|around)\s*$/u;
+const ABOUT_AFTER = /^\s*(?:تقريبا|approximately)/u;
+const INSIDE_AFTER = re(`(?<!${W})(?:منها|منهم|احداها|احدها|احداهما|احدهما|ضمنها|بينها|بما\\s+في(?:ها|هم|ه)?|شامل\\S*|تشمل|يشمل|including)(?!${W})`
+  + `|^[^\\S\\n]*(?:[^\\s:(،,.]+[^\\S\\n]*){0,2}[:(]`);
+const INSIDE_BEFORE = re(`(?:من\\s+ضمن|ضمن|من\\s+بين|(?<!${W})من|(?<!${W})احدي|(?<!${W})احد)\\s*$`);
+const JOINED = re(`(?:\\+|[،,]|(?<!${W})[وف]|(?<!${W})مع|(?<!${W})زائد|اضافه\\s+(?:الي|ل)|(?<!${W})and)\\s*$`);
+const OTHER_QUAL = re(`^\\s*(?:[^\\sو]\\S*\\s+)?(?:ال)?(?:اخر|اخري|اخريات|اخريان|اخريين|اخرتان|اخرتين|اضافي\\S*)(?!${W})`);
+const PER_FLAT = /(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)/u;
+const FLAT_FLOOR = /(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)/gu;
+const EACH_ROOM = re(`(?<!${W})(?:ل?كل|جميع)\\s+(?:ال)?غرف|كل\\s+(?:واحده|منها|منهم)`);
+const BED_GROUP = re(`${TB}(?<p>[وف])?${TCOUNT}[ \\t]+غرف(?:ه)?\\s+(?:ال)?نوم${TE}`, 'gu');
+const BED_PAIR = re(`${TB}(?<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\\s+(?:ال)?نوم${TE}`, 'gu');
+const BED_BARE = re(`${TB}(?<p>[وف])?(?:${TCOUNT}[ \\t]+غرف|(?<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\\s+(?:ال)?نوم)${TE}`, 'gu');
+const BARE_AFTER = re(`^(?:\\s*بحمام\\S*(?:\\s+(?:خاص|ملحق|داخلي)\\S*)?)?(?:\\s*(?:\\+|،|,|و|مع|زائد))*\\s*$`);
+const BARE_TAIL = re(`^(?:\\s*$|\\s*[.،,؛:)+]|\\s+و|\\s+ب|\\s+(?:لل|ال)?(?:اولاد|ابناء|بنات|اطفال|ضيوف|عاديه|ثانويه|اخري|اضافيه|نوم)(?!${W}))`);
+const BED_ONE = re(`(?<!${W})(?<p>[وب])?(?<w>(?:ال)?غرفه\\s+(?:ال)?نوم(?:\\s+(?:ال)?(?:ماستر|رئيسي\\S*))?`
+  + `|(?:ال)?غرفه\\s+(?:ال)?(?:ماستر|رئيسي\\S*)|(?:ال)?جناح\\s+(?:ال)?(?:رئيسي\\S*|ماستر|نوم\\S*)`
+  + `|(?:ال)?ماستر(?:\\s+(?:بيد\\s*)?روم)?|master(?:\\s+(?:bed)?room)?)(?!${W})`, 'gu');
+const BED_PLURAL = re(`(?<!${W})[وب]?غرف\\s+نوم(?!${W})`, 'gu');
+const NOT_A_BEDROOM_BEFORE = /(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$/u;
+const BATH_GROUP = re(`${TB}(?<p>[وفب])?${TCOUNT}[ \\t]+(?:حمامات|دورات\\s+(?:ال)?مياه)${TE}`, 'gu');
+const BATH_PAIR = re(`${TB}(?<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\\s+(?:ال)?مياه)${TE}`, 'gu');
+const BATH_ONE = re(`(?<!${W})(?<p>[وب]|لل)?(?<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\\s+(?:ال)?مياه|(?:ال)?تواليت|wc|toilet)(?!${W})`, 'gu');
+const BATH_PLURAL = re(`(?<!${W})[وب]?(?:حمامات|دورات\\s+(?:ال)?مياه)(?!${W})`, 'gu');
+const NOT_A_BATHROOM_AFTER = /^\s+(?:ال)?(?:سباحه|بخار|مغربي|تركي)/u;
+const QUALIFIED_BATH = /مشترك|خاص|ضيوف|ماستر|رئيسي/u;
+const QUAL_STOP = new Set(['مع', 'في', 'على', 'من', 'الى', 'منها', 'بحيث', 'لكل', 'كل', 'او', 'ثم', 'حول', 'قرب', 'بجوار']);
+const COUNT_LABEL = {bedroom: 'عدد غرف النوم', bathroom: 'عدد الحمامات ودورات المياه'};
+
+// ``original(a, b)``: the brief's own text of the plain span [a, b); ``flat``: the text is
+// one flat's part already (flatCounts), so «كل شقة» in it does not set its counts aside.
+function totalsReader(low, original = () => '', flat = false) {
+  const levels = [];
+  for (let at = 0; at <= low.length;) {
+    const nl = low.indexOf('\n', at), end = nl < 0 ? low.length : nl + 1;
+    const header = FLOOR_HEADER.exec(low.slice(at, end));
+    levels.push([at, end, header ? HEADER_LEVEL[header[1]] : null]);
+    if (nl < 0) break;
+    at = end;
+  }
+  const levelAt = pos => {
+    for (const [a, b, level] of levels) if ((a <= pos && pos < b) || (pos === b && b === low.length)) return level;
+    return null;
+  };
+  const negated = start => {
+    const from = Math.max(0, start - 18), before = low.slice(from, start), said = SIZE_NEGATED.exec(before);
+    const verb = said && BARE_GHAYR.exec(before);
+    if (!said) return false;
+    if (!verb || verb.index !== said.index) return true;
+    const at = from + before.indexOf('غير', verb.index);
+    return !(original(at, at + 3).includes('\u0651') || MEASURE_WORD.test(verb.groups.what || ''));
+  };
+  const sentenceOf = pos => {
+    let start = 0;
+    for (const m of low.slice(0, pos).matchAll(SENTENCE)) start = m.index + m[0].length;
+    SENTENCE.lastIndex = pos;
+    const end = SENTENCE.exec(low);
+    SENTENCE.lastIndex = 0;
+    return start + ':' + (end ? end.index : low.length);
+  };
+  const sentenceEnd = pos => Number(sentenceOf(pos).split(':')[1]);
+  const inAFlat = (start, end) => {
+    if (flat) return false;
+    if (PER_FLAT.test(low.slice(Math.max(0, start - 30), end + 30))) return true;
+    const from = Number(sentenceOf(start).split(':')[0]), said = low.slice(from, start);
+    const last = [...said.matchAll(new RegExp(PER_FLAT.source, 'gu'))].pop();
+    if (!last) return false;
+    FLAT_FLOOR.lastIndex = last.index + last[0].length;
+    const floor = FLAT_FLOOR.test(said);
+    FLAT_FLOOR.lastIndex = 0;
+    return !floor;
+  };
+  const notTheBuildings = (start, end, sized = true) => negated(start) || inAFlat(start, end)
+    || (sized && re(`^[^0-9\\n.،؛]{0,26}${TNUM}${TBY}${TNUM}`).test(low.slice(end, end + 60)));
+  const qual = end => {
+    const words = (/^(?:[ \t]+[^\s0-9،.؛:()]+){0,3}/u.exec(low.slice(end))[0]).split(/\s+/u).filter(Boolean), out = [];
+    for (const word of words) { if (QUAL_STOP.has(word) || word.startsWith('و')) break; out.push(word); }
+    return out.join(' ');
+  };
+  const bound = (start, end) => {
+    const before = low.slice(Math.max(0, start - 28), start), after = low.slice(end, end + 24);
+    if (AT_LEAST_BEFORE.test(before) || AT_LEAST_AFTER.test(after)) return 'min';
+    if (ABOUT_BEFORE.test(before) || ABOUT_AFTER.test(after)) return 'about';
+    return null;
+  };
+  return {low, levelAt, negated, sentenceOf, sentenceEnd, notTheBuildings, qual, bound};
+}
+
+const span = m => ({start: m.index, end: m.index + m[0].length});
+const definite = word => word.startsWith('ال') || word.startsWith('غرفه ال');
+const oneOf = m => ({...span(m), definite: definite(m.groups.w), joined: m.groups.p === 'و' || m.groups.p === 'ب', word: m.groups.w});
+
+function bedroomNamed(r, m) {
+  const {start, end} = span(m);
+  return !(STAFF.test(r.low.slice(end, end + 16).split(/[،,.\n]/u)[0])
+    || NOT_A_BEDROOM_BEFORE.test(r.low.slice(Math.max(0, start - 12), start))
+    || r.notTheBuildings(start, end, false));
+}
+
+function countGroups(r, family) {
+  const out = [];
+  for (const [pattern, two] of family === 'bedroom' ? [[BED_GROUP, null], [BED_PAIR, 2]] : [[BATH_GROUP, null], [BATH_PAIR, 2]]) {
+    for (const m of r.low.matchAll(pattern)) {
+      const n = two || countOf(m.groups.n), {start, end} = span(m);
+      if (n && !r.notTheBuildings(start, end)) out.push({start, end, n, joined: m.groups.p === 'و', qual: r.qual(end)});
+    }
+  }
+  if (family === 'bedroom') {
+    const named = [...r.low.matchAll(BED_ONE)].filter(m => bedroomNamed(r, m)).map(span);
+    for (const m of r.low.matchAll(BED_BARE)) {
+      const n = m.groups.two ? 2 : countOf(m.groups.n), {start, end} = span(m);
+      const last = named.filter(o => o.end <= start).pop();
+      if (n && last && BARE_AFTER.test(r.low.slice(last.end, start) + (m.groups.p ? 'و' : ''))
+          && BARE_TAIL.test(r.low.slice(end, end + 14)) && !r.notTheBuildings(start, end))
+        out.push({start, end, n, joined: true, qual: r.qual(end), bare: true});
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+function relation(r, group, one, family) {
+  const low = r.low;
+  if (r.sentenceOf(one.start) !== r.sentenceOf(group.start)) {
+    if (one.definite) return 'inside';
+    if (family === 'bathroom') return 'added';
+    return one.start > group.start ? 'inside' : 'open';
+  }
+  if (one.end <= group.start) {
+    if (INSIDE_BEFORE.test(low.slice(one.end, group.start))) return 'inside';
+    return group.joined || JOINED.test(low.slice(one.end, group.start)) ? 'added' : 'open';
+  }
+  const gap = low.slice(group.end, one.start);
+  if (INSIDE_AFTER.test(gap)) return 'inside';
+  if (one.definite) return 'open';
+  return one.joined || JOINED.test(gap) ? 'added' : 'open';
+}
+
+const named = (r, level, pattern, keep) => [...r.low.matchAll(pattern)].filter(m => r.levelAt(m.index) === level && keep(m));
+const within = (groups, pos) => groups.some(g => g.start <= pos && pos < g.end);
+
+function bedroomTotal(r, level, groups) {
+  const low = r.low;
+  const more = groups.filter(g => OTHER_QUAL.test(low.slice(g.end, g.end + 30)));
+  const counts = groups.filter(g => !more.includes(g));
+  const ones = named(r, level, BED_ONE, m => bedroomNamed(r, m) && !groups.some(g => g.start < m.index + m[0].length && m.index < g.end)).map(oneOf);
+  let group, relations;
+  if (counts.length) {
+    if (new Set(counts.map(g => g.n)).size > 1) return null;
+    group = counts[0];
+    relations = ones.map(one => [one, relation(r, group, one, 'bedroom')]);
+  } else if (more.length) {
+    group = more[0];
+    relations = ones.map(one => [one, one.end <= group.start && !one.definite ? 'added' : 'inside']);
+    if (!relations.some(([, how]) => how === 'added')) return null;
+  } else return null;
+  let total = group.n, start = group.start, end = group.end, open = false;
+  const said = r.bound(group.start, group.end);
+  for (const g of more) if (g !== group) { total += g.n; start = Math.min(start, g.start); end = Math.max(end, g.end); }
+  for (const [one, how] of relations) {
+    if (how === 'added') { total += 1; start = Math.min(start, one.start); end = Math.max(end, one.end); }
+    open ||= how === 'open';
+  }
+  const plain = !more.length && !group.bare && !relations.some(([, how]) => how === 'added');
+  open ||= named(r, level, BED_PLURAL, m => !within(groups, m.index)
+    && !re(`(?:[0-9]|${COUNT_WORD})\\s*$`).test(low.slice(Math.max(0, m.index - 12), m.index))
+    && !STAFF.test(low.slice(m.index + m[0].length, m.index + m[0].length + 16))
+    && !r.notTheBuildings(m.index, m.index + m[0].length)).length > 0;
+  return [total, said || (open ? 'min' : null), start, end, {said: !!said, plain}];
+}
+
+function bathroomTotal(r, level, groups) {
+  const low = r.low;
+  const counts = groups.filter(g => !(QUALIFIED_BATH.test(g.qual) || OTHER_QUAL.test(low.slice(g.end, g.end + 30))));
+  if (!counts.length) return null;
+  const saidTotal = counts.filter(g => TOTAL_SAID.test(low.slice(Math.max(0, g.start - 24), g.start)));
+  if (saidTotal.length) {
+    if (new Set(saidTotal.map(g => g.n)).size > 1) return null;
+    const g = saidTotal[0], said = r.bound(g.start, g.end);
+    return [g.n, said, g.start, g.end, {said: !!said, plain: true}];
+  }
+  let open = counts.length > 1;
+  const group = counts.reduce((a, b) => (b.n > a.n ? b : a));
+  const said = counts.map(g => r.bound(g.start, g.end)).find(Boolean) || null;
+  const inside = [];
+  for (const g of groups) {
+    const tailEnd = r.sentenceEnd(g.start), hit = INSIDE_AFTER.exec(low.slice(g.end, tailEnd));
+    if (hit) inside.push([g.end + hit.index, tailEnd]);
+  }
+  const held = pos => inside.some(([a, b]) => a <= pos && pos < b);
+  let total = group.n, start = group.start, end = group.end;
+  for (const g of groups)
+    if (g !== group && !counts.includes(g) && !held(g.start)) { total += g.n; start = Math.min(start, g.start); end = Math.max(end, g.end); }
+  for (const m of named(r, level, BATH_ONE, m => !within(groups, m.index)
+      && !NOT_A_BATHROOM_AFTER.test(low.slice(m.index + m[0].length, m.index + m[0].length + 12))
+      && !r.notTheBuildings(m.index, m.index + m[0].length, false) && !held(m.index))) {
+    const sentenceStart = Number(r.sentenceOf(m.index).split(':')[0]);
+    if (EACH_ROOM.test(low.slice(Math.max(sentenceStart, m.index - 28), m.index))) { open = true; continue; }
+    const how = relation(r, group, oneOf(m), 'bathroom');
+    if (how === 'added') { total += 1; start = Math.min(start, m.index); end = Math.max(end, m.index + m[0].length); }
+    open ||= how === 'open';
+  }
+  open ||= named(r, level, BATH_PLURAL, m => !within(groups, m.index) && !held(m.index) && !r.negated(m.index)).length > 0;
+  return [total, said || (open ? 'min' : null), start, end, {said: !!said, plain: total === group.n}];
+}
+
+/** The bedrooms and bathrooms ``brief`` asks for, one row per floor and kind, as
+ *  acs_brief_check._totals reads them (metric stated_room_count; ``at`` is the UTF-16
+ *  span in the brief, ``source_span`` in code points). ``said``: the bound is in the
+ *  brief's words («على الأقل»، «حوالي»); ``plain``: the count is one numbered group's alone.
+ *  ``flat``: ``brief`` is one flat's part (flatSpans), read as that flat's counts. */
+export function roomTotals(brief, {flat = false} = {}) {
+  const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
+  const r = totalsReader(low, (a, b) => b > a ? chars.slice(where[a], where[b - 1] + 1).join('') : '', flat);
+  for (const [family, read] of [['bedroom', bedroomTotal], ['bathroom', bathroomTotal]]) {
+    const byLevel = new Map();
+    for (const g of countGroups(r, family)) {
+      const level = r.levelAt(g.start);
+      byLevel.set(level, [...(byLevel.get(level) || []), g]);
+    }
+    for (const [level, groups] of byLevel) {
+      const found = read(r, level, groups);
+      if (!found) continue;
+      const [n, said, start, end, how] = found;
+      if (!(n > 0)) continue;
+      const a = where[start], b = where[end - 1] + 1, evidence = chars.slice(a, b).join('');
+      if (!evidence.trim()) continue;
+      out.push({metric: 'stated_room_count', family, expected: n, ...(said ? {bound: said} : {}), level,
+        label: COUNT_LABEL[family], shown: said === 'about' ? 'نحو ' + n : said === 'min' ? n + ' على الأقل' : String(n),
+        evidence, source_span: {start: a, end: b}, said: how.said, plain: how.plain,
+        at: {start: chars.slice(0, a).join('').length, end: chars.slice(0, b).join('').length}});
+    }
+  }
+  return out;
+}
+
 // ── a flat's own counts (A-8) ──────────────────────────────────────────────
 // «كل شقة: … ثلاث غرف نوم منها رئيسية … بدورة مياه، دورتا مياه أخريان»: the counts after
 // «كل شقة» are the flat's, not the building's. Its bedrooms are read; its bathrooms are
@@ -395,6 +671,8 @@ export function flatSpans(brief) {
   }
   return out;
 }
+/** The flat's own bedroom and bathroom counts the brief states (room_count_per_unit rows). */
+export const flatRooms = brief => flatCounts(String(brief ?? ''), flatSpans(brief));
 function flatCounts(brief, spans) {
   const text = normal(String(brief ?? '')), out = [];
   const piece = (start, end, metric, role, expected, source) => out.push({id: 'text-' + cp(brief.slice(0, start)) + '-' + metric + '-' + role,
@@ -402,13 +680,21 @@ function flatCounts(brief, spans) {
     source_span: {start: cp(brief.slice(0, start)), end: cp(brief.slice(0, end))}, confirmed: false});
   for (const {start, end} of spans) {
     const part = text.slice(start, end);
-    const beds = [...part.matchAll(new RegExp(`(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?:(?<n>[0-9]{1,2})|(?<w>${Object.keys(bedroomWords).join('|')}))\\s+غرف(?:[ةه])?\\s+نوم(?![\\p{L}\\p{N}])`, 'gu'))];
+    // FV-1: the flat's bedrooms and bathrooms added up as the building's are (roomTotals):
+    // «كل شقة: غرفة نوم رئيسية بحمامها وثلاث غرف نوم وحمامين» is 4 bedrooms and 3 bathrooms.
+    // A count it leaves open or bounds is not offered; with none read, the words as before.
+    const totals = roomTotals(brief.slice(start, end), {flat: true}).filter(t => t.level === null);
+    const sure = family => totals.find(t => t.family === family && !t.bound);
+    const bed = sure('bedroom'), bath = sure('bathroom');
+    if (bed && bed.expected <= 8) piece(start + bed.at.start, start + bed.at.end, 'room_count_per_unit', 'bedroom', bed.expected, 'requested');
+    if (bath && bath.expected <= 8) piece(start + bath.at.start, start + bath.at.end, 'room_count_per_unit', 'bathroom', bath.expected, 'inferred');
+    const beds = totals.some(t => t.family === 'bedroom') ? [] : [...part.matchAll(new RegExp(`(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?:(?<n>[0-9]{1,2})|(?<w>${Object.keys(bedroomWords).join('|')}))\\s+غرف(?:[ةه])?\\s+نوم(?![\\p{L}\\p{N}])`, 'gu'))];
     if (beds.length === 1) {
       const b = beds[0], n = b.groups.n ? Number(b.groups.n) : bedroomWords[b.groups.w];
       if (n >= 1 && n <= 8) piece(start + b.index, start + b.index + b[0].length, 'room_count_per_unit', 'bedroom', n, 'requested');
     }
     let total = 0, first = null, last = null;
-    for (const b of part.matchAll(BATHS)) {
+    for (const b of totals.some(t => t.family === 'bathroom') ? [] : part.matchAll(BATHS)) {
       total += b.groups.two ? 2 : b.groups.one ? 1 : Number(b.groups.n) || SIZE_COUNT_WORDS[b.groups.n] || 0;
       first ??= b.index; last = b.index + b[0].length;
     }
@@ -616,10 +902,36 @@ export function analyzeBrief(brief) {
       &&flats.some(f=>chunk.index>=f.start&&chunk.index<f.end);
     if(held&&!flatBeds)questions.push(qualifiedQuestion(floorNamed.test(ctx.text)?'في الدور':ctx.text,ctx.cite));
   };
-  for(const chunk of chunks)scan(chunk);
+  // The parts of the brief a question was asked about (their counts are not read as sure).
+  const asked=[];
+  for(const chunk of chunks){const before=questions.length;scan(chunk);if(questions.length>before)asked.push([chunk.index,chunk.index+chunk[0].length]);}
   // The room sizes the brief states, and a flat's own bedroom and bathroom counts (A-1, A-8).
   for(const c of [...roomSizes(brief),...flatCounts(brief,flats)])
     if(!candidates.some(o=>requirementKey(o)===requirementKey(c)))candidates.push(c);
+  // FV-1: the building's bedrooms and bathrooms, added up as acs_brief_check._totals adds them
+  // («غرفة نوم رئيسية … وثلاث غرف نوم» is 4 bedrooms; «دورة مياه للضيوف … بحمام … بحمامها …
+  // وحمامين» 5 bathrooms and WCs). A count that is a minimum, approximate or open is not
+  // read as exact: the scan's own reading of it gives way to a question. A floor's own count,
+  // a flat's, and a part of the brief already asked about keep what the scan made of them.
+  // The scan's own guards (a condition, a bound, a compound number) decide a numbered
+  // group read alone; this adds what is named beside it, and the bathrooms.
+  for(const t of roomTotals(brief)){
+    if(t.level!==null||t.said||flats.some(f=>f.start<t.at.end&&t.at.start<f.end))continue;
+    const role=t.family,own=candidates.filter(c=>c.metric==='room_count'&&c.role===role&&!Number.isInteger(c.level));
+    const askedHere=asked.some(([a,b])=>a<t.at.end&&t.at.start<b);
+    if(t.bound){
+      // Open: a bedroom named elsewhere may be one of the group or one more.
+      if(!own.length)continue;
+      for(const c of own)candidates.splice(candidates.indexOf(c),1);
+      if(!askedHere)questions.push('راجع '+t.label+': يذكر وصفك «'+t.evidence+'»، وغرفًا أخرى قد تكون منها أو زائدة عليها. اكتب العدد الإجمالي المؤكد في الحقول.');
+      continue;
+    }
+    if((role==='bedroom'&&t.plain)||own.some(c=>c.expected===t.expected))continue;
+    for(const c of own)candidates.splice(candidates.indexOf(c),1);
+    if(askedHere)continue;
+    candidates.push({id:'text-'+t.source_span.start+'-room_count',metric:'room_count',role,expected:t.expected,source:'requested',
+      source_id:'brief:text',evidence:t.evidence,source_span:{...t.source_span},confirmed:false});
+  }
   // «4 أرصفة استلام … و4 أرصفة صادر» are two groups of one building: their sum is
   // the dock total, read as an inference to confirm. A count without a side keeps
   // its own reading (a repeated «عدد الأرصفة ٤؛ ٤ أرصفة» is one fact).
@@ -660,9 +972,9 @@ export function analyzeBrief(brief) {
 
 // One stated room size typed in the table or read from the brief: its kind, its two
 // sides (the brief's own basis when they are the brief's size), count and area.
-function sizeRow(r, analysis) {
+function sizeRow(r, analysis, type) {
   const role = String(r.role || '').trim();
-  if (!Object.hasOwn(SIZE_LABELS, role)) throw new Error('اختر نوع الغرفة لمقاسها (غرفة نوم، صالة، مطبخ…).');
+  if (!Object.hasOwn(SIZE_LABELS, role)) throw new Error('اختر نوع الغرفة لمقاسها (' + (SIZE_HINT[type] || SIZE_HINT.residential) + ').');
   const typed = Array.isArray(r.sides) && r.sides.length === 2 ? {sides: r.sides.map(Number), basis: r.basis === 'centreline' ? 'centreline' : 'clear'}
     : parseSize(r.expected);
   if (!typed) throw new Error('اكتب مقاس ' + SIZE_LABELS[role] + ' بالعرض × العمق بالمتر، مثل 5 × 4.');
@@ -698,7 +1010,7 @@ export function buildBriefProgram(input) {
   if(values.length>100)throw new Error('عدد المتطلبات يتجاوز الحد المسموح.');
   const known=new Map();
   for(const r of values){
-    if(r.metric===SIZE_METRIC){sizeRow(r,analysis);const key=requirementKey(r);
+    if(r.metric===SIZE_METRIC){sizeRow(r,analysis,input.type);const key=requirementKey(r);
       if(known.has(key))throw new Error('تكرار في '+requirementLabel(r)+' '+sizeText(r)+'. احذف أحد السطرين.');
       known.set(key,r);continue;}
     if(!Object.hasOwn(metricLabels,r.metric))throw new Error('نوع المتطلب غير مدعوم.');

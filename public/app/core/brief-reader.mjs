@@ -128,11 +128,13 @@ export function programFields(program) {
   // One villa or house: its whole program fills the villa fields (residential-options.mjs).
   if (program.building_type === 'villa') {
     const rooms = all.flatMap(u => u.rooms), total = role => rooms.filter(r => r.role === role).reduce((n, r) => n + r.count, 0);
-    const stated = all.map(u => u.bathrooms).filter(v => v != null);
-    const bathrooms = stated.length === all.length && all.length ? stated.reduce((n, v) => n + v, 0) : total('bathroom');
+    // Each floor's part counts what it states or what it lists, whichever is more, as the
+    // floor program draws it (floor-program.mjs unitRooms): a stated «وحمامين» beside a
+    // listed master bath and guest WC is not the floor's only bathrooms (FV-1).
+    const most = role => all.reduce((n, u) => n + Math.max(u[role + 's'] ?? 0, counted(u, role)), 0);
     return {...base(program), units:null, bedrooms:null, bathrooms:null, guests:null, rows:[], notes,
-      villa:{bedrooms:total('bedroom') || null, master:rooms.some(r => r.role === 'bedroom' && r.ensuite) ? 'yes' : null,
-        bathrooms:bathrooms || null, maid:total('maid_room') ? 'yes' : null, driver:total('driver_room') ? 'yes' : null}};
+      villa:{bedrooms:most('bedroom') || null, master:rooms.some(r => r.role === 'bedroom' && r.ensuite) ? 'yes' : null,
+        bathrooms:most('bathroom') || null, maid:total('maid_room') ? 'yes' : null, driver:total('driver_room') ? 'yes' : null}};
   }
   // Review 95: a dwelling over several floors (a duplex) is one flat; its parts'
   // rooms add up to that flat's rooms. Without one, every unit is a flat as before.
@@ -196,9 +198,14 @@ export function levelSummary(level, index, program) {
   const parts = spans.some(Boolean) ? [spans.map((label, u) => label || level.units[u].name || 'شقة').join('، ')]
     : level.units.length === 1 ? ['شقة واحدة'] : [level.units.length === 2 ? 'شقتان' : level.units.length + ' شقق'];
   const beds = level.units.reduce((n, u) => n + bedroomsOf(u), 0), baths = level.units.reduce((n, u) => n + bathroomsOf(u), 0);
-  parts.push(beds + ' غرف نوم', baths + ' حمامات', level.units.reduce((n, u) => n + u.rooms.length, 0) + ' بندًا');
+  parts.push(countWords(beds, BEDROOMS), countWords(baths, BATHROOMS), countWords(level.units.reduce((n, u) => n + u.rooms.length, 0), ITEMS));
   return parts.join(' · ');
 }
+// Final audit FA-17: the card read «8 بندًا» and «1 غرف نوم». Arabic counts: one and two
+// have their own words, 3 to 10 (and none) the plural, 11 and above the singular.
+const BEDROOMS = ['غرفة نوم واحدة', 'غرفتا نوم', 'غرف نوم', 'غرفة نوم'], BATHROOMS = ['حمام واحد', 'حمامان', 'حمامات', 'حمامًا'],
+  ITEMS = ['بند واحد', 'بندان', 'بنود', 'بندًا'];
+const countWords = (n, [one, two, few, many]) => n === 1 ? one : n === 2 ? two : n <= 10 ? n + ' ' + few : n + ' ' + many;
 
 /** Values the program fixed in the confirmed fields, to notice later edits. */
 export function programKey(program) {

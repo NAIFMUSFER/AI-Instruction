@@ -258,6 +258,8 @@ STAIR_TREAD_M = (0.28, 0.30)
 TWO_R_PLUS_T_M = 0.62
 STAIR_WELL_M = 0.1
 STAIR_MIN_TREAD_M = 0.12
+STAIR_FLOOR_LANDING_M = 0.85                                          # acs_plan_drafting.STAIR_ROOM_FLOOR_LANDING_M
+STAIR_WIDTH_M = {"dwelling": 0.914, "general": 1.118}                 # STAIR width_min_m
 RESIDENTIAL_TYPE_WORDS = frozenset({
     "residential", "residence", "residences", "villa", "villas", "apartment", "apartments", "flat", "flats",
     "house", "houses", "townhouse", "townhouses", "home", "homes", "dwelling", "dwellings",
@@ -342,6 +344,7 @@ def _drawn_stair(room, size, rise, kind):
     if span < 0.6 or length < 1.2:
         return None
     flight = _stated_value(stair, "flight_w", "flight_width_m", "flight_width")
+    unstated = flight is None
     flight = (span - STAIR_WELL_M) / 2 if flight is None else flight
     flight = span / 2 if 2 * flight > span + TOL else flight
     landing = length - min(flight, length * 0.4)
@@ -351,10 +354,23 @@ def _drawn_stair(room, size, rise, kind):
     comfort_tread = math.floor((TWO_R_PLUS_T_M - 2 * rise / comfort) * 200 + 0.5) / 200
     comfort_tread = max(min(STAIR_TREAD_M[1], max(STAIR_TREAD_M[0], comfort_tread)), STAIR_CODE_M[kind][1])
     code = max(2, int(math.ceil(rise / STAIR_CODE_M[kind][0] - 1e-9)))
-    for risers, tread in ((comfort, comfort_tread), (code, STAIR_CODE_M[kind][1])):
-        risers, tread = stated or risers, stated_tread or tread
-        if (((risers + 1) // 2) - 1) * tread <= landing + TOL:
-            break
+    # The comfortable stair when it leaves the floor landing at its foot, else the
+    # code stair; unstated flights drawn narrower to leave it, never below the code
+    # width (FE-1, 2026-12-08: acs_plan_drafting._room_stair).
+    comfort = (stated or comfort, stated_tread or comfort_tread)
+    code = (stated or code, stated_tread or STAIR_CODE_M[kind][1])
+
+    def run(profile):
+        return (((profile[0] + 1) // 2) - 1) * profile[1]
+
+    if run(comfort) <= landing - STAIR_FLOOR_LANDING_M + TOL:
+        risers, tread = comfort
+    else:
+        risers, tread = code
+        narrow = min(flight, length - STAIR_FLOOR_LANDING_M - run(code), length * 0.4)
+        if (unstated and run(code) > landing - STAIR_FLOOR_LANDING_M + TOL
+                and narrow >= STAIR_WIDTH_M[kind] - TOL):
+            landing = length - min(narrow, length * 0.4)
     treads = (risers + 1) // 2 - 1
     if treads * tread > landing + TOL and treads:
         tread = landing / treads

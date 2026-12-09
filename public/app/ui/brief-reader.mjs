@@ -303,9 +303,11 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
     if (f.guests) setField('cwGuests', f.guests, 'change');
     if (setField('cwCity', f.city)) filled.push('المدينة');
     // Every street side with its own width, then the entrance street (owner 2026-12-08).
-    for (const side of f.streets || []) {
-      const toggle = $('cwPlotStreet' + side);
-      if (toggle && !toggle.checked) {toggle.checked = true; toggle.dispatchEvent(new Event('change', {bubbles:true}));}
+    // The streets stated are the land's streets: a side left from an earlier fill is cleared
+    // (final audit FA-5: the version's plot input wins over the card it was made from).
+    if ((f.streets || []).length) for (const side of ['N', 'E', 'S', 'W']) {
+      const toggle = $('cwPlotStreet' + side), on = f.streets.includes(side);
+      if (toggle && toggle.checked !== on) {toggle.checked = on; toggle.dispatchEvent(new Event('change', {bubbles:true}));}
     }
     for (const [side, width] of Object.entries(f.streetWidths || {})) setField('cwPlotStreetWidth' + side, width);
     if (f.street && setField('cwStreet', f.street, 'change')) filled.push('جهة الشارع');
@@ -394,8 +396,8 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
 
   // ── restore: this device, then the revision, then another device's read ──
   const hasLocal = () => localDraftKeys().some(key => {try {return localStorage.getItem(key) !== null;} catch (e) {return false;}});
-  function restoreRevision(data) {
-    // Older revisions carry no program: their plot inputs and flat counts still come back.
+  // The plot block the version was made with (streets, street width, setbacks, parking).
+  function plotFields(data) {
     const plot = data?.plot_input, f = {setbacks:{}, parking:{}, rows:[], notes:[]};
     if (plot) {
       f.streets = plot.streets || []; f.street = f.streets[0];
@@ -403,6 +405,11 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
       f.streetWidths = {...plot.street_widths_m, ...(f.street && plot.street_width_m != null ? {[f.street]:plot.street_width_m} : {})};
       f.parking = {placement:plot.parking?.placement, count:plot.parking?.count}; f.landing = plot.landing_entries === true;
     }
+    return f;
+  }
+  function restoreRevision(data) {
+    // Older revisions carry no program: their plot inputs and flat counts still come back.
+    const f = plotFields(data);
     const req = metric => (data?.requirements || []).find(r => r?.metric === metric && !r.role)?.expected;
     const perUnit = role => (data?.requirements || []).find(r => r?.metric === 'room_count_per_unit' && r.role === role)?.expected;
     if (req('unit_count_per_level') != null) f.units = {units:req('unit_count_per_level'), scope:'per_level'};
@@ -431,7 +438,10 @@ export function createBriefReader(root, {api, confirmPaid, briefEditor, storageK
         ({program, confirmed, key:confirmedKey, source, brief:readBrief} = saved); confirmed = !!confirmed;
       } else if (data?.brief_program?.schema === SCHEMA) {
         program = clone(data.brief_program); confirmed = true; confirmedKey = programKey(program); source = 'cloud'; readBrief = null;
-        if (!local) fillFields(programFields(program), {requirements:false});
+        // Final audit FA-5: in a new browser the card came back but the plot block the owner
+        // confirmed (street width 20, a second street, 6 stalls) read empty: the card holds
+        // what was read, the version's plot input what was sent. The sent values win.
+        if (!local) {fillFields(programFields(program), {requirements:false}); fillFields(plotFields(data), {requirements:false});}
         save();
       } else if (data && !local && value('cwType') === 'residential') restoreRevision(data);
       render();

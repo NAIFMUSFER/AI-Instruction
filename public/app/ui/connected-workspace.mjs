@@ -6,7 +6,7 @@ import {createResidentialOptions} from './residential-options.mjs';
 import {createBriefReader} from './brief-reader.mjs';
 import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
-import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,floorLabel,paintOrder,panView,planFitView,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
+import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,exitLabelAt,findingPlace,floorLabel,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel,statedText} from '../core/brief-program.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {ambiguousTarget} from '../core/chat-target.mjs';
@@ -307,6 +307,11 @@ function ownerText(message){
     .replace(/(?:الشقة\s+)?\bapartment_(\d+)\b/g,(all,n)=>'الشقة '+n)
     .replace(/\s*\(?\s*\b(?:see|راجع)\s+[\w./-]+\.(?:json|md|txt|py)\b\s*\)?/gi,'')
     .replace(/(باب|نافذة|شباك)\s+([NSEW])(?![A-Za-z])/g,(all,what,edge)=>what+' في الجدار '+WALL_NAMES[edge])
+    // Final audit FA-17: «نافذة على الحافة E خارج حدود الجدار (offset=0.90 عرض=2.40, الطول=4.20)»
+    // (acs_validate): the wall by its name, the opening's numbers in words and metres.
+    .replace(/على الحافة\s+([NSEW])(?![A-Za-z])/g,(all,edge)=>'في الجدار '+WALL_NAMES[edge])
+    .replace(/\(\s*offset\s*=\s*([-+]?\d+(?:\.\d+)?)\s*،?\s*عرض\s*=\s*(\d+(?:\.\d+)?)\s*[,،]\s*الطول\s*=\s*(\d+(?:\.\d+)?)\s*\)/g,
+      (all,offset,width,span)=>'(عرض الفتحة '+plainNumber(width)+' م ومركزها على '+plainNumber(offset)+' م من طرف الجدار، وطول الجدار '+plainNumber(span)+' م)')
     // A coordinate is the engineer's: an aside that only states one goes, any other reads in metres.
     .replace(/\s*\([^()]*\b[xyz]\s*=\s*[-+]?\d+(?:\.\d+)?[^()]*\)/g,'')
     // Launch test L3-13: «(x من 16.2 إلى 16.8 م، وz من 3 إلى 9 م)» after a gap the finding already
@@ -601,7 +606,8 @@ async function api(body, commands=false) {
 // Journey events (core/journey.mjs): a version saved by a command, a version approved,
 // and a save or a job start the server refused, by its error code; nothing of the body.
 const SAVE_ACTIONS=new Set(['accept_design_value','accept_room_finding','adopt_generated','adopt_proposed_size','clear_sizes_version',
-  'close_voids','complete_openings','edit_geometry','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design']);
+  'close_voids','complete_openings','edit_geometry','ensuite_version','remove_object','restore','set_roof','set_room_lock','reimport_design',
+  'stair_door_version']);
 function journeyOf(body,error){
   const action=body?.action;
   const saves=SAVE_ACTIONS.has(action)&&(action!=='reimport_design'||body.confirmed===true);
@@ -795,6 +801,26 @@ function approvedNote(row,head=true){
     :'، وبعدها مسودة أحدث'+named(history.find(r=>r.revision_id===state?.head))+' لم تُعتمد')
     +'. هذه نسخة سابقة للقراءة فقط؛ استعدها كمسودة جديدة إن أردت العمل عليها.';
 }
+// Final audit FA-6/FV-3: a project whose latest version is a draft opened step ٤ on that
+// draft, every button locked behind «اعتمد المخطط أولًا», while the approved version's
+// model and files sat one select away in step ٣. Step ٤ names the approved version and
+// opens it with one press; that version on screen says a newer draft exists.
+function approvedOffer(){
+  const history=Array.isArray(state?.history)?state.history:[];
+  const name=r=>Number.isInteger(r?.version)?' V'+r.version:'';
+  const loaded=loadedRevisionSelected()?history.find(r=>r.revision_id===state.revision_id):null;
+  const approved=history.filter(r=>r.state==='APPROVED');
+  const latest=approved.find(r=>r.revision_id===state?.baseline)||approved[approved.length-1]||null;
+  if(!loaded)return {note:packet?'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.':'صف مشروعك وراجع المخطط أولًا.'};
+  if(loaded.state==='APPROVED'){
+    const head=history.find(r=>r.revision_id===state.head);
+    const newer=head&&head!==loaded&&head.state!=='APPROVED'?' بعدها مسودة أحدث'+name(head)+' لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.':'';
+    return {note:'النسخة'+name(loaded)+' معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.'+newer};
+  }
+  if(!latest)return {note:'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.'};
+  return {row:latest,note:'النسخة المعروضة'+name(loaded)+' مسودة لم تُعتمد بعد، فمجسّمها وملفاتها مقفلة. النسخة المعتمدة'+name(latest)+' محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها'+(loaded.revision_id===state.head?'، أو اعتمد المسودة أولًا.':'.'),
+    button:'افتح النسخة المعتمدة'+name(latest)};
+}
 function graderVerdict(){
   const g=state?.authority?.grader;
   if(!g||!['rejected','unfinished'].includes(g.verdict))return null;
@@ -831,12 +857,31 @@ function syncApproval() {
   $('cwRestore').disabled=busy||!!pendingJob||!loaded||head;
   $('cwCompare').disabled=busy||!loaded||!packet||!$('cwCompareRevision').value||$('cwCompareRevision').value===state?.revision_id;
   $('cwResumeReview').hidden=!packet||approved;
+  const offer=approvedOffer(),openApproved=$('cwOpenApproved');
+  $('cwExportNote').textContent=offer.note;
+  if(openApproved){openApproved.hidden=!offer.row;openApproved.textContent=offer.button||'';openApproved.dataset.revision=offer.row?.revision_id||'';openApproved.disabled=busy||!offer.row;}
   const roomLocked=!!selected&&packet?.locks.rooms.some(r=>r[0]===selected.source.template&&r[1]===selected.source.room_id);
   $('cwSaveGeometry').disabled=busy||!!pendingJob||!selected||!head||roomLocked;
   $('cwLock').disabled=busy||!!pendingJob||!selected||!head;
   if($('cwRoof'))$('cwRoof').disabled=busy||!!pendingJob||!head||!packet||$('cwRoof').dataset.userAuthored==='true';
   syncObjectSelection();
   planUpload?.sync();
+}
+// QA 2026-12-08 (FE-7): a command's answer (a resize, a lock, an approval, a restore)
+// carries the version and its review packet but not what the state read adds to
+// it (acs_workspace_service.view): the doors and dock lines, the clear room sizes,
+// the findings and assumptions. The plan was redrawn on axis sizes and without its
+// dock doors until a reload. The state of that same version fills what the answer
+// leaves out; what the answer carries (its comparison, its edit notes) stays.
+const VIEW_KEYS=['brief','openings','planning_assumptions','requirements','review_findings','plot_rules','plan_source','room_sizes','plot_input','brief_program'];
+async function withView(data){
+  if(!data?.revision_id||!data.review_packet||Object.hasOwn(data,'openings'))return data;
+  let view;
+  try{view=await api({action:'state',revision_id:data.revision_id});}catch(e){return data;}
+  if(!view||view.revision_id!==data.revision_id)return data;
+  const out={...data};
+  for(const key of VIEW_KEYS)if(!Object.hasOwn(out,key)&&Object.hasOwn(view,key))out[key]=view[key];
+  return out;
 }
 async function renderState(data, {keepStep=false}={}) {
   if($('cwCompleteOpenings'))$('cwCompleteOpenings').hidden=true;
@@ -845,6 +890,8 @@ async function renderState(data, {keepStep=false}={}) {
   // floor on screen stays on screen when the new version has it.
   const keptLevel=packet?.projections?.[Number($('cwLevel')?.value)||0]?.level_index;
   clearViewer(); // Never show geometry belonging to the previous selection.
+  data=await withView(data);
+  if(epoch!==revisionEpoch)return;
   const parsed=data.review_packet?await parseReviewFile(JSON.stringify(data.review_packet)):null;
   if(epoch!==revisionEpoch)return;
   // A command's answer (approve, lock, a resize) carries no account flags: they stay
@@ -873,8 +920,6 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwVersionBadge').hidden=!data.revision_id;
   $('cwVersionBadge').textContent=data.revision_id?'V'+packet.revision.version+' · '+(data.history.find(v=>v.revision_id===data.revision_id)?.state==='APPROVED'?'معتمدة':'مسودة'):'لا يوجد مخطط بعد';
   $('cwReviewEmpty').hidden=!!packet;$('cwReviewContent').hidden=!packet;
-  const approved=data.history?.some(row=>row.revision_id===data.revision_id&&row.state==='APPROVED');
-  $('cwExportNote').textContent=approved?'النسخة معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.':packet?'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.':'صف مشروعك وراجع المخطط أولًا.';
   // Launch test 2026-12-06 (L3-15): a designer version had two sets of files, step ٣'s
   // «plans.pdf» (A3, with site plan and sections) and these, and nothing said which
   // one counts. These are drawn from the approved version itself: they are the reference.
@@ -909,15 +954,18 @@ async function renderState(data, {keepStep=false}={}) {
     const findings=data.review_findings||packet.review.issues;
     // A short list: severity, a plain title, and the details folded under it.
     let fixCount=0,infoCount=0,offered=false,storesOffered=false,ensuiteOffered=false;
-    $('cwIssues').replaceChildren();for(const issue of findings){
+    // FM-7: a title several findings share names each one's room or storey (display only).
+    const titleOf=issue=>issueNames[issue.code]||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
+    const placed=placedTitles(findings.map(issue=>({title:titleOf(issue),place:findingPlace(issue,roomName)})));
+    $('cwIssues').replaceChildren();for(const [at,issue] of findings.entries()){
       const requirement=data.requirements?.find(r=>r.id===issue.requirement_id);
-      const title=issueNames[issue.code]||(engineerIds()?issue.code:'ملاحظة تحتاج المراجعة');
+      const title=titleOf(issue);
       const evidence=issue.requirement_id?(requirement?.evidence||(engineerIds()?issue.requirement_id:'')):'';
       const detail=[evidence,issue.message?findingMessage(issue.message):''].filter(Boolean).join(' — ');
       const text=title+(evidence?' · '+evidence:'')+(issue.message?' — '+findingMessage(issue.message):'');
       const info=issue.severity==='advisory';if(info)infoCount++;else fixCount++;
       const li=el('li',null,$('cwIssues'));li.dataset.severity=info?'info':'fix';
-      el('span',info?'للعلم':'يحتاج إصلاحًا',li,'cw-sev');el('strong',title,li,'cw-issue-title');
+      el('span',info?'للعلم':'يحتاج إصلاحًا',li,'cw-sev');el('strong',placed[at],li,'cw-issue-title');
       // The automatic roof is rebuilt from the top storey after every edit, so
       // an AI request cannot act on it. Its deterministic fix is offered once,
       // in the approval line below.
@@ -947,6 +995,13 @@ async function renderState(data, {keepStep=false}={}) {
       if(issue.code==='REQUIREMENT_MISMATCH'&&requirement?.metric==='ensuite_bedroom_count'&&issue.severity!=='advisory'&&!ensuiteOffered){
         ensuiteOffered=true;const own=el('button',OWN_BATH_LABEL,more);own.type='button';own.dataset.ensuite='true';
         own.addEventListener('click',()=>run(()=>ensuiteVersion()));
+      }
+      // FE-1 (2026-12-08): a stair door that opens onto the flights ACS draws gets the free
+      // step a new generation applies (acs_residential_generation.land_stair_doors), on every
+      // such note; one version moves every door it can.
+      if(issue.code==='STAIR_DOOR_ON_FLIGHT'&&issue.severity!=='advisory'){
+        const land=el('button',STAIR_DOOR_LABEL,more);land.type='button';land.dataset.stairDoor='true';
+        land.addEventListener('click',()=>run(()=>stairDoorVersion()));
       }
       // Review 2026-12-01 (#7): a room without an exterior window, or too narrow, waits for the owner's own decision.
       // Launch test round 4: a void note has a room_ref and no decision; it drew an empty button.
@@ -1009,6 +1064,17 @@ async function acceptRoomFinding(issue){
   const data=await api({action:'accept_room_finding',expected_head:state.head,room_ref:issue.room_ref,code:issue.code,confirmed:true});
   await refresh(data.head,true);
   status('حُفظ قرارك «'+issue.accept_room+'» في نسخة جديدة. لم يُستدعَ مزود ذكاء اصطناعي.');
+}
+// FE-1 (2026-12-08): a stair door that opens onto the flights slides along its own wall onto
+// the floor landing, with the door of the room across, in a new version that is checked
+// again; a move that would add a note is not made. No AI call, no credit.
+export const STAIR_DOOR_LABEL='انقل باب الدرج إلى البسطة';
+async function stairDoorVersion(){
+  if(pendingJob||!headRevisionSelected())throw new Error('عدّل آخر نسخة، بعد انتهاء المهمة الحالية.');
+  if(!await confirmPaid('تُحفظ نسخة جديدة ينتقل فيها باب الدرج الذي يفتح على درجات القلبة على جداره نفسه إلى بسطة الدور، ومعه باب الغرفة المقابلة له. لا يتغير مقاس أي غرفة ولا غرفة مقفلة، والنسخة الحالية تبقى كما هي، وتُفحص النسخة الجديدة من جديد. لا يُستدعى الذكاء الاصطناعي، فهو بلا تكلفة.',STAIR_DOOR_LABEL,STAIR_DOOR_LABEL+'؟')){status('لم تُنشأ نسخة.');return;}
+  const data=await api({action:'stair_door_version',expected_head:state.head});
+  await refresh(data.head,true);
+  status('حُفظت نسخة جديدة'+(data.edit_notes?.length?': '+data.edit_notes.join(' '):'.')+(data.edit_warnings?.length?' لكنها أضافت ملاحظات تمنع الاعتماد: '+data.edit_warnings.map(findingMessage).join(' · '):'')+' لم يُستدعَ مزود ذكاء اصطناعي.',data.edit_warnings?.length>0);
 }
 // Owner 2026-12-08: a bedroom facing a bathroom across the end of a corridor gets it as
 // its own in a new version that is checked again: the bathroom grows over the corridor's
@@ -1073,14 +1139,26 @@ function evidenceText(id,text){
   const box=$(id);box.textContent=text;
   const plain=!engineerIds();box.classList.toggle('cw-owner-text',plain);box.dir=plain?'rtl':'ltr';
 }
+// QA 2026-12-08 (FE-12): a resize also redraws the system's automatic roof over the
+// storey (acs_roof.carry_auto_roof), so «غرف عُدّلت» counted its roof decks as rooms
+// («5» after two resizes and a lock). A change on the automatic roof's template is
+// said once, apart from the rooms. The loaded packet decides when it knows the
+// template; otherwise the roof's reserved template name (roof, roof_N) does.
+function autoRoofTemplate(template){
+  if(typeof template!=='string')return false;
+  const owner=(packet?.projections||[]).find(p=>p.primitives?.some(r=>r.source?.template===template));
+  if(owner)return owner.level_kind==='roof'&&owner.level_auto===true;
+  return /^roof(?:_\d+)?$/.test(template);
+}
 function diffText(diff){
   if(engineerIds())return JSON.stringify(diff,null,2);
-  const changes=Array.isArray(diff?.changes)?diff.changes:[];
-  if(!changes.length)return 'لا فرق في الغرف والعناصر بين النسختين.';
+  const all=Array.isArray(diff?.changes)?diff.changes:[];
+  const changes=all.filter(c=>!autoRoofTemplate(c?.template)),roof=all.length>changes.length?'\nالسطح الافتراضي أُعيد رسمه تبعًا لذلك، ولا يُعدّ ضمن الغرف.':'';
+  if(!changes.length)return 'لا فرق في الغرف والعناصر بين النسختين.'+(roof?' تغيّر السطح الافتراضي فقط.':'');
   const rooms=kind=>changes.filter(c=>c.kind==='room'&&c.change===kind).length,other=changes.filter(c=>c.kind!=='room').length;
   return ['تغييرات عن النسخة المرجعية: '+changes.length,'غرف أضيفت: '+rooms('added'),'غرف حُذفت: '+rooms('removed'),
     'غرف عُدّلت أبعادها أو بياناتها: '+rooms('modified'),'تغييرات في الأبواب والنوافذ والعناصر الأخرى: '+other].join('\n')
-    +'\nالتفاصيل الكاملة في عرض المهندس («إظهار المعرّفات الهندسية»).';
+    +roof+'\nالتفاصيل الكاملة في عرض المهندس («إظهار المعرّفات الهندسية»).';
 }
 function table(parent,rows) { parent.replaceChildren();for(const row of rows){const tr=el('tr',null,parent);row.forEach((v,i)=>el(i?'td':'th',value(v),tr));} }
 function showComparison(data) {
@@ -1557,6 +1635,10 @@ async function designHeld(brief,requirements,source){
 }
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
+// Final audit FV-4: «ليس الآن» told the owner the description was saved as it was, and a new
+// session showed it empty. Before a design starts the description is kept only in this browser (the
+// brief editor's draft); the server has no brief store until a design or a reading runs.
+const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';
 async function designFull(){
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
   const brief=$('cwBrief').value.trim();
@@ -1572,15 +1654,15 @@ async function designFull(){
   const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown),sent=stated.requirements.length?stated.brief:brief;
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length?await designHeld(sent,stated.requirements,source):null;
-  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' يستغرق عادةً من 15 إلى 30 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم، ومخططك ووصفك محفوظان كما هما.');return;}
-  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من 15 إلى 30 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم، ووصفك محفوظ كما هو.');return;}
+  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' يستغرق عادةً من 15 إلى 30 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك، و'+BRIEF_KEPT_HERE);return;}
+  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. يستغرق عادةً من 15 إلى 30 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(stated.requirements.length?{requirements:stated.requirements}:{})};
   beginJob(body.job_id,null,false,true);
   setBusy(true);$('cwRecoverJob').hidden=false;status('جارٍ بدء التصميم الكامل وحفظ رقم المهمة…');revealProgress();
   try{
     let result;
-    try{result=await api(body);}catch(e){if(refusedByServer(e)){refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.');return;}throw e;}
+    try{result=await api(body);}catch(e){if(refusedByServer(e)){refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، و'+BRIEF_KEPT_HERE);return;}throw e;}
     await handleJob(result.job);
   }
   catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
@@ -1629,6 +1711,14 @@ function backToPlot(){
 // yet (their own message says why) and the other plot checks stay with the paid
 // step's preflight, as before.
 const UPFRONT_CODES=new Set(['PLOT_PARKING_DOES_NOT_FIT','PLOT_PILOTIS_NEEDS_LEVELS']);
+// Final audit FA-4: «التالي» repeated the parking shortfall the alert above the confirmation
+// already says (with the summary and the banner, four copies). The status and the banner say
+// only why the step did not move and where the ways out are.
+const PARKING_SEE_ALERT='لم ننتقل إلى التصاميم لأن المواقف لا تتسع. غيّر «عدد المواقف» أو «مكان المواقف» كما في التنبيه فوق مربع التأكيد.';
+function refusalLine(refused){
+  const alert=$('cwPlotAlert');
+  return alert&&!alert.hidden&&alert.textContent===refused?PARKING_SEE_ALERT:refused;
+}
 function upfrontRefusal(base){
   if($('cwType').value!=='residential')return '';
   let plot,program,reading={};
@@ -1904,6 +1994,9 @@ function failureNext(job){
   if(job.beyond_quick)return 'الخطوة التالية: اضغط «صمّم المشروع بالكامل» بالوصف نفسه.';
   if(job.can_resume)return 'الخطوة التالية: استأنف المراحل المحفوظة (استدعاء مدفوع)، أو راجع طلبك وحاول مرة أخرى.';
   if(unchangedEdit(job))return UNCHANGED_NEXT_BY[job.outcome]||UNCHANGED_NEXT;
+  // Phone QA 2026-12-08 (FV-2): a size the reply reached only past the building line
+  // or outside the building was not saved; the way on is a smaller size or a neighbour.
+  if(job.kind==='chat_edit'&&job.error_code==='CHAT_EDIT_OUTSIDE_FOOTPRINT')return UNCHANGED_NEXT_BY.no_space;
   if(proposedEdit(job))return 'الخطوة التالية: اعتمد المقاس المقترح لنحفظه نسخة جديدة دون طلب جديد للذكاء الاصطناعي، أو اكتب تعديلًا آخر.';
   // Launch test round 4 (L4-3): a reply that failed the geometry check says what to
   // do next, not only that it failed.
@@ -2167,6 +2260,10 @@ async function handleJob(job) {
     // A plan read kept as a draft to correct (live 2026-11-30): said, not only in the assumptions.
     const draft=job.kind!=='design'&&(state?.planning_assumptions||[]).some(t=>typeof t==='string'&&t.includes('مسودة تحتاج تصحيحك'));
     if(draft){status('حُفظت قراءة مخططك كمسودة تحتاج تصحيحك: بعض الغرف قُصّت حيث تداخلت قراءتها، وأسماؤها في «افتراضات التصميم». صحّحها من محرر الغرف مقابل الأصل قبل الاعتماد.'+used);setBusy(false);return;}
+    // Phone QA 2026-12-08 (FA-2): an edit that did only part of what was asked says
+    // which rooms it left, and why (the version's first note, written by the server).
+    const partial=job.kind==='chat_edit'?(state?.planning_assumptions||[]).find(t=>typeof t==='string'&&t.startsWith('لم يُنفَّذ كل طلبك: ')):null;
+    if(partial){status('تم حفظ المخطط سحابيًا، لكن '+partial+' راجعه قبل الاعتماد.'+used);setBusy(false);return;}
     status(job.kind==='design'?(notes.length?'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: '+notes.join(' ')+' التفاصيل وملفاته في «ملفات التصميم».':'اكتمل التصميم الكامل وحُفظ كنسخة جديدة. راجعه واعتمده، وملفاته (PDF وAutoCAD والمجسم والتقرير) في «ملفات التصميم».'):(comparisonShown?'تم حفظ المخطط سحابيًا وعرض أثره المقاس من نسخة المصدر الدقيقة. راجعه قبل الاعتماد.':'تم حفظ المخطط سحابيًا. راجعه قبل الاعتماد.')+used);setBusy(false);return;
   }
   if(job.choice&&job.choice.kind==='generated_version'){
@@ -2202,8 +2299,10 @@ async function handleJob(job) {
     // with the way on that fits what the reply found (live QA 2026-12-02, C-4/V-1:
     // «اذكر الغرفة والمقاس» to an owner who had written both).
     const unchanged=job.error_code==='CHAT_EDIT_NO_CHANGE',proposed=job.error_code==='CHAT_EDIT_PROPOSED_SIZE'&&!!job.proposal;
+    const outside=kind==='chat_edit'&&job.error_code==='CHAT_EDIT_OUTSIDE_FOOTPRINT';
     const next=toDesigner?' اضغط «صمّم المشروع بالكامل» بالوصف نفسه.':failedJob?' يمكنك استئناف المراحل المحفوظة (استدعاء مدفوع) أو تعديل طلبك.'
       :unchanged?' '+(EDIT_UNCHANGED_HINTS[job.outcome]||'جرّب صياغة أوضح: اذكر الغرفة والدور والمقاس أو الموضع المطلوب.')
+      :outside?' '+EDIT_UNCHANGED_HINTS.no_space
       :proposed?' اعتمد المقاس المقترح من البطاقة أدناه، أو اكتب تعديلًا آخر.':kind==='chat_edit'&&job.error_code==='INVALID_GEOMETRY'?' '+GEOMETRY_NEXT.replace('الخطوة التالية: ','')
       :kind==='chat_edit'?' '+EDIT_RETRY_HINT:'';
     // Said once (live QA 2026-11-30: «لم تُحفظ نسخة جديدة» twice in one line).
@@ -2383,7 +2482,7 @@ async function exportFile(format, display=false, allLevels=false){
     // planNorthDeg: the sheets' north (round 5), for the marker in the views from above;
     // stillName: its picture «ACS-<project>-V7-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
     const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});
-    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,roomSizes:state?.room_sizes?.clear,
+    const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,
       // the plot rules of this revision (current() holds it): the street is drawn only where they state one
       plotRules:state?.plot_rules,
       onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
@@ -2550,7 +2649,7 @@ function mount(){
   if(root)return;
   root=el('section',null,document.body);root.id='designWorkspace';root.setAttribute('aria-label','مساحة تصميم المشروع');
   root.innerHTML=`
-  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو التصميم</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="حذف المشروع أو الحساب" title="حذف المشروع أو الحساب">⋯</button></div></header>
+  <header class="cw-top"><div><span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو البناء</div></div><div class="cw-toolbar"><label for="cwProject">المشروع</label><select id="cwProject" aria-label="المشروع الحالي"></select><button id="cwNewProject" type="button">مشروع جديد</button><button id="cwLogout" type="button">خروج</button><button id="cwSettingsToggle" type="button" aria-expanded="false" aria-controls="cwSettings" aria-label="حذف المشروع أو الحساب" title="حذف المشروع أو الحساب">⋯</button></div></header>
   <p id="cwLoading" class="cw-loading-note" role="status">جارٍ فتح مشروعك ونسخه المحفوظة…</p>
   <form id="cwNewProjectForm" hidden class="cw-card"><label for="cwProjectName">اسم المشروع الجديد</label><input id="cwProjectName" maxlength="200" required><div class="cw-actions"><button type="submit" data-mutate class="cw-primary" aria-describedby="cwNewProjectWhy">إنشاء المشروع</button><button id="cwCancelProject" type="button">إلغاء</button></div><p id="cwNewProjectWhy" class="cw-muted" role="status" hidden></p></form>
   <section id="cwSettings" hidden class="cw-card cw-settings" aria-labelledby="cwSettingsTitle"><h2 id="cwSettingsTitle">حذف المشروع أو الحساب</h2><p class="cw-muted">لا شيء يُحذف إلا بعد تأكيدك في الخانة الخاصة به.</p>
@@ -2593,6 +2692,14 @@ function mount(){
   compareSelect.addEventListener('change',syncApproval);
   const resumeReview=el('button','العودة إلى مراجعة النواقص');resumeReview.id='cwResumeReview';resumeReview.type='button';resumeReview.hidden=true;
   $('cwExportNote').after(resumeReview);
+  const openApproved=el('button','',null,'cw-primary');openApproved.id='cwOpenApproved';openApproved.type='button';openApproved.hidden=true;
+  $('cwExportNote').after(openApproved);
+  openApproved.addEventListener('click',()=>run(async()=>{
+    const id=openApproved.dataset.revision;if(!id)return;
+    await refresh(id,true);step(4);
+    const head=state?.history?.find(r=>r.revision_id===state.head);
+    status('فُتحت النسخة المعتمدة.'+(head&&head.revision_id!==state.revision_id?' المسودة'+(Number.isInteger(head.version)?' V'+head.version:'')+' محفوظة كما هي؛ تعود إليها من «النسخة» في المراجعة.':''));
+  }));
   resumeReview.addEventListener('click',()=>{step(3,{record:true});$('cwIssues').closest('section').scrollIntoView({block:'start'});status('راجع الملاحظات التالية، ثم اكتب التعديل المطلوب في المحادثة.');});
   const comparison=el('section',null,null,'cw-card');comparison.id='cwComparison';comparison.hidden=true;
   comparison.innerHTML='<h2>مقارنة النسخ</h2><p id="cwComparisonNote"></p><div class="cw-table-wrap"><table><thead><tr><th>المقياس</th><th>النسخة المرجعية</th><th>النسخة المختارة</th><th>الفرق</th></tr></thead><tbody id="cwComparisonRows"></tbody></table></div>';
@@ -2686,7 +2793,7 @@ function mount(){
     residentialOptions.validate();note=residentialOptions.prepare(confirmedProgram)||'';
     // Owner QA 2026-11-29 (R-3): parking the server would refuse is said here, in step ١,
     // before any option card is offered, never after one is picked.
-    const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refused,true);return;}}
+    const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refusalLine(refused),true);return;}}
     root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر تصميمًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
   designer.innerHTML='<h2 id="cwDesignerTitle">صمّم بالذكاء الاصطناعي <span class="cw-muted">(تجريبي)</span></h2><ul class="cw-designer-points"><li>يقرأ وصفك كما كتبته، لأي نوع مبنى.</li><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يفحص التصميم بمعايير ACS ويكتب تقريرًا بكل افتراض.</li></ul><p class="cw-muted cw-designer-time">مجاني في الفترة التجريبية. يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.</p><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';

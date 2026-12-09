@@ -1,3 +1,4 @@
+import {flatRooms,roomTotals} from './brief-program.mjs';
 const normalize = text => text.normalize('NFKC').replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)>0x6ef?c.charCodeAt(0)-0x6f0:c.charCodeAt(0)-0x660)).replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
 const words = {'واحد':1,'واحده':1,'اثنين':2,'اثنتين':2,'ثلاث':3,'ثلاثه':3,'اربع':4,'اربعه':4,'خمس':5,'خمسه':5,'ست':6,'سته':6};
 const quantity = v => words[v] || Number(v);
@@ -13,7 +14,9 @@ export function readResidential(text) {
   const floors=s.match(new RegExp(n+'\\s*(?:ادوار|طوابق|floors?)','i'));
   if(floors)out.levels=quantity(floors[1]);else if(/دورين|دوران|طابقين|طابقان/.test(s))out.levels=2;
   const bedrooms=s.match(new RegExp('(?:كل شقه|لكل شقه|في الشقه)[^؛\\n]{0,35}?'+n+'\\s*غرف(?:ه)?\\s*نوم'));
-  if(bedrooms)out.bedrooms=quantity(bedrooms[1]);
+  // FV-1: «كل شقة: غرفة نوم رئيسية … وثلاث غرف نوم» is 4, as the flat's counts are read (flatRooms).
+  const flatBeds=flatRooms(text).find(c=>c.role==='bedroom');
+  if(flatBeds)out.bedrooms=flatBeds.expected;else if(bedrooms)out.bedrooms=quantity(bedrooms[1]);
   if(/مجلس\s*(?:منفصل|مستقل)/.test(s))out.guests='separate';
   // The street side: «الواجهة الشمالية … على الشارع», «الشارع من الشمال», «أرض شمالية».
   const sides=new Set(),side={شمال:'N',جنوب:'S',شرق:'E',غرب:'W'};
@@ -73,6 +76,9 @@ export const APARTMENT_ISSUE_NAMES = Object.freeze({
   // Review 2026-12-01 #6 (acs_life_safety.stair_advisories): stair notes of any dwelling.
   STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
   STAIR_FLIGHT_FITTED: 'قلبة درج رُسمت أضيق لتتسع في غرفتها',
+  // FE-1 2026-12-08 (acs_life_safety.stair_review): blocking stair findings of any building.
+  STAIR_ROOM_SHORT: 'غرفة الدرج لا تتسع لدرج نظامي وبسطة دور',
+  STAIR_DOOR_ON_FLIGHT: 'باب غرفة الدرج يفتح على القلبة',
 });
 
 // ── One villa or house: the step-01 villa program ───────────────────────────
@@ -125,12 +131,17 @@ export function villaRows(p) {
   if (p.driver) rows.push({metric: 'room_count', role: 'driver_room', expected: 1, label: 'غرفة السائق'});
   return rows;
 }
-/** Bedrooms and service rooms written in a villa brief («٥ غرف نوم»، «غرفة خادمة»). */
+/** Bedrooms, bathrooms and service rooms written in a villa brief («٥ غرف نوم»، «غرفة
+ *  خادمة»). The counts are the building's totals as the review reads them (roomTotals):
+ *  «غرفة نوم رئيسية بحمامها، وثلاث غرف نوم، وحمامين» is 4 bedrooms and 3 bathrooms, a
+ *  driver's room is not a bedroom (FV-1). A total the brief leaves open, or gives only
+ *  roughly or floor by floor, fills nothing; a stated minimum fills its least. */
 export function readVilla(text) {
   const s = normalize(String(text || '')), out = {};
-  const n = '(\\d{1,2}|ثلاثه?|اربعه?|خمسه?|سته?)';
-  const beds = s.match(new RegExp('(?<![\\p{L}\\p{N}])' + n + '\\s*غرف(?:ه)?\\s*نوم', 'u'));
-  if (beds) out.bedrooms = quantity(beds[1]);
+  for (const t of roomTotals(String(text || ''))) {
+    if (t.level !== null || (t.bound && !(t.bound === 'min' && t.said))) continue;
+    out[t.family === 'bedroom' ? 'bedrooms' : 'bathrooms'] = t.expected;
+  }
   if (/غرف[هة]?\s*(?:ال)?(?:خادم|عامل|شغال)/.test(s)) out.maid = 'yes';
   if (/غرف[هة]?\s*(?:ال)?سائق/.test(s)) out.driver = 'yes';
   return out;

@@ -25,6 +25,15 @@ def approved_villa(output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     model = parsed_building(SOURCE.read_bytes())
+    # Final audit FE-1 (2026-12-08): the designer's stated stair (20 risers, 0.28 m treads,
+    # 1.20 m flights) leaves 0.58 m of floor at its foot in the 4.30 m stair room, against
+    # 0.85 m, and that now blocks approval (STAIR_ROOM_SHORT). The walk starts in the living
+    # room, so the stair's numbers are left to ACS, which draws the code stair that fits.
+    for level in model['levels']:
+        for room in model['floors'][level['template']]['rooms']:
+            if isinstance(room.get('stair'), dict):
+                for key in ('risers', 'riser_m', 'tread_m', 'flight_w', 'landing_m'):
+                    room['stair'].pop(key, None)
     area = round(sum(room['rect'][2] * room['rect'][3] for level in model['levels'] if level.get('kind') != 'roof'
                      for room in model['floors'][level['template']]['rooms']), 3)
     workspace = PlanLockWorkspace(existing_geometry_verifier)

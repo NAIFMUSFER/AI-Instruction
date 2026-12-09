@@ -572,11 +572,15 @@ _say = {
         and 'lost when the server restarts' in PRIV,
     'what is NOT stored':
         'ما لا يُخزَّن' in PRIV and 'What is NOT stored' in PRIV,
-    'that the provider is configured by the operator':
-        'يضبطه مشغّل' in PRIV or 'configured by' in PRIV,
-    'that retention depends on the operator contract, with no claim of our own':
+    # Review 2026-12-08 (FM-15): «مشغّل هذه النسخة», «المزوّد المضبوط» and the
+    # setting's name were developer wording; the page says who chooses the provider
+    # (ACS) and sends no one to an «operator» the visitor cannot reach.
+    'that ACS chooses the AI provider':
+        'مزوّد الذكاء الاصطناعي الذي تختاره ACS' in PRIV
+        and 'ACS chooses the <strong>AI provider</strong>' in PRIV,
+    'that retention depends on the provider\'s policy, with no claim of our own':
         'no retention or auto-deletion claim' in PRIV
-        and 'عقد المشغّل' in PRIV,
+        and 'سياسة المزوّد نفسه وشروطه مع ACS' in PRIV,
 }
 for _label, _ok in _say.items():
     chk('the page states %s' % _label, bool(_ok))
@@ -587,8 +591,14 @@ _forbidden_promises = ('نحذف بياناتك فوراً', 'deleted immediatel
 _found_promise = [x for x in _forbidden_promises if x.lower() in PRIV.lower()]
 chk('the page makes no unsupported retention or deletion promise',
     _found_promise == [], ', '.join(_found_promise))
-chk('the page states the compliance limit as well — output is NOT_EVALUATED',
-    'NOT_EVALUATED' in PRIV)
+chk('the page states the compliance limit as well — the output is not evaluated '
+    'against a building code, in words a visitor reads (not the NOT_EVALUATED token)',
+    'لم تُقيَّم' in PRIV and 'not evaluated' in PRIV)
+_developer = ('مشغّل هذه النسخة', 'المزوّد المضبوط', 'يملك المشغّل', 'ACS_RAW_DUMP',
+              'NOT_EVALUATED', 'operator of this deployment', 'Privacy &amp; Data Use')
+chk('the page carries no developer wording and sends the visitor to no one they '
+    'cannot reach (FM-13, FM-15)', not [w for w in _developer if w in PRIV],
+    [w for w in _developer if w in PRIV])
 
 print('\n' + '─' * 62)
 print('PRIVACY BOUNDARY: %d passed, %d failed' % (p[0], f[0]))

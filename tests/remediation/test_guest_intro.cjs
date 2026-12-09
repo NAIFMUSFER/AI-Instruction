@@ -273,6 +273,10 @@ async function run(browser,size){
  const text=await intro.textContent();
  for(const words of ['مخطط كل دور','ثلاثي الأبعاد','مجاني خلال الإطلاق التجريبي','مكتب هندسي مرخّص'])
   assert.ok(text.includes(words),size.name+': the card says '+words);
+ // Review 2026-12-08 (FM-6): the card shows a villa; what the trial draws is said before it is pressed.
+ assert.equal(await page.locator('#guestIntroTrial').textContent(),'بدون حساب نرسم على جهازك العمائر السكنية والمستودعات؛ الفيلا والبيت يحتاجان حسابًا مجانيًا.');
+ assert.equal(await page.locator('#guestIntroTry').getAttribute('aria-describedby'),'guestIntroTrial','read with «جرّب بدون حساب»');
+ assert.equal(await page.locator('#guestIntroTrial').isVisible(),true,size.name+': and on the screen');
  // Final UI/UX audit FU-03: «ابدأ مجانًا» asks for the new-account card, not sign-in.
  assert.equal(await page.locator('#guestIntroStart').getAttribute('href'),'/?signin=1&signup=1');
  // «دخول» is in the bar wherever the labels still fit beside it (always on a

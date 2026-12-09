@@ -78,7 +78,8 @@ await check('the live refusal says what is short and the one choice to make, in 
   // Owner QA 2026-11-29 (R-3): a ~90-word paragraph in the status line that named
   // «الخطوة 01» while the steps read ١ to ٤.
   const {message, reason} = plotPreflight(LIVE);
-  assert.equal(reason, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  // Final audit FA-4: the ways out include a lower count, the regulatory default being an assumption.
+  assert.equal(reason, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. قلّل «عدد المواقف» إلى 6، أو اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
   assert.equal(reason.split(/[.؟!]\s/).length, 2, 'two sentences');
   assert.ok(reason.split(/\s+/).length <= 30, reason.split(/\s+/).length + ' words');
   for (const part of [reason, 'لم يُرسل أي طلب إلى الذكاء الاصطناعي', 'الخطوة ١'])
@@ -88,7 +89,18 @@ await check('the live refusal says what is short and the one choice to make, in 
   const fits = preview({levels: 3, units: 4, width: 20, depth: 25, placement: 'pilotis'});
   assert.match(summaryText(fits, 'pilotis'), /المواقف المطلوبة 6 \(افتراض نظامي: 1\.5 موقف لكل شقة × 4 شقق مقربة للأعلى\)؛ السعة التقديرية 11 في الدور الأرضي\./);
   const typed = preview({levels: 3, units: 6, width: 20, depth: 25, count: 8});
-  assert.match(summaryText(typed, 'front_setback'), /عدد المواقف الذي أدخلته 8 ولا يتسع الارتداد الأمامي إلا لـ6\. قلّل «عدد المواقف» إلى 6، أو اختر في «مكان المواقف» «تحت المبنى»\./);
+  assert.equal(typed.warnings.find(w => w.includes('لا يتسع')), 'عدد المواقف الذي أدخلته 8 ولا يتسع الارتداد الأمامي إلا لـ6. قلّل «عدد المواقف» إلى 6، أو اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  // The summary keeps the numbers; the sentence is said once, in the alert (FA-4).
+  assert.match(summaryText(typed, 'front_setback'), /المواقف المطلوبة 8 \(من إدخالك\)؛ السعة التقديرية 6 في الارتداد الأمامي، أقل من المطلوب\.$/);
+  // Pilotis: the flats or the count lower, or a basement; nothing to lower when nothing fits.
+  const under = preview({levels: 3, units: 12, width: 20, depth: 25, placement: 'pilotis'});
+  assert.match(under.warnings.find(w => w.includes('لا يتسع')), /^المواقف المطلوبة 18 \(1\.5 لكل شقة × 12 شقق\) ولا يتسع الدور الأرضي تحت المبنى إلا لـ(\d+)\. قلّل «عدد المواقف» إلى \1 أو عدد الشقق، أو اختر في «مكان المواقف» «في قبو»\.$/);
+  const none = preview({levels: 3, units: 6, width: 6, depth: 25, streets: ['N'], setbacks: {W: 0, E: 0}, placement: 'front_setback'});
+  assert.equal(none.warnings.find(w => w.includes('لا يتسع')), 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ0. اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
+  // A corner plot: the stalls are counted on the primary street alone (as the server does), and it says so.
+  const corner = preview({levels: 3, units: 6, width: 20, depth: 25, streets: ['N', 'E']});
+  assert.equal(corner.capacity, preview({levels: 3, units: 6, width: 20, depth: 25, streets: ['N']}).capacity);
+  assert.ok(corner.warnings.find(w => w.includes('لا يتسع')).endsWith(' تُحسب المواقف على واجهة الشارع الرئيسي وحدها.'));
 });
 
 // ── the shipped generate handler, run on stubs ──────────────────────────────
@@ -165,11 +177,16 @@ await check('a refused designer start says nothing ran and nothing was counted',
   // Live 2026-11-28: the AI credit was at zero; the provider refused the session.
   // The server's message says it is on ACS's side; the tail must not claim that no
   // request reached the AI, only what is true for the owner.
-  assert.ok(source.includes("refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.')"), 'the designer start has its own outcome');
+  // Final audit FV-4: «ووصفك محفوظ كما هو» read as saved to the account, and a new session
+  // showed an empty description. Before a design starts it is kept in this browser only.
+  assert.ok(source.includes("refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، و'+BRIEF_KEPT_HERE)"), 'the designer start has its own outcome');
+  assert.ok(source.includes("const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';"));
+  assert.ok(source.includes("status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE)")&&source.includes("status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك، و'+BRIEF_KEPT_HERE)"), '«ليس الآن» says where the description is kept');
+  assert.ok(!/وصفك محفوظ كما هو|ووصفك محفوظان كما هما/.test(source), 'no line claims the description is saved as is');
   const {t, context} = setup();
   const message = 'التصميم الكامل متوقف مؤقتًا لسبب تشغيلي من جهتنا، وقد أُبلغ فريق ACS. حاول لاحقًا.';
-  context.refusedGeneration(failure(400, 'DESIGNER_PROVIDER_CREDIT', message), 'التصميم', ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.');
-  assert.equal(t.statuses.at(-1)[1], message + ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ كما هو.');
+  context.refusedGeneration(failure(400, 'DESIGNER_PROVIDER_CREDIT', message), 'التصميم', ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
+  assert.equal(t.statuses.at(-1)[1], message + ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
 });
 
 await check('a loss after sending (no answer, or a 5xx) keeps the recovery flow on the same job', async () => {

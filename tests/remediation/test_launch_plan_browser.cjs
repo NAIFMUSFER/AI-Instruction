@@ -4,7 +4,8 @@
 // read-only SQL). The workspace routes, store and review are real; the generation is
 // connected_workspace_browser_server.py's controlled stand-in, which builds the named
 // fixture (LAUNCH_FIXTURE:<name>): no provider call, nothing paid.
-//  W-1  the warehouse's four loading doors are drawn on the plan;
+//  W-1  the warehouse's four loading doors are drawn on the plan, and stay drawn
+//       with the rooms' clear sizes after a lock saves a new version (FE-7);
 //  W-5  the 90 × 84 m plot opens on the building, zooms and pans, and no room name is
 //       cut short («…»): a name that does not fit yet appears once zoomed in;
 //  C-3  the clinic's outside door named «مخرج الطوارئ» is labelled on the plan;
@@ -128,6 +129,21 @@ const plan=page=>page.evaluate(()=>{
    assert.ok(stall.vertical&&stall.long<=18&&stall.thick<=4,'the name of a 4 × 18 m stall runs along it and stays within it: '+JSON.stringify(stall));
    await shot(page,'warehouse-plot-'+width);
    await page.locator('#cwZoomFit').click();seen=await plan(page);assert.ok(seen.view[2]<90,'«المبنى» fits the building again');
+   // QA 2026-12-08 (FE-7): a lock saves a new version, and the plan redrawn from the
+   // command's answer lost its loading doors and showed axis sizes until a reload.
+   const spaces=()=>page.evaluate(()=>[...document.querySelectorAll('#cwSpaces button')].map(b=>b.textContent));
+   const firstSpaces=await spaces(),firstVersion=await page.locator('#cwRevision').inputValue();
+   assert.ok(firstSpaces.filter(t=>t.includes('صافية')).length>=3,'the first draw lists the rooms\' clear sizes: '+firstSpaces);
+   await page.evaluate(()=>{document.getElementById('cwSpacesBox').open=true;});
+   await page.locator('#cwSpaces button',{hasText:office}).click();
+   await page.locator('#cwLock').click();
+   await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('حُفظ القفل'));
+   assert.notEqual(await page.locator('#cwRevision').inputValue(),firstVersion,'the lock is a new version');
+   seen=await plan(page);
+   assert.deepEqual(seen.docks.map(l=>[l[0],l[1],l[2],l[3]].map(v=>Math.round(v*100)/100)),
+    [[28.6,46.2,31.6,46.2],[32.6,46.2,35.6,46.2],[36.6,46.2,39.6,46.2],[40.6,46.2,43.6,46.2]],'FE-7: the four loading doors stay drawn after a lock');
+   assert.equal(seen.exits.length,7,'FE-7: and the exits stay labelled');
+   assert.deepEqual(await spaces(),firstSpaces,'FE-7: the rooms keep their clear sizes after a lock, as first drawn');
    // The office floor (L1) opens on the office.
    await page.locator('#cwLevel').selectOption('1');seen=await plan(page);
    assert.ok(seen.view[2]<20&&seen.view[3]<20,'the office floor opens on the office: '+seen.view);

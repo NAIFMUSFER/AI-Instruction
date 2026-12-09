@@ -204,7 +204,10 @@ await check('the album follows the street side',async()=>{
   ok(dir(at('front')).angleTo(dir(at('aerial')))>Math.PI/3,'the aerial from the other corner: '+dir(at('front')).angleTo(dir(at('aerial'))).toFixed(2));
   const viewer=fs.readFileSync('public/app/ui/approved-viewer.mjs','utf8');
   ok(viewer.includes("streetFront({street:nodeBox(streetNode),built})")&&viewer.includes("siteNode('street'),gateNode=siteNode('gate')"),'the designer model\'s album faces its SITE_street');
-  ok(viewer.includes('const albumFront=streetFront({streets:')&&viewer.includes('onSide(mesh,albumFront)'),'the approved model\'s album faces the stated street');
+  // Final audit FA-8: the album takes the viewer's own front (the stated street, else the plot
+  // rules' streets, else the front setback), and the entrance door on it.
+  ok(viewer.includes('const albumFront=front;')&&viewer.includes('streetSides(streetSite,options.assumptions,options.streets)')
+    &&viewer.includes('onSide(mesh,albumFront)')&&viewer.includes('way.n.dot(albumFront)>.5'),'the approved model\'s album faces the stated street');
 });
 
 // ── Launch test round 4 (2026-12-06) ─────────────────────────────────────
@@ -236,6 +239,26 @@ await check('round 4 (L4-2, L4-3): the card says what to do after an unclear rep
   const geometry=c.node('cwLastFailureNext').textContent;
   ok(geometry.includes('تغييرًا واحدًا')&&geometry.includes('اضغطها في المخطط')&&!geometry.includes('راجع طلب التعديل وأرسله مرة أخرى'),geometry);
   ok(!c.node('cwLastFailureReason').textContent.includes('القديمة'),'never «المحاولة القديمة»');
+});
+await check('phone QA 2026-12-08 (FV-2, FA-2): a size past the building line, and a room an edit skipped, are said',async()=>{
+  // FV-2: the reply reached the kitchen's size only past the building line; nothing was
+  // saved, and the way on is a smaller size or a neighbour, never «أرسله مرة أخرى».
+  const message='لا يتسع ما طلبته داخل خط البناء (الارتداد): «المطبخ» بمقاس 4.5 × 3.5 م، وأكبر ما يتسع لها في مكانها مقاسها الحالي 4 × 3.2 م. كان رد الذكاء الاصطناعي سيُخرج الغرفة عنه، فلم تُحفظ نسخة جديدة ولم تتغير نسختك.';
+  const t=jobSetup();
+  await t.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'CHAT_EDIT_OUTSIDE_FOOTPRINT',outcome:'no_space',provider_calls:1,choice:null,error_message:message});
+  const text=t.statuses.at(-1)[1];
+  ok(text.startsWith(message)&&text.includes('اطلب مقاسًا أصغر قليلًا')&&!text.includes('أرسل الطلب مرة أخرى'),text);
+  const c=card();
+  c.renderLastFailure({id:'J7',kind:'chat_edit',error_code:'CHAT_EDIT_OUTSIDE_FOOTPRINT',outcome:'no_space',error_message:message});
+  ok(c.node('cwLastFailureNext').textContent.startsWith('الخطوة التالية: المكان لا يتسع لما طلبته'),c.node('cwLastFailureNext').textContent);
+  // FA-2: a saved edit that left a room of the request as it was says so, not only «تم الحفظ».
+  const line='لم يُنفَّذ كل طلبك: مقاس «المطبخ» بقي 4 × 3.2 م كما كان، لا 4.5 × 3.5 م التي طلبتها؛ لم يغيّره الرد.';
+  for(const [notes,start] of [[[line,'افتراض آخر'],'تم حفظ المخطط سحابيًا، لكن '+line],[['افتراض آخر'],'تم حفظ المخطط سحابيًا. راجعه']]){
+    const done=jobSetup();
+    done.context.refresh=async rid=>{done.context.state={head:rid,revision_id:rid,history:[{},{}],planning_assumptions:notes};};
+    await done.context.handleJob({id:'J1',kind:'chat_edit',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
+    ok(done.statuses.at(-1)[1].startsWith(start),done.statuses.at(-1)[1]);
+  }
 });
 await check('round 4 (L4-2): which flat\'s kitchen is asked on the page, before any request is spent',async()=>{
   const {ambiguousTarget}=await import('../../public/app/core/chat-target.mjs');
@@ -328,6 +351,29 @@ await check('owner 2026-12-08: a draft short of its en-suite gets «اجعل ل�
   await ctx.go();
   ok(JSON.stringify(sent)===JSON.stringify([{action:'ensuite_version',expected_head:'R3'}]),JSON.stringify(sent));
   ok(JSON.stringify(refreshed)===JSON.stringify([['R4',true]]),'the new version is opened and reviewed again');
+  ok(statuses.at(-1)[0].includes(note)&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
+});
+
+await check('FE-1: a stair door onto the flights gets «انقل باب الدرج إلى البسطة», free, on every such note',async()=>{
+  const loop=slice("let fixCount=0,infoCount=0,offered=false","if(!findings.length)el('li'");
+  const at=loop.indexOf("if(issue.code==='STAIR_DOOR_ON_FLIGHT'&&issue.severity!=='advisory'){");
+  ok(at>0&&loop.indexOf('stairDoorVersion()',at)>0&&loop.indexOf("dataset.stairDoor='true'",at)>0,'the blocking door note offers it');
+  ok(!/stairDoorOffered/.test(loop),'on every blocking door note, not only the first');
+  ok(/export const STAIR_DOOR_LABEL='انقل باب الدرج إلى البسطة';/.test(source),'its words');
+  ok(/const SAVE_ACTIONS=new Set\([^)]*'stair_door_version'/.test(source),'a saving action: the page waits for the new version');
+  const confirms=[],sent=[],refreshed=[],statuses=[];
+  const note='انتقل باب «الدرج» في الدور الأرضي 0.35 م على جداره نفسه، ومعه باب «مدخل العمارة» المقابل، ليفتح على بسطة الدور لا على درجات القلبة. لم يتغير مقاس أي غرفة.';
+  const ctx=vm.createContext({pendingJob:null,headRevisionSelected:()=>true,state:{head:'R5'},STAIR_DOOR_LABEL:'انقل باب الدرج إلى البسطة',
+    confirmPaid:async(text,go)=>{confirms.push([text,go]);return confirms.length>1;},
+    api:async body=>{sent.push(body);return {head:'R6',edit_notes:[note]};},
+    refresh:async(head,keep)=>refreshed.push([head,keep]),status:(text,bad)=>statuses.push([text,!!bad]),findingMessage:t=>t});
+  vm.runInContext(slice('async function stairDoorVersion(','// Owner 2026-12-08: a bedroom facing')+';globalThis.go=stairDoorVersion;',ctx);
+  await ctx.go();
+  ok(sent.length===0&&statuses.at(-1)[0]==='لم تُنشأ نسخة.','asked first; nothing saved when the owner holds back');
+  ok(confirms[0][0].includes('ينتقل فيها باب الدرج الذي يفتح على درجات القلبة على جداره نفسه إلى بسطة الدور')&&confirms[0][0].includes('لا يتغير مقاس أي غرفة ولا غرفة مقفلة')&&confirms[0][0].includes('بلا تكلفة')&&confirms[0][1]==='انقل باب الدرج إلى البسطة',confirms[0][0]);
+  await ctx.go();
+  ok(JSON.stringify(sent)===JSON.stringify([{action:'stair_door_version',expected_head:'R5'}]),JSON.stringify(sent));
+  ok(JSON.stringify(refreshed)===JSON.stringify([['R6',true]]),'the new version is opened and reviewed again');
   ok(statuses.at(-1)[0].includes(note)&&statuses.at(-1)[0].includes('لم يُستدعَ مزود ذكاء اصطناعي')&&!statuses.at(-1)[1],statuses.at(-1)[0]);
 });
 

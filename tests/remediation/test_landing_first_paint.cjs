@@ -1,0 +1,122 @@
+'use strict';
+// Final QA 2026-12-08 (FM-5): on a slow phone the visitor's page drew the sign-in card
+// (~2 s), then nothing for 4–5 s, then a loading card; the landing (the villa, what ACS
+// does, «جرّب بدون حساب») came only with the 3D studio, 18–20 s in. Served like
+// production (real CSP, every backend request aborted), with the studio's module entry
+// held back DELAY_MS, as a slow link holds it:
+//  - a first visit to «/» draws the landing before the studio exists, never the sign-in
+//    card, and nothing blank between the first paint and the studio;
+//  - its buttons work before the studio: «جرّب بدون حساب» closes it at once, the loading
+//    card shows, and when the studio opens the description takes the focus;
+//  - a returning visitor gets the loading card, never the sign-in card or a blank page,
+//    and the landing is gone from the page once the studio opens;
+//  - «?signin=1» still draws the sign-in card, with no landing in the page.
+// The seconds on a throttled phone (CDP: CPU 4×, 1.6 Mbps, 150 ms RTT) are in the FM-5
+// report; this test holds the order of what is drawn, not the seconds.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const PW=require('../../tools/pw_chromium.js');
+const G=require('./lib_guest_browser.cjs');
+const ORIGIN='https://acs-landing-first-paint.test';
+const CSP=/Content-Security-Policy\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(G.ROOT,'netlify.toml'),'utf8'))[1];
+const MIME={'.jpg':'image/jpeg','.svg':'image/svg+xml','.png':'image/png','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json'};
+const PHONE={viewport:{width:393,height:852},isMobile:true,hasTouch:true};
+const DELAY_MS=4000;
+
+// What is on the screen, sampled in the page from the first paint on.
+function sampler(){
+  const log=[];
+  const vis=el=>{if(!el)return false;const s=getComputedStyle(el);if(s.display==='none'||s.visibility==='hidden')return false;const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;};
+  const sample=()=>{
+    if(!performance.getEntriesByName('first-contentful-paint').length)return;
+    const login=document.getElementById('login'),hero=document.getElementById('guestIntro'),card=document.getElementById('acsGuestFallback');
+    const st={login:vis(login)&&!login.classList.contains('acs-hidden')&&vis(login.querySelector('.card')),
+      landing:vis(hero)&&vis(hero.querySelector('#guestIntroTry')),loading:vis(card),studio:!!window.ACS?.guestWorkspaceReady};
+    const key=JSON.stringify(st);if(log.at(-1)?.key!==key)log.push({key,at:Math.round(performance.now()),...st});
+  };
+  setInterval(sample,40);
+  window.__seen=log;
+}
+async function open(browser,query,{returning=false}={}){
+  const context=await browser.newContext(PHONE);
+  if(returning)await context.addInitScript(()=>{try{if(!sessionStorage.getItem('t')){localStorage.setItem('acs_intro_seen_v3','1');localStorage.setItem('acs_guest_has_project_v2','1');sessionStorage.setItem('t','1');}}catch(e){}});
+  await context.addInitScript(sampler);
+  await context.route('**/*',async route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==ORIGIN||/^\/(?:v1|auth|rest|functions)(?:\/|$)/.test(url.pathname))return route.abort();
+    const file=path.resolve(G.PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
+    if(!file.startsWith(G.PUB+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
+    if(url.pathname==='/app/main.js')await new Promise(resolve=>setTimeout(resolve,DELAY_MS));
+    return route.fulfill({status:200,headers:{'content-type':MIME[path.extname(file)]||'application/octet-stream','content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(file)});
+  });
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  page.goto(ORIGIN+'/'+query).catch(()=>{});
+  return {context,page,errors};
+}
+const seen=page=>page.evaluate(()=>window.__seen.map(({key,...s})=>s));
+const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:90000});
+
+(async()=>{
+  const browser=await PW.launch();
+  try{
+    // A first visit: the landing is the first thing drawn, and stays until the studio.
+    {
+      const {context,page,errors}=await open(browser,'');
+      await page.locator('#guestIntro').waitFor({state:'visible'});
+      assert.equal(await page.evaluate(()=>!!window.ACS?.guestWorkspaceReady),false,'the landing is drawn before the studio opens');
+      assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('acs-landing')&&document.documentElement.classList.contains('acs-guest-boot')),true);
+      assert.equal(await page.locator('#guestIntroTitle').textContent(),'صِف مبناك بكلماتك، ونصمّمه لك');
+      await page.waitForFunction(()=>{const i=document.querySelector('#guestIntro .guest-intro-picture img');return i.complete&&i.naturalWidth>0;});
+      await studioReady(page);
+      const log=await seen(page);
+      assert.ok(log.length&&log[0].landing,'the first paint is the landing: '+JSON.stringify(log[0]));
+      assert.ok(log.every(s=>!s.login),'the sign-in card is never drawn for a visitor: '+JSON.stringify(log.find(s=>s.login)));
+      assert.ok(log.every(s=>s.landing||s.loading||s.studio),'nothing blank before the studio: '+JSON.stringify(log.find(s=>!(s.landing||s.loading||s.studio))));
+      assert.ok(log.filter(s=>!s.studio).every(s=>s.landing),'the landing stays up until the studio takes it over');
+      assert.equal(await page.locator('#guestIntro').isVisible(),true,'and after: the studio keeps the same card');
+      assert.deepEqual(errors,[]);
+      await context.close();
+      console.log('PASS a first visit draws the landing first, never the sign-in card or a blank page');
+    }
+    // Its buttons work before the studio: «جرّب بدون حساب» now, the description when it opens.
+    {
+      const {context,page,errors}=await open(browser,'');
+      await page.locator('#guestIntroTry').waitFor({state:'visible'});
+      assert.equal(await page.evaluate(()=>!!window.ACS?.guestWorkspaceReady),false,'pressed before the studio opens');
+      await page.locator('#guestIntroTry').tap();
+      await page.locator('#guestIntro').waitFor({state:'detached'});
+      assert.equal(await page.evaluate(()=>sessionStorage.getItem('acs_intro_left_v2')),'1','the landing is left for this visit');
+      await studioReady(page);
+      await page.waitForFunction(()=>document.activeElement?.id==='descText');
+      const log=await seen(page);
+      assert.ok(log.every(s=>!s.login)&&log.every(s=>s.landing||s.loading||s.studio),'no sign-in card and nothing blank after it closed: '+JSON.stringify(log));
+      assert.deepEqual(errors,[]);
+      await context.close();
+      console.log('PASS «جرّب بدون حساب» works before the studio opens, and the description takes the focus when it does');
+    }
+    // A returning visitor: the loading card, then the studio; the landing is not in the page.
+    {
+      const {context,page,errors}=await open(browser,'',{returning:true});
+      await page.locator('#acsGuestFallback').waitFor({state:'visible'});
+      assert.equal(await page.evaluate(()=>!!window.ACS?.guestWorkspaceReady),false,'the loading card shows before the studio opens');
+      await studioReady(page);
+      const log=await seen(page);
+      assert.ok(log.length&&log[0].loading&&!log[0].landing,'the first paint is the loading card: '+JSON.stringify(log[0]));
+      assert.ok(log.every(s=>!s.login&&!s.landing)&&log.every(s=>s.loading||s.studio),'no sign-in card, no landing, nothing blank: '+JSON.stringify(log));
+      assert.equal(await page.locator('#guestIntro').count(),0,'the landing is gone from the page');
+      assert.deepEqual(errors,[]);
+      await context.close();
+      console.log('PASS a returning visitor sees the loading card, then the studio');
+    }
+    // «?signin=1»: the sign-in card, as before, with no landing in the page.
+    {
+      const {context,page}=await open(browser,'?signin=1');
+      await page.locator('#login .card').waitFor({state:'visible'});
+      assert.equal(await page.locator('#guestIntro').count(),0,'a customer\'s page drops the visitor\'s landing');
+      assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('acs-guest-boot')),false);
+      await context.close();
+      console.log('PASS ?signin=1 draws the sign-in card, with no landing');
+    }
+  }finally{await browser.close();}
+  console.log('PASS test_landing_first_paint (393x852, studio entry held '+DELAY_MS+' ms)');
+})().catch(error=>{console.error(error);process.exit(1);});

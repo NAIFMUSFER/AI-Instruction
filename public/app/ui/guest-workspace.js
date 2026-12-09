@@ -100,9 +100,11 @@ async function openGuestWorkspace() {
     </dialog>`;
   // Final a11y audit FX-06: appended last, the bar seen first was reached after 36 to 41
   // Tab presses. It is fixed in place, so where it sits in the page sets only the order:
-  // right after the skip links (the welcome card, when shown, goes before it).
+  // right after the skip links (the welcome card, when shown, goes before it: index.html
+  // writes it there, FM-5).
   const skipLinks = document.querySelectorAll('body > a.acs-skip');
-  if (skipLinks.length) skipLinks[skipLinks.length - 1].after(banner);
+  const before = $('guestIntro')?.parentElement === document.body ? $('guestIntro') : skipLinks[skipLinks.length - 1];
+  if (before) before.after(banner);
   else document.body.prepend(banner);
   showIntro();
   fitBar(banner);
@@ -208,6 +210,9 @@ async function openGuestWorkspace() {
   window.addEventListener('acs:guest-view', syncNight);
   syncNight();
   const nativeSample = $('guestNativeSample');
+  // Review 2026-12-08 (FM-16): the link opens the example in Apple's AR Quick Look, which only
+  // an iPhone or iPad has; on Android or a computer it downloaded a .usdz nothing there opens.
+  const quickLook = appleQuickLook();
   let referenceSample = '';
   function matchesNativeSample() {
     const model = A.exportModel?.();
@@ -253,8 +258,10 @@ async function openGuestWorkspace() {
     const apartment = model?.meta?.acs_apartment;
     const region = $('guestFacts');
     region.hidden = !apartment;
+    // Review 2026-12-08 (FM-17): «1 أدوار» and «12 شقق»; the numbers agree with their nouns.
+    const count = (k, [one, two, few, many]) => k === 1 ? one : k === 2 ? two : k % 100 >= 3 && k % 100 <= 10 ? k + ' ' + few : k + ' ' + many;
     region.textContent = apartment
-      ? `المبنى ${apartment.width_m} × ${apartment.depth_m} م · ${apartment.occupied_levels} أدوار · ${apartment.units_total} شقق`
+      ? `المبنى ${apartment.width_m} × ${apartment.depth_m} م · ${count(apartment.occupied_levels, ['دور واحد', 'دوران', 'أدوار', 'دورًا'])} · ${count(apartment.units_total, ['شقة واحدة', 'شقتان', 'شقق', 'شقة'])}`
       : '';
     $('guestCreate').hidden = namedDraft && Boolean(apartment);
     $('guestNewDraft').hidden = !$('guestCreate').hidden;
@@ -280,7 +287,7 @@ async function openGuestWorkspace() {
   options.addEventListener('toggle', () => {
     if (!options.open) return;
     facts();
-    nativeSample.hidden = !matchesNativeSample();
+    nativeSample.hidden = !quickLook || !matchesNativeSample();
   });
   // The room card is optional presentation. Its failure must never stop the
   // draft recovery below, which gates every local write; taps then fall back
@@ -714,6 +721,18 @@ async function openGuestWorkspace() {
     // and no way on. The sheet closes and the way on takes the focus; the description stays.
     if (innerWidth <= 820) { A.setProjectPanelOpen?.(false); link.focus?.(); }
   };
+  // Review 2026-12-08 (FM-6): a refusal stays in the bar until the next request starts (on
+  // a phone the villa refusal stayed above the apartment's question), and it is said once:
+  // on a desktop the status line under the form repeated it beside the bar.
+  let refusalShown = false;
+  const refusal = show => {
+    show();
+    refusalShown = true;
+    $('status').textContent = 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
+  };
+  document.addEventListener('click', event => {
+    if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); }
+  }, true);
   window.addEventListener('acs:local-generation', event => {
     const result = event.detail;
     if (!result?.ok) {
@@ -730,10 +749,12 @@ async function openGuestWorkspace() {
         || (result?.unsupported || result?.designer || OTHER_BUILDING.test(brief) ? 'LOCAL_PROGRAM_UNSUPPORTED' : 'LOCAL_GENERATION_FAILED') });
       // A brief the device has no plan for (a list of rooms, an office block) is invited the
       // same way: it is never drawn as a row of boxes, and never ends in an engine message.
-      if (result?.unsupported || OTHER_BUILDING.test(brief)) { designerInvite(brief); return; }
+      if (result?.unsupported || OTHER_BUILDING.test(brief)) { refusal(() => designerInvite(brief)); return; }
       // An apartment size this free layout cannot draw: said plainly, with the way on (L3-3).
-      if (result?.designer) { designerInvite(brief); feedback.textContent = result.message; return; }
-      feedbackMessage(result?.message || 'تعذّر إنشاء التصميم. راجع وصف المبنى.');
+      if (result?.designer) { refusal(() => { designerInvite(brief); feedback.textContent = result.message; }); return; }
+      // An empty brief is a prompt, not a refusal: the form says it too, beside the field (round 4, F).
+      if (result?.empty) { feedbackMessage(result.message); refusalShown = true; return; }
+      refusal(() => feedbackMessage(result?.message || 'تعذّر إنشاء التصميم. راجع وصف المبنى.'));
       return;
     }
     hideConfirm();
@@ -945,50 +966,33 @@ function showIntro() {
   try { introCard(); } catch {}
 }
 function introCard() {
+  // FM-5 (final QA 2026-12-08): the landing is written in index.html and drawn with the
+  // page's first paint (boot/landing.js, app.css). Its buttons worked from boot/landing.js
+  // until now; from here this file runs it, as it did when it made the card itself.
+  const card = $('guestIntro');
+  const early = window.ACS_LANDING;
+  early?.adopt?.();
+  const shown = on => document.documentElement.classList.toggle('acs-landing', on);
+  // Left before the studio opened: what the visitor chose there is done now.
+  if (early?.pending) {
+    card?.remove(); shown(false);
+    if (early.pending === 'try') setTimeout(() => { if (writeBrief) writeBrief(); else $('descText')?.focus(); });
+    else if (early.pending === 'sample') walkTheExample(() => stored(PROJECT_HINT) !== '1');
+    return;
+  }
   // A visitor lands on «/»; our own links (?guest=1, examples, projects) do not
   // need it. «intro=1» shows it on any of them, for a preview.
   const query = new URLSearchParams(location.search);
   const preview = query.get('intro') === '1';
-  if (!preview && [...query.keys()].length) return;
-  if (!preview && (leftThisVisit() || (stored(INTRO_KEY) && stored(PROJECT_HINT) !== '0'))) return;
-  const card = document.createElement('section');
-  card.id = 'guestIntro';
-  card.className = 'guest-intro';
-  card.setAttribute('aria-labelledby', 'guestIntroTitle');
-  // The text comes first in the page, so the keyboard reaches «ابدأ مجانًا» before
-  // the pictures; the stylesheet shows the pictures first on a phone.
-  card.innerHTML = `
-    <button id="guestIntroClose" class="guest-intro-close" type="button" aria-label="إغلاق">✕</button>
-    <div class="guest-intro-text">
-      <h1 id="guestIntroTitle">صِف مبناك بكلماتك، ونصمّمه لك</h1>
-      <p>مصمّم ACS الذكي يرسم مخطط كل دور، ومجسّمًا ثلاثي الأبعاد تتجوّل فيه، وصورًا وملفات للتنزيل، من وصف عربي بسيط.</p>
-      <p class="guest-intro-note">مجاني خلال الإطلاق التجريبي · تصميم مبدئي للدراسة، يعتمده مكتب هندسي مرخّص قبل التنفيذ.</p>
-      <div class="guest-intro-actions">
-        <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1&amp;signup=1">ابدأ مجانًا</a>
-        <button id="guestIntroTry" type="button">جرّب بدون حساب</button>
-        <button id="guestIntroSample" type="button">تجوّل في عمارة تجريبية</button>
-      </div>
-      <p class="guest-intro-install"><a id="guestIntroInstall" href="/install/">ثبّت ACS على جوالك كتطبيق</a></p>
-    </div>
-    <div class="guest-intro-gallery" data-main="picture">
-      <figure class="guest-intro-shot guest-intro-picture">
-        <img src="/showcase/villa-aerial-640.jpg" srcset="/showcase/villa-aerial-640.jpg 640w, /showcase/villa-aerial-1080.jpg 1080w"
-          sizes="(max-width: 820px) 100vw, 330px" width="1080" height="1574" decoding="async"
-          alt="صورة شبه حقيقية من الأعلى لفيلا بفناء داخلي ومسبح ونخيل داخل سورها">
-        <figcaption>مثال من ACS · صورة تخيلية للعرض — المرجع هو المخططات والمجسّم</figcaption>
-      </figure>
-      <figure class="guest-intro-shot guest-intro-plan">
-        <img src="/showcase/villa-plan-preview.svg" width="296" height="458" decoding="async"
-          alt="مخطط الدور الأرضي للفيلا نفسها بأسماء الغرف ومقاساتها">
-        <figcaption>مخطط الدور الأرضي للتصميم نفسه · <a id="guestIntroSheet" href="/showcase/villa-plan.svg" target="_blank" rel="noopener">فتح اللوحة كاملة</a></figcaption>
-      </figure>
-      <button id="guestIntroSwap" class="guest-intro-swap" type="button" aria-label="عرض المخطط بدل الصورة">المخطط</button>
-    </div>`;
+  const away = !preview && ([...query.keys()].length || leftThisVisit() || (stored(INTRO_KEY) && stored(PROJECT_HINT) !== '0'));
+  if (!card || away) { card?.remove(); shown(false); return; }
+  shown(true);
   // Closed from inside the card (✕, the second button, Escape), focus goes on to
   // the project bar's first action instead of falling back to the top of the page.
   const close = (fromCard = false) => {
     const refocus = fromCard && card.contains(document.activeElement);
     card.remove(); document.removeEventListener('pointerdown', outside, true);
+    shown(false);
     intro = null;
     leave();
     if (refocus) $('guestStart')?.focus();
@@ -1021,27 +1025,41 @@ function introCard() {
     swap.textContent = plan ? 'الصورة' : 'المخطط';
     swap.setAttribute('aria-label', plan ? 'عرض الصورة بدل المخطط' : 'عرض المخطط بدل الصورة');
   });
-  // A picture that does not arrive leaves the words and the two actions, not a hole.
-  for (const image of gallery.querySelectorAll('img')) image.addEventListener('error', () => { gallery.hidden = true; });
+  // A picture that does not arrive leaves the words and the two actions, not a hole
+  // (one that failed before now was caught by boot/landing.js).
+  for (const image of gallery.querySelectorAll('img')) {
+    image.addEventListener('error', () => { gallery.hidden = true; });
+    if (image.complete && image.currentSrc && !image.naturalWidth) gallery.hidden = true;
+  }
   // Review 2026-11-30 (#28): appended last, «ابدأ مجانًا» was the 49th Tab stop
   // on a desktop and the 11th on a phone. The card is fixed in place, so where it
-  // sits in the page sets only the order: right after the skip links, it is the
-  // first thing the keyboard reaches. It opens by itself, so it takes no focus.
-  const skips = document.querySelectorAll('body > a.acs-skip');
-  if (skips.length) skips[skips.length - 1].after(card);
-  else document.body.prepend(card);
+  // sits in the page sets only the order: index.html writes it right after the skip
+  // links, the first thing the keyboard reaches. It opens by itself, so it takes no focus.
 }
-function walkTheExample() {
+// still: asked before the studio opened (boot/landing.js), the walk waits for the example
+// to be drawn and is taken only if the visitor's own project is not what came back.
+function walkTheExample(still = () => true) {
   const banner = $('acsGuestBanner');
-  if (!banner || banner.dataset.recovery === 'complete') { A.startWalk?.(); return; }
+  if (!banner || banner.dataset.recovery === 'complete') { if (still()) A.startWalk?.(); return; }
   const observer = new MutationObserver(() => {
     if (banner.dataset.recovery !== 'complete') return;
     observer.disconnect();
-    A.startWalk?.();
+    if (still()) A.startWalk?.();
   });
   observer.observe(banner, { attributes: true, attributeFilter: ['data-recovery'] });
   setTimeout(() => observer.disconnect(), 60000);
 }
 function A_AUTH_SCOPE() { return window.ACS_AUTH.storageScope(); }
+// Where Apple's AR Quick Look opens a rel="ar" link: Safari (or another WebKit browser) on an
+// iPhone or iPad, which says so itself; an iPad that asks for the desktop site reports a Mac
+// with a touch screen. The same test as approved-viewer.mjs, held to iOS as <model-viewer> is.
+// engine-guard.js decides the same for its fallback link.
+function appleQuickLook() {
+  try {
+    const nav = globalThis.navigator || {};
+    const ios = /iPad|iPhone|iPod/.test(nav.userAgent || '') || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+    return ios && Boolean(document.createElement('a').relList?.supports?.('ar'));
+  } catch { return false; }
+}
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', openGuestWorkspace);
 else openGuestWorkspace();

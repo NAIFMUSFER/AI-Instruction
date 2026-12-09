@@ -861,11 +861,37 @@ function askFromPlot(plot,a,levels,height,options) {
         ': اعتمده، أو اكتب مقاساً آخر'+where+'.')+(floors?' وكم عدد أدواره شاملة الأرضي؟':''),
       ['width','depth',...(floors?['levels']:[])],{proposal:{width:proposal.width,depth:proposal.depth}});
   const fits=a.envelope&&a.envelope.w>=SIZE_RANGE.width[0]&&a.envelope.d>=SIZE_RANGE.depth[0];
-  ask(head+(fits?' ولا يتسع هذا المقاس لتوزيع المولّد على جهازك بما طلبت.':
-      ' يرسم المولّد على جهازك عمارة بشقتين في كل دور لا يقل عرضها عن 18 م وعمقها عن 22 م، فلا يتسع لها هذا المقاس.')+
-    ' صمّمها مع المصمم بالذكاء الاصطناعي بعد تسجيل مجاني، فهو يقرأ وصفك كما كتبته. وإن كانت ارتدادات أرضك أصغر فاكتب عرض المبنى وعمقه'+
-    (floors?' وعدد أدواره شاملة الأرضي':'')+where+'.',
+  const size=' اكتب عرض المبنى وعمقه'+(floors?' وعدد أدواره شاملة الأرضي':'')+where+'.';
+  const designer='صمّم عمارتك، أو فيلا على هذه الأرض، مع المصمم بالذكاء الاصطناعي بعد تسجيل مجاني، فهو يقرأ وصفك كما كتبته.';
+  if(fits) ask(head+' ولا يتسع هذا المقاس لتوزيع المولّد على جهازك بما طلبت. '+designer+' أو جرّب مقاساً آخر:'+size,
     ['width','depth',...(floors?['levels']:[])],{designer:true});
+  // Review 2026-12-08 (FM-6): a 20 × 30 m plot was refused with the numbers but no way on
+  // that fits. Said in order: what the land leaves, what this layout needs and what is
+  // short, then the nearest ways on: the smallest larger land it would fit, smaller
+  // setbacks where the municipality allows them, or the AI designer (a villa too).
+  const short=[left.w<SIZE_RANGE.width[0]?'العرض '+metresAr(SIZE_RANGE.width[0]-left.w)+' م':'',
+    left.d<SIZE_RANGE.depth[0]?'العمق '+metresAr(SIZE_RANGE.depth[0]-left.d)+' م':''].filter(Boolean);
+  const land=a.envelope?landThatFits(plot,a.streetAssumed?undefined:a.street,levels):null;
+  ask(head+' والعمارة التي يرسمها المولّد على جهازك (شقتان في كل دور) لا يقل مقاسها عن '+
+      sizeAr(SIZE_RANGE.width[0],SIZE_RANGE.depth[0])+(short.length?'، فينقص '+short.join(' و'):'')+'.'+
+      ' أقرب الحلول: '+(land?'أرض '+sizeAr(land.w,land.d)+' أو أكبر؛ أو ':'')+
+      'ارتدادات أصغر إن سمحت بها البلدية:'+size+' أو '+designer,
+    ['width','depth',...(floors?['levels']:[])],{designer:true});
+}
+// The smallest land, from the one given, in half metres, whose default setbacks and
+// coverage leave room for this layout's smallest building; null within 20 m more each way.
+function landThatFits(plot,entrance,levels) {
+  const fits=(w,d)=>{const a=plotAllowance({w,d},entrance,levels);
+    return Boolean(a?.envelope&&a.envelope.w>=SIZE_RANGE.width[0]-1e-9&&a.envelope.d>=SIZE_RANGE.depth[0]-1e-9);};
+  let best=null;
+  for(let w=plot.w;w<=plot.w+20+1e-9;w+=0.5) {
+    if(best&&w*plot.d>=best.w*best.d-1e-9) break;
+    for(let d=plot.d;d<=plot.d+20+1e-9;d+=0.5) {
+      if(best&&w*d>=best.w*best.d-1e-9) break;
+      if(fits(w,d)) { best={w,d}; break; }
+    }
+  }
+  return best;
 }
 // The yard the visitor asked for, on the land: the building is kept at the setback of the
 // opposite side so that the open land is on the side asked for. The free draft draws the

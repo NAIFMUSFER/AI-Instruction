@@ -81,8 +81,11 @@ class LandingPlanPicture(unittest.TestCase):
         root = ET.fromstring(self.sheet)
         self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
         self.assertEqual((root.get("width"), root.get("height"), root.get("viewBox")), ("841mm", "594mm", "0 0 841 594"))
-        style = "".join(e.text or "" for e in root.iter("{http://www.w3.org/2000/svg}style"))
-        self.assertRegex(style, r"text\{font-family:'Noto Naskh Arabic','Noto Sans Arabic',")
+        # The page's CSP (style-src 'self') blocks a <style> block and style= attributes when the
+        # sheet is opened on its own, so its look is carried by presentation attributes only.
+        self.assertEqual(list(root.iter("{http://www.w3.org/2000/svg}style")), [], "no <style> block")
+        self.assertNotRegex(self.sheet, r"\sstyle\s*=", "no style= attribute")
+        self.assertRegex(root.get("font-family") or "", r"^'Noto Naskh Arabic','Noto Sans Arabic',")
         texts = list(root.iter("{http://www.w3.org/2000/svg}text"))
         arabic = [t for t in texts if re.search(r"[\u0600-\u06FF]", t.text or "")]
         self.assertGreater(len(arabic), 100)

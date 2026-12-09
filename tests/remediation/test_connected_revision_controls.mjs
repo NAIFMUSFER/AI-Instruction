@@ -82,6 +82,43 @@ function setup(){
   console.log('PASS: an older approved version says it is not the latest and is read only; the latest keeps its line');
 }
 {
+  // Final audit FA-6/FV-3 (desktop V2 approved under a V3 draft; phone V3 under V4): step ٤
+  // on the draft said only «اعتمد المخطط أولًا…», every button locked, with nothing naming
+  // the approved version. It names it and offers it in one button; that version, once open,
+  // says a newer draft exists.
+  const test=setup(),history=test.context.state.history,offer=test.$('cwOpenApproved');history[0].version=1;history[1].version=2;
+  test.context.state.baseline='R1';test.context.setBusy(false);
+  assert.equal(offer.hidden,false,'a draft with an approved version offers it');
+  assert.equal(offer.textContent,'افتح النسخة المعتمدة V1');
+  assert.equal(offer.dataset.revision,'R1');
+  assert.equal(offer.disabled,false);
+  assert.equal(test.$('cwExportNote').textContent,'النسخة المعروضة V2 مسودة لم تُعتمد بعد، فمجسّمها وملفاتها مقفلة. النسخة المعتمدة V1 محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها، أو اعتمد المسودة أولًا.');
+  assert.equal(test.$('cwShow3D').disabled,true,'the draft itself stays locked');
+  test.context.setBusy(true);assert.equal(offer.disabled,true,'not while work runs');
+  // Several approved versions: the latest approved (the workspace baseline) is offered.
+  history.splice(1,0,{revision_id:'R1b',state:'APPROVED',version:2});history[2].version=3;test.context.state.baseline='R1b';test.context.setBusy(false);
+  assert.equal(offer.textContent,'افتح النسخة المعتمدة V2');assert.equal(offer.dataset.revision,'R1b');
+  // The approved version on screen: no offer, and it says the newer draft exists.
+  test.$('cwRevision').value='R1b';test.context.state.revision_id='R1b';test.context.setBusy(false);
+  assert.equal(offer.hidden,true);
+  assert.equal(test.$('cwExportNote').textContent,'النسخة V2 معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها. بعدها مسودة أحدث V3 لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.');
+  assert.equal(test.$('cwShow3D').disabled,false);
+  // An older draft on screen offers the approved version but not «اعتمد المسودة».
+  history.splice(0,0,{revision_id:'R0',state:'DRAFT',version:0});
+  test.$('cwRevision').value='R0';test.context.state.revision_id='R0';test.context.setBusy(false);
+  assert.equal(offer.hidden,false);assert.ok(test.$('cwExportNote').textContent.endsWith('افتحها لعرض مجسّمها وتنزيل ملفاتها.'));
+  // A selection not yet loaded, and a project with no approved version, keep the lines they had.
+  test.$('cwRevision').value='R2';test.context.setBusy(false);
+  assert.equal(offer.hidden,true);assert.equal(test.$('cwExportNote').textContent,'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.');
+  const bare=setup();bare.context.state.history[0].state='DRAFT';bare.context.setBusy(false);
+  assert.equal(bare.$('cwOpenApproved').hidden,true);assert.equal(bare.$('cwExportNote').textContent,'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.');
+  bare.context.state.history[1].state='APPROVED';bare.context.setBusy(false);
+  assert.equal(bare.$('cwExportNote').textContent,'النسخة معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.','the approved head keeps its line');
+  const click=between("openApproved.addEventListener('click'","resumeReview.addEventListener");
+  assert.ok(click.includes('await refresh(id,true);step(4);'),'the button loads that version and stays on step ٤');
+  console.log('PASS: step ٤ on a draft names the approved version and opens it in one press; the approved one says a newer draft exists');
+}
+{
   const test=setup();test.$('cwRoof').dataset.userAuthored='true';test.context.setBusy(false);assert.equal(test.$('cwRoof').disabled,true);
   test.$('cwRoof').dataset.userAuthored='false';test.context.pendingJob='job';test.context.setBusy(false);assert.equal(test.$('cwRoof').disabled,true);
   console.log('PASS: authored roofs and pending jobs keep existing mutation restrictions');
@@ -91,7 +128,7 @@ function setup(){
   // (site_width_m, source_id …) with the engineer view off, and the room list «20.384 م²».
   const {requirementLabel}=await import('../../public/app/core/brief-program.mjs');
   let engineer=false;
-  const owner=vm.createContext({engineerIds:()=>engineer,hasArabic:text=>/[؀-ۿ]/.test(text),requirementLabel,mapRows:()=>[]});
+  const owner=vm.createContext({engineerIds:()=>engineer,hasArabic:text=>/[؀-ۿ]/.test(text),requirementLabel,mapRows:()=>[],packet:null});
   vm.runInContext(between('const value = ','const EDGE_NAMES')+between('function requirementsText(','function table('),owner);
   const rows=[{id:'brief-0',metric:'site_width_m',expected:20,source:'requested',source_id:'brief:form',evidence:'عرض الأرض ٢٠ متر',source_span:{start:0,end:4},confirmed:true},
     {id:'brief-1',metric:'level_count',expected:3,source:'inferred',source_id:'brief:form',evidence:'عدد الأدوار ٣',confirmed:false},
@@ -102,6 +139,18 @@ function setup(){
   const diff={schema:'x',change_count:3,changes:[{kind:'room',change:'added'},{kind:'room',change:'modified'},{kind:'door',change:'removed'}]};
   assert.ok(owner.diffText(diff).startsWith('تغييرات عن النسخة المرجعية: 3\nغرف أضيفت: 1\nغرف حُذفت: 0\nغرف عُدّلت أبعادها أو بياناتها: 1\nتغييرات في الأبواب والنوافذ والعناصر الأخرى: 1'));
   assert.equal(owner.diffText({changes:[]}),'لا فرق في الغرف والعناصر بين النسختين.');
+  // QA 2026-12-08 (FE-12): two resizes and a lock read «غرف عُدّلت: 5», the automatic
+  // roof's decks counted with the rooms they follow.
+  const resized={changes:[{kind:'room',change:'modified',template:'ground',room_id:'hall'},{kind:'room',change:'modified',template:'ground',room_id:'office'},
+    {kind:'room',change:'modified',template:'ground',room_id:'cold'},{kind:'room',change:'modified',template:'roof',room_id:'roof_hall'},{kind:'room',change:'modified',template:'roof_2',room_id:'roof_office'}]};
+  const said=owner.diffText(resized);
+  assert.ok(said.startsWith('تغييرات عن النسخة المرجعية: 3\nغرف أضيفت: 0\nغرف حُذفت: 0\nغرف عُدّلت أبعادها أو بياناتها: 3\n'),said);
+  assert.ok(said.includes('السطح الافتراضي أُعيد رسمه تبعًا لذلك'),'the roof is said once, apart from the rooms: '+said);
+  assert.equal(owner.diffText({changes:[{kind:'template',change:'added',template:'roof'}]}),'لا فرق في الغرف والعناصر بين النسختين. تغيّر السطح الافتراضي فقط.');
+  // A roof the owner drew (not automatic) is his, and counted: the loaded packet says which.
+  owner.packet={projections:[{level_kind:'roof',level_auto:false,primitives:[{source:{template:'roof'}}]},{level_kind:'roof',level_auto:true,primitives:[{source:{template:'roof_2'}}]}]};
+  assert.ok(owner.diffText(resized).includes('غرف عُدّلت أبعادها أو بياناتها: 4\n'),'a drawn roof deck is counted as a change');
+  owner.packet=null;
   engineer=true;
   assert.deepEqual(JSON.parse(owner.requirementsText(rows)),rows,'the engineer view keeps the rows as stored');
   assert.deepEqual(JSON.parse(owner.diffText(diff)),diff);

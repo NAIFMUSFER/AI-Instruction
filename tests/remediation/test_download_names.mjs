@@ -247,6 +247,21 @@ assert.ok(fs.readFileSync('tools/build_workspace_ui.py','utf8').includes('aria-l
 assert.equal(JSON.parse(fs.readFileSync('acs_workspace.json','utf8')).ui_labels.studio.ar,BRAND,'and the workspace says it again once drawn in Arabic');
 console.log('PASS: the visitor studio, the workspace\'s spoken name and the site name say «'+BRAND+'»');
 
+// Review 2026-12-08 (FM-14): the product was named four ways («ACS», «ACS استوديو التصميم»,
+// «ACS · استوديو البناء», «AI Construction Studio»). One name wherever a product name is shown:
+// every page's tab title, the sign-in card, the signed-in header. «مصمّم ACS الذكي» stays the
+// name of the AI designer, a feature, not the product.
+for(const page of ['public/index.html','public/privacy.html','public/install/index.html','public/plan-review/index.html','public/admin/index.html','public/guest-plans/apartment-iphone.html','public/404.html']){
+  const title=/<title>([^<]*)<\/title>/.exec(fs.readFileSync(page,'utf8'))?.[1]||'';
+  assert.ok(title.endsWith(' · '+BRAND),page+': the tab title ends with the product\'s name, not «'+title+'»');
+}
+assert.ok(index.includes('<span><span lang="en" dir="ltr">ACS</span> · استوديو البناء</span>'),'the sign-in card');
+const signedIn=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
+assert.ok(signedIn.includes('<span class="cw-brand" lang="en">ACS</span><div class="cw-muted">استوديو البناء</div>'),'the signed-in header');
+for(const [source,text] of [['public/app/ui/connected-workspace.mjs',signedIn],['public/index.html',index]])
+  assert.ok(!text.includes('استوديو التصميم'),source+': no «استوديو التصميم»');
+console.log('PASS: every page title, the sign-in card and the signed-in header say «'+BRAND+'»');
+
 // Any name, where Arabic is kept: as written, safe on Windows, macOS, iOS and Android.
 const BAD=BAD_MARKS;
 for(const [name,fallback,want] of [
