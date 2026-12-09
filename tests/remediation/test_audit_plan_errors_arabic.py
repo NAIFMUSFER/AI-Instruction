@@ -92,6 +92,22 @@ class PlanErrorsInArabic(unittest.TestCase):
         self.assertIn("Archive this workspace", detail[0]["detail"])
         self.assertEqual(detail[0]["request_id"], body["error"]["request_id"])
 
+    def test_a_refused_command_keeps_one_line_and_it_carries_the_detail(self):
+        # Audit BE-03 wants one line per refusal under the page's reference; the
+        # English detail rides on that line, never on a second one.
+        import test_audit_batch1 as BATCH1
+        harness = type("Harness", (), {"PROJECT": BATCH1.PlanCommandRefusalsAreLogged.PROJECT})()
+        got, payload, lines = BATCH1.PlanCommandRefusalsAreLogged._run(
+            harness, PlanError("STALE_REVISION", "Approval must refer to the currently reviewed revision"))
+        self.assertEqual(len(lines), 1, lines)
+        self.assertEqual(lines[0]["event"], "plan_command_refused")
+        self.assertIn("currently reviewed revision", lines[0]["detail"])
+        self.assertEqual(payload["error"]["message"], PLAN_HTTP.PLAN_ERROR_ARABIC["STALE_REVISION"])
+        got, payload, lines = BATCH1.PlanCommandRefusalsAreLogged._run(
+            harness, PlanError("STALE_REVISION", "افتح آخر نسخة."))
+        self.assertEqual(len(lines), 1, lines)
+        self.assertNotIn("detail", lines[0])
+
     def test_an_arabic_refusal_is_sent_as_it_is_and_nothing_extra_is_logged(self):
         said = "افتح آخر نسخة قبل التوليد."
         stream = io.StringIO()
