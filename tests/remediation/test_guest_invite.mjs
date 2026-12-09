@@ -68,7 +68,10 @@ assert.ok(guest.includes('if (result?.unsupported || OTHER_BUILDING.test(brief))
 // Review 2026-12-08 (FM-6): said once (the status line under the form points to the bar
 // instead of repeating it), and gone when the next request starts.
 const once=guest.slice(guest.indexOf('  const refusal = show => {'),guest.indexOf("  window.addEventListener('acs:local-generation'"));
-assert.ok(once.includes("$('status').textContent = 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';"),'the status line points to the bar');
+assert.ok(once.includes("? 'لم يُرسم شيء: ' + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';"),'the status line points to the bar');
+// Re-verify 2026-12-09 (N6): on a phone the open sheet covers the bar, so the sheet's own
+// line says the reason; an invite closes the sheet, so it points to the bar there.
+assert.ok(once.includes("innerWidth <= 820 && reason && !inviteLink"),'on a phone the reason is said in the sheet');
 assert.ok(once.includes("if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); }")&&once.includes('}, true);'),
   'a new request clears it before the generator answers (capture phase)');
 assert.ok(guest.includes('refusal(() => { designerInvite(brief); feedback.textContent = result.message; });'),'a size this layout cannot draw, the same way');

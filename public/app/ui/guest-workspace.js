@@ -728,7 +728,12 @@ async function openGuestWorkspace() {
   const refusal = show => {
     show();
     refusalShown = true;
-    $('status').textContent = 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
+    // Re-verify 2026-12-09 (N6): on a phone the open sheet covers the bar, so its second
+    // line was cut and «the reason is in the bar» pointed at nothing; the sheet says it.
+    // An invite closes the sheet (designerInvite), so the bar is in view there.
+    const reason = feedback.textContent.trim();
+    $('status').textContent = innerWidth <= 820 && reason && !inviteLink
+      ? 'لم يُرسم شيء: ' + reason : 'لم يُرسم شيء: السبب في الشريط أعلى الصفحة.';
   };
   document.addEventListener('click', event => {
     if (refusalShown && event.target?.closest?.('#genText')) { refusalShown = false; feedbackMessage(''); }

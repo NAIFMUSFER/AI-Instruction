@@ -1043,8 +1043,16 @@ function buildRequestedApartment(t,form,options) {
     new RegExp(floor+'(?:\\s+(?:فيه|له|يضم|يحوي|يحتوي(?:\\s+على)?|فيها))?\\s*[:،,]?\\s*('+unitAmount+')','g')
   ];
   const totals=new RegExp('(?:ب?اجمالي|مجموع(?:ها)?|المبنى يضم|العماره تضم|(?<![ء-ي])(?<!(?:دور|طابق)(?:\\s+[ء-ي]+)?\\s+)(?:فيها|تضم))\\s*[:=]?\\s*('+unitAmount+')','g');
-  if(distributions.some(re=>[...t.matchAll(re)].some(m=>numberOfUnits(m[1])!==2)))
-    unsupported('يدعم هذا المخطط المحلي شقتين في كل دور بما فيه الأرضي. يلزم توزيع آخر عند اختلاف عدد الشقق بين الأدوار.');
+  // Re-verify 2026-12-09 (N6): «في كل دور شقة واحدة» was told «when the count differs between
+  // floors», which it does not; the count asked is named, with the way to a design that has it.
+  const perFloor=distributions.flatMap(re=>[...t.matchAll(re)].map(m=>numberOfUnits(m[1])));
+  if(perFloor.some(n=>n!==2)) {
+    const counts=[...new Set(perFloor)];
+    const asked=counts.length>1?'أعداداً مختلفة من الشقق بين الأدوار':(counts[0]===1?'شقة واحدة':counts[0]+(counts[0]<=10?' شقق':' شقة'))+' في الدور';
+    const error=new Error('ذكرت '+asked+'، ويرسم المولّد على جهازك شقتين في كل دور بما فيه الأرضي. '+DESIGNER_WAY);
+    error.code='LOCAL_APARTMENT_UNSUPPORTED';error.designer=true;
+    throw error;
+  }
   const totalsStated=[...t.matchAll(totals)].map(m=>numberOfUnits(m[1]));
   const unitsStated=totalsStated.length>0||distributions.some(re=>[...t.matchAll(re)].length>0);
   const total=levels===undefined?undefined:totalsStated.find(n=>n!==2*levels);
