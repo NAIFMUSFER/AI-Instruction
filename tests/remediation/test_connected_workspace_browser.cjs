@@ -54,17 +54,28 @@ function fakeRecognition(){
 async function verifyDictation(page){
  const brief=page.locator('#cwBrief'),voice=page.locator('#cwBriefVoice'),note=page.locator('#cwBriefVoiceNote');
  assert.equal(await page.locator('#cwChatVoice').count(),1,'the written edit has its microphone too');
- assert.equal(await voice.textContent(),'🎤تكلّم بدل الكتابة');
+ assert.equal(await voice.textContent(),'تكلّم بدل الكتابة');
+ assert.match(await note.textContent(),/ولا يصلنا صوتك/,'before the first press it says where the voice goes');
  await voice.click();
- assert.equal(await voice.getAttribute('aria-pressed'),'true');
+ assert.equal(await voice.getAttribute('data-state'),'listening');
+ assert.equal(await voice.getAttribute('aria-pressed'),null);
  assert.match(await note.textContent(),/أستمع/);
  assert.equal(await page.evaluate(()=>window.__acsVoice.last.lang),'ar-SA');
  await page.evaluate(()=>window.__acsVoice.say('فيلا من دورين',false));
  assert.equal(await brief.inputValue(),'فيلا من دورين','what is being heard shows as it is said');
  await page.evaluate(()=>{window.__acsVoice.say('فيلا من دورين على أرض ٢٠ في ٣٠',true);window.__acsVoice.end();});
  assert.equal(await brief.inputValue(),'فيلا من دورين على أرض ٢٠ في ٣٠');
- assert.equal(await voice.getAttribute('aria-pressed'),'false');
- assert.equal(await note.textContent(),'أُضيف كلامك إلى النص. راجعه قبل الإرسال.');
+ assert.equal(await voice.getAttribute('data-state'),'idle');
+ assert.equal(await note.textContent(),'أُضيف كلامك إلى النص. راجعه وعدّل ما تحتاج.');
+ // typing while listening ends the listening and keeps what was typed
+ await voice.click();
+ await page.evaluate(()=>window.__acsVoice.say('كلام',false));
+ await brief.fill('نص كتبته بيدي');
+ assert.equal(await voice.getAttribute('data-state'),'idle');
+ await page.evaluate(()=>{window.__acsVoice.say('كلام متأخر',true);window.__acsVoice.end();});
+ assert.equal(await brief.inputValue(),'نص كتبته بيدي','what was typed is never overwritten');
+ assert.match(await note.textContent(),/وبقي كما هو/);
+ await brief.fill('فيلا من دورين على أرض ٢٠ في ٣٠');
  // a refused microphone is said plainly, and the text already there stays
  await voice.click();
  await page.evaluate(()=>{window.__acsVoice.fail('not-allowed');window.__acsVoice.end();});

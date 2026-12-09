@@ -259,16 +259,18 @@ function fakeRecognition(){
 }
 async function speakTheDescription(page,size){
  const box=page.locator('#descText'),voice=page.locator('#descTextVoice'),note=page.locator('#descTextVoiceNote');
- assert.equal(await voice.textContent(),'🎤تكلّم بدل الكتابة',size.name+': the description has a microphone button');
+ assert.equal(await voice.textContent(),'تكلّم بدل الكتابة',size.name+': the description has a microphone button');
+ assert.equal(await page.locator('#descTextVoice svg').count(),1,size.name+': drawn microphone icon');
+ assert.match(await note.textContent(),/ولا يصلنا صوتك/,size.name+': before the first press it says where the voice goes');
  // both read at once: the panel may still be scrolling the description into view
  const [b,v]=await page.evaluate(()=>['descText','descTextVoice'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return {y:r.y,bottom:r.bottom,height:r.height};}));
  assert.ok(v.y>=b.bottom-1&&v.height>=44,size.name+': it sits under the description, 44 px or more '+JSON.stringify([b,v]));
  await G.press(page,size,'#descTextVoice');
- assert.equal(await voice.getAttribute('aria-pressed'),'true');
+ assert.equal(await voice.getAttribute('data-state'),'listening');
  assert.equal(await page.evaluate(()=>window.__acsVoice.last.lang),'ar-SA');
  await page.evaluate(()=>{window.__acsVoice.say('فيلا من دورين على أرض ٢٠ في ٣٠',true);window.__acsVoice.end();});
  assert.equal(await box.inputValue(),'فيلا من دورين على أرض ٢٠ في ٣٠',size.name+': what was said is written in the description');
- assert.equal(await note.textContent(),'أُضيف كلامك إلى النص. راجعه قبل الإرسال.');
+ assert.equal(await note.textContent(),'أُضيف كلامك إلى النص. راجعه وعدّل ما تحتاج.');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,size.name+': the page does not scroll sideways');
  await box.fill('');
 }
