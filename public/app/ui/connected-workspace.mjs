@@ -2450,6 +2450,22 @@ function bytes64(str){
   for(let i=0;i<binary.length;i++)out[i]=binary.charCodeAt(i);
   return out;
 }
+// Launch audit (the approved model furnished): the approved version's own model (building JSON,
+// the «model» file: the version's canonical model, checked against its receipt as every file is),
+// which the 3D viewer furnishes its rooms from. Asked for by the viewer only after its first
+// frames (options.loadBuilding), so the model never waits on it; null when it does not come, is
+// not this version's, cannot be read, or the member has moved on meanwhile: no furniture then.
+async function approvedBuilding(revisionId,revision,current){
+  try{
+    const data=await api({action:'artifact',format:'model',revision_id:revisionId});
+    if(!current())return null;
+    const bytes=bytes64(data.data_base64);
+    await verifyArtifactDelivery(data,bytes,'model',revision,null);
+    if(!current())return null;
+    const building=JSON.parse(new TextDecoder().decode(bytes));
+    return building&&typeof building==='object'&&Array.isArray(building.levels)&&building.floors&&typeof building.floors==='object'?building:null;
+  }catch(error){return null;}
+}
 // QA E-4 (2026-11-29): SVG and DXF also come with every floor in one file
 // («كل الأدوار»): the SVG stacks the sheets, the DXF puts each floor on its own
 // L0-/L1- layers. The single-floor file of the floor on screen stays as it was.
@@ -2484,9 +2500,12 @@ async function exportFile(format, display=false, allLevels=false){
     // planNorthDeg: the sheets' north (round 5), for the marker in the views from above;
     // stillName: its picture «ACS-<project>-V7-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
     const stillName=exportFileName({format:'png',version:packet.revision.version,project:fileProject()});
+    const revision=packet.revision;
     const show=file=>showApprovedGLTF(host,file.bytes,revisionId,{isCurrent:current,projections:packet.projections,planNorthDeg:packet.plan_north_deg,stillName,receipt:file.data.receipt,assumptions:state?.planning_assumptions,streets:state?.plot_rules?.streets,roomSizes:state?.room_sizes?.clear,
       // the plot rules of this revision (current() holds it): the street is drawn only where they state one
       plotRules:state?.plot_rules,
+      // the version's own model, for its rooms' furniture (presentation only), when the viewer asks
+      loadBuilding:()=>approvedBuilding(revisionId,revision,current),
       onSelectObject:selection=>{if(current())selectApprovedObject(selection);},
       onFailure:message=>{if(current()){status(message,true);host.hidden=false;showViewerFallback(host,message);}}});
     try{

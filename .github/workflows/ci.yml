@@ -388,6 +388,12 @@ jobs:
           ACS_WALK_START_OUTPUT=logs/walk-start bash tools/ci_run.sh --log logs/chromium-browser.log \
                --label "walks that begin facing a wall" --runner "node" \
                    tests/remediation/test_walk_start_browser.cjs || rc=1
+          # Launch audit: the approved model furnished from the version's own model after its first
+          # frames («أثاث (للعرض)», a piece stopping the walker, no furniture without the model), and
+          # a tap-walk at a wall's foot ending turned to the open way (FM-20 / FV-8) (about 2 minutes).
+          ACS_APPROVED_STAGING_OUTPUT=logs/approved-staging bash tools/ci_run.sh --log logs/chromium-browser.log \
+               --label "the approved model furnished, a tap-walk's end" --runner "node" \
+                   tests/remediation/test_approved_staging_browser.cjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1036,6 +1042,7 @@ jobs:
             tests/remediation/test_r4_viewers.mjs \
             tests/remediation/test_walk_start.mjs \
             tests/remediation/test_voice_input.mjs \
+            tests/remediation/test_approved_staging.mjs \
             tests/remediation/test_gltf_layout_loader.mjs \
             tests/remediation/test_state_shared.mjs \
             tests/remediation/test_site_features.mjs \

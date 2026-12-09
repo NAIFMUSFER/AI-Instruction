@@ -51,7 +51,11 @@ def approved_villa(output):
     assert verify_compiled_artifact(artifact)['ok']
     record = {'revision': revision.id, 'model_hash': revision.model_hash, 'gltf': artifact.name, 'receipt': receipt,
               'source': str(SOURCE.relative_to(ROOT)), 'designer_glb': str(MODEL.relative_to(ROOT)),
-              'building': json.loads(SOURCE.read_text(encoding='utf-8'))}
+              'building': json.loads(SOURCE.read_text(encoding='utf-8')),
+              # the approved version's own model, as its «model» file carries it (the same handoff
+              # the server reads), which the page hands the approved viewer for its rooms'
+              # furniture (options.loadBuilding)
+              'model': workspace.handoff(revision.id)['building']}
     (output / 'walk-start-fixture.json').write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
     return record
 

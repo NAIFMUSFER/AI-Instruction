@@ -282,7 +282,9 @@ for(const name of['render/staging-plan.mjs','render/staging.mjs']){
 // Launch round 3 (L3-8, deliberate): the 3D viewer route carries the staging too, as
 // presentation, so the designer's model is furnished as the visitor's tour is. It is
 // fetched by the workspace's route loader before the viewer, never statically by an
-// account module (test_module_graph), and the approved model's viewer still draws none.
+// account module (test_module_graph). Launch audit (deliberate): the approved model's viewer
+// furnishes its rooms too, from the version's own model, which it asks for only after its first
+// frames (options.loadBuilding): beside the approved meshes, never among them.
 const viewerRoute=read('tools/frontend_viewer.txt').split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('#'));
 const workspace=read('public/app/ui/connected-workspace.mjs'),viewerSource=read('public/app/ui/approved-viewer.mjs');
 for(const name of['render/staging-plan.mjs','render/staging.mjs']){
@@ -291,7 +293,24 @@ for(const name of['render/staging-plan.mjs','render/staging.mjs']){
   assert.ok(!new RegExp(`from '\\.\\./${name.replace('.','\\.')}'`).test(workspace),name+' is never imported statically by the workspace');
 }
 const approvedAt=viewerSource.indexOf('export async function showApprovedGLTF'),approvedViewer=viewerSource.slice(approvedAt,viewerSource.indexOf('\n}\n',approvedAt)+2);
-assert.ok(approvedViewer.length>20000&&/\n  container\.acsViewer=telemetry;/.test(approvedViewer)&&!/createStaging|stageBuilding|designerStaging|PQ_DESIGNER_STAGING/.test(approvedViewer),'the approved model\'s viewer draws no staging');
+assert.ok(approvedViewer.length>20000&&/\n  container\.acsViewer=telemetry;/.test(approvedViewer),'the approved model\'s viewer is read whole');
+assert.ok(!/stageBuilding|designerStaging\(|PQ_DESIGNER_STAGING/.test(approvedViewer),'the approved model\'s viewer stages by its own rule (approvedStaging), under its own name');
+assert.match(approvedViewer,/set=approvedStaging\(building,\{floorAt,ceilingAt,built:\[built\.min\.x,built\.min\.z,built\.max\.x,built\.max\.z\]\}\);/,'its rooms only, each on the file\'s floor and under its ceiling');
+assert.match(approvedViewer,/made=createStaging\(set,\{seed:seedOf\(building\?\.meta\?\.name\|\|''\),detail,clippingPlanes:clipPlanes,name:'PQ_APPROVED_STAGING',models\}\);/,'cut with the approved model\'s own clipping plane');
+assert.match(approvedViewer,/if\(typeof options\.loadBuilding==='function'\)requestAnimationFrame\(\(\)=>requestAnimationFrame\(\(\)=>\{\n\s*if\(disposed\|\|lost\|\|!current\(\)\)return;\n\s*Promise\.resolve\(\)\.then\(\(\)=>options\.loadBuilding\(\)\)/,'the version\'s model is asked for only after the first frames: the model never waits on it');
+assert.equal((approvedViewer.match(/options\.loadBuilding\(/g)||[]).length,1,'and called nowhere else');
+assert.match(approvedViewer,/globalThis\.requestIdleCallback\(\(\)=>furnishRooms\(building\),\{timeout:1200\}\);else setTimeout\(\(\)=>furnishRooms\(building\),160\)/,'built when the browser is idle');
+assert.match(approvedViewer,/if\(disposed\|\|lost\|\|!current\(\)\|\|\(staging&&!models\)\|\|\(models&&!stagingSet\)\)return;/,'another version chosen meanwhile: no furniture');
+assert.match(approvedViewer,/if\(disposed\|\|lost\|\|!current\(\)\|\|\(models&&!staging\)\)\{made\.dispose\(\);return;\}/,'nor when it comes after the version has gone');
+assert.match(approvedViewer,/catch\(error\)\{made\?\.dispose\(\);console\.warn\('ACS staging skipped:'/,'a staging fault leaves the rooms as the file draws them');
+assert.match(approvedViewer,/scene\.add\(staging\.group\);/,'added to the scene beside the model');
+assert.ok(!/meshes\.push\([^)]*stag|groups\.set\([^)]*stag|obstacles\.push\([^)]*stag/.test(approvedViewer),'never to the approved meshes (selected, counted, hashed, exported)');
+assert.match(approvedViewer,/function tapAt\(event\)\{[\s\S]{0,300}const hit=ray\.intersectObjects\(meshes\.filter\(mesh=>mesh\.visible\),false\)/,'a tap chooses rooms and parts of the file only: the furniture never takes a tap');
+assert.match(approvedViewer,/function dispose\(\)\{\n[^\n]*staging\?\.dispose\(\);staging=null;[\s\S]{0,900}releaseObject\(scene\)/,'released before the scene (the real pieces\' geometry is shared)');
+assert.match(approvedViewer,/const furnitureButton=element\('button','أثاث \(للعرض\)',moreBody\);[^\n]*furnitureButton\.hidden=true;/,'«أثاث (للعرض)» beside «نباتات (للعرض)», offered once the rooms are furnished');
+assert.match(approvedViewer,/'الأثاث المعروض للتوضيح فقط: ليس من النسخة المعتمدة ولا يدخل في ملفاتها ولا في التصدير\.'/,'and said to be no part of the approved version');
+assert.match(workspace,/loadBuilding:\(\)=>approvedBuilding\(revisionId,revision,current\),/,'the workspace hands the viewer a way to the version\'s model');
+assert.match(workspace,/await verifyArtifactDelivery\(data,bytes,'model',revision,null\);\n\s*if\(!current\(\)\)return null;/,'checked against its receipt, and dropped when the member has moved on');
 assert.match(wiring,/scene\.add\(guestStaging\.group\)/,'staging is added to the scene, never to the model');
 assert.match(wiring,/catch\(error\)\{console\.warn\('ACS staging skipped:'/,'a staging fault leaves the view as it was');
 assert.match(wiring,/requestAnimationFrame\(\(\)=>requestAnimationFrame\(\(\)=>setTimeout\(idle,0\)\)\)/,'staging is built after the first frames, not before them');
@@ -307,4 +326,4 @@ assert.match(wiring,/illustrative:!!plan\.illustrative/,'the page is told when r
 const plain=read('public/app/render/staging-plan.mjs');
 assert.ok(!/^import |\bdocument\.\w|\bwindow\.\w|\bTHREE\./m.test(plain),'the planner is plain data: no three.js, no page');
 assert.ok(!/^(const|let|var) [^\n]*new THREE\./m.test(read('public/app/render/staging.mjs')),'loading the staging module builds no three.js object (pages with a stub three still load)');
-console.log('PASS staging wiring: loaded for the visitor and by the 3D route (not the approved model), added to the scene, hideable, disclosed');
+console.log('PASS staging wiring: loaded for the visitor and by the 3D route (the approved model from its own model, after its first frames), added to the scene, hideable, disclosed');
