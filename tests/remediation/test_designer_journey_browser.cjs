@@ -24,6 +24,17 @@ const PORT=Number(process.env.ACS_DESIGNER_UI_PORT||8895),BACKEND='http://127.0.
 // ACS_DESIGNER_UI_SHOTS, a folder for phone screenshots of the banner, the design files and the report.
 const SHOTS=process.env.ACS_DESIGNER_UI_SHOTS||'';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
+// CI 2026-12-09 (PR #386, twice): the job reached its 55-minute limit inside «a design
+// whose files disagree» with nothing said after the case before it, so a step waited on
+// something with no time limit of its own (an evaluate on a page that stopped answering).
+// Each case now has a limit, and the step it reached goes into the failure diagnostics.
+const CASE_LIMIT_MS=Number(process.env.ACS_DESIGNER_UI_CASE_MS||240000);
+let step='';const mark=at=>{step=at;};
+function inTime(label,work){
+ let timer;mark(label);
+ return Promise.race([work(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' did not finish within '+CASE_LIMIT_MS/1000+' s; last step reached: '+step)),CASE_LIMIT_MS);})])
+  .finally(()=>clearTimeout(timer));
+}
 const BRIEF='فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد.';
 // Final audit FV-4: before a design starts the description is kept in this browser only.
 const SAVED_AS_IS=' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';
@@ -621,15 +632,20 @@ async function creditMidRun(page){
 const UNCONFIRMED_BUDGET='توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.';
 const SECTION_MISSING='تعذّر على ACS فحص ملف المخططات PDF، فلم يتحقق من وجود مقطع رأسي للمبنى فيه؛ افتح الملف للتأكد.';
 async function filesDisagree(page){
+ mark('files disagree: new project');
  await newProject(page,'تقرير لا يطابق');
  await page.locator('#cwBrief').fill(BRIEF);
+ mark('files disagree: confirm the design');
  const started=await confirmDesign(page);
  assert.equal(started.status(),202);
+ mark('files disagree: the stand-in finishes');
  await designer('finish',{stale:true});
+ mark('files disagree: the saved design is said');
  await statusHas(page,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة، وقبل اعتماده انتبه: ',60000);
  const said=await page.locator('#cwStatus').textContent();
  for(const part of [UNCONFIRMED_BUDGET,'تقرير المصمم لا يطابق التصميم المحفوظ في موضعين',SECTION_MISSING])
   assert.ok(said.includes(part),'the saved design says «'+part+'»: '+said);
+ mark('files disagree: the notices above the files');
  await page.locator('#cwDesignFiles').waitFor({state:'visible'});
  await page.waitForFunction(()=>document.querySelectorAll('#cwDesignNotices li').length===3);
  const notes=await page.locator('#cwDesignNotices li').allTextContents();
@@ -639,6 +655,7 @@ async function filesDisagree(page){
  assert.equal(await fits(page),true,'the notice fits at 393px');
  if(SHOTS){await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-notices-393.png')});}
  // The report opens with ACS's notice and each difference, then the designer's report as written.
+ mark('files disagree: the report');
  await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();
  await page.locator('#cwReportViewer').waitFor({state:'visible'});
  assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,2),['تنبيه من ACS قبل قراءة هذا التقرير','تقرير التصميم'],'ACS\'s notice comes first');
@@ -648,6 +665,7 @@ async function filesDisagree(page){
  await page.locator('#cwReportViewer button').filter({hasText:'إغلاق التقرير'}).click();
  // Review 2026-12-01 (#2): a design the grader did not finish is approved only with the
  // owner's own «لم يكتمل التحقق الآلي», which the server checks whatever the page sends.
+ mark('files disagree: the approval step');
  await page.locator('[data-step="3"]').click();
  await page.locator('#cwGraderAckRow').waitFor({state:'visible'});
  assert.equal(await page.locator('#cwGraderAckText').textContent(),'لم يكتمل التحقق الآلي');
@@ -655,6 +673,7 @@ async function filesDisagree(page){
  assert.ok((await page.locator('#cwApprovalNote').textContent()).includes('لم يكمل التحقق من هذا التصميم'));
  await page.locator('#cwApproveConfirm').check();
  assert.equal(await page.locator('#cwApprove').isDisabled(),true,'the concept box alone does not approve it');
+ mark('files disagree: approval refused by the server without the acknowledgement');
  const refused=await page.evaluate(async()=>{const session=await window.ACS_AUTH.freshSession(),state=await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/workspace',{action:'state'},session.access_token);
   try{await window.ACS_AUTH.acsFetchJSON('/v1/projects/'+window.ACS.projectId+'/plan/commands',{action:'approve',expected_head:state.head,confirmed:true,acknowledge_concept_only:true},session.access_token);return 'approved';}
   catch(e){return String(e.code||'')+' '+String(e.message||'');}});
@@ -663,9 +682,11 @@ async function filesDisagree(page){
  await page.locator('#cwGraderAck').check();
  assert.equal(await page.locator('#cwApprove').isDisabled(),false,'both boxes ticked, approval opens');
  if(SHOTS){await page.locator('.cw-approve-card').scrollIntoViewIfNeeded();await page.locator('.cw-approve-card').screenshot({path:path.join(SHOTS,'grader-acknowledgement-393.png')});}
+ mark('files disagree: approved with the acknowledgement');
  const approve=page.waitForRequest(request=>request.url().endsWith('/plan/commands')&&request.postDataJSON()?.action==='approve');
  await page.locator('#cwApprove').click();
  assert.equal((await approve).postDataJSON().acknowledge_grader_unfinished,true);
+ mark('files disagree: the approved version');
  await page.locator('#cwShow3D').waitFor({state:'visible'});
  const approved=await workspaceState(page);
  assert.equal(approved.history.find(v=>v.revision_id===approved.head)?.state,'APPROVED');
@@ -758,7 +779,7 @@ async function deletion(page){
   env:{...process.env,ACS_RL_GEN_HOUR:'40'}});
  let backendLog='';const appendBackend=b=>{backendLog=(backendLog+String(b)).slice(-12000);};
  child.stdout.on('data',appendBackend);child.stderr.on('data',appendBackend);
- let browser,activePage,activeCase;
+ let browser,activePage,activeCase,pageCrashed='';
  const networkEvents=[],pageErrors=[];
  const recordNetwork=event=>{networkEvents.push(event);if(networkEvents.length>36)networkEvents.shift();};
  try{
@@ -771,6 +792,7 @@ async function deletion(page){
    activePage=page;activeCase={width,refusals:!!refuse};networkEvents.length=0;pageErrors.length=0;
    const actions=[],errors=[];
    page.on('pageerror',e=>{errors.push(e.message);pageErrors.push(e.message.slice(0,1000));if(pageErrors.length>12)pageErrors.shift();});
+   page.on('crash',()=>{pageCrashed=step||'before the first step';});
    // A poll still in flight when the case closes its context gets 'Fetch response
    // has been disposed': teardown, not product behaviour. Any other routing error
    // is recorded and fails the case.
@@ -802,7 +824,10 @@ async function deletion(page){
     }
    });
    await signIn(page);
-   if(refuse){await refusals(page);await failureReopened(page);await creditMidRun(page);await filesDisagree(page);await uploadedPlan(page,tmp);await deletion(page);}else{await examples(page,width);await journey(page,width,actions);}
+   const cases=refuse?[['refusals',()=>refusals(page)],['failure reopened',()=>failureReopened(page)],['credit mid-run',()=>creditMidRun(page)],
+    ['files disagree',()=>filesDisagree(page)],['uploaded plan',()=>uploadedPlan(page,tmp)],['deletion',()=>deletion(page)]]
+    :[['examples '+width,()=>examples(page,width)],['journey '+width,()=>journey(page,width,actions)]];
+   for(const [label,run] of cases)await inTime(label,run);
    assert.deepEqual(errors,[],'no page errors');
    assert.deepEqual(routeErrors,[],'request routing failed during the case');
    closing=true;await context.close();
@@ -810,7 +835,7 @@ async function deletion(page){
  }catch(error){
   // Preserve the original assertion/timeout. Diagnostics are bounded and hold only
   // this synthetic fixture's state, never auth data or a provider payload.
-  const evidence={case:activeCase,network:networkEvents,page_errors:pageErrors,
+  const evidence={case:activeCase,step,page_crashed_at:pageCrashed,network:networkEvents,page_errors:pageErrors,
    backend_process:{exit_code:child.exitCode,signal:child.signalCode},backend_log:backendLog};
   if(activePage&&!activePage.isClosed()){
    let timer;
@@ -835,5 +860,13 @@ async function deletion(page){
   console.error('DESIGNER JOURNEY FAILURE DIAGNOSTICS '+JSON.stringify(evidence));
   if(activePage&&!activePage.isClosed())try{await activePage.screenshot({path:path.join(logDir,'designer-journey-failure.png'),fullPage:true,timeout:5000});}catch(e){console.error('Designer journey failure screenshot unavailable: '+e.message);}
   throw error;
- }finally{if(browser)await browser.close();child.kill('SIGTERM');fs.rmSync(tmp,{recursive:true,force:true});}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+ }finally{
+  // A page that stopped answering can hold the browser's close and the server's own
+  // shutdown: both are bounded, so the failure above ends the run.
+  if(browser)await Promise.race([browser.close().catch(()=>{}),delay(15000)]);
+  child.kill('SIGTERM');
+  if(child.exitCode===null&&child.signalCode===null)await Promise.race([new Promise(r=>child.once('exit',r)),delay(5000)]);
+  if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
+  fs.rmSync(tmp,{recursive:true,force:true});
+ }
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{setTimeout(()=>process.exit(process.exitCode||0),5000).unref();});
