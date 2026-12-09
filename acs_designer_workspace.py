@@ -82,6 +82,12 @@ _ERRORS = {
     "DESIGNER_START_UNCONFIRMED": "انقطع الرد بعد طلب بدء التصميم، ولم نجد جلسة لهذا التصميم لدى مزوّد الذكاء "
                                   "الاصطناعي بعد البحث عنها، فلم تُحفظ نسخة. يمكنك المحاولة من جديد؛ وصفك محفوظ.",
     "DESIGNER_PLAN_INVALID": "تعذّر إرسال مخططك المرفوع إلى المصمم، فلم يبدأ التصميم. أعد اختيار المخطط المحفوظ ثم حاول.",
+    # Audit TC-05: the page checks the description first, but a description of
+    # control characters only, or one the uploaded plan's text makes too long,
+    # reaches the designer's own check. «من جهتنا، حاول بعد دقائق» was wrong for both.
+    "DESIGNER_BRIEF_REQUIRED": "اكتب وصف المشروع أولًا، فلم يبدأ التصميم.",
+    "DESIGNER_BRIEF_TOO_LONG": "الوصف أطول من حد المصمم (‎" + str(D.BRIEF_MAX_CHARS)
+                               + " حرف)، فلم يبدأ التصميم. اختصره ثم أرسله.",
 }
 
 

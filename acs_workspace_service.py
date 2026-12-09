@@ -7,11 +7,14 @@ receipt. Derived artifacts always cross the existing frozen-baseline gate.
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
+import copy
 import hashlib
 import json
 import math
 from pathlib import Path
 import tempfile
+import threading
 
 from acs_plan_review import EPS, PlanError, canonical, digest, _geometry
 from acs_plan_store_reload import load_workspace
@@ -305,8 +308,63 @@ def workspace(store, project_id, actor_id):
     return load_workspace(store, project_id, actor_id=actor_id, verifier=existing_geometry_verifier)
 
 
+# Audit SC-05: one state request reviewed the same revision three times (view,
+# _view_result and its review packet), and every later open of the project did
+# it all again. A review reads only the revision's bound content (model, brief,
+# rows, room and semantic locks), its parent's model and the verifier, all
+# immutable, so the report is kept per process under exactly those. A report whose
+# verifier failed (VERIFICATION_UNAVAILABLE) is never kept: the next open tries
+# again. Approval never reads this cache.
+REVIEW_CACHE_MAX = 64
+_review_cache: OrderedDict = OrderedDict()
+_review_cache_lock = threading.Lock()
+
+
+def _review_key(ws, revision_id):
+    try:
+        bound = ws.get(revision_id)
+        parent_id = bound.parent_id
+        parent = ws.get(parent_id).model_hash if parent_id else None
+        # The verifier the workspace was built with (workspace() reads this name).
+        return (revision_id, bound.bound_content_hash, parent_id, parent, existing_geometry_verifier)
+    except Exception:
+        return None  # reviewed as before, and nothing is kept
+
+
+def _keep_review(report) -> bool:
+    return isinstance(report, dict) and not any(
+        isinstance(i, dict) and i.get("code") == "VERIFICATION_UNAVAILABLE" for i in report.get("issues") or [])
+
+
+def cached_reviews(ws):
+    """Have this request's workspace read and fill the review cache (SC-05).
+
+    Each caller gets its own copy, so no caller can change what another reads."""
+    compute = ws.review
+
+    def review(revision_id):
+        key = _review_key(ws, revision_id)
+        if key is not None:
+            with _review_cache_lock:
+                kept = _review_cache.get(key)
+                if kept is not None:
+                    _review_cache.move_to_end(key)
+                    return copy.deepcopy(kept)
+        report = compute(revision_id)
+        if key is not None and _keep_review(report):
+            with _review_cache_lock:
+                _review_cache[key] = copy.deepcopy(report)
+                _review_cache.move_to_end(key)
+                while len(_review_cache) > REVIEW_CACHE_MAX:
+                    _review_cache.popitem(last=False)
+        return report
+
+    ws.review = review
+    return ws
+
+
 def view(store, project_id, actor_id, revision_id=None):
-    ws = workspace(store, project_id, actor_id)
+    ws = cached_reviews(workspace(store, project_id, actor_id))
     rid = revision_id or ws.head
     if rid is None:
         return {"schema": SCHEMA, "ok": True, "head": None, "baseline": None, "history": [], "revision_id": None}

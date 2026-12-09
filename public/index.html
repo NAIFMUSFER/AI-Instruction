@@ -142,8 +142,9 @@
         <div id="acsAuthProjectField" hidden><label for="lgProject">اسم المشروع</label><input aria-describedby="acsAuthStatus" id="lgProject" maxlength="200" placeholder="مثال: بيتي في الرياض" /></div>
         <button id="lgGo" type="submit">تسجيل الدخول</button>
         <div class="auth-help"><button id="acsAuthRecover" class="auth-text-button" type="button">نسيت كلمة المرور؟</button><button id="acsAuthResend" class="auth-text-button" type="button">إعادة إرسال رسالة التأكيد</button></div>
-        <button id="lgSignup" class="auth-switch" type="button">إنشاء حساب جديد</button>
       </div>
+      <!-- UXF-07: إنشاء الحساب ظاهر على بطاقة الدخول نفسها، لا خلف زرّ البريد. -->
+      <button id="lgSignup" class="auth-switch" type="button">إنشاء حساب جديد</button>
     </form>
     <div class="auth-or" aria-hidden="true">أو</div>
     <p class="auth-guest-option"><a id="acsAuthGuestLink" href="/?guest=1">متابعة بدون حساب</a></p>

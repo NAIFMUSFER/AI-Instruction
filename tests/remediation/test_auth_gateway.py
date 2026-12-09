@@ -319,6 +319,38 @@ class AuthGatewayTests(unittest.TestCase):
         self.assertEqual(payload['project']['owner_id'], 'verified-user')
         self.assertTrue(all(c[2].get('token') == 'real-token' for c in calls))
 
+    def test_a_new_account_gets_its_first_project_without_naming_it(self):
+        # Audit UXF-07: a new account stopped on «سمّ مشروعك» before it saw anything.
+        for body in ({}, {'name': ''}, {'name': '   '}, {'name': None}):
+            created = []
+            def fake(method, path, **kwargs):
+                if path == '/auth/v1/user':
+                    return 200, {'id': 'verified-user', 'email': 'n@example.com'}
+                if method == 'GET' and path.startswith('/rest/v1/acs_projects?'):
+                    return 200, []
+                if method == 'POST' and path == '/rest/v1/acs_projects':
+                    created.append(kwargs['payload'])
+                    return 201, [{'id': 'project-1', 'owner_id': 'verified-user', 'name': kwargs['payload']['name']}]
+                raise AssertionError((method, path, kwargs))
+            with patch.object(G, '_request', side_effect=fake):
+                status, payload = G._bootstrap_project('real-token', body)
+            self.assertEqual(status, 200, body)
+            self.assertEqual(created, [{'owner_id': 'verified-user', 'name': 'مشروعي الأول'}], body)
+            self.assertTrue(payload['created'])
+
+    def test_an_over_long_first_project_name_is_refused_in_arabic(self):
+        def fake(method, path, **kwargs):
+            if path == '/auth/v1/user':
+                return 200, {'id': 'verified-user', 'email': 'n@example.com'}
+            if method == 'GET' and path.startswith('/rest/v1/acs_projects?'):
+                return 200, []
+            self.fail('nothing is created for a name over 200 characters')
+        with patch.object(G, '_request', side_effect=fake):
+            status, payload = G._bootstrap_project('real-token', {'name': 'م' * 201})
+        self.assertEqual(status, 400)
+        self.assertEqual(payload['error']['code'], 'PROJECT_NAME_REQUIRED')
+        self.assertIn('أطول من 200 حرف', payload['error']['message'])
+
     def test_existing_project_is_reused_not_duplicated(self):
         def fake(method, path, **kwargs):
             if path == '/auth/v1/user':

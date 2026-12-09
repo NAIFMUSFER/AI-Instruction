@@ -205,6 +205,7 @@
     try{localStorage.setItem(SESSION_KEY,JSON.stringify(slim));}catch(e){}
     return slim;
   }
+  var EXPIRED_MESSAGE="انتهت جلسة الدخول. سجّل الدخول مجددًا؛ مشروعك وتصاميمه المحفوظة كما هي.";
   function closePrivateProject(){
     restoredSession=null;
     if(window.ACS){delete window.ACS.authSession;delete window.ACS.project;window.ACS.projectId=null;}
@@ -244,7 +245,11 @@
           // Another tab may already have rotated the token. Do not erase its session.
           var current=loadSession();
           if(current&&current.refresh_token!==token)return current;
-          clearSession();return null;
+          // Audit UXAD-08: an expiry while a project was open closed it onto a bare login card.
+          var open=!!(window.ACS&&window.ACS.authSession);
+          clearSession();
+          if(open){setMode("signin");setStatus(EXPIRED_MESSAGE,false);}
+          return null;
         }
         throw e;
       }finally{refreshFlight=null;}

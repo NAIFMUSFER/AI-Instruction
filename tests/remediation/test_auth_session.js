@@ -288,6 +288,22 @@ async function test(name,fn){await fn();passed++;console.log('PASS '+name);}
     h.map.set(PROJECT,'project-backup');assert.equal(await h.auth.freshSession(),null);
     assert.equal(h.map.has(KEY),false);assert.equal(h.map.has(PROJECT),false);
   });
+  await test('a session that expires while a project is open says so on the sign-in card',async()=>{
+    // Audit UXAD-08: the workspace closed onto a bare login card, with no word why.
+    const h=harness(()=>problem('refresh_token_not_found',400),null);h.init();await settle();
+    h.auth.clearSession();h.ctx.localStorage.setItem(KEY,JSON.stringify(session({expires_at:1})));
+    h.ctx.window.ACS.authSession=session();h.ctx.window.ACS.projectId='project-a';
+    assert.equal(await h.auth.freshSession(),null);
+    assert.equal(h.ctx.window.ACS.authSession,undefined);
+    assert.equal(h.el('acsAuthTitle').textContent,'تسجيل الدخول');
+    assert.match(h.el('acsAuthStatus').textContent,/انتهت جلسة الدخول.*كما هي/);
+    assert.equal(h.el('acsAuthStatus').attrs.role,'status','an expiry is told, not alarmed');
+  });
+  await test('a revoked refresh before any project opened adds no expiry message',async()=>{
+    const h=harness(()=>problem('refresh_token_not_found',400),session({expires_at:1}));
+    assert.equal(await h.auth.freshSession(),null);
+    assert.doesNotMatch(h.el('acsAuthStatus').textContent||'',/انتهت جلسة الدخول/);
+  });
   await test('a refresh completing after logout cannot restore the old account',async()=>{
     let resolve;const h=harness(()=>new Promise(r=>{resolve=r;}),session({expires_at:1}));
     const pending=h.auth.freshSession();h.auth.clearSession();resolve(response(session()));

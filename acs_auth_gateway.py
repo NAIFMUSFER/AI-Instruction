@@ -592,6 +592,9 @@ def _last_used(token: str, newest: dict, uid: str = "") -> dict:
     return row if row and isinstance(row.get("id"), str) and row["id"] == pid else newest
 
 
+FIRST_PROJECT_NAME = "مشروعي الأول"
+
+
 def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
     if not token:
         return 401, {"ok": False, "error": {"code": "AUTH_REQUIRED", "message": "يلزم تسجيل الدخول."}}
@@ -626,12 +629,18 @@ def _bootstrap_project(token: str, body: dict) -> tuple[int, dict]:
         return 200, {"ok": True, "project": project, "created": False, "user": {"id": uid, "email": user.get("email")}}
     if selected is not None:
         return 404, {"ok": False, "error": {"code": "PROJECT_NOT_AVAILABLE", "message": "المشروع المحدد غير متاح لهذا الحساب."}}
+    # Audit UXF-07: a new account opened on a card asking it to name a project
+    # before it saw anything. The first project now takes a default name; a name
+    # sent with the sign-up is kept as before.
     name = body.get("name")
-    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 200:
-        return 400, {"ok": False, "error": {"code": "PROJECT_NAME_REQUIRED", "message": "اكتب اسم المشروع الأول."}}
+    name = name.strip() if isinstance(name, str) else ""
+    if len(name) > 200:
+        return 400, {"ok": False, "error": {"code": "PROJECT_NAME_REQUIRED",
+                                            "message": "اسم المشروع أطول من 200 حرف؛ اختصره ثم تابع."}}
+    name = name or FIRST_PROJECT_NAME
     c_status, created = _request(
         "POST", "/rest/v1/acs_projects",
-        payload={"owner_id": uid, "name": name.strip()}, token=token,
+        payload={"owner_id": uid, "name": name}, token=token,
         prefer="return=representation",
     )
     if c_status >= 400:

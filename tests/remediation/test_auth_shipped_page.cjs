@@ -139,6 +139,16 @@ async function runAuthShippedPage(){
       assert.equal(await page.locator('#lgGo').isVisible(),false);
       assert.equal(await page.locator('#acsAuthRecover').isVisible(),false,'recovery belongs to email mode');
       assert.equal(await page.locator('#acsAuthGuestLink').isVisible(),true,'the guest path is visible without opening email');
+      // Audit UXF-07: a new account was two levels down (open email, then «إنشاء حساب جديد»).
+      const signupLink=page.locator('#lgSignup');
+      assert.equal(await signupLink.isVisible(),true,'sign-up is on the card without opening email');
+      assert.ok((await signupLink.boundingBox()).height>=44);
+      await signupLink.click();
+      assert.equal(await page.locator('#acsAuthTitle').textContent(),'حساب جديد');
+      assert.equal(await page.locator('#lgEmail').isVisible(),true,'sign-up opens the email form');
+      assert.equal(await page.locator('#lgName').isVisible(),true);
+      await signupLink.click();
+      assert.equal(await page.locator('#lgEmail').isVisible(),false,'back to sign-in closes it again');
       const emailToggle=page.locator('#acsAuthEmailToggle');
       assert.equal(await emailToggle.getAttribute('aria-expanded'),'false');
       assert.ok((await emailToggle.boundingBox()).height>=44);
