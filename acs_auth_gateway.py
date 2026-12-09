@@ -91,7 +91,10 @@ async def _send(send, status: int, payload: dict) -> None:
 
 
 def _request(method: str, path: str, *, payload: dict | None = None,
-             token: str | None = None, prefer: str | None = None) -> tuple[int, Any]:
+             token: str | None = None, prefer: str | None = None,
+             limit: int = _MAX_UPSTREAM) -> tuple[int, Any]:
+    """One call to Supabase. ``limit`` caps the answer read (256 KB unless a caller
+    that expects saved plans asks for more: the data export)."""
     base, key = _base(), _key()
     if not base or not key:
         return 503, {"error": "AUTH_NOT_CONFIGURED"}
@@ -111,13 +114,13 @@ def _request(method: str, path: str, *, payload: dict | None = None,
     try:
         with urllib.request.urlopen(req, timeout=10) as response:
             status = int(getattr(response, "status", 200) or 200)
-            raw = response.read(_MAX_UPSTREAM + 1)
+            raw = response.read(limit + 1)
     except urllib.error.HTTPError as exc:
         status = int(getattr(exc, "code", 502) or 502)
-        raw = exc.read(_MAX_UPSTREAM + 1)
+        raw = exc.read(limit + 1)
     except (urllib.error.URLError, TimeoutError, OSError):
         return 503, {"error": "AUTH_UPSTREAM_UNAVAILABLE"}
-    if len(raw) > _MAX_UPSTREAM:
+    if len(raw) > limit:
         return 502, {"error": "AUTH_UPSTREAM_RESPONSE_TOO_LARGE"}
     if not raw:
         return status, {}
@@ -827,6 +830,9 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
             # (projects others shared with this account are not its own to open first).
             status, rows = _request("POST", "/rest/v1/acs_projects", token=token,
                                     payload={"owner_id": user["id"], "name": DEFAULT_PROJECT_NAME}, prefer="return=representation")
+    elif action == "export":
+        # Audit PDPL-04: a copy of the member's own data (_export_account, _export_project).
+        return _export_project(token, user["id"], body) if "project_id" in body else _export_account(token, user)
     elif action == "delete_account":
         if body.get("confirm") != ACCOUNT_DELETE_CONFIRM:
             raise ValueError("account deletion needs its confirmation")
@@ -864,6 +870,101 @@ def _projects(token: str, body: dict) -> tuple[int, dict]:
         roles = _shared_roles(token, user["id"], rows)
         rows = [_listed(row, user["id"]) for row in rows if _can_open(row, user["id"], roles)]
     return 200, {"ok": True, "projects": rows}
+
+
+# ── A copy of the member's own data (audit 2026-12-09, PDPL-04) ─────────────
+# «تنزيل نسخة من بياناتي» in the project settings. The page asks first for the account
+# (who it is, the projects it owns, the projects others shared with it), then for each
+# project it owns, a few versions at a time (the largest saved version is about 250 KB),
+# and saves one JSON file. A project another account shared is named with the role
+# only: what is in it is its owner's. Uploaded plans, drawings and pictures are listed
+# by name and date; the files themselves download from the project.
+EXPORT_FORMAT = "acs.data-export/1"
+EXPORT_PAGE = 8
+EXPORT_UPSTREAM_MAX = 4 * 1024 * 1024
+EXPORT_NOT_OWNED = "هذا المشروع ليس من مشاريعك، فلا يدخل في نسخة بياناتك."
+_EXPORT_PROJECT = "id,name,owner_id,created_at,updated_at,head_revision_id,baseline_revision_id"
+_EXPORT_PARTS = {
+    "approvals": "acs_plan_approvals?select=revision_id,approved_at,approval_json&order=approved_at.asc",
+    "uploads": "acs_plan_sources?select=name,media_type,byte_size,page,page_count,created_at&order=created_at.asc",
+    "jobs": "acs_workspace_jobs?select=id,state,phase,error_code,revision_id,created_at,finished_at&order=created_at.asc",
+    "pictures": "acs_photoreal_renders?select=kind,view_name,lighting,state,created_at,finished_at&order=created_at.asc",
+}
+
+
+def _export_read(token: str, path: str, limit: int = _MAX_UPSTREAM) -> list | None:
+    status, rows = _request("GET", "/rest/v1/" + path, token=token, limit=limit)
+    if status >= 400 or not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return None
+    return rows
+
+
+def _export_unavailable() -> tuple[int, dict]:
+    return 503, {"ok": False, "error": {"code": "EXPORT_UNAVAILABLE",
+                 "message": "تعذّر تجهيز نسخة بياناتك الآن. حاول بعد قليل؛ لم يتغير شيء في حسابك."}}
+
+
+def _export_account(token: str, user: dict) -> tuple[int, dict]:
+    uid = _uuid_text(user.get("id"))
+    if not uid:
+        return _safe_auth_error(502, {})
+    owned = _export_read(token, "acs_projects?select=" + _EXPORT_PROJECT + "&owner_id=eq." + uid
+                         + "&order=created_at.asc&limit=1000")
+    members = _export_read(token, "acs_project_members?select=project_id,role,created_at&user_id=eq." + uid
+                           + "&limit=1000")
+    if owned is None or members is None:
+        return _export_unavailable()
+    mine = {r.get("id") for r in owned}
+    shared = [m for m in members if _uuid_text(m.get("project_id")) and m.get("project_id") not in mine]
+    names = {}
+    if shared:
+        rows = _export_read(token, "acs_projects?select=id,name&id=in.(" + ",".join(m["project_id"] for m in shared) + ")")
+        if rows is None:
+            return _export_unavailable()
+        names = {r.get("id"): r.get("name") for r in rows}
+    account = {key: user.get(key) for key in ("id", "email", "phone", "created_at", "last_sign_in_at", "email_confirmed_at")}
+    account["profile"] = user.get("user_metadata") if isinstance(user.get("user_metadata"), dict) else {}
+    account["sign_in_methods"] = sorted({i["provider"] for i in user.get("identities") or []
+                                         if isinstance(i, dict) and isinstance(i.get("provider"), str)})
+    return 200, {"ok": True, "format": EXPORT_FORMAT, "account": account,
+                 "projects": [_listed(r, uid) for r in owned],
+                 "shared_with_me": [{"id": m["project_id"], "name": names.get(m["project_id"]), "role": m.get("role"),
+                                     "since": m.get("created_at")} for m in shared]}
+
+
+def _export_project(token: str, uid: str, body: dict) -> tuple[int, dict]:
+    project_id, offset = body.get("project_id"), body.get("offset", 0)
+    if not _uuid_text(project_id) or not _uuid_text(uid):
+        raise ValueError("invalid project id")
+    if type(offset) is not int or not 0 <= offset <= 100000 or offset % EXPORT_PAGE:
+        raise ValueError("invalid export offset")
+    rows = _export_read(token, "acs_projects?select=" + _EXPORT_PROJECT + "&id=eq." + project_id + "&owner_id=eq." + uid)
+    if rows is None:
+        return _export_unavailable()
+    if len(rows) != 1:
+        return 404, {"ok": False, "error": {"code": "EXPORT_NOT_OWNED", "message": EXPORT_NOT_OWNED}}
+    versions = _export_read(token, "acs_plan_revisions?select=revision_id,revision_number,parent_revision_id,created_at,revision_json"
+                            "&project_id=eq." + project_id + "&order=revision_number.asc&limit=%d&offset=%d"
+                            % (EXPORT_PAGE + 1, offset), limit=EXPORT_UPSTREAM_MAX)
+    if versions is None:
+        return _export_unavailable()
+    project = _listed(rows[0], uid)
+    project.update({key: rows[0].get(key) for key in ("head_revision_id", "baseline_revision_id")})
+    out = {"ok": True, "project": project, "versions": versions[:EXPORT_PAGE],
+           "next_offset": offset + EXPORT_PAGE if len(versions) > EXPORT_PAGE else None}
+    if offset == 0:
+        for name, path in _EXPORT_PARTS.items():
+            part = _export_read(token, path + "&project_id=eq." + project_id + "&limit=1000")
+            if part is None:
+                return _export_unavailable()
+            out[name] = part
+        members = _export_read(token, "acs_project_members?select=user_id,role,created_at&project_id=eq." + project_id)
+        if members is None:
+            return _export_unavailable()
+        # Who else may open it, by role: their account ids are their own data.
+        out["members"] = [{"role": m.get("role"), "since": m.get("created_at"), "you": m.get("user_id") == uid}
+                          for m in members]
+    return 200, out
 
 
 SIGNIN_THROTTLED = "محاولات دخول كثيرة من هذا الجهاز. انتظر دقيقة ثم حاول مجددًا."

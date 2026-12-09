@@ -96,6 +96,15 @@ async function newProject(page,name){
  await statusHas(page,'مشروعك جاهز');
  assert.equal(await page.locator('#cwProject option:checked').textContent(),name);
 }
+// Audit SLC-03: the first download of a design's files in a tab asks the member to
+// say they are a concept for study; «ليس الآن» downloads nothing.
+async function sayConcept(page,cancelFirst=false){
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'ملفات تصميم مبدئي');
+ assert.ok((await page.locator('#cwPaidConfirmText').textContent()).includes('وليست مخططات تنفيذ ولا ترخيص'),'the dialog says what the files are');
+ assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'أفهم، نزّل الملف');
+ await page.locator(cancelFirst?'#cwCancelGenerate':'#cwConfirmGenerate').click();
+}
 // The start confirmed in its dialog; resolves to the server's answer.
 async function confirmDesign(page){
  const answer=page.waitForResponse(response=>isWorkspace(response.request(),'design'));
@@ -256,7 +265,7 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'بدء التصميم الكامل؟');
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
  // Launch test 2026-12-02: the dialog said «١٥ إلى ٣٠» and the progress card «15 إلى 30»; one digit style now.
- for(const part of ['15 إلى 30 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ for(const part of ['15 إلى 30 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص','يُرسل وصفك إلى Anthropic'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
  assert.doesNotMatch(dialogText,/[٠-٩]/,'one digit style in the confirmation: '+dialogText);
  assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
@@ -379,7 +388,10 @@ async function journey(page,width,actions){
  await page.locator('#cwEngineerIds').uncheck();
  await page.waitForFunction(()=>![...document.querySelectorAll('#cwDesignFileList button')].some(b=>/json/i.test(b.textContent)));
  {const json=page.waitForEvent('download');await page.locator('#cwDesignFileList details.cw-design-data summary').click();
-  await page.locator('#cwDesignFileList details.cw-design-data button').filter({hasText:'ملف المبنى'}).click();
+  const building=page.locator('#cwDesignFileList details.cw-design-data button').filter({hasText:'ملف المبنى'});
+  await building.click();await sayConcept(page,true);
+  await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent==='لم يُنزَّل الملف.');
+  await building.click();await sayConcept(page);
   assert.match((await json).suggestedFilename(),/-designer-building\.json$/,'the building file downloads');}
  // The area table names each room use in Arabic (the villa has dressing rooms and a maid's room).
  const metrics=await page.locator('#cwMetrics').textContent();
@@ -590,6 +602,7 @@ async function failureReopened(page){
   ['file_bld0000001','file_glb0000001','file_pdf0000001','file_rep0000001','manifest.json'],'the failed design\'s files are kept');
  const downloaded=page.waitForEvent('download');
  await page.locator('#cwLastFailureFiles button').filter({hasText:'المخططات PDF'}).click();
+ await sayConcept(page);
  const failed=await downloaded;
  assert.equal(fs.readFileSync(await failed.path()).toString('latin1'),'%PDF-1.7 plans','the PDF the designer wrote');
  assert.equal(failed.suggestedFilename(),'ACS-mstshfa-kbir-designer-plans.pdf','the project, and no version: none was saved (L3-15)');
