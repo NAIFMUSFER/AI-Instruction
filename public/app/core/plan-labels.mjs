@@ -138,8 +138,12 @@ export function planRoomName(projections, template, roomId) {
 // («غرفة نوم ١ - الشقة ١ – الدور الأول», from room_ref or the message's [template/room]),
 // else the storey and what it counts that the message opens with («[F1] الدور الأول: غرف
 // النوم في المخطط …»). Display only: the finding's message is not changed.
+// The lead the server puts before an advisory's own words (acs_workspace_service).
+const ADVISORY_LEAD = /^ملاحظة استشارية لا تمنع الاعتماد:\s*/;
 export function findingPlace(issue, roomName = (template, roomId) => roomNameFromId(roomId)) {
-  const message = typeof issue?.message === 'string' ? issue.message : '';
+  // Re-verify 2026-12-09 (N5): three advisory «عدد غرف دور يخالف برنامجه المؤكد» read alike,
+  // their storey hidden behind the advisory lead.
+  const message = typeof issue?.message === 'string' ? issue.message.replace(ADVISORY_LEAD, '') : '';
   const ref = Array.isArray(issue?.room_ref) && issue.room_ref.length === 2 && issue.room_ref.every(v => typeof v === 'string')
     ? issue.room_ref : /\[([^/\]]+)\/([^\]]+)\]/.exec(message)?.slice(1);
   if (ref) return String(roomName(ref[0], ref[1]) || '').trim();
