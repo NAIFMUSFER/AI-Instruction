@@ -164,7 +164,11 @@ await check('a server refusal (4xx with its code) shows its Arabic reason, keeps
     await context.generation('A');
     assert.equal(t.confirms.length, 1); assert.equal(t.requests.length, 1, 'sent once, never resent');
     const [bad, text] = t.statuses.at(-1);
-    assert.ok(bad && text.startsWith(answer.message) && text.includes('لم يبدأ التوليد') && text.includes('مدخلاتك كما هي'), text);
+    // Audit AR-03: a reason that already says nothing was sent is not followed by the same sentence again.
+    const already = /لم يُرسل|لم يبدأ/.test(answer.message);
+    assert.ok(bad && text.startsWith(answer.message) && (already
+      ? !text.includes('لم يبدأ التوليد') && text.match(/لم يُرسل/g).length === 1
+      : text.includes('لم يبدأ التوليد') && text.includes('مدخلاتك كما هي')), text);
     assert.ok(!/لم يصل تأكيد|متابعة المهمة|استعد/.test(text), 'no lost-confirmation or recovery wording: ' + text);
     assert.equal(context.pendingJob, null, answer.code); assert.equal(storage.has('job'), false, 'the pending job id is released: ' + answer.code);
     assert.equal($('cwRecoverJob').hidden, true); assert.equal($('cwJobProgress').hidden, true);

@@ -286,6 +286,9 @@ w.write(sys.argv[1])`,pdfFixture]);
    // the layout every 3D file request named, downloads included.
    let watchModel=false,unreadable=0,refuseLegacy=0;const modelRequests=[],gltfLayouts=[];
    const workspaceActions=[];
+   // Audit V-03: in one case the first read of the project fails (the network drops it);
+   // the page offers «أعد فتح المشروع», says the saved versions are safe, and a press opens it.
+   let failFirstState=noThree?1:0;
    const errors=[];page.on('pageerror',e=>{errors.push(e.message);pageErrors.push(e.message.slice(0,1000));if(pageErrors.length>12)pageErrors.shift();});
    if(!limited)await page.addInitScript(fakeRecognition);
    if(noWebGL)await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return /webgl/i.test(type)?null:original.call(this,type,...args);};});
@@ -299,6 +302,7 @@ w.write(sys.argv[1])`,pdfFixture]);
     if(url.hostname==='acs-engine.onrender.com'){
       const body=req.method()==='POST'&&/\/(?:workspace|plan\/commands)$/.test(url.pathname)?req.postDataJSON():null;
       if(url.pathname.endsWith('/workspace'))workspaceActions.push(body?.action);
+      if(failFirstState>0&&body?.action==='state'){failFirstState--;recordNetwork({action:'state',outcome:'intentional_first_read_failure'});return route.abort('failed');}
       if(comparisonPause&&url.pathname.endsWith('/plan/commands')&&body?.action==='compare'){comparisonStarted?.();await comparisonPause;}
       if(blockJobPoll&&url.pathname.endsWith('/workspace')&&req.method()==='POST'&&req.postDataJSON()?.action==='job'){recordNetwork({action:body?.action,outcome:'intentional_poll_disconnect'});return route.abort('failed');}
       const gltfFile=body?.action==='artifact'&&body.format==='gltf';
@@ -352,6 +356,18 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.goto(ORIGIN+'/?signin=1');
    assert.equal(await page.locator('#app canvas').count(),0,'public sign-in allocates no hidden legacy renderer');
    await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();
+   if(noThree){
+    const again=page.locator('#cwRetryOpen');
+    await again.waitFor({state:'visible'});
+    const said=await page.locator('#cwStatus').textContent();
+    assert.match(said,/تعذّر فتح مشروعك الآن، ونسخك المحفوظة كما هي/,said);
+    assert.match(said,/أعد فتح المشروع/,said);
+    assert.equal(failFirstState,0,'the first read of the project was the one refused');
+    await again.click();
+    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
+    assert.equal(await again.isHidden(),true,'once the project opens the retry button goes away');
+    console.log('PASS: a first read of the project that fails offers «أعد فتح المشروع», and a press opens it (audit V-03)');
+   }
    await page.waitForFunction(()=>document.querySelector('#cwStatus')?.textContent.includes('مشروعك جاهز'));
    if(!limited){await verifyBuildingSeparateFromLand(page,width);await verifyPromptStarters(page,port,width);await verifyReadyExamples(page,port,width);}
    await newProject(page,'مشروع قبول '+width);
