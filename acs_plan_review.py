@@ -1183,13 +1183,13 @@ class PlanWorkspace:
             from acs_residential_access import entry_findings
             from acs_life_safety import stair_review
             from acs_plot_rules import back_yard_note
-            from acs_site_features import slope_notes
+            from acs_site_features import slope_notes, undrawn_notes
             issues.extend(entry_findings(model, transcription))
             stair_blocking, stair_notes = stair_review(model, transcription)
             issues.extend(stair_blocking)
             ran.append("stair_review")
             advisories = (advisories + stair_notes + back_yard_note(model, rev.brief)
-                          + slope_notes(model.get("site")))
+                          + slope_notes(model.get("site")) + undrawn_notes(model.get("site")))
         # One villa or house: separate bedrooms, bathrooms per storey, guest WC,
         # kitchen and majlis (acs_villa_program). Apartment revisions are unchanged.
         # Malformed geometry already blocks; the dwelling is then not read.

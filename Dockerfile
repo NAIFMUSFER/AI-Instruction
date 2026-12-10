@@ -11,7 +11,7 @@ COPY acs_understand.py acs_understand_api.py acs_validate.py acs_room_shape.py a
 # وacs_plan_chunks عقد الخطّة المحدود (KI-24): يستورده acs_understand مباشرةً.
 COPY acs_api_errors.py acs_auth.py acs_auth_gateway.py acs_generation.py acs_plan_chunks.py acs_provider.py ./
 COPY acs_opening_identity.py ./
-COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json ./
+COPY acs_request_admission.py acs_ingress.py acs_geometry_contract.py acs_requirement_metrics.py acs_requirement_metrics.json acs_room_words.json ./
 # Plan-first backend companions are packaged with an explicit authenticated HTTP
 # command boundary. Importing these modules needs no CAD/provider client.
 # The connected workspace derives artifacts from approved canonical revisions;
