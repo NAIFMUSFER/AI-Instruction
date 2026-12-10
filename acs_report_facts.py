@@ -954,7 +954,9 @@ def _scope(module):
     key = re.split(r"[./:]", (module or "").strip().lower().rsplit("/", 1)[-1].replace(".py", ""))[0]
     if key in CHECK_SCOPE:
         return CHECK_SCOPE[key]
-    if key.startswith("acs_typology_") or key == "acs_healthcare_program":
+    # A building-type pack is named here only as checks.json writes it; this module
+    # imports no pack (packs reach production only as the designer's sandbox checks).
+    if key.split("_")[:2] == ["acs", "typology"] or key == "acs_healthcare_program":
         return GUIDANCE_SCOPE
     return UNKNOWN_SCOPE
 
