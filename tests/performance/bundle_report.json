@@ -2,16 +2,16 @@
   "budget": {
     "budget_met": true,
     "budget_note": "index_shell_budget_bytes is the same constant as MAX_BYTES in tools/check_index_guard.py, which fails the build above it. budget_met and preferred_met are COMPUTED from the measured size here, never asserted.",
-    "current_index_bytes": 63883,
-    "headroom_bytes": 140917,
+    "current_index_bytes": 63841,
+    "headroom_bytes": 140959,
     "index_shell_budget_bytes": 204800,
     "index_shell_preferred_bytes": 153600,
     "largest_module_bytes": 303236,
     "largest_module_headroom_bytes": 3964,
     "max_single_module_budget_bytes": 307200,
-    "preferred_headroom_bytes": 89717,
+    "preferred_headroom_bytes": 89759,
     "preferred_met": true,
-    "ratio_of_budget_used": 0.3119,
+    "ratio_of_budget_used": 0.3117,
     "target": "The deployed index.html is an index SHELL — markup, <link rel=stylesheet>, classic boot scripts and <script type=module src=/app/main.js> — and every line of application logic lives in cacheable files under public/app/."
   },
   "connected_workspace": {
@@ -90,7 +90,7 @@
     "note": "the generated markers survived the split intact: the JS pairs moved into public/app/generated/*.js, the CSS pairs into public/app/styles/app.css, and the DOM pairs stayed in the shell, where markup belongs."
   },
   "javascript": {
-    "boot_bytes": 94754,
+    "boot_bytes": 94865,
     "boot_script_count": 7,
     "boot_scripts": [
       {
@@ -98,7 +98,7 @@
         "path": "public/app/boot/a11y-baseline.js"
       },
       {
-        "bytes": 2774,
+        "bytes": 2885,
         "path": "public/app/boot/api-base.js"
       },
       {
@@ -480,7 +480,7 @@
     ],
     "first_party_dynamic_import_count": 56,
     "first_party_module_count": 85,
-    "first_party_total_bytes": 4043909,
+    "first_party_total_bytes": 4044020,
     "guest_route_additional_bytes": 2215669,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -522,7 +522,7 @@
       "public/app/render/guest-software-view.mjs",
       "public/app/ui/guest-software-studio.mjs"
     ],
-    "initial_javascript_bytes": 955332,
+    "initial_javascript_bytes": 955443,
     "largest_module": {
       "bytes": 303236,
       "group": "ui",
@@ -1266,9 +1266,9 @@
         "pct_of_first_party_js": 0.07
       },
       {
-        "bytes": 2774,
+        "bytes": 2885,
         "group": "boot",
-        "gzip_bytes": 1349,
+        "gzip_bytes": 1363,
         "loaded": "boot-classic",
         "path": "public/app/boot/api-base.js",
         "pct_of_first_party_js": 0.07
@@ -1351,9 +1351,9 @@
   "shell": {
     "brotli_bytes": null,
     "brotli_reason": "brotli is not importable in this environment (no `brotli` / `brotlicffi` module, and the standard library ships no brotli compressor); reported as null rather than estimated",
-    "characters": 54362,
+    "characters": 54320,
     "external_script_count": 8,
-    "gzip_bytes": 18044,
+    "gzip_bytes": 18025,
     "gzip_level": 9,
     "inline_executable_script_count": 0,
     "inline_importmap_bytes": 131,
@@ -1361,7 +1361,7 @@
     "lines": 799,
     "note": "inline_executable_script_count, style_element_count and inline_style_attribute_count are all 0 by design after F-11 — that is exactly what lets the CSP drop 'unsafe-inline' from script-src and style-src. The one remaining inline element is the import map, allowed by the sha256 pinned in netlify.toml.",
     "path": "public/index.html",
-    "raw_bytes": 63883,
+    "raw_bytes": 63841,
     "script_element_count": 9,
     "scripts": [
       {
@@ -1437,10 +1437,10 @@
         "src": "/app/boot/a11y-baseline.js"
       }
     ],
-    "sha256": "0814bdb627b0b5ba686b670f3fef57f50e5e6702c6be728cddc74ad14027e4fd",
+    "sha256": "e84fd017d61b0453a7327ff7bd6801f6cc05db2028dde913f05ba82400c3933b",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63883 byte shell and the application JavaScript (4043909 bytes) lives in 85 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 63841 byte shell and the application JavaScript (4044020 bytes) lives in 85 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "files": null,
     "present": false,
