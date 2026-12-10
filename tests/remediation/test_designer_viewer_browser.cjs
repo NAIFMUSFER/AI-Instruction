@@ -4,7 +4,7 @@
 // the owner asked for walking and VR/AR). A small model is exported in the page with
 // a roof and a camera named the way the warehouse session named its aisle camera.
 // AR and VR buttons appear only where the browser offers them (Safari Quick Look,
-// WebXR), so headless Chromium shows neither.
+// WebXR), so headless Chromium shows neither; the last case stubs the browser's answers.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const PW=require('../../tools/pw_chromium.js');
 const ROOT=path.resolve(__dirname,'../..'),PUB=path.join(ROOT,'public');
@@ -287,4 +287,61 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   assert.deepEqual(errors,[],'no page errors');
   await phoneContext.close();
   console.log('PASS: closing the designer viewer gives its WebGL context back (audit UX3D-13)');
+
+  // Audit TC-09: AR and VR are offered only where the browser says it opens them, and
+  // headless Chromium opens neither. Here the browser's answers are stubbed before the
+  // page loads: WebXR's isSessionSupported(mode), and Safari's rel="ar" (Quick Look).
+  const AR='ضعه أمامك (AR)',VR='نظارة الواقع الافتراضي (VR)',QUICK_LOOK='شاهده في مكانك (AR)';
+  const offered=async(browserSays)=>{
+    const xr=await context.newPage();xr.on('pageerror',error=>errors.push(error.message));
+    await xr.route('**/*',route=>{
+      const url=new URL(route.request().url());if(url.hostname!=='designer.test')return route.abort();
+      if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
+      let file=path.resolve(PUB,'.'+url.pathname);
+      if(url.pathname.startsWith('/vendor/three@0.160.0/'))file=path.join(ROOT,'node_modules','three',url.pathname.slice('/vendor/three@0.160.0/'.length));
+      if(!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
+      return route.fulfill({contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file)});
+    });
+    await xr.addInitScript(says=>{
+      if(says.quickLook){const supports=DOMTokenList.prototype.supports;DOMTokenList.prototype.supports=function(token){return token==='ar'||supports.call(this,token);};}
+      const answer={'immersive-ar':says.ar,'immersive-vr':says.vr};
+      Object.defineProperty(navigator,'xr',{configurable:true,value:says.webxr?{
+        isSessionSupported:mode=>answer[mode]==='refuse'?Promise.reject(new DOMException('no answer','SecurityError')):Promise.resolve(answer[mode]===true),
+        requestSession:mode=>{window.asked=(window.asked||[]).concat(mode);return Promise.reject(new DOMException('no device','NotSupportedError'));}}:undefined});
+    },browserSays);
+    await xr.goto('https://designer.test/');
+    const buttons=await xr.evaluate(async()=>{
+      const THREE=await import('three');const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+      const scene=new THREE.Scene(),slab=new THREE.Mesh(new THREE.BoxGeometry(12,.2,10),new THREE.MeshStandardMaterial({color:0x99aabb}));slab.name='SLAB';scene.add(slab);
+      const {showDesignerModel}=await import('/app/ui/approved-viewer.mjs');
+      window.dispose=await showDesignerModel(document.getElementById('host'),new Uint8Array(await new GLTFExporter().parseAsync(scene,{binary:true})),{onFailure:message=>{window.failure=message;}});
+      await new Promise(r=>setTimeout(r,100));
+      return document.getElementById('host').acsDesignerViewer.inspect().buttons;
+    });
+    return {xr,offers:buttons.filter(b=>[AR,VR,QUICK_LOOK].includes(b))};
+  };
+  for(const [says,expected,label] of [
+    [{webxr:true,ar:true,vr:false},[AR],'a phone with WebXR AR (Android, ARCore)'],
+    [{webxr:true,ar:false,vr:true},[VR],'a VR headset'],
+    [{webxr:true,ar:true,vr:true},[AR,VR],'a headset with passthrough AR'],
+    [{webxr:true,ar:false,vr:false},[],'WebXR that opens neither'],
+    [{webxr:true,ar:'refuse',vr:'refuse'},[],'WebXR that will not answer'],
+    [{webxr:false,quickLook:true},[QUICK_LOOK],'an iPhone (Quick Look)'],
+    [{webxr:false},[],'neither WebXR nor Quick Look']]){
+    const {xr,offers}=await offered(says);
+    assert.deepEqual([...offers].sort(),[...expected].sort(),label+' is offered '+JSON.stringify(expected)+', not '+JSON.stringify(offers));
+    if(says.ar===true&&!says.vr){
+      // The browser offered AR, then refuses the session: the page says so and leaves nothing on screen.
+      // SLC-11: the first AR start of a visit shows the notice; «ابدأ» starts the session.
+      await xr.click('text='+AR);
+      await xr.locator('.cw-xr-care button',{hasText:'ابدأ'}).click();
+      await xr.waitForFunction(()=>window.failure);
+      assert.deepEqual(await xr.evaluate(()=>window.asked),['immersive-ar']);
+      assert.equal(await xr.evaluate(()=>window.failure),'تعذّر بدء الواقع المعزز على هذا الجهاز. يمكنك مشاهدة المجسّم هنا أو تنزيله من ملفات التصميم.');
+      assert.equal(await xr.locator('.acs-xr-exit').count(),0,'the exit button of a session that did not start is removed');
+    }
+    await xr.evaluate(()=>window.dispose());await xr.close();
+  }
+  assert.deepEqual(errors,[],'no page errors');
+  console.log('PASS: AR and VR are offered as the browser answers (WebXR AR, VR, both, neither, no answer; Quick Look), and a refused session is told (audit TC-09)');
 }catch(error){console.error(error);process.exitCode=1;}finally{await browser?.close();}})();

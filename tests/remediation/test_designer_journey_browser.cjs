@@ -388,6 +388,38 @@ async function journey(page,width,actions){
  // Launch test 2026-12-06 (L3-15): two sets of files (these, and the approved ones of step ٤) and
  // nothing said which is the reference. This one says the approved set is.
  assert.equal(await page.locator('#cwDesignFilesRef').textContent(),'المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة ٤، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.');
+ // Audit V-04 (the browser half of V-02): the files cannot be fetched. The card says they
+ // are kept and offers «إعادة المحاولة»; a press while the server still refuses asks once
+ // and offers it again; a press once it answers lists the files.
+ {
+  let refuse=true,asked=0;
+  const refuseFiles=async route=>{
+   const request=route.request();
+   if(request.method()!=='POST'||request.postDataJSON()?.action!=='designer_files')return route.fallback();
+   asked++;
+   const url=new URL(request.url()),response=await route.fetch({url:BACKEND+url.pathname+url.search});
+   if(!refuse)return route.fulfill({response});
+   return route.fulfill({response,status:503,body:JSON.stringify({ok:false,error:{code:'ACS_STORAGE_UNAVAILABLE',message:'synthetic outage'}})});
+  };
+  const askedReaches=async n=>{for(const until=Date.now()+20000;asked<n;await delay(100))assert.ok(Date.now()<until,'designer_files asked '+asked+' times, not '+n);};
+  await page.route('**/workspace',refuseFiles);
+  try{
+   await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
+   const retry=page.locator('#cwDesignFileList button[data-retry="design-files"]');
+   await retry.waitFor({state:'visible'});
+   assert.equal(await retry.textContent(),'إعادة المحاولة');
+   assert.equal(await page.locator('#cwDesignFileList > p').textContent(),'تعذّر جلب ملفات التصميم الآن. ملفاتك محفوظة؛ اضغط «إعادة المحاولة».');
+   assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),['إعادة المحاولة'],'no file is offered while they cannot be fetched');
+   const first=asked;await retry.click();await askedReaches(first+1);
+   await page.waitForFunction(()=>{const b=document.querySelector('#cwDesignFileList button[data-retry="design-files"]');return b&&!b.disabled;});
+   assert.equal(asked,first+1,'one press asks once');
+   refuse=false;await retry.click();await askedReaches(first+2);
+   await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList > button').length>=8);
+   assert.equal(await retry.count(),0,'the retry goes once the files show');
+   assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),
+    ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع ١','منظور ١','بديل: مخطط الدور الأرضي (صورة)'],'the same files as before the outage');
+  }finally{await page.unroute('**/workspace',refuseFiles);}
+ }
  if(width===393&&SHOTS){
   await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();
   fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-files-393.png')});
