@@ -74,7 +74,7 @@ concurrency:
 jobs:
   guest-model:
     name: ${{ matrix.brief }} at ${{ matrix.width }}px
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.brief == 'riyadh-20x25' && 60 || 32 }}
     strategy:
       fail-fast: false
