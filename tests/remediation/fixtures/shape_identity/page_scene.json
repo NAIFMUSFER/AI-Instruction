@@ -1,0 +1,62 @@
+{
+ "schema": "acs.shape-byte-identity-page/1",
+ "note": "sha256 of the page scene of plans without room features; see tests/remediation/test_shape_byte_identity.mjs.",
+ "outputs": {
+  "owner_villa": {
+   "page_rooms": "d57b98a3daf2d3fca13571b5cece2f8fb74601d85b0655d78ef70af04fd7813c",
+   "room_cards": "84ab3df539e1e4b770f74db7f8d63573bcf1b8b4ab1e75d1f61437f1026126cb"
+  },
+  "villa_unequal_elevation": {
+   "page_rooms": "7eb52d4fc1ac1dc4508235eb9ef5efd059a6faa259943445fc1181be5633209b",
+   "room_cards": "eef4b12bec7152039b460ccae326598a0290778630979684ee27e128d3e0607b"
+  },
+  "villa_carport": {
+   "page_rooms": "41ad75d01c6b4e2a302fe13fd406f96ba0a41edb6fed9a62ab772bcb1ac7fe8c",
+   "room_cards": "2a994552e16bfcca3d07005cecbb94953866a3f6b2da4f7a2474b880dc40750e"
+  },
+  "warehouse_docks": {
+   "page_rooms": "57ce46673b25b679834e46346e9d83c3ab8bdc61ed7569c4555370b2c48d8b21",
+   "room_cards": "9e1e6d64594f85fdc3aa55aa3dfb2a4dc467ef09a72fbf906de66ea488bdd7f4"
+  },
+  "villa_v3": {
+   "page_rooms": "26cc06f61e8c6569e11e522f665ddbf4230ee967932194e11c9f77ddab77091b",
+   "room_cards": "0f5c548f135c6e89f061cd2541dc389e2020d3e55135912f5c48786f646cdba0"
+  },
+  "clinic_v1": {
+   "page_rooms": "b71d608d9f7aa0f190bafa00020997ea6f9ce07f10976b4b5afb75f49ab5b025",
+   "room_cards": "db55ceebf679e623ad0991dfe5b0f5ba41b0a8b0312185c08e93d7a0c44331c7"
+  },
+  "warehouse_v1": {
+   "page_rooms": "d0ba5acb5185e5599cc4078489ab68220c59ecbe0d09832af6854cace542b28b",
+   "room_cards": "260d8fc36e9c36fa006b06d0b7b58fb9fd77849e13267f620c03b0d49b0d11a3"
+  },
+  "entrance_door_job": {
+   "page_rooms": "161356eee9956c89df5f328f6ecc2d88f27185296ca6590f3367169d8253502b",
+   "room_cards": "8366057077937c2bbf6b4b4cff0119f44f7197abfe758a77b9d268ff05933cae"
+  },
+  "villa_cut_off_bedroom": {
+   "page_rooms": "cea4b290e42b94c29af3822f55013c5d62beffac541c4e47b455b35647b861ac",
+   "room_cards": "0625c349f64381b345bfab92fbc0726189c45b9257f950f810caf932d22abbcc"
+  },
+  "plate_irregular": {
+   "page_rooms": "4cc057e4023dd68868456287fc87eff7964a1814cb5ca0e65a442f10a2b59058",
+   "room_cards": "bf2e2f94c3888727ecb14b0816af822791faaaf3325afe4a79a21bba7648485d"
+  },
+  "plate_l_shaped": {
+   "page_rooms": "f44651804f14f00795f51d7875658e0e23df2f1d38dd9fcf4454c4f651be232c",
+   "room_cards": "cc174773b4f50ae6a240ffe1b275e4466a82508380ecd619a0995b08d33d60ee"
+  },
+  "designer_villa_pilot": {
+   "page_rooms": "9ccf4fd413e2225a20d95f1f3d03a3133e622edff9c39967aa920d6da9ba2ffc",
+   "room_cards": "86c5722ff2e81d01a3188c5dfeec796312384b48c09b9085494d58d714559248"
+  },
+  "designer_baiti_warehouse": {
+   "page_rooms": "5a21827b87d4c34c19f44d8a416c154907a7903f108534e0b5983d2614efcc10",
+   "room_cards": "7a3230405f4e1836213d3ebe8176158b02039bc216c4288a41e006080f7b87b1"
+  },
+  "designer_light_well_flats": {
+   "page_rooms": "d97109672073e149437939ade11730a7330f25375fc7b38429d544a8cb7ff526",
+   "room_cards": "f9de4669e46c72f9c9be572a8918527fc2056aa4888ab48386f90822a91c1188"
+  }
+ }
+}
