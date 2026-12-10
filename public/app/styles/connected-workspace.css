@@ -518,6 +518,11 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-downloads-title{margin:18px 0 0}
 #designWorkspace .cw-final > .cw-downloads-ref{margin:6px 0 0;max-width:640px;font-size:14.5px}
 #designWorkspace .cw-downloads{margin-top:8px}
+/* B1: what the review did not check for this building type, in grey. */
+#designWorkspace .cw-type-scope{margin:16px 0;padding:12px 16px;border:1px solid var(--cw-line);border-radius:12px;background:var(--cw-surface-2);color:var(--cw-muted)}
+#designWorkspace .cw-type-scope h3{margin:0 0 4px;font-size:16px;color:var(--cw-text)}
+#designWorkspace .cw-type-scope p{margin:0 0 6px}
+#designWorkspace .cw-type-scope ul{margin:0;padding-inline-start:20px}
 #designWorkspace .cw-export-level{margin-top:8px;max-width:360px}
 #designWorkspace .cw-export-level select{width:100%}
 #designWorkspace .cw-downloads button{flex:1 1 160px}
@@ -597,7 +602,7 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 /* A tapped room showed a large black focus box over its name: the room keeps no
    box, and keyboard focus is a thin accent line on the room's own outline. */
 #designWorkspace #cwPlan .cw-room:focus,#designWorkspace #cwPlan .cw-room:focus-visible{outline:none}
-#designWorkspace #cwPlan .cw-room:focus-visible rect{stroke:var(--cw-accent);stroke-width:.12;stroke-dasharray:.3 .15}
+#designWorkspace #cwPlan .cw-room:focus-visible :is(rect,path){stroke:var(--cw-accent);stroke-width:.12;stroke-dasharray:.3 .15}
 /* The designer's report, read on the page. */
 #designWorkspace .cw-report{margin-top:14px;padding:14px;border:1px solid var(--cw-line);border-radius:12px;background:var(--cw-surface-2)}
 #designWorkspace .cw-report-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
