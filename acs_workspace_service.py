@@ -416,7 +416,10 @@ def view(store, project_id, actor_id, revision_id=None):
                    "openings":openings,
                    "planning_assumptions":assumptions,
                    "requirements": rows,
-                   "review_findings": findings})
+                   "review_findings": findings,
+                   # B6: what ACS did not do from his request, in his words, pinned on the
+                   # result card (a shape drawn straight, an element not drawn yet).
+                   "not_done": BRIEF.not_done(rows)})
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary
@@ -722,7 +725,6 @@ def stated_sizes_text(requirements):
 
 
 ENTRANCE_METRIC = "stated_entrance_side"
-SHAPE_METRIC = "stated_shape"
 
 
 def stated_rows(command):
@@ -736,7 +738,9 @@ def stated_rows(command):
     Every curved or angled shape the brief states («مجلس بواجهة نصف دائرية»، «أرض مثلثة»)
     is a row too (acs_brief_check._shapes), for every building type and a plan read from
     a file alike: ACS draws it with straight walls, and the review says so in a note that
-    does not block approval. A row the page sends for the same words is kept as it is."""
+    does not block approval. So is every element ACS does not draw yet («قبة»، «سقف جملون»،
+    «دبل هايت», acs_brief_check._features, B6). A row the page sends for the same words is
+    kept as it is."""
     requirements = stated_size_rows(command)
     brief = command.get("brief")
     if not isinstance(brief, str):
@@ -746,14 +750,14 @@ def stated_rows(command):
     entrances = not command.get("source_id") and U._is_residential(U.detect_type(brief))
     have = {r.get("role") or "main" for r in requirements if isinstance(r, dict) and r.get("metric") == ENTRANCE_METRIC}
     shapes = {BC.plain(str(r.get("label") or "")) for r in requirements
-              if isinstance(r, dict) and r.get("metric") == SHAPE_METRIC}
+              if isinstance(r, dict) and r.get("metric") in BC.NOT_DONE_METRICS}
     ids = {r.get("id") for r in requirements if isinstance(r, dict)}
     added = []
     for row in BC.extract(brief, requirements):
         if row.get("metric") == ENTRANCE_METRIC:
             if not entrances or row.get("role") in have:
                 continue
-        elif row.get("metric") != SHAPE_METRIC or BC.plain(row["label"]) in shapes:
+        elif row.get("metric") not in BC.NOT_DONE_METRICS or BC.plain(row["label"]) in shapes:
             continue
         rid = row["id"]
         while rid in ids:

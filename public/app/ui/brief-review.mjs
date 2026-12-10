@@ -1,4 +1,4 @@
-import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SHAPE_METRIC,SIZE_METRIC,SIZE_LABELS,sizeKinds,sizeText} from '../core/brief-program.mjs';
+import {analyzeBrief,asciiNumberText,buildBriefProgram,buildStatedProgram,ENTRANCE_METRIC,FEATURE_METRIC,metricLabels,normalizeNumberText,requirementKey,requirementLabel,SHAPE_METRIC,SIZE_METRIC,SIZE_LABELS,sizeKinds,sizeText} from '../core/brief-program.mjs';
 import {requirementMetrics} from '../generated/requirement-metrics.mjs';
 
 // What a requirement row may name, by building type (launch test round 4, L4-6).
@@ -331,7 +331,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       const p=buildBriefProgram(input());
       for(const r of p.requirements){
         const card=el('div',null,sources,'cw-brief-source');
-        el('strong',requirementLabel(r)+' · '+(r.metric===SIZE_METRIC?sizeText(r)+' م'+(r.basis==='centreline'?'':' صافيًا'):r.metric===ENTRANCE_METRIC||r.metric===SHAPE_METRIC?r.shown:r.expected),card);
+        el('strong',requirementLabel(r)+' · '+(r.metric===SIZE_METRIC?sizeText(r)+' م'+(r.basis==='centreline'?'':' صافيًا'):r.metric===ENTRANCE_METRIC||r.metric===SHAPE_METRIC||r.metric===FEATURE_METRIC?r.shown:r.expected),card);
         el('p',(r.source_id==='brief:form'?'إدخال منك':r.source==='inferred'?'تفسير للأبعاد يحتاج تأكيدك':'مذكور في الوصف')+' — «'+r.evidence+'»',card);
       }
     }catch(e){if($('cwBrief').value.trim()&&!asked.has(e.metric))items.push(e.message);}

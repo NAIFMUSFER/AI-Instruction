@@ -321,6 +321,13 @@
       "brief_supported": false,
       "checked_by": "acs_brief_check"
     },
+    "stated_unsupported": {
+      "unit": "feature",
+      "operator": "equal",
+      "label_ar": "عنصر يذكره الوصف لا يرسمه ACS بعد",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check"
+    },
     "stated_none": {
       "unit": "count",
       "operator": "equal",

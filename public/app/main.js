@@ -19,6 +19,8 @@ import './core/chat-target.mjs';
    loads it with import() when 3D is opened, so a failed load of three cannot stop
    sign-in, 2D review, approval or file export (tools/frontend_viewer.txt). */
 import './generated/requirement-metrics.mjs';
+/* What ACS does not draw yet, as the server reads it (B6, acs_brief_check.UNSUPPORTED_WORDS). */
+import './generated/unsupported-words.mjs';
 import './core/brief-program.mjs';
 import './core/residential-program.mjs';
 import './core/plot-rules.mjs';

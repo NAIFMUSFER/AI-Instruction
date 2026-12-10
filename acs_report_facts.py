@@ -1009,6 +1009,23 @@ def _notes(n):
     return ("%d ملاحظات" if 3 <= n <= 10 else "%d ملاحظة") % n
 
 
+NOT_DONE_TITLE = "ما لم ينفّذه ACS من طلبك بعد"
+
+
+def not_done_markdown(items):
+    """report.md's section on what ACS did not do from the owner's request, each in his
+    own words with what was drawn instead (B6): [{"label", "shown"}] as
+    acs_brief_check.not_done gives it; "" when there is none."""
+    rows = [i for i in items or () if isinstance(i, dict) and str(i.get("label") or "").strip()
+            and str(i.get("shown") or "").strip()]
+    if not rows:
+        return ""
+    lines = ["## " + NOT_DONE_TITLE, "",
+             "ذكرتَ في وصفك ما لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من اعتماد التصميم:", ""]
+    lines += ["- «%s»: %s" % (str(i["label"]).strip(), str(i["shown"]).strip()) for i in rows]
+    return "\n".join(lines + [""])
+
+
 def checks_markdown(summary):
     """The «الفحوص» section ACS puts at the top of the report (Arabic markdown)."""
     if not isinstance(summary, dict):

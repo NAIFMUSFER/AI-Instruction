@@ -309,14 +309,36 @@ async function journey(page,width,actions){
  assert.equal((await sessions()).length,before,'cancelling the confirmation opens no session');
  assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
  // A curved or angled shape (stage 1) is drawn with straight walls and never holds the
- // design back: the confirmation names it apart from what the design must meet.
- await page.locator('#cwBrief').fill(BRIEF+'، ومجلس بواجهة نصف دائرية');
+ // design back: the confirmation names it apart from what the design must meet. B6: so is
+ // an element ACS does not draw yet («سقف جملون»), each in his words, with a way back to
+ // his description before anything starts.
+ await page.locator('#cwBrief').fill(BRIEF+'، ومجلس بواجهة نصف دائرية وسقف جملون');
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
- assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')),'not among what must be met');
- assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا. وما طلبته بشكل منحنٍ أو مائل («مجلس بواجهة نصف دائرية») يُرسم حاليًا بجدران مستقيمة، ولا يمنع ذلك الاعتماد.');
+ assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')||t.includes('جملون')),'not among what must be met');
+ assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
+ assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:');
+ assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),
+  ['«مجلس بواجهة نصف دائرية»: يُرسم بجدران مستقيمة — الشكل المنحني أو المائل غير مدعوم بعد',
+   '«سقف جملون»: يُرسم السقف مستويًا — السقف المائل أو الجملون غير مدعوم بعد']);
+ assert.equal(await page.locator('#cwEditRequest').isVisible(),true,'he can go back and change his request');
+ if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwPaidConfirm').screenshot({path:path.join(SHOTS,'not-done-confirm-393.png')});}
  await page.locator('#cwCancelGenerate').click();
  assert.equal((await sessions()).length,before,'cancelling it opens no session either');
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ await page.locator('#cwEditRequest').click();
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false);
+ assert.equal(await page.locator('[data-step-panel="1"]').isVisible(),true,'«تعديل الطلب» goes back to his description');
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief','at the description');
+ assert.equal((await sessions()).length,before,'and starts nothing');
+ // A description with nothing ACS cannot draw: no such list, no edit button.
+ await page.locator('#cwBrief').fill(BRIEF);
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwPaidConfirmNotDone').isVisible(),false);
+ assert.equal(await page.locator('#cwEditRequest').isVisible(),false);
+ await page.locator('#cwCancelGenerate').click();
  await page.locator('#cwBrief').fill(BRIEF);
  await page.evaluate(()=>{
   window.__phases=[];const node=document.querySelector('#cwJobProgress');
