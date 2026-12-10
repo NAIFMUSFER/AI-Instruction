@@ -384,7 +384,7 @@ function showErrorState(res, onRetry, onLocal){
   const st=T.resolveErrorState(res||{});
   const box=$('reportBox');
   const rid=st.request_id||'';
-  const wait=st.retry_after?(' — أعِد المحاولة بعد '+st.retry_after+' ثانية / retry after '
+  const wait=st.retry_after?(' — أعِد المحاولة بعد '+T.waitText(st.retry_after)+' / retry after '
     +st.retry_after+'s'):'';
   if(box){
     box.className='report open';

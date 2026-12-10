@@ -747,7 +747,7 @@ def generation_command(command):
     if out.get("option") not in OPTIONS:
         raise PlanError("INVALID_OPTION", "اختر البديل A أو B أو C.")
     if type(out.get("max_provider_calls")) is not int or not 1 <= out["max_provider_calls"] <= 12:
-        raise PlanError("INVALID_BUDGET", "اختر سقف استدعاءات من 1 إلى 12.")
+        raise PlanError("INVALID_BUDGET", "اختر حدًّا من 1 إلى 12.")
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")

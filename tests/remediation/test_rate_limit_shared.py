@@ -171,7 +171,8 @@ class RestartAndInstances(unittest.TestCase):
                    for n, a in enumerate(actors)]
         self.assertEqual([r["allowed"] for r in results], [True] * 5 + [False])
         self.assertEqual(results[-1]["scope"], RL.SCOPE_GLOBAL_DAY)
-        self.assertEqual(results[-1]["message"], RL.MSG_GLOBAL)
+        # Audit AR-10: the service's day, with the wait of its sliding window.
+        self.assertEqual(results[-1]["message"], RL.global_message(results[-1]["retry_after"]))
         self.assertEqual(db.count("global_day", "ALL"), 5)
 
 
@@ -409,7 +410,8 @@ class Wire(unittest.TestCase):
         d = lim.check("actor:" + ACTOR, "gen", now=HOUR0, store=supabase(transport))
         self.assertEqual((d["allowed"], d["code"], d["scope"], d["retry_after"]),
                          (False, RL.ACS_RATE_LIMITED, RL.SCOPE_GEN_DAY, 7200))
-        self.assertEqual(d["message"], "تجاوزت 25 عملية توليد اليوم. أعِد المحاولة غداً.")
+        # Audit AR-06: counted as Arabic counts, with the wait of the sliding day.
+        self.assertEqual(d["message"], "بلغت حد التوليد خلال 24 ساعة (25 عملية). أعِد المحاولة بعد ساعتين.")
         self.assertNotIn("degraded", d)
 
     def test_health_after_the_migration(self):
@@ -427,14 +429,15 @@ class Wire(unittest.TestCase):
         self.assertEqual((h["backend"], h["distributed"]), ("memory", False))
         self.assertEqual(h["production_invariant"]["state"], RL.INVARIANT_SINGLE)
 
-    def test_the_messages_of_the_process_check_are_unchanged(self):
+    def test_the_messages_of_the_process_check_count_in_arabic(self):
         lim = limiter(dict(RL.DEFAULT_LIMITS, gen_hour=1, edit_hour=1))
         lim.check("1.1.1.1", "gen", now=HOUR0)
         lim.check("1.1.1.1", "edit", now=HOUR0)
         gen = lim.check("1.1.1.1", "gen", now=HOUR0 + 60)
         edit = lim.check("1.1.1.1", "edit", now=HOUR0 + 60)
-        self.assertEqual(gen["message"], "تجاوزت 1 عمليات توليد في الساعة. أعِد المحاولة بعد 59 دقيقة.")
-        self.assertEqual(edit["message"], "تجاوزت حدّ التعديلات في الساعة. أعِد المحاولة بعد 59 دقيقة.")
+        # Audit AR-06: «1 عمليات» was said for one generation.
+        self.assertEqual(gen["message"], "بلغت حد التوليد في الساعة (عملية واحدة). أعِد المحاولة بعد 59 دقيقة.")
+        self.assertEqual(edit["message"], "بلغت حد التعديلات في الساعة. أعِد المحاولة بعد 59 دقيقة.")
 
 
 if __name__ == "__main__":

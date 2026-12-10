@@ -542,7 +542,7 @@ const englishServerMessages={
   OPTION_TYPOLOGY_UNKNOWN:'مقارنة مؤشرات النسخ غير متاحة لهذا المشروع لأن نوع المبنى غير مسجّل في نسخه المحفوظة.',
   OPTION_TYPOLOGY_MISMATCH:'لا يمكن مقارنة نسختين لنوعي مبنى مختلفين.',
   ROOM_NOT_FOUND:'الفراغ المحدد غير موجود في هذه النسخة. افتح آخر نسخة ثم أعد الاختيار.',
-  LOCK_CONTEXT_CHANGED:'هذا التعديل يغيّر سياق فراغ مقفل. فكّ القفل أولًا ثم أعد المحاولة.',
+  LOCK_CONTEXT_CHANGED:'هذا التعديل يمس غرفة أو دورًا فيه عنصر مقفل. فكّ القفل أولًا ثم أعد المحاولة.',
 };
 function ownerMessage(code,message,fallback){
   if(typeof message==='string'&&message.trim()&&hasArabic(message))return message;

@@ -372,7 +372,8 @@ chk('(d) the global daily cap refuses the 4th request server-wide',
     str([s['allowed'] for s in seq]))
 chk('the global refusal names the global scope and the Arabic message',
     seq[3]['scope'] == RL.SCOPE_GLOBAL_DAY
-    and 'سقفه اليومي' in seq[3]['message'], str(seq[3]))
+    and 'حدّها اليومي لجميع المستخدمين' in seq[3]['message']
+    and 'نسخة' not in seq[3]['message'], str(seq[3]))
 chk('the global Retry-After is bounded by the day window',
     0 < seq[3]['retry_after'] <= RL.WINDOW_DAY, str(seq[3]['retry_after']))
 

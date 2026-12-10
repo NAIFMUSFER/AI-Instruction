@@ -589,6 +589,17 @@ const netMap={
   NOT_CONFIGURED:'PROVIDER_UNAVAILABLE', VALID_API_ERROR:'HTTP_5XX'
 };
 
+/* How long to wait, after «بعد», counted as Arabic counts (audit AR-06: «بعد 3540
+   ثانية»): seconds, then minutes, then hours; one and two have their own words, 3-10
+   the plural, 11 and more the singular, by the last two digits (acs_rate_limit.wait_text). */
+function waitText(seconds){
+  const s=Math.max(1,Math.ceil(Number(seconds)||0)),m=Math.ceil(s/60);
+  const [n,w]=s<60?[s,['ثانية واحدة','ثانيتين','ثوانٍ','ثانية']]:m<60?[m,['دقيقة واحدة','دقيقتين','دقائق','دقيقة']]
+    :[Math.ceil(m/60),['ساعة واحدة','ساعتين','ساعات','ساعة']];
+  const r=n%100;
+  return n===1?w[0]:n===2?w[1]:n+' '+(r>=3&&r<=10?w[2]:w[3]);
+}
+
 /* يحلّ نتيجة نداء واحدة إلى حالة مستخدم واحدة. لا يعيد null أبداً. */
 function resolveErrorState(res){
   const r=res||{};
@@ -1008,6 +1019,7 @@ return _deepFreeze({
   errorNetMap:netMap,
   operations:operations,
   resolveErrorState:resolveErrorState,
+  waitText:waitText,
   errorStateCoverage:errorStateCoverage,
   containsStackTrace:containsStackTrace,
   STACK_MARKERS:STACK_MARKERS,

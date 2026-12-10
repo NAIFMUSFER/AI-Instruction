@@ -498,9 +498,8 @@ function setModel(data){
   // 4 دور مشغول · 1 سطح غير مشغول»: counts of meshes and layers nobody building a home has a
   // use for, with nouns that did not agree with their numbers. It says what was built, in the
   // building's own words: «جاهز: 4 أدوار و8 شقق». Agreement: one and two have their own forms
-  // (دور واحد، دوران), 3–10 the plural, 11–99 the singular (دورًا), 100 and more the singular.
-  const arCount=(k,[one,two,few,many,manyAcc=many])=>{const r=k%100;
-    return k===1?one:k===2?two:r>=3&&r<=10?k+' '+few:r>=11?k+' '+manyAcc:k+' '+many;};
+  // (دور واحد، دوران), 3–10 the plural, 11–99 the singular (دورًا), 100 and more the singular
+  // (arCount, at the module's top so the other counts in this file use it: audit AR-06).
   const apartmentMeta=data?.meta?.acs_apartment,warehouseMeta=String(data?.meta?.type||'').toLowerCase()==='warehouse';
   const builtWhat=arCount(localCounts.occupied_levels,['دور واحد','دوران','أدوار','دور','دورًا'])+' و'
     +(apartmentMeta?.units_total>0?arCount(apartmentMeta.units_total,['شقة واحدة','شقتان','شقق','شقة'])
@@ -2696,11 +2695,14 @@ const ACS_CODE_HINT={
   ACS_UPSTREAM_RATE_LIMIT:'المحرّك مشغول — انتظر قليلاً ثم أعِد المحاولة.',
   ACS_UPSTREAM_NOT_CONFIGURED:'الخادم يعمل لكن بلا مفتاح محرّك — راجع إعدادات النشر.'
 };
+const ROOMS_AR=['غرفة واحدة','غرفتان','غرف','غرفة'];
+function arCount(k,[one,two,few,many,manyAcc=many]){const r=k%100;
+  return k===1?one:k===2?two:r>=3&&r<=10?k+' '+few:r>=11?k+' '+manyAcc:k+' '+many;}
 __ACS_SHARED.acsErrorPanel = function acsErrorPanel(res, onRetry, onLocal){
   const box=document.getElementById('reportBox'); if(!box) return;
   const rid=res.request_id||'';
   const code=res.code||res.status||'';
-  const wait=res.retry_after?(' — أعِد المحاولة بعد '+res.retry_after+' ثانية'):'';
+  const wait=res.retry_after?(' — أعِد المحاولة بعد '+arCount(Math.ceil(res.retry_after/60),['دقيقة واحدة','دقيقتين','دقائق','دقيقة'])):'';
   box.className='report open';
   box.innerHTML=
     '<div class="acs-errbox">'
@@ -3675,7 +3677,7 @@ async function handleImport(f){
       const b=parseDescription(txt, meta.W||W, meta.D||D, meta.nF||nF);
       const nR=b.floors.typical.rooms.length;
       if(nR>=3){ setModel(b);
-        info.textContent='✓ تولّد من نص الـPDF — '+nR+' غرفة · أرض '+(meta.W||W)+'×'+(meta.D||D)+' · '+(meta.nF||nF)+' أدوار'; }
+        info.textContent='✓ تولّد من نص الـPDF — '+arCount(nR,ROOMS_AR)+' · أرض '+(meta.W||W)+'×'+(meta.D||D)+' · '+arCount(meta.nF||nF,['دور واحد','دوران','أدوار','دور']); }
       else {
         // مخطط مصوّر بلا نص: اقرأه بالرؤية دائماً — لا نطلب من العميل رسمه يدوياً
         if(llm){
@@ -3737,7 +3739,7 @@ trCanvas.addEventListener('mousemove',e=>{ if(!trStart)return; const [x,y]=trPos
 addEventListener('mouseup',e=>{ if(!trStart)return; const [x,y]=trPos(e);
   const rx=Math.min(trStart[0],x),ry=Math.min(trStart[1],y),rw=Math.abs(x-trStart[0]),rh=Math.abs(y-trStart[1]);
   trStart=null; if(rw>8&&rh>8){trRooms.push({x:rx,y:ry,w:rw,h:rh}); drawTracer(); updTrCount();} });
-function updTrCount(){document.getElementById('trCount').textContent=trRooms.length+' غرفة';}
+function updTrCount(){document.getElementById('trCount').textContent=arCount(trRooms.length,ROOMS_AR);}
 document.getElementById('trUndo').onclick=()=>{trRooms.pop();drawTracer();updTrCount();};
 document.getElementById('trClear').onclick=()=>{trRooms=[];drawTracer();updTrCount();};
 document.getElementById('trClose').onclick=()=>{document.getElementById('tracer').style.display='none';};

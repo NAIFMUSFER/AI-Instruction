@@ -837,7 +837,45 @@ def client_identity(headers, peer_ip, env=None):
 KIND_GEN = "gen"
 KIND_EDIT = "edit"
 
-MSG_GLOBAL = ("بلغ الخادم سقفه اليومي. حاول غداً أو شغّل نسخة خاصة بك.")
+# Audit AR-10: the platform's day is no one visitor's doing, and there is no copy of
+# the service for a visitor to run: the refusal says so and how long to wait.
+_GLOBAL_WHY = "بلغت الخدمة حدّها اليومي لجميع المستخدمين، وليس ذلك بسبب استخدامك. "
+MSG_GLOBAL = _GLOBAL_WHY + "أعِد المحاولة لاحقًا."
+
+
+def count_text(n, one, two, few, many):
+    """«n things» counted as Arabic counts them (audit AR-06: «1 عمليات», «59
+    دقيقة» were said for every number): one and two are whole words, 3 to 10
+    take the plural, 11 and more the singular, by the last two digits (103
+    دقائق، 115 دقيقة); the same rule as minutesText in the workspace page."""
+    n = int(n)
+    if n == 1:
+        return one
+    if n == 2:
+        return two
+    return "%d %s" % (n, few if 3 <= n % 100 <= 10 else many)
+
+
+def wait_text(seconds):
+    """How long to wait, after «بعد»: minutes under the hour, then hours."""
+    minutes = max(1, math.ceil(max(0, int(seconds or 0)) / 60))
+    if minutes < 60:
+        return count_text(minutes, "دقيقة واحدة", "دقيقتين", "دقائق", "دقيقة")
+    return count_text(math.ceil(minutes / 60), "ساعة واحدة", "ساعتين", "ساعات", "ساعة")
+
+
+def global_message(wait):
+    return _GLOBAL_WHY + "أعِد المحاولة بعد %s." % wait_text(wait) if wait else MSG_GLOBAL
+
+
+def refusal_message(decision):
+    """The words for a refusal of check(): the limiter's own, made from its scope
+    and wait, for every caller (the workspace said «تجاوزت حد التوليد» for edits
+    and reads too, with no wait)."""
+    message = decision.get("message") if isinstance(decision, dict) else None
+    if isinstance(message, str) and message.strip():
+        return message
+    return global_message(0)
 MSG_BACKEND_CLOSED = ("خدمة حدّ الطلبات غير متاحة مؤقتاً. أعِد المحاولة بعد "
                       "قليل.")
 MSG_EVICTED = ("تعذّر التحقّق من حصّتك بسبب ضغط على الخادم. أعِد المحاولة "
@@ -1028,16 +1066,19 @@ class RateLimiter(object):
 
     def _message(self, scope, wait):
         """نصّ الرفض للزائر — واحد للعدّ داخل العملية وللعدّ المشترك."""
+        # The windows slide (WINDOW_HOUR, WINDOW_DAY): the wait is when the
+        # oldest counted request leaves it, not midnight.
+        times = ("عملية واحدة", "عمليتان", "عمليات", "عملية")
         if scope == SCOPE_GEN_HOUR:
-            return ("تجاوزت %d عمليات توليد في الساعة. أعِد المحاولة بعد "
-                    "%d دقيقة." % (self.limits["gen_hour"], max(1, wait // 60)))
+            return ("بلغت حد التوليد في الساعة (%s). أعِد المحاولة بعد %s."
+                    % (count_text(self.limits["gen_hour"], *times), wait_text(wait)))
         if scope == SCOPE_GEN_DAY:
-            return ("تجاوزت %d عملية توليد اليوم. أعِد المحاولة غداً."
-                    % self.limits["gen_day"])
+            return ("بلغت حد التوليد خلال 24 ساعة (%s). أعِد المحاولة بعد %s."
+                    % (count_text(self.limits["gen_day"], *times), wait_text(wait)))
         if scope == SCOPE_EDIT_HOUR:
-            return ("تجاوزت حدّ التعديلات في الساعة. أعِد المحاولة بعد "
-                    "%d دقيقة." % max(1, wait // 60))
-        return MSG_GLOBAL
+            return ("بلغت حد التعديلات في الساعة. أعِد المحاولة بعد %s."
+                    % wait_text(wait))
+        return global_message(wait)
 
     def check(self, identity, kind=KIND_GEN, now=None, store=None):
         """القرار المُهيكل. `now` يُحقن للحتمية (اختبار بلا نوم).
@@ -1096,7 +1137,7 @@ class RateLimiter(object):
                                     now, consume=False)
             if not ok:
                 return self._decision(False, ACS_RATE_LIMITED, wait,
-                                      SCOPE_GLOBAL_DAY, MSG_GLOBAL)
+                                      SCOPE_GLOBAL_DAY, global_message(wait))
 
             # 2) حدود الزائر.
             if kind == KIND_GEN:
@@ -1128,7 +1169,7 @@ class RateLimiter(object):
                                     now, consume=consume)
             if not ok:
                 return self._decision(False, ACS_RATE_LIMITED, wait,
-                                      SCOPE_GLOBAL_DAY, MSG_GLOBAL)
+                                      SCOPE_GLOBAL_DAY, global_message(wait))
             return self._decision(True)
         except BackendOperationError as exc:
             return self._backend_failure(exc)

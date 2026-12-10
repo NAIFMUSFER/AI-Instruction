@@ -1790,7 +1790,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     canvas.removeEventListener('pointerdown',pointerDown);taps.destroy();roomCard.dispose();canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
   }
-  const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('فُقد سياق الرسوم. المخطط ثنائي الأبعاد متاح؛ استخدم إعادة محاولة 3D لاستعادة العرض.');};
+  const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('توقف العرض ثلاثي الأبعاد على هذا الجهاز. المخطط ثنائي الأبعاد متاح؛ اضغط «إعادة محاولة 3D» لاستعادة العرض.');};
   const contextRestored=()=>{lost=false;resize();};canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('webglcontextrestored',contextRestored);
   if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);resize();preset('exterior',false);useAO(tier.ao);
@@ -2771,7 +2771,7 @@ export async function showDesignerModel(container, bytes, options={}) {
     surfaces.dispose();releaseObject(scene);sky.dispose();scene.environment=null;scene.background=null;renderer.renderLists.dispose();renderer.dispose();
     if(container.contains(shell))shell.remove();
   }
-  const contextLost=event=>{event.preventDefault();dispose();options.onFailure?.('فُقد سياق الرسوم على هذا الجهاز. أعد فتح المجسّم أو نزّل الملف من ملفات التصميم.');};
+  const contextLost=event=>{event.preventDefault();dispose();options.onFailure?.('توقف العرض ثلاثي الأبعاد على هذا الجهاز. أعد فتح المجسّم أو نزّل الملف من ملفات التصميم.');};
   canvas.addEventListener('webglcontextlost',contextLost);
   if(!current()){dispose();return()=>{};}
   // The water and AO only run while the viewer is on screen.

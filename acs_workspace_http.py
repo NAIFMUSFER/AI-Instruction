@@ -99,8 +99,8 @@ def _actor_hour(actor_id, kind, now=None):
     allowed, wait, _ = _ACTOR_WINDOWS.hit(kind + ":" + str(actor_id), limit, 3600,
                                           time.time() if now is None else now)
     if not allowed:
-        raise E.AcsApiError(E.ACS_RATE_LIMITED, "بلغت حد %s في هذه الساعة. أعِد المحاولة بعد %d دقيقة."
-                            % (words, max(1, -(-int(wait) // 60))), retryable=True, retry_after=int(wait))
+        raise E.AcsApiError(E.ACS_RATE_LIMITED, "بلغت حد %s في هذه الساعة. أعِد المحاولة بعد %s."
+                            % (words, RL.wait_text(wait)), retryable=True, retry_after=int(wait))
 
 
 # An export runs in one of the generation runner's workers (acs_generation_job,
@@ -993,7 +993,7 @@ class WorkspaceMiddleware:
             if decision.get("degraded"):
                 raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
             if not decision.get("allowed"):
-                raise E.AcsApiError(E.ACS_RATE_LIMITED, "تجاوزت حد التوليد. حاول لاحقًا.", retryable=True,
+                raise E.AcsApiError(E.ACS_RATE_LIMITED, RL.refusal_message(decision), retryable=True,
                                     retry_after=decision.get("retry_after", 60))
             row = {"id": job_id, "project_id": project_id, "created_by": actor_id, "input_hash": fingerprint,
                    "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
@@ -1054,7 +1054,10 @@ class WorkspaceMiddleware:
         if decision.get("degraded"):
             raise PlanError("STORE_UNAVAILABLE", "تعذّر التحقق من حصة التوليد. حاول لاحقًا.")
         if not decision.get("allowed"):
-            raise E.AcsApiError(E.ACS_RATE_LIMITED, "تجاوزت حد التوليد. حاول لاحقًا.", retryable=True, retry_after=decision.get("retry_after", 60))
+            # Audit AR-10: the limiter's words name the limit that refused (an hour of
+            # generations, of edits, or the service's day) and the wait.
+            raise E.AcsApiError(E.ACS_RATE_LIMITED, RL.refusal_message(decision), retryable=True,
+                                retry_after=decision.get("retry_after", 60))
         row = {"id": job_id, "project_id": project_id, "created_by": actor_id,
                "input_hash": fingerprint, "expected_head": command.get("expected_head"),
                "worker_id": WORKER_ID, "state": "RUNNING",
@@ -1249,7 +1252,7 @@ class WorkspaceMiddleware:
                 # count against the same cap, so the resumed job may use them all.
                 extra = command.get("max_provider_calls")
                 if type(extra) is not int or not 1 <= extra <= MAX_PROVIDER_CALLS:
-                    raise PlanError("INVALID_BUDGET", "اختر سقف استدعاءات من 1 إلى 12.")
+                    raise PlanError("INVALID_BUDGET", "اختر حدًّا من 1 إلى 12.")
                 if _beyond_quick(old):
                     raise PlanError("INVALID_RESUME", BEYOND_QUICK_MESSAGE)
                 used = old.get("provider_calls") if type(old.get("provider_calls")) is int else 0

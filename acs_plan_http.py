@@ -175,7 +175,7 @@ PLAN_ERROR_ARABIC: dict[str, str] = {
     "INVALID_WORKSPACE": _STORE_DOWN,
     "LEVEL_NOT_FOUND": "الدور المطلوب غير موجود في هذه النسخة. اختر دورًا من القائمة.",
     "LOCK_COLLECTION_UNSUPPORTED": "لا يمكن قفل هذا النوع من العناصر.",
-    "LOCK_CONTEXT_CHANGED": "هذا التعديل يغيّر سياق فراغ مقفل. فكّ القفل أولًا ثم أعد المحاولة.",
+    "LOCK_CONTEXT_CHANGED": "هذا التعديل يمس غرفة أو دورًا فيه عنصر مقفل. فكّ القفل أولًا ثم أعد المحاولة.",
     "LOCK_MANIFEST_TAMPERED": _LOCKS_CHANGED,
     "LOCK_RECEIPT_CHANGED": _LOCKS_CHANGED,
     "LOCK_SOURCE_CHANGED": "هذه الأقفال من نسخة أخرى. افتح آخر نسخة ثم أعد اختيار الأقفال.",
