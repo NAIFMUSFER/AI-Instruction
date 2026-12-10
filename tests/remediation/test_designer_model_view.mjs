@@ -81,7 +81,7 @@ async function press({error,origin}){
     const host={hidden:true,dataset:{},prepend(n){kids.unshift(n);},append(n){kids.push(n);},replaceChildren(){kids.length=0;},
       scrollIntoView(options){scrolled.push(options);}};
     const nodes={cwViewer:host,cwShow3D:{hidden:false},cwShowApproved3D:{hidden:true}};
-    const ctx=vm.createContext({state:{revision_id:'R5',history:[{revision_id:'R5',state:'APPROVED',version:5}]},revisionEpoch:0,viewerDispose:null,
+    const ctx=vm.createContext({state:{revision_id:'R5',history:[{revision_id:'R5',state:'APPROVED',version:5}]},revisionEpoch:0,viewerEpoch:0,activeStep:4,viewerDispose:null,
       viewerRoute:async()=>{},designerBuilding:async()=>null,clearViewer:()=>host.replaceChildren(),$:id=>nodes[id]||null,
       api:async body=>body.action==='designer_files'?{files:[{filename:'model.glb',file_id:'f1',size_bytes:10}]}:{data_base64:''},
       designerFile:async()=>({data_base64:''}),designerFileName:()=>'still.png',fileWord:()=>'لقطة',fileProject:()=>'p',bytes64:()=>new Uint8Array(0),
@@ -389,7 +389,8 @@ async function press({error,origin}){
 // building.json is the designer's own version (its files, its model), said as a
 // re-import at step ٢. The page's own DESIGN_NOTE is read from its source.
 {
-  assert.ok(source.includes("import {DESIGN_NOTE,WHEN,dayText,designDoneText,designOrigin,modelRefusal,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';"),
+  // The names imported beside it change; DESIGN_NOTE itself must come from design-status.mjs.
+  assert.ok(/import \{[^}]*\bDESIGN_NOTE\b[^}]*\} from '\.\/design-status\.mjs';/.test(source),
     'the page uses the same DESIGN_NOTE');
   const ctx={f:{designOrigin,designDoneText}};
   const J='6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0';

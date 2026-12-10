@@ -150,9 +150,31 @@ const inView=(page,selector)=>page.locator(selector).evaluate(n=>{const r=n.getB
   await other.locator('#cwCancelProject').click();
   await other.locator('[data-step="2"]').click();
   assert.equal(await other.locator('#cwRunningNote').isVisible(),false,'the note goes with the job');
+  // 5. Audit UXD-13: the server writes the job and opens the designer's session before it
+  //    answers; here that answer is lost (a 504 after the server took the start). The page
+  //    follows the same job by itself, with no second start and no press.
+  await newProject(other,'تأكيد ضائع');
+  await other.locator('#cwBrief').fill(BRIEF);
+  let starts=0;
+  await other.route(url=>url.hostname==='acs-engine.onrender.com',async route=>{
+   const request=route.request();
+   if(!isWorkspace(request,'design'))return route.fallback();
+   starts++;const url=new URL(request.url());
+   await route.fetch({url:BACKEND+url.pathname+url.search});   // the server takes the start
+   return route.fulfill({status:504,contentType:'application/json',body:JSON.stringify({error:{code:'UPSTREAM_TIMEOUT',message:'انتهت مهلة الرد.'}})});
+  });
+  await other.locator('#cwDesignFull').scrollIntoViewIfNeeded();
+  await other.locator('#cwDesignFull').click();
+  await other.locator('#cwPaidConfirm').waitFor({state:'visible'});
+  await other.locator('#cwConfirmGenerate').click();
+  await statusHas(other,'نتحقق من حالة التصميم تلقائيًا');
+  await other.waitForFunction(()=>['UNDERSTANDING','LAYOUT','REVIEW'].includes(document.querySelector('#cwJobProgress')?.dataset.phase),null,{timeout:30000});
+  await designer('finish');
+  await statusHas(other,'اكتمل التصميم الكامل وحُفظ كنسخة جديدة',60000);
+  assert.equal(starts,1,'one start only: the lost answer is followed, not sent again');
   assert.deepEqual([...phone.errors,...desk.errors],[]);
   await phone.context.close();await desk.context.close();
-  console.log('PASS waiting for a full design: the card in view on a phone, one digit style, «الآن» not «قبل 0 ثانية», the grader\'s rounds; another device opens it with its brief, its clock, no quick alternatives and no «لا يوجد مخطط بعد»');
+  console.log('PASS waiting for a full design: the card in view on a phone, one digit style, «الآن» not «قبل 0 ثانية», the grader\'s rounds; another device opens it with its brief, its clock, no quick alternatives and no «لا يوجد مخطط بعد»; a start whose answer is lost is followed by itself');
  }catch(error){console.error('BACKEND LOG '+backendLog.slice(-3000));throw error;}
  finally{if(browser)await browser.close();child.kill('SIGTERM');fs.rmSync(tmp,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

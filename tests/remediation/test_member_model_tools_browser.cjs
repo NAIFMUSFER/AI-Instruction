@@ -289,7 +289,7 @@ async function backInTheProject(page,{before,revisionId,version},message){
  await page.waitForURL(url=>url.pathname==='/'&&!url.searchParams.has('studio'),{timeout:60000});
  await statusHas(page,message,60000);
  assert.equal(await page.locator('#cwRevision').inputValue(),revisionId,'the same version is on screen');
- assert.equal(await page.locator('#cwVersionBadge').textContent(),'النسخة '+version+' · معتمدة');
+ assert.equal(await page.locator('#cwVersionBadge').textContent(),'النسخة '+version+' · معتمدة تخطيطيًا');   // audit SLC-10: approval is a planning approval
  const after=await workspace(page,{action:'state'});
  assert.equal(after.head,before.head);assert.deepEqual(after.history,before.history,'the version and its history are unchanged');
  assert.equal(after.review_packet.payload_sha256,before.review_packet.payload_sha256,'the same model, to the hash');

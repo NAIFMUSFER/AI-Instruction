@@ -44,6 +44,30 @@ export const refusedByServer=e=>Number.isInteger(e?.status)&&e.status>=400&&e.st
 // timeout, 429, a 5xx) is asked again by itself; a refusal (401, 404…) stops.
 export const transientPoll=e=>!Number.isInteger(e?.status)||e.status===0||e.status===408||e.status===429||e.status>=500;
 
+// Audit SC-08: the wait before asking about a running job again. The server moves a
+// design on at most every 15 s, so after its first minute a design is asked about every
+// 15 s; a hidden tab asks once a minute, enough for its title to say the job ended
+// (UXD-07), and asks at once when shown again.
+export function pollDelay(job,hidden=false,now=Date.now()){
+  if(hidden)return 60000;
+  if(job?.kind!=='design')return 4000;
+  const age=now-Date.parse(job?.created_at);
+  return Number.isFinite(age)&&age<60000?4000:15000;
+}
+
+// How long one workspace call may take. A file is read whole; a design's start opens
+// the designer's session before the server answers (audit UXD-13: 20 s was too short).
+export const callTimeout=action=>action==='artifact'||action==='designer_file'?90000:action==='design'?60000:20000;
+
+// Audit FA-10: the job key this browser's tabs share is cleared only while it still
+// names this tab's job; another tab may have written its own job there since.
+export function forgetJob(storage,key,id){
+  try{if(JSON.parse(storage.getItem(key)||'null')?.jobId===id)storage.removeItem(key);}catch(e){}
+}
+
+// Audit FA-12: a downloaded file's link stays this long, for a slow phone to save it.
+export const DOWNLOAD_KEEP_MS=60000;
+
 // Audit AR-07/VB-12: the workspace writes its numbers in Western digits, dates too
 // («27 نوفمبر 2026»), where the browser's plain «ar» gave «٢٧ نوفمبر ٢٠٢٦». '' for no date.
 export const WHEN={day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'};

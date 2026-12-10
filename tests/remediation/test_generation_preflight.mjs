@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 // Audit TC-06: the refusal test is imported from its module, as the page imports it.
-import {refusedByServer} from '../../public/app/ui/design-status.mjs';
+import {forgetJob, refusedByServer} from '../../public/app/ui/design-status.mjs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -121,8 +121,11 @@ function setup({request = LIVE, answer, budget = '8', reading = {}, running = nu
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
   const context = vm.createContext({
     $, root: {querySelector: () => null}, state: {head: 'R1'}, pendingJob: null, pollTimer: null, refusedByServer,
-    crypto: {randomUUID: () => 'J1'}, jobKey: () => 'job',
-    localStorage: {setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
+    crypto: {randomUUID: () => 'J1'}, jobKey: () => 'job', forgetJob,
+    // Audit FA-10: the page removes the stored job only when it is this tab's own, so the
+    // fake reads it back as the page writes it ({jobId,…}); the map keeps the bare id.
+    localStorage: {getItem: k => storage.has(k) ? JSON.stringify({jobId: storage.get(k)}) : null,
+      setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
     planUpload: {command: () => ({}), calls: () => null, confirm: () => null},
     plotRules: {command: () => ({plot: request.plot}), preflight: plotPreflight, show: () => { t.shown++; }},
     residentialOptions: {program: base => base}, briefProgram: () => ({brief: request.brief, requirements: request.requirements}),

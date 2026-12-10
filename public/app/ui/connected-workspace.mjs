@@ -13,7 +13,7 @@ import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
 import {metricNames,unavailableReasons} from './review-words.mjs';
-import {DESIGN_NOTE,WHEN,dayText,designDoneText,designOrigin,modelRefusal,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
+import {DESIGN_NOTE,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -311,7 +311,7 @@ function findingMessage(message){
 function renderVersions(data){
   $('cwRevision').replaceChildren();$('cwCompareRevision').replaceChildren();
   for(const revision of data?.history||[]){
-    const when=dayText(revision.created_at,WHEN),label='النسخة '+revision.version+' · '+(revision.state==='APPROVED'?'معتمدة':'مسودة')+(when?' · '+when:'')+' · '+revisionNote(revision.note);
+    const when=dayText(revision.created_at,WHEN),label='النسخة '+revision.version+' · '+(revision.state==='APPROVED'?'معتمدة تخطيطيًا':'مسودة')+(when?' · '+when:'')+' · '+revisionNote(revision.note);
     const o=el('option',label,$('cwRevision'));o.value=revision.revision_id;
     const ref=el('option',label,$('cwCompareRevision'));ref.value=revision.revision_id;
   }
@@ -622,7 +622,7 @@ async function fetchApi(body, commands=false, renewed=false) {
   if(!session)throw Object.assign(new Error('انتهت جلسة الدخول. أعد تحميل الصفحة لتسجيل الدخول؛ نسخك محفوظة.'),{code:'AUTH_REQUIRED',status:401}); // nothing was sent
   const path='/v1/projects/'+projectId+(commands?'/plan/commands':'/workspace');
   let response;
-  try{response=await window.ACS_AUTH.acsFetchJSON(path,body,session.access_token,body.action==='artifact'||body.action==='designer_file'?90000:20000);}
+  try{response=await window.ACS_AUTH.acsFetchJSON(path,body,session.access_token,callTimeout(body.action));}
   catch(e){
     if(starts&&!renewed&&e?.code==='SESSION_REFRESH_REQUIRED')return fetchApi(body,commands,true);
     throw e;
@@ -909,7 +909,7 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwCompareUnavailable').hidden=(data.history||[]).length<2||comparable;
   $('cwComparison').hidden=true;
   $('cwVersionBadge').hidden=!data.revision_id;
-  $('cwVersionBadge').textContent=data.revision_id?'النسخة '+packet.revision.version+' · '+(data.history.find(v=>v.revision_id===data.revision_id)?.state==='APPROVED'?'معتمدة':'مسودة'):'لا يوجد مخطط بعد';
+  $('cwVersionBadge').textContent=data.revision_id?'النسخة '+packet.revision.version+' · '+(data.history.find(v=>v.revision_id===data.revision_id)?.state==='APPROVED'?'معتمدة تخطيطيًا':'مسودة'):'لا يوجد مخطط بعد';
   $('cwReviewEmpty').hidden=!!packet;$('cwReviewContent').hidden=!packet;
   // Launch test 2026-12-06 (L3-15): a designer version had two sets of files, step ٣'s
   // «plans.pdf» (A3, with site plan and sections) and these, and nothing said which
@@ -1005,7 +1005,7 @@ async function renderState(data, {keepStep=false}={}) {
         $('cwChat').value='عالج الملاحظة التالية مع الحفاظ على المتطلبات المؤكدة والأقفال وعدم حذف الغرف: '+text; $('cwChat').focus();$('cwChatForm').scrollIntoView({block:'center',behavior:scrollMotion()});});
     }
     if(!findings.length)el('li','لا توجد ملاحظات في الفحوصات المنفذة.', $('cwIssues')).dataset.severity='ok';
-    $('cwIssuesSummary').textContent=!findings.length?'✓ لا توجد ملاحظات.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
+    $('cwIssuesSummary').textContent=!findings.length?'✓ لا ملاحظات في فحوص ACS التخطيطية.':[fixCount?(fixCount===1?'ملاحظة واحدة تحتاج إصلاحًا':fixCount===2?'ملاحظتان تحتاجان إصلاحًا':notesCount(fixCount)+' تحتاج إصلاحًا'):'',infoCount?(infoCount===1?'ملاحظة واحدة للعلم':notesCount(infoCount)+' للعلم'):''].filter(Boolean).join(' · ')
       // Final UI/UX audit FU-07: «معتمدة» beside notes to fix read as a contradiction.
       +(fixCount&&data.history?.some(row=>row.revision_id===data.revision_id&&row.state==='APPROVED')?'. اعتمدتَ هذه النسخة تخطيطيًا مع هذه الملاحظات؛ عالجها مع مهندسك قبل التنفيذ، أو اطلب إصلاحها هنا فتُحفظ نسخة جديدة.':'');
     evidenceText('cwRequirementEvidence',requirementsText(data.requirements||packet.requirements,data.brief));
@@ -1557,8 +1557,11 @@ function chatConfirmText(){
 // Audit UXD-02: a start refused because this project already runs a job (begun in
 // another tab or on another device) follows that job here instead of only saying so.
 const RUNNING_REFUSALS=new Set(['GENERATION_IN_PROGRESS','DESIGNER_IN_PROGRESS']);
+// Audit FA-10: a refused start forgets the shared job key only while it still holds this
+// tab's job: another tab may have written its own job there since (UXD-02 follows it).
+function forgetOwnJob(id){try{forgetJob(localStorage,jobKey(),id);}catch(err){}}
 async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ '+what+'، ولم يُرسل أي طلب إلى الذكاء الاصطناعي، ومدخلاتك كما هي.'){
-  stopProgress();clearTimeout(pollTimer);pendingJob=null;try{localStorage.removeItem(jobKey());}catch(err){}
+  stopProgress();clearTimeout(pollTimer);forgetOwnJob(pendingJob);pendingJob=null;
   $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
   if(RUNNING_REFUSALS.has(e.code)){
     try{
@@ -1670,7 +1673,11 @@ async function designFull(){
     try{result=await api(body);}catch(e){if(refusedByServer(e)){await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء، و'+BRIEF_KEPT_HERE);return;}throw e;}
     await handleJob(result.job);
   }
-  catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
+  catch(e){progressPhase('UNKNOWN');
+    // Audit UXD-13: the server writes the job before it opens the designer's session (a slow
+    // start can outlast the wait), so a lost answer is followed on that job by itself.
+    if(pendingJob&&transientPoll(e)){status('لم يصل تأكيد الطلب بعد. نتحقق من حالة التصميم تلقائيًا؛ لا ترسل طلبًا جديدًا قبل أن يظهر الجواب.');schedulePoll(1500);}
+    else status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
   finally{setBusy(false);}
 }
 // Designer accounts start from the brief and one action: the designer card moves
@@ -1789,7 +1796,10 @@ const beforeEdits=origin=>origin&&!origin.direct?(origin.version?'من النس�
 // The designer's own model.glb in the viewer, as it delivered it (presentation
 // only). Used for a designer version whose approved ACS 3D cannot be built yet.
 async function showDesignerModel3D(job,origin=null){
-  const revisionId=state?.revision_id,epoch=revisionEpoch,current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId;
+  // Audit FA-12: as the approved model's (exportFile): another view put up meanwhile, or
+  // leaving step 4 that it opened in, drops this one.
+  const revisionId=state?.revision_id,epoch=revisionEpoch,inStep=activeStep===4;let viewEpoch=viewerEpoch;
+  const current=()=>revisionEpoch===epoch&&state?.revision_id===revisionId&&viewerEpoch===viewEpoch&&(!inStep||activeStep===4);
   await viewerRoute();   // before the model is downloaded: a viewer that cannot load says so first
   const files=(await api({action:'designer_files',job_id:job})).files||[];
   const glb=files.find(f=>/\.glb$/i.test(f.filename||''));
@@ -1799,7 +1809,7 @@ async function showDesignerModel3D(job,origin=null){
   // starts at its entrance door and «المدخل» stands on its plot. Without it the model shows as before.
   const [d,building]=await Promise.all([designerFile(job,glb.file_id),designerBuilding(job,files)]);
   if(!current())return;
-  clearViewer();const host=$('cwViewer');host.hidden=false;
+  clearViewer();viewEpoch=viewerEpoch;const host=$('cwViewer');host.hidden=false;
   // Round 5: its picture saved as «ACS-<project>-V1-المصمم-لقطة.png» (ui/file-names.mjs), not «acs-لقطة.png».
   const stillName=designerFileName({name:fileWord('snapshot')+'.png',version:origin?.version??null,project:fileProject()});
   const dispose=await showDesignerModel(host,bytes64(d.data_base64),{isCurrent:current,building,stillName,
@@ -2357,7 +2367,7 @@ async function handleJob(job) {
     progressState.note=done===null||job.kind==='design'?'':' اكتملت '+done+' من '+job.progress.total+' مجموعات في هذه المرحلة.';
   }
   progressPhase(job.phase||job.state,true);status('جارٍ إعداد المخطط. يمكنك مغادرة الصفحة والعودة لمتابعة المهمة نفسها.',false,{toast:false});
-  schedulePoll(4000);
+  schedulePoll(pollDelay(job,document.hidden));   // audit SC-08
 }
 // Audit UXD-07: a job that ends while this tab is in the background says so in the
 // tab's title until the page is seen again (a design takes minutes; people switch tabs).
@@ -2466,7 +2476,7 @@ function clearOfBanner(node){
 // The project's name in every saved file (L3-15): «ACS-qyas-alada-fila-3-V1-…».
 // Round 5: the project's own Arabic name where the browser keeps it, else in Latin letters (ui/file-names.mjs).
 function fileProject(){const o=$('cwProject')?.selectedOptions?.[0];return projectName(o?.dataset?.name??o?.textContent??'',projectId);}
-function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=savedFileName(name);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+function download(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=el('a',null,document.body);a.href=url;a.download=savedFileName(name);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),DOWNLOAD_KEEP_MS);}
 // Audit 2026-11-29 (PERF-01): the native decoder where the browser has one, else a
 // plain loop over the binary string (approved-viewer.mjs decodes embedded buffers the same way).
 function bytes64(str){
@@ -2674,7 +2684,7 @@ function showViewerFallback(host,message){
 // project shows the state of its latest version and the day it last changed; where two
 // share a name, the time too. That is the option's label: its text stays the name,
 // which the rest of the page reads (deletion, the model tools, saved file names).
-const PROJECT_STATE={APPROVED:'نسخة معتمدة',DRAFT:'مسودة',EMPTY:'بلا مخطط بعد'};
+const PROJECT_STATE={APPROVED:'نسخة معتمدة تخطيطيًا',DRAFT:'مسودة',EMPTY:'بلا مخطط بعد'};
 function projectOptionLabel(p,twin=false){
   const parts=[String(p?.name??'')],word=PROJECT_STATE[p?.state];if(word)parts.push(word);
   if(p?.shared)parts.push('مشارك معك');   // owner's phone 2026-12-08: another account's project
@@ -2832,7 +2842,7 @@ function mount(){
     try{await handleJob((await api({action:'resume',job_id:nextId,resume_job_id:oldId,confirmed:true,max_provider_calls:extra})).job);}
     catch(e){
       // The service answered with a refusal: no job started, so nothing stays open.
-      if(e?.status>0){stopProgress();pendingJob=null;try{localStorage.removeItem(jobKey());}catch(err){}$('cwRecoverJob').hidden=true;failedJob=oldId;resumeButton.hidden=false;throw e;}
+      if(e?.status>0){stopProgress();forgetOwnJob(nextId);pendingJob=null;$('cwRecoverJob').hidden=true;failedJob=oldId;resumeButton.hidden=false;throw e;}
       progressPhase('UNKNOWN');status('لم يصل تأكيد طلب الاستئناف. اضغط «متابعة المهمة» للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);
     }
   }));

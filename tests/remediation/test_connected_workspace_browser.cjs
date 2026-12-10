@@ -486,7 +486,7 @@ w.write(sys.argv[1])`,pdfFixture]);
    assert.ok(planBox&&planBox.y+planBox.height/2<900,'the 2D plan is in the first screen of the review at '+width+'px: '+JSON.stringify(planBox));
    assert.equal(await page.locator('#cwMore').evaluate(d=>d.open),false,'engineer tools are folded until asked');
    assert.equal(await page.locator('#cwMore #cwRoof').count(),1,'the roof toggle is an advanced tool');
-   assert.match(await page.locator('#cwIssuesSummary').textContent(),/لا توجد ملاحظات|تحتاجان? إصلاحًا|للعلم/,'findings start with a one-line summary');
+   assert.match(await page.locator('#cwIssuesSummary').textContent(),/لا ملاحظات في فحوص ACS التخطيطية|تحتاجان? إصلاحًا|للعلم/,'findings start with a one-line summary');
    assert.equal(await page.locator('#app canvas').count(),0,'private 2D review allocates no hidden legacy renderer');
    // Actual cwRoof journey: an approved automatic roof is removed as a new
    // draft, survives reload and another controlled generation, then is restored.

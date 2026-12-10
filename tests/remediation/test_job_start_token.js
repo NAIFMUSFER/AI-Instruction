@@ -14,6 +14,9 @@ const {webcrypto} = require('node:crypto');
 
 const GUARD = fs.readFileSync('public/app/boot/engine-guard.js', 'utf8');
 const WORKSPACE = fs.readFileSync('public/app/ui/connected-workspace.mjs', 'utf8');
+// Audit UXD-13: the page waits on each call as design-status.mjs says; that helper is
+// imported (audit TC-06), not cut out of the page.
+let callTimeout;
 const KEY = 'acs_supabase_session_v1';
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const now = () => Math.floor(Date.now() / 1000);
@@ -66,7 +69,7 @@ function page(stored, workspace, renewal = null) {
   vm.runInNewContext(GUARD, ctx);
   const start = WORKSPACE.indexOf('const JOB_STARTS='), end = WORKSPACE.indexOf('async function run(', start);
   const cut = start >= 0 ? WORKSPACE.slice(start, end) : WORKSPACE.slice(WORKSPACE.indexOf('async function fetchApi('), WORKSPACE.indexOf('async function run('));
-  const workspaceCtx = vm.createContext({window, projectId: PROJECT, Object, Error, Set, Infinity});
+  const workspaceCtx = vm.createContext({window, projectId: PROJECT, Object, Error, Set, Infinity, callTimeout});
   vm.runInContext(cut + '\n;globalThis.fetchApi=fetchApi;', workspaceCtx);
   return {auth: window.ACS_AUTH, fetchApi: workspaceCtx.fetchApi, calls, map, header, replaced,
     workspaceCalls: () => calls.filter(c => c.path.endsWith('/workspace')),
@@ -78,6 +81,7 @@ const refused = () => reply({ok: false, error: {code: 'SESSION_REFRESH_REQUIRED'
 let passed = 0;
 async function test(name, fn) {await fn(); passed++; console.log('PASS ' + name);}
 (async () => {
+  ({callTimeout} = await import('../../public/app/ui/design-status.mjs'));
   await test('every request that starts a job renews a token with 20 minutes left, then starts with the renewed one', async () => {
     for (const [action, body] of Object.entries(STARTS)) {
       const p = page(session(20), accepted);
