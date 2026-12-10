@@ -2719,6 +2719,7 @@ function mount(){
   <p id="cwLoading" class="cw-loading-note" role="status">جارٍ فتح مشروعك ونسخه المحفوظة…</p>
   <form id="cwNewProjectForm" hidden class="cw-card"><label for="cwProjectName">اسم المشروع الجديد</label><input id="cwProjectName" maxlength="200" required><div class="cw-actions"><button type="submit" data-mutate class="cw-primary" aria-describedby="cwNewProjectWhy">إنشاء المشروع</button><button id="cwCancelProject" type="button">إلغاء</button></div><p id="cwNewProjectWhy" class="cw-muted" role="status" hidden></p></form>
   <section id="cwSettings" hidden class="cw-card cw-settings" aria-labelledby="cwSettingsTitle"><h2 id="cwSettingsTitle">بياناتك: نسخة منها أو حذفها</h2><div><h3>نسخة من بياناتك</h3><p class="cw-muted">ملف واحد بحسابك ومشاريعك ونسخها واعتماداتها. الملفات المرفوعة والرسومات والصور تُنزَّل من صفحة كل مشروع.</p><button id="cwExportData" type="button">نزّل نسخة من بياناتي</button></div><p class="cw-muted">لا شيء يُحذف إلا بعد تأكيدك في الخانة الخاصة به.</p>
+  <div id="cwRenameZone"><h3>اسم المشروع</h3><label for="cwRenameName">الاسم الجديد</label><input id="cwRenameName" maxlength="200" autocomplete="off"><button id="cwRenameProject" type="button">احفظ الاسم</button></div>
   <p id="cwSharedProject" class="cw-muted" hidden>هذا المشروع شاركه معك مالكه، فلا يحذفه إلا هو.</p>
   <div class="cw-danger-zone" id="cwDeleteProjectZone"><h3>حذف هذا المشروع</h3><p class="cw-muted">يُحذف المشروع <strong id="cwDeleteProjectName"></strong> بكل نسخه واعتماداته وملفاته المرفوعة نهائيًا، ولا يمكن استرجاعه.</p>
   <label class="cw-check"><input type="checkbox" id="cwDeleteProjectConfirm"> أفهم أن حذف المشروع نهائي</label><button id="cwDeleteProject" type="button" class="cw-danger" disabled>احذف المشروع نهائيًا</button></div>
@@ -2960,12 +2961,20 @@ function mount(){
   const openSettings=on=>{$('cwSettings').hidden=!on;$('cwSettingsToggle').setAttribute('aria-expanded',String(on));
     if(!on)return;$('cwDeleteProjectName').textContent='«'+($('cwProject').selectedOptions[0]?.textContent||'')+'»';
     // Owner's phone 2026-12-08: a project shared with this account is deleted by its owner alone.
-    const shared=$('cwProject').selectedOptions[0]?.dataset?.shared==='true';$('cwDeleteProjectZone').hidden=shared;$('cwSharedProject').hidden=!shared;
+    const shared=$('cwProject').selectedOptions[0]?.dataset?.shared==='true';$('cwDeleteProjectZone').hidden=shared;$('cwRenameZone').hidden=shared;$('cwRenameName').value=$('cwProject').selectedOptions[0]?.dataset?.name||'';$('cwSharedProject').hidden=!shared;
     $('cwDeleteProjectConfirm').checked=false;$('cwDeleteProject').disabled=true;$('cwDeleteAccountWord').value='';$('cwDeleteAccount').disabled=true;
     $('cwSettings').scrollIntoView?.({block:'nearest'});};
   $('cwSettingsToggle').addEventListener('click',()=>openSettings($('cwSettings').hidden));
   $('cwCloseSettings').addEventListener('click',()=>openSettings(false));
   $('cwDeleteProjectConfirm').addEventListener('change',e=>{$('cwDeleteProject').disabled=!e.target.checked;});
+  // Audit UXAD-09: the owner renames the open project (the database lets an owner change the name only).
+  $('cwRenameProject').addEventListener('click',()=>run(async()=>{
+    const name=$('cwRenameName').value.trim();if(!name){$('cwRenameName').focus();throw new Error('اكتب اسمًا للمشروع.');}
+    const s=await window.ACS_AUTH.freshSession();if(!s)throw new Error('انتهت جلسة الدخول. سجّل الدخول ثم أعد المحاولة؛ بقي الاسم كما هو.');
+    await window.ACS_AUTH.acsFetchJSON('/v1/auth/projects',{action:'rename',project_id:projectId,name},s.access_token);
+    await projectList();$('cwDeleteProjectName').textContent='«'+name+'»';
+    try{localStorage.setItem('acs_project_v1',JSON.stringify({id:projectId,name}));}catch(e){}
+    status('تغيّر اسم المشروع إلى «'+name+'».');}));
   $('cwDeleteAccountWord').addEventListener('input',e=>{$('cwDeleteAccount').disabled=e.target.value.trim()!=='حذف';});
   const leaveWorkspace=()=>{stopProgress();clearTimeout(pollTimer);revisionEpoch++;clearViewer();state=null;packet=null;root.hidden=true;};
   $('cwDeleteProject').addEventListener('click',()=>run(async()=>{

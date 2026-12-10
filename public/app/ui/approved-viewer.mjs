@@ -64,6 +64,12 @@ export function embeddedGLB(bytes, revisionId, receipt=null) {
 
 // The low wall drawn on the plot line when the site states its gates (presentation only).
 const PLOT_WALL_M=1.2;
+// Audit UX3D-08: bounds of the iPhone AR file, made in the phone's memory and opened by
+// Quick Look. A model past them is offered as a download from the design files instead.
+export const USDZ_MAX_TRIANGLES=1500000,USDZ_MAX_BYTES=64*1024*1024;
+// Audit UX3D-09: what a failed start of AR or VR says (the button's words do not read as a noun).
+export const XR_FAILURE={'immersive-ar':'تعذّر بدء الواقع المعزز على هذا الجهاز. يمكنك مشاهدة المجسّم هنا أو تنزيله من ملفات التصميم.',
+  'immersive-vr':'تعذّر بدء الواقع الافتراضي على هذا الجهاز. يمكنك مشاهدة المجسّم هنا أو تنزيله من ملفات التصميم.'};
 const VIEW_LABELS={exterior:'منظور خارجي',aerial:'من الأعلى',street:'مستوى الشارع',interior:'داخل الفراغ',cutaway:'قص الدور',detail:'تفصيل قريب'};
 const KIND_LABELS={WALL:'جدار',FLOOR:'أرضية',ROOF:'سقف',DOOR:'باب',WINDOW:'نافذة',FURN:'عنصر',MEP:'خدمة',SITE:'موقع'};
 // A pool, garden, deck or path on the plot (compiler extras acs_site_feature) is
@@ -2690,7 +2696,7 @@ export async function showDesignerModel(container, bytes, options={}) {
       try{
         const url=await designerUSDZ();
         const link=document.createElement('a');link.rel='ar';link.href=url+'#allowsContentScaling=1';link.append(document.createElement('img'));link.click();
-      }catch(error){options.onFailure?.('تعذّر تجهيز الواقع المعزز على هذا الجهاز. يمكنك تنزيل المجسّم من ملفات التصميم.');}
+      }catch(error){options.onFailure?.(error?.tooLarge?'المجسّم أكبر من أن يُفتح في الواقع المعزز على هذا الجهاز. يمكنك تنزيله من ملفات التصميم.':'تعذّر تجهيز الواقع المعزز على هذا الجهاز. يمكنك تنزيل المجسّم من ملفات التصميم.');}
       finally{arButton.disabled=false;arButton.textContent=label;}
     });
   }
@@ -2700,7 +2706,13 @@ export async function showDesignerModel(container, bytes, options={}) {
     const {USDZExporter}=await import('three/addons/exporters/USDZExporter.js');
     const scale=1.2/Math.max(size.x,size.z,1),copy=surfaces.withSource(()=>gltf.scene.clone(true)),wrap=new THREE.Group();
     copy.scale.setScalar(scale);copy.position.set(-center.x*scale,-floor*scale,-center.z*scale);wrap.add(copy);wrap.updateMatrixWorld(true);
+    // Audit UX3D-08: the file is made in the phone's memory and opened by Quick Look, so a
+    // model past these bounds is refused before it is made, and a file past them is not opened.
+    const tooLarge=()=>Object.assign(new Error('USDZ too large'),{tooLarge:true});
+    let triangles=0;copy.traverse(o=>{const g=o.isMesh&&o.geometry;if(g)triangles+=(g.index?g.index.count:g.attributes?.position?.count||0)/3*(o.isInstancedMesh?o.count:1);});
+    if(triangles>USDZ_MAX_TRIANGLES)throw tooLarge();
     const data=await new USDZExporter().parse(wrap,{quickLookCompatible:true});
+    if(data.byteLength>USDZ_MAX_BYTES)throw tooLarge();
     usdzUrl=URL.createObjectURL(new Blob([data],{type:'model/vnd.usdz+zip'}));
     return usdzUrl;
   }
@@ -2710,7 +2722,17 @@ export async function showDesignerModel(container, bytes, options={}) {
   // where the designer put a camera inside.
   async function enterXR(mode){
     refiner.pause();if(walk)stopWalk();
-    const session=await navigator.xr.requestSession(mode,{optionalFeatures:['local-floor']});
+    // Audit UX3D-09: a button on the camera view ends the session where the browser shows
+    // page content over it (dom-overlay); otherwise the browser's own back or exit does.
+    const exit=document.createElement('div');exit.className='acs-xr-exit';
+    const leave=document.createElement('button');leave.type='button';leave.textContent=mode==='immersive-ar'?'إنهاء الواقع المعزز':'إنهاء الواقع الافتراضي';exit.append(leave);
+    exit.style.cssText='position:fixed;inset:auto 0 max(16px,env(safe-area-inset-bottom)) 0;display:flex;justify-content:center;pointer-events:none';
+    leave.style.cssText='pointer-events:auto;min-height:48px;padding:0 20px;border-radius:24px;border:0;font:inherit;font-size:16px;background:Canvas;color:CanvasText';
+    document.body.append(exit);
+    let session;
+    try{session=await navigator.xr.requestSession(mode,mode==='immersive-ar'?{optionalFeatures:['local-floor','dom-overlay'],domOverlay:{root:exit}}:{optionalFeatures:['local-floor']});}
+    catch(error){exit.remove();throw error;}
+    leave.onclick=()=>session.end().catch(()=>{});
     const kept={background:scene.background,fog:scene.fog,position:holder.position.clone(),scale:holder.scale.clone()};
     presentation.visible=false;scene.fog=null;
     if(mode==='immersive-ar'){
@@ -2718,17 +2740,17 @@ export async function showDesignerModel(container, bytes, options={}) {
     }else{
       const at=insideCamera?insideCamera.getWorldPosition(new THREE.Vector3()):center;holder.scale.setScalar(1);holder.position.set(-at.x,-floor,-at.z);
     }
-    renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');
+    renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType(session.enabledFeatures&&!session.enabledFeatures.includes('local-floor')?'local':'local-floor');
     session.addEventListener('end',()=>{
-      renderer.setAnimationLoop(null);renderer.xr.enabled=false;
+      exit.remove();renderer.setAnimationLoop(null);renderer.xr.enabled=false;
       scene.background=kept.background;scene.fog=kept.fog;presentation.visible=true;holder.position.copy(kept.position);holder.scale.copy(kept.scale);resize();home();
     });
-    await renderer.xr.setSession(session);
+    try{await renderer.xr.setSession(session);}catch(error){session.end().catch(()=>{});throw error;}
     renderer.setAnimationLoop(()=>renderer.render(scene,camera));
   }
   if(navigator.xr?.isSessionSupported){
     const offer=(mode,label)=>navigator.xr.isSessionSupported(mode).then(ok=>{
-      if(ok&&!disposed)button(label,()=>enterXR(mode).catch(()=>options.onFailure?.('تعذّر بدء '+label+' على هذا الجهاز.')));
+      if(ok&&!disposed)button(label,()=>enterXR(mode).catch(()=>options.onFailure?.(XR_FAILURE[mode])));
     }).catch(()=>{});
     offer('immersive-ar','ضعه أمامك (AR)');offer('immersive-vr','نظارة الواقع الافتراضي (VR)');
   }
