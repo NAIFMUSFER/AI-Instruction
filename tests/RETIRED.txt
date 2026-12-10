@@ -1,0 +1,12 @@
+# Test files that no workflow runs, on purpose.
+#
+# tests/remediation/test_audit_every_test_runs.py fails when a file named
+# tests/**/test_*.py|js|mjs|cjs is neither named in a workflow under
+# .github/workflows/ nor listed here. One file per line:
+#
+#   tests/<path>/test_<name>.<ext> — why it cannot run, and what would bring it back
+#
+# The reason is required. Lines starting with # are notes.
+#
+# 2026-12-10 (audit TC-03): empty. The 57 files that no workflow named now all
+# run in .github/workflows/ci.yml.

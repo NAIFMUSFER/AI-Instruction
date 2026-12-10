@@ -2255,6 +2255,52 @@ Mutation-tested from three directions: editing a figure inside the block fails;
 deleting the block fails; and deferring a further module — which moves five
 figures at once — fails until the block is regenerated. `--fix` regenerates it.
 
+## KI-30 · 57 test files ran in no workflow, and three had gone stale unseen (**CLOSED** — audit TC-03, 2026-12-10)
+
+The re-verified audit (TC-03) found 57 files named `tests/**/test_*` that no
+workflow under `.github/workflows/` ran. Each was run here, one at a time, the
+browser ones under a lock:
+
+* 54 passed as they were (two of them, `tests/phase1/test_gate.js` and
+  `test_prov.js`, only inside Chromium through `tests/phase3/lib/run_browser.js`).
+* `tests/phase4/test_model_regression.js` failed against
+  `tests/phase3/fixtures/mesh_baseline.json`. The viewer now draws a slab as one
+  mesh per rectangle of `acs_pbr.rectangle_union` (`public/app/render/viewer.js`),
+  so only `FLOOR|*|slab|*` meshes and the per-model mesh counts moved (clash_mep
+  156→162, clinic 33→35, hotel 154→164, hotel_mep 168→178, office 92→98,
+  villa 123→129, villa_mep 133→139, warehouse 23→26). A fresh dump showed no
+  other mesh changed name, visibility, position, size or rotation, so the
+  baseline was regenerated from `tests/phase3/mesh_invariance_dump.js`.
+  `test_webgl_diagnostics.js` §11 still compares the archived pre-change
+  baseline with it and requires the change to be confined to slab meshes.
+* `tests/remediation/test_performance.js` ran the frame-rate harness, which
+  wrote over the committed `tests/performance/outputs/perf.json`, and then
+  expected «NOT VERIFIED» although a vendored Three.js measures. The harness now
+  writes where `ACS_PERF_OUT` says (the test passes a temporary file), and the
+  test checks the measured record when the run measures and the
+  not-verified record when it cannot.
+
+Two more were found while bringing them in:
+
+* `tests/phase6/test_responsive.js` wrote its seven screenshots over the
+  committed ones. It now writes to the temporary folder (or `ACS_RESPONSIVE_SHOTS`);
+  the committed PNGs stay as the recorded evidence.
+* `test_webgl_diagnostics.js` ran in job 2, which has no browser, so its
+  real-Chromium half (§13) always printed «NOT VERIFIED». Run with a browser,
+  its focus check had failed since #384 hid the shell until the visitor enters
+  (`body:not(.acs-entered)` in `styles/app.css`): a hidden button cannot take
+  focus. The test now enters the page the way `boot/engine-guard.js` does, and
+  runs in job 3 with `ACS_REQUIRE_CHROMIUM=1`, which fails it if the browser does
+  not start.
+* `test_async_job_reference_receipt.py` imported the root modules without
+  putting the repository root on its path, so it ran only with `PYTHONPATH=.`.
+
+All 57 now run in `ci.yml`: the Python suites in job 1, the Node suites in job 2,
+the Chromium ones in jobs 3 and 3b. `tests/remediation/test_audit_every_test_runs.py`
+fails when a test file is named in no workflow (comments do not count) and not
+listed with a reason in `tests/RETIRED.txt`, or when a workflow names a test file
+that does not exist. Run on the workflows before this change, it reports the 57.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->

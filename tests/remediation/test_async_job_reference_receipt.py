@@ -1,9 +1,14 @@
 """Regression coverage for durable async revision-reference delivery metadata."""
 from __future__ import annotations
 
+from pathlib import Path
+import sys
 import unittest
 
-import acs_workspace_http as H
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))   # TC-03: CI runs it as plain `python3 <file>`
+
+import acs_workspace_http as H  # noqa: E402
 
 
 class AsyncJobReferenceReceipt(unittest.TestCase):
