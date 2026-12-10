@@ -10,6 +10,10 @@
 //   B. The designer model's «تجوّل بالداخل»: the designer's own model.glb of the launch
 //      QA villa (fixtures/designer/villa_launch_model.glb), from its «صالة التوزيع» camera.
 //   C. The visitor example's «🚶 مشي»: the shipped apartment example and its shared stair.
+//   D. The designer model as the drawing kit draws it (fixtures/designer/villa_kit.building):
+//      owner 2026-12-10 (IMG_7902) «في الدرج طلعت بالتجول ما اقدر ادخل الدور الاول مافيه مسار».
+//      As saved before the kit's version 2 (the whole stair room open above) the viewer lays
+//      the floor the stair arrives on; as the kit draws it now, the slab is that floor.
 // Walking counts time, not frames (a software renderer draws a few frames a second):
 // every wait is for a place or a height, within a time limit.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
@@ -33,10 +37,21 @@ const landingTop=part(STAIR+'half_landing').max[1],upperFloor=part('FLOOR|F1|sla
 const walls=parts.filter(p=>p.name.startsWith('WALL|'));
 const tops=[0,upperFloor,...stairParts.map(p=>p.max[1])];
 const designerGlb=fs.readFileSync(path.join(ROOT,'tests/remediation/fixtures/designer/villa_launch_model.glb'));
+// D's two models of the tester's villa, with a camera in its stair room: as the kit draws it, and
+// as it was saved before its version 2 (stair_openings then opened the whole stair room).
+const kitSource=path.join(ROOT,'tests/remediation/fixtures/designer/villa_kit.building'),kitModels={};
+for(const [name,old] of [['saved',true],['now',false]]){
+  const file=path.join(output,'kit-'+name+'.glb');
+  execFileSync(process.env.PYTHON||'python',['-c',['import json,sys',"sys.path.insert(0,sys.argv[1])",'import acs_designer_draw as K',
+    "if sys.argv[4]=='1': K.stair_openings=lambda layout:[layout['room']]",
+    "d=K.Design(json.load(open(sys.argv[2],encoding='utf-8')))","K.write_glb(d,K.build_model(d,['level_0_stairs_1']),sys.argv[3])"].join('\n'),
+    ROOT,kitSource,file,old?'1':'0'],{cwd:ROOT,stdio:'inherit'});
+  kitModels[name]=[...fs.readFileSync(file)];
+}
 const IMPORTMAP='{"imports":{"three":"/vendor/three@0.160.0/build/three.module.js","three/addons/":"/vendor/three@0.160.0/examples/jsm/"}}';
 const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app/styles/connected-workspace.css"><script type="importmap">${IMPORTMAP}</script></head><body><main id="designWorkspace"><div id="cwViewer"></div></main></body></html>`;
 // ACS_WALK_STAIRS_ONLY=approved,designer,visitor runs some of the walks (all by default).
-const only=new Set((process.env.ACS_WALK_STAIRS_ONLY||'approved,designer,visitor').split(','));
+const only=new Set((process.env.ACS_WALK_STAIRS_ONLY||'approved,designer,visitor,kit').split(','));
 const evidence={owner_words:'في التجول ما يطلع الدرج',walks:{}};
 async function viewerPage(browser,host){
   const context=await browser.newContext({viewport:{width:1280,height:860}}),page=await context.newPage(),errors=[];
@@ -177,6 +192,7 @@ function noWallCrossed(samples,boxes,what){
       const p=stair.geometry.attributes.position,v=new THREE.Vector3(),out=[];for(let b=0;b*8<p.count;b++){const box=new THREE.Box3();for(let i=b*8;i<b*8+8&&i<p.count;i++)box.expandByPoint(v.fromBufferAttribute(p,i).applyMatrix4(stair.matrixWorld));out.push([box.min.toArray(),box.max.toArray()]);}
       return out;},[...designerGlb]);
     assert.ok(treads.length>=18,'the designer\'s stair: '+treads.length+' treads and a landing');
+    assert.deepEqual((await inspect()).landscape.arrivals,[],'its stair arrives on its own floor: no floor is laid (walk D)');
     const landing=treads.find(([lo,hi])=>hi[0]-lo[0]>2),stairRoom={x0:15.9,x1:18.5,z0:13.7,z1:18.5},samples=[];
     await page.getByRole('button',{name:'صالة التوزيع'}).click();await page.waitForTimeout(200);
     await page.getByRole('button',{name:'تجوّل بالداخل'}).click();await rest();
@@ -290,6 +306,44 @@ function noWallCrossed(samples,boxes,what){
     await context.close();
     console.log('PASS C: the visitor walk climbs the example\'s shared stair to the first floor and back down; the stair is seen from its foot');
   }
+  // ---------------------------------------------------------------- D. the kit's stair
+  // The stair room (clear x 15.4..18.4, z 9.6..14.6): flight one north up x 15.4..16.9 from
+  // z 13.62, the landing (+1.684) at z 9.6..11.1, flight two south up x 16.9..18.4 to its top
+  // tread (+3.032) ending at z 13.34; the first floor at +3.20, the door south (x 16.4..17.4).
+  if(only.has('kit'))for(const [name,laid] of [['saved',true],['now',false]]){
+    const {context,page,errors}=await viewerPage(browser,'walk-stairs-kit-'+name+'.test');
+    await page.evaluate(async glb=>{const {showDesignerModel}=await import('/app/ui/approved-viewer.mjs');window.disposeDesigner=await showDesignerModel(document.querySelector('#cwViewer'),new Uint8Array(glb),{quality:'low'});},kitModels[name]);
+    const inspect=()=>page.evaluate(()=>document.querySelector('#cwViewer').acsDesignerViewer.inspect());
+    const walk=async()=>{const s=await inspect();return {...s.walk,floor:s.walk?.floor??s.walk?.feet?.[1],camera:s.camera};};
+    const rest=()=>page.waitForFunction(()=>{const w=document.querySelector('#cwViewer').acsDesignerViewer.inspect().walk;return w&&!w.moving;},null,{timeout:60000});
+    const yaw=async()=>(await inspect()).walk.yaw,at=async()=>{await rest();return walk();},samples=[];
+    const arrivals=(await inspect()).landscape.arrivals;
+    if(laid){assert.equal(arrivals.length,1,'saved so, one floor is laid where the stair arrives: '+JSON.stringify(arrivals));
+      const [x0,z0,x1,z1,y]=arrivals[0];near(y,3.2,.005,'at the first floor\'s height');near(z0,13.34,.03,'from the top tread');near(z1,14.6,.03,'to the stair room\'s south wall');
+      near(x0,15.4,.03,'across the stairwell from its west wall');near(x1,18.4,.03,'to its east wall');}
+    else assert.deepEqual(arrivals,[],'as the kit draws it now, the slab is the floor the stair arrives on: nothing laid');
+    await page.getByRole('button',{name:'الدرج',exact:true}).click();await page.waitForTimeout(200);
+    await page.getByRole('button',{name:'تجوّل بالداخل'}).click();await rest();
+    let w=await walk();samples.push(w);near(w.floor,0,.05,'the walk starts on the ground floor, in the stair room');
+    await turnTo(page,'#cwViewer canvas',yaw,0);await nudge(page,walk,at,0,16.15,.12,'KeyD','KeyA',samples);
+    await hold(page,walk,'KeyW',s=>s.floor>1.63,samples);await rest();
+    w=await walk();samples.push(w);near(w.floor,1.684,.05,'up flight one to the landing');
+    await turnTo(page,'#cwViewer canvas',yaw,Math.PI);await nudge(page,walk,at,0,17.65,.15,'KeyA','KeyD',samples);
+    await hold(page,walk,'KeyW',s=>s.floor>3.15&&s.feet[2]>13.45,samples);await rest();
+    w=await walk();samples.push(w);near(w.feet[1],3.2,.05,'past the top tread, onto the first floor');
+    await nudge(page,walk,at,0,17.0,.12,'KeyA','KeyD',samples);
+    await hold(page,walk,'KeyW',s=>s.feet[2]>15.1,samples);await rest();
+    w=await walk();samples.push(w);near(w.floor,3.2,.05,'out through the stair room\'s door, in the first floor\'s corridor');
+    await turnTo(page,'#cwViewer canvas',yaw,0);await hold(page,walk,'KeyW',s=>s.feet[2]<14.1,samples);await rest();
+    await nudge(page,walk,at,0,17.65,.15,'KeyD','KeyA',samples);
+    await hold(page,walk,'KeyW',s=>s.floor<1.684+.05,samples);await rest();
+    w=await walk();samples.push(w);near(w.floor,1.684,.05,'and back down flight two to the landing');
+    for(const s of samples)assert.ok(Math.abs(s.camera[1]-s.feet[1]-1.6)<.01&&s.feet[1]>-.01&&s.feet[1]<3.21,'the eye 1.6 m above feet on a floor or a tread: '+s.feet);
+    assert.deepEqual(errors,[]);
+    evidence.walks['kit_'+name]={fixture:'tests/remediation/fixtures/designer/villa_kit.building',samples:samples.length,laid:arrivals};
+    await page.evaluate(()=>window.disposeDesigner());await context.close();
+    console.log('PASS D ('+name+'): the kit\'s stair is climbed to the first floor, out of its door and back down'+(laid?'; the floor it arrives on is laid':''));
+  }
   fs.writeFileSync(path.join(output,'walk-stairs-evidence.json'),JSON.stringify(evidence,null,2));
-  console.log('PASS: in the approved, designer and visitor walks a walker climbs a real stair riser by riser to the floor above and back down. '+output);
+  console.log('PASS: in the approved, designer, visitor and kit walks a walker climbs a real stair riser by riser to the floor above and back down. '+output);
 }catch(error){console.error(error);process.exitCode=1;}finally{if(browser)await browser.close();}})();
