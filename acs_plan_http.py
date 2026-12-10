@@ -423,6 +423,16 @@ class PlanCommandMiddleware:
             _log_command_refusal(scope, project_id, locals().get("action"), code, _error_status(code),
                                  _english_detail(exc))
             return await _send_plan_error(scope, send, exc, logged=True)
+        except ValueError as exc:
+            # Audit BE-10: a value the command carries that the engine cannot use
+            # is the request's fault (400), not a server failure (500). Logged
+            # with its class and place only, as a failure is.
+            act = locals().get("action")
+            _plan_log().exception("plan_command_invalid", exc, request_id=_request_id(scope),
+                                  action=act[:40] if isinstance(act, str) else None,
+                                  project=str(project_id or "")[:8] or None)
+            return await _send_plan_error(scope, send, PlanError("INVALID_PLAN_COMMAND", "invalid value"),
+                                          logged=True)
         except Exception as exc:
             # Do not reflect transport/provider/database exception details or
             # credentials. The log line carries only the exception class and
@@ -439,7 +449,7 @@ class PlanCommandMiddleware:
                     "ok": False,
                     "error": {
                         "code": "PLAN_COMMAND_INTERNAL",
-                        "message": "Plan-first command failed inside the trusted host boundary",
+                        "message": PLAN_ERROR_FALLBACK,
                         "request_id": _request_id(scope),
                         "retryable": False,
                         "upstream": None,

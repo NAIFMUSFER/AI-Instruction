@@ -1395,6 +1395,9 @@ class WorkspaceMiddleware:
         except Exception as exc:
             LOG.exception("workspace_failed", exc, request_id=HTTP._request_id(scope),
                           action=_action_of(locals()), project=str(locals().get("project_id") or "")[:8] or None)
+            # Audit BE-10: the same envelope as every other failure (its five fields
+            # and the contract), with the code the page knows.
             return await HTTP._send_json(scope, send, 503, {"ok": False, "error": {"code": "WORKSPACE_UNAVAILABLE", "message": "تعذّر فتح مساحة المشروع. حاول مجددًا؛ نسخك المحفوظة لم تُحذف.",
-                                                                     "request_id": HTTP._request_id(scope)}})
+                                                                     "request_id": HTTP._request_id(scope), "retryable": True, "upstream": None},
+                                                         "contract": E.ERROR_CONTRACT_VERSION})
         return await HTTP._send_json(scope, send, 202 if action in {"generate", "chat_edit", "resume", "read_brief", "design"} else 200, result)
