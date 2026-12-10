@@ -2438,6 +2438,24 @@ Declined with reasons in the round's report:
 - owner decisions: a refresh-token cookie with the domain, the Render region, a
   separate designer-tag token, and `alerts` behind a token;
 - large refactors: FA-07, FA-09, FA-14, UXF-12, VB-10, DB-11, A11Y-03.
+
+## KI-35 · Third-round audit fixes: words, digits, privacy facts, accessibility (**CLOSED** — audit P3b and P3e, 2026-12-10)
+
+- **One digit style.** The workspace and the backend write numbers and dates in
+  Western digits («27 نوفمبر 2026»), where some places wrote Arabic-Indic digits.
+- **Plain words.** «النسخة 2» instead of «V2»; «قفل الغرفة»; «سطح» for the roof;
+  «الدور» for a storey. A WebGL loss in either viewer says what to press.
+- **Times.** A design is said to take 20 to 37 minutes, as measured.
+- **Privacy page.** It states the sign-in scopes (openid, email, profile) and that
+  deleting a project removes the designer's stored files.
+- **Accessibility.** The plan's room hit areas have labels. The skip link and each
+  step heading take focus. Motion follows the reduced-motion setting.
+- **Error and recovery panels** say their support line in Arabic: the state's code
+  and request id stay as they are, the rest says whether trying again helps.
+- **Report.** The «الفحوص» section names its source once: «ملف الفحوص».
+- **Backend.** The request line is the outermost layer again; the security headers
+  layer sits just inside it.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -2453,15 +2471,15 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **63,829 B** |
-| first-party JavaScript, all modules | **3,967,865 B in 83 modules** |
-| account/sign-in entry (static modules + boot) | **928,979 B** |
-|   of which core modules | **835,954 B in 27 modules** |
-| additional when the local guest studio is entered | **2,206,384 B in 38 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **522,542 B in 11 modules** |
+| index shell (`public/index.html`) | **63,883 B** |
+| first-party JavaScript, all modules | **3,971,675 B in 83 modules** |
+| account/sign-in entry (static modules + boot) | **932,539 B** |
+|   of which core modules | **838,667 B in 27 modules** |
+| additional when the local guest studio is entered | **2,206,616 B in 38 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **522,560 B in 11 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
-| share of first-party JS deferred from account entry | **76.6 %** |
-| largest single module | **301,800 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **76.5 %** |
+| largest single module | **302,135 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
