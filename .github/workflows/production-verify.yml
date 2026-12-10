@@ -6,8 +6,8 @@
 # Why it is separate:
 #
 #   1. It cannot be faked offline. Every check here is a real HTTP conversation
-#     with https://acs-engine.onrender.com and the Netlify site. In a sandbox
-#     with no egress these scripts exit 2 and print
+#     with https://acs-engine.onrender.com and the site at https://naifmusfer.com.
+#     In a sandbox with no egress these scripts exit 2 and print
 #     "NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED" — which is honest, and
 #     which is also exactly why a green PR check here would be a lie: it would
 #     mean "we did not look", rendered as a tick.
@@ -101,7 +101,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: production
     env:
-      ACS_FRONTEND_URL: https://sprightly-selkie-d906c3.netlify.app/
+      ACS_FRONTEND_URL: https://naifmusfer.com/
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

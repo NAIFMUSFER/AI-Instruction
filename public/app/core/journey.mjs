@@ -134,7 +134,8 @@ function browserEnv(){
     now:()=>Date.now(),
     endpoint:()=>{
       const api=window.ACS_API;
-      if(!api||typeof api.url!=='function'||location.origin!==api.officialOrigin||api.source?.()!=='configured')return '';
+      const official=Array.isArray(api?.officialOrigins)?api.officialOrigins:[api?.officialOrigin];
+      if(!api||typeof api.url!=='function'||!official.includes(location.origin)||api.source?.()!=='configured')return '';
       return api.url('/v1/events');
     },
     // A token with at least a minute left; a guest has none (boot/engine-guard.js).

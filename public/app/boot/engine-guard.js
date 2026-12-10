@@ -29,7 +29,8 @@
     // calling the backend and reporting a misleading network failure. Only
     // harmless parameters travel: never a code, error, token or fragment.
     var a=window.ACS_API, site=a&&typeof a.officialOrigin==="string"?a.officialOrigin.replace(/\/+$/,""):"";
-    if(!site||localHost()||location.origin===site)return "";
+    var official=a&&Array.isArray(a.officialOrigins)?a.officialOrigins:[site];
+    if(!site||localHost()||official.indexOf(location.origin)>=0)return "";
     try{
       var target=new URL(site), from=new URLSearchParams(location.search||""), keep=new URLSearchParams();
       if(target.protocol!=="https:"||target.origin!==site)return "";
