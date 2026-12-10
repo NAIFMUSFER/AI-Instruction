@@ -2387,6 +2387,57 @@ nearest outside wall as the travel to an exit. Now, in `warehouse_planning.py`:
 All three are advisory notes with their source, as before.
 `tests/remediation/test_audit_warehouse_eng05.py` covers them, including a
 60 × 100 m hall with one corner exit and a 240 × 160 m hall timed under 3 s.
+
+## KI-34 · Third-round audit fixes: backend surface, supply chain, 3D viewers (**CLOSED** — audit P3, 2026-12-10)
+
+The third round of the re-verified first audit, in three batches:
+
+- **Backend (P3a).**
+  - Public `/health` now carries only what its public readers use: `ok`, the
+    service and version, the key's presence, the hourly limit the page states,
+    `alerts` for `uptime-alert.yml`, and the build identity. Everything else moved
+    to `GET /admin/health`, behind the admin sign-in.
+  - Production serves no `/docs`, `/redoc` or `/openapi.json`.
+  - Every backend answer carries `nosniff`, HSTS and `Cross-Origin-Resource-Policy:
+    same-site`. Netlify adds `same-origin`.
+  - Failures keep the full error envelope. A `ValueError` inside a plan command is
+    a 400.
+  - The legacy unscoped paid routes start work only where `ACS_ENV` is development
+    or test.
+  - PDFs that carry scripts, launch actions or embedded files are refused with
+    `PDF_ACTIVE_CONTENT`.
+  - Rate-limit refusals count in Arabic and say how long to wait.
+  - Designer files:
+    - they are listed oldest first, so a repeated name means the newest file;
+    - a file is refused on its listed size before it is downloaded;
+    - the owner gets only the named deliverables;
+    - the day's cap is read before a start is counted.
+  - Designer admin calls are logged, and wrong tokens are slowed down.
+  - Site coverage measures the ground floor against the cited ratio. Applying the
+    same ratio to another storey is stated as an assumption.
+  - ACS writes the report's «الفحوص» section from `checks.json`.
+- **CI and supply chain (P3c).**
+  - The base image is pinned to its digest.
+  - The code stays root's. The service owns only `acs_raw_dumps`, and bytecode is
+    compiled at build time.
+  - Three workflows got `permissions: contents: read`.
+  - `pip-audit` is pinned.
+  - The scene benchmark takes the median of three runs.
+  - AR/VR offers are tested against stubbed browser answers.
+- **3D viewers (P3d).**
+  - Before the first AR or VR start of a visit, the designer viewer says to mind
+    the room around and that the model's dimensions are approximate. The visitor's
+    headset panel says the same.
+  - three's VR and AR buttons now say their words in Arabic.
+  - The phone stage is 60% of the screen, so the page still scrolls.
+  - Camera hints are in Arabic. RoofHidden and Interior cameras hide the roof.
+  - Closing the viewer gives its WebGL context back.
+
+Declined with reasons in the round's report:
+- needing a migration: DB-09, DB-10, SEC-AUTHZ-09, BE-09;
+- owner decisions: a refresh-token cookie with the domain, the Render region, a
+  separate designer-tag token, and `alerts` behind a token;
+- large refactors: FA-07, FA-09, FA-14, UXF-12, VB-10, DB-11, A11Y-03.
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -2403,14 +2454,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **63,829 B** |
-| first-party JavaScript, all modules | **3,961,626 B in 83 modules** |
-| account/sign-in entry (static modules + boot) | **928,960 B** |
-|   of which core modules | **835,935 B in 27 modules** |
-| additional when the local guest studio is entered | **2,203,644 B in 38 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **519,062 B in 11 modules** |
+| first-party JavaScript, all modules | **3,967,546 B in 83 modules** |
+| account/sign-in entry (static modules + boot) | **928,979 B** |
+|   of which core modules | **835,954 B in 27 modules** |
+| additional when the local guest studio is entered | **2,206,065 B in 38 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **522,542 B in 11 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
 | share of first-party JS deferred from account entry | **76.6 %** |
-| largest single module | **301,781 B of a 307,200 B cap** |
+| largest single module | **301,800 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 

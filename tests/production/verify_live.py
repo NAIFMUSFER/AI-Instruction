@@ -53,6 +53,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # URLs still serve the immutable base revision. Resolve asset expectations there.
 ROOT = os.path.realpath(os.environ.get("ACS_PUBLISHED_SOURCE_ROOT") or os.path.dirname(os.path.dirname(HERE)))
 OUTDIR = os.path.join(HERE, "outputs")
+# The candidate's own contracts (audit SSC-06: a slimmer /health) hold once the
+# candidate is the published revision; on a pull request the base still answers.
+CANDIDATE_PUBLISHED = (os.environ.get("ACS_VERIFY_EXPECT_SHA", "")
+                       == os.environ.get("ACS_VERIFIER_SHA", ""))
 
 # F-09 — الواجهة صارت قشرة + وحدات ES. المصدر الوحيد الذي يعرف هذا التخطيط هو
 # tools/app_source.py؛ لا تُكتَب هنا قائمة ملفّات ثانية تتقادم عند أوّل إضافة.
@@ -431,7 +435,7 @@ def group_a(R, frontend, backend, timeout, state):
          and hj.get("ok") is True and bool(hj.get("service"))
          and bool(hj.get("version"))
          and hj.get("error_contract") == ERROR_CONTRACT
-         and "model_configured" not in hj
+         and ("model_configured" not in hj or not CANDIDATE_PUBLISHED)
          and isinstance(hj.get("api_key_configured"), bool),
          "HTTP %d body=%s" % (hr.status, hr.text[:200]))
     # فحص التسرّب لا معنى له على صفحة خطأ: لو لم يردّ /health بجسد JSON فعليّ

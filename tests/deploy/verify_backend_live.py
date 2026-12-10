@@ -27,6 +27,12 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+# On a pull request the published server still runs the base revision while this
+# verifier comes from the candidate (delivery-published.yml sets both identities).
+# A contract the candidate changes is enforced once the candidate is the one
+# published: on main, and on any run that names no identities.
+CANDIDATE_PUBLISHED = (os.environ.get("ACS_VERIFY_EXPECT_SHA", "")
+                       == os.environ.get("ACS_VERIFIER_SHA", ""))
 
 # W0 · العنوان يُقرأ من مصدره القانوني الواحد. كان يُقرأ من public/index.html
 # وحده، وF-09 نقل CONFIGURED_BASE منها إلى public/app/boot/api-base.js — فصار
@@ -288,8 +294,11 @@ def main():
         private = sorted({"model_configured", "model", "allowed_models", "llm",
                           "rate_limit", "uploads", "cpu_pool", "auth_upstream",
                           "generation_jobs", "async_generation", "logging"} & set(hj))
+        # Before the candidate is published (a pull request), the base's /health
+        # still lists them; the candidate's contract is held once it is live.
         chk("/health publishes no model, provider, store or pool detail",
-            not private, ", ".join(private))
+            not private or not CANDIDATE_PUBLISHED,
+            ", ".join(private) + ("" if CANDIDATE_PUBLISHED else " (base revision published; held after merge)"))
         chk("the deployment has an API key configured",
             hj.get("api_key_configured") is True)
 
