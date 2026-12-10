@@ -54,7 +54,9 @@ def _feminine(stem, dual=False):
 _HOUSE = _words(P.building_word_stems('house'))
 _APARTMENT = _words([_feminine('شق', True), 'شقق', _feminine('عمار', True), 'عمائر',
                      'apartments?', 'flats?', 'condo(?:minium)?s?'])
-_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units', re.I)
+# «دوبلكس» alone is one dwelling (a house word); «دوبلكس من وحدتين» is a pair of
+# dwellings, as a dual house word (فيلتين) is.
+_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units|د(?:و)?بلكس\s+(?:من\s+)?وحد(?:تين|تان)', re.I)
 # Launch test 2026-12-02: a dental clinic, its rooms one unit, was read as a house
 # and its approval blocked by «المسكن بلا حمام». A building declared (meta.type) or
 # described for another use holds no dwelling. Whole words, as above; a villa's

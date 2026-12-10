@@ -2830,7 +2830,7 @@ const ACS_PROGRAMS = [
  {id:'residential',domain:'generic',categories:'residential',
   strong:['سكني','residential','منزل','بيت'],
   weak:['مجلس','غرفة نوم','غرف نوم','مطبخ','حمام','صالة','دورة مياه','بلكونة','خادمة','bedroom','kitchen','living room'],
-  guards:{"منزل":{not_followed_by:["ق"]},"بيت":{not_followed_by:[" الدرج"," درج"," السلم"," سلم"," المصعد"," مصعد"," الشعر"," شعر"," الخلاء"]}}},
+  guards:{"منزل":{not_followed_by:["ق"]},"بيت":{not_followed_by:[" الدرج"," درج"," السلم"," سلم"," المصعد"," مصعد"," الشعر"," شعر"," الخلاء"," لبيت"],not_preceded_by:["كل ","بيت ل"]}}},
  {id:'villa',domain:'generic',categories:'residential',
   strong:['فيلا','villa','قصر'], weak:['دورين','ملحق','مسبح','حوش','مجلس رجال','مجلس نساء'],
   guards:{"قصر":{not_followed_by:[" أفراح"," افراح"," الأفراح"," الافراح"," للأفراح"," للافراح"," مناسبات"," المناسبات"," للمناسبات"]}}},

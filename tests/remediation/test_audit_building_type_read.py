@@ -89,6 +89,20 @@ class VerifiedMisreads(unittest.TestCase):
         self.assertEqual(RA.dwelling_kind(one_room({}), 'قصر للعائلة', []), RA.SINGLE_DWELLING)
         self.assertEqual(RA.dwelling_kind(one_room({}), 'مسجد جامع لـ500 مصلٍ', []), RA.NON_DWELLING)
 
+    def test_a_duplex_of_two_units_is_two_dwellings(self):
+        # «دوبلكس» names one dwelling; «دوبلكس من وحدتين» names a pair (study apartments-12, -13).
+        self.assertEqual(RA.dwelling_kind(one_room({}), 'دوبلكس (بيت شبه متصل) على أرض 12 × 25', []),
+                         RA.SINGLE_DWELLING)
+        for text in ('دوبلكس من وحدتين متعاكستين جنب بعض', 'دوبلكس وحدتين متعاكستين على أرض ضيقة'):
+            self.assertEqual(RA.dwelling_kind(one_room({}), text, []), RA.APARTMENTS, text)
+
+    def test_each_house_and_house_to_house_do_not_name_the_building(self):
+        # «كل بيت» and «من بيت لبيت» speak of houses already counted, not of one house
+        # (study health-03: a counselling centre beside a hospital, of seven small houses).
+        text = 'مركز إرشاد جنب مستشفى، من سبعة بيوت صغيرة كل بيت فيه وظيفة، والسقف يختلف من بيت لبيت'
+        self.assertNotEqual(P.read_type(text)['type'], 'residential')
+        self.assertEqual(P.read_type('بيت من دورين، كل غرفة بحمام')['type'], 'residential')
+
     def test_a_type_declared_by_its_new_id_holds_no_dwelling(self):
         for pid in ('mosque', 'event_hall', 'istiraha', 'bank_branch', 'auto_showroom', 'auto_workshop', 'cold_store'):
             self.assertEqual(RA.dwelling_kind(one_room({'type': pid}), '', []), RA.NON_DWELLING, pid)
