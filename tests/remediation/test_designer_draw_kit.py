@@ -848,7 +848,7 @@ class ToldToTheDesigner(unittest.TestCase):
         self.assertNotIn("draw_kit", out)
         self.assertEqual(session["metadata"], {"acs": D.PILOT_TAG})
         self.assertEqual(sorted(r["mount_path"] for r in session["resources"]),
-                         sorted("/acs_checks/" + n for n in ("README.md",) + D.CHECK_FILES))
+                         sorted("/acs_checks/" + n for n in ("README.md",) + D.CHECK_FILES + D.CHECK_DATA))
         [agent] = self.api.posted("/v1/agents")
         self.assertEqual((agent["name"], agent["system"]), (D.AGENT_NAME, D.SYSTEM))
 
@@ -857,7 +857,7 @@ class ToldToTheDesigner(unittest.TestCase):
         self.assertIs(out["draw_kit"], True)
         self.assertEqual(session["metadata"], {"acs": D.PILOT_TAG, "draw_kit": "1"})
         self.assertEqual(sorted(r["mount_path"] for r in session["resources"]),
-                         sorted("/acs_checks/" + n for n in ("README.md", D.DRAW_KIT_FILE) + D.CHECK_FILES))
+                         sorted("/acs_checks/" + n for n in ("README.md", D.DRAW_KIT_FILE) + D.CHECK_FILES + D.CHECK_DATA))
         [agent] = self.api.posted("/v1/agents")
         self.assertEqual((agent["name"], agent["system"]), (D.DRAW_KIT_AGENT_NAME, D.system_prompt(True)))
         self.assertEqual(agent["metadata"]["fingerprint"], D.agent_fingerprint(True))

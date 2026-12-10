@@ -62,8 +62,14 @@ await check('free reader: the owner brief now yields plot, depth and floors with
   assert.ok(!a.questions.some(q => q.includes('السفرة') || q.includes('غرفتا الأبناء')), 'room sizes are not requirement questions');
   assert.deepEqual(readResidential(BRIEF), {units: 1, scope: 'per_level', unitEvidence: 'كل دور شقه', street: 'N'});
   const p = buildBriefProgram({brief: BRIEF, type: 'residential', width: '20', depth: '25', levels: '3', rows: []});
+  // The Saudi room words (G-33, 2026-12-10): «مع مغاسل» near the majlis is a named space the
+  // review now holds on every path. «قبل خصم الجدران والدرج والمصعد والمناور» lists what the
+  // block's area leaves out, so its «المناور» asks for no light well.
   assert.deepEqual(p.requirements.map(r => [r.metric, r.expected, r.source_id]),
-    [['site_width_m', 20, 'brief:text'], ['site_depth_m', 25, 'brief:text'], ['level_count', 3, 'brief:text']]);
+    [['site_width_m', 20, 'brief:text'], ['site_depth_m', 25, 'brief:text'], ['level_count', 3, 'brief:text'],
+     ['stated_space_present', 1, 'brief:text']]);
+  assert.deepEqual(p.requirements.filter(r => r.metric === 'stated_space_present').map(r => [r.key, r.label, r.evidence, r.shown]),
+    [['basin_room', 'مغاسل', 'مغاسل', 'موجود — 2 × 3 م (افتراض — عدّله)']]);
 });
 
 await check('free reader: common owner phrasings', () => {

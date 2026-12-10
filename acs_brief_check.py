@@ -17,10 +17,20 @@ rows say what was read, and nothing is guessed from the design.
 """
 from __future__ import annotations
 
+import json
 import math
 import re
+from pathlib import Path
 
 from acs_site_features import NOT_CAR_WORDS, PARKING_WORDS
+
+# Everyday Saudi words for rooms, counts and capacity (G-33, G-04): «مشب»، «مغاسل»، «مطبخ
+# خارجي»، «نادي»، «سينما»، «ركن قهوة»، «منور»، «مظلة سيارات»، «مقلطين»، «15 فصلاً»، «يتسع 500
+# مصلٍ». One file for both readers: public/app/core/brief-program.mjs reads it through
+# tools/build_requirement_metrics.py. Its default sizes are assumptions shown as such
+# («افتراض — عدّله»), never rules: nothing is checked or resized by them.
+ROOM_WORDS = json.loads(Path(__file__).with_name("acs_room_words.json").read_text(encoding="utf-8"))
+LIFT_SHAFT_KEY = ROOM_WORDS["lift_shaft"]["key"]
 
 LENGTH_TOL = 0.05      # m, a stated length (owner 2026-12-01)
 AREA_TOL = 0.03        # 3 % of a stated area
@@ -34,7 +44,7 @@ NONE_STATED = "stated_none"
 METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
            "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
            "stated_clear_height_m", "stated_units_per_level", "stated_space_present", "stated_entrance_side",
-           "stated_shape", "stated_unsupported", NONE_STATED)
+           "stated_shape", "stated_unsupported", "stated_capacity", NONE_STATED)
 # A mismatch on these may be settled by the owner taking the design's value. A
 # room size he stated and the design does not keep is a «مقاس مقترح» he approves
 # that way, or the room is edited (owner 2026-12-01, acs_room_dimensions).
@@ -98,11 +108,63 @@ _MEASURE_WORD = re.compile(r"(?:ال)?(?:مقاس|ابعاد|حجم|مساح)\S*
 _TO_NEW = re.compile(r"\s*(?:ال[يى]|ل)\s")
 _NOT_NEEDED = re.compile(r"^\W{0,3}(?:\S+\s+){0,1}" + NOT_NEEDED + r"(?!\w)")
 _LATER = re.compile(r"^\W{0,3}(?:\S+\s+){0,2}(?:مستقبل|لاحق|اختياري|ان\s+امكن)")
+# «مسطحات البناء 380 م² قبل خصم الجدران والدرج والمصعد والمناور»: what follows a word that
+# takes an area apart («خصم», «طرح», «باستثناء», «عدا», «لا تشمل», «بدون احتساب», «غير
+# شاملة») lists what the area leaves out, not spaces asked for. The list runs on «و», each
+# item at most three words, to the end of its clause: a mark, a newline, or a word that
+# starts a new request («وفيه», «ونبي», «مع», «ثم»...). public/app/core/brief-program.mjs
+# deducted() mirrors it.
+_DEDUCT = re.compile(r"(?:^|\s)(?:[وب]?(?:ال)?(?:خصم|طرح|استثناء)|(?:(?:في)?ما\s+)?عدا|لا\s+[تي]شمل"
+                     r"|(?:ب|من\s+)?دون\s+(?:احتساب|حساب)|غير\s+شامل(?:ه|ين)?)(?=\s|$)")
+_CLAUSE_END = re.compile(r"[.؛!؟:\n،,;?]")
+_NEW_ASK = re.compile(r"و?(?:فيه|فيها|نبي|نبغي|ابي|ابغي|نريد|اريد|نحتاج|احتاج|يكون|يوجد|مع|ثم|كذلك|ايضا)")
+
+
+def _deducted(low, start):
+    """True where the item at ``start`` is in a list that follows a deduction word in its
+    clause («قبل خصم الجدران والمصعد»): the brief leaves it out of an area, not asks for it."""
+    ends = [m.end() for m in _CLAUSE_END.finditer(low, 0, start)]
+    clause = ends[-1] if ends else 0
+    said = [m.end() for m in _DEDUCT.finditer(low[clause:start])]
+    if not said:
+        return False
+    after = clause + said[-1]
+    word = start
+    while word > after and not low[word - 1].isspace():
+        word -= 1
+    tail = re.match(r"\S*", low[word:]).group(0)
+    run = 0
+    for token in low[after:word].split() + [tail]:
+        if _NEW_ASK.fullmatch(token):
+            return False
+        run = 1 if token.startswith("و") else run + 1
+        if run > 3:
+            return False
+    return True
 
 
 def _count(value):
     value = value.strip()
     return int(value) if value.isdigit() else _WORDS.get(value)
+
+
+# A side said in words, as the owner speaks it (G-55): «خمسة ونص في أربعة» is 5.5 × 4,
+# «5 وربع» is 5.25. brief-program.mjs (SIDE) reads the same words.
+_HALF = {"نص": 0.5, "نصف": 0.5, "ربع": 0.25}
+SIDE = (r"(?:" + NUM + r"|(?<![\w])(?:" + _WORD + r")(?![\w]))(?:\s+و\s*(?:نصف|نص|ربع)(?![\w]))?")
+
+
+def _side(value):
+    """The metres of a side SIDE matched: «5.5»، «خمسه ونص» (5.5)، «اربعه وربع» (4.25)."""
+    head, _, tail = value.strip().partition(" ")
+    base = float(head) if head[:1].isdigit() else float(_WORDS[head])
+    tail = tail.strip().lstrip("و").strip()
+    return base + _HALF.get(tail, 0.0)
+
+
+# «12x14 ft»، «16 × 20 قدم» (G-59): a size in feet, read as feet and shown converted to metres.
+FOOT_M = 0.3048
+_FEET = re.compile(r"\s*(?:ft|feet|foot|قدم|اقدام)(?![\w])")
 
 
 def _f(value):
@@ -122,8 +184,10 @@ FAMILIES = {
     "majlis": ({"majlis"}, r"مجلس|مجالس", "المجلس"),
     # «المقلط» (the guests' dining room beside the majlis) and «السفرة» are the Saudi words.
     "dining": ({"dining"}, _DINING, "غرفة الطعام"),
-    "living": ({"living", "family", "family_living", "living_room"}, r"صال[هت](?!\s+(?:ال)?(?:طعام|سفره))|معيش", "الصالة"),
-    "kitchen": ({"kitchen"}, r"مطبخ|مطابخ", "المطبخ"),
+    "living": ({"living", "family", "family_living", "living_room"},
+               r"صال[هت](?!\s+(?:ال)?(?:طعام|سفره|رياض|العاب|سينما))|معيش", "الصالة"),
+    # «المطبخ الخارجي» is a room of its own (ROOM_WORDS), not one of the kitchens.
+    "kitchen": ({"kitchen"}, r"مطبخ(?!\s+(?:ال)?خارجي)|مطابخ(?!\s+(?:ال)?خارجي)", "المطبخ"),
     "maid_room": ({"maid_room"}, r"خادم", "غرفة الخادمة"),
     "driver_room": ({"driver_room"}, r"سائق", "غرفة السائق"),
     "bathroom": ({"bathroom", "toilet", "wc", "toilet_male", "toilet_female", "public_toilet",
@@ -140,6 +204,12 @@ FAMILIES = {
     "guest_room": ({"guest_room", "guest_bedroom"}, r"غرف\S*\s+(?:نوم\s+)?(?:ال)?ضي(?:ف|وف)", "غرفة الضيوف"),
     "store": ({"store", "storeroom", "store_room", "storage", "storage_room"}, r"مستودع|مخزن|تخزين", "المستودع"),
 }
+# The everyday rooms (ROOM_WORDS["rooms"]) and the counted kinds of other buildings
+# (ROOM_WORDS["counts"]: classrooms, hotel rooms, beds, meeting rooms, shops, operating
+# rooms), each with the roles a designer gives it: the role alias table the review
+# counts by, on every path.
+for _spec in ROOM_WORDS["rooms"] + [c for c in ROOM_WORDS["counts"] if c.get("roles")]:
+    FAMILIES.setdefault(_spec.get("key") or _spec["family"], (set(_spec["roles"]), _spec["design"], _spec["family_label"]))
 _UNNAMED_ROLES = {"", "room", "other", "space", "none", "unknown", "generic"}
 # FE-2 (2026-12-08): the industrial room vocabulary has no WC role (acs_understand.
 # SCHEMA_INDUSTRIAL), so a generated warehouse WC comes as role 'staff' named
@@ -153,6 +223,16 @@ _SIZE_NAMES = (
     ("bedroom", r"غرفتا\s+نوم|غرفتي\s+نوم|غرفتان\s+نوم|غرفتين\s+نوم|غرف\s+(?:ال)?نوم|غرفه\s+(?:ال)?نوم", False),
     ("maid_room", r"غرفه\s+(?:ال)?خادمه", False),
     ("driver_room", r"غرفه\s+(?:ال)?سائق", False),
+    # ROOM_WORDS' rooms, before the living room and kitchen their words begin like
+    # («صالة رياضية»، «مطبخ خارجي»).
+    ("outdoor_kitchen", r"(?:ال)?مطبخ\s+(?:ال)?خارجي", False),
+    ("gym", r"(?:ال)?(?:جيم|نادي\s+(?:ال)?رياضي|صاله\s+(?:ال)?(?:رياضه|رياضيه))|غرفه\s+(?:ال)?رياضه", False),
+    ("cinema", r"(?:غرفه\s+|صاله\s+)?(?:ال)?سينما", False),
+    ("fire_pit", r"(?:ال)?مشب", False),
+    ("basin_room", r"(?:ال)?مغاسل", False),
+    ("coffee_pantry", r"(?:ركن|زاويه|غرفه)\s+(?:ال)?قهوه", False),
+    ("light_well", r"(?:ال)?منور", False),
+    ("carport", r"(?:ال)?مظله\s+(?:ال)?سيارات", False),
     ("majlis", r"(?:ال)?مجلس(?:\s+(?:ال)?(?:رجال|نساء|ضيوف|كبير|صغير))?", False),
     ("dining", r"(?:غرفه\s+|صاله\s+)?(?:ال)?(?:طعام|سفره)|(?:ال)?مقلط(?:\s+(?:ال)?(?:رجال|نساء|ضيوف))?", False),
     ("living", r"(?:ال)?صاله(?:\s+(?:ال)?(?:عائليه|معيشه))?|(?:ال)?معيشه", False),
@@ -184,8 +264,8 @@ _LISTED = re.compile(r"[،,:؛;\n]\s*$")
 _GAP_JOINS_ROOM = (r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن"
                    r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه)")
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
-                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")[^\d\n.،؛:]){0,24}?)(?P<a>" + NUM + r")" + _BY
-                   + r"(?P<b>" + NUM + r")(?![\d.])")
+                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")[^\d\n.،؛:]){0,24}?)(?P<a>" + SIDE + r")" + _BY
+                   + r"(?P<b>" + SIDE + r")(?![\d.])")
 # «غرفة نوم غير الماستر 4 × 4» is a bedroom other than the master.
 _NOT_MASTER = re.compile(r"(?:غير|عدا|سوي|بخلاف|باستثنا\S*|ليست?)\s+(?:ال)?(?:ماستر|رئيسي|جناح)")
 # Counted rooms: (family, plural words, dual words); clinics are named, not a family.
@@ -199,6 +279,14 @@ _COUNTED = (
 )
 _PLURAL = {"bedroom": "عدد غرف النوم", "bathroom": "عدد الحمامات ودورات المياه", "majlis": "عدد المجالس",
            "kitchen": "عدد المطابخ", "living": "عدد الصالات"}
+# ROOM_WORDS' counted kinds: «مقلطين» (two dining rooms), «15 فصلاً»، «80 غرفة فندقية»، «170
+# سريرًا»، «14 مكتبًا»، «5 غرف عمليات»، «218 محلًا». A number from 11 up takes the singular
+# («فصلاً»), so each kind has its singular too; brief-program.mjs (statedRooms) reads them alike.
+_MORE_COUNTED = tuple((c["family"], c["plural"], c["dual"], c["single"]) for c in ROOM_WORDS["counts"])
+_PLURAL.update({c["family"]: c["label"] for c in ROOM_WORDS["counts"]})
+_COUNT_WIDE = r"(?P<n>\d{1,4}|" + _WORD + r")"
+# «خمسة عشر فصلاً»: «عشر» is the end of a compound number this reader does not add up.
+_COMPOUND_BEFORE = re.compile(r"(?:^|\s)(?:" + _WORD + r"|\d+)\s+(?:و\s*)?$")
 _QUAL_STOP = {"مع", "في", "على", "من", "الى", "منها", "بحيث", "لكل", "كل", "او", "ثم", "حول", "قرب", "بجوار"}
 _STOP = {"منطقه", "غرفه", "غرف", "قاعه", "مساحه", "بمساحه", "مساحتها", "مساحته", "نحو", "حوالي", "تقريبا",
          "و", "مع", "في", "من", "على", "الى", "ذات", "مقاس", "مقاسه", "مقاسها", "بمقاس", "صغيره", "كبيره"}
@@ -251,9 +339,11 @@ class _Reader:
                 return level
         return None
 
-    def negated(self, start, end=None, to_new=False):
+    def negated(self, start, end=None, to_new=False, later=True):
         """Whether the item at ``start`` is ruled out; ``to_new``: a size follows it as
-        its new one («إلى 4 × 3.5»), so a bare «غير» before it is the verb «غيّر»."""
+        its new one («إلى 4 × 3.5»), so a bare «غير» before it is the verb «غيّر».
+        ``later``: an item said for later or as optional («مستقبلًا»، «إن أمكن») counts as
+        ruled out (a facility reads it as reserved instead, _when)."""
         before = self.low[max(0, start - 18):start]
         after = self.low[end:end + 30] if end is not None else ""
         said = _NEGATED.search(before)
@@ -262,7 +352,8 @@ class _Reader:
             at = max(0, start - 18) + before.index("غير", verb.start())
             if "\u0651" in self.original(at, at + 3) or to_new or _MEASURE_WORD.fullmatch(verb.group("what") or ""):
                 said = None
-        return bool(said) or bool(_LATER.match(after)) or bool(_NOT_NEEDED.match(after))
+        return bool(said) or (later and bool(_LATER.match(after))) or bool(_NOT_NEEDED.match(after)) \
+            or _deducted(self.low, start)
 
     def through_marks(self, b):
         """``b`` moved over the marks that end the word before it («دائريّ»)."""
@@ -322,6 +413,9 @@ _EXTRA_NEGATED = re.compile(
     r"|هناك|اي|any|a|an))*\s+$")
 _EXTRA_LISTED = re.compile(r"\s+(?:او|or|nor)\s+$")      # «بدون قبو أو ملحق»
 _ATTACHED = re.compile(r"(?:حمام|مياه|مطبخ|غرفه)\s+$")    # «حمام ملحق»: attached, not an annex
+# «ملحق أرضي»، «ملاحق أرضية»، «ملحق خارجي» (G-19): an annex on the ground beside the house,
+# no storey of it; «ملحق علوي» (on the roof) is one.
+_GROUND_ANNEX = re.compile(r"\s+(?:ال)?(?:ارضي|ارضيه|خارجي|خارجيه)(?![\w])")
 _LEVEL_NOUN = r"(?:ادوار|طوابق|دورين|دوران|طابقين|طابقان|floors|storeys|stories|levels)"
 _LEVELS_TOTAL = re.compile(
     r"(?<!\w)" + _LEVEL_NOUN + r"\s*[،,:]?\s*(?:اجمالا|اجمالي|بالاجمال|بالمجموع|في\s+المجموع|بما\s+(?:فيها|فيه|فيهم)"
@@ -341,6 +435,8 @@ def extra_level(low):
         if word.endswith("ملحق") and (low.startswith(("ه", "ات"), m.end())
                                       or (word in ("ملحق", "الملحق") and _ATTACHED.search(low[max(0, m.start() - 12):m.start()]))):
             continue      # «ملحقة», «ملحقات», «حمام ملحق»
+        if word.endswith(("ملحق", "ملاحق")) and _GROUND_ANNEX.match(low, m.end()):
+            continue      # «ملحق أرضي»، «ملاحق أرضية»، «ملحق خارجي»
         before = low[max(0, m.start() - 40):m.start()]
         if _EXTRA_NEGATED.search(before) or (ruled_out is not None and _EXTRA_LISTED.fullmatch(" " + low[ruled_out:m.start()])):
             ruled_out = m.end()
@@ -389,8 +485,12 @@ def _plot(reader, stated):
     m = _PLOT.search(reader.low)
     if m:
         a, b = float(m.group("a")), float(m.group("b"))
+        end, feet, said = m.end(), _FEET.match(reader.low, m.end()), ""
+        if feet:          # «أرض 60 × 80 قدم» is in feet, not metres (G-59)
+            said = "%s × %s قدم = " % (_f(a), _f(b))
+            a, b, end = round(a * FOOT_M, 2), round(b * FOOT_M, 2), feet.end()
         if 2 <= a <= 1000 and 2 <= b <= 1000:
-            reader.add("stated_plot_m", m.start(), m.end(), "أبعاد الأرض", _pair(a, b), round(a * b, 2),
+            reader.add("stated_plot_m", m.start(), end, "أبعاد الأرض", said + _pair(a, b), round(a * b, 2),
                        sides=[a, b])
 
 
@@ -436,7 +536,11 @@ def _sizes(reader):
                 and not _LISTED.search(reader.low[max(0, m.start() - 6):m.start()])):
             pos = m.end("name")
             continue
-        a, b = float(m.group("a")), float(m.group("b"))
+        a, b = _side(m.group("a")), _side(m.group("b"))
+        end, feet = m.end(), _FEET.match(reader.low, m.end())
+        if feet:
+            in_feet = "%s × %s قدم = " % (_f(a), _f(b))
+            a, b, end = round(a * FOOT_M, 2), round(b * FOOT_M, 2), feet.end()
         if not (0.5 <= a <= 60 and 0.5 <= b <= 60):
             continue
         # Owner launch test 2026-12-02 (A-1): «ثلاث غرف نوم منها رئيسية 4.5 × 4 م» is the master
@@ -451,7 +555,8 @@ def _sizes(reader):
             count = _count(said.group("n"))
         level = reader.level_at(m.start())
         if family == "pool":
-            reader.add("stated_pool_size_m", m.start(), m.end(), "المسبح", _pair(a, b), round(a * b, 2), sides=[a, b])
+            reader.add("stated_pool_size_m", m.start(), end, "المسبح", (in_feet if feet else "") + _pair(a, b),
+                       round(a * b, 2), sides=[a, b])
             continue
         label = ("غرفة النوم الرئيسية" if master else "غرفة النوم" if family == "bedroom"
                  else "دورة المياه" if family == "bathroom" else FAMILIES[family][2])
@@ -459,21 +564,34 @@ def _sizes(reader):
             # «مجلس رجال» and «مجلس نساء» are two rows: each keeps its own name (launch QA C-6).
             label = reader.original(m.start("name"), m.end("name")).strip()
         basis = _basis(reader, m.start())
-        reader.add("stated_room_size_m", m.start(), m.end(), "مقاس " + label,
-                   _pair(a, b) + " " + BASIS_AR[basis] + ("" if count == 1 else "، لكل غرفة من %d" % count),
+        reader.add("stated_room_size_m", m.start(), end, "مقاس " + label,
+                   (in_feet if feet else "") + _pair(a, b) + " " + BASIS_AR[basis] + ("" if count == 1 else "، لكل غرفة من %d" % count),
                    round(a * b, 2), family=family, master=master or None, sides=[a, b], count=count, level=level,
                    basis=basis)
 
 
+def _count_patterns(plural, dual, single, wide):
+    """(pattern, dual?) of one counted kind; ROOM_WORDS' kinds (``wide``) take a number
+    up to 9999, their singular too, and end at a word's end («3 مكتبات» is no office)."""
+    if not wide:
+        return ((re.compile(_B + r"[وف]?" + COUNT + r"[ \t]+(?P<noun>" + plural + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False),
+                (re.compile(_B + r"[وف]?(?P<noun>" + dual + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), True))
+    out = [(re.compile(_B + r"[وف]?" + _COUNT_WIDE + r"[ \t]+(?P<noun>" + plural + ("|" + single if single else "")
+                       + r")(?![\w])(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False)]
+    if dual:
+        out.append((re.compile(_B + r"[وف]?(?P<noun>" + dual + r")(?![\w])(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), True))
+    return tuple(out)
+
+
 def _counted(reader):
     _totals(reader)
-    for family, plural, dual in _COUNTED:
+    for wide, (family, plural, dual, single) in [(False, k + (None,)) for k in _COUNTED] + [(True, k) for k in _MORE_COUNTED]:
         if family in ("bedroom", "bathroom"):
             continue      # the building's bedrooms and bathrooms are added up whole (_totals)
-        patterns = ((re.compile(_B + r"[وف]?" + COUNT + r"[ \t]+(?P<noun>" + plural + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False),
-                    (re.compile(_B + r"[وف]?(?P<noun>" + dual + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), True))
-        for pattern, is_dual in patterns:
+        for pattern, is_dual in _count_patterns(plural, dual, single, wide):
             for m in pattern.finditer(reader.low):
+                if wide and not is_dual and _COMPOUND_BEFORE.search(reader.low[max(0, m.start() - 14):m.start()]):
+                    continue
                 n = 2 if is_dual else _count(m.group("n"))
                 around = reader.low[max(0, m.start() - 30):m.end() + 30]
                 if not n or reader.negated(m.start()) or re.search(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)", around) \
@@ -502,8 +620,8 @@ def _counted(reader):
                     continue
                 if family in ("bedroom", "majlis", "kitchen", "living") and words:
                     words = []    # «غرف نوم للأبناء»: the family is counted whole
-                reader.add("stated_room_count", m.start(), m.end(), _PLURAL[family], str(n), n, family=family,
-                           level=reader.level_at(m.start()))
+                reader.add("stated_room_count", m.start(), m.end("noun") if wide else m.end(), _PLURAL[family], str(n), n,
+                           marks=wide, family=family, level=reader.level_at(m.start()))
 
 
 # ── the bedrooms and bathrooms a brief asks for, added up (FV-1, 2026-12-08) ──
@@ -975,7 +1093,8 @@ def _units(reader):
 PRESENCE = (
     ("tank", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])",
      {"tank", "water_tank", "fire_tank", "water_storage", "cistern"}, "خزان"),
-    ("prayer", r"مصل[يى](?![\w])", r"مصل[يى](?![\w])", {"prayer_room", "prayer", "musalla", "mosque"}, "مصلى"),
+    # «يتسع 500 مصلي» counts worshippers (stated_capacity), not a prayer room.
+    ("prayer", r"(?<!\d )(?<!\d)مصل[يى](?![\w])", r"مصل[يى](?![\w])", {"prayer_room", "prayer", "musalla", "mosque"}, "مصلى"),
     ("elevator", r"مصعد", r"مصعد", {"elevator", "lift"}, "مصعد"),
     ("maid_room", r"غرف\S*\s+(?:ال)?خادم" + _TAIL, r"خادم", {"maid_room"}, "غرفة الخادمة"),
     ("driver_room", r"غرف\S*\s+(?:ال)?سائق" + _TAIL, r"سائق", {"driver_room"}, "غرفة السائق"),
@@ -989,15 +1108,120 @@ PRESENCE = (
     ("lab", r"مختبر", r"مختبر", {"lab", "laboratory"}, "مختبر"),
     ("pool", r"(?<![\w])[وب]?(?:ال)?مسبح(?![\w])", None, {"pool", "swimming_pool"}, "مسبح"),
 )
+PRESENCE_WORDS = {key: words for key, words, _, _, _ in PRESENCE}
+# key: (words in a design name, roles) of every facility a presence row may name.
+_PRESENT = {key: (words, roles) for key, _, words, roles, _ in PRESENCE}
+_PRESENT.update({w["key"]: (w["design"], set(w["roles"])) for w in ROOM_WORDS["rooms"]})
+_PRESENT[LIFT_SHAFT_KEY] = (ROOM_WORDS["lift_shaft"]["design"], set(ROOM_WORDS["lift_shaft"]["roles"]))
+_MAJLIS_NAMED = {w["key"]: w for w in ROOM_WORDS["majlis"]}
+
+
+# B9 (G-65): an item said for later is kept, never dropped: «مصعد مستقبلي»، «مسبح لاحقًا» are
+# «محجوز لاحقًا», «إن أمكن» is optional; «تأسيس مصعد» reserves a lift shaft, not a lift.
+_RESERVED = re.compile(ROOM_WORDS["later"]["reserved"])
+_OPTIONAL = re.compile(ROOM_WORDS["later"]["optional"])
+WHEN_SHOWN = {"reserved": "محجوز لاحقًا", "optional": "اختياري — إن أمكن"}
+ASSUMED = "افتراض — عدّله"
+LIFT_SHAFT = ROOM_WORDS["lift_shaft"]
+_LIFT_SHAFT_WORDS = re.compile(LIFT_SHAFT["brief"])
+_TAASIS_BEFORE = re.compile(r"تاسيس\s+(?:لل|ل|ال)?$")
+
+
+def _when(reader, end):
+    """"reserved" («مستقبلًا»، «لاحقًا») or "optional" («اختياري»، «إن أمكن») when the words
+    after an item say so, else None."""
+    after = reader.low[end:end + 30]
+    return "reserved" if _RESERVED.match(after) else "optional" if _OPTIONAL.match(after) else None
+
+
+def assumed_shown(sides):
+    """«4 × 5 م (افتراض — عدّله)»: a default size, said as the assumption it is."""
+    return "%s (%s)" % (_pair(*sides), ASSUMED)
 
 
 def _presence(reader):
     for key, words, _, _, label in PRESENCE:
         for m in re.finditer(words, reader.low):
-            if reader.negated(m.start(), m.end()):
+            if reader.negated(m.start(), m.end(), later=False):
                 continue
-            reader.add("stated_space_present", m.start(), m.end(), label, "موجود", 1, key=key)
+            when = _when(reader, m.end())
+            if key == "elevator" and (when == "reserved" or _TAASIS_BEFORE.search(reader.low[max(0, m.start() - 12):m.start()])):
+                continue      # a lift for later is its shaft, reserved (_named_rooms)
+            reader.add("stated_space_present", m.start(), m.end(), label, WHEN_SHOWN.get(when, "موجود"), 1, key=key,
+                       when=when)
             break
+
+
+def _sized(reader, family, words=None):
+    """Whether the brief states a size for a room of ``family`` (its size row holds it),
+    one whose words say ``words`` when given («مجلس نساء 4 × 5»)."""
+    return any(r["metric"] == "stated_room_size_m" and r.get("family") == family
+               and (words is None or re.search(words, plain(r["evidence"]))) for r in reader.rows)
+
+
+def _named_rooms(reader):
+    """ROOM_WORDS' rooms, «مجلس رجال» and «مجلس نساء» as rows of their own, and a lift
+    shaft reserved for later. A room the brief gives a size has its size row instead;
+    a default size is shown as the assumption it is."""
+    for spec in ROOM_WORDS["rooms"] + ROOM_WORDS["majlis"]:
+        majlis = spec["key"].startswith("majlis_")
+        if _sized(reader, "majlis" if majlis else spec["key"], spec["brief"] if majlis else None):
+            continue
+        for m in re.finditer(spec["brief"], reader.low):
+            if reader.negated(m.start(), m.end(), later=False):
+                continue
+            when, sides = _when(reader, m.end()), spec.get("default_m")
+            shown = WHEN_SHOWN.get(when) or ("موجود — " + assumed_shown(sides) if sides else "موجود")
+            reader.add("stated_space_present", m.start(), m.end(), spec["label"], shown, 1, key=spec["key"], when=when,
+                       assumed_m=list(sides) if sides and not when else None)
+            break
+    found = None
+    for m in _LIFT_SHAFT_WORDS.finditer(reader.low):
+        if not reader.negated(m.start(), m.end(), later=False):
+            found = (m.start(), m.end())
+            break
+    if found is None:
+        for m in re.finditer(PRESENCE_WORDS["elevator"], reader.low):
+            if not reader.negated(m.start(), m.end(), later=False) and _when(reader, m.end()) == "reserved":
+                found = (m.start(), m.end())
+                break
+    if found:
+        reader.add("stated_space_present", found[0], found[1], LIFT_SHAFT["label"], WHEN_SHOWN["reserved"], 1,
+                   key=LIFT_SHAFT["key"], when="reserved")
+
+
+_EVERY_PATH_KEYS = {w["key"] for w in ROOM_WORDS["rooms"] + ROOM_WORDS["majlis"]} | {LIFT_SHAFT_KEY}
+_EVERY_PATH_FAMILIES = {c["family"] for c in ROOM_WORDS["counts"]}
+_BED_FAMILIES = {c["family"] for c in ROOM_WORDS["counts"] if c.get("beds")}
+COUNT_SHORT = "%s: طلبتَ %s%s، والمرسوم في التصميم %d من %d؛ ينقص %d."
+# Each inpatient, isolation or intensive-care room holds one bed, as acs_healthcare_program counts them.
+BEDS_COUNTED = " (تُعدّ كل غرفة تنويم أو عزل أو عناية مركزة سريرًا واحدًا.)"
+
+
+def every_path(row):
+    """Whether ``row`` is one ROOM_WORDS reads (an everyday room, a majlis for men or women,
+    a lift shaft reserved, a counted kind, a capacity): the quick path holds it as the
+    designer's does (acs_workspace_service.stated_rows; brief-program.mjs statedRooms)."""
+    metric = row.get("metric") if isinstance(row, dict) else None
+    return (metric == "stated_capacity" or (metric == "stated_space_present" and row.get("key") in _EVERY_PATH_KEYS)
+            or (metric == "stated_room_count" and row.get("family") in _EVERY_PATH_FAMILIES))
+
+
+CAPACITY_LABEL = ROOM_WORDS["capacity"]["label"]
+NOT_CHECKED = "غير مفحوصة بعد"
+_CAPACITY = re.compile(ROOM_WORDS["capacity"]["pattern"])
+
+
+def _capacity(reader):
+    """«يتسع 500 مصلٍ»، «بسعة 300 طالب» (G-04): the capacity the owner states is a row,
+    said «غير مفحوصة بعد» until ACS can check it. No area per person is assumed."""
+    for m in _CAPACITY.finditer(reader.low):
+        n = int(m.group(1))
+        if not n or reader.negated(m.start(), m.end()):
+            continue
+        who = reader.brief[reader.where[m.start(2)]:reader.through_marks(reader.where[m.end(2) - 1] + 1)]
+        reader.add("stated_capacity", m.start(), m.end(), CAPACITY_LABEL, "%d %s — %s" % (n, who, NOT_CHECKED), n,
+                   marks=True, unit="people")
 
 
 # ── the entrance side the owner states (GM decision 07, 2026-12-08) ──────────
@@ -1428,6 +1652,8 @@ def extract(brief, stated=()):
     _clear_height(reader)
     _units(reader)
     _presence(reader)
+    _named_rooms(reader)
+    _capacity(reader)
     _entrances(reader)
     _shapes(reader)
     _features(reader)
@@ -1782,8 +2008,7 @@ def docks_by_use(model):
 
 
 def _present(model, key):
-    spec = next(p for p in PRESENCE if p[0] == key)
-    _, _, words, roles, _ = spec
+    words, roles = _PRESENT[key]
     if key == "pool":
         return bool(_pools(model))
     floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
@@ -1932,6 +2157,12 @@ def _measure(model, row, used, brief):
         want = row.get("shown") if bound and row.get("shown") else expected
         if len(rooms) == expected or (bound == "min" and len(rooms) > expected):
             return "ok", "", len(rooms)
+        if row.get("family") in _EVERY_PATH_FAMILIES and type(expected) is int and bound != "about" \
+                and len(rooms) < expected:
+            # G-04 (2026-12-10): a count a school, hotel, hospital or mall states is said as
+            # drawn out of asked, and what is missing is named: «المرسوم 12 من 14؛ ينقص 2».
+            return "mismatch", COUNT_SHORT % (row.get("label"), want, where, len(rooms), expected, expected - len(rooms)) \
+                + (BEDS_COUNTED if row["family"] in _BED_FAMILIES else ""), len(rooms)
         if not rooms and (not strong or not _lived_in(model)):
             return "note", "%s: طلبتَ %s%s، ولم يجد ACS في التصميم فراغات بهذا الاسم ليعدّها؛ راجعها بنفسك." % (
                 row.get("label"), want, where), None
@@ -2037,12 +2268,31 @@ def _measure(model, row, used, brief):
             expected, "، ".join(str(n) for n in per)), (per[0] if len(set(per)) == 1 else None)
     if metric == "stated_space_present":
         key = row.get("key")
-        if not any(p[0] == key for p in PRESENCE):
+        if key in _MAJLIS_NAMED:          # «مجلس رجال»، «مجلس نساء»: a majlis named for them
+            majlis = [r for _, r in _rooms(model) if in_family(r, "majlis")]
+            if expected == 0 or any(re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))) for r in majlis):
+                return "ok", "", 1
+            if majlis:
+                n = len(majlis)
+                said = "مجلس واحد" if n == 1 else "مجلسان" if n == 2 else ("%d مجالس" if n <= 10 else "%d مجلسًا") % n
+                return "note", "%s: في التصميم %s، ولم يُسمَّ أيٌّ منها «%s»؛ راجعه بنفسك." % (
+                    row.get("label"), said, row.get("label")), None
+            return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم مجلس." % row.get("label"), 0
+        if key not in _PRESENT:
             return "note", "تعذّر على ACS قراءة %s." % _quote(row), None
         here = _present(model, key)
         if expected == 0 or here:
             return "ok", "", 1 if here else 0
+        if key == LIFT_SHAFT_KEY:
+            return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم بئر مصعد محجوز له." % str(row.get("evidence") or "").strip()[:80], 0
+        if row.get("when") in WHEN_SHOWN:     # said for later or as optional: kept, told, not blocking
+            return "note", "«%s» %s كما في وصفك، ولم يُرسم في هذا التصميم؛ هذه ملاحظة لا تمنع الاعتماد." % (
+                row.get("label"), WHEN_SHOWN[row["when"]]), 0
         return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم." % row.get("label"), 0
+    if metric == "stated_capacity":
+        return "note", ("%s: %s. طلبتَ «%s»، ولا يحسب ACS السعة من مساحات التصميم بعد؛ راجعها مع المصمم. "
+                        "هذه ملاحظة لا تمنع الاعتماد." % (CAPACITY_LABEL, NOT_CHECKED,
+                                                          str(row.get("evidence") or "").strip()[:80])), None
     if metric == "stated_entrance_side":
         role = row.get("role") if row.get("role") in ENTRANCE_ROLES else "main"
         label = row.get("label") or ENTRANCE_LABEL[role]

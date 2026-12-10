@@ -50,7 +50,9 @@ SOURCE_ID = 'brief:program'
 # Roles a floor program counts. Corridors and foyers are planned by ACS around
 # the program and «other» is not a measurable role.
 COUNTED_ROLES = ('bedroom', 'bathroom', 'living', 'majlis', 'dining', 'kitchen', 'pantry', 'laundry', 'storage',
-                 'office', 'dressing', 'maid_room', 'driver_room', 'terrace', 'balcony')
+                 'office', 'dressing', 'maid_room', 'driver_room', 'terrace', 'balcony',
+                 # everyday rooms (acs_room_words.json, G-33)
+                 'fire_pit', 'basin_room', 'outdoor_kitchen', 'gym', 'cinema', 'coffee_pantry', 'light_well', 'carport')
 # An extra room of one of these roles blocks; an extra service room is a note.
 KEY_ROLES = {'bedroom', 'bathroom', 'living', 'majlis', 'kitchen', 'office', 'maid_room', 'driver_room'}
 WET_ROLES = {'bathroom', 'kitchen', 'laundry'}
@@ -59,7 +61,9 @@ CORE_ROLES = {'stairs', 'stair', 'elevator'}
 ROLE_LABEL = {'bedroom': 'غرف النوم', 'bathroom': 'الحمامات ودورات المياه', 'living': 'الصالات', 'majlis': 'المجالس',
               'dining': 'غرف الطعام', 'kitchen': 'المطابخ', 'pantry': 'مستودعات المؤن', 'laundry': 'غرف الغسيل',
               'storage': 'المخازن', 'office': 'المكاتب', 'dressing': 'غرف الملابس', 'maid_room': 'غرف الخادمة',
-              'driver_room': 'غرف السائق', 'terrace': 'التراسات', 'balcony': 'الشرفات'}
+              'driver_room': 'غرف السائق', 'terrace': 'التراسات', 'balcony': 'الشرفات', 'fire_pit': 'المشبات',
+              'basin_room': 'غرف المغاسل', 'outdoor_kitchen': 'المطابخ الخارجية', 'gym': 'الأندية الرياضية',
+              'cinema': 'غرف السينما', 'coffee_pantry': 'أركان القهوة', 'light_well': 'المناور', 'carport': 'مظلات السيارات'}
 ENSUITE_LABEL = 'غرف النوم بحمام خاص'
 
 # (advisory, blocking) relative area tolerance: exact sizes, then «نحو/تقريبًا».
@@ -325,6 +329,13 @@ def elevator(program, brief):
     return lift_assumed(program, brief)
 
 
+def lift_reserved(brief):
+    """Whether the brief reserves the lift's shaft for later («تأسيس مصعد»، «مصعد مستقبلي»,
+    G-65): the core keeps the shaft, named as reserved, not as a lift fitted now."""
+    import acs_brief_check as BC
+    return isinstance(brief, str) and any(r.get('key') == BC.LIFT_SHAFT_KEY for r in BC.extract(brief))
+
+
 def lift_assumed(program, brief):
     """No lift stated or written, four or more storeys: ACS's disclosed lift
     assumption (acs_apartment_quality.LIFT_NOTE)."""
@@ -399,6 +410,7 @@ def manifest(program, brief, requirements, rules=None):
         if level['units'] and any(not u['rooms'] for u in level['units']):
             return None
     lift = elevator(program, brief)
+    lift_name = 'بئر مصعد محجوز' if lift and lift_reserved(brief) else 'المصعد'
     stairs = len(levels) > 1
     core = core_rects(program['core'].get('position'), envelope, lift) if stairs else None
     landing_entries = bool(program['core'].get('landing_entries') or (rules or {}).get('landing_entries'))
@@ -460,7 +472,7 @@ def manifest(program, brief, requirements, rules=None):
                         'name': 'الدرج'})
         if lift:
             own.append({'id': template + '_elevator', 'role': 'elevator', 'template': template,
-                        'core_id': 'elevator_core', 'name': 'المصعد'})
+                        'core_id': 'elevator_core', 'name': lift_name})
         zones.extend(own)
         if core:
             placed[template] = [z for z in own if z['role'] in CORE_ROLES]

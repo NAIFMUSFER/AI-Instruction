@@ -568,8 +568,10 @@ class Normalise(unittest.TestCase):
         self.assertEqual(D.requirements_for(villa), [])
         brief = "فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد."
         rows = D.requirements_for(villa, (), brief)
-        self.assertEqual([(r["metric"], r["expected"]) for r in rows],
-                         [("stated_plot_m", 600.0), ("stated_room_count", 4), ("stated_space_present", 1)])
+        # «مجلس رجال» is a row of its own since the Saudi room words (G-33, 2026-12-10).
+        self.assertEqual([(r["metric"], r["expected"], r.get("key")) for r in rows],
+                         [("stated_plot_m", 600.0, None), ("stated_room_count", 4, None),
+                          ("stated_space_present", 1, "elevator"), ("stated_space_present", 1, "majlis_men")])
         for r in rows:
             self.assertEqual((r["source"], r["source_id"], r["confirmed"]), ("requested", "brief:text", True))
             self.assertEqual(brief[r["source_span"]["start"]:r["source_span"]["end"]], r["evidence"])

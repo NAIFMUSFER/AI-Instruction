@@ -37,7 +37,8 @@ POSITIONS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW", "center")
 BUILDING_TYPES = ("apartments", "villa", "other")
 LEVEL_USES = ("residential", "parking", "services", "other")
 ROLES = ("bedroom", "bathroom", "living", "majlis", "dining", "kitchen", "pantry", "laundry",
-         "storage", "office", "dressing", "maid_room", "driver_room", "corridor", "entrance", "terrace", "balcony", "other")
+         "storage", "office", "dressing", "maid_room", "driver_room", "corridor", "entrance", "terrace", "balcony",
+         "fire_pit", "basin_room", "outdoor_kitchen", "gym", "cinema", "coffee_pantry", "light_well", "carport", "other")
 OUTDOOR_KINDS = ("pool", "garden", "seating", "courtyard", "yard", "service_yard", "walkway",
                  "outdoor_dining", "equipment", "other")
 STAIRS = ("u_two_flights", "straight", "l_shape", "spiral")
@@ -120,7 +121,10 @@ field (grouping kitchens and bathrooms around shafts, roof use).
 Text limits: names 40 characters, notes 120, materials 60, other_requests 120.
 
 Roles: bedroom, bathroom, living, majlis, dining, kitchen, pantry, laundry,
-storage, office, dressing, maid_room, driver_room, corridor, entrance, terrace, balcony, other.
+storage, office, dressing, maid_room, driver_room, corridor, entrance, terrace, balcony,
+fire_pit (مشب), basin_room (مغاسل), outdoor_kitchen (مطبخ خارجي), gym (نادي/جيم), cinema (سينما),
+coffee_pantry (ركن قهوة), light_well (منور), carport (مظلة سيارات), other.
+«مقلط» is dining; «مقلطين» is two dining rooms. «مجلس رجال» and «مجلس نساء» are two majlis rooms.
 Outdoor kinds: pool, garden, seating, courtyard, yard, service_yard, walkway,
 outdoor_dining, equipment, other.
 
@@ -490,16 +494,17 @@ def text_checks(program, brief):
     rooms = [(i, r) for i, level in enumerate(levels) for unit in level["units"] for r in unit["rooms"]
              if r["width_m"] is not None and r["depth_m"] is not None]
     notes = []
-    for row in BC.extract(brief):
-        if row.get("metric") != "stated_room_size_m":
-            continue
+    sized = [row for row in BC.extract(brief) if row.get("metric") == "stated_room_size_m"]
+    for row in sized:
         level = row.get("level")
         on = level if isinstance(level, int) and 0 <= level < len(levels) else None
         if not any(r["role"] in (row["family"], "other") and on in (None, i)
                    and BC._pair_match((r["width_m"], r["depth_m"]), row["sides"]) for i, r in rooms):
             notes.append({"code": "BRIEF_SIZE_MISSING", "message": "يذكر وصفك «" + row["evidence"].strip()
                           + "»، ولا تحمل البطاقة هذا المقاس لغرفة من نوعها. صحّحه قبل التأكيد."})
-    pairs = [(float(a), float(b)) for a, b in _PAIR.findall(BC.plain(brief))]
+    # A size said in words or feet («خمسة ونص في أربعة»، «12x14 ft») is in the brief as its
+    # size row reads it (G-55, G-59).
+    pairs = [(float(a), float(b)) for a, b in _PAIR.findall(BC.plain(brief))] + [tuple(r["sides"]) for r in sized]
     seen = set()
     for _, r in rooms:
         key = (r["name"], r["width_m"], r["depth_m"])

@@ -31,6 +31,12 @@ PARKING_BAY_KEYS = ("bays", "stalls", "spaces", "count")   # a stated number of 
 # paving), then from its id or name when nothing else names it.
 _RAMP = re.compile(r"ramp|منحدر")
 _STEPS = re.compile(r"step|stair|درج")
+# G-65: a fountain or a water tank on the site fell to the green fallback and was drawn
+# as planting. ACS does not draw either yet: such an item, unless its own kind or role
+# says it is a garden, is left undrawn and told (undrawn_notes), never planted silently.
+_UNDRAWN = re.compile(r"fountain|tank|cistern|نافور|نوافير|خزان")
+_GARDEN_OWN = re.compile(r"garden|green|lawn|grass|planting|حديق|عشب|زرع")
+UNDRAWN = "undrawn"
 
 SURFACE_KINDS = ("pool", "green", "deck", "paving")
 ACCESS_KINDS = ("ramp", "steps")   # a way up from the ground to a floor or landing
@@ -93,6 +99,8 @@ def _kind(item: dict, fallback: str) -> str:
         return "ramp"
     if _STEPS.search(tag):
         return "steps"
+    if _UNDRAWN.search(tag) and not _GARDEN_OWN.search(own):
+        return UNDRAWN
     return fallback
 
 
@@ -141,9 +149,10 @@ def site_features(site) -> list:
     Kinds are pool / green / deck / paving / ramp / steps / gate. The deck test comes
     before the pool test, so «سطح المسبح» (the pool deck) is a deck, not a second pool.
     A ramp or steps is named by its own kind or role first, then by its id or name.
-    Malformed items (a bad rect, a non-object) are skipped; nothing is invented.
+    Malformed items (a bad rect, a non-object) are skipped; nothing is invented. A
+    fountain or a tank is not drawn (undrawn_notes tells the owner).
     """
-    return [record for record, _ in _items(site)]
+    return [record for record, _ in _items(site) if record["kind"] != UNDRAWN]
 
 
 def plot_size(site):
@@ -253,6 +262,21 @@ def slope_notes(site) -> list:
     return out
 
 
+def undrawn_notes(site) -> list:
+    """Review notes, one per site item ACS does not draw yet (a fountain, a water tank,
+    G-65): told in plain Arabic, never blocking, never drawn as a garden instead."""
+    if not isinstance(site, dict):
+        return []
+    out = []
+    for record, _ in _items(site):
+        if record["kind"] == UNDRAWN:
+            out.append({"code": "SITE_ITEM_NOT_DRAWN", "severity": "advisory",
+                        "message": "«%s» في الموقع لم يُرسم بعد: يرسم ACS حاليًا في الموقع المسابح والمساحات الخضراء "
+                                   "والأسطح والممرات والمنحدرات والدرج والبوابات فقط. لا يمنع ذلك الاعتماد."
+                                   % (record["name"] or "عنصر")})
+    return out[:16]
+
+
 def survey(site, ids=False):
     """One pass over the site: (surfaces to draw, gates to draw, items not drawn).
 
@@ -284,6 +308,9 @@ def survey(site, ids=False):
             gates.append({"name": record["name"], "edge": edge, "a": a, "b": b, "width": round(u1 - u0, 6)})
             if ids:
                 gates[-1]["source_id"] = _js_text(raw)
+            continue
+        if kind == UNDRAWN:
+            not_drawn.append({"kind": kind, "id": _js_text(raw), "name": record["name"], "reason": "NOT_DRAWN_YET"})
             continue
         if kind not in SURFACE_KINDS and kind not in ACCESS_KINDS:
             continue

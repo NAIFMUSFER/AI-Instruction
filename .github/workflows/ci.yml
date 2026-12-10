@@ -209,7 +209,8 @@ jobs:
                    tests/phase8/test_parity.js \
                    tests/phase9/test_parity.js \
                    tests/phase9_1/test_parity.js \
-                   tests/phase9_2/test_parity.js
+                   tests/phase9_2/test_parity.js \
+                   tests/remediation/test_saudi_words_parity.mjs
       - name: The JS mirrors themselves (run against the shipped page bundle)
         shell: bash
         run: |
