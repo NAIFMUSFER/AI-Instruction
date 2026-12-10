@@ -2456,6 +2456,26 @@ Declined with reasons in the round's report:
 - **Backend.** The request line is the outermost layer again; the security headers
   layer sits just inside it.
 
+## KI-36 · Third-round audit fixes: the signed-in workspace (**CLOSED** — audit P3f, 2026-12-10)
+
+- **Polling (SC-08).** A running quick job is checked every 4 seconds; a full design
+  every 4 seconds in its first minute, then every 15 seconds; a hidden tab every
+  minute. Each call waits as long as its kind needs: 90 seconds for a file, 60 for
+  starting a design, 20 for the rest.
+- **Approval wording (SLC-10).** An approved version reads «معتمدة تخطيطيًا», and a
+  version without notes says «لا ملاحظات في فحوص ACS التخطيطية»: the approval is of
+  ACS's planning checks, not an engineering or permit approval.
+- **A lost start answer (UXD-13).** The server saves the design job before it opens
+  the designer's session, so when the answer to «ابدأ» does not arrive the page
+  follows that job by itself and asks the user not to start another. A browser test
+  loses the answer on purpose and checks that only one design starts.
+- **Shared job id (FA-10).** A refused start, or a refused resume, removes the stored
+  job id only when it is this tab's own job, so another tab's running job stays
+  followed.
+- **Designer model view (FA-12).** The designer's 3D view stops when another view is
+  put up or the user leaves step 4, as the approved model already did. A download
+  keeps its file for a minute before it is released.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
@@ -2472,14 +2492,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **63,883 B** |
-| first-party JavaScript, all modules | **3,971,675 B in 83 modules** |
-| account/sign-in entry (static modules + boot) | **932,539 B** |
-|   of which core modules | **838,667 B in 27 modules** |
+| first-party JavaScript, all modules | **3,973,984 B in 83 modules** |
+| account/sign-in entry (static modules + boot) | **934,848 B** |
+|   of which core modules | **840,976 B in 27 modules** |
 | additional when the local guest studio is entered | **2,206,616 B in 38 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **522,560 B in 11 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
 | share of first-party JS deferred from account entry | **76.5 %** |
-| largest single module | **302,135 B of a 307,200 B cap** |
+| largest single module | **303,188 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 
