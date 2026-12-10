@@ -324,6 +324,20 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+      - name: WebGL diagnostics in Chromium, before the build is stamped
+        # TC-03 (2026-12-10): the WebGL diagnostics contract moved here from job 2, which has
+        # no browser, so its real-Chromium half (§13) never ran there. It checks the source's
+        # build-identity tokens and that an unstamped build calls itself UNPROVENANCED, so it
+        # runs before netlify-build.sh stamps the build (and needs no vendored Three.js).
+        # ACS_REQUIRE_CHROMIUM turns a browser that did not start into a failure instead of
+        # «NOT VERIFIED».
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p logs
+          ACS_REQUIRE_CHROMIUM=1 bash tools/ci_run.sh --log logs/webgl-diagnostics.log \
+               --label "WebGL diagnostics in Chromium" --runner "node tests/lib/run.js" \
+                   tests/remediation/test_webgl_diagnostics.js
       - name: Measure the source bundle before build provenance stamping
         run: python3 tools/bundle_report.py
       - name: Vendor the frontend runtime libraries (three · shims · pdf.js)
@@ -361,12 +375,6 @@ jobs:
                    "$PWD/tests/phase8/test_bim_browser.js" \
                    "$PWD/tests/phase9/test_docs_browser.js" \
                    "$PWD/tests/phase9_1/test_pbr_browser.js" || rc=1
-          # TC-03 (2026-12-10): the WebGL diagnostics contract moved here from job 2, which has
-          # no browser, so its real-Chromium half (§13) never ran there. ACS_REQUIRE_CHROMIUM
-          # turns a browser that did not start into a failure instead of «NOT VERIFIED».
-          ACS_REQUIRE_CHROMIUM=1 bash tools/ci_run.sh --log logs/chromium-browser.log \
-               --label "WebGL diagnostics in Chromium" --runner "node tests/lib/run.js" \
-                   tests/remediation/test_webgl_diagnostics.js || rc=1
           # TC-03: browser parity of the phase 4 and 5 mirrors and the phase 6 layouts, in no
           # workflow until now (about a minute together here).
           bash tools/ci_run.sh --log logs/chromium-browser.log \
