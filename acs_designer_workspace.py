@@ -524,7 +524,8 @@ def sessions_counted(client, actor_id, since):
     return count
 
 
-def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False):
+def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False,
+          references=None):
     """Open the session for one design; returns the job checkpoint.
 
     Every design draws with the drawing kit (acs_agent_designer.DRAW_KIT_DEFAULT,
@@ -535,7 +536,10 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
     ``per_account`` (None for listed accounts) is checked again here, under the
     start lock, against the provider's own sessions: the pre-check reads the
     jobs table, which two parallel starts both pass and which a user's own role
-    can write (audit 2026-11-29, BR-02)."""
+    can write (audit 2026-11-29, BR-02).
+
+    ``references`` is the library's block of reference designs (acs_design_library,
+    ACS_DESIGN_REFERENCES); it is passed on only when there is one."""
     began = datetime.now(timezone.utc)
     since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")     # the day's cap
     window = limit_window_start(began).strftime("%Y-%m-%dT%H:%M:%S")         # the account's designs
@@ -553,7 +557,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
                           capped=not unlimited(actor_id), exclude_actors=listed, plan=plan,
-                          draw_kit=True if draw_kit is True and unlimited(actor_id) else None)
+                          draw_kit=True if draw_kit is True and unlimited(actor_id) else None,
+                          **({"references": references} if references else {}))
     except D.StartUnconfirmed as exc:
         return _unconfirmed_start(job_id, client, began, exc)
     except D.DesignerError as exc:

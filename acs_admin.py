@@ -49,6 +49,7 @@ from decimal import Decimal, InvalidOperation
 
 import acs_agent_designer as D
 import acs_alert_notify as NOTIFY
+import acs_design_library as LIBRARY
 import acs_designer_workspace as W
 import acs_journey as JOURNEY
 import acs_photoreal as P
@@ -825,12 +826,15 @@ def overview(scope, actor_id, *, fresh=False, now=None, store=None, cost_transpo
         db, db_error = db_report(store, actor_id)
     db = db if isinstance(db, dict) else None
     journey = journey_section(None if db_error else store, actor_id, db_error)
+    usage = {k: db.get(k) for k in ("accounts", "projects", "designs", "quick", "failures_7d")} if db else None
+    if usage is not None:
+        usage["references"] = LIBRARY.counts(store)
     return {
         "generated_at": _iso(now),
         "anthropic": anthropic_section((db or {}).get("balance"), now, fresh=fresh, transport=cost_transport),
         "designer": designer_section(now, client=designer_client, fresh=fresh),
         "photoreal": photoreal_section(db),
-        "usage": {k: db.get(k) for k in ("accounts", "projects", "designs", "quick", "failures_7d")} if db else None,
+        "usage": usage,
         "database_error": db_error,
         "journey": journey,
         "settings": settings_section(),
