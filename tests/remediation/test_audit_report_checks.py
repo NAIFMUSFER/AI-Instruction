@@ -99,10 +99,10 @@ class Section(unittest.TestCase):
 
     def test_no_file_or_an_unreadable_one_says_so(self):
         absent = FACTS.checks_markdown({"present": False})
-        self.assertIn("لم يسلّم المصمم ملف نتائج الفحوص (checks.json)", absent)
+        self.assertIn("لم يسلّم المصمم ملف الفحوص (checks.json)", absent)
         self.assertIn("ولا يعتمد ACS ما يذكره التقرير عنها.", absent)
         unread = FACTS.checks_markdown({"present": True, "unread": True})
-        self.assertIn("تعذّر على ACS قراءة ملف نتائج الفحوص", unread)
+        self.assertIn("تعذّر على ACS قراءة ملف الفحوص", unread)
         self.assertIn("لا يذكر أي فحص", FACTS.checks_markdown(FACTS.checks_summary(raw([]))))
 
 

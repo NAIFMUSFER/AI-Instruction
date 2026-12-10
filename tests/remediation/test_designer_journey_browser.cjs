@@ -427,7 +427,15 @@ async function journey(page,width,actions){
  // The report opens as text on the page: headings, a list and a table, no Markdown marks.
  await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();
  await page.locator('#cwReportViewer').waitFor({state:'visible'});
- assert.equal(await page.locator('#cwReportViewer .cw-report-body h3').first().textContent(),'تقرير التصميم','no ACS notice before a report that agrees');
+ // Audit ENG-08: the «الفحوص» section ACS writes from checks.json comes first, naming that
+ // file as its source, then the designer's report; a report that agrees with the saved
+ // design gets no ACS notice.
+ assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,2),['الفحوص','تقرير التصميم'],'no ACS notice before a report that agrees');
+ {const body=await page.locator('#cwReportViewer .cw-report-body').textContent();
+  // The owner's view names the file once, in words: «ملف الفحوص», never its file name.
+  const named=body.indexOf('لم يسلّم المصمم ملف الفحوص،');
+  assert.ok(named>=0&&named<body.indexOf('تقرير التصميم'),'the checks section names its source before the report: '+body.slice(0,400));
+  assert.ok(!/checks\.json|ملف الفحوص\s*\(/.test(body),'the file is named once, in words: '+body.slice(0,400));}
  assert.equal(await page.locator('#cwDesignNotices').count(),0,'nor above the files');
  assert.deepEqual(await page.locator('#cwReportViewer li').allTextContents(),['مجلس رجال قرب المدخل','أربع غرف نوم']);
  assert.equal(await page.locator('#cwReportViewer strong').textContent(),'فيلا سكنية');
@@ -754,7 +762,7 @@ async function filesDisagree(page){
  mark('files disagree: the report');
  await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();
  await page.locator('#cwReportViewer').waitFor({state:'visible'});
- assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,2),['تنبيه من ACS قبل قراءة هذا التقرير','تقرير التصميم'],'ACS\'s notice comes first');
+ assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,3),['تنبيه من ACS قبل قراءة هذا التقرير','الفحوص','تقرير التصميم'],'ACS\'s notice comes first, then its checks section (audit ENG-08)');
  const items=await page.locator('#cwReportViewer li').allTextContents();
  for(const part of [UNCONFIRMED_BUDGET,'عدد الأدراج في التقرير 2، وفي التصميم المحفوظ 1.','يذكر التقرير «غرفة السينما»، ولا يوجد فراغ بهذا الاسم في التصميم المحفوظ.'])
   assert.ok(items.includes(part),'the report lists «'+part+'»: '+items);
