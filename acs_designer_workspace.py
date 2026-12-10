@@ -294,6 +294,24 @@ def _refuse(code, status_hint=None):
     return PlanError(code, message(code) or "تعذّر التصميم.")
 
 
+def cap_precheck(actor_id, client=None):
+    """Audit V-04: the day's cap the accounts share, read before a start spends one
+    of the account's generations (acs_rate_limit) or writes its job row: a start
+    the cap refuses was counted against the account's hour and day and left a
+    FAILED job. The check under the start lock in D.start still decides; when the
+    sessions cannot be read here, it is left to that check, as before."""
+    if unlimited(actor_id):
+        return
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        committed = D.committed_cents(client or D.Client(), D.PRODUCT_TAG, since, _listed() - {"*"})
+    except Exception:
+        return
+    if committed + session_budget_cents() > daily_cap_cents():
+        D._cap_alert("DESIGNER_DAILY_CAP_REACHED")   # the owner hears of it, as from D.start
+        raise _refuse("DESIGNER_DAILY_CAP_REACHED")
+
+
 # With a saved plan (start mode «عندي مخطط جاهز أرفعه»), an empty brief means
 # «transcribe my plan»; the drawing is the input, the brief only adds to it.
 PLAN_BRIEF = "صمّم المبنى كما في مخططي المرفوع."
@@ -893,7 +911,12 @@ def _building(session_id, project_id, client):
     found = [f for f in files if f.get("filename") == "building.json"]
     if not found:
         raise _refuse("DESIGNER_OUTPUT_MISSING")
-    _, raw = D.download(session_id, found[-1]["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
+    # The newest, as D.outputs lists oldest first (audit DP-11); refused on its listed
+    # size before it is downloaded into memory (audit DP-07).
+    newest = found[-1]
+    if type(newest.get("size_bytes")) is int and newest["size_bytes"] > BUILDING_RAW_MAX_BYTES:
+        raise _refuse(TOO_LARGE)
+    _, raw = D.download(session_id, newest["file_id"], client, tag=D.PRODUCT_TAG, project_id=project_id)
     return parsed_building(raw)
 
 
@@ -1671,11 +1694,16 @@ def _file(project_id, row, file_id, client=None, store=None):
         data = _stored_file(store, project_id, row, entry)
         if data is not None:
             return entry["filename"], data
-    allowed = {f["file_id"] for f in _provider_files(project_id, row, client)}
+    allowed = {f["file_id"]: f for f in _provider_files(project_id, row, client)}
     if stored is None and store is not None:
         mirror_later(store, project_id, row, client)
     if file_id not in allowed:
         raise PlanError("REVISION_NOT_FOUND", "الملف غير متاح لهذا التصميم.")
+    # Audit DP-07: refused on the size the listing gives before the file is read
+    # into memory; the length is checked again once it is.
+    listed = allowed[file_id].get("size_bytes")
+    if type(listed) is int and listed > FILE_MAX_BYTES:
+        raise PlanError("ARTIFACT_TOO_LARGE", "الملف أكبر من الحد المسموح للتنزيل.")
     try:
         name, data = D.download(row["checkpoint"]["session_id"], file_id, client, tag=D.PRODUCT_TAG,
                                 project_id=project_id)

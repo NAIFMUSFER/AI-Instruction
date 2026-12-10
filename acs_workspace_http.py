@@ -986,6 +986,9 @@ class WorkspaceMiddleware:
             # Upload mode: the owner's saved drawing goes to the designer with the
             # brief (owner 2026-11-29: it was left behind and a generic villa came out).
             plan = await asyncio.to_thread(DESIGNER.read_plan, store, project_id, options) if options else None
+            # The day's cap, before the generation is counted and the job written
+            # (audit V-04); DESIGNER.begin checks it again under the start lock.
+            await asyncio.to_thread(DESIGNER.cap_precheck, actor_id)
             # Counted in this process first, then in the shared counters every
             # instance reads (acs_rate_limit.SharedWindows, the member's own token).
             decision = await asyncio.to_thread(RL.default_limiter().check, "actor:" + actor_id, "gen",

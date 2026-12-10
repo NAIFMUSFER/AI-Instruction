@@ -1287,7 +1287,10 @@ class Http(unittest.IsolatedAsyncioTestCase):
             status, body = await self.design()
         self.assertEqual(body["job"]["state"] if "job" in body else body["error"]["code"], "DESIGNER_DAILY_CAP_REACHED")
         self.assertEqual(self.api.posted("/v1/sessions"), [])
-        self.assertEqual(self.table.rows[JOB]["state"], "FAILED")
+        # Audit V-04: refused before the account's generation is counted and before a
+        # job is written (it left a FAILED row and used a unit of the hour and day).
+        self.assertNotIn(JOB, self.table.rows)
+        self.assertEqual(self.limiter.calls, [])
         with patch.dict("os.environ", {"ACS_DESIGNER_DAILY_CAP_CENTS": "500", "ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
             status, body = await self.design(job_id="88888888-8888-4888-8888-888888888888")
         self.assertEqual(body["job"]["state"], "RUNNING", "the owner's account is not held to the day's cap")
