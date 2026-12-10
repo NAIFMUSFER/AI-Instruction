@@ -176,7 +176,7 @@ console.log('\n== §7 — معرّف الطلب يُعرَض للدعم، وغي
   chk('a missing request id is an empty string, never a fabricated one',
       noId.request_id==='');
   chk('the page renders the request id when present, and says so when absent',
-      page.indexOf('request id <code id="acsReqId">')>=0
+      page.indexOf('معرّف الطلب <code id="acsReqId" dir="ltr">')>=0
       && page.indexOf('data-acs-noreqid="1"')>=0);
 })();
 

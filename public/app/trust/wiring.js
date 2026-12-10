@@ -224,10 +224,10 @@ function pBanner(pick, decoded){
   if(decoded&&decoded.ok){
     h+='<div class="acs-rec-line"><b lang="ar">وُجد عمل محفوظ محلياً على هذا الجهاز</b>'
       +'<span lang="en" dir="ltr">Work saved locally on this device was found</span></div>'
-      +'<div class="acs-rec-meta" dir="ltr">rev '+escT(decoded.revision_id||'—')
-      +' · hash '+escT(String(decoded.model_hash||'').slice(0,10))
+      +'<div class="acs-rec-meta" lang="ar">النسخة <code dir="ltr">'+escT(decoded.revision_id||'—')+'</code>'
+      +' · البصمة <code dir="ltr">'+escT(String(decoded.model_hash||'').slice(0,10))+'</code>'
       +' · '+escT(new Date(decoded.saved_at_ms||0).toLocaleString('ar'))
-      +(decoded.migrated?' · migrated from an older schema':'')+'</div>'
+      +(decoded.migrated?' · حُوِّل من صيغة حفظ أقدم':'')+'</div>'
       +'<div class="acs-rec-act">'
       +'<button type="button" id="acsRecRestore" class="ghost">استعادة هذا العمل / Restore</button>'
       +'<button type="button" id="acsRecDismiss" class="ghost">تجاهل / Dismiss</button></div>';
@@ -384,22 +384,23 @@ function showErrorState(res, onRetry, onLocal){
   const st=T.resolveErrorState(res||{});
   const box=$('reportBox');
   const rid=st.request_id||'';
-  const wait=st.retry_after?(' — أعِد المحاولة بعد '+T.waitText(st.retry_after)+' / retry after '
-    +st.retry_after+'s'):'';
+  const wait=st.retry_after?(' — أعِد المحاولة بعد '+T.waitText(st.retry_after)):'';
   if(box){
     box.className='report open';
     box.innerHTML=
       '<div class="acs-err" data-acs-error="'+escT(st.class)+'" role="alert">'
       +'<div class="acs-err-h" lang="ar">✕ '+escT(st.ar)+'</div>'
       +'<div class="acs-err-en" lang="en" dir="ltr">'+escT(st.en)+'</div>'
-      +'<div class="acs-err-meta" dir="ltr">'
-        +'class <code>'+escT(st.class)+'</code>'
-        +' · retryable <code>'+(st.retryable?'yes':'no')+'</code>'
-        +' · retry-safe <code>'+(st.retry_safe_for_operation?'yes':'no')+'</code>'
-        +(st.http?(' · HTTP '+escT(String(st.http))):'')
+      /* The support line in plain Arabic: the state's code and the request id stay
+         as they are, for support; the rest says whether trying again helps. */
+      +'<div class="acs-err-meta" lang="ar">'
+        +'رمز الحالة <code dir="ltr">'+escT(st.class)+'</code>'
+        +' · إعادة المحاولة '+(st.retryable?'قد تنجح':'لن تفيد')
+        +' · تكرار الطلب '+(st.retry_safe_for_operation?'آمن':'غير مضمون: ربما وصل الطلب')
+        +(st.http?(' · رمز الخادم '+escT(String(st.http))):'')
         +escT(wait)
-        +(rid?(' · request id <code id="acsReqId">'+escT(rid)+'</code>')
-             :' · <span data-acs-noreqid="1">معرّف الطلب غير متاح / request id unavailable; delivery status unknown</span>')
+        +(rid?(' · معرّف الطلب <code id="acsReqId" dir="ltr">'+escT(rid)+'</code>')
+             :' · <span data-acs-noreqid="1">معرّف الطلب غير متاح، فلا نعرف إن وصل الطلب</span>')
       +'</div>'
       +'<div class="acs-err-act">'
         +(st.show_retry_button
