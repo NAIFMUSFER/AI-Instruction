@@ -15,6 +15,7 @@ import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
 import {metricNames,unavailableReasons} from './review-words.mjs';
 import {typeScope} from './type-scope.mjs';
+import {NOT_DONE_LEAD,fillNotDone,notDoneLead,notDoneRows} from './not-done.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {DESIGN_NOTE,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,forgetJob,modelRefusal,pollDelay,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
@@ -885,14 +886,6 @@ async function withView(data){
   for(const key of VIEW_KEYS)if(!Object.hasOwn(out,key)&&Object.hasOwn(view,key))out[key]=view[key];
   return out;
 }
-// B6: what ACS did not do from his request, in his words (state.not_done), on every version.
-const NOT_DONE_LEAD='ذكرتَ في وصفك ما لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من الاعتماد:';
-function renderNotDone(data){
-  const box=$('cwNotDone');if(!box)return;
-  const items=(Array.isArray(data?.not_done)?data.not_done:[]).filter(i=>typeof i?.label==='string'&&typeof i?.shown==='string'&&i.label&&i.shown).slice(0,16);
-  $('cwNotDoneList').replaceChildren();for(const i of items)el('li','«'+i.label+'»: '+i.shown,$('cwNotDoneList'));
-  $('cwNotDoneLead').textContent=items.length?NOT_DONE_LEAD:'';box.hidden=!items.length;
-}
 async function renderState(data, {keepStep=false}={}) {
   if($('cwCompleteOpenings'))$('cwCompleteOpenings').hidden=true;
   const epoch=++revisionEpoch;
@@ -940,7 +933,7 @@ async function renderState(data, {keepStep=false}={}) {
   $('cwAssumptions').replaceChildren();
   for(const item of data.planning_assumptions||[])el('li',ownerText(item),$('cwAssumptions'));
   $('cwAssumptionsCard').hidden=!data.planning_assumptions?.length;
-  renderNotDone(data);
+  fillNotDone($('cwNotDone'),$('cwNotDoneLead'),$('cwNotDoneList'),data.not_done,NOT_DONE_LEAD);
   planUpload?.review(data);
   const details=contextDefaultsText(data.object_actions,packet?.revision);
   if(details){el('li',details,$('cwAssumptions'));$('cwAssumptionsCard').hidden=false;}
@@ -1545,18 +1538,14 @@ async function refresh(rid, keepStep=false) {
   await renderState(next,{keepStep});
 }
 // ``held`` (a full design's start only): {lead, items, more}, what the review will
-// hold the design to, one line each; notDone (B6): what ACS will not do, in his words,
-// with «تعديل الطلب».
+// hold the design to, one line each; notDone (B6): what ACS will not do, with «تعديل الطلب».
 function confirmPaid(text,go,title='بدء توليد بالذكاء الاصطناعي؟',held=null,notDone=held?.notDone||[]){
   const dialog=$('cwPaidConfirm');$('cwPaidConfirmTitle').textContent=title;$('cwPaidConfirmText').textContent=text;$('cwConfirmGenerate').textContent=go;
   const box=$('cwPaidConfirmHeld'),list=$('cwPaidConfirmList');box.hidden=!held;list.replaceChildren();
   $('cwPaidConfirmHeldLead').textContent=held?.lead||'';$('cwPaidConfirmHeldLead').hidden=!held?.lead;
   for(const item of held?.items||[])el('li',item,list);
   list.hidden=!list.children.length;$('cwPaidConfirmMore').textContent=held?.more||'';
-  const missing=Array.isArray(notDone)?notDone:[],lines=missing.map(i=>'«'+i.label+'»: '+i.shown);
-  $('cwPaidConfirmNotDone').hidden=!lines.length;$('cwEditRequest').hidden=!lines.length;
-  $('cwPaidConfirmNotDoneLead').textContent=lines.length?notDoneLead(lines.length):'';
-  $('cwPaidConfirmNotDoneList').replaceChildren();for(const line of lines)el('li',line,$('cwPaidConfirmNotDoneList'));
+  const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,notDoneLead);$('cwEditRequest').hidden=!lines.length;
   if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(lines.length?text+'\n'+notDoneLead(lines.length)+'\n'+lines.join('\n'):text));
   return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus();});
 }
@@ -1610,19 +1599,6 @@ async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ
   const said=ownerMessage(e.code,e.message,'رفض الخادم الطلب.');
   status(withReference(/لم يُرسل|لم يبدأ/.test(said)?said:said+outcome,e),true);
 }
-// B6: «مجلس بقبة» came out plain and nobody was told. Before a run he reads what ACS will
-// not do (brief-program notDone, kept local for the vm suites); it never holds the design back.
-const NOT_DONE_METRICS=['stated_shape','stated_unsupported'];
-function notDoneRows(rows){
-  const out=[],seen=new Set();
-  for(const r of Array.isArray(rows)?rows:[]){
-    if(!NOT_DONE_METRICS.includes(r?.metric))continue;
-    const label=String(r.label??'').trim(),shown=String(r.shown??'').trim();
-    if(label&&shown&&!seen.has(label)&&out.length<16){seen.add(label);out.push({label,shown});}
-  }
-  return out;
-}
-const notDoneLead=n=>'في طلبك ما لا نرسمه بعد ('+n+')، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:';
 async function generation(option) {
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
   // Audit UXAD-03/FA-04: with the designer first, the confirmation box sits behind
@@ -1641,6 +1617,7 @@ async function generation(option) {
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm():null;
+  // B6: he reads first what ACS will not do.
   const missing=source.source_id?[]:notDoneRows(program.requirements);
   if(!await confirmPaid(read?read.text:'سيبدأ إعداد '+name+'. يستغرق عادةً من دقيقتين إلى أربع دقائق، ونحو ربع ساعة لمبنى من ثلاثة أدوار. التكلفة: حتى '+requestsText(body.max_provider_calls)+' للذكاء الاصطناعي، '+FREE_TRIAL+'؛ هذا حد أعلى ولا يُستخدم منه إلا ما يلزم. يمكنك مغادرة الصفحة والعودة لمتابعته.',read?read.go:'ابدأ التوليد',read?.title,null,missing)){status(read?'لم تبدأ القراءة، ولم يُستخدم أي طلب للذكاء الاصطناعي.':'لم يبدأ التوليد، ولم يُستخدم أي طلب للذكاء الاصطناعي.');return;}
   beginJob(body.job_id,null,!!read);

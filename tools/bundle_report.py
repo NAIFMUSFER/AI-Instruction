@@ -272,6 +272,8 @@ def build():
         ('public/app/ui/type-scope.mjs', 'initial-module'),
         # The owner's consent to a reference design (owner 2026-12-10), split out under the cap.
         ('public/app/ui/reference-consent.mjs', 'initial-module'),
+        # What ACS does not do from his request (plan B6), split out under the cap.
+        ('public/app/ui/not-done.mjs', 'initial-module'),
         ('public/app/core/plan-review-packet.mjs', 'initial-module'),
         ('public/app/ui/approved-viewer.mjs', 'viewer-route'),
         ('public/app/render/realism.mjs', 'viewer-route'),
