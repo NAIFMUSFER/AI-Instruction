@@ -47,6 +47,9 @@ GEOMETRY_MESSAGES = {
                                          "فلم تُحفظ النسخة. ارسم تلك الغرفة مستطيلًا أو قسّمها إلى مستطيلات، "
                                          "ثم ارفع المخطط من جديد أو أعد الطلب.",
     "ROOM_OVERLAP": "توجد غرف أو فراغات متداخلة في المخطط الناتج.",
+    "INVALID_ROOM_FEATURE": "في إحدى الغرف بروز أو شطف أبعاده أو موضعه غير صالح.",
+    "FEATURE_OUTSIDE_SITE": "بروز إحدى الغرف يخرج عن حدود الأرض في المخطط الناتج.",
+    "FEATURE_OVERLAP": "بروز إحدى الغرف يتداخل مع غرفة أخرى في المخطط الناتج.",
     "NON_FINITE_MEASUREMENT": "تعذّر حساب قياسات صالحة للمخطط الناتج.",
     "EMPTY_MODEL": "المخطط الناتج لا يحتوي مخططات أدوار.",
 }
@@ -266,6 +269,7 @@ def plan_openings(model):
     emergency exit carries ``exit`` and the side it opens to (C-3), so the page
     labels it «مخرج طوارئ» as the sheets do."""
     from acs_plan_drafting import _adjacent, is_emergency_exit
+    import acs_room_shape as RS
     def finite(v):
         return type(v) in (int, float) and math.isfinite(v)
     openings = []
@@ -294,6 +298,15 @@ def plan_openings(model):
                         if len(sides) == 1:
                             row.update({"exit": True, "outward": -next(iter(sides))})
                     openings.append(row)
+            # A bay's or a chamfer's door or window: a line across its facet at its centre
+            # (acs_room_shape.feature_openings), a chord where the facet is an arc.
+            for f in RS.feature_openings(room) if RS.has_shape(room) else ():
+                width = f.get("width")
+                if finite(width) and width > 0:
+                    (px, pz), (nx, nz) = f["point"], f["normal"]
+                    tx, tz = -nz * width / 2, nx * width / 2
+                    openings.append({"level_index": level["index"], "template": level["template"], "room_id": room["id"],
+                                     "kind": f["kind"], "line": [px - tx, pz - tz, px + tx, pz + tz]})
             for dock in room.get("docks") or []:
                 if not isinstance(dock, dict) or dock.get("edge") not in {"N", "S", "E", "W"}:
                     continue
@@ -419,7 +432,9 @@ def view(store, project_id, actor_id, revision_id=None):
                    "review_findings": findings,
                    # B6: what ACS did not do from his request, in his words, pinned on the
                    # result card (a shape drawn straight, an element not drawn yet).
-                   "not_done": BRIEF.not_done(rows)})
+                   "not_done": BRIEF.not_done(rows),
+                   # What the review did not check for this building type (B1).
+                   "type_scope": report.get("type_scope")})
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary
@@ -914,11 +929,14 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
     return result["revision_id"]
 
 
-def generate_plan_candidate(brief, requirements, option, max_provider_calls, resume=None, used_calls=0, plot=None, program=None):
+def generate_plan_candidate(brief, requirements, option, max_provider_calls, resume=None, used_calls=0, plot=None,
+                            program=None, reference=None):
     """Isolated worker: has no actor, bearer, project, store or approval input.
 
     ``plot`` is the client's plot block; it is resolved here exactly as the
-    parent resolves it before stamping the revision."""
+    parent resolves it before stamping the revision. ``reference`` is one reference
+    design of the library (acs_design_library.quick_block), given only while
+    ACS_DESIGN_REFERENCES is "1"; without it the layout request is unchanged."""
     from acs_plan_bridge import generate_candidate, _reject_provider_authority_changes
     from acs_provider_budget import limited
     from acs_workspace_progress import resuming, emit, planning_policy
@@ -1032,6 +1050,8 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
             names = list(dict.fromkeys(l['template'] for l in levels or []))
             typical = names[1] if len(names) > 1 and per_floor is None else None
             prompt += "\n" + P.prompt_text(rules, names[0] if names else None, typical)
+    if isinstance(reference, str) and reference:
+        prompt += "\n\n" + reference
     policy = PLANNING_SYSTEM if residential else WAREHOUSE_PLANNING_SYSTEM if warehouse else None
     if villa:
         policy += SINGLE_DWELLING_PLANNING
@@ -1225,6 +1245,14 @@ def generate_and_save(store, project_id, actor_id, command, *, runner=None, on_p
         from acs_plan_sources import read_inputs
         kwargs["plan_source"], source_receipt = read_inputs(store, project_id, command)
         target = "acs_plan_sources:candidate"
+    else:
+        # The library's nearest reference design, only while ACS_DESIGN_REFERENCES is
+        # "1" (owner 2026-12-10, option «أ»); at "0" nothing is read and kwargs stay as they were.
+        import acs_design_library as LIB
+        if LIB.enabled():
+            found = LIB.pick(store, command["brief"], kwargs["requirements"], 1)
+            if found:
+                kwargs["reference"] = LIB.quick_block(found[0])
     if command.get("resume_job_id"):
         from acs_workspace_http import _read_job, _id
         prior = _read_job(store, project_id, _id(command["resume_job_id"]))

@@ -526,7 +526,8 @@ def sessions_counted(client, actor_id, since):
     return count
 
 
-def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False):
+def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=None, plan=None, draw_kit=False,
+          references=None):
     """Open the session for one design; returns the job checkpoint.
 
     Every design draws with the drawing kit (acs_agent_designer.DRAW_KIT_DEFAULT,
@@ -537,7 +538,10 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
     ``per_account`` (None for listed accounts) is checked again here, under the
     start lock, against the provider's own sessions: the pre-check reads the
     jobs table, which two parallel starts both pass and which a user's own role
-    can write (audit 2026-11-29, BR-02)."""
+    can write (audit 2026-11-29, BR-02).
+
+    ``references`` is the library's block of reference designs (acs_design_library,
+    ACS_DESIGN_REFERENCES); it is passed on only when there is one."""
     began = datetime.now(timezone.utc)
     since = (began - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S")     # the day's cap
     window = limit_window_start(began).strftime("%Y-%m-%dT%H:%M:%S")         # the account's designs
@@ -555,7 +559,8 @@ def begin(project_id, job_id, brief, client=None, actor_id=None, per_account=Non
                           tag=D.PRODUCT_TAG, metadata=meta,
                           cap_cents=None if unlimited(actor_id) else daily_cap_cents(), since=since,
                           capped=not unlimited(actor_id), exclude_actors=listed, plan=plan,
-                          draw_kit=True if draw_kit is True and unlimited(actor_id) else None)
+                          draw_kit=True if draw_kit is True and unlimited(actor_id) else None,
+                          **({"references": references} if references else {}))
     except D.StartUnconfirmed as exc:
         return _unconfirmed_start(job_id, client, began, exc)
     except D.DesignerError as exc:
@@ -1166,8 +1171,9 @@ def annotate_report(row, data):
     """report.md as the owner downloads it: ACS's notes first, then each
     difference from the saved design, then what ACS did not do from his request in
     his words (B6), then the «الفحوص» section ACS writes from checks.json (audit
-    ENG-08), then the designer's report unchanged. A design reviewed before ACS read
-    checks.json gets no such section."""
+    ENG-08), then «ما لم نفحصه لهذا النوع» from ACS's own review of the saved version
+    (B1), then the designer's report unchanged. A design reviewed before ACS read
+    checks.json, or saved before B1, gets no such section."""
     import acs_report_facts as FACTS
     notes = notices(row)
     checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
@@ -1175,7 +1181,8 @@ def annotate_report(row, data):
     saved = is_designer(row) and row.get("state") == "SUCCEEDED" and isinstance(review, dict)
     checks = review.get("checks") if saved else None
     missing = not_done_items(row)
-    if not notes and not isinstance(checks, dict) and not missing:
+    unchecked = FACTS.type_scope_markdown(review.get("type_scope")) if saved else ""
+    if not notes and not isinstance(checks, dict) and not missing and not unchecked:
         return data
     lines = []
     if notes:
@@ -1188,8 +1195,23 @@ def annotate_report(row, data):
         lines += [FACTS.not_done_markdown(missing)]
     if isinstance(checks, dict):
         lines += [FACTS.checks_markdown(checks)]
+    if unchecked:
+        lines += [unchecked]
     lines += ["---", "", ""]
     return "\n".join(lines).encode("utf-8") + data
+
+
+def type_scope(store, project_id, actor_id, revision_id):
+    """«ما لم نفحصه لهذا النوع» of the saved version as ACS's review gives it to
+    every path (acs_plan_review "type_scope"), kept with the job for report.md;
+    None when the review cannot be read now. The review fills the cache the
+    owner's next open of the version reads."""
+    try:
+        import acs_workspace_service as SERVICE
+        scope = SERVICE.cached_reviews(SERVICE.workspace(store, project_id, actor_id)).review(revision_id)["type_scope"]
+    except Exception:
+        return None
+    return scope if isinstance(scope, dict) else None
 
 
 def advance(store, project_id, actor_id, row, client=None, now=None):
@@ -1297,6 +1319,9 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             return _fail_finished(store, project_id, row, TOO_LARGE if code in SIZE_REFUSALS else code, client, unsaved)
         # Read once the design is saved (a save deferred to a later poll reads nothing).
         review = dict(review_deliverables(session_id, project_id, building, client), unconfirmed=why)
+        scope = type_scope(store, project_id, actor_id, revision_id)
+        if scope is not None:
+            review["type_scope"] = scope         # report.md's «ما لم نفحصه لهذا النوع» (B1)
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
                 "checkpoint": dict(row["checkpoint"], review=review, **extra, **purge_now(row, client)),
                 "finished_at": datetime.now(timezone.utc).isoformat()}

@@ -355,14 +355,16 @@ function renderUsage(u, dbError) {
     }
   }
   if (u) {
-    const a = u.accounts || {}, pr = u.projects || {}, d = u.designs || {}, q = u.quick || {};
-    nodes.push(stats([
+    const a = u.accounts || {}, pr = u.projects || {}, d = u.designs || {}, q = u.quick || {}, r = u.references;
+    const tiles = [
       ["الحسابات", count(a.total), "نشطة آخر 7 أيام: " + count(a.active_7d)],
       ["المشاريع", count(pr.total), "جديدة آخر 7 أيام: " + count(pr.new_7d)],
       ["تصاميم مكتملة", count(d.finished), "هذا الشهر " + count(d.finished_month) + " · اليوم " + count(d.finished_today)],
       ["تصاميم تعمل الآن", count(d.running)],
       ["توليد سريع مكتمل", count(q.finished), "هذا الشهر " + count(q.finished_month) + " · اليوم " + count(q.finished_today)],
-    ]));
+    ];
+    if (r) tiles.push(["تصاميم مرجعية", count(r.example + r.member), "أمثلة ACS: " + count(r.example) + " · من الأعضاء: " + count(r.member)]);
+    nodes.push(stats(tiles));
     const rows = (u.failures_7d || []).map((f) => [KINDS[f.kind] || f.kind, String(f.code), count(f.count)]);
     nodes.push(el("h3", null, "الإخفاقات آخر 7 أيام حسب الرمز"));
     nodes.push(rows.length ? table(["النوع", "الرمز", "العدد"], rows) : el("p", "subtle", "لا إخفاقات في آخر 7 أيام."));

@@ -107,9 +107,15 @@ jobs:
                    tests/remediation/test_r4_quickgen.py \
                    tests/remediation/test_ensuite_repair.py \
                    tests/remediation/test_room_dimensions.py \
+                   tests/remediation/test_shape_byte_identity.py \
+                   tests/remediation/test_room_shape.py \
+                   tests/remediation/test_room_shape_validate.py \
+                   tests/remediation/test_room_shape_consumers.py \
+                   tests/remediation/test_room_shape_drawings.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
+                   tests/remediation/test_design_library.py \
                    tests/remediation/test_brief_requirements.py \
                    tests/remediation/test_brief_counts.py \
                    tests/remediation/test_brief_reader.py \
@@ -298,6 +304,16 @@ jobs:
                    tests/remediation/test_landing_boot.mjs \
                    tests/remediation/test_plan_upload_plot_mode.mjs \
                    tests/phase4/test_model_regression.js || rc=1
+          # Curved and angled rooms: the page's scene of plans without room features stays
+          # byte for byte (the twin of test_shape_byte_identity.py in job 1).
+          bash tools/ci_run.sh --log logs/js-parity.log \
+               --label "room shapes: page byte identity" --runner "node" \
+                   tests/remediation/test_shape_byte_identity.mjs || rc=1
+          # Bays and chamfers: core/room-shape.mjs and acs_room_shape.py, and the
+          # architecture layer's twins, give the same answers on the same rooms.
+          bash tools/ci_run.sh --log logs/js-parity.log \
+               --label "room shapes: page and server agree" --runner "node" \
+                   tests/remediation/test_room_shape_parity.mjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1190,6 +1206,7 @@ jobs:
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_design_status.mjs \
+            tests/remediation/test_type_scope_ui.mjs \
             tests/remediation/test_designer_entrance.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \
@@ -1250,6 +1267,7 @@ jobs:
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
+            tests/remediation/test_design_reference_consent_browser.cjs \
             tests/remediation/test_arabic_download_names_browser.cjs \
             tests/remediation/test_plan_upload_browser.cjs \
             tests/remediation/test_approved_viewer_browser.cjs \

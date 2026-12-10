@@ -105,6 +105,12 @@ def _role(room):
     return str(room.get('role') or '').strip().lower()
 
 
+def measured(model):
+    """True when check() measures this plan: a warehouse with a ground floor and a site."""
+    return isinstance(model, dict) and is_warehouse(model) and ground_template(model) is not None \
+        and _site(model) is not None
+
+
 def ground_template(model):
     """Template of the lowest occupied level, or None."""
     levels = [lv for lv in model.get('levels') or []
@@ -1398,11 +1404,9 @@ def check(model, requirements=None, brief=None):
     setback. It never claims compliance and never blocks approval: a court shorter
     than one truck is blocking_findings' (WAREHOUSE_TRUCKS_OUTSIDE_PLOT).
     """
-    if not isinstance(model, dict) or not is_warehouse(model):
+    if not measured(model):
         return []
     template, site = ground_template(model), _site(model)
-    if template is None or site is None:
-        return []
     rooms = _rooms(model, template)
     notes = []
     plot = not site_is_building(requirements)
