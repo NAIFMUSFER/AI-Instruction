@@ -25,6 +25,7 @@ GENERATORS = {
     'render-engine.js': ['tools/build_render_browser.py', 'acs_render.py'],
     'authoring.js': ['tools/build_authoring_browser.py', 'acs_authoring.py'],
     'requirement-metrics.mjs': ['tools/build_requirement_metrics.py', 'acs_requirement_metrics.json', 'acs_room_words.json'],
+    'building-words.mjs': ['tools/build_building_words.py', 'acs_programs.json'],
 }
 
 

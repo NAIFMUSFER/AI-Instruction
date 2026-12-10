@@ -48,6 +48,13 @@
     "ramps":             {"label_ar": "المنحدرات بين أدوار المواقف", "check_codes": []},
     "mixed_entrances":   {"label_ar": "فصل مداخل الاستخدامات المختلفة", "check_codes": []},
     "production_lines":  {"label_ar": "خطوط الإنتاج ومناطق العمل", "check_codes": []},
+    "prayer_hall":       {"label_ar": "سعة المصلّى واتجاه القبلة", "check_codes": []},
+    "ablution":          {"label_ar": "أماكن الوضوء", "check_codes": []},
+    "hall_capacity":     {"label_ar": "سعة القاعة لعدد الضيوف", "check_codes": []},
+    "vault":             {"label_ar": "غرفة الخزنة وحمايتها", "check_codes": []},
+    "showroom_floor":    {"label_ar": "مساحة العرض ومدخل السيارات إليها", "check_codes": []},
+    "workshop_bays":     {"label_ar": "مساحات الإصلاح ومداخل السيارات", "check_codes": []},
+    "cold_rooms":        {"label_ar": "عزل غرف التبريد وأبوابها", "check_codes": []},
     "docks":             {"label_ar": "أرصفة التحميل وساحة الشاحنات", "check_codes": ["warehouse_planning"]},
     "rack_aisles":       {"label_ar": "ممرات الرفوف ومسارات المناولة", "check_codes": ["warehouse_planning"]},
     "warehouse_egress":  {"label_ar": "مخارج الأفراد ومسافة الهروب", "check_codes": ["warehouse_planning"]},
@@ -78,6 +85,13 @@
     "factory":     ["production_lines", "docks", "warehouse_egress", "clear_height", "structure", "fire_rating", "mep"],
     "industrial":  ["production_lines", "docks", "warehouse_egress", "clear_height", "structure", "fire_rating", "mep"],
     "logistics":   ["docks", "rack_aisles", "warehouse_egress", "clear_height", "structure", "fire_rating", "mep"],
+    "mosque":      ["prayer_hall", "ablution", "exits", "accessibility", "toilets", "plot_type", "structure", "fire_rating", "mep"],
+    "event_hall":  ["hall_capacity", "kitchen_route", "exits", "corridors", "accessibility", "toilets", "plot_type", "structure", "fire_rating", "mep"],
+    "istiraha":    ["plot_type", "toilets", "exits", "structure", "fire_rating", "mep"],
+    "bank_branch": ["public_hall", "vault", "office_occupancy", "exits", "accessibility", "toilets", "plot_type", "structure", "fire_rating", "mep"],
+    "auto_showroom":["showroom_floor", "exits", "accessibility", "toilets", "plot_type", "structure", "fire_rating", "mep"],
+    "auto_workshop":["workshop_bays", "exits", "plot_type", "structure", "fire_rating", "mep"],
+    "cold_store":  ["cold_rooms", "docks", "rack_aisles", "warehouse_egress", "clear_height", "structure", "fire_rating", "mep"],
     "unknown":     ["exits", "corridors", "accessibility", "structure", "fire_rating", "mep"]
   }
 }

@@ -93,7 +93,7 @@ def wait(frontend, backend, expected, seconds, output, *, probe=observe,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expect-sha", default=os.environ.get("ACS_VERIFY_EXPECT_SHA", ""))
-    parser.add_argument("--frontend", default=os.environ.get("ACS_VERIFY_FRONTEND", "https://sprightly-selkie-d906c3.netlify.app"))
+    parser.add_argument("--frontend", default=os.environ.get("ACS_VERIFY_FRONTEND", "https://naifmusfer.com"))
     parser.add_argument("--backend", default=os.environ.get("ACS_VERIFY_BACKEND", "https://acs-engine.onrender.com"))
     parser.add_argument("--seconds", type=float, default=600)
     parser.add_argument("--output", default="logs/published/revision-wait.json")

@@ -22,6 +22,9 @@ import './core/chat-target.mjs';
 import './generated/requirement-metrics.mjs';
 /* What ACS does not draw yet, as the server reads it (B6, acs_brief_check.UNSUPPORTED_WORDS). */
 import './generated/unsupported-words.mjs';
+/* The building type, read as the server reads it from the one registry (acs_programs.json). */
+import './generated/building-words.mjs';
+import './core/building-type.mjs';
 import './core/brief-program.mjs';
 import './core/residential-program.mjs';
 import './core/plot-rules.mjs';
@@ -29,6 +32,7 @@ import './core/floor-program.mjs';
 import './ui/residential-options.mjs';
 import './ui/plot-rules.mjs';
 import './ui/brief-review.mjs';
+import './ui/building-type.mjs';
 import './core/brief-reader.mjs';
 import './ui/brief-reader.mjs';
 import './ui/file-names.mjs';

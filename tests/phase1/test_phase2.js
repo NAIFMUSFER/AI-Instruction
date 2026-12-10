@@ -15,7 +15,9 @@ REG.programs.forEach(p=>{ const j=ACS_PROGRAMS.find(x=>x.id===p.id);
   if(JSON.stringify(j.strong)!==JSON.stringify(p.strong)) drift.push(p.id+':strong');
   if(JSON.stringify(j.weak)!==JSON.stringify(p.weak)) drift.push(p.id+':weak');
   if(j.domain!==p.domain) drift.push(p.id+':domain');
-  if(j.categories!==p.categories) drift.push(p.id+':categories'); });
+  if(j.categories!==p.categories) drift.push(p.id+':categories');
+  if(JSON.stringify(j.guards||{})!==JSON.stringify(p.guards||{})) drift.push(p.id+':guards');
+  if((j.treated_as||null)!==(p.treated_as||null)) drift.push(p.id+':treated_as'); });
 chk('no keyword/domain drift', drift.length===0, drift.join(','));
 chk('space categories identical', JSON.stringify(ACS_SPACE_CATEGORIES)===JSON.stringify(REG.space_categories));
 

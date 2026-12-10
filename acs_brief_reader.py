@@ -814,10 +814,11 @@ def failure_message(code):
 
 
 # ── generation hand-off ──────────────────────────────────────────────────────
-def confirmed_program(program, requirements, brief):
-    """Validate a program sent with a generation command against its requirements."""
+def confirmed_program(program, requirements, brief, building_type=None):
+    """Validate a program sent with a generation command against its requirements.
+    ``building_type``: the owner's chosen type, which wins over the brief's words."""
     import acs_understand as U
-    if not U._is_residential(U.detect_type(brief)):
+    if not U._is_residential(U.detect_type(brief, building_type)):
         raise PlanError("INVALID_BRIEF_PROGRAM", "برنامج الوصف المقروء مدعوم حاليًا للمشاريع السكنية فقط.")
     program = validate_program(program)
     rows = {}

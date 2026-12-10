@@ -1,5 +1,6 @@
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
 import {briefLength,createBriefEditor,overLimitText,ownerText as ownerWords} from './brief-review.mjs';
+import {createBuildingType,freeTrialText,trialLimit} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
@@ -329,7 +330,7 @@ function projectCopy() {
   $('cwBrief').placeholder=residential?'مثال: فيلا من دورين على أرض 20 × 30 م، أربع غرف نوم ومجلس قريب من المدخل…':'مثال للمستودعات: مستودع توزيع على أرض 60 × 80 م، رصيف استلام شرقي وشحن غربي، ورفوف بارتفاع 8 م…';
   $('cwChat').placeholder=residential?'مثال: افصل مجلس الضيوف عن الصالة، وأكمل اتصال الدرج بالدور العلوي.':'مثال: انقل منطقة التجهيز بجوار الشحن، مع الحفاظ على الأقفال الحالية.';
 }
-let root, briefEditor, planUpload, residentialOptions, projectId, state = null, packet = null, selected = null, busy = false, pendingJob = null, pollTimer = null, revisionEpoch = 0, viewerEpoch = 0, activeStep = 1, viewerDispose = null;
+let root, briefEditor, typePick, planUpload, residentialOptions, projectId, state = null, packet = null, selected = null, busy = false, pendingJob = null, pollTimer = null, revisionEpoch = 0, viewerEpoch = 0, activeStep = 1, viewerDispose = null;
 let progressState=null,progressTimer=null,starting=false,objectSelection=null,failedJob=null,failedCalls=0;
 const draftKey = () => 'acs_brief_draft:' + window.ACS_AUTH.storageScope();
 // The description's limits, as the server counts them: the designer's from the
@@ -434,15 +435,6 @@ export function minutesText(n){
   if(m===1)return 'دقيقة واحدة';
   if(m===2)return 'دقيقتان';
   return m+(last>=3&&last<=10?' دقائق':' دقيقة');
-}
-// The designs a day the free trial holds an account to, counted the same way:
-// «تصميم كامل واحد» / «تصميمان كاملان» / «5 تصاميم كاملة» / «12 تصميمًا كاملًا» (Western digits, audit VB-12)
-// (acs_designer_workspace.designs_text says the server's refusal the same way).
-export function designsText(n){
-  if(n===1)return 'تصميم كامل واحد';
-  if(n===2)return 'تصميمان كاملان';
-  const rest=n%100;
-  return n+' '+(rest>=3&&rest<=10?'تصاميم كاملة':rest>=11?'تصميمًا كاملًا':'تصميم كامل');
 }
 // The designer's progress line. A design usually takes 20 to 37 minutes (audit V-03:
 // acs_agent_designer.USUAL_MINUTES, the time measured); past
@@ -695,7 +687,7 @@ function syncOptions(){
   if(!residentialOptions.current(base))try{residentialOptions.prepare(base);}catch(e){}
 }
 function fillBrief(data,typology=packet?.scorecard?.typology) {
-  briefEditor.fill(data,typology);residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();briefReader?.fill(data);projectCopy();
+  briefEditor.fill(data,typology);typePick?.fill(typology);residentialOptions?.fill();plotRules?.fill();residentialOptions?.refresh();briefReader?.fill(data);projectCopy();
   // A guest who wrote a brief and signed up from the invitation finds it here.
   const carried=carriedBrief(),brief=$('cwBrief');
   if(carried&&brief&&!brief.value.trim()){brief.value=carried;brief.dispatchEvent(new Event('input',{bubbles:true}));}
@@ -908,7 +900,7 @@ async function renderState(data, {keepStep=false}={}) {
   else if(lastFailure&&(data.head??null)!==(lastFailure.reference_revision_id??null))renderLastFailure(null);
   if($('cwDesigner'))$('cwDesigner').hidden=data.designer_enabled!==true;
   designerFirst(data.designer_enabled===true);briefEditor?.setDesigner(data.designer_enabled===true);
-  syncDesignerHint();designerLimit();
+  syncDesignerHint();typePick?.update(data);
   renderDesignFiles(data).catch(()=>{});
   renderVersions(data);
   $('cwRevision').value=data.revision_id||'';
@@ -1613,7 +1605,7 @@ async function generation(option) {
   // area) are checked on this exact request here, before the paid confirmation.
   const refused=plotRules.preflight({...plot,brief:program.brief,requirements:program.requirements,program:reading.program});
   if(refused){backToPlot();throw new Error(refused.message);}
-  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,option,confirmed:true,expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
+  const body={action:'generate',job_id:crypto.randomUUID(),...program,...source,...reading,...(!source.source_id&&typePick.chosen()?{building_type:typePick.chosen()}:{}),option,confirmed:true,expected_head:state?.head||null,max_provider_calls:(source.source_id&&planUpload.calls())||generationCalls(reading.program,program.requirements)};
   // A generation is a paid, multi-minute run: the owner confirms it first, told the call ceiling sent.
   const name=source.source_id?'قراءة المخطط المرفوع':'«'+(root.querySelector('[data-option="'+option+'"]')?.closest('article')?.querySelector('h2')?.textContent.replace(/\s*·\s*مقترح لك$/,'')||'البديل '+option)+'»';
   const read=source.source_id?planUpload.confirm():null;
@@ -1677,21 +1669,22 @@ const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.lengt
 const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';
 async function designFull(){
   if(pendingJob)throw new Error('توجد مهمة معلّقة. استعد حالتها أولًا.');
-  const brief=$('cwBrief').value.trim();
+  const brief=typePick.forDesigner($('cwBrief').value.trim());
   // «عندي مخطط جاهز أرفعه»: the saved drawing goes with the brief (owner 2026-11-29:
   // it was left behind, and a generic villa came out instead of his plan).
   const source=planUpload.command(),uploaded=!!source.source_id;
   if(!brief&&!uploaded)throw new Error('اكتب وصف مشروعك أولًا.');
   // Over the designer's limit nothing is sent; the numbers are said (owner 2026-11-30).
   if(briefLength(brief)>designerBriefMax())throw new Error(overLimitText(briefLength(brief),designerBriefMax()));
+  if(typePick.ask())return;
   // Review 2026-11-30 (#1): the plot and floors the client stated travel with the design,
   // and the review holds the design to them. The step ١ fields count only when shown.
   const shown=!root.classList.contains('cw-designer-first')||root.classList.contains('cw-quick-open');
   const stated=briefEditor.stated(brief||(uploaded?PLAN_BRIEF:''),shown),sent=stated.requirements.length?stated.brief:brief;
   // A drawing sent without a description: the drawing is the request, nothing to list.
   const holds=brief||stated.requirements.length?await designHeld(sent,stated.requirements,source):null;
-  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك، و'+BRIEF_KEPT_HERE);return;}
-  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrial()+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
+  if(uploaded&&!await confirmPaid('يفتح المصمم مخططك المرفوع نفسه (صورة أو PDF أو ملف أوتوكاد DXF، ويأخذ مقاسات DXF من الملف نفسه) وينقله كما رسمته: الأرض والغرف ومقاساتها والمسبح والحدائق، ثم يكمل ما ينقصه حسب اختيارك ويذكر كل إضافة. يرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا. '+PLAN_TO_PROVIDER+' '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص.','ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds)){status('لم يبدأ التصميم. مخططك المرفوع محفوظ في مشروعك، و'+BRIEF_KEPT_HERE);return;}
+  if(!uploaded&&!await confirmPaid('يفهم المصمم وصفك كما كتبته، ويصمم المبنى ويفحصه بمعايير ACS، ويرسم المخططات وملف AutoCAD والمجسم ويكتب تقريرًا بكل افتراض. '+BRIEF_TO_PROVIDER+' يستغرق عادةً من 20 إلى 37 دقيقة، '+freeTrialText(state)+' النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته.','ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds)){status('لم يبدأ التصميم. '+BRIEF_KEPT_HERE);return;}
   const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
     ...(stated.requirements.length?{requirements:stated.requirements}:{})};
   beginJob(body.job_id,null,false,true);
@@ -1734,7 +1727,7 @@ function quickOpen(open){
 // a project too large for it is (cwToDesigner). An uploaded plan («عندي مخطط جاهز
 // أرفعه») is read as before.
 function exampleToDesigner(){
-  const example=briefEditor?.designerExample();
+  const example=briefEditor?.designerExample()||typePick?.designerType();
   if(!example||state?.designer_enabled!==true||planUpload?.isRead())return false;
   quickOpen(false);$('cwDesigner').scrollIntoView?.({block:'center'});$('cwDesignFull').focus();
   status('«'+example.label+'» يصمّمه «صمّم بالذكاء الاصطناعي»؛ التوليد السريع للسكني والمستودعات فقط. وصفك محفوظ في خانة الوصف. راجعه ثم اضغط «صمّم المشروع بالكامل».');
@@ -1780,22 +1773,6 @@ function callsHint(){
 }
 // «هذه البدائل توزّع الغرف…» speaks of the alternatives, which an uploaded plan does not have.
 function syncDesignerHint(){const hint=$('cwDesignerHint');if(hint)hint.hidden=state?.designer_enabled!==true||$('cwStartMode')?.value==='upload';}
-// The free-trial limit is told only to the accounts it holds, with the server's own
-// number (designer_daily_limit): the owner and QA have none, and a limit of 100 or
-// more holds nobody in practice (owner 2026-11-30: the site opened to everyone). The
-// number is the whole trial's (owner 2026-12-09) unless designer_limit_scope says 'day'.
-const dailyLimit=()=>state?.designer_unlimited!==true&&Number.isInteger(state?.designer_daily_limit)&&state.designer_daily_limit>0?state.designer_daily_limit:null;
-// Owner 2026-12-09: free during the trial, then every design is paid at a price
-// announced before the trial ends. Told to the accounts the trial holds, not to
-// the owner and QA (designer_unlimited).
-const AFTER_TRIAL='بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.';
-const afterTrial=()=>state?.designer_unlimited===true?'':' '+AFTER_TRIAL;
-const perAccount=()=>state?.designer_limit_scope==='day'?' لكل حساب يوميًا':' لكل حساب';
-const freeTrial=()=>{const n=dailyLimit();return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount()+').':'وهو مجاني في الفترة التجريبية.')+afterTrial();};
-function designerLimit(){
-  const note=root?.querySelector('.cw-designer-time');if(!note)return;const n=dailyLimit();
-  note.textContent=(n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount()+'.':'مجاني في الفترة التجريبية.')+afterTrial()+' يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.';
-}
 function designJobOf(data){return designOrigin(data)?.job||null;}
 // Audit UXD-12/UXF-06: a designer account with nothing designed yet opened step ٢ on the
 // quick generator's A/B/C cards. It is told the design has not started and where it
@@ -2045,7 +2022,7 @@ function designCount(job){
   if(job?.kind!=='design')return '';
   const words=state?.designer_limit_scope==='day'?'تصاميمك اليومية':'تصاميم الفترة التجريبية';
   if(providerStop(job)||job.counted===false)return ' هذه المحاولة لا تُحسب من '+words+'.';
-  return job.counted===true&&dailyLimit()?' حُسبت هذه المحاولة من '+words+'.':'';
+  return job.counted===true&&trialLimit(state)?' حُسبت هذه المحاولة من '+words+'.':'';
 }
 function failureNext(job){
   if(tooLarge(job))return 'الخطوة التالية: اكتب في خانة الوصف المرحلة الأولى وحدها (جناحًا أو مجموعة أدوار) ثم صمّمها، ثم المراحل التالية بالطريقة نفسها.';
@@ -2828,6 +2805,7 @@ function mount(){
     onReadyExample:starter=>openReadyExample(starter),
     // The designer's limit while it is the way on; the quick generator's otherwise.
     briefLimit:()=>root.classList.contains('cw-designer-first')&&!root.classList.contains('cw-quick-open')?designerBriefMax():QUICK_BRIEF_MAX});
+  typePick=createBuildingType(root,{storageKey:draftKey,onAsk:text=>status(text)});
   residentialOptions=createResidentialOptions(root,{storageKey:()=>draftKey()+':residential',api,onError:safeError,buildable:()=>plotRules?.buildable()??null,issueNames,scopeNames,
     confirmedProgram:()=>briefReader?.current()??null,parking:()=>plotRules?.placement()??null});
   const resumeButton=el('button','استئناف المراحل المحفوظة',$('cwRecoverJob').parentElement);resumeButton.id='cwResumeJob';resumeButton.type='button';resumeButton.hidden=true;
@@ -2860,7 +2838,7 @@ function mount(){
   const sourceGenerate=el('button','قراءة المخطط وحفظ مسودة',null,'cw-primary');sourceGenerate.id='cwGenerateSource';sourceGenerate.type='button';sourceGenerate.dataset.mutate='';sourceGenerate.hidden=true;
   root.querySelector('[data-step-panel="2"] .cw-step-intro').append(sourceGenerate);
   sourceGenerate.addEventListener('click',()=>run(()=>generation('A')));
-  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner())return;const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');let note='';if(!uploaded){
+  $('cwBriefForm').addEventListener('submit',e=>{e.preventDefault();try{if(exampleToDesigner()||typePick.ask(true))return;const confirmedProgram=briefProgram();const uploaded=!!planUpload.command().source_id;if(!$('cwConfirmed').checked)throw new Error('أكد المتطلبات قبل المتابعة.');let note='';if(!uploaded){
     // Owner launch test 2026-12-02 (A-2): parking under the building that would take the ground floor's
     // flats is asked here, with both answers, before any card counts the flats.
     const asked=plotRules?.question?.();if(asked){backToPlot();status(asked,true);return;}
@@ -2870,7 +2848,7 @@ function mount(){
     const refused=upfrontRefusal(confirmedProgram);if(refused){backToPlot();status(refusalLine(refused),true);return;}}
     root.querySelector('.cw-options').hidden=uploaded;sourceGenerate.hidden=!uploaded;planUpload.step2(uploaded);step(2,{record:true});status(uploaded?'ملفك محفوظ. ابدأ قراءة المخطط عندما تكون جاهزًا.':'اختر بديلًا لنبدأ؛ ستراجعه قبل الاعتماد.'+(note?' '+note:''),false,{toast:false});}catch(err){safeError(err);}});
   const designer=el('section',null,null,'cw-card cw-designer');designer.id='cwDesigner';designer.hidden=true;designer.setAttribute('aria-labelledby','cwDesignerTitle');
-  designer.innerHTML='<h2 id="cwDesignerTitle">صمّم بالذكاء الاصطناعي <span class="cw-muted">(تجريبي)</span></h2><ul class="cw-designer-points"><li>يقرأ وصفك كما كتبته، لأي نوع مبنى.</li><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يفحص التصميم بمعايير ACS ويكتب تقريرًا بكل افتراض.</li></ul><p class="cw-muted cw-designer-time">مجاني في الفترة التجريبية. يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.</p><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
+  designer.innerHTML='<h2 id="cwDesignerTitle">صمّم بالذكاء الاصطناعي <span class="cw-muted">(تجريبي)</span></h2><ul class="cw-designer-points"><li>يقرأ وصفك كما كتبته، لأي نوع مبنى.</li><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يفحص التصميم بمعايير ACS ويكتب تقريرًا بكل افتراض.</li></ul><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
   designButton.addEventListener('click',()=>run(designFull));
   const designLabel=()=>{designButton.textContent=$('cwStartMode')?.value==='upload'?'صمّم المشروع من مخططي المرفوع':'صمّم المشروع بالكامل';};

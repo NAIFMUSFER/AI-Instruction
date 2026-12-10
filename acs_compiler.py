@@ -651,10 +651,11 @@ def wall_solids(u0, u1, H, openings):
 
 
 def wall_with_openings(bld, axis, fixed, u0, u1, y0, H, t, openings, layer, fkey, room, tag,
-                       wall_mat="wall"):
+                       wall_mat="wall", frame_mat=None):
     """
     axis='x' جدار يمتد على X عند z=fixed ؛ axis='z' عند x=fixed.
     openings: قائمة (u_center, width, bottom, top)  (u على طول الجدار)
+    frame_mat: a glass wall (its panes in wall_mat) gets each pane's frame in it.
     """
     solids = [(a, b, y0 + yb, y0 + yt) for a, b, yb, yt in wall_solids(u0, u1, H, openings)]
     for k, (a, b, yb, yt) in enumerate(solids):
@@ -662,10 +663,38 @@ def wall_with_openings(bld, axis, fixed, u0, u1, y0, H, t, openings, layer, fkey
         if w <= 0.001 or h <= 0.001:
             continue
         cu = (a+b)/2.0; cy = (yb+yt)/2.0
+        name = "%s|%s|%s|%s_seg%d" % (layer, fkey, room, tag, k)
         if axis == 'x':
-            bld.add_box(cu, cy, fixed, w, h, t, wall_mat, "%s|%s|%s|%s_seg%d" % (layer, fkey, room, tag, k))
+            bld.add_box(cu, cy, fixed, w, h, t, wall_mat, name)
         else:
-            bld.add_box(fixed, cy, cu, t, h, w, wall_mat, "%s|%s|%s|%s_seg%d" % (layer, fkey, room, tag, k))
+            bld.add_box(fixed, cy, cu, t, h, w, wall_mat, name)
+        if frame_mat:
+            glass_frame(bld, axis, fixed, a, b, yb, yt, t, frame_mat, name)
+
+
+# A glass wall's frame (plans study G-24): thin members, posts at most 1.2 m apart.
+GLASS_FRAME_M = 0.05          # a member's face width
+GLASS_FRAME_PROUD_M = 0.01    # it stands this far proud of each face of the glass
+GLASS_FRAME_SPACING_M = 1.2   # posts, centre to centre, at most this far apart
+
+
+def glass_frame(bld, axis, fixed, a, b, yb, yt, t, mat, name):
+    """The frame of one glass pane from u=a to u=b, yb to yt: a sill and a head rail
+    along it, and posts at its two ends and between them, GLASS_FRAME_SPACING_M or
+    less apart. Each member is <pane name>_frame<k>, inside the pane's own extent."""
+    pw, ph, depth = min(GLASS_FRAME_M, b - a), min(GLASS_FRAME_M, yt - yb), t + 2 * GLASS_FRAME_PROUD_M
+    members = [((a + b) / 2.0, b - a, yb + ph / 2.0, ph)]
+    if yt - yb > 2 * ph:
+        members.append(((a + b) / 2.0, b - a, yt - ph / 2.0, ph))
+    run = b - a - pw
+    bays = int(math.ceil(run / GLASS_FRAME_SPACING_M - 1e-9)) if run > 1e-6 else 0
+    for k in range(bays + 1):
+        members.append((a + pw / 2.0 + (run * k / bays if bays else 0.0), pw, (yb + yt) / 2.0, yt - yb))
+    for k, (cu, w, cy, h) in enumerate(members):
+        if axis == 'x':
+            bld.add_box(cu, cy, fixed, w, h, depth, mat, "%s_frame%d" % (name, k))
+        else:
+            bld.add_box(fixed, cy, cu, depth, h, w, mat, "%s_frame%d" % (name, k))
 
 
 def edge_geom(edge, rect):
@@ -1155,6 +1184,15 @@ def build_room(bld, room, fkey, base_y, defaults):
         "none" if (_ind and room.get("role") and room["role"] not in ADMIN_ROLES) else "full")
     WH = dict(WALL_MODE_HEIGHTS, glass=H, full=H)
     hW = WH.get(walls_mode, H)
+    # Plans study G-24: a glass wall was built in the plain wall material and looked
+    # solid. Its panes are the windows' glass, each in a thin frame that takes the
+    # colour a wall would (the page's draft viewer draws the same panes in glass).
+    # Where another room's opaque wall shares the line, the glass gives way to it.
+    pane_mat, frame_mat = wall_mat, None
+    if walls_mode == "glass":
+        pane_mat, frame_mat = "window", tinted("frame", zone_col if _ind else room.get("wall_color"))
+        for e, cuts in ((defaults.get('glass_give_way') or {}).get(id(room)) or {}).items():
+            neighbours = dict(neighbours, **{e: neighbours.get(e, []) + cuts})
 
     if walls_mode in ("none", "line"):
         # The same rule for an open room's floor band (owner, project k V3, 2026-12-08):
@@ -1179,12 +1217,12 @@ def build_room(bld, room, fkey, base_y, defaults):
         for e in wall_edges:
             axis, fixed, u0, u1 = edge_geom(e, rect)
             wall_with_openings(bld, axis, fixed, u0, u1, base_y, hW, t,
-                               per_edge[e] + neighbours.get(e, []), "WALL", fkey, name, "w"+e, wall_mat)
+                               per_edge[e] + neighbours.get(e, []), "WALL", fkey, name, "w"+e, pane_mat, frame_mat)
         # A roof parapet over the open stretch of a partly shared edge.
         for k, (e, s0, s1) in enumerate(parapet_spans(room)):
             axis, fixed, u0, _ = edge_geom(e, rect)
             wall_with_openings(bld, axis, fixed, u0 + s0, u0 + s1, base_y, hW, t,
-                               [], "WALL", fkey, name, "w%s%d" % (e, k), wall_mat)
+                               [], "WALL", fkey, name, "w%s%d" % (e, k), pane_mat, frame_mat)
 
         # Source role tints and explicit wall colors can share one glTF material.
         # Only mark default opaque walls. This hint authorizes a viewer assumption,
@@ -1509,6 +1547,38 @@ def _plated(rooms, level, defaults):
     return [r for r in rooms if str(r.get("role") or "").lower() not in COURT_ROLES]
 
 
+def _court_pools(rooms, level, base_y, defaults):
+    """The part of each site pool that lies in a court of the lowest storey. The
+    level plate stays open over it, as the site ground does (build_site_plane).
+    Plans study G-22: a court [10,10,9,7] is in its storey's plate, which was built
+    over a pool [12,12,5,3] the sheets draw, so the approved 3D buried it. Only
+    the court part opens (not a room's floor); a plate below the pool's floor
+    does not cover it. None when no pool lies in a court."""
+    lowest = defaults.get("lowest_level_index")
+    if level.get("kind") == "roof" or (lowest is not None and level.get("index") != lowest):
+        return []
+    pools = [f for f in site_plan(defaults.get("site")) if f["kind"] == "pool"]
+    if not pools:
+        return []
+    ground = site_ground_top(defaults["site"])
+    out = []
+    for room in rooms:
+        if str(room.get("role") or "").lower() not in COURT_ROLES:
+            continue
+        try:
+            cx, cz, cw, cd = (float(v) for v in room["rect"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for f in pools:
+            if base_y <= ground - f["depth"] - POOL_FLOOR_M:
+                continue
+            x, z, w, d = f["rect"]
+            a, b, c, e = max(x, cx), max(z, cz), min(x + w, cx + cw), min(z + d, cz + cd)
+            if c > a + 1e-6 and e > b + 1e-6:
+                out.append([a, b, c - a, e - b])
+    return out
+
+
 def _plate_rects(rooms, defaults):
     """Room rectangles for the level plate. A local apartment's rooms sit on wall
     axes, so its plate grows by half a wall to reach the outer and courtyard wall
@@ -1669,6 +1739,49 @@ def _neighbour_openings(rooms, offsets, line, defaults):
     return out
 
 
+def _glass_give_way(rooms, offsets, defaults):
+    """{id(glass room): {edge: [(u centre, width, bottom, top)]}}: where another
+    room's opaque wall stands on a glass room's wall line, up to that wall's top.
+    The sheets draw that stretch as the opaque wall (a glazed wall gives way to a
+    cut or low one, acs_plan_drafting), so the glass is not built there; the other
+    room builds its wall. {} when no room is glass."""
+    from acs_geometry_contract import wall_edges
+    glass = [k for k, room in enumerate(rooms) if isinstance(room, dict) and room.get("walls") == "glass"]
+    if not glass:
+        return {}
+    opaque = []                                   # (axis, fixed, u0, u1, bottom, top) above the level
+    for k, (room, off) in enumerate(zip(rooms, offsets)):
+        if k in glass or not isinstance(room, dict):
+            continue
+        try:
+            edges = wall_edges(room, bool(defaults.get("industrial")))
+            spans = parapet_spans(room)
+        except ValueError:
+            continue
+        mode = room.get("walls")
+        H = room.get("wall_h", defaults["wall_h"])
+        H = WALL_MODE_HEIGHTS.get(mode, H) if isinstance(mode, str) else H
+        for e in edges:
+            axis, fixed, u0, u1 = edge_geom(e, room["rect"])
+            opaque.append((axis, fixed, u0, u1, off, off + H))
+        for e, s0, s1 in spans:
+            axis, fixed, u0, _ = edge_geom(e, room["rect"])
+            opaque.append((axis, fixed, u0 + s0, u0 + s1, off, off + H))
+    out = {}
+    for k in glass:
+        room, off = rooms[k], offsets[k]
+        for e in ('N', 'S', 'E', 'W'):
+            axis, fixed, u0, u1 = edge_geom(e, room["rect"])
+            cuts = []
+            for a, f, v0, v1, bottom, top in opaque:
+                lo, hi = max(u0, v0), min(u1, v1)
+                if a == axis and abs(f - fixed) <= LINE_TOL and hi - lo > LINE_TOL and top - off > LINE_TOL:
+                    cuts.append(((lo + hi) / 2.0, hi - lo, max(0.0, bottom - off), top - off))
+            if cuts:
+                out.setdefault(id(room), {})[e] = cuts
+    return out
+
+
 def _wall_finish(bld, start, defaults):
     hints = getattr(bld, '_presentation_wall_finishes', None)
     if hints is not None:
@@ -1758,8 +1871,9 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
     site = defaults["site"]
     rooms = floor_def.get("rooms", []) or []
     parity = parity or {}
-    # A stair room's flights open the plate of the floor they arrive at.
-    holes = list(holes or []) + list(parity.get("voids") or [])
+    # A stair room's flights open the plate of the floor they arrive at, and a site
+    # pool in a court opens it (and the court's own floor finish) over its basin.
+    holes = list(holes or []) + list(parity.get("voids") or []) + _court_pools(rooms, level, base_y, defaults)
     # Split levels: each room's finished floor above the level (+1.05 for a
     # dock-level cold store on a +0.15 ground floor). A sunken room opens the plate.
     offsets = _room_offsets(rooms, base_y, defaults)
@@ -1797,7 +1911,8 @@ def build_level(bld, level, floor_def, base_y, defaults, fkey, holes=None, ceili
     room_defaults = {**defaults, 'holes': holes, 'ceiling_holes': ceiling_holes,
                      'declared_door_pairs': (_declared_door_pairs(rooms, fkey)
                                              if defaults.get('apartment_pair_schema') else {}),
-                     'neighbour_openings': _neighbour_openings(rooms, offsets, line, defaults)}
+                     'neighbour_openings': _neighbour_openings(rooms, offsets, line, defaults),
+                     'glass_give_way': _glass_give_way(rooms, offsets, defaults)}
     for room, off in zip(rooms, offsets):
         build_room(bld, room, fkey, base_y + off, room_defaults)
     if parity.get("envelope"):

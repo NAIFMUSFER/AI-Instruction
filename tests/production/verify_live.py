@@ -70,10 +70,10 @@ SHELL_MAX_BYTES = 200000
 # ── الأهداف الافتراضية ──────────────────────────────────────────────────────
 # مصدرها المُعلن في المستودع، لا رقم مكتوب هنا من الذاكرة:
 #   netlify.toml                     → publish=public ، CSP connect-src للخادم
-#   render.yaml                      → ACS_ALLOWED_ORIGINS = نطاق Netlify
-#   acs_understand_api._DEFAULT_ORIGIN → نفس نطاق Netlify
+#   render.yaml                      → ACS_ALLOWED_ORIGINS = نطاق المالك أولاً
+#   acs_understand_api._DEFAULT_ORIGIN → نطاق المالك، عنوان الموقع الأساسي
 #   public/index.html CONFIGURED_BASE → نطاق Render
-DEFAULT_FRONTEND = "https://sprightly-selkie-d906c3.netlify.app"
+DEFAULT_FRONTEND = "https://naifmusfer.com"
 DEFAULT_BACKEND = "https://acs-engine.onrender.com"
 
 PASS = "PASS"

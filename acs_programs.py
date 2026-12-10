@@ -11,6 +11,7 @@
 # =============================================================================
 import json
 import os
+import re
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PATH = os.path.join(_HERE, "acs_programs.json")
@@ -25,6 +26,8 @@ _DET = REGISTRY.get("detection", {})
 _STRONG_W = int(_DET.get("strong_weight", 3))
 _WEAK_W = int(_DET.get("weak_weight", 1))
 _IND_MIN = int(_DET.get("industrial_min_score", 3))
+_SURE = int(_DET.get("confident_score", 3))
+QUICK = frozenset(REGISTRY.get("quick_generator", ("residential", "warehouse")))
 
 
 def is_industrial(building_type):
@@ -49,50 +52,187 @@ def suggested_spaces(pid):
     return list(REGISTRY.get("suggested_spaces", {}).get(str(pid or "").lower(), []))
 
 
+def _found(text, kw, guard=None):
+    """First index of ``kw`` in ``text`` that its guard allows, or -1.
+
+    A guard drops an occurrence followed (not_followed_by) or preceded
+    (not_preceded_by) by one of its strings: «قصر» in «قصر أفراح» is not a villa
+    word, «جامع» in «جامعة» is not a mosque word. Plain text, no patterns, so the
+    page's reading (public/app/core/building-type.mjs) does exactly the same."""
+    after = tuple((guard or {}).get("not_followed_by") or ())
+    before = tuple((guard or {}).get("not_preceded_by") or ())
+    i = text.find(kw)
+    while i >= 0:
+        end = i + len(kw)
+        if not (any(text.startswith(a, end) for a in after)
+                or any(text.endswith(b, 0, i) for b in before)):
+            return i
+        i = text.find(kw, i + 1)
+    return -1
+
+
 def _score(text, pid):
     """(النقاط, أوّل موضع لكلمة مفتاحية) — الموضع يفصل التعادل لصالح الاسم الوارد أولاً."""
     p = PROGRAMS[pid]
+    guards = p.get("guards") or {}
     score, first = 0, None
     for kw in p.get("strong", []):
-        i = text.find(kw)
+        i = _found(text, kw, guards.get(kw))
         if i >= 0:
             score += _STRONG_W
             first = i if first is None else min(first, i)
     for kw in p.get("weak", []):
-        if text.find(kw) >= 0:
+        if _found(text, kw, guards.get(kw)) >= 0:
             score += _WEAK_W
     return score, (first if first is not None else 10 ** 6)
+
+
+def treated_as(pid):
+    """The program the server's generators and checks use for ``pid``: a cold store
+    stays a warehouse and a car workshop a factory, as they were read before."""
+    p = program(pid)
+    return str((p or {}).get("treated_as") or pid or "").lower()
+
+
+def family(pid):
+    """The family a type belongs to: «residential» for every dwelling program
+    (house, villa, apartments), otherwise the program it is treated as."""
+    p = program(pid)
+    if p and p.get("categories") == "residential":
+        return "residential"
+    return treated_as(pid)
+
+
+def quick_route(pid):
+    """'residential' or 'warehouse' when the quick generator draws this type, else
+    None (the AI designer draws it)."""
+    fam = family(pid)
+    return fam if fam in QUICK else None
+
+
+def read_type(text, explicit=None):
+    """The building type a brief names, with how sure the reading is.
+
+    Returns {type, treated_as, score, runner_up, runner_up_score, confident,
+    explicit}. ``type`` is the program the words name (mosque, cold_store…);
+    ``treated_as`` is what detect_type returns. ``runner_up`` is the best type of
+    another family, so a villa and an apartment building are never offered as
+    two choices. The reading is unsure when its score is below confident_score
+    (a list of rooms, or nothing at all) or a type of another family scores the
+    same: the workspace then asks «هل تقصد … أم …؟» and never decides alone.
+    An explicit choice (a chip, an answer, a saved revision's type) always wins.
+
+    The same rules as before for the winner:
+      • كلمة قاطعة = 3 نقاط، كلمة محتملة = 1.
+      • الصناعي لا يُحسب إلا بنقاط >= 3 وتفوّق واضح على المؤشّرات السكنية
+        (نفس حارس المرحلة 1: "رفوف تخزين" في بيت لا تجعله مستودعاً).
+      • يفوز الأعلى نقاطًا، وعند التعادل البرنامج الذي ورد اسمه أولاً في النص.
+      • لا يُختار نوع إلا بدليل قاطع (3 نقاط)، والافتراضي سكني.
+    """
+    if explicit and str(explicit).lower() not in ("", "auto", "none"):
+        pid = str(explicit).lower()
+        return {"type": pid, "treated_as": treated_as(pid), "score": None, "runner_up": None,
+                "runner_up_score": 0, "confident": True, "explicit": True}
+    t = (text or "").lower()
+    scores = {pid: _score(t, pid) for pid in PROGRAMS}
+    res_score = max(s for pid, (s, _) in scores.items() if PROGRAMS[pid].get("categories") == "residential")
+    ranked = sorted(((s, -pos, pid) for pid, (s, pos) in scores.items() if s > 0 and (
+        PROGRAMS[pid].get("domain") != "industrial" or (s >= _IND_MIN and s > res_score))), reverse=True)
+    if ranked and ranked[0][0] >= _STRONG_W:
+        score, _, pid = ranked[0]
+    else:
+        pid, score = DEFAULT_PROGRAM, res_score
+    other = next(((s, q) for s, _, q in ranked if family(q) != family(pid)), (0, None))
+    return {"type": pid, "treated_as": treated_as(pid), "score": score, "runner_up": other[1],
+            "runner_up_score": other[0], "confident": score >= _SURE and other[0] < score, "explicit": False}
 
 
 def detect_type(text, explicit=None):
     """يكشف برنامج المبنى من الوصف. الاختيار الصريح من الواجهة يغلب الكشف دائماً.
 
-    منطق موحّد يستخدمه الخادم والواجهة معاً:
-      • كلمة قاطعة = 3 نقاط، كلمة محتملة = 1.
-      • الصناعي لا يُختار إلا بنقاط >= 3 وتفوّق واضح على المؤشّرات السكنية
-        (نفس حارس المرحلة 1: "رفوف تخزين" في بيت لا تجعله مستودعاً).
-      • عند التعادل يفوز البرنامج الذي ورد اسمه أولاً في النص.
-      • الافتراضي سكني.
-    """
+    منطق موحّد يستخدمه الخادم والواجهة معاً (read_type، بقواعده). يُرجع البرنامج
+    الذي تعامل به المولّدات النوع (treated_as): مستودع التبريد مستودع."""
     if explicit and str(explicit).lower() not in ("", "auto", "none"):
-        return str(explicit).lower()
-    t = (text or "").lower()
+        return treated_as(explicit) if program(explicit) else str(explicit).lower()
+    return read_type(text)["treated_as"]
 
-    scores = {pid: _score(t, pid) for pid in PROGRAMS}
-    res_score = max(scores[p][0] for p in ("residential", "villa", "apartment"))
 
-    ind = [(s, -pos, pid) for pid, (s, pos) in scores.items() if pid in INDUSTRIAL and s > 0]
-    if ind:
-        best_s, neg_pos, best_pid = max(ind)
-        if best_s >= _IND_MIN and best_s > res_score:
-            return best_pid
+# The signed-in form appends «نوع المشروع: …» and then the form's values to the brief
+# (brief-program.mjs): the owner's own words are the text before that line.
+_FORM_LINE = re.compile(r"(?ms)^[ \t]*نوع المشروع[ \t]*:.*")
 
-    gen = [(s, -pos, pid) for pid, (s, pos) in scores.items() if pid not in INDUSTRIAL and s > 0]
-    if gen:
-        best_s, neg_pos, best_pid = max(gen)
-        if best_s >= _STRONG_W:            # لا نختار نوعاً إلا بدليل قاطع
-            return best_pid
-    return DEFAULT_PROGRAM
+
+def owner_words(text):
+    """The brief before the form's «نوع المشروع:» line: what the owner wrote."""
+    return _FORM_LINE.sub("", text or "").rstrip()
+
+
+def type_question(reading):
+    """«هل تقصد «مسجد» أم «قاعة مناسبات»؟» for an unsure reading, else ''."""
+    if not reading or reading.get("confident"):
+        return ""
+    first = (program(reading["type"]) or {}).get("name_ar", reading["type"])
+    if not reading.get("runner_up"):
+        return "لم نعرف نوع المبنى من وصفك. هل تقصد «%s» أم نوعًا آخر؟" % first
+    second = (program(reading["runner_up"]) or {}).get("name_ar", reading["runner_up"])
+    return "هل تقصد «%s» أم «%s»؟" % (first, second)
+
+
+# ── Words that name the building itself (building_words) ────────────────────
+# Whole words, with an optional conjunction (و/ف), preposition (لل/ب/ل/ك), article
+# and possessive suffix. One builder for the server's review (acs_residential_access)
+# and the visitor page (tools/build_building_words.py writes its pattern), so the
+# two read the same words the same way.
+BUILDING_WORDS = REGISTRY.get("building_words", {})
+OWNER = "(?:ي|ه|ها|نا|كم|هم)"
+
+
+def word_stems(words, dual=False):
+    """Pattern stems for plain words: a space matches any run of spaces, and a word
+    ending in «ة» is also read with «ه» and, with a possessive, «ت» (عيادتي); with
+    ``dual`` its dual too (عيادتين). Dual houses are several dwellings, never one."""
+    out = []
+    for w in words:
+        w = str(w).lower().strip()
+        if not w:
+            continue
+        fem = w.endswith("ة")
+        parts = [re.escape(x) for x in (w[:-1] if fem else w).split()]
+        stem = r"\s+".join(parts)
+        if fem:
+            stem += "(?:[ةه]|ت" + ("(?:ين|ان)|ت" if dual else "") + OWNER + ")"
+        out.append(stem)
+    return out
+
+
+def building_word_stems(kind):
+    """'house': one dwelling; 'other_use': a building of another use; 'phrases':
+    the other-use names of more than one word (قصر أفراح), masked before a house
+    word is looked for; 'visitor': what the visitor's device does not draw (a house,
+    or another use not drawn as a warehouse)."""
+    other = BUILDING_WORDS.get("other_use", {})
+    if kind == "house":
+        return word_stems(BUILDING_WORDS.get("house", []))
+    if kind == "other_use":
+        return word_stems(other, dual=True)
+    if kind == "phrases":
+        return word_stems([w for w in other if len(w.split()) > 1], dual=True)
+    if kind == "visitor":
+        return (word_stems(BUILDING_WORDS.get("house", []))
+                + word_stems([w for w, pid in other.items() if not is_industrial(treated_as(pid))], dual=True))
+    raise ValueError(kind)
+
+
+def words_pattern(stems, word=r"\w"):
+    r"""Regex source for whole words; ``word`` is the class of a letter (``\w`` here,
+    ``[\p{L}\p{N}_]`` with the u flag in the page)."""
+    return ("(?<!" + word + ")(?:و|ف)?(?:لل|ب|ل|ك)?(?:ال)?(?:" + "|".join(stems) + ")"
+            + OWNER + "?(?!" + word + ")")
+
+
+def other_use_ids():
+    """The program ids building_words names as another use (a declared meta.type)."""
+    return frozenset(BUILDING_WORDS.get("other_use", {}).values())
 
 
 def program_context(pid):
