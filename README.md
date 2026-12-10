@@ -605,7 +605,7 @@ size derived from the budget and re-derived from measured output.
 | `ACS_UPSTREAM_TIMEOUT_S` | `600` | Deadline for one model-provider call. |
 | `ACS_UPSTREAM_BACKOFF_S` | `2` | Backoff between retries of transient upstream faults only. |
 | `ACS_WORKER_THREADS` | `8` | In-process generation worker threads. |
-| `ACS_JOB_CAPACITY` | `ACS_WORKER_THREADS` (8) | Concurrent generation jobs. |
+| `ACS_JOB_CAPACITY` | `ACS_WORKER_THREADS` (8) | Concurrent generation jobs. `render.yaml` sets 3 for the starter plan's 512 MB (audit RO-09); exports may use half of them, at least one. |
 | `ACS_JOB_EXECUTOR` | `process` | `process` or `thread`; only `process` makes cancellation real. |
 | `ACS_JOB_START_METHOD` | `spawn` | Multiprocessing start method. |
 | `ACS_JOB_ADMISSION_WAIT_S` | `0.0` | Seconds a request waits for a free job slot. |
