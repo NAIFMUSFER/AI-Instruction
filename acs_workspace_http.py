@@ -22,6 +22,7 @@ import acs_plan_sources as SOURCES
 import acs_designer_workspace as DESIGNER
 import acs_photoreal as PHOTOREAL
 import acs_ready_examples as READY
+import acs_design_library as LIB
 from acs_logging import LOG
 from acs_workspace_progress import PHASES
 from acs_plan_review import PlanError, digest
@@ -1000,6 +1001,12 @@ class WorkspaceMiddleware:
             if not decision.get("allowed"):
                 raise E.AcsApiError(E.ACS_RATE_LIMITED, RL.refusal_message(decision), retryable=True,
                                     retry_after=decision.get("retry_after", 60))
+            # The library's two nearest reference designs, only while ACS_DESIGN_REFERENCES
+            # is "1" and the owner gave no drawing of his own (owner 2026-12-10, option «أ»).
+            references = None
+            if LIB.enabled() and not plan:
+                references = LIB.designer_block(
+                    await asyncio.to_thread(LIB.pick, store, command["brief"], None, 2)) or None
             row = {"id": job_id, "project_id": project_id, "created_by": actor_id, "input_hash": fingerprint,
                    "expected_head": command.get("expected_head"), "worker_id": WORKER_ID, "state": "RUNNING",
                    "resume_command": dict(command, action="design"), "phase": "UNDERSTANDING",
@@ -1011,7 +1018,7 @@ class WorkspaceMiddleware:
                 checkpoint = await asyncio.to_thread(
                     DESIGNER.begin, project_id, job_id, command["brief"], None, actor_id,
                     None if DESIGNER.unlimited(actor_id) else DESIGNER.per_account_limit(), plan,
-                    command.get("draw_kit") is True)
+                    command.get("draw_kit") is True, **({"references": references} if references else {}))
             except PlanError as exc:
                 failed = {"state": "FAILED", "error_code": str(exc.code)[:80],
                           "finished_at": datetime.now(timezone.utc).isoformat()}
@@ -1219,6 +1226,19 @@ class WorkspaceMiddleware:
                 # A read of ACS's own table; no provider request.
                 SERVICE.checked_command(command, set())
                 result = {"ok": True, "examples": await asyncio.to_thread(READY.listed, store)}
+            elif action in {"reference_status", "share_reference", "withdraw_reference"}:
+                # The member's consent to ACS using an approved version as a reference
+                # design (owner 2026-12-10, option «أ»), off until ticked: the database
+                # copies the member's own approved version, without names or place, and
+                # a withdrawal deletes it at once (acs_design_library). No provider request.
+                SERVICE.checked_command(command, {"revision_id"})
+                rid = command.get("revision_id")
+                if not isinstance(rid, str) or not 0 < len(rid) <= 160:
+                    raise PlanError("INVALID_PLAN_COMMAND", "النسخة غير محددة.")
+                await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
+                call = {"reference_status": LIB.status, "share_reference": LIB.share,
+                        "withdraw_reference": LIB.withdraw}[action]
+                result = dict(await asyncio.to_thread(call, store, project_id, rid), ok=True)
             elif action == "open_example":
                 # An example's ready design saved as V1 of this empty project: no
                 # provider request, no job and no trial quota (acs_ready_examples).

@@ -67,6 +67,9 @@ _ERROR_MAP = {
     "ACS_ADMIN_BALANCE_INVALID": ("ADMIN_BALANCE_INVALID", "The balance or its time is out of bounds"),
     # Audit SEC-02 (20261209200000_acs_daily_caps.sql); said to the member as is.
     "ACS_UPLOAD_DAILY_LIMIT": ("PLAN_SOURCE_DAILY_LIMIT", "بلغت حد اليوم لرفع المخططات (100 ملف في 24 ساعة). يمكنك الرفع مجددًا غدًا."),
+    # The library of reference designs (20261211120000_acs_design_references.sql); said to the member as is.
+    "ACS_REFERENCE_NOT_APPROVED": ("REFERENCE_NOT_APPROVED", "لا يُستخدم مرجعًا إلا تصميم معتمد من مشروعك."),
+    "ACS_REFERENCE_UNUSABLE": ("REFERENCE_UNUSABLE", "تعذّر أخذ مخطط صالح من هذه النسخة، فلم يُستخدم مرجعًا."),
 }
 
 
@@ -198,6 +201,8 @@ class SupabasePlanStore:
                 raise PlanError("DEAD_JOB_RELEASE_MISSING", "The dead-job release function is not installed")
             if path in tuple("/rest/v1/rpc/" + name for name in ADMIN_RPCS) and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("ADMIN_REPORT_MISSING", "The admin report functions are not installed")
+            if path.startswith("/rest/v1/rpc/acs_design_reference_") and (status == 404 or err_code == "PGRST202"):
+                raise PlanError("REFERENCE_LIBRARY_MISSING", "مكتبة المراجع غير مفعّلة بعد.")
             if path == "/rest/v1/rpc/" + JOURNEY_ADMIN_RPC and (status == 404 or err_code == "PGRST202"):
                 raise PlanError("ADMIN_JOURNEY_MISSING", "The journey report function is not installed")
             mapped = _ERROR_MAP.get(marker)
