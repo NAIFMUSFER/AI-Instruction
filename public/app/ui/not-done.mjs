@@ -4,8 +4,10 @@
 // (acs_brief_check.UNSUPPORTED_WORDS, through brief-program's notDone or the state's
 // not_done); none is written here.
 
+import {notDone} from '../core/brief-program.mjs';
+
 // The rows of a request that ACS will not carry out, {label, shown}, as the server's not_done.
-export {notDone as notDoneRows} from '../core/brief-program.mjs';
+export const notDoneRows=notDone;
 
 // The review card's lead (#cwNotDone), on every version.
 export const NOT_DONE_LEAD='ذكرتَ في وصفك ما لا يرسمه ACS بعد؛ رُسم الباقي، ولا يمنعك هذا من الاعتماد:';
