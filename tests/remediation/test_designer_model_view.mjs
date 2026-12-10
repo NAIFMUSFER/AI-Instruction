@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {decodeBase64,designerCameraLabel} from '../../public/app/ui/approved-viewer.mjs';
+import {decodeBase64,designerCameraLabel,roofCutFloor} from '../../public/app/ui/approved-viewer.mjs';
 
 // Live 2026-11-28: the owner approved the designer's warehouse and «عرض المجسّم
 // ثلاثي الأبعاد» failed: its racks and fittings are in the designer's own form,
@@ -415,4 +415,57 @@ async function press({error,origin}){
   assert.ok(body.includes("if(data.unchanged){status(data.message||'لا تغيير.');return;}"),'«لا تغيير» saves nothing');
   assert.ok(body.includes("await refresh(data.head);"),'the new version opens in review');
   console.log('PASS: a re-imported design is the designer\'s own version, and its button lists the later edits first');
+}
+
+// Audit UXD-12/UXF-06: a designer account with nothing designed opened step ٢ on the quick
+// generator's A/B/C cards, with only a hint pointing back. It now says the design has not
+// started and where it starts; opened, the quick generator's cards show as before.
+{
+  const pattern=/const DESIGN_NOTE=(\/.*\/);\n/.exec(source);
+  const DESIGN_NOTE=vm.runInNewContext(pattern[1]);
+  const tStart=source.indexOf('function designOrigin('),tEnd=source.indexOf('\n}\n',source.indexOf('function syncDesignDone(',tStart))+3;
+  assert.ok(tStart>0&&tEnd>tStart,'step ٢\'s design card is found');
+  const node=()=>({hidden:false,textContent:'',attrs:{},getAttribute(k){return this.attrs[k]??null;}});
+  const nodes={cwDesignDone:node(),cwDesignStart:node(),cwGenerationSettings:node(),cwDesignDoneText:node(),cwQuickOptions:node()};
+  nodes.cwQuickOptions.attrs['aria-expanded']='false';
+  const options=node(),intro=node(),classes=new Set(['cw-designer-first']);
+  const root={classList:{contains:c=>classes.has(c)},querySelector:q=>q==='.cw-options'?options:q==='[data-step-panel="2"] .cw-step-intro'?intro:null};
+  const ctx=vm.createContext({DESIGN_NOTE,Map,Number,Array,root,$:id=>nodes[id],state:null,pendingJob:null});
+  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.sync=syncDesignDone;',ctx);
+  const seen=()=>({start:!nodes.cwDesignStart.hidden,done:!nodes.cwDesignDone.hidden,cards:!options.hidden,intro:!intro.hidden,settings:!nodes.cwGenerationSettings.hidden});
+  const at=(state,{job=null,quick=false,first=true,uploaded=false}={})=>{
+    ctx.state=state;ctx.pendingJob=job;options.hidden=uploaded;
+    classes.clear();if(first)classes.add('cw-designer-first');if(quick)classes.add('cw-quick-open');
+    ctx.sync(uploaded);return seen();
+  };
+  const idle={start:true,done:false,cards:false,intro:false,settings:false},quick={start:false,done:false,cards:true,intro:true,settings:true};
+  assert.deepEqual(at({head:null,designer_enabled:true}),idle,'nothing designed: the start card alone');
+  assert.deepEqual(at({head:null},{quick:true}),quick,'the quick generator opened in step ١: its cards, as before');
+  assert.deepEqual(at({head:null},{first:false}),quick,'an account without the designer: the cards, as before');
+  assert.deepEqual(at({head:null},{job:{id:'j'}}),quick,'a job of its own: not called «not started» (the running note covers step ٢)');
+  assert.deepEqual(at({head:null},{uploaded:true}),{...quick,cards:false},'an uploaded plan keeps its own step ٢');
+  const J='6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0';
+  assert.deepEqual(at({head:'R1',history:[{revision_id:'R1',version:1,note:'توليد سريع',state:'DRAFT'}]}),quick,'a quick version already made: the cards');
+  assert.deepEqual(at({head:'R1',history:[{revision_id:'R1',version:1,note:'تصميم ACS Designer · task:'+J,state:'DRAFT'}]}),
+    {start:false,done:true,cards:false,intro:false,settings:true},'a finished design: «التصميم الكامل جاهز»');
+  assert.match(source,/<div id="cwDesignStart" class="cw-card cw-notice" hidden><h2>لم يبدأ التصميم بعد<\/h2>/);
+  assert.ok(source.includes('ثم اضغط «صمّم المشروع بالكامل». يصمّمه الذكاء الاصطناعي')&&source.includes("el('button','صمّم المشروع بالكامل',designer"),
+    'the card names the designer\'s button by its own words');
+  assert.ok(source.includes("$('cwDesignStartBrief').addEventListener('click',()=>{step(1,{record:true});$('cwBrief').focus();});"),'«ارجع إلى الوصف» goes to the description');
+  assert.ok(source.includes("$('cwDesignStartQuick').addEventListener('click',()=>{quickOpen(true);step(1,{record:true});$('cwConfirmed').focus();});"),
+    'the quick way opens step ١\'s numbers and confirmation first');
+  console.log('PASS: step ٢ says a design has not started before offering the quick cards to a designer account');
+}
+
+// Audit UX3D-02: a villa whose top storey is a small roof annex (a stair head) kept its
+// bedroom floor covered: «إخفاء السطح» cut the annex at plan height, over the floor slab
+// that roofs the bedrooms. Without a separate roof, the storey under such an annex is cut.
+{
+  const level=(floor,w,d)=>({floor,box:{min:{x:0,z:0},max:{x:w,z:d}}});
+  assert.equal(roofCutFloor([level(0,16,12),level(3.2,16,12),level(6.4,4,4)]),3.2,'a 4 × 4 m stair head over a 16 × 12 m floor: the floor under it');
+  assert.equal(roofCutFloor([level(0,16,12),level(3.2,16,12),level(6.4,16,12)]),6.4,'a full top storey: itself');
+  assert.equal(roofCutFloor([level(0,16,12),level(3.2,12,10)]),3.2,'a smaller upper floor still half the one below: itself');
+  assert.equal(roofCutFloor([level(0,16,12)]),0,'one storey: itself');
+  assert.ok(fs.readFileSync(new URL('../../public/app/ui/approved-viewer.mjs',import.meta.url),'utf8').includes('setCut(roofCutFloor(levels)+cutHeight);roofCut=true;'),'the roof button cuts there');
+  console.log('PASS: «إخفاء السطح» shows the bedrooms under a small roof annex, not the annex\'s slab');
 }

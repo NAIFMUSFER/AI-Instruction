@@ -256,16 +256,31 @@ async function journey(page,width,actions){
  await bannerShows(page,'اكتب وصف مشروعك أولًا.','#cwDesignFull');
  await page.locator('#cwToastClose').click();
  assert.equal(await page.locator('#cwToast').isVisible(),false,'the banner closes');
- // Audit UXAD-03/FA-04: an option pressed in step ٢ before any design named a confirmation
- // box hidden behind «متقدم»; it now opens that box in step ١, focused, and says where it is.
+ // Audit UXD-12/UXF-06: with nothing designed, step ٢ opened on the quick generator's A/B/C
+ // cards; it says the design has not started and where it starts. Audit UXAD-03/FA-04: the
+ // quick way opens its confirmation box in step ١, focused; opened, the cards show as before.
  if(width===393){
   await page.locator('[data-step="2"]').click();
-  await page.locator('[data-option="A"]').click();
-  await bannerShows(page,'علّم «راجعت الوصف والأرقام» في خطوة الوصف');
+  await page.locator('#cwDesignStart').waitFor({state:'visible'});
+  assert.equal(await page.locator('#cwDesignStart h2').textContent(),'لم يبدأ التصميم بعد');
+  for(const hidden of ['[data-option="A"]','[data-step-panel="2"] .cw-step-intro','#cwGenerationSettings','#cwDesignDone'])
+   assert.equal(await page.locator(hidden).isVisible(),false,hidden+' waits until a design or the quick generator');
+  assert.equal(await fits(page),true,'the start card fits at '+width+'px');
+  if(SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.screenshot({path:path.join(SHOTS,'step2-not-started-393.png')});}
+  await page.locator('#cwDesignStartBrief').click();
+  assert.equal(await page.locator('[data-step-panel="1"]').isVisible(),true,'back in step ١');
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief','at the description');
+  await page.locator('[data-step="2"]').click();
+  await page.locator('#cwDesignStartQuick').click();
   assert.equal(await page.locator('[data-step-panel="1"]').isVisible(),true,'back in step ١');
   assert.equal(await page.locator('#cwConfirmed').isVisible(),true,'its confirmation box is shown');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwConfirmed','and focused');
+  await page.locator('[data-step="2"]').click();
+  assert.equal(await page.locator('#cwDesignStart').isVisible(),false);
+  await page.locator('[data-option="A"]').click();
+  await bannerShows(page,'علّم «راجعت الوصف والأرقام» في خطوة الوصف');
   await page.locator('#cwToastClose').click();
+  await page.locator('[data-step="1"]').click();
   await page.locator('#cwQuickToggle').click();
   assert.equal(await page.locator('#cwConfirmed').isVisible(),false,'folded again for the rest of the journey');
  }
