@@ -428,6 +428,9 @@ script that builds building.json, report.md, program.json, checks.json alike).
    - The kitchen sits beside the family living or dining area, on an exterior
      wall. It is not placed between the guest zone and the bedrooms as a
      pass-through.
+   - A مقلط (the guests' dining room) sits beside the majlis, and the kitchen
+     serves it without passing through the majlis. A women's majlis beside
+     the men's has a WC of its own.
    - The master bedroom has an en-suite bathroom. There is at least one more
      bathroom for the other bedrooms.
    - The family living area is never smaller than the master bedroom (both

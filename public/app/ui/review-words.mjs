@@ -32,9 +32,10 @@ export const unavailableReasons={
 export const TYPE_SCOPE_NAMES={type_rules:'قواعد نوع المبنى'};
 export const TYPE_ISSUE_NAMES={
   EGRESS_EXITS_SHORT:'مخارج الدور أقل من حاجة شاغليه',EXIT_COUNT:'دور بلا درج كافٍ للهروب',ROOM_EXITS:'قاعة مزدحمة تحتاج بابين',
+  GUEST_PATH_THROUGH_BEDROOM:'طريق الضيوف يمر بغرفة نوم',
   BEDROOM_IN_GUEST_ZONE:'غرفة نوم في جناح الضيوف',BEDROOM_WALL_MAJLIS:'غرفة نوم تلاصق المجلس',EGRESS_CORRIDOR_NARROW:'ممر أضيق من حاجة شاغلي الدور',
   EGRESS_EXITS_TOO_CLOSE:'مخرجان متقاربان',EGRESS_STAIR_NARROW:'بيت درج أضيق من حاجة الهروب',EGRESS_TRAVEL_TOO_LONG:'مسافة الهروب إلى المخرج طويلة',
-  EXIT_SEPARATION:'درجا الهروب متقاربان',GUEST_WC_FAR:'دورة مياه الضيوف بعيدة عن المجلس',
+  EXIT_SEPARATION:'درجا الهروب متقاربان',GUEST_PATH_THROUGH_FAMILY:'طريق الضيوف يمر بفراغات العائلة',GUEST_WC_FAR:'دورة مياه الضيوف بعيدة عن المجلس',
   HC_ADJACENCY_MISSING:'غرفة طبية لا تجاور الغرفة التي تخدمها',HC_BED_CORRIDOR_NARROW:'ممر نقل الأسرّة ضيق',HC_BED_LIFT_MISSING:'لا مصعد للأسرّة',
   HC_BED_LIFT_SMALL:'مصعد الأسرّة صغير',HC_COMPARTMENT_COUNT:'دور رعاية بمنطقة حريق واحدة',HC_COMPARTMENT_NO_EXIT:'منطقة حريق بلا مخرج',
   HC_COMPARTMENT_TOO_LARGE:'منطقة حريق أكبر من الحد',HC_COMPARTMENT_TRAVEL:'غرفة رعاية بعيدة عن حد منطقة الحريق',HC_COMPARTMENT_UNASSIGNED:'غرفة لم تُنسب إلى منطقة حريق',
@@ -53,12 +54,13 @@ export const TYPE_ISSUE_NAMES={
   MOSQUE_QIBLA_UNKNOWN:'اتجاه القبلة لم يُحسب',MOSQUE_QIBLA_WALL_SERVICE:'دورات مياه أو ميضأة خلف جدار القبلة',MOSQUE_QIBLA_WALL_WRONG:'جدار القبلة في غير اتجاهها',
   MOSQUE_ROWS_ANGLED:'الصفوف تنحرف عن جدار القبلة',MOSQUE_WC_SHORT:'دورات المياه أقل من حاجة المصلين',MOSQUE_WOMEN_HALL_SHARE:'مصلى النساء صغير نسبة إلى مصلى الرجال',
   MOSQUE_WOMEN_HALL_SMALL:'مصلى النساء صغير',MOSQUE_WOMEN_ROUTE:'طريق النساء يمر بمصلى الرجال',MOSQUE_WOMEN_SERVICES:'لا خدمات خاصة بالنساء',
-  MOSQUE_WUDU_SHORT:'أماكن الوضوء أقل من حاجة المصلين',OFFICE_DENSITY_HIGH:'كثافة الموظفين عالية',OFFICE_DENSITY_TOO_HIGH:'كثافة الموظفين أعلى من الحد',
+  MOSQUE_WUDU_SHORT:'أماكن الوضوء أقل من حاجة المصلين',MUQALLAT_NOT_BY_MAJLIS:'المقلط لا يلاصق المجلس',OFFICE_DENSITY_HIGH:'كثافة الموظفين عالية',OFFICE_DENSITY_TOO_HIGH:'كثافة الموظفين أعلى من الحد',
   OFFICE_NO_ELEVATOR:'مبنى مكاتب بلا مصعد',OFFICE_NO_PRAYER_ROOM:'لا مصلى في مبنى المكاتب',OFFICE_STOREY_WITHOUT_TOILETS:'دور مكاتب بلا دورات مياه',
   OFFICE_TOO_DEEP:'مكان عمل بعيد عن النافذة',RETAIL_ABOVE_RESIDENCE:'محل في دور سكني أو فوقه',RETAIL_APARTMENT_INCOMPLETE:'شقة تنقصها غرف',
   RETAIL_CORE_THROUGH_SHOP:'الوصول إلى الدرج يمر بمحل',RETAIL_NO_FRONTAGE:'محل بلا واجهة على الشارع',RETAIL_NO_SEPARATE_ENTRANCE:'الأدوار العليا بلا مدخل مستقل',
   SCHOOL_CORRIDOR_PRACTICE:'ممر المدرسة أضيق من المعتاد',SCHOOL_EARLY_GRADES_UPSTAIRS:'فصول الصغار في دور علوي',SCHOOL_LAND_SMALL:'أرض المدرسة صغيرة',
   SCHOOL_MIXED_GENDER:'مدرسة لم يُحدد أنها للبنين أو للبنات',SCHOOL_NO_STAFF_TOILET:'لا دورة مياه للمعلمين',SCHOOL_NO_WAITING_ROOM:'لا غرفة انتظار لأولياء الأمور',
-  SCHOOL_PRIVACY_WINDOW:'نافذة فصل منخفضة على الشارع',SCHOOL_YARD_SMALL:'فناء المدرسة صغير',SINGLE_BATHROOM:'حمامات أقل من غرف النوم',
-  UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور لم يُطلب',
+  SCHOOL_PRIVACY_WINDOW:'نافذة فصل منخفضة على الشارع',SCHOOL_YARD_SMALL:'فناء المدرسة صغير',SERVING_PATH_THROUGH_MAJLIS:'طريق التقديم إلى المقلط يمر بالمجلس',
+  SINGLE_BATHROOM:'حمامات أقل من غرف النوم',
+  UNASKED_BASEMENT:'قبو لم يُطلب',UNASKED_STOREY:'دور لم يُطلب',WOMEN_MAJLIS_NO_WC:'مجلس النساء بلا دورة مياه خاصة',
 };

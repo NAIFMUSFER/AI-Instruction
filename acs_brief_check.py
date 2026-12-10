@@ -624,6 +624,45 @@ def _counted(reader):
                            marks=wide, family=family, level=reader.level_at(m.start()))
 
 
+# ── kitchens named apart (plan B8, G-20) ─────────────────────────────────────
+# «مطبخ رئيسي ومطبخ خدمة»، «مطبخ مفتوح ومطبخ مغلق»، «مطبخ داخلي صغير، ومطبخ خارجي»: each
+# kitchen named by its kind is one more kitchen, though no number is said. An adjective
+# agrees with its kitchen («مطبخ رئيسي»، «المطبخ الرئيسي»); «المطبخ مفتوح» says how the one
+# kitchen is. A noun follows a bare kitchen («مطبخ خدمة»، «مطبخ التحضير»). Each kind is
+# counted once, whatever its spelling.
+_KITCHEN_KINDS = {"رئيسي": "رئيسي", "اساسي": "رئيسي", "تحضيري": "تحضير", "خدمي": "خدمه", "خارجي": "خارجي",
+                  "داخلي": "داخلي", "مفتوح": "مفتوح", "مغلق": "مغلق", "خدمه": "خدمه", "تحضير": "تحضير"}
+_KITCHEN_ADJ = r"رئيسي|اساسي|تحضيري|خدمي|خارجي|داخلي|مفتوح|مغلق"
+_KITCHEN_NOUN = r"خدمه|تحضير"
+_NAMED_KITCHEN = re.compile(
+    _B + r"[وب]?(?:المطبخ\s+ال(?P<a1>" + _KITCHEN_ADJ + r")"
+    r"|مطبخ\s+(?:(?P<a2>" + _KITCHEN_ADJ + r")|(?:ال)?(?P<n>" + _KITCHEN_NOUN + r")))" + _E)
+
+
+def _named_kitchens(reader):
+    """A kitchen count from the kitchens a brief names by kind, where it says no number:
+    two kinds or more. With an outdoor kitchen among them the design's outdoor kitchens
+    count too (``also``: a room drawn as one is still one of the kitchens asked for)."""
+    if any(r["metric"] == "stated_room_count" and r.get("family") == "kitchen" for r in reader.rows):
+        return
+    kinds, spans = {}, []
+    for m in _NAMED_KITCHEN.finditer(reader.low):
+        if reader.negated(m.start()) or _in_a_flat(reader.low, m.start(), m.end()):
+            continue
+        kind = _KITCHEN_KINDS[m.group("a1") or m.group("a2") or m.group("n")]
+        kinds.setdefault(kind, reader.level_at(m.start()))
+        spans.append((m.start(), m.end()))
+    if len(kinds) < 2:
+        return
+    levels = set(kinds.values())
+    start, end = spans[0][0], spans[-1][1]
+    if end - start > 120:
+        end = spans[0][1]
+    reader.add("stated_room_count", start, end, _PLURAL["kitchen"], str(len(kinds)), len(kinds), family="kitchen",
+               level=levels.pop() if len(levels) == 1 else None,
+               also=["outdoor_kitchen"] if "خارجي" in kinds else None)
+
+
 # ── the bedrooms and bathrooms a brief asks for, added up (FV-1, 2026-12-08) ──
 # Phone audit: «الأرضي: … ودورة مياه للضيوف وغرفة سائق بحمام. الأول: غرفة نوم رئيسية
 # بحمامها، وثلاث غرف نوم، وحمامين.» was read as 3 bedrooms and 2 bathrooms, and a design
@@ -1508,6 +1547,7 @@ def extract(brief, stated=()):
     _levels(reader, said)
     _sizes(reader)
     _counted(reader)
+    _named_kitchens(reader)
     _settle_counts(reader)
     _areas(reader)
     _setbacks(reader)
@@ -2005,7 +2045,9 @@ def _measure(model, row, used, brief):
             _listing([r for r in candidates if r not in fits] or candidates, model, basis)), None
     if metric == "stated_room_count":
         if row.get("family") in FAMILIES:
-            rooms = [r for _, r in _rooms(model, level) if in_family(r, row["family"])]
+            # «مطبخ رئيسي ومطبخ خارجي»: the outdoor kitchen drawn as one is one of them (_named_kitchens).
+            kin = [row["family"]] + [f for f in row.get("also") or () if isinstance(f, str) and f in FAMILIES]
+            rooms = [r for _, r in _rooms(model, level) if any(in_family(r, f) for f in kin)]
             strong = True
         else:
             words = row.get("words") if isinstance(row.get("words"), list) else []

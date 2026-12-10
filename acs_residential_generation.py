@@ -206,6 +206,10 @@ _ROLE_ALIASES = {
     'صالة علوية': 'living', 'صالة معيشة': 'living', 'صالة جلوس': 'living',
     'مجلس': 'majlis', 'مجلس ضيوف': 'majlis', 'مجلس رجال': 'majlis', 'مجلس نساء': 'majlis',
     'مطبخ': 'kitchen', 'مطبخ رئيسي': 'kitchen', 'مطبخ تحضيري': 'kitchen',
+    # «مطبخ خدمة»، «مطبخ التحضير»، «مطبخ مفتوح/مغلق/داخلي» are kitchens each (B8); «مطبخ خارجي»
+    # is the outdoor kitchen the program and the brief count apart (acs_room_words.json).
+    'مطبخ خدمة': 'kitchen', 'مطبخ تحضير': 'kitchen', 'مطبخ مفتوح': 'kitchen', 'مطبخ مغلق': 'kitchen',
+    'مطبخ داخلي': 'kitchen', 'مطبخ خارجي': 'outdoor_kitchen',
     'ممر': 'corridor', 'ممر داخلي': 'corridor', 'ممر علوي': 'corridor', 'موزع': 'corridor',
     'مدخل': 'entrance', 'مدخل رئيسي': 'entrance', 'بهو': 'lobby', 'ردهة': 'lobby',
     'درج': 'stairs', 'درج داخلي': 'stairs', 'درج رئيسي': 'stairs', 'سلم': 'stairs',

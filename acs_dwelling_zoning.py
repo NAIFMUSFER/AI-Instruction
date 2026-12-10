@@ -35,6 +35,13 @@ Blocking:
   exists, the straight line between the nearest doors ("measure": "straight").
 - BEDROOM_IN_GUEST_ZONE: a bedroom door opens into the majlis, or into the
   entry, lobby or corridor the majlis opens off.
+- GUEST_PATH_THROUGH_BEDROOM (plan B8, G-20): the guests can reach the majlis,
+  the مقلط or the guest WC from the guest entrance only through a bedroom.
+  The guest entrance is a door out of the dwelling (to the outside on a floor at
+  grade, or to the common landing) in the majlis or in an entry or lobby named
+  for guests or for the majlis («مدخل الضيوف», «مدخل المجلس»). These walks are
+  judged only where doors are drawn, a majlis and a guest entrance exist and the
+  dwelling has another way in: one front door for all is never judged.
 - UNASKED_BASEMENT, UNASKED_STOREY (only when ``brief`` is given): a basement,
   or a storey above the count the brief states, a mezzanine or a roof annex,
   that the brief does not ask for. A basement is a level below grade (a
@@ -59,6 +66,20 @@ Advisory:
   room or a passage) is smaller, clear of its walls, than its master bedroom.
   Round 5 (2026-12-07): a flat's «صالة» of 17.6 m2 clear beside a master
   bedroom of 18.9 m2.
+- GUEST_PATH_THROUGH_FAMILY (B8): as GUEST_PATH_THROUGH_BEDROOM, the guests'
+  only way avoiding bedrooms crosses the family living room or a kitchen.
+- SERVING_PATH_THROUGH_MAJLIS (B8): every way from a kitchen to the مقلط passes
+  through the majlis (doors drawn; a مقلط and a kitchen that both open outside
+  are served across the yard).
+- MUQALLAT_NOT_BY_MAJLIS (B8): the مقلط neither opens into a majlis nor shares a
+  wall of SHARED_WALL_MIN_M with one on its floor. The مقلط is a room named
+  «مقلط», or a dining room named for guests or for the majlis.
+- WOMEN_MAJLIS_NO_WC (B8): a women's majlis beside another majlis on its floor
+  has no WC of its own: none named for women, none opening into it or into a
+  lobby of its own (one the other majlis does not open into). The men's and
+  women's majlis are told apart by the "majlis" design words of
+  acs_room_words.json, the brief reader's (read beside this module; without the
+  file no majlis is read as the women's).
 
 Every threshold is a planning assumption stated here, not a regulation, and
 nothing here claims code compliance.
@@ -76,7 +97,7 @@ import math
 import os
 import re
 import sys
-from collections import defaultdict
+from collections import defaultdict, deque
 
 import acs_typology_common as T
 
@@ -105,6 +126,10 @@ CORE_ROLES = frozenset({'stairs', 'stair', 'elevator', 'lift', 'service_elevator
 ENTRY_ROLES = frozenset({'entrance', 'entry', 'lobby', 'foyer', 'hall', 'guest_lobby', 'vestibule'})
 HABITABLE_ROLES = frozenset({'bedroom', 'master_bedroom', 'living', 'family', 'majlis', 'kitchen', 'dining',
                              'bathroom', 'toilet', 'wc', 'office', 'maid_room', 'guest_room', 'multipurpose'})
+KITCHEN_ROLES = frozenset({'kitchen', 'outdoor_kitchen', 'external_kitchen', 'service_kitchen', 'prep_kitchen'})
+MUQALLAT_ROLES = frozenset({'muqallat', 'guest_dining'})
+WOMEN_MAJLIS_ROLES = frozenset({'majlis_women', 'women_majlis'})
+GUEST_ENTRY_ROLES = frozenset({'guest_lobby', 'guest_entrance', 'guest_entry', 'majlis_entrance'})
 
 # ── words ────────────────────────────────────────────────────────────────────
 _DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')
@@ -214,6 +239,57 @@ def is_corridor(room):
 
 def is_dressing(room):
     return _role(room) in DRESSING_ROLES or _has(_name(room), ('ملابس', 'دريسنج', 'dressing', 'closet'))
+
+
+def _majlis_words():
+    """{'majlis_men': pattern, 'majlis_women': pattern} over _norm() text: the design
+    words of acs_room_words.json, the ones the brief reader and the review use (the
+    sandbox has the file beside this module); none when it cannot be read."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'acs_room_words.json'),
+                  encoding='utf-8') as handle:
+            spec = json.load(handle)
+        return {m['key']: re.compile(m['design']) for m in spec.get('majlis') or []
+                if isinstance(m, dict) and isinstance(m.get('key'), str) and isinstance(m.get('design'), str)}
+    except (OSError, ValueError, TypeError, AttributeError, re.error):
+        return {}
+
+
+MAJLIS_WORDS = _majlis_words()
+
+
+def is_women_majlis(room):
+    """«مجلس النساء» (or «الحريم», «السيدات»): a majlis named with the women's words."""
+    words = MAJLIS_WORDS.get('majlis_women')
+    return is_majlis(room) and (_role(room) in WOMEN_MAJLIS_ROLES
+                                or bool(words and words.search(_name(room))))
+
+
+def _women_named(room):
+    words = MAJLIS_WORDS.get('majlis_women')
+    return bool(words and words.search(_name(room)))
+
+
+def is_kitchen(room):
+    """A kitchen of the dwelling: the main, service, preparation or outdoor kitchen."""
+    role, name = _role(room), _name(room)
+    if role in KITCHEN_ROLES or 'مطبخ' in _norm(role):
+        return True
+    if role and role not in ('room', 'other', 'space', 'pantry'):
+        return False
+    return not (_passage(room) or is_bath(room)) and _has(name, ('مطبخ', 'kitchen'))
+
+
+def is_muqallat(room):
+    """The guests' dining room beside the majlis: «المقلط», or a dining room named for
+    guests or for the majlis («طعام الضيوف», «طعام الرجال»)."""
+    role, name = _role(room), _name(room)
+    if role in MUQALLAT_ROLES or 'مقلط' in name:
+        return True
+    if _passage(room) or is_bath(room) or is_majlis(room):
+        return False
+    dining = role == 'dining' or _has(name, ('طعام', 'سفره', 'dining'))
+    return dining and _has(name, ('ضيوف', 'ضيف', 'رجال', 'نساء', 'مجلس', 'guest'))
 
 
 # ── storeys the brief did not ask for ───────────────────────────────────────
@@ -497,6 +573,8 @@ class _Place:
     def __init__(self, template, levels, unit, single):
         self.template, self.unit, self.single = template, unit, single
         self.levels = [str(l.get('id') or template) for l in levels]
+        # A floor at grade: its doors to the outside are entrances (an upper floor's open onto balconies).
+        self.ground = any(l.get('index') in (0, None) for l in levels)
         names = ' و'.join(T.floor_name(l['index'] if type(l.get('index')) is int else 0) for l in levels)
         self.ar = (names + ': ' if names else '') if single or not unit else \
             ('%s، الشقة «%s»: ' % (names, unit) if names else 'الشقة «%s»: ' % unit)
@@ -507,6 +585,127 @@ class _Place:
         if self.unit and not self.single:
             item['unit_id'] = self.unit
         return item
+
+
+def _path(links, starts, target, allowed):
+    """The rooms of a shortest walk, room to room through doors, from a start to
+    ``target`` through rooms in ``allowed`` (the starts always), else None."""
+    before = {s: None for s in starts}
+    queue = deque(sorted(starts))
+    while queue:
+        i = queue.popleft()
+        if i == target:
+            out = []
+            while i is not None:
+                out.append(i)
+                i = before[i]
+            return out[::-1]
+        for j in sorted(links[i]):
+            if j not in before and (j == target or j in allowed):
+                before[j] = i
+                queue.append(j)
+    return None
+
+
+def _names(rooms, ids):
+    named = [_named(rooms[i]) for i in dict.fromkeys(ids)]
+    return named[0] if len(named) == 1 else '، '.join(named[:-1]) + ' و' + named[-1]
+
+
+def _what(room):
+    """How a guest-path target is named: «المجلس «…»», «المقلط «…»», «دورة مياه الضيوف «…»»."""
+    if is_majlis(room):
+        return 'المجلس %s' % _named(room)
+    if is_muqallat(room):
+        return 'المقلط %s' % _named(room)
+    return 'دورة مياه الضيوف %s' % _named(room)
+
+
+def _guest_rules(rooms, own, links, majlis, beds, guests, place, found):
+    """B8 (G-20): guests reach the majlis without crossing the family.
+
+    GUEST_PATH_THROUGH_BEDROOM, GUEST_PATH_THROUGH_FAMILY: the walk from the guest
+    entrance to the majlis, the مقلط and the guest WC. SERVING_PATH_THROUGH_MAJLIS:
+    the kitchen to the مقلط. MUQALLAT_NOT_BY_MAJLIS and WOMEN_MAJLIS_NO_WC."""
+    mine = set(own)
+    inside = {i for i in own if T.enclosed(rooms[i])}
+    doors = T.has_doors(rooms)
+    muqallat = [i for i in own if is_muqallat(rooms[i]) and i not in majlis]
+    kitchens = [i for i in own if is_kitchen(rooms[i])]
+    # Doors out of the dwelling: to a room of no dwelling (the common landing), and on a
+    # floor at grade to the outside (a porch, a yard or the street).
+    outer = {i for i in inside
+             if any(j not in mine and _unit(rooms[j]) is None for j in links[i])
+             or (place.ground and _exterior_doors(rooms[i], rooms))}
+    entrance = {i for i in outer if is_majlis(rooms[i]) or (is_circulation(rooms[i]) and (
+        is_guest_named(rooms[i]) or _role(rooms[i]) in GUEST_ENTRY_ROLES))}
+    # The guests' own entrance beside another way in: one front door for all is never judged.
+    if doors and majlis and entrance and outer - entrance:
+        family = {i for i in inside if is_living(rooms[i]) or is_kitchen(rooms[i])}
+        bedrooms = set(beds)
+        crossed = defaultdict(list)
+        for t in dict.fromkeys(majlis + muqallat + list(guests)):
+            if t in outer or t not in inside:
+                continue                      # its own door from outside
+            if _path(links, entrance, t, inside - bedrooms - family):
+                continue
+            path = _path(links, entrance, t, inside - bedrooms)
+            if path:
+                crossed[('GUEST_PATH_THROUGH_FAMILY', tuple(i for i in path[1:-1] if i in family))].append(t)
+                continue
+            path = _path(links, entrance, t, inside)
+            if path:
+                crossed[('GUEST_PATH_THROUGH_BEDROOM', tuple(i for i in path[1:-1] if i in bedrooms))].append(t)
+        for (code, through), targets in crossed.items():
+            what = ' و'.join(_what(rooms[t]) for t in targets)
+            if code == 'GUEST_PATH_THROUGH_BEDROOM':
+                found.append(place.finding(
+                    code, True,
+                    'يصل الضيف من مدخل الضيوف إلى %s مرورًا بغرفة النوم %s. اجعل طريق الضيوف من مدخلهم لا يمر '
+                    'بأي غرفة نوم.' % (what, _names(rooms, through)),
+                    [rooms[i] for i in through + tuple(targets)]))
+            else:
+                found.append(place.finding(
+                    code, False,
+                    'يصل الضيف من مدخل الضيوف إلى %s مرورًا بـ%s، وهي من فراغات العائلة. اجعل طريق الضيوف من '
+                    'مدخلهم إلى المجلس والمقلط ودورة مياه الضيوف لا يمر بصالة العائلة أو المطبخ.'
+                    % (what, _names(rooms, through)), [rooms[i] for i in through + tuple(targets)]))
+    # Serving: from the kitchen to the مقلط without passing through the majlis.
+    for m in muqallat if doors and majlis and kitchens else ():
+        if m not in inside or (m in outer and any(k in outer for k in kitchens)):
+            continue                          # served from outside (an outdoor kitchen, a yard door)
+        if _path(links, [k for k in kitchens if k in inside], m, inside - set(majlis)):
+            continue
+        path = _path(links, [k for k in kitchens if k in inside], m, inside)
+        through = [i for i in path[1:-1] if i in majlis] if path else []
+        if through:
+            found.append(place.finding(
+                'SERVING_PATH_THROUGH_MAJLIS', False,
+                'طريق التقديم من المطبخ %s إلى المقلط %s يمر بالمجلس %s. اجعل للمقلط بابًا من جهة المطبخ أو '
+                'ممر خدمة لا يمر بالمجلس.' % (_named(rooms[path[0]]), _named(rooms[m]), _names(rooms, through)),
+                [rooms[path[0]], rooms[m]] + [rooms[i] for i in through]))
+    # The مقلط beside the majlis: a door between them or a shared wall.
+    for m in muqallat if majlis else ():
+        if any(j in links[m] or T.shared_length(rooms[m], rooms[j]) >= SHARED_WALL_MIN_M - T.EPS for j in majlis):
+            continue
+        near = min(majlis, key=lambda j: math.dist(T.centre(rooms[m]), T.centre(rooms[j])))
+        found.append(place.finding(
+            'MUQALLAT_NOT_BY_MAJLIS', False,
+            'المقلط %s لا يلاصق المجلس %s: لا باب بينهما ولا جدار مشترك. اجعل المقلط ملاصقًا للمجلس يُدخل إليه منه '
+            'أو من بهو الضيوف.' % (_named(rooms[m]), _named(rooms[near])), [rooms[m], rooms[near]]))
+    # The women's majlis beside another: a WC of its own.
+    women = [i for i in majlis if is_women_majlis(rooms[i])]
+    others = [i for i in majlis if i not in women]
+    for w in women if others else ():
+        lobbies = [z for z in links[w] if z in mine and is_circulation(rooms[z])
+                   and not any(o in links[z] for o in others)]
+        baths = [b for b in own if is_bath(rooms[b])]
+        if any(_women_named(rooms[b]) or b in links[w] or any(b in links[z] for z in lobbies) for b in baths):
+            continue
+        found.append(place.finding(
+            'WOMEN_MAJLIS_NO_WC', False,
+            'مجلس النساء %s ليس له دورة مياه خاصة: لا دورة مياه تفتح عليه أو على مدخله، ولا دورة مياه للنساء. أضف '
+            'دورة مياه تفتح على مجلس النساء أو على مدخله.' % _named(rooms[w]), [rooms[w]]))
 
 
 def _floor(rooms, own, place, wall_t, found):
@@ -569,6 +768,7 @@ def _floor(rooms, own, place, wall_t, found):
                     'غرفة النوم %s تشارك المجلس %s جدارًا بطول %s م. افصل بينهما بفراغ آخر (خزانة أو حمام أو '
                     'ممر)، أو اذكر السبب في افتراضات التصميم.' % (_named(rooms[b]), _named(rooms[m]), _fmt(length)),
                     [rooms[b], rooms[m]], shared_m=round(length, 2)))
+    _guest_rules(rooms, own, links, majlis, beds, guests, place, found)
     # A flat's own corridor: rooms of the flat open off it. A villa's or house's
     # corridors, and a common corridor that only leads to the flats' doors, are
     # not measured.

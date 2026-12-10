@@ -1,5 +1,5 @@
 {
- "about": "acs_type_review.py: which building-type pack a revision takes, and what each of their finding codes becomes in ACS's review (plan B7). blocking: the code never fired falsely over the evidence models and passes a corpus case, and the quick generators, which do not run the packs, make no plan it would stop (blocking_withheld); advisory: it fired only correctly; any other code is a shadow finding, kept in the review result and never shown. The evidence is in the B7 commit message.",
+ "about": "acs_type_review.py: which building-type pack a revision takes, and what each of their finding codes becomes in ACS's review (plan B7). blocking: the code never fired falsely over the evidence models and passes a corpus case, and the quick generators, which do not run the packs, make no plan it would stop (blocking_withheld); a blocking code with no cited source is an owner's rule that names no limit (owner_rule_codes); advisory: it fired only correctly; any other code is a shadow finding, kept in the review result and never shown. The evidence is in the B7 commit message.",
  "packs": {
   "office": "office",
   "retail": "retail",
@@ -69,13 +69,17 @@
  "assumption_codes": [
   "BEDROOM_IN_GUEST_ZONE",
   "BEDROOM_WALL_MAJLIS",
+  "GUEST_PATH_THROUGH_FAMILY",
   "GUEST_WC_FAR",
   "LIVING_SMALLER_THAN_MASTER",
   "LONG_CORRIDOR",
   "MASTER_NO_ENSUITE",
+  "MUQALLAT_NOT_BY_MAJLIS",
+  "SERVING_PATH_THROUGH_MAJLIS",
   "SINGLE_BATHROOM",
   "UNASKED_BASEMENT",
-  "UNASKED_STOREY"
+  "UNASKED_STOREY",
+  "WOMEN_MAJLIS_NO_WC"
  ],
  "assumption_ar": "(حدّ تخطيطي مفترض، لا اشتراط نظامي)",
  "words_ar": {
@@ -85,6 +89,7 @@
  },
  "blocking": [
   "EGRESS_EXITS_SHORT",
+  "GUEST_PATH_THROUGH_BEDROOM",
   "ROOM_EXITS"
  ],
  "advisory": [
@@ -96,6 +101,7 @@
   "EGRESS_TRAVEL_TOO_LONG",
   "EXIT_COUNT",
   "EXIT_SEPARATION",
+  "GUEST_PATH_THROUGH_FAMILY",
   "GUEST_WC_FAR",
   "HC_ADJACENCY_MISSING",
   "HC_BED_CORRIDOR_NARROW",
@@ -151,6 +157,7 @@
   "MOSQUE_WOMEN_ROUTE",
   "MOSQUE_WOMEN_SERVICES",
   "MOSQUE_WUDU_SHORT",
+  "MUQALLAT_NOT_BY_MAJLIS",
   "OFFICE_DENSITY_HIGH",
   "OFFICE_DENSITY_TOO_HIGH",
   "OFFICE_NO_ELEVATOR",
@@ -170,12 +177,17 @@
   "SCHOOL_NO_WAITING_ROOM",
   "SCHOOL_PRIVACY_WINDOW",
   "SCHOOL_YARD_SMALL",
+  "SERVING_PATH_THROUGH_MAJLIS",
   "SINGLE_BATHROOM",
   "UNASKED_BASEMENT",
-  "UNASKED_STOREY"
+  "UNASKED_STOREY",
+  "WOMEN_MAJLIS_NO_WC"
  ],
  "blocking_withheld": {
   "EXIT_COUNT": "Fires only correctly and passes corpus cases (villas-15, apartments-11), but the visitor page's own four-storey reference block of flats (riyadh-24x28, public/app/core/local-apartment.mjs) has one stair, so blocking would stop ACS's own generated plan from being approved. It is told as a note until the generators place a second stair from the fourth storey (audit ENG-01, 2026-11-29)."
+ },
+ "owner_rule_codes": {
+  "GUEST_PATH_THROUGH_BEDROOM": "Blocks by the owner's rule (plan B8, gap G-20): only guests walking through a bedroom blocks. It states what the doors drawn give, names no limit and claims no regulation, so it carries no assumption note. Over the evidence models it never fired. The corpus case with a guest entrance beside another way in passes it (villas-15), as do the designer's villas with one (villa_v3, designer_villa_pilot); ACS's quick generators draw flats with one door, which it never judges."
  },
  "shadow_reasons": {
   "EGRESS_DEAD_END": "fired falsely (see the B7 evidence)",
@@ -555,13 +567,18 @@
   "dwelling_zoning": [
    "BEDROOM_IN_GUEST_ZONE",
    "BEDROOM_WALL_MAJLIS",
+   "GUEST_PATH_THROUGH_BEDROOM",
+   "GUEST_PATH_THROUGH_FAMILY",
    "GUEST_WC_FAR",
    "LIVING_SMALLER_THAN_MASTER",
    "LONG_CORRIDOR",
    "MASTER_NO_ENSUITE",
+   "MUQALLAT_NOT_BY_MAJLIS",
+   "SERVING_PATH_THROUGH_MAJLIS",
    "SINGLE_BATHROOM",
    "UNASKED_BASEMENT",
-   "UNASKED_STOREY"
+   "UNASKED_STOREY",
+   "WOMEN_MAJLIS_NO_WC"
   ]
  }
 }

@@ -498,5 +498,184 @@ class TheDesignerIsToldAndChecked(unittest.TestCase):
         self.assertIn("acs_dwelling_zoning:'فحص تقسيم المسكن'", page, "the page names it as the server does")
 
 
+# ── plan B8 (G-20): guests reach the majlis without crossing the family ──────
+GUEST_CODES = {"GUEST_PATH_THROUGH_BEDROOM", "GUEST_PATH_THROUGH_FAMILY", "SERVING_PATH_THROUGH_MAJLIS",
+               "MUQALLAT_NOT_BY_MAJLIS", "WOMEN_MAJLIS_NO_WC"}
+
+
+def guest_villa(majlis_to_living=False, majlis_to_muqallat=True, muqallat_to_living=True, guest_wc_in_bedroom=False,
+                family_door=True, guest_entry_name="مدخل الضيوف", doors=True):
+    """A one-storey villa, the street to the north: the guests' entrance, the men's
+    majlis and the مقلط along the front, the family's own entrance beside them; the
+    guest WC, the family hall and the kitchen behind; a bedroom and a bath at the back."""
+    rooms = [
+        room("guest_entry", guest_entry_name, "entrance", [0, 0, 3, 5],
+             [door("N", 1.0, 1.1), door("E", 2.0)] + ([] if guest_wc_in_bedroom else [door("S", 1.0, 0.8)])),
+        room("majlis", "مجلس الرجال", "majlis", [3, 0, 6, 5],
+             ([door("E", 2.0)] if majlis_to_muqallat else []) + ([door("S", 1.0)] if majlis_to_living else [])),
+        room("muqallat", "المقلط", "dining", [9, 0, 4, 5], [door("S", 1.5)] if muqallat_to_living else []),
+        room("family_entry", "مدخل العائلة", "entrance", [13, 0, 3, 5],
+             ([door("N", 1.0, 1.1)] if family_door else []) + [door("S", 1.0)]),
+        room("guest_wc", "دورة مياه الضيوف", "bathroom", [0, 5, 3, 2.5],
+             [door("S", 1.0, 0.8)] if guest_wc_in_bedroom else []),
+        room("bed_side", "غرفة نوم 2", "bedroom", [0, 7.5, 3, 3.5], [door("E", 1.0)]),
+        room("living", "صالة العائلة", "living", [3, 5, 10, 5]),
+        room("kitchen", "المطبخ", "kitchen", [13, 5, 3, 5], [door("W", 2.0)]),
+        room("bed", "غرفة النوم الرئيسية", "bedroom", [3, 10, 4, 4], [door("N", 1.0)]),
+        room("bath", "حمام", "bathroom", [7, 10, 3, 4], [door("N", 1.0, 0.8)]),
+    ]
+    if not doors:
+        for r in rooms:
+            r["doors"] = []
+    return {"meta": {"type": "villa"}, "wall_t": 0.2, "floor_height": 3.2, "site": {"w": 20, "d": 20},
+            "levels": [{"id": "L0", "index": 0, "name": "الدور الأرضي", "template": "ground"}],
+            "floors": {"ground": {"rooms": rooms}}}
+
+
+def guest_findings(b):
+    blocking, advisory = Z.check(b, "فيلا دور واحد")
+    return [f for f in blocking + advisory if f["code"] in GUEST_CODES]
+
+
+class GuestsReachTheMajlisWithoutCrossingTheFamily(unittest.TestCase):
+    """Plan B8: the guests' walk from their own entrance to the majlis, the مقلط and
+    the guest WC; the serving walk from the kitchen to the مقلط; the مقلط beside the
+    majlis; the women's majlis with a WC of its own."""
+
+    def test_a_villa_zoned_for_guests_passes(self):
+        self.assertEqual(guest_findings(guest_villa()), [])
+
+    def test_guests_through_the_family_hall_are_told(self):
+        b = guest_villa(majlis_to_living=True, majlis_to_muqallat=False)
+        [found] = guest_findings(b)
+        self.assertEqual((found["code"], found["blocking"]), ("GUEST_PATH_THROUGH_FAMILY", False))
+        self.assertEqual(found["rooms"], ["living", "muqallat"])
+        self.assertIn("يصل الضيف من مدخل الضيوف إلى المقلط «المقلط» مرورًا بـ«صالة العائلة»", found["ar"])
+        self.assertNotRegex(found["ar"], "[A-Za-z_]", "plain Arabic")
+
+    def test_guests_through_a_bedroom_block(self):
+        b = guest_villa(majlis_to_living=True, guest_wc_in_bedroom=True)
+        found = guest_findings(b)
+        self.assertEqual([(f["code"], f["blocking"]) for f in found], [("GUEST_PATH_THROUGH_BEDROOM", True)])
+        self.assertEqual(found[0]["rooms"], ["bed_side", "guest_wc"])
+        self.assertIn("دورة مياه الضيوف «دورة مياه الضيوف» مرورًا بغرفة النوم «غرفة نوم 2»", found[0]["ar"])
+        self.assertIn(found[0], Z.check(b, "فيلا دور واحد")[0], "it blocks the designer's own check")
+
+    def test_one_front_door_for_all_is_never_judged(self):
+        for b in (guest_villa(majlis_to_living=True, majlis_to_muqallat=False, family_door=False),
+                  guest_villa(majlis_to_living=True, guest_wc_in_bedroom=True, family_door=False),
+                  # No entrance named for guests and no door in the majlis: no guest entrance.
+                  guest_villa(majlis_to_living=True, guest_wc_in_bedroom=True, guest_entry_name="المدخل"),
+                  # No door drawn: no walk to judge.
+                  guest_villa(majlis_to_living=True, guest_wc_in_bedroom=True, doors=False)):
+            self.assertEqual([f["code"] for f in guest_findings(b)
+                              if f["code"].startswith("GUEST_PATH")], [])
+
+    def test_serving_through_the_majlis_is_told(self):
+        b = guest_villa(majlis_to_living=True, muqallat_to_living=False)
+        [found] = guest_findings(b)
+        self.assertEqual((found["code"], found["blocking"]), ("SERVING_PATH_THROUGH_MAJLIS", False))
+        self.assertEqual(found["rooms"], ["kitchen", "muqallat", "majlis"])
+        self.assertIn("طريق التقديم من المطبخ «المطبخ» إلى المقلط «المقلط» يمر بالمجلس «مجلس الرجال»", found["ar"])
+
+    def test_the_muqallat_beside_the_majlis(self):
+        def plan(muqallat_x):
+            return one_flat(room("majlis", "المجلس", "majlis", [0, 0, 5, 4], [door("E", 1.0)]),
+                            room("hall", "بهو الضيوف", "lobby", [5, 0, 2, 4], [door("N", 0.5, 1.0)]),
+                            room("muqallat", "طعام الضيوف", "dining", [muqallat_x, 0, 4, 4], [door("W", 1.0)]))
+        found = [f for f in Z.check(plan(7))[1] if f["code"] in GUEST_CODES]
+        self.assertEqual([(f["code"], f["rooms"]) for f in found], [("MUQALLAT_NOT_BY_MAJLIS", ["muqallat", "majlis"])])
+        self.assertIn("المقلط «طعام الضيوف» لا يلاصق المجلس «المجلس»", found[0]["ar"])
+        # Sharing the majlis's wall (the hall moved behind): beside it.
+        b = plan(5)
+        b["floors"]["t"]["rooms"][1]["rect"] = [0, 4, 9, 2]
+        self.assertEqual([f for f in Z.check(b)[1] if f["code"] in GUEST_CODES], [])
+        self.assertTrue(Z.is_muqallat({"name": "المقلط", "role": "dining"}))
+        self.assertFalse(Z.is_muqallat({"name": "صالة الطعام", "role": "dining"}), "the family's dining room")
+
+    def test_the_womens_majlis_has_its_own_wc(self):
+        def plan(wc_name="دورة مياه الضيوف", wc_door="men", women="مجلس النساء", men=True):
+            rooms = [room("women", women, "majlis", [5, 0, 5, 4], [door("N", 1.0)] if wc_door == "lobby" else []),
+                     room("hall", "الممر", "corridor", [0, 4, 10, 1.5], [door("N", 1.0), door("N", 6.0)]),
+                     room("wc", wc_name, "bathroom", [10, 0, 2, 2.5] if wc_door == "women" else [0, 5.5, 2, 2.5],
+                          [door("W", 1.0, 0.8)] if wc_door == "women" else [door("N", 1.0, 0.8)])]
+            if men:
+                rooms.insert(0, room("men", "مجلس الرجال", "majlis", [0, 0, 5, 4]))
+            if wc_door == "lobby":
+                rooms.append(room("lobby", "مدخل مجلس النساء", "lobby", [5, -2, 5, 2], [door("E", 0.5, 0.8)]))
+                rooms[-2]["rect"], rooms[-2]["doors"] = [10, -2, 2, 2], [door("W", 0.5, 0.8)]
+            return one_flat(*rooms)
+
+        def told(b):
+            return [f for f in Z.check(b)[1] if f["code"] == "WOMEN_MAJLIS_NO_WC"]
+        [found] = told(plan())
+        self.assertEqual(found["rooms"], ["women"])
+        self.assertIn("مجلس النساء «مجلس النساء» ليس له دورة مياه خاصة", found["ar"])
+        self.assertEqual(len(told(plan(women="مجلس الحريم"))), 1, "«الحريم» too")
+        self.assertEqual(told(plan(wc_name="دورة مياه النساء")), [], "a WC named for women")
+        self.assertEqual(told(plan(wc_door="women")), [], "a WC that opens into the women's majlis")
+        self.assertEqual(told(plan(wc_door="lobby")), [], "a WC on the women's own lobby")
+        self.assertEqual(told(plan(men=False)), [], "one majlis: the guest WC serves it")
+        self.assertEqual(Z.MAJLIS_WORDS["majlis_women"].pattern,
+                         json.loads((ROOT / "acs_room_words.json").read_text(encoding="utf-8"))["majlis"][1]["design"],
+                         "the brief reader's words, not a second list")
+
+    def test_the_review_holds_the_bedroom_walk_and_tells_the_rest(self):
+        import acs_type_review as TR
+        result = TR.review(guest_villa(majlis_to_living=True, guest_wc_in_bedroom=True), "فيلا دور واحد")
+        self.assertIn("GUEST_PATH_THROUGH_BEDROOM", [f["code"] for f in result["blocking"]])
+        drawn = TR.review(guest_villa(majlis_to_living=True, guest_wc_in_bedroom=True), "فيلا دور واحد",
+                          transcription=True)
+        self.assertNotIn("GUEST_PATH_THROUGH_BEDROOM", [f["code"] for f in drawn["blocking"]], "the owner's drawing")
+        told = TR.review(guest_villa(majlis_to_living=True, majlis_to_muqallat=False), "فيلا دور واحد")
+        [item] = [f for f in told["advisory"] if f["code"] == "GUEST_PATH_THROUGH_FAMILY"]
+        self.assertTrue(item["message"].endswith(TR.SPEC["assumption_ar"]), "an assumed planning rule")
+        self.assertEqual([f for f in told["blocking"] if f["code"] in GUEST_CODES], [])
+
+
+class KitchensNamedApart(unittest.TestCase):
+    """Plan B8: «مطبخ رئيسي ومطبخ خدمة» asks for two kitchens though it says no number
+    (study corpus villas-16, villas-31, apartments-08)."""
+
+    def kitchens(self, brief):
+        import acs_brief_check as BC
+        return [(r["expected"], r.get("also")) for r in BC.extract(brief)
+                if r["metric"] == "stated_room_count" and r.get("family") == "kitchen"]
+
+    def test_each_kind_of_kitchen_is_one_more(self):
+        self.assertEqual(self.kitchens("فيلا فيها مطبخ رئيسي ومطبخ خدمة وغسيل"), [(2, None)])
+        self.assertEqual(self.kitchens("فيلا فيها مطبخ مفتوح ومطبخ مغلق"), [(2, None)])
+        self.assertEqual(self.kitchens("المطبخ الرئيسي ومطبخ التحضير والمطبخ الخارجي"), [(3, ["outdoor_kitchen"])])
+        self.assertEqual(self.kitchens("مطبخ داخلي صغير، ومطبخ خارجي مع مستودع"), [(2, ["outdoor_kitchen"])])
+        self.assertEqual(self.kitchens("مطبخ تحضيري ومطبخ التحضير ومطبخ رئيسي"), [(2, None)], "one kind, two spellings")
+        for brief in ("فيلا فيها مطبخ مفتوح على الصالة", "المطبخ مفتوح والمطبخ الخارجي بجوار الحوش",
+                      "بدون مطبخ خارجي، مطبخ رئيسي", "كل شقة فيها مطبخ رئيسي ومطبخ خدمة"):
+            self.assertEqual(self.kitchens(brief), [], brief)
+        self.assertEqual(self.kitchens("مطبخين: رئيسي وخارجي"), [(2, None)], "a number said is the count")
+
+    def test_an_outdoor_kitchen_drawn_is_one_of_them(self):
+        import acs_brief_check as BC
+        brief = "فيلا دور واحد فيها مطبخ داخلي صغير، ومطبخ خارجي"
+        rows = BC.extract(brief)
+
+        def model(*kitchens):
+            return {"meta": {"type": "villa"}, "levels": [{"id": "L0", "index": 0, "template": "g"}],
+                    "floors": {"g": {"rooms": [room("bed", "غرفة نوم", "bedroom", [0, 0, 4, 4])] + [
+                        room("k%d" % i, name, role, [4 + 4 * i, 0, 4, 4]) for i, (name, role) in enumerate(kitchens)]}}}
+
+        def told(m):
+            return [f for f in BC.check(m, rows, brief)[0] if "المطابخ" in f.get("message", "")]
+        self.assertEqual(told(model(("المطبخ", "kitchen"), ("المطبخ الخارجي", "outdoor_kitchen"))), [])
+        [short] = told(model(("المطبخ", "kitchen")))
+        self.assertIn("عدد المطابخ: طلبتَ 2، وفي التصميم 1.", short["message"])
+
+    def test_the_generator_reads_each_kitchen_by_its_role(self):
+        import acs_residential_generation as R
+        for role, canonical in (("مطبخ الخدمة", "kitchen"), ("المطبخ التحضيري", "kitchen"), ("مطبخ التحضير", "kitchen"),
+                                ("المطبخ المفتوح", "kitchen"), ("مطبخ مغلق", "kitchen"), ("المطبخ الداخلي", "kitchen"),
+                                ("المطبخ الخارجي", "outdoor_kitchen")):
+            self.assertEqual(R._canonical_role(role), canonical, role)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
