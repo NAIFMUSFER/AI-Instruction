@@ -552,9 +552,20 @@ def _found_levels(low, sentence):
 
 
 # «على أرضين مدموجة مقاسها 20 × 42 م»: two plots joined are read as the one they make.
-_PLOT = re.compile(_B + r"[وب]?(?:ال)?(?:ارض(?:ين|ان)?|قطعه\s+(?:ال)?ارض|قطعتين|قطعتي\s+(?:ال)?ارض)" + _E
+_PLOT_WORD = r"[وب]?(?:ال)?(?:ارض(?:ين|ان)?|قطعه\s+(?:ال)?ارض|قطعتين|قطعتي\s+(?:ال)?ارض)"
+_PLOT = re.compile(_B + _PLOT_WORD + _E
                    + r"[^\n.؛]{0,60}?(?P<a>" + NUM + r")\s*(?:م(?:تر)?)?\s*(?:[^\d\n×xX*،.]{0,22})?[×xX*]\s*(?P<b>"
-                   + NUM + r")(?![\d.])")
+                   + NUM + r")(?!\d|\.\d)")   # «… على أرض 20×30.»: a full stop ends the side
+# «على أرض 20 في 30»: the plot as it is said aloud (a room's «5 في 6» is _BY; the visitor's
+# reader, local-apartment.mjs, takes it too). Only right after the plot's word or its
+# «مقاسها/بأبعاد»: «على أرض واسعة، مجلس 5 في 7» is a room, not the plot. A number of floors,
+# rooms or flats after «في» is no side: «أرض 600 م في 3 أدوار». brief-program.mjs sitePair
+# reads the same words.
+_PLOT_ALOUD = re.compile(_B + _PLOT_WORD + _E
+                        + r"\s*(?:(?:ب|ذات\s+)?(?:ال)?(?:مقاس|ابعاد)(?:ها|ات)?\s*)?[:=]?\s*(?P<a>" + NUM
+                        + r")\s*(?:م(?:تر)?\s+)?في\s+(?P<b>" + NUM + r")(?!\d|\.\d)"
+                        + r"(?!\s*(?:م\s*(?:2|²)|م²|متر\s*مربع|%|(?:ال)?(?:دور|ادوار|طابق|طوابق|غرف|غرفه|شقق|شقه"
+                        + r"|محلات|محل|مكاتب|فصول)(?![\w])))")
 
 
 # ── B11: the deed's side lengths (G-12 part A) ───────────────────────────────
@@ -643,7 +654,9 @@ def _plot(reader, stated):
         reader.add("stated_plot_m", start, end, "أبعاد الأرض", shown, deed["inner_m2"], sides=[a, b],
                    deed_m=dict(deed["sides"]), **({} if plain_rect else {"not_rectangle": True}))
         return
-    m = _PLOT.search(reader.low)
+    m, by = _PLOT_ALOUD.search(reader.low), _PLOT.search(reader.low)
+    if by and (m is None or by.start() < m.start()):
+        m = by
     if m:
         a, b = float(m.group("a")), float(m.group("b"))
         end, feet, said = m.end(), _FEET.match(reader.low, m.end()), ""

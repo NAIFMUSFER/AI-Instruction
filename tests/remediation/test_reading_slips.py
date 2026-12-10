@@ -41,6 +41,10 @@ cases keep the reading in plain view:
   and the page's form offers the plot as an inference to confirm with the same words
   (deedSides reads alike). The brief reader's site keeps the four lengths (sides_m) and its
   card says the same (test_brief_reader_ui.mjs holds the page's card checks equal).
+- the plot said aloud: «على أرض 20 في 30»، «على أرض مقاسها 20 في 30»، «قطعة أرض 18 في 25» are
+  the plot, as «أرض 20×30» is, and a pair that ends its sentence («على أرض 20×30.») is read
+  too; «على أرض واسعة، مجلس 5 في 7» (a room) and «أرض 600 م في 3 أدوار» (floors) are no plot.
+  The page reads them alike, and asks for the unit of a pair without one.
 """
 import json
 from pathlib import Path
@@ -374,6 +378,61 @@ class DeedSides(unittest.TestCase):
         fitted, changes = BR.normalize_reply({"schema": BR.SCHEMA, "site": {"width_m": 24.5, "depth_m": 35,
                                               "sides_m": {"N": 25, "E": 35, "S": 24.5, "W": 35}}, "levels": []})
         self.assertEqual((fitted["site"]["sides_m"], changes), ({"N": 25, "E": 35, "S": 24.5, "W": 35}, []))
+
+
+ALOUD = [
+    ("فيلا دورين على أرض 20 في 30 فيها 4 غرف نوم.", [20.0, 30.0], "20 × 30 م"),
+    ("فيلا دورين على أرض 20 م في 30 م فيها 4 غرف نوم.", [20.0, 30.0], "20 × 30 م"),
+    ("فيلا على أرض مقاسها 20 في 30.", [20.0, 30.0], "20 × 30 م"),
+    ("فيلا على أرض بأبعاد 20 في 30 م.", [20.0, 30.0], "20 × 30 م"),
+    ("فيلا على قطعة أرض 18 في 25.", [18.0, 25.0], "18 × 25 م"),
+    ("فيلا على أرض 60 في 80 قدم.", [18.29, 24.38], "60 × 80 قدم = 18.29 × 24.38 م"),
+    ("عمارة على أرض 20 في 30 والمبنى 15×20 م.", [20.0, 30.0], "20 × 30 م"),
+    # A pair that ends the sentence, in either form.
+    ("فيلا على أرض 20×30.", [20.0, 30.0], "20 × 30 م"),
+    ("فيلا على أرض 20.5×30.5.", [20.5, 30.5], "20.5 × 30.5 م"),
+]
+NOT_PLOT = ["فيلا دورين على أرض واسعة، مجلس رجال 5 في 7 م.", "عمارة على أرض 600 م في 3 أدوار.",
+            "عمارة على أرض 600 في 3 أدوار."]
+
+
+class PlotSaidAloud(unittest.TestCase):
+    """«على أرض 20 في 30» is how a plot is said (live check 2026-12-10: the paid confirmation
+    of «مكتب … على أرض 25 في 30» listed no plot, and the review held none). The server reads
+    it as the visitor's reader does; the member page reads it with its unit and asks for the
+    unit without one, as it does for «أرض 20×30»."""
+
+    def test_the_server_reads_it(self):
+        for brief, sides, shown in ALOUD:
+            row = plot_row(brief)
+            self.assertEqual((row["sides"], row["shown"]), (sides, shown), brief)
+
+    def test_what_is_not_the_plot(self):
+        for brief in NOT_PLOT:
+            self.assertEqual(rows(brief, "stated_plot_m"), [], brief)
+
+    def test_the_designer_confirmation_lists_it(self):
+        import acs_designer_workspace as DW
+        brief = "مكتب إداري من دورين على أرض 25 في 30، فيه 14 مكتبًا و3 قاعات اجتماعات ومصلى."
+        shown = [r for r in DW.held_rows({"action": "design_rows", "brief": brief}) if r["label"] == "أبعاد الأرض"]
+        self.assertEqual(shown, [{"label": "أبعاد الأرض", "shown": "25 × 30 م"}])
+
+    def test_the_page_reads_it_alike(self):
+        briefs = ["فيلا دورين على أرض 20 في 30 م فيها 4 غرف نوم.", "فيلا دورين على أرض 20م في 30م.",
+                  "فيلا على أرض مقاسها 20 في 30 م.", "فيلا دورين على أرض 20 في 30 فيها 4 غرف نوم.",
+                  "فيلا على أرض ٢٠×٢٥."] + NOT_PLOT
+        page = node("import fs from 'node:fs';import {analyzeBrief} from './public/app/core/brief-program.mjs';"
+                    "const b=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(b.map(x=>{"
+                    "const a=analyzeBrief(x);return {site:a.candidates.filter(c=>/^site_/.test(c.metric))"
+                    ".map(c=>[c.metric,c.expected]),questions:a.questions.filter(q=>q.includes('أبعاد الموقع'))};})));", briefs)
+        for p in page[:3]:
+            self.assertEqual((p["site"], p["questions"]), ([["site_width_m", 20], ["site_depth_m", 30]], []))
+        # No unit: the page asks for it, quoting the words.
+        self.assertEqual((page[3]["site"], page[3]["questions"]),
+                         ([], ["أكّد وحدة أبعاد الموقع «أرض 20 في 30» وترتيب العرض والعمق، ثم أدخل القيم بالمتر في الحقول."]))
+        self.assertEqual(len(page[4]["questions"]), 1)     # «أرض ٢٠×٢٥.» at the sentence's end
+        for p, brief in zip(page[5:], NOT_PLOT):
+            self.assertEqual((p["site"], p["questions"]), ([], []), brief)
 
 
 if __name__ == "__main__":

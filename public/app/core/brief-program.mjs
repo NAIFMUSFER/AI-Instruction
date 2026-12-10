@@ -128,7 +128,12 @@ const compoundWordCount = (text,match) => {
 // The building's own size, separate from the land («عرض المبنى ٢٠ م وعمقه ٢٥ م»، «والمبنى ٢٠×٢٥ م»).
 const building='(?:المبنى|العمار[ةه]|البناء|البناي[ةه])';
 const buildingPair=`(?:ابعاد\\s+${building}|(?<![\\p{L}])و?(?:ال)?مبنى|العمار[ةه]\\s+(?:ابعادها|مقاسها))\\s*[:=]?\\s*(?<n>${N})\\s*[×x]\\s*(?<d>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`;
-const sitePair=`(?:ابعاد\\s+${site}|${site}\\s+dimensions|${site})\\s*[:=]?\\s*(?<n>${N})\\s*[×x]\\s*(?<d>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`;
+// «أرض 20 × 30 م»، and as it is said aloud, «على أرض مقاسها 20 في 30 م» (acs_brief_check._PLOT_ALOUD).
+const siteSaid=`(?:ابعاد\\s+${site}|${site}\\s+dimensions|${site}(?:\\s+(?:ب|ذات\\s+)?(?:ال)?(?:مقاس|ابعاد)(?:ها|ات)?)?)\\s*[:=]?\\s*`;
+const siteBy=`(?:\\s*[×x]\\s*|\\s*(?:م(?:ترا?)?)?\\s+في\\s+)`;
+// A number of floors, rooms or flats after «في» is no side: «أرض 600 في 3 أدوار».
+const notSide=`(?!\\s*(?:%|(?:ال)?(?:دور|ادوار|طابق|طوابق|غرف|غرفه|شقق|شقه|محلات|محل|مكاتب|فصول)(?![\\p{L}])))`;
+const sitePair=`${siteSaid}(?<n>${N})${siteBy}(?<d>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`;
 const buildingSides=[
   ['building_width_m',`عرض\\s+${building}\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
   ['building_depth_m',`(?:عمق\\s+${building}|(?<=عرض\\s+${building}[^،.\\n]{0,40})و?عمق(?:ه|ها))\\s*[:=]?\\s*(?<n>${N})\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`],
@@ -1370,7 +1375,7 @@ export function analyzeBrief(brief) {
       add('site_depth_m',match.groups.d,match.groups.u,match,chunk.index,'inferred');
     }
     // لا نفترض المتر لزوج بلا وحدة. تبقى الإجابة المؤكدة إدخالًا مستقلًا من المستخدم.
-    const unitlessPair=`(?<![\\p{L}\\p{N}])(?:ابعاد\\s+${site}|${site}\\s+dimensions|${site})\\s*[:=]?\\s*${N}\\s*[×x]\\s*${N}(?![\\p{L}\\p{N}.])(?!\\s*${U}(?![\\p{L}\\p{N}²]))`;
+    const unitlessPair=`(?<![\\p{L}\\p{N}])${siteSaid}${N}${siteBy}${N}(?![\\p{L}\\p{N}]|\\.[0-9])${notSide}(?!\\s*${U}(?![\\p{L}\\p{N}²]))`;
     for(const match of text.matchAll(new RegExp(unitlessPair,'giu'))){
       const quote=chunk[0].slice(match.index,match.index+match[0].length);
       questions.push('أكّد وحدة أبعاد الموقع «'+quote+'» وترتيب العرض والعمق، ثم أدخل القيم بالمتر في الحقول.');
