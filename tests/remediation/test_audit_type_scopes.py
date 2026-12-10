@@ -8,7 +8,10 @@ CHECKED only when one of its check codes ran on that revision ("checks_run").
 
 These tests hold that:
 - the JSON covers every program id and names only checks the review records;
-- a hospital, a school and an office list their rows, none checked;
+- a hospital, a school and an office list their rows; the hospital's (a room
+  and a corridor, no ward) are none checked, and the school's and the office's
+  exits and corridors are checked since their building type's rules run (B7,
+  acs_type_review), while the rows no check looks at stay NOT_CHECKED;
 - a villa and a warehouse whose checks ran show those rows checked, and the same
   type whose checks did not run (broken geometry, a type the model does not
   carry) shows them NOT_CHECKED: the type alone never turns a row green;
@@ -48,6 +51,8 @@ PROJECT = "11111111-1111-4111-8111-111111111111"
 ACTOR = "22222222-2222-4222-8222-222222222222"
 ARABIC = re.compile("[؀-ۿ]")
 LATIN_OR_DIGIT = re.compile("[A-Za-z0-9٠-٩۰-۹]")
+# The school and office packs (acs_type_review) measure exits with the escape distance, and corridors.
+TYPE_RULES = ("مخارج الطوارئ ومسافة الهروب", "عرض الممرات")
 
 
 def building(kind=None, rooms=None):
@@ -145,14 +150,14 @@ class TheSpec(unittest.TestCase):
 class ThroughTheReview(unittest.TestCase):
     """review() is what every path calls (generators, uploads, the designer, chat edits)."""
 
-    def check_type(self, kind, brief, name_ar):
+    def check_type(self, kind, brief, name_ar, checked=()):
         result = review(building(kind), brief)
         scope = result["type_scope"]
         self.assertLessEqual(set(result["checks_run"]), TS.CHECK_CODES)
         self.assertEqual((scope["type"], scope["type_ar"], scope["title_ar"]), (kind, name_ar, "ما لم نفحصه لهذا النوع"))
         self.assertEqual(scope["line_ar"], TS.SPEC["line_ar"] % name_ar)
         self.assertEqual([r["id"] for r in scope["rows"]], TS.SPEC["types"][kind])
-        self.assertEqual(labels(scope, "CHECKED"), [], "no check of this type exists yet")
+        self.assertEqual(labels(scope, "CHECKED"), list(checked), "only the rows a check of this type looked at")
         return scope
 
     def test_a_hospital_lists_what_was_not_checked(self):
@@ -161,11 +166,11 @@ class ThroughTheReview(unittest.TestCase):
             self.assertIn(label, labels(scope))
 
     def test_a_school_lists_what_was_not_checked(self):
-        scope = self.check_type("school", "مدرسة من دور واحد", "مدرسة")
+        scope = self.check_type("school", "مدرسة من دور واحد", "مدرسة", TYPE_RULES)
         self.assertIn("مساحة الفصول لعدد الطلاب", labels(scope))
 
     def test_an_office_lists_what_was_not_checked(self):
-        scope = self.check_type("office", "مبنى مكاتب من دور واحد", "مبنى مكاتب")
+        scope = self.check_type("office", "مبنى مكاتب من دور واحد", "مبنى مكاتب", TYPE_RULES)
         self.assertIn("عدد الموظفين لمساحة المكاتب", labels(scope))
 
     def test_a_villa_whose_checks_ran_shows_them_checked(self):

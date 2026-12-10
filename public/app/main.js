@@ -25,6 +25,8 @@ import './core/residential-program.mjs';
 import './core/plot-rules.mjs';
 import './core/floor-program.mjs';
 import './ui/residential-options.mjs';
+/* The review's words before the plot rules, which name the building type's findings with them (B7). */
+import './ui/review-words.mjs';
 import './ui/plot-rules.mjs';
 import './ui/brief-review.mjs';
 import './core/brief-reader.mjs';
@@ -33,7 +35,6 @@ import './ui/file-names.mjs';
 import './ui/plan-upload.mjs';
 import './ui/photoreal.mjs';
 import './ui/voice-input.mjs';
-import './ui/review-words.mjs';
 import './ui/design-status.mjs';
 import './ui/type-scope.mjs';
 import './ui/reference-consent.mjs';

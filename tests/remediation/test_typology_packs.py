@@ -763,20 +763,22 @@ class Instructions(unittest.TestCase):
                 self.assertIn('meta.assumptions', pack.ROOM_PROGRAM)
                 self.assertIn('المطابقة', pack.ROOM_PROGRAM)
 
-    def test_packs_reach_production_only_as_the_designers_sandbox_checks(self):
+    def test_packs_reach_production_as_sandbox_checks_and_through_the_type_review(self):
         # Wired in 2026-11-28 (owner): acs_agent_designer uploads the packs into
         # the ACS Designer's sandbox, where the agent runs them on its own design.
-        # No server module imports them; generation and review are unchanged.
         import acs_agent_designer as DESIGNER
         for name in PACKS:
             self.assertIn('acs_typology_%s.py' % name, DESIGNER.CHECK_FILES)
         # acs_dwelling_zoning (owner 2026-12-06) is a sandbox check of its own: it
-        # reuses the packs' shared geometry (acs_typology_common), is uploaded the
-        # same way, and no server module imports it, so the packs still reach
-        # generation and review through no import.
-        sandbox_only = {'acs_dwelling_zoning.py'}
+        # reuses the packs' shared geometry (acs_typology_common) and is uploaded the
+        # same way. The healthcare pack is one too and shares that geometry.
+        # Plan B7: ACS's own review runs the same packs on every path, and
+        # acs_type_review is the one server module that imports them; generation
+        # imports none.
+        sandbox_only = {'acs_dwelling_zoning.py', 'acs_healthcare_program.py'}
+        wiring = 'acs_type_review.py'
         for path in ROOT.glob('*.py'):
-            if path.name.startswith('acs_typology_'):
+            if path.name.startswith('acs_typology_') or path.name == wiring:
                 continue
             with self.subTest(module=path.name):
                 text = path.read_text(encoding='utf-8')

@@ -49,7 +49,7 @@
     {"family": "meeting_room", "label": "عدد غرف الاجتماعات", "family_label": "غرف الاجتماعات",
      "plural": "(?:غرف|قاعات)\\s+(?:ال)?اجتماعات", "dual": "(?:غرفت|قاعت)(?:ا|ي|ين|ان)\\s+(?:ال)?اجتماعات",
      "single": "(?:غرفه|قاعه)\\s+(?:ال)?اجتماعات",
-     "roles": ["meeting_room", "boardroom", "conference_room"], "design": "اجتماع"},
+     "roles": ["meeting_room", "meeting", "boardroom", "conference_room"], "design": "اجتماع"},
     {"family": "shop", "label": "عدد المحلات", "family_label": "المحلات", "plural": "محلات(?:\\s+تجاريه)?|متاجر",
      "dual": "محلين|محلان|متجرين|متجران", "single": "محلا?(?:\\s+تجاريا?)?|متجرا?",
      "roles": ["shop", "retail", "retail_unit", "kiosk"], "design": "محل|متجر"},

@@ -105,6 +105,8 @@ RUN python -S -c "import sys, acs_plan_commands, acs_plan_persisted_commands, ac
 COPY acs_programs.py acs_programs.json acs_project.py acs_relations.py acs_navigation.py acs_egress.py acs_distance.py ./
 # What the review did not check for each building type (plan B1).
 COPY acs_type_scopes.py acs_type_scopes.json ./
+# The building type's own rules in every review, the same on every path (plan B7).
+COPY acs_type_review.py acs_type_review.json ./
 # سجلّ محرّك القواعد (بلا محتوى تنظيمي) — بيانات لا شيفرة
 COPY acs_rules.py acs_rules.json ./
 # خط استيراد المصادر والتحقّق من الحزم (تجهيزات اصطناعية فقط)

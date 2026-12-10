@@ -80,7 +80,31 @@ def _door_points(room):
 EXIT_TO = ("corridor", "lobby", "stair", "hall", "entrance", "foyer", "circulation", "outside")
 
 
-def _exit_doors(room, roles):
+def _behind(room, door, rooms):
+    """The role of the room on the other side of ``door`` (a door the plan gives
+    no "to" or "pair", as ACS's own plans draw them), or "outside" when no room of
+    the storey is there. B7 (2026-12-10): a mosque hall with doors on its north and
+    west facades was told «فيها باب واحد»; those doors were read as leading nowhere."""
+    rect = _rect(room)
+    c = door.get("offset")
+    c = float(c) if isinstance(c, (int, float)) and math.isfinite(c) else 0.0
+    if rect is None:
+        return ""
+    x, z, w, d = rect
+    step = 0.05
+    p = {"N": (x + c, z - step), "S": (x + c, z + d + step), "W": (x - step, z + c),
+         "E": (x + w + step, z + c)}.get(door.get("edge"))
+    if p is None:
+        return ""
+    for other in rooms:
+        r = _rect(other)
+        if other is not room and r and r[0] - 1e-6 <= p[0] <= r[0] + r[2] + 1e-6 \
+                and r[1] - 1e-6 <= p[1] <= r[1] + r[3] + 1e-6:
+            return str(other.get("role") or "")
+    return "outside"
+
+
+def _exit_doors(room, roles, rooms=()):
     """Doors that lead out (outside, a corridor, lobby or stair), not into a
     store room or a WC: a showroom's three doors were one exit (audit ENG-02)."""
     count = 0
@@ -90,6 +114,8 @@ def _exit_doors(room, roles):
         target = str(door.get("to") or "")
         if not target and isinstance(door.get("pair"), str):
             target = roles.get(door["pair"].split("/", 1)[0], "")
+        elif not target and "to" not in door and rooms:
+            target = _behind(room, door, rooms)
         else:
             target = roles.get(target, target)
         if any(k in target for k in EXIT_TO):
@@ -173,8 +199,10 @@ def check(building, sprinklered=True):
                 need = 2 if area / 9.3 > 49 else 1
                 why = "دور يتجاوز 49 شخصًا (%.0f م² ÷ 9.3)" % area
             if len(stairs) < need:
+                # B7: a storey that needs one stair is not «above the third».
                 add("EXIT_COUNT", level_id, None, True,
-                    "%s يحتاج مخرجين (درجين منفصلين) وفيه %d فقط." % (why, len(stairs)))
+                    "%s يحتاج مخرجين (درجين منفصلين) وفيه %d فقط." % (why, len(stairs)) if need == 2 else
+                    "دور فوق الأرضي بلا درج يصل إليه، ويحتاج درجًا واحدًا على الأقل.")
         if len(stairs) >= 2:
             xs = [p for r in occupied for p in (_rect(r)[0], _rect(r)[0] + _rect(r)[2])]
             zs = [p for r in occupied for p in (_rect(r)[1], _rect(r)[1] + _rect(r)[3])]
@@ -208,9 +236,12 @@ def check(building, sprinklered=True):
                 if not any(k in role for k in CROWD_ROLES):
                     continue
                 people = _rect(room)[2] * _rect(room)[3] / 2.79
-                if people > 49 and _exit_doors(room, roles) < 2:
+                out = _exit_doors(room, roles, rooms)
+                if people > 49 and out < 2:
                     add("ROOM_EXITS", level_id, room.get("id"), True,
-                        "%s تتسع لنحو %d شخصًا وتحتاج بابين، وفيها باب واحد." % (room.get("id"), int(people)))
+                        "«%s» تتسع لنحو %d شخصًا وتحتاج بابين إلى الخارج أو إلى ممر، %s."
+                        % (room.get("name") or room.get("id"), int(people),
+                           "وفيها باب واحد منهما" if out == 1 else "ولا يؤدي أي من أبوابها إلى الخارج أو إلى ممر"))
     return findings
 
 

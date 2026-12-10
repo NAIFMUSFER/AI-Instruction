@@ -459,7 +459,8 @@ class Review(unittest.TestCase):
         self.assertTrue(result['can_approve'], result['issues'])
         self.assertEqual({k: v for k, v in result['scopes'].items() if v != 'NOT_VERIFIED'},
                          {'rectangular_geometry': 'PASS', 'program': 'PASS', 'topology': 'PASS',
-                          'vertical_circulation': 'PASS', 'plot_rules': 'PASS', 'brief_program': 'PASS'})
+                          'vertical_circulation': 'PASS', 'plot_rules': 'PASS', 'brief_program': 'PASS',
+                          'type_rules': 'PASS'})
         self.assertFalse([a for a in result['advisories'] if a['code'].startswith('PROGRAM_')])
 
     def test_per_floor_rows_are_measured(self):

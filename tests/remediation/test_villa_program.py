@@ -111,7 +111,8 @@ class LiveVilla(unittest.TestCase):
                 # Every other scope passed: before this change the plan was approvable.
                 self.assertEqual({k: v for k, v in result['scopes'].items() if v != 'NOT_VERIFIED'},
                                  {'rectangular_geometry': 'PASS', 'program': 'PASS', 'topology': 'PASS',
-                                  'vertical_circulation': 'PASS', 'plot_rules': 'PASS', 'dwelling_program': 'FAIL'})
+                                  'vertical_circulation': 'PASS', 'plot_rules': 'PASS', 'dwelling_program': 'FAIL',
+                                  'type_rules': 'PASS'})
 
     def test_why_the_existing_checks_missed_it(self):
         model = self.case['model']

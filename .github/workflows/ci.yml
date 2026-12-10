@@ -98,6 +98,7 @@ jobs:
                    tests/remediation/test_validate_against_real_models.py \
                    tests/remediation/test_healthcare_program.py \
                    tests/remediation/test_typology_packs.py \
+                   tests/remediation/test_type_review.py \
                    tests/remediation/test_upper_floor_support.py \
                    tests/remediation/test_stacked_support.py \
                    tests/remediation/test_door_match.py \
@@ -1204,6 +1205,7 @@ jobs:
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_design_status.mjs \
             tests/remediation/test_type_scope_ui.mjs \
+            tests/remediation/test_type_review_words.mjs \
             tests/remediation/test_designer_entrance.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \

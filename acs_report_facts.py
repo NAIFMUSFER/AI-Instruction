@@ -980,8 +980,9 @@ def _scope(module):
     key = re.split(r"[./:]", (module or "").strip().lower().rsplit("/", 1)[-1].replace(".py", ""))[0]
     if key in CHECK_SCOPE:
         return CHECK_SCOPE[key]
-    # A building-type pack is named here only as checks.json writes it; this module
-    # imports no pack (packs reach production only as the designer's sandbox checks).
+    # A building-type pack is named here as the designer's checks.json writes it; this
+    # module imports no pack. The same packs also run in ACS's own review of every
+    # revision, on every path (acs_type_review, the review's scope "type_rules", B7).
     if key.split("_")[:2] == ["acs", "typology"] or key == "acs_healthcare_program":
         return GUIDANCE_SCOPE
     return UNKNOWN_SCOPE

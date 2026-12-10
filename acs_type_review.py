@@ -1,0 +1,302 @@
+"""The building type's own rules in ACS's review, the same on every path (plan B7).
+
+The owner's rule «Same checks for every path»: a plan gets the same validation and
+review whether it comes from the AI designer, the quick generator, an import or an
+edit. Until B7 the building-type packs (offices, shops and shop-and-flat
+buildings, schools, mosques, hotels, clinics and hospitals), the full life-safety
+check and the dwelling zoning ran only in the designer's sandbox, on the
+designer's own drawing. acs_plan_review.review() now runs them on every revision
+through review() below, as its scope "type_rules".
+
+Which pack runs: the revision's type (acs_type_scopes.building_type) through
+acs_type_review.json "packs"; a mosque by its type or its brief's words. The full
+acs_life_safety.check runs on every type but the warehouse family (whose egress
+warehouse_planning checks), without its stair-room codes (the review's own
+stair_review already holds those) and, where a pack with storey exits ran,
+without its storey exits (the pack counts them by the rooms' own uses). A plan
+the review knows as homes is held to the dwelling stair rule even when its
+meta.type is missing (_lived_in). acs_dwelling_zoning.check runs on dwellings.
+
+Sizes: every minimum is held between the finished inside faces of the walls
+(acs_typology_common.measured_clear), the owner's rule, not on the wall
+centrelines the packs were written on.
+
+What a finding becomes is decided from evidence, in acs_type_review.json:
+- "blocking": codes that never fired falsely over the evidence models and pass
+  a corpus case (tests/remediation/fixtures/study_182/models.json); they block
+  only where the pack itself rates them an error. A code that qualifies but
+  would stop a plan ACS's own quick generators make stays advisory, with the
+  reason in "blocking_withheld".
+- "advisory": codes that fired only correctly; shown, never blocking.
+- every other code is a shadow finding: computed and kept in the review result
+  under "type_rules_shadow", never shown, never blocking.
+On the owner's own drawing (a transcription) every finding is advisory, and a
+version already approved is never judged again: its findings are advisory too.
+
+  review(model, brief, transcription=False, approved=False)
+      -> {"blocking", "advisory", "shadow", "checks", "packs", "city"}
+  pack_of(model, brief)    the pack's name or None
+  city_of(model, brief)    the city the plan or its brief names, or None
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+
+_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "acs_type_review.json")
+with open(_PATH, encoding="utf-8") as _f:
+    SPEC = json.load(_f)
+
+BLOCKING = frozenset(SPEC["blocking"])
+ADVISORY = frozenset(SPEC["advisory"])
+SHOWN = BLOCKING | ADVISORY
+PACK_CODES = {name: frozenset(codes) for name, codes in SPEC["pack_codes"].items()}
+_MOSQUE = re.compile(SPEC["mosque_words"], re.IGNORECASE)
+_LATIN_NOTE = re.compile(r"\s*\((?:[^()]*[A-Za-z][^()]*)\)")
+_LABEL = re.compile(r"^\[[^\]]*\]\s*")
+_MAX = 64
+
+
+def _meta(model):
+    meta = model.get("meta") if isinstance(model, dict) else None
+    return meta if isinstance(meta, dict) else {}
+
+
+def pack_of(model, brief=""):
+    """The typology pack this revision's type takes, or None."""
+    import acs_type_scopes as TS
+    declared = str(_meta(model).get("type") or "").strip().lower()
+    type_id = TS.building_type(model, brief)
+    if declared == "mosque" or (type_id is None and _MOSQUE.search(str(brief or ""))):
+        return "mosque"
+    return SPEC["packs"].get(type_id) if type_id else None
+
+
+def _cities():
+    """The city names a brief is read for: the mosque pack's table, its Arabic
+    aliases and the cities whose qibla depends on the site. «المدينة» alone is
+    read only from a stated city field: in a brief it may be «the city»."""
+    import acs_typology_mosque as M
+    names = set(M.CITY_COORDS) | set(M.CITY_ALIASES.values()) \
+        | {k for k in M.CITY_ALIASES if not k.isascii()} | set(SPEC["cities_without_qibla"])
+    return sorted(names - set(SPEC["city_words_not_in_briefs"]), key=len, reverse=True)
+
+
+def city_of(model, brief=""):
+    """The city the plan states (its confirmed program, its meta) or the first
+    one its brief names as a whole word, else None: never guessed."""
+    meta = _meta(model)
+    program = meta.get("acs_brief_program") if isinstance(meta.get("acs_brief_program"), dict) else {}
+    for value in (program.get("city"), meta.get("city")):
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    text = str(brief or "")
+    found = []
+    for name in _cities():
+        hit = re.search(_city_words(name), text)
+        if hit:
+            found.append((hit.start(), -len(name), name))
+    return min(found)[2] if found else None
+
+
+def _city_words(name):
+    """A city's name as a whole word, with the letters Arabic joins to it in front
+    («بالرياض», «وفي جدة», «للرياض» for «ل» + «الرياض»)."""
+    forms = [re.escape(name)]
+    if name.startswith("ال"):
+        forms.append("ل" + re.escape(name[1:]))
+    return r"(?<![ء-ي])(?:[وف]?[بك]?)(?:" + "|".join(forms) + r")(?![ء-ي])"
+
+
+def _school_gender(brief):
+    for gender, words in SPEC["school_gender_words"].items():
+        if re.search(words, str(brief or "")):
+            return gender
+    return None
+
+
+def _templates(model):
+    return {(lv.get("id") or lv.get("template")): lv.get("template")
+            for lv in model.get("levels") or [] if isinstance(lv, dict)}
+
+
+_UNIT = re.compile(r"«[A-Za-z]+_(\d+)»")
+
+
+def _plain(message):
+    """The pack's text as the owner reads it: no «[template/room]» label, no
+    parenthesised English role names, the few role words a pack writes in its
+    advice in Arabic, and a flat the plan calls «apartment_2» as «2»."""
+    text = _LATIN_NOTE.sub("", _LABEL.sub("", str(message or "")))
+    for word, arabic in SPEC["words_ar"].items():
+        text = text.replace(word, arabic)
+    text = _UNIT.sub(lambda m: "«" + m.group(1) + "»", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def _item(code, pack, severity, message, room_ref=None):
+    out = {"code": code, "severity": severity, "message": _plain(message), "scope": "type_rules", "pack": pack}
+    if isinstance(room_ref, (list, tuple)) and len(room_ref) == 2 and all(isinstance(v, str) for v in room_ref):
+        out["room_ref"] = list(room_ref)
+    return out
+
+
+def _pack_findings(pack, model, brief, city):
+    import acs_typology_common as C
+    if pack == "healthcare":
+        import acs_healthcare_program as HC
+        import acs_type_scopes as TS
+        typology = HC.typology_of(brief, model) or TS.building_type(model, brief)
+        with C.measured_clear(model):
+            blocking, advisory = HC.check(model, typology if typology in HC.TYPOLOGIES else "clinic")
+    else:
+        module = __import__(SPEC["pack_modules"][pack])
+        options = {}
+        if pack == "mosque" and city:
+            options["city"] = city
+        if pack == "school":
+            gender = _school_gender(brief)
+            if gender:
+                options["gender"] = gender
+        with C.measured_clear(model):
+            blocking, advisory = module.check(model, options)
+    return [_item(f.get("code"), pack, f.get("severity") or "advisory", f.get("message"), f.get("room_ref"))
+            for f in list(blocking) + list(advisory) if isinstance(f, dict)]
+
+
+def _lived_in(model, brief, type_id):
+    """True when the review knows the building as homes: by its type, or, with no
+    type, by the rooms people live in (acs_residential_access.residential) in a
+    building that reads as no other use."""
+    if type_id in SPEC["life_safety_residential_types"]:
+        return True
+    if type_id is not None:
+        return False
+    import acs_residential_access as A
+    return A.residential(model) and A.dwelling_kind(model, brief) != A.NON_DWELLING
+
+
+def _life_safety(model, skip, type_id, brief=""):
+    import acs_life_safety as LS
+    if not LS._residential(model) and _lived_in(model, brief, type_id):
+        meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
+        model = dict(model, meta=dict(meta, type="residential"))   # for this check only
+    templates = _templates(model)
+    out = []
+    for f in LS.check(model):
+        if f.get("code") in skip:
+            continue
+        template = templates.get(f.get("level"))
+        ref = [template, f["room"]] if isinstance(template, str) and isinstance(f.get("room"), str) else None
+        out.append(_item(f.get("code"), "life_safety", "error" if f.get("blocking") else "advisory", f.get("ar"), ref))
+    return out
+
+
+def _dwelling(model, brief):
+    import acs_dwelling_zoning as DZ
+    blocking, advisory = DZ.check(model, brief)
+    out = []
+    for f in list(blocking) + list(advisory):
+        rooms = f.get("rooms") if isinstance(f.get("rooms"), list) else []
+        ref = [f["template"], rooms[0]] if isinstance(f.get("template"), str) and rooms and isinstance(rooms[0], str) else None
+        message = str(f.get("ar") or "")
+        if f.get("code") in SPEC["assumption_codes"]:
+            message = message.rstrip() + " " + SPEC["assumption_ar"]
+        out.append(_item(f.get("code"), "dwelling_zoning", "error" if f.get("blocking") else "advisory", message, ref))
+    return out
+
+
+def findings(model, brief=""):
+    """(packs that ran, every finding of them, unclassified), on a copy of ``model``."""
+    import acs_type_scopes as TS
+    model = copy.deepcopy(model)
+    type_id = TS.building_type(model, brief)
+    pack = pack_of(model, brief)
+    city = city_of(model, brief)
+    ran, found = [], []
+    if pack:
+        found += _pack_findings(pack, model, brief, city)
+        ran.append(pack)
+    if type_id not in SPEC["life_safety_skip_types"]:
+        skip = set(SPEC["life_safety_skip_codes"])
+        if pack in SPEC["packs_with_storey_exits"]:
+            skip |= set(SPEC["life_safety_storey_exit_codes"])
+        found += _life_safety(model, skip, type_id, brief)
+        ran.append("life_safety")
+    if type_id in SPEC["dwelling_types"]:
+        found += _dwelling(model, brief)
+        ran.append("dwelling_zoning")
+    if pack == "mosque":
+        found = [_qibla_text(f, city) for f in found]
+    return ran, found, city
+
+
+def _qibla_text(item, city):
+    """A city named whose qibla the table cannot give (Makkah: it depends on the site)."""
+    if item["code"] == "MOSQUE_QIBLA_UNKNOWN" and city:
+        return dict(item, message=SPEC["qibla_city_unknown_ar"] % city)
+    return item
+
+
+def _rooms(model):
+    for floor in (model.get("floors") or {}).values() if isinstance(model, dict) else ():
+        for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
+            if isinstance(room, dict):
+                yield room
+
+
+def _role_set(name):
+    """A role set a row names as "module.NAME" (acs_type_review.json rows)."""
+    module, _, attr = name.rpartition(".")
+    return frozenset(getattr(__import__(module), attr))
+
+
+def checks(model, ran):
+    """The acs_type_scopes check codes whose rows this review now looks at: a row
+    counts when a pack that ran gives one of its shown codes, every code it
+    "needs" comes from a pack that ran, and, where the row names roles, the plan
+    has a room of one of them (see rows_note in acs_type_review.json)."""
+    import acs_healthcare_program as HC
+    roles = set()
+    for room in _rooms(model):
+        role = str(room.get("role") or "").strip().lower()
+        roles |= {role, HC.role_of(role)}
+    given = set()
+    for p in ran:
+        given |= PACK_CODES.get(p, frozenset())
+    out = []
+    for row in SPEC["rows"].values():
+        if not set(row["codes"]) & SHOWN & given:
+            continue
+        if not set(row.get("needs") or ()) <= given:
+            continue
+        wanted = set(row.get("roles") or ())
+        for name in row.get("role_sets") or ():
+            wanted |= _role_set(name)
+        if wanted and not roles & wanted:
+            continue
+        out.append(row["check"])
+    return sorted(set(out))
+
+
+def review(model, brief="", transcription=False, approved=False):
+    """The type rules of one revision, classified. Never raises on a malformed
+    plan: the review's own geometry checks refuse it."""
+    ran, found, city = findings(model, brief)
+    blocking, advisory, shadow, seen = [], [], [], set()
+    for item in found:
+        key = (item["code"], item["message"])
+        if key in seen:              # a floor template on several storeys: once
+            continue
+        seen.add(key)
+        code = item["code"]
+        if code not in SHOWN:
+            shadow.append(item)
+        elif code in BLOCKING and item["severity"] == "error" and not transcription and not approved:
+            blocking.append(dict(item, severity="error"))
+        else:
+            advisory.append(dict(item, severity="advisory"))
+    return {"blocking": blocking[:_MAX], "advisory": advisory[:_MAX], "shadow": shadow[:_MAX],
+            "checks": checks(model, ran), "packs": ran, "city": city}

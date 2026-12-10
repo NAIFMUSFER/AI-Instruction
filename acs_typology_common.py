@@ -7,14 +7,18 @@ module holds what they share: room geometry on the canonical Building JSON
 door-aware connectivity, an egress approximation, occupant loads, plumbing
 fixture counts and the table-driven room checks.
 
-Nothing here is wired into generation, review or the UI (see
-docs/research/typologies_integration_plan.md). Every number is a planning
+The designer's sandbox runs the packs on its building; ACS's own review runs them
+through acs_type_review inside measured_clear(), where every minimum size and width
+is held between the finished inside faces of the walls (the owner's rule: a room
+of 5.75 × 5.50 m is that between its walls), not on the wall centrelines. Every number is a planning
 reference with a cited source (SOURCES), never a compliance verdict: a finding
 says the layout misses a stated reference, not that a code is met when it is
 silent. Severity follows the evidence: 'error' for a defining program or
 geometry failure, 'advisory' for practice and for code limits whose inputs
 (sprinklers, the real occupancy) the plan does not state.
 """
+import contextlib
+import contextvars
 import math
 from collections import defaultdict
 
@@ -96,11 +100,57 @@ def role(room):
 
 
 def area(room):
+    """The rectangle's area on the wall centrelines (occupant loads are counted on it)."""
     return room['rect'][2] * room['rect'][3]
 
 
+# {id(room): (clear w, clear d)} while measured_clear() is open, else None.
+_CLEAR = contextvars.ContextVar('acs_typology_clear', default=None)
+
+
+@contextlib.contextmanager
+def measured_clear(building):
+    """Inside this block every minimum size and width (min_side, net_area, the
+    table's sizes) is the room's between the finished inside faces of its walls
+    (acs_room_dimensions.clear_sizes), as the owner and the plan state a room. A
+    room whose walls cannot be measured keeps its centreline sides."""
+    import acs_room_dimensions as RD
+    try:
+        sizes = RD.clear_sizes(building)
+    except Exception:
+        sizes = {}
+    held = {}
+    for template, floor in ((building.get('floors') or {}) if isinstance(building, dict) else {}).items():
+        for room in (floor.get('rooms') if isinstance(floor, dict) else None) or []:
+            got = sizes.get((template, room.get('id'))) if isinstance(room, dict) and valid_rect(room) else None
+            if got and all(math.isfinite(v) and v > 0 for v in got) \
+                    and got[0] <= room['rect'][2] + 1e-6 and got[1] <= room['rect'][3] + 1e-6:
+                held[id(room)] = (float(got[0]), float(got[1]))
+    token = _CLEAR.set(held)
+    try:
+        yield
+    finally:
+        _CLEAR.reset(token)
+
+
+def measuring_clear():
+    return _CLEAR.get() is not None
+
+
+def sides(room):
+    """(w, d) a minimum is held to: clear inside measured_clear(), else the centreline rect."""
+    held = _CLEAR.get()
+    got = held.get(id(room)) if held else None
+    return got if got else (room['rect'][2], room['rect'][3])
+
+
+def net_area(room):
+    w, d = sides(room)
+    return w * d
+
+
 def min_side(room):
-    return min(room['rect'][2], room['rect'][3])
+    return min(sides(room))
 
 
 def centre(room):
@@ -706,7 +756,7 @@ def table_findings(building, table, known_neighbours=frozenset()):
             if rule is None:
                 continue
             sev, basis, src = rule['severity'], rule['basis'], rule['source'][0]
-            a = area(room)
+            a = net_area(room)
             # A note states the room as the plan does: between its walls' faces (P-101).
             cw, cd, clear = noted(template, room)
             net, side = (' الصافية ', ' الصافي ') if clear else (' على محاور الجدران ', ' على محاور الجدران ')
