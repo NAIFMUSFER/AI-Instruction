@@ -11,6 +11,7 @@ import './core/journey.mjs';
 import './core/plan-review-packet.mjs';
 import './core/plan-labels.mjs';
 /* Room sizes are clear between the wall faces unless said centreline (owner 2026-12-01). */
+import './core/room-shape.mjs';
 import './core/room-dimensions.mjs';
 /* Which room a written edit means, asked on the page before the paid request (launch round 4). */
 import './core/chat-target.mjs';
@@ -35,6 +36,7 @@ import './ui/voice-input.mjs';
 import './ui/review-words.mjs';
 import './ui/design-status.mjs';
 import './ui/type-scope.mjs';
+import './ui/reference-consent.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */

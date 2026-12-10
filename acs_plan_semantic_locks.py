@@ -25,9 +25,11 @@ from acs_plan_review import PlanError, canonical, digest
 SCHEMA = "acs.plan-semantic-locks/1.0"
 MAX_LOCKS = 256
 MAX_PROPERTIES_PER_LOCK = 24
+# "bays" and "chamfers": a room's features (acs_room_shape), each with a stable id;
+# their own doors and windows go with them (a whole-feature lock holds them too).
 _ELEMENT_COLLECTIONS = frozenset({
     "racks", "docks", "lanes", "stations", "doors", "windows",
-    "objects", "points", "furniture",
+    "objects", "points", "furniture", "bays", "chamfers",
 })
 _ELEMENT_LOCKABLE_PROPERTIES = frozenset({
     "kind", "type",
@@ -35,10 +37,10 @@ _ELEMENT_LOCKABLE_PROPERTIES = frozenset({
     "w", "d", "h", "width", "depth", "height",
     "dir", "edge", "axis", "rotation", "angle",
     "offset", "pitch", "count", "rows", "levels",
-    "radius", "diameter",
+    "radius", "diameter", "corner", "size", "angle_deg",
 })
 _PLACEMENT_PROPERTIES = frozenset({
-    "x", "y", "z", "position", "rect", "edge", "axis", "offset",
+    "x", "y", "z", "position", "rect", "edge", "axis", "offset", "corner",
 })
 
 

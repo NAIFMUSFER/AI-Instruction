@@ -115,6 +115,31 @@ READY_ROWS={key:{'id':key,'label':label,'brief':'مثال جاهز للاختب�
             for key,label in (('villa','فيلا عائلية'),('courtyard','عمارة بفناء داخلي'))}
 
 
+# Owner 2026-12-10 (option «أ»): the member's consent to an approved version being used
+# as a reference design. The three database functions answer as the migration does
+# (20261211120000_acs_design_references.sql): only an approved version of the member's
+# own project is shared, once; a withdrawal removes it. /test-references shows the calls.
+REFERENCE_PREFIX='/rest/v1/rpc/acs_design_reference_'
+REFERENCES={'calls':[],'shared':set()}
+
+
+def reference_rpc(store,name,payload):
+    project,revision=payload.get('p_project'),payload.get('p_revision')
+    REFERENCES['calls'].append({'name':name,'project':project,'revision':revision})
+    key=(project,revision)
+    if name=='share':
+        rows=S.workspace(store,project,ACTOR).history()
+        if not any(r['revision_id']==revision and r['state']=='APPROVED' for r in rows):
+            from acs_plan_review import PlanError
+            raise PlanError('REFERENCE_NOT_APPROVED','لا يُستخدم مرجعًا إلا تصميم معتمد من مشروعك.')
+        REFERENCES['shared'].add(key)
+    elif name=='withdraw':
+        REFERENCES['shared'].discard(key)
+    elif name!='status':
+        raise AssertionError(name)
+    return {'shared':key in REFERENCES['shared'],**({'owner':True} if name=='status' else {})}
+
+
 def plan_read_inputs(source):
     """What a plan read was given for each floor, without the provider: for a DXF
     floor, the scale line, the text and the file's own rooms the read would see
@@ -408,6 +433,8 @@ def application(database,designer=False):
                 return [{'id':pid} for pid in [p['id'] for p in projects] if 'id=eq.'+pid in path][:1]
             if path.startswith('/rest/v1/acs_photoreal_renders'):
                 return []
+            if path.startswith(REFERENCE_PREFIX) and method=='POST':
+                return reference_rpc(self,path[len(REFERENCE_PREFIX):],payload or {})
             if path.startswith(READY.TABLE):
                 query=urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
                 if 'id' in query:
@@ -547,6 +574,9 @@ def application(database,designer=False):
     def stats():return counts
     @app.get('/test-plan-reads')
     def plan_reads():return PLAN_READS
+    @app.get('/test-references')
+    def references():
+        return {'calls':REFERENCES['calls'],'shared':sorted(r for _,r in REFERENCES['shared'])}
     @app.get('/test-source-objects')
     def source_objects():
         # Loopback-only, synthetic files: sizes and whether camera metadata survived.

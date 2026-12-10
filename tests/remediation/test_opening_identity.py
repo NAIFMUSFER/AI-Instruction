@@ -48,6 +48,20 @@ def commit(p, cmd):
     return result["project"]
 
 
+def feature_case():
+    """A bay's and a chamfer's own openings (acs_room_shape) in the identity contract:
+    the collision of a chamfer door with the room's ID, then the IDs a migration gives."""
+    m = fixture()
+    room(m)["bays"] = [{"id": "b", "edge": "S", "kind": "polygon3", "offset": 5, "width": 2, "depth": 0.6,
+                        "windows": [{"facet": 1, "offset": 0.3, "width": 0.4}]}]
+    room(m)["chamfers"] = [{"corner": "NE", "size": 1, "doors": [{"id": "r", "offset": 0.7, "width": 0.9}]},
+                           {"id": "c2", "corner": "SW", "size": 1, "windows": "x"}]
+    issues = [[i["code"], i["subject"]] for i in OI.opening_identity_issues(m)]
+    del room(m)["chamfers"][0]["doors"][0]["id"]
+    changed = OI.stabilise_opening_ids(m)
+    return {"issues": issues, "changed": changed, "model": m}
+
+
 def snapshot():
     p = A.create_project(fixture())
     first = commit(p, command("DELETE_DOOR", "bld_0.g.r.door_0"))
@@ -66,7 +80,7 @@ def snapshot():
             "exchange": B.build_exchange(loaded)["exchange"],
             "deleted": A.resolve_target(loaded["model"], "bld_0.g.r.door_0"),
             "surviving": A.resolve_target(loaded["model"], "bld_0.g.r.door_1"),
-            "new_id": aid}
+            "new_id": aid, "features": feature_case()}
 
 
 class OpeningIdentityTests(unittest.TestCase):
@@ -105,6 +119,18 @@ class OpeningIdentityTests(unittest.TestCase):
         self.assertEqual(room(out["model"])["doors"][-1]["offset"], 5)
         self.assertTrue(any(x["opening_ref"] == out["new_id"] for x in out["arch"]["openings"]))
         self.assertTrue(any(x["canonical_id"] == out["new_id"] + "@0" for x in out["exchange"]["doors"]))
+
+    def test_feature_openings_are_in_the_contract(self):
+        out = feature_case()
+        self.assertEqual(out["issues"], [["ID_COLLISION", "r"]])
+        self.assertEqual(out["changed"], [
+            "floors.g.rooms.r.doors[0].id", "floors.g.rooms.r.doors[1].id",
+            "floors.g.rooms.r.windows[0].id", "floors.g.rooms.r.windows[1].id",
+            "floors.g.rooms.r.bays[0].windows[0].id", "floors.g.rooms.r.chamfers[0].doors[0].id",
+            "_opening_identity"])
+        self.assertEqual(room(out["model"])["bays"][0]["windows"][0]["id"], "bld_0.g.r.b.window_0")
+        self.assertEqual(room(out["model"])["chamfers"][0]["doors"][0]["id"], "bld_0.g.r.chamfer_0.door_0")
+        self.assertEqual(room(out["model"])["chamfers"][1]["windows"], "x", "a malformed list is the review's")
 
     def test_reordering_keeps_identity_and_invalidates_positional_alias(self):
         m = fixture()

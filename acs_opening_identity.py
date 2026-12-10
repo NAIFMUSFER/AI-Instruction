@@ -22,6 +22,51 @@ def _space_key(building_id, template, room_id):
     return "%s.%s.%s" % (building_id, template, room_id)
 
 
+_FEATURES = ("bays", "chamfers")      # acs_room_shape.FEATURE_KEYS: openings of their own
+
+
+def _room_openings(room):
+    """(key, i, op, feature) of each door and window of a room: its own first, as
+    before, then each bay's and chamfer's (acs_room_shape), whose ``feature`` is
+    (collection, index, name): the feature's id, else «bay_2» by its place. A
+    feature's doors or windows that are not a list are left to the review
+    (acs_room_shape.check_room: FEATURE_OPENING_INVALID)."""
+    for key in ("doors", "windows"):
+        for i, op in enumerate(room.get(key) or []):
+            yield key, i, op, None
+    for coll in _FEATURES:
+        features = room.get(coll)
+        if not isinstance(features, list):
+            continue
+        for j, feature in enumerate(features):
+            if not isinstance(feature, dict):
+                continue
+            fid = feature.get("id")
+            name = fid if isinstance(fid, str) and fid else "%s_%d" % (coll[:-1], j)
+            for key in ("doors", "windows"):
+                ops = feature.get(key)
+                for i, op in enumerate(ops if isinstance(ops, list) else []):
+                    yield key, i, op, (coll, j, name)
+
+
+def _legacy_id(sid, key, i, feature):
+    if feature is None:
+        return "%s.%s_%d" % (sid, key[:-1], i)
+    return "%s.%s.%s_%d" % (sid, feature[2], key[:-1], i)
+
+
+def _id_path(t, room, key, i, feature):
+    if feature is None:
+        return "floors.%s.rooms.%s.%s[%d].id" % (t, room.get("id"), key, i)
+    return "floors.%s.rooms.%s.%s[%d].%s[%d].id" % (t, room.get("id"), feature[0], feature[1], key, i)
+
+
+def _held_key(t, room, key, oid, feature):
+    if feature is None:
+        return (t, room.get("id"), key, oid)
+    return (t, room.get("id"), feature[0], feature[2], key, oid)
+
+
 OPENING_IDENTITY_SCHEMA = "acs.opening-identity/1"
 
 
@@ -43,24 +88,23 @@ def opening_identity_issues(model, building_id="bld_0"):
                              "unsupported opening identity version or allocator"))
     for t, room in _all_rooms(model):
         sid = room.get("space_id") or _space_key(building_id, t, room.get("id"))
-        for key in ("doors", "windows"):
-            for i, op in enumerate(room.get(key) or []):
-                legacy = "%s.%s_%d" % (sid, key[:-1], i)
-                if not isinstance(op, dict):
-                    issues.append(_issue("MODEL_INTEGRITY_FAILURE", legacy,
-                                         "an opening record is not an object"))
-                    continue
-                oid = op.get("id", legacy if marker is None else None)
-                if (not isinstance(oid, str) or not oid or
-                        len(oid.encode("utf-16-le", errors="surrogatepass")) // 2 > 256 or
-                        re.search(r'''[@\s\x00-\x1f\x7f-\x9f\ufeff<>"'\\]''', oid) or
-                        any(oid.startswith(ns) for ns in DERIVED_NS)):
-                    issues.append(_issue("MODEL_INTEGRITY_FAILURE", legacy,
-                                         "opening identity is missing or invalid"))
-                    continue
-                if oid in seen or oid in reserved:
-                    issues.append(_issue("ID_COLLISION", oid, "duplicate opening identity"))
-                seen.add(oid)
+        for key, i, op, feature in _room_openings(room):
+            legacy = _legacy_id(sid, key, i, feature)
+            if not isinstance(op, dict):
+                issues.append(_issue("MODEL_INTEGRITY_FAILURE", legacy,
+                                     "an opening record is not an object"))
+                continue
+            oid = op.get("id", legacy if marker is None else None)
+            if (not isinstance(oid, str) or not oid or
+                    len(oid.encode("utf-16-le", errors="surrogatepass")) // 2 > 256 or
+                    re.search(r'''[@\s\x00-\x1f\x7f-\x9f\ufeff<>"'\\]''', oid) or
+                    any(oid.startswith(ns) for ns in DERIVED_NS)):
+                issues.append(_issue("MODEL_INTEGRITY_FAILURE", legacy,
+                                     "opening identity is missing or invalid"))
+                continue
+            if oid in seen or oid in reserved:
+                issues.append(_issue("ID_COLLISION", oid, "duplicate opening identity"))
+            seen.add(oid)
     return issues
 
 
@@ -71,11 +115,10 @@ class OpeningIdentityError(ValueError):
 def _opening_id_counts(model):
     counts = {}
     for _t, room in _all_rooms(model):
-        for key in ("doors", "windows"):
-            for op in room.get(key) or []:
-                oid = op.get("id") if isinstance(op, dict) else None
-                if isinstance(oid, str):
-                    counts[oid] = counts.get(oid, 0) + 1
+        for _key, _i, op, _feature in _room_openings(room):
+            oid = op.get("id") if isinstance(op, dict) else None
+            if isinstance(oid, str):
+                counts[oid] = counts.get(oid, 0) + 1
     return counts
 
 
@@ -114,11 +157,10 @@ def rekey_new_openings(before, reply, inherited=None, building_id="bld_0"):
     inherited = inherited or {}
     held = {}
     for t, room in _all_rooms(before):
-        for key in ("doors", "windows"):
-            for op in room.get(key) or []:
-                if isinstance(op, dict) and isinstance(op.get("id"), str):
-                    k = (t, room.get("id"), key, op["id"])
-                    held[k] = held.get(k, 0) + 1
+        for key, _i, op, feature in _room_openings(room):
+            if isinstance(op, dict) and isinstance(op.get("id"), str):
+                k = _held_key(t, room, key, op["id"], feature)
+                held[k] = held.get(k, 0) + 1
     reserved = {building_id, "site", "__proto__", "constructor", "prototype"}
     for t, room in _all_rooms(reply):
         reserved.update([str(room.get("id")), room.get("space_id") or _space_key(building_id, t, room.get("id"))])
@@ -129,24 +171,23 @@ def rekey_new_openings(before, reply, inherited=None, building_id="bld_0"):
     used = set(counts) | reserved
     seen, fresh, changed = {}, [], []
     for t, room in _all_rooms(reply):
-        for key in ("doors", "windows"):
-            for i, op in enumerate(room.get(key) or []):
-                oid = op.get("id") if isinstance(op, dict) else None
-                if not isinstance(oid, str) or not oid:
-                    continue
-                k = (t, room.get("id"), key, oid)
-                seen[k] = seen.get(k, 0) + 1
-                if seen[k] <= held.get(k, 0):
-                    continue                      # the source's own opening
-                if k in held:
-                    continue                      # a second copy in the same room: ambiguous, fails closed
-                if counts.get(oid, 0) <= inherited.get(oid, 1) and oid not in reserved:
-                    continue                      # new and unique (or within the source's repeats)
-                if re.search(r'''[@\s\x00-\x1f\x7f-\x9f﻿<>"'\\]''', oid) or \
-                        any(oid.startswith(ns) for ns in DERIVED_NS):
-                    continue                      # malformed: never repaired
-                fresh.append((t, room, key, i, op))
-    for t, room, key, i, op in fresh:
+        for key, i, op, feature in _room_openings(room):
+            oid = op.get("id") if isinstance(op, dict) else None
+            if not isinstance(oid, str) or not oid:
+                continue
+            k = _held_key(t, room, key, oid, feature)
+            seen[k] = seen.get(k, 0) + 1
+            if seen[k] <= held.get(k, 0):
+                continue                      # the source's own opening
+            if k in held:
+                continue                      # a second copy in the same room: ambiguous, fails closed
+            if counts.get(oid, 0) <= inherited.get(oid, 1) and oid not in reserved:
+                continue                      # new and unique (or within the source's repeats)
+            if re.search(r'''[@\s\x00-\x1f\x7f-\x9f﻿<>"'\\]''', oid) or \
+                    any(oid.startswith(ns) for ns in DERIVED_NS):
+                continue                      # malformed: never repaired
+            fresh.append((t, room, key, i, op, feature))
+    for t, room, key, i, op, feature in fresh:
         base = "%s.%s_%s" % (room.get("id"), key[:-1], re.sub(r"[^A-Za-z0-9_-]", "", str(op["id"]))[:40] or "new")
         candidate, n = base, 1
         while candidate in used:
@@ -155,7 +196,7 @@ def rekey_new_openings(before, reply, inherited=None, building_id="bld_0"):
         counts[op["id"]] -= 1
         op["id"] = candidate
         used.add(candidate)
-        changed.append("floors.%s.rooms.%s.%s[%d].id" % (t, room.get("id"), key, i))
+        changed.append(_id_path(t, room, key, i, feature))
     return changed
 
 
@@ -183,11 +224,9 @@ def stabilise_opening_ids(model, building_id="bld_0", inherited=None):
     changed = []
     for t, room in _all_rooms(model):
         sid = room.get("space_id") or _space_key(building_id, t, room.get("id"))
-        for key in ("doors", "windows"):
-            for i, op in enumerate(room.get(key) or []):
-                if "id" not in op:
-                    op["id"] = "%s.%s_%d" % (sid, key[:-1], i)
-                    changed.append("floors.%s.rooms.%s.%s[%d].id" %
-                                   (t, room.get("id"), key, i))
+        for key, i, op, feature in _room_openings(room):
+            if "id" not in op:
+                op["id"] = _legacy_id(sid, key, i, feature)
+                changed.append(_id_path(t, room, key, i, feature))
     model["_opening_identity"] = {"schema": OPENING_IDENTITY_SCHEMA, "next": 0}
     return changed + ["_opening_identity"]

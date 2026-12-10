@@ -7,6 +7,7 @@ from acs_plan_review import PlanError, canonical, _structure, _geometry, _progra
 from acs_residential_access import MIN_SHORT_SIDE_M
 import acs_api_errors as E
 from acs_workspace_progress import emit
+import acs_room_shape as RS
 
 # Output caps for the repair and openings calls. The model thinks before it
 # answers and the thinking counts against the cap: the live owner brief's
@@ -1098,13 +1099,16 @@ def _majlis_far_findings(value, plot):
 
 def _clear_text(room, building, area=False):
     """«3.00 × 4.20»: a room's clear size between its wall faces (acs_room_dimensions);
-    with ``area``, «3.00 × 4.20 م (12.6 م²)»."""
+    with ``area``, «3.00 × 4.20 م (12.6 م²)», or for a room with bays or chamfers
+    «3.00 × 4.20 م (12.60 م² + بروز 2.95 م² = 15.55 م²)»."""
     import acs_room_dimensions as RD
     try:
         w, d = RD.clear_room_size(room, building)
     except Exception:          # malformed walls: measured as walled all round
         w, d = RD.clear_from_rect(room['rect'][2], room['rect'][3], {e: 'interior' for e in RD.EDGES},
                                   RD.thicknesses(building))
+    if area and RS.has_shape(room):
+        return RD.size_label(w, d) + ' م (%s)' % RD.area_label(room, building, (w, d))
     return RD.size_label(w, d) + (' م (%.1f م²)' % (w * d) if area else '')
 
 
@@ -1844,7 +1848,27 @@ def _brief_places_a_side(brief, named=_SIDE_NAMED, skip_entrance=False):
     return bool(named.search(_STREET_PHRASE.sub(' ', text)))
 
 
-_MIRROR_ROOM_KEYS = {'id', 'name', 'role', 'unit_id', 'core_id', 'rect', 'walls', 'covered', 'doors', 'windows', 'points'}
+_MIRROR_ROOM_KEYS = {'id', 'name', 'role', 'unit_id', 'core_id', 'rect', 'walls', 'covered', 'doors', 'windows', 'points',
+                     'bays', 'chamfers'}
+# A room's bays and chamfers, mirrored across one axis (0: x, the E and W sides swap;
+# 1: z, N and S swap): the edges and corners on that axis swap, and a bay on a side
+# along it is measured from the other end (offset -> length - offset).
+_MIRROR_EDGE = ({'E': 'W', 'W': 'E'}, {'N': 'S', 'S': 'N'})
+_MIRROR_CORNER = ({'NE': 'NW', 'NW': 'NE', 'SE': 'SW', 'SW': 'SE'},
+                  {'NE': 'SE', 'SE': 'NE', 'NW': 'SW', 'SW': 'NW'})
+
+
+def _mirror_features(room, axis):
+    """Mirror the room's bays and chamfers in place (its rect already mirrored).
+    Only a room whose features have no doors or windows is mirrored (the caller checks)."""
+    swap, length = _MIRROR_EDGE[axis], room['rect'][2 + axis]
+    for bay in room.get('bays') or []:
+        if bay.get('edge') in swap:
+            bay['edge'] = swap[bay['edge']]
+        else:
+            bay['offset'] = round(length - bay['offset'], 4)
+    for chamfer in room.get('chamfers') or []:
+        chamfer['corner'] = _MIRROR_CORNER[axis][chamfer['corner']]
 
 
 def _street_mirror(building, plot, dwelling, want=None):
@@ -1887,20 +1911,31 @@ def _street_mirror(building, plot, dwelling, want=None):
     if any(not isinstance(r, dict) or not _numeric_rect(r.get('rect')) or set(r) - _MIRROR_ROOM_KEYS
            or r.get('doors') or r.get('windows') or r.get('points') for r in every):
         return None
+    # Bays and chamfers turn with their room only when they are sound and bare (no
+    # door or window of their own yet), as the rooms themselves are.
+    if any(RS.has_shape(r) and (RS.check_room(r, RS.wall_t_of(building, r)) or RS.feature_openings(r)
+                                or any(f.get(k) for key in RS.FEATURE_KEYS for f in r.get(key) or []
+                                       for k in RS.OPENING_KEYS)) for r in every):
+        return None
     # Nothing drawn on the site (a yard, a pool, parking) and no room out in a setback: those
     # belong to a side of the plot, not to the building.
     site = building.get('site') if isinstance(building.get('site'), dict) else {}
     if set(site) - {'w', 'd'}:
         return None
+    def extent(r):                              # the rect, or with its bays their bounding box
+        if not RS.has_shape(r):
+            return r['rect']
+        box = RS.bounds(r)
+        return [box[0], box[1], box[2] - box[0], box[3] - box[1]]
     if plot is not None:
         envelope = plot.get('envelope')
-        if not _numeric_rect(envelope) or not all(P._inside(r['rect'], envelope) for r in every):
+        if not _numeric_rect(envelope) or not all(P._inside(extent(r), envelope) for r in every):
             return None
     if any(str(r.get('role') or '').lower() in ('parking', 'carport', 'garage') for r in every):
         return None                             # cars come in from the street: parking stays on its side
     axis = 1 if street in ('N', 'S') else 0
-    lo = min(r['rect'][axis] for r in every)
-    hi = max(r['rect'][axis] + r['rect'][axis + 2] for r in every)
+    lo = min(extent(r)[axis] for r in every)
+    hi = max(extent(r)[axis] + extent(r)[axis + 2] for r in every)
     if plot is not None:
         # The rooms on the street front come to face the neighbour behind: their windows need its distance.
         # Turned to a side the owner states, the rooms of either side may come to face a neighbour.
@@ -1918,6 +1953,8 @@ def _street_mirror(building, plot, dwelling, want=None):
             rect[axis] = round(lo + hi - rect[axis] - rect[axis + 2], 4)
             if isinstance(room.get('walls'), list):
                 room['walls'] = [OPPOSITE[s] if s in (street, OPPOSITE[street]) else s for s in room['walls']]
+            if RS.has_shape(room):
+                _mirror_features(room, axis)
     _, rooms, declared = _entrance_rooms(mirrored, dwelling)
     return (mirrored, street) if street in faces(rooms, declared) else None
 
