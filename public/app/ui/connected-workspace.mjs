@@ -644,6 +644,7 @@ function clearViewer() {
   const host=$('cwViewer');if(host){host.replaceChildren();host.hidden=true;delete host.dataset.revision;delete host.dataset.designerModel;}
   if($('cwShow3D'))$('cwShow3D').hidden=false;
   if($('cwShowApproved3D'))$('cwShowApproved3D').hidden=true;
+  if($('cwModelTools'))$('cwModelTools').hidden=true;
 }
 // Final UI/UX audit FU-08: a step is ticked when it is done, not because it comes before the
 // one on screen. ١ has a description sent (a design or a running job), ٢ has a design, ٣ the
@@ -806,7 +807,8 @@ function approvedOffer(){
   if(loaded.state==='APPROVED'){
     const head=history.find(r=>r.revision_id===state.head);
     const newer=head&&head!==loaded&&head.state!=='APPROVED'?' بعدها مسودة أحدث'+(name(head)&&' (النسخة'+name(head)+')')+' لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.':'';
-    return {note:'النسخة'+name(loaded)+' معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.'+newer};
+    // The badge above the steps already says «معتمدة تخطيطيًا»; this line says what to do (owner 2026-12-10).
+    return {note:'اعرض مجسّم النسخة'+name(loaded)+' وأدواته، أو نزّل ملفاتها.'+newer};
   }
   const shown=$('cwViewer')?.dataset.designerModel==='shown'&&$('cwViewer').dataset.revision===state?.revision_id;
   if(shown)return {row:latest,note:'مجسّم المصمم معروض أدناه للعرض والتجوّل. مجسّم ACS لهذه المسودة'+(name(loaded)&&' (النسخة'+name(loaded)+')')+' وملفاتها يُتاحان بعد اعتمادها'+
@@ -844,6 +846,10 @@ function syncApproval() {
   $('cwApprove').disabled=busy||!!pendingJob||!head||!!approvedRow||state?.authority?.can_approve_concept!==true||!$('cwApproveConfirm').checked||(!!grader&&!$('cwGraderAck').checked);
   const approved=!!approvedRow;
   root.querySelectorAll('[data-format]:not([data-format=review]),#cwShow3D,#cwStudioTools').forEach(b=>{b.disabled=busy||!approved;});
+  // Owner 2026-12-10 (IMG_7900): one way into the 3D. «أدوات المجسّم» no longer stands beside
+  // «عرض المجسّم» as a second choice; it is one of the model's tools, under the model once it shows.
+  const tools=$('cwModelTools'),viewer=$('cwViewer');
+  if(tools)tools.hidden=!approved||!viewer||viewer.hidden||viewer.dataset.revision!==state?.revision_id;
   root.querySelector('[data-format=review]').disabled=busy||!loaded||!packet;
   $('cwChatSubmit').disabled=busy||!!pendingJob||!head;
   const chatHint=$('cwChatHint');
@@ -2781,11 +2787,13 @@ function mount(){
   $('cwChatForm').closest('section').before(comparison);
   root.querySelectorAll('[data-option]').forEach(b=>b.addEventListener('click',()=>run(()=>generation(b.dataset.option))));
   root.querySelectorAll('[data-format]').forEach(b=>b.addEventListener('click',()=>run(()=>exportFile(b.dataset.format,false,b.dataset.levels==='all'))));
-  // «أدوات المجسّم» sits under the 3D, above the downloads (owner 2026-12-02).
-  const modelTools=el('div',null,null,'cw-model-tools');
-  const studioTools=el('button','أدوات المجسّم (طبقات، مقطع، شمس وظل…)',modelTools);studioTools.id='cwStudioTools';studioTools.type='button';studioTools.disabled=true;
-  el('p','تفتح مجسّم هذه النسخة في صفحة الأدوات: الطبقات وأعدادها، مقطع المبنى، التشطيبات، ملاحظات المهندس، دراسة الشمس والظل، نظّارة الواقع الافتراضي والتصدير. للعرض فقط: نسختك المحفوظة لا تتغيّر، ولا يُستدعى الذكاء الاصطناعي.',modelTools,'cw-muted');
-  root.querySelector('[data-step-panel="4"] .cw-downloads-title').before(modelTools);
+  // «أدوات المجسّم» (owner 2026-12-02) is reached from the model itself: one button opens the
+  // model with its tools, and the full tools page is the last of them, right under the model
+  // (owner 2026-12-10, IMG_7900: two buttons for one thing were one step too many).
+  const modelTools=el('div',null,null,'cw-model-tools');modelTools.id='cwModelTools';modelTools.hidden=true;
+  const studioTools=el('button','كل أدوات المجسّم',modelTools);studioTools.id='cwStudioTools';studioTools.type='button';studioTools.disabled=true;
+  el('p','الطبقات، مقطع المبنى، الشمس والظل، نظّارة الواقع الافتراضي والتصدير. للعرض فقط: لا تتغيّر نسختك، ولا يُستدعى الذكاء الاصطناعي.',modelTools,'cw-muted');
+  $('cwViewer').after(modelTools);
   studioTools.addEventListener('click',()=>run(openStudioTools));
   // Final a11y audit FX-08: the pressed button hides once the model shows, and the focus fell to
   // the page's top; it goes on to the model (its canvas says which keys move it).

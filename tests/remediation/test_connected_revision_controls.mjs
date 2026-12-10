@@ -101,7 +101,7 @@ function setup(){
   // The approved version on screen: no offer, and it says the newer draft exists.
   test.$('cwRevision').value='R1b';test.context.state.revision_id='R1b';test.context.setBusy(false);
   assert.equal(offer.hidden,true);
-  assert.equal(test.$('cwExportNote').textContent,'النسخة 2 معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها. بعدها مسودة أحدث (النسخة 3) لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.');
+  assert.equal(test.$('cwExportNote').textContent,'اعرض مجسّم النسخة 2 وأدواته، أو نزّل ملفاتها. بعدها مسودة أحدث (النسخة 3) لم تُعتمد بعد؛ ملفاتها ومجسّمها يتاحان بعد اعتمادها.');
   assert.equal(test.$('cwShow3D').disabled,false);
   // An older draft on screen offers the approved version but not «اعتمد المسودة».
   history.splice(0,0,{revision_id:'R0',state:'DRAFT',version:0});
@@ -113,7 +113,7 @@ function setup(){
   const bare=setup();bare.context.state.history[0].state='DRAFT';bare.context.setBusy(false);
   assert.equal(bare.$('cwOpenApproved').hidden,true);assert.equal(bare.$('cwExportNote').textContent,'اعتمد المخطط أولًا لفتح المجسّم وأدواته والتنزيل.');
   bare.context.state.history[1].state='APPROVED';bare.context.setBusy(false);
-  assert.equal(bare.$('cwExportNote').textContent,'النسخة معتمدة تخطيطيًا. اعرض مجسّمها، أو افتح أدواته، أو نزّل ملفاتها.','the approved head keeps its line');
+  assert.equal(bare.$('cwExportNote').textContent,'اعرض مجسّم النسخة وأدواته، أو نزّل ملفاتها.','the approved head keeps its line');
   const click=between("openApproved.addEventListener('click'","resumeReview.addEventListener");
   assert.ok(click.includes('await refresh(id,true);step(4);'),'the button loads that version and stays on step ٤');
   console.log('PASS: step ٤ on a draft names the approved version and opens it in one press; the approved one says a newer draft exists');

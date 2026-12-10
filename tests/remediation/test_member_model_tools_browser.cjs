@@ -9,6 +9,8 @@
 // The tools page calls no server, saves nothing on the device and starts nothing paid;
 // leaving it returns to the same version, unchanged. Engineer notes travel as text to
 // «تعديل بالكتابة», where nothing is sent until the member sends it himself.
+// Since owner 2026-12-10 (IMG_7900) there is one way into the 3D: step ٤ shows «عرض المجسّم»
+// alone, and the tools page is reached from under the model once it is on screen.
 // The workspace routes, store, review and approval are real; the provider and the
 // Managed Agents API are the offline stand-ins of connected_workspace_browser_server.py.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
@@ -144,13 +146,23 @@ async function modelTools(page,press,{kind,phone,name,backend,workspaceActions,e
  assert.equal(before.history.find(v=>v.revision_id===revisionId).state,'APPROVED');
  const approvedModel=JSON.parse(Buffer.from((await workspace(page,{action:'artifact',format:'model',revision_id:revisionId})).data_base64,'base64').toString('utf8'));
  const paidBefore=await stats(backend),storageBefore=await page.evaluate(()=>JSON.stringify(Object.keys(localStorage).sort()));
- // 1. Step ٤ offers the tools beside the 3D and the downloads, where the page does not scroll sideways.
+ // 1. Step ٤ has one way into the 3D (owner 2026-12-10, IMG_7900: «عرض المجسّم» and «أدوات المجسّم»
+ //    side by side were two choices for one thing). «عرض المجسّم» alone opens the model with its
+ //    tools, and the full tools page is the last of them, right under the model, where the page
+ //    does not scroll sideways.
  await press('[data-step="4"]');
+ await page.locator('#cwShow3D').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwStudioTools').isVisible(),false,'no second choice beside «عرض المجسّم»');
+ await shot(page,tag+'-0-one-entry');
+ await press('#cwShow3D');
+ await page.locator('#cwViewer canvas').first().waitFor({state:'visible',timeout:90000});
  const button=page.locator('#cwStudioTools');
  await button.waitFor({state:'visible'});
- assert.equal(await button.textContent(),'أدوات المجسّم (طبقات، مقطع، شمس وظل…)');
+ assert.equal(await page.locator('#cwShow3D').isVisible(),false,'the model is on screen');
+ assert.equal(await page.evaluate(()=>document.getElementById('cwViewer').nextElementSibling?.id),'cwModelTools','the tools page is reached from under the model');
+ assert.equal(await button.textContent(),'كل أدوات المجسّم');
  assert.equal(await button.isEnabled(),true,'an approved version opens its tools');
- assert.match(await page.locator('.cw-model-tools p').textContent(),/للعرض فقط: نسختك المحفوظة لا تتغيّر، ولا يُستدعى الذكاء الاصطناعي/);
+ assert.match(await page.locator('#cwModelTools p').textContent(),/^الطبقات، مقطع المبنى، الشمس والظل.*للعرض فقط: لا تتغيّر نسختك، ولا يُستدعى الذكاء الاصطناعي/);
  assert.equal(await reachable(page,'#cwStudioTools'),'ok');
  assert.equal(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth<=innerWidth),true,'step ٤ fits the screen');
  await shot(page,tag+'-1-step4');
@@ -398,8 +410,9 @@ async function quickCase(page,press,context){
  assert.equal(await page.locator('#cwChat').inputValue(),request,'the notes stay in the box');
  assert.deepEqual(await stats(backend),paid,'and nothing paid started');
  await shot(page,tag+'-7-notes-in-project');
- // Opened again from step ٤, the plain way back lands on step ٤ of the same version.
+ // Opened again from step ٤ (the model first, then its tools), the plain way back lands on step ٤ of the same version.
  await press('[data-step="4"]');
+ await press('#cwShow3D');await page.locator('#cwStudioTools').waitFor({state:'visible',timeout:90000});
  await Promise.all([page.waitForURL(url=>url.searchParams.get('studio')==='1',{timeout:60000}),press('#cwStudioTools')]);
  await page.waitForFunction(()=>document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:90000});
  assert.equal(await page.locator('#noteCount').textContent(),'0','a fresh copy of the approved version: the earlier colour and note stayed on that page');
@@ -411,6 +424,8 @@ async function quickCase(page,press,context){
  await backInTheProject(page,opened,'عدت إلى مشروعك. النسخة '+opened.version+' كما هي');
  assert.equal(await page.locator('[data-step="4"]').getAttribute('aria-current'),'step','back at step ٤');
  assert.equal(await page.locator('#cwStudioTools').isEnabled(),true);
+ assert.equal(await page.locator('#cwStudioTools').isVisible(),false,'back on step ٤: one way into the 3D again');
+ assert.equal(await page.locator('#cwShow3D').isVisible(),true);
  await shot(page,tag+'-8-back');
  // Without a hand-over the address is the ordinary entry: the project, never an empty tools page.
  await page.goto(ORIGIN+'/?studio=1');
