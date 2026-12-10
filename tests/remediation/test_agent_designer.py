@@ -136,7 +136,7 @@ class StartSession(unittest.TestCase):
         self.assertIn("<brief>\nعمارة سكنية ٤ أدوار على أرض ٣٠ في ٢٥ متر\n</brief>", event["description"])
         self.assertEqual(event["rubric"], {"type": "text", "content": D.RUBRIC})
         mounts = sorted(r["mount_path"] for r in self.session["resources"])
-        self.assertEqual(mounts, sorted("/acs_checks/" + n for n in ("README.md",) + D.CHECK_FILES
+        self.assertEqual(mounts, sorted("/acs_checks/" + n for n in ("README.md",) + D.CHECK_FILES + D.CHECK_DATA
                                         + ((D.DRAW_KIT_FILE,) if kit else ())))
 
     def test_the_agent_is_opus_with_sandbox_tools_and_no_web(self):

@@ -736,7 +736,12 @@ def stated_rows(command):
     Every curved or angled shape the brief states («مجلس بواجهة نصف دائرية»، «أرض مثلثة»)
     is a row too (acs_brief_check._shapes), for every building type and a plan read from
     a file alike: ACS draws it with straight walls, and the review says so in a note that
-    does not block approval. A row the page sends for the same words is kept as it is."""
+    does not block approval. A row the page sends for the same words is kept as it is.
+
+    The everyday rooms («مشب»، «مجلس نساء»، «تأسيس مصعد»), counted kinds («مقلطين»، «15
+    فصلاً»، «170 سريرًا») and capacity («يتسع 500 مصلٍ») the brief states are rows here as on
+    the designer's path (acs_brief_check.every_path; the page sends the same rows,
+    brief-program.mjs statedRooms); a plan read from a file is drawn as it is."""
     requirements = stated_size_rows(command)
     brief = command.get("brief")
     if not isinstance(brief, str):
@@ -748,10 +753,16 @@ def stated_rows(command):
     shapes = {BC.plain(str(r.get("label") or "")) for r in requirements
               if isinstance(r, dict) and r.get("metric") == SHAPE_METRIC}
     ids = {r.get("id") for r in requirements if isinstance(r, dict)}
+    span = lambda r: tuple((r.get("source_span") or {}).get(k) for k in ("start", "end")) \
+        if isinstance(r.get("source_span"), dict) else None
+    sent = {(r.get("metric"), r.get("key") or r.get("family"), span(r)) for r in requirements if BC.every_path(r)}
     added = []
     for row in BC.extract(brief, requirements):
         if row.get("metric") == ENTRANCE_METRIC:
             if not entrances or row.get("role") in have:
+                continue
+        elif BC.every_path(row):
+            if command.get("source_id") or (row["metric"], row.get("key") or row.get("family"), span(row)) in sent:
                 continue
         elif row.get("metric") != SHAPE_METRIC or BC.plain(row["label"]) in shapes:
             continue

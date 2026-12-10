@@ -331,7 +331,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
       const p=buildBriefProgram(input());
       for(const r of p.requirements){
         const card=el('div',null,sources,'cw-brief-source');
-        el('strong',requirementLabel(r)+' · '+(r.metric===SIZE_METRIC?sizeText(r)+' م'+(r.basis==='centreline'?'':' صافيًا'):r.metric===ENTRANCE_METRIC||r.metric===SHAPE_METRIC?r.shown:r.expected),card);
+        el('strong',requirementLabel(r)+' · '+(r.metric===SIZE_METRIC?sizeText(r)+' م'+(r.basis==='centreline'?'':' صافيًا'):r.metric===ENTRANCE_METRIC||r.metric===SHAPE_METRIC||r.shown?r.shown:r.expected),card);
         el('p',(r.source_id==='brief:form'?'إدخال منك':r.source==='inferred'?'تفسير للأبعاد يحتاج تأكيدك':'مذكور في الوصف')+' — «'+r.evidence+'»',card);
       }
     }catch(e){if($('cwBrief').value.trim()&&!asked.has(e.metric))items.push(e.message);}

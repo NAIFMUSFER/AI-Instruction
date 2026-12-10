@@ -321,6 +321,15 @@
       "brief_supported": false,
       "checked_by": "acs_brief_check"
     },
+    "stated_capacity": {
+      "unit": "people",
+      "operator": "minimum",
+      "label_ar": "السعة كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "measurement": "not_checked_yet",
+      "not_measured": ["area_per_person"]
+    },
     "stated_none": {
       "unit": "count",
       "operator": "equal",

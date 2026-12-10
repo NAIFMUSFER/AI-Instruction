@@ -69,12 +69,14 @@ export function programTextChecks(program, brief) {
   if (typeof brief !== 'string' || !brief.trim()) return [];
   const levels = program.levels, notes = [], rooms = [];
   levels.forEach((level, i) => level.units.forEach(u => u.rooms.forEach(r => {if (num(r.width_m) && num(r.depth_m)) rooms.push([i, r]);})));
-  for (const row of roomSizes(brief)) {
+  const sized = roomSizes(brief);
+  for (const row of sized) {
     const on = Number.isInteger(row.level) && row.level >= 0 && row.level < levels.length ? row.level : null;
     if (!rooms.some(([i, r]) => (r.role === row.family || r.role === 'other') && (on === null || on === i) && pairMatch([r.width_m, r.depth_m], row.sides)))
       notes.push({code:'BRIEF_SIZE_MISSING', message:'يذكر وصفك «' + row.evidence.trim() + '»، ولا تحمل البطاقة هذا المقاس لغرفة من نوعها. صحّحه قبل التأكيد.'});
   }
-  const pairs = Array.from(plainDigits(brief).matchAll(PAIR), m => [Number(m[1]), Number(m[2])]), seen = new Set();
+  // A size said in words or feet is in the brief as its size row reads it (G-55, G-59).
+  const pairs = [...Array.from(plainDigits(brief).matchAll(PAIR), m => [Number(m[1]), Number(m[2])]), ...sized.map(r => r.sides)], seen = new Set();
   for (const [, r] of rooms) {
     const key = JSON.stringify([r.name, r.width_m, r.depth_m]);
     if (seen.has(key) || pairs.some(p => pairMatch([r.width_m, r.depth_m], p))) continue;
