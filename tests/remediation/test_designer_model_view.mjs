@@ -85,7 +85,7 @@ async function press({error,origin}){
       viewerRoute:async()=>{},designerBuilding:async()=>null,clearViewer:()=>host.replaceChildren(),$:id=>nodes[id]||null,
       api:async body=>body.action==='designer_files'?{files:[{filename:'model.glb',file_id:'f1',size_bytes:10}]}:{data_base64:''},
       designerFile:async()=>({data_base64:''}),designerFileName:()=>'still.png',fileWord:()=>'لقطة',fileProject:()=>'p',bytes64:()=>new Uint8Array(0),
-      showDesignerModel:async()=>()=>{},photoreal:()=>{},showViewerFallback:()=>{},status:text=>said.push(text),
+      showDesignerModel:async()=>()=>{},photoreal:()=>{},showViewerFallback:()=>{},status:text=>said.push(text),scrollMotion:()=>'smooth',
       syncApproval:()=>synced.push(host.dataset.designerModel),
       el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||'',dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=v;}};if(parent)parent.append(n);return n;},
       Promise,Math,Number,Array});
@@ -106,13 +106,19 @@ async function press({error,origin}){
   }
   const earlier=await show({job:'job-1',direct:false,version:3});
   assert.equal(earlier.captions.length,1,'the earlier model is captioned on the viewer');
-  assert.equal(earlier.captions[0].textContent,'مجسّم المصمم من النسخة V3، قبل تعديلاتك، فلا تعكسها.');
+  assert.equal(earlier.captions[0].textContent,'مجسّم المصمم من النسخة 3، قبل تعديلاتك، فلا تعكسها.');
   assert.deepEqual([earlier.captions[0].dataset.modelOrigin,earlier.captions[0].attrs.role],['designer','note']);
-  assert.ok(earlier.said.at(-1).includes('من النسخة V3'),'and the status line says it too');
+  assert.ok(earlier.said.at(-1).includes('من النسخة 3'),'and the status line says it too');
   const unnumbered=await show({job:'job-1',direct:false,version:null});
   assert.equal(unnumbered.captions[0]?.textContent,'مجسّم المصمم من نسخة المصمم الأصلية، قبل تعديلاتك، فلا تعكسها.');
-  assert.equal((await show({job:'job-1',direct:true,version:5})).captions.length,0,'the designer version itself carries no such caption');
-  console.log('PASS: the designer model shown for an edited version is captioned on the viewer with its version');
+  // Audit UX3D-11: the designer's own version is captioned too, for as long as its model is on
+  // screen: shown for viewing only, the approved plan being the reference (not a warning).
+  const own=(await show({job:'job-1',direct:true,version:5})).captions;
+  assert.equal(own.length,1,'the designer version itself is captioned on the viewer');
+  assert.equal(own[0].textContent,'مجسّم المصمم · للعرض فقط؛ المرجع هو المخطط المعتمد.');
+  assert.ok(/\bcw-muted\b/.test(own[0].className)&&!/cw-warning/.test(own[0].className),own[0].className);
+  assert.deepEqual([own[0].dataset.modelOrigin,own[0].attrs.role],['designer','note']);
+  console.log('PASS: the designer model is captioned on the viewer: its own version for viewing only, an edited version with its version');
 }
 
 // Review 2026-12-09: with the designer's model on screen for a draft, step 4 said
@@ -129,9 +135,9 @@ async function press({error,origin}){
   const both=[{revision_id:'R1',version:1,state:'APPROVED'},{revision_id:'R2',version:2,state:'DRAFT'}];
   const shown=offer({viewer:{dataset:{designerModel:'shown',revision:'R2'}},history:both});
   assert.ok(shown.note.startsWith('مجسّم المصمم معروض أدناه'),shown.note);
-  assert.ok(shown.note.includes('V2')&&shown.note.includes('النسخة المعتمدة V1 جاهزة'),shown.note);
+  assert.ok(shown.note.includes('(النسخة 2)')&&shown.note.includes('والنسخة 1 المعتمدة جاهزة'),shown.note);
   assert.ok(!shown.note.includes('مقفلة'),'the note does not call the model on screen locked');
-  assert.equal(shown.button,'افتح النسخة المعتمدة V1');
+  assert.equal(shown.button,'افتح النسخة 1 المعتمدة');
   const alone=offer({viewer:{dataset:{designerModel:'shown',revision:'R2'}},history:[both[1]]});
   assert.ok(alone.note.endsWith('يُتاحان بعد اعتمادها.')&&!alone.button,alone.note);
   const other=offer({viewer:{dataset:{designerModel:'shown',revision:'R9'}},history:both});
@@ -151,7 +157,7 @@ async function press({error,origin}){
     const nodes={cwDesignFiles:node(),cwDesignFileList:node(),cwDesignFilesTitle:node(),cwDesignFilesWhat:node(),cwDesignReimport:node()};
     const ctx=vm.createContext({$:id=>nodes[id]||null,designOrigin:()=>origin,closeReport:()=>{},
       api:async()=>({files:[]}),designNotices:()=>[],fileButtons:()=>{},reimportButton:()=>{},
-      beforeEdits:o=>'من النسخة V'+o.version+'، قبل تعديلاتك.',
+      beforeEdits:o=>'من النسخة '+o.version+'، قبل تعديلاتك.',
       el:(tag,text,parent,cls)=>{const n={tag,textContent:text,className:cls||''};parent?.append(n);return n;}});
     await vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx)({});
     return {title:nodes.cwDesignFilesTitle.textContent,what:nodes.cwDesignFilesWhat.textContent,
@@ -160,9 +166,9 @@ async function press({error,origin}){
   const own=await card({job:'job-1',direct:true,version:1});
   assert.deepEqual(own,{title:'ملفات التصميم',what:'ما سلّمه المصمم لهذه النسخة كما هو',origin:[]});
   const edited=await card({job:'job-1',direct:false,version:1});
-  assert.equal(edited.title,'مخرجات المصمم السابقة · V1');
-  assert.equal(edited.what,'ما سلّمه المصمم للنسخة V1 كما هو، قبل تعديلاتك');
-  assert.deepEqual(edited.origin,['هذه ملفات المصمم من النسخة V1، قبل تعديلاتك.']);
+  assert.equal(edited.title,'مخرجات المصمم السابقة · النسخة 1');
+  assert.equal(edited.what,'ما سلّمه المصمم للنسخة 1 كما هو، قبل تعديلاتك');
+  assert.deepEqual(edited.origin,['هذه ملفات المصمم من النسخة 1، قبل تعديلاتك.']);
   assert.ok(!edited.what.includes('لهذه النسخة'),'an edited version is not told the files are its own');
   const unnumbered=await card({job:'job-1',direct:false,version:null});
   assert.equal(unnumbered.what,'ما سلّمه المصمم لنسخته الأصلية كما هو، قبل تعديلاتك');
@@ -233,14 +239,14 @@ async function press({error,origin}){
 // the heartbeat «مضت 6 دقيقة». The renders are named by what they show, and the
 // minutes are counted in Arabic.
 {
-  const {arabicDigits,floorLabel}=await import('../../public/app/core/plan-labels.mjs');
+  const {floorLabel}=await import('../../public/app/core/plan-labels.mjs');
   const fStart=source.indexOf('const isEngineerFile='),fEnd=source.indexOf('async function renderDesignFiles(',fStart);
   assert.ok(fStart>0&&fEnd>fStart,'the design image names are found');
-  const ctx=vm.createContext({arabicDigits,floorLabel,String,Number});
+  const ctx=vm.createContext({floorLabel,String,Number});
   vm.runInContext(source.slice(fStart,fEnd)+';globalThis.names={designImageName,isEngineerFile,imageRank};',ctx);
   const {designImageName,isEngineerFile}=ctx.names;
   assert.deepEqual(['plan_L0.png','plan_L1.png','plan_B1.png','plan_ROOF.png','view_1.png','view_3.png','variant_plan_L0.png','variant_2.png','section_A.png','elevation_N.png','mystery.png'].map(designImageName),
-    ['مخطط الدور الأرضي (صورة)','مخطط الدور الأول (صورة)','مخطط القبو (صورة)','مخطط السطح (صورة)','منظور ١','منظور ٣','بديل: مخطط الدور الأرضي (صورة)','بديل ٢','مقطع A','الواجهة الشمالية',null]);
+    ['مخطط الدور الأرضي (صورة)','مخطط الدور الأول (صورة)','مخطط القبو (صورة)','مخطط السطح (صورة)','منظور 1','منظور 3','بديل: مخطط الدور الأرضي (صورة)','بديل 2','مقطع A','الواجهة الشمالية',null]);
   assert.deepEqual(['program.json','building.json','report.md','plans.pdf'].map(isEngineerFile),[true,true,false,false],'the JSON files are for the engineer view');
   // The minutes' Arabic agreement has one source, minutesText (test_designer_progress_words.mjs).
   assert.ok(source.includes('export function minutesText(')&&!source.includes('function minutesPassed('),'one minutes helper');
@@ -366,9 +372,9 @@ async function press({error,origin}){
   const task='تصميم ACS Designer · task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0';
   const designed={head:'R2',history:[{revision_id:'R1',version:1,note:'توليد سريع',state:'DRAFT'},
     {revision_id:'R2',version:2,note:task,parent_id:'R1',state:'DRAFT'}]};
-  assert.equal(ctx.done(designed),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة V2. راجعها واعتمدها في «المراجعة».');
+  assert.equal(ctx.done(designed),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ في النسخة 2. راجعها واعتمدها في «المراجعة».');
   const approved={head:'R2',history:[designed.history[0],{...designed.history[1],state:'APPROVED'}]};
-  assert.equal(ctx.done(approved),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة V2. النسخة معتمدة.');
+  assert.equal(ctx.done(approved),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ في النسخة 2. النسخة معتمدة.');
   const edited={head:'R3',history:[...designed.history,{revision_id:'R3',version:3,note:'تعديل',parent_id:'R2',state:'DRAFT'}]};
   assert.equal(ctx.done(edited),null,'after an edit or another generation, step ٢ is a new step');
   assert.equal(ctx.done({head:'R1',history:designed.history.slice(0,1)}),null,'a quick design keeps step ٢ as it was');
@@ -383,7 +389,7 @@ async function press({error,origin}){
 // building.json is the designer's own version (its files, its model), said as a
 // re-import at step ٢. The page's own DESIGN_NOTE is read from its source.
 {
-  assert.ok(source.includes("import {DESIGN_NOTE,designDoneText,designOrigin,refusedByServer,transientPoll} from './design-status.mjs';"),
+  assert.ok(source.includes("import {DESIGN_NOTE,WHEN,dayText,designDoneText,designOrigin,modelRefusal,refusedByServer,scrollMotion,transientPoll} from './design-status.mjs';"),
     'the page uses the same DESIGN_NOTE');
   const ctx={f:{designOrigin,designDoneText}};
   const J='6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0';
@@ -393,7 +399,7 @@ async function press({error,origin}){
   assert.deepEqual(ctx.f.designOrigin({revision_id:'R3',history}),{job:J,direct:true,version:3},
     'the re-imported version is the design itself, its files and model current');
   assert.deepEqual(ctx.f.designOrigin({revision_id:'R2',history}),{job:J,direct:false,version:1});
-  assert.equal(ctx.f.designDoneText({head:'R3',history}),'أُعيد استيراد التصميم الكامل وحُفظ كنسخة V3. راجعها واعتمدها في «المراجعة».');
+  assert.equal(ctx.f.designDoneText({head:'R3',history}),'أُعيد استيراد التصميم الكامل وحُفظ في النسخة 3. راجعها واعتمدها في «المراجعة».');
   assert.equal(DESIGN_NOTE.exec('تصميم ACS Designer · reimport:'+J),null,'only the server\'s own wording');
   // The button: shown only when the server says the design's building.json is kept, confirmed
   // with the later edits listed, sent with the ids it listed, opening the new version in review.

@@ -756,7 +756,9 @@ function buildLayers(){const wrap=document.getElementById('layers');wrap.innerHT
     col.oninput=()=>{r.color=col.value;r.meshes.forEach(m=>{m.material.color.set(col.value);if(l==='DOOR'){surfaceTextures?.release(m.material);m.material.map=null;}m.material.needsUpdate=true;});};
     const nm=document.createElement('span');nm.className='nm';nm.textContent=layerName(l);
     cb.setAttribute('aria-label','إظهار طبقة '+nm.textContent);col.setAttribute('aria-label','لون طبقة '+nm.textContent);
-    row.append(cb,col,nm);
+    // Audit A11Y-10: the 15 px switch answers a press anywhere in a 24×24 area (app.css .lay-hit).
+    const hit=document.createElement('label');hit.className='lay-hit';hit.append(cb);
+    row.append(hit,col,nm);
     // A member's model tools run on the guest workspace too (window.ACS.guest with memberStudio).
     if(!window.ACS?.guest||window.ACS?.memberStudio){const ct=document.createElement('span');ct.className='ct';ct.textContent=r.meshes.length;row.append(ct);}
     wrap.appendChild(row);});}

@@ -251,7 +251,9 @@ export function createPlotRules(root, {storageKey, issueNames, scopeNames}) {
     show() {
       const more = section.closest?.('details'); if (more) more.open = true;
       $('cwPlotParking')?.focus?.();
-      section.scrollIntoView?.({block:'start', behavior:'smooth'});
+      // Audit V-05: no smooth scroll for a reader who asked for reduced motion (as design-status.scrollMotion;
+      // this module is evaluated before that one, so it does not import it).
+      section.scrollIntoView?.({block:'start', behavior:globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth'});
     },
     draw(projection, summary, add) {
       for (const shape of overlay(summary, projection?.level_index)) add(shape.tag, shape.attrs);

@@ -38,7 +38,7 @@ function jobSetup({state={head:'R1',revision_id:'R1'},refreshTo=null,card=false}
   const context=vm.createContext({$,pendingJob:'J1',pollTimer:null,state,packet:null,progressState:null,
     stopProgress(){},clearTimeout(){},setTimeout(){},progressPhase(){},setBusy(){},schedulePoll(){},clearOfBanner(){},journey(){return false;},projectId:null,
     hideToast:()=>toasts.push('hidden'),FAILED_WHAT:{chat_edit:'لم يكتمل التعديل بالكتابة',design:'لم يكتمل التصميم',generate:'لم يكتمل التوليد السريع'},
-    UNCHANGED_TITLE:'لم يتغيّر المخطط بطلبك الأخير',PROPOSED_TITLE:'مقاس مقترح بانتظار موافقتك',matchMedia:()=>({matches:true}),GEOMETRY_NEXT:'الخطوة التالية: اطلب تغييرًا واحدًا في كل مرة.',
+    UNCHANGED_TITLE:'لم يتغيّر المخطط بطلبك الأخير',PROPOSED_TITLE:'مقاس مقترح بانتظار موافقتك',matchMedia:()=>({matches:true}),scrollMotion:()=>'auto',GEOMETRY_NEXT:'الخطوة التالية: اطلب تغييرًا واحدًا في كل مرة.',
     renderLastFailure:job=>failures.push(job),jobKey:()=>'job',localStorage:{removeItem(){},setItem(){}},
     status:(text,error,opts)=>statuses.push([error?'error':'info',text,opts]),showComparison(){},hideChoice(){},showChoice(){},listGenerated:async()=>{},
     designNotices:()=>[],api:async()=>{throw new Error('no request expected');}});
@@ -87,7 +87,7 @@ await check("P-7: the latest version is reopened, not a stale job's",async()=>{
   await t.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:0,choice:null,kind:'design'});
   ok(JSON.stringify(t.refreshes)===JSON.stringify(['R2',null]),'then the latest version is opened: '+JSON.stringify(t.refreshes));
   ok(t.context.state.revision_id==='R4','the head is on screen');
-  ok(t.statuses.at(-1)[1].startsWith('فتحنا آخر نسخة من مشروعك (V4)')&&!t.statuses.at(-1)[1].includes('اكتمل'),t.statuses.at(-1)[1]);
+  ok(t.statuses.at(-1)[1].startsWith('فتحنا آخر نسخة من مشروعك (النسخة 4)')&&!t.statuses.at(-1)[1].includes('اكتمل'),t.statuses.at(-1)[1]);
   const fresh=jobSetup();
   await fresh.context.handleJob({id:'J1',state:'SUCCEEDED',revision_id:'R2',reference_revision_id:'R1',provider_calls:1,choice:null});
   ok(JSON.stringify(fresh.refreshes)===JSON.stringify(['R2']),'a job that made the latest version opens it once');
@@ -225,7 +225,7 @@ await check('round 4 (L3-14): a fresh failure is said once, in its card, with no
   await quiet.context.handleJob({id:'J1',kind:'chat_edit',state:'FAILED',error_code:'CHAT_EDIT_NO_CHANGE',outcome:'unclear',provider_calls:1,choice:null,error_message:'لم يتغيّر المخطط.'});
   ok(quiet.statuses.at(-1)[0]==='info'&&quiet.statuses.at(-1)[1].startsWith('لم يتغيّر المخطط بطلبك الأخير؛'),quiet.statuses.at(-1)[1]);
   const step2=slice("planUpload.step2(uploaded);step(2,{record:true});status(","catch(err){safeError(err);}");
-  ok(step2.includes(",false,{toast:false})"),'step 2 says «اختر تصميمًا» in its line, not in a banner over the first option: '+step2);
+  ok(step2.includes(",false,{toast:false})"),'step 2 says «اختر بديلًا» in its line, not in a banner over the first option: '+step2);
 });
 await check('round 4 (L4-2, L4-3): the card says what to do after an unclear reply or a failed geometry check',async()=>{
   const c=card();

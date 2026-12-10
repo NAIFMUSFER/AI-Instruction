@@ -97,7 +97,7 @@ def load(data):
     if is_dwg(data):
         raise _rejected("DWG_NOT_SUPPORTED", DWG_MESSAGE, "dwg payload")
     if len(data) > MAX_BYTES:
-        raise _rejected("DXF_TOO_LARGE", "ملف DXF أكبر من 5 ميجابايت. احذف منه الطبقات غير اللازمة (الأثاث، التشجير، "
+        raise _rejected("DXF_TOO_LARGE", "ملف DXF أكبر من 5 ميغابايت. احذف منه الطبقات غير اللازمة (الأثاث، التشجير، "
                         "التهشير) واحفظه من جديد، أو اطبعه PDF، ثم ارفعه.", "dxf bytes %d" % len(data))
     import acs_upload_security as U
     binary = data.startswith(b"AutoCAD Binary DXF")

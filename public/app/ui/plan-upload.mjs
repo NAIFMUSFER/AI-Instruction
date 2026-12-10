@@ -102,7 +102,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
   function node(tag,text,parent){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n;}
   const section=node('section');section.className='cw-source';section.id='cwSource';
   section.innerHTML=`<label for="cwStartMode">كيف تبدأ؟</label><select id="cwStartMode"><option value="describe">أصف مشروعي</option><option value="upload">عندي مخطط جاهز أرفعه</option></select>
-  <div id="cwUploadPanel" hidden><p id="cwPlotNote" class="cw-muted">في وضع رفع المخطط ننقل مخططك كما رسمته، لذلك أخفينا قسم الأرض والارتدادات والمواقف. عرض الأرض وعمقها يبقيان للمقياس.</p><p class="cw-muted">صورة أو PDF أو ملف أوتوكاد DXF حتى 5 ميجابايت. نصغّر الصور الكبيرة ونحذف بيانات الكاميرا والموقع على جهازك قبل الرفع. ملف DWG احفظه أولًا بصيغة DXF أو PDF من أوتوكاد.</p>
+  <div id="cwUploadPanel" hidden><p id="cwPlotNote" class="cw-muted">في وضع رفع المخطط ننقل مخططك كما رسمته، لذلك أخفينا قسم الأرض والارتدادات والمواقف. عرض الأرض وعمقها يبقيان للمقياس.</p><p class="cw-muted">صورة أو PDF أو ملف أوتوكاد DXF حتى 5 ميغابايت. نصغّر الصور الكبيرة ونحذف بيانات الكاميرا والموقع على جهازك قبل الرفع. ملف DWG احفظه أولًا بصيغة DXF أو PDF من أوتوكاد.</p>
   <label for="cwPlanFile">ملف المخطط</label><input id="cwPlanFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.dxf,.dwg,application/pdf,image/png,image/jpeg,image/webp,image/vnd.dxf,application/dxf,image/vnd.dwg" data-mutate>
   <div id="cwPdfPagePanel" hidden><label id="cwPdfPageLabel" for="cwPdfPage">الصفحة المطلوب استخدامها</label><select id="cwPdfPage" data-mutate></select></div>
   <img id="cwSourcePreview" alt="معاينة صفحة المخطط المختارة" hidden><p id="cwDxfUnits" class="cw-muted" hidden></p>
@@ -204,14 +204,14 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     const magic=new Uint8Array(await file.slice(0,12).arrayBuffer());
     if(isDwg(file.name,magic))throw new Error(UNUSABLE+DWG_MESSAGE);
     if(isDxf(file.name,new TextDecoder('latin1').decode(await file.slice(0,512).arrayBuffer()))){
-      if(file.size>MAX)throw new Error(UNUSABLE+'ملف DXF أكبر من 5 ميجابايت. احذف منه الطبقات غير اللازمة (الأثاث، التشجير، التهشير) واحفظه من جديد، أو اطبعه PDF، ثم ارفعه.');
+      if(file.size>MAX)throw new Error(UNUSABLE+'ملف DXF أكبر من 5 ميغابايت. احذف منه الطبقات غير اللازمة (الأثاث، التشجير، التهشير) واحفظه من جديد، أو اطبعه PDF، ثم ارفعه.');
       dxfData=base64(new Uint8Array(await file.arrayBuffer()));if(current!==epoch)return;
       // A DXF knows its own size: «من ملف DXF نفسه» is the scale unless the owner picked another.
       const scale=$('cwSourceScale');scale.querySelector('option[value="file"]').hidden=false;if(!scale.value)scale.value='file';$('cwScaleKnown').hidden=scale.value!=='known';
       await drawPart(1);persist();return;
     }
     const isPdf=String.fromCharCode(...magic.subarray(0,5))==='%PDF-';
-    if(file.size>(isPdf?MAX:LIMITS.image))throw new Error(isPdf?'اختر ملف PDF لا يتجاوز 5 ميجابايت.':'اختر صورة لا تتجاوز 25 ميجابايت؛ نصغّرها إلى 5 ميجابايت قبل الرفع.');
+    if(file.size>(isPdf?MAX:LIMITS.image))throw new Error(isPdf?'اختر ملف PDF لا يتجاوز 5 ميغابايت.':'اختر صورة لا تتجاوز 25 ميغابايت؛ نصغّرها إلى 5 ميغابايت قبل الرفع.');
     if(isPdf){
       const pdfjs=await import('/vendor/pdfjs@4.10.38/pdf.min.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/vendor/pdfjs@4.10.38/pdf.worker.min.mjs';
       const loading=pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false});
@@ -258,7 +258,7 @@ export function createPlanUpload(root,{storageKey,onError,onOk=()=>{},ownerText=
     try{
       let out=png?await blob('image/png'):null;
       for(const q of [.9,.82,.72,.6]){if(out&&out.size<=MAX)break;out=await blob('image/jpeg',q);}
-      if(!out||out.size>MAX)throw new Error('تعذّر تصغير الصورة إلى 5 ميجابايت. صدّرها بدقة أقل ثم أعد الرفع.');
+      if(!out||out.size>MAX)throw new Error('تعذّر تصغير الصورة إلى 5 ميغابايت. صدّرها بدقة أقل ثم أعد الرفع.');
       const name=out.type==='image/jpeg'?source.name.replace(/\.(png|webp|jpe?g)$/i,'')+'.jpg':source.name;
       return new File([out],name,{type:out.type});
     }finally{canvas.width=canvas.height=0;}

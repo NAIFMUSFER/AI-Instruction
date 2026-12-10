@@ -43,12 +43,12 @@ export function decodeBase64(text){
 
 function glbFromDocument(document, revisionId, receipt) {
   const marker=document.extras?.acs_plan_baseline;
-  if(marker?.revision_id!==revisionId || (receipt && ['revision_id','model_hash','content_hash','source_map_hash','provenance_hash'].some(key=>marker[key]!==receipt[key])))throw new Error('ملف 3D لا يطابق النسخة المختارة.');
-  if(document.buffers?.length!==1||document.images?.length||document.extensionsRequired?.length)throw new Error('تركيب ملف 3D غير مدعوم في العارض.');
+  if(marker?.revision_id!==revisionId || (receipt && ['revision_id','model_hash','content_hash','source_map_hash','provenance_hash'].some(key=>marker[key]!==receipt[key])))throw new Error('ملف المجسّم لا يطابق النسخة المختارة.');
+  if(document.buffers?.length!==1||document.images?.length||document.extensionsRequired?.length)throw new Error('تركيب ملف المجسّم غير مدعوم في العارض.');
   const buffer=document.buffers[0], prefix='data:application/octet-stream;base64,';
-  if(typeof buffer.uri!=='string'||!buffer.uri.startsWith(prefix))throw new Error('ملف 3D يجب أن يحتوي بياناته كاملة.');
+  if(typeof buffer.uri!=='string'||!buffer.uri.startsWith(prefix))throw new Error('ملف المجسّم يجب أن يحتوي بياناته كاملة.');
   const raw=decodeBase64(buffer.uri.slice(prefix.length));
-  if(raw.length!==buffer.byteLength||raw.length>24*1024*1024)throw new Error('حجم بيانات 3D غير صالح.');
+  if(raw.length!==buffer.byteLength||raw.length>24*1024*1024)throw new Error('حجم بيانات المجسّم غير صالح.');
   delete buffer.uri;
   const json=new TextEncoder().encode(JSON.stringify(document)), jsonSize=(json.length+3)&~3, binSize=(raw.length+3)&~3;
   const out=new Uint8Array(12+8+jsonSize+8+binSize), view=new DataView(out.buffer);
@@ -750,7 +750,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // The loader is the same on every device, so the message names the file, not the device.
   let gltf;
   try{gltf=await glbReader().parseAsync(buffer,'');}
-  catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف 3D لهذه النسخة.'),{code:'MODEL_UNREADABLE',cause});}
+  catch(cause){throw Object.assign(new Error('تعذّرت قراءة ملف المجسّم لهذه النسخة.'),{code:'MODEL_UNREADABLE',cause});}
   if(!current()){releaseObject(gltf.scene);return()=>{};}
   const scene=new THREE.Scene();scene.background=new THREE.Color('#dce5e9');scene.add(gltf.scene);
   const bounds=new THREE.Box3().setFromObject(gltf.scene);
@@ -992,7 +992,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   }
   let renderer;
   try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:false});}
-  catch(error){releaseObject(scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك متابعة المخطط ثنائي الأبعاد والحفظ والتصدير.');}
+  catch(error){releaseObject(scene);throw new Error('عرض المجسّم غير متاح في هذا المتصفح. يمكنك متابعة المخطط ثنائي الأبعاد والحفظ والتصدير.');}
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');
   const rendererName=String(debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):'unavailable'),software=/swiftshader|llvmpipe|software|microsoft basic render/i.test(rendererName);
   // Device tier (render/realism.mjs): resolution, shadow map, AO and water motion.
@@ -1149,7 +1149,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   // Presets are one row of chips (it scrolls sideways on a phone) so the model keeps the screen.
   const presets=element('div',null,toolbar,'av-presets');presets.setAttribute('role','group');presets.setAttribute('aria-label','زاوية العرض');
   const buttons={};for(const [name,label]of Object.entries(VIEW_LABELS)){const button=element('button',label,presets);button.type='button';button.dataset.view=name;buttons[name]=button;}
-  const floorLabel=element('label','الدور المعروض',toolbar);const floors=element('select',null,floorLabel);floors.setAttribute('aria-label','الدور المعروض في 3D');
+  const floorLabel=element('label','الدور المعروض',toolbar);const floors=element('select',null,floorLabel);floors.setAttribute('aria-label','الدور المعروض في المجسّم');
   const all=element('option','جميع الأدوار',floors);all.value='all';
   // Launch test 2026-12-06 (L3-16): a warehouse roofed at three heights listed «السطح»
   // three times. Several roofs are each named by what they cover (roofName).
@@ -1184,11 +1184,11 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   const phone=globalThis.matchMedia?.('(max-width: 600px)')?.matches===true;
   const labelButton=element('button','أسماء الفراغات',moreBody);labelButton.type='button';labelButton.setAttribute('aria-pressed',String(!phone));
   const detailButton=element('button','تفاصيل الفتحات',moreBody);detailButton.type='button';detailButton.setAttribute('aria-pressed','true');
-  const roofButton=element('button',roofLevels.size?'السطح':'سقف افتراضي',moreBody);roofButton.type='button';roofButton.setAttribute('aria-pressed',String(roofLevels.size>0));roofButton.disabled=!roofPieces&&!roofLevels.size;
+  const roofButton=element('button',roofLevels.size?'السطح':'سطح افتراضي',moreBody);roofButton.type='button';roofButton.setAttribute('aria-pressed',String(roofLevels.size>0));roofButton.disabled=!roofPieces&&!roofLevels.size;
   const sunLabel=element('label','الشمس',moreBody),sunRange=element('input',null,sunLabel);sunRange.type='range';sunRange.min='6';sunRange.max='18';sunRange.step='0.5';sunRange.value=String(sunHour);sunRange.setAttribute('aria-label','موضع الشمس للعرض، من الصباح إلى المساء');
   const badge=element('div',null,stage,'av-badge');element('strong','النسخة المعتمدة',badge);
   const finishNote=element('span',walls.available?'تشطيب جدران افتراضي':'ألوان الملف المصدر',badge);
-  const roofNote=element('span','السقف غير موجود في الملف المعتمد',badge,'av-roof-note');
+  const roofNote=element('span','السطح غير موجود في الملف المعتمد',badge,'av-roof-note');
   roofNote.hidden=Boolean(roofLevels.size||kinds.has('ROOF'));
   const inspector=element('div',null,stage,'av-inspector');inspector.setAttribute('role','status');inspector.setAttribute('aria-live','polite');inspector.hidden=true;
   // Launch round 4 (room tap): a tap on a room opens its card (createRoomCard), over the element's
@@ -1223,7 +1223,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
   refineText();
   if(walls.available)element('p','«تشطيب معماري افتراضي» يُطبَّق على الجدران التي لم تُحدَّد خامتها؛ اختر «ألوان الملف المصدر» لرؤية الألوان الأصلية.',disclosure);
   if(roofLevels.size)element('p','السطح جزء من النسخة المعتمدة وغير مشغول؛ الحواجز الظاهرة هي الموجودة في الملف فقط.',disclosure);
-  else if(!kinds.has('ROOF'))element('p','هذا الملف لا يحتوي سقفًا علويًا. «سقف افتراضي» بلاطة للعرض فقط ولا تدخل في النسخة أو التصدير.',disclosure);
+  else if(!kinds.has('ROOF'))element('p','هذا الملف لا يحتوي سطحًا علويًا. «سطح افتراضي» بلاطة للعرض فقط ولا تدخل في النسخة أو التصدير.',disclosure);
   const evidence=element('output','',disclosure);evidence.dir='ltr';evidence.hidden=globalThis.document?.getElementById('cwEngineerIds')?.checked!==true; // engineer view only
   // Short room names anchored to the approved rooms. Names come from the review
   // packet when supplied, otherwise from the artifact's own room identifiers.
@@ -1397,7 +1397,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     p.assumedRoofShown=detailObjects.some(item=>item.group==='roof'&&item.object.visible);
     p.visibleRoofMeshCount=meshes.filter(mesh=>mesh.visible&&roofLevels.has(mesh.userData.acsViewerIdentity.level)).length;
     p.roofShown=p.assumedRoofShown||p.visibleRoofMeshCount>0;
-    if(!roofNote.hidden)roofNote.textContent=p.assumedRoofShown?'سقف افتراضي للعرض فقط':'السقف غير موجود في الملف المعتمد';
+    if(!roofNote.hidden)roofNote.textContent=p.assumedRoofShown?'سطح افتراضي للعرض فقط':'السطح غير موجود في الملف المعتمد';
     stageShown();renderer.shadowMap.needsUpdate=true;
   }
   // The way in (wayIn above): of the entrance storey's door meshes, the outside door
@@ -1592,7 +1592,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     telemetry.presentation.assumedRoofShown=detailObjects.some(item=>item.group==='roof'&&item.object.visible);
     telemetry.presentation.visibleRoofMeshCount=meshes.filter(mesh=>mesh.visible&&roofLevels.has(mesh.userData.acsViewerIdentity.level)).length;
     telemetry.presentation.roofShown=telemetry.presentation.assumedRoofShown||telemetry.presentation.visibleRoofMeshCount>0;
-    if(!roofNote.hidden)roofNote.textContent=telemetry.presentation.assumedRoofShown?'سقف افتراضي للعرض فقط':'السقف غير موجود في الملف المعتمد';
+    if(!roofNote.hidden)roofNote.textContent=telemetry.presentation.assumedRoofShown?'سطح افتراضي للعرض فقط':'السطح غير موجود في الملف المعتمد';
     if(selectionBox)selectionBox.visible=selected?.visible!==false;
   }
   function preset(name,smooth=true){
@@ -1790,7 +1790,7 @@ export async function showApprovedGLTF(container, bytes, revisionId, options={})
     canvas.removeEventListener('pointerdown',pointerDown);taps.destroy();roomCard.dispose();canvas.removeEventListener('keydown',keydown);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);
     still?.dispose();ao?.dispose();ao=null;surfaces.dispose();releaseObject(scene);Object.values(detailMaterials).forEach(material=>material.dispose());unitBox.dispose();sky.dispose();scene.background=null;scene.environment=null;sun.shadow.map?.dispose();renderer.renderLists.dispose();renderer.dispose();renderer.forceContextLoss();shell.remove();if(container.acsViewer===telemetry){delete container.acsViewer;delete container.acsStill;}
   }
-  const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('فُقد سياق الرسوم. المخطط ثنائي الأبعاد متاح؛ استخدم إعادة محاولة 3D لاستعادة العرض.');};
+  const contextLost=event=>{event.preventDefault();lost=true;stopMotion();dispose();options.onFailure?.('فُقد سياق الرسوم. المخطط ثنائي الأبعاد متاح؛ اضغط «إعادة محاولة عرض المجسّم» لاستعادة العرض.');};
   const contextRestored=()=>{lost=false;resize();};canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('webglcontextrestored',contextRestored);
   if(!current()){dispose();return()=>{};}
   container.replaceChildren(shell);observer.observe(stage);resize();preset('exterior',false);useAO(tier.ao);
@@ -2126,7 +2126,7 @@ export async function showDesignerModel(container, bytes, options={}) {
   let renderer;
   // alpha: an AR session shows the camera behind the model.
   try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:false});}
-  catch(error){releaseObject(gltf.scene);throw new Error('العرض ثلاثي الأبعاد غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
+  catch(error){releaseObject(gltf.scene);throw new Error('عرض المجسّم غير متاح في هذا المتصفح. يمكنك تنزيل ملف المجسّم من ملفات التصميم.');}
   // Realism (presentation only, see render/realism.mjs): a device tier, a sky and
   // its image-based light, the Riyadh afternoon sun, and PBR surfaces by part name.
   const software=softwareRenderer(renderer);

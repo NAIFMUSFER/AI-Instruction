@@ -46,7 +46,7 @@ const settle=page=>page.waitForFunction(()=>document.querySelector('#cwViewer')?
     assert.equal(baseline.meshCount,decoded.meshes.length);assert.equal(baseline.triangleCount,decoded.meshes.reduce((sum,m)=>sum+m.indices.length/3,0));
     assert.equal(await page.evaluate(()=>document.querySelector('#designWorkspace').scrollWidth>innerWidth),false,'controls must fit the viewport');
     const hardware=await page.evaluate(()=>{const gl=document.querySelector('#cwViewer canvas').getContext('webgl2'),ext=gl.getExtension('WEBGL_debug_renderer_info');return{browser:navigator.userAgent,cpuLogicalCores:navigator.hardwareConcurrency,webglRenderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'unavailable',physicalDevice:'unavailable; desktop browser viewport emulation'};});
-    const floor=page.locator('select[aria-label="الدور المعروض في 3D"]'),views=[];
+    const floor=page.locator('select[aria-label="الدور المعروض في المجسّم"]'),views=[];
     for(const name of ['exterior','aerial','street','interior','cutaway','detail']){
       const floorValue=['aerial','interior','cutaway','detail'].includes(name)?'0':'all';
       await floor.selectOption(floorValue);await settle(page);

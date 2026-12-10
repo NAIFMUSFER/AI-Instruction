@@ -71,7 +71,7 @@ const lost=Object.assign(new Error('تعذّر الاتصال. تحقق من ا�
   console.log('PASS: returning to the page asks at once, and two checks never overlap');
 }
 {
-  assert.ok(source.includes("document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pollNow();});"),'shown again');
+  assert.ok(source.includes("document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'){hiddenAt=Date.now();return;}pollNow();"),'shown again');
   assert.ok(source.includes("window.addEventListener('pageshow',event=>{if(event.persisted)pollNow();});"),'back from the page cache');
   assert.ok(source.includes("window.addEventListener('online',pollNow);"),'back online');
   assert.ok(source.includes('  schedulePoll(4000);\n}'),'a running job is followed through the same scheduler');

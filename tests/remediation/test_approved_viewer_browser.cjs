@@ -45,8 +45,8 @@ const overlapping=rows=>rows.filter((a,i)=>rows.some((b,j)=>j>i&&a.left<b.right&
   const evidenceText=await page.locator('.av-evidence').textContent(),canonicalRoof=!!fixture.canonical_roof;assert.ok(evidenceText.includes('ليست دراسة شمسية'));
   // Canonical roof level: approved geometry, no assumed roof. No roof in the artifact: a disclosed, removable assumption.
   assert.equal(baseline.presentation.roofSource,canonicalRoof?'artifact':'assumed');assert.equal(baseline.presentation.roofInArtifact,canonicalRoof);
-  assert.equal(baseline.presentation.roofPieces>0,!canonicalRoof);assert.ok(evidenceText.includes(canonicalRoof?'جزء من النسخة المعتمدة':'سقف افتراضي'));assert.equal(evidenceText.includes('لا يحتوي سقفًا'),!canonicalRoof);
-  if(canonicalRoof)assert.ok(await page.locator('select[aria-label="الدور المعروض في 3D"] option',{hasText:'السطح'}).count()===1,'the roof level is named, not numbered as a storey');
+  assert.equal(baseline.presentation.roofPieces>0,!canonicalRoof);assert.ok(evidenceText.includes(canonicalRoof?'جزء من النسخة المعتمدة':'سطح افتراضي'));assert.equal(evidenceText.includes('لا يحتوي سطحًا'),!canonicalRoof);
+  if(canonicalRoof)assert.ok(await page.locator('select[aria-label="الدور المعروض في المجسّم"] option',{hasText:'السطح'}).count()===1,'the roof level is named, not numbered as a storey');
   const hardware=await page.evaluate(()=>{const gl=document.querySelector('#cwViewer canvas').getContext('webgl2');const ext=gl.getExtension('WEBGL_debug_renderer_info');return{browser:navigator.userAgent,cpuLogicalCores:navigator.hardwareConcurrency,webglVendor:ext?gl.getParameter(ext.UNMASKED_VENDOR_WEBGL):'unavailable',webglRenderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'unavailable',physicalDevice:'not available; desktop automation viewport'}});
   const views=[];
   for(const name of ['exterior','aerial','street','interior','cutaway','detail']){
@@ -93,7 +93,7 @@ const overlapping=rows=>rows.filter((a,i)=>rows.some((b,j)=>j>i&&a.left<b.right&
   }
   // Assumed roof can be removed; sun control re-renders once; the tour stops on any view choice.
   await page.locator('[data-view="exterior"]').click();await page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation);
-  const roofToggle=page.getByRole('button',{name:fixture.canonical_roof?'السطح':'سقف افتراضي',exact:true});await roofToggle.click();assert.equal(await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect().presentation.roofShown),!canonicalRoof);
+  const roofToggle=page.getByRole('button',{name:fixture.canonical_roof?'السطح':'سطح افتراضي',exact:true});await roofToggle.click();assert.equal(await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect().presentation.roofShown),!canonicalRoof);
   // The roof taken off, the top storey is named again; put back, the names go (L3-16). The room
   // picked in the detail view keeps its own name throughout.
   if(viewport.width>=600){const top=String(Math.max(...(await page.evaluate(()=>[...document.querySelectorAll('#cwViewer .av-label')].map(node=>Number(node.dataset.level)))))),off=(await visibleLabels(page)).filter(row=>!row.selected);assert.equal(off.length===0,!canonicalRoof,'names follow the roof: '+off.length);if(canonicalRoof)assert.ok(off.every(row=>row.level===top),'the top storey is named with the roof off: '+JSON.stringify([top,off.map(row=>row.level)]));}
@@ -111,7 +111,7 @@ const overlapping=rows=>rows.filter((a,i)=>rows.some((b,j)=>j>i&&a.left<b.right&
   await page.locator('[data-view="aerial"]').click();assert.equal(await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect().presentation.tour),false,'choosing a view ends the tour');await page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation);
   assert.equal((await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect())).meshCount,baseline.meshCount,'toggles never change approved meshes');
   if(fixture.kind==='residential'){
-   const floorSelector=page.locator('select[aria-label="الدور المعروض في 3D"]'),roofIndex=await floorSelector.locator('option').filter({hasText:/^السطح$/}).getAttribute('value');assert.ok(roofIndex,'canonical roof is explicitly selectable');
+   const floorSelector=page.locator('select[aria-label="الدور المعروض في المجسّم"]'),roofIndex=await floorSelector.locator('option').filter({hasText:/^السطح$/}).getAttribute('value');assert.ok(roofIndex,'canonical roof is explicitly selectable');
    for(const name of ['aerial','cutaway']){
     await page.locator('[data-view="'+name+'"]').click();await floorSelector.selectOption(roofIndex);await page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation);
     const selectedRoof=await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect());assert.ok(selectedRoof.presentation.visibleRoofMeshCount>0,'selected roof has actual visible geometry in '+name);assert.equal(selectedRoof.presentation.roofShown,true);assert.equal(selectedRoof.modelHash,fixture.model_hash);assert.equal(selectedRoof.meshCount,baseline.meshCount);
@@ -119,9 +119,9 @@ const overlapping=rows=>rows.filter((a,i)=>rows.some((b,j)=>j>i&&a.left<b.right&
    await page.getByRole('button',{name:'إعادة الضبط',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation);assert.equal(await floorSelector.inputValue(),'all');
    await page.locator('[data-view="aerial"]').click();await page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation);
    const allFloors=await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect());assert.equal(allFloors.presentation.visibleRoofMeshCount,0,'default all-floor aerial view hides the roof again');assert.equal(allFloors.presentation.roofShown,false);assert.equal(allFloors.modelHash,fixture.model_hash);assert.equal(allFloors.meshCount,baseline.meshCount);
-   await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption('1');const after=await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect());assert.ok(after.visibleMeshCount<baseline.meshCount&&after.visibleMeshCount>0,'floor isolation preserves selected physical level');
+   await page.locator('select[aria-label="الدور المعروض في المجسّم"]').selectOption('1');const after=await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect());assert.ok(after.visibleMeshCount<baseline.meshCount&&after.visibleMeshCount>0,'floor isolation preserves selected physical level');
    // A chosen floor names its own rooms, also below the top storey.
-   for(const floor of ['0','1']){await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption(floor);await page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation);const floorNames=await visibleLabels(page);assert.ok(floorNames.length>0&&floorNames.every(row=>row.level===floor),'floor '+floor+' names its own rooms');assert.equal((await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect())).presentation.labelLevel,Number(floor));}
+   for(const floor of ['0','1']){await page.locator('select[aria-label="الدور المعروض في المجسّم"]').selectOption(floor);await page.waitForFunction(()=>!document.querySelector('#cwViewer').acsViewer.activeAnimation);const floorNames=await visibleLabels(page);assert.ok(floorNames.length>0&&floorNames.every(row=>row.level===floor),'floor '+floor+' names its own rooms');assert.equal((await page.evaluate(()=>document.querySelector('#cwViewer').acsViewer.inspect())).presentation.labelLevel,Number(floor));}
   }
   // Measure continuous input through the shipping keyboard/orbit handler. Every
   // timestamp is an actual RAF callback with a changed camera and rendered frame.

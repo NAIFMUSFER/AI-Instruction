@@ -134,7 +134,7 @@ async function examples(page,width){
   return {page:document.querySelector('#designWorkspace').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth,
    inside:chips.every(r=>r.left>=group.left-1&&r.right<=group.right+1),tappable:chips.every(r=>r.height>=44),
    rows:new Set(chips.map(r=>Math.round(r.top))).size,height:Math.round(group.height)};});
- assert.deepEqual(await shown(),['عمارة بشقتين في كل دور','فيلا بمسبح وحديقة','مستودع أغذية بأرصفة تحميل','مجمع عيادات صغير','مبنى مكاتب','معرض مع مستودع خلفي','المزيد من الأمثلة (٧)','اكتب وصفك بنفسك']);
+ assert.deepEqual(await shown(),['عمارة بشقتين في كل دور','فيلا بمسبح وحديقة','مستودع أغذية بأرصفة تحميل','مجمع عيادات صغير','مبنى مكاتب','معرض مع مستودع خلفي','المزيد من الأمثلة (7)','اكتب وصفك بنفسك']);
  assert.equal(await more.getAttribute('aria-expanded'),'false');
  const folded=await layout();
  assert.deepEqual([folded.page,folded.inside,folded.tappable],[true,true,true],'the examples fit '+width+' px with 44 px targets: '+JSON.stringify(folded));
@@ -293,7 +293,7 @@ async function journey(page,width,actions){
  assert.equal(await page.locator('#cwPaidConfirmTitle').textContent(),'بدء التصميم الكامل؟');
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
  // Launch test 2026-12-02: the dialog said «١٥ إلى ٣٠» and the progress card «15 إلى 30»; one digit style now.
- for(const part of ['15 إلى 30 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص','يُرسل وصفك إلى Anthropic'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
+ for(const part of ['20 إلى 37 دقيقة','مجاني في الفترة التجريبية','ليست للتنفيذ أو الترخيص','يُرسل وصفك إلى Anthropic'])assert.ok(dialogText.includes(part),'the confirmation states «'+part+'»: '+dialogText);
  assert.doesNotMatch(dialogText,/[٠-٩]/,'one digit style in the confirmation: '+dialogText);
  assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
@@ -328,13 +328,14 @@ async function journey(page,width,actions){
  await phaseIs(page,'REVIEW');
  assert.equal(await page.locator('#cwJobPhase').textContent(),'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين');
  await delay(2500);   // past the next one-second tick of the elapsed clock
- assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم، والمعتاد 15 إلى 30 دقيقة\./,'the designer\'s working minutes stay shown between polls');
- // Live 2026-11-29: at 40 minutes the card still promised «١٥ إلى ٣٠ دقيقة». Past
- // 30 it says the design is taking longer than usual and is still working.
+ assert.match(await page.locator('#cwJobHeartbeat').textContent(),/مضت 15 دقيقة من عمل المصمم، والمعتاد 20 إلى 37 دقيقة\./,'the designer\'s working minutes stay shown between polls');
+ // Live 2026-11-29: at 40 minutes the card still promised «١٥ إلى ٣٠ دقيقة». Past the
+ // usual time (37 minutes, acs_agent_designer.USUAL_MINUTES) it says the design is taking
+ // longer than usual and is still working.
  await designer('long');
- await page.waitForFunction(()=>/مضت 35 دقيقة من عمل المصمم\. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة\./
+ await page.waitForFunction(()=>/مضت 40 دقيقة من عمل المصمم\. يستغرق هذا التصميم أطول من المعتاد؛ ما زال يعمل ويمكنك المغادرة والعودة\./
   .test(document.querySelector('#cwJobHeartbeat')?.textContent||''),null,{timeout:30000});
- assert.ok(!(await page.locator('#cwJobHeartbeat').textContent()).includes('15 إلى 30'),'no longer the usual time once past it');
+ assert.ok(!(await page.locator('#cwJobHeartbeat').textContent()).includes('20 إلى 37'),'no longer the usual time once past it');
  const phases=(await page.evaluate(()=>window.__phases)).filter(p=>['SUBMITTING','UNDERSTANDING','LAYOUT','REVIEW'].includes(p));
  assert.deepEqual(phases,['SUBMITTING','UNDERSTANDING','LAYOUT','REVIEW'],'progress phases in order');
  // 4. A reload during the run keeps following the same job. At 1280 px the page's
@@ -377,7 +378,7 @@ async function journey(page,width,actions){
  // QA 2026-11-29: «صورة view_1», «صورة plan_L0», «نموذج المبنى JSON». The renders are
  // named by what they show (plans first), and the JSON is for the engineer view.
  assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),
-  ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع ١','منظور ١','بديل: مخطط الدور الأرضي (صورة)']);
+  ['المخططات PDF','المجسم GLB','عرض المجسّم هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع 1','منظور 1','بديل: مخطط الدور الأرضي (صورة)']);
  // Round 5 (2026-12-07): the report names «ملف المبنى», «برنامج الطلب» and «ملف الفحوص»; the
  // card offers the ones delivered under «ملفات للمهندس», by the same names, closed for the owner.
  const data=page.locator('#cwDesignFileList details.cw-design-data');
@@ -387,7 +388,7 @@ async function journey(page,width,actions){
  assert.ok(!/[A-Za-z]/.test(await data.textContent()),'in plain Arabic: '+await data.textContent());
  // Launch test 2026-12-06 (L3-15): two sets of files (these, and the approved ones of step ٤) and
  // nothing said which is the reference. This one says the approved set is.
- assert.equal(await page.locator('#cwDesignFilesRef').textContent(),'المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة ٤، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.');
+ assert.equal(await page.locator('#cwDesignFilesRef').textContent(),'المرجع بعد الاعتماد هو ملفات «المخطط المعتمد» في الخطوة 4، لأنها تُرسم من النسخة التي راجعتها واعتمدتها نفسها.');
  if(width===393&&SHOTS){
   await page.locator('#cwDesignFiles').scrollIntoViewIfNeeded();
   fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwDesignFiles').screenshot({path:path.join(SHOTS,'design-files-393.png')});
@@ -457,7 +458,7 @@ async function journey(page,width,actions){
  assert.equal(approved.history.find(v=>v.revision_id===approved.head)?.state,'APPROVED');
  assert.equal(approved.head,view.head,'approval keeps the imported version');
  // Step ٤ says its files are the reference, and what the designer's files of step ٣ are (L3-15).
- assert.equal(await page.locator('#cwDownloadsRef').textContent(),'هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها. أما «ملفات التصميم» في الخطوة ٣ فهي ما سلّمه المصمم كما هو، للاطلاع.');
+ assert.equal(await page.locator('#cwDownloadsRef').textContent(),'هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها. أما «ملفات التصميم» في الخطوة 3 فهي ما سلّمه المصمم كما هو، للاطلاع.');
  const built=actions.filter(action=>action==='artifact').length;
  await page.locator('#cwShow3D').click();
  await page.locator('#cwViewer canvas').waitFor({state:'visible',timeout:45000});
@@ -544,7 +545,7 @@ async function refusals(page){
  const time=()=>page.locator('#cwDesigner .cw-designer-time').textContent();
  await designer('per_account',{value:1000});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.equal(await time(),'مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number; paid after the trial (owner 2026-12-09)');
+ assert.equal(await time(),'مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number; paid after the trial (owner 2026-12-09)');
  await page.locator('#cwDesignFull').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
  const open=await page.locator('#cwPaidConfirmText').textContent();
  assert.ok(open.includes('وهو مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا')&&!open.includes('لكل حساب'),'nor in the confirmation, which says the design is paid after the trial: '+open);
@@ -557,11 +558,11 @@ async function refusals(page){
  await designer('limit_since',{value:'24h'});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
  assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: تصميم كامل واحد لكل حساب يوميًا.'),'one a day is told as one: '+await time());
- await refused('one a day','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد ٢٤ ساعة من تصميمك.');
+ await refused('one a day','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميم كامل واحد يوميًا في الفترة التجريبية المجانية. يمكنك التصميم من جديد بعد 24 ساعة من تصميمك.');
  await designer('limit_since',{value:null});
  await designer('per_account',{value:5});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: ٥ تصاميم كاملة لكل حساب.'),await time());
+ assert.ok((await time()).startsWith('مجاني في الفترة التجريبية: 5 تصاميم كاملة لكل حساب.'),await time());
  // Another account's spend fills the day's cap for every account but the owner's
  // and QA's (listed accounts are neither held to it nor counted in it).
  await designer('per_account',{value:99});

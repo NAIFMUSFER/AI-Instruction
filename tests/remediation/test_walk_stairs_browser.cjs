@@ -98,7 +98,7 @@ function noWallCrossed(samples,boxes,what){
     const rest=()=>page.waitForFunction(()=>{const w=document.querySelector('#cwViewer').acsViewer.inspect().walk;return w.active&&!w.moving;},null,{timeout:60000});
     const samples=[];
     // The owner's way into the stair room: choose a tread, «داخلي», then «تجوّل».
-    await page.locator('select[aria-label="الدور المعروض في 3D"]').selectOption('0');await settle();
+    await page.locator('select[aria-label="الدور المعروض في المجسّم"]').selectOption('0');await settle();
     await page.locator('[data-view="aerial"]').click();await settle();
     const screen=async(state,point,walking)=>{
       const [x,y,z]=await page.evaluate(async({state,point,walking})=>{const THREE=await import('three'),camera=new THREE.PerspectiveCamera(state.fov,state.aspect,.05,5000);camera.position.fromArray(state.camera);

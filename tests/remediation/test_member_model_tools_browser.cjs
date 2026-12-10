@@ -173,7 +173,7 @@ async function modelTools(page,press,{kind,phone,name,backend,workspaceActions,e
  }));
  assert.equal(identity.member,true);
  assert.equal(identity.name,name,'the project\'s own name');
- assert.equal(identity.version,'النسخة V'+version+' المعتمدة · للعرض فقط');
+ assert.equal(identity.version,'النسخة '+version+' المعتمدة · للعرض فقط');
  assert.equal(identity.back,'العودة إلى مشروعي');
  assert.deepEqual(identity.tabs,['النموذج','العرض'],'the model and display tabs, no description tab');
  assert.deepEqual(Object.entries(identity.shown).filter(([,on])=>on).map(([id])=>id),[],'no visitor-only or local-save control is shown');
@@ -289,7 +289,7 @@ async function backInTheProject(page,{before,revisionId,version},message){
  await page.waitForURL(url=>url.pathname==='/'&&!url.searchParams.has('studio'),{timeout:60000});
  await statusHas(page,message,60000);
  assert.equal(await page.locator('#cwRevision').inputValue(),revisionId,'the same version is on screen');
- assert.equal(await page.locator('#cwVersionBadge').textContent(),'V'+version+' · معتمدة');
+ assert.equal(await page.locator('#cwVersionBadge').textContent(),'النسخة '+version+' · معتمدة');
  const after=await workspace(page,{action:'state'});
  assert.equal(after.head,before.head);assert.deepEqual(after.history,before.history,'the version and its history are unchanged');
  assert.equal(after.review_packet.payload_sha256,before.review_packet.payload_sha256,'the same model, to the hash');
@@ -406,9 +406,9 @@ async function quickCase(page,press,context){
  // A reload keeps the tools on the same version (this tab holds what was handed over).
  await page.reload();
  await page.waitForFunction(()=>document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:90000});
- assert.equal(await page.locator('#guestSaveStatus').textContent(),'النسخة V'+opened.version+' المعتمدة · للعرض فقط');
+ assert.equal(await page.locator('#guestSaveStatus').textContent(),'النسخة '+opened.version+' المعتمدة · للعرض فقط');
  await press('#memberBack');
- await backInTheProject(page,opened,'عدت إلى مشروعك. النسخة V'+opened.version+' كما هي');
+ await backInTheProject(page,opened,'عدت إلى مشروعك. النسخة '+opened.version+' كما هي');
  assert.equal(await page.locator('[data-step="4"]').getAttribute('aria-current'),'step','back at step ٤');
  assert.equal(await page.locator('#cwStudioTools').isEnabled(),true);
  await shot(page,tag+'-8-back');
@@ -433,7 +433,7 @@ async function designerCase(page,press,context){
  await shot(page,tag+'-6-plan');
  await page.evaluate(()=>document.getElementById('guestPlanDialog').close());
  await press('#memberBack');
- await backInTheProject(page,opened,'عدت إلى مشروعك. النسخة V'+opened.version+' كما هي');
+ await backInTheProject(page,opened,'عدت إلى مشروعك. النسخة '+opened.version+' كما هي');
  assert.equal(await page.locator('[data-step="4"]').getAttribute('aria-current'),'step');
  console.log('PASS member model tools on an approved ACS Designer design at '+context.width+'px: the villa\'s own layers, section, sun, exports, Arabic room names, back on the same unchanged version');
 }

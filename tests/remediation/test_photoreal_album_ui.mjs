@@ -16,8 +16,8 @@ for(const name of ['videoLabel','videoSources','frontToPool','showVideo'])assert
 assert.deepEqual(ALBUM_VIEWS.map(([name])=>name),['front','rear','pool','aerial','living','entrance'],'the server\'s order (ALBUM_VIEWS)');
 assert.deepEqual(Object.keys(VIEW_NAMES),ALBUM_VIEWS.map(([name])=>name));
 for(const [name,label] of ALBUM_VIEWS)assert.equal(VIEW_NAMES[name],label,'one Arabic name per view: '+name);
-assert.equal(money(.48),'٠٫٤٨ دولار');assert.equal(money(.08),'٠٫٠٨ دولار');assert.equal(money(0.7),'٠٫٧٠ دولار');assert.equal(money('x'),'');
-console.log('PASS: the album label, no video tour, the six views in the server\'s order and the prices in Arabic digits');
+assert.equal(money(.48),'0.48 دولار');assert.equal(money(.08),'0.08 دولار');assert.equal(money(0.7),'0.70 دولار');assert.equal(money('x'),'');
+console.log('PASS: the album label, no video tour, the six views in the server\'s order and the prices in the page\'s digits (audit AR-07)');
 
 // ── the six cameras ────────────────────────────────────────────────────────
 const v=(x,y,z)=>new THREE.Vector3(x,y,z),box=(a,b)=>new THREE.Box3(v(...a),v(...b));
@@ -150,7 +150,7 @@ assert.equal(viewLabel('pool',true),'المسبح والفناء');assert.equal(
 assert.equal(viewLabel('pool',null),'المسبح والفناء','an album of another version keeps the stored name');
 assert.equal(viewLabel('front',false),'الواجهة الأمامية');
 assert.deepEqual([0,1,2,3,5,6,10,11,12,99,100,103].map(photoCount),
-  ['٠ صورة','١ صورة','صورتان','٣ صور','٥ صور','٦ صور','١٠ صور','١١ صورة','١٢ صورة','٩٩ صورة','١٠٠ صورة','١٠٣ صور']);
+  ['0 صورة','1 صورة','صورتان','3 صور','5 صور','6 صور','10 صور','11 صورة','12 صورة','99 صورة','100 صورة','103 صور']);
 const P='4da55472-ee95-4870-a370-12e1e4839ac6';
 const album6=ALBUM_VIEWS.map(([name],i)=>({id:'a'+i,kind:'album_item',album_id:'A',album_index:i,view_name:name,lighting:'day',created_at:'2026-11-30T21:25:4'+i+'.497128+00:00'}));
 const names=album6.map(r=>renderFileName(r,P,false));
@@ -179,7 +179,7 @@ for(const blocked of [/\.style\s*\.\s*cssText\s*=/,/setAttribute\(\s*['"]style['
 assert.equal((source.match(/el\('figcaption',CAPTION,figure,'pr-caption'\)/g)||[]).length,2,'the caption on the image and on every album slide');
 assert.ok(source.includes("'تنزيل الكل'")&&source.includes("'تنزيل هذه الصورة'")&&!source.includes("'تنزيل الفيديو'"));
 assert.ok(!/el\('video'|<video|createElement\('video'/.test(source),'no video player');
-assert.ok(source.includes("'التكلفة التقريبية: نحو '+money(prices.album)+' (٦ × '+money(prices.image)+').'"),'the album\'s cost before it starts');
+assert.ok(source.includes("'التكلفة التقريبية: نحو '+money(prices.album)+' (6 × '+money(prices.image)+').'"),'the album\'s cost before it starts');
 assert.ok(!/فيديو|جولة|لجولة|prDuration|prSource|pr-pair|من الواجهة إلى المسبح/.test(source),'no tour wording, durations, start images or end frame');
 // Live bug 2026-11-30: the bitmap was closed before its height was read.
 const captioned=source.slice(source.indexOf('export async function captioned('),source.indexOf('// Inside the open dialog'));

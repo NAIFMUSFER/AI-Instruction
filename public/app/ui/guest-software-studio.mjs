@@ -79,7 +79,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       </div></section>
     <p id="guestSaveStatus" role="status">جارٍ فتح المسودة…</p>
     <dialog id="guestRevisionDialog" aria-labelledby="guestRevisionTitle">
-      <form id="guestRevisionForm" novalidate><h2 id="guestRevisionTitle">تعديل التصميم</h2><label for="guestRevisionText">وش تبي تغيّر في العمارة؟</label>
+      <form id="guestRevisionForm" novalidate><h2 id="guestRevisionTitle">تعديل التصميم</h2><label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
       <textarea id="guestRevisionText" required rows="3" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
       <p id="guestRevisionError" role="alert" hidden></p>
       <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button> <button id="guestCancelRevision" type="button">الاحتفاظ بالتصميم الحالي</button></div></form>

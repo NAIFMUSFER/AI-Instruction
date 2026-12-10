@@ -84,7 +84,7 @@ await check('the live refusal says what is short and the one choice to make, in 
   assert.equal(reason, 'المواقف المطلوبة 9 (1.5 لكل شقة × 6 شقق) ولا يتسع الارتداد الأمامي إلا لـ6. قلّل «عدد المواقف» إلى 6، أو اختر في «مكان المواقف» «تحت المبنى» أو «في قبو».');
   assert.equal(reason.split(/[.؟!]\s/).length, 2, 'two sentences');
   assert.ok(reason.split(/\s+/).length <= 30, reason.split(/\s+/).length + ' words');
-  for (const part of [reason, 'لم يُرسل أي طلب إلى الذكاء الاصطناعي', 'الخطوة ١'])
+  for (const part of [reason, 'لم يُرسل أي طلب إلى الذكاء الاصطناعي', 'الخطوة 1'])
     assert.ok(message.includes(part), part + ' in ' + message);
   assert.ok(!message.includes('01') && !/[A-Z]{3,}/.test(message), 'no «01», no raw code');
   // Step 01 shows the requirement against the capacity whether it fits or not.
@@ -238,7 +238,7 @@ await check('a refusal carries the reference the server logged it under (audit B
     await other.context.generation('A');
     assert.ok(!other.t.statuses.at(-1)[1].includes('رقم المرجع'), 'no reference for ' + JSON.stringify(odd));
   }
-  assert.ok(source.includes("status(withReference(friendly[e?.code]||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true);"), 'every other error the page shows carries it too');
+  assert.ok(source.includes("status(withReference(friendly[e?.code]||modelRefusal(e?.code,e?.format)||ownerMessage(e?.code,e?.message,'تعذّر إكمال العملية. حاول مجددًا.'),e),true);"), 'every other error the page shows carries it too');
 });
 
 await check('a loss after sending (no answer, or a 5xx) keeps the recovery flow on the same job', async () => {

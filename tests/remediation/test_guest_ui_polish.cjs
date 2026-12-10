@@ -80,6 +80,24 @@ async function run(){
    }
    const snapshot=await page.locator('#layers').ariaSnapshot();
    assert.doesNotMatch(snapshot,/- checkbox \[checked\]\s*$/m,'no unnamed checkbox remains');
+   // Audit A11Y-10: with a mouse too, each switch and colour answers in at least 24 × 24 px.
+   const targets=await page.locator('#layers .lay').evaluateAll(rows=>rows.map(row=>{
+    const box=row.querySelector('input[type=checkbox]'),area=n=>{const r=n.getBoundingClientRect();return [r.width,r.height];};
+    return {name:row.querySelector('.nm').textContent.trim(),box:area(box.closest('label')||box),colour:area(row.querySelector('input[type=color]'))};}));
+   for(const row of targets)for(const part of ['box','colour'])
+    assert.ok(row[part][0]>=23.5&&row[part][1]>=23.5,width+': the '+part+' of '+row.name+' is '+row[part].join(' × '));
+   // On a mouse the 15 px box sits in its 24 px label: a press beside it, in the label, switches it.
+   const first=page.locator('#layers .lay').first(),box=first.locator('input[type=checkbox]');
+   await first.scrollIntoViewIfNeeded();
+   const corner=await first.evaluate(row=>{const box=row.querySelector('input[type=checkbox]'),r=box.closest('label').getBoundingClientRect(),inner=box.getBoundingClientRect();
+    const x=r.left+1,y=r.top+1;return {x,y,outside:x<inner.left||y<inner.top,hit:document.elementFromPoint(x,y)===box.closest('label')};});
+   if(width>=1024)assert.ok(corner.outside,'on a desktop the box is smaller than its area: '+JSON.stringify(corner));
+   if(corner.outside){
+    assert.ok(corner.hit,'the corner of the area is the box\'s label: '+JSON.stringify(corner));
+    const was=await box.isChecked();
+    await page.mouse.click(corner.x,corner.y);assert.equal(await box.isChecked(),!was,width+': a press beside the box switches it');
+    await page.mouse.click(corner.x,corner.y);assert.equal(await box.isChecked(),was);
+   }
    passed++;
 
    // 3 · the roof control's label stays inside its button.

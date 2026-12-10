@@ -51,7 +51,7 @@ async function openGuestWorkspace() {
           <p id="guestStagingNote" hidden>الأثاث والتشطيبات المعروضة للتوضيح فقط: ليست من التصميم ولا تدخل في ملفاته.</p>
           <button id="guestNight" type="button" aria-pressed="false" hidden>المنظر ليلاً</button>
           <button id="guestFloors" type="button">الأدوار والطبقات</button>
-          <a id="guestNativeSample" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون" hidden><img src="/guest-plans/apartment-20x25-preview.jpg" width="62" height="44" alt=""></a>
+          <a id="guestNativeSample" class="guest-native-sample" rel="ar" href="/guest-plans/apartment-20x25.usdz" aria-label="فتح مجسّم المثال على الآيفون" hidden><img src="/guest-plans/apartment-20x25-thumb.jpg" width="62" height="44" loading="lazy" decoding="async" alt=""></a>
           <button id="guestExport" type="button">تنزيل ملف المشروع</button>
           <a id="guestSignin" href="/?signin=1">تسجيل الدخول</a>
         </div>
@@ -84,7 +84,7 @@ async function openGuestWorkspace() {
       <form id="guestRevisionForm" novalidate>
         <h2 id="guestRevisionTitle">تعديل التصميم</h2>
         <p id="guestRevisionFacts"></p>
-        <label for="guestRevisionText">وش تبي تغيّر في العمارة؟</label>
+        <label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
         <textarea id="guestRevisionText" rows="3" required placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
         <p id="guestRevisionError" role="alert" hidden></p>
         <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button>
@@ -873,7 +873,7 @@ async function openGuestWorkspace() {
 // and «دخول»; the description tab, the local-save block and the device's projects are
 // not offered (styles/guest-workspace.css, body.acs-member-studio).
 function openMemberStudio(member, ui) {
-  const version = 'V' + member.version, name = member.project_name || 'مشروعي';
+  const version = member.version, name = member.project_name || 'مشروعي';
   // The way back first: it is there whatever happens to the model below.
   const leave = () => { location.replace('/'); };
   const back = document.createElement('button');

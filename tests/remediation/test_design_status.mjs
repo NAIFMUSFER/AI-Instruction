@@ -3,7 +3,7 @@
 // page and here, so these checks run the shipped functions themselves instead of
 // cutting them out of connected-workspace.mjs's source text. Offline, no browser.
 import assert from 'node:assert/strict';
-import {DESIGN_NOTE,designDoneText,designOrigin,refusedByServer,transientPoll} from '../../public/app/ui/design-status.mjs';
+import {DESIGN_NOTE,WHEN,dayText,designDoneText,designOrigin,modelRefusal,refusedByServer,scrollMotion,transientPoll} from '../../public/app/ui/design-status.mjs';
 
 let passed=0;
 const check=(name,body)=>{body();passed++;console.log('PASS: '+name);};
@@ -41,9 +41,52 @@ check('a version finds the designer run behind it, through edits and restores, a
 check('step ٢ says a finished design only while it is the latest version', () => {
   const history=[{revision_id:'R1',version:1,note:'تصميم ACS Designer · task:'+J,state:'APPROVED'},
     {revision_id:'R2',version:2,parent_id:'R1',note:'تعديل',state:'DRAFT'}];
-  assert.equal(designDoneText({head:'R1',history}),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة V1. النسخة معتمدة.');
+  assert.equal(designDoneText({head:'R1',history}),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ في النسخة 1. النسخة معتمدة.');
   assert.equal(designDoneText({head:'R2',history}),null);
   assert.equal(designDoneText({head:null,history}),null);
+});
+
+check('a version is named «النسخة n», never «V n» (audit AR-12)', () => {
+  const history=[{revision_id:'R1',note:'تصميم ACS Designer · task:'+J,state:'DRAFT'}];
+  assert.equal(designDoneText({head:'R1',history}),'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة. راجعها واعتمدها في «المراجعة».','no number known: no number said');
+});
+
+check('dates in Western digits, whatever the browser\'s default for «ar» (audit AR-07/VB-12)', () => {
+  const at='2026-11-27T10:05:00Z';
+  assert.equal(dayText(at),new Date(at).toLocaleString('ar-u-nu-latn',{day:'numeric',month:'long'}));
+  assert.match(dayText(at),/^27 /);
+  assert.match(dayText(at,WHEN),/\d{1,2}:05/);
+  for(const text of [dayText(at),dayText(at,WHEN)])assert.doesNotMatch(text,/[٠-٩]/,text);
+  for(const odd of [null,undefined,'',42,'not a date'])assert.equal(dayText(odd),'',String(odd));
+});
+
+check('a scroll the page asks for honours reduced motion (audit V-05)', () => {
+  const saved=globalThis.matchMedia;
+  try{
+    globalThis.matchMedia=query=>({matches:query==='(prefers-reduced-motion: reduce)'});
+    assert.equal(scrollMotion(),'auto');
+    globalThis.matchMedia=()=>({matches:false});
+    assert.equal(scrollMotion(),'smooth');
+    delete globalThis.matchMedia;
+    assert.equal(scrollMotion(),'smooth','no matchMedia: as before');
+  }finally{if(saved)globalThis.matchMedia=saved;}
+});
+
+check('a PDF, DXF or floor picture refused for the model\'s values names that file (audit UXAD-13)', () => {
+  const codes=['DOWNSTREAM_GEOMETRY_NOT_SPECIFIED','DOWNSTREAM_PROVENANCE_NOT_SPECIFIED','DOWNSTREAM_GEOMETRY_INVALID'];
+  for(const [format,words] of [['pdf','ملف PDF'],['dxf','ملف DXF'],['svg','صورة الدور'],['ifc','ملف IFC']])
+    for(const code of codes){
+      const text=modelRefusal(code,format);
+      assert.ok(text.includes(words),format+' '+code+': '+text);
+      assert.ok(!/3D|يحتاجها المجسّم|إعداد المجسّم|يُبنى منها/.test(text),format+' '+code+' does not speak of the 3D model: '+text);
+    }
+  assert.ok(modelRefusal('DOWNSTREAM_GEOMETRY_NOT_SPECIFIED','pdf').endsWith('ثم اعتمدها ونزّل ملف PDF.'));
+  for(const format of ['gltf',undefined]){
+    for(const code of codes)assert.ok(modelRefusal(code,format).includes('المجسّم'),String(format)+' '+code);
+    assert.ok(modelRefusal('DOWNSTREAM_GEOMETRY_NOT_SPECIFIED',format).endsWith('ثم اعتمدها واعرض المجسّم.'));
+  }
+  assert.ok(!modelRefusal('DOWNSTREAM_GEOMETRY_INVALID').includes('3D'),'the 3D view in Arabic too');
+  assert.equal(modelRefusal('STALE_REVISION','pdf'),null,'other refusals keep their own words');
 });
 
 console.log('DESIGN STATUS: '+passed+' passed, 0 failed');

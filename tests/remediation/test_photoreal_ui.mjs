@@ -32,16 +32,18 @@ console.log('PASS: errors are the server\'s Arabic message or a plain Arabic one
 
 // The renders left today say the server's own number (per_day), never a fixed five;
 // with no count from the server (exempt, or a limit of 100 a day or more) nothing is said.
-assert.equal(leftToday(5,5),' متبقٍّ لك اليوم: ٥ من ٥.');
-assert.equal(leftToday(7,10),' متبقٍّ لك اليوم: ٧ من ١٠.');
-assert.equal(leftToday(0,5),' استخدمت صور اليوم كلها (٥)؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمها.');
-assert.equal(leftToday(0,1),' استخدمت صورتك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة منها.');
-assert.equal(leftToday(0,2),' استخدمت صورتيك اليوم؛ تتاح صورة جديدة بعد ٢٤ ساعة من أقدمهما.');
+// Audit AR-07/VB-12: in the page's Western digits, as the rest of the workspace.
+assert.equal(leftToday(5,5),' متبقٍّ لك اليوم: 5 من 5.');
+assert.equal(leftToday(7,10),' متبقٍّ لك اليوم: 7 من 10.');
+assert.equal(leftToday(0,5),' استخدمت صور اليوم كلها (5)؛ تتاح صورة جديدة بعد 24 ساعة من أقدمها.');
+assert.equal(leftToday(0,1),' استخدمت صورتك اليوم؛ تتاح صورة جديدة بعد 24 ساعة منها.');
+assert.equal(leftToday(0,2),' استخدمت صورتيك اليوم؛ تتاح صورة جديدة بعد 24 ساعة من أقدمهما.');
 for(const [remaining,perDay] of [[null,1000],[null,5],[undefined,null],[-1,5]])assert.equal(leftToday(remaining,perDay),'',remaining+' of '+perDay);
-assert.ok(!source.includes('من ٥')&&!source.includes('الخمس'),'no fixed five left in the page');
+assert.ok(!source.includes('من ٥')&&!source.includes('من 5')&&!source.includes('الخمس'),'no fixed five left in the page');
+assert.ok(!/[٠-٩]/.test(source.replace(/\/\/.*$/gm,'')),'no Arabic-Indic digit left in what the page says');
 assert.ok(source.includes("const left=unlimited?'':leftToday(remaining,perDay);")&&source.includes('perDay=count(data.per_day);albumsPerDay=count(data.albums_per_day);'),
   'the note reads the number the list sends');
-assert.ok(!source.includes('من ٢')&&source.includes("(albumsPerDay?' من '+arabicNumber(albumsPerDay):'')"),
+assert.ok(!source.includes('من ٢')&&source.includes("(albumsPerDay?' من '+String(albumsPerDay):'')"),
   'the album dialog says its own number too');
 assert.ok(!/videos?Per|videos?Left|videos_(?:per_day|remaining)/.test(source),'no video tour count: the tour is not offered (owner 2026-12-01)');
 console.log('PASS: the renders left today use the server\'s per_day, and nothing is said with no practical limit');
@@ -142,7 +144,7 @@ console.log('PASS: the privacy page names fal.ai and what is sent to it');
   assert.match(albumLine.textContent,/فلم تُنزَّل/);
   await album.find('pr-save-all').press();
   assert.deepEqual(await saved(),['CAPTIONED'],'«تنزيل الكل» saves only the pictures with their band');
-  assert.equal(albumLine.textContent,'لم تُنزَّل ١ من الصور: تعذّر وضع عبارة «صورة تخيلية للعرض» عليها. حاول مرة أخرى.');
+  assert.equal(albumLine.textContent,'لم تُنزَّل 1 من الصور: تعذّر وضع عبارة «صورة تخيلية للعرض» عليها. حاول مرة أخرى.');
   assert.equal(album.find('pr-save-all').disabled,false);
   refuse=new Set();downloads.length=0;
   await album.find('pr-save-all').press();
