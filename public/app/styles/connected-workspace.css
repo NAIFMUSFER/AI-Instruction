@@ -479,10 +479,42 @@ body.acs-connected > :not(#designWorkspace):not(#login):not(script):not(link):no
 #designWorkspace .cw-final > p{margin-bottom:10px}
 #designWorkspace #cwShow3D{width:100%;max-width:420px;min-height:52px}
 #designWorkspace #cwOpenApproved{width:100%;max-width:420px;min-height:52px;margin-bottom:12px}
-/* «أدوات المجسّم»: the visitor's model tools on this approved version (owner 2026-12-02). */
-#designWorkspace .cw-model-tools{margin-top:14px}
-#designWorkspace #cwStudioTools{width:100%;max-width:420px;min-height:52px;border-color:var(--cw-accent);color:var(--cw-accent);font-weight:700}
-#designWorkspace .cw-model-tools p{margin:8px 0 0;max-width:640px;font-size:14.5px}
+/* «أدوات المجسّم» under the model (ui/model-tools.mjs, owner 2026-12-10): a row of tabs, one
+   section open; on a phone four tabs a row, every control 44 px high, nothing wider than the card. */
+#designWorkspace .mt-panel{padding:10px;background:var(--cw-surface);color:var(--cw-text);border-top:1px solid var(--cw-line);min-width:0}
+#designWorkspace .mt-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:0 0 8px}
+#designWorkspace .mt-head h3{margin:0;font-size:16px}
+#designWorkspace .mt-note,#designWorkspace .mt-muted,#designWorkspace .mt-muted p{margin:0;font-size:13px;color:var(--cw-muted)}
+#designWorkspace .mt-tabs{display:flex;flex-wrap:wrap;gap:6px}
+#designWorkspace .mt-tabs button{flex:1 0 auto;min-height:44px;padding:6px 10px;font-size:14px}
+#designWorkspace .mt-tabs button[aria-selected=true]{background:var(--cw-accent-soft);border-color:var(--cw-accent);font-weight:700}
+#designWorkspace .mt-section{display:grid;gap:8px;padding-top:10px;min-width:0;overflow-wrap:anywhere}
+#designWorkspace .mt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+#designWorkspace .mt-check{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;padding:4px 10px;border:1px solid var(--cw-line);border-radius:8px;font-size:14px}
+#designWorkspace .mt-check input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--cw-accent)}
+#designWorkspace .mt-check b{margin-inline-start:auto;font-weight:600;color:var(--cw-muted)}
+#designWorkspace .mt-range{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 10px;margin:0;font-size:14px}
+#designWorkspace .mt-range input{grid-column:1/-1;width:100%;min-height:44px;margin:0;accent-color:var(--cw-accent)}
+#designWorkspace .mt-field{display:grid;gap:4px;margin:0;font-size:14px}
+#designWorkspace .mt-field select{width:100%;max-width:320px;min-height:44px}
+#designWorkspace .mt-row{display:flex;flex-wrap:wrap;gap:6px}
+#designWorkspace .mt-row button{min-height:44px;padding:6px 12px;font-size:14px}
+#designWorkspace .mt-row button[aria-pressed=true]{background:var(--cw-accent-soft);border-color:var(--cw-accent)}
+#designWorkspace .mt-out{margin:0;font-weight:600}
+#designWorkspace .mt-swatches{display:flex;flex-wrap:wrap;gap:8px}
+#designWorkspace .mt-swatches button{width:48px;min-width:48px;min-height:48px;padding:5px;border-radius:50%}
+#designWorkspace .mt-swatches button[aria-pressed=true]{border:3px solid var(--cw-accent);padding:3px}
+#designWorkspace .mt-swatches i{display:block;width:100%;height:100%;min-height:34px;border-radius:50%;border:1px solid var(--cw-line)}
+#designWorkspace .mt-section textarea{width:100%;min-height:76px}
+#designWorkspace .mt-section h4{margin:4px 0 0;font-size:14.5px}
+#designWorkspace .mt-list{margin:0;padding-inline-start:20px}
+#designWorkspace .mt-list li{margin:2px 0}
+#designWorkspace .mt-list li button{min-height:44px;margin-inline-start:8px;padding:2px 10px;font-size:13px}
+@media (max-width:600px){
+ #designWorkspace .mt-panel{padding:8px}
+ #designWorkspace .mt-tabs button{flex:1 0 22%;padding:6px 2px;font-size:13px}
+ #designWorkspace .mt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 #designWorkspace .cw-downloads-title{margin:18px 0 0}
 #designWorkspace .cw-final > .cw-downloads-ref{margin:6px 0 0;max-width:640px;font-size:14.5px}
 #designWorkspace .cw-downloads{margin-top:8px}

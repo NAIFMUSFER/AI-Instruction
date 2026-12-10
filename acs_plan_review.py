@@ -256,11 +256,21 @@ def _validate_provenance_links(model: dict, requirements: list[dict]) -> None:
                                         _validate_requirement_links(opening, requirement_ids, nested=True)
 
 
+def non_rectangular_message(room: dict) -> str:
+    """The owner's words for a room drawn non-rectangular («polygon»): the room as the plan
+    names it, that ACS draws rooms as rectangles only for now, and what to do."""
+    name = room.get("name") if isinstance(room.get("name"), str) else ""
+    name = name.strip()[:60]
+    who = "الغرفة «%s» مرسومة" % name if name else "في المخطط غرفة مرسومة"
+    return (who + " بشكل غير مستطيل، ويرسم ACS الغرف حاليًا مستطيلات فقط، فلا تُعتمد هذه النسخة. "
+            "ارسم هذه الغرفة مستطيلًا أو قسّمها إلى مستطيلات، ثم ارفع المخطط من جديد أو أعد الطلب.")
+
+
 def _geometry(model: dict) -> tuple[list[dict], dict]:
     issues: list[dict] = []
-    def issue(code, path):
+    def issue(code, path, message=None):
         if len(issues) < 256:
-            issues.append({"code": code, "path": path, "severity": "error"})
+            issues.append({"code": code, "path": path, "severity": "error", **({"message": message} if message else {})})
         elif len(issues) == 256:
             issues.append({"code": "ADDITIONAL_ISSUES_OMITTED", "severity": "error"})
     site = model.get("site")
@@ -313,7 +323,7 @@ def _geometry(model: dict) -> tuple[list[dict], dict]:
             if room.get("acs_unresolved"):
                 issue("UNRESOLVED_SPACE", ref)
             if room.get("polygon") is not None:
-                issue("UNSUPPORTED_NON_RECTANGULAR_SPACE", ref)
+                issue("UNSUPPORTED_NON_RECTANGULAR_SPACE", ref, non_rectangular_message(room))
             if RS.has_shape(room):
                 # Bays and chamfers: the validator's own findings (acs_validate).
                 from acs_validate import room_feature_issues

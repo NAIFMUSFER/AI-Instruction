@@ -237,8 +237,28 @@ def quotable(reason: str) -> str:
     return re.sub(r'\.{2,}$', '.', text.strip(' ؛')) if text.strip(' ؛…') else ''
 
 
+# Stage 1 of shapes (2026-12-10): «اجعل المجلس دائري» comes back as the same plan, since ACS
+# draws every wall straight; the owner reads that in ACS's words, not the reply's (kept as the
+# job's reason like a reply's, so the job says it again the same way).
+_SHAPE_TAIL = '، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.'
+
+
+def shape_unchanged_reason(request: str | None) -> str | None:
+    """ACS's words for a request that asks for a curved or angled shape, or None."""
+    import acs_brief_check as BC
+    labels = []
+    for row in BC.extract(request if isinstance(request, str) else ''):
+        if row.get('metric') == BC.SHAPE_METRIC and sum(len(v) + 4 for v in labels) + len(row['label']) <= 90:
+            labels.append(row['label'])
+    if not labels:
+        return None
+    return 'طلبتَ ' + ' و'.join('«%s»' % v for v in labels) + _SHAPE_TAIL
+
+
 def chat_unchanged_message(reason: str | None = None) -> str:
     """Owner text for a chat edit whose reply left the plan as it was."""
+    if isinstance(reason, str) and reason.startswith('طلبتَ «') and reason.endswith(_SHAPE_TAIL):
+        return reason                        # shape_unchanged_reason: ACS's own words
     text = ('لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب '
             'أو النوافذ، فلم نحسب طلبك منفّذًا.')
     reason = owner_words(quotable(reason)) if reason else None
@@ -857,6 +877,9 @@ def reject_unchanged_chat_candidate(before: dict, candidate: dict, outcome: dict
         said = outcome.get('kind') if outcome else None
         if request and said not in ('unclear', 'already_done') and outcome_of(reason, said) != 'already_done':
             unchanged_resize(before, request)
+        shape = shape_unchanged_reason(request)
+        if shape:
+            raise ChatEditUnchanged(shape, 'not_possible')
         raise ChatEditUnchanged(reason, 'no_space' if said == 'proposed_size' else said)
 
 
