@@ -27,22 +27,29 @@ import copy
 import json
 import math
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import acs_agent_designer as AD
-import acs_brief_check as BC
-import acs_designer_workspace as DW
-import acs_type_review as TR
-import acs_typology_common as C
-import acs_typology_mosque as MOSQUE
-import acs_workspace_service as S
-import typology_fixtures as TF
-from acs_plan_bridge import admit_bound_chat_edit_candidate, existing_geometry_verifier
-from acs_plan_lock_binding import PlanLockWorkspace
-from acs_plan_store import SQLitePlanStore
+# CI runs this file as `python3 tests/remediation/test_type_review.py` with no
+# PYTHONPATH: the repository root and this folder go on the path, as in the other suites.
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import acs_agent_designer as AD  # noqa: E402
+import acs_brief_check as BC  # noqa: E402
+import acs_designer_workspace as DW  # noqa: E402
+import acs_type_review as TR  # noqa: E402
+import acs_typology_common as C  # noqa: E402
+import acs_typology_mosque as MOSQUE  # noqa: E402
+import acs_workspace_service as S  # noqa: E402
+import typology_fixtures as TF  # noqa: E402
+from acs_plan_bridge import admit_bound_chat_edit_candidate, existing_geometry_verifier  # noqa: E402
+from acs_plan_lock_binding import PlanLockWorkspace  # noqa: E402
+from acs_plan_store import SQLitePlanStore  # noqa: E402
 from acs_plan_store_port import SQLitePlanStoreAdapter
 
 HERE = Path(__file__).resolve().parent
