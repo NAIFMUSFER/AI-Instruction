@@ -178,4 +178,113 @@ const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"
   console.log('PASS: a designer model with its own pictures loads under the site CSP (audit FA-03)');
   assert.deepEqual(errors,[],'no page errors');
   console.log('PASS: a villa without roof or cameras gets views, floors cut at plan height, a working roof button, and a ground-floor walk');
+
+  // On a phone (390×844) with the signed-in page's stylesheet, where the browser offers AR and VR:
+  // V-03, UX3D-10: the stage is about 60% of the screen and the view buttons one row that scrolls
+  // sideways, so the page scrolls beside the model, while a drag on the model still orbits up and down.
+  // UX3D-14: the camera buttons' hints are Arabic, and a camera named RoofHidden or Interior hides the roof.
+  // SLC-11: a word on the room around and the model's scale before the first AR or VR start; «ابدأ»
+  // starts it, «إلغاء» and Esc do not, and a later start goes straight in.
+  // UX3D-13: closing the viewer gives its WebGL context back.
+  const phoneHtml=html.replace('<script type="importmap">','<link rel="stylesheet" href="/app/styles/connected-workspace.css"><script type="importmap">')
+    .replace('<div id="host" style="width:900px"></div>','<main id="designWorkspace"><div id="host"></div><p>ما بعد العارض</p></main>');
+  const phoneContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await phoneContext.addInitScript(()=>{
+    window.xrAsked=[];
+    const fake={isSessionSupported:async()=>true,requestSession:async mode=>{window.xrAsked.push(mode);throw new DOMException('No device in this test','NotSupportedError');}};
+    if(navigator.xr)Object.assign(navigator.xr,fake);
+    else Object.defineProperty(Navigator.prototype,'xr',{configurable:true,get:()=>({...fake,addEventListener(){},removeEventListener(){}})});
+  });
+  const phone=await phoneContext.newPage();phone.on('pageerror',error=>errors.push(error.message));
+  await phone.route('**/*',route=>{
+    const url=new URL(route.request().url());if(url.hostname!=='designer.test')return route.abort();
+    if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:phoneHtml});
+    let file=path.resolve(PUB,'.'+url.pathname);
+    if(url.pathname.startsWith('/vendor/three@0.160.0/'))file=path.join(ROOT,'node_modules','three',url.pathname.slice('/vendor/three@0.160.0/'.length));
+    if(!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
+    return route.fulfill({contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file)});
+  });
+  await phone.goto('https://designer.test/');
+  const words=await phone.evaluate(async()=>{
+    const THREE=await import('three');const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+    const scene=new THREE.Scene(),material=new THREE.MeshStandardMaterial({color:0xddd5c8});
+    for(const [name,y] of [['L0',0],['L1',3.2]]){const group=new THREE.Group();group.name=name;scene.add(group);
+      for(const [w,d,x,z] of [[16,.2,0,-6],[16,.2,0,6],[.2,12,-8,0],[.2,12,8,0]]){const wall=new THREE.Mesh(new THREE.BoxGeometry(w,3,d),material);wall.position.set(x,y+1.5,z);group.add(wall);}
+      const slab=new THREE.Mesh(new THREE.BoxGeometry(16,.2,12),material);slab.position.set(0,y-.1,0);group.add(slab);}
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(16,.3,12),material);roof.name='ROOF';roof.position.y=6.5;scene.add(roof);
+    const cam=(name,x,y,z,tx,ty,tz)=>{const c=new THREE.PerspectiveCamera(60,1.5,.1,500);c.name=name;c.position.set(x,y,z);c.lookAt(tx,ty,tz);scene.add(c);};
+    cam('CAM_01_Top_RoofHidden',0,60,.1,0,0,0);cam('CAM_02_Interior_Hall',-4,1.6,0,4,1.6,0);cam('CAM_03_Exterior_South',0,1.6,-25,0,3,0);
+    const glb=await new GLTFExporter().parseAsync(scene,{binary:true});
+    const viewer=await import('/app/ui/approved-viewer.mjs');
+    window.dispose=await viewer.showDesignerModel(document.getElementById('host'),new Uint8Array(glb),{onFailure:message=>{window.failure=message;}});
+    return {care:viewer.XR_CARE,failure:viewer.XR_FAILURE};
+  });
+  assert.equal(words.care,'انتبه لمحيطك أثناء التجوّل؛ المجسّم للعرض فقط وأبعاده تقريبية.');
+  const vr=phone.getByRole('button',{name:'نظارة الواقع الافتراضي (VR)',exact:true}),ar=phone.getByRole('button',{name:'ضعه أمامك (AR)',exact:true});
+  await vr.waitFor({state:'attached'});await ar.waitFor({state:'attached'});
+  const phoneInspect=()=>phone.evaluate(()=>document.getElementById('host').acsDesignerViewer.inspect());
+  const layout=await phone.evaluate(()=>{
+    const box=s=>{const e=document.querySelector(s),r=e.getBoundingClientRect();return {top:r.top,height:r.height,scrollWidth:e.scrollWidth,clientWidth:e.clientWidth};};
+    return {bar:box('.cw-designer-viewer-bar'),floors:box('.cw-designer-viewer-floors'),stage:box('.cw-designer-viewer-stage'),
+      touch:getComputedStyle(document.querySelector('.cw-designer-viewer-stage canvas')).touchAction,height:innerHeight,
+      hints:[...document.querySelectorAll('.cw-designer-viewer-bar button')].map(b=>[b.textContent,b.title])};
+  });
+  assert.ok(Math.abs(layout.stage.height-.6*layout.height)<2,'the stage is about 60% of a phone screen: '+layout.stage.height+' of '+layout.height);
+  assert.ok(layout.bar.height<60&&layout.bar.scrollWidth>layout.bar.clientWidth,'the view buttons are one row that scrolls sideways: '+JSON.stringify(layout.bar));
+  assert.ok(layout.floors.height<60,'and the floors one row: '+JSON.stringify(layout.floors));
+  assert.ok(layout.stage.top+layout.stage.height<layout.height,'the page shows below the model, where a swipe scrolls it');
+  assert.equal(layout.touch,'none','a drag on the model is the model\'s');
+  const stageBox=await phone.locator('.cw-designer-viewer-stage').boundingBox(),before=(await phoneInspect()).camera;
+  const cdp=await phoneContext.newCDPSession(phone),tx=stageBox.x+stageBox.width/2,ty=stageBox.y+stageBox.height/2;
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:tx,y:ty}]});
+  for(let k=1;k<=6;k++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:tx,y:ty+k*15}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await phone.waitForTimeout(200);
+  const after=(await phoneInspect()).camera;
+  assert.ok(Math.abs(after[1]-before[1])>1,'a finger dragged down the model still tilts it: '+before[1]+' → '+after[1]);
+  assert.equal(await phone.evaluate(()=>scrollY),0,'and does not scroll the page');
+  console.log('PASS: on a phone the stage is 60% of the screen, the view buttons one sideways row, and a vertical drag still orbits (audit V-03, UX3D-10)');
+
+  const hints=Object.fromEntries(layout.hints);
+  for(const [text,hint] of layout.hints)assert.doesNotMatch(hint,/[A-Za-z]/,'an Arabic hint on «'+text+'»: '+hint);
+  assert.equal(hints['من أعلى'],'من أعلى، دون السطح');assert.equal(hints['من الداخل'],'من الداخل، دون السطح');assert.equal(hints['من الخارج'],'من الخارج');
+  const roofButton=()=>phone.locator('.cw-designer-viewer-bar button',{hasText:'السطح'});
+  await phone.getByRole('button',{name:'من أعلى',exact:true}).click();
+  assert.equal((await phoneInspect()).roofShown,false,'the RoofHidden camera hides the roof');
+  assert.equal(await roofButton().textContent(),'إظهار السطح');assert.equal(await roofButton().getAttribute('aria-pressed'),'true');
+  await roofButton().click();assert.equal((await phoneInspect()).roofShown,true,'and «إظهار السطح» brings it back');
+  await phone.getByRole('button',{name:'من الخارج',exact:true}).click();
+  assert.equal((await phoneInspect()).roofShown,true,'an outside camera leaves the roof as it is');
+  await phone.getByRole('button',{name:'من الداخل',exact:true}).click();
+  assert.equal((await phoneInspect()).roofShown,false,'the Interior camera looks without the roof');
+  await phone.getByRole('button',{name:'المنظر العام',exact:true}).click();assert.equal((await phoneInspect()).roofShown,true);
+  console.log('PASS: the designer cameras\' hints are Arabic, and RoofHidden and Interior cameras hide the roof (audit UX3D-14)');
+
+  const care=phone.locator('.cw-designer-viewer-stage>.cw-xr-care');
+  await ar.click();
+  await care.waitFor({state:'visible'});
+  assert.equal(await care.locator('p').textContent(),words.care,'the notice before AR');
+  assert.deepEqual(await care.locator('button').allTextContents(),['ابدأ','إلغاء']);
+  const careBox=await care.boundingBox();assert.ok(careBox.y>=0&&careBox.y+careBox.height<=layout.height&&careBox.x>=0&&careBox.x+careBox.width<=390,'on screen: '+JSON.stringify(careBox));
+  assert.deepEqual(await phone.evaluate(()=>window.xrAsked),[],'nothing starts before «ابدأ»');
+  await phone.keyboard.press('Escape');assert.equal(await care.count(),0,'Esc closes it');
+  await ar.click();await care.locator('button',{hasText:'إلغاء'}).click();
+  assert.equal(await care.count(),0);assert.deepEqual(await phone.evaluate(()=>window.xrAsked),[],'«إلغاء» starts nothing');
+  await ar.click();await care.locator('button',{hasText:'ابدأ'}).click();
+  await phone.waitForFunction(()=>window.failure);
+  assert.deepEqual(await phone.evaluate(()=>window.xrAsked),['immersive-ar'],'«ابدأ» starts AR');
+  assert.equal(await phone.evaluate(()=>window.failure),words.failure['immersive-ar'],'a device that cannot start says so');
+  assert.equal(await care.count(),0);
+  await vr.click();await phone.waitForFunction(()=>window.xrAsked.length===2);
+  assert.equal(await care.count(),0,'read once, the notice does not come back in this visit');
+  assert.deepEqual(await phone.evaluate(()=>window.xrAsked),['immersive-ar','immersive-vr'],'VR starts straight away');
+  console.log('PASS: a word on the room around and the model\'s scale before the first AR or VR start, never in the way after (audit SLC-11)');
+
+  const lost=await phone.evaluate(()=>{
+    const canvas=document.querySelector('#host canvas'),gl=canvas.getContext('webgl2')||canvas.getContext('webgl'),open=gl.isContextLost();
+    window.dispose();return {open,closed:gl.isContextLost()};
+  });
+  assert.deepEqual(lost,{open:false,closed:true},'closing the viewer gives its WebGL context back');
+  assert.deepEqual(errors,[],'no page errors');
+  await phoneContext.close();
+  console.log('PASS: closing the designer viewer gives its WebGL context back (audit UX3D-13)');
 }catch(error){console.error(error);process.exitCode=1;}finally{await browser?.close();}})();
