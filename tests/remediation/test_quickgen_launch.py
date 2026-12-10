@@ -99,6 +99,17 @@ def rules(requirements=None):
     return P.resolve(PILOTIS, BRIEF, requirements or rows(), 'A')
 
 
+def as_planned():
+    """The plot rules V1 was planned with (before live QA 2026-12-10, H1): the
+    buildable envelope on the walls' centrelines. Today's rules keep the outer face
+    of the wall inside the setback, so V1, drawn flush to that envelope, stands
+    half a wall past it on every side."""
+    planned = dict(rules())
+    planned['envelope'] = planned.pop('envelope_faces')
+    planned.pop('envelope_wall_t')
+    return planned
+
+
 def room(building, rid, template='residential_2'):
     return next(r for r in building['floors'][template]['rooms'] if r['id'] == rid)
 
@@ -183,7 +194,7 @@ class Manifest(unittest.TestCase):
         self.assertTrue(zones and all(z['template'] in ('parking_ground', 'residential_2') for z in zones), zones[:2])
 
 
-def prepare(building, provider, used=2, limit=8, requirements=None):
+def prepare(building, provider, used=2, limit=8, requirements=None, plot=None):
     calls = []
 
     def stub(text, **kw):
@@ -191,13 +202,17 @@ def prepare(building, provider, used=2, limit=8, requirements=None):
         calls.append((json.loads(text), kw['system_override']))
         return provider(text, **kw)
     with patch.object(U, 'call_llm', side_effect=stub), limited(limit, used) as budget:
-        out = G.prepare_layout(copy.deepcopy(building), BRIEF, requirements or rows() + sized(), budget, plot=rules())
+        out = G.prepare_layout(copy.deepcopy(building), BRIEF, requirements or rows() + sized(), budget,
+                               plot=plot or rules())
     return out, calls
 
 
 class Layout(unittest.TestCase):
     def test_v1_sizes_and_windowless_bedrooms_ride_on_the_repair_call(self):
-        out, calls = prepare(V1, lambda text, **kw: '{}')
+        # H1: under today's rules V1's outer rooms stand 0.10 m past the buildable envelope.
+        self.assertEqual({i['code'] for i in P.check(V1, rules())[0]}, {'PLOT_OUTSIDE_ENVELOPE'})
+        self.assertEqual(P.check(V1, as_planned())[0], [])
+        out, calls = prepare(V1, lambda text, **kw: '{}', plot=as_planned())
         self.assertEqual(len(calls), 1, 'one repair call within the job\'s ceiling')
         context, system = calls[0]
         offs = {tuple(f['room_ref']): f for f in context['findings'] if f['code'] == 'PROGRAM_ROOM_SIZE_OFF'}
@@ -253,6 +268,8 @@ class Admission(unittest.TestCase):
 
     def test_saved_with_the_proposals_and_approvable_once_the_owner_accepts_them(self):
         # The plan the job saved (the plot fallback's flats, the planner's master bedroom names).
+        # H1: the fallback fills the envelope that keeps the walls' outer faces inside the
+        # setbacks, 0.2 m narrower and shallower than the land less its setbacks.
         building = L.propose(BRIEF.replace(TEXT, 'عمارة سكنية'), rows(), rules())
         for r in building['floors']['residential_2']['rooms']:
             if r['id'].endswith('_bedroom_1'):
@@ -269,15 +286,15 @@ class Admission(unittest.TestCase):
             stated = {r['family']: r for r in view['requirements'] if r.get('metric') == 'stated_room_size_m'}
             self.assertEqual(sorted(stated), ['bedroom', 'kitchen', 'living'])
             self.assertEqual({k: (r['sides'], r['proposed'], r['proposed_reason']) for k, r in stated.items()},
-                             {'living': ([5.0, 4.0], [4.64, 3.63], RD.SMALLER),
-                              'kitchen': ([3.5, 3.0], [5.98, 2.57], RD.LARGER),
-                              'bedroom': ([4.5, 4.0], [3.63, 3.52], RD.SMALLER)})
+                             {'living': ([5.0, 4.0], [4.58, 3.57], RD.SMALLER),
+                              'kitchen': ([3.5, 3.0], [5.9, 2.53], RD.LARGER),
+                              'bedroom': ([4.5, 4.0], [3.57, 3.47], RD.SMALLER)})
             sized_ = [f for f in view['review_findings'] if f.get('requirement_id') in {r['id'] for r in stated.values()}]
             self.assertEqual([(f['code'], f['room_size'], f['accept_design_value']) for f in sized_],
                              [('REQUIREMENT_MISMATCH', 'proposed', True)] * 3)
             living = next(f['message'] for f in sized_ if f['requirement_id'] == stated['living']['id'])
             self.assertIn('مقاس مقترح — مقاس الصالة: طلبتَ 5 × 4 م صافٍ بين الوجوه الداخلية للجدران، في كل شقة', living)
-            self.assertIn('المقترح 4.64 × 3.63 م صافٍ بين الوجوه الداخلية للجدران. السبب: ' + RD.SMALLER, living)
+            self.assertIn('المقترح 4.58 × 3.57 م صافٍ بين الوجوه الداخلية للجدران. السبب: ' + RD.SMALLER, living)
             for r in stated.values():
                 S.accept_design_value(store, PROJECT, ACTOR, {'action': 'accept_design_value', 'confirmed': True,
                                                              'expected_head': S.view(store, PROJECT, ACTOR)['revision_id'],

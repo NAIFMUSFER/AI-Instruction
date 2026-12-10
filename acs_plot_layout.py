@@ -36,9 +36,11 @@ def _local_to_land(rect, front, env):
     return [ex + z, ez + ed - x - w, d, w]  # W
 
 
-def _floor(template, zones, rules, kind, front=None):
+def _floor(template, zones, rules, kind, front=None, building=None):
     """kind: 'ground' (entrance lobby + flats), 'pilotis' (lobby + parking) or 'typical'.
-    ``front``: the street the lobby faces (the first street when None)."""
+    ``front``: the street the lobby faces (the first street when None).
+    ``building``: the model the rooms go into; its exterior wall sets how far a
+    window's wall face stands from the plot line (QA 2026-12-10, H1)."""
     import acs_plot_rules as P
     front = front or rules['streets'][0]
     env = rules['envelope']
@@ -154,7 +156,9 @@ def _floor(template, zones, rules, kind, front=None):
                 continue
             probe = {'edge': side, 'offset': (hi - lo) / 2}
             other, _ = P._across(rooms, room, probe)
-            gap = P._plot_distance(rules, room, side)
+            # From the plot line to the wall's outer face, as P.check measures it: a
+            # rect 0.1 m off a party wall is a wall built on the boundary (QA 2026-12-10).
+            gap = P._face_distance(building, rules, room, side)
             limit = min(rules['setbacks_m'][side], rules['window_min_m'])
             if other is not None or (side not in rules['streets'] and (gap < P.EPS or gap < limit - P.EPS)):
                 continue
@@ -203,7 +207,7 @@ def _laid(brief, requirements, rules, cp, front):
         kind = 'pilotis' if pilotis and level['index'] == 0 else 'ground' if level['index'] == 0 else 'typical'
         if (kind == 'pilotis') != (not units) or (units and len(units) != 2):
             return None
-        rooms = _floor(template, zones, rules, kind, front)
+        rooms = _floor(template, zones, rules, kind, front, b)
         if rooms is None:
             return None
         floors[template] = {'rooms': rooms}

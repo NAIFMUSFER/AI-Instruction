@@ -42,6 +42,20 @@ def building_of(model):
             'floors': layout_of(model), 'meta': {}}
 
 
+LIVE_RULES = S.plot_rules
+
+
+def as_planned(command):
+    """The plot rules the live job bc82d27f was planned with (before live QA
+    2026-12-10, H1): the buildable envelope on the walls' centrelines. Today's rules
+    keep the walls' outer faces inside the setbacks, so the live layout, drawn flush
+    to that envelope, stands half a wall past today's on its outer sides."""
+    planned = dict(LIVE_RULES(command))
+    planned['envelope'] = planned.pop('envelope_faces')
+    planned.pop('envelope_wall_t')
+    return planned
+
+
 class Provider:
     """Stands in for the model: repairs with ``repair`` and details from ``openings``."""
     def __init__(self, openings, repair=None):
@@ -93,7 +107,7 @@ class VillaGeneration(unittest.TestCase):
     def test_the_repair_turns_the_live_layout_into_the_livable_villa(self):
         provider = Provider(self.livable['model'], repair=layout_of(self.livable['model']))
         brief, rows = self.brief, self.rows
-        with patch.object(U, 'call_llm', side_effect=provider):
+        with patch.object(U, 'call_llm', side_effect=provider), patch.object(S, 'plot_rules', side_effect=as_planned):
             out = S.generate_plan_candidate(brief, rows, 'B', 8, plot=PLOT,
                                             resume={'kind': 'layout', 'building': building_of(self.live['model'])})
         self.assertEqual([c[0] for c in provider.calls], ['repair', 'detail', 'detail'])
@@ -107,8 +121,14 @@ class VillaGeneration(unittest.TestCase):
 
     def test_villa_findings_never_fail_the_job(self):
         # A repair that answers nothing usable keeps the layout; the review says why.
+        # H1: under today's rules the live layout's outer rooms stand 0.10 m past the envelope.
+        import acs_plot_rules as P
+        command = {'plot': PLOT, 'brief': self.brief, 'requirements': self.rows, 'option': 'B', 'program': None}
+        live = building_of(self.live['model'])
+        self.assertIn('PLOT_OUTSIDE_ENVELOPE', {f['code'] for f in P.envelope_findings(live, LIVE_RULES(command))})
+        self.assertEqual(P.envelope_findings(live, as_planned(command)), [])
         provider = Provider(self.live['model'])
-        with patch.object(U, 'call_llm', side_effect=provider):
+        with patch.object(U, 'call_llm', side_effect=provider), patch.object(S, 'plot_rules', side_effect=as_planned):
             out = S.generate_plan_candidate(self.brief, self.rows, 'B', 8, plot=PLOT,
                                             resume={'kind': 'layout', 'building': building_of(self.live['model'])})
         self.assertEqual([c[0] for c in provider.calls], ['repair', 'detail', 'detail'])
@@ -117,7 +137,7 @@ class VillaGeneration(unittest.TestCase):
         self.assertIn('VILLA_AGGREGATE_ROOM', codes(result['issues']))
         # Without budget for both a repair and the openings, no repair is spent.
         provider = Provider(self.live['model'])
-        with patch.object(U, 'call_llm', side_effect=provider):
+        with patch.object(U, 'call_llm', side_effect=provider), patch.object(S, 'plot_rules', side_effect=as_planned):
             S.generate_plan_candidate(self.brief, self.rows, 'B', 2, plot=PLOT,
                                       resume={'kind': 'layout', 'building': building_of(self.live['model'])})
         self.assertEqual([c[0] for c in provider.calls], ['detail', 'detail'])

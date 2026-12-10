@@ -69,11 +69,14 @@ c=json.load(sys.stdin)
 rows=[{'id':m,'metric':m,'expected':v,'confirmed':True,'source':'inferred'} for m,v in
       (('site_width_m',40),('site_depth_m',40),('level_count',3),('unit_count',6))]
 r=P.resolve(c,'عمارة',rows,None)
-print(json.dumps({'setbacks':r['setbacks_m'],'envelope':r['envelope'],'widths':r['street_widths_m'],'streets':r['streets']}))`, four);
+print(json.dumps({'setbacks':r['setbacks_m'],'envelope':r['envelope_faces'],'centres':r['envelope'],'widths':r['street_widths_m'],'streets':r['streets']}))`, four);
   const p = preview({levels: 3, units: 6, width: 40, depth: 40, streets: four.streets, streetWidth: four.street_width_m,
     streetWidths: four.street_widths_m, placement: 'none'});
   assert.deepEqual(p.setbacks, server.setbacks);
+  // Live QA 2026-12-10 (H1): the preview is the land less its setbacks, to the walls' outer
+  // faces; the rooms' centreline rectangle the planners fill stands half a 0.2 m wall inside it.
   assert.deepEqual(p.envelope, server.envelope);
+  assert.deepEqual(server.centres, [p.envelope[0] + .1, p.envelope[1] + .1, p.envelope[2] - .2, p.envelope[3] - .2].map(v => Math.round(v * 1e4) / 1e4));
   assert.deepEqual(server.streets, ['E', 'N', 'S', 'W']);
   assert.deepEqual(server.widths, {E: 30, N: 12, S: 15, W: 20});
 });
@@ -94,7 +97,7 @@ for c in json.load(sys.stdin):
     rows=[{'id':m,'metric':m,'expected':v,'confirmed':True,'source':'inferred'} for m,v in
           (('site_width_m',c['width']),('site_depth_m',c['depth']),('level_count',c['levels']),('unit_count',c['units']))]
     r=P.resolve(c['plot'],'عمارة',rows,None)
-    out.append({'setbacks':r['setbacks_m'],'envelope':r['envelope'],'required':r['parking']['required'],
+    out.append({'setbacks':r['setbacks_m'],'envelope':r['envelope_faces'],'required':r['parking']['required'],
                 'capacity':r['parking']['capacity_estimate'],'coverage':r['max_coverage']})
 print(json.dumps(out))`, cases);
   cases.forEach((c, i) => {

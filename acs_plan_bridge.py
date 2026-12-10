@@ -531,6 +531,24 @@ def _named_rooms(model: dict, rows: list) -> dict:
     return {(template, room.get('id')): row for row, rooms in pairs for template, room in rooms}
 
 
+def _kept_line(before: dict, env: tuple) -> tuple:
+    """The building line a resize keeps. Live QA 2026-12-10 (H1): the envelope keeps
+    the outer face of the wall inside the setback, so a version drawn before that,
+    with its outer walls' centrelines on the line, stands half a wall past it. Its
+    building keeps the line its walls were drawn on (as its review measures it): a
+    resize runs along the walls it has, never further out, and never more than half
+    an exterior wall past the envelope."""
+    import acs_room_dimensions as RD
+    boxes = [_box(rect) for template in dict.fromkeys(_storeys(before).values())
+             for _, rect in _floor_rects(before, template)]
+    if not boxes:
+        return env
+    hull = _hull(boxes)
+    h = RD.thicknesses(before)['exterior'] / 2.0
+    return (max(min(env[0], hull[0]), env[0] - h), max(min(env[1], hull[1]), env[1] - h),
+            min(max(env[2], hull[2]), env[2] + h), min(max(env[3], hull[3]), env[3] + h))
+
+
 def _allowed(before: dict, text: str, line_only: bool = False):
     """(boxes, envelope): where a resized room may lie. The building's footprint
     (the rooms of its occupied storeys) inside the buildable envelope when the
@@ -540,7 +558,7 @@ def _allowed(before: dict, text: str, line_only: bool = False):
     import acs_brief_check as BC
     import acs_room_dimensions as RD
     env = RD._envelope(before)
-    env = tuple(float(v) for v in env) if env is not None else None
+    env = _kept_line(before, tuple(float(v) for v in env)) if env is not None else None
     if line_only or _OUTWARD.search(BC.plain(text or '')):
         return ([env] if env is not None else None), env
     boxes = [_box(rect) for template in dict.fromkeys(_storeys(before).values())

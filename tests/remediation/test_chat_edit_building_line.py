@@ -341,6 +341,33 @@ class UnchangedResizeGetsASizeInOurWords(unittest.TestCase):
         self.assertFalse(codes(review['issues'] + review['advisories'])
                          & {'PLOT_SETBACK_VIOLATED', 'PLOT_WINDOW_TOO_CLOSE', 'PLOT_OUTSIDE_ENVELOPE', 'ROOM_OVERLAP'})
 
+    def test_an_offered_size_he_takes_is_saved_as_offered_on_either_line(self):
+        """Live QA 2026-12-10 (H1): the building line now keeps the outer face of the wall
+        inside the setback. The villa above is drawn as versions were before, its outer
+        walls' centrelines on the line: the size offered was cut back again when he took
+        it («3.9 × 7»). A version drawn to the outer face keeps the face on the line."""
+        for drawn_to_face in (False, True):
+            ws = PlanLockWorkspace(verifier=B.existing_geometry_verifier)
+            model = villa()
+            model['meta']['assumptions'].append(PLOT_LINE)
+            if drawn_to_face:
+                rooms = rooms_of(model)
+                rooms['majlis']['rect'] = [1.6, 6, 5.9, 6]
+                for rid in ('kitchen', 'bedroom'):
+                    rooms[rid]['rect'][2] = 4.1
+            head = ws.propose(model, brief=BRIEF, requirements=[], expected_head=None, note='V1')
+            with self.assertRaises(B.ChatEditProposedSize) as caught:
+                edit(ws, head, 'كبّر المطبخ إلى ٩ × ٧', self.unchanged(head.model))
+            building = caught.exception.checkpoint()['building']
+            west, east = (1.6, 18.4) if drawn_to_face else (1.5, EAST_LINE)
+            for rid, item in rooms_of(building).items():
+                self.assertGreaterEqual(item['rect'][0], west - 1e-6, (drawn_to_face, rid))
+                self.assertLessEqual(item['rect'][0] + item['rect'][2], east + 1e-6, (drawn_to_face, rid))
+            notes = [{'text': 'كبّر المطبخ إلى ٩ × ٧\nمقاس مقترح وافق عليه المالك · job'}]
+            saved = B.admit_bound_chat_edit_candidate(ws, notes, expected_head=head.id, candidate=building)
+            self.assertEqual({rid: r['rect'] for rid, r in rooms_of(saved.model).items()},
+                             {rid: r['rect'] for rid, r in rooms_of(building).items()}, drawn_to_face)
+
     def test_the_size_asked_when_it_fits_by_building_outward(self):
         ws, head = self.villa_with_plot_line()
         with self.assertRaises(B.ChatEditProposedSize) as caught:

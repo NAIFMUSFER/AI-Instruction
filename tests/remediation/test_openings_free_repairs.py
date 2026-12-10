@@ -73,6 +73,16 @@ def plot():
                          "requirements": program(beds=3, baths=3, majlis=0), "option": "A", "program": None})
 
 
+def as_planned():
+    """The plot rules the live job was planned and checked with (before live QA
+    2026-12-10, H1): the buildable envelope on the walls' centrelines, no outer-face
+    box. A version or checkpoint keeps the rules it was made with."""
+    rules = dict(plot())
+    rules["envelope"] = rules.pop("envelope_faces")
+    rules.pop("envelope_wall_t")
+    return rules
+
+
 def room(model, template, rid):
     return next(r for r in model["floors"][template]["rooms"] if r["id"] == template + "_" + rid)
 
@@ -206,10 +216,14 @@ class SidesReadTheOtherWay(unittest.TestCase):
         old = [t + ":" + str(i) for t in (GROUND, UPPER) for i in (0, 24)]
         saved = []
         with patch.object(U, "call_llm") as paid, patch.object(G, "emit", side_effect=lambda *a, **k: saved.append(a[1])):
-            out = G.detail(model, "عمارة", {"used": 12, "limit": 20}, done=old, requirements=[], plot=plot())
+            out = G.detail(model, "عمارة", {"used": 12, "limit": 20}, done=old, requirements=[], plot=as_planned())
         self.assertEqual(paid.call_count, 0)
         self.assertEqual(A.detail_issues(out), [])
-        self.assertEqual(P.opening_findings(out, plot()), [])
+        self.assertEqual(P.opening_findings(out, as_planned()), [])
+        # H1: its flats' outer walls stand on the 2 m side lines, so under today's rules
+        # (measured to the wall's outer face) their side windows are 1.9 m from the neighbour.
+        close = {i["code"] for i in P.opening_findings(out, plot())}
+        self.assertEqual(close, {"PLOT_WINDOW_TOO_CLOSE"})
         self.assertEqual(saved[-1]["done"], sorted(t + ":" + str(i) for t in (GROUND, UPPER) for i in (0, 13)))
 
     def test_a_storey_half_asked_before_the_change_is_asked_for_the_rest(self):

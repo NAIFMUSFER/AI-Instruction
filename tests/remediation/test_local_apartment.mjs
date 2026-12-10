@@ -476,6 +476,21 @@ for(const txt of ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، شقتين
   assert.deepEqual(apartmentFromBrief(txt).meta.acs_apartment.understanding.not_drawn.map(item=>item.key),['bedrooms'],txt);
 for(const txt of ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، بدون ملحق ولا منور ولا مجلس حريم','عمارة سكنية ٢٤×٢٨، ٣ أدوار، كل شقة ثلاث غرف نوم'])
   assert.deepEqual(apartmentFromBrief(txt).meta.acs_apartment.understanding.not_drawn,[],txt);
+// Live QA 2026-12-10: the land and the building in one brief, with the street's width after
+// where it runs, is read as the land, the building and a street, not as two building widths.
+const landAndBuilding=apartmentFromBrief('عمارة سكنية على أرض 24 × 30 متر. عرض المبنى 20 م وعمقه 24 م. ثلاثة أدوار، شقتان في كل دور. الشارع جنوب الأرض بعرض 15 متر. الارتداد الأمامي 4 متر والخلفي 2 متر والجانبي 2 متر.');
+validate(landAndBuilding,20,24,3);
+assert.equal(landAndBuilding.meta.acs_apartment.street_edge,'S');
+assert.equal(apartmentConfirmation(landAndBuilding).rows.find(row=>row.key==='plot').value,'24 × 30 م');
+validate(apartmentFromBrief('عمارة سكنية، الشارع الرئيسي بعرض 20 م وعرض المبنى 18 م وعمقه 22 م، ثلاثة أدوار'),18,22,3);
+assert.throws(()=>apartmentFromBrief('عمارة سكنية عرض المبنى 20 م وعرض المبنى 18 م، ثلاثة أدوار'),/متعارضة/);
+// Live QA 2026-12-10: a flat's bathroom count other than the three drawn is named before drawing.
+const qaFlat=apartmentFromBrief('عمارة سكنية عرض المبنى 20 م وعمقه 24 م، من 3 أدوار، شقتان في كل دور. كل شقة فيها مجلس وصالة ومطبخ و3 غرف نوم وحمامان، مع درج ومصعد مشتركين. المقاسات صافية من الداخل.');
+assert.deepEqual(apartmentConfirmation(qaFlat).notDrawn,['دورات المياه: طلبت 2 في كل شقة، ويرسم المخطط المحلي 3: دورة مياه الضيوف وحمام مشترك وحمام الجناح']);
+assert.equal(qaFlat.floors.level_1.rooms.filter(r=>r.role==='bathroom').length,6,'three in each of the two flats, as said');
+assert.deepEqual(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، كل شقة فيها ثلاث غرف نوم و4 حمامات').meta.acs_apartment.understanding.not_drawn.map(item=>item.key),['bathrooms']);
+for(const txt of ['عمارة سكنية ٢٤×٢٨، ٣ أدوار، كل شقة فيها ثلاث غرف نوم وثلاث دورات مياه','عمارة سكنية ٢٤×٢٨، ٣ أدوار، كل شقة: غرفة نوم رئيسية بحمامها وغرفتا نوم وحمامان'])
+  assert.ok(!apartmentFromBrief(txt).meta.acs_apartment.understanding.not_drawn.some(item=>item.key==='bathrooms'),txt);
 // Round 3: elevator, usable roof and separate entrances are listed, and any recognised
 // requirement word the local plan does not represent is reported as not applied.
 for(const [txt,keys] of [

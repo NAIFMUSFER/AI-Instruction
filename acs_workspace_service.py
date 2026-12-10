@@ -659,20 +659,24 @@ def stated_size_rows(command):
     (acs_room_dimensions.generated_proposals). Rows the page already sends for a size
     are kept as they are. In a building of flats a size is every flat's (``per_unit``).
     A confirmed floor program carries its own sizes; a plan read from a file is drawn
-    as it is. Deterministic, the same rows for the worker and the parent."""
+    as it is. Deterministic, the same rows for the worker and the parent.
+
+    Live QA 2026-12-10 (H2): a warehouse's «مكتب استقبال 6 × 5 م … كل مقاسات الغرف صافية»
+    reached quick generation as no row, so its offices, rest room and WCs were drawn
+    6 × 5 m on the wall centrelines (4.8 × 5.8 m clear) and the review passed them.
+    Every building type now carries the sizes its brief states, held the same way."""
     requirements = list(command.get("requirements") or [])
     brief = command.get("brief")
     if command.get("program") is not None or command.get("source_id") or not isinstance(brief, str):
         return requirements
     import acs_understand as U
-    if not U._is_residential(U.detect_type(brief)):
-        return requirements
     import acs_brief_check as BC
     from acs_plot_rules import VILLA, _confirmed, dwelling
     have = [r for r in requirements if isinstance(r, dict) and r.get("metric") == SIZE_METRIC]
     ids = {r.get("id") for r in requirements if isinstance(r, dict)}
     units = _confirmed(requirements, "unit_count")
-    flats = dwelling(brief, requirements) != VILLA and type(units) is int and units > 1
+    flats = (U._is_residential(U.detect_type(brief)) and dwelling(brief, requirements) != VILLA
+             and type(units) is int and units > 1)
     added = []
     for row in BC.extract(brief, requirements):
         if row.get("metric") != SIZE_METRIC or any(_same_size(row, r) for r in have + added):
@@ -687,6 +691,31 @@ def stated_size_rows(command):
             row.update(per_unit=each, count=each * units, shown=row["shown"] + "، في كل شقة")
         added.append(row)
     return requirements + added
+
+
+def stated_sizes_text(requirements):
+    """The rooms the owner sized, each as the wall-centreline rectangle to draw (live QA
+    2026-12-10, H2): «مكتب استقبال 6 × 5 م» said clear is a 6.2 × 5.2 m rectangle with its
+    0.2 m walls, as acs_residential_manifest plans a dwelling's stated sizes."""
+    from acs_room_dimensions import stated_rect
+    import acs_brief_check as BC
+    lines = []
+    for row in requirements or []:
+        if not (isinstance(row, dict) and row.get("metric") == SIZE_METRIC and _size_row_valid(row)):
+            continue
+        a, b = row["sides"]
+        w, d = stated_rect(a, b, row.get("basis", "clear"))
+        count = row.get("count") if type(row.get("count")) is int and row["count"] > 1 else 1
+        name = str(row.get("label") or "").replace("مقاس ", "", 1).strip() or "غرفة"
+        lines.append("«%s»%s: ارسم مستطيلها %s × %s م على محاور الجدران (%s × %s م %s)." % (
+            name, " (%d غرف)" % count if count > 1 else "", BC._f(w), BC._f(d), BC._f(a), BC._f(b),
+            "على المحاور" if row.get("basis") == "centreline" else "صافيًا بين الوجوه الداخلية للجدران"))
+    if not lines:
+        return ""
+    # A warehouse room with no "walls" is an open zone (acs_geometry_contract.wall_edges): its
+    # clear size would be its whole rectangle, so each sized room is walled all round.
+    return ("\nمقاسات غرف ذكرها المالك (يقيسها الفحص ±5 سم، ولا تصغّر أيًا منها؛ "
+            "واجعل لكل غرفة منها \"walls\": \"full\"):\n" + "\n".join(lines[:16]))
 
 
 ENTRANCE_METRIC = "stated_entrance_side"
@@ -933,6 +962,7 @@ def generate_plan_candidate(brief, requirements, option, max_provider_calls, res
             import acs_brief_check as BRIEF_CHECK
             setback_rows = [r for r in BRIEF_CHECK.extract(brief) if r.get('metric') == 'stated_setback_m']
         setbacks = WP.side_setbacks(setback_rows, street)
+        prompt += stated_sizes_text(requirements)
         prompt += ("\nساحة الشاحنات: الشاحنة التصميمية " + truck['name'] + "؛ اترك أمام كل واجهة أرصفة ساحة داخل الأرض "
                    "بعمق " + WP._fmt(truck['court']) + " م، ولا تضع الأرصفة على حد الأرض أو على خط الشارع.")
         if street:

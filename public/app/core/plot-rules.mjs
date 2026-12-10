@@ -95,6 +95,8 @@ export function preview({villa=false, levels=1, units=null, width, depth, street
     if (primary === 'N' || primary === 'S') { const depthCap = Math.floor(cap / (x1 - x0) * 100) / 100; if (primary === 'N') z1 = z0 + depthCap; else z0 = z1 - depthCap; }
     else { const widthCap = Math.floor(cap / (z1 - z0) * 100) / 100; if (primary === 'W') x1 = x0 + widthCap; else x0 = x1 - widthCap; }
   }
+  // The land less its setbacks, to the walls' outer faces: acs_plot_rules envelope_faces, and the
+  // 'envelope' of acs_plot_rules.summary that the plan draws (live QA 2026-12-10, H1).
   const envelope = [round2(x0), round2(z0), round2(x1 - x0), round2(z1 - z0)], area = envelope[2] * envelope[3];
   const frontage = primary === 'N' || primary === 'S' ? W : D;
   const parkingArea = building ? building[0] * building[1] : area;

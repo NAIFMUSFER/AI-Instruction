@@ -76,6 +76,20 @@ LANDING_MAX_M = 6.0             # assumption: a landing lobby, not a corridor
 LANDING_HALL_RATIO = 2.0        # assumption: a landing hall is at most twice as long as wide
 DEAD_END_MAX_M = 6.0            # unverified advisory threshold
 MIN_ENVELOPE_M = 3.0
+# Live QA 2026-12-10 (H1): a villa asked for 2 m side setbacks had its walls' outer faces
+# 1.90 m from the plot line, and the site check passed. A setback is measured to the
+# outer face of the exterior wall. Room rects run on wall centrelines (acs_room_dimensions),
+# so the rects must stay half an exterior wall inside the land less its setbacks:
+# rules['envelope_faces'] is that land less its setbacks (what the owner reads), and
+# rules['envelope'] the rectangle the planners fill, inset by half of ENVELOPE_WALL_T,
+# the wall the planners build with (acs_floor_program.WALL_T). Every check measures
+# a building with its own exterior wall (wall_half). Rules saved before this hold the
+# land less its setbacks as 'envelope' (face_envelope reads both) and keep their own
+# measure, to the wall's centreline, as a saved version was checked when it was made
+# (face_sides): default_check, which measures a version without saved rules, measures
+# to the outer face the sides whose setback the owner stated in his brief.
+ENVELOPE_WALL_T = 0.2
+DEFAULT_WALL_T = 0.15   # acs_room_dimensions.DEFAULT_WALL_T: the drafting's fallback when a model states none
 HABITABLE = {'bedroom', 'living', 'majlis', 'kitchen', 'dining', 'office', 'family'}
 _ALLOWED = {'streets', 'street_width_m', 'street_widths_m', 'setbacks_m', 'max_coverage', 'parking', 'landing_entries'}
 # A plot fronts one to four streets (owner 2026-12-08: «أرض على شارع أو شارعين أو أكثر»).
@@ -441,7 +455,7 @@ def resolve(plot, brief, requirements, option=None, program=None):
             if primary == 'W': x1 = x0 + depth
             else: x0 = x1 - depth
         assumptions.append('قُصّت المساحة القابلة للبناء من الخلف لتبقى ضمن نسبة البناء ' + _fmt(coverage * 100) + '٪.')
-    envelope = [round(x0, 2), round(z0, 2), round(x1 - x0, 2), round(z1 - z0, 2)]
+    envelope = [round(x0, 2), round(z0, 2), round(x1 - x0, 2), round(z1 - z0, 2)]   # outer faces
     footprint = None
     bw, bd = _confirmed(requirements, 'building_width_m'), _confirmed(requirements, 'building_depth_m')
     footprint_stated = ((program or {}).get('site') or {}).get('footprint') if isinstance(program, dict) else None
@@ -473,6 +487,9 @@ def resolve(plot, brief, requirements, option=None, program=None):
         else:
             assumptions.append('وُضع المبنى المؤكد ' + _fmt(bw) + ' × ' + _fmt(bd) + ' م داخل المساحة القابلة للبناء ملاصقًا لخط الارتداد على الشارع.')
     env_area = envelope[2] * envelope[3]
+    faces, half = envelope, ENVELOPE_WALL_T / 2
+    envelope = [round(faces[0] + half, 4), round(faces[1] + half, 4),
+                round(faces[2] - 2 * half, 4), round(faces[3] - 2 * half, 4)]
 
     frontage = W if primary in ('N', 'S') else D
     if placement == 'front_setback' and required > 0:
@@ -512,10 +529,10 @@ def resolve(plot, brief, requirements, option=None, program=None):
                                   + _fmt(need) + ' م² على الأقل). قلّل الشقق في الدور أو عدد الغرف، أو راجع الارتدادات ونسبة البناء.')
     landing = p['landing_entries'] or landing_requested(brief)
     zoning = zoning_requested(brief)
-    assumptions.append('المساحة القابلة للبناء: x من ' + _fmt(envelope[0]) + ' إلى ' + _fmt(envelope[0] + envelope[2])
-                       + ' م وz من ' + _fmt(envelope[1]) + ' إلى ' + _fmt(envelope[1] + envelope[3]) + ' م ('
-                       + _fmt(envelope[2]) + ' × ' + _fmt(envelope[3]) + ' م = ' + _fmt(env_area) + ' م²، '
-                       + _fmt(env_area / (W * D) * 100) + '٪ من الأرض).')
+    assumptions.append('المساحة القابلة للبناء حتى الوجه الخارجي للجدران: x من ' + _fmt(faces[0]) + ' إلى '
+                       + _fmt(faces[0] + faces[2]) + ' م وz من ' + _fmt(faces[1]) + ' إلى ' + _fmt(faces[1] + faces[3])
+                       + ' م (' + _fmt(faces[2]) + ' × ' + _fmt(faces[3]) + ' م = ' + _fmt(env_area) + ' م²، '
+                       + _fmt(env_area / (W * D) * 100) + '٪ من الأرض). الارتداد يُقاس إلى الوجه الخارجي للجدار.')
     return {
         'schema': SCHEMA, 'dwelling': kind, 'land': {'w': W, 'd': D}, 'levels': levels,
         'units': units, 'streets': streets, 'street_source': street_source,
@@ -523,7 +540,8 @@ def resolve(plot, brief, requirements, option=None, program=None):
         'street_widths_m': widths, 'street_width_sources': width_sources,
         'setbacks_m': setbacks, 'setback_sources': sources, 'window_min_m': neighbor,
         'max_coverage': coverage, 'coverage_source': coverage_source,
-        'envelope': envelope, 'building_footprint': footprint,
+        'envelope': envelope, 'envelope_faces': faces, 'envelope_wall_t': ENVELOPE_WALL_T,
+        'building_footprint': footprint,
         'parking': {'placement': placement, 'required': required, 'required_source': required_source,
                     'regulatory_default': regulatory, 'depth_m': parking_depth,
                     'stall_m': [stall_w, stall_d], 'capacity_estimate': capacity},
@@ -608,6 +626,7 @@ def prompt_text(rules, ground_template=None, typical_template=None):
     """Arabic plot section of the planning prompt; numbers only from the rules."""
     W, D = rules['land']['w'], rules['land']['d']
     x, z, w, d = rules['envelope']
+    fx, fz, fw, fd = face_envelope(rules)
     sb = rules['setbacks_m']
     park = rules['parking']
     lines = ['اشتراطات الأرض (مدخلات المستخدم أو افتراضات معلنة قابلة للتعديل، وليست شهادة مطابقة):',
@@ -615,8 +634,10 @@ def prompt_text(rules, ground_template=None, typical_template=None):
              + '. الشمال حافة z=0 والجنوب z=' + _fmt(D) + ' والغرب x=0 والشرق x=' + _fmt(W) + '.',
              '- الشارع: ' + ' و'.join(SIDE_AR[s] for s in rules['streets']) + '. الارتدادات: '
              + '، '.join(SIDE_AR[s] + ' ' + _fmt(sb[s]) + ' م' for s in SIDES) + '.',
-             '- المساحة القابلة للبناء: x من ' + _fmt(x) + ' إلى ' + _fmt(x + w) + ' وz من ' + _fmt(z) + ' إلى '
-             + _fmt(z + d) + ' (' + _fmt(w) + ' × ' + _fmt(d) + ' م). ضع كل غرف كل الأدوار داخلها، ولا تضع أي غرفة في الارتدادات. '
+             '- المساحة القابلة للبناء حتى الوجه الخارجي للجدران: x من ' + _fmt(fx) + ' إلى ' + _fmt(fx + fw)
+             + ' وz من ' + _fmt(fz) + ' إلى ' + _fmt(fz + fd) + '. مستطيلات الغرف على محاور الجدران، فضع كل غرف كل الأدوار '
+             'داخل x من ' + _fmt(x) + ' إلى ' + _fmt(x + w) + ' وz من ' + _fmt(z) + ' إلى ' + _fmt(z + d) + ' (' + _fmt(w)
+             + ' × ' + _fmt(d) + ' م، نصف سماكة الجدار الخارجي داخل خط الارتداد)، ولا تضع أي غرفة في الارتدادات. '
              'إن زادت عن حاجة البرنامج فلا تكبّر الشقق لملئها؛ اترك الباقي فراغًا خارجيًا لا تعلوه غرفة في دور أعلى.']
     stated = [side for side in rules['streets'][1:] if (rules.get('street_width_sources') or {}).get(side) == 'user']
     if stated:
@@ -770,6 +791,66 @@ def _inside(rect, env):
     return x >= ex - EPS and z >= ez - EPS and x + w <= ex + ew + EPS and z + d <= ez + ed + EPS
 
 
+def _wall_t(*values):
+    return next((float(v) for v in values if _num(v) and 0 < v < 2), None)
+
+
+def wall_half(building, room=None):
+    """Half the exterior wall of ``room`` (or the building): from a room rect's edge,
+    on the wall's centreline, to the wall's outer face. The thickness is read as
+    acs_room_dimensions.thicknesses reads it (the room's wall_t, else
+    meta.exterior_wall_t, else the model's wall_t), standard library only for the
+    designer's sandbox."""
+    building = building if isinstance(building, dict) else {}
+    meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
+    own = room.get('wall_t') if isinstance(room, dict) else None
+    base = _wall_t(building.get('wall_t')) or DEFAULT_WALL_T
+    return (_wall_t(own, meta.get('exterior_wall_t')) or base) / 2.0
+
+
+def face_envelope(rules):
+    """[x, z, w, d]: the land less its setbacks, which the outer faces of the
+    exterior walls keep inside (rules saved before 2026-12-10 hold it as 'envelope')."""
+    faces = rules.get('envelope_faces')
+    if isinstance(faces, list) and len(faces) == 4 and all(_num(v) for v in faces):
+        return faces
+    return rules['envelope']
+
+
+def face_sides(rules):
+    """The sides whose setback ends at the exterior wall's outer face: every side
+    of rules resolved since 2026-12-10, none of rules saved before (their versions
+    keep the measure they were checked with), or the sides default_check names."""
+    named = rules.get('face_sides')
+    if isinstance(named, (list, tuple)):
+        return {side for side in named if side in SIDES}
+    faces = rules.get('envelope_faces')
+    return set(SIDES) if isinstance(faces, list) and len(faces) == 4 else set()
+
+
+def _grow(rect, h, sides):
+    """``rect`` [x, z, w, d] grown by ``h`` on each of ``sides``."""
+    x, z, w, d = rect
+    west, east = (h if 'W' in sides else 0.0), (h if 'E' in sides else 0.0)
+    north, south = (h if 'N' in sides else 0.0), (h if 'S' in sides else 0.0)
+    return [x - west, z - north, w + west + east, d + north + south]
+
+
+def centre_envelope(building, rules):
+    """[x, z, w, d]: the rectangle a room rect keeps inside so that the building's
+    exterior walls keep the setbacks (the face envelope inset by half a wall on
+    the sides measured to the outer face)."""
+    h = wall_half(building)
+    x, z, w, d = _grow(face_envelope(rules), -h, face_sides(rules))
+    return [round(x, 4), round(z, 4), round(w, 4), round(d, 4)]
+
+
+def _faces_inside(building, room, faces, sides=SIDES):
+    """True when the room keeps inside ``faces``: the outer faces of its walls on
+    ``sides``, its rect (the walls' centreline) on the others."""
+    return _inside(_grow(room['rect'], wall_half(building, room), sides), faces)
+
+
 def _door_width(o):
     value = o.get('width', o.get('w'))
     return value if _num(value) and value > 0 else 0.9
@@ -814,6 +895,12 @@ def _plot_distance(rules, room, side):
     W, D = rules['land']['w'], rules['land']['d']
     x, z, w, d = room['rect']
     return {'N': z, 'S': D - (z + d), 'W': x, 'E': W - (x + w)}[side]
+
+
+def _face_distance(building, rules, room, side):
+    """The open strip from the plot line to the outer face of the room's wall on
+    ``side`` (to the rect, the wall's centreline, on a side not measured to the face)."""
+    return _plot_distance(rules, room, side) - (wall_half(building, room) if side in face_sides(rules) else 0.0)
 
 
 def _label(template, room):
@@ -902,10 +989,10 @@ def _where(indices):
 def envelope_findings(building, rules):
     """Per-room envelope findings for the layout repair (structured)."""
     out = []
-    env = rules['envelope']
+    faces, env, sides = face_envelope(rules), centre_envelope(building, rules), face_sides(rules)
     for template in dict.fromkeys(l['template'] for l in _occupied(building)):
         for room in _rooms(building, template):
-            if not _inside(room['rect'], env):
+            if not _faces_inside(building, room, faces, sides):
                 out.append({'code': 'PLOT_OUTSIDE_ENVELOPE', 'room_ref': [template, room.get('id')],
                             'rect': room['rect'], 'envelope': env})
     return out[:128]
@@ -922,8 +1009,8 @@ def fit_to_envelope(building, rules):
         return building, False
     bx0 = min(r[0] for r in rects); bz0 = min(r[1] for r in rects)
     bx1 = max(r[0] + r[2] for r in rects); bz1 = max(r[1] + r[3] for r in rects)
-    ex, ez, ew, ed = rules['envelope']
-    if bx1 - bx0 > ew + EPS or bz1 - bz0 > ed + EPS or all(_inside(r, rules['envelope']) for r in rects):
+    ex, ez, ew, ed = env = centre_envelope(building, rules)
+    if bx1 - bx0 > ew + EPS or bz1 - bz0 > ed + EPS or all(_inside(r, env) for r in rects):
         return building, False
     dx = ex - bx0 if bx0 < ex else (ex + ew - bx1 if bx1 > ex + ew else 0.0)
     dz = ez - bz0 if bz0 < ez else (ez + ed - bz1 if bz1 > ez + ed else 0.0)
@@ -967,7 +1054,7 @@ def _openings(building, rules, blocking, advisory, only=None):
                     other, c = _across(rooms, room, o)
                     if c is None or other is not None:
                         continue  # interior wall: not a façade opening
-                    gap = _plot_distance(rules, room, side)
+                    gap = max(_face_distance(building, rules, room, side), 0.0)
                     limit = min(rules['setbacks_m'][side], minimum)
                     if gap < EPS:
                         code = 'PLOT_OPENING_ON_BOUNDARY'
@@ -1085,7 +1172,7 @@ def _front_row(building, rules):
     primary = rules['streets'][0]
     rooms = _rooms(building, levels[0]['template'])
     stall_w, stall_d = _stall(rules)
-    depth = min([_plot_distance(rules, r, primary) for r in rooms] or [0.0])
+    depth = min([_face_distance(building, rules, r, primary) for r in rooms] or [0.0])
     if depth < stall_d - EPS:
         return [], None
     along = W if primary in ('N', 'S') else D
@@ -1325,14 +1412,17 @@ def check(building, rules):
         return [{'code': 'PLOT_RULES_INVALID', 'severity': 'error',
                  'message': 'بيانات اشتراطات الأرض في هذه النسخة غير صالحة؛ أعد التوليد من بيانات الأرض.'}], []
     levels = _occupied(building)
-    env = rules['envelope']
+    env, sides = face_envelope(rules), face_sides(rules)
     for template, indices in _groups(building):
-        out = [r for r in _rooms(building, template) if not _inside(r['rect'], env)]
+        out = [r for r in _rooms(building, template) if not _faces_inside(building, r, env, sides)]
         if out:
             blocking.append({'code': 'PLOT_OUTSIDE_ENVELOPE', 'room_ref': [template, out[0].get('id')], 'severity': 'error',
-                             'message': _label(template, out[0]) + str(len(out)) + ' من الفراغات خارج المساحة القابلة للبناء '
-                             '(x من ' + _fmt(env[0]) + ' إلى ' + _fmt(env[0] + env[2]) + '، z من ' + _fmt(env[1]) + ' إلى '
-                             + _fmt(env[1] + env[3]) + ') — داخل الارتدادات: ' + '، '.join(str(r.get('id')) for r in out[:6])
+                             'message': _label(template, out[0]) + str(len(out)) + (
+                                 ' من الفراغات تتجاوز جدرانها الخارجية المساحة القابلة للبناء ' if sides else
+                                 ' من الفراغات خارج المساحة القابلة للبناء ')
+                             + '(x من ' + _fmt(env[0]) + ' إلى ' + _fmt(env[0] + env[2]) + '، z من ' + _fmt(env[1])
+                             + ' إلى ' + _fmt(env[1] + env[3]) + ('، حتى الوجه الخارجي للجدار' if sides else '')
+                             + ') — داخل الارتدادات: ' + '، '.join(str(r.get('id')) for r in out[:6])
                              + ('…' if len(out) > 6 else '') + '.' + _where(indices)})
     land = rules['land']['w'] * rules['land']['d']
     # Audit ENG-09: the cited clause (DEFAULTS coverage_ref) limits the ground floor,
@@ -1636,6 +1726,10 @@ def default_check(building, brief, requirements, transcription=False):
         if land_stated and isinstance(code, str) and code.startswith('PLOT_') and code != 'PLOT_SITE_REQUIRED':
             return [], [{'code': code, 'severity': 'advisory', 'message': DEFAULT_NOTE + str(refused)}]
         return [], []
+    # H1 (live QA 2026-12-10): a setback the owner stated in his brief is measured to
+    # the wall's outer face; a side the version only records, or a default, keeps the
+    # measure the version was made with (its walls on the line, as the planners drew them).
+    rules = dict(rules, face_sides=sorted(in_brief))
     blocking, advisory = check(building, rules)
     stated = [side for side in SIDES if rules['setback_sources'].get(side) == 'user']
     # Openings on a stated side are measured against the stated line: told with
@@ -1652,14 +1746,16 @@ def default_check(building, brief, requirements, transcription=False):
         for template, indices in _groups(building):
             for side in stated:
                 inside = [r for r in _rooms(building, template)
-                          if _plot_distance(rules, r, side) < rules['setbacks_m'][side] - EPS]
+                          if _face_distance(building, rules, r, side) < rules['setbacks_m'][side] - EPS]
                 if inside:
                     crossing.setdefault(template, set()).update(id(r) for r in inside)
-                    gap = min(_plot_distance(rules, r, side) for r in inside)
+                    gap = min(_face_distance(building, rules, r, side) for r in inside)
                     where = 'في وصفك' if side in in_brief else 'في بيانات الأرض لهذه النسخة'
                     hard.append({'code': 'PLOT_SETBACK_VIOLATED', 'room_ref': [template, inside[0].get('id')],
                                  'severity': 'error', 'message': _label(template, inside[0]) + 'الارتداد من جهة '
-                                 + SIDE_AR[side] + ' ' + _fmt(max(gap, 0.0)) + ' م، والمذكور ' + where + ' '
+                                 + SIDE_AR[side] + ' ' + _fmt(max(gap, 0.0))
+                                 + (' م حتى الوجه الخارجي للجدار، والمذكور ' if side in in_brief else ' م، والمذكور ')
+                                 + where + ' '
                                  + _fmt(rules['setbacks_m'][side]) + ' م، في: '
                                  + '، '.join(str(r.get('name') or r.get('id')) for r in inside[:6])
                                  + ('…' if len(inside) > 6 else '') + '.' + _where(indices)})
@@ -1671,7 +1767,8 @@ def default_check(building, brief, requirements, transcription=False):
         if item.get('code') != 'PLOT_OUTSIDE_ENVELOPE' or not crossing:
             return False
         template = (item.get('room_ref') or [None])[0]
-        out = [r for r in _rooms(building, template) if not _inside(r['rect'], rules['envelope'])]
+        out = [r for r in _rooms(building, template)
+               if not _faces_inside(building, r, face_envelope(rules), face_sides(rules))]
         return bool(out) and all(id(r) in crossing.get(template, ()) for r in out)
     soft = [dict(item, severity='advisory') if of_stated(item) else
             dict(item, severity='advisory', message=DEFAULT_NOTE + str(item.get('message') or ''))
@@ -1695,7 +1792,7 @@ def summary(building, rules):
     sources = rules.get('street_width_sources') or {rules['streets'][0]: rules.get('street_width_source')}
     return {'land': rules['land'], 'streets': rules['streets'], 'setbacks_m': rules['setbacks_m'],
             'street_source': rules.get('street_source'), 'street_widths_m': widths, 'street_width_sources': sources,
-            'envelope': rules['envelope'], 'max_coverage': rules['max_coverage'],
+            'envelope': face_envelope(rules), 'max_coverage': rules['max_coverage'],
             'parking': {'placement': park.get('placement'), 'required': park.get('required'),
                         'stall_m': list(_stall(rules)), 'capacity': capacity,
                         'stalls': requested_stalls(building, rules)[:200]}}

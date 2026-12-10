@@ -319,6 +319,13 @@ const cases = [
     for(const text of ['- كتلة المبنى: ١٣ × ١٦ م تقريبًا','أرض 20 × 25 م أو 30 × 30 م تقريبًا','أرض 20-25 × 30 م تقريبًا'])
       assert.equal(analyzeBrief(text).candidates.length,0,text);
   }],
+  ['live QA 2026-12-10: a street\'s width after the land it runs beside is not the land\'s width',()=>{
+    const read=analyzeBrief('عمارة سكنية على أرض 24 × 30 متر. عرض المبنى 20 م وعمقه 24 م. ثلاثة أدوار، شقتان في كل دور. الشارع جنوب الأرض بعرض 15 متر.');
+    assert.deepEqual(read.candidates.filter(c=>/^site_/.test(c.metric)).map(c=>[c.metric,c.expected]),[['site_width_m',24],['site_depth_m',30]]);
+    assert.deepEqual(analyzeBrief('مستودع على أرض عرضها 80 متر وعمقها 60 متر. الشارع شمالًا بعرض 24 متر.').candidates.map(c=>[c.metric,c.expected]),
+      [['site_width_m',80],['site_depth_m',60]]);
+    assert.deepEqual(analyzeBrief('مستودع، الأرض بعرض 80 متر').candidates.map(c=>[c.metric,c.expected]),[['site_width_m',80]]);
+  }],
 ];
 for(const [name,test] of cases){test();console.log('PASS '+name);}
 console.log('BRIEF PROGRAM: '+cases.length+' passed');

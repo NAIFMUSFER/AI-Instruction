@@ -18,6 +18,12 @@ clear; its two parking bays are 4.88 m deep), the spare-parts warehouse «بيت
 (its four docks were deleted on import; its areas are stated gross, walls
 included) and the cold store (cooled storage 590 m² on centrelines, 580 m² clear,
 for «نحو 650 م²», no water tank).
+
+Live QA 2026-12-10 (H1): a stated setback is measured to the outer face of the
+wall, not to its centreline. The villa's and the cold store's outer rooms are
+drawn on the setback lines, so their walls stand 0.10 m inside each setback:
+the brief match now says so, and the same designs with their outer walls drawn
+0.10 m inward match.
 """
 import copy
 import json
@@ -58,6 +64,34 @@ def by_metric(rows, metric):
 def mismatches(model, rows, brief):
     blocking, _ = B.check(model, rows, brief)
     return {i["requirement_id"]: i["message"] for i in blocking}
+
+
+def outer_walls_inward(model, sides, by=0.1):
+    """The same design with every room on the building's outer edge on each of `sides`
+    (N, E, S, W) drawn `by` inward, so the outer face of its wall moves onto the line
+    its centreline was on."""
+    model = copy.deepcopy(model)
+    rooms = [r for f in model["floors"].values() for r in f["rooms"]]
+    x0 = min(r["rect"][0] for r in rooms)
+    z0 = min(r["rect"][1] for r in rooms)
+    x1 = max(r["rect"][0] + r["rect"][2] for r in rooms)
+    z1 = max(r["rect"][1] + r["rect"][3] for r in rooms)
+    for room in rooms:
+        x, z, w, d = room["rect"]
+        if "W" in sides and abs(x - x0) < 1e-6:
+            x, w = x + by, w - by
+        if "N" in sides and abs(z - z0) < 1e-6:
+            z, d = z + by, d - by
+        if "E" in sides and abs(x + w - x1) < 1e-6:
+            w -= by
+        if "S" in sides and abs(z + d - z1) < 1e-6:
+            d -= by
+        room["rect"] = [round(x, 6), round(z, 6), round(w, 6), round(d, 6)]
+    return model
+
+
+VILLA_SETBACK = ("الارتداد من كل الجهات: طلبتَ 2 م على الأقل، وفي التصميم 1.9 م من الشمال، 1.93 م من الشرق، "
+                 "1.9 م من الغرب. صحّح التصميم أو غيّر طلبك قبل الاعتماد.")
 
 
 class Vocabulary(unittest.TestCase):
@@ -107,8 +141,13 @@ class OwnerVilla(unittest.TestCase):
         kitchen = next(r["id"] for r in self.rows if r.get("family") == "kitchen")
         self.assertEqual(found[kitchen], "مقاس المطبخ: طلبتَ 5.75 × 5.5 م صافٍ بين الوجوه الداخلية للجدران، وفي التصميم "
                          "«مطبخ» 5.55 × 5.3 م صافيًا (5.75 × 5.5 م على المحاور). صحّح التصميم أو غيّر طلبك قبل الاعتماد.")
-        land = {r["id"] for r in self.rows if r["metric"] in ("stated_plot_m", "stated_setback_m", "level_count")}
+        land = {r["id"] for r in self.rows if r["metric"] in ("stated_plot_m", "level_count")}
         self.assertEqual(land & set(found), set())
+        # H1: the outer walls stand 0.10 m inside the 2 m setback (1.93 m on the east).
+        setback = next(r["id"] for r in by_metric(self.rows, "stated_setback_m"))
+        self.assertEqual(found[setback], VILLA_SETBACK)
+        inward = outer_walls_inward(self.data["model"], "NEW")
+        self.assertNotIn(setback, mismatches(inward, self.rows, self.data["brief"]))
         room = next(r for r in self.data["model"]["floors"]["level_0"]["rooms"] if r["role"] == "kitchen")
         self.assertEqual(B.clear_room_size(room, self.data["model"]), (5.55, 5.3))
 
@@ -120,7 +159,13 @@ class OwnerVilla(unittest.TestCase):
         sized = {r["id"] for r in rows if r["metric"] in ("stated_room_size_m", "stated_plot_m", "stated_setback_m",
                                                           "level_count")}
         self.assertEqual(len(sized), 9)
-        self.assertFalse(sized & set(found), found)
+        # Sizes said on the centrelines do not move a setback off the outer face of the wall (H1).
+        setback = next(r["id"] for r in by_metric(rows, "stated_setback_m"))
+        self.assertEqual(sized & set(found), {setback}, found)
+        self.assertEqual(found[setback], VILLA_SETBACK)
+        found = mismatches(outer_walls_inward(self.data["model"], "NEW"), rows, brief)
+        sizes = {r["id"] for r in by_metric(rows, "stated_room_size_m")}
+        self.assertFalse((sized - sizes) & set(found), found)
 
     def test_the_parking_bays_shorter_than_the_stall_are_a_mismatch(self):
         # Review #11: two bays of 3 × 4.88 m are drawn; a stall is at least 2.5 × 5.5 m.
@@ -228,15 +273,19 @@ class ColdStore(unittest.TestCase):
     def test_setbacks_are_minimums_read_against_the_street_side(self):
         setbacks = {r["side"]: r["expected"] for r in by_metric(self.rows, "stated_setback_m")}
         self.assertEqual(setbacks, {"front": 6, "back": 3, "sides": 3})
-        self.assertFalse({r["id"] for r in by_metric(self.rows, "stated_setback_m")}
-                         & set(mismatches(self.data["model"], self.rows, self.data["brief"])))
-        model = copy.deepcopy(self.data["model"])
+        ids = {r["side"]: r["id"] for r in by_metric(self.rows, "stated_setback_m")}
+        # H1: drawn on the setback lines, the outer walls stand 0.10 m inside the front and side setbacks.
+        found = mismatches(self.data["model"], self.rows, self.data["brief"])
+        self.assertEqual(set(ids.values()) & set(found), {ids["front"], ids["sides"]})
+        self.assertIn("5.9 م من الشمال", found[ids["front"]])
+        self.assertIn("2.9 م من الشرق، 2.9 م من الغرب", found[ids["sides"]])
+        model = outer_walls_inward(self.data["model"], "NEW")
+        self.assertFalse(set(ids.values()) & set(mismatches(model, self.rows, self.data["brief"])))
         for floor in model["floors"].values():
             for room in floor["rooms"]:
                 room["rect"][1] -= 1.0          # one metre into the 6 m front (north) setback
         found = mismatches(model, self.rows, self.data["brief"])
-        front = next(r["id"] for r in by_metric(self.rows, "stated_setback_m") if r["side"] == "front")
-        self.assertIn("5 م من الشمال", found[front])
+        self.assertIn("5 م من الشمال", found[ids["front"]])
 
 
 class Reading(unittest.TestCase):
