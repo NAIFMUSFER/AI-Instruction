@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 8
     env:
       API: https://acs-engine.onrender.com
-      SITE: https://sprightly-selkie-d906c3.netlify.app
+      SITE: https://naifmusfer.com
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:

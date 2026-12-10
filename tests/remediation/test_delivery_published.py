@@ -98,11 +98,30 @@ class PublishedWorkflowTests(unittest.TestCase):
         for label in ("monitor-on-base", "early-production", "post-ci-production"):
             self.assertIn(label, self.workflow)
         self.assertIn("name: ${{ env.ACS_RELEASE_SCOPE }}-${{ env.ACS_VERIFY_EXPECT_SHA }}-${{ github.run_id }}", self.workflow)
-        self.assertIn("ACS_VERIFY_FRONTEND: https://sprightly-selkie-d906c3.netlify.app", self.workflow)
+        self.assertIn("ACS_VERIFY_FRONTEND: https://naifmusfer.com", self.workflow)
         self.assertIn("ACS_VERIFY_BACKEND: https://acs-engine.onrender.com", self.workflow)
         self.assertIn("public-journey-scope.json", self.workflow)
         self.assertNotIn("workflow_dispatch", self.workflow)
         self.assertNotIn("continue-on-error", self.workflow)
+
+    def test_live_checks_visit_the_sites_primary_address(self):
+        # The owner's domain is the address people use; the Netlify address serves
+        # the same deploy. Every probe of the live site, and every script default,
+        # names the primary address.
+        primary = "https://naifmusfer.com"
+        workflows = ROOT / ".github/workflows"
+        self.assertIn("      SITE: " + primary + "\n", (workflows / "uptime-alert.yml").read_text())
+        self.assertIn("      ACS_FRONTEND_URL: " + primary + "/\n", (workflows / "production-verify.yml").read_text())
+        self.assertEqual(live.DEFAULT_FRONTEND, primary)
+        with mock.patch.dict(os.environ), mock.patch.object(published, "wait", return_value=0) as wait, \
+                mock.patch.object(sys, "argv", ["wait_published_revision.py"]):
+            os.environ.pop("ACS_VERIFY_FRONTEND", None)   # the workflow sets it for its own steps
+            self.assertEqual(published.main(), 0)
+        self.assertEqual(wait.call_args.args[0], primary)
+        self.assertIn("const DEFAULT_FRONTEND = '" + primary + "';",
+                      (ROOT / "tests/production/verify_live_browser.js").read_text())
+        self.assertIn('os.environ.get("ACS_FRONTEND_ORIGIN", "' + primary + '")',
+                      (ROOT / "tests/deploy/verify_backend_live.py").read_text())
 
     def test_a_failed_check_after_ci_on_main_reaches_the_owner(self):
         """Audit TC-02: the post-merge check failed silently. Its failure opens one

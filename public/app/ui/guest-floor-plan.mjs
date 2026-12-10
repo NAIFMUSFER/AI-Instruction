@@ -1,7 +1,8 @@
 // The drawing consumes the existing architectural projection for a single physical
 // level. Colours, index labels and scale annotations belong only to the drawing.
 import { hasUStairs, resolveStairGeometry, stairConnections } from '../core/stairs.mjs';
-import { clearRoomSize, roomCardLines } from '../core/room-dimensions.mjs';
+import { clearRoomSize, roomCardLines, thicknesses } from '../core/room-dimensions.mjs';
+import { areaParts, bounds as shapeBounds, featureOpenings, featureSpans, featureWallPaths, hasShape, outlineLoop, svgPath } from '../core/room-shape.mjs';
 import { spaceName } from '../core/plan-labels.mjs';
 import { buildingFileName, exportFileName, keepsArabicNames } from './file-names.mjs';
 
@@ -27,7 +28,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
 // A room's size and area are clear, between the wall faces (owner 2026-12-01); the
 // rectangle's own size is for the drawing only.
 const roomMeasure = r => `${fmt(r.clearW ?? r.w)} × ${fmt(r.clearD ?? r.d)} م`;
-const roomArea = r => Number.isFinite(r.clearW) ? r.clearW * r.clearD : r.area_m2;
+const roomArea = r => Number.isFinite(r.shapeArea) ? r.shapeArea : Number.isFinite(r.clearW) ? r.clearW * r.clearD : r.area_m2;
 const validRect = rect => Array.isArray(rect) && rect.length===4 && rect.every(Number.isFinite) && rect[2]>0 && rect[3]>0;
 function levelLabel(level) {
   if (level?.name && /^(الأرضي|الأول|الثاني|الثالث|الرابع|الخامس)$/.test(level.name)) return `الدور ${level.name}`;
@@ -53,8 +54,10 @@ function floorData(packet, model) {
       const unit = source.unit_id === 'east' || source.unit_id === 'west' ? source.unit_id : 'shared';
       let clear = null;
       try { if (validRect(source.rect)) clear = clearRoomSize(source, rooms, model); } catch {}
+      // A bay or a chamfer (core/room-shape.mjs): the room's own outline and its area with them.
+      const shaped = clear && hasShape(source) ? {shape: source, shapeArea: areaParts(source, thicknesses(model, source).exterior, clear[0] * clear[1]).total} : {};
       return { ...room, displayName: spaceName(source.name, source.id ?? room.name ?? room.space_id, source.role), unit,
-        ...(clear ? {clearW: clear[0], clearD: clear[1]} : {}) };
+        ...(clear ? {clearW: clear[0], clearD: clear[1]} : {}), ...shaped };
     });
   // A space that holds the others (the warehouse hall around its zones) is the
   // outline of the drawing: numbered last, and not named over the zones inside it.
@@ -173,6 +176,45 @@ function dockOpenings(rooms, walls) {
   return out;
 }
 
+// Bays and chamfers (core/room-shape.mjs): the projection walls the room's whole
+// rectangle, so its walls are cut across each bay's mouth and chamfer's legs where no
+// other room lies beyond, and each feature's own wall is drawn on its centreline.
+const SHAPE_TOL = 0.01;
+function minus(pieces, a, b) {
+  return pieces.flatMap(([p, r]) => b <= p + SHAPE_TOL || a >= r - SHAPE_TOL ? [[p, r]]
+    : [[p, a], [b, r]].filter(([u, v]) => v - u > SHAPE_TOL));
+}
+function featureCuts(spaces) {
+  const cuts = [];
+  for (const r of spaces.filter(s => s.shape)) {
+    const [rx, rz] = r.shape.rect, dx = r.x - rx, dz = r.z - rz;
+    for (const e of ['N', 'S', 'W', 'E']) {
+      const axis = e === 'N' || e === 'S' ? 'x' : 'z', fixed = {N: r.z, S: r.z + r.d, W: r.x, E: r.x + r.w}[e];
+      const u0 = axis === 'x' ? r.x : r.z;
+      for (const [a, b] of featureSpans(r.shape, e)) {
+        let pieces = [[u0 + a, u0 + b]];
+        for (const o of spaces) {
+          if (o === r || o.container) continue;
+          const [lo, len, at, depth] = axis === 'x' ? [o.x, o.w, o.z, o.d] : [o.z, o.d, o.x, o.w];
+          if (Math.abs(at - fixed) <= SHAPE_TOL || Math.abs(at + depth - fixed) <= SHAPE_TOL) pieces = minus(pieces, lo, lo + len);
+        }
+        cuts.push(...pieces.map(([p, q2]) => ({room: r, axis, fixed, a: p, b: q2, dx, dz})));
+      }
+    }
+  }
+  return cuts;
+}
+function wallPieces(w, cuts) {
+  const axis = Math.abs(w.z1 - w.z2) <= SHAPE_TOL ? 'x' : Math.abs(w.x1 - w.x2) <= SHAPE_TOL ? 'z' : null;
+  const mine = cuts.filter(c => c.axis === axis && Math.abs(c.fixed - (axis === 'x' ? w.z1 : w.x1)) <= SHAPE_TOL);
+  if (!mine.length) return null;
+  const [s0, s1] = axis === 'x' ? [w.x1, w.x2] : [w.z1, w.z2], sign = s1 >= s0 ? 1 : -1;
+  let pieces = [[Math.min(s0, s1), Math.max(s0, s1)]];
+  for (const c of mine) pieces = minus(pieces, c.a, c.b);
+  if (sign < 0) pieces = pieces.map(([a, b]) => [b, a]).reverse();
+  return pieces.map(([a, b]) => axis === 'x' ? [a, w.z1, b, w.z2] : [w.x1, a, w.x2, b]);
+}
+
 export function renderGuestFloorSVG(packet, model, {schedule = true, landscape = false, selected = ''} = {}) {
   const {level,spaces,hasUnits,courtyards} = floorData(packet,model);
   if (!spaces.length) throw new Error('لا توجد فراغات مستطيلة قابلة للرسم في هذا الدور.');
@@ -181,7 +223,18 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
   const onWallAxes = model.meta?.acs_apartment?.wall_reference === 'room_wall_centrelines';
   const hasExteriorDimensions = onWallAxes && walls.length > 0 && walls.every(w =>
     Number.isFinite(w.thickness_m) && w.thickness_m > 0 && w.thickness_source !== 'unknown');
-  const b = hasExteriorDimensions ? wallFaceBounds(grid, walls) : grid;
+  let b = hasExteriorDimensions ? wallFaceBounds(grid, walls) : grid;
+  const cuts = featureCuts(spaces);
+  // A feature's wall takes its host wall's thickness (the widest wall the room's cut edges carry).
+  const featureT = r => Math.max(0, ...walls.filter(w => w.thickness_m > 0 && wallPieces(w, cuts.filter(c => c.room === r)))
+    .map(w => w.thickness_m));
+  for (const r of spaces.filter(s => s.shape)) {
+    const [x0, z0, x1, z1] = shapeBounds(r.shape), dx = r.x - r.shape.rect[0], dz = r.z - r.shape.rect[1];
+    const half = hasExteriorDimensions ? featureT(r) / 2 : 0;
+    const lo = [Math.min(b.x0, x0 + dx - half), Math.min(b.z0, z0 + dz - half)];
+    const hi = [Math.max(b.x0 + b.width, x1 + dx + half), Math.max(b.z0 + b.depth, z1 + dz + half)];
+    b = {x0: lo[0], z0: lo[1], width: hi[0] - lo[0], depth: hi[1] - lo[1]};
+  }
   const scale = Math.min(590/b.width, 790/b.depth);
   const dw = b.width*scale, dh = b.depth*scale;
   const left=(720-dw)/2, top=schedule?106:64, bottom=top+dh;
@@ -202,13 +255,25 @@ export function renderGuestFloorSVG(packet, model, {schedule = true, landscape =
     // The clear size under the name, where it fits (owner 2026-12-01: clear sizes by default).
     const size=Number.isFinite(room.clearW)?`${fmt(room.clearW)} × ${fmt(room.clearD)}`:'', showSize=showName && size && rh>58 && rw>74;
     const font=rw>90 && rh>44?14:12, lift=showSize?8:0;
-    groups.push(`<g data-room-key="${esc(room.id)}" data-unit="${esc(room.unit)}"${showName?'':' data-name-hidden="true"'}><title>${esc(display)} · ${esc(roomMeasure(room))}</title><rect x="${q(x(room.x))}" y="${q(y(room.z))}" width="${q(rw)}" height="${q(rh)}" fill="${room.id===selected?'#d0ae6d':hasUnits?units[room.unit].fill:'#e7eeeb'}"/></g>`);
+    groups.push(`<g data-room-key="${esc(room.id)}" data-unit="${esc(room.unit)}"${showName?'':' data-name-hidden="true"'}><title>${esc(display)} · ${esc(roomMeasure(room))}</title>${room.shape?`<path d="${svgPath(outlineLoop(room.shape),scale,x(room.x-room.shape.rect[0]),y(room.z-room.shape.rect[1]))}"`:`<rect x="${q(x(room.x))}" y="${q(y(room.z))}" width="${q(rw)}" height="${q(rh)}"`} fill="${room.id===selected?'#d0ae6d':hasUnits?units[room.unit].fill:'#e7eeeb'}"/></g>`);
     if(!room.container)labels.push(`<g pointer-events="none">${label(cx,cy+(showName?-2-lift:5),String(number),font,{weight:700})}${showName?label(cx,cy+14-lift,display,12):''}${showSize?label(cx,cy+29-lift,size,11,{dir:'ltr',color:'#4d6161'}):''}</g>`);
   });
   const wallsById = new Map(walls.map(w => [w.id,w]));
   const wallWidth = w => Number.isFinite(w.thickness_m)&&w.thickness_m>0?Math.max(1,w.thickness_m*scale):2;
-  const wallLines = walls.map(w => line(x(w.x1),y(w.z1),x(w.x2),y(w.z2),'#2d3838',wallWidth(w),`data-wall-id="${esc(w.id)}"`));
+  const wallLines = walls.flatMap(w => (wallPieces(w, cuts) || [[w.x1,w.z1,w.x2,w.z2]]).map(([x1,z1,x2,z2]) =>
+    line(x(x1),y(z1),x(x2),y(z2),'#2d3838',wallWidth(w),`data-wall-id="${esc(w.id)}"`)));
   const openingLines = [];
+  for (const r of spaces.filter(s => s.shape)) {
+    const t = featureT(r), dx = r.x - r.shape.rect[0], dz = r.z - r.shape.rect[1], width = t ? Math.max(1, t*scale) : 2;
+    for (const path of featureWallPaths(r.shape, t))
+      wallLines.push(`<path d="${svgPath(path,scale,x(dx),y(dz),false)}" fill="none" stroke="#2d3838" stroke-width="${q(width)}" stroke-linejoin="miter" data-feature-wall="${esc(r.id)}"/>`);
+    for (const o of featureOpenings(r.shape)) {
+      if (!(o.width > 0)) continue;
+      const [px,pz]=o.point, [tx,tz]=[-o.normal[1]*o.width/2, o.normal[0]*o.width/2], glazed=o.kind==='windows';
+      const ends=[x(px+dx-tx),y(pz+dz-tz),x(px+dx+tx),y(pz+dz+tz)];
+      openingLines.push(`<g data-opening-id="${esc(`${r.id}:${o.feature}:${o.kind}:${o.index}`)}" data-opening-type="${glazed?'WINDOW':'DOOR'}"><title>${glazed?'نافذة':'باب'} · ${esc(fmt(o.width))} م</title>${line(...ends,'#fffdf8',width+1)}${line(...ends,glazed?'#357887':'#93611c',glazed?2.4:1.4,glazed?'':'stroke-dasharray="3 3"')}</g>`);
+    }
+  }
   for (const o of packet.openings || []) {
     const w = wallsById.get(o.host_wall_id);
     if (!w || !segmentIsFinite(o) || !(o.width_m>0)) continue;
@@ -350,7 +415,7 @@ export function openGuestFloorPlan(acs, initialLevel=0, initialRoom='') {
   // The rooms too small to carry their name on a phone are named here, by number:
   // one line until opened, so the plan keeps its height on a phone.
   const key=element('details',null,'guestPlanKey'),keySummary=element('summary'),keyText=element('p');key.append(keySummary,keyText);
-  const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),download=element('button','تنزيل مخطط SVG','guestPlanDownload');
+  const footer=element('footer'),zoom=element('button','تكبير المخطط','guestPlanZoom'),download=element('button','تنزيل المخطط (ملف SVG)','guestPlanDownload');
   for(const btn of [zoom,download])btn.type='button';
   zoom.setAttribute('aria-pressed','false');footer.append(zoom,download);
   dialog.append(header,controls,viewport,key,details,footer);document.body.append(dialog);

@@ -35,6 +35,7 @@ import copy
 import math
 from collections import Counter
 
+import acs_room_shape as RS
 from acs_flat_names import flat_name, flat_numbers
 
 VOID_CODE = 'PLAN_INTERIOR_VOID'
@@ -212,8 +213,9 @@ def _movable(room, axis):
     return True
 
 
-def _join(room, side, box):
-    """``room`` grown over the void on its ``side``, or None when the two are not one rectangle."""
+def _join(room, side, box, wall_t=RS.DEFAULT_WALL_T):
+    """``room`` grown over the void on its ``side``, or None when the two are not one rectangle
+    (or a bay or chamfer of the room cannot go with it: ``wall_t``, the thickness it takes)."""
     x, z, w, d = _rect(room)
     bx, bz, bw, bd = box
     if side in ('W', 'E') and (abs(z - bz) > EPS or abs(d - bd) > EPS):
@@ -232,8 +234,17 @@ def _join(room, side, box):
     axis = 'x' if side == 'E' else 'z'
     if shift and not _movable(room, axis):
         return None                                 # contents drawn from its corner would move
+    if RS.has_shape(room) and not _features_join(room, drop, wall_t):
+        return None                                 # a bay or chamfer on the wall that goes
     grown = copy.deepcopy(room)
     grown['rect'] = [round(v, 6) for v in rect]
+    if shift and RS.has_shape(room):
+        # A bay on a side along the growth is measured from the corner that moved back.
+        for bay in grown.get('bays') or []:
+            if bay.get('edge') in shift[0]:
+                bay['offset'] = round(bay['offset'] + shift[1], 6)
+    if RS.has_shape(room) and RS.check_room(grown, wall_t):
+        return None                                 # (a sound feature stays sound on a longer wall)
     if shift:
         # The corner moves back by the void's size: what is placed from it moves
         # forward as much, so it stays where it was drawn (review 64).
@@ -254,11 +265,29 @@ def _join(room, side, box):
     return grown
 
 
-def _taken(room, edge, keys=('doors', 'windows')):
-    """(lo, hi) of the openings drawn on one edge of a room, in plan coordinates."""
+def _features_join(room, drop, wall_t):
+    """True when the room's bays and chamfers are sound and none is on the wall
+    ``drop`` that a join removes (a chamfer at either of its corners included)."""
+    if RS.check_room(room, wall_t):
+        return False
+    if any(bay.get('edge') == drop for bay in room.get('bays') or []):
+        return False
+    return not any(drop in ch.get('corner') for ch in room.get('chamfers') or [])
+
+
+def _bay_in(model_rooms, box):
+    """True when a bay of one of ``model_rooms`` reaches into ``box`` (a void)."""
+    void = {'rect': [float(v) for v in box]}
+    return any(RS.has_shape(r) and RS.bay_overlap(r, void, EPS) > 0 for r in model_rooms if isinstance(r, dict))
+
+
+def _taken(room, edge, keys=('doors', 'windows'), features=False):
+    """(lo, hi) of the openings drawn on one edge of a room, in plan coordinates;
+    with ``features``, also its bays' mouths and chamfers' legs there."""
     x, z, _, _ = _rect(room)
     origin = x if edge in ('N', 'S') else z
-    out = []
+    out = [(origin + lo, origin + hi) for lo, hi in RS.feature_spans(room, edge)] \
+        if features and RS.has_shape(room) else []
     for key in keys:
         for op in room.get(key) or []:
             if isinstance(op, dict) and op.get('edge') == edge and _num(op.get('offset')):
@@ -273,7 +302,7 @@ def _centre(host, edge, lo, hi):
     first, last = lo + CORNER + DOOR_W / 2, hi - CORNER - DOOR_W / 2
     if last < first - EPS:
         return None
-    taken = _taken(host, edge)
+    taken = _taken(host, edge, features=True)
     mid = (lo + hi) / 2
     tries = [mid] + [mid + sign * 0.05 * k for k in range(1, 200) for sign in (1, -1)]
     for c in tries:
@@ -306,8 +335,9 @@ def _apply_join(model, members, room_id, side, box):
     for template in members:
         rooms = _rooms(model, template)
         k = next((i for i, r in enumerate(rooms) if isinstance(r, dict) and r.get('id') == room_id), None)
-        grown = _join(rooms[k], side, box) if k is not None and _rect(rooms[k]) else None
-        if grown is None:
+        grown = _join(rooms[k], side, box, RS.wall_t_of(model, rooms[k])) \
+            if k is not None and _rect(rooms[k]) else None
+        if grown is None or _bay_in(rooms, box):
             return False
         rooms[k] = grown
     return True
@@ -321,6 +351,8 @@ def _apply_store(model, members, host_id, side, lo, hi, box, store_id, name):
         host = next((r for r in rooms if isinstance(r, dict) and r.get('id') == host_id), None)
         if host is None or any(isinstance(r, dict) and r.get('id') == store_id for r in rooms):
             return False
+        if _bay_in(rooms, box):
+            return False                            # a bay reaches into the void: it is not empty floor
         centre = _centre(host, edge, lo, hi)
         if centre is None:
             return False

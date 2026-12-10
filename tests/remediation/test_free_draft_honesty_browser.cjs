@@ -34,6 +34,14 @@ function contained(seen,box,label){
  assert.deepEqual(seen.document,{x:false,y:false},label+': the page does not scroll');
 }
 
+const sizesTable=page=>page.locator('#guestConfirmUnsupported table.guest-confirm-sizes').evaluate(t=>[...t.rows].map(r=>[...r.cells].map(c=>c.textContent)));
+// UI review 2026-12-10: a room size asked for sits in a table beside the size drawn, under one line.
+function checkSizes(rows,where){
+  assert.deepEqual(rows[0],['الغرفة','طلبت','سيُرسم'],where);
+  assert.equal(rows.length,2,where);
+  assert.deepEqual(rows[1].slice(0,2),['المطبخ','5.75 × 5.50 م صافيًا'],where);
+  assert.match(rows[1][2],/^\d+\.\d\d × \d+\.\d\d م صافيًا$/,where);
+}
 async function studio(){
  const browser=await PW.launch({args:['--disable-webgl']});
  try{
@@ -67,9 +75,11 @@ async function studio(){
   assert.ok(Date.now()-carried.local.at<120e3);
   // F: an empty revision.
   await open();
-  await page.locator('#descText').fill(BASE+'بدرج مركزي');
+  await page.locator('#descText').fill(BASE+'بدرج مركزي ومطبخ 5.75 × 5.50 م صافيًا');
   await page.locator('#guestSoftwareSubmit').click();
   await page.locator('#guestConfirm').waitFor();
+  checkSizes(await sizesTable(page),'the simplified studio');
+  assert.match(await page.locator('#guestConfirmUnsupported p').textContent(),/^لن ترسمه المسودة المجانية:$/);
   await page.locator('#guestConfirmDraw').click();
   await page.locator('#guestSoftwareResult').waitFor();
   await page.locator('#guestRevise').click();
@@ -101,9 +111,11 @@ async function page3d(browser){
  await page.locator('#guestWarning').waitFor({state:'visible'});
  assert.equal(await page.locator('#guestFeedback').textContent(),'اكتب وصف مبناك أولاً.','F: the 3D page says it in Arabic');
  // A: a stair asked on the east is listed as not applied before anything is drawn.
- await page.locator('#descText').fill(BASE+'والدرج في الطرف الشرقي');
+ await page.locator('#descText').fill(BASE+'والدرج في الطرف الشرقي، ومطبخ 5.75 × 5.50 م صافيًا');
  await page.locator('#genText').click();
  await page.locator('#guestConfirmUnsupported').waitFor({state:'visible'});
+ checkSizes(await sizesTable(page),'the 3D page');
+ assert.ok((await page.locator('#guestConfirmUnsupported li').allTextContents()).includes('مقاسات الغرف: تثبّت المسودة المجانية مقاسات الغرف في كل شقة، فتُرسم كما في الجدول أدناه؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي'));
  assert.ok((await page.locator('#guestConfirmUnsupported li').allTextContents()).some(t=>t.startsWith('موقع الدرج: طلبت الطرف الشرقي، وتضع المسودة المجانية الدرج والمصعد في وسط المبنى دائماً')),'A: the east stair is not applied, and says so');
  assert.match(await page.locator('#guestConfirm').textContent(),/ثابت في المسودة المجانية/);
  await page.locator('#guestConfirmEdit').click();
@@ -121,7 +133,7 @@ async function page3d(browser){
  contained(await scrolling(page),'guestPlanViewport','I: the 3D page at 1440×900');
  assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
  await context.close();
- console.log('PASS the 3D page: «وصف المبنى», Arabic for empty fields, an east stair listed as not applied, the zoom kept in its box');
+ console.log('PASS the 3D page: «وصف المبنى», Arabic for empty fields, an east stair listed as not applied, a kitchen size in a table, the zoom kept in its box');
 }
 
 async function fallback(browser,size){

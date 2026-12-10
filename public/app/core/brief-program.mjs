@@ -2,6 +2,7 @@
 // parser. Unsupported and conditional prose remains in the original brief.
 // All external source offsets are Unicode code points, matching Python slicing.
 import {metricLabels,requirementMetrics,roomWords} from '../generated/requirement-metrics.mjs';
+import {unsupportedWords} from '../generated/unsupported-words.mjs';
 import {saysCentreline,declaredBasis} from './room-dimensions.mjs';
 export {metricLabels};
 // Owner launch test 2026-12-02 (A-1): «صالة 5 × 4 م، مطبخ 3.5 × 3 م، ثلاث غرف نوم منها
@@ -74,7 +75,7 @@ const floorName = i => floorNames[i] ?? 'الدور ' + i;
 const floorLabel = r => r.metric === 'ensuite_bedroom_count_by_level' ? 'غرف النوم بحمام خاص' : (floorRoles[r.role] || roles[r.role] || r.role);
 export const requirementLabel = r => (r.metric===SIZE_METRIC ? 'مقاس '+(SIZE_LABELS[r.role]||SIZE_LABELS[r.family]||'غرفة')
   : r.metric==='stated_entrance_side' ? r.label||(r.role==='guest'?'مدخل الضيوف':'المدخل الرئيسي')
-  : r.metric==='stated_shape' ? r.label||requirementMetrics.stated_shape.label_ar
+  : r.metric==='stated_shape'||r.metric==='stated_unsupported' ? r.label||requirementMetrics[r.metric].label_ar
   : ['stated_space_present','stated_room_count','stated_capacity'].includes(r.metric) ? r.label||requirementMetrics[r.metric].label_ar
   : r.metric==='room_count_per_unit' ? (roles[r.role]||r.role)+' في كل شقة'
   : ['room_count_by_level','ensuite_bedroom_count_by_level'].includes(r.metric) && Number.isInteger(r.level) ? floorLabel(r)+' في '+floorName(r.level)
@@ -624,6 +625,19 @@ function shapeNounAfter(tokens, bay) {
   }
   return null;
 }
+// acs_brief_check._shape_ruled_out: the words that rule a shape or an element out, over its
+// own clause; ``original(a, b)`` is the brief's own text of the plain span [a, b).
+function shapeRuledOut(low, original, {start, end, cs, toNew}) {
+  const at = Math.max(cs, start - 18), before = low.slice(at, start), after = low.slice(end, end + 30), clause = low.slice(cs, start);
+  let said = ENTRY_NEGATED.exec(before);
+  const verb = SHAPE_BARE_GHAYR.exec(before);
+  if (said && verb && verb.index === said.index) {
+    const ghayr = at + before.indexOf('غير', verb.index);
+    if (original(ghayr, ghayr + 3).includes('ّ') || toNew) said = null;
+  }
+  return Boolean(said || ENTRY_LATER.test(after) || ENTRY_NOT_NEEDED.test(after) || MADE_STRAIGHT.test(after)
+    || SHAPE_LIST_NEGATED.test(clause) || SHAPE_EN_NEGATED.test(clause) || SHAPE_WISH_NEGATED.test(clause));
+}
 /** Rows for the curved or angled shapes the brief states (metric stated_shape), as
  *  acs_brief_check.extract makes them: each in the owner's own words, drawn straight. */
 export function statedShapes(brief) {
@@ -653,18 +667,7 @@ export function statedShapes(brief) {
     const row = found.get(key);
     row.start = Math.min(row.start, m.index); row.shapes.push(m[0]);
   }
-  // acs_brief_check._shape_ruled_out: the words that rule it out, over its own clause.
-  const ruledOut = ({start, end, cs, toNew}) => {
-    const at = Math.max(cs, start - 18), before = low.slice(at, start), after = low.slice(end, end + 30), clause = low.slice(cs, start);
-    let said = ENTRY_NEGATED.exec(before);
-    const verb = SHAPE_BARE_GHAYR.exec(before);
-    if (said && verb && verb.index === said.index) {
-      const ghayr = at + before.indexOf('غير', verb.index);
-      if (original(ghayr, ghayr + 3).includes('ّ') || toNew) said = null;
-    }
-    return Boolean(said || ENTRY_LATER.test(after) || ENTRY_NOT_NEEDED.test(after) || MADE_STRAIGHT.test(after)
-      || SHAPE_LIST_NEGATED.test(clause) || SHAPE_EN_NEGATED.test(clause) || SHAPE_WISH_NEGATED.test(clause));
-  };
+  const ruledOut = row => shapeRuledOut(low, original, row);
   const seen = new Set();
   for (const row of [...found.values()].sort((a, b) => a.start - b.start || a.end - b.end)) {
     if (ruledOut(row)) continue;
@@ -676,6 +679,57 @@ export function statedShapes(brief) {
     out.push({id: 'brief-shape' + (out.length ? '-' + (out.length + 1) : ''), metric: SHAPE_METRIC,
       source: 'requested', source_id: 'brief:text', confirmed: true, evidence, source_span: {start: a, end: b},
       expected: kind, label, shown: plot ? PLOT_SHAPE_SHOWN : SHAPE_SHOWN, ...(plot ? {kind: 'plot'} : {})});
+  }
+  return out;
+}
+
+// ── an element the owner asks for that ACS does not draw yet (B6, 2026-12-10) ─
+// «مجلس بقبة»، «سقف جملون»، «صالة دبل هايت»، «مشربيات»، «سكاي لايت»، «درج على شكل L»: ACS drew
+// none of them and said nothing. Each is a row in the owner's own words (stated_unsupported),
+// one per element (its first mention not ruled out), in the order he wrote them, as
+// acs_brief_check._features reads them: the same list (acs_brief_check.UNSUPPORTED_WORDS,
+// written here by tools/build_unsupported_words.py) over the same plain() text (test_brief_not_done).
+export const FEATURE_METRIC = 'stated_unsupported';
+// What ACS will not do from the owner's request: a shape drawn straight, an element not drawn.
+export const NOT_DONE_METRICS = Object.freeze([SHAPE_METRIC, FEATURE_METRIC]);
+const FEATURES = unsupportedWords.map(feature => ({feature,
+  // «بقبة»، «والقبة»، «للقبة»: the joining letters before it are not his element's words.
+  ar: new RegExp(`(?<!${WORD})(?:[وبف]|لل)?(?<w>(?:ال)?(?:${feature.ar}))(?!${WORD})`, 'gu'),
+  en: new RegExp(`(?<![\\p{L}\\p{N}_-])(?<w>${feature.en})(?![\\p{L}\\p{N}_-])`, 'gu')}));
+/** Rows for the elements the brief asks for that ACS does not draw yet (metric
+ *  stated_unsupported), as acs_brief_check.extract makes them. */
+// «احذف القبة»، «remove the skylight»: the element named to be taken away is not asked for.
+const FEATURE_REMOVED = /(?:^|[\s،.؛])[وف]?(?:احذف|ازل|الغ|شيل|remove|delete|drop)\s+(?:\S+\s+)?$/u;
+export function statedFeatures(brief) {
+  const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), first = [];
+  const cuts = [...low.matchAll(SHAPE_CLAUSE)].map(c => c.index + c[0].length);
+  const clauseStart = at => { let p = 0; for (const c of cuts) if (c <= at) p = c; return p; };
+  const original = (start, end) => end > start ? chars.slice(where[start], where[end - 1] + 1).join('') : '';
+  const throughMarks = b => { while (b < chars.length && /[ً-ْٰـ]/u.test(chars[b])) b++; return b; };
+  for (const {feature, ar, en} of FEATURES) {
+    const found = [...low.matchAll(ar), ...low.matchAll(en)].sort((a, b) => a.index - b.index);
+    for (const m of found) {
+      const end = m.index + m[0].length, start = end - m.groups.w.length;
+      const cs = clauseStart(m.index);
+      if (shapeRuledOut(low, original, {start: m.index, end, cs, toNew: false})
+          || FEATURE_REMOVED.test(low.slice(Math.max(cs, m.index - 24), m.index))) continue;
+      const a = where[start], b = throughMarks(where[end - 1] + 1), evidence = chars.slice(a, b).join('');
+      if (evidence.trim()) { first.push({start, a, b, evidence, feature}); break; }
+    }
+  }
+  return first.sort((x, y) => x.start - y.start).map(({a, b, evidence, feature}, i) => ({
+    id: 'brief-unsupported' + (i ? '-' + (i + 1) : ''), metric: FEATURE_METRIC, source: 'requested',
+    source_id: 'brief:text', confirmed: true, evidence, source_span: {start: a, end: b}, expected: feature.key,
+    label: evidence.trim(), shown: feature.shown}));
+}
+/** What ACS will not do from the owner's request, in his words: [{label, shown}] once per
+ *  element, from requirement rows (acs_brief_check.not_done). */
+export function notDone(rows) {
+  const out = [], seen = new Set();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r || !NOT_DONE_METRICS.includes(r.metric)) continue;
+    const label = String(r.label ?? '').trim(), shown = String(r.shown ?? '').trim(), key = plainMap(label).low;
+    if (label && shown && !seen.has(key) && out.length < 16) { seen.add(key); out.push({label: label.slice(0, 120), shown: shown.slice(0, 160)}); }
   }
   return out;
 }
@@ -1578,6 +1632,11 @@ export function buildBriefProgram(input) {
     let id=row.id;while(usedIds.has(id))id='read-'+id;
     usedIds.add(id);requirements.push({...row,id});
   }
+  // An element ACS does not draw yet is a row in his words too (B6, acs_brief_check._features).
+  for(const row of statedFeatures(text)){
+    let id=row.id;while(usedIds.has(id))id='read-'+id;
+    usedIds.add(id);requirements.push({...row,id});
+  }
   // The everyday rooms, counted kinds and capacity the brief states are rows too, on this
   // path as on the designer's (acs_workspace_service.stated_rows keeps these).
   for(const row of statedRooms(text)){
@@ -1618,6 +1677,22 @@ const LEVELS_TOTAL=new RegExp('(?<![\\p{L}\\p{N}_])'+LEVEL_NOUN+'\\s*[،,:]?\\s*
   +'|شامل(?:ه|ا|ين)?|in\\s+total|total|altogether|overall|including)(?![\\p{L}\\p{N}_])'
   +'|(?<![\\p{L}\\p{N}_])(?:اجمالي|اجمالا|مجموع|بمجموع|total\\s+of|in\\s+total)\\s+(?:(?:عدد\\s+)?(?:ال)?(?:ادوار|طوابق)\\s*[:=]?\\s*'
   +'(?:[0-9]{1,2}|'+LEVEL_WORD+')|(?:[0-9]{1,2}|'+LEVEL_WORD+')\\s+'+LEVEL_NOUN+'|دورين|طابقين)(?![\\p{L}\\p{N}_])','u');
+// B6: a basement the brief names and does not rule out («فيلا بقبو»، «مواقف في القبو»), read as
+// statesExtraLevel reads it: a plan read from the owner's file maps its floors from the ground
+// floor up (acs_plan_sources), so the upload says so before anything is read.
+const BASEMENT=/(?<![\p{L}\p{N}_])[وفبل]?(?:ال|لل)?(?:قبو|بدروم|سرداب)(?![\p{L}\p{N}_])|\bbasements?\b/gu;
+export function namesBasement(brief){
+  const low=levelText(String(brief??''));
+  let ruledOut=null;
+  for(const m of low.matchAll(BASEMENT)){
+    const start=m.index,end=start+m[0].length;
+    if(EXTRA_NEGATED.test(low.slice(Math.max(0,start-40),start))||(ruledOut!==null&&EXTRA_LISTED.test(' '+low.slice(ruledOut,start)))){
+      ruledOut=end;continue;
+    }
+    return true;
+  }
+  return false;
+}
 export function statesExtraLevel(brief){
   const low=levelText(String(brief??''));
   if(LEVELS_TOTAL.test(low))return false;

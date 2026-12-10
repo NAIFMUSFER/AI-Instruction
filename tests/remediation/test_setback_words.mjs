@@ -63,6 +63,6 @@ ok('without a stated setback the default reading is unchanged',()=>{
 });
 ok('setbacks without the land are named as not applied',()=>{
   assert.deepEqual(apartmentConfirmation(apartmentFromBrief('عمارة سكنية ٢٤×٢٨، ٣ أدوار، وارتداد ٣ م')).notDrawn,
-    ['لم يُطبَّق: الارتدادات (ذُكر في وصفك، ولا يمثله المخطط المحلي بعد)']);
+    ['لم يُطبَّق: الارتدادات (ذُكر في وصفك، ولا تمثله المسودة المجانية بعد)']);
 });
 console.log('SETBACK WORDS: '+checks+' passed');

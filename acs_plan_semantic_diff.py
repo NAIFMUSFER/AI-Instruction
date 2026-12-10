@@ -20,6 +20,12 @@ from typing import Any
 from acs_plan_review import PlanError, canonical, digest
 from acs_plan_semantic_locks import _ELEMENT_COLLECTIONS
 
+# A room's bays and chamfers (acs_room_shape) are diffed as elements, and their own
+# doors and windows as elements of theirs: identity adds feature_collection and
+# feature_id to the room's.
+_FEATURE_COLLECTIONS = ("bays", "chamfers")
+_FEATURE_OPENINGS = ("doors", "windows")
+
 SCHEMA = "acs.plan-semantic-diff/1.0"
 MAX_CHANGES = 512
 MAX_VISIBLE_VALUE_CHARS = 2048
@@ -179,7 +185,19 @@ def _append(changes: list[dict], row: dict) -> None:
 
 
 def _diff_collection(changes: list[dict], before_room: dict, after_room: dict,
-                     *, template: str, room_id: str, collection: str) -> None:
+                     *, template: str, room_id: str, collection: str, feature: dict | None = None) -> None:
+    """``feature`` ({"feature_collection", "feature_id"}): the bay or chamfer whose own
+    doors or windows ``collection`` is, within ``before_room`` / ``after_room`` (the feature)."""
+    place = {"template": template, "room_id": room_id, **(feature or {})}
+    if collection in _FEATURE_COLLECTIONS and not all(
+            isinstance(side.get(collection), list) or side.get(collection) is None
+            for side in (before_room, after_room)):
+        # A malformed feature list (the review reports it) is diffed whole.
+        if before_room.get(collection) != after_room.get(collection):
+            _append(changes, {"kind": "collection", "change": "modified", **place, "collection": collection,
+                              "identity": "UNRESOLVED", "before_hash": digest(before_room.get(collection)),
+                              "after_hash": digest(after_room.get(collection)), "linked_requirement_ids": []})
+        return
     before_index, before_items = _element_state(before_room, collection)
     after_index, after_items = _element_state(after_room, collection)
     if before_items == after_items:
@@ -188,8 +206,7 @@ def _diff_collection(changes: list[dict], before_room: dict, after_room: dict,
         _append(changes, {
             "kind": "collection",
             "change": "modified",
-            "template": template,
-            "room_id": room_id,
+            **place,
             "collection": collection,
             "identity": "UNRESOLVED",
             "before_hash": digest(before_items),
@@ -197,12 +214,12 @@ def _diff_collection(changes: list[dict], before_room: dict, after_room: dict,
             "linked_requirement_ids": [],
         })
         return
+    nested = collection in _FEATURE_COLLECTIONS and feature is None
     for element_id in sorted(set(before_index) | set(after_index)):
         before = before_index.get(element_id)
         after = after_index.get(element_id)
         identity = {
-            "template": template,
-            "room_id": room_id,
+            **place,
             "collection": collection,
             "element_id": element_id,
         }
@@ -212,12 +229,20 @@ def _diff_collection(changes: list[dict], before_room: dict, after_room: dict,
         if after is None:
             _append(changes, _record(kind="element", change="removed", before=before, **identity))
             continue
-        fields = _changed_fields(before, after, exclude={"id"})
+        if not nested:
+            fields = _changed_fields(before, after, exclude={"id"})
+        else:
+            fields = _changed_fields(before, after, exclude={"id", *_FEATURE_OPENINGS},
+                                     containers=_FEATURE_OPENINGS)
         if fields:
             _append(changes, _record(
                 kind="element", change="modified", before=before, after=after,
                 changed_fields=fields, **identity,
             ))
+        if nested:
+            for key in _FEATURE_OPENINGS:
+                _diff_collection(changes, before, after, template=template, room_id=room_id, collection=key,
+                                 feature={"feature_collection": collection, "feature_id": element_id})
 
 
 def diff_models(before_model: dict, after_model: dict) -> dict:

@@ -59,7 +59,7 @@ jobs:
       ACS_VERIFY_EXPECT_SHA: ${{ github.event.pull_request.base.sha || github.event.workflow_run.head_sha || github.sha }}
       ACS_VERIFIER_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.sha }}
       ACS_RELEASE_SCOPE: ${{ github.event_name == 'pull_request' && 'monitor-on-base' || github.event_name == 'push' && 'early-production' || 'post-ci-production' }}
-      ACS_VERIFY_FRONTEND: https://sprightly-selkie-d906c3.netlify.app
+      ACS_VERIFY_FRONTEND: https://naifmusfer.com
       ACS_VERIFY_BACKEND: https://acs-engine.onrender.com
       ACS_GUEST_OUTPUT: logs/published/public-guest
     steps:

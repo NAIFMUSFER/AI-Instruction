@@ -68,7 +68,7 @@ await check('a villa brief is read as the server reads it (_brief_says)', () => 
     'apartments for rent', 'قصر', 'البيتزا',
     // Study corpus 2026-12-10: a town house is one dwelling, four of them or a duplex of two units several.
     'تاون هاوس على أرض 200 م²', 'تاونهاوس 3 أدوار', '4 تاون هاوس متلاصقة', 'أربعة تاون هاوس', 'دوبلكس وحدتين متعاكستين',
-    'فيلا من وحدتين'];
+    'فيلا من وحدتين', 'دوبلكس في حي هادئ', 'منتجع فيه شاليهات'];
   const server = python('from acs_residential_access import _brief_says\nprint(json.dumps([_brief_says(t) for t in json.load(sys.stdin)]))', texts);
   assert.deepEqual(texts.map(briefSays), server);
   assert.deepEqual(['تاون هاوس على أرض 200 م²', '4 تاون هاوس متلاصقة', 'دوبلكس وحدتين متعاكستين'].map(briefSays),

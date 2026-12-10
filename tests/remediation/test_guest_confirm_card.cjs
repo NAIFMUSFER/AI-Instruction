@@ -128,10 +128,10 @@ async function run(browser, width) {
     await generate(page, 'عمارة سكنية ٢٤×٢٨، ٣ أدوار، شقتين في كل دور، كل شقة فيها أربع غرف نوم ومجلس حريم، مع منور');
     summary = await card(page, 'confirm');
     assert.equal(summary.unsupported.length, 3, JSON.stringify(summary.unsupported));
-    assert.match(summary.unsupported.join(' '), /طلبت 4، ويرسم المخطط المحلي 3/);
+    assert.match(summary.unsupported.join(' '), /طلبت 4، وترسم المسودة المجانية 3/);
     assert.match(summary.unsupported.join(' '), /مجلس حريم/);
     assert.match(summary.unsupported.join(' '), /منور/);
-    assert.match(await page.locator('#guestConfirmUnsupported p').textContent(), /غير مدعوم في المولّد المحلي بعد/);
+    assert.match(await page.locator('#guestConfirmUnsupported p').textContent(), /^لن ترسمه المسودة المجانية:$/);
     await onScreen(page, '#guestConfirmDraw', viewport);
     await page.screenshot({ path: path.join(out, width + '-unsupported.png') });
     await page.locator('#guestConfirmDraw').click();

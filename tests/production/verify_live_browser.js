@@ -40,7 +40,7 @@ const OUTDIR = path.join(HERE, 'outputs');
 /* محلّل البكسلات المُستعمل هو نفسه المشحون مع اختبارات النشر — لا نسخة ثانية */
 const PX = require(path.join(ROOT, 'tests', 'deploy', 'lib_viewport_pixels.js'));
 
-const DEFAULT_FRONTEND = 'https://sprightly-selkie-d906c3.netlify.app';
+const DEFAULT_FRONTEND = 'https://naifmusfer.com';
 const NV_SUFFIX = 'NOT VERIFIED — EXTERNAL ENVIRONMENT REQUIRED';
 /* اكتساب المتصفّح يمرّ من مُحدِّد الثنائيّة الواحد (tools/pw_chromium.js).
    كان هنا مسارٌ مخبوز من صورة هذا الصندوق مع سقوطٍ صامت إلى `{}` عند غيابه —

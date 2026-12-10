@@ -13,6 +13,7 @@ from collections import defaultdict
 from typing import Any
 
 from acs_geometry_contract import occupied_template_instances
+import acs_programs as _programs
 
 SCHEMA = "acs.plan-scorecard/1.0"
 EPS = 1e-9
@@ -38,7 +39,8 @@ def _count(value: Any, *, default: int = 1) -> int | None:
 def _typology(model: dict) -> str:
     meta = model.get("meta") if isinstance(model.get("meta"), dict) else {}
     raw = str(meta.get("type") or meta.get("building_type") or "").strip().lower()
-    if raw in _INDUSTRIAL:
+    # A registered type of the industrial domain (a cold store) is measured as a warehouse.
+    if raw in _INDUSTRIAL or (_programs.program(raw) or {}).get("domain") == "industrial":
         return "warehouse"
     # Do not classify a non-industrial model from a single generic room role.
     if raw:

@@ -52,9 +52,15 @@ class Validator(unittest.TestCase):
         self.assertEqual([c['code'] for c in p['checks']], ['UNIT_BATHROOMS'])
         self.assertIn('الدور الأول', p['checks'][0]['message'])
         # Phase 2 plans and checks per-floor programs, target sizes and the stated stall size.
+        # B6: the U stair he asks for is the one ACS draws, so nothing is said about it.
         self.assertEqual([c['code'] for c in p['cannot_do']],
-                         ['OUTDOOR', 'STAIR_TYPE', 'FACADE',
+                         ['OUTDOOR', 'FACADE',
                           'OUTPUT_FURNISHED_PLANS', 'OUTPUT_OUTDOOR_PLAN', 'OUTPUT_SECTION', 'OUTPUT_SITE_PLAN'])
+        # B6: pools and gardens are drawn in the site (acs_site_features); the card no longer says otherwise.
+        outdoor = p['cannot_do'][0]['message']
+        self.assertEqual(outdoor, 'المسبح والحديقة والممرات والبلاط والبوابات تُرسم في الموقع مستطيلاتٍ؛ '
+                                  'الأشكال الحرة وأثاث الجلسات والطعام الخارجي لا تُرسم بعد.')
+        self.assertNotIn('وصفًا فقط', outdoor)
         self.assertEqual(B.validate_program(p), p, 'a validated program is a fixed point (incoming checks are recomputed)')
 
     def test_out_of_range_numbers_and_unknown_shapes_are_refused(self):
@@ -561,7 +567,11 @@ class GenerationHandOff(unittest.TestCase):
         # Owner 2026-12-01: the stated 4 x 4.5 m is clear; the planner gets its rectangle on the
         # wall centre lines, one 0.2 m wall wider each way ([4,4.5] before).
         self.assertIn('"target_m":[4.2,4.7]', prompt)
-        self.assertIn('"outdoor_not_drawn"', prompt)
+        # B6: the outdoor items go to the planner as site elements to draw, not as «not drawn».
+        self.assertIn('"outdoor":[', prompt)
+        self.assertNotIn('outdoor_not_drawn', prompt)
+        self.assertNotIn('العناصر الخارجية لا تُرسم', prompt)
+        self.assertIn('site.garden / site.paths / site.gates', prompt)
         with patch.object(acs_plan_bridge, 'generate_candidate', capture), self.assertRaises(Stop):
             S.generate_plan_candidate(residential_command()['brief'], residential_command()['requirements'], 'A', 3)
         self.assertNotIn('برنامج المالك المؤكد', captured[1], 'no program, no summary')

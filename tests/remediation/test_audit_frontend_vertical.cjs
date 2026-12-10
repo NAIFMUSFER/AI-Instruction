@@ -127,6 +127,10 @@ if(reviewArg!==-1){
   // Audit TC-06: the page's design-status helpers live in their own module; its exports
   // stand in for that import too.
   Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/design-status.mjs')).href));
+  // Plan B1: so do the «ما لم نفحصه لهذا النوع» helpers.
+  Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/type-scope.mjs')).href));
+  // Plan B6: so do the «ما لم ننفّذه من طلبك بعد» helpers.
+  Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/not-done.mjs')).href));
   let failed=0;
   for(const [name,test] of cases){try{await test();console.log('PASS '+name);}catch(e){failed++;console.error('FAIL '+name+'\n'+e.stack);}}
   console.log('AUDIT VERTICAL DISCLOSURES: '+(cases.length-failed)+' passed, '+failed+' failed');

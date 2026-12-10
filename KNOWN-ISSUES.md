@@ -138,7 +138,7 @@ rendering an actual model in actual pixels — cannot run in this sandbox: there
 vendored Three.js (npm registry blocked) and no network egress to the deployment
 (`ERR_TUNNEL_CONNECTION_FAILED`). Run on any networked machine:
 
-    node tests/deploy/verify_page_boot.js https://sprightly-selkie-d906c3.netlify.app/
+    node tests/deploy/verify_page_boot.js https://naifmusfer.com/
 
 It prints BOOT and VISUAL MODEL as two separate verdicts and, on failure, names the
 responsible layer through the mode matrix and `window.ACS.renderDiagnostics()`.
@@ -313,7 +313,7 @@ each transition, and it fails if any state turns the viewport black. It cannot r
 the deployed URL:
 
     sh tools/vendor.sh && node tests/deploy/verify_page_boot.js
-    node tests/deploy/verify_page_boot.js https://sprightly-selkie-d906c3.netlify.app/
+    node tests/deploy/verify_page_boot.js https://naifmusfer.com/
 
 That single command produces the STATE | MESHES | CALLS | TRIANGLES | FRUSTUM | NEAR/FAR |
 PIXEL | RESULT table §4 asks for, with real numbers.
@@ -2553,15 +2553,15 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **63,883 B** |
-| first-party JavaScript, all modules | **4,071,853 B in 84 modules** |
-| account/sign-in entry (static modules + boot) | **983,276 B** |
-|   of which core modules | **888,944 B in 27 modules** |
-| additional when the local guest studio is entered | **2,215,669 B in 38 modules** |
+| index shell (`public/index.html`) | **63,841 B** |
+| first-party JavaScript, all modules | **4,174,245 B in 92 modules** |
+| account/sign-in entry (static modules + boot) | **1,069,257 B** |
+|   of which core modules | **974,392 B in 35 modules** |
+| additional when the local guest studio is entered | **2,232,080 B in 38 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **562,948 B in 12 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
-| share of first-party JS deferred from account entry | **75.9 %** |
-| largest single module | **301,901 B of a 307,200 B cap** |
+| share of first-party JS deferred from account entry | **74.4 %** |
+| largest single module | **303,385 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 

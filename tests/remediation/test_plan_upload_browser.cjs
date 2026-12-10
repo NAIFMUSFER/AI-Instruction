@@ -241,6 +241,21 @@ async function run(browser,dir,width){
   ok((await page.locator('#cwPlotNote').textContent()).includes('أخفينا قسم الأرض'),'U8: the page says why');
   // QA 2026-11-29: the flats and family fields do not apply to a plan read as drawn.
   ok(await page.locator('#cwResidential').isHidden(),'the apartment fields are hidden in upload mode');
+  // B6: what a read of his file cannot take is said before anything is read or sent.
+  const limits=page.locator('#cwUploadLimits'),asWritten='قراءة مخطط فيلا سكنية من دورين من ملفي.';
+  ok(await limits.isHidden(),'B6: one floor and no basement, nothing to say');
+  await page.locator('#cwLevels').fill('7');
+  await limits.waitFor({state:'visible'});
+  ok(await limits.textContent()==='نقرأ من مخططك حتى 6 أدوار (من الأرضي إلى الخامس)، وعدد الأدوار عندك 7؛ لن تبدأ القراءة بهذا العدد. اجعل عدد الأدوار 6 أو أقل، أو اختر «أصف مشروعي».','B6: seven floors are said up front: '+await limits.textContent());
+  await page.locator('#cwLevels').fill('1');
+  await limits.waitFor({state:'hidden'});
+  await page.locator('#cwBrief').fill('قراءة مخطط فيلا سكنية من دورين مع قبو من ملفي.');
+  await limits.waitFor({state:'visible'});
+  ok(await limits.textContent()==='ذكرتَ قبوًا في وصفك؛ قراءة المخطط تبدأ من الدور الأرضي فما فوق، ومخطط القبو لا يُقرأ بعد، فلن يظهر القبو في المسودة.','B6: a basement is said up front: '+await limits.textContent());
+  await limits.scrollIntoViewIfNeeded();await snap('00-upload-limits');
+  await page.locator('#cwBrief').fill('قراءة مخطط فيلا سكنية من دورين بدون قبو من ملفي.');
+  await limits.waitFor({state:'hidden'});
+  await page.locator('#cwBrief').fill(asWritten);
   // With no plan saved yet, the refusal asks for the plan (not the scale), in a banner
   // inside the screen that covers neither the button pressed nor the page's end.
   await page.locator('#cwLevels').fill('2');   // as the description says («من دورين»)
