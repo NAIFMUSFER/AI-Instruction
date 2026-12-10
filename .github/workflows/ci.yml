@@ -115,6 +115,7 @@ jobs:
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
+                   tests/remediation/test_design_library.py \
                    tests/remediation/test_brief_requirements.py \
                    tests/remediation/test_brief_counts.py \
                    tests/remediation/test_brief_reader.py \
@@ -1201,6 +1202,7 @@ jobs:
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_design_status.mjs \
+            tests/remediation/test_type_scope_ui.mjs \
             tests/remediation/test_designer_entrance.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \
@@ -1260,6 +1262,7 @@ jobs:
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
+            tests/remediation/test_design_reference_consent_browser.cjs \
             tests/remediation/test_arabic_download_names_browser.cjs \
             tests/remediation/test_plan_upload_browser.cjs \
             tests/remediation/test_approved_viewer_browser.cjs \

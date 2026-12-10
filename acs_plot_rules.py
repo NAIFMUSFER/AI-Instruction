@@ -1695,8 +1695,9 @@ def back_yard_note(building, brief):
                         'لا يمنع ذلك الاعتماد؛ أضف بابًا من الدور الأرضي إلى الحوش إن أردت الخروج إليه من الداخل.'}]
 
 
-def default_check(building, brief, requirements, transcription=False):
-    """(blocking, advisory) for a revision without meta.acs_plot_rules."""
+def default_check(building, brief, requirements, transcription=False, ran=None):
+    """(blocking, advisory) for a revision without meta.acs_plot_rules. ``ran``, a
+    list, gets "plot_defaults" when the plan was measured against the defaults."""
     meta = building.get('meta') if isinstance(building.get('meta'), dict) else {}
     from acs_drafting_standards import residential_type
     if not residential_type(meta.get('type', 'residential')):
@@ -1754,6 +1755,8 @@ def default_check(building, brief, requirements, transcription=False):
     # measure the version was made with (its walls on the line, as the planners drew them).
     rules = dict(rules, face_sides=sorted(in_brief))
     blocking, advisory = check(building, rules)
+    if ran is not None:
+        ran.append('plot_defaults')
     stated = [side for side in SIDES if rules['setback_sources'].get(side) == 'user']
     # Openings on a stated side are measured against the stated line: told with
     # their own severity, never under the note of default values.

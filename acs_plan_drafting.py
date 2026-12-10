@@ -2695,7 +2695,7 @@ DRAFT_SHEET_AR = "مخطط معماري مفاهيمي من مسودة لم تُ
 
 def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_number: int, page_count: int,
               revision_id: str, model_hash: str, provenance_hash: str, schedule: bool, title_en: str = "",
-              approved: bool = True) -> list:
+              approved: bool = True, brief: str = "") -> list:
     """Border, drawing title, north arrow, scale bar and the right-hand title block (paper mm).
 
     Every line of it is Arabic (round 5: the owner read «Level 0 floor plan», «Scale 1:100 at
@@ -2706,7 +2706,8 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
 
     ``approved`` says whether the sheet is drawn from an approved revision. The approved PDF
     leaves it True; a sheet of a draft passes False and says it is drawn from a draft that is
-    not approved yet, never «من النموذج المعتمد» (review 47)."""
+    not approved yet, never «من النموذج المعتمد» (review 47). ``brief`` is the revision's brief:
+    the last line names the building type it and the model give (B1, acs_type_scopes)."""
     pw, ph = sheet["paper_mm"]
     frame = STD.SHEET_FRAME_MM
     fx0, fy0, fx1, fy1 = frame["left"], frame["top"], pw - frame["right"], ph - frame["bottom"]
@@ -2856,6 +2857,10 @@ def sheet_ops(draft: dict, sheet: dict, paper: Paper, *, model: dict, page_numbe
     row("بصمة الرسم %s…" % draft["drafting_hash"][:16], 1.5, layer="A-ANNO-NOTE")
     rule()
     row(CONCEPT_STAMP_AR, T["note"], layer="A-ANNO-NOTE")
+    # B1: the building type the review read this version as (acs_type_scopes, from the
+    # model's type or its ``brief``), the last line, so nothing above it moves.
+    import acs_type_scopes
+    row(acs_type_scopes.stamp(model, brief), T["note"], layer="A-ANNO-NOTE")
     return ops
 
 
