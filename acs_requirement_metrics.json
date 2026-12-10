@@ -321,6 +321,13 @@
       "brief_supported": false,
       "checked_by": "acs_brief_check"
     },
+    "stated_unsupported": {
+      "unit": "feature",
+      "operator": "equal",
+      "label_ar": "عنصر يذكره الوصف لا يرسمه ACS بعد",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check"
+    },
     "stated_capacity": {
       "unit": "people",
       "operator": "minimum",
@@ -329,6 +336,15 @@
       "checked_by": "acs_brief_check",
       "measurement": "not_checked_yet",
       "not_measured": ["area_per_person"]
+    },
+    "stated_other_area_m2": {
+      "unit": "m2",
+      "operator": "equal",
+      "label_ar": "مساحة ليست لغرفة واحدة كما في الوصف",
+      "brief_supported": false,
+      "checked_by": "acs_brief_check",
+      "measurement": "not_checked_yet",
+      "not_measured": ["gross_floor_area", "plot_area", "planted_surface_area"]
     },
     "stated_none": {
       "unit": "count",

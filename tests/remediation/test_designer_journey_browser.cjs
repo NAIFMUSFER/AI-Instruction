@@ -189,6 +189,53 @@ async function examples(page,width){
  await chip('custom').click();
  assert.equal(await note.isVisible(),false);
  assert.equal((await sessions()).length,before,'choosing examples opens no design');
+ // Audit G-02: «ما نوع مبناك؟» above the brief says the way each type takes and the
+ // designer's trial before the owner writes; words that do not settle the type are asked
+ // about («هل تقصد … أم …؟»), never read as a house, and nothing is sent until answered.
+ const types=page.locator('#cwTypeChips'),typeChip=id=>page.locator('#cwTypeChips [data-type="'+id+'"]'),ask=page.locator('#cwTypeAsk'),route=page.locator('#cwTypeRoute');
+ assert.equal(await types.locator('legend').textContent(),'ما نوع مبناك؟');
+ assert.deepEqual(await page.locator('#cwTypeChips > .cw-starter-buttons button').evaluateAll(b=>b.filter(n=>n.getBoundingClientRect().height>0).map(n=>n.textContent)),
+  ['عمارة سكنية','فيلا','مستودع','مسجد','قاعة مناسبات','استراحة','أنواع أخرى (9)']);
+ assert.equal(await page.evaluate(()=>document.querySelector('#cwTypeChips').getBoundingClientRect().bottom<=document.querySelector('#cwBrief').getBoundingClientRect().top),true,'the types are above the description');
+ const trialAbove=await types.locator('.cw-designer-time').textContent();
+ assert.ok(trialAbove.startsWith('مجاني في الفترة التجريبية')&&trialAbove.endsWith('يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.'),'the trial is said before the owner writes: '+trialAbove);
+ assert.equal(await typeChip('mosque').getAttribute('title'),'«مسجد» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط.');
+ await page.locator('#cwBrief').fill('مبنى متعدد الاستخدامات: محلات تجارية ومكاتب وشقق');
+ await page.locator('#cwDesignFull').click();
+ await statusHas(page,'هل تقصد «متعدد الاستخدامات» أم «عمارة سكنية»؟');
+ assert.equal(await page.locator('#cwTypeAskText').textContent(),'هل تقصد «متعدد الاستخدامات» أم «عمارة سكنية»؟');
+ assert.deepEqual(await ask.locator('button').allTextContents(),['متعدد الاستخدامات','عمارة سكنية']);
+ assert.equal(await ask.locator('button').first().evaluate(n=>n===document.activeElement),true,'the first answer takes the focus');
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false,'nothing is confirmed before the type is known');
+ assert.equal((await sessions()).length,before,'nothing is sent');
+ if(width===393&&SHOTS)await types.screenshot({path:path.join(SHOTS,'type-ask-393.png')});
+ await ask.locator('[data-answer="apartment"]').click();
+ assert.equal(await ask.isVisible(),false,'answered, the question goes');
+ assert.equal(await typeChip('apartment').getAttribute('aria-pressed'),'true','the answer is the chosen type');
+ assert.equal(await page.locator('#cwType').inputValue(),'residential','the quick generator follows it');
+ assert.equal(await route.textContent(),'«عمارة سكنية»: يصمّمه «صمّم بالذكاء الاصطناعي» أدناه، أو التوليد السريع في «متقدم».');
+ await typeChip('apartment').click();
+ assert.equal(await typeChip('apartment').getAttribute('aria-pressed'),'false','pressed again, the choice is undone');
+ // A type the quick generator does not draw: its chip fills an empty description and says
+ // first that the designer draws it; «التالي» takes it there and nothing is sent.
+ await page.locator('#cwBrief').fill('');
+ await typeChip('mosque').click();
+ assert.equal(await page.locator('#cwBrief').inputValue(),'أبغى مسجدًا جامعًا لـ 500 مصلٍّ على أرض 30 × 40 م، مع مصلى للنساء وميضأة ودورات مياه.');
+ assert.equal(await typeChip('mosque').getAttribute('aria-pressed'),'true');
+ assert.equal(await route.textContent(),'«مسجد» يصمّمه «صمّم بالذكاء الاصطناعي» أدناه؛ التوليد السريع للسكني والمستودعات فقط.');
+ assert.equal(await route.isVisible(),true);
+ await page.locator('#cwMoreTypes').click();
+ assert.equal(await page.locator('#cwMoreTypes').textContent(),'أنواع أقل');
+ assert.equal(await typeChip('cold_store').isVisible(),true,'the other types open in place');
+ await page.locator('#cwMoreTypes').click();
+ await page.locator('#cwQuickToggle').click();await page.locator('#cwConfirmed').check();
+ await page.locator('#cwBriefForm button[type=submit]').click();
+ await statusHas(page,'«مسجد» يصمّمه «صمّم بالذكاء الاصطناعي»؛ التوليد السريع للسكني والمستودعات فقط.');
+ assert.equal(await page.locator('#cwDesignFull').evaluate(n=>n===document.activeElement),true,'«صمّم المشروع بالكامل» takes the focus');
+ assert.equal(await page.locator('[data-step-panel="2"]').isVisible(),false,'no quick alternatives are drawn for a mosque');
+ assert.equal((await sessions()).length,before,'nothing is sent');
+ await typeChip('mosque').click();await page.locator('#cwBrief').fill('');
+ assert.equal(await fits(page),true);
  // Owner 2026-11-30: a long description was refused with no numbers. Its length is
  // under it, red from 90% of the designer's limit; over it, nothing is sent and the
  // numbers are said (the quick generator, opened, has its own limit).
@@ -217,7 +264,7 @@ async function examples(page,width){
  await page.locator('#cwBrief').fill('');
  assert.equal((await countState()).hidden,true,'nothing to count, nothing said');
  assert.equal(await fits(page),true);
- console.log('PASS designer examples at '+width+'px: the range in six chips and «المزيد», a warehouse sets its type, a clinic goes to the designer');
+ console.log('PASS designer examples at '+width+'px: the range in six chips and «المزيد», a warehouse sets its type, a clinic goes to the designer, the types above the brief and «هل تقصد … أم …؟»');
 }
 
 async function journey(page,width,actions){
@@ -301,7 +348,8 @@ async function journey(page,width,actions){
  // design to, as the server reads the brief (here the page itself read none and said
  // nothing), and says the rest of the brief goes to the designer as written.
  assert.equal(await page.locator('#cwPaidConfirmHeldLead').textContent(),'سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:');
- assert.deepEqual(await page.locator('#cwPaidConfirmList li').allTextContents(),['أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود']);
+ // A2 (2026-12-10): «مجلس رجال» is read as the space it names, and held too.
+ assert.deepEqual(await page.locator('#cwPaidConfirmList li').allTextContents(),['أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود','مجلس الرجال: موجود']);
  assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
  assert.doesNotMatch(await page.locator('#cwPaidConfirmHeld').textContent(),/[A-Za-z٠-٩]/,'plain Arabic, one digit style');
  await page.locator('#cwCancelGenerate').click();
@@ -309,14 +357,38 @@ async function journey(page,width,actions){
  assert.equal((await sessions()).length,before,'cancelling the confirmation opens no session');
  assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
  // A curved or angled shape (stage 1) is drawn with straight walls and never holds the
- // design back: the confirmation names it apart from what the design must meet.
- await page.locator('#cwBrief').fill(BRIEF+'، ومجلس بواجهة نصف دائرية');
+ // design back: the confirmation names it apart from what the design must meet. B6: so is
+ // an element ACS does not draw yet («سقف جملون»), each in his words, with a way back to
+ // his description before anything starts.
+ await page.locator('#cwBrief').fill(BRIEF+'، ومجلس بواجهة نصف دائرية وسقف جملون');
  await page.locator('#cwDesignFull').click();
  await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
- assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')),'not among what must be met');
- assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا. وما طلبته بشكل منحنٍ أو مائل («مجلس بواجهة نصف دائرية») يُرسم حاليًا بجدران مستقيمة، ولا يمنع ذلك الاعتماد.');
+ assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')||t.includes('جملون')),'not among what must be met');
+ assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
+ assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (2)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:');
+ assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),
+  ['«مجلس بواجهة نصف دائرية»: يُرسم بجدران مستقيمة — الشكل المنحني أو المائل غير مدعوم بعد',
+   '«سقف جملون»: يُرسم السقف مستويًا — السقف المائل أو الجملون غير مدعوم بعد']);
+ assert.equal(await page.locator('#cwEditRequest').isVisible(),true,'he can go back and change his request');
+ if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwPaidConfirm').screenshot({path:path.join(SHOTS,'not-done-confirm-393.png')});}
  await page.locator('#cwCancelGenerate').click();
  assert.equal((await sessions()).length,before,'cancelling it opens no session either');
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ await page.locator('#cwEditRequest').click();
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false);
+ assert.equal(await page.locator('[data-step-panel="1"]').isVisible(),true,'«تعديل الطلب» goes back to his description');
+ // The dialog's close event comes a moment after the click: wait for the focus it moves.
+ await page.waitForFunction(()=>document.activeElement?.id==='cwBrief',null,{timeout:5000}).catch(()=>{});
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief','at the description');
+ assert.equal((await sessions()).length,before,'and starts nothing');
+ // A description with nothing ACS cannot draw: no such list, no edit button.
+ await page.locator('#cwBrief').fill(BRIEF);
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwPaidConfirmNotDone').isVisible(),false);
+ assert.equal(await page.locator('#cwEditRequest').isVisible(),false);
+ await page.locator('#cwCancelGenerate').click();
  await page.locator('#cwBrief').fill(BRIEF);
  await page.evaluate(()=>{
   window.__phases=[];const node=document.querySelector('#cwJobProgress');
@@ -441,14 +513,18 @@ async function journey(page,width,actions){
  // Audit ENG-08: the «الفحوص» section ACS writes from checks.json comes first, naming that
  // file as its source, then the designer's report; a report that agrees with the saved
  // design gets no ACS notice.
- assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,2),['الفحوص','تقرير التصميم'],'no ACS notice before a report that agrees');
+ // Plan B1: then «ما لم نفحصه لهذا النوع», from ACS's own review of the saved version, in
+ // the words the review page shows; then the designer's report.
+ const unchecked=(await workspaceState(page)).type_scope.rows.filter(r=>r.status==='NOT_CHECKED').map(r=>r.label_ar+' — '+r.status_ar);
+ assert.ok(unchecked.includes('الإنشاء: الأعمدة والجسور والأحمال — غير مفحوص'),JSON.stringify(unchecked));
+ assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,3),['الفحوص','ما لم نفحصه لهذا النوع','تقرير التصميم'],'no ACS notice before a report that agrees');
  {const body=await page.locator('#cwReportViewer .cw-report-body').textContent();
   // The owner's view names the file once, in words: «ملف الفحوص», never its file name.
   const named=body.indexOf('لم يسلّم المصمم ملف الفحوص،');
   assert.ok(named>=0&&named<body.indexOf('تقرير التصميم'),'the checks section names its source before the report: '+body.slice(0,400));
   assert.ok(!/checks\.json|ملف الفحوص\s*\(/.test(body),'the file is named once, in words: '+body.slice(0,400));}
  assert.equal(await page.locator('#cwDesignNotices').count(),0,'nor above the files');
- assert.deepEqual(await page.locator('#cwReportViewer li').allTextContents(),['مجلس رجال قرب المدخل','أربع غرف نوم']);
+ assert.deepEqual(await page.locator('#cwReportViewer li').allTextContents(),[...unchecked,'مجلس رجال قرب المدخل','أربع غرف نوم']);
  assert.equal(await page.locator('#cwReportViewer strong').textContent(),'فيلا سكنية');
  assert.deepEqual(await page.locator('#cwReportViewer td').allTextContents(),['الأرضي','180 م²']);
  assert.ok(!/[#|*]/.test(await page.locator('#cwReportViewer .cw-report-body').textContent()),'no Markdown marks are shown');
@@ -585,14 +661,14 @@ async function refusals(page){
  // Open to every account: two designs each in the trial (owner 2026-12-09; two a
  // day before it), and this account had more.
  await designer('access',{value:'everyone'});
- // An account held to the limit is told it, on the card.
+ // An account held to the limit is told it, above the brief (audit G-02: it was on the card).
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.ok((await page.locator('#cwDesigner .cw-designer-time').textContent()).includes('مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.'),'a limited account is told its two designs in the trial and that designs are paid after it (owner 2026-12-09)');
+ assert.ok((await page.locator('#cwTypeChips .cw-designer-time').textContent()).includes('مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.'),'a limited account is told its two designs in the trial and that designs are paid after it (owner 2026-12-09)');
  await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان مجانًا في الفترة التجريبية، واستخدمتهما. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.');
  // Owner 2026-11-30: the site opened to everyone at 1000 designs a day. A limit of
  // 100 or more holds nobody in practice, so neither the card nor the confirmation
  // states a number; any other limit is said with its own number, refusal included.
- const time=()=>page.locator('#cwDesigner .cw-designer-time').textContent();
+ const time=()=>page.locator('#cwTypeChips .cw-designer-time').textContent();
  await designer('per_account',{value:1000});
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
  assert.equal(await time(),'مجاني في الفترة التجريبية. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها. يستغرق عادةً من 20 إلى 37 دقيقة، ويمكنك مغادرة الصفحة والعودة.','no practical limit: no number; paid after the trial (owner 2026-12-09)');
@@ -773,7 +849,7 @@ async function filesDisagree(page){
  mark('files disagree: the report');
  await page.locator('#cwDesignFileList button').filter({hasText:'تقرير التصميم'}).click();
  await page.locator('#cwReportViewer').waitFor({state:'visible'});
- assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,3),['تنبيه من ACS قبل قراءة هذا التقرير','الفحوص','تقرير التصميم'],'ACS\'s notice comes first, then its checks section (audit ENG-08)');
+ assert.deepEqual((await page.locator('#cwReportViewer .cw-report-body h3').allTextContents()).slice(0,4),['تنبيه من ACS قبل قراءة هذا التقرير','الفحوص','ما لم نفحصه لهذا النوع','تقرير التصميم'],'ACS\'s notice comes first, then its checks section (audit ENG-08), then what was not checked for this type (B1)');
  const items=await page.locator('#cwReportViewer li').allTextContents();
  for(const part of [UNCONFIRMED_BUDGET,'عدد الأدراج في التقرير 2، وفي التصميم المحفوظ 1.','يذكر التقرير «غرفة السينما»، ولا يوجد فراغ بهذا الاسم في التصميم المحفوظ.'])
   assert.ok(items.includes(part),'the report lists «'+part+'»: '+items);

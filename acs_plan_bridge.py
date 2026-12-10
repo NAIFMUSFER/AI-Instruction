@@ -241,23 +241,27 @@ def quotable(reason: str) -> str:
 # draws every wall straight; the owner reads that in ACS's words, not the reply's (kept as the
 # job's reason like a reply's, so the job says it again the same way).
 _SHAPE_TAIL = '، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.'
+# B6: «أضف قبة للمجلس» or «اجعل السقف جملون» (acs_brief_check._features) the same way.
+_FEATURE_TAIL = '، وهذا لا يرسمه ACS بعد، فبقي المخطط كما هو ولم نحسب طلبك منفّذًا.'
 
 
 def shape_unchanged_reason(request: str | None) -> str | None:
-    """ACS's words for a request that asks for a curved or angled shape, or None."""
+    """ACS's words for a request that asks for a curved or angled shape, or for an
+    element ACS does not draw yet, or None."""
     import acs_brief_check as BC
-    labels = []
+    labels, features = [], False
     for row in BC.extract(request if isinstance(request, str) else ''):
-        if row.get('metric') == BC.SHAPE_METRIC and sum(len(v) + 4 for v in labels) + len(row['label']) <= 90:
+        if row.get('metric') in BC.NOT_DONE_METRICS and sum(len(v) + 4 for v in labels) + len(row['label']) <= 90:
             labels.append(row['label'])
+            features = features or row['metric'] != BC.SHAPE_METRIC
     if not labels:
         return None
-    return 'طلبتَ ' + ' و'.join('«%s»' % v for v in labels) + _SHAPE_TAIL
+    return 'طلبتَ ' + ' و'.join('«%s»' % v for v in labels) + (_FEATURE_TAIL if features else _SHAPE_TAIL)
 
 
 def chat_unchanged_message(reason: str | None = None) -> str:
     """Owner text for a chat edit whose reply left the plan as it was."""
-    if isinstance(reason, str) and reason.startswith('طلبتَ «') and reason.endswith(_SHAPE_TAIL):
+    if isinstance(reason, str) and reason.startswith('طلبتَ «') and reason.endswith((_SHAPE_TAIL, _FEATURE_TAIL)):
         return reason                        # shape_unchanged_reason: ACS's own words
     text = ('لم يتغيّر المخطط: أعاد الذكاء الاصطناعي المخطط نفسه دون أي تعديل في الغرف أو الأبواب '
             'أو النوافذ، فلم نحسب طلبك منفّذًا.')

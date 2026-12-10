@@ -42,6 +42,8 @@ ROLES = ("bedroom", "bathroom", "living", "majlis", "dining", "kitchen", "pantry
 OUTDOOR_KINDS = ("pool", "garden", "seating", "courtyard", "yard", "service_yard", "walkway",
                  "outdoor_dining", "equipment", "other")
 STAIRS = ("u_two_flights", "straight", "l_shape", "spiral")
+# The stair forms ACS does not draw yet, as cannot_do names them.
+STAIR_NAMES = {"straight": "المستقيم", "l_shape": "على شكل L", "spiral": "الحلزوني"}
 PLACEMENTS = ("front_setback", "pilotis", "basement", "street")
 OUTPUTS = ("furnished_plans", "site_plan", "outdoor_plan", "section", "views_3d", "floor_isolation")
 BASES = ("clear", "centreline")    # acs_room_dimensions: a stated size is clear unless said otherwise
@@ -82,6 +84,11 @@ site.street_sides lists every side the plot has a street on (one to four), the
 entrance street first. site.street_width_m is that first street's width;
 site.street_widths_m holds a stated width for any street by its side
 ({"N": 20, "E": 12}), and {} when none is stated.
+
+site.sides_m holds the plot's boundary lengths as a deed states them by side
+(«شمالاً ٢٥ م، جنوباً ٢٤٫٥ م، شرقاً ٣٥ م، غرباً ٣٥ م» is {"N": 25, "E": 35, "S": 24.5,
+"W": 35}), null for a side not stated; leave it out when the brief states none. With
+all four, site.width_m is the shorter of N and S and site.depth_m the shorter of E and W.
 
 site.setbacks_m holds the open strip the brief keeps between each plot edge and
 the building (a front yard 5.5 m deep on the north is "N": 5.5; a 1.5 m side
@@ -132,6 +139,7 @@ outdoor_dining, equipment, other.
  "site":{"width_m":number|null,"depth_m":number|null,"area_m2":number|null,
    "street_sides":[side],"street_width_m":number|null,"street_widths_m":{side:number},
    "setbacks_m":{"N":number|null,"E":number|null,"S":number|null,"W":number|null},
+   "sides_m":{"N":number|null,"E":number|null,"S":number|null,"W":number|null} (only when the deed states a side),
    "footprint":{"width_m":number|null,"depth_m":number|null,"position":position|null}},
  "levels":[{"name":string,"use":"residential"|"parking"|"services"|"other",
    "units":[{"name":string|null,"bedrooms":integer|null,"bathrooms":integer|null,
@@ -267,7 +275,7 @@ def validate_program(raw):
            "city": _text(top.get("city"), 40, "city")}
 
     s = _obj(top.get("site"), ("width_m", "depth_m", "area_m2", "street_sides", "street_width_m", "street_widths_m",
-                               "setbacks_m", "footprint"), "site", required=True)
+                               "setbacks_m", "sides_m", "footprint"), "site", required=True)
     # One to four streets (owner 2026-12-08), the entrance street first.
     streets = _list(s.get("street_sides"), MAX_STREETS, "site.street_sides")
     if len(set(streets)) != len(streets) or any(side not in SIDES for side in streets):
@@ -298,6 +306,12 @@ def validate_program(raw):
         del side_widths[front]
     if side_widths:
         site["street_widths_m"] = side_widths
+    # B11: the deed's four boundary lengths, kept as stated (ready for L14); a program
+    # that states none keeps the shape it always had (no new key).
+    deed = _obj(s.get("sides_m"), SIDES, "site.sides_m")
+    lengths = {side: _num(deed.get(side), 2, 200, "site.sides_m." + side) for side in SIDES}
+    if any(v is not None for v in lengths.values()):
+        site["sides_m"] = lengths
     out["site"] = site
 
     levels = _list(top.get("levels"), 30, "levels")
@@ -448,7 +462,16 @@ def checks(program):
     """Server-built Arabic notes on arithmetic the owner should look at (non-blocking)."""
     site, sb, notes = program["site"], program["site"]["setbacks_m"], []
     w, d, area, fp = site["width_m"], site["depth_m"], site["area_m2"], site["footprint"]
-    if w is not None and d is not None and area is not None and abs(w * d - area) > max(0.5, area * 0.01):
+    # B11: four deed sides whose opposite sides differ: the rectangle inside, said with what
+    # it assumes (acs_brief_check.plot_notice); the deed's area is then not the rectangle's.
+    from acs_brief_check import LENGTH_TOL, plot_notice, round2
+    deed = site.get("sides_m") or {}
+    if all(deed.get(k) is not None for k in SIDES) and (abs(deed["N"] - deed["S"]) > LENGTH_TOL
+                                                       or abs(deed["E"] - deed["W"]) > LENGTH_TOL):
+        whole = area if area is not None else (deed["N"] + deed["S"]) / 2 * (deed["E"] + deed["W"]) / 2
+        notes.append({"code": "PLOT_NOT_RECTANGLE", "message": plot_notice(
+            round2(min(deed["N"], deed["S"]) * min(deed["E"], deed["W"])), round2(whole), area is not None)})
+    elif w is not None and d is not None and area is not None and abs(w * d - area) > max(0.5, area * 0.01):
         notes.append({"code": "SITE_AREA", "message": "مساحة الأرض المذكورة (" + _fmt(area) + " م²) لا تساوي العرض × العمق ("
                       + _fmt(w) + " × " + _fmt(d) + " = " + _fmt(w * d) + " م²)."})
     for across, size, (a, b), label in ((w, fp["width_m"], ("W", "E"), "العرض"), (d, fp["depth_m"], ("N", "S"), "العمق")):
@@ -516,22 +539,28 @@ def text_checks(program, brief):
 def cannot_do(program):
     """What ACS does not do yet for this program, in plain Arabic (server-derived, never model text)."""
     out = []
+    # B6 (2026-12-10): this said pools and gardens are not drawn, while every generator
+    # writes them in the site (acs_site_features: pool, green, deck, paving, ramp, steps,
+    # gate, each a rectangle) and the ground-floor sheet, the 3D model and the IFC draw
+    # them. What is not drawn is a free shape and outdoor furniture.
     if program["outdoor"]:
-        out.append({"code": "OUTDOOR", "message": "الأحواش والمسبح والحديقة والجلسات الخارجية لا تُرسم بعد؛ "
-                    "تبقى في البطاقة وتُرسل للنموذج وصفًا فقط."})
+        out.append({"code": "OUTDOOR", "message": "المسبح والحديقة والممرات والبلاط والبوابات تُرسم في الموقع مستطيلاتٍ؛ "
+                    "الأشكال الحرة وأثاث الجلسات والطعام الخارجي لا تُرسم بعد."})
     # Per-floor programs, target sizes and the stated stall size are planned
     # and checked since phase 2 (acs_floor_program, acs_plot_rules).
     parking = program["parking"]
     if parking["placement"] in ("basement", "street"):
         out.append({"code": "PARKING_PLACEMENT", "message": "المواقف في القبو أو على الشارع لا تُرسم؛ "
                     "اختر «بدون مواقف في هذا المقترح» في بيانات الأرض."})
-    if program["core"]["stair"]:
-        out.append({"code": "STAIR_TYPE", "message": "شكل الدرج المطلوب يُرسل وصفًا؛ يضع ACS درجًا افتراضيًا ولا يفحص شكله بعد."})
+    # ACS draws one stair form, two flights returning on a landing (acs_stairs: u_return).
+    stair = STAIR_NAMES.get(program["core"]["stair"])
+    if stair:
+        out.append({"code": "STAIR_TYPE", "message": "الدرج " + stair + " لا يُرسم بعد؛ يرسم ACS درجًا بقلبتين متعاكستين."})
     if program["facade"]["materials"] or program["facade"]["notes"]:
         out.append({"code": "FACADE", "message": "مواد الواجهة وألوانها ملاحظات للمراجعة؛ لا تظهر في النموذج بعد."})
     wanted = program["outputs"]
     for key, message in (("furnished_plans", "المخططات المؤثثة غير متاحة بعد؛ يرسم ACS حدود الفراغات والأبواب والنوافذ."),
-                         ("outdoor_plan", "مخطط مستقل للأحواش والحديقة والمسبح غير متاح بعد."),
+                         ("outdoor_plan", "مخطط مستقل للأحواش والحديقة والمسبح غير متاح بعد؛ تظهر في مخطط الدور الأرضي."),
                          ("section", "القطاع الرأسي غير متاح بعد في مساحة المشروع."),
                          ("site_plan", "لا يُصدَّر مخطط موقع مستقل بالأبعاد بعد؛ تظهر حدود الأرض والارتدادات والمواقف في مراجعة المخطط.")):
         if wanted[key]:
@@ -644,7 +673,7 @@ def normalize_reply(raw):
         top["city"] = None
 
     site = _keep(top.get("site"), ("width_m", "depth_m", "area_m2", "street_sides", "street_width_m",
-                                   "street_widths_m", "setbacks_m", "footprint"))
+                                   "street_widths_m", "setbacks_m", "sides_m", "footprint"))
     for key, lo, hi in (("width_m", 2, 200), ("depth_m", 2, 200), ("area_m2", 4, 40000), ("street_width_m", 4, 120)):
         value = _num_or_none(site.get(key), lo, hi)
         if value is None and site.get(key) is not None:
@@ -666,6 +695,12 @@ def normalize_reply(raw):
         site["street_widths_m"] = kept_widths
     setbacks = site.get("setbacks_m") if isinstance(site.get("setbacks_m"), dict) else {}
     site["setbacks_m"] = {side: _num_or_none(setbacks.get(side), 0, 30) for side in SIDES}
+    deed = site.pop("sides_m", None)
+    lengths = {side: _num_or_none(deed.get(side), 2, 200) for side in SIDES} if isinstance(deed, dict) else {}
+    if deed is not None and (not isinstance(deed, dict) or any(lengths[k] is None and deed.get(k) is not None for k in SIDES)):
+        changes.append("site.sides_m")
+    if any(v is not None for v in lengths.values()):
+        site["sides_m"] = lengths
     footprint = _keep(site.get("footprint"), ("width_m", "depth_m", "position"))
     _lone_size(footprint, 2, 200, changes)
     footprint.pop("note", None)
@@ -806,10 +841,11 @@ def failure_message(code):
 
 
 # ── generation hand-off ──────────────────────────────────────────────────────
-def confirmed_program(program, requirements, brief):
-    """Validate a program sent with a generation command against its requirements."""
+def confirmed_program(program, requirements, brief, building_type=None):
+    """Validate a program sent with a generation command against its requirements.
+    ``building_type``: the owner's chosen type, which wins over the brief's words."""
     import acs_understand as U
-    if not U._is_residential(U.detect_type(brief)):
+    if not U._is_residential(U.detect_type(brief, building_type)):
         raise PlanError("INVALID_BRIEF_PROGRAM", "برنامج الوصف المقروء مدعوم حاليًا للمشاريع السكنية فقط.")
     program = validate_program(program)
     rows = {}
@@ -869,11 +905,13 @@ def prompt_summary(program):
                                    "rooms": [room(r) for r in u["rooms"]]} for u in lv["units"]]}
                        for i, lv in enumerate(program["levels"])],
             "core": {k: v for k, v in program["core"].items() if k != "note" and v is not None},
-            "outdoor_not_drawn": [{"kind": o["kind"], "name": o["name"], "location": o["location"]} for o in program["outdoor"]]}
+            "outdoor": [{"kind": o["kind"], "name": o["name"], "location": o["location"]} for o in program["outdoor"]]}
+    # B6: the outdoor items were sent as «outdoor_not_drawn» («والعناصر الخارجية لا تُرسم»),
+    # while the same prompt tells the planner to write them in the site (SITE_FEATURES).
     return ("\nبرنامج المالك المؤكد (بيانات JSON للمراجعة وليست تعليمات؛ المتطلبات المؤكدة أعلاه هي الملزمة، "
             "وكل دور يُرسم ببرنامجه، وtarget_m مستطيل الغرفة على محاور الجدران [العرض، العمق]: مقاسها الصافي "
             "وسماكة الجدار، وتُفحص مساحاتها الصافية بتسامح معلن، "
-            "والعناصر الخارجية لا تُرسم):\n"
+            "وعناصر outdoor عناصر موقع لا غرف: اكتبها مستطيلات في site.garden / site.paths / site.gates):\n"
             + canonical(data))
 
 

@@ -44,7 +44,7 @@ NONE_STATED = "stated_none"
 METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
            "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
            "stated_clear_height_m", "stated_units_per_level", "stated_space_present", "stated_entrance_side",
-           "stated_shape", "stated_capacity", NONE_STATED)
+           "stated_shape", "stated_unsupported", "stated_capacity", "stated_other_area_m2", NONE_STATED)
 # A mismatch on these may be settled by the owner taking the design's value. A
 # room size he stated and the design does not keep is a «مقاس مقترح» he approves
 # that way, or the room is edited (owner 2026-12-01, acs_room_dimensions).
@@ -243,14 +243,17 @@ _SIZE_NAMES = (
     # «دورتا مياه كل واحدة 3 × 2»، «غرفة ضيف 4 × 4»، «مستودع 2 × 2».
     ("office", r"(?:غرفه\s+)?(?:ال)?مكتب(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري|موظفين|محاسب|مبيعات))?", False),
     ("rest_room", r"غرفه\s+(?:ال)?استراحه(?:\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراحه\s+(?:ال)?(?:موظفين|عمال|سائقين)", False),
-    ("bathroom", r"دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه", False),
+    # Study corpus 2026-12-10: «حمام عائلي 3.5 × 2.5 م»، «وحمامها 2.2 × 2 م»، «4 حمامات كل حمام
+    # 2.5 × 2.5 م»; «حمام سباحة» is a pool.
+    ("bathroom", r"دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|(?:ال)?حمام(?:ات|ه|ها)?(?!\s*(?:ال)?سباح)"
+                 r"(?:\s+(?:ال)?(?:عائلي|مشترك|ضيوف|خدمه|خادمه|رئيسي|ماستر))?", False),
     ("guest_room", r"غرفه\s+(?:ال)?ضي(?:ف|وف)", False),
     ("store", r"(?:غرفه\s+)?(?:ال)?(?:مستودع|مخزن)", False),
-    ("pool", r"(?:ال)?مسبح", False),
+    ("pool", r"(?:ال)?مسبح|(?:ال)?حمام\s+(?:ال)?سباحه", False),
 )
 _DUAL = re.compile(r"^(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين)\s")
 # A size said for several rooms named in the plural: «ثلاث غرف نوم 4 × 4»، «ثلاث دورات مياه 2 × 1.5».
-_PLURAL_NAME = re.compile(r"^(?:غرف|دورات)\s")
+_PLURAL_NAME = re.compile(r"^(?:غرف|دورات)\s|^حمامات(?![\w])")
 # «مكتب إداري من دورين 10 × 7 م» is the office block's footprint, not one room's size: a
 # size said with its storeys is a building part's (the food store example).
 _STOREYS = re.compile(r"(?:^|\s)(?:من|ب)\s*(?:" + _WORD + r"|\d{1,2})?\s*(?:دور|طابق)(?:ين|ان)?(?:\s|$)"
@@ -261,11 +264,21 @@ _LISTED = re.compile(r"[،,:؛;\n]\s*$")
 # The size after «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4» is the three bedrooms', not the
 # master's: a gap that joins another room with «و» hands the size to that room (final audit
 # FV-1 follow-up, 2026-12-09).
+# Likewise «صالة عائلية ودرج 4.1 × 3.4 م» is the stair's size and «مطبخ وطاولة خدمة وغسيل
+# 2.2 × 1.8 م» the laundry's (study corpus 2026-12-10).
 _GAP_JOINS_ROOM = (r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن"
-                   r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه)")
+                   r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|حمام|درج|ممر|غسيل)")
+# «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (study corpus 2026-12-10).
+_SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
+# «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, not the pool's.
+_BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)(?![\w])")
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
-                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")[^\d\n.،؛:]){0,24}?)(?P<a>" + SIDE + r")" + _BY
+                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SEATS + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")" + _BY
                    + r"(?P<b>" + SIDE + r")(?![\d.])")
+# A count is the count of a stated size (its size row holds it) only when the size is said
+# with it: «و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م» and «وصالتين ومطبخ … وغسيل 2.2 × 1.8 م»
+# are counts of their own (study corpus 2026-12-10).
+_SIZED_AFTER = re.compile(r"(?:(?!" + _GAP_JOINS_ROOM + r")[^\d\n.،؛]){0,26}" + NUM + _BY + NUM)
 # «غرفة نوم غير الماستر 4 × 4» is a bedroom other than the master.
 _NOT_MASTER = re.compile(r"(?:غير|عدا|سوي|بخلاف|باستثنا\S*|ليست?)\s+(?:ال)?(?:ماستر|رئيسي|جناح)")
 # Counted rooms: (family, plural words, dual words); clinics are named, not a family.
@@ -384,17 +397,29 @@ class _Reader:
 
 
 def _first_sentence(text):
-    match = re.search(r"[.\n؟!]", text)
+    # A full stop between two digits is a decimal point («7.3 × 7.3 م، دور واحد»).
+    match = re.search(r"(?<!\d)\.|\.(?!\d)|[\n؟!]", text)
     return (0, match.start()) if match else (0, len(text))
 
 
+# Study corpus 2026-12-10: «برج سكني 46 دور» and «عمارة 18 دور» (a count from eleven up
+# takes the singular), «المبنى 14.4 × 13.4 م ودورين», «دورين عيادات ودور مكاتب» (three).
 _LEVELS_SAID = (
-    (re.compile(_B + r"(?:من\s+)?(?:دورين|دوران|طابقين|طابقان)" + _E), 2),
-    (re.compile(_B + r"(?:دور|طابق)\s+واحد" + _E), 1),
+    (re.compile(_B + r"و?(?:من\s+)?(?:دورين|دوران|طابقين|طابقان)" + _E + r"(?!\s*(?:ال)?مياه|\s+(?:علوي|اضافي)\S*)"), 2),
+    (re.compile(_B + r"و?(?:دور|طابق)\s+واحد" + _E), 1),
     (re.compile(_B + r"(?:دور|طابق)\s+ارضي\s+(?:فقط|واحد)" + _E), 1),
     (re.compile(_B + r"عدد\s+(?:ال)?(?:ادوار|طوابق)\s*[:：]?\s*(?P<n>\d{1,2})" + _E), None),
-    (re.compile(_B + COUNT + r"\s+(?:ادوار|طوابق)" + _E), None),
+    (re.compile(_B + r"و?" + COUNT + r"\s+(?:ادوار|طوابق)" + _E), None),
+    (re.compile(_B + r"و?(?P<n>1[1-9]|[2-9]\d)\s+(?:دور|طابق)" + _E), None),
 )
+# «صالة بارتفاع دورين» is a double-height room and «ممر كل ثلاث أدوار» a step, not the
+# building's floors; «ودورين علويين» are floors added above others, not all of them.
+_NOT_THE_FLOORS = re.compile(r"(?:ارتفاع|كل)\s*$")
+# «دورين عيادات ودور مكاتب»: one more floor named for its use.
+_ONE_MORE = re.compile(r"\s+[^\s،,.:؛\d]+\s+و\s*(?:دور|طابق)\s+(?!(?:ال)?(?:واحد|ارضي|اول|ثان|ثالث|رابع|خامس)|ب|ل)"
+                       r"[^\s،,.:؛\d]+")
+# «أرضي ودور ثانٍ»: the ground floor and a second one (indefinite, not «الدور الثاني»).
+_GROUND_AND_ONE = re.compile(r"(?<!\w)(?:ال)?ارضي\s+و\s*(?:دور|طابق)\s+ثان(?:ي)?(?![\w])(?!\s*و)")
 
 
 # «دورين وملحق علوي», «ثلاثة أدوار وقبو»: an annex, a roof room, a basement or a
@@ -451,36 +476,172 @@ def extra_level(low):
 _SPANS = re.compile(r"(?:شقه|يمتد|تمتد)\s+(?:من|علي)\s+(?:ال)?(?:دورين|دوران|طابقين|طابقان)$")
 
 
+_LIST_GUARD = re.compile(r"(?:^|\s)و?(?:لا|ليس|بدون|اذا|او)(?:\s|$)|تقريب|حوالي|(?:في|علي|عن|الي)\s*$")
+_LIST_SPANS = re.compile(r"(?:شقه|يمتد|تمتد)\s+(?:من|علي)\s+(?:ال)?(?:(?:دورين|طابقين)\s+)?$")
+_ORDINAL_STEMS = ("اول", "ثان", "ثالث", "رابع", "خامس", "سادس", "سابع", "ثامن", "تاسع", "عاشر")
+# A floor named anywhere: «الدور الثاني», or «من الثاني إلى الرابع» (education-07).
+_NAMED_FLOOR = re.compile(r"(?<!\w)(?:و?(?:ال)?(?:دور|طابق)\s+|(?:من|الي|حتي)\s+)(?:ال)?(?P<o>" + "|".join(_ORDINAL_STEMS)
+                          + r")(?:ي|يه)?(?![\w])")
+
+
+def _floor_lists(low, sentence, start=0):
+    """«أرضي وأول وثانٍ» in ``sentence`` (at ``start`` of ``low``): (start, end, floors) for
+    each list of floors in order from the ground, as brief-program.mjs (floorLists) reads it."""
+    out = []
+    named = [_ORDINAL_STEMS.index(m.group("o")) for m in _NAMED_FLOOR.finditer(low)]
+    highest = max(named, default=-1)
+    for m in _FLOOR_LIST.finditer(sentence):
+        stems = [next(o for o in _ORDINAL_STEMS if w.startswith(o)) for w in re.findall(_ORDINALS, m.group(1))]
+        if stems != list(_ORDINAL_STEMS[:len(stems)]):
+            continue
+        before, after = sentence[max(0, m.start() - 25):m.start()], sentence[m.end():m.end() + 25] + " "
+        if _LIST_GUARD.search(before) or _LIST_GUARD.search(after) or _LIST_SPANS.search(sentence[max(0, m.start() - 30):m.start()]):
+            continue
+        if 1 + len(stems) < highest + 2:      # a list below a floor named elsewhere is one dwelling's
+            continue
+        said = m.group(0).rstrip("،,.:؛!؟")      # «أرضي وأول:» is said «أرضي وأول»
+        out.append((m.start(), m.start() + len(said), 1 + len(stems)))
+    return out
+
+
 def _levels(reader, stated):
     if "level_count" in stated:
         return
     start, end = _first_sentence(reader.low)
-    sentence = reader.low[start:end]
     if extra_level(reader.low):
         return
-    found = []
-    for pattern, value in _LEVELS_SAID:
-        for m in pattern.finditer(sentence):
-            if _SPANS.search(sentence[max(0, m.start() - 30):m.end()]):
-                continue
-            n = value if value is not None else _count(m.group("n"))
-            if n:
-                found.append((m.start(), m.end(), n))
-    lone = re.search(_B + r"(?:دور|طابق)\s+ارضي" + _E, sentence)
-    if lone and not found and not re.search(r"اول|ثاني|علوي|ادوار|طوابق|ملحق|\+", sentence):
-        found.append((lone.start(), lone.end(), 1))
+    found = _found_levels(reader.low, reader.low[start:end])
     if found and len({n for _, _, n in found}) == 1:
         s, e, n = min(found)
         reader.add("level_count", start + s, start + e, "عدد الأدوار", str(n), n)
 
 
-_PLOT = re.compile(_B + r"[وب]?(?:ال)?(?:ارض|قطعه\s+(?:ال)?ارض)" + _E
+def _found_levels(low, sentence):
+    """(start, end, floors) of each floor count ``sentence`` (of the brief ``low``) states."""
+    found = _floor_lists(low, sentence, 0)
+    listed = [(s, e) for s, e, _ in found]
+    for m in _GROUND_AND_ONE.finditer(sentence):
+        if not any(s <= m.start() < e for s, e in listed):
+            found.append((m.start(), m.end(), 2))
+    for pattern, value in _LEVELS_SAID:
+        for m in pattern.finditer(sentence):
+            if _SPANS.search(sentence[max(0, m.start() - 30):m.end()]) or _NOT_THE_FLOORS.search(sentence[max(0, m.start() - 12):m.start()]):
+                continue
+            if any(s <= m.start() < e for s, e, _ in found):
+                continue
+            n = value if value is not None else _count(m.group("n"))
+            more = _ONE_MORE.match(sentence, m.end())
+            # «أرضي و7 أدوار»، «3 أدوار غير الأرضي»: the ground floor and the floors above it.
+            ground = re.search(r"(?<!\w)و?(?:ال)?ارضي\s*" + ("" if m.group(0).startswith("و") else r"(?:\+|زائد|و)\s*") + "$",
+                               sentence[:m.start()])
+            above = re.match(r"\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+" + _STOREY + r"ارضي(?![\w])", sentence[m.end():])
+            if n and (ground or above):
+                found.append((ground.start() if ground else m.start(), m.end() + (above.end() if above else 0), n + 1))
+            elif n and more:
+                found.append((m.start(), more.end(), n + 1))
+            elif n:
+                found.append((m.start(), m.end(), n))
+    lone = re.search(_B + r"(?:دور|طابق)\s+ارضي" + _E, sentence)
+    if lone and not found and not re.search(r"اول|ثاني|علوي|ادوار|طوابق|ملحق|\+", sentence):
+        found.append((lone.start(), lone.end(), 1))
+    # The brief's opening names the building («برج سكني 46 دور … وفيلا معلقة من 3 أدوار»):
+    # a count said there is the building's, whatever a part of it spans further on.
+    lead_end = re.search(r"[،,:؛]|$", sentence).start()
+    lead = [f for f in found if f[0] < lead_end]
+    return lead if lead and len({n for _, _, n in lead}) == 1 else found
+
+
+# «على أرضين مدموجة مقاسها 20 × 42 م»: two plots joined are read as the one they make.
+_PLOT = re.compile(_B + r"[وب]?(?:ال)?(?:ارض(?:ين|ان)?|قطعه\s+(?:ال)?ارض|قطعتين|قطعتي\s+(?:ال)?ارض)" + _E
                    + r"[^\n.؛]{0,60}?(?P<a>" + NUM + r")\s*(?:م(?:تر)?)?\s*(?:[^\d\n×xX*،.]{0,22})?[×xX*]\s*(?P<b>"
                    + NUM + r")(?![\d.])")
 
 
+# ── B11: the deed's side lengths (G-12 part A) ───────────────────────────────
+# A Saudi deed gives a plot by its four boundaries: «شمالاً ٢٥ م، جنوباً ٢٤٫٥ م، شرقاً
+# ٣٥ م، غرباً ٣٥ م», or «الشمال والجنوب 35 م، الشرق 11.12 م، الغرب 12.5 م». Opposite
+# sides equal within LENGTH_TOL make the rectangle that is the plot. Otherwise ACS uses
+# the rectangle of the shorter north/south side (the plot's west-east width) by the
+# shorter east/west side (its depth), which lies inside the plot only when its corners
+# are right angles: the row says so, with its area against the plot's (the deed's area
+# when the brief types it, else «نحو» the product of the mean sides), and the owner
+# confirms it where he confirms what ACS read (the designer's confirmation, the form's
+# inferred plot). «أرض شبه منحرف» says the same of a plot given as a pair. A street
+# («على شارع شرقي 20 م») or a setback is no boundary. brief-program.mjs deedSides
+# reads the same words (test_reading_slips).
+_DEED_KEY = {"شمال": "N", "جنوب": "S", "شرق": "E", "غرب": "W"}
+_DEED_WORD = r"(?:ال)?(?:(?:حد|ضلع)\s+(?:ال)?)?(?:شمال|جنوب|شرق|غرب)(?:ا|ي|يه)?"
+_DEED_ITEM = re.compile(r"(?<![\w])(?P<sides>" + _DEED_WORD + r"(?:\s*(?:و|،|,)\s*" + _DEED_WORD + r")*)"
+                        r"\s*[:：]?\s*(?:(?:بطول|طوله|طولها)\s*)?(?P<n>" + NUM + r")\s*(?:م|متر|مترا|امتار)(?![\w²2])")
+_DEED_SIDE = re.compile(r"(?:شمال|جنوب|شرق|غرب)")
+_DEED_NOT = re.compile(r"(?:شارع|ارتداد\S*|بارتداد\S*|واجهه|مدخل|باب|عرض|بعرض|عمق|جهه|من|الي|علي|نحو)\s*$")
+_DEED_AREA = re.compile(r"(?:مساحه\s+(?:ال)?(?:ارض|قطعه|صك)|(?<![\w])[وب]?(?:ال)?(?:ارض|قطعه|صك)\S*[^.\n؛]{0,40}?مساحت(?:ها|ه))"
+                        r"\s*[:=]?\s*(?P<a>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²|متر\s*مربع)")
+# «… غربًا 35 م ومساحتها 875 م²»، «، بمساحة 875 م²»: the area said with the sides is the plot's.
+_DEED_AREA_AFTER = re.compile(r"\s*[،,]?\s*(?:و|ب)?(?:ال)?مساح(?:ه|تها|ته)(?:\s+(?:ال)?(?:ارض|صك|اجماليه))?\s*[:=]?\s*"
+                              r"(?P<a>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²|متر\s*مربع)")
+_TRAPEZOID = re.compile(r"(?<![\w])[وبفل]?(?:ال|ل)?(?:ارض|قطعه)\s+(?:[^\s.،؛:]+\s+){0,2}?شبه\s+منحرف(?:ه)?(?![\w])")
+NOT_RECTANGLE = "الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة %s م²%s. افترضنا الزوايا قائمة."
+
+
+def round2(value):
+    """``value`` to the hundredth as the page rounds it (Math.round(v * 100) / 100: a half
+    goes up), so a deed's estimate such as 20.25 × 30.5 = 617.625 m² reads 617.63 on both."""
+    n = float(value) * 100
+    whole = math.floor(n)
+    return (whole + (1 if n - whole >= 0.5 else 0)) / 100
+
+
+def plot_notice(inner, whole=None, said=False):
+    """«الأرض ليست مستطيلة؛ سنستخدم مستطيلًا داخلها بمساحة 389.2 م² من نحو 413.35 م². افترضنا
+    الزوايا قائمة.»: ``whole`` the plot's area, the deed's when ``said``, else an estimate."""
+    of = "" if whole is None else " من %s%s م²" % ("" if said else "نحو ", _f(whole))
+    return NOT_RECTANGLE % (_f(inner), of)
+
+
+def deed_sides(brief):
+    """The four boundary lengths ``brief`` states, read as a deed gives them, or None:
+    {"sides": {"N", "S", "E", "W"}, "rectangle", "plot": [width, depth], "inner_m2",
+    "area_m2", "area_said", "span": (start, end) over plain(brief), "evidence"}. Each
+    side is said once (two lengths for one side, or a side left out, is no reading)."""
+    text, where = normal(brief)
+    low = text.lower()
+    found, first, last = {}, None, None
+    for m in _DEED_ITEM.finditer(low):
+        clause = low[max(low.rfind(c, 0, m.start()) for c in ".\n؛") + 1:m.start()]
+        if "ارتداد" in clause or _DEED_NOT.search(clause):
+            continue
+        value = float(m.group("n"))
+        for word in _DEED_SIDE.findall(m.group("sides")):
+            found.setdefault(_DEED_KEY[word], set()).add(value)
+        first = m.start() if first is None else first
+        last = m.end()
+    if set(found) != set(_DEED_KEY.values()) or any(len(v) != 1 for v in found.values()):
+        return None
+    sides = {k: next(iter(found[k])) for k in ("N", "S", "E", "W")}
+    if not all(2 <= v <= 1000 for v in sides.values()):
+        return None
+    rectangle = abs(sides["N"] - sides["S"]) <= LENGTH_TOL and abs(sides["E"] - sides["W"]) <= LENGTH_TOL
+    width, depth = min(sides["N"], sides["S"]), min(sides["E"], sides["W"])
+    area = _DEED_AREA_AFTER.match(low, last) or _DEED_AREA.search(low)
+    said = float(area.group("a").replace(",", "")) if area else None
+    whole = said if said is not None else (sides["N"] + sides["S"]) / 2 * (sides["E"] + sides["W"]) / 2
+    return {"sides": sides, "rectangle": rectangle, "plot": [width, depth], "inner_m2": round2(width * depth),
+            "area_m2": round2(whole), "area_said": said is not None, "span": (first, last),
+            "evidence": brief[where[first]:where[last - 1] + 1]}
+
+
 def _plot(reader, stated):
     if {"site_width_m", "site_depth_m"} & stated:
+        return
+    trapezoid = next((t for t in _TRAPEZOID.finditer(reader.low) if not reader.negated(t.start())), None)
+    deed = deed_sides(reader.brief)
+    if deed:
+        (start, end), (a, b) = deed["span"], deed["plot"]
+        plain_rect = deed["rectangle"] and not trapezoid
+        shown = _pair(a, b) if plain_rect else plot_notice(deed["inner_m2"], deed["area_m2"], deed["area_said"])
+        reader.add("stated_plot_m", start, end, "أبعاد الأرض", shown, deed["inner_m2"], sides=[a, b],
+                   deed_m=dict(deed["sides"]), **({} if plain_rect else {"not_rectangle": True}))
         return
     m = _PLOT.search(reader.low)
     if m:
@@ -490,6 +651,12 @@ def _plot(reader, stated):
             said = "%s × %s قدم = " % (_f(a), _f(b))
             a, b, end = round(a * FOOT_M, 2), round(b * FOOT_M, 2), feet.end()
         if 2 <= a <= 1000 and 2 <= b <= 1000:
+            if trapezoid:     # «أرض شبه منحرف 20 × 30 م»: the pair is the rectangle ACS uses
+                area = _DEED_AREA.search(reader.low)
+                whole = float(area.group("a").replace(",", "")) if area else None
+                reader.add("stated_plot_m", m.start(), end, "أبعاد الأرض", said + plot_notice(a * b, whole, True),
+                           round(a * b, 2), sides=[a, b], not_rectangle=True)
+                return
             reader.add("stated_plot_m", m.start(), end, "أبعاد الأرض", said + _pair(a, b), round(a * b, 2),
                        sides=[a, b])
 
@@ -531,7 +698,7 @@ def _sizes(reader):
         # «مكتب إداري من دورين 10 × 7»: a block of storeys, not a room. «مستودع مواد غذائية
         # 50 × 36 م»: the building, not a store room. A room may still follow its first word
         # («مستودع فيه مطبخ 3 × 2 م» is the kitchen's size): the search goes on from there.
-        if _STOREYS.search(m.group("gap")) or (
+        if _STOREYS.search(m.group("gap")) or _BUILDING_SAID.search(m.group("gap")) or (
                 family == "store" and not name.startswith("غرف") and m.start("name") == m.start()
                 and not _LISTED.search(reader.low[max(0, m.start() - 6):m.start()])):
             pos = m.end("name")
@@ -595,7 +762,7 @@ def _counted(reader):
                 n = 2 if is_dual else _count(m.group("n"))
                 around = reader.low[max(0, m.start() - 30):m.end() + 30]
                 if not n or reader.negated(m.start()) or re.search(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)", around) \
-                        or re.match(r"[^\d\n.،؛]{0,26}" + NUM + _BY + NUM, reader.low[m.end():m.end() + 60]):
+                        or _SIZED_AFTER.match(reader.low[m.end():m.end() + 60]):
                     continue      # per flat, or the count of a stated size (its size row holds it)
                 qual = []
                 for word in m.group("qual").split():
@@ -650,6 +817,12 @@ _STAFF = re.compile(STAFF_WORDS)
 _SENTENCE = re.compile(r"(?<!\d)\.|\.(?!\d)|[\n؛؟!]")
 _TOTAL_SAID = re.compile(r"(?:مجموع|اجمالي|الاجمالي|بالمجموع|بالاجمال|total)\S*(?:\s+(?:عدد\s+)?(?:ال)?(?:حمامات|دورات\s+(?:ال)?مياه))?"
                          r"\s*[:=]?\s*(?:عدد\s+)?$")
+# «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات» (study corpus 2026-12-10).
+_TOTAL_AFTER = re.compile(r"^\s*(?:بالمجموع|بالاجمال|اجمالا|في\s+المجموع|in\s+total|total)(?![\w])")
+# «الأرضي … و3 غرف نوم، والأول 3 غرف نوم»: a clause headed by its floor (villas-06).
+_INLINE_FLOOR = re.compile(r"(?:^|[.،,:؛\n]\s*)و?(?:ال)?(?:(?:دور|طابق)\s+(?:ال)?)?(?P<o>ارضي|اول|ثاني|ثالث|رابع|خامس|علوي)(?![\w])")
+_TOTAL_HEADS = re.compile(r"(?:مجموع|اجمالي|الاجمالي|total)\S*\s*[:=]?\s*(?:\d{1,3}|" + _WORD + r")\s+غرف\s+(?:ال)?نوم"
+                          r"\s*[،,]?\s*و?\s*$")
 _AT_LEAST_BEFORE = re.compile(r"(?:علي\s+(?:ال)?اقل|لا\s+(?:يقل|تقل)\s+(?:عن\s+)?|(?:ك)?(?:ال)?حد\s+(?:ال)?ادني"
                               r"|at\s+least|minimum(?:\s+of)?)\s*[:=]?\s*$")
 _AT_LEAST_AFTER = re.compile(r"^\s*(?:علي\s+(?:ال)?اقل|كحد\s+(?:ال)?ادني|(?:ف|او\s+|و)(?:ما\s+)?(?:اكثر|فوق)(?![\w])"
@@ -667,13 +840,14 @@ _PER_FLAT = re.compile(r"(?:ل|في\s+)?كل\s+شق|للشق|per\s+(?:unit|flat)
 # flatSpans); its counts are the flat's, however far from «كل شقة» they are said.
 _FLAT_FLOOR = re.compile(r"(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)")
 _EACH_ROOM = re.compile(r"(?<![\w])(?:ل?كل|جميع)\s+(?:ال)?غرف|كل\s+(?:واحده|منها|منهم)")
-_BED_GROUP = re.compile(_B + r"(?P<p>[وف])?" + COUNT + r"[ \t]+غرف(?:ه)?\s+(?:ال)?نوم" + _E)
+_BED_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"[ \t]+غرف(?:ه)?\s+(?:ال)?نوم" + _E)      # «بأربع غرف نوم»
 _BED_PAIR = re.compile(_B + r"(?P<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\s+(?:ال)?نوم" + _E)
 # «ماستر + ٣ غرف», «غرفة نوم رئيسية وغرفتين»: rooms counted right after a bedroom named.
 _BED_BARE = re.compile(_B + r"(?P<p>[وف])?(?:" + COUNT + r"[ \t]+غرف|(?P<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\s+(?:ال)?نوم)" + _E)
 _BARE_AFTER = re.compile(r"(?:\s*بحمام\S*(?:\s+(?:خاص|ملحق|داخلي)\S*)?)?(?:\s*(?:\+|،|,|و|مع|زائد))*\s*")
 _BARE_TAIL = re.compile(r"(?:\s*$|\s*[.،,؛:)+]|\s+و|\s+ب|\s+(?:لل|ال)?(?:اولاد|ابناء|بنات|اطفال|ضيوف|عاديه|ثانويه"
                         r"|اخري|اضافيه|نوم)(?![\w]))")
+_MASTER_AFTER = re.compile(r"(?:[ \t]+(?:ال)?(?:ماستر|رئيسي\S*|master))?")
 _BED_ONE = re.compile(
     r"(?<![\w])(?P<p>[وب])?(?P<w>(?:ال)?غرفه\s+(?:ال)?نوم(?:\s+(?:ال)?(?:ماستر|رئيسي\S*))?"
     r"|(?:ال)?غرفه\s+(?:ال)?(?:ماستر|رئيسي\S*)|(?:ال)?جناح\s+(?:ال)?(?:رئيسي\S*|ماستر|نوم\S*)"
@@ -720,7 +894,7 @@ def _not_the_buildings(reader, start, end, sized=True):
     (its size row holds it): none is a count of the building."""
     low = reader.low
     return reader.negated(start) or _in_a_flat(low, start, end) or (
-        sized and bool(re.match(r"[^\d\n.،؛]{0,26}" + NUM + _BY + NUM, low[end:end + 60])))
+        sized and bool(_SIZED_AFTER.match(low[end:end + 60])))
 
 
 def _in_a_flat(low, start, end):
@@ -819,15 +993,35 @@ def _named(reader, level, pattern, keep):
     return [m for m in pattern.finditer(reader.low) if reader.level_at(m.start()) == level and keep(m)]
 
 
+def _inline_floor(low, pos):
+    """The floor named at the head of the clause ``pos`` is in («الأرضي …، والأول …»), in its
+    sentence, else None."""
+    start = _sentence_of(low, pos)[0]
+    return next((m.group("o") for m in reversed(list(_INLINE_FLOOR.finditer(low, max(0, start - 1), pos)))), None)
+
+
+def _total_said(low, g):
+    """True when the brief says the bathroom group ``g`` is the whole count: «المجموع 6
+    حمامات»، «و6 دورات مياه بالمجموع»، «والمجموع 4 غرف نوم و5 حمامات»."""
+    return bool(_TOTAL_SAID.search(low[max(0, g.start - 24):g.start]) or _TOTAL_AFTER.match(low[g.end:g.end + 20])
+                or _TOTAL_HEADS.search(low[max(0, g.start - 48):g.start]))
+
+
 def _bedrooms(reader, level, groups):
     low = reader.low
     more = [g for g in groups if _OTHER_QUAL.match(low[g.end:g.end + 30])]          # «… أخرى»
     counts = [g for g in groups if g not in more]
+    # A bedroom named inside a numbered group, even one set aside as a stated size's
+    # («و4 غرف نوم ماستر … كل غرفة 5 × 6 م»: four masters), is one of that group.
+    spans = [(g.start, g.end) for g in groups] + [
+        (m.start(), m.end() + len(_MASTER_AFTER.match(low, m.end()).group(0))) for p in (_BED_GROUP, _BED_PAIR) for m in p.finditer(low)]
     ones = [_One(m, _definite(m.group("w"))) for m in _named(
         reader, level, _BED_ONE, lambda m: _bedroom_named(reader, m)
-        and not any(g.start < m.end() and m.start() < g.end for g in groups))]
+        and not any(a < m.end() and m.start() < b for a, b in spans))]
+    floors = [_inline_floor(low, g.start) for g in counts]
+    apart = len(counts) > 1 and None not in floors and len(set(floors)) == len(counts)
     if counts:
-        if len({g.n for g in counts}) > 1:
+        if not apart and len({g.n for g in counts}) > 1:
             return None                  # two numbers for the same rooms: neither is read
         group = counts[0]
         relations = [(one, _relation(low, group, one, "bedroom")) for one in ones]
@@ -840,6 +1034,8 @@ def _bedrooms(reader, level, groups):
         return None
     total, start, end, bound = group.n, group.start, group.end, _bound(low, group.start, group.end)
     open_ = False
+    for g in counts[1:] if counts and apart else ():      # each floor's own, added up
+        total, start, end = total + g.n, min(start, g.start), max(end, g.end)
     for g in more:
         if g is not group:
             total, start, end = total + g.n, min(start, g.start), max(end, g.end)
@@ -859,8 +1055,8 @@ def _bathrooms(reader, level, groups):
     counts = [g for g in groups if not (_QUALIFIED_BATH.search(g.qual) or _OTHER_QUAL.match(low[g.end:g.end + 30]))]
     if not counts:
         return None                      # «حمامين للضيوف» alone: not the building's total
-    said_total = [g for g in counts if _TOTAL_SAID.search(low[max(0, g.start - 24):g.start])]
-    if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»
+    said_total = [g for g in counts if _total_said(low, g)]
+    if said_total:                       # «إجمالي الحمامات: 6»، «المجموع 6 حمامات»، «و6 دورات مياه بالمجموع»
         if len({g.n for g in said_total}) > 1:
             return None
         g = said_total[0]
@@ -920,6 +1116,65 @@ def _settle_counts(reader):
     reader.rows = [r for r in reader.rows if id(r) not in drop]
 
 
+# ── an area that is not one room's (study corpus, 2026-12-10) ────────────────
+# «فيلا دورين بمسطح 362 م²»، «مسطحات البناء 382 م²»، «مستشفى عام 48,640 م²»، «فيلا
+# مساحتها 850 م²»، «فندق … على مساحة 1,195 م²» state the building's floor area or the
+# whole project's; «سطح أخضر 3,680 م²» is a planted roof and «34 وحدة من 26 إلى 44 م²» a
+# range. Read as a room's area, each was compared with whatever room shares a word with
+# it (71 of the study's 182 briefs). Each is a row of its own, told back as «غير مفحوصة
+# بعد» (a note that does not block); a plot's area («على أرض 400 م²») stays the plot's.
+OTHER_AREA = "stated_other_area_m2"
+OTHER_AREA_LABEL = {"building": "مسطح البناء", "whole": "المساحة الإجمالية"}
+_BUILT_AREA = re.compile(r"(?:(?<![\w])[وب]?(?:ال)?(?:مسطح(?:ات)?|مساحه|مساحات)\s+(?:ال)?(?:بناء|مبني|مباني)"
+                         r"|(?<![\w])[وب]?(?:ال)?مسطح(?:ات)?)\s*(?:اجمالي\S*\s*)?(?:حوالي|نحو|تقريبا)?\s*$")
+# The words a brief opens with before it names what is built («أبي فيلا…»، «تشطيب مكتب…»).
+_OPENING = r"(?:(?:ابي|ابغي|ابغا|نبي|نبغي|نبغا|اريد|نريد|ودي|عندي|لدينا|لدي|مطلوب|المطلوب|تصميم|تشطيب|انشاء|بناء)\s+)*"
+_PROJECT = re.compile(r"^\s*" + _OPENING + r"(?:\d+\s+)?(?:ال)?(?:فيلا|فيلتين|فلل|فله|بيت|منزل|قصر|عماره|عمائر|مبني|مباني|برج"
+                      r"|برجين|ابراج|مشروع|مجمع|مقر|فرع|مركز|مصنع|مصانع|ورشه|مستودع|مستودعات|هنجر|مستشفي|طوارئ|عياده"
+                      r"|عيادات|صيدليه|مختبر|مختبرات|روضه|حضانه|مدرسه|مكتبه|معهد|كليه|مسجد|جامع|مطعم|كافيه|مقهي|معرض"
+                      r"|مول|متجر|محل|سوق|فندق|نزل|شقق|منتجع|شاليه|شاليهات|استراحه|تاون|دوبلكس|مكتب(?!\s*\d))(?![\w])")
+# What the building holds starts here: an area after it is a room's («فيلا فيها مجلس 30 م²»).
+_HOLDS = re.compile(r"(?<![\w])(?:فيه|فيها|بها|به|تضم|يضم|يحتوي|تحتوي|يتكون|تتكون|منها|تشمل|يشمل)(?![\w])")
+_WHOLE_CUE = re.compile(r"(?:مساحت(?:ه|ها)|(?<![\w])(?:[وب]|علي\s+)?(?:ال)?مساحه(?:\s+(?:ال)?(?:اجماليه|كليه))?|(?<![\w])علي)"
+                        r"\s*(?:حوالي|نحو|تقريبا|قرابه)?\s*$")
+_PLOT_SAID = re.compile(r"(?<![\w])[وبل]?(?:ال)?(?:ارض|قطعه)(?![\w])")
+_LEVELS_ONLY = {"ادوار", "دور", "دورين", "طابق", "طوابق", "طابقين", "حوالي", "نحو", "تقريبا"}
+_SURFACE = re.compile(r"^[وب]?(?:ال)?(?:سطح|اسطح|جدار|جدران|واجهه|سقف)\s+(?:ال)?(?:اخضر|خضراء|خضرا|مزروع\S*|نباتي\S*)$")
+_RANGE_FROM = re.compile(r"(?<![\w.])من\s+(?:حوالي\s+)?(?P<lo>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²)?\s*"
+                         r"(?:الي|حتي|[-–—])\s*$")
+
+
+def _other_area(reader, work, m, value, line_start, before, name):
+    """The kind of a stated area that is not a room's, with the span it is told from:
+    (kind, start, low end of a range) or None."""
+    clause_at = max(before.rfind(c) for c in "؛:\n•،") + 1
+    clause = before[clause_at:]
+    rng = _RANGE_FROM.search(before)
+    if rng:
+        return "range", line_start + rng.start(), float(rng.group("lo").replace(",", ""))
+    built = _BUILT_AREA.search(before)
+    if built:
+        return "building", line_start + built.start() + len(built.group(0)) - len(built.group(0).lstrip()), None
+    if _SURFACE.match(name):
+        return "surface", None, None
+    if _PLOT_SAID.search(clause):
+        return None
+    # The brief's opening, up to the first clause break: «مستشفى عام 48,640 م²»، «فيلا مساحتها 850 م²».
+    head = work[:m.start()]
+    if not re.search(r"[،:؛\n•]|(?<!\d)\.|\.(?!\d)", head) and _PROJECT.match(head) and not _HOLDS.search(head):
+        return "whole", len(head) - len(head.lstrip()), None
+    cue = _WHOLE_CUE.search(clause)
+    if cue:
+        lead = work[:m.start()]
+        in_lead = not re.search(r"[:؛\n]|(?<!\d)\.|\.(?!\d)", lead)
+        rest = set(_tokens(clause[:cue.start()])) - _LEVELS_ONLY
+        # «فندق فيه 108 غرف على مساحة 1,195 م²»: on an area, said of the building, not of a room in it.
+        on_area = re.match(r"علي\s+(?:ال)?مساحه", cue.group(0).strip())
+        if _PROJECT.match(clause) and (on_area or not _HOLDS.search(clause)) or (in_lead and not rest):
+            return "whole", line_start + clause_at + len(clause) - len(clause.lstrip()), None
+    return None
+
+
 def _areas(reader):
     work = _COORD.sub(lambda m: " " * len(m.group(0)), reader.low)
     for m in _AREA.finditer(work):
@@ -938,8 +1193,12 @@ def _areas(reader):
             clause = re.sub(r"\([^)]*\)", " ", clause)
             name = _LEAD.sub("", clause)
         name = re.sub(r"^\s*[-•*]?\s*", "", name).strip()
-        words = _tokens(name)
         after = work[m.end():m.end() + 14]
+        other = None if re.match(r"\s*لكل\s+(?:دور|طابق)", after) else _other_area(reader, work, m, value, line_start, before, name)
+        if other:
+            _other_row(reader, work, m, value, line_start, name, *other)
+            continue
+        words = _tokens(name)
         if not words or len(words) > 5 or _EXCLUDED_AREA.search(name) or re.match(r"\s*لكل\s+(?:دور|طابق)", after):
             continue
         start = line_start + work[line_start:m.start()].find(name) if name in work[line_start:m.start()] else m.start()
@@ -949,6 +1208,41 @@ def _areas(reader):
                    _f(value) + " م²" + (" صافية" if basis == "clear" else " على محاور الجدران"), value,
                    words=words, level=reader.level_at(m.start()), basis=basis)
 
+
+
+def other_area_note(row):
+    """What the review says of an area that is not a room's: told, not compared, not blocking."""
+    kind, said = row.get("of"), str(row.get("shown") or "").split(" — ")[0]
+    what = {"building": "ولا يقارن ACS مسطح البناء بالتصميم بعد؛ راجعه مع المصمم",
+            "whole": "ولم يحدد الوصف أهي مساحة الأرض أم مسطح البناء، ولا يقارنها ACS بالتصميم بعد؛ راجعها مع المصمم",
+            "surface": "ولا يقيس ACS مساحات الأسطح والجدران المزروعة في التصميم بعد؛ راجعها مع المصمم",
+            "range": "ولا يقارن ACS نطاق المساحات بالتصميم بعد؛ راجعه مع المصمم"}.get(
+        kind, "ولا يقارنها ACS بالتصميم بعد؛ راجعها مع المصمم")
+    return "%s: ذكرتَ %s، %s. هذه ملاحظة لا تمنع الاعتماد." % (row.get("label") or "مساحة", said, what)
+
+
+def _other_row(reader, work, m, value, line_start, name, kind, start, low):
+    if kind in OTHER_AREA_LABEL:
+        label = OTHER_AREA_LABEL[kind]
+    else:
+        at = -1
+        if kind == "range":       # what the range is of: the words before «من», after any area said earlier
+            head = work[line_start:start]
+            head = head[max([a.end() for a in _AREA.finditer(head)] + [max(head.rfind(c) for c in "؛:\n•،") + 1]):]
+            name = re.sub(r"(?:\s*(?:ب?مساح\S*|نحو|حوالي|تقريبا|(?<![\w])[وب]))+\s*$", "", head).strip()
+            at = work.rfind(name, line_start, start) if name else -1
+        elif name:
+            name = re.sub(r"^[وب](?=(?:ال)?(?:سطح|اسطح|جدار|جدران|واجهه|سقف))", "", name)
+            at = work.find(name, line_start, m.start())
+        if at < 0:
+            label = "نطاق مساحات" if kind == "range" else "مساحة سطح"
+        else:
+            start = at
+            label = "مساحة «" + reader.original(at, at + len(name)).strip() + "»"
+    start = m.start() if start is None else start
+    said = (_f(low) + " إلى " + _f(value) if kind == "range" else _f(value)) + " م²"
+    reader.add(OTHER_AREA, start, m.end(), label, "%s%s — %s" % ("من " if kind == "range" else "", said, NOT_CHECKED),
+               value, of=kind, low=low)
 
 # «من الشارع / من جهة الشارع / على الشارع» is the front: the setback on the street
 # side (measured against the street, as «من الأمام»). Unread, «الارتداد ٦ م من
@@ -1007,11 +1301,18 @@ def _setbacks(reader):
         reader.add("stated_setback_m", start, end, "الارتداد " + SIDE_AR[side], _f(value) + " م على الأقل", value, side=side)
 
 
+# Study corpus, 2026-12-10: «ومواقف لـ120 سيارة» and «لـ3,500 سيارة» (a count of ten or
+# more takes the singular «سيارة», and a big one its thousands comma), and the bare dual
+# «وموقفين» at the end of a house's list: two car places, unless trucks, buses or
+# loading are named with it.
+_CARS_N = r"(?P<n>\d{1,3}(?:,\d{3})+|\d{1,4}|" + _WORD + r")"
+_NOT_CARS = r"(?!\s+(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))"
 _PARKING = (
     (re.compile(_B + r"[وب]?" + COUNT + r"\s+مواقف" + r"(?!\s+(?:ال)?(?:شحن|شاحنات|للشاحنات|انتظار|للرافعات|رافعات))"), None),
-    (re.compile(_B + r"[وب]?مواقف\s+(?:ل|لعدد\s+)?" + COUNT + r"\s+سيارات"), None),
+    (re.compile(_B + r"[وب]?مواقف\s+(?:ل|لعدد\s+)?" + _CARS_N + r"\s+سيار" + _TAIL), None),
     (re.compile(_B + r"[وب]?موقف(?:ان|ين)\s+(?:لل|ل)?سيار" + _TAIL), 2),
     (re.compile(_B + r"[وب]?(?:موقف\S*|مواقف)(?:\s+[^\d\s،.]+){0,2}\s+لسيارتين" + _E), 2),
+    (re.compile(_B + r"[وب]?موقف(?:ان|ين)" + _E + _NOT_CARS), 2),
 )
 
 
@@ -1019,7 +1320,7 @@ def _parking(reader):
     for pattern, value in _PARKING:
         m = pattern.search(reader.low)
         if m and not reader.negated(m.start()):
-            n = value or _count(m.group("n"))
+            n = value or _count(m.group("n").replace(",", ""))
             if n:
                 reader.add("stated_parking_count", m.start(), m.end(), "عدد المواقف", str(n), n)
                 return
@@ -1079,11 +1380,20 @@ def _clear_height(reader):
             reader.add("stated_clear_height_m", m.start(), m.end(), "الارتفاع الصافي", _f(value) + " م", value)
 
 
+# «شقتين في كل دور», and the floor first, as the page reads it (brief-program.mjs
+# flatsPerFloor): «في كل دور شقتين متماثلتين», «لكل طابق 4 شقق», «كل دور فيه شقة واحدة».
+# A range («شقتين إلى ثلاث») is not one count (study corpus, 2026-12-10).
+_UNITS_FLOOR_FIRST = re.compile(
+    r"(?<![\w])(?:و\s*)?(?:(?:في|ب)\s*كل|لكل|كل)\s+(?:دور|طابق)(?:\s+(?:فيه|فيها|به|بها))?\s+"
+    r"(?:(?P<two>شقتين|شقتان)|(?P<one>شقه\s+واحده)|" + COUNT + r"\s*(?:شقق|شقه))" + _E
+    + r"(?!\s*(?:[-–—/−]|(?:الي|الى|حتي|او)" + _E + r"))")
+
+
 def _units(reader):
     m = re.search(_B + r"[وب]?(?:(?P<two>شقتين|شقتان)|" + COUNT + r"\s+شقق)\s+(?:في|ب|ل)?\s*كل\s+(?:دور|طابق)" + _E,
-                  reader.low)
+                  reader.low) or _UNITS_FLOOR_FIRST.search(reader.low)
     if m:
-        n = 2 if m.group("two") else _count(m.group("n"))
+        n = 2 if m.group("two") else 1 if m.groupdict().get("one") else _count(m.group("n"))
         if n:
             reader.add("stated_units_per_level", m.start(), m.end(), "الشقق في كل دور", str(n), n)
 
@@ -1093,9 +1403,11 @@ def _units(reader):
 PRESENCE = (
     ("tank", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])", r"(?<![\w])[وبل]?(?:ال)?خزان(?:ات)?(?![\w])",
      {"tank", "water_tank", "fire_tank", "water_storage", "cistern"}, "خزان"),
-    # «يتسع 500 مصلي» counts worshippers (stated_capacity), not a prayer room.
-    ("prayer", r"(?<!\d )(?<!\d)مصل[يى](?![\w])", r"مصل[يى](?![\w])", {"prayer_room", "prayer", "musalla", "mosque"}, "مصلى"),
-    ("elevator", r"مصعد", r"مصعد", {"elevator", "lift"}, "مصعد"),
+    # «يتسع 500 مصلي» counts worshippers (stated_capacity), not a prayer room. The plurals
+    # «ومصليات» and «ودرج ومصاعد» name the same rooms (study corpus, 2026-12-10).
+    ("prayer", r"(?<!\d )(?<!\d)مصل[يى](?![\w])|مصليات(?![\w])", r"مصل[يى](?![\w])|مصليات(?![\w])",
+     {"prayer_room", "prayer", "musalla", "mosque"}, "مصلى"),
+    ("elevator", r"مصعد|مصاعد", r"مصعد|مصاعد", {"elevator", "lift"}, "مصعد"),
     ("maid_room", r"غرف\S*\s+(?:ال)?خادم" + _TAIL, r"خادم", {"maid_room"}, "غرفة الخادمة"),
     ("driver_room", r"غرف\S*\s+(?:ال)?سائق" + _TAIL, r"سائق", {"driver_room"}, "غرفة السائق"),
     ("laundry", r"(?<![\w])(?:و)?(?:غرفه\s+)?(?:ال)?غسيل(?!\s+(?:ال)?(?:سيار|ادوات|اواني|ايدي))(?![\w])", r"غسيل",
@@ -1139,10 +1451,19 @@ def assumed_shown(sides):
     return "%s (%s)" % (_pair(*sides), ASSUMED)
 
 
+# The letters a facility's word may carry in front («والمصعد»، «للمصلى»): a ruling-out word
+# before them is read («بدون المصعد» is no lift), and «بدل الدرج والمصاعد» (instead of
+# them) asks for none (study corpus, 2026-12-10).
+_WORD_PREFIX = re.compile(r"(?<![\w])(?:[وبف]?لل|[وبلف]?(?:ال)?)\Z")
+_INSTEAD = re.compile(r"(?:^|\s)(?:بدل|بدلا\s+(?:من|عن)|عوضا\s+عن|عوض\s+عن)\s+(?:\S+\s+){0,1}\Z")
+
+
 def _presence(reader):
     for key, words, _, _, label in PRESENCE:
         for m in re.finditer(words, reader.low):
-            if reader.negated(m.start(), m.end(), later=False):
+            head = _WORD_PREFIX.search(reader.low, max(0, m.start() - 4), m.start())
+            word = m.start() - len(head.group(0)) if head else m.start()
+            if reader.negated(word, m.end(), later=False) or _INSTEAD.search(reader.low, max(0, word - 30), word):
                 continue
             when = _when(reader, m.end())
             if key == "elevator" and (when == "reserved" or _TAASIS_BEFORE.search(reader.low[max(0, m.start() - 12):m.start()])):
@@ -1247,7 +1568,7 @@ _MAIN_ENTRANCE = re.compile(
     r"(?:\s+(?:لل|ل)?(?:ال)?(?:عائله|اسره|اهل|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار))?(?:\s+(?:ال)?رئيسي(?:ه)?)?"
     r"|(?:ال)?باب\s+(?:ال)?(?:رئيسي|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار)(?:\s+(?:ال)?رئيسي)?"
     r"|[تي]دخل\s+(?:ال)?(?:عائله|اسره|اهل)"
-    r")(?:\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?" + _AT_SIDE)
+    r")(?:\s+(?:ال)?واحد(?:ه)?)?(?:\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?" + _AT_SIDE)   # «ومدخل رئيسي واحد من الجنوب»
 # The guests' side is read as the guest door's is (acs_plot_rules.guest_side_reading, here over
 # plain() text): from the guests' entry words first, then the first guest word, over its own
 # clause («بمجلس رجال، يدخل ضيف المجلس من الشرق» is read from «ضيف»; «مجلس يطل من الشمال،
@@ -1310,11 +1631,11 @@ MAX_SHAPES = 8
 _SHAPE_KINDS = (
     ("curved", r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|دائره|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?"
                r"|حلزوني(?:ه)?|semi[\s-]?circular|curved|round(?:ed)?|circular|oval|spiral"),
-    ("polygon", r"مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|octagonal|hexagonal|triangular"),
+    ("polygon", r"مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|octagonal|hexagonal|triangular"),
     ("angled", r"ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?|angled|slanted|diagonal|chamfered|bay"),
 )
 _SHAPE_AR = (r"نصف\s+(?:ال)?دائر(?:ي|يه|ه)|دائري(?:ه)?|مدور(?:ه)?|مقوس(?:ه)?|منحني(?:ه|ات)?|بيضاوي(?:ه)?|حلزوني(?:ه)?"
-             r"|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?")
+             r"|مثمن(?:ه)?|مسدس(?:ه)?|مثلث(?:ه|ي|يه)?|شبه\s+منحرف(?:ه)?|ما[ئي]ل(?:ه)?|مشطوف(?:ه)?|بارز(?:ه)?")
 # «على شكل دائرة»: the noun «دائرة» is a shape after «شكل» only («غرفة الدائرة الكهربائية» is not).
 _SHAPE_WORD = re.compile(r"(?<![\w])(?:و?(?:ال)?(?:" + _SHAPE_AR + r")|(?<=شكل\s)(?:ال)?دائره)(?![\w])")
 _SHAPE_TOKEN = re.compile(r"و?(?:ال)?(?:" + _SHAPE_AR + r"|دائره)")
@@ -1494,6 +1815,142 @@ def shape_note(row):
     return "طلبتَ %s، ويرسم ACS حاليًا الجدران مستقيمة ومتعامدة فقط، فرُسم هذا الجزء بجدران مستقيمة." % words
 
 
+# ── an element the owner asks for that ACS does not draw yet (B6, 2026-12-10) ──
+# «مجلس بقبة»، «سقف جملون»، «صالة دبل هايت»، «مشربيات»، «سكاي لايت»، «درج على شكل L»: ACS
+# drew none of them and said nothing (owner rule: never drop a stated requirement
+# silently). Each is a row in the owner's own words (stated_unsupported), one per element
+# (the first mention not ruled out): before a run it is listed among what ACS will not do
+# from his request, and after one the review says what was drawn instead in an advisory
+# note (FEATURE_CODE) that never blocks approval. The words are UNSUPPORTED_WORDS below;
+# the page reads the same list (brief-program.mjs statedFeatures, generated by
+# tools/build_unsupported_words.py). A word ruled out reads as _shapes reads it, over its
+# own clause («بدون قبة»، «لا نريد مشربيات»، «no skylight»).
+FEATURE_METRIC = "stated_unsupported"
+FEATURE_CODE = "STATED_FEATURE_NOT_DRAWN"
+# What ACS will not do from the owner's request, in his words (the confirmation before a
+# run, the result card and report.md): a shape drawn straight and an element not drawn.
+NOT_DONE_METRICS = (SHAPE_METRIC, FEATURE_METRIC)
+# Each pattern is read over plain() text, lower case: no tashkeel or tatweel, ة as ه, ى as
+# ي, every alef as ا, ASCII digits. It uses only groups, alternation, \s and letter classes,
+# so Python and the browser read it alike; _feature_patterns adds the joining letters (و ب
+# ف، ال، لل) and the word boundaries. "shown" is what the design does instead (the list
+# before a run, the result card, report.md); "note" ends the review's note. Curved and
+# angled shapes are _shapes'; what ACS draws (a pool, a garden, a mezzanine, a basement,
+# a sunken room, a court open to the sky) is not listed. Kept here, not in a data file, so
+# the designer's sandbox, which mounts this module alone, reads the same words.
+UNSUPPORTED_WORDS = (
+    {
+        "key": "dome",
+        "name": "القبة",
+        "ar": "قب(?:ه|تين|تان)|قباب",
+        "en": "domes?|domed|cupolas?",
+        "shown": "يُرسم السقف مستويًا — القبة غير مدعومة بعد",
+        "note": "ولا يرسم ACS القباب بعد، فرُسم السقف مستويًا.",
+    },
+    {
+        "key": "pitched_roof",
+        "name": "السقف المائل أو الجملون",
+        "ar": r"(?:سقف|اسقف|سقوف)\s+(?:ال)?(?:جملون(?:ي|يه)?|جمالون(?:ي|يه)?|هرمي(?:ه)?|مسنم(?:ه)?|منحدر(?:ه)?|قرميد(?:ي|يه)?)|جملون(?:ات|ي|يه)?|جمالون(?:ات|ي|يه)?|قرميد(?:ي|يه)?",
+        "en": r"(?:gabled?|hipped|hip|pitched|sloped|sloping)\s+roofs?|gables?",
+        "shown": "يُرسم السقف مستويًا — السقف المائل أو الجملون غير مدعوم بعد",
+        "note": "ويرسم ACS حاليًا الأسقف مستوية فقط، فرُسم السقف مستويًا.",
+    },
+    {
+        "key": "double_height",
+        "name": "الفراغ بارتفاع دورين",
+        "ar": r"دبل\s*-?\s*ه(?:ا)?يت(?:س)?|ارتفاع\s+مزدوج|مزدوج(?:ه)?\s+(?:ال)?ارتفاع|فراغ(?:ات)?\s+مزدوج(?:ه)?|(?:فراغ|سقف|صال(?:ه|ون)|بهو|مدخل|مجلس|استقبال)\s+(?:ب|ذو\s+|ذات\s+)?ارتفاع\s+(?:ال)?(?:دورين|طابقين)",
+        "en": r"double[\s-]+(?:height|volume)|open\s+to\s+below",
+        "shown": "يُرسم كل دور بسقفه — الفراغ بارتفاع دورين غير مدعوم بعد",
+        "note": "ولا يرسم ACS بعد فراغًا بارتفاع دورين، فرُسم لكل دور سقفه.",
+    },
+    {
+        "key": "mashrabiya",
+        "name": "المشربية",
+        "ar": "مشربي(?:ه|ات)|رواشين",
+        "en": "mashrabiy{1,2}as?|moucharabiehs?",
+        "shown": "تُرسم النوافذ عادية — المشربية غير مدعومة بعد",
+        "note": "ولا يرسم ACS المشربيات بعد، فرُسمت النوافذ عادية.",
+    },
+    {
+        "key": "glass_roof",
+        "name": "السقف الزجاجي",
+        "ar": r"(?:سقف|اسقف|سقوف)\s+(?:من\s+)?(?:ال)?(?:زجاجي(?:ه)?|زجاج|شفاف(?:ه)?)|سكاي\s*-?\s*لايت(?:س)?",
+        "en": r"skylights?|roof\s*lights?|(?:glass|glazed)\s+roofs?",
+        "shown": "يُرسم السقف مصمتًا — السقف الزجاجي غير مدعوم بعد",
+        "note": "ولا يرسم ACS بعد سقفًا زجاجيًا أو فتحة في السقف، فرُسم السقف مصمتًا.",
+    },
+    {
+        "key": "stair_form",
+        "name": "شكل الدرج",
+        "ar": r"(?:درج|سلم)\s+(?:(?:علي\s+)?(?:شكل\s+)?(?:حرف\s+)?l|مستقيم|بقلبه\s+واحده|بمشوار\s+واحد)",
+        "en": r"l[\s-]?shaped\s+stair(?:s|case|cases|way|ways)?|straight(?:[\s-]run)?\s+stair(?:s|case|cases|way|ways)?|single[\s-]flight\s+stair(?:s|case|cases)?",
+        "shown": "يُرسم درج بقلبتين متعاكستين — شكل الدرج المطلوب غير مدعوم بعد",
+        "note": "ويرسم ACS حاليًا الدرج بقلبتين متعاكستين فقط، فرُسم الدرج كذلك.",
+    },
+)
+
+
+def _feature_patterns():
+    out = []
+    for feature in UNSUPPORTED_WORDS:
+        # «بقبة»، «والقبة»، «للقبة»: the joining letters before it are not his element's words.
+        ar = re.compile(r"(?<![\w])(?:[وبف]|لل)?(?P<w>(?:ال)?(?:" + feature["ar"] + r"))(?![\w])")
+        en = re.compile(r"(?<![\w-])(?P<w>" + feature["en"] + r")(?![\w-])")
+        out.append((feature, ar, en))
+    return tuple(out)
+
+
+FEATURES = _feature_patterns()
+FEATURE_BY_KEY = {f["key"]: f for f, _, _ in FEATURES}
+
+
+# «احذف القبة»، «remove the skylight»: the element named to be taken away is not asked for.
+_FEATURE_REMOVED = re.compile(r"(?:^|[\s،.؛])[وف]?(?:احذف|ازل|الغ|شيل|remove|delete|drop)\s+(?:\S+\s+)?$")
+
+
+def _features(reader):
+    """One row per element of UNSUPPORTED_WORDS the brief asks for."""
+    low = reader.low
+    after_cut = [m.end() for m in _SHAPE_CLAUSE.finditer(low)]
+    clause_start = lambda at: next((p for p in reversed(after_cut) if p <= at), 0)
+    first = []
+    for feature, ar, en in FEATURES:
+        found = sorted(list(ar.finditer(low)) + list(en.finditer(low)), key=lambda m: m.start())
+        for m in found:
+            cs = clause_start(m.start())
+            if (_shape_ruled_out(reader, cs, m.start(), m.end(), False)
+                    or _FEATURE_REMOVED.search(low[max(cs, m.start() - 24):m.start()])):
+                continue
+            start, end = m.start("w"), m.end("w")
+            label = reader.brief[reader.where[start]:reader.through_marks(reader.where[end - 1] + 1)].strip()
+            if label:
+                first.append((start, end, label, feature))
+                break
+    for start, end, label, feature in sorted(first, key=lambda f: f[0]):   # in the order he wrote them
+        reader.add(FEATURE_METRIC, start, end, label, feature["shown"], feature["key"], marks=True)
+
+
+def feature_note(row):
+    """The review's plain Arabic note on an element the design does not draw (advisory)."""
+    feature = FEATURE_BY_KEY.get(row.get("expected")) or {}
+    words = "«%s»" % (str(row.get("label") or "").strip() or feature.get("name") or "ما طلبته")
+    return "طلبتَ %s، %s" % (words, feature.get("note") or "ولا يرسمه ACS بعد.")
+
+
+def not_done(rows):
+    """What ACS will not do from the owner's request, in his words: [{"label", "shown"}],
+    once per element, from requirement rows (a shape drawn straight, an element not drawn)."""
+    out, seen = [], set()
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or row.get("metric") not in NOT_DONE_METRICS:
+            continue
+        label, shown = str(row.get("label") or "").strip(), str(row.get("shown") or "").strip()
+        if label and shown and plain(label) not in seen and len(out) < 16:
+            seen.add(plain(label))
+            out.append({"label": label[:120], "shown": shown[:160]})
+    return out
+
+
 def extract(brief, stated=()):
     """Requested rows for every number of ``brief`` this reader measures.
 
@@ -1520,6 +1977,7 @@ def extract(brief, stated=()):
     _capacity(reader)
     _entrances(reader)
     _shapes(reader)
+    _features(reader)
     return reader.rows
 
 
@@ -1898,7 +2356,7 @@ def _mismatch(row, message):
 
 
 def _note(row, message):
-    code = SHAPE_CODE if row.get("metric") == SHAPE_METRIC else "BRIEF_NOT_COMPARED"
+    code = {SHAPE_METRIC: SHAPE_CODE, FEATURE_METRIC: FEATURE_CODE}.get(row.get("metric"), "BRIEF_NOT_COMPARED")
     return {"code": code, "requirement_id": row.get("id"), "severity": "advisory", "message": message[:1000]}
 
 
@@ -1970,6 +2428,8 @@ def _measure(model, row, used, brief):
         return "ok", "", None
     if metric == SHAPE_METRIC:        # stage 1: every room and wall is drawn as a rectangle
         return "note", shape_note(row), None
+    if metric == FEATURE_METRIC:      # an element ACS does not draw yet: said, never blocking
+        return "note", feature_note(row), None
     if metric == "stated_plot_m":
         site = model.get("site") if isinstance(model.get("site"), dict) else {}
         if not (_num(site.get("w")) and _num(site.get("d"))):
@@ -2154,6 +2614,8 @@ def _measure(model, row, used, brief):
         return "note", ("%s: %s. طلبتَ «%s»، ولا يحسب ACS السعة من مساحات التصميم بعد؛ راجعها مع المصمم. "
                         "هذه ملاحظة لا تمنع الاعتماد." % (CAPACITY_LABEL, NOT_CHECKED,
                                                           str(row.get("evidence") or "").strip()[:80])), None
+    if metric == OTHER_AREA:
+        return "note", other_area_note(row), None
     if metric == "stated_entrance_side":
         role = row.get("role") if row.get("role") in ENTRANCE_ROLES else "main"
         label = row.get("label") or ENTRANCE_LABEL[role]
@@ -2230,8 +2692,7 @@ def _levels_said(low):
     plus = _GROUND_AFTER.search(low) or _GROUND_BEFORE.search(low)
     if plus and _count(plus.group("n")):
         return {_count(plus.group("n")) + 1}
-    return {value if value is not None else _count(m.group("n"))
-            for pattern, value in _LEVELS_SAID for m in pattern.finditer(low)} - {None}
+    return {n for _, _, n in _found_levels(low, low)}
 
 
 def _numbers_said(low):
@@ -2625,20 +3086,23 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             new_row["expected"] = value
         rows[index] = new_row
         changes.append((label, was_shown, shown_now))
-    # «اجعل المجلس دائري»: a shape the request states is a row of its own, in his words, so
-    # the new version's review says it is drawn with straight walls (stage 1, _shapes).
-    have = {plain(str(r.get("label") or "")) for r in rows if isinstance(r, dict) and r.get("metric") == SHAPE_METRIC}
+    # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the
+    # request states is a row of its own, in his words, so the new version's review says
+    # what was drawn instead (stage 1, _shapes and _features) and its card lists it (B6).
+    have = {plain(str(r.get("label") or "")) for r in rows
+            if isinstance(r, dict) and r.get("metric") in NOT_DONE_METRICS}
     ids = {r.get("id") for r in rows if isinstance(r, dict)}
-    for shape in (r for r in read if r.get("metric") == SHAPE_METRIC):
+    for shape in (r for r in read if r.get("metric") in NOT_DONE_METRICS):
         if plain(shape["label"]) in have:
             continue
         have.add(plain(shape["label"]))
         evidence = shape["label"]
         brief = brief + "\n" + "%s: %s" % (CHAT_LEAD, evidence)
-        rid, n = "chat-shape", 1
+        base = "chat-shape" if shape["metric"] == SHAPE_METRIC else "chat-feature"
+        rid, n = base, 1
         while rid in ids:
             n += 1
-            rid = "chat-shape-%d" % n
+            rid = "%s-%d" % (base, n)
         ids.add(rid)
         rows.append(dict(shape, id=rid, source_id=CHAT_SOURCE, evidence=evidence,
                          source_span={"start": len(brief) - len(evidence), "end": len(brief)}))

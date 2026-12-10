@@ -157,7 +157,8 @@ function setup(){
   for(const [area,shown] of [[20.384,'20.4'],[14.4,'14.4'],[30,'30'],[17.28,'17.3'],[null,'غير متحقق']])assert.equal(vm.runInContext('areaText',owner)(area),shown);
   // Owner 2026-12-01: the room list gives the clear size and net area (one decimal), the
   // rectangle's area only when the server sent no clear size (this pinned the rectangle's before).
-  assert.ok(source.includes("sizeLabel(clear[0],clear[1])+' م · '+areaText(clear[2])+' م² صافية':areaText(item.space_rect_area_m2)+' م²'"),
+  // Room shapes (2026-12-10): a shaped room shows its shape's own clear area, not the box's.
+  assert.ok(source.includes("sizeLabel(clear[0],clear[1])+' م · '+areaText(shape?shape.total:clear[2])+' م² صافية':areaText(item.space_rect_area_m2)+' م²'"),
     'the room list shows clear sizes and areas with one decimal');
   console.log('PASS: requirements and the version diff read in Arabic outside the engineer view; areas with one decimal');
 }
@@ -239,7 +240,8 @@ function setup(){
   assert.equal(l.filter(([x1,z1,x2,z2])=>z1===2&&z2===2&&Math.min(x1,x2)<2).length,0,'not the seam between the two pieces');
   assert.equal(ctx.deckOutline([[0,0,2,2],[5,0,2,2]]).length,8);
   const draw=between('function draw({keep=false}={}) {','  // The layout estimates glyph widths;');
-  assert.ok(draw.includes("svg('rect',{x,y:z,width:w,height:d,...(piece?{stroke:'none','data-roof-piece':'true'}:{})},g);"),'a deck piece has no outline of its own');
+  // Room shapes (2026-12-10): a shaped room is drawn as its outline path; a deck piece still has no stroke.
+  assert.ok(draw.includes("svg(outline?'path':'rect',{...(outline?{d:svgPath(outline.map(([a,b,c])=>[a,-b,-c]))}:{x,y:z,width:w,height:d}),...(piece?{stroke:'none','data-roof-piece':'true'}:{})},g);"),'a deck piece has no outline of its own');
   assert.ok(draw.includes("svg('path',{d,class:'cw-roof-edge','data-roof-edge':'true'},$('cwPlan'));"),'the deck\'s outline is drawn once');
   assert.match(fs.readFileSync('public/app/styles/connected-workspace.css','utf8'),/#cwPlan \.cw-roof-edge \{ fill:none; stroke:#446a7e; stroke-width:\.08; pointer-events:none; \}/);
   // The warehouse «إطلاق2-مستودع» V1 listed its three roofs as «السطح ١ / ٢ / ٣»: each is

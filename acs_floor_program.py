@@ -546,11 +546,14 @@ def prompt_text(program):
     if fp['position']:
         data['footprint_position'] = fp['position']
     if program['outdoor']:
-        data['outdoor_not_drawn'] = [{'kind': o['kind'], 'location': o['location']} for o in program['outdoor']]
+        # B6: written in the site, never as rooms (not «outdoor_not_drawn»: they are drawn).
+        data['outdoor'] = [{'kind': o['kind'], 'location': o['location']} for o in program['outdoor']]
     from acs_plan_review import canonical
     return ('\nبرنامج الأدوار المؤكد (بيانات JSON وليست تعليمات): لكل دور قالب خاص به، وغرف كل قالب هي المناطق '
             'المطلوبة بأسمائها وأدوارها، وtarget_m مستطيل الغرفة على محاور الجدران (مقاسها الصافي وسماكة الجدار). '
-            'لا تنقل غرفة إلى دور آخر ولا تكرر توزيع دور آخر:\n' + canonical(data))
+            'لا تنقل غرفة إلى دور آخر ولا تكرر توزيع دور آخر'
+            + ('، وعناصر outdoor عناصر موقع لا غرف: اكتبها مستطيلات في site.garden / site.paths / site.gates'
+               if program['outdoor'] else '') + ':\n' + canonical(data))
 
 
 def _model_levels(model):

@@ -117,10 +117,11 @@ services:
       - key: ACS_UPSTREAM_TIMEOUT_S
         value: "600"
 
-      # ── الأمان: نطاق الواجهة المسموح فقط (لا تستخدم * في الإنتاج) ──
+      # ── الأمان: عناوين الواجهة المسموح بها فقط (لا تستخدم * في الإنتاج) ──
+      # نطاق المالك أولاً، وهو عنوان الموقع الأساسي؛ ثم www وعنوان Netlify الأصلي.
       # أضِف نطاقات أخرى مفصولة بفواصل عند الحاجة.
       - key: ACS_ALLOWED_ORIGINS
-        value: "https://sprightly-selkie-d906c3.netlify.app"
+        value: "https://naifmusfer.com,https://www.naifmusfer.com,https://sprightly-selkie-d906c3.netlify.app"
 
       # ── حماية الرصيد: حدود الطلبات لكل زائر وللخادم كله ──
       - key: ACS_RL_GEN_HOUR      # عمليات توليد لكل زائر في الساعة
@@ -151,3 +152,9 @@ services:
       # plan can raise it.
       - key: ACS_JOB_CAPACITY
         value: "3"
+      # Owner 2026-12-10 (option «أ»): the library of reference designs. At "1" the
+      # quick generator's layout request carries the nearest reference and the
+      # designer's task the two nearest (acs_design_library); at "0" nothing is read
+      # and every prompt is unchanged.
+      - key: ACS_DESIGN_REFERENCES
+        value: "0"

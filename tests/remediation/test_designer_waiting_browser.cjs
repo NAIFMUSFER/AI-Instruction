@@ -80,7 +80,7 @@ const inView=(page,selector)=>page.locator(selector).evaluate(n=>{const r=n.getB
   await signIn(page);
   await newProject(page,'انتظار التصميم');
   await page.locator('#cwDesigner').waitFor({state:'visible'});
-  assert.match(await page.locator('.cw-designer-time').textContent(),/20 إلى 37 دقيقة/,'the designer card says the usual time');
+  assert.match(await page.locator('.cw-designer-time').textContent(),/20 إلى 37 دقيقة/,'the usual time is said above the brief');
   await page.locator('#cwBrief').fill(BRIEF);
   await page.locator('#cwDesignFull').scrollIntoViewIfNeeded();
   await page.locator('#cwDesignFull').click();

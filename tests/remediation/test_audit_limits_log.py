@@ -45,8 +45,8 @@ NOW = datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc)
 class EditRows:
     """The account's job rows as the daily edit count reads them (its own RLS)."""
 
-    def __init__(self, ages_s, fail=False):
-        self.created = [(NOW - timedelta(seconds=s)).isoformat() for s in sorted(ages_s, reverse=True)]
+    def __init__(self, ages_s, fail=False, now=NOW):
+        self.created = [(now - timedelta(seconds=s)).isoformat() for s in sorted(ages_s, reverse=True)]
         self.fail, self.paths = fail, []
 
     def _request(self, method, path, payload=None, **kwargs):
@@ -110,8 +110,10 @@ class EditDayAdmission(Harness):
     async def admit(self, action, rows):
         return await self.middleware._admit(rows, PROJECT, ACTOR, {"action": action}, JOB, "0" * 64)
 
+    # The workspace counts against the real clock, so these rows are aged from it, not
+    # from NOW: rows aged from a fixed day leave the 24 h window once that day has passed.
     async def test_a_chat_edit_over_the_day_is_refused_with_its_wait(self):
-        rows = EditRows([60 * n for n in range(1, 61)])
+        rows = EditRows([60 * n for n in range(1, 61)], now=datetime.now(timezone.utc))
         with self.assertRaises(E.AcsApiError) as caught:
             await self.admit("chat_edit", rows)
         self.assertEqual(caught.exception.code, E.ACS_RATE_LIMITED)
@@ -120,7 +122,7 @@ class EditDayAdmission(Harness):
 
     async def test_a_brief_read_counts_the_same(self):
         with self.assertRaises(E.AcsApiError):
-            await self.admit("read_brief", EditRows([60 * n for n in range(1, 61)]))
+            await self.admit("read_brief", EditRows([60 * n for n in range(1, 61)], now=datetime.now(timezone.utc)))
 
     async def test_a_quick_generation_is_not_counted_as_an_edit(self):
         table = self.table

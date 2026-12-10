@@ -90,6 +90,10 @@ function _aDeclaredCourtyards(building){
     rects.push(r.map(Number)); }
   const source=court.size_source;
   return [{clear:rects[0],void:rects[1],size_source:_A_COURT_SOURCES.includes(source)?source:'not_recorded'}]; }
+// Bays or chamfers (core/room-shape.mjs hasShape): supported, this layer draws the
+// room's rectangle and says so (SPACE_SHAPE_APPROXIMATED), as acs_arch._has_features.
+function _aHasFeatures(room){
+  return ['bays','chamfers'].some(k=>room[k]!==undefined&&room[k]!==null&&!(Array.isArray(room[k])&&room[k].length===0)); }
 function _aOverlapArea(a,b){
   const ox=Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]);
   const oz=Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]);
@@ -142,7 +146,10 @@ function compileArchitecture(building,buildingId,position,rotationDeg){
       if(!supported&&rc!==null){
         out.approximations.push({space_id:sid, reason:'SPACE_SHAPE_UNSUPPORTED',
           detail:'a non-rectangular outline is present; it was NOT approximated as a rectangle'});
-        out.issues.push({code:'SPACE_SHAPE_UNSUPPORTED', subject:sid}); } });
+        out.issues.push({code:'SPACE_SHAPE_UNSUPPORTED', subject:sid}); }
+      if(supported&&_aHasFeatures(room)){
+        out.approximations.push({space_id:sid, reason:'SPACE_SHAPE_APPROXIMATED',
+          detail:'bays and chamfers are not in this layer; the space is its rectangle here'}); } });
     const bbox=_aBbox(allRects);
     const segs=_aWallSegments(rooms,['warehouse','industrial','factory','logistics'].includes(String((building.meta||{}).type||'').toLowerCase()));
     const lvlWalls=[];

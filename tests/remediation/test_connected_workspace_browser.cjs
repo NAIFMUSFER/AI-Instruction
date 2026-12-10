@@ -126,7 +126,9 @@ async function verifyPromptStarters(page,port,width){
  await start(width===393?'distribution':'storage').click();
  await page.locator('#cwReplaceBrief').click();
  assert.equal(await page.locator('#cwType').inputValue(),'warehouse','a warehouse example sets its project type');
- const edited=await brief.inputValue()+'\nأبغى فصل مسار دخول الموظفين عن باب التحميل.';
+ // B6: «سقف جملون» is not drawn yet; it is said before the run and pinned on the result.
+ const edited=await brief.inputValue()+'\nأبغى فصل مسار دخول الموظفين عن باب التحميل، وسقف جملون.';
+ const GABLE='«سقف جملون»: يُرسم السقف مستويًا — السقف المائل أو الجملون غير مدعوم بعد';
  await brief.fill(edited);
  await page.reload();
  await brief.waitFor({state:'visible'});
@@ -139,6 +141,9 @@ async function verifyPromptStarters(page,port,width){
  const dialogText=await page.locator('#cwPaidConfirmText').textContent();
  // Rule 5 (live QA 2026-12-02): the cost said one way everywhere: AI requests, free in the trial; never the unexplained «الرصيد».
  assert.ok(dialogText.includes('أربع دقائق')&&dialogText.includes('التكلفة: حتى 8 طلبات للذكاء الاصطناعي، مجانًا في الفترة التجريبية')&&!dialogText.includes('رصيد'),'the paid confirmation states the time and the cost: '+dialogText);
+ assert.equal(await page.locator('#cwPaidConfirmNotDoneLead').textContent(),'في طلبك ما لا نرسمه بعد (1)، وننفّذ الباقي. لا يمنعك هذا من اعتماد التصميم، ويمكنك تعديل طلبك قبل البدء:');
+ assert.deepEqual(await page.locator('#cwPaidConfirmNotDoneList li').allTextContents(),[GABLE],'the quick generator says it before the run');
+ assert.equal(await page.locator('#cwEditRequest').isVisible(),true);
  await page.locator('#cwCancelGenerate').click();
  await page.waitForFunction(()=>document.querySelector('#designWorkspace').getAttribute('aria-busy')==='false');
  assert.equal(await generationCount(),initialCount,'cancelling the confirmation starts no generation');
@@ -152,7 +157,12 @@ async function verifyPromptStarters(page,port,width){
  await page.locator('#cwReviewContent').waitFor({state:'visible',timeout:45000});
  assert.equal((await workspaceState(page)).brief,submitted,'the real workspace route must save the exact admitted brief');
  assert.equal(await generationCount(),initialCount+1,'explicit generation invokes the controlled provider once');
- console.log('PASS signed-in editable prompt choices at '+width+'px: edited text saved by the workspace, one controlled provider call');
+ await page.locator('#cwNotDone').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwNotDoneTitle').textContent(),'ما لم ننفّذه من طلبك بعد');
+ assert.deepEqual(await page.locator('#cwNotDoneList li').allTextContents(),[GABLE],'and pins it on the result');
+ assert.deepEqual((await workspaceState(page)).not_done,[{label:'سقف جملون',shown:GABLE.split('»: ')[1]}]);
+ if(width===393&&SHOTS){fs.mkdirSync(SHOTS,{recursive:true});await page.locator('#cwNotDone').screenshot({path:path.join(SHOTS,'not-done-result-393.png')});}
+ console.log('PASS signed-in editable prompt choices at '+width+'px: edited text saved by the workspace, one controlled provider call, «سقف جملون» said before and after');
 }
 
 // Owner 2026-12-09: «المشاريع الأمثلة تأخذ تصميم جديد واستخدام الذكاء برصيد، والمفروض تكون جاهزة».
@@ -566,6 +576,14 @@ w.write(sys.argv[1])`,pdfFixture]);
    if(width===1280)assert.equal(regeneratedBare.requirements.find(row=>row.metric==='unit_count')?.expected,2,'desktop regeneration must retain the selected two-apartment program');
    assertConceptApproval(regeneratedBare,'Regenerated residential/warehouse fixture');
    await openReviewTools(page);
+   // Plan B1: the review names, in grey, what it did not check for this building type,
+   // in the state's own words (no row text in the page's code).
+   const unchecked=(regeneratedBare.type_scope?.rows||[]).filter(r=>r.status==='NOT_CHECKED');
+   assert.ok(unchecked.length>0&&regeneratedBare.type_scope.rows.every(r=>['CHECKED','NOT_CHECKED'].includes(r.status)),JSON.stringify(regeneratedBare.type_scope));
+   assert.equal(await page.locator('#cwTypeScope').getAttribute('hidden'),null);
+   assert.equal(await page.locator('#cwTypeScope h3').textContent(),'ما لم نفحصه لهذا النوع');
+   assert.equal(await page.locator('#cwTypeScope p').textContent(),regeneratedBare.type_scope.line_ar);
+   assert.deepEqual(await page.locator('#cwTypeScope li').allTextContents(),unchecked.map(r=>r.label_ar+' — غير مفحوص'));
    assert.equal((await (await fetch('http://127.0.0.1:'+port+'/test-stats')).json()).generation,roofProviderBefore+1,'the explicit regeneration invokes the controlled provider exactly once');
    await page.locator('#cwRoof').click();await page.waitForFunction(()=>document.querySelector('#cwRoof').dataset.enabled==='true');
    const restoredRoof=await workspaceState(page);assert.equal(roofRows(restoredRoof).length,1);assert.equal(roofRows(restoredRoof)[0].level_auto,true);assert.notEqual(restoredRoof.head,regeneratedBare.head);assert.equal(restoredRoof.history.length,regeneratedBare.history.length+1);assert.notEqual(revisionState(restoredRoof),'APPROVED');
@@ -592,6 +610,9 @@ w.write(sys.argv[1])`,pdfFixture]);
    await page.locator('#cwShow3D').waitFor({state:'visible'});assert.equal(await page.locator('#cwShow3D').isEnabled(),true);
    // Launch test 2026-12-06 (L3-15): the approved files say they are the reference (no designer files here to compare).
    assert.equal(await page.locator('#cwDownloadsRef').textContent(),'هذه ملفات المرجع: تُرسم من النسخة المعتمدة نفسها، بالمقاسات التي راجعتها.');
+   // Plan B1 (G-15, G-21): the approved files are the checked drawings, and what they do not hold is said.
+   assert.equal(await page.locator('.cw-final .cw-downloads-title').textContent(),'مخططات مفحوصة');
+   assert.equal(await page.locator('.cw-final .cw-downloads-ref + p').innerText(),'المقاطع والواجهات: غير متاحة بعد\nالأثاث والرفوف تظهر في المجسّم فقط');
    // Live 2026-11-30: every approved export was saved as «download», no extension (an
    // Arabic name on a blob link, a Chromium without a UTF-8 locale). ASCII names with the
    // floor, the version and the right extension (ui/file-names.mjs), and (launch test

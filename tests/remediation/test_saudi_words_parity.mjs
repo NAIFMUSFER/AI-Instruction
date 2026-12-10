@@ -3,11 +3,15 @@
 // 2026-12-10): brief-program.mjs (statedRooms, roomSizes, statesExtraLevel) against
 // acs_brief_check.py (extract, every_path, extra_level), and the one words file both
 // read (acs_room_words.json, through tools/build_requirement_metrics.py).
+// The floor count a brief says in other words («46 دور»، «أرضي و7 أدوار»، «دورين عيادات
+// ودور مكاتب») is the same number on the page (analyzeBrief) as on the server (extract),
+// study corpus 2026-12-10; so is the room a size is said with («حمام عائلي 3.5 × 2.5 م»،
+// «صالة عائلية ودرج 4.1 × 3.4 م» is the stair's).
 // No DOM, provider or npm dependency.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {statedRooms, roomSizes, statesExtraLevel, assumedShown, WHEN_SHOWN, ASSUMED, NOT_CHECKED}
+import {statedRooms, roomSizes, statesExtraLevel, analyzeBrief, assumedShown, WHEN_SHOWN, ASSUMED, NOT_CHECKED}
   from '../../public/app/core/brief-program.mjs';
 import {roomWords} from '../../public/app/generated/requirement-metrics.mjs';
 import {ROLE_NAMES} from '../../public/app/core/plan-labels.mjs';
@@ -33,6 +37,21 @@ const briefs = [
   'المساحة لا تشمل 3 مكاتب، ومبنى إداري 14 مكتبًا', 'المساحة بعد خصم الجدران غرفة نوم 4×5 ومطبخ 3×4',
   'الملحق يتكون من جيم وسينما', 'الأرض مقابل السينما وبجنب الجيم', 'المدخل قرب مظلة السيارات',
   readFileSync(ROOT + 'tests/remediation/fixtures/brief_reader/owner_brief.txt', 'utf8'),
+  // The floor count in other words, and what is not the building's floors (2026-12-10).
+  'برج سكني 46 دور', 'عمارة 18 دور فيها 4 شقق في كل دور', 'مبنى من 12 طابق', 'عمارة سكنية أرضي و7 أدوار',
+  'فيلا أرضي ودور ثاني', 'مجمع طبي دورين عيادات ودور مكاتب', 'المبنى 14.4 × 13.4 م ودورين',
+  'مكتب 7.3 × 7.3 م، دور واحد. فيه غرفة', 'مبنى 3 أدوار غير الأرضي', 'فيلا أرضي + دورين',
+  'مبنى إداري أرضي وأول وثاني وثالث', 'برج سكني 46 دور، وفيلا معلقة من 3 أدوار في الأعلى',
+  'عمارة 4 أدوار فيها شقة تمتد على دورين', 'فيلا دورين فيها صالة بارتفاع دورين',
+  'برج مكاتب فيه حديقة معلقة كل ثلاث أدوار', 'مركز تجاري أرضي ودورين علويين', 'فندق 3.5 دور',
+  'مدرسة: الفصول من الثاني إلى الرابع، والإدارة في الأرضي', 'مبنى قبو وأرضي و3 أدوار',
+  'مكتبة حي 233 م²، أرضي وأول: المكتبة في الأرضي',
+  // A size goes to the room said with it; «حمام» is a bathroom, «حمام سباحة» a pool (2026-12-10).
+  'استراحة: وحمام عائلي 3.5 × 2.5 م، وغرفة نوم 5 × 3 م', 'غرفة نوم ماستر 5 × 4.5 م وحمامها 2.2 × 2 م',
+  'استراحة: و4 حمامات كل حمام 2.5 × 2.5 م', 'استراحة فيها حمام سباحة 8 × 4 م',
+  'فيلا: وصالة عائلية ودرج 4.1 × 3.4 م وممر 6.4 × 1.5 م', 'فيلا: ومطبخ وطاولة خدمة وغسيل 2.2 × 1.8 م ومستودع 1.8 × 4.7 م',
+  'استراحة: وحمام مشترك فيه ركن غسيل 3.5 × 2.2 م', 'استراحة: وصالة معيشة وطعام لـ8 أشخاص 8 × 5 م، ومطبخ',
+  'مجلس بغرفة نوم ومسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م: ومجلس 5 × 6 م',
 ];
 
 const script = `
@@ -46,6 +65,7 @@ out = {"rooms": [[strip(r) for r in BC.extract(b) if BC.every_path(r)] for b in 
        "sizes": [[[r["evidence"], r["sides"], r["shown"]] for r in BC.extract(b) if r["metric"] == "stated_room_size_m"]
                  for b in briefs],
        "extra": [BC.extra_level(BC.plain(b)) for b in briefs],
+       "levels": [[[r["expected"], r["evidence"]] for r in BC.extract(b) if r["metric"] == "level_count"] for b in briefs],
        "words": {k: v for k, v in BC.ROOM_WORDS.items() if not k.startswith("_")},
        "shown": [BC.WHEN_SHOWN, BC.ASSUMED, BC.NOT_CHECKED, BC.assumed_shown([4, 5]), BC.assumed_shown([2.5, 3])],
        "labels": FP.ROLE_LABEL}
@@ -78,12 +98,30 @@ check('sizes in feet and in spoken words are read alike', () => {
   assert.deepEqual(roomSizes('غرفة نوم 12x14 ft').map(r => [r.sides, r.shown]),
     [[[3.66, 4.27], '12 × 14 قدم = 3.66 × 4.27 م صافٍ بين الوجوه الداخلية للجدران']]);
   assert.deepEqual(roomSizes('صالة خمسة ونص في أربعة').map(r => r.sides), [[5.5, 4]]);
+  assert.deepEqual(roomSizes('استراحة: و4 حمامات كل حمام 2.5 × 2.5 م').map(r => [r.role, r.sides, r.count]), [['bathroom', [2.5, 2.5], 4]]);
+  assert.deepEqual(roomSizes('فيلا: وصالة عائلية ودرج 4.1 × 3.4 م وممر 6.4 × 1.5 م'), []);
+  assert.deepEqual(roomSizes('استراحة: وصالة معيشة وطعام لـ8 أشخاص 8 × 5 م، ومطبخ').map(r => [r.role, r.sides]), [['living', [8, 5]]]);
 });
 
 check('a ground or outside annex is no storey; an upper annex is one', () => {
   briefs.forEach((b, i) => assert.equal(statesExtraLevel(b), py.extra[i], b.slice(0, 60)));
   assert.equal(statesExtraLevel('فيلا دورين وملاحق أرضية'), false);
   assert.equal(statesExtraLevel('فيلا دورين وملحق علوي'), true);
+});
+
+check('the floor count a brief states is the same number on the page', () => {
+  // The page lists the count and drops it with the program when an extra storey is
+  // named (buildStatedProgram); the server holds none then (extract).
+  const pageLevels = b => statesExtraLevel(b) ? []
+    : analyzeBrief(b).candidates.filter(c => c.metric === 'level_count').map(c => [c.expected, c.evidence]);
+  // (from the first of these briefs on: the page also reads a list of floors past the
+  // first sentence, which the server leaves to the AI reader, as before)
+  const from = briefs.indexOf('برج سكني 46 دور');
+  briefs.forEach((b, i) => { if (i >= from) assert.deepEqual(pageLevels(b), py.levels[i], b.slice(0, 60)); });
+  assert.deepEqual(pageLevels('برج سكني 46 دور'), [[46, '46 دور']]);
+  assert.deepEqual(pageLevels('عمارة سكنية أرضي و7 أدوار'), [[8, 'أرضي و7 أدوار']]);
+  assert.deepEqual(pageLevels('مجمع طبي دورين عيادات ودور مكاتب'), [[3, 'دورين عيادات ودور مكاتب']]);
+  assert.deepEqual(pageLevels('برج مكاتب فيه حديقة معلقة كل ثلاث أدوار'), []);
 });
 
 check('every everyday room has its Arabic name on the plan and in the floor program', () => {

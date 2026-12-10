@@ -15,6 +15,8 @@ import math
 from pathlib import Path
 import re
 
+import acs_programs as P
+
 EPS = 0.0001
 OPPOSITE = {'N':'S','S':'N','E':'W','W':'E'}
 SINGLE_DWELLING = 'single_dwelling'
@@ -55,21 +57,27 @@ def approved_context(approved):
 
 
 # Whole words with optional Arabic conjunction/preposition/article prefixes and
-# pronoun suffixes. Dual and plural houses (فيلتين، فلل، بيوت) are several
-# dwellings and never count as one; dual apartments (شقتين) are apartments.
-_OWNER = '(?:ي|ه|ها|نا|كم|هم)'
+# pronoun suffixes (acs_programs.words_pattern, the visitor page's builder too).
+# Dual and plural houses (فيلتين، فلل، بيوت) are several dwellings and never count
+# as one; dual apartments (شقتين) are apartments.
+_OWNER = P.OWNER
 def _words(stems):
-    return re.compile(r'(?<!\w)(?:و|ف)?(?:لل|ب|ل|ك)?(?:ال)?(?:' + '|'.join(stems)
-                      + r')' + _OWNER + r'?(?!\w)', re.I)
+    return re.compile(P.words_pattern(stems), re.I)
 
 def _feminine(stem, dual=False):
     return stem + '(?:[ةه]|ت' + ('(?:ين|ان)|ت' if dual else '') + _OWNER + ')'
 
-_HOUSE = _words(['فيلا', _feminine('فيل'), _feminine('فل'), 'بيت', 'منزل', 'قصر',
-                 'villa', 'house', 'townhouse'])
+# The house words and the other-use words are the shared list in acs_programs.json
+# (building_words), which the visitor page reads too. «تاون هاوس» is one dwelling
+# (a row house), so it is a house word there (study corpus 2026-12-10).
+_HOUSE = _words(P.building_word_stems('house'))
 _APARTMENT = _words([_feminine('شق', True), 'شقق', _feminine('عمار', True), 'عمائر',
                      'apartments?', 'flats?', 'condo(?:minium)?s?'])
-_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units', re.I)
+# «دوبلكس» alone is one dwelling (a house word); «دوبلكس من وحدتين», «فيلا من وحدتين» are a
+# pair of dwellings, as a dual house word (فيلتين) is. «4 تاون هاوس متلاصقة» is four
+# dwellings: the word has no plural.
+_UNITS = re.compile(r'وحدات\s+سكني[ةه]|residential\s+units|(?<!\w)[وب]?وحدت(?:ين|ان)(?!\w)'
+                    r'|(?<![\w.])(?:[2-9]|\d{2,}|اثن|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)\S*\s+تاون\s*هاوس', re.I)
 # Launch test 2026-12-02: a dental clinic, its rooms one unit, was read as a house
 # and its approval blocked by «المسكن بلا حمام». A building declared (meta.type) or
 # described for another use holds no dwelling. Whole words, as above; a villa's
@@ -79,11 +87,15 @@ _OTHER_USE_TYPES = frozenset({
     'storage', 'logistics', 'industrial', 'factory', 'workshop', 'office', 'offices', 'commercial',
     'retail', 'shop', 'shops', 'showroom', 'mall', 'restaurant', 'cafe', 'hotel', 'school', 'mosque',
     'gym', 'عيادة', 'مستشفى', 'مستودع', 'مخزن', 'مكتب', 'مكاتب', 'تجاري', 'مصنع', 'ورشة', 'فندق',
-    'مدرسة', 'مسجد', 'مطعم', 'معرض'})
-_OTHER_USE = _words([_feminine('عياد', True), 'عيادات', 'مستوصف', 'مستشفى', 'مستشفيات', r'مجمع\s+طبي',
-                     'مستودع', 'مستودعات', 'مخازن', 'مصنع', 'ورش' + '[ةه]', 'مكاتب', r'مبنى\s+إداري',
-                     'فندق', 'مدرس[ةه]', 'مسجد', 'مطعم', 'معرض', 'clinic', 'hospital', 'warehouse',
-                     'factory', r'office\s+building', 'hotel', 'school', 'mosque'])
+    'مدرسة', 'مسجد', 'مطعم', 'معرض', 'resort', 'resorts', 'منتجع'})
+# A type declared by its program id (event_hall, bank_branch, cold_store…).
+_OTHER_USE_IDS = P.other_use_ids()
+# A resort («منتجع») holds no dwelling, as a hotel does not: its words are other-use
+# words in acs_programs.json (study corpus 2026-12-10).
+_OTHER_USE = _words(P.building_word_stems('other_use'))
+# «قصر أفراح» names a wedding hall, not a palace: an other-use name of several words
+# is taken out before a house or apartment word is looked for.
+_OTHER_USE_NAMES = _words(P.building_word_stems('phrases'))
 
 
 def _other_use(building, said, text):
@@ -94,7 +106,7 @@ def _other_use(building, said, text):
     declared = meta.get('type')
     if isinstance(declared, str) and declared.strip():
         words = set(re.findall(r'[^\W\d_]+', declared.lower()))
-        if not residential_type(declared) and words & _OTHER_USE_TYPES:
+        if not residential_type(declared) and (words & _OTHER_USE_TYPES or declared.strip().lower() in _OTHER_USE_IDS):
             return True
         if residential_type(declared):
             return False
@@ -110,6 +122,7 @@ _FORM_TYPE_LINE = re.compile(r'(?m)^\s*نوع المشروع\s*:.*$')
 def _brief_says(text):
     text = _FORM_TYPE_LINE.sub(' ', text)
     text = _CORE_HOUSING.sub(' ', text.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا'))
+    text = _OTHER_USE_NAMES.sub(' ', text)
     if _APARTMENT.search(text) or _UNITS.search(text):
         return APARTMENTS
     return SINGLE_DWELLING if _HOUSE.search(text) else None
@@ -208,11 +221,37 @@ YARD_SERVICE_ROLES={'storage','equipment','utility','pump_room','service','bathr
 YARD_SERVICE_MAX_M2=6.0
 
 def opens_outside(room,rooms):
-    """A door on a side no enclosed room touches: it opens to the exterior."""
+    """A door on a side no enclosed room touches: it opens to the exterior. A door
+    of a bay or a chamfer that faces outside does too (feature_outside)."""
     return any(not any(abs(edge(room,side)[0]-edge(other,OPPOSITE[side])[0])<=EPS
                        and min(hi,edge(other,OPPOSITE[side])[2])-max(lo,edge(other,OPPOSITE[side])[1])>EPS
                        for other in rooms if other['id']!=room['id'] and enclosed(other))
-               for side in OPPOSITE for lo,hi in portals(room,side))
+               for side in OPPOSITE for lo,hi in portals(room,side)) or bool(feature_outside(room,rooms,'doors'))
+
+# A bay's or a chamfer's door or window (acs_room_shape, beside this file in the
+# designer's sandbox) faces outside when, just beyond its facet, no enclosed indoor
+# room stands and, on a chamfer, the corner it cuts off is not solid
+# (acs_room_shape.solid_corners).
+FEATURE_PROBE_M=0.25   # past the facet's centreline: beyond the outer face of a wall up to 0.4 m
+
+def feature_outside(room,rooms,key):
+    """The doors (``key`` "doors") or windows of the room's bays and chamfers that
+    face outside (acs_room_shape.feature_openings rows); none for a rectangle."""
+    if not any(room.get(k) not in (None,[]) for k in ('bays','chamfers')):return []
+    import acs_room_shape as RS
+    if not RS.has_shape(room):return []
+    out=[]
+    for f in RS.feature_openings(room):
+        if f['kind']!=key or not f.get('width'):continue
+        if f['feature_kind']=='chamfer' and f['corner'] in RS.solid_corners(
+                room,[o for o in rooms if o is not room and o.get('id')!=room.get('id') and enclosed(o)]):continue
+        px,pz=f['point'][0]+f['normal'][0]*FEATURE_PROBE_M,f['point'][1]+f['normal'][1]*FEATURE_PROBE_M
+        if any(other is not room and other.get('id')!=room.get('id') and isinstance(other.get('rect'),list) and enclosed(other)
+               and str(other.get('role') or '').lower() not in OPEN_AIR_ROLES
+               and other['rect'][0]<px<other['rect'][0]+other['rect'][2] and other['rect'][1]<pz<other['rect'][1]+other['rect'][3]
+               for other in rooms):continue
+        out.append(f)
+    return out
 
 def exterior_runs(room,rooms,side):
     """Free (lo, hi) runs of a room's side, along its edge, that no enclosed room touches."""
@@ -619,7 +658,7 @@ def room_quality(building,accepted=frozenset(),transcription=False):
             if (role in WINDOW_REQUIRED or role in WINDOW_ADVISED) and enclosed(room):
                 windows=[w for w in room.get('windows') or [] if isinstance(w,dict) and w.get('edge') in OPPOSITE
                          and wall(room,w['edge'])]
-                if not any(_looks_out(room,w['edge'],w,rooms) for w in windows):
+                if not any(_looks_out(room,w['edge'],w,rooms) for w in windows) and not feature_outside(room,rooms,'windows'):
                     put('ROOM_NO_EXTERIOR_WINDOW','بلا نافذة على جدار خارجي أو فناء مكشوف',
                         '؛ أضف نافذة.' if role in WINDOW_REQUIRED else ' (ملاحظة: المطبخ والطعام يُفضَّل لهما ضوء وتهوية طبيعيان).',
                         role in WINDOW_REQUIRED)

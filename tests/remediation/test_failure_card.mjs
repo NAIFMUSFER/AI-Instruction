@@ -22,7 +22,7 @@ function setup({head='R1',answer=null,agree=true,limit=null,scope}={}){
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}
     return nodes.get(id);};
   const context=vm.createContext({
-    $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope},dailyLimit:()=>limit,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
+    $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope},trialLimit:()=>limit,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
     hasArabic:text=>/[؀-ۿ]/.test(text),
     el:(tag,text,parent,className)=>{const n={tag,textContent:text,className,dataset:{},childElementCount:0,children:[],listeners:{},setAttribute(){},
       addEventListener(type,fn){this.listeners[type]=fn;},append(child){this.children.push(child);this.childElementCount++;}};parent?.append?.(n);return n;},

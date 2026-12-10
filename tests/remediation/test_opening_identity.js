@@ -74,6 +74,20 @@ let pass=0,fail=0;
     relationships:buildRelationships(loaded.model),
     deleted:auResolveTarget(loaded.model,'bld_0.g.r.door_0'),
     surviving:auResolveTarget(loaded.model,'bld_0.g.r.door_1'),new_id:aid};
+  // A bay's and a chamfer's own openings (core/room-shape.mjs) in the identity contract.
+  const fm=fixture();
+  room(fm).bays=[{id:'b',edge:'S',kind:'polygon3',offset:5,width:2,depth:0.6,
+    windows:[{facet:1,offset:0.3,width:0.4}]}];
+  room(fm).chamfers=[{corner:'NE',size:1,doors:[{id:'r',offset:0.7,width:0.9}]},
+    {id:'c2',corner:'SW',size:1,windows:'x'}];
+  const fIssues=auOpeningIdentityIssues(fm).map(i=>[i.code,i.subject]);
+  delete room(fm).chamfers[0].doors[0].id;
+  const fChanged=auStabiliseOpeningIds(fm);
+  check('a chamfer door under the room ID collides',JSON.stringify(fIssues)==='[["ID_COLLISION","r"]]');
+  check('feature openings get legacy IDs',room(fm).bays[0].windows[0].id==='bld_0.g.r.b.window_0'&&
+    room(fm).chamfers[0].doors[0].id==='bld_0.g.r.chamfer_0.door_0'&&
+    fChanged.includes('floors.g.rooms.r.chamfers[0].doors[0].id'));
+  out.features={issues:fIssues,changed:fChanged,model:fm};
   if(typeof document==='undefined'&&process.env.ACS_OPENING_IDENTITY_PARITY)
     require('fs').writeFileSync(process.env.ACS_OPENING_IDENTITY_PARITY,JSON.stringify(out));
   console.log('OPENING IDENTITY: '+pass+' passed, '+fail+' failed');

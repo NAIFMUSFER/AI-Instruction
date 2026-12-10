@@ -107,9 +107,15 @@ jobs:
                    tests/remediation/test_r4_quickgen.py \
                    tests/remediation/test_ensuite_repair.py \
                    tests/remediation/test_room_dimensions.py \
+                   tests/remediation/test_shape_byte_identity.py \
+                   tests/remediation/test_room_shape.py \
+                   tests/remediation/test_room_shape_validate.py \
+                   tests/remediation/test_room_shape_consumers.py \
+                   tests/remediation/test_room_shape_drawings.py \
                    tests/remediation/test_agent_designer.py \
                    tests/remediation/test_designer_workspace.py \
                    tests/remediation/test_ready_examples.py \
+                   tests/remediation/test_design_library.py \
                    tests/remediation/test_brief_requirements.py \
                    tests/remediation/test_brief_counts.py \
                    tests/remediation/test_brief_reader.py \
@@ -129,6 +135,7 @@ jobs:
                    tests/remediation/test_entrance_faces_street.py \
                    tests/remediation/test_entrance_side.py \
                    tests/remediation/test_brief_shape_words.py \
+                   tests/remediation/test_brief_not_done.py \
                    tests/remediation/test_landing_off_core.py \
                    tests/remediation/test_openings_half_on_cap.py \
                    tests/remediation/test_openings_free_repairs.py \
@@ -157,7 +164,9 @@ jobs:
                    tests/remediation/test_quick_limit.py \
                    tests/remediation/test_autofix_propose_boundary.py \
                    tests/remediation/test_doc_claims.py \
-                   tests/remediation/test_ci_apt_mirror.py
+                   tests/remediation/test_ci_apt_mirror.py \
+                   tests/remediation/test_study_corpus.py \
+                   tests/remediation/test_reading_slips.py
           # TC-03 (2026-12-10): twelve suites no workflow ran. Each passes run plainly from
           # the repository root; test_audit_every_test_runs keeps the list whole.
           bash tools/ci_run.sh --log logs/python-contracts.log \
@@ -297,6 +306,16 @@ jobs:
                    tests/remediation/test_landing_boot.mjs \
                    tests/remediation/test_plan_upload_plot_mode.mjs \
                    tests/phase4/test_model_regression.js || rc=1
+          # Curved and angled rooms: the page's scene of plans without room features stays
+          # byte for byte (the twin of test_shape_byte_identity.py in job 1).
+          bash tools/ci_run.sh --log logs/js-parity.log \
+               --label "room shapes: page byte identity" --runner "node" \
+                   tests/remediation/test_shape_byte_identity.mjs || rc=1
+          # Bays and chamfers: core/room-shape.mjs and acs_room_shape.py, and the
+          # architecture layer's twins, give the same answers on the same rooms.
+          bash tools/ci_run.sh --log logs/js-parity.log \
+               --label "room shapes: page and server agree" --runner "node" \
+                   tests/remediation/test_room_shape_parity.mjs || rc=1
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1148,6 +1167,8 @@ jobs:
           python tools/build_pbr_browser.py
           python tools/build_surface_textures.py --check
           python tools/build_furniture_models.py --check
+          python tools/build_unsupported_words.py --check
+          python tools/build_building_words.py --check
           python tools/build_docs_browser.py
           git diff --exit-code -- public/app/generated/requirement-metrics.mjs public/app/generated/bim.js public/app/generated/runtime.js public/app/generated/pbr.js public/app/generated/pbr-bridge.js public/app/generated/docs.js public/app/styles/app.css public/index.html
       - name: Revision races and Arabic frontend contracts
@@ -1188,6 +1209,7 @@ jobs:
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
             tests/remediation/test_design_status.mjs \
+            tests/remediation/test_type_scope_ui.mjs \
             tests/remediation/test_designer_entrance.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \
@@ -1214,8 +1236,10 @@ jobs:
             tests/remediation/test_site_features.mjs \
             tests/remediation/test_launch_plan_view.mjs \
             tests/remediation/test_guest_invite.mjs \
+            tests/remediation/test_building_words.mjs \
             tests/remediation/test_free_draft_honesty.mjs \
             tests/remediation/test_brief_shape_words.mjs \
+            tests/remediation/test_brief_not_done.mjs \
             tests/remediation/test_journey_client.mjs \
             tests/remediation/test_review_only_build.cjs \
             tests/remediation/test_auth_fixture_waits.cjs \
@@ -1247,6 +1271,7 @@ jobs:
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs \
             tests/remediation/test_connected_workspace_browser.cjs \
+            tests/remediation/test_design_reference_consent_browser.cjs \
             tests/remediation/test_arabic_download_names_browser.cjs \
             tests/remediation/test_plan_upload_browser.cjs \
             tests/remediation/test_approved_viewer_browser.cjs \
