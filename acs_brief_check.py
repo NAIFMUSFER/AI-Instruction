@@ -44,7 +44,7 @@ NONE_STATED = "stated_none"
 METRICS = ("stated_plot_m", "stated_room_size_m", "stated_room_count", "stated_room_area_m2",
            "stated_setback_m", "stated_parking_count", "stated_pool_size_m", "stated_dock_count",
            "stated_clear_height_m", "stated_units_per_level", "stated_space_present", "stated_entrance_side",
-           "stated_shape", "stated_capacity", NONE_STATED)
+           "stated_shape", "stated_capacity", "stated_other_area_m2", NONE_STATED)
 # A mismatch on these may be settled by the owner taking the design's value. A
 # room size he stated and the design does not keep is a «مقاس مقترح» he approves
 # that way, or the room is edited (owner 2026-12-01, acs_room_dimensions).
@@ -920,6 +920,65 @@ def _settle_counts(reader):
     reader.rows = [r for r in reader.rows if id(r) not in drop]
 
 
+# ── an area that is not one room's (study corpus, 2026-12-10) ────────────────
+# «فيلا دورين بمسطح 362 م²»، «مسطحات البناء 382 م²»، «مستشفى عام 48,640 م²»، «فيلا
+# مساحتها 850 م²»، «فندق … على مساحة 1,195 م²» state the building's floor area or the
+# whole project's; «سطح أخضر 3,680 م²» is a planted roof and «34 وحدة من 26 إلى 44 م²» a
+# range. Read as a room's area, each was compared with whatever room shares a word with
+# it (71 of the study's 182 briefs). Each is a row of its own, told back as «غير مفحوصة
+# بعد» (a note that does not block); a plot's area («على أرض 400 م²») stays the plot's.
+OTHER_AREA = "stated_other_area_m2"
+OTHER_AREA_LABEL = {"building": "مسطح البناء", "whole": "المساحة الإجمالية"}
+_BUILT_AREA = re.compile(r"(?:(?<![\w])[وب]?(?:ال)?(?:مسطح(?:ات)?|مساحه|مساحات)\s+(?:ال)?(?:بناء|مبني|مباني)"
+                         r"|(?<![\w])[وب]?(?:ال)?مسطح(?:ات)?)\s*(?:اجمالي\S*\s*)?(?:حوالي|نحو|تقريبا)?\s*$")
+# The words a brief opens with before it names what is built («أبي فيلا…»، «تشطيب مكتب…»).
+_OPENING = r"(?:(?:ابي|ابغي|ابغا|نبي|نبغي|نبغا|اريد|نريد|ودي|عندي|لدينا|لدي|مطلوب|المطلوب|تصميم|تشطيب|انشاء|بناء)\s+)*"
+_PROJECT = re.compile(r"^\s*" + _OPENING + r"(?:\d+\s+)?(?:ال)?(?:فيلا|فيلتين|فلل|فله|بيت|منزل|قصر|عماره|عمائر|مبني|مباني|برج"
+                      r"|برجين|ابراج|مشروع|مجمع|مقر|فرع|مركز|مصنع|مصانع|ورشه|مستودع|مستودعات|هنجر|مستشفي|طوارئ|عياده"
+                      r"|عيادات|صيدليه|مختبر|مختبرات|روضه|حضانه|مدرسه|مكتبه|معهد|كليه|مسجد|جامع|مطعم|كافيه|مقهي|معرض"
+                      r"|مول|متجر|محل|سوق|فندق|نزل|شقق|منتجع|شاليه|شاليهات|استراحه|تاون|دوبلكس|مكتب(?!\s*\d))(?![\w])")
+# What the building holds starts here: an area after it is a room's («فيلا فيها مجلس 30 م²»).
+_HOLDS = re.compile(r"(?<![\w])(?:فيه|فيها|بها|به|تضم|يضم|يحتوي|تحتوي|يتكون|تتكون|منها|تشمل|يشمل)(?![\w])")
+_WHOLE_CUE = re.compile(r"(?:مساحت(?:ه|ها)|(?<![\w])(?:[وب]|علي\s+)?(?:ال)?مساحه(?:\s+(?:ال)?(?:اجماليه|كليه))?|(?<![\w])علي)"
+                        r"\s*(?:حوالي|نحو|تقريبا|قرابه)?\s*$")
+_PLOT_SAID = re.compile(r"(?<![\w])[وبل]?(?:ال)?(?:ارض|قطعه)(?![\w])")
+_LEVELS_ONLY = {"ادوار", "دور", "دورين", "طابق", "طوابق", "طابقين", "حوالي", "نحو", "تقريبا"}
+_SURFACE = re.compile(r"^[وب]?(?:ال)?(?:سطح|اسطح|جدار|جدران|واجهه|سقف)\s+(?:ال)?(?:اخضر|خضراء|خضرا|مزروع\S*|نباتي\S*)$")
+_RANGE_FROM = re.compile(r"(?<![\w.])من\s+(?:حوالي\s+)?(?P<lo>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:م\s*(?:2|²)|م²)?\s*"
+                         r"(?:الي|حتي|[-–—])\s*$")
+
+
+def _other_area(reader, work, m, value, line_start, before, name):
+    """The kind of a stated area that is not a room's, with the span it is told from:
+    (kind, start, low end of a range) or None."""
+    clause_at = max(before.rfind(c) for c in "؛:\n•،") + 1
+    clause = before[clause_at:]
+    rng = _RANGE_FROM.search(before)
+    if rng:
+        return "range", line_start + rng.start(), float(rng.group("lo").replace(",", ""))
+    built = _BUILT_AREA.search(before)
+    if built:
+        return "building", line_start + built.start() + len(built.group(0)) - len(built.group(0).lstrip()), None
+    if _SURFACE.match(name):
+        return "surface", None, None
+    if _PLOT_SAID.search(clause):
+        return None
+    # The brief's opening, up to the first clause break: «مستشفى عام 48,640 م²»، «فيلا مساحتها 850 م²».
+    head = work[:m.start()]
+    if not re.search(r"[،:؛\n•]|(?<!\d)\.|\.(?!\d)", head) and _PROJECT.match(head) and not _HOLDS.search(head):
+        return "whole", len(head) - len(head.lstrip()), None
+    cue = _WHOLE_CUE.search(clause)
+    if cue:
+        lead = work[:m.start()]
+        in_lead = not re.search(r"[:؛\n]|(?<!\d)\.|\.(?!\d)", lead)
+        rest = set(_tokens(clause[:cue.start()])) - _LEVELS_ONLY
+        # «فندق فيه 108 غرف على مساحة 1,195 م²»: on an area, said of the building, not of a room in it.
+        on_area = re.match(r"علي\s+(?:ال)?مساحه", cue.group(0).strip())
+        if _PROJECT.match(clause) and (on_area or not _HOLDS.search(clause)) or (in_lead and not rest):
+            return "whole", line_start + clause_at + len(clause) - len(clause.lstrip()), None
+    return None
+
+
 def _areas(reader):
     work = _COORD.sub(lambda m: " " * len(m.group(0)), reader.low)
     for m in _AREA.finditer(work):
@@ -938,8 +997,12 @@ def _areas(reader):
             clause = re.sub(r"\([^)]*\)", " ", clause)
             name = _LEAD.sub("", clause)
         name = re.sub(r"^\s*[-•*]?\s*", "", name).strip()
-        words = _tokens(name)
         after = work[m.end():m.end() + 14]
+        other = None if re.match(r"\s*لكل\s+(?:دور|طابق)", after) else _other_area(reader, work, m, value, line_start, before, name)
+        if other:
+            _other_row(reader, work, m, value, line_start, name, *other)
+            continue
+        words = _tokens(name)
         if not words or len(words) > 5 or _EXCLUDED_AREA.search(name) or re.match(r"\s*لكل\s+(?:دور|طابق)", after):
             continue
         start = line_start + work[line_start:m.start()].find(name) if name in work[line_start:m.start()] else m.start()
@@ -949,6 +1012,41 @@ def _areas(reader):
                    _f(value) + " م²" + (" صافية" if basis == "clear" else " على محاور الجدران"), value,
                    words=words, level=reader.level_at(m.start()), basis=basis)
 
+
+
+def other_area_note(row):
+    """What the review says of an area that is not a room's: told, not compared, not blocking."""
+    kind, said = row.get("of"), str(row.get("shown") or "").split(" — ")[0]
+    what = {"building": "ولا يقارن ACS مسطح البناء بالتصميم بعد؛ راجعه مع المصمم",
+            "whole": "ولم يحدد الوصف أهي مساحة الأرض أم مسطح البناء، ولا يقارنها ACS بالتصميم بعد؛ راجعها مع المصمم",
+            "surface": "ولا يقيس ACS مساحات الأسطح والجدران المزروعة في التصميم بعد؛ راجعها مع المصمم",
+            "range": "ولا يقارن ACS نطاق المساحات بالتصميم بعد؛ راجعه مع المصمم"}.get(
+        kind, "ولا يقارنها ACS بالتصميم بعد؛ راجعها مع المصمم")
+    return "%s: ذكرتَ %s، %s. هذه ملاحظة لا تمنع الاعتماد." % (row.get("label") or "مساحة", said, what)
+
+
+def _other_row(reader, work, m, value, line_start, name, kind, start, low):
+    if kind in OTHER_AREA_LABEL:
+        label = OTHER_AREA_LABEL[kind]
+    else:
+        at = -1
+        if kind == "range":       # what the range is of: the words before «من», after any area said earlier
+            head = work[line_start:start]
+            head = head[max([a.end() for a in _AREA.finditer(head)] + [max(head.rfind(c) for c in "؛:\n•،") + 1]):]
+            name = re.sub(r"(?:\s*(?:ب?مساح\S*|نحو|حوالي|تقريبا|(?<![\w])[وب]))+\s*$", "", head).strip()
+            at = work.rfind(name, line_start, start) if name else -1
+        elif name:
+            name = re.sub(r"^[وب](?=(?:ال)?(?:سطح|اسطح|جدار|جدران|واجهه|سقف))", "", name)
+            at = work.find(name, line_start, m.start())
+        if at < 0:
+            label = "نطاق مساحات" if kind == "range" else "مساحة سطح"
+        else:
+            start = at
+            label = "مساحة «" + reader.original(at, at + len(name)).strip() + "»"
+    start = m.start() if start is None else start
+    said = (_f(low) + " إلى " + _f(value) if kind == "range" else _f(value)) + " م²"
+    reader.add(OTHER_AREA, start, m.end(), label, "%s%s — %s" % ("من " if kind == "range" else "", said, NOT_CHECKED),
+               value, of=kind, low=low)
 
 # «من الشارع / من جهة الشارع / على الشارع» is the front: the setback on the street
 # side (measured against the street, as «من الأمام»). Unread, «الارتداد ٦ م من
@@ -2154,6 +2252,8 @@ def _measure(model, row, used, brief):
         return "note", ("%s: %s. طلبتَ «%s»، ولا يحسب ACS السعة من مساحات التصميم بعد؛ راجعها مع المصمم. "
                         "هذه ملاحظة لا تمنع الاعتماد." % (CAPACITY_LABEL, NOT_CHECKED,
                                                           str(row.get("evidence") or "").strip()[:80])), None
+    if metric == OTHER_AREA:
+        return "note", other_area_note(row), None
     if metric == "stated_entrance_side":
         role = row.get("role") if row.get("role") in ENTRANCE_ROLES else "main"
         label = row.get("label") or ENTRANCE_LABEL[role]
