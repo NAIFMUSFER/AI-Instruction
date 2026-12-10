@@ -413,7 +413,9 @@ def view(store, project_id, actor_id, revision_id=None):
                    "openings":openings,
                    "planning_assumptions":assumptions,
                    "requirements": rows,
-                   "review_findings": findings})
+                   "review_findings": findings,
+                   # What the review did not check for this building type (B1).
+                   "type_scope": report.get("type_scope")})
     plot = meta.get("acs_plot_rules") if isinstance(meta, dict) else None
     if plot is not None:
         from acs_plot_rules import summary

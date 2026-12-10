@@ -1147,15 +1147,18 @@ REPORT_NOTICE = "تنبيه من ACS قبل قراءة هذا التقرير"
 def annotate_report(row, data):
     """report.md as the owner downloads it: ACS's notes first, then each
     difference from the saved design, then the «الفحوص» section ACS writes from
-    checks.json (audit ENG-08), then the designer's report unchanged. A design
-    reviewed before ACS read checks.json gets no such section."""
+    checks.json (audit ENG-08), then «ما لم نفحصه لهذا النوع» from ACS's own
+    review of the saved version (B1), then the designer's report unchanged. A
+    design reviewed before ACS read checks.json, or saved before B1, gets no such
+    section."""
     import acs_report_facts as FACTS
     notes = notices(row)
     checkpoint = row.get("checkpoint") if isinstance(row, dict) else None
     review = checkpoint.get("review") if isinstance(checkpoint, dict) else None
     saved = is_designer(row) and row.get("state") == "SUCCEEDED" and isinstance(review, dict)
     checks = review.get("checks") if saved else None
-    if not notes and not isinstance(checks, dict):
+    unchecked = FACTS.type_scope_markdown(review.get("type_scope")) if saved else ""
+    if not notes and not isinstance(checks, dict) and not unchecked:
         return data
     lines = []
     if notes:
@@ -1166,8 +1169,23 @@ def annotate_report(row, data):
         lines += ["", "المرجع هو التصميم المحفوظ في ACS كما يظهر في صفحة المراجعة.", ""]
     if isinstance(checks, dict):
         lines += [FACTS.checks_markdown(checks)]
+    if unchecked:
+        lines += [unchecked]
     lines += ["---", "", ""]
     return "\n".join(lines).encode("utf-8") + data
+
+
+def type_scope(store, project_id, actor_id, revision_id):
+    """«ما لم نفحصه لهذا النوع» of the saved version as ACS's review gives it to
+    every path (acs_plan_review "type_scope"), kept with the job for report.md;
+    None when the review cannot be read now. The review fills the cache the
+    owner's next open of the version reads."""
+    try:
+        import acs_workspace_service as SERVICE
+        scope = SERVICE.cached_reviews(SERVICE.workspace(store, project_id, actor_id)).review(revision_id)["type_scope"]
+    except Exception:
+        return None
+    return scope if isinstance(scope, dict) else None
 
 
 def advance(store, project_id, actor_id, row, client=None, now=None):
@@ -1275,6 +1293,9 @@ def advance(store, project_id, actor_id, row, client=None, now=None):
             return _fail_finished(store, project_id, row, TOO_LARGE if code in SIZE_REFUSALS else code, client, unsaved)
         # Read once the design is saved (a save deferred to a later poll reads nothing).
         review = dict(review_deliverables(session_id, project_id, building, client), unconfirmed=why)
+        scope = type_scope(store, project_id, actor_id, revision_id)
+        if scope is not None:
+            review["type_scope"] = scope         # report.md's «ما لم نفحصه لهذا النوع» (B1)
         done = {"state": "SUCCEEDED", "revision_id": revision_id, "error_code": None, "phase": "SAVING",
                 "checkpoint": dict(row["checkpoint"], review=review, **extra, **purge_now(row, client)),
                 "finished_at": datetime.now(timezone.utc).isoformat()}

@@ -34,6 +34,7 @@ import './ui/photoreal.mjs';
 import './ui/voice-input.mjs';
 import './ui/review-words.mjs';
 import './ui/design-status.mjs';
+import './ui/type-scope.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */
