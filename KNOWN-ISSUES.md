@@ -2329,6 +2329,39 @@ refuses to raise a count). The number can only go down.
 
 ---
 
+## KI-32 · Emoji icons on the 3D toolbar, and tests that cut functions out of the page's source (**CLOSED** — audit VB-08, TC-06 and TC-07, 2026-12-10)
+
+**VB-08: emoji as icons.** The visitor page's eleven 3D view buttons, the
+«ارفع ملفاً» label and «توليد المبنى» drew emoji (🌀 🏛️ 📏 …). Emoji look
+different on every phone and computer, and some draw in colour beside plain
+text. They are now line icons from one SVG sprite at the top of
+`public/index.html`, hidden from screen readers and drawn in the button's own
+colour (`currentColor`), so they follow the theme and the pressed state. The
+visitor page's script that rewrites the upload label now changes only its
+words and keeps the icon. `tests/remediation/test_audit_toolbar_icons.py`
+checks that each button has one icon from the sprite and no emoji.
+
+**TC-06: tests that read the page's source.** Many tests read
+`connected-workspace.mjs` as text and cut functions out of it. Such a test
+breaks when code moves and can pass while the page never runs the function.
+The five pure helpers they leaned on most (the designer's revision note, where
+a design came from, the «design ready» words, a refused start and a passing
+connection error) now live in `public/app/ui/design-status.mjs`, which the
+page and the tests both import; `tests/remediation/test_design_status.mjs`
+checks them without reading any source. Rewriting the other 110 tests at once
+would have risked losing what they check, so the count is held instead:
+`tests/ui_source_readers.txt` lists them and
+`tests/remediation/test_audit_ui_source_reads.py` fails when a test that is
+not listed reads UI source, when a listed one no longer does, or when the list
+grows. A new test imports what it checks, or drives the page in a browser.
+
+**TC-07: the page-boot suite held up the browser job.** `verify_page_boot.js`
+took about 18 of job 3's 32 minutes, so one slow run put the whole job near its
+limit. It now runs in its own job, «3c · Real Chromium page boot and render
+modes», beside the others; `ci-required` and the log upload wait for it.
+
+---
+
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->
 
 ### Current measured source state
@@ -2342,15 +2375,15 @@ and is not expected to track the present.
 
 | | |
 |---|---|
-| index shell (`public/index.html`) | **61,122 B** |
-| first-party JavaScript, all modules | **3,960,695 B in 82 modules** |
-| account/sign-in entry (static modules + boot) | **928,208 B** |
-|   of which core modules | **835,183 B in 26 modules** |
-| additional when the local guest studio is entered | **2,203,465 B in 38 modules** |
+| index shell (`public/index.html`) | **63,829 B** |
+| first-party JavaScript, all modules | **3,961,626 B in 83 modules** |
+| account/sign-in entry (static modules + boot) | **928,960 B** |
+|   of which core modules | **835,935 B in 27 modules** |
+| additional when the local guest studio is entered | **2,203,644 B in 38 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **519,062 B in 11 modules** |
 | optional panels, after local studio entry | **482,439 B in 6 modules** |
 | share of first-party JS deferred from account entry | **76.6 %** |
-| largest single module | **304,045 B of a 307,200 B cap** |
+| largest single module | **301,781 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
 

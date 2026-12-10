@@ -8,6 +8,8 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+// Audit TC-06: the refusal test is imported from its module, as the page imports it.
+import {refusedByServer} from '../../public/app/ui/design-status.mjs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -118,7 +120,7 @@ function setup({request = LIVE, answer, budget = '8', reading = {}, running = nu
   const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: [], refreshed: 0, polls: []};
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? 'residential' : ''}); return nodes.get(id); };
   const context = vm.createContext({
-    $, root: {querySelector: () => null}, state: {head: 'R1'}, pendingJob: null, pollTimer: null,
+    $, root: {querySelector: () => null}, state: {head: 'R1'}, pendingJob: null, pollTimer: null, refusedByServer,
     crypto: {randomUUID: () => 'J1'}, jobKey: () => 'job',
     localStorage: {setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
     planUpload: {command: () => ({}), calls: () => null, confirm: () => null},

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {transientPoll} from '../../public/app/ui/design-status.mjs';
 
 // Live 2026-11-29: the owner followed a design on his iPhone, left Safari for a
 // moment while online, and came back to «انقطع الاتصال. اضغط متابعة المهمة»: iOS
@@ -8,7 +9,7 @@ import vm from 'node:vm';
 // check stopped the follow-up until he pressed. A passing failure is now asked
 // again by itself, and the page asks at once when it is shown again.
 const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-const start=source.indexOf('const transientPoll=');
+const start=source.indexOf('let pollFailures=0');
 const end=source.indexOf('\n',source.indexOf('function pollNow(){',start))+1;
 assert.ok(start>0&&end>start,'the reconnect code is found');
 const code=source.slice(start,end);
@@ -16,7 +17,7 @@ const code=source.slice(start,end);
 function page({answers,busy=false}){
   const timers=[],statuses=[],phases=[];let calls=0;
   const context=vm.createContext({
-    pendingJob:'J1',progressState:{},busy,pollTimer:null,Number,Math,
+    pendingJob:'J1',progressState:{},busy,pollTimer:null,Number,Math,transientPoll,
     setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length;},clearTimeout:()=>{},
     poll:async()=>{const answer=answers[Math.min(calls,answers.length-1)];calls++;if(answer)throw answer;},
     progressPhase:phase=>phases.push(phase),status:(text,bad=false)=>statuses.push([text,bad]),

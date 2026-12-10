@@ -124,6 +124,9 @@ if(reviewArg!==-1){
 }
 (async()=>{
   labels={...await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/core/plan-labels.mjs')).href)};
+  // Audit TC-06: the page's design-status helpers live in their own module; its exports
+  // stand in for that import too.
+  Object.assign(labels,await import(require('node:url').pathToFileURL(path.join(ROOT,'public/app/ui/design-status.mjs')).href));
   let failed=0;
   for(const [name,test] of cases){try{await test();console.log('PASS '+name);}catch(e){failed++;console.error('FAIL '+name+'\n'+e.stack);}}
   console.log('AUDIT VERTICAL DISCLOSURES: '+(cases.length-failed)+' passed, '+failed+' failed');

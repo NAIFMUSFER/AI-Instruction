@@ -267,7 +267,7 @@ await check('an owner\'s own front-setback choice that cannot hold the stalls is
 await check('step ٢ states the call ceiling the paid dialog will send', () => {
   assert.ok(!source.includes('بحد أعلى 12 طلبًا'), 'no fixed number in the markup');
   const nodes = {cwBudget: {value: '8'}, cwDesignerHint: {textContent: ''}};
-  const code = slice('function generationCalls(program,requirements){', '// A 4xx answer') + slice('function callsHint(){', '\nasync function handleJob(');
+  const code = slice('function generationCalls(program,requirements){', '// Audit UXD-02: a start refused') + slice('function callsHint(){', '\nasync function handleJob(');
   for (const [budget, reading, words] of [['8', {}, 'بحد أعلى 8 طلبات'], ['8', {program: {levels: [{}, {}, {}]}}, 'بحد أعلى 12 طلبًا'], ['3', {}, 'بحد أعلى 3 طلبات']]) {
     nodes.cwBudget.value = budget;
     const context = vm.createContext({$: id => nodes[id], briefReader: {command: () => reading}});

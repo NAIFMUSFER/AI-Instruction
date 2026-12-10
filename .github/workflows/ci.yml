@@ -391,7 +391,6 @@ jobs:
                    tests/remediation/test_gl_probe_contract.mjs \
                    tests/remediation/test_pdf_runtime.mjs \
                    tests/deploy/test_viewport_pixels.js \
-                   tests/deploy/verify_page_boot.js \
                    tests/remediation/test_csp_style_architecture.js \
                    tests/remediation/test_panel_entry.js \
                    tests/remediation/test_module_graph.js \
@@ -415,6 +414,45 @@ jobs:
         if: always()
         with:
           name: log-chromium-browser
+          path: logs/
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # Audit TC-07 (2026-12-10): the page boot and its eleven-mode render matrix took 17.7 of the
+  # 30 minutes of «3 · Real Chromium» (PR #412 run). It runs beside that job now, so neither
+  # comes near its limit on a slow runner and every mode still runs on every pull request.
+  chromium-page-boot:
+    name: 3c · Real Chromium page boot and render modes (Playwright — this job MAY use the network)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify a reachable Ubuntu-signed HTTPS package mirror
+        run: python tools/ci_prepare_apt.py
+      - name: Install the locked Playwright and its browser binaries
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Vendor the frontend runtime libraries (three · shims · pdf.js)
+        run: bash tools/netlify-build.sh
+      - name: Page boot and the render mode matrix
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p logs
+          bash tools/ci_run.sh --log logs/page-boot.log \
+               --label "page boot and render modes" --runner "node" \
+                   tests/deploy/verify_page_boot.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-chromium-page-boot
           path: logs/
           if-no-files-found: warn
 
@@ -926,6 +964,7 @@ jobs:
       - python-contracts
       - js-parity
       - chromium-browser
+      - chromium-page-boot
       - chromium-walks
       - security
       - accessibility
@@ -1117,6 +1156,7 @@ jobs:
             tests/remediation/test_role_tint_viewer.mjs \
             tests/remediation/test_stacked_openings.mjs \
             tests/remediation/test_designer_model_view.mjs \
+            tests/remediation/test_design_status.mjs \
             tests/remediation/test_designer_entrance.mjs \
             tests/remediation/test_photoreal_ui.mjs \
             tests/remediation/test_photoreal_album_ui.mjs \
@@ -1314,6 +1354,7 @@ jobs:
       - python-contracts
       - js-parity
       - chromium-browser
+      - chromium-page-boot
       - chromium-walks
       - security
       - accessibility
