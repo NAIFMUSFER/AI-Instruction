@@ -301,7 +301,8 @@ async function journey(page,width,actions){
  // design to, as the server reads the brief (here the page itself read none and said
  // nothing), and says the rest of the brief goes to the designer as written.
  assert.equal(await page.locator('#cwPaidConfirmHeldLead').textContent(),'سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:');
- assert.deepEqual(await page.locator('#cwPaidConfirmList li').allTextContents(),['أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود']);
+ // A2 (2026-12-10): «مجلس رجال» is read as the space it names, and held too.
+ assert.deepEqual(await page.locator('#cwPaidConfirmList li').allTextContents(),['أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود','مجلس الرجال: موجود']);
  assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.');
  assert.doesNotMatch(await page.locator('#cwPaidConfirmHeld').textContent(),/[A-Za-z٠-٩]/,'plain Arabic, one digit style');
  await page.locator('#cwCancelGenerate').click();
@@ -330,6 +331,8 @@ async function journey(page,width,actions){
  await page.locator('#cwEditRequest').click();
  assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false);
  assert.equal(await page.locator('[data-step-panel="1"]').isVisible(),true,'«تعديل الطلب» goes back to his description');
+ // The dialog's close event comes a moment after the click: wait for the focus it moves.
+ await page.waitForFunction(()=>document.activeElement?.id==='cwBrief',null,{timeout:5000}).catch(()=>{});
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'cwBrief','at the description');
  assert.equal((await sessions()).length,before,'and starts nothing');
  // A description with nothing ACS cannot draw: no such list, no edit button.
