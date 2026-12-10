@@ -243,14 +243,17 @@ _SIZE_NAMES = (
     # «دورتا مياه كل واحدة 3 × 2»، «غرفة ضيف 4 × 4»، «مستودع 2 × 2».
     ("office", r"(?:غرفه\s+)?(?:ال)?مكتب(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري|موظفين|محاسب|مبيعات))?", False),
     ("rest_room", r"غرفه\s+(?:ال)?استراحه(?:\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراحه\s+(?:ال)?(?:موظفين|عمال|سائقين)", False),
-    ("bathroom", r"دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه", False),
+    # Study corpus 2026-12-10: «حمام عائلي 3.5 × 2.5 م»، «وحمامها 2.2 × 2 م»، «4 حمامات كل حمام
+    # 2.5 × 2.5 م»; «حمام سباحة» is a pool.
+    ("bathroom", r"دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|(?:ال)?حمام(?:ات|ه|ها)?(?!\s*(?:ال)?سباح)"
+                 r"(?:\s+(?:ال)?(?:عائلي|مشترك|ضيوف|خدمه|خادمه|رئيسي|ماستر))?", False),
     ("guest_room", r"غرفه\s+(?:ال)?ضي(?:ف|وف)", False),
     ("store", r"(?:غرفه\s+)?(?:ال)?(?:مستودع|مخزن)", False),
-    ("pool", r"(?:ال)?مسبح", False),
+    ("pool", r"(?:ال)?مسبح|(?:ال)?حمام\s+(?:ال)?سباحه", False),
 )
 _DUAL = re.compile(r"^(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين)\s")
 # A size said for several rooms named in the plural: «ثلاث غرف نوم 4 × 4»، «ثلاث دورات مياه 2 × 1.5».
-_PLURAL_NAME = re.compile(r"^(?:غرف|دورات)\s")
+_PLURAL_NAME = re.compile(r"^(?:غرف|دورات)\s|^حمامات(?![\w])")
 # «مكتب إداري من دورين 10 × 7 م» is the office block's footprint, not one room's size: a
 # size said with its storeys is a building part's (the food store example).
 _STOREYS = re.compile(r"(?:^|\s)(?:من|ب)\s*(?:" + _WORD + r"|\d{1,2})?\s*(?:دور|طابق)(?:ين|ان)?(?:\s|$)"
@@ -261,10 +264,16 @@ _LISTED = re.compile(r"[،,:؛;\n]\s*$")
 # The size after «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4» is the three bedrooms', not the
 # master's: a gap that joins another room with «و» hands the size to that room (final audit
 # FV-1 follow-up, 2026-12-09).
+# Likewise «صالة عائلية ودرج 4.1 × 3.4 م» is the stair's size and «مطبخ وطاولة خدمة وغسيل
+# 2.2 × 1.8 م» the laundry's (study corpus 2026-12-10).
 _GAP_JOINS_ROOM = (r"\sو\s*(?:[^\s\d]+\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن"
-                   r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه)")
+                   r"|دور(?:ه|تا|تي|تان|تين|ات)\s+(?:ال)?مياه|حمام|درج|ممر|غسيل)")
+# «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (study corpus 2026-12-10).
+_SEATS = r"ل\s*\d{1,3}\s+(?:اشخاص|شخص|افراد|فرد)(?![\w])"
+# «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, not the pool's.
+_BUILDING_SAID = re.compile(r"(?<![\w])(?:ال)?(?:استراحه|فيلا|مبني|عماره|منزل|بيت|ارض|مشروع|بناء)(?![\w])")
 _SIZE = re.compile(_B + r"[وف]?(?P<name>" + "|".join("(?:%s)" % p for _, p, _ in _SIZE_NAMES) + r")"
-                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")[^\d\n.،؛:]){0,24}?)(?P<a>" + SIDE + r")" + _BY
+                   + r"(?P<gap>(?:(?!" + _GAP_JOINS_ROOM + r")(?:" + _SEATS + r"|[^\d\n.،؛:])){0,24}?)(?P<a>" + SIDE + r")" + _BY
                    + r"(?P<b>" + SIDE + r")(?![\d.])")
 # «غرفة نوم غير الماستر 4 × 4» is a bedroom other than the master.
 _NOT_MASTER = re.compile(r"(?:غير|عدا|سوي|بخلاف|باستثنا\S*|ليست?)\s+(?:ال)?(?:ماستر|رئيسي|جناح)")
@@ -595,7 +604,7 @@ def _sizes(reader):
         # «مكتب إداري من دورين 10 × 7»: a block of storeys, not a room. «مستودع مواد غذائية
         # 50 × 36 م»: the building, not a store room. A room may still follow its first word
         # («مستودع فيه مطبخ 3 × 2 م» is the kitchen's size): the search goes on from there.
-        if _STOREYS.search(m.group("gap")) or (
+        if _STOREYS.search(m.group("gap")) or _BUILDING_SAID.search(m.group("gap")) or (
                 family == "store" and not name.startswith("غرف") and m.start("name") == m.start()
                 and not _LISTED.search(reader.low[max(0, m.start() - 6):m.start()])):
             pos = m.end("name")

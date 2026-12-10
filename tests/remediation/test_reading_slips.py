@@ -15,6 +15,11 @@ cases keep the reading in plain view:
   «دور واحد»; a double-height room («بارتفاع دورين»), a step («كل ثلاث أدوار») and
   floors added above others («ودورين علويين») are not the building's floors.
   brief-program.mjs reads them alike (test_saudi_words_parity.mjs).
+- a size goes to the room it is said with: «حمام عائلي 3.5 × 2.5 م» and «4 حمامات كل حمام
+  2.5 × 2.5 م» are bathrooms; «صالة عائلية ودرج 4.1 × 3.4 م» is the stair's size, not the
+  living room's, and «مطبخ وطاولة خدمة وغسيل 2.2 × 1.8 م» the laundry's; who a room seats
+  («لـ8 أشخاص») is no size; «مسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م» is the building's.
+  The page reads them alike (test_saudi_words_parity.mjs).
 """
 from pathlib import Path
 import sys
@@ -129,6 +134,38 @@ class LevelCounts(unittest.TestCase):
             row = rows(brief, "level_count")[0]
             self.assertEqual(B.evidence_values(row), {n}, brief)
             self.assertEqual(B.held_to_its_words(row), row, brief)
+
+
+def sizes(brief):
+    return [(r["family"], r["sides"], r["count"]) for r in rows(brief, "stated_room_size_m")]
+
+
+class RoomSizes(unittest.TestCase):
+    def test_a_bathroom_said_hammam(self):
+        self.assertEqual(sizes("استراحة: وحمام عائلي 3.5 × 2.5 م، وغرفة نوم 5 × 3 م"),
+                         [("bathroom", [3.5, 2.5], 1), ("bedroom", [5.0, 3.0], 1)])
+        self.assertEqual(sizes("غرفة نوم ماستر 5 × 4.5 م وحمامها 2.2 × 2 م"),
+                         [("bedroom", [5.0, 4.5], 1), ("bathroom", [2.2, 2.0], 1)])
+        [row] = rows("استراحة: و4 حمامات كل حمام 2.5 × 2.5 م", "stated_room_size_m")
+        self.assertEqual((row["family"], row["count"], row["shown"]),
+                         ("bathroom", 4, "2.5 × 2.5 م صافٍ بين الوجوه الداخلية للجدران، لكل غرفة من 4"))
+        # «حمام سباحة» is a pool.
+        self.assertEqual(sizes("استراحة فيها حمام سباحة 8 × 4 م"), [])
+        self.assertEqual([r["sides"] for r in rows("استراحة فيها حمام سباحة 8 × 4 م", "stated_pool_size_m")], [[8.0, 4.0]])
+
+    def test_a_size_goes_to_the_room_said_with_it(self):
+        self.assertEqual(sizes("فيلا: وصالة عائلية ودرج 4.1 × 3.4 م وممر 6.4 × 1.5 م"), [])
+        self.assertEqual(sizes("فيلا: ومطبخ وطاولة خدمة وغسيل 2.2 × 1.8 م ومستودع 1.8 × 4.7 م"),
+                         [("laundry", [2.2, 1.8], 1), ("store", [1.8, 4.7], 1)])
+        self.assertEqual(sizes("استراحة: وحمام مشترك فيه ركن غسيل 3.5 × 2.2 م"), [("bathroom", [3.5, 2.2], 1)])
+
+    def test_who_a_room_seats_is_no_size(self):
+        self.assertEqual(sizes("استراحة: وصالة معيشة وطعام لـ8 أشخاص 8 × 5 م، ومطبخ"), [("living", [8.0, 5.0], 1)])
+
+    def test_the_buildings_size_is_no_rooms(self):
+        brief = "مجلس بغرفة نوم ومسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م: ومسبح 5.55 × 2.7 م"
+        self.assertEqual([r["sides"] for r in rows(brief, "stated_pool_size_m")], [[5.55, 2.7]])
+        self.assertEqual(sizes(brief), [])
 
 
 if __name__ == "__main__":

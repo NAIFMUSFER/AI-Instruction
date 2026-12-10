@@ -49,8 +49,11 @@ await check('free reader: the owner brief now yields plot, depth and floors with
     [['level_count', 3, 'أرضي وأول وثانٍ'], ['site_width_m', 20, 'عرض الواجهة الشمالية ٢٠ م'], ['site_depth_m', 25, 'عمق الأرض ٢٥ م']]);
   // «السفرة ٣ × ٣٫٤» is a dining room's own size since the Saudi dining words (launch batch, 2026-12-08): 13.
   // «ومكتب نحو ٣ × ٣٫٢ م» on the second floor is an office's own size since live QA 2026-12-10 (H2),
-  // read like every other «نحو» room size in this brief: 14.
-  assert.equal(a.candidates.filter(c => c.metric === 'stated_room_size_m').length, 14);
+  // read like every other «نحو» room size in this brief: 14. «حمام المسبح نحو ١٫٦ × ٢٫٢» is a
+  // bathroom's own size since the study corpus (2026-12-10), as «دورة مياه» always was: 15.
+  assert.equal(a.candidates.filter(c => c.metric === 'stated_room_size_m').length, 15);
+  assert.deepEqual(a.candidates.filter(c => c.metric === 'stated_room_size_m' && c.role === 'bathroom').map(c => [c.sides, c.evidence]),
+    [[[1.6, 2.2], 'حمام المسبح نحو ١٫٦ × ٢٫٢']]);
   assert.deepEqual(a.candidates.filter(c => c.metric === 'stated_room_size_m' && c.role === 'office').map(c => [c.sides, c.evidence]),
     [[[3, 3.2], 'ومكتب نحو ٣ × ٣٫٢']]);
   for (const c of a.candidates) assert.equal(Array.from(BRIEF).slice(c.source_span.start, c.source_span.end).join(''), c.evidence);

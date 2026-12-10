@@ -5,7 +5,8 @@
 // read (acs_room_words.json, through tools/build_requirement_metrics.py).
 // The floor count a brief says in other words («46 دور»، «أرضي و7 أدوار»، «دورين عيادات
 // ودور مكاتب») is the same number on the page (analyzeBrief) as on the server (extract),
-// study corpus 2026-12-10.
+// study corpus 2026-12-10; so is the room a size is said with («حمام عائلي 3.5 × 2.5 م»،
+// «صالة عائلية ودرج 4.1 × 3.4 م» is the stair's).
 // No DOM, provider or npm dependency.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -45,6 +46,12 @@ const briefs = [
   'برج مكاتب فيه حديقة معلقة كل ثلاث أدوار', 'مركز تجاري أرضي ودورين علويين', 'فندق 3.5 دور',
   'مدرسة: الفصول من الثاني إلى الرابع، والإدارة في الأرضي', 'مبنى قبو وأرضي و3 أدوار',
   'مكتبة حي 233 م²، أرضي وأول: المكتبة في الأرضي',
+  // A size goes to the room said with it; «حمام» is a bathroom, «حمام سباحة» a pool (2026-12-10).
+  'استراحة: وحمام عائلي 3.5 × 2.5 م، وغرفة نوم 5 × 3 م', 'غرفة نوم ماستر 5 × 4.5 م وحمامها 2.2 × 2 م',
+  'استراحة: و4 حمامات كل حمام 2.5 × 2.5 م', 'استراحة فيها حمام سباحة 8 × 4 م',
+  'فيلا: وصالة عائلية ودرج 4.1 × 3.4 م وممر 6.4 × 1.5 م', 'فيلا: ومطبخ وطاولة خدمة وغسيل 2.2 × 1.8 م ومستودع 1.8 × 4.7 م',
+  'استراحة: وحمام مشترك فيه ركن غسيل 3.5 × 2.2 م', 'استراحة: وصالة معيشة وطعام لـ8 أشخاص 8 × 5 م، ومطبخ',
+  'مجلس بغرفة نوم ومسبح (استراحة صغيرة) مقاسها 10.4 × 8.3 م: ومجلس 5 × 6 م',
 ];
 
 const script = `
@@ -91,6 +98,9 @@ check('sizes in feet and in spoken words are read alike', () => {
   assert.deepEqual(roomSizes('غرفة نوم 12x14 ft').map(r => [r.sides, r.shown]),
     [[[3.66, 4.27], '12 × 14 قدم = 3.66 × 4.27 م صافٍ بين الوجوه الداخلية للجدران']]);
   assert.deepEqual(roomSizes('صالة خمسة ونص في أربعة').map(r => r.sides), [[5.5, 4]]);
+  assert.deepEqual(roomSizes('استراحة: و4 حمامات كل حمام 2.5 × 2.5 م').map(r => [r.role, r.sides, r.count]), [['bathroom', [2.5, 2.5], 4]]);
+  assert.deepEqual(roomSizes('فيلا: وصالة عائلية ودرج 4.1 × 3.4 م وممر 6.4 × 1.5 م'), []);
+  assert.deepEqual(roomSizes('استراحة: وصالة معيشة وطعام لـ8 أشخاص 8 × 5 م، ومطبخ').map(r => [r.role, r.sides]), [['living', [8, 5]]]);
 });
 
 check('a ground or outside annex is no storey; an upper annex is one', () => {

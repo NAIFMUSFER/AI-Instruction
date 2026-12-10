@@ -276,14 +276,20 @@ const SIZE_NAMES = [
   // «غرفة ضيف 4 × 4»، «مستودع 2 × 2» (acs_brief_check._SIZE_NAMES).
   ['office', `(?:غرف${TA}\\s+)?(?:ال)?مكتب(?:\\s+(?:ال)?(?:استقبال|مشرف|مدير|ادار${TA}|اداري|موظفين|محاسب|مبيعات))?`],
   ['rest_room', `غرف${TA}\\s+(?:ال)?استراح${TA}(?:\\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراح${TA}\\s+(?:ال)?(?:موظفين|عمال|سائقين)`],
-  ['bathroom', `دور(?:${TA}|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه`],
+  // «حمام عائلي 3.5 × 2.5 م»، «4 حمامات كل حمام 2.5 × 2.5 م»; «حمام سباحة» is a pool (study corpus 2026-12-10).
+  ['bathroom', `دور(?:${TA}|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه|(?:ال)?حمام(?:ات|${TA}|ها)?(?!\\s*(?:ال)?سباح)`
+    + `(?:\\s+(?:ال)?(?:عائلي|مشترك|ضيوف|خدم${TA}|خادم${TA}|رئيسي|ماستر))?`],
   ['guest_room', `غرف${TA}\\s+(?:ال)?ضي(?:ف|وف)`],
   ['store', `(?:غرف${TA}\\s+)?(?:ال)?(?:مستودع|مخزن)`],
 ];
 // «غرفة نوم ماستر وثلاث غرف نوم أخرى 4 × 4»: a gap that joins another room with «و» hands the
 // size to that room (acs_brief_check._GAP_JOINS_ROOM); «غير الماستر» is not the master (_NOT_MASTER).
 const GAP_JOINS_ROOM = '\\sو\\s*(?:[^\\s0-9]+\\s+)?(?:غرف|مجلس|مجالس|صال|مطبخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن'
-  + '|دور(?:' + TA + '|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه)';
+  + '|دور(?:' + TA + '|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه|حمام|درج|ممر|غسيل)';
+// «صالة معيشة وطعام لـ8 أشخاص 8 × 5 م»: who a room seats is no size (_SEATS); «مسبح (استراحة
+// صغيرة) مقاسها 10.4 × 8.3 م» is the building's size, no room's (_BUILDING_SAID).
+const SEATS = 'ل[ـ]*\\s*[0-9]{1,3}\\s+(?:اشخاص|شخص|افراد|فرد)(?![\\p{L}\\p{N}_])';
+const BUILDING_SAID = new RegExp(`(?<![\\p{L}\\p{N}_])(?:ال)?(?:استراح${TA}|فيلا|مبن[يى]|عمار${TA}|منزل|بيت|ارض|مشروع|بناء)(?![\\p{L}\\p{N}_])`, 'u');
 // «مكتب إداري من دورين 10 × 7 م» is a block of storeys, not a room (acs_brief_check._STOREYS);
 // «مستودع مواد غذائية 50 × 36 م» opening a brief is the building, a store room only in a list (_LISTED).
 const STOREY_COUNT = `واحد${TA}?|اثن(?:ان|ين|تان|تين)|ثلاث${TA}?|اربع${TA}?|خمس${TA}?|ست${TA}?|سبع${TA}?|ثمان(?:ي${TA}|ي)?|تسع${TA}?|عشر${TA}?`;
@@ -302,7 +308,7 @@ const sideOf = v => { const [head, ...rest] = v.trim().split(/\s+/u), tail = res
 // «12x14 ft»، «16 × 20 قدم» (G-59): feet, shown converted to metres (acs_brief_check._FEET).
 const FOOT_M = 0.3048, FEET = /^\s*(?:ft|feet|foot|قدم|اقدام)(?![\p{L}\p{N}_])/iu;
 const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})`
-  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})[^0-9\\n.،؛:]){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${SIDE})(?![0-9.])`, 'gu');
+  + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SEATS}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+)(?<b>${SIDE})(?![0-9.])`, 'gu');
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
 // review 51. The same text as acs_brief_check.NEGATION and NOT_NEEDED (test_quickgen_brief.mjs
@@ -359,7 +365,7 @@ export function roomSizes(brief) {
     // A block of storeys («مكتب إداري من دورين 10 × 7») or the building («مستودع مواد غذائية
     // 50 × 36») is no room's size; a room may still follow its first word («مستودع فيه مطبخ
     // 3 × 2 م»), so the search goes on from there (acs_brief_check._sizes).
-    if (STOREYS.test(m.groups.gap) || (role === 'store' && !/^غرف/u.test(name) && m[0].startsWith(m.groups.name)
+    if (STOREYS.test(m.groups.gap) || BUILDING_SAID.test(m.groups.gap) || (role === 'store' && !/^غرف/u.test(name) && m[0].startsWith(m.groups.name)
       && !LISTED.test(text.slice(Math.max(0, start - 6), start)))) {
       sizes.lastIndex = start + m[0].indexOf(m.groups.name) + m.groups.name.length;
       continue;
@@ -376,7 +382,7 @@ export function roomSizes(brief) {
     if (master) role = 'master_bedroom';
     let count = /^(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين)\s/u.test(name + ' ') ? 2 : 1;
     const said = SIZE_COUNT_BEFORE.exec(text.slice(Math.max(0, start - 12), start));
-    if (!master && said && /^(?:غرف|دورات)\s/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || count;
+    if (!master && said && /^(?:غرف|دورات)\s|^حمامات(?![\p{L}])/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || count;
     const line = lineAt(start), header = FLOOR_HEADER.exec(line);
     const basis = saysCentreline(line) || declared === 'centreline' ? 'centreline' : 'clear';
     const family = role === 'master_bedroom' ? 'bedroom' : role;
