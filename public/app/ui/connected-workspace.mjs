@@ -52,7 +52,7 @@ const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',p
 const ROOM_SIZE_ACCEPT={proposed:'أوافق على المقاس المقترح',short:'أوافق على المقاس المنفّذ'};
 // Owner 2026-12-01: a room's size is clear between the wall faces (the server measures it, acs_room_dimensions).
 const clearOf=item=>state?.room_sizes?.clear?.[item.source.template+'/'+item.source.room_id]||null;
-const issueNames = {ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'رقم من وصفك لم يُقارن بالتصميم',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_MEASURABLE:'متطلب مؤكد لم يُقس في التصميم',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى',DOOR_OPENS_ONTO_GAP:'باب يفتح على فجوة بين غرفتين'};
+const issueNames = {ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'رقم من وصفك لم يُقارن بالتصميم',STATED_SHAPE_DRAWN_STRAIGHT:'شكل طلبته رُسم بجدران مستقيمة',UNSUPPORTED_NON_RECTANGULAR_SPACE:'غرفة مرسومة بشكل غير مستطيل',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_MEASURABLE:'متطلب مؤكد لم يُقس في التصميم',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى',DOOR_OPENS_ONTO_GAP:'باب يفتح على فجوة بين غرفتين'};
 // A mapping keyed by room use (the area tables): Arabic uses, as the room list names them.
 const ROLE_METRIC=/_by_role(?:_m2)?$/;
 const value = (v, roles=false) => v == null ? 'غير متحقق' : typeof v === 'object'
@@ -1641,15 +1641,21 @@ const ENGINEER_FILES={'program.json':'برنامج الطلب','building.json':'
 const HELD_LEAD='سنراجع التصميم على ما قرأناه في وصفك، فإن خالفه لن يُعتمد حتى يُصحَّح أو تغيّر طلبك:';
 const HELD_REST='وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا.';
 const HELD_NONE='لم نقرأ في وصفك رقمًا أو عنصرًا نراجع التصميم عليه آليًا؛ يصل وصفك كله إلى المصمم كما كتبته.';
+// A curved or angled shape (stated_shape) is drawn with straight walls and never holds the
+// design back, so it is named apart from the rows the lead says must be met.
+const heldShapes=shapes=>shapes.length?' وما طلبته بشكل منحنٍ أو مائل ('+shapes.map(s=>'«'+s+'»').join('، ')+') يُرسم حاليًا بجدران مستقيمة، ولا يمنع ذلك الاعتماد.':'';
 async function designHeld(brief,requirements,source){
-  let items=null;
+  let items=null,shapes=[];
   try{
     const read=await api({action:'design_rows',brief,...(source.source_id?{source_id:source.source_id}:{}),...(requirements.length?{requirements}:{})});
-    if(Array.isArray(read?.rows))items=read.rows.filter(r=>typeof r?.label==='string'&&typeof r?.shown==='string'&&r.label&&r.shown)
-      .slice(0,40).map(r=>r.label+': '+r.shown);
-  }catch(e){items=null;}
+    if(Array.isArray(read?.rows)){
+      const rows=read.rows.filter(r=>typeof r?.label==='string'&&typeof r?.shown==='string'&&r.label&&r.shown).slice(0,40);
+      items=rows.filter(r=>r.advisory!==true).map(r=>r.label+': '+r.shown);
+      shapes=rows.filter(r=>r.advisory===true).map(r=>r.label).slice(0,8);
+    }
+  }catch(e){items=null;shapes=[];}
   if(!items)items=statedText(requirements).split('، ').filter(Boolean);
-  return items.length?{lead:HELD_LEAD,items,more:HELD_REST}:{lead:'',items:[],more:HELD_NONE};
+  return items.length?{lead:HELD_LEAD,items,more:HELD_REST+heldShapes(shapes)}:{lead:'',items:[],more:HELD_NONE+heldShapes(shapes)};
 }
 // ACS's own notes on a saved design (acs_designer_workspace.notices): plain Arabic, bounded.
 const designNotices=v=>Array.isArray(v)?v.filter(n=>typeof n==='string'&&n.length<=600&&/[\u0600-\u06FF]/.test(n)).slice(0,8):[];
