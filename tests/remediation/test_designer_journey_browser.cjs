@@ -308,6 +308,16 @@ async function journey(page,width,actions){
  await statusHas(page,'لم يبدأ التصميم. وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
  assert.equal((await sessions()).length,before,'cancelling the confirmation opens no session');
  assert.equal(await page.locator('#cwJobProgress').isVisible(),false);
+ // A curved or angled shape (stage 1) is drawn with straight walls and never holds the
+ // design back: the confirmation names it apart from what the design must meet.
+ await page.locator('#cwBrief').fill(BRIEF+'، ومجلس بواجهة نصف دائرية');
+ await page.locator('#cwDesignFull').click();
+ await page.locator('#cwPaidConfirm').waitFor({state:'visible'});
+ assert.ok(!(await page.locator('#cwPaidConfirmList li').allTextContents()).some(t=>t.includes('دائرية')),'not among what must be met');
+ assert.equal(await page.locator('#cwPaidConfirmMore').textContent(),'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ولا يُراجَع التصميم عليه آليًا. وما طلبته بشكل منحنٍ أو مائل («مجلس بواجهة نصف دائرية») يُرسم حاليًا بجدران مستقيمة، ولا يمنع ذلك الاعتماد.');
+ await page.locator('#cwCancelGenerate').click();
+ assert.equal((await sessions()).length,before,'cancelling it opens no session either');
+ await page.locator('#cwBrief').fill(BRIEF);
  await page.evaluate(()=>{
   window.__phases=[];const node=document.querySelector('#cwJobProgress');
   new MutationObserver(()=>{const phase=node.dataset.phase;if(phase&&window.__phases.at(-1)!==phase)window.__phases.push(phase);}).observe(node,{attributes:true,attributeFilter:['data-phase']});
