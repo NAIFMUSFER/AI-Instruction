@@ -13,6 +13,7 @@ import {ambiguousTarget} from '../core/chat-target.mjs';
 import {journey} from '../core/journey.mjs';
 import {attachVoiceInput} from './voice-input.mjs';
 import {metricNames,unavailableReasons} from './review-words.mjs';
+import {DESIGN_NOTE,designDoneText,designOrigin,refusedByServer,transientPoll} from './design-status.mjs';
 // The 3D viewer, its realism layer, album views and three.js load only when 3D is
 // opened (review 2026-11-30, #22): imported with the page, one failed load of three
 // stopped the whole signed-in workspace. 2D review, approval and every download
@@ -1547,10 +1548,6 @@ function chatConfirmText(){
   return 'سيُرسل طلبك إلى الذكاء الاصطناعي ليعدّل المخطط في نسخة جديدة (مسودة)، وتبقى نسختك الحالية كما هي. يستغرق عادةً من دقيقتين إلى خمس دقائق. '
     +'التكلفة: حتى '+requestsText(CHAT_CALLS)+' للذكاء الاصطناعي، '+FREE_TRIAL+'. إن لم يتغيّر المخطط أو تعذّر التعديل نخبرك بالسبب، وإن لم يتسع مقاس طلبته نعرض عليك أقرب مقاس مقترح.';
 }
-// A 4xx answer with the server's code is a refusal: the server created no job (it
-// checks the request before it saves one), so nothing is pending. A network loss,
-// a timeout (408 included) or a 5xx may have left a job, which the owner follows instead.
-const refusedByServer=e=>Number.isInteger(e?.status)&&e.status>=400&&e.status<500&&e.status!==408&&typeof e?.code==='string'&&!!e.code;
 // Audit UXD-02: a start refused because this project already runs a job (begun in
 // another tab or on another device) follows that job here instead of only saying so.
 const RUNNING_REFUSALS=new Set(['GENERATION_IN_PROGRESS','DESIGNER_IN_PROGRESS']);
@@ -1604,8 +1601,8 @@ async function generation(option) {
 }
 // ACS Designer (beta): one Managed Agents run understands the brief as written,
 // designs, checks with ACS's rules, draws and models; its result is saved as a
-// normal revision, so review, approval and 3D work as for any plan.
-const DESIGN_NOTE=/^تصميم ACS Designer · (?:task|إعادة استيراد · reimport):([0-9a-f-]{36})$/;
+// normal revision, so review, approval and 3D work as for any plan. Its revision
+// note is DESIGN_NOTE (design-status.mjs).
 // acs_designer_workspace.PLAN_BRIEF: an uploaded plan with no description is «transcribe my plan».
 const PLAN_BRIEF='صمّم المبنى كما في مخططي المرفوع.';
 // Which set of files counts (L3-15): said in step ٤ beside the downloads.
@@ -1758,34 +1755,7 @@ function designerLimit(){
   const note=root?.querySelector('.cw-designer-time');if(!note)return;const n=dailyLimit();
   note.textContent=(n?'مجاني في الفترة التجريبية: '+designsText(n)+perAccount()+'.':'مجاني في الفترة التجريبية.')+afterTrial()+' يستغرق عادةً من 15 إلى 30 دقيقة، ويمكنك مغادرة الصفحة والعودة.';
 }
-// The designer run behind a version: its own, or that of the nearest designer
-// version it was edited or restored from (audit UXAD-01: any edit or restore
-// silently dropped the paid files and the designer's 3D model).
-function designOrigin(data){
-  const history=Array.isArray(data?.history)?data.history:[];
-  const byId=new Map(history.filter(h=>h&&typeof h.revision_id==='string').map(h=>[h.revision_id,h]));
-  let row=byId.get(data?.revision_id);
-  for(let steps=0;row&&steps<500;steps++){
-    const job=DESIGN_NOTE.exec(typeof row.note==='string'?row.note:'')?.[1];
-    if(job)return {job,direct:steps===0,version:Number.isInteger(row.version)?row.version:null};
-    row=byId.get(row.parent_id);
-  }
-  return null;
-}
 function designJobOf(data){return designOrigin(data)?.job||null;}
-// Owner journey 2026-11-30: back at step ٢ after a full design, the page showed the
-// quick generator's A/B/C cards and nothing said the design had finished. The latest
-// version's full design is said first, with its review one press away; the quick
-// alternatives (a separate, new version) wait behind their own button.
-function designDoneText(data){
-  // The latest version is the designer's own (an edit or another generation after it is a new step).
-  const origin=data?.head?designOrigin({history:data.history,revision_id:data.head}):null;
-  if(!origin?.direct)return null;
-  const head=(data.history||[]).find(r=>r.revision_id===data.head);
-  const version=Number.isInteger(head?.version)?' V'+head.version:'';
-  return (/ · reimport:/.test(head?.note||'')?'أُعيد استيراد التصميم الكامل وحُفظ كنسخة':'اكتمل التصميم الكامل بالذكاء الاصطناعي وحُفظ كنسخة')+version+'.'
-    +(head?.state==='APPROVED'?' النسخة معتمدة.':' راجعها واعتمدها في «المراجعة».');
-}
 // Audit UXD-12/UXF-06: a designer account with nothing designed yet opened step ٢ on the
 // quick generator's A/B/C cards. It is told the design has not started and where it
 // starts; the cards wait behind «التوليد السريع» (opened, they show as before).
@@ -2444,7 +2414,6 @@ async function poll(){if(!pendingJob)return;try{await handleJob((await api({acti
 // A passing failure (no answer, a timeout, 429, a 5xx) is now asked again by
 // itself, soon and then less often; the page also asks at once when it is shown
 // again, comes back from the cache or goes online. A refusal (401, 404…) still stops.
-const transientPoll=e=>!Number.isInteger(e?.status)||e.status===0||e.status===408||e.status===429||e.status>=500;
 let pollFailures=0,polling=false;
 function schedulePoll(delay){clearTimeout(pollTimer);pollTimer=setTimeout(autoPoll,delay);}
 async function autoPoll(){

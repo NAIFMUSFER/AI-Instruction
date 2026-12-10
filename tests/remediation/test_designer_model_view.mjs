@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {decodeBase64,designerCameraLabel,roofCutFloor} from '../../public/app/ui/approved-viewer.mjs';
+// Audit TC-06: the design-status helpers are imported, not cut out of the page's source.
+import {DESIGN_NOTE,designDoneText,designOrigin} from '../../public/app/ui/design-status.mjs';
 
 // Live 2026-11-28: the owner approved the designer's warehouse and «عرض المجسّم
 // ثلاثي الأبعاد» failed: its racks and fittings are in the designer's own form,
@@ -199,16 +201,12 @@ async function press({error,origin}){
 // Audit 2026-11-29 (UXAD-01): any edit or restore of a designer version dropped
 // its paid files and model. The link follows parent_id to the nearest designer version.
 {
-  const fStart=source.indexOf('function designOrigin(data){'),fEnd=source.indexOf('\nfunction designJobOf(',fStart);
-  assert.ok(fStart>0&&fEnd>fStart,'designOrigin is found');
   const note=job=>'تصميم ACS Designer · task:'+job;
   const J1='11111111-1111-4111-8111-111111111111',J2='22222222-2222-4222-8222-222222222222';
   const history=[{revision_id:'R1',version:1,parent_id:null,note:note(J1)},{revision_id:'R2',version:2,parent_id:'R1',note:'تعديل'},
     {revision_id:'R3',version:3,parent_id:'R2',note:'استعادة'},{revision_id:'R4',version:4,parent_id:'R3',note:note(J2)},
     {revision_id:'R5',version:5,parent_id:'R4',note:'قفل'},{revision_id:'Q1',version:1,parent_id:null,note:'توليد سريع'}];
-  const ctx=vm.createContext({DESIGN_NOTE:/^تصميم ACS Designer · task:([0-9a-f-]{36})$/,Map,Number,Array});
-  const designOrigin=vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx);
-  const at=rid=>JSON.parse(JSON.stringify(designOrigin({revision_id:rid,history})));
+  const at=rid=>designOrigin({revision_id:rid,history});
   assert.deepEqual(at('R1'),{job:J1,direct:true,version:1});
   assert.deepEqual(at('R3'),{job:J1,direct:false,version:1},'an edit and a restore keep the designer files of V1');
   assert.deepEqual(at('R5'),{job:J2,direct:false,version:4},'the nearest designer version wins');
@@ -364,10 +362,7 @@ async function press({error,origin}){
 // Owner journey 2026-11-30: back at step ٢ after a full design, the page showed the
 // quick generator's A/B/C cards and nothing said the design had finished.
 {
-  const tStart=source.indexOf('function designOrigin('),tEnd=source.indexOf('function syncDesignDone(',tStart);
-  assert.ok(tStart>0&&tEnd>tStart,'the finished-design words are found');
-  const ctx=vm.createContext({DESIGN_NOTE:/^تصميم ACS Designer · task:([0-9a-f-]{36})$/});
-  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.done=designDoneText;',ctx);
+  const ctx={done:designDoneText};
   const task='تصميم ACS Designer · task:6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0';
   const designed={head:'R2',history:[{revision_id:'R1',version:1,note:'توليد سريع',state:'DRAFT'},
     {revision_id:'R2',version:2,note:task,parent_id:'R1',state:'DRAFT'}]};
@@ -388,19 +383,16 @@ async function press({error,origin}){
 // building.json is the designer's own version (its files, its model), said as a
 // re-import at step ٢. The page's own DESIGN_NOTE is read from its source.
 {
-  const pattern=/const DESIGN_NOTE=(\/.*\/);\n/.exec(source);
-  assert.ok(pattern,'the page declares DESIGN_NOTE');
-  const DESIGN_NOTE=vm.runInNewContext(pattern[1]);
-  const tStart=source.indexOf('function designOrigin('),tEnd=source.indexOf('function syncDesignDone(',tStart);
-  const ctx=vm.createContext({DESIGN_NOTE,Map,Number,Array});
-  vm.runInContext(source.slice(tStart,tEnd)+';globalThis.f={designOrigin,designDoneText};',ctx);
+  assert.ok(source.includes("import {DESIGN_NOTE,designDoneText,designOrigin,refusedByServer,transientPoll} from './design-status.mjs';"),
+    'the page uses the same DESIGN_NOTE');
+  const ctx={f:{designOrigin,designDoneText}};
   const J='6c8a60d3-71af-47c3-8bb5-fa0f2639d1e0';
   const history=[{revision_id:'R1',version:1,parent_id:null,note:'تصميم ACS Designer · task:'+J,state:'APPROVED'},
     {revision_id:'R2',version:2,parent_id:'R1',note:'تعديل أبعاد وموضع دورات المياه',state:'APPROVED'},
     {revision_id:'R3',version:3,parent_id:'R2',note:'تصميم ACS Designer · إعادة استيراد · reimport:'+J,state:'DRAFT'}];
-  assert.deepEqual(JSON.parse(JSON.stringify(ctx.f.designOrigin({revision_id:'R3',history}))),{job:J,direct:true,version:3},
+  assert.deepEqual(ctx.f.designOrigin({revision_id:'R3',history}),{job:J,direct:true,version:3},
     'the re-imported version is the design itself, its files and model current');
-  assert.deepEqual(JSON.parse(JSON.stringify(ctx.f.designOrigin({revision_id:'R2',history}))),{job:J,direct:false,version:1});
+  assert.deepEqual(ctx.f.designOrigin({revision_id:'R2',history}),{job:J,direct:false,version:1});
   assert.equal(ctx.f.designDoneText({head:'R3',history}),'أُعيد استيراد التصميم الكامل وحُفظ كنسخة V3. راجعها واعتمدها في «المراجعة».');
   assert.equal(DESIGN_NOTE.exec('تصميم ACS Designer · reimport:'+J),null,'only the server\'s own wording');
   // The button: shown only when the server says the design's building.json is kept, confirmed
@@ -421,16 +413,14 @@ async function press({error,origin}){
 // generator's A/B/C cards, with only a hint pointing back. It now says the design has not
 // started and where it starts; opened, the quick generator's cards show as before.
 {
-  const pattern=/const DESIGN_NOTE=(\/.*\/);\n/.exec(source);
-  const DESIGN_NOTE=vm.runInNewContext(pattern[1]);
-  const tStart=source.indexOf('function designOrigin('),tEnd=source.indexOf('\n}\n',source.indexOf('function syncDesignDone(',tStart))+3;
+  const tStart=source.indexOf('function syncDesignDone('),tEnd=source.indexOf('\n}\n',tStart)+3;
   assert.ok(tStart>0&&tEnd>tStart,'step ٢\'s design card is found');
   const node=()=>({hidden:false,textContent:'',attrs:{},getAttribute(k){return this.attrs[k]??null;}});
   const nodes={cwDesignDone:node(),cwDesignStart:node(),cwGenerationSettings:node(),cwDesignDoneText:node(),cwQuickOptions:node()};
   nodes.cwQuickOptions.attrs['aria-expanded']='false';
   const options=node(),intro=node(),classes=new Set(['cw-designer-first']);
   const root={classList:{contains:c=>classes.has(c)},querySelector:q=>q==='.cw-options'?options:q==='[data-step-panel="2"] .cw-step-intro'?intro:null};
-  const ctx=vm.createContext({DESIGN_NOTE,Map,Number,Array,root,$:id=>nodes[id],state:null,pendingJob:null});
+  const ctx=vm.createContext({designDoneText,root,$:id=>nodes[id],state:null,pendingJob:null});
   vm.runInContext(source.slice(tStart,tEnd)+';globalThis.sync=syncDesignDone;',ctx);
   const seen=()=>({start:!nodes.cwDesignStart.hidden,done:!nodes.cwDesignDone.hidden,cards:!options.hidden,intro:!intro.hidden,settings:!nodes.cwGenerationSettings.hidden});
   const at=(state,{job=null,quick=false,first=true,uploaded=false}={})=>{

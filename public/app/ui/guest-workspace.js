@@ -639,7 +639,9 @@ async function openGuestWorkspace() {
   upload.addEventListener('change', () => { if (upload.files?.length) journey('brief_started', { surface: 'visitor' }); });
   upload.accept = '.json,.dxf,application/json';
   const uploadLabel = document.querySelector('label[for="impFile"]');
-  if (uploadLabel?.firstChild) uploadLabel.firstChild.textContent = '📎 أو افتح ملف مشروع (JSON أو DXF) ';
+  // The label starts with its icon (audit VB-08); the words are its first text node.
+  const uploadWords = uploadLabel && [...uploadLabel.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+  if (uploadWords) uploadWords.textContent = ' أو افتح ملف مشروع (JSON أو DXF) ';
   const serverSettings = $('llmURL')?.closest('.fld');
   if (serverSettings) serverSettings.hidden = true;
   const sub = document.querySelector('#left header .sub');
