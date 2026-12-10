@@ -1,6 +1,7 @@
 :root{
     --bg:#0f1216; --panel:#161b22; --line:#2a323c; --fg:#e6edf3;
     --muted:#9aa7b4; --accent:#4da3ff; --warn:#ffb454; --ok:#5fd3a6;
+    --warn-line:#5a4522; --warn-bg:#1d1a14; --code-bg:#0b0e12;
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;background:var(--bg);color:var(--fg)}
@@ -24,7 +25,7 @@
     background:var(--panel);border:1px solid var(--line);border-radius:12px;
     padding:16px 20px;margin:16px 0;
   }
-  .warn{border-color:#5a4522;background:#1d1a14}
+  .warn{border-color:var(--warn-line);background:var(--warn-bg)}
   .warn h2{color:var(--warn)}
   .tag{
     display:inline-block;font-size:.75rem;border:1px solid var(--line);
@@ -33,7 +34,7 @@
   .en{direction:ltr;text-align:left}
   .en h2{color:var(--ok)}
   code{
-    background:#0b0e12;border:1px solid var(--line);border-radius:5px;
+    background:var(--code-bg);border:1px solid var(--line);border-radius:5px;
     padding:1px 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
     font-size:.85em;direction:ltr;display:inline-block;
   }
@@ -46,7 +47,6 @@
        white (2.6:1, 1.7:1 and 1.7:1); these keep every heading and link at 4.5:1
        or more on each light background. test_accessibility.js §13 measures both. */
     :root{--bg:#ffffff;--panel:#f6f8fa;--line:#d8dee4;--fg:#11161c;--muted:#57606a;
-          --accent:#0969da;--ok:#1a7f37;--warn:#8a5a00}
-    code{background:#eef1f4}
-    .warn{background:#fff8e8;border-color:#e6cf9a}
+          --accent:#0969da;--ok:#1a7f37;--warn:#8a5a00;
+          --warn-line:#e6cf9a;--warn-bg:#fff8e8;--code-bg:#eef1f4}
   }

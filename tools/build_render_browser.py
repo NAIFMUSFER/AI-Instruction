@@ -47,7 +47,7 @@ CSS = r""".rv-panel{position:fixed;inset-block:0;inset-inline-end:0;width:min(94
 .rv-foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--ws-line);
   flex-wrap:wrap}
 .rv-sec{margin:0 0 14px}
-.rv-sec h4{margin:0 0 6px;font-size:11px;letter-spacing:.5px;text-transform:uppercase;
+.rv-sec h4{margin:0 0 6px;font-size:12px;letter-spacing:.5px;text-transform:uppercase;
   color:var(--ws-dim)}
 .rv-row{display:flex;align-items:center;justify-content:space-between;gap:8px;
   padding:3px 0}
@@ -65,17 +65,17 @@ CSS = r""".rv-panel{position:fixed;inset-block:0;inset-inline-end:0;width:min(94
 .rv-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
 .rv-card{border:1px solid var(--ws-line);border-radius:9px;overflow:hidden;
   background:var(--ws-panel2);padding:6px}
-.rv-card .t{font-size:11px;color:var(--ws-dim);word-break:break-all}
-.rv-card .f{font-size:10px;margin-top:2px}
+.rv-card .t{font-size:12px;color:var(--ws-dim);word-break:break-all}
+.rv-card .f{font-size:12px;margin-top:2px}
 .rv-card .f.PASS{color:var(--ws-ok)}
 .rv-card .f.WARNING{color:var(--ws-warn)}
 .rv-card .f.REJECTED{color:var(--ws-err)}
-.rv-card .s{font-size:10px;color:var(--ws-warn)}
+.rv-card .s{font-size:12px;color:var(--ws-warn)}
 .rv-thumb{width:100%;height:64px;background:#0b0e13;border-radius:6px;
   display:flex;align-items:center;justify-content:center;color:var(--ws-dim);
-  font-size:10px;overflow:hidden}
+  font-size:12px;overflow:hidden}
 .rv-thumb svg{max-width:100%;max-height:100%}
-.rv-note{color:var(--ws-dim);font-size:11px;margin-top:8px}
+.rv-note{color:var(--ws-dim);font-size:12px;margin-top:8px}
 .rv-toggle{display:flex;gap:0;border:1px solid var(--ws-line);border-radius:9px;
   overflow:hidden}
 .rv-toggle button{flex:1;min-height:var(--ws-hit);background:transparent;border:0;

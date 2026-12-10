@@ -2301,6 +2301,32 @@ fails when a test file is named in no workflow (comments do not count) and not
 listed with a reason in `tests/RETIRED.txt`, or when a workflow names a test file
 that does not exist. Run on the workflows before this change, it reports the 57.
 
+## KI-31 · Text below 12px and colours written outside the tokens (**CLOSED** — audit VB-07 and VB-03, 2026-12-10)
+
+The re-verified audit found two things in the stylesheets.
+
+**VB-07: text smaller than 12px.** 140 rules set text at 9, 10, 10.5, 11 or
+11.5 px (chips, badges, captions, table notes), and the plan review page's
+small heading was `.7rem` (11.2 px). All are 12px now. 38 of those rules
+live in the generated blocks of `public/app/styles/app.css`, so the change was
+made in the six `tools/build_*` scripts that write them, and rerunning the
+scripts leaves `app.css` byte for byte the same.
+`tests/remediation/test_audit_text_size.py` fails when a stylesheet, page or
+module under `public/` (vendor excepted), or a `tools/build_*.py` script, sets
+text below 12px in px, pt, rem or em. The one exception is the visitor's fallback plan, whose SVG labels
+are measured in metres of plan (`0.6px` there is 0.6 m).
+
+**VB-03: hard-coded colours.** 485 `#hex` colours were written outside the
+`:root` token blocks. The privacy page's six are now tokens, with light and
+dark values. Re-tokenising the other 479 at once (47 distinct colours in the
+visitor workspace alone) risked visible changes across the whole studio for
+no user benefit, so the count is held instead: `tools/check_css_hex.py`
+counts them per file and `tools/css_hex_baseline.json` records the counts.
+`tests/remediation/test_audit_css_hex.py` fails when a file gains one, when a
+new stylesheet has any, and when a file drops below its baseline without
+the baseline being lowered (`python3 tools/check_css_hex.py --write`, which
+refuses to raise a count). The number can only go down.
+
 ---
 
 <!-- ACS:CURRENT-STATE:BEGIN — مولَّدة بـtools/check_doc_claims.py، لا تُحرَّر يدوياً -->

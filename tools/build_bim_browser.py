@@ -53,14 +53,14 @@ CSS = r""".bx-panel{position:fixed;inset-block:0;inset-inline-start:0;width:min(
 .bx-btn.no{border-color:var(--ws-err);color:var(--ws-err)}
 .bx-btn[disabled]{opacity:.45;cursor:not-allowed}
 .bx-sec{margin:0 0 14px}
-.bx-sec h4{margin:0 0 6px;font-size:11px;letter-spacing:.5px;text-transform:uppercase;
+.bx-sec h4{margin:0 0 6px;font-size:12px;letter-spacing:.5px;text-transform:uppercase;
   color:var(--ws-dim)}
 .bx-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;
   padding:3px 0}
 .bx-row .k{color:var(--ws-dim);font-size:12px;flex:0 0 auto}
 .bx-row .v{font-size:12px;text-align:end;overflow-wrap:anywhere;word-break:break-word}
 .bx-badge{display:inline-block;border:1px solid var(--ws-line);border-radius:999px;
-  padding:0 8px;font-size:10px;margin-inline-start:6px}
+  padding:0 8px;font-size:12px;margin-inline-start:6px}
 .bx-badge.SUPPORTED{border-color:var(--ws-ok);color:var(--ws-ok)}
 .bx-badge.PARTIALLY_SUPPORTED{border-color:var(--ws-warn);color:var(--ws-warn)}
 .bx-badge.PRESERVED_OPAQUE{border-color:var(--ws-info);color:var(--ws-info)}
@@ -72,18 +72,18 @@ CSS = r""".bx-panel{position:fixed;inset-block:0;inset-inline-start:0;width:min(
 .bx-line{display:flex;justify-content:space-between;gap:8px;padding:2px 0;
   font-size:12px}
 .bx-line .n{overflow-wrap:anywhere;word-break:break-word}
-.bx-line .s{color:var(--ws-dim);flex:0 0 auto;font-size:10px}
+.bx-line .s{color:var(--ws-dim);flex:0 0 auto;font-size:12px}
 .bx-item{border:1px solid var(--ws-line);border-radius:9px;padding:8px;margin:0 0 6px;
   background:var(--ws-panel2)}
 .bx-item .t{font-size:12px;overflow-wrap:anywhere;word-break:break-word}
-.bx-item .c{font-size:11px;color:var(--ws-dim);overflow-wrap:anywhere}
+.bx-item .c{font-size:12px;color:var(--ws-dim);overflow-wrap:anywhere}
 .bx-item .a{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 .bx-item .a button{min-height:var(--ws-hit);padding:0 12px;border-radius:8px;
   border:1px solid var(--ws-line);background:transparent;color:inherit;cursor:pointer;
   font-size:12px}
-.bx-note{color:var(--ws-dim);font-size:11px;margin-top:8px}
+.bx-note{color:var(--ws-dim);font-size:12px;margin-top:8px}
 .bx-stage{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--ws-warn);
-  color:var(--ws-warn);border-radius:8px;padding:2px 10px;font-size:11px}
+  color:var(--ws-warn);border-radius:8px;padding:2px 10px;font-size:12px}
 @media (max-width:767px){ .bx-panel{width:100vw} }
 """
 
