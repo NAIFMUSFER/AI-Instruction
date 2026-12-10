@@ -1,0 +1,16 @@
+{
+  "_source": "Live QA 2026-12-10: «الارتداد الأمامي 4 متر والخلفي 2 متر والجانبي 2 متر» gave no setback at all, «الارتداد الأمامي 6 م» was read as 6 m on every side, «1.5 م» split a sentence at its point, and the visitor's free generator measured the land with the default setbacks whatever the brief said. Every reader of a brief's setbacks reads these cases alike: acs_brief_check.setback_words (the stated_setback_m rows, tests/remediation/test_setback_words.py) and public/app/core/local-apartment.mjs statedSetbacks (tests/remediation/test_setback_words.mjs). side is front, back or sides (read from the street side), N, E, S, W, or all; the rows are in the order the brief states them.",
+  "cases": [
+    {"brief": "عمارة سكنية على أرض 24 × 30 متر. الارتداد الأمامي 4 متر والخلفي 2 متر والجانبي 2 متر.", "setbacks": [["front", 4], ["back", 2], ["sides", 2]]},
+    {"brief": "فيلا على أرض 20 × 30 م، الارتداد 4 م من الأمام و2 م من الخلف و2 م من الجوانب", "setbacks": [["front", 4], ["back", 2], ["sides", 2]]},
+    {"brief": "عمارة سكنية على أرض 24 × 30 م. الارتداد الأمامي 6 م.", "setbacks": [["front", 6]]},
+    {"brief": "مستودع على أرض 60 × 80 م. الارتدادات: أمامي 4 م، خلفي 2 م، جانبي 1.5 م", "setbacks": [["front", 4], ["back", 2], ["sides", 1.5]]},
+    {"brief": "عمارة سكنية على أرض 24 × 30 م والارتداد 3 م", "setbacks": [["all", 3]]},
+    {"brief": "عمارة سكنية على أرض 24 × 30 م. الارتداد 3 م من كل الجهات والشارع 15 م", "setbacks": [["all", 3]]},
+    {"brief": "عمارة سكنية على أرض 24 × 30 م. الارتداد 6 م من الشارع و3 م من الجوانب", "setbacks": [["front", 6], ["sides", 3]]},
+    {"brief": "مستودع على أرض 60 × 80 م. الارتداد الشمالي 5 م والشرقي 2 م", "setbacks": [["N", 5], ["E", 2]]},
+    {"brief": "عمارة سكنية على أرض ٢٤ × ٣٠ م. الارتداد ٦ م من الشارع و٣ م من الجوانب", "setbacks": [["front", 6], ["sides", 3]]},
+    {"brief": "فيلا على أرض 20.5 × 30. الارتداد 2.5 م.", "setbacks": [["all", 2.5]]},
+    {"brief": "عمارة سكنية على أرض 24 × 30 م، 3 أدوار، شقتان في كل دور", "setbacks": []}
+  ]
+}

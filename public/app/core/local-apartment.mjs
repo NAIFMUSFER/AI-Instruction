@@ -816,27 +816,103 @@ function ask(message,missing,extra={}) {
   throw error;
 }
 
-// What the land leaves for an apartment building under the stated default setbacks
-// and coverage (core/plot-rules.mjs: the same defaults the signed-in page and the server
-// state). Launch round 3, L3-3: a 20 × 25 m plot was answered with «مثل: عرض المبنى ٢٠ م
-// وعمقه ٢٥ م بعد الارتدادات», the plot itself, and a building equal to the plot was drawn
-// without a word about setbacks.
+// The setbacks a brief states, read as the server's brief check reads them
+// (acs_brief_check.setback_words; the cases are shared in
+// tests/remediation/fixtures/brief_check/setback_words.json). Live QA 2026-12-10: «الارتداد
+// الأمامي 4 متر والخلفي 2 متر والجانبي 2 متر» on a stated land was answered with the default
+// setbacks for apartment buildings, as if the brief had said none.
+// [{side, metres}] in order; side: front, back, sides (read from the street), N, E, S, W or all.
+const SETBACK_NUMBER='(\\d+(?:\\.\\d+)?)', SETBACK_METRE='\\s*م(?:تر)?(?![\\p{L}\\p{N}_²2])';
+const setbackSideWords=[['امام','front'],['واجهه','front'],['شارع','front'],['خلف','back'],['جانب','sides'],['جوانب','sides'],
+  ['شمال','N'],['جنوب','S'],['شرق','E'],['غرب','W']];
+const setbackSideFirst={امام:'front',واجه:'front',خلف:'back',جوانب:'sides',جانب:'sides',شمال:'N',جنوب:'S',شرق:'E',غرب:'W'};
+const setbackNumberFirst=new RegExp(SETBACK_NUMBER+'\\s*م(?:تر)?\\s+(?:من\\s+جهه|علي|من|في|عند|جهه|لل|ل)\\s*'+
+  '((?:(?:ال|و|وال|و\\s*ال|من\\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه|شارع)\\S*\\s*(?:،|و)?\\s*)+)','g');
+// The side before its number: «الارتداد الأمامي 4 م والخلفي 2 م». The street is not a side
+// word here: «والشارع 15 م» is its width.
+const setbackSideBefore=new RegExp('(?:^|(?<=[\\s،,:؛]))(?:و?ال|و)?(امام|واجه|خلف|جوانب|جانب|شمال|جنوب|شرق|غرب)\\S*'+
+  '\\s*[:：]?\\s*'+SETBACK_NUMBER+SETBACK_METRE,'gu');
+export function statedSetbacks(text) {
+  const low=normalize(text).replace(/ى/g,'ي').replace(/ٱ/g,'ا'), out=[];
+  // A sentence ends at a full stop, not at the point of «1.5».
+  for(const sentence of low.matchAll(/(?:[^.\n]|(?<=\d)\.(?=\d))*ارتداد(?:[^.\n]|(?<=\d)\.(?=\d))*/g)) {
+    const words=sentence[0], found=[];
+    for(const m of words.matchAll(setbackNumberFirst)) {
+      const sides=[];
+      for(const [word,side] of setbackSideWords) if(m[2].includes(word)&&!sides.includes(side)) sides.push(side);
+      for(const side of sides) found.push({start:m.index,end:m.index+m[0].length,side,metres:Number(m[1])});
+    }
+    const taken=found.map(({start,end})=>[start,end]);
+    for(const m of words.matchAll(setbackSideBefore)) {
+      const start=m.index, end=start+m[0].length;
+      if(!taken.some(([a,b])=>start<b&&a<end)) found.push({start,end,side:setbackSideFirst[m[1]],metres:Number(m[2])});
+    }
+    if(found.length) {
+      found.sort((a,b)=>a.start-b.start||a.end-b.end||(a.side<b.side?-1:a.side>b.side?1:0)||a.metres-b.metres);
+      out.push(...found.map(({side,metres})=>({side,metres})));
+      continue;
+    }
+    // One number for the setback: every side, unless a side follows it.
+    const m=new RegExp('ارتداد\\S*\\s*[:：]?\\s*(?:\\S+\\s+){0,1}?'+SETBACK_NUMBER+SETBACK_METRE,'u').exec(words);
+    if(!m) continue;
+    const rest=words.slice(m.index+m[0].length);
+    if(/^\s*(?:من\s+)?(?:كل|جميع)\s+(?:ال)?(?:جهات|جهه|اتجاهات|جوانب)/.test(rest)||!/امام|خلف|جانب|شمال|جنوب|شرق|غرب|شارع/.test(rest.slice(0,30)))
+      out.push({side:'all',metres:Number(m[1])});
+  }
+  return out;
+}
+const setbackAround={N:['E','W'],S:['E','W'],E:['N','S'],W:['N','S']};
+// {edge: metres} of stated setbacks, front / back / sides read from the street side; a side
+// stated twice keeps the larger (warehouse_planning.side_setbacks).
+function setbackEdges(rows,street) {
+  const out={};
+  for(const {side,metres} of rows||[]) {
+    const edges=side==='all'?cardinalEdges:cardinalEdges.includes(side)?[side]:
+      side==='front'?[street]:side==='back'?[opposite[street]]:side==='sides'?setbackAround[street]:[];
+    for(const edge of edges) if(metres>=0) out[edge]=Math.max(out[edge]??0,metres);
+  }
+  return out;
+}
+
+// What the land leaves for an apartment building under the setbacks the brief states and,
+// for the other sides, the stated default setbacks and coverage (core/plot-rules.mjs: the
+// same defaults the signed-in page and the server state). Launch round 3, L3-3: a 20 × 25 m
+// plot was answered with «مثل: عرض المبنى ٢٠ م وعمقه ٢٥ م بعد الارتدادات», the plot itself,
+// and a building equal to the plot was drawn without a word about setbacks.
 const round2=value=>Math.round(value*100)/100;
-function plotAllowance(plot,entrance,levels) {
+function plotAllowance(plot,entrance,levels,stated=[]) {
   const street=entrance??'N';
   if(!(plot?.w>0&&plot?.d>0)) return null;
-  const p=plotPreview({villa:false,levels:levels??1,units:levels?2*levels:null,width:plot.w,depth:plot.d,streets:[street],placement:'none'});
+  const given=setbackEdges(stated,street);
+  const p=plotPreview({villa:false,levels:levels??1,units:levels?2*levels:null,width:plot.w,depth:plot.d,streets:[street],
+    setbacks:given,placement:'none'});
   if(!p.setbacks) return null;
-  const s=p.setbacks;
-  const free={w:round2(plot.w-s.E-s.W),d:round2(plot.d-s.N-s.S)};
+  const s=p.setbacks, back=opposite[street];
+  const free={w:round2(Math.max(0,plot.w-s.E-s.W)),d:round2(Math.max(0,plot.d-s.N-s.S))};
   const envelope=p.ready?{w:p.envelope[2],d:p.envelope[3]}:null;
-  return {front:s[street],other:Math.max(...cardinalEdges.filter(e=>e!==street).map(e=>s[e])),coverage:p.coverage,
+  const told=cardinalEdges.filter(edge=>p.sources[edge]==='user');
+  return {front:s[street],other:Math.max(...cardinalEdges.filter(e=>e!==street).map(e=>s[e])),
+    back:s[back],side:Math.max(...setbackAround[street].map(e=>s[e])),setbacks:s,told,
+    stated:told.length?(stated||[]).map(({side,metres})=>({side,metres})):[],coverage:p.coverage,
     cap:round2(p.coverage*plot.w*plot.d),free,envelope,capped:Boolean(envelope&&(envelope.w<free.w-1e-6||envelope.d<free.d-1e-6)),
     street,streetAssumed:entrance===undefined};
 }
+// Which setbacks these are: the defaults, the visitor's, or the visitor's with defaults on the other sides.
+const setbacksOf=a=>!a.told.length?' الافتراضية':a.told.length===4?' التي ذكرتها':'';
 function setbackWords(a,{coverage=false}={}) {
-  return 'الارتدادات الافتراضية للعمائر ('+metresAr(a.front)+(a.streetAssumed?' م من الشارع في الشمال افتراضاً':' م من جهة الشارع')+
-    ' و'+metresAr(a.other)+' م من الجهات الأخرى'+(coverage?'، ونسبة بناء '+Math.round(a.coverage*100)+'٪':'')+')';
+  const streetSide=a.streetAssumed?' م من الشارع في الشمال افتراضاً':' م من جهة الشارع';
+  if(!a.told.length)
+    return 'الارتدادات الافتراضية للعمائر ('+metresAr(a.front)+streetSide+
+      ' و'+metresAr(a.other)+' م من الجهات الأخرى'+(coverage?'، ونسبة بناء '+Math.round(a.coverage*100)+'٪':'')+')';
+  const back=opposite[a.street], sides=setbackAround[a.street], told=[], assumed=[];
+  const put=(edges,where)=>(a.told.includes(edges[0])?told:assumed).push(metresAr(a.setbacks[edges[0]])+where);
+  put([a.street],streetSide);
+  put([back],' م من الخلف');
+  if(a.setbacks[sides[0]]===a.setbacks[sides[1]]&&a.told.includes(sides[0])===a.told.includes(sides[1])) put(sides,' م من الجانبين');
+  else for(const edge of sides) put([edge],' م من '+sideAr[edge]);
+  return 'الارتدادات التي ذكرتها ('+told.join('، و')+')'+
+    (assumed.length?' والافتراضية للعمائر في بقية الجهات ('+assumed.join('، و')+')':'')+
+    (coverage?'، ونسبة بناء افتراضية '+Math.round(a.coverage*100)+'٪':'');
 }
 const sizeAr=(w,d)=>metresAr(w)+' × '+metresAr(d)+' م';
 // The largest building, in half metres, inside what the land leaves that this layout
@@ -893,14 +969,14 @@ function askFromPlot(plot,a,levels,height,options) {
   // setbacks where the municipality allows them, or the AI designer (a villa too).
   const short=[left.w<SIZE_RANGE.width[0]?'العرض '+metresAr(SIZE_RANGE.width[0]-left.w)+' م':'',
     left.d<SIZE_RANGE.depth[0]?'العمق '+metresAr(SIZE_RANGE.depth[0]-left.d)+' م':''].filter(Boolean);
-  const land=a.envelope?landThatFits(plot,a.streetAssumed?undefined:a.street,levels):null;
+  const land=a.envelope?landThatFits(plot,a.streetAssumed?undefined:a.street,levels,a.stated):null;
   // Review 2026-12-09: the way on through smaller setbacks had no size to approve. The
   // smallest building this layout draws, when the land itself holds it, is offered in one
   // tap; «فهمنا» then says it is larger than the default setbacks leave, before drawing.
   const tight=smallestBuilding(levels,height,options,{w:SIZE_RANGE.width[0],d:SIZE_RANGE.depth[0]},{w:plot.w,d:plot.d});
   const smaller=tight?'ارتدادات أصغر إن سمحت بها البلدية: '+(options.fields===false?
       'اكتب في الوصف «عرض المبنى '+metresAr(tight.width)+' م وعمقه '+metresAr(tight.depth)+' م»، أصغر ما يرسمه المولّد على جهازك بما طلبت، أو مقاساً آخر.':
-      'اعتمد مبنى '+sizeAr(tight.width,tight.depth)+'، أصغر ما يرسمه المولّد على جهازك بما طلبت، ونبيّن لك قبل الرسم أنه أكبر مما تتركه الارتدادات الافتراضية؛ أو اكتب مقاساً آخر'+where+'.')+
+      'اعتمد مبنى '+sizeAr(tight.width,tight.depth)+'، أصغر ما يرسمه المولّد على جهازك بما طلبت، ونبيّن لك قبل الرسم أنه أكبر مما تتركه الارتدادات'+setbacksOf(a)+'؛ أو اكتب مقاساً آخر'+where+'.')+
       (floors?' وكم عدد أدواره شاملة الأرضي؟':''):
     'ارتدادات أصغر إن سمحت بها البلدية:'+size;
   ask(head+' والعمارة التي يرسمها المولّد على جهازك (شقتان في كل دور) لا يقل مقاسها عن '+
@@ -911,8 +987,8 @@ function askFromPlot(plot,a,levels,height,options) {
 }
 // The smallest land, from the one given, in half metres, whose default setbacks and
 // coverage leave room for this layout's smallest building; null within 20 m more each way.
-function landThatFits(plot,entrance,levels) {
-  const fits=(w,d)=>{const a=plotAllowance({w,d},entrance,levels);
+function landThatFits(plot,entrance,levels,stated) {
+  const fits=(w,d)=>{const a=plotAllowance({w,d},entrance,levels,stated);
     return Boolean(a?.envelope&&a.envelope.w>=SIZE_RANGE.width[0]-1e-9&&a.envelope.d>=SIZE_RANGE.depth[0]-1e-9);};
   let best=null;
   for(let w=plot.w;w<=plot.w+20+1e-9;w+=0.5) {
@@ -934,10 +1010,10 @@ function yardReading(kind,plot,a,width,depth) {
   const reading={
     rear:{edges:[back],depth:along-a.front,placement:'building_at_street_setback',
       note:'هو ما تتركه الارتدادات من أرضك خلف المبنى: نضع المبنى عند ارتداد الشارع ('+metresAr(a.front)+' م) ليبقى الحوش خلفه'},
-    front:{edges:[street],depth:along-a.other,placement:'building_at_rear_setback',
-      note:'هو ما تتركه الارتدادات من أرضك أمام المبنى: نضع المبنى عند الارتداد الخلفي ('+metresAr(a.other)+' م) ليبقى الحوش أمامه'},
-    side:{edges:sides,depth:across-a.other,placement:'building_at_other_side_setback',
-      note:'هو ما تتركه الارتدادات من أرضك على أحد جانبي المبنى: نضع المبنى عند ارتداد الجانب الآخر ('+metresAr(a.other)+' م) ليبقى الحوش بجانبه'},
+    front:{edges:[street],depth:along-a.back,placement:'building_at_rear_setback',
+      note:'هو ما تتركه الارتدادات من أرضك أمام المبنى: نضع المبنى عند الارتداد الخلفي ('+metresAr(a.back)+' م) ليبقى الحوش أمامه'},
+    side:{edges:sides,depth:across-a.side,placement:'building_at_other_side_setback',
+      note:'هو ما تتركه الارتدادات من أرضك على أحد جانبي المبنى: نضع المبنى عند ارتداد الجانب الآخر ('+metresAr(a.side)+' م) ليبقى الحوش بجانبه'},
     outside:{edges:[...cardinalEdges],depth:null,placement:'setbacks_around_building',
       note:'هو ما يبقى من أرضك حول المبنى بعد الارتدادات'}
   }[kind];
@@ -960,12 +1036,13 @@ function setbackReading(plot,a,width,depth) {
   const rule=setbackWords(a,{coverage:true});
   const check='نرسم المبنى كما طلبت؛ راجع اشتراطات البلدية قبل اعتماد مقاسه.';
   const text={
-    within:{value:'ضمن المساحة التي تتركها الارتدادات الافتراضية',note:rule+'. تُراجع مع اشتراطات البلدية.'},
+    within:{value:'ضمن المساحة التي تتركها الارتدادات'+setbacksOf(a),note:rule+'. تُراجع مع اشتراطات البلدية.'},
     covers_plot:{value:'لا يترك المبنى أي ارتداد، فهو يغطي الأرض كلها',note:rule+' تترك نحو '+sizeAr(a.free.w,a.free.d)+'. '+check},
-    outside:{value:'المبنى أكبر مما تتركه الارتدادات الافتراضية (نحو '+sizeAr(a.free.w,a.free.d)+')',note:rule+'. '+check},
+    outside:{value:'المبنى أكبر مما تتركه الارتدادات'+setbacksOf(a)+' (نحو '+sizeAr(a.free.w,a.free.d)+')',note:rule+'. '+check},
     coverage:{value:'مساحة المبنى '+metresAr(width*depth)+' م² أكبر من نسبة البناء الافتراضية '+Math.round(a.coverage*100)+'٪ ('+metresAr(a.cap)+' م²)',note:rule+'. '+check}
   }[status];
   return {status,front:a.front,other:a.other,coverage:a.coverage,free:a.free,street:a.street,street_assumed:a.streetAssumed,
+    ...(a.stated.length?{setbacks_m:{...a.setbacks},stated:a.stated}:{}),
     value:text.value,note:text.note,warn:status!=='within'};
 }
 
@@ -1062,6 +1139,8 @@ function buildRequestedApartment(t,form,options) {
     } else if(!plot||form.prefer?.plot!=='text') plot={w:form.plotWidth,d:form.plotDepth,source:plot?'text':'form'};
     else plot={...plot,source:'text'};
   } else if(plot) plot={...plot,source:'text'};
+  // The setbacks the brief states: measured with the land; without the land they are not applied.
+  const setbacksStated=brief&&plot?.w>0&&plot?.d>0?statedSetbacks(t):[];
   const unitAmount='(?:'+count+'\\s*(?:شقق|شقه|وحدات\\s+سكنيه)|شقتان|شقتين|شقه(?:\\s+واحده)?|وحد(?:تان|تين|ه)\\s+سكني(?:تان|تين|ه))';
   const ordinal='(?:ال)?(?:ارضي|اول|ثان(?:ي)?|ثالث|رابع|خامس|اخير|علوي)';
   const floor='(?:(?:كل\\s+)?(?:ال)?(?:دور|طابق)(?:\\s+'+ordinal+')?|'+ordinal+')';
@@ -1167,7 +1246,7 @@ function buildRequestedApartment(t,form,options) {
     cannotDraw('separate_entrances','مدخل منفصل لكل شقة: يدخل المخطط المحلي كل شقة من بابها على بهو ودرج مشتركين، لا من مدخل خارجي مستقل',
       'يدخل المخطط المحلي كل شقة من بابها على بهو ودرج مشتركين؛ المدخل الخارجي المستقل لكل شقة يحتاج إلى توزيع آخر.');
   // Catch-all: a recognised requirement word that maps to no field of the local plan is reported, not dropped.
-  const unmapped=[[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:مواقف|باركنج|كراج|جراج)(?![ء-ي])/,'مواقف السيارات'],[/ارتداد/,'الارتدادات'],
+  const unmapped=[[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:مواقف|باركنج|كراج|جراج)(?![ء-ي])/,'مواقف السيارات'],[setbacksStated.length?/(?!)/:/ارتداد/,'الارتدادات'],
     [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?حديق[هة](?![ء-ي])/,'الحديقة'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?مصلى(?![ء-ي])/,'المصلى'],
     [/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?(?:حارس|غرفه\s+(?:ال)?حارس)(?![ء-ي])/,'غرفة الحارس'],[/(?<![ء-ي])(?:و|ب|ل)?(?:ال)?سور(?![ء-ي])/,'السور'],
     [/تشطيب|رخام|بورسلان|جرانيت|حجر\s+(?:فاتح|طبيعي|رياض)/,'التشطيبات والمواد'],[/تكييف|مكيفات|سبليت/,'التكييف'],
@@ -1204,7 +1283,7 @@ function buildRequestedApartment(t,form,options) {
   if(missing.length) {
     // Only the land was given: what it leaves after the default setbacks, then a size to
     // approve or the plain answer that this layout cannot draw it (L3-3).
-    const allowance=plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels):null;
+    const allowance=plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels,setbacksStated):null;
     if(allowance&&width===undefined&&depth===undefined) askFromPlot(plot,allowance,levels,height,options);
     const sizeAsked=width===undefined&&depth===undefined?'كم عرض المبنى وعمقه بالمتر':width===undefined?'كم عرض المبنى بالمتر':depth===undefined?'كم عمق المبنى بالمتر':'';
     const floorsAsked=levels===undefined?(sizeAsked?'، وكم عدد أدواره شاملة الأرضي':'كم عدد الأدوار شاملة الأرضي'):'';
@@ -1221,7 +1300,7 @@ function buildRequestedApartment(t,form,options) {
   // A yard on the plot (round 4, B): the open land the setbacks leave on that side,
   // with its depth when the land is known; listed as not drawn when it is not.
   const yards=[];
-  const land=options.yards?.length&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels):null;
+  const land=options.yards?.length&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels,setbacksStated):null;
   for(const kind of options.yards||[]) {
     if(land) yards.push(yardReading(kind,plot,land,width,depth));
     else cannotDraw('yard_'+kind,yardLabel[kind]+': ترسم المسودة المبنى وحده؛ يبقى الحوش في أرضك '+yardWhere[kind],
@@ -1264,9 +1343,9 @@ function buildRequestedApartment(t,form,options) {
       (size.drawn.length?(size.he?'يُرسم ':'تُرسم ')+size.drawn.join(' و'):'لا ترسمها المسودة المجانية')).join('، و')+
       '. تثبّت المسودة المجانية مقاسات الغرف في كل شقة؛ لتغييرها صمّم مع المصمم بالذكاء الاصطناعي',sizeRefusal);
   if(notDrawn.length) model.meta.acs_apartment.assumptions.push('لم يُرسم لأنه غير مدعوم في المولّد المحلي بعد: '+notDrawn.map(item=>item.text).join('؛ ')+'.');
-  // The building against what the land leaves after the default setbacks: said on «فهمنا»,
-  // and kept with the drawing's assumptions when it does not fit them.
-  const allowance=brief&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels):null;
+  // The building against what the land leaves after the stated setbacks, else the default
+  // ones: said on «فهمنا», and kept with the drawing's assumptions when it does not fit them.
+  const allowance=brief&&plot?.w>0&&plot?.d>0?plotAllowance(plot,options.entrance,levels,setbacksStated):null;
   const setbacks=allowance?setbackReading(plot,allowance,width,depth):null;
   if(setbacks?.warn) model.meta.acs_apartment.assumptions.push('الارتدادات: '+setbacks.value+'. '+setbacks.note);
   if(brief) Object.assign(brief,{
@@ -1337,7 +1416,7 @@ export function apartmentFromRevision(text,currentModel) {
   // The setback check is measured again from the new street side, never carried stale.
   const priorPlot=prior.understanding?.plot;
   const street=entrance===undefined&&prior.understanding?.entrance?.source==='assumed'?undefined:model.meta.acs_apartment.street_edge;
-  const allowance=priorPlot?.w>0&&priorPlot?.d>0?plotAllowance(priorPlot,street,existing.levels):null;
+  const allowance=priorPlot?.w>0&&priorPlot?.d>0?plotAllowance(priorPlot,street,existing.levels,prior.understanding?.setbacks?.stated):null;
   const reading=allowance&&setbackReading(priorPlot,allowance,existing.width,existing.depth);
   if(reading?.warn) model.meta.acs_apartment.assumptions.push('الارتدادات: '+reading.value+'. '+reading.note);
   model.meta.acs_apartment.last_revision=String(text);

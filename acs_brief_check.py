@@ -834,25 +834,51 @@ SIDE_AR = {"front": "الأمامي", "back": "الخلفي", "sides": "الجا
            "E": "الشرقي", "W": "الغربي", "all": "من كل الجهات"}
 
 
-def _setbacks(reader):
-    for sentence in re.finditer(r"[^.\n]*ارتداد[^.\n]*", reader.low):
-        text, base, found = sentence.group(0), sentence.start(), False
+# The side before its number: «الارتداد الأمامي 4 م والخلفي 2 م والجانبي 2 م»,
+# «الارتدادات: أمامي 4 م، جانبي 1.5 م». Unread, the first gave no row at all and
+# «الارتداد الأمامي 6 م» was read as 6 m on every side (live QA 2026-12-10). The
+# street is not a side word here: «والشارع 15 م» is its width.
+SIDE_FIRST = re.compile(r"(?:^|(?<=[\s،,:؛]))(?:و?ال|و)?(?P<side>امام|واجه|خلف|جوانب|جانب|شمال|جنوب|شرق|غرب)\S*"
+                        r"\s*[:：]?\s*(?P<n>" + NUM + r")\s*م(?:تر)?(?![\w²2])")
+_SIDE_FIRST_KEY = {"امام": "front", "واجه": "front", "خلف": "back", "جوانب": "sides", "جانب": "sides",
+                   "شمال": "N", "جنوب": "S", "شرق": "E", "غرب": "W"}
+
+
+def setback_words(low):
+    """[(start, end, side, metres)] of the setbacks a normalised brief states, in order.
+    ``side``: front, back, sides, N, E, S, W or all. The visitor's local generator reads
+    the same words alike (public/app/core/local-apartment.mjs statedSetbacks; the cases
+    are shared in tests/remediation/fixtures/brief_check/setback_words.json)."""
+    out = []
+    # A sentence ends at a full stop, not at the point of «1.5».
+    for sentence in re.finditer(r"(?:[^.\n]|(?<=\d)\.(?=\d))*ارتداد(?:[^.\n]|(?<=\d)\.(?=\d))*", low):
+        text, base, found = sentence.group(0), sentence.start(), []
         for m in re.finditer(r"(?P<n>" + NUM + r")\s*م(?:تر)?\s+(?:من\s+جهه|علي|من|في|عند|جهه|لل|ل)\s*(?P<sides>(?:(?:ال|و|وال|و\s*ال|من\s+ال)?(?:امام|خلف|جانبين|جانب|جوانب|شمال|جنوب|شرق|غرب|واجهه|شارع)\S*\s*(?:،|و)?\s*)+)", text):
             sides = []
             for word, key in _SIDE_WORDS:
                 if word in m.group("sides") and key not in sides:
                     sides.append(key)
             for side in sides:
-                value = float(m.group("n"))
-                reader.add("stated_setback_m", base + m.start(), base + m.end(), "الارتداد " + SIDE_AR[side],
-                           _f(value) + " م على الأقل", value, side=side)
-                found = True
-        if not found:
-            m = re.search(r"ارتداد\S*\s*[:：]?\s*(?:\S+\s+){0,1}?(?P<n>" + NUM + r")\s*م(?:تر)?(?![\w²2])", text)
-            if m and not re.search(r"امام|خلف|جانب|شمال|جنوب|شرق|غرب|شارع", text[m.end():m.end() + 30]):
-                value = float(m.group("n"))
-                reader.add("stated_setback_m", base + m.start(), base + m.end(), "الارتداد من كل الجهات",
-                           _f(value) + " م على الأقل", value, side="all")
+                found.append((base + m.start(), base + m.end(), side, float(m.group("n"))))
+        taken = [(a, b) for a, b, _, _ in found]
+        for m in SIDE_FIRST.finditer(text):
+            a, b = base + m.start(), base + m.end()
+            if any(a < y and x < b for x, y in taken):
+                continue
+            found.append((a, b, _SIDE_FIRST_KEY[m.group("side")], float(m.group("n"))))
+        if found:
+            out.extend(sorted(found))
+            continue
+        m = re.search(r"ارتداد\S*\s*[:：]?\s*(?:\S+\s+){0,1}?(?P<n>" + NUM + r")\s*م(?:تر)?(?![\w²2])", text)
+        every = m and re.match(r"\s*(?:من\s+)?(?:كل|جميع)\s+(?:ال)?(?:جهات|جهه|اتجاهات|جوانب)", text[m.end():])
+        if m and (every or not re.search(r"امام|خلف|جانب|شمال|جنوب|شرق|غرب|شارع", text[m.end():m.end() + 30])):
+            out.append((base + m.start(), base + m.end(), "all", float(m.group("n"))))
+    return out
+
+
+def _setbacks(reader):
+    for start, end, side, value in setback_words(reader.low):
+        reader.add("stated_setback_m", start, end, "الارتداد " + SIDE_AR[side], _f(value) + " م على الأقل", value, side=side)
 
 
 _PARKING = (
