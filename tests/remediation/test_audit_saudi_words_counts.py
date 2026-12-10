@@ -212,6 +212,12 @@ class StatedCounts(unittest.TestCase):
                                     "أو عزل أو عناية مركزة سريرًا واحدًا.) صحّح التصميم أو غيّر طلبك قبل الاعتماد.")])
         shops = [room(1, "shop", "محل 1"), room(2, "retail_unit", "محل 2", 3)]
         self.assertEqual(findings("سوق فيه محلين", shops), [])
+        # The warehouse planner, the compiler and the admin rooms draw a meeting room as
+        # role "meeting" (acs_geometry_contract.ADMIN_ROLES): three of them are the three
+        # meeting rooms asked for, not «0 من 3» (study corpus offices-16).
+        meetings = [room(1, "meeting", "قاعة اجتماعات 1"), room(2, "conference", "قاعة اجتماعات 2", 3),
+                    room(3, "meeting_room", "قاعة اجتماعات 3", 6)]
+        self.assertEqual(findings("مكتب شركة فيه 3 قاعات اجتماعات", meetings), [])
 
     def test_capacity_is_said_never_computed(self):
         got = [(r["expected"], r["shown"], r["unit"], r["evidence"]) for r in rows("مسجد يتسع 500 مصلٍ", "stated_capacity")]
