@@ -493,6 +493,53 @@ class TheLightWellStaysOpen(unittest.TestCase):
         self.assertTrue(any(b[1] == "slab" and b[0] == "L1" for b in model.boxes), "the storey's own floor stands")
 
 
+class TheStairArrivesOnAFloor(unittest.TestCase):
+    """Owner 2026-12-10, touring a designer's villa: «في الدرج طلعت بالتجول ما اقدر ادخل
+    الدور الاول مافيه مسار». The kit opened the whole stair room in the slab above, so the
+    top tread stood 1.26 m below the opening's edge with no floor to step on. The slab now
+    opens over the flights, the landing and the well: one riser above the top tread lies
+    the storey's floor, and no slab covers a tread."""
+
+    def designs(self):
+        from test_designer_deliverables import flats
+        out = {name: K.Design(fixture(name + ".building")) for name in ("villa_kit", "villa_pilot", "light_well_flats")}
+        out["one flight"] = K.Design(D.normalise_building(flats(stair_rect=(7.5, 16.6, 1.6, 5.4))))
+        return out
+
+    @staticmethod
+    def slab_at(model, node, x, z):
+        return [b for b in model.boxes if b[0] == node and b[1] == "slab"
+                and b[2] - 1e-6 <= x <= b[5] + 1e-6 and b[4] - 1e-6 <= z <= b[7] + 1e-6]
+
+    def test_the_top_tread_steps_onto_the_floor_above_and_no_slab_covers_a_tread(self):
+        climbed = set()
+        for name, design in self.designs().items():
+            model = K.build_model(design)
+            for level in design.levels:
+                upper = design.above(level)
+                for room, layout in design.stairs(level):
+                    with self.subTest(building=name, storey=level["node"], room=room.get("id")):
+                        self.assertIsNotNone(upper, "a stair climbs to a storey")
+                        flights = [f for f in layout["flights"] if f["steps"]]
+                        u0, u1, top = flights[-1]["steps"][-1]
+                        ahead = 1.0 if u1 > u0 else -1.0
+                        x, z = K.plan_point(layout, u1 + ahead * 0.15, (flights[-1]["v0"] + flights[-1]["v1"]) / 2)
+                        floor = self.slab_at(model, upper["node"], x, z)
+                        self.assertTrue(floor, "a floor beyond the top tread")
+                        self.assertAlmostEqual(max(b[6] for b in floor) - (level["elev"] + top), layout["each"], places=3,
+                                               msg="one riser up from the top tread")
+                        for flight in flights:
+                            for a, b, _ in flight["steps"]:
+                                x, z = K.plan_point(layout, (a + b) / 2, (flight["v0"] + flight["v1"]) / 2)
+                                self.assertEqual(self.slab_at(model, upper["node"], x, z), [], "head room over each tread")
+                        if layout["landing"]:
+                            a, b, _ = layout["landing"]
+                            x, z = K.plan_point(layout, (a + b) / 2, (layout["room"][2] + layout["room"][3]) / 2)
+                            self.assertEqual(self.slab_at(model, upper["node"], x, z), [], "head room over the landing")
+                        climbed.add(len(flights))
+        self.assertEqual(climbed, {1, 2}, "a stair of two flights and one of one flight were climbed")
+
+
 class EachStreetItsOwnWidth(unittest.TestCase):
     """Owner 2026-12-08: a land on two streets or more, each with its own width. The site
     sheet labels «شارع عرض W م» per street and the model's asphalt band is that wide; a

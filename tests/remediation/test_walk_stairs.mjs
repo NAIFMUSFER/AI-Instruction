@@ -7,7 +7,7 @@
 // test_walk_stairs_browser.cjs.
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {stairClear,footing,rectsMinus,trianglesMinus,approvedStairPart,designerCeilings,groundUnder,STAIR_STEP,MAX_DROP,WALK_STEP_M,FOOT} from '../../public/app/ui/approved-viewer.mjs';
+import {stairClear,footing,rectsMinus,trianglesMinus,approvedStairPart,designerCeilings,groundUnder,stairArrivals,STAIR_STEP,MAX_DROP,WALK_STEP_M,FOOT} from '../../public/app/ui/approved-viewer.mjs';
 
 let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++;};
 const box=(x0,y0,z0,x1,y1,z1)=>new THREE.Box3(new THREE.Vector3(x0,y0,z0),new THREE.Vector3(x1,y1,z1));
@@ -89,5 +89,38 @@ ok(approvedStairPart('OBJ|F0|stairs_a|stairs_core_a_0_1|f1_t01',{acs_stair:{role
 ok(approvedStairPart('OBJ|F1|hall|درج0',null)&&approvedStairPart('OBJ|F0|hall|stairs1000',undefined),'an object named a stair');
 ok(!approvedStairPart('OBJ|F0|level_0_stair_ne|box0',{acs_object_source:{element_id:'flight_1'}}),'a plain box in a stair room is not a tread');
 ok(!approvedStairPart('WALL|F0|stair_1_l0|wN_seg0',{})&&!approvedStairPart('FLOOR|F1|slab|4',{}),'walls and slabs are not stair parts');
+
+// 9. Owner 2026-12-10 (IMG_7902): «في الدرج طلعت بالتجول ما اقدر ادخل الدور الاول مافيه مسار».
+//    A designer's model saved before the kit's version 2 has its whole stair room open in the
+//    slab above: past the top tread, 1.28 m of stairwell before the floor. The viewer lays that
+//    floor, one riser above the top tread, across the stairwell to its walls; where the floor
+//    already meets the top tread, or a stride's gap is left (stepped over), it lays nothing.
+{
+  // A U stair of 19 risers of 0.17 m in a stair room 3 × 5 m (clear), climbing north up flight
+  // one (x 0..1.5), a landing at the north end, then south up flight two (x 1.5..3).
+  const each=.17,tread=.28,upper=19*each,pieces=[];
+  for(let i=0;i<9;i++)pieces.push({y:(i+1)*each,rect:[0,4-(i+1)*tread,1.5,4-i*tread]});
+  pieces.push({y:10*each,rect:[0,0,3,4-9*tread]});
+  const after=4-9*tread;
+  for(let j=0;j<8;j++)pieces.push({y:(11+j)*each,rect:[1.5,after+j*tread,3,after+(j+1)*tread]});
+  const top=pieces.at(-1),inRoom=(x,z)=>x>0&&x<3&&z>0&&z<5;
+  const walls=(x0,z0,x1,z1)=>[[0,'x'],[3,'x'],[0,'z'],[5,'z']].some(([at,axis])=>{const a=axis==='x'?x0:z0,b=axis==='x'?x1:z1;return (a-at)*(b-at)<0;});
+  // Saved so: the whole room open; the floor one riser up beyond its walls.
+  const opened=(x,z,from)=>from>upper&&!inRoom(x,z)?{y:upper}:{y:0};
+  const [plate,...more]=stairArrivals(pieces,opened,walls);
+  ok(plate&&!more.length,'one floor laid, at the top of flight two');
+  ok(Math.abs(plate.y-top.y-each)<1e-9&&plate.y-top.y<=STAIR_STEP,'one riser above the top tread: '+(plate.y-top.y).toFixed(3));
+  ok(Math.abs(plate.rect[1]-top.rect[3])<1e-9&&plate.rect[3]>5-.03&&plate.rect[3]<=5,'from the top tread to the room\'s far wall: '+plate.rect);
+  ok(plate.rect[0]<.03&&plate.rect[0]>=0&&plate.rect[2]>3-.03&&plate.rect[2]<=3,'across the stairwell, wall to wall: '+plate.rect);
+  for(const q of pieces){const under=q.rect[0]<plate.rect[2]&&q.rect[2]>plate.rect[0]&&q.rect[1]<plate.rect[3]&&q.rect[3]>plate.rect[1];
+    if(under)ok(plate.y-.15-q.y>=2,'head room over the tread under it ('+q.y.toFixed(2)+' m)');}
+  // As the kit draws it now (acs_designer_draw 2): the slab opens over the flights and the landing.
+  const openings=[[0,after,1.5,4],[1.5,after,3,top.rect[3]],[0,0,3,after]];
+  const kit2=(x,z,from)=>from>upper&&!openings.some(([a,b,c,d])=>x>a&&x<c&&z>b&&z<d)?{y:upper}:{y:0};
+  ok(stairArrivals(pieces,kit2,walls).length===0,'a stair that arrives on its floor gets nothing');
+  // ACS's approved opening runs 29 cm past the top riser: a stride's gap, stepped over (footing).
+  const gap=(x,z,from)=>from>upper&&!(x>0&&x<3&&z>0&&z<top.rect[3]+.29)?{y:upper}:{y:0};
+  ok(stairArrivals(pieces,gap,walls).length===0,'a gap narrower than a stride gets nothing');
+}
 
 console.log('PASS: '+checks+' checks — a walker climbs a stair riser by riser, its sides and overhead flights stop it, its edges are railings, ceilings open over it.');
